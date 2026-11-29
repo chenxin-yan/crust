@@ -269,7 +269,7 @@ function copyTarget(
 }
 
 /** Sets an own property, also one named `__proto__`. */
-function put(target: object, key: string, value: unknown): void {
+function put(target: JsonObject | ReadonlyArray<JsonValue>, key: string, value: JsonValue): void {
 	Object.defineProperty(target, key, {
 		value,
 		enumerable: true,
