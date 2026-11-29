@@ -147,6 +147,8 @@ const SHOW_CURSOR = `${ESC}?25h`;
 
 const graphemes = new Intl.Segmenter();
 
+const cancelled = () => new DOMException("Prompt was cancelled.", "AbortError");
+
 /**
  * Count the number of physical terminal lines a string occupies,
  * accounting for line wrapping based on terminal column width.
@@ -412,7 +414,6 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 		const unhandled: Array<RawKey> = [];
 		// A handleKey call is in flight; Ctrl+C or Ctrl+D must not wait behind it.
 		let handling = false;
-		const cancelled = () => new DOMException("Prompt was cancelled.", "AbortError");
 
 		function onKeypress(ch: string | undefined, key?: KeyInfo): void {
 			if (isCleanedUp) {
