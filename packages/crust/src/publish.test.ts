@@ -525,12 +525,14 @@ describe("publish manifest validation", () => {
 					{ cwd: join(tmpDir, dir), stdio: isTTY ? "inherit" : "collect" },
 				]),
 			);
+			// npm's own lines only: on Windows the publish also warns about the Unix targets.
+			const registryStderr = stderr.mock.calls.filter(([line]) => line === "registry stderr");
 			if (isTTY) {
 				expect(stdout).not.toHaveBeenCalledWith("registry stdout");
-				expect(stderr).not.toHaveBeenCalled();
+				expect(registryStderr).toEqual([]);
 			} else {
 				expect(stdout).toHaveBeenCalledWith("registry stdout");
-				expect(stderr.mock.calls).toEqual(manifest.publishOrder.map(() => ["registry stderr"]));
+				expect(registryStderr).toHaveLength(manifest.publishOrder.length);
 			}
 		} finally {
 			which.mockRestore();
