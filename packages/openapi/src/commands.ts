@@ -24,11 +24,10 @@ import type { DefineApiOptions } from "./define-api.ts";
 import { boundNames } from "./lint.ts";
 import type { CommandPlan, PlannedInput } from "./lint.ts";
 import { kebab } from "./names.ts";
-import type { Param } from "./operations.ts";
 import { commandExtras } from "./overrides.ts";
 import type { OperationOverride } from "./overrides.ts";
 import { buildRequest, isPlainObject, readOperationResponse } from "./request.ts";
-import type { OperationRequest } from "./request.ts";
+import type { OperationRequest, ParamTables } from "./request.ts";
 
 /**
  * A generated or added definition. Its shape and Contexts are open: a generated command's are
@@ -277,8 +276,7 @@ export async function operationRequest(
 	const { op, fields, inputs } = plan;
 	// Keyed by the spec's names, which may be `__proto__`: without a prototype, it is a key.
 	// Cookie parameters get no input and are never sent.
-	// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- parameter values come from a command's input, typed `unknown` by core, and `buildRequest` checks each one before anything is sent.
-	const input: Record<Param["in"], Record<string, unknown>> = {
+	const input: ParamTables = {
 		path: { __proto__: null },
 		query: { __proto__: null },
 		header: { __proto__: null },

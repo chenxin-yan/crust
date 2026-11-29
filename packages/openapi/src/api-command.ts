@@ -30,7 +30,7 @@ import {
  * TypeScript types a key that some items of an array omit as `undefined` on the others, which a
  * type of JSON values rejects.
  */
-// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- TypeScript's type for an imported `.json` file is not assignable to a type of JSON values, so a caller's document is typed loosely and every reader narrows what it reads.
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- TypeScript can infer optional `undefined` members in heterogeneous imported JSON; in-memory documents therefore accept unknown property values without a whole-document validation pass.
 export type GivenJson = Readonly<Record<string, unknown>>;
 
 /**
@@ -38,10 +38,8 @@ export type GivenJson = Readonly<Record<string, unknown>>;
  * local `$ref` targets. Keys of `paths` not starting with `/`, such as `x-*` extensions, are
  * skipped.
  */
-export interface OpenApiSpec {
+export interface OpenApiSpec extends GivenJson {
 	readonly paths?: GivenJson | undefined;
-	// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- TypeScript's type for an imported `.json` file is not assignable to a type of JSON values, so a caller's document is typed loosely and every reader narrows what it reads.
-	readonly [key: string]: unknown;
 }
 
 /** An OpenAPI document as the JSON data it is: read from a file, or a caller's {@link OpenApiSpec}. */

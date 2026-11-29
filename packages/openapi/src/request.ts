@@ -41,10 +41,15 @@ export class ApiResponseError extends Error {
 
 const LOCATIONS = ["path", "query", "header"] as const;
 
+/** An operation's parameter values by location, each table keyed by the spec's parameter names. */
+export type ParamTables = {
+	// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Command converters can produce arbitrary values; each supplied path, query or header value is checked for its operation before serialization.
+	[Location in Param["in"]]: Record<string, unknown>;
+};
+
 /** What {@link buildRequest} takes: a {@link CallInput}, whose values it checks itself. */
 export type RequestInput = {
-	// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- parameter values come from an untyped `call()` or a command's input, and `buildRequest` checks each one, so no narrower type is known before that check.
-	readonly [Location in (typeof LOCATIONS)[number]]?: Readonly<Record<string, unknown>> | undefined;
+	readonly [Location in (typeof LOCATIONS)[number]]?: Readonly<ParamTables[Location]> | undefined;
 } & { readonly body?: unknown };
 
 /** A 2xx status of the spec: `"200"` or a range such as `"2XX"`. */
