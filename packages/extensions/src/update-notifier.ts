@@ -237,7 +237,7 @@ export const updateNotifier: UpdateNotifierExtension = /* @__PURE__ */ defineExt
 			return;
 		}
 
-		// oxlint-disable-next-line typescript/no-non-null-assertion -- the `UpdateNotifierExtension` overloads require root `version` metadata without `currentVersion`, but `.factory()` gives both overloads one context type, whose `version` is optional.
+		// oxlint-disable-next-line typescript/no-non-null-assertion -- one `.factory()` callback returns one Extension type, so it cannot return an Extension that requires root `version` metadata when `currentVersion` is omitted and one that does not when it is given (that union is not assignable to the explicit-version overload); the `UpdateNotifierExtension` overloads guarantee root `version` whenever `currentVersion` is omitted, the only path that reads it.
 		const resolvedCurrentVersion = currentVersion ?? context.rootCommand.meta.version!;
 
 		try {
