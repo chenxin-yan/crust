@@ -101,20 +101,20 @@ export default defineConfig({
 				{ additionalTestBlockFunctions: ["beforeAll", "afterEach"] },
 			],
 
-			// Preset rules not adopted yet. Each count is its findings in package source.
-			// 112: lookups the code has already proven, such as an index in bounds or a key just checked.
+			// Preset rules not adopted yet, with what their findings in package source are.
+			// Lookups the code has already proven, such as an index in bounds or a key just checked.
 			"typescript/no-non-null-assertion": "off",
-			// 19: all narrow a platform value such as `URL`, `Response` or `FormData`.
+			// Checks that narrow a platform value such as `URL`, `Response` or `FormData`.
 			"@nkzw/no-instanceof": "off",
-			// 58: `...(x ? { x } : {})` omits a key in one expression; the rule wants it assigned in a statement.
+			// `...(x ? { x } : {})` omits a key in one expression; the rule wants it assigned in a statement.
 			"quality/no-conditional-empty-object-spread": "off",
-			// 55: annotations wider than the value, on results the code built and on JSON it validates.
+			// Annotations wider than the value, on results the code built and on JSON it validates.
 			"quality/no-known-value-widening": "off",
-			// 10: the erased runtime layer takes a flag record or a definition as `object`.
+			// The erased runtime layer takes a flag record or a definition as `object`.
 			"quality/no-object-parameters": "off",
-			// 43: builder overload implementations and callbacks whose result the caller ignores.
+			// Builder overload implementations and callbacks whose result the caller ignores.
 			"quality/no-unknown-returns": "off",
-			// 85: JSON Schema, config documents and discovery metadata held as `Record<string, unknown>`.
+			// JSON Schema, config documents and discovery metadata held as `Record<string, unknown>`.
 			"quality/no-unsafe-dictionary-type": "off",
 		},
 		ignorePatterns: [
