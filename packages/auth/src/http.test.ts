@@ -34,7 +34,6 @@ describe("requestJson", () => {
 		[
 			"cause's code",
 			() => ({
-				code: "ECONNRESET",
 				cause: {
 					get code() {
 						return throwing();
