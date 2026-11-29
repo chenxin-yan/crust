@@ -241,6 +241,17 @@ describe("withLock", () => {
 		expect(await readdir(dir)).toEqual([]);
 	});
 
+	it("takes over a dead owner's lock whose record holds a field it does not read", async () => {
+		// `1e400` parses as Infinity, which is not JSON data; the reader checks only its own fields.
+		const record = await writeRecord(lockPath, { pid: MISSING_PID });
+		writeFileSync(lockPath, `${record.slice(0, -1)},"extra":1e400}`);
+
+		const ran = await withLock(path, async () => true, { timeout: 2000 });
+
+		expect(ran).toBe(true);
+		expect(await readdir(dir)).toEqual([]);
+	});
+
 	it("lets two waiters on a dead owner's lock hold it one at a time", async () => {
 		await writeRecord(lockPath, { pid: MISSING_PID });
 		let holders = 0;
