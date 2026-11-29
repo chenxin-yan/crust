@@ -132,6 +132,36 @@ function _aDeclarationDeclaresOneType(declared: StandardTyped<string, number>) {
 	new Crust("cli").action(() => "four").output(declared);
 }
 
+// A declaration checks nothing at run time, so what it receives is checked: the awaited result
+// or a generator's return value, not the promise or generator, in either call order.
+function _aDeclarationChecksTheCompletedResult(declared: StandardTyped<object>) {
+	// @ts-expect-error the promise is an object; its value, 42, is not
+	new Crust("cli").output(declared).action(async () => 42);
+	// @ts-expect-error the generator is an object; its return value, 42, is not
+	new Crust("cli").output(declared).action(async function* () {
+		yield 1;
+		return 42;
+	});
+	// @ts-expect-error the promise is an object; its value, 42, is not
+	new Crust("cli").action(async () => 42).output(declared);
+	new Crust("cli")
+		.action(async function* () {
+			yield 1;
+			return 42;
+		})
+		// @ts-expect-error the generator is an object; its return value, 42, is not
+		.output(declared);
+	const resolved = new Crust("cli").output(declared).action(async () => ({ id: 1 }));
+	type _resolved = Expect<Equal<Completed<ReturnType<typeof resolved.run<[]>>>, object>>;
+	new Crust("cli")
+		.args({ name: "id", type: "number", required: true })
+		.output(declared)
+		.action(async ({ args }) => {
+			type _args = Expect<Equal<typeof args.id, number>>;
+			return { id: args.id };
+		});
+}
+
 // A generic validating schema is forwarded without the declaration rules.
 function _forwardGenericSchema<S extends StandardSchema>(schema: S) {
 	return new Crust("cli").output(schema);

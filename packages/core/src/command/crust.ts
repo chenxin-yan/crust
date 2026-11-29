@@ -968,9 +968,21 @@ type ActionReturnOf<S extends AnyBuilderFacts> = OutputStateOf<S>["actionReturn"
  */
 type ActionReturn<S extends AnyBuilderFacts> = [OutputSchemaOf<S>] extends [never]
 	? unknown
-	: | InferInput<OutputSchemaOf<S>>
+	: | ([Exclude<OutputSchemaOf<S>, StandardSchema>] extends [never]
+				? InferInput<OutputSchemaOf<S>>
+				: DeclaredValue<InferInput<OutputSchemaOf<S>>>)
 		| PromiseLike<InferInput<OutputSchemaOf<S>>>
 		| AsyncGenerator<unknown, InferInput<OutputSchemaOf<S>>>;
+
+/**
+ * A declaration checks nothing at run time, so what dispatch hands it, the awaited value or an
+ * async generator's `return` value, must have its type: returned as is, an object value cannot be
+ * a thenable or an async generator, which dispatch would await or drain first. A validating
+ * schema checks the value it receives itself.
+ */
+type DeclaredValue<T> = T extends object
+	? T & { readonly then?: never; readonly [Symbol.asyncIterator]?: never }
+	: T;
 
 /**
  * The values an async generator action yields; `undefined` for any other (or no) action. Erased
@@ -1945,7 +1957,7 @@ export class Crust<
 	 * A Standard Typed declaration, an object with `~standard` but no `validate`, such as a
 	 * `StandardJSONSchema<T>` with only its `jsonSchema` converters, declares the result's
 	 * type (and JSON Schema) without validating it: TypeScript's check of the action's
-	 * return is the only check, and the result is returned as the action gave it. It
+	 * completed result is the only check, and the result is returned as the action gave it. It
 	 * transforms nothing, so its input and output types must be the same; and until an
 	 * action is registered the result is `unknown` (`undefined` without an action).
 	 *
