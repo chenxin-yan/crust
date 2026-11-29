@@ -76,7 +76,7 @@ export function specDataFiles(
 	const tree = groupTree(plans, added);
 	const byGroup = Map.groupBy(
 		plans.filter(({ group }) => group !== ""),
-		({ group }) => group.split(" ")[0]!,
+		({ group }) => firstWord(group),
 	);
 	const files = groupFiles([...byGroup.keys()]);
 	// An override's output schema may `$ref` what none of its operations does.
@@ -354,6 +354,8 @@ export function onlyOperations(spec: OpenApiSpec, operationIds: ReadonlySet<stri
 export interface DataFile {
 	readonly spec: OpenApiSpec;
 	readonly plans: (operationIds: ReadonlyArray<string>) => Array<CommandPlan>;
+	/** The plan of one generated operation in it. */
+	readonly plan: (operationId: string) => CommandPlan;
 }
 
 /**
@@ -369,8 +371,8 @@ export function indexedCommands(
 	return [
 		...index.commands.map(({ name, meta, operationId, file }) =>
 			operationCommand(name, meta, () => {
-				const { spec, plans } = planned(file);
-				return { plan: plans([operationId])[0]!, options: { ...options, spec } };
+				const { spec, plan } = planned(file);
+				return { plan: plan(operationId), options: { ...options, spec } };
 			}),
 		),
 		...groupTree([], added).added,
@@ -392,6 +394,12 @@ export function indexedCommands(
 
 const planPath = ({ group, name }: CommandPlan) => (group === "" ? name : `${group} ${name}`);
 
+/** The first word of a group or command path: the top-level group, or a root command. */
+function firstWord(path: string): string {
+	const space = path.indexOf(" ");
+	return space === -1 ? path : path.slice(0, space);
+}
+
 /**
  * The paths (such as `"users list"`) of the planned commands the app lacks, or holds with other
  * arguments or without their flags, below the command that holds the most of them (any command,
@@ -404,7 +412,7 @@ export function missingCommands(
 	if (plans.length === 0) {
 		return [];
 	}
-	const tops = new Set(plans.map((plan) => planPath(plan).split(" ")[0]!));
+	const tops = new Set(plans.map((plan) => firstWord(planPath(plan))));
 	let fewest: Array<string> | undefined;
 	const nodes = [snapshot];
 	for (const node of nodes) {

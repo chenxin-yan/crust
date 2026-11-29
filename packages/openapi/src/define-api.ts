@@ -309,14 +309,15 @@ export function defineApi(options: DefineApiOptions): Api {
 	const findOperation = async (operationId: string): Promise<Operation> => {
 		byId ??= Map.groupBy(operations(document()).operations, (op) => op.id);
 		const found = byId.get(operationId) ?? [];
-		if (found.length !== 1) {
+		const [operation] = found;
+		if (operation === undefined || found.length > 1) {
 			throw new Error(
-				found.length === 0
+				operation === undefined
 					? `api: no operation "${operationId}" in the OpenAPI document`
 					: `api: the operationId "${operationId}" is ambiguous (${found.map((op) => operationLabel(op.method, op.path)).join(", ")})`,
 			);
 		}
-		return found[0]!;
+		return operation;
 	};
 
 	return createApi(
@@ -393,23 +394,27 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 				new Error(
 					`api: the OpenAPI data "${file}" has no operation "${operationId}": its "${base.id}" directory comes from another build. Ship the one \`crust build\` wrote with this CLI.`,
 				);
+			const plansById = (operationIds: ReadonlyArray<string>) =>
+				new Map(
+					planFor(onlyOperations(spec, new Set(operationIds))).commands.map((each) => [
+						each.op.id,
+						each,
+					]),
+				);
+			const planOf = (byId: ReadonlyMap<string, CommandPlan>, operationId: string) => {
+				const found = byId.get(operationId);
+				if (found === undefined) {
+					throw mismatch(operationId);
+				}
+				return found;
+			};
 			data = {
 				spec,
 				plans: (operationIds) => {
-					const byId = new Map(
-						planFor(onlyOperations(spec, new Set(operationIds))).commands.map((each) => [
-							each.op.id,
-							each,
-						]),
-					);
-					return operationIds.map((operationId) => {
-						const found = byId.get(operationId);
-						if (found === undefined) {
-							throw mismatch(operationId);
-						}
-						return found;
-					});
+					const byId = plansById(operationIds);
+					return operationIds.map((operationId) => planOf(byId, operationId));
 				},
+				plan: (operationId) => planOf(plansById([operationId]), operationId),
 			};
 			dataFiles.set(file, data);
 		}
@@ -448,7 +453,7 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 			words.length === 1 ? builtIndex.commands.find((each) => each.name === top) : undefined;
 		if (root !== undefined) {
 			const data = dataFile(root.file);
-			return { plan: data.plans([root.operationId])[0]!, spec: data.spec };
+			return { plan: data.plan(root.operationId), spec: data.spec };
 		}
 		const grouped = builtIndex.groups.find((each) => each.name === top);
 		if (grouped?.file === undefined) {
@@ -630,7 +635,11 @@ function apiExtension(
 			if (ctx.commandPath.length === 3 && api === "api" && preview === "preview") {
 				const { target, argv } = ctx.args;
 				// A request path is previewed by the command itself; its values are not checked yet.
-				if (!isWords(target) || target.length === 0 || target[0]!.startsWith("/")) {
+				if (!isWords(target)) {
+					return;
+				}
+				const [first] = target;
+				if (first === undefined || first.startsWith("/")) {
 					return;
 				}
 				const parsed = await ctx.parseCommandArgv([root!, ...target], isWords(argv) ? argv : []);
