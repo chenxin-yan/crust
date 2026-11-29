@@ -1,4 +1,4 @@
-import type { StandardSchema } from "@crustjs/utils/schema";
+import type { StandardTyped } from "@crustjs/utils/schema";
 
 import type { AnyContextFactory, AnyContextInstance } from "../api/context.ts";
 import type { ExtensionData } from "../api/extension.ts";
@@ -91,8 +91,8 @@ export interface CommandNode {
 	extensionPositions?: ReadonlyMap<string, number>;
 	/** The Command Action */
 	run?: CommandAction | undefined;
-	/** Schema from `.output()` that validates and transforms the action result */
-	outputSchema?: StandardSchema;
+	/** Schema from `.output()` that validates and transforms the action result, or only declares its type */
+	outputSchema?: StandardTyped;
 	/** Documentation headings from `.group()`, in code order */
 	groups?: ReadonlyArray<CommandGroup>;
 }

@@ -13,7 +13,7 @@ import type {
 	UseSource,
 } from "@crustjs/core";
 import type { JsonObject } from "@crustjs/utils/json";
-import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
+import type { StandardJSONSchema, StandardSchema, StandardTyped } from "@crustjs/utils/schema";
 
 import { nextPage } from "./api-command.ts";
 import type { SpecDocument, SentPage } from "./api-command.ts";
@@ -558,15 +558,14 @@ function withoutRequired(schema: JsonObject, names: ReadonlySet<string>): JsonOb
 }
 
 /**
- * The `.output()` schema: it passes every result (the API checks its own responses) and
+ * The `.output()` declaration: it validates no result (the API checks its own responses) and
  * advertises `schema` when there is one.
  */
-function outputWrapper(advertised: JsonObject | undefined): StandardSchema {
+function outputWrapper(advertised: JsonObject | undefined): StandardTyped {
 	return {
 		"~standard": {
 			version: 1,
 			vendor: VENDOR,
-			validate: (value) => ({ value }),
 			...(advertised && { jsonSchema: { input: () => advertised, output: () => advertised } }),
 		},
 	};

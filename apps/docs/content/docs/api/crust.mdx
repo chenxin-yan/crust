@@ -238,6 +238,7 @@ const whoami = new Crust("whoami")
 - A rejected result fails the invocation with an [`OUTPUT`](/docs/api/errors#outputerrordetails) error, exit `1` under `execute()`.
 - A command without an action and without subcommands passes `undefined` to the schema, whose output becomes the result. A `handled` invocation (a flag handler or `noAction` took over) has no result to validate.
 - A later `.output()` replaces the schema. Without `.output()`, results are not validated.
+- A [Standard Typed](https://standardschema.dev) declaration, an object whose `~standard` has no `validate`, declares the result's type without validating it: TypeScript's check of the action's return is the only check, and the action's result is the `result` as it is. Annotate it with the type to declare, and give it Standard JSON Schema converters (`~standard.jsonSchema`) to publish the result's JSON Schema. A declaration is not accepted as an argument or flag `schema`, which must validate.
 - The command's [`CommandSnapshot`](/docs/api/types#commandsnapshot) has `output: true` and, when the schema can produce one, its output JSON Schema in `outputSchema` (see [`standardJsonSchema()`](/docs/modules/core#tooling-subpath)).
 
 ## `.action(action)`

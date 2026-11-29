@@ -1,4 +1,4 @@
-import type { StandardSchema } from "@crustjs/utils/schema";
+import type { StandardJSONSchema, StandardSchema, StandardTyped } from "@crustjs/utils/schema";
 import { z } from "zod";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
@@ -99,5 +99,31 @@ function _actionlessCommandsResolveToTheSchemaOutput() {
 
 function _schemasWithoutTypesAcceptAnyReturn(schema: StandardSchema) {
 	const app = new Crust("cli").output(schema).action(() => 42);
+	type _result = Expect<Equal<Completed<ReturnType<typeof app.run<[]>>>, unknown>>;
+}
+
+// A Standard Typed declaration (no `validate`) types the result; TypeScript is its only check.
+function _declarationsTypeTheResult(
+	declared: StandardTyped<User>,
+	typed: StandardJSONSchema<User>,
+) {
+	const app = new Crust("cli").output(declared).action(() => ({ id: 1, status: "active" }));
+	type _result = Expect<Equal<Completed<ReturnType<typeof app.run<[]>>>, User>>;
+	const withJson = new Crust("cli").output(typed).action(() => ({ id: 1, status: "active" }));
+	type _json = Expect<Equal<Completed<ReturnType<typeof withJson.run<[]>>>, User>>;
+	// @ts-expect-error the action returns a string id
+	new Crust("cli").output(declared).action(() => ({ id: "1", status: "active" }));
+	// @ts-expect-error `.output()` after `.action()` checks the action's result against it
+	new Crust("cli").action(() => ({ id: "1" })).output(declared);
+	// @ts-expect-error a declaration does not validate, so it is not a flag schema
+	new Crust("cli").flags({ user: { type: "json", schema: declared } });
+	// @ts-expect-error nor an argument schema
+	new Crust("cli").args({ name: "user", schema: declared });
+}
+
+function _declarationsWithoutTypesAcceptAnyReturn() {
+	const app = new Crust("cli")
+		.output({ "~standard": { version: 1, vendor: "crust-test" } })
+		.action(() => 42);
 	type _result = Expect<Equal<Completed<ReturnType<typeof app.run<[]>>>, unknown>>;
 }

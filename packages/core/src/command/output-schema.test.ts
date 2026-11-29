@@ -1,5 +1,5 @@
 import { parseJsonValue } from "@crustjs/utils/json";
-import type { StandardSchema } from "@crustjs/utils/schema";
+import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
@@ -16,6 +16,27 @@ const anything: StandardSchema = {
 };
 
 describe(".output()", () => {
+	it("returns the result unvalidated and publishes the JSON Schema of a declaration", async () => {
+		const jsonSchema = { type: "object" };
+		const declared: StandardJSONSchema<{ id: number }> = {
+			"~standard": {
+				version: 1,
+				vendor: "crust-test",
+				jsonSchema: { input: () => jsonSchema, output: () => jsonSchema },
+			},
+		};
+		const result = { id: 1 };
+		const app = new Crust("cli").output(declared).action(() => result);
+
+		const outcome = await app.run([]);
+
+		expect(outcome).toMatchObject({ status: "completed" });
+		expect(outcome.status === "completed" && outcome.result).toBe(result);
+		const snapshot = await app.snapshot();
+		expect(snapshot.outputSchema).toEqual(jsonSchema);
+		expect(snapshot.output).toBe(true);
+	});
+
 	it("returns the schema output as the run() result", async () => {
 		const app = new Crust("cli").output(user).action(() => ({ id: 1 }));
 

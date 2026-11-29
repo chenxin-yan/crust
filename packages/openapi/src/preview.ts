@@ -3,7 +3,7 @@ import { CrustError, defineCommand } from "@crustjs/core";
 import type { CommandDefinition, CommandShape, NoKeys } from "@crustjs/core";
 import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
-import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
+import type { StandardJSONSchema } from "@crustjs/utils/schema";
 
 import { passThroughRequest, requestFlags } from "./api-command.ts";
 import type { ApiRequestFlags } from "./api-command.ts";
@@ -72,7 +72,8 @@ const argvArg = {
 	description: "The generated command's arguments and flags, after --",
 } as const;
 
-const previewSchema: StandardSchema<unknown, ApiPreview> & StandardJSONSchema = (() => {
+// A declaration, not a validator: TypeScript checks that the action returns an ApiPreview.
+const previewSchema: StandardJSONSchema<ApiPreview> = (() => {
 	const jsonSchema = {
 		type: "object",
 		properties: {
@@ -89,8 +90,6 @@ const previewSchema: StandardSchema<unknown, ApiPreview> & StandardJSONSchema = 
 		"~standard": {
 			version: 1,
 			vendor: "@crustjs/openapi",
-			// SAFETY: only the action's own return value, an ApiPreview, reaches it; the schema publishes its shape.
-			validate: (value) => ({ value: value as ApiPreview }),
 			jsonSchema: { input: () => jsonSchema, output: () => jsonSchema },
 		},
 	};

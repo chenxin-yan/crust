@@ -1,7 +1,12 @@
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { normalizeStandardIssues } from "@crustjs/utils/schema";
-import type { StandardJSONSchema, StandardSchema, ValidationIssue } from "@crustjs/utils/schema";
+import type {
+	StandardJSONSchema,
+	StandardSchema,
+	StandardTyped,
+	ValidationIssue,
+} from "@crustjs/utils/schema";
 
 import { CrustError } from "../errors.ts";
 import type { ArgsDef, FlagsDef, ParseResult, ValidatedInput } from "../types.ts";
@@ -73,13 +78,23 @@ export async function applySchemas<A extends ArgsDef = ArgsDef, F extends FlagsD
 	>;
 }
 
+/** Whether `schema` validates, or is a Standard Typed declaration of a type only. */
+function validates(schema: StandardTyped): schema is StandardSchema {
+	const props: Partial<StandardSchema["~standard"]> = schema["~standard"];
+	return typeof props.validate === "function";
+}
+
 /**
- * Validate a Command Action result against its `.output()` schema.
+ * Validate a Command Action result against its `.output()` schema. A declaration without
+ * `validate` returns the result as it is: TypeScript checked the action's return against it.
  *
  * @returns The schema output, which replaces the result
  * @throws {CrustError} `OUTPUT` listing every schema issue
  */
-export async function applyOutputSchema(schema: StandardSchema, result: unknown): Promise<unknown> {
+export async function applyOutputSchema(schema: StandardTyped, result: unknown): Promise<unknown> {
+	if (!validates(schema)) {
+		return result;
+	}
 	const issues: Array<ValidationIssue> = [];
 	const validated = await runSchema(schema, result, [], issues);
 	if (validated.ok) {
@@ -108,7 +123,7 @@ export async function applyOutputSchema(schema: StandardSchema, result: unknown)
  * ```
  */
 export function standardJsonSchema(
-	schema: StandardSchema,
+	schema: StandardTyped,
 	direction: "input" | "output",
 ): JsonObject | undefined {
 	// Standard JSON Schema is optional on a Standard Schema; check before calling.

@@ -10,7 +10,7 @@ import type {
 	InvocationOutcome,
 	NoKeys,
 } from "@crustjs/core";
-import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
+import type { StandardJSONSchema } from "@crustjs/utils/schema";
 
 /** One usage event. It never carries argument or flag values. */
 export interface TelemetryEvent {
@@ -89,12 +89,11 @@ const STATUS_JSON_SCHEMA = {
 	additionalProperties: false,
 };
 
-const statusSchema: StandardSchema<TelemetryStatus> & StandardJSONSchema<TelemetryStatus> = {
+// A declaration, not a validator: TypeScript checks that the actions below return a status.
+const statusSchema: StandardJSONSchema<TelemetryStatus> = {
 	"~standard": {
 		version: 1,
 		vendor: "crust",
-		// SAFETY: only the actions below return here, and TypeScript checks that they return a status.
-		validate: (value) => ({ value: value as TelemetryStatus }),
 		jsonSchema: { input: () => STATUS_JSON_SCHEMA, output: () => STATUS_JSON_SCHEMA },
 	},
 };

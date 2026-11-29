@@ -1,4 +1,4 @@
-import type { InferInput, InferOutput, StandardSchema } from "@crustjs/utils/schema";
+import type { InferInput, InferOutput, StandardTyped } from "@crustjs/utils/schema";
 
 import { validateContextAvailability, definingOf } from "../api/context.ts";
 import type {
@@ -925,7 +925,7 @@ type AppRecursiveFlagsOf<S extends AnyBuilderFacts> = Exclude<S["recursiveFlags"
  * (`undefined` before any `.action()`), kept apart from the result the schema produces.
  */
 type OutputState = {
-	readonly schema: StandardSchema | undefined;
+	readonly schema: StandardTyped | undefined;
 	readonly actionReturn: AnyActionCompletion | undefined;
 };
 
@@ -1000,7 +1000,7 @@ type ActionResult<S extends AnyBuilderFacts, R> = [OutputSchemaOf<S>] extends [n
 // a state that may have no action (see `InitialOutputState`) has nothing to check.
 type OutputResultBrand<
 	Return extends AnyActionCompletion | undefined,
-	S extends StandardSchema,
+	S extends StandardTyped,
 > = undefined extends Return
 	? unknown
 	: [NonNullable<Return>[0]] extends [InferInput<S>]
@@ -1141,7 +1141,7 @@ type AfterOutput<
 	Tree extends object,
 	CtxFlags extends FlagsDef,
 	Facts extends AnyBuilderFacts,
-	S extends StandardSchema,
+	S extends StandardTyped,
 	Meta extends RootCommandMeta | undefined,
 	Caps extends "app" | "recipe",
 > = Crust<
@@ -1911,14 +1911,19 @@ export class Crust<
 	 * schema's input instead. Calling `.output()` again replaces the schema. The
 	 * original builder is not mutated.
 	 *
-	 * @param schema - Standard Schema for the action result
+	 * A Standard Typed declaration, an object with `~standard` but no `validate`, such as a
+	 * `StandardJSONSchema<T>` with only its `jsonSchema` converters, declares the result's
+	 * type (and JSON Schema) without validating it: TypeScript's check of the action's
+	 * return is the only check, and the result is returned as the action gave it.
+	 *
+	 * @param schema - Standard Schema, or Standard Typed declaration, for the action result
 	 * @returns A new `Crust` instance with the output schema registered
 	 */
-	output<S extends StandardSchema>(
+	output<S extends StandardTyped>(
 		schema: S & OutputResultBrand<ActionReturnOf<Facts>, S>,
 	): AfterOutput<Flags, A, Ctx, Tree, CtxFlags, Facts, S, Meta, Caps>;
 
-	output(schema: StandardSchema): AnyBuilder {
+	output(schema: StandardTyped): AnyBuilder {
 		return this.clone({ outputSchema: schema });
 	}
 

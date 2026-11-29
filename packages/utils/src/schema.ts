@@ -71,6 +71,25 @@ interface StandardSchemaProps<Input = unknown, Output = Input> {
 // ────────────────────────────────────────────────────────────────────────────
 
 /**
+ * A Standard Typed object (`StandardTypedV1` in `@standard-schema/spec` v1.1.0): the
+ * `~standard` properties every Standard Schema and Standard JSON Schema shares, and
+ * nothing that validates. Its type parameters only declare types: annotate one,
+ * `const result: StandardTyped<Report> = { "~standard": { version: 1, vendor: "acme" } }`,
+ * to declare a type without a validator.
+ */
+export type StandardTyped<Input = unknown, Output = Input> = {
+	/** The Standard Typed properties. */
+	readonly "~standard": {
+		/** The version number of the standard. */
+		readonly version: 1;
+		/** The vendor name of the schema library. */
+		readonly vendor: string;
+		/** Inferred types associated with the schema. */
+		readonly types?: StandardSchemaTypes<Input, Output> | undefined;
+	};
+};
+
+/**
  * A Standard Schema-compatible schema object.
  *
  * Any schema library implementing the Standard Schema v1 spec
@@ -109,10 +128,11 @@ export type StandardJSONSchema<Input = unknown, Output = Input> = {
 };
 
 /**
- * Infer the input type a Standard Schema accepts: the phantom `types.input`
- * when available, otherwise `unknown`, since `validate()` accepts any value.
+ * Infer the input type a Standard Schema, or a {@link StandardTyped} declaration, accepts:
+ * the phantom `types.input` when available, otherwise `unknown`, since `validate()` accepts
+ * any value.
  */
-export type InferInput<S extends StandardSchema> = S extends unknown
+export type InferInput<S extends StandardTyped> = S extends unknown
 	? "types" extends keyof S["~standard"]
 		? [NonNullable<S["~standard"]["types"]>] extends [never]
 			? unknown
@@ -127,18 +147,23 @@ type SuccessValue<R> = R extends { readonly issues: ReadonlyArray<unknown> }
 		? Output
 		: never;
 
+/** The awaited successful result of a `validate()`; `unknown` for a declaration without one. */
+type ValidatedOutput<Props> = Props extends { readonly validate: (value: never) => infer R }
+	? SuccessValue<Awaited<R>>
+	: unknown;
+
 /**
- * Infer the output type produced by a Standard Schema on success: the
- * phantom `types.output` when available, otherwise the awaited successful
- * `validate()` result, since `types` may be omitted or undefined. Distributes so
- * each member of a schema union keeps its own precedence.
+ * Infer the output type produced by a Standard Schema on success, or declared by a
+ * {@link StandardTyped} object: the phantom `types.output` when available, otherwise the
+ * awaited successful `validate()` result, since `types` may be omitted or undefined.
+ * Distributes so each member of a schema union keeps its own precedence.
  */
-export type InferOutput<S extends StandardSchema> = S extends unknown
+export type InferOutput<S extends StandardTyped> = S extends unknown
 	? "types" extends keyof S["~standard"]
 		? [NonNullable<S["~standard"]["types"]>] extends [never]
-			? SuccessValue<Awaited<ReturnType<S["~standard"]["validate"]>>>
+			? ValidatedOutput<S["~standard"]>
 			: NonNullable<S["~standard"]["types"]>["output"]
-		: SuccessValue<Awaited<ReturnType<S["~standard"]["validate"]>>>
+		: ValidatedOutput<S["~standard"]>
 	: never;
 
 // ────────────────────────────────────────────────────────────────────────────
