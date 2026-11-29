@@ -769,7 +769,8 @@ type ExtensionFactoryOf<Args extends ReadonlyArray<unknown>, E> =
 				HookFlags,
 				E extends { readonly id: infer Id extends string } ? Id : string
 			>
-		: never;
+		: // An erased Extension (an `AnyExtension`) has no record types to carry; the factory returns it as is.
+			((...args: Args) => E) & { readonly id: string };
 
 /** Hooks that run before flag validation, where pulling a Context that owns flags rejects. */
 type PreValidationHook = "setup" | "renderer" | "defaults" | "preRun";
