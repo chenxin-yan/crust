@@ -36,7 +36,8 @@ function valueSchema(def: ArgSnapshot | FlagSnapshot): CommandInputPropertySchem
 	if (def.choices) {
 		return { type: "string", enum: [...def.choices] };
 	}
-	switch (def.type) {
+	const valueType = def.type;
+	switch (valueType) {
 		case "json":
 			return {};
 		case "url":
@@ -45,7 +46,7 @@ function valueSchema(def: ArgSnapshot | FlagSnapshot): CommandInputPropertySchem
 			return { type: "integer", minimum: 0 };
 		case "number":
 		case "integer": {
-			const schema: Writable<CommandInputPropertySchema> = { type: def.type };
+			const schema: Writable<CommandInputPropertySchema> = { type: valueType };
 			// Each bound read once, so the value published is the value checked.
 			const { min, max } = def;
 			if (min !== undefined && Number.isFinite(min)) {
@@ -61,8 +62,9 @@ function valueSchema(def: ArgSnapshot | FlagSnapshot): CommandInputPropertySchem
 		case "exclusive":
 			return exclusiveSchema(def.flags ?? {});
 		default:
-			// `string`, `path`, and `undefined`: only schema-backed args omit `type`; custom
-			// `parse` and schemas without a usable `inputSchema` map by their token type.
+			// Only schema-backed args omit `type`; custom `parse` and schemas without a usable
+			// `inputSchema` map by their token type. A new value type fails to compile here.
+			valueType satisfies "string" | "path" | undefined;
 			return { type: "string" };
 	}
 }

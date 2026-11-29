@@ -57,34 +57,37 @@ export function toolResultFromOutcome(outcome: RunOutcome<unknown>): CallToolRes
 }
 
 function resultFromOutcome(outcome: RunOutcome<unknown>): CallToolResult {
-	if (outcome.status === "failed") {
-		return text(failureText(outcome));
-	}
-	if (outcome.status === "completed") {
-		try {
-			// The copy is all the transport sees, so action getters run exactly once.
-			const result = parseJsonValue(outcome.result);
-			const json = JSON.stringify(
-				result,
-				// `-0` serializes as `0`; throwing takes the stdout fallback below.
-				(_key, value: unknown) => {
-					if (Object.is(value, -0)) {
-						throw new RangeError("-0 does not survive JSON");
-					}
-					return value;
-				},
-				2,
-			);
-			return {
-				content: [{ type: "text", text: json }],
-				structuredContent: isJsonObject(result) ? result : { result },
-			};
-		} catch {
-			// Non-JSON results and throwing getters keep the stdout fallback.
+	switch (outcome.status) {
+		case "completed": {
+			try {
+				// The copy is all the transport sees, so action getters run exactly once.
+				const result = parseJsonValue(outcome.result);
+				const json = JSON.stringify(
+					result,
+					// `-0` serializes as `0`; throwing takes the stdout fallback below.
+					(_key, value: unknown) => {
+						if (Object.is(value, -0)) {
+							throw new RangeError("-0 does not survive JSON");
+						}
+						return value;
+					},
+					2,
+				);
+				return {
+					content: [{ type: "text", text: json }],
+					structuredContent: isJsonObject(result) ? result : { result },
+				};
+			} catch {
+				// Non-JSON results and throwing getters keep the stdout fallback.
+			}
+			return text(outcome.stdout);
 		}
+		case "handled":
+			return text(outcome.stdout);
+		default:
+			// `failureText` takes only a failed outcome, so a new status fails to compile here.
+			return text(failureText(outcome));
 	}
-	// A handled invocation, or a completed one whose result is not JSON.
-	return text(outcome.stdout);
 }
 
 /** Runs a command of the served application: an action's `runCommand`, or `app.run()`. */
