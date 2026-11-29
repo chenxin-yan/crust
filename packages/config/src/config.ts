@@ -649,8 +649,7 @@ export function defineConfig<
 		const key = {
 			name: "key",
 			type: "string",
-			// SAFETY: the setting names, as the choices of the argument.
-			choices: keys as [string, ...Array<string>],
+			choices: keys,
 			required: true,
 			description: "A setting",
 		} as const;
