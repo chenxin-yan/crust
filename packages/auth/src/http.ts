@@ -165,24 +165,32 @@ async function readCapped(response: Response): Promise<string> {
 	const reader = response.body.getReader();
 	const chunks: Array<Uint8Array> = [];
 	let total = 0;
-	for (;;) {
-		const result = await reader.read();
-		if (result.done) {
-			break;
+	try {
+		for (;;) {
+			const result = await reader.read();
+			if (result.done) {
+				break;
+			}
+			const value: unknown = result.value;
+			if (!types.isUint8Array(value)) {
+				await reader.cancel().catch(() => {});
+				throw new TypeError("The response body is not bytes");
+			}
+			// A copy reads the chunk's own length, not a byteLength property the stream may have set.
+			const bytes = new Uint8Array(value);
+			total += bytes.byteLength;
+			if (total > MAX_RESPONSE_BYTES) {
+				await reader.cancel().catch(() => {});
+				throw new ResponseTooLargeError();
+			}
+			chunks.push(bytes);
 		}
-		const value: unknown = result.value;
-		if (!types.isUint8Array(value)) {
-			await reader.cancel().catch(() => {});
-			throw new TypeError("The response body is not bytes");
+	} finally {
+		try {
+			reader.releaseLock();
+		} catch {
+			// Unlocking is for a fetch that keeps its Response; it never replaces the error reported.
 		}
-		// A copy reads the chunk's own length, not a byteLength property the stream may have set.
-		const bytes = new Uint8Array(value);
-		total += bytes.byteLength;
-		if (total > MAX_RESPONSE_BYTES) {
-			await reader.cancel().catch(() => {});
-			throw new ResponseTooLargeError();
-		}
-		chunks.push(bytes);
 	}
 	return Buffer.concat(chunks).toString("utf8");
 }
