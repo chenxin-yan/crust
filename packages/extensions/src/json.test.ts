@@ -225,6 +225,22 @@ describe("json", () => {
 		});
 	});
 
+	it("reads the details with one get, so a Proxy's get trap can supply them", async () => {
+		const error = new Proxy(new Error("quota"), {
+			get: (target, key) =>
+				key === jsonErrorDetails ? { limit: 3 } : target[key as keyof typeof target],
+		});
+		const app = appReturning(() => {
+			throw error;
+		});
+
+		expect(await captureExecute(app, ["--json"])).toEqual({
+			stdout: "",
+			stderr: 'working\n{"message":"quota","details":{"limit":3}}\n',
+			exitCode: 1,
+		});
+	});
+
 	it("renders a message-less Error by its name, as the text line does", async () => {
 		class NotFound extends Error {
 			override name = "NotFound";
