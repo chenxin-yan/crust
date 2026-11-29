@@ -18,11 +18,10 @@ export function searchCommands(root: CommandSnapshot, task: string): ReadonlyArr
 		}
 	};
 	visit(root, []);
-	const search = createSearchIndex(
-		commands.map(({ path, command }) => commandSearchItem(path, command)),
+	const search = createSearchIndex(commands, ({ path, command }) =>
+		commandSearchItem(path, command),
 	);
-	return search(task, 5).map((at) => {
-		const { path, command } = commands[at]!;
+	return search(task, 5).map(({ path, command }) => {
 		const line = [root.meta.name, ...path].join(" ");
 		const { description } = command.meta;
 		return description === undefined

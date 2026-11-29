@@ -243,7 +243,7 @@ async function serverFactory(
 	const byName = new Map(entries.map((entry) => [entry[0].name, entry]));
 	const catalogue = options.discovery === "progressive" ? discoveryTools() : undefined;
 	// Built on the first search_tools call, so serving tools never loads the ranking.
-	let search: Promise<SearchIndex> | undefined;
+	let search: Promise<SearchIndex<ToolEntry>> | undefined;
 	const { ProtocolError, ProtocolErrorCode, Server } = await import("@modelcontextprotocol/server");
 	const invalid = (message: string) => new ProtocolError(ProtocolErrorCode.InvalidParams, message);
 	const toolNamed = (name: string): ToolEntry => {
@@ -282,15 +282,14 @@ async function serverFactory(
 					}
 					search ??= import("@crustjs/utils/search").then(
 						({ commandSearchItem, createSearchIndex }) =>
-							createSearchIndex(
-								entries.map(([tool, command]) => commandSearchItem(tool.path, command)),
+							createSearchIndex(entries, ([tool, command]) =>
+								commandSearchItem(tool.path, command),
 							),
 					);
 					return discovered(
-						(await search)(query, limit).map((at) => {
-							const { name, description } = tools[at]!;
-							return description === undefined ? { name } : { name, description };
-						}),
+						(await search)(query, limit).map(([{ name, description }]) =>
+							description === undefined ? { name } : { name, description },
+						),
 					);
 				}
 				case "get_tool_details": {
