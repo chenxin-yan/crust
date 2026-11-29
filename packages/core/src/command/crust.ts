@@ -192,20 +192,18 @@ export interface RootCommandMeta
 
 /**
  * A builder in any state, root or recipe: what the builder methods' implementations return, whose
- * overloads state each result. Every parameter is `any`: the builder's state is invariant.
+ * overloads state each result.
  */
-// oxlint-disable-next-line typescript/no-explicit-any -- the builder's state parameters are invariant, so only `any` admits a builder in every state; `unknown` or `never` would reject them.
-type AnyBuilder = Crust<any, any, any, any, any, any, any, any, any, any>;
+type AnyBuilder = BuilderFromState<BuilderState>;
 
 /**
  * What a command recipe must return: a recipe builder, which carries the shape and dependency
  * evidence `defineCommand` and `.command()` read from it. The class itself, not its fields: a
  * record spread from the builder (whose private members it lacks) could pair the untouched
- * builder's types with another builder's node. "recipe" rules out a root application. Every
- * other parameter is `any`: the builder's state is invariant, so no erased state covers them all.
+ * builder's types with another builder's node. "recipe" rules out a root application; the rest
+ * of the state is erased (see `BuilderState`).
  */
-// oxlint-disable-next-line typescript/no-explicit-any -- the builder's state parameters are invariant, so only `any` admits a recipe builder in every state; `unknown` or `never` would reject them.
-export type CommandRecipeResult = Crust<any, any, any, any, any, any, any, any, any, "recipe">;
+export type CommandRecipeResult = BuilderFromState<BuilderState, "recipe">;
 
 // Sealed recipes build local types; .add checks the completed shape against
 // call-site Context flags. Checked attachment carries destination validation into the recipe.
@@ -1357,8 +1355,11 @@ type ExplicitTypeArgumentsError = {
 	readonly FIX_EXPLICIT_TYPE_ARGUMENTS: "Builder methods infer their type arguments; remove the explicit type arguments";
 } & { readonly [K in keyof BuilderState]: never };
 
-/** The builder a `.group()` block's last call left, rebuilt from its state. */
-type GroupResult<State extends BuilderState> = Crust<
+/** The builder of a state, such as the one a `.group()` block's last call left. */
+type BuilderFromState<
+	State extends BuilderState,
+	Caps extends "app" | "recipe" = State["caps"],
+> = Crust<
 	State["flags"],
 	State["args"],
 	State["ctx"],
@@ -1368,7 +1369,7 @@ type GroupResult<State extends BuilderState> = Crust<
 	State["result"],
 	State["meta"],
 	string,
-	State["caps"]
+	Caps
 >;
 
 /** What a `.group()` block receives: its first call makes it a command group or a flag group. */
@@ -2140,7 +2141,7 @@ export class Crust<
 		this: StateReceiver<State>,
 		title: string,
 		block: (group: GroupBuilder<State>) => R,
-	): GroupResult<R["_state"]>;
+	): BuilderFromState<R["_state"]>;
 
 	// The block is called with an ErasedGroupHandle.
 	// oxlint-disable-next-line typescript/no-explicit-any -- the overload's block takes a `GroupBuilder<State>`, which no erased handle type relates to, and an implementation signature must accept every overload's parameters.
