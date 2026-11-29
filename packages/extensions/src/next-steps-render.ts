@@ -69,14 +69,15 @@ function stepArgv(
 		// An exclusive group's value names the member to spell: `{ flag: "all" }` is `--all`.
 		if (flag.flags) {
 			const member = typeof value === "object" && value !== null && "flag" in value ? value : {};
-			const memberFlag = member.flag;
-			const memberEntry = Object.entries(flag.flags).find(
-				([memberName]) => memberName === memberFlag,
-			);
-			if (!memberEntry) {
+			// Read once: caller input may be accessor-backed, and every use must see the same name.
+			const memberName = member.flag;
+			if (typeof memberName !== "string") {
 				throw new Error(`"--${key}" value names none of its flags`);
 			}
-			const [memberName, memberDef] = memberEntry;
+			const memberDef = Object.hasOwn(flag.flags, memberName) ? flag.flags[memberName] : undefined;
+			if (memberDef === undefined) {
+				throw new Error(`"--${key}" value names none of its flags`);
+			}
 			const boolean = memberDef.type === "boolean";
 			// As `run()` reads it: no other key, and a boolean member takes no value.
 			if (
