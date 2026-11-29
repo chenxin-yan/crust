@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 import { createStore, CrustStoreError, stateDir, withLock } from "@crustjs/store";
-import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import type { StandardSchema } from "@crustjs/utils/schema";
 
@@ -625,9 +625,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 		let plain: StoredSecret | undefined;
 		try {
 			plain = parseSecret(
-				parseJsonValue(
-					JSON.parse(await unseal(cryptoKey, secret, aadOf(options.app, key, record))),
-				),
+				parseJsonText(await unseal(cryptoKey, secret, aadOf(options.app, key, record))),
 			);
 		} catch {
 			// Tampered, or moved from another record, key or generation.

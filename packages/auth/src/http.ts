@@ -1,4 +1,4 @@
-import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
 import {
@@ -93,7 +93,7 @@ export async function requestJson(
 		const text = await readCapped(response);
 		let body: JsonValue | undefined;
 		try {
-			body = parseJsonValue(JSON.parse(text));
+			body = parseJsonText(text);
 		} catch {
 			body = undefined;
 		}
