@@ -53,7 +53,9 @@ function _typecheckChecksDependencyGraphsAtEveryCompositionBoundary() {
 	new Crust("cli").provide(config(), db()).extend(extension);
 
 	const widened: AnyContextFactory = config;
-	new Crust("cli").provide(widened(undefined));
+	// @ts-expect-error -- a widened factory's options are unknown, so it cannot be called
+	widened(undefined);
+	new Crust("cli").provide(widened.of({ url: "postgres://" }));
 
 	const invalidCompositions = () => {
 		// @ts-expect-error -- db's transitive dependency closure is unsatisfied

@@ -18,6 +18,7 @@ Exact overloads and generic constraints live in [`command/crust.ts`](https://git
 `defineCommand()` returns a frozen `CommandDefinition`: a name, static config, and a recipe. It has no `run()` or `execute()`; register it with [`.add()`](#adddefinitions).
 
 - The recipe receives a `CommandDefinitionBuilder`, the configure-only form of `Crust`.
+- To hold or pass definitions without reading their types, use `AnyCommandDefinition`: every definition is assignable to it, whatever its name, aliases, input, or Context dependencies.
 - Neither `defineCommand()` nor `.add()` runs the recipe. Each addition materializes independently on first use by an invocation, snapshot, or documentation pass.
 - Help and typo suggestions read only the config, never the recipe.
 - Successful materialization is cached; a recipe that throws may run again on a later attempt. Don't rely on recipe side effects.

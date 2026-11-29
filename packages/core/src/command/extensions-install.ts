@@ -3,13 +3,13 @@ import type { ExtensionData } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import { normalizeSection } from "../sections.ts";
 import type { SectionOwner } from "../sections.ts";
-import type { CommandDefinition } from "./crust.ts";
+import type { AnyCommandDefinition } from "./crust.ts";
 import { registerFlag } from "./node.ts";
 import type { CommandContext, CommandNode } from "./node.ts";
 import { contributeSection, createSnapshotProjector } from "./snapshot.ts";
 
 export type MaterializeCommandDefinition = (
-	definition: CommandDefinition,
+	definition: AnyCommandDefinition,
 	parent: CommandNode,
 	extensionId?: string,
 ) => CommandNode;
