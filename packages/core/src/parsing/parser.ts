@@ -1177,16 +1177,15 @@ export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = Flag
 			return Object.hasOwn(flagInput, name) && flagInput[name] !== undefined ? "env" : undefined;
 		}),
 	});
+	// `flagValues` keys follow first occurrence in argv. Environment values have no
+	// position; sorting them keeps the order independent of declaration order.
+	const envFlags = [...present].filter((name) => !Object.hasOwn(flagValues, name));
+	envFlags.sort();
 	return {
 		args,
 		flags,
 		excessArgs: positionals.slice(consumed),
-		// `flagValues` keys follow first occurrence in argv. Environment values have no
-		// position; sorting them keeps the order independent of declaration order.
-		flagOrder: [
-			...Object.keys(flagValues).filter((name) => present.has(name)),
-			...[...present].filter((name) => !Object.hasOwn(flagValues, name)).toSorted(),
-		],
+		flagOrder: [...Object.keys(flagValues).filter((name) => present.has(name)), ...envFlags],
 		...(suppliedArgs.size > 0 && { suppliedArgs }),
 		sources,
 		...(valueErrors.size > 0 && { valueErrors }),
@@ -1357,9 +1356,11 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 		suppliedArgs,
 	);
 	// Key order stands in for command-line order; environment values follow, sorted, as on argv.
+	const envFlags = [...fromEnv].filter((name) => present.has(name));
+	envFlags.sort();
 	const flagOrder = [
 		...Object.keys(inputFlags ?? {}).filter((name) => present.has(name) && !fromEnv.has(name)),
-		...[...fromEnv].filter((name) => present.has(name)).toSorted(),
+		...envFlags,
 	];
 	return {
 		args,
