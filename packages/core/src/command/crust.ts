@@ -997,19 +997,25 @@ type ActionResult<S extends AnyBuilderFacts, R> = [OutputSchemaOf<S>] extends [n
 	? ActionCompletion<R>[0]
 	: Awaited<InferOutput<OutputSchemaOf<S>>>;
 
+// A declaration transforms nothing, so it declares one type: its input and output must agree.
+// Checked per member, so validating members of a union may still transform.
+type OutputResultBrand<Return extends AnyActionCompletion | undefined, S extends OutputSchema> = [
+	TransformingDeclarations<S>,
+] extends [never]
+	? ActionReturnBrand<Return, S>
+	: {
+			readonly FIX_OUTPUT: "A declaration without validate transforms nothing: its input and output types must be the same";
+		};
+
+/** The members of `S` without `validate` whose input and output types differ. */
+type TransformingDeclarations<S extends OutputSchema> = S extends StandardSchema
+	? never
+	: [InferInput<S>, InferOutput<S>] extends [InferOutput<S>, InferInput<S>]
+		? never
+		: S;
+
 // `.output()` after `.action()` checks the action's result against the new schema;
 // a state that may have no action (see `InitialOutputState`) has nothing to check.
-// A declaration transforms nothing, so it declares one type: its input and output must agree.
-type OutputResultBrand<Return extends AnyActionCompletion | undefined, S extends OutputSchema> = [
-	S,
-] extends [StandardSchema]
-	? ActionReturnBrand<Return, S>
-	: [InferInput<S>, InferOutput<S>] extends [InferOutput<S>, InferInput<S>]
-		? ActionReturnBrand<Return, S>
-		: {
-				readonly FIX_OUTPUT: "A declaration without validate transforms nothing: its input and output types must be the same";
-			};
-
 type ActionReturnBrand<
 	Return extends AnyActionCompletion | undefined,
 	S extends OutputSchema,
@@ -1946,6 +1952,12 @@ export class Crust<
 	 * @param schema - Standard Schema, or Standard Typed declaration, for the action result
 	 * @returns A new `Crust` instance with the output schema registered
 	 */
+	output<S extends StandardSchema>(
+		schema: S & ActionReturnBrand<ActionReturnOf<Facts>, S>,
+	): AfterOutput<Flags, A, Ctx, Tree, CtxFlags, Facts, S, Meta, Caps>;
+
+	// A separate signature, so a generic `S extends StandardSchema` resolves without the
+	// declaration rules, which only a declaration or a union with one needs.
 	output<S extends OutputSchema>(
 		schema: S & OutputResultBrand<ActionReturnOf<Facts>, S>,
 	): AfterOutput<Flags, A, Ctx, Tree, CtxFlags, Facts, S, Meta, Caps>;

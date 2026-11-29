@@ -132,6 +132,22 @@ function _aDeclarationDeclaresOneType(declared: StandardTyped<string, number>) {
 	new Crust("cli").action(() => "four").output(declared);
 }
 
+// A generic validating schema is forwarded without the declaration rules.
+function _forwardGenericSchema<S extends StandardSchema>(schema: S) {
+	return new Crust("cli").output(schema);
+}
+
+// In a union, only the members without `validate` must declare one type.
+function _unionsCheckEachDeclaration(
+	mixed: StandardSchema<string, number> | StandardTyped<string>,
+	transforming: StandardSchema<string> | StandardTyped<string, number>,
+) {
+	void new Crust("cli").output(mixed).action(() => "x");
+	void _forwardGenericSchema(z.string());
+	// @ts-expect-error the declaration member's input and output types differ
+	new Crust("cli").output(transforming).action(() => "x");
+}
+
 // Without a known action nothing gives the declared type: the result is `unknown` (`undefined`
 // at run time) until an action is registered. A real schema still types an actionless result.
 function _anActionlessDeclarationDoesNotTypeTheResult(
