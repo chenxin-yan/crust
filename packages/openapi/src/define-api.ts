@@ -288,7 +288,7 @@ interface ApiBase {
 		}
 	>;
 	/** Why a built CLI's `index.json` could not be read, once `commands` tried. */
-	indexFailure?: unknown;
+	indexFailure?: Error;
 }
 
 /**
@@ -454,7 +454,8 @@ function createApi(base: ApiBase, state: ApiState): ApiHandle {
 			builtIndex = index;
 			return indexedCommands(index, state.added, options, dataFile);
 		} catch (error) {
-			base.indexFailure = error;
+			// A thrown non-Error becomes the cause of an Error with its text, which the Extension throws.
+			base.indexFailure = Error.isError(error) ? error : new Error(String(error), { cause: error });
 			return [];
 		}
 	};
@@ -631,7 +632,6 @@ function apiExtension(
 		)
 		.setup((ctx) => {
 			if (base.indexFailure !== undefined) {
-				// oxlint-disable-next-line typescript/only-throw-error -- rethrows the value the index load failed with.
 				throw base.indexFailure;
 			}
 			// A built CLI's commands were checked when it was built.
@@ -706,8 +706,7 @@ function apiExtension(
 			if (failure === undefined || error === failure) {
 				return;
 			}
-			return () =>
-				ctx.stderr(`Error: ${failure instanceof Error ? failure.message : String(failure)}`);
+			return () => ctx.stderr(`Error: ${failure.message}`);
 		});
 	return extension.build(async ({ snapshot }) => {
 		// The app has this handle's generated commands only if it read its `commands`, the one way to

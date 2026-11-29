@@ -177,13 +177,16 @@ const MAX_REDIRECTS = 20;
 // Request-body headers the Fetch standard drops when a redirect turns the request into a GET.
 const BODY_HEADERS = ["content-encoding", "content-language", "content-location", "content-type"];
 
-/** `response` reporting `redirected`, as `fetch()` does after following a redirect, on its clones too. */
-function markRedirected(response: Response): Response {
+/**
+ * `response` reporting `redirected`, as `fetch()` does after following a redirect, on its clones
+ * too. Generic over the response type: Bun types `clone()` as undici's Response, which lacks Bun's
+ * Headers extras.
+ */
+function markRedirected<R extends ReturnType<Response["clone"]>>(response: R): R {
 	const clone = response.clone.bind(response);
 	return Object.defineProperties(response, {
 		redirected: { value: true },
-		// Bun types `clone()` as undici's Response, which lacks Bun's Headers extras.
-		clone: { value: () => markRedirected(clone() as Response) },
+		clone: { value: () => markRedirected(clone()) },
 	});
 }
 
