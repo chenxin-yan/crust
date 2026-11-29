@@ -63,6 +63,7 @@ export async function listenLoopback(
 			return Object.freeze({
 				server,
 				host,
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node types `server.address()` as `string | AddressInfo | null`; a server listening on a TCP host and port, as `bind` just made it, returns `AddressInfo`.
 				port: (server.address() as AddressInfo).port,
 				path,
 				close,
