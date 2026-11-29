@@ -73,6 +73,8 @@ const percentage = (base: number, head: number) =>
 		? "n/a"
 		: `${head > base ? "+" : head < base ? "−" : "±"}${Math.abs(((head - base) / base) * 100).toFixed(1)}%`;
 
+const ratio = (value: number | undefined) => (value === undefined ? "n/a" : `${value.toFixed(2)}×`);
+
 export function formatComparison(base: TypePerfReport, head: TypePerfReport): string {
 	if (base.typescriptVersion !== head.typescriptVersion) {
 		throw new Error(
@@ -86,8 +88,6 @@ export function formatComparison(base: TypePerfReport, head: TypePerfReport): st
 		headScaling > baseScaling * scalingTolerance
 			? " ⚠️"
 			: "";
-	const ratio = (value: number | undefined) =>
-		value === undefined ? "n/a" : `${value.toFixed(2)}×`;
 	return [
 		"| Top-level commands | Base instantiations | PR merge instantiations | Δ |",
 		"|---:|---:|---:|---:|",
@@ -110,6 +110,14 @@ export function formatComparison(base: TypePerfReport, head: TypePerfReport): st
 	].join("\n");
 }
 
+const flag = (name: string, fields: string) => `{ "${name}": { ${fields} } }`;
+
+const context = (index: number, setup: string, use?: string) =>
+	`defineContext("context-${index}").flags({ "context-${index}-token": contextFlag${index} })${use ? `.use(${use})` : ""}.setup(${setup})`;
+
+const valueContext = (name: string, value: number) =>
+	`defineContext("${name}").setup(() => ${value})`;
+
 /**
  * Generate a deterministic downstream app with `size` top-level sibling commands.
  * Each command has three chained flags and two chained args. Context count is
@@ -131,14 +139,11 @@ export function generateConsumerSource(
 		throw new Error("size must be a positive integer");
 	}
 	const contextCount = Math.max(3, Math.ceil(size / 10));
-	const flag = (name: string, fields: string) => `{ "${name}": { ${fields} } }`;
 	const lines = [
 		'import { Crust, defineCommand, defineContext, defineExtension, defineFlag } from "@crustjs/core";',
 		"",
 	];
 
-	const context = (index: number, setup: string, use?: string) =>
-		`defineContext("context-${index}").flags({ "context-${index}-token": contextFlag${index} })${use ? `.use(${use})` : ""}.setup(${setup})`;
 	for (let index = 0; index < contextCount; index++) {
 		lines.push(
 			`const contextFlag${index} = defineFlag({ type: "string", aliases: ["ctx-${index}-token"] });`,
@@ -155,8 +160,6 @@ export function generateConsumerSource(
 	}
 	lines.push("");
 
-	const valueContext = (name: string, value: number) =>
-		`defineContext("${name}").setup(() => ${value})`;
 	const wide = Array.from({ length: wideContexts ? 60 : 0 }, (_, index) => `wide${index}`);
 	const wideInstances = wide.map((name) => `${name}()`).join(", ");
 	if (wideContexts) {

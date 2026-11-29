@@ -207,6 +207,12 @@ const NON_DEPENDENCY_SECTIONS = [
 	"peerDependencies",
 ] as const;
 
+const rejectCrustPackage = (quoted: string, detail: string): never => {
+	throw new Error(
+		`package.json crust.external cannot name ${quoted}${detail}.\n  Crust packages must stay bundled: core detects a packaged build through a define the bundler injects, and an external Crust package would load a second copy of core.`,
+	);
+};
+
 /**
  * `crust.external` names ship as root `dependencies` of a Node or Bun runtime
  * package, so each needs a publishable `dependencies` range. Crust packages
@@ -230,11 +236,6 @@ function validateExternal(
 	}
 	const dependencies =
 		pkg.dependencies !== undefined && isJsonObject(pkg.dependencies) ? pkg.dependencies : {};
-	const rejectCrustPackage = (quoted: string, detail: string): never => {
-		throw new Error(
-			`package.json crust.external cannot name ${quoted}${detail}.\n  Crust packages must stay bundled: core detects a packaged build through a define the bundler injects, and an external Crust package would load a second copy of core.`,
-		);
-	};
 	for (const name of external) {
 		const quoted = JSON.stringify(name);
 		if (name.startsWith("@crustjs/")) {
@@ -281,13 +282,14 @@ function resolveBuildRuntime(pkg: JsonObject, config: CrustConfig): ResolvedRunt
 	return { runtime: "bun", source: "default" };
 }
 
+const fileCount = (files: ReadonlyArray<string>) =>
+	`${files.length} ${files.length === 1 ? "file" : "files"}`;
+
 function printBuildReport(command: string, report: BuildReport, stdout: LineIO["stdout"]): void {
 	if (report.extensions.length === 0) {
 		return;
 	}
 	stdout(`Preparing Command Snapshot for ${command}...`);
-	const fileCount = (files: ReadonlyArray<string>) =>
-		`${files.length} ${files.length === 1 ? "file" : "files"}`;
 	const idWidth = Math.max(...report.extensions.map(({ id }) => id.length));
 	const countWidth = Math.max(...report.extensions.map(({ files }) => fileCount(files).length));
 	for (const { id, files } of report.extensions) {
@@ -712,6 +714,8 @@ async function prepareEntries(
 	return reports;
 }
 
+const lines = (text: string) => (text.trim() ? text.trimEnd().split(/\r?\n/) : []);
+
 /**
  * Runs the TypeScript that `cwd` resolves (`tsc --noEmit`) on the project's root
  * `tsconfig.json`; throws with its output on errors. tsc would otherwise look for
@@ -761,7 +765,6 @@ async function typecheckProject(
 	}
 	// Silent unless an argument after `--` asks tsc to print, such as `--listFiles`. Each line
 	// goes to the stream tsc wrote it on.
-	const lines = (text: string) => (text.trim() ? text.trimEnd().split(/\r?\n/) : []);
 	for (const line of lines(result.stderr)) {
 		io.stderr(line);
 	}
