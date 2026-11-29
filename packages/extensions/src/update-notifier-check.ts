@@ -121,7 +121,7 @@ export async function fetchLatestVersion(
 
 		const data = parseJsonText(await response.text());
 		const tags = isJsonObject(data) ? data["dist-tags"] : undefined;
-		const latest = tags !== undefined && isJsonObject(tags) ? tags.latest : undefined;
+		const latest = isJsonObject(tags) ? tags.latest : undefined;
 		return typeof latest === "string" && latest.length > 0 ? latest : null;
 	} catch {
 		// Network error, abort, JSON parse failure — all soft failures
