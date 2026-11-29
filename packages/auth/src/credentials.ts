@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 import { createStore, CrustStoreError, stateDir, withLock } from "@crustjs/store";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import type { StandardSchema } from "@crustjs/utils/schema";
 
@@ -48,20 +49,34 @@ export type StoredSecret = PlainSecret | SealedSecret;
 
 export const isSealed = (secret: StoredSecret): secret is SealedSecret => "ciphertext" in secret;
 
-/** One credential's lifecycle record. A tombstone keeps only its epoch (and identity). */
-export interface StoredRecord {
+/** Written before a refresh is sent; only a login, logout or proven failure clears it. */
+export interface RefreshMark {
+	generation: string;
+	since: string;
+}
+
+/** A logged-out credential's record: it keeps only its epoch (and identity). */
+export interface TombstoneRecord {
 	identity: StoredIdentity | undefined;
 	epoch: string;
-	tombstone: boolean;
-	generation: string | undefined;
-	/** Written before a refresh is sent; only a login, logout or proven failure clears it. */
-	refreshInProgress: { generation: string; since: string } | undefined;
+	tombstone: true;
+}
+
+/** A logged-in credential's record. */
+export interface LiveRecord {
+	identity: StoredIdentity;
+	epoch: string;
+	tombstone: false;
+	generation: string;
+	refreshInProgress: RefreshMark | undefined;
 	expiresAt: number | undefined;
 	scope: string | undefined;
 	resource: Array<string> | undefined;
-	/** `undefined` only in a tombstone. */
-	secret: StoredSecret | undefined;
+	secret: StoredSecret;
 }
+
+/** One credential's lifecycle record. */
+export type StoredRecord = TombstoneRecord | LiveRecord;
 
 /** A parsed credentials document. `records` stay raw so one invalid record fails only its key. */
 export interface CredentialsDocument {
@@ -70,7 +85,7 @@ export interface CredentialsDocument {
 	keyId: string | undefined;
 	/** The backend holding that key; `undefined` in a file written before it was recorded. */
 	keyring: KeyringKind | undefined;
-	records: Record<string, JsonValue | undefined>;
+	records: JsonObject;
 	/**
 	 * The profiles chosen with `profiles.use()`, by {@link serverKey}, as stored: read and checked
 	 * only by {@link currentProfiles}, so a client without profiles keeps it like an unknown key.
@@ -129,7 +144,7 @@ export interface CredentialStoreInternals {
 	reveal(
 		document: CredentialsDocument,
 		key: string,
-		record: StoredRecord,
+		record: LiveRecord,
 		signal: AbortSignal | undefined,
 	): Promise<PlainSecret>;
 	/**
@@ -147,9 +162,9 @@ export interface CredentialStoreInternals {
 	withSecret(
 		writeKey: WriteKey,
 		key: string,
-		record: StoredRecord,
+		record: Omit<LiveRecord, "secret">,
 		secret: PlainSecret,
-	): Promise<StoredRecord>;
+	): Promise<LiveRecord>;
 }
 
 const internals = new WeakMap<CredentialStore, CredentialStoreInternals>();
@@ -185,17 +200,18 @@ export function recordKey(
 export const isProfileName = (value: unknown): value is string =>
 	typeof value === "string" && /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/.test(value);
 
-const isString = (value: unknown): value is string => typeof value === "string" && value !== "";
-const isObject = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
-const optional = <T>(
-	value: unknown,
-	check: (value: unknown) => value is T,
+const isString = (value: JsonValue | undefined): value is string =>
+	typeof value === "string" && value !== "";
+const isObject = (value: JsonValue | undefined): value is JsonObject =>
+	value !== undefined && isJsonObject(value);
+const optional = <T extends JsonValue>(
+	value: JsonValue | undefined,
+	check: (value: JsonValue) => value is T,
 ): value is T | undefined => value === undefined || check(value);
-const isStringArray = (value: unknown): value is Array<string> =>
+const isStringArray = (value: JsonValue | undefined): value is ReadonlyArray<string> =>
 	Array.isArray(value) && value.every(isString);
 
-function parseIdentity(value: unknown): StoredIdentity | undefined {
+function parseIdentity(value: JsonValue | undefined): StoredIdentity | undefined {
 	if (!isObject(value)) {
 		return undefined;
 	}
@@ -209,7 +225,7 @@ function parseIdentity(value: unknown): StoredIdentity | undefined {
 	return { issuer, clientId, profile, apiOrigins: [...apiOrigins] };
 }
 
-function parseSecret(value: unknown): StoredSecret | undefined {
+function parseSecret(value: JsonValue | undefined): StoredSecret | undefined {
 	if (!isObject(value)) {
 		return undefined;
 	}
@@ -225,38 +241,36 @@ function parseSecret(value: unknown): StoredSecret | undefined {
 		: undefined;
 }
 
+function parseRefreshMark(value: JsonValue): RefreshMark | undefined {
+	if (!isObject(value)) {
+		return undefined;
+	}
+	const { generation, since } = value;
+	return isString(generation) && isString(since) ? { generation, since } : undefined;
+}
+
 /** A record, or `undefined` when it is invalid. */
 export function parseRecord(value: JsonValue | undefined): StoredRecord | undefined {
 	if (!isObject(value) || !isString(value.epoch)) {
 		return undefined;
 	}
+	const { epoch } = value;
 	const identity = value.identity === undefined ? undefined : parseIdentity(value.identity);
 	if (value.identity !== undefined && identity === undefined) {
 		return undefined;
 	}
-	const empty: StoredRecord = {
-		identity,
-		epoch: value.epoch,
-		tombstone: true,
-		generation: undefined,
-		refreshInProgress: undefined,
-		expiresAt: undefined,
-		scope: undefined,
-		resource: undefined,
-		secret: undefined,
-	};
 	if (value.tombstone === true) {
-		return empty;
+		return { identity, epoch, tombstone: true };
 	}
 	const { generation, refreshInProgress, expiresAt, scope, resource, tokenType } = value;
 	const secret = parseSecret(value.secret);
-	const mark = refreshInProgress;
+	const mark = refreshInProgress === undefined ? undefined : parseRefreshMark(refreshInProgress);
 	const valid =
 		identity !== undefined &&
 		value.tombstone === undefined &&
 		isString(generation) &&
 		tokenType === "Bearer" &&
-		(mark === undefined || (isObject(mark) && isString(mark.generation) && isString(mark.since))) &&
+		(refreshInProgress === undefined || mark !== undefined) &&
 		optional(expiresAt, (v): v is number => typeof v === "number" && Number.isFinite(v)) &&
 		optional(scope, (v): v is string => typeof v === "string") &&
 		optional(resource, isStringArray) &&
@@ -265,13 +279,11 @@ export function parseRecord(value: JsonValue | undefined): StoredRecord | undefi
 		return undefined;
 	}
 	return {
-		...empty,
+		identity,
+		epoch,
 		tombstone: false,
 		generation,
-		refreshInProgress: mark && {
-			generation: mark.generation as string,
-			since: mark.since as string,
-		},
+		refreshInProgress: mark,
 		expiresAt,
 		scope,
 		resource: resource && [...resource],
@@ -282,14 +294,14 @@ export function parseRecord(value: JsonValue | undefined): StoredRecord | undefi
 /** The explicit serializer of a record: only known fields, never a live object. */
 export function serializeRecord(record: StoredRecord): JsonObject {
 	const { identity, epoch } = record;
-	const persisted: Record<string, JsonValue> = { epoch };
+	const persisted: JsonObject = { epoch };
 	if (identity) {
 		persisted.identity = { ...identity, apiOrigins: [...identity.apiOrigins] };
 	}
 	if (record.tombstone) {
 		return { ...persisted, tombstone: true };
 	}
-	persisted.generation = record.generation as string;
+	persisted.generation = record.generation;
 	persisted.tokenType = "Bearer";
 	if (record.refreshInProgress) {
 		persisted.refreshInProgress = { ...record.refreshInProgress };
@@ -303,7 +315,7 @@ export function serializeRecord(record: StoredRecord): JsonObject {
 	if (record.resource !== undefined) {
 		persisted.resource = [...record.resource];
 	}
-	const secret = record.secret as StoredSecret;
+	const { secret } = record;
 	persisted.secret = isSealed(secret)
 		? { iv: secret.iv, ciphertext: secret.ciphertext }
 		: secret.refreshToken === undefined
@@ -313,18 +325,8 @@ export function serializeRecord(record: StoredRecord): JsonObject {
 }
 
 /** A tombstone with a fresh epoch: the secret, generation and refresh mark are dropped. */
-export function tombstone(identity: StoredIdentity | undefined): StoredRecord {
-	return {
-		identity,
-		epoch: newId(),
-		tombstone: true,
-		generation: undefined,
-		refreshInProgress: undefined,
-		expiresAt: undefined,
-		scope: undefined,
-		resource: undefined,
-		secret: undefined,
-	};
+export function tombstone(identity: StoredIdentity | undefined): TombstoneRecord {
+	return { identity, epoch: newId(), tombstone: true };
 }
 
 /** Whether `document` may take a secret stored as `writeKey` says: a commit's key check. */
@@ -338,14 +340,17 @@ export function accepts(document: CredentialsDocument, writeKey: WriteKey): bool
 	return document.keyId === undefined || document.keyId === writeKey.fileKey.keyId;
 }
 
+/** A document that records a write's key, and how many logins recording it logged out. */
+export interface FileKeyChange {
+	document: CredentialsDocument;
+	discarded: number;
+}
+
 /**
  * `document` recording `writeKey`'s key. A login replacing the file's key logs out every record
  * encrypted under the old one, in every profile, and counts them as `discarded`.
  */
-export function withFileKey(
-	document: CredentialsDocument,
-	writeKey: WriteKey,
-): { document: CredentialsDocument; discarded: number } {
+export function withFileKey(document: CredentialsDocument, writeKey: WriteKey): FileKeyChange {
 	if (writeKey.kind === "plaintext") {
 		return { document, discarded: 0 };
 	}
@@ -362,7 +367,7 @@ export function withFileKey(
 	const records = Object.fromEntries(
 		Object.entries(document.records).map(([key, raw]) => {
 			const record = parseRecord(raw);
-			if (!record?.secret || !isSealed(record.secret)) {
+			if (!record || record.tombstone || !isSealed(record.secret)) {
 				return [key, raw];
 			}
 			discarded += 1;
@@ -372,8 +377,9 @@ export function withFileKey(
 	return { document: { ...document, keyId, keyring, records }, discarded };
 }
 
+/** The document in `raw`, or `undefined` when the file has none of its fields. */
 function parseDocument(raw: RawDocument, path: string): CredentialsDocument | undefined {
-	const { version, storeId, encryption, records, currentProfile } = raw;
+	const { version, storeId, encryption, records } = raw;
 	if (
 		version === undefined &&
 		storeId === undefined &&
@@ -382,6 +388,12 @@ function parseDocument(raw: RawDocument, path: string): CredentialsDocument | un
 	) {
 		return undefined;
 	}
+	return checkDocument(raw, path);
+}
+
+/** The document in `raw`; anything else fails closed. */
+function checkDocument(raw: RawDocument, path: string): CredentialsDocument {
+	const { version, storeId, encryption, records, currentProfile } = raw;
 	if (typeof version === "number" && version > VERSION) {
 		throw new CredentialStoreCorruptError(path, { newerVersion: true });
 	}
@@ -405,7 +417,7 @@ function parseDocument(raw: RawDocument, path: string): CredentialsDocument | un
 		storeId,
 		keyId,
 		keyring,
-		records: { ...(records as Record<string, JsonValue | undefined>) },
+		records: { ...records },
 		currentProfile,
 	};
 }
@@ -420,7 +432,7 @@ function serializeDocument(document: CredentialsDocument): RawDocument {
 				: document.keyring === undefined
 					? { kind: "aes-256-gcm", keyId: document.keyId }
 					: { kind: "aes-256-gcm", keyId: document.keyId, keyring: document.keyring },
-		records: document.records as JsonObject,
+		records: document.records,
 		currentProfile: document.currentProfile,
 	};
 }
@@ -469,8 +481,12 @@ export const withCurrentProfiles = (
 });
 
 /** The AAD of a record's secret: it binds the ciphertext to its file, record and generation. */
-function aadOf(app: string, key: string, record: StoredRecord): Array<string> {
-	const { issuer, clientId, profile, apiOrigins } = record.identity as StoredIdentity;
+function aadOf(
+	app: string,
+	key: string,
+	record: Pick<LiveRecord, "identity" | "generation">,
+): Array<string> {
+	const { issuer, clientId, profile, apiOrigins } = record.identity;
 	return [
 		String(VERSION),
 		app,
@@ -479,29 +495,29 @@ function aadOf(app: string, key: string, record: StoredRecord): Array<string> {
 		clientId,
 		profile,
 		...[...apiOrigins].sort(),
-		record.generation as string,
+		record.generation,
 	];
 }
 
 /**
- * Maps a store or lock error to the auth error it means. A store error is never forwarded with
+ * Throws the auth error a store or lock error means. A store error is never forwarded with
  * its cause: a parse error can quote the file.
  */
-function storageError(error: unknown, path: string, signal: AbortSignal | undefined): unknown {
+function throwStorageError(error: unknown, path: string, signal: AbortSignal | undefined): never {
 	if (error instanceof AuthError) {
-		return error;
+		throw error;
 	}
 	if (signal?.aborted && error === signal.reason) {
-		return new AbortError();
+		throw new AbortError();
 	}
 	if (!(error instanceof CrustStoreError)) {
-		return error;
+		throw error;
 	}
 	if (error.is("PARSE") || error.is("VALIDATION")) {
-		return new CredentialStoreCorruptError(path);
+		throw new CredentialStoreCorruptError(path);
 	}
 	if (error.is("PATH") && error.details.reason !== undefined) {
-		return new UnsafeStorageError(error.details.path);
+		throw new UnsafeStorageError(error.details.path);
 	}
 	if (error.is("LOCK")) {
 		const { path: lockPath, verdict, owner, manualStep } = error.details;
@@ -513,11 +529,11 @@ function storageError(error: unknown, path: string, signal: AbortSignal | undefi
 			createdAt: owner.createdAt,
 		};
 		// A `.recover` file left past the deadline needs the manual step, whoever wrote it.
-		return verdict === "alive" && !lockPath.endsWith(".recover")
+		throw verdict === "alive" && !lockPath.endsWith(".recover")
 			? new LockTimeoutError(lockPath, recorded, manualStep)
 			: new LockRecoveryRequiredError(lockPath, recorded, manualStep);
 	}
-	return error;
+	throw error;
 }
 
 /**
@@ -530,7 +546,9 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 	const { keyring } = options;
 	if (
 		keyring !== undefined &&
-		(!isObject(keyring) ||
+		(typeof keyring !== "object" ||
+			keyring === null ||
+			Array.isArray(keyring) ||
 			(keyring.strict !== undefined && typeof keyring.strict !== "boolean") ||
 			(keyring.onWarning !== undefined && typeof keyring.onWarning !== "function"))
 	) {
@@ -548,7 +566,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 		try {
 			return parseDocument(await store.read(), path);
 		} catch (error) {
-			throw storageError(error, path, undefined);
+			throwStorageError(error, path, undefined);
 		}
 	};
 
@@ -568,9 +586,9 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 				},
 				{ signal },
 			);
-			return parseDocument(written, path) as CredentialsDocument;
+			return checkDocument(written, path);
 		} catch (error) {
-			throw storageError(error, path, signal);
+			throwStorageError(error, path, signal);
 		}
 	};
 
@@ -582,7 +600,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 				timeout: options.lockTimeout,
 			});
 		} catch (error) {
-			throw storageError(error, path, signal);
+			throwStorageError(error, path, signal);
 		}
 	};
 
@@ -591,12 +609,12 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 		try {
 			await withLock(join(dir, "key-init"), fn, { signal, timeout: options.lockTimeout });
 		} catch (error) {
-			throw storageError(error, path, signal);
+			throwStorageError(error, path, signal);
 		}
 	});
 
 	const reveal: CredentialStoreInternals["reveal"] = async (document, key, record, signal) => {
-		const secret = record.secret as StoredSecret;
+		const { secret } = record;
 		if (!isSealed(secret)) {
 			return secret;
 		}
@@ -607,7 +625,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 		let plain: StoredSecret | undefined;
 		try {
 			plain = parseSecret(
-				JSON.parse(await unseal(cryptoKey, secret, aadOf(options.app, key, record))),
+				parseJsonText(await unseal(cryptoKey, secret, aadOf(options.app, key, record))),
 			);
 		} catch {
 			// Tampered, or moved from another record, key or generation.
@@ -635,8 +653,8 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 
 	const statusOf: CredentialStoreInternals["statusOf"] = async (document, signal) => {
 		const plaintextRecords = Object.values(document?.records ?? {}).filter((raw) => {
-			const secret = parseRecord(raw)?.secret;
-			return secret !== undefined && !isSealed(secret);
+			const record = parseRecord(raw);
+			return record?.tombstone === false && !isSealed(record.secret);
 		}).length;
 		const { kind, keyReadable } = await keys.status(document?.keyId, document?.keyring, signal);
 		return {
@@ -659,7 +677,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 				try {
 					await store.reset({ signal });
 				} catch (error) {
-					throw storageError(error, path, signal);
+					throwStorageError(error, path, signal);
 				}
 				return;
 			}

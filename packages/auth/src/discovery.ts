@@ -1,3 +1,5 @@
+import type { JsonObject } from "@crustjs/utils/json";
+
 import { clientSecretOf, DEFAULT_REDIRECT_PATH, isAuthConfig } from "./config.ts";
 import { AUTHORIZATION_PARAMS, checkIssuer, checkUrl, TOKEN_ENDPOINT_PARAMS } from "./endpoint.ts";
 import { HttpError, IssuerMismatchError, OAuthConfigError, OAuthError } from "./errors.ts";
@@ -14,7 +16,7 @@ export interface ServerInternals {
 
 const discovered = new WeakMap<AuthServer, ServerInternals>();
 // Validated metadata per issuer, for this process only; never persisted.
-const metadataCache = new Map<string, Record<string, unknown>>();
+const metadataCache = new Map<string, JsonObject>();
 
 /** The internals of a server from `discover()`; anything else is refused. */
 export function serverInternals(server: AuthServer): ServerInternals {
@@ -29,7 +31,7 @@ async function fetchMetadata(
 	issuer: string,
 	fetchImpl: Fetch,
 	signal: AbortSignal | undefined,
-): Promise<Record<string, unknown>> {
+): Promise<JsonObject> {
 	const url = new URL(issuer);
 	const path = url.pathname.replace(/\/$/, "");
 	// RFC 8414 §3 inserts the well-known segment before the issuer's path; on 404 only,
@@ -119,7 +121,8 @@ export async function discover(
 		userinfoEndpoint: optionalUrl("userinfo_endpoint", TOKEN_ENDPOINT_PARAMS),
 		issParameterSupported,
 		grantTypesSupported:
-			Array.isArray(grantTypes) && grantTypes.every((type) => typeof type === "string")
+			Array.isArray(grantTypes) &&
+			grantTypes.every((type): type is string => typeof type === "string")
 				? Object.freeze([...grantTypes])
 				: undefined,
 		// An advertised iss is required first; otherwise the mix-up policy: one pinned issuer, or a path only this server uses.

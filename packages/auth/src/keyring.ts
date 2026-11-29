@@ -139,16 +139,20 @@ function busSocket(address: string): string | undefined {
  * `unix:abstract=` one. It does not show that the Secret Service behind the bus answers.
  */
 export async function busAnswers(address: string | undefined): Promise<boolean | undefined> {
-	const sockets = (address ?? "")
-		.split(";")
-		.filter(Boolean)
-		.map((one) => busSocket(one));
-	if (sockets.length === 0 || sockets.includes(undefined)) {
+	const sockets: Array<string> = [];
+	for (const one of (address ?? "").split(";").filter(Boolean)) {
+		const socket = busSocket(one);
+		if (socket === undefined) {
+			return undefined;
+		}
+		sockets.push(socket);
+	}
+	if (sockets.length === 0) {
 		return undefined;
 	}
 	// One deadline for the whole list.
 	const deadline = performance.now() + keyrings.deadlineMs;
-	for (const path of sockets as Array<string>) {
+	for (const path of sockets) {
 		const remaining = deadline - performance.now();
 		if (remaining <= 0) {
 			return false;
@@ -243,11 +247,13 @@ function socketAnswers(path: string, timeoutMs: number): Promise<boolean> {
 	});
 }
 
-/** How this package reaches the OS keyring. Tests replace `load` and shorten `deadlineMs`. */
-export const keyrings: {
+export interface Keyrings {
 	load: () => Promise<KeyringBackend | undefined>;
 	deadlineMs: number;
-} = { load, deadlineMs: 5000 };
+}
+
+/** How this package reaches the OS keyring. Tests replace `load` and shorten `deadlineMs`. */
+export const keyrings: Keyrings = { load, deadlineMs: 5000 };
 
 /** A validated file key, and the backend that holds it. */
 export interface FileKey {
@@ -268,7 +274,7 @@ export type WriteKey =
 
 type KeyringRead =
 	| { readonly state: "unavailable" }
-	| { readonly state: "absent" }
+	| { readonly state: "absent"; readonly keyring: KeyringBackend }
 	| { readonly state: "invalid" }
 	| { readonly state: "found"; readonly fileKey: FileKey; readonly value: string };
 
@@ -381,7 +387,7 @@ export function fileKeys(
 		}
 		// Only no value is no key: an empty one is an entry this package can't read.
 		if (value === undefined) {
-			return { state: "absent" };
+			return { state: "absent", keyring };
 		}
 		const parsed = parseValue(value);
 		if (!parsed) {
@@ -446,7 +452,7 @@ export function fileKeys(
 				keyrings.deadlineMs,
 			);
 			try {
-				await (await opened())!.set(app, ENTRY, value);
+				await found.keyring.set(app, ENTRY, value);
 				const back = await read(undefined);
 				if (back.state !== "found" || back.value !== value) {
 					throw new Error("key not stored");

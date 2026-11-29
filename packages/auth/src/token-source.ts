@@ -1,3 +1,5 @@
+import { isJsonObject } from "@crustjs/utils/json";
+
 import { isAuthConfig } from "./config.ts";
 import {
 	accepts,
@@ -13,7 +15,13 @@ import {
 	withCurrentProfiles,
 	withFileKey,
 } from "./credentials.ts";
-import type { CredentialsDocument, StoredIdentity, StoredRecord } from "./credentials.ts";
+import type {
+	CredentialsDocument,
+	LiveRecord,
+	PlainSecret,
+	StoredIdentity,
+	StoredRecord,
+} from "./credentials.ts";
 import { discover } from "./discovery.ts";
 import { checkIssuer, checkUrl } from "./endpoint.ts";
 import {
@@ -147,6 +155,25 @@ function detach<T>(promise: Promise<T>, signal: AbortSignal | undefined, onAbort
 
 const optionsError = (message: string) => new OAuthConfigError("invalid-option", message);
 
+/**
+ * The tokens of a login's token set. Each field is read once, in the order it is checked, so a
+ * getter can't change a token between its check and its use, and nothing after a failed check runs.
+ */
+function loginSecret(tokens: TokenSet): PlainSecret {
+	if (typeof tokens !== "object" || tokens === null) {
+		throw optionsError("Pass the token set of a login");
+	}
+	const { accessToken: token } = tokens;
+	if (typeof token !== "string" || token === "" || tokens.tokenType !== "Bearer") {
+		throw optionsError("Pass the token set of a login");
+	}
+	const { refreshToken } = tokens;
+	if (refreshToken !== undefined && (typeof refreshToken !== "string" || refreshToken === "")) {
+		throw optionsError("Pass the token set of a login");
+	}
+	return { accessToken: token, refreshToken };
+}
+
 /** The configured identity, validated without I/O. */
 function checkIdentity(options: TokenSourceOptions): StoredIdentity {
 	const { config, identity } = options;
@@ -216,14 +243,20 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 	const discoverServer = (signal: AbortSignal | undefined) =>
 		discover(config, identity.issuer, { signal, fetch: fetchImpl, clientId: identity.clientId });
 
-	/** This key's record: live and of this identity, else the error that says why not. */
-	function liveRecord(document: CredentialsDocument | undefined, baseUrl?: string): StoredRecord {
-		const raw = document?.records[key];
+	/**
+	 * This key's record, live and of this identity, with the document it is in; else the error
+	 * that says why not.
+	 */
+	function liveRecord(document: CredentialsDocument | undefined, baseUrl?: string) {
+		if (document === undefined) {
+			throw new LoginRequiredError("missing");
+		}
+		const raw = document.records[key];
 		if (raw === undefined) {
 			// Logged in to the same profile at another issuer or client id.
-			for (const [otherKey, value] of Object.entries(profiles ? {} : (document?.records ?? {}))) {
+			for (const [otherKey, value] of Object.entries(profiles ? {} : document.records)) {
 				const other = otherKey === key ? undefined : parseRecord(value);
-				if (other && !other.tombstone && other.identity?.profile === identity.profile) {
+				if (other && !other.tombstone && other.identity.profile === identity.profile) {
 					throw new CredentialMismatchError(mismatch(other.identity, identity) ?? "origin");
 				}
 			}
@@ -236,22 +269,22 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 		if (record.tombstone) {
 			throw new LoginRequiredError("missing");
 		}
-		const reason = mismatch(record.identity as StoredIdentity, identity);
+		const reason = mismatch(record.identity, identity);
 		if (reason) {
 			throw new CredentialMismatchError(reason);
 		}
 		if (baseUrl !== undefined && !identity.apiOrigins.includes(new URL(baseUrl).origin)) {
 			throw new CredentialMismatchError("origin");
 		}
-		return record;
+		return { document, record };
 	}
 
-	/** The document still holds the record this refresh observed. */
+	/** The record this refresh observed, with its document, while the document still holds it. */
 	function unchanged(
 		document: CredentialsDocument | undefined,
 		storeId: string,
-		observed: StoredRecord,
-	): StoredRecord | undefined {
+		observed: LiveRecord,
+	) {
 		if (!document || document.storeId !== storeId) {
 			return undefined;
 		}
@@ -260,7 +293,7 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 			!record.tombstone &&
 			record.epoch === observed.epoch &&
 			record.generation === observed.generation
-			? record
+			? { document, record }
 			: undefined;
 	}
 
@@ -272,11 +305,11 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 	/** The access token of this key's live `record` in `document`. */
 	async function tokenOf(
 		document: CredentialsDocument,
-		record: StoredRecord,
+		record: LiveRecord,
 		signal: AbortSignal | undefined,
 	) {
 		const { accessToken: value } = await store.reveal(document, key, record, signal);
-		return accessToken(value, record.generation as string);
+		return accessToken(value, record.generation);
 	}
 
 	/**
@@ -290,9 +323,7 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 		return store.lockIdentity(
 			key,
 			async () => {
-				const read = await store.read();
-				const record = liveRecord(read);
-				const document = read as CredentialsDocument;
+				const { document, record } = liveRecord(await store.read());
 				// With the lock held, a mark's refresh is no longer running: its outcome is unknown.
 				if (record.refreshInProgress) {
 					throw new RefreshOutcomeUnknownError();
@@ -313,12 +344,12 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 				try {
 					await store.update((current) => {
 						const found = unchanged(current, storeId, record);
-						if (!found || !accepts(current as CredentialsDocument, writeKey)) {
+						if (!found || !accepts(found.document, writeKey)) {
 							throw new RefreshFailedError();
 						}
 						const mark = { generation, since: new Date().toISOString() };
-						return withRecord(current as CredentialsDocument, {
-							...found,
+						return withRecord(found.document, {
+							...found.record,
 							refreshInProgress: mark,
 						});
 					}, signal);
@@ -358,13 +389,13 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 					);
 					await store.update((current) => {
 						const found = unchanged(current, storeId, record);
-						if (!found?.refreshInProgress || !accepts(current as CredentialsDocument, writeKey)) {
+						if (!found?.record.refreshInProgress || !accepts(found.document, writeKey)) {
 							throw new LoginRequiredError("store-changed");
 						}
-						return withRecord(withFileKey(current as CredentialsDocument, writeKey).document, next);
+						return withRecord(withFileKey(found.document, writeKey).document, next);
 					});
 					return {
-						token: accessToken(tokens.accessToken, next.generation as string),
+						token: accessToken(tokens.accessToken, next.generation),
 						plaintext: writeKey.kind === "plaintext",
 					};
 				} catch (error) {
@@ -380,7 +411,7 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 	 * The error of a refresh that failed after its mark was written. Only a failure that proves
 	 * the server did not rotate the token clears the mark; any other is uncertain.
 	 */
-	async function failedRefresh(error: unknown, storeId: string, record: StoredRecord) {
+	async function failedRefresh(error: unknown, storeId: string, record: LiveRecord) {
 		const refused =
 			error instanceof OAuthError &&
 			TOKEN_ERROR_CODES.has(error.code) &&
@@ -394,11 +425,11 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 		try {
 			await store.update((current) => {
 				const found = unchanged(current, storeId, record);
-				if (!found?.refreshInProgress) {
+				if (!found?.record.refreshInProgress) {
 					throw new RefreshFailedError();
 				}
-				return withRecord(current as CredentialsDocument, {
-					...found,
+				return withRecord(found.document, {
+					...found.record,
 					refreshInProgress: undefined,
 				});
 			});
@@ -453,21 +484,19 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 		baseUrl: string | undefined,
 		onWarning: OnWarning | undefined,
 	) {
-		const record = liveRecord(snapshot, baseUrl);
-		const document = snapshot as CredentialsDocument;
+		const { document, record } = liveRecord(snapshot, baseUrl);
 		// A mark read without the lock may be a refresh still running elsewhere: wait for the lock.
 		const fresh =
 			!record.refreshInProgress &&
 			(record.expiresAt === undefined || Date.now() < record.expiresAt - skewMs);
 		return fresh
 			? tokenOf(document, record, signal)
-			: sharedRefresh(record.generation as string, signal, onWarning);
+			: sharedRefresh(record.generation, signal, onWarning);
 	}
 
 	async function readRecord(signal: AbortSignal | undefined, baseUrl: string | undefined) {
 		throwIfAborted(signal);
-		const document = await store.read();
-		return { document: document as CredentialsDocument, record: liveRecord(document, baseUrl) };
+		return liveRecord(await store.read(), baseUrl);
 	}
 
 	async function revoke(
@@ -532,7 +561,7 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 			) {
 				return tokenOf(document, record, signal);
 			}
-			return sharedRefresh(record.generation as string, signal, onWarning);
+			return sharedRefresh(record.generation, signal, onWarning);
 		},
 
 		async beginLogin({
@@ -601,48 +630,35 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 						commitSignal ? [cancelled.signal, commitSignal] : [cancelled.signal],
 					);
 					try {
-						const valid =
-							typeof tokens?.accessToken === "string" &&
-							tokens.accessToken !== "" &&
-							tokens.tokenType === "Bearer" &&
-							(tokens.refreshToken === undefined ||
-								(typeof tokens.refreshToken === "string" && tokens.refreshToken !== ""));
-						if (!valid) {
-							throw optionsError("Pass the token set of a login");
-						}
+						const secret = loginSecret(tokens);
 						const resources = resource === undefined ? undefined : [...resource];
 						if (resources?.some((value) => typeof value !== "string" || value === "")) {
 							throw optionsError("resource must list non-empty strings");
 						}
-						const record: StoredRecord = {
+						// Read only once the tokens and resources are valid, and only once.
+						const { expiresAt, scope } = tokens;
+						const record: Omit<LiveRecord, "secret"> = {
 							identity,
 							epoch: newId(),
 							tombstone: false,
 							generation: newId(),
 							refreshInProgress: undefined,
-							expiresAt: tokens.expiresAt,
-							scope: tokens.scope,
+							expiresAt,
+							scope,
 							resource: resources,
-							secret: undefined,
 						};
 						return await store.lockIdentity(
 							key,
 							async () => {
 								throwIfAborted(stop);
 								const writeKey = await store.writeKey(await store.read(), true, stop);
-								const stored = await store.withSecret(writeKey, key, record, {
-									accessToken: tokens.accessToken,
-									refreshToken: tokens.refreshToken,
-								});
+								const stored = await store.withSecret(writeKey, key, record, secret);
 								throwIfAborted(stop);
 								let discarded = 0;
 								// The boundary: once the write starts, it completes.
 								await store.update((current) => {
 									const raw = current?.records[key];
-									const epoch =
-										typeof raw === "object" && raw !== null && !Array.isArray(raw)
-											? (raw as { epoch?: unknown }).epoch
-											: undefined;
+									const epoch = raw !== undefined && isJsonObject(raw) ? raw.epoch : undefined;
 									if (
 										current?.storeId !== observed.storeId ||
 										epoch !== observed.epoch ||
@@ -668,13 +684,13 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 								return redacted(
 									{
 										identity: { ...identity, apiOrigins: [...identity.apiOrigins] },
-										accessToken: tokens.accessToken,
-										refreshToken: tokens.refreshToken,
-										expiresAt: tokens.expiresAt,
-										scope: tokens.scope,
+										accessToken: secret.accessToken,
+										refreshToken: secret.refreshToken,
+										expiresAt,
+										scope,
 										resource: resources,
 										tokenType: "Bearer",
-										generation: record.generation as string,
+										generation: record.generation,
 										discarded,
 									} satisfies Credential,
 									["accessToken", "refreshToken"],
@@ -702,14 +718,8 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 					const record = parseRecord(raw);
 					// Revoke only this identity's readable tokens; logout still happens, also when
 					// the keyring's key can't decrypt them.
-					if (
-						record &&
-						!record.tombstone &&
-						!mismatch(record.identity as StoredIdentity, identity)
-					) {
-						captured = await store
-							.reveal(document as CredentialsDocument, key, record, signal)
-							.catch(() => undefined);
+					if (document && record?.tombstone === false && !mismatch(record.identity, identity)) {
+						captured = await store.reveal(document, key, record, signal).catch(() => undefined);
 					}
 					throwIfAborted(signal);
 					// No login still gets the logged-out record: its new epoch makes stale a login
@@ -748,7 +758,7 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 	});
 	sourceInternals.set(source, {
 		storedLogin(document) {
-			const { expiresAt, scope } = liveRecord(document);
+			const { expiresAt, scope } = liveRecord(document).record;
 			return { expiresAt, scope };
 		},
 		get: (document, { signal, baseUrl, onWarning }) =>

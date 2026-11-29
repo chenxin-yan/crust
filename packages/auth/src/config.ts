@@ -7,7 +7,7 @@ export const DEFAULT_REDIRECT_PATH = "/callback";
 
 // Configs from defineServers() and the client secrets of their entries. Kept off the frozen
 // objects so printing a config never shows a secret.
-const configs = new WeakSet<AuthConfig>();
+const configs = new WeakSet<object>();
 const clientSecrets = new WeakMap<AuthServerEntry, string>();
 
 function option(message: string): OAuthConfigError {
@@ -105,7 +105,7 @@ export function defineServers(options: DefineServersOptions): AuthConfig {
 
 /** Whether `config` came from `defineServers()`. */
 export function isAuthConfig(config: unknown): config is AuthConfig {
-	return typeof config === "object" && config !== null && configs.has(config as AuthConfig);
+	return typeof config === "object" && config !== null && configs.has(config);
 }
 
 /** The client secret declared for `entry`, if any. */

@@ -1,3 +1,8 @@
+import { types } from "node:util";
+
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
+
 import {
 	AbortError,
 	AuthError,
@@ -19,12 +24,18 @@ export const REVOCATION_TIMEOUT_MS = 10_000;
 /** The `fetch` the library calls; injectable for tests and custom transports. */
 export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
+/** A signal linked by {@link linkSignal}; `clear()` stops its timer and unlinks it. */
+export interface LinkedSignal {
+	signal: AbortSignal;
+	clear(): void;
+}
+
 /** A signal that aborts with {@link AbortError} on `signal`, or with `onTimeout()` after `ms`. */
 export function linkSignal(
 	signal: AbortSignal | undefined,
 	ms: number,
 	onTimeout: () => Error = () => new TimeoutError(),
-): { signal: AbortSignal; clear(): void } {
+): LinkedSignal {
 	const controller = new AbortController();
 	// setTimeout, not AbortSignal.timeout(), so fake timers drive it in tests.
 	const timer = setTimeout(() => controller.abort(onTimeout()), ms);
@@ -53,7 +64,7 @@ export function throwIfAborted(signal: AbortSignal | undefined): void {
 /** Status and parsed JSON body (`undefined` when the body is not JSON). */
 export interface JsonResponse {
 	status: number;
-	body: unknown;
+	body: JsonValue | undefined;
 }
 
 /**
@@ -82,9 +93,9 @@ export async function requestJson(
 			throw new HttpError(response.status);
 		}
 		const text = await readCapped(response);
-		let body: unknown;
+		let body: JsonValue | undefined;
 		try {
-			body = JSON.parse(text);
+			body = parseJsonText(text);
 		} catch {
 			body = undefined;
 		}
@@ -124,9 +135,22 @@ function isConnectFailure(error: unknown): boolean {
 	if (!(error instanceof TypeError)) {
 		return false;
 	}
-	const { code } = error as { code?: unknown };
-	const cause = error.cause as { code?: unknown } | undefined;
-	return CONNECT_FAILURES.has(String(code ?? cause?.code));
+	try {
+		const code = "code" in error ? error.code : undefined;
+		if (code !== undefined && code !== null) {
+			return CONNECT_FAILURES.has(String(code));
+		}
+		const { cause } = error;
+		return (
+			typeof cause === "object" &&
+			cause !== null &&
+			"code" in cause &&
+			CONNECT_FAILURES.has(String(cause.code))
+		);
+	} catch {
+		// An error whose fields throw can't be classified, so it may follow a sent request.
+		return false;
+	}
 }
 
 async function readCapped(response: Response): Promise<string> {
@@ -137,29 +161,43 @@ async function readCapped(response: Response): Promise<string> {
 	if (!response.body) {
 		return "";
 	}
-	const reader = response.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
+	// A custom fetch's Response can carry a stream of anything: each chunk is checked.
+	const reader = response.body.getReader();
 	const chunks: Array<Uint8Array> = [];
 	let total = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) {
-			break;
+	try {
+		for (;;) {
+			const result = await reader.read();
+			if (result.done) {
+				break;
+			}
+			const value: unknown = result.value;
+			if (!types.isUint8Array(value)) {
+				await reader.cancel().catch(() => {});
+				throw new TypeError("The response body is not bytes");
+			}
+			// A copy reads the chunk's own length, not a byteLength property the stream may have set.
+			const bytes = new Uint8Array(value);
+			total += bytes.byteLength;
+			if (total > MAX_RESPONSE_BYTES) {
+				await reader.cancel().catch(() => {});
+				throw new ResponseTooLargeError();
+			}
+			chunks.push(bytes);
 		}
-		total += value.byteLength;
-		if (total > MAX_RESPONSE_BYTES) {
-			await reader.cancel().catch(() => {});
-			throw new ResponseTooLargeError();
+	} finally {
+		try {
+			reader.releaseLock();
+		} catch {
+			// Unlocking is for a fetch that keeps its Response; it never replaces the error reported.
 		}
-		chunks.push(value);
 	}
 	return Buffer.concat(chunks).toString("utf8");
 }
 
 /** A JSON object body, or `undefined`. */
-export function jsonObject(body: unknown): Record<string, unknown> | undefined {
-	return typeof body === "object" && body !== null && !Array.isArray(body)
-		? (body as Record<string, unknown>)
-		: undefined;
+export function jsonObject(body: JsonValue | undefined): JsonObject | undefined {
+	return body !== undefined && isJsonObject(body) ? body : undefined;
 }
 
 /**

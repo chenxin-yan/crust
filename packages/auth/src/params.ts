@@ -17,6 +17,7 @@ export function checkResources(resource: unknown): ReadonlyArray<string> {
 	if (!Array.isArray(values)) {
 		throw new OAuthConfigError("invalid-option", "resource must be a URI or a list of URIs");
 	}
+	const checked: Array<string> = [];
 	for (const value of values) {
 		if (typeof value !== "string" || value.includes("#") || !URL.canParse(value)) {
 			throw new OAuthConfigError(
@@ -24,6 +25,7 @@ export function checkResources(resource: unknown): ReadonlyArray<string> {
 				"Each resource must be an absolute URI without a fragment",
 			);
 		}
+		checked.push(value);
 	}
-	return Object.freeze([...(values as Array<string>)]);
+	return Object.freeze(checked);
 }
