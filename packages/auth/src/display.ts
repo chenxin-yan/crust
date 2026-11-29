@@ -44,10 +44,10 @@ export function redactUrl(url: string): string {
 
 // ESC sequences (CSI, OSC/DCS/APC/PM/SOS strings, two-byte escapes) and the 8-bit C1 CSI.
 const ESCAPE_SEQUENCE =
-	// oxlint-disable-next-line no-control-regex -- matching control characters is the point.
+	// oxlint-disable-next-line eslint/no-control-regex -- Terminal escape sequences must be removed as a unit, including their ESC or C1 introducer.
 	/\u001b\[[0-?]*[ -/]*[@-~]|\u001b[\]PX^_][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\u001b[\s\S]?|\u009b[0-?]*[ -/]*[@-~]/g;
-// oxlint-disable-next-line no-control-regex -- matching control characters is the point.
-const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/g;
+// Unicode's Cc category is exactly U+0000-U+001F and U+007F-U+009F.
+const CONTROL_CHARACTER = /\p{Cc}/gu;
 
 /**
  * Makes a server-supplied string safe to print on a terminal or page: removes
