@@ -57,6 +57,11 @@ export function isSourceRun(): boolean {
 	return !isCompiledExecutable() && !isCrustBundle();
 }
 
+// Every segment must name something, which also rejects absolute paths and escapes.
+// A Windows drive (`D:`, `D:file`) would replace the shipped root.
+const isInvalidSegment = (segment: string) =>
+	segment === "" || segment === "." || segment === ".." || /^[A-Za-z]:/.test(segment);
+
 /**
  * Absolute path of a file or directory shipped with this CLI. `path` starts with
  * a build artifact or `crust.include` directory name and may continue below it,
@@ -81,11 +86,7 @@ export function isSourceRun(): boolean {
  */
 export function artifactPath(path: string): string {
 	const segments = path.split(/[\\/]/);
-	// Every segment must name something, which also rejects absolute paths and escapes.
-	// A Windows drive (`D:`, `D:file`) would replace the shipped root.
-	const invalid = (segment: string) =>
-		segment === "" || segment === "." || segment === ".." || /^[A-Za-z]:/.test(segment);
-	if (segments.some(invalid)) {
+	if (segments.some(isInvalidSegment)) {
 		throw new Error(
 			`Artifact path must be names separated by "/", such as "templates/base", got ${JSON.stringify(path)}.`,
 		);
