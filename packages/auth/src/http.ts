@@ -178,13 +178,15 @@ async function readCapped(response: Response): Promise<string> {
 				void reader.cancel().catch(() => {});
 				throw new TypeError("The response body is not bytes");
 			}
-			// A copy reads the chunk's own length, not a byteLength property the stream may have set.
-			const bytes = new Uint8Array(value);
-			total += bytes.byteLength;
-			if (total > MAX_RESPONSE_BYTES) {
+			// Refused before any of it is copied. `at` reads the chunk's own length, not a byteLength
+			// property the stream may have set: it finds a byte only at an index below that length.
+			if (Uint8Array.prototype.at.call(value, MAX_RESPONSE_BYTES - total) !== undefined) {
 				void reader.cancel().catch(() => {});
 				throw new ResponseTooLargeError();
 			}
+			// The copy is charged by its own length for the same reason.
+			const bytes = new Uint8Array(value);
+			total += bytes.byteLength;
 			chunks.push(bytes);
 		}
 	} finally {
