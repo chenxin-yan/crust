@@ -25,6 +25,10 @@ function errorData(error: unknown, detailsKey: symbol): unknown {
 	return details === undefined ? { message } : { message, details };
 }
 
+/** One NDJSON line of a generator action's stream. */
+const line = (type: "event" | "result", data: string): string =>
+	`{"type":"${type}","data":${data}}`;
+
 /** Per invocation: writes the stdout text its renderer still holds to stderr. */
 const flushHeld = /* @__PURE__ */ new WeakMap<ExtensionContext, () => void>();
 
@@ -82,9 +86,6 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 						throw new Error(`--json: ${what} is not JSON data${reason}.`, { cause: error });
 					}
 				};
-				/** One NDJSON line of a generator action's stream. */
-				const line = (type: "event" | "result", data: string): string =>
-					`{"type":"${type}","data":${data}}`;
 				// Set by Core's `stream()` before a generator action's first event. Once the final
 				// result line is out, a later failure goes to stderr so stdout keeps exactly one final line.
 				let streaming = false;
