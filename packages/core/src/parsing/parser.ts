@@ -348,25 +348,21 @@ function splitOccurrences(
 }
 
 /**
- * Convert an environment value or bound text into the shape argv tokens produce, so the
- * shared coercion path (`choices`, `parse`, type conversion, schemas) runs
- * identically. A repeatable flag's `delimiter` splits the text; zero occurrences
- * after the split leave a variable unset, while bound text is an empty list, as
- * `--tags ""` is. Booleans read the same words as positional booleans.
+ * Convert an environment value's or bound text's occurrences into the shape argv tokens
+ * produce, so the shared coercion path (`choices`, `parse`, type conversion, schemas) runs
+ * identically. Bound text with no occurrences is an empty list, as `--tags ""` is. Booleans
+ * read the same words as positional booleans.
  *
- * @param words - One word per occurrence; a flag that is not `multiple` takes one
+ * @param occurrences - The text after a repeatable flag's `delimiter` split it, a fresh array the
+ *   value keeps; a flag that is not `multiple` takes one
  * @param variable - The environment variable the text came from; none for bound text
  */
 function textFlagValue(
 	name: string,
 	def: FlagDef,
-	words: ReadonlyArray<string>,
+	occurrences: Array<string>,
 	variable?: string,
-): ArgvFlagValue | undefined {
-	const occurrences = splitOccurrences(words, def.multiple ? def.delimiter : undefined);
-	if (def.multiple && occurrences.length === 0 && variable !== undefined) {
-		return undefined;
-	}
+): ArgvFlagValue {
 	if (def.type !== "boolean") {
 		const value = def.multiple ? occurrences : occurrences[0]!;
 		return variable === undefined
@@ -383,6 +379,21 @@ function textFlagValue(
 		}
 		return { kind: "invalid", error };
 	}
+}
+
+/**
+ * A set environment variable's text as a flag value: a repeatable flag's `delimiter` splits it,
+ * and text that splits into no occurrences leaves the flag unset.
+ */
+function envFlagValue(
+	name: string,
+	def: FlagDef,
+	[variable, text]: [string, string],
+): ArgvFlagValue | undefined {
+	const occurrences = splitOccurrences([text], def.multiple ? def.delimiter : undefined);
+	return def.multiple && occurrences.length === 0
+		? undefined
+		: textFlagValue(name, def, occurrences, variable);
 }
 
 /**
@@ -440,7 +451,7 @@ function applyEnvAndDelimiter(
 		}
 		const found = envVariable(def, env);
 		if (found) {
-			values[name] = textFlagValue(name, def, [found[1]], found[0]);
+			values[name] = envFlagValue(name, def, found);
 		}
 	}
 	return values;
@@ -456,7 +467,7 @@ function envMemberValue(
 ): ArgvFlagValue | undefined {
 	const given = Object.entries(members).flatMap(([flag, def]) => {
 		const found = envVariable(def, env);
-		const value = found && textFlagValue(flag, def, [found[1]], found[0]);
+		const value = found && envFlagValue(flag, def, found);
 		if (!value || (value.kind === "boolean" && value.value === false)) {
 			return [];
 		}
@@ -957,14 +968,14 @@ function coerceStructuredFlag(name: string, def: FlagDef, value: RunInputValue):
 		const { flag, value: memberInput } = given ?? {};
 		const member =
 			typeof flag === "string" && Object.hasOwn(def.flags, flag) ? def.flags[flag] : undefined;
-		if (typeof flag !== "string" || member === undefined) {
+		if (given === undefined || typeof flag !== "string" || member === undefined) {
 			throw new CrustError(
 				"PARSE",
 				`Expected ${STRUCTURED_EXPECTATIONS.exclusive} for ${label}, with flag one of: ${listedMembers(def.flags).join(", ")}`,
 			);
 		}
 		const boolean = member.type === "boolean";
-		const otherKey = Object.keys(given ?? {}).some((key) => key !== "flag" && key !== "value");
+		const otherKey = Object.keys(given).some((key) => key !== "flag" && key !== "value");
 		if (otherKey || boolean !== (memberInput === undefined)) {
 			throw new CrustError(
 				"PARSE",
@@ -999,11 +1010,7 @@ function coerceTextArg(
 }
 
 /** A flag's bound text in the shape argv tokens produce; see {@link textFlagValue}. */
-function textFlagInput(
-	name: string,
-	def: FlagDef,
-	value: RunInputValue,
-): ArgvFlagValue | undefined {
+function textFlagInput(name: string, def: FlagDef, value: RunInputValue): ArgvFlagValue {
 	const label = `--${name}`;
 	if (def.type === "count" || def.flags) {
 		throw new CrustError("PARSE", `Flag "${label}" has no text form; bind it with bindInput.`);
@@ -1017,7 +1024,11 @@ function textFlagInput(
 		throw new CrustError("PARSE", `Expected ${STRUCTURED_EXPECTATIONS.string} for ${label}.`);
 	}
 	// Like an environment value: the command line has no word for a boolean flag's value.
-	return textFlagValue(name, def, words);
+	return textFlagValue(
+		name,
+		def,
+		splitOccurrences(words, def.multiple ? def.delimiter : undefined),
+	);
 }
 
 /**
@@ -1298,10 +1309,7 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 		} else if (!text) {
 			flagValues[name] = { kind: "structured", value };
 		} else {
-			const textValue = textFlagInput(name, def, value);
-			if (textValue !== undefined) {
-				flagValues[name] = { kind: "text", value: textValue };
-			}
+			flagValues[name] = { kind: "text", value: textFlagInput(name, def, value) };
 		}
 	}
 	const fromEnv = new Set<string>();
