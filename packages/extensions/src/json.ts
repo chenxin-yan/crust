@@ -1,5 +1,6 @@
 import { CrustError, defineExtension } from "@crustjs/core";
 import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
+import type { jsonErrorDetails } from "@crustjs/utils/json";
 
 const jsonFlags = {
 	json: {
@@ -13,7 +14,7 @@ const jsonFlags = {
  * (its name when the message is empty, as Core's `Error:` line shows it), plus the details an
  * error opts into with the `detailsKey` property (`jsonErrorDetails`).
  */
-function errorData(error: unknown, detailsKey: symbol) {
+function errorData(error: unknown, detailsKey: typeof jsonErrorDetails) {
 	if (error instanceof CrustError) {
 		return error.toJSON();
 	}
@@ -21,7 +22,7 @@ function errorData(error: unknown, detailsKey: symbol) {
 		return { message: String(error) };
 	}
 	const message = error.message || String(error);
-	const details: unknown = (error as Error & Record<symbol, unknown>)[detailsKey];
+	const details = detailsKey in error ? error[detailsKey] : undefined;
 	return details === undefined ? { message } : { message, details };
 }
 
@@ -71,11 +72,11 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 					return undefined;
 				}
 				// Loaded only under --json, keeping it out of every CLI's startup.
-				const { parseJsonValue, jsonErrorDetails } = await import("@crustjs/utils/json");
+				const jsonUtils = await import("@crustjs/utils/json");
 				/** JSON text for `value`, or a clear failure naming `what` when JSON cannot represent it exactly. */
 				const serialize = (value: unknown, what: string): string => {
 					try {
-						return JSON.stringify(parseJsonValue(value), (_key, item: unknown) => {
+						return JSON.stringify(jsonUtils.parseJsonValue(value), (_key, item: unknown) => {
 							if (Object.is(item, -0)) {
 								throw new TypeError("-0 does not survive JSON");
 							}
@@ -145,16 +146,22 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 						flush();
 						if (streaming && !ended) {
 							ctx.stdout(
-								JSON.stringify({ type: "error", error: errorData(error, jsonErrorDetails) }),
+								JSON.stringify({
+									type: "error",
+									error: errorData(error, jsonUtils.jsonErrorDetails),
+								}),
 							);
 						} else {
-							ctx.stderr(JSON.stringify(errorData(error, jsonErrorDetails)));
+							ctx.stderr(JSON.stringify(errorData(error, jsonUtils.jsonErrorDetails)));
 						}
 					},
 					// Always stderr, even while streaming, so stdout keeps exactly one final line.
 					cleanup: (error) =>
 						ctx.stderr(
-							JSON.stringify({ type: "cleanup", error: errorData(error, jsonErrorDetails) }),
+							JSON.stringify({
+								type: "cleanup",
+								error: errorData(error, jsonUtils.jsonErrorDetails),
+							}),
 						),
 				};
 			})

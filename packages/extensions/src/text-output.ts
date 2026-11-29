@@ -1,3 +1,4 @@
+import type { JsonObject } from "@crustjs/utils/json";
 import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
 
 /**
@@ -5,7 +6,7 @@ import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
  * `--json` the result prints once, as JSON, and nothing reaches stderr.
  */
 export function printedOutput<T>(
-	jsonSchema: Record<string, unknown>,
+	jsonSchema: JsonObject,
 ): StandardSchema<T> & StandardJSONSchema<T> {
 	return {
 		"~standard": {
