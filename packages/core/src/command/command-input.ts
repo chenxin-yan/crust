@@ -44,12 +44,14 @@ function valueSchema(def: ArgSnapshot | FlagSnapshot): CommandInputPropertySchem
 			return { type: "integer", minimum: 0 };
 		case "number":
 		case "integer": {
+			// Each bound read once, so the value published is the value checked.
+			const { min, max } = def;
 			const schema: Writable<CommandInputPropertySchema> = { type: def.type };
-			if (def.min !== undefined && Number.isFinite(def.min)) {
-				schema.minimum = def.min;
+			if (min !== undefined && Number.isFinite(min)) {
+				schema.minimum = min;
 			}
-			if (def.max !== undefined && Number.isFinite(def.max)) {
-				schema.maximum = def.max;
+			if (max !== undefined && Number.isFinite(max)) {
+				schema.maximum = max;
 			}
 			return schema;
 		}
@@ -361,8 +363,8 @@ export function parseCommandInput(
 		}
 		const isArg = argNames.includes(name);
 		// Args win over a same-named Extension flag, matching commandInputSchema.
-		const flag = Object.hasOwn(command.flags, name) ? command.flags[name] : undefined;
-		if (!isArg && flag?.extension !== undefined) {
+		const flag = !isArg && Object.hasOwn(command.flags, name) ? command.flags[name] : undefined;
+		if (flag?.extension !== undefined) {
 			throw notCommandInput(name);
 		}
 		let given: JsonValue;
