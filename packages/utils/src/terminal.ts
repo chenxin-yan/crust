@@ -283,8 +283,9 @@ type TerminalGlobals = {
 	[PROCESS_SIGNAL_KEY]?: AbortSignal | undefined;
 	[LIVE_FRAME_KEY]?: LiveFrame | undefined;
 };
-// SAFETY: only declares the optional symbol slots read and initialized below.
-const globals = globalThis as TerminalGlobals;
+// `object &` lifts TypeScript's weak-type check, which rejects `globalThis` for sharing no key
+// with the optional slots: their absence is the point, and the annotation stays checked.
+const globals: object & TerminalGlobals = globalThis;
 
 // Bundled copies in Core, Prompts, and Progress share process-wide terminal state. Both
 // slots are created on first use: a top-level global write is a side effect bundlers keep.

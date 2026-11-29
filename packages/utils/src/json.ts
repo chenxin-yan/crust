@@ -38,6 +38,7 @@ export const jsonErrorDetails: unique symbol = Symbol.for("crustjs.json.errorDet
  * Throws the `SyntaxError` that `JSON.parse` throws.
  */
 export function parseJsonText(text: string): JsonValue {
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript types `JSON.parse` as `any`; without a reviver it returns only JSON values.
 	return JSON.parse(text) as JsonValue;
 }
 
