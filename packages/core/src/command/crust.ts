@@ -1522,6 +1522,7 @@ const groupHandles = new WeakMap<
 // The runtime-erased builder methods a group handle forwards to.
 type AnyRuntimeCrust = {
 	_node: CommandNode;
+	_ancestorOwnedFlags: FlagsDef;
 	add(...definitions: ReadonlyArray<AnyCommandDefinition>): AnyRuntimeCrust;
 	command(name: string, ...rest: ReadonlyArray<unknown>): AnyRuntimeCrust;
 	flags(record: FlagsInput): AnyRuntimeCrust;
@@ -1797,7 +1798,7 @@ export class Crust<
 		flags: F & FlagRecordErrors<F>,
 	): AfterFlags<State, DefinedFlags<F>>;
 
-	flags(record: FlagsInput): unknown {
+	flags(record: FlagsInput): AnyCommandDefinitionBuilder {
 		const cloned = this._clone(cloneFlagRegistry(this._node));
 		for (const [name, def] of flagRecordEntries(record)) {
 			registerFlag(cloned._node, name, def, "local");
@@ -1821,7 +1822,7 @@ export class Crust<
 		...defs: NewA & AppendArgsErrors<State["args"], NewA>
 	): AfterArgs<State, NewA>;
 
-	args<const NewA extends ArgsDef>(...defs: NewA): unknown {
+	args<const NewA extends ArgsDef>(...defs: NewA): AnyCommandDefinitionBuilder {
 		const combined = [...this._node.args, ...defs.map(normalizeArg)];
 		return this._clone<AfterArgs<this["_state"], NewA>>({ args: combined });
 	}
@@ -2132,7 +2133,9 @@ export class Crust<
 			DefinitionDescendantValuesBrand<Ds, State["facts"]["demands"]>
 	): AfterAdd<State, Ds>;
 
-	add<const Ds extends ReadonlyArray<AnyCommandDefinition>>(...definitions: Ds): unknown {
+	add<const Ds extends ReadonlyArray<AnyCommandDefinition>>(
+		...definitions: Ds
+	): AnyCommandDefinitionBuilder {
 		return this._addDefinitions<AfterAdd<this["_state"], Ds>>(definitions);
 	}
 
@@ -2184,7 +2187,7 @@ export class Crust<
 		name: string,
 		configOrRecipe: CommandConfig | CommandRecipe,
 		maybeRecipe?: CommandRecipe,
-	): unknown {
+	): AnyCommandDefinitionBuilder {
 		// SAFETY: the seeded recipe generics restate runtime facts — materialization
 		// seeds the child node from this node's contexts and owned flags.
 		// oxlint-disable-next-line quality/no-chained-type-assertions -- the public overloads do not overlap this internal signature.
@@ -2226,7 +2229,7 @@ export class Crust<
 
 	// `any`: the public block takes a `GroupBuilder<State>`, which no erased handle type relates to,
 	// and this signature must accept every overload; the block is called with an ErasedGroupHandle.
-	group(title: string, block: (group: any) => object): unknown {
+	group(title: string, block: (group: any) => object): AnyCommandDefinitionBuilder {
 		// SAFETY: the types let a block return only a handle groupHandle created.
 		const { builder, group } = groupHandles.get(block(groupHandle(this, { title, commands: [] })))!;
 		const names = "commands" in group ? group.commands : group.flags;
