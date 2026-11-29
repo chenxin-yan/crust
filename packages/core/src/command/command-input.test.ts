@@ -642,6 +642,23 @@ describe("snapshot reads", () => {
 		expect(reads).toBe(1);
 	});
 
+	// The published type is read before the bounds, as the branch that entered it was.
+	it("reads the published type before the bounds", () => {
+		let boundsRead = false;
+		const arg = {
+			name: "count",
+			get type() {
+				return boundsRead ? "integer" : "number";
+			},
+			get min() {
+				boundsRead = true;
+				return 0;
+			},
+		};
+		const { properties } = commandInputSchema(snapshot({ args: [arg] }), []);
+		expect(properties["count"]).toMatchObject({ type: "number", minimum: 0 });
+	});
+
 	// A positional input never looks up the same-named flag.
 	it("does not read a same-named flag for an argument's input", () => {
 		let reads = 0;
