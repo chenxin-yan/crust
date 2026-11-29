@@ -6,6 +6,7 @@ import type {
 	CommandConfig,
 	CommandExtras,
 	CommandDefinitionBuilder,
+	CommandValues,
 	ContextBag,
 	ContextFactory,
 	FlagDef,
@@ -273,7 +274,7 @@ function operationRecipe(
 export async function operationRequest(
 	spec: SpecDocument,
 	plan: CommandPlan,
-	values: Readonly<Record<PlannedInput["kind"], Readonly<Record<string, unknown>>>>,
+	values: Readonly<Record<PlannedInput["kind"], CommandValues>>,
 	bound: (name: string, bind: Bind) => string | Promise<string>,
 ): Promise<OperationRequest> {
 	const { op, fields, inputs } = plan;

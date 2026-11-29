@@ -102,6 +102,7 @@ export type {
 	CommandMeta,
 	CommandSection,
 	CommandSectionInput,
+	CommandValues,
 	SectionAudience,
 	SectionConsumer,
 	FlagDef,

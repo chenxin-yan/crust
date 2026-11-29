@@ -2,7 +2,7 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import type { AnyCrust, RootCommandMeta } from "../command/crust.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
-import type { CommandSection } from "../types.ts";
+import type { CommandSection, CommandValues } from "../types.ts";
 import { defineContext } from "./context.ts";
 import type { AnyContextFactory } from "./context.ts";
 import { defineExtension } from "./extension.ts";
@@ -402,7 +402,7 @@ function _parseCommandArgv() {
 	defineExtension("test:parse").preRun(async (ctx) => {
 		const parsed = await ctx.parseCommandArgv(["app", "db"], ["--to", "3"]);
 		type _parsed = Expect<Equal<typeof parsed, ParsedCommandArgv>>;
-		type _flags = Expect<Equal<typeof parsed.flags, Readonly<Record<string, unknown>>>>;
+		type _flags = Expect<Equal<typeof parsed.flags, CommandValues>>;
 		// @ts-expect-error -- `bindInput` replaces; there is no getter for the last payload
 		void ctx.boundInput;
 		const db = defineCommand("db", (c) => c);

@@ -3,7 +3,7 @@ import type { JsonValue } from "@crustjs/utils/json";
 
 import { CrustError } from "../errors.ts";
 import { coerceUrl } from "../parsing/coercers.ts";
-import type { RunInputPayload, RunInputValue } from "../types.ts";
+import type { CommandValues, RunInputPayload, RunInputValue } from "../types.ts";
 import type { Writable } from "../validation/shared.ts";
 import type { ArgSnapshot, CommandSnapshot, FlagSnapshot } from "./snapshot.ts";
 
@@ -350,7 +350,7 @@ function groupInput(
  */
 export function parseCommandInput(
 	command: CommandSnapshot,
-	values: Readonly<Record<string, unknown>>,
+	values: CommandValues,
 ): RunInputPayload {
 	// Null prototypes so a `__proto__` definition binds as an own property.
 	const args: Record<string, RunInputValue> = {};

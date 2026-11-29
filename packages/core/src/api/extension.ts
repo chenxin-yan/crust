@@ -19,6 +19,7 @@ import type {
 	MergeProviders,
 	ParsedArgValue,
 	ParsedFlagValue,
+	CommandValues,
 	RunInputPayload,
 	ValueSource,
 	NoKeys,
@@ -297,8 +298,8 @@ export interface ExtensionDefaults {
 export interface ParsedCommandArgv {
 	/** The command's canonical path, in the form of {@link ExtensionContext.commandPath}, also when `path` used an alias. */
 	readonly path: readonly [string, ...Array<string>];
-	readonly args: Readonly<Record<string, unknown>>;
-	readonly flags: Readonly<Record<string, unknown>>;
+	readonly args: CommandValues;
+	readonly flags: CommandValues;
 }
 
 /** The context {@link ExtensionHooks.setup} receives. */

@@ -1,5 +1,11 @@
 import { CrustError } from "@crustjs/core";
-import type { AnyCrust, CommandSnapshot, CrustCommandContext, RunOutcome } from "@crustjs/core";
+import type {
+	AnyCrust,
+	CommandSnapshot,
+	CommandValues,
+	CrustCommandContext,
+	RunOutcome,
+} from "@crustjs/core";
 import { parseCommandInput } from "@crustjs/core/tooling";
 import type { RunInputPayload } from "@crustjs/core/tooling";
 import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
@@ -116,7 +122,7 @@ function listedTool({
 async function callCommandTool(
 	run: RunCommand,
 	[tool, command]: ToolEntry,
-	values: Readonly<Record<string, unknown>>,
+	values: CommandValues,
 	ctx: ServerContext,
 ): Promise<CallToolResult> {
 	let input: RunInputPayload;
