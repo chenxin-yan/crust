@@ -158,6 +158,10 @@ type SharedFlags = InferFlags<typeof shared>; // { region: "us" | "eu" }
 
 `MergeFlags<Base, Override>` is `Base & Override` for two flag definition maps.
 
+### `NoKeys`
+
+`NoKeys` is the empty record that builder type parameters start from before anything is declared: the default flags and Contexts of `Crust`, `CommandDefinition`, `ExtensionContext`, and the other builder types. Write it where you spell such a state, as in `CommandDefinitionBuilder<NoKeys, []>`. It is `{}`: it satisfies record constraints and leaves an intersection unchanged, but as a value type it would accept any non-nullish value, so it is not for values.
+
 ### `CommandMeta`
 
 <auto-type-table path="../../../../../packages/core/src/types.ts" name="CommandMeta" />

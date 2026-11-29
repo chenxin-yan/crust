@@ -119,6 +119,7 @@ export type {
 	OutputStream,
 	MergeContext,
 	MergeFlags,
+	NoKeys,
 	ParsedArgValue,
 	ParsedFlagValue,
 	ParseResult,
