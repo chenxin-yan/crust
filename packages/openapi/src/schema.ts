@@ -6,8 +6,8 @@ import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import type { GivenJson, SpecDocument } from "./api-command.ts";
 import { childValue, isLocalRef, refTarget } from "./spec-traversal.ts";
 
-/** A JSON Schema, an object or a boolean. */
-export type JsonSchema = JsonObject | boolean;
+/** A JSON Schema, an object or a boolean. Read-only: an operation's schema may be the document's own object. */
+export type JsonSchema = Readonly<JsonObject> | boolean;
 
 /**
  * A caller's in-memory document or schema as the JSON data it is. Nothing is copied or checked:
