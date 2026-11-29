@@ -68,7 +68,6 @@ export default defineConfig({
 				},
 			],
 			"unicorn/no-array-sort": "off",
-			"unicorn/consistent-function-scoping": "off",
 			"typescript/no-unsafe-type-assertion": "off",
 			"typescript/no-base-to-string": "off",
 			"typescript/consistent-return": "off",
@@ -156,6 +155,8 @@ export default defineConfig({
 					"quality/no-conditional-empty-object-spread": "off",
 					// Helpers write arbitrary or malformed objects as input, and stubs ignore the options they receive.
 					"quality/no-object-parameters": "off",
+					// A helper declared in the `describe` or test that uses it stays beside its only caller.
+					"unicorn/consistent-function-scoping": "off",
 					// Host-dependent integration tests and assertions on a narrowed union branch on purpose.
 					"vitest/no-conditional-expect": "off",
 					// `vi.fn(implementation)` takes its types from the implementation; bare `vi.fn()` only records calls.
