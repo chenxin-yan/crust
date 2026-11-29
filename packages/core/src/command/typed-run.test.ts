@@ -233,6 +233,22 @@ describe("typed programmatic invocation", () => {
 			details: { input: "missing", available: ["visible"] },
 		});
 	});
+
+	it("rejects a path with a hole instead of running the root action", async () => {
+		let ran = false;
+		const app = new Crust("cli")
+			.action(() => {
+				ran = true;
+			})
+			.add(defineCommand("visible", (command) => command.action(() => {})));
+		// A JavaScript caller can pass a sparse array; a hole is no command name.
+		const sparse: Array<string> = Array.from<string>({ length: 0 });
+		sparse.length = 1;
+		// @ts-expect-error -- deliberately exercise an untyped path.
+		const outcome = await app.run(sparse);
+		expect(outcome).toMatchObject({ status: "failed", error: { code: "COMMAND_NOT_FOUND" } });
+		expect(ran).toBe(false);
+	});
 });
 
 describe('variadic: "afterDoubleDash" arguments', () => {
