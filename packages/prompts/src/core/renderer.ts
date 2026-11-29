@@ -149,11 +149,20 @@ const graphemes = new Intl.Segmenter();
 
 const cancelled = () => new DOMException("Prompt was cancelled.", "AbortError");
 
-type ResizableOutput = TerminalOutput & Required<Pick<TerminalOutput, "on" | "removeListener">>;
+/** A terminal stream, which emits `"resize"` when `columns` changes, so a live frame can redraw at the new width. */
+interface ResizableOutput extends TerminalOutput {
+	on(event: "resize", listener: () => void): void;
+	removeListener(event: "resize", listener: () => void): void;
+}
 
 /** Only a terminal stream emits "resize"; an injected output may be a plain writer. */
 function isResizable(output: TerminalOutput): output is ResizableOutput {
-	return typeof output.on === "function" && typeof output.removeListener === "function";
+	return (
+		"on" in output &&
+		typeof output.on === "function" &&
+		"removeListener" in output &&
+		typeof output.removeListener === "function"
+	);
 }
 
 /**
