@@ -172,7 +172,7 @@ Node.js targets use Node.js's own release names. Cross-platform builds download 
 
 ### Platform packages and the npm launcher
 
-Each platform package contains `bin/<command>-<target>` (`.exe` on Windows) per command. It declares no `bin` of its own: the root package provides the commands, and users install the root. See [choose an artifact to ship](/docs/guide/build-and-distribution#choose-an-artifact-to-ship).
+Each platform package contains `bin/<command>-<target>` (`.exe` on Windows) per command, with the artifact directories beside it, where the binary reads them. It declares no `bin` of its own: the root package provides the commands, and users install the root. See [choose an artifact to ship](/docs/guide/build-and-distribution#choose-an-artifact-to-ship).
 
 The root package's launcher selects the platform package for the host:
 

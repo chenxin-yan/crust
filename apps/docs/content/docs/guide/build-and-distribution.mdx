@@ -140,11 +140,12 @@ A binary installed from the root npm package runs through the launcher, `root/bi
 | Users want a binary                                     | [Release downloads](#release-downloads) or [Homebrew, Scoop, and other installers](#homebrew-scoop-and-other-installers): no launcher, no Node.js.                            |
 | Your CLI needs Bun's runtime and users may not have Bun | Binaries through the root npm package. Users need only Node.js `>=24` and accept the launcher's startup cost.                                                                 |
 
-Users always install the root package. A platform package only holds the binary for its launcher:
+Users always install the root package. A platform package holds the binary its launcher starts:
 
 - It is [named](/docs/modules/crust#staged-packagejson-files) after your package plus the [platform alias](/docs/modules/crust#supported-targets).
 - Its `os`, `cpu`, and `libc` fields make the package manager install only the one that matches, such as `my-cli-linux-x64-musl` on Alpine.
 - It declares no `bin`, so installing one on its own provides no command.
+- It holds a copy of each [Extension artifact directory](/docs/modules/crust#extension-artifacts) beside the executable. A compiled binary always reads its files beside itself, whether it came from npm, a release archive, or Homebrew.
 
 ### Node.js binaries
 
