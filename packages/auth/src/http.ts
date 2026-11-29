@@ -133,11 +133,22 @@ function isConnectFailure(error: unknown): boolean {
 	if (!(error instanceof TypeError)) {
 		return false;
 	}
-	const { cause } = error;
-	const code = "code" in error ? error.code : undefined;
-	const causeCode =
-		typeof cause === "object" && cause !== null && "code" in cause ? cause.code : undefined;
-	return CONNECT_FAILURES.has(String(code ?? causeCode));
+	try {
+		const code = "code" in error ? error.code : undefined;
+		if (code !== undefined && code !== null) {
+			return CONNECT_FAILURES.has(String(code));
+		}
+		const { cause } = error;
+		return (
+			typeof cause === "object" &&
+			cause !== null &&
+			"code" in cause &&
+			CONNECT_FAILURES.has(String(cause.code))
+		);
+	} catch {
+		// An error whose fields throw can't be classified, so it may follow a sent request.
+		return false;
+	}
 }
 
 async function readCapped(response: Response): Promise<string> {

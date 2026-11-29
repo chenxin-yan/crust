@@ -1,6 +1,15 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { requestJson } from "./http.ts";
+import { NetworkError } from "./errors.ts";
+import { requestJson, unsentRequests } from "./http.ts";
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+const throwing = () => {
+	throw new Error("SENTINEL_SECRET");
+};
 
 const respond = (text: string) => async () => new Response(text, { status: 200 });
 
@@ -20,4 +29,44 @@ describe("requestJson", () => {
 			),
 		).resolves.toMatchObject({ status: 200, body: { access_token: "AT1" } });
 	});
+
+	it.each([
+		[
+			"cause's code",
+			() => ({
+				code: "ECONNRESET",
+				cause: {
+					get code() {
+						return throwing();
+					},
+				},
+			}),
+		],
+		[
+			"own code",
+			() => ({
+				get code() {
+					return throwing();
+				},
+			}),
+		],
+	])(
+		"turns a transport error whose %s throws into an unclassified NetworkError",
+		async (_name, fields) => {
+			vi.stubGlobal("fetch", async () => {
+				throw Object.defineProperties(
+					new TypeError("fetch failed"),
+					Object.getOwnPropertyDescriptors(fields()),
+				);
+			});
+			const error = await requestJson(
+				globalThis.fetch,
+				"https://as.example/token",
+				{ method: "GET" },
+				{},
+			).catch((error_: unknown) => error_);
+			expect(error).toBeInstanceOf(NetworkError);
+			expect(unsentRequests.has(error as NetworkError)).toBe(false);
+		},
+	);
 });
