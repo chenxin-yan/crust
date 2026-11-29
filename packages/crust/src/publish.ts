@@ -274,8 +274,8 @@ export function validatePublishManifest(
 		throw new Error("manifest.json publishOrder does not match the staged packages.");
 	}
 
-	const canonicalDirs = new Map<string, string>();
-	for (const dir of expectedPublishOrder) {
+	/** The canonical path of a staged directory that `publishOrder` lists. */
+	const canonicalDir = (dir: string): string => {
 		if (!manifest.publishOrder.includes(dir)) {
 			throw new Error(`manifest.json publishOrder is missing ${dir}.`);
 		}
@@ -293,9 +293,12 @@ export function validatePublishManifest(
 		if (!statSync(canonical).isDirectory()) {
 			throw new Error(`Staged package path is not a directory: ${dir}`);
 		}
-		canonicalDirs.set(dir, canonical);
-	}
-	assertUniqueDirs([...canonicalDirs.values()]);
+		return canonical;
+	};
+	// The packages in manifest order, then the root.
+	const packageDirs = manifest.packages.map((pkg) => ({ pkg, path: canonicalDir(pkg.dir) }));
+	const rootPath = canonicalDir(manifest.root.dir);
+	assertUniqueDirs([...packageDirs.map(({ path }) => path), rootPath]);
 
 	const rootPackageJson = readStagedPackageJson(stageDir, manifest.root.dir);
 	if (rootPackageJson.name !== manifest.root.name) {
@@ -325,15 +328,17 @@ export function validatePublishManifest(
 
 	const optionalDeps = rootPackageJson.optionalDependencies ?? {};
 	const names = new Set([rootPackageJson.name]);
-	const stagedPackageJsons = new Map([[manifest.root.dir, rootPackageJson]]);
+	const staged = new Map<string, StagedPackage>([
+		[manifest.root.dir, { dir: manifest.root.dir, path: rootPath, packageJson: rootPackageJson }],
+	]);
 
-	for (const pkg of manifest.packages) {
+	for (const { pkg, path } of packageDirs) {
 		if (names.has(pkg.name)) {
 			throw new Error(`manifest.json contains duplicate package names: ${pkg.name}`);
 		}
 		names.add(pkg.name);
 		const stagedPackageJson = readStagedPackageJson(stageDir, pkg.dir);
-		stagedPackageJsons.set(pkg.dir, stagedPackageJson);
+		staged.set(pkg.dir, { dir: pkg.dir, path, packageJson: stagedPackageJson });
 
 		if (stagedPackageJson.name !== pkg.name) {
 			throw new Error(`Staged package name mismatch for ${pkg.dir}.`);
@@ -383,11 +388,10 @@ export function validatePublishManifest(
 			);
 		}
 	}
-	return manifest.publishOrder.map((dir) => ({
-		dir,
-		path: canonicalDirs.get(dir)!,
-		packageJson: stagedPackageJsons.get(dir)!,
-	}));
+	return manifest.publishOrder.map(
+		// oxlint-disable-next-line typescript/no-non-null-assertion -- publishOrder was checked above to list exactly the staged directories (each by `canonicalDir`, the same count, no duplicates); a Map lookup cannot carry that.
+		(dir) => staged.get(dir)!,
+	);
 }
 
 // npm, not `bun publish`: only npm supports trusted publishing (OIDC) from CI
