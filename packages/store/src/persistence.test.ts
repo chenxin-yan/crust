@@ -17,7 +17,7 @@ import {
 	symlink,
 	writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -549,6 +549,29 @@ describe("withFileLock", () => {
 			expect(existsSync(`${filePath}.lock`)).toBe(false);
 		} finally {
 			closeFailures.clear();
+			await rm(tempDir, { recursive: true, force: true });
+		}
+	});
+
+	// A fresh lock is taken over at once only through its pid; waiting for its age would time out here.
+	it("takes over a dead process's lock whose file holds a field it does not read", async () => {
+		const tempDir = createTempDir();
+		await mkdir(tempDir, { recursive: true });
+		const filePath = join(tempDir, "config.json");
+		// `1e400` parses as Infinity, which is not JSON data; the reader checks only pid and host.
+		await writeFile(
+			`${filePath}.lock`,
+			`{"pid":${2 ** 31 - 2},"host":${JSON.stringify(hostname())},"extra":1e400}`,
+		);
+		try {
+			await expect(
+				withFileLock(filePath, async () => "ran", {
+					operation: "write",
+					signal: AbortSignal.timeout(2000),
+				}),
+			).resolves.toBe("ran");
+			expect(existsSync(`${filePath}.lock`)).toBe(false);
+		} finally {
 			await rm(tempDir, { recursive: true, force: true });
 		}
 	});

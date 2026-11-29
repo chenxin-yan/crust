@@ -39,19 +39,16 @@ export function tryCoerceNumber(raw: string): number | undefined {
 	return Number.isNaN(num) ? undefined : num;
 }
 
-const BOOLEAN_WORDS: Readonly<Record<string, boolean>> = Object.assign(
-	Object.create(null) as Record<string, boolean>,
-	{
-		true: true,
-		"1": true,
-		yes: true,
-		on: true,
-		false: false,
-		"0": false,
-		no: false,
-		off: false,
-	},
-);
+const BOOLEAN_WORDS: ReadonlyMap<string, boolean> = new Map([
+	["true", true],
+	["1", true],
+	["yes", true],
+	["on", true],
+	["false", false],
+	["0", false],
+	["no", false],
+	["off", false],
+]);
 
 /**
  * Reads boolean text: `true`, `1`, `yes`, `on` or `false`, `0`, `no`, `off`, in
@@ -66,5 +63,5 @@ const BOOLEAN_WORDS: Readonly<Record<string, boolean>> = Object.assign(
  * ```
  */
 export function tryCoerceBoolean(raw: string): boolean | undefined {
-	return BOOLEAN_WORDS[raw.toLowerCase()];
+	return BOOLEAN_WORDS.get(raw.toLowerCase());
 }

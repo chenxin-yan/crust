@@ -273,13 +273,25 @@ export async function runProcess(
 	options.signal?.addEventListener("abort", onAbort, { once: true });
 
 	const { text } = process.getBuiltinModule("node:stream/consumers");
-	const { once } = process.getBuiltinModule("node:events");
 	try {
-		const [stdout, stderr, [exitCode]] = await Promise.race([
+		const [stdout, stderr, exitCode] = await Promise.race([
 			Promise.all([
-				collectStdout ? text(proc.stdout!) : "",
-				collect ? text(proc.stderr!) : "",
-				once(proc, "close") as Promise<[exitCode: number | null]>,
+				// A stream exists exactly when its stdio slot is "pipe", which `collect` and `collectStdout` chose.
+				proc.stdout ? text(proc.stdout) : "",
+				proc.stderr ? text(proc.stderr) : "",
+				new Promise<number | null>((resolve, reject) => {
+					// Each handler removes the other, as events.once did.
+					const onError = (error: Error) => {
+						proc.off("close", onClose);
+						reject(error);
+					};
+					const onClose = (code: number | null) => {
+						proc.off("error", onError);
+						resolve(code);
+					};
+					proc.once("error", onError);
+					proc.once("close", onClose);
+				}),
 			]),
 			stopped,
 		]);

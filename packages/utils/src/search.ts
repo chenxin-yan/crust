@@ -115,14 +115,14 @@ export function createSearchIndex(items: ReadonlyArray<SearchItem>): SearchIndex
 			] as const,
 	);
 	// Per weight class; an empty field never matches, so 1 stands in for an average of 0.
-	const averageSize = [0, 1, 2].map(
-		(at) =>
-			fieldLists.reduce((sum, fields) => sum + fields[at]![1].exact.size, 0) / items.length || 1,
-	);
+	const averageSizeOf = (kind: 0 | 1 | 2) =>
+		fieldLists.reduce((sum, fields) => sum + fields[kind][1].exact.size, 0) / items.length || 1;
+	const averageSize = [averageSizeOf(0), averageSizeOf(1), averageSizeOf(2)] as const;
 	// Each field's weight, lowered for a field with more words than average and raised for one with fewer.
 	const indexed = fieldLists.map((fields) =>
-		fields.map(([weight, field], kind) => {
-			const relativeSize = field.exact.size / averageSize[kind]!;
+		([0, 1, 2] as const).map((kind) => {
+			const [weight, field] = fields[kind];
+			const relativeSize = field.exact.size / averageSize[kind];
 			return [
 				weight / (1 - LENGTH_NORMALIZATION + LENGTH_NORMALIZATION * relativeSize),
 				field,
@@ -133,37 +133,30 @@ export function createSearchIndex(items: ReadonlyArray<SearchItem>): SearchIndex
 		if (!(limit >= 1)) {
 			return [];
 		}
-		const totals = new Float64Array(indexed.length);
-		// One query word at a time, so memory stays one score per item whatever the query's length.
-		const scores = new Float64Array(indexed.length);
+		// Summed score of each item a query word matched so far.
+		const totals = new Map<number, number>();
 		for (const word of new Set(words(query))) {
 			const wordStem = stem(word);
-			let matching = 0;
-			for (let item = 0; item < indexed.length; item++) {
+			// One query word at a time, so memory stays one score per item whatever the query's length.
+			const matches: Array<readonly [item: number, score: number]> = [];
+			for (const [item, fields] of indexed.entries()) {
 				let score = 0;
-				for (const [weight, field] of indexed[item]!) {
+				for (const [weight, field] of fields) {
 					score += weight * fieldMatch(field, word, wordStem);
 				}
-				scores[item] = score;
 				if (score > 0) {
-					matching++;
+					matches.push([item, score]);
 				}
 			}
-			if (matching === 0) {
-				continue;
-			}
-			const rarity = Math.log(1 + (indexed.length - matching + 0.5) / (matching + 0.5));
-			for (let item = 0; item < indexed.length; item++) {
-				totals[item] = totals[item]! + scores[item]! * rarity;
+			const rarity = Math.log(1 + (indexed.length - matches.length + 0.5) / (matches.length + 0.5));
+			for (const [item, score] of matches) {
+				totals.set(item, (totals.get(item) ?? 0) + score * rarity);
 			}
 		}
-		const found: Array<number> = [];
-		for (let item = 0; item < indexed.length; item++) {
-			if (totals[item]! > 0) {
-				found.push(item);
-			}
-		}
-		return found.sort((a, b) => totals[b]! - totals[a]! || a - b).slice(0, limit);
+		return [...totals]
+			.sort(([a, aTotal], [b, bTotal]) => bTotal - aTotal || a - b)
+			.slice(0, limit)
+			.map(([item]) => item);
 	};
 }
 
