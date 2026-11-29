@@ -8,6 +8,7 @@ import type {
 	InputFlags,
 	InvocationOptions,
 	RunInputPayload,
+	NoKeys,
 } from "../types.ts";
 import type { IsStaticTuple } from "../validation/shared.ts";
 
@@ -19,7 +20,7 @@ export declare const inlineCommand: unique symbol;
 export interface CommandShape<
 	A extends ArgsDef = ArgsDef,
 	F extends FlagsDef = FlagsDef,
-	Children extends object = {},
+	Children extends object = NoKeys,
 	Result = unknown,
 	Providers extends Record<string, ContextValue> = Record<string, ContextValue>,
 	Events extends ReadonlyArray<unknown> | undefined = ReadonlyArray<unknown> | undefined,
@@ -60,7 +61,7 @@ export type ShapeEvent<Shape> = [Exclude<ShapeEvents<Shape>, undefined>] extends
 type CompletedEvents<Events extends ReadonlyArray<unknown> | undefined> = [Events] extends [
 	undefined,
 ]
-	? {}
+	? unknown
 	: undefined extends Events
 		? { readonly events?: Exclude<Events, undefined> }
 		: // `Exclude` changes nothing here, but lets a generic outcome's `events` (as in an overload
@@ -68,7 +69,7 @@ type CompletedEvents<Events extends ReadonlyArray<unknown> | undefined> = [Event
 			{ readonly events: Exclude<Events, undefined> };
 
 type FailedEvents<Events extends ReadonlyArray<unknown> | undefined> = [Events] extends [undefined]
-	? {}
+	? unknown
 	: { readonly events?: Exclude<Events, undefined> };
 
 /**
@@ -162,7 +163,7 @@ export type CommandShapeAt<
 		: // A non-literal segment (e.g. a hand-annotated `[string, ...string[]]`
 			// tuple) selects a statically unknowable command, not no command. So does any
 			// segment below an open entry (plain `CommandShape`, e.g. widened by a runtime-only
-			// Extension command name): its `children` is `{}` only because the types can't see them.
+			// Extension command name): its `children` has no keys only because the types can't see them.
 			// Matched on args and result because inherited recursive flags rewrite its `flags`.
 			string extends Head
 			? CommandShape
@@ -176,14 +177,14 @@ export type CommandShapeAt<
 			CommandShape;
 
 type RunSection<Name extends string, Values> = keyof Values extends never
-	? {}
-	: {} extends Values
+	? NoKeys
+	: NoKeys extends Values
 		? { [K in Name]?: Values | undefined }
 		: { [K in Name]: Values };
 
 /** Structured values bound directly against the selected command's definitions; no argv is produced. */
 export type RunInput<Shape extends CommandShape> = [keyof RunSections<Shape>] extends [never]
-	? // A bare `{}` would accept any value, primitives included.
+	? // A bare `NoKeys` would accept any value, primitives included.
 		Record<string, undefined>
 	: RunSections<Shape>;
 
@@ -194,9 +195,9 @@ type RunSections<Shape extends CommandShape> = RunSection<
 	RunSection<
 		"flags",
 		FlagsDef extends Shape["flags"]
-			? // `{}` also passes the open-set check; a command with no flags stays closed.
+			? // `NoKeys` also passes the open-set check; a command with no flags stays closed.
 				[keyof Shape["flags"]] extends [never]
-				? {}
+				? NoKeys
 				: NonNullable<RunInputPayload["flags"]>
 			: InputFlags<Shape["flags"]>
 	>;
@@ -255,7 +256,7 @@ export type CompatibleRunInput<Shape extends CommandShape, Input> = CompatibleRu
 >;
 
 export type RunInputArguments<Shape extends CommandShape> =
-	{} extends RunInput<Shape>
+	NoKeys extends RunInput<Shape>
 		? readonly [input?: RunInput<Shape>]
 		: readonly [input: RunInput<Shape>];
 
@@ -310,13 +311,13 @@ export type CheckedRunInput<Shape extends CommandShape, Input> = [Input] extends
 
 // `undefined` input stands for omitted input, so only a command that requires nothing accepts it.
 export type OmittableRunInput<Shape extends CommandShape> =
-	{} extends RunInput<Shape> ? undefined : never;
+	NoKeys extends RunInput<Shape> ? undefined : never;
 
 // A path-only call has no input to infer from, so requiredness is checked on the command itself.
 // An unknown path selects no command (`never`); leave that error to the path parameter.
 export type RunWithoutInputThis<Shape extends CommandShape, This> = [Shape] extends [never]
 	? This
-	: {} extends RunInput<Shape>
+	: NoKeys extends RunInput<Shape>
 		? This
 		: This & { readonly FIX_MISSING_INPUT: "Pass the command's required arguments or flags" };
 

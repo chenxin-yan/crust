@@ -6,6 +6,17 @@ import type { AnyContextInstance } from "./api/context.ts";
 import type { IsClosedName, IsUnion } from "./validation/shared.ts";
 
 export type Awaitable<T> = T | Promise<T>;
+
+/**
+ * An object type with no keys. Builder type parameters start here and add what each call
+ * declares by intersection, and "does an object with no keys satisfy `T`" tests whether every
+ * key of `T` is optional. It satisfies record constraints such as `FlagsDef` and `ContextMap`,
+ * has no keys, and TypeScript drops it from an intersection with an object type, which keeps
+ * accumulated builder types flat. `Record<string, never>` would turn every intersected value
+ * into `never`, `Record<never, never>` stays in intersections, and `unknown` satisfies no
+ * record constraint. Not for values: as a value type it would accept any non-nullish value.
+ */
+export type NoKeys = {};
 export type Simplify<T> = { [K in keyof T]: T[K] };
 
 /**
@@ -825,17 +836,17 @@ type InferDuplicateArgs<A extends ReadonlyArray<ArgDef>> = A extends readonly [
 	...infer Tail extends ReadonlyArray<ArgDef>,
 ]
 	? { [K in Head["name"]]: InferArgValue<Head> } & InferDuplicateArgs<Tail>
-	: {};
+	: NoKeys;
 
 /**
  * Convert a literal ArgsDef tuple into resolved values keyed by argument name.
  *
- * Tuples with rest elements (`number extends A["length"]`) opt out to `{}`;
+ * Tuples with rest elements (`number extends A["length"]`) opt out to `NoKeys`;
  * the builder only produces fixed tuples. Unions of tuples distribute through
  * `InferArgs`'s naked conditional, so each member is inferred separately.
  */
 type InferArgsTuple<A extends ReadonlyArray<ArgDef>> = number extends A["length"]
-	? {}
+	? NoKeys
 	: [DuplicateArgNames<A>] extends [never]
 		? { [D in A[number] as D["name"]]: InferArgValue<D> }
 		: InferDuplicateArgs<A>;
@@ -1014,7 +1025,7 @@ export type RequiredArgNames<A extends ReadonlyArray<object>> = A[number] extend
 
 type InputArgsPrefixes<
 	Remaining extends ArgsDef,
-	Supplied = {},
+	Supplied = NoKeys,
 	Prefixes = never,
 > = Remaining extends readonly [infer Head extends ArgDef, ...infer Tail extends ArgsDef]
 	? InputArgsPrefixes<
@@ -1099,7 +1110,7 @@ export type InputFlags<F extends FlagsDef> =
 						| undefined;
 				}
 			> &
-				(string extends keyof F ? NonNullable<RunInputPayload["flags"]> : {});
+				(string extends keyof F ? NonNullable<RunInputPayload["flags"]> : unknown);
 
 // ────────────────────────────────────────────────────────────────────────────
 // CommandMeta — Command metadata

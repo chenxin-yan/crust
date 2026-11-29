@@ -7,6 +7,7 @@ import type {
 	ContextsOutput,
 } from "../api/context.ts";
 import type { CommandDefinitionData } from "../command/crust.ts";
+import type { NoKeys } from "../types.ts";
 import type { CollisionBrand, DefName, IsAny } from "./shared.ts";
 
 /** Canonical names claimed by more than one instance in the same `.provide()` call. */
@@ -99,17 +100,17 @@ export type ValidateExtensionProvides<
 // runtime availability. Opaque values still use the declared dependency brands.
 type ProvidedDepsOf<C> =
 	IsAny<C> extends true
-		? {}
+		? NoKeys
 		: IsAny<ContextDepsOf<C>> extends true
-			? {}
+			? NoKeys
 			: string extends keyof ContextDepsOf<C>
-				? {}
+				? NoKeys
 				: ContextDepsOf<C>;
 
 type MissingDependencyBrand<C, Known extends string> =
 	Exclude<keyof ProvidedDepsOf<C> & string, Known> extends infer Missing extends string
 		? [Missing] extends [never]
-			? {}
+			? unknown
 			: {
 					readonly FIX_MISSING_DEPENDENCY: `Context "${DefName<C>}" uses Context "${Missing}" which is not provided on this command path`;
 				}
@@ -140,7 +141,7 @@ type MismatchedDependencyNames<Deps, KnownValues> = keyof Deps extends never
 type MismatchedDependencyBrand<C, KnownValues> =
 	MismatchedDependencyNames<ProvidedDepsOf<C>, KnownValues> extends infer Mismatched extends string
 		? [Mismatched] extends [never]
-			? {}
+			? unknown
 			: {
 					readonly FIX_DEPENDENCY_TYPE: `Context "${DefName<C>}" uses Context "${Mismatched}" whose provided value does not satisfy the declared dependency type`;
 				}
@@ -168,7 +169,7 @@ type DeclaredDepsOfMember<T> =
 			? IsAny<D> extends true
 				? Record<string, ContextValue>
 				: D
-			: {};
+			: NoKeys;
 
 // Infer each branch before intersecting: an empty dependency map otherwise
 // absorbs a demanding branch when TypeScript infers the maps together.
@@ -176,7 +177,7 @@ export type DeclaredDepsOf<T> = (
 	T extends unknown ? (deps: DeclaredDepsOfMember<T>) => void : never
 ) extends (deps: infer Deps extends ContextMap) => void
 	? Deps
-	: {};
+	: NoKeys;
 
 /**
  * Missing-dependency brand shared by `ValidateDeclaredDeps` and inline `.command()`. "Needed",
@@ -186,10 +187,10 @@ export type MissingDeclaredDependencyBrand<
 	T,
 	Known extends string,
 > = string extends keyof DeclaredDepsOf<T>
-	? {}
+	? unknown
 	: Exclude<keyof DeclaredDepsOf<T> & string, Known> extends infer Missing extends string
 		? [Missing] extends [never]
-			? {}
+			? unknown
 			: {
 					readonly FIX_MISSING_DEPENDENCY: `Context "${Missing}"${[DefName<T>] extends [never]
 						? ""
@@ -215,7 +216,7 @@ export type ValidateDeclaredDeps<
 export type DeclaredDependencyValuesBrand<Deps, Values> =
 	MismatchedDependencyNames<Deps, Values> extends infer Names extends string
 		? [Names] extends [never]
-			? {}
+			? unknown
 			: {
 					readonly FIX_DEPENDENCY_TYPE: `Provided Context "${Names}" does not satisfy its declared value type`;
 				}
