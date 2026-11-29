@@ -110,4 +110,23 @@ describe("requestJson", () => {
 			),
 		).rejects.toBeInstanceOf(ResponseTooLargeError);
 	});
+
+	it("leaves a read body unlocked for a custom fetch that keeps its response", async () => {
+		const response = new Response("{}");
+		await expect(
+			requestJson(async () => response, "https://as.example/token", { method: "GET" }, {}),
+		).resolves.toMatchObject({ status: 200, body: {} });
+		expect(response.body?.locked).toBe(false);
+	});
+
+	it.each([
+		["a failing body", (c: ReadableStreamDefaultController) => c.error(new Error("broken"))],
+		["a refused body", (c: ReadableStreamDefaultController) => c.enqueue("text")],
+	])("leaves %s unlocked for a custom fetch that keeps its response", async (_name, start) => {
+		const response = new Response(new ReadableStream({ start }));
+		await expect(
+			requestJson(async () => response, "https://as.example/token", { method: "GET" }, {}),
+		).rejects.toBeInstanceOf(NetworkError);
+		expect(response.body?.locked).toBe(false);
+	});
 });
