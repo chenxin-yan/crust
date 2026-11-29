@@ -367,11 +367,12 @@ export function standaloneSchema(
 		}
 		return out;
 	};
-	const published = publishedSchema(spec, value);
-	if (published === undefined) {
-		return undefined;
-	}
+	// Publishing recurses too: a schema too deep for the stack is too large to publish whole.
 	try {
+		const published = publishedSchema(spec, value);
+		if (published === undefined) {
+			return undefined;
+		}
 		return inline(published, new Set());
 	} catch (error) {
 		if (error instanceof RangeError) {
