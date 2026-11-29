@@ -4,7 +4,7 @@ import { isJsonObject } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
 import type { OpenApiSpec } from "./api-command.ts";
-import { isLocalRef, refTarget } from "./spec-traversal.ts";
+import { childValue, isLocalRef, refTarget } from "./spec-traversal.ts";
 
 /** A JSON Schema, an object or a boolean. */
 export type JsonSchema = JsonObject | boolean;
@@ -60,8 +60,7 @@ function resolveSchema(
  * - The boolean `exclusiveMinimum` / `exclusiveMaximum` become the numeric form.
  */
 export function fromOpenApi30Node(node: JsonObject): JsonObject {
-	const { $ref } = node;
-	// A JSON object holds no `undefined`: the key is there exactly when its value is defined.
+	const $ref = childValue(node, "$ref");
 	if ($ref !== undefined) {
 		return { $ref };
 	}
@@ -114,8 +113,7 @@ function fromOpenApi30(value: JsonValue, ancestors: Set<object> = new Set()): Js
 		}
 	}
 	for (const key of SCHEMAS) {
-		// A JSON object holds no `undefined`: the key is there exactly when its value is defined.
-		const item = out[key];
+		const item = childValue(out, key);
 		if (item !== undefined) {
 			out[key] = sub(item);
 		}

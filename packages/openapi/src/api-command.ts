@@ -17,6 +17,7 @@ import type { DefineApiOptions } from "./define-api.ts";
 import type { PreviewCommandDefinition, PreviewShape } from "./preview.ts";
 import { ApiResponseError } from "./request.ts";
 import {
+	childValue,
 	isLocalRef,
 	mergeParameters,
 	rawOperations,
@@ -188,8 +189,8 @@ function resolveRefs(value: JsonValue, spec: OpenApiSpec): JsonValue {
  * and the path item's shared `parameters`; local `$ref`s resolved by {@link resolveRefs}.
  */
 function specFor(spec: OpenApiSpec, target: string): JsonValue {
-	// No `/` key is inherited, and a JSON object holds no `undefined`: the path is there exactly when its item is defined.
-	const item = target.startsWith("/") ? specPaths(spec)[target] : undefined;
+	// Own paths only, as `api --list` lists them: an in-memory spec's `paths` may inherit keys.
+	const item = target.startsWith("/") ? childValue(specPaths(spec), target) : undefined;
 	if (item !== undefined) {
 		return resolveRefs(item, spec);
 	}
