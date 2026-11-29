@@ -422,7 +422,8 @@ describe("scaffold", () => {
 		const result = await scaffoldCopyDir();
 
 		const nested = join("config", ".eslintrc.json");
-		expect([...result.files].toSorted()).toEqual([".gitignore", nested]);
+		// `files` is sorted, as `ScaffoldResult` promises.
+		expect(result.files).toEqual([".gitignore", nested]);
 		expect(existsSync(join(destDir, "_gitignore"))).toBe(false);
 		expect(readOutputFile(".gitignore")).toBe("node_modules\ndist\n");
 		expect(readOutputFile(nested)).toBe('{ "root": true }');
