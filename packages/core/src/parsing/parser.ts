@@ -199,6 +199,20 @@ function invokeParse<ParseOutput>(
 }
 
 /**
+ * The text a default stands for, as `parse` receives argv: a string as itself, a URL as its
+ * href, another object as its JSON, and any other value through `String()`.
+ */
+function defaultText(value: unknown): string {
+	if (typeof value === "string") {
+		return value;
+	}
+	if (typeof value === "object" && value !== null) {
+		return value instanceof URL ? value.href : JSON.stringify(value);
+	}
+	return String(value);
+}
+
+/**
  * Resolve a flag/arg default to its runtime value, mirroring the argv-side
  * coercion pipeline so omitted-flag behavior matches user-supplied behavior:
  *
@@ -207,9 +221,9 @@ function invokeParse<ParseOutput>(
  * Without this, `{ type: "path", default: "./dist" }` returns the raw
  * relative string while `--out ./dist` returns an absolute path.
  *
- * A string definition's `parse` is preferred when present (matches the
- * escape-hatch contract); a default configured at runtime with another type
- * is stringified first.
+ * `parse` is preferred when present (matches the escape-hatch contract),
+ * whatever the definition's type, as argv tokens go through it; a default
+ * that is not a string is handed to it as {@link defaultText}.
  * `type: "path"` defaults are coerced through `coercePath` because their
  * default field is a raw string (`PathArgDef`, `type: "path"` flags). `url`
  * and `json` defaults are already in their resolved form (`URL` / `unknown`)
@@ -221,11 +235,11 @@ function resolveDefault(def: ArgDef | FlagDef, label: string) {
 		return undefined;
 	}
 
-	if (type === "string" && parse) {
+	if (parse) {
 		if (Array.isArray(defaultValue)) {
-			return defaultValue.map((v, i) => invokeParse(parse, String(v), label, i));
+			return defaultValue.map((v, i) => invokeParse(parse, defaultText(v), label, i));
 		}
-		return invokeParse(parse, String(defaultValue), label);
+		return invokeParse(parse, defaultText(defaultValue), label);
 	}
 
 	if (type === "path") {
