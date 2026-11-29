@@ -14,15 +14,16 @@ type JsonSchemaTypeName = "string" | "number" | "integer" | "boolean" | "array" 
  * JSON Schema fragment for one property of a command's JSON input. Schema-backed
  * definitions may carry any further keywords their JSON Schema declares.
  */
-export interface CommandInputPropertySchema {
+// An intersection: beside an index signature of JSON values, an optional keyword is an error
+// (TS2411) for a consumer without `exactOptionalPropertyTypes`, where its type includes `undefined`.
+export type CommandInputPropertySchema = {
 	readonly type?: JsonSchemaTypeName | ReadonlyArray<JsonSchemaTypeName>;
 	readonly description?: string;
 	readonly format?: string;
 	readonly enum?: ReadonlyArray<JsonValue>;
 	readonly items?: CommandInputPropertySchema;
 	readonly default?: JsonValue;
-	readonly [keyword: string]: JsonValue;
-}
+} & { readonly [keyword: string]: JsonValue };
 
 /** JSON Schema for a command's input as one flat object keyed by arg and flag names. */
 export interface CommandInputSchema {

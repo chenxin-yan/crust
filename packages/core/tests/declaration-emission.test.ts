@@ -19,6 +19,10 @@ const corePkg = resolve(import.meta.dirname, "..");
 const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 
 const CONSUMER_SOURCE = `import { Crust, defineCommand, defineContext, defineExtension, defineFlag, type AnyCrust } from "@crustjs/core";
+import type { CommandInputSchema } from "@crustjs/core/tooling";
+
+// Loads the tooling entry point's declarations, which are checked with and without exactOptionalPropertyTypes.
+export type ToolingInput = CommandInputSchema;
 
 export const localFlag = defineFlag({ type: "string", choices: ["a"], default: "a" });
 export const localConfigured = new Crust("local", { sections: [{ title: "Notes", body: "text" }] })
