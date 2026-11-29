@@ -278,6 +278,27 @@ describe("spec data files", () => {
 		expect(slice("root.json")).not.toHaveProperty("components");
 	});
 
+	it("copy no target for a JSON Pointer to an array's length into a slice", async () => {
+		const ok = {
+			description: "OK",
+			content: { "application/json": { schema: { $ref: "#/x-list/length" } } },
+		};
+		writeFileSync(
+			specUrl,
+			JSON.stringify({
+				openapi: "3.1.0",
+				paths: { "/a": { get: { operationId: "a", responses: { "200": ok } } } },
+				"x-list": [1, 2],
+			}),
+		);
+		const acme = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
+		const { files, error } = await runBuildHooks(appOf(acme));
+
+		expect(error).toBeUndefined();
+		// The containers on the way are created before the last key is found missing, as for any.
+		expect(JSON.parse(files.get("openapi/root.json")!)["x-list"]).toEqual([]);
+	});
+
 	it("give a built CLI the commands of the source run and `api --list`", async () => {
 		const source = chained();
 		const sourceApp = appOf(source);

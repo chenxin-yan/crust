@@ -610,6 +610,13 @@ describe("operations", () => {
 		]);
 	});
 
+	it("reads no operation from a method that holds an array, and reports none missing an operationId", () => {
+		expect(operations({ openapi: "3.1.0", paths: { "/a": { get: [] } } })).toEqual({
+			operations: [],
+			diagnostics: [],
+		});
+	});
+
 	it.each<[string, JsonObject]>([
 		["a Swagger 2.0 document", { swagger: "2.0", paths: { "/a": { get: { operationId: "a" } } } }],
 		["a document without a version", { paths: {} }],
