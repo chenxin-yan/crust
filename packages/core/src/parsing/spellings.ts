@@ -177,6 +177,8 @@ interface OwnedCollections {
 
 /** Copy only definition-owned collections, not JSON/URL/schema payloads. */
 export function ownDefinition<const D extends FlagDef>(def: D): D {
+	// Spread first, as the copies replace what it read: each getter is read in the same order.
+	const own = { ...def };
 	const copies: OwnedCollections = {};
 	if ("aliases" in def && def.aliases) {
 		copies.aliases = Object.freeze([...def.aliases]);
@@ -200,7 +202,7 @@ export function ownDefinition<const D extends FlagDef>(def: D): D {
 	if ("multiple" in def && def.multiple && Array.isArray(def.default)) {
 		copies.default = Object.freeze([...(def.default as ReadonlyArray<unknown>)]);
 	}
-	return Object.freeze({ ...def, ...copies });
+	return Object.freeze({ ...own, ...copies });
 }
 
 // `name` is undefined for a name-less `defineFlag(def)`; attachment re-normalizes under its key.
@@ -267,9 +269,10 @@ export function normalizeArg<const D extends ArgDef>(def: D): D {
 		});
 	}
 	// Not ownDefinition: it reads flag fields, which an argument's package-owned keys may share.
+	const own = { ...def };
 	const copies: Pick<OwnedCollections, "choices"> = {};
 	if (def.choices) {
 		copies.choices = Object.freeze([...def.choices]);
 	}
-	return Object.freeze({ ...def, ...copies });
+	return Object.freeze({ ...own, ...copies });
 }
