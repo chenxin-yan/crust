@@ -57,13 +57,8 @@ export interface McpTool {
 
 type ListedTool = Omit<McpTool, "path" | "urlFields" | "argNames">;
 
-/** An {@link McpTool} without its routing fields, while it is being built. */
-type WritableListedTool = { -readonly [K in keyof ListedTool]: ListedTool[K] };
-
-/** A {@link McpToolOutputSchema} while it is being built. */
-type WritableToolOutputSchema = {
-	-readonly [K in keyof McpToolOutputSchema]: McpToolOutputSchema[K];
-};
+/** A read-only result while it is being built. */
+type Writable<T> = { -readonly [K in keyof T]: T[K] };
 
 export interface McpToolsOptions {
 	/**
@@ -124,7 +119,7 @@ function toolOutputSchema(
 	if (!survivesWrapping(result) || !survivesWrapping($defs)) {
 		return undefined;
 	}
-	const wrapped: WritableToolOutputSchema =
+	const wrapped: Writable<McpToolOutputSchema> =
 		$schema === undefined ? { type: "object" } : { $schema, type: "object" };
 	wrapped.properties = { result };
 	wrapped.required = ["result"];
@@ -222,7 +217,7 @@ export function toolEntriesFromSnapshot(
 				deprecated,
 			);
 			const inputSchema = commandInputSchema(command, path);
-			const listed: WritableListedTool =
+			const listed: Writable<ListedTool> =
 				text === "" ? { name, inputSchema } : { name, description: text, inputSchema };
 			if (outputSchema !== undefined) {
 				listed.outputSchema = outputSchema;
