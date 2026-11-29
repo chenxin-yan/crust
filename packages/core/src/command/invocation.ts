@@ -33,6 +33,7 @@ import type { ArgvParseResult } from "../parsing/parser.ts";
 import { applyOutputSchema, applySchemas } from "../parsing/schema.ts";
 import type {
 	ArgDef,
+	Awaitable,
 	CommandMeta,
 	ExecuteOptions,
 	FlagDef,
@@ -1274,7 +1275,7 @@ async function dispatch(
 						);
 					}
 					// Every check passes before what a hook left for afterwards, such as a question.
-					const afterChecks: Array<() => unknown> = [];
+					const afterChecks: Array<() => Awaitable<void>> = [];
 					for (const extension of extensions) {
 						const after = await extension.hooks.preRun?.(extensionContext);
 						if (typeof after === "function") {
@@ -1459,7 +1460,7 @@ async function renderFailure(
 
 	try {
 		// Every hook sees the error before anything prints it; the first function returned prints.
-		let print: { by: string; run: () => unknown } | undefined;
+		let print: { by: string; run: () => Awaitable<void> } | undefined;
 		for (const extension of prepared.extensions) {
 			const run = await extension.hooks?.onError?.(error, context);
 			if (typeof run === "function") {
