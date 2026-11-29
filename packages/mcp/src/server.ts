@@ -208,6 +208,17 @@ function discoveryTools(): Array<Tool> {
 	];
 }
 
+/** A discovery tool's own result, shaped like a command's. */
+function discovered(result: unknown): CallToolResult {
+	return toolResultFromOutcome({
+		status: "completed",
+		result,
+		exitCode: 0,
+		stdout: "",
+		stderr: "",
+	});
+}
+
 /** {@link createMcpServer} and {@link serveStdio} options: which tools, and how the server offers them. */
 export interface McpServerOptions extends McpToolsOptions {
 	/**
@@ -240,9 +251,6 @@ async function serverFactory(
 		}
 		return entry;
 	};
-	/** A discovery tool's own result, shaped like a command's. */
-	const discovered = (result: unknown) =>
-		toolResultFromOutcome({ status: "completed", result, exitCode: 0, stdout: "", stderr: "" });
 	return () => {
 		const server = new Server(
 			{ name: snapshot.meta.name, version: snapshot.meta.version ?? DEFAULT_SERVER_VERSION },
