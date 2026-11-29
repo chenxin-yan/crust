@@ -13,7 +13,7 @@ const jsonFlags = {
  * (its name when the message is empty, as Core's `Error:` line shows it), plus the details an
  * error opts into with the `detailsKey` property (`jsonErrorDetails`).
  */
-function errorData(error: unknown, detailsKey: symbol): unknown {
+function errorData(error: unknown, detailsKey: symbol) {
 	if (error instanceof CrustError) {
 		return error.toJSON();
 	}

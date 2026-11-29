@@ -193,6 +193,14 @@ function stepArgv(
 	return [...names, ...options, ...(separator ? ["--"] : []), ...positionals];
 }
 
+/** {@link renderNextSteps}' result. */
+export interface RenderedNextSteps {
+	/** One note per skipped step. */
+	readonly notes: ReadonlyArray<string>;
+	/** The `Next steps:` block; empty when no step fits. */
+	readonly text: string;
+}
+
 /**
  * The `Next steps:` block for the steps whose command `root`'s application adds and
  * whose input fits it (`text` is empty when none do), and one note per skipped step.
@@ -201,7 +209,7 @@ export function renderNextSteps(
 	root: CommandSnapshot,
 	steps: ReadonlyArray<NextStep>,
 	commandPathOf: ExtensionContext["commandPathOf"],
-): { readonly notes: ReadonlyArray<string>; readonly text: string } {
+): RenderedNextSteps {
 	const notes: Array<string> = [];
 	const lines: Array<string> = [];
 	const print = (line: string, description: string | undefined) =>
