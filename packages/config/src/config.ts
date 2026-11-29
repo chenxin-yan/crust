@@ -213,6 +213,11 @@ type Group<G> = G extends ConfigSettings ? G : NoKeys;
 /** The settings that are in two groups. */
 type InTwoGroups<U, P, B> = (keyof U & keyof P) | (keyof U & keyof B) | (keyof P & keyof B);
 
+/** The flags of `config set` and `config unset`: `--project`, when the config has two files. */
+type ProjectFlag = {
+	project?: { readonly type: "boolean"; readonly description: string };
+};
+
 /** The variable name the files' text is converted under, as the text of an environment variable. */
 const TEXT = "CRUST_CONFIG_TEXT";
 
@@ -409,7 +414,7 @@ export function defineConfig<
 		both: options.both ?? {},
 	};
 	// `config list` and help show them in this order.
-	const settings: ConfigSettings = { ...groups.both, ...groups.user, ...groups.project };
+	const settings = { ...groups.both, ...groups.user, ...groups.project };
 	const fileExtension = format?.extension ?? "json";
 	const userName = `${options.files?.user ?? "config"}.${fileExtension}`;
 	const projectName = `${options.files?.project ?? `${name}.config`}.${fileExtension}`;
@@ -645,9 +650,7 @@ export function defineConfig<
 		} as const;
 		// `--project` exists only when there are two files to choose from; the actions read it as
 		// optional, and a config with one file saves in it.
-		const inProjectFlag: {
-			project?: { readonly type: "boolean"; readonly description: string };
-		} = {};
+		const inProjectFlag: ProjectFlag = {};
 		if (hasUser && hasProject) {
 			inProjectFlag.project = {
 				type: "boolean",
