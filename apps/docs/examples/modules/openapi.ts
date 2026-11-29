@@ -145,7 +145,8 @@ export const grown = api.each(() => ({ exclude: true })).override({ getUser: { e
 //#endregion
 
 // The part of what inspex registers from acme.openapi.jsonc that these examples use: its
-// `operations`. This docs site runs no content mapper, so it declares them by hand.
+// `operations`, without the response `headers` that `call()` does not read. This docs site runs
+// no content mapper, so it declares them by hand.
 declare module "@crustjs/openapi" {
 	interface Specs {
 		acme: {
@@ -154,16 +155,13 @@ declare module "@crustjs/openapi" {
 					parameters: { query?: never; header?: never; path: { id: string }; cookie?: never };
 					requestBody?: never;
 					responses: {
-						200: {
-							headers: { [name: string]: unknown };
-							content: { "application/json": { id: string; name: string } };
-						};
+						200: { content: { "application/json": { id: string; name: string } } };
 					};
 				};
 				deleteUser: {
 					parameters: { query?: never; header?: never; path: { id: string }; cookie?: never };
 					requestBody?: never;
-					responses: { 204: { headers: { [name: string]: unknown }; content?: never } };
+					responses: { 204: { content?: never } };
 				};
 			};
 		};
