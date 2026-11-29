@@ -153,7 +153,7 @@ let graphemes: Intl.Segmenter | undefined;
 
 // CSI (SGR styles) and OSC (hyperlinks) sequences. Anything else is measured as text, which
 // can only overcount the row and cut early.
-// oxlint-disable-next-line no-control-regex -- CSI and OSC sequences start with ESC and OSC ends with BEL or ESC, control characters the pattern must match.
+// oxlint-disable-next-line eslint/no-control-regex -- CSI and OSC start with ESC; the OSC terminator is BEL or ESC followed by backslash.
 const ESCAPE = /\u001B\[[0-?]*[ -/]*[@-~]|\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)/g;
 // Controls that move the cursor down a row (terminals treat VT and FF as LF), alone or in a
 // cluster such as "\r\n".
