@@ -86,7 +86,8 @@ describe("runDistributeBuild", () => {
 			description: "CLI tooling",
 			crust: { runtime: "bun" },
 			bin: { "test-cli": "src/cli.ts" },
-			publishConfig: { access: "public" },
+			// pnpm promotes `publishConfig.bin` into the packed manifest; the staged `bin` is generated.
+			publishConfig: { access: "public", bin: { "test-cli": "dist/cli.js" } },
 		};
 		const plan = createPlan(tmpDir, packageJson);
 		const outputs: string[] = [];

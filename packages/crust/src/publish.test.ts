@@ -459,6 +459,29 @@ describe("publish manifest validation", () => {
 		);
 	});
 
+	it("warns when Unix binaries are published from Windows, which records no execute permission", async () => {
+		const stderr = vi.fn((_text: string) => {});
+		const publish = () =>
+			publishStagedPackages(
+				manifest,
+				{ stageDir: tmpDir, dryRun: true, runNpm: mockNpm() },
+				{ stdout: () => {}, stderr },
+			);
+		await publish();
+		if (process.platform !== "win32") expect(stderr).not.toHaveBeenCalled();
+
+		const platform = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+		try {
+			stderr.mockClear();
+			await publish();
+			expect(stderr).toHaveBeenCalledWith(
+				expect.stringContaining("carry no execute permission: linux-x64, darwin-arm64"),
+			);
+		} finally {
+			platform.mockRestore();
+		}
+	});
+
 	it("supports dry-run without spawning npm at all", async () => {
 		const runNpm = mockNpm();
 		await publishStagedPackages(manifest, { stageDir: tmpDir, dryRun: true, runNpm }, io);

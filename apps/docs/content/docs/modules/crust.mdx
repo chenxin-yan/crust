@@ -147,6 +147,8 @@ Staged manifests are generated rather than copied:
 
 ¹ For binary builds without library `exports`, the root's `engines.node` is replaced by the npm launcher's requirement, `>=24`; a root with `exports` keeps your range, because its importers run that code on their own Node.js. Platform packages of Node.js binaries omit `engines.node`, which constrained the Node.js that built and is embedded in the executables. Other `engines` keys are copied.
 
+`publishConfig.bin` is left out: each staged `bin` is generated, and pnpm would write the override over it when packing.
+
 `README.md` is copied into the root package and the license file into every package. Platform manifests carry `os`, `cpu`, and, on Linux, `libc`.
 
 To ship a library alongside the CLI:

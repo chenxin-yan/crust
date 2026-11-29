@@ -477,6 +477,16 @@ export async function publishStagedPackages(
 ): Promise<void> {
 	const staged = validatePublishManifest(options.stageDir, manifest);
 
+	// Windows records no execute permission, and a platform package has no `bin` for npm to make
+	// executable at install. The launcher adds the permission on first run, which a user who does
+	// not own the installed file (`sudo npm install -g`) cannot do.
+	const unix = manifest.packages.filter((pkg) => pkg.os !== "win32").map((pkg) => pkg.dir);
+	if (process.platform === "win32" && unix.length > 0) {
+		io.stderr(
+			`Warning: published from Windows, these binaries carry no execute permission: ${unix.join(", ")}. A user who does not own the installed files cannot start them; publish these targets from Linux or macOS.`,
+		);
+	}
+
 	const command = buildPublishCommand({ tag: options.tag, registry: options.registry });
 	io.stdout(`${dim("Publish order:")} ${manifest.publishOrder.join(" -> ")}`);
 	for (const relativeDir of manifest.publishOrder) {
