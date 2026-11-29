@@ -363,7 +363,7 @@ The awaited value a factory produces: `FactoryValueOf<typeof config>` is what `a
 
 ### `ContextMap` and `MergeContext`
 
-`ContextMap` is the upper bound for Context registries inferred by `.provide()`; consumer-defined shapes need no index signature. `MergeContext<A, B>` is `A & B`. `AnyContextFactory` accepts any Context factory, and `AnyContextInstance` any Context instance; annotate an `ExtensionFactory` with `readonly AnyContextInstance[]` to leave its provided Contexts open. They describe what every factory and instance holds, not one set of options or flags: an `AnyContextFactory` cannot be called, since its options are unknown, but `.of(value)` and `contextName` work.
+`ContextMap` is the upper bound for Context registries inferred by `.provide()`; consumer-defined shapes need no index signature. `MergeContext<A, B>` is `A & B`. `AnyContextFactory` accepts any Context factory, and `AnyContextInstance` any Context instance; annotate an `ExtensionFactory` with `readonly AnyContextInstance[]` to leave its provided Contexts open. They describe what every factory and instance holds, not one set of options or flags: an `AnyContextFactory` cannot be called or make a double with `.of(value)`, since its options and value type are unknown, but `contextName` works.
 
 ### `UseSource` and `UsedContexts`
 

@@ -176,7 +176,8 @@ export interface AnyContextFactory extends Defining<AnyContextFactory> {
 	readonly contextName: string;
 	readonly use: ReadonlyArray<AnyContextFactory>;
 	readonly ownedFlags: FlagsDef;
-	of(value: unknown): AnyContextInstance;
+	// `never`, as the options above: an erased factory's value type is unknown, so no value is known to fit it.
+	of(value: never): AnyContextInstance;
 	readonly _deps?: ContextMap;
 	readonly _useFlags?: FlagsDef;
 }
@@ -286,10 +287,12 @@ export function validateContextAvailability(
 	}
 }
 
+// The value is read from the instances' setup, not from `.of()`'s parameter: an erased factory's
+// takes `never`, and its value is unknown.
 type FactoryOutput<F> = F extends AnyContextFactory
 	? DefiningOf<F> extends {
 			readonly contextName: infer Name extends string;
-			of(value: infer Value): AnyContextInstance;
+			(...options: never): { setup(...input: Array<never>): Awaitable<infer Value> };
 		}
 		? NamedOutput<Name, Value>
 		: never
@@ -511,4 +514,8 @@ export function defineContext<Name extends string>(name: Name): ContextBuilder<N
 }
 
 export type FactoryValueOf<F extends AnyContextFactory> =
-	DefiningOf<F> extends { of(value: infer Value): AnyContextInstance } ? Awaited<Value> : never;
+	DefiningOf<F> extends (...options: never) => {
+		setup(...input: Array<never>): Awaitable<infer Value>;
+	}
+		? Awaited<Value>
+		: never;
