@@ -821,20 +821,20 @@ it("copies a list default into the JSON Schema item by item", () => {
 	expect(Object.hasOwn(sparse?.default ?? {}, 0)).toBe(true);
 });
 
-it("reads a bound once to check it and once to state it in the JSON Schema", () => {
-	let reads = 0;
+it("states in the JSON Schema the bound it checked", () => {
+	const bounds = [1, Infinity];
 	const config = defineConfig({
 		name: "acme",
 		user: {
 			a: {
 				type: "number",
 				get min() {
-					return ++reads;
+					return bounds.shift() ?? Infinity;
 				},
 			},
 		},
 	});
-	expect(config.jsonSchema().properties).toMatchObject({ a: { minimum: 2 } });
+	expect(config.jsonSchema().properties).toMatchObject({ a: { minimum: 1 } });
 });
 
 it("leaves out a bound that is not finite from the JSON Schema", () => {

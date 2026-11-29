@@ -815,21 +815,18 @@ export function defineConfig<
 	return Object.freeze(config) as never;
 }
 
-/** `Number.isFinite`, which narrows: a bound the JSON Schema states. */
-function isFiniteNumber(value: unknown): value is number {
-	return Number.isFinite(value);
-}
-
 /** What a user writes in a file for one setting: the text type for `parse`, never the parsed value. */
 function settingSchema(def: ConfigSetting): JsonObject {
 	let item: JsonObject;
 	if (def.choices === undefined) {
 		item = { type: def.parse === undefined ? def.type : "string" };
-		if (isFiniteNumber(def.min)) {
-			item.minimum = def.min;
+		// Each bound read once, so the value stated is the value checked.
+		const { min, max } = def;
+		if (typeof min === "number" && Number.isFinite(min)) {
+			item.minimum = min;
 		}
-		if (isFiniteNumber(def.max)) {
-			item.maximum = def.max;
+		if (typeof max === "number" && Number.isFinite(max)) {
+			item.maximum = max;
 		}
 	} else {
 		item = { enum: [...def.choices] };
