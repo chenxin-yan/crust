@@ -65,7 +65,7 @@ export function fromCrustError(error: CrustError): CrustTaggedError {
 	if (error.is("OUTPUT")) {
 		return new CrustOutputError(fields(error));
 	}
-	// SAFETY: only six codes exist and `is()` narrows `this`, not the remainder, so this is COMMAND_NOT_FOUND.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only six codes exist and `is()` narrows `this`, not the rest, since `CrustError` is one generic class, not a union per code; so this is COMMAND_NOT_FOUND.
 	return new CrustCommandNotFoundError(fields(error as CrustError<"COMMAND_NOT_FOUND">));
 }
 
