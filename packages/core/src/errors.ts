@@ -1,7 +1,7 @@
 import type { CommandSnapshot } from "./command/snapshot.ts";
 
 /** A value thrown by user code crossing a Core error boundary. */
-// oxlint-disable-next-line quality/no-unknown-type-aliases -- names the one place `unknown` is a caught value.
+// oxlint-disable-next-line quality/no-unknown-type-aliases -- JavaScript can throw any value, so a caught value has no narrower type; the alias marks the parameters that receive one.
 export type CaughtError = unknown;
 
 // ────────────────────────────────────────────────────────────────────────────

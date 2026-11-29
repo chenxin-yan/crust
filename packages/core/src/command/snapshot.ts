@@ -45,7 +45,7 @@ import type { CommandNode } from "./node.ts";
  * // `required`/`variadic` keys absent — not declared on the def
  * ```
  */
-// oxlint-disable-next-line no-generated-empty-object-type -- empty until a package augments ArgExtras.
+// oxlint-disable-next-line typescript/no-generated-empty-object-type -- `ArgExtras` is empty until a package augments it, and the snapshot must carry the keys it adds.
 export interface ArgSnapshot extends Readonly<ArgExtras> {
 	/** Argument name as defined, e.g. `"file"`. */
 	readonly name: string;
@@ -89,7 +89,7 @@ export interface ArgSnapshot extends Readonly<ArgExtras> {
  * // => { type: "boolean", short: "v", default: false, negatable: true }
  * ```
  */
-// oxlint-disable-next-line no-generated-empty-object-type -- empty until a package augments FlagExtras.
+// oxlint-disable-next-line typescript/no-generated-empty-object-type -- `FlagExtras` is empty until a package augments it, and the snapshot must carry the keys it adds.
 export interface FlagSnapshot extends Readonly<FlagExtras> {
 	/** Value type, e.g. `"boolean"`, `"string"`, `"count"`. */
 	readonly type: FlagDef["type"];
