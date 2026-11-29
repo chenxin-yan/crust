@@ -503,24 +503,24 @@ function aadOf(
 }
 
 /**
- * Maps a store or lock error to the auth error it means. A store error is never forwarded with
+ * Throws the auth error a store or lock error means. A store error is never forwarded with
  * its cause: a parse error can quote the file.
  */
-function storageError(error: unknown, path: string, signal: AbortSignal | undefined): unknown {
+function throwStorageError(error: unknown, path: string, signal: AbortSignal | undefined): never {
 	if (error instanceof AuthError) {
-		return error;
+		throw error;
 	}
 	if (signal?.aborted && error === signal.reason) {
-		return new AbortError();
+		throw new AbortError();
 	}
 	if (!(error instanceof CrustStoreError)) {
-		return error;
+		throw error;
 	}
 	if (error.is("PARSE") || error.is("VALIDATION")) {
-		return new CredentialStoreCorruptError(path);
+		throw new CredentialStoreCorruptError(path);
 	}
 	if (error.is("PATH") && error.details.reason !== undefined) {
-		return new UnsafeStorageError(error.details.path);
+		throw new UnsafeStorageError(error.details.path);
 	}
 	if (error.is("LOCK")) {
 		const { path: lockPath, verdict, owner, manualStep } = error.details;
@@ -532,11 +532,11 @@ function storageError(error: unknown, path: string, signal: AbortSignal | undefi
 			createdAt: owner.createdAt,
 		};
 		// A `.recover` file left past the deadline needs the manual step, whoever wrote it.
-		return verdict === "alive" && !lockPath.endsWith(".recover")
+		throw verdict === "alive" && !lockPath.endsWith(".recover")
 			? new LockTimeoutError(lockPath, recorded, manualStep)
 			: new LockRecoveryRequiredError(lockPath, recorded, manualStep);
 	}
-	return error;
+	throw error;
 }
 
 /**
@@ -569,7 +569,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 		try {
 			return parseDocument(await store.read(), path);
 		} catch (error) {
-			throw storageError(error, path, undefined);
+			throwStorageError(error, path, undefined);
 		}
 	};
 
@@ -591,7 +591,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 			);
 			return checkDocument(written, path);
 		} catch (error) {
-			throw storageError(error, path, signal);
+			throwStorageError(error, path, signal);
 		}
 	};
 
@@ -603,7 +603,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 				timeout: options.lockTimeout,
 			});
 		} catch (error) {
-			throw storageError(error, path, signal);
+			throwStorageError(error, path, signal);
 		}
 	};
 
@@ -612,7 +612,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 		try {
 			await withLock(join(dir, "key-init"), fn, { signal, timeout: options.lockTimeout });
 		} catch (error) {
-			throw storageError(error, path, signal);
+			throwStorageError(error, path, signal);
 		}
 	});
 
@@ -682,7 +682,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 				try {
 					await store.reset({ signal });
 				} catch (error) {
-					throw storageError(error, path, signal);
+					throwStorageError(error, path, signal);
 				}
 				return;
 			}
