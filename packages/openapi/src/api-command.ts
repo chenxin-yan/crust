@@ -578,7 +578,7 @@ export function createApiCommand(
 						let shown = givenPath;
 						let response = await api.fetch(request.path, request.init);
 						for (let pageNumber = 2; ; pageNumber++) {
-							// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Bun types `clone()` as undici's Response, which lacks Bun's Headers extras, and `paginate` takes the global Response a user's callback is written against.
+							// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `bun-types` declares `clone()` as returning undici's `Response`, which lacks Bun's `Headers` extras, and `paginate` takes the global `Response` a user's callback is written against.
 							const page = flags.paginate ? (response.clone() as Response) : undefined;
 							yield { response, bytes: new Uint8Array(await response.arrayBuffer()) };
 							if (!response.ok) {

@@ -9,11 +9,11 @@ import { childValue, isLocalRef, list, record, refTarget } from "./spec-traversa
 export type JsonSchema = Readonly<JsonObject> | boolean;
 
 /**
- * A caller's in-memory document or schema as the JSON data it is. Nothing is copied or checked:
- * every reader narrows what it reads, so a value that is not JSON reads as one that is absent.
+ * A caller's in-memory document or schema as the JSON data the caller supplies. A trust boundary:
+ * nothing is copied or checked, so a value that is not JSON (a `bigint` leaf, say) passes through.
  */
 export function givenJson(value: GivenJson): JsonObject {
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `GivenJson` is loose only because TypeScript's type for an imported `.json` file is not assignable to a type of JSON values; every reader narrows what it reads.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The caller supplies JSON data; its imported type can contain optional `undefined` members, so this boundary trusts that contract without copying or validating the document.
 	return value as JsonObject;
 }
 
