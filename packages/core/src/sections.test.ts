@@ -126,10 +126,11 @@ describe("normalizeSection", () => {
 		const owner = { subject: "command", name: "cli" } as const;
 		const empty: never = [] as never;
 		expect(normalizeSection({ title: "T", body: "B", only: empty }, owner).only).toEqual([]);
-		const sparse: never = [, "acme:docs"] as never;
-		expect(normalizeSection({ title: "T", body: "B", except: sparse }, owner).except).toEqual([
-			,
-			"acme:docs",
-		]);
+		const holey: Array<string> = [];
+		holey[1] = "acme:docs";
+		const sparse: never = holey as never;
+		const except = normalizeSection({ title: "T", body: "B", except: sparse }, owner).except;
+		expect(except).toHaveLength(2);
+		expect(except?.[1]).toBe("acme:docs");
 	});
 });
