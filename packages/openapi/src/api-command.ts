@@ -680,13 +680,12 @@ function bodyText(bytes: Uint8Array): string | undefined {
 
 /** A body as JSON data: parsed when it is JSON (numbers as doubles), the text itself otherwise. */
 function bodyValue(text: string): JsonValue {
-	let value: JsonValue;
 	try {
-		value = parseJsonText(text);
+		// The walk too: a body nested deeper than it can recurse is returned as its text.
+		return withoutNegativeZero(parseJsonText(text));
 	} catch {
 		return text;
 	}
-	return withoutNegativeZero(value);
 }
 
 /**
