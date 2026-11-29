@@ -277,8 +277,9 @@ export async function runProcess(
 	try {
 		const [stdout, stderr, [exitCode]] = await Promise.race([
 			Promise.all([
-				collectStdout ? text(proc.stdout!) : "",
-				collect ? text(proc.stderr!) : "",
+				// A stream exists exactly when its stdio slot is "pipe", which `collect` and `collectStdout` chose.
+				proc.stdout ? text(proc.stdout) : "",
+				proc.stderr ? text(proc.stderr) : "",
 				once(proc, "close") as Promise<[exitCode: number | null]>,
 			]),
 			stopped,
