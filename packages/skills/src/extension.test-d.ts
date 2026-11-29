@@ -1,4 +1,5 @@
 import { Crust, defineCommand } from "@crustjs/core";
+import type { Extension, NoKeys } from "@crustjs/core";
 
 import { skills } from "./extension.ts";
 
@@ -8,6 +9,10 @@ function host() {
 	);
 	return new Crust("cli").add(deploy);
 }
+
+type Expect<T extends true> = T;
+type Equal<A, B> =
+	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
 // Compile-time regression checks; intentionally never invoked.
 // the default `skills` command keeps the host's command tree closed
@@ -51,6 +56,11 @@ function _typecheckDynamicNameOpensTree(command: string) {
 
 	void app.run([command]);
 	void app.run(["deploy"], { flags: { force: true } });
+
+	// The open command list: omitted `Commands` is `ReadonlyArray<AnyCommandDefinition>`.
+	const open = skills({ command });
+	const _assignable: Extension<NoKeys, [], NoKeys> = open;
+	type _exact = Expect<Equal<typeof open, Extension<NoKeys, [], NoKeys>>>;
 }
 
 // the name stays `skills` unless a `command` is guaranteed present
