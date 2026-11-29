@@ -57,8 +57,10 @@ function formatRows(
 	const sections: Array<Array<string>> = [];
 	for (const [heading, label, description] of rows) {
 		const title = bold(cyan(`${heading}:`));
-		if (sections.at(-1)?.[0] !== title) {
-			sections.push([title]);
+		let section = sections.at(-1);
+		if (section?.[0] !== title) {
+			section = [title];
+			sections.push(section);
 		}
 		const [first, ...rest] =
 			columns === undefined
@@ -66,9 +68,10 @@ function formatRows(
 				: description
 						.split("\n")
 						.flatMap((line) => wrap(line, Math.max(columns - indent.length, 20)));
-		sections
-			.at(-1)!
-			.push(`  ${padEnd(label, column)} ${first}`.trimEnd(), ...rest.map((line) => indent + line));
+		section.push(
+			`  ${padEnd(label, column)} ${first}`.trimEnd(),
+			...rest.map((line) => indent + line),
+		);
 	}
 	return sections;
 }

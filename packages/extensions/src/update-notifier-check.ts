@@ -36,7 +36,7 @@ function parseSemver(version: string) {
 		throw new TypeError(`Invalid semantic version: ${version}`);
 	}
 	return {
-		core: match.slice(1, 4).map(Number),
+		core: [Number(match[1]), Number(match[2]), Number(match[3])] as const,
 		prerelease: match[4]?.split(".") ?? [],
 	};
 }
@@ -44,9 +44,9 @@ function parseSemver(version: string) {
 function compareSemver(left: string, right: string): -1 | 0 | 1 {
 	const a = parseSemver(left);
 	const b = parseSemver(right);
-	for (let index = 0; index < 3; index++) {
+	for (const index of [0, 1, 2] as const) {
 		if (a.core[index] !== b.core[index]) {
-			return a.core[index]! < b.core[index]! ? -1 : 1;
+			return a.core[index] < b.core[index] ? -1 : 1;
 		}
 	}
 	if (a.prerelease.length === 0 || b.prerelease.length === 0) {
