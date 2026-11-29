@@ -9,7 +9,7 @@ export const textOutput = {
 		version: 1,
 		vendor: "crust",
 		// SAFETY: only the action typed by this schema returns here, and TypeScript checks what it returns.
-		validate: (value: unknown): { value: string | undefined } => ({
+		validate: (value: unknown) => ({
 			value: value as string | undefined,
 		}),
 	},
