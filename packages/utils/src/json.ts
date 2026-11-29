@@ -19,7 +19,7 @@ export type JsonCompatible<T> = T extends JsonValue
 				? {
 						[K in keyof T]:
 							| JsonCompatible<T[K]>
-							// oxlint-disable-next-line typescript/no-empty-object-type -- `{} extends Pick<T, K>` is how TypeScript tests that `K` is optional; `Partial<Pick<T, K>>` differs for keys named like `Object.prototype` members.
+							// oxlint-disable-next-line typescript/no-empty-object-type -- `{} extends Pick<T, K>` tests that `K` is optional; the repo names this `{}` `NoKeys` in core, which utils cannot import, and another spelling of `{}` would only hide it.
 							| ({} extends Pick<T, K> ? undefined : never);
 					}
 				: never;
