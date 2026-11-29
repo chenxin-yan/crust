@@ -70,7 +70,7 @@ export type SettingValue<D> = D extends unknown
 	: never;
 
 /** One item of a setting as a file holds it: what the user types for a `parse` setting. */
-type FileItem<D> = D extends { parse: (text: string) => unknown }
+type FileItem<D> = D extends { parse: (text: string) => infer _Output }
 	? string
 	: D extends { choices: ReadonlyArray<infer C> }
 		? C
@@ -333,22 +333,21 @@ const ANY_VALUE = {
 };
 
 /** A store's failure as the config file's: the store's own message names a "store file". */
-function fileError(error: unknown, path: string, action: "read" | "save"): unknown {
-	const { code, details } = error as {
-		code?: unknown;
-		details?: { issues?: ReadonlyArray<{ message: string }> };
-	};
-	if (code === "PARSE") {
+async function fileError(error: unknown, path: string, action: "read" | "save"): Promise<Error> {
+	// Already loaded: only the store's read or save fails here.
+	const { CrustStoreError } = await import("@crustjs/store");
+	if (error instanceof CrustStoreError && error.is("PARSE")) {
 		// Not the parser's message: it may repeat the file's text.
 		return new CrustError("PARSE", `Malformed config file: ${path}`).withCause(error);
 	}
-	if (code === "VALIDATION" && details?.issues !== undefined) {
-		const reasons = details.issues.map((issue) => issue.message).join("; ");
+	if (error instanceof CrustStoreError && error.is("VALIDATION")) {
+		const reasons = error.details.issues.map((issue) => issue.message).join("; ");
 		return new CrustError("VALIDATION", `Cannot save ${path}: ${reasons}`).withCause(error);
 	}
-	return action === "read"
-		? new CrustError("PARSE", `Cannot read config file: ${path}`).withCause(error)
-		: error;
+	if (action === "read") {
+		return new CrustError("PARSE", `Cannot read config file: ${path}`).withCause(error);
+	}
+	return error instanceof Error ? error : new Error(`Cannot save ${path}`, { cause: error });
 }
 
 /** The nearest `file` from the working directory up. */
@@ -454,8 +453,8 @@ export function defineConfig<
 	};
 	/** The settings the file at `path` holds; a missing file holds none. */
 	const readValues = async (path: string): Promise<FileValues> => {
-		const values = await (await storeAt(path)).read().catch((error: unknown) => {
-			throw fileError(error, path, "read");
+		const values = await (await storeAt(path)).read().catch(async (error: unknown) => {
+			throw await fileError(error, path, "read");
 		});
 		return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
 	};
@@ -561,8 +560,8 @@ export function defineConfig<
 		// The store keeps the file's other keys, holds its lock, so another config or process saving
 		// at the same time keeps its key, and replaces the file in one step.
 		const saved = path;
-		await (await storeAt(saved)).patch(values).catch((error: unknown) => {
-			throw fileError(error, saved, "save");
+		await (await storeAt(saved)).patch(values).catch(async (error: unknown) => {
+			throw await fileError(error, saved, "save");
 		});
 		return saved;
 	};
