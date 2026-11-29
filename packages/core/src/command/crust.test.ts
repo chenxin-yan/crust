@@ -3398,6 +3398,9 @@ describe("value errors never echo the raw value", () => {
 		expect(error).toBeInstanceOf(CrustError);
 		for (let current = error; current !== undefined;) {
 			if (!(current instanceof Error)) {
+				// A `toString` holding the sentinel shows only in `String()`, its fields only in `inspect`.
+				// oxlint-disable-next-line typescript/no-base-to-string -- the default conversion is one way a cause is printed, so it is checked too.
+				expect(String(current)).not.toContain(SECRET);
 				expect(inspect(current)).not.toContain(SECRET);
 				break;
 			}
@@ -3408,6 +3411,14 @@ describe("value errors never echo the raw value", () => {
 			current = current.cause;
 		}
 	}
+
+	it("expectNoEcho() catches the sentinel in a non-Error cause's fields and in its default conversion", () => {
+		const echoing = (cause: unknown) => () =>
+			expectNoEcho(new CrustError("PARSE", "Bad value.").withCause(cause));
+		expect(echoing({ value: SECRET })).toThrow(SECRET);
+		expect(echoing({ toString: () => SECRET })).toThrow(SECRET);
+		expect(echoing({ value: "other" })).not.toThrow();
+	});
 
 	it.each([
 		[["--port", SECRET], "Expected a number for --port."],
