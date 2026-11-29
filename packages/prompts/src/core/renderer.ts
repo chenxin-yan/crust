@@ -149,6 +149,13 @@ const graphemes = new Intl.Segmenter();
 
 const cancelled = () => new DOMException("Prompt was cancelled.", "AbortError");
 
+type ResizableOutput = TerminalOutput & Required<Pick<TerminalOutput, "on" | "removeListener">>;
+
+/** Only a terminal stream emits "resize"; an injected output may be a plain writer. */
+function isResizable(output: TerminalOutput): output is ResizableOutput {
+	return typeof output.on === "function" && typeof output.removeListener === "function";
+}
+
 /**
  * Count the number of physical terminal lines a string occupies,
  * accounting for line wrapping based on terminal column width.
@@ -303,7 +310,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			isCleanedUp = true;
 			process.removeListener("exit", cleanup);
 			signal?.removeEventListener("abort", onAbort);
-			output.removeListener?.("resize", onResize);
+			resizable?.removeListener("resize", onResize);
 			activeInputs.delete(stdin);
 			activeOutputs.delete(output);
 
@@ -339,6 +346,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 		}
 
 		// The terminal rewraps the frame at the new width, so the next erase must count rows at it.
+		const resizable = isResizable(output) ? output : undefined;
 		function onResize(): void {
 			prevLineCount = physicalLineCount(prevContent, output.columns || 80);
 			scheduleRender();
@@ -498,11 +506,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 
 			stdin.on("keypress", onKeypress);
 			signal?.addEventListener("abort", onAbort, { once: true });
-			// Only a terminal stream emits "resize"; an injected output may be a plain writer.
-			// Subscribe only when cleanup can unsubscribe.
-			if (output.removeListener) {
-				output.on?.("resize", onResize);
-			}
+			resizable?.on("resize", onResize);
 
 			const ahead = typedAhead.get(stdin) ?? [];
 			typedAhead.delete(stdin);
