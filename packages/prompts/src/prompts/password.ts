@@ -63,8 +63,11 @@ const SUBMITTED_MASK_LENGTH = 4;
 
 /** Count code points, the unit `handleTextEdit` moves the cursor by, so each mask char is one step. */
 function codePointCount(text: string): number {
-	// oxlint-disable-next-line typescript/no-misused-spread -- `handleTextEdit` moves the cursor by code points, not graphemes, so the mask must count code points, which spreading a string yields.
-	return [...text].length;
+	let count = 0;
+	for (const point of text) {
+		count++;
+	}
+	return count;
 }
 
 function renderPassword(
