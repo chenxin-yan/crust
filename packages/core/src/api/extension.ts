@@ -1072,8 +1072,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 				{ id: state.id },
 			),
 	};
-	// SAFETY: the public builder signatures checked every input; the runtime record erases their phantoms.
-	const sealed = sealHandle(handle, data) as ErasedExtensionBuilder;
+	const sealed: ErasedExtensionBuilder = sealHandle(handle, data);
 	return sealed;
 }
 
