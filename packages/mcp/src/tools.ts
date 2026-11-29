@@ -6,6 +6,7 @@ import {
 	isListed,
 } from "@crustjs/core/tooling";
 import type { CommandInputPropertySchema, CommandInputSchema } from "@crustjs/core/tooling";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
 /** JSON Schema fragment for one tool input property. */
 export type McpPropertySchema = CommandInputPropertySchema;
@@ -16,7 +17,7 @@ export type McpToolInputSchema = CommandInputSchema;
 /** JSON Schema object accepted by `tools/list` as a tool's `outputSchema`. */
 export interface McpToolOutputSchema {
 	readonly type: "object";
-	readonly [keyword: string]: unknown;
+	readonly [keyword: string]: JsonValue;
 }
 
 /**
@@ -106,7 +107,7 @@ function survivesWrapping(value: unknown): boolean {
 
 /** A command's output JSON Schema as MCP `outputSchema`; see {@link toolsFromSnapshot}. */
 function toolOutputSchema(
-	schema: Readonly<Record<string, unknown>> | undefined,
+	schema: Readonly<JsonObject> | undefined,
 ): McpToolOutputSchema | undefined {
 	if (schema === undefined) {
 		return undefined;
