@@ -54,6 +54,16 @@ export interface McpTool {
 	readonly argNames: ReadonlyArray<string>;
 }
 
+type ListedTool = Omit<McpTool, "path" | "urlFields" | "argNames">;
+
+/** An {@link McpTool} without its routing fields, while it is being built. */
+type WritableListedTool = { -readonly [K in keyof ListedTool]: ListedTool[K] };
+
+/** A {@link McpToolOutputSchema} while it is being built. */
+type WritableToolOutputSchema = {
+	-readonly [K in keyof McpToolOutputSchema]: McpToolOutputSchema[K];
+};
+
 export interface McpToolsOptions {
 	/**
 	 * Canonical paths of Extension commands (e.g. `["schema"]`) to serve as tools,
@@ -113,13 +123,14 @@ function toolOutputSchema(
 	if (!survivesWrapping(result) || !survivesWrapping($defs)) {
 		return undefined;
 	}
-	return {
-		...($schema === undefined ? {} : { $schema }),
-		type: "object",
-		properties: { result },
-		required: ["result"],
-		...($defs === undefined ? {} : { $defs }),
-	};
+	const wrapped: WritableToolOutputSchema =
+		$schema === undefined ? { type: "object" } : { $schema, type: "object" };
+	wrapped.properties = { result };
+	wrapped.required = ["result"];
+	if ($defs !== undefined) {
+		wrapped.$defs = $defs;
+	}
+	return wrapped;
 }
 
 /**
@@ -209,16 +220,16 @@ export function toolEntriesFromSnapshot(
 				undefined,
 				deprecated,
 			);
-			const tool: McpTool = {
-				name,
-				...(text === "" ? {} : { description: text }),
-				inputSchema: commandInputSchema(command, path),
-				...(outputSchema === undefined ? {} : { outputSchema }),
-				...(mcp === undefined ? {} : { annotations: mcp }),
-				...commandInputFields(command),
-				path,
-			};
-			entries.push([tool, command]);
+			const inputSchema = commandInputSchema(command, path);
+			const listed: WritableListedTool =
+				text === "" ? { name, inputSchema } : { name, description: text, inputSchema };
+			if (outputSchema !== undefined) {
+				listed.outputSchema = outputSchema;
+			}
+			if (mcp !== undefined) {
+				listed.annotations = mcp;
+			}
+			entries.push([{ ...listed, ...commandInputFields(command), path }, command]);
 		}
 		for (const [name, sub] of Object.entries(command.subCommands)) {
 			visit(sub, [...path, name], opted);
