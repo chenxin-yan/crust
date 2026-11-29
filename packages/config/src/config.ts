@@ -258,11 +258,23 @@ const fileWord = (item: unknown) =>
 		? String(item)
 		: undefined;
 
-/** A file value as words, one per item. */
-function fileWords(key: string, def: ConfigSetting, value: unknown, path: string) {
-	const words = def.multiple && Array.isArray(value) ? value.map(fileWord) : [fileWord(value)];
-	if (words.every((item) => item !== undefined)) {
-		return words;
+/** A file value as the words core converts: one word, or a list of them for a `multiple` setting. */
+function fileWords(
+	key: string,
+	def: ConfigSetting,
+	value: unknown,
+	path: string,
+): string | Array<string> {
+	if (!def.multiple) {
+		const word = fileWord(value);
+		if (word !== undefined) {
+			return word;
+		}
+	} else {
+		const words = Array.isArray(value) ? value.map(fileWord) : [fileWord(value)];
+		if (words.every((item) => item !== undefined)) {
+			return words;
+		}
 	}
 	throw new CrustError(
 		"PARSE",
@@ -284,12 +296,13 @@ async function fromFiles(key: string, def: ConfigSetting, files: ReadonlyArray<C
 			continue;
 		}
 		const words = fileWords(key, def, values[key], path);
-		const converted = await Promise.all(
-			words.map((word) => convert(def, { [TEXT]: word }, TEXT, `"${key}" in ${path}`)),
-		);
-		const value = def.multiple
-			? converted.flat().filter((item) => item !== undefined)
-			: converted[0];
+		const label = `"${key}" in ${path}`;
+		const value =
+			typeof words === "string"
+				? await convert(def, { [TEXT]: words }, TEXT, label)
+				: (await Promise.all(words.map((word) => convert(def, { [TEXT]: word }, TEXT, label))))
+						.flat()
+						.filter((item) => item !== undefined);
 		if (value !== undefined && !(Array.isArray(value) && value.length === 0)) {
 			return { path, words, value };
 		}
@@ -434,6 +447,20 @@ export function defineConfig<
 	const userName = `${options.files?.user ?? "config"}.${fileExtension}`;
 	const projectName = `${options.files?.project ?? `${name}.config`}.${fileExtension}`;
 	const keys = Object.keys(settings);
+	/** A setting's definition, by own key only: a key may name an inherited member such as `constructor`. */
+	const findSetting = (key: string): ConfigSetting | undefined =>
+		Object.hasOwn(settings, key) ? settings[key] : undefined;
+	/** The definition of the setting `key`; a `VALIDATION` `CrustError` for a key that names none. */
+	const settingOf = (key: string): ConfigSetting => {
+		const def = findSetting(key);
+		if (def === undefined) {
+			throw new CrustError(
+				"VALIDATION",
+				`"${key}" is not a setting of ${name}; the settings are: ${keys.join(", ")}`,
+			);
+		}
+		return def;
+	};
 	const inUser = (key: string) =>
 		Object.hasOwn(groups.user, key) || Object.hasOwn(groups.both, key);
 	const inProject = (key: string) =>
@@ -610,8 +637,8 @@ export function defineConfig<
 				return [];
 			}
 			const key = flag.config.slice(prefix.length);
-			// Own keys only: a flag's key may name an inherited member such as `constructor`.
-			return Object.hasOwn(settings, key) ? [{ flagName, flag, key, def: settings[key]! }] : [];
+			const def = findSetting(key);
+			return def === undefined ? [] : [{ flagName, key, def }];
 		});
 		// No file is read, and none can fail, for a command whose config flags the run gave.
 		if (wanted.length === 0) {
@@ -619,11 +646,11 @@ export function defineConfig<
 		}
 		const read = await readFiles((line) => ctx.stderr(line));
 		const flags: Record<string, string | Array<string>> = {};
-		for (const { flagName, flag, key, def } of wanted) {
+		for (const { flagName, key, def } of wanted) {
 			// Converted here, so an error names the file; core converts the same words again.
 			const file = await fromFiles(key, def, read);
 			if (file !== undefined) {
-				flags[flagName] = flag.multiple ? file.words : file.words[0]!;
+				flags[flagName] = file.words;
 			}
 		}
 		return { flags };
@@ -715,7 +742,7 @@ export function defineConfig<
 					get.args(key).action(async ({ args, stdout, stderr }) => {
 						const { value } = await resolve(
 							args.key,
-							settings[args.key]!,
+							settingOf(args.key),
 							filesOnce((line) => stderr(line)),
 						);
 						if (value !== undefined) {
@@ -728,7 +755,7 @@ export function defineConfig<
 						.args(key, { name: "value", type: "string", required: true, description: "Its value" })
 						.flags(inProjectFlag)
 						.action(async ({ args, flags, stdout }) => {
-							const def = settings[args.key]!;
+							const def = settingOf(args.key);
 							const value = await convert(def, { [TEXT]: args.value }, TEXT, `"${args.key}"`);
 							// A `parse` setting keeps what the user typed, as a file holds it.
 							const saved = def.parse === undefined ? value : args.value;
@@ -754,7 +781,7 @@ export function defineConfig<
 	const config = {
 		flag: (key: string) => ({ ...settings[key], config: `${prefix}${key}` }),
 		get: async (key: string) => {
-			const def = settings[key]!;
+			const def = settingOf(key);
 			const { value } = await resolve(key, def, filesOnce(toStderr));
 			if (value === undefined && def.required) {
 				const variables = [def.env ?? []].flat().map((variable) => `$${variable}`);
@@ -793,8 +820,8 @@ export function defineConfig<
 					if (value === undefined) {
 						continue;
 					}
-					const def = settings[key]!;
-					for (const word of fileWords(key, def, value, "set()")) {
+					const def = settingOf(key);
+					for (const word of [fileWords(key, def, value, "set()")].flat()) {
 						await convert(def, { [TEXT]: word }, TEXT, `"${key}"`);
 					}
 				}

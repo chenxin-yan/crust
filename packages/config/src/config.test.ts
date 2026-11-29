@@ -645,6 +645,19 @@ describe("get, list and set", () => {
 		expect(existsSync(userFile())).toBe(false);
 	});
 
+	it("get() and set() refuse a key that names no setting, saving nothing", async () => {
+		const { config } = acme();
+		const refused = (key: string) => ({
+			code: "VALIDATION",
+			message: `"${key}" is not a setting of acme; the settings are: region, replicas, tags, timeout, pager, psFormat`,
+		});
+		// @ts-expect-error -- a key no setting has, as JavaScript or a widened type may pass
+		await expect(config.set({ region: "eu", nope: "x" })).rejects.toMatchObject(refused("nope"));
+		// @ts-expect-error -- an inherited member is no setting either
+		await expect(config.get("constructor")).rejects.toMatchObject(refused("constructor"));
+		expect(existsSync(userFile())).toBe(false);
+	});
+
 	it.skipIf(process.platform === "win32")(
 		"set() saves the file a linked user's file points to, and keeps the link",
 		async () => {
