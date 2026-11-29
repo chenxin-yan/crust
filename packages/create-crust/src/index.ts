@@ -52,7 +52,7 @@ function projectFiles(
 	runtime: Runtime,
 	artifact: Artifact,
 	packageManager: PackageManager,
-): Record<string, string> {
+) {
 	const crust: JsonObject = { runtime, artifact };
 	if (artifact === "binary") {
 		// A binary release ships exactly crust.targets; users trim the list to their platforms.
