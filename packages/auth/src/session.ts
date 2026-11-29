@@ -100,12 +100,15 @@ function renderPage(view: CallbackPageView, page: WaitOptions["page"]): string {
 	return defaultPage(view);
 }
 
-export function checkLoopbackOptions(
-	options: Pick<AuthorizationSessionOptions, "hosts" | "ports">,
-): {
+/** The loopback hosts and ports of a browser login, defaults applied. */
+export interface LoopbackOptions {
 	readonly hosts: NonNullable<AuthorizationSessionOptions["hosts"]>;
 	readonly ports: NonNullable<AuthorizationSessionOptions["ports"]>;
-} {
+}
+
+export function checkLoopbackOptions(
+	options: Pick<AuthorizationSessionOptions, "hosts" | "ports">,
+): LoopbackOptions {
 	const hosts = options.hosts ?? ["127.0.0.1"];
 	const ports = options.ports ?? [0];
 	if (
