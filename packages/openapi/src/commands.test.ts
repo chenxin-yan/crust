@@ -525,6 +525,29 @@ describe("generated commands", () => {
 		expect(calls[0]?.headers.authorization).toBeUndefined();
 	});
 
+	it("returns the text body of a response from another Fetch implementation", async () => {
+		const acme = buildApi({
+			// Every member of a real response, but not an instance of this runtime's Response.
+			fetch: async () => {
+				const native = new Response("all good\n", { headers: { "content-type": "text/plain" } });
+				return new Proxy(native, {
+					getPrototypeOf: () => Object.prototype,
+					get: (target, key) => {
+						const value: unknown = Reflect.get(target, key, target);
+						return typeof value === "function" ? value.bind(target) : value;
+					},
+				});
+			},
+		});
+		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+
+		expect(await captureExecute(app, ["get-status"])).toEqual({
+			stdout: "all good\n",
+			stderr: "",
+			exitCode: 0,
+		});
+	});
+
 	it("fails with ApiResponseError for a non-2xx response", async () => {
 		stubFetch(() => new Response("", { status: 404, statusText: "Not Found" }));
 		const acme = buildApi();
