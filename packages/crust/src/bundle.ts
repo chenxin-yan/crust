@@ -192,24 +192,23 @@ export async function execBuild(
 ): Promise<void> {
 	const compileTarget = bunCompileTarget(target, runner);
 	if (settings.bunPlugins.length > 0) {
-		await runBunPluginDriver(
-			{
-				entrypoints: [entryPath],
-				minify: settings.minify,
-				env: "PUBLIC_*",
-				target: "bun",
-				compile: {
-					target: compileTarget,
-					outfile: outfilePath,
-					autoloadBunfig: false,
-				},
-				// Bytecode defaults to CommonJS output, which rejects top-level await in entry files.
-				...(settings.bytecode ? { bytecode: true, format: "esm" } : {}),
+		const build: BunPluginDriverBuild = {
+			entrypoints: [entryPath],
+			minify: settings.minify,
+			env: "PUBLIC_*",
+			target: "bun",
+			compile: {
+				target: compileTarget,
+				outfile: outfilePath,
+				autoloadBunfig: false,
 			},
-			outfilePath,
-			settings,
-			runner,
-		);
+		};
+		// Bytecode defaults to CommonJS output, which rejects top-level await in entry files.
+		if (settings.bytecode) {
+			build.bytecode = true;
+			build.format = "esm";
+		}
+		await runBunPluginDriver(build, outfilePath, settings, runner);
 		return;
 	}
 	const args = createBunCompileArgs(
@@ -314,27 +313,20 @@ export async function execScriptBuild(
 	const entryName = basename(outfilePath);
 	try {
 		if (settings.bunPlugins.length > 0 || stripShebang !== undefined) {
-			await runBunPluginDriver(
-				{
-					entrypoints: [entryPath],
-					minify,
-					env: "PUBLIC_*",
-					target,
-					format: "esm",
-					external,
-					...(outdir !== undefined
-						? {
-								splitting: true,
-								outdir,
-								naming: { entry: entryName, chunk: CHUNK_NAMING },
-							}
-						: {}),
-				},
-				outfilePath,
-				settings,
-				runner,
-				stripShebang,
-			);
+			const build: BunPluginDriverBuild = {
+				entrypoints: [entryPath],
+				minify,
+				env: "PUBLIC_*",
+				target,
+				format: "esm",
+				external,
+			};
+			if (outdir !== undefined) {
+				build.splitting = true;
+				build.outdir = outdir;
+				build.naming = { entry: entryName, chunk: CHUNK_NAMING };
+			}
+			await runBunPluginDriver(build, outfilePath, settings, runner, stripShebang);
 		} else {
 			await runBuildProcess(
 				runner,

@@ -9,6 +9,7 @@ import type { BuildOptions } from "@crustjs/crust";
 import { help, version } from "@crustjs/extensions";
 import { spinner } from "@crustjs/progress";
 import { canPrompt, confirm, input, select } from "@crustjs/prompts";
+import type { JsonObject } from "@crustjs/utils/json";
 import { resolveUserPath } from "@crustjs/utils/path";
 import { shellQuote } from "@crustjs/utils/process";
 import { Eta } from "eta/core";
@@ -52,7 +53,12 @@ function projectFiles(
 	artifact: Artifact,
 	packageManager: PackageManager,
 ): Record<string, string> {
-	const manifest = {
+	const crust: JsonObject = { runtime, artifact };
+	if (artifact === "binary") {
+		// A binary release ships exactly crust.targets; users trim the list to their platforms.
+		crust.targets = [...{ bun: BUN_TARGETS, node: NODE_TARGETS }[runtime].targets];
+	}
+	const manifest: JsonObject = {
 		$schema: "./node_modules/@crustjs/crust/schema/package.json",
 		name,
 		version: "0.0.0",
@@ -60,14 +66,7 @@ function projectFiles(
 		private: true,
 		type: "module",
 		description: "A CLI built with Crust",
-		crust: {
-			runtime,
-			artifact,
-			// A binary release ships exactly crust.targets; users trim the list to their platforms.
-			...(artifact === "binary"
-				? { targets: [...{ bun: BUN_TARGETS, node: NODE_TARGETS }[runtime].targets] }
-				: {}),
-		},
+		crust,
 		bin: { [name]: "src/cli.ts" },
 		scripts: {
 			dev: { bun: "bun run src/cli.ts", node: "node src/cli.ts" }[runtime],
@@ -79,17 +78,19 @@ function projectFiles(
 			test: { bun: "bun test", node: 'node --test "src/**/*.test.ts"' }[runtime],
 			"check:types": "tsc --noEmit",
 		},
-		...(runtime === "node" ? { engines: { node: ">=24" } } : {}),
-		dependencies: {
-			"@crustjs/core": `^${corePkg.version}`,
-			"@crustjs/extensions": `^${extensionsPkg.version}`,
-		},
-		devDependencies: {
-			"@crustjs/crust": `^${crustPkg.version}`,
-			"@crustjs/testing": `^${testingPkg.version}`,
-			...(runtime === "bun" ? { "@types/bun": "latest" } : { "@types/node": "^24" }),
-			typescript: "^7.0.2",
-		},
+	};
+	if (runtime === "node") {
+		manifest.engines = { node: ">=24" };
+	}
+	manifest.dependencies = {
+		"@crustjs/core": `^${corePkg.version}`,
+		"@crustjs/extensions": `^${extensionsPkg.version}`,
+	};
+	manifest.devDependencies = {
+		"@crustjs/crust": `^${crustPkg.version}`,
+		"@crustjs/testing": `^${testingPkg.version}`,
+		...(runtime === "bun" ? { "@types/bun": "latest" } : { "@types/node": "^24" }),
+		typescript: "^7.0.2",
 	};
 	const tsconfig = {
 		compilerOptions: {
