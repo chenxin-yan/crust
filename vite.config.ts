@@ -133,10 +133,10 @@ export default defineConfig({
 					// `importOriginal<typeof import("...")>()` is how `vi.mock` types the real module.
 					"typescript/consistent-type-imports": ["error", { disallowTypeAnnotations: false }],
 					"typescript/unbound-method": "off",
-					// Type tests assert on `{}` results and write builder type state as `{}` deliberately, and a few
-					// tests cast a value to `{}` to hide its keys from the types.
+					// Type tests assert on `{}` results deliberately.
 					"typescript/no-generated-empty-object-type": "off",
-					"typescript/no-empty-object-type": "off",
+					// Tests write builder type state as `{}` and cast values to `{}` to hide their keys; empty interfaces stay banned.
+					"typescript/no-empty-object-type": ["error", { allowObjectTypes: "always" }],
 					// Tests hand the API wrongly typed values and call through expected type errors on purpose,
 					// read JSON fixtures untyped, and return Vitest's `any` asymmetric matchers.
 					"quality/no-chained-type-assertions": "off",
@@ -150,9 +150,9 @@ export default defineConfig({
 					"quality/no-conditional-empty-object-spread": "off",
 					// Helpers write arbitrary or malformed objects as input, and stubs ignore the options they receive.
 					"quality/no-object-parameters": "off",
-					// Tests annotate or cast a value wider than its literal to check what the API accepts or infers.
+					// Tests annotate or cast a value wider than its literal: to check what the API accepts or infers, or to fill it later.
 					"quality/no-known-value-widening": "off",
-					// A helper declared in the `describe` or test that uses it stays beside its only caller.
+					// A helper declared in a `describe` or test stays beside the tests that use it.
 					"unicorn/consistent-function-scoping": "off",
 					// Host-dependent integration tests and assertions on a narrowed union branch on purpose.
 					"vitest/no-conditional-expect": "off",
