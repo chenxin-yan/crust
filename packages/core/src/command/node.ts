@@ -581,15 +581,25 @@ export function commandPathOf(
 
 /**
  * Child metadata by name, read without building children when the record is lazy, with the
- * function that builds (or returns) each child.
+ * function that builds (or returns) each child. Yielded on demand, so a search can stop early.
  */
-export function childMetaOf(
+export function* childMetaOf(
 	subCommands: Record<string, CommandNode>,
-): Array<readonly [name: string, meta: CommandMeta, resolve: () => CommandNode]> {
+): Generator<
+	readonly [name: string, meta: CommandMeta, resolve: () => CommandNode],
+	void,
+	undefined
+> {
 	const lazy = lazyChildren.get(subCommands);
-	return lazy
-		? [...lazy.pending].map(([name, { meta, resolve }]) => [name, meta, resolve] as const)
-		: Object.entries(subCommands).map(([name, child]) => [name, child.meta, () => child] as const);
+	if (lazy) {
+		for (const [name, { meta, resolve }] of lazy.pending) {
+			yield [name, meta, resolve];
+		}
+		return;
+	}
+	for (const [name, child] of Object.entries(subCommands)) {
+		yield [name, child.meta, () => child];
+	}
 }
 
 /** The named child if it is already built, else `undefined`; never builds it. */
