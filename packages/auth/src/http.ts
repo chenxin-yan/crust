@@ -1,3 +1,5 @@
+import { types } from "node:util";
+
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
@@ -169,16 +171,18 @@ async function readCapped(response: Response): Promise<string> {
 			break;
 		}
 		const value: unknown = result.value;
-		if (!ArrayBuffer.isView(value)) {
+		if (!types.isUint8Array(value)) {
 			await reader.cancel().catch(() => {});
 			throw new TypeError("The response body is not bytes");
 		}
-		total += value.byteLength;
+		// A copy reads the chunk's own length, not a byteLength property the stream may have set.
+		const bytes = new Uint8Array(value);
+		total += bytes.byteLength;
 		if (total > MAX_RESPONSE_BYTES) {
 			await reader.cancel().catch(() => {});
 			throw new ResponseTooLargeError();
 		}
-		chunks.push(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
+		chunks.push(bytes);
 	}
 	return Buffer.concat(chunks).toString("utf8");
 }

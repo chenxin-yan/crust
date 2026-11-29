@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { NetworkError } from "./errors.ts";
-import { requestJson, unsentRequests } from "./http.ts";
+import { NetworkError, ResponseTooLargeError } from "./errors.ts";
+import { MAX_RESPONSE_BYTES, requestJson, unsentRequests } from "./http.ts";
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -84,5 +84,30 @@ describe("requestJson", () => {
 				{},
 			),
 		).rejects.toBeInstanceOf(NetworkError);
+	});
+
+	it("charges the cap with the bytes it keeps, whatever a chunk's byteLength reports", async () => {
+		const chunk = new Uint8Array(MAX_RESPONSE_BYTES * 2);
+		let reads = 0;
+		Object.defineProperty(chunk, "byteLength", {
+			get: () => {
+				reads += 1;
+				return reads === 1 ? 1 : MAX_RESPONSE_BYTES * 2;
+			},
+		});
+		const body = new ReadableStream({
+			start(controller) {
+				controller.enqueue(chunk);
+				controller.close();
+			},
+		});
+		await expect(
+			requestJson(
+				async () => new Response(body),
+				"https://as.example/token",
+				{ method: "GET" },
+				{},
+			),
+		).rejects.toBeInstanceOf(ResponseTooLargeError);
 	});
 });
