@@ -388,7 +388,7 @@ Ctrl-C (`SIGINT`) and `SIGTERM` (sent by `docker stop`, Kubernetes, systemd, `ti
 7. Check required values and positional structure.
 8. Apply Standard Schemas and aggregate their issues.
 9. Construct Contexts as they are first pulled.
-10. Run the Command Action, validate its result with the [`.output()`](#outputschema) schema, if any, and pass it to the renderer's `result`, if any. An async generator action runs to its `return` first; Core calls the renderer's `stream` before its first event, then hands each event it yields to the renderer's `event` and then `options.onEvent` before it resumes.
+10. Run the Command Action, validate its result with the [`.output()`](#outputschema) schema, if it has one that validates, and pass it to the renderer's `result`, if any. An async generator action runs to its `return` first; Core calls the renderer's `stream` before its first event, then hands each event it yields to the renderer's `event` and then `options.onEvent` before it resumes.
 11. Run Extension `postRun` hooks in reverse registration order with the outcome.
 12. Run deferred cleanup, including cleanup deferred by Extension setups, and dispose Contexts in reverse registration order.
 
