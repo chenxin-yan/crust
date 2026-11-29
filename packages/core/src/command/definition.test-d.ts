@@ -1,7 +1,9 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
+import type { NoKeys } from "../types.ts";
 import { Crust, defineCommand } from "./crust.ts";
+import type { CommandDefinitionBuilder } from "./crust.ts";
 
 // Compile-time regression checks; intentionally never invoked.
 // infers pulled Context values while preserving fluent action types
@@ -178,4 +180,18 @@ function _recipeResultIsTheRecipeBuilder() {
 	});
 	// @ts-expect-error -- inline commands too
 	new Crust("app").command("child", () => new Crust("other"));
+	// A record holding the untouched builder's types and another builder's node, as a spread
+	// ({ ...c, _node }) would, hides the Context that node demands.
+	const disguise = (c: CommandDefinitionBuilder<NoKeys, []>) => ({
+		_node: c.use(db)._node,
+		_ancestorOwnedFlags: c._ancestorOwnedFlags,
+		_state: c._state,
+		_recipeTypes: c._recipeTypes,
+	});
+	// @ts-expect-error -- a record is no builder
+	defineCommand("child", disguise);
+	// @ts-expect-error -- inline commands too
+	new Crust("app").command("child", disguise);
+	// @ts-expect-error -- and group commands
+	new Crust("app").group("G", (g) => g.command("child", disguise));
 }
