@@ -509,7 +509,7 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 					...Object.entries(state.override),
 					...Object.entries(entries).map(([id, entry]) => [
 						id,
-						{ ...(Object.hasOwn(state.override, id) ? state.override[id] : {}), ...entry },
+						Object.hasOwn(state.override, id) ? { ...state.override[id], ...entry } : { ...entry },
 					]),
 				]) as Record<string, OverrideEntry>,
 			}),

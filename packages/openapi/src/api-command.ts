@@ -67,12 +67,12 @@ export function nextPage(
 }
 
 type ListedOperation = {
-	readonly method: string;
-	readonly path: string;
-	readonly operationId?: string;
-	readonly summary?: string;
+	method: string;
+	path: string;
+	operationId?: string;
+	summary?: string;
 	/** The code of the problem that leaves its generated command out. */
-	readonly unavailable?: string;
+	unavailable?: string;
 };
 
 /**
@@ -86,13 +86,18 @@ function listOperations(
 	return rawOperations(spec).map(({ method, path, operation }) => {
 		const { operationId, summary } = operation as { operationId?: unknown; summary?: unknown };
 		const code = unavailable.get(`${method.toUpperCase()} ${path}`);
-		return {
-			method: method.toUpperCase(),
-			path,
-			...(typeof operationId === "string" && operationId !== "" ? { operationId } : {}),
-			...(typeof summary === "string" && summary !== "" ? { summary } : {}),
-			...(code !== undefined && { unavailable: code }),
-		};
+		// In this key order: `api --list` prints the values in order, and `--json` the object.
+		const listed: ListedOperation = { method: method.toUpperCase(), path };
+		if (typeof operationId === "string" && operationId !== "") {
+			listed.operationId = operationId;
+		}
+		if (typeof summary === "string" && summary !== "") {
+			listed.summary = summary;
+		}
+		if (code !== undefined) {
+			listed.unavailable = code;
+		}
+		return listed;
 	});
 }
 
