@@ -111,14 +111,12 @@ function listedTool({
 	argNames: _argNames,
 	...tool
 }: McpTool): Tool {
-	// Copied because the SDK types `required` as a mutable array, so the assertion below is checked.
-	const { required, ...inputSchema } = tool.inputSchema;
-	const listed = {
+	// Replacing `inputSchema` in the spread keeps the key where it was.
+	return {
 		...tool,
-		inputSchema: required === undefined ? inputSchema : { ...inputSchema, required: [...required] },
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK declares mutable JSON arrays in tool input properties; these schemas can contain readonly arrays at any depth, and listing a tool does not mutate them.
+		inputSchema: tool.inputSchema as Tool["inputSchema"],
 	};
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK types the JSON Schemas in `inputSchema.properties` with mutable arrays at every depth and core's are readonly; only a deep copy of every schema would convert them, and the SDK only serializes them.
-	return listed as Tool;
 }
 
 /** Run one command tool for `tools/call`, or `call_tool` in progressive discovery. */
