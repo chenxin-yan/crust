@@ -8,7 +8,6 @@ import { defineFlag } from "../api/flags.ts";
 import { CrustError } from "../errors.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { CommandDefinitionBuilder } from "./crust.ts";
-import { subCommandsOf } from "./node.ts";
 
 describe("command definitions", () => {
 	it("stays inert until first use and materializes once per addition", async () => {
@@ -456,9 +455,9 @@ describe("command definitions", () => {
 		// `left` took over base's sibling index; `right` must not inherit "b" from it.
 		const right = base.add(command("c")).add(command("b"));
 
-		expect(Object.keys(subCommandsOf(left._node))).toEqual(["a", "b"]);
-		expect(Object.keys(subCommandsOf(right._node))).toEqual(["a", "c", "b"]);
-		expect(Object.keys(subCommandsOf(base._node))).toEqual(["a"]);
+		expect(Object.keys((await left.snapshot()).subCommands)).toEqual(["a", "b"]);
+		expect(Object.keys((await right.snapshot()).subCommands)).toEqual(["a", "c", "b"]);
+		expect(Object.keys((await base.snapshot()).subCommands)).toEqual(["a"]);
 		expect(() => left.add(command("b"))).toThrow('Command name "b" is already registered');
 		expect(() => right.add(command("c"))).toThrow('Command name "c" is already registered');
 		expect(await unwrap(right.run(["c"]))).toMatchObject({ status: "completed", result: "c" });
@@ -483,8 +482,12 @@ describe("command definitions", () => {
 		const app = receiver.add(build, publish);
 
 		expect(configured).toEqual([]);
-		expect(Object.keys(subCommandsOf(receiver._node))).toEqual(["existing"]);
-		expect(Object.keys(subCommandsOf(app._node))).toEqual(["existing", "build", "publish"]);
+		expect(Object.keys((await receiver.snapshot()).subCommands)).toEqual(["existing"]);
+		expect(Object.keys((await app.snapshot()).subCommands)).toEqual([
+			"existing",
+			"build",
+			"publish",
+		]);
 		expect(configured).toEqual(["build", "publish"]);
 
 		await unwrap(app.run(["build"]));

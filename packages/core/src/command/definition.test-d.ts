@@ -174,17 +174,15 @@ function _recipeResultIsTheRecipeBuilder() {
 	defineCommand("child", () => new Crust("other"));
 	const db = defineContext("db").setup(() => "db");
 	// @ts-expect-error -- the runtime fields alone carry no shape or dependency evidence
-	defineCommand("child", (c) => {
-		const built = c.use(db);
-		return { _node: built._node, _ancestorOwnedFlags: built._ancestorOwnedFlags };
-	});
+	// oxlint-disable-next-line typescript/no-misused-spread -- the test checks that a record spread from a builder is rejected.
+	defineCommand("child", (c) => ({ ...c.use(db) }));
 	// @ts-expect-error -- inline commands too
 	new Crust("app").command("child", () => new Crust("other"));
-	// A record holding the untouched builder's types and another builder's node, as a spread
-	// ({ ...c, _node }) would, hides the Context that node demands.
+	// A record holding the untouched builder's types and another builder's run-time fields, as a
+	// spread would, hides the Context that builder demands.
 	const disguise = (c: CommandDefinitionBuilder<NoKeys, []>) => ({
-		_node: c.use(db)._node,
-		_ancestorOwnedFlags: c._ancestorOwnedFlags,
+		// oxlint-disable-next-line typescript/no-misused-spread -- the test checks that a record spread from a builder is rejected.
+		...c.use(db),
 		_state: c._state,
 		_recipeTypes: c._recipeTypes,
 	});

@@ -53,7 +53,7 @@ new Crust("cli")
 	);
 
 // Always-throwing actions infer a `never` result, which makes TypeScript match the recipe
-// against `AnyCommandDefinitionBuilder` structurally instead of by variance.
+// against `CommandRecipeResult` structurally instead of by variance.
 root.command("sync-throw", (c) =>
 	c.action(({ ctx }) => {
 		void ctx.db;

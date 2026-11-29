@@ -1,4 +1,3 @@
-/* oxlint-disable typescript/no-explicit-any -- `BuilderState`, `CommandRecipeResult` and the `.group()` implementation signature erase builder states with `any`; see their comments. */
 import type { InferInput, InferOutput, StandardSchema } from "@crustjs/utils/schema";
 
 import { validateContextAvailability, definingOf } from "../api/context.ts";
@@ -192,13 +191,11 @@ export interface RootCommandMeta
 }
 
 /**
- * What a command recipe returns: a builder, read at run time only for its node and the flags it
- * inherited. Its types stay on the recipe's own builder type, which `defineCommand` reads.
+ * A builder in any state, root or recipe: what the builder methods' implementations return, whose
+ * overloads state each result. Every parameter is `any`: the builder's state is invariant.
  */
-export interface AnyCommandDefinitionBuilder {
-	readonly _node: CommandNode;
-	readonly _ancestorOwnedFlags: FlagsDef;
-}
+// oxlint-disable-next-line typescript/no-explicit-any -- the builder's state parameters are invariant, so only `any` admits a builder in every state; `unknown` or `never` would reject them.
+type AnyBuilder = Crust<any, any, any, any, any, any, any, any, any, any>;
 
 /**
  * What a command recipe must return: a recipe builder, which carries the shape and dependency
@@ -207,6 +204,7 @@ export interface AnyCommandDefinitionBuilder {
  * builder's types with another builder's node. "recipe" rules out a root application. Every
  * other parameter is `any`: the builder's state is invariant, so no erased state covers them all.
  */
+// oxlint-disable-next-line typescript/no-explicit-any -- the builder's state parameters are invariant, so only `any` admits a recipe builder in every state; `unknown` or `never` would reject them.
 export type CommandRecipeResult = Crust<any, any, any, any, any, any, any, any, any, "recipe">;
 
 // Sealed recipes build local types; .add checks the completed shape against
@@ -217,7 +215,7 @@ type CommandRecipe<Builder extends CommandRecipeResult = CommandRecipeResult> = 
 
 interface CommandDefinitionInternal {
 	readonly name: string;
-	readonly recipe: (command: CommandDefinitionBuilder<NoKeys, []>) => AnyCommandDefinitionBuilder;
+	readonly recipe: (command: CommandDefinitionBuilder<NoKeys, []>) => CommandRecipeResult;
 	readonly meta: Omit<CommandMeta, "name">;
 	/** Defined with `.command()`: it sees the parent's Contexts in `ctx`, so it parses their flags too. */
 	readonly inline?: true;
@@ -331,69 +329,6 @@ function checkSiblingNames(
 	if (head !== undefined) {
 		spellingIndexes.set(head, siblingSpellings);
 	}
-}
-
-function materializeCommandDefinition(
-	definition: AnyCommandDefinition,
-	parent: CommandNode,
-	extensionId?: string,
-): CommandNode {
-	const internal = definition[commandDefinitionInternal];
-	const name = definition.name;
-
-	const child = new Crust<
-		NoKeys,
-		[],
-		NoKeys,
-		NoKeys,
-		NoKeys,
-		BuilderFacts,
-		void,
-		NoKeys,
-		string,
-		"recipe"
-	>(name);
-	// A reusable definition parses only the flags of the Contexts it declares with `.use()`.
-	if (internal.inline) {
-		for (const [flagName, def] of Object.entries(parent.ownedFlags)) {
-			registerFlag(child._node, flagName, def, "owned");
-		}
-		child._node.flagContexts = parent.flagContexts;
-		child._node.inheritedDemands = [
-			...parent.inheritedDemands,
-			...demandedFactories(parent.demands),
-		];
-	}
-	child._node.contexts = parent.contexts.map((context) => ({ ...context }));
-
-	const configured = internal.recipe(child);
-	if (
-		process.env.CRUST_INTERNAL_BUILD !== "1" &&
-		configured._ancestorOwnedFlags !== child._ancestorOwnedFlags
-	) {
-		const owner = extensionId
-			? `Extension "${extensionId}" command "${name}"`
-			: `Command "${name}"`;
-		throw new CrustError(
-			"DEFINITION",
-			`${owner} definition must return the same command builder it received`,
-			{
-				subject: extensionId ? "extension" : "command",
-				name: extensionId ?? name,
-				reason: "foreign-command-builder",
-			},
-		);
-	}
-
-	const childNode = cloneCommandNode(configured._node);
-
-	validateContextAvailability(
-		childNode.contexts.map(({ instance }) => instance),
-		childNode.demands,
-	);
-
-	childNode.meta = { name, ...internal.meta };
-	return childNode;
 }
 
 // Unknown previous positional state remains open after appends.
@@ -916,22 +851,24 @@ function createCommandDefinition(
 	return named(name, meta);
 }
 
-function dedupeExtensions(extensions: ReadonlyArray<ExtensionData>): Array<ExtensionData> {
-	return extensions.filter((e, i) => extensions.findLastIndex((x) => x.id === e.id) === i);
+/** A `.command()` definition, which parses the Context-owned flags of the parent it is added to. */
+function inlineCommandDefinition(
+	name: string,
+	configOrRecipe: CommandConfig | CommandRecipe,
+	maybeRecipe?: CommandRecipe,
+): AnyCommandDefinition {
+	// Materialization seeds the child node from the parent's contexts and owned flags, which
+	// the inline overloads' recipe types restate.
+	const definition = createCommandDefinition(name, configOrRecipe, maybeRecipe);
+	const internal = Object.freeze({
+		...definition[commandDefinitionInternal],
+		inline: true as const,
+	});
+	return { ...definition, [commandDefinitionInternal]: internal };
 }
 
-/** Shared runtime body of `Crust.run` and `CommandHandle.run`. */
-async function runAt(
-	node: CommandNode,
-	path: ReadonlyArray<string>,
-	args: ReadonlyArray<unknown>,
-): Promise<ShapeRunOutcome<CommandShape>> {
-	// SAFETY: the public overloads constrain structured input to this runtime value union.
-	const input = (args[0] ?? {}) as RunInputPayload;
-	// SAFETY: the public overloads constrain the second argument to invocation options.
-	const options = args[1] as InvocationOptions | undefined;
-	// Programmatic calls capture failures and never change process status.
-	return await runInvocation(node, { path, input }, options, materializeCommandDefinition);
+function dedupeExtensions(extensions: ReadonlyArray<ExtensionData>): Array<ExtensionData> {
+	return extensions.filter((e, i) => extensions.findLastIndex((x) => x.id === e.id) === i);
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -1421,6 +1358,7 @@ type InlineCommandRecipe<State extends BuilderState, N extends string, B> = ((
 // part in assignability.
 // The constraint is `any` on purpose: checking an inferred receiver against a structural
 // constraint relates (and normalizes) its whole tree intersection on every call, O(n^2).
+// oxlint-disable-next-line typescript/no-explicit-any -- a typed constraint is related against every inferred receiver, quadratic over a chain, and `unknown` members cannot be indexed (`State["facts"]["demands"]`).
 type BuilderState = { readonly [K in keyof Crust["_state"]]: any };
 // `State` is inferred both covariantly (`_state`) and contravariantly (`_stateIn`), so a union
 // receiver whose branches differ in state finds no common `State` and the call is rejected.
@@ -1532,29 +1470,23 @@ export interface FlagGroupBuilder<State> {
 /** Each group handle's builder and what its block registered so far; handles stay immutable, like builders. */
 const groupHandles = new WeakMap<
 	object,
-	{ readonly builder: AnyRuntimeCrust; readonly group: CommandGroup }
+	{ readonly builder: AnyBuilder; readonly group: CommandGroup }
 >();
-
-// The runtime-erased builder methods a group handle forwards to.
-type AnyRuntimeCrust = {
-	_node: CommandNode;
-	_ancestorOwnedFlags: FlagsDef;
-	add(...definitions: ReadonlyArray<AnyCommandDefinition>): AnyRuntimeCrust;
-	command(name: string, ...rest: ReadonlyArray<unknown>): AnyRuntimeCrust;
-	flags(record: FlagsInput): AnyRuntimeCrust;
-	_clone<Out>(nodeOverrides: Partial<CommandNode>): Out;
-};
 
 /** The runtime handle a `.group()` block receives; `GroupBuilder` adds the types. */
 interface ErasedGroupHandle {
 	add(...definitions: ReadonlyArray<AnyCommandDefinition>): ErasedGroupHandle;
-	command(name: string, ...rest: ReadonlyArray<unknown>): ErasedGroupHandle;
+	command(
+		name: string,
+		configOrRecipe: CommandConfig | CommandRecipe,
+		maybeRecipe?: CommandRecipe,
+	): ErasedGroupHandle;
 	flags(record: FlagsInput): ErasedGroupHandle;
 }
 
-function groupHandle(builder: AnyRuntimeCrust, group: CommandGroup): ErasedGroupHandle {
+function groupHandle(builder: AnyBuilder, group: CommandGroup): ErasedGroupHandle {
 	const { title } = group;
-	const commands = (next: AnyRuntimeCrust, names: ReadonlyArray<string>) =>
+	const commands = (next: AnyBuilder, names: ReadonlyArray<string>) =>
 		groupHandle(
 			next,
 			Object.freeze({
@@ -1568,8 +1500,11 @@ function groupHandle(builder: AnyRuntimeCrust, group: CommandGroup): ErasedGroup
 				builder.add(...definitions),
 				definitions.map(({ name }) => name),
 			),
-		command: (name: string, ...rest: ReadonlyArray<unknown>) =>
-			commands(builder.command(name, ...rest), [name]),
+		command: (
+			name: string,
+			configOrRecipe: CommandConfig | CommandRecipe,
+			maybeRecipe?: CommandRecipe,
+		) => commands(builder.add(inlineCommandDefinition(name, configOrRecipe, maybeRecipe)), [name]),
 		flags: (record: FlagsInput) =>
 			groupHandle(
 				builder.flags(record),
@@ -1722,11 +1657,10 @@ export class Crust<
 		readonly caps: Caps;
 	};
 
-	/** @internal */
-	_node: CommandNode;
+	private node: CommandNode;
 
-	/** @internal — Recipe-builder lineage anchor, unique per materialization and preserved by clones */
-	_ancestorOwnedFlags: FlagsDef;
+	/** One object per constructed builder, shared by its clones: `materialize` checks a recipe returned its own builder. */
+	private lineage: object;
 
 	/**
 	 * Create a new root command builder.
@@ -1755,43 +1689,41 @@ export class Crust<
 		if (process.env.CRUST_INTERNAL_BUILD !== "1") {
 			checkCommandName(name);
 		}
-		this._node = createCommandNode(name);
+		this.node = createCommandNode(name);
 		if (meta.description !== undefined) {
-			this._node.meta.description = meta.description;
+			this.node.meta.description = meta.description;
 		}
 		if (meta.version !== undefined) {
-			this._node.meta.version = meta.version;
+			this.node.meta.version = meta.version;
 		}
 		if (meta.usage !== undefined) {
-			this._node.meta.usage = meta.usage;
+			this.node.meta.usage = meta.usage;
 		}
 		if (meta.examples !== undefined) {
-			this._node.meta.examples = [...meta.examples];
+			this.node.meta.examples = [...meta.examples];
 		}
 		if (meta.sections !== undefined) {
-			this._node.meta.sections = validateCommandSections(name, meta.sections);
+			this.node.meta.sections = validateCommandSections(name, meta.sections);
 		}
 		// Keys packages add through `CommandExtras` pass through, as `defineCommand()` passes them.
-		this._node.meta = {
-			...this._node.meta,
+		this.node.meta = {
+			...this.node.meta,
 			...Object.fromEntries(extraEntries(meta, CORE_COMMAND_KEYS)),
 		};
-		this._ancestorOwnedFlags = {};
+		this.lineage = {};
 	}
 
-	/** @internal — Clone this builder with a new node, preserving generics. */
-	_clone<Out = this>(nodeOverrides: Partial<CommandNode>): Out {
+	/** A builder of the same class and lineage whose node applies `nodeOverrides`. */
+	private clone(nodeOverrides: Partial<CommandNode>): this {
 		// SAFETY: the clone uses the same prototype and receives every instance field below.
 		const cloned = Object.create(Object.getPrototypeOf(this) as object) as this;
 		// A builder node is never mutated once its creating method returns, so the
 		// containers a method leaves unchanged are shared, not copied. A method that
 		// mutates the clone afterwards (registerFlag) must override those containers
 		// with fresh copies here so failures stay private to the clone.
-		cloned._node = { ...this._node, ...nodeOverrides };
-		cloned._ancestorOwnedFlags = this._ancestorOwnedFlags;
-		// SAFETY: every caller pairs this generic transition with the matching runtime node mutation.
-		// oxlint-disable-next-line quality/no-chained-type-assertions -- `this` and `Out` are unrelated type parameters.
-		return cloned as unknown as Out;
+		cloned.node = { ...this.node, ...nodeOverrides };
+		cloned.lineage = this.lineage;
+		return cloned;
 	}
 
 	/**
@@ -1814,10 +1746,10 @@ export class Crust<
 		flags: F & FlagRecordErrors<F>,
 	): AfterFlags<State, DefinedFlags<F>>;
 
-	flags(record: FlagsInput): AnyCommandDefinitionBuilder {
-		const cloned = this._clone(cloneFlagRegistry(this._node));
+	flags(record: FlagsInput): AnyBuilder {
+		const cloned = this.clone(cloneFlagRegistry(this.node));
 		for (const [name, def] of flagRecordEntries(record)) {
-			registerFlag(cloned._node, name, def, "local");
+			registerFlag(cloned.node, name, def, "local");
 		}
 		return cloned;
 	}
@@ -1838,9 +1770,9 @@ export class Crust<
 		...defs: NewA & AppendArgsErrors<State["args"], NewA>
 	): AfterArgs<State, NewA>;
 
-	args<const NewA extends ArgsDef>(...defs: NewA): AnyCommandDefinitionBuilder {
-		const combined = [...this._node.args, ...defs.map(normalizeArg)];
-		return this._clone<AfterArgs<this["_state"], NewA>>({ args: combined });
+	args(...defs: ArgsDef): AnyBuilder {
+		const combined = [...this.node.args, ...defs.map(normalizeArg)];
+		return this.clone({ args: combined });
 	}
 
 	/**
@@ -1862,9 +1794,7 @@ export class Crust<
 					})
 	): AfterUse<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Us, Meta>;
 
-	use<const Us extends readonly [UseSource, ...Array<UseSource>]>(
-		...sources: Us
-	): AfterUse<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Us, Meta> {
+	use(...sources: ReadonlyArray<UseSource>): AnyBuilder {
 		const demands: Array<AnyContextInstance | AnyContextFactory> = [];
 		const extensions: Array<string> = [];
 		for (const source of sources) {
@@ -1876,7 +1806,7 @@ export class Crust<
 			// its providers tag on this node when the app materializes the command (none otherwise).
 			if (typeof source === "function") {
 				extensions.push(source.id);
-				for (const { instance, extension } of this._node.contexts) {
+				for (const { instance, extension } of this.node.contexts) {
 					if (extension === source.id) {
 						demands.push(instance);
 					}
@@ -1892,12 +1822,12 @@ export class Crust<
 			extensions.push(id);
 			demands.push(...provide);
 		}
-		const cloned = this._clone<AfterUse<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Us, Meta>>({
-			...cloneFlagRegistry(this._node),
-			demands: [...this._node.demands, ...demands],
-			usedExtensions: [...this._node.usedExtensions, ...extensions],
+		const cloned = this.clone({
+			...cloneFlagRegistry(this.node),
+			demands: [...this.node.demands, ...demands],
+			usedExtensions: [...this.node.usedExtensions, ...extensions],
 		});
-		installContextFlags(cloned._node, demandedFactories(demands));
+		installContextFlags(cloned.node, demandedFactories(demands));
 		return cloned;
 	}
 
@@ -1928,15 +1858,13 @@ export class Crust<
 			>
 	): AfterProvide<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Cs, Meta, Caps>;
 
-	provide<const Cs extends ReadonlyArray<AnyContextInstance>>(
-		...inputs: Cs
-	): AfterProvide<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Cs, Meta, Caps> {
+	provide(...inputs: ReadonlyArray<AnyContextInstance>): AnyBuilder {
 		const instances = inputs.map(definingOf);
 		validateContextAvailability(
 			[
 				// Applied only at preparation, but already available to this node.
-				...this._node.extensions.flatMap((extension) => extension.provide),
-				...this._node.contexts.map(({ instance }) => instance),
+				...this.node.extensions.flatMap((extension) => extension.provide),
+				...this.node.contexts.map(({ instance }) => instance),
 				...instances,
 			],
 			instances,
@@ -1945,16 +1873,14 @@ export class Crust<
 		// Positional by design: providers reach only this node and children added
 		// afterwards (flag scoping; see definition.test.ts). Extension `.provide()`
 		// differ deliberately: they are application-wide, applied to every command at preparation.
-		const cloned = this._clone<
-			AfterProvide<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Cs, Meta, Caps>
-		>({
-			...cloneFlagRegistry(this._node),
-			contexts: [...this._node.contexts, ...instances.map((instance) => ({ instance }))],
-			providedContexts: [...this._node.providedContexts, ...instances],
+		const cloned = this.clone({
+			...cloneFlagRegistry(this.node),
+			contexts: [...this.node.contexts, ...instances.map((instance) => ({ instance }))],
+			providedContexts: [...this.node.providedContexts, ...instances],
 		});
 		const declared = declaredContextNames([
-			...this._node.inheritedDemands,
-			...demandedFactories(this._node.demands),
+			...this.node.inheritedDemands,
+			...demandedFactories(this.node.demands),
 		]);
 		// Shared with this builder: copied once, on the first change.
 		let flagContexts: Map<string, ReadonlyArray<string>> | undefined;
@@ -1966,16 +1892,16 @@ export class Crust<
 				continue;
 			}
 			for (const [name, def] of flags) {
-				registerFlag(cloned._node, name, def, "owned", `Context "${instance.name}"`);
+				registerFlag(cloned.node, name, def, "owned", `Context "${instance.name}"`);
 			}
-			flagContexts ??= new Map(this._node.flagContexts);
+			flagContexts ??= new Map(this.node.flagContexts);
 			flagContexts.set(instance.name, [
 				...(flagContexts.get(instance.name) ?? []),
 				...flags.map(([name]) => name),
 			]);
 		}
 		if (flagContexts) {
-			cloned._node.flagContexts = flagContexts;
+			cloned.node.flagContexts = flagContexts;
 		}
 
 		return cloned;
@@ -2006,10 +1932,10 @@ export class Crust<
 	 */
 	output<S extends StandardSchema>(
 		schema: S & OutputResultBrand<ActionReturnOf<Facts>, S>,
-	): AfterOutput<Flags, A, Ctx, Tree, CtxFlags, Facts, S, Meta, Caps> {
-		return this._clone<AfterOutput<Flags, A, Ctx, Tree, CtxFlags, Facts, S, Meta, Caps>>({
-			outputSchema: schema,
-		});
+	): AfterOutput<Flags, A, Ctx, Tree, CtxFlags, Facts, S, Meta, Caps>;
+
+	output(schema: StandardSchema): AnyBuilder {
+		return this.clone({ outputSchema: schema });
 	}
 
 	/**
@@ -2037,11 +1963,11 @@ export class Crust<
 	// the union of every branch's Contexts, which a single inferred `State` cannot express.
 	action<R extends ActionReturn<Facts>>(
 		action: (ctx: NoInfer<CrustCommandContext<A, Flags, Ctx>>) => R,
-	): AfterAction<Flags, A, Ctx, Tree, CtxFlags, Facts, R, Meta, Caps> {
+	): AfterAction<Flags, A, Ctx, Tree, CtxFlags, Facts, R, Meta, Caps>;
+
+	action(action: (ctx: CrustCommandContext<A, Flags, Ctx>) => unknown): AnyBuilder {
 		// SAFETY: dispatch reconstructs this node's context from its own validated definitions.
-		return this._clone<AfterAction<Flags, A, Ctx, Tree, CtxFlags, Facts, R, Meta, Caps>>({
-			run: action as CommandAction,
-		});
+		return this.clone({ run: action as CommandAction });
 	}
 
 	/**
@@ -2107,23 +2033,21 @@ export class Crust<
 		}
 	): AfterExtend<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Es, Meta, Caps>;
 
-	extend<const Es extends ReadonlyArray<AnyExtension<DefinedRootMetaKeys<Meta>>>>(
-		...inputs: Es
-	): AfterExtend<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Es, Meta, Caps> {
+	extend(...inputs: ReadonlyArray<AnyExtension<DefinedRootMetaKeys<Meta>>>): AnyBuilder {
 		const extensions = inputs.map(definingOf);
 		// SAFETY: composition checked metadata compatibility; runtime storage erases hook requirements.
 		const activeExtensions = dedupeExtensions([
-			...this._node.extensions,
+			...this.node.extensions,
 			...extensions,
 		] as Array<ExtensionData>);
 		// Root `.provide()` only appends, so the Context count marks this call's position.
-		const extensionPositions = new Map(this._node.extensionPositions);
+		const extensionPositions = new Map(this.node.extensionPositions);
 		for (const extension of extensions) {
-			extensionPositions.set(extension.id, this._node.contexts.length);
+			extensionPositions.set(extension.id, this.node.contexts.length);
 		}
 		// Only recorded: preparation applies the final list (see buildExtensionTree), so a
 		// later same-id registration can still replace a conflicting earlier one.
-		return this._clone<AfterExtend<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Es, Meta, Caps>>({
+		return this.clone({
 			extensions: activeExtensions,
 			extensionPositions,
 		});
@@ -2149,10 +2073,8 @@ export class Crust<
 			DefinitionDescendantValuesBrand<Ds, State["facts"]["demands"]>
 	): AfterAdd<State, Ds>;
 
-	add<const Ds extends ReadonlyArray<AnyCommandDefinition>>(
-		...definitions: Ds
-	): AnyCommandDefinitionBuilder {
-		return this._addDefinitions<AfterAdd<this["_state"], Ds>>(definitions);
+	add(...definitions: ReadonlyArray<AnyCommandDefinition>): AnyBuilder {
+		return this.addDefinitions(definitions);
 	}
 
 	/**
@@ -2203,15 +2125,8 @@ export class Crust<
 		name: string,
 		configOrRecipe: CommandConfig | CommandRecipe,
 		maybeRecipe?: CommandRecipe,
-	): AnyCommandDefinitionBuilder {
-		// Materialization seeds the child node from this node's contexts and owned flags, which
-		// the inline overloads' recipe types restate.
-		const definition = createCommandDefinition(name, configOrRecipe, maybeRecipe);
-		const internal = Object.freeze({
-			...definition[commandDefinitionInternal],
-			inline: true as const,
-		});
-		return this._addDefinitions([{ ...definition, [commandDefinitionInternal]: internal }]);
+	): AnyBuilder {
+		return this.addDefinitions([inlineCommandDefinition(name, configOrRecipe, maybeRecipe)]);
 	}
 
 	/**
@@ -2237,9 +2152,9 @@ export class Crust<
 		block: (group: GroupBuilder<State>) => R,
 	): GroupResult<R["_state"]>;
 
-	// `any`: the public block takes a `GroupBuilder<State>`, which no erased handle type relates to,
-	// and this signature must accept every overload; the block is called with an ErasedGroupHandle.
-	group(title: string, block: (group: any) => object): AnyCommandDefinitionBuilder {
+	// The block is called with an ErasedGroupHandle.
+	// oxlint-disable-next-line typescript/no-explicit-any -- the overload's block takes a `GroupBuilder<State>`, which no erased handle type relates to, and an implementation signature must accept every overload's parameters.
+	group(title: string, block: (group: any) => object): AnyBuilder {
 		// SAFETY: a block must return the handle it received or one its calls returned. The types also
 		// admit a look-alike (a Proxy of a handle), which is no key here and fails at run time.
 		const { builder, group } = groupHandles.get(block(groupHandle(this, { title, commands: [] })))!;
@@ -2247,20 +2162,20 @@ export class Crust<
 		if (names.length === 0) {
 			return builder;
 		}
-		return builder._clone({ groups: Object.freeze([...(builder._node.groups ?? []), group]) });
+		return builder.clone({ groups: Object.freeze([...(builder.node.groups ?? []), group]) });
 	}
 
-	private _addDefinitions<Out>(definitions: ReadonlyArray<AnyCommandDefinition>): Out {
+	private addDefinitions(definitions: ReadonlyArray<AnyCommandDefinition>): this {
 		// Recipes run later, on first use (see ChildEntry), each against this builder as its
 		// parent, never an earlier sibling; builders are immutable, so capturing the node is safe.
-		const parent = this._node;
+		const parent = this.node;
 		let head = parent.addedChildren;
 		for (const definition of definitions) {
 			let childNode: CommandNode | undefined;
 			head = {
 				name: definition.name,
 				meta: { name: definition.name, ...definition[commandDefinitionInternal].meta },
-				resolve: () => (childNode ??= materializeCommandDefinition(definition, parent)),
+				resolve: () => (childNode ??= Crust.materialize(definition, parent)),
 				next: head,
 				definition,
 				parent,
@@ -2269,7 +2184,7 @@ export class Crust<
 		if (process.env.CRUST_INTERNAL_BUILD !== "1") {
 			checkSiblingNames(parent, head, definitions);
 		}
-		return this._clone<Out>({ addedChildren: head });
+		return this.clone({ addedChildren: head });
 	}
 
 	/**
@@ -2282,7 +2197,7 @@ export class Crust<
 	snapshot(this: { readonly _types: { readonly caps: "app" } }): Promise<CommandSnapshot>;
 
 	async snapshot(): Promise<CommandSnapshot> {
-		return snapshotCommand(prepareInvocation(this._node, materializeCommandDefinition).rootNode);
+		return snapshotCommand(prepareInvocation(this.node, Crust.materialize).rootNode);
 	}
 
 	/**
@@ -2348,7 +2263,7 @@ export class Crust<
 		path: ReadonlyArray<string>,
 		...args: ReadonlyArray<unknown>
 	): Promise<ShapeRunOutcome<CommandShape>> {
-		return await runAt(this._node, path, args);
+		return await Crust.runAt(this.node, path, args);
 	}
 
 	/**
@@ -2368,13 +2283,13 @@ export class Crust<
 	): CommandHandle<CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path>>;
 
 	at(path: ReadonlyArray<string>): CommandHandle<CommandShape> {
-		resolveTypedPath(prepareInvocation(this._node, materializeCommandDefinition).rootNode, path);
-		const node = this._node;
+		resolveTypedPath(prepareInvocation(this.node, Crust.materialize).rootNode, path);
+		const node = this.node;
 		const boundPath = Object.freeze([...path]);
 		return {
 			path: boundPath,
 			async run(...args: ReadonlyArray<unknown>): Promise<ShapeRunOutcome<CommandShape>> {
-				return await runAt(node, boundPath, args);
+				return await Crust.runAt(node, boundPath, args);
 			},
 		};
 	}
@@ -2408,6 +2323,82 @@ export class Crust<
 
 	async execute(options?: ExecuteOptions): Promise<number> {
 		// Terminal calls render failures and set process exit status instead of throwing.
-		return await executeInvocation(this._node, options, materializeCommandDefinition);
+		return await executeInvocation(this.node, options, Crust.materialize);
+	}
+
+	/** Build a definition's command node under `parent`, running its recipe on a fresh recipe builder. */
+	private static materialize(
+		this: void,
+		definition: AnyCommandDefinition,
+		parent: CommandNode,
+		extensionId?: string,
+	): CommandNode {
+		const internal = definition[commandDefinitionInternal];
+		const name = definition.name;
+
+		const child = new Crust<
+			NoKeys,
+			[],
+			NoKeys,
+			NoKeys,
+			NoKeys,
+			BuilderFacts,
+			void,
+			NoKeys,
+			string,
+			"recipe"
+		>(name);
+		// A reusable definition parses only the flags of the Contexts it declares with `.use()`.
+		if (internal.inline) {
+			for (const [flagName, def] of Object.entries(parent.ownedFlags)) {
+				registerFlag(child.node, flagName, def, "owned");
+			}
+			child.node.flagContexts = parent.flagContexts;
+			child.node.inheritedDemands = [
+				...parent.inheritedDemands,
+				...demandedFactories(parent.demands),
+			];
+		}
+		child.node.contexts = parent.contexts.map((context) => ({ ...context }));
+
+		const configured = internal.recipe(child);
+		if (process.env.CRUST_INTERNAL_BUILD !== "1" && configured.lineage !== child.lineage) {
+			const owner = extensionId
+				? `Extension "${extensionId}" command "${name}"`
+				: `Command "${name}"`;
+			throw new CrustError(
+				"DEFINITION",
+				`${owner} definition must return the same command builder it received`,
+				{
+					subject: extensionId ? "extension" : "command",
+					name: extensionId ?? name,
+					reason: "foreign-command-builder",
+				},
+			);
+		}
+
+		const childNode = cloneCommandNode(configured.node);
+
+		validateContextAvailability(
+			childNode.contexts.map(({ instance }) => instance),
+			childNode.demands,
+		);
+
+		childNode.meta = { name, ...internal.meta };
+		return childNode;
+	}
+
+	/** Shared runtime body of `Crust.run` and `CommandHandle.run`. */
+	private static async runAt(
+		node: CommandNode,
+		path: ReadonlyArray<string>,
+		args: ReadonlyArray<unknown>,
+	): Promise<ShapeRunOutcome<CommandShape>> {
+		// SAFETY: the public overloads constrain structured input to this runtime value union.
+		const input = (args[0] ?? {}) as RunInputPayload;
+		// SAFETY: the public overloads constrain the second argument to invocation options.
+		const options = args[1] as InvocationOptions | undefined;
+		// Programmatic calls capture failures and never change process status.
+		return await runInvocation(node, { path, input }, options, Crust.materialize);
 	}
 }
