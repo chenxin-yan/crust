@@ -184,9 +184,14 @@ async function readCapped(response: Response): Promise<string> {
 				void reader.cancel().catch(() => {});
 				throw new ResponseTooLargeError();
 			}
-			// The copy is charged by its own length for the same reason.
+			// The copy is charged by its own length for the same reason, and checked again: a chunk
+			// over shared memory that can grow may be longer by the time it is copied.
 			const bytes = new Uint8Array(value);
 			total += bytes.byteLength;
+			if (total > MAX_RESPONSE_BYTES) {
+				void reader.cancel().catch(() => {});
+				throw new ResponseTooLargeError();
+			}
 			chunks.push(bytes);
 		}
 	} finally {
