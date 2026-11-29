@@ -100,7 +100,7 @@ import { defineExtension } from "@crustjs/core";
 
 export const debug = defineExtension("acme:debug")
 	.flags({ debug: { type: "boolean", description: "Print errors with their stack and causes" } })
-	// [!code highlight:25]
+	// [!code highlight:26]
 	.onError((error, { flags, stderr }) => {
 		// A cancellation is not a bug: leave it to Crust.
 		if (flags.debug !== true || (error instanceof Error && error.name === "AbortError")) {
@@ -117,7 +117,8 @@ export const debug = defineExtension("acme:debug")
 							? current
 							: typeof current === "number" ||
 								  typeof current === "bigint" ||
-								  typeof current === "boolean"
+								  typeof current === "boolean" ||
+								  typeof current === "symbol"
 								? String(current)
 								: current === null
 									? "null"
