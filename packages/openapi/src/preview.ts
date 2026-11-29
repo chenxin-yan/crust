@@ -1,6 +1,6 @@
 // `api preview`: the request a generated command or a request path would send, without sending it.
 import { CrustError, defineCommand } from "@crustjs/core";
-import type { CommandDefinition, CommandShape } from "@crustjs/core";
+import type { CommandDefinition, CommandShape, NoKeys } from "@crustjs/core";
 import type { JsonValue } from "@crustjs/utils/json";
 import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
 
@@ -99,9 +99,9 @@ const previewSchema: StandardSchema<unknown, ApiPreview> & StandardJSONSchema = 
 export type PreviewShape = CommandShape<
 	readonly [typeof targetArg, typeof argvArg],
 	PreviewFlags,
-	{},
+	NoKeys,
 	ApiPreview,
-	{},
+	NoKeys,
 	undefined
 >;
 

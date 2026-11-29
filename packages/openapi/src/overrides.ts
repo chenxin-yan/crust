@@ -1,4 +1,4 @@
-import type { CommandExtras, ContextBag, ContextMap } from "@crustjs/core";
+import type { CommandExtras, ContextBag, ContextMap, NoKeys } from "@crustjs/core";
 
 import type { ApiRequest } from "./api-command.ts";
 import type { JsonSchema } from "./schema.ts";
@@ -12,7 +12,7 @@ import type { BodyNamesOf, ParamNamesOf } from "./typed-client.ts";
  * copied onto the command as given.
  */
 export interface OperationOverride<
-	Deps extends ContextMap = {},
+	Deps extends ContextMap = NoKeys,
 	Op = unknown,
 > extends CommandExtras {
 	/** Leaves the operation out. Default: the operation's `deprecated`. */
@@ -49,7 +49,7 @@ export interface OperationOverride<
 }
 
 /** An `.override()` entry: an {@link OperationOverride} and the method and path it was written for. */
-export type OverrideEntry<Deps extends ContextMap = {}, Op = unknown> = OperationOverride<
+export type OverrideEntry<Deps extends ContextMap = NoKeys, Op = unknown> = OperationOverride<
 	Deps,
 	Op
 > & {

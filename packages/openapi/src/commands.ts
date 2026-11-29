@@ -9,6 +9,7 @@ import type {
 	ContextBag,
 	ContextFactory,
 	FlagDef,
+	NoKeys,
 	UseSource,
 } from "@crustjs/core";
 import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
@@ -176,7 +177,7 @@ export function operationCommand(
 }
 
 function operationRecipe(
-	command: CommandDefinitionBuilder<{}, []>,
+	command: CommandDefinitionBuilder<NoKeys, []>,
 	plan: CommandPlan,
 	options: GenerateOptions,
 ) {

@@ -13,6 +13,7 @@ import type {
 	ExtensionContext,
 	FlagsDef,
 	MergeContext,
+	NoKeys,
 	UseSource,
 	UsedContexts,
 } from "@crustjs/core";
@@ -109,26 +110,26 @@ type FactoryContexts<F> = F extends AnyContextFactory ? UsedContexts<[F]> : neve
 
 // The Contexts of `Fs`: those of each factory a spread array may hold, as the client declares them all.
 type ClientDeps<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number]] extends [never]
-	? {}
+	? NoKeys
 	: UnionToIntersection<FactoryContexts<Fs[number]>> extends infer Deps extends ContextMap
 		? Deps
-		: {};
+		: NoKeys;
 
 type FactoryFlags<F> =
 	F extends ContextFactory<any, any, any, any, any, infer Flags> ? Flags : never;
 
 // The flags a command that uses the client parses: those each factory of `Fs` owns, transitively, a spread array's too.
 type ClientFlags<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number]] extends [never]
-	? {}
+	? NoKeys
 	: UnionToIntersection<FactoryFlags<Fs[number]>> extends infer Flags extends FlagsDef
 		? Flags
-		: {};
+		: NoKeys;
 
-type DefinitionDeps<D> = D extends CommandDefinition<any, any, any, infer Deps> ? Deps : {};
+type DefinitionDeps<D> = D extends CommandDefinition<any, any, any, infer Deps> ? Deps : NoKeys;
 
 // The Contexts each definition declares, intersected, those of each definition a spread array may hold too; `any` matches every definition, as in `Crust.add()`.
 type AddedDeps<Ds extends ReadonlyArray<unknown>> = [Ds[number]] extends [never]
-	? {}
+	? NoKeys
 	: UnionToIntersection<DefinitionDeps<Ds[number]>>;
 
 /**
@@ -139,7 +140,7 @@ export interface Api<
 	Operations = unknown,
 	Deps extends ContextMap = { api: ApiClient<Operations> },
 	// The Contexts of the `.add()`ed commands, which the generated commands do not `.use()`.
-	Added extends ContextMap = {},
+	Added extends ContextMap = NoKeys,
 	// The Context factories `.use()` so far: what `.auth()` reads.
 	AuthUse extends ReadonlyArray<AnyContextFactory> = [],
 	// Those the last `.auth()` reads: the client's dependencies.
@@ -152,15 +153,15 @@ export interface Api<
 			ContextInstance<
 				"api",
 				ApiClient<Operations, ClientDeps<ClientUse>>,
-				{},
+				NoKeys,
 				ClientDeps<ClientUse>,
 				ClientFlags<ClientUse>
 			>,
 		],
-		{},
+		NoKeys,
 		readonly [ApiCommandDefinition<Operations, ClientDeps<ClientUse>, ClientFlags<ClientUse>>],
 		never,
-		{}
+		NoKeys
 	>;
 	/**
 	 * The `api` Context: `.use(acme.client)` in a command, then `await ctx.api`. Each `.auth()` makes
@@ -171,7 +172,7 @@ export interface Api<
 		"api",
 		void,
 		ApiClient<Operations, ClientDeps<ClientUse>>,
-		{},
+		NoKeys,
 		ClientDeps<ClientUse>,
 		ClientFlags<ClientUse>
 	>;
