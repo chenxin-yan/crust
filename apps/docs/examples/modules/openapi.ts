@@ -143,12 +143,11 @@ export const readOnly = api.each((op) => ({ exclude: op.method !== "get" || unde
 export const grown = api.each(() => ({ exclude: true })).override({ getUser: { exclude: false } });
 //#endregion
 
-// What inspex registers from acme.openapi.jsonc, for this docs site, which runs no content mapper.
+// The part of what inspex registers from acme.openapi.jsonc that these examples use: its
+// `operations`. This docs site runs no content mapper, so it declares them by hand.
 declare module "@crustjs/openapi" {
 	interface Specs {
 		acme: {
-			paths: Record<string, never>;
-			components: Record<string, never>;
 			operations: {
 				getUser: {
 					parameters: { query?: never; header?: never; path: { id: string }; cookie?: never };
