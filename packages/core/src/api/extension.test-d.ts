@@ -6,6 +6,7 @@ import type { CommandSection } from "../types.ts";
 import { defineContext } from "./context.ts";
 import { defineExtension } from "./extension.ts";
 import type {
+	AnyExtensionFactory,
 	Extension,
 	ExtensionFactory,
 	InvocationOutcome,
@@ -541,4 +542,13 @@ function _onlyACertainRegistrationRetiresAnId() {
 	void new Crust("x").extend(old).extend(other, same).run([]);
 	// @ts-expect-error -- another id keeps q required
 	void new Crust("x").extend(old).extend(other).run([]);
+}
+
+// An erased Extension factory cannot be called: its arguments may be required.
+function _erasedExtensionFactoryIsNotCallable() {
+	const configured = defineExtension("needs-args").factory((extension, _url: string) => extension);
+	const erased: AnyExtensionFactory = configured;
+	// @ts-expect-error -- not even with no arguments
+	erased();
+	configured("https://example.com");
 }

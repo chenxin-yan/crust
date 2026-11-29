@@ -55,6 +55,11 @@ function _typecheckChecksDependencyGraphsAtEveryCompositionBoundary() {
 	const widened: AnyContextFactory = config;
 	// @ts-expect-error -- a widened factory's options are unknown, so it cannot be called
 	widened(undefined);
+	const needsOptions: AnyContextFactory = defineContext("needs").setup(
+		(_input, options: { url: string }) => options.url,
+	);
+	// @ts-expect-error -- not even with no arguments: its options may be required
+	needsOptions();
 	new Crust("cli").provide(widened.of({ url: "postgres://" }));
 
 	const invalidCompositions = () => {

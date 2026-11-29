@@ -654,8 +654,8 @@ interface AnyExtensionData<MetaKeys extends RootMetaKey> {
 	readonly _metaKeys?: MetaKeys;
 }
 
-/** @internal Broad Extension factory constraint; `never` arguments admit a factory of any arguments. */
-export type AnyExtensionFactory = ((...args: Array<never>) => AnyExtension) & {
+/** @internal Broad Extension factory constraint: a required `never` argument admits a factory of any arguments and makes an erased one uncallable. */
+export type AnyExtensionFactory = ((first: never, ...rest: Array<never>) => AnyExtension) & {
 	readonly id: string;
 };
 
