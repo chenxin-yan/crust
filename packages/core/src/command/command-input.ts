@@ -19,8 +19,8 @@ export interface CommandInputPropertySchema {
 	readonly format?: string;
 	readonly enum?: ReadonlyArray<JsonValue>;
 	readonly items?: CommandInputPropertySchema;
-	readonly default?: unknown;
-	readonly [keyword: string]: unknown;
+	readonly default?: JsonValue;
+	readonly [keyword: string]: JsonValue;
 }
 
 /** A {@link CommandInputPropertySchema} while it is being built. */
@@ -173,17 +173,19 @@ function propertySchema(
 	const value = valueSchema(def);
 	const schema: CommandInputPropertySchema =
 		schemaPropertySchema(def, list) ?? (list ? { type: "array", items: value } : value);
-	let defaultValue: unknown;
+	let defaultValue: JsonValue | undefined;
 	if (def.default !== undefined) {
 		try {
-			defaultValue = JSON.parse(
-				JSON.stringify(def.default, (_key, entry: unknown) => {
-					// JSON would publish a non-finite number as `null`, misstating the default.
-					if (entry === Infinity || entry === -Infinity || Number.isNaN(entry)) {
-						throw new TypeError("Non-finite number");
-					}
-					return entry;
-				}),
+			defaultValue = parseJsonValue(
+				JSON.parse(
+					JSON.stringify(def.default, (_key, entry: unknown) => {
+						// JSON would publish a non-finite number as `null`, misstating the default.
+						if (entry === Infinity || entry === -Infinity || Number.isNaN(entry)) {
+							throw new TypeError("Non-finite number");
+						}
+						return entry;
+					}),
+				),
 			);
 		} catch {
 			// Advisory metadata must not break discovery; run() still owns the actual default.

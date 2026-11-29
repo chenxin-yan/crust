@@ -1,3 +1,5 @@
+import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
+import type { JsonObject } from "@crustjs/utils/json";
 import { normalizeStandardIssues } from "@crustjs/utils/schema";
 import type { StandardJSONSchema, StandardSchema, ValidationIssue } from "@crustjs/utils/schema";
 
@@ -108,7 +110,7 @@ export async function applyOutputSchema(schema: StandardSchema, result: unknown)
 export function standardJsonSchema(
 	schema: StandardSchema,
 	direction: "input" | "output",
-): Record<string, unknown> | undefined {
+): JsonObject | undefined {
 	// Standard JSON Schema is optional on a Standard Schema; check before calling.
 	const props: Partial<StandardJSONSchema["~standard"]> = schema["~standard"];
 	const jsonSchema = props.jsonSchema;
@@ -117,10 +119,11 @@ export function standardJsonSchema(
 	}
 	try {
 		// oxlint-disable-next-line unicorn/prefer-structured-clone -- a JSON round trip drops what JSON Schema cannot hold, which `structuredClone` keeps.
-		return JSON.parse(JSON.stringify(jsonSchema[direction]({ target: "draft-2020-12" }))) as Record<
-			string,
-			unknown
-		>;
+		const roundTrip: unknown = JSON.parse(
+			JSON.stringify(jsonSchema[direction]({ target: "draft-2020-12" })),
+		);
+		const parsed = parseJsonValue(roundTrip);
+		return isJsonObject(parsed) ? parsed : undefined;
 	} catch {
 		return undefined;
 	}

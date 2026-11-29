@@ -1352,13 +1352,16 @@ function unboundInput(
 	);
 }
 
-function pickBound(bound: Record<string, ParsedArgValue>, names: Record<string, unknown>) {
+function pickBound(
+	bound: Record<string, ParsedArgValue>,
+	names: Readonly<Record<string, RunInputValue | undefined>>,
+) {
 	return Object.fromEntries(Object.keys(names).map((name) => [name, bound[name]]));
 }
 
 function reboundSources(
 	original: Readonly<Record<string, ValueSource>>,
-	names: Record<string, unknown>,
+	names: Readonly<Record<string, RunInputValue | undefined>>,
 	structuredSources: Readonly<Record<string, ValueSource>>,
 ): Readonly<Record<string, ValueSource>> {
 	return sourceRecord([
