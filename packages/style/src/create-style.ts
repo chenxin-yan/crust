@@ -100,7 +100,7 @@ function buildChainableStyleFactory(
 	// Chain methods live on one shared prototype instead of being defined on every
 	// chain function: the default instance builds ~40 chains at import, and
 	// per-function properties made importing @crustjs/style cost ~25M instructions.
-	const chainPrototype = Object.create(Function.prototype) as object;
+	const chainPrototype = { __proto__: Function.prototype };
 	for (const name of styleMethodNames) {
 		Object.defineProperty(chainPrototype, name, {
 			enumerable: true,
