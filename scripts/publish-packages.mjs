@@ -84,11 +84,12 @@ async function loadWorkspacePackages() {
 		{ cwd: ROOT_DIR },
 	)) {
 		const packageJson = await readJson(join(ROOT_DIR, file));
+		// Only `true` skips a package: any other `private` value fails the check below.
 		if (
 			typeof packageJson === "object" &&
 			packageJson !== null &&
 			"private" in packageJson &&
-			packageJson.private
+			packageJson.private === true
 		) {
 			continue;
 		}
