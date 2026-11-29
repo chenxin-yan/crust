@@ -76,19 +76,28 @@ export type StyleMethodName = keyof typeof modifierCodes | keyof typeof colorCod
 const styleMethodCodes = /* @__PURE__ */ Object.assign({}, modifierCodes, colorCodes);
 
 export const styleMethodNames: ReadonlyArray<StyleMethodName> = /* @__PURE__ */ Object.freeze(
-	// SAFETY: Object.keys returns exactly the own keys of the literal code tables.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript types `Object.keys` as `string[]`; `styleMethodCodes` is the two literal code tables of this module, whose keys are StyleMethodName.
 	/* @__PURE__ */ Object.keys(styleMethodCodes) as Array<StyleMethodName>,
 );
 
+/** An object with `valueOf(name)` under every style method name, in {@link styleMethodNames} order. */
+export function styleMethodRecord<V>(
+	valueOf: (name: StyleMethodName) => V,
+): Record<StyleMethodName, V> {
+	const record: Partial<Record<StyleMethodName, V>> = {};
+	for (const name of styleMethodNames) {
+		record[name] = valueOf(name);
+	}
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot follow that the loop over `styleMethodNames`, which lists every StyleMethodName, fills every key.
+	return record as Record<StyleMethodName, V>;
+}
+
 export const styleMethodPairs: Readonly<Record<StyleMethodName, AnsiPair>> =
 	/* @__PURE__ */ Object.freeze(
-		// SAFETY: the entries map every registered style method name to its pair.
-		/* @__PURE__ */ Object.fromEntries(
-			/* @__PURE__ */ styleMethodNames.map((name) => {
-				const [open, close] = styleMethodCodes[name];
-				return [name, { open: `\u001b[${open}m`, close: `\u001b[${close}m` }];
-			}),
-		) as Record<StyleMethodName, AnsiPair>,
+		/* @__PURE__ */ styleMethodRecord((name) => {
+			const [open, close] = styleMethodCodes[name];
+			return { open: `\u001b[${open}m`, close: `\u001b[${close}m` };
+		}),
 	);
 
 export function isModifierName(name: StyleMethodName): boolean {
