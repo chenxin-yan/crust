@@ -870,9 +870,9 @@ function resolveArgvInput(root: CommandNode, argv: ReadonlyArray<string>): Resol
 /** Resolve a typed path, rejecting any element the router cannot consume as a command. */
 export function resolveTypedPath(root: CommandNode, path: ReadonlyArray<string>): CommandRoute {
 	const route = resolveCommand(root, path);
-	const [unconsumed] = route.argv;
-	if (unconsumed !== undefined) {
-		// An unconsumed path element would otherwise silently run the nearest resolved ancestor.
+	// An unconsumed path element, a hole included, would otherwise silently run the nearest
+	// resolved ancestor: the first one is the command not found.
+	for (const unconsumed of route.argv) {
 		throw commandNotFound(route.command, unconsumed, route.commandPath);
 	}
 	return route;
