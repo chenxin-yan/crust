@@ -69,4 +69,20 @@ describe("requestJson", () => {
 			expect(unsentRequests.has(error as NetworkError)).toBe(false);
 		},
 	);
+
+	it("refuses a custom fetch's body stream of anything but bytes, before reading it all", async () => {
+		const endless = new ReadableStream({
+			pull(controller) {
+				controller.enqueue("x");
+			},
+		});
+		await expect(
+			requestJson(
+				async () => new Response(endless),
+				"https://as.example/token",
+				{ method: "GET" },
+				{},
+			),
+		).rejects.toBeInstanceOf(NetworkError);
+	});
 });
