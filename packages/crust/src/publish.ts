@@ -451,12 +451,15 @@ function viewRegistryArgs(
 	return args;
 }
 
-/** A JSON field as message or flag text: a string as itself, any other value as its JSON. */
+/**
+ * A JSON field as text: a string as itself, an object or array as its JSON, and any other
+ * value through `String()`, so a number `JSON.parse` overflowed to `Infinity` reads as one.
+ */
 function jsonText(value: JsonValue | undefined): string {
-	if (value === undefined) {
-		return "undefined";
+	if (typeof value === "string") {
+		return value;
 	}
-	return typeof value === "string" ? value : JSON.stringify(value);
+	return typeof value === "object" && value !== null ? JSON.stringify(value) : String(value);
 }
 
 function parseJson(text: string): JsonValue | undefined {
