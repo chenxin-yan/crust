@@ -3,8 +3,7 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import { bold, cyan, dim, green, padEnd, stringWidth, yellow } from "@crustjs/style";
-import { isJsonObject } from "@crustjs/utils/json";
-import type { JsonValue } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { packageManagerFromUserAgent } from "@crustjs/utils/package-manager";
 
 import type {
@@ -120,7 +119,7 @@ export async function fetchLatestVersion(
 			return null;
 		}
 
-		const data = JSON.parse(await response.text()) as JsonValue;
+		const data = parseJsonText(await response.text());
 		const tags = isJsonObject(data) ? data["dist-tags"] : undefined;
 		const latest = tags !== undefined && isJsonObject(tags) ? tags.latest : undefined;
 		return typeof latest === "string" && latest.length > 0 ? latest : null;
