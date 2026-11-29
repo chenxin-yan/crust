@@ -98,13 +98,7 @@ const anyJson: StandardSchema<unknown, JsonValue | undefined> = {
 	"~standard": {
 		version: 1,
 		vendor: "crustjs-auth",
-		validate: (value) => {
-			try {
-				return { value: value === undefined ? undefined : parseJsonValue(value) };
-			} catch {
-				return { issues: [{ message: "Not JSON data" }] };
-			}
-		},
+		validate: (value) => ({ value: value as JsonValue | undefined }),
 	},
 };
 
