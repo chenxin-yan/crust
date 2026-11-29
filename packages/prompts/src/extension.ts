@@ -28,6 +28,8 @@ declare module "@crustjs/core" {
 	}
 }
 
+const missing = (source: string | undefined) => source === undefined || source === "default";
+
 /**
  * Asks for `def`'s value and binds the answer: yes/no for a boolean, a list for `choices`
  * (several picks for a list value), otherwise text, converted as the same word on the command
@@ -114,7 +116,6 @@ export const prompts: ExtensionFactory = /* @__PURE__ */ defineExtension("crust:
 			if (!ctx.stderr.isTTY || !canPrompt()) {
 				return;
 			}
-			const missing = (source: string | undefined) => source === undefined || source === "default";
 			let gap = false;
 			for (const arg of ctx.command.args) {
 				// A positional argument cannot follow an omitted one, so asking for it could never
