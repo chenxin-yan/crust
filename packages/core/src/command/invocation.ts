@@ -965,7 +965,7 @@ function selectHandler(
 
 /** One invocation's action events: the caller's live callback, and every event once a generator action starts. */
 interface ActionEventStream {
-	readonly onEvent?: ((event: unknown) => unknown) | undefined;
+	readonly onEvent?: ExecuteOptions["onEvent"];
 	events?: Array<unknown>;
 }
 
