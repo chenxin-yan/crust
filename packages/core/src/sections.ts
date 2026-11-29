@@ -77,10 +77,6 @@ function invalidSections({ subject, name }: SectionOwner): CrustError {
 	);
 }
 
-function consumerId(consumer: SectionConsumer): string {
-	return typeof consumer === "string" ? consumer : consumer.id;
-}
-
 export function normalizeSection(
 	section: CommandSectionInput,
 	owner: SectionOwner,
@@ -92,16 +88,18 @@ export function normalizeSection(
 	) {
 		throw invalidSections(owner);
 	}
-	const audience = ([first, ...rest]: readonly [
-		SectionConsumer,
-		...Array<SectionConsumer>,
-	]): readonly [string, ...Array<string>] => {
-		const ids: readonly [string, ...Array<string>] = [consumerId(first), ...rest.map(consumerId)];
+	const audience = (
+		consumers: ReadonlyArray<SectionConsumer>,
+	): readonly [string, ...Array<string>] => {
+		const ids = consumers.map((consumer) =>
+			typeof consumer === "string" ? consumer : consumer.id,
+		);
 		// An Extension's id is non-empty and trimmed, so any other id here matches no consumer.
 		if (process.env.CRUST_INTERNAL_BUILD !== "1" && ids.some((id) => !id || id !== id.trim())) {
 			throw invalidSections(owner);
 		}
-		return Object.freeze(ids);
+		// SAFETY: the types require a nonempty audience; an empty one from untyped input is kept as given.
+		return Object.freeze(ids) as readonly [string, ...Array<string>];
 	};
 	return Object.freeze({
 		title,
