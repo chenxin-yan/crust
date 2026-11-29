@@ -42,7 +42,7 @@ export const Route = createFileRoute("/")({
 		try {
 			return { npmVersions: await getNpmVersions() };
 		} catch (error) {
-			// oxlint-disable-next-line eslint/no-console -- a server-side loader has only the server log to report to.
+			// oxlint-disable-next-line eslint/no-console -- Version lookup failure is non-fatal; log its cause here because the landing page intentionally renders without version badges.
 			console.error("[docs] Failed to load npm versions", error);
 			return { npmVersions: {} };
 		}
