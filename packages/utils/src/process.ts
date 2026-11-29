@@ -273,14 +273,19 @@ export async function runProcess(
 	options.signal?.addEventListener("abort", onAbort, { once: true });
 
 	const { text } = process.getBuiltinModule("node:stream/consumers");
-	const { once } = process.getBuiltinModule("node:events");
 	try {
-		const [stdout, stderr, [exitCode]] = await Promise.race([
+		const [stdout, stderr, exitCode] = await Promise.race([
 			Promise.all([
 				// A stream exists exactly when its stdio slot is "pipe", which `collect` and `collectStdout` chose.
 				proc.stdout ? text(proc.stdout) : "",
 				proc.stderr ? text(proc.stderr) : "",
-				once(proc, "close") as Promise<[exitCode: number | null]>,
+				new Promise<number | null>((resolve, reject) => {
+					proc.once("error", reject);
+					proc.once("close", (code) => {
+						proc.off("error", reject);
+						resolve(code);
+					});
+				}),
 			]),
 			stopped,
 		]);

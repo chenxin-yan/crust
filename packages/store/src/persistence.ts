@@ -5,6 +5,7 @@
 import type { FileHandle } from "node:fs/promises";
 
 import { isErrnoException } from "@crustjs/utils/error";
+import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 
 import { CrustStoreError } from "./errors.ts";
@@ -507,12 +508,10 @@ async function readLockPid(lockPath: string): Promise<number | undefined> {
 		if (!(await fs.lstat(lockPath)).isFile()) {
 			return undefined;
 		}
-		const owner = JSON.parse(await fs.readFile(lockPath, "utf8")) as {
-			pid?: unknown;
-			host?: unknown;
-		} | null;
+		const owner = parseJsonValue(JSON.parse(await fs.readFile(lockPath, "utf8")));
 		// A pid only identifies a process on the host that wrote it.
-		return owner?.host === process.getBuiltinModule("node:os").hostname() &&
+		return isJsonObject(owner) &&
+			owner.host === process.getBuiltinModule("node:os").hostname() &&
 			typeof owner.pid === "number"
 			? owner.pid
 			: undefined;
