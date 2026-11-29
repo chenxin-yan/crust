@@ -534,8 +534,8 @@ export function lazyChildRecord(
 export function commandPathOf(
 	root: CommandNode,
 	definition: AnyCommandDefinition,
-): ReadonlyArray<string> | undefined {
-	let level: Array<{ node: CommandNode; path: ReadonlyArray<string> }> = [
+): readonly [string, ...Array<string>] | undefined {
+	let level: Array<{ node: CommandNode; path: readonly [string, ...Array<string>] }> = [
 		{ node: root, path: [root.meta.name] },
 	];
 	while (level.length > 0) {

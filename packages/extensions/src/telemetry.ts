@@ -253,7 +253,7 @@ const telemetryFactory: ExtensionFactory<
 			const { sending } = await decide(options, async () => {
 				// Loaded only when neither variable decides, keeping it out of every CLI's startup.
 				const { readSavedSetting, settingFile } = await import("./telemetry-setting.ts");
-				return readSavedSetting(settingFile(ctx.commandPath[0]!));
+				return readSavedSetting(settingFile(ctx.commandPath[0]));
 			});
 			if (!sending) {
 				return;

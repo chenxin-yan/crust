@@ -1056,6 +1056,7 @@ async function dispatch(
 	);
 
 	const snapshots = lazySnapshots(prepared, resolvedNode, route.commandPath);
+	const commandPath: readonly [string, ...Array<string>] = Object.freeze([...route.commandPath]);
 	// Setups register cleanup only while they run; one shared object keeps per-invocation
 	// identity (e.g. WeakMap keys) from setup through onError.
 	let settingUp = false;
@@ -1067,7 +1068,7 @@ async function dispatch(
 		get command() {
 			return snapshots.command;
 		},
-		commandPath: Object.freeze([...route.commandPath]),
+		commandPath,
 		commandPathOf: (definition: AnyCommandDefinition) => commandPathOf(rootNode, definition),
 		parseCommandArgv: (path: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
 			parseCommandArgv(rootNode, path, commandArgv),
@@ -1440,6 +1441,9 @@ async function renderFailure(
 			route?.command ?? prepared.rootNode,
 			route?.commandPath ?? [prepared.rootNode.meta.name],
 		);
+		const commandPath: readonly [string, ...Array<string>] = Object.freeze(
+			route ? [...route.commandPath] : [prepared.rootNode.meta.name],
+		);
 		context = Object.freeze({
 			argv: [...argv],
 			get rootCommand() {
@@ -1448,7 +1452,7 @@ async function renderFailure(
 			get command() {
 				return snapshots.command;
 			},
-			commandPath: Object.freeze(route ? [...route.commandPath] : [prepared.rootNode.meta.name]),
+			commandPath,
 			commandPathOf: (definition: AnyCommandDefinition) =>
 				commandPathOf(prepared.rootNode, definition),
 			parseCommandArgv: (path, commandArgv) =>

@@ -662,7 +662,7 @@ function apiExtension(
 					return;
 				}
 				const parsed = await ctx.parseCommandArgv(
-					[root!, ...target],
+					[root, ...target],
 					isStringArray(argv) ? argv : [],
 				);
 				// The target's snapshot: walking the root's builds only the commands on its path.

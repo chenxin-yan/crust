@@ -411,6 +411,21 @@ function _parseCommandArgv() {
 	});
 }
 
+// A command path always starts with the root's name.
+function _commandPathsAreNonEmpty() {
+	defineExtension("test:paths").preRun(async (ctx) => {
+		const _root: string = ctx.commandPath[0];
+		const parsed = await ctx.parseCommandArgv(["app"], []);
+		const _parsed: string = parsed.path[0];
+		const found = ctx.commandPathOf(defineCommand("db", (c) => c));
+		if (found !== undefined) {
+			const _found: string = found[0];
+		}
+		// @ts-expect-error An empty list is not a command path.
+		const _empty: typeof ctx.commandPath = [];
+	});
+}
+
 // Hook flags: the owned flags and those of the used Contexts, each possibly undefined; no others.
 function _hookFlagsAreTheOwnedAndUsedContextFlags() {
 	const settings = defineContext("settings")
