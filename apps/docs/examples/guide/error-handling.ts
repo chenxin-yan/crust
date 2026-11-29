@@ -62,7 +62,7 @@ async function loadConfig(path: string) {
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
 			throw error;
 		}
-		// [!code highlight]
+		// [!code highlight:3]
 		throw new ConfigNotFoundError(`No ${path} found. Run \`app init\` to create one.`, {
 			cause: error,
 		});
@@ -86,7 +86,7 @@ export const search = new Crust("search")
 		for (const line of matches) {
 			stdout(line);
 		}
-		// [!code highlight]
+		// [!code highlight:3]
 		if (matches.length === 0) {
 			exitCode(1);
 		}
@@ -98,7 +98,7 @@ import { defineExtension } from "@crustjs/core";
 
 export const debug = defineExtension("acme:debug")
 	.flags({ debug: { type: "boolean", description: "Print errors with their stack and causes" } })
-	// [!code highlight:13]
+	// [!code highlight:15]
 	.onError((error, { flags, stderr }) => {
 		// A cancellation is not a bug: leave it to Crust.
 		if (flags.debug !== true || (error instanceof Error && error.name === "AbortError")) {
@@ -140,9 +140,10 @@ const quiet = defineContext("quiet")
 
 const publish = defineCommand("publish", (command) =>
 	command.use(quiet).action(async ({ ctx, stdout }) => {
+		// [!code highlight:3]
 		if (!(await ctx.quiet)) {
 			stdout("Uploading 3 files...");
-		} // [!code highlight]
+		}
 		stdout("Published v1.2.0");
 	}),
 );

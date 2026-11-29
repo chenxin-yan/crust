@@ -4,9 +4,10 @@ import { help } from "@crustjs/extensions";
 const signedIn = false;
 
 const requireLogin = defineExtension("acme:require-login").preRun(({ command }) => {
+	// [!code highlight:3]
 	if (command.extension === help.id) {
 		return;
-	} // [!code highlight]
+	}
 	if (!signedIn) {
 		throw new Error("Not signed in");
 	}

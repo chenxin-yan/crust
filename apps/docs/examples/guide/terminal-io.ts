@@ -6,7 +6,7 @@ export const list = new Crust("ls")
 	.flags({ null: { type: "boolean", short: "0" } })
 	.action(({ flags, stdout }) => {
 		const names = ["a.txt", "b.txt"];
-		// [!code highlight]
+		// [!code highlight:2]
 		if (flags.null) {
 			stdout.write(names.map((name) => `${name}\0`).join(""));
 		} else {
@@ -48,7 +48,7 @@ export const lines = new Crust("wc")
 		if (args.file !== undefined && args.file !== "-") {
 			text = await readFile(args.file, "utf8");
 		} else {
-			// [!code highlight:2]
+			// [!code highlight:4]
 			if (stdin.isTTY) {
 				throw new CrustError("VALIDATION", "Pass a file, or pipe text to stdin.");
 			}
