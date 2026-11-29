@@ -280,11 +280,17 @@ export async function runProcess(
 				proc.stdout ? text(proc.stdout) : "",
 				proc.stderr ? text(proc.stderr) : "",
 				new Promise<number | null>((resolve, reject) => {
-					proc.once("error", reject);
-					proc.once("close", (code) => {
-						proc.off("error", reject);
+					// Each handler removes the other, as events.once did.
+					const onError = (error: Error) => {
+						proc.off("close", onClose);
+						reject(error);
+					};
+					const onClose = (code: number | null) => {
+						proc.off("error", onError);
 						resolve(code);
-					});
+					};
+					proc.once("error", onError);
+					proc.once("close", onClose);
 				}),
 			]),
 			stopped,
