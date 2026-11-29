@@ -437,7 +437,7 @@ const skillFactory: ExtensionFactory<
 				.build((context) => buildSkills(options, context));
 });
 
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot check one implementation against an overloaded call interface; the runtime command name is `options.command ?? "skills"`, which each overload's name restates, and only the default name carries the `skill` alias.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.command ?? "skills"` and gives it the `skill` alias exactly when that name is `skills`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
 const skillsExtension = skillFactory as SkillExtension;
 // Exported under its public name without a module binding, which local `skills` lists would shadow.
 export { skillsExtension as skills };
