@@ -300,7 +300,7 @@ export function parseRecord(value: JsonValue | undefined): StoredRecord | undefi
 /** The explicit serializer of a record: only known fields, never a live object. */
 export function serializeRecord(record: StoredRecord): JsonObject {
 	const { identity, epoch } = record;
-	const persisted: Record<string, JsonValue> = { epoch };
+	const persisted: JsonObject = { epoch };
 	if (identity) {
 		persisted.identity = { ...identity, apiOrigins: [...identity.apiOrigins] };
 	}
@@ -346,14 +346,17 @@ export function accepts(document: CredentialsDocument, writeKey: WriteKey): bool
 	return document.keyId === undefined || document.keyId === writeKey.fileKey.keyId;
 }
 
+/** A document that records a write's key, and how many logins recording it logged out. */
+export interface FileKeyChange {
+	document: CredentialsDocument;
+	discarded: number;
+}
+
 /**
  * `document` recording `writeKey`'s key. A login replacing the file's key logs out every record
  * encrypted under the old one, in every profile, and counts them as `discarded`.
  */
-export function withFileKey(
-	document: CredentialsDocument,
-	writeKey: WriteKey,
-): { document: CredentialsDocument; discarded: number } {
+export function withFileKey(document: CredentialsDocument, writeKey: WriteKey): FileKeyChange {
 	if (writeKey.kind === "plaintext") {
 		return { document, discarded: 0 };
 	}

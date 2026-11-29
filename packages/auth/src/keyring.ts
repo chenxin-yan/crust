@@ -247,11 +247,13 @@ function socketAnswers(path: string, timeoutMs: number): Promise<boolean> {
 	});
 }
 
-/** How this package reaches the OS keyring. Tests replace `load` and shorten `deadlineMs`. */
-export const keyrings: {
+export interface Keyrings {
 	load: () => Promise<KeyringBackend | undefined>;
 	deadlineMs: number;
-} = { load, deadlineMs: 5000 };
+}
+
+/** How this package reaches the OS keyring. Tests replace `load` and shorten `deadlineMs`. */
+export const keyrings: Keyrings = { load, deadlineMs: 5000 };
 
 /** A validated file key, and the backend that holds it. */
 export interface FileKey {

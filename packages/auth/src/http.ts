@@ -22,12 +22,18 @@ export const REVOCATION_TIMEOUT_MS = 10_000;
 /** The `fetch` the library calls; injectable for tests and custom transports. */
 export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
+/** A signal linked by {@link linkSignal}; `clear()` stops its timer and unlinks it. */
+export interface LinkedSignal {
+	signal: AbortSignal;
+	clear(): void;
+}
+
 /** A signal that aborts with {@link AbortError} on `signal`, or with `onTimeout()` after `ms`. */
 export function linkSignal(
 	signal: AbortSignal | undefined,
 	ms: number,
 	onTimeout: () => Error = () => new TimeoutError(),
-): { signal: AbortSignal; clear(): void } {
+): LinkedSignal {
 	const controller = new AbortController();
 	// setTimeout, not AbortSignal.timeout(), so fake timers drive it in tests.
 	const timer = setTimeout(() => controller.abort(onTimeout()), ms);

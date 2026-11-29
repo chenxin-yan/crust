@@ -9,10 +9,13 @@ import type { AuthServer, TokenClient, TokenSet } from "./types.ts";
 const MAX_EXPIRES_IN_SECONDS = 10 * 365 * 24 * 60 * 60;
 const INSPECT = Symbol.for("nodejs.util.inspect.custom");
 
+/** What `toJSON()` and `util.inspect()` show of a {@link redacted} object. */
+type RedactedView<T> = { [K in keyof T]: T[K] | "[Redacted]" };
+
 /** A frozen copy of `fields` whose `toJSON()` and `util.inspect()` hide the `secrets`. */
 export function redacted<T extends object>(fields: T, secrets: ReadonlyArray<keyof T>): T {
 	const view = () => {
-		const copy: { [K in keyof T]: T[K] | "[Redacted]" } = { ...fields };
+		const copy: RedactedView<T> = { ...fields };
 		for (const key of secrets) {
 			if (copy[key] !== undefined) {
 				copy[key] = "[Redacted]";
@@ -70,14 +73,16 @@ export function parseTokenResponse(response: JsonResponse, requestStart: number)
 
 const encode = (value: string) => new URLSearchParams({ v: value }).toString().slice(2);
 
+/** The headers of a token-endpoint request's client authentication. */
+export interface ClientAuthHeaders {
+	authorization?: string;
+}
+
 /**
  * Adds client authentication to a token-endpoint request: `client_id` in
  * the body for a public client, or HTTP Basic with the form-urlencoded id and secret.
  */
-export function clientAuthentication(
-	server: AuthServer,
-	body: URLSearchParams,
-): Record<string, string> {
+export function clientAuthentication(server: AuthServer, body: URLSearchParams): ClientAuthHeaders {
 	const { clientSecret } = serverInternals(server);
 	if (clientSecret === undefined) {
 		body.set("client_id", server.clientId);
