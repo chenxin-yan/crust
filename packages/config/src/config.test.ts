@@ -478,20 +478,26 @@ describe("files", () => {
 		});
 	});
 
-	it("shows a format's PARSE failure on save as a malformed file, not with its message", async () => {
+	it.each([
+		["PARSE", {}, "Malformed config file: <path>"],
+		[
+			"VALIDATION",
+			{ details: { issues: [{ message: "too long" }] } },
+			"Cannot save <path>: too long",
+		],
+	])("shows a format's %s failure on save without its message", async (code, fields, shown) => {
 		const format = {
 			extension: "json",
 			parse: (text: string): unknown => JSON.parse(text),
 			// A format's own error may repeat the values it was given.
 			stringify: (values: Record<string, unknown>): string => {
-				throw Object.assign(new Error(`SECRET ${JSON.stringify(values)}`), { code: "PARSE" });
+				throw Object.assign(new Error(`SECRET ${JSON.stringify(values)}`), { code, ...fields });
 			},
 		};
 		const failure: unknown = await acme({ format })
 			.config.set({ pager: "less" })
 			.catch((error: unknown) => error);
-		expect(String(failure)).toBe(`CrustError: Malformed config file: ${userFile()}`);
-		expect(String(failure)).not.toContain("SECRET");
+		expect(String(failure)).toBe(`CrustError: ${shown.replace("<path>", userFile())}`);
 	});
 
 	it("names a file that does not hold an object", async () => {

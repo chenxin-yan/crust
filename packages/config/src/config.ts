@@ -332,17 +332,31 @@ const ANY_VALUE = {
 };
 
 /** A store's failure as the config file's: the store's own message names a "store file". */
-async function fileError(error: unknown, path: string, action: "read" | "save"): Promise<Error> {
-	// By its code, not its class: a format's own parse or stringify error may say PARSE too.
-	const { code }: { code?: unknown } = typeof error === "object" && error !== null ? error : {};
+function fileError(error: unknown, path: string, action: "read" | "save"): Error {
+	// By its code and shape, not its class: a format's own parse or stringify error may say
+	// PARSE or VALIDATION too.
+	const { code, details }: { code?: unknown; details?: unknown } =
+		typeof error === "object" && error !== null ? error : {};
 	if (code === "PARSE") {
 		// Not the parser's message: it may repeat the file's text.
 		return new CrustError("PARSE", `Malformed config file: ${path}`).withCause(error);
 	}
-	// Already loaded: only the store's read or save fails here.
-	const { CrustStoreError } = await import("@crustjs/store");
-	if (error instanceof CrustStoreError && error.is("VALIDATION")) {
-		const reasons = error.details.issues.map((issue) => issue.message).join("; ");
+	const issues: unknown =
+		typeof details === "object" && details !== null && "issues" in details
+			? details.issues
+			: undefined;
+	if (code === "VALIDATION" && Array.isArray(issues)) {
+		// The issues' messages, not the error's own: it may repeat the values being saved.
+		const reasons = issues
+			.flatMap((issue: unknown) =>
+				typeof issue === "object" &&
+				issue !== null &&
+				"message" in issue &&
+				typeof issue.message === "string"
+					? [issue.message]
+					: [],
+			)
+			.join("; ");
 		return new CrustError("VALIDATION", `Cannot save ${path}: ${reasons}`).withCause(error);
 	}
 	if (action === "read") {
@@ -453,8 +467,8 @@ export function defineConfig<
 	};
 	/** The settings the file at `path` holds; a missing file holds none. */
 	const readValues = async (path: string): Promise<FileValues> => {
-		const values = await (await storeAt(path)).read().catch(async (error: unknown) => {
-			throw await fileError(error, path, "read");
+		const values = await (await storeAt(path)).read().catch((error: unknown) => {
+			throw fileError(error, path, "read");
 		});
 		return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
 	};
@@ -568,8 +582,8 @@ export function defineConfig<
 		// The store keeps the file's other keys, holds its lock, so another config or process saving
 		// at the same time keeps its key, and replaces the file in one step.
 		const saved = path;
-		await (await storeAt(saved)).patch(values).catch(async (error: unknown) => {
-			throw await fileError(error, saved, "save");
+		await (await storeAt(saved)).patch(values).catch((error: unknown) => {
+			throw fileError(error, saved, "save");
 		});
 		return saved;
 	};
