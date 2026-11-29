@@ -1,4 +1,4 @@
-import { isJsonObject, parseJsonValue } from "./json.ts";
+import { isJsonObject, parseJsonText } from "./json.ts";
 import { findNearestPackageRoot } from "./source.ts";
 
 /**
@@ -131,10 +131,8 @@ export function artifactPath(path: string): string {
 		);
 	}
 	// A crust.include folder is read where it is edited, so it is current before any build.
-	const manifest = parseJsonValue(
-		JSON.parse(
-			process.getBuiltinModule("node:fs").readFileSync(join(packageRoot, "package.json"), "utf8"),
-		),
+	const manifest = parseJsonText(
+		process.getBuiltinModule("node:fs").readFileSync(join(packageRoot, "package.json"), "utf8"),
 	);
 	const crust = isJsonObject(manifest) ? manifest.crust : undefined;
 	const include =

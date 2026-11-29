@@ -180,6 +180,19 @@ describe("artifactPath", () => {
 		expect(artifactPath("skills")).toBe(join(tmpDir, ".crust", "artifacts", "skills"));
 	});
 
+	it("reads crust.include past package.json fields that are not JSON data or nest deeply", async () => {
+		// `1e400` parses as Infinity; only the root, `crust` and `include` are read.
+		const deep = `${"[".repeat(100_000)}${"]".repeat(100_000)}`;
+		await writeFile(
+			join(tmpDir, "package.json"),
+			`{"crust":{"include":["templates"]},"metadata":1e400,"deep":${deep}}`,
+		);
+		await mkdir(join(tmpDir, "src"));
+		process.argv[1] = join(tmpDir, "src", "cli.ts");
+		await writeFile(process.argv[1], "");
+		expect(artifactPath("templates/base")).toBe(join(tmpDir, "templates", "base"));
+	});
+
 	it("reports artifact context for missing or broken source entrypoints", async () => {
 		const missing = join(tmpDir, "missing.ts");
 		const broken = join(tmpDir, "broken.ts");
