@@ -638,7 +638,7 @@ export function buildExtensionTree(
 				by: extension.id,
 			})),
 		)
-		.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+		.toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 	const flagOwners = (isRoot: boolean): ReadonlyMap<string, string> =>
 		new Map(
 			extensionFlags

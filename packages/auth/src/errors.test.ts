@@ -48,7 +48,7 @@ describe("errors", () => {
 		const unavailable = new CredentialKeyError("unavailable");
 		expect(unavailable.reason).toBe("unavailable");
 		expect(unavailable.message).toContain("keyring");
-		expect(Object.keys(unavailable).sort()).toEqual(["code", "name", "reason"]);
+		expect(Object.keys(unavailable).toSorted()).toEqual(["code", "name", "reason"]);
 	});
 
 	it("keeps allowlisted protocol codes and maps the rest to unknown", () => {
@@ -70,7 +70,7 @@ describe("errors", () => {
 			},
 		});
 		expect(error).toBeInstanceOf(OAuthError);
-		expect(Object.keys(error).sort()).toEqual(["code", "name", "status"]);
+		expect(Object.keys(error).toSorted()).toEqual(["code", "name", "status"]);
 		for (const printed of [
 			error.message,
 			error.stack,

@@ -133,7 +133,7 @@ function sortPackagesForPublish(packages) {
 	const queue = packages
 		.filter((pkg) => indegree.get(pkg.name) === 0)
 		.map((pkg) => pkg.name)
-		.sort();
+		.toSorted();
 	const orderedNames = [];
 	for (let current = queue.shift(); current !== undefined; current = queue.shift()) {
 		orderedNames.push(current);

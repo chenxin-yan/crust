@@ -99,7 +99,7 @@ describe("entry points", () => {
 				.map((name) => name.replace(/^\s*type\s+/, "").trim())
 				.filter(Boolean),
 		);
-		expect(names.sort()).toEqual([
+		expect(names.toSorted()).toEqual([
 			"AuthClient",
 			"AuthError",
 			"AuthErrorCode",
@@ -122,7 +122,7 @@ describe("entry points", () => {
 			"createAuth",
 		]);
 		expect(index).not.toMatch(/export \*/);
-		expect(Object.keys(await import("../src/index.ts")).sort()).toEqual([
+		expect(Object.keys(await import("../src/index.ts")).toSorted()).toEqual([
 			"AuthError",
 			"createAuth",
 		]);

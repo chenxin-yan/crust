@@ -117,7 +117,7 @@ function assertResolvesInsideProject(cwd: string, entry: string, dir: string): v
 	walk(dir);
 	if (npmDropped.length > 0) {
 		const listed = npmDropped
-			.sort()
+			.toSorted()
 			.map((path) => `\n  ${path}`)
 			.join("");
 		throw new Error(
@@ -208,7 +208,7 @@ export function collectArtifacts(artifactOutDir: string | undefined): CollectedA
 	const names = readdirSync(artifactOutDir, { withFileTypes: true })
 		.filter((entry) => entry.isDirectory())
 		.map((entry) => entry.name)
-		.sort();
+		.toSorted();
 	// Staged packages generate their own bin/ (resolver + platform binaries); a
 	// hook artifact named bin (in any case, for case-insensitive destinations)
 	// would merge into it and could overwrite them.
@@ -222,7 +222,7 @@ export function collectArtifacts(artifactOutDir: string | undefined): CollectedA
 		? readdirSync(join(artifactOutDir, "man"), { withFileTypes: true })
 				.filter((entry) => entry.isFile())
 				.map((entry) => entry.name)
-				.sort()
+				.toSorted()
 		: [];
 
 	return { names, manPages };

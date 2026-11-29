@@ -201,7 +201,7 @@ function checkIdentity(options: TokenSourceOptions): StoredIdentity {
 	const origins = apiOrigins.map(
 		(origin) => new URL(checkUrl(origin, "apiOrigins", devOrigin)).origin,
 	);
-	return { issuer, clientId, profile, apiOrigins: [...new Set(origins)].sort() };
+	return { issuer, clientId, profile, apiOrigins: [...new Set(origins)].toSorted() };
 }
 
 /** Why `stored` is not `configured`, or `undefined` when they are the same identity. */
@@ -215,7 +215,7 @@ function mismatch(stored: StoredIdentity, configured: StoredIdentity) {
 	if (stored.profile !== configured.profile) {
 		return "profile";
 	}
-	const origins = [...stored.apiOrigins].sort();
+	const origins = stored.apiOrigins.toSorted();
 	return origins.join(" ") === configured.apiOrigins.join(" ") ? undefined : "origin";
 }
 

@@ -355,18 +355,18 @@ function documentCommand(
 	const commandGroups = groupTitles(command, "commands");
 	const childRank = (child: CommandDocumentation) =>
 		child.heading === undefined ? Infinity : commandGroups.rank(child.heading);
-	// `sort` is stable, and ungrouped entries compare equal (`Infinity - Infinity` is NaN, read as 0).
+	// `toSorted` is stable, and ungrouped entries compare equal (`Infinity - Infinity` is NaN, read as 0).
 	const children = Object.entries(command.subCommands)
 		.flatMap(([name, child]) =>
 			isListed(child)
 				? [documentCommand(child, [...path, name], commandGroups.headingOf(name))]
 				: [],
 		)
-		.sort((a, b) => childRank(a) - childRank(b));
+		.toSorted((a, b) => childRank(a) - childRank(b));
 	const flagGroups = groupTitles(command, "flags");
 	const flagRank = (flag: DocumentationFlag) =>
 		flag.inherited ? Infinity : flag.heading === undefined ? -1 : flagGroups.rank(flag.heading);
-	const flags = [...documentationFlags(command.flags, flagGroups.headingOf)].sort(
+	const flags = documentationFlags(command.flags, flagGroups.headingOf).toSorted(
 		(a, b) => flagRank(a) - flagRank(b),
 	);
 	const usageSegments: Array<UsageSegment> = command.meta.usage

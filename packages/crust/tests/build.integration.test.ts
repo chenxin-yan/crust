@@ -98,7 +98,7 @@ console.log("hello from crust build test");
 
 		expect(exitCode).toBe(0);
 		expect(existsSync(stagedBunBinary(tmpDir, "test-build-cli", "bun-darwin-arm64"))).toBe(true);
-		expect(readdirSync(join(tmpDir, ".crust")).sort()).toEqual([
+		expect(readdirSync(join(tmpDir, ".crust")).toSorted()).toEqual([
 			"darwin-arm64",
 			"manifest.json",
 			"root",
@@ -142,15 +142,15 @@ await new Crust("${name}").extend(hook).action(({ stdout }) => stdout("running $
 			expect(stdout).toContain("Preparing Command Snapshot for admin-tool...");
 
 			const alias = BUN_TARGETS.info[host].alias;
-			expect(readdirSync(join(projectDir, ".crust", "root", "bin")).sort()).toEqual([
+			expect(readdirSync(join(projectDir, ".crust", "root", "bin")).toSorted()).toEqual([
 				"admin-tool.js",
 				"greet.js",
 			]);
-			expect(readdirSync(join(projectDir, ".crust", "artifacts", "skills")).sort()).toEqual([
+			expect(readdirSync(join(projectDir, ".crust", "artifacts", "skills")).toSorted()).toEqual([
 				"admin-tool",
 				"greet",
 			]);
-			expect(readdirSync(join(projectDir, ".crust", "artifacts", "man")).sort()).toEqual([
+			expect(readdirSync(join(projectDir, ".crust", "artifacts", "man")).toSorted()).toEqual([
 				"admin-tool.1",
 				"greet.1",
 			]);

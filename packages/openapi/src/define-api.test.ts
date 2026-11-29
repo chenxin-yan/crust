@@ -52,7 +52,7 @@ async function commandPaths(handle: Pick<ReturnType<typeof defineApi>, "extensio
 		}
 	};
 	walk(await app.snapshot(), "");
-	return paths.sort();
+	return paths.toSorted();
 }
 
 describe("defineApi() chain", () => {

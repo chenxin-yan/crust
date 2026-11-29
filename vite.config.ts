@@ -67,7 +67,6 @@ export default defineConfig({
 						"Replace `Reflect.set` with typed property assignment. Parse dynamic input into a named domain type before writing it.",
 				},
 			],
-			"unicorn/no-array-sort": "off",
 			"typescript/no-unsafe-type-assertion": "off",
 			"typescript/no-unnecessary-type-parameters": "off",
 

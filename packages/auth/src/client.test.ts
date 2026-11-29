@@ -1377,7 +1377,7 @@ function profiled(options: { env?: string; profilesEnv?: string } = {}) {
 describe("profiles", () => {
 	it("are absent without the profiles option, and status() names no profile", async () => {
 		const { auth } = await signedIn();
-		expect(Object.keys(auth).sort()).toEqual(["login", "logout", "status", "token"]);
+		expect(Object.keys(auth).toSorted()).toEqual(["login", "logout", "status", "token"]);
 		expect(await auth.status()).not.toHaveProperty("profile");
 	});
 
@@ -1576,7 +1576,7 @@ describe("profiles", () => {
 		expect(await configReason(noOrigins)).toBe("invalid-option");
 		const auth = createAuth({ ...base, profiles: {} });
 		expect(Object.isFrozen(auth) && Object.isFrozen(auth.profiles)).toBe(true);
-		expect(Object.keys(auth).sort()).toEqual([
+		expect(Object.keys(auth).toSorted()).toEqual([
 			"login",
 			"logout",
 			"profile",

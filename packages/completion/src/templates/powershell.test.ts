@@ -166,7 +166,7 @@ describeIfPwsh("renderPowerShell · TabExpansion2", { timeout: 60_000 }, () => {
 		return stdout
 			.split(/\r?\n/)
 			.filter((candidate) => candidate !== "")
-			.sort();
+			.toSorted();
 	}
 
 	it("completes subcommands, flags, and flag choices", async () => {

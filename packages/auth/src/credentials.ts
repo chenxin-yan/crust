@@ -492,7 +492,7 @@ function aadOf(
 		issuer,
 		clientId,
 		profile,
-		...[...apiOrigins].sort(),
+		...apiOrigins.toSorted(),
 		record.generation,
 	];
 }

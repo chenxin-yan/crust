@@ -425,7 +425,7 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 				: [];
 		});
 		return names
-			.sort()
+			.toSorted()
 			.map((profileName) => ({ name: profileName, current: profileName === currentName }));
 	}
 

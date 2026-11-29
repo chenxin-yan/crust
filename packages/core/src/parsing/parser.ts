@@ -1171,7 +1171,7 @@ export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = Flag
 		// position; sorting them keeps the order independent of declaration order.
 		flagOrder: [
 			...Object.keys(flagValues).filter((name) => present.has(name)),
-			...[...present].filter((name) => !Object.hasOwn(flagValues, name)).sort(),
+			...[...present].filter((name) => !Object.hasOwn(flagValues, name)).toSorted(),
 		],
 		...(suppliedArgs.size > 0 && { suppliedArgs }),
 		sources,
@@ -1345,7 +1345,7 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 	// Key order stands in for command-line order; environment values follow, sorted, as on argv.
 	const flagOrder = [
 		...Object.keys(inputFlags ?? {}).filter((name) => present.has(name) && !fromEnv.has(name)),
-		...[...fromEnv].filter((name) => present.has(name)).sort(),
+		...[...fromEnv].filter((name) => present.has(name)).toSorted(),
 	];
 	return {
 		args,

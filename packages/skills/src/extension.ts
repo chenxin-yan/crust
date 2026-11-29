@@ -291,7 +291,7 @@ function plannedSkills(
 	const root = artifactPath(SKILLS_ARTIFACT);
 	return [...skills]
 		.map(([name, description]) => ({ name, description, sourceDir: join(root, name) }))
-		.sort((a, b) => a.name.localeCompare(b.name));
+		.toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
 async function buildSkills(

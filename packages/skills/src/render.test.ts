@@ -346,7 +346,7 @@ describe("renderSkill", () => {
 			const files = await render(root);
 			const skillContent = expectTextContent(findFile(files, "SKILL.md"));
 			const commandFiles = files.filter((f) => f.path.startsWith("commands/")).map((f) => f.path);
-			expect(commandFiles.sort()).toEqual([
+			expect(commandFiles.toSorted()).toEqual([
 				"commands/git.md",
 				"commands/remote.md",
 				"commands/remote/add.md",

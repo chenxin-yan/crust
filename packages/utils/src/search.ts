@@ -153,10 +153,9 @@ export function createSearchIndex(items: ReadonlyArray<SearchItem>): SearchIndex
 				totals.set(item, (totals.get(item) ?? 0) + score * rarity);
 			}
 		}
-		return [...totals]
-			.sort(([a, aTotal], [b, bTotal]) => bTotal - aTotal || a - b)
-			.slice(0, limit)
-			.map(([item]) => item);
+		const ranked = [...totals];
+		ranked.sort(([a, aTotal], [b, bTotal]) => bTotal - aTotal || a - b);
+		return ranked.slice(0, limit).map(([item]) => item);
 	};
 }
 

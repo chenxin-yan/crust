@@ -85,5 +85,5 @@ export function loadPackagedSkills(
 			`Packaged skills at "${root}" do not contain any skill directories. Run \`crust build\` first.`,
 		);
 	}
-	return skills.sort((a, b) => a.name.localeCompare(b.name));
+	return skills.toSorted((a, b) => a.name.localeCompare(b.name));
 }

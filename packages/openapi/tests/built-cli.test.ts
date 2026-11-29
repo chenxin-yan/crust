@@ -80,7 +80,7 @@ describe.skipIf(!which("bun"))("a URL spec in a built CLI", () => {
 		const { files, error } = await runBuildHooks(app);
 		expect(error).toBeUndefined();
 		data = files;
-		expect([...files.keys()].sort()).toEqual([
+		expect([...files.keys()].toSorted()).toEqual([
 			"openapi/index.json",
 			"openapi/root.json",
 			"openapi/spec.json",

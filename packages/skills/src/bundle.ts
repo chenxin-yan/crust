@@ -154,7 +154,7 @@ async function collectBundleEntries(
 	visitedDirs: Set<string>,
 ): Promise<Array<CollectedFile>> {
 	// readdir order is filesystem-dependent; sort so reported artifact paths are stable across hosts.
-	const entries = (await readdir(dir)).sort();
+	const entries = (await readdir(dir)).toSorted();
 	const collected: Array<CollectedFile> = [];
 
 	for (const name of entries) {
