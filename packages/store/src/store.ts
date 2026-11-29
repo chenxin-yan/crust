@@ -53,7 +53,7 @@ function makeSchemaValidator(schema: StandardSchema<unknown, unknown>): FieldVal
 			);
 			throw new Error(messages.join("; "));
 		}
-		// SAFETY: createStore's field constraint only admits recursively JSON-compatible schema outputs.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `FieldsDef` erases a schema's output type to `unknown`; createStore's `fields` constraint admits only schemas whose output type is JSON data.
 		return { value: result.value as JsonValue | undefined };
 	};
 }
@@ -289,7 +289,7 @@ export function createStore<const F extends FieldsDef>(
 			throw new CrustStoreError("DEFINITION", `field "${key}" has a default outside its choices`);
 		}
 		if (def.validate !== undefined) {
-			// SAFETY: each validator is only called for its own field after coercion and type checking.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot relate a core field's `type` and `array` to its validator's parameter; runFieldValidators calls the validator only with a defined value that matchesDeclaredType accepted for this field.
 			validators.set(key, def.validate as FieldValidator);
 		}
 	}
@@ -353,10 +353,14 @@ export function createStore<const F extends FieldsDef>(
 		return normalized;
 	}
 
+	/**
+	 * Checks `mutableState` against every field definition, applying the transforms the operation
+	 * keeps, and returns it as the typed config. Throws `VALIDATION` with every issue found.
+	 */
 	async function runFieldValidators(
 		mutableState: StoreDocument,
 		operation: ValidationErrorDetails["operation"],
-	): Promise<void> {
+	): Promise<Config> {
 		const issues: Array<StoreValidatorIssue> = [];
 
 		for (const [key, def] of Object.entries(fields)) {
@@ -458,6 +462,8 @@ export function createStore<const F extends FieldsDef>(
 				issues,
 			});
 		}
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- InferStoreConfig<F> is computed from the field definitions' types, which TypeScript cannot relate to the checks above over the erased definitions: every field's value matched its declared type and choices, or is its schema's output.
+		return mutableState as Config;
 	}
 
 	async function readPersisted(): Promise<StoreDocument | undefined> {
@@ -509,19 +515,17 @@ export function createStore<const F extends FieldsDef>(
 			await checkDirectory(filePath, "read");
 			await refuseSymlink(filePath, "read");
 		}
-		const document = toDocument(await readPersisted());
-		await runFieldValidators(document, "read");
-		// SAFETY: the document was normalized and validated against every field definition.
-		return document as Config;
+		return runFieldValidators(toDocument(await readPersisted()), "read");
 	}
 
 	async function persist(
-		document: StoreDocument,
+		config: Readonly<Partial<Config>>,
 		operation: Exclude<ValidationErrorDetails["operation"], "read">,
 		persisted: StoreDocument | undefined,
 	): Promise<Config> {
-		const normalized = normalizeStateTypes(document);
-		await runFieldValidators(normalized, operation);
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot see through the generic `F` that createStore's `fields` constraint types every field's value as JSON data; jsonInstabilityIssues refuses any value that is not before anything is written.
+		const normalized = normalizeStateTypes(config as StoreDocument);
+		const validated = await runFieldValidators(normalized, operation);
 		const output = inFileOrder(
 			pruneUnknown === true ? normalized : withUnknownKeys(normalized, persisted, fields),
 			persisted,
@@ -543,8 +547,7 @@ export function createStore<const F extends FieldsDef>(
 			);
 		}
 		await writeJson(filePath, json, writeOptions);
-		// SAFETY: the normalized document was validated against every field definition.
-		return normalized as Config;
+		return validated;
 	}
 
 	function write(config: Config, { signal }: StoreMutationOptions = {}): Promise<Config> {
@@ -559,8 +562,7 @@ export function createStore<const F extends FieldsDef>(
 							}
 							throw error;
 						});
-			// SAFETY: field definitions constrain config values and schema outputs to JSON-compatible values.
-			return persist({ ...config } as StoreDocument, "write", persisted);
+			return persist(config, "write", persisted);
 		}, signal);
 	}
 
@@ -570,12 +572,8 @@ export function createStore<const F extends FieldsDef>(
 	): Promise<Config> {
 		return mutate(async () => {
 			const persisted = await readPersisted();
-			const current = toDocument(persisted);
-			await runFieldValidators(current, "read");
-			// SAFETY: the document was normalized and validated against every field definition.
-			const updated = updater(current as Config);
-			// SAFETY: field definitions constrain updater output to JSON-compatible values.
-			return persist({ ...updated } as StoreDocument, "update", persisted);
+			const current = await runFieldValidators(toDocument(persisted), "read");
+			return persist(updater(current), "update", persisted);
 		}, signal);
 	}
 
