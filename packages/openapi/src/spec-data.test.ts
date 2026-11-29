@@ -23,14 +23,22 @@ declare module "@crustjs/core" {
 }
 
 // A built CLI reads `<dir>/<id>/`: `built.dir` makes this process one, else it runs from source.
-const built = vi.hoisted(() => ({ dir: undefined as string | undefined }));
+// `built.fail` is thrown by every artifact lookup instead.
+const built = vi.hoisted(() => ({
+	dir: undefined as string | undefined,
+	fail: undefined as unknown,
+}));
 vi.mock("@crustjs/utils/artifacts", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@crustjs/utils/artifacts")>();
 	return {
 		...actual,
 		isSourceRun: () => built.dir === undefined && actual.isSourceRun(),
-		artifactPath: (name: string) =>
-			built.dir === undefined ? actual.artifactPath(name) : `${built.dir}/${name}`,
+		artifactPath: (name: string) => {
+			if (built.fail !== undefined) {
+				throw built.fail;
+			}
+			return built.dir === undefined ? actual.artifactPath(name) : `${built.dir}/${name}`;
+		},
 	};
 });
 
@@ -147,6 +155,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	built.dir = undefined;
+	built.fail = undefined;
 	vi.unstubAllGlobals();
 	rmSync(root, { recursive: true, force: true });
 });
@@ -850,6 +859,24 @@ describe("spec data files", () => {
 			}
 		},
 	);
+
+	it("fail every invocation of a built CLI whose index read throws a non-Error, with its text", async () => {
+		built.dir = join(root, "throwing");
+		const acme = chained();
+		built.fail = "bad index";
+		const app = appOf(acme);
+
+		for (const [argv, exitCode] of [
+			[["--help"], 1],
+			[["users", "list-users"], 2],
+		] as const) {
+			expect(await captureExecute(app, argv)).toEqual({
+				stdout: "",
+				stderr: "Error: bad index\n",
+				exitCode,
+			});
+		}
+	});
 
 	it("fail every invocation of a built CLI without its index with why, and no stack", async () => {
 		built.dir = join(root, "not-built");
