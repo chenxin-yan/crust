@@ -658,7 +658,7 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 								// The boundary: once the write starts, it completes.
 								await store.update((current) => {
 									const raw = current?.records[key];
-									const epoch = raw !== undefined && isJsonObject(raw) ? raw.epoch : undefined;
+									const epoch = isJsonObject(raw) ? raw.epoch : undefined;
 									if (
 										current?.storeId !== observed.storeId ||
 										epoch !== observed.epoch ||

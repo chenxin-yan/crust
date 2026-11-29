@@ -202,8 +202,6 @@ export const isProfileName = (value: unknown): value is string =>
 
 const isString = (value: JsonValue | undefined): value is string =>
 	typeof value === "string" && value !== "";
-const isObject = (value: JsonValue | undefined): value is JsonObject =>
-	value !== undefined && isJsonObject(value);
 const optional = <T extends JsonValue>(
 	value: JsonValue | undefined,
 	check: (value: JsonValue) => value is T,
@@ -212,7 +210,7 @@ const isStringArray = (value: JsonValue | undefined): value is ReadonlyArray<str
 	Array.isArray(value) && value.every(isString);
 
 function parseIdentity(value: JsonValue | undefined): StoredIdentity | undefined {
-	if (!isObject(value)) {
+	if (!isJsonObject(value)) {
 		return undefined;
 	}
 	const { issuer, clientId, profile, apiOrigins } = value;
@@ -226,7 +224,7 @@ function parseIdentity(value: JsonValue | undefined): StoredIdentity | undefined
 }
 
 function parseSecret(value: JsonValue | undefined): StoredSecret | undefined {
-	if (!isObject(value)) {
+	if (!isJsonObject(value)) {
 		return undefined;
 	}
 	const { accessToken, refreshToken, iv, ciphertext } = value;
@@ -242,7 +240,7 @@ function parseSecret(value: JsonValue | undefined): StoredSecret | undefined {
 }
 
 function parseRefreshMark(value: JsonValue): RefreshMark | undefined {
-	if (!isObject(value)) {
+	if (!isJsonObject(value)) {
 		return undefined;
 	}
 	const { generation, since } = value;
@@ -251,7 +249,7 @@ function parseRefreshMark(value: JsonValue): RefreshMark | undefined {
 
 /** A record, or `undefined` when it is invalid. */
 export function parseRecord(value: JsonValue | undefined): StoredRecord | undefined {
-	if (!isObject(value) || !isString(value.epoch)) {
+	if (!isJsonObject(value) || !isString(value.epoch)) {
 		return undefined;
 	}
 	const { epoch } = value;
@@ -398,18 +396,18 @@ function checkDocument(raw: RawDocument, path: string): CredentialsDocument {
 		throw new CredentialStoreCorruptError(path, { newerVersion: true });
 	}
 	const keyId =
-		isObject(encryption) && encryption.kind === "aes-256-gcm" && isString(encryption.keyId)
+		isJsonObject(encryption) && encryption.kind === "aes-256-gcm" && isString(encryption.keyId)
 			? encryption.keyId
 			: undefined;
-	const keyring = isObject(encryption) ? encryption.keyring : undefined;
+	const keyring = isJsonObject(encryption) ? encryption.keyring : undefined;
 	if (
 		version !== VERSION ||
 		!isString(storeId) ||
-		!isObject(encryption) ||
+		!isJsonObject(encryption) ||
 		(encryption.kind !== "plaintext" && keyId === undefined) ||
 		(keyring !== undefined &&
 			(keyId === undefined || (keyring !== "bun-secrets" && keyring !== "napi-keyring"))) ||
-		!isObject(records)
+		!isJsonObject(records)
 	) {
 		throw new CredentialStoreCorruptError(path);
 	}
@@ -459,7 +457,7 @@ export function currentProfiles(
 	if (stored === undefined) {
 		return chosen;
 	}
-	if (!isObject(stored)) {
+	if (!isJsonObject(stored)) {
 		throw new CredentialStoreCorruptError(path);
 	}
 	for (const [server, profile] of Object.entries(stored)) {
@@ -689,7 +687,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 					await update((document) => {
 						const current = document ?? emptyDocument();
 						const raw = current.records[key];
-						const identity = parseIdentity(isObject(raw) ? raw.identity : undefined);
+						const identity = parseIdentity(isJsonObject(raw) ? raw.identity : undefined);
 						return {
 							...current,
 							records: { ...current.records, [key]: serializeRecord(tombstone(identity)) },

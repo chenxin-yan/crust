@@ -201,7 +201,7 @@ async function readCapped(response: Response): Promise<string> {
 
 /** A JSON object body, or `undefined`. */
 export function jsonObject(body: JsonValue | undefined): JsonObject | undefined {
-	return body !== undefined && isJsonObject(body) ? body : undefined;
+	return isJsonObject(body) ? body : undefined;
 }
 
 /**

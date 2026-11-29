@@ -1,6 +1,9 @@
 import { lstat } from "node:fs/promises";
 import { connect } from "node:net";
 
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import type { JsonValue } from "@crustjs/utils/json";
+
 import { importKey } from "./cipher.ts";
 import { AbortError, CredentialKeyError, LoginRequiredError } from "./errors.ts";
 import { throwIfAborted } from "./http.ts";
@@ -301,16 +304,16 @@ function withinDeadline<T>(promise: Promise<T>, signal: AbortSignal | undefined)
 }
 
 function parseValue(value: string): { keyId: string; bytes: Uint8Array<ArrayBuffer> } | undefined {
-	let parsed: unknown;
+	let parsed: JsonValue;
 	try {
-		parsed = JSON.parse(value);
+		parsed = parseJsonText(value);
 	} catch {
 		return undefined;
 	}
-	if (typeof parsed !== "object" || parsed === null) {
+	if (!isJsonObject(parsed)) {
 		return undefined;
 	}
-	const { keyId, key } = parsed as { keyId?: unknown; key?: unknown };
+	const { keyId, key } = parsed;
 	if (typeof keyId !== "string" || keyId === "" || typeof key !== "string") {
 		return undefined;
 	}
