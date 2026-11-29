@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 
 import { bold, cyan, dim, green } from "@crustjs/style";
-import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { runProcess, which } from "@crustjs/utils/process";
@@ -129,7 +129,7 @@ type PublishOptions = {
 function readStagedJson(path: string): JsonValue {
 	const text = readFileSync(path, "utf8");
 	try {
-		return parseJsonValue(JSON.parse(text));
+		return parseJsonText(text);
 	} catch (error) {
 		throw new Error(
 			`Invalid JSON in ${path}: ${error instanceof Error ? error.message : String(error)}\n  Run \`crust build\` again.`,
@@ -162,7 +162,7 @@ export function assertStageMatchesProject(projectDir: string, manifest: PublishM
 	const packageJsonPath = join(projectDir, "package.json");
 	let project: JsonValue;
 	try {
-		project = parseJsonValue(JSON.parse(readFileSync(packageJsonPath, "utf8")));
+		project = parseJsonText(readFileSync(packageJsonPath, "utf8"));
 	} catch (error) {
 		throw new Error(
 			`Could not read ${packageJsonPath} to check the staged packages against it: ${error instanceof Error ? error.message : String(error)}`,
@@ -455,7 +455,7 @@ function viewRegistryArgs(
 
 function parseJson(text: string): JsonValue | undefined {
 	try {
-		return parseJsonValue(JSON.parse(text.trim()));
+		return parseJsonText(text.trim());
 	} catch {
 		return undefined;
 	}

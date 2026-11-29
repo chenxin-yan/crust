@@ -16,7 +16,7 @@ import type { BuildReport } from "@crustjs/core";
 import { INSTALLED_COMMAND_NAME_RULE, isInstalledCommandName } from "@crustjs/core/tooling";
 import { bold, dim, green, yellow } from "@crustjs/style";
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { runProcess } from "@crustjs/utils/process";
@@ -66,7 +66,7 @@ function readUserPackageJson(cwd: string): JsonObject {
 
 	let packageJson: JsonValue;
 	try {
-		packageJson = parseJsonValue(JSON.parse(readFileSync(packageJsonPath, "utf8")));
+		packageJson = parseJsonText(readFileSync(packageJsonPath, "utf8"));
 	} catch (error) {
 		throw new Error(
 			`Failed to parse package.json in ${cwd}: ${error instanceof Error ? error.message : String(error)}`,
@@ -741,7 +741,7 @@ async function typecheckProject(
 			{ cause: error },
 		);
 	}
-	const manifest = parseJsonValue(JSON.parse(readFileSync(manifestPath, "utf8")));
+	const manifest = parseJsonText(readFileSync(manifestPath, "utf8"));
 	const bin = isJsonObject(manifest) ? manifest.bin : undefined;
 	if (
 		!isJsonObject(manifest) ||

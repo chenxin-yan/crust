@@ -9,7 +9,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 
 import crustPackage from "../package.json" with { type: "json" };
 import { NODE_EXE_BACKEND_PACKAGES } from "../src/node-exe.ts";
@@ -33,7 +33,7 @@ export function stageNodeExeDependencies(stageDir: string): void {
 	const manifest = readPublishManifest(stageDir);
 	for (const dir of [manifest.root.dir, ...manifest.packages.map((pkg) => pkg.dir)]) {
 		const path = join(stageDir, dir, "package.json");
-		const packageJson = parseJsonValue(JSON.parse(readFileSync(path, "utf8")));
+		const packageJson = parseJsonText(readFileSync(path, "utf8"));
 		if (
 			!isJsonObject(packageJson) ||
 			(packageJson.optionalDependencies !== undefined &&
