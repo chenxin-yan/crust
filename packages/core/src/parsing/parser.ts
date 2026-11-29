@@ -46,7 +46,12 @@ type ArgvFlagValue =
 			/** Text an Extension bound, which has no command-line spelling to correct. */
 			readonly bound?: true;
 	  }
-	| { readonly kind: "member"; readonly flag: string; readonly value: ArgvFlagValue }
+	| {
+			readonly kind: "member";
+			readonly flag: string;
+			readonly def: FlagDef;
+			readonly value: ArgvFlagValue;
+	  }
 	| { readonly kind: "invalid"; readonly error: CrustError };
 
 /** Records a value error, keyed by its definition's label, instead of throwing it; see {@link parseArgs}. */
@@ -286,7 +291,7 @@ function coerceFlagValue(name: string, def: FlagDef, parsed: ArgvFlagValue): Par
 		return parsed.value;
 	}
 	if (parsed.kind === "member") {
-		return memberValue(def, parsed.flag, parsed.value, coerceFlagValue);
+		return memberValue(parsed.flag, parsed.def, parsed.value, coerceFlagValue);
 	}
 	const { env, bound } = parsed;
 	const label = env === undefined ? `--${name}` : `--${name} (from $${env})`;
@@ -318,13 +323,11 @@ function coerceFlagValue(name: string, def: FlagDef, parsed: ArgvFlagValue): Par
 
 /** An exclusive group's value from its member's: `{ flag, value }`, or `{ flag }` for a boolean. */
 function memberValue<V>(
-	group: FlagDef,
 	flag: string,
+	member: FlagDef,
 	value: V,
 	coerce: (name: string, def: FlagDef, value: V) => ParsedFlagValue,
 ): ParsedFlagValue {
-	// SAFETY: only a group's member spellings and checked typed input produce member values.
-	const member = group.flags![flag]!;
 	const coerced = coerce(flag, member, value);
 	return member.type === "boolean" ? { flag } : { flag, value: coerced };
 }
@@ -451,13 +454,13 @@ function envMemberValue(
 		if (!value || (value.kind === "boolean" && value.value === false)) {
 			return [];
 		}
-		return [{ flag, value, label: `"--${flag}" (from $${found[0]})` }];
+		return [{ flag, def, value, label: `"--${flag}" (from $${found[0]})` }];
 	});
 	const [first, second] = given;
-	if (second) {
-		return { kind: "invalid", error: exclusiveConflict(first!.label, second.label) };
+	if (first && second) {
+		return { kind: "invalid", error: exclusiveConflict(first.label, second.label) };
 	}
-	return first && { kind: "member", flag: first.flag, value: first.value };
+	return first && { kind: "member", flag: first.flag, def: first.def, value: first.value };
 }
 
 function exclusiveConflict(first: string, second: string): CrustError {
@@ -517,7 +520,9 @@ function validateRequiredFlags<F extends FlagsDef>(
 
 /** A group's members that its errors may name: hidden ones are left out. */
 function listedMembers(members: Readonly<Record<string, FlagDef>>): Array<string> {
-	return Object.keys(members).filter((name) => !members[name]!.hidden);
+	return Object.entries(members)
+		.filter(([, member]) => !member.hidden)
+		.map(([name]) => name);
 }
 
 /** `"--org-id", "--all"` */
@@ -680,10 +685,9 @@ export function matchFlagToken(
 
 	if (token[1] !== "-") {
 		const occurrences: Array<FlagOccurrence> = [];
-		for (let index = 1; index < token.length;) {
-			// A short is one code point; an astral one spans two UTF-16 units.
-			// SAFETY: index < token.length.
-			const short = String.fromCodePoint(token.codePointAt(index)!);
+		let index = 1;
+		// A short is one code point; an astral one spans two UTF-16 units.
+		for (const short of token.slice(1)) {
 			index += short.length;
 			const spelling = spellings.get(short);
 			// A stray `-` would print as `--`, which reads as the separator; name the whole token instead.
@@ -768,6 +772,7 @@ function addFlagValue(
 				: {
 						kind: "member",
 						flag: canonicalName,
+						def,
 						value:
 							typeof value === "boolean" ? { kind: "boolean", value } : { kind: "string", value },
 					};
@@ -800,9 +805,8 @@ function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>) {
 	const positionals: Array<string> = [];
 	const flagValues: Record<string, ArgvFlagValue | undefined> = {};
 	const passthrough = command.args.at(-1)?.variadic === "passthrough";
-	for (let index = 0; index < argv.length; index++) {
-		// SAFETY: index < argv.length.
-		const arg = argv[index]!;
+	const words = argv.entries();
+	for (const [index, arg] of words) {
 		// POSIX guideline 10: every token after the first `--` is an operand
 		// (https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap12.html#tag_12_02).
 		if (arg === "--") {
@@ -850,7 +854,8 @@ function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>) {
 			});
 		}
 		addFlagValue(flagValues, token.pending, value);
-		index++;
+		// The value is consumed: the loop resumes after it.
+		words.next();
 	}
 	return { positionals, separatorIndex: positionals.length, flagValues };
 }
@@ -943,13 +948,15 @@ function coerceStructuredFlag(name: string, def: FlagDef, value: RunInputValue):
 			!(value instanceof URL)
 				? (value as { readonly flag?: unknown; readonly value?: RunInputValue })
 				: {};
-		if (typeof flag !== "string" || !Object.hasOwn(def.flags, flag)) {
+		const member =
+			typeof flag === "string" && Object.hasOwn(def.flags, flag) ? def.flags[flag] : undefined;
+		if (typeof flag !== "string" || member === undefined) {
 			throw new CrustError(
 				"PARSE",
 				`Expected ${STRUCTURED_EXPECTATIONS.exclusive} for ${label}, with flag one of: ${listedMembers(def.flags).join(", ")}`,
 			);
 		}
-		const boolean = def.flags[flag]!.type === "boolean";
+		const boolean = member.type === "boolean";
 		const otherKey = Object.keys(value as object).some((key) => key !== "flag" && key !== "value");
 		if (otherKey || boolean !== (memberInput === undefined)) {
 			throw new CrustError(
@@ -957,8 +964,8 @@ function coerceStructuredFlag(name: string, def: FlagDef, value: RunInputValue):
 				`Expected ${boolean ? `{ flag: "${flag}" }` : `{ flag: "${flag}", value }`} for ${label}`,
 			);
 		}
-		return memberValue(def, flag, memberInput, (member, memberDef, input) =>
-			input === undefined ? true : coerceStructuredFlag(member, memberDef, input),
+		return memberValue(flag, member, memberInput, (memberName, memberDef, input) =>
+			input === undefined ? true : coerceStructuredFlag(memberName, memberDef, input),
 		);
 	}
 	// Only multiple flags interpret arrays as occurrences; scalar JSON can itself be an array.

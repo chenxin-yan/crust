@@ -147,9 +147,10 @@ export function installExtensionProviders(
 	const contexts: Array<CommandContext> = [];
 	let next = 0;
 	for (const { instance, position, extension } of providers) {
-		while (next < position && next < parent.contexts.length) {
-			contexts.push({ ...parent.contexts[next++]! });
+		for (const context of parent.contexts.slice(next, position)) {
+			contexts.push({ ...context });
 		}
+		next = Math.max(next, Math.min(position, parent.contexts.length));
 		contexts.push({ instance, extension });
 	}
 	for (const context of parent.contexts.slice(next)) {
