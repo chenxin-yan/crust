@@ -743,22 +743,17 @@ async function typecheckProject(
 	}
 	const manifest = parseJsonText(readFileSync(manifestPath, "utf8"));
 	const bin = isJsonObject(manifest) ? manifest.bin : undefined;
-	if (
-		!isJsonObject(manifest) ||
-		typeof manifest.version !== "string" ||
-		bin === undefined ||
-		!isJsonObject(bin) ||
-		typeof bin.tsc !== "string"
-	) {
+	if (bin === undefined || !isJsonObject(bin) || typeof bin.tsc !== "string") {
 		throw new Error(
-			`crust build type-checks the project with tsc --noEmit, but ${manifestPath} declares no version and bin.tsc.\n  Reinstall typescript, or ${skip}.`,
+			`crust build type-checks the project with tsc --noEmit, but ${manifestPath} has no string bin.tsc field.\n  Reinstall typescript, or ${skip}.`,
 		);
 	}
 	const tsc = join(dirname(manifestPath), bin.tsc);
 	const args = ["--noEmit", ...extra];
-	io.stdout(
-		`${dim("Type check:")} typescript ${manifest.version} ${dim(`(tsc ${args.join(" ")})`)}`,
-	);
+	// The version is only logged, so a manifest without one still type-checks.
+	const version =
+		isJsonObject(manifest) && typeof manifest.version === "string" ? ` ${manifest.version}` : "";
+	io.stdout(`${dim("Type check:")} typescript${version} ${dim(`(tsc ${args.join(" ")})`)}`);
 	// bin/tsc is a JavaScript launcher (TypeScript 7's starts its native compiler).
 	const runner = resolveBunBuildRunner();
 	const result = await runProcess(runner.command, [tsc, ...args], {

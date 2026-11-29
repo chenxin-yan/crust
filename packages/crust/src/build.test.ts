@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+	cpSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -1094,6 +1095,32 @@ describe("build type check", () => {
 		);
 		expect(existsSync(stageDir)).toBe(false);
 	});
+
+	it("runs a tsc whose package.json has no version and rejects one without bin.tsc", async () => {
+		// Its own project directory: require.resolve caches tmpDir's lookup of the real typescript.
+		const project = mkdtempSync(join(tmpdir(), "crust-typecheck-fake-tsc-"));
+		try {
+			cpSync(join(tmpDir, "package.json"), join(project, "package.json"));
+			cpSync(join(tmpDir, "tsconfig.json"), join(project, "tsconfig.json"));
+			cpSync(join(tmpDir, "src"), join(project, "src"), { recursive: true });
+			const fakeTypescript = join(project, "node_modules", "typescript");
+			mkdirSync(fakeTypescript, { recursive: true });
+			writeFileSync(join(fakeTypescript, "package.json"), JSON.stringify({ name: "typescript" }));
+			await expect(buildProject({ cwd: project, validate: false })).rejects.toThrow(
+				`${join(fakeTypescript, "package.json")} has no string bin.tsc field.\n  Reinstall typescript, or pass --no-typecheck to build without type checking.`,
+			);
+			writeFileSync(
+				join(fakeTypescript, "package.json"),
+				JSON.stringify({ name: "typescript", bin: { tsc: "tsc.js" } }),
+			);
+			writeFileSync(join(fakeTypescript, "tsc.js"), "process.exit(0);\n");
+			const logged: Array<string> = [];
+			await buildProject({ cwd: project, validate: false, onLog: (line) => logged.push(line) });
+			expect(logged).toContain("Type check: typescript (tsc --noEmit)");
+		} finally {
+			rmSync(project, { recursive: true, force: true });
+		}
+	}, 60_000);
 
 	it("maps --no-typecheck onto typecheck: false", async () => {
 		writeEntry('export const count: number = "second";\n');
