@@ -277,7 +277,7 @@ export function validatePublishManifest(
 	}
 
 	/** A staged directory's canonical path, and its position in `publishOrder`. */
-	const place = (dir: string): { path: string; position: number } => {
+	const place = (dir: string) => {
 		const position = manifest.publishOrder.indexOf(dir);
 		if (position === -1) {
 			throw new Error(`manifest.json publishOrder is missing ${dir}.`);
