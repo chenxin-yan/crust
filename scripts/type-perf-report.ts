@@ -305,9 +305,52 @@ function run(command: Array<string>, cwd: string): string {
 	return result.stdout.toString().trim();
 }
 
-function parseTypePerfReport(content: string): TypePerfReport {
-	// SAFETY: self-produced by measure()
-	return JSON.parse(content) as TypePerfReport;
+function isMeasurement(value: unknown): value is number | { error: string } {
+	return (
+		typeof value === "number" ||
+		(typeof value === "object" &&
+			value !== null &&
+			"error" in value &&
+			typeof value.error === "string")
+	);
+}
+
+function isTypePerfReport(value: unknown): value is TypePerfReport {
+	if (
+		typeof value !== "object" ||
+		value === null ||
+		!("typescriptVersion" in value) ||
+		!("instantiations" in value) ||
+		!("checkSeconds" in value)
+	) {
+		return false;
+	}
+	const { typescriptVersion, instantiations, checkSeconds } = value;
+	if (
+		typeof typescriptVersion !== "string" ||
+		typeof instantiations !== "object" ||
+		instantiations === null ||
+		typeof checkSeconds !== "object" ||
+		checkSeconds === null
+	) {
+		return false;
+	}
+	const measured = new Map<string, unknown>(Object.entries(instantiations));
+	return (
+		fixtures.every(({ name }) => isMeasurement(measured.get(name))) &&
+		Object.values(checkSeconds).every((seconds) => typeof seconds === "number")
+	);
+}
+
+/** Reads a report `measure` wrote, possibly from the base branch's version of this script. */
+export function parseTypePerfReport(content: string): TypePerfReport {
+	const report: unknown = JSON.parse(content);
+	if (!isTypePerfReport(report)) {
+		throw new Error(
+			`Invalid type performance report: expected a TypeScript version, a measurement for each of ${fixtures.map(({ name }) => JSON.stringify(name)).join(", ")}, and numeric check times.`,
+		);
+	}
+	return report;
 }
 
 function measure(outputPath: string, rootDir = ".", allowCompileErrors = false): void {

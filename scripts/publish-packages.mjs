@@ -30,10 +30,46 @@ async function readJson(path) {
 	return JSON.parse(await readFile(path, "utf8"));
 }
 
-async function loadWorkspacePackages() {
-	const { packages: patterns } = /** @type {{ packages?: unknown }} */ (
-		Bun.YAML.parse(await readFile(join(ROOT_DIR, "pnpm-workspace.yaml"), "utf8"))
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, string>}
+ */
+function isStringRecord(value) {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		!Array.isArray(value) &&
+		Object.values(value).every((entry) => typeof entry === "string")
 	);
+}
+
+/**
+ * Checks the package.json fields packing reads; others pass through unchecked.
+ * @param {unknown} value
+ * @returns {value is Omit<WorkspacePackage, "dir">}
+ */
+function isWorkspacePackageJson(value) {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		"name" in value &&
+		typeof value.name === "string" &&
+		"version" in value &&
+		typeof value.version === "string" &&
+		(!("private" in value) || typeof value.private === "boolean") &&
+		(!("scripts" in value) || isStringRecord(value.scripts)) &&
+		(!("dependencies" in value) || isStringRecord(value.dependencies)) &&
+		(!("optionalDependencies" in value) || isStringRecord(value.optionalDependencies)) &&
+		(!("peerDependencies" in value) || isStringRecord(value.peerDependencies))
+	);
+}
+
+async function loadWorkspacePackages() {
+	const workspace = Bun.YAML.parse(await readFile(join(ROOT_DIR, "pnpm-workspace.yaml"), "utf8"));
+	const patterns =
+		typeof workspace === "object" && workspace !== null && "packages" in workspace
+			? workspace.packages
+			: undefined;
 	if (
 		!Array.isArray(patterns) ||
 		patterns.length === 0 ||
@@ -47,12 +83,21 @@ async function loadWorkspacePackages() {
 		patterns.map((pattern) => `${pattern}/package.json`),
 		{ cwd: ROOT_DIR },
 	)) {
-		const packageJson = /** @type {Omit<WorkspacePackage, "dir">} */ (
-			await readJson(join(ROOT_DIR, file))
-		);
-		if (!packageJson.private) {
-			packages.push({ ...packageJson, dir: join(ROOT_DIR, dirname(file)) });
+		const packageJson = await readJson(join(ROOT_DIR, file));
+		if (
+			typeof packageJson === "object" &&
+			packageJson !== null &&
+			"private" in packageJson &&
+			packageJson.private
+		) {
+			continue;
 		}
+		if (!isWorkspacePackageJson(packageJson)) {
+			throw new Error(
+				`${file} must have string name and version fields and string maps for scripts and dependencies.`,
+			);
+		}
+		packages.push({ ...packageJson, dir: join(ROOT_DIR, dirname(file)) });
 	}
 	return packages;
 }

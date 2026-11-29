@@ -16,7 +16,7 @@ import type { BuildReport } from "@crustjs/core";
 import { INSTALLED_COMMAND_NAME_RULE, isInstalledCommandName } from "@crustjs/core/tooling";
 import { bold, dim, green, yellow } from "@crustjs/style";
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { runProcess } from "@crustjs/utils/process";
@@ -66,7 +66,7 @@ function readUserPackageJson(cwd: string): JsonObject {
 
 	let packageJson: JsonValue;
 	try {
-		packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as JsonValue;
+		packageJson = parseJsonValue(JSON.parse(readFileSync(packageJsonPath, "utf8")));
 	} catch (error) {
 		throw new Error(
 			`Failed to parse package.json in ${cwd}: ${error instanceof Error ? error.message : String(error)}`,
@@ -741,11 +741,20 @@ async function typecheckProject(
 			{ cause: error },
 		);
 	}
-	const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
-		bin: { tsc: string };
-		version: string;
-	};
-	const tsc = join(dirname(manifestPath), manifest.bin.tsc);
+	const manifest = parseJsonValue(JSON.parse(readFileSync(manifestPath, "utf8")));
+	const bin = isJsonObject(manifest) ? manifest.bin : undefined;
+	if (
+		!isJsonObject(manifest) ||
+		typeof manifest.version !== "string" ||
+		bin === undefined ||
+		!isJsonObject(bin) ||
+		typeof bin.tsc !== "string"
+	) {
+		throw new Error(
+			`crust build type-checks the project with tsc --noEmit, but ${manifestPath} declares no version and bin.tsc.\n  Reinstall typescript, or ${skip}.`,
+		);
+	}
+	const tsc = join(dirname(manifestPath), bin.tsc);
 	const args = ["--noEmit", ...extra];
 	io.stdout(
 		`${dim("Type check:")} typescript ${manifest.version} ${dim(`(tsc ${args.join(" ")})`)}`,

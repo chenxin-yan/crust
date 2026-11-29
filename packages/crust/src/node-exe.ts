@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { isJsonObject } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
@@ -78,7 +78,7 @@ function findInstalledPackageJson(from: string, name: string): string | null {
 	}
 }
 
-const readPackage = (path: string) => JSON.parse(readFileSync(path, "utf8")) as JsonValue;
+const readPackage = (path: string) => parseJsonValue(JSON.parse(readFileSync(path, "utf8")));
 
 function isVersionedPackageJson(value: JsonValue): value is JsonObject & { version: string } {
 	return isJsonObject(value) && typeof value.version === "string";
@@ -443,7 +443,7 @@ export async function provisionNodeExeTargets(
 				"  Install the missing tool, or build only targets this machine can provision (--target).",
 		);
 	}
-	const decided = JSON.parse(provision.stdout.trim().split("\n").at(-1) || "{}") as JsonValue;
+	const decided = parseJsonValue(JSON.parse(provision.stdout.trim().split("\n").at(-1) || "{}"));
 	// Callers enable the cache only for `=== true`, so any other value means no cache.
 	return isJsonObject(decided) ? decided : {};
 }
