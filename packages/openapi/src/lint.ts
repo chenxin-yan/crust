@@ -7,16 +7,9 @@ import type { Diagnostic, Operation, Param } from "./operations.ts";
 import { mergeOverride } from "./overrides.ts";
 import type { OperationOverride, OverrideEntry } from "./overrides.ts";
 import { isSuccess } from "./request.ts";
-import {
-	givenSchema,
-	isArraySchema,
-	list,
-	publishedSchema,
-	record,
-	schemaFields,
-	valueKind,
-} from "./schema.ts";
+import { givenSchema, isArraySchema, publishedSchema, schemaFields, valueKind } from "./schema.ts";
 import type { JsonSchema, SchemaField } from "./schema.ts";
+import { list, record } from "./spec-traversal.ts";
 
 export interface LintInput {
 	readonly spec: SpecDocument;

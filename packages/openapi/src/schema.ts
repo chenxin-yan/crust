@@ -1,10 +1,9 @@
 // Schemas as the operation model publishes them, and the internal field listing that lint and the
 // generated commands read instead of the published schema.
-import { isJsonObject } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
 import type { GivenJson, SpecDocument } from "./api-command.ts";
-import { childValue, isLocalRef, refTarget } from "./spec-traversal.ts";
+import { childValue, isLocalRef, list, record, refTarget } from "./spec-traversal.ts";
 
 /** A JSON Schema, an object or a boolean. Read-only: an operation's schema may be the document's own object. */
 export type JsonSchema = Readonly<JsonObject> | boolean;
@@ -21,16 +20,6 @@ export function givenJson(value: GivenJson): JsonObject {
 /** An override's `outputSchema` as the JSON Schema it is. */
 export function givenSchema(schema: GivenJson | boolean | undefined): JsonSchema | undefined {
 	return typeof schema === "object" ? givenJson(schema) : schema;
-}
-
-/** `value` when it is a JSON object. */
-export function record(value: JsonValue | undefined): JsonObject | undefined {
-	return value !== undefined && isJsonObject(value) ? value : undefined;
-}
-
-/** `value` when it is a JSON array. */
-export function list(value: JsonValue | undefined): ReadonlyArray<JsonValue> | undefined {
-	return Array.isArray(value) ? value : undefined;
 }
 
 export function isOpenApi30(spec: SpecDocument): boolean {

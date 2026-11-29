@@ -5,6 +5,16 @@ import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
 import type { SpecDocument } from "./api-command.ts";
 
+/** `value` when it is a JSON object. */
+export function record(value: JsonValue | undefined): JsonObject | undefined {
+	return isJsonObject(value) ? value : undefined;
+}
+
+/** `value` when it is a JSON array. */
+export function list(value: JsonValue | undefined): ReadonlyArray<JsonValue> | undefined {
+	return Array.isArray(value) ? value : undefined;
+}
+
 export const METHODS = [
 	"get",
 	"put",
@@ -69,7 +79,7 @@ export function pathItem(spec: SpecDocument, item: JsonObject): JsonObject {
 	) {
 		seen.add(ref);
 		const target = refTarget(spec, ref);
-		if (target === undefined || !isJsonObject(target)) {
+		if (!isJsonObject(target)) {
 			break;
 		}
 		const { $ref: _ref, ...siblings } = current;
@@ -94,7 +104,7 @@ export function rawOperations(spec: SpecDocument): Array<RawOperation> {
 		const resolved = pathItem(spec, item);
 		return METHODS.flatMap((method) => {
 			const operation = resolved[method];
-			return operation !== undefined && isJsonObject(operation)
+			return isJsonObject(operation)
 				? [{ method, path, operation, shared: resolved.parameters }]
 				: [];
 		});
@@ -103,8 +113,7 @@ export function rawOperations(spec: SpecDocument): Array<RawOperation> {
 
 /** The document's `paths`; none when it has no `paths` object. */
 export function specPaths(spec: SpecDocument): JsonObject {
-	const { paths } = spec;
-	return paths !== undefined && isJsonObject(paths) ? paths : {};
+	return record(spec.paths) ?? {};
 }
 
 export function isLocalRef(ref: unknown): ref is string {
@@ -115,7 +124,7 @@ export function isLocalRef(ref: unknown): ref is string {
 export function deref(spec: SpecDocument, value: JsonValue | undefined): JsonValue | undefined {
 	const seen = new Set<string>();
 	for (;;) {
-		const ref = value !== undefined && isJsonObject(value) ? value.$ref : undefined;
+		const ref = isJsonObject(value) ? value.$ref : undefined;
 		if (!isLocalRef(ref) || seen.has(ref)) {
 			return value;
 		}
@@ -128,13 +137,6 @@ export function deref(spec: SpecDocument, value: JsonValue | undefined): JsonVal
 	}
 }
 
-function parameterList(parameters: JsonValue | undefined): ReadonlyArray<JsonValue> {
-	// A JSON value that is an object but no JSON object is an array.
-	return typeof parameters === "object" && parameters !== null && !isJsonObject(parameters)
-		? parameters
-		: [];
-}
-
 /** The path item's `parameters`, minus those the operation redefines (same `name` and `in`), then the operation's. */
 export function mergeParameters(
 	spec: SpecDocument,
@@ -143,7 +145,7 @@ export function mergeParameters(
 ): Array<JsonValue> {
 	const key = (parameter: JsonValue): string | undefined => {
 		const resolved = deref(spec, parameter);
-		if (resolved === undefined || !isJsonObject(resolved)) {
+		if (!isJsonObject(resolved)) {
 			return undefined;
 		}
 		const { name, in: location } = resolved;
@@ -151,12 +153,13 @@ export function mergeParameters(
 			? JSON.stringify([location, name])
 			: undefined;
 	};
-	const redefined = new Set(parameterList(own).map(key));
+	const ownList = list(own) ?? [];
+	const redefined = new Set(ownList.map(key));
 	return [
-		...parameterList(shared).filter((parameter) => {
+		...(list(shared) ?? []).filter((parameter) => {
 			const id = key(parameter);
 			return id === undefined || !redefined.has(id);
 		}),
-		...parameterList(own),
+		...ownList,
 	];
 }

@@ -17,6 +17,7 @@ import type {
 	UsedContexts,
 } from "@crustjs/core";
 import { artifactPath, isSourceRun } from "@crustjs/utils/artifacts";
+import { isStringArray } from "@crustjs/utils/json";
 
 import { createApiCommand } from "./api-command.ts";
 import type { ApiCommandDefinition, ApiRequest, OpenApiSpec, SpecDocument } from "./api-command.ts";
@@ -653,14 +654,17 @@ function apiExtension(
 			if (ctx.commandPath.length === 3 && api === "api" && preview === "preview") {
 				const { target, argv } = ctx.args;
 				// A request path is previewed by the command itself; its values are not checked yet.
-				if (!isWords(target)) {
+				if (!isStringArray(target)) {
 					return;
 				}
 				const [first] = target;
 				if (first === undefined || first.startsWith("/")) {
 					return;
 				}
-				const parsed = await ctx.parseCommandArgv([root!, ...target], isWords(argv) ? argv : []);
+				const parsed = await ctx.parseCommandArgv(
+					[root!, ...target],
+					isStringArray(argv) ? argv : [],
+				);
 				// The target's snapshot: walking the root's builds only the commands on its path.
 				const candidates = generatedAt(
 					parsed.path,
@@ -772,6 +776,3 @@ interface MountedCommand extends PlannedCommand {
 }
 
 /** Whether an argument value is a list of words, as a variadic string argument's. */
-function isWords(value: unknown): value is ReadonlyArray<string> {
-	return Array.isArray(value) && value.every((word) => typeof word === "string");
-}

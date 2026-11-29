@@ -1,9 +1,9 @@
 import type { JsonValue } from "@crustjs/utils/json";
 
 import type { SpecDocument } from "./api-command.ts";
-import { list, publishedSchema, record } from "./schema.ts";
+import { publishedSchema } from "./schema.ts";
 import type { JsonSchema } from "./schema.ts";
-import { deref, mergeParameters, rawOperations } from "./spec-traversal.ts";
+import { deref, list, mergeParameters, rawOperations, record } from "./spec-traversal.ts";
 import type { METHODS } from "./spec-traversal.ts";
 
 /** A parameter of an {@link Operation}, after its `$ref` and the path item's parameters are resolved. */

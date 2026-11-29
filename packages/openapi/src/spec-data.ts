@@ -24,9 +24,17 @@ import type { CommandPlan } from "./lint.ts";
 import { kebab } from "./names.ts";
 import type { Operation } from "./operations.ts";
 import { commandExtras } from "./overrides.ts";
-import { givenSchema, list, record } from "./schema.ts";
+import { givenSchema } from "./schema.ts";
 import { BUILT_SPEC_FILE } from "./spec-source.ts";
-import { METHODS, childValue, isLocalRef, pointerKeys, specPaths } from "./spec-traversal.ts";
+import {
+	METHODS,
+	childValue,
+	isLocalRef,
+	list,
+	pointerKeys,
+	record,
+	specPaths,
+} from "./spec-traversal.ts";
 
 export const INDEX_FILE = "index.json";
 // The layout this version writes and reads; a built CLI rejects an index of another.

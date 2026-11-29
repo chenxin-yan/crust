@@ -35,8 +35,9 @@ import type { OperationRequest } from "./request.ts";
  * `.use()`d sources) for `Crust.add()` to check.
  */
 export type GeneratedDefinition = AnyCommandDefinition;
-import { flagValue, list, record, standaloneSchema } from "./schema.ts";
+import { flagValue, standaloneSchema } from "./schema.ts";
 import type { SchemaField } from "./schema.ts";
+import { list, record } from "./spec-traversal.ts";
 
 /** A generated operation command's metadata. */
 export type OperationMeta = Pick<CommandConfig, "description" | "hidden"> & CommandExtras;
