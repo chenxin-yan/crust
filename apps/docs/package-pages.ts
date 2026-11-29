@@ -117,7 +117,7 @@ export function remarkPackageTable() {
 			]);
 			// Processed Markdown and search records are sliced from the authored source, so a generated
 			// table node alone only renders: register its Markdown and its rows explicitly.
-			// SAFETY: unified passes the VFile and the authored mdast node; the local types only narrow what this reads.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the plugin types the tree and file only as far as it reads them, and `replaceSource` takes the full mdast node and VFile types of the objects unified passes.
 			replaceSource(file as SourceFile, node as SourceNode, markdownTable([header, ...rows]));
 			return {
 				type: "table",

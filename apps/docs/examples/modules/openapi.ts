@@ -121,9 +121,10 @@ export const patientApi = defineApi({
 //#endregion
 
 //#region unwrap
-// For an API that wraps every result as `{ "result": … }`: `body` is `unknown`, so cast it.
+// For an API that wraps every result as `{ "result": … }`: `body` is `unknown`, so narrow it.
 export const unwrapped = api.each(() => ({
-	unwrap: (body) => (body as { result: unknown }).result,
+	unwrap: (body) =>
+		typeof body === "object" && body !== null && "result" in body ? body.result : undefined,
 }));
 //#endregion
 
