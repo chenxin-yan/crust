@@ -64,7 +64,7 @@ export interface CommandNode {
 	args: ArgsDef;
 	/**
 	 * Children of a materialized or prepared node, keyed by name: a lazy record whose
-	 * children build on first read. Empty on builder nodes; read those through {@link subCommandsOf}.
+	 * children build on first read. Empty on builder nodes; read those through {@link childEntriesOf}.
 	 */
 	subCommands: Record<string, CommandNode>;
 	/** Builder-stage children from `.add()` and `.command()`, newest first; cleared when the node is materialized or prepared. */
@@ -484,28 +484,6 @@ export function addedChildrenOf(node: CommandNode): Array<AddedChild> {
 		newestFirst.push(cell);
 	}
 	return newestFirst.toReversed();
-}
-
-const childRecords = new WeakMap<AddedChild, Record<string, CommandNode>>();
-
-/**
- * The node's children in insertion order, materializing pending ones; the result
- * is shared and must not be mutated.
- */
-export function subCommandsOf(node: CommandNode): Record<string, CommandNode> {
-	const head = node.addedChildren;
-	if (head === undefined) {
-		return node.subCommands;
-	}
-	let record = childRecords.get(head);
-	if (record === undefined) {
-		record = {};
-		for (const entry of childEntriesOf(node)) {
-			record[entry.name] = entry.resolve();
-		}
-		childRecords.set(head, record);
-	}
-	return record;
 }
 
 /** A lazy child record's children by name, kept beside the record (see {@link lazyChildRecord}). */
