@@ -121,13 +121,13 @@ export function buildProblems(diagnostics: ReadonlyArray<Diagnostic>): string | 
 	].join("\n");
 }
 
-/** The commands the spec's operations become, and every problem {@link lint} reports. */
 /** The problems {@link planCommands} found, and the commands of the operations it planned. */
-export interface Plan {
+interface Plan {
 	diagnostics: Array<Diagnostic>;
 	commands: Array<CommandPlan>;
 }
 
+/** The commands the spec's operations become, and every problem {@link lint} reports. */
 export function planCommands(input: LintInput): Plan {
 	const { spec, override = {}, added = {} } = input;
 	const model = operations(spec);

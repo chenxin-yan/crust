@@ -252,7 +252,7 @@ export function isArraySchema(spec: SpecDocument, value: JsonValue | undefined):
 }
 
 /** What {@link flagValue} gives for a schema. */
-export interface FlagValue {
+interface FlagValue {
 	readonly type: "string" | "number" | "integer" | "boolean";
 	readonly multiple: boolean;
 	readonly choices?: Array<string>;

@@ -115,7 +115,7 @@ export function operationLabel(method: string, path: string): string {
 }
 
 /** The operations of a document, and the problems found in it, as {@link operations} lists them. */
-export interface OperationList {
+interface OperationList {
 	operations: Array<Operation>;
 	diagnostics: Array<Diagnostic>;
 }
