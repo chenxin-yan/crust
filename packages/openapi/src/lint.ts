@@ -231,8 +231,8 @@ export function planCommands(input: LintInput): Plan {
 		const positional =
 			fields.positional ??
 			op.path
-				.matchAll(/\{([^}]+)\}/g)
-				.map((match) => match[1]!)
+				.matchAll(/\{[^}]+\}/g)
+				.map(([template]) => template.slice(1, -1))
 				.filter((name) => pathParams.has(name))
 				.toArray();
 		const inputs: Array<PlannedInput> = [];

@@ -679,6 +679,7 @@ function apiExtension(
 				const candidates = generatedAt(
 					parsed.path,
 					() =>
+						// oxlint-disable-next-line typescript/no-non-null-assertion -- `parseCommandArgv` routed `parsed.path` through this root, so each name is a subcommand of the node before it, but it returns only the path.
 						parsed.path.slice(1).reduce((node, name) => node.subCommands[name]!, ctx.rootCommand),
 					ctx.commandPathOf,
 				);

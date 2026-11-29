@@ -86,7 +86,7 @@ export function specDataFiles(
 		plans.filter(({ group }) => group !== ""),
 		({ group }) => firstWord(group),
 	);
-	const files = groupFiles([...byGroup.keys()]);
+	const files = groupFiles(byGroup);
 	// An override's output schema may `$ref` what none of its operations does.
 	const slice = (planned: ReadonlyArray<CommandPlan>) =>
 		JSON.stringify(
@@ -100,8 +100,8 @@ export function specDataFiles(
 	if (tree.plans.length > 0) {
 		slices.set(ROOT_FILE, slice(tree.plans));
 	}
-	for (const [group, groupPlans] of byGroup) {
-		slices.set(files.get(group)!, slice(groupPlans));
+	for (const { file, plans: groupPlans } of files.values()) {
+		slices.set(file, slice(groupPlans));
 	}
 	const { Buffer } = process.getBuiltinModule("node:buffer");
 	let size = 0;
@@ -119,7 +119,7 @@ export function specDataFiles(
 			file: fileOf(ROOT_FILE),
 		})),
 		groups: [...tree.groups.keys()].map((name) => {
-			const file = files.get(name);
+			const file = files.get(name)?.file;
 			return {
 				name,
 				meta: groupMeta(spec, name),
@@ -132,15 +132,20 @@ export function specDataFiles(
 }
 
 /**
- * Each group's file name: `groups/g-<kebab-case name>.json`, which no Windows device name can be,
+ * Each group's plans with its file name: `groups/g-<kebab-case name>.json`, which no Windows device name can be,
  * a long name cut short and ended by a hash of the group's, and `.2`, `.3`... after it for names
  * that come out alike (also by case), numbered in code unit order of the names so every build and
  * platform agrees.
  */
-function groupFiles(groups: ReadonlyArray<string>): Map<string, string> {
+function groupFiles(
+	groups: ReadonlyMap<string, ReadonlyArray<CommandPlan>>,
+): Map<string, { readonly file: string; readonly plans: ReadonlyArray<CommandPlan> }> {
 	const taken = new Map<string, number>();
-	const files = new Map<string, string>();
-	for (const group of groups.toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+	const files = new Map<
+		string,
+		{ readonly file: string; readonly plans: ReadonlyArray<CommandPlan> }
+	>();
+	for (const [group, plans] of [...groups].toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
 		const words = kebab(group);
 		const short =
 			words.length <= MAX_FILE_NAME
@@ -149,7 +154,7 @@ function groupFiles(groups: ReadonlyArray<string>): Map<string, string> {
 		const name = `g-${short}`;
 		const count = (taken.get(name) ?? 0) + 1;
 		taken.set(name, count);
-		files.set(group, `groups/${count === 1 ? name : `${name}.${count}`}.json`);
+		files.set(group, { file: `groups/${count === 1 ? name : `${name}.${count}`}.json`, plans });
 	}
 	return files;
 }
