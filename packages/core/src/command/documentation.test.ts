@@ -4,6 +4,7 @@ import { z } from "zod";
 import { defineCommand, defineContext, defineExtension } from "../index.ts";
 import { Crust } from "./crust.ts";
 import type { AnyCrust } from "./crust.ts";
+import type { CommandSnapshot } from "./snapshot.ts";
 import { buildCommandDocumentation, formatDefault, formatDescription } from "./documentation.ts";
 
 async function docs(app: AnyCrust) {
@@ -151,6 +152,31 @@ describe("buildCommandDocumentation", () => {
 		expect(model.snapshot).toBe(snapshot);
 		expect(model.children[0]?.snapshot).toBe(remote);
 		expect(model.children[0]?.children[0]?.snapshot).toBe(remote?.subCommands.add);
+	});
+
+	it("keeps the snapshot out of serialization, so a hidden lazy child is never built", async () => {
+		let root: CommandSnapshot | undefined;
+		const app = new Crust("app")
+			.add(
+				defineCommand("secret", { hidden: true }, () => {
+					throw new Error("the hidden recipe ran");
+				}),
+			)
+			.action(({ rootCommand }) => {
+				root = rootCommand;
+			});
+		await app.run([]);
+		if (root === undefined) {
+			throw new Error("the action did not run");
+		}
+		const model = buildCommandDocumentation(root);
+
+		const json = JSON.stringify(model);
+
+		expect(json).not.toContain("secret");
+		expect(Object.keys(model)).not.toContain("snapshot");
+		expect({ ...model }).not.toHaveProperty("snapshot");
+		expect(model.snapshot).toBe(root);
 	});
 
 	it("lists negations only for a flag with default: true", async () => {

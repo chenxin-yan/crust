@@ -205,7 +205,9 @@ export interface CommandDocumentation {
 	/**
 	 * The Command Snapshot this entry documents, for what documentation leaves out (e.g.
 	 * `outputSchema`). Walk `children` and read each child's `snapshot` instead of looking it up
-	 * by name. Enumerable, so `JSON.stringify` of an entry includes it.
+	 * by name. Not enumerable: `JSON.stringify`, a spread, or an enumerable deep comparison of
+	 * an entry leaves it out, so observing documentation never reaches hidden commands or builds
+	 * a lazy one.
 	 */
 	readonly snapshot: CommandSnapshot;
 }
@@ -391,7 +393,7 @@ function documentCommand(
 			];
 	const usage = usageSegments.map((segment) => segment.text).join(" ");
 
-	return Object.freeze({
+	const entry: CommandDocumentation = {
 		name: command.meta.name,
 		path: Object.freeze([...path]),
 		description: command.meta.description,
@@ -407,5 +409,7 @@ function documentCommand(
 		sections: Object.freeze([...(command.meta.sections ?? [])]),
 		children: Object.freeze(children),
 		snapshot: command,
-	});
+	};
+	Object.defineProperty(entry, "snapshot", { enumerable: false });
+	return Object.freeze(entry);
 }
