@@ -8,6 +8,7 @@ import type {
 	NoKeys,
 } from "@crustjs/core";
 import type { CommandInputSchema } from "@crustjs/core/tooling";
+import type { JsonObject } from "@crustjs/utils/json";
 
 import { printedOutput } from "./text-output.ts";
 
@@ -19,7 +20,7 @@ export interface CommandSchema {
 	/** JSON Schema of the command's arguments and flags as one flat object (`commandInputSchema`). */
 	readonly input: CommandInputSchema;
 	/** Draft 2020-12 JSON Schema of the result; absent without a convertible `.output()` schema. */
-	readonly output?: Readonly<Record<string, unknown>>;
+	readonly output?: Readonly<JsonObject>;
 }
 
 const PATH_ARG_DESCRIPTION = "Command path, e.g. `remote add`; omit for the root command";
