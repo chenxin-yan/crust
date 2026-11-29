@@ -22,7 +22,7 @@ import { formatCancelled, formatPromptLine, formatSubmitted } from "../core/util
 // Types
 // ────────────────────────────────────────────────────────────────────────────
 
-interface InputBaseOptions {
+export interface InputBaseOptions {
 	/** The prompt message displayed to the user */
 	readonly message?: string | undefined;
 	/** Placeholder text shown when the input is empty. Overrides the default value as visual placeholder when both are set. */
