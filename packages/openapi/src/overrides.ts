@@ -44,7 +44,7 @@ export interface OperationOverride<
 		| undefined;
 	/** The command's result from the response body, such as `(body) => (body as { result: unknown }).result`. */
 	readonly unwrap?: ((body: unknown, response: Response) => unknown) | undefined;
-	/** The JSON Schema of the result after `unwrap`; without it, an `unwrap`ped command advertises no output schema. */
+	/** The JSON Schema of the result after `unwrap`, as JSON data; without it, an `unwrap`ped command advertises no output schema. */
 	readonly outputSchema?: JsonSchema | undefined;
 }
 

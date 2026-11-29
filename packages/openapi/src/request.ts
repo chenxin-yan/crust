@@ -1,5 +1,6 @@
 import { CrustError } from "@crustjs/core";
-import { jsonErrorDetails } from "@crustjs/utils/json";
+import { jsonErrorDetails, parseJsonText } from "@crustjs/utils/json";
+import type { JsonValue } from "@crustjs/utils/json";
 
 import type { ApiClient } from "./client.ts";
 import { isJsonMediaType } from "./operations.ts";
@@ -290,7 +291,7 @@ export async function callOperation(
 	fetch: ApiClient["fetch"],
 	op: Operation,
 	input?: CallInput,
-): Promise<unknown> {
+): Promise<JsonValue | Response | undefined> {
 	const { path, init } = buildRequest(op, input);
 	return readOperationResponse(op, { path, method: init.method }, await fetch(path, init));
 }
@@ -305,7 +306,7 @@ export async function readOperationResponse(
 	op: Operation,
 	{ path, method }: { readonly path: string; readonly method: string },
 	response: Response,
-): Promise<unknown> {
+): Promise<JsonValue | Response | undefined> {
 	// Neither the query nor anything after it: a parameter may hold a credential.
 	const shown = `${method} ${path.replace(/\?[\s\S]*$/, "")}`;
 	if (!response.ok) {
@@ -322,7 +323,7 @@ export async function readOperationResponse(
 			return undefined;
 		}
 		try {
-			return JSON.parse(text);
+			return parseJsonText(text);
 		} catch {
 			// Without the parser's error as cause: it quotes the body.
 			throw new ApiResponseError(

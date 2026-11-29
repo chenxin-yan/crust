@@ -1,3 +1,5 @@
+import type { JsonValue } from "@crustjs/utils/json";
+
 import type { OpenApiSpec } from "./api-command.ts";
 import { defaultGroup, defaultName, kebab } from "./names.ts";
 import { isJsonMediaType, operationLabel, operations } from "./operations.ts";
@@ -5,7 +7,7 @@ import type { Diagnostic, Operation, Param } from "./operations.ts";
 import { mergeOverride } from "./overrides.ts";
 import type { OperationOverride, OverrideEntry } from "./overrides.ts";
 import { isSuccess } from "./request.ts";
-import { isArraySchema, publishedSchema, record, schemaFields, valueKind } from "./schema.ts";
+import { isArraySchema, list, publishedSchema, record, schemaFields, valueKind } from "./schema.ts";
 import type { JsonSchema, SchemaField } from "./schema.ts";
 
 export interface LintInput {
@@ -119,10 +121,13 @@ export function buildProblems(diagnostics: ReadonlyArray<Diagnostic>): string | 
 }
 
 /** The commands the spec's operations become, and every problem {@link lint} reports. */
-export function planCommands(input: LintInput): {
+/** The problems {@link planCommands} found, and the commands of the operations it planned. */
+export interface Plan {
 	diagnostics: Array<Diagnostic>;
 	commands: Array<CommandPlan>;
-} {
+}
+
+export function planCommands(input: LintInput): Plan {
 	const { spec, override = {}, added = {} } = input;
 	const model = operations(spec);
 	const diagnostics = [...model.diagnostics];
@@ -214,9 +219,9 @@ export function planCommands(input: LintInput): {
 		// An `undefined` entry is no entry: the default applies.
 		const bound = boundNames(fields);
 		const rename = (name: string) => {
-			const renamed = Object.hasOwn(fields.flagName ?? {}, name)
-				? fields.flagName![name]
-				: undefined;
+			const { flagName } = fields;
+			const renamed =
+				flagName !== undefined && Object.hasOwn(flagName, name) ? flagName[name] : undefined;
 			return typeof renamed === "string" ? renamed : kebab(name);
 		};
 		const pathParams = new Set(
@@ -605,12 +610,11 @@ function withoutListLimits(spec: OpenApiSpec, schema: JsonSchema, depth: number)
 		return schema;
 	}
 	const out = Object.fromEntries(Object.entries(node).filter(([key]) => !LIST_LIMITS.has(key)));
-	if (Array.isArray(node.allOf) && depth < ALL_OF_DEPTH) {
-		out.allOf = (node.allOf as ReadonlyArray<unknown>).map((member) => {
-			const resolved = publishedSchema(spec, member);
-			return record(resolved) === undefined
-				? member
-				: withoutListLimits(spec, resolved as JsonSchema, depth + 1);
+	const allOf = list(node.allOf);
+	if (allOf !== undefined && depth < ALL_OF_DEPTH) {
+		out.allOf = allOf.map((member) => {
+			const resolved = record(publishedSchema(spec, member));
+			return resolved === undefined ? member : withoutListLimits(spec, resolved, depth + 1);
 		});
 	}
 	return out;
@@ -620,7 +624,7 @@ function withoutListLimits(spec: OpenApiSpec, schema: JsonSchema, depth: number)
  * Whether a list schema fixes its leading items (`prefixItems`, or a 3.0-style `items` array),
  * also in its `allOf` members, resolved like published schemas.
  */
-function isTupleSchema(spec: OpenApiSpec, schema: unknown, depth: number): boolean {
+function isTupleSchema(spec: OpenApiSpec, schema: JsonValue | undefined, depth: number): boolean {
 	const node = record(schema);
 	if (node === undefined) {
 		return false;
@@ -628,10 +632,11 @@ function isTupleSchema(spec: OpenApiSpec, schema: unknown, depth: number): boole
 	if (node.prefixItems !== undefined || Array.isArray(node.items)) {
 		return true;
 	}
+	const allOf = list(node.allOf);
 	return (
-		Array.isArray(node.allOf) &&
+		allOf !== undefined &&
 		depth < ALL_OF_DEPTH &&
-		node.allOf.some((member) => isTupleSchema(spec, publishedSchema(spec, member), depth + 1))
+		allOf.some((member) => isTupleSchema(spec, publishedSchema(spec, member), depth + 1))
 	);
 }
 

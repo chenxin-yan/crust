@@ -1,5 +1,7 @@
+import type { JsonValue } from "@crustjs/utils/json";
+
 import type { OpenApiSpec } from "./api-command.ts";
-import { publishedSchema, record } from "./schema.ts";
+import { list, publishedSchema, record } from "./schema.ts";
 import type { JsonSchema } from "./schema.ts";
 import { deref, mergeParameters, rawOperations } from "./spec-traversal.ts";
 import type { METHODS } from "./spec-traversal.ts";
@@ -91,7 +93,16 @@ const SUPPORTED_VERSION = /^3\.[01](?:\.|$)/;
 // OpenAPI: "If in is "header" and the name field is "Accept", "Content-Type" or "Authorization",
 // the parameter definition SHALL be ignored."
 const IGNORED_HEADERS = new Set(["accept", "content-type", "authorization"]);
-const LOCATIONS: ReadonlySet<unknown> = new Set(["path", "query", "header", "cookie"]);
+const LOCATIONS: ReadonlySet<JsonValue | undefined> = new Set([
+	"path",
+	"query",
+	"header",
+	"cookie",
+]);
+
+function isLocation(value: JsonValue | undefined): value is Param["in"] {
+	return LOCATIONS.has(value);
+}
 
 /** `application/json` and `application/<anything>+json`, with or without parameters. */
 export function isJsonMediaType(type: string): boolean {
@@ -103,6 +114,12 @@ export function operationLabel(method: string, path: string): string {
 	return `${method.toUpperCase()} ${path}`;
 }
 
+/** The operations of a document, and the problems found in it, as {@link operations} lists them. */
+export interface OperationList {
+	operations: Array<Operation>;
+	diagnostics: Array<Diagnostic>;
+}
+
 /**
  * Every operation of an OpenAPI 3.0 or 3.1 document that has an operationId, in `paths` order and
  * then `get`, `put`, `post`, `delete`, `options`, `head`, `patch`, `trace`, as `api --list` lists them.
@@ -110,10 +127,7 @@ export function operationLabel(method: string, path: string): string {
  * diagnostics report an unsupported version (and no operations), an operation without an operationId
  * (left out; not reported when it is deprecated) and operationIds several operations share.
  */
-export function operations(spec: OpenApiSpec): {
-	operations: Array<Operation>;
-	diagnostics: Array<Diagnostic>;
-} {
+export function operations(spec: OpenApiSpec): OperationList {
 	const { openapi } = spec;
 	if (typeof openapi !== "string" || !SUPPORTED_VERSION.test(openapi)) {
 		const found =
@@ -133,11 +147,13 @@ export function operations(spec: OpenApiSpec): {
 			],
 		};
 	}
-	const schemaOf = (value: unknown): JsonSchema | undefined => {
+	const schemaOf = (value: JsonValue | undefined): JsonSchema | undefined => {
 		const schema = publishedSchema(spec, value);
 		return typeof schema === "boolean" ? schema : record(schema);
 	};
-	const mediaOf = (content: unknown): { contentType: string; schema?: JsonSchema } | undefined => {
+	const mediaOf = (
+		content: JsonValue | undefined,
+	): { contentType: string; schema?: JsonSchema } | undefined => {
 		const entries = Object.entries(record(content) ?? {});
 		const [contentType, media] =
 			entries.find(([type]) => isJsonMediaType(type)) ?? entries[0] ?? [];
@@ -150,8 +166,7 @@ export function operations(spec: OpenApiSpec): {
 
 	const diagnostics: Array<Diagnostic> = [];
 	const result: Array<Operation> = [];
-	for (const { method, path, operation, shared } of rawOperations(spec)) {
-		const op = operation as Readonly<Record<string, unknown>>;
+	for (const { method, path, operation: op, shared } of rawOperations(spec)) {
 		const id = text(op.operationId);
 		if (id === undefined) {
 			if (op.deprecated !== true) {
@@ -170,8 +185,8 @@ export function operations(spec: OpenApiSpec): {
 		for (const value of mergeParameters(spec, shared, op.parameters)) {
 			const param = record(deref(spec, value));
 			const name = param?.name;
-			const location = param?.in as Param["in"];
-			if (param === undefined || typeof name !== "string" || !LOCATIONS.has(location)) {
+			const location = param?.in;
+			if (param === undefined || typeof name !== "string" || !isLocation(location)) {
 				continue;
 			}
 			if (location === "header" && IGNORED_HEADERS.has(name.toLowerCase())) {
@@ -212,9 +227,7 @@ export function operations(spec: OpenApiSpec): {
 			id,
 			method,
 			path,
-			tags: Array.isArray(op.tags)
-				? op.tags.filter((tag): tag is string => typeof tag === "string")
-				: [],
+			tags: list(op.tags)?.filter((tag) => typeof tag === "string") ?? [],
 			...(summary !== undefined && { summary }),
 			...(description !== undefined && { description }),
 			deprecated: op.deprecated === true,
@@ -243,6 +256,6 @@ export function operations(spec: OpenApiSpec): {
 	return { operations: result, diagnostics };
 }
 
-function text(value: unknown): string | undefined {
+function text(value: JsonValue | undefined): string | undefined {
 	return typeof value === "string" && value !== "" ? value : undefined;
 }

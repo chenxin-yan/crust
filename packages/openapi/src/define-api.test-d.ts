@@ -268,6 +268,63 @@ function _typecheckSpecIsAUrlOrAnObject() {
 	defineApi({ spec: "./acme.openapi.jsonc", baseUrl });
 }
 
+function _typecheckSpecShapes() {
+	defineApi({ spec: new URL("./acme.openapi.jsonc", import.meta.url), baseUrl });
+	defineApi({
+		spec: { openapi: "3.1.0", paths: { "/users": { get: { operationId: "listUsers" } } } },
+		baseUrl,
+	});
+	// What TypeScript infers for `import spec from "./acme.openapi.json"`: literal properties, no index signature.
+	const imported: {
+		openapi: string;
+		info: { title: string; version: string };
+		paths: {
+			"/users/{id}": {
+				get: {
+					operationId: string;
+					parameters: Array<{
+						name: string;
+						in: string;
+						required: boolean;
+						schema: { type: string };
+					}>;
+					responses: { "200": { description: string } };
+				};
+			};
+		};
+		tags: Array<{ name: string; description: string }>;
+		"x-count": number;
+		"x-none": null;
+	} = {
+		openapi: "3.1.0",
+		info: { title: "Acme", version: "1" },
+		paths: {
+			"/users/{id}": {
+				get: {
+					operationId: "getUser",
+					parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+					responses: { "200": { description: "OK" } },
+				},
+			},
+		},
+		tags: [{ name: "users", description: "Users" }],
+		"x-count": 1,
+		"x-none": null,
+	};
+	defineApi({ spec: imported, baseUrl });
+	const readonlySpec = {
+		openapi: "3.1.0",
+		paths: { "/users": { get: { operationId: "listUsers", tags: ["users"] } } },
+	} as const;
+	defineApi({ spec: readonlySpec, baseUrl });
+	const optional: { openapi: string; paths: {}; summary?: string | undefined } = {
+		openapi: "3.1.0",
+		paths: {},
+	};
+	// @ts-expect-error -- a spec is JSON data, which holds no `undefined`
+	defineApi({ spec: optional, baseUrl });
+}
+
 const account = defineContext("account").setup(() => ({ id: "acc_1" }));
 const region = defineContext("region").setup(() => "eu");
 const purge = defineCommand("purge", (command) =>
