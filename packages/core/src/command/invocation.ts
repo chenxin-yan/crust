@@ -1,4 +1,3 @@
-/* oxlint-disable typescript/no-explicit-any -- a constraint that accepts every instantiation erases its type parameters with `any`. */
 import { isSignalIgnored } from "@crustjs/utils/signals";
 import {
 	readInput,
@@ -8,10 +7,11 @@ import {
 } from "@crustjs/utils/terminal";
 
 import { definingOf, validateContextAvailability } from "../api/context.ts";
-import type { AnyContextInstance } from "../api/context.ts";
+import type { AnyContextInstance, ContextMap } from "../api/context.ts";
 import type {
 	ExtensionData,
 	ExtensionDefaults,
+	ExtensionFlagsDef,
 	ExtensionHandler,
 	ExtensionHooks,
 	ExtensionSetupContext,
@@ -45,7 +45,7 @@ import type {
 	RunInputPayload,
 } from "../types.ts";
 import { createContextResolver } from "./context-resolver.ts";
-import type { CommandDefinition, CrustCommandContext } from "./crust.ts";
+import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
 import {
 	applyExtensionSections,
 	applyNodeContextSections,
@@ -199,7 +199,7 @@ function inputStream(input: InputSource | undefined, signal: AbortSignal): Invoc
 }
 
 /** A flag handler with the Extension that registered it. */
-interface BoundHandler extends ExtensionHandler<any, any, any> {
+interface BoundHandler extends ExtensionHandler<ExtensionFlagsDef, ContextMap> {
 	readonly by: string;
 	/** A `recursive: false` flag; a child may own an unrelated flag with the same name. */
 	readonly rootOnly: boolean;
@@ -213,10 +213,13 @@ interface PreparedInvocation {
 	extensions: ReadonlyArray<ExtensionData>;
 	/** Handlers by flag name; Extension flags never collide, so each flag has at most one. */
 	handlers: ReadonlyMap<string, BoundHandler>;
-	noAction?: { readonly by: string; readonly run: ExtensionHandler<any, any, any>["run"] };
+	noAction?: {
+		readonly by: string;
+		readonly run: ExtensionHandler<ExtensionFlagsDef, ContextMap>["run"];
+	};
 	renderer?: {
 		readonly by: string;
-		readonly select: NonNullable<ExtensionHooks<any, any, any>["renderer"]>;
+		readonly select: NonNullable<ExtensionHooks<ExtensionFlagsDef, ContextMap>["renderer"]>;
 	};
 	/** Run a command of the same application as `app.run()` does: the action's `runCommand`. */
 	runCommand: CrustCommandContext["runCommand"];
@@ -555,8 +558,7 @@ function checkExtensionCommandNames(
 		}
 	}
 	for (const extension of extensions) {
-		// SAFETY: every erased definition still satisfies the default instantiation at runtime.
-		for (const definition of extension.commands as ReadonlyArray<CommandDefinition>) {
+		for (const definition of extension.commands) {
 			const own = [definition.name, ...(definition[commandDefinitionInternal].meta.aliases ?? [])];
 			if (own.some((spelling) => spellings.has(spelling))) {
 				throw new CrustError(
@@ -753,8 +755,7 @@ export function buildExtensionTree(
 				checkExtensionCommandNames(entries, extensions);
 			}
 			for (const extension of extensions) {
-				// SAFETY: every erased definition still satisfies the default instantiation at runtime.
-				for (const definition of extension.commands as ReadonlyArray<CommandDefinition>) {
+				for (const definition of extension.commands) {
 					const meta = { name: definition.name, ...definition[commandDefinitionInternal].meta };
 					contributedBy.set(definition.name, extension.id);
 					let child: CommandNode | undefined;
@@ -1068,7 +1069,7 @@ async function dispatch(
 			return snapshots.command;
 		},
 		commandPath: Object.freeze([...route.commandPath]),
-		commandPathOf: (definition: CommandDefinition) => commandPathOf(rootNode, definition),
+		commandPathOf: (definition: AnyCommandDefinition) => commandPathOf(rootNode, definition),
 		parseCommandArgv: (path: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
 			parseCommandArgv(rootNode, path, commandArgv),
 		get args() {
@@ -1449,7 +1450,7 @@ async function renderFailure(
 				return snapshots.command;
 			},
 			commandPath: Object.freeze(route ? [...route.commandPath] : [prepared.rootNode.meta.name]),
-			commandPathOf: (definition: CommandDefinition) =>
+			commandPathOf: (definition: AnyCommandDefinition) =>
 				commandPathOf(prepared.rootNode, definition),
 			parseCommandArgv: (path, commandArgv) =>
 				parseCommandArgv(prepared.rootNode, path, commandArgv),

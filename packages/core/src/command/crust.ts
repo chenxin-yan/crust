@@ -1,4 +1,4 @@
-/* oxlint-disable typescript/no-explicit-any -- a constraint that accepts every instantiation erases its type parameters with `any`. */
+/* oxlint-disable typescript/no-explicit-any -- `BuilderState` and the `.group()` implementation signature erase builder states with `any`; see their comments. */
 import type { InferInput, InferOutput, StandardSchema } from "@crustjs/utils/schema";
 
 import { validateContextAvailability, definingOf } from "../api/context.ts";
@@ -16,7 +16,6 @@ import type {
 import type {
 	AnyExtension,
 	AnyExtensionFactory,
-	Extension,
 	ExtensionData,
 	ExtensionsProvidesOutput,
 	RootMetaKey,
@@ -192,18 +191,14 @@ export interface RootCommandMeta
 	readonly sections?: ReadonlyArray<CommandSectionInput> | undefined;
 }
 
-export type AnyCommandDefinitionBuilder = Crust<
-	any,
-	any,
-	any,
-	any,
-	any,
-	any,
-	any,
-	any,
-	any,
-	"recipe"
->;
+/**
+ * What a command recipe returns: a builder, read at run time only for its node and the flags it
+ * inherited. Its types stay on the recipe's own builder type, which `defineCommand` reads.
+ */
+export interface AnyCommandDefinitionBuilder {
+	readonly _node: CommandNode;
+	readonly _ancestorOwnedFlags: FlagsDef;
+}
 
 // Sealed recipes build local types; .add checks the completed shape against
 // call-site Context flags. Checked attachment carries destination validation into the recipe.
@@ -213,7 +208,7 @@ type CommandRecipe<Builder extends AnyCommandDefinitionBuilder = AnyCommandDefin
 
 interface CommandDefinitionInternal {
 	readonly name: string;
-	readonly recipe: (command: AnyCommandDefinitionBuilder) => AnyCommandDefinitionBuilder;
+	readonly recipe: (command: CommandDefinitionBuilder<NoKeys, []>) => AnyCommandDefinitionBuilder;
 	readonly meta: Omit<CommandMeta, "name">;
 	/** Defined with `.command()`: it sees the parent's Contexts in `ctx`, so it parses their flags too. */
 	readonly inline?: true;
@@ -253,6 +248,17 @@ export interface CommandDefinition<
 	};
 }
 
+/**
+ * Any command definition, whatever its name, aliases, input shape, and Context dependencies:
+ * the type to hold or pass definitions without reading their types. It claims only what every
+ * definition carries at run time, its `name` and definition data.
+ */
+export interface AnyCommandDefinition {
+	readonly name: string;
+	/** @internal */
+	readonly [commandDefinitionInternal]: CommandDefinitionInternal;
+}
+
 /** @internal */
 export type CommandDefinitionData<D> = D extends {
 	readonly [commandDefinitionInternal]: infer Data;
@@ -290,7 +296,7 @@ function takeSpellingIndex(node: CommandNode): Set<string> {
 function checkSiblingNames(
 	parent: CommandNode,
 	head: AddedChild | undefined,
-	definitions: ReadonlyArray<CommandDefinition>,
+	definitions: ReadonlyArray<AnyCommandDefinition>,
 ): void {
 	const siblingSpellings = takeSpellingIndex(parent);
 	for (const definition of definitions) {
@@ -319,7 +325,7 @@ function checkSiblingNames(
 }
 
 function materializeCommandDefinition(
-	definition: CommandDefinition,
+	definition: AnyCommandDefinition,
 	parent: CommandNode,
 	extensionId?: string,
 ): CommandNode {
@@ -473,7 +479,7 @@ type InlineShape<S, CF extends FlagsDef> =
 type EntryShape<S, CF extends FlagsDef | false> = [CF] extends [FlagsDef] ? InlineShape<S, CF> : S;
 
 type DefinitionsTree<
-	Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>,
+	Ds extends ReadonlyArray<AnyCommandDefinition>,
 	CtxFlags extends FlagsDef | false = false,
 > = [Ds] extends [
 	readonly [
@@ -496,7 +502,7 @@ type DefinitionsTree<
 	: DefinitionsTreeSlow<Ds, CtxFlags>;
 
 type DefinitionsTreeSlow<
-	Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>,
+	Ds extends ReadonlyArray<AnyCommandDefinition>,
 	CtxFlags extends FlagsDef | false,
 > =
 	string extends AttachedCommandSpellings<Ds>
@@ -543,7 +549,7 @@ type ExtensionCommands<
 			...Acc,
 			...(ExtensionCommandDefs<Es[number]>[number] extends never
 				? readonly []
-				: ReadonlyArray<CommandDefinition<any, any, any, any>>),
+				: ReadonlyArray<AnyCommandDefinition>),
 		];
 
 type ExtensionProviders<E> = [E] extends [never]
@@ -866,8 +872,8 @@ export function defineCommand(
 	}
 	const internal: CommandDefinitionInternal = {
 		name,
-		// SAFETY: overloads pair each recipe with its declared dependency context; storage erases it.
-		recipe: recipe as CommandDefinitionInternal["recipe"],
+		// SAFETY: every public overload passes a recipe; only the shared signature makes it optional.
+		recipe: recipe as CommandRecipe,
 		meta,
 	};
 	const { aliases: _aliases, ...renamedMeta } = meta;
@@ -1007,7 +1013,7 @@ type AnyActionCompletion = readonly [result: unknown, events: ReadonlyArray<unkn
  */
 type ActionCompletion<R> =
 	IsAny<R> extends true
-		? readonly [result: any, events: ReadonlyArray<unknown> | undefined]
+		? readonly [result: R, events: ReadonlyArray<unknown> | undefined]
 		: [R] extends [never]
 			? readonly [result: never, events: never]
 			: R extends AsyncGenerator<infer Event, infer Returned>
@@ -1269,7 +1275,7 @@ type AfterExtend<
 
 type AfterAdd<
 	State extends BuilderState,
-	Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>,
+	Ds extends ReadonlyArray<AnyCommandDefinition>,
 	// Context-owned flags the added commands inherit: inline `.command()` children only.
 	Inherited extends FlagsDef | false = false,
 > = Crust<
@@ -1315,7 +1321,9 @@ type AddedRecipeDeps<
 	: RecipeDepsOf<State["facts"]>;
 
 type ExtensionHookDemand<E> = E extends AnyExtension
-	? (deps: NonNullable<DefiningOf<E>["_hookDeps"]>) => void
+	? DefiningOf<E> extends { readonly _hookDeps?: infer HookDeps }
+		? (deps: NonNullable<HookDeps>) => void
+		: never
 	: never;
 
 // Intersect hook demands before an empty branch can erase another branch's keys.
@@ -1344,7 +1352,7 @@ type DescendantValuesBrand<Tree, Deps> = keyof Deps extends never
 		>;
 
 type DefinitionDescendantValuesBrand<
-	Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>,
+	Ds extends ReadonlyArray<AnyCommandDefinition>,
 	Deps,
 	// Guard first: alias arguments are instantiated eagerly, even on the `unknown` branch.
 > = keyof Deps extends never ? unknown : DescendantValuesBrand<DefinitionsTree<Ds>, Deps>;
@@ -1447,7 +1455,7 @@ export interface CommandGroupBuilder<State> {
 	readonly _stateIn: (state: State) => void;
 	/** Register command definitions listed under this group's heading; see `Crust.add`. */
 	add<
-		const Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>> = never,
+		const Ds extends ReadonlyArray<AnyCommandDefinition> = never,
 		S extends BuilderState = ExplicitTypeArgumentsError,
 	>(
 		this: StateReceiver<S>,
@@ -1514,13 +1522,20 @@ const groupHandles = new WeakMap<
 // The runtime-erased builder methods a group handle forwards to.
 type AnyRuntimeCrust = {
 	_node: CommandNode;
-	add(...definitions: ReadonlyArray<CommandDefinition>): AnyRuntimeCrust;
+	add(...definitions: ReadonlyArray<AnyCommandDefinition>): AnyRuntimeCrust;
 	command(name: string, ...rest: ReadonlyArray<unknown>): AnyRuntimeCrust;
 	flags(record: FlagsInput): AnyRuntimeCrust;
 	_clone<Out>(nodeOverrides: Partial<CommandNode>): Out;
 };
 
-function groupHandle(builder: AnyRuntimeCrust, group: CommandGroup): object {
+/** The runtime handle a `.group()` block receives; `GroupBuilder` adds the types. */
+interface ErasedGroupHandle {
+	add(...definitions: ReadonlyArray<AnyCommandDefinition>): ErasedGroupHandle;
+	command(name: string, ...rest: ReadonlyArray<unknown>): ErasedGroupHandle;
+	flags(record: FlagsInput): ErasedGroupHandle;
+}
+
+function groupHandle(builder: AnyRuntimeCrust, group: CommandGroup): ErasedGroupHandle {
 	const { title } = group;
 	const commands = (next: AnyRuntimeCrust, names: ReadonlyArray<string>) =>
 		groupHandle(
@@ -1530,8 +1545,8 @@ function groupHandle(builder: AnyRuntimeCrust, group: CommandGroup): object {
 				commands: Object.freeze([...("commands" in group ? group.commands : []), ...names]),
 			}),
 		);
-	const handle = {
-		add: (...definitions: ReadonlyArray<CommandDefinition>) =>
+	const handle: ErasedGroupHandle = {
+		add: (...definitions: ReadonlyArray<AnyCommandDefinition>) =>
 			commands(
 				builder.add(...definitions),
 				definitions.map(({ name }) => name),
@@ -1574,7 +1589,17 @@ type DefinedRootMetaKeys<Meta extends RootCommandMeta | undefined> = {
 }[RootMetaKey];
 
 type ExtensionMetaKeys<E> =
-	DefiningOf<E> extends ExtensionData<any, any, any, any, infer K> ? K : never;
+	DefiningOf<E> extends ExtensionData<
+		infer _Deps,
+		infer _Provide,
+		infer _FlagDefs,
+		infer _Commands,
+		infer K,
+		infer _HookDeps,
+		infer _HookFlags
+	>
+		? K
+		: never;
 
 type MissingRootMetaMessage<K extends RootMetaKey> = K extends unknown
 	? `Extension requires root metadata "${K}"; pass it to new Crust(name, { ${K} })`
@@ -1583,8 +1608,8 @@ type MissingRootMetaMessage<K extends RootMetaKey> = K extends unknown
 /** Name missing metadata while accepting generic requirements covered by the root. */
 type MissingRootMetaBrand<E, Defined extends RootMetaKey> =
 	// Structural assignability still works when the conditional defers on generic metadata keys.
-	| Extension<any, any, any, any, Defined>
-	| ([E] extends [Extension<any, any, any, any, Defined>]
+	| AnyExtension<Defined>
+	| ([E] extends [AnyExtension<Defined>]
 			? unknown
 			: {
 					readonly FIX_ROOT_META: MissingRootMetaMessage<Exclude<ExtensionMetaKeys<E>, Defined>>;
@@ -2065,7 +2090,7 @@ export class Crust<
 		}
 	): AfterExtend<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Es, Meta, Caps>;
 
-	extend<const Es extends ReadonlyArray<Extension<any, any, any, any, DefinedRootMetaKeys<Meta>>>>(
+	extend<const Es extends ReadonlyArray<AnyExtension<DefinedRootMetaKeys<Meta>>>>(
 		...inputs: Es
 	): AfterExtend<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Es, Meta, Caps> {
 		const extensions = inputs.map(definingOf);
@@ -2098,7 +2123,7 @@ export class Crust<
 	 * from source and in `crust build`, not in built artifacts.
 	 */
 	add<
-		const Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>> = never,
+		const Ds extends ReadonlyArray<AnyCommandDefinition> = never,
 		State extends BuilderState = ExplicitTypeArgumentsError,
 	>(
 		this: StateReceiver<State>,
@@ -2107,9 +2132,7 @@ export class Crust<
 			DefinitionDescendantValuesBrand<Ds, State["facts"]["demands"]>
 	): AfterAdd<State, Ds>;
 
-	add<const Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>>(
-		...definitions: Ds
-	): unknown {
+	add<const Ds extends ReadonlyArray<AnyCommandDefinition>>(...definitions: Ds): unknown {
 		return this._addDefinitions<AfterAdd<this["_state"], Ds>>(definitions);
 	}
 
@@ -2201,6 +2224,8 @@ export class Crust<
 		block: (group: GroupBuilder<State>) => R,
 	): GroupResult<R["_state"]>;
 
+	// `any`: the public block takes a `GroupBuilder<State>`, which no erased handle type relates to,
+	// and this signature must accept every overload; the block is called with an ErasedGroupHandle.
 	group(title: string, block: (group: any) => object): unknown {
 		// SAFETY: the types let a block return only a handle groupHandle created.
 		const { builder, group } = groupHandles.get(block(groupHandle(this, { title, commands: [] })))!;
@@ -2211,7 +2236,7 @@ export class Crust<
 		return builder._clone({ groups: Object.freeze([...(builder._node.groups ?? []), group]) });
 	}
 
-	private _addDefinitions<Out>(definitions: ReadonlyArray<CommandDefinition>): Out {
+	private _addDefinitions<Out>(definitions: ReadonlyArray<AnyCommandDefinition>): Out {
 		// Recipes run later, on first use (see ChildEntry), each against this builder as its
 		// parent, never an earlier sibling; builders are immutable, so capturing the node is safe.
 		const parent = this._node;

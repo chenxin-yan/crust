@@ -48,6 +48,7 @@ export type {
 } from "./command/snapshot.ts";
 // Command definitions and context
 export type {
+	AnyCommandDefinition,
 	AnyCrust,
 	CommandConfig,
 	CommandDefinition,

@@ -11,7 +11,7 @@ import {
 } from "../parsing/spellings.ts";
 import type { FlagSpelling } from "../parsing/spellings.ts";
 import type { ArgsDef, CommandMeta, FlagDef, FlagsDef } from "../types.ts";
-import type { CommandDefinition, CrustCommandContext } from "./crust.ts";
+import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
 import type { CommandGroup } from "./snapshot.ts";
 
 export const commandDefinitionInternal: unique symbol = Symbol.for("crust.commandDefinition");
@@ -444,7 +444,7 @@ export function cloneFlagRegistry(
 export interface AddedChild extends ChildEntry {
 	readonly next: AddedChild | undefined;
 	/** Lets preparation materialize a root child against a parent carrying Extension providers. */
-	readonly definition: CommandDefinition;
+	readonly definition: AnyCommandDefinition;
 	/** The builder node at `.add()` time: `.provide()` stays positional. */
 	readonly parent: CommandNode;
 }
@@ -460,7 +460,7 @@ export interface ChildEntry {
 	/** Materializes the child once; a throwing recipe throws again on the next call. */
 	readonly resolve: () => CommandNode;
 	/** The definition `.add()` or an Extension contributed the child from. */
-	readonly definition?: CommandDefinition | undefined;
+	readonly definition?: AnyCommandDefinition | undefined;
 }
 
 /** The node's children in insertion order, without materializing pending ones. */
@@ -512,7 +512,7 @@ export function subCommandsOf(node: CommandNode): Record<string, CommandNode> {
 interface LazyChildren {
 	readonly pending: ReadonlyMap<string, { meta: CommandMeta; resolve: () => CommandNode }>;
 	readonly built: ReadonlyMap<string, CommandNode>;
-	readonly definitions: ReadonlyMap<string, CommandDefinition>;
+	readonly definitions: ReadonlyMap<string, AnyCommandDefinition>;
 }
 
 const lazyChildren = new WeakMap<object, LazyChildren>();
@@ -529,7 +529,7 @@ export function lazyChildRecord(
 	const record: Record<string, CommandNode> = {};
 	const pending = new Map<string, { meta: CommandMeta; resolve: () => CommandNode }>();
 	const built = new Map<string, CommandNode>();
-	const definitions = new Map<string, CommandDefinition>();
+	const definitions = new Map<string, AnyCommandDefinition>();
 	for (const entry of entries) {
 		if (entry.definition) {
 			definitions.set(entry.name, entry.definition);
@@ -555,7 +555,7 @@ export function lazyChildRecord(
  */
 export function commandPathOf(
 	root: CommandNode,
-	definition: CommandDefinition,
+	definition: AnyCommandDefinition,
 ): ReadonlyArray<string> | undefined {
 	let level: Array<{ node: CommandNode; path: ReadonlyArray<string> }> = [
 		{ node: root, path: [root.meta.name] },
