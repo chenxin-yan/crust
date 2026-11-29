@@ -86,7 +86,6 @@ function writeStageFixture(tmpDir: string, manifest: DistributionManifest) {
 				{
 					name: pkg.name,
 					version: manifest.version,
-					bin: pkg.bins,
 					os: [pkg.os],
 					cpu: [pkg.cpu],
 					...(pkg.libc ? { libc: [pkg.libc] } : {}),
@@ -409,12 +408,11 @@ describe("publish manifest validation", () => {
 
 		const stagedPath = join(tmpDir, "darwin-arm64", "package.json");
 		const staged = JSON.parse(readFileSync(stagedPath, "utf8"));
-		writeFileSync(
-			stagedPath,
-			JSON.stringify({ ...staged, bin: { ...staged.bin, "demo-admin": "bin/demo-admin" } }),
-		);
+		// Only the root package provides the commands: a platform package with a `bin` of the same
+		// name makes npm 10 drop the root's command.
+		writeFileSync(stagedPath, JSON.stringify({ ...staged, bin: { demo: "bin/demo" } }));
 		expect(() => validatePublishManifest(tmpDir, manifest)).toThrow(
-			"Staged package darwin-arm64 is missing correct bin metadata for demo-admin.",
+			"Staged package darwin-arm64 must not declare bin: the root package provides the commands.",
 		);
 		writeFileSync(stagedPath, JSON.stringify(staged));
 
@@ -448,16 +446,10 @@ describe("publish manifest validation", () => {
 		expect(() => validatePublishManifest(tmpDir, repeated)).toThrow(/unique/);
 	});
 
-	it("rejects extra commands in either platform bin map", () => {
+	it("rejects extra commands in a platform package's manifest entry", () => {
 		const extra = structuredClone(manifest);
 		extra.packages[0]!.bins.extra = "bin/extra";
 		expect(() => validatePublishManifest(tmpDir, extra)).toThrow(/command/);
-
-		const stagedPath = join(tmpDir, "linux-x64", "package.json");
-		const staged = JSON.parse(readFileSync(stagedPath, "utf8"));
-		staged.bin.extra = "bin/extra";
-		writeFileSync(stagedPath, JSON.stringify(staged));
-		expect(() => validatePublishManifest(tmpDir, manifest)).toThrow(/command/);
 	});
 
 	it("rejects missing staged directories", () => {
@@ -465,6 +457,29 @@ describe("publish manifest validation", () => {
 		expect(() => validatePublishManifest(tmpDir, manifest)).toThrow(
 			/Missing staged package directory/,
 		);
+	});
+
+	it("warns when Unix binaries are published from Windows, which records no execute permission", async () => {
+		const stderr = vi.fn((_text: string) => {});
+		const publish = () =>
+			publishStagedPackages(
+				manifest,
+				{ stageDir: tmpDir, dryRun: true, runNpm: mockNpm() },
+				{ stdout: () => {}, stderr },
+			);
+		await publish();
+		if (process.platform !== "win32") expect(stderr).not.toHaveBeenCalled();
+
+		const platform = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+		try {
+			stderr.mockClear();
+			await publish();
+			expect(stderr).toHaveBeenCalledWith(
+				expect.stringContaining("carry no execute permission: linux-x64, darwin-arm64"),
+			);
+		} finally {
+			platform.mockRestore();
+		}
 	});
 
 	it("supports dry-run without spawning npm at all", async () => {
@@ -510,12 +525,14 @@ describe("publish manifest validation", () => {
 					{ cwd: join(tmpDir, dir), stdio: isTTY ? "inherit" : "collect" },
 				]),
 			);
+			// npm's own lines only: on Windows the publish also warns about the Unix targets.
+			const registryStderr = stderr.mock.calls.filter(([line]) => line === "registry stderr");
 			if (isTTY) {
 				expect(stdout).not.toHaveBeenCalledWith("registry stdout");
-				expect(stderr).not.toHaveBeenCalled();
+				expect(registryStderr).toEqual([]);
 			} else {
 				expect(stdout).toHaveBeenCalledWith("registry stdout");
-				expect(stderr.mock.calls).toEqual(manifest.publishOrder.map(() => ["registry stderr"]));
+				expect(registryStderr).toHaveLength(manifest.publishOrder.length);
 			}
 		} finally {
 			which.mockRestore();

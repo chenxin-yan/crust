@@ -350,19 +350,22 @@ export function validatePublishManifest(
 		}
 
 		for (const command of commands) {
-			const binary = pkg.bins[command];
-			if (binary === undefined || stagedPackageJson.bin?.[command] !== binary) {
+			if (pkg.bins[command] === undefined) {
 				throw new Error(
 					`Staged package ${pkg.dir} is missing correct bin metadata for ${command}.`,
 				);
 			}
 		}
 
-		if (
-			Object.keys(pkg.bins).length !== commands.length ||
-			Object.keys(stagedPackageJson.bin ?? {}).length !== commands.length
-		) {
+		if (Object.keys(pkg.bins).length !== commands.length) {
 			throw new Error(`Staged package ${pkg.dir} commands do not match manifest.json root.bins.`);
+		}
+
+		// A `bin` of the root's name in an optional package npm skips makes npm 10 drop the command.
+		if (stagedPackageJson.bin !== undefined) {
+			throw new Error(
+				`Staged package ${pkg.dir} must not declare bin: the root package provides the commands.`,
+			);
 		}
 
 		if (optionalDeps[pkg.name] !== rootPackageJson.version) {
@@ -473,6 +476,16 @@ export async function publishStagedPackages(
 	io: LineIO,
 ): Promise<void> {
 	const staged = validatePublishManifest(options.stageDir, manifest);
+
+	// Windows records no execute permission, and a platform package has no `bin` for npm to make
+	// executable at install. The launcher adds the permission on first run, which a user who does
+	// not own the installed file (`sudo npm install -g`) cannot do.
+	const unix = manifest.packages.filter((pkg) => pkg.os !== "win32").map((pkg) => pkg.dir);
+	if (process.platform === "win32" && unix.length > 0) {
+		io.stderr(
+			`Warning: published from Windows, these binaries carry no execute permission: ${unix.join(", ")}. A user who does not own the installed files cannot start them; publish these targets from Linux or macOS.`,
+		);
+	}
 
 	const command = buildPublishCommand({ tag: options.tag, registry: options.registry });
 	io.stdout(`${dim("Publish order:")} ${manifest.publishOrder.join(" -> ")}`);

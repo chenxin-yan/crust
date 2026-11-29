@@ -83,6 +83,11 @@ global:  ~/.agents/skills/my-cli -> /usr/lib/node_modules/my-cli/skills/my-cli
 
 Only the shared link in `.agents/skills` points at the packaged skill. An agent with its own skills folder at that scope gets a link to the shared link; an agent that reads `.agents/skills` needs nothing else. This is the layout `npx skills` writes. If the shared link cannot be made (a directory the skill does not own, left in place), no agent link is made for that skill at that scope. Project links are relative and global links are absolute.
 
+The shared link leads to wherever the CLI's own files really are, so whether a project link can be committed depends on where the install put them. Read it with `readlink .agents/skills/my-cli`:
+
+- Commit it when its target is a path every checkout has after install, such as `../../node_modules/my-cli/skills/my-cli`. npm gives that for a [runtime package](/docs/guide/build-and-distribution#choose-an-artifact-to-ship) the project depends on.
+- Leave it out of version control when its target names one install: a platform package, such as `node_modules/my-cli-linux-x64/bin/skills/my-cli` for a binary release from npm, or a package manager's store folder, such as pnpm's `node_modules/.pnpm/my-cli@1.2.3/node_modules/my-cli/skills/my-cli`, which changes with the version. Elsewhere such a link is broken until the CLI there repairs it, which changes the file.
+
 Before each Command Action, an installed CLI checks only the shared link of each scope, unless `autoUpdate: false`. Agent links point at the shared link, which does not move, so they are not inspected:
 
 - It re-links a Crust-owned shared link whose target no longer exists, silently, and never creates one that was not installed. A repair that fails prints one line and does not stop the command.

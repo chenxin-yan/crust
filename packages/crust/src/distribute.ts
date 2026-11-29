@@ -373,9 +373,13 @@ function validatePeerDependencies(
 	return { peerDependencies: ranges, peerDependenciesMeta };
 }
 
+/**
+ * A platform package holds the binary for the root package's launcher and is not installed on its
+ * own, so it declares no `bin`: the root provides the commands. (A `bin` of the same name in an
+ * optional package npm skips also makes npm 10 drop the root's command.)
+ */
 function buildDistributionPlatformPackageJson(
 	metadata: DistributionMetadata,
-	commands: readonly string[],
 	target: DistributionTarget,
 ): PlatformPublishPackageJson {
 	return {
@@ -383,7 +387,6 @@ function buildDistributionPlatformPackageJson(
 		name: target.packageName,
 		version: metadata.version,
 		files: ["bin"],
-		bin: platformBinMap(commands, target),
 		os: [target.os],
 		cpu: [target.cpu],
 		...(target.libc ? { libc: [target.libc] } : {}),
@@ -401,6 +404,13 @@ function pickRootMetadata(pkgJson: IdentifiedPackageJson): PublishPackageMetadat
 		if (value !== undefined) {
 			metadata[key] = value;
 		}
+	}
+	// pnpm writes `publishConfig.bin` over `bin` when it packs. Each staged `bin` is generated:
+	// the project's override would replace the root's launchers and give a platform package a command.
+	const { publishConfig } = metadata;
+	if (publishConfig !== undefined && isJsonObject(publishConfig)) {
+		const { bin: _bin, ...kept } = publishConfig;
+		metadata.publishConfig = kept;
 	}
 
 	return metadata;
@@ -565,7 +575,7 @@ function stageDistributionPackages(
 		mkdirSync(join(target.packageDir, "bin"), { recursive: true });
 		writeJson(
 			join(target.packageDir, "package.json"),
-			buildDistributionPlatformPackageJson(platformMetadata, commands, target),
+			buildDistributionPlatformPackageJson(platformMetadata, target),
 		);
 	}
 
