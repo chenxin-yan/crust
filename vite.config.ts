@@ -73,8 +73,6 @@ export default defineConfig({
 			"import/no-cycle": "error",
 			"vite-plus/prefer-vite-plus-imports": "error",
 
-			// `{}` is the intersection identity the builders accumulate type state onto. Empty interfaces stay banned.
-			"typescript/no-empty-object-type": ["error", { allowObjectTypes: "always" }],
 			// Vitest takes a failure message as the second argument.
 			"vitest/valid-expect": ["error", { maxArgs: 2 }],
 			// `expectTypeOf` is Vitest's; the other three are test helpers that assert on their own.
@@ -134,8 +132,10 @@ export default defineConfig({
 					// `importOriginal<typeof import("...")>()` is how `vi.mock` types the real module.
 					"typescript/consistent-type-imports": ["error", { disallowTypeAnnotations: false }],
 					"typescript/unbound-method": "off",
-					// Type tests assert on `{}` results deliberately.
+					// Type tests assert on `{}` results and write builder type state as `{}` deliberately, and a few
+					// tests cast a value to `{}` to hide its keys from the types.
 					"typescript/no-generated-empty-object-type": "off",
+					"typescript/no-empty-object-type": "off",
 					// Tests hand the API wrongly typed values and call through expected type errors on purpose,
 					// read JSON fixtures untyped, and return Vitest's `any` asymmetric matchers.
 					"quality/no-chained-type-assertions": "off",

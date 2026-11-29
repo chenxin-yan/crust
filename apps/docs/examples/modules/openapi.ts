@@ -147,8 +147,8 @@ export const grown = api.each(() => ({ exclude: true })).override({ getUser: { e
 declare module "@crustjs/openapi" {
 	interface Specs {
 		acme: {
-			paths: {};
-			components: {};
+			paths: Record<string, never>;
+			components: Record<string, never>;
 			operations: {
 				getUser: {
 					parameters: { query?: never; header?: never; path: { id: string }; cookie?: never };

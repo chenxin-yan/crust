@@ -1,7 +1,7 @@
 import { Crust, defineExtension } from "@crustjs/core";
-import type { Extension } from "@crustjs/core";
+import type { Extension, NoKeys } from "@crustjs/core";
 
-type Stamp<MetaKeys extends "version"> = Extension<{}, [], {}, [], MetaKeys>;
+type Stamp<MetaKeys extends "version"> = Extension<NoKeys, [], NoKeys, [], MetaKeys>;
 
 export interface StampFactory {
 	(version: string): Stamp<never>; // an explicit value needs no root metadata
