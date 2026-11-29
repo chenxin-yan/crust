@@ -10,7 +10,10 @@ import type {
 } from "@crustjs/core";
 import type { RunInputPayload } from "@crustjs/core/tooling";
 
-/** The typed `run()` input of the command added from definition `D`. */
+/**
+ * The typed `run()` input of the command added from definition `D`. An erased definition
+ * (`AnyCommandDefinition`) has no shape to check input against, so it takes none.
+ */
 type DefinitionInput<D> =
 	D extends CommandDefinition<
 		string,
@@ -19,7 +22,7 @@ type DefinitionInput<D> =
 		infer _Deps
 	>
 		? RunInput<Shape>
-		: RunInputPayload;
+		: undefined;
 
 /** A follow-up step to suggest: a command the application adds, or a command line as text. */
 export type NextStep =
