@@ -16,7 +16,7 @@ import type { BuildReport } from "@crustjs/core";
 import { INSTALLED_COMMAND_NAME_RULE, isInstalledCommandName } from "@crustjs/core/tooling";
 import { bold, dim, green, yellow } from "@crustjs/style";
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { runProcess } from "@crustjs/utils/process";
@@ -66,7 +66,7 @@ function readUserPackageJson(cwd: string): JsonObject {
 
 	let packageJson: JsonValue;
 	try {
-		packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as JsonValue;
+		packageJson = parseJsonText(readFileSync(packageJsonPath, "utf8"));
 	} catch (error) {
 		throw new Error(
 			`Failed to parse package.json in ${cwd}: ${error instanceof Error ? error.message : String(error)}`,
@@ -207,6 +207,12 @@ const NON_DEPENDENCY_SECTIONS = [
 	"peerDependencies",
 ] as const;
 
+const rejectCrustPackage = (quoted: string, detail: string): never => {
+	throw new Error(
+		`package.json crust.external cannot name ${quoted}${detail}.\n  Crust packages must stay bundled: core detects a packaged build through a define the bundler injects, and an external Crust package would load a second copy of core.`,
+	);
+};
+
 /**
  * `crust.external` names ship as root `dependencies` of a Node or Bun runtime
  * package, so each needs a publishable `dependencies` range. Crust packages
@@ -230,11 +236,6 @@ function validateExternal(
 	}
 	const dependencies =
 		pkg.dependencies !== undefined && isJsonObject(pkg.dependencies) ? pkg.dependencies : {};
-	const rejectCrustPackage = (quoted: string, detail: string): never => {
-		throw new Error(
-			`package.json crust.external cannot name ${quoted}${detail}.\n  Crust packages must stay bundled: core detects a packaged build through a define the bundler injects, and an external Crust package would load a second copy of core.`,
-		);
-	};
 	for (const name of external) {
 		const quoted = JSON.stringify(name);
 		if (name.startsWith("@crustjs/")) {
@@ -281,13 +282,14 @@ function resolveBuildRuntime(pkg: JsonObject, config: CrustConfig): ResolvedRunt
 	return { runtime: "bun", source: "default" };
 }
 
+const fileCount = (files: ReadonlyArray<string>) =>
+	`${files.length} ${files.length === 1 ? "file" : "files"}`;
+
 function printBuildReport(command: string, report: BuildReport, stdout: LineIO["stdout"]): void {
 	if (report.extensions.length === 0) {
 		return;
 	}
 	stdout(`Preparing Command Snapshot for ${command}...`);
-	const fileCount = (files: ReadonlyArray<string>) =>
-		`${files.length} ${files.length === 1 ? "file" : "files"}`;
 	const idWidth = Math.max(...report.extensions.map(({ id }) => id.length));
 	const countWidth = Math.max(...report.extensions.map(({ files }) => fileCount(files).length));
 	for (const { id, files } of report.extensions) {
@@ -712,6 +714,8 @@ async function prepareEntries(
 	return reports;
 }
 
+const lines = (text: string) => (text.trim() ? text.trimEnd().split(/\r?\n/) : []);
+
 /**
  * Runs the TypeScript that `cwd` resolves (`tsc --noEmit`) on the project's root
  * `tsconfig.json`; throws with its output on errors. tsc would otherwise look for
@@ -737,15 +741,19 @@ async function typecheckProject(
 			{ cause: error },
 		);
 	}
-	const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
-		bin: { tsc: string };
-		version: string;
-	};
-	const tsc = join(dirname(manifestPath), manifest.bin.tsc);
+	const manifest = parseJsonText(readFileSync(manifestPath, "utf8"));
+	const bin = isJsonObject(manifest) ? manifest.bin : undefined;
+	if (bin === undefined || !isJsonObject(bin) || typeof bin.tsc !== "string") {
+		throw new Error(
+			`crust build type-checks the project with tsc --noEmit, but ${manifestPath} has no string bin.tsc field.\n  Reinstall typescript, or ${skip}.`,
+		);
+	}
+	const tsc = join(dirname(manifestPath), bin.tsc);
 	const args = ["--noEmit", ...extra];
-	io.stdout(
-		`${dim("Type check:")} typescript ${manifest.version} ${dim(`(tsc ${args.join(" ")})`)}`,
-	);
+	// The version is only logged, so a manifest without one still type-checks.
+	const version =
+		isJsonObject(manifest) && typeof manifest.version === "string" ? ` ${manifest.version}` : "";
+	io.stdout(`${dim("Type check:")} typescript${version} ${dim(`(tsc ${args.join(" ")})`)}`);
 	// bin/tsc is a JavaScript launcher (TypeScript 7's starts its native compiler).
 	const runner = resolveBunBuildRunner();
 	const result = await runProcess(runner.command, [tsc, ...args], {
@@ -761,7 +769,6 @@ async function typecheckProject(
 	}
 	// Silent unless an argument after `--` asks tsc to print, such as `--listFiles`. Each line
 	// goes to the stream tsc wrote it on.
-	const lines = (text: string) => (text.trim() ? text.trimEnd().split(/\r?\n/) : []);
 	for (const line of lines(result.stderr)) {
 		io.stderr(line);
 	}
@@ -893,11 +900,14 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 			io.stdout(`  ${dir}`);
 		}
 		io.stdout(`\n${dim("Manifest:")} ${join(stageDir, "manifest.json")}`);
-		return {
+		const result: BuildResult = {
 			stageDir,
 			artifacts: artifacts.map((artifact) => ({ ...artifact, path: staged(artifact.path) })),
-			...(reports ? { reports } : {}),
 		};
+		if (reports) {
+			result.reports = reports;
+		}
+		return result;
 	} finally {
 		if (!keepLock) {
 			rmSync(lockDir, { recursive: true, force: true });

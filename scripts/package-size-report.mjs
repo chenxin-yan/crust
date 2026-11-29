@@ -307,8 +307,9 @@ async function measurePublished(root) {
 		try {
 			[packed] = npmPack([`${pkg.name}@latest`], root);
 		} catch (error) {
-			const { stdout } = /** @type {{ stdout?: string }} */ (error);
-			if (stdout && JSON.parse(stdout).error?.code === "E404") {
+			const stdout =
+				typeof error === "object" && error !== null && "stdout" in error ? error.stdout : undefined;
+			if (typeof stdout === "string" && stdout && JSON.parse(stdout).error?.code === "E404") {
 				continue;
 			}
 			throw error;

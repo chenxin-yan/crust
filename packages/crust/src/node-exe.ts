@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { isJsonObject } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
@@ -77,6 +77,8 @@ function findInstalledPackageJson(from: string, name: string): string | null {
 		}
 	}
 }
+
+const readPackage = (path: string) => parseJsonText(readFileSync(path, "utf8"));
 
 function isVersionedPackageJson(value: JsonValue): value is JsonObject & { version: string } {
 	return isJsonObject(value) && typeof value.version === "string";
@@ -166,7 +168,6 @@ export async function resolveNodeExeBackend(
 			`@tsdown/exe is not installed beside crust's tsdown (${packageJsonPath}).\n${reinstall}`,
 		);
 	}
-	const readPackage = (path: string) => JSON.parse(readFileSync(path, "utf8")) as JsonValue;
 	const tsdownPackage = readPackage(packageJsonPath);
 	// Before running any of it: when crust's copy was skipped, the lookup can reach the project's own.
 	for (const [name, path] of [
@@ -346,12 +347,13 @@ export async function execNodeBinaryBuild(
 		);
 		const output = await runBuildProcess(compiler.runner, [scriptPath], outfilePath, cwd);
 		const produced = await readdir(exeDir);
-		if (produced.length !== 1) {
+		const [executable, ...others] = produced;
+		if (executable === undefined || others.length > 0) {
 			throw new Error(
 				`Build failed for ${outfilePath}: expected one executable from tsdown, found ${JSON.stringify(produced)}.`,
 			);
 		}
-		await copyFile(join(exeDir, produced[0]!), outfilePath);
+		await copyFile(join(exeDir, executable), outfilePath);
 		// Node's --build-sea (LIEF) reports ELF notes it cannot name; the executable is fine.
 		const warnings = output.replaceAll(/^Unknown section name for note '[^'\n]*'$\n?/gm, "").trim();
 		if (warnings) {
@@ -441,7 +443,7 @@ export async function provisionNodeExeTargets(
 				"  Install the missing tool, or build only targets this machine can provision (--target).",
 		);
 	}
-	const decided = JSON.parse(provision.stdout.trim().split("\n").at(-1) || "{}") as JsonValue;
+	const decided = parseJsonText(provision.stdout.trim().split("\n").at(-1) || "{}");
 	// Callers enable the cache only for `=== true`, so any other value means no cache.
 	return isJsonObject(decided) ? decided : {};
 }
@@ -456,8 +458,10 @@ export function formatCodeCache(decisions: CodeCacheDecisions): string {
 		groups.set(decision, [...(groups.get(decision) ?? []), target]);
 	}
 	const entries = [...groups];
-	if (entries.length === 1) {
-		return entries[0]![0] === true ? "on" : `off (${entries[0]![0]})`;
+	const [only, ...others] = entries;
+	if (only !== undefined && others.length === 0) {
+		const [decision] = only;
+		return decision === true ? "on" : `off (${decision})`;
 	}
 	return entries
 		.map(([decision, targets]) =>

@@ -141,10 +141,7 @@ async function runOpenEditor(cwd: string, stderr: (text: string) => void): Promi
 		proc.unref();
 		// GUI editors outlive us: a 500 ms race only catches an immediate failed exit.
 		const raceResult = await Promise.race([
-			(once(proc, "close") as Promise<[code: number | null]>).then(([code]) => ({
-				kind: "exited" as const,
-				code,
-			})),
+			once(proc, "close").then(() => ({ kind: "exited" as const, code: proc.exitCode })),
 			new Promise<{ kind: "timeout" }>((resolve) => {
 				setTimeout(() => resolve({ kind: "timeout" }), 500);
 			}),

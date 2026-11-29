@@ -256,6 +256,20 @@ describe("scaffold", () => {
 		},
 	);
 
+	it.each([undefined, null])(
+		"refuses a %s write value from an untyped caller before deleting anything",
+		async (text) => {
+			mkdirSync(destDir);
+			writeFileSync(join(destDir, "keep.txt"), "keep");
+
+			await expect(
+				// @ts-expect-error a non-string write value from an untyped caller
+				scaffold({ dest: destDir, write: { "new.txt": text }, conflict: "replace" }),
+			).rejects.toThrow('write: "new.txt" must be a string');
+			expect(readOutputFile("keep.txt")).toBe("keep");
+		},
+	);
+
 	it("refuses an empty plan before deleting anything", async () => {
 		mkdirSync(destDir);
 		writeFileSync(join(destDir, "keep.txt"), "keep");

@@ -52,7 +52,8 @@ function renameDotfile(relativePath: string): string {
 
 /** Whether a path relative to the destination is `.git` or inside it, in any letter case. */
 function isGitPath(relPath: string): boolean {
-	return relPath.split(sep)[0]!.toLowerCase() === ".git";
+	const lower = relPath.toLowerCase();
+	return lower === ".git" || lower.startsWith(`.git${sep}`);
 }
 
 /** A `write` key as a path relative to the destination, refused outside it. */
@@ -153,7 +154,8 @@ function assertDestinationWritable(
  * @throws When the directory to copy cannot be resolved, does not exist, or is not a directory.
  * @throws When there is nothing to write: the directory to copy is empty and `write` has no
  *   entries.
- * @throws When `dest` is empty, or a `write` key is absolute or leaves the destination.
+ * @throws When `dest` is empty, a `write` key is absolute or leaves the destination, or a `write`
+ *   value is not a string.
  * @throws When a planned file is inside `.git`, two planned files differ only in letter case, or
  *   one planned file is the directory of another in any letter case.
  * @throws When a file to copy cannot be read.
@@ -187,7 +189,10 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 
 	// Each destination path maps to the file it copies, the text written from code, or both: then
 	// the text wins and the copied file's mode is kept.
-	const plan = new Map<string, { source?: string; text?: string }>();
+	const plan = new Map<
+		string,
+		{ source: string; text?: string } | { source?: undefined; text: string }
+	>();
 	if (copyDir !== undefined) {
 		const copyStat = statSync(copyDir, { throwIfNoEntry: false });
 		if (!copyStat) {
@@ -218,6 +223,10 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 		walk("");
 	}
 	for (const [key, text] of Object.entries(write)) {
+		// The type alone does not stop an untyped caller, and `replace` deletes before writing.
+		if (typeof text !== "string") {
+			throw new Error(`write: ${JSON.stringify(key)} must be a string.`);
+		}
 		const relPath = writeKeyPath(destDir, key);
 		plan.set(relPath, { ...plan.get(relPath), text });
 	}
@@ -264,8 +273,9 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 
 	// The chosen root is canonicalized once (an intentionally symlinked `dest` is followed);
 	// everything below it must stay inside that canonical directory. A destination that does
-	// not exist yet has no links to check.
-	const relPaths = [...plan.keys()].sort();
+	// not exist yet has no links to check. Paths sort in code-unit order, as `sort()` does by default.
+	const planned = [...plan].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+	const relPaths = planned.map(([relPath]) => relPath);
 	if (destStat) {
 		const realDestDir = realpathSync(destDir);
 		if (conflict === "replace" && parse(realDestDir).root === realDestDir) {
@@ -291,14 +301,11 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 
 	// Every source is read before the first write: where the copied directory and the destination
 	// overlap, a written file can be the source of a later one.
-	const copies = relPaths.map((relPath) => {
-		const { source, text } = plan.get(relPath)!;
-		return {
-			relPath,
-			mode: source === undefined ? undefined : statSync(source).mode & 0o777,
-			content: text ?? readFileSync(source!),
-		};
-	});
+	const copies = planned.map(([relPath, { source, text }]) => ({
+		relPath,
+		mode: source === undefined ? undefined : statSync(source).mode & 0o777,
+		content: source === undefined ? text : (text ?? readFileSync(source)),
+	}));
 	if (conflict === "replace") {
 		for (const name of existing) {
 			rmSync(join(destDir, name), { recursive: true, force: true });

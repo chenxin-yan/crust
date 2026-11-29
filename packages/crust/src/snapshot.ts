@@ -11,7 +11,7 @@ import { BUILD_OUT_DIR_ENV, SNAPSHOT_PATH_ENV } from "@crustjs/core/tooling";
 import type { CommandSnapshot } from "@crustjs/core/tooling";
 import { yellow } from "@crustjs/style";
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { bindToProcessLifetime, killProcessTree } from "@crustjs/utils/process";
@@ -129,8 +129,8 @@ export async function buildEntrypoint(
 					onExit: killRemainingGroup,
 				})
 			: () => {};
-		const [rawStderr, [exitCode]] = await Promise.race([
-			Promise.all([text(proc.stderr), once(proc, "close") as Promise<[exitCode: number | null]>]),
+		const [rawStderr] = await Promise.race([
+			Promise.all([text(proc.stderr), once(proc, "close")]),
 			stopped,
 		]).finally(() => {
 			clearTimeout(timer);
@@ -150,7 +150,7 @@ export async function buildEntrypoint(
 			);
 		}
 
-		if (exitCode !== 0) {
+		if (proc.exitCode !== 0) {
 			// stderr contains the raw error message from the snapshot subprocess
 			throw new Error(stderr || "Command Snapshot preparation failed");
 		}
@@ -183,7 +183,7 @@ export async function buildEntrypoint(
 		let snapshot: CommandSnapshot;
 		try {
 			// Written by the application's Core, like the Build Report below.
-			const parsed = JSON.parse(serialized) as JsonValue;
+			const parsed = parseJsonText(serialized);
 			if (!isCommandSnapshot(parsed)) {
 				throw new Error("Expected a root command with a string meta.name.");
 			}
@@ -209,7 +209,7 @@ export async function buildEntrypoint(
 		}
 		try {
 			// The subprocess uses the application's Core, which may have a different report contract.
-			const build = JSON.parse(serializedBuild) as JsonValue;
+			const build = parseJsonText(serializedBuild);
 			if (!isBuildReport(build)) {
 				throw new Error("Expected extensions with non-empty, trimmed string ids and files arrays.");
 			}
