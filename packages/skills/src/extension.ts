@@ -3,6 +3,7 @@ import { dirname, join, relative } from "node:path";
 
 import { CrustError, defineCommand, defineExtension } from "@crustjs/core";
 import type {
+	AnyCommandDefinition,
 	BuildArtifacts,
 	CommandDefinition,
 	CommandShape,
@@ -368,8 +369,7 @@ type SkillCommandAliases<Command extends string> = Command extends typeof DEFAUL
 
 // A non-literal name cannot be keyed statically, so it keeps the open command namespace.
 type SkillCommands<Command extends string> = string extends Command
-	? // oxlint-disable-next-line typescript/no-explicit-any -- accepts every instantiation.
-		ReadonlyArray<CommandDefinition<any, any, any, any>>
+	? ReadonlyArray<AnyCommandDefinition>
 	: readonly [SkillCommandDefinition<Command>];
 
 /**

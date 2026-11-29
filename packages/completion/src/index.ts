@@ -1,5 +1,6 @@
 import { defineCommand, defineExtension } from "@crustjs/core";
 import type {
+	AnyCommandDefinition,
 	CommandDefinition,
 	CommandShape,
 	CommandSnapshot,
@@ -117,8 +118,7 @@ export type CompleteCommandDefinition = CommandDefinition<
 	>
 >;
 
-// oxlint-disable-next-line typescript/no-explicit-any -- accepts every instantiation.
-type OpenCommands = ReadonlyArray<CommandDefinition<any, any, any, any>>;
+type OpenCommands = ReadonlyArray<AnyCommandDefinition>;
 
 // A non-literal name cannot be keyed statically, so it keeps the open command namespace.
 type CompletionCommands<Name extends string> = string extends Name
