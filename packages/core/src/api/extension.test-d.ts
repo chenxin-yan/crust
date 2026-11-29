@@ -4,8 +4,11 @@ import type { AnyCrust, RootCommandMeta } from "../command/crust.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 import type { CommandSection } from "../types.ts";
 import { defineContext } from "./context.ts";
+import type { AnyContextFactory } from "./context.ts";
 import { defineExtension } from "./extension.ts";
 import type {
+	AnyExtension,
+	UseSource,
 	AnyExtensionFactory,
 	Extension,
 	ExtensionFactory,
@@ -551,4 +554,13 @@ function _erasedExtensionFactoryIsNotCallable() {
 	// @ts-expect-error -- not even with no arguments
 	erased();
 	configured("https://example.com");
+}
+
+// A factory whose callback returns its handle through an erasing helper still returns an Extension.
+function _erasedFactoryResult(
+	erase: (source: UseSource) => Exclude<UseSource, AnyExtensionFactory | AnyContextFactory>,
+) {
+	const made = defineExtension("erased").factory((extension) => erase(extension));
+	type _callable = Expect<Equal<ReturnType<typeof made>, AnyExtension>>;
+	made();
 }
