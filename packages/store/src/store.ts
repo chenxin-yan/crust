@@ -89,14 +89,15 @@ function outsideChoices(
 	def: { array?: true; choices?: ReadonlyArray<string> | undefined },
 	value: JsonValue | undefined,
 ): string | undefined {
-	if (def.choices === undefined) {
+	const { choices } = def;
+	if (choices === undefined) {
 		return undefined;
 	}
 	const items = def.array === true && Array.isArray(value) ? value : [value];
-	if (items.every((item) => def.choices!.includes(item as string))) {
+	if (items.every((item) => typeof item === "string" && choices.includes(item))) {
 		return undefined;
 	}
-	return `Expected one of: ${def.choices.join(", ")}`;
+	return `Expected one of: ${choices.join(", ")}`;
 }
 
 const BOOLEAN_TEXT: Readonly<Record<string, boolean>> = Object.assign(
