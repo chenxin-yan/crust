@@ -21,7 +21,7 @@ import { BUILD_OUT_DIR_ENV, artifactPath, isSourceRun } from "@crustjs/utils/art
 import { isWithin, resolvePathLike } from "@crustjs/utils/path";
 
 import {
-	AGENT_LABELS,
+	agentLabel,
 	ALL_AGENTS,
 	detectInstalledAgents,
 	getScopeAgents,
@@ -125,7 +125,7 @@ function linkLabels(
 		label:
 			dirname(outputDir) === sharedSkillsDir(scope)
 				? SHARED_LABEL
-				: group.flatMap((entry) => (entry.agent ? [AGENT_LABELS[entry.agent]] : [])).join(", "),
+				: group.flatMap((entry) => (entry.agent ? [agentLabel(entry.agent)] : [])).join(", "),
 	}));
 }
 
@@ -510,7 +510,7 @@ async function installSkills(opts: {
 	if (unavailable) {
 		throw new CrustError(
 			"PARSE",
-			`Agent "${unavailable}" (${AGENT_LABELS[unavailable]}) has no global skills directory; use --scope project.`,
+			`Agent "${unavailable}" (${agentLabel(unavailable)}) has no global skills directory; use --scope project.`,
 			{ flag: "agent" },
 		);
 	}
@@ -561,7 +561,7 @@ async function installSkills(opts: {
 			selected = await multiselect({
 				message: "Select agents to link (the shared .agents/skills folder is always linked)",
 				choices: candidates.map((agent) => ({
-					label: AGENT_LABELS[agent],
+					label: agentLabel(agent),
 					value: agent,
 					hint: rootHint(agent),
 				})),
@@ -653,7 +653,7 @@ async function installSelectedAgents(opts: {
 	const linked: Array<{ agent?: AgentTarget; outputDir: string }> =
 		sharedResult.shared.status === "up-to-date" ? [] : [sharedResult.shared];
 	for (const agents of groupAgentsByOutputDir(toInstall, scope, packagedSkill.name).values()) {
-		const result = await install(agents, agents.map((agent) => AGENT_LABELS[agent]).join(", "));
+		const result = await install(agents, agents.map((agent) => agentLabel(agent)).join(", "));
 		if (result) {
 			linked.push(...result.agents);
 		}
