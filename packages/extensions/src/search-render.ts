@@ -23,11 +23,11 @@ export function searchCommands(root: CommandSnapshot, task: string): ReadonlyArr
 	);
 	return search(task, 5).map((at) => {
 		const { path, command } = commands[at]!;
-		return {
-			command: [root.meta.name, ...path].join(" "),
-			...(command.meta.description === undefined ? {} : { description: command.meta.description }),
-			hasAction: command.hasAction,
-		};
+		const line = [root.meta.name, ...path].join(" ");
+		const { description } = command.meta;
+		return description === undefined
+			? { command: line, hasAction: command.hasAction }
+			: { command: line, description, hasAction: command.hasAction };
 	});
 }
 
