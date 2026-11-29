@@ -62,4 +62,13 @@ describe("coerceJson", () => {
 			}),
 		);
 	});
+
+	it("rejects a number that parses to Infinity", () => {
+		expect(() => coerceJson('{"n":[1e999]}', "--data")).toThrow(
+			expect.objectContaining({
+				code: "PARSE",
+				message: "Invalid JSON for --data: a number is out of range.",
+			}),
+		);
+	});
 });

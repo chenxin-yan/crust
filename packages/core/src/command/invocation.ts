@@ -288,12 +288,14 @@ const EXIT_CODE_CANCELLED = 130;
 /** 128 + SIGPIPE: what a process killed by the signal reports. Node and Bun ignore SIGPIPE, so none dies by it. */
 const EXIT_CODE_STDOUT_CLOSED = 141;
 /** Signals `execute()` turns into cancellation: the abort message and the 128+n exit code. */
-const CANCELLING_SIGNALS = {
+const CANCELLING_SIGNAL_NAMES = ["SIGINT", "SIGTERM"] as const;
+type CancellingSignal = (typeof CANCELLING_SIGNAL_NAMES)[number];
+const CANCELLING_SIGNALS: Readonly<
+	Record<CancellingSignal, { readonly message: string; readonly exitCode: number }>
+> = {
 	SIGINT: { message: "Interrupted by SIGINT.", exitCode: EXIT_CODE_CANCELLED },
 	SIGTERM: { message: "Terminated by SIGTERM.", exitCode: 143 },
-} as const;
-type CancellingSignal = keyof typeof CANCELLING_SIGNALS;
-const CANCELLING_SIGNAL_NAMES = Object.keys(CANCELLING_SIGNALS) as Array<CancellingSignal>;
+};
 
 /** The signal the latest signal-cancelled `execute()` re-raises once the event loop drains. */
 let pendingSignalExit: { name: CancellingSignal; exitCode: number } | undefined;
@@ -313,7 +315,7 @@ function exitBySignal(): void {
 	}
 }
 
-function isAbortError(error: CaughtError): boolean {
+function isAbortError(error: CaughtError): error is Error {
 	if (!(error instanceof Error)) {
 		return false;
 	}
@@ -330,8 +332,8 @@ function stdoutClosed(error: CaughtError): Error | undefined {
 			seen.add(current);
 			current = current.suppressed;
 		}
-		if (isAbortError(current) && (current as Error).cause === "SIGPIPE") {
-			return current as Error;
+		if (isAbortError(current) && current.cause === "SIGPIPE") {
+			return current;
 		}
 	} catch {
 		// A throwing getter on an arbitrary thrown value makes it an ordinary failure.
@@ -348,8 +350,9 @@ function isSuppressedError(error: CaughtError): error is { error: unknown; suppr
 		isObjectLike(error) &&
 		"error" in error &&
 		"suppressed" in error &&
-		// SAFETY: structural probe of an arbitrary thrown value; callers guard the getter with try.
-		(error as { name?: unknown }).name === "SuppressedError"
+		// Callers guard the getter with try.
+		"name" in error &&
+		error.name === "SuppressedError"
 	);
 }
 
@@ -1143,10 +1146,9 @@ async function dispatch(
 			// Streams exactly when the action's type says so: it returns an async generator itself,
 			// not a promise of one, so `async () => watch()` returns the generator as its result.
 			const returned = resolvedNode.run(context);
-			result =
-				Object.prototype.toString.call(returned) === "[object AsyncGenerator]"
-					? await drain(returned as AsyncGenerator, (stream.events = []))
-					: await returned;
+			result = isAsyncGenerator(returned)
+				? await drain(returned, (stream.events = []))
+				: await returned;
 		}
 		// An actionless command's `undefined` result still meets its `.output()` contract.
 		const checked = resolvedNode.outputSchema
@@ -1376,6 +1378,11 @@ function unsetDefaultValues(
 				: [],
 		),
 	);
+}
+
+// Brand check, not `Symbol.asyncIterator`: an action returning another async iterable is not streamed.
+function isAsyncGenerator(value: unknown): value is AsyncGenerator {
+	return Object.prototype.toString.call(value) === "[object AsyncGenerator]";
 }
 
 /** `events` only after a generator action started: its presence is what marks one. */
