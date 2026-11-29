@@ -40,7 +40,7 @@ export function resolveUserPath(raw: string): string {
  * @throws {Error} when `input` is an empty string or a URL that is not `file:`.
  */
 export function resolvePathLike(input: string | URL): string {
-	if (input instanceof URL) {
+	if (typeof input !== "string") {
 		if (input.protocol !== "file:") {
 			throw new Error(`Path URL must use the file: protocol, got "${input.protocol}".`);
 		}
