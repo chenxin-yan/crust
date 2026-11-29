@@ -478,6 +478,22 @@ describe("files", () => {
 		});
 	});
 
+	it("shows a format's PARSE failure on save as a malformed file, not with its message", async () => {
+		const format = {
+			extension: "json",
+			parse: (text: string): unknown => JSON.parse(text),
+			// A format's own error may repeat the values it was given.
+			stringify: (values: Record<string, unknown>): string => {
+				throw Object.assign(new Error(`SECRET ${JSON.stringify(values)}`), { code: "PARSE" });
+			},
+		};
+		const failure: unknown = await acme({ format })
+			.config.set({ pager: "less" })
+			.catch((error: unknown) => error);
+		expect(String(failure)).toBe(`CrustError: Malformed config file: ${userFile()}`);
+		expect(String(failure)).not.toContain("SECRET");
+	});
+
 	it("names a file that does not hold an object", async () => {
 		write(userFile(), "[1]");
 		await expect(acme().config.get("pager")).rejects.toThrow(
@@ -775,6 +791,44 @@ it("describes a JSON file in its JSON Schema", () => {
 		"replicas",
 		"tags",
 	]);
+});
+
+it("describes the settings the config was defined with, whatever its groups become", () => {
+	const user: Record<"theme", { type: "string" }> = { theme: { type: "string" } };
+	const config = defineConfig({ name: "acme", user });
+	Reflect.deleteProperty(user, "theme");
+	expect(Object.keys(config.jsonSchema().properties as object)).toEqual(["$schema", "theme"]);
+});
+
+it("copies a list default into the JSON Schema item by item", () => {
+	const config = defineConfig({
+		name: "acme",
+		user: {
+			// A list a Proxy wraps is still a list of strings.
+			wrapped: { type: "string", multiple: true, default: new Proxy(["a"], {}) },
+			// A hole is copied as an own undefined, as a spread copies it.
+			sparse: { type: "string", multiple: true, default: Array<string>(1) },
+		},
+	});
+	const { wrapped, sparse } = config.jsonSchema().properties as Record<string, { default: object }>;
+	expect(wrapped?.default).toEqual(["a"]);
+	expect(Object.hasOwn(sparse?.default ?? {}, 0)).toBe(true);
+});
+
+it("reads a bound once to check it and once to state it in the JSON Schema", () => {
+	let reads = 0;
+	const config = defineConfig({
+		name: "acme",
+		user: {
+			a: {
+				type: "number",
+				get min() {
+					return ++reads;
+				},
+			},
+		},
+	});
+	expect(config.jsonSchema().properties).toMatchObject({ a: { minimum: 2 } });
 });
 
 it("leaves out a bound that is not finite from the JSON Schema", () => {
