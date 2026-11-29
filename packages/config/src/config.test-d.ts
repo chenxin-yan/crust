@@ -135,6 +135,18 @@ defineConfig({
 	// @ts-expect-error -- also when it declares one name besides its any names
 	both: wide as Record<string, { type: "string" }> & { pager: { type: "string" } },
 });
+// A pattern of names is as open as any name: `get("plugin-missing")` would compile and fail.
+const patterned: Record<`plugin-${string}`, { type: "string" }> = {
+	"plugin-a": { type: "string" },
+};
+// @ts-expect-error -- the group's names are a pattern, not a list
+defineConfig({ name: "acme", user: patterned });
+// A record over a list of names is written out by name.
+const listed: Record<"pager" | "editor", { type: "string" }> = {
+	pager: { type: "string" },
+	editor: { type: "string" },
+};
+void defineConfig({ name: "acme", user: listed }).get("editor");
 const twice = defineConfig({
 	name: "acme",
 	user: { region: { type: "string" } },

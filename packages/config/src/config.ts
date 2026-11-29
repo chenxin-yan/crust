@@ -191,9 +191,12 @@ export interface Config<
  * A group is written out by name. A record of any names would leave `flag()`, `get()` and `set()`
  * accepting every key, and each value typed as any of its settings.
  */
-type KnownNamesBrand<G> = string extends keyof G
-	? { readonly FIX_SETTING_NAMES_UNKNOWN: "write each setting of a group by name" }
-	: unknown;
+type KnownNamesBrand<G> = [OpenNames<G>] extends [never]
+	? unknown
+	: { readonly FIX_SETTING_NAMES_UNKNOWN: "write each setting of a group by name" };
+
+/** The keys of `G` that are no single name: `string`, or a pattern such as `plugin-${string}`. */
+type OpenNames<G> = keyof { [K in keyof G as {} extends Record<K, 1> ? K : never]: 1 };
 
 /** Same value brands as defineFlag (default within choices, synchronous parse), per setting. */
 type CheckedSettings<G> = {
