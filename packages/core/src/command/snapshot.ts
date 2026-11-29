@@ -1,3 +1,5 @@
+import type { JsonObject } from "@crustjs/utils/json";
+
 import { standardJsonSchema } from "../parsing/schema.ts";
 import { isFlagNegatable } from "../parsing/spellings.ts";
 import type {
@@ -70,7 +72,7 @@ export interface ArgSnapshot extends Readonly<ArgExtras> {
 	 * (`~standard.jsonSchema.input`). Absent without a schema or when the schema
 	 * cannot produce JSON Schema. Not frozen: treat it as immutable.
 	 */
-	readonly inputSchema?: Readonly<Record<string, unknown>> | undefined;
+	readonly inputSchema?: Readonly<JsonObject> | undefined;
 }
 
 /**
@@ -124,7 +126,7 @@ export interface FlagSnapshot extends Readonly<FlagExtras> {
 	 * (`~standard.jsonSchema.input`). Absent without a schema or when the schema
 	 * cannot produce JSON Schema. Not frozen: treat it as immutable.
 	 */
-	readonly inputSchema?: Readonly<Record<string, unknown>> | undefined;
+	readonly inputSchema?: Readonly<JsonObject> | undefined;
 	/** `true` when the flag is left out of listings; it still parses. */
 	readonly hidden?: boolean | undefined;
 	/** Why the flag is deprecated, and what to use instead. */
@@ -197,7 +199,7 @@ export interface CommandSnapshot {
 	 * `.output()` or when the schema cannot produce JSON Schema. Not frozen:
 	 * treat it as immutable.
 	 */
-	readonly outputSchema?: Readonly<Record<string, unknown>>;
+	readonly outputSchema?: Readonly<JsonObject>;
 	/**
 	 * `true` when the command declared `.output()`, whether or not its schema can produce
 	 * {@link CommandSnapshot.outputSchema}; absent otherwise.
