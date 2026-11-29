@@ -247,7 +247,7 @@ function socketAnswers(path: string, timeoutMs: number): Promise<boolean> {
 	});
 }
 
-export interface Keyrings {
+interface Keyrings {
 	load: () => Promise<KeyringBackend | undefined>;
 	deadlineMs: number;
 }

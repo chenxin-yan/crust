@@ -74,7 +74,7 @@ export function parseTokenResponse(response: JsonResponse, requestStart: number)
 const encode = (value: string) => new URLSearchParams({ v: value }).toString().slice(2);
 
 /** The headers of a token-endpoint request's client authentication. */
-export interface ClientAuthHeaders {
+interface ClientAuthHeaders {
 	authorization?: string;
 }
 

@@ -25,7 +25,7 @@ export const REVOCATION_TIMEOUT_MS = 10_000;
 export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
 /** A signal linked by {@link linkSignal}; `clear()` stops its timer and unlinks it. */
-export interface LinkedSignal {
+interface LinkedSignal {
 	signal: AbortSignal;
 	clear(): void;
 }

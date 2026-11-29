@@ -50,7 +50,7 @@ export type StoredSecret = PlainSecret | SealedSecret;
 export const isSealed = (secret: StoredSecret): secret is SealedSecret => "ciphertext" in secret;
 
 /** Written before a refresh is sent; only a login, logout or proven failure clears it. */
-export interface RefreshMark {
+interface RefreshMark {
 	generation: string;
 	since: string;
 }
@@ -339,7 +339,7 @@ export function accepts(document: CredentialsDocument, writeKey: WriteKey): bool
 }
 
 /** A document that records a write's key, and how many logins recording it logged out. */
-export interface FileKeyChange {
+interface FileKeyChange {
 	document: CredentialsDocument;
 	discarded: number;
 }

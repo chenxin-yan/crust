@@ -101,7 +101,7 @@ function renderPage(view: CallbackPageView, page: WaitOptions["page"]): string {
 }
 
 /** The loopback hosts and ports of a browser login, defaults applied. */
-export interface LoopbackOptions {
+interface LoopbackOptions {
 	readonly hosts: NonNullable<AuthorizationSessionOptions["hosts"]>;
 	readonly ports: NonNullable<AuthorizationSessionOptions["ports"]>;
 }
