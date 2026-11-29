@@ -1353,32 +1353,34 @@ function unsetDefaults(
 	parsed: ArgvParseResult,
 	defaults: ExtensionDefaults,
 ): RunInputPayload {
-	const unset = (
-		values: ExtensionDefaults["args"],
-		takes: (name: string) => boolean,
-		sources: Readonly<Record<string, string>>,
-	) =>
-		Object.fromEntries(
-			Object.entries(values ?? {}).flatMap(([name, value]) =>
-				value !== undefined &&
-				takes(name) &&
-				(sources[name] === undefined || sources[name] === "default")
-					? [[name, Array.isArray(value) ? value.map(String) : String(value)]]
-					: [],
-			),
-		);
 	return {
-		args: unset(
+		args: unsetDefaultValues(
 			defaults.args,
 			(name) => command.args.some((arg) => arg.name === name),
 			parsed.sources.args,
 		),
-		flags: unset(
+		flags: unsetDefaultValues(
 			defaults.flags,
 			(name) => Object.hasOwn(command.effectiveFlags, name),
 			parsed.sources.flags,
 		),
 	};
+}
+
+function unsetDefaultValues(
+	values: ExtensionDefaults["args"],
+	takes: (name: string) => boolean,
+	sources: Readonly<Record<string, string>>,
+) {
+	return Object.fromEntries(
+		Object.entries(values ?? {}).flatMap(([name, value]) =>
+			value !== undefined &&
+			takes(name) &&
+			(sources[name] === undefined || sources[name] === "default")
+				? [[name, Array.isArray(value) ? value.map(String) : String(value)]]
+				: [],
+		),
+	);
 }
 
 /** `events` only after a generator action started: its presence is what marks one. */
@@ -1387,6 +1389,20 @@ function eventsOf(stream: ActionEventStream): { readonly events?: ReadonlyArray<
 }
 
 /** Render one failure through Extension onError hooks, ending in the Renderer's `error` or Core's default. */
+function disposedContextRejection(property: PropertyKey): Promise<never> {
+	return Promise.reject(
+		new CrustError(
+			"DEFINITION",
+			`Context "${String(property)}" cannot be pulled from onError because invocation Contexts have already been disposed.`,
+			{
+				subject: "context",
+				name: String(property),
+				reason: "context-after-disposal",
+			},
+		),
+	);
+}
+
 async function renderFailure(
 	error: CaughtError,
 	argv: ReadonlyArray<string>,
@@ -1401,24 +1417,13 @@ async function renderFailure(
 	// The synthetic fallback exists only for failures before a context was built.
 	let context = extensionContext;
 	if (!context) {
-		function unavailable(property: PropertyKey): Promise<never> {
-			return Promise.reject(
-				new CrustError(
-					"DEFINITION",
-					`Context "${String(property)}" cannot be pulled from onError because invocation Contexts have already been disposed.`,
-					{
-						subject: "context",
-						name: String(property),
-						reason: "context-after-disposal",
-					},
-				),
-			);
-		}
 		const unavailableContext = new Proxy(
 			{},
 			{
 				get: (_, property) =>
-					property === "then" || isSymbol(property) ? undefined : unavailable(property),
+					property === "then" || isSymbol(property)
+						? undefined
+						: disposedContextRejection(property),
 			},
 		);
 		// Routing is pure, so redoing it recovers the command whose argv failed to parse.

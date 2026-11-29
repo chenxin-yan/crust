@@ -128,6 +128,10 @@ export function createCommandNode(name: string): CommandNode {
 	};
 }
 
+function ownerSuffix(by: string | undefined): string {
+	return by === undefined ? "" : ` of ${by}`;
+}
+
 /** Who declares the existing flag `name` on `node`, for collision messages; `undefined` for the command. */
 function existingFlagOwner(node: CommandNode, name: string): string | undefined {
 	if (Object.hasOwn(node.localFlags, name)) {
@@ -170,10 +174,9 @@ export function registerFlag(
 				source === "local"
 					? undefined
 					: (owner ?? (extension === undefined ? "a Context" : `Extension "${extension}"`));
-			const of = (by: string | undefined) => (by === undefined ? "" : ` of ${by}`);
 			throw new CrustError(
 				"DEFINITION",
-				`Flag "${name}"${of(newOwner)} collides with existing flag "${existingName}"${of(existingFlagOwner(node, existingName))} on command "${node.meta.name}"`,
+				`Flag "${name}"${ownerSuffix(newOwner)} collides with existing flag "${existingName}"${ownerSuffix(existingFlagOwner(node, existingName))} on command "${node.meta.name}"`,
 				{ subject: "flag", name, reason: "flag-collision" },
 			);
 		}
@@ -302,6 +305,10 @@ export function checkProvidedContextFlags(
 	}
 }
 
+function describeTakesValue(takesValue: boolean): string {
+	return takesValue ? "takes a value" : "takes no value";
+}
+
 /** Each flag spelling a command or its ancestors parse: whether it takes a value, and the nearest command path that parses it. */
 export type FlagShapes = ReadonlyMap<
 	string,
@@ -324,10 +331,9 @@ export function checkReusedFlagShapes(
 		const ancestor = ancestors.get(spelling);
 		if (ancestor && ancestor.takesValue !== takesValue) {
 			const flag = Array.from(spelling).length === 1 ? `-${spelling}` : `--${spelling}`;
-			const takes = (value: boolean) => (value ? "takes a value" : "takes no value");
 			throw new CrustError(
 				"DEFINITION",
-				`Flag "${flag}" ${takes(takesValue)} on command "${path}" but ${takes(ancestor.takesValue)} on "${ancestor.path}"; a subcommand may reuse a parent's flag spelling only if both take a value or neither does`,
+				`Flag "${flag}" ${describeTakesValue(takesValue)} on command "${path}" but ${describeTakesValue(ancestor.takesValue)} on "${ancestor.path}"; a subcommand may reuse a parent's flag spelling only if both take a value or neither does`,
 				{ subject: "flag", name: canonicalName, reason: "flag-shape-mismatch" },
 			);
 		}
@@ -390,11 +396,15 @@ function sameDefinition(a: unknown, b: unknown): boolean {
 	if (!isPlainObject(a) || !isPlainObject(b)) {
 		return false;
 	}
-	// A key holding `undefined` is an absent key: a definition accepts either.
-	const held = (object: Record<string, unknown>) =>
-		Object.keys(object).filter((key) => object[key] !== undefined);
-	const keys = held(a);
-	return keys.length === held(b).length && keys.every((key) => sameDefinition(a[key], b[key]));
+	const keys = definedKeys(a);
+	return (
+		keys.length === definedKeys(b).length && keys.every((key) => sameDefinition(a[key], b[key]))
+	);
+}
+
+// A key holding `undefined` is an absent key: a definition accepts either.
+function definedKeys(object: Record<string, unknown>): Array<string> {
+	return Object.keys(object).filter((key) => object[key] !== undefined);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

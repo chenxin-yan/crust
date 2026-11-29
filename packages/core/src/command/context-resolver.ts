@@ -47,6 +47,43 @@ export interface ContextResolver {
 	settle(): Promise<void>;
 }
 
+function isFlagValidationError(error: CaughtError): boolean {
+	// Setups may wrap the pull rejection (e.g. new Error("...", { cause })); walk
+	// the cause chain so the retry-after-validation marker survives wrapping.
+	// A throwing `cause` getter must not escape: this runs while settling the
+	// entry, and an escape would leave the promise pending for every puller.
+	try {
+		const seen = new Set<unknown>();
+		// SAFETY: structural probe of an arbitrary thrown value; the getter is protected by this try block.
+		for (
+			let e = error;
+			e !== null && e !== undefined && !seen.has(e);
+			e = (e as Partial<{ cause: unknown }>).cause
+		) {
+			seen.add(e);
+			if (
+				e instanceof CrustError &&
+				e.code === "DEFINITION" &&
+				e.details?.reason === "flags-before-validation"
+			) {
+				return true;
+			}
+		}
+		return false;
+	} catch {
+		return false;
+	}
+}
+
+// Bag getters run under enumeration (spread, JSON.stringify, deep-equal)
+// where nothing awaits the result; an early rejection must arrive pre-handled
+// or it crashes the process as an unhandledRejection.
+function handledRejection(reason: CrustError): Promise<never> {
+	const rejection = Promise.reject(reason);
+	void rejection.catch(() => {});
+	return rejection;
+}
+
 /** Internal lazy invocation container. Public consumers receive scoped Context bags. */
 export function createContextResolver(
 	contexts: ReadonlyArray<AnyContextInstance>,
@@ -104,43 +141,6 @@ export function createContextResolver(
 		}
 		return undefined;
 	};
-
-	const isFlagValidationError = (error: CaughtError): boolean => {
-		// Setups may wrap the pull rejection (e.g. new Error("...", { cause })); walk
-		// the cause chain so the retry-after-validation marker survives wrapping.
-		// A throwing `cause` getter must not escape: this runs while settling the
-		// entry, and an escape would leave the promise pending for every puller.
-		try {
-			const seen = new Set<unknown>();
-			// SAFETY: structural probe of an arbitrary thrown value; the getter is protected by this try block.
-			for (
-				let e = error;
-				e !== null && e !== undefined && !seen.has(e);
-				e = (e as Partial<{ cause: unknown }>).cause
-			) {
-				seen.add(e);
-				if (
-					e instanceof CrustError &&
-					e.code === "DEFINITION" &&
-					e.details?.reason === "flags-before-validation"
-				) {
-					return true;
-				}
-			}
-			return false;
-		} catch {
-			return false;
-		}
-	};
-
-	// Bag getters run under enumeration (spread, JSON.stringify, deep-equal)
-	// where nothing awaits the result; an early rejection must arrive pre-handled
-	// or it crashes the process as an unhandledRejection.
-	function handledRejection(reason: CrustError): Promise<never> {
-		const rejection = Promise.reject(reason);
-		void rejection.catch(() => {});
-		return rejection;
-	}
 
 	const makePull = (origin: Entry | null) => (name: string) => {
 		const originSuffix = origin ? ` (pulled while constructing Context "${origin.name}")` : "";
