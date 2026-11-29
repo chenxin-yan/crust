@@ -134,6 +134,14 @@ export function checkNumber(
 /**
  * Coerce a string value to the definition's type.
  */
+function coerceBoolean(value: string, label: string): boolean {
+	const bool = tryCoerceBoolean(value);
+	if (bool === undefined) {
+		throw new CrustError("PARSE", `Expected a boolean (${BOOLEAN_WORDS}) for ${label}.`);
+	}
+	return bool;
+}
+
 function coerceValue(value: string, def: ArgDef | FlagDef, label: string) {
 	const { type } = def;
 	if (type === "number" || type === "integer") {
@@ -142,11 +150,7 @@ function coerceValue(value: string, def: ArgDef | FlagDef, label: string) {
 	}
 	if (type === "boolean") {
 		// Positional booleans arrive as text; option booleans are already native values.
-		const bool = tryCoerceBoolean(value);
-		if (bool === undefined) {
-			throw new CrustError("PARSE", `Expected a boolean (${BOOLEAN_WORDS}) for ${label}.`);
-		}
-		return bool;
+		return coerceBoolean(value, label);
 	}
 	if (type === "url") {
 		return coerceUrl(value, label);
@@ -371,11 +375,13 @@ function textFlagValue(
 	}
 	const label = variable === undefined ? `--${name}` : `--${name} (from $${variable})`;
 	try {
-		const values = occurrences.map((text) => coerceValue(text, def, label) as boolean);
+		const values = occurrences.map((text) => coerceBoolean(text, label));
 		return { kind: "boolean", value: def.multiple ? values : values[0]! };
 	} catch (error) {
-		// SAFETY: coerceValue throws only CrustError for a boolean definition.
-		return { kind: "invalid", error: error as CrustError };
+		if (!(error instanceof CrustError)) {
+			throw error;
+		}
+		return { kind: "invalid", error };
 	}
 }
 
@@ -941,13 +947,14 @@ function coerceStructuredValue(
 function coerceStructuredFlag(name: string, def: FlagDef, value: RunInputValue): ParsedFlagValue {
 	const label = `--${name}`;
 	if (def.flags) {
-		const { flag, value: memberInput } =
+		const given =
 			typeof value === "object" &&
 			value !== null &&
-			!Array.isArray(value) &&
+			!isOccurrenceArray(value) &&
 			!(value instanceof URL)
-				? (value as { readonly flag?: unknown; readonly value?: RunInputValue })
-				: {};
+				? value
+				: undefined;
+		const { flag, value: memberInput } = given ?? {};
 		const member =
 			typeof flag === "string" && Object.hasOwn(def.flags, flag) ? def.flags[flag] : undefined;
 		if (typeof flag !== "string" || member === undefined) {
@@ -957,7 +964,7 @@ function coerceStructuredFlag(name: string, def: FlagDef, value: RunInputValue):
 			);
 		}
 		const boolean = member.type === "boolean";
-		const otherKey = Object.keys(value as object).some((key) => key !== "flag" && key !== "value");
+		const otherKey = Object.keys(given ?? {}).some((key) => key !== "flag" && key !== "value");
 		if (otherKey || boolean !== (memberInput === undefined)) {
 			throw new CrustError(
 				"PARSE",
@@ -1038,10 +1045,10 @@ function valueSources(
 export function sourceRecord(
 	entries: Iterable<readonly [string, ValueSource]>,
 ): Readonly<Record<string, ValueSource>> {
-	// assign copies own properties, so an argument named `__proto__` stays a key.
-	return Object.freeze(
-		Object.assign(Object.create(null) as Record<string, ValueSource>, Object.fromEntries(entries)),
-	);
+	// fromEntries defines own properties, so an argument named `__proto__` stays a key.
+	const record: Record<string, ValueSource> = Object.fromEntries(entries);
+	Object.setPrototypeOf(record, null);
+	return Object.freeze(record);
 }
 
 /** Both front doors share binding, defaults, and canonical flag validation. */
@@ -1277,14 +1284,24 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 		}
 	}
 	// Each known value is read once here, so own getters run once.
-	const flagValues: Record<string, RunInputValue | ArgvFlagValue | undefined> = {};
+	// Text (bound or from the environment) converts like argv; anything else is a typed value.
+	const flagValues: Record<
+		string,
+		| { readonly kind: "text"; readonly value: ArgvFlagValue }
+		| { readonly kind: "structured"; readonly value: RunInputValue }
+	> = {};
 	const omitted: FlagsDef = {};
 	for (const [name, def] of Object.entries(command.effectiveFlags)) {
 		const value = inputFlags && Object.hasOwn(inputFlags, name) ? inputFlags[name] : undefined;
 		if (value === undefined) {
 			omitted[name] = def;
+		} else if (!text) {
+			flagValues[name] = { kind: "structured", value };
 		} else {
-			flagValues[name] = text ? textFlagInput(name, def, value) : value;
+			const textValue = textFlagInput(name, def, value);
+			if (textValue !== undefined) {
+				flagValues[name] = { kind: "text", value: textValue };
+			}
 		}
 	}
 	const fromEnv = new Set<string>();
@@ -1292,7 +1309,7 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 		if (value === undefined) {
 			continue;
 		}
-		flagValues[name] = value;
+		flagValues[name] = { kind: "text", value };
 		fromEnv.add(name);
 	}
 	const valueErrors = new Map<string, CrustError>();
@@ -1301,12 +1318,10 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 		positionals,
 		flagValues,
 		text ? coerceTextArg : coerceStructuredValue,
-		(name, def, value) =>
-			text || fromEnv.has(name)
-				? // SAFETY: textFlagInput or applyEnvAndDelimiter produced the value.
-					coerceFlagValue(name, def, value as ArgvFlagValue)
-				: // SAFETY: every other value came from the caller's structured flags.
-					coerceStructuredFlag(name, def, value as RunInputValue),
+		(name, def, flagValue) =>
+			flagValue.kind === "text"
+				? coerceFlagValue(name, def, flagValue.value)
+				: coerceStructuredFlag(name, def, flagValue.value),
 		(error, label) => {
 			if (!label.startsWith("--") || !fromEnv.has(label.slice(2))) {
 				throw error;

@@ -382,22 +382,22 @@ function snapshotFlag(
 		inputSchema: def.schema && standardJsonSchema(def.schema, "input"),
 		hidden: def.hidden,
 		deprecated: def.deprecated,
-		flags:
-			def.flags &&
-			Object.freeze(
-				Object.assign(
-					Object.create(null) as Record<string, FlagSnapshot>,
-					Object.fromEntries(
-						Object.entries(def.flags).map(([name, member]) => [
-							name,
-							snapshotFlag(member, undefined),
-						]),
-					),
-				),
-			),
+		flags: def.flags && memberSnapshots(def.flags),
 		extension,
 		inherited,
 	});
+}
+
+/** An exclusive group's member snapshots; no prototype, like {@link CommandSnapshot.flags}. */
+function memberSnapshots(
+	members: Readonly<Record<string, FlagDef>>,
+): Readonly<Record<string, FlagSnapshot>> {
+	// fromEntries defines own properties, so a member named `__proto__` stays a key.
+	const snapshots: Record<string, FlagSnapshot> = Object.fromEntries(
+		Object.entries(members).map(([name, member]) => [name, snapshotFlag(member, undefined)]),
+	);
+	Object.setPrototypeOf(snapshots, null);
+	return Object.freeze(snapshots);
 }
 
 /**
@@ -405,7 +405,8 @@ function snapshotFlag(
  * {@link CommandSnapshot}.
  */
 export function snapshotCommand(node: CommandNode): CommandSnapshot {
-	const subCommands = Object.create(null) as Record<string, CommandSnapshot>;
+	const subCommands: Record<string, CommandSnapshot> = {};
+	Object.setPrototypeOf(subCommands, null);
 	for (const [name, sub] of Object.entries(node.subCommands)) {
 		subCommands[name] = snapshotCommand(sub);
 	}
@@ -503,7 +504,8 @@ export function createSnapshotProjector(
 		if (existing) {
 			return existing;
 		}
-		const subCommands = Object.create(null) as Record<string, CommandSnapshot>;
+		const subCommands: Record<string, CommandSnapshot> = {};
+		Object.setPrototypeOf(subCommands, null);
 		for (const [name, sub] of Object.entries(node.subCommands)) {
 			subCommands[name] = share(sub);
 		}
@@ -526,7 +528,8 @@ export function createSnapshotProjector(
 		return snapshot;
 	};
 	const projectLocal = (node: CommandNode): CommandSnapshot => {
-		const subCommands = Object.create(null) as Record<string, CommandSnapshot>;
+		const subCommands: Record<string, CommandSnapshot> = {};
+		Object.setPrototypeOf(subCommands, null);
 		// childMetaOf does not build lazily prepared children.
 		for (const [name, meta, resolve] of childMetaOf(node.subCommands)) {
 			let child: CommandSnapshot | undefined;
@@ -595,7 +598,8 @@ function snapshotFlags(
 	node: CommandNode,
 	defaults: ReadonlyMap<ArgDef | FlagDef, SerializableDefault>,
 ): Record<string, FlagSnapshot> {
-	const flags = Object.create(null) as Record<string, FlagSnapshot>;
+	const flags: Record<string, FlagSnapshot> = {};
+	Object.setPrototypeOf(flags, null);
 	for (const [name, def] of Object.entries(node.effectiveFlags)) {
 		flags[name] = snapshotFlag(
 			def,

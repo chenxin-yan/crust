@@ -107,7 +107,7 @@ const NAMED_SCHEMA_KEYWORDS = new Set([
 const DATA_KEYWORDS = new Set(["const", "enum", "default", "examples"]);
 
 /** `$ref`, `$defs`, `$id`, … resolve against the schema's own root, which nesting would move. */
-function hasRootKeyword(schema: unknown): boolean {
+function hasRootKeyword(schema: JsonValue): boolean {
 	if (typeof schema !== "object" || schema === null) {
 		return false;
 	}
@@ -122,7 +122,7 @@ function hasRootKeyword(schema: unknown): boolean {
 			return false;
 		}
 		if (NAMED_SCHEMA_KEYWORDS.has(key) && typeof entry === "object" && entry !== null) {
-			return Object.values(entry as object).some(hasRootKeyword);
+			return Object.values(entry).some(hasRootKeyword);
 		}
 		return hasRootKeyword(entry);
 	});
@@ -243,7 +243,8 @@ export function commandInputSchema(
 ): CommandInputSchema {
 	// Null prototype: core allows definitions named `constructor` or `__proto__`,
 	// which `in` and plain assignment would confuse with Object.prototype.
-	const properties = Object.create(null) as Record<string, CommandInputPropertySchema>;
+	const properties: Record<string, CommandInputPropertySchema> = {};
+	Object.setPrototypeOf(properties, null);
 	const required: Array<string> = [];
 	const claim = (
 		name: string,
@@ -351,8 +352,10 @@ export function parseCommandInput(
 	values: Readonly<Record<string, unknown>>,
 ): RunInputPayload {
 	// Null prototypes so a `__proto__` definition binds as an own property.
-	const args = Object.create(null) as Record<string, RunInputValue>;
-	const flags = Object.create(null) as Record<string, RunInputValue>;
+	const args: Record<string, RunInputValue> = {};
+	Object.setPrototypeOf(args, null);
+	const flags: Record<string, RunInputValue> = {};
+	Object.setPrototypeOf(flags, null);
 	const { argNames, urlFields } = commandInputFields(command);
 	for (const [name, value] of Object.entries(values)) {
 		if (value === undefined) {
