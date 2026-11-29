@@ -1,5 +1,5 @@
 import { CrustError, defineExtension } from "@crustjs/core";
-import type { ExtensionContext, ExtensionFactory } from "@crustjs/core";
+import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
 
 // A constant, not `noColor.id`: code that only renders must not keep the Extension's definition in a bundle.
 const NO_COLOR = "crust:no-color";
@@ -111,7 +111,7 @@ export async function withTypedColorFlag<T>(
  * An overlapping run with the opposing flag throws a `CrustError` in
  * `setup`, because the env is process-global and cannot hold both values.
  */
-export const noColor: ExtensionFactory<[], {}, [], typeof colorFlags> =
+export const noColor: ExtensionFactory<[], NoKeys, [], typeof colorFlags> =
 	/* @__PURE__ */ defineExtension(NO_COLOR).factory((extension) =>
 		extension
 			.flags(colorFlags)

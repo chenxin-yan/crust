@@ -1,5 +1,5 @@
 import { CrustError, defineExtension } from "@crustjs/core";
-import type { ExtensionContext, ExtensionFactory } from "@crustjs/core";
+import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
 
 const inputFlags = {
 	input: {
@@ -41,7 +41,7 @@ async function readInput(value: string, context: ExtensionContext): Promise<stri
  * `--help` takes over. Adds a "JSON input" section to the root command's
  * documentation saying so.
  */
-export const jsonInput: ExtensionFactory<[], {}, [], typeof inputFlags> =
+export const jsonInput: ExtensionFactory<[], NoKeys, [], typeof inputFlags> =
 	/* @__PURE__ */ defineExtension("crust:json-input").factory((extension) =>
 		extension
 			.flags(inputFlags)

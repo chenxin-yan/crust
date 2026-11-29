@@ -1,5 +1,5 @@
 import { defineExtension } from "@crustjs/core";
-import type { Extension, RootMetaKey, ExtensionContext } from "@crustjs/core";
+import type { Extension, RootMetaKey, ExtensionContext, NoKeys } from "@crustjs/core";
 
 export type VersionValue = string | (() => string);
 
@@ -31,7 +31,7 @@ const versionFlag = {
 
 type VersionFlags = { readonly version: typeof versionFlag & { readonly short?: "v" | "V" } };
 
-type VersionRegistration<K extends RootMetaKey> = Extension<{}, [], VersionFlags, [], K>;
+type VersionRegistration<K extends RootMetaKey> = Extension<NoKeys, [], VersionFlags, [], K>;
 
 /** Explicit values supply their own version; omitted values require root metadata. */
 export interface VersionExtension {

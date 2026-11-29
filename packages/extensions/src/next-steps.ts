@@ -5,6 +5,7 @@ import type {
 	CommandShape,
 	ContextInstance,
 	ExtensionFactory,
+	NoKeys,
 	RunInput,
 } from "@crustjs/core";
 import type { RunInputPayload } from "@crustjs/core/tooling";
@@ -94,8 +95,8 @@ function errorMessage(error: unknown): string {
 export const nextSteps: ExtensionFactory<
 	[options?: NextStepsOptions],
 	{ nextSteps: NextSteps },
-	readonly [ContextInstance<"nextSteps", NextSteps, {}, {}>],
-	{},
+	readonly [ContextInstance<"nextSteps", NextSteps, NoKeys, NoKeys>],
+	NoKeys,
 	[],
 	never,
 	{ nextSteps: NextSteps }
