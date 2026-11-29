@@ -335,5 +335,5 @@ const completionFactory: ExtensionFactory<
  * the root package and each platform package's `bin/`. Scripts target the
  * root command name as the installed binary.
  */
-// SAFETY: the runtime command name is `options.command ?? "completion"`, which each overload's name restates.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot check one implementation against an overloaded call interface; the runtime command name is `options.command ?? "completion"`, which each overload's name restates.
 export const completion = completionFactory as CompletionExtension;
