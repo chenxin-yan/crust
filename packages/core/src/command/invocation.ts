@@ -1391,7 +1391,6 @@ function eventsOf(stream: ActionEventStream): { readonly events?: ReadonlyArray<
 	return stream.events ? { events: Object.freeze(stream.events) } : {};
 }
 
-/** Render one failure through Extension onError hooks, ending in the Renderer's `error` or Core's default. */
 function disposedContextRejection(property: PropertyKey): Promise<never> {
 	return Promise.reject(
 		new CrustError(
@@ -1406,6 +1405,7 @@ function disposedContextRejection(property: PropertyKey): Promise<never> {
 	);
 }
 
+/** Render one failure through Extension onError hooks, ending in the Renderer's `error` or Core's default. */
 async function renderFailure(
 	error: CaughtError,
 	argv: ReadonlyArray<string>,

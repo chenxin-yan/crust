@@ -673,6 +673,6 @@ function projectNode(
 	if (node.groups) {
 		snapshot.groups = node.groups;
 	}
-	// Assigned onto `snapshot`, not spread, so the lazy getters stay unread; last, as before.
+	// Assigned onto `snapshot`, not spread, so the lazy getters stay unread.
 	return Object.freeze(Object.assign(snapshot, { subCommands }));
 }

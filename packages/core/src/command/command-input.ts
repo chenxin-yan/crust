@@ -46,7 +46,7 @@ function valueSchema(def: ArgSnapshot | FlagSnapshot): CommandInputPropertySchem
 		case "number":
 		case "integer": {
 			const schema: Writable<CommandInputPropertySchema> = { type: def.type };
-			// Each bound read once, after the type as before, so the value published is the value checked.
+			// Each bound read once, so the value published is the value checked.
 			const { min, max } = def;
 			if (min !== undefined && Number.isFinite(min)) {
 				schema.minimum = min;

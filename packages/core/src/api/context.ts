@@ -47,10 +47,10 @@ export function definingOf<T extends Defining<unknown>>(value: T): DefiningOf<T>
 }
 
 /** @internal A value whose defining data is the sealed value itself. */
-export type Sealed<T> = T & Defining<Sealed<T>>;
+type Sealed<T> = T & Defining<Sealed<T>>;
 
 /** @internal */
-export function seal<T extends object>(value: T): Sealed<T> {
+function seal<T extends object>(value: T): Sealed<T> {
 	// SAFETY: the handle and its defining data are the same object, so the data is sealed too.
 	return sealHandle(value, value) as Sealed<T>;
 }
