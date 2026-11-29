@@ -243,19 +243,18 @@ function serialize(
 		.join(",");
 }
 
+/** A parameter value as {@link serializable} gives it. */
+interface SerializableParam {
+	readonly items: ReadonlyArray<Scalar>;
+	readonly entries?: ReadonlyArray<readonly [string, Scalar]>;
+	readonly explode: boolean;
+}
+
 /**
  * `value` for `param`, which must be in its location's default style: its scalars, or for an object
  * its entries (properties set to `undefined` left out), and whether it explodes.
  */
-function serializable(
-	op: Operation,
-	param: Param,
-	value: unknown,
-): {
-	readonly items: ReadonlyArray<Scalar>;
-	readonly entries?: ReadonlyArray<readonly [string, Scalar]>;
-	readonly explode: boolean;
-} {
+function serializable(op: Operation, param: Param, value: unknown): SerializableParam {
 	const style = param.in === "query" ? "form" : "simple";
 	if (param.contentType !== undefined || (param.style ?? style) !== style) {
 		const how = param.contentType === undefined ? `style ${param.style}` : param.contentType;
