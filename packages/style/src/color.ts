@@ -88,14 +88,14 @@ function parseRgb(input: ColorInput): readonly [number, number, number] {
 }
 
 function rgbToAnsi256(r: number, g: number, b: number): number {
-	const levels = [0, 95, 135, 175, 215, 255];
+	const levels = [0, 95, 135, 175, 215, 255] as const;
 	const nearest = (channel: number) =>
-		levels.reduce(
+		levels.reduce<{ index: number; value: number }>(
 			(best, value, index) =>
-				Math.abs(value - channel) < Math.abs(levels[best]! - channel) ? index : best,
-			0,
+				Math.abs(value - channel) < Math.abs(best.value - channel) ? { index, value } : best,
+			{ index: 0, value: levels[0] },
 		);
-	const [ir, ig, ib] = [nearest(r), nearest(g), nearest(b)];
+	const [cubeR, cubeG, cubeB] = [nearest(r), nearest(g), nearest(b)];
 	// Grayscale ramp candidate: indexes 232–255 cover 8–238 in steps of 10.
 	// Clamping keeps light grays in range; comparing against the cube keeps
 	// near-grays like [120, 121, 122] on the ramp instead of a distant cube entry.
@@ -103,9 +103,9 @@ function rgbToAnsi256(r: number, g: number, b: number): number {
 	const gray = 8 + grayIndex * 10;
 	const distance = (cr: number, cg: number, cb: number) =>
 		(r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2;
-	return distance(gray, gray, gray) < distance(levels[ir]!, levels[ig]!, levels[ib]!)
+	return distance(gray, gray, gray) < distance(cubeR.value, cubeG.value, cubeB.value)
 		? 232 + grayIndex
-		: 16 + 36 * ir + 6 * ig + ib;
+		: 16 + 36 * cubeR.index + 6 * cubeG.index + cubeB.index;
 }
 
 /**

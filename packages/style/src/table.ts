@@ -44,19 +44,12 @@ function computeColumnWidths(
 	headers: ReadonlyArray<string>,
 	rows: ReadonlyArray<ReadonlyArray<string>>,
 ): Array<number> {
-	const columnCount = headers.length;
-	const widths = Array<number>(columnCount).fill(0);
-
-	for (const row of [headers, ...rows]) {
-		for (let col = 0; col < columnCount; col++) {
+	return headers.map((header, col) =>
+		rows.reduce((width, row) => {
 			const cell = row[col];
-			if (cell !== undefined) {
-				widths[col] = Math.max(widths[col]!, stringWidth(cell));
-			}
-		}
-	}
-
-	return widths;
+			return cell === undefined ? width : Math.max(width, stringWidth(cell));
+		}, stringWidth(header)),
+	);
 }
 
 /**

@@ -137,8 +137,11 @@ function buildChainableStyleFactory(
 		const styleFn = ((first?: StyleInput | TemplateStringsArray, ...rest: Array<unknown>) =>
 			applyChain(callText(first, rest), steps, resolveCapabilities)) as ChainableStyleFn;
 
-		if (cache.size >= 1024) {
-			cache.delete(cache.keys().next().value!);
+		for (const oldest of cache.keys()) {
+			if (cache.size < 1024) {
+				break;
+			}
+			cache.delete(oldest);
 		}
 		cache.set(key, styleFn);
 
