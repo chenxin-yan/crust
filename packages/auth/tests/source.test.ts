@@ -54,7 +54,7 @@ describe("library source", () => {
 		expect(filesMatching(/["']@napi-rs\/keyring["']/)).toEqual(["keyring.ts"]);
 		const keyring = readFileSync(join(srcDir, "keyring.ts"), "utf8");
 		expect(keyring).not.toMatch(/^import[^;]*@napi-rs\/keyring/m);
-		expect(keyring).toMatch(/try \{\s*napi = await import\("@napi-rs\/keyring"\);\s*\} catch/);
+		expect(keyring).toMatch(/await import\("@napi-rs\/keyring"\)\.catch\(/);
 	});
 
 	it("offers no password grant, credential form or embedded browser", () => {

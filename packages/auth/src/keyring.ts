@@ -44,11 +44,8 @@ async function load(): Promise<KeyringBackend | undefined> {
 			set: (service, name, value) => secrets.set({ service, name, value, persist: "local" }),
 		};
 	}
-	// oxlint-disable-next-line typescript/consistent-type-imports -- the optional module's whole type; a namespace import is banned.
-	let napi: typeof import("@napi-rs/keyring");
-	try {
-		napi = await import("@napi-rs/keyring");
-	} catch {
+	const napi = await import("@napi-rs/keyring").catch(() => undefined);
+	if (napi === undefined) {
 		return undefined;
 	}
 	// Constructing an entry connects to the session bus synchronously on Linux: a bus that never
