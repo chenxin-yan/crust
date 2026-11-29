@@ -167,15 +167,26 @@ function _forwardGenericSchema<S extends StandardSchema>(schema: S) {
 	return new Crust("cli").output(schema);
 }
 
-// In a union, only the members without `validate` must declare one type.
-function _unionsCheckEachDeclaration(
-	mixed: StandardSchema<string, number> | StandardTyped<string>,
-	transforming: StandardSchema<string> | StandardTyped<string, number>,
+// A declaration is one thing: a union with a member without `validate` is rejected, in either
+// call order. A union of validating schemas behaves as before.
+function _unionsWithADeclarationAreRejected(
+	mixed: StandardSchema<string, boolean> | StandardTyped<number>,
+	sameInput: StandardSchema<string, number> | StandardTyped<string>,
+	declarations: StandardTyped<string> | StandardTyped<number>,
 ) {
-	void new Crust("cli").output(mixed).action(() => "x");
+	// @ts-expect-error a union with a declaration
+	new Crust("cli").output(mixed).action(() => "text");
+	// @ts-expect-error a union with a declaration
+	new Crust("cli").action(() => "text").output(mixed);
+	// @ts-expect-error a union with a declaration, even when every member accepts the result
+	new Crust("cli").output(sameInput).action(() => "x");
+	// @ts-expect-error a union of declarations
+	new Crust("cli").output(declarations).action(() => "x");
+	const validating = new Crust("cli").output(z.string().or(z.number())).action(() => "x");
+	type _validating = Expect<
+		Equal<Completed<ReturnType<typeof validating.run<[]>>>, string | number>
+	>;
 	void _forwardGenericSchema(z.string());
-	// @ts-expect-error the declaration member's input and output types differ
-	new Crust("cli").output(transforming).action(() => "x");
 }
 
 // Without a known action nothing gives the declared type: the result is `unknown` (`undefined`

@@ -22,7 +22,7 @@ import type {
 	UseSource,
 } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
-import type { OutputSchema } from "../parsing/schema.ts";
+import type { OutputDeclaration, OutputSchema } from "../parsing/schema.ts";
 import { flagRecordEntries, isBareToken, normalizeArg } from "../parsing/spellings.ts";
 import { validateCommandSections } from "../sections.ts";
 import type {
@@ -1009,22 +1009,18 @@ type ActionResult<S extends AnyBuilderFacts, R> = [OutputSchemaOf<S>] extends [n
 	? ActionCompletion<R>[0]
 	: Awaited<InferOutput<OutputSchemaOf<S>>>;
 
-// A declaration transforms nothing, so it declares one type: its input and output must agree.
-// Checked per member, so validating members of a union may still transform.
-type OutputResultBrand<Return extends AnyActionCompletion | undefined, S extends OutputSchema> = [
-	TransformingDeclarations<S>,
-] extends [never]
-	? ActionReturnBrand<Return, S>
-	: {
-			readonly FIX_OUTPUT: "A declaration without validate transforms nothing: its input and output types must be the same";
-		};
-
-/** The members of `S` without `validate` whose input and output types differ. */
-type TransformingDeclarations<S extends OutputSchema> = S extends StandardSchema
-	? never
-	: [InferInput<S>, InferOutput<S>] extends [InferOutput<S>, InferInput<S>]
-		? never
-		: S;
+// A declaration transforms nothing and is one thing: one type in and out, and not a union, whose
+// members TypeScript could not tell apart when it checks the action's result.
+type DeclarationBrand<Return extends AnyActionCompletion | undefined, S extends OutputDeclaration> =
+	IsUnion<S> extends true
+		? {
+				readonly FIX_OUTPUT: "A declaration without validate cannot be a union: declare one type, or validate";
+			}
+		: [InferInput<S>, InferOutput<S>] extends [InferOutput<S>, InferInput<S>]
+			? ActionReturnBrand<Return, S>
+			: {
+					readonly FIX_OUTPUT: "A declaration without validate transforms nothing: its input and output types must be the same";
+				};
 
 // `.output()` after `.action()` checks the action's result against the new schema;
 // a state that may have no action (see `InitialOutputState`) has nothing to check.
@@ -1969,9 +1965,9 @@ export class Crust<
 	): AfterOutput<Flags, A, Ctx, Tree, CtxFlags, Facts, S, Meta, Caps>;
 
 	// A separate signature, so a generic `S extends StandardSchema` resolves without the
-	// declaration rules, which only a declaration or a union with one needs.
-	output<S extends OutputSchema>(
-		schema: S & OutputResultBrand<ActionReturnOf<Facts>, S>,
+	// declaration rules. A union of a validating schema and a declaration matches neither.
+	output<S extends OutputDeclaration>(
+		schema: S & DeclarationBrand<ActionReturnOf<Facts>, S>,
 	): AfterOutput<Flags, A, Ctx, Tree, CtxFlags, Facts, S, Meta, Caps>;
 
 	output(schema: OutputSchema): AnyBuilder {
