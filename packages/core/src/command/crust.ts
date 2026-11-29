@@ -2222,7 +2222,8 @@ export class Crust<
 	// `any`: the public block takes a `GroupBuilder<State>`, which no erased handle type relates to,
 	// and this signature must accept every overload; the block is called with an ErasedGroupHandle.
 	group(title: string, block: (group: any) => object): AnyCommandDefinitionBuilder {
-		// SAFETY: the types let a block return only a handle groupHandle created.
+		// SAFETY: a block must return the handle it received or one its calls returned. The types also
+		// admit a look-alike (a Proxy of a handle), which is no key here and fails at run time.
 		const { builder, group } = groupHandles.get(block(groupHandle(this, { title, commands: [] })))!;
 		const names = "commands" in group ? group.commands : group.flags;
 		if (names.length === 0) {
