@@ -30,21 +30,20 @@ export interface UpdateCheck {
 	readonly signal?: AbortSignal | undefined;
 }
 
-function compareSemver(left: string, right: string): -1 | 0 | 1 {
-	const parse = (version: string) => {
-		const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(
-			version,
-		);
-		if (!match) {
-			throw new TypeError(`Invalid semantic version: ${version}`);
-		}
-		return {
-			core: match.slice(1, 4).map(Number),
-			prerelease: match[4]?.split(".") ?? [],
-		};
+function parseSemver(version: string) {
+	const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(version);
+	if (!match) {
+		throw new TypeError(`Invalid semantic version: ${version}`);
+	}
+	return {
+		core: match.slice(1, 4).map(Number),
+		prerelease: match[4]?.split(".") ?? [],
 	};
-	const a = parse(left);
-	const b = parse(right);
+}
+
+function compareSemver(left: string, right: string): -1 | 0 | 1 {
+	const a = parseSemver(left);
+	const b = parseSemver(right);
 	for (let index = 0; index < 3; index++) {
 		if (a.core[index] !== b.core[index]) {
 			return a.core[index]! < b.core[index]! ? -1 : 1;
