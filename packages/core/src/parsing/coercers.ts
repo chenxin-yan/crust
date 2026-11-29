@@ -1,4 +1,4 @@
-import { parseJsonValue } from "@crustjs/utils/json";
+import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 import { resolveUserPath } from "@crustjs/utils/path";
 
@@ -52,24 +52,16 @@ export function coercePath(raw: string, label: string): string {
  * a common foot-gun. The `SyntaxError` is dropped, message and cause: newer
  * engines quote a snippet of the input in it.
  *
- * A number too large for a double (`1e999`) parses to `Infinity`, which is no JSON value, and
- * throws too.
  *
  * Note: `JSON.parse` loses precision on integers above `Number.MAX_SAFE_INTEGER`.
  */
 export function coerceJson(raw: string, label: string): JsonValue {
-	let parsed: unknown;
 	try {
-		parsed = JSON.parse(raw);
+		return parseJsonText(raw);
 	} catch {
 		throw new CrustError(
 			"PARSE",
 			`Invalid JSON for ${label}. Tip: wrap JSON in single quotes on the command line, e.g. --flag '{"k":1}'`,
 		);
-	}
-	try {
-		return parseJsonValue(parsed);
-	} catch {
-		throw new CrustError("PARSE", `Invalid JSON for ${label}: a number is out of range.`);
 	}
 }

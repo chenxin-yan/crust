@@ -1,4 +1,4 @@
-import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { normalizeStandardIssues } from "@crustjs/utils/schema";
 import type { StandardJSONSchema, StandardSchema, ValidationIssue } from "@crustjs/utils/schema";
@@ -118,11 +118,10 @@ export function standardJsonSchema(
 		return undefined;
 	}
 	try {
-		// oxlint-disable-next-line unicorn/prefer-structured-clone -- a JSON round trip drops what JSON Schema cannot hold, which `structuredClone` keeps.
-		const roundTrip: unknown = JSON.parse(
+		// A JSON round trip, not `structuredClone`: it drops what JSON Schema cannot hold.
+		const parsed = parseJsonText(
 			JSON.stringify(jsonSchema[direction]({ target: "draft-2020-12" })),
 		);
-		const parsed = parseJsonValue(roundTrip);
 		return isJsonObject(parsed) ? parsed : undefined;
 	} catch {
 		return undefined;
