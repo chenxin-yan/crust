@@ -239,7 +239,7 @@ async function convert(
 	env: Readonly<Record<string, string | undefined>>,
 	variable: string,
 	label: string,
-	// oxlint-disable-next-line quality/no-unknown-returns -- a setting's value is what its `parse` returns, which `ConfigSetting`, as core's `FlagDef`, types `unknown`.
+	// oxlint-disable-next-line quality/no-unknown-returns -- A custom setting parser may return any value; the erased `ConfigSetting` does not retain its output type.
 ): Promise<unknown> {
 	// The flag is never read from argv: its spellings could only collide with its name `value`.
 	const { default: _default, required: _required, aliases: _aliases, ...flag } = def;
@@ -639,7 +639,7 @@ export function defineConfig<
 			}
 			const key = flag.config.slice(prefix.length);
 			const def = findSetting(key);
-			return def === undefined ? [] : [{ flagName, key, def }];
+			return def === undefined ? [] : [{ flagName, flag, key, def }];
 		});
 		// No file is read, and none can fail, for a command whose config flags the run gave.
 		if (wanted.length === 0) {
@@ -647,11 +647,21 @@ export function defineConfig<
 		}
 		const read = await readFiles((line) => ctx.stderr(line));
 		const flags: Record<string, string | Array<string>> = {};
-		for (const { flagName, key, def } of wanted) {
+		for (const { flagName, flag, key, def } of wanted) {
 			// Converted here, so an error names the file; core converts the same words again.
 			const file = await fromFiles(key, def, read);
-			if (file !== undefined) {
-				flags[flagName] = file.words;
+			if (file === undefined) {
+				continue;
+			}
+			// In the shape of the flag that takes it, which a command may make differ from the setting.
+			const { words } = file;
+			if (flag.multiple) {
+				flags[flagName] = typeof words === "string" ? [words] : words;
+				continue;
+			}
+			const word = typeof words === "string" ? words : words[0];
+			if (word !== undefined) {
+				flags[flagName] = word;
 			}
 		}
 		return { flags };
@@ -807,22 +817,26 @@ export function defineConfig<
 			target?: { readonly project?: true },
 		) => {
 			// Copied and queued before anything is awaited: saves apply in call order, and the values
-			// checked are the values saved.
-			const patch = Object.fromEntries(
-				Object.entries(values).map(([key, value]) => [
-					key,
-					Array.isArray(value) ? [...(value as ReadonlyArray<unknown>)] : value,
-				]),
+			// checked are the values saved. Each key is a setting's, whatever its value, before any
+			// file is looked for.
+			const entries = Object.entries(values).map(
+				([key, value]) =>
+					[
+						key,
+						settingOf(key),
+						Array.isArray(value) ? [...(value as ReadonlyArray<unknown>)] : value,
+					] as const,
 			);
+			const patch = Object.fromEntries(entries.map(([key, , value]) => [key, value]));
 			const projectPath = target?.project === true ? projectFile() : undefined;
 			await queued(async () => {
 				// A value the setting's rules refuse would fail every command that reads it.
-				for (const [key, value] of Object.entries(patch)) {
+				for (const [key, def, value] of entries) {
 					if (value === undefined) {
 						continue;
 					}
-					const def = settingOf(key);
-					for (const word of [fileWords(key, def, value, "set()")].flat()) {
+					const words = fileWords(key, def, value, "set()");
+					for (const word of typeof words === "string" ? [words] : words) {
 						await convert(def, { [TEXT]: word }, TEXT, `"${key}"`);
 					}
 				}
@@ -839,7 +853,7 @@ export function defineConfig<
 			);
 		},
 	};
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the result type is computed from the settings' literal types, which TypeScript cannot relate to this object over the erased settings; each member matches `Config`'s.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The public result computes keys, value types, command presence and the duplicate-group diagnostic from the type arguments; the runtime builder operates on erased setting records.
 	return Object.freeze(config) as never;
 }
 

@@ -159,6 +159,25 @@ describe("flags take the files' values", () => {
 		}
 	});
 
+	it("in the shape of the flag that takes them, when a command changes `multiple`", async () => {
+		const config = defineConfig({
+			name: "acme",
+			user: { tag: { type: "string" }, tags: { type: "string", multiple: true } },
+		});
+		const app = new Crust("acme").extend(config.extension).command("c", (command) =>
+			command
+				.flags({
+					tag: { ...config.flag("tag"), multiple: true },
+					tags: { ...config.flag("tags"), multiple: undefined },
+				})
+				.action(({ flags, stdout }) => stdout(JSON.stringify(flags))),
+		);
+		write(userFile(), { tag: "a", tags: ["b", "c"] });
+		const { stdout, stderr, exitCode } = await captureExecute(app, ["c"]);
+		expect(exitCode, stderr).toBe(0);
+		expect(JSON.parse(stdout)).toEqual({ tag: ["a"], tags: "b" });
+	});
+
 	it("keeps two configs' same-named settings apart", async () => {
 		const a = defineConfig({ name: "aaa", user: { region: { type: "string" } } });
 		const b = defineConfig({ name: "bbb", user: { region: { type: "string" } } });
@@ -653,9 +672,26 @@ describe("get, list and set", () => {
 		});
 		// @ts-expect-error -- a key no setting has, as JavaScript or a widened type may pass
 		await expect(config.set({ region: "eu", nope: "x" })).rejects.toMatchObject(refused("nope"));
+		// @ts-expect-error -- removing one is refused the same way
+		await expect(config.set({ nope: undefined })).rejects.toMatchObject(refused("nope"));
 		// @ts-expect-error -- an inherited member is no setting either
 		await expect(config.get("constructor")).rejects.toMatchObject(refused("constructor"));
 		expect(existsSync(userFile())).toBe(false);
+	});
+
+	it("set() refuses to remove a key that names no setting, leaving the file as it is", async () => {
+		const user = { pager: { type: "string" } } as const;
+		const config = defineConfig({ name: "acme", user });
+		// A group changed after defineConfig() adds no setting.
+		Object.assign(user, { nope: { type: "string" } });
+		write(userFile(), { pager: "less", nope: "kept" });
+		const before = readFileSync(userFile(), "utf8");
+		// @ts-expect-error -- a key no setting has
+		await expect(config.set({ nope: undefined })).rejects.toMatchObject({
+			code: "VALIDATION",
+			message: '"nope" is not a setting of acme; the settings are: pager',
+		});
+		expect(readFileSync(userFile(), "utf8")).toBe(before);
 	});
 
 	it.skipIf(process.platform === "win32")(
