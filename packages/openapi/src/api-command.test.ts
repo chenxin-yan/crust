@@ -326,6 +326,56 @@ describe("api --list and --spec", () => {
 	});
 });
 
+describe("api --list and --spec on malformed documents", () => {
+	it("resolves no JSON Pointer to an array's length", async () => {
+		const app = buildApp({
+			spec: {
+				paths: { "/a": { get: { operationId: "a", schema: { $ref: "#/x-list/length" } } } },
+				"x-list": [1, 2],
+			},
+		});
+
+		expect((await captureExecute(app, ["api", "--spec", "a"])).stdout).toBe(
+			'{"method":"GET","path":"/a","operationId":"a","schema":{"$ref":"#/x-list/length"}}\n',
+		);
+	});
+
+	it("lists no operation that is an array", async () => {
+		const app = buildApp({
+			spec: { paths: { "/a": { get: [], post: { operationId: "make" } } } },
+		});
+
+		expect((await captureExecute(app, ["api", "--list"])).stdout).toBe("POST /a make\n");
+	});
+
+	it("reads paths that are not an object as none", async () => {
+		for (const paths of [["/a"], "/a", 1, null]) {
+			const app = buildApp({ spec: { paths } });
+
+			expect((await captureExecute(app, ["api", "--list"])).stdout).toBe("");
+			expect(await captureExecute(app, ["api", "--spec", "/a"])).toMatchObject({
+				stderr: 'Error: No operation or path "/a" in the OpenAPI spec\n',
+				exitCode: 1,
+			});
+		}
+	});
+
+	it("writes a path item that is an array with its items as index keys beside $refs", async () => {
+		const app = buildApp({
+			spec: {
+				paths: { "/a": [{ $ref: "#/components/schemas/S" }, { $ref: "#/components/schemas/S" }] },
+				components: { schemas: { S: { type: "string" } } },
+			},
+		});
+
+		expect(JSON.parse((await captureExecute(app, ["api", "--spec", "/a"])).stdout)).toEqual({
+			0: { $ref: "#/components/schemas/S" },
+			1: { $ref: "#/components/schemas/S" },
+			$refs: { "#/components/schemas/S": { type: "string" } },
+		});
+	});
+});
+
 describe("the spec", () => {
 	const jsonc = `// The pinned spec
 {

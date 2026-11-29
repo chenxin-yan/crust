@@ -178,9 +178,9 @@ function resolveRefs(value: JsonValue, spec: OpenApiSpec): JsonValue {
 		return writeEntries(node);
 	};
 	const written = write(value);
-	// Only an object or an array holds a `$ref`, and `specFor` passes objects.
-	return Object.keys(refs).length > 0 && isJsonObject(written)
-		? { ...written, $refs: refs }
+	// Only an object or an array holds a `$ref`; an array's items become index keys beside `$refs`.
+	return Object.keys(refs).length > 0 && typeof written === "object" && written !== null
+		? { ...Object.fromEntries(Object.entries(written)), $refs: refs }
 		: written;
 }
 
