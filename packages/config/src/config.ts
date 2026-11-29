@@ -7,6 +7,7 @@ import type {
 	ExtensionContext,
 	FlagDef,
 	FlagsDef,
+	NoKeys,
 	ValidatedInput,
 } from "@crustjs/core";
 import { formatDescription, parseFlagValues } from "@crustjs/core/tooling";
@@ -50,7 +51,7 @@ type AllKeys<T> = T extends unknown ? keyof T : never;
 
 /** A property no setting has, which a generic record of settings would otherwise admit. */
 type KnownPropertiesBrand<D> = [Exclude<keyof D, AllKeys<ConfigSetting>>] extends [never]
-	? {}
+	? unknown
 	: {
 			readonly FIX_UNKNOWN_PROPERTY: `a setting has no property "${Exclude<keyof D, AllKeys<ConfigSetting>> & string}"`;
 		};
@@ -180,7 +181,7 @@ export interface Config<
 		target: { readonly project: true },
 	): Promise<void>;
 	/** Binds the files' values into the flags `config.flag()` gave: `.extend(config.extension)`. */
-	readonly extension: Extension<{}, [], {}, Commands>;
+	readonly extension: Extension<NoKeys, [], NoKeys, Commands>;
 	/**
 	 * The JSON Schema (draft 2020-12) of the user's JSON config file, or with `{ project: true }`
 	 * of the project file: the settings that file may hold.
@@ -197,7 +198,7 @@ type KnownNamesBrand<G> = [OpenNames<G>] extends [never]
 	: { readonly FIX_SETTING_NAMES_UNKNOWN: "write each setting of a group by name" };
 
 /** The keys of `G` that are no single name: `string`, or a pattern such as `plugin-${string}`. */
-type OpenNames<G> = keyof { [K in keyof G as {} extends Record<K, 1> ? K : never]: 1 };
+type OpenNames<G> = keyof { [K in keyof G as NoKeys extends Record<K, 1> ? K : never]: 1 };
 
 /** Same value brands as defineFlag (default within choices, synchronous parse), per setting. */
 type CheckedSettings<G> = {
@@ -206,7 +207,7 @@ type CheckedSettings<G> = {
 	KnownNamesBrand<G>;
 
 /** A group's settings: none for a group given as `undefined`. */
-type Group<G> = G extends ConfigSettings ? G : {};
+type Group<G> = G extends ConfigSettings ? G : NoKeys;
 
 /** The settings that are in two groups. */
 type InTwoGroups<U, P, B> = (keyof U & keyof P) | (keyof U & keyof B) | (keyof P & keyof B);
@@ -324,9 +325,9 @@ function shown(value: unknown, separator: string): string {
  */
 export function defineConfig<
 	// `| undefined`: a group given as `undefined` is then inferred as that, not as every name.
-	const U extends ConfigSettings | undefined = {},
-	const P extends ConfigSettings | undefined = {},
-	const B extends ConfigSettings | undefined = {},
+	const U extends ConfigSettings | undefined = NoKeys,
+	const P extends ConfigSettings | undefined = NoKeys,
+	const B extends ConfigSettings | undefined = NoKeys,
 	const C extends boolean = false,
 >(
 	options: ConfigOptions<U, P, B> & {
@@ -640,12 +641,17 @@ export function defineConfig<
 		} as const;
 		// `--project` exists only when there are two files to choose from; the actions read it as
 		// optional, and a config with one file saves in it.
-		const inProjectFlag: {} =
-			hasUser && hasProject
-				? { project: { type: "boolean", description: `Use ${projectName}, not your own file` } }
-				: {};
-		const toProject = (setting: string, flags: object) => {
-			const project = !hasUser || (flags as { project?: boolean }).project === true;
+		const inProjectFlag: {
+			project?: { readonly type: "boolean"; readonly description: string };
+		} = {};
+		if (hasUser && hasProject) {
+			inProjectFlag.project = {
+				type: "boolean",
+				description: `Use ${projectName}, not your own file`,
+			};
+		}
+		const toProject = (setting: string, projectFlag: boolean | undefined) => {
+			const project = !hasUser || projectFlag === true;
 			if (!project && !inUser(setting)) {
 				throw new CrustError(
 					"VALIDATION",
@@ -693,7 +699,7 @@ export function defineConfig<
 							const value = await convert(def, { [TEXT]: args.value }, TEXT, `"${args.key}"`);
 							// A `parse` setting keeps what the user typed, as a file holds it.
 							const saved = def.parse === undefined ? value : args.value;
-							const path = await save({ [args.key]: saved }, toProject(args.key, flags));
+							const path = await save({ [args.key]: saved }, toProject(args.key, flags.project));
 							stdout(`Saved ${args.key} in ${path}`);
 						}),
 				)
@@ -702,7 +708,10 @@ export function defineConfig<
 						.args(key)
 						.flags(inProjectFlag)
 						.action(async ({ args, flags, stdout }) => {
-							const path = await save({ [args.key]: undefined }, toProject(args.key, flags));
+							const path = await save(
+								{ [args.key]: undefined },
+								toProject(args.key, flags.project),
+							);
 							stdout(`Removed ${args.key} from ${path}`);
 						}),
 				),
