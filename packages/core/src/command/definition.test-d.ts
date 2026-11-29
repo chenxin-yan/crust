@@ -165,3 +165,17 @@ function _typecheckGroupForwardsChildDemands() {
 	// @ts-expect-error -- the forwarded demand keeps its value type (FIX_DEPENDENCY_TYPE)
 	new Crust("app").provide(other()).add(version);
 }
+
+// A recipe returns the recipe builder it was given, which carries the shape and dependencies.
+function _recipeResultIsTheRecipeBuilder() {
+	// @ts-expect-error -- a root application is no recipe builder
+	defineCommand("child", () => new Crust("other"));
+	const db = defineContext("db").setup(() => "db");
+	// @ts-expect-error -- the runtime fields alone carry no shape or dependency evidence
+	defineCommand("child", (c) => {
+		const built = c.use(db);
+		return { _node: built._node, _ancestorOwnedFlags: built._ancestorOwnedFlags };
+	});
+	// @ts-expect-error -- inline commands too
+	new Crust("app").command("child", () => new Crust("other"));
+}
