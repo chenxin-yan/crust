@@ -200,18 +200,17 @@ function createStyleInstance(options: StyleOptions | undefined, runtime: boolean
 	const createChainableStyle = buildChainableStyleFactory(resolveCapabilities, runtime);
 	const methods = buildStyleMethods(createChainableStyle);
 
-	// SAFETY: dynamicColorKinds contains exactly the fg and bg entries required by this map.
-	const dynamicColors = Object.fromEntries(
-		dynamicColorKinds.map((kind) => [
-			kind,
-			(...args: [input: ColorInput] | [text: string, input: ColorInput]) => {
-				if (args.length === 1) {
-					return createChainableStyle([colorStep(kind, args[0])]);
-				}
-				return paint(kind, args[0], args[1], resolveCapabilities().colorDepth);
-			},
-		]),
-	) as Pick<StyleInstance, "fg" | "bg">;
+	function dynamicColor(kind: (typeof dynamicColorKinds)[number]): StyleInstance["fg"] {
+		function color(input: ColorInput): ChainableStyleFn;
+		function color(text: string, input: ColorInput): string;
+		function color(...args: [input: ColorInput] | [text: string, input: ColorInput]) {
+			if (args.length === 1) {
+				return createChainableStyle([colorStep(kind, args[0])]);
+			}
+			return paint(kind, args[0], args[1], resolveCapabilities().colorDepth);
+		}
+		return color;
+	}
 
 	const instance: StyleInstance = {
 		get enabled() {
@@ -238,7 +237,8 @@ function createStyleInstance(options: StyleOptions | undefined, runtime: boolean
 			return text;
 		},
 
-		...dynamicColors,
+		fg: dynamicColor("fg"),
+		bg: dynamicColor("bg"),
 		...methods,
 	};
 
