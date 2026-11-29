@@ -790,10 +790,11 @@ export function defineConfig<
 		},
 		extension: options.command ? extension.add(configCommand()) : extension,
 		jsonSchema: (target?: { readonly project: true }) => {
-			const may = target?.project === true ? inProject : inUser;
+			// The keys the config was defined with: the caller's groups may have changed since.
+			const fileKeys = target?.project === true ? projectKeys : userKeys;
 			return jsonSchema(
 				name,
-				Object.fromEntries(Object.entries(settings).filter(([key]) => may(key))),
+				Object.fromEntries(Object.entries(settings).filter(([key]) => fileKeys.includes(key))),
 			);
 		},
 	};
