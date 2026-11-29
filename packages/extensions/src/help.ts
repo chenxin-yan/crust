@@ -140,5 +140,5 @@ const helpFactory: ExtensionFactory<
 	);
 });
 
-// SAFETY: the runtime adds the `help` command exactly when `options.command` is `true`, as each overload restates.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot check one implementation against an overloaded call interface; the runtime adds the `help` command exactly when `options.command` is `true`, as each overload restates.
 export const help = helpFactory as HelpExtension;

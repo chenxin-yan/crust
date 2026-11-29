@@ -136,5 +136,5 @@ const searchFactory: ExtensionFactory<
  *
  * @see https://crustjs.com/docs/modules/extensions/search
  */
-// SAFETY: the runtime command name is `options.command ?? "search"`, which each overload restates.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot check one implementation against an overloaded call interface; the runtime command name is `options.command ?? "search"`, which each overload restates.
 export const search = searchFactory as SearchExtension;

@@ -293,4 +293,5 @@ const telemetryFactory: ExtensionFactory<
  *
  * @see https://crustjs.com/docs/modules/extensions/telemetry
  */
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot check one implementation against an overloaded call interface; the runtime command name is `options.command ?? "telemetry"`, which each overload restates.
 export const telemetry = telemetryFactory as TelemetryExtension;
