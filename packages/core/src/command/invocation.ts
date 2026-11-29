@@ -97,8 +97,7 @@ function outputStream(
 	sink: OutputSink,
 	write: (chunk: string | Uint8Array) => void = (chunk) => sink.write(chunk),
 ): OutputStream {
-	// SAFETY: the properties defined below complete the callable to the OutputStream shape.
-	// oxlint-disable-next-line quality/no-chained-type-assertions -- see SAFETY above.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript types `Object.defineProperties` as returning its first argument's type, so the callable's type never gains the properties defined on it.
 	return Object.defineProperties((text: string) => write(`${text}\n`), {
 		write: { value: write },
 		isTTY: { get: () => sink.isTTY === true },

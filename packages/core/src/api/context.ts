@@ -41,9 +41,8 @@ export interface Defining<T> {
 export type DefiningOf<T> = T extends Defining<unknown> ? T[typeof defining] : T;
 
 /** @internal */
-export function definingOf<T extends Defining<unknown>>(value: T): DefiningOf<T> {
-	// SAFETY: T's Defining constraint proves the indexed value is DefiningOf<T>.
-	return value[defining] as DefiningOf<T>;
+export function definingOf<T extends Defining<unknown>>(value: T): T[typeof defining] {
+	return value[defining];
 }
 
 /** @internal A value whose defining data is the sealed value itself. */
@@ -51,7 +50,7 @@ type Sealed<T> = T & Defining<Sealed<T>>;
 
 /** @internal */
 function seal<T extends object>(value: T): Sealed<T> {
-	// SAFETY: the handle and its defining data are the same object, so the data is sealed too.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot type a value whose brand holds the value itself: `sealHandle` types the brand's data as the handle before branding, and the two are one object.
 	return sealHandle(value, value) as Sealed<T>;
 }
 
@@ -504,7 +503,7 @@ function createContextFactory(
  * dependency. Chain `.use()`, `.flags()`, and `.sections()`, then `.setup()` for the factory.
  */
 export function defineContext<Name extends string>(name: Name): ContextBuilder<Name> {
-	// SAFETY: the builder's public signatures carry the phantoms the erased runtime handle drops.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the typed builder's name, flags and dependencies are type-only state over a run-time builder that is the same for every such state, so the erased builder is the typed one.
 	return createContextBuilder(
 		name,
 		Object.freeze([]),

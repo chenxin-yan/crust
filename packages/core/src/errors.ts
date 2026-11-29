@@ -213,7 +213,7 @@ export class CrustError<C extends CrustErrorCode = CrustErrorCode> extends Error
 		super(message);
 		this.name = "CrustError";
 		this.code = code;
-		// SAFETY: the details tuple is empty only when this error code permits undefined.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the rest tuple is empty only when `CrustErrorDetails<C>` admits `undefined`, and TypeScript cannot narrow a tuple typed by a condition on the generic `C`.
 		this.details = details[0] as CrustErrorDetails<C>;
 	}
 

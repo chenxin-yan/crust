@@ -290,7 +290,7 @@ export function createContextResolver(
 			add(source);
 		}
 		Object.defineProperty(bag, contextSources, { value: Object.freeze([...sources]) });
-		// SAFETY: the loop defines every name inferred as Deps: the sources, and for a setup their closure.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot relate names defined with `Object.defineProperty` to the keys of `Deps`; the loop defines each source's name, and for a setup its dependencies' names.
 		return Object.freeze(bag) as ContextBag<Deps>;
 	};
 

@@ -200,24 +200,25 @@ export interface CommandSnapshot {
 	 * `.output()` or when the schema cannot produce JSON Schema. Not frozen:
 	 * treat it as immutable.
 	 */
-	readonly outputSchema?: Readonly<JsonObject>;
+	readonly outputSchema?: Readonly<JsonObject> | undefined;
 	/**
 	 * `true` when the command declared `.output()`, whether or not its schema can produce
 	 * {@link CommandSnapshot.outputSchema}; absent otherwise.
 	 */
-	readonly output?: true;
+	readonly output?: true | undefined;
 	/**
 	 * The Extension that contributed this command, or the Extension command it
 	 * sits under (e.g. `completion`, `skills install`); absent for the application's own commands.
 	 */
-	readonly extension?: string;
+	readonly extension?: string | undefined;
 	/** The command's `.group()` headings; absent when it has none. */
-	readonly groups?: ReadonlyArray<CommandGroup>;
+	readonly groups?: ReadonlyArray<CommandGroup> | undefined;
 	/**
 	 * Direct subcommand snapshots keyed by canonical name (includes hidden ones). In
 	 * invocation snapshots a pending child exposes `meta` (except `meta.sections`)
-	 * without being built; reading anything else builds it. No prototype, so a lookup by an
-	 * untrusted word (`help constructor`) finds only commands.
+	 * without being built; reading anything else builds it. A pending child has every field as
+	 * a key, so an optional field the command lacks holds `undefined` instead of being absent.
+	 * No prototype, so a lookup by an untrusted word (`help constructor`) finds only commands.
 	 */
 	readonly subCommands: Readonly<Record<string, CommandSnapshot>>;
 }
@@ -229,7 +230,7 @@ function freezeCompact<T extends object>(obj: T): T {
 	const compact = Object.fromEntries(
 		Object.entries(obj).filter(([, value]) => value !== undefined),
 	);
-	// SAFETY: only keys whose value is `undefined` were left out, matching T's optional fields.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript types `Object.fromEntries` as a string-keyed record; the copy keeps every key of `T` except those holding `undefined`, which only `T`'s optional fields may hold.
 	return Object.freeze(compact as T);
 }
 
@@ -568,28 +569,38 @@ export function createSnapshotProjector(
 			}
 			return full;
 		};
-		const snapshot: CommandSnapshot = Object.freeze(
-			// SAFETY: every CommandSnapshot field is defined below.
-			Object.defineProperties({} as CommandSnapshot, {
-				meta: {
+		const snapshot: CommandSnapshot = Object.freeze({
+			meta: Object.freeze(
+				Object.defineProperty({ ...projectMeta(meta, undefined) }, "sections", {
 					enumerable: true,
-					value: Object.freeze(
-						Object.defineProperty({ ...projectMeta(meta, undefined) }, "sections", {
-							enumerable: true,
-							get: () => body().meta.sections,
-						}),
-					),
-				},
-				hasAction: { enumerable: true, get: () => body().hasAction },
-				args: { enumerable: true, get: () => body().args },
-				flags: { enumerable: true, get: () => body().flags },
-				outputSchema: { enumerable: true, get: () => body().outputSchema },
-				output: { enumerable: true, get: () => body().output },
-				extension: { enumerable: true, get: () => body().extension },
-				groups: { enumerable: true, get: () => body().groups },
-				subCommands: { enumerable: true, get: () => body().subCommands },
-			}),
-		);
+					get: () => body().meta.sections,
+				}),
+			),
+			get hasAction() {
+				return body().hasAction;
+			},
+			get args() {
+				return body().args;
+			},
+			get flags() {
+				return body().flags;
+			},
+			get outputSchema() {
+				return body().outputSchema;
+			},
+			get output() {
+				return body().output;
+			},
+			get extension() {
+				return body().extension;
+			},
+			get groups() {
+				return body().groups;
+			},
+			get subCommands() {
+				return body().subCommands;
+			},
+		});
 		return snapshot;
 	};
 	return project;

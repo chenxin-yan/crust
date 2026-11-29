@@ -822,7 +822,7 @@ function createCommandDefinition(
 	}
 	const internal: CommandDefinitionInternal = {
 		name,
-		// SAFETY: every public overload passes a recipe; only the shared signature makes it optional.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- every public overload passes a recipe; the shared implementation signature makes it optional, and TypeScript cannot narrow it by the overload that was called.
 		recipe: recipe as CommandRecipe,
 		meta,
 	};
@@ -1740,7 +1740,7 @@ export class Crust<
 
 	/** A builder of the same class and lineage whose node applies `nodeOverrides`. */
 	private clone(nodeOverrides: Partial<CommandNode>): this {
-		// SAFETY: the clone uses the same prototype and receives every instance field below.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript types `Object.getPrototypeOf` and `Object.create` as `any`, and they are the only way to make an instance of the receiver's class, a subclass included, without running its validating constructor; every instance field is assigned below.
 		const cloned = Object.create(Object.getPrototypeOf(this) as object) as this;
 		// A builder node is never mutated once its creating method returns, so the
 		// containers a method leaves unchanged are shared, not copied. A method that
@@ -2004,8 +2004,8 @@ export class Crust<
 		action: (ctx: NoInfer<CrustCommandContext<A, Flags, Ctx>>) => R,
 	): AfterAction<Flags, A, Ctx, Tree, CtxFlags, Facts, R, Meta, Caps>;
 
-	action(action: (ctx: CrustCommandContext<A, Flags, Ctx>) => unknown): AnyBuilder {
-		// SAFETY: dispatch reconstructs this node's context from its own validated definitions.
+	action(action: (ctx: CrustCommandContext<A, Flags, Ctx>) => ActionReturn<Facts>): AnyBuilder {
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the node stores every action under the erased context; dispatch builds each action's `ctx` from the same definitions that type it here.
 		return this.clone({ run: action as CommandAction });
 	}
 
@@ -2074,7 +2074,7 @@ export class Crust<
 
 	extend(...inputs: ReadonlyArray<AnyExtension<DefinedRootMetaKeys<Meta>>>): AnyBuilder {
 		const extensions = inputs.map(definingOf);
-		// SAFETY: composition checked metadata compatibility; runtime storage erases hook requirements.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `AnyExtension` leaves out the hook fields, whose parameter types depend on each Extension's dependencies, so no type covers every record with them; every handle's defining record is an `ExtensionData`.
 		const activeExtensions = dedupeExtensions([
 			...this.node.extensions,
 			...extensions,
@@ -2442,7 +2442,7 @@ export class Crust<
 	): Promise<ShapeRunOutcome<CommandShape>> {
 		// SAFETY: the public overloads constrain structured input to this runtime value union.
 		const input = (args[0] ?? {}) as RunInputPayload;
-		// SAFETY: the public overloads constrain the second argument to invocation options.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the public overloads type the second argument as invocation options; no implementation parameter list that states it is compatible with the overload that validates its input through a rest tuple.
 		const options = args[1] as InvocationOptions | undefined;
 		// Programmatic calls capture failures and never change process status.
 		return await runInvocation(node, { path, input }, options, Crust.materialize);

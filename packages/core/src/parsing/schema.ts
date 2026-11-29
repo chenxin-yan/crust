@@ -125,7 +125,7 @@ export async function applySchemas<A extends ArgsDef = ArgsDef, F extends FlagsD
 		throw new CrustError("VALIDATION", `Invalid input:\n${lines.join("\n")}`, { issues });
 	}
 
-	// SAFETY: schema-backed keys were replaced by schema outputs above; callers own requiredness.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot relate entries collected at run time to the mapped type of generic definitions; the maps hold every parsed key, each schema-backed one replaced by its schema's output.
 	return { args: Object.fromEntries(args), flags: Object.fromEntries(flags) } as ValidatedInput<
 		A,
 		F

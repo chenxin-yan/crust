@@ -529,7 +529,7 @@ function resolveFlags<F extends FlagsDef, V>(
 		resolved[name] = def.type === "count" ? 0 : resolveDefault(def, `--${name}`);
 	}
 
-	// SAFETY: the loop writes exactly every key from flagsDef; mapped generic keys cannot be correlated at runtime.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot relate keys written in a loop over a generic definition record to its mapped type; the loop writes a value for every key of `flagsDef`.
 	return resolved as RawParsedFlags<F>;
 }
 
@@ -663,8 +663,8 @@ function resolveArgs<A extends ArgsDef, V>(
 				index = positionals.length;
 			}
 		} else if (index < positionals.length) {
-			// SAFETY: the bounds check above proves this positional exists.
 			resolved[name] = coerceOrDefer(
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `noUncheckedIndexedAccess` types this in-bounds read as possibly `undefined`, and `V` may itself include `undefined`, so a value test cannot stand in for the bounds check above.
 				() => coerce(def, positionals[index] as V, label),
 				defer,
 				label,
@@ -675,7 +675,7 @@ function resolveArgs<A extends ArgsDef, V>(
 		}
 	}
 
-	// SAFETY: the loop writes exactly every declared argument name; mapped generic keys cannot be correlated at runtime.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot relate keys written in a loop over generic definitions to their mapped type; the loop writes a value for every argument in `argsDef`.
 	return { args: resolved as RawParsedArgs<A>, consumed: index };
 }
 
