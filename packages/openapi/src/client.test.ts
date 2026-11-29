@@ -291,6 +291,11 @@ describe("api client auth headers and bodies", () => {
 			(body: Uint8Array) => body.set([0x39], 7),
 		],
 		[
+			"ArrayBuffer",
+			() => new TextEncoder().encode("amount=1").buffer,
+			(body: ArrayBuffer) => new Uint8Array(body).set([0x39], 7),
+		],
+		[
 			"FormData",
 			() => {
 				const form = new FormData();

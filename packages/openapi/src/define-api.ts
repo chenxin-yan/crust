@@ -249,7 +249,8 @@ interface ApiState {
 /** What every handle of one `defineApi()` call shares. */
 interface ApiBase {
 	readonly id: string;
-	readonly spec: URL | OpenApiSpec;
+	/** Whether `spec` is a file: URL, whose document `crust build` copies into the build. */
+	readonly isUrl: boolean;
 	readonly baseUrl: string;
 	readonly fetch?: DefineApiOptions["fetch"];
 	readonly paginate?: DefineApiOptions["paginate"];
@@ -321,7 +322,7 @@ export function defineApi(options: DefineApiOptions): Api {
 	};
 
 	return createApi(
-		{ id, spec, baseUrl, fetch, paginate, findOperation, document, readCommands: new Map() },
+		{ id, isUrl, baseUrl, fetch, paginate, findOperation, document, readCommands: new Map() },
 		{
 			client: apiClientContext({ baseUrl, fetch }, findOperation),
 			sources: [],
@@ -478,7 +479,7 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 		get commands() {
 			if (commands === undefined) {
 				commands =
-					base.spec instanceof URL && !isSourceRun()
+					base.isUrl && !isSourceRun()
 						? indexed()
 						: generateCommands(built(), state.added, { ...options, spec: base.document() });
 				const shared = new Set(
@@ -545,7 +546,7 @@ function apiExtension(
 		readonly problems: () => string | undefined;
 	},
 ): AnyApi["extension"] {
-	const { id, spec } = base;
+	const { id } = base;
 	// Each `api preview` invocation's generated request, by its parsed `target` array, which core
 	// creates per invocation (a caller's signal is not): the hooks do not `.use()` the client, whose
 	// dependencies' flags would otherwise go on every command of the app.
@@ -701,7 +702,7 @@ function apiExtension(
 		if (problem !== undefined) {
 			throw new Error(problem);
 		}
-		if (!(spec instanceof URL)) {
+		if (!base.isUrl) {
 			return [];
 		}
 		// `id` names one directory; `artifactPath` alone would accept `a/b`.
