@@ -453,50 +453,52 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 
 			// Chain onto the processing queue so each keypress waits for
 			// the previous one to finish before reading state
-			processing = processing.then(async () => {
-				unhandled.shift();
+			processing = processing.then(() => processKeypress(event, isCancelKey));
+		}
+
+		async function processKeypress(event: KeypressEvent, isCancelKey: boolean): Promise<void> {
+			unhandled.shift();
+			if (isCleanedUp) {
+				return;
+			}
+			if (isCancelKey) {
+				cancel(cancelled());
+				return;
+			}
+
+			try {
+				handling = true;
+				const result = await handleKey(event, state);
+				handling = false;
+				// A render failure or cancellation may have released these streams while awaiting.
 				if (isCleanedUp) {
 					return;
 				}
-				if (isCancelKey) {
-					cancel(cancelled());
-					return;
-				}
 
-				try {
-					handling = true;
-					const result = await handleKey(event, state);
-					handling = false;
-					// A render failure or cancellation may have released these streams while awaiting.
-					if (isCleanedUp) {
-						return;
-					}
-
-					if (isSubmit(result)) {
-						// Submit must render immediately — cancel any pending render
-						flushRender();
-						const value = result[SUBMIT];
-						// Render final submitted state
-						if (renderSubmitted) {
-							renderFrame(renderSubmitted(state, value, theme));
-						}
-						// Write newline to move past the prompt
-						output.write("\n");
-						cleanup();
-						if (unhandled.length > 0) {
-							typedAhead.set(stdin, unhandled.splice(0));
-						}
-						resolve(value);
-					} else {
-						state = result;
-						scheduleRender();
-					}
-				} catch (error) {
+				if (isSubmit(result)) {
+					// Submit must render immediately — cancel any pending render
 					flushRender();
+					const value = result[SUBMIT];
+					// Render final submitted state
+					if (renderSubmitted) {
+						renderFrame(renderSubmitted(state, value, theme));
+					}
+					// Write newline to move past the prompt
+					output.write("\n");
 					cleanup();
-					reject(error);
+					if (unhandled.length > 0) {
+						typedAhead.set(stdin, unhandled.splice(0));
+					}
+					resolve(value);
+				} else {
+					state = result;
+					scheduleRender();
 				}
-			});
+			} catch (error) {
+				flushRender();
+				cleanup();
+				reject(error);
+			}
 		}
 
 		// ── Initialize ──────────────────────────────────────────────────

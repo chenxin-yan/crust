@@ -203,7 +203,7 @@ function enqueue<T>(
 	});
 	const tail = run.catch(() => {});
 	mutationQueues.set(filePath, tail);
-	void tail.then(() => {
+	void tail.finally(() => {
 		if (mutationQueues.get(filePath) === tail) {
 			mutationQueues.delete(filePath);
 		}

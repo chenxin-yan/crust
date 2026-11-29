@@ -191,9 +191,10 @@ const scenarios = {
 		let closed = false;
 		const outcome = await settle(
 			runTui((renderer) => {
-				void renderer.closed.then(() => {
+				void (async () => {
+					await renderer.closed;
 					closed = true;
-				});
+				})();
 				setTimeout(() => renderer.destroy(), 10);
 			}, config),
 		);

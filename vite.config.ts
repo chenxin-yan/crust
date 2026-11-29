@@ -71,7 +71,6 @@ export default defineConfig({
 			"typescript/no-unsafe-type-assertion": "off",
 			"typescript/no-base-to-string": "off",
 			"typescript/consistent-return": "off",
-			"promise/always-return": "off",
 			"typescript/no-unnecessary-type-parameters": "off",
 
 			"import/no-cycle": "error",
