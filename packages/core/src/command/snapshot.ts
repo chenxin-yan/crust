@@ -640,7 +640,9 @@ function projectNode(
 	// Projecting an argument or flag calls its schema, so both wait for a reader.
 	let args: CommandSnapshot["args"] | undefined;
 	let flags: CommandSnapshot["flags"] | undefined;
-	return Object.freeze({
+	const snapshot: {
+		-readonly [K in keyof Omit<CommandSnapshot, "subCommands">]: CommandSnapshot[K];
+	} = {
 		meta: projectMeta(node.meta, sections),
 		hasAction: node.run !== undefined,
 		get args() {
@@ -649,10 +651,19 @@ function projectNode(
 		get flags() {
 			return (flags ??= Object.freeze(snapshotFlags(node, defaults)));
 		},
-		...(outputSchema ? { outputSchema } : {}),
-		...(node.outputSchema ? { output: true as const } : {}),
-		...(node.extension ? { extension: node.extension } : {}),
-		...(node.groups ? { groups: node.groups } : {}),
-		subCommands,
-	});
+	};
+	if (outputSchema) {
+		snapshot.outputSchema = outputSchema;
+	}
+	if (node.outputSchema) {
+		snapshot.output = true;
+	}
+	if (node.extension) {
+		snapshot.extension = node.extension;
+	}
+	if (node.groups) {
+		snapshot.groups = node.groups;
+	}
+	// Assigned onto `snapshot`, not spread, so the lazy getters stay unread; last, as before.
+	return Object.freeze(Object.assign(snapshot, { subCommands }));
 }

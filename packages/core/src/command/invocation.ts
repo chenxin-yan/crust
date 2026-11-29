@@ -1303,12 +1303,10 @@ async function dispatch(
 				output.choose(undefined);
 			}
 			const by = await onFailure?.(error, extensionContext);
-			outcome = {
-				status: "failed",
-				error,
-				...(by === undefined ? {} : { by }),
-				...eventsOf(stream),
-			};
+			outcome =
+				by === undefined
+					? { status: "failed", error, ...eventsOf(stream) }
+					: { status: "failed", error, by, ...eventsOf(stream) };
 		}
 
 		// Frozen so a mutating post-run hook cannot rewrite the outcome Core

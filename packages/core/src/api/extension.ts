@@ -933,7 +933,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 			flags,
 		);
 	}
-	const data: ExtensionData = Object.freeze({
+	const fields: { -readonly [K in keyof ExtensionData]: ExtensionData[K] } = {
 		id: state.id,
 		owns: Object.freeze([...state.owns]),
 		flags,
@@ -942,9 +942,14 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 		provide: Object.freeze([...state.provide]),
 		hooks: Object.freeze({ ...state.hooks }),
 		handlers: Object.freeze({ ...state.handlers }),
-		...(state.sections ? { sections: state.sections } : {}),
-		...(state.build ? { build: state.build } : {}),
-	});
+	};
+	if (state.sections) {
+		fields.sections = state.sections;
+	}
+	if (state.build) {
+		fields.build = state.build;
+	}
+	const data: ExtensionData = Object.freeze(fields);
 	const next = (change: Partial<ExtensionState>) => createExtension({ ...state, ...change });
 	const handle = {
 		id: state.id,
