@@ -277,6 +277,11 @@ function _typecheckAddTakesWholeDefinitions() {
 	// @ts-expect-error -- a definition without `.as()`, which `commands` would claim it has
 	const other = defineApi({ spec: { openapi: "3.1.0", paths: {} }, baseUrl }).add("", partial);
 	other.commands[0]?.as("renamed");
+	// Definitions of different shapes and Contexts, listed or spread from an array.
+	const ping = defineCommand("ping", (command) => command.action(() => {}));
+	defineApi({ spec, baseUrl }).add("", purge, ping);
+	const mixed = [purge, ping];
+	defineApi({ spec, baseUrl }).add("tools", ...mixed);
 }
 
 function _typecheckSpecShapes() {

@@ -1,5 +1,6 @@
 import { CrustError, defineExtension } from "@crustjs/core";
 import type {
+	AnyCommandDefinition,
 	AnyContextFactory,
 	CommandDefinition,
 	CommandShape,
@@ -134,6 +135,11 @@ type DefinitionDeps<D> =
 		? Deps
 		: NoKeys;
 
+// A definition whose name, aliases, shape and Contexts are all known: an erased definition, or one
+// without `.as()`, is `never`, as its Contexts `AddedDeps` cannot read and `commands` would claim its `.as()`.
+type WholeDefinition<D> =
+	D extends CommandDefinition<infer _Name, infer _Aliases, infer _Shape, infer _Deps> ? D : never;
+
 // The Contexts each definition declares, intersected, those of each definition a spread array may hold too.
 type AddedDeps<Ds extends ReadonlyArray<unknown>> = [Ds[number]] extends [never]
 	? NoKeys
@@ -233,10 +239,9 @@ export interface Api<
 	/** Overrides by operationId, whose fields replace the rule's; an entry for the same operationId replaces the previous one's fields. */
 	override(entries: Overrides<Operations, Deps>): Api<Operations, Deps, Added, AuthUse, ClientUse>;
 	/** Puts the app's own commands in a group path, such as `"dns records"` (`""` is the root), creating the group when no operation maps to it. */
-	// oxlint-disable-next-line typescript/no-explicit-any -- a definition's shape and Contexts are invariant, so only `any` admits every whole definition; `AnyCommandDefinition` would admit erased or partial ones, whose Contexts `AddedDeps` cannot read and whose `.as()` `commands` would claim.
-	add<const Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>>(
+	add<const Ds extends ReadonlyArray<AnyCommandDefinition>>(
 		group: string,
-		...definitions: Ds
+		...definitions: Ds & { readonly [I in keyof Ds]: WholeDefinition<Ds[I]> }
 	): Api<Operations, Deps, Added & AddedDeps<Ds>, AuthUse, ClientUse>;
 }
 
