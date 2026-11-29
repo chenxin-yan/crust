@@ -341,23 +341,24 @@ function fileError(error: unknown, path: string, action: "read" | "save"): Error
 		// Not the parser's message: it may repeat the file's text.
 		return new CrustError("PARSE", `Malformed config file: ${path}`).withCause(error);
 	}
-	const issues: unknown =
-		typeof details === "object" && details !== null && "issues" in details
-			? details.issues
-			: undefined;
-	if (code === "VALIDATION" && Array.isArray(issues)) {
-		// The issues' messages, not the error's own: it may repeat the values being saved.
-		const reasons = issues
-			.flatMap((issue: unknown) =>
-				typeof issue === "object" &&
-				issue !== null &&
-				"message" in issue &&
-				typeof issue.message === "string"
-					? [issue.message]
-					: [],
-			)
-			.join("; ");
-		return new CrustError("VALIDATION", `Cannot save ${path}: ${reasons}`).withCause(error);
+	if (code === "VALIDATION") {
+		const issues: unknown =
+			typeof details === "object" && details !== null && "issues" in details
+				? details.issues
+				: undefined;
+		if (Array.isArray(issues)) {
+			// The issues' messages, not the error's own: it may repeat the values being saved.
+			const reasons = issues
+				.flatMap((issue: unknown) => {
+					const message: unknown =
+						typeof issue === "object" && issue !== null && "message" in issue
+							? issue.message
+							: undefined;
+					return typeof message === "string" ? [message] : [];
+				})
+				.join("; ");
+			return new CrustError("VALIDATION", `Cannot save ${path}: ${reasons}`).withCause(error);
+		}
 	}
 	if (action === "read") {
 		return new CrustError("PARSE", `Cannot read config file: ${path}`).withCause(error);
