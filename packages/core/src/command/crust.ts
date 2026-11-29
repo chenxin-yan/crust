@@ -2055,6 +2055,7 @@ export class Crust<
 	 * are `DEFINITION` errors at preparation, so a later same-id registration can
 	 * replace a conflicting earlier one.
 	 */
+	// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- `_Union` is a phantom bound to `this`: builders in a union then have different type-parameter lists, so TypeScript refuses to merge their `extend` signatures, a merge that loses the rest tuple's inference.
 	extend<const Es extends ReadonlyArray<AnyExtension>, _Union extends this = never>(
 		this: { readonly _types: { readonly caps: "app" } },
 		...extensions: Es & {

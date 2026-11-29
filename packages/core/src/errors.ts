@@ -226,6 +226,7 @@ export class CrustError<C extends CrustErrorCode = CrustErrorCode> extends Error
 	static override [Symbol.hasInstance]<Ctor extends { readonly prototype: unknown }>(
 		this: Ctor,
 		value: unknown,
+		// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the identity comparison needs a type parameter that each side uses once: TypeScript relates two such deferred conditional types only when their checked types are identical.
 	): value is (<X>() => X extends Ctor ? 1 : 2) extends <X>() => X extends typeof CrustError ? 1 : 2
 		? AnyCrustError
 		: Ctor["prototype"] {
