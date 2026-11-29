@@ -163,12 +163,16 @@ export default defineConfig({
 				},
 			},
 			{
-				// CLI examples and repo scripts print to the terminal; Bun runs the `.mjs` scripts.
+				// CLI examples and repo scripts print to the terminal.
 				files: ["apps/docs/examples/**", "scripts/**", "packages/*/scripts/**"],
-				globals: { Bun: "readonly" },
 				rules: {
 					"eslint/no-console": "off",
 				},
+			},
+			{
+				// The scripts only Bun runs. Not `scripts/smoke-runtimes`, which Node runs too.
+				files: ["scripts/*.mjs"],
+				globals: { Bun: "readonly" },
 			},
 			{
 				files: ["apps/docs/**"],
