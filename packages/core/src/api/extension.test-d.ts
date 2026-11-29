@@ -402,7 +402,9 @@ function _parseCommandArgv() {
 	defineExtension("test:parse").preRun(async (ctx) => {
 		const parsed = await ctx.parseCommandArgv(["app", "db"], ["--to", "3"]);
 		type _parsed = Expect<Equal<typeof parsed, ParsedCommandArgv>>;
-		type _flags = Expect<Equal<typeof parsed.flags, CommandValues>>;
+		type _flags = Expect<Equal<typeof parsed.flags, Readonly<Record<string, unknown>>>>;
+		type _args = Expect<Equal<typeof parsed.args, CommandValues>>;
+		type _values = Expect<Equal<CommandValues, Readonly<Record<string, unknown>>>>;
 		// @ts-expect-error -- `bindInput` replaces; there is no getter for the last payload
 		void ctx.boundInput;
 		const db = defineCommand("db", (c) => c);
