@@ -1383,6 +1383,20 @@ describe("generated output schemas", () => {
 		expect(at(snapshot, "same").outputSchema).toEqual({ type: "object" });
 	});
 
+	it("advertises no output schema too deep to publish, and still runs the command", async () => {
+		let deep: JsonObject = { type: "string" };
+		for (let level = 0; level < 20_000; level++) {
+			deep = { type: "array", items: deep };
+		}
+		const { acme } = appFor({ "/deep": { get: { operationId: "deep" } } }, { openapi: "3.0.3" });
+		const handle = acme.override({ deep: { outputSchema: deep } });
+		const app = new Crust("acme").extend(handle.extension).add(...handle.commands);
+		stubFetch(() => Response.json([]));
+
+		expect(at(await app.snapshot(), "deep").outputSchema).toBeUndefined();
+		expect(await app.run(["deep"])).toMatchObject({ status: "completed", result: [] });
+	});
+
 	it("advertises a joined --paginate result without the page's own list limits, and offers no joining for a tuple", async () => {
 		const list = (schema: JsonValue) => ({
 			"200": { description: "OK", content: { "application/json": { schema } } },
