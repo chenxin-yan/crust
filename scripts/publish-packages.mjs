@@ -94,7 +94,7 @@ async function loadWorkspacePackages() {
 		}
 		if (!isWorkspacePackageJson(packageJson)) {
 			throw new Error(
-				`${file} must have string name and version fields and string maps for scripts and dependencies.`,
+				`${file} must have string name and version fields, a boolean private field if any, and string maps for scripts and dependencies.`,
 			);
 		}
 		packages.push({ ...packageJson, dir: join(ROOT_DIR, dirname(file)) });
