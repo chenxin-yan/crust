@@ -230,13 +230,7 @@ function schemaChoices(
 }
 
 /** `.group()` titles by member name, and the titles in code order of first use. */
-function groupTitles(
-	command: CommandSnapshot,
-	kind: "commands" | "flags",
-): {
-	readonly headingOf: (name: string) => string | undefined;
-	readonly rank: (heading: string) => number;
-} {
+function groupTitles(command: CommandSnapshot, kind: "commands" | "flags") {
 	const titles = new Map<string, string>();
 	for (const group of command.groups ?? []) {
 		const names =
@@ -246,7 +240,10 @@ function groupTitles(
 		}
 	}
 	const order = [...new Set(titles.values())];
-	return { headingOf: (name) => titles.get(name), rank: (heading) => order.indexOf(heading) };
+	return {
+		headingOf: (name: string) => titles.get(name),
+		rank: (heading: string) => order.indexOf(heading),
+	};
 }
 
 function documentationFlags(
