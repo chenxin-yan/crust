@@ -168,7 +168,7 @@ function assertCommandFiles(node: CommandDocumentation, owners: Map<string, stri
 	const name = normalizeName(raw);
 	for (const generated of hasDirectory ? [`${name}.md`, name] : [`${name}.md`]) {
 		if (
-			// eslint-disable-next-line no-control-regex -- Windows forbids ASCII control characters in file names.
+			// oxlint-disable-next-line eslint/no-control-regex -- Windows forbids ASCII control characters in file names, so the check must match them.
 			/[<>:"|?*\u0000-\u001f]/.test(generated) ||
 			generated.endsWith(".") ||
 			/^(con|prn|aux|nul|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3])(?:\.|$)/.test(
