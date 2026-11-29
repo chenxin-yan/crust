@@ -1,4 +1,4 @@
-import type { InferInput, InferOutput, StandardTyped } from "@crustjs/utils/schema";
+import type { InferInput, InferOutput, StandardSchema } from "@crustjs/utils/schema";
 
 import { validateContextAvailability, definingOf } from "../api/context.ts";
 import type {
@@ -22,6 +22,7 @@ import type {
 	UseSource,
 } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
+import type { OutputSchema } from "../parsing/schema.ts";
 import { flagRecordEntries, isBareToken, normalizeArg } from "../parsing/spellings.ts";
 import { validateCommandSections } from "../sections.ts";
 import type {
@@ -925,7 +926,7 @@ type AppRecursiveFlagsOf<S extends AnyBuilderFacts> = Exclude<S["recursiveFlags"
  * (`undefined` before any `.action()`), kept apart from the result the schema produces.
  */
 type OutputState = {
-	readonly schema: StandardTyped | undefined;
+	readonly schema: OutputSchema | undefined;
 	readonly actionReturn: AnyActionCompletion | undefined;
 };
 
@@ -998,9 +999,20 @@ type ActionResult<S extends AnyBuilderFacts, R> = [OutputSchemaOf<S>] extends [n
 
 // `.output()` after `.action()` checks the action's result against the new schema;
 // a state that may have no action (see `InitialOutputState`) has nothing to check.
-type OutputResultBrand<
+// A declaration transforms nothing, so it declares one type: its input and output must agree.
+type OutputResultBrand<Return extends AnyActionCompletion | undefined, S extends OutputSchema> = [
+	S,
+] extends [StandardSchema]
+	? ActionReturnBrand<Return, S>
+	: [InferInput<S>, InferOutput<S>] extends [InferOutput<S>, InferInput<S>]
+		? ActionReturnBrand<Return, S>
+		: {
+				readonly FIX_OUTPUT: "A declaration without validate transforms nothing: its input and output types must be the same";
+			};
+
+type ActionReturnBrand<
 	Return extends AnyActionCompletion | undefined,
-	S extends StandardTyped,
+	S extends OutputSchema,
 > = undefined extends Return
 	? unknown
 	: [NonNullable<Return>[0]] extends [InferInput<S>]
@@ -1008,6 +1020,19 @@ type OutputResultBrand<
 		: {
 				readonly FIX_OUTPUT: "The action's result does not match this output schema's input type";
 			};
+
+/**
+ * The result after `.output(schema)`: the schema's awaited output. A declaration validates
+ * nothing, so before an action is known its result is whatever the builder's action returns,
+ * `undefined` without one: `unknown`.
+ */
+type OutputResult<Return extends AnyActionCompletion | undefined, S extends OutputSchema> = [
+	S,
+] extends [StandardSchema]
+	? Awaited<InferOutput<S>>
+	: undefined extends Return
+		? unknown
+		: Awaited<InferOutput<S>>;
 
 /** Extension-provided Context flags registered so far; see `TreeWithInlineFlags`. */
 type AppInlineFlagsOf<S extends AnyBuilderFacts> = Exclude<S["inlineFlags"], undefined>;
@@ -1141,7 +1166,7 @@ type AfterOutput<
 	Tree extends object,
 	CtxFlags extends FlagsDef,
 	Facts extends AnyBuilderFacts,
-	S extends StandardTyped,
+	S extends OutputSchema,
 	Meta extends RootCommandMeta | undefined,
 	Caps extends "app" | "recipe",
 > = Crust<
@@ -1153,7 +1178,7 @@ type AfterOutput<
 	Omit<Facts, "output"> & {
 		readonly output: { readonly schema: S; readonly actionReturn: ActionReturnOf<Facts> };
 	},
-	Awaited<InferOutput<S>>,
+	OutputResult<ActionReturnOf<Facts>, S>,
 	Meta,
 	string,
 	Caps
@@ -1914,16 +1939,18 @@ export class Crust<
 	 * A Standard Typed declaration, an object with `~standard` but no `validate`, such as a
 	 * `StandardJSONSchema<T>` with only its `jsonSchema` converters, declares the result's
 	 * type (and JSON Schema) without validating it: TypeScript's check of the action's
-	 * return is the only check, and the result is returned as the action gave it.
+	 * return is the only check, and the result is returned as the action gave it. It
+	 * transforms nothing, so its input and output types must be the same; and until an
+	 * action is registered the result is `unknown` (`undefined` without an action).
 	 *
 	 * @param schema - Standard Schema, or Standard Typed declaration, for the action result
 	 * @returns A new `Crust` instance with the output schema registered
 	 */
-	output<S extends StandardTyped>(
+	output<S extends OutputSchema>(
 		schema: S & OutputResultBrand<ActionReturnOf<Facts>, S>,
 	): AfterOutput<Flags, A, Ctx, Tree, CtxFlags, Facts, S, Meta, Caps>;
 
-	output(schema: StandardTyped): AnyBuilder {
+	output(schema: OutputSchema): AnyBuilder {
 		return this.clone({ outputSchema: schema });
 	}
 

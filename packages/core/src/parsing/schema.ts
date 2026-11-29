@@ -11,15 +11,43 @@ import type {
 import { CrustError } from "../errors.ts";
 import type { ArgsDef, FlagsDef, ParseResult, ValidatedInput } from "../types.ts";
 
+/**
+ * What `.output()` takes: a Standard Schema, which validates the result, or a declaration, which
+ * only types it.
+ */
+export type OutputSchema = StandardSchema | OutputDeclaration;
+
+/**
+ * A Standard Typed object that says it validates nothing: `validate` is absent. It declares a
+ * result's type (and, with Standard JSON Schema converters, its JSON Schema); TypeScript's check of
+ * the action's return is the only check.
+ */
+export type OutputDeclaration = {
+	readonly "~standard": {
+		readonly version: 1;
+		readonly vendor: string;
+		readonly types?: StandardTyped["~standard"]["types"];
+		readonly validate?: never;
+	};
+};
+
+// Standard Schema validation is async-capable, including promises from other realms.
+type ValidateResult = Awaited<ReturnType<StandardSchema["~standard"]["validate"]>>;
+
 async function runSchema(
 	schema: StandardSchema,
 	raw: unknown,
 	path: ReadonlyArray<PropertyKey>,
 	issues: Array<ValidationIssue>,
 ): Promise<{ readonly ok: false } | { readonly ok: true; readonly value: unknown }> {
-	// Standard Schema validation is async-capable, including promises from other realms.
-	const result = await schema["~standard"].validate(raw);
+	return schemaResult(await schema["~standard"].validate(raw), path, issues);
+}
 
+function schemaResult(
+	result: ValidateResult,
+	path: ReadonlyArray<PropertyKey>,
+	issues: Array<ValidationIssue>,
+): { readonly ok: false } | { readonly ok: true; readonly value: unknown } {
 	if (result.issues) {
 		issues.push(...normalizeStandardIssues(result.issues, path));
 		return { ok: false };
@@ -78,25 +106,24 @@ export async function applySchemas<A extends ArgsDef = ArgsDef, F extends FlagsD
 	>;
 }
 
-/** Whether `schema` validates, or is a Standard Typed declaration of a type only. */
-function validates(schema: StandardTyped): schema is StandardSchema {
-	const props: Partial<StandardSchema["~standard"]> = schema["~standard"];
-	return typeof props.validate === "function";
-}
-
 /**
- * Validate a Command Action result against its `.output()` schema. A declaration without
- * `validate` returns the result as it is: TypeScript checked the action's return against it.
+ * Validate a Command Action result against its `.output()` schema. A declaration (no `validate`)
+ * returns the result as it is: TypeScript checked the action's return against it.
  *
  * @returns The schema output, which replaces the result
  * @throws {CrustError} `OUTPUT` listing every schema issue
+ * @throws {TypeError} when `validate` is present but not a function
  */
-export async function applyOutputSchema(schema: StandardTyped, result: unknown): Promise<unknown> {
-	if (!validates(schema)) {
+export async function applyOutputSchema(schema: OutputSchema, result: unknown): Promise<unknown> {
+	// `~standard` and `validate` are each read once, as for an argument's or flag's schema.
+	const props: Partial<StandardSchema["~standard"]> = schema["~standard"];
+	const { validate } = props;
+	if (validate === undefined) {
 		return result;
 	}
 	const issues: Array<ValidationIssue> = [];
-	const validated = await runSchema(schema, result, [], issues);
+	// `call` keeps `validate`'s receiver; a value that is not a function throws a TypeError here.
+	const validated = schemaResult(await validate.call(props, result), [], issues);
 	if (validated.ok) {
 		return validated.value;
 	}

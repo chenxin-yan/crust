@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../index.ts";
-import type { RunOutcome } from "../index.ts";
+import type { CommandDefinitionBuilder, RunOutcome } from "../index.ts";
 
 type Completed<O> = Awaited<O> extends RunOutcome<infer Result> ? Result : never;
 
@@ -117,8 +117,54 @@ function _declarationsTypeTheResult(
 	new Crust("cli").action(() => ({ id: "1" })).output(declared);
 	// @ts-expect-error a declaration does not validate, so it is not a flag schema
 	new Crust("cli").flags({ user: { type: "json", schema: declared } });
-	// @ts-expect-error nor an argument schema
+}
+
+function _aDeclarationIsNotAnArgumentSchema(declared: StandardTyped<string>) {
+	// @ts-expect-error a declaration does not validate, so it is not an argument schema
 	new Crust("cli").args({ name: "user", schema: declared });
+}
+
+// A declaration transforms nothing: it declares one type, in either call order.
+function _aDeclarationDeclaresOneType(declared: StandardTyped<string, number>) {
+	// @ts-expect-error its input and output types differ
+	new Crust("cli").output(declared).action(() => "four");
+	// @ts-expect-error its input and output types differ
+	new Crust("cli").action(() => "four").output(declared);
+}
+
+// Without a known action nothing gives the declared type: the result is `unknown` (`undefined`
+// at run time) until an action is registered. A real schema still types an actionless result.
+function _anActionlessDeclarationDoesNotTypeTheResult(
+	declared: StandardTyped<number>,
+	open: CommandDefinitionBuilder,
+) {
+	const leaf = new Crust("cli").output(declared);
+	type _leaf = Expect<Equal<Completed<ReturnType<typeof leaf.run<[]>>>, unknown>>;
+	const withAction = leaf.action(() => 1);
+	type _action = Expect<Equal<Completed<ReturnType<typeof withAction.run<[]>>>, number>>;
+	// A builder whose action TypeScript does not know may return anything.
+	const annotated = open.output(declared);
+	type _annotated = Expect<Equal<Completed<ReturnType<typeof annotated.run<[]>>>, unknown>>;
+	const schemaLeaf = new Crust("cli").output(z.number().default(3));
+	type _schema = Expect<Equal<Completed<ReturnType<typeof schemaLeaf.run<[]>>>, number>>;
+}
+
+// `.output()` takes a validator or a declaration without `validate`, nothing in between.
+function _malformedValidatorsAreRejected() {
+	// @ts-expect-error `validate` is neither a validator nor absent
+	new Crust("cli").output({ "~standard": { version: 1, vendor: "test", validate: false } });
+	// @ts-expect-error `validate` returns neither a value nor issues
+	new Crust("cli").output({ "~standard": { version: 1, vendor: "test", validate: () => ({}) } });
+	new Crust("cli").output({
+		"~standard": {
+			version: 1,
+			vendor: "test",
+			validate: (value) => {
+				type _value = Expect<Equal<typeof value, unknown>>;
+				return { value };
+			},
+		},
+	});
 }
 
 function _declarationsWithoutTypesAcceptAnyReturn() {

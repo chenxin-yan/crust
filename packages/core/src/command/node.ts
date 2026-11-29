@@ -1,8 +1,7 @@
-import type { StandardTyped } from "@crustjs/utils/schema";
-
 import type { AnyContextFactory, AnyContextInstance } from "../api/context.ts";
 import type { ExtensionData } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
+import type { OutputSchema } from "../parsing/schema.ts";
 import {
 	flagSpellings,
 	isFlagNegatable,
@@ -92,7 +91,7 @@ export interface CommandNode {
 	/** The Command Action */
 	run?: CommandAction | undefined;
 	/** Schema from `.output()` that validates and transforms the action result, or only declares its type */
-	outputSchema?: StandardTyped;
+	outputSchema?: OutputSchema;
 	/** Documentation headings from `.group()`, in code order */
 	groups?: ReadonlyArray<CommandGroup>;
 }

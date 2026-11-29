@@ -1,5 +1,5 @@
 import { parseJsonValue } from "@crustjs/utils/json";
-import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
+import type { StandardJSONSchema, StandardSchema, StandardTyped } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
@@ -35,6 +35,76 @@ describe(".output()", () => {
 		const snapshot = await app.snapshot();
 		expect(snapshot.outputSchema).toEqual(jsonSchema);
 		expect(snapshot.output).toBe(true);
+	});
+
+	it("completes an actionless declaration with undefined", async () => {
+		const declared: StandardTyped<number> = { "~standard": { version: 1, vendor: "crust-test" } };
+
+		const outcome = await new Crust("cli").output(declared).run([]);
+
+		expect(outcome).toMatchObject({ status: "completed", result: undefined });
+	});
+
+	it("fails with a TypeError for a validate that is present but not a function", async () => {
+		// SAFETY: simulates a malformed schema from untyped code; `.output()` rejects it at compile time.
+		const malformed = {
+			"~standard": { version: 1, vendor: "crust-test", validate: false },
+		} as unknown as StandardSchema;
+
+		const outcome = await new Crust("cli")
+			.output(malformed)
+			.action(() => 1)
+			.run([]);
+
+		expect(outcome.status).toBe("failed");
+		expect(outcome.status === "failed" && outcome.error).toBeInstanceOf(TypeError);
+	});
+
+	it("calls a validate that returns neither value nor issues", async () => {
+		// SAFETY: simulates a malformed schema from untyped code; `.output()` rejects it at compile time.
+		const malformed = {
+			"~standard": { version: 1, vendor: "crust-test", validate: () => ({}) },
+		} as unknown as StandardSchema;
+
+		const outcome = await new Crust("cli")
+			.output(malformed)
+			.action(() => 1)
+			.run([]);
+
+		expect(outcome).toMatchObject({ status: "completed", result: undefined });
+	});
+
+	it("reads ~standard and validate once per run, and calls validate on ~standard", async () => {
+		const reads = { standard: 0, validate: 0 };
+		const receivers: Array<unknown> = [];
+		const props = {
+			version: 1 as const,
+			vendor: "crust-test",
+			get validate() {
+				reads.validate++;
+				return function (this: unknown, value: unknown) {
+					receivers.push(this);
+					return { value };
+				};
+			},
+		};
+		const counted: StandardSchema = {
+			get "~standard"() {
+				reads.standard++;
+				return props;
+			},
+		};
+		const app = new Crust("cli").output(counted).action(() => 1);
+		const before = { ...reads };
+
+		const outcome = await app.run([]);
+
+		expect(outcome).toMatchObject({ status: "completed", result: 1 });
+		expect({
+			standard: reads.standard - before.standard,
+			validate: reads.validate - before.validate,
+		}).toEqual({ standard: 1, validate: 1 });
+		expect(receivers).toEqual([props]);
 	});
 
 	it("returns the schema output as the run() result", async () => {
