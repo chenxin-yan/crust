@@ -44,11 +44,12 @@ function computeColumnWidths(
 	headers: ReadonlyArray<string>,
 	rows: ReadonlyArray<ReadonlyArray<string>>,
 ): Array<number> {
-	return headers.map((header, col) =>
-		rows.reduce((width, row) => {
+	// Every index, not headers.map: a sparse headers array still has its columns.
+	return Array.from({ length: headers.length }, (_, col) =>
+		[headers, ...rows].reduce((width, row) => {
 			const cell = row[col];
 			return cell === undefined ? width : Math.max(width, stringWidth(cell));
-		}, stringWidth(header)),
+		}, 0),
 	);
 }
 
