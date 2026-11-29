@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseJsonValue } from "./json.ts";
+import { isJsonObject, parseJsonText, parseJsonValue } from "./json.ts";
 
 describe("parseJsonValue", () => {
 	it("leaves out object properties holding undefined, as JSON.stringify does", () => {
@@ -31,5 +31,19 @@ describe("parseJsonValue", () => {
 		(value.list as Array<unknown>).push(value);
 
 		expect(() => parseJsonValue(value)).toThrow(new TypeError("list[0]: Cycle"));
+	});
+});
+
+describe("parseJsonText", () => {
+	it("returns what JSON.parse returns, without walking or copying it", () => {
+		// `1e400` overflows to Infinity and the nesting is deeper than a recursive copy survives.
+		const deep = `${"[".repeat(50_000)}${"]".repeat(50_000)}`;
+		const value = parseJsonText(`{"n":1e400,"deep":${deep},"s":"x"}`);
+		expect(isJsonObject(value) && value.n).toBe(Infinity);
+		expect(isJsonObject(value) && value.s).toBe("x");
+	});
+
+	it("throws the SyntaxError JSON.parse throws", () => {
+		expect(() => parseJsonText("{")).toThrow(SyntaxError);
 	});
 });

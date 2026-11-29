@@ -28,6 +28,16 @@ export type JsonCompatible<T> = T extends JsonValue
  */
 export const jsonErrorDetails: unique symbol = Symbol.for("crustjs.json.errorDetails");
 
+/**
+ * Parse JSON text into a typed value. Without a reviver `JSON.parse` returns only JSON values,
+ * which its `any` return type hides, so this is the one place that states it. Nothing is
+ * copied or walked: use it where `JSON.parse` was, and check the fields you read afterwards.
+ * Throws the `SyntaxError` that `JSON.parse` throws.
+ */
+export function parseJsonText(text: string): JsonValue {
+	return JSON.parse(text) as JsonValue;
+}
+
 /** Narrow a JSON document root to an object (not array/scalar/null). */
 export function isJsonObject(value: JsonValue): value is JsonObject {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
