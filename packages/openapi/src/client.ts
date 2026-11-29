@@ -134,7 +134,7 @@ const isReplayable = (body: RequestInit["body"]): boolean =>
 	body === undefined ||
 	typeof body === "string" ||
 	body instanceof URLSearchParams ||
-	body instanceof ArrayBuffer ||
+	process.getBuiltinModule("node:util").types.isArrayBuffer(body) ||
 	ArrayBuffer.isView(body) ||
 	body instanceof Blob ||
 	body instanceof FormData;
@@ -147,7 +147,7 @@ function snapshot(body: RequestInit["body"]): RequestInit["body"] {
 	if (body instanceof URLSearchParams) {
 		return new URLSearchParams(body);
 	}
-	if (body instanceof ArrayBuffer) {
+	if (process.getBuiltinModule("node:util").types.isArrayBuffer(body)) {
 		return body.slice(0);
 	}
 	if (ArrayBuffer.isView(body)) {
