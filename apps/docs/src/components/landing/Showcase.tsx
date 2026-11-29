@@ -135,7 +135,7 @@ export default function Showcase(): JSX.Element {
 								<div className="fn-showcase-output">
 									<div className="fn-showcase-header fn-showcase-header-end">
 										{/* Runtime picker: the `$` lines change, the output does not. */}
-										<div className="fn-showcase-runtime" role="group" aria-label="Runtime">
+										<fieldset className="fn-showcase-runtime" aria-label="Runtime">
 											{RUNTIMES.map((option) => (
 												<button
 													key={option.key}
@@ -147,7 +147,7 @@ export default function Showcase(): JSX.Element {
 													{option.label}
 												</button>
 											))}
-										</div>
+										</fieldset>
 									</div>
 									<div className="fn-showcase-body">
 										<Lines lines={item.output} runtime={runtime} />
