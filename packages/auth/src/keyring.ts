@@ -139,16 +139,20 @@ function busSocket(address: string): string | undefined {
  * `unix:abstract=` one. It does not show that the Secret Service behind the bus answers.
  */
 export async function busAnswers(address: string | undefined): Promise<boolean | undefined> {
-	const sockets = (address ?? "")
-		.split(";")
-		.filter(Boolean)
-		.map((one) => busSocket(one));
-	if (sockets.length === 0 || sockets.includes(undefined)) {
+	const sockets: Array<string> = [];
+	for (const one of (address ?? "").split(";").filter(Boolean)) {
+		const socket = busSocket(one);
+		if (socket === undefined) {
+			return undefined;
+		}
+		sockets.push(socket);
+	}
+	if (sockets.length === 0) {
 		return undefined;
 	}
 	// One deadline for the whole list.
 	const deadline = performance.now() + keyrings.deadlineMs;
-	for (const path of sockets as Array<string>) {
+	for (const path of sockets) {
 		const remaining = deadline - performance.now();
 		if (remaining <= 0) {
 			return false;

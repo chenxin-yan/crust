@@ -12,7 +12,7 @@ const INSPECT = Symbol.for("nodejs.util.inspect.custom");
 /** A frozen copy of `fields` whose `toJSON()` and `util.inspect()` hide the `secrets`. */
 export function redacted<T extends object>(fields: T, secrets: ReadonlyArray<keyof T>): T {
 	const view = () => {
-		const copy: Record<PropertyKey, unknown> = { ...(fields as Record<PropertyKey, unknown>) };
+		const copy: { [K in keyof T]: T[K] | "[Redacted]" } = { ...fields };
 		for (const key of secrets) {
 			if (copy[key] !== undefined) {
 				copy[key] = "[Redacted]";
@@ -151,8 +151,9 @@ export function createTokenClient(
 				grant_type: "refresh_token",
 				refresh_token: refreshToken,
 			});
-			if (checkScope(scope) !== undefined) {
-				body.set("scope", scope as string);
+			const checkedScope = checkScope(scope);
+			if (checkedScope !== undefined) {
+				body.set("scope", checkedScope);
 			}
 			for (const value of checkResources(resource)) {
 				body.append("resource", value);
