@@ -793,6 +793,21 @@ it("describes a JSON file in its JSON Schema", () => {
 	]);
 });
 
+it("copies a list default into the JSON Schema item by item", () => {
+	const config = defineConfig({
+		name: "acme",
+		user: {
+			// A list a Proxy wraps is still a list of strings.
+			wrapped: { type: "string", multiple: true, default: new Proxy(["a"], {}) },
+			// A hole is copied as an own undefined, as a spread copies it.
+			sparse: { type: "string", multiple: true, default: Array<string>(1) },
+		},
+	});
+	const { wrapped, sparse } = config.jsonSchema().properties as Record<string, { default: object }>;
+	expect(wrapped?.default).toEqual(["a"]);
+	expect(Object.hasOwn(sparse?.default ?? {}, 0)).toBe(true);
+});
+
 it("leaves out a bound that is not finite from the JSON Schema", () => {
 	const config = defineConfig({
 		name: "acme",

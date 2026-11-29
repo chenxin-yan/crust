@@ -14,7 +14,7 @@ import { formatDescription, parseFlagValues } from "@crustjs/core/tooling";
 import type { LocalValueBrand } from "@crustjs/core/tooling";
 // Types only: the store loads when a command first reads the files, never at start-up.
 import type { StoreFormat } from "@crustjs/store";
-import type { JsonObject } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
 declare const settingKey: unique symbol;
 
@@ -821,8 +821,9 @@ function settingSchema(def: ConfigSetting): JsonObject {
 		schema.description = def.description;
 	}
 	if (def.default !== undefined) {
-		// A copy: the schema is the caller's to change, and the setting is shared.
-		schema.default = structuredClone(def.default);
+		schema.default = Array.isArray(def.default)
+			? [...(def.default as ReadonlyArray<JsonValue>)]
+			: def.default;
 	}
 	return schema;
 }
