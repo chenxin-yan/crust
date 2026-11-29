@@ -1,6 +1,6 @@
-/* oxlint-disable typescript/no-explicit-any -- a constraint that accepts every instantiation erases its type parameters with `any`. */
 import { CrustError, defineExtension } from "@crustjs/core";
 import type {
+	AnyCommandDefinition,
 	AnyContextFactory,
 	CommandDefinition,
 	CommandShape,
@@ -115,8 +115,10 @@ type ClientDeps<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number]] exte
 		? Deps
 		: NoKeys;
 
-type FactoryFlags<F> =
-	F extends ContextFactory<any, any, any, any, any, infer Flags> ? Flags : never;
+// The flags a factory's `.use()` installs, from its data.
+type FactoryFlags<F> = F extends { readonly _useFlags?: infer Flags extends FlagsDef }
+	? Flags
+	: never;
 
 // The flags a command that uses the client parses: those each factory of `Fs` owns, transitively, a spread array's too.
 type ClientFlags<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number]] extends [never]
@@ -125,9 +127,12 @@ type ClientFlags<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number]] ext
 		? Flags
 		: NoKeys;
 
-type DefinitionDeps<D> = D extends CommandDefinition<any, any, any, infer Deps> ? Deps : NoKeys;
+type DefinitionDeps<D> =
+	D extends CommandDefinition<infer _Name, infer _Aliases, infer _Shape, infer Deps>
+		? Deps
+		: NoKeys;
 
-// The Contexts each definition declares, intersected, those of each definition a spread array may hold too; `any` matches every definition, as in `Crust.add()`.
+// The Contexts each definition declares, intersected, those of each definition a spread array may hold too.
 type AddedDeps<Ds extends ReadonlyArray<unknown>> = [Ds[number]] extends [never]
 	? NoKeys
 	: UnionToIntersection<DefinitionDeps<Ds[number]>>;
@@ -226,14 +231,28 @@ export interface Api<
 	/** Overrides by operationId, whose fields replace the rule's; an entry for the same operationId replaces the previous one's fields. */
 	override(entries: Overrides<Operations, Deps>): Api<Operations, Deps, Added, AuthUse, ClientUse>;
 	/** Puts the app's own commands in a group path, such as `"dns records"` (`""` is the root), creating the group when no operation maps to it. */
-	add<const Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>>(
+	add<const Ds extends ReadonlyArray<AnyCommandDefinition>>(
 		group: string,
 		...definitions: Ds
 	): Api<Operations, Deps, Added & AddedDeps<Ds>, AuthUse, ClientUse>;
 }
 
-// Every handle, its types erased: the chain methods build any of them.
-type AnyApi = Api<unknown, any, any, any, any>;
+/**
+ * A handle as the chain builds it at run time, which tracks none of the types `Api` declares. The
+ * callbacks are stored with an erased `ctx`: each generated command passes them its own, which has
+ * every Context `Deps` lists, since it `.use()`s the client and the same sources.
+ */
+interface ApiHandle {
+	readonly extension: Api["extension"];
+	readonly client: ApiState["client"];
+	readonly commands: ReadonlyArray<GeneratedDefinition>;
+	use(...sources: ReadonlyArray<UseSource>): ApiHandle;
+	auth(auth: ApiAuth): ApiHandle;
+	onConfirm(onConfirm: NonNullable<ApiState["onConfirm"]>): ApiHandle;
+	each(each: NonNullable<ApiState["each"]>): ApiHandle;
+	override(entries: ApiState["override"]): ApiHandle;
+	add(group: string, ...definitions: ReadonlyArray<GeneratedDefinition>): ApiHandle;
+}
 
 /** The configuration a handle's chain adds. */
 interface ApiState {
@@ -280,7 +299,7 @@ interface ApiBase {
 export function defineApi<const Id extends string = never>(
 	options: DefineApiOptions<Id>,
 ): Api<SpecOperationsOf<Specs, Id>>;
-export function defineApi(options: DefineApiOptions): Api {
+export function defineApi(options: DefineApiOptions): ApiHandle {
 	const { spec, id = "openapi", paginate, baseUrl, fetch } = options;
 	if (
 		process.env.CRUST_INTERNAL_BUILD !== "1" &&
@@ -333,7 +352,7 @@ export function defineApi(options: DefineApiOptions): Api {
 }
 
 // Untyped, like the `defineApi` implementation; its overload and `Api`'s methods add the types.
-function createApi(base: ApiBase, state: ApiState): AnyApi {
+function createApi(base: ApiBase, state: ApiState): ApiHandle {
 	const planFor = (spec: OpenApiSpec) =>
 		planCommands({
 			spec,
@@ -344,7 +363,7 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 					.entries()
 					.map(([group, adds]) => [
 						group,
-						adds.flatMap(({ definitions }) => definitions.map(({ name }) => name as string)),
+						adds.flatMap(({ definitions }) => definitions.map(({ name }) => name)),
 					]),
 			),
 			extensionCommands: ["api"],
@@ -464,9 +483,9 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 		const found = data.plans(grouped.operationIds).find(at);
 		return found && { plan: found, spec: data.spec };
 	};
-	let extension: AnyApi["extension"] | undefined;
+	let extension: ApiHandle["extension"] | undefined;
 	let commands: ReadonlyArray<GeneratedDefinition> | undefined;
-	const handle = Object.freeze({
+	return Object.freeze({
 		get extension() {
 			return (extension ??= apiExtension(base, state, {
 				unavailable,
@@ -521,9 +540,6 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 		add: (group: string, ...definitions: ReadonlyArray<GeneratedDefinition>) =>
 			createApi(base, { ...state, added: [...state.added, { group, definitions }] }),
 	});
-	// The callbacks are stored with an erased `ctx`: each generated command passes them its own,
-	// which has every Context `Deps` lists, since it `.use()`s the client and the same sources.
-	return handle as AnyApi;
 }
 
 /**
@@ -545,7 +561,7 @@ function apiExtension(
 		readonly planAt: (words: ReadonlyArray<string>) => PlannedCommand | undefined;
 		readonly problems: () => string | undefined;
 	},
-): AnyApi["extension"] {
+): ApiHandle["extension"] {
 	const { id } = base;
 	// Each `api preview` invocation's generated request, by its parsed `target` array, which core
 	// creates per invocation (a caller's signal is not): the hooks do not `.use()` the client, whose

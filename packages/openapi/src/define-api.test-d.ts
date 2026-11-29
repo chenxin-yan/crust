@@ -342,6 +342,8 @@ function _typecheckChainContexts() {
 			confirm: op.method === "delete" ? `Delete ${op.path}?` : undefined,
 		}))
 		.add("users", purge);
+	// @ts-expect-error -- `.add()` takes command definitions, not objects that look like one
+	defineApi({ spec, baseUrl }).add("users", { name: "purge" });
 	// Every Context the generated and the added commands use is provided.
 	new Crust("acme")
 		.extend(help(), confirmation(), acme.extension)

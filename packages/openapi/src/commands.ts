@@ -1,9 +1,9 @@
 // The generated commands: one per planned operation, in groups, with the app's own commands added.
 import { CrustError, defineCommand } from "@crustjs/core";
 import type {
+	AnyCommandDefinition,
 	ArgDef,
 	CommandConfig,
-	CommandDefinition,
 	CommandExtras,
 	CommandDefinitionBuilder,
 	ContextBag,
@@ -34,8 +34,7 @@ import type { OperationRequest } from "./request.ts";
  * known only at run time, and the handle's types declare its Contexts (the client and the
  * `.use()`d sources) for `Crust.add()` to check.
  */
-// oxlint-disable-next-line typescript/no-explicit-any -- accepts every instantiation.
-export type GeneratedDefinition = CommandDefinition<any, any, any, any>;
+export type GeneratedDefinition = AnyCommandDefinition;
 import { flagValue, list, record, standaloneSchema } from "./schema.ts";
 import type { SchemaField } from "./schema.ts";
 
