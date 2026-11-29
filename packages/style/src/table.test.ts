@@ -98,4 +98,10 @@ describe("table", () => {
 		expect(lines[2]).toBe("| 1 | 2 |   |");
 		expect(lines[3]).toBe("| x |   |   |");
 	});
+
+	it("keeps a column whose header is a hole in a sparse array", () => {
+		const headers: Array<string> = [];
+		headers.length = 1;
+		expect(table(headers, [["x"]])).toBe("|   |\n|---|\n| x |");
+	});
 });
