@@ -264,6 +264,61 @@ function fileWords(key: string, def: ConfigSetting, value: unknown, path: string
 	);
 }
 
+/** The first file that gives `key` a value: a value that converts to nothing gives none. */
+async function fromFiles(key: string, def: ConfigSetting, files: ReadonlyArray<ConfigFile>) {
+	for (const { may, path, values, error } of files) {
+		if (!may(key)) {
+			continue;
+		}
+		// Only a setting this file may hold fails on it.
+		if (error !== undefined) {
+			// oxlint-disable-next-line typescript/only-throw-error -- rethrows the value a config file's read failed with.
+			throw error;
+		}
+		if (!Object.hasOwn(values, key)) {
+			continue;
+		}
+		const words = fileWords(key, def, values[key], path);
+		const converted = await Promise.all(
+			words.map((word) => convert(def, { [TEXT]: word }, TEXT, `"${key}" in ${path}`)),
+		);
+		const value = def.multiple
+			? converted.flat().filter((item) => item !== undefined)
+			: converted[0];
+		if (value !== undefined && !(Array.isArray(value) && value.length === 0)) {
+			return { path, words, value };
+		}
+	}
+	return undefined;
+}
+
+/** A setting's value and where it comes from: its variable, the files, then its default. */
+async function resolve(
+	key: string,
+	def: ConfigSetting,
+	files: () => Promise<Array<ConfigFile>>,
+): Promise<{ value: unknown; source: ConfigSource }> {
+	// The first variable that is set, as core picks it, whatever its text converts to.
+	const variable = [def.env ?? []].flat().find((candidate) => {
+		const raw = Object.hasOwn(process.env, candidate) ? process.env[candidate] : undefined;
+		return raw !== undefined && !(raw === "" && def.type === "boolean");
+	});
+	if (variable !== undefined) {
+		const value = await convert(def, process.env, variable, `"${key}" (from $${variable})`);
+		if (value !== undefined) {
+			return { value, source: { kind: "env", name: variable } };
+		}
+	}
+	const file = await fromFiles(key, def, await files());
+	if (file !== undefined) {
+		return { value: file.value, source: { kind: "file", path: file.path } };
+	}
+	// Core's own default: a `parse` setting's default is parsed, as on the flag.
+	const { env: _env, required: _required, aliases: _aliases, ...withDefault } = def;
+	const value = (await parseFlagValues({ value: withDefault }, {})).value;
+	return { value, source: value === undefined ? { kind: "unset" } : { kind: "default" } };
+}
+
 /** A store field that holds whatever the file holds: core converts a setting's value. */
 const ANY_VALUE = {
 	schema: {
@@ -463,60 +518,6 @@ export function defineConfig<
 	const filesOnce = (warn: (line: string) => void) => {
 		let pending: Promise<Array<ConfigFile>> | undefined;
 		return () => (pending ??= readFiles(warn));
-	};
-
-	/** The first file that gives `key` a value: a value that converts to nothing gives none. */
-	const fromFiles = async (key: string, def: ConfigSetting, files: ReadonlyArray<ConfigFile>) => {
-		for (const { may, path, values, error } of files) {
-			if (!may(key)) {
-				continue;
-			}
-			// Only a setting this file may hold fails on it.
-			if (error !== undefined) {
-				// oxlint-disable-next-line typescript/only-throw-error -- rethrows the value a config file's read failed with.
-				throw error;
-			}
-			if (!Object.hasOwn(values, key)) {
-				continue;
-			}
-			const words = fileWords(key, def, values[key], path);
-			const converted = await Promise.all(
-				words.map((word) => convert(def, { [TEXT]: word }, TEXT, `"${key}" in ${path}`)),
-			);
-			const value = def.multiple
-				? converted.flat().filter((item) => item !== undefined)
-				: converted[0];
-			if (value !== undefined && !(Array.isArray(value) && value.length === 0)) {
-				return { path, words, value };
-			}
-		}
-		return undefined;
-	};
-
-	const resolve = async (
-		key: string,
-		def: ConfigSetting,
-		files: () => Promise<Array<ConfigFile>>,
-	): Promise<{ value: unknown; source: ConfigSource }> => {
-		// The first variable that is set, as core picks it, whatever its text converts to.
-		const variable = [def.env ?? []].flat().find((candidate) => {
-			const raw = Object.hasOwn(process.env, candidate) ? process.env[candidate] : undefined;
-			return raw !== undefined && !(raw === "" && def.type === "boolean");
-		});
-		if (variable !== undefined) {
-			const value = await convert(def, process.env, variable, `"${key}" (from $${variable})`);
-			if (value !== undefined) {
-				return { value, source: { kind: "env", name: variable } };
-			}
-		}
-		const file = await fromFiles(key, def, await files());
-		if (file !== undefined) {
-			return { value: file.value, source: { kind: "file", path: file.path } };
-		}
-		// Core's own default: a `parse` setting's default is parsed, as on the flag.
-		const { env: _env, required: _required, aliases: _aliases, ...withDefault } = def;
-		const value = (await parseFlagValues({ value: withDefault }, {})).value;
-		return { value, source: value === undefined ? { kind: "unset" } : { kind: "default" } };
 	};
 
 	// Read when a save is asked for, not when its turn comes: the working directory may have changed.
