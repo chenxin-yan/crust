@@ -513,9 +513,11 @@ export function defineContext<Name extends string>(name: Name): ContextBuilder<N
 	) as ContextBuilder<Name>;
 }
 
-export type FactoryValueOf<F extends AnyContextFactory> =
-	DefiningOf<F> extends (...options: never) => {
-		setup(...input: Array<never>): Awaitable<infer Value>;
-	}
+// Distributes over `F`, so no factory (`never`) has no value.
+export type FactoryValueOf<F extends AnyContextFactory> = F extends unknown
+	? DefiningOf<F> extends (...options: never) => {
+			setup(...input: Array<never>): Awaitable<infer Value>;
+		}
 		? Awaited<Value>
-		: never;
+		: never
+	: never;

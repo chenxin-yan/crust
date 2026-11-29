@@ -310,6 +310,7 @@ function _typecheckAcceptsWidenedAndEmptyUseSpreads(
 
 	// A widened factory's value is unknown, not the `never` its `.of()` takes.
 	type _Value = Expect<Equal<FactoryValueOf<AnyContextFactory>, unknown>>;
+	type _None = Expect<Equal<FactoryValueOf<never>, never>>;
 	defineContext("one")
 		.use(one)
 		.setup(async ({ ctx }) => {
