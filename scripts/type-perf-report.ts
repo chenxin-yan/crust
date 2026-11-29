@@ -358,8 +358,8 @@ function measure(outputPath: string, rootDir = ".", allowCompileErrors = false):
 	// Both trees use the harness's compiler, even when their lockfiles differ.
 	const tsc = resolve(import.meta.dir, "../node_modules/.bin/tsc");
 	const version = run([tsc, "--version"], root).replace(/^Version\s+/, "");
-	// SAFETY: the loop assigns every fixture or throws
-	const instantiations = {} as TypePerfReport["instantiations"];
+	// Complete once the loop ends: it measures every fixture or throws. compare re-checks on read.
+	const instantiations: Partial<TypePerfReport["instantiations"]> = {};
 	const checkSeconds: TypePerfReport["checkSeconds"] = {};
 	const fixtureRoot = mkdtempSync(join(tmpdir(), "crust-type-perf-"));
 	try {
@@ -400,7 +400,7 @@ function measure(outputPath: string, rootDir = ".", allowCompileErrors = false):
 	} finally {
 		rmSync(fixtureRoot, { recursive: true, force: true });
 	}
-	const report: TypePerfReport = {
+	const report = {
 		typescriptVersion: version,
 		instantiations,
 		checkSeconds,
