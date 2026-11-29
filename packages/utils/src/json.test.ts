@@ -37,12 +37,10 @@ describe("parseJsonValue", () => {
 describe("isStringArray", () => {
 	it("accepts only an array whose every item is a string", () => {
 		expect([[], ["a", "b"]].map(isStringArray)).toEqual([true, true]);
-		expect([["a", 1], "a", { 0: "a", length: 1 }, undefined].map(isStringArray)).toEqual([
-			false,
-			false,
-			false,
-			false,
-		]);
+		// The last is an array with a hole, which reads as `undefined`.
+		expect(
+			[["a", 1], "a", { 0: "a", length: 1 }, undefined, Array<string>(1)].map(isStringArray),
+		).toEqual([false, false, false, false, false]);
 	});
 });
 

@@ -45,7 +45,16 @@ export function isJsonObject(value: JsonValue | undefined): value is JsonObject 
 
 /** Narrow a value to an array that holds only strings. */
 export function isStringArray(value: unknown): value is Array<string> {
-	return Array.isArray(value) && value.every((item) => typeof item === "string");
+	if (!Array.isArray(value)) {
+		return false;
+	}
+	// A loop, not `every`, which skips the holes of a sparse array.
+	for (const item of value) {
+		if (typeof item !== "string") {
+			return false;
+		}
+	}
+	return true;
 }
 
 function isJsonPrimitive(value: unknown): value is string | number | boolean | null {
