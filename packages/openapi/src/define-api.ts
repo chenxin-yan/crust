@@ -1,6 +1,5 @@
 import { CrustError, defineExtension } from "@crustjs/core";
 import type {
-	AnyCommandDefinition,
 	AnyContextFactory,
 	CommandDefinition,
 	CommandShape,
@@ -231,7 +230,8 @@ export interface Api<
 	/** Overrides by operationId, whose fields replace the rule's; an entry for the same operationId replaces the previous one's fields. */
 	override(entries: Overrides<Operations, Deps>): Api<Operations, Deps, Added, AuthUse, ClientUse>;
 	/** Puts the app's own commands in a group path, such as `"dns records"` (`""` is the root), creating the group when no operation maps to it. */
-	add<const Ds extends ReadonlyArray<AnyCommandDefinition>>(
+	// oxlint-disable-next-line typescript/no-explicit-any -- a definition's shape and Contexts are invariant, so only `any` admits every whole definition; `AnyCommandDefinition` would admit erased or partial ones, whose Contexts `AddedDeps` cannot read and whose `.as()` `commands` would claim.
+	add<const Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>>(
 		group: string,
 		...definitions: Ds
 	): Api<Operations, Deps, Added & AddedDeps<Ds>, AuthUse, ClientUse>;

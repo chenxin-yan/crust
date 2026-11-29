@@ -1,5 +1,5 @@
 import { Crust, defineCommand, defineContext } from "@crustjs/core";
-import type { ContextMap } from "@crustjs/core";
+import type { AnyCommandDefinition, ContextMap } from "@crustjs/core";
 import { confirmation, help } from "@crustjs/extensions";
 
 import { bearerAuth, defineApi } from "./index.ts";
@@ -266,6 +266,17 @@ function _typecheckSpecIsAUrlOrAnObject() {
 	defineApi({ spec: async () => ({ paths: {} }), baseUrl });
 	// @ts-expect-error -- a path, not a URL
 	defineApi({ spec: "./acme.openapi.jsonc", baseUrl });
+}
+
+function _typecheckAddTakesWholeDefinitions() {
+	const erased: AnyCommandDefinition = purge;
+	// @ts-expect-error -- an erased definition hides the Contexts it uses (`region`)
+	const api = defineApi({ spec, baseUrl }).add("", erased);
+	new Crust("acme").extend(api.extension).add(...api.commands);
+	const { as: _rename, ...partial } = purge;
+	// @ts-expect-error -- a definition without `.as()`, which `commands` would claim it has
+	const other = defineApi({ spec: { openapi: "3.1.0", paths: {} }, baseUrl }).add("", partial);
+	other.commands[0]?.as("renamed");
 }
 
 function _typecheckSpecShapes() {
