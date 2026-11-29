@@ -37,7 +37,7 @@ export function layer<Name extends string, ROut, E>(
 	const factory = defineContext(name).setup(
 		async ({ defer, signal }): Promise<LayerValue<ROut>> => {
 			const scope = Scope.makeUnsafe();
-			// oxlint-disable-next-line prefer-const -- the finalizer registered below reads it even when the build fails before assigning it, so it cannot be a `const` initialized by the build.
+			// oxlint-disable-next-line eslint/prefer-const -- Cleanup is registered before building; if the build throws, the finalizer must see `undefined`, not an uninitialized `const`.
 			let built: Context.Context<ROut> | undefined;
 			// Registered before building so a partially built layer still releases.
 			// Exit.void covers Contexts pulled without a handler() having run.

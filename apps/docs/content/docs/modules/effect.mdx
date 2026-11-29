@@ -123,7 +123,7 @@ Tests can bypass environment reads and validation with the same factory's `.of()
 
 Each [Core error code](/docs/api/errors#codes) has a `Data.TaggedError` class: `CrustDefinitionError`, `CrustValidationError`, `CrustParseError`, `CrustCommandNotFoundError`, `CrustEnvError`, and `CrustOutputError`. Each carries `message`, typed `details`, and `cause` (the original `CrustError`). `CrustTaggedError` is their union.
 
-- `fromCrustError(error)` wraps a caught `CrustError` in the class for its `code`.
-- `tryCrust(thunk)` lifts a sync or async thunk into an Effect: a thrown `CrustError` fails with its tagged class, an `AbortError` interrupts the fiber, and anything else is a defect.
+- `fromCrustError(error)` wraps a caught `CrustError` in the class for its `code`, and throws `error` itself for a code with no class, one an application adds by augmenting `CrustErrorDetailsMap`.
+- `tryCrust(thunk)` lifts a sync or async thunk into an Effect: a thrown `CrustError` fails with its tagged class, an `AbortError` interrupts the fiber, and anything else, including a `CrustError` of a code with no class, is a defect, which `handler()` rethrows unchanged.
 
 `import * as CrustEffect from "@crustjs/effect"` keeps these names out of your module scope if they clash with Effect's own.
