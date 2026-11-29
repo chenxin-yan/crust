@@ -37,11 +37,9 @@ export default defineConfig({
 		extends: [cloudflare],
 		env: cloudflare.env,
 		options: {
-			typeAware: true,
 			typeCheck: true,
-			reportUnusedDisableDirectives: "deny",
 		},
-		plugins: ["unicorn", "typescript", "oxc", "import", "promise", "node"],
+		plugins: ["node"],
 		jsPlugins: [
 			{
 				name: "vite-plus",
@@ -59,7 +57,7 @@ export default defineConfig({
 		},
 		rules: {
 			"eslint/no-underscore-dangle": "off",
-			// The preset's `quality/no-reflect-apply` and `quality/no-reflect-get` ban the other `Reflect` reads.
+			// The preset's `quality/no-reflect-apply` and `quality/no-reflect-get` ban calls to the other two.
 			"eslint/no-restricted-properties": [
 				"error",
 				{
@@ -84,23 +82,39 @@ export default defineConfig({
 			"typescript/no-empty-object-type": ["error", { allowObjectTypes: "always" }],
 			// Vitest takes a failure message as the second argument.
 			"vitest/valid-expect": ["error", { maxArgs: 2 }],
-			"vitest/expect-expect": ["error", { assertFunctionNames: ["expect", "expect*"] }],
-			// Setup hooks assert that their fixtures built.
+			// `expectTypeOf` is Vitest's; the other three are test helpers that assert on their own.
+			"vitest/expect-expect": [
+				"error",
+				{
+					assertFunctionNames: [
+						"expect",
+						"expectTypeOf",
+						"expectClean",
+						"expectNoSecretInSinks",
+						"expectSkipped",
+					],
+				},
+			],
+			// `beforeAll` asserts that a fixture built; `afterEach` checks that nothing leaked.
 			"vitest/no-standalone-expect": [
 				"error",
-				{ additionalTestBlockFunctions: ["beforeAll", "beforeEach", "afterEach", "afterAll"] },
+				{ additionalTestBlockFunctions: ["beforeAll", "afterEach"] },
 			],
 
-			// Under `noUncheckedIndexedAccess` a proven index has no spelling but `!`; a guard would be unreachable.
+			// Preset rules not adopted yet. Each count is its findings in package source.
+			// 112: lookups the code has already proven, such as an index in bounds or a key just checked.
 			"typescript/no-non-null-assertion": "off",
-			// Platform classes such as `URL`, `Response` and `FormData` have no other check.
+			// 19: all narrow a platform value such as `URL`, `Response` or `FormData`.
 			"@nkzw/no-instanceof": "off",
-			// An omitted key and an `undefined` one differ for consumers under `exactOptionalPropertyTypes`.
+			// 58: `...(x ? { x } : {})` omits a key in one expression; the rule wants it assigned in a statement.
 			"quality/no-conditional-empty-object-spread": "off",
-			// User-defined values and JSON Schema pass through the framework untyped; `unknown` and `object` are their honest types.
+			// 55: annotations wider than the value, on results the code built and on JSON it validates.
 			"quality/no-known-value-widening": "off",
+			// 10: the erased runtime layer takes a flag record or a definition as `object`.
 			"quality/no-object-parameters": "off",
+			// 43: builder overload implementations and callbacks whose result the caller ignores.
 			"quality/no-unknown-returns": "off",
+			// 85: JSON Schema, config documents and discovery metadata held as `Record<string, unknown>`.
 			"quality/no-unsafe-dictionary-type": "off",
 		},
 		ignorePatterns: [
@@ -118,21 +132,23 @@ export default defineConfig({
 					"**/*.test.tsx",
 					"**/*.spec.ts",
 					"**/*.spec.tsx",
+					// Helpers and fixtures the tests import or spawn.
 					"**/tests/**",
 				],
 				rules: {
-					// Fixtures are CLI programs whose output the tests read.
+					// Fixtures are CLI programs whose output the tests read; a few tests stub or print to the console.
 					"eslint/no-console": "off",
 					"eslint/no-new": "off",
 					"eslint/no-shadow": "off",
-					// Tests spy on and enumerate a module's exports through its namespace.
+					// Tests spy on a module, enumerate its exports, or check its type surface through the namespace.
 					"import/no-namespace": "off",
 					// `importOriginal<typeof import("...")>()` is how `vi.mock` types the real module.
 					"typescript/consistent-type-imports": ["error", { disallowTypeAnnotations: false }],
 					"typescript/unbound-method": "off",
 					// Type tests assert on `{}` results deliberately.
 					"typescript/no-generated-empty-object-type": "off",
-					// Tests hand the API wrongly typed values on purpose, and Vitest's asymmetric matchers are `any`.
+					// Tests hand the API wrongly typed values and call through expected type errors on purpose,
+					// read JSON fixtures untyped, and return Vitest's `any` asymmetric matchers.
 					"quality/no-chained-type-assertions": "off",
 					"typescript/no-explicit-any": "off",
 					"typescript/no-unsafe-argument": "off",
@@ -142,12 +158,12 @@ export default defineConfig({
 					"typescript/no-unsafe-return": "off",
 					// Host-dependent integration tests and assertions on a narrowed union branch on purpose.
 					"vitest/no-conditional-expect": "off",
-					// `vi.fn(implementation)` takes its types from the implementation.
+					// `vi.fn(implementation)` takes its types from the implementation; bare `vi.fn()` only records calls.
 					"vitest/require-mock-type-parameters": "off",
 				},
 			},
 			{
-				// CLI examples and repo scripts print to the terminal.
+				// CLI examples and repo scripts print to the terminal; Bun runs the `.mjs` scripts.
 				files: ["apps/docs/examples/**", "scripts/**", "packages/*/scripts/**"],
 				globals: { Bun: "readonly" },
 				rules: {
@@ -156,10 +172,6 @@ export default defineConfig({
 			},
 			{
 				files: ["apps/docs/**"],
-				plugins: ["react", "jsx-a11y"],
-				env: {
-					browser: true,
-				},
 				rules: {
 					"react/react-in-jsx-scope": "off",
 					"jsx-a11y/prefer-tag-over-role": "off",
