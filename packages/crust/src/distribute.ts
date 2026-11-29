@@ -501,7 +501,7 @@ function resolveDistributionTarget<T extends string>(
 	return distributionTarget;
 }
 
-function writeJson<T>(path: string, value: T): void {
+function writeJson(path: string, value: unknown): void {
 	writeFileSync(path, `${JSON.stringify(value, null, "\t")}\n`);
 }
 
