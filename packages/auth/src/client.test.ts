@@ -1500,9 +1500,13 @@ describe("profiles", () => {
 		const internals = credentialStoreInternals(store);
 		// The work login copied to the key of "moved": its identity does not match the key.
 		await internals.update((document) => {
-			const key = Object.keys(document!.records).find((name) => name.startsWith("work#"))!;
+			const entry = Object.entries(document!.records).find(([name]) => name.startsWith("work#"));
+			if (!entry) {
+				throw new Error("The fixture has no work login");
+			}
+			const [key, record] = entry;
 			const moved = key.replace("work#", "moved#");
-			return { ...document!, records: { ...document!.records, [moved]: document!.records[key]! } };
+			return { ...document!, records: { ...document!.records, [moved]: record } };
 		});
 		expect(await auth.profiles.list()).toEqual([{ name: "work", current: true }]);
 	});
