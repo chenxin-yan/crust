@@ -143,6 +143,17 @@ export function toolsFromSnapshot(
 	snapshot: CommandSnapshot,
 	options: McpToolsOptions = {},
 ): ReadonlyArray<McpTool> {
+	return toolEntriesFromSnapshot(snapshot, options).map(([tool]) => tool);
+}
+
+/** A tool with the snapshot of the command it runs. */
+export type ToolEntry = readonly [McpTool, CommandSnapshot];
+
+/** {@link toolsFromSnapshot}, each tool paired with the snapshot of its command. */
+export function toolEntriesFromSnapshot(
+	snapshot: CommandSnapshot,
+	options: McpToolsOptions,
+): Array<ToolEntry> {
 	// JSON keys are injective; join("\0") maps [""] onto the root's [].
 	const pathKey = (path: ReadonlyArray<string>) => JSON.stringify(path);
 	// Walk the whole tree, not the pruned one below: a path under a hidden or `mcp: false` parent is valid.
@@ -161,7 +172,7 @@ export function toolsFromSnapshot(
 		);
 	}
 	const included = new Set((options.include ?? []).map(pathKey));
-	const tools: Array<McpTool> = [];
+	const entries: Array<ToolEntry> = [];
 	const owners = new Map<string, ReadonlyArray<string>>();
 
 	const visit = (command: CommandSnapshot, path: ReadonlyArray<string>, opted: boolean) => {
@@ -195,7 +206,7 @@ export function toolsFromSnapshot(
 				undefined,
 				deprecated,
 			);
-			tools.push({
+			const tool: McpTool = {
 				name,
 				...(text === "" ? {} : { description: text }),
 				inputSchema: commandInputSchema(command, path),
@@ -203,12 +214,13 @@ export function toolsFromSnapshot(
 				...(mcp === undefined ? {} : { annotations: mcp }),
 				...commandInputFields(command),
 				path,
-			});
+			};
+			entries.push([tool, command]);
 		}
 		for (const [name, sub] of Object.entries(command.subCommands)) {
 			visit(sub, [...path, name], opted);
 		}
 	};
 	visit(snapshot, [], false);
-	return tools;
+	return entries;
 }

@@ -7,8 +7,8 @@ import type { SearchIndex } from "@crustjs/utils/search";
 // Type-only: the SDK loads inside the server functions, so CLIs pay for it only when `mcp` runs.
 import type { CallToolResult, Server, ServerContext, Tool } from "@modelcontextprotocol/server";
 
-import { toolsFromSnapshot } from "./tools.ts";
-import type { McpTool, McpToolsOptions } from "./tools.ts";
+import { toolEntriesFromSnapshot } from "./tools.ts";
+import type { McpTool, McpToolsOptions, ToolEntry } from "./tools.ts";
 
 /** Server `version` when the root command declares none; the SDK requires one. */
 export const DEFAULT_SERVER_VERSION = "0.0.0";
@@ -88,9 +88,6 @@ function resultFromOutcome(outcome: RunOutcome<unknown>): CallToolResult {
 			return text(failureText(outcome));
 	}
 }
-
-/** A manifest entry with the snapshot of its command. */
-type ToolEntry = readonly [McpTool, CommandSnapshot];
 
 /** Runs a command of the served application: an action's `runCommand`, or `app.run()`. */
 type RunCommand = CrustCommandContext["runCommand"];
@@ -228,12 +225,9 @@ async function serverFactory(
 	run: RunCommand,
 	options: McpServerOptions,
 ): Promise<() => Server> {
-	const tools = toolsFromSnapshot(snapshot, options);
-	const commandAt = (path: ReadonlyArray<string>) =>
-		path.reduce<CommandSnapshot>((command, name) => command.subCommands[name]!, snapshot);
-	const byName = new Map<string, ToolEntry>(
-		tools.map((tool) => [tool.name, [tool, commandAt(tool.path)]]),
-	);
+	const entries = toolEntriesFromSnapshot(snapshot, options);
+	const tools = entries.map(([tool]) => tool);
+	const byName = new Map(entries.map((entry) => [entry[0].name, entry]));
 	const catalogue = options.discovery === "progressive" ? discoveryTools() : undefined;
 	// Built on the first search_tools call, so serving tools never loads the ranking.
 	let search: Promise<SearchIndex> | undefined;
@@ -279,7 +273,7 @@ async function serverFactory(
 					search ??= import("@crustjs/utils/search").then(
 						({ commandSearchItem, createSearchIndex }) =>
 							createSearchIndex(
-								tools.map((tool) => commandSearchItem(tool.path, byName.get(tool.name)![1])),
+								entries.map(([tool, command]) => commandSearchItem(tool.path, command)),
 							),
 					);
 					return discovered(

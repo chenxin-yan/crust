@@ -124,7 +124,8 @@ async function generate(): Promise<{ version: string; source: string }> {
 
 	const overrides = new Map<string, { variable: string; rest: string }>();
 	for (const { variable, value, snapshot: probe } of probes) {
-		const fail = (agent: string, what: string) => {
+		// Annotated so a call narrows like a throw.
+		const fail: (agent: string, what: string) => never = (agent, what) => {
 			throw new Error(
 				`${variable} changes agent "${agent}" in a way the snapshot cannot record: ${what}.`,
 			);
@@ -157,7 +158,7 @@ async function generate(): Promise<{ version: string; source: string }> {
 			if (existing) {
 				fail(agent.id, `it already follows ${existing.variable}`);
 			}
-			overrides.set(agent.id, { variable, rest: rest! });
+			overrides.set(agent.id, { variable, rest });
 		}
 	}
 
