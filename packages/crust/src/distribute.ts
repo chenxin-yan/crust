@@ -243,6 +243,12 @@ function hasNodeInvalidSegment(target: string): boolean {
 		});
 }
 
+const fail = (detail: string): never => {
+	throw new Error(
+		`package.json exports ${detail}\n  crust build stages only bin/, Extension artifacts, and crust.include directories into the root package; point exports at a crust.include directory or remove the field.`,
+	);
+};
+
 /**
  * Checks a package.json `exports` map against the staged root package: every
  * target must be a `./`-relative path to a file that staging copied there (a
@@ -256,11 +262,6 @@ function validateStagedExports(
 	rootDir: string,
 	sourceType: JsonValue | undefined,
 ): void {
-	const fail = (detail: string): never => {
-		throw new Error(
-			`package.json exports ${detail}\n  crust build stages only bin/, Extension artifacts, and crust.include directories into the root package; point exports at a crust.include directory or remove the field.`,
-		);
-	};
 	const checkTarget = (target: JsonValue, at: string): void => {
 		if (target === null) {
 			return;

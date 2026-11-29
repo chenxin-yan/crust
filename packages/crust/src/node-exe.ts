@@ -78,6 +78,8 @@ function findInstalledPackageJson(from: string, name: string): string | null {
 	}
 }
 
+const readPackage = (path: string) => JSON.parse(readFileSync(path, "utf8")) as JsonValue;
+
 function isVersionedPackageJson(value: JsonValue): value is JsonObject & { version: string } {
 	return isJsonObject(value) && typeof value.version === "string";
 }
@@ -166,7 +168,6 @@ export async function resolveNodeExeBackend(
 			`@tsdown/exe is not installed beside crust's tsdown (${packageJsonPath}).\n${reinstall}`,
 		);
 	}
-	const readPackage = (path: string) => JSON.parse(readFileSync(path, "utf8")) as JsonValue;
 	const tsdownPackage = readPackage(packageJsonPath);
 	// Before running any of it: when crust's copy was skipped, the lookup can reach the project's own.
 	for (const [name, path] of [
