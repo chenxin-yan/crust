@@ -1,4 +1,5 @@
 import { defineCommand } from "@crustjs/core";
+import type { AnyCommandDefinition } from "@crustjs/core";
 
 import { nextSteps } from "./next-steps.ts";
 
@@ -21,6 +22,18 @@ function _nextStepsTypesInputFromTheDefinition() {
 			next.add(status, { args: { env: 1 } });
 			// @ts-expect-error `status` has no `--verbose` flag.
 			next.add(status, { args: { env: "prod" }, flags: { verbose: true } });
+
+			// @ts-expect-error `status` has no `--bogus` flag.
+			next.add(status, { flags: { bogus: true } });
+
+			// An erased definition has no shape to check input against, so it takes none.
+			const erased: AnyCommandDefinition = status;
+			next.add(erased);
+			next.add(erased, undefined, "Check the status");
+			// @ts-expect-error no input without a shape to check it against.
+			next.add(erased, { flags: { bogus: true } });
+			// @ts-expect-error not even input the original definition takes.
+			next.add(erased, { args: { env: "prod" } });
 
 			const bare = defineCommand("bare", (cmd) => cmd.action(() => {}));
 			next.add(bare);

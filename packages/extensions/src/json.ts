@@ -1,5 +1,6 @@
 import { CrustError, defineExtension } from "@crustjs/core";
-import type { ExtensionContext, ExtensionFactory } from "@crustjs/core";
+import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
+import type { jsonErrorDetails } from "@crustjs/utils/json";
 
 const jsonFlags = {
 	json: {
@@ -8,12 +9,17 @@ const jsonFlags = {
 	},
 } as const;
 
+/** Any Error may opt into JSON details with the `jsonErrorDetails` property. */
+interface DetailedError extends Error {
+	readonly [jsonErrorDetails]?: unknown;
+}
+
 /**
  * `CrustError` serializes through its own `toJSON()`; any other failure exposes only its message
  * (its name when the message is empty, as Core's `Error:` line shows it), plus the details an
  * error opts into with the `detailsKey` property (`jsonErrorDetails`).
  */
-function errorData(error: unknown, detailsKey: symbol): unknown {
+function errorData(error: unknown, detailsKey: typeof jsonErrorDetails) {
 	if (error instanceof CrustError) {
 		return error.toJSON();
 	}
@@ -21,9 +27,14 @@ function errorData(error: unknown, detailsKey: symbol): unknown {
 		return { message: String(error) };
 	}
 	const message = error.message || String(error);
-	const details: unknown = (error as Error & Record<symbol, unknown>)[detailsKey];
+	const detailed: DetailedError = error;
+	const details = detailed[detailsKey];
 	return details === undefined ? { message } : { message, details };
 }
+
+/** One NDJSON line of a generator action's stream. */
+const line = (type: "event" | "result", data: string): string =>
+	`{"type":"${type}","data":${data}}`;
 
 /** Per invocation: writes the stdout text its renderer still holds to stderr. */
 const flushHeld = /* @__PURE__ */ new WeakMap<ExtensionContext, () => void>();
@@ -49,127 +60,129 @@ const flushHeld = /* @__PURE__ */ new WeakMap<ExtensionContext, () => void>();
  *
  * @see https://crustjs.com/docs/modules/extensions/json
  */
-export const json: ExtensionFactory<[], {}, [], typeof jsonFlags> = /* @__PURE__ */ defineExtension(
-	"crust:json",
-).factory((extension) =>
-	extension
-		.flags(jsonFlags)
-		.sections(() => [
-			{
-				command: [],
-				title: "JSON output",
-				body: "--json prints the command's result as JSON on stdout (NDJSON for streaming commands). Other output goes to stderr; commands that declare an output schema print only the JSON.",
-			},
-		])
-		.renderer(async (ctx) => {
-			if (ctx.flags.json !== true) {
-				// Flags were bound, so `onError` must not go back to raw argv.
-				flushHeld.set(ctx, () => {});
-				return undefined;
-			}
-			// Loaded only under --json, keeping it out of every CLI's startup.
-			const { parseJsonValue, jsonErrorDetails } = await import("@crustjs/utils/json");
-			/** JSON text for `value`, or a clear failure naming `what` when JSON cannot represent it exactly. */
-			const serialize = (value: unknown, what: string): string => {
-				try {
-					return JSON.stringify(parseJsonValue(value), (_key, item: unknown) => {
-						if (Object.is(item, -0)) {
-							throw new TypeError("-0 does not survive JSON");
-						}
-						return item;
-					});
-				} catch (error) {
-					const reason = error instanceof Error ? ` (${error.message})` : "";
-					throw new Error(`--json: ${what} is not JSON data${reason}.`, { cause: error });
+export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
+	/* @__PURE__ */ defineExtension("crust:json").factory((extension) =>
+		extension
+			.flags(jsonFlags)
+			.sections(() => [
+				{
+					command: [],
+					title: "JSON output",
+					body: "--json prints the command's result as JSON on stdout (NDJSON for streaming commands). Other output goes to stderr; commands that declare an output schema print only the JSON.",
+				},
+			])
+			.renderer(async (ctx) => {
+				if (ctx.flags.json !== true) {
+					// Flags were bound, so `onError` must not go back to raw argv.
+					flushHeld.set(ctx, () => {});
+					return undefined;
 				}
-			};
-			/** One NDJSON line of a generator action's stream. */
-			const line = (type: "event" | "result", data: string): string =>
-				`{"type":"${type}","data":${data}}`;
-			// Set by Core's `stream()` before a generator action's first event. Once the final
-			// result line is out, a later failure goes to stderr so stdout keeps exactly one final line.
-			let streaming = false;
-			let ended = false;
-			// A `.output()` command's result is its data, so its `stdout()` text is held: dropped once a
-			// result is out, written to stderr otherwise. shortcut: held text stays in memory until the
-			// invocation ends; add a size cap that flushes to stderr if anyone hits it.
-			let held: Array<string | Uint8Array> | undefined = ctx.command.output ? [] : undefined;
-			let dropped = false;
-			const flush = () => {
-				if (!held) {
-					return;
-				}
-				const chunks = held;
-				held = undefined;
-				for (const chunk of chunks) {
-					ctx.stderr.write(chunk);
-				}
-			};
-			/** Write a serialized result line and drop held text. A serialization failure never gets here, so `error` flushes it. */
-			const emit = (data: string) => {
-				ctx.stdout(data);
-				if (held) {
+				// Loaded only under --json, keeping it out of every CLI's startup.
+				const jsonUtils = await import("@crustjs/utils/json");
+				/** JSON text for `value`, or a clear failure naming `what` when JSON cannot represent it exactly. */
+				const serialize = (value: unknown, what: string): string => {
+					try {
+						return JSON.stringify(jsonUtils.parseJsonValue(value), (_key, item: unknown) => {
+							if (Object.is(item, -0)) {
+								throw new TypeError("-0 does not survive JSON");
+							}
+							return item;
+						});
+					} catch (error) {
+						const reason = error instanceof Error ? ` (${error.message})` : "";
+						throw new Error(`--json: ${what} is not JSON data${reason}.`, { cause: error });
+					}
+				};
+				// Set by Core's `stream()` before a generator action's first event. Once the final
+				// result line is out, a later failure goes to stderr so stdout keeps exactly one final line.
+				let streaming = false;
+				let ended = false;
+				// A `.output()` command's result is its data, so its `stdout()` text is held: dropped once a
+				// result is out, written to stderr otherwise. shortcut: held text stays in memory until the
+				// invocation ends; add a size cap that flushes to stderr if anyone hits it.
+				let held: Array<string | Uint8Array> | undefined = ctx.command.output ? [] : undefined;
+				let dropped = false;
+				const flush = () => {
+					if (!held) {
+						return;
+					}
+					const chunks = held;
 					held = undefined;
-					dropped = true;
-				}
-			};
-			// Cancellations, `run()` failures and errors an `onError` hook prints never reach `result` or `error`.
-			flushHeld.set(ctx, flush);
-			return {
-				text(chunk) {
-					if (held) {
-						held.push(typeof chunk === "string" ? chunk : Buffer.from(chunk));
-					} else if (!dropped) {
+					for (const chunk of chunks) {
 						ctx.stderr.write(chunk);
 					}
-				},
-				diag: ctx.stderr.write,
-				stream() {
-					streaming = true;
-				},
-				event: (value) => ctx.stdout(line("event", serialize(value, "an event"))),
-				result(value) {
-					if (value === undefined) {
-						// The stream still ends with one result line; an `undefined` result has no `data`.
-						if (streaming) {
-							ctx.stdout('{"type":"result"}');
+				};
+				/** Write a serialized result line and drop held text. A serialization failure never gets here, so `error` flushes it. */
+				const emit = (data: string) => {
+					ctx.stdout(data);
+					if (held) {
+						held = undefined;
+						dropped = true;
+					}
+				};
+				// Cancellations, `run()` failures and errors an `onError` hook prints never reach `result` or `error`.
+				flushHeld.set(ctx, flush);
+				return {
+					text(chunk) {
+						if (held) {
+							held.push(typeof chunk === "string" ? chunk : Buffer.from(chunk));
+						} else if (!dropped) {
+							ctx.stderr.write(chunk);
 						}
+					},
+					diag: ctx.stderr.write,
+					stream() {
+						streaming = true;
+					},
+					event: (value) => ctx.stdout(line("event", serialize(value, "an event"))),
+					result(value) {
+						if (value === undefined) {
+							// The stream still ends with one result line; an `undefined` result has no `data`.
+							if (streaming) {
+								ctx.stdout('{"type":"result"}');
+							}
+							flush();
+						} else {
+							const data = serialize(value, "the command result");
+							emit(streaming ? line("result", data) : data);
+						}
+						ended = streaming;
+					},
+					error(error) {
 						flush();
-					} else {
-						const data = serialize(value, "the command result");
-						emit(streaming ? line("result", data) : data);
-					}
-					ended = streaming;
-				},
-				error(error) {
-					flush();
-					if (streaming && !ended) {
-						ctx.stdout(
-							JSON.stringify({ type: "error", error: errorData(error, jsonErrorDetails) }),
-						);
-					} else {
-						ctx.stderr(JSON.stringify(errorData(error, jsonErrorDetails)));
-					}
-				},
-				// Always stderr, even while streaming, so stdout keeps exactly one final line.
-				cleanup: (error) =>
-					ctx.stderr(
-						JSON.stringify({ type: "cleanup", error: errorData(error, jsonErrorDetails) }),
-					),
-			};
-		})
-		.postRun((ctx) => flushHeld.get(ctx)?.())
-		// Argv that fails to parse never selects the renderer, but the person still asked for JSON.
-		.onError((error, ctx) => {
-			if (flushHeld.has(ctx) || !(error instanceof CrustError) || !error.is("PARSE")) {
-				return;
-			}
-			// shortcut: on a `PARSE` failure before binding, a `--json` meant for a passthrough argument also selects JSON here, since the hook cannot see where passthrough starts; upgrade if Core reports that boundary.
-			const end = ctx.argv.indexOf("--");
-			const words = end === -1 ? ctx.argv : ctx.argv.slice(0, end);
-			if (!words.includes("--json")) {
-				return;
-			}
-			return () => ctx.stderr(JSON.stringify(error.toJSON()));
-		}),
-);
+						if (streaming && !ended) {
+							ctx.stdout(
+								JSON.stringify({
+									type: "error",
+									error: errorData(error, jsonUtils.jsonErrorDetails),
+								}),
+							);
+						} else {
+							ctx.stderr(JSON.stringify(errorData(error, jsonUtils.jsonErrorDetails)));
+						}
+					},
+					// Always stderr, even while streaming, so stdout keeps exactly one final line.
+					cleanup: (error) =>
+						ctx.stderr(
+							JSON.stringify({
+								type: "cleanup",
+								error: errorData(error, jsonUtils.jsonErrorDetails),
+							}),
+						),
+				};
+			})
+			.postRun((ctx) => flushHeld.get(ctx)?.())
+			// Argv that fails to parse never selects the renderer, but the person still asked for JSON.
+			.onError((error, ctx) => {
+				if (flushHeld.has(ctx) || !(error instanceof CrustError) || !error.is("PARSE")) {
+					return;
+				}
+				// shortcut: on a `PARSE` failure before binding, a `--json` meant for a passthrough argument also selects JSON here, since the hook cannot see where passthrough starts; upgrade if Core reports that boundary.
+				const end = ctx.argv.indexOf("--");
+				const words = end === -1 ? ctx.argv : ctx.argv.slice(0, end);
+				if (!words.includes("--json")) {
+					return;
+				}
+				return () => ctx.stderr(JSON.stringify(error.toJSON()));
+			}),
+	);

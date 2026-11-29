@@ -1,21 +1,28 @@
-/* oxlint-disable typescript/no-explicit-any -- a constraint that accepts every instantiation erases its type parameters with `any`. */
 import { defineContext, defineExtension } from "@crustjs/core";
 import type {
+	AnyCommandDefinition,
 	CommandDefinition,
 	CommandShape,
 	ContextInstance,
 	ExtensionFactory,
+	NoKeys,
 	RunInput,
 } from "@crustjs/core";
 import type { RunInputPayload } from "@crustjs/core/tooling";
 
-type AnyCommandDefinition = CommandDefinition<any, any, any, any>;
-
-/** The typed `run()` input of the command added from definition `D`. */
+/**
+ * The typed `run()` input of the command added from definition `D`. An erased definition
+ * (`AnyCommandDefinition`) has no shape to check input against, so it takes none.
+ */
 type DefinitionInput<D> =
-	D extends CommandDefinition<any, any, infer Shape extends CommandShape, any>
+	D extends CommandDefinition<
+		string,
+		ReadonlyArray<string>,
+		infer Shape extends CommandShape,
+		infer _Deps
+	>
 		? RunInput<Shape>
-		: RunInputPayload;
+		: undefined;
 
 /** A follow-up step to suggest: a command the application adds, or a command line as text. */
 export type NextStep =
@@ -94,8 +101,8 @@ function errorMessage(error: unknown): string {
 export const nextSteps: ExtensionFactory<
 	[options?: NextStepsOptions],
 	{ nextSteps: NextSteps },
-	readonly [ContextInstance<"nextSteps", NextSteps, {}, {}>],
-	{},
+	readonly [ContextInstance<"nextSteps", NextSteps, NoKeys, NoKeys>],
+	NoKeys,
 	[],
 	never,
 	{ nextSteps: NextSteps }

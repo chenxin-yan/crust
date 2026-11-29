@@ -5,8 +5,10 @@ import type {
 	CommandSnapshot,
 	Extension,
 	ExtensionFactory,
+	NoKeys,
 } from "@crustjs/core";
 import type { CommandInputSchema } from "@crustjs/core/tooling";
+import type { JsonObject } from "@crustjs/utils/json";
 
 import { printedOutput } from "./text-output.ts";
 
@@ -18,7 +20,7 @@ export interface CommandSchema {
 	/** JSON Schema of the command's arguments and flags as one flat object (`commandInputSchema`). */
 	readonly input: CommandInputSchema;
 	/** Draft 2020-12 JSON Schema of the result; absent without a convertible `.output()` schema. */
-	readonly output?: Readonly<Record<string, unknown>>;
+	readonly output?: Readonly<JsonObject>;
 }
 
 const PATH_ARG_DESCRIPTION = "Command path, e.g. `remote add`; omit for the root command";
@@ -44,10 +46,10 @@ type SchemaCommandDefinition<Name extends string = "schema"> = CommandDefinition
 				readonly description: typeof PATH_ARG_DESCRIPTION;
 			},
 		],
-		{},
-		{},
+		NoKeys,
+		NoKeys,
 		CommandSchema,
-		{}
+		NoKeys
 	>
 >;
 
@@ -70,13 +72,13 @@ export interface SchemaExtension {
 	<const Name extends string>(
 		options: SchemaOptions & { command: Name },
 	): string extends Name
-		? Extension<{}, [], typeof llmsFlags>
-		: Extension<{}, [], typeof llmsFlags, readonly [SchemaCommandDefinition<Name>]>;
+		? Extension<NoKeys, [], typeof llmsFlags>
+		: Extension<NoKeys, [], typeof llmsFlags, readonly [SchemaCommandDefinition<Name>]>;
 	(
 		options?: SchemaOptions & { command?: undefined },
-	): Extension<{}, [], typeof llmsFlags, readonly [SchemaCommandDefinition]>;
+	): Extension<NoKeys, [], typeof llmsFlags, readonly [SchemaCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
-	(options?: SchemaOptions): Extension<{}, [], typeof llmsFlags>;
+	(options?: SchemaOptions): Extension<NoKeys, [], typeof llmsFlags>;
 	readonly id: string;
 }
 
@@ -90,7 +92,7 @@ export async function renderCommandIndex(root: CommandSnapshot): Promise<string>
 
 const schemaFactory: ExtensionFactory<
 	[options?: SchemaOptions],
-	{},
+	NoKeys,
 	[],
 	typeof llmsFlags,
 	readonly [SchemaCommandDefinition<string>]

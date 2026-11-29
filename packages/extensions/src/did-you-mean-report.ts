@@ -14,22 +14,23 @@ function levenshtein(a: string, b: string): number {
 		return aLen;
 	}
 
-	const row = Uint32Array.from({ length: bLen + 1 }, (_, i) => i);
+	// The previous row's distances to b's prefixes of length 1..bLen; its distance to "" is i - 1.
+	const row = Uint32Array.from({ length: bLen }, (_, j) => j + 1);
+	let left = 0;
 
 	for (let i = 1; i <= aLen; i++) {
-		let prev = i;
-		for (let j = 1; j <= bLen; j++) {
-			const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-			// SAFETY: j is bounded to 1..bLen and row has bLen + 1 entries.
-			const val = Math.min(row[j]! + 1, prev + 1, row[j - 1]! + cost);
-			row[j - 1] = prev;
-			prev = val;
+		let diagonal = i - 1;
+		left = i;
+		for (const [j, above] of row.entries()) {
+			const cost = a[i - 1] === b[j] ? 0 : 1;
+			const distance = Math.min(above + 1, left + 1, diagonal + cost);
+			diagonal = above;
+			row[j] = distance;
+			left = distance;
 		}
-		row[bLen] = prev;
 	}
 
-	// SAFETY: row has bLen + 1 entries.
-	return row[bLen]!;
+	return left;
 }
 
 /**
