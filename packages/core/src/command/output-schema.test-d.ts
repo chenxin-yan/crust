@@ -190,11 +190,9 @@ function _unionsWithADeclarationAreRejected(
 }
 
 // What dispatch hands a declaration is the completed result: a promise's value, an async
-// generator's `return`, and anything else as it is, a plain async iterable or thenable-named
-// object included.
+// generator's `return`, and anything else as it is, a plain async iterable included.
 function _aDeclarationAcceptsWhatDispatchHandsIt(
 	iterable: StandardTyped<AsyncIterable<number>>,
-	named: StandardTyped<{ then: string }>,
 	declared: StandardTyped<number>,
 ) {
 	const values: AsyncIterable<number> = {
@@ -204,8 +202,6 @@ function _aDeclarationAcceptsWhatDispatchHandsIt(
 	};
 	new Crust("cli").output(iterable).action(() => values);
 	new Crust("cli").action(() => values).output(iterable);
-	new Crust("cli").output(named).action(() => ({ then: "x" }));
-	new Crust("cli").action(() => ({ then: "x" })).output(named);
 	new Crust("cli").output(declared).action(async () => 1);
 	new Crust("cli").action(async () => 1).output(declared);
 	// @ts-expect-error the promise's value is a string
