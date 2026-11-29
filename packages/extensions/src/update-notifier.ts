@@ -3,7 +3,7 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import { defineExtension } from "@crustjs/core";
-import type { Extension, OutputStream, RootMetaKey } from "@crustjs/core";
+import type { Extension, NoKeys, OutputStream, RootMetaKey } from "@crustjs/core";
 import type { PackageManager } from "@crustjs/utils/package-manager";
 
 export type UpdateNotifierPackageManager = PackageManager;
@@ -169,7 +169,7 @@ async function isUpdateCheckSuppressed(stderr: OutputStream): Promise<boolean> {
 // Extension factory
 // ────────────────────────────────────────────────────────────────────────────
 
-type UpdateNotifierRegistration<K extends RootMetaKey> = Extension<{}, [], {}, [], K>;
+type UpdateNotifierRegistration<K extends RootMetaKey> = Extension<NoKeys, [], NoKeys, [], K>;
 
 /** An explicit `currentVersion` supplies the version; omitting it requires root metadata. */
 export interface UpdateNotifierExtension {

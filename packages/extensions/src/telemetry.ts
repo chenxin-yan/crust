@@ -7,6 +7,7 @@ import type {
 	ExtensionContext,
 	ExtensionFactory,
 	InvocationOutcome,
+	NoKeys,
 } from "@crustjs/core";
 import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
 
@@ -99,7 +100,7 @@ const statusSchema: StandardSchema<TelemetryStatus> & StandardJSONSchema<Telemet
 
 const DEFAULT_TELEMETRY_COMMAND = "telemetry";
 
-type TelemetrySubcommandShape = CommandShape<[], {}, {}, TelemetryStatus, {}>;
+type TelemetrySubcommandShape = CommandShape<[], NoKeys, NoKeys, TelemetryStatus, NoKeys>;
 
 /** The contributed command, spelled out because the exported factory needs a declared type. */
 type TelemetryCommandDefinition<Command extends string = typeof DEFAULT_TELEMETRY_COMMAND> =
@@ -108,14 +109,14 @@ type TelemetryCommandDefinition<Command extends string = typeof DEFAULT_TELEMETR
 		readonly [],
 		CommandShape<
 			[],
-			{},
+			NoKeys,
 			{
 				status: TelemetrySubcommandShape;
 				enable: TelemetrySubcommandShape;
 				disable: TelemetrySubcommandShape;
 			},
 			TelemetryStatus,
-			{}
+			NoKeys
 		>
 	>;
 
@@ -132,12 +133,12 @@ type TelemetryCommands<Command extends string> = string extends Command
 interface TelemetryExtension {
 	<const Command extends string>(
 		options: TelemetryOptions & { command: Command },
-	): Extension<{}, [], {}, TelemetryCommands<Command>>;
+	): Extension<NoKeys, [], NoKeys, TelemetryCommands<Command>>;
 	(
 		options: TelemetryOptions & { command?: undefined },
-	): Extension<{}, [], {}, readonly [TelemetryCommandDefinition]>;
+	): Extension<NoKeys, [], NoKeys, readonly [TelemetryCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
-	(options: TelemetryOptions): Extension<{}, [], {}>;
+	(options: TelemetryOptions): Extension<NoKeys, [], NoKeys>;
 	readonly id: string;
 }
 
@@ -231,9 +232,9 @@ function telemetryCommand(options: TelemetryOptions, name: string) {
 
 const telemetryFactory: ExtensionFactory<
 	[options: TelemetryOptions],
-	{},
+	NoKeys,
 	[],
-	{},
+	NoKeys,
 	readonly [TelemetryCommandDefinition<string>]
 > = /* @__PURE__ */ defineExtension("crust:telemetry").factory((extension, options) => {
 	const commandName = options.command ?? DEFAULT_TELEMETRY_COMMAND;
