@@ -19,7 +19,7 @@ import type {
 import { artifactPath, isSourceRun } from "@crustjs/utils/artifacts";
 
 import { createApiCommand } from "./api-command.ts";
-import type { ApiCommandDefinition, ApiRequest, OpenApiSpec } from "./api-command.ts";
+import type { ApiCommandDefinition, ApiRequest, OpenApiSpec, SpecDocument } from "./api-command.ts";
 import { apiClientContext } from "./client.ts";
 import type { ApiAuth, ApiClient } from "./client.ts";
 import { generateCommands, operationRequest } from "./commands.ts";
@@ -32,6 +32,7 @@ import type { OperationOverride, OverrideEntry } from "./overrides.ts";
 import { createPreviewCommand } from "./preview.ts";
 import type { GeneratedPreview } from "./preview.ts";
 import { isPlainObject } from "./request.ts";
+import { givenJson } from "./schema.ts";
 import {
 	INDEX_FILE,
 	indexedCommands,
@@ -275,7 +276,7 @@ interface ApiBase {
 	readonly paginate?: DefineApiOptions["paginate"];
 	readonly findOperation: (operationId: string) => Promise<Operation>;
 	/** The spec, read once. */
-	readonly document: () => OpenApiSpec;
+	readonly document: () => SpecDocument;
 	/**
 	 * The generated top-level commands of each chain whose `commands` was read, and the plans they
 	 * come from. Root commands from `.add("")` are left out: handles share them on purpose.
@@ -323,8 +324,8 @@ export function defineApi(options: DefineApiOptions): ApiHandle {
 		);
 	}
 
-	let loaded: OpenApiSpec | undefined;
-	const document = (): OpenApiSpec => (loaded ??= isUrl ? readSpec(spec, id) : spec);
+	let loaded: SpecDocument | undefined;
+	const document = (): SpecDocument => (loaded ??= isUrl ? readSpec(spec, id) : givenJson(spec));
 	let byId: Map<string, Array<Operation>> | undefined;
 	const findOperation = async (operationId: string): Promise<Operation> => {
 		byId ??= Map.groupBy(operations(document()).operations, (op) => op.id);
@@ -353,7 +354,7 @@ export function defineApi(options: DefineApiOptions): ApiHandle {
 
 // Untyped, like the `defineApi` implementation; its overload and `Api`'s methods add the types.
 function createApi(base: ApiBase, state: ApiState): ApiHandle {
-	const planFor = (spec: OpenApiSpec) =>
+	const planFor = (spec: SpecDocument) =>
 		planCommands({
 			spec,
 			each: state.each,
@@ -762,7 +763,7 @@ function apiExtension(
 /** A planned command and the spec its schemas resolve in. */
 interface PlannedCommand {
 	readonly plan: CommandPlan;
-	readonly spec: OpenApiSpec;
+	readonly spec: SpecDocument;
 }
 
 /** A planned command, and its path below the root where the app first adds it. */

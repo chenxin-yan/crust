@@ -350,7 +350,9 @@ describe("api --list and --spec on malformed documents", () => {
 
 	it("reads paths that are not an object as none", async () => {
 		for (const paths of [["/a"], "/a", 1, null]) {
-			const app = buildApp({ spec: { paths } });
+			// As any object: a spec's own type says `paths` is an object.
+			const spec: Record<string, unknown> = { paths };
+			const app = buildApp({ spec });
 
 			expect((await captureExecute(app, ["api", "--list"])).stdout).toBe("");
 			expect(await captureExecute(app, ["api", "--spec", "/a"])).toMatchObject({

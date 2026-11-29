@@ -26,10 +26,24 @@ import {
 } from "./spec-traversal.ts";
 
 /**
- * An OpenAPI document, as JSON data; `api --list` and `--spec` read only `paths` and local `$ref`
- * targets. Keys of `paths` not starting with `/`, such as `x-*` extensions, are skipped.
+ * A JSON object a caller holds in memory. Not typed as JSON values: for an imported `.json` file,
+ * TypeScript types a key that some items of an array omit as `undefined` on the others, which a
+ * type of JSON values rejects.
  */
-export type OpenApiSpec = JsonObject;
+export type GivenJson = Readonly<Record<string, unknown>>;
+
+/**
+ * An OpenAPI document a caller holds in memory; `api --list` and `--spec` read only `paths` and
+ * local `$ref` targets. Keys of `paths` not starting with `/`, such as `x-*` extensions, are
+ * skipped.
+ */
+export interface OpenApiSpec {
+	readonly paths?: GivenJson | undefined;
+	readonly [key: string]: unknown;
+}
+
+/** An OpenAPI document as the JSON data it is: read from a file, or a caller's {@link OpenApiSpec}. */
+export type SpecDocument = JsonObject;
 
 /**
  * A request for {@link ApiClient.fetch}; without `init`, the previous request's is reused.
@@ -85,7 +99,7 @@ type ListedOperation = {
  * problem that leaves it out of the generated commands.
  */
 function listOperations(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	unavailable: ReadonlyMap<string, string>,
 ): Array<ListedOperation> {
 	return rawOperations(spec).map(({ method, path, operation }) => {
@@ -112,7 +126,7 @@ function listOperations(
  * written once under `$refs`, keyed by the `$ref` text. Inlining every use instead grows
  * exponentially with shared schemas, as in large public specs.
  */
-function resolveRefs(value: JsonValue, spec: OpenApiSpec): JsonValue {
+function resolveRefs(value: JsonValue, spec: SpecDocument): JsonValue {
 	const targets = new Map<string, JsonValue | undefined>();
 	const target = (ref: string): JsonValue | undefined => {
 		if (!targets.has(ref)) {
@@ -188,7 +202,7 @@ function resolveRefs(value: JsonValue, spec: OpenApiSpec): JsonValue {
  * The path item for a spec path, or the operation with that `operationId` with its method, path,
  * and the path item's shared `parameters`; local `$ref`s resolved by {@link resolveRefs}.
  */
-function specFor(spec: OpenApiSpec, target: string): JsonValue {
+function specFor(spec: SpecDocument, target: string): JsonValue {
 	// Own paths only, as `api --list` lists them: an in-memory spec's `paths` may inherit keys.
 	const item = target.startsWith("/") ? childValue(specPaths(spec), target) : undefined;
 	if (item !== undefined) {
@@ -469,7 +483,7 @@ export type ApiCommandDefinition<
  */
 export function createApiCommand(
 	client: ContextFactory<"api", void, ApiClient>,
-	loadSpec: () => Promise<OpenApiSpec>,
+	loadSpec: () => Promise<SpecDocument>,
 	{
 		baseUrl,
 		paginate,

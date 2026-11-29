@@ -16,7 +16,7 @@ import type { JsonObject } from "@crustjs/utils/json";
 import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
 
 import { nextPage } from "./api-command.ts";
-import type { OpenApiSpec, SentPage } from "./api-command.ts";
+import type { SpecDocument, SentPage } from "./api-command.ts";
 import { fetchNextPage } from "./client.ts";
 import type { ApiClient } from "./client.ts";
 import type { DefineApiOptions } from "./define-api.ts";
@@ -49,7 +49,7 @@ export type ConfirmResult = void | boolean;
 
 /** What every generated command shares. */
 export interface GenerateOptions {
-	readonly spec: OpenApiSpec;
+	readonly spec: SpecDocument;
 	readonly client: ContextFactory<"api", void, ApiClient>;
 	/** The app's sources from `.use()`, which every generated command `.use()`s too. */
 	readonly sources: ReadonlyArray<UseSource>;
@@ -135,7 +135,7 @@ export function groupChildren(
 }
 
 /** The metadata of a group's command. */
-export function groupMeta(spec: OpenApiSpec, group: string): Pick<CommandConfig, "description"> {
+export function groupMeta(spec: SpecDocument, group: string): Pick<CommandConfig, "description"> {
 	const description = tagDescription(spec, group);
 	return description === undefined ? {} : { description };
 }
@@ -151,7 +151,7 @@ export function operationMeta(plan: CommandPlan): OperationMeta {
 }
 
 /** The description of the spec's tag whose kebab-case name is the group path, as a group's. */
-function tagDescription(spec: OpenApiSpec, group: string): string | undefined {
+function tagDescription(spec: SpecDocument, group: string): string | undefined {
 	const tags = Array.isArray(spec.tags) ? spec.tags : [];
 	const tag = tags
 		.map(record)
@@ -270,7 +270,7 @@ function operationRecipe(
  * {@link effectiveBody}, before anything is sent.
  */
 export async function operationRequest(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	plan: CommandPlan,
 	values: Readonly<Record<PlannedInput["kind"], Readonly<Record<string, unknown>>>>,
 	bound: (name: string, bind: Bind) => string | Promise<string>,
@@ -329,7 +329,7 @@ export async function operationRequest(
 }
 
 /** The output JSON Schema a planned command advertises: its known result schema, when it can stand alone. */
-export function advertisedOutput(spec: OpenApiSpec, plan: CommandPlan): JsonObject | undefined {
+export function advertisedOutput(spec: SpecDocument, plan: CommandPlan): JsonObject | undefined {
 	return plan.outputSchema === undefined
 		? undefined
 		: record(standaloneSchema(spec, plan.outputSchema));
@@ -361,7 +361,7 @@ async function responseText(response: Response): Promise<string> {
  * error for a required body or body field that is missing, or a field value its schema refuses.
  */
 function effectiveBody(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	plan: CommandPlan,
 	body: unknown,
 	fieldValues: Readonly<Record<string, unknown>>,
@@ -441,7 +441,7 @@ function effectiveBody(
 }
 
 // A list is only ever the last argument: one before another is a `positional-order` problem.
-function argDef(spec: OpenApiSpec, { name, target }: PlannedInput): ArgDef {
+function argDef(spec: SpecDocument, { name, target }: PlannedInput): ArgDef {
 	const param = target.in === "param" ? target.param : undefined;
 	const { type, multiple } = flagValue(spec, param?.schema);
 	return {
@@ -453,7 +453,7 @@ function argDef(spec: OpenApiSpec, { name, target }: PlannedInput): ArgDef {
 	};
 }
 
-function flagDef(spec: OpenApiSpec, { target }: PlannedInput, plan: CommandPlan): FlagDef {
+function flagDef(spec: SpecDocument, { target }: PlannedInput, plan: CommandPlan): FlagDef {
 	if (target.in === "paginate") {
 		return {
 			type: "boolean",
@@ -498,7 +498,7 @@ function flagDef(spec: OpenApiSpec, { target }: PlannedInput, plan: CommandPlan)
  * Schema standing alone ({@link standaloneSchema}) without the required fields a flag can fill;
  * one that cannot stand alone is published as its top-level fields, each standing alone or `{}`.
  */
-function bodySchema(spec: OpenApiSpec, plan: CommandPlan): StandardSchema & StandardJSONSchema {
+function bodySchema(spec: SpecDocument, plan: CommandPlan): StandardSchema & StandardJSONSchema {
 	const schema = plan.op.body?.schema;
 	const objectBody = plan.bodyFields.length > 0 || record(schema)?.type === "object";
 	// Body fields the command fills itself: from a flag, or bound.

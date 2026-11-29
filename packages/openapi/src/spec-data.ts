@@ -6,7 +6,7 @@ import type { CommandConfig, CommandSnapshot } from "@crustjs/core";
 import { isJsonObject } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
-import type { OpenApiSpec } from "./api-command.ts";
+import type { SpecDocument } from "./api-command.ts";
 import {
 	groupChildren,
 	groupMeta,
@@ -24,7 +24,7 @@ import type { CommandPlan } from "./lint.ts";
 import { kebab } from "./names.ts";
 import type { Operation } from "./operations.ts";
 import { commandExtras } from "./overrides.ts";
-import { list, record } from "./schema.ts";
+import { givenSchema, list, record } from "./schema.ts";
 import { BUILT_SPEC_FILE } from "./spec-source.ts";
 import { METHODS, childValue, isLocalRef, pointerKeys, specPaths } from "./spec-traversal.ts";
 
@@ -68,7 +68,7 @@ export interface SpecIndex {
  * command at `spec.json` and no slice is written.
  */
 export function specDataFiles(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	specText: string,
 	plans: ReadonlyArray<CommandPlan>,
 	added: ReadonlyArray<AddedCommands>,
@@ -85,7 +85,7 @@ export function specDataFiles(
 			sliceSpec(
 				spec,
 				planned.map(({ op }) => op),
-				planned.flatMap(({ fields }) => fields.outputSchema ?? []),
+				planned.flatMap(({ fields }) => givenSchema(fields.outputSchema) ?? []),
 			),
 		);
 	const slices = new Map<string, string>();
@@ -157,10 +157,10 @@ function groupFiles(groups: ReadonlyArray<string>): Map<string, string> {
  * top-level group matches a tag, and the index holds its description.
  */
 function sliceSpec(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	operations: ReadonlyArray<Pick<Operation, "method" | "path">>,
 	roots: ReadonlyArray<JsonValue> = [],
-): OpenApiSpec {
+): SpecDocument {
 	const methods = new Set<string>(METHODS);
 	const kept = Map.groupBy(operations, ({ path }) => path);
 	const paths: JsonObject = {};
@@ -229,7 +229,7 @@ function sliceSpec(
  * on the way, and returns it; `undefined` when it does not exist or `slice` already holds it.
  */
 function copyTarget(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	slice: JsonObject,
 	keys: ReadonlyArray<string>,
 ): JsonValue | undefined {
@@ -319,7 +319,10 @@ export function isSpecIndex(index: JsonObject): index is JsonObject & SpecIndex 
  * operation of its `paths` is copied without its operationId, which leaves it out, and the rest of
  * the spec stays, so every `$ref` resolves as before.
  */
-export function onlyOperations(spec: OpenApiSpec, operationIds: ReadonlySet<string>): OpenApiSpec {
+export function onlyOperations(
+	spec: SpecDocument,
+	operationIds: ReadonlySet<string>,
+): SpecDocument {
 	const methods = new Set<string>(METHODS);
 	const paths: JsonObject = {};
 	for (const [path, item] of Object.entries(specPaths(spec))) {
@@ -351,7 +354,7 @@ export function onlyOperations(spec: OpenApiSpec, operationIds: ReadonlySet<stri
 
 /** A data file of a built CLI, and the plans of generated operations in it. */
 export interface DataFile {
-	readonly spec: OpenApiSpec;
+	readonly spec: SpecDocument;
 	readonly plans: (operationIds: ReadonlyArray<string>) => Array<CommandPlan>;
 	/** The plan of one generated operation in it. */
 	readonly plan: (operationId: string) => CommandPlan;
@@ -377,7 +380,7 @@ export function indexedCommands(
 		...groupTree([], added).added,
 		...index.groups.map(({ name, meta, operationIds, file }) =>
 			defineCommand(name, meta, (command) => {
-				let spec: OpenApiSpec = {};
+				let spec: SpecDocument = {};
 				let plans: Array<CommandPlan> = [];
 				if (file !== undefined) {
 					const data = planned(file);

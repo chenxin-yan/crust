@@ -3,11 +3,25 @@
 import { isJsonObject } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
-import type { OpenApiSpec } from "./api-command.ts";
+import type { GivenJson, SpecDocument } from "./api-command.ts";
 import { childValue, isLocalRef, refTarget } from "./spec-traversal.ts";
 
 /** A JSON Schema, an object or a boolean. */
 export type JsonSchema = JsonObject | boolean;
+
+/**
+ * A caller's in-memory document or schema as the JSON data it is. Nothing is copied or checked:
+ * every reader narrows what it reads, so a value that is not JSON reads as one that is absent.
+ */
+export function givenJson(value: GivenJson): JsonObject {
+	// SAFETY: `GivenJson` is loose only because TypeScript's type for an imported `.json` file is.
+	return value as JsonObject;
+}
+
+/** An override's `outputSchema` as the JSON Schema it is. */
+export function givenSchema(schema: GivenJson | boolean | undefined): JsonSchema | undefined {
+	return typeof schema === "object" ? givenJson(schema) : schema;
+}
 
 /** `value` when it is a JSON object. */
 export function record(value: JsonValue | undefined): JsonObject | undefined {
@@ -19,7 +33,7 @@ export function list(value: JsonValue | undefined): ReadonlyArray<JsonValue> | u
 	return Array.isArray(value) ? value : undefined;
 }
 
-export function isOpenApi30(spec: OpenApiSpec): boolean {
+export function isOpenApi30(spec: SpecDocument): boolean {
 	return typeof spec.openapi === "string" && spec.openapi.startsWith("3.0");
 }
 
@@ -30,7 +44,7 @@ export function isOpenApi30(spec: OpenApiSpec): boolean {
  * `$ref` alone, and every 3.0 `$ref` (whose siblings OpenAPI ignores), is replaced by its target.
  */
 function resolveSchema(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	value: JsonValue,
 	v30: boolean,
 	path: ReadonlySet<string>,
@@ -135,17 +149,17 @@ function fromOpenApi30(value: JsonValue, ancestors: Set<object> = new Set()): Js
  * else is rewritten, and nested `$ref`s stay as they are.
  */
 export function publishedSchema(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	value: JsonValue,
 	path?: ReadonlySet<string>,
 ): JsonValue;
 export function publishedSchema(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	value: JsonValue | undefined,
 	path?: ReadonlySet<string>,
 ): JsonValue | undefined;
 export function publishedSchema(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	value: JsonValue | undefined,
 	path: ReadonlySet<string> = new Set(),
 ): JsonValue | undefined {
@@ -173,7 +187,10 @@ export interface SchemaField {
  * wins. A schema referred to twice is read twice (its siblings may differ); a `$ref` already being
  * expanded is not followed again (in 3.1 the keywords beside it still count). Reads `schema` only.
  */
-export function schemaFields(spec: OpenApiSpec, schema: JsonValue | undefined): Array<SchemaField> {
+export function schemaFields(
+	spec: SpecDocument,
+	schema: JsonValue | undefined,
+): Array<SchemaField> {
 	const v30 = isOpenApi30(spec);
 	// A Map, since assigning a `__proto__` key to a plain object sets its prototype instead.
 	const properties = new Map<string, JsonValue>();
@@ -227,7 +244,7 @@ export function schemaFields(spec: OpenApiSpec, schema: JsonValue | undefined): 
  * from one {@link typedView}, and only one item level is read, so a recursive array schema ends.
  */
 export function valueKind(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	value: JsonValue | undefined,
 	untyped: "scalar" | "other",
 ): "scalar" | "array" | "other" {
@@ -241,7 +258,7 @@ export function valueKind(
 }
 
 /** Whether a schema's values are arrays, by its own `type` or its {@link typedView}. */
-export function isArraySchema(spec: OpenApiSpec, value: JsonValue | undefined): boolean {
+export function isArraySchema(spec: SpecDocument, value: JsonValue | undefined): boolean {
 	return typedView(spec, value, 0)?.shape === "array";
 }
 
@@ -264,7 +281,7 @@ export interface FlagValue {
  * `choices`. A numeric enum is a plain `number` or `integer`: the API checks it, as it checks
  * `minimum` and `maximum`.
  */
-export function flagValue(spec: OpenApiSpec, value: JsonValue | undefined): FlagValue {
+export function flagValue(spec: SpecDocument, value: JsonValue | undefined): FlagValue {
 	const found = typedView(spec, value, 0);
 	const view = record(found?.schema);
 	const multiple = found?.shape === "array";
@@ -315,7 +332,7 @@ const NAMED_SCHEMAS = new Set(["properties", "patternProperties", "dependentSche
  * more than `budget` nodes.
  */
 export function standaloneSchema(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	value: JsonValue | undefined,
 	budget: number = STANDALONE_NODES,
 ): JsonValue | undefined {
@@ -396,7 +413,7 @@ interface TypedView {
  * chain of them wrap their target; `undefined` when there is none within {@link TYPED_VIEW_DEPTH}.
  */
 function typedView(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	value: JsonValue | undefined,
 	depth: number,
 ): TypedView | undefined {

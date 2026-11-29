@@ -1,7 +1,7 @@
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { OpenApiSpec } from "./api-command.ts";
+import type { SpecDocument } from "./api-command.ts";
 import { operations } from "./operations.ts";
 import type { Operation } from "./operations.ts";
 
@@ -204,9 +204,9 @@ function deepFreeze<T>(value: T): T {
  * root `openapi` and `security`.
  */
 function slice(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	picks: ReadonlyArray<{ method: string; path: string }>,
-): OpenApiSpec {
+): SpecDocument {
 	const out: Record<string, unknown> = {
 		openapi: spec.openapi,
 		security: spec.security,
@@ -249,7 +249,7 @@ function slice(
 		}
 		visit(copy);
 	}
-	return out as OpenApiSpec;
+	return out as SpecDocument;
 }
 
 describe("operations", () => {

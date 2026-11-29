@@ -2,7 +2,7 @@ import { artifactPath, isSourceRun } from "@crustjs/utils/artifacts";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
-import type { OpenApiSpec } from "./api-command.ts";
+import type { SpecDocument } from "./api-command.ts";
 
 /** The file `crust build` writes the spec of a URL `spec` to, below the artifact directory `id`. */
 export const BUILT_SPEC_FILE = "spec.json";
@@ -31,7 +31,7 @@ function parseJsonc(text: string): JsonValue {
  * Reads the spec at `url`: the pinned file itself when running from source, else the plain JSON
  * copy `crust build` wrote to the artifact directory `id`.
  */
-export function readSpec(url: URL, id: string): OpenApiSpec {
+export function readSpec(url: URL, id: string): SpecDocument {
 	return isSourceRun()
 		? readObject(process.getBuiltinModule("node:url").fileURLToPath(url), parseJsonc)
 		: readBuiltFile(id, BUILT_SPEC_FILE);

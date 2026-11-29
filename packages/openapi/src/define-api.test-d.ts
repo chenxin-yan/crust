@@ -3,7 +3,7 @@ import type { AnyCommandDefinition, ContextMap } from "@crustjs/core";
 import { confirmation, help } from "@crustjs/extensions";
 
 import { bearerAuth, defineApi } from "./index.ts";
-import type { ApiClient } from "./index.ts";
+import type { ApiClient, OpenApiSpec } from "./index.ts";
 import type { SpecOperationsOf } from "./typed-client.ts";
 
 type Equal<A, B> =
@@ -328,12 +328,25 @@ function _typecheckSpecShapes() {
 		paths: { "/users": { get: { operationId: "listUsers", tags: ["users"] } } },
 	} as const;
 	defineApi({ spec: readonlySpec, baseUrl });
-	const optional: { openapi: string; paths: {}; summary?: string | undefined } = {
-		openapi: "3.1.0",
-		paths: {},
-	};
-	// @ts-expect-error -- a spec is JSON data, which holds no `undefined`
-	defineApi({ spec: optional, baseUrl });
+	// Without `exactOptionalPropertyTypes`, an imported `.json` file types a key that some items of
+	// an array omit, such as a parameter's `required`, as `undefined` on the others.
+	const optional: {
+		openapi: string;
+		paths: {};
+		parameters: Array<{ name: string; required: boolean } | { name: string; required?: undefined }>;
+		summary?: string | undefined;
+	} = { openapi: "3.1.0", paths: {}, parameters: [{ name: "id", required: true }, { name: "q" }] };
+	const api = defineApi({ spec: optional, baseUrl });
+	// An override's `outputSchema` held in a variable is typed the same way.
+	const result: { type: string; description?: string | undefined } = { type: "string" };
+	api.each(() => ({ unwrap: (body) => body, outputSchema: result }));
+}
+
+function _typecheckSpecType(document: OpenApiSpec) {
+	void document.paths?.["/users"];
+	// @ts-expect-error -- `paths` is an object
+	const typo: OpenApiSpec = { paths: "users" };
+	void typo;
 }
 
 const account = defineContext("account").setup(() => ({ id: "acc_1" }));

@@ -3,7 +3,7 @@
 import { isJsonObject } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
-import type { OpenApiSpec } from "./api-command.ts";
+import type { SpecDocument } from "./api-command.ts";
 
 export const METHODS = [
 	"get",
@@ -20,7 +20,7 @@ export const METHODS = [
  * The value a local `$ref`'s JSON Pointer fragment (`#/...`, URI-encoded or not) points to
  * in `spec`, or `undefined`, also for other fragments such as `#anchor`.
  */
-export function refTarget(spec: OpenApiSpec, ref: string): JsonValue | undefined {
+export function refTarget(spec: SpecDocument, ref: string): JsonValue | undefined {
 	const keys = pointerKeys(ref);
 	if (keys === undefined) {
 		return undefined;
@@ -59,7 +59,7 @@ export function pointerKeys(ref: string): Array<string> | undefined {
 }
 
 /** A Path Item with its own local `$ref`s (e.g. to `components.pathItems`) followed; sibling keys win. */
-export function pathItem(spec: OpenApiSpec, item: JsonObject): JsonObject {
+export function pathItem(spec: SpecDocument, item: JsonObject): JsonObject {
 	let current = item;
 	const seen = new Set<string>();
 	for (
@@ -86,7 +86,7 @@ export interface RawOperation {
 	readonly shared: JsonValue | undefined;
 }
 
-export function rawOperations(spec: OpenApiSpec): Array<RawOperation> {
+export function rawOperations(spec: SpecDocument): Array<RawOperation> {
 	return Object.entries(specPaths(spec)).flatMap(([path, item]) => {
 		if (!path.startsWith("/") || !isJsonObject(item)) {
 			return [];
@@ -102,7 +102,7 @@ export function rawOperations(spec: OpenApiSpec): Array<RawOperation> {
 }
 
 /** The document's `paths`; none when it has no `paths` object. */
-export function specPaths(spec: OpenApiSpec): JsonObject {
+export function specPaths(spec: SpecDocument): JsonObject {
 	const { paths } = spec;
 	return paths !== undefined && isJsonObject(paths) ? paths : {};
 }
@@ -112,7 +112,7 @@ export function isLocalRef(ref: unknown): ref is string {
 }
 
 /** `value` with its local `$ref` chain followed, stopping at a cycle or a dangling `$ref`. */
-export function deref(spec: OpenApiSpec, value: JsonValue | undefined): JsonValue | undefined {
+export function deref(spec: SpecDocument, value: JsonValue | undefined): JsonValue | undefined {
 	const seen = new Set<string>();
 	for (;;) {
 		const ref = value !== undefined && isJsonObject(value) ? value.$ref : undefined;
@@ -137,7 +137,7 @@ function parameterList(parameters: JsonValue | undefined): ReadonlyArray<JsonVal
 
 /** The path item's `parameters`, minus those the operation redefines (same `name` and `in`), then the operation's. */
 export function mergeParameters(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	shared: JsonValue | undefined,
 	own: JsonValue | undefined,
 ): Array<JsonValue> {

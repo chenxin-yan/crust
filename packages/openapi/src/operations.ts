@@ -1,6 +1,6 @@
 import type { JsonValue } from "@crustjs/utils/json";
 
-import type { OpenApiSpec } from "./api-command.ts";
+import type { SpecDocument } from "./api-command.ts";
 import { list, publishedSchema, record } from "./schema.ts";
 import type { JsonSchema } from "./schema.ts";
 import { deref, mergeParameters, rawOperations } from "./spec-traversal.ts";
@@ -127,7 +127,7 @@ export interface OperationList {
  * diagnostics report an unsupported version (and no operations), an operation without an operationId
  * (left out; not reported when it is deprecated) and operationIds several operations share.
  */
-export function operations(spec: OpenApiSpec): OperationList {
+export function operations(spec: SpecDocument): OperationList {
 	const { openapi } = spec;
 	if (typeof openapi !== "string" || !SUPPORTED_VERSION.test(openapi)) {
 		const found =

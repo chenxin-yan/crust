@@ -1,17 +1,25 @@
 import type { JsonValue } from "@crustjs/utils/json";
 
-import type { OpenApiSpec } from "./api-command.ts";
+import type { SpecDocument } from "./api-command.ts";
 import { defaultGroup, defaultName, kebab } from "./names.ts";
 import { isJsonMediaType, operationLabel, operations } from "./operations.ts";
 import type { Diagnostic, Operation, Param } from "./operations.ts";
 import { mergeOverride } from "./overrides.ts";
 import type { OperationOverride, OverrideEntry } from "./overrides.ts";
 import { isSuccess } from "./request.ts";
-import { isArraySchema, list, publishedSchema, record, schemaFields, valueKind } from "./schema.ts";
+import {
+	givenSchema,
+	isArraySchema,
+	list,
+	publishedSchema,
+	record,
+	schemaFields,
+	valueKind,
+} from "./schema.ts";
 import type { JsonSchema, SchemaField } from "./schema.ts";
 
 export interface LintInput {
-	readonly spec: OpenApiSpec;
+	readonly spec: SpecDocument;
 	/** The rule for every operation; an entry naming a parameter the operation lacks is ignored. */
 	readonly each?: ((operation: Operation) => OperationOverride | undefined) | undefined;
 	/** Exceptions by operationId; a field set here replaces the rule's field. */
@@ -320,7 +328,8 @@ export function planCommands(input: LintInput): Plan {
 
 		// The result after `unwrap`: the override's `outputSchema`, else the response's without `unwrap`.
 		const resultSchema =
-			fields.outputSchema ?? (fields.unwrap === undefined ? successSchema(op) : undefined);
+			givenSchema(fields.outputSchema) ??
+			(fields.unwrap === undefined ? successSchema(op) : undefined);
 		// `--paginate` joins the pages' lists, so the result must be one, or unknown after `unwrap`,
 		// and not a tuple, whose positions joining would break.
 		const paginates =
@@ -556,7 +565,7 @@ function addGroup(groups: Set<string>, group: string): void {
  * only for a required parameter, which the operation cannot be called without.
  */
 function paramProblem(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	param: Param,
 	path: string,
 ): [Diagnostic["code"], string, string] | undefined {
@@ -604,7 +613,7 @@ const ALL_OF_DEPTH = 8;
  * A schema with list-wide keywords dropped from it and from its `allOf` members, each resolved like
  * a published schema (so a `$ref` member is replaced by its target); the items keep theirs.
  */
-function withoutListLimits(spec: OpenApiSpec, schema: JsonSchema, depth: number): JsonSchema {
+function withoutListLimits(spec: SpecDocument, schema: JsonSchema, depth: number): JsonSchema {
 	const node = record(schema);
 	if (node === undefined) {
 		return schema;
@@ -624,7 +633,7 @@ function withoutListLimits(spec: OpenApiSpec, schema: JsonSchema, depth: number)
  * Whether a list schema fixes its leading items (`prefixItems`, or a 3.0-style `items` array),
  * also in its `allOf` members, resolved like published schemas.
  */
-function isTupleSchema(spec: OpenApiSpec, schema: JsonValue | undefined, depth: number): boolean {
+function isTupleSchema(spec: SpecDocument, schema: JsonValue | undefined, depth: number): boolean {
 	const node = record(schema);
 	if (node === undefined) {
 		return false;
