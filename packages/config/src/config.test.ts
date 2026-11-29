@@ -793,6 +793,13 @@ it("describes a JSON file in its JSON Schema", () => {
 	]);
 });
 
+it("describes the settings the config was defined with, whatever its groups become", () => {
+	const user: Record<"theme", { type: "string" }> = { theme: { type: "string" } };
+	const config = defineConfig({ name: "acme", user });
+	Reflect.deleteProperty(user, "theme");
+	expect(Object.keys(config.jsonSchema().properties as object)).toEqual(["$schema", "theme"]);
+});
+
 it("copies a list default into the JSON Schema item by item", () => {
 	const config = defineConfig({
 		name: "acme",
