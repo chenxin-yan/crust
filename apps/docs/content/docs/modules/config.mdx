@@ -79,6 +79,7 @@ The group a setting is in says which file may hold it:
 | `project` | No              | Yes              | What describes the project itself, such as its entry file or name |
 
 - A setting is in one group: its key in two is a compile error where the config is used (`FIX_SETTING_IN_TWO_GROUPS`).
+- A group is written out by name, so every key and value of `flag()`, `get()` and `set()` is checked. A record of any names, such as `Record<string, ConfigSetting>`, is a compile error (`FIX_SETTING_NAMES_UNKNOWN`).
 - A file exists only when a group names it. A config with only `user` settings never looks for a project file, and one with only `project` settings never reads the user's file.
 - A setting found in a file that may not hold it is ignored with a warning naming the key and both files. A run prints a warning once, however often it reads the files.
 

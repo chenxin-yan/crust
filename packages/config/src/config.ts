@@ -151,7 +151,6 @@ export interface Config<
 	UK extends keyof S & string,
 	PK extends keyof S & string,
 	Commands extends readonly ConfigCommandDefinition[],
-	Entry = ConfigEntry<S>,
 > {
 	/**
 	 * The flag for a setting, under any flag name: `.flags({ format: config.flag("psFormat") })`.
@@ -164,7 +163,7 @@ export interface Config<
 	 */
 	get<K extends keyof S & string>(key: K): Promise<SettingValue<S[K]>>;
 	/** Every setting with its value and where it comes from. */
-	list(): Promise<Entry[]>;
+	list(): Promise<ConfigEntry<S>[]>;
 	/**
 	 * Save settings in the user's file; `undefined` removes one. Throws for a value the setting's
 	 * rules refuse or a file that would exceed 16 MiB, before anything is saved.
@@ -188,19 +187,25 @@ export interface Config<
 	jsonSchema(target?: { readonly project: true }): Record<string, unknown>;
 }
 
+/**
+ * A group is written out by name. A record of any names would leave `flag()`, `get()` and `set()`
+ * accepting every key, and each value typed as any of its settings.
+ */
+type KnownNamesBrand<G> = string extends keyof G
+	? { readonly FIX_SETTING_NAMES_UNKNOWN: "write each setting of a group by name" }
+	: unknown;
+
 /** Same value brands as defineFlag (default within choices, synchronous parse), per setting. */
 type CheckedSettings<G> = {
 	readonly [K in keyof G]: LocalValueBrand<G[K]> & KnownPropertiesBrand<G[K]>;
-} & ReservedNameBrand<G>;
+} & ReservedNameBrand<G> &
+	KnownNamesBrand<G>;
 
 /** A group's settings: none for a group given as `undefined`. */
 type Group<G> = G extends ConfigSettings ? G : {};
 
-/** The names a group declares: a record of any names tells nothing about another group. */
-type Names<G> = keyof { [K in keyof G as string extends K ? never : K]: unknown };
-
 /** The settings that are in two groups. */
-type InTwoGroups<U, P, B> = (Names<U> & Names<P>) | (Names<U> & Names<B>) | (Names<P> & Names<B>);
+type InTwoGroups<U, P, B> = (keyof U & keyof P) | (keyof U & keyof B) | (keyof P & keyof B);
 
 /** The variable name the files' text is converted under, as the text of an environment variable. */
 const TEXT = "CRUST_CONFIG_TEXT";
@@ -319,9 +324,7 @@ export function defineConfig<
 			Group<U> & Group<P> & Group<B>,
 			keyof (Group<U> & Group<B>) & string,
 			keyof (Group<P> & Group<B>) & string,
-			C extends true ? readonly [ConfigCommandDefinition] : [],
-			// By group: one of any names would otherwise give its value type to every entry.
-			ConfigEntry<Group<U>> | ConfigEntry<Group<P>> | ConfigEntry<Group<B>>
+			C extends true ? readonly [ConfigCommandDefinition] : []
 		>
 	: { readonly FIX_SETTING_IN_TWO_GROUPS: InTwoGroups<Group<U>, Group<P>, Group<B>> } {
 	const { name, format } = options;

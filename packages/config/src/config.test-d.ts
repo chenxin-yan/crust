@@ -126,32 +126,15 @@ defineConfig({
 defineConfig({ name: "acme", both: { active: { type: "boolean" } }, user: undefined }).flag(
 	"active",
 );
-// A group typed as a record of any names keeps its settings, under any name.
+// A group is written out by name: a record of any names would leave every key and value unchecked.
 const wide: Record<string, { type: "string" }> = { pager: { type: "string" } };
-void defineConfig({ name: "acme", user: wide }).get("pager");
-// Beside a group of known names, its unknown names are no duplicate of them.
-void defineConfig({ name: "acme", user: wide, project: { entry: { type: "string" } } }).get(
-	"entry",
-);
-// list() keeps each group's value types: a number setting beside a record of text settings.
-void (async () => {
-	const mixed = defineConfig({
-		name: "acme",
-		user: wide,
-		project: { port: { type: "number", default: 80 } },
-	});
-	for (const entry of await mixed.list()) {
-		// @ts-expect-error -- the port entry's value is a number
-		entry.value?.toUpperCase();
-	}
-})();
-// A name a record-typed group declares besides its any names still counts for the two-groups check.
-const declared = defineConfig({
+// @ts-expect-error -- the group's names are unknown
+defineConfig({ name: "acme", user: wide });
+defineConfig({
 	name: "acme",
-	user: wide as Record<string, { type: "string" }> & { pager: { type: "string" } },
-	project: { pager: { type: "string" } },
+	// @ts-expect-error -- also when it declares one name besides its any names
+	both: wide as Record<string, { type: "string" }> & { pager: { type: "string" } },
 });
-type _Declared = Expect<Equal<typeof declared, { readonly FIX_SETTING_IN_TWO_GROUPS: "pager" }>>;
 const twice = defineConfig({
 	name: "acme",
 	user: { region: { type: "string" } },

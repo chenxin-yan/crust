@@ -20,7 +20,7 @@ import { captureExecute, withEnv } from "@crustjs/testing";
 import { runInteractive } from "@crustjs/testing/interactive";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { defineConfig } from "./config.ts";
+import { type ConfigOptions, defineConfig } from "./config.ts";
 
 let root: string;
 const saved = { cwd: process.cwd(), env: { ...process.env } };
@@ -50,7 +50,7 @@ function write(path: string, content: unknown) {
 	writeFileSync(path, typeof content === "string" ? content : JSON.stringify(content));
 }
 
-function acme(options: Pick<Parameters<typeof defineConfig>[0], "files" | "format"> = {}) {
+function acme(options: Pick<ConfigOptions<{}, {}, {}>, "files" | "format"> = {}) {
 	const config = defineConfig({
 		name: "acme",
 		both: {
