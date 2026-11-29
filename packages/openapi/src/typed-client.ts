@@ -23,6 +23,7 @@ export interface CallInput {
 
 /** `call()` of an untyped client: any operationId, and an `unknown` result. */
 export interface UntypedCall {
+	// oxlint-disable-next-line quality/no-unknown-returns -- without a registered spec the result is `unknown` by design: reading a field fails with TS18046, the documented sign that the type mapper did not run.
 	(operationId: string, input?: CallInput): Promise<unknown>;
 }
 

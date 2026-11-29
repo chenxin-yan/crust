@@ -368,6 +368,7 @@ function effectiveBody(
 	plan: CommandPlan,
 	body: unknown,
 	fieldValues: ReadonlyMap<string, unknown>,
+	// oxlint-disable-next-line quality/no-unknown-returns -- the body is `--request-body` with field values merged in, all command values typed `unknown` by core, and is sent as whatever JSON it serializes to.
 ): unknown {
 	const { op, inputs } = plan;
 	if (fieldValues.size > 0) {

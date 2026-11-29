@@ -42,6 +42,7 @@ export interface OperationOverride<
 		| ((response: Response) => ApiRequest | undefined | Promise<ApiRequest | undefined>)
 		| undefined;
 	/** The command's result from the response body, such as `(body) => (body as { result: unknown }).result`. */
+	// oxlint-disable-next-line quality/no-unknown-returns -- the user's `unwrap` returns the command's result, which may be any value, as an action's result may.
 	readonly unwrap?: ((body: unknown, response: Response) => unknown) | undefined;
 	/** The JSON Schema of the result after `unwrap`, as JSON data; without it, an `unwrap`ped command advertises no output schema. */
 	readonly outputSchema?: GivenJson | boolean | undefined;
