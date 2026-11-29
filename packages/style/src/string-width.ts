@@ -1,12 +1,10 @@
 let segmenter: Intl.Segmenter | undefined;
 const nonPrintableAscii = /[^\u0020-\u007e]/;
-// Conjoining jamo medials/finals (and fillers) merge into the syllable before them.
-const zeroWidth = /[\p{Cc}\p{Cf}\p{Mn}\p{Me}\u1160-\u11FF\uD7B0-\uD7FF]/u;
+const zeroWidth = /[\p{Cc}\p{Cf}\p{Mn}\p{Me}]/u;
 // Wide iff rendered with emoji presentation: default-emoji code points, or
 // any Emoji code point forced emoji by VS16 (covers keycaps like "1\uFE0F\u20E3").
 // Text-presentation pictographs (©, ☺) stay narrow.
 const emoji = /\p{Emoji_Presentation}|\p{Emoji}\uFE0F/u;
-const regionalIndicator = /^[\u{1F1E6}-\u{1F1FF}]$/u;
 // Escape sequences measure zero columns the way Bun's recognizer treats them,
 // which node:util.stripVTControlCharacters does not: CSI runs through its final
 // byte (colon SGR parameters included) or to the end of the string; OSC runs to
@@ -23,12 +21,37 @@ const ansi = /* @__PURE__ */ new RegExp(
 	"g",
 );
 
-// ponytail: coarse block spans (Tangut…Kana Extended, Enclosed Ideographic
-// Supplement) that treat interior unassigned gaps as wide, like the CJK
-// ranges before them; generate from Unicode EastAsianWidth data if a
-// width-misalignment report lands on a code point inside these blocks.
-const fullWidth =
-	/[\u1100-\u115F\u2329\u232A\u2E80-\u303E\u3040-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{1B2FB}\u{1F200}-\u{1F2FF}\u{20000}-\u{3FFFD}]/u;
+function isFullWidth(code: number): boolean {
+	return (
+		code >= 0x11_00 &&
+		(code <= 0x11_5f ||
+			code === 0x23_29 ||
+			code === 0x23_2a ||
+			(code >= 0x2e_80 && code <= 0xa4_cf && code !== 0x30_3f) ||
+			(code >= 0xac_00 && code <= 0xd7_a3) ||
+			(code >= 0xf9_00 && code <= 0xfa_ff) ||
+			(code >= 0xfe_10 && code <= 0xfe_19) ||
+			(code >= 0xfe_30 && code <= 0xfe_6f) ||
+			(code >= 0xff_00 && code <= 0xff_60) ||
+			(code >= 0xff_e0 && code <= 0xff_e6) ||
+			// ponytail: coarse block spans (Tangut…Kana Extended, Enclosed Ideographic
+			// Supplement) that treat interior unassigned gaps as wide, like the CJK
+			// ranges above; generate from Unicode EastAsianWidth data if a
+			// width-misalignment report lands on a code point inside these blocks.
+			(code >= 0x1_6f_e0 && code <= 0x1_b2_fb) ||
+			(code >= 0x1_f2_00 && code <= 0x1_f2_ff) ||
+			(code >= 0x2_00_00 && code <= 0x3_ff_fd))
+	);
+}
+
+function isZeroWidth(code: number): boolean {
+	return (
+		zeroWidth.test(String.fromCodePoint(code)) ||
+		// Conjoining jamo medials/finals (and fillers) merge into the syllable before them.
+		(code >= 0x11_60 && code <= 0x11_ff) ||
+		(code >= 0xd7_b0 && code <= 0xd7_ff)
+	);
+}
 
 /**
  * @internal JavaScript fallback for runtimes without a native width implementation.
@@ -50,17 +73,19 @@ export function stringWidthJs(input: string): number {
 	for (const { segment } of segmenter.segment(plain)) {
 		if (emoji.test(segment)) {
 			// A lone regional indicator (no flag pair) renders in one column.
-			width += regionalIndicator.test(segment) ? 1 : 2;
+			const code = segment.codePointAt(0)!;
+			width += segment.length === 2 && code >= 0x1_f1_e6 && code <= 0x1_f1_ff ? 1 : 2;
 			continue;
 		}
 		// Width of the cluster's base: its first code point that is not a control,
 		// format or nonspacing mark, so a prepended mark ("\u0600a") keeps the
 		// base's column while spacing marks (Mc) and conjoined jamo add none.
 		for (const character of segment) {
-			if (zeroWidth.test(character)) {
+			const code = character.codePointAt(0)!;
+			if (isZeroWidth(code)) {
 				continue;
 			}
-			width += fullWidth.test(character) ? 2 : 1;
+			width += isFullWidth(code) ? 2 : 1;
 			break;
 		}
 	}
