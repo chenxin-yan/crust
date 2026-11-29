@@ -38,9 +38,14 @@ export function parseJsonText(text: string): JsonValue {
 	return JSON.parse(text) as JsonValue;
 }
 
-/** Narrow a JSON document root to an object (not array/scalar/null). */
-export function isJsonObject(value: JsonValue): value is JsonObject {
+/** Narrow a JSON value to an object (not array/scalar/null); a missing value is none. */
+export function isJsonObject(value: JsonValue | undefined): value is JsonObject {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Narrow a value to an array that holds only strings. */
+export function isStringArray(value: unknown): value is Array<string> {
+	return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
 function isJsonPrimitive(value: unknown): value is string | number | boolean | null {

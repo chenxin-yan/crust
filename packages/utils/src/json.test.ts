@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isJsonObject, parseJsonText, parseJsonValue } from "./json.ts";
+import { isJsonObject, isStringArray, parseJsonText, parseJsonValue } from "./json.ts";
 
 describe("parseJsonValue", () => {
 	it("leaves out object properties holding undefined, as JSON.stringify does", () => {
@@ -31,6 +31,18 @@ describe("parseJsonValue", () => {
 		(value.list as Array<unknown>).push(value);
 
 		expect(() => parseJsonValue(value)).toThrow(new TypeError("list[0]: Cycle"));
+	});
+});
+
+describe("isStringArray", () => {
+	it("accepts only an array whose every item is a string", () => {
+		expect([[], ["a", "b"]].map(isStringArray)).toEqual([true, true]);
+		expect([["a", 1], "a", { 0: "a", length: 1 }, undefined].map(isStringArray)).toEqual([
+			false,
+			false,
+			false,
+			false,
+		]);
 	});
 });
 

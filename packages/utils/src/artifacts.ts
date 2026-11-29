@@ -135,8 +135,7 @@ export function artifactPath(path: string): string {
 		process.getBuiltinModule("node:fs").readFileSync(join(packageRoot, "package.json"), "utf8"),
 	);
 	const crust = isJsonObject(manifest) ? manifest.crust : undefined;
-	const include =
-		crust !== undefined && isJsonObject(crust) && Array.isArray(crust.include) ? crust.include : [];
+	const include = isJsonObject(crust) && Array.isArray(crust.include) ? crust.include : [];
 	const included = include.some((entry) => {
 		if (typeof entry !== "string") {
 			return false;
