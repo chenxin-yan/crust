@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { type LintInput, PROBLEM_KINDS, buildProblems, lint, planCommands } from "./lint.ts";
+import { PROBLEM_KINDS, buildProblems, lint, planCommands } from "./lint.ts";
+import type { LintInput } from "./lint.ts";
 import type { Diagnostic } from "./operations.ts";
 
 const ok = { "200": { description: "ok" } };
@@ -29,7 +30,7 @@ const inputs = (input: LintInput) =>
 
 type Fixture = {
 	readonly input: LintInput;
-	readonly expected: readonly Partial<Diagnostic>[];
+	readonly expected: ReadonlyArray<Partial<Diagnostic>>;
 };
 
 // One failing fixture per code; the Record type makes a missing code a type error.

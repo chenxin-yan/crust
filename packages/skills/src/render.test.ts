@@ -19,7 +19,7 @@ const baseMeta: SkillMeta = {
 /**
  * Finds a rendered file by path from the result array.
  */
-function findFile(files: RenderedFile[], path: string): RenderedFile | undefined {
+function findFile(files: Array<RenderedFile>, path: string): RenderedFile | undefined {
 	return files.find((f) => f.path === path);
 }
 
@@ -32,11 +32,15 @@ function hasTextContent(
 function expectTextContent(file: RenderedFile | undefined): string {
 	expect(file).toBeDefined();
 	expect(hasTextContent(file)).toBe(true);
-	if (!hasTextContent(file)) throw new Error("Expected rendered text content");
+	if (!hasTextContent(file)) {
+		throw new Error("Expected rendered text content");
+	}
 	return file.content;
 }
 
-async function render(fixture: Parameters<typeof snapshotFixture>[0]): Promise<RenderedFile[]> {
+async function render(
+	fixture: Parameters<typeof snapshotFixture>[0],
+): Promise<Array<RenderedFile>> {
 	return renderSkill(await snapshotFixture(fixture), baseMeta);
 }
 
@@ -112,7 +116,9 @@ describe("renderSkill", () => {
 			const skill = findFile(files, "SKILL.md");
 
 			// Should be wrapped in double quotes with internal quotes escaped
-			expect(skill?.content).toContain('description: "Deploy: the \\"app\\" to {production}"');
+			expect(skill?.content).toContain(
+				String.raw`description: "Deploy: the \"app\" to {production}"`,
+			);
 		});
 	});
 
@@ -197,7 +203,7 @@ describe("renderSkill", () => {
 						variadic: true,
 						description: "Extra files",
 					},
-				] as ArgDef[],
+				] as Array<ArgDef>,
 				run() {},
 			});
 
@@ -216,7 +222,7 @@ describe("renderSkill", () => {
 				args: [
 					{ name: "task", type: "string", required: true },
 					{ name: "extra", type: "string", variadic: "afterDoubleDash" },
-				] as ArgDef[],
+				] as Array<ArgDef>,
 				run() {},
 			});
 			const files = await render(cmd);
@@ -400,7 +406,7 @@ describe("renderSkill", () => {
 			const testContent = expectTextContent(findFile(files, "commands/test.md"));
 
 			// Pipe should be escaped inside table cells
-			expect(testContent).toContain("Use enable \\| disable to toggle");
+			expect(testContent).toContain(String.raw`Use enable \| disable to toggle`);
 			// But the raw | should not appear unescaped in a table row
 			const tableRows = testContent
 				.split("\n")

@@ -40,9 +40,13 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 		const bunTarget = hostTarget();
 		// Also this machine's Node target name: this smoke runs on glibc Linux only.
 		const target = bunTarget?.replace(/^bun-/, "");
-		if (!bunTarget || !target) throw new Error("Unsupported host for installed-tool smoke.");
+		if (!bunTarget || !target) {
+			throw new Error("Unsupported host for installed-tool smoke.");
+		}
 		for (const tool of ["node", "npm", "bun", "git", "pnpm", "tar", "xz"]) {
-			if (!which(tool)) throw new Error(`${tool} is required on PATH.`);
+			if (!which(tool)) {
+				throw new Error(`${tool} is required on PATH.`);
+			}
 		}
 		const seaNodeDir = seaNodeBinDir();
 		if (seaNodeDir === null) {
@@ -51,7 +55,9 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 		// A Node that runs crust but is outside tsdown's engines: the floor, 24.0.0.
 		const legacyNode = floorRuntime("node");
 		const base = realpathSync(process.env.RUNNER_TEMP ?? tmpdir());
-		if (isWithin(repoRoot, base)) throw new Error("Fixture base must be outside the workspace.");
+		if (isWithin(repoRoot, base)) {
+			throw new Error("Fixture base must be outside the workspace.");
+		}
 		const root = mkdtempSync(join(base, "create-crust-installed-"));
 		const consumer = join(root, "tool consumer");
 		const project = join(consumer, "installed-cli");
@@ -62,7 +68,9 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 		}
 		const env = { ...process.env };
 		for (const key of Object.keys(env)) {
-			if (/^(NODE_|BUN_|CRUST_INTERNAL_|npm_config_)/i.test(key)) delete env[key];
+			if (/^(NODE_|BUN_|CRUST_INTERNAL_|npm_config_)/i.test(key)) {
+				delete env[key];
+			}
 		}
 		Object.assign(env, {
 			PATH: (process.env.PATH ?? "")
@@ -89,7 +97,7 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 		// Leave headroom before the test's deadline to reap children and preserve diagnostics.
 		const deadline = Date.now() + 240_000;
 		async function run(
-			command: string[],
+			command: Array<string>,
 			cwd: string,
 			expectedExit = 0,
 			timeout = 30_000,
@@ -118,7 +126,9 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 					try {
 						process.kill(-child.pid, "SIGKILL");
 					} catch (error) {
-						if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+						if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+							throw error;
+						}
 					}
 				}
 			};
@@ -136,7 +146,9 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 				});
 				const output = `exit: ${exit}; timeout: ${timedOut}; duration: ${Date.now() - started}ms\nstdout:\n${stdout}\nstderr:\n${stderr}\n`;
 				appendFileSync(join(diagnostics, "commands.log"), `${output}\n`);
-				if (timedOut || exit !== expectedExit) throw new Error(`${label}\n${output}`);
+				if (timedOut || exit !== expectedExit) {
+					throw new Error(`${label}\n${output}`);
+				}
 				return { stdout, stderr };
 			} finally {
 				clearTimeout(timer);
@@ -146,7 +158,9 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 
 		let passed = false;
 		try {
-			for (const tool of ["node", "npm", "bun"]) await run([tool, "--version"], consumer);
+			for (const tool of ["node", "npm", "bun"]) {
+				await run([tool, "--version"], consumer);
+			}
 			const stage = join(repoRoot, "packages/crust/.crust");
 			const manifest = readJson(join(stage, "manifest.json"));
 			const stagedRoot = readJson(join(stage, "root/package.json"));
@@ -165,7 +179,9 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 			});
 			expect(stagedRoot).not.toHaveProperty("dependencies");
 			const host = manifest.packages.find((pkg: { target: string }) => pkg.target === target);
-			if (!host) throw new Error(`Build crust for ${target} before running this test.`);
+			if (!host) {
+				throw new Error(`Build crust for ${target} before running this test.`);
+			}
 			const specs: Record<string, string> = {};
 			const versions: Record<string, string> = {};
 			// Read-only input: pack staged tools, never workspace source manifests.
@@ -192,7 +208,9 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 				"@crustjs/testing",
 			]);
 			for (const { name, dir } of runtimePackages) {
-				if (!existsSync(join(dir, "dist"))) throw new Error(`Build ${name} first.`);
+				if (!existsSync(join(dir, "dist"))) {
+					throw new Error(`Build ${name} first.`);
+				}
 				const pkg = readJson(join(dir, "package.json"));
 				// pnpm rewrites workspace ranges; disabling lifecycle scripts avoids source-tree writes.
 				const result = await run(
@@ -212,7 +230,7 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 					120_000,
 				);
 			}
-			function assertInstalled(dir: string, names: string[]) {
+			function assertInstalled(dir: string, names: Array<string>) {
 				const modules = realpathSync(join(dir, "node_modules"));
 				const lock = readJson(join(dir, "package-lock.json"));
 				for (const name of names) {
@@ -271,8 +289,9 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 			}
 			expect(pkg.devDependencies["@crustjs/crust"]).toBe(`^${versions["@crustjs/crust"]}`);
 			pkg.devDependencies["@crustjs/crust"] = specs["@crustjs/crust"];
-			for (const { name } of runtimePackages)
+			for (const { name } of runtimePackages) {
 				(name in pkg.dependencies ? pkg.dependencies : pkg.devDependencies)[name] = specs[name];
+			}
 			// Explicit unpublished host provision, not a test of registry optional-dependency selection.
 			// Keep it optional/transitive so a direct platform bin cannot shadow the root shim.
 			pkg.overrides = { [host.name]: specs[host.name] };
@@ -461,18 +480,20 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 			expect(readFileSync(join(project, ".crust/kept.txt"), "utf8")).toBe("kept\n");
 			passed = true;
 		} finally {
-			if (passed) rmSync(root, { recursive: true, force: true });
-			else {
+			if (passed) {
+				rmSync(root, { recursive: true, force: true });
+			} else {
 				for (const [label, dir] of [
 					["consumer", consumer],
 					["project", project],
 				] as const) {
 					for (const file of ["package.json", "package-lock.json", ".crust/manifest.json"]) {
-						if (existsSync(join(dir, file)))
+						if (existsSync(join(dir, file))) {
 							copyFileSync(
 								join(dir, file),
 								join(diagnostics, `${label}-${file.replaceAll("/", "-")}`),
 							);
+						}
 					}
 				}
 				console.error(`Installed-tool smoke failed; fixture and command logs retained at ${root}`);

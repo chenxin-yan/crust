@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { unwrap } from "../tests/helpers.ts";
-import { type AnyCrust, Crust, defineContext, defineCommand, defineExtension } from "./index.ts";
+import { Crust, defineContext, defineCommand, defineExtension } from "./index.ts";
+import type { AnyCrust } from "./index.ts";
 
 describe("runtime structured invocation", () => {
 	it("checks choices and number ranges", async () => {
@@ -83,7 +84,7 @@ describe("runtime structured invocation", () => {
 describe("local metadata boundaries", () => {
 	it("checks metadata at consumption without narrowing independent inputs", async () => {
 		const title = "Notes" as string;
-		const audience: [string, ...string[]] = ["help"];
+		const audience: [string, ...Array<string>] = ["help"];
 		const config = { sections: [{ title, body: "text", only: audience }] };
 		const app = new Crust("cli", config).flags({ verbose: { type: "boolean" } });
 		audience.push("man");

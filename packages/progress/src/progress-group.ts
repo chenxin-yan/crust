@@ -21,9 +21,8 @@ import {
 	renderFinal,
 	resolveSpinner,
 	SHOW_CURSOR,
-	type SpinnerHandleOptions,
-	type SpinnerOutcome,
 } from "./spinner.ts";
+import type { SpinnerHandleOptions, SpinnerOutcome } from "./spinner.ts";
 import { defaultThemeFor } from "./theme.ts";
 
 /** Options shared by every indicator in a {@link progressGroup}. */
@@ -63,7 +62,7 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 	const running = new Set<Item>();
 	let frameIndex = 0;
 	// The rows on screen, as written.
-	let drawn: string[] = [];
+	let drawn: Array<string> = [];
 	let timerId: ReturnType<typeof setInterval> | undefined;
 	let removeSigint: (() => void) | undefined;
 	let releaseFrame: (() => void) | undefined;
@@ -82,7 +81,9 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 					failure ??= { error };
 				}
 			}
-			if (failure) throw failure.error;
+			if (failure) {
+				throw failure.error;
+			}
 		});
 	};
 
@@ -99,7 +100,7 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 		return `\r${height > 0 ? `${ESC}${height}A` : ""}${ESC}J`;
 	}
 
-	function rows(): string[] {
+	function rows(): Array<string> {
 		const width = (sink.columns || 80) - 1;
 		const symbol = `${theme.spinner(frameAt(frames, frameIndex))} `;
 		return [...running].flatMap((item) => {
@@ -122,8 +123,12 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 	}
 
 	function begin(): void {
-		if (signal && !signal.aborted) signal.addEventListener("abort", onAbort, { once: true });
-		if (!isInteractive) return;
+		if (signal && !signal.aborted) {
+			signal.addEventListener("abort", onAbort, { once: true });
+		}
+		if (!isInteractive) {
+			return;
+		}
 		sink.write(HIDE_CURSOR);
 		// `process.exit()` skips stop(); "exit" listeners run synchronously, so restore here.
 		process.once("exit", showCursor);
@@ -135,7 +140,9 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 		if (sigint === "exit") {
 			removeSigint = listenForSigint(onAbort, () => {
 				end();
-				for (const item of running) item.state = "done";
+				for (const item of running) {
+					item.state = "done";
+				}
 				running.clear();
 				showCursor();
 			});
@@ -154,20 +161,29 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 	}
 
 	function stopItem(item: Item, outcome: SpinnerOutcome, message?: string): void {
-		if (item.state === "done") return;
+		if (item.state === "done") {
+			return;
+		}
 		item.state = "done";
-		if (message !== undefined) item.message = message;
+		if (message !== undefined) {
+			item.message = message;
+		}
 		const live = isInteractive && running.size > 0;
 		running.delete(item);
 		const last = running.size === 0;
-		if (last) end();
+		if (last) {
+			end();
+		}
 		// `done` blocks retries, so a throwing theme or sink must not skip restoring the cursor.
 		// The first failure wins; boxed because any value (even undefined) can be thrown.
 		let renderFailure: { error: unknown } | undefined;
 		try {
 			const text = item.message.replaceAll("\n", `\n${INDENT}`) + count(item);
-			if (live && !last) draw(renderFinal(text, theme, outcome, ""));
-			else sink.write(renderFinal(text, theme, outcome, live ? erase() : ""));
+			if (live && !last) {
+				draw(renderFinal(text, theme, outcome, ""));
+			} else {
+				sink.write(renderFinal(text, theme, outcome, live ? erase() : ""));
+			}
 		} catch (error) {
 			renderFailure = { error };
 		}
@@ -175,10 +191,14 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 			try {
 				showCursor();
 			} catch (error) {
-				if (!renderFailure) throw error;
+				if (!renderFailure) {
+					throw error;
+				}
 			}
 		}
-		if (renderFailure) throw renderFailure.error;
+		if (renderFailure) {
+			throw renderFailure.error;
+		}
 	}
 
 	return {
@@ -186,12 +206,18 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 			const item: Item = { message, current: 0, total, state: "idle" };
 			return {
 				start() {
-					if (item.state !== "idle") return;
+					if (item.state !== "idle") {
+						return;
+					}
 					item.state = "running";
 					running.add(item);
 					try {
-						if (running.size === 1) begin();
-						if (!isInteractive) return;
+						if (running.size === 1) {
+							begin();
+						}
+						if (!isInteractive) {
+							return;
+						}
 						draw();
 					} catch (error) {
 						// A throwing theme or sink must not leave the item to the timer or the session open.
@@ -210,8 +236,12 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 				},
 				advance(amount = 1, nextMessage?: string) {
 					item.current += amount;
-					if (nextMessage !== undefined) item.message = nextMessage;
-					if (item.state === "running" && isInteractive) draw();
+					if (nextMessage !== undefined) {
+						item.message = nextMessage;
+					}
+					if (item.state === "running" && isInteractive) {
+						draw();
+					}
 				},
 				stop: (outcome = "success", finalMessage?: string) => stopItem(item, outcome, finalMessage),
 			};

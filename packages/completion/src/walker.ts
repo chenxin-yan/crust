@@ -1,9 +1,9 @@
 import type { CommandSnapshot, ValueType } from "@crustjs/core";
-import {
-	buildCommandDocumentation,
-	type CommandDocumentation,
-	type DocumentationArg,
-	type DocumentationFlag,
+import { buildCommandDocumentation } from "@crustjs/core/tooling";
+import type {
+	CommandDocumentation,
+	DocumentationArg,
+	DocumentationFlag,
 } from "@crustjs/core/tooling";
 
 import { choiceCompleter, completerOf } from "./complete.ts";
@@ -16,7 +16,9 @@ import type { CompletionArg, CompletionCommand, CompletionFlag, StringCompletion
  * easy and keeps generated scripts tidy.
  */
 function normaliseDescription(value: string | undefined): string | undefined {
-	if (value === undefined) return undefined;
+	if (value === undefined) {
+		return undefined;
+	}
 	const stripped = sanitizeFreeText(
 		process.getBuiltinModule("node:util").stripVTControlCharacters(value),
 	).trim();
@@ -35,7 +37,7 @@ type ValueShape =
  */
 function valueShape(
 	type: ValueType | "count" | undefined,
-	choices: readonly string[] | undefined,
+	choices: ReadonlyArray<string> | undefined,
 ): ValueShape {
 	switch (type) {
 		case "boolean":
@@ -67,7 +69,7 @@ function completeAddress(
 	command: CommandSnapshot,
 	node: CommandDocumentation,
 	target: string,
-	choices: readonly string[] | undefined,
+	choices: ReadonlyArray<string> | undefined,
 ): { complete?: string } {
 	return (completerOf(command, target) ?? choiceCompleter(choices)) === undefined
 		? {}
@@ -84,7 +86,9 @@ function walkFlag(
 	node: CommandDocumentation,
 ): CompletionFlag {
 	assertSafeIdentifier(def.name, "flag name");
-	for (const alias of def.aliases) assertSafeIdentifier(alias, "flag alias");
+	for (const alias of def.aliases) {
+		assertSafeIdentifier(alias, "flag alias");
+	}
 
 	const description = normaliseDescription(def.description);
 	const common = {

@@ -15,7 +15,7 @@ it("false-capable scope can omit defaulted flags from both descendant hooks", as
 				seen.push(flags.port);
 			});
 	}
-	const seen: unknown[] = [];
+	const seen: Array<unknown> = [];
 	for (const recursive of [false, true]) {
 		const result = await new Crust("cli")
 			.extend(extension(recursive))
@@ -28,7 +28,7 @@ it("false-capable scope can omit defaulted flags from both descendant hooks", as
 
 it("uncertain flag collections may be empty or leave the name to another extension", async () => {
 	const flags: Record<string, { type: "number"; default: number }> = {};
-	const seen: unknown[] = [];
+	const seen: Array<unknown> = [];
 	const observer = defineExtension("observer")
 		.flags(flags)
 		.setup(({ flags }) => {
@@ -55,7 +55,7 @@ it("optional schema multiplicity exposes raw arrays in hooks, not validated outp
 		schema,
 		multiple: true,
 	};
-	const seen: unknown[] = [];
+	const seen: Array<unknown> = [];
 	const ext = defineExtension("schema")
 		.flags({ toggle })
 		.preRun(({ flags }) => {

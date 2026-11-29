@@ -1,4 +1,5 @@
-import { type CommandSnapshot, CrustError } from "@crustjs/core";
+import { CrustError } from "@crustjs/core";
+import type { CommandSnapshot } from "@crustjs/core";
 import { isListed } from "@crustjs/core/tooling";
 
 /**
@@ -10,10 +11,10 @@ import { isListed } from "@crustjs/core/tooling";
  */
 export function resolveCommand(
 	root: CommandSnapshot,
-	path: readonly string[],
-): { readonly command: CommandSnapshot; readonly path: readonly string[] } {
+	path: ReadonlyArray<string>,
+): { readonly command: CommandSnapshot; readonly path: ReadonlyArray<string> } {
 	let command = root;
-	const canonical: string[] = [];
+	const canonical: Array<string> = [];
 	for (const segment of path) {
 		const match = Object.hasOwn(command.subCommands, segment)
 			? ([segment, command.subCommands[segment]!] as const)

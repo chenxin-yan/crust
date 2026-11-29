@@ -1,4 +1,5 @@
-import { type AnyCrust, Crust, CrustError, defineContext, defineExtension } from "@crustjs/core";
+import { Crust, CrustError, defineContext, defineExtension } from "@crustjs/core";
+import type { AnyCrust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import type { StandardSchema } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
@@ -49,9 +50,9 @@ const cacheFails = defineContext("cache").setup(() => ({
 }));
 
 /** `execute()` with a caller signal, restoring the exit code it sets. */
-async function executeWithSignal(app: AnyCrust, argv: string[], signal: AbortSignal) {
-	const stdout: string[] = [];
-	const stderr: string[] = [];
+async function executeWithSignal(app: AnyCrust, argv: Array<string>, signal: AbortSignal) {
+	const stdout: Array<string> = [];
+	const stderr: Array<string> = [];
 	const previous = process.exitCode;
 	try {
 		const exitCode = await app.execute({
@@ -476,7 +477,7 @@ describe("json", () => {
 					stdout.write(reused);
 				});
 			// Sinks that decode each write at once, so only json()'s own held list is under test.
-			const stderr: string[] = [];
+			const stderr: Array<string> = [];
 			await app.execute({
 				argv: ["--json"],
 				io: {
@@ -512,7 +513,7 @@ describe("json", () => {
 		});
 
 		it("keeps stderr() lines live while stdout() text is held", async () => {
-			const log: string[] = [];
+			const log: Array<string> = [];
 			const app = new Crust("app")
 				.extend(json())
 				.flags({ empty: { type: "boolean" } })
@@ -709,7 +710,7 @@ describe("json", () => {
 		});
 
 		it("writes each event line as it is yielded", async () => {
-			const log: string[] = [];
+			const log: Array<string> = [];
 			const app = new Crust("app").extend(json()).action(async function* () {
 				yield 1;
 				log.push("resumed");

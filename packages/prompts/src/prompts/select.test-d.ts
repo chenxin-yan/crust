@@ -18,7 +18,7 @@ async function _selectTypeInferenceTests() {
 	type _PortNarrows = Expect<Equal<typeof port, 80 | 443>>;
 
 	// A widened string[] variable keeps plain string.
-	const widened: string[] = ["a", "b"];
+	const widened: Array<string> = ["a", "b"];
 	const loose = await select({ message: "?", choices: widened });
 	type _LooseIsString = Expect<Equal<typeof loose, string>>;
 
@@ -53,12 +53,13 @@ async function _selectTypeInferenceTests() {
 	});
 	type _MixedNarrows = Expect<Equal<typeof mixed, "none" | 80>>;
 
-	const viaGenericChoices = <C extends readonly string[]>(choices: C) => select({ choices });
+	const viaGenericChoices = <C extends ReadonlyArray<string>>(choices: C) => select({ choices });
 	type _GenericChoicesReturnString = Expect<
 		Equal<ReturnType<typeof viaGenericChoices>, Promise<string>>
 	>;
-	const viaGenericObjects = <C extends readonly { label: string; value: number }[]>(choices: C) =>
-		select({ choices });
+	const viaGenericObjects = <C extends ReadonlyArray<{ label: string; value: number }>>(
+		choices: C,
+	) => select({ choices });
 	type _GenericObjectsReturnNumber = Expect<
 		Equal<ReturnType<typeof viaGenericObjects>, Promise<number>>
 	>;
@@ -76,7 +77,7 @@ async function _selectTypeInferenceTests() {
 	// Dynamic collections still accept any default of their value type.
 	const looseDefault = await select({ message: "?", choices: widened, default: "c" });
 	type _LooseDefaultIsString = Expect<Equal<typeof looseDefault, string>>;
-	const ports: { label: string; value: number }[] = [];
+	const ports: Array<{ label: string; value: number }> = [];
 	const dynamic = await select({ message: "?", choices: ports, default: 443 });
 	type _DynamicIsNumber = Expect<Equal<typeof dynamic, number>>;
 }

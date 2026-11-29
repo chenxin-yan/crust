@@ -33,12 +33,17 @@ function _optionalParserDefinitions(maybeAsync: ((raw: string) => Promise<number
 	};
 	const syncDefinition: OptionalSyncDefinition = {
 		type: "string",
-		parse: (raw) => Number(raw),
+		parse: Number,
 	};
 	defineFlag(syncDefinition);
 }
 
-function _localDefinitions(name: string, aliases: string[], choices: string[], value: string) {
+function _localDefinitions(
+	name: string,
+	aliases: Array<string>,
+	choices: Array<string>,
+	value: string,
+) {
 	new Crust("cli").flags({ [name]: { type: "boolean" } });
 	defineFlag({ type: "boolean", aliases });
 	defineArg("bad", { type: "string", parse: (_raw): unknown => 1 });
@@ -51,7 +56,7 @@ function _localDefinitions(name: string, aliases: string[], choices: string[], v
 
 // `env` is a variable name or a non-empty list of names on every variant except `count`;
 // `delimiter`, which also splits the variable's text, requires `multiple: true`.
-function _envAndDelimiter(schema: StandardSchema, names: string[]) {
+function _envAndDelimiter(schema: StandardSchema, names: Array<string>) {
 	defineFlag({ type: "string", env: "APP_TOKEN", required: true });
 	defineFlag({ type: "number", env: ["APP_PORT", "PORT"], default: 3000 });
 	defineFlag({ type: "boolean", env: "APP_COLOR", negatable: true });
@@ -83,7 +88,7 @@ function _envAndDelimiter(schema: StandardSchema, names: string[]) {
 // `negatable` is for booleans; `min` and `max` for numbers and integers; `count` takes neither.
 function _negatableRangeCount(schema: StandardSchema) {
 	defineFlag({ type: "boolean", negatable: true, multiple: true });
-	defineFlag({ type: "integer", min: 1, max: 65535, default: 80 });
+	defineFlag({ type: "integer", min: 1, max: 65_535, default: 80 });
 	defineFlag({ type: "number", min: 0, max: 1, multiple: true });
 	defineArg("port", { type: "integer", min: 1 });
 	defineFlag({ type: "count", short: "v", aliases: ["verbose"] });
@@ -119,7 +124,7 @@ function _ownedEnvList() {
 	env[0] = "OTHER";
 }
 
-function _attachments(flags: FlagsDef, args: ArgsDef, aliases: string[], cond: boolean) {
+function _attachments(flags: FlagsDef, args: ArgsDef, aliases: Array<string>, cond: boolean) {
 	new Crust("cli").flags(flags);
 	new Crust("cli").flags(cond ? { a: { type: "boolean" } } : { b: { type: "boolean" } });
 	new Crust("cli").args(...args);
@@ -151,25 +156,25 @@ function _remainingLocalProofs(
 	defineArg("value", maybeParser);
 	// @ts-expect-error -- any return is not synchronous proof
 	defineFlag({ type: "string", parse: JSON.parse });
-	const choices: string[] = ["a"];
-	const defaults: string[] = ["a"];
+	const choices: Array<string> = ["a"];
+	const defaults: Array<string> = ["a"];
 	const owned = defineFlag({ type: "string", multiple: true, choices, default: defaults });
 	// @ts-expect-error -- proof-bearing collections exposed from helpers are readonly
 	owned.choices.push("b");
 	// @ts-expect-error -- occurrence default arrays are readonly (contained JSON/URLs are not frozen)
 	owned.default.push("b");
-	const requires: "json"[] = ["json"];
+	const requires: Array<"json"> = ["json"];
 	const needs = defineFlag({ type: "string", requires });
 	// @ts-expect-error -- `requires` is frozen
 	needs.requires.push("json");
-	const aliases: string[] = ["a"];
+	const aliases: Array<string> = ["a"];
 	const group = defineFlag({ type: "exclusive", flags: { all: { type: "boolean", aliases } } });
 	// @ts-expect-error -- each member is frozen as defineFlag() freezes it
 	group.flags.all.aliases.push("b");
 }
 
 function _mixedCheckedNamespaces(
-	aliases: string[],
+	aliases: Array<string>,
 	cond: boolean,
 	maybe: { name: "maybe"; type: "string"; variadic?: true },
 ) {
@@ -184,7 +189,7 @@ function _mixedCheckedNamespaces(
 
 function _broadFlagHolders(
 	app: Crust<FlagsDef>,
-	aliases: Crust<{ known: { type: "boolean"; aliases: string[] } }>,
+	aliases: Crust<{ known: { type: "boolean"; aliases: Array<string> } }>,
 ) {
 	app.flags({ new: { type: "boolean" } });
 	aliases.flags({ new: { type: "boolean" } });
@@ -206,7 +211,8 @@ function _conditionalCanonicalIdentity(cond: boolean) {
 }
 
 function _openInvalidDefinitions() {
-	const args: { name: string; type: "string"; choices: readonly ["ok"]; default: "bad" }[] = [];
+	const args: Array<{ name: string; type: "string"; choices: readonly ["ok"]; default: "bad" }> =
+		[];
 	// @ts-expect-error -- an open collection must retain independently invalid default membership
 	new Crust("app").args(...args);
 }
@@ -214,8 +220,8 @@ function _openInvalidDefinitions() {
 // `parse` on a non-string flag names the fix
 function _typecheckParseIsForStringFlags() {
 	// @ts-expect-error -- FIX_PARSE: `parse` is for string flags
-	new Crust("cli").flags({ n: { type: "number", parse: (raw: string) => Number(raw) } });
-	new Crust("cli").flags({ n: { type: "string", parse: (raw: string) => Number(raw) } });
+	new Crust("cli").flags({ n: { type: "number", parse: Number } });
+	new Crust("cli").flags({ n: { type: "string", parse: Number } });
 }
 
 // A required `multiple` flag is a non-empty tuple, in the action and in typed input
@@ -227,10 +233,10 @@ function _typecheckRequiredMultipleIsNonEmpty() {
 		})
 		.action(({ flags }) => {
 			const first: string = flags.id[0];
-			const tags: string[] | undefined = flags.tag;
+			const tags: Array<string> | undefined = flags.tag;
 			return [first, tags];
 		});
-	const ids: readonly string[] = ["a"];
+	const ids: ReadonlyArray<string> = ["a"];
 	void app.run([], { flags: { id: ["a"], tag: ids } });
 	// @ts-expect-error -- a required multiple flag needs at least one value
 	void app.run([], { flags: { id: [] } });

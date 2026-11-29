@@ -135,7 +135,9 @@ describe("editor", () => {
 		const controller = new AbortController();
 		const reason = new Error("cancelled");
 		const edited = editor({}, { ...createPromptIO().io, signal: controller.signal });
-		while (!existsSync(seenFile)) await setTimeout(10);
+		while (!existsSync(seenFile)) {
+			await setTimeout(10);
+		}
 		controller.abort(reason);
 
 		await expect(edited).rejects.toBe(reason);

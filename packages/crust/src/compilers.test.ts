@@ -6,10 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	assertCompilerSatisfiesEngines,
 	assertTargetsBuildableWithoutBun,
-	type BuildCompiler,
 	bunCompileTarget,
 	resolveBunBuildRunner,
 } from "./compilers.ts";
+import type { BuildCompiler } from "./compilers.ts";
 import { BUN_TARGETS } from "./targets.ts";
 
 afterEach(() => {

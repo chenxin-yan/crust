@@ -76,7 +76,7 @@ describe("renderZsh", () => {
 		const script = renderZsh(spec, "x", "1.0.0");
 		// `[`, `]`, and `:` in descriptions are backslash-escaped so the
 		// `_arguments` parser keeps the description intact.
-		expect(script).toContain("[value\\: do \\[thing\\] now]");
+		expect(script).toContain(String.raw`[value\: do \[thing\] now]`);
 	});
 });
 
@@ -120,7 +120,7 @@ echo OK
 				...process.env,
 				TMPDIR: tmpDir,
 			},
-			timeout: 4_000,
+			timeout: 4000,
 		});
 		if (code !== 0) {
 			throw new Error(`zsh failed: code=${code}\nstdout:\n${out}\nstderr:\n${err}`);
@@ -189,7 +189,9 @@ describe("renderZsh · helper names are injective over command paths", () => {
 		expect(definitions).toHaveLength(7);
 		expect(new Set(definitions).size).toBe(7);
 		// Every helper name is a portable identifier.
-		for (const name of definitions) expect(name).toMatch(/^[A-Za-z0-9_]+$/);
+		for (const name of definitions) {
+			expect(name).toMatch(/^[A-Za-z0-9_]+$/);
+		}
 		expect(definitions).toContain("_clash__foo_2dbar");
 		expect(definitions).toContain("_clash__foo_5fbar");
 		expect(definitions).toContain("_clash__foo_2ebar");
@@ -230,8 +232,10 @@ ${helper}
 			exitCode: code,
 			stdout: out,
 			stderr: err,
-		} = await runBoundedProcess("zsh", ["-c", driver], { timeout: 4_000 });
-		if (code !== 0) throw new Error(`zsh exited ${code}\nstderr:\n${err}\nstdout:\n${out}`);
+		} = await runBoundedProcess("zsh", ["-c", driver], { timeout: 4000 });
+		if (code !== 0) {
+			throw new Error(`zsh exited ${code}\nstderr:\n${err}\nstdout:\n${out}`);
+		}
 		return out;
 	}
 
@@ -295,15 +299,17 @@ source ${shQuoteForZsh(scriptPath)} || exit 1
 _quote
 `;
 		const { exitCode, stdout, stderr } = await runBoundedProcess("zsh", ["-c", driver], {
-			timeout: 4_000,
+			timeout: 4000,
 		});
-		if (exitCode !== 0) throw new Error(`zsh exited ${exitCode}\nstderr:\n${stderr}`);
+		if (exitCode !== 0) {
+			throw new Error(`zsh exited ${exitCode}\nstderr:\n${stderr}`);
+		}
 		expect(stdout).toBe(
 			[
 				"--ex[it's]",
 				"(-y --yes)-y[Don't prompt]",
 				"(-y --yes)--yes[Don't prompt]",
-				"--no-yes[disable\\: Don't prompt]",
+				String.raw`--no-yes[disable\: Don't prompt]`,
 				"",
 			].join("\n"),
 		);
@@ -317,7 +323,11 @@ _quote
  * never matches its own echo, and a newline first keeps the first match off
  * the echoed line.
  */
-async function zshComplete(scriptPath: string, line: string, pathDir?: string): Promise<string[]> {
+async function zshComplete(
+	scriptPath: string,
+	line: string,
+	pathDir?: string,
+): Promise<Array<string>> {
 	const path = pathDir === undefined ? "" : `PATH=${shQuoteForZsh(pathDir)}:$PATH; `;
 	const driver = `
 zmodload zsh/zpty || exit 1
@@ -336,8 +346,9 @@ print -rl -- \${(u)\${\${(M)\${(f)all//$'\\r'/}:#CAND:*}#CAND:}}
 	const { exitCode, stdout, stderr } = await runBoundedProcess("zsh", ["-f", "-c", driver], {
 		timeout: 15_000,
 	});
-	if (exitCode !== 0)
+	if (exitCode !== 0) {
 		throw new Error(`zsh exited ${exitCode}\nstderr:\n${stderr}\nstdout:\n${stdout}`);
+	}
 	return stdout
 		.split("\n")
 		.filter((candidate) => candidate !== "")
@@ -414,7 +425,7 @@ describeIfZsh("renderZsh · punctuation shorts", () => {
 	});
 
 	it("completes the value of a punctuation short typed as zsh quotes it", async () => {
-		expect(await zshComplete(scriptPath, "mycli -\\$ ")).toEqual(["card", "cash"]);
+		expect(await zshComplete(scriptPath, String.raw`mycli -\$ `)).toEqual(["card", "cash"]);
 	});
 });
 
@@ -534,10 +545,9 @@ describeIfZsh("renderZsh · complete functions", () => {
 	});
 
 	it("passes the word unquoted", async () => {
-		expect(await zshComplete(scriptPath, "mycli deploy a\\ b", join(tmpDir, "bin"))).toEqual([
-			"a b-one",
-			"a b-two",
-		]);
+		expect(
+			await zshComplete(scriptPath, String.raw`mycli deploy a\ b`, join(tmpDir, "bin")),
+		).toEqual(["a b-one", "a b-two"]);
 	});
 });
 
@@ -596,7 +606,7 @@ describeIfZsh("renderZsh · after `--`", () => {
 	});
 
 	// Each pty completion takes ~0.7s, so each row is its own test.
-	it.each<[string, string[]]>([
+	it.each<[string, Array<string>]>([
 		// Keeps filling argument slots and offers no flags.
 		["mycli seek -- ", ["lint"]],
 		["mycli seek lint -- ", ["cli"]],
@@ -624,12 +634,14 @@ describeIfZsh("renderZsh · after `--`", () => {
 
 async function isZshAvailable(): Promise<boolean> {
 	// A missing zsh skips; a hung one fails at the probe deadline instead of skipping.
-	if (which("zsh") === null) return false;
-	return (await runBoundedProcess("zsh", ["--version"], { timeout: 5_000 })).exitCode === 0;
+	if (which("zsh") === null) {
+		return false;
+	}
+	return (await runBoundedProcess("zsh", ["--version"], { timeout: 5000 })).exitCode === 0;
 }
 
 function shQuoteForZsh(value: string): string {
-	return `'${value.replace(/'/g, `'\\''`)}'`;
+	return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
 describe("renderZsh — url/path/json value-flag handling", () => {

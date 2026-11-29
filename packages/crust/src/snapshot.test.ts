@@ -12,10 +12,10 @@ const coreUrl = import.meta.resolve("@crustjs/core");
 const io = { stdout: () => {}, stderr: () => {} };
 
 describe("buildEntrypoint", () => {
-	const tempDirs: string[] = [];
+	const tempDirs: Array<string> = [];
 	const lifetimeEvents = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "exit"] as const;
 	const listenerCounts = () => lifetimeEvents.map((event) => process.listenerCount(event));
-	let listenersBefore: number[] = [];
+	let listenersBefore: Array<number> = [];
 
 	beforeEach(() => {
 		listenersBefore = listenerCounts();
@@ -50,7 +50,7 @@ describe("buildEntrypoint", () => {
 		expect(snapshot.meta).toMatchObject({ name: "fixture", description: "Fixture CLI" });
 		expect(snapshot.hasAction).toBe(true);
 		expect(build).toEqual({ extensions: [] });
-		await expect(access(trailingMarker(directory))).rejects.toThrow();
+		await expect(access(trailingMarker(directory))).rejects.toThrow("ENOENT");
 	});
 
 	it("runs Extension build hooks and returns their artifact report", async () => {
@@ -107,7 +107,7 @@ describe("buildEntrypoint", () => {
 		"/outside.txt",
 		"C:outside.txt",
 		"assets/../present.txt",
-		"assets\\present.txt",
+		String.raw`assets\present.txt`,
 		".",
 		"directory",
 		"linked.txt",
@@ -152,7 +152,7 @@ describe("buildEntrypoint", () => {
 	});
 
 	describe("entry lifetime", { tags: ["macos"] }, () => {
-		const pids: number[] = [];
+		const pids: Array<number> = [];
 
 		// Runs before the outer afterEach removes the fixture directories.
 		afterEach(async () => {
@@ -167,7 +167,9 @@ describe("buildEntrypoint", () => {
 		});
 
 		/** Runs an entry that writes its hung PIDs, bounding the wait so a regression fails instead of hanging. */
-		async function expectSnapshotTimeout(source: (pidFile: string) => string): Promise<number[]> {
+		async function expectSnapshotTimeout(
+			source: (pidFile: string) => string,
+		): Promise<Array<number>> {
 			const directory = await mkdtemp(join(tmpdir(), "crust-entry-timeout-test-"));
 			tempDirs.push(directory);
 			const entry = join(directory, "cli.ts");
@@ -176,16 +178,16 @@ describe("buildEntrypoint", () => {
 
 			let outerTimer: NodeJS.Timeout | undefined;
 			const outcome = await Promise.race([
-				buildEntrypoint(entry, join(directory, "dist"), [], io, directory, undefined, 2_000).then(
+				buildEntrypoint(entry, join(directory, "dist"), [], io, directory, undefined, 2000).then(
 					() => new Error("resolved"),
-					(error: Error) => error,
+					(error: unknown) => error as Error,
 				),
 				new Promise<Error>((resolve) => {
 					outerTimer = setTimeout(() => resolve(new Error("still pending")), 10_000);
 				}),
 			]).finally(() => clearTimeout(outerTimer));
 			// SAFETY: the fixture writes a JSON array of its hung PIDs.
-			const recorded = JSON.parse(await readFile(pidFile, "utf8")) as number[];
+			const recorded = JSON.parse(await readFile(pidFile, "utf8")) as Array<number>;
 			pids.push(...recorded);
 
 			expect(outcome.message).toContain("Command Snapshot preparation timed out after 2s.");
@@ -210,7 +212,7 @@ describe("buildEntrypoint", () => {
 			);
 
 			expect(recorded).toHaveLength(1);
-			await vi.waitFor(() => expect(recorded.filter(isRunning)).toEqual([]), { timeout: 5_000 });
+			await vi.waitFor(() => expect(recorded.filter(isRunning)).toEqual([]), { timeout: 5000 });
 		}, 20_000);
 
 		it("stops waiting on a descendant that inherited stderr after the entry exited", async () => {
@@ -225,7 +227,7 @@ describe("buildEntrypoint", () => {
 			expect(recorded).toHaveLength(2);
 			// Windows taskkill cannot reach a descendant whose parent already exited.
 			const cleaned = process.platform === "win32" ? recorded.slice(0, 1) : recorded;
-			await vi.waitFor(() => expect(cleaned.filter(isRunning)).toEqual([]), { timeout: 5_000 });
+			await vi.waitFor(() => expect(cleaned.filter(isRunning)).toEqual([]), { timeout: 5000 });
 		}, 20_000);
 
 		/** Prepares an entry that leaves a worker (holding no inherited pipe) in its group, then asserts the worker dies. */
@@ -250,10 +252,10 @@ describe("buildEntrypoint", () => {
 
 			await settle(buildEntrypoint(entry, join(directory, "dist"), [], io, directory));
 			// SAFETY: the entry writes its worker's PID as a JSON array.
-			const recorded = JSON.parse(await readFile(pidFile, "utf8")) as number[];
+			const recorded = JSON.parse(await readFile(pidFile, "utf8")) as Array<number>;
 			pids.push(...recorded);
 			expect(recorded).toHaveLength(1);
-			await vi.waitFor(() => expect(recorded.filter(isRunning)).toEqual([]), { timeout: 5_000 });
+			await vi.waitFor(() => expect(recorded.filter(isRunning)).toEqual([]), { timeout: 5000 });
 		}
 
 		it.skipIf(process.platform === "win32")(
@@ -341,17 +343,17 @@ describe("buildEntrypoint", () => {
 			);
 			// Recorded even when the host fails, so teardown still kills the entry groups.
 			await run.catch(() => {});
-			const recorded: number[] = [];
+			const recorded: Array<number> = [];
 			for (const pidFile of pidFiles) {
 				// SAFETY: each entry writes its own and its descendant's PIDs as a JSON array.
 				recorded.push(
-					...(JSON.parse(await readFile(pidFile, "utf8").catch(() => "[]")) as number[]),
+					...(JSON.parse(await readFile(pidFile, "utf8").catch(() => "[]")) as Array<number>),
 				);
 			}
 			pids.push(...recorded);
 			const result = await run;
 			expect(recorded).toHaveLength(2 * projects.length);
-			await vi.waitFor(() => expect(recorded.filter(isRunning)).toEqual([]), { timeout: 5_000 });
+			await vi.waitFor(() => expect(recorded.filter(isRunning)).toEqual([]), { timeout: 5000 });
 			return result;
 		}
 

@@ -34,7 +34,7 @@ export function applyStyle(text: StyleInput, style: AnsiPair): string {
 	// safe to capture in logs and pipe into files. JS callers ignoring our
 	// types still get correct behavior — no crashes, no `"undefined"` ANSI
 	// blobs (chalk's behavior). See `ansis` parity table for prior art.
-	if (text == null) {
+	if (text === null || text === undefined) {
 		return "";
 	}
 	let result = String(text);
@@ -69,7 +69,7 @@ function isTemplateStringsArray(
  */
 export function callText(
 	first: StyleInput | TemplateStringsArray,
-	values: readonly unknown[],
+	values: ReadonlyArray<unknown>,
 ): StyleInput {
 	if (!isTemplateStringsArray(first)) {
 		return first;
@@ -77,15 +77,21 @@ export function callText(
 	let text = "";
 	for (let i = 0; i < first.length; i++) {
 		text += first[i] ?? "";
-		if (i < values.length) text += String(values[i]);
+		if (i < values.length) {
+			text += String(values[i]);
+		}
 	}
 	return text;
 }
 
 /** A plain (non-chaining) style function that applies `pair` while `enabled()` is true. */
 export function plainStyleFn(pair: AnsiPair, enabled: () => boolean): PlainStyleFn {
-	return (first: StyleInput | TemplateStringsArray, ...values: unknown[]) => {
+	return (first: StyleInput | TemplateStringsArray, ...values: Array<unknown>) => {
 		const text = callText(first, values);
-		return enabled() ? applyStyle(text, pair) : text == null ? "" : String(text);
+		return enabled()
+			? applyStyle(text, pair)
+			: text === null || text === undefined
+				? ""
+				: String(text);
 	};
 }

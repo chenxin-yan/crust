@@ -1,7 +1,8 @@
 import { getAmbientTerminalIO, getTerminalIO, withTerminalIO } from "@crustjs/utils/terminal";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { Crust, defineContext, defineExtension, type AnyCrust } from "../index.ts";
+import { Crust, defineContext, defineExtension } from "../index.ts";
+import type { AnyCrust } from "../index.ts";
 
 describe("captured run outcomes", () => {
 	it("captures quietly, preserving callback payloads and result", async () => {
@@ -28,7 +29,9 @@ describe("captured run outcomes", () => {
 				stderr: "diagnostic\n",
 			});
 			expect(writeSync.mock.calls.filter(([fd]) => fd === 1 || fd === 2)).toEqual([]);
-			for (const write of streamWrites) expect(write).not.toHaveBeenCalled();
+			for (const write of streamWrites) {
+				expect(write).not.toHaveBeenCalled();
+			}
 		} finally {
 			vi.restoreAllMocks();
 		}
@@ -49,7 +52,9 @@ describe("captured run outcomes", () => {
 				stdout: "partial\n",
 				stderr: "",
 			});
-			if (result.status === "failed") expect(result.error).toBe(error);
+			if (result.status === "failed") {
+				expect(result.error).toBe(error);
+			}
 		},
 	);
 	it("records before forwarding a throwing sink", async () => {
@@ -202,7 +207,7 @@ it("isolates nested and concurrent invocation terminal bridges", async () => {
 });
 
 it("preserves explicit terminal streams without claiming to capture their writes", async () => {
-	const writes: string[] = [];
+	const writes: Array<string> = [];
 	const app = new Crust("app").action(({ stdout }) => {
 		getTerminalIO()?.output?.write("explicit");
 		stdout("captured");

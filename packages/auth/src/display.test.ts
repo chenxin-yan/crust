@@ -35,10 +35,12 @@ describe("redactUrl", () => {
 
 describe("sanitizeDisplay", () => {
 	it("removes escape sequences and C0/C1 controls", () => {
-		const output = sanitizeDisplay("\x1b[31m\r\nFAKE PROMPT\x9b2J\x1b]8;;https://evil\x07X\tY\x7f");
+		const output = sanitizeDisplay(
+			"\u001b[31m\r\nFAKE PROMPT\u009b2J\u001b]8;;https://evil\u0007X\tY\u007f",
+		);
 		expect(output).toBe("FAKE PROMPTXY");
 		// oxlint-disable-next-line no-control-regex -- asserting control characters are gone.
-		expect(output).not.toMatch(/[\x00-\x1f\x7f-\x9f]/);
+		expect(output).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
 	});
 
 	it("truncates to 200 characters", () => {
@@ -62,12 +64,12 @@ describe("deviceCodeMessage", () => {
 
 	it("sanitizes every value it prints", () => {
 		const message = deviceCodeMessage({
-			app: "Acme\x1b[2J",
-			userCode: "AB\x1b[2JCD\nEF",
+			app: "Acme\u001b[2J",
+			userCode: "AB\u001b[2JCD\nEF",
 			verificationUri: "https://login.acme.example/device\r\nFAKE",
 		});
 		expect(message).toContain("ABCDEF");
-		expect(message).not.toContain("\x1b");
+		expect(message).not.toContain("\u001b");
 		expect(message.split("\n")).toHaveLength(4);
 	});
 });

@@ -9,8 +9,10 @@ export function checkScope(scope: unknown): string | undefined {
 }
 
 /** RFC 8707 resource indicators: absolute URIs without a fragment. */
-export function checkResources(resource: unknown): readonly string[] {
-	if (resource === undefined) return [];
+export function checkResources(resource: unknown): ReadonlyArray<string> {
+	if (resource === undefined) {
+		return [];
+	}
 	const values = typeof resource === "string" ? [resource] : resource;
 	if (!Array.isArray(values)) {
 		throw new OAuthConfigError("invalid-option", "resource must be a URI or a list of URIs");
@@ -23,5 +25,5 @@ export function checkResources(resource: unknown): readonly string[] {
 			);
 		}
 	}
-	return Object.freeze([...(values as string[])]);
+	return Object.freeze([...(values as Array<string>)]);
 }

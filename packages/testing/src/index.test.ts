@@ -52,8 +52,8 @@ describe("captureExecute", () => {
 			});
 			expect(await captureExecute(app, [])).toMatchObject({ stdout: "Done\n", stderr: "Warn\n" });
 			expect(await captureExecute(app, [], { raw: true })).toMatchObject({
-				stdout: "\x1b[1mDone\x1b[22m\n",
-				stderr: "\x1b[1mWarn\x1b[22m\n",
+				stdout: "\u001b[1mDone\u001b[22m\n",
+				stderr: "\u001b[1mWarn\u001b[22m\n",
 			});
 		} finally {
 			vi.unstubAllEnvs();

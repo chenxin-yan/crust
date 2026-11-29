@@ -10,7 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
 import type { GeneratedDefinition } from "./commands.ts";
-import { type Api, type DefineApiOptions, defineApi } from "./define-api.ts";
+import { defineApi } from "./define-api.ts";
+import type { Api, DefineApiOptions } from "./define-api.ts";
 import { operations } from "./operations.ts";
 
 declare module "@crustjs/core" {
@@ -174,7 +175,7 @@ function chained(options: Partial<DefineApiOptions> = {}) {
 }
 
 function appOf(
-	acme: Pick<Api, "extension"> & { readonly commands: readonly GeneratedDefinition[] },
+	acme: Pick<Api, "extension"> & { readonly commands: ReadonlyArray<GeneratedDefinition> },
 ) {
 	return new Crust("acme").extend(help(), acme.extension).add(...acme.commands);
 }
@@ -357,7 +358,7 @@ describe("spec data files", () => {
 		);
 		const plain = () => defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
 		const sent = async () => {
-			const calls: string[] = [];
+			const calls: Array<string> = [];
 			vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
 				calls.push(`${init.method} ${url.href}`);
 				return Response.json([]);
@@ -415,7 +416,7 @@ describe("spec data files", () => {
 
 	it("let a built CLI call a binding only for an operation with an input of its name, as the source run does", async () => {
 		const run = async () => {
-			const calls: string[] = [];
+			const calls: Array<string> = [];
 			vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
 				calls.push(`${init.method} ${url.href}`);
 				return Response.json([]);
@@ -481,7 +482,7 @@ describe("spec data files", () => {
 				.extend(help(), acme.extension)
 				.add(...acme.commands);
 		await ship(appWith(authed()));
-		const sent: (string | null)[] = [];
+		const sent: Array<string | null> = [];
 		vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
 			sent.push(new Headers(init.headers).get("authorization"));
 			return Response.json([]);
@@ -528,7 +529,7 @@ describe("spec data files", () => {
 					: [],
 			);
 		try {
-			const targets: [string, ...string[]][] = [
+			const targets: Array<[string, ...Array<string>]> = [
 				["users", "get-user"],
 				["more", "users", "get-user"],
 			];

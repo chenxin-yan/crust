@@ -34,7 +34,9 @@ await captureExecute(app, ["whoami"], {
 
 //#region with-env
 const outcome = await withEnv({ MY_CLI_TOKEN: "test-token" }, () => app.run(["whoami"]));
-if (outcome.status === "completed") console.log(outcome.result); // test-token
+if (outcome.status === "completed") {
+	console.log(outcome.result);
+} // test-token
 //#endregion
 
 //#region interactive

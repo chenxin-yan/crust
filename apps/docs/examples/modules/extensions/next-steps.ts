@@ -16,7 +16,9 @@ const deploy = defineCommand("deploy", { description: "Deploy the app" }, (cmd) 
 		.use(nextSteps)
 		.args({ name: "env", type: "string", required: true })
 		.action(async ({ args, ctx, stdout }) => {
-			if (!process.env.MY_CLI_TOKEN) throw new NotLoggedInError("Not logged in.");
+			if (!process.env.MY_CLI_TOKEN) {
+				throw new NotLoggedInError("Not logged in.");
+			}
 			stdout(`Deployed to ${args.env}`);
 			const steps = await ctx.nextSteps;
 			steps.add(logs, { flags: { env: args.env } }, "Follow the logs");

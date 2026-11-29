@@ -1,17 +1,14 @@
-import {
-	type AnyCrust,
-	type CommandSnapshot,
-	type CrustCommandContext,
-	CrustError,
-	type RunOutcome,
-} from "@crustjs/core";
-import { parseCommandInput, type RunInputPayload } from "@crustjs/core/tooling";
+import { CrustError } from "@crustjs/core";
+import type { AnyCrust, CommandSnapshot, CrustCommandContext, RunOutcome } from "@crustjs/core";
+import { parseCommandInput } from "@crustjs/core/tooling";
+import type { RunInputPayload } from "@crustjs/core/tooling";
 import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
 import type { SearchIndex } from "@crustjs/utils/search";
 // Type-only: the SDK loads inside the server functions, so CLIs pay for it only when `mcp` runs.
 import type { CallToolResult, Server, ServerContext, Tool } from "@modelcontextprotocol/server";
 
-import { type McpTool, type McpToolsOptions, toolsFromSnapshot } from "./tools.ts";
+import { toolsFromSnapshot } from "./tools.ts";
+import type { McpTool, McpToolsOptions } from "./tools.ts";
 
 /** Server `version` when the root command declares none; the SDK requires one. */
 export const DEFAULT_SERVER_VERSION = "0.0.0";
@@ -28,8 +25,12 @@ type FailedOutcome = Extract<RunOutcome<unknown>, { status: "failed" }>;
 
 /** `CrustError` renders as `<code>: <message>`; other errors as `<name>: <message>`; thrown non-errors via `String()`. */
 function failureText({ error }: FailedOutcome): string {
-	if (error instanceof CrustError) return `${error.code}: ${error.message}`;
-	if (error instanceof Error) return `${error.name}: ${error.message}`;
+	if (error instanceof CrustError) {
+		return `${error.code}: ${error.message}`;
+	}
+	if (error instanceof Error) {
+		return `${error.name}: ${error.message}`;
+	}
 	return String(error);
 }
 
@@ -64,8 +65,10 @@ function resultFromOutcome(outcome: RunOutcome<unknown>): CallToolResult {
 				const json = JSON.stringify(
 					result,
 					// `-0` serializes as `0`; throwing takes the stdout fallback below.
-					(_key, value) => {
-						if (Object.is(value, -0)) throw new RangeError("-0 does not survive JSON");
+					(_key, value: unknown) => {
+						if (Object.is(value, -0)) {
+							throw new RangeError("-0 does not survive JSON");
+						}
 						return value;
 					},
 					2,
@@ -107,6 +110,7 @@ function listedTool({
 }: McpTool): Tool {
 	// SAFETY: the schemas are JSON; Crust types their keywords `unknown`, the SDK `JSONValue`, and
 	// under `exactOptionalPropertyTypes` the two schema types no longer overlap enough for a direct cast.
+	// oxlint-disable-next-line quality/no-chained-type-assertions -- see SAFETY above.
 	return tool as unknown as Tool;
 }
 
@@ -161,7 +165,7 @@ const SEARCH_LIMIT_DEFAULT = 5;
 const SEARCH_LIMIT_MAX = 20;
 
 /** The fixed tool set of progressive discovery, built for each progressive server factory. */
-function discoveryTools(): Tool[] {
+function discoveryTools(): Array<Tool> {
 	return [
 		{
 			name: "search_tools",
@@ -225,7 +229,7 @@ async function serverFactory(
 	options: McpServerOptions,
 ): Promise<() => Server> {
 	const tools = toolsFromSnapshot(snapshot, options);
-	const commandAt = (path: readonly string[]) =>
+	const commandAt = (path: ReadonlyArray<string>) =>
 		path.reduce<CommandSnapshot>((command, name) => command.subCommands[name]!, snapshot);
 	const byName = new Map<string, ToolEntry>(
 		tools.map((tool) => [tool.name, [tool, commandAt(tool.path)]]),
@@ -237,7 +241,9 @@ async function serverFactory(
 	const invalid = (message: string) => new ProtocolError(ProtocolErrorCode.InvalidParams, message);
 	const toolNamed = (name: string): ToolEntry => {
 		const entry = byName.get(name);
-		if (!entry) throw invalid(`Tool ${name} not found`);
+		if (!entry) {
+			throw invalid(`Tool ${name} not found`);
+		}
 		return entry;
 	};
 	/** A discovery tool's own result, shaped like a command's. */
@@ -253,11 +259,15 @@ async function serverFactory(
 		}));
 		server.setRequestHandler("tools/call", async ({ params }, ctx) => {
 			const values = params.arguments ?? {};
-			if (catalogue === undefined) return callCommandTool(run, toolNamed(params.name), values, ctx);
+			if (catalogue === undefined) {
+				return callCommandTool(run, toolNamed(params.name), values, ctx);
+			}
 			switch (params.name) {
 				case "search_tools": {
 					const { query, limit = SEARCH_LIMIT_DEFAULT } = values;
-					if (typeof query !== "string") throw invalid("search_tools: query must be a string");
+					if (typeof query !== "string") {
+						throw invalid("search_tools: query must be a string");
+					}
 					if (
 						typeof limit !== "number" ||
 						!Number.isInteger(limit) ||
@@ -286,9 +296,13 @@ async function serverFactory(
 					return discovered(listedTool(toolNamed(values.name)[0]));
 				}
 				case "call_tool": {
-					if (typeof values.name !== "string") throw invalid("call_tool: name must be a string");
+					if (typeof values.name !== "string") {
+						throw invalid("call_tool: name must be a string");
+					}
 					const input = values.arguments === undefined ? {} : values.arguments;
-					if (!isRecord(input)) throw invalid("call_tool: arguments must be an object");
+					if (!isRecord(input)) {
+						throw invalid("call_tool: arguments must be an object");
+					}
 					return callCommandTool(run, toolNamed(values.name), input, ctx);
 				}
 				default:

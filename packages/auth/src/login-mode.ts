@@ -16,13 +16,19 @@ import type { LoginMode, LoginModeOptions } from "./types.ts";
  * throws `OAuthConfigError` (`unsupported`) when it does not.
  */
 export function detectLoginMode(options: LoginModeOptions = {}): LoginMode {
-	if (options.device || options.noBrowser) return "device";
+	if (options.device || options.noBrowser) {
+		return "device";
+	}
 	const env = options.env ?? process.env;
-	if (isCI(env)) return "refuse";
+	if (isCI(env)) {
+		return "refuse";
+	}
 	const stdin = options.stdin ?? process.stdin;
 	const stdout = options.stdout ?? process.stdout;
 	const stderr = options.stderr ?? process.stderr;
-	if (stdin.isTTY !== true || (stdout.isTTY !== true && stderr.isTTY !== true)) return "refuse";
+	if (stdin.isTTY !== true || (stdout.isTTY !== true && stderr.isTTY !== true)) {
+		return "refuse";
+	}
 	const ssh = !!(env.SSH_CONNECTION || env.SSH_CLIENT || env.SSH_TTY);
 	const display =
 		(options.platform ?? process.platform) !== "linux" || !!(env.DISPLAY || env.WAYLAND_DISPLAY);

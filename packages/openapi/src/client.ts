@@ -1,10 +1,5 @@
-import {
-	type AnyContextFactory,
-	type ContextFactory,
-	type ContextMap,
-	type ContextSetup,
-	defineContext,
-} from "@crustjs/core";
+import { defineContext } from "@crustjs/core";
+import type { AnyContextFactory, ContextFactory, ContextMap, ContextSetup } from "@crustjs/core";
 
 import type { DefineApiOptions } from "./define-api.ts";
 import type { Operation } from "./operations.ts";
@@ -129,7 +124,8 @@ interface AuthState {
 
 /** A body `fetch()` can send again: never a stream, which the first request consumed. */
 const isReplayable = (body: RequestInit["body"]): boolean =>
-	body == null ||
+	body === null ||
+	body === undefined ||
 	typeof body === "string" ||
 	body instanceof URLSearchParams ||
 	body instanceof ArrayBuffer ||
@@ -142,8 +138,12 @@ const isReplayable = (body: RequestInit["body"]): boolean =>
  * it as it was when `fetch()` was called.
  */
 function snapshot(body: RequestInit["body"]): RequestInit["body"] {
-	if (body instanceof URLSearchParams) return new URLSearchParams(body);
-	if (body instanceof ArrayBuffer) return body.slice(0);
+	if (body instanceof URLSearchParams) {
+		return new URLSearchParams(body);
+	}
+	if (body instanceof ArrayBuffer) {
+		return body.slice(0);
+	}
 	if (ArrayBuffer.isView(body)) {
 		return new Uint8Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength));
 	}
@@ -187,7 +187,9 @@ export function fetchNextPage(
 	init?: Parameters<ApiClient["fetch"]>[1],
 ): Promise<Response> {
 	const fetchNext = nextPageFetchers.get(client);
-	if (fetchNext === undefined) throw new TypeError("fetchNextPage: not an `api` Context value");
+	if (fetchNext === undefined) {
+		throw new TypeError("fetchNextPage: not an `api` Context value");
+	}
 	return fetchNext(path, init);
 }
 
@@ -198,7 +200,7 @@ export function fetchNextPage(
 export function apiClientContext(
 	options: Pick<DefineApiOptions, "baseUrl" | "fetch"> & { readonly auth?: ApiAuth },
 	findOperation: (operationId: string) => Promise<Operation>,
-	use: readonly AnyContextFactory[] = [],
+	use: ReadonlyArray<AnyContextFactory> = [],
 ): ContextFactory<"api", void, ApiClient> {
 	const builder = defineContext("api").use(...use);
 	return builder.setup(async (input) => {
@@ -262,11 +264,17 @@ export function apiClientContext(
 				) {
 					method = "GET";
 					body = null;
-					for (const name of BODY_HEADERS) headers.delete(name);
+					for (const name of BODY_HEADERS) {
+						headers.delete(name);
+					}
 				}
 			}
 			// The request may override an auth header's value; it is a credential either way.
-			if (target.origin !== origin) for (const name of credentialHeaders) headers.delete(name);
+			if (target.origin !== origin) {
+				for (const name of credentialHeaders) {
+					headers.delete(name);
+				}
+			}
 			const redirects = from.redirects + (status === undefined ? 0 : 1);
 			return { ...from, url: target, init: { ...from.init, method, body, headers }, redirects };
 		}
@@ -288,13 +296,16 @@ export function apiClientContext(
 					let overridden = false;
 					let sent = false;
 					for (const [name, value] of state.headers) {
-						if (headers.has(name)) overridden = true;
-						else {
+						if (headers.has(name)) {
+							overridden = true;
+						} else {
 							headers.set(name, value);
 							sent = true;
 						}
 					}
-					if (sent && !overridden) attached = state;
+					if (sent && !overridden) {
+						attached = state;
+					}
 				}
 				const response = await (options.fetch ?? fetch)(hop.url, {
 					...hop.init,

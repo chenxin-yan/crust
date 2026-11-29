@@ -131,7 +131,9 @@ function resolvePlatformDir(
 	const suffix = windows ? config.windowsSuffix : [];
 	const configured = env.env[variable];
 	// The XDG Base Directory spec says relative values are invalid and must be ignored; APPDATA gets the same rule.
-	if (configured && isAbsolute(configured)) return join(configured, appName, ...suffix);
+	if (configured && isAbsolute(configured)) {
+		return join(configured, appName, ...suffix);
+	}
 
 	// `os.homedir()` returns HOME / USERPROFILE verbatim, so a relative one would resolve against the cwd.
 	if (!isAbsolute(env.homedir)) {

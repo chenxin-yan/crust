@@ -11,7 +11,7 @@ import { noColor } from "./no-color.ts";
 const stripAnsi = stripVTControlCharacters;
 
 /** A Standard Schema for a string token: one of `values`, or `fallback` when missing; required without one. */
-function stringSchema(values?: readonly string[], fallback?: string) {
+function stringSchema(values?: ReadonlyArray<string>, fallback?: string) {
 	const json = () => ({ type: "string", ...(values && { enum: values }), default: fallback });
 	return {
 		"~standard": {
@@ -91,7 +91,7 @@ describe("help", () => {
 		const output = await renderHelp(await command.snapshot());
 		const plain = stripAnsi(output);
 
-		expect(output).toContain("\x1b[");
+		expect(output).toContain("\u001b[");
 		expect(plain).toContain("Usage:");
 		expect(plain).toContain("Commands:");
 		expect(plain).toContain("Arguments:");
@@ -104,9 +104,9 @@ describe("help", () => {
 		// Usage is colored per part: path green, placeholders cyan, args yellow
 		// (dim when optional) — not one span.
 		const usageLine = output.split("\n").find((line) => stripAnsi(line).startsWith("  app"));
-		expect(usageLine).toContain("\x1b[32mapp\x1b["); // green path
-		expect(usageLine).toContain("\x1b[36m<command>\x1b["); // cyan placeholder
-		expect(usageLine).toContain("\x1b[36m[options]\x1b["); // cyan placeholder
+		expect(usageLine).toContain("\u001b[32mapp\u001b["); // green path
+		expect(usageLine).toContain("\u001b[36m<command>\u001b["); // cyan placeholder
+		expect(usageLine).toContain("\u001b[36m[options]\u001b["); // cyan placeholder
 		expect(usageLine).toContain("[dir]"); // arg token present, yellow+dim
 	});
 
@@ -236,7 +236,7 @@ describe("help", () => {
 	});
 
 	it("lists every command without building any, even when a sibling recipe throws", async () => {
-		const built: string[] = [];
+		const built: Array<string> = [];
 		const app = new Crust("app").extend(help()).add(
 			defineCommand("build", { description: "Build it", aliases: ["b"] }, (cmd) => {
 				built.push("build");
@@ -317,7 +317,7 @@ describe("help", () => {
 	});
 
 	it("help extension shows help instead of an invalid flag value from argv or env", async () => {
-		const actions: string[] = [];
+		const actions: Array<string> = [];
 		const port = { type: "number", default: 3000, env: "PORT" } as const;
 		const app = new Crust("app")
 			.extend(help())
@@ -535,7 +535,7 @@ describe("help", () => {
 		const snapshot = await new Crust("app")
 			.extend(
 				defineExtension("docs").sections(() => [
-					{ command: [], title: "Templates", body: "\x1b[34mvue-ts\x1b[39m" },
+					{ command: [], title: "Templates", body: "\u001b[34mvue-ts\u001b[39m" },
 				]),
 			)
 			.snapshot();
@@ -568,7 +568,9 @@ describe("help", () => {
 	});
 
 	it("help that wins over a mistyped flag follows a typed --no-color or --color", async () => {
-		const app = new Crust("app", { sections: [{ title: "Notes", body: "\x1b[31mred\x1b[39m" }] })
+		const app = new Crust("app", {
+			sections: [{ title: "Notes", body: "\u001b[31mred\u001b[39m" }],
+		})
 			.extend(help())
 			.extend(noColor())
 			.action(() => {});
@@ -579,13 +581,13 @@ describe("help", () => {
 		});
 		expect(plain.exitCode).toBe(2);
 		expect(plain.stdout).toContain("Notes:");
-		expect(plain.stdout).not.toContain("\x1b[");
+		expect(plain.stdout).not.toContain("\u001b[");
 		const colored = await captureExecute(app, ["--color", "--typo", "--help"], {
 			env: { NO_COLOR: "1" },
 			raw: true,
 		});
 		expect(colored.exitCode).toBe(2);
-		expect(colored.stdout).toContain("\x1b[31mred");
+		expect(colored.stdout).toContain("\u001b[31mred");
 	});
 
 	it("help({ command: true }) adds help [command...], which prints what --help prints", async () => {

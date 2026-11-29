@@ -1,18 +1,15 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import {
-	Crust,
-	defineCommand,
-	type AnyCrust,
-	type CommandDefinition,
-	type CommandDefinitionBuilder,
-} from "../command/crust.ts";
+import { Crust, defineCommand } from "../command/crust.ts";
+import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "../command/crust.ts";
 import type { CommandShape } from "../command/typed-run.ts";
 import type { RunOutcome } from "../index.ts";
-import { defineContext, type ContextInstance } from "./context.ts";
-import { defineExtension, type Extension } from "./extension.ts";
+import { defineContext } from "./context.ts";
+import type { ContextInstance } from "./context.ts";
+import { defineExtension } from "./extension.ts";
+import type { Extension } from "./extension.ts";
 
 // A command whose type is not statically known may be an async generator action.
-type OpenEvents = readonly unknown[] | undefined;
+type OpenEvents = ReadonlyArray<unknown> | undefined;
 
 const id = "boundary";
 

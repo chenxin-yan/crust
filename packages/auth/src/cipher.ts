@@ -10,7 +10,7 @@ export interface SealedSecret {
 const encoder = new TextEncoder();
 
 /** The canonical AAD: the UTF-8 JSON array of `fields`. */
-const aadOf = (fields: readonly string[]) => encoder.encode(JSON.stringify(fields));
+const aadOf = (fields: ReadonlyArray<string>) => encoder.encode(JSON.stringify(fields));
 
 /** Imports 32 key bytes as a non-extractable AES-GCM key. */
 export const importKey = (bytes: Uint8Array<ArrayBuffer>): Promise<CryptoKey> =>
@@ -19,7 +19,7 @@ export const importKey = (bytes: Uint8Array<ArrayBuffer>): Promise<CryptoKey> =>
 export async function seal(
 	key: CryptoKey,
 	plaintext: string,
-	aad: readonly string[],
+	aad: ReadonlyArray<string>,
 ): Promise<SealedSecret> {
 	const iv = crypto.getRandomValues(new Uint8Array(12));
 	const ciphertext = await crypto.subtle.encrypt(
@@ -37,7 +37,7 @@ export async function seal(
 export async function unseal(
 	key: CryptoKey,
 	sealed: SealedSecret,
-	aad: readonly string[],
+	aad: ReadonlyArray<string>,
 ): Promise<string> {
 	const plaintext = await crypto.subtle.decrypt(
 		{

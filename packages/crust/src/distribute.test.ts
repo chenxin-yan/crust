@@ -15,14 +15,15 @@ import type { BuildReport } from "@crustjs/core";
 import type { JsonValue } from "@crustjs/utils/json";
 import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import {
-	type DistributeBuildPlan,
-	type Distribution,
-	type DistributionManifest,
-	type IdentifiedPackageJson,
-	runDistributeBuild,
+import { runDistributeBuild } from "./distribute.ts";
+import type {
+	DistributeBuildPlan,
+	Distribution,
+	DistributionManifest,
+	IdentifiedPackageJson,
 } from "./distribute.ts";
-import { BUN_TARGETS, type BunTarget, NODE_TARGETS, type NodeTarget } from "./targets.ts";
+import { BUN_TARGETS, NODE_TARGETS } from "./targets.ts";
+import type { BunTarget, NodeTarget } from "./targets.ts";
 
 const io = { stdout: () => {}, stderr: () => {} };
 
@@ -50,7 +51,7 @@ const fakeExecutor = async (_entryPath: string, outfilePath: string) => {
 };
 
 function bunDistribution(
-	targets: BunTarget[] = ["bun-darwin-arm64"],
+	targets: Array<BunTarget> = ["bun-darwin-arm64"],
 	execute: (
 		entryPath: string,
 		outfilePath: string,
@@ -90,7 +91,7 @@ describe("runDistributeBuild", () => {
 			publishConfig: { access: "public", bin: { "test-cli": "dist/cli.js" } },
 		};
 		const plan = createPlan(tmpDir, packageJson);
-		const outputs: string[] = [];
+		const outputs: Array<string> = [];
 
 		await runDistributeBuild(
 			plan,
@@ -138,9 +139,9 @@ describe("runDistributeBuild", () => {
 		// glibc and musl packages share os/cpu; `libc` is what lets npm skip the wrong one.
 		const platformPackage = (dir: string) =>
 			readJson<{
-				os: string[];
-				cpu: string[];
-				libc?: string[];
+				os: Array<string>;
+				cpu: Array<string>;
+				libc?: Array<string>;
 				publishConfig?: Record<string, string>;
 			}>(join(plan.stageDir, dir, "package.json"));
 		expect(platformPackage("linux-x64")).toMatchObject({
@@ -164,7 +165,7 @@ describe("runDistributeBuild", () => {
 		expect(platformPackage("linux-x64")).not.toHaveProperty("crust");
 
 		const rootPackage = readJson<{
-			files: string[];
+			files: Array<string>;
 			bin: Record<string, string>;
 			optionalDependencies: Record<string, string>;
 			publishConfig?: Record<string, string>;
@@ -311,7 +312,7 @@ describe("runDistributeBuild", () => {
 			},
 			{ entries: [{ command: "node-cli", entryPath: join(tmpDir, "src", "cli.ts") }] },
 		);
-		const outputs: string[] = [];
+		const outputs: Array<string> = [];
 
 		await runDistributeBuild(
 			plan,
@@ -329,7 +330,7 @@ describe("runDistributeBuild", () => {
 		expect(readFileSync(rootBin, "utf8")).toBe("fake binary\n");
 		const rootPackage = readJson<{
 			name: string;
-			files: string[];
+			files: Array<string>;
 			bin: Record<string, string>;
 			optionalDependencies?: Record<string, string>;
 			dependencies?: Record<string, string>;
@@ -344,7 +345,7 @@ describe("runDistributeBuild", () => {
 		expect(rootPackage).not.toHaveProperty("optionalDependencies");
 		expect(rootPackage).not.toHaveProperty("dependencies");
 		expect(
-			readJson<{ packages: unknown[]; publishOrder: string[] }>(
+			readJson<{ packages: Array<unknown>; publishOrder: Array<string> }>(
 				join(plan.stageDir, "manifest.json"),
 			),
 		).toMatchObject({ packages: [], publishOrder: ["root"] });
@@ -492,7 +493,7 @@ describe("runDistributeBuild", () => {
 
 		await runDistributeBuild(plan, bunDistribution(), io);
 
-		const rootPackage = readJson<{ files: string[]; man: string[] }>(
+		const rootPackage = readJson<{ files: Array<string>; man: Array<string> }>(
 			join(plan.stageDir, "root", "package.json"),
 		);
 		expect(rootPackage.files).toEqual(["bin", "man", "skills"]);
@@ -537,7 +538,7 @@ describe("runDistributeBuild", () => {
 			{ validate: true },
 		);
 		mkdirSync(join(plan.outDir, "Bin"), { recursive: true });
-		const compiled: string[] = [];
+		const compiled: Array<string> = [];
 		const execute = async (_entryPath: string, outfilePath: string) => {
 			compiled.push(outfilePath);
 		};
@@ -560,7 +561,7 @@ describe("runDistributeBuild", () => {
 		const bunPlan = createPlan(tmpDir, packageJson, { validate: true, include });
 		await runDistributeBuild(bunPlan, bunDistribution(), io);
 		expect(
-			readJson<{ files: string[] }>(join(bunPlan.stageDir, "root", "package.json")).files,
+			readJson<{ files: Array<string> }>(join(bunPlan.stageDir, "root", "package.json")).files,
 		).toEqual(["bin", "skills", "templates", "assets"]);
 		expect(
 			readFileSync(join(bunPlan.stageDir, "root", "templates", "base", "README.md"), "utf8"),
@@ -576,7 +577,7 @@ describe("runDistributeBuild", () => {
 		});
 		await runDistributeBuild(nodePlan, rootOnlyDistribution, io);
 		expect(
-			readJson<{ files: string[] }>(join(nodePlan.stageDir, "root", "package.json")).files,
+			readJson<{ files: Array<string> }>(join(nodePlan.stageDir, "root", "package.json")).files,
 		).toEqual(["bin", "templates", "assets"]);
 		expect(existsSync(join(nodePlan.stageDir, "root", "assets", "logo.txt"))).toBe(true);
 		expect(existsSync(join(nodePlan.stageDir, "darwin-arm64"))).toBe(false);
@@ -599,7 +600,7 @@ describe("runDistributeBuild", () => {
 		symlinkSync(join(tmpDir, "templates", "deep"), join(tmpDir, "hop", "real", "via"), "dir");
 		mkdirSync(join(tmpDir, "hopper"));
 		symlinkSync(join(tmpDir, "hop", "real"), join(tmpDir, "hopper", "link"), "dir");
-		const stage = (include: string[], validate = false, stageDir = join(tmpDir, ".crust")) =>
+		const stage = (include: Array<string>, validate = false, stageDir = join(tmpDir, ".crust")) =>
 			runDistributeBuild(
 				createPlan(
 					tmpDir,
@@ -648,7 +649,7 @@ describe("runDistributeBuild", () => {
 		]) {
 			writeFileSync(join(base, name), "\n");
 		}
-		const compiled: string[] = [];
+		const compiled: Array<string> = [];
 		const execute = async (_entryPath: string, outfilePath: string) => {
 			compiled.push(outfilePath);
 		};
@@ -672,7 +673,9 @@ describe("runDistributeBuild", () => {
 		expect((error as Error).message).toContain("_gitignore");
 		expect(compiled).toEqual([]);
 
-		for (const name of dropped) rmSync(join(base, name));
+		for (const name of dropped) {
+			rmSync(join(base, name));
+		}
 		await runDistributeBuild(plan, bunDistribution(), io);
 		expect(existsSync(join(plan.stageDir, "root", "templates", "base", "_gitignore"))).toBe(true);
 	});
@@ -689,11 +692,11 @@ describe("runDistributeBuild", () => {
 		writeFileSync(join(tmpDir, "Assets", "config.json"), "include\n");
 		mkdirSync(join(tmpDir, "Skills", "sub"), { recursive: true });
 		mkdirSync(join(tmpDir, "Bin"), { recursive: true });
-		const compiled: string[] = [];
+		const compiled: Array<string> = [];
 		const execute = async (_entryPath: string, outfilePath: string) => {
 			compiled.push(outfilePath);
 		};
-		const stage = (include: string[], validate = false) =>
+		const stage = (include: Array<string>, validate = false) =>
 			runDistributeBuild(
 				createPlan(tmpDir, { name: "include-cli", version: "0.1.0" }, { validate, include }),
 				bunDistribution(undefined, execute),
@@ -772,7 +775,9 @@ describe("runDistributeBuild", () => {
 				target: "bun-windows-x64",
 			},
 		]);
-		for (const { path } of artifacts) expect(existsSync(path), path).toBe(true);
+		for (const { path } of artifacts) {
+			expect(existsSync(path), path).toBe(true);
+		}
 
 		const nodePlan = createPlan(
 			tmpDir,

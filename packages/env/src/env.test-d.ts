@@ -1,6 +1,7 @@
 import type { FactoryValueOf } from "@crustjs/core";
 
-import { defineEnv, type EnvOptions, type EnvVarDef } from "./index.ts";
+import { defineEnv } from "./index.ts";
+import type { EnvOptions, EnvVarDef } from "./index.ts";
 
 type Equal<A, B> =
 	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -30,7 +31,7 @@ const vars = {
 	PORT: { type: "number", default: 3000 },
 	LOG_LEVEL: { type: "string", choices: ["debug", "info"], default: "info" },
 	TAGS: { type: "string", multiple: true, delimiter: "," },
-	ID: { type: "string", parse: (raw: string) => BigInt(raw) },
+	ID: { type: "string", parse: BigInt },
 	LENGTH: { type: "string", schema: upper },
 	DEBUG: { type: "boolean" },
 } as const;
@@ -46,7 +47,7 @@ function _typecheckInfersValidatedValuesLikeFlags() {
 				DATABASE_URL: URL;
 				PORT: number;
 				LOG_LEVEL: "debug" | "info";
-				TAGS: string[] | undefined;
+				TAGS: Array<string> | undefined;
 				ID: bigint | undefined;
 				LENGTH: number;
 				DEBUG: boolean | undefined;

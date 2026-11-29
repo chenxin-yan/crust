@@ -23,14 +23,18 @@ import type { CompletionArg, CompletionCommand, CompletionFlag } from "../spec.t
 
 const indentOf = (depth: number) => "\t".repeat(depth);
 
-function quotedList(values: readonly string[]): string {
+function quotedList(values: ReadonlyArray<string>): string {
 	return `@(${values.map(powershellSingleQuote).join(", ")})`;
 }
 
 /** The completion values of a flag or argument: `Choices` or a `__complete` address. */
-function valueEntries(def: CompletionFlag | CompletionArg): string[] {
-	if (def.complete !== undefined) return [`Complete = ${powershellSingleQuote(def.complete)}`];
-	if (def.choices !== undefined) return [`Choices = ${quotedList(def.choices)}`];
+function valueEntries(def: CompletionFlag | CompletionArg): Array<string> {
+	if (def.complete !== undefined) {
+		return [`Complete = ${powershellSingleQuote(def.complete)}`];
+	}
+	if (def.choices !== undefined) {
+		return [`Choices = ${quotedList(def.choices)}`];
+	}
 	return [];
 }
 
@@ -53,8 +57,10 @@ function renderArg(arg: CompletionArg): string {
 }
 
 /** `@( … )` with one item per line, or `@()`. */
-function renderArray(items: readonly string[], depth: number): string {
-	if (items.length === 0) return "@()";
+function renderArray(items: ReadonlyArray<string>, depth: number): string {
+	if (items.length === 0) {
+		return "@()";
+	}
 	const inner = items.map((item) => `${indentOf(depth + 1)}${item}`).join("\n");
 	return `@(\n${inner}\n${indentOf(depth)})`;
 }

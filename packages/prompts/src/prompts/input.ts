@@ -172,7 +172,9 @@ export async function input<Output>(
 	io?: TerminalIO,
 ): Promise<Output | string> {
 	const shortCircuit = await resolveTextShortCircuit("input", options, io);
-	if (shortCircuit.shortCircuited) return shortCircuit.value;
+	if (shortCircuit.shortCircuited) {
+		return shortCircuit.value;
+	}
 	const { promptIO } = shortCircuit;
 
 	const initialState: TextSubmitState = {

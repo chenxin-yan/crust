@@ -13,7 +13,8 @@ import { credentialStore } from "../src/credentials.ts";
 import { discover } from "../src/discovery.ts";
 import { OAuthConfigError } from "../src/errors.ts";
 import type { Fetch } from "../src/http.ts";
-import { type KeyringBackend, type KeyringKind, keyrings } from "../src/keyring.ts";
+import { keyrings } from "../src/keyring.ts";
+import type { KeyringBackend, KeyringKind } from "../src/keyring.ts";
 import { createTokenSource } from "../src/token-source.ts";
 import type {
 	AuthConfig,
@@ -60,9 +61,9 @@ export function json(body: unknown, status = 200, headers: Record<string, string
  */
 export function fakeFetch(routes: Record<string, Handler>): {
 	fetch: Fetch;
-	requests: RecordedRequest[];
+	requests: Array<RecordedRequest>;
 } {
-	const requests: RecordedRequest[] = [];
+	const requests: Array<RecordedRequest> = [];
 	const fetchImpl: Fetch = (url, init) => {
 		const recorded: RecordedRequest = {
 			url,
@@ -120,10 +121,10 @@ export async function setupServer(
 		metadata?: Record<string, unknown>;
 		routes?: Record<string, Handler>;
 		server?: Partial<AuthServerOptions>;
-		others?: AuthServerOptions[];
+		others?: Array<AuthServerOptions>;
 		allowCustomIssuers?: boolean;
 	} = {},
-): Promise<{ server: AuthServer; fetch: Fetch; requests: RecordedRequest[]; issuer: string }> {
+): Promise<{ server: AuthServer; fetch: Fetch; requests: Array<RecordedRequest>; issuer: string }> {
 	const issuer = options.server?.issuer ?? uniqueIssuer();
 	const fake = fakeFetch({
 		[wellKnown(issuer)]: () => json(metadataFor(issuer, options.metadata)),
@@ -139,7 +140,7 @@ export async function setupServer(
 
 export interface RawResponse {
 	status: number;
-	headers: Record<string, string | string[] | undefined>;
+	headers: Record<string, string | Array<string> | undefined>;
 	body: string;
 }
 
@@ -153,7 +154,7 @@ export function rawRequest(
 	return new Promise((resolve, reject) => {
 		const req = request(
 			{
-				host: url.hostname.replace(/^\[|\]$/g, ""),
+				host: url.hostname.replaceAll(/^\[|\]$/g, ""),
 				port: url.port,
 				method: options.method ?? "GET",
 				path,
@@ -187,9 +188,13 @@ export async function isClosed(redirectUri: string): Promise<boolean> {
 		try {
 			await rawRequest(redirectUri, "/");
 		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === "ECONNREFUSED") return true;
+			if ((error as NodeJS.ErrnoException).code === "ECONNREFUSED") {
+				return true;
+			}
 		}
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 20);
+		});
 	}
 	return false;
 }
@@ -198,7 +203,7 @@ export async function isClosed(redirectUri: string): Promise<boolean> {
 export async function configReason(promise: Promise<unknown>): Promise<string> {
 	const error = await promise.then(
 		() => undefined,
-		(caught: unknown) => caught,
+		(error_: unknown) => error_,
 	);
 	expect(error).toBeInstanceOf(OAuthConfigError);
 	return (error as OAuthConfigError).reason;
@@ -212,7 +217,9 @@ const ttyDescriptors = streams.map((stream) => Object.getOwnPropertyDescriptor(s
 export function terminal(options: { tty: boolean; ci?: boolean }): void {
 	vi.stubEnv("CI", options.ci ? "true" : undefined);
 	vi.stubEnv("DISPLAY", ":0");
-	for (const name of ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]) vi.stubEnv(name, undefined);
+	for (const name of ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]) {
+		vi.stubEnv(name, undefined);
+	}
 	for (const stream of streams) {
 		Object.defineProperty(stream, "isTTY", {
 			value: options.tty,
@@ -227,8 +234,11 @@ export function restoreTerminal(): void {
 	vi.unstubAllEnvs();
 	streams.forEach((stream, index) => {
 		const descriptor = ttyDescriptors[index];
-		if (descriptor) Object.defineProperty(stream, "isTTY", descriptor);
-		else delete (stream as { isTTY?: boolean }).isTTY;
+		if (descriptor) {
+			Object.defineProperty(stream, "isTTY", descriptor);
+		} else {
+			delete (stream as { isTTY?: boolean }).isTTY;
+		}
 	});
 }
 
@@ -283,10 +293,10 @@ export interface TokenWorld {
 	store: CredentialStore;
 	identity: CredentialIdentity;
 	fetch: Fetch;
-	requests: RecordedRequest[];
+	requests: Array<RecordedRequest>;
 	/** A token source of `identity` over `store` and the scripted server. */
 	source(overrides?: Partial<TokenSourceOptions>): TokenSource;
-	tokenRequests(): RecordedRequest[];
+	tokenRequests(): Array<RecordedRequest>;
 	/** `credentials.json`. */
 	file: string;
 	/** `credentials.json`, parsed. */
@@ -321,7 +331,7 @@ export function tokenWorld(
 	const config = defineServers({ servers: [{ issuer, clientId: "cli" }] });
 	const store = credentialStore({
 		app: temp.app,
-		lockTimeout: options.lockTimeout ?? 5_000,
+		lockTimeout: options.lockTimeout ?? 5000,
 		keyring: options.keyring,
 	});
 	const identity: CredentialIdentity = {
@@ -363,7 +373,7 @@ export interface FakeKeyring {
 	backend: KeyringBackend;
 	/** Stored values by `<service>\0<name>`. */
 	entries: Map<string, string>;
-	calls: { op: "get" | "set"; service: string; name: string }[];
+	calls: Array<{ op: "get" | "set"; service: string; name: string }>;
 	state: {
 		get: "value" | "error" | "hang";
 		readGate: Promise<void> | undefined;
@@ -381,7 +391,7 @@ export interface FakeKeyring {
  */
 export function fakeKeyring(kind: KeyringKind = "bun-secrets"): FakeKeyring {
 	const entries = new Map<string, string>();
-	const calls: { op: "get" | "set"; service: string; name: string }[] = [];
+	const calls: Array<{ op: "get" | "set"; service: string; name: string }> = [];
 	const state: FakeKeyring["state"] = {
 		get: "value",
 		readGate: undefined,
@@ -392,8 +402,12 @@ export function fakeKeyring(kind: KeyringKind = "bun-secrets"): FakeKeyring {
 		async get(service, name) {
 			calls.push({ op: "get", service, name });
 			await state.readGate;
-			if (state.get === "error") throw new Error("The keyring is locked");
-			if (state.get === "hang") return new Promise<never>(() => {});
+			if (state.get === "error") {
+				throw new Error("The keyring is locked");
+			}
+			if (state.get === "hang") {
+				return new Promise<never>(() => {});
+			}
 			return entries.get(`${service}\0${name}`);
 		},
 		async set(service, name, value) {
@@ -465,10 +479,14 @@ export async function settle<T>(promise: Promise<T>): Promise<unknown> {
 	void result.finally(() => {
 		state.done = true;
 	});
-	const deadline = Date.now() + 4_000;
+	const deadline = Date.now() + 4000;
 	while (!state.done && Date.now() < deadline) {
-		if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(1_000);
-		await new Promise((resolve) => setImmediate(resolve));
+		if (vi.isFakeTimers()) {
+			await vi.advanceTimersByTimeAsync(1000);
+		}
+		await new Promise((resolve) => {
+			setImmediate(resolve);
+		});
 	}
 	return result;
 }

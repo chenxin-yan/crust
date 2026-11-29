@@ -2,24 +2,23 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 
 import { bold, cyan, dim, green } from "@crustjs/style";
-import { isJsonObject, type JsonObject, type JsonValue } from "@crustjs/utils/json";
+import { isJsonObject } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
-import {
-	runProcess,
-	type RunProcessOptions,
-	type RunProcessResult,
-	which,
-} from "@crustjs/utils/process";
+import { runProcess, which } from "@crustjs/utils/process";
+import type { RunProcessOptions, RunProcessResult } from "@crustjs/utils/process";
 
 import { readCrustConfig } from "./build.ts";
-import { type LineIO, validatePackageIdentity } from "./distribute.ts";
-import { BUN_TARGETS, NODE_TARGETS, resolveTargets, type TargetTable } from "./targets.ts";
+import { validatePackageIdentity } from "./distribute.ts";
+import type { LineIO } from "./distribute.ts";
+import { BUN_TARGETS, NODE_TARGETS, resolveTargets } from "./targets.ts";
+import type { TargetTable } from "./targets.ts";
 
 /** Only the persisted fields publishing consumes; build reports remain informational. */
 type PublishManifest = {
 	version: string;
 	runtime: "bun" | "node";
-	root: { name: string; dir: string; bins: string[] };
+	root: { name: string; dir: string; bins: Array<string> };
 	packages: Array<{
 		/** Platform alias, such as `linux-x64`. */
 		target: string;
@@ -30,7 +29,7 @@ type PublishManifest = {
 		libc?: string;
 		bins: Record<string, string>;
 	}>;
-	publishOrder: string[];
+	publishOrder: Array<string>;
 };
 
 function isRecord(value: JsonValue | undefined): value is JsonObject {
@@ -41,7 +40,7 @@ function isNonemptyString(value: JsonValue | undefined): value is string {
 	return typeof value === "string" && value.trim() !== "";
 }
 
-function isNonemptyStringArray(value: JsonValue | undefined): value is string[] {
+function isNonemptyStringArray(value: JsonValue | undefined): value is Array<string> {
 	return Array.isArray(value) && value.every(isNonemptyString);
 }
 
@@ -97,9 +96,9 @@ type PublishPackageJson = {
 	name: string;
 	version: string;
 	bin?: Record<string, string>;
-	os?: string[];
-	cpu?: string[];
-	libc?: string[];
+	os?: Array<string>;
+	cpu?: Array<string>;
+	libc?: Array<string>;
 	optionalDependencies?: Record<string, string>;
 	publishConfig?: JsonObject;
 };
@@ -113,7 +112,7 @@ type StagedPackage = {
 
 type RunNpm = (
 	dir: string,
-	args: string[],
+	args: Array<string>,
 	options?: Pick<RunProcessOptions, "stdio">,
 ) => Promise<RunProcessResult>;
 
@@ -128,9 +127,9 @@ type PublishOptions = {
 
 /** A JSON file `crust build` staged; corrupt contents mean the stage must be rebuilt. */
 function readStagedJson(path: string): JsonValue {
-	const text = readFileSync(path, "utf-8");
+	const text = readFileSync(path, "utf8");
 	try {
-		return JSON.parse(text);
+		return JSON.parse(text) as JsonValue;
 	} catch (error) {
 		throw new Error(
 			`Invalid JSON in ${path}: ${error instanceof Error ? error.message : String(error)}\n  Run \`crust build\` again.`,
@@ -163,7 +162,7 @@ export function assertStageMatchesProject(projectDir: string, manifest: PublishM
 	const packageJsonPath = join(projectDir, "package.json");
 	let project: JsonValue;
 	try {
-		project = JSON.parse(readFileSync(packageJsonPath, "utf-8"));
+		project = JSON.parse(readFileSync(packageJsonPath, "utf8")) as JsonValue;
 	} catch (error) {
 		throw new Error(
 			`Could not read ${packageJsonPath} to check the staged packages against it: ${error instanceof Error ? error.message : String(error)}`,
@@ -177,7 +176,9 @@ export function assertStageMatchesProject(projectDir: string, manifest: PublishM
 			`Stage is stale: .crust/ holds ${manifest.root.name}@${manifest.version}, but package.json is ${String(name)}@${String(version)}.\n  Run \`crust build\` before \`crust publish\`.`,
 		);
 	}
-	if (manifest.packages.length === 0 || !isRecord(project)) return;
+	if (manifest.packages.length === 0 || !isRecord(project)) {
+		return;
+	}
 	const table: TargetTable<string> = manifest.runtime === "node" ? NODE_TARGETS : BUN_TARGETS;
 	const configured = readCrustConfig(project).targets;
 	if (!configured) {
@@ -234,7 +235,7 @@ function readStagedPackageJson(stageDir: string, dir: string): PublishPackageJso
 	return value;
 }
 
-function assertUniqueDirs(dirs: string[]): void {
+function assertUniqueDirs(dirs: Array<string>): void {
 	const seen = new Set<string>();
 
 	for (const dir of dirs) {
@@ -248,7 +249,7 @@ function assertUniqueDirs(dirs: string[]): void {
 export function validatePublishManifest(
 	stageDir: string,
 	manifest: PublishManifest,
-): StagedPackage[] {
+): Array<StagedPackage> {
 	assertPublishManifest(manifest);
 	// Resolve the explicitly selected root once; descendant links may not escape it.
 	stageDir = realpathSync(stageDir);
@@ -388,7 +389,7 @@ export function validatePublishManifest(
 export function buildPublishCommand(args: {
 	tag?: string | undefined;
 	registry?: string | undefined;
-}): string[] {
+}): Array<string> {
 	const command = ["npm", "publish"];
 
 	if (args.tag) {
@@ -411,8 +412,12 @@ function defaultRunNpm(): RunNpm {
 }
 
 function printProcessOutput({ stdout, stderr }: RunProcessResult, io: LineIO): void {
-	if (stdout) io.stdout(stdout.replace(/\r?\n$/, ""));
-	if (stderr) io.stderr(stderr.replace(/\r?\n$/, ""));
+	if (stdout) {
+		io.stdout(stdout.replace(/\r?\n$/, ""));
+	}
+	if (stderr) {
+		io.stderr(stderr.replace(/\r?\n$/, ""));
+	}
 }
 
 // `npm view` reads only flat CLI/npmrc options, while `npm publish` (npm 11)
@@ -426,17 +431,19 @@ function printProcessOutput({ stdout, stderr }: RunProcessResult, io: LineIO): v
 function viewRegistryArgs(
 	publishConfig: JsonObject | undefined,
 	cliRegistry: string | undefined,
-): string[] {
+): Array<string> {
 	const args = Object.entries(publishConfig ?? {}).flatMap(([key, value]) =>
 		isRegistryKey(key) && !(key === "registry" && cliRegistry) ? [`--${key}=${String(value)}`] : [],
 	);
-	if (cliRegistry) args.push("--registry", cliRegistry);
+	if (cliRegistry) {
+		args.push("--registry", cliRegistry);
+	}
 	return args;
 }
 
 function parseJson(text: string): JsonValue | undefined {
 	try {
-		return JSON.parse(text.trim());
+		return JSON.parse(text.trim()) as JsonValue;
 	} catch {
 		return undefined;
 	}
@@ -466,7 +473,7 @@ function isVersionPublished(result: RunProcessResult, spec: string, version: str
 	);
 }
 
-function listDirs(dirs: string[]): string {
+function listDirs(dirs: Array<string>): string {
 	return dirs.length > 0 ? dirs.join(", ") : "none";
 }
 
@@ -502,8 +509,8 @@ export async function publishStagedPackages(
 	const version = manifest.version;
 
 	io.stdout(`\n${dim(`Checking ${version} on the registry:`)}`);
-	const missing: StagedPackage[] = [];
-	const skipped: string[] = [];
+	const missing: Array<StagedPackage> = [];
+	const skipped: Array<string> = [];
 	for (const pkg of staged) {
 		const spec = `${pkg.packageJson.name}@${version}`;
 		const args = ["view", spec, "version", "--json"];
@@ -540,7 +547,7 @@ export async function publishStagedPackages(
 		return;
 	}
 
-	const published: string[] = [];
+	const published: Array<string> = [];
 	for (const [index, pkg] of missing.entries()) {
 		io.stdout(`\nPublishing ${bold(pkg.dir)} from ${dim(pkg.path)}...`);
 		const failure = (reason: string, cause?: unknown): Error => {

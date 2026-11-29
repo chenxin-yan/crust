@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { commandSearchItem, createSearchIndex, type SearchItem } from "./search.ts";
+import { commandSearchItem, createSearchIndex } from "./search.ts";
+import type { SearchItem } from "./search.ts";
 
 /** A search over `items` that returns the labels of the matches. */
 function searchOf(items: Readonly<Record<string, Partial<SearchItem>>>) {
@@ -111,7 +112,7 @@ describe("createSearchIndex", () => {
 				" ",
 			);
 		let seed = 1;
-		const word = () => vocabulary[(seed = (seed * 48271) % 2147483647) % vocabulary.length]!;
+		const word = () => vocabulary[(seed = (seed * 48_271) % 2_147_483_647) % vocabulary.length]!;
 		const text = (count: number) => Array.from({ length: count }, word).join(" ");
 		const items = Array.from({ length: 300 }, (_, at) => ({
 			names: [text(1 + (at % 4))],

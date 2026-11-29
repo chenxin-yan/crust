@@ -1,6 +1,6 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { RootProvider } from "fumadocs-ui/provider/tanstack";
-import type * as React from "react";
+import type { ReactNode } from "react";
 
 import { buildSiteJsonLd, siteConfig } from "@/lib/seo";
 
@@ -12,7 +12,7 @@ export const Route = createRootRoute({
 	head: () => ({
 		meta: [
 			{
-				charSet: "utf-8",
+				charSet: "utf8",
 			},
 			{
 				name: "viewport",
@@ -51,7 +51,7 @@ function RootComponent() {
 	);
 }
 
-function RootDocument({ children }: { children: React.ReactNode }) {
+function RootDocument({ children }: { children: ReactNode }) {
 	return (
 		<html lang="en" suppressHydrationWarning>
 			<head>

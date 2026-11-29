@@ -1,8 +1,8 @@
 import type { AnsiPair } from "./ansi-codes.ts";
 import { applyStyle } from "./style-engine.ts";
 
-const OSC = "\x1b]";
-const ST = "\x1b\\";
+const OSC = "\u001b]";
+const ST = "\u001b\\";
 const HYPERLINK_CLOSE = `${OSC}8;;${ST}`;
 export interface HyperlinkOptions {
 	/**
@@ -26,7 +26,7 @@ function serializeParams(options?: HyperlinkOptions): string {
 		return "";
 	}
 
-	assertMatches(id, "hyperlink id", /^[\x20-\x7e]*$/);
+	assertMatches(id, "hyperlink id", /^[\u0020-\u007e]*$/);
 	if (id.includes(":") || id.includes(";")) {
 		throw new TypeError('Invalid hyperlink id: ":" and ";" are reserved by the OSC 8 format.');
 	}
@@ -53,7 +53,7 @@ function serializeParams(options?: HyperlinkOptions): string {
  * @internal
  */
 export function linkCode(url: string, options?: HyperlinkOptions): AnsiPair {
-	assertMatches(url, "hyperlink URL", /^[\x21-\x7e]*$/, " without spaces");
+	assertMatches(url, "hyperlink URL", /^[\u0021-\u007e]*$/, " without spaces");
 	const params = serializeParams(options);
 	return {
 		open: `${OSC}8;${params};${url}${ST}`,

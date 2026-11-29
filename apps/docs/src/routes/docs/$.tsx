@@ -2,6 +2,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { useFumadocsLoader } from "fumadocs-core/source/client";
 import browserCollections from "fumadocs-mdx:collections/browser";
+// oxlint-disable-next-line import/no-namespace -- every export is an MDX component, spread into the component map.
 import * as Twoslash from "fumadocs-twoslash/ui";
 import { TypeTable } from "fumadocs-ui/components/type-table";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
@@ -30,7 +31,9 @@ export const Route = createFileRoute("/docs/$")({
 		return data;
 	},
 	head: ({ loaderData }) => {
-		if (!loaderData) return {};
+		if (!loaderData) {
+			return {};
+		}
 		const { meta: pageMeta, links: pageLinks } = buildPageMeta({
 			title: loaderData.meta.title,
 			description: loaderData.meta.description,
@@ -46,10 +49,13 @@ export const Route = createFileRoute("/docs/$")({
 const serverLoader = createServerFn({
 	method: "GET",
 })
-	.validator((slugs: string[]) => slugs)
+	.validator((slugs: Array<string>) => slugs)
 	.handler(async ({ data: slugs }) => {
 		const page = source.getPage(slugs);
-		if (!page) throw notFound();
+		if (!page) {
+			// oxlint-disable-next-line typescript/only-throw-error -- TanStack Router signals not-found by throwing a plain object.
+			throw notFound();
+		}
 
 		return {
 			url: page.url,

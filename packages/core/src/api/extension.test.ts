@@ -2,14 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { lineSink, unwrap } from "../../tests/helpers.ts";
-import {
-	Crust,
-	CrustError,
-	defineCommand,
-	defineContext,
-	defineExtension,
-	type Extension,
-} from "../index.ts";
+import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "../index.ts";
+import type { Extension } from "../index.ts";
 import { definingOf } from "./context.ts";
 
 describe("defineExtension", () => {
@@ -35,7 +29,7 @@ describe("defineExtension", () => {
 	});
 
 	it("rejects blank and untrimmed dynamic ids", () => {
-		for (const id of ["", " ", " acme:docs", "acme:docs\n"] as string[]) {
+		for (const id of ["", " ", " acme:docs", "acme:docs\n"] as Array<string>) {
 			expect(() => defineExtension(id), JSON.stringify(id)).toThrow(
 				expect.objectContaining({
 					code: "DEFINITION",
@@ -65,7 +59,9 @@ describe("defineExtension", () => {
 		const flagged = used.flags({ trace: { type: "boolean" } });
 		expect(used).not.toBe(empty);
 		expect(flagged).not.toBe(used);
-		for (const handle of [empty, used, flagged]) expect(Object.isFrozen(handle)).toBe(true);
+		for (const handle of [empty, used, flagged]) {
+			expect(Object.isFrozen(handle)).toBe(true);
+		}
 		expect(definingOf(empty).use).toEqual([]);
 		expect(definingOf(empty).flags).toEqual({});
 		expect(definingOf(used).use).toEqual([logger]);
@@ -95,7 +91,7 @@ describe("defineExtension", () => {
 	});
 
 	it("replaces repeated lifecycle setters", async () => {
-		const seen: string[] = [];
+		const seen: Array<string> = [];
 		const extension = defineExtension(HELP)
 			.preRun(() => void seen.push("first pre"))
 			.postRun(() => void seen.push("first post"))
@@ -111,7 +107,7 @@ describe("defineExtension", () => {
 	});
 
 	it("runs noAction after validation in place of a missing action, skipping preRun, unless a handler fires", async () => {
-		const seen: string[] = [];
+		const seen: Array<string> = [];
 		const first = defineExtension("first")
 			.setup(() => void seen.push("first setup"))
 			.preRun(() => void seen.push("first pre"));
@@ -236,7 +232,7 @@ describe("defineExtension", () => {
 		const logger = defineContext("logger").setup(() => ({ info: () => {} }));
 		const provided = logger();
 		const command = defineCommand("docs", (cmd) => cmd.action(() => "docs"));
-		const seen: string[] = [];
+		const seen: Array<string> = [];
 		const logging = defineExtension(HELP)
 			.use(logger)
 			.provide(provided)
@@ -266,7 +262,7 @@ describe("defineExtension", () => {
 					expect(ctx.rootCommand.meta.sections[0]?.only).toEqual([HELP]);
 				}),
 		);
-		const output: string[] = [];
+		const output: Array<string> = [];
 		const instance = emit("release");
 		expect(emit.id).toBe(HELP);
 		expect(instance.id).toBe(HELP);
@@ -289,7 +285,7 @@ describe("Extension Context declarations", () => {
 
 	it("uses declare consumption only; hooks read Contexts the application provides", async () => {
 		const logger = defineContext("logger").setup(() => "app logger");
-		const seen: string[] = [];
+		const seen: Array<string> = [];
 		const consumer = defineExtension(ID)
 			.use(logger)
 			.preRun(async ({ ctx }) => void seen.push(await ctx.logger));
@@ -311,7 +307,7 @@ describe("Extension Context declarations", () => {
 		const db = defineContext("db")
 			.use(config)
 			.setup(async ({ ctx }) => (await ctx.config).length);
-		let keys: string[] = [];
+		let keys: Array<string> = [];
 		let value = 0;
 		const reader = defineExtension(ID)
 			.use(db)
@@ -333,7 +329,7 @@ describe("Extension Context declarations", () => {
 
 	it("provided Contexts are not exposed to the Extension's own hooks without use", async () => {
 		const metrics = defineContext("metrics").setup(() => "metrics");
-		let keys: string[] = [];
+		let keys: Array<string> = [];
 		const provider = defineExtension(ID)
 			.provide(metrics())
 			.preRun(({ ctx }) => {
@@ -341,7 +337,7 @@ describe("Extension Context declarations", () => {
 				// @ts-expect-error Provided Contexts are not consumed by the Extension's hooks.
 				void ctx.metrics;
 			});
-		const seen: string[] = [];
+		const seen: Array<string> = [];
 		await unwrap(
 			new Crust("app")
 				.extend(provider)
@@ -354,7 +350,7 @@ describe("Extension Context declarations", () => {
 
 	it("providers stay application-wide regardless of chain order", async () => {
 		const metrics = defineContext("metrics").setup(() => "metrics");
-		const seen: string[] = [];
+		const seen: Array<string> = [];
 		const child = defineCommand("child", (cmd) =>
 			cmd.use(metrics).action(async ({ ctx }) => void seen.push(await ctx.metrics)),
 		);

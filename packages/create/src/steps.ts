@@ -5,7 +5,8 @@ import { resolve as resolvePath } from "node:path";
 import { runProcess, which } from "@crustjs/utils/process";
 import { getTerminalSignal, writeProcessOutput } from "@crustjs/utils/terminal";
 
-import { detectPackageManager, type PackageManager } from "./detect.ts";
+import { detectPackageManager } from "./detect.ts";
+import type { PackageManager } from "./detect.ts";
 import type { PostScaffoldStep, RunStepsOptions } from "./types.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -44,7 +45,7 @@ import type { PostScaffoldStep, RunStepsOptions } from "./types.ts";
  * ```
  */
 export async function runSteps(
-	steps: readonly PostScaffoldStep[],
+	steps: ReadonlyArray<PostScaffoldStep>,
 	cwd: string,
 	options: RunStepsOptions = {},
 ): Promise<void> {
@@ -140,10 +141,13 @@ async function runOpenEditor(cwd: string, stderr: (text: string) => void): Promi
 		proc.unref();
 		// GUI editors outlive us: a 500 ms race only catches an immediate failed exit.
 		const raceResult = await Promise.race([
-			once(proc, "close").then(([code]) => ({ kind: "exited" as const, code })),
-			new Promise<{ kind: "timeout" }>((resolve) =>
-				setTimeout(() => resolve({ kind: "timeout" }), 500),
-			),
+			(once(proc, "close") as Promise<[code: number | null]>).then(([code]) => ({
+				kind: "exited" as const,
+				code,
+			})),
+			new Promise<{ kind: "timeout" }>((resolve) => {
+				setTimeout(() => resolve({ kind: "timeout" }), 500);
+			}),
 		]);
 
 		// If it exited immediately with a non-zero code, the editor likely wasn't found
@@ -153,7 +157,9 @@ async function runOpenEditor(cwd: string, stderr: (text: string) => void): Promi
 	} catch {
 		warning = `Warning: could not open editor "${editor}"`;
 	}
-	if (warning !== undefined) stderr(warning);
+	if (warning !== undefined) {
+		stderr(warning);
+	}
 }
 
 /** Run an arbitrary command string through the platform shell. */
@@ -188,8 +194,8 @@ async function fallbackGitIdentityArgs(
 	cwd: string,
 	git: string,
 	signal: AbortSignal | undefined,
-): Promise<string[]> {
-	const args: string[] = [];
+): Promise<Array<string>> {
+	const args: Array<string> = [];
 	if (!(await hasGitConfig(git, "user.name", cwd, signal))) {
 		args.push("-c", "user.name=Crust");
 	}
@@ -220,7 +226,7 @@ async function hasGitConfig(
  */
 async function spawnChecked(
 	command: string,
-	args: readonly string[],
+	args: ReadonlyArray<string>,
 	cwd: string,
 	label: string,
 	signal: AbortSignal | undefined,

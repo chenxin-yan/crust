@@ -1,4 +1,5 @@
-import { isJsonObject, type JsonValue, parseJsonValue } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
+import type { JsonValue } from "@crustjs/utils/json";
 
 import { CrustError } from "../errors.ts";
 import { coerceUrl } from "../parsing/coercers.ts";
@@ -13,10 +14,10 @@ type JsonSchemaTypeName = "string" | "number" | "integer" | "boolean" | "array" 
  * definitions may carry any further keywords their JSON Schema declares.
  */
 export interface CommandInputPropertySchema {
-	readonly type?: JsonSchemaTypeName | readonly JsonSchemaTypeName[];
+	readonly type?: JsonSchemaTypeName | ReadonlyArray<JsonSchemaTypeName>;
 	readonly description?: string;
 	readonly format?: string;
-	readonly enum?: readonly JsonValue[];
+	readonly enum?: ReadonlyArray<JsonValue>;
 	readonly items?: CommandInputPropertySchema;
 	readonly default?: unknown;
 	readonly [keyword: string]: unknown;
@@ -26,11 +27,13 @@ export interface CommandInputPropertySchema {
 export interface CommandInputSchema {
 	readonly type: "object";
 	readonly properties: Readonly<Record<string, CommandInputPropertySchema>>;
-	readonly required?: readonly string[];
+	readonly required?: ReadonlyArray<string>;
 }
 
 function valueSchema(def: ArgSnapshot | FlagSnapshot): CommandInputPropertySchema {
-	if (def.choices) return { type: "string", enum: [...def.choices] };
+	if (def.choices) {
+		return { type: "string", enum: [...def.choices] };
+	}
 	switch (def.type) {
 		case "json":
 			return {};
@@ -51,9 +54,9 @@ function valueSchema(def: ArgSnapshot | FlagSnapshot): CommandInputPropertySchem
 			return exclusiveSchema(def.flags ?? {});
 		case "string":
 		case "path":
-		// Only schema-backed args omit `type`; custom `parse` and schemas without a
-		// usable `inputSchema` map by their token type.
 		case undefined:
+			// Only schema-backed args omit `type`; custom `parse` and schemas without a
+			// usable `inputSchema` map by their token type.
 			return { type: "string" };
 	}
 }
@@ -97,13 +100,21 @@ const DATA_KEYWORDS = new Set(["const", "enum", "default", "examples"]);
 
 /** `$ref`, `$defs`, `$id`, … resolve against the schema's own root, which nesting would move. */
 function hasRootKeyword(schema: unknown): boolean {
-	if (typeof schema !== "object" || schema === null) return false;
-	if (Array.isArray(schema)) return schema.some(hasRootKeyword);
+	if (typeof schema !== "object" || schema === null) {
+		return false;
+	}
+	if (Array.isArray(schema)) {
+		return schema.some(hasRootKeyword);
+	}
 	return Object.entries(schema).some(([key, entry]) => {
-		if (key.startsWith("$")) return key !== "$comment";
-		if (DATA_KEYWORDS.has(key)) return false;
+		if (key.startsWith("$")) {
+			return key !== "$comment";
+		}
+		if (DATA_KEYWORDS.has(key)) {
+			return false;
+		}
 		if (NAMED_SCHEMA_KEYWORDS.has(key) && typeof entry === "object" && entry !== null) {
-			return Object.values(entry).some(hasRootKeyword);
+			return Object.values(entry as object).some(hasRootKeyword);
 		}
 		return hasRootKeyword(entry);
 	});
@@ -119,15 +130,25 @@ function schemaPropertySchema(
 	def: ArgSnapshot | FlagSnapshot,
 	list: boolean,
 ): CommandInputPropertySchema | undefined {
-	if (def.inputSchema === undefined) return undefined;
+	if (def.inputSchema === undefined) {
+		return undefined;
+	}
 	const { $schema: _dialect, ...schema } = def.inputSchema;
-	if (def.type === "json") return hasRootKeyword(schema) ? undefined : schema;
+	if (def.type === "json") {
+		return hasRootKeyword(schema) ? undefined : schema;
+	}
 	const token = def.type === "boolean" ? "boolean" : "string";
 	const value = list ? schema.items : schema;
 	// `prefixItems` constrains leading elements that `items` does not cover.
-	if (list && (schema.type !== "array" || "prefixItems" in schema)) return undefined;
-	if (typeof value !== "object" || value === null || !("type" in value)) return undefined;
-	if (value.type !== token || hasRootKeyword(schema)) return undefined;
+	if (list && (schema.type !== "array" || "prefixItems" in schema)) {
+		return undefined;
+	}
+	if (typeof value !== "object" || value === null || !("type" in value)) {
+		return undefined;
+	}
+	if (value.type !== token || hasRootKeyword(schema)) {
+		return undefined;
+	}
 	return schema;
 }
 
@@ -144,7 +165,7 @@ function propertySchema(
 	if (def.default !== undefined) {
 		try {
 			defaultValue = JSON.parse(
-				JSON.stringify(def.default, (_key, entry) => {
+				JSON.stringify(def.default, (_key, entry: unknown) => {
 					// JSON would publish a non-finite number as `null`, misstating the default.
 					if (entry === Infinity || entry === -Infinity || Number.isNaN(entry)) {
 						throw new TypeError("Non-finite number");
@@ -173,11 +194,11 @@ function propertySchema(
 }
 
 /** Extension flags (`--help`, `--json`, `--input`, …) configure the invocation, not the command. */
-function commandInputFlags(command: CommandSnapshot): [string, FlagSnapshot][] {
+function commandInputFlags(command: CommandSnapshot): Array<[string, FlagSnapshot]> {
 	return Object.entries(command.flags).filter(([, flag]) => flag.extension === undefined);
 }
 
-function formatPath(path: readonly string[]): string {
+function formatPath(path: ReadonlyArray<string>): string {
 	return path.length === 0 ? "<root>" : path.join(" ");
 }
 
@@ -203,12 +224,12 @@ function formatPath(path: readonly string[]): string {
  */
 export function commandInputSchema(
 	command: CommandSnapshot,
-	path: readonly string[],
+	path: ReadonlyArray<string>,
 ): CommandInputSchema {
 	// Null prototype: core allows definitions named `constructor` or `__proto__`,
 	// which `in` and plain assignment would confuse with Object.prototype.
-	const properties: Record<string, CommandInputPropertySchema> = Object.create(null);
-	const required: string[] = [];
+	const properties = Object.create(null) as Record<string, CommandInputPropertySchema>;
+	const required: Array<string> = [];
 	const claim = (
 		name: string,
 		def: ArgSnapshot | FlagSnapshot,
@@ -221,11 +242,17 @@ export function commandInputSchema(
 				`Command "${formatPath(path)}" declares "${name}" more than once across args and flags; command input is one flat object`,
 			);
 		}
-		if (!listed) return;
+		if (!listed) {
+			return;
+		}
 		properties[name] = propertySchema(def, list, flag);
-		if (def.required === true && !(flag && hasEnv(flag))) required.push(name);
+		if (def.required === true && !(flag && hasEnv(flag))) {
+			required.push(name);
+		}
 	};
-	for (const arg of command.args) claim(arg.name, arg, arg.variadic !== undefined, true);
+	for (const arg of command.args) {
+		claim(arg.name, arg, arg.variadic !== undefined, true);
+	}
 	for (const [name, flag] of commandInputFlags(command)) {
 		// A hidden flag is still input, so it collides with an argument; it is only left unpublished,
 		// as is a group with no listed member (`oneOf: []` is not a valid schema).
@@ -243,9 +270,9 @@ export function commandInputSchema(
 /** How a command's flat JSON input splits back into `run()` input. */
 export interface CommandInputFields {
 	/** Arg and flag names declared as `type: "url"`; their strings become `URL`s before `run()`. */
-	readonly urlFields: readonly string[];
+	readonly urlFields: ReadonlyArray<string>;
 	/** Arg names; every other input property is a flag. */
-	readonly argNames: readonly string[];
+	readonly argNames: ReadonlyArray<string>;
 }
 
 /** Not "Unknown flag": help lists the flag and argv takes it. */
@@ -279,10 +306,16 @@ function groupInput(
 	members: Readonly<Record<string, FlagSnapshot>>,
 	given: JsonValue,
 ): RunInputValue {
-	if (!isJsonObject(given)) return given;
+	if (!isJsonObject(given)) {
+		return given;
+	}
 	const { flag, value } = given;
-	if (typeof flag !== "string" || typeof value !== "string") return given;
-	if (!Object.hasOwn(members, flag) || members[flag]!.type !== "url") return given;
+	if (typeof flag !== "string" || typeof value !== "string") {
+		return given;
+	}
+	if (!Object.hasOwn(members, flag) || members[flag]!.type !== "url") {
+		return given;
+	}
 	return { ...given, flag, value: coerceUrl(value, `--${flag}`) };
 }
 
@@ -302,11 +335,13 @@ export function parseCommandInput(
 	values: Readonly<Record<string, unknown>>,
 ): RunInputPayload {
 	// Null prototypes so a `__proto__` definition binds as an own property.
-	const args: Record<string, RunInputValue> = Object.create(null);
-	const flags: Record<string, RunInputValue> = Object.create(null);
+	const args = Object.create(null) as Record<string, RunInputValue>;
+	const flags = Object.create(null) as Record<string, RunInputValue>;
 	const { argNames, urlFields } = commandInputFields(command);
 	for (const [name, value] of Object.entries(values)) {
-		if (value === undefined) continue;
+		if (value === undefined) {
+			continue;
+		}
 		const isArg = argNames.includes(name);
 		// Args win over a same-named Extension flag, matching commandInputSchema.
 		if (

@@ -5,7 +5,8 @@ import { pageSchema } from "fumadocs-core/source/schema";
 
 import changesetConfig from "../../.changeset/config.json" with { type: "json" };
 import modulesMeta from "./content/docs/modules/meta.json" with { type: "json" };
-import { isPackageSlug, type PackageManifest, PACKAGES } from "./src/lib/packages.ts";
+import { isPackageSlug, PACKAGES } from "./src/lib/packages.ts";
+import type { PackageManifest } from "./src/lib/packages.ts";
 
 // Build-time only: kept out of src/lib/packages.ts so the client bundle does not ship it.
 export const PACKAGE_GROUPS = ["spine", "add-on", "standalone"] as const;
@@ -19,7 +20,9 @@ function packageGroup({
 	peerDependencies,
 	peerDependenciesMeta,
 }: PackageManifest): PackageGroup {
-	if (changesetConfig.fixed.some((group) => group.includes(name))) return "spine";
+	if (changesetConfig.fixed.some((group) => group.includes(name))) {
+		return "spine";
+	}
 	if (
 		peerDependencies?.["@crustjs/core"] !== undefined &&
 		peerDependenciesMeta?.["@crustjs/core"]?.optional !== true
@@ -46,7 +49,9 @@ export function packagePageSchema({ path }: { path: string }) {
 	const description =
 		slug !== undefined && isPackageSlug(slug) ? PACKAGES[slug].description : undefined;
 	return pageSchema.transform((frontmatter, ctx) => {
-		if (description === undefined) return frontmatter;
+		if (description === undefined) {
+			return frontmatter;
+		}
 		if (frontmatter.description !== undefined) {
 			ctx.addIssue({
 				code: "custom",
@@ -62,26 +67,28 @@ export function packagePageSchema({ path }: { path: string }) {
 export interface MdastNode {
 	type: string;
 	name?: string | null;
-	attributes?: { type: string; name?: string; value?: string | { type: string } | null }[];
+	attributes?: Array<{ type: string; name?: string; value?: string | { type: string } | null }>;
 	position?: { start: { line: number; column: number } };
-	children?: MdastNode[];
+	children?: Array<MdastNode>;
 	value?: string;
 	url?: string;
-	align?: null[];
-	data?: { structuredData?: { contents: StructuredDataContent[] } };
+	align?: Array<null>;
+	data?: { structuredData?: { contents: Array<StructuredDataContent> } };
 }
 
 type SourceFile = Parameters<typeof replaceSource>[0];
 type SourceNode = Parameters<typeof replaceSource>[1];
 
-const tableCell = (...children: MdastNode[]): MdastNode => ({ type: "tableCell", children });
+const tableCell = (...children: Array<MdastNode>): MdastNode => ({ type: "tableCell", children });
 const tableText = (value: string): MdastNode => ({ type: "text", value });
 
 /** Expands top-level `<PackageTable group="..." />` into a Markdown table, so search and llms.txt see the rows too. */
 export function remarkPackageTable() {
 	return (tree: MdastNode, file: { path: string }) => {
 		tree.children = tree.children?.map((node) => {
-			if (node.type !== "mdxJsxFlowElement" || node.name !== "PackageTable") return node;
+			if (node.type !== "mdxJsxFlowElement" || node.name !== "PackageTable") {
+				return node;
+			}
 			const location = node.position
 				? `${file.path}:${node.position.start.line}:${node.position.start.column}`
 				: file.path;

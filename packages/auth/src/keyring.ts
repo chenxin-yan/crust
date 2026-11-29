@@ -41,6 +41,7 @@ async function load(): Promise<KeyringBackend | undefined> {
 			set: (service, name, value) => secrets.set({ service, name, value, persist: "local" }),
 		};
 	}
+	// oxlint-disable-next-line typescript/consistent-type-imports -- the optional module's whole type; a namespace import is banned.
 	let napi: typeof import("@napi-rs/keyring");
 	try {
 		napi = await import("@napi-rs/keyring");
@@ -61,7 +62,9 @@ async function load(): Promise<KeyringBackend | undefined> {
 				.finally(() => {
 					probing = undefined;
 				});
-			if ((await probing) === false) throw new Error("The D-Bus session bus does not answer");
+			if ((await probing) === false) {
+				throw new Error("The D-Bus session bus does not answer");
+			}
 			busAnswered = true;
 		}
 		// Linux's default falls back to the in-memory keyutils store, which loses the key at reboot.
@@ -82,13 +85,19 @@ async function load(): Promise<KeyringBackend | undefined> {
  */
 export async function sessionBusAddress(): Promise<string | undefined> {
 	const variable = process.env.DBUS_SESSION_BUS_ADDRESS;
-	if (variable) return variable;
+	if (variable) {
+		return variable;
+	}
 	const runtimeDir = process.env.XDG_RUNTIME_DIR;
-	if (runtimeDir === undefined) return undefined;
+	if (runtimeDir === undefined) {
+		return undefined;
+	}
 	const path = `${runtimeDir}/bus`;
 	try {
 		const found = await lstat(path);
-		if (!found.isSocket() || found.uid !== process.getuid?.()) return undefined;
+		if (!found.isSocket() || found.uid !== process.getuid?.()) {
+			return undefined;
+		}
 	} catch {
 		return undefined;
 	}
@@ -98,7 +107,9 @@ export async function sessionBusAddress(): Promise<string | undefined> {
 
 /** The socket of one `unix:path=` or `unix:abstract=` D-Bus address. */
 function busSocket(address: string): string | undefined {
-	if (!address.startsWith("unix:")) return undefined;
+	if (!address.startsWith("unix:")) {
+		return undefined;
+	}
 	const fields = new Map(
 		address
 			.slice("unix:".length)
@@ -109,8 +120,12 @@ function busSocket(address: string): string | undefined {
 	const abstract = fields.get("abstract");
 	try {
 		// D-Bus escapes address bytes as `%xx`.
-		if (path !== undefined) return decodeURIComponent(path);
-		if (abstract !== undefined) return `\0${decodeURIComponent(abstract)}`;
+		if (path !== undefined) {
+			return decodeURIComponent(path);
+		}
+		if (abstract !== undefined) {
+			return `\0${decodeURIComponent(abstract)}`;
+		}
 	} catch {
 		return undefined;
 	}
@@ -128,13 +143,19 @@ export async function busAnswers(address: string | undefined): Promise<boolean |
 		.split(";")
 		.filter(Boolean)
 		.map((one) => busSocket(one));
-	if (sockets.length === 0 || sockets.includes(undefined)) return undefined;
+	if (sockets.length === 0 || sockets.includes(undefined)) {
+		return undefined;
+	}
 	// One deadline for the whole list.
 	const deadline = performance.now() + keyrings.deadlineMs;
-	for (const path of sockets as string[]) {
+	for (const path of sockets as Array<string>) {
 		const remaining = deadline - performance.now();
-		if (remaining <= 0) return false;
-		if (await socketAnswers(path, remaining)) return true;
+		if (remaining <= 0) {
+			return false;
+		}
+		if (await socketAnswers(path, remaining)) {
+			return true;
+		}
 	}
 	return false;
 }
@@ -145,9 +166,11 @@ export async function busAnswers(address: string | undefined): Promise<boolean |
  * connection must send it after authenticating; a bus that answers it is up.
  */
 function helloCall(): Buffer {
-	const bytes: number[] = [];
+	const bytes: Array<number> = [];
 	const align = (size: number) => {
-		while (bytes.length % size !== 0) bytes.push(0);
+		while (bytes.length % size !== 0) {
+			bytes.push(0);
+		}
 	};
 	const uint32 = (value: number) => {
 		align(4);
@@ -200,14 +223,20 @@ function socketAnswers(path: string, timeoutMs: number): Promise<boolean> {
 			received = Buffer.concat([received, chunk]);
 			if (!authenticated) {
 				const end = received.indexOf("\r\n");
-				if (end === -1) return;
-				if (!received.subarray(0, end).toString("latin1").startsWith("OK ")) return done(false);
+				if (end === -1) {
+					return;
+				}
+				if (!received.subarray(0, end).toString("latin1").startsWith("OK ")) {
+					return done(false);
+				}
 				authenticated = true;
 				received = received.subarray(end + 2);
 				socket.write(Buffer.concat([Buffer.from("BEGIN\r\n"), helloCall()]));
 			}
 			// The first message's type: 2 METHOD_RETURN, 3 ERROR.
-			if (received.length >= 2) done(received[1] === 2 || received[1] === 3);
+			if (received.length >= 2) {
+				done(received[1] === 2 || received[1] === 3);
+			}
 		});
 		socket.on("error", () => done(false));
 		socket.on("close", () => done(false));
@@ -218,7 +247,7 @@ function socketAnswers(path: string, timeoutMs: number): Promise<boolean> {
 export const keyrings: {
 	load: () => Promise<KeyringBackend | undefined>;
 	deadlineMs: number;
-} = { load, deadlineMs: 5_000 };
+} = { load, deadlineMs: 5000 };
 
 /** A validated file key, and the backend that holds it. */
 export interface FileKey {
@@ -272,11 +301,17 @@ function parseValue(value: string): { keyId: string; bytes: Uint8Array<ArrayBuff
 	} catch {
 		return undefined;
 	}
-	if (typeof parsed !== "object" || parsed === null) return undefined;
+	if (typeof parsed !== "object" || parsed === null) {
+		return undefined;
+	}
 	const { keyId, key } = parsed as { keyId?: unknown; key?: unknown };
-	if (typeof keyId !== "string" || keyId === "" || typeof key !== "string") return undefined;
+	if (typeof keyId !== "string" || keyId === "" || typeof key !== "string") {
+		return undefined;
+	}
 	const bytes = Buffer.from(key, "base64url");
-	if (bytes.length !== 32 || bytes.toString("base64url") !== key) return undefined;
+	if (bytes.length !== 32 || bytes.toString("base64url") !== key) {
+		return undefined;
+	}
 	return { keyId, bytes: new Uint8Array(bytes) };
 }
 
@@ -332,18 +367,26 @@ export function fileKeys(
 	async function read(signal: AbortSignal | undefined): Promise<KeyringRead> {
 		throwIfAborted(signal);
 		const keyring = await opened();
-		if (!keyring) return { state: "unavailable" };
+		if (!keyring) {
+			return { state: "unavailable" };
+		}
 		let value: string | undefined;
 		try {
 			value = await withinDeadline(keyring.get(app, ENTRY), signal);
 		} catch (error) {
-			if (error instanceof AbortError) throw error;
+			if (error instanceof AbortError) {
+				throw error;
+			}
 			return { state: "unavailable" };
 		}
 		// Only no value is no key: an empty one is an entry this package can't read.
-		if (value === undefined) return { state: "absent" };
+		if (value === undefined) {
+			return { state: "absent" };
+		}
 		const parsed = parseValue(value);
-		if (!parsed) return { state: "invalid" };
+		if (!parsed) {
+			return { state: "invalid" };
+		}
 		return {
 			state: "found",
 			fileKey: { keyId: parsed.keyId, key: await importKey(parsed.bytes), keyring: keyring.kind },
@@ -356,7 +399,9 @@ export function fileKeys(
 		keyring: KeyringKind | undefined,
 		signal: AbortSignal | undefined,
 	): Promise<FileKey> {
-		if (validated?.keyId === keyId) return validated;
+		if (validated?.keyId === keyId) {
+			return validated;
+		}
 		const found = await read(signal);
 		if (found.state === "invalid" || found.state === "unavailable") {
 			throw new CredentialKeyError("unreadable");
@@ -377,14 +422,18 @@ export function fileKeys(
 		const outcome = Promise.withResolvers<FileKey>();
 		lockKeyInit(async () => {
 			const found = await read(signal);
-			if (found.state === "found") return outcome.resolve(found.fileKey);
+			if (found.state === "found") {
+				return outcome.resolve(found.fileKey);
+			}
 			if (found.state !== "absent") {
 				return outcome.reject(
 					new CredentialKeyError(found.state === "invalid" ? "unreadable" : "unavailable"),
 				);
 			}
 			// The last moment a cancelled call writes nothing.
-			if (signal?.aborted) return outcome.reject(new AbortError());
+			if (signal?.aborted) {
+				return outcome.reject(new AbortError());
+			}
 			const bytes = crypto.getRandomValues(new Uint8Array(32));
 			const value = JSON.stringify({
 				keyId: crypto.randomUUID(),
@@ -399,7 +448,9 @@ export function fileKeys(
 			try {
 				await (await opened())!.set(app, ENTRY, value);
 				const back = await read(undefined);
-				if (back.state !== "found" || back.value !== value) throw new Error("key not stored");
+				if (back.state !== "found" || back.value !== value) {
+					throw new Error("key not stored");
+				}
 				validated = back.fileKey;
 				outcome.resolve(back.fileKey);
 			} catch {
@@ -420,14 +471,18 @@ export function fileKeys(
 		if (fileKeyId !== undefined && (!login || validated?.keyId === fileKeyId)) {
 			return sealed(await forFile(fileKeyId, fileKeyring, signal));
 		}
-		if (fileKeyId === undefined && !options) return PLAINTEXT;
+		if (fileKeyId === undefined && !options) {
+			return PLAINTEXT;
+		}
 		const found = await read(signal);
 		// A file with a key never takes plaintext, and an unreadable key is never replaced.
 		if (found.state === "invalid" || (found.state === "unavailable" && fileKeyId !== undefined)) {
 			throw new CredentialKeyError("unreadable");
 		}
 		if (found.state === "unavailable") {
-			if (options?.strict) throw new CredentialKeyError("unavailable");
+			if (options?.strict) {
+				throw new CredentialKeyError("unavailable");
+			}
 			if (options?.onWarning && !warned.has(app)) {
 				warned.add(app);
 				options.onWarning({ code: "plaintext-storage" });
@@ -435,7 +490,9 @@ export function fileKeys(
 			return PLAINTEXT;
 		}
 		if (found.state === "found" && (fileKeyId === undefined || found.fileKey.keyId === fileKeyId)) {
-			if (fileKeyId !== undefined) validated = found.fileKey;
+			if (fileKeyId !== undefined) {
+				validated = found.fileKey;
+			}
 			return sealed(found.fileKey);
 		}
 		// The first key, or a login replacing a file key the keyring no longer holds.
@@ -454,7 +511,9 @@ export function fileKeys(
 	) {
 		throwIfAborted(signal);
 		const keyring = await opened();
-		if (!keyring) return { kind: fileKeyring ?? ("file" as const), keyReadable: false };
+		if (!keyring) {
+			return { kind: fileKeyring ?? ("file" as const), keyReadable: false };
+		}
 		if (fileKeyId !== undefined && validated?.keyId === fileKeyId) {
 			return { kind: fileKeyring ?? keyring.kind, keyReadable: true };
 		}

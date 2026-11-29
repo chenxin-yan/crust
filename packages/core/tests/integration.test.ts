@@ -1,15 +1,10 @@
 import type { StandardSchema } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-	Crust,
-	defineCommand,
-	defineContext,
-	defineExtension,
-	defineFlag,
-	type ContextBag,
-} from "../src/index.ts";
-import { executeCrust, type Equal, type Expect } from "./helpers.ts";
+import { Crust, defineCommand, defineContext, defineExtension, defineFlag } from "../src/index.ts";
+import type { ContextBag } from "../src/index.ts";
+import { executeCrust } from "./helpers.ts";
+import type { Equal, Expect } from "./helpers.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Context-owned flag behavior — full pipeline integration tests
@@ -196,7 +191,7 @@ describe("integration: split-file definitions end-to-end", () => {
 
 describe("integration: public API", () => {
 	it("infers pulled Context values in added definitions", async () => {
-		const calls: string[] = [];
+		const calls: Array<string> = [];
 		const verbose = defineFlag({ type: "boolean" });
 		const db = defineContext("db").setup((_input, options: { url: string }) => ({
 			url: options.url,

@@ -14,8 +14,12 @@ describe("fg", () => {
 	});
 
 	it("accepts `rgb()` strings", () => {
-		expect(paint("fg", "x", "rgb(0, 128, 255)", "truecolor")).toBe("\x1b[38;2;0;128;255mx\x1b[39m");
-		expect(paint("fg", "x", "rgb(0 128 255)", "truecolor")).toBe("\x1b[38;2;0;128;255mx\x1b[39m");
+		expect(paint("fg", "x", "rgb(0, 128, 255)", "truecolor")).toBe(
+			"\u001b[38;2;0;128;255mx\u001b[39m",
+		);
+		expect(paint("fg", "x", "rgb(0 128 255)", "truecolor")).toBe(
+			"\u001b[38;2;0;128;255mx\u001b[39m",
+		);
 	});
 
 	it("rejects mixed rgb() separators", () => {
@@ -25,7 +29,7 @@ describe("fg", () => {
 	});
 
 	it("rejects legacy packed, object, alpha, and 8-digit inputs", () => {
-		for (const input of [0xff0000, { r: 255, g: 0, b: 0 }, [255, 0, 0, 128], "#ff000080"]) {
+		for (const input of [0xff_00_00, { r: 255, g: 0, b: 0 }, [255, 0, 0, 128], "#ff000080"]) {
 			// @ts-expect-error — legacy inputs are intentionally unsupported.
 			expect(() => paint("fg", "x", input, "truecolor")).toThrow(TypeError);
 		}
@@ -42,13 +46,15 @@ describe("fg", () => {
 
 describe("edge cases", () => {
 	it("hex shorthand is case-insensitive", () => {
-		expect(paint("fg", "x", "#FFF", "truecolor")).toBe("\x1b[38;2;255;255;255mx\x1b[39m");
-		expect(paint("fg", "x", "#aBc", "truecolor")).toBe("\x1b[38;2;170;187;204mx\x1b[39m");
+		expect(paint("fg", "x", "#FFF", "truecolor")).toBe("\u001b[38;2;255;255;255mx\u001b[39m");
+		expect(paint("fg", "x", "#aBc", "truecolor")).toBe("\u001b[38;2;170;187;204mx\u001b[39m");
 	});
 
 	it("boundary RGB values (0 and 255) round-trip", () => {
-		expect(paint("fg", "x", [0, 0, 0], "truecolor")).toBe("\x1b[38;2;0;0;0mx\x1b[39m");
-		expect(paint("fg", "x", [255, 255, 255], "truecolor")).toBe("\x1b[38;2;255;255;255mx\x1b[39m");
+		expect(paint("fg", "x", [0, 0, 0], "truecolor")).toBe("\u001b[38;2;0;0;0mx\u001b[39m");
+		expect(paint("fg", "x", [255, 255, 255], "truecolor")).toBe(
+			"\u001b[38;2;255;255;255mx\u001b[39m",
+		);
 	});
 
 	it("rejects out-of-range rgb() channels", () => {
@@ -71,9 +77,9 @@ describe("edge cases", () => {
 describe("fg — depth fallback", () => {
 	it('depth="256" grayscale stays in range and near-grays use the ramp', () => {
 		// Light grays must not round past the palette (index ≤ 255).
-		expect(paint("fg", "x", [244, 244, 244], "256")).toBe("\x1b[38;5;255mx\x1b[39m");
+		expect(paint("fg", "x", [244, 244, 244], "256")).toBe("\u001b[38;5;255mx\u001b[39m");
 		// Near-gray picks the closer grayscale entry over a distant cube entry.
-		expect(paint("fg", "x", [120, 121, 122], "256")).toBe("\x1b[38;5;243mx\x1b[39m");
+		expect(paint("fg", "x", [120, 121, 122], "256")).toBe("\u001b[38;5;243mx\u001b[39m");
 	});
 
 	it('depth="16" covers the standard 16-color palette mapping', () => {
@@ -98,7 +104,7 @@ describe("fg — depth fallback", () => {
 			{ input: "#ffffff", param: 97 }, // bright white
 		];
 		for (const { input, param } of cases) {
-			expect(paint("fg", "x", input, "16")).toBe(`\x1b[${param}mx\x1b[39m`);
+			expect(paint("fg", "x", input, "16")).toBe(`\u001b[${param}mx\u001b[39m`);
 		}
 	});
 
@@ -110,13 +116,13 @@ describe("fg — depth fallback", () => {
 
 	it("empty text + invalid color still throws at every depth", () => {
 		for (const depth of ["truecolor", "256", "16", "none"] as const) {
-			expect(() => paint("fg", "", "definitely-not-a-color", depth)).toThrow();
+			expect(() => paint("fg", "", "definitely-not-a-color", depth)).toThrow("Invalid color input");
 		}
 	});
 });
 
 describe("bg — depth fallback", () => {
 	it('depth="256" emits ansi-256 background (38; → 48; swap)', () => {
-		expect(paint("bg", "hello", "#00ff88", "256")).toBe("\x1b[48;5;48mhello\x1b[49m");
+		expect(paint("bg", "hello", "#00ff88", "256")).toBe("\u001b[48;5;48mhello\u001b[49m");
 	});
 });

@@ -32,8 +32,11 @@ afterEach(() => {
 		["XDG_CONFIG_HOME", saved.xdg],
 		["APPDATA", saved.appData],
 	] as const) {
-		if (value === undefined) delete process.env[name];
-		else process.env[name] = value;
+		if (value === undefined) {
+			delete process.env[name];
+		} else {
+			process.env[name] = value;
+		}
 	}
 	vi.unstubAllGlobals();
 	rmSync(root, { recursive: true, force: true });
@@ -72,8 +75,8 @@ const app = new Crust("acme").extend(config.extension, api.extension).add(...api
 const withoutAccount = () => ({ env: { ...process.env, ACME_ACCOUNT: undefined } });
 
 /** The URLs the generated command requested. */
-function requests(): string[] {
-	const urls: string[] = [];
+function requests(): Array<string> {
+	const urls: Array<string> = [];
 	vi.stubGlobal("fetch", async (...args: ConstructorParameters<typeof Request>) => {
 		urls.push(new Request(...args).url);
 		return Response.json([]);

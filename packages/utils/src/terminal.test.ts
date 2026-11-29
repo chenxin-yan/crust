@@ -63,7 +63,7 @@ describe("ambient terminal IO", () => {
 	});
 
 	it("line-buffers callback output through the shared stream scope", () => {
-		const errors: string[] = [];
+		const errors: Array<string> = [];
 		withAmbientTerminalIO({ stdout: () => {}, stderr: (text) => errors.push(text) }, () => {
 			const output = getTerminalIO()?.output;
 			output?.write("first");
@@ -105,8 +105,8 @@ describe("writeProcessOutput", () => {
 	afterEach(() => vi.restoreAllMocks());
 
 	/** Capture fd writes, with `ttys` reporting as terminals. */
-	function captureWrites(ttys: readonly number[]): string[] {
-		const written: string[] = [];
+	function captureWrites(ttys: ReadonlyArray<number>): Array<string> {
+		const written: Array<string> = [];
 		vi.spyOn(process.getBuiltinModule("node:tty"), "isatty").mockImplementation((fd) =>
 			ttys.includes(fd),
 		);
@@ -162,14 +162,16 @@ describe("writeProcessOutput", () => {
 		() => {
 			const fs = process.getBuiltinModule("node:fs");
 			const writeSync = fs.writeSync;
-			const written: string[] = [];
+			const written: Array<string> = [];
 			let failNext = true;
 			vi.spyOn(fs, "writeSync").mockImplementation(((
 				fd: number,
 				buffer: Uint8Array,
 				offset?: number,
 			) => {
-				if (fd !== 2) return writeSync(fd, buffer, offset);
+				if (fd !== 2) {
+					return writeSync(fd, buffer, offset);
+				}
 				if (failNext) {
 					failNext = false;
 					throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });

@@ -5,10 +5,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { makeNode } from "../../tests/helpers.ts";
 import { resolveTypedPath } from "../command/invocation.ts";
 import type { CommandNode } from "../command/node.ts";
-import { resolveCommand, type CommandRoute } from "../command/router.ts";
+import { resolveCommand } from "../command/router.ts";
+import type { CommandRoute } from "../command/router.ts";
 import { CrustError } from "../errors.ts";
 import type { ArgDef, FlagDef, RunInputPayload, RunInputValue, ValidatedInput } from "../types.ts";
-import { type ArgvParseResult, parseArgs, parseStructured, validateParsed } from "./parser.ts";
+import { parseArgs, parseStructured, validateParsed } from "./parser.ts";
+import type { ArgvParseResult } from "./parser.ts";
 import { applySchemas } from "./schema.ts";
 import { isFlagNegatable } from "./spellings.ts";
 
@@ -16,13 +18,13 @@ import { isFlagNegatable } from "./spellings.ts";
 // values through the production router, parser, validation, and Standard Schemas. Everything
 // here is test-local; there is no public generator or binding API.
 
-const DEFAULT_SEED = 0x5eed;
+const DEFAULT_SEED = 0x5e_ed;
 /** Draws per case before a definition is reported as not encodable on argv. */
 const MAX_ENCODE_ATTEMPTS = 100;
 
 /** What a Command Action would receive, without running it. */
 interface Bound extends ValidatedInput {
-	readonly commandPath: readonly string[];
+	readonly commandPath: ReadonlyArray<string>;
 }
 
 type Attempt =
@@ -42,13 +44,15 @@ async function bind(
 			bound: { commandPath: route.commandPath, args, flags },
 		};
 	} catch (error) {
-		if (error instanceof CrustError) return { ok: false, error };
+		if (error instanceof CrustError) {
+			return { ok: false, error };
+		}
 		throw error;
 	}
 }
 
 /** Argv binds against an empty environment so `env` flags fall back to `default` like structured input. */
-function bindArgv(root: CommandNode, argv: readonly string[]): Promise<Attempt> {
+function bindArgv(root: CommandNode, argv: ReadonlyArray<string>): Promise<Attempt> {
 	return bind(() => {
 		const route = resolveCommand(root, [...argv]);
 		return { route, parsed: parseArgs(route.command, route.argv, {}) };
@@ -57,7 +61,7 @@ function bindArgv(root: CommandNode, argv: readonly string[]): Promise<Attempt> 
 
 function bindStructured(
 	root: CommandNode,
-	path: readonly string[],
+	path: ReadonlyArray<string>,
 	input: RunInputPayload,
 ): Promise<Attempt> {
 	return bind(() => {
@@ -75,13 +79,13 @@ function describeAttempt(attempted: Attempt): string {
 /** One structured input and the argv spelling expected to bind identically. */
 interface RoundTripCase {
 	readonly input: RunInputPayload;
-	readonly argv: readonly string[];
+	readonly argv: ReadonlyArray<string>;
 }
 
 /** Bind one case both ways and require the same result. */
 async function checkCase(
 	root: CommandNode,
-	path: readonly string[],
+	path: ReadonlyArray<string>,
 	{ input, argv }: RoundTripCase,
 	allowRejection: boolean,
 	context: string,
@@ -109,7 +113,9 @@ async function checkCase(
 		}
 		return "accepted";
 	}
-	if (fromStructured.ok || fromArgv.ok) return fail("one path rejected input the other accepted");
+	if (fromStructured.ok || fromArgv.ok) {
+		return fail("one path rejected input the other accepted");
+	}
 	if (!allowRejection) {
 		return fail("both paths rejected a generated case for built-in definitions");
 	}
@@ -125,11 +131,11 @@ type Random = () => number;
 function mulberry32(seed: number): Random {
 	let state = seed >>> 0;
 	return () => {
-		state = (state + 0x6d2b79f5) >>> 0;
+		state = (state + 0x6d_2b_79_f5) >>> 0;
 		let t = state;
 		t = Math.imul(t ^ (t >>> 15), t | 1);
 		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+		return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
 	};
 }
 
@@ -137,7 +143,7 @@ function int(random: Random, max: number): number {
 	return Math.floor(random() * max);
 }
 
-function pick<T>(random: Random, pool: readonly T[]): T {
+function pick<T>(random: Random, pool: ReadonlyArray<T>): T {
 	// SAFETY: pools are non-empty literals or choices checked by the argument/flag generators.
 	return pool[int(random, pool.length)]!;
 }
@@ -175,8 +181,12 @@ function jsonScalar(random: Random): string | number | boolean | null {
 /** Arrays are frequent on purpose: a JSON array must stay one value, never occurrences. */
 function json(random: Random): RunInputValue {
 	const shape = int(random, 3);
-	if (shape === 0) return jsonScalar(random);
-	if (shape === 1) return Array.from({ length: int(random, 4) }, () => jsonScalar(random));
+	if (shape === 0) {
+		return jsonScalar(random);
+	}
+	if (shape === 1) {
+		return Array.from({ length: int(random, 4) }, () => jsonScalar(random));
+	}
 	return { id: jsonScalar(random), tags: [jsonScalar(random)] };
 }
 
@@ -226,11 +236,11 @@ function mustSupply(def: ArgDef | FlagDef): boolean {
 	return def.required === true && def.default === undefined;
 }
 
-function generateArgs(random: Random, defs: readonly ArgDef[]) {
+function generateArgs(random: Random, defs: ReadonlyArray<ArgDef>) {
 	// Null prototype: core accepts a positional named `__proto__`, which plain
 	// assignment would turn into a prototype swap instead of an own property.
 	const args: Record<string, RunInputValue> = Object.create(null);
-	const tokens: string[] = [];
+	const tokens: Array<string> = [];
 	// Structured input rejects positional gaps, so supply a prefix that covers every required arg.
 	const lastRequired = defs.findLastIndex(mustSupply);
 	const empty = defs.find((def) => def.choices?.length === 0);
@@ -246,7 +256,9 @@ function generateArgs(random: Random, defs: readonly ArgDef[]) {
 		const count = def.variadic ? (mustSupply(def) ? 1 : 0) + int(random, 3) : 1;
 		const items = Array.from({ length: count }, () => scalar(random, def));
 		// Argv has no word for an empty list, so zero occurrences is omission on both sides.
-		if (count === 0) continue;
+		if (count === 0) {
+			continue;
+		}
 		args[def.name] = def.variadic ? items.map((item) => item.value) : items[0]!.value;
 		tokens.push(...items.map((item) => item.token));
 	}
@@ -255,7 +267,7 @@ function generateArgs(random: Random, defs: readonly ArgDef[]) {
 
 function generateFlags(random: Random, defs: Readonly<Record<string, FlagDef>>) {
 	const flags: Record<string, RunInputValue> = Object.create(null);
-	const tokens: string[] = [];
+	const tokens: Array<string> = [];
 	const encode = (name: string, def: FlagDef): Encoded => {
 		if (def.type === "boolean") {
 			// `--no-<name>` is the only argv spelling of false; a flag that is not negatable only says true.
@@ -285,11 +297,15 @@ function generateFlags(random: Random, defs: Readonly<Record<string, FlagDef>>) 
 			}
 			continue;
 		}
-		if (!mustSupply(def) && random() < 0.5) continue;
+		if (!mustSupply(def) && random() < 0.5) {
+			continue;
+		}
 		const count = def.multiple ? (mustSupply(def) ? 1 : 0) + int(random, 3) : 1;
 		const items = Array.from({ length: count }, () => encode(name, def));
 		// Zero occurrences is omission on both sides: `[]` would be an empty list.
-		if (count === 0) continue;
+		if (count === 0) {
+			continue;
+		}
 		flags[name] = def.multiple ? items.map((item) => item.value) : items[0]!.value;
 		tokens.push(...items.map((item) => item.token));
 	}
@@ -299,7 +315,7 @@ function generateFlags(random: Random, defs: Readonly<Record<string, FlagDef>>) 
 function generateCase(
 	random: Random,
 	command: CommandNode,
-	path: readonly string[],
+	path: ReadonlyArray<string>,
 	reserved: ReadonlySet<string>,
 ): RoundTripCase {
 	const positional = generateArgs(random, command.args);
@@ -335,7 +351,7 @@ interface RoundTripReport {
  */
 async function roundTrip(
 	root: CommandNode,
-	path: readonly string[],
+	path: ReadonlyArray<string>,
 	{ runs, seed = DEFAULT_SEED }: { runs: number; seed?: number },
 ): Promise<RoundTripReport> {
 	// Resolves the path first, so an unknown path throws COMMAND_NOT_FOUND.
@@ -361,8 +377,11 @@ async function roundTrip(
 			allowRejection,
 			`seed ${seed}, case ${index + 1} of ${runs}; reproduce with { seed: ${seed} }`,
 		);
-		if (outcome === "accepted") accepted++;
-		else rejected++;
+		if (outcome === "accepted") {
+			accepted++;
+		} else {
+			rejected++;
+		}
 	}
 	if (accepted === 0) {
 		throw new Error(

@@ -4,19 +4,21 @@
 import { rmSync } from "node:fs";
 
 import { Crust, defineCommand } from "@crustjs/core";
-import { type ApiClient, bearerAuth, defineApi } from "@crustjs/openapi";
+import { bearerAuth, defineApi } from "@crustjs/openapi";
+import type { ApiClient } from "@crustjs/openapi";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createAuth } from "../src/client.ts";
 import { AbortError, CredentialMismatchError, LoginRequiredError } from "../src/errors.ts";
-import { login, noKeyring, type TokenWorld, tokenWorld } from "./helpers.ts";
+import { login, noKeyring, tokenWorld } from "./helpers.ts";
+import type { TokenWorld } from "./helpers.ts";
 
 interface ApiCall {
 	url: string;
 	authorization: string | null;
 }
 
-const roots: string[] = [];
+const roots: Array<string> = [];
 
 // createAuth() uses the OS keyring by default; no test here reaches the real one.
 beforeEach(noKeyring);
@@ -25,7 +27,9 @@ afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
 	vi.unstubAllGlobals();
-	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+	for (const root of roots.splice(0)) {
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 function world(options: Parameters<typeof tokenWorld>[0] = {}): TokenWorld {
@@ -35,8 +39,8 @@ function world(options: Parameters<typeof tokenWorld>[0] = {}): TokenWorld {
 }
 
 /** Stubs the API: `respond` answers each request, which is recorded. */
-function stubApi(respond: (call: ApiCall) => Response | Promise<Response>): ApiCall[] {
-	const calls: ApiCall[] = [];
+function stubApi(respond: (call: ApiCall) => Response | Promise<Response>): Array<ApiCall> {
+	const calls: Array<ApiCall> = [];
 	vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
 		const call = { url: url.href, authorization: new Headers(init.headers).get("authorization") };
 		calls.push(call);
@@ -75,7 +79,9 @@ async function withApi(
 			),
 		);
 	const outcome = await app.run(["call"], undefined, { signal: options.signal });
-	if (outcome.status === "failed") throw outcome.error;
+	if (outcome.status === "failed") {
+		throw outcome.error;
+	}
 }
 
 const unauthorized = () => new Response("expired", { status: 401 });
@@ -132,7 +138,7 @@ describe("bearer tokens for the API", () => {
 				? unauthorized()
 				: new Response("{}"),
 		);
-		const statuses: number[] = [];
+		const statuses: Array<number> = [];
 		await withApi(w, async (api) => {
 			statuses.push((await api.fetch("/me")).status);
 		});
@@ -200,7 +206,7 @@ describe("bearer tokens for the API", () => {
 		const calls = stubApi(unauthorized);
 		const error = await withApi(w, (api) => api.fetch("/me").then(() => {}), {
 			signal: controller.signal,
-		}).catch((caught: unknown) => caught);
+		}).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(AbortError);
 		expect(calls).toHaveLength(1);
 	});

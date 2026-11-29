@@ -29,7 +29,9 @@ function setup(columns = 40) {
 		},
 	});
 	const screen = async () => {
-		await new Promise<void>((resolve) => terminal.write("", resolve));
+		await new Promise<void>((resolve) => {
+			terminal.write("", resolve);
+		});
 		// Join rows the terminal wrapped, so each entry is one logical line.
 		let text = "";
 		for (let index = 0; index < terminal.buffer.active.length; index++) {
@@ -197,10 +199,10 @@ describe("progressGroup on a terminal", () => {
 		a.start();
 		b.start();
 		a.stop();
-		expect(writes.filter((text) => text === "\x1B[?25h")).toEqual([]);
+		expect(writes.filter((text) => text === "\u001B[?25h")).toEqual([]);
 		b.stop();
-		expect(writes.filter((text) => text === "\x1B[?25l")).toHaveLength(1);
-		expect(writes.at(-1)).toBe("\x1B[?25h");
+		expect(writes.filter((text) => text === "\u001B[?25l")).toHaveLength(1);
+		expect(writes.at(-1)).toBe("\u001B[?25h");
 	});
 
 	it("installs one SIGINT listener for the group that restores the cursor and re-raises", () => {
@@ -219,7 +221,7 @@ describe("progressGroup on a terminal", () => {
 		} finally {
 			kill.mockRestore();
 		}
-		expect(writes.at(-1)).toBe("\x1B[?25h");
+		expect(writes.at(-1)).toBe("\u001B[?25h");
 		expect(process.listeners("SIGINT")).toEqual([...before]);
 	});
 
@@ -233,7 +235,9 @@ describe("progressGroup on a terminal", () => {
 		a.start();
 		b.start();
 		controller.abort();
-		await new Promise((resolve) => setImmediate(resolve));
+		await new Promise((resolve) => {
+			setImmediate(resolve);
+		});
 
 		expect(writes).toEqual(["✗ a (0/2)\n", "✗ b (0/2)\n"]);
 	});
@@ -248,7 +252,9 @@ describe("progressGroup on a terminal", () => {
 		a.start();
 		controller.abort();
 		cleanup.start();
-		await new Promise((resolve) => setImmediate(resolve));
+		await new Promise((resolve) => {
+			setImmediate(resolve);
+		});
 		cleanup.advance();
 		cleanup.stop();
 
@@ -271,11 +277,13 @@ describe("progressGroup on a terminal", () => {
 		const a = group.add({ total: 1, message: "a" });
 
 		expect(() => a.start()).toThrow(themeError);
-		expect(writes.at(-1)).toBe("\x1B[?25h");
+		expect(writes.at(-1)).toBe("\u001B[?25h");
 		expect(process.listeners("exit")).toEqual(previousExit);
 		expect(process.listeners("SIGINT")).toEqual(previousSigint);
 		const written = writes.length;
-		await new Promise((resolve) => setTimeout(resolve, 200));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 200);
+		});
 		expect(writes).toHaveLength(written);
 	});
 
@@ -290,7 +298,9 @@ describe("progressGroup on a terminal", () => {
 			signal: controller.signal,
 			theme: {
 				error: (text) => {
-					if (thrown) return text;
+					if (thrown) {
+						return text;
+					}
 					thrown = true;
 					throw themeError;
 				},
@@ -313,11 +323,11 @@ describe("progressGroup on a terminal", () => {
 
 		expect(() => deferred?.()).toThrow(themeError);
 		expect(writes.some((text) => text.includes("✗ b (0/1)"))).toBe(true);
-		expect(writes.at(-1)).toBe("\x1B[?25h");
+		expect(writes.at(-1)).toBe("\u001B[?25h");
 	});
 
 	it("leaves no item or listener behind when the first cursor write throws", () => {
-		const writes: string[] = [];
+		const writes: Array<string> = [];
 		let failNext = true;
 		const controller = new AbortController();
 		const addListener = vi.spyOn(controller.signal, "addEventListener");
@@ -348,7 +358,7 @@ describe("progressGroup on a terminal", () => {
 		b.start();
 		b.stop();
 
-		expect(writes[written]).toBe("\x1B[?25l");
+		expect(writes[written]).toBe("\u001B[?25l");
 		expect(writes.some((text) => text.includes("failed-item"))).toBe(false);
 	});
 
@@ -368,7 +378,7 @@ describe("progressGroup on a terminal", () => {
 
 		a.start();
 		expect(() => a.stop()).toThrow(themeError);
-		expect(writes.at(-1)).toBe("\x1B[?25h");
+		expect(writes.at(-1)).toBe("\u001B[?25h");
 	});
 });
 

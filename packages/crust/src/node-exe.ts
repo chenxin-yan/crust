@@ -4,23 +4,26 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { isJsonObject, type JsonObject, type JsonValue } from "@crustjs/utils/json";
-import { type RunProcessResult, runProcess } from "@crustjs/utils/process";
+import { isJsonObject } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
+import { runProcess } from "@crustjs/utils/process";
+import type { RunProcessResult } from "@crustjs/utils/process";
 import satisfies from "semver/functions/satisfies.js";
 import validVersion from "semver/functions/valid.js";
 
 import { optionalDependencies } from "../package.json" with { type: "json" };
-import { type BundleSettings, execScriptBuild, runBuildProcess } from "./bundle.ts";
+import { execScriptBuild, runBuildProcess } from "./bundle.ts";
+import type { BundleSettings } from "./bundle.ts";
 import {
 	assertCompilerSatisfiesEngines,
-	type BuildCompiler,
-	type BuildRunner,
 	isVersionRange,
 	processOutput,
 	readCompilerVersion,
 	resolveNodeBuildRunner,
 } from "./compilers.ts";
-import { NODE_TARGETS, type NodeTarget } from "./targets.ts";
+import type { BuildCompiler, BuildRunner } from "./compilers.ts";
+import { NODE_TARGETS } from "./targets.ts";
+import type { NodeTarget } from "./targets.ts";
 
 /**
  * Crust's own optional dependencies that build Node standalone binaries.
@@ -66,8 +69,12 @@ export function crustInstallPath(moduleUrl = import.meta.url, execPath = process
 function findInstalledPackageJson(from: string, name: string): string | null {
 	for (let dir = from; ; dir = dirname(dir)) {
 		const candidate = join(dir, "node_modules", name, "package.json");
-		if (existsSync(candidate)) return candidate;
-		if (dirname(dir) === dir) return null;
+		if (existsSync(candidate)) {
+			return candidate;
+		}
+		if (dirname(dir) === dir) {
+			return null;
+		}
 	}
 }
 
@@ -159,7 +166,7 @@ export async function resolveNodeExeBackend(
 			`@tsdown/exe is not installed beside crust's tsdown (${packageJsonPath}).\n${reinstall}`,
 		);
 	}
-	const readPackage = (path: string): JsonValue => JSON.parse(readFileSync(path, "utf8"));
+	const readPackage = (path: string) => JSON.parse(readFileSync(path, "utf8")) as JsonValue;
 	const tsdownPackage = readPackage(packageJsonPath);
 	// Before running any of it: when crust's copy was skipped, the lookup can reach the project's own.
 	for (const [name, path] of [
@@ -346,8 +353,10 @@ export async function execNodeBinaryBuild(
 		}
 		await copyFile(join(exeDir, produced[0]!), outfilePath);
 		// Node's --build-sea (LIEF) reports ELF notes it cannot name; the executable is fine.
-		const warnings = output.replace(/^Unknown section name for note '[^'\n]*'$\n?/gm, "").trim();
-		if (warnings) onWarning(warnings);
+		const warnings = output.replaceAll(/^Unknown section name for note '[^'\n]*'$\n?/gm, "").trim();
+		if (warnings) {
+			onWarning(warnings);
+		}
 	} finally {
 		await rm(workDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
 	}
@@ -411,7 +420,7 @@ console.log(JSON.stringify(useCodeCache));
  * @throws {Error} If a target cannot be provisioned
  */
 export async function provisionNodeExeTargets(
-	targets: readonly NodeTarget[],
+	targets: ReadonlyArray<NodeTarget>,
 	cwd: string,
 	compiler: NodeBinaryCompiler,
 ): Promise<CodeCacheDecisions> {
@@ -432,7 +441,7 @@ export async function provisionNodeExeTargets(
 				"  Install the missing tool, or build only targets this machine can provision (--target).",
 		);
 	}
-	const decided: JsonValue = JSON.parse(provision.stdout.trim().split("\n").at(-1) || "{}");
+	const decided = JSON.parse(provision.stdout.trim().split("\n").at(-1) || "{}") as JsonValue;
 	// Callers enable the cache only for `=== true`, so any other value means no cache.
 	return isJsonObject(decided) ? decided : {};
 }
@@ -442,12 +451,14 @@ export type CodeCacheDecisions = Partial<Record<NodeTarget, true | string>>;
 
 /** The build log's `Code cache:` value: `on`, `off (reason)`, or per-target groups when they differ. */
 export function formatCodeCache(decisions: CodeCacheDecisions): string {
-	const groups = new Map<true | string, string[]>();
+	const groups = new Map<true | string, Array<string>>();
 	for (const [target, decision] of Object.entries(decisions)) {
 		groups.set(decision, [...(groups.get(decision) ?? []), target]);
 	}
 	const entries = [...groups];
-	if (entries.length === 1) return entries[0]![0] === true ? "on" : `off (${entries[0]![0]})`;
+	if (entries.length === 1) {
+		return entries[0]![0] === true ? "on" : `off (${entries[0]![0]})`;
+	}
 	return entries
 		.map(([decision, targets]) =>
 			decision === true

@@ -2,11 +2,11 @@ import type { TerminalOutput } from "./spinner.ts";
 
 export interface FakeSink {
 	sink: TerminalOutput;
-	writes: string[];
+	writes: Array<string>;
 }
 
 export function createFakeSink(isTTY = true, columns?: number): FakeSink {
-	const writes: string[] = [];
+	const writes: Array<string> = [];
 	return { sink: { isTTY, columns, write: (text) => writes.push(text) }, writes };
 }
 

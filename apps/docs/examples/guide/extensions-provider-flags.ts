@@ -26,7 +26,11 @@ export const audited = confirmation
 	.use(confirm) // [!code highlight]
 	.postRun(async ({ ctx, stderr }, outcome) => {
 		// A handled invocation, such as --help, skipped flag validation.
-		if (outcome.status !== "completed") return;
-		if ((await ctx.confirm).skip) stderr("confirmation skipped with --yes");
+		if (outcome.status !== "completed") {
+			return;
+		}
+		if ((await ctx.confirm).skip) {
+			stderr("confirmation skipped with --yes");
+		}
 	});
 //#endregion

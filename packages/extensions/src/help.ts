@@ -1,13 +1,11 @@
-import {
-	type CommandDefinition,
-	type CommandShape,
-	type CommandSnapshot,
-	CrustError,
-	type Extension,
-	type ExtensionContext,
-	type ExtensionFactory,
-	defineCommand,
-	defineExtension,
+import { CrustError, defineCommand, defineExtension } from "@crustjs/core";
+import type {
+	CommandDefinition,
+	CommandShape,
+	CommandSnapshot,
+	Extension,
+	ExtensionContext,
+	ExtensionFactory,
 } from "@crustjs/core";
 
 import { withTypedColorFlag } from "./no-color.ts";
@@ -29,7 +27,7 @@ export interface RenderHelpOptions {
  */
 export async function renderHelp(
 	command: CommandSnapshot,
-	path?: readonly string[],
+	path?: ReadonlyArray<string>,
 	options?: RenderHelpOptions,
 ): Promise<string> {
 	const { renderHelpText } = await import("./help-render.ts");
@@ -98,20 +96,26 @@ const helpFactory: ExtensionFactory<
 	{},
 	[],
 	typeof helpFlags,
-	readonly HelpCommandDefinition[]
+	ReadonlyArray<HelpCommandDefinition>
 > = /* @__PURE__ */ defineExtension(HELP).factory((extension, options = {}) => {
 	const shown = extension
 		.flags(helpFlags)
 		.handle("help", showHelp, { eager: true })
 		.noAction(showHelp)
 		.onError((error, context) => {
-			if (!(error instanceof CrustError) || error.code !== "PARSE") return;
+			if (!(error instanceof CrustError) || error.code !== "PARSE") {
+				return;
+			}
 			const end = context.argv.indexOf("--");
 			const words = end === -1 ? context.argv : context.argv.slice(0, end);
-			if (!words.includes("-h") && !words.includes("--help")) return;
+			if (!words.includes("-h") && !words.includes("--help")) {
+				return;
+			}
 			return () => withTypedColorFlag(context, () => showHelp(context));
 		});
-	if (options.command !== true) return shown;
+	if (options.command !== true) {
+		return shown;
+	}
 	return shown.add(
 		defineCommand("help", { description: "Show help for a command" }, (cmd) =>
 			cmd

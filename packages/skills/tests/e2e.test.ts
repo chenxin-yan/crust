@@ -13,7 +13,9 @@ import { withCwd } from "./fixtures.ts";
 let tempRoot: string | undefined;
 
 afterEach(async () => {
-	if (tempRoot) await rm(tempRoot, { recursive: true, force: true });
+	if (tempRoot) {
+		await rm(tempRoot, { recursive: true, force: true });
+	}
 });
 
 describe("package-as-source pipeline", () => {

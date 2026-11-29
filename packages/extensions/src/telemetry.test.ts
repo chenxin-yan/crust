@@ -19,7 +19,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { help } from "./help.ts";
 import { json } from "./json.ts";
 import { readSavedSetting } from "./telemetry-setting.ts";
-import { type TelemetryEvent, type TelemetryOptions, telemetry } from "./telemetry.ts";
+import { telemetry } from "./telemetry.ts";
+import type { TelemetryEvent, TelemetryOptions } from "./telemetry.ts";
 
 // Passes through; one test makes the read slow to show it is not counted as the command's duration.
 vi.mock("./telemetry-setting.ts", async (importOriginal) => {
@@ -83,7 +84,12 @@ describe("telemetry", () => {
 			const send = recorder();
 			const app = new Crust("acme")
 				.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
-				.action(() => new Promise((resolve) => setTimeout(resolve, 50)));
+				.action(
+					() =>
+						new Promise((resolve) => {
+							setTimeout(resolve, 50);
+						}),
+				);
 
 			await app.run([]);
 			expect(send.mock.calls[0]![0].durationMs).toBeGreaterThanOrEqual(45);
@@ -91,7 +97,10 @@ describe("telemetry", () => {
 
 		it("ends the duration when postRun starts, before the saved setting is read", async () => {
 			vi.mocked(readSavedSetting).mockImplementationOnce(
-				() => new Promise((resolve) => setTimeout(() => resolve(undefined), 300)),
+				() =>
+					new Promise((resolve) => {
+						setTimeout(() => resolve(undefined), 300);
+					}),
 			);
 			const send = recorder();
 			await new Crust("acme")
@@ -267,12 +276,12 @@ describe("telemetry", () => {
 				let signal: AbortSignal | undefined;
 				const send = vi.fn<TelemetryOptions["send"]>((_event, options) => {
 					signal = options.signal;
-					return new Promise((_resolve, reject) =>
+					return new Promise((_resolve, reject) => {
 						setTimeout(() => {
 							reject(new Error("late"));
 							rejected.resolve();
-						}, 1_500),
-					);
+						}, 1500);
+					});
 				});
 				const app = new Crust("acme")
 					.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
@@ -282,13 +291,15 @@ describe("telemetry", () => {
 				expect((await captureExecute(app, [])).exitCode).toBe(0);
 				const elapsed = performance.now() - started;
 				expect(elapsed).toBeGreaterThanOrEqual(950);
-				expect(elapsed).toBeLessThan(1_400);
+				expect(elapsed).toBeLessThan(1400);
 				expect(signal?.aborted).toBe(true);
 				expect(signal?.reason).toMatchObject({ name: "TimeoutError" });
 
 				// Node reports an unhandled rejection after the microtasks of the turn that rejected it.
 				await rejected.promise;
-				await new Promise((resolve) => setImmediate(resolve));
+				await new Promise((resolve) => {
+					setImmediate(resolve);
+				});
 				expect(unhandled).not.toHaveBeenCalled();
 			} finally {
 				process.off("unhandledRejection", unhandled);
@@ -298,7 +309,7 @@ describe("telemetry", () => {
 
 	it("never puts argument or flag values in the event", async () => {
 		const sentinel = "sentinel-7f3a";
-		const events: TelemetryEvent[] = [];
+		const events: Array<TelemetryEvent> = [];
 		const app = new Crust("acme")
 			.extend(
 				telemetry({
@@ -423,7 +434,9 @@ describe("telemetry", () => {
 			async (_case, doNotTrack, variable, file, optIn, optOut) => {
 				vi.stubEnv("DO_NOT_TRACK", doNotTrack);
 				vi.stubEnv(ENV, variable);
-				if (file !== undefined) writeSaved(file);
+				if (file !== undefined) {
+					writeSaved(file);
+				}
 				const saved = file === SAVED_ON ? "on" : file === SAVED_OFF ? "off" : "unreadable";
 				for (const [enabled, [sending, decidedBy]] of [
 					["opt-in", optIn],

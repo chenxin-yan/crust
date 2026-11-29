@@ -19,12 +19,12 @@ import { which } from "@crustjs/utils/process";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
-	type BundleSettings,
 	createBunCompileArgs,
 	execBuild,
 	execScriptBuild,
 	resolveBunPluginSource,
 } from "./bundle.ts";
+import type { BundleSettings } from "./bundle.ts";
 import { BUN_TARGETS, hostTarget } from "./targets.ts";
 
 const bunVersion = spawnSync(which("bun")!, ["--version"], {
@@ -60,7 +60,7 @@ describe("resolveBunPluginSource", () => {
 });
 
 describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild with crust.bunPlugins", () => {
-	const tempDirs: string[] = [];
+	const tempDirs: Array<string> = [];
 
 	afterEach(async () => {
 		await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
@@ -74,7 +74,7 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild with crust.bunPlugi
 		return directory;
 	}
 
-	async function leftoverDrivers(directory: string): Promise<string[]> {
+	async function leftoverDrivers(directory: string): Promise<Array<string>> {
 		return (await readdir(directory)).filter((name) => name.startsWith(".crust-build-"));
 	}
 
@@ -85,7 +85,7 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild with crust.bunPlugi
 			join(directory, "out"),
 			hostTarget(BUN_TARGETS)!,
 			settings(directory, { bunPlugins: ["./missing.ts"] }),
-		).catch((cause: unknown) => cause);
+		).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(Error);
 		expect((error as Error).message).toContain(
 			`crust.bunPlugins entry ./missing.ts could not be imported from ${await realpath(directory)}: Cannot find module '${join(await realpath(directory), "missing.ts")}'`,
@@ -113,7 +113,7 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild with crust.bunPlugi
 			/Build failed for .*out\.js:\nerror: cannot write multiple output files without an output directory/,
 		);
 		expect(await leftoverDrivers(directory)).toEqual([]);
-		await expect(access(outfile)).rejects.toThrow();
+		await expect(access(outfile)).rejects.toThrow("ENOENT");
 	});
 
 	it("rejects a module that does not default-export a plugin and removes the driver", async () => {
@@ -147,12 +147,12 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild with crust.bunPlugi
 			),
 		).rejects.toThrow(/Build failed for .*out[\s\S]*plugin exploded/);
 		expect(await leftoverDrivers(directory)).toEqual([]);
-		await expect(access(outfile)).rejects.toThrow();
+		await expect(access(outfile)).rejects.toThrow("ENOENT");
 	});
 });
 
 describe("execScriptBuild for Bun", () => {
-	const tempDirs: string[] = [];
+	const tempDirs: Array<string> = [];
 
 	afterEach(async () => {
 		await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
@@ -213,7 +213,9 @@ describe("execScriptBuild for Bun", () => {
 		expect(output.startsWith("#!/usr/bin/env bun\n// @bun\n")).toBe(true);
 		expect(output).not.toContain("#!/usr/bin/env node");
 		expect(output).not.toContain('"secret"');
-		if (process.platform !== "win32") expect((await stat(outfile)).mode & 0o111).toBe(0o111);
+		if (process.platform !== "win32") {
+			expect((await stat(outfile)).mode & 0o111).toBe(0o111);
+		}
 		expect(runBundle(outfile)).toEqual({
 			bun: bunVersion,
 			fromFile: "public",
@@ -260,7 +262,7 @@ describe("execScriptBuild for Bun", () => {
 });
 
 describe("execScriptBuild for Node", () => {
-	const tempDirs: string[] = [];
+	const tempDirs: Array<string> = [];
 
 	afterEach(async () => {
 		await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
@@ -269,7 +271,7 @@ describe("execScriptBuild for Node", () => {
 	// create-crust scaffolds the bun shebang for runtime bun; Bun honors it over --target node.
 	// The entry is a symlink into src/ and cycle.ts imports back from it: stripping the
 	// shebang must keep the entry's module identity and real resolution directory.
-	for (const bunPlugins of [[], ["./plugin.ts"]])
+	for (const bunPlugins of [[], ["./plugin.ts"]]) {
 		for (const shebang of ["#!/usr/bin/env bun", "#!/usr/bin/env node"]) {
 			const path = bunPlugins.length > 0 ? "with crust.bunPlugins" : "without crust.bunPlugins";
 			it(`bundles a "${shebang}" entry as Node code ${path}`, async () => {
@@ -294,7 +296,9 @@ describe("execScriptBuild for Node", () => {
 					process.platform === "win32"
 						? join(directory, "src", "cli.ts")
 						: join(directory, "cli.ts");
-				if (process.platform !== "win32") await symlink(join("src", "cli.ts"), entry);
+				if (process.platform !== "win32") {
+					await symlink(join("src", "cli.ts"), entry);
+				}
 				const outfile = join(directory, "out", "cli.js");
 				await execScriptBuild("node", entry, outfile, settings(directory, { bunPlugins }));
 
@@ -309,12 +313,15 @@ describe("execScriptBuild for Node", () => {
 					"lib.ts",
 				]);
 				const node = which("node");
-				if (node === null) return;
+				if (node === null) {
+					return;
+				}
 				const run = spawnSync(node, [outfile], { encoding: "utf8", timeout: 10_000 });
 				expect(run.stderr).toBe("");
 				expect(run.stdout).toBe("1\ninitialize\nmain lib\n");
 			});
 		}
+	}
 
 	// A project onLoad that returns the entry runs instead of the one that blanks the shebang.
 	it("says how to fix an entry a crust.bunPlugins onLoad returns with its bun shebang", async () => {
@@ -341,7 +348,7 @@ describe("execScriptBuild for Node", () => {
 });
 
 describe("execScriptBuild with crust.external", () => {
-	const tempDirs: string[] = [];
+	const tempDirs: Array<string> = [];
 
 	afterEach(async () => {
 		await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
@@ -400,7 +407,9 @@ describe("execScriptBuild with crust.external", () => {
 				expect(output).not.toContain(marker);
 			}
 			const node = which("node");
-			if (node === null) return;
+			if (node === null) {
+				return;
+			}
 			const run = spawnSync(node, [outfile], {
 				cwd: directory,
 				env: { PATH: process.env.PATH },

@@ -12,18 +12,18 @@ import {
 	normalizeChoices,
 } from "./utils.ts";
 
-interface ListPromptOptions<T, Answer extends T | readonly T[]> {
-	readonly choices: readonly Choice<T>[];
+interface ListPromptOptions<T, Answer extends T | ReadonlyArray<T>> {
+	readonly choices: ReadonlyArray<Choice<T>>;
 	readonly initial?: Answer | undefined;
 	readonly default?: Answer | undefined;
 	readonly maxVisible?: number | undefined;
 }
 
-type ListPromptSetup<T, Answer extends T | readonly T[]> =
+type ListPromptSetup<T, Answer extends T | ReadonlyArray<T>> =
 	| { readonly shortCircuited: true; readonly value: Answer }
 	| {
 			readonly shortCircuited: false;
-			readonly choices: readonly NormalizedChoice<T>[];
+			readonly choices: ReadonlyArray<NormalizedChoice<T>>;
 			readonly maxVisible: number;
 			readonly cursor: number;
 			readonly scrollOffset: number;
@@ -35,18 +35,22 @@ type ListPromptSetup<T, Answer extends T | readonly T[]> =
  * @internal Resolve the shared lifecycle and initial viewport for list prompts. `validate`
  * checks an `initial` or non-interactive `default` answer as Enter would, returning its error.
  */
-export async function setupListPrompt<T, Answer extends T | readonly T[]>(
+export async function setupListPrompt<T, Answer extends T | ReadonlyArray<T>>(
 	options: ListPromptOptions<T, Answer>,
-	defaults: readonly T[],
+	defaults: ReadonlyArray<T>,
 	io?: TerminalIO,
 	validate?: (answer: Answer) => string | null,
 ): Promise<ListPromptSetup<T, Answer>> {
 	const shortCircuit = await resolveShortCircuit(options, io, (answer, source) => {
 		const error = validate?.(answer);
-		if (error) throw new Error(`${source} value rejected: ${error}`);
+		if (error) {
+			throw new Error(`${source} value rejected: ${error}`);
+		}
 		return answer;
 	});
-	if (shortCircuit.shortCircuited) return shortCircuit;
+	if (shortCircuit.shortCircuited) {
+		return shortCircuit;
+	}
 
 	const choices = normalizeChoices(options.choices);
 	const maxVisible = options.maxVisible ?? DEFAULT_MAX_VISIBLE;
@@ -76,13 +80,13 @@ function refilter<
 	T,
 	S extends {
 		readonly query: string;
-		readonly choices: readonly { readonly label: string; readonly value: T }[];
+		readonly choices: ReadonlyArray<{ readonly label: string; readonly value: T }>;
 	},
 >(
 	state: S,
 	maxVisible: number,
 ): S & {
-	readonly results: FuzzyFilterResult<T>[];
+	readonly results: Array<FuzzyFilterResult<T>>;
 	readonly listCursor: number;
 	readonly scrollOffset: number;
 } {
@@ -101,8 +105,8 @@ export function handleQueryListKey<
 	S extends {
 		readonly query: string;
 		readonly cursorPos: number;
-		readonly choices: readonly { readonly label: string; readonly value: T }[];
-		readonly results: readonly FuzzyFilterResult<T>[];
+		readonly choices: ReadonlyArray<{ readonly label: string; readonly value: T }>;
+		readonly results: ReadonlyArray<FuzzyFilterResult<T>>;
 		readonly listCursor: number;
 		readonly scrollOffset: number;
 	},
@@ -120,7 +124,9 @@ export function handleQueryListKey<
 	}
 
 	const edit = handleTextEdit(key, state.query, state.cursorPos);
-	if (!edit) return null;
+	if (!edit) {
+		return null;
+	}
 	const next = { ...state, query: edit.text, cursorPos: edit.cursorPos };
 	// Re-filter only when the query text actually changed
 	return edit.text === state.query ? next : refilter(next, maxVisible);

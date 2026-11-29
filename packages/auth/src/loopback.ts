@@ -1,4 +1,5 @@
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { OAuthConfigError } from "./errors.ts";
@@ -33,8 +34,8 @@ function bind(server: Server, host: string, port: number): Promise<void> {
  * each host. Never a wildcard or `localhost`.
  */
 export async function listenLoopback(
-	hosts: readonly ("127.0.0.1" | "::1")[],
-	ports: readonly number[],
+	hosts: ReadonlyArray<"127.0.0.1" | "::1">,
+	ports: ReadonlyArray<number>,
 	path: string,
 	onRequest: (request: IncomingMessage, response: ServerResponse) => void,
 	idleTimeoutMs: number = LOOPBACK_IDLE_TIMEOUT_MS,

@@ -3,7 +3,8 @@ import type { StandardSchema } from "@crustjs/utils/schema";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import type { ParsedFlagValue } from "../types.ts";
-import { defineExtension, type InferExtensionFlags } from "./extension.ts";
+import { defineExtension } from "./extension.ts";
+import type { InferExtensionFlags } from "./extension.ts";
 
 type Port = { type: "number"; default: number };
 type Host = { type: "string"; default: string };
@@ -70,13 +71,13 @@ type _json = Expect<
 type _multiple = Expect<
 	Equal<
 		InferExtensionFlags<{ toggle: Toggle & { multiple: true } }>["toggle"],
-		boolean[] | undefined
+		Array<boolean> | undefined
 	>
 >;
 type _optionalMultiple = Expect<
 	Equal<
 		InferExtensionFlags<{ toggle: Toggle & { multiple?: true } }>["toggle"],
-		boolean | boolean[] | undefined
+		boolean | Array<boolean> | undefined
 	>
 >;
 

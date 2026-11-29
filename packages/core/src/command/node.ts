@@ -8,8 +8,8 @@ import {
 	isFlagNegatable,
 	flagTakesValue,
 	normalizeFlag,
-	type FlagSpelling,
 } from "../parsing/spellings.ts";
+import type { FlagSpelling } from "../parsing/spellings.ts";
 import type { ArgsDef, CommandMeta, FlagDef, FlagsDef } from "../types.ts";
 import type { CommandDefinition, CrustCommandContext } from "./crust.ts";
 import type { CommandGroup } from "./snapshot.ts";
@@ -49,7 +49,7 @@ export interface CommandNode {
 	 * installed for each: provided here, inherited by an inline `.command()` child, declared with `.use()`
 	 * (with their dependencies), or used by an Extension hook. Never mutated; changes assign a new map.
 	 */
-	flagContexts: ReadonlyMap<string, readonly string[]>;
+	flagContexts: ReadonlyMap<string, ReadonlyArray<string>>;
 	/** Context-owned and local flags merged for parsing */
 	effectiveFlags: FlagsDef;
 	/** Prepared nodes only: the Extension declaring each Extension flag in {@link effectiveFlags}. */
@@ -70,20 +70,20 @@ export interface CommandNode {
 	/** Builder-stage children from `.add()` and `.command()`, newest first; cleared when the node is materialized or prepared. */
 	addedChildren?: AddedChild | undefined;
 	/** Contexts available to this command in provide order (construction order is pull-driven). */
-	contexts: CommandContext[];
+	contexts: Array<CommandContext>;
 	/** Contexts `.provide()`d on this command itself; preparation installs their sections here. */
-	providedContexts: readonly AnyContextInstance[];
+	providedContexts: ReadonlyArray<AnyContextInstance>;
 	/** Declared command demands; validated when recipes are materialized. */
-	demands: readonly (AnyContextInstance | AnyContextFactory)[];
+	demands: ReadonlyArray<AnyContextInstance | AnyContextFactory>;
 	/**
 	 * The factories inline `.command()` ancestors declared before this command: it parses their
 	 * flags too, so preparation checks them against this command's providers.
 	 */
-	inheritedDemands: readonly AnyContextFactory[];
+	inheritedDemands: ReadonlyArray<AnyContextFactory>;
 	/** Ids of Extensions this command uses for their Contexts; preparation checks the app extends each. */
-	usedExtensions: readonly string[];
+	usedExtensions: ReadonlyArray<string>;
 	/** Extensions registered via `.extend()` (root builder only) */
-	extensions: ExtensionData[];
+	extensions: Array<ExtensionData>;
 	/**
 	 * Root builder only, set with `extensions`: how many root `contexts` existed at
 	 * each Extension's last registration. Its providers replace those and yield to later ones.
@@ -94,7 +94,7 @@ export interface CommandNode {
 	/** Schema from `.output()` that validates and transforms the action result */
 	outputSchema?: StandardSchema;
 	/** Documentation headings from `.group()`, in code order */
-	groups?: readonly CommandGroup[];
+	groups?: ReadonlyArray<CommandGroup>;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -130,9 +130,13 @@ export function createCommandNode(name: string): CommandNode {
 
 /** Who declares the existing flag `name` on `node`, for collision messages; `undefined` for the command. */
 function existingFlagOwner(node: CommandNode, name: string): string | undefined {
-	if (Object.hasOwn(node.localFlags, name)) return undefined;
+	if (Object.hasOwn(node.localFlags, name)) {
+		return undefined;
+	}
 	for (const [context, flags] of node.flagContexts) {
-		if (flags.includes(name)) return `Context "${context}"`;
+		if (flags.includes(name)) {
+			return `Context "${context}"`;
+		}
 	}
 	const extension = node.extensionFlags?.get(name);
 	return extension === undefined ? "a Context" : `Extension "${extension}"`;
@@ -194,8 +198,12 @@ function registerSpellings(node: CommandNode, name: string, def: FlagDef, group?
 		...(group !== undefined && { group }),
 	} as const;
 	node.flagSpellings.set(name, { ...entry, kind: "canonical" });
-	if (def.short !== undefined) node.flagSpellings.set(def.short, { ...entry, kind: "short" });
-	for (const alias of def.aliases ?? []) node.flagSpellings.set(alias, { ...entry, kind: "alias" });
+	if (def.short !== undefined) {
+		node.flagSpellings.set(def.short, { ...entry, kind: "short" });
+	}
+	for (const alias of def.aliases ?? []) {
+		node.flagSpellings.set(alias, { ...entry, kind: "alias" });
+	}
 }
 
 /**
@@ -205,20 +213,24 @@ function registerSpellings(node: CommandNode, name: string, def: FlagDef, group?
  */
 export function installContextFlags(
 	node: CommandNode,
-	factories: readonly AnyContextFactory[],
+	factories: ReadonlyArray<AnyContextFactory>,
 ): void {
 	// The map may be shared with other nodes: copy it once, on the first change.
-	let flagContexts: Map<string, readonly string[]> | undefined;
+	let flagContexts: Map<string, ReadonlyArray<string>> | undefined;
 	for (const { contextName, ownedFlags } of declaredContextFactories(factories)) {
 		const installed = (flagContexts ?? node.flagContexts).get(contextName) ?? [];
 		const added = Object.keys(ownedFlags).filter((flag) => !installed.includes(flag));
-		if (added.length === 0) continue;
+		if (added.length === 0) {
+			continue;
+		}
 		for (const flag of added) {
 			registerFlag(node, flag, ownedFlags[flag]!, "owned", `Context "${contextName}"`);
 		}
 		(flagContexts ??= new Map(node.flagContexts)).set(contextName, [...installed, ...added]);
 	}
-	if (flagContexts) node.flagContexts = flagContexts;
+	if (flagContexts) {
+		node.flagContexts = flagContexts;
+	}
 }
 
 /**
@@ -230,18 +242,24 @@ export function installContextFlags(
  */
 export function checkProvidedContextFlags(
 	node: CommandNode,
-	declared: readonly AnyContextFactory[],
+	declared: ReadonlyArray<AnyContextFactory>,
 ): void {
-	if (declared.length === 0) return;
+	if (declared.length === 0) {
+		return;
+	}
 	const providers = new Map<string, AnyContextInstance>();
-	for (const { instance } of node.contexts) providers.set(instance.name, instance);
+	for (const { instance } of node.contexts) {
+		providers.set(instance.name, instance);
+	}
 	const factories = declaredContextFactories(declared);
 	const visited = new Set(factories.map((factory) => factory.contextName));
-	const replacementDependencies: AnyContextFactory[] = [];
+	const replacementDependencies: Array<AnyContextFactory> = [];
 	for (const factory of factories) {
 		const name = factory.contextName;
 		for (const [flag, def] of Object.entries(factory.ownedFlags)) {
-			if (sameFlag(node.ownedFlags[flag]!, def)) continue;
+			if (sameFlag(node.ownedFlags[flag]!, def)) {
+				continue;
+			}
 			throw new CrustError(
 				"DEFINITION",
 				`Flag "${flag}" that command "${node.meta.name}" parses for Context "${name}" differs from the definition of the Context "${name}" it declares with .use(). Same-name Contexts on one command must own the same flags: change the declared Context, or use the same factory.`,
@@ -249,7 +267,9 @@ export function checkProvidedContextFlags(
 			);
 		}
 		const provider = providers.get(name);
-		if (!provider || provider.factory === factory) continue;
+		if (!provider || provider.factory === factory) {
+			continue;
+		}
 		if (!sameFlags(factory.ownedFlags, provider.ownedFlags)) {
 			throw new CrustError(
 				"DEFINITION",
@@ -261,10 +281,14 @@ export function checkProvidedContextFlags(
 	}
 	// An array visits entries pushed while iterating, so dependencies are followed transitively.
 	for (const { contextName: name } of replacementDependencies) {
-		if (visited.has(name)) continue;
+		if (visited.has(name)) {
+			continue;
+		}
 		visited.add(name);
 		const provider = providers.get(name);
-		if (!provider) continue;
+		if (!provider) {
+			continue;
+		}
 		const installed = node.flagContexts.get(name) ?? [];
 		const unparsed = Object.keys(provider.ownedFlags).find((flag) => !installed.includes(flag));
 		if (unparsed !== undefined) {
@@ -313,16 +337,20 @@ export function checkReusedFlagShapes(
 }
 
 /** The factories `demands` declare: a demanded instance (an Extension's provided Context) declares its own. */
-export function demandedFactories(demands: CommandNode["demands"]): AnyContextFactory[] {
+export function demandedFactories(demands: CommandNode["demands"]): Array<AnyContextFactory> {
 	return demands.map((demand) => ("contextName" in demand ? demand : demand.factory));
 }
 
 /** Declared factories and their dependencies, transitively, each once. */
-function declaredContextFactories(factories: readonly AnyContextFactory[]): AnyContextFactory[] {
+function declaredContextFactories(
+	factories: ReadonlyArray<AnyContextFactory>,
+): Array<AnyContextFactory> {
 	const visited = new Set<AnyContextFactory>();
-	const visit = (list: readonly AnyContextFactory[]): void => {
+	const visit = (list: ReadonlyArray<AnyContextFactory>): void => {
 		for (const factory of list) {
-			if (visited.has(factory)) continue;
+			if (visited.has(factory)) {
+				continue;
+			}
 			visited.add(factory);
 			visit(factory.use);
 		}
@@ -332,7 +360,7 @@ function declaredContextFactories(factories: readonly AnyContextFactory[]): AnyC
 }
 
 /** Names of the Contexts whose flags {@link installContextFlags} installs for `factories`. */
-export function declaredContextNames(factories: readonly AnyContextFactory[]): Set<string> {
+export function declaredContextNames(factories: ReadonlyArray<AnyContextFactory>): Set<string> {
 	return new Set(declaredContextFactories(factories).map((factory) => factory.contextName));
 }
 
@@ -353,11 +381,15 @@ function sameFlag(a: FlagDef, b: FlagDef): boolean {
 
 // Frozen flag definitions compare structurally; functions and class instances by identity.
 function sameDefinition(a: unknown, b: unknown): boolean {
-	if (a === b) return true;
+	if (a === b) {
+		return true;
+	}
 	if (Array.isArray(a)) {
 		return Array.isArray(b) && a.length === b.length && a.every((v, i) => sameDefinition(v, b[i]));
 	}
-	if (!isPlainObject(a) || !isPlainObject(b)) return false;
+	if (!isPlainObject(a) || !isPlainObject(b)) {
+		return false;
+	}
 	// A key holding `undefined` is an absent key: a definition accepts either.
 	const held = (object: Record<string, unknown>) =>
 		Object.keys(object).filter((key) => object[key] !== undefined);
@@ -366,7 +398,9 @@ function sameDefinition(a: unknown, b: unknown): boolean {
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-	if (typeof value !== "object" || value === null) return false;
+	if (typeof value !== "object" || value === null) {
+		return false;
+	}
 	const proto: unknown = Object.getPrototypeOf(value);
 	return proto === Object.prototype || proto === null;
 }
@@ -413,10 +447,10 @@ export interface ChildEntry {
 }
 
 /** The node's children in insertion order, without materializing pending ones. */
-export function childEntriesOf(node: CommandNode): ChildEntry[] {
+export function childEntriesOf(node: CommandNode): Array<ChildEntry> {
 	const subCommands = node.subCommands;
 	const definitions = lazyChildDefinitions.get(subCommands);
-	const entries: ChildEntry[] = [...childMetaOf(subCommands)].map(([name, meta]) => ({
+	const entries: Array<ChildEntry> = [...childMetaOf(subCommands)].map(([name, meta]) => ({
 		name,
 		meta,
 		resolve: () => subCommands[name]!,
@@ -427,11 +461,15 @@ export function childEntriesOf(node: CommandNode): ChildEntry[] {
 }
 
 /** The node's `.add()` cells in insertion order. */
-export function addedChildrenOf(node: CommandNode): AddedChild[] {
-	const newestFirst: AddedChild[] = [];
-	for (let cell = node.addedChildren; cell; cell = cell.next) newestFirst.push(cell);
-	const added: AddedChild[] = [];
-	for (let i = newestFirst.length - 1; i >= 0; i--) added.push(newestFirst[i]!);
+export function addedChildrenOf(node: CommandNode): Array<AddedChild> {
+	const newestFirst: Array<AddedChild> = [];
+	for (let cell = node.addedChildren; cell; cell = cell.next) {
+		newestFirst.push(cell);
+	}
+	const added: Array<AddedChild> = [];
+	for (let i = newestFirst.length - 1; i >= 0; i--) {
+		added.push(newestFirst[i]!);
+	}
 	return added;
 }
 
@@ -443,11 +481,15 @@ const childRecords = new WeakMap<AddedChild, Record<string, CommandNode>>();
  */
 export function subCommandsOf(node: CommandNode): Record<string, CommandNode> {
 	const head = node.addedChildren;
-	if (head === undefined) return node.subCommands;
+	if (head === undefined) {
+		return node.subCommands;
+	}
 	let record = childRecords.get(head);
 	if (record === undefined) {
 		record = {};
-		for (const entry of childEntriesOf(node)) record[entry.name] = entry.resolve();
+		for (const entry of childEntriesOf(node)) {
+			record[entry.name] = entry.resolve();
+		}
 		childRecords.set(head, record);
 	}
 	return record;
@@ -471,12 +513,16 @@ export function lazyChildRecord(
 	const built = new Map<string, CommandNode>();
 	const definitions = new Map<string, CommandDefinition>();
 	for (const entry of entries) {
-		if (entry.definition) definitions.set(entry.name, entry.definition);
+		if (entry.definition) {
+			definitions.set(entry.name, entry.definition);
+		}
 		Object.defineProperty(record, entry.name, {
 			enumerable: true,
 			get: () => {
 				let child = built.get(entry.name);
-				if (!child) built.set(entry.name, (child = build(entry)));
+				if (!child) {
+					built.set(entry.name, (child = build(entry)));
+				}
 				return child;
 			},
 		});
@@ -496,14 +542,16 @@ export function lazyChildRecord(
 export function commandPathOf(
 	root: CommandNode,
 	definition: CommandDefinition,
-): readonly string[] | undefined {
-	let level: { node: CommandNode; path: readonly string[] }[] = [
+): ReadonlyArray<string> | undefined {
+	let level: Array<{ node: CommandNode; path: ReadonlyArray<string> }> = [
 		{ node: root, path: [root.meta.name] },
 	];
 	while (level.length > 0) {
 		for (const { node, path } of level) {
 			for (const [name, candidate] of lazyChildDefinitions.get(node.subCommands) ?? []) {
-				if (candidate === definition) return Object.freeze([...path, name]);
+				if (candidate === definition) {
+					return Object.freeze([...path, name]);
+				}
 			}
 		}
 		// childEntriesOf keeps insertion order; Object.entries would put integer-like names first.
@@ -537,10 +585,14 @@ export function builtChildOf(
 }
 
 /** The node's children if every one is already built, else `undefined`; never builds one. */
-export function builtChildrenOf(node: CommandNode): CommandNode[] | undefined {
-	if (node.addedChildren) return undefined;
+export function builtChildrenOf(node: CommandNode): Array<CommandNode> | undefined {
+	if (node.addedChildren) {
+		return undefined;
+	}
 	const built = lazyChildBuilt.get(node.subCommands);
-	if (!built) return Object.values(node.subCommands);
+	if (!built) {
+		return Object.values(node.subCommands);
+	}
 	return built.size === lazyChildMeta.get(node.subCommands)!.size ? [...built.values()] : undefined;
 }
 

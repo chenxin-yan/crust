@@ -8,7 +8,7 @@ import { isScriptChoice } from "./escape.ts";
  * completed (possibly empty), it returns that word's candidates. The shell keeps those that
  * start with the word.
  */
-export type Completer = (typed: string) => readonly string[] | Promise<readonly string[]>;
+export type Completer = (typed: string) => ReadonlyArray<string> | Promise<ReadonlyArray<string>>;
 
 /**
  * The hidden command the generated scripts call for a {@link Completer}'s values:
@@ -22,7 +22,7 @@ export const COMPLETE_COMMAND = "__complete";
  * The completer that stands in for `choices` the scripts cannot hold as written, such as one
  * with a space: it answers with every choice, which the scripts quote as they insert it.
  */
-export function choiceCompleter(choices: readonly string[] | undefined): Completer | undefined {
+export function choiceCompleter(choices: ReadonlyArray<string> | undefined): Completer | undefined {
 	return choices?.every(isScriptChoice) === false ? () => choices : undefined;
 }
 
@@ -35,9 +35,13 @@ export function completerAt(root: CommandSnapshot, address: string): Completer |
 		command =
 			command && Object.hasOwn(command.subCommands, name) ? command.subCommands[name] : undefined;
 	}
-	if (command === undefined) return undefined;
+	if (command === undefined) {
+		return undefined;
+	}
 	const declared = completerOf(command, target);
-	if (declared !== undefined) return declared;
+	if (declared !== undefined) {
+		return declared;
+	}
 	// The choices as the walk read them, schema `enum` included; this command alone, not its subtree.
 	const { args, flags } = buildCommandDocumentation({ ...command, subCommands: {} });
 	return choiceCompleter(
@@ -52,12 +56,18 @@ export function completerAt(root: CommandSnapshot, address: string): Completer |
  * member too), any other word for an argument.
  */
 export function completerOf(command: CommandSnapshot, target: string): Completer | undefined {
-	if (!target.startsWith("--")) return command.args.find((arg) => arg.name === target)?.complete;
+	if (!target.startsWith("--")) {
+		return command.args.find((arg) => arg.name === target)?.complete;
+	}
 	const name = target.slice(2);
 	for (const [key, flag] of Object.entries(command.flags)) {
-		if (key === name) return flag.complete;
+		if (key === name) {
+			return flag.complete;
+		}
 		const member = flag.flags?.[name];
-		if (member !== undefined) return member.complete;
+		if (member !== undefined) {
+			return member.complete;
+		}
 	}
 	return undefined;
 }

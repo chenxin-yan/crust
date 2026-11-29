@@ -7,7 +7,7 @@ import { didYouMean, help, noColor, version } from "../src/index.ts";
 
 // One argv case per process; every `.extend()` order runs in turn, separated by
 // markers on both streams, so the parent compares them byte for byte.
-const argv: string[] = JSON.parse(process.argv[2]!);
+const argv: Array<string> = JSON.parse(process.argv[2]!);
 
 const preview = defineExtension("acme:preview")
 	.flags({ preview: { type: "boolean", description: "Show the plan" } })
@@ -17,14 +17,19 @@ const stage = defineExtension("acme:stage").setup(({ defer }) => {
 	const previous = process.env.ACME_STAGE;
 	process.env.ACME_STAGE = "staging";
 	defer(() => {
-		if (previous === undefined) delete process.env.ACME_STAGE;
-		else process.env.ACME_STAGE = previous;
+		if (previous === undefined) {
+			delete process.env.ACME_STAGE;
+		} else {
+			process.env.ACME_STAGE = previous;
+		}
 	});
 });
 
 // A gate must run before every action, after setups, and never when a handler or fallback takes over.
 const gate = defineExtension("acme:gate").preRun((ctx) => {
-	if (process.env.ACME_STAGE !== "staging") throw new Error("gate ran before setup");
+	if (process.env.ACME_STAGE !== "staging") {
+		throw new Error("gate ran before setup");
+	}
 	ctx.stderr("[gate] checked");
 });
 
@@ -55,7 +60,7 @@ const extensions = [
 ] as const;
 
 /** Each rotation of `items` and its reverse: every relative order of any pair or triple, and every position. */
-function* orders<T>(items: readonly T[]): Generator<T[]> {
+function* orders<T>(items: ReadonlyArray<T>): Generator<Array<T>> {
 	for (let shift = 0; shift < items.length; shift++) {
 		const rotation = [...items.slice(shift), ...items.slice(0, shift)];
 		yield rotation;

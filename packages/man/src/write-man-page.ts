@@ -1,7 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import { renderManPageMdoc, type RenderManPageMdocOptions } from "./mdoc.ts";
+import { renderManPageMdoc } from "./mdoc.ts";
+import type { RenderManPageMdocOptions } from "./mdoc.ts";
 
 export interface WriteManPageOptions extends RenderManPageMdocOptions {
 	/**

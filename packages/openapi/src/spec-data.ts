@@ -1,19 +1,22 @@
 // The data files `crust build` writes for a URL spec below its artifact directory, beside the whole
 // spec: an index of the generated top-level commands, which a built CLI reads at start, and the part
 // of the spec each top-level group needs, which its command reads when first used.
-import { type CommandConfig, type CommandSnapshot, defineCommand } from "@crustjs/core";
+import { defineCommand } from "@crustjs/core";
+import type { CommandConfig, CommandSnapshot } from "@crustjs/core";
 
 import type { OpenApiSpec } from "./api-command.ts";
 import {
-	type AddedCommands,
-	type GenerateOptions,
-	type GeneratedDefinition,
 	groupChildren,
 	groupMeta,
 	groupTree,
 	operationCommand,
-	type OperationMeta,
 	operationMeta,
+} from "./commands.ts";
+import type {
+	AddedCommands,
+	GenerateOptions,
+	GeneratedDefinition,
+	OperationMeta,
 } from "./commands.ts";
 import type { CommandPlan } from "./lint.ts";
 import { kebab } from "./names.ts";
@@ -37,22 +40,22 @@ const MAX_FILE_NAME = 64;
 export interface SpecIndex {
 	readonly version: typeof INDEX_VERSION;
 	/** The generated root commands, in order. */
-	readonly commands: readonly {
+	readonly commands: ReadonlyArray<{
 		readonly name: string;
 		/** Its metadata, with the override's package keys (`CommandExtras`) as JSON. */
 		readonly meta: OperationMeta;
 		readonly operationId: string;
 		/** The data file its operation is read from. */
 		readonly file: string;
-	}[];
+	}>;
 	/** The top-level groups, in order; a group of added commands only has no operations and no `file`. */
-	readonly groups: readonly {
+	readonly groups: ReadonlyArray<{
 		readonly name: string;
 		readonly meta: Pick<CommandConfig, "description">;
 		/** Its generated commands' operations, at any depth. */
-		readonly operationIds: readonly string[];
+		readonly operationIds: ReadonlyArray<string>;
 		readonly file?: string;
-	}[];
+	}>;
 }
 
 /**
@@ -65,8 +68,8 @@ export interface SpecIndex {
 export function specDataFiles(
 	spec: OpenApiSpec,
 	specText: string,
-	plans: readonly CommandPlan[],
-	added: readonly AddedCommands[],
+	plans: ReadonlyArray<CommandPlan>,
+	added: ReadonlyArray<AddedCommands>,
 ): Map<string, string> {
 	const tree = groupTree(plans, added);
 	const byGroup = Map.groupBy(
@@ -75,7 +78,7 @@ export function specDataFiles(
 	);
 	const files = groupFiles([...byGroup.keys()]);
 	// An override's output schema may `$ref` what none of its operations does.
-	const slice = (planned: readonly CommandPlan[]) =>
+	const slice = (planned: ReadonlyArray<CommandPlan>) =>
 		JSON.stringify(
 			sliceSpec(
 				spec,
@@ -84,11 +87,17 @@ export function specDataFiles(
 			),
 		);
 	const slices = new Map<string, string>();
-	if (tree.plans.length > 0) slices.set(ROOT_FILE, slice(tree.plans));
-	for (const [group, groupPlans] of byGroup) slices.set(files.get(group)!, slice(groupPlans));
+	if (tree.plans.length > 0) {
+		slices.set(ROOT_FILE, slice(tree.plans));
+	}
+	for (const [group, groupPlans] of byGroup) {
+		slices.set(files.get(group)!, slice(groupPlans));
+	}
 	const { Buffer } = process.getBuiltinModule("node:buffer");
 	let size = 0;
-	for (const text of slices.values()) size += Buffer.byteLength(text);
+	for (const text of slices.values()) {
+		size += Buffer.byteLength(text);
+	}
 	const whole = size > MAX_SLICES_RATIO * Buffer.byteLength(specText);
 	const fileOf = (file: string) => (whole ? BUILT_SPEC_FILE : file);
 	const index: SpecIndex = {
@@ -118,7 +127,7 @@ export function specDataFiles(
  * that come out alike (also by case), numbered in code unit order of the names so every build and
  * platform agrees.
  */
-function groupFiles(groups: readonly string[]): Map<string, string> {
+function groupFiles(groups: ReadonlyArray<string>): Map<string, string> {
 	const taken = new Map<string, number>();
 	const files = new Map<string, string>();
 	for (const group of [...groups].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
@@ -147,15 +156,17 @@ function groupFiles(groups: readonly string[]): Map<string, string> {
  */
 function sliceSpec(
 	spec: OpenApiSpec,
-	operations: readonly Pick<Operation, "method" | "path">[],
-	roots: readonly unknown[] = [],
+	operations: ReadonlyArray<Pick<Operation, "method" | "path">>,
+	roots: ReadonlyArray<unknown> = [],
 ): OpenApiSpec {
 	const methods = new Set<string>(METHODS);
 	const kept = Map.groupBy(operations, ({ path }) => path);
 	const paths: Record<string, unknown> = {};
 	for (const [path, item] of Object.entries(spec.paths ?? {})) {
 		const own = kept.get(path);
-		if (own === undefined || typeof item !== "object" || item === null) continue;
+		if (own === undefined || typeof item !== "object" || item === null) {
+			continue;
+		}
 		const referencing = Object.hasOwn(item, "$ref");
 		put(
 			paths,
@@ -175,27 +186,37 @@ function sliceSpec(
 	}
 	const slice: Record<string, unknown> = {};
 	for (const key of ["openapi", "swagger", "security"]) {
-		if (Object.hasOwn(spec, key)) slice[key] = spec[key];
+		if (Object.hasOwn(spec, key)) {
+			slice[key] = spec[key];
+		}
 	}
 	slice.paths = paths;
 
 	const refs = new Set<string>();
 	const walked = new WeakSet<object>();
-	const pending: unknown[] = [paths, ...roots];
+	const pending: Array<unknown> = [paths, ...roots];
 	while (pending.length > 0) {
 		const value = pending.pop();
-		if (typeof value !== "object" || value === null || walked.has(value)) continue;
+		if (typeof value !== "object" || value === null || walked.has(value)) {
+			continue;
+		}
 		walked.add(value);
 		const ref: unknown = (value as { $ref?: unknown }).$ref;
 		if (isLocalRef(ref) && !refs.has(ref)) {
 			refs.add(ref);
 			const keys = pointerKeys(ref);
 			// `#` is the whole document.
-			if (keys?.length === 0) return spec;
+			if (keys?.length === 0) {
+				return spec;
+			}
 			const target = keys === undefined ? undefined : copyTarget(spec, slice, keys);
-			if (target !== undefined) pending.push(target);
+			if (target !== undefined) {
+				pending.push(target);
+			}
 		}
-		for (const child of Object.values(value)) pending.push(child);
+		for (const child of Object.values(value)) {
+			pending.push(child);
+		}
 	}
 	return slice;
 }
@@ -204,7 +225,11 @@ function sliceSpec(
  * Copies the value at `keys` in `spec` to the same place in `slice`, creating the objects and arrays
  * on the way, and returns it; `undefined` when it does not exist or `slice` already holds it.
  */
-function copyTarget(spec: OpenApiSpec, slice: Record<string, unknown>, keys: readonly string[]) {
+function copyTarget(
+	spec: OpenApiSpec,
+	slice: Record<string, unknown>,
+	keys: ReadonlyArray<string>,
+) {
 	let source: unknown = spec;
 	let target: Record<string, unknown> = slice;
 	for (const [position, key] of keys.entries()) {
@@ -214,13 +239,19 @@ function copyTarget(spec: OpenApiSpec, slice: Record<string, unknown>, keys: rea
 		const next: unknown = (source as Record<string, unknown>)[key];
 		const held = Object.hasOwn(target, key) ? target[key] : undefined;
 		// The spec's own value is there, with everything below it.
-		if (held === next) return undefined;
+		if (held === next) {
+			return undefined;
+		}
 		if (position === keys.length - 1) {
 			put(target, key, next);
 			return next;
 		}
-		if (typeof next !== "object" || next === null) return undefined;
-		if (held === undefined) put(target, key, Array.isArray(next) ? [] : {});
+		if (typeof next !== "object" || next === null) {
+			return undefined;
+		}
+		if (held === undefined) {
+			put(target, key, Array.isArray(next) ? [] : {});
+		}
 		source = next;
 		target = target[key] as Record<string, unknown>;
 	}
@@ -311,7 +342,7 @@ export function onlyOperations(spec: OpenApiSpec, operationIds: ReadonlySet<stri
 /** A data file of a built CLI, and the plans of generated operations in it. */
 export interface DataFile {
 	readonly spec: OpenApiSpec;
-	readonly plans: (operationIds: readonly string[]) => CommandPlan[];
+	readonly plans: (operationIds: ReadonlyArray<string>) => Array<CommandPlan>;
 }
 
 /**
@@ -320,10 +351,10 @@ export interface DataFile {
  */
 export function indexedCommands(
 	index: SpecIndex,
-	added: readonly AddedCommands[],
+	added: ReadonlyArray<AddedCommands>,
 	options: Omit<GenerateOptions, "spec">,
 	planned: (file: string) => DataFile,
-): GeneratedDefinition[] {
+): Array<GeneratedDefinition> {
 	return [
 		...index.commands.map(({ name, meta, operationId, file }) =>
 			operationCommand(name, meta, () => {
@@ -335,7 +366,7 @@ export function indexedCommands(
 		...index.groups.map(({ name, meta, operationIds, file }) =>
 			defineCommand(name, meta, (command) => {
 				let spec: OpenApiSpec = {};
-				let plans: CommandPlan[] = [];
+				let plans: Array<CommandPlan> = [];
 				if (file !== undefined) {
 					const data = planned(file);
 					spec = data.spec;
@@ -355,18 +386,22 @@ export function indexedCommands(
  */
 export function missingCommands(
 	snapshot: CommandSnapshot,
-	plans: readonly CommandPlan[],
-): string[] | undefined {
-	if (plans.length === 0) return [];
+	plans: ReadonlyArray<CommandPlan>,
+): Array<string> | undefined {
+	if (plans.length === 0) {
+		return [];
+	}
 	const pathOf = ({ group, name }: CommandPlan) => (group === "" ? name : `${group} ${name}`);
 	const tops = new Set(plans.map((plan) => pathOf(plan).split(" ")[0]!));
-	let fewest: string[] | undefined;
+	let fewest: Array<string> | undefined;
 	const nodes = [snapshot];
 	for (const node of nodes) {
 		const children = Object.keys(node.subCommands);
 		if (children.some((name) => tops.has(name))) {
 			const missing = plans.flatMap((plan) => (holds(node, plan) ? [] : [pathOf(plan)]));
-			if (fewest === undefined || missing.length < fewest.length) fewest = missing;
+			if (fewest === undefined || missing.length < fewest.length) {
+				fewest = missing;
+			}
 		}
 		nodes.push(...Object.values(node.subCommands));
 	}
@@ -378,7 +413,9 @@ function holds(node: CommandSnapshot, plan: CommandPlan): boolean {
 	let command: CommandSnapshot | undefined = node;
 	for (const word of [...(plan.group === "" ? [] : plan.group.split(" ")), plan.name]) {
 		command = Object.hasOwn(command.subCommands, word) ? command.subCommands[word] : undefined;
-		if (command === undefined) return false;
+		if (command === undefined) {
+			return false;
+		}
 	}
 	return isPlannedCommand(command, plan);
 }

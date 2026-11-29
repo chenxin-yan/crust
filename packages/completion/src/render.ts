@@ -1,4 +1,5 @@
-import { CrustError, type BuildArtifacts, type CommandSnapshot } from "@crustjs/core";
+import { CrustError } from "@crustjs/core";
+import type { BuildArtifacts, CommandSnapshot } from "@crustjs/core";
 
 import { assertSafeBinName, sanitizeFreeText } from "./escape.ts";
 import type { CompletionOptions, CompletionShell } from "./index.ts";
@@ -60,7 +61,7 @@ function prepareRender(root: CommandSnapshot, options: CompletionOptions) {
 export function renderCompletionFiles(
 	root: CommandSnapshot,
 	options: CompletionOptions,
-	shells: readonly CompletionShell[],
+	shells: ReadonlyArray<CompletionShell>,
 ): BuildArtifacts {
 	const { spec, binName, version, command } = prepareRender(root, options);
 	return shells.map((shell) => ({
@@ -83,12 +84,14 @@ export async function writeCompletionFiles(
 	outputDir: string,
 	root: CommandSnapshot,
 	options: CompletionOptions,
-	shells: readonly CompletionShell[],
+	shells: ReadonlyArray<CompletionShell>,
 ): Promise<void> {
 	const { mkdir, writeFile } = process.getBuiltinModule("node:fs/promises");
 	const { join, resolve } = process.getBuiltinModule("node:path");
 	const dir = resolve(outputDir);
 	const files = renderCompletionFiles(root, options, shells);
 	await mkdir(dir, { recursive: true });
-	for (const file of files) await writeFile(join(dir, file.path), file.content);
+	for (const file of files) {
+		await writeFile(join(dir, file.path), file.content);
+	}
 }

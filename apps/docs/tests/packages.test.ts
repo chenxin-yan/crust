@@ -7,12 +7,8 @@ import { pageSchema } from "fumadocs-core/source/schema";
 import { dynamic } from "fumadocs-mdx/runtime/dynamic";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-	MODULE_PACKAGES,
-	type MdastNode,
-	packagePageSchema,
-	remarkPackageTable,
-} from "../package-pages";
+import { MODULE_PACKAGES, packagePageSchema, remarkPackageTable } from "../package-pages";
+import type { MdastNode } from "../package-pages";
 import * as sourceConfig from "../source.config";
 import { PACKAGES } from "../src/lib/packages";
 
@@ -47,7 +43,7 @@ describe("remarkPackageTable", () => {
 		attributes: [{ type: "mdxJsxAttribute", name: "group", value: group }],
 		children: [],
 	});
-	const expand = (children: MdastNode[]) => {
+	const expand = (children: Array<MdastNode>) => {
 		const tree: MdastNode = { type: "root", children };
 		remarkPackageTable()(tree, { path: "index.mdx" });
 		return tree.children ?? [];

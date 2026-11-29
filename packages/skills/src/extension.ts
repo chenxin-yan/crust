@@ -1,19 +1,17 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
-import {
-	type BuildArtifacts,
-	type CommandDefinition,
-	type CommandShape,
-	type Extension,
-	type ExtensionBuildContext,
-	type ExtensionFactory,
-	type ExtensionSectionContribution,
-	type InvocationIO,
-	type CommandSnapshot,
-	CrustError,
-	defineCommand,
-	defineExtension,
+import { CrustError, defineCommand, defineExtension } from "@crustjs/core";
+import type {
+	BuildArtifacts,
+	CommandDefinition,
+	CommandShape,
+	Extension,
+	ExtensionBuildContext,
+	ExtensionFactory,
+	ExtensionSectionContribution,
+	InvocationIO,
+	CommandSnapshot,
 } from "@crustjs/core";
 // @crustjs/prompts and @crustjs/progress load inside the `skills` command so other commands skip their import cost.
 import { bold, dim, yellow } from "@crustjs/style";
@@ -46,8 +44,8 @@ import {
 	SkillSourceUnavailableError,
 	loadPackagedSkills,
 	readSkillFrontmatter,
-	type PackagedSkill,
 } from "./source.ts";
+import type { PackagedSkill } from "./source.ts";
 import type { SkillOptions, SkillStatusResult } from "./types.ts";
 
 const DEFAULT_SKILL_COMMAND_NAME = "skills";
@@ -64,8 +62,12 @@ async function resolveScope(
 	nonInteractive = false,
 ): Promise<Scope> {
 	const scope = rawScope ?? options.defaultScope;
-	if (scope) return scope;
-	if (nonInteractive) return DEFAULT_SKILL_SCOPE;
+	if (scope) {
+		return scope;
+	}
+	if (nonInteractive) {
+		return DEFAULT_SKILL_SCOPE;
+	}
 	const { select } = await import("@crustjs/prompts");
 	return select<Scope>({
 		message: "Select scope",
@@ -77,10 +79,12 @@ async function resolveScope(
 	});
 }
 
-function parseAgentFlag(values: readonly string[]): AgentTarget[] {
+function parseAgentFlag(values: ReadonlyArray<string>): Array<AgentTarget> {
 	return [...new Set(values)].map((value) => {
 		const agent = ALL_AGENTS.find((id) => id === value);
-		if (agent) return agent;
+		if (agent) {
+			return agent;
+		}
 		throw new CrustError(
 			"PARSE",
 			`Unknown agent "${value}" for --agent. Agent ids are listed at https://crustjs.com/docs/modules/skills#supported-agents.`,
@@ -90,7 +94,7 @@ function parseAgentFlag(values: readonly string[]): AgentTarget[] {
 }
 
 /** Checks `--skill` values against the packaged skills. */
-function checkSkillFlag(names: readonly string[]): readonly string[] {
+function checkSkillFlag(names: ReadonlyArray<string>): ReadonlyArray<string> {
 	const skills = loadPackagedSkills().map((packagedSkill) => packagedSkill.name);
 	const unknown = names.find((name) => !skills.includes(name));
 	if (unknown !== undefined) {
@@ -110,7 +114,10 @@ function conflictWarning(name: string, outputDir: string): string {
 }
 
 /** One label per link folder: the shared folder reads "Shared", others name their agents. */
-function linkLabels(entries: readonly { agent?: AgentTarget; outputDir: string }[], scope: Scope) {
+function linkLabels(
+	entries: ReadonlyArray<{ agent?: AgentTarget; outputDir: string }>,
+	scope: Scope,
+) {
 	return [...Map.groupBy(entries, (entry) => entry.outputDir)].map(([outputDir, group]) => ({
 		outputDir,
 		label:
@@ -135,14 +142,18 @@ async function repairInstalledSkill(
 	const conflicts = new Set(
 		status.agents.filter((entry) => entry.status === "conflict").map((entry) => entry.outputDir),
 	);
-	for (const outputDir of conflicts) io.stderr(conflictWarning(packagedSkill.name, outputDir));
+	for (const outputDir of conflicts) {
+		io.stderr(conflictWarning(packagedSkill.name, outputDir));
+	}
 	const dangling = status.agents.filter((entry) => entry.status === "dangling");
 	if (dangling.length === 0) {
 		io.stdout(dim(`No repairs needed [${packagedSkill.name}] (${effectiveScope}).`));
 		return;
 	}
 	// Agent links point at the shared link, so they cannot be repaired past a conflict there.
-	if (conflicts.has(join(sharedSkillsDir(effectiveScope), packagedSkill.name))) return;
+	if (conflicts.has(join(sharedSkillsDir(effectiveScope), packagedSkill.name))) {
+		return;
+	}
 
 	try {
 		const result = await installSkill({
@@ -161,7 +172,9 @@ async function repairInstalledSkill(
 		}
 	} catch (error) {
 		// The entry may change hands between the status check and install (TOCTOU).
-		if (!(error instanceof SkillConflictError)) throw error;
+		if (!(error instanceof SkillConflictError)) {
+			throw error;
+		}
 		io.stderr(conflictWarning(packagedSkill.name, error.details.outputDir));
 	}
 }
@@ -178,12 +191,14 @@ async function repairBrokenSharedLink(packagedSkill: PackagedSkill, scope: Scope
 		sourceDir: packagedSkill.sourceDir,
 		scope,
 	});
-	if (shared.status !== "dangling" || existsSync(shared.outputDir)) return;
+	if (shared.status !== "dangling" || existsSync(shared.outputDir)) {
+		return;
+	}
 	await installSkill({ sourceDir: packagedSkill.sourceDir, agents: [], scope });
 }
 
 async function autoRepairSkills(options: SkillOptions, io: SkillIO): Promise<void> {
-	let skills: readonly PackagedSkill[];
+	let skills: ReadonlyArray<PackagedSkill>;
 	try {
 		skills = loadPackagedSkills();
 	} catch (error) {
@@ -198,7 +213,7 @@ async function autoRepairSkills(options: SkillOptions, io: SkillIO): Promise<voi
 		}
 		return;
 	}
-	const configuredScopes: Scope[] = options.defaultScope
+	const configuredScopes: Array<Scope> = options.defaultScope
 		? [options.defaultScope]
 		: ["project", "global"];
 	const scopes = [...new Set(configuredScopes.map(resolveEffectiveScope))];
@@ -222,7 +237,7 @@ async function autoRepairSkills(options: SkillOptions, io: SkillIO): Promise<voi
 function formatSkillDocumentation(
 	commandName: string,
 	appName: string,
-	load: () => readonly PackagedSkill[],
+	load: () => ReadonlyArray<PackagedSkill>,
 ): string {
 	try {
 		return load()
@@ -251,7 +266,10 @@ function formatSkillDocumentation(
  * The skills {@link buildSkills} writes, read from the options and the authored `SKILL.md` files
  * instead of the build output, so the docs section is the same whatever the build hooks' order.
  */
-function plannedSkills(options: SkillOptions, snapshot: CommandSnapshot): readonly PackagedSkill[] {
+function plannedSkills(
+	options: SkillOptions,
+	snapshot: CommandSnapshot,
+): ReadonlyArray<PackagedSkill> {
 	const skills = new Map<string, string>();
 	for (const extra of options.extras ?? []) {
 		const dir = resolvePathLike(extra);
@@ -316,7 +334,7 @@ type SkillInstallFlags = {
  */
 export type SkillCommandDefinition<
 	Command extends string = typeof DEFAULT_SKILL_COMMAND_NAME,
-	Aliases extends readonly string[] = SkillCommandAliases<Command>,
+	Aliases extends ReadonlyArray<string> = SkillCommandAliases<Command>,
 > = CommandDefinition<
 	Command,
 	Aliases,
@@ -349,7 +367,8 @@ type SkillCommandAliases<Command extends string> = Command extends typeof DEFAUL
 
 // A non-literal name cannot be keyed statically, so it keeps the open command namespace.
 type SkillCommands<Command extends string> = string extends Command
-	? readonly CommandDefinition<any, any, any, any>[]
+	? // oxlint-disable-next-line typescript/no-explicit-any -- accepts every instantiation.
+		ReadonlyArray<CommandDefinition<any, any, any, any>>
 	: readonly [SkillCommandDefinition<Command>];
 
 /**
@@ -373,23 +392,27 @@ const skillFactory: ExtensionFactory<
 	{},
 	[],
 	{},
-	readonly [SkillCommandDefinition<string, readonly string[]>]
+	readonly [SkillCommandDefinition<string, ReadonlyArray<string>>]
 > = defineExtension(SKILLS).factory((extension, options) => {
 	const commandName = options.command ?? DEFAULT_SKILL_COMMAND_NAME;
 	const runtime = extension.add(buildSkillCommand(commandName, options)).preRun(async (context) => {
-		if (context.commandPath[1] === commandName || options.autoUpdate === false) return;
+		if (context.commandPath[1] === commandName || options.autoUpdate === false) {
+			return;
+		}
 		// Only an installed CLI repairs its links. From source, the packaged directory is a
 		// checkout's last build, and repairing would move every link away from the installed
 		// CLI, which then moves them back on its next run.
-		if (isSourceRun()) return;
+		if (isSourceRun()) {
+			return;
+		}
 		await autoRepairSkills(options, context);
 	});
 	// Skills are loaded when a snapshot is prepared, not at construction, so
 	// help and man pages reflect the packaged directory as it exists at render time.
 	const section = (
 		appName: string,
-		load: () => readonly PackagedSkill[],
-	): readonly ExtensionSectionContribution[] => [
+		load: () => ReadonlyArray<PackagedSkill>,
+	): ReadonlyArray<ExtensionSectionContribution> => [
 		{
 			command: [],
 			title: SKILLS_SECTION_TITLE,
@@ -422,7 +445,7 @@ export { skillsExtension as skills };
 type SkillStatusEntry = SkillStatusResult["agents"][number];
 type SkillStatusMap = ReadonlyMap<AgentTarget, SkillStatusEntry>;
 
-function installedAgents(statusMap: SkillStatusMap): AgentTarget[] {
+function installedAgents(statusMap: SkillStatusMap): Array<AgentTarget> {
 	return [...statusMap.values()].flatMap((entry) =>
 		entry.status === "linked" || entry.status === "dangling" ? [entry.agent] : [],
 	);
@@ -443,9 +466,9 @@ async function loadStatuses(scope: Scope): Promise<Map<PackagedSkill, SkillStatu
 
 async function selectSkills(
 	message: string,
-	skills: readonly PackagedSkill[],
-	defaults?: readonly PackagedSkill[],
-): Promise<PackagedSkill[]> {
+	skills: ReadonlyArray<PackagedSkill>,
+	defaults?: ReadonlyArray<PackagedSkill>,
+): Promise<Array<PackagedSkill>> {
 	const { multiselect } = await import("@crustjs/prompts");
 	const names = await multiselect({
 		message,
@@ -462,7 +485,7 @@ async function selectSkills(
 
 function reportAgentDirs(
 	io: SkillIO,
-	entries: readonly { agent?: AgentTarget; outputDir: string }[],
+	entries: ReadonlyArray<{ agent?: AgentTarget; outputDir: string }>,
 	scope: Scope,
 ): void {
 	// Agents sharing one directory report as one line.
@@ -475,9 +498,9 @@ async function installSkills(opts: {
 	scope: Scope;
 	installAll: boolean;
 	/** From `--agent`: skips the agent prompt and conflict confirmations. */
-	agents?: readonly AgentTarget[] | undefined;
+	agents?: ReadonlyArray<AgentTarget> | undefined;
 	/** From `--skill`: skips the skill prompt. */
-	skills?: readonly string[] | undefined;
+	skills?: ReadonlyArray<string> | undefined;
 	io: SkillIO;
 }): Promise<void> {
 	const { installAll, io } = opts;
@@ -491,7 +514,9 @@ async function installSkills(opts: {
 		);
 	}
 	let statuses = [...(await loadStatuses(effectiveScope))];
-	if (statuses.length === 0) return;
+	if (statuses.length === 0) {
+		return;
+	}
 	const namedSkills = opts.skills;
 	if (namedSkills) {
 		statuses = statuses.filter(([packagedSkill]) => namedSkills.includes(packagedSkill.name));
@@ -512,9 +537,10 @@ async function installSkills(opts: {
 		}
 	}
 
-	let selected: AgentTarget[];
-	if (opts.agents) selected = [...opts.agents];
-	else {
+	let selected: Array<AgentTarget>;
+	if (opts.agents) {
+		selected = [...opts.agents];
+	} else {
 		const detected = new Set(await detectInstalledAgents());
 		const installed = new Set(statuses.flatMap(([, statusMap]) => installedAgents(statusMap)));
 		// Agents reading the shared folder need no link of their own.
@@ -522,8 +548,9 @@ async function installSkills(opts: {
 			(agent) =>
 				!readsSharedFolder(agent, effectiveScope) && (detected.has(agent) || installed.has(agent)),
 		);
-		if (installAll || candidates.length === 0) selected = candidates;
-		else {
+		if (installAll || candidates.length === 0) {
+			selected = candidates;
+		} else {
 			// Every skill links into the same per-agent skills root; hint that root.
 			const rootHint = (agent: AgentTarget) => {
 				const outputDir = statuses[0]?.[1].get(agent)?.outputDir;
@@ -562,7 +589,7 @@ async function installSkills(opts: {
 async function installSelectedAgents(opts: {
 	packagedSkill: PackagedSkill;
 	statusMap: SkillStatusMap;
-	selected: readonly AgentTarget[];
+	selected: ReadonlyArray<AgentTarget>;
 	scope: Scope;
 	/** Skip conflicts with a warning instead of asking to overwrite. */
 	nonInteractive: boolean;
@@ -587,8 +614,8 @@ async function installSelectedAgents(opts: {
 		import("@crustjs/prompts"),
 	]);
 	// Each approval covers only the path it named; a conflict at another path is asked about separately.
-	const install = async (agents: AgentTarget[], label: string) => {
-		const approved: string[] = [];
+	const install = async (agents: Array<AgentTarget>, label: string) => {
+		const approved: Array<string> = [];
 		for (;;) {
 			try {
 				return await spinner({
@@ -597,7 +624,9 @@ async function installSelectedAgents(opts: {
 						installSkill({ sourceDir: packagedSkill.sourceDir, agents, scope, force: approved }),
 				});
 			} catch (error) {
-				if (!(error instanceof SkillConflictError)) throw error;
+				if (!(error instanceof SkillConflictError)) {
+					throw error;
+				}
 				const skipped = `Skipped ${error.details.agent ? label : SHARED_LABEL} [${packagedSkill.name}]: directory is not owned by this skill.`;
 				if (nonInteractive) {
 					io.stderr(yellow(skipped));
@@ -617,12 +646,16 @@ async function installSelectedAgents(opts: {
 	};
 
 	const sharedResult = await install([], SHARED_LABEL);
-	if (!sharedResult) return;
+	if (!sharedResult) {
+		return;
+	}
 	const linked: Array<{ agent?: AgentTarget; outputDir: string }> =
 		sharedResult.shared.status === "up-to-date" ? [] : [sharedResult.shared];
 	for (const agents of groupAgentsByOutputDir(toInstall, scope, packagedSkill.name).values()) {
 		const result = await install(agents, agents.map((agent) => AGENT_LABELS[agent]).join(", "));
-		if (result) linked.push(...result.agents);
+		if (result) {
+			linked.push(...result.agents);
+		}
 	}
 	if (linked.length > 0) {
 		io.stdout(`\n${bold(`Installed "${packagedSkill.name}"`)}`);
@@ -634,7 +667,7 @@ async function uninstallSkills(opts: {
 	scope: Scope;
 	removeAll: boolean;
 	/** From `--skill`: skips the skill prompt. */
-	skills?: readonly string[] | undefined;
+	skills?: ReadonlyArray<string> | undefined;
 	io: SkillIO;
 }): Promise<void> {
 	const { removeAll, skills: namedSkills, io } = opts;
@@ -667,7 +700,9 @@ async function uninstallSkills(opts: {
 			task: () => uninstallSkill({ name: packagedSkill.name, scope: effectiveScope }),
 		});
 		const removed = result.agents.filter((entry) => entry.status === "removed");
-		if (removed.length === 0) continue;
+		if (removed.length === 0) {
+			continue;
+		}
 		io.stdout(`\n${bold(`Removed "${packagedSkill.name}"`)}`);
 		reportAgentDirs(io, removed, effectiveScope);
 	}
@@ -715,8 +750,8 @@ type SkillActionContext = SkillIO & {
 	flags: {
 		scope?: Scope | undefined;
 		all?: boolean | undefined;
-		agent?: readonly string[] | undefined;
-		skill?: readonly string[] | undefined;
+		agent?: ReadonlyArray<string> | undefined;
+		skill?: ReadonlyArray<string> | undefined;
 	};
 };
 

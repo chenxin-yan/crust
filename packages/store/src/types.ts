@@ -62,7 +62,7 @@ interface StringFieldDef extends ScalarFieldBase<string> {
 	/** Default string value when the field is not persisted. */
 	default?: string | undefined;
 	/** The only values the field accepts; a literal tuple narrows its type to their union. */
-	choices?: readonly string[] | undefined;
+	choices?: ReadonlyArray<string> | undefined;
 }
 
 /** A scalar number field. */
@@ -90,27 +90,27 @@ interface ArrayFieldBase<V> extends FieldDefBase<V> {
 }
 
 /** An array of strings field. */
-interface StringArrayFieldDef extends ArrayFieldBase<string[]> {
+interface StringArrayFieldDef extends ArrayFieldBase<Array<string>> {
 	type: "string";
 	/** Default string array value when the field is not persisted. */
-	default?: readonly string[] | undefined;
+	default?: ReadonlyArray<string> | undefined;
 	/** The only values each item accepts; a literal tuple narrows the item type to their union. */
-	choices?: readonly string[] | undefined;
+	choices?: ReadonlyArray<string> | undefined;
 }
 
 /** An array of numbers field. */
-interface NumberArrayFieldDef extends ArrayFieldBase<number[]> {
+interface NumberArrayFieldDef extends ArrayFieldBase<Array<number>> {
 	type: "number";
 	/** Default number array value when the field is not persisted. */
-	default?: readonly number[] | undefined;
+	default?: ReadonlyArray<number> | undefined;
 	choices?: never;
 }
 
 /** An array of booleans field. */
-interface BooleanArrayFieldDef extends ArrayFieldBase<boolean[]> {
+interface BooleanArrayFieldDef extends ArrayFieldBase<Array<boolean>> {
 	type: "boolean";
 	/** Default boolean array value when the field is not persisted. */
-	default?: readonly boolean[] | undefined;
+	default?: ReadonlyArray<boolean> | undefined;
 	choices?: never;
 }
 
@@ -184,9 +184,9 @@ type InferFieldValue<F extends FieldDef> = F extends {
 	? InferOutput<S>
 	: F extends { type: ValueType }
 		? F extends { array: true }
-			? F extends { default: readonly ResolvePrimitive<F["type"]>[] }
-				? FieldItem<F>[]
-				: FieldItem<F>[] | undefined
+			? F extends { default: ReadonlyArray<ResolvePrimitive<F["type"]>> }
+				? Array<FieldItem<F>>
+				: Array<FieldItem<F>> | undefined
 			: F extends { default: ResolvePrimitive<F["type"]> }
 				? FieldItem<F>
 				: FieldItem<F> | undefined
@@ -194,7 +194,7 @@ type InferFieldValue<F extends FieldDef> = F extends {
 
 /** A core field's value, or one item of an array field: its `choices` union when declared. */
 type FieldItem<F extends { type: ValueType }> = F extends {
-	choices: readonly (infer C extends string)[];
+	choices: ReadonlyArray<infer C extends string>;
 }
 	? C
 	: ResolvePrimitive<F["type"]>;

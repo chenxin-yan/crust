@@ -11,7 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import { type AnyCrust, Crust, defineExtension } from "@crustjs/core";
+import { Crust, defineExtension } from "@crustjs/core";
+import type { AnyCrust } from "@crustjs/core";
 import { renderHelp } from "@crustjs/extensions";
 import { withTerminalIO } from "@crustjs/prompts";
 import { createPromptIO } from "@crustjs/prompts/testing";
@@ -53,8 +54,11 @@ afterEach(async () => {
 	vi.unstubAllEnvs();
 	await reapBoundedProcesses();
 	process.exitCode = originalExitCode ?? 0;
-	if (originalArgv1 === undefined) process.argv.length = 1;
-	else process.argv[1] = originalArgv1;
+	if (originalArgv1 === undefined) {
+		process.argv.length = 1;
+	} else {
+		process.argv[1] = originalArgv1;
+	}
 	await rm(tempRoot, { recursive: true, force: true });
 });
 
@@ -113,13 +117,16 @@ async function onTerminal<T>(run: () => Promise<T>): Promise<T> {
 	try {
 		return await run();
 	} finally {
-		if (stderrIsTTY) Object.defineProperty(process.stderr, "isTTY", stderrIsTTY);
-		else Reflect.deleteProperty(process.stderr, "isTTY");
+		if (stderrIsTTY) {
+			Object.defineProperty(process.stderr, "isTTY", stderrIsTTY);
+		} else {
+			Reflect.deleteProperty(process.stderr, "isTTY");
+		}
 	}
 }
 
 /** Runs `demo <argv>` on a fake terminal from `tempRoot`. */
-function executeWithPrompts(argv: string[]) {
+function executeWithPrompts(argv: Array<string>) {
 	const harness = createPromptIO();
 	const run = withCwd(tempRoot, () =>
 		withTerminalIO(harness.io, () => createApp().execute({ argv })),
@@ -179,7 +186,9 @@ describe("skills extension packaged directory", () => {
 	/** Build hook output, keyed by artifact path with text content. */
 	async function buildArtifacts(app: AnyCrust): Promise<Map<string, string>> {
 		const { files, error } = await runBuildHooks(app);
-		if (error !== undefined) throw new Error(error);
+		if (error !== undefined) {
+			throw new Error(error);
+		}
 		return files;
 	}
 
@@ -288,7 +297,7 @@ describe("skills extension packaged directory", () => {
 			);
 
 			// The build hook still refuses the link with its own error.
-			await expect(buildArtifacts(app)).rejects.toThrow();
+			await expect(buildArtifacts(app)).rejects.toThrow("path traversal rejected");
 			expect(body).not.toContain("stolen");
 		},
 	);
@@ -306,7 +315,9 @@ describe("skills extension packaged directory", () => {
 	/** Blocks until the named prompt is on screen; earlier prompts drain buffered keys. */
 	async function waitForPrompt(harness: ReturnType<typeof createPromptIO>, message: string) {
 		while (!harness.screen().includes(message)) {
-			await new Promise((resolve) => setTimeout(resolve, 10));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 10);
+			});
 		}
 	}
 
@@ -322,7 +333,7 @@ describe("skills extension packaged directory", () => {
 		expect(harness.screen()).not.toContain("Select agents to link");
 
 		expect((await lstat(target("demo"))).isSymbolicLink()).toBe(true);
-		await expect(lstat(target("guide"))).rejects.toThrow();
+		await expect(lstat(target("guide"))).rejects.toThrow("ENOENT");
 	});
 
 	it("installs a newly selected skill without touching an installed, unselected one", async () => {
@@ -387,7 +398,7 @@ describe("skills extension packaged directory", () => {
 			.split("\n")
 			.flatMap((line) => (line.includes(" → ") ? [line.split(" → ")[1]] : []));
 		expect(new Set(reportedDirs).size).toBe(reportedDirs.length);
-		await expect(lstat(target("demo"))).rejects.toThrow();
+		await expect(lstat(target("demo"))).rejects.toThrow("ENOENT");
 		expect(await linkTarget(target("guide"))).toBe(join(source, "guide"));
 	});
 
@@ -457,14 +468,14 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 				HOME: tempRoot,
 				CLAUDE_CONFIG_DIR: join(tempRoot, ".claude"),
 			},
-			timeout: 4_000,
+			timeout: 4000,
 		});
 		expect(exitCode, stderr).toBe(0);
 		const resultLine = stdout.match(/^RESULT (.+)$/m)?.[1];
 		expect(resultLine, stdout).toBeDefined();
 		const result = JSON.parse(resultLine!) as {
-			repairErrors: string[];
-			installErrors: string[];
+			repairErrors: Array<string>;
+			installErrors: Array<string>;
 			traeCnTarget: string;
 			sharedTarget: string;
 		};
@@ -608,7 +619,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		await mkdir(installed, { recursive: true });
 		await writeFile(join(installed, "manual.md"), "keep\n");
 		const originalWarn = console.warn;
-		const ambientWarnings: unknown[] = [];
+		const ambientWarnings: Array<unknown> = [];
 		console.warn = (...args) => ambientWarnings.push(...args);
 		try {
 			const captured = await asInstalled(() =>
@@ -655,7 +666,9 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		const { harness, run } = executeWithPrompts(["skill"]);
 		// The message holds a temp path, so join the rows the fake terminal wrapped it onto.
 		while (!harness.screen().replaceAll("\n", "").includes("Overwrite?")) {
-			await new Promise((resolve) => setTimeout(resolve, 10));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 10);
+			});
 		}
 		harness.keys("y", "enter");
 		await run;
@@ -676,7 +689,9 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		// The message holds a temp path, so join the rows the fake terminal wrapped it onto.
 		const screen = () => harness.screen().replaceAll("\n", "");
 		while (!screen().includes("Overwrite?")) {
-			await new Promise((resolve) => setTimeout(resolve, 10));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 10);
+			});
 		}
 		expect(screen()).toContain(`"${kiro}" is not owned`);
 		// Another tool replaces the shared link with a directory before the answer.
@@ -685,7 +700,9 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		await writeFile(join(target(), "user-data.txt"), "keep\n");
 		harness.keys("y", "enter");
 		while (!screen().includes(`"${target()}" is not owned`)) {
-			await new Promise((resolve) => setTimeout(resolve, 10));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 10);
+			});
 		}
 		harness.keys("n", "enter");
 		await run;
@@ -726,7 +743,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 	});
 
 	/** Runs `demo <argv>` from `tempRoot` without a terminal, so any prompt fails the run. */
-	function executeWithoutPrompts(argv: string[]) {
+	function executeWithoutPrompts(argv: Array<string>) {
 		return withCwd(tempRoot, () => captureExecute(createApp(), argv));
 	}
 
@@ -752,8 +769,8 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 			join("..", "..", ".agents", "skills", "demo"),
 		);
 		expect(await linkTarget(target("demo"))).toBe(join(source, "demo"));
-		await expect(lstat(join(claude, "guide"))).rejects.toThrow();
-		await expect(lstat(target("guide"))).rejects.toThrow();
+		await expect(lstat(join(claude, "guide"))).rejects.toThrow("ENOENT");
+		await expect(lstat(target("guide"))).rejects.toThrow("ENOENT");
 	});
 
 	it("prompts only for agents when --skill is given", async () => {
@@ -768,7 +785,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 
 		expect(harness.screen()).not.toContain("Select skills to install");
 		expect((await lstat(join(tempRoot, ".claude", "skills", "guide"))).isSymbolicLink()).toBe(true);
-		await expect(lstat(target("demo"))).rejects.toThrow();
+		await expect(lstat(target("demo"))).rejects.toThrow("ENOENT");
 	});
 
 	it("prompts only for skills when --agent is given", async () => {
@@ -784,8 +801,8 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 
 		expect(harness.screen()).not.toContain("Select agents to link");
 		expect((await lstat(join(tempRoot, ".claude", "skills", "demo"))).isSymbolicLink()).toBe(true);
-		await expect(lstat(join(tempRoot, ".kiro", "skills", "demo"))).rejects.toThrow();
-		await expect(lstat(target("guide"))).rejects.toThrow();
+		await expect(lstat(join(tempRoot, ".kiro", "skills", "demo"))).rejects.toThrow("ENOENT");
+		await expect(lstat(target("guide"))).rejects.toThrow("ENOENT");
 	});
 
 	it("skips a conflict without prompting when agents come from --agent", async () => {
@@ -799,7 +816,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 			"Skipped Shared [demo]: directory is not owned by this skill.",
 		);
 		expect((await lstat(target())).isDirectory()).toBe(true);
-		await expect(lstat(join(tempRoot, ".claude", "skills", "demo"))).rejects.toThrow();
+		await expect(lstat(join(tempRoot, ".claude", "skills", "demo"))).rejects.toThrow("ENOENT");
 	});
 
 	it.each([
@@ -836,7 +853,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 
 		expect(captured.exitCode).not.toBe(0);
 		expect(captured.stderr).toContain(message);
-		await expect(lstat(target("demo"))).rejects.toThrow();
+		await expect(lstat(target("demo"))).rejects.toThrow("ENOENT");
 	});
 
 	it("uninstalls the --skill selection without prompting", async () => {
@@ -848,7 +865,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 
 		expect(captured.exitCode).toBe(0);
 		expect(captured.stdout).toContain('Removed "demo"');
-		await expect(lstat(target("demo"))).rejects.toThrow();
+		await expect(lstat(target("demo"))).rejects.toThrow("ENOENT");
 		expect(await linkTarget(target("guide"))).toBe(join(source, "guide"));
 	});
 });

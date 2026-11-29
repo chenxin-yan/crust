@@ -1,4 +1,5 @@
-import { bold, red, style, type StyleFn } from "./index.ts";
+import { bold, red, style } from "./index.ts";
+import type { StyleFn } from "./index.ts";
 
 function _bareExportsDoNotChain() {
 	// @ts-expect-error Bare exports are plain functions; chain on `style` instead.

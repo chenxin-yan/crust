@@ -3,7 +3,8 @@
 import type { StandardSchema } from "@crustjs/utils/schema";
 import { z } from "zod";
 
-import { type LockOptions, withLock } from "./lock.ts";
+import { withLock } from "./lock.ts";
+import type { LockOptions } from "./lock.ts";
 import { createStore } from "./store.ts";
 import type { CreateStoreOptions, FieldsDef, InferStoreConfig } from "./types.ts";
 
@@ -57,7 +58,7 @@ type Expect<T extends true> = T;
 			readonly tags: {
 				readonly type: "string";
 				readonly array: true;
-				readonly default: readonly string[];
+				readonly default: ReadonlyArray<string>;
 			};
 			readonly ids: { readonly type: "number"; readonly array: true };
 		};
@@ -65,8 +66,8 @@ type Expect<T extends true> = T;
 
 		// tags has array default → string[] (guaranteed)
 		// ids has no default → number[] | undefined
-		type _Tags = Expect<Equal<Config["tags"], string[]>>;
-		type _Ids = Expect<Equal<Config["ids"], number[] | undefined>>;
+		type _Tags = Expect<Equal<Config["tags"], Array<string>>>;
+		type _Ids = Expect<Equal<Config["ids"], Array<number> | undefined>>;
 	}
 
 	{
@@ -245,7 +246,7 @@ type Expect<T extends true> = T;
 		name: "n",
 		fields,
 		strict: true,
-		lockTimeout: 1_000,
+		lockTimeout: 1000,
 	});
 	const signal = new AbortController().signal;
 
@@ -261,7 +262,7 @@ type Expect<T extends true> = T;
 	createStore({ dirPath: "/tmp", name: "n", fields, strict: "yes" });
 
 	// withLock returns what its callback resolves to
-	const locked = withLock("/tmp/key", async () => 1, { signal, timeout: 1_000 });
+	const locked = withLock("/tmp/key", async () => 1, { signal, timeout: 1000 });
 	type _Locked = Expect<Equal<typeof locked, Promise<number>>>;
 	const _options: LockOptions = {};
 }
@@ -283,7 +284,7 @@ type Expect<T extends true> = T;
 	type Config = Awaited<ReturnType<typeof store.read>>;
 	type _Region = Expect<Equal<Config["region"], "us" | "eu" | undefined>>;
 	type _Mode = Expect<Equal<Config["mode"], "a" | "b">>;
-	type _Tags = Expect<Equal<Config["tags"], ("x" | "y")[] | undefined>>;
+	type _Tags = Expect<Equal<Config["tags"], Array<"x" | "y"> | undefined>>;
 	// @ts-expect-error -- a value outside choices
 	void store.patch({ region: "mars" });
 	// @ts-expect-error -- choices are for string fields only

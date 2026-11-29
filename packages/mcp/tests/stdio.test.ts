@@ -34,12 +34,12 @@ afterAll(async () => {
 	await rm(tempDir, { recursive: true, force: true });
 });
 
-async function configOf(command: string, args: string[]) {
+async function configOf(command: string, args: Array<string>) {
 	const {
 		stdout,
 		stderr,
 		status: exitCode,
-	} = spawnSync(command, [...args, "mcp", "config"], { encoding: "utf8", timeout: 5_000 });
+	} = spawnSync(command, [...args, "mcp", "config"], { encoding: "utf8", timeout: 5000 });
 	expect(exitCode).toBe(0);
 	// SAFETY: the command prints exactly the client config object; the test asserts its shape.
 	const config = JSON.parse(stdout) as { mcpServers: { demo: McpLaunch & { type: string } } };
@@ -84,7 +84,7 @@ async function roundTrip(launch: McpLaunch, protocolVersion: typeof LEGACY | typ
 		// Neither path reads the protocol's stdin, so the session keeps serving.
 		const stdinRead = await client.callTool(
 			{ name: "greet", arguments: { name: "world", input: "-" } },
-			{ timeout: 2_000 },
+			{ timeout: 2000 },
 		);
 		expect(stdinRead).toMatchObject({
 			isError: true,
@@ -95,9 +95,9 @@ async function roundTrip(launch: McpLaunch, protocolVersion: typeof LEGACY | typ
 				},
 			],
 		});
-		const slurp = await client.callTool({ name: "slurp" }, { timeout: 2_000 });
+		const slurp = await client.callTool({ name: "slurp" }, { timeout: 2000 });
 		expect(slurp.structuredContent).toEqual({ text: "" });
-		expect((await client.callTool(greet, { timeout: 2_000 })).structuredContent).toEqual({
+		expect((await client.callTool(greet, { timeout: 2000 })).structuredContent).toEqual({
 			greeting: "HELLO WORLD",
 		});
 	} finally {
@@ -124,7 +124,7 @@ describe("stdio serving through execute()", () => {
 	it("serves a client that probes with server/discover, then falls back to initialize", async () => {
 		const child = spawn(compiled, ["mcp"], {
 			stdio: ["pipe", "pipe", "inherit"],
-			timeout: 5_000,
+			timeout: 5000,
 			killSignal: "SIGKILL",
 		});
 		const replies = createInterface({ input: child.stdout });
@@ -171,7 +171,7 @@ describe("stdio serving through execute()", () => {
 		const child = spawnSync(compiled, ["mcp"], {
 			input: "",
 			encoding: "utf8",
-			timeout: 5_000,
+			timeout: 5000,
 			killSignal: "SIGKILL",
 		});
 		expect(child.status).toBe(0);

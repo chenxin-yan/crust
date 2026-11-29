@@ -47,7 +47,7 @@ export interface SelectOptions<T> {
 	/** The prompt message displayed to the user */
 	readonly message?: string | undefined;
 	/** List of choices — strings or `{ label, value, hint? }` objects */
-	readonly choices: readonly Choice<T>[];
+	readonly choices: ReadonlyArray<Choice<T>>;
 	/** Default value — sets the initial cursor position using reference equality for object values. */
 	readonly default?: T | undefined;
 	/** Initial value — if provided, the prompt is skipped and this value is returned immediately */
@@ -68,7 +68,7 @@ export interface SelectOptions<T> {
 
 interface SelectState<T> {
 	readonly cursor: number;
-	readonly choices: readonly NormalizedChoice<T>[];
+	readonly choices: ReadonlyArray<NormalizedChoice<T>>;
 	readonly scrollOffset: number;
 }
 
@@ -116,7 +116,7 @@ function renderSelect<T>(
 ): string {
 	const prefix = theme.prefix(PREFIX_SYMBOL);
 	const msg = theme.message(message ?? "Pick an option");
-	const lines: string[] = [`${prefix} ${msg}`];
+	const lines: Array<string> = [`${prefix} ${msg}`];
 	lines.push(
 		...renderChoiceList(
 			state.choices,
@@ -206,15 +206,15 @@ function renderSubmitted<T>(
 // silently widening the result. TypeScript reports a failed call against the
 // last overload, so the literal one comes last: the error then names the
 // `default` and the allowed values.
-export function select<const C extends readonly string[]>(
+export function select<const C extends ReadonlyArray<string>>(
 	options: SelectOptions<string> & { readonly choices: C & NotChoiceTuple<C> },
 	io?: TerminalIO,
 ): Promise<string>;
-export function select<T, const C extends readonly Choice<T>[] = readonly Choice<T>[]>(
+export function select<T, const C extends ReadonlyArray<Choice<T>> = ReadonlyArray<Choice<T>>>(
 	options: SelectOptions<T> & { readonly choices: C & NotChoiceTuple<C> },
 	io?: TerminalIO,
 ): Promise<T>;
-export function select<const C extends readonly Choice<unknown>[]>(
+export function select<const C extends ReadonlyArray<Choice<unknown>>>(
 	options: SelectOptions<ChoiceValue<C>> & { readonly choices: C },
 	io?: TerminalIO,
 ): Promise<ChoiceValue<C>>;
@@ -224,7 +224,9 @@ export async function select<T>(options: SelectOptions<T>, io?: TerminalIO): Pro
 		options.default === undefined ? [] : [options.default],
 		io,
 	);
-	if (setup.shortCircuited) return setup.value;
+	if (setup.shortCircuited) {
+		return setup.value;
+	}
 
 	const { choices, cursor, maxVisible, promptIO, scrollOffset } = setup;
 	const initialState: SelectState<T> = { cursor, choices, scrollOffset };

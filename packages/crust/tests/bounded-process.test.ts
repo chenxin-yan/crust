@@ -9,11 +9,13 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { isRunning, reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
 
-const roots: string[] = [];
+const roots: Array<string> = [];
 
 afterEach(async () => {
 	await reapBoundedProcesses();
-	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+	for (const root of roots.splice(0)) {
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 /** A hung child whose hung grandchild inherits its stdout; writes both PIDs to a file. */
@@ -29,20 +31,20 @@ function startHungTree(timeout: number) {
 	`;
 	const result = runBoundedProcess(process.execPath, ["-e", source], { timeout });
 	// Attached now so the expected rejection is never reported as unhandled.
-	const settled = result.catch((error: Error) => error);
+	const settled = result.catch((error: unknown) => error as Error);
 	return { pidFile, settled };
 }
 
 async function expectKilled(pidFile: string): Promise<void> {
 	// SAFETY: the hung child wrote a [childPid, grandchildPid] JSON array.
-	const pids = JSON.parse(readFileSync(pidFile, "utf8")) as number[];
+	const pids = JSON.parse(readFileSync(pidFile, "utf8")) as Array<number>;
 	expect(pids).toHaveLength(2);
-	await vi.waitFor(() => expect(pids.filter(isRunning)).toEqual([]), { timeout: 5_000 });
+	await vi.waitFor(() => expect(pids.filter(isRunning)).toEqual([]), { timeout: 5000 });
 }
 
 describe("runBoundedProcess", () => {
 	it("kills the child and its descendants at the deadline", async () => {
-		const { pidFile, settled } = startHungTree(1_000);
+		const { pidFile, settled } = startHungTree(1000);
 
 		expect(await settled).toMatchObject({
 			message: expect.stringContaining("timed out after 1000ms"),
@@ -52,9 +54,9 @@ describe("runBoundedProcess", () => {
 
 	it("reapBoundedProcesses kills children still running at teardown", async () => {
 		const { pidFile, settled } = startHungTree(60_000);
-		await vi.waitFor(() => readFileSync(pidFile), { timeout: 5_000 });
+		await vi.waitFor(() => readFileSync(pidFile), { timeout: 5000 });
 		// SAFETY: the fixture writes its child and grandchild PIDs.
-		const pids = JSON.parse(readFileSync(pidFile, "utf8")) as number[];
+		const pids = JSON.parse(readFileSync(pidFile, "utf8")) as Array<number>;
 		expect(pids).toHaveLength(2);
 		expect(pids.filter(isRunning)).toEqual(pids);
 

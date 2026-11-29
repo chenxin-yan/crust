@@ -101,7 +101,7 @@ export class OAuthError extends AuthError {
 
 /** Maps a remote `error` value to an allowlisted {@link OAuthErrorCode}. */
 export function oauthErrorCode(value: unknown): OAuthErrorCode {
-	return (OAUTH_ERROR_CODES as readonly unknown[]).includes(value)
+	return (OAUTH_ERROR_CODES as ReadonlyArray<unknown>).includes(value)
 		? (value as OAuthErrorCode)
 		: "unknown";
 }

@@ -98,7 +98,7 @@ type RecordErrors<F, Def> = DropEmpty<{
 type KnownFlagKey<K> = string extends K ? never : number extends K ? never : K;
 
 // `requires` names flags of the same record; an open name proves nothing either way.
-type RequiresBrand<F, D> = D extends { readonly requires: readonly (infer R extends string)[] }
+type RequiresBrand<F, D> = D extends { readonly requires: ReadonlyArray<infer R extends string> }
 	? string extends R
 		? {}
 		: [Exclude<R, keyof F>] extends [never]

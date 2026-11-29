@@ -1,4 +1,5 @@
-import { parseArgs as nodeParseArgs, type ParseArgsOptionDescriptor } from "node:util";
+import { parseArgs as nodeParseArgs } from "node:util";
+import type { ParseArgsOptionDescriptor } from "node:util";
 
 import { describe, expect, it } from "vite-plus/test";
 
@@ -29,7 +30,7 @@ import { parseArgs } from "./parser.ts";
 type Outcome =
 	| {
 			flags: Record<string, unknown>;
-			positionals: readonly string[];
+			positionals: ReadonlyArray<string>;
 	  }
 	| { error: string; details: unknown };
 
@@ -42,19 +43,24 @@ interface Spelling {
 function spellingTable(flags: FlagsDef): Map<string, Spelling> {
 	const table = new Map<string, Spelling>();
 	for (const [canonical, def] of Object.entries(flags)) {
-		for (const spelling of [canonical, ...(def.aliases ?? [])])
+		for (const spelling of [canonical, ...(def.aliases ?? [])]) {
 			table.set(spelling, { canonical, def, short: false });
-		if (def.short) table.set(def.short, { canonical, def, short: true });
+		}
+		if (def.short) {
+			table.set(def.short, { canonical, def, short: true });
+		}
 	}
 	return table;
 }
 
-function crustOutcome(flags: FlagsDef, argv: string[]): Outcome {
+function crustOutcome(flags: FlagsDef, argv: Array<string>): Outcome {
 	try {
 		const parsed = parseArgs(makeNode({ meta: "t", flags }), argv, {});
 		return { flags: parsed.flags, positionals: parsed.excessArgs };
 	} catch (error) {
-		if (!(error instanceof CrustError)) throw error;
+		if (!(error instanceof CrustError)) {
+			throw error;
+		}
 		expect(error.code).toBe("PARSE");
 		return { error: error.message, details: error.details };
 	}
@@ -64,11 +70,13 @@ function negatable(def: FlagDef): boolean {
 	return def.type === "boolean" && (def.default === true || def.negatable === true);
 }
 
-function oracleOutcome(flags: FlagsDef, argv: string[]): Outcome {
+function oracleOutcome(flags: FlagsDef, argv: Array<string>): Outcome {
 	const spellings = spellingTable(flags);
 	const options: Record<string, ParseArgsOptionDescriptor> = {};
 	for (const [spelling, { canonical, def, short }] of spellings) {
-		if (short) continue;
+		if (short) {
+			continue;
+		}
 		options[spelling] = {
 			type: def.type === "boolean" ? "boolean" : "string",
 			multiple: def.multiple === true,
@@ -81,7 +89,9 @@ function oracleOutcome(flags: FlagsDef, argv: string[]): Outcome {
 		// Tokenizing does not depend on `strict`; the strict run checks every token before the negation.
 		const loose = nodeParseArgs({ ...config, args: argv, strict: false }).tokens;
 		for (const [position, token] of loose.entries()) {
-			if (token.kind !== "option") continue;
+			if (token.kind !== "option") {
+				continue;
+			}
 			if (token.rawName === "-=") {
 				// Crust names the boolean short before `=` (`-v=1`); parseArgs reads `=` as another short.
 				const cluster = loose
@@ -91,17 +101,22 @@ function oracleOutcome(flags: FlagsDef, argv: string[]): Outcome {
 				if (
 					previous?.kind !== "option" ||
 					cluster.some((prior) => prior.kind !== "option" || !spellings.has(prior.name))
-				)
+				) {
 					continue;
+				}
 				nodeParseArgs({ ...config, args: argv.slice(0, token.index), strict: true });
 				return {
 					error: `Flag "${previous.rawName}" does not take a value.`,
 					details: { flag: spellings.get(previous.name)!.canonical, reason: "unexpected-value" },
 				};
 			}
-			if (!token.rawName.startsWith("--no-")) continue;
+			if (!token.rawName.startsWith("--no-")) {
+				continue;
+			}
 			const base = spellings.get(token.rawName.slice("--no-".length));
-			if (!base || base.short || base.def.type !== "boolean" || negatable(base.def)) continue;
+			if (!base || base.short || base.def.type !== "boolean" || negatable(base.def)) {
+				continue;
+			}
 			nodeParseArgs({ ...config, args: argv.slice(0, token.index), strict: true });
 			return {
 				error: `Flag "--${base.canonical}" does not support negation ("${token.rawName}")`,
@@ -113,11 +128,14 @@ function oracleOutcome(flags: FlagsDef, argv: string[]): Outcome {
 		const values: Record<string, unknown> = Object.fromEntries(
 			Object.keys(flags).map((name) => [name, undefined]),
 		);
-		const positionals: string[] = [];
+		const positionals: Array<string> = [];
 		for (const token of tokens) {
-			if (token.kind === "option-terminator") continue;
-			if (token.kind === "positional") positionals.push(token.value);
-			else {
+			if (token.kind === "option-terminator") {
+				continue;
+			}
+			if (token.kind === "positional") {
+				positionals.push(token.value);
+			} else {
 				const { canonical, def } = spellings.get(token.name)!;
 				const value = def.type === "boolean" ? !token.rawName.startsWith("--no-") : token.value;
 				const existing = values[canonical];
@@ -128,7 +146,9 @@ function oracleOutcome(flags: FlagsDef, argv: string[]): Outcome {
 		}
 		return { flags: values, positionals };
 	} catch (error) {
-		if (!(error instanceof Error)) throw error;
+		if (!(error instanceof Error)) {
+			throw error;
+		}
 		const unknown = /^Unknown option '(.*?)'\./.exec(error.message)?.[1];
 		if (unknown !== undefined) {
 			return {
@@ -140,7 +160,9 @@ function oracleOutcome(flags: FlagsDef, argv: string[]): Outcome {
 			/^Option '(?:-., )?-{1,2}(.+?)(?: <value>)?' (argument missing|argument is ambiguous|does not take an argument)/.exec(
 				error.message,
 			);
-		if (!invalid) throw error;
+		if (!invalid) {
+			throw error;
+		}
 		const [, spelling = "", problem] = invalid;
 		const flag = spellings.get(spelling)!.canonical;
 		if (problem === "does not take an argument") {
@@ -170,10 +192,10 @@ function oracleOutcome(flags: FlagsDef, argv: string[]): Outcome {
 /** mulberry32: a small seeded PRNG, so failures reproduce. */
 function seeded(seed: number): () => number {
 	return () => {
-		seed = (seed + 0x6d2b79f5) | 0;
+		seed = (seed + 0x6d_2b_79_f5) | 0;
 		let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
 		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+		return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
 	};
 }
 
@@ -184,7 +206,7 @@ const ALIASES = ["al", "be", "r"];
 const VALUES = ["v", "", "-", "-x", "--y", "--", "=", "a=b", "-a"];
 
 function generateFlags(random: () => number): FlagsDef {
-	const pick = <T>(items: T[]) => items.splice(Math.floor(random() * items.length), 1)[0]!;
+	const pick = <T>(items: Array<T>) => items.splice(Math.floor(random() * items.length), 1)[0]!;
 	const names = [...NAMES];
 	const shorts = [...SHORTS];
 	const aliases = [...ALIASES];
@@ -208,8 +230,8 @@ function generateFlags(random: () => number): FlagsDef {
 	return flags;
 }
 
-function generateArgv(random: () => number, flags: FlagsDef): string[] {
-	const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)]!;
+function generateArgv(random: () => number, flags: FlagsDef): Array<string> {
+	const pick = <T>(items: ReadonlyArray<T>) => items[Math.floor(random() * items.length)]!;
 	const longs = [...Object.keys(flags), ...Object.values(flags).flatMap((d) => d.aliases ?? [])];
 	// Shorts include long spellings of one character, unknown `z`, and a stray `=`.
 	const shorts = [...longs.filter((s) => s.length === 1), ...SHORTS, "z", "="];
@@ -295,7 +317,7 @@ describe("argv tokenizer vs node:util.parseArgs", () => {
 	});
 
 	it("matches on seeded random flag specs and argv", () => {
-		const random = seeded(0x5eed);
+		const random = seeded(0x5e_ed);
 		for (let run = 0; run < 3000; run++) {
 			const spec = generateFlags(random);
 			const argv = generateArgv(random, spec);

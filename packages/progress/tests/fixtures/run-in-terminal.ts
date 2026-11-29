@@ -3,10 +3,10 @@
 // Node has no built-in PTY, and the test runner lives on Node.
 // Usage: bun run-in-terminal.ts <columns> <command...>
 const [columns, ...command] = process.argv.slice(2);
-if (!columns || command.length === 0) throw new Error("usage: <columns> <command...>");
+if (!columns || command.length === 0) {throw new Error("usage: <columns> <command...>");}
 
 // Unref'd so a pending deadline does not keep this process alive once the command is done.
-const timeout = (ms: number) => new Promise<null>((resolve) => setTimeout(resolve, ms, null).unref());
+const timeout = (ms: number) => new Promise<null>((resolve) => { setTimeout(resolve, ms, null).unref(); });
 
 let output = "";
 const decoder = new TextDecoder();
@@ -24,8 +24,8 @@ const proc = Bun.spawn(command, {
 	terminal,
 });
 const exitCode = await Promise.race([proc.exited, timeout(10_000)]);
-if (exitCode === null) proc.kill(9);
+if (exitCode === null) {proc.kill(9);}
 // Read everything the command wrote before its exit, up to the PTY's EOF.
-await Promise.race([closed, timeout(1_000)]);
+await Promise.race([closed, timeout(1000)]);
 terminal.close();
 console.log(JSON.stringify({ exitCode, output }));

@@ -1,5 +1,6 @@
 import { bashCompgenWord, bashDoubleQuoteInner, bashSingleQuote, toShellIdent } from "../escape.ts";
-import { type CompletionCommand, hasComplete } from "../spec.ts";
+import { hasComplete } from "../spec.ts";
+import type { CompletionCommand } from "../spec.ts";
 
 /**
  * Static bash completion script renderer.
@@ -49,11 +50,13 @@ function subcmdWordlist(node: CompletionCommand): string {
 	// space-joined bare list is safe to embed in `compgen -W` and in
 	// `for x in $list` loops — both do bash word-splitting that
 	// doesn't strip quotes from already-quoted tokens.
-	const words: string[] = [];
+	const words: Array<string> = [];
 	for (const sub of node.subCommands) {
 		words.push(sub.name);
 		if (sub.aliases !== undefined) {
-			for (const alias of sub.aliases) words.push(alias);
+			for (const alias of sub.aliases) {
+				words.push(alias);
+			}
 		}
 	}
 	return words.join(" ");
@@ -94,7 +97,11 @@ interface BashCase {
  * surfaced as additional `case` keys that resolve to the same `cmd_path`,
  * matching the router's alias-aware behaviour.
  */
-function collectPathCases(parentPath: string, parent: CompletionCommand, out: BashCase[]): void {
+function collectPathCases(
+	parentPath: string,
+	parent: CompletionCommand,
+	out: Array<BashCase>,
+): void {
 	for (const sub of parent.subCommands) {
 		const newPath = childPath(parentPath, sub.name);
 		const subcmds = subcmdWordlist(sub);
@@ -164,7 +171,7 @@ type FlagValueMode =
 function collectFlagValueCases(
 	cmdPath: string,
 	node: CompletionCommand,
-	out: FlagValueCase[],
+	out: Array<FlagValueCase>,
 ): void {
 	for (const flag of node.flags) {
 		let mode: FlagValueMode;
@@ -247,13 +254,15 @@ interface ArgSuppressEntry {
 function collectArgSuppressCases(
 	cmdPath: string,
 	node: CompletionCommand,
-	out: ArgSuppressEntry[],
+	out: Array<ArgSuppressEntry>,
 ): void {
-	const slots: number[] = [];
+	const slots: Array<number> = [];
 	let variadicFrom: number | undefined;
 	const ddSlot = ddSlotOf(node);
 	node.args.forEach((arg, idx) => {
-		if (arg.valueCompletion !== "none") return;
+		if (arg.valueCompletion !== "none") {
+			return;
+		}
 		if (arg.variadic && arg.variadic !== "afterDoubleDash") {
 			variadicFrom = idx;
 		} else {
@@ -279,7 +288,7 @@ function collectArgSuppressCases(
 function collectArgChoiceCases(
 	cmdPath: string,
 	node: CompletionCommand,
-	out: ArgChoiceEntry[],
+	out: Array<ArgChoiceEntry>,
 ): void {
 	const bySlot: Array<SlotValues | undefined> = [];
 	let variadicFrom: number | undefined;
@@ -294,7 +303,9 @@ function collectArgChoiceCases(
 					? // Validated bare values — see comment in `collectFlagValueCases`.
 						{ choices: arg.choices.join(" ") }
 					: undefined;
-		if (values !== undefined) hasAny = true;
+		if (values !== undefined) {
+			hasAny = true;
+		}
 		if (arg.variadic && arg.variadic !== "afterDoubleDash") {
 			if (values !== undefined) {
 				variadicFrom = idx;
@@ -335,19 +346,28 @@ interface DdCommand {
 }
 
 /** Every command with an `"afterDoubleDash"` argument. */
-function collectDdCommands(cmdPath: string, node: CompletionCommand, out: DdCommand[]): void {
+function collectDdCommands(cmdPath: string, node: CompletionCommand, out: Array<DdCommand>): void {
 	const slot = ddSlotOf(node);
 	if (slot !== undefined) {
 		out.push({ cmdPath, slot, beforeVariadic: node.args[slot - 1]?.variadic === true });
 	}
-	for (const sub of node.subCommands) collectDdCommands(childPath(cmdPath, sub.name), sub, out);
+	for (const sub of node.subCommands) {
+		collectDdCommands(childPath(cmdPath, sub.name), sub, out);
+	}
 }
 
 /** `cmd_path` of every command whose last argument is `variadic: "passthrough"`. */
-function collectPassthroughPaths(cmdPath: string, node: CompletionCommand, out: string[]): void {
-	if (node.args.at(-1)?.variadic === "passthrough") out.push(cmdPath);
-	for (const sub of node.subCommands)
+function collectPassthroughPaths(
+	cmdPath: string,
+	node: CompletionCommand,
+	out: Array<string>,
+): void {
+	if (node.args.at(-1)?.variadic === "passthrough") {
+		out.push(cmdPath);
+	}
+	for (const sub of node.subCommands) {
 		collectPassthroughPaths(childPath(cmdPath, sub.name), sub, out);
+	}
 }
 
 /**
@@ -356,10 +376,14 @@ function collectPassthroughPaths(cmdPath: string, node: CompletionCommand, out: 
  * the path walker's "skip the next token" heuristic.
  */
 function valueFlagWordlist(node: CompletionCommand): string {
-	const words: string[] = [];
+	const words: Array<string> = [];
 	for (const flag of node.flags) {
-		if (!flag.takesValue) continue;
-		for (const spelling of flag.spellings) words.push(spelling);
+		if (!flag.takesValue) {
+			continue;
+		}
+		for (const spelling of flag.spellings) {
+			words.push(spelling);
+		}
 	}
 	return words.join(" ");
 }
@@ -389,34 +413,36 @@ export function renderBash(
 	const rootFlags = flagWordlist(spec);
 	const rootValueFlags = valueFlagWordlist(spec);
 
-	const pathCases: BashCase[] = [];
+	const pathCases: Array<BashCase> = [];
 	collectPathCases("", spec, pathCases);
 
-	const flagValueCases: FlagValueCase[] = [];
+	const flagValueCases: Array<FlagValueCase> = [];
 	collectFlagValueCases("", spec, flagValueCases);
 
-	const argChoiceEntries: ArgChoiceEntry[] = [];
+	const argChoiceEntries: Array<ArgChoiceEntry> = [];
 	collectArgChoiceCases("", spec, argChoiceEntries);
 
-	const argSuppressEntries: ArgSuppressEntry[] = [];
+	const argSuppressEntries: Array<ArgSuppressEntry> = [];
 	collectArgSuppressCases("", spec, argSuppressEntries);
 
-	const ddCommands: DdCommand[] = [];
+	const ddCommands: Array<DdCommand> = [];
 	collectDdCommands("", spec, ddCommands);
 
-	const passthroughPaths: string[] = [];
+	const passthroughPaths: Array<string> = [];
 	collectPassthroughPaths("", spec, passthroughPaths);
 	const passthroughAlts = passthroughPaths
 		.map((path) => `"${bashDoubleQuoteInner(path)}"`)
 		.join("|");
 
-	const lines: string[] = [];
+	const lines: Array<string> = [];
 
 	// Emit one `case` over `$subject` for the value token `$value`. The
 	// equals form passes `prefix`, the `--flag=` head each candidate needs
 	// when Readline replaces the whole word (empty when `=` breaks words).
 	const pushFlagValueCase = (indent: string, subject: string, value: string, prefix?: string) => {
-		if (flagValueCases.length === 0) return;
+		if (flagValueCases.length === 0) {
+			return;
+		}
 		lines.push(`${indent}case "$cmd_path|${subject}" in`);
 		for (const c of flagValueCases) {
 			lines.push(`${indent}\t"${bashDoubleQuoteInner(c.key)}")`);
@@ -434,61 +460,58 @@ export function renderBash(
 			} else {
 				lines.push(`${indent}\t\tcompopt +o default 2>/dev/null`);
 			}
-			lines.push(`${indent}\t\treturn`);
-			lines.push(`${indent}\t\t;;`);
+			lines.push(`${indent}\t\treturn`, `${indent}\t\t;;`);
 		}
 		lines.push(`${indent}esac`);
 	};
 
 	lines.push(
 		`# completion script for ${binName} v${version} — regenerate with: ${binName} ${command} bash`,
-	);
-	lines.push("");
+		"",
 
-	// Cobra-style init shim. Provides cur/prev/words/cword without depending
-	// on the bash-completion package. Adapted from spf13/cobra's
-	// bash_completionsV2.
-	// Readline splits `--flag=value` at `=` and `node:22` at `:`; the shim
-	// joins them back, as `_init_completion -n "=:"` does, so the walk sees
-	// one word.
-	// COMP_WORDS drops the spaces; COMP_LINE tells `--flag=value` from
-	// `--flag= value`. A word that is not a prefix of the rest of the line
-	// leaves `gap` at 0, so the shim joins as if no space were there.
-	lines.push(`${initFn}() {`);
-	lines.push("\tCOMPREPLY=()");
-	lines.push("\twords=()");
-	lines.push('\tlocal w joined=0 gap line="$COMP_LINE"');
-	lines.push('\tfor w in "${COMP_WORDS[@]:0:COMP_CWORD+1}"; do');
-	lines.push("\t\tgap=0");
-	lines.push(
+		// Cobra-style init shim. Provides cur/prev/words/cword without depending
+		// on the bash-completion package. Adapted from spf13/cobra's
+		// bash_completionsV2.
+		// Readline splits `--flag=value` at `=` and `node:22` at `:`; the shim
+		// joins them back, as `_init_completion -n "=:"` does, so the walk sees
+		// one word.
+		// COMP_WORDS drops the spaces; COMP_LINE tells `--flag=value` from
+		// `--flag= value`. A word that is not a prefix of the rest of the line
+		// leaves `gap` at 0, so the shim joins as if no space were there.
+		`${initFn}() {`,
+		"\tCOMPREPLY=()",
+		"\twords=()",
+		'\tlocal w joined=0 gap line="$COMP_LINE"',
+		'\tfor w in "${COMP_WORDS[@]:0:COMP_CWORD+1}"; do',
+		"\t\tgap=0",
 		'\t\tif [[ "$line" == [[:space:]]* ]]; then gap=1; line="${line#"${line%%[![:space:]]*}"}"; fi',
-	);
-	lines.push('\t\tline="${line#"$w"}"');
-	lines.push('\t\tif (( ! gap && ${#words[@]} > 0 )) && [[ -n "$w" && "$w" != *[!=:]* ]]; then');
-	lines.push('\t\t\twords[${#words[@]}-1]+="$w"; joined=1');
-	lines.push("\t\telif (( joined && ! gap )); then");
-	lines.push('\t\t\twords[${#words[@]}-1]+="$w"; joined=0');
-	lines.push("\t\telse");
-	// A word that starts with `:` or `=` takes the next piece too.
-	lines.push('\t\t\twords[${#words[@]}]="$w"; joined=0');
-	lines.push('\t\t\tif [[ -n "$w" && "$w" != *[!=:]* ]]; then joined=1; fi');
-	lines.push("\t\tfi");
-	lines.push("\tdone");
-	lines.push("\tcword=$(( ${#words[@]} - 1 ))");
-	lines.push('\tcur="${words[cword]}"');
-	lines.push('\tif (( cword > 0 )); then prev="${words[cword-1]}"; else prev=""; fi');
-	lines.push("}");
-	lines.push("");
+		'\t\tline="${line#"$w"}"',
+		'\t\tif (( ! gap && ${#words[@]} > 0 )) && [[ -n "$w" && "$w" != *[!=:]* ]]; then',
+		'\t\t\twords[${#words[@]}-1]+="$w"; joined=1',
+		"\t\telif (( joined && ! gap )); then",
+		'\t\t\twords[${#words[@]}-1]+="$w"; joined=0',
+		"\t\telse",
+		// A word that starts with `:` or `=` takes the next piece too.
+		'\t\t\twords[${#words[@]}]="$w"; joined=0',
+		'\t\t\tif [[ -n "$w" && "$w" != *[!=:]* ]]; then joined=1; fi',
+		"\t\tfi",
+		"\tdone",
+		"\tcword=$(( ${#words[@]} - 1 ))",
+		'\tcur="${words[cword]}"',
+		'\tif (( cword > 0 )); then prev="${words[cword-1]}"; else prev=""; fi',
+		"}",
+		"",
 
-	// Helper: test whether the previous token is a value-taking flag at
-	// the current depth. Returns 0 (true) when prev is in $valueFlags,
-	// 1 otherwise.
-	// Spellings hold no whitespace, so a padded match is exact; a `for`
-	// loop over the unquoted list would glob-expand a short such as `-*`.
-	lines.push(`__${ident}_prev_is_value_flag() {`);
-	lines.push('\t[[ " $valueFlags " == *" $prev "* ]]');
-	lines.push("}");
-	lines.push("");
+		// Helper: test whether the previous token is a value-taking flag at
+		// the current depth. Returns 0 (true) when prev is in $valueFlags,
+		// 1 otherwise.
+		// Spellings hold no whitespace, so a padded match is exact; a `for`
+		// loop over the unquoted list would glob-expand a short such as `-*`.
+		`__${ident}_prev_is_value_flag() {`,
+		'\t[[ " $valueFlags " == *" $prev "* ]]',
+		"}",
+		"",
+	);
 
 	// Helper: append `compgen -f` matches for `$2` to COMPREPLY, each
 	// prefixed with `$1` (`""` or `"--flag="`). Reads line by line so a
@@ -500,14 +523,16 @@ export function renderBash(
 	// Filenames containing newlines remain unsupported (compgen output is
 	// newline-delimited).
 	if (flagValueCases.some((c) => c.kind === "path")) {
-		lines.push(`__${ident}_file_candidates() {`);
-		lines.push("\tlocal f");
-		lines.push("\tcompopt -o filenames 2>/dev/null || :");
-		lines.push("\twhile IFS= read -r f; do");
-		lines.push('\t\tif [[ -n "$f" ]]; then COMPREPLY[${#COMPREPLY[@]}]="$1$f"; fi');
-		lines.push('\tdone <<< "$(compgen -f -- "$2")"');
-		lines.push("}");
-		lines.push("");
+		lines.push(
+			`__${ident}_file_candidates() {`,
+			"\tlocal f",
+			"\tcompopt -o filenames 2>/dev/null || :",
+			"\twhile IFS= read -r f; do",
+			'\t\tif [[ -n "$f" ]]; then COMPREPLY[${#COMPREPLY[@]}]="$1$f"; fi',
+			'\tdone <<< "$(compgen -f -- "$2")"',
+			"}",
+			"",
+		);
 	}
 
 	// Helper: append the values `<bin> __complete` prints for the address
@@ -516,124 +541,131 @@ export function renderBash(
 	// names out. The word is as typed, so a value also matches in its quoted
 	// spelling: `free\ t` finds `free tier`. Its errors stay off the terminal.
 	if (hasComplete(spec)) {
-		lines.push(`__${ident}_complete() {`);
-		lines.push("\tlocal c q");
-		lines.push("\tcompopt +o default 2>/dev/null || :");
-		lines.push("\twhile IFS= read -r c; do");
-		lines.push('\t\tprintf -v q %q "$c"');
 		lines.push(
+			`__${ident}_complete() {`,
+			"\tlocal c q",
+			"\tcompopt +o default 2>/dev/null || :",
+			"\twhile IFS= read -r c; do",
+			'\t\tprintf -v q %q "$c"',
 			'\t\tif [[ -n "$c" ]] && [[ "$c" == "$2"* || "$q" == "$2"* ]]; then COMPREPLY[${#COMPREPLY[@]}]="$1$q"; fi',
+			`\tdone <<< "$(${bashSingleQuote(binName)} __complete -- "$3" "$2" 2>/dev/null)"`,
+			"}",
+			"",
 		);
-		lines.push(`\tdone <<< "$(${bashSingleQuote(binName)} __complete -- "$3" "$2" 2>/dev/null)"`);
-		lines.push("}");
-		lines.push("");
 	}
 
 	// Main completion function. The walk offers each candidate as a whole
 	// word. Readline replaces only the text after the word's last break, so
 	// the part of the word before it is taken off each candidate, as
 	// bash-completion's `__ltrim_colon_completions` does for `:`.
-	lines.push(`${fnName}() {`);
-	lines.push("\tlocal cur prev words cword");
-	lines.push("\tif declare -F _init_completion >/dev/null 2>&1; then");
-	lines.push('\t\t_init_completion -n "=:" || return');
-	lines.push("\telse");
-	lines.push(`\t\t${initFn} || return`);
-	lines.push("\tfi");
-	lines.push(`\t${walkFn}`);
-	lines.push('\tlocal _breaks="" _kept _quoted _n');
-	lines.push('\tif [[ "$COMP_WORDBREAKS" == *=* ]]; then _breaks+="="; fi');
-	lines.push('\tif [[ "$COMP_WORDBREAKS" == *:* ]]; then _breaks+=":"; fi');
-	lines.push('\tif [[ -z "$_breaks" || "$cur" != *[$_breaks]* ]]; then return 0; fi');
-	lines.push('\t_kept="${cur%"${cur##*[$_breaks]}"}"');
-	// A live value is quoted with `%q`, which may write the kept part another way (`a\,b:`).
-	lines.push('\tprintf -v _quoted %q "$_kept"');
-	lines.push("\tfor (( _n = 0; _n < ${#COMPREPLY[@]}; _n++ )); do");
-	lines.push('\t\tif [[ "${COMPREPLY[_n]}" == "$_kept"* ]]; then');
-	lines.push('\t\t\tCOMPREPLY[_n]="${COMPREPLY[_n]#"$_kept"}"');
-	lines.push("\t\telse");
-	lines.push('\t\t\tCOMPREPLY[_n]="${COMPREPLY[_n]#"$_quoted"}"');
-	lines.push("\t\tfi");
-	lines.push("\tdone");
-	lines.push("}");
-	lines.push("");
+	lines.push(
+		`${fnName}() {`,
+		"\tlocal cur prev words cword",
+		"\tif declare -F _init_completion >/dev/null 2>&1; then",
+		'\t\t_init_completion -n "=:" || return',
+		"\telse",
+		`\t\t${initFn} || return`,
+		"\tfi",
+		`\t${walkFn}`,
+		'\tlocal _breaks="" _kept _quoted _n',
+		'\tif [[ "$COMP_WORDBREAKS" == *=* ]]; then _breaks+="="; fi',
+		'\tif [[ "$COMP_WORDBREAKS" == *:* ]]; then _breaks+=":"; fi',
+		'\tif [[ -z "$_breaks" || "$cur" != *[$_breaks]* ]]; then return 0; fi',
+		'\t_kept="${cur%"${cur##*[$_breaks]}"}"',
+		// A live value is quoted with `%q`, which may write the kept part another way (`a\,b:`).
+		'\tprintf -v _quoted %q "$_kept"',
+		"\tfor (( _n = 0; _n < ${#COMPREPLY[@]}; _n++ )); do",
+		'\t\tif [[ "${COMPREPLY[_n]}" == "$_kept"* ]]; then',
+		'\t\t\tCOMPREPLY[_n]="${COMPREPLY[_n]#"$_kept"}"',
+		"\t\telse",
+		'\t\t\tCOMPREPLY[_n]="${COMPREPLY[_n]#"$_quoted"}"',
+		"\t\tfi",
+		"\tdone",
+		"}",
+		"",
 
-	// The walk: reads and edits the caller's cur, prev, words and cword.
-	lines.push(`${walkFn}() {`);
-	// A short quoted for insertion (`-\'`) is compared in its literal spelling.
-	lines.push("\tlocal _n");
-	lines.push("\tfor (( _n = 1; _n < cword; _n++ )); do");
-	lines.push('\t\tif [[ "${words[_n]}" == -\\\\? ]]; then words[_n]="-${words[_n]:2}"; fi');
-	lines.push("\tdone");
-	lines.push('\tif (( cword > 0 )); then prev="${words[cword-1]}"; fi');
-	lines.push("");
-	lines.push('\tlocal cmd_path=""');
-	lines.push(`\tlocal subcmds="${bashDoubleQuoteInner(rootSubcmds)}"`);
-	lines.push(`\tlocal flags="${bashDoubleQuoteInner(rootFlags)}"`);
-	lines.push(`\tlocal valueFlags="${bashDoubleQuoteInner(rootValueFlags)}"`);
-	lines.push("\tlocal i=1");
-	lines.push("\tlocal end_of_options=0");
-	lines.push("");
-	lines.push("\twhile (( i < cword )); do");
-	lines.push('\t\tlocal w="${words[$i]}"');
-	// `--` terminator: stop subcommand routing; the scan below sees it.
-	lines.push('\t\tif [[ "$w" == "--" ]]; then');
-	lines.push("\t\t\tbreak");
-	lines.push("\t\tfi");
-	// `--name=value` form: the equals sign is part of one token, so we
-	// don't need to skip a following value token.
-	lines.push('\t\tif [[ "$w" == --*=* ]]; then');
-	lines.push("\t\t\t((i++)); continue");
-	lines.push("\t\tfi");
-	// Bare flag: if it's a value-taking flag, skip the value too. A lone `-` (stdin) is a positional.
-	lines.push('\t\tif [[ "$w" == -?* ]]; then');
-	lines.push('\t\t\tif [[ " $valueFlags " == *" $w "* ]]; then ((i+=2)); else ((i++)); fi');
-	lines.push("\t\t\tcontinue");
-	lines.push("\t\tfi");
-	lines.push('\t\tcase "$cmd_path|$w" in');
+		// The walk: reads and edits the caller's cur, prev, words and cword.
+		`${walkFn}() {`,
+		// A short quoted for insertion (`-\'`) is compared in its literal spelling.
+		"\tlocal _n",
+		"\tfor (( _n = 1; _n < cword; _n++ )); do",
+		'\t\tif [[ "${words[_n]}" == -\\\\? ]]; then words[_n]="-${words[_n]:2}"; fi',
+		"\tdone",
+		'\tif (( cword > 0 )); then prev="${words[cword-1]}"; fi',
+		"",
+		'\tlocal cmd_path=""',
+		`\tlocal subcmds="${bashDoubleQuoteInner(rootSubcmds)}"`,
+		`\tlocal flags="${bashDoubleQuoteInner(rootFlags)}"`,
+		`\tlocal valueFlags="${bashDoubleQuoteInner(rootValueFlags)}"`,
+		"\tlocal i=1",
+		"\tlocal end_of_options=0",
+		"",
+		"\twhile (( i < cword )); do",
+		'\t\tlocal w="${words[$i]}"',
+		// `--` terminator: stop subcommand routing; the scan below sees it.
+		'\t\tif [[ "$w" == "--" ]]; then',
+		"\t\t\tbreak",
+		"\t\tfi",
+		// `--name=value` form: the equals sign is part of one token, so we
+		// don't need to skip a following value token.
+		'\t\tif [[ "$w" == --*=* ]]; then',
+		"\t\t\t((i++)); continue",
+		"\t\tfi",
+		// Bare flag: if it's a value-taking flag, skip the value too. A lone `-` (stdin) is a positional.
+		'\t\tif [[ "$w" == -?* ]]; then',
+		'\t\t\tif [[ " $valueFlags " == *" $w "* ]]; then ((i+=2)); else ((i++)); fi',
+		"\t\t\tcontinue",
+		"\t\tfi",
+		'\t\tcase "$cmd_path|$w" in',
+	);
 	for (const c of pathCases) {
-		lines.push(`\t\t\t"${bashDoubleQuoteInner(c.key)}")`);
-		lines.push(`\t\t\t\tcmd_path="${bashDoubleQuoteInner(c.cmdPath)}"`);
-		lines.push(`\t\t\t\tsubcmds="${bashDoubleQuoteInner(c.subcmds)}"`);
-		lines.push(`\t\t\t\tflags="${bashDoubleQuoteInner(c.flags)}"`);
-		lines.push(`\t\t\t\tvalueFlags="${bashDoubleQuoteInner(c.valueFlags)}"`);
-		lines.push("\t\t\t\t;;");
+		lines.push(
+			`\t\t\t"${bashDoubleQuoteInner(c.key)}")`,
+			`\t\t\t\tcmd_path="${bashDoubleQuoteInner(c.cmdPath)}"`,
+			`\t\t\t\tsubcmds="${bashDoubleQuoteInner(c.subcmds)}"`,
+			`\t\t\t\tflags="${bashDoubleQuoteInner(c.flags)}"`,
+			`\t\t\t\tvalueFlags="${bashDoubleQuoteInner(c.valueFlags)}"`,
+			"\t\t\t\t;;",
+		);
 	}
-	lines.push("\t\t\t*) break ;;");
-	lines.push("\t\tesac");
-	lines.push("\t\t((i++))");
-	lines.push("\tdone");
-	lines.push("");
-
-	// Routing stops at the first positional, so look for `--` up to the
-	// cursor. Core reads `--` right after a value flag as a missing value,
-	// so any `--` here ends options.
-	lines.push("\tlocal _dd");
-	lines.push("\tfor (( _dd = i; _dd < cword; _dd++ )); do");
-	lines.push('\t\tif [[ "${words[_dd]}" == "--" ]]; then end_of_options=1; break; fi');
-	lines.push("\tdone");
+	lines.push(
+		"\t\t\t*) break ;;",
+		"\t\tesac",
+		"\t\t((i++))",
+		"\tdone",
+		"",
+		// Routing stops at the first positional, so look for `--` up to the
+		// cursor. Core reads `--` right after a value flag as a missing value,
+		// so any `--` here ends options.
+		"\tlocal _dd",
+		"\tfor (( _dd = i; _dd < cword; _dd++ )); do",
+		'\t\tif [[ "${words[_dd]}" == "--" ]]; then end_of_options=1; break; fi',
+		"\tdone",
+	);
 	// Routing stopped at the first positional: before the cursor, a `"passthrough"`
 	// argument has taken it and every word since, flags included.
 	if (passthroughPaths.length > 0) {
-		lines.push('\tcase "$cmd_path" in');
-		lines.push(`\t\t${passthroughAlts}) if (( i < cword )); then end_of_options=1; fi ;;`);
-		lines.push("\tesac");
+		lines.push(
+			'\tcase "$cmd_path" in',
+			`\t\t${passthroughAlts}) if (( i < cword )); then end_of_options=1; fi ;;`,
+			"\tesac",
+		);
 	}
-	lines.push("");
-	// After `--` nothing is a flag or a flag value: skip to positional slots.
+	lines.push(
+		"",
+		// After `--` nothing is a flag or a flag value: skip to positional slots.
 
-	// `--name=value` partial: split, look up, then offer choice values or
-	// path candidates, or suppress the file fallback. `compgen -P` / the
-	// helpers prefix each with `${_flag}=` to make it the whole word.
-	lines.push('\tif (( ! end_of_options )) && [[ "$cur" == --*=* ]]; then');
-	lines.push('\t\tlocal _flag="${cur%%=*}"');
-	lines.push('\t\tlocal _value="${cur#*=}"');
-	lines.push('\t\tlocal _prefix="${_flag}="');
+		// `--name=value` partial: split, look up, then offer choice values or
+		// path candidates, or suppress the file fallback. `compgen -P` / the
+		// helpers prefix each with `${_flag}=` to make it the whole word.
+		'\tif (( ! end_of_options )) && [[ "$cur" == --*=* ]]; then',
+		'\t\tlocal _flag="${cur%%=*}"',
+		'\t\tlocal _value="${cur#*=}"',
+		'\t\tlocal _prefix="${_flag}="',
+	);
 	pushFlagValueCase("\t\t", "$_flag", "$_value", "$_prefix");
 	// Free-form `--name=value`: let bash file-complete the value portion.
-	lines.push("\t\treturn");
-	lines.push("\tfi");
-	lines.push("");
+	lines.push("\t\treturn", "\tfi", "");
 
 	// Separate form: previous token is a choice/path/url/json flag.
 	// Choices → offer the value list; path → explicit file candidates;
@@ -641,29 +673,28 @@ export function renderBash(
 	if (flagValueCases.length > 0) {
 		lines.push("\tif (( ! end_of_options )); then");
 		pushFlagValueCase("\t\t", "$prev", "$cur");
-		lines.push("\tfi");
-		lines.push("");
+		lines.push("\tfi", "");
 	}
 
 	// Free-form value flag context: previous token is a known
 	// value-taking flag with no choices and no typed override → fall
 	// through to file completion via `complete -o default`.
-	lines.push(`\tif (( ! end_of_options )) && __${ident}_prev_is_value_flag; then`);
-	lines.push("\t\treturn");
-	lines.push("\tfi");
-	lines.push("");
-
-	// Default branch: flags vs subcmds vs positional choices.
-	// Line by line: an unquoted `$(compgen …)` would glob-expand a short such as `-*`.
-	// Readline inserts a candidate as typed text, so `%q` keeps a short such as `-'` one word.
-	lines.push('\tif (( ! end_of_options )) && [[ "$cur" == -* ]]; then');
-	lines.push("\t\tlocal _flag_word");
-	lines.push("\t\twhile IFS= read -r _flag_word; do");
 	lines.push(
+		`\tif (( ! end_of_options )) && __${ident}_prev_is_value_flag; then`,
+		"\t\treturn",
+		"\tfi",
+		"",
+
+		// Default branch: flags vs subcmds vs positional choices.
+		// Line by line: an unquoted `$(compgen …)` would glob-expand a short such as `-*`.
+		// Readline inserts a candidate as typed text, so `%q` keeps a short such as `-'` one word.
+		'\tif (( ! end_of_options )) && [[ "$cur" == -* ]]; then',
+		"\t\tlocal _flag_word",
+		"\t\twhile IFS= read -r _flag_word; do",
 		'\t\t\tif [[ -n "$_flag_word" ]]; then printf -v _flag_word %q "$_flag_word"; COMPREPLY[${#COMPREPLY[@]}]="$_flag_word"; fi',
+		'\t\tdone <<< "$(compgen -W "$flags" -- "$cur")"',
+		"\telse",
 	);
-	lines.push('\t\tdone <<< "$(compgen -W "$flags" -- "$cur")"');
-	lines.push("\telse");
 	const needsPosWalk = argChoiceEntries.length > 0 || argSuppressEntries.length > 0;
 	if (needsPosWalk) {
 		// Count completed positional tokens between the resolved command
@@ -673,44 +704,46 @@ export function renderBash(
 		// What remains is positional values. Every token after `--` is one
 		// (`pos_after`). `pos_idx` is the slot the cursor is currently
 		// filling (0 for the first positional slot).
-		lines.push("\t\tlocal pos_idx=0");
-		lines.push("\t\tlocal pos_after=0");
-		lines.push("\t\tlocal _pidx_dd=0");
-		lines.push("\t\tlocal _pidx_j=$i");
-		lines.push("\t\tlocal _pidx_skip_next=0");
-		lines.push("\t\twhile (( _pidx_j < cword )); do");
-		lines.push('\t\t\tlocal _pidx_w="${words[$_pidx_j]}"');
-		lines.push("\t\t\tif (( _pidx_dd )); then");
-		lines.push("\t\t\t\tpos_after=$((pos_after + 1))");
-		lines.push("\t\t\t\t((_pidx_j++)); continue");
-		lines.push("\t\t\tfi");
-		lines.push("\t\t\tif (( _pidx_skip_next )); then");
-		lines.push("\t\t\t\t_pidx_skip_next=0");
-		lines.push("\t\t\t\t((_pidx_j++)); continue");
-		lines.push("\t\t\tfi");
-		lines.push('\t\t\tif [[ "$_pidx_w" == "--" ]]; then');
-		lines.push("\t\t\t\t_pidx_dd=1");
-		lines.push("\t\t\t\t((_pidx_j++)); continue");
-		lines.push("\t\t\tfi");
-		lines.push('\t\t\tif [[ "$_pidx_w" == --*=* ]]; then');
-		lines.push("\t\t\t\t((_pidx_j++)); continue");
-		lines.push("\t\t\tfi");
-		lines.push('\t\t\tif [[ "$_pidx_w" == -?* ]]; then');
-		lines.push('\t\t\t\tif [[ " $valueFlags " == *" $_pidx_w "* ]]; then _pidx_skip_next=1; fi');
-		lines.push("\t\t\t\t((_pidx_j++)); continue");
-		lines.push("\t\t\tfi");
-		// Use `pos_idx=$((pos_idx + 1))` rather than `((pos_idx++))` so the
-		// statement's exit code is always 0. Bash treats `((expr))` as
-		// false when `expr` evaluates to 0, and `((pos_idx++))` evaluates
-		// to the *old* value of `pos_idx` — incrementing from 0 to 1
-		// would return exit code 1, which kills consumers that source
-		// the script under `set -e`.
-		lines.push("\t\t\tpos_idx=$((pos_idx + 1))");
-		lines.push("\t\t\t((_pidx_j++))");
-		lines.push("\t\tdone");
-		// Core routes a subcommand only as the first positional before `--`; decide
-		// before the slot remap below, which hides slot 0 from an `"afterDoubleDash"` argument.
-		lines.push("\t\tlocal _pidx_first=$(( pos_idx == 0 && ! end_of_options ))");
+		lines.push(
+			"\t\tlocal pos_idx=0",
+			"\t\tlocal pos_after=0",
+			"\t\tlocal _pidx_dd=0",
+			"\t\tlocal _pidx_j=$i",
+			"\t\tlocal _pidx_skip_next=0",
+			"\t\twhile (( _pidx_j < cword )); do",
+			'\t\t\tlocal _pidx_w="${words[$_pidx_j]}"',
+			"\t\t\tif (( _pidx_dd )); then",
+			"\t\t\t\tpos_after=$((pos_after + 1))",
+			"\t\t\t\t((_pidx_j++)); continue",
+			"\t\t\tfi",
+			"\t\t\tif (( _pidx_skip_next )); then",
+			"\t\t\t\t_pidx_skip_next=0",
+			"\t\t\t\t((_pidx_j++)); continue",
+			"\t\t\tfi",
+			'\t\t\tif [[ "$_pidx_w" == "--" ]]; then',
+			"\t\t\t\t_pidx_dd=1",
+			"\t\t\t\t((_pidx_j++)); continue",
+			"\t\t\tfi",
+			'\t\t\tif [[ "$_pidx_w" == --*=* ]]; then',
+			"\t\t\t\t((_pidx_j++)); continue",
+			"\t\t\tfi",
+			'\t\t\tif [[ "$_pidx_w" == -?* ]]; then',
+			'\t\t\t\tif [[ " $valueFlags " == *" $_pidx_w "* ]]; then _pidx_skip_next=1; fi',
+			"\t\t\t\t((_pidx_j++)); continue",
+			"\t\t\tfi",
+			// Use `pos_idx=$((pos_idx + 1))` rather than `((pos_idx++))` so the
+			// statement's exit code is always 0. Bash treats `((expr))` as
+			// false when `expr` evaluates to 0, and `((pos_idx++))` evaluates
+			// to the *old* value of `pos_idx` — incrementing from 0 to 1
+			// would return exit code 1, which kills consumers that source
+			// the script under `set -e`.
+			"\t\t\tpos_idx=$((pos_idx + 1))",
+			"\t\t\t((_pidx_j++))",
+			"\t\tdone",
+			// Core routes a subcommand only as the first positional before `--`; decide
+			// before the slot remap below, which hides slot 0 from an `"afterDoubleDash"` argument.
+			"\t\tlocal _pidx_first=$(( pos_idx == 0 && ! end_of_options ))",
+		);
 		// Tokens after `--` keep filling slots in order, except that an
 		// `"afterDoubleDash"` argument takes them all and nothing before `--`.
 		// Slot -1 matches no case.
@@ -719,51 +752,56 @@ export function renderBash(
 		} else {
 			lines.push('\t\tcase "$cmd_path" in');
 			for (const dd of ddCommands) {
-				lines.push(`\t\t\t"${bashDoubleQuoteInner(dd.cmdPath)}")`);
-				lines.push("\t\t\t\tif (( end_of_options )); then");
-				lines.push(`\t\t\t\t\tpos_idx=${dd.slot}`);
-				lines.push(`\t\t\t\telif (( pos_idx >= ${dd.slot} )); then`);
-				lines.push(`\t\t\t\t\tpos_idx=${dd.beforeVariadic ? dd.slot - 1 : -1}`);
-				lines.push("\t\t\t\tfi");
-				lines.push("\t\t\t\t;;");
+				lines.push(
+					`\t\t\t"${bashDoubleQuoteInner(dd.cmdPath)}")`,
+					"\t\t\t\tif (( end_of_options )); then",
+					`\t\t\t\t\tpos_idx=${dd.slot}`,
+					`\t\t\t\telif (( pos_idx >= ${dd.slot} )); then`,
+					`\t\t\t\t\tpos_idx=${dd.beforeVariadic ? dd.slot - 1 : -1}`,
+					"\t\t\t\tfi",
+					"\t\t\t\t;;",
+				);
 			}
-			lines.push("\t\t\t*) pos_idx=$((pos_idx + pos_after)) ;;");
-			lines.push("\t\tesac");
+			lines.push("\t\t\t*) pos_idx=$((pos_idx + pos_after)) ;;", "\t\tesac");
 		}
 		// A `"passthrough"` argument's command binds every word from its first positional
 		// on, flags and `--` included; a leading `--` is counted by the walk above.
 		if (passthroughPaths.length > 0) {
-			lines.push('\t\tcase "$cmd_path" in');
 			lines.push(
+				'\t\tcase "$cmd_path" in',
 				`\t\t\t${passthroughAlts}) if (( i < cword )) && [[ "\${words[i]}" != "--" ]]; then pos_idx=$((cword - i)); fi ;;`,
+				"\t\tesac",
 			);
-			lines.push("\t\tesac");
 		}
-		lines.push('\t\tlocal pos_choices=""');
-		lines.push('\t\tlocal pos_complete=""');
-		// Per-command, nested per-slot case. The slot ladder includes a
-		// `*)` fallback for variadic-with-choices commands so every slot
-		// from `variadicFrom` onwards offers the variadic candidate set.
-		lines.push('\t\tcase "$cmd_path" in');
+		lines.push(
+			'\t\tlocal pos_choices=""',
+			'\t\tlocal pos_complete=""',
+			// Per-command, nested per-slot case. The slot ladder includes a
+			// `*)` fallback for variadic-with-choices commands so every slot
+			// from `variadicFrom` onwards offers the variadic candidate set.
+			'\t\tcase "$cmd_path" in',
+		);
 		for (const entry of argChoiceEntries) {
-			lines.push(`\t\t\t"${bashDoubleQuoteInner(entry.cmdPath)}")`);
-			lines.push('\t\t\t\tcase "$pos_idx" in');
+			lines.push(`\t\t\t"${bashDoubleQuoteInner(entry.cmdPath)}")`, '\t\t\t\tcase "$pos_idx" in');
 			entry.bySlot.forEach((values, idx) => {
 				// The `"afterDoubleDash"` slot keeps an empty case so the variadic `*)` before it can't claim it.
-				if (values === undefined && idx !== entry.ddSlot) return;
+				if (values === undefined && idx !== entry.ddSlot) {
+					return;
+				}
 				lines.push(`\t\t\t\t\t${idx})`);
-				if (values !== undefined) lines.push(`\t\t\t\t\t\t${slotAssignment(values)}`);
+				if (values !== undefined) {
+					lines.push(`\t\t\t\t\t\t${slotAssignment(values)}`);
+				}
 				lines.push("\t\t\t\t\t\t;;");
 			});
 			if (entry.variadicFrom !== undefined && entry.variadicValues !== undefined) {
-				lines.push("\t\t\t\t\t*)");
 				lines.push(
+					"\t\t\t\t\t*)",
 					`\t\t\t\t\t\tif (( pos_idx >= ${entry.variadicFrom} )); then ${slotAssignment(entry.variadicValues)}; fi`,
+					"\t\t\t\t\t\t;;",
 				);
-				lines.push("\t\t\t\t\t\t;;");
 			}
-			lines.push("\t\t\t\tesac");
-			lines.push("\t\t\t\t;;");
+			lines.push("\t\t\t\tesac", "\t\t\t\t;;");
 		}
 		lines.push("\t\tesac");
 
@@ -773,25 +811,25 @@ export function renderBash(
 		if (argSuppressEntries.length > 0) {
 			lines.push('\t\tcase "$cmd_path" in');
 			for (const entry of argSuppressEntries) {
-				lines.push(`\t\t\t"${bashDoubleQuoteInner(entry.cmdPath)}")`);
-				lines.push('\t\t\t\tcase "$pos_idx" in');
+				lines.push(`\t\t\t"${bashDoubleQuoteInner(entry.cmdPath)}")`, '\t\t\t\tcase "$pos_idx" in');
 				for (const slot of entry.slots) {
-					lines.push(`\t\t\t\t\t${slot})`);
-					lines.push("\t\t\t\t\t\tcompopt +o default 2>/dev/null");
-					lines.push("\t\t\t\t\t\t;;");
+					lines.push(
+						`\t\t\t\t\t${slot})`,
+						"\t\t\t\t\t\tcompopt +o default 2>/dev/null",
+						"\t\t\t\t\t\t;;",
+					);
 				}
 				if (entry.ddSlot !== undefined && !entry.slots.includes(entry.ddSlot)) {
 					lines.push(`\t\t\t\t\t${entry.ddSlot}) ;;`);
 				}
 				if (entry.variadicFrom !== undefined) {
-					lines.push("\t\t\t\t\t*)");
 					lines.push(
+						"\t\t\t\t\t*)",
 						`\t\t\t\t\t\tif (( pos_idx >= ${entry.variadicFrom} )); then compopt +o default 2>/dev/null; fi`,
+						"\t\t\t\t\t\t;;",
 					);
-					lines.push("\t\t\t\t\t\t;;");
 				}
-				lines.push("\t\t\t\tesac");
-				lines.push("\t\t\t\t;;");
+				lines.push("\t\t\t\tesac", "\t\t\t\t;;");
 			}
 			lines.push("\t\tesac");
 		}
@@ -801,28 +839,34 @@ export function renderBash(
 		// surface both. At slot >0 we never offer subcommands.
 		// compgen fails without a match, which `set -e` callers would exit on; after
 		// `--` a dash-led word lands here and usually matches nothing.
-		lines.push("\t\tif (( _pidx_first )); then");
-		lines.push('\t\t\tCOMPREPLY=( $(compgen -W "$pos_choices $subcmds" -- "$cur") ) || :');
-		lines.push("\t\telse");
-		lines.push('\t\t\tCOMPREPLY=( $(compgen -W "$pos_choices" -- "$cur") ) || :');
-		lines.push("\t\tfi");
-		lines.push('\t\tif [[ -n "$pos_complete" ]]; then');
-		lines.push(`\t\t\t__${ident}_complete "" "$cur" "$pos_complete"`);
-		lines.push("\t\tfi");
+		lines.push(
+			"\t\tif (( _pidx_first )); then",
+			'\t\t\tCOMPREPLY=( $(compgen -W "$pos_choices $subcmds" -- "$cur") ) || :',
+			"\t\telse",
+			'\t\t\tCOMPREPLY=( $(compgen -W "$pos_choices" -- "$cur") ) || :',
+			"\t\tfi",
+			'\t\tif [[ -n "$pos_complete" ]]; then',
+			`\t\t\t__${ident}_complete "" "$cur" "$pos_complete"`,
+			"\t\tfi",
+		);
 	} else {
-		lines.push("\t\tif (( ! end_of_options )); then");
-		lines.push('\t\t\tCOMPREPLY=( $(compgen -W "$subcmds" -- "$cur") )');
-		lines.push("\t\tfi");
+		lines.push(
+			"\t\tif (( ! end_of_options )); then",
+			'\t\t\tCOMPREPLY=( $(compgen -W "$subcmds" -- "$cur") )',
+			"\t\tfi",
+		);
 	}
-	lines.push("\tfi");
-	lines.push("}");
-	lines.push("");
+	lines.push(
+		"\tfi",
+		"}",
+		"",
 
-	// Registration. `-o default` lets bash fall through to filename
-	// completion when our wordlists return nothing — handy for free
-	// positional args that take filesystem paths and for free-form
-	// flag values after we `return` without setting COMPREPLY.
-	lines.push(`complete -o default -F ${fnName} ${bashSingleQuote(binName)}`);
+		// Registration. `-o default` lets bash fall through to filename
+		// completion when our wordlists return nothing — handy for free
+		// positional args that take filesystem paths and for free-form
+		// flag values after we `return` without setting COMPREPLY.
+		`complete -o default -F ${fnName} ${bashSingleQuote(binName)}`,
+	);
 
 	return `${lines.join("\n")}\n`;
 }

@@ -22,7 +22,7 @@ export interface CommandShape<
 	Children extends object = {},
 	Result = unknown,
 	Providers extends Record<string, ContextValue> = Record<string, ContextValue>,
-	Events extends readonly unknown[] | undefined = readonly unknown[] | undefined,
+	Events extends ReadonlyArray<unknown> | undefined = ReadonlyArray<unknown> | undefined,
 	Inline extends boolean = boolean,
 > {
 	readonly [commandProviders]?: Providers;
@@ -43,7 +43,7 @@ export interface CommandShape<
  */
 type ShapeEvents<Shape> = typeof commandEvents extends keyof Shape
 	? Shape extends {
-			[commandEvents]?(events: infer Events extends readonly unknown[] | undefined): void;
+			[commandEvents]?(events: infer Events extends ReadonlyArray<unknown> | undefined): void;
 		}
 		? Events
 		: undefined
@@ -51,13 +51,15 @@ type ShapeEvents<Shape> = typeof commandEvents extends keyof Shape
 
 /** One value a command's async generator action yields; `unknown` for any other command. */
 export type ShapeEvent<Shape> = [Exclude<ShapeEvents<Shape>, undefined>] extends [
-	readonly (infer Event)[],
+	ReadonlyArray<infer Event>,
 ]
 	? Event
 	: unknown;
 
 // A generator action always reports `events` on completion; an unknown command may or may not.
-type CompletedEvents<Events extends readonly unknown[] | undefined> = [Events] extends [undefined]
+type CompletedEvents<Events extends ReadonlyArray<unknown> | undefined> = [Events] extends [
+	undefined,
+]
 	? {}
 	: undefined extends Events
 		? { readonly events?: Exclude<Events, undefined> }
@@ -65,7 +67,7 @@ type CompletedEvents<Events extends readonly unknown[] | undefined> = [Events] e
 			// of `run()`) match an open one's `events?` under `exactOptionalPropertyTypes`.
 			{ readonly events: Exclude<Events, undefined> };
 
-type FailedEvents<Events extends readonly unknown[] | undefined> = [Events] extends [undefined]
+type FailedEvents<Events extends ReadonlyArray<unknown> | undefined> = [Events] extends [undefined]
 	? {}
 	: { readonly events?: Exclude<Events, undefined> };
 
@@ -74,7 +76,7 @@ type FailedEvents<Events extends readonly unknown[] | undefined> = [Events] exte
  * action yields (`undefined`, the default, for any other command): `completed` always carries
  * them as `events`, and `failed` does once the generator started.
  */
-export type RunOutcome<Result, Events extends readonly unknown[] | undefined = undefined> = {
+export type RunOutcome<Result, Events extends ReadonlyArray<unknown> | undefined = undefined> = {
 	readonly stdout: string;
 	readonly stderr: string;
 	/**
@@ -102,13 +104,13 @@ export type CommandTree = Record<string, CommandShape>;
 /** Every valid path through a command tree, including the root path (`[]`). */
 export type CommandPath<
 	Tree extends object,
-	Depth extends readonly unknown[] = readonly [],
+	Depth extends ReadonlyArray<unknown> = readonly [],
 	// TypeScript's instantiation limit is lower than the runtime tree limit; paths deeper than
 	// 15 remain callable as strings rather than making otherwise valid large applications fail TS2589.
 > = Depth["length"] extends 15
-	? readonly string[]
+	? ReadonlyArray<string>
 	: string extends keyof Tree
-		? readonly string[]
+		? ReadonlyArray<string>
 		: | readonly []
 			| {
 					[K in keyof Tree & string]: Tree[K] extends CommandShape
@@ -122,9 +124,9 @@ export type CommandPath<
 // Walks the tree by key: relating each prefix against the whole CommandPath union fails TS2590
 // on large applications.
 type CommandPathContinuations<
-	Path extends readonly string[],
+	Path extends ReadonlyArray<string>,
 	Tree extends object,
-> = Path extends readonly [infer Head extends string, ...infer Tail extends readonly string[]]
+> = Path extends readonly [infer Head extends string, ...infer Tail extends ReadonlyArray<string>]
 	? Head extends keyof Tree
 		? Tree[Head] extends CommandShape
 			? readonly [Head, ...CommandPathContinuations<Tail, Tree[Head]["children"]>]
@@ -133,7 +135,7 @@ type CommandPathContinuations<
 	: CommandPath<Tree>;
 
 export type KnownCommandPath<
-	Path extends readonly string[],
+	Path extends ReadonlyArray<string>,
 	Tree extends object,
 > = string extends keyof Tree
 	? Path
@@ -151,8 +153,8 @@ export type KnownCommandPath<
 /** Resolve the command shape at a typed path. */
 export type CommandShapeAt<
 	Shape extends CommandShape,
-	Path extends readonly string[],
-> = Path extends readonly [infer Head, ...infer Tail extends readonly string[]]
+	Path extends ReadonlyArray<string>,
+> = Path extends readonly [infer Head, ...infer Tail extends ReadonlyArray<string>]
 	? Head extends keyof Shape["children"]
 		? Shape["children"][Head] extends infer Child extends CommandShape
 			? CommandShapeAt<Child, Tail>
@@ -220,12 +222,12 @@ type CompatibleRunValue<Expected, Actual> = Actual extends Expected
 
 type CompatibleRunBranch<Expected, Actual> = Actual extends Expected
 	? Actual
-	: Expected extends readonly (infer Item)[]
+	: Expected extends ReadonlyArray<infer Item>
 		? JsonValue extends Item
 			? Actual extends (
-					Expected extends readonly [unknown, ...unknown[]]
-						? readonly [unknown, ...unknown[]]
-						: readonly unknown[]
+					Expected extends readonly [unknown, ...Array<unknown>]
+						? readonly [unknown, ...Array<unknown>]
+						: ReadonlyArray<unknown>
 				)
 				? Actual extends JsonCompatible<Actual>
 					? Actual
@@ -326,7 +328,7 @@ export type RunWithoutInputThis<Shape extends CommandShape, This> = [Shape] exte
  */
 export interface CommandHandle<Shape extends CommandShape> {
 	/** The typed path this handle was created with (`[]` selects the root). */
-	readonly path: readonly string[];
+	readonly path: ReadonlyArray<string>;
 	run(this: RunWithoutInputThis<Shape, unknown>): Promise<ShapeRunOutcome<Shape>>;
 	run<const Input extends RunInput<Shape> | OmittableRunInput<Shape> = RunInput<Shape>>(
 		input: CheckedRunInput<Shape, Input> | OmittableRunInput<Shape>,

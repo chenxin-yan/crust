@@ -11,7 +11,7 @@ function _telemetryOptions() {
 			enabled: "opt-out",
 			send: async (event, { signal }) => {
 				const aborted: boolean = signal.aborted;
-				const command: readonly string[] = event.command;
+				const command: ReadonlyArray<string> = event.command;
 				const outcome: "completed" | "failed" | "handled" = event.outcome;
 				const numbers: number = event.durationMs;
 				const ci: boolean = event.ci;
@@ -56,7 +56,9 @@ async function _telemetryDefaultCommand() {
 		await app.run(["telemetry", "enable"]),
 		await app.run(["telemetry", "disable"]),
 	]) {
-		if (run.status === "completed") void (run.result.sending satisfies boolean);
+		if (run.status === "completed") {
+			void (run.result.sending satisfies boolean);
+		}
 	}
 	// @ts-expect-error -- unknown command paths stay rejected after extend()
 	void app.run(["telemetry", "reset"]);

@@ -13,13 +13,14 @@ import { AGENTS } from "../src/agents.generated.ts";
 /** Unsets every variable that relocates an agent's global directory, so the host's do not leak in. */
 export function stubAgentOverridesUnset(): void {
 	for (const row of Object.values(AGENTS)) {
-		if (row.length === 5) vi.stubEnv(row[3], undefined);
+		if (row.length === 5) {
+			vi.stubEnv(row[3], undefined);
+		}
 	}
 }
 
 export async function withCwd<T>(dir: string, run: () => Promise<T>): Promise<T> {
 	// Preserve the original method for restoration; it is never called unbound.
-	// oxlint-disable-next-line typescript/unbound-method
 	const cwd = process.cwd;
 	process.cwd = () => dir;
 	try {
@@ -38,8 +39,11 @@ export async function withHome<T>(dir: string, run: () => Promise<T>): Promise<T
 		return await run();
 	} finally {
 		for (const [name, value] of Object.entries(saved)) {
-			if (value === undefined) delete process.env[name];
-			else process.env[name] = value;
+			if (value === undefined) {
+				delete process.env[name];
+			} else {
+				process.env[name] = value;
+			}
 		}
 	}
 }
@@ -49,11 +53,11 @@ export interface CommandFixture {
 		name: string;
 		description?: string;
 		usage?: string;
-		examples?: readonly string[];
+		examples?: ReadonlyArray<string>;
 		hidden?: boolean;
-		sections?: readonly CommandSection[];
+		sections?: ReadonlyArray<CommandSection>;
 	};
-	args?: readonly ArgDef[];
+	args?: ReadonlyArray<ArgDef>;
 	flags?: Record<string, FlagDef>;
 	run?: () => void;
 	subCommands?: Record<string, CommandFixture>;

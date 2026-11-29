@@ -19,14 +19,16 @@ const repoTsc = join(import.meta.dirname, "..", "node_modules", "typescript", "b
 
 let project = "";
 
-function run(command: string, args: readonly string[]) {
+function run(command: string, args: ReadonlyArray<string>) {
 	const result = spawnSync(command, args, { cwd: project, encoding: "utf8", timeout: 120_000 });
-	if (result.error) throw result.error;
+	if (result.error) {
+		throw result.error;
+	}
 	return result;
 }
 
 /** `file(line): error TSxxxx` for each error tsc printed. */
-function errors(output: string): string[] {
+function errors(output: string): Array<string> {
 	return [...output.matchAll(/^(\S+)\((\d+),\d+\): error (TS\d+)/gm)].map(
 		([, file, line, code]) => `${file}(${line}): ${code}`,
 	);
@@ -35,8 +37,9 @@ function errors(output: string): string[] {
 describe("call() typed by the inspex content mapper", () => {
 	beforeAll(() => {
 		const npm = which("npm");
-		if (!npm)
+		if (!npm) {
 			throw new Error("npm is required to install the fixture's TypeScript 7.1 and inspex.");
+		}
 		// Outside the workspace, so no workspace tsconfig or node_modules is picked up.
 		project = mkdtempSync(join(tmpdir(), "crust-openapi-typed-"));
 		cpSync(fixture, project, { recursive: true });
@@ -54,7 +57,9 @@ describe("call() typed by the inspex content mapper", () => {
 	}, 180_000);
 
 	afterAll(() => {
-		if (project !== "") rmSync(project, { recursive: true, force: true });
+		if (project !== "") {
+			rmSync(project, { recursive: true, force: true });
+		}
 	});
 
 	it("types ids, inputs and results, and reports each wrong use where it is", () => {

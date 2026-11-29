@@ -1,4 +1,5 @@
-import { Crust, defineExtension, type Extension } from "@crustjs/core";
+import { Crust, defineExtension } from "@crustjs/core";
+import type { Extension } from "@crustjs/core";
 
 type Stamp<MetaKeys extends "version"> = Extension<{}, [], {}, [], MetaKeys>;
 

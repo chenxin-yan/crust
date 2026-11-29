@@ -16,7 +16,7 @@ const err = (text: string): Line => ({ kind: "err", text });
 export type Runtime = { key: string; label: string; run: (file: string) => string };
 
 // Each runtime executes the TypeScript source directly; the output is identical.
-export const RUNTIMES: readonly Runtime[] = [
+export const RUNTIMES: ReadonlyArray<Runtime> = [
 	{ key: "bun", label: "Bun", run: (file) => `bun run ${file}` },
 	{ key: "node", label: "Node.js", run: (file) => `node ${file}` },
 ];
@@ -29,10 +29,10 @@ export type Feature = {
 	code: SnippetKey;
 	file: string;
 	lang: string;
-	output: readonly Line[];
+	output: ReadonlyArray<Line>;
 };
 
-export const FEATURES: readonly Feature[] = [
+export const FEATURES: ReadonlyArray<Feature> = [
 	{
 		key: "typed",
 		tab: "Typed inputs",

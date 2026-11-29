@@ -4,7 +4,8 @@
  */
 import { once } from "node:events";
 import { Server } from "node:http";
-import { connect, type Socket } from "node:net";
+import { connect } from "node:net";
+import type { Socket } from "node:net";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -44,10 +45,12 @@ const { listenLoopback } = await import("./loopback.ts");
 const { createAuthorizationSession, DEFAULT_WAIT_MS, sessionInternals } =
 	await import("./session.ts");
 
-const sessions: AuthorizationSession[] = [];
+const sessions: Array<AuthorizationSession> = [];
 
 afterEach(() => {
-	for (const session of sessions.splice(0)) session.close();
+	for (const session of sessions.splice(0)) {
+		session.close();
+	}
 	loopback.pathOverride = undefined;
 	loopback.portOverride = undefined;
 	vi.useRealTimers();
@@ -190,7 +193,7 @@ describe("createAuthorizationSession", () => {
 		[{ hosts: ["::"] }],
 		[{ hosts: [] }],
 		[{ hosts: ["127.0.0.1", "127.0.0.1"] }],
-		[{ ports: [70000] }],
+		[{ ports: [70_000] }],
 		[{ ports: [-1] }],
 		[{ ports: [1.5] }],
 		[{ ports: [] }],
@@ -228,7 +231,7 @@ describe("createAuthorizationSession", () => {
 		const original = Server.prototype.listen;
 		vi.spyOn(Server.prototype, "listen").mockImplementation(function (
 			this: Server,
-			...args: unknown[]
+			...args: Array<unknown>
 		) {
 			const [options] = args as [{ host?: string }];
 			if (options?.host === "127.0.0.1") {
@@ -237,7 +240,7 @@ describe("createAuthorizationSession", () => {
 				);
 				return this;
 			}
-			return (original as (...a: unknown[]) => Server).apply(this, args);
+			return (original as (...a: Array<unknown>) => Server).apply(this, args);
 		});
 		const session = await open({ hosts: ["127.0.0.1", "::1"] });
 		expect(session.redirectUri).toMatch(/^http:\/\/\[::1\]:\d+\/callback$/);
@@ -281,7 +284,10 @@ describe("createAuthorizationSession", () => {
 		const session = await open();
 		let release!: () => void;
 		const onCallback = vi.fn(
-			() => new Promise<string>((resolve) => (release = () => resolve("done"))),
+			() =>
+				new Promise<string>((resolve) => {
+					release = () => resolve("done");
+				}),
 		);
 		const result = session.wait(onCallback);
 		const first = rawRequest(session.redirectUri, good(session));
@@ -555,14 +561,16 @@ describe("createAuthorizationSession", () => {
 				connection: "close",
 			});
 			expect(response.body).not.toMatch(/https?:\/\//);
-			if (page) expect(response.body).toBe("<p>custom</p>");
+			if (page) {
+				expect(response.body).toBe("<p>custom</p>");
+			}
 			await result;
 		}
 	});
 
 	it("never renders server text and gives a custom page only the outcome and code", async () => {
 		const session = await open();
-		const views: CallbackPageView[] = [];
+		const views: Array<CallbackPageView> = [];
 		const { result } = waitFor(session, {
 			page: (view) => {
 				views.push(view);
@@ -769,13 +777,17 @@ describe("createAuthorizationSession", () => {
 				(error: unknown) => error,
 			);
 			await queued;
-			if (stop === "close()") session.close();
+			if (stop === "close()") {
+				session.close();
+			}
 			const onCallback = vi.fn(async () => "tokens");
 			const result = await session
 				.wait(onCallback, stop === "close()" ? {} : { signal: AbortSignal.abort() })
 				.catch((error: unknown) => error);
 			expect(result).toBeInstanceOf(AbortError);
-			await new Promise((resolve) => setTimeout(resolve, 50));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 50);
+			});
 			expect(onCallback).not.toHaveBeenCalled();
 			expect(await isClosed(session.redirectUri)).toBe(true);
 			await browser;
@@ -788,7 +800,12 @@ describe("createAuthorizationSession", () => {
 			const session = await open();
 			const controller = new AbortController();
 			let finish!: (value: string) => void;
-			const onCallback = vi.fn(() => new Promise<string>((resolve) => (finish = resolve)));
+			const onCallback = vi.fn(
+				() =>
+					new Promise<string>((resolve) => {
+						finish = resolve;
+					}),
+			);
 			// The deadline runs on fake time, advanced only once onCallback has started.
 			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 			const result = session
@@ -801,9 +818,15 @@ describe("createAuthorizationSession", () => {
 				(error: unknown) => error,
 			);
 			await vi.waitFor(() => expect(onCallback).toHaveBeenCalled());
-			if (stop === "timeout") await vi.advanceTimersByTimeAsync(60_000);
-			if (stop === "abort") controller.abort();
-			if (stop === "close") session.close();
+			if (stop === "timeout") {
+				await vi.advanceTimersByTimeAsync(60_000);
+			}
+			if (stop === "abort") {
+				controller.abort();
+			}
+			if (stop === "close") {
+				session.close();
+			}
 			expect(await result).toEqual({
 				error: expect.any(stop === "timeout" ? TimeoutError : AbortError),
 			});
@@ -827,7 +850,9 @@ describe("createAuthorizationSession", () => {
 		socket.on("error", () => {});
 		await once(socket, "connect");
 		socket.write(`GET /callback HTTP/1.1\r\nHost: ${url.host}\r\n`);
-		const closed = new Promise((resolve) => socket.once("close", resolve));
+		const closed = new Promise((resolve) => {
+			socket.once("close", resolve);
+		});
 		controller.abort();
 		expect(await result).toEqual({ error: expect.any(AbortError) });
 		await closed;
@@ -854,8 +879,10 @@ describe("createAuthorizationSession", () => {
 			socket.on("error", () => {});
 			await once(socket, "connect");
 			const started = Date.now();
-			await new Promise((resolve) => socket.once("close", resolve));
-			expect(Date.now() - started).toBeLessThan(3_000);
+			await new Promise((resolve) => {
+				socket.once("close", resolve);
+			});
+			expect(Date.now() - started).toBeLessThan(3000);
 		} finally {
 			listener.close();
 		}

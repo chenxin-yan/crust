@@ -30,13 +30,25 @@ function resolveSchema(
 ): unknown {
 	const node = record(value);
 	const ref = node?.$ref;
-	if (node === undefined || !isLocalRef(ref) || path.has(ref)) return value;
+	if (node === undefined || !isLocalRef(ref) || path.has(ref)) {
+		return value;
+	}
 	const found = refTarget(spec, ref);
-	if (found === undefined) return value;
+	if (found === undefined) {
+		return value;
+	}
 	const target = resolveSchema(spec, found, v30, new Set([...path, ref]));
-	if (v30 || Object.keys(node).length === 1) return target;
+	if (v30 || Object.keys(node).length === 1) {
+		return target;
+	}
 	const { $ref: _ref, ...siblings } = node;
-	return { ...siblings, allOf: [target, ...(Array.isArray(siblings.allOf) ? siblings.allOf : [])] };
+	return {
+		...siblings,
+		allOf: [
+			target,
+			...(Array.isArray(siblings.allOf) ? (siblings.allOf as ReadonlyArray<unknown>) : []),
+		],
+	};
 }
 
 /**
@@ -49,7 +61,9 @@ function resolveSchema(
 export function fromOpenApi30Node(
 	node: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
-	if (Object.hasOwn(node, "$ref")) return { $ref: node.$ref };
+	if (Object.hasOwn(node, "$ref")) {
+		return { $ref: node.$ref };
+	}
 	const { nullable, exclusiveMinimum, exclusiveMaximum, ...out } = node as Record<string, unknown>;
 	for (const [bound, exclusive, limit] of [
 		["minimum", exclusiveMinimum, "exclusiveMinimum"],
@@ -63,9 +77,12 @@ export function fromOpenApi30Node(
 		}
 	}
 	const { type } = out;
-	if (nullable === true && typeof type === "string") out.type = [type, "null"];
-	if (nullable === true && Array.isArray(type) && !type.includes("null"))
-		out.type = [...type, "null"];
+	if (nullable === true && typeof type === "string") {
+		out.type = [type, "null"];
+	}
+	if (nullable === true && Array.isArray(type) && !type.includes("null")) {
+		out.type = [...(type as ReadonlyArray<unknown>), "null"];
+	}
 	return out;
 }
 
@@ -76,20 +93,31 @@ const SCHEMA_LISTS = ["prefixItems", "allOf", "anyOf", "oneOf"];
 /** `value` with {@link fromOpenApi30Node} applied to it and every inline subschema; `$ref`s are not followed. */
 function fromOpenApi30(value: unknown, ancestors: Set<object> = new Set()): unknown {
 	const node = record(value);
-	if (node === undefined || ancestors.has(node)) return value;
+	if (node === undefined || ancestors.has(node)) {
+		return value;
+	}
 	const out: Record<string, unknown> = { ...fromOpenApi30Node(node) };
-	if (Object.hasOwn(out, "$ref")) return out;
+	if (Object.hasOwn(out, "$ref")) {
+		return out;
+	}
 	ancestors.add(node);
 	const sub = (item: unknown) => fromOpenApi30(item, ancestors);
 	for (const key of SCHEMA_MAPS) {
 		const map = record(out[key]);
-		if (map)
+		if (map) {
 			out[key] = Object.fromEntries(Object.entries(map).map(([name, item]) => [name, sub(item)]));
+		}
 	}
-	for (const key of SCHEMAS) if (Object.hasOwn(out, key)) out[key] = sub(out[key]);
+	for (const key of SCHEMAS) {
+		if (Object.hasOwn(out, key)) {
+			out[key] = sub(out[key]);
+		}
+	}
 	for (const key of SCHEMA_LISTS) {
 		const list = out[key];
-		if (Array.isArray(list)) out[key] = list.map(sub);
+		if (Array.isArray(list)) {
+			out[key] = list.map(sub);
+		}
 	}
 	ancestors.delete(node);
 	return out;
@@ -127,7 +155,7 @@ export interface SchemaField {
  * wins. A schema referred to twice is read twice (its siblings may differ); a `$ref` already being
  * expanded is not followed again (in 3.1 the keywords beside it still count). Reads `schema` only.
  */
-export function schemaFields(spec: OpenApiSpec, schema: unknown): SchemaField[] {
+export function schemaFields(spec: OpenApiSpec, schema: unknown): Array<SchemaField> {
 	const v30 = isOpenApi30(spec);
 	// A Map, since assigning a `__proto__` key to a plain object sets its prototype instead.
 	const properties = new Map<string, unknown>();
@@ -138,18 +166,28 @@ export function schemaFields(spec: OpenApiSpec, schema: unknown): SchemaField[] 
 		const ref = raw?.$ref;
 		// A plain `$ref` (3.0 ignores siblings) to a schema already read adds nothing.
 		const key = isLocalRef(ref) && (v30 || Object.keys(raw!).length === 1) ? ref : part;
-		if (seen.has(key)) return;
+		if (seen.has(key)) {
+			return;
+		}
 		seen.add(key);
 		const node = record(publishedSchema(spec, part, path));
-		if (node === undefined) return;
+		if (node === undefined) {
+			return;
+		}
 		for (const [name, property] of Object.entries(record(node.properties) ?? {})) {
-			if (!properties.has(name)) properties.set(name, property);
+			if (!properties.has(name)) {
+				properties.set(name, property);
+			}
 		}
 		for (const name of Array.isArray(node.required) ? node.required : []) {
-			if (typeof name === "string") required.add(name);
+			if (typeof name === "string") {
+				required.add(name);
+			}
 		}
 		const inner = isLocalRef(ref) ? new Set([...path, ref]) : path;
-		for (const member of Array.isArray(node.allOf) ? node.allOf : []) collect(member, inner);
+		for (const member of Array.isArray(node.allOf) ? node.allOf : []) {
+			collect(member, inner);
+		}
 	};
 	collect(schema, new Set());
 	return [...properties].map(([name, property]) => {
@@ -176,7 +214,9 @@ export function valueKind(
 ): "scalar" | "array" | "other" {
 	const view = typedView(spec, value, 0);
 	const kind = view === undefined ? untyped : typeShape(view)!;
-	if (kind !== "array") return kind;
+	if (kind !== "array") {
+		return kind;
+	}
 	const items = typedView(spec, publishedSchema(spec, record(view)?.items), 0);
 	return (items === undefined ? untyped : typeShape(items)) === "scalar" ? "array" : "other";
 }
@@ -198,9 +238,9 @@ export function flagValue(
 ): {
 	type: "string" | "number" | "integer" | "boolean";
 	multiple: boolean;
-	choices?: string[];
+	choices?: Array<string>;
 	/** The enum's non-null members, whatever their type: each is a valid value. */
-	values: readonly unknown[];
+	values: ReadonlyArray<unknown>;
 	/** Whether the value may be `null`, which no flag sends: its `type` and its `enum`, where set, allow it. */
 	nullable: boolean;
 	/** For a list, whether its items may be `null`, by the same rule. */
@@ -259,10 +299,16 @@ export function standaloneSchema(
 ): unknown {
 	let nodes = 0;
 	const inline = (node: unknown, path: ReadonlySet<string>): unknown => {
-		if (++nodes > budget) throw new RangeError("too large");
-		if (Array.isArray(node)) return node.map((item) => inline(item, path));
+		if (++nodes > budget) {
+			throw new RangeError("too large");
+		}
+		if (Array.isArray(node)) {
+			return node.map((item) => inline(item, path));
+		}
 		const object = record(node);
-		if (object === undefined) return node;
+		if (object === undefined) {
+			return node;
+		}
 		const ref = object.$ref;
 		if (ref !== undefined) {
 			if (!isLocalRef(ref) || path.has(ref) || refTarget(spec, ref) === undefined) {
@@ -273,11 +319,15 @@ export function standaloneSchema(
 		const out: Record<string, unknown> = {};
 		for (const [key, entry] of Object.entries(object)) {
 			if (key.startsWith("$") && key !== "$comment") {
-				if (key === "$dynamicRef" || key === "$recursiveRef") throw new RangeError("dynamic");
+				if (key === "$dynamicRef" || key === "$recursiveRef") {
+					throw new RangeError("dynamic");
+				}
 				continue;
 			}
 			// OpenAPI extensions are not JSON Schema, and may hold anything.
-			if (key.startsWith("x-")) continue;
+			if (key.startsWith("x-")) {
+				continue;
+			}
 			const names = NAMED_SCHEMAS.has(key) ? record(entry) : undefined;
 			out[key] = DATA_KEYS.has(key)
 				? entry
@@ -292,7 +342,9 @@ export function standaloneSchema(
 	try {
 		return inline(publishedSchema(spec, value), new Set());
 	} catch (error) {
-		if (error instanceof RangeError) return undefined;
+		if (error instanceof RangeError) {
+			return undefined;
+		}
 		throw error;
 	}
 }
@@ -307,35 +359,51 @@ const TYPED_VIEW_DEPTH = 8;
  * chain of them wrap their target; `undefined` when there is none within {@link TYPED_VIEW_DEPTH}.
  */
 function typedView(spec: OpenApiSpec, value: unknown, depth: number): unknown {
-	if (typeShape(value) !== undefined) return value;
+	if (typeShape(value) !== undefined) {
+		return value;
+	}
 	const allOf = record(value)?.allOf;
-	if (depth >= TYPED_VIEW_DEPTH || !Array.isArray(allOf)) return undefined;
+	if (depth >= TYPED_VIEW_DEPTH || !Array.isArray(allOf)) {
+		return undefined;
+	}
 	for (const member of allOf) {
 		const view = typedView(spec, publishedSchema(spec, member), depth + 1);
-		if (view !== undefined) return view;
+		if (view !== undefined) {
+			return view;
+		}
 	}
 	return undefined;
 }
 
-const SCALAR_TYPES: readonly unknown[] = ["string", "number", "integer", "boolean"];
+const SCALAR_TYPES: ReadonlySet<unknown> = new Set(["string", "number", "integer", "boolean"]);
 
 /** The kind a schema's own `type` or `enum` gives, or `undefined` without either. */
 function typeShape(value: unknown): "scalar" | "array" | "other" | undefined {
-	if (value === false) return "other";
+	if (value === false) {
+		return "other";
+	}
 	const schema = record(value);
-	if (schema === undefined) return undefined;
+	if (schema === undefined) {
+		return undefined;
+	}
 	const types = (
 		Array.isArray(schema.type) ? schema.type : schema.type === undefined ? [] : [schema.type]
 	).filter((type) => type !== "null");
 	if (types.length === 0) {
-		if (!Array.isArray(schema.enum)) return undefined;
+		if (!Array.isArray(schema.enum)) {
+			return undefined;
+		}
 		return schema.enum.every(
 			(item) => item === null || ["string", "number", "boolean"].includes(typeof item),
 		)
 			? "scalar"
 			: "other";
 	}
-	if (types.length > 1) return "other";
-	if (SCALAR_TYPES.includes(types[0])) return "scalar";
+	if (types.length > 1) {
+		return "other";
+	}
+	if (SCALAR_TYPES.has(types[0])) {
+		return "scalar";
+	}
 	return types[0] === "array" ? "array" : "other";
 }

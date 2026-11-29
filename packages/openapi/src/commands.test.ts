@@ -1,10 +1,5 @@
-import {
-	type AnyCrust,
-	type CommandSnapshot,
-	Crust,
-	defineCommand,
-	defineContext,
-} from "@crustjs/core";
+import { Crust, defineCommand, defineContext } from "@crustjs/core";
+import type { AnyCrust, CommandSnapshot } from "@crustjs/core";
 import { commandInputSchema } from "@crustjs/core/tooling";
 import { confirmation, help, json, jsonInput } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
@@ -13,7 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
 import type { ApiAuth } from "./client.ts";
-import { type DefineApiOptions, defineApi } from "./define-api.ts";
+import { defineApi } from "./define-api.ts";
+import type { DefineApiOptions } from "./define-api.ts";
 import { ApiResponseError } from "./request.ts";
 
 const spec = {
@@ -149,8 +145,8 @@ interface FetchCall {
 /** Stubs `fetch` with `respond`, recording each call. */
 function stubFetch(
 	respond: (call: FetchCall) => Response = () => Response.json({ id: "42", name: "Ada" }),
-): FetchCall[] {
-	const calls: FetchCall[] = [];
+): Array<FetchCall> {
+	const calls: Array<FetchCall> = [];
 	vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
 		const call: FetchCall = {
 			url: url.href,
@@ -174,16 +170,18 @@ function buildApi({
 }
 
 /** The snapshot of the command at `path` below `root`. */
-function at(root: CommandSnapshot, ...path: string[]): CommandSnapshot {
+function at(root: CommandSnapshot, ...path: Array<string>): CommandSnapshot {
 	return path.reduce((node, name) => node.subCommands[name]!, root);
 }
 
 /** Each generated command of a snapshot: its path, arguments, flags, and whether it advertises an output schema. */
-function surface(root: CommandSnapshot): string[] {
-	const lines: string[] = [];
+function surface(root: CommandSnapshot): Array<string> {
+	const lines: Array<string> = [];
 	const walk = (node: CommandSnapshot, prefix: string) => {
 		for (const [name, child] of Object.entries(node.subCommands)) {
-			if (child.extension !== undefined) continue;
+			if (child.extension !== undefined) {
+				continue;
+			}
 			const path = prefix === "" ? name : `${prefix} ${name}`;
 			if (child.hasAction) {
 				const args = child.args.map((arg) => arg.name).join(",");
@@ -330,7 +328,7 @@ describe("generated commands", () => {
 					...jsonBody({
 						type: "object",
 						properties: {
-							id: { type: "integer", enum: [1, 9007199254740992] },
+							id: { type: "integer", enum: [1, 9_007_199_254_740_992] },
 							mode: { enum: ["auto", 1] },
 						},
 					}),
@@ -549,7 +547,7 @@ describe("generated commands", () => {
 
 	it("asks the app's confirmation handler before a request, and leaves the operation out without one", async () => {
 		const calls = stubFetch(() => new Response(null, { status: 204 }));
-		const asked: string[] = [];
+		const asked: Array<string> = [];
 		const acme = buildApi()
 			.use(confirmation)
 			.onConfirm(async (ctx, message) => {
@@ -857,7 +855,9 @@ describe("api preview", () => {
 			},
 		});
 		expect(sent).toEqual([]);
-		for (const spy of untouched) expect(spy).not.toHaveBeenCalled();
+		for (const spy of untouched) {
+			expect(spy).not.toHaveBeenCalled();
+		}
 	});
 
 	it("keeps a bound path parameter as its placeholder in the URL", async () => {
@@ -877,7 +877,7 @@ describe("api preview", () => {
 		const bind = vi.fn(async () => "me");
 		const acme = buildApi().each(() => ({ bind: { id: bind } }));
 		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
-		const preview = async (...target: [string, ...string[]]) =>
+		const preview = async (...target: [string, ...Array<string>]) =>
 			(await app.run(["api", "preview"], { args: { target } })) as {
 				result?: unknown;
 				error?: unknown;
@@ -895,7 +895,7 @@ describe("api preview", () => {
 
 	it("fails as the command would, and for a target that is not a generated command", async () => {
 		const { app } = guardedApp();
-		const preview = (...argv: string[]) => captureExecute(app, ["api", "preview", ...argv]);
+		const preview = (...argv: Array<string>) => captureExecute(app, ["api", "preview", ...argv]);
 
 		expect((await preview("users", "get-user")).stderr).toBe(
 			'Error: Missing required argument "<id>"\n',
@@ -925,10 +925,10 @@ describe("api preview", () => {
 					),
 				),
 			);
-		const preview = (...target: [string, ...string[]]) =>
+		const preview = (...target: [string, ...Array<string>]) =>
 			app.run(["api", "preview"], { args: { target, argv: ["1"] } });
 
-		const targets: [string, ...string[]][] = [
+		const targets: Array<[string, ...Array<string>]> = [
 			["users", "get-user"],
 			["other", "users", "get-user"],
 		];
@@ -1038,7 +1038,7 @@ describe("generated commands of the same shape at several mounts", () => {
 					? api.add(under("other"))
 					: api.add(...acme.commands).add(under("more"));
 		/** The URL `api preview` shows for a path, and the one the command requests. */
-		const urls = async (...path: [string, ...string[]]) => {
+		const urls = async (...path: [string, ...Array<string>]) => {
 			const outcome = await app.run(["api", "preview"], {
 				args: { target: path, argv: ["--q", "a", "--page", "1"] },
 			});
@@ -1543,7 +1543,7 @@ describe("generated command bindings, positionals and confirmation", () => {
 				},
 			},
 		});
-		const error = async (positional: string[]) => {
+		const error = async (positional: Array<string>) => {
 			const handle = acme.override({ probe: { positional } });
 			return (
 				await runBuildHooks(new Crust("acme").extend(handle.extension).add(...handle.commands))

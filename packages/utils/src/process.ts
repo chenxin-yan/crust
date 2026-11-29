@@ -48,16 +48,24 @@ function onLifetimeSignal(signal: NodeJS.Signals): void {
 	const pending = [...bindings];
 	bindings.clear();
 	removeLifetimeListeners();
-	for (const binding of pending) binding.onSignal(signal);
-	if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+	for (const binding of pending) {
+		binding.onSignal(signal);
+	}
+	if (process.listenerCount(signal) === 0) {
+		process.kill(process.pid, signal);
+	}
 }
 
 function onLifetimeExit(): void {
-	for (const binding of bindings) binding.onExit();
+	for (const binding of bindings) {
+		binding.onExit();
+	}
 }
 
 function removeLifetimeListeners(): void {
-	for (const signal of LIFETIME_SIGNALS) process.removeListener(signal, onLifetimeSignal);
+	for (const signal of LIFETIME_SIGNALS) {
+		process.removeListener(signal, onLifetimeSignal);
+	}
 	process.removeListener("exit", onLifetimeExit);
 }
 
@@ -72,13 +80,17 @@ function removeLifetimeListeners(): void {
 export function bindToProcessLifetime(binding: LifetimeBinding): () => void {
 	if (bindings.size === 0) {
 		for (const signal of LIFETIME_SIGNALS) {
-			if (!isSignalIgnored(signal)) process.prependListener(signal, onLifetimeSignal);
+			if (!isSignalIgnored(signal)) {
+				process.prependListener(signal, onLifetimeSignal);
+			}
 		}
 		process.on("exit", onLifetimeExit);
 	}
 	bindings.add(binding);
 	return () => {
-		if (bindings.delete(binding) && bindings.size === 0) removeLifetimeListeners();
+		if (bindings.delete(binding) && bindings.size === 0) {
+			removeLifetimeListeners();
+		}
 	};
 }
 
@@ -93,24 +105,26 @@ const WINDOWS_SHELL_UNSAFE = /[\0\r\n"%!^`<>&|]/;
 const WINDOWS_SHELL_META = /([()\][%!^"`<>&|;, *?])/g;
 
 function escapeWindowsShellArgument(value: string): string {
-	let escaped = value.replace(/(?=(\\+?)?)\1"/g, '$1$1\\"');
-	escaped = escaped.replace(/(?=(\\+?)?)\1$/g, "$1$1");
-	escaped = `"${escaped}"`.replace(WINDOWS_SHELL_META, "^$1");
+	let escaped = value.replaceAll(/(?=(\\+?)?)\1"/g, String.raw`$1$1\"`);
+	escaped = escaped.replaceAll(/(?=(\\+?)?)\1$/g, "$1$1");
+	escaped = `"${escaped}"`.replaceAll(WINDOWS_SHELL_META, "^$1");
 	// Command shims (npm/bun/cmd-shim style) re-expand `%*`, so cmd.exe parses
 	// the arguments once more than for a plain executable — hence the second
 	// caret layer. ponytail: a generic .bat consuming %1 directly would receive
 	// that extra layer; gate this per-shim if such a caller ever appears.
-	return escaped.replace(WINDOWS_SHELL_META, "^$1");
+	return escaped.replaceAll(WINDOWS_SHELL_META, "^$1");
 }
 
 /** @internal Build Node's escaped Windows command-shim workaround. */
 export function getWindowsShimCommand(
 	command: string,
-	args: readonly string[],
+	args: ReadonlyArray<string>,
 	shell: boolean | undefined,
 	platform: NodeJS.Platform = process.platform,
-): { command: string; args: string[]; windowsVerbatimArguments: true } | null {
-	if (shell || platform !== "win32" || !/\.(cmd|bat)$/i.test(command)) return null;
+): { command: string; args: Array<string>; windowsVerbatimArguments: true } | null {
+	if (shell || platform !== "win32" || !/\.(cmd|bat)$/i.test(command)) {
+		return null;
+	}
 
 	// Preserve the exact executable the caller resolved (e.g. via which());
 	// passing a bare name would let cmd.exe re-resolve it from cwd/PATH and
@@ -126,7 +140,7 @@ export function getWindowsShimCommand(
 	}
 
 	const commandLine = [
-		shimCommand.replace(WINDOWS_SHELL_META, "^$1"),
+		shimCommand.replaceAll(WINDOWS_SHELL_META, "^$1"),
 		...args.map(escapeWindowsShellArgument),
 	].join(" ");
 	return {
@@ -142,7 +156,9 @@ export function getWindowsShimCommand(
  * If POSIX group signaling fails, try the direct child before rethrowing.
  */
 export function killProcessTree(child: ChildProcess): void {
-	if (child.pid === undefined) return;
+	if (child.pid === undefined) {
+		return;
+	}
 	if (process.platform === "win32") {
 		// An exited child's PID may be reused, and taskkill only walks live parents.
 		// ponytail: Windows orphans escape cleanup; use Job Objects if supported tools leave workers behind.
@@ -153,14 +169,18 @@ export function killProcessTree(child: ChildProcess): void {
 				timeout: 10_000,
 			});
 			// Preserve direct-child cleanup if taskkill is unavailable or fails.
-			if (result.error || result.status !== 0) child.kill("SIGKILL");
+			if (result.error || result.status !== 0) {
+				child.kill("SIGKILL");
+			}
 		}
 		return;
 	}
 	try {
 		process.kill(-child.pid, "SIGKILL");
 	} catch (error) {
-		if (isErrnoException(error) && error.code === "ESRCH") return;
+		if (isErrnoException(error) && error.code === "ESRCH") {
+			return;
+		}
 		child.kill("SIGKILL");
 		throw error;
 	}
@@ -176,7 +196,7 @@ export function killProcessTree(child: ChildProcess): void {
  */
 export async function runProcess(
 	command: string,
-	args: readonly string[] = [],
+	args: ReadonlyArray<string> = [],
 	options: RunProcessOptions = {},
 ): Promise<RunProcessResult> {
 	options.signal?.throwIfAborted();
@@ -207,8 +227,8 @@ export async function runProcess(
 			let failure = new Error(message);
 			try {
 				killProcessTree(proc);
-			} catch (cause) {
-				failure = new Error(`Process-tree cleanup failed after ${reason}.`, { cause });
+			} catch (error) {
+				failure = new Error(`Process-tree cleanup failed after ${reason}.`, { cause: error });
 			}
 			// Escaped descendants must not hold the timeout open through inherited pipes.
 			proc.stdout?.destroy();
@@ -239,11 +259,12 @@ export async function runProcess(
 	let forceKillTimer: NodeJS.Timeout | undefined;
 	const onAbort = () => {
 		try {
-			if (detached || process.platform === "win32") killProcessTree(proc);
-			else {
+			if (detached || process.platform === "win32") {
+				killProcessTree(proc);
+			} else {
 				proc.kill("SIGTERM");
 				// A child that ignores SIGTERM must not hold the call open forever.
-				forceKillTimer = setTimeout(() => proc.kill("SIGKILL"), 5_000);
+				forceKillTimer = setTimeout(() => proc.kill("SIGKILL"), 5000);
 			}
 		} catch {
 			// The child already exited; its close settles the call.
@@ -258,7 +279,7 @@ export async function runProcess(
 			Promise.all([
 				collectStdout ? text(proc.stdout!) : "",
 				collect ? text(proc.stderr!) : "",
-				once(proc, "close"),
+				once(proc, "close") as Promise<[exitCode: number | null]>,
 			]),
 			stopped,
 		]);
@@ -300,17 +321,26 @@ export function which(command: string): string | null {
 			// Resolve relative PATH entries against the current cwd; a relative
 			// result would be re-resolved against the child's cwd when spawned.
 			const candidate = resolve(join(directory, command + extension));
-			if (isExecutableFile(candidate)) return candidate;
+			if (isExecutableFile(candidate)) {
+				return candidate;
+			}
 		}
 	}
 	return null;
 }
 
 /** The system launcher and its arguments for {@link openUrl}; the URL is always one argv element. */
-export function urlLauncher(url: string, platform: string = process.platform): [string, string[]] {
-	if (platform === "darwin") return ["open", [url]];
+export function urlLauncher(
+	url: string,
+	platform: string = process.platform,
+): [string, Array<string>] {
+	if (platform === "darwin") {
+		return ["open", [url]];
+	}
 	// Not `cmd /c start`: cmd.exe would treat `&` in the URL as a command separator.
-	if (platform === "win32") return ["rundll32", ["url.dll,FileProtocolHandler", url]];
+	if (platform === "win32") {
+		return ["rundll32", ["url.dll,FileProtocolHandler", url]];
+	}
 	return ["xdg-open", [url]];
 }
 
@@ -322,9 +352,13 @@ export function urlLauncher(url: string, platform: string = process.platform): [
  */
 export async function openUrl(url: string): Promise<boolean> {
 	// oxlint-disable-next-line no-control-regex -- matching control characters is the point.
-	if (/[\x00-\x1f\x7f-\x9f]/.test(url)) return false;
+	if (/[\u0000-\u001f\u007f-\u009f]/.test(url)) {
+		return false;
+	}
 	const parsed = URL.parse(url);
-	if (parsed?.protocol !== "https:" && parsed?.protocol !== "http:") return false;
+	if (parsed?.protocol !== "https:" && parsed?.protocol !== "http:") {
+		return false;
+	}
 	const [command, args] = urlLauncher(parsed.href);
 	const { spawn } = process.getBuiltinModule("node:child_process");
 	return new Promise((resolve) => {

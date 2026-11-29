@@ -28,7 +28,7 @@ import { app } from "../src/index.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const builtCliPath = join(packageRoot, ".crust", "root", "bin", "create-crust.js");
-const tempRoots: string[] = [];
+const tempRoots: Array<string> = [];
 
 function makeTempRoot(label: string): string {
 	const dir = mkdtempSync(join(tmpdir(), `${label}-`));
@@ -37,12 +37,14 @@ function makeTempRoot(label: string): string {
 }
 
 async function runCreateCrust(
-	args: string[],
+	args: Array<string>,
 	options?: { cwd?: string; entrypoint?: string; userAgent?: string },
 ): Promise<RunProcessResult> {
 	const env = { ...process.env };
 	delete env.npm_config_user_agent;
-	if (options?.userAgent !== "") env.npm_config_user_agent = options?.userAgent ?? "npm/11.0.0";
+	if (options?.userAgent !== "") {
+		env.npm_config_user_agent = options?.userAgent ?? "npm/11.0.0";
+	}
 	return runBoundedProcess("node", [options?.entrypoint ?? builtCliPath, ...args], {
 		cwd: options?.cwd ?? packageRoot,
 		env,
@@ -87,28 +89,30 @@ describe("create-crust CLI", () => {
 			expect(result.stderr).not.toContain("Error:");
 			expect(result.stdout).toContain("Created my-cli!");
 			expect(result.stdout).toContain("npm run dev");
-			expectManifest(readFileSync(join(projectDir, "package.json"), "utf-8"), runtime, artifact);
-			const tsconfig = JSON.parse(readFileSync(join(projectDir, "tsconfig.json"), "utf-8"));
+			expectManifest(readFileSync(join(projectDir, "package.json"), "utf8"), runtime, artifact);
+			const tsconfig = JSON.parse(readFileSync(join(projectDir, "tsconfig.json"), "utf8"));
 			expect(tsconfig.compilerOptions.lib).toEqual(["ESNext"]);
 			expect(tsconfig.compilerOptions.types).toEqual([runtime]);
-			const cli = readFileSync(join(projectDir, "src", "cli.ts"), "utf-8");
+			const cli = readFileSync(join(projectDir, "src", "cli.ts"), "utf8");
 			// `bin` points at the source, so the linked command needs the runtime's shebang.
 			expect(cli.startsWith(`#!/usr/bin/env ${runtime}\n`)).toBe(true);
 			expect(cli).toContain("await app.execute();");
-			const app = readFileSync(join(projectDir, "src", "app.ts"), "utf-8");
+			const app = readFileSync(join(projectDir, "src", "app.ts"), "utf8");
 			expect(app).toContain('export const app = new Crust("my-cli"');
 			expect(app).toContain("version: pkg.version");
 			expect(app).toContain('import pkg from "../package.json" with { type: "json" };');
-			const test = readFileSync(join(projectDir, "src", "app.test.ts"), "utf-8");
+			const test = readFileSync(join(projectDir, "src", "app.test.ts"), "utf8");
 			expect(test).toContain("captureExecute(app,");
-			const gitignore = readFileSync(join(projectDir, ".gitignore"), "utf-8");
+			const gitignore = readFileSync(join(projectDir, ".gitignore"), "utf8");
 			expect(gitignore).toContain("node_modules");
 			expect(gitignore).toContain(".crust");
-			const readme = readFileSync(join(projectDir, "README.md"), "utf-8");
+			const readme = readFileSync(join(projectDir, "README.md"), "utf8");
 			expect(readme).toContain("# my-cli");
 			expect(readme).toContain("npm run dev");
 			expect(readme).toContain("npm run release");
-			if (runtime === "node") expect(readme).not.toContain("bun run");
+			if (runtime === "node") {
+				expect(readme).not.toContain("bun run");
+			}
 			expect(existsSync(join(projectDir, "node_modules"))).toBe(false);
 			expect(existsSync(join(projectDir, ".git"))).toBe(false);
 		},
@@ -131,7 +135,7 @@ describe("create-crust CLI", () => {
 
 		expect(result.exitCode).toBe(0);
 		expect(result.stdout).toContain("  pnpm install\n  pnpm run dev");
-		expect(readFileSync(join(projectDir, "README.md"), "utf-8")).toContain("pnpm run dev");
+		expect(readFileSync(join(projectDir, "README.md"), "utf8")).toContain("pnpm run dev");
 	});
 
 	// Run by path, as in `node create-crust.js`: no package manager sets a user agent.
@@ -150,8 +154,8 @@ describe("create-crust CLI", () => {
 
 			expect(result.exitCode, result.stderr).toBe(0);
 			expect(result.stdout).toContain(`  ${pm} install\n  ${pm} run dev`);
-			expect(readFileSync(join(projectDir, "README.md"), "utf-8")).toContain(`${pm} run test`);
-			expect(readFileSync(join(projectDir, "src", "app.ts"), "utf-8")).toContain(
+			expect(readFileSync(join(projectDir, "README.md"), "utf8")).toContain(`${pm} run test`);
+			expect(readFileSync(join(projectDir, "src", "app.ts"), "utf8")).toContain(
 				'new Crust("other-cli"',
 			);
 		},
@@ -166,7 +170,7 @@ describe("create-crust CLI", () => {
 			const tempRoot = makeTempRoot("create-crust-shim");
 			const binDir = join(tempRoot, "node_modules", ".bin");
 			mkdirSync(binDir, { recursive: true });
-			writeFileSync(join(tempRoot, "package.json"), '{"name":"launcher-cache"}', "utf-8");
+			writeFileSync(join(tempRoot, "package.json"), '{"name":"launcher-cache"}', "utf8");
 			const shim = join(binDir, mode === "source" ? "create-crust" : "create-crust.mjs");
 			if (mode === "source") {
 				symlinkSync(join(packageRoot, "src", "cli.ts"), shim, "file");
@@ -184,7 +188,7 @@ describe("create-crust CLI", () => {
 			expect(result.exitCode).toBe(0);
 			expect(result.stdout).toContain("Created my-cli!");
 			expect(existsSync(join(projectDir, "src", "cli.ts"))).toBe(true);
-			const pkg = JSON.parse(readFileSync(join(projectDir, "package.json"), "utf-8"));
+			const pkg = JSON.parse(readFileSync(join(projectDir, "package.json"), "utf8"));
 			expect(pkg.scripts.dev).toBe("bun run src/cli.ts");
 		},
 		30_000,
@@ -320,7 +324,7 @@ describe("create-crust CLI", () => {
 			const tempRoot = makeTempRoot("create-crust-no-overwrite");
 			const projectDir = join(tempRoot, "existing-cli");
 			mkdirSync(projectDir, { recursive: true });
-			writeFileSync(join(projectDir, "sentinel.txt"), "keep me", "utf-8");
+			writeFileSync(join(projectDir, "sentinel.txt"), "keep me", "utf8");
 
 			const result = await runCreateCrust([
 				projectDir,
@@ -336,7 +340,7 @@ describe("create-crust CLI", () => {
 			expect(result.stderr).toContain(
 				'Directory "existing-cli" already exists. Pass --overwrite to write into it.',
 			);
-			expect(readFileSync(join(projectDir, "sentinel.txt"), "utf-8")).toBe("keep me");
+			expect(readFileSync(join(projectDir, "sentinel.txt"), "utf8")).toBe("keep me");
 			expect(existsSync(join(projectDir, "package.json"))).toBe(false);
 		},
 		30_000,
@@ -345,7 +349,7 @@ describe("create-crust CLI", () => {
 	it("ends without an error when the overwrite prompt is answered no", async () => {
 		const projectDir = join(makeTempRoot("create-crust-declined"), "existing-cli");
 		mkdirSync(projectDir);
-		writeFileSync(join(projectDir, "sentinel.txt"), "keep me", "utf-8");
+		writeFileSync(join(projectDir, "sentinel.txt"), "keep me", "utf8");
 		const terminal = createPromptIO();
 
 		const outcome = withTerminalIO(terminal.io, () =>
@@ -363,7 +367,7 @@ describe("create-crust CLI", () => {
 
 	it("fails when the current directory is not empty and --overwrite is not passed", async () => {
 		const tempRoot = makeTempRoot("create-crust-dot-non-empty");
-		writeFileSync(join(tempRoot, "sentinel.txt"), "keep me", "utf-8");
+		writeFileSync(join(tempRoot, "sentinel.txt"), "keep me", "utf8");
 
 		const result = await runCreateCrust([".", "--runtime", "bun", "--no-install", "--no-git"], {
 			cwd: tempRoot,
@@ -373,13 +377,13 @@ describe("create-crust CLI", () => {
 		expect(result.stderr).toContain(
 			"The current directory is not empty. Pass --overwrite to write into it.",
 		);
-		expect(readFileSync(join(tempRoot, "sentinel.txt"), "utf-8")).toBe("keep me");
+		expect(readFileSync(join(tempRoot, "sentinel.txt"), "utf8")).toBe("keep me");
 		expect(existsSync(join(tempRoot, "package.json"))).toBe(false);
 	}, 30_000);
 
 	it("scaffolds into a non-empty current directory when --overwrite is passed", async () => {
 		const tempRoot = makeTempRoot("create-crust-dot-overwrite");
-		writeFileSync(join(tempRoot, "package.json"), '{"name":"old"}', "utf-8");
+		writeFileSync(join(tempRoot, "package.json"), '{"name":"old"}', "utf8");
 
 		const result = await runCreateCrust(
 			[".", "--runtime", "bun", "--no-install", "--no-git", "--overwrite"],
@@ -389,7 +393,7 @@ describe("create-crust CLI", () => {
 		expect(result.exitCode).toBe(0);
 		expect(result.stderr).not.toContain("Error:");
 		expect(existsSync(join(tempRoot, "src", "cli.ts"))).toBe(true);
-		const pkg = JSON.parse(readFileSync(join(tempRoot, "package.json"), "utf-8"));
+		const pkg = JSON.parse(readFileSync(join(tempRoot, "package.json"), "utf8"));
 		expect(pkg.name).toBe(basename(tempRoot));
 	}, 30_000);
 

@@ -1,4 +1,5 @@
-import { Crust, type RootCommandMeta } from "@crustjs/core";
+import { Crust } from "@crustjs/core";
+import type { RootCommandMeta } from "@crustjs/core";
 
 import { help } from "./help.ts";
 import { version } from "./version.ts";

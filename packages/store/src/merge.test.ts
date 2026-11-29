@@ -41,7 +41,9 @@ describe("applyFieldDefaults", () => {
 		const result1 = applyFieldDefaults(undefined, fields);
 		const result2 = applyFieldDefaults(undefined, fields);
 
-		if (!Array.isArray(result1.tags)) expect.unreachable("expected the array default");
+		if (!Array.isArray(result1.tags)) {
+			expect.unreachable("expected the array default");
+		}
 		result1.tags.push("mutated");
 
 		expect(result2).toEqual({ tags: ["default"] });

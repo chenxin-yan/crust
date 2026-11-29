@@ -32,7 +32,7 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 			keepAliveDestroyed: true,
 		});
 		expect(report.idle.closed).toBe(true);
-		expect(report.idle.ms).toBeLessThan(5_000);
+		expect(report.idle.ms).toBeLessThan(5000);
 		expect(report.redirect).toEqual({
 			moved: { code: "http", status: 307 },
 			refresh: { code: "http", status: 307 },
@@ -42,7 +42,7 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 			userCode: "ABCD-EFGH",
 			accessToken: "DEVICE_AT",
 			polls: 3,
-			pollWaits: [5_000, 5_000, 10_000],
+			pollWaits: [5000, 5000, 10_000],
 		});
 	}, 90_000);
 });

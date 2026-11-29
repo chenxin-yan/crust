@@ -3,7 +3,8 @@ import { dirname, join, resolve } from "node:path";
 
 import type { BuildReport } from "@crustjs/core";
 import { bold, cyan, dim } from "@crustjs/style";
-import { isJsonObject, type JsonObject, type JsonValue } from "@crustjs/utils/json";
+import { isJsonObject } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 
 import { collectArtifacts, collectIncludeDirs } from "./artifacts.ts";
@@ -43,9 +44,9 @@ type PublishPackageMetadata = {
 	name: string;
 	version: string;
 	type?: "module";
-	files?: string[];
+	files?: Array<string>;
 	/** npm man field: paths to man pages, e.g. `./man/mycli.1` */
-	man?: string[];
+	man?: Array<string>;
 	bin?: Record<string, string>;
 	// Optional npm metadata, copied from the user's package.json without interpretation.
 } & { [K in (typeof METADATA_KEYS)[number]]?: JsonValue };
@@ -77,7 +78,7 @@ type PlatformPublishPackageJson = PublishPackageMetadata & {
 export type IdentifiedPackageJson = JsonObject & { name: string; version: string };
 
 /** Top-level directories and `man/` pages staged into the root package's `files`/`man` fields. */
-type StagingOptions = { artifactDirs: readonly string[]; manPages: readonly string[] };
+type StagingOptions = { artifactDirs: ReadonlyArray<string>; manPages: ReadonlyArray<string> };
 
 type DistributionMetadata = {
 	rootPackageName: string;
@@ -123,7 +124,7 @@ export type DistributionManifest = {
 		name: string;
 		dir: string;
 		/** Installed command names; each is `bin/<command>.js` in the root package. */
-		bins: string[];
+		bins: Array<string>;
 	};
 	packages: Array<{
 		target: string;
@@ -135,7 +136,7 @@ export type DistributionManifest = {
 		/** Command name to the platform binary path inside the package. */
 		bins: Record<string, string>;
 	}>;
-	publishOrder: string[];
+	publishOrder: Array<string>;
 	/** Extension build hook output per command; absent when `--no-validate` skipped the hooks. */
 	build?: Record<string, BuildReport>;
 };
@@ -173,7 +174,7 @@ function getPackagePathSegment(packageName: string): string {
 }
 
 function platformBinMap(
-	commands: readonly string[],
+	commands: ReadonlyArray<string>,
 	target: DistributionTarget,
 ): Record<string, string> {
 	return Object.fromEntries(
@@ -183,8 +184,8 @@ function platformBinMap(
 
 function buildDistributionRootPackageJson(
 	metadata: DistributionMetadata,
-	commands: readonly string[],
-	targets: readonly DistributionTarget[],
+	commands: ReadonlyArray<string>,
+	targets: ReadonlyArray<DistributionTarget>,
 	{ artifactDirs, manPages }: StagingOptions,
 ): RootPublishPackageJson {
 	// Library exports keep the project's range: their consumers import them on their own Node.
@@ -261,7 +262,9 @@ function validateStagedExports(
 		);
 	};
 	const checkTarget = (target: JsonValue, at: string): void => {
-		if (target === null) return;
+		if (target === null) {
+			return;
+		}
 		if (isString(target)) {
 			const staged = resolve(rootDir, target);
 			if (!target.startsWith("./") || !isWithin(rootDir, staged)) {
@@ -297,7 +300,9 @@ function validateStagedExports(
 			return;
 		}
 		if (!isJsonObject(target)) {
-			fail(`${at} must be a path, null, or a conditions object, not ${JSON.stringify(target)}.`);
+			return fail(
+				`${at} must be a path, null, or a conditions object, not ${JSON.stringify(target)}.`,
+			);
 		}
 		for (const [condition, value] of Object.entries(target)) {
 			if (condition.startsWith(".")) {
@@ -359,7 +364,9 @@ function validatePeerDependencies(
 		assertPublishableRange(range, `package.json peerDependencies[${JSON.stringify(name)}]`);
 		ranges[name] = range;
 	}
-	if (peerDependenciesMeta === undefined) return { peerDependencies: ranges };
+	if (peerDependenciesMeta === undefined) {
+		return { peerDependencies: ranges };
+	}
 	if (!isJsonObject(peerDependenciesMeta)) {
 		throw new Error("package.json peerDependenciesMeta must be an object keyed by peer name.");
 	}
@@ -427,7 +434,7 @@ function validatePackageNameLength(packageName: string): void {
 /** `crust.external` ranges, already validated by `planBuild`; re-asserted for their type. */
 function externalDependencies(
 	pkgJson: IdentifiedPackageJson,
-	external: readonly string[],
+	external: ReadonlyArray<string>,
 ): Record<string, string> {
 	const dependencies =
 		pkgJson.dependencies !== undefined && isJsonObject(pkgJson.dependencies)
@@ -444,7 +451,7 @@ function externalDependencies(
 
 function resolveDistributionMetadata(
 	pkgJson: IdentifiedPackageJson,
-	external: readonly string[],
+	external: ReadonlyArray<string>,
 ): DistributionMetadata {
 	validatePackageNameLength(pkgJson.name);
 
@@ -498,11 +505,13 @@ function copyRootReadme(cwd: string, rootDir: string): void {
 	}
 }
 
-function copyLicense(cwd: string, packageDirs: readonly string[]): void {
+function copyLicense(cwd: string, packageDirs: ReadonlyArray<string>): void {
 	const licenseName = ["LICENSE", "LICENSE.md", "LICENCE", "LICENCE.md"].find((name) =>
 		existsSync(join(cwd, name)),
 	);
-	if (!licenseName) return;
+	if (!licenseName) {
+		return;
+	}
 	const licensePath = join(cwd, licenseName);
 
 	for (const packageDir of packageDirs) {
@@ -514,8 +523,8 @@ function writeDistributionManifest(
 	stageDir: string,
 	metadata: DistributionMetadata,
 	identity: Pick<DistributionManifest, "runtime" | "artifact" | "embeddedRuntimeVersion">,
-	commands: readonly string[],
-	targets: readonly DistributionTarget[],
+	commands: ReadonlyArray<string>,
+	targets: ReadonlyArray<DistributionTarget>,
 	build: Record<string, BuildReport> | undefined,
 ): void {
 	const manifest: DistributionManifest = {
@@ -545,7 +554,9 @@ function writeDistributionManifest(
 /** `pkg` without `engines.node`, dropping `engines` once nothing else is left. */
 function omitNodeEngine(pkg: PublishPackageMetadata): PublishPackageMetadata {
 	const { engines, ...rest } = pkg;
-	if (engines === undefined || !isJsonObject(engines) || engines.node === undefined) return pkg;
+	if (engines === undefined || !isJsonObject(engines) || engines.node === undefined) {
+		return pkg;
+	}
 	const others = Object.entries(engines).filter(([runtime]) => runtime !== "node");
 	return others.length > 0 ? { ...rest, engines: Object.fromEntries(others) } : rest;
 }
@@ -555,8 +566,8 @@ function stageDistributionPackages(
 	stageDir: string,
 	metadata: DistributionMetadata,
 	platformMetadata: DistributionMetadata,
-	commands: readonly string[],
-	targets: readonly DistributionTarget[],
+	commands: ReadonlyArray<string>,
+	targets: ReadonlyArray<DistributionTarget>,
 	options: StagingOptions,
 ): void {
 	// No wipe here: the build command stages into a fresh directory, where Extension
@@ -585,7 +596,7 @@ function stageDistributionPackages(
 export type DistributeBuildPlan = {
 	cwd: string;
 	/** Validated package.json `bin` entries, in declaration order; never empty. */
-	entries: readonly BinEntry[];
+	entries: ReadonlyArray<BinEntry>;
 	stageDir: string;
 	/** Application runtime recorded in `manifest.json`. */
 	runtime: BuildRuntime;
@@ -594,9 +605,9 @@ export type DistributeBuildPlan = {
 	outDir: string;
 	userPackageJson: IdentifiedPackageJson;
 	/** Validated `crust.include` entries; directories staged like Extension artifacts. */
-	include: readonly string[];
+	include: ReadonlyArray<string>;
 	/** Validated `crust.external` names, shipped as root `dependencies`; empty for binaries. */
-	external: readonly string[];
+	external: ReadonlyArray<string>;
 };
 
 /**
@@ -609,7 +620,7 @@ export type DistributeBuildPlan = {
 export type Distribution<T extends string> =
 	| {
 			table: TargetTable<T>;
-			targets: readonly T[];
+			targets: ReadonlyArray<T>;
 			/** Version the selected compiler embeds; recorded in `manifest.json`. */
 			embeddedRuntimeVersion: string;
 			execute: (entryPath: string, outfilePath: string, target: T) => Promise<void>;
@@ -647,7 +658,7 @@ export async function runDistributeBuild<T extends string>(
 	distribution: Distribution<T>,
 	io: LineIO,
 	build?: Record<string, BuildReport>,
-): Promise<BuildArtifact[]> {
+): Promise<Array<BuildArtifact>> {
 	const sourceMetadata = resolveDistributionMetadata(plan.userPackageJson, plan.external);
 	const commands = plan.entries.map((entry) => entry.command);
 	const table = distribution.table;
@@ -694,7 +705,7 @@ export async function runDistributeBuild<T extends string>(
 	);
 
 	const rootDir = join(plan.stageDir, "root");
-	const produced: BuildArtifact[] = [
+	const produced: Array<BuildArtifact> = [
 		{ kind: "package-json", path: join(rootDir, "package.json") },
 		...distributionTargets.map((targetPackage): BuildArtifact => ({
 			kind: "package-json",

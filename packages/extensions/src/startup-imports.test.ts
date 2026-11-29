@@ -26,20 +26,24 @@ vi.mock("@crustjs/store", async (importOriginal) => {
 const srcDir = import.meta.dirname;
 
 /** Value (non-type) static import specifiers and dynamic import() specifiers of one module. */
-function importsOf(file: string): { static: string[]; dynamic: string[] } {
+function importsOf(file: string): { static: Array<string>; dynamic: Array<string> } {
 	const source = readFileSync(file, "utf8");
-	const statics: string[] = [];
+	const statics: Array<string> = [];
 	for (const match of source.matchAll(
 		/^(?:import|export)\s+(type\s+)?(?:(\{[^}]*\}|[\w*\s,{}]+?)\s+from\s+)?["']([^"']+)["']/gm,
 	)) {
 		const [, typeOnly, clause, specifier] = match;
-		if (typeOnly) continue;
+		if (typeOnly) {
+			continue;
+		}
 		// `import { type A, type B } from` is erased like `import type`.
 		const names = clause
 			?.match(/^\{([^}]*)\}$/)?.[1]
 			?.split(",")
 			.map((name) => name.trim());
-		if (names?.filter(Boolean).every((name) => name.startsWith("type "))) continue;
+		if (names?.filter(Boolean).every((name) => name.startsWith("type "))) {
+			continue;
+		}
 		statics.push(specifier!);
 	}
 	const dynamic = [...source.matchAll(/import\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]!);
@@ -51,11 +55,16 @@ function staticGraph(entry: string): { modules: Set<string>; external: Set<strin
 	const modules = new Set<string>();
 	const external = new Set<string>();
 	const visit = (file: string) => {
-		if (modules.has(file)) return;
+		if (modules.has(file)) {
+			return;
+		}
 		modules.add(file);
 		for (const specifier of importsOf(file).static) {
-			if (specifier.startsWith(".")) visit(resolve(dirname(file), specifier));
-			else external.add(specifier);
+			if (specifier.startsWith(".")) {
+				visit(resolve(dirname(file), specifier));
+			} else {
+				external.add(specifier);
+			}
 		}
 	};
 	visit(entry);

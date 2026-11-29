@@ -63,7 +63,7 @@ function assertUsableSpelling(spelling: string, kind: "canonical" | "short" | "a
  * All canonical, short, and alias spellings carried by a flag definition. An exclusive group's
  * are its name, which no argv token spells but which shares the namespace, and its members'.
  */
-export function flagSpellings(name: string | undefined, def: FlagDef): string[] {
+export function flagSpellings(name: string | undefined, def: FlagDef): Array<string> {
 	return [
 		...(name === undefined ? [] : [name]),
 		...(def.short === undefined ? [] : [def.short]),
@@ -105,7 +105,7 @@ export function flagTakesValue(def: FlagDef): boolean {
  */
 export function flagRecordEntries(
 	record: object,
-): readonly (readonly [name: string, def: FlagDef])[] {
+): ReadonlyArray<readonly [name: string, def: FlagDef]> {
 	// A `Record`-typed literal can hold `{ __proto__: def }`, which sets the prototype instead of adding a key.
 	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
 		const proto: unknown = Object.getPrototypeOf(record);
@@ -117,22 +117,26 @@ export function flagRecordEntries(
 			);
 		}
 	}
-	return Object.entries(record) as [string, FlagDef][];
+	return Object.entries(record) as Array<[string, FlagDef]>;
 }
 
 /** Convert flag entries to the runtime flag record, rejecting spelling collisions. */
 export function toFlagsRecord(
-	entries: readonly (readonly [name: string, def: FlagDef])[],
+	entries: ReadonlyArray<readonly [name: string, def: FlagDef]>,
 	initial: Readonly<FlagsDef> = {},
 ): FlagsDef {
 	const flags: FlagsDef = { ...initial };
-	for (const [name, flag] of entries) flags[name] = normalizeFlag(name, flag);
-	if (process.env.CRUST_INTERNAL_BUILD !== "1") checkSpellingCollisions(entries, initial);
+	for (const [name, flag] of entries) {
+		flags[name] = normalizeFlag(name, flag);
+	}
+	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+		checkSpellingCollisions(entries, initial);
+	}
 	return flags;
 }
 
 function checkSpellingCollisions(
-	entries: readonly (readonly [name: string, def: FlagDef])[],
+	entries: ReadonlyArray<readonly [name: string, def: FlagDef]>,
 	initial: Readonly<FlagsDef>,
 ): void {
 	const seen = new Set(Object.entries(initial).flatMap(([name, def]) => flagSpellings(name, def)));
@@ -168,26 +172,34 @@ export function ownDefinition<const D extends FlagDef>(def: D): D {
 				}
 			: {}),
 		...("multiple" in def && def.multiple && Array.isArray(def.default)
-			? { default: Object.freeze([...def.default]) }
+			? { default: Object.freeze([...(def.default as ReadonlyArray<unknown>)]) }
 			: {}),
 	});
 }
 
 // `name` is undefined for a name-less `defineFlag(def)`; attachment re-normalizes under its key.
 export function normalizeFlag<const D extends FlagDef>(name: string | undefined, def: D): D {
-	if (process.env.CRUST_INTERNAL_BUILD !== "1") checkFlagStrings(name, def);
+	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+		checkFlagStrings(name, def);
+	}
 	return ownDefinition(def);
 }
 
 function checkFlagStrings(name: string | undefined, def: FlagDef): void {
 	const label = name === undefined ? "Flag" : `Flag "${name}"`;
 	const named = name === undefined ? {} : { name };
-	if (name !== undefined) assertUsableSpelling(name, "canonical");
+	if (name !== undefined) {
+		assertUsableSpelling(name, "canonical");
+	}
 	for (const [member, memberDef] of Object.entries(def.flags ?? {})) {
 		checkFlagStrings(member, memberDef);
 	}
-	if (def.short !== undefined) assertUsableSpelling(def.short, "short");
-	for (const alias of def.aliases ?? []) assertUsableSpelling(alias, "alias");
+	if (def.short !== undefined) {
+		assertUsableSpelling(def.short, "short");
+	}
+	for (const alias of def.aliases ?? []) {
+		assertUsableSpelling(alias, "alias");
+	}
 	const spellings = flagSpellings(name, def);
 	if (new Set(spellings).size !== spellings.length) {
 		throw new CrustError("DEFINITION", `${label} repeats one of its own spellings`, {

@@ -2,7 +2,8 @@
  * @module-tag windows
  * @module-tag macos
  */
-import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -92,7 +93,7 @@ interface Child {
 	exited(): Promise<void>;
 }
 
-function startChild(runtime: string, args: string[]): Child {
+function startChild(runtime: string, args: Array<string>): Child {
 	// SIGKILL, because a suspended child does not act on SIGTERM.
 	const child = spawn(runtime, [childScript, ...args], { timeout: 60_000, killSignal: "SIGKILL" });
 	let stdout = "";
@@ -112,12 +113,16 @@ function startChild(runtime: string, args: string[]): Child {
 					const ended = child.exitCode ?? child.signalCode;
 					throw new Error(`child ended (${ended}) before printing ${line}:\n${stderr}`);
 				}
-				await new Promise((resolvePromise) => setTimeout(resolvePromise, 10));
+				await new Promise((resolvePromise) => {
+					setTimeout(resolvePromise, 10);
+				});
 			}
 		},
 		exited: async () => {
 			const [code, signal] = await closed;
-			if (code !== 0) throw new Error(`child exited ${code ?? signal}:\n${stderr}`);
+			if (code !== 0) {
+				throw new Error(`child exited ${code ?? signal}:\n${stderr}`);
+			}
 		},
 	};
 }
@@ -137,8 +142,8 @@ const notesStore = (timeout: number) =>
 		strict: true,
 		lockTimeout: timeout,
 	});
-const notes = (): string[] =>
-	(JSON.parse(readFileSync(join(dirPath, "notes.json"), "utf-8")) as { notes: string[] }).notes;
+const notes = (): Array<string> =>
+	(JSON.parse(readFileSync(join(dirPath, "notes.json"), "utf8")) as { notes: Array<string> }).notes;
 
 // The premises of the macOS and Windows dead-owner rule and of the Windows symlink refusal,
 // checked on every CI host for both runtimes.
@@ -154,7 +159,7 @@ describe("platform premises", () => {
 				"-e",
 				`try { process.kill(${MISSING_PID}, 0); console.log("alive") } catch (e) { console.log(e.code) }`,
 			],
-			{ encoding: "utf-8", timeout: 30_000 },
+			{ encoding: "utf8", timeout: 30_000 },
 		);
 		expect(result.stdout.trim()).toBe("ESRCH");
 	});
@@ -170,7 +175,7 @@ console.log(fs.lstatSync(link).isSymbolicLink());
 fs.rmSync(link);
 fs.rmSync(${JSON.stringify(join(dirPath, "target"))}, { recursive: true });`;
 			for (const runtime of [process.execPath, "bun"]) {
-				const result = spawnSync(runtime, ["-e", script], { encoding: "utf-8", timeout: 30_000 });
+				const result = spawnSync(runtime, ["-e", script], { encoding: "utf8", timeout: 30_000 });
 				expect(`${runtime}: ${result.stdout.trim()}${result.stderr}`).toBe(`${runtime}: true`);
 			}
 		},
@@ -183,15 +188,15 @@ describe.each(RUNTIMES)("a %s holder", (_name, runtime) => {
 			"keeps its lock when paused %s: the waiter fails at its deadline and writes nothing",
 			{ timeout: 30_000 },
 			async (point) => {
-				await notesStore(5_000).update(() => ({ notes: ["seed"] }));
+				await notesStore(5000).update(() => ({ notes: ["seed"] }));
 				const holder = startChild(runtime, [dirPath, "holder", `stop:${point}`]);
 				try {
 					await holder.printed(point);
 					const files = readdirSync(dirPath).toSorted();
 
-					const error = await notesStore(1_000)
+					const error = await notesStore(1000)
 						.update((current) => ({ notes: [...current.notes, "waiter"] }))
-						.catch((err: unknown) => err);
+						.catch((error_: unknown) => error_);
 
 					expect(error).toMatchObject({
 						code: "LOCK",
@@ -210,14 +215,14 @@ describe.each(RUNTIMES)("a %s holder", (_name, runtime) => {
 	});
 
 	it("is taken over once killed, and its mutation never lands", { timeout: 30_000 }, async () => {
-		await notesStore(5_000).update(() => ({ notes: ["seed"] }));
+		await notesStore(5000).update(() => ({ notes: ["seed"] }));
 		const holder = startChild(runtime, [dirPath, "holder", "hang:read"]);
 		await holder.printed("read");
 		holder.process.kill("SIGKILL");
 		await once(holder.process, "close");
 		expect(readdirSync(dirPath)).toContain("notes.json.lock");
 
-		await notesStore(5_000).update((current) => ({ notes: [...current.notes, "waiter"] }));
+		await notesStore(5000).update((current) => ({ notes: [...current.notes, "waiter"] }));
 
 		expect(notes()).toEqual(["seed", "waiter"]);
 		expect(readdirSync(dirPath)).toEqual(["notes.json"]);
@@ -227,7 +232,7 @@ describe.each(RUNTIMES)("a %s holder", (_name, runtime) => {
 		"has two waiters on its dead lock recover it one at a time, with no lost update",
 		{ timeout: 60_000 },
 		async () => {
-			await notesStore(5_000).update(() => ({ notes: ["seed"] }));
+			await notesStore(5000).update(() => ({ notes: ["seed"] }));
 			const holder = startChild(runtime, [dirPath, "holder", "hang:read"]);
 			await holder.printed("read");
 			holder.process.kill("SIGKILL");

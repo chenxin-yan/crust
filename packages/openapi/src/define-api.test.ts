@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { type CommandSnapshot, Crust, defineCommand, defineContext } from "@crustjs/core";
+import { Crust, defineCommand, defineContext } from "@crustjs/core";
+import type { CommandSnapshot } from "@crustjs/core";
 import { confirmation } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -37,12 +38,16 @@ const spec = {
 /** The paths of the generated commands, sorted, from the app's snapshot. */
 async function commandPaths(handle: Pick<ReturnType<typeof defineApi>, "extension" | "commands">) {
 	const app = new Crust("acme").extend(handle.extension).add(...handle.commands);
-	const paths: string[] = [];
+	const paths: Array<string> = [];
 	const walk = (node: CommandSnapshot, prefix: string) => {
 		for (const [name, child] of Object.entries(node.subCommands)) {
-			if (child.extension !== undefined) continue;
+			if (child.extension !== undefined) {
+				continue;
+			}
 			const path = prefix === "" ? name : `${prefix} ${name}`;
-			if (child.hasAction) paths.push(path);
+			if (child.hasAction) {
+				paths.push(path);
+			}
 			walk(child, path);
 		}
 	};
@@ -66,7 +71,9 @@ describe("defineApi() chain", () => {
 			),
 		];
 
-		for (const handle of [base, ...next]) expect(Object.isFrozen(handle)).toBe(true);
+		for (const handle of [base, ...next]) {
+			expect(Object.isFrozen(handle)).toBe(true);
+		}
 		expect(new Set([base, ...next]).size).toBe(next.length + 1);
 		expect(await commandPaths(base)).toEqual(["users get-user"]);
 	});
@@ -109,7 +116,7 @@ describe("defineApi() options", () => {
 		vi.stubGlobal("fetch", () => {
 			throw new Error("the global fetch was called");
 		});
-		const sent: string[] = [];
+		const sent: Array<string> = [];
 		const fetch = async (url: URL, init: RequestInit) => {
 			const authorization = new Headers(init.headers).get("authorization");
 			sent.push(`${url.pathname} ${authorization} ${init.redirect}`);
@@ -367,7 +374,7 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 
 	/** The `authorization` header of each request sent. */
 	function stubFetch() {
-		const sent: (string | null)[] = [];
+		const sent: Array<string | null> = [];
 		vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
 			sent.push(new Headers(init.headers).get("authorization"));
 			return init.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json({});
@@ -473,7 +480,7 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 	it("previews each invocation's own request, also when runs share the caller's signal", async () => {
 		const { app } = profileApp();
 		const { signal } = new AbortController();
-		const preview = async (target: [string, ...string[]]) => {
+		const preview = async (target: [string, ...Array<string>]) => {
 			const outcome = await app.run(["api", "preview"], { args: { target } }, { signal });
 			return outcome.status === "completed" && outcome.result.url;
 		};
@@ -488,7 +495,7 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 
 	it("puts the flags of the Contexts auth reads on the commands that use the client, and those .use()d after it on the generated commands only", async () => {
 		const { app } = profileApp();
-		const flagsOf = async (...path: string[]) =>
+		const flagsOf = async (...path: Array<string>) =>
 			Object.keys(path.reduce((node, name) => node.subCommands[name]!, await app.snapshot()).flags);
 
 		expect(await flagsOf("zones", "delete-zones")).toEqual(

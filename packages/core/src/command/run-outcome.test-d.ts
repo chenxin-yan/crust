@@ -1,12 +1,5 @@
-import {
-	Crust,
-	defineCommand,
-	defineContext,
-	defineExtension,
-	defineFlag,
-	type AnyCrust,
-	type RunOutcome,
-} from "../index.ts";
+import { Crust, defineCommand, defineContext, defineExtension, defineFlag } from "../index.ts";
+import type { AnyCrust, RunOutcome } from "../index.ts";
 
 interface JsonPayload {
 	name: string;
@@ -49,7 +42,9 @@ function _runOutcome(
 	// @ts-expect-error explicit IO cannot bypass an invalid union branch
 	void app.run([], condition ? { flags: { mode: "safe" } } : { flags: { mode: "wrong" } }, {});
 	void app.run([], { flags: { mode } });
-	if (broad === "safe" || broad === "fast") void app.run([], { flags: { mode: broad } });
+	if (broad === "safe" || broad === "fast") {
+		void app.run([], { flags: { mode: broad } });
+	}
 	// @ts-expect-error broad strings are not known choices
 	void app.run([], { flags: { mode: broad } });
 	// @ts-expect-error wrong choice

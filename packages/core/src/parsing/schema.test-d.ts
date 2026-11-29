@@ -193,7 +193,7 @@ function _typecheckJsonFlagRecursiveSchemaInput() {
 	const even: z.ZodType<Even, Even> = z.object({ odd: z.lazy(() => odd).nullable() });
 	const odd: z.ZodType<Odd, Odd> = z.object({ even: z.lazy(() => even) });
 	interface Tree {
-		children: Tree[];
+		children: Array<Tree>;
 	}
 	const tree: z.ZodType<Tree, Tree> = z.object({ children: z.array(z.lazy(() => tree)) });
 
@@ -216,7 +216,7 @@ function _typecheckJsonFlagRecursiveSchemaInput() {
 	// Each level is a new type, so the check gives up at its depth bound and leaves it to runtime.
 	interface Nest<T> {
 		value: T;
-		next: Nest<T[]> | null;
+		next: Nest<Array<T>> | null;
 	}
 	defineFlag({ type: "json", schema: {} as StandardSchema<Nest<string>, Nest<string>> });
 }

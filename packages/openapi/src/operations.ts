@@ -1,6 +1,8 @@
 import type { OpenApiSpec } from "./api-command.ts";
-import { type JsonSchema, publishedSchema, record } from "./schema.ts";
-import { type METHODS, deref, mergeParameters, rawOperations } from "./spec-traversal.ts";
+import { publishedSchema, record } from "./schema.ts";
+import type { JsonSchema } from "./schema.ts";
+import { deref, mergeParameters, rawOperations } from "./spec-traversal.ts";
+import type { METHODS } from "./spec-traversal.ts";
 
 /** A parameter of an {@link Operation}, after its `$ref` and the path item's parameters are resolved. */
 export interface Param {
@@ -29,7 +31,7 @@ export interface Operation {
 	readonly id: string;
 	readonly method: (typeof METHODS)[number];
 	readonly path: string;
-	readonly tags: readonly string[];
+	readonly tags: ReadonlyArray<string>;
 	readonly summary?: string;
 	readonly description?: string;
 	readonly deprecated: boolean;
@@ -38,7 +40,7 @@ export interface Operation {
 	 * item parameter with the same `name` and `in`. `Accept`, `Content-Type` and `Authorization`
 	 * header parameters are left out, as OpenAPI says to ignore them.
 	 */
-	readonly params: readonly Param[];
+	readonly params: ReadonlyArray<Param>;
 	/** The request body's JSON media type, or its first one when none is JSON. */
 	readonly body?: {
 		readonly required: boolean;
@@ -46,13 +48,13 @@ export interface Operation {
 		readonly schema?: JsonSchema;
 	};
 	/** Each response by status (`"200"`, `"2XX"`, `"default"`), with its JSON media type or its first one. */
-	readonly responses: readonly {
+	readonly responses: ReadonlyArray<{
 		readonly status: string;
 		readonly contentType?: string;
 		readonly schema?: JsonSchema;
-	}[];
+	}>;
 	/** The operation's security requirements, else the document's; `[]` means a public operation. */
-	readonly security?: readonly Readonly<Record<string, readonly string[]>>[];
+	readonly security?: ReadonlyArray<Readonly<Record<string, ReadonlyArray<string>>>>;
 }
 
 /** A problem that keeps an operation from becoming a command; `PROBLEM_KINDS` (`lint.ts`) says what `crust build` does with it. */
@@ -89,7 +91,7 @@ const SUPPORTED_VERSION = /^3\.[01](?:\.|$)/;
 // OpenAPI: "If in is "header" and the name field is "Accept", "Content-Type" or "Authorization",
 // the parameter definition SHALL be ignored."
 const IGNORED_HEADERS = new Set(["accept", "content-type", "authorization"]);
-const LOCATIONS: readonly unknown[] = ["path", "query", "header", "cookie"];
+const LOCATIONS: ReadonlySet<unknown> = new Set(["path", "query", "header", "cookie"]);
 
 /** `application/json` and `application/<anything>+json`, with or without parameters. */
 export function isJsonMediaType(type: string): boolean {
@@ -109,8 +111,8 @@ export function operationLabel(method: string, path: string): string {
  * (left out; not reported when it is deprecated) and operationIds several operations share.
  */
 export function operations(spec: OpenApiSpec): {
-	operations: Operation[];
-	diagnostics: Diagnostic[];
+	operations: Array<Operation>;
+	diagnostics: Array<Diagnostic>;
 } {
 	const { openapi } = spec;
 	if (typeof openapi !== "string" || !SUPPORTED_VERSION.test(openapi)) {
@@ -139,13 +141,15 @@ export function operations(spec: OpenApiSpec): {
 		const entries = Object.entries(record(content) ?? {});
 		const [contentType, media] =
 			entries.find(([type]) => isJsonMediaType(type)) ?? entries[0] ?? [];
-		if (contentType === undefined) return undefined;
+		if (contentType === undefined) {
+			return undefined;
+		}
 		const schema = schemaOf(record(media)?.schema);
 		return { contentType, ...(schema !== undefined && { schema }) };
 	};
 
-	const diagnostics: Diagnostic[] = [];
-	const result: Operation[] = [];
+	const diagnostics: Array<Diagnostic> = [];
+	const result: Array<Operation> = [];
 	for (const { method, path, operation, shared } of rawOperations(spec)) {
 		const op = operation as Readonly<Record<string, unknown>>;
 		const id = text(op.operationId);
@@ -162,14 +166,17 @@ export function operations(spec: OpenApiSpec): {
 			continue;
 		}
 
-		const params: Param[] = [];
+		const params: Array<Param> = [];
 		for (const value of mergeParameters(spec, shared, op.parameters)) {
 			const param = record(deref(spec, value));
 			const name = param?.name;
 			const location = param?.in as Param["in"];
-			if (param === undefined || typeof name !== "string" || !LOCATIONS.includes(location))
+			if (param === undefined || typeof name !== "string" || !LOCATIONS.has(location)) {
 				continue;
-			if (location === "header" && IGNORED_HEADERS.has(name.toLowerCase())) continue;
+			}
+			if (location === "header" && IGNORED_HEADERS.has(name.toLowerCase())) {
+				continue;
+			}
 			const media = param.content === undefined ? undefined : mediaOf(param.content);
 			const schema = media === undefined ? schemaOf(param.schema) : media.schema;
 			const description = text(param.description);
@@ -189,7 +196,9 @@ export function operations(spec: OpenApiSpec): {
 		const body = requestBody && mediaOf(requestBody.content);
 		const responses = Object.entries(record(op.responses) ?? {}).flatMap(([status, value]) => {
 			const response = record(deref(spec, value));
-			if (response === undefined || status.startsWith("x-")) return [];
+			if (response === undefined || status.startsWith("x-")) {
+				return [];
+			}
 			return [{ status, ...mediaOf(response.content) }];
 		});
 		const security = Array.isArray(op.security)
@@ -219,7 +228,9 @@ export function operations(spec: OpenApiSpec): {
 	const byId = Map.groupBy(result, ({ id }) => id);
 	for (const { id, method, path } of result) {
 		const others = byId.get(id)!.filter((other) => other.method !== method || other.path !== path);
-		if (others.length === 0) continue;
+		if (others.length === 0) {
+			continue;
+		}
 		diagnostics.push({
 			code: "duplicate-operation-id",
 			operationId: id,

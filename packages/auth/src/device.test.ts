@@ -27,11 +27,11 @@ afterEach(() => {
 /** A device flow whose token endpoint answers from `script`, one entry per poll. */
 async function deviceSetup(
 	device: Record<string, unknown>,
-	script: (() => Response | Promise<Response>)[] = [],
+	script: Array<() => Response | Promise<Response>> = [],
 	options: Parameters<typeof setupServer>[0] = {},
 ) {
 	const issuer = uniqueIssuer();
-	const pollTimes: number[] = [];
+	const pollTimes: Array<number> = [];
 	const setup = await setupServer({
 		...options,
 		server: { issuer, ...options.server },
@@ -40,7 +40,9 @@ async function deviceSetup(
 			[`${issuer}/token`]: () => {
 				pollTimes.push(Date.now());
 				const next = script.shift();
-				if (!next) throw new Error("unexpected poll");
+				if (!next) {
+					throw new Error("unexpected poll");
+				}
 				return next();
 			},
 		},
@@ -70,14 +72,14 @@ describe("startDeviceFlow", () => {
 		const flow = await start();
 		const tokens = await settle(flow.poll(), 40_000);
 		expect(tokens).toMatchObject({ accessToken: "AT" });
-		expect(pollTimes).toEqual([5_000, 10_000, 15_000, 25_000, 35_000]);
+		expect(pollTimes).toEqual([5000, 10_000, 15_000, 25_000, 35_000]);
 	});
 
 	it("defaults a missing interval to 5 s", async () => {
 		const { start, pollTimes } = await deviceSetup({ ...DEVICE, interval: undefined }, [success]);
 		const flow = await start();
-		await settle(flow.poll(), 6_000);
-		expect(pollTimes).toEqual([5_000]);
+		await settle(flow.poll(), 6000);
+		expect(pollTimes).toEqual([5000]);
 	});
 
 	it.each(["invalid_client", "access_denied", "expired_token", "foo"])(
@@ -101,7 +103,7 @@ describe("startDeviceFlow", () => {
 		const flow = await start();
 		const tokens = await settle(flow.poll(), 80_000);
 		expect(tokens).toMatchObject({ accessToken: "AT" });
-		expect(pollTimes).toEqual([5_000, 15_000, 35_000, 75_000]);
+		expect(pollTimes).toEqual([5000, 15_000, 35_000, 75_000]);
 	});
 
 	it.each([
@@ -126,7 +128,7 @@ describe("startDeviceFlow", () => {
 		expect(flow.expiresAt).toBe(12_000);
 		const result = flow.poll().catch((error: unknown) => error);
 		await vi.advanceTimersByTimeAsync(11_999);
-		expect(pollTimes).toEqual([5_000, 10_000]);
+		expect(pollTimes).toEqual([5000, 10_000]);
 		await vi.advanceTimersByTimeAsync(1);
 		const error = await result;
 		expect(error).toBeInstanceOf(OAuthError);
@@ -138,28 +140,30 @@ describe("startDeviceFlow", () => {
 		const { start, pollTimes } = await deviceSetup({ ...DEVICE, expires_in: 8 }, [pending]);
 		const flow = await start();
 		const result = flow.poll().catch((error: unknown) => error);
-		await vi.advanceTimersByTimeAsync(4_000);
+		await vi.advanceTimersByTimeAsync(4000);
 		// The wall clock passes the deadline while no timer runs; the 5 s wait then fires first.
-		vi.setSystemTime(9_000);
-		await vi.advanceTimersByTimeAsync(1_000);
+		vi.setSystemTime(9000);
+		await vi.advanceTimersByTimeAsync(1000);
 		expect(pollTimes).toEqual([]);
-		await vi.advanceTimersByTimeAsync(5_000);
+		await vi.advanceTimersByTimeAsync(5000);
 		expect(await result).toMatchObject({ code: "expired_token" });
 		expect(pollTimes).toEqual([]);
 	});
 
 	it("aborts a poll still in flight at the deadline", async () => {
-		const signals: AbortSignal[] = [];
+		const signals: Array<AbortSignal> = [];
 		const { server, fetch } = await deviceSetup({ ...DEVICE, expires_in: 8 }, [
 			() => new Promise<Response>(() => {}),
 		]);
 		const flow = await startDeviceFlow(server, {
 			fetch: (url, init) => {
-				if (init.signal) signals.push(init.signal);
+				if (init.signal) {
+					signals.push(init.signal);
+				}
 				return fetch(url, init);
 			},
 		});
-		const error = await settle(flow.poll(), 8_000);
+		const error = await settle(flow.poll(), 8000);
 		expect(error).toMatchObject({ code: "expired_token" });
 		expect(signals.at(-1)?.aborted).toBe(true);
 	});
@@ -169,11 +173,11 @@ describe("startDeviceFlow", () => {
 		const flow = await start();
 		const controller = new AbortController();
 		const result = flow.poll({ signal: controller.signal }).catch((error: unknown) => error);
-		await vi.advanceTimersByTimeAsync(7_000);
+		await vi.advanceTimersByTimeAsync(7000);
 		controller.abort();
 		expect(await result).toBeInstanceOf(AbortError);
 		await vi.advanceTimersByTimeAsync(60_000);
-		expect(pollTimes).toEqual([5_000]);
+		expect(pollTimes).toEqual([5000]);
 	});
 
 	it("rejects a pre-aborted start or poll without a request", async () => {
@@ -193,8 +197,8 @@ describe("startDeviceFlow", () => {
 		expect(long.pollTimes).toEqual([120_000]);
 		vi.setSystemTime(0);
 		const zero = await deviceSetup({ ...DEVICE, interval: 0 }, [success]);
-		await settle((await zero.start()).poll(), 6_000);
-		expect(zero.pollTimes).toEqual([5_000]);
+		await settle((await zero.start()).poll(), 6000);
+		expect(zero.pollTimes).toEqual([5000]);
 	});
 
 	it("expires without polling when the interval outlasts the code", async () => {
@@ -204,7 +208,7 @@ describe("startDeviceFlow", () => {
 		const flow = await start();
 		const result = flow.poll().catch((error: unknown) => error);
 		await vi.advanceTimersByTimeAsync(299_000);
-		await vi.advanceTimersByTimeAsync(1_000);
+		await vi.advanceTimersByTimeAsync(1000);
 		expect(await result).toMatchObject({ code: "expired_token" });
 		expect(pollTimes).toEqual([]);
 	});
@@ -247,7 +251,7 @@ describe("startDeviceFlow", () => {
 		["device_code", undefined],
 		["device_code", ""],
 		["user_code", undefined],
-		["user_code", "\x1b[2J\n"],
+		["user_code", "\u001b[2J\n"],
 	])("requires %s (%j)", async (name, value) => {
 		const { start } = await deviceSetup({ ...DEVICE, [name]: value });
 		await expect(start()).rejects.toMatchObject({ code: "invalid_response" });
@@ -256,7 +260,7 @@ describe("startDeviceFlow", () => {
 	it("accepts a verification URI on another host and sanitizes the user code", async () => {
 		const { start } = await deviceSetup({
 			...DEVICE,
-			user_code: "AB\x1b[2JCD\nEF",
+			user_code: "AB\u001b[2JCD\nEF",
 			verification_uri: "https://microsoft.example/devicelogin",
 		});
 		const flow = await start();
@@ -274,7 +278,7 @@ describe("startDeviceFlow", () => {
 	it("polls with the device grant body over a form POST", async () => {
 		const { start, requests, server } = await deviceSetup(DEVICE, [success]);
 		const flow = await start();
-		await settle(flow.poll(), 6_000);
+		await settle(flow.poll(), 6000);
 		const poll = requests.find((request) => request.url === server.tokenEndpoint)!;
 		expect(poll.method).toBe("POST");
 		expect(poll.headers.get("content-type")).toBe("application/x-www-form-urlencoded");
@@ -297,14 +301,16 @@ describe("startDeviceFlow", () => {
 				request.url === server.deviceAuthorizationEndpoint || request.url === server.tokenEndpoint,
 		);
 		expect(sent).toHaveLength(3);
-		for (const request of sent) expect(request.body.getAll("resource")).toEqual(resource);
+		for (const request of sent) {
+			expect(request.body.getAll("resource")).toEqual(resource);
+		}
 	});
 
 	it("refuses a server that does not offer the device grant", async () => {
 		const listed = await deviceSetup(DEVICE, [], {
 			metadata: { grant_types_supported: ["authorization_code"] },
 		});
-		const error = await listed.start().catch((caught: unknown) => caught);
+		const error = await listed.start().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(OAuthConfigError);
 		expect((error as OAuthConfigError).reason).toBe("unsupported");
 		const missing = await deviceSetup(DEVICE, [], {
@@ -318,6 +324,6 @@ describe("startDeviceFlow", () => {
 		const flow = await start();
 		const first = flow.poll();
 		await expect(flow.poll()).rejects.toMatchObject({ reason: "already-used" });
-		await settle(first, 6_000);
+		await settle(first, 6000);
 	});
 });

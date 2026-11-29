@@ -1,24 +1,12 @@
 import type { OpenApiSpec } from "./api-command.ts";
 import { defaultGroup, defaultName, kebab } from "./names.ts";
-import {
-	type Diagnostic,
-	type Operation,
-	type Param,
-	isJsonMediaType,
-	operationLabel,
-	operations,
-} from "./operations.ts";
-import { type OperationOverride, type OverrideEntry, mergeOverride } from "./overrides.ts";
+import { isJsonMediaType, operationLabel, operations } from "./operations.ts";
+import type { Diagnostic, Operation, Param } from "./operations.ts";
+import { mergeOverride } from "./overrides.ts";
+import type { OperationOverride, OverrideEntry } from "./overrides.ts";
 import { isSuccess } from "./request.ts";
-import {
-	type JsonSchema,
-	type SchemaField,
-	isArraySchema,
-	publishedSchema,
-	record,
-	schemaFields,
-	valueKind,
-} from "./schema.ts";
+import { isArraySchema, publishedSchema, record, schemaFields, valueKind } from "./schema.ts";
+import type { JsonSchema, SchemaField } from "./schema.ts";
 
 export interface LintInput {
 	readonly spec: OpenApiSpec;
@@ -27,9 +15,9 @@ export interface LintInput {
 	/** Exceptions by operationId; a field set here replaces the rule's field. */
 	readonly override?: Readonly<Record<string, OverrideEntry>>;
 	/** Names and aliases of the app's own commands, by group path. */
-	readonly added?: Readonly<Record<string, readonly string[]>>;
+	readonly added?: Readonly<Record<string, ReadonlyArray<string>>>;
 	/** The root commands the `api` Extension contributes. */
-	readonly extensionCommands?: readonly string[];
+	readonly extensionCommands?: ReadonlyArray<string>;
 	readonly hasConfirmHandler?: boolean;
 	/** Whether `defineApi` has a `paginate`, which an override's replaces. */
 	readonly hasPaginate?: boolean;
@@ -56,9 +44,9 @@ export interface CommandPlan {
 	/** A group path as typed on the command line; `""` is the root. */
 	readonly group: string;
 	readonly name: string;
-	readonly inputs: readonly PlannedInput[];
+	readonly inputs: ReadonlyArray<PlannedInput>;
 	/** The top-level fields of a JSON request body. */
-	readonly bodyFields: readonly SchemaField[];
+	readonly bodyFields: ReadonlyArray<SchemaField>;
 	/** The JSON Schema of the result after `unwrap`, when it is known. */
 	readonly outputSchema?: JsonSchema;
 }
@@ -109,7 +97,7 @@ const UNUSABLE_COMMAND = /^$|[ \t\n\r\v\f]|^-|^__proto__$/;
  * `content`, a cookie parameter, a non-JSON request body) is a problem only when the operation
  * cannot be called without it; an optional one just gets no flag.
  */
-export function lint(input: LintInput): Diagnostic[] {
+export function lint(input: LintInput): Array<Diagnostic> {
 	return planCommands(input).diagnostics;
 }
 
@@ -117,9 +105,11 @@ export function lint(input: LintInput): Diagnostic[] {
  * The `crust build` error for the problems that need a decision ({@link PROBLEM_KINDS}), each with
  * its fix, or `undefined` when there is none.
  */
-export function buildProblems(diagnostics: readonly Diagnostic[]): string | undefined {
+export function buildProblems(diagnostics: ReadonlyArray<Diagnostic>): string | undefined {
 	const failing = diagnostics.filter(({ code }) => PROBLEM_KINDS[code] !== "skip");
-	if (failing.length === 0) return undefined;
+	if (failing.length === 0) {
+		return undefined;
+	}
 	const count = failing.length === 1 ? "1 problem needs" : `${failing.length} problems need`;
 	return [
 		`defineApi: ${count} a decision before this CLI can be built.`,
@@ -130,14 +120,14 @@ export function buildProblems(diagnostics: readonly Diagnostic[]): string | unde
 
 /** The commands the spec's operations become, and every problem {@link lint} reports. */
 export function planCommands(input: LintInput): {
-	diagnostics: Diagnostic[];
-	commands: CommandPlan[];
+	diagnostics: Array<Diagnostic>;
+	commands: Array<CommandPlan>;
 } {
 	const { spec, override = {}, added = {} } = input;
 	const model = operations(spec);
 	const diagnostics = [...model.diagnostics];
 	const groups = new Set<string>();
-	const placed: (CommandPlan & { command: string })[] = [];
+	const placed: Array<CommandPlan & { command: string }> = [];
 
 	for (const op of model.operations) {
 		const label = operationLabel(op.method, op.path);
@@ -156,7 +146,9 @@ export function planCommands(input: LintInput): {
 		const bodyFields = bodySchemaFields.map(({ name }) => name);
 
 		// Excluding an operation settles every problem it has, also its override's.
-		if (fields.exclude ?? op.deprecated) continue;
+		if (fields.exclude ?? op.deprecated) {
+			continue;
+		}
 		if (entry?.expect !== undefined) {
 			const { method, path } = entry.expect;
 			if (method.toLowerCase() !== op.method || path !== op.path) {
@@ -176,7 +168,9 @@ export function planCommands(input: LintInput): {
 		];
 		for (const [field, name] of entryNames) {
 			// Only parameters can be positional; a body field's value is never an argument.
-			if (field === "positional" ? paramNames.has(name) : known.has(name)) continue;
+			if (field === "positional" ? paramNames.has(name) : known.has(name)) {
+				continue;
+			}
 			report(
 				"override-unknown-param",
 				`${label}: the override's \`${field}\` names "${name}", which is not a ${field === "positional" ? "parameter" : "parameter or body field"} of the operation`,
@@ -203,10 +197,14 @@ export function planCommands(input: LintInput): {
 		const unmapped = new Set<Param>();
 		for (const param of op.params) {
 			const problem = paramProblem(spec, param, op.path);
-			if (problem === undefined) continue;
+			if (problem === undefined) {
+				continue;
+			}
 			unmapped.add(param);
 			// An optional one just gets no flag.
-			if (!param.required) continue;
+			if (!param.required) {
+				continue;
+			}
 			const [code, tail, fix] = problem;
 			report(code, `${label}: the ${param.in} parameter "${param.name}" ${tail}`, fix);
 		}
@@ -226,10 +224,12 @@ export function planCommands(input: LintInput): {
 		);
 		const positional =
 			fields.positional ??
-			[...op.path.matchAll(/\{([^}]+)\}/g)]
+			op.path
+				.matchAll(/\{([^}]+)\}/g)
 				.map((match) => match[1]!)
-				.filter((name) => pathParams.has(name));
-		const inputs: PlannedInput[] = [];
+				.filter((name) => pathParams.has(name))
+				.toArray();
+		const inputs: Array<PlannedInput> = [];
 		const sent = op.params.filter(
 			(param) => param.in !== "cookie" && !bound.has(param.name) && !unmapped.has(param),
 		);
@@ -241,10 +241,16 @@ export function planCommands(input: LintInput): {
 		});
 		// Arguments in the positional order, which fills the path: never the declaration order.
 		for (const name of positional) {
-			for (const param of sent) if (param.name === name) inputs.push(paramInput(param, "arg"));
+			for (const param of sent) {
+				if (param.name === name) {
+					inputs.push(paramInput(param, "arg"));
+				}
+			}
 		}
 		for (const param of sent) {
-			if (!positional.includes(param.name)) inputs.push(paramInput(param, "flag"));
+			if (!positional.includes(param.name)) {
+				inputs.push(paramInput(param, "flag"));
+			}
 		}
 		// Positional values fill arguments in order, so one can be left out only at the end, and a
 		// list takes every value after it.
@@ -261,7 +267,9 @@ export function planCommands(input: LintInput): {
 						: !param.required && later.some((next) => next.required)
 							? "is optional, before a required one"
 							: undefined;
-			if (problem === undefined) continue;
+			if (problem === undefined) {
+				continue;
+			}
 			report(
 				"positional-order",
 				`${label}: the positional ${param.in} parameter "${param.name}" ${problem}`,
@@ -279,12 +287,16 @@ export function planCommands(input: LintInput): {
 				});
 				for (const bodyField of bodySchemaFields) {
 					const { name: field, kind } = bodyField;
-					if (bound.has(field) || kind === "other") continue;
+					if (bound.has(field) || kind === "other") {
+						continue;
+					}
 					const repeated = op.params.find(
 						(param) => param.in !== "cookie" && kebab(param.name) === kebab(field),
 					);
 					// The parameter keeps its input; the body field is sent only from `--request-body`.
-					if (repeated !== undefined) continue;
+					if (repeated !== undefined) {
+						continue;
+					}
 					inputs.push({
 						kind: "flag",
 						name: rename(field),
@@ -342,7 +354,9 @@ export function planCommands(input: LintInput): {
 			}
 		}
 		for (const [name, same] of Map.groupBy(inputs, (item) => item.name)) {
-			if (same.length < 2) continue;
+			if (same.length < 2) {
+				continue;
+			}
 			const sources = same.map(({ source }) => source);
 			// A built-in input (`--request-body`, `--paginate`) has no spec name: only the other can be renamed.
 			const fromSpec = same.filter(({ target }) => target.in === "param" || target.in === "field");
@@ -395,8 +409,12 @@ export function planCommands(input: LintInput): {
 	}
 
 	const addedGroups = new Set<string>();
-	for (const group of Object.keys(added)) addGroup(addedGroups, group);
-	for (const group of addedGroups) groups.add(group);
+	for (const group of Object.keys(added)) {
+		addGroup(addedGroups, group);
+	}
+	for (const group of addedGroups) {
+		groups.add(group);
+	}
 	// A skipped operation becomes no command, so it clashes with nothing.
 	const skipped = new Set(
 		diagnostics.flatMap(({ code, operationId }) =>
@@ -404,7 +422,9 @@ export function planCommands(input: LintInput): {
 		),
 	);
 	const commanded = placed.filter(({ op }) => !skipped.has(op.id));
-	for (const { group } of commanded) addGroup(groups, group);
+	for (const { group } of commanded) {
+		addGroup(groups, group);
+	}
 	const commands = new Map<string, Operation>();
 	const collide = (op: Operation, command: string, other: string) =>
 		diagnostics.push({
@@ -426,7 +446,9 @@ export function planCommands(input: LintInput): {
 		} else {
 			commands.set(command, op);
 		}
-		if (groups.has(command)) collide(op, command, "a command group");
+		if (groups.has(command)) {
+			collide(op, command, "a command group");
+		}
 	}
 	// The app's added commands and the Extension's `api` stay; the generated commands they clash
 	// with, also by a group of that name, are left out.
@@ -443,8 +465,12 @@ export function planCommands(input: LintInput): {
 	for (const { group, name, by } of taken) {
 		const command = group === "" ? name : `${group} ${name}`;
 		const op = commands.get(command);
-		if (op !== undefined) collide(op, command, by);
-		if (!groups.has(command)) continue;
+		if (op !== undefined) {
+			collide(op, command, by);
+		}
+		if (!groups.has(command)) {
+			continue;
+		}
 		for (const inside of commanded.filter((plan) => plan.command.startsWith(`${command} `))) {
 			diagnostics.push({
 				code: "command-collision",
@@ -456,7 +482,9 @@ export function planCommands(input: LintInput): {
 			});
 		}
 		// A group the app's own commands are added to stays, so core reports the clash.
-		if (!addedGroups.has(command)) continue;
+		if (!addedGroups.has(command)) {
+			continue;
+		}
 		diagnostics.push({
 			code: "command-collision",
 			message: `The command "${command}", ${by}, is also a group of added commands`,
@@ -466,7 +494,9 @@ export function planCommands(input: LintInput): {
 
 	const ids = new Set(model.operations.map(({ id }) => id));
 	for (const id of Object.keys(override)) {
-		if (ids.has(id)) continue;
+		if (ids.has(id)) {
+			continue;
+		}
 		diagnostics.push({
 			code: "override-unknown-operation",
 			operationId: id,
@@ -498,16 +528,22 @@ function successSchema(op: Operation): JsonSchema | undefined {
 	}
 	const schemas = successes.map(({ schema }) => schema);
 	const [first] = schemas;
-	if (first === undefined || schemas.some((schema) => schema === undefined)) return undefined;
+	if (first === undefined || schemas.some((schema) => schema === undefined)) {
+		return undefined;
+	}
 	const text = JSON.stringify(first);
 	return schemas.every((schema) => JSON.stringify(schema) === text) ? first : undefined;
 }
 
 /** Adds a group path and every group path above it. */
 function addGroup(groups: Set<string>, group: string): void {
-	if (group === "") return;
+	if (group === "") {
+		return;
+	}
 	const words = group.split(" ");
-	for (let end = 1; end <= words.length; end++) groups.add(words.slice(0, end).join(" "));
+	for (let end = 1; end <= words.length; end++) {
+		groups.add(words.slice(0, end).join(" "));
+	}
 }
 
 /**
@@ -547,14 +583,14 @@ function paramProblem(
 }
 
 /** Keywords that constrain one list as a whole, which joined pages need not meet. */
-const LIST_LIMITS = [
+const LIST_LIMITS = new Set([
 	"minItems",
 	"maxItems",
 	"uniqueItems",
 	"contains",
 	"minContains",
 	"maxContains",
-];
+]);
 
 /** How many nested `allOf` levels the list helpers follow, as {@link valueKind} does. */
 const ALL_OF_DEPTH = 8;
@@ -565,12 +601,12 @@ const ALL_OF_DEPTH = 8;
  */
 function withoutListLimits(spec: OpenApiSpec, schema: JsonSchema, depth: number): JsonSchema {
 	const node = record(schema);
-	if (node === undefined) return schema;
-	const out = Object.fromEntries(
-		Object.entries(node).filter(([key]) => !LIST_LIMITS.includes(key)),
-	);
+	if (node === undefined) {
+		return schema;
+	}
+	const out = Object.fromEntries(Object.entries(node).filter(([key]) => !LIST_LIMITS.has(key)));
 	if (Array.isArray(node.allOf) && depth < ALL_OF_DEPTH) {
-		out.allOf = node.allOf.map((member) => {
+		out.allOf = (node.allOf as ReadonlyArray<unknown>).map((member) => {
 			const resolved = publishedSchema(spec, member);
 			return record(resolved) === undefined
 				? member
@@ -586,8 +622,12 @@ function withoutListLimits(spec: OpenApiSpec, schema: JsonSchema, depth: number)
  */
 function isTupleSchema(spec: OpenApiSpec, schema: unknown, depth: number): boolean {
 	const node = record(schema);
-	if (node === undefined) return false;
-	if (node.prefixItems !== undefined || Array.isArray(node.items)) return true;
+	if (node === undefined) {
+		return false;
+	}
+	if (node.prefixItems !== undefined || Array.isArray(node.items)) {
+		return true;
+	}
 	return (
 		Array.isArray(node.allOf) &&
 		depth < ALL_OF_DEPTH &&

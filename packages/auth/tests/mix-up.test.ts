@@ -15,19 +15,15 @@ import { AbortError, OAuthConfigError } from "../src/errors.ts";
 import { createAuthorizationSession } from "../src/session.ts";
 import { createTokenClient } from "../src/token-client.ts";
 import type { AuthorizationSession, AuthServerOptions } from "../src/types.ts";
-import {
-	fakeFetch,
-	json,
-	rawRequest,
-	type RecordedRequest,
-	uniqueIssuer,
-	wellKnown,
-} from "./helpers.ts";
+import { fakeFetch, json, rawRequest, uniqueIssuer, wellKnown } from "./helpers.ts";
+import type { RecordedRequest } from "./helpers.ts";
 
-const sessions: AuthorizationSession[] = [];
+const sessions: Array<AuthorizationSession> = [];
 
 afterEach(() => {
-	for (const session of sessions.splice(0)) session.close();
+	for (const session of sessions.splice(0)) {
+		session.close();
+	}
 	vi.restoreAllMocks();
 });
 
@@ -35,7 +31,7 @@ afterEach(() => {
 function world(options: { attackerAdvertisesIss?: boolean } = {}) {
 	const honest = uniqueIssuer();
 	const attacker = uniqueIssuer();
-	const attackerTokenRequests: RecordedRequest[] = [];
+	const attackerTokenRequests: Array<RecordedRequest> = [];
 	let registeredPath = "/callback";
 	const fake = fakeFetch({
 		[wellKnown(honest)]: () =>
@@ -99,7 +95,7 @@ describe("mix-up defense", () => {
 		const config = w.config({ honest: {}, attacker: {} });
 		const server = await discover(config, w.attacker, { fetch: w.fake.fetch });
 		const listen = vi.spyOn(Server.prototype, "listen");
-		const error = await createAuthorizationSession(server).catch((caught: unknown) => caught);
+		const error = await createAuthorizationSession(server).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(OAuthConfigError);
 		expect((error as OAuthConfigError).reason).toBe("mix-up-unprotected");
 		expect(listen).not.toHaveBeenCalled();
@@ -120,7 +116,7 @@ describe("mix-up defense", () => {
 		const controller = new AbortController();
 		const result = session
 			.wait(onCallback, { signal: controller.signal })
-			.catch((caught: unknown) => caught);
+			.catch((error: unknown) => error);
 		expect((await w.browse(session)).status).toBe(404);
 		controller.abort();
 		expect(await result).toBeInstanceOf(AbortError);
@@ -137,7 +133,7 @@ describe("mix-up defense", () => {
 		const client = createTokenClient(server, { fetch: w.fake.fetch });
 		const result = session
 			.wait(({ code }) => client.exchangeCode(session, code))
-			.catch((caught: unknown) => caught);
+			.catch((error: unknown) => error);
 		await w.browse(session);
 		expect(await result).toMatchObject({ code: "issuer-mismatch", reason: "missing" });
 		expect(w.attackerTokenRequests).toHaveLength(0);

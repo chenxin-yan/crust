@@ -76,4 +76,6 @@ export const app = new Crust("my-cli", { description: "Deploy releases" })
 	.add(deploy, status, init);
 //#endregion
 
-if (import.meta.main) await app.execute();
+if (import.meta.main) {
+	await app.execute();
+}

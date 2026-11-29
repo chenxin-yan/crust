@@ -4,7 +4,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { executeCrust } from "../../tests/helpers.ts";
-import { Crust, CrustError, defineExtension, type InvocationOutcome } from "../index.ts";
+import { Crust, CrustError, defineExtension } from "../index.ts";
+import type { InvocationOutcome } from "../index.ts";
 import { standardJsonSchema } from "../tooling.ts";
 
 const user = z.object({ id: z.number(), role: z.string().default("member") });
@@ -68,7 +69,7 @@ describe(".output()", () => {
 	});
 
 	it("passes the validated result or the OUTPUT failure to postRun", async () => {
-		const outcomes: InvocationOutcome[] = [];
+		const outcomes: Array<InvocationOutcome> = [];
 		const extension = defineExtension("observe").postRun(
 			(_ctx, outcome) => void outcomes.push(outcome),
 		);
@@ -149,6 +150,7 @@ describe("CommandSnapshot.outputSchema", () => {
 			additionalProperties: false,
 		});
 		expect(snapshot.subCommands.count!.outputSchema).toMatchObject({ type: "number" });
+		// oxlint-disable-next-line unicorn/prefer-structured-clone -- checks what survives JSON, which `structuredClone` does not model.
 		expect(JSON.parse(JSON.stringify(snapshot)).outputSchema).toEqual(snapshot.outputSchema);
 	});
 
@@ -161,7 +163,7 @@ describe("CommandSnapshot.outputSchema", () => {
 	});
 
 	it("reaches invocation snapshots, including pending subcommands", async () => {
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 		const app = new Crust("cli")
 			.output(z.number())
 			.action(({ command, rootCommand }) => {
@@ -203,16 +205,20 @@ describe("CommandSnapshot.output", () => {
 		expect(snapshot.output).toBe(true);
 		expect("outputSchema" in snapshot).toBe(false);
 		expect("output" in snapshot.subCommands.plain!).toBe(false);
+		// oxlint-disable-next-line unicorn/prefer-structured-clone -- checks what survives JSON, which `structuredClone` does not model.
 		expect(JSON.parse(JSON.stringify(snapshot)).output).toBe(true);
 	});
 
 	it("reaches routed and pending-child invocation snapshots", async () => {
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 		const app = new Crust("cli")
 			.output(anything)
 			.action(({ command, rootCommand }) => {
-				seen.push(command.output, rootCommand.subCommands.count!.output);
-				seen.push(rootCommand.subCommands.plain!.output);
+				seen.push(
+					command.output,
+					rootCommand.subCommands.count!.output,
+					rootCommand.subCommands.plain!.output,
+				);
 				return 1;
 			})
 			.command("count", (cmd) => cmd.output(anything).action(() => 1))

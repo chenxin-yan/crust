@@ -64,7 +64,7 @@ describe("createStyle — colorDepth introspection", () => {
 describe("createStyle — fg/bg emit format matching colorDepth", () => {
 	it("exposes dynamic chain pairs at the configured depth", () => {
 		const chain = autoStyle({ term: "xterm-256color" }).fg("#ff0000");
-		expect(chain.open).toBe("\x1b[38;5;196m");
+		expect(chain.open).toBe("\u001b[38;5;196m");
 		expect(`${chain.open}text${chain.close}`).toBe(chain("text"));
 		expect(createStyle({ mode: "never" }).fg("#ff0000").open).toBe("");
 	});
@@ -73,7 +73,7 @@ describe("createStyle — fg/bg emit format matching colorDepth", () => {
 		// `#00ff88` quantizes to bright cyan (`96` fg → `106` bg) under the
 		// standard half-channel bucketing (b=0x88=136 rounds to 1).
 		const out = autoStyle({}).bg("text", "#00ff88");
-		expect(out).toBe("\x1b[106mtext\x1b[49m");
+		expect(out).toBe("\u001b[106mtext\u001b[49m");
 	});
 });
 
@@ -85,7 +85,7 @@ describe("createStyle — always mode", () => {
 	const s = createStyle({ mode: "always" });
 
 	it("last color in chain takes precedence", () => {
-		expect(s.red.blue("text")).toBe("\x1b[31m\x1b[34mtext\x1b[39m\x1b[31m\x1b[39m");
+		expect(s.red.blue("text")).toBe("\u001b[31m\u001b[34mtext\u001b[39m\u001b[31m\u001b[39m");
 	});
 });
 
@@ -114,7 +114,7 @@ describe("createStyle — auto mode with overrides", () => {
 		});
 		expect(s.enabled).toBe(true);
 		expect(s.colorsEnabled).toBe(false);
-		expect(s.bold("text")).toBe("\x1b[1mtext\x1b[22m");
+		expect(s.bold("text")).toBe("\u001b[1mtext\u001b[22m");
 		expect(s.red("text")).toBe("text");
 	});
 
@@ -125,7 +125,7 @@ describe("createStyle — auto mode with overrides", () => {
 		});
 		expect(s.enabled).toBe(true);
 		expect(s.colorsEnabled).toBe(true);
-		expect(s.red("text")).toBe("\x1b[31mtext\x1b[39m");
+		expect(s.red("text")).toBe("\u001b[31mtext\u001b[39m");
 	});
 });
 
@@ -160,9 +160,9 @@ describe("runtime-aware default exports", () => {
 			value: true,
 		});
 
-		expect(bold("text")).toBe("\x1b[1mtext\x1b[22m");
+		expect(bold("text")).toBe("\u001b[1mtext\u001b[22m");
 		expect(red("text")).toBe("text");
-		expect(style.bold.red("text")).toBe("\x1b[1mtext\x1b[22m");
+		expect(style.bold.red("text")).toBe("\u001b[1mtext\u001b[22m");
 		expect(style.enabled).toBe(true);
 		expect(style.colorsEnabled).toBe(false);
 	});
@@ -175,7 +175,7 @@ describe("runtime-aware default exports", () => {
 			value: false,
 		});
 
-		expect(red("text")).toBe("\x1b[31mtext\x1b[39m");
+		expect(red("text")).toBe("\u001b[31mtext\u001b[39m");
 		expect(style.colorsEnabled).toBe(true);
 	});
 
@@ -222,14 +222,14 @@ describe("runtime style — TERM/COLORTERM changes", () => {
 describe("ChainableStyleFn extends AnsiPair", () => {
 	it("composes open/close across a chain (bold.red.bgYellow)", () => {
 		const chain = always.bold.red.bgYellow;
-		expect(chain.open).toBe("\x1b[1m\x1b[31m\x1b[43m");
-		expect(chain.close).toBe("\x1b[49m\x1b[39m\x1b[22m");
+		expect(chain.open).toBe("\u001b[1m\u001b[31m\u001b[43m");
+		expect(chain.close).toBe("\u001b[49m\u001b[39m\u001b[22m");
 	});
 
 	it("copies into a plain AnsiPair via spread", () => {
 		const chain = always.bold.fg("#ff0000");
 		expect({ ...chain }).toEqual({ open: chain.open, close: chain.close });
-		expect(chain.open).toBe("\x1b[1m\x1b[38;2;255;0;0m");
+		expect(chain.open).toBe("\u001b[1m\u001b[38;2;255;0;0m");
 	});
 });
 
@@ -240,13 +240,13 @@ describe("ChainableStyleFn extends AnsiPair", () => {
 describe("ChainableStyleFn — tagged template literals", () => {
 	it("interleaves strings and values correctly", () => {
 		const ms = 42;
-		expect(always.red`build in ${ms}ms`).toBe("\x1b[31mbuild in 42ms\x1b[39m");
+		expect(always.red`build in ${ms}ms`).toBe("\u001b[31mbuild in 42ms\u001b[39m");
 	});
 
 	it("supports nested templates with re-opening", () => {
 		const out = always.bold`Build ${always.cyan`./dist`} in 42ms`;
 		// cyan's close (39) differs from bold's (22), so bold stays open without a re-open.
-		expect(out).toBe("\x1b[1mBuild \x1b[36m./dist\x1b[39m in 42ms\x1b[22m");
+		expect(out).toBe("\u001b[1mBuild \u001b[36m./dist\u001b[39m in 42ms\u001b[22m");
 	});
 });
 
@@ -257,12 +257,12 @@ describe("ChainableStyleFn — tagged template literals", () => {
 describe("fg/bg as chain methods", () => {
 	it("can chain after a dynamic color (fg(...).italic.underline)", () => {
 		expect(always.fg("rebeccapurple").italic.underline("triple")).toBe(
-			"\x1b[38;2;102;51;153m\x1b[3m\x1b[4mtriple\x1b[24m\x1b[23m\x1b[39m",
+			"\u001b[38;2;102;51;153m\u001b[3m\u001b[4mtriple\u001b[24m\u001b[23m\u001b[39m",
 		);
 	});
 
 	it("style.fg(text, input) still works as direct call (2-arg form)", () => {
-		expect(always.fg("text", "#00aaff")).toBe("\x1b[38;2;0;170;255mtext\x1b[39m");
+		expect(always.fg("text", "#00aaff")).toBe("\u001b[38;2;0;170;255mtext\u001b[39m");
 	});
 
 	it("invalid input still throws via the chain root", () => {
@@ -276,11 +276,11 @@ describe("fg/bg as chain methods", () => {
 		const chain = s.bold.bg(rgb);
 		rgb[0] = 0;
 		rgb[2] = 51;
-		const darkRed = "\x1b[1m\x1b[48;2;51;0;0mx\x1b[49m\x1b[22m";
+		const darkRed = "\u001b[1m\u001b[48;2;51;0;0mx\u001b[49m\u001b[22m";
 		expect(chain("x")).toBe(darkRed);
 		expect(`${chain.open}x${chain.close}`).toBe(darkRed);
 		expect(s.bold.bg("#330000")("x")).toBe(darkRed);
-		expect(s.bold.bg(rgb)("x")).toBe("\x1b[1m\x1b[48;2;0;0;51mx\x1b[49m\x1b[22m");
+		expect(s.bold.bg(rgb)("x")).toBe("\u001b[1m\u001b[48;2;0;0;51mx\u001b[49m\u001b[22m");
 	});
 });
 
@@ -312,7 +312,7 @@ describe("environment changes — dynamic chains", () => {
 	it("stored sub-chains re-resolve after an env flip", () => {
 		vi.stubEnv("FORCE_COLOR", "3");
 		const captured = style.bold.red;
-		expect(captured("x")).toBe("\x1b[1m\x1b[31mx\x1b[39m\x1b[22m");
+		expect(captured("x")).toBe("\u001b[1m\u001b[31mx\u001b[39m\u001b[22m");
 		vi.stubEnv("FORCE_COLOR", "0");
 		expect(captured("x")).toBe("x");
 	});
@@ -320,8 +320,8 @@ describe("environment changes — dynamic chains", () => {
 	it("stored dynamic-color chains re-resolve color depth", () => {
 		vi.stubEnv("FORCE_COLOR", "3");
 		const captured = style.bold.fg("#ff0000");
-		expect(captured("x")).toBe("\x1b[1m\x1b[38;2;255;0;0mx\x1b[39m\x1b[22m");
+		expect(captured("x")).toBe("\u001b[1m\u001b[38;2;255;0;0mx\u001b[39m\u001b[22m");
 		vi.stubEnv("FORCE_COLOR", "2");
-		expect(captured("x")).toBe("\x1b[1m\x1b[38;5;196mx\x1b[39m\x1b[22m");
+		expect(captured("x")).toBe("\u001b[1m\u001b[38;5;196mx\u001b[39m\u001b[22m");
 	});
 });

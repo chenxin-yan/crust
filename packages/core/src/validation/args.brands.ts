@@ -13,7 +13,7 @@ import type {
 // Compile-time validation
 // ────────────────────────────────────────────────────────────────────────────
 
-type ArgNames<A extends readonly object[]> = DefName<A[number]>;
+type ArgNames<A extends ReadonlyArray<object>> = DefName<A[number]>;
 
 type DuplicateArgBrand<A, Existing extends string> = CollisionBrand<
 	DefName<A>,
@@ -60,7 +60,7 @@ type IsRequiredArg<D> = D extends { schema: infer S extends StandardSchema }
 /** Only a definitely optional argument opens the gap; a conditional one opts out. */
 type IsOptionalArg<D> = [IsRequiredArg<D>] extends [false] ? true : false;
 
-type HasOptionalArg<A extends readonly unknown[]> = true extends {
+type HasOptionalArg<A extends ReadonlyArray<unknown>> = true extends {
 	[I in keyof A]: IsOptionalArg<A[I]>;
 }[number]
 	? true
@@ -79,7 +79,7 @@ type OrderBrand<Head, AfterOptional extends boolean> = AfterOptional extends tru
 	: unknown;
 
 /** A variadic may precede only a final `"afterDoubleDash"` argument, whose words follow `--`. */
-type HeadPositionBrand<Head, Tail extends readonly unknown[]> = Head extends { variadic: true }
+type HeadPositionBrand<Head, Tail extends ReadonlyArray<unknown>> = Head extends { variadic: true }
 	? Tail extends readonly [{ variadic: "afterDoubleDash" }]
 		? unknown
 		: VariadicPositionError
@@ -105,11 +105,11 @@ type HeadPositionBrand<Head, Tail extends readonly unknown[]> = Head extends { v
  * ```
  */
 export type ValidateArgs<
-	A extends readonly object[],
+	A extends ReadonlyArray<object>,
 	Existing extends string = never,
 	AfterOptional extends boolean = false,
-> = A extends readonly [infer Head, ...infer Tail extends readonly object[]]
-	? Tail extends readonly [unknown, ...unknown[]]
+> = A extends readonly [infer Head, ...infer Tail extends ReadonlyArray<object>]
+	? Tail extends readonly [unknown, ...Array<unknown>]
 		? readonly [
 				ArgChecks<Head, Existing> & OrderBrand<Head, AfterOptional> & HeadPositionBrand<Head, Tail>,
 				...ValidateArgs<
@@ -121,12 +121,12 @@ export type ValidateArgs<
 		: readonly [ArgChecks<Head, Existing> & OrderBrand<Head, AfterOptional>]
 	: { [I in keyof A]: ArgChecks<A[I], Existing> };
 
-type BrandPosition<A extends readonly object[], Error> = {
+type BrandPosition<A extends ReadonlyArray<object>, Error> = {
 	[I in keyof A]: A[I] & Error;
 };
 
 export type AppendArgsChecks<A extends ArgsDef, NewA extends ArgsDef> = A extends readonly [
-	...unknown[],
+	...Array<unknown>,
 	infer Last,
 ]
 	? Last extends { variadic: true }
@@ -148,7 +148,7 @@ type BranchArgsErrors<A extends ArgsDef, NewA extends ArgsDef> = NewA extends un
 	: never;
 
 type OneArgsErrors<A extends ArgsDef, NewA extends ArgsDef> =
-	AppendArgsChecks<A, NewA> extends infer C extends readonly unknown[]
+	AppendArgsChecks<A, NewA> extends infer C extends ReadonlyArray<unknown>
 		? [{ [I in keyof C]: keyof C[I] & `FIX_${string}` }[number]] extends [never]
 			? unknown
 			: C

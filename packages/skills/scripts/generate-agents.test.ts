@@ -12,7 +12,7 @@ const script = fileURLToPath(new URL("generate-agents.ts", import.meta.url));
 const SPAWN_TIMEOUT_MS = 50_000;
 const TEST_TIMEOUT_MS = 60_000;
 
-function check(nodeArgs: string[] = []) {
+function check(nodeArgs: Array<string> = []) {
 	return spawnSync(process.execPath, [...nodeArgs, script, "--check"], {
 		encoding: "utf8",
 		timeout: SPAWN_TIMEOUT_MS,

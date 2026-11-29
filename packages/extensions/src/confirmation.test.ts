@@ -3,7 +3,8 @@ import { setTimeout } from "node:timers/promises";
 import { Crust, CrustError, defineCommand } from "@crustjs/core";
 import { commandInputSchema } from "@crustjs/core/tooling";
 import { withTerminalIO } from "@crustjs/prompts";
-import { createPromptIO, type Key } from "@crustjs/prompts/testing";
+import { createPromptIO } from "@crustjs/prompts/testing";
+import type { Key } from "@crustjs/prompts/testing";
 import { captureExecute } from "@crustjs/testing";
 import { runInteractive } from "@crustjs/testing/interactive";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -24,10 +25,12 @@ const drop = defineCommand("drop", (cmd) =>
 const app = new Crust("app").extend(confirmation()).add(drop);
 
 /** Runs `app drop` on a fake TTY and presses `keys` once the prompt shows. */
-async function answer(...keys: Key[]) {
+async function answer(...keys: Array<Key>) {
 	const harness = createPromptIO();
 	const pending = withTerminalIO(harness.io, () => captureExecute(app, ["drop"]));
-	while (!harness.screen().includes("Drop the database?")) await setTimeout(5);
+	while (!harness.screen().includes("Drop the database?")) {
+		await setTimeout(5);
+	}
 	harness.keys(...keys);
 	return { ...(await pending), screen: harness.screen() };
 }
@@ -96,7 +99,9 @@ describe("confirmation", () => {
 		);
 		try {
 			const confirmed = promptConfirmation("Drop the database?");
-			while (!harness.screen().includes("Drop the database?")) await setTimeout(5);
+			while (!harness.screen().includes("Drop the database?")) {
+				await setTimeout(5);
+			}
 			harness.keys("y", "enter");
 			expect(await confirmed).toBe(true);
 		} finally {
@@ -159,7 +164,7 @@ describe("confirmation", () => {
 	it("rejects a command that uses confirmation without extending confirmation()", async () => {
 		// @ts-expect-error -- runtime regression deliberately exercises the preparation check.
 		const unextended = new Crust("app").add(drop);
-		const error = await unextended.snapshot().catch((caught: unknown) => caught);
+		const error = await unextended.snapshot().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CrustError);
 		expect(error).toMatchObject({
 			code: "DEFINITION",

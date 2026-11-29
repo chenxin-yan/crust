@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-	BUN_TARGETS,
-	hostTarget,
-	NODE_TARGETS,
-	resolveTargets,
-	type TargetTable,
-} from "./targets.ts";
+import { BUN_TARGETS, hostTarget, NODE_TARGETS, resolveTargets } from "./targets.ts";
+import type { TargetTable } from "./targets.ts";
 
 describe("resolveTargets", () => {
 	it("deduplicates target names in input order", () => {

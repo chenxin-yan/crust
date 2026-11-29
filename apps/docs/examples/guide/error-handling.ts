@@ -57,11 +57,15 @@ export class ConfigNotFoundError extends Error {
 async function loadConfig(path: string) {
 	try {
 		return await readFile(path, "utf8");
-	} catch (cause) {
+	} catch (error) {
 		// Only a missing file means "run init"; rethrow permission and other failures as is.
-		if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause;
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+			throw error;
+		}
 		// [!code highlight]
-		throw new ConfigNotFoundError(`No ${path} found. Run \`app init\` to create one.`, { cause });
+		throw new ConfigNotFoundError(`No ${path} found. Run \`app init\` to create one.`, {
+			cause: error,
+		});
 	}
 }
 
@@ -79,9 +83,13 @@ export const search = new Crust("search")
 	)
 	.action(({ args, stdout, exitCode }) => {
 		const matches = args.lines.filter((line) => line.includes(args.pattern));
-		for (const line of matches) stdout(line);
+		for (const line of matches) {
+			stdout(line);
+		}
 		// [!code highlight]
-		if (matches.length === 0) exitCode(1);
+		if (matches.length === 0) {
+			exitCode(1);
+		}
 	});
 //#endregion
 
@@ -93,7 +101,9 @@ export const debug = defineExtension("acme:debug")
 	// [!code highlight:13]
 	.onError((error, { flags, stderr }) => {
 		// A cancellation is not a bug: leave it to Crust.
-		if (flags.debug !== true || (error instanceof Error && error.name === "AbortError")) return;
+		if (flags.debug !== true || (error instanceof Error && error.name === "AbortError")) {
+			return;
+		}
 		// Stacks and messages only: other fields, such as a request's headers, can hold secrets.
 		return () => {
 			const printed = new Set<unknown>();
@@ -130,7 +140,9 @@ const quiet = defineContext("quiet")
 
 const publish = defineCommand("publish", (command) =>
 	command.use(quiet).action(async ({ ctx, stdout }) => {
-		if (!(await ctx.quiet)) stdout("Uploading 3 files..."); // [!code highlight]
+		if (!(await ctx.quiet)) {
+			stdout("Uploading 3 files...");
+		} // [!code highlight]
 		stdout("Published v1.2.0");
 	}),
 );
@@ -161,6 +173,9 @@ if (import.meta.main) {
 		cancel: cancelled,
 		prompt: prompted,
 	}[process.argv[2] ?? ""];
-	if (example) await example.execute({ argv: process.argv.slice(3) });
-	else if (process.argv[2] === "inspect") await inspectFailure();
+	if (example) {
+		await example.execute({ argv: process.argv.slice(3) });
+	} else if (process.argv[2] === "inspect") {
+		await inspectFailure();
+	}
 }

@@ -3,7 +3,8 @@ import { setTimeout as tick } from "node:timers/promises";
 import { writeProcessOutput } from "@crustjs/utils/terminal";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { type TerminalOutput, spinner, withTerminalIO } from "./spinner.ts";
+import { spinner, withTerminalIO } from "./spinner.ts";
+import type { TerminalOutput } from "./spinner.ts";
 import { createFakeSink } from "./test-helpers.ts";
 
 // Keep frames plain; the default theme follows the sink's TTY state (see "default theme color").
@@ -11,7 +12,7 @@ beforeAll(() => vi.stubEnv("FORCE_COLOR", "0"));
 afterAll(() => vi.unstubAllEnvs());
 
 let sink: TerminalOutput;
-let writes: string[];
+let writes: Array<string>;
 
 beforeEach(() => {
 	({ sink, writes } = createFakeSink());
@@ -27,7 +28,7 @@ function startForSigint(handle: { start(): void }) {
 /** Call `handler` with `process.kill` stubbed, since a real re-raise would end the test run; returns the signals sent. */
 function sigintKills(handler: ((signal: "SIGINT") => void) | undefined) {
 	const realKill = process.kill;
-	const kills: (string | number | undefined)[] = [];
+	const kills: Array<string | number | undefined> = [];
 	process.kill = (_pid: number, signal?: string | number) => {
 		kills.push(signal);
 		return true;
@@ -47,7 +48,7 @@ describe("spinner — terminal sink", () => {
 
 		expect(handler).toBeDefined();
 		expect(sigintKills(handler)).toEqual(["SIGINT"]);
-		expect(writes.at(-1)).toBe("\x1B[?25h");
+		expect(writes.at(-1)).toBe("\u001B[?25h");
 		expect(process.listeners("SIGINT")).not.toContain(handler);
 	});
 
@@ -56,18 +57,18 @@ describe("spinner — terminal sink", () => {
 		const hostListener = () => {};
 		process.on("SIGINT", hostListener);
 		const handle = spinner({ message: "Working", sink });
-		let kills: (string | number | undefined)[];
+		let kills: Array<string | number | undefined>;
 		try {
 			kills = sigintKills(startForSigint(handle));
 		} finally {
 			process.removeListener("SIGINT", hostListener);
 		}
 		expect(kills).toEqual([]);
-		expect(writes.at(-1)).not.toBe("\x1B[?25h");
+		expect(writes.at(-1)).not.toBe("\u001B[?25h");
 
 		// The host's cancellation reaches the action's cleanup, whose final line still renders.
 		handle.stop("error", "Cancelled");
-		expect(writes.slice(-2)).toEqual(["\x1B[2K\r✗ Cancelled\n", "\x1B[?25h"]);
+		expect(writes.slice(-2)).toEqual(["\u001B[2K\r✗ Cancelled\n", "\u001B[?25h"]);
 	});
 
 	it("stops with ✗ a turn after SIGINT when the host's listener leaves it running", async () => {
@@ -83,11 +84,13 @@ describe("spinner — terminal sink", () => {
 			process.removeListener("SIGINT", hostListener);
 		}
 
-		await new Promise((resolve) => setImmediate(resolve));
+		await new Promise((resolve) => {
+			setImmediate(resolve);
+		});
 
-		expect(writes.slice(-2)).toEqual(["\x1B[2K\r✗ Working\n", "\x1B[?25h"]);
+		expect(writes.slice(-2)).toEqual(["\u001B[2K\r✗ Working\n", "\u001B[?25h"]);
 		handle.stop("error", "Cancelled");
-		expect(writes.slice(-2)).toEqual(["\x1B[2K\r✗ Working\n", "\x1B[?25h"]);
+		expect(writes.slice(-2)).toEqual(["\u001B[2K\r✗ Working\n", "\u001B[?25h"]);
 	});
 
 	it("stops with ✗ when its signal aborts while it runs", async () => {
@@ -97,9 +100,11 @@ describe("spinner — terminal sink", () => {
 		handle.start();
 
 		controller.abort();
-		await new Promise((resolve) => setImmediate(resolve));
+		await new Promise((resolve) => {
+			setImmediate(resolve);
+		});
 
-		expect(writes.slice(-2)).toEqual(["\x1B[2K\r✗ Working\n", "\x1B[?25h"]);
+		expect(writes.slice(-2)).toEqual(["\u001B[2K\r✗ Working\n", "\u001B[?25h"]);
 	});
 
 	it("keeps the final line a stop() in the abort's own turn renders", async () => {
@@ -110,7 +115,9 @@ describe("spinner — terminal sink", () => {
 		controller.signal.addEventListener("abort", () => handle.stop("error", "Cancelled"));
 
 		controller.abort();
-		await new Promise((resolve) => setImmediate(resolve));
+		await new Promise((resolve) => {
+			setImmediate(resolve);
+		});
 
 		expect(writes).toEqual(["✗ Cancelled\n"]);
 	});
@@ -123,12 +130,16 @@ describe("spinner — terminal sink", () => {
 		);
 		handle.start();
 		controller.abort();
-		await new Promise((resolve) => setImmediate(resolve));
+		await new Promise((resolve) => {
+			setImmediate(resolve);
+		});
 		expect(writes).toEqual(["✗ Working\n"]);
 
 		const cleanup = spinner({ message: "Cleaning up", sink, signal: controller.signal });
 		cleanup.start();
-		await new Promise((resolve) => setImmediate(resolve));
+		await new Promise((resolve) => {
+			setImmediate(resolve);
+		});
 		cleanup.stop();
 		expect(writes).toEqual(["✗ Working\n", "✓ Cleaning up\n"]);
 	});
@@ -165,7 +176,7 @@ describe("spinner — terminal sink", () => {
 		expect(added).toHaveLength(1);
 		// Invoke directly — emitting a real "exit" would run the test runner's listeners.
 		added[0]?.(0);
-		expect(writes.at(-1)).toBe("\x1B[?25h");
+		expect(writes.at(-1)).toBe("\u001B[?25h");
 
 		handle.stop();
 		expect(new Set(process.listeners("exit"))).toEqual(previousHandlers);
@@ -180,11 +191,11 @@ describe("spinner — terminal sink", () => {
 		handle.stop("success", "abcdefghijklmnop");
 
 		expect(writes).toEqual([
-			"\x1B[?25l",
-			"\x1B[2K\r⠋ abcdef…",
-			"\x1B[2K\r⠋ short",
-			"\x1B[2K\r✓ abcdefghijklmnop\n",
-			"\x1B[?25h",
+			"\u001B[?25l",
+			"\u001B[2K\r⠋ abcdef…",
+			"\u001B[2K\r⠋ short",
+			"\u001B[2K\r✓ abcdefghijklmnop\n",
+			"\u001B[?25h",
 		]);
 	});
 
@@ -196,7 +207,7 @@ describe("spinner — terminal sink", () => {
 		handle.stop();
 
 		// "aaaaa界" fills the 7 columns exactly; one more "a" pushes "界" past them.
-		expect(writes.slice(1, 3)).toEqual(["\x1B[2K\r⠋ aaaaa界", "\x1B[2K\r⠋ aaaaaa…"]);
+		expect(writes.slice(1, 3)).toEqual(["\u001B[2K\r⠋ aaaaa界", "\u001B[2K\r⠋ aaaaaa…"]);
 	});
 
 	it("does not count text a carriage return rewinds over toward the row width", () => {
@@ -206,7 +217,7 @@ describe("spinner — terminal sink", () => {
 		handle.start();
 		handle.stop();
 
-		expect(writes[1]).toBe("\x1B[2K\r⠋ abcdef\rghijkl");
+		expect(writes[1]).toBe("\u001B[2K\r⠋ abcdef\rghijkl");
 	});
 
 	it("counts a tab as the most columns it can advance toward the row width", () => {
@@ -215,7 +226,7 @@ describe("spinner — terminal sink", () => {
 		handle.start();
 		handle.stop();
 
-		expect(writes[1]).toBe("\x1B[2K\r⠋ a…");
+		expect(writes[1]).toBe("\u001B[2K\r⠋ a…");
 	});
 
 	it("keeps the styles a cut frame opened closed", () => {
@@ -223,14 +234,14 @@ describe("spinner — terminal sink", () => {
 		const handle = spinner({
 			message: "Building",
 			spinner: { frames: ["ABCDEFGHIJ"], interval: 60_000 },
-			theme: { spinner: (frame) => `\x1B[35m${frame}\x1B[39m`, message: (text) => text },
+			theme: { spinner: (frame) => `\u001B[35m${frame}\u001B[39m`, message: (text) => text },
 			sigint: false,
 			sink,
 		});
 		handle.start();
 		handle.stop();
 
-		expect(writes[1]).toBe("\x1B[2K\r\x1B[35mABCDEFGH…\x1B[39m");
+		expect(writes[1]).toBe("\u001B[2K\r\u001B[35mABCDEFGH…\u001B[39m");
 	});
 });
 
@@ -239,7 +250,7 @@ describe("spinner — process output", () => {
 		"erases its frame before a Crust output line and redraws it below until stopped",
 		() => {
 			const { sink, writes } = createFakeSink(true);
-			const lines: string[] = [];
+			const lines: Array<string> = [];
 			vi.spyOn(process.getBuiltinModule("node:tty"), "isatty").mockReturnValue(true);
 			vi.spyOn(process.getBuiltinModule("node:fs"), "writeSync").mockImplementation(((
 				_fd: number,
@@ -262,13 +273,13 @@ describe("spinner — process output", () => {
 
 			expect(lines).toEqual(["pkg-a: built\n", "done\n"]);
 			expect(writes).toEqual([
-				"\x1B[?25l",
-				"\x1B[2K\r⠋ Building",
-				"\x1B[2K\r",
+				"\u001B[?25l",
+				"\u001B[2K\r⠋ Building",
+				"\u001B[2K\r",
 				"<line>",
-				"\x1B[2K\r⠋ Building",
-				"\x1B[2K\r✓ Building\n",
-				"\x1B[?25h",
+				"\u001B[2K\r⠋ Building",
+				"\u001B[2K\r✓ Building\n",
+				"\u001B[?25h",
 				"<line>",
 			]);
 		},
@@ -277,7 +288,7 @@ describe("spinner — process output", () => {
 
 describe("spinner — sink resolution", () => {
 	it("writes the default sink through Core's stderr writer and reads its TTY state from fd 2", () => {
-		const output: string[] = [];
+		const output: Array<string> = [];
 		vi.spyOn(process.getBuiltinModule("node:tty"), "isatty").mockImplementation((fd) => fd === 2);
 		// The shared writer targets fd 2, or `process.stderr` on Windows.
 		if (process.platform === "win32") {
@@ -293,7 +304,9 @@ describe("spinner — sink resolution", () => {
 				buffer: Uint8Array,
 				offset?: number,
 			) => {
-				if (fd !== 2) return writeSync(fd, buffer, offset);
+				if (fd !== 2) {
+					return writeSync(fd, buffer, offset);
+				}
 				output.push(Buffer.from(buffer.subarray(offset)).toString("utf8"));
 				return buffer.length - (offset ?? 0);
 			}) as typeof writeSync);
@@ -303,8 +316,8 @@ describe("spinner — sink resolution", () => {
 			handle.start();
 			handle.stop();
 
-			expect(output).toContain("\x1B[?25l");
-			expect(output.at(-1)).toBe("\x1B[?25h");
+			expect(output).toContain("\u001B[?25l");
+			expect(output.at(-1)).toBe("\u001B[?25h");
 		} finally {
 			vi.restoreAllMocks();
 		}
@@ -360,7 +373,7 @@ describe("spinner — default theme color", () => {
 			handle.stop();
 		});
 
-		expect(writes.join("")).toContain("\x1B[32m✓\x1B[39m \x1B[1mColored\x1B[22m\n");
+		expect(writes.join("")).toContain("\u001B[32m✓\u001B[39m \u001B[1mColored\u001B[22m\n");
 	});
 
 	it("keeps a redirected sink plain when stdout is a TTY", () => {
@@ -401,7 +414,7 @@ describe("spinner — task error", () => {
 		).rejects.toThrow("sync boom");
 
 		expect(writes.join("")).toContain("✗");
-		expect(writes.join("")).toContain("\x1B[?25h");
+		expect(writes.join("")).toContain("\u001B[?25h");
 		const outputAfterError = writes.join("");
 		await tick(200);
 		expect(writes.join("")).toBe(outputAfterError);
@@ -469,8 +482,8 @@ describe("spinner — message updates", () => {
 			},
 		});
 
-		expect(writes.at(-2)).toBe("\x1B[2K\r✓ Final...\n");
-		expect(writes.at(-1)).toBe("\x1B[?25h");
+		expect(writes.at(-2)).toBe("\u001B[2K\r✓ Final...\n");
+		expect(writes.at(-1)).toBe("\u001B[?25h");
 	});
 
 	it("ignores updateMessage calls after task completes", async () => {
@@ -510,7 +523,7 @@ describe("spinner — cleanup", () => {
 		});
 
 		expect(() => handle.start()).toThrow(themeError);
-		expect(writes.at(-1)).toBe("\x1B[?25h");
+		expect(writes.at(-1)).toBe("\u001B[?25h");
 		expect(process.listeners("exit")).toEqual(previousExit);
 		expect(process.listeners("SIGINT")).toEqual(previousSigint);
 	});
@@ -532,7 +545,7 @@ describe("spinner — cleanup", () => {
 			}),
 		).rejects.toBe(themeError);
 
-		expect(writes.at(-1)).toBe("\x1B[?25h");
+		expect(writes.at(-1)).toBe("\u001B[?25h");
 		expect(process.listeners("SIGINT")).toEqual(previousHandlers);
 		const outputAfterError = writes.join("");
 		await tick(200);
@@ -546,7 +559,9 @@ describe("spinner — cleanup", () => {
 			isTTY: true,
 			write: (text) => {
 				recording.write(text);
-				if (text === "\x1B[?25h") throw new Error("restore boom");
+				if (text === "\u001B[?25h") {
+					throw new Error("restore boom");
+				}
 				return true;
 			},
 		};
@@ -560,7 +575,7 @@ describe("spinner — cleanup", () => {
 			}
 			return undefined;
 		})();
-		expect(writes.at(-1)).toBe("\x1B[?25h");
+		expect(writes.at(-1)).toBe("\u001B[?25h");
 		expect(process.listeners("SIGINT")).toEqual(previousHandlers);
 		return { caught, writes, themeWrites: writes.filter((text) => text.includes("✓")) };
 	}

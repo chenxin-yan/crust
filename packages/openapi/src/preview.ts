@@ -1,17 +1,15 @@
 // `api preview`: the request a generated command or a request path would send, without sending it.
-import {
-	type CommandDefinition,
-	type CommandShape,
-	CrustError,
-	defineCommand,
-} from "@crustjs/core";
+import { CrustError, defineCommand } from "@crustjs/core";
+import type { CommandDefinition, CommandShape } from "@crustjs/core";
 import type { JsonValue } from "@crustjs/utils/json";
 import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
 
-import { type ApiRequestFlags, passThroughRequest, requestFlags } from "./api-command.ts";
+import { passThroughRequest, requestFlags } from "./api-command.ts";
+import type { ApiRequestFlags } from "./api-command.ts";
 import { baseOriginUrl } from "./client.ts";
 import { isJsonMediaType } from "./operations.ts";
-import { type OperationRequest, encode } from "./request.ts";
+import { encode } from "./request.ts";
+import type { OperationRequest } from "./request.ts";
 
 /**
  * What `api preview` returns: the request as it would be sent, without the credentials the client
@@ -29,13 +27,13 @@ export interface ApiPreview {
 	/** The JSON body as data, any other as text, or `null` without one. */
 	readonly body: JsonValue;
 	/** The parameters and body fields `bind` would fill, when there are any. */
-	readonly bound?: readonly string[];
+	readonly bound?: ReadonlyArray<string>;
 }
 
 /** A generated command's request, as its Extension built it for this invocation's `api preview`. */
 export interface GeneratedPreview {
 	readonly request: OperationRequest;
-	readonly bound: readonly string[];
+	readonly bound: ReadonlyArray<string>;
 }
 
 const REDACTED_HEADERS = new Set(["authorization", "proxy-authorization", "cookie", "x-api-key"]);
@@ -123,7 +121,7 @@ export function createPreviewCommand({
 	readonly baseUrl: string;
 	/** Whether `defineApi` has a `paginate`, without which `--paginate` fails as for `api <path>`. */
 	readonly paginates: boolean;
-	readonly generated: WeakMap<readonly string[], GeneratedPreview>;
+	readonly generated: WeakMap<ReadonlyArray<string>, GeneratedPreview>;
 }): PreviewCommandDefinition {
 	return defineCommand(
 		"preview",
@@ -158,7 +156,9 @@ export function createPreviewCommand({
 							baseOriginUrl(baseUrl, request.path).href,
 						);
 						preview = previewOf(request.init.method, url, request.init.headers, request.init.body);
-						if (found.bound.length > 0) preview = { ...preview, bound: found.bound };
+						if (found.bound.length > 0) {
+							preview = { ...preview, bound: found.bound };
+						}
 					} else {
 						const [path, ...rest] = args.target;
 						if (rest.length > 0 || (args.argv ?? []).length > 0) {
@@ -193,18 +193,20 @@ async function previewBody(value: string): Promise<string> {
 			{ flag: "body" },
 		);
 	}
-	if (!value.startsWith("@")) return value;
+	if (!value.startsWith("@")) {
+		return value;
+	}
 	const file = (await import("@crustjs/utils/path")).expandHome(value.slice(1));
 	const fs = process.getBuiltinModule("node:fs");
 	let fd: number;
 	try {
 		// Non-blocking, so opening a FIFO without a writer returns at once; Windows has no such flag.
 		fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
-	} catch (cause) {
-		const reason = cause instanceof Error ? ` (${cause.message})` : "";
+	} catch (error) {
+		const reason = error instanceof Error ? ` (${error.message})` : "";
 		throw new CrustError("PARSE", `--body: cannot read "${file}"${reason}`, {
 			flag: "body",
-		}).withCause(cause);
+		}).withCause(error);
 	}
 	try {
 		const stats = fs.fstatSync(fd);
@@ -238,12 +240,13 @@ function previewOf(
 	const shown = Object.fromEntries(
 		[...headers].map(([name, value]) => [name, REDACTED_HEADERS.has(name) ? "<redacted>" : value]),
 	);
-	if (typeof body !== "string")
+	if (typeof body !== "string") {
 		return { method, url, headers: shown, bodyKind: "none", body: null };
+	}
 	const type = headers.get("content-type");
 	if (type !== null && isJsonMediaType(type)) {
 		try {
-			return { method, url, headers: shown, bodyKind: "json", body: JSON.parse(body) };
+			return { method, url, headers: shown, bodyKind: "json", body: JSON.parse(body) as JsonValue };
 		} catch {
 			// Sent as the text it is.
 		}

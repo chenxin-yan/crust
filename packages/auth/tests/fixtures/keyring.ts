@@ -11,9 +11,9 @@ import { createTokenSource, credentialStore, defineServers } from "../../src/oau
 import type { AuthWarning, KeyringOptions } from "../../src/types.ts";
 
 const [mode, app, deadlineMs] = process.argv.slice(2) as [string, string, string | undefined];
-if (deadlineMs !== undefined) keyrings.deadlineMs = Number(deadlineMs);
+if (deadlineMs !== undefined) {keyrings.deadlineMs = Number(deadlineMs);}
 const issuer = "https://as.example";
-const warnings: AuthWarning[] = [];
+const warnings: Array<AuthWarning> = [];
 
 function sourceFor(keyring: KeyringOptions) {
 	const store = credentialStore({ app, keyring });
@@ -53,7 +53,10 @@ if (mode === "login") {
 	const { store, source } = sourceFor({});
 	const value = await source.get().then(
 		(token) => token.value,
-		(error: { code?: string; reason?: string }) => `${error.code}:${error.reason}`,
+		(error: unknown) => {
+			const { code, reason } = error as { code?: string; reason?: string };
+			return `${code}:${reason}`;
+		},
 	);
 	report({ value });
 	report({ status: await store.status() });

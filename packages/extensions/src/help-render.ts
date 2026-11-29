@@ -1,12 +1,6 @@
 import type { CommandSnapshot } from "@crustjs/core";
-import {
-	buildCommandDocumentation,
-	formatDescription,
-	sectionsFor,
-	type CommandDocumentation,
-	type DocumentationFlag,
-	type UsageSegment,
-} from "@crustjs/core/tooling";
+import { buildCommandDocumentation, formatDescription, sectionsFor } from "@crustjs/core/tooling";
+import type { CommandDocumentation, DocumentationFlag, UsageSegment } from "@crustjs/core/tooling";
 import { bold, cyan, dim, green, padEnd, stringWidth, style, yellow } from "@crustjs/style";
 
 const FLAG_COLUMN_WIDTH = 28;
@@ -32,8 +26,8 @@ function formatUsageSegment(segment: UsageSegment): string {
 }
 
 /** Break `text` at spaces into lines of at most `width` columns; a longer word keeps a line of its own. */
-function wrap(text: string, width: number): string[] {
-	const lines: string[] = [];
+function wrap(text: string, width: number): Array<string> {
+	const lines: Array<string> = [];
 	let line = "";
 	for (const word of text.split(" ")) {
 		if (line !== "" && stringWidth(line) + 1 + stringWidth(word) > width) {
@@ -49,15 +43,23 @@ function wrap(text: string, width: number): string[] {
 /** Rows under one heading each; consecutive rows with the same heading share it. */
 type Row = readonly [heading: string, label: string, description: string];
 
-function formatRows(width: number, rows: readonly Row[], columns: number | undefined): string[][] {
-	if (rows.length === 0) return [];
+function formatRows(
+	width: number,
+	rows: ReadonlyArray<Row>,
+	columns: number | undefined,
+): Array<Array<string>> {
+	if (rows.length === 0) {
+		return [];
+	}
 	// A label wider than the column widens it, keeping two spaces before every description.
 	const column = Math.max(width, ...rows.map(([, label]) => stringWidth(label) + 1));
 	const indent = " ".repeat(column + 3);
-	const sections: string[][] = [];
+	const sections: Array<Array<string>> = [];
 	for (const [heading, label, description] of rows) {
 		const title = bold(cyan(`${heading}:`));
-		if (sections.at(-1)?.[0] !== title) sections.push([title]);
+		if (sections.at(-1)?.[0] !== title) {
+			sections.push([title]);
+		}
 		const [first, ...rest] =
 			columns === undefined
 				? [description]
@@ -96,7 +98,7 @@ function formatCommandDescription(command: CommandDocumentation): string {
 
 export function renderHelpText(
 	command: CommandSnapshot,
-	path: readonly string[] | undefined,
+	path: ReadonlyArray<string> | undefined,
 	consumer: string,
 	columns: number | undefined,
 ): string {

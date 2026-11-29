@@ -16,7 +16,7 @@ export type Repeat<
 	Count extends number,
 	Prefix extends string,
 	Definition extends object,
-	Definitions extends readonly object[] = [],
+	Definitions extends ReadonlyArray<object> = [],
 > = Definitions["length"] extends Count
 	? Definitions
 	: Repeat<
@@ -38,14 +38,26 @@ export function makeNode<
 }): CommandNode & { args: A; effectiveFlags: F } {
 	const meta = typeof config.meta === "string" ? { name: config.meta } : config.meta;
 	const node = createCommandNode(meta.name);
-	if (meta.description) node.meta.description = meta.description;
-	if (meta.usage) node.meta.usage = meta.usage;
-	if (config.flags) {
-		for (const [name, def] of Object.entries(config.flags)) registerFlag(node, name, def, "local");
+	if (meta.description) {
+		node.meta.description = meta.description;
 	}
-	if (config.args) node.args = [...config.args];
-	if (config.subCommands) node.subCommands = { ...config.subCommands };
-	if (config.run) node.run = config.run;
+	if (meta.usage) {
+		node.meta.usage = meta.usage;
+	}
+	if (config.flags) {
+		for (const [name, def] of Object.entries(config.flags)) {
+			registerFlag(node, name, def, "local");
+		}
+	}
+	if (config.args) {
+		node.args = [...config.args];
+	}
+	if (config.subCommands) {
+		node.subCommands = { ...config.subCommands };
+	}
+	if (config.run) {
+		node.run = config.run;
+	}
 	// SAFETY: the fixture copies config.args and config.flags into the returned node above.
 	return node as CommandNode & { args: A; effectiveFlags: F };
 }
@@ -63,7 +75,9 @@ export function ensureDist(): void {
 		[resolve(corePkg, "../utils"), "dist/artifacts.js"],
 		[corePkg, "dist/index.d.ts"],
 	] as const) {
-		if (existsSync(join(pkg, marker))) continue;
+		if (existsSync(join(pkg, marker))) {
+			continue;
+		}
 		const build = spawnSync("bun", ["run", "build"], { cwd: pkg, timeout: 120_000 });
 		if (build.status !== 0) {
 			throw new Error(
@@ -74,7 +88,7 @@ export function ensureDist(): void {
 }
 
 /** An `execute()` output sink collecting each write without one final newline, as the line `stdout(text)` wrote. */
-export function lineSink(lines: string[]): OutputSink {
+export function lineSink(lines: Array<string>): OutputSink {
 	return {
 		write: (chunk) =>
 			void lines.push(
@@ -93,7 +107,9 @@ export async function unwrap<Result>(
 	pending: Promise<RunOutcome<Result>>,
 ): Promise<Exclude<RunOutcome<Result>, { status: "failed" }>> {
 	const outcome = await pending;
-	if (outcome.status === "failed") throw outcome.error;
+	if (outcome.status === "failed") {
+		throw outcome.error;
+	}
 	return outcome;
 }
 
@@ -105,9 +121,9 @@ export async function unwrap<Result>(
  *   expect(result.stdout).toContain("expected output");
  *   expect(result.exitCode).toBe(0);
  */
-export async function executeCrust(builder: AnyCrust, argv?: string[]): Promise<RunResult> {
-	const stdoutChunks: string[] = [];
-	const stderrChunks: string[] = [];
+export async function executeCrust(builder: AnyCrust, argv?: Array<string>): Promise<RunResult> {
+	const stdoutChunks: Array<string> = [];
+	const stderrChunks: Array<string> = [];
 	let exitCode = 0;
 	const originalExitCode = process.exitCode;
 

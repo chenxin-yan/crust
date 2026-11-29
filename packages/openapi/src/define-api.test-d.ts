@@ -1,7 +1,9 @@
-import { type ContextMap, Crust, defineCommand, defineContext } from "@crustjs/core";
+import { Crust, defineCommand, defineContext } from "@crustjs/core";
+import type { ContextMap } from "@crustjs/core";
 import { confirmation, help } from "@crustjs/extensions";
 
-import { type ApiClient, bearerAuth, defineApi } from "./index.ts";
+import { bearerAuth, defineApi } from "./index.ts";
+import type { ApiClient } from "./index.ts";
 import type { SpecOperationsOf } from "./typed-client.ts";
 
 type Equal<A, B> =
@@ -42,7 +44,7 @@ interface AcmeOperations {
 		};
 		requestBody?: never;
 		responses: {
-			200: { headers: { [name: string]: unknown }; content: { "application/json": User[] } };
+			200: { headers: { [name: string]: unknown }; content: { "application/json": Array<User> } };
 		};
 	};
 	createUser: {
@@ -138,7 +140,7 @@ function _typecheckRegisteredSpecById() {
 				type _User = Expect<Equal<typeof user, User>>;
 				// Nothing required: the argument is optional.
 				const users = await api.call("listUsers");
-				type _Users = Expect<Equal<typeof users, User[]>>;
+				type _Users = Expect<Equal<typeof users, Array<User>>>;
 				await api.call("listUsers", { query: { role: "admin" } });
 				// An optional part may hold `undefined`, as when it is passed on from a value that may be unset.
 				await api.call("listUsers", { query: maybeQuery });

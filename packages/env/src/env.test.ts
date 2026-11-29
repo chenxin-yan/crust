@@ -1,14 +1,15 @@
 import { Crust, CrustError } from "@crustjs/core";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { defineEnv, type EnvOptions, type EnvVarsDef } from "./index.ts";
+import { defineEnv } from "./index.ts";
+import type { EnvOptions, EnvVarsDef } from "./index.ts";
 
 type Schema = NonNullable<EnvVarsDef[string]["schema"]>;
 type StandardInput = Parameters<Schema["~standard"]["validate"]>[0];
 
 /** Minimal async Standard Schema (no vendor dependency). */
 function schema(
-	validate: (value: StandardInput) => { value: unknown } | { issues: { message: string }[] },
+	validate: (value: StandardInput) => { value: unknown } | { issues: Array<{ message: string }> },
 ): Schema {
 	return {
 		"~standard": { version: 1, vendor: "crust-test", validate: async (value) => validate(value) },
@@ -21,8 +22,12 @@ async function read(vars: EnvVarsDef, options?: EnvOptions) {
 		.provide(env())
 		.action(async ({ ctx }) => ctx.env)
 		.run([]);
-	if (outcome.status === "failed") throw outcome.error;
-	if (outcome.status !== "completed") throw new Error(`unexpected ${outcome.status}`);
+	if (outcome.status === "failed") {
+		throw outcome.error;
+	}
+	if (outcome.status !== "completed") {
+		throw new Error(`unexpected ${outcome.status}`);
+	}
 	return outcome.result;
 }
 
@@ -30,7 +35,9 @@ async function failure(vars: EnvVarsDef, options?: EnvOptions): Promise<CrustErr
 	try {
 		await read(vars, options);
 	} catch (error) {
-		if (error instanceof CrustError && error.is("ENV")) return error;
+		if (error instanceof CrustError && error.is("ENV")) {
+			return error;
+		}
 		throw error;
 	}
 	throw new Error("expected ENV error");
@@ -194,7 +201,9 @@ function definitionError(define: () => void): CrustError<"DEFINITION"> {
 	try {
 		define();
 	} catch (error) {
-		if (error instanceof CrustError && error.is("DEFINITION")) return error;
+		if (error instanceof CrustError && error.is("DEFINITION")) {
+			return error;
+		}
 		throw error;
 	}
 	throw new Error("expected DEFINITION error");

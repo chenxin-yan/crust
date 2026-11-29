@@ -19,8 +19,12 @@ import type { Choice, PromptTheme } from "./types.ts";
  */
 export function formatSubmitted(prefix: string, message?: string, value?: string): string {
 	const parts = [prefix];
-	if (message) parts.push(message);
-	if (value) parts.push(value);
+	if (message) {
+		parts.push(message);
+	}
+	if (value) {
+		parts.push(value);
+	}
 	return parts.join(" ");
 }
 
@@ -74,21 +78,27 @@ export const DEFAULT_MAX_VISIBLE = 10;
 
 /** Render a scrollable list with viewport indicators. */
 export function renderChoiceList<T>(
-	items: readonly T[],
+	items: ReadonlyArray<T>,
 	scrollOffset: number,
 	maxVisible: number,
 	renderItem: (item: T, index: number) => string,
 	hint: (text: string) => string,
-): string[] {
+): Array<string> {
 	const visibleCount = Math.min(items.length, maxVisible);
-	const lines: string[] = [];
-	if (scrollOffset > 0) lines.push(hint(SCROLL_INDICATOR));
+	const lines: Array<string> = [];
+	if (scrollOffset > 0) {
+		lines.push(hint(SCROLL_INDICATOR));
+	}
 	for (let index = scrollOffset; index < scrollOffset + visibleCount; index++) {
 		const item = items[index];
-		if (item === undefined) break;
+		if (item === undefined) {
+			break;
+		}
 		lines.push(renderItem(item, index));
 	}
-	if (scrollOffset + visibleCount < items.length) lines.push(hint(SCROLL_INDICATOR));
+	if (scrollOffset + visibleCount < items.length) {
+		lines.push(hint(SCROLL_INDICATOR));
+	}
 	return lines;
 }
 
@@ -111,7 +121,9 @@ export function calculateScrollOffset(
 	maxVisible: number,
 ): number {
 	const visibleCount = Math.min(totalItems, maxVisible);
-	if (visibleCount === 0) return 0;
+	if (visibleCount === 0) {
+		return 0;
+	}
 
 	// Cursor moved above the viewport — scroll up
 	if (cursor < scrollOffset) {
@@ -139,7 +151,9 @@ export function moveCursor(
 	scrollOffset: number,
 	maxVisible: number,
 ): CursorPosition {
-	if (totalItems === 0) return { cursor: 0, scrollOffset: 0 };
+	if (totalItems === 0) {
+		return { cursor: 0, scrollOffset: 0 };
+	}
 	const nextCursor =
 		delta === -1
 			? cursor <= 0
@@ -161,7 +175,9 @@ export function validateSelection(
 	min?: number,
 	max?: number,
 ): string | null {
-	if (required && selectedCount === 0) return "At least one item must be selected";
+	if (required && selectedCount === 0) {
+		return "At least one item must be selected";
+	}
 	if (min !== undefined && selectedCount < min) {
 		return `Select at least ${min} item${min === 1 ? "" : "s"}`;
 	}
@@ -209,7 +225,7 @@ export interface NormalizedChoice<T> {
  * // => [{ label: "HTTP", value: 80 }]
  * ```
  */
-export function normalizeChoices<T>(choices: readonly Choice<T>[]): NormalizedChoice<T>[] {
+export function normalizeChoices<T>(choices: ReadonlyArray<Choice<T>>): Array<NormalizedChoice<T>> {
 	return choices.map((choice) => {
 		if (typeof choice === "string") {
 			// A plain-string Choice<T> is `T & string`, so it is its own value.

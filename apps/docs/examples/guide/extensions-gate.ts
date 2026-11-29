@@ -4,8 +4,12 @@ import { help } from "@crustjs/extensions";
 const signedIn = false;
 
 const requireLogin = defineExtension("acme:require-login").preRun(({ command }) => {
-	if (command.extension === help.id) return; // [!code highlight]
-	if (!signedIn) throw new Error("Not signed in");
+	if (command.extension === help.id) {
+		return;
+	} // [!code highlight]
+	if (!signedIn) {
+		throw new Error("Not signed in");
+	}
 });
 
 const app = new Crust("app")

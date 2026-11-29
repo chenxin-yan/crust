@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { contextSources, defineContext, type ContextBag } from "../api/context.ts";
+import { contextSources, defineContext } from "../api/context.ts";
+import type { ContextBag } from "../api/context.ts";
 import { defineFlag } from "../api/flags.ts";
 import type { CaughtError } from "../errors.ts";
 import type { InvocationIO } from "../types.ts";
@@ -40,7 +41,9 @@ describe("createContextResolver", () => {
 			// Spread invokes every getter without awaiting; before flag validation the
 			// getter returns a rejected promise that must arrive pre-handled.
 			const spread = { ...bag };
-			await new Promise((resolve) => setTimeout(resolve, 20));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 20);
+			});
 			expect(unhandled).toBeUndefined();
 			await expect(spread.gate).rejects.toMatchObject({
 				details: { reason: "flags-before-validation" },
@@ -85,7 +88,7 @@ describe("createContextResolver", () => {
 	});
 
 	it("settle() drains dependencies started while it waits, then closes construction", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		let freshSetups = 0;
 		const gate = Promise.withResolvers<void>();
 		const lateGate = Promise.withResolvers<void>();
@@ -110,7 +113,10 @@ describe("createContextResolver", () => {
 			freshSetups++;
 			return "fresh";
 		});
-		const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+		const flush = () =>
+			new Promise((resolve) => {
+				setTimeout(resolve, 0);
+			});
 
 		{
 			await using disposal = new AsyncDisposableStack();

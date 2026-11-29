@@ -46,12 +46,16 @@ export async function* readInput(
 ): AsyncGenerator<Uint8Array, void, undefined> {
 	signal.throwIfAborted();
 	// Before the end check: the outer read may have taken the last chunk, and the stream ended.
-	if (reading.has(input)) throw new Error("stdin is in use by another reader");
-	if (input.readableEnded || input.destroyed) return;
+	if (reading.has(input)) {
+		throw new Error("stdin is in use by another reader");
+	}
+	if (input.readableEnded || input.destroyed) {
+		return;
+	}
 	if (input.readableFlowing === true && input.listenerCount("data") > 0) {
 		throw new Error("stdin is in use by another reader");
 	}
-	const chunks: Uint8Array[] = [];
+	const chunks: Array<Uint8Array> = [];
 	let ended = false;
 	let failure: { error: unknown } | undefined;
 	let wake: (() => void) | undefined;
@@ -72,7 +76,9 @@ export async function* readInput(
 	};
 	// `destroy()` without an error emits neither `end` nor `error`.
 	const onClose = () => {
-		if (!ended) failure ??= { error: new Error("stdin closed before it ended") };
+		if (!ended) {
+			failure ??= { error: new Error("stdin closed before it ended") };
+		}
 		notify();
 	};
 	input.on("data", onData).once("end", onEnd).once("error", onError).once("close", onClose);
@@ -81,14 +87,20 @@ export async function* readInput(
 	try {
 		for (;;) {
 			signal.throwIfAborted();
-			if (failure) throw failure.error;
+			if (failure) {
+				throw failure.error;
+			}
 			const chunk = chunks.shift();
 			if (chunk !== undefined) {
 				yield chunk;
 				continue;
 			}
-			if (ended) return;
-			const arrived = new Promise<void>((resolve) => (wake = resolve));
+			if (ended) {
+				return;
+			}
+			const arrived = new Promise<void>((resolve) => {
+				wake = resolve;
+			});
 			// A `data` listener does not restart a stream an earlier consumer paused.
 			input.resume();
 			await arrived;
@@ -120,12 +132,16 @@ const ignoreStreamError = () => {};
  */
 function writeStream(stream: NodeJS.WriteStream, text: string | Uint8Array): void {
 	const absorb = () => {
-		if (stream.listenerCount("error") === 0) stream.once("error", ignoreStreamError);
+		if (stream.listenerCount("error") === 0) {
+			stream.once("error", ignoreStreamError);
+		}
 	};
 	try {
 		absorb();
 		stream.write(text, (error) => {
-			if (error) absorb();
+			if (error) {
+				absorb();
+			}
 		});
 	} catch {
 		// Synchronous write failure on an already-destroyed stream.
@@ -155,7 +171,9 @@ function writeFd(fd: 1 | 2, text: string | Uint8Array): void {
 		} catch (error) {
 			const code = isErrnoException(error) ? error.code : undefined;
 			if (code !== "EAGAIN") {
-				if (fd === 2) return;
+				if (fd === 2) {
+					return;
+				}
 				if (code === "EPIPE") {
 					// bun-types lacks the `{ name, cause }` constructor overload Node and Bun both support.
 					throw Object.assign(new DOMException("Standard output was closed.", "AbortError"), {
@@ -193,15 +211,20 @@ export function writeProcessOutput(fd: 1 | 2, text: string | Uint8Array): void {
 		writeRaw(fd, text);
 		// Mid-line text keeps the row; the frame's next draw replaces it.
 		const endsLine = typeof text === "string" ? text.endsWith("\n") : text.at(-1) === 0x0a;
-		if (endsLine) frame.redraw();
+		if (endsLine) {
+			frame.redraw();
+		}
 	} finally {
 		interrupting = false;
 	}
 }
 
 function writeRaw(fd: 1 | 2, text: string | Uint8Array): void {
-	if (process.platform === "win32") writeStream(fd === 1 ? process.stdout : process.stderr, text);
-	else writeFd(fd, text);
+	if (process.platform === "win32") {
+		writeStream(fd === 1 ? process.stdout : process.stderr, text);
+	} else {
+		writeFd(fd, text);
+	}
 }
 
 /** A row redrawn in place on the terminal, such as a spinner frame. */
@@ -223,7 +246,9 @@ let interrupting = false;
 export function registerLiveFrame(frame: LiveFrame): () => void {
 	globals[LIVE_FRAME_KEY] = frame;
 	return () => {
-		if (globals[LIVE_FRAME_KEY] === frame) globals[LIVE_FRAME_KEY] = undefined;
+		if (globals[LIVE_FRAME_KEY] === frame) {
+			globals[LIVE_FRAME_KEY] = undefined;
+		}
 	};
 }
 
@@ -323,7 +348,7 @@ function lineBufferedOutput(io: AmbientTerminalIO): TerminalOutput {
 	// Only injected IO needs a stream; loading `node:stream` eagerly costs Bun startup.
 	const output = new (process.getBuiltinModule("node:stream").Writable)({
 		decodeStrings: false,
-		write(chunk, _encoding, callback) {
+		write(chunk: Buffer | string, _encoding, callback) {
 			pending += chunk.toString();
 			let newline = pending.indexOf("\n");
 			while (newline !== -1) {

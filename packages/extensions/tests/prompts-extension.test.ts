@@ -64,7 +64,9 @@ const app = new Crust("acme")
 					prompt: "Upload limit",
 					parse: (raw) => {
 						const match = /^(\d+)k$/.exec(raw);
-						if (!match) throw new Error("use a number of kilobytes, such as 10k");
+						if (!match) {
+							throw new Error("use a number of kilobytes, such as 10k");
+						}
 						return Number(match[1]) * 1024;
 					},
 				},
@@ -170,11 +172,13 @@ const app = new Crust("acme")
 /** Waits for each question in turn and answers it with text and keys. */
 async function answer(
 	run: ReturnType<typeof runInteractive>,
-	...steps: [question: RegExp, text: string, ...keys: Parameters<typeof run.keys>][]
+	...steps: Array<[question: RegExp, text: string, ...keys: Parameters<typeof run.keys>]>
 ) {
 	for (const [question, text, ...keys] of steps) {
 		await run.waitFor(question);
-		if (text) run.type(text);
+		if (text) {
+			run.type(text);
+		}
 		run.keys(...keys, "return");
 	}
 	return run.done;

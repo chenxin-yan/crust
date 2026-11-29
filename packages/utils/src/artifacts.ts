@@ -100,6 +100,7 @@ export function artifactPath(path: string): string {
 		// import.meta.url is the bundle or one of its chunks, all in `bin/`, and Node
 		// realpaths it, unlike process.argv[1] through a node_modules/.bin symlink.
 		return resolve(
+			// oxlint-disable-next-line unicorn/prefer-import-meta-properties -- the bundle targets are verified against `import.meta.url` only.
 			process.getBuiltinModule("node:url").fileURLToPath(import.meta.url),
 			"..",
 			"..",
@@ -113,10 +114,10 @@ export function artifactPath(path: string): string {
 		try {
 			// Node keeps a source npm-link's consumer-side .bin path in argv[1].
 			sourceEntrypoint = process.getBuiltinModule("node:fs").realpathSync(entrypoint);
-		} catch (cause) {
+		} catch (error) {
 			throw new Error(
 				`Could not resolve artifact "${path}": could not resolve source entrypoint "${entrypoint}".`,
-				{ cause },
+				{ cause: error },
 			);
 		}
 	}
@@ -133,15 +134,21 @@ export function artifactPath(path: string): string {
 	) as { crust?: { include?: unknown } };
 	const include = Array.isArray(crust?.include) ? crust.include : [];
 	const included = include.some((entry) => {
-		if (typeof entry !== "string") return false;
+		if (typeof entry !== "string") {
+			return false;
+		}
 		// Normalized as `crust build` stages it; a folder outside the project starts with `..`.
 		const name = relative(packageRoot, resolve(packageRoot, entry));
 		return name !== "" && name.split(sep).every((part, index) => part === segments[index]);
 	});
-	if (included) return join(packageRoot, ...segments);
+	if (included) {
+		return join(packageRoot, ...segments);
+	}
 
 	// The hooks write a build's artifacts there while `crust build` prepares the snapshot.
 	const buildOutDir = process.env[BUILD_OUT_DIR_ENV];
-	if (buildOutDir) return join(buildOutDir, ...segments);
+	if (buildOutDir) {
+		return join(buildOutDir, ...segments);
+	}
 	return join(packageRoot, ".crust", "root", ...segments);
 }

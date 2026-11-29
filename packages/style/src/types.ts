@@ -173,7 +173,7 @@ export interface PlainStyleFn {
 	 * red`Build ${cyan`./dist`} failed after ${ms}ms`;
 	 * ```
 	 */
-	(strings: TemplateStringsArray, ...values: unknown[]): string;
+	(strings: TemplateStringsArray, ...values: Array<unknown>): string;
 }
 
 /**

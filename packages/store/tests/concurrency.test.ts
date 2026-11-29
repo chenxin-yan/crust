@@ -58,8 +58,11 @@ function runChild(script: string, id: string): Promise<string> {
 		});
 		child.once("error", reject);
 		child.once("close", (code) => {
-			if (code === 0) resolvePromise(id);
-			else reject(new Error(`child ${id} exited ${code}:\n${stderr}`));
+			if (code === 0) {
+				resolvePromise(id);
+			} else {
+				reject(new Error(`child ${id} exited ${code}:\n${stderr}`));
+			}
 		});
 	});
 }
@@ -71,8 +74,8 @@ it("keeps every update from 21 parallel processes", { timeout: 90_000 }, async (
 
 	await Promise.all(ids.map((id) => runChild(script, id)));
 
-	const { notes } = JSON.parse(readFileSync(join(workDir, "notes.json"), "utf-8")) as {
-		notes: string[];
+	const { notes } = JSON.parse(readFileSync(join(workDir, "notes.json"), "utf8")) as {
+		notes: Array<string>;
 	};
 	expect(notes.toSorted()).toEqual(ids.toSorted());
 });
@@ -98,7 +101,7 @@ it(
 		expect(await store.patch({ n: 2 })).toEqual({ n: 2 });
 
 		// Far sooner than the 10 seconds a lock of unknown origin is waited on.
-		expect(Date.now() - start).toBeLessThan(5_000);
+		expect(Date.now() - start).toBeLessThan(5000);
 		expect(readdirSync(workDir)).not.toContain("held.json.lock");
 	},
 );

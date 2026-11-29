@@ -1,14 +1,11 @@
 // Compile-time contracts, enforced by check:types (not vp test).
 
-import { type ApiAuth, bearerAuth } from "@crustjs/openapi";
+import { bearerAuth } from "@crustjs/openapi";
+import type { ApiAuth } from "@crustjs/openapi";
 
 import { createAuth } from "./client.ts";
-import {
-	type AuthError,
-	type AuthErrorCode,
-	LoginRequiredError,
-	type OAuthError,
-} from "./errors.ts";
+import { LoginRequiredError } from "./errors.ts";
+import type { AuthError, AuthErrorCode, OAuthError } from "./errors.ts";
 import type * as oauth from "./oauth.ts";
 import type { Pkce } from "./pkce.ts";
 import type {
@@ -177,7 +174,7 @@ export const profileAuth: ApiAuth = bearerAuth(profiled.profile("work").token);
 export type ListedProfiles = Expect<
 	Equal<
 		Awaited<ReturnType<ProfileAuthClient["profiles"]["list"]>>,
-		readonly { readonly name: string; readonly current: boolean }[]
+		ReadonlyArray<{ readonly name: string; readonly current: boolean }>
 	>
 >;
 export type StatusProfile = Expect<

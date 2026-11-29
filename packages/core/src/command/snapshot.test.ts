@@ -7,7 +7,8 @@ import type { FlagsDef } from "../types.ts";
 import { commandInputSchema } from "./command-input.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import { createCommandNode, registerFlag } from "./node.ts";
-import { snapshotCommand, type CommandSnapshot } from "./snapshot.ts";
+import { snapshotCommand } from "./snapshot.ts";
+import type { CommandSnapshot } from "./snapshot.ts";
 
 function buildTree() {
 	const root = createCommandNode("cli");
@@ -105,6 +106,7 @@ describe("snapshotCommand", () => {
 		expect(snapshot.flags.port?.required).toBe(true);
 		expect(snapshot.flags.mode).not.toHaveProperty("required");
 		expect(snapshot.flags.plain).not.toHaveProperty("inputSchema");
+		// oxlint-disable-next-line unicorn/prefer-structured-clone -- checks what survives JSON, which `structuredClone` does not model.
 		expect(JSON.parse(JSON.stringify(snapshot)).args).toEqual(snapshot.args);
 	});
 
@@ -141,7 +143,7 @@ describe("snapshotCommand", () => {
 	});
 
 	it("calls no schema with a missing value when an action reads only command metadata", async () => {
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 		const app = new Crust("cli")
 			.flags({
 				tag: {
@@ -310,17 +312,19 @@ describe("keys packages add", () => {
 		const tool = defineExtension("tool").add(
 			defineCommand("serve", { mcp: false } as {}, (c) => c.action(() => {})),
 		);
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 		const app = new Crust("cli")
 			.extend(
 				tool,
 				// Owns the keys, so the definition check passes.
 				defineExtension("owner")
-					.owns(...(["mcp", "complete"] as never[]))
+					.owns(...(["mcp", "complete"] as Array<never>))
 					.postRun(({ rootCommand }) => {
 						const deploy = rootCommand.subCommands.deploy!;
-						seen.push((deploy.meta as { mcp?: unknown }).mcp);
-						seen.push((deploy.flags.mode as { complete?: unknown }).complete);
+						seen.push(
+							(deploy.meta as { mcp?: unknown }).mcp,
+							(deploy.flags.mode as { complete?: unknown }).complete,
+						);
 					}),
 			)
 			.add(command)
@@ -336,7 +340,7 @@ describe("keys packages add", () => {
 		const env = { hint: "local" };
 		const owned = { env, aliases: "abc", negatable: false, deprecated: "x" };
 		const app = new Crust("cli")
-			.extend(defineExtension("owner").owns(...(Object.keys(owned) as never[])))
+			.extend(defineExtension("owner").owns(...(Object.keys(owned) as Array<never>)))
 			.args({ name: "file", type: "string", required: true, ...(owned as object) })
 			.action(() => {});
 		const snapshot = await app.snapshot();
@@ -415,7 +419,7 @@ describe("command metadata sections", () => {
 
 	it("keeps callback-free trees authored and shares one pre-contribution snapshot across callbacks", async () => {
 		const authored = [{ title: "Root guide", body: "Root body" }];
-		const seen: CommandSnapshot[] = [];
+		const seen: Array<CommandSnapshot> = [];
 		const contribute = (name: string) =>
 			defineExtension(name).sections((snapshot) => {
 				seen.push(snapshot);
@@ -503,7 +507,7 @@ describe("command metadata sections", () => {
 	});
 
 	it("prepares only the routed path when an Extension contributes sections", async () => {
-		const configured: string[] = [];
+		const configured: Array<string> = [];
 		const failure = new Error("broken recipe");
 		const app = new Crust("cli")
 			.extend(
@@ -532,7 +536,7 @@ describe("command metadata sections", () => {
 
 	it("keeps Extension sections out of the authored snapshot, even when read later", async () => {
 		let authored: CommandSnapshot | undefined;
-		const seen: CommandSnapshot[] = [];
+		const seen: Array<CommandSnapshot> = [];
 		const app = new Crust("cli", { sections: [{ title: "Root guide", body: "Root body" }] })
 			.extend(
 				defineExtension("docs")

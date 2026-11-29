@@ -31,7 +31,7 @@ async function _promptsAcceptUndefined() {
 		maxVisible: maybeCount,
 	});
 	await select({ message: "Pick", choices: [{ label: "One", value: 1, hint: fromFlag }] });
-	const many: ("a" | "b")[] = await multiselect({
+	const many: Array<"a" | "b"> = await multiselect({
 		message: "Pick",
 		choices: ["a", "b"],
 		initial: fromFlag === "a" ? ["a"] : undefined,

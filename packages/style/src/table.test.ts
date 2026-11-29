@@ -59,12 +59,12 @@ describe("table", () => {
 	// ── ANSI Styled Content ────────────────────────────────────────────────
 
 	it("handles ANSI-styled cell values", () => {
-		const styledCell = "\x1b[31merror\x1b[39m";
+		const styledCell = "\u001b[31merror\u001b[39m";
 		const result = table(["Status"], [[styledCell], ["ok"]]);
 		const lines = result.split("\n");
 		// "Status" (6) is widest => column width 6
 		// "error" visible width is 5, padded to 6
-		expect(lines[2]).toBe("| \x1b[31merror\x1b[39m  |");
+		expect(lines[2]).toBe("| \u001b[31merror\u001b[39m  |");
 		expect(lines[3]).toBe("| ok     |");
 	});
 
@@ -74,14 +74,14 @@ describe("table", () => {
 		const result = table(
 			["CONTAINER ID", "IMAGE", "SIZE"],
 			[
-				["a3ed95caeb02", "nginx:latest", "\x1b[2m187MB\x1b[22m"],
+				["a3ed95caeb02", "nginx:latest", "\u001b[2m187MB\u001b[22m"],
 				["6c3374", "postgres:16", "1.2GB"],
 			],
 			{ border: false, align: ["left", "left", "right"] },
 		);
 		expect(result.split("\n")).toEqual([
 			"CONTAINER ID  IMAGE          SIZE",
-			"a3ed95caeb02  nginx:latest  \x1b[2m187MB\x1b[22m",
+			"a3ed95caeb02  nginx:latest  \u001b[2m187MB\u001b[22m",
 			"6c3374        postgres:16   1.2GB",
 		]);
 		expect(table(["NAME", "STATE"], [["web", "up"]], { border: false })).toBe(

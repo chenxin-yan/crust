@@ -1,11 +1,10 @@
-import {
-	type CommandDefinition,
-	type CommandShape,
-	type CommandSnapshot,
-	type Extension,
-	type ExtensionFactory,
-	defineCommand,
-	defineExtension,
+import { defineCommand, defineExtension } from "@crustjs/core";
+import type {
+	CommandDefinition,
+	CommandShape,
+	CommandSnapshot,
+	Extension,
+	ExtensionFactory,
 } from "@crustjs/core";
 import type { CommandInputSchema } from "@crustjs/core/tooling";
 

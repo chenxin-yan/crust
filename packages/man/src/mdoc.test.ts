@@ -233,7 +233,7 @@ describe("renderManPageMdoc", () => {
 					},
 					{
 						command: [],
-						title: "C:\\paths",
+						title: String.raw`C:\paths`,
 						body: "'quoted lines are escaped.",
 					},
 				]),
@@ -251,25 +251,29 @@ describe("renderManPageMdoc", () => {
 		expect(mdoc.indexOf(".Sh EXTRA NOTES")).toBeGreaterThan(mdoc.indexOf(".Sh OPTIONS"));
 		// Extension-contributed section renders after authored ones, with roff escaping.
 		expect(mdoc).toContain(".Sh C:\\ePATHS\n\\&'quoted lines are escaped.");
-		expect(mdoc.indexOf(".Sh C:\\ePATHS")).toBeGreaterThan(mdoc.indexOf(".Sh EXTRA NOTES"));
+		expect(mdoc.indexOf(String.raw`.Sh C:\ePATHS`)).toBeGreaterThan(
+			mdoc.indexOf(".Sh EXTRA NOTES"),
+		);
 	});
 
 	it("escapes backslashes in plain-text descriptions, bodies and synopsis", async () => {
 		const app = new Crust("x", {
-			description: "Reads C:\\tmp\\x.ini, not \\fBbold.",
+			description: String.raw`Reads C:\tmp\x.ini, not \fBbold.`,
 			usage: "x \\fB[options]\n.x --help",
-			sections: [{ title: "Notes", body: "\\fBliteral\\fR text" }],
+			sections: [{ title: "Notes", body: String.raw`\fBliteral\fR text` }],
 		})
-			.flags({ path: { type: "string", description: "Path like \\n", default: "C:\\x" } })
+			.flags({
+				path: { type: "string", description: String.raw`Path like \n`, default: String.raw`C:\x` },
+			})
 			.action(() => {});
 		const root = await app.snapshot();
 		const mdoc = renderManPageMdoc({ root });
 
-		expect(mdoc).toContain(".Nd Reads C:\\etmp\\ex.ini, not \\efBbold.");
+		expect(mdoc).toContain(String.raw`.Nd Reads C:\etmp\ex.ini, not \efBbold.`);
 		expect(mdoc).toContain(".Sh DESCRIPTION\nReads C:\\etmp\\ex.ini, not \\efBbold.");
 		expect(mdoc).toContain(".Sh NOTES\n\\efBliteral\\efR text");
-		expect(mdoc).toContain("Path like \\en");
-		expect(mdoc).toContain('[default: "C:\\e\\ex"]');
+		expect(mdoc).toContain(String.raw`Path like \en`);
+		expect(mdoc).toContain(String.raw`[default: "C:\e\ex"]`);
 		expect(mdoc).toContain(".Bd -literal\nx \\efB[options]\n\\&.x --help\n.Ed");
 		expect(mdoc).not.toMatch(/(^|[^\\])\\[fn]/);
 	});
@@ -402,6 +406,6 @@ describe("renderManPageMdoc", () => {
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain("run <task> [-- <extra>...]");
-		expect(mdoc).toContain(".It Fl \\- Ar extra ...");
+		expect(mdoc).toContain(String.raw`.It Fl \- Ar extra ...`);
 	});
 });

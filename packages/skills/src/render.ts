@@ -4,14 +4,12 @@
 
 import { posix } from "node:path";
 
-import {
-	buildCommandDocumentation,
-	formatDescription,
-	sectionsFor,
-	type CommandDocumentation,
-	type CommandSnapshot,
-	type DocumentationArg,
-	type DocumentationFlag,
+import { buildCommandDocumentation, formatDescription, sectionsFor } from "@crustjs/core/tooling";
+import type {
+	CommandDocumentation,
+	CommandSnapshot,
+	DocumentationArg,
+	DocumentationFlag,
 } from "@crustjs/core/tooling";
 import type { BaseValueType } from "@crustjs/utils/primitive";
 
@@ -47,7 +45,7 @@ function escapeYaml(value: string): string {
  */
 function escapeTableCell(value: string): string {
 	// Replace | that is NOT preceded by \
-	return value.replace(/(?<!\\)\|/g, "\\|").replace(/\s*[\r\n]\s*/g, " ");
+	return value.replaceAll(/(?<!\\)\|/g, String.raw`\|`).replaceAll(/\s*[\r\n]\s*/g, " ");
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -69,10 +67,10 @@ function escapeTableCell(value: string): string {
  * @param meta - Skill metadata for frontmatter and naming
  * @returns Array of rendered files ready for writing
  */
-export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): RenderedFile[] {
+export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): Array<RenderedFile> {
 	const root = buildCommandDocumentation(snapshot);
 	assertCommandFiles(root, new Map());
-	const files: RenderedFile[] = [];
+	const files: Array<RenderedFile> = [];
 
 	// Collect all command nodes from the tree (including the root)
 	const allNodes = collectNodes(root);
@@ -112,15 +110,15 @@ export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): Rendere
  * Collects all nodes in the documentation tree via depth-first traversal.
  * Includes the root node and all descendants.
  */
-function collectNodes(root: CommandDocumentation): CommandDocumentation[] {
-	const nodes: CommandDocumentation[] = [root];
+function collectNodes(root: CommandDocumentation): Array<CommandDocumentation> {
+	const nodes: Array<CommandDocumentation> = [root];
 	for (const child of sortedChildren(root)) {
 		nodes.push(...collectNodes(child));
 	}
 	return nodes;
 }
 
-function sortedChildren(node: CommandDocumentation): CommandDocumentation[] {
+function sortedChildren(node: CommandDocumentation): Array<CommandDocumentation> {
 	return [...node.children].sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -129,7 +127,7 @@ function normalizeName(raw: string): string {
 }
 
 /** Raw command names that become file-name segments under `commands/`; the root keeps its own. */
-function fileSegments(node: CommandDocumentation): readonly string[] {
+function fileSegments(node: CommandDocumentation): ReadonlyArray<string> {
 	return node.path.length <= 1 ? [node.name] : node.path.slice(1);
 }
 
@@ -163,7 +161,7 @@ function assertCommandFiles(node: CommandDocumentation, owners: Map<string, stri
 	const hasDirectory = node.path.length > 1 && node.children.length > 0;
 	// Windows rules apply to the names actually created: this command's `<name>.md` file and, for a
 	// nested group, its `<name>` directory. Ancestor directories are checked at their own nodes.
-	const raw = segments[segments.length - 1] ?? node.name;
+	const raw = segments.at(-1) ?? node.name;
 	const name = normalizeName(raw);
 	for (const generated of hasDirectory ? [`${name}.md`, name] : [`${name}.md`]) {
 		if (
@@ -192,7 +190,9 @@ function assertCommandFiles(node: CommandDocumentation, owners: Map<string, stri
 		}
 		owners.set(key, invocation);
 	}
-	for (const child of node.children) assertCommandFiles(child, owners);
+	for (const child of node.children) {
+		assertCommandFiles(child, owners);
+	}
 }
 
 /**
@@ -207,7 +207,9 @@ function commandInvocation(node: CommandDocumentation): string {
 function displayType(
 	type: DocumentationArg["type"] | DocumentationFlag["type"],
 ): BaseValueType | "integer" | "count" {
-	if (type === "integer" || type === "count") return type;
+	if (type === "integer" || type === "count") {
+		return type;
+	}
 	return type === "number" || type === "boolean" ? type : "string";
 }
 
@@ -231,74 +233,68 @@ function relativePath(from: string, to: string): string {
 function renderSkillMd(
 	root: CommandDocumentation,
 	meta: SkillMeta,
-	allNodes: CommandDocumentation[],
+	allNodes: Array<CommandDocumentation>,
 ): string {
-	const lines: string[] = [];
+	const lines: Array<string> = [];
 
 	// YAML frontmatter
-	lines.push("---");
-	lines.push(`name: ${escapeYaml(meta.name)}`);
-	lines.push(`description: ${escapeYaml(meta.description)}`);
+	lines.push(
+		"---",
+		`name: ${escapeYaml(meta.name)}`,
+		`description: ${escapeYaml(meta.description)}`,
+	);
 	if (meta.version !== undefined) {
-		lines.push("metadata:");
-		// Always quoted so `1.0` stays a string rather than a YAML float.
-		lines.push(`  version: ${JSON.stringify(meta.version)}`);
+		lines.push(
+			"metadata:",
+			// Always quoted so `1.0` stays a string rather than a YAML float.
+			`  version: ${JSON.stringify(meta.version)}`,
+		);
 	}
-	lines.push("---");
-	lines.push("");
+	lines.push(
+		"---",
+		"",
 
-	// Title and overview
-	lines.push(`# ${meta.name}`);
-	lines.push("");
+		// Title and overview
+		`# ${meta.name}`,
+		"",
+	);
 	if (root.description) {
-		lines.push(root.description);
-		lines.push("");
+		lines.push(root.description, "");
 	}
 
 	// When-to-use guidance for agents
 	lines.push(
 		`You should use this skill when you need accurate help with \`${meta.name}\` commands, including command selection, syntax, arguments, flags, defaults, and subcommands.`,
-	);
-	lines.push("");
+		"",
 
-	// Agent workflow for navigating command documentation
-	lines.push("## How to Use This Skill");
-	lines.push("");
-	lines.push(
+		// Agent workflow for navigating command documentation
+		"## How to Use This Skill",
+		"",
 		"1. You must find the command that best matches the user's task from the Command Reference below.",
-	);
-	lines.push(
 		"2. You must check the `Type` column before suggesting execution: `runnable` and `runnable, group` commands can be executed, while `group` commands are organizational only.",
-	);
-	lines.push("3. You should read only the linked file or files you need from `commands/`.");
-	lines.push(
+		"3. You should read only the linked file or files you need from `commands/`.",
 		"4. You must read a command's file before answering a command-specific question or suggesting that command.",
-	);
-	lines.push(
 		"5. You must treat the command file as the source of truth for usage, arguments, flags, aliases, and defaults.",
-	);
-	lines.push(
 		"6. If a flag, argument, alias, or default is not documented there, you must say it is not documented instead of guessing.",
-	);
-	lines.push("");
+		"",
 
-	// Lazy-load table for command docs
-	lines.push("## Command Reference");
-	lines.push("");
-	lines.push("You should use this table to locate the command file you need.");
-	lines.push("");
-	lines.push(...renderCommandReferenceTable(allNodes));
-	lines.push("");
+		// Lazy-load table for command docs
+		"## Command Reference",
+		"",
+		"You should use this table to locate the command file you need.",
+		"",
+		...renderCommandReferenceTable(allNodes),
+		"",
+	);
 
 	// Root command details (if runnable)
 	if (root.hasAction) {
-		lines.push("## Usage");
-		lines.push("");
+		lines.push("## Usage", "");
 		const rootFile = commandFilePath(root);
 		lines.push(
 			`The root command is directly executable. You should see [${normalizeName(root.name)}](${rootFile}) for usage details.`,
+			"",
 		);
-		lines.push("");
 	}
 
 	return lines.join("\n");
@@ -312,11 +308,13 @@ function renderSkillMd(
  * Renders a markdown table mapping all command paths to their
  * documentation file paths.
  */
-function renderCommandReferenceTable(allNodes: CommandDocumentation[]): string[] {
-	const lines: string[] = [];
+function renderCommandReferenceTable(allNodes: Array<CommandDocumentation>): Array<string> {
+	const lines: Array<string> = [];
 
-	lines.push("| Command | Type | Description | Documentation |");
-	lines.push("| ------- | ---- | ----------- | ------------- |");
+	lines.push(
+		"| Command | Type | Description | Documentation |",
+		"| ------- | ---- | ----------- | ------------- |",
+	);
 
 	for (const node of allNodes) {
 		const invocation = commandInvocation(node);
@@ -353,9 +351,14 @@ function renderCommand(
 	parent: CommandDocumentation | undefined,
 ): string {
 	const lines = [...renderCommandHeading(node), ...renderCommandSections(node)];
-	if (node.hasAction) lines.push(...renderRunnableCommandSections(node, command));
-	else lines.push(...renderExamples(node));
-	if (node.children.length > 0) lines.push(...renderSubcommandLinks(node, commandFilePath(node)));
+	if (node.hasAction) {
+		lines.push(...renderRunnableCommandSections(node, command));
+	} else {
+		lines.push(...renderExamples(node));
+	}
+	if (node.children.length > 0) {
+		lines.push(...renderSubcommandLinks(node, commandFilePath(node)));
+	}
 	lines.push(...renderNavigation(node, parent));
 	return lines.join("\n");
 }
@@ -364,7 +367,7 @@ function renderCommand(
 // Shared rendering helpers
 // ────────────────────────────────────────────────────────────────────────────
 
-function renderCommandHeading(node: CommandDocumentation): string[] {
+function renderCommandHeading(node: CommandDocumentation): Array<string> {
 	const lines = [`# \`${commandInvocation(node)}\``, ""];
 
 	if (node.description) {
@@ -374,7 +377,7 @@ function renderCommandHeading(node: CommandDocumentation): string[] {
 	return lines;
 }
 
-function renderCommandSections(node: CommandDocumentation): string[] {
+function renderCommandSections(node: CommandDocumentation): Array<string> {
 	return sectionsFor(node.sections, SKILLS).flatMap((section) => [
 		`## ${section.title}`,
 		section.body,
@@ -385,7 +388,7 @@ function renderCommandSections(node: CommandDocumentation): string[] {
 function renderRunnableCommandSections(
 	node: CommandDocumentation,
 	command: CommandSnapshot,
-): string[] {
+): Array<string> {
 	const lines = ["## Usage", "", "```", node.usage, "```", "", ...renderExamples(node)];
 
 	if (node.args.length > 0) {
@@ -423,11 +426,11 @@ function renderRunnableCommandSections(
 	return lines;
 }
 
-function renderExamples(node: CommandDocumentation): string[] {
+function renderExamples(node: CommandDocumentation): Array<string> {
 	return node.examples.length === 0 ? [] : ["## Examples", "", "```", ...node.examples, "```", ""];
 }
 
-function renderSubcommandLinks(node: CommandDocumentation, filePath: string): string[] {
+function renderSubcommandLinks(node: CommandDocumentation, filePath: string): Array<string> {
 	const lines = ["## Subcommands", ""];
 
 	for (const child of sortedChildren(node)) {
@@ -452,11 +455,13 @@ function renderSubcommandLinks(node: CommandDocumentation, filePath: string): st
 /**
  * Renders a markdown table for positional arguments.
  */
-function renderArgsTable(args: readonly DocumentationArg[]): string[] {
-	const lines: string[] = [];
+function renderArgsTable(args: ReadonlyArray<DocumentationArg>): Array<string> {
+	const lines: Array<string> = [];
 
-	lines.push("| Argument | Type | Required | Description |");
-	lines.push("| -------- | ---- | -------- | ----------- |");
+	lines.push(
+		"| Argument | Type | Required | Description |",
+		"| -------- | ---- | -------- | ----------- |",
+	);
 
 	for (const arg of args) {
 		const name = `${arg.variadic === "afterDoubleDash" ? "-- " : ""}${arg.name}${arg.variadic ? "..." : ""}`;
@@ -471,11 +476,13 @@ function renderArgsTable(args: readonly DocumentationArg[]): string[] {
 /**
  * Renders a markdown table for named flags.
  */
-function renderFlagsTable(flags: readonly DocumentationFlag[]): string[] {
-	const lines: string[] = [];
+function renderFlagsTable(flags: ReadonlyArray<DocumentationFlag>): Array<string> {
+	const lines: Array<string> = [];
 
-	lines.push("| Flag | Type | Required | Description |");
-	lines.push("| ---- | ---- | -------- | ----------- |");
+	lines.push(
+		"| Flag | Type | Required | Description |",
+		"| ---- | ---- | -------- | ----------- |",
+	);
 
 	for (const flag of flags) {
 		// A declared value name says more than the type the next column gives.
@@ -520,23 +527,20 @@ function formatFieldDescription(field: DocumentationArg | DocumentationFlag): st
 function renderNavigation(
 	node: CommandDocumentation,
 	parent: CommandDocumentation | undefined,
-): string[] {
-	const lines: string[] = [];
+): Array<string> {
+	const lines: Array<string> = [];
 	const filePath = commandFilePath(node);
 
-	lines.push("---");
-	lines.push("");
+	lines.push("---", "");
 
 	if (parent) {
 		const parentRelative = relativePath(filePath, commandFilePath(parent));
-		lines.push(`Parent: [\`${commandInvocation(parent)}\`](${parentRelative})`);
-		lines.push("");
+		lines.push(`Parent: [\`${commandInvocation(parent)}\`](${parentRelative})`, "");
 	}
 
 	// Link to SKILL.md
 	const skillRelative = relativePath(filePath, SKILL_MD);
-	lines.push(`[Skill Overview](${skillRelative})`);
-	lines.push("");
+	lines.push(`[Skill Overview](${skillRelative})`, "");
 
 	return lines;
 }

@@ -24,7 +24,9 @@ it("bundles a prompt without @crustjs/style's chain engine", () => {
 				timeout: 30_000,
 			},
 		);
-		if (result.status !== 0) throw new Error(`bundle failed:\n${result.stderr}`);
+		if (result.status !== 0) {
+			throw new Error(`bundle failed:\n${result.stderr}`);
+		}
 		const code = readFileSync(outfile, "utf8");
 		expect(code).not.toContain("crust.style.steps");
 		expect(code).not.toContain("rebeccapurple");

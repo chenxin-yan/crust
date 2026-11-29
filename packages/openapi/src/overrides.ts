@@ -27,7 +27,7 @@ export interface OperationOverride<
 	/** Flag or argument names, by the spec's parameter or top-level body field name. Default: the name in kebab case. */
 	readonly flagName?: { readonly [Name in InputNamesOf<Op>]?: string | undefined } | undefined;
 	/** Parameters that become positional arguments, in order. Default: the path parameters in template order. */
-	readonly positional?: readonly ParamNamesOf<Op>[] | undefined;
+	readonly positional?: ReadonlyArray<ParamNamesOf<Op>> | undefined;
 	/** Parameters or top-level body fields the command fills itself, with no input. Called before each request. */
 	readonly bind?:
 		| {

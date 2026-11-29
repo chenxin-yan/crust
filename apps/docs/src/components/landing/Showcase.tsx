@@ -1,8 +1,10 @@
-import { type JSX, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { JSX } from "react";
 import HIGHLIGHTED from "virtual:landing-twoslash";
 
 import { Code } from "./Code";
-import { FEATURES, type Line, type Runtime, RUNTIMES } from "./content";
+import { FEATURES, RUNTIMES } from "./content";
+import type { Line, Runtime } from "./content";
 
 // oxlint-disable-next-line import/no-unassigned-import -- Vite bundles the stylesheet as a side effect of the import; there is nothing to assign.
 import "./showcase.css";
@@ -10,7 +12,7 @@ import "./showcase.css";
 const LAST = FEATURES.length - 1;
 const pad = (index: number): string => String(index + 1).padStart(2, "0");
 
-function Lines({ lines, runtime }: { lines: readonly Line[]; runtime: Runtime }) {
+function Lines({ lines, runtime }: { lines: ReadonlyArray<Line>; runtime: Runtime }) {
 	return (
 		<pre className="fn-showcase-lines">
 			{lines.map((line, index) => {
@@ -35,26 +37,32 @@ export default function Showcase(): JSX.Element {
 	const [runtime, setRuntime] = useState(RUNTIMES[0]);
 	const section = useRef<HTMLElement>(null);
 	const rule = useRef<HTMLDivElement>(null);
-	const panels = useRef<(HTMLElement | null)[]>([]);
+	const panels = useRef<Array<HTMLElement | null>>([]);
 
 	useEffect(() => {
 		let frame = 0;
 		const update = () => {
 			frame = 0;
 			const host = section.current;
-			if (!host) return;
+			if (!host) {
+				return;
+			}
 			const viewport = window.innerHeight;
 			// Progress: how much of the section has scrolled past, 0 at its top, 1 when its end reaches the bottom.
 			const bounds = host.getBoundingClientRect();
 			const distance = bounds.height - viewport;
 			const progress = distance > 0 ? Math.min(1, Math.max(0, -bounds.top / distance)) : 1;
 			// The rule is vertical beside the panels and horizontal when it becomes a bar; CSS reads the variable.
-			if (rule.current) rule.current.style.setProperty("--fn-showcase-progress", String(progress));
+			if (rule.current) {
+				rule.current.style.setProperty("--fn-showcase-progress", String(progress));
+			}
 			// Active: the panel whose centre is nearest the viewport centre.
 			let nearest = 0;
 			let best = Number.POSITIVE_INFINITY;
 			panels.current.forEach((panel, index) => {
-				if (!panel) return;
+				if (!panel) {
+					return;
+				}
 				const rect = panel.getBoundingClientRect();
 				const gap = Math.abs(rect.top + rect.height / 2 - viewport / 2);
 				if (gap < best) {
@@ -65,7 +73,9 @@ export default function Showcase(): JSX.Element {
 			setActive(nearest);
 		};
 		const schedule = () => {
-			if (frame === 0) frame = requestAnimationFrame(update);
+			if (frame === 0) {
+				frame = requestAnimationFrame(update);
+			}
 		};
 		update();
 		window.addEventListener("scroll", schedule, { passive: true });

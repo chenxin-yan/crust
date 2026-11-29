@@ -1,10 +1,8 @@
-import {
-	buildCommandDocumentation,
-	type CommandSnapshot,
-	formatDescription,
-	sectionsFor,
-	type CommandDocumentation,
-	type DocumentationFlag,
+import { buildCommandDocumentation, formatDescription, sectionsFor } from "@crustjs/core/tooling";
+import type {
+	CommandSnapshot,
+	CommandDocumentation,
+	DocumentationFlag,
 } from "@crustjs/core/tooling";
 
 import { MAN } from "./id.ts";
@@ -14,7 +12,7 @@ function escapeMdocBodyLine(line: string): string {
 	const text = macroArgument(line);
 	return /^[.']/.test(text) ? `\\&${text}` : text;
 }
-function bodyLines(text: string): string[] {
+function bodyLines(text: string): Array<string> {
 	return text.split("\n").map(escapeMdocBodyLine);
 }
 function byName(a: { readonly name: string }, b: { readonly name: string }): number {
@@ -22,17 +20,17 @@ function byName(a: { readonly name: string }, b: { readonly name: string }): num
 }
 function macroArgument(text: string): string {
 	// Backslashes would otherwise start roff escape sequences (`\e` prints a literal one).
-	return text.replace(/\\/g, "\\e");
+	return text.replaceAll("\\", String.raw`\e`);
 }
 function shTitle(title: string): string {
 	return macroArgument(title.toUpperCase());
 }
 function dtTitle(name: string): string {
-	const upper = name.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
-	return upper.replace(/^_|_$/g, "") || "COMMAND";
+	const upper = name.toUpperCase().replaceAll(/[^A-Z0-9]+/g, "_");
+	return upper.replaceAll(/^_|_$/g, "") || "COMMAND";
 }
 function ndArgument(text: string): string {
-	return escapeMdocBodyLine(text.replace(/\s+/g, " ").trim());
+	return escapeMdocBodyLine(text.replaceAll(/\s+/g, " ").trim());
 }
 function flagMacro(spelling: string): string {
 	return spelling.startsWith("--") ? `Fl Fl ${spelling.slice(2)}` : `Fl ${spelling.slice(1)}`;
@@ -50,11 +48,12 @@ function flagLabel(flag: DocumentationFlag): string {
 }
 /** Entries by `.group()` heading, in first-seen order; ungrouped ones under `undefined`. */
 function byHeading<T extends { readonly heading?: string | undefined }>(
-	entries: readonly T[],
-): Map<string | undefined, T[]> {
-	const groups = new Map<string | undefined, T[]>();
-	for (const entry of entries)
+	entries: ReadonlyArray<T>,
+): Map<string | undefined, Array<T>> {
+	const groups = new Map<string | undefined, Array<T>>();
+	for (const entry of entries) {
 		groups.set(entry.heading, [...(groups.get(entry.heading) ?? []), entry]);
+	}
 	return groups;
 }
 function commandLabel(command: CommandDocumentation): string {
@@ -63,7 +62,9 @@ function commandLabel(command: CommandDocumentation): string {
 		: `${command.name} (${command.aliases.join(", ")})`;
 }
 function resolveDdLine(explicit?: string): string {
-	if (explicit) return explicit;
+	if (explicit) {
+		return explicit;
+	}
 	const sec = Number.parseInt(process.env.SOURCE_DATE_EPOCH ?? "", 10);
 	const fromEpoch = !Number.isNaN(sec) && sec >= 0;
 	return new Date(fromEpoch ? sec * 1000 : Date.now()).toLocaleDateString("en-US", {
@@ -83,7 +84,7 @@ export interface RenderManPageMdocOptions {
 	 *
 	 * @default [] (the root's page)
 	 */
-	path?: readonly string[] | undefined;
+	path?: ReadonlyArray<string> | undefined;
 	/**
 	 * Manual section.
 	 *
@@ -155,8 +156,9 @@ export function renderCommandPage(
 		lines.push(".Sh SUBCOMMANDS");
 		const groups = byHeading(command.children);
 		for (const [heading, children] of groups) {
-			if (heading !== undefined || groups.size > 1)
+			if (heading !== undefined || groups.size > 1) {
 				lines.push(`.Ss ${macroArgument(heading ?? "Additional commands")}`);
+			}
 			lines.push(
 				`.Bl -tag -width ${Math.max(8, ...children.map((child) => commandLabel(child).length))}n`,
 			);
@@ -170,7 +172,9 @@ export function renderCommandPage(
 					undefined,
 					child.deprecated,
 				);
-				if (body) lines.push(...bodyLines(body));
+				if (body) {
+					lines.push(...bodyLines(body));
+				}
 			}
 			lines.push(".El");
 		}
@@ -180,8 +184,12 @@ export function renderCommandPage(
 		// Ungrouped flags, own and inherited, open the section without a heading.
 		const flagGroups = new Map([[undefined, []], ...byHeading(command.flags)]);
 		for (const [heading, flags] of flagGroups) {
-			if (flags.length === 0) continue;
-			if (heading !== undefined) lines.push(`.Ss ${macroArgument(heading)}`);
+			if (flags.length === 0) {
+				continue;
+			}
+			if (heading !== undefined) {
+				lines.push(`.Ss ${macroArgument(heading)}`);
+			}
 			lines.push(`.Bl -tag -width ${Math.max(8, ...flags.map((flag) => flagLabel(flag).length))}n`);
 			for (const flag of flags.sort(byName)) {
 				lines.push(`.It ${flagMacros(flag)}`);
@@ -193,7 +201,9 @@ export function renderCommandPage(
 					flag.env,
 					flag.deprecated,
 				);
-				if (body) lines.push(...bodyLines(body));
+				if (body) {
+					lines.push(...bodyLines(body));
+				}
 			}
 			lines.push(".El");
 		}
@@ -201,10 +211,12 @@ export function renderCommandPage(
 	if (command.args.length > 0) {
 		lines.push(".Sh ARGUMENTS", ".Bl -tag -width 12n");
 		for (const arg of command.args) {
-			const separator = arg.variadic === "afterDoubleDash" ? "Fl \\- " : "";
+			const separator = arg.variadic === "afterDoubleDash" ? String.raw`Fl \- ` : "";
 			lines.push(`.It ${separator}Ar ${arg.name}${arg.variadic ? " ..." : ""}`);
 			const body = formatDescription(arg.description, arg.default, arg.choices);
-			if (body) lines.push(...bodyLines(body));
+			if (body) {
+				lines.push(...bodyLines(body));
+			}
 		}
 		lines.push(".El");
 	}
@@ -217,8 +229,7 @@ export function renderCommandPage(
 		);
 	}
 	for (const metadataSection of sectionsFor(command.sections, MAN)) {
-		lines.push(`.Sh ${shTitle(metadataSection.title)}`);
-		lines.push(...bodyLines(metadataSection.body));
+		lines.push(`.Sh ${shTitle(metadataSection.title)}`, ...bodyLines(metadataSection.body));
 	}
 	const related = [...(parent ? [parent] : []), ...[...command.children].sort(byName)];
 	if (related.length > 0) {

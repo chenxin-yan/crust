@@ -186,7 +186,7 @@ function isNumericPathSegment(segment: PropertyKey): segment is number {
  * // => ""
  * ```
  */
-function formatPath(path: readonly PropertyKey[]): string {
+function formatPath(path: ReadonlyArray<PropertyKey>): string {
 	return path
 		.map((segment, index) =>
 			isNumericPathSegment(segment)
@@ -218,8 +218,10 @@ function isStandardPathSegment(
  */
 function normalizeStandardPath(
 	path: ReadonlyArray<PropertyKey | StandardSchemaPathSegment> | undefined,
-): PropertyKey[] {
-	if (!path) return [];
+): Array<PropertyKey> {
+	if (!path) {
+		return [];
+	}
 	return path.map((segment) => (isStandardPathSegment(segment) ? segment.key : segment));
 }
 
@@ -238,8 +240,8 @@ function normalizeStandardPath(
  */
 export function normalizeStandardIssues(
 	issues: ReadonlyArray<StandardSchemaIssue>,
-	prefix: readonly PropertyKey[] = [],
-): ValidationIssue[] {
+	prefix: ReadonlyArray<PropertyKey> = [],
+): Array<ValidationIssue> {
 	return issues.map((issue) => {
 		const resolvedPath = normalizeStandardPath(issue.path);
 		const fullPath = [...prefix, ...resolvedPath];

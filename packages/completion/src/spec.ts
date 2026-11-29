@@ -42,7 +42,7 @@ interface CompletionFlagBase {
 	 * aliases, then `--no-` negations. Core reserves the `no-` prefix for
 	 * negation, so templates tell negations apart by it.
 	 */
-	spellings: readonly string[];
+	spellings: ReadonlyArray<string>;
 	/** Human-readable description, ANSI-stripped, ready to embed verbatim. */
 	description?: string;
 	/**
@@ -60,7 +60,7 @@ interface CompletionFlagBase {
 }
 
 export type StringCompletion =
-	| { choices: readonly string[]; valueCompletion?: never }
+	| { choices: ReadonlyArray<string>; valueCompletion?: never }
 	| { choices?: never; valueCompletion: "files" | "none" }
 	| { choices?: never; valueCompletion?: never };
 
@@ -131,7 +131,7 @@ export interface CompletionCommand {
 	 * spellings as completion candidates that resolve to the same node, so
 	 * users can tab-complete any alias.
 	 */
-	aliases?: readonly string[];
+	aliases?: ReadonlyArray<string>;
 	/** Human-readable description, ANSI-stripped. */
 	description?: string;
 	/**
@@ -139,15 +139,15 @@ export interface CompletionCommand {
 	 * includes the Context-owned flags this command parses and its local flags,
 	 * matching what the parser actually accepts at this level.
 	 */
-	flags: readonly CompletionFlag[];
+	flags: ReadonlyArray<CompletionFlag>;
 	/** Positional arguments declared on this command. */
-	args: readonly CompletionArg[];
+	args: ReadonlyArray<CompletionArg>;
 	/**
 	 * Visible subcommands. Nodes whose `meta.hidden === true` are omitted
 	 * here (recursively); routing still resolves them by direct name, but
 	 * shell completion never offers them as candidates.
 	 */
-	subCommands: readonly CompletionCommand[];
+	subCommands: ReadonlyArray<CompletionCommand>;
 }
 
 /** `true` when an argument or flag in the tree has a `complete` function. */

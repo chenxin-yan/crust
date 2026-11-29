@@ -28,7 +28,7 @@ describe("parseJsonValue", () => {
 
 	it("names a cycle where it closes", () => {
 		const value: Record<string, unknown> = { list: [] };
-		(value.list as unknown[]).push(value);
+		(value.list as Array<unknown>).push(value);
 
 		expect(() => parseJsonValue(value)).toThrow(new TypeError("list[0]: Cycle"));
 	});

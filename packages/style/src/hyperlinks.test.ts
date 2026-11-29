@@ -7,8 +7,8 @@ describe("hyperlinks", () => {
 	it("supports the id parameter", () => {
 		const pair = linkCode("https://crustjs.com/docs", { id: "docs-link" });
 		expect(pair).toEqual({
-			open: "\x1b]8;id=docs-link;https://crustjs.com/docs\x1b\\",
-			close: "\x1b]8;;\x1b\\",
+			open: "\u001b]8;id=docs-link;https://crustjs.com/docs\u001b\\",
+			close: "\u001b]8;;\u001b\\",
 		});
 	});
 });
@@ -17,7 +17,7 @@ describe("createStyle().link", () => {
 	it("emits hyperlinks in always mode", () => {
 		const s = createStyle({ mode: "always" });
 		expect(s.link("Crust", "https://crustjs.com")).toBe(
-			"\x1b]8;;https://crustjs.com\x1b\\Crust\x1b]8;;\x1b\\",
+			"\u001b]8;;https://crustjs.com\u001b\\Crust\u001b]8;;\u001b\\",
 		);
 	});
 
@@ -27,7 +27,7 @@ describe("createStyle().link", () => {
 			overrides: { isTTY: true, noColor: "1", forceColor: undefined },
 		});
 		expect(s.link("Crust", "https://crustjs.com")).toBe(
-			"\x1b]8;;https://crustjs.com\x1b\\Crust\x1b]8;;\x1b\\",
+			"\u001b]8;;https://crustjs.com\u001b\\Crust\u001b]8;;\u001b\\",
 		);
 	});
 
@@ -49,8 +49,8 @@ describe("linkCode error messages", () => {
 	});
 
 	it("linkCode rejects non-printable IDs and echoes the value", () => {
-		expect(() => linkCode("https://example.com", { id: "bad\x00id" })).toThrow(
-			'Invalid hyperlink id: "bad\\u0000id" must contain only printable ASCII characters.',
+		expect(() => linkCode("https://example.com", { id: "bad\u0000id" })).toThrow(
+			String.raw`Invalid hyperlink id: "bad\u0000id" must contain only printable ASCII characters.`,
 		);
 	});
 

@@ -1,20 +1,19 @@
-import {
-	type CommandDefinition,
-	type CommandShape,
-	type CrustCommandContext,
-	type Extension,
-	type ExtensionContext,
-	type ExtensionFactory,
-	type InvocationOutcome,
-	defineCommand,
-	defineExtension,
+import { defineCommand, defineExtension } from "@crustjs/core";
+import type {
+	CommandDefinition,
+	CommandShape,
+	CrustCommandContext,
+	Extension,
+	ExtensionContext,
+	ExtensionFactory,
+	InvocationOutcome,
 } from "@crustjs/core";
 import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
 
 /** One usage event. It never carries argument or flag values. */
 export interface TelemetryEvent {
 	/** Canonical names from the application root through the command that ran, e.g. `["acme", "deploy"]`. */
-	readonly command: readonly string[];
+	readonly command: ReadonlyArray<string>;
 	/** The invocation's outcome as this Extension's `postRun` saw it. */
 	readonly outcome: InvocationOutcome["status"];
 	/** Whole milliseconds from this Extension's `setup` to its `postRun`; `0` when its `setup` never ran. */
@@ -122,7 +121,8 @@ type TelemetryCommandDefinition<Command extends string = typeof DEFAULT_TELEMETR
 
 // A non-literal name cannot be keyed statically, so it keeps the open command namespace.
 type TelemetryCommands<Command extends string> = string extends Command
-	? readonly CommandDefinition<any, any, any, any>[]
+	? // oxlint-disable-next-line typescript/no-explicit-any -- accepts every instantiation.
+		ReadonlyArray<CommandDefinition<any, any, any, any>>
 	: readonly [TelemetryCommandDefinition<Command>];
 
 /**
@@ -141,7 +141,7 @@ interface TelemetryExtension {
 	readonly id: string;
 }
 
-const SEND_TIMEOUT_MS = 1_000;
+const SEND_TIMEOUT_MS = 1000;
 
 /** Per invocation: `performance.now()` when this Extension's `setup` ran. */
 const startedAt = /* @__PURE__ */ new WeakMap<ExtensionContext, number>();
@@ -156,14 +156,21 @@ async function decide(
 	readSaved: () => Promise<SavedSetting | undefined>,
 ): Promise<Pick<TelemetryStatus, "sending" | "decidedBy">> {
 	const doNotTrack = process.env.DO_NOT_TRACK;
-	if (doNotTrack && doNotTrack !== "0") return { sending: false, decidedBy: "do-not-track" };
+	if (doNotTrack && doNotTrack !== "0") {
+		return { sending: false, decidedBy: "do-not-track" };
+	}
 	const value = process.env[options.env];
-	if (value === "0" || value?.toLowerCase() === "false")
+	if (value === "0" || value?.toLowerCase() === "false") {
 		return { sending: false, decidedBy: "env" };
-	if (value) return { sending: true, decidedBy: "env" };
+	}
+	if (value) {
+		return { sending: true, decidedBy: "env" };
+	}
 	const saved = await readSaved();
 	// Reached only when neither variable decides: then an unreadable file sends nothing.
-	if (saved !== undefined) return { sending: saved === "on", decidedBy: "saved" };
+	if (saved !== undefined) {
+		return { sending: saved === "on", decidedBy: "saved" };
+	}
 	return { sending: options.enabled === "opt-out", decidedBy: "default" };
 }
 
@@ -175,7 +182,9 @@ function telemetryCommand(options: TelemetryOptions, name: string) {
 			// The file access and the wording load only when the command runs.
 			const setting = await import("./telemetry-setting.ts");
 			const file = setting.settingFile(rootCommand.meta.name);
-			if (change) await setting.writeSavedSetting(file, change, options.env);
+			if (change) {
+				await setting.writeSavedSetting(file, change, options.env);
+			}
 			const saved = change ?? (await setting.readSavedSetting(file));
 			const status: TelemetryStatus = {
 				...(await decide(options, async () => saved)),
@@ -237,13 +246,17 @@ const telemetryFactory: ExtensionFactory<
 			// Before the decision: reading the saved preference is not the command's time.
 			const endedAt = performance.now();
 			// The control command never reports itself: not a status check, an opt-out, its help, or its failures.
-			if (ctx.commandPath[1] === commandName) return;
+			if (ctx.commandPath[1] === commandName) {
+				return;
+			}
 			const { sending } = await decide(options, async () => {
 				// Loaded only when neither variable decides, keeping it out of every CLI's startup.
 				const { readSavedSetting, settingFile } = await import("./telemetry-setting.ts");
 				return readSavedSetting(settingFile(ctx.commandPath[0]!));
 			});
-			if (!sending) return;
+			if (!sending) {
+				return;
+			}
 			const started = startedAt.get(ctx);
 			const durationMs = started === undefined ? 0 : Math.round(endedAt - started);
 			// Loaded only when sending, keeping it out of every CLI's startup.

@@ -4,13 +4,8 @@ import { dirname, join, resolve } from "node:path";
 import { isErrnoException } from "@crustjs/utils/error";
 import { resolvePathLike } from "@crustjs/utils/path";
 
-import {
-	type AgentTarget,
-	detectInstalledAgents,
-	getScopeAgents,
-	resolveAgentPath,
-	type Scope,
-} from "./agents.ts";
+import { detectInstalledAgents, getScopeAgents, resolveAgentPath } from "./agents.ts";
+import type { AgentTarget, Scope } from "./agents.ts";
 import { SkillConflictError } from "./errors.ts";
 import {
 	isOwnedSkillLink,
@@ -34,10 +29,10 @@ import type {
 
 /** @internal */
 export function groupAgentsByOutputDir(
-	agents: readonly AgentTarget[],
+	agents: ReadonlyArray<AgentTarget>,
 	scope: Scope,
 	name: string,
-): Map<string, AgentTarget[]> {
+): Map<string, Array<AgentTarget>> {
 	return Map.groupBy(agents, (agent) => resolveAgentPath(agent, scope, name));
 }
 
@@ -46,7 +41,9 @@ async function pathExists(path: string): Promise<boolean> {
 		await stat(path);
 		return true;
 	} catch (error) {
-		if (!isErrnoException(error) || error.code !== "ENOENT") throw error;
+		if (!isErrnoException(error) || error.code !== "ENOENT") {
+			throw error;
+		}
 		return false;
 	}
 }
@@ -56,7 +53,9 @@ async function isSamePath(a: string, b: string): Promise<boolean> {
 	try {
 		return (await realpath(a)) === (await realpath(b));
 	} catch (error) {
-		if (!isErrnoException(error) || error.code !== "ENOENT") throw error;
+		if (!isErrnoException(error) || error.code !== "ENOENT") {
+			throw error;
+		}
 		return false;
 	}
 }
@@ -79,13 +78,19 @@ async function inspectLink(
 	try {
 		entry = await lstat(outputDir);
 	} catch (error) {
-		if (!isErrnoException(error) || error.code !== "ENOENT") throw error;
+		if (!isErrnoException(error) || error.code !== "ENOENT") {
+			throw error;
+		}
 		return { status: "absent" };
 	}
-	if (!entry.isSymbolicLink()) return { status: "conflict" };
+	if (!entry.isSymbolicLink()) {
+		return { status: "conflict" };
+	}
 
 	const target = await readlink(outputDir);
-	if (!isOwnedSkillLink(target, name)) return { status: "conflict" };
+	if (!isOwnedSkillLink(target, name)) {
+		return { status: "conflict" };
+	}
 	const resolvedTarget = resolve(dirname(outputDir), target);
 	return {
 		status: "owned",
@@ -122,14 +127,17 @@ async function linkEntry(opts: {
 	const inspection = await inspectLink(outputDir, name, sourceDir);
 	const forced =
 		opts.force === true ||
-		(Array.isArray(opts.force) && opts.force.some((path) => resolve(path) === outputDir));
+		(Array.isArray(opts.force) &&
+			(opts.force as ReadonlyArray<string>).some((path) => resolve(path) === outputDir));
 	if (inspection.status === "conflict" && !forced) {
 		throw new SkillConflictError(agent ? { agent, outputDir } : { outputDir });
 	}
 	if (inspection.status === "owned" && inspection.resolves && inspection.correct) {
 		return "up-to-date";
 	}
-	if (inspection.status !== "absent") await rm(outputDir, { recursive: true, force: true });
+	if (inspection.status !== "absent") {
+		await rm(outputDir, { recursive: true, force: true });
+	}
 	await createSkillLink(skillLinkTarget(opts.target, outputDir, scope), outputDir);
 	return inspection.status === "absent" ? "installed" : "repaired";
 }
@@ -164,7 +172,7 @@ export async function installSkill(options: InstallSkillOptions): Promise<Instal
 		scope,
 		status: await linkEntry({ ...link, outputDir: sharedDir, target: sourceDir }),
 	};
-	const results: AgentResult[] = [];
+	const results: Array<AgentResult> = [];
 
 	for (const [outputDir, groupedAgents] of groups) {
 		const status =
@@ -194,7 +202,9 @@ export async function uninstallSkill(
 	for (const [outputDir, groupedAgents] of groupAgentsByOutputDir(agents, scope, options.name)) {
 		const removed =
 			outputDir !== keptDir && (await inspectLink(outputDir, options.name)).status === "owned";
-		if (removed) await unlink(outputDir);
+		if (removed) {
+			await unlink(outputDir);
+		}
 		for (const agent of groupedAgents) {
 			results.push({ agent, outputDir, scope, status: removed ? "removed" : "not-found" });
 		}
@@ -203,7 +213,9 @@ export async function uninstallSkill(
 }
 
 function linkStatus(inspection: LinkInspection): SkillLinkStatus {
-	if (inspection.status !== "owned") return inspection.status;
+	if (inspection.status !== "owned") {
+		return inspection.status;
+	}
 	return inspection.resolves && inspection.correct ? "linked" : "dangling";
 }
 
@@ -216,7 +228,9 @@ export async function getSkillStatus(options: SkillStatusOptions): Promise<Skill
 
 	for (const [outputDir, groupedAgents] of groupAgentsByOutputDir(agents, scope, options.name)) {
 		const status = linkStatus(await inspectLink(outputDir, options.name, expectedSourceDir));
-		for (const agent of groupedAgents) results.push({ agent, outputDir, scope, status });
+		for (const agent of groupedAgents) {
+			results.push({ agent, outputDir, scope, status });
+		}
 	}
 	return { agents: results };
 }

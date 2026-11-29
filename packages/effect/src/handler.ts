@@ -1,16 +1,18 @@
-import {
-	type AnyContextFactory,
-	type ContextBag,
-	type ContextInstance,
-	type CrustCommandContext,
-	contextSources,
-	CrustError,
-	type FactoryValueOf,
+/* oxlint-disable typescript/no-explicit-any -- a constraint that accepts every instantiation erases its type parameters with `any`. */
+import { contextSources, CrustError } from "@crustjs/core";
+import type {
+	AnyContextFactory,
+	ContextBag,
+	ContextInstance,
+	CrustCommandContext,
+	FactoryValueOf,
 } from "@crustjs/core";
 import { Context, Effect } from "effect";
 
-import { type CrustTaggedError, tryCrust, unwrapExit } from "./errors.ts";
-import { actionExits, type LayerValue, layerFactories } from "./layer.ts";
+import { tryCrust, unwrapExit } from "./errors.ts";
+import type { CrustTaggedError } from "./errors.ts";
+import { actionExits, layerFactories } from "./layer.ts";
+import type { LayerValue } from "./layer.ts";
 
 type ActionInput = CrustCommandContext<any, any, any>;
 
@@ -94,7 +96,9 @@ export function handler<Input extends ActionInput, Out>(
 				result.status === "fulfilled" ? [result.value] : [],
 			);
 			const rejected = settled.find((result) => result.status === "rejected");
-			if (rejected) return yield* tryCrust(() => Promise.reject(rejected.reason));
+			if (rejected) {
+				return yield* tryCrust(() => Promise.reject(rejected.reason));
+			}
 			const returned = fn(input);
 			return yield* Effect.provideContext(
 				Effect.isEffect(returned) ? returned : Effect.gen(() => returned),
@@ -104,14 +108,16 @@ export function handler<Input extends ActionInput, Out>(
 		const exit = await Effect.runPromiseExit(program, { signal: input.signal });
 		// Set Exits after the run: an interrupted fiber never reaches `built`, but the builds still finish.
 		for (const result of await Promise.allSettled(builds)) {
-			if (result.status === "fulfilled") actionExits.set(result.value, exit);
+			if (result.status === "fulfilled") {
+				actionExits.set(result.value, exit);
+			}
 		}
 		return unwrapExit(exit);
 	};
 }
 
 /** Context providers Core resolves for this bag: the last same-name provider shadows earlier ones. */
-function effectiveProviders(ctx: ContextBag): ContextInstance[] {
+function effectiveProviders(ctx: ContextBag): Array<ContextInstance> {
 	const providers = (ctx[contextSources] ?? []).filter(
 		(source): source is ContextInstance => "factory" in source,
 	);

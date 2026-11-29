@@ -1,6 +1,7 @@
 import { Crust, defineCommand } from "@crustjs/core";
 
-import { type ConfigEntry, defineConfig, type SettingKey } from "./index.ts";
+import { defineConfig } from "./index.ts";
+import type { ConfigEntry, SettingKey } from "./index.ts";
 
 type Equal<A, B> =
 	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -11,7 +12,7 @@ const config = defineConfig({
 	user: {
 		org: { type: "string", env: "ACME_ORG", required: true },
 		replicas: { type: "integer", min: 1 },
-		timeout: { type: "string", parse: (raw) => Number(raw), default: "30" },
+		timeout: { type: "string", parse: Number, default: "30" },
 		tags: { type: "string", multiple: true, delimiter: "," },
 		yes: { type: "boolean" },
 	},
@@ -24,6 +25,7 @@ const config = defineConfig({
 });
 
 // get(): each value as the setting's flag would have it.
+// oxlint-disable-next-line unicorn/prefer-top-level-await -- compile-only: the body is type-checked, never run.
 void (async () => {
 	type _Values = Expect<
 		Equal<
@@ -42,7 +44,7 @@ void (async () => {
 				number | undefined,
 				number | undefined,
 				number,
-				string[] | undefined,
+				Array<string> | undefined,
 				boolean | undefined,
 			]
 		>
@@ -51,7 +53,7 @@ void (async () => {
 	void region;
 	// @ts-expect-error -- not a setting
 	await config.get("regoin");
-	const entries: ConfigEntry<{ region: { type: "string"; choices: ["us", "eu"] } }>[] = [];
+	const entries: Array<ConfigEntry<{ region: { type: "string"; choices: ["us", "eu"] } }>> = [];
 	for (const entry of entries) {
 		if (entry.key === "region") {
 			const _value: "us" | "eu" | undefined = entry.value;

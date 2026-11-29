@@ -2,7 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { defineCommand, defineContext, defineExtension } from "../index.ts";
-import { type AnyCrust, Crust } from "./crust.ts";
+import { Crust } from "./crust.ts";
+import type { AnyCrust } from "./crust.ts";
 import { buildCommandDocumentation, formatDefault, formatDescription } from "./documentation.ts";
 
 async function docs(app: AnyCrust) {

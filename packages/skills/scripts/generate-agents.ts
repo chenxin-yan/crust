@@ -29,8 +29,8 @@ interface AgentSnapshot {
 
 interface Snapshot {
 	version: string;
-	agents: AgentSnapshot[];
-	reads: string[];
+	agents: Array<AgentSnapshot>;
+	reads: Array<string>;
 }
 
 /** Child mode: `--snapshot [NAME VALUE]` prints the registry and the variables read for it. */
@@ -38,7 +38,9 @@ async function snapshot(variable?: string, value?: string): Promise<void> {
 	// Assigned here, not in the spawn environment, so Node's own startup never sees them.
 	process.env.HOME = SENTINEL_HOME;
 	process.env.USERPROFILE = SENTINEL_HOME;
-	if (variable !== undefined) process.env[variable] = value;
+	if (variable !== undefined) {
+		process.env[variable] = value;
+	}
 	// The snapshot is the POSIX layout on every host; `skills` reads `os.platform()` for Reasonix.
 	Object.defineProperty(process, "platform", { value: "linux" });
 	os.platform = () => "linux";
@@ -46,13 +48,17 @@ async function snapshot(variable?: string, value?: string): Promise<void> {
 	syncBuiltinESMExports();
 	const reads = new Set<string>();
 	const record = (name: string | symbol) => {
-		if (typeof name === "string") reads.add(name);
+		if (typeof name === "string") {
+			reads.add(name);
+		}
 	};
 	process.env = new Proxy(process.env, {
 		get: (target, name) => (typeof name === "string" ? (record(name), target[name]) : undefined),
 		// Written on the target: a write through the proxy defines a descriptor `process.env` rejects.
 		set: (target, name, written) => {
-			if (typeof name === "string") target[name] = String(written);
+			if (typeof name === "string") {
+				target[name] = String(written);
+			}
 			return true;
 		},
 		has: (target, name) => (record(name), name in target),
@@ -75,8 +81,10 @@ async function snapshot(variable?: string, value?: string): Promise<void> {
 }
 
 async function runSnapshot(variable?: string, value?: string): Promise<Snapshot> {
-	const args = [...process.execArgv, fileURLToPath(import.meta.url), SNAPSHOT_FLAG];
-	if (variable !== undefined && value !== undefined) args.push(variable, value);
+	const args = [...process.execArgv, import.meta.filename, SNAPSHOT_FLAG];
+	if (variable !== undefined && value !== undefined) {
+		args.push(variable, value);
+	}
 	// Empty but for what Windows needs to start Node at all.
 	const env = process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {};
 	const { stdout } = await promisify(execFile)(process.execPath, args, {
@@ -85,14 +93,19 @@ async function runSnapshot(variable?: string, value?: string): Promise<Snapshot>
 		maxBuffer: 16 * 1024 * 1024,
 	});
 	const line = stdout.split("\n").find((text) => text.startsWith(RESULT_PREFIX));
-	if (!line)
+	if (!line) {
 		throw new Error(`No snapshot from the child process${variable ? ` with ${variable}` : ""}.`);
+	}
 	return JSON.parse(line.slice(RESULT_PREFIX.length)) as Snapshot;
 }
 
 function posixRelative(dir: string, root: string): string | undefined {
-	if (dir === root) return "";
-	if (!dir.startsWith(root + sep)) return undefined;
+	if (dir === root) {
+		return "";
+	}
+	if (!dir.startsWith(root + sep)) {
+		return undefined;
+	}
 	return dir
 		.slice(root.length + 1)
 		.split(sep)
@@ -121,21 +134,29 @@ async function generate(): Promise<{ version: string; source: string }> {
 		for (const id of baseIds.symmetricDifference(probeIds)) {
 			fail(id, baseIds.has(id) ? "it disappears" : "it appears");
 		}
-		if ([...baseIds].join() !== [...probeIds].join()) fail("*", "the agent order changes");
+		if ([...baseIds].join() !== [...probeIds].join()) {
+			fail("*", "the agent order changes");
+		}
 		for (const [index, agent] of probe.agents.entries()) {
 			const base = baseline.agents[index]!;
-			if (agent.name !== base.name) fail(agent.id, "its name changes");
+			if (agent.name !== base.name) {
+				fail(agent.id, "its name changes");
+			}
 			if (agent.projectSkillsDir !== base.projectSkillsDir) {
 				fail(agent.id, `its project directory becomes "${agent.projectSkillsDir}"`);
 			}
-			if (agent.globalSkillsDir === base.globalSkillsDir) continue;
+			if (agent.globalSkillsDir === base.globalSkillsDir) {
+				continue;
+			}
 			const rest =
 				agent.globalSkillsDir === null ? undefined : posixRelative(agent.globalSkillsDir, value);
 			if (rest === undefined || base.globalSkillsDir === null) {
 				fail(agent.id, `its global directory becomes "${agent.globalSkillsDir}"`);
 			}
 			const existing = overrides.get(agent.id);
-			if (existing) fail(agent.id, `it already follows ${existing.variable}`);
+			if (existing) {
+				fail(agent.id, `it already follows ${existing.variable}`);
+			}
 			overrides.set(agent.id, { variable, rest: rest! });
 		}
 	}
@@ -163,14 +184,18 @@ async function generate(): Promise<{ version: string; source: string }> {
 		"utf8",
 	);
 	const copyright = license.match(/^Copyright .+$/m)?.[0];
-	if (!copyright) throw new Error("skills/LICENSE has no copyright line.");
+	if (!copyright) {
+		throw new Error("skills/LICENSE has no copyright line.");
+	}
 
 	const key = (id: string) => (/^[A-Za-z_$][\w$]*$/.test(id) ? id : JSON.stringify(id));
 	// The formatter's layout (100 columns, a tab counting 2): a longer row gets one value per line.
-	const formatRow = (id: string, row: readonly (string | null)[]) => {
+	const formatRow = (id: string, row: ReadonlyArray<string | null>) => {
 		const values = row.map((value) => JSON.stringify(value));
 		const line = `\t${key(id)}: [${values.join(", ")}],`;
-		if (line.length + 1 <= 100) return line;
+		if (line.length + 1 <= 100) {
+			return line;
+		}
 		return `\t${key(id)}: [\n${values.map((value) => `\t\t${value},\n`).join("")}\t],`;
 	};
 	const source = `// Generated from the agent registry of skills@${baseline.version} (https://github.com/vercel-labs/skills).

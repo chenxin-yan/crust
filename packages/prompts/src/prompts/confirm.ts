@@ -188,7 +188,9 @@ function renderSubmitted(
  */
 export async function confirm(options: ConfirmOptions, io?: TerminalIO): Promise<boolean> {
 	const shortCircuit = await resolveShortCircuit(options, io);
-	if (shortCircuit.shortCircuited) return shortCircuit.value;
+	if (shortCircuit.shortCircuited) {
+		return shortCircuit.value;
+	}
 	const { promptIO } = shortCircuit;
 
 	const activeLabel = options.active ?? "Yes";

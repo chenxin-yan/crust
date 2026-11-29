@@ -12,7 +12,9 @@ describe("createPkce", () => {
 		const verifiers = await Promise.all(Array.from({ length: 1000 }, () => createPkce()));
 		const unique = new Set(verifiers.map((pkce) => pkce.verifier));
 		expect(unique.size).toBe(1000);
-		for (const verifier of unique) expect(verifier).toMatch(/^[A-Za-z0-9\-._~]{43}$/);
+		for (const verifier of unique) {
+			expect(verifier).toMatch(/^[A-Za-z0-9\-._~]{43}$/);
+		}
 		expect(getRandomValues).toHaveBeenCalledTimes(1000);
 	});
 
@@ -35,6 +37,8 @@ describe("randomState", () => {
 	it("returns an opaque 256-bit base64url value", () => {
 		const states = new Set(Array.from({ length: 100 }, () => randomState()));
 		expect(states.size).toBe(100);
-		for (const state of states) expect(state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+		for (const state of states) {
+			expect(state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+		}
 	});
 });

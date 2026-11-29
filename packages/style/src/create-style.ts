@@ -53,13 +53,13 @@ interface ResolvedStyleCapabilities {
 
 function applyChain(
 	text: StyleInput,
-	steps: readonly ChainStep[],
+	steps: ReadonlyArray<ChainStep>,
 	resolveCapabilities: () => ResolvedStyleCapabilities,
 ): string {
 	// Defensive: nullish in → nullish out, never crash. JS callers passing
 	// `undefined` previously hit `text.includes` and threw a TypeError; we
 	// follow ansis here and return "".
-	if (text == null) {
+	if (text === null || text === undefined) {
 		return "";
 	}
 	let result = String(text);
@@ -84,7 +84,7 @@ function applyChain(
 }
 
 const chainSteps = /* @__PURE__ */ Symbol("crust.style.steps");
-type ChainFunction = ChainableStyleFn & { readonly [chainSteps]: readonly ChainStep[] };
+type ChainFunction = ChainableStyleFn & { readonly [chainSteps]: ReadonlyArray<ChainStep> };
 
 function buildChainableStyleFactory(
 	resolveCapabilities: () => ResolvedStyleCapabilities,
@@ -120,7 +120,7 @@ function buildChainableStyleFactory(
 		});
 	}
 
-	function createChainableStyle(steps: readonly ChainStep[]): ChainableStyleFn {
+	function createChainableStyle(steps: ReadonlyArray<ChainStep>): ChainableStyleFn {
 		const key = steps
 			.map((step) => (step.kind === "named" ? step.name : `~${stepPair(step, "truecolor").open}`))
 			.join("|");
@@ -134,10 +134,12 @@ function buildChainableStyleFactory(
 		//   chain`tagged ${value} template`      — tagged template
 		//   chain(undefined | null)               — defensive (returns "")
 		// SAFETY: chainPrototype supplies the methods; steps, open, and close are attached below.
-		const styleFn = ((first?: StyleInput | TemplateStringsArray, ...rest: unknown[]) =>
+		const styleFn = ((first?: StyleInput | TemplateStringsArray, ...rest: Array<unknown>) =>
 			applyChain(callText(first, rest), steps, resolveCapabilities)) as ChainableStyleFn;
 
-		if (cache.size >= 1024) cache.delete(cache.keys().next().value!);
+		if (cache.size >= 1024) {
+			cache.delete(cache.keys().next().value!);
+		}
 		cache.set(key, styleFn);
 
 		// `open` / `close` let a chain double as an `AnsiPair`. Composition rule: open
@@ -163,7 +165,7 @@ function buildChainableStyleFactory(
 }
 
 function buildStyleMethods(
-	createChainableStyle: (steps: readonly ChainStep[]) => ChainableStyleFn,
+	createChainableStyle: (steps: ReadonlyArray<ChainStep>) => ChainableStyleFn,
 ): StyleMethodMap {
 	// SAFETY: the loop assigns every name from the registry before methods is returned.
 	const methods = {} as { [K in StyleMethodName]: ChainableStyleFn };

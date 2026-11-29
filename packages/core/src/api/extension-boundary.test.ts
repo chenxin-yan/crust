@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { type Equal, type Expect, lineSink, unwrap } from "../../tests/helpers.ts";
-import { type AnyCrust, Crust, defineCommand } from "../command/crust.ts";
+import { lineSink, unwrap } from "../../tests/helpers.ts";
+import type { Equal, Expect } from "../../tests/helpers.ts";
+import { Crust, defineCommand } from "../command/crust.ts";
+import type { AnyCrust } from "../command/crust.ts";
 import type { ExecuteOptions } from "../types.ts";
-import { type AnyContextInstance, defineContext } from "./context.ts";
-import { defineExtension, type Extension } from "./extension.ts";
+import { defineContext } from "./context.ts";
+import type { AnyContextInstance } from "./context.ts";
+import { defineExtension } from "./extension.ts";
+import type { Extension } from "./extension.ts";
 
 describe("checked Extension attachment", () => {
 	it("checks delayed command demands when the recipe is consumed", async () => {
@@ -41,7 +45,7 @@ it("keeps compatible hook providers and unrelated descendant replacements lazy",
 		return "root";
 	});
 	const compatible = defineCommand("child", (c) => c.provide(text.of("child")).action(() => 42));
-	const seen: string[] = [];
+	const seen: Array<string> = [];
 	const hook = defineExtension("hook")
 		.use(text)
 		.preRun(async ({ ctx }) => {
@@ -99,13 +103,15 @@ it("opaque synchronous parser payloads retain identity without then or prototype
 		.action(({ flags }) => ({ value: flags.value }));
 	const outcome = await app.run([], { flags: { value: "input" } });
 	expect(outcome.status).toBe("completed");
-	if (outcome.status === "completed") expect(outcome.result.value).toBe(value);
+	if (outcome.status === "completed") {
+		expect(outcome.result.value).toBe(value);
+	}
 });
 
 it("rejects dynamically named Extension commands that collide with another root command at preparation", async () => {
 	let configured = 0;
 	// A factory with a caller-chosen name, like `skills({ command })`.
-	const contribute = (id: string, name: string, aliases: string[] = []) =>
+	const contribute = (id: string, name: string, aliases: Array<string> = []) =>
 		defineExtension(id).add(
 			defineCommand(name, { aliases }, (c) => {
 				configured++;
@@ -124,13 +130,13 @@ it("rejects dynamically named Extension commands that collide with another root 
 	// Structural so differently shaped apps share one check; `run()` takes any path here.
 	type Prepared = {
 		snapshot(): Promise<unknown>;
-		run(path: readonly string[]): Promise<unknown>;
+		run(path: ReadonlyArray<string>): Promise<unknown>;
 		execute(options: ExecuteOptions): Promise<number>;
 	};
 	const expectCollision = async (app: Prepared, name: string) => {
 		await expect(app.snapshot()).rejects.toThrow(collision(name));
 		expect(await app.run(["deploy"])).toMatchObject({ status: "failed", error: collision(name) });
-		const stderr: string[] = [];
+		const stderr: Array<string> = [];
 		const originalExitCode = process.exitCode;
 		try {
 			const io = { stdout: { write() {} }, stderr: lineSink(stderr) };
@@ -384,15 +390,16 @@ it("checked inputs validate open provider flags only where they are parsed", asy
 			new Crust("app").add(child).extend(ext),
 			new Crust("app").extend(ext).add(child),
 		]) {
-			if (recursive)
+			if (recursive) {
 				await expect(unwrap(app.run(["child", "leaf"], {}))).rejects.toThrow(
 					"Missing required flag",
 				);
-			else
+			} else {
 				expect(await app.run(["child", "leaf"], {})).toMatchObject({
 					status: "completed",
 					result: "leaf",
 				});
+			}
 		}
 	}
 });
@@ -509,7 +516,7 @@ it("keeps surviving and reintroduced keys and nonrecursive replacement scope", a
 	);
 	expect(await removed.run(["child"])).toMatchObject({ status: "completed", result: "child" });
 	const widened: Extension = old;
-	const apps: AnyCrust[] = [removed.extend(widened), original.extend(widened)];
+	const apps: Array<AnyCrust> = [removed.extend(widened), original.extend(widened)];
 	for (const app of apps) {
 		expect(await app.run([], { flags: { local: "value" } })).toMatchObject({
 			status: "completed",

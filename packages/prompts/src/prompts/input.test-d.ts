@@ -17,7 +17,9 @@ async function _inputTypeInferenceTests() {
 	const name = await input({
 		message: "?",
 		validate: (v) => {
-			if (v.length === 0) throw new Error("required");
+			if (v.length === 0) {
+				throw new Error("required");
+			}
 		},
 	});
 	type _NameIsString = Expect<Equal<typeof name, string>>;

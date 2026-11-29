@@ -32,21 +32,26 @@ export type ResolvePrimitive<T extends BaseValueType> = T extends "string"
  */
 export function tryCoerceNumber(raw: string): number | undefined {
 	// `Number("")` and `Number("  ")` are 0, which would turn `PORT=` into port 0.
-	if (raw.trim() === "") return undefined;
+	if (raw.trim() === "") {
+		return undefined;
+	}
 	const num = Number(raw);
 	return Number.isNaN(num) ? undefined : num;
 }
 
-const BOOLEAN_WORDS: Readonly<Record<string, boolean>> = Object.assign(Object.create(null), {
-	true: true,
-	"1": true,
-	yes: true,
-	on: true,
-	false: false,
-	"0": false,
-	no: false,
-	off: false,
-});
+const BOOLEAN_WORDS: Readonly<Record<string, boolean>> = Object.assign(
+	Object.create(null) as Record<string, boolean>,
+	{
+		true: true,
+		"1": true,
+		yes: true,
+		on: true,
+		false: false,
+		"0": false,
+		no: false,
+		off: false,
+	},
+);
 
 /**
  * Reads boolean text: `true`, `1`, `yes`, `on` or `false`, `0`, `no`, `off`, in

@@ -1,6 +1,7 @@
 import type { CommandSnapshot } from "./command/snapshot.ts";
 
 /** A value thrown by user code crossing a Core error boundary. */
+// oxlint-disable-next-line quality/no-unknown-type-aliases -- names the one place `unknown` is a caught value.
 export type CaughtError = unknown;
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -12,9 +13,9 @@ export interface CommandNotFoundErrorDetails {
 	/** Unrecognized subcommand token. */
 	input: string;
 	/** Canonical names of visible available child commands. */
-	available: string[];
+	available: Array<string>;
 	/** Canonical path to the command whose child could not be resolved. */
-	commandPath: string[];
+	commandPath: Array<string>;
 	/** Readonly, serializable snapshot of the parent command. */
 	parentCommand: CommandSnapshot;
 }
@@ -22,13 +23,13 @@ export interface CommandNotFoundErrorDetails {
 /** Aggregated Standard Schema validation failures; required-value failures carry no details. */
 export interface ValidationErrorDetails {
 	/** Issues normalized under `args.<name>` or `flags.<name>`. */
-	issues: readonly { readonly message: string; readonly path: string }[];
+	issues: ReadonlyArray<{ readonly message: string; readonly path: string }>;
 }
 
 /** Standard Schema issues from a command result rejected by its `.output()` schema. */
 export interface OutputErrorDetails {
 	/** Issues with paths relative to the result (`""` for the result itself). */
-	issues: readonly { readonly message: string; readonly path: string }[];
+	issues: ReadonlyArray<{ readonly message: string; readonly path: string }>;
 }
 
 /** `details.reason` values Core sets on `PARSE` errors. */
@@ -121,7 +122,7 @@ export interface EnvIssue {
 
 /** Every missing or invalid variable of one `@crustjs/env` definition. */
 export interface EnvErrorDetails {
-	readonly issues: readonly EnvIssue[];
+	readonly issues: ReadonlyArray<EnvIssue>;
 }
 
 export interface CrustErrorDetailsMap {

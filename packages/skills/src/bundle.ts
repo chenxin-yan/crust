@@ -42,9 +42,13 @@ interface RequiredSkillFrontmatter {
  */
 function parseScalar(raw: string): string {
 	const doubleQuoted = /^"((?:[^"\\]|\\.)*)"/.exec(raw)?.[1];
-	if (doubleQuoted !== undefined) return doubleQuoted.replace(/\\(.)/g, "$1");
+	if (doubleQuoted !== undefined) {
+		return doubleQuoted.replaceAll(/\\(.)/g, "$1");
+	}
 	const singleQuoted = /^'((?:[^']|'')*)'/.exec(raw)?.[1];
-	if (singleQuoted !== undefined) return singleQuoted.replaceAll("''", "'");
+	if (singleQuoted !== undefined) {
+		return singleQuoted.replaceAll("''", "'");
+	}
 	return raw.replace(/(^|\s)#.*$/, "").trim();
 }
 
@@ -58,11 +62,17 @@ export function probeFrontmatter(content: string, subject: string): BundleFrontm
 	const lines = normalized.split(/\r?\n/);
 
 	let opening = 0;
-	while (lines[opening]?.trim() === "") opening++;
-	if (lines[opening] !== "---") return result;
+	while (lines[opening]?.trim() === "") {
+		opening++;
+	}
+	if (lines[opening] !== "---") {
+		return result;
+	}
 
 	const closing = lines.findIndex((line, index) => index > opening && /^---\s*$/.test(line));
-	if (closing === -1) return result;
+	if (closing === -1) {
+		return result;
+	}
 
 	for (const line of lines.slice(opening + 1, closing)) {
 		// Unindented match only — nested keys (e.g. under `metadata:`) don't count.
@@ -142,10 +152,10 @@ async function collectBundleEntries(
 	canonicalRoot: string,
 	relPrefix: string,
 	visitedDirs: Set<string>,
-): Promise<CollectedFile[]> {
+): Promise<Array<CollectedFile>> {
 	// readdir order is filesystem-dependent; sort so reported artifact paths are stable across hosts.
 	const entries = (await readdir(dir)).sort();
-	const collected: CollectedFile[] = [];
+	const collected: Array<CollectedFile> = [];
 
 	for (const name of entries) {
 		const absPath = join(dir, name);
@@ -179,7 +189,7 @@ async function collectBundleEntries(
 
 /** Result of loading a hand-authored bundle: files plus parsed frontmatter. */
 export interface LoadedBundle {
-	readonly files: readonly RenderedFile[];
+	readonly files: ReadonlyArray<RenderedFile>;
 	readonly frontmatter: RequiredSkillFrontmatter;
 }
 
@@ -212,9 +222,9 @@ export async function loadBundleFiles(sourceDir: string | URL): Promise<LoadedBu
 	let canonicalRoot: string;
 	try {
 		canonicalRoot = await realpath(resolved);
-	} catch (err) {
+	} catch (error) {
 		throw new Error(`Extra skill directory "${resolved}" does not exist or is not accessible.`, {
-			cause: err,
+			cause: error,
 		});
 	}
 
@@ -245,7 +255,7 @@ export async function loadBundleFiles(sourceDir: string | URL): Promise<LoadedBu
 	}
 	// Decode the bytes already loaded so frontmatter and returned content
 	// describe the same snapshot of SKILL.md.
-	const skillContent = skillMd.content.toString("utf-8");
+	const skillContent = skillMd.content.toString("utf8");
 	const subject = `Extra skill SKILL.md at "${join(canonicalRoot, SKILL_MD)}"`;
 	const frontmatter = requireSkillFrontmatter(probeFrontmatter(skillContent, subject), subject);
 

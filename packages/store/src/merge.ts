@@ -67,7 +67,9 @@ export function withUnknownKeys(
 	fields: FieldsDef,
 ): StoreDocument {
 	const result: StoreDocument = { ...document };
-	if (persisted === undefined) return result;
+	if (persisted === undefined) {
+		return result;
+	}
 	for (const [key, value] of Object.entries(persisted)) {
 		if (!Object.hasOwn(fields, key) && !Object.hasOwn(result, key)) {
 			setDocumentValue(result, key, value);

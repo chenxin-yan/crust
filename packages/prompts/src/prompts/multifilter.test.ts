@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { renderPrompt } from "../testing.ts";
-import { multifilter, type MultifilterOptions } from "./multifilter.ts";
+import { multifilter } from "./multifilter.ts";
+import type { MultifilterOptions } from "./multifilter.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -9,7 +10,7 @@ import { nonTTYIO, tick } from "./test-helpers.ts";
 // ────────────────────────────────────────────────────────────────────────────
 
 describe("multifilter — non-TTY", () => {
-	function nonTTY<T>(options: MultifilterOptions<T>): Promise<T[]> {
+	function nonTTY<T>(options: MultifilterOptions<T>): Promise<Array<T>> {
 		// No explicit type arg: pins that generic pass-through wrappers still
 		// resolve to the generic overload and return Promise<T[]>.
 		return multifilter(options, nonTTYIO());

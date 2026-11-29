@@ -4,10 +4,12 @@
  */
 // Token sources in separate Node and Bun processes over one credentials file, with real
 // lock files and a real authorization server on the loopback.
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer } from "node:http";
+import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,11 +22,13 @@ import { createTokenSource } from "../src/token-source.ts";
 import { loginTokens } from "./helpers.ts";
 
 const script = join(import.meta.dirname, "fixtures", "tokens.ts");
-const cleanup: (() => void)[] = [];
+const cleanup: Array<() => void> = [];
 
 afterEach(() => {
 	vi.unstubAllEnvs();
-	for (const step of cleanup.splice(0)) step();
+	for (const step of cleanup.splice(0)) {
+		step();
+	}
 });
 
 /**
@@ -40,8 +44,8 @@ async function authorizationServer(
 		expires_in: 3600,
 	}),
 ) {
-	const refreshTokens: string[] = [];
-	const apiSeen: (string | null)[] = [];
+	const refreshTokens: Array<string> = [];
+	const apiSeen: Array<string | null> = [];
 	let tokenGate: Promise<void> | undefined;
 	let apiGate: Promise<void> | undefined;
 	const server: Server = createServer((request, response) => {
@@ -52,7 +56,9 @@ async function authorizationServer(
 					.end(JSON.stringify(body));
 			if (request.url === "/token") {
 				let body = "";
-				for await (const chunk of request) body += chunk;
+				for await (const chunk of request) {
+					body += chunk;
+				}
 				refreshTokens.push(new URLSearchParams(body).get("refresh_token") ?? "");
 				await tokenGate;
 				const answer = tokenBody() as { error?: string };
@@ -103,7 +109,9 @@ const until = (check: () => boolean) =>
 
 /** Fails with what `process_` printed unless it is still running after `ms`, as one waiting for a lock is. */
 async function expectWaiting(process_: ChildProcess, printed: Promise<string>, ms: number) {
-	await new Promise((resolve) => setTimeout(resolve, ms));
+	await new Promise((resolve) => {
+		setTimeout(resolve, ms);
+	});
 	if (process_.exitCode !== null || process_.signalCode !== null) {
 		expect(await printed).toBe("(still waiting for the lock)");
 	}
@@ -130,7 +138,7 @@ async function loggedIn(issuer: string, expiresAt?: number) {
 	return { root, source };
 }
 
-function child(runtime: string, args: string[], root: string): ChildProcess {
+function child(runtime: string, args: Array<string>, root: string): ChildProcess {
 	const process_ = spawn(runtime, [script, ...args], {
 		env: { ...process.env, XDG_STATE_HOME: root, LOCALAPPDATA: root },
 		stdio: ["ignore", "pipe", "pipe"],
@@ -153,7 +161,9 @@ async function output(process_: ChildProcess): Promise<string> {
 	let errors = "";
 	process_.stdout!.on("data", (chunk: Buffer) => (text += chunk));
 	process_.stderr!.on("data", (chunk: Buffer) => (errors += chunk));
-	if (process_.exitCode === null && process_.signalCode === null) await once(process_, "exit");
+	if (process_.exitCode === null && process_.signalCode === null) {
+		await once(process_, "exit");
+	}
 	return text.trim() || errors.trim();
 }
 
@@ -178,7 +188,7 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		await until(() => as.posts() === 1);
 		const b = child(runtime, ["refresh", as.issuer], root);
 		const outputB = output(b);
-		await expectWaiting(b, outputB, 1_000);
+		await expectWaiting(b, outputB, 1000);
 		release();
 		expect(await Promise.all([outputA, outputB])).toEqual(["AT2", "AT2"]);
 		expect(as.posts()).toBe(1);
@@ -193,7 +203,7 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		await until(() => as.posts() === 1);
 		const b = child(runtime, ["refresh", as.issuer], root);
 		const outputB = output(b);
-		await expectWaiting(b, outputB, 1_000);
+		await expectWaiting(b, outputB, 1000);
 		release();
 		// A cleared its mark on proof of no rotation, so B's turn is "the next call", which retries.
 		expect(await Promise.all([outputA, outputB])).toEqual(["login-required", "login-required"]);
@@ -225,7 +235,7 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		const outputA = output(a);
 		await until(() => as.posts() === 1);
 		releaseApi();
-		await expectWaiting(b, outputB, 1_000);
+		await expectWaiting(b, outputB, 1000);
 		expect(as.apiSeen).toEqual(["Bearer AT1"]);
 		releaseTokens();
 		expect(await Promise.all([outputA, outputB])).toEqual(["AT2", "200"]);
@@ -237,7 +247,9 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		const as = await authorizationServer(0);
 		const { root, source } = await loggedIn(as.issuer);
 		const holder = child(runtime, ["hold", as.issuer], root);
-		await new Promise<void>((resolve) => holder.stdout!.once("data", () => resolve()));
+		await new Promise<void>((resolve) => {
+			holder.stdout!.once("data", () => resolve());
+		});
 		holder.kill("SIGKILL");
 		await once(holder, "exit");
 		await expect(source.get()).resolves.toMatchObject({ value: "AT2" });
@@ -291,7 +303,9 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		const file = credentialsFile();
 		const before = readFileSync(file, "utf8");
 		const killed = child(runtime, ["login-hang", as.issuer, "acme", "a", keyring], root);
-		await new Promise<void>((resolve) => killed.stdout!.once("data", () => resolve()));
+		await new Promise<void>((resolve) => {
+			killed.stdout!.once("data", () => resolve());
+		});
 		killed.kill("SIGKILL");
 		await once(killed, "exit");
 		expect(readFileSync(file, "utf8")).toBe(before);
@@ -329,7 +343,7 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		await until(() => existsSync(`${keyring}.late`));
 		killed.kill("SIGKILL");
 		await once(killed, "exit");
-		const run = async (args: string[]) =>
+		const run = async (args: Array<string>) =>
 			output(child(runtime, [args[0]!, as.issuer, "acme", "b", keyring, ...args.slice(1)], root));
 		// The next process takes over the dead creator's lock and creates its own key.
 		expect(await run(["login"])).toBe("ok");

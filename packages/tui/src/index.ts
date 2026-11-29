@@ -1,9 +1,5 @@
-import {
-	createCliRenderer,
-	type CliRenderer,
-	type CliRendererConfig,
-	type KeyEvent,
-} from "@opentui/core";
+import { createCliRenderer } from "@opentui/core";
+import type { CliRenderer, CliRendererConfig, KeyEvent } from "@opentui/core";
 
 export type { CliRenderer, CliRendererConfig };
 
@@ -35,8 +31,12 @@ export type TuiMount = (renderer: CliRenderer) => void | Promise<void>;
 // instead of aborting. OpenTUI declined to report why a renderer was destroyed:
 // https://github.com/anomalyco/opentui/issues/1693
 function isCtrlC(event: KeyEvent): boolean {
-	if (!event.ctrl || event.shift || event.meta || event.super) return false;
-	if (event.name === "c") return true;
+	if (!event.ctrl || event.shift || event.meta || event.super) {
+		return false;
+	}
+	if (event.name === "c") {
+		return true;
+	}
 	return /^\P{ASCII}$/u.test(event.name) && (event.baseCode === 99 || event.baseCode === 67);
 }
 
@@ -79,19 +79,28 @@ export async function runTui(mount: TuiMount, options: RunTuiConfig = {}): Promi
 	);
 
 	const onKeypress = (event: KeyEvent) => {
-		if (isCtrlC(event)) aborted = true;
+		if (isCtrlC(event)) {
+			aborted = true;
+		}
 	};
-	if (exitOnCtrlC) renderer.keyInput.on("keypress", onKeypress);
+	if (exitOnCtrlC) {
+		renderer.keyInput.on("keypress", onKeypress);
+	}
 
 	let cancelled: { reason: unknown } | undefined;
 	const onAbort = () => {
-		if (renderer.isDestroyed) return;
+		if (renderer.isDestroyed) {
+			return;
+		}
 		cancelled = { reason: signal?.reason };
 		renderer.destroy();
 	};
 	// The signal may have aborted while the renderer was being created.
-	if (signal?.aborted) onAbort();
-	else signal?.addEventListener("abort", onAbort, { once: true });
+	if (signal?.aborted) {
+		onAbort();
+	} else {
+		signal?.addEventListener("abort", onAbort, { once: true });
+	}
 
 	// The app may destroy the renderer while `mount` is still pending (e.g. mount awaits the
 	// app's lifetime), so settle on destroy rather than on mount completion.
@@ -103,7 +112,9 @@ export async function runTui(mount: TuiMount, options: RunTuiConfig = {}): Promi
 				await mount(renderer);
 			} catch (error) {
 				mountFailure = { error };
-				if (!renderer.isDestroyed) renderer.destroy();
+				if (!renderer.isDestroyed) {
+					renderer.destroy();
+				}
 			}
 		})();
 	}
@@ -116,8 +127,16 @@ export async function runTui(mount: TuiMount, options: RunTuiConfig = {}): Promi
 	}
 	// destroy() restores the terminal asynchronously; settle once callers can write to it again.
 	const closeFailure = await closed;
-	if (mountFailure) throw mountFailure.error;
-	if (closeFailure) throw closeFailure.error;
-	if (cancelled) throw cancelled.reason;
-	if (aborted) throw Object.assign(new Error("TUI cancelled"), { name: "AbortError" });
+	if (mountFailure) {
+		throw mountFailure.error;
+	}
+	if (closeFailure) {
+		throw closeFailure.error;
+	}
+	if (cancelled) {
+		throw cancelled.reason;
+	}
+	if (aborted) {
+		throw Object.assign(new Error("TUI cancelled"), { name: "AbortError" });
+	}
 }

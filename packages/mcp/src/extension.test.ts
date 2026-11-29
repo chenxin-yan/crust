@@ -16,9 +16,9 @@ const app = new Crust("demo", { version: "2.0.0" })
 	.add(defineCommand("wipe", { mcp: false }, (c) => c.action(() => "gone")))
 	.extend(mcp());
 
-async function capture(argv: string[]) {
-	const stdout: string[] = [];
-	const stderr: string[] = [];
+async function capture(argv: Array<string>) {
+	const stdout: Array<string> = [];
+	const stderr: Array<string> = [];
 	const exitCode = await app.execute({
 		argv,
 		io: {
@@ -69,8 +69,8 @@ describe("mcp", () => {
 			args: ["--env-file=/proj/.env", "/proj/cli.ts", "mcp"],
 		};
 		const custom = new Crust("custom").extend(mcp({ launch }));
-		const stdout: string[] = [];
-		const stderr: string[] = [];
+		const stdout: Array<string> = [];
+		const stderr: Array<string> = [];
 		expect(
 			await custom.execute({
 				argv: ["mcp", "config"],

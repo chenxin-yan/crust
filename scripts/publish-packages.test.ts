@@ -81,7 +81,7 @@ afterEach(async () => {
 	rmSync(root, { recursive: true, force: true });
 });
 
-function run(env: Record<string, string> = {}, flags: string[] = []) {
+function run(env: Record<string, string> = {}, flags: Array<string> = []) {
 	return runBoundedProcess("bun", [script, "--publish-dir", artifacts, ...flags], {
 		cwd: root,
 		env: {
@@ -91,11 +91,11 @@ function run(env: Record<string, string> = {}, flags: string[] = []) {
 			CALLS: join(root, "calls.jsonl"),
 			...env,
 		},
-		timeout: 4_000,
+		timeout: 4000,
 	});
 }
 
-function calls(): string[][] {
+function calls(): Array<Array<string>> {
 	return readFileSync(join(root, "calls.jsonl"), "utf8")
 		.trim()
 		.split("\n")
@@ -227,13 +227,13 @@ describe("repository release pack", () => {
 		// pnpm pack resolves workspace: ranges from the installed workspace.
 		const install = await runBoundedProcess("pnpm", ["install"], {
 			cwd: workspace,
-			timeout: 4_000,
+			timeout: 4000,
 		});
 		expect(install.exitCode, install.stderr).toBe(0);
 		const result = await runBoundedProcess(
 			"bun",
 			[join(workspace, "scripts", "publish-packages.mjs"), "--pack-dir", pack],
-			{ cwd: workspace, timeout: 4_000 },
+			{ cwd: workspace, timeout: 4000 },
 		);
 		expect(result.exitCode, result.stderr).toBe(0);
 		expect(JSON.parse(readFileSync(join(pack, "packages.json"), "utf8"))).toEqual([
@@ -243,7 +243,7 @@ describe("repository release pack", () => {
 		const extracted = join(root, "extracted");
 		mkdirSync(extracted);
 		const untar = await runBoundedProcess("tar", ["-xzf", join(pack, "1.tgz"), "-C", extracted], {
-			timeout: 4_000,
+			timeout: 4000,
 		});
 		expect(untar.exitCode).toBe(0);
 		expect(readFileSync(join(extracted, "package", "LICENSE"), "utf8")).toBe("fixture license");

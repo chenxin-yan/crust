@@ -75,7 +75,7 @@ describe("discover", () => {
 		try {
 			const issuer = `https://127.0.0.1:${(tls.address() as AddressInfo).port}`;
 			const config = defineServers({ servers: [{ issuer, clientId: "cli" }] });
-			const error = await discover(config, issuer).catch((caught: unknown) => caught);
+			const error = await discover(config, issuer).catch((error_: unknown) => error_);
 			// The TLS handshake fails, so no request reaches the server.
 			expect(error).toBeInstanceOf(NetworkError);
 			expect(served).toBe(0);
@@ -106,7 +106,7 @@ describe("discover", () => {
 	])("rejects metadata whose issuer has %s", async (_name, mutate) => {
 		const issuer = uniqueIssuer();
 		const error = await discoverWith({ issuer: mutate(issuer) }, issuer).catch(
-			(caught: unknown) => caught,
+			(error_: unknown) => error_,
 		);
 		expect(error).toBeInstanceOf(IssuerMismatchError);
 		expect((error as IssuerMismatchError).reason).toBe("mismatch");
@@ -152,7 +152,7 @@ describe("discover", () => {
 		const fake = fakeFetch({ [wellKnown(issuer)]: () => new Promise<Response>(() => {}) });
 		const config = defineServers({ servers: [{ issuer, clientId: "cli" }] });
 		const pending = discover(config, issuer, { fetch: fake.fetch }).catch(
-			(caught: unknown) => caught,
+			(error: unknown) => error,
 		);
 		await vi.advanceTimersByTimeAsync(30_000);
 		expect(await pending).toBeInstanceOf(TimeoutError);
@@ -262,7 +262,7 @@ describe("discover", () => {
 		});
 		const config = defineServers({ servers: [{ issuer, clientId: "cli" }] });
 		const error = await discover(config, issuer, { fetch: fake.fetch }).catch(
-			(caught: unknown) => caught,
+			(error_: unknown) => error_,
 		);
 		expect(error).toBeInstanceOf(HttpError);
 		expect((error as HttpError).status).toBe(307);

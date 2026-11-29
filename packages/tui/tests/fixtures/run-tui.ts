@@ -3,7 +3,8 @@
 // while the test runner lives on Node.
 import { PassThrough, Writable } from "node:stream";
 
-import { type CliRenderer, type CliRendererConfig, KeyEvent, type ParsedKey } from "@opentui/core";
+import { KeyEvent } from '@opentui/core';
+import type { CliRenderer, CliRendererConfig, ParsedKey } from '@opentui/core';
 
 import { runTui } from "../../src/index.ts";
 
@@ -134,7 +135,7 @@ const scenarios = {
 		return {
 			outcome: await settle(
 				runTui(() => {
-					stdin.write("\x03");
+					stdin.write("\u0003");
 				}, config),
 			),
 		};
@@ -222,7 +223,7 @@ const scenarios = {
 		const outcome = await settle(
 			runTui((created) => {
 				renderer = created;
-				stdin.write("\x03");
+				stdin.write("\u0003");
 				setTimeout(() => {
 					manualTeardownReached = true;
 					created.destroy();

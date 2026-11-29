@@ -1,8 +1,10 @@
 import { CrustError } from "../errors.ts";
 import { matchFlagToken } from "../parsing/parser.ts";
 import { isListed } from "../sections.ts";
-import { childMetaOf, type CommandNode } from "./node.ts";
-import { createSnapshotProjector, type CommandSnapshot } from "./snapshot.ts";
+import { childMetaOf } from "./node.ts";
+import type { CommandNode } from "./node.ts";
+import { createSnapshotProjector } from "./snapshot.ts";
+import type { CommandSnapshot } from "./snapshot.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // CommandRoute — Output of resolveCommand
@@ -18,16 +20,16 @@ export interface CommandRoute {
 	/** The routed command (may be a subcommand of the original) */
 	command: CommandNode;
 	/** The argv after subcommand names have been consumed */
-	argv: string[];
+	argv: Array<string>;
 	/** The command path for help text (e.g. ["crust", "generate", "command"]) */
-	commandPath: string[];
+	commandPath: Array<string>;
 }
 
 /** Build the COMMAND_NOT_FOUND error for an unknown child of `parent`. */
 export function commandNotFound(
 	parent: CommandNode,
 	candidate: string,
-	commandPath: readonly string[],
+	commandPath: ReadonlyArray<string>,
 ): CrustError<"COMMAND_NOT_FOUND"> {
 	// Lazy: listing siblings reads only their static metadata, so an unrelated
 	// broken recipe cannot replace this error.
@@ -46,7 +48,7 @@ export function missingCommand(group: CommandNode): CrustError<"VALIDATION"> {
 }
 
 /** The command path of each routed command's snapshot, recorded when an invocation reads it. */
-export const snapshotPaths: WeakMap<CommandSnapshot, readonly string[]> = new WeakMap();
+export const snapshotPaths: WeakMap<CommandSnapshot, ReadonlyArray<string>> = new WeakMap();
 
 /**
  * The `COMMAND_NOT_FOUND` error Core raises for an unknown subcommand `name` of `command`, so
@@ -73,7 +75,7 @@ export function unknownCommand(
 function commandNotFoundIn(
 	parentCommand: CommandSnapshot,
 	candidate: string,
-	commandPath: readonly string[],
+	commandPath: ReadonlyArray<string>,
 ): CrustError<"COMMAND_NOT_FOUND"> {
 	return new CrustError("COMMAND_NOT_FOUND", `Unknown command "${candidate}".`, {
 		input: candidate,
@@ -131,12 +133,14 @@ function findChild(
 function subcommandKnowing(
 	node: CommandNode,
 	token: string,
-	rest: readonly string[],
-): string[] | undefined {
-	const path: string[] = [];
+	rest: ReadonlyArray<string>,
+): Array<string> | undefined {
+	const path: Array<string> = [];
 	let isValue = false;
 	for (const word of rest) {
-		if (word === "--") return undefined;
+		if (word === "--") {
+			return undefined;
+		}
 		if (isValue) {
 			isValue = false;
 			continue;
@@ -152,7 +156,9 @@ function subcommandKnowing(
 		}
 		if (!child) {
 			// Routing would hand this word to the action's arguments, so no later subcommand runs.
-			if (!word.startsWith("-") && node.run && node.args.length > 0) return undefined;
+			if (!word.startsWith("-") && node.run && node.args.length > 0) {
+				return undefined;
+			}
 			// A known flag's value is not a subcommand name: routing sets both aside.
 			const flag = matchFlagToken(node.flagSpellings, word);
 			isValue = flag !== undefined && !(flag instanceof CrustError) && flag.pending !== undefined;
@@ -214,16 +220,16 @@ function subcommandKnowing(
  */
 export function resolveCommand(
 	command: CommandNode,
-	argv: readonly string[],
+	argv: ReadonlyArray<string>,
 	hint = false,
 ): CommandRoute {
 	const path = [command.meta.name];
 
 	let current: CommandNode = command;
-	let routedArgv: readonly string[] = argv;
+	let routedArgv: ReadonlyArray<string> = argv;
 	// Known flags (and their values) encountered before a subcommand name,
 	// re-prepended for the resolved command's parser in token order.
-	const skippedFlagTokens: string[] = [];
+	const skippedFlagTokens: Array<string> = [];
 
 	while (routedArgv.length > 0) {
 		const subCommands = current.subCommands;
@@ -234,12 +240,16 @@ export function resolveCommand(
 
 		const candidate = routedArgv[0];
 
-		if (!candidate) break;
+		if (!candidate) {
+			break;
+		}
 
 		// `-` and `--` are not flags: the parser reads them.
 		if (candidate.startsWith("-")) {
 			const match = matchFlagToken(current.flagSpellings, candidate);
-			if (match === undefined) break;
+			if (match === undefined) {
+				break;
+			}
 			if (match instanceof CrustError) {
 				if (hint && match.is("PARSE") && match.details?.reason === "unknown-flag") {
 					const later = subcommandKnowing(current, candidate, routedArgv.slice(1));
@@ -274,7 +284,9 @@ export function resolveCommand(
 		}
 
 		// A command's action is its default: a word its arguments can take is theirs.
-		if (current.run && current.args.length > 0) break;
+		if (current.run && current.args.length > 0) {
+			break;
+		}
 
 		throw commandNotFound(current, candidate, path);
 	}

@@ -24,16 +24,18 @@ import type { CompletionCommand } from "../spec.ts";
 
 /** Build the space-joined spelling list for a command (canonical + aliases). */
 function spellingsOf(node: CompletionCommand): string {
-	const all: string[] = [node.name, ...(node.aliases ?? [])];
+	const all: Array<string> = [node.name, ...(node.aliases ?? [])];
 	return all.join(" ");
 }
 
 /** Build the space-joined "block" list — direct children of `node`. */
 function childSpellings(node: CompletionCommand): string {
-	const out: string[] = [];
+	const out: Array<string> = [];
 	for (const sub of node.subCommands) {
 		out.push(sub.name);
-		if (sub.aliases !== undefined) out.push(...sub.aliases);
+		if (sub.aliases !== undefined) {
+			out.push(...sub.aliases);
+		}
 	}
 	return out.join(" ");
 }
@@ -57,7 +59,7 @@ interface RuleParts {
  * caller bypasses validation.
  */
 function renderRule(binName: string, parts: RuleParts): string {
-	const segments: string[] = [`complete -c ${fishSingleQuote(binName)}`];
+	const segments: Array<string> = [`complete -c ${fishSingleQuote(binName)}`];
 	if (parts.condition !== undefined) {
 		// The condition is fish code (one or more `; and` clauses); it is
 		// constructed in this file and only references our own helper plus
@@ -65,9 +67,13 @@ function renderRule(binName: string, parts: RuleParts): string {
 		// passes it as a single `-n` argument.
 		segments.push(`-n ${fishSingleQuote(parts.condition)}`);
 	}
-	if (parts.exclusive) segments.push("-x");
-	else if (parts.requireParameter) segments.push("-r");
-	else if (parts.noFiles) segments.push("-f");
+	if (parts.exclusive) {
+		segments.push("-x");
+	} else if (parts.requireParameter) {
+		segments.push("-r");
+	} else if (parts.noFiles) {
+		segments.push("-f");
+	}
 	if (parts.short !== undefined) {
 		segments.push(`-s ${fishSingleQuote(parts.short)}`);
 	}
@@ -113,16 +119,15 @@ function completeCall(binName: string, address: string, word: string): string {
  */
 function posPredicate(
 	ident: string,
-	path: readonly CompletionCommand[],
+	path: ReadonlyArray<CompletionCommand>,
 	leaf: CompletionCommand,
 	posSpec: string,
 ): string {
-	const args: string[] = [];
+	const args: Array<string> = [];
 	for (const node of path) {
 		args.push(fishSingleQuote(spellingsOf(node)));
 	}
-	args.push(fishSingleQuote(posSpec));
-	args.push(fishSingleQuote(childSpellings(leaf)));
+	args.push(fishSingleQuote(posSpec), fishSingleQuote(childSpellings(leaf)));
 	return `__${ident}_path_at_arg ${args.join(" ")}`;
 }
 
@@ -138,9 +143,9 @@ function posPredicate(
 function emitRules(
 	binName: string,
 	ident: string,
-	path: readonly CompletionCommand[],
+	path: ReadonlyArray<CompletionCommand>,
 	current: CompletionCommand,
-	out: string[],
+	out: Array<string>,
 ): void {
 	const condition = posPredicate(ident, path, current, "*0");
 	// Core routes nothing after `--`.
@@ -156,7 +161,7 @@ function emitRules(
 	// `arguments` pre-tokenisation path.
 	for (const sub of current.subCommands) {
 		const desc = sub.description ?? "";
-		const spellings: string[] = [sub.name, ...(sub.aliases ?? [])];
+		const spellings: Array<string> = [sub.name, ...(sub.aliases ?? [])];
 		for (const spelling of spellings) {
 			out.push(
 				renderRule(binName, {
@@ -174,7 +179,7 @@ function emitRules(
 	 * on {@link renderRule}'s `arguments` handling for why we don't
 	 * pack them into one space-joined list.
 	 */
-	const emitChoiceFlag = (rule: RuleParts, choices: readonly string[]): void => {
+	const emitChoiceFlag = (rule: RuleParts, choices: ReadonlyArray<string>): void => {
 		for (const choice of choices) {
 			out.push(
 				renderRule(binName, {
@@ -320,16 +325,20 @@ function emitRules(
  *   of known booleans ending in a value short (`-qs`). `--name=value`,
  *   `-svalue` and bundles with an unknown character consume nothing.
  */
-function emitFlagScopeHelpers(ident: string, spec: CompletionCommand): string[] {
-	const lines: string[] = [`function __${ident}_flags`];
+function emitFlagScopeHelpers(ident: string, spec: CompletionCommand): Array<string> {
+	const lines: Array<string> = [`function __${ident}_flags`];
 	let branch = "if";
-	const emitBranch = (key: readonly string[], spellings: readonly string[]): void => {
-		if (spellings.length === 0) return;
-		lines.push(`\t${branch} test "$argv" = ${fishSingleQuote(key.join(" "))}`);
-		lines.push(`\t\tprintf '%s\\n' ${spellings.map(fishSingleQuote).join(" ")}`);
+	const emitBranch = (key: ReadonlyArray<string>, spellings: ReadonlyArray<string>): void => {
+		if (spellings.length === 0) {
+			return;
+		}
+		lines.push(
+			`\t${branch} test "$argv" = ${fishSingleQuote(key.join(" "))}`,
+			`\t\tprintf '%s\\n' ${spellings.map(fishSingleQuote).join(" ")}`,
+		);
 		branch = "else if";
 	};
-	const visit = (node: CompletionCommand, route: readonly string[]): void => {
+	const visit = (node: CompletionCommand, route: ReadonlyArray<string>): void => {
 		emitBranch(
 			["value", ...route],
 			node.flags.flatMap((flag) => (flag.takesValue ? flag.spellings : [])),
@@ -342,31 +351,37 @@ function emitFlagScopeHelpers(ident: string, spec: CompletionCommand): string[] 
 				flag.takesValue ? [] : flag.spellings.filter((spelling) => !spelling.startsWith("--")),
 			),
 		);
-		for (const sub of node.subCommands) visit(sub, [...route, sub.name]);
+		for (const sub of node.subCommands) {
+			visit(sub, [...route, sub.name]);
+		}
 	};
 	visit(spec, []);
-	if (branch !== "if") lines.push("\tend");
-	lines.push("end");
-	lines.push("");
-	lines.push(`function __${ident}_takes_value`);
-	lines.push("\tset -l t $argv[1]");
-	lines.push("\tset -e argv[1]");
-	lines.push(`\tset -l value_flags (__${ident}_flags value $argv)`);
-	lines.push("\tcontains -- $t $value_flags; and return 0");
-	lines.push("\tstring match -q -- '--*' $t; and return 1");
-	lines.push(`\tset -l bool_shorts (__${ident}_flags bool $argv)`);
-	lines.push("\tset -l chars (string split '' -- (string sub --start 2 -- $t))");
-	lines.push("\tset -l k 0");
-	lines.push("\tfor c in $chars");
-	lines.push("\t\tset k (math $k + 1)");
-	lines.push("\t\tif contains -- -$c $value_flags");
-	lines.push("\t\t\ttest $k -eq (count $chars)");
-	lines.push("\t\t\treturn");
-	lines.push("\t\tend");
-	lines.push("\t\tcontains -- -$c $bool_shorts; or return 1");
-	lines.push("\tend");
-	lines.push("\treturn 1");
-	lines.push("end");
+	if (branch !== "if") {
+		lines.push("\tend");
+	}
+	lines.push(
+		"end",
+		"",
+		`function __${ident}_takes_value`,
+		"\tset -l t $argv[1]",
+		"\tset -e argv[1]",
+		`\tset -l value_flags (__${ident}_flags value $argv)`,
+		"\tcontains -- $t $value_flags; and return 0",
+		"\tstring match -q -- '--*' $t; and return 1",
+		`\tset -l bool_shorts (__${ident}_flags bool $argv)`,
+		"\tset -l chars (string split '' -- (string sub --start 2 -- $t))",
+		"\tset -l k 0",
+		"\tfor c in $chars",
+		"\t\tset k (math $k + 1)",
+		"\t\tif contains -- -$c $value_flags",
+		"\t\t\ttest $k -eq (count $chars)",
+		"\t\t\treturn",
+		"\t\tend",
+		"\t\tcontains -- -$c $bool_shorts; or return 1",
+		"\tend",
+		"\treturn 1",
+		"end",
+	);
 	return lines;
 }
 
@@ -382,98 +397,100 @@ function emitFlagScopeHelpers(ident: string, spec: CompletionCommand): string[] 
  * tokens after it, and a `=` prefix (a `"passthrough"` argument's command)
  * counts every token from the first positional on, flags and `--` included.
  */
-function emitPosHelper(ident: string): string[] {
+function emitPosHelper(ident: string): Array<string> {
 	const fn = `__${ident}_path_at_arg`;
-	const lines: string[] = [];
-	lines.push(`function ${fn}`);
-	lines.push("\tset -l total_argv (count $argv)");
-	lines.push('\tset -l block (string split " " -- $argv[$total_argv])');
-	lines.push("\tset -l pos_spec $argv[(math $total_argv - 1)]");
-	lines.push("\tset -l n (math $total_argv - 2)");
-	lines.push("\tset -l mode");
-	lines.push("\tif string match -qr -- '^[<>=]' $pos_spec");
-	lines.push("\t\tset mode (string sub --length 1 -- $pos_spec)");
-	lines.push("\t\tset pos_spec (string sub --start 2 -- $pos_spec)");
-	lines.push("\tend");
-	lines.push("\tset -l variadic 0");
-	lines.push("\tset -l target $pos_spec");
-	lines.push("\tif string match -q -- '\\**' $pos_spec");
-	lines.push("\t\tset variadic 1");
-	lines.push("\t\tset target (string sub --start 2 -- $pos_spec)");
-	lines.push("\tend");
-	lines.push("\tset -l tokens (commandline -opc)");
-	lines.push("\tset -l total (count $tokens)");
-	lines.push("\tset -l j 2");
-	lines.push("\tset -l consumed 0");
-	lines.push("\tset -l after 0");
-	lines.push("\tset -l end_of_options 0");
-	// Canonical names of the path consumed so far select the flag scope,
-	// mirroring Core routing, which consumes known flags per depth.
-	// `forwarded` holds value-consuming flag tokens seen before the next
-	// path element; Core descends only when that child consumes them too.
-	lines.push("\tset -l route");
-	lines.push("\tset -l forwarded");
-	lines.push("\twhile test $j -le $total");
-	lines.push("\t\tset -l t $tokens[$j]");
-	lines.push('\t\tif test "$mode" = "="; and test $consumed -gt $n');
-	lines.push("\t\t\tset consumed (math $consumed + 1)");
-	lines.push("\t\t\tset j (math $j + 1)");
-	lines.push("\t\t\tcontinue");
-	lines.push("\t\tend");
-	// After `--` nothing routes: a path still incomplete never matches.
-	lines.push("\t\tif test $end_of_options -eq 1");
-	lines.push("\t\t\ttest $consumed -lt $n; and return 1");
-	lines.push("\t\t\tset after (math $after + 1)");
-	lines.push("\t\t\tset j (math $j + 1)");
-	lines.push("\t\t\tcontinue");
-	lines.push("\t\tend");
-	lines.push('\t\tif test "$t" = "--"');
-	lines.push("\t\t\tset end_of_options 1");
-	lines.push("\t\t\tset j (math $j + 1)");
-	lines.push("\t\t\tcontinue");
-	lines.push("\t\tend");
-	// A lone `-` (stdin) is a positional.
-	lines.push("\t\tif string match -qr -- '^-.' $t");
-	lines.push("\t\t\tset -l skip 1");
-	lines.push(`\t\t\tif __${ident}_takes_value $t $route`);
-	lines.push("\t\t\t\tset skip 2");
-	lines.push("\t\t\t\tset -a forwarded $t");
-	lines.push("\t\t\tend");
-	lines.push("\t\t\tset j (math $j + $skip)");
-	lines.push("\t\t\tcontinue");
-	lines.push("\t\tend");
-	lines.push("\t\tif test $consumed -lt $n");
-	lines.push('\t\t\tset -l alts (string split " " -- $argv[(math $consumed + 1)])');
-	lines.push("\t\t\tif not contains -- $t $alts");
-	lines.push("\t\t\t\treturn 1");
-	lines.push("\t\t\tend");
-	lines.push("\t\t\tset consumed (math $consumed + 1)");
-	lines.push("\t\t\tset -a route $alts[1]");
-	lines.push("\t\t\tfor f in $forwarded");
-	lines.push(`\t\t\t\t__${ident}_takes_value $f $route; or return 1`);
-	lines.push("\t\t\tend");
-	lines.push("\t\telse");
-	lines.push("\t\t\tif contains -- $t $block");
-	lines.push("\t\t\t\treturn 1");
-	lines.push("\t\t\tend");
-	lines.push("\t\t\tset consumed (math $consumed + 1)");
-	lines.push("\t\tend");
-	lines.push("\t\tset j (math $j + 1)");
-	lines.push("\tend");
-	lines.push("\ttest $consumed -lt $n; and return 1");
-	lines.push("\tset -l beyond (math $consumed - $n + $after)");
-	lines.push('\tif test "$mode" = "<"');
-	lines.push("\t\ttest $end_of_options -eq 1; and return 1");
-	lines.push('\telse if test "$mode" = ">"');
-	lines.push("\t\ttest $end_of_options -eq 0; and return 1");
-	lines.push("\t\tset beyond $after");
-	lines.push("\tend");
-	lines.push("\tif test $variadic -eq 1");
-	lines.push("\t\ttest $beyond -ge $target");
-	lines.push("\telse");
-	lines.push("\t\ttest $beyond -eq $target");
-	lines.push("\tend");
-	lines.push("end");
+	const lines: Array<string> = [];
+	lines.push(
+		`function ${fn}`,
+		"\tset -l total_argv (count $argv)",
+		'\tset -l block (string split " " -- $argv[$total_argv])',
+		"\tset -l pos_spec $argv[(math $total_argv - 1)]",
+		"\tset -l n (math $total_argv - 2)",
+		"\tset -l mode",
+		"\tif string match -qr -- '^[<>=]' $pos_spec",
+		"\t\tset mode (string sub --length 1 -- $pos_spec)",
+		"\t\tset pos_spec (string sub --start 2 -- $pos_spec)",
+		"\tend",
+		"\tset -l variadic 0",
+		"\tset -l target $pos_spec",
+		"\tif string match -q -- '\\**' $pos_spec",
+		"\t\tset variadic 1",
+		"\t\tset target (string sub --start 2 -- $pos_spec)",
+		"\tend",
+		"\tset -l tokens (commandline -opc)",
+		"\tset -l total (count $tokens)",
+		"\tset -l j 2",
+		"\tset -l consumed 0",
+		"\tset -l after 0",
+		"\tset -l end_of_options 0",
+		// Canonical names of the path consumed so far select the flag scope,
+		// mirroring Core routing, which consumes known flags per depth.
+		// `forwarded` holds value-consuming flag tokens seen before the next
+		// path element; Core descends only when that child consumes them too.
+		"\tset -l route",
+		"\tset -l forwarded",
+		"\twhile test $j -le $total",
+		"\t\tset -l t $tokens[$j]",
+		'\t\tif test "$mode" = "="; and test $consumed -gt $n',
+		"\t\t\tset consumed (math $consumed + 1)",
+		"\t\t\tset j (math $j + 1)",
+		"\t\t\tcontinue",
+		"\t\tend",
+		// After `--` nothing routes: a path still incomplete never matches.
+		"\t\tif test $end_of_options -eq 1",
+		"\t\t\ttest $consumed -lt $n; and return 1",
+		"\t\t\tset after (math $after + 1)",
+		"\t\t\tset j (math $j + 1)",
+		"\t\t\tcontinue",
+		"\t\tend",
+		'\t\tif test "$t" = "--"',
+		"\t\t\tset end_of_options 1",
+		"\t\t\tset j (math $j + 1)",
+		"\t\t\tcontinue",
+		"\t\tend",
+		// A lone `-` (stdin) is a positional.
+		"\t\tif string match -qr -- '^-.' $t",
+		"\t\t\tset -l skip 1",
+		`\t\t\tif __${ident}_takes_value $t $route`,
+		"\t\t\t\tset skip 2",
+		"\t\t\t\tset -a forwarded $t",
+		"\t\t\tend",
+		"\t\t\tset j (math $j + $skip)",
+		"\t\t\tcontinue",
+		"\t\tend",
+		"\t\tif test $consumed -lt $n",
+		'\t\t\tset -l alts (string split " " -- $argv[(math $consumed + 1)])',
+		"\t\t\tif not contains -- $t $alts",
+		"\t\t\t\treturn 1",
+		"\t\t\tend",
+		"\t\t\tset consumed (math $consumed + 1)",
+		"\t\t\tset -a route $alts[1]",
+		"\t\t\tfor f in $forwarded",
+		`\t\t\t\t__${ident}_takes_value $f $route; or return 1`,
+		"\t\t\tend",
+		"\t\telse",
+		"\t\t\tif contains -- $t $block",
+		"\t\t\t\treturn 1",
+		"\t\t\tend",
+		"\t\t\tset consumed (math $consumed + 1)",
+		"\t\tend",
+		"\t\tset j (math $j + 1)",
+		"\tend",
+		"\ttest $consumed -lt $n; and return 1",
+		"\tset -l beyond (math $consumed - $n + $after)",
+		'\tif test "$mode" = "<"',
+		"\t\ttest $end_of_options -eq 1; and return 1",
+		'\telse if test "$mode" = ">"',
+		"\t\ttest $end_of_options -eq 0; and return 1",
+		"\t\tset beyond $after",
+		"\tend",
+		"\tif test $variadic -eq 1",
+		"\t\ttest $beyond -ge $target",
+		"\telse",
+		"\t\ttest $beyond -eq $target",
+		"\tend",
+		"end",
+	);
 	return lines;
 }
 
@@ -497,25 +514,25 @@ export function renderFish(
 	command = "completion",
 ): string {
 	const ident = toShellIdent(binName);
-	const lines: string[] = [];
+	const lines: Array<string> = [];
 
 	lines.push(
 		`# completion script for ${binName} v${version} — regenerate with: ${binName} ${command} fish`,
+		"",
+
+		// Emit the path-resolution helpers before any rules reference them.
+		...emitFlagScopeHelpers(ident, spec),
+		...emitPosHelper(ident),
+		"",
+
+		// Disable file completion globally for the command. Path flags and
+		// positionals opt back in with `(__fish_complete_path)` candidates;
+		// enum flags use `-x` to stay file-less.
+		`complete -c ${fishSingleQuote(binName)} -f`,
+		"",
 	);
-	lines.push("");
 
-	// Emit the path-resolution helpers before any rules reference them.
-	lines.push(...emitFlagScopeHelpers(ident, spec));
-	lines.push(...emitPosHelper(ident));
-	lines.push("");
-
-	// Disable file completion globally for the command. Path flags and
-	// positionals opt back in with `(__fish_complete_path)` candidates;
-	// enum flags use `-x` to stay file-less.
-	lines.push(`complete -c ${fishSingleQuote(binName)} -f`);
-	lines.push("");
-
-	const rules: string[] = [];
+	const rules: Array<string> = [];
 	emitRules(binName, ident, [], spec, rules);
 	lines.push(...rules);
 

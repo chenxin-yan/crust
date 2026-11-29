@@ -97,7 +97,7 @@ describe("symlink-only skill installation", () => {
 
 		const error = await withCwd(tempRoot, () =>
 			installSkill({ sourceDir, agents: ["claude-code"], scope: "project", force: [sharedDir()] }),
-		).catch((caught: unknown) => caught);
+		).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(SkillConflictError);
 		expect((error as SkillConflictError).details).toEqual({
 			agent: "claude-code",
@@ -119,7 +119,7 @@ describe("symlink-only skill installation", () => {
 		await expect(
 			withHome(home, () => installSkill({ sourceDir, agents: ["eve"], scope: "global" })),
 		).rejects.toThrow('Agent "eve" (Eve) has no global skills directory');
-		await expect(lstat(join(home, ".agents"))).rejects.toThrow();
+		await expect(lstat(join(home, ".agents"))).rejects.toThrow("ENOENT");
 	});
 
 	it("uses absolute links at global scope", async () => {
@@ -172,10 +172,10 @@ describe("symlink-only skill installation", () => {
 		const sourceDir = await createSource();
 		await mkdir(sharedDir(), { recursive: true });
 
-		const error = await projectInstall(sourceDir).catch((caught: unknown) => caught);
+		const error = await projectInstall(sourceDir).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(SkillConflictError);
 		expect((error as SkillConflictError).details).toEqual({ outputDir: sharedDir() });
-		await expect(lstat(outputDir())).rejects.toThrow();
+		await expect(lstat(outputDir())).rejects.toThrow("ENOENT");
 	});
 
 	it("keeps an older agent link that points straight at the source", async () => {
@@ -303,8 +303,8 @@ describe("symlink-only skill installation", () => {
 		expect(statuses.get(sharedDir())).toBe("removed");
 		expect(statuses.get(outputDir())).toBe("removed");
 		expect(statuses.get(kiro)).toBe("not-found");
-		await expect(lstat(sharedDir())).rejects.toThrow();
-		await expect(lstat(outputDir())).rejects.toThrow();
+		await expect(lstat(sharedDir())).rejects.toThrow("ENOENT");
+		await expect(lstat(outputDir())).rejects.toThrow("ENOENT");
 		expect((await lstat(kiro)).isDirectory()).toBe(true);
 	});
 
@@ -364,7 +364,7 @@ describe("symlink-only skill installation", () => {
 		await withCwd(tempRoot, () =>
 			uninstallSkill({ name: "demo", agents: ["kiro-cli"], scope: "project" }),
 		);
-		await expect(lstat(kiro)).rejects.toThrow();
+		await expect(lstat(kiro)).rejects.toThrow("ENOENT");
 		expect((await lstat(sharedDir())).isSymbolicLink()).toBe(true);
 	});
 
@@ -376,7 +376,7 @@ describe("symlink-only skill installation", () => {
 			uninstallSkill({ name: "demo", agents: ["claude-code"], scope: "project" }),
 		);
 		expect(result.agents[0]).toMatchObject({ scope: "project", status: "removed" });
-		await expect(lstat(outputDir())).rejects.toThrow();
+		await expect(lstat(outputDir())).rejects.toThrow("ENOENT");
 
 		await mkdir(outputDir(), { recursive: true });
 		result = await withCwd(tempRoot, () =>

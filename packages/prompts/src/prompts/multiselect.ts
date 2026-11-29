@@ -61,11 +61,11 @@ export interface MultiselectOptions<T> {
 	/** The prompt message displayed to the user */
 	readonly message?: string | undefined;
 	/** List of choices — strings or `{ label, value, hint? }` objects */
-	readonly choices: readonly Choice<T>[];
+	readonly choices: ReadonlyArray<Choice<T>>;
 	/** Default selected values — matches choices using reference equality for object values. */
-	readonly default?: readonly T[] | undefined;
+	readonly default?: ReadonlyArray<T> | undefined;
 	/** Initial value — if provided, the prompt is skipped and this value is returned immediately */
-	readonly initial?: readonly T[] | undefined;
+	readonly initial?: ReadonlyArray<T> | undefined;
 	/**
 	 * Whether at least one item must be selected.
 	 *
@@ -98,7 +98,7 @@ const HINT_LINE = "(Space to toggle, a to toggle all, i to invert, Enter to conf
 
 interface MultiselectState<T> {
 	readonly cursor: number;
-	readonly choices: readonly NormalizedChoice<T>[];
+	readonly choices: ReadonlyArray<NormalizedChoice<T>>;
 	readonly selected: ReadonlySet<number>;
 	readonly scrollOffset: number;
 	readonly error: string | null;
@@ -113,7 +113,10 @@ function createHandleKey<T>(
 	required?: boolean,
 	min?: number,
 	max?: number,
-): (key: KeypressEvent, state: MultiselectState<T>) => MultiselectState<T> | SubmitResult<T[]> {
+): (
+	key: KeypressEvent,
+	state: MultiselectState<T>,
+) => MultiselectState<T> | SubmitResult<Array<T>> {
 	return (key, state) => {
 		const totalItems = state.choices.length;
 
@@ -132,7 +135,9 @@ function createHandleKey<T>(
 
 		// Space — toggle selection on current item
 		if (key.name === "space") {
-			if (!state.choices[state.cursor]) return state;
+			if (!state.choices[state.cursor]) {
+				return state;
+			}
 			const newSelected = new Set(state.selected);
 			if (newSelected.has(state.cursor)) {
 				newSelected.delete(state.cursor);
@@ -154,7 +159,9 @@ function createHandleKey<T>(
 			} else {
 				newSelected = new Set<number>();
 				for (let i = 0; i < totalItems; i++) {
-					if (max !== undefined && newSelected.size >= max) break;
+					if (max !== undefined && newSelected.size >= max) {
+						break;
+					}
 					newSelected.add(i);
 				}
 			}
@@ -166,7 +173,9 @@ function createHandleKey<T>(
 			const newSelected = new Set<number>();
 			for (let i = 0; i < totalItems; i++) {
 				if (!state.selected.has(i)) {
-					if (max !== undefined && newSelected.size >= max) break;
+					if (max !== undefined && newSelected.size >= max) {
+						break;
+					}
 					newSelected.add(i);
 				}
 			}
@@ -199,7 +208,7 @@ function renderMultiselect<T>(
 ): string {
 	const prefix = theme.prefix(PREFIX_SYMBOL);
 	const msg = theme.message(message ?? "Pick one or more");
-	const lines: string[] = [`${prefix} ${msg}`, theme.hint(HINT_LINE)];
+	const lines: Array<string> = [`${prefix} ${msg}`, theme.hint(HINT_LINE)];
 	lines.push(
 		...renderChoiceList(
 			state.choices,
@@ -295,29 +304,31 @@ function renderSubmitted<T>(
  * ```
  */
 // Narrowing overloads — see `select` for the pattern rationale.
-export function multiselect<const C extends readonly string[]>(
+export function multiselect<const C extends ReadonlyArray<string>>(
 	options: MultiselectOptions<string> & { readonly choices: C & NotChoiceTuple<C> },
 	io?: TerminalIO,
-): Promise<string[]>;
-export function multiselect<T, const C extends readonly Choice<T>[] = readonly Choice<T>[]>(
+): Promise<Array<string>>;
+export function multiselect<T, const C extends ReadonlyArray<Choice<T>> = ReadonlyArray<Choice<T>>>(
 	options: MultiselectOptions<T> & { readonly choices: C & NotChoiceTuple<C> },
 	io?: TerminalIO,
-): Promise<T[]>;
-export function multiselect<const C extends readonly Choice<unknown>[]>(
+): Promise<Array<T>>;
+export function multiselect<const C extends ReadonlyArray<Choice<unknown>>>(
 	options: MultiselectOptions<ChoiceValue<C>> & { readonly choices: C },
 	io?: TerminalIO,
-): Promise<ChoiceValue<C>[]>;
+): Promise<Array<ChoiceValue<C>>>;
 export async function multiselect<T>(
 	options: MultiselectOptions<T>,
 	io?: TerminalIO,
-): Promise<T[]> {
-	const setup = await setupListPrompt<T, readonly T[]>(
+): Promise<Array<T>> {
+	const setup = await setupListPrompt<T, ReadonlyArray<T>>(
 		options,
 		options.default ?? [],
 		io,
 		(answer) => validateSelection(answer.length, options.required, options.min, options.max),
 	);
-	if (setup.shortCircuited) return [...setup.value];
+	if (setup.shortCircuited) {
+		return [...setup.value];
+	}
 
 	const { choices, cursor, maxVisible, promptIO, scrollOffset, selected } = setup;
 
@@ -329,7 +340,7 @@ export async function multiselect<T>(
 		error: null,
 	};
 
-	return runPrompt<MultiselectState<T>, T[]>(
+	return runPrompt<MultiselectState<T>, Array<T>>(
 		{
 			initialState,
 			theme: options.theme,

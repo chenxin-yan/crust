@@ -115,7 +115,7 @@ describe("parseArgs — number flags", () => {
 			meta: "test",
 			args: [{ name: "share", type: "number", min: 0, max: 1 }],
 			flags: {
-				port: { type: "integer", min: 1, max: 65535, env: "PORT" },
+				port: { type: "integer", min: 1, max: 65_535, env: "PORT" },
 				jobs: { type: "integer", min: 1, default: 0 },
 				limit: { type: "number", max: 10 },
 			},
@@ -754,7 +754,7 @@ describe("parseArgs — parse escape hatch", () => {
 		const cmd = makeNode({
 			meta: "test",
 			flags: {
-				nums: { type: "string", multiple: true, parse: (s) => Number(s) },
+				nums: { type: "string", multiple: true, parse: Number },
 			},
 		});
 		const result = parseArgs(cmd, ["--nums", "1", "--nums", "2"]);
@@ -1254,7 +1254,9 @@ describe("parseStructured", () => {
 		let reads = 0;
 		const values = {
 			get value() {
-				if (++reads > 1) throw new Error("Structured value read twice");
+				if (++reads > 1) {
+					throw new Error("Structured value read twice");
+				}
 				return "first";
 			},
 		};
@@ -1302,7 +1304,7 @@ describe("parseStructured", () => {
 	});
 
 	it("validates choices before invoking parse on the supplied string", () => {
-		const seen: string[] = [];
+		const seen: Array<string> = [];
 		const parse = (raw: string) => {
 			seen.push(raw);
 			return Number(raw);

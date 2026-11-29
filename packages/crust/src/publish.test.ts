@@ -35,13 +35,13 @@ function viewError(code: string, spec: string): RunProcessResult {
 }
 
 type NpmHandlers = {
-	view?: (spec: string, dir: string, args: string[]) => RunProcessResult;
-	publish?: (dir: string, args: string[]) => RunProcessResult;
+	view?: (spec: string, dir: string, args: Array<string>) => RunProcessResult;
+	publish?: (dir: string, args: Array<string>) => RunProcessResult;
 };
 
 /** Default: every version is missing (E404) and every publish succeeds. */
 function mockNpm(handlers: NpmHandlers = {}) {
-	return vi.fn(async (dir: string, args: string[]): Promise<RunProcessResult> => {
+	return vi.fn(async (dir: string, args: Array<string>): Promise<RunProcessResult> => {
 		if (args[0] === "view") {
 			return (handlers.view ?? ((spec) => viewError("E404", spec)))(args[1]!, dir, args);
 		}
@@ -49,7 +49,7 @@ function mockNpm(handlers: NpmHandlers = {}) {
 	});
 }
 
-function publishCalls(runNpm: ReturnType<typeof mockNpm>): string[] {
+function publishCalls(runNpm: ReturnType<typeof mockNpm>): Array<string> {
 	return runNpm.mock.calls.filter(([, args]) => args[0] === "publish").map(([dir]) => dir);
 }
 
@@ -434,7 +434,9 @@ describe("publish manifest validation", () => {
 	it("rejects incomplete or repeated root commands before publishing", async () => {
 		const partial = structuredClone(manifest);
 		partial.root.bins = ["demo"];
-		for (const pkg of partial.packages) delete pkg.bins["demo-admin"];
+		for (const pkg of partial.packages) {
+			delete pkg.bins["demo-admin"];
+		}
 		const runNpm = mockNpm();
 		await expect(publishStagedPackages(partial, { stageDir: tmpDir, runNpm }, io)).rejects.toThrow(
 			/command/,
@@ -468,7 +470,9 @@ describe("publish manifest validation", () => {
 				{ stdout: () => {}, stderr },
 			);
 		await publish();
-		if (process.platform !== "win32") expect(stderr).not.toHaveBeenCalled();
+		if (process.platform !== "win32") {
+			expect(stderr).not.toHaveBeenCalled();
+		}
 
 		const platform = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
 		try {
@@ -537,13 +541,16 @@ describe("publish manifest validation", () => {
 		} finally {
 			which.mockRestore();
 			runProcess.mockRestore();
-			if (descriptor) Object.defineProperty(process.stdin, "isTTY", descriptor);
-			else Reflect.deleteProperty(process.stdin, "isTTY");
+			if (descriptor) {
+				Object.defineProperty(process.stdin, "isTTY", descriptor);
+			} else {
+				Reflect.deleteProperty(process.stdin, "isTTY");
+			}
 		}
 	});
 
 	it("skips versions the registry already has and publishes the rest in order", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		const runNpm = mockNpm({
 			view: (spec) =>
 				spec.startsWith("@scope/demo-linux-x64@") ? viewExists(spec) : viewError("E404", spec),
@@ -561,7 +568,7 @@ describe("publish manifest validation", () => {
 	});
 
 	it("is a no-op when every staged version is already published", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		const runNpm = mockNpm({ view: viewExists });
 		await publishStagedPackages(
 			manifest,
@@ -647,7 +654,9 @@ describe("publish manifest validation", () => {
 	it("wraps a rejected publish in the same recovery summary", async () => {
 		const runNpm = mockNpm({
 			publish: (dir) => {
-				if (dir.endsWith("darwin-arm64")) throw new Error("spawn npm EAGAIN");
+				if (dir.endsWith("darwin-arm64")) {
+					throw new Error("spawn npm EAGAIN");
+				}
 				return ok;
 			},
 		});

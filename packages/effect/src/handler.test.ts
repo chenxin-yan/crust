@@ -5,7 +5,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { CrustDefinitionError } from "./errors.ts";
 import { handler, service } from "./handler.ts";
-import { type LayerValue, layer } from "./layer.ts";
+import { layer } from "./layer.ts";
+import type { LayerValue } from "./layer.ts";
 
 class Db extends Context.Service<Db, { readonly query: (sql: string) => string }>()("test/Db") {}
 class Cache extends Context.Service<Cache, { readonly get: (key: string) => string }>()(
@@ -13,7 +14,7 @@ class Cache extends Context.Service<Cache, { readonly get: (key: string) => stri
 ) {}
 
 function resource<Self, Shape>(
-	log: string[],
+	log: Array<string>,
 	key: Context.Key<Self, Shape>,
 	label: string,
 	shape: Shape,
@@ -37,7 +38,7 @@ function resource<Self, Shape>(
 
 /** A "db" layer whose finalizer records the Exit it is handed. */
 function exitRecordingDb() {
-	const exits: Exit.Exit<unknown, unknown>[] = [];
+	const exits: Array<Exit.Exit<unknown, unknown>> = [];
 	const db = layer(
 		"db",
 		resource([], Db, "db", { query: (sql) => sql }, (exit) => exits.push(exit)),
@@ -47,7 +48,7 @@ function exitRecordingDb() {
 
 describe("handler with layer", () => {
 	it("builds every layer on the path at handler start and releases them in reverse order after success", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const db = layer("db", resource(log, Db, "db", { query: (sql) => `rows(${sql})` }));
 		const cache = layer("cache", resource(log, Cache, "cache", { get: (key) => key }));
 		const app = new Crust("cli")
@@ -167,7 +168,7 @@ describe("handler with layer", () => {
 	});
 
 	it("skips a layer shadowed by a descendant plain Context, keeping the plain Context lazy", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const shared = layer("shared", resource(log, Db, "layer", { query: (sql) => sql }));
 		let plainBuilds = 0;
 		const plain = defineContext("shared").setup(() => {
@@ -188,7 +189,7 @@ describe("handler with layer", () => {
 	});
 
 	it("builds only the effective layer when a descendant layer shadows an ancestor, in provider order", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const ancestor = layer("shared", resource(log, Db, "ancestor", { query: () => "ancestor" }));
 		const second = layer("second", resource(log, Db, "second", { query: () => "second" }));
 		const descendant = layer(
@@ -216,7 +217,7 @@ describe("handler with layer", () => {
 	});
 
 	it("provides a descendant same-factory layer .of() double without building the live layer", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const db = layer("db", resource(log, Db, "live", { query: () => "live" }));
 		// SAFETY: LayerValue's brand is type-only; a built Context is the runtime value.
 		const double = Context.make(Db, { query: () => "double" }) as LayerValue<Db>;
@@ -384,7 +385,7 @@ describe("handler under execute()", () => {
 					return yield* Effect.never;
 				}),
 			);
-			const stderr: string[] = [];
+			const stderr: Array<string> = [];
 			// Direct execute() (captureExecute has no signal option) sets process.exitCode; restore it.
 			const previousExitCode = process.exitCode;
 			try {
@@ -413,7 +414,7 @@ describe("handler under execute()", () => {
 	it.each(["separate", "composed"])(
 		"interrupts acquisition and releases acquired resources in %s Layers",
 		async (arrangement) => {
-			const exits: Exit.Exit<unknown, unknown>[] = [];
+			const exits: Array<Exit.Exit<unknown, unknown>> = [];
 			const db = resource([], Db, "db", { query: (sql) => sql }, (exit) => exits.push(exit));
 			const acquiring = Promise.withResolvers<void>();
 			const cache = Layer.effect(

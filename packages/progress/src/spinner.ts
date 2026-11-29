@@ -9,20 +9,20 @@ import {
 	getTerminalSignal,
 	processStderr,
 	registerLiveFrame,
-	type TerminalOutput,
 } from "@crustjs/utils/terminal";
+import type { TerminalOutput } from "@crustjs/utils/terminal";
 
 import { defaultThemeFor } from "./theme.ts";
 import type { PartialProgressTheme, ProgressTheme } from "./theme.ts";
 
-export const ESC = "\x1B[";
+export const ESC = "\u001B[";
 export const HIDE_CURSOR: string = `${ESC}?25l`;
 export const SHOW_CURSOR: string = `${ESC}?25h`;
 const ERASE_LINE = `${ESC}2K`;
 const CURSOR_TO_START = "\r";
 
 interface SpinnerFrameSet {
-	readonly frames: readonly string[];
+	readonly frames: ReadonlyArray<string>;
 	readonly interval: number;
 }
 
@@ -53,7 +53,7 @@ export type SpinnerType =
 	| "line"
 	| "arc"
 	| "bounce"
-	| { readonly frames: readonly string[]; readonly interval: number };
+	| { readonly frames: ReadonlyArray<string>; readonly interval: number };
 
 /** Final outcome of a spinner or progress indicator. */
 export type SpinnerOutcome = "success" | "error";
@@ -135,14 +135,17 @@ export function resolveSpinner(spinnerType: SpinnerType | undefined): SpinnerFra
 	if (typeof spinnerType === "string") {
 		return BUILTIN_SPINNERS[spinnerType];
 	}
-	if (spinnerType.frames.length === 0)
+	if (spinnerType.frames.length === 0) {
 		throw new Error("A custom spinner requires at least one frame");
+	}
 	return spinnerType;
 }
 
-export function frameAt(frames: readonly string[], index: number): string {
+export function frameAt(frames: ReadonlyArray<string>, index: number): string {
 	const frame = frames[index];
-	if (frame === undefined) throw new Error("Spinner frame index is out of bounds");
+	if (frame === undefined) {
+		throw new Error("Spinner frame index is out of bounds");
+	}
 	return frame;
 }
 
@@ -151,10 +154,10 @@ let graphemes: Intl.Segmenter | undefined;
 // CSI (SGR styles) and OSC (hyperlinks) sequences. Anything else is measured as text, which
 // can only overcount the row and cut early.
 // oxlint-disable-next-line no-control-regex -- matching escape sequences
-const ESCAPE = /\x1B\[[0-?]*[ -/]*[@-~]|\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/g;
+const ESCAPE = /\u001B\[[0-?]*[ -/]*[@-~]|\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)/g;
 // Controls that move the cursor down a row (terminals treat VT and FF as LF), alone or in a
 // cluster such as "\r\n".
-const LINE_BREAK = /[\n\v\f\x85]/;
+const LINE_BREAK = /[\n\v\f\u0085]/;
 
 /**
  * `text` if it fits one row of `width` columns; otherwise cut to fit, ending in "…". A cut keeps
@@ -170,7 +173,9 @@ export function fitRow(text: string, width: number): string {
 		// Walk graphemes: a wide character that does not fit is cut whole.
 		for (const { segment, index } of graphemes.segment(text.slice(start, end))) {
 			// A carriage return rewinds to the start of the current row; the text after it overwrites.
-			if (segment === "\r") column = 0;
+			if (segment === "\r") {
+				column = 0;
+			}
 			// A tab advances at most 8 columns; `stringWidth` counts it as none.
 			else if (
 				LINE_BREAK.test(segment) ||
@@ -180,9 +185,13 @@ export function fitRow(text: string, width: number): string {
 				return `${text.slice(0, cut)}${width > 0 ? "…" : ""}${escapes}`;
 			}
 			// Leave a column for the ellipsis.
-			if (column < width) cut = start + index + segment.length;
+			if (column < width) {
+				cut = start + index + segment.length;
+			}
 		}
-		if (escape) start = end + escape[0].length;
+		if (escape) {
+			start = end + escape[0].length;
+		}
 	}
 	return text;
 }
@@ -195,13 +204,15 @@ export function fitRow(text: string, width: number): string {
 export function reflowedRows(line: string, columns: number): number {
 	graphemes ??= new Intl.Segmenter();
 	// The row as the terminal holds it: the width of the character that starts at each column.
-	const cells: number[] = [];
+	const cells: Array<number> = [];
 	let column = 0;
-	for (const { segment } of graphemes.segment(line.replace(ESCAPE, ""))) {
+	for (const { segment } of graphemes.segment(line.replaceAll(ESCAPE, ""))) {
 		const width = stringWidth(segment);
-		if (segment === "\r") column = 0;
-		else if (segment === "\t") column += 8 - (column % 8);
-		else if (width > 0) {
+		if (segment === "\r") {
+			column = 0;
+		} else if (segment === "\t") {
+			column += 8 - (column % 8);
+		} else if (width > 0) {
 			cells[column] = width;
 			column += width;
 		}
@@ -238,7 +249,9 @@ export function renderFinal(
  */
 export function listenForSigint(abort: () => void, restore: () => void): () => void {
 	// An inherited ignore (background job) stays: listening would make SIGINT fatal again.
-	if (isSignalIgnored("SIGINT")) return () => {};
+	if (isSignalIgnored("SIGINT")) {
+		return () => {};
+	}
 	const handler = () => {
 		// `once` already removed this listener for an emitted signal.
 		process.removeListener("SIGINT", handler);
@@ -320,10 +333,16 @@ export function createSpinnerHandle(
 
 	const handle: SpinnerHandle = {
 		start() {
-			if (started || finished) return;
+			if (started || finished) {
+				return;
+			}
 			started = true;
-			if (signal && !signal.aborted) signal.addEventListener("abort", onAbort, { once: true });
-			if (!isInteractive) return;
+			if (signal && !signal.aborted) {
+				signal.addEventListener("abort", onAbort, { once: true });
+			}
+			if (!isInteractive) {
+				return;
+			}
 
 			sink.write(HIDE_CURSOR);
 			// `process.exit()` skips stop(); "exit" listeners run synchronously, so restore here.
@@ -361,7 +380,9 @@ export function createSpinnerHandle(
 		},
 
 		updateMessage(message: string) {
-			if (finished) return;
+			if (finished) {
+				return;
+			}
 			currentMessage = message;
 			if (started && isInteractive) {
 				drawFrame();
@@ -369,9 +390,13 @@ export function createSpinnerHandle(
 		},
 
 		stop(outcome: SpinnerOutcome = "success", message?: string) {
-			if (finished) return;
+			if (finished) {
+				return;
+			}
 			finished = true;
-			if (message !== undefined) currentMessage = message;
+			if (message !== undefined) {
+				currentMessage = message;
+			}
 			cleanup();
 			// `finished` blocks retries, so a throwing theme or sink must not skip cursor
 			// restore. The first failure wins; boxed because any value (even undefined) can be thrown.
@@ -386,10 +411,14 @@ export function createSpinnerHandle(
 				try {
 					sink.write(SHOW_CURSOR);
 				} catch (error) {
-					if (!renderFailure) throw error;
+					if (!renderFailure) {
+						throw error;
+					}
 				}
 			}
-			if (renderFailure) throw renderFailure.error;
+			if (renderFailure) {
+				throw renderFailure.error;
+			}
 		},
 	};
 	return handle;
@@ -415,7 +444,9 @@ export function spinner<T>(
 ): Promise<T> | SpinnerHandle {
 	const handle = createSpinnerHandle(options);
 	const { task } = options;
-	if (!task) return handle;
+	if (!task) {
+		return handle;
+	}
 
 	handle.start();
 	// Route sync throws from `task` into the rejection path so the interval,
@@ -427,7 +458,7 @@ export function spinner<T>(
 				handle.stop("success");
 				return result;
 			},
-			(error) => {
+			(error: unknown) => {
 				handle.stop("error");
 				throw error;
 			},

@@ -40,7 +40,7 @@ type IsUnionWorker<T, U> = T extends unknown ? ([U] extends [T] ? false : true) 
  * variable-length array (`const xs: (typeof a)[]`) may be empty or partially
  * populated at runtime; such contributions must stay runtime-only.
  */
-export type IsStaticTuple<Cs extends readonly unknown[]> = number extends Cs["length"]
+export type IsStaticTuple<Cs extends ReadonlyArray<unknown>> = number extends Cs["length"]
 	? false
 	: IsUnion<Cs> extends true
 		? false
@@ -49,7 +49,7 @@ export type IsStaticTuple<Cs extends readonly unknown[]> = number extends Cs["le
 			: true;
 
 /** Whether a fixed tuple has one closed canonical name per slot. */
-export type HasClosedNames<Ds extends readonly unknown[]> = number extends Ds["length"]
+export type HasClosedNames<Ds extends ReadonlyArray<unknown>> = number extends Ds["length"]
 	? false
 	: IsUnion<Ds> extends true
 		? false
@@ -94,7 +94,7 @@ export type KnownSpellings<S extends string> = string extends S ? never : S;
  * The pattern says `| undefined` so that, under `exactOptionalPropertyTypes`, a parser
  * that may be unset is still checked.
  */
-type AsyncParseBrand<T> = T extends { parse?: ((...args: never[]) => infer R) | undefined }
+type AsyncParseBrand<T> = T extends { parse?: ((...args: Array<never>) => infer R) | undefined }
 	? Extract<R, Promise<unknown>> extends never
 		? {}
 		: {
@@ -104,12 +104,12 @@ type AsyncParseBrand<T> = T extends { parse?: ((...args: never[]) => infer R) | 
 
 /** Brand literal defaults that fall outside a literal `choices` tuple. */
 type DefaultWithinChoicesBrand<T> = T extends {
-	choices: readonly (infer Choice extends string)[];
+	choices: ReadonlyArray<infer Choice extends string>;
 	default: infer Default;
 }
 	? string extends Choice
 		? {}
-		: Default extends readonly string[]
+		: Default extends ReadonlyArray<string>
 			? string extends Default[number]
 				? {}
 				: Exclude<Default[number], Choice> extends never
@@ -142,16 +142,16 @@ export type IsClosedName<N extends string> = false extends (
 type SchemaTokenName<T> = T extends { type: "boolean" } ? "boolean" : "string";
 type SchemaToken<T> = { boolean: boolean; string: string }[SchemaTokenName<T>];
 type SchemaTokens<T> = T extends { variadic: VariadicMode }
-	? string[]
+	? Array<string>
 	: T extends { multiple: true }
-		? [SchemaToken<T>, ...SchemaToken<T>[]]
+		? [SchemaToken<T>, ...Array<SchemaToken<T>>]
 		: SchemaToken<T>;
 
 // An input narrower than the token (an enum, a literal) is validation, so overlap is enough.
 type AcceptsTokens<V, Input> = [V] extends [Input]
 	? true
-	: [V] extends [readonly (infer E)[]]
-		? true extends AcceptsTokenElements<E, Extract<Input, readonly unknown[]>>
+	: [V] extends [ReadonlyArray<infer E>]
+		? true extends AcceptsTokenElements<E, Extract<Input, ReadonlyArray<unknown>>>
 			? true
 			: false
 		: [Extract<Input, V>] extends [never]
@@ -160,16 +160,17 @@ type AcceptsTokens<V, Input> = [V] extends [Input]
 
 // Per position: a fixed tuple (`[unknown, unknown]` from coercing members) neither extends
 // the token array nor contains it, yet overlaps it when every position accepts a token.
-type AcceptsTokenElements<E, A> = A extends readonly unknown[]
-	? false extends { [I in keyof A]: AcceptsTokens<E, A[I]> }[number]
-		? false
-		: true
-	: never;
+type AcceptsTokenElements<E, A> =
+	A extends ReadonlyArray<unknown>
+		? false extends { [I in keyof A]: AcceptsTokens<E, A[I]> }[number]
+			? false
+			: true
+		: never;
 
 // A json flag hands its schema the parsed JSON value. Overlap again: some JSON value must fit
 // the input. An object fits when every required property does (optional keys may be absent,
 // and JSON has no symbol keys); a Date (its methods), bigint, or function never does.
-type AcceptsJson<Input, Seen extends readonly unknown[] = []> = [JsonValue] extends [Input]
+type AcceptsJson<Input, Seen extends ReadonlyArray<unknown> = []> = [JsonValue] extends [Input]
 	? true
 	: true extends (Input extends unknown ? AcceptsJsonMember<Input, Seen> : never)
 		? true
@@ -187,7 +188,7 @@ type IsSeen<M, Seen> = true extends (
 // TS2589, so past this depth the check accepts and leaves the rest to runtime validation.
 type AcceptsJsonDepth = 8;
 
-type AcceptsJsonMember<M, Seen extends readonly unknown[]> = M extends
+type AcceptsJsonMember<M, Seen extends ReadonlyArray<unknown>> = M extends
 	| string
 	| number
 	| boolean
@@ -195,11 +196,11 @@ type AcceptsJsonMember<M, Seen extends readonly unknown[]> = M extends
 	? true
 	: IsSeen<M, Seen[number]> extends true
 		? false
-		: M extends (...args: never[]) => unknown
+		: M extends (...args: Array<never>) => unknown
 			? false
 			: Seen["length"] extends AcceptsJsonDepth
 				? true
-				: M extends readonly unknown[]
+				: M extends ReadonlyArray<unknown>
 					? AcceptsJsonElements<M, [...Seen, M]>
 					: M extends object
 						? false extends {
@@ -216,8 +217,8 @@ type AcceptsJsonMember<M, Seen extends readonly unknown[]> = M extends
 // Only required tuple elements, leading or trailing a rest, must accept JSON; an open array
 // accepts `[]`.
 type AcceptsJsonElements<
-	M extends readonly unknown[],
-	Seen extends readonly unknown[],
+	M extends ReadonlyArray<unknown>,
+	Seen extends ReadonlyArray<unknown>,
 > = M extends readonly [infer H, ...infer R]
 	? AcceptsJson<H, Seen> extends true
 		? AcceptsJsonElements<R, Seen>

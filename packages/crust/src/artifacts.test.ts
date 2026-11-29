@@ -12,7 +12,8 @@ import { join } from "node:path";
 
 import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { type ArtifactOwner, mergeEntryArtifacts } from "./artifacts.ts";
+import { mergeEntryArtifacts } from "./artifacts.ts";
+import type { ArtifactOwner } from "./artifacts.ts";
 
 describe("mergeEntryArtifacts", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-merge-artifacts-"));
@@ -59,7 +60,9 @@ describe("mergeEntryArtifacts", () => {
 	});
 
 	it("merges a file several entries write with the same bytes, as one API's data shared by bins", () => {
-		for (const bin of ["greet", "admin", "third"]) write(`${bin}/openapi/index.json`, "{}\n");
+		for (const bin of ["greet", "admin", "third"]) {
+			write(`${bin}/openapi/index.json`, "{}\n");
+		}
 		const owners = new Map<string, ArtifactOwner>();
 
 		for (const bin of ["greet", "admin", "third"]) {

@@ -9,13 +9,17 @@ export function isListed(command: CommandSnapshot): boolean {
 
 /** Select and merge sections visible to the given consumer: an Extension, or its id. */
 export function sectionsFor(
-	sections: readonly CommandSection[] | undefined,
+	sections: ReadonlyArray<CommandSection> | undefined,
 	consumer: SectionConsumer,
-): readonly CommandSection[] {
+): ReadonlyArray<CommandSection> {
 	const id = typeof consumer === "string" ? consumer : consumer.id;
 	const visible = (sections ?? []).filter((section) => {
-		if (section.only) return section.only.includes(id);
-		if (section.except) return !section.except.includes(id);
+		if (section.only) {
+			return section.only.includes(id);
+		}
+		if (section.except) {
+			return !section.except.includes(id);
+		}
 		return true;
 	});
 	const merged = new Map<string, CommandSection>();
@@ -36,18 +40,23 @@ export function sectionsFor(
 export function visibleSectionsFor(
 	snapshot: CommandSnapshot,
 	consumer: SectionConsumer,
-): readonly {
-	readonly path: readonly string[];
-	readonly sections: readonly CommandSection[];
-}[] {
-	const groups: { path: readonly string[]; sections: readonly CommandSection[] }[] = [];
-	function visit(command: CommandSnapshot, path: readonly string[]): void {
+): ReadonlyArray<{
+	readonly path: ReadonlyArray<string>;
+	readonly sections: ReadonlyArray<CommandSection>;
+}> {
+	const groups: Array<{ path: ReadonlyArray<string>; sections: ReadonlyArray<CommandSection> }> =
+		[];
+	function visit(command: CommandSnapshot, path: ReadonlyArray<string>): void {
 		const sections = sectionsFor(command.meta.sections, consumer);
-		if (sections.length > 0) groups.push({ path, sections });
+		if (sections.length > 0) {
+			groups.push({ path, sections });
+		}
 		for (const [name, child] of Object.entries(command.subCommands).sort(([a], [b]) =>
 			a.localeCompare(b),
 		)) {
-			if (isListed(child)) visit(child, [...path, name]);
+			if (isListed(child)) {
+				visit(child, [...path, name]);
+			}
 		}
 	}
 	visit(snapshot, []);
@@ -79,7 +88,9 @@ export function normalizeSection(
 	) {
 		throw invalidSections(owner);
 	}
-	const audience = (consumers: readonly SectionConsumer[]): readonly [string, ...string[]] => {
+	const audience = (
+		consumers: ReadonlyArray<SectionConsumer>,
+	): readonly [string, ...Array<string>] => {
 		const ids = consumers.map((consumer) =>
 			typeof consumer === "string" ? consumer : consumer.id,
 		);
@@ -88,7 +99,7 @@ export function normalizeSection(
 			throw invalidSections(owner);
 		}
 		// SAFETY: `CommandSectionInput` audiences are nonempty.
-		return Object.freeze(ids) as readonly [string, ...string[]];
+		return Object.freeze(ids) as readonly [string, ...Array<string>];
 	};
 	return Object.freeze({
 		title,
@@ -99,8 +110,8 @@ export function normalizeSection(
 
 export function validateCommandSections(
 	name: string,
-	sections: readonly CommandSectionInput[],
+	sections: ReadonlyArray<CommandSectionInput>,
 	subject: "command" | "context" = "command",
-): CommandSection[] {
+): Array<CommandSection> {
 	return sections.map((section) => normalizeSection(section, { subject, name }));
 }

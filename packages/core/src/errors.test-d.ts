@@ -1,13 +1,11 @@
 import type { Equal, Expect } from "../tests/helpers.ts";
-import {
-	CrustError,
-	type CrustErrorCode,
-	type CrustErrorDetails,
-	type ParseErrorDetails,
-} from "./errors.ts";
+import { CrustError } from "./errors.ts";
+import type { CrustErrorCode, CrustErrorDetails, ParseErrorDetails } from "./errors.ts";
 
 function _instanceofKeepsCodeUnion(error: unknown) {
-	if (!(error instanceof CrustError)) return;
+	if (!(error instanceof CrustError)) {
+		return;
+	}
 	type _code = Expect<Equal<typeof error.code, CrustErrorCode>>;
 	type _details = Expect<Equal<typeof error.details, CrustErrorDetails<CrustErrorCode>>>;
 	// @ts-expect-error -- code is a code union, not any

@@ -23,7 +23,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/
 import { BUN_TARGETS, hostTarget, NODE_TARGETS } from "../../crust/src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "../../crust/tests/bounded-process.ts";
 import { floorRuntime, seaNodeBinDir, workspaceClosure } from "../../crust/tests/helpers.ts";
-import { type RunProcessResult, which } from "../../utils/src/process.ts";
+import { which } from "../../utils/src/process.ts";
+import type { RunProcessResult } from "../../utils/src/process.ts";
 
 type Runtime = "bun" | "node";
 type Artifact = NonNullable<BuildOptions["artifact"]>;
@@ -52,7 +53,7 @@ let commandDeadline = 0;
 let keepSmokeRoot = false;
 
 /** Windows: spawn `cmd /c npm …` so npm resolves (`.cmd` shims need a shell). */
-function npmArgv(args: string[]): string[] {
+function npmArgv(args: Array<string>): Array<string> {
 	if (process.platform === "win32") {
 		return ["cmd", "/c", "npm", ...args];
 	}
@@ -60,7 +61,7 @@ function npmArgv(args: string[]): string[] {
 }
 
 function run(
-	command: string[],
+	command: Array<string>,
 	cwd: string,
 	env?: Record<string, string>,
 ): Promise<RunProcessResult> {
@@ -77,7 +78,7 @@ function run(
 
 function formatFailure(
 	label: string,
-	command: string[],
+	command: Array<string>,
 	cwd: string,
 	result: RunProcessResult,
 ): string {
@@ -93,7 +94,7 @@ function formatFailure(
 
 function assertSuccess(
 	label: string,
-	command: string[],
+	command: Array<string>,
 	cwd: string,
 	result: RunProcessResult,
 ): void {
@@ -103,13 +104,17 @@ function assertSuccess(
 }
 
 /** The linked workspace crust's bin is its Bun source entry, so run it with Bun. */
-function crustBuildArgv(projectDir: string, runtime: Runtime, artifact: Artifact): string[] {
+function crustBuildArgv(projectDir: string, runtime: Runtime, artifact: Artifact): Array<string> {
 	const crustCli = join(projectDir, "node_modules", "@crustjs", "crust", "src", "cli.ts");
-	if (artifact === "package") return [which("bun")!, crustCli, "build"];
+	if (artifact === "package") {
+		return [which("bun")!, crustCli, "build"];
+	}
 	// The scaffold lists every target; this machine's alone avoids cross-compile
 	// downloads (flaky on Windows CI for Linux Bun artifacts).
 	const target = runtime === "bun" ? hostTarget(BUN_TARGETS) : hostTarget(NODE_TARGETS);
-	if (!target) throw new Error(`No ${runtime} target matches this machine.`);
+	if (!target) {
+		throw new Error(`No ${runtime} target matches this machine.`);
+	}
 	return [which("bun")!, crustCli, "build", "--target", target];
 }
 
@@ -150,7 +155,7 @@ async function packLocalDependencyPackages(): Promise<Record<string, string>> {
 	return specs;
 }
 
-function useLocalDependencyPackages(projectDir: string, specs: Record<string, string>): void {
+function linkLocalDependencyPackages(projectDir: string, specs: Record<string, string>): void {
 	const packageJsonPath = join(projectDir, "package.json");
 	const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8"));
 
@@ -188,7 +193,7 @@ function addSecondEntry(projectDir: string, name: string): string {
 }
 
 /** A `node_modules/.bin` command the way a shell runs it: the `.cmd` shim through cmd.exe on Windows. */
-function shimArgv(binDir: string, command: string, args: string[]): string[] {
+function shimArgv(binDir: string, command: string, args: Array<string>): Array<string> {
 	return process.platform === "win32"
 		? ["cmd", "/c", join(binDir, `${command}.cmd`), ...args]
 		: [join(binDir, command), ...args];
@@ -205,7 +210,7 @@ async function linkAndRunCommands(
 	label: string,
 	packageDir: string,
 	consumerDir: string,
-	commands: readonly string[],
+	commands: ReadonlyArray<string>,
 ): Promise<void> {
 	mkdirSync(consumerDir, { recursive: true });
 	writeFileSync(
@@ -268,7 +273,7 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 
 	const name = basename(sampleDir);
 	const commands = [name, addSecondEntry(sampleDir, name)];
-	useLocalDependencyPackages(sampleDir, localSpecs);
+	linkLocalDependencyPackages(sampleDir, localSpecs);
 	// Audit/funding lookups hit registry endpoints the smoke test does not need;
 	// when they degrade, npm blocks on them and the test times out.
 	const installCommand = npmArgv(["install", "--no-audit", "--no-fund"]);
@@ -404,7 +409,7 @@ describe("create-crust smoke test", () => {
 			throw new Error(`Built CLI not found at ${builtCliPath}. Run the package build first.`);
 		}
 
-		commandDeadline = Date.now() + 9_000;
+		commandDeadline = Date.now() + 9000;
 		localSpecs = await packLocalDependencyPackages();
 	}, 300_000);
 
@@ -412,6 +417,7 @@ describe("create-crust smoke test", () => {
 	// binary.
 	for (const runtime of ["bun", "node"] as const) {
 		for (const artifact of ["package", "binary"] as const) {
+			// oxlint-disable-next-line vitest/expect-expect -- `smokeCase` returns the asserting test body.
 			it(
 				`${runtime} ${artifact}: scaffolds, installs, type-checks, builds, and runs`,
 				smokeCase(runtime, artifact),

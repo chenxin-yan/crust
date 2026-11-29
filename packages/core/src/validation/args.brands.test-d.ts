@@ -86,7 +86,7 @@ import type { AppendArgsChecks, AppendArgsErrors, ValidateArgs } from "./args.br
 		readonly [{ name: "mode"; type: "string"; choices: ["a", "b"]; default: "a" }]
 	>;
 	type Widened = ValidateArgs<
-		readonly [{ name: "mode"; type: "string"; choices: readonly string[]; default: string }]
+		readonly [{ name: "mode"; type: "string"; choices: ReadonlyArray<string>; default: string }]
 	>;
 	type _invalid = Expect<Equal<Invalid[0]["FIX_DEFAULT_CHOICE"], "default must be one of choices">>;
 	// an error on one branch of a conditional tuple still surfaces through AppendArgsErrors

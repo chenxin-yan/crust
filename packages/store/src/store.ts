@@ -3,11 +3,14 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject, type JsonValue } from "@crustjs/utils/json";
+import { isJsonObject } from "@crustjs/utils/json";
+import type { JsonValue } from "@crustjs/utils/json";
 import { tryCoerceNumber } from "@crustjs/utils/primitive";
-import { normalizeStandardIssues, type StandardSchema } from "@crustjs/utils/schema";
+import { normalizeStandardIssues } from "@crustjs/utils/schema";
+import type { StandardSchema } from "@crustjs/utils/schema";
 
-import { CrustStoreError, type ValidationErrorDetails } from "./errors.ts";
+import { CrustStoreError } from "./errors.ts";
+import type { ValidationErrorDetails } from "./errors.ts";
 import { checkDirectory, checkLockTimeout, withOperationLock } from "./lock.ts";
 import { applyFieldDefaults, inFileOrder, setDocumentValue, withUnknownKeys } from "./merge.ts";
 import { resolveStorePath } from "./path.ts";
@@ -17,9 +20,9 @@ import {
 	readJson,
 	refuseSymlink,
 	withFileLock,
-	type WriteJsonOptions,
 	writeJson,
 } from "./persistence.ts";
+import type { WriteJsonOptions } from "./persistence.ts";
 import type {
 	CreateStoreOptions,
 	FieldsDef,
@@ -83,21 +86,28 @@ function expectedTypeMessage(def: { type: ValueType; array?: true }): string {
 
 /** The message for a value outside `choices`; never quotes the value, which may be a secret. */
 function outsideChoices(
-	def: { array?: true; choices?: readonly string[] | undefined },
+	def: { array?: true; choices?: ReadonlyArray<string> | undefined },
 	value: JsonValue | undefined,
 ): string | undefined {
-	if (def.choices === undefined) return undefined;
+	if (def.choices === undefined) {
+		return undefined;
+	}
 	const items = def.array === true && Array.isArray(value) ? value : [value];
-	if (items.every((item) => def.choices!.includes(item as string))) return undefined;
+	if (items.every((item) => def.choices!.includes(item as string))) {
+		return undefined;
+	}
 	return `Expected one of: ${def.choices.join(", ")}`;
 }
 
-const BOOLEAN_TEXT: Readonly<Record<string, boolean>> = Object.assign(Object.create(null), {
-	true: true,
-	"1": true,
-	false: false,
-	"0": false,
-});
+const BOOLEAN_TEXT: Readonly<Record<string, boolean>> = Object.assign(
+	Object.create(null) as Record<string, boolean>,
+	{
+		true: true,
+		"1": true,
+		false: false,
+		"0": false,
+	},
+);
 
 function coerceByType(value: JsonValue, type: ValueType): JsonValue {
 	if (type === "number" && typeof value === "string") {
@@ -127,8 +137,8 @@ async function readUnstableTransformMessage(
 	let recheck: Awaited<ReturnType<FieldValidator>>;
 	try {
 		recheck = await validator(transformed);
-	} catch (cause) {
-		const message = cause instanceof Error ? cause.message : "re-validation failed";
+	} catch (error) {
+		const message = error instanceof Error ? error.message : "re-validation failed";
 		return `read-unstable transform: ${message}`;
 	}
 
@@ -151,13 +161,18 @@ async function readUnstableTransformMessage(
  * value JSON serialization would alter (NaN/Infinity → null, -0 → 0,
  * array holes → null, dropped undefined object properties) is rejected.
  */
-function jsonInstabilityIssues(document: StoreDocument): StoreValidatorIssue[] {
-	const issues: StoreValidatorIssue[] = [];
+function jsonInstabilityIssues(document: StoreDocument): Array<StoreValidatorIssue> {
+	const issues: Array<StoreValidatorIssue> = [];
 	for (const [key, value] of Object.entries(document)) {
 		// Required fields are type-checked separately; optional undefined can be omitted.
-		if (value === undefined) continue;
+		if (value === undefined) {
+			continue;
+		}
 		try {
-			if (isDeepStrictEqual(JSON.parse(JSON.stringify(value)), value)) continue;
+			// oxlint-disable-next-line unicorn/prefer-structured-clone -- compares the value with what JSON keeps of it.
+			if (isDeepStrictEqual(JSON.parse(JSON.stringify(value)), value)) {
+				continue;
+			}
 		} catch {
 			// Cycles and other serialization failures use the same typed error path.
 		}
@@ -191,14 +206,22 @@ function enqueue<T>(
 	const tail = run.catch(() => {});
 	mutationQueues.set(filePath, tail);
 	void tail.then(() => {
-		if (mutationQueues.get(filePath) === tail) mutationQueues.delete(filePath);
+		if (mutationQueues.get(filePath) === tail) {
+			mutationQueues.delete(filePath);
+		}
 	});
-	if (signal === undefined) return run;
+	if (signal === undefined) {
+		return run;
+	}
 	return new Promise<T>((resolve, reject) => {
 		const onAbort = () => {
-			if (!started) reject(signal.reason);
+			if (!started) {
+				reject(signal.reason);
+			}
 		};
-		if (signal.aborted) onAbort();
+		if (signal.aborted) {
+			onAbort();
+		}
 		signal.addEventListener("abort", onAbort, { once: true });
 		run.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
 	});
@@ -285,7 +308,9 @@ export function createStore<const F extends FieldsDef>(
 			`a strict store is always private: "strict" cannot be combined with access ${JSON.stringify(access)}`,
 		);
 	}
-	if (strict === true) checkLockTimeout("lockTimeout", lockTimeout);
+	if (strict === true) {
+		checkLockTimeout("lockTimeout", lockTimeout);
+	}
 
 	const filePath = resolveStorePath(dirPath, name, format?.extension);
 
@@ -304,19 +329,25 @@ export function createStore<const F extends FieldsDef>(
 			if (!Object.hasOwn(normalized, key)) {
 				// A missing field named like an inherited member (`constructor`, `toString`,
 				// `__proto__`) would expose that member; store it as own `undefined` instead.
-				if (key in normalized) setDocumentValue(normalized, key, undefined);
+				if (key in normalized) {
+					setDocumentValue(normalized, key, undefined);
+				}
 				continue;
 			}
-			if (def.schema !== undefined) continue;
+			if (def.schema !== undefined) {
+				continue;
+			}
 
 			const value = normalized[key];
-			if (value === undefined) continue;
+			if (value === undefined) {
+				continue;
+			}
 
 			if (def.array === true && Array.isArray(value)) {
 				setDocumentValue(
 					normalized,
 					key,
-					value.map((item) => coerceByType(item, def.type)),
+					(value as ReadonlyArray<JsonValue>).map((item) => coerceByType(item, def.type)),
 				);
 				continue;
 			}
@@ -331,7 +362,7 @@ export function createStore<const F extends FieldsDef>(
 		mutableState: StoreDocument,
 		operation: ValidationErrorDetails["operation"],
 	): Promise<void> {
-		const issues: StoreValidatorIssue[] = [];
+		const issues: Array<StoreValidatorIssue> = [];
 
 		for (const [key, def] of Object.entries(fields)) {
 			const value = Object.hasOwn(mutableState, key) ? mutableState[key] : undefined;
@@ -355,13 +386,15 @@ export function createStore<const F extends FieldsDef>(
 			}
 
 			const validator = validators.get(key);
-			if (!validator) continue;
+			if (!validator) {
+				continue;
+			}
 
 			let result: Awaited<ReturnType<FieldValidator>>;
 			try {
 				result = await validator(value);
-			} catch (cause) {
-				const message = cause instanceof Error ? cause.message : "Validation failed";
+			} catch (error) {
+				const message = error instanceof Error ? error.message : "Validation failed";
 				issues.push({ message, path: key });
 				continue;
 			}
@@ -370,7 +403,9 @@ export function createStore<const F extends FieldsDef>(
 			// array in place, so the final array is checked against choices again.
 			if (result === undefined) {
 				const changed = def.schema === undefined ? outsideChoices(def, value) : undefined;
-				if (changed !== undefined) issues.push({ message: changed, path: key });
+				if (changed !== undefined) {
+					issues.push({ message: changed, path: key });
+				}
 				continue;
 			}
 
@@ -381,7 +416,9 @@ export function createStore<const F extends FieldsDef>(
 				// Schemas own their output, including coercion and nested defaults.
 				// Core callback transforms remain mutation-only; reads never persist.
 				if (operation === "read") {
-					if (def.schema !== undefined) setDocumentValue(mutableState, key, transformed);
+					if (def.schema !== undefined) {
+						setDocumentValue(mutableState, key, transformed);
+					}
 					continue;
 				}
 
@@ -412,7 +449,9 @@ export function createStore<const F extends FieldsDef>(
 			}
 		}
 
-		if (operation !== "read") issues.push(...jsonInstabilityIssues(mutableState));
+		if (operation !== "read") {
+			issues.push(...jsonInstabilityIssues(mutableState));
+		}
 
 		if (issues.length > 0) {
 			const lines = issues.map((i) => `  - ${i.path}: ${i.message}`);
@@ -428,7 +467,9 @@ export function createStore<const F extends FieldsDef>(
 
 	async function readPersisted(): Promise<StoreDocument | undefined> {
 		const persisted = await readJson(filePath, format?.parse);
-		if (persisted === undefined || isJsonObject(persisted)) return persisted;
+		if (persisted === undefined || isJsonObject(persisted)) {
+			return persisted;
+		}
 		// A syntactically valid non-object root is still corrupt store data; do not silently reset it.
 		throw new CrustStoreError(
 			"PARSE",
@@ -465,10 +506,12 @@ export function createStore<const F extends FieldsDef>(
 						.lstat(dir)
 						.then(
 							() => false,
-							(err: unknown) => isErrnoException(err) && err.code === "ENOENT",
+							(error: unknown) => isErrnoException(error) && error.code === "ENOENT",
 						);
 					// SAFETY: only reset() deletes, and it resolves to undefined.
-					if (missing) return undefined as T;
+					if (missing) {
+						return undefined as T;
+					}
 				}
 				const checkedTask = async () => {
 					await refuseSymlink(filePath, operation);
@@ -535,9 +578,11 @@ export function createStore<const F extends FieldsDef>(
 				const persisted =
 					pruneUnknown === true
 						? undefined
-						: await readPersisted().catch((err: unknown) => {
-								if (err instanceof CrustStoreError && err.is("PARSE")) return undefined;
-								throw err;
+						: await readPersisted().catch((error: unknown) => {
+								if (error instanceof CrustStoreError && error.is("PARSE")) {
+									return undefined;
+								}
+								throw error;
 							});
 				// SAFETY: field definitions constrain config values and schema outputs to JSON-compatible values.
 				return persist({ ...config } as StoreDocument, "write", persisted);

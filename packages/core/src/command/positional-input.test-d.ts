@@ -80,16 +80,16 @@ function _requiredVariadic() {
 				required: true;
 				default: "fallback";
 			}>,
-			string[]
+			Array<string>
 		>
 	>;
 	type SchemaArg = {
 		name: "files";
 		variadic: true;
-		schema: StandardSchema<string[] | undefined, string[]>;
+		schema: StandardSchema<Array<string> | undefined, Array<string>>;
 	};
 	const schemaInput: InputArgs<readonly [SchemaArg]> = {};
-	type _schemaOutput = Expect<Equal<InferArgValue<SchemaArg>, string[]>>;
+	type _schemaOutput = Expect<Equal<InferArgValue<SchemaArg>, Array<string>>>;
 	void schemaInput;
 }
 
@@ -104,7 +104,7 @@ function _requiredJsonVariadic() {
 		ok: boolean;
 	}
 	const payload: Payload = { ok: true };
-	const nonempty: [Payload, ...Payload[]] = [payload];
+	const nonempty: [Payload, ...Array<Payload>] = [payload];
 	void app.run([], { args: { items: [payload] } });
 	void app.run([], { args: { items: nonempty } });
 	// @ts-expect-error -- JSON compatibility must preserve nonempty occurrences
@@ -112,7 +112,7 @@ function _requiredJsonVariadic() {
 	const empty = { args: { items: [] } };
 	// @ts-expect-error -- assigned inputs cannot bypass nonempty occurrences
 	void app.run([], empty);
-	const widened: Payload[] = [payload];
+	const widened: Array<Payload> = [payload];
 	// @ts-expect-error -- a widened array does not prove a first occurrence
 	void app.run([], { args: { items: widened } });
 	// @ts-expect-error -- a JSON-compatible object is not an occurrence array
@@ -135,7 +135,7 @@ function _afterDoubleDash() {
 	const full: Args = { task: "build", pkgs: ["core"], extra: [] };
 	// @ts-expect-error -- the arguments before it still form a prefix
 	const gap: Args = { pkgs: ["core"], extra: [] };
-	type _value = Expect<Equal<InferArgValue<(typeof app)["_types"]["args"][2]>, string[]>>;
+	type _value = Expect<Equal<InferArgValue<(typeof app)["_types"]["args"][2]>, Array<string>>>;
 	void [alone, after, full, gap];
 
 	const required = new Crust("exec").args(
@@ -158,6 +158,6 @@ function _passthrough() {
 	const full: Args = { image: "alpine", command: ["ls", "-la"] };
 	// @ts-expect-error -- argv fills the arguments before it first, so they form a prefix
 	const gap: Args = { command: ["ls"] };
-	type _value = Expect<Equal<InferArgValue<(typeof app)["_types"]["args"][1]>, string[]>>;
+	type _value = Expect<Equal<InferArgValue<(typeof app)["_types"]["args"][1]>, Array<string>>>;
 	void [full, gap];
 }

@@ -15,7 +15,9 @@ const tool = new Crust("tool")
 		if (child.error && "code" in child.error && child.error.code === "ENOENT") {
 			throw unknownCommand(command, args.plugin);
 		}
-		if (child.error) throw child.error;
+		if (child.error) {
+			throw child.error;
+		}
 		exitCode(child.status ?? 1);
 	});
 

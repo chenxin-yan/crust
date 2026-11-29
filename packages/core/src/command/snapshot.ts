@@ -14,7 +14,8 @@ import type {
 	VariadicMode,
 } from "../types.ts";
 import type { KeysOfAnyBranch } from "../validation/shared.ts";
-import { builtChildOf, builtChildrenOf, childMetaOf, type CommandNode } from "./node.ts";
+import { builtChildOf, builtChildrenOf, childMetaOf } from "./node.ts";
+import type { CommandNode } from "./node.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // CommandSnapshot — Readonly, serializable command description
@@ -56,7 +57,7 @@ export interface ArgSnapshot extends Readonly<ArgExtras> {
 	/** How the argument collects its values into an array; see `ArgDef`'s `variadic`. */
 	readonly variadic?: VariadicMode | undefined;
 	/** Static enum of accepted values, e.g. `["json", "text"]`. */
-	readonly choices?: readonly string[] | undefined;
+	readonly choices?: ReadonlyArray<string> | undefined;
 	/** Declared default value; `URL` defaults are serialized to their `href` string. */
 	readonly default?: unknown;
 	/** The smallest value a `number` or `integer` argument accepts. */
@@ -93,7 +94,7 @@ export interface FlagSnapshot extends Readonly<FlagExtras> {
 	/** Single-character short alias without the dash, e.g. `"v"` for `-v`. */
 	readonly short?: string | undefined;
 	/** Additional aliases without dashes; one-character aliases accept one or two dashes. */
-	readonly aliases?: readonly string[] | undefined;
+	readonly aliases?: ReadonlyArray<string> | undefined;
 	/**
 	 * `true` when the flag must be given: declared `required`, or its schema rejects a missing
 	 * value (one that validates synchronously).
@@ -106,7 +107,7 @@ export interface FlagSnapshot extends Readonly<FlagExtras> {
 	/** `true` when the flag accepts generated `--no-<name>` spellings: a boolean with `default: true` or `negatable: true`. */
 	readonly negatable: boolean;
 	/** Static enum of accepted values, e.g. `["debug", "info", "error"]`. */
-	readonly choices?: readonly string[] | undefined;
+	readonly choices?: ReadonlyArray<string> | undefined;
 	/** Declared default value; `URL` defaults are serialized to their `href` string. */
 	readonly default?: unknown;
 	/** Declared environment variable names; never their values. */
@@ -148,8 +149,8 @@ export interface FlagSnapshot extends Readonly<FlagExtras> {
  * surfaces read it; routing and parsing never do.
  */
 export type CommandGroup =
-	| { readonly title: string; readonly commands: readonly string[] }
-	| { readonly title: string; readonly flags: readonly string[] };
+	| { readonly title: string; readonly commands: ReadonlyArray<string> }
+	| { readonly title: string; readonly flags: ReadonlyArray<string> };
 
 /**
  * A readonly, serializable description of a command, exposed across public
@@ -186,7 +187,7 @@ export interface CommandSnapshot {
 	/** Whether the command defines a Command Action */
 	readonly hasAction: boolean;
 	/** Positional argument snapshots in declaration order. */
-	readonly args: readonly ArgSnapshot[];
+	readonly args: ReadonlyArray<ArgSnapshot>;
 	/** Effective flags keyed by canonical flag name; no prototype, so `flags.constructor` is absent. */
 	readonly flags: Readonly<Record<string, FlagSnapshot>>;
 	/**
@@ -207,7 +208,7 @@ export interface CommandSnapshot {
 	 */
 	readonly extension?: string;
 	/** The command's `.group()` headings; absent when it has none. */
-	readonly groups?: readonly CommandGroup[];
+	readonly groups?: ReadonlyArray<CommandGroup>;
 	/**
 	 * Direct subcommand snapshots keyed by canonical name (includes hidden ones). In
 	 * invocation snapshots a pending child exposes `meta` (except `meta.sections`)
@@ -237,8 +238,12 @@ type SerializableDefault = (ArgSnapshot | FlagSnapshot)["default"];
  * and are not frozen; callers must treat them as immutable.
  */
 function serializableDefault(value: DeclaredDefault): SerializableDefault {
-	if (value instanceof URL) return value.href;
-	if (Array.isArray(value)) return Object.freeze(value.map(serializableDefault));
+	if (value instanceof URL) {
+		return value.href;
+	}
+	if (Array.isArray(value)) {
+		return Object.freeze(value.map(serializableDefault));
+	}
 	return value;
 }
 
@@ -304,7 +309,10 @@ export const CORE_COMMAND_KEYS: ReadonlySet<string> = coreKeys<
 });
 
 /** The entries of `definition` whose keys core does not read: those packages add through the `Extras` interfaces. */
-export function extraEntries(definition: object, core: ReadonlySet<string>): [string, unknown][] {
+export function extraEntries(
+	definition: object,
+	core: ReadonlySet<string>,
+): Array<[string, unknown]> {
 	return Object.entries(definition).filter(([key]) => !core.has(key));
 }
 
@@ -313,10 +321,14 @@ export function extraEntries(definition: object, core: ReadonlySet<string>): [st
  * A schema owns requiredness: `missing` is what it receives for an absent value.
  */
 function effectiveRequired(def: ArgDef | FlagDef, missing: undefined | []): boolean | undefined {
-	if (!def.schema) return def.default === undefined ? def.required : undefined;
+	if (!def.schema) {
+		return def.default === undefined ? def.required : undefined;
+	}
 	try {
 		const result = def.schema["~standard"].validate(missing);
-		if (!("then" in result)) return result.issues ? true : undefined;
+		if (!("then" in result)) {
+			return result.issues ? true : undefined;
+		}
 		// Documentation cannot wait for an async schema; it is shown as optional.
 		result.then(undefined, () => {});
 	} catch {
@@ -371,7 +383,7 @@ function snapshotFlag(
 			def.flags &&
 			Object.freeze(
 				Object.assign(
-					Object.create(null),
+					Object.create(null) as Record<string, FlagSnapshot>,
 					Object.fromEntries(
 						Object.entries(def.flags).map(([name, member]) => [
 							name,
@@ -390,7 +402,7 @@ function snapshotFlag(
  * {@link CommandSnapshot}.
  */
 export function snapshotCommand(node: CommandNode): CommandSnapshot {
-	const subCommands: Record<string, CommandSnapshot> = Object.create(null);
+	const subCommands = Object.create(null) as Record<string, CommandSnapshot>;
 	for (const [name, sub] of Object.entries(node.subCommands)) {
 		subCommands[name] = snapshotCommand(sub);
 	}
@@ -402,8 +414,12 @@ export function snapshotCommand(node: CommandNode): CommandSnapshot {
  * read live and unfrozen arrays are copied, so later mutations change the projection.
  */
 function isMutableDefault(value: DeclaredDefault): boolean {
-	if (value instanceof URL) return true;
-	if (Array.isArray(value)) return !Object.isFrozen(value) || value.some(isMutableDefault);
+	if (value instanceof URL) {
+		return true;
+	}
+	if (Array.isArray(value)) {
+		return !Object.isFrozen(value) || value.some(isMutableDefault);
+	}
 	return false;
 }
 
@@ -419,7 +435,7 @@ function hasMutableDefault(node: CommandNode): boolean {
  * prepared nodes instead of in their `meta`, so applying them never builds or
  * unfreezes the tree; projections append them after the node's own sections.
  */
-const contributedSections = new WeakMap<CommandNode, readonly CommandSection[]>();
+const contributedSections = new WeakMap<CommandNode, ReadonlyArray<CommandSection>>();
 
 /** Record one Extension section contribution for `node`, after earlier ones. */
 export function contributeSection(node: CommandNode, section: CommandSection): void {
@@ -438,14 +454,20 @@ const shared = new WeakMap<CommandNode, CommandSnapshot>();
  */
 function isReusable(node: CommandNode): boolean | undefined {
 	const known = reusable.get(node);
-	if (known !== undefined) return known;
+	if (known !== undefined) {
+		return known;
+	}
 	let verdict = !hasMutableDefault(node);
 	if (verdict) {
 		const children = builtChildrenOf(node);
-		if (!children) return undefined;
+		if (!children) {
+			return undefined;
+		}
 		for (const child of children) {
 			const childVerdict = isReusable(child);
-			if (childVerdict === undefined) return undefined;
+			if (childVerdict === undefined) {
+				return undefined;
+			}
 			verdict &&= childVerdict;
 		}
 	}
@@ -475,9 +497,13 @@ export function createSnapshotProjector(
 	let reuse: boolean | undefined;
 	const share = (node: CommandNode): CommandSnapshot => {
 		const existing = shared.get(node);
-		if (existing) return existing;
-		const subCommands: Record<string, CommandSnapshot> = Object.create(null);
-		for (const [name, sub] of Object.entries(node.subCommands)) subCommands[name] = share(sub);
+		if (existing) {
+			return existing;
+		}
+		const subCommands = Object.create(null) as Record<string, CommandSnapshot>;
+		for (const [name, sub] of Object.entries(node.subCommands)) {
+			subCommands[name] = share(sub);
+		}
 		const snapshot = projectNode(node, Object.freeze(subCommands));
 		shared.set(node, snapshot);
 		return snapshot;
@@ -485,15 +511,19 @@ export function createSnapshotProjector(
 	const project = (node: CommandNode): CommandSnapshot => {
 		// Never mix invocation-local snapshots with a shared ancestor or descendant.
 		reuse ??= !authored && isReusable(root) === true;
-		if (reuse) return share(node);
+		if (reuse) {
+			return share(node);
+		}
 		const existing = projected.get(node);
-		if (existing) return existing;
+		if (existing) {
+			return existing;
+		}
 		const snapshot = projectLocal(node);
 		projected.set(node, snapshot);
 		return snapshot;
 	};
 	const projectLocal = (node: CommandNode): CommandSnapshot => {
-		const subCommands: Record<string, CommandSnapshot> = Object.create(null);
+		const subCommands = Object.create(null) as Record<string, CommandSnapshot>;
 		// childMetaOf does not build lazily prepared children.
 		for (const [name, meta] of childMetaOf(node.subCommands)) {
 			let child: CommandSnapshot | undefined;
@@ -510,14 +540,20 @@ export function createSnapshotProjector(
 	 */
 	const projectChild = (parent: CommandNode, name: string, meta: CommandMeta): CommandSnapshot => {
 		const built = builtChildOf(parent.subCommands, name);
-		if (built) return project(built);
+		if (built) {
+			return project(built);
+		}
 		let full: CommandSnapshot | undefined;
 		const body = (): CommandSnapshot => {
-			if (full) return full;
+			if (full) {
+				return full;
+			}
 			const node = parent.subCommands[name]!;
 			full = projected.get(node) ?? projectLocal(node);
 			// Later projections of this node, e.g. through its own children, return the stand-in.
-			if (!projected.has(node)) projected.set(node, snapshot);
+			if (!projected.has(node)) {
+				projected.set(node, snapshot);
+			}
 			return full;
 		};
 		const snapshot: CommandSnapshot = Object.freeze(
@@ -551,7 +587,7 @@ function snapshotFlags(
 	node: CommandNode,
 	defaults: ReadonlyMap<ArgDef | FlagDef, SerializableDefault>,
 ): Record<string, FlagSnapshot> {
-	const flags: Record<string, FlagSnapshot> = Object.create(null);
+	const flags = Object.create(null) as Record<string, FlagSnapshot>;
 	for (const [name, def] of Object.entries(node.effectiveFlags)) {
 		flags[name] = snapshotFlag(
 			def,
@@ -565,7 +601,7 @@ function snapshotFlags(
 
 function projectMeta(
 	meta: CommandMeta,
-	sections: readonly CommandSection[] | undefined,
+	sections: ReadonlyArray<CommandSection> | undefined,
 ): Readonly<CommandMeta> {
 	return freezeCompact({
 		...Object.fromEntries(extraEntries(meta, CORE_COMMAND_KEYS)),

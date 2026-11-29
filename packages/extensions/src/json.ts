@@ -1,9 +1,5 @@
-import {
-	type ExtensionContext,
-	type ExtensionFactory,
-	CrustError,
-	defineExtension,
-} from "@crustjs/core";
+import { CrustError, defineExtension } from "@crustjs/core";
+import type { ExtensionContext, ExtensionFactory } from "@crustjs/core";
 
 const jsonFlags = {
 	json: {
@@ -18,8 +14,12 @@ const jsonFlags = {
  * error opts into with the `detailsKey` property (`jsonErrorDetails`).
  */
 function errorData(error: unknown, detailsKey: symbol): unknown {
-	if (error instanceof CrustError) return error.toJSON();
-	if (!(error instanceof Error)) return { message: String(error) };
+	if (error instanceof CrustError) {
+		return error.toJSON();
+	}
+	if (!(error instanceof Error)) {
+		return { message: String(error) };
+	}
 	const message = error.message || String(error);
 	const details: unknown = (error as Error & Record<symbol, unknown>)[detailsKey];
 	return details === undefined ? { message } : { message, details };
@@ -72,13 +72,15 @@ export const json: ExtensionFactory<[], {}, [], typeof jsonFlags> = /* @__PURE__
 			/** JSON text for `value`, or a clear failure naming `what` when JSON cannot represent it exactly. */
 			const serialize = (value: unknown, what: string): string => {
 				try {
-					return JSON.stringify(parseJsonValue(value), (_key, item) => {
-						if (Object.is(item, -0)) throw new TypeError("-0 does not survive JSON");
+					return JSON.stringify(parseJsonValue(value), (_key, item: unknown) => {
+						if (Object.is(item, -0)) {
+							throw new TypeError("-0 does not survive JSON");
+						}
 						return item;
 					});
-				} catch (cause) {
-					const reason = cause instanceof Error ? ` (${cause.message})` : "";
-					throw new Error(`--json: ${what} is not JSON data${reason}.`, { cause });
+				} catch (error) {
+					const reason = error instanceof Error ? ` (${error.message})` : "";
+					throw new Error(`--json: ${what} is not JSON data${reason}.`, { cause: error });
 				}
 			};
 			/** One NDJSON line of a generator action's stream. */
@@ -91,13 +93,17 @@ export const json: ExtensionFactory<[], {}, [], typeof jsonFlags> = /* @__PURE__
 			// A `.output()` command's result is its data, so its `stdout()` text is held: dropped once a
 			// result is out, written to stderr otherwise. shortcut: held text stays in memory until the
 			// invocation ends; add a size cap that flushes to stderr if anyone hits it.
-			let held: (string | Uint8Array)[] | undefined = ctx.command.output ? [] : undefined;
+			let held: Array<string | Uint8Array> | undefined = ctx.command.output ? [] : undefined;
 			let dropped = false;
 			const flush = () => {
-				if (!held) return;
+				if (!held) {
+					return;
+				}
 				const chunks = held;
 				held = undefined;
-				for (const chunk of chunks) ctx.stderr.write(chunk);
+				for (const chunk of chunks) {
+					ctx.stderr.write(chunk);
+				}
 			};
 			/** Write a serialized result line and drop held text. A serialization failure never gets here, so `error` flushes it. */
 			const emit = (data: string) => {
@@ -111,8 +117,11 @@ export const json: ExtensionFactory<[], {}, [], typeof jsonFlags> = /* @__PURE__
 			flushHeld.set(ctx, flush);
 			return {
 				text(chunk) {
-					if (held) held.push(typeof chunk === "string" ? chunk : Buffer.from(chunk));
-					else if (!dropped) ctx.stderr.write(chunk);
+					if (held) {
+						held.push(typeof chunk === "string" ? chunk : Buffer.from(chunk));
+					} else if (!dropped) {
+						ctx.stderr.write(chunk);
+					}
 				},
 				diag: ctx.stderr.write,
 				stream() {
@@ -122,7 +131,9 @@ export const json: ExtensionFactory<[], {}, [], typeof jsonFlags> = /* @__PURE__
 				result(value) {
 					if (value === undefined) {
 						// The stream still ends with one result line; an `undefined` result has no `data`.
-						if (streaming) ctx.stdout('{"type":"result"}');
+						if (streaming) {
+							ctx.stdout('{"type":"result"}');
+						}
 						flush();
 					} else {
 						const data = serialize(value, "the command result");
@@ -150,11 +161,15 @@ export const json: ExtensionFactory<[], {}, [], typeof jsonFlags> = /* @__PURE__
 		.postRun((ctx) => flushHeld.get(ctx)?.())
 		// Argv that fails to parse never selects the renderer, but the person still asked for JSON.
 		.onError((error, ctx) => {
-			if (flushHeld.has(ctx) || !(error instanceof CrustError) || !error.is("PARSE")) return;
+			if (flushHeld.has(ctx) || !(error instanceof CrustError) || !error.is("PARSE")) {
+				return;
+			}
 			// shortcut: on a `PARSE` failure before binding, a `--json` meant for a passthrough argument also selects JSON here, since the hook cannot see where passthrough starts; upgrade if Core reports that boundary.
 			const end = ctx.argv.indexOf("--");
 			const words = end === -1 ? ctx.argv : ctx.argv.slice(0, end);
-			if (!words.includes("--json")) return;
+			if (!words.includes("--json")) {
+				return;
+			}
 			return () => ctx.stderr(JSON.stringify(error.toJSON()));
 		}),
 );

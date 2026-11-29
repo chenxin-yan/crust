@@ -43,7 +43,7 @@ describe("createPromptIO screen", () => {
 	it("keeps a line break written into a wrapped row when resize() rewraps", () => {
 		const harness = createPromptIO();
 		harness.resize(10, 5);
-		harness.io.output.write("abcdefghijkl\x1B[1A\r1234567890\nXY");
+		harness.io.output.write("abcdefghijkl\u001B[1A\r1234567890\nXY");
 		harness.resize(80, 5);
 
 		expect(harness.screen()).toBe("1234567890\nXY");
@@ -66,7 +66,7 @@ describe("createPromptIO screen", () => {
 
 	it("blanks the rest of a wide character when either half is overwritten", () => {
 		const harness = createPromptIO();
-		harness.io.output.write("界x\ra\n界y\x1B[2Gb");
+		harness.io.output.write("界x\ra\n界y\u001B[2Gb");
 
 		expect(harness.screen()).toBe("a x\n by");
 	});
@@ -82,16 +82,18 @@ describe("createPromptIO screen", () => {
 
 	it("parses an escape sequence split across writes", () => {
 		const harness = createPromptIO();
-		harness.io.output.write("\x1B[");
+		harness.io.output.write("\u001B[");
 		harness.io.output.write("31mred");
-		harness.io.output.write("\x1B[0m");
+		harness.io.output.write("\u001B[0m");
 
 		expect(harness.screen()).toBe("red");
 	});
 
 	it("gives hyperlink escape sequences no width", () => {
 		const harness = createPromptIO();
-		harness.io.output.write(`\x1B]8;;https://example.com/${"p".repeat(80)}\x07link\x1B]8;;\x07`);
+		harness.io.output.write(
+			`\u001B]8;;https://example.com/${"p".repeat(80)}\u0007link\u001B]8;;\u0007`,
+		);
 
 		expect(harness.screen()).toBe("link");
 	});

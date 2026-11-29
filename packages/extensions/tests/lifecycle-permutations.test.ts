@@ -22,21 +22,24 @@ interface Run {
 }
 
 /** Split one stream on the fixture's per-order markers. */
-function splitRuns(stream: string): Run[] {
-	const runs: Run[] = [];
+function splitRuns(stream: string): Array<Run> {
+	const runs: Array<Run> = [];
 	const pattern = /@@\d+ ([^@]+)@@\r?\n/g;
 	let previous: { order: string; start: number } | undefined;
 	for (const match of stream.matchAll(pattern)) {
-		if (previous)
+		if (previous) {
 			runs.push({ order: previous.order, output: stream.slice(previous.start, match.index) });
+		}
 		previous = { order: match[1]!, start: match.index + match[0].length };
 	}
-	if (previous) runs.push({ order: previous.order, output: stream.slice(previous.start) });
+	if (previous) {
+		runs.push({ order: previous.order, output: stream.slice(previous.start) });
+	}
 	return runs;
 }
 
-function distinct(runs: readonly Run[]): Map<string, string[]> {
-	const outputs = new Map<string, string[]>();
+function distinct(runs: ReadonlyArray<Run>): Map<string, Array<string>> {
+	const outputs = new Map<string, Array<string>>();
 	for (const { order, output } of runs) {
 		const orders = outputs.get(output) ?? [];
 		orders.push(order);
@@ -46,7 +49,7 @@ function distinct(runs: readonly Run[]): Map<string, string[]> {
 }
 
 /** Each distinct output with one example order and how many orders produced it. */
-function summarize(outputs: Map<string, string[]>) {
+function summarize(outputs: Map<string, Array<string>>) {
 	return [...outputs].map(([output, orders]) => ({
 		output,
 		count: orders.length,
@@ -54,7 +57,7 @@ function summarize(outputs: Map<string, string[]>) {
 	}));
 }
 
-function runPiped(argv: readonly string[]) {
+function runPiped(argv: ReadonlyArray<string>) {
 	const result = spawnSync(bun, [fixture, JSON.stringify(argv)], {
 		encoding: "utf8",
 		timeout: 120_000,
@@ -65,9 +68,9 @@ function runPiped(argv: readonly string[]) {
 	return [splitRuns(result.stdout), splitRuns(result.stderr)] as const;
 }
 
-function runTty(argv: readonly string[]) {
+function runTty(argv: ReadonlyArray<string>) {
 	const command = [bun, fixture, JSON.stringify(argv)]
-		.map((part) => `'${part.replaceAll("'", "'\\''")}'`)
+		.map((part) => `'${part.replaceAll("'", String.raw`'\''`)}'`)
 		.join(" ");
 	const result = spawnSync(script!, ["-qec", command, "/dev/null"], {
 		encoding: "utf8",
@@ -81,13 +84,13 @@ function runTty(argv: readonly string[]) {
 }
 
 /** The fixture's order count: a rotation and its reverse per extension in a run's order. */
-const orderCount = (runs: readonly Run[]) => 2 * runs[0]!.order.split(",").length;
+const orderCount = (runs: ReadonlyArray<Run>) => 2 * runs[0]!.order.split(",").length;
 const oneOutput = (count: number) => [
 	{ output: expect.any(String), count, example: expect.any(String) },
 ];
 
 // `gate`: whether the preRun gate runs, which it must exactly when the Command Action runs.
-const pipedCases: readonly { argv: readonly string[]; gate: boolean }[] = [
+const pipedCases: ReadonlyArray<{ argv: ReadonlyArray<string>; gate: boolean }> = [
 	{ argv: ["--help", "--version"], gate: false },
 	{ argv: ["--version", "--help"], gate: false },
 	{ argv: ["deploy", "--preview", "--help"], gate: false },
@@ -100,7 +103,7 @@ const pipedCases: readonly { argv: readonly string[]; gate: boolean }[] = [
 	{ argv: [], gate: true },
 ];
 
-const ttyCases: readonly (readonly string[])[] = [
+const ttyCases: ReadonlyArray<ReadonlyArray<string>> = [
 	["--help", "--no-color"],
 	["--no-color", "--help"],
 	["--help"],

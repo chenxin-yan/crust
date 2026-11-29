@@ -40,7 +40,9 @@ function acme(command: string, env: Record<string, string> = {}) {
 			timeout: 30_000,
 		},
 	);
-	if (result.error) throw result.error;
+	if (result.error) {
+		throw result.error;
+	}
 	return result;
 }
 

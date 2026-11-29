@@ -7,7 +7,8 @@ import { which } from "@crustjs/utils/process";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import crustPackage from "../package.json" with { type: "json" };
-import { type BuildCompiler, resolveNodeBuildRunner } from "./compilers.ts";
+import { resolveNodeBuildRunner } from "./compilers.ts";
+import type { BuildCompiler } from "./compilers.ts";
 import {
 	assertNodeExeBackendSupports,
 	crustInstallPath,

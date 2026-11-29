@@ -17,11 +17,11 @@ const modifiersEnabled = () => resolveModifierCapability("auto");
 const colorsEnabled = () => resolveColorDepth("auto") !== "none";
 
 function modifier(open: number, close: number): PlainStyleFn {
-	return plainStyleFn({ open: `\x1b[${open}m`, close: `\x1b[${close}m` }, modifiersEnabled);
+	return plainStyleFn({ open: `\u001b[${open}m`, close: `\u001b[${close}m` }, modifiersEnabled);
 }
 
 function color(open: number, close: number): PlainStyleFn {
-	return plainStyleFn({ open: `\x1b[${open}m`, close: `\x1b[${close}m` }, colorsEnabled);
+	return plainStyleFn({ open: `\u001b[${open}m`, close: `\u001b[${close}m` }, colorsEnabled);
 }
 
 // A pure call (unlike a property read) lets bundlers drop every helper a consumer

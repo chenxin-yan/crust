@@ -15,7 +15,7 @@ import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
 const originalCwd = process.cwd;
 
 function readJson<T>(path: string): T {
-	return JSON.parse(readFileSync(path, "utf-8")) as T;
+	return JSON.parse(readFileSync(path, "utf8")) as T;
 }
 
 afterEach(reapBoundedProcesses);
@@ -34,7 +34,9 @@ describe.skipIf(!which("bun") || !which("npm"))("Bun runtime package", everyHost
 	// Windows shims: npm writes `<command>.cmd`, Bun writes `<command>.exe`.
 	const bin = (dir: string, command: string) => {
 		const base = join(dir, "node_modules", ".bin", command);
-		if (process.platform !== "win32") return base;
+		if (process.platform !== "win32") {
+			return base;
+		}
 		return existsSync(`${base}.exe`) ? `${base}.exe` : `${base}.cmd`;
 	};
 

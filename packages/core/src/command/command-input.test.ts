@@ -545,8 +545,8 @@ describe("parseCommandInput", () => {
 			const error = (() => {
 				try {
 					parseCommandInput(go, { [name]: "-" });
-				} catch (caught) {
-					return caught;
+				} catch (error_) {
+					return error_;
 				}
 			})();
 			expect(error).toBeInstanceOf(CrustError);
@@ -600,8 +600,8 @@ describe("parseCommandInput", () => {
 			const error = (() => {
 				try {
 					parseCommandInput(snapshot, values);
-				} catch (caught) {
-					return caught;
+				} catch (error_) {
+					return error_;
 				}
 			})();
 			expect(error).toEqual(

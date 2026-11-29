@@ -33,7 +33,7 @@ export interface FilterOptions<T> {
 	/** The prompt message displayed to the user */
 	readonly message?: string | undefined;
 	/** List of choices — strings or `{ label, value, hint? }` objects */
-	readonly choices: readonly Choice<T>[];
+	readonly choices: ReadonlyArray<Choice<T>>;
 	/** Initial value — if provided, the prompt is skipped and this value is returned immediately */
 	readonly initial?: T | undefined;
 	/** Default value — matches a choice using reference equality for object values. Returned automatically in non-interactive environments. */
@@ -60,9 +60,9 @@ interface FilterState<T> {
 	/** Cursor position within the query text */
 	readonly cursorPos: number;
 	/** All normalized choices (unfiltered) */
-	readonly choices: readonly NormalizedChoice<T>[];
+	readonly choices: ReadonlyArray<NormalizedChoice<T>>;
 	/** Filtered results matching the current query */
-	readonly results: readonly FuzzyFilterResult<T, NormalizedChoice<T>>[];
+	readonly results: ReadonlyArray<FuzzyFilterResult<T, NormalizedChoice<T>>>;
 	/** Cursor position in the filtered results list */
 	readonly listCursor: number;
 	/** Scroll offset for the filtered results viewport */
@@ -108,7 +108,7 @@ function renderFilter<T>(
 	// Query input line
 	const queryLine = renderTextWithCursor(state.query, state.cursorPos, theme, placeholder);
 
-	const lines: string[] = [formatPromptLine(prefix, msg, queryLine)];
+	const lines: Array<string> = [formatPromptLine(prefix, msg, queryLine)];
 
 	// Filtered results list
 	const totalResults = state.results.length;
@@ -202,15 +202,15 @@ function renderSubmitted<T>(
  * ```
  */
 // Narrowing overloads — see `select` for the pattern rationale.
-export function filter<const C extends readonly string[]>(
+export function filter<const C extends ReadonlyArray<string>>(
 	options: FilterOptions<string> & { readonly choices: C & NotChoiceTuple<C> },
 	io?: TerminalIO,
 ): Promise<string>;
-export function filter<T, const C extends readonly Choice<T>[] = readonly Choice<T>[]>(
+export function filter<T, const C extends ReadonlyArray<Choice<T>> = ReadonlyArray<Choice<T>>>(
 	options: FilterOptions<T> & { readonly choices: C & NotChoiceTuple<C> },
 	io?: TerminalIO,
 ): Promise<T>;
-export function filter<const C extends readonly Choice<unknown>[]>(
+export function filter<const C extends ReadonlyArray<Choice<unknown>>>(
 	options: FilterOptions<ChoiceValue<C>> & { readonly choices: C },
 	io?: TerminalIO,
 ): Promise<ChoiceValue<C>>;
@@ -220,7 +220,9 @@ export async function filter<T>(options: FilterOptions<T>, io?: TerminalIO): Pro
 		options.default === undefined ? [] : [options.default],
 		io,
 	);
-	if (setup.shortCircuited) return setup.value;
+	if (setup.shortCircuited) {
+		return setup.value;
+	}
 
 	const { choices, cursor, maxVisible, promptIO, scrollOffset } = setup;
 	const initialState: FilterState<T> = {

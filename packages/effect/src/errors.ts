@@ -1,4 +1,5 @@
-import { CrustError, type CrustErrorCode, type CrustErrorDetails } from "@crustjs/core";
+import { CrustError } from "@crustjs/core";
+import type { CrustErrorCode, CrustErrorDetails } from "@crustjs/core";
 import { Cause, Data, Effect, Exit } from "effect";
 
 /** Fields shared by every tagged Crust error; `cause` keeps the original for rethrow. */
@@ -49,11 +50,21 @@ const fields = <C extends CrustErrorCode>(error: CrustError<C>): CrustErrorField
 
 /** Wrap a caught {@link CrustError} in the tagged class for its `code`. */
 export function fromCrustError(error: CrustError): CrustTaggedError {
-	if (error.is("DEFINITION")) return new CrustDefinitionError(fields(error));
-	if (error.is("VALIDATION")) return new CrustValidationError(fields(error));
-	if (error.is("PARSE")) return new CrustParseError(fields(error));
-	if (error.is("ENV")) return new CrustEnvError(fields(error));
-	if (error.is("OUTPUT")) return new CrustOutputError(fields(error));
+	if (error.is("DEFINITION")) {
+		return new CrustDefinitionError(fields(error));
+	}
+	if (error.is("VALIDATION")) {
+		return new CrustValidationError(fields(error));
+	}
+	if (error.is("PARSE")) {
+		return new CrustParseError(fields(error));
+	}
+	if (error.is("ENV")) {
+		return new CrustEnvError(fields(error));
+	}
+	if (error.is("OUTPUT")) {
+		return new CrustOutputError(fields(error));
+	}
 	// SAFETY: only six codes exist and `is()` narrows `this`, not the remainder, so this is COMMAND_NOT_FOUND.
 	return new CrustCommandNotFoundError(fields(error as CrustError<"COMMAND_NOT_FOUND">));
 }
@@ -87,8 +98,12 @@ export function tryCrust<A>(
 		catch: (error) => error,
 	}).pipe(
 		Effect.catch((error) => {
-			if (isAbortError(error)) return Effect.interrupt;
-			if (error instanceof CrustError) return Effect.fail(fromCrustError(error));
+			if (isAbortError(error)) {
+				return Effect.interrupt;
+			}
+			if (error instanceof CrustError) {
+				return Effect.fail(fromCrustError(error));
+			}
 			return Effect.die(error);
 		}),
 	);
@@ -96,14 +111,17 @@ export function tryCrust<A>(
 
 /** Rethrow the original error behind a failed Cause so Core renders it unchanged. */
 function unwrapCause(cause: Cause.Cause<unknown>): never {
-	if (Cause.hasInterruptsOnly(cause))
+	if (Cause.hasInterruptsOnly(cause)) {
 		throw new DOMException("Effect was interrupted.", "AbortError");
+	}
 	const error = Cause.squash(cause);
 	throw isCrustTaggedError(error) ? error.cause : error;
 }
 
 /** Return the success value; failures rethrow the original error, interruption an `AbortError`. */
 export function unwrapExit<A, E>(exit: Exit.Exit<A, E>): A {
-	if (Exit.isSuccess(exit)) return exit.value;
+	if (Exit.isSuccess(exit)) {
+		return exit.value;
+	}
 	return unwrapCause(exit.cause);
 }

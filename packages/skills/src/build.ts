@@ -23,7 +23,7 @@ export interface WriteSkillsOptions {
 	/** Generated skill description. Defaults to the root command description. */
 	readonly description?: string | undefined;
 	/** Hand-authored skill directories included alongside the generated skill. A relative path resolves against the working directory. */
-	readonly extras?: readonly (string | URL)[] | undefined;
+	readonly extras?: ReadonlyArray<string | URL> | undefined;
 }
 
 /**
@@ -32,7 +32,7 @@ export interface WriteSkillsOptions {
 export async function writeSkills({
 	app,
 	...options
-}: WriteSkillsOptions): Promise<readonly string[]> {
+}: WriteSkillsOptions): Promise<ReadonlyArray<string>> {
 	return await writeSkillSource(await app?.snapshot(), options);
 }
 
@@ -40,14 +40,14 @@ export async function writeSkills({
 export async function writeSkillsFromSnapshot(
 	snapshot: CommandSnapshot,
 	options: Omit<WriteSkillsOptions, "app">,
-): Promise<readonly string[]> {
+): Promise<ReadonlyArray<string>> {
 	return await writeSkillSource(snapshot, options);
 }
 
 async function writeSkillSource(
 	snapshot: CommandSnapshot | undefined,
 	options: Omit<WriteSkillsOptions, "app">,
-): Promise<readonly string[]> {
+): Promise<ReadonlyArray<string>> {
 	const outDir = resolve(options.outDir);
 	if (basename(outDir) !== "skills") {
 		throw new Error(`Skill source outDir "${outDir}" must be named "skills".`);
@@ -87,12 +87,12 @@ async function writeSkillSource(
 export async function renderSkills(
 	snapshot: CommandSnapshot | undefined,
 	options: Omit<WriteSkillsOptions, "app" | "outDir">,
-): Promise<readonly RenderedFile[]> {
+): Promise<ReadonlyArray<RenderedFile>> {
 	if (snapshot === undefined && (options.extras?.length ?? 0) === 0) {
 		throw new Error("Nothing to write: provide an app or at least one extra skill directory.");
 	}
 
-	const skills = new Map<string, readonly RenderedFile[]>();
+	const skills = new Map<string, ReadonlyArray<RenderedFile>>();
 
 	for (const sourceDir of options.extras ?? []) {
 		const bundle = await loadBundleFiles(sourceDir);

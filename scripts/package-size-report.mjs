@@ -147,7 +147,9 @@ async function bundleEntries(pkgDir, pkg) {
 	const entries = {};
 	for (const [entry, target] of Object.entries(pkg.exports ?? {})) {
 		const file = target?.import ?? target;
-		if (!file || !/\.(js|mjs|cjs)$/.test(file)) continue;
+		if (!file || !/\.(js|mjs|cjs)$/.test(file)) {
+			continue;
+		}
 		entries[entry] = await gzippedBundle(
 			resolve(pkgDir, file),
 			peers(pkg),
@@ -198,16 +200,22 @@ function footprint(pkgDir, pkg, resolveDep, unpackedOf) {
 	const seen = new Set();
 	/** @type {(dir: string, manifest: PackageManifest) => void} */
 	const visit = (dir, manifest) => {
-		if (seen.has(dir)) return;
+		if (seen.has(dir)) {
+			return;
+		}
 		seen.add(dir);
 		for (const name of Object.keys(manifest.dependencies ?? {})) {
 			const depDir = resolveDep(name, dir);
-			if (depDir) visit(depDir, readPackage(depDir));
+			if (depDir) {
+				visit(depDir, readPackage(depDir));
+			}
 		}
 	};
 	visit(pkgDir, pkg);
 	let total = 0;
-	for (const dir of seen) total += unpackedOf(dir);
+	for (const dir of seen) {
+		total += unpackedOf(dir);
+	}
 	return total;
 }
 
@@ -281,8 +289,12 @@ async function measure(root) {
 function resolveInstalled(name, fromDir, root) {
 	for (let dir = fromDir; ; dir = dirname(dir)) {
 		const candidate = join(dir, "node_modules", name);
-		if (existsSync(join(candidate, "package.json"))) return candidate;
-		if (dir === root || dirname(dir) === dir) return undefined;
+		if (existsSync(join(candidate, "package.json"))) {
+			return candidate;
+		}
+		if (dir === root || dirname(dir) === dir) {
+			return undefined;
+		}
 	}
 }
 
@@ -296,7 +308,9 @@ async function measurePublished(root) {
 			[packed] = npmPack([`${pkg.name}@latest`], root);
 		} catch (error) {
 			const { stdout } = /** @type {{ stdout?: string }} */ (error);
-			if (stdout && JSON.parse(stdout).error?.code === "E404") continue;
+			if (stdout && JSON.parse(stdout).error?.code === "E404") {
+				continue;
+			}
 			throw error;
 		}
 		/** @type {PackageSizes} */
@@ -338,12 +352,18 @@ async function measurePublished(root) {
 /** @type {(bytes: number) => string} */
 const kb = (bytes) => `${(bytes / 1024).toFixed(2)} KB`;
 /** @type {(bytes: number | undefined) => string} */
-const fmt = (bytes) => (bytes == null ? "—" : kb(bytes));
+const fmt = (bytes) => (bytes === null || bytes === undefined ? "—" : kb(bytes));
 /** @type {(b: number | undefined, h: number | undefined) => string} */
 const delta = (b, h) => {
-	if (b == null) return "new";
-	if (h == null) return "removed";
-	if (h === b) return "±0";
+	if (b === null || b === undefined) {
+		return "new";
+	}
+	if (h === null || h === undefined) {
+		return "removed";
+	}
+	if (h === b) {
+		return "±0";
+	}
 	const d = h - b;
 	// sub-0.01 KB deltas render in bytes instead of a misleading "+0.00 KB"
 	const abs = Math.abs(d);

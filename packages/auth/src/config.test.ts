@@ -13,7 +13,9 @@ function reason(run: () => unknown): string | undefined {
 	try {
 		run();
 	} catch (error) {
-		if (error instanceof OAuthConfigError) return error.reason;
+		if (error instanceof OAuthConfigError) {
+			return error.reason;
+		}
 		throw error;
 	}
 	return undefined;
@@ -124,7 +126,7 @@ describe("defineServers", () => {
 		"/cb/",
 		"/cb/.",
 		"/",
-		"/a\\b",
+		String.raw`/a\b`,
 		"/a b",
 		42,
 	])("refuses the redirectPath %s", (redirectPath) => {
@@ -133,7 +135,7 @@ describe("defineServers", () => {
 		).toBe("invalid-option");
 	});
 
-	it.each(["/café", "/a<b", "/a{b}", '/a"b', "/a`b", "/a\x01b"])(
+	it.each(["/café", "/a<b", "/a{b}", '/a"b', "/a`b", "/a\u0001b"])(
 		"refuses the redirectPath %j, which a browser would send encoded",
 		(redirectPath) => {
 			expect(

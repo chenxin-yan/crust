@@ -12,7 +12,7 @@ import { CrustError } from "../errors.ts";
 
 /** Minimal hand-rolled Standard Schema (no vendor dependency). */
 function schema<Input, Output>(
-	validate: (value: Input) => { value: Output } | { issues: { message: string }[] },
+	validate: (value: Input) => { value: Output } | { issues: Array<{ message: string }> },
 ): StandardSchema<Input, Output> {
 	return {
 		"~standard": {
@@ -25,7 +25,9 @@ function schema<Input, Output>(
 
 const port = () =>
 	schema<string | undefined, number>((raw) => {
-		if (raw === undefined) return { issues: [{ message: "port is required" }] };
+		if (raw === undefined) {
+			return { issues: [{ message: "port is required" }] };
+		}
 		const value = Number(raw);
 		return Number.isInteger(value) && value > 0
 			? { value }
@@ -43,8 +45,8 @@ describe("Standard Schema on arg definitions", () => {
 	});
 
 	it("variadic schema args receive the raw string array", async () => {
-		let received: string[] | undefined;
-		const upper = schema<string[], string[]>((raw) => ({
+		let received: Array<string> | undefined;
+		const upper = schema<Array<string>, Array<string>>((raw) => ({
 			value: raw.map((s) => s.toUpperCase()),
 		}));
 
@@ -133,10 +135,13 @@ describe("Standard Schema on flag definitions", () => {
 
 		const outcome = await app.run([], { args: { input: "oops" }, flags: { port: "nope" } });
 		expect(outcome.status).toBe("failed");
-		if (outcome.status !== "failed") throw new Error("Expected failure");
+		if (outcome.status !== "failed") {
+			throw new Error("Expected failure");
+		}
 		expect(outcome.error).toBeInstanceOf(CrustError);
-		if (!(outcome.error instanceof CrustError) || !outcome.error.is("VALIDATION"))
+		if (!(outcome.error instanceof CrustError) || !outcome.error.is("VALIDATION")) {
 			throw outcome.error;
+		}
 		expect(outcome.error.details?.issues.map((issue) => issue.path).sort()).toEqual([
 			"args.input",
 			"flags.port",
@@ -145,7 +150,7 @@ describe("Standard Schema on flag definitions", () => {
 
 	it("multiple schema flags receive the raw value array", async () => {
 		let received: string | undefined;
-		const csv = schema<string[] | undefined, string>((raw) => ({
+		const csv = schema<Array<string> | undefined, string>((raw) => ({
 			value: (raw ?? []).join(","),
 		}));
 		const app = new Crust("cli")

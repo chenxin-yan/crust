@@ -18,6 +18,8 @@ await app.execute();
 export async function matches() {
 	//#region run
 	const outcome = await app.run(["search"], { args: { task: ["rotate", "key"] } });
-	if (outcome.status === "completed") console.log(outcome.result[0]?.command); // my-cli keys rotate
+	if (outcome.status === "completed") {
+		console.log(outcome.result[0]?.command);
+	} // my-cli keys rotate
 	//#endregion
 }

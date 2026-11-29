@@ -14,7 +14,7 @@ export type TargetInfo = {
 
 export type TargetTable<T extends string> = {
 	runtime: "Bun" | "Node";
-	targets: readonly T[];
+	targets: ReadonlyArray<T>;
 	info: Record<T, TargetInfo>;
 };
 
@@ -155,8 +155,8 @@ export const NODE_TARGETS = {
  */
 export function resolveTargets<T extends string>(
 	table: TargetTable<T>,
-	names: readonly string[] | undefined,
-): T[] {
+	names: ReadonlyArray<string> | undefined,
+): Array<T> {
 	if (!names?.length) {
 		const host = hostTarget(table);
 		if (host === null) {
@@ -169,7 +169,9 @@ export function resolveTargets<T extends string>(
 
 	const targets = names.map((input): T => {
 		const exact = table.targets.find((target) => target === input);
-		if (exact) return exact;
+		if (exact) {
+			return exact;
+		}
 
 		const canonical = table.targets.find((target) => table.info[target].alias === input);
 		const hint = canonical ? ` Did you mean "${canonical}"?` : "";
@@ -183,13 +185,17 @@ export function resolveTargets<T extends string>(
 
 /** True on musl-based Linux (Alpine, Void, …). Mirrors the check in Bun's own npm installer. */
 function isMuslHost(): boolean {
-	if (process.platform !== "linux") return false;
+	if (process.platform !== "linux") {
+		return false;
+	}
 	try {
 		// SAFETY: @types/node types the report as `object`; header.glibcVersionRuntime is a documented field.
 		const report = process.report?.getReport() as
 			| { header?: { glibcVersionRuntime?: string } }
 			| undefined;
-		if (report?.header) return report.header.glibcVersionRuntime === undefined;
+		if (report?.header) {
+			return report.header.glibcVersionRuntime === undefined;
+		}
 	} catch {
 		// process.report is unavailable in some embedders; fall through to the file probe.
 	}

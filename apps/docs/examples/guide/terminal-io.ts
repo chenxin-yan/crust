@@ -7,8 +7,11 @@ export const list = new Crust("ls")
 	.action(({ flags, stdout }) => {
 		const names = ["a.txt", "b.txt"];
 		// [!code highlight]
-		if (flags.null) stdout.write(names.map((name) => `${name}\0`).join(""));
-		else stdout(names.join("\n"));
+		if (flags.null) {
+			stdout.write(names.map((name) => `${name}\0`).join(""));
+		} else {
+			stdout(names.join("\n"));
+		}
 	});
 //#endregion
 
@@ -26,7 +29,9 @@ export const status = new Crust("status").action(({ stdout }) => {
 	}
 	const width = Math.min(stdout.columns ?? 80, 60);
 	stdout("NAME".padEnd(width / 2) + "STATE");
-	for (const [name, state] of rows) stdout(name.padEnd(width / 2) + state);
+	for (const [name, state] of rows) {
+		stdout(name.padEnd(width / 2) + state);
+	}
 });
 //#endregion
 
@@ -44,7 +49,9 @@ export const lines = new Crust("wc")
 			text = await readFile(args.file, "utf8");
 		} else {
 			// [!code highlight:2]
-			if (stdin.isTTY) throw new CrustError("VALIDATION", "Pass a file, or pipe text to stdin.");
+			if (stdin.isTTY) {
+				throw new CrustError("VALIDATION", "Pass a file, or pipe text to stdin.");
+			}
 			text = await stdin.text();
 		}
 		stdout(String(text.split("\n").length - 1));
@@ -71,7 +78,9 @@ import type { OutputStream } from "@crustjs/core";
 /** Show `text` in `$PAGER` on a terminal; print it as it is anywhere else. */
 async function page(text: string, stdout: OutputStream, signal: AbortSignal): Promise<void> {
 	const pager = process.env.PAGER ?? "less";
-	if (!stdout.isTTY || pager === "" || pager === "cat") return stdout.write(text);
+	if (!stdout.isTTY || pager === "" || pager === "cat") {
+		return stdout.write(text);
+	}
 	const child = spawn(pager, {
 		shell: true,
 		stdio: ["pipe", "inherit", "inherit"],

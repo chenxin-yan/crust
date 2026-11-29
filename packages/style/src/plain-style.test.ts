@@ -5,7 +5,7 @@ import { createStyle } from "./create-style.ts";
 import { createPlainStyle } from "./plain-style.ts";
 import type { StyleOptions } from "./types.ts";
 
-const options: readonly (readonly [label: string, options: StyleOptions])[] = [
+const options: ReadonlyArray<readonly [label: string, options: StyleOptions]> = [
 	["always", { mode: "always" }],
 	["never", { mode: "never" }],
 	["auto, TTY", { overrides: { isTTY: true, term: "xterm-256color" } }],

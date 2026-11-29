@@ -1,9 +1,5 @@
-import {
-	type ContextInstance,
-	type ExtensionFactory,
-	defineContext,
-	defineExtension,
-} from "@crustjs/core";
+import { defineContext, defineExtension } from "@crustjs/core";
+import type { ContextInstance, ExtensionFactory } from "@crustjs/core";
 
 const yesFlags = {
 	yes: {
@@ -28,10 +24,16 @@ export class ConfirmationRequiredError extends Error {
 const confirmContext = /* @__PURE__ */ defineContext("confirm")
 	.flags(yesFlags)
 	.setup(({ flags }): Confirm => async (message) => {
-		if (flags.yes === true) return;
+		if (flags.yes === true) {
+			return;
+		}
 		const confirmed = await (await import("./confirmation-prompt.ts")).promptConfirmation(message);
-		if (confirmed === undefined) throw new ConfirmationRequiredError(message);
-		if (!confirmed) throw new Error(`Not confirmed: ${message} Nothing was changed.`);
+		if (confirmed === undefined) {
+			throw new ConfirmationRequiredError(message);
+		}
+		if (!confirmed) {
+			throw new Error(`Not confirmed: ${message} Nothing was changed.`);
+		}
 	});
 
 /**

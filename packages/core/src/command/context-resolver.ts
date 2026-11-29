@@ -1,17 +1,19 @@
-import {
-	contextNameOf,
-	contextSources,
-	type AnyContextFactory,
-	type AnyContextInstance,
-	type ContextBag,
-	type ContextMap,
-	type ContextValue,
+import { contextNameOf, contextSources } from "../api/context.ts";
+import type {
+	AnyContextFactory,
+	AnyContextInstance,
+	ContextBag,
+	ContextMap,
+	ContextValue,
 } from "../api/context.ts";
-import { CrustError, type CaughtError } from "../errors.ts";
+import { CrustError } from "../errors.ts";
+import type { CaughtError } from "../errors.ts";
 import type { FlagsDef, InferFlags, InvocationIO } from "../types.ts";
 
 function isDisposableValue(value: ContextValue): value is Disposable | AsyncDisposable {
-	if (value === null || (typeof value !== "object" && typeof value !== "function")) return false;
+	if (value === null || (typeof value !== "object" && typeof value !== "function")) {
+		return false;
+	}
 	// SAFETY: structural property probe on an object; both properties are checked below.
 	const candidate = value as Partial<Disposable & AsyncDisposable>;
 	return (
@@ -25,7 +27,9 @@ function registerDisposable(
 	disposal: AsyncDisposableStack,
 	registered: WeakSet<object>,
 ): void {
-	if (!isDisposableValue(value) || registered.has(value)) return;
+	if (!isDisposableValue(value) || registered.has(value)) {
+		return;
+	}
 	// Marked only on actual registration: a bare value returned first must not
 	// block disposal when a later setup decorates the same object and returns it.
 	registered.add(value);
@@ -37,7 +41,7 @@ type ValidatedFlags = InferFlags<FlagsDef>;
 
 export interface ContextResolver {
 	bag<Deps extends ContextMap>(
-		sources: readonly (AnyContextFactory | AnyContextInstance)[],
+		sources: ReadonlyArray<AnyContextFactory | AnyContextInstance>,
 	): ContextBag<Deps>;
 	setValidatedFlags(flags: ValidatedFlags): void;
 	settle(): Promise<void>;
@@ -45,9 +49,9 @@ export interface ContextResolver {
 
 /** Internal lazy invocation container. Public consumers receive scoped Context bags. */
 export function createContextResolver(
-	contexts: readonly AnyContextInstance[],
+	contexts: ReadonlyArray<AnyContextInstance>,
 	// Names of the Contexts whose owned flags the invoked command parses.
-	flagContexts: ReadonlyMap<string, readonly string[]>,
+	flagContexts: ReadonlyMap<string, ReadonlyArray<string>>,
 	io: InvocationIO,
 	disposal: AsyncDisposableStack,
 	signal: AbortSignal,
@@ -80,15 +84,23 @@ export function createContextResolver(
 		from: Entry,
 		target: string,
 		visited = new Set<string>(),
-	): string[] | undefined => {
-		if (from.name === target) return [from.name];
-		if (visited.has(from.name)) return undefined;
+	): Array<string> | undefined => {
+		if (from.name === target) {
+			return [from.name];
+		}
+		if (visited.has(from.name)) {
+			return undefined;
+		}
 		visited.add(from.name);
 		for (const name of from.waitingOn) {
 			const next = entries.get(name);
-			if (!next) continue;
+			if (!next) {
+				continue;
+			}
 			const path = pathTo(next, target, visited);
-			if (path) return [from.name, ...path];
+			if (path) {
+				return [from.name, ...path];
+			}
 		}
 		return undefined;
 	};
@@ -101,7 +113,11 @@ export function createContextResolver(
 		try {
 			const seen = new Set<unknown>();
 			// SAFETY: structural probe of an arbitrary thrown value; the getter is protected by this try block.
-			for (let e = error; e != null && !seen.has(e); e = (e as Partial<{ cause: unknown }>).cause) {
+			for (
+				let e = error;
+				e !== null && e !== undefined && !seen.has(e);
+				e = (e as Partial<{ cause: unknown }>).cause
+			) {
 				seen.add(e);
 				if (
 					e instanceof CrustError &&
@@ -218,7 +234,9 @@ export function createContextResolver(
 					registerDisposable(value, disposal, registered);
 					current.resolve(value);
 				} catch (error) {
-					if (isFlagValidationError(error)) entries.delete(name);
+					if (isFlagValidationError(error)) {
+						entries.delete(name);
+					}
 					current.reject(error);
 				} finally {
 					current.settled = true;
@@ -245,13 +263,15 @@ export function createContextResolver(
 	};
 
 	const makeBag = <Deps extends ContextMap>(
-		sources: readonly (AnyContextFactory | AnyContextInstance)[],
+		sources: ReadonlyArray<AnyContextFactory | AnyContextInstance>,
 		origin: Entry | null,
 	): ContextBag<Deps> => {
 		const bag: Record<string, Promise<ContextValue>> = {};
 		const add = (source: AnyContextFactory | AnyContextInstance): void => {
 			const name = contextNameOf(source);
-			if (Object.hasOwn(bag, name)) return;
+			if (Object.hasOwn(bag, name)) {
+				return;
+			}
 			Object.defineProperty(bag, name, {
 				enumerable: true,
 				get: () => makePull(origin)(name),
@@ -260,9 +280,15 @@ export function createContextResolver(
 			// graph: a provided .of() double cuts the *instance* use list, and a transitive read must
 			// fail loud (missing-context) instead of yielding undefined. An action or a hook reads
 			// only the Contexts it names, so its bag holds no more than those.
-			if (origin) for (const dependency of source.use) add(dependency);
+			if (origin) {
+				for (const dependency of source.use) {
+					add(dependency);
+				}
+			}
 		};
-		for (const source of sources) add(source);
+		for (const source of sources) {
+			add(source);
+		}
 		Object.defineProperty(bag, contextSources, { value: Object.freeze([...sources]) });
 		// SAFETY: the loop defines every name inferred as Deps: the sources, and for a setup their closure.
 		return Object.freeze(bag) as ContextBag<Deps>;

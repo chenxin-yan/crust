@@ -24,7 +24,7 @@ const UNIVERSAL_SKILLS_DIR = ".agents/skills";
  */
 export const ALL_AGENTS =
 	// SAFETY: Object.keys returns exactly the enumerable string keys of AGENTS.
-	Object.keys(AGENTS) as AgentTarget[];
+	Object.keys(AGENTS) as Array<AgentTarget>;
 
 /**
  * Human-readable labels for each agent target.
@@ -67,12 +67,14 @@ const AGENT_ROWS: Readonly<
 function globalSkillsDir(agent: AgentTarget): string | undefined {
 	const [, , dir, overrideVariable, overrideDir = ""] = AGENT_ROWS[agent];
 	const override = overrideVariable && process.env[overrideVariable]?.trim();
-	if (override) return resolve(override, overrideDir);
+	if (override) {
+		return resolve(override, overrideDir);
+	}
 	return dir === null ? undefined : join(homedir(), dir);
 }
 
 /** Returns agents that use the canonical `.agents/skills` layout. */
-export function getUniversalAgents(): AgentTarget[] {
+export function getUniversalAgents(): Array<AgentTarget> {
 	return ALL_AGENTS.filter((agent) => agentClass(agent) === "universal");
 }
 
@@ -81,7 +83,7 @@ export function getUniversalAgents(): AgentTarget[] {
  *
  * @internal
  */
-export function getAdditionalAgents(): AgentTarget[] {
+export function getAdditionalAgents(): Array<AgentTarget> {
 	return ALL_AGENTS.filter((agent) => agentClass(agent) === "additional");
 }
 
@@ -99,7 +101,7 @@ export function isAgentAvailable(agent: AgentTarget, scope: Scope): boolean {
  *
  * @internal
  */
-export function getScopeAgents(scope: Scope): AgentTarget[] {
+export function getScopeAgents(scope: Scope): Array<AgentTarget> {
 	return ALL_AGENTS.filter((agent) => isAgentAvailable(agent, scope));
 }
 
@@ -132,7 +134,7 @@ export function agentDetectionFolder(skillsDir: string, home: string): string | 
  * directory, such as `~/.claude` for `~/.claude/skills`. Project folders are not consulted.
  * Universal agents are not detected: they read the shared folder, which is always linked.
  */
-export async function detectInstalledAgents(): Promise<AgentTarget[]> {
+export async function detectInstalledAgents(): Promise<Array<AgentTarget>> {
 	const home = homedir();
 	return getAdditionalAgents().filter((agent) => {
 		const skillsDir = globalSkillsDir(agent);
@@ -147,7 +149,9 @@ export async function detectInstalledAgents(): Promise<AgentTarget[]> {
  * @internal
  */
 export function resolveAgentPath(agent: AgentTarget, scope: Scope, name: string): string {
-	if (scope === "project") return join(process.cwd(), AGENTS[agent][1], name);
+	if (scope === "project") {
+		return join(process.cwd(), AGENTS[agent][1], name);
+	}
 	const skillsDir = globalSkillsDir(agent);
 	if (skillsDir === undefined) {
 		throw new Error(

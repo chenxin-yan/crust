@@ -1,7 +1,8 @@
 // On POSIX the generated npm launcher replaces itself with the platform binary
 // (execve), so every signal and the exit status belong to the binary alone: no
 // signal is dropped or delivered twice, with or without a controlling terminal.
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import {
 	chmodSync,
@@ -19,7 +20,8 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import type { DistributionTarget } from "../src/distribute.ts";
 import { binaryFilename, generateLauncher } from "../src/launcher.ts";
-import { BUN_TARGETS, type TargetInfo } from "../src/targets.ts";
+import { BUN_TARGETS } from "../src/targets.ts";
+import type { TargetInfo } from "../src/targets.ts";
 import { isRunning } from "./bounded-process.ts";
 import { hostTarget } from "./helpers.ts";
 
@@ -76,10 +78,14 @@ const hasPty =
 let tmpDir: string | undefined;
 
 afterEach(() => {
-	if (!tmpDir) return;
+	if (!tmpDir) {
+		return;
+	}
 	const logPath = join(tmpDir, "child.log");
 	const pid = existsSync(logPath) ? /^ready (\d+)$/m.exec(readFileSync(logPath, "utf8"))?.[1] : "";
-	if (pid && isRunning(Number(pid))) process.kill(Number(pid), "SIGKILL");
+	if (pid && isRunning(Number(pid))) {
+		process.kill(Number(pid), "SIGKILL");
+	}
 	rmSync(tmpDir, { recursive: true, force: true });
 	tmpDir = undefined;
 });
@@ -89,7 +95,9 @@ function stageLauncher(binarySource = `#!${process.execPath}\n${CHILD_SOURCE}`):
 	const dir = mkdtempSync(join(tmpdir(), "crust-launcher-test-"));
 	tmpDir = dir;
 	const bunTarget = hostTarget();
-	if (!bunTarget) throw new Error("No Bun target matches this machine.");
+	if (!bunTarget) {
+		throw new Error("No Bun target matches this machine.");
+	}
 	const info: TargetInfo = BUN_TARGETS.info[bunTarget];
 	const target: DistributionTarget = {
 		target: bunTarget,
@@ -112,7 +120,7 @@ function stageLauncher(binarySource = `#!${process.execPath}\n${CHILD_SOURCE}`):
 	return launcherPath;
 }
 
-function readLog(logPath: string): string[] {
+function readLog(logPath: string): Array<string> {
 	return existsSync(logPath) ? readFileSync(logPath, "utf8").trim().split("\n") : [];
 }
 
@@ -140,13 +148,19 @@ async function runSignaled(
 	const timer = setTimeout(() => {
 		try {
 			process.kill(-launcher.pid!, "SIGKILL");
-		} catch {}
+		} catch {
+			// The group already exited.
+		}
 	}, TIMEOUT);
 	try {
 		const deadline = Date.now() + TIMEOUT;
 		while (!readLog(logPath)[0]?.startsWith("ready ")) {
-			if (Date.now() > deadline) throw new Error("The platform binary never started.");
-			await new Promise((resolve) => setTimeout(resolve, 20));
+			if (Date.now() > deadline) {
+				throw new Error("The platform binary never started.");
+			}
+			await new Promise((resolve) => {
+				setTimeout(resolve, 20);
+			});
 		}
 		deliver(launcher);
 		const [exitCode, signal] = await exited;
@@ -179,7 +193,7 @@ describe.skipIf(process.platform === "win32")("generated npm launcher signals", 
 	it.skipIf(!hasPty)(
 		"leaves terminal Ctrl-C to the child and waits for its cleanup",
 		async () => {
-			const result = await runSignaled("trap", ({ stdin }) => stdin!.write("\x03"), true);
+			const result = await runSignaled("trap", ({ stdin }) => stdin!.write("\u0003"), true);
 			// Exactly one SIGINT: a forwarded duplicate would force-quit a Crust CLI.
 			expect(result).toEqual({ exitCode: 3, signal: null, log: ["got SIGINT", "cleanup done"] });
 		},
@@ -311,7 +325,9 @@ describe.skipIf(process.platform === "win32")("generated npm launcher platform p
 		const dir = mkdtempSync(join(tmpdir(), "crust-launcher-test-"));
 		tmpDir = dir;
 		const bunTarget = hostTarget();
-		if (!bunTarget) throw new Error("No Bun target matches this machine.");
+		if (!bunTarget) {
+			throw new Error("No Bun target matches this machine.");
+		}
 		const info: TargetInfo = BUN_TARGETS.info[bunTarget];
 		const target: DistributionTarget = {
 			target: bunTarget,

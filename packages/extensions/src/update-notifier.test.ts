@@ -14,11 +14,11 @@ import {
 	isNewerVersion,
 	lookUpLatestVersion,
 } from "./update-notifier-check.ts";
-import {
-	type UpdateNotifierCacheAdapter,
-	type UpdateNotifierOptions,
-	type UpdateNotifierState,
-	updateNotifier,
+import { updateNotifier } from "./update-notifier.ts";
+import type {
+	UpdateNotifierCacheAdapter,
+	UpdateNotifierOptions,
+	UpdateNotifierState,
 } from "./update-notifier.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -164,7 +164,12 @@ describe("lookUpLatestVersion", () => {
 	it.each([
 		["nothing", async () => undefined],
 		["an empty version", async () => ""],
-		["a throw", async () => Promise.reject(new Error("offline"))],
+		[
+			"a throw",
+			async () => {
+				throw new Error("offline");
+			},
+		],
 		[
 			"a sync throw",
 			() => {
@@ -176,7 +181,7 @@ describe("lookUpLatestVersion", () => {
 	});
 
 	it("stops waiting at the timeout even when the lookup ignores its signal", async () => {
-		const seen: AbortSignal[] = [];
+		const seen: Array<AbortSignal> = [];
 		const result = await lookUpLatestVersion((signal) => {
 			seen.push(signal);
 			return new Promise<string>(() => {});
@@ -211,7 +216,9 @@ describe("lookUpLatestVersion", () => {
 		};
 		expect(await lookUpLatestVersion(lookup, 10)).toBeNull();
 		// The timeout fires after the call returned; an unhandled rejection fails the run.
-		await new Promise((resolve) => setTimeout(resolve, 30));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 30);
+		});
 	});
 
 	it("does not call the lookup when the invocation signal has already aborted", async () => {
@@ -242,10 +249,10 @@ describe("updateNotifier post-run hook", () => {
 	const originalFetch = globalThis.fetch;
 	// Each test gets its own state directory, so one package name serves every test.
 	const pkgName = "my-cli";
-	let stderrChunks: string[];
+	let stderrChunks: Array<string>;
 	let stderrIsTTY: boolean;
 	let cachedState: UpdateNotifierState | undefined;
-	let tempDirs: string[];
+	let tempDirs: Array<string>;
 
 	beforeEach(async () => {
 		cachedState = undefined;
@@ -403,7 +410,7 @@ describe("updateNotifier post-run hook", () => {
 
 		it("reads the root version without building sibling commands", async () => {
 			vi.stubEnv("CI", "true");
-			const built: string[] = [];
+			const built: Array<string> = [];
 			const command = (name: string) =>
 				defineCommand(name, (c) => {
 					built.push(name);

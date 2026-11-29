@@ -1,14 +1,14 @@
-import {
-	type CommandDefinition,
-	type CommandShape,
-	type CommandSnapshot,
-	type Extension,
-	type ExtensionFactory,
-	defineCommand,
-	defineExtension,
+import { defineCommand, defineExtension } from "@crustjs/core";
+import type {
+	CommandDefinition,
+	CommandShape,
+	CommandSnapshot,
+	Extension,
+	ExtensionFactory,
 } from "@crustjs/core";
 
-import { COMPLETE_COMMAND, type Completer, completerAt } from "./complete.ts";
+import { COMPLETE_COMMAND, completerAt } from "./complete.ts";
+import type { Completer } from "./complete.ts";
 import { textOutput } from "./text-output.ts";
 
 export type { Completer } from "./complete.ts";
@@ -43,7 +43,7 @@ const SUPPORTED_SHELLS = [
 	"zsh",
 	"fish",
 	"powershell",
-] as const satisfies readonly CompletionShell[];
+] as const satisfies ReadonlyArray<CompletionShell>;
 
 /** Options for the completion Extension. */
 export interface CompletionOptions {
@@ -116,7 +116,8 @@ export type CompleteCommandDefinition = CommandDefinition<
 	>
 >;
 
-type OpenCommands = readonly CommandDefinition<any, any, any, any>[];
+// oxlint-disable-next-line typescript/no-explicit-any -- accepts every instantiation.
+type OpenCommands = ReadonlyArray<CommandDefinition<any, any, any, any>>;
 
 // A non-literal name cannot be keyed statically, so it keeps the open command namespace.
 type CompletionCommands<Name extends string> = string extends Name
@@ -255,7 +256,9 @@ const completionFactory: ExtensionFactory<
 						// The scripts read one value per line and fish reads a tab as the start of a
 						// description, so a value with either is left out.
 						for (const value of (await completer?.(args.word ?? "")) ?? []) {
-							if (!/[\r\n\t]/.test(value)) stdout(value);
+							if (!/[\r\n\t]/.test(value)) {
+								stdout(value);
+							}
 						}
 					}),
 		);

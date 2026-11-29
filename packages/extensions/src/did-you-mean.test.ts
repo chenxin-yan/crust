@@ -9,7 +9,7 @@ import { noColor } from "./no-color.ts";
 
 describe("didYouMean", () => {
 	it("reports the unknown command even when a sibling recipe throws", async () => {
-		const built: string[] = [];
+		const built: Array<string> = [];
 		const app = new Crust("app").extend(didYouMean()).add(
 			defineCommand("build", (cmd) => {
 				built.push("build");
@@ -118,7 +118,7 @@ describe("didYouMean", () => {
 		});
 
 		expect(stdout).toContain("Usage:");
-		expect(stdout).not.toContain("\x1b[");
+		expect(stdout).not.toContain("\u001b[");
 		expect(exitCode).toBe(2);
 	});
 
@@ -196,7 +196,7 @@ describe("didYouMean", () => {
 					.action(() => {}),
 			),
 		);
-		const stderrOf = async (...argv: string[]) => (await captureExecute(app, argv)).stderr;
+		const stderrOf = async (...argv: Array<string>) => (await captureExecute(app, argv)).stderr;
 
 		expect(await captureExecute(app, ["create", "--tempalte", "vue"])).toEqual({
 			stdout: "",

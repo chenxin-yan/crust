@@ -25,9 +25,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { deleteJson, readJson, withFileLock, writeJson } from "./persistence.ts";
 
 // Error codes the next `rename` calls fail with, as when another program holds the target open.
-const renameFailures = vi.hoisted((): string[] => []);
+const renameFailures = vi.hoisted((): Array<string> => []);
 // Error codes the next `rm` calls fail with, as when another program holds the lock file open.
-const rmFailures = vi.hoisted((): string[] => []);
+const rmFailures = vi.hoisted((): Array<string> => []);
 // Error codes the next `sync` of a handle opened on the keyed path fails with.
 const syncFailures = vi.hoisted(() => new Map<string, string>());
 // Replaces `read` and `stat` of a handle opened on the keyed path, to model short reads and growth.
@@ -44,13 +44,15 @@ const handleOverrides = vi.hoisted(
 // Error codes the next `close` of a handle opened on the keyed path fails with, after closing.
 const closeFailures = vi.hoisted(() => new Map<string, string>());
 // Durability-relevant fs calls in order, as `<call> <path>`; the fsync order is asserted on it.
-const fsTrace = vi.hoisted((): string[] => []);
+const fsTrace = vi.hoisted((): Array<string> => []);
 vi.mock("node:fs/promises", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:fs/promises")>();
 	const rename = vi.fn(async (from: string, to: string) => {
 		fsTrace.push(`rename ${to}`);
 		const code = renameFailures.shift();
-		if (code !== undefined) throw Object.assign(new Error(code), { code });
+		if (code !== undefined) {
+			throw Object.assign(new Error(code), { code });
+		}
 		return actual.rename(from, to);
 	});
 	// Unprivileged tests cannot give a file another owner, so the owner copy is observed here.
@@ -62,7 +64,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 	const rm: typeof actual.rm = async (path, options) => {
 		fsTrace.push(`rm ${String(path)}`);
 		const code = rmFailures.shift();
-		if (code !== undefined) throw Object.assign(new Error(code), { code });
+		if (code !== undefined) {
+			throw Object.assign(new Error(code), { code });
+		}
 		return actual.rm(path, options);
 	};
 	const open = vi.fn(async (...args: Parameters<typeof actual.open>) => {
@@ -74,7 +78,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 			fsTrace.push(`sync ${path}`);
 			const code = syncFailures.get(path);
 			syncFailures.delete(path);
-			if (code !== undefined) throw Object.assign(new Error(code), { code });
+			if (code !== undefined) {
+				throw Object.assign(new Error(code), { code });
+			}
 			return sync();
 		};
 		const close = handle.close.bind(handle);
@@ -82,7 +88,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 			await close();
 			const code = closeFailures.get(path);
 			closeFailures.delete(path);
-			if (code !== undefined) throw Object.assign(new Error(code), { code });
+			if (code !== undefined) {
+				throw Object.assign(new Error(code), { code });
+			}
 		};
 		const override = handleOverrides.get(path);
 		if (override?.size !== undefined) {
@@ -157,7 +165,9 @@ describe("readJson", () => {
 				buffers.add(buffer.buffer);
 				expect(offset + length).toBeLessThanOrEqual(text.length + 1);
 				// One byte at a time, as a slow filesystem might answer.
-				if (position === text.length || length === 0) return 0;
+				if (position === text.length || length === 0) {
+					return 0;
+				}
 				buffer[offset] = text.charCodeAt(position++);
 				return 1;
 			},
@@ -237,7 +247,7 @@ describe("writeJson", () => {
 		await writeJson(nested, JSON.stringify({ created: true }));
 
 		expect(existsSync(nested)).toBe(true);
-		const raw = await readFile(nested, "utf-8");
+		const raw = await readFile(nested, "utf8");
 		expect(JSON.parse(raw)).toEqual({ created: true });
 	});
 
@@ -311,7 +321,7 @@ describe("writeJson", () => {
 				getuid.mockRestore();
 			}
 
-			expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual({ data: 2 });
+			expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({ data: 2 });
 		});
 	});
 
@@ -326,7 +336,7 @@ describe("writeJson", () => {
 			await writeJson(filePath, JSON.stringify({ data: true }));
 
 			expect((await lstat(filePath)).isFile()).toBe(true);
-			expect(await readFile(target, "utf-8")).toBe("{}");
+			expect(await readFile(target, "utf8")).toBe("{}");
 		},
 	);
 
@@ -421,7 +431,7 @@ describe("writeJson", () => {
 			await writeJson(filePath, JSON.stringify({ data: true }));
 
 			expect(renameFailures).toEqual([]);
-			expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual({ data: true });
+			expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({ data: true });
 			expect(await readdir(tempDir)).toEqual(["config.json"]);
 		});
 
