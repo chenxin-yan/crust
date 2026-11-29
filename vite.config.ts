@@ -108,8 +108,6 @@ export default defineConfig({
 			"@nkzw/no-instanceof": "off",
 			// Annotations wider than the value, on results the code built and on JSON it validates.
 			"quality/no-known-value-widening": "off",
-			// The erased runtime layer takes a flag record or a definition as `object`.
-			"quality/no-object-parameters": "off",
 			// Builder overload implementations and callbacks whose result the caller ignores.
 			"quality/no-unknown-returns": "off",
 			// JSON Schema, config documents and discovery metadata held as `Record<string, unknown>`.
@@ -156,6 +154,8 @@ export default defineConfig({
 					"typescript/no-unsafe-return": "off",
 					// Fixtures write an optional field inline in the literal they hand to the code under test.
 					"quality/no-conditional-empty-object-spread": "off",
+					// Helpers write arbitrary or malformed objects as input, and stubs ignore the options they receive.
+					"quality/no-object-parameters": "off",
 					// Host-dependent integration tests and assertions on a narrowed union branch on purpose.
 					"vitest/no-conditional-expect": "off",
 					// `vi.fn(implementation)` takes its types from the implementation; bare `vi.fn()` only records calls.
