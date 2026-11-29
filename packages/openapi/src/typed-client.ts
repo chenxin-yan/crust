@@ -1,3 +1,5 @@
+import type { NoKeys } from "@crustjs/core";
+
 /**
  * OpenAPI documents registered for typed `call()`s, by name. Empty unless a content mapper such as
  * inspex adds `"<name>": { paths; components; operations }` for each `<name>.openapi.jsonc` in the
@@ -58,11 +60,11 @@ type JsonMediaType =
 
 type ParamPart<Parameters, In extends "path" | "query"> = In extends keyof Parameters
 	? [Defined<Parameters[In]>] extends [never]
-		? {}
+		? unknown
 		: undefined extends Parameters[In]
 			? { readonly [_ in In]?: Defined<Parameters[In]> | undefined }
 			: { readonly [_ in In]: Parameters[In] }
-	: {};
+	: unknown;
 /** The `Accept` override `call()` sends instead of its own, whatever headers the spec declares. */
 type AcceptOverride = {
 	readonly Accept?: string | undefined;
@@ -82,12 +84,12 @@ type MediaOf<Content> = [Extract<keyof Content, JsonMediaType>] extends [never]
 // Read by index, not `infer`: inferring from an optional property drops its `undefined`.
 type BodyPart<Op> = BodyOf<Op extends { requestBody?: unknown } ? Op["requestBody"] : undefined>;
 type BodyOf<Body> = [Defined<Body>] extends [never]
-	? {}
+	? unknown
 	: Defined<Body> extends { content: infer Content }
 		? undefined extends Body
 			? { readonly body?: MediaOf<Content> | undefined }
 			: { readonly body: MediaOf<Content> }
-		: {};
+		: unknown;
 type Flatten<T> = { [K in keyof T]: T[K] } & {};
 
 // `keyof never` is every key, so an absent location (typed `never`) must give no names.
@@ -141,7 +143,7 @@ type OperationResult<Op> = Op extends { responses: infer Responses }
 		>
 	: unknown;
 
-type RequiredKeys<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? never : K }[keyof T];
+type RequiredKeys<T> = { [K in keyof T]-?: NoKeys extends Pick<T, K> ? never : K }[keyof T];
 // Every input has an optional `header` for the Accept override, so it is never `{}`, which would
 // accept any property and even a primitive.
 type InputArgs<Op> = [RequiredKeys<OperationInput<Op>>] extends [never]

@@ -1,5 +1,11 @@
 import { defineContext } from "@crustjs/core";
-import type { AnyContextFactory, ContextFactory, ContextMap, ContextSetup } from "@crustjs/core";
+import type {
+	AnyContextFactory,
+	ContextFactory,
+	ContextMap,
+	ContextSetup,
+	NoKeys,
+} from "@crustjs/core";
 
 import type { DefineApiOptions } from "./define-api.ts";
 import type { Operation } from "./operations.ts";
@@ -35,8 +41,8 @@ export interface AuthAttempt {
  * Contexts `Ctx` of the Context factories `.use()`d before `.auth()`; the second argument holds
  * the `baseUrl` as configured.
  */
-export type ApiAuth<Ctx extends ContextMap = {}> = (
-	input: ContextSetup<{}, Ctx>,
+export type ApiAuth<Ctx extends ContextMap = NoKeys> = (
+	input: ContextSetup<NoKeys, Ctx>,
 	client: { readonly baseUrl: string },
 ) =>
 	| Readonly<Record<string, string>>
@@ -51,7 +57,7 @@ declare const authContexts: unique symbol;
  * operation of the spec, typed by `Operations` when a spec is registered in `Specs`. `AuthDeps` are
  * the Contexts its `.auth()` reads.
  */
-export interface ApiClient<Operations = unknown, AuthDeps extends ContextMap = {}> {
+export interface ApiClient<Operations = unknown, AuthDeps extends ContextMap = NoKeys> {
 	// Type only, and invariant: a command whose client's `auth` reads other Contexts than the app's client's fails to compile.
 	readonly [authContexts]?: (deps: AuthDeps) => AuthDeps;
 	readonly baseUrl: string;

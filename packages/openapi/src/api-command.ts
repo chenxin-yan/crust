@@ -6,6 +6,7 @@ import type {
 	ContextMap,
 	FlagsDef,
 	InputStream,
+	NoKeys,
 } from "@crustjs/core";
 import type { JsonValue } from "@crustjs/utils/json";
 
@@ -422,9 +423,9 @@ type ApiFlags = typeof browseFlags & ApiRequestFlags & typeof paginateFlag;
 /** The contributed `api` command, spelled out because `defineApi()` needs a declared type. */
 export type ApiCommandDefinition<
 	Operations = unknown,
-	AuthDeps extends ContextMap = {},
+	AuthDeps extends ContextMap = NoKeys,
 	// The flags of the Contexts the client's `auth` reads, which `api` parses.
-	AuthFlags extends FlagsDef = {},
+	AuthFlags extends FlagsDef = NoKeys,
 > = CommandDefinition<
 	"api",
 	readonly [],
@@ -434,7 +435,7 @@ export type ApiCommandDefinition<
 		keyof AuthFlags extends never ? ApiFlags : ApiFlags & AuthFlags,
 		{ readonly preview: PreviewShape },
 		JsonValue | undefined,
-		{},
+		NoKeys,
 		undefined
 	>,
 	{ api: ApiClient<Operations, AuthDeps> } & AuthDeps
