@@ -109,7 +109,7 @@ export function sanitizeFreeText(value: string): string {
 	// for alignment; everything else — including LF and CR — collapses
 	// to a single space so callers can safely embed values in shell
 	// comment lines and shell-quoted strings.
-	// oxlint-disable-next-line no-control-regex -- deliberately match controls
+	// oxlint-disable-next-line eslint/no-control-regex -- matching C0 controls and DEL is the point: a newline or other control in a description would end a shell comment or break the quoting.
 	return value.replaceAll(/[\u0000-\u0008\u000A-\u001F\u007F]/g, " ");
 }
 
