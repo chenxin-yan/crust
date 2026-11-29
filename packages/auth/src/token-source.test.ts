@@ -709,6 +709,22 @@ describe("logout", () => {
 });
 
 describe("login tickets", () => {
+	it("stores the token it checked, even when the token set's getter later returns another value", async () => {
+		const w = world();
+		const source = w.source();
+		const ticket = await source.beginLogin();
+		let reads = 0;
+		const tokens = {
+			...loginTokens({ expiresAt: undefined }),
+			get accessToken() {
+				reads += 1;
+				return reads === 1 ? "AT1" : undefined;
+			},
+		};
+		await expect(ticket.commit(tokens as never)).resolves.toMatchObject({ accessToken: "AT1" });
+		await expect(source.get()).resolves.toMatchObject({ value: "AT1" });
+	});
+
 	it("allows one open login per credential in a process, released by every terminal path", async () => {
 		const w = world();
 		const source = w.source();

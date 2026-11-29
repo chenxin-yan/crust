@@ -610,12 +610,17 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 						commitSignal ? [cancelled.signal, commitSignal] : [cancelled.signal],
 					);
 					try {
+						if (typeof tokens !== "object" || tokens === null) {
+							throw optionsError("Pass the token set of a login");
+						}
+						// Read once: a getter can't change a token between its check and its use.
+						const { accessToken: token, refreshToken, tokenType, expiresAt, scope } = tokens;
 						const valid =
-							typeof tokens?.accessToken === "string" &&
-							tokens.accessToken !== "" &&
-							tokens.tokenType === "Bearer" &&
-							(tokens.refreshToken === undefined ||
-								(typeof tokens.refreshToken === "string" && tokens.refreshToken !== ""));
+							typeof token === "string" &&
+							token !== "" &&
+							tokenType === "Bearer" &&
+							(refreshToken === undefined ||
+								(typeof refreshToken === "string" && refreshToken !== ""));
 						if (!valid) {
 							throw optionsError("Pass the token set of a login");
 						}
@@ -629,8 +634,8 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 							tombstone: false,
 							generation: newId(),
 							refreshInProgress: undefined,
-							expiresAt: tokens.expiresAt,
-							scope: tokens.scope,
+							expiresAt,
+							scope,
 							resource: resources,
 						};
 						return await store.lockIdentity(
@@ -639,8 +644,8 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 								throwIfAborted(stop);
 								const writeKey = await store.writeKey(await store.read(), true, stop);
 								const stored = await store.withSecret(writeKey, key, record, {
-									accessToken: tokens.accessToken,
-									refreshToken: tokens.refreshToken,
+									accessToken: token,
+									refreshToken,
 								});
 								throwIfAborted(stop);
 								let discarded = 0;
@@ -673,10 +678,10 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 								return redacted(
 									{
 										identity: { ...identity, apiOrigins: [...identity.apiOrigins] },
-										accessToken: tokens.accessToken,
-										refreshToken: tokens.refreshToken,
-										expiresAt: tokens.expiresAt,
-										scope: tokens.scope,
+										accessToken: token,
+										refreshToken,
+										expiresAt,
+										scope,
 										resource: resources,
 										tokenType: "Bearer",
 										generation: record.generation,
