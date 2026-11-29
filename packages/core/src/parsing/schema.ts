@@ -140,6 +140,7 @@ export async function applySchemas<A extends ArgsDef = ArgsDef, F extends FlagsD
  * @throws {CrustError} `OUTPUT` listing every schema issue
  * @throws {TypeError} when `validate` is present but not a function
  */
+// oxlint-disable-next-line quality/no-unknown-returns -- the result is an action's erased result and the output an erased schema's: neither has a static type here, and the typed builder states the command's result.
 export async function applyOutputSchema(schema: OutputSchema, result: unknown): Promise<unknown> {
 	// `~standard` and `validate` are each read once, as for an argument's or flag's schema.
 	const props: Partial<StandardSchema["~standard"]> = schema["~standard"];

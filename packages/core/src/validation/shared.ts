@@ -206,7 +206,7 @@ type AcceptsJsonMember<M, Seen extends ReadonlyArray<unknown>> = M extends
 	? true
 	: IsSeen<M, Seen[number]> extends true
 		? false
-		: M extends (...args: Array<never>) => unknown
+		: M extends (...args: Array<never>) => void
 			? false
 			: Seen["length"] extends AcceptsJsonDepth
 				? true

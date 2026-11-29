@@ -16,6 +16,7 @@ import type { CommandGroup } from "./snapshot.ts";
 export const commandDefinitionInternal: unique symbol = Symbol.for("crust.commandDefinition");
 
 /** Runtime-erased Command Action; typed builders and run() own the specific result contract. */
+// oxlint-disable-next-line quality/no-unknown-returns -- the node stores every command's action erased, and its result has no static type until the command's `.output()` schema, if any, checks it.
 export type CommandAction = (ctx: CrustCommandContext) => unknown;
 
 export interface CommandContext {
