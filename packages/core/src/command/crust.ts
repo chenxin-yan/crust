@@ -1,4 +1,4 @@
-/* oxlint-disable typescript/no-explicit-any -- `BuilderState` and the `.group()` implementation signature erase builder states with `any`; see their comments. */
+/* oxlint-disable typescript/no-explicit-any -- `BuilderState`, `CommandRecipeResult` and the `.group()` implementation signature erase builder states with `any`; see their comments. */
 import type { InferInput, InferOutput, StandardSchema } from "@crustjs/utils/schema";
 
 import { validateContextAvailability, definingOf } from "../api/context.ts";
@@ -201,14 +201,13 @@ export interface AnyCommandDefinitionBuilder {
 }
 
 /**
- * What a command recipe must return: a recipe builder, with the shape and dependency evidence
- * `defineCommand` and `.command()` read from it. A root `Crust` (an "app" builder) or a record
- * with only the runtime fields does not fit.
+ * What a command recipe must return: a recipe builder, which carries the shape and dependency
+ * evidence `defineCommand` and `.command()` read from it. The class itself, not its fields: a
+ * record spread from the builder (whose private members it lacks) could pair the untouched
+ * builder's types with another builder's node. "recipe" rules out a root application. Every
+ * other parameter is `any`: the builder's state is invariant, so no erased state covers them all.
  */
-export interface CommandRecipeResult extends AnyCommandDefinitionBuilder {
-	readonly _state: { readonly caps: "recipe" };
-	readonly _recipeTypes: { readonly shape: CommandShape; readonly deps: ContextMap };
-}
+export type CommandRecipeResult = Crust<any, any, any, any, any, any, any, any, any, "recipe">;
 
 // Sealed recipes build local types; .add checks the completed shape against
 // call-site Context flags. Checked attachment carries destination validation into the recipe.
