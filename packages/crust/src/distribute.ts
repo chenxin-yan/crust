@@ -193,7 +193,7 @@ function buildDistributionRootPackageJson(
 	// Library exports keep the project's range: their consumers import them on their own Node.
 	if (targets.length > 0 && metadata.exports === undefined) {
 		const { engines } = metadata.rootPackageJson;
-		const projectEngines = engines !== undefined && isJsonObject(engines) ? engines : {};
+		const projectEngines = isJsonObject(engines) ? engines : {};
 		rootPackageJson.engines = { ...projectEngines, node: LAUNCHER_NODE_RANGE };
 	}
 	rootPackageJson.name = metadata.rootPackageName;
@@ -416,7 +416,7 @@ function pickRootMetadata(pkgJson: IdentifiedPackageJson): PublishPackageMetadat
 	// pnpm writes `publishConfig.bin` over `bin` when it packs. Each staged `bin` is generated:
 	// the project's override would replace the root's launchers and give a platform package a command.
 	const { publishConfig } = metadata;
-	if (publishConfig !== undefined && isJsonObject(publishConfig)) {
+	if (isJsonObject(publishConfig)) {
 		const { bin: _bin, ...kept } = publishConfig;
 		metadata.publishConfig = kept;
 	}
@@ -437,10 +437,7 @@ function externalDependencies(
 	pkgJson: IdentifiedPackageJson,
 	external: ReadonlyArray<string>,
 ): Record<string, string> {
-	const dependencies =
-		pkgJson.dependencies !== undefined && isJsonObject(pkgJson.dependencies)
-			? pkgJson.dependencies
-			: {};
+	const dependencies = isJsonObject(pkgJson.dependencies) ? pkgJson.dependencies : {};
 	return Object.fromEntries(
 		external.map((name) => {
 			const range = dependencies[name];
@@ -570,7 +567,7 @@ function writeDistributionManifest(
 /** `pkg` without `engines.node`, dropping `engines` once nothing else is left. */
 function omitNodeEngine(pkg: PublishPackageMetadata): PublishPackageMetadata {
 	const { engines, ...rest } = pkg;
-	if (engines === undefined || !isJsonObject(engines) || engines.node === undefined) {
+	if (!isJsonObject(engines) || engines.node === undefined) {
 		return pkg;
 	}
 	const others = Object.entries(engines).filter(([runtime]) => runtime !== "node");

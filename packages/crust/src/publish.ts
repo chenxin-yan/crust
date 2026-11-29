@@ -32,10 +32,6 @@ type PublishManifest = {
 	publishOrder: Array<string>;
 };
 
-function isRecord(value: JsonValue | undefined): value is JsonObject {
-	return value !== undefined && isJsonObject(value);
-}
-
 function isNonemptyString(value: JsonValue | undefined): value is string {
 	return typeof value === "string" && value.trim() !== "";
 }
@@ -45,7 +41,7 @@ function isNonemptyStringArray(value: JsonValue | undefined): value is Array<str
 }
 
 function isStringRecord(value: JsonValue | undefined): value is Record<string, string> {
-	return isRecord(value) && Object.values(value).every(isNonemptyString);
+	return isJsonObject(value) && Object.values(value).every(isNonemptyString);
 }
 
 /** publishConfig keys that decide which registry npm publishes to; see viewRegistryArgs. */
@@ -58,17 +54,17 @@ function isRegistryKey(key: string): boolean {
 /** Only registry keys are interpreted; access, provenance, tag, ... pass through to npm. */
 function isPublishConfig(value: JsonValue | undefined): value is JsonObject {
 	return (
-		isRecord(value) &&
+		isJsonObject(value) &&
 		Object.entries(value).every(([key, entry]) => !isRegistryKey(key) || isNonemptyString(entry))
 	);
 }
 
 function assertPublishManifest(value: JsonValue): asserts value is PublishManifest {
 	if (
-		!isRecord(value) ||
+		!isJsonObject(value) ||
 		!isNonemptyString(value.version) ||
 		(value.runtime !== "bun" && value.runtime !== "node") ||
-		!isRecord(value.root) ||
+		!isJsonObject(value.root) ||
 		!isNonemptyString(value.root.name) ||
 		!isNonemptyString(value.root.dir) ||
 		!isNonemptyStringArray(value.root.bins) ||
@@ -76,7 +72,7 @@ function assertPublishManifest(value: JsonValue): asserts value is PublishManife
 		!Array.isArray(value.packages) ||
 		!value.packages.every(
 			(pkg: JsonValue) =>
-				isRecord(pkg) &&
+				isJsonObject(pkg) &&
 				isNonemptyString(pkg.target) &&
 				isNonemptyString(pkg.name) &&
 				isNonemptyString(pkg.dir) &&
@@ -169,14 +165,14 @@ export function assertStageMatchesProject(projectDir: string, manifest: PublishM
 			{ cause: error },
 		);
 	}
-	const name = isRecord(project) ? project.name : undefined;
-	const version = isRecord(project) ? project.version : undefined;
+	const name = isJsonObject(project) ? project.name : undefined;
+	const version = isJsonObject(project) ? project.version : undefined;
 	if (name !== manifest.root.name || version !== manifest.version) {
 		throw new Error(
 			`Stage is stale: .crust/ holds ${manifest.root.name}@${manifest.version}, but package.json is ${String(name)}@${String(version)}.\n  Run \`crust build\` before \`crust publish\`.`,
 		);
 	}
-	if (manifest.packages.length === 0 || !isRecord(project)) {
+	if (manifest.packages.length === 0 || !isJsonObject(project)) {
 		return;
 	}
 	const configured = readCrustConfig(project).targets;
@@ -473,7 +469,7 @@ function isVersionPublished(result: RunProcessResult, spec: string, version: str
 	if (result.exitCode === 0 && body === published) {
 		return true;
 	}
-	const error = isRecord(body) && isRecord(body.error) ? body.error : undefined;
+	const error = isJsonObject(body) && isJsonObject(body.error) ? body.error : undefined;
 	if (result.exitCode !== 0 && error?.code === "E404") {
 		return false;
 	}

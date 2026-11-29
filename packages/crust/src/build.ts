@@ -16,7 +16,7 @@ import type { BuildReport } from "@crustjs/core";
 import { INSTALLED_COMMAND_NAME_RULE, isInstalledCommandName } from "@crustjs/core/tooling";
 import { bold, dim, green, yellow } from "@crustjs/style";
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { runProcess } from "@crustjs/utils/process";
@@ -115,10 +115,6 @@ function isString(value: JsonValue): value is string {
 	return typeof value === "string";
 }
 
-function isStringArray(value: JsonValue): value is Array<string> {
-	return Array.isArray(value) && value.every(isString);
-}
-
 export function readCrustConfig(pkg: JsonObject): CrustConfig {
 	if (pkg.crust === undefined) {
 		return {};
@@ -196,9 +192,7 @@ export function readCrustConfig(pkg: JsonObject): CrustConfig {
 }
 
 function hasDependency(pkg: JsonObject, name: string): boolean {
-	return [pkg.dependencies, pkg.devDependencies].some(
-		(deps) => deps !== undefined && isJsonObject(deps) && name in deps,
-	);
+	return [pkg.dependencies, pkg.devDependencies].some((deps) => isJsonObject(deps) && name in deps);
 }
 
 const NON_DEPENDENCY_SECTIONS = [
@@ -234,8 +228,7 @@ function validateExternal(
 			"package.json crust.external is not supported for standalone binaries (artifact binary).\n  A binary bundles every dependency; remove crust.external or use artifact package.",
 		);
 	}
-	const dependencies =
-		pkg.dependencies !== undefined && isJsonObject(pkg.dependencies) ? pkg.dependencies : {};
+	const dependencies = isJsonObject(pkg.dependencies) ? pkg.dependencies : {};
 	for (const name of external) {
 		const quoted = JSON.stringify(name);
 		if (name.startsWith("@crustjs/")) {
@@ -244,7 +237,7 @@ function validateExternal(
 		if (!Object.hasOwn(dependencies, name)) {
 			const sections = NON_DEPENDENCY_SECTIONS.filter((section) => {
 				const deps = pkg[section];
-				return deps !== undefined && isJsonObject(deps) && Object.hasOwn(deps, name);
+				return isJsonObject(deps) && Object.hasOwn(deps, name);
 			});
 			throw new Error(
 				sections.length > 0
@@ -743,7 +736,7 @@ async function typecheckProject(
 	}
 	const manifest = parseJsonText(readFileSync(manifestPath, "utf8"));
 	const bin = isJsonObject(manifest) ? manifest.bin : undefined;
-	if (bin === undefined || !isJsonObject(bin) || typeof bin.tsc !== "string") {
+	if (!isJsonObject(bin) || typeof bin.tsc !== "string") {
 		throw new Error(
 			`crust build type-checks the project with tsc --noEmit, but ${manifestPath} has no string bin.tsc field.\n  Reinstall typescript, or ${skip}.`,
 		);
