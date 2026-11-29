@@ -333,12 +333,14 @@ const ANY_VALUE = {
 
 /** A store's failure as the config file's: the store's own message names a "store file". */
 async function fileError(error: unknown, path: string, action: "read" | "save"): Promise<Error> {
-	// Already loaded: only the store's read or save fails here.
-	const { CrustStoreError } = await import("@crustjs/store");
-	if (error instanceof CrustStoreError && error.is("PARSE")) {
+	// By its code, not its class: a format's own parse or stringify error may say PARSE too.
+	const { code }: { code?: unknown } = typeof error === "object" && error !== null ? error : {};
+	if (code === "PARSE") {
 		// Not the parser's message: it may repeat the file's text.
 		return new CrustError("PARSE", `Malformed config file: ${path}`).withCause(error);
 	}
+	// Already loaded: only the store's read or save fails here.
+	const { CrustStoreError } = await import("@crustjs/store");
 	if (error instanceof CrustStoreError && error.is("VALIDATION")) {
 		const reasons = error.details.issues.map((issue) => issue.message).join("; ");
 		return new CrustError("VALIDATION", `Cannot save ${path}: ${reasons}`).withCause(error);
