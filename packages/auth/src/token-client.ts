@@ -68,6 +68,8 @@ export function parseTokenResponse(response: JsonResponse, requestStart: number)
 	});
 }
 
+const encode = (value: string) => new URLSearchParams({ v: value }).toString().slice(2);
+
 /**
  * Adds client authentication to a token-endpoint request: `client_id` in
  * the body for a public client, or HTTP Basic with the form-urlencoded id and secret.
@@ -81,7 +83,6 @@ export function clientAuthentication(
 		body.set("client_id", server.clientId);
 		return {};
 	}
-	const encode = (value: string) => new URLSearchParams({ v: value }).toString().slice(2);
 	const credentials = Buffer.from(`${encode(server.clientId)}:${encode(clientSecret)}`).toString(
 		"base64",
 	);
