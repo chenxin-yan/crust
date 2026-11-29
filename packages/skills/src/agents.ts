@@ -6,14 +6,14 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import { AGENTS } from "./agents.generated.ts";
+import { AGENT_IDS, AGENTS } from "./agents.generated.ts";
 import { sharedSkillsDir } from "./link.ts";
 
 export type AgentClass = "universal" | "additional";
 export type Scope = "global" | "project";
 
 /** An agent id from the `skills` package's registry, snapshotted in `agents.generated.ts`. */
-export type AgentTarget = keyof typeof AGENTS;
+export type AgentTarget = (typeof AGENT_IDS)[number];
 
 const UNIVERSAL_SKILLS_DIR = ".agents/skills";
 
@@ -22,9 +22,7 @@ const UNIVERSAL_SKILLS_DIR = ".agents/skills";
  *
  * @internal
  */
-export const ALL_AGENTS =
-	// SAFETY: Object.keys returns exactly the enumerable string keys of AGENTS.
-	Object.keys(AGENTS) as Array<AgentTarget>;
+export const ALL_AGENTS: ReadonlyArray<AgentTarget> = AGENT_IDS;
 
 /**
  * Human-readable label of an agent target.
@@ -42,6 +40,7 @@ function agentClass(agent: AgentTarget): AgentClass {
 		: "additional";
 }
 
+// Annotated, so every id of AGENT_IDS must have a row.
 const AGENT_ROWS: Readonly<
 	Record<
 		AgentTarget,

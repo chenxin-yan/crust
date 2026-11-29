@@ -437,8 +437,7 @@ const skillFactory: ExtensionFactory<
 				.build((context) => buildSkills(options, context));
 });
 
-// SAFETY: the runtime command name is `options.command ?? "skills"`, which each overload's name restates,
-// and only the default name carries the `skill` alias.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot check one implementation against an overloaded call interface; the runtime command name is `options.command ?? "skills"`, which each overload's name restates, and only the default name carries the `skill` alias.
 const skillsExtension = skillFactory as SkillExtension;
 // Exported under its public name without a module binding, which local `skills` lists would shadow.
 export { skillsExtension as skills };

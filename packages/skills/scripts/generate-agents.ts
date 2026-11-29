@@ -96,6 +96,7 @@ async function runSnapshot(variable?: string, value?: string): Promise<Snapshot>
 	if (!line) {
 		throw new Error(`No snapshot from the child process${variable ? ` with ${variable}` : ""}.`);
 	}
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the line is this script's own `snapshot()` output, serialized from a `Snapshot` in a child process, and JSON text carries no type across the process boundary.
 	return JSON.parse(line.slice(RESULT_PREFIX.length)) as Snapshot;
 }
 
@@ -207,6 +208,11 @@ async function generate(): Promise<{ version: string; source: string }> {
 	const source = `// Generated from the agent registry of skills@${baseline.version} (https://github.com/vercel-labs/skills).
 // skills is MIT licensed: ${copyright}
 // Do not edit; regenerate with \`${REGENERATE_COMMAND}\`.
+
+/** Every agent id, in the order of {@link AGENTS}. */
+export const AGENT_IDS = [
+${entries.map(({ id }) => `\t${JSON.stringify(id)},`).join("\n")}
+] as const;
 
 /**
  * Agent id: [label, project skills dir, global skills dir under the home directory or \`null\`],
