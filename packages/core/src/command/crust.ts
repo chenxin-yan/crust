@@ -851,22 +851,6 @@ function createCommandDefinition(
 	return named(name, meta);
 }
 
-/** A `.command()` definition, which parses the Context-owned flags of the parent it is added to. */
-function inlineCommandDefinition(
-	name: string,
-	configOrRecipe: CommandConfig | CommandRecipe,
-	maybeRecipe?: CommandRecipe,
-): AnyCommandDefinition {
-	// Materialization seeds the child node from the parent's contexts and owned flags, which
-	// the inline overloads' recipe types restate.
-	const definition = createCommandDefinition(name, configOrRecipe, maybeRecipe);
-	const internal = Object.freeze({
-		...definition[commandDefinitionInternal],
-		inline: true as const,
-	});
-	return { ...definition, [commandDefinitionInternal]: internal };
-}
-
 function dedupeExtensions(extensions: ReadonlyArray<ExtensionData>): Array<ExtensionData> {
 	return extensions.filter((e, i) => extensions.findLastIndex((x) => x.id === e.id) === i);
 }
@@ -1476,16 +1460,18 @@ const groupHandles = new WeakMap<
 /** The runtime handle a `.group()` block receives; `GroupBuilder` adds the types. */
 interface ErasedGroupHandle {
 	add(...definitions: ReadonlyArray<AnyCommandDefinition>): ErasedGroupHandle;
-	command(
-		name: string,
-		configOrRecipe: CommandConfig | CommandRecipe,
-		maybeRecipe?: CommandRecipe,
-	): ErasedGroupHandle;
+	command(name: string, ...rest: ReadonlyArray<unknown>): ErasedGroupHandle;
 	flags(record: FlagsInput): ErasedGroupHandle;
+}
+
+/** `Crust.command` as an erased handle calls it: the typed overloads cannot take a forwarded recipe. */
+interface ErasedCommandMethod {
+	command(name: string, ...rest: ReadonlyArray<unknown>): AnyBuilder;
 }
 
 function groupHandle(builder: AnyBuilder, group: CommandGroup): ErasedGroupHandle {
 	const { title } = group;
+	const forward: ErasedCommandMethod = builder;
 	const commands = (next: AnyBuilder, names: ReadonlyArray<string>) =>
 		groupHandle(
 			next,
@@ -1500,11 +1486,8 @@ function groupHandle(builder: AnyBuilder, group: CommandGroup): ErasedGroupHandl
 				builder.add(...definitions),
 				definitions.map(({ name }) => name),
 			),
-		command: (
-			name: string,
-			configOrRecipe: CommandConfig | CommandRecipe,
-			maybeRecipe?: CommandRecipe,
-		) => commands(builder.add(inlineCommandDefinition(name, configOrRecipe, maybeRecipe)), [name]),
+		command: (name: string, ...rest: ReadonlyArray<unknown>) =>
+			commands(forward.command(name, ...rest), [name]),
 		flags: (record: FlagsInput) =>
 			groupHandle(
 				builder.flags(record),
@@ -2126,7 +2109,14 @@ export class Crust<
 		configOrRecipe: CommandConfig | CommandRecipe,
 		maybeRecipe?: CommandRecipe,
 	): AnyBuilder {
-		return this.addDefinitions([inlineCommandDefinition(name, configOrRecipe, maybeRecipe)]);
+		// Materialization seeds the child node from this node's contexts and owned flags, which
+		// the inline overloads' recipe types restate.
+		const definition = createCommandDefinition(name, configOrRecipe, maybeRecipe);
+		const internal = Object.freeze({
+			...definition[commandDefinitionInternal],
+			inline: true as const,
+		});
+		return this.addDefinitions([{ ...definition, [commandDefinitionInternal]: internal }]);
 	}
 
 	/**
