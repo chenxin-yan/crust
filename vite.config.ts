@@ -106,8 +106,6 @@ export default defineConfig({
 			"typescript/no-non-null-assertion": "off",
 			// Checks that narrow a platform value such as `URL`, `Response` or `FormData`.
 			"@nkzw/no-instanceof": "off",
-			// `...(x ? { x } : {})` omits a key in one expression; the rule wants it assigned in a statement.
-			"quality/no-conditional-empty-object-spread": "off",
 			// Annotations wider than the value, on results the code built and on JSON it validates.
 			"quality/no-known-value-widening": "off",
 			// The erased runtime layer takes a flag record or a definition as `object`.
@@ -156,6 +154,8 @@ export default defineConfig({
 					"typescript/no-unsafe-call": "off",
 					"typescript/no-unsafe-member-access": "off",
 					"typescript/no-unsafe-return": "off",
+					// Fixtures write an optional field inline in the literal they hand to the code under test.
+					"quality/no-conditional-empty-object-spread": "off",
 					// Host-dependent integration tests and assertions on a narrowed union branch on purpose.
 					"vitest/no-conditional-expect": "off",
 					// `vi.fn(implementation)` takes its types from the implementation; bare `vi.fn()` only records calls.
