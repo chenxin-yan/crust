@@ -14,6 +14,7 @@ import type {
 	VariadicMode,
 } from "../types.ts";
 import type { KeysOfAnyBranch } from "../validation/shared.ts";
+import type { RootCommandMeta } from "./crust.ts";
 import { builtChildOf, builtChildrenOf, childMetaOf } from "./node.ts";
 import type { CommandNode } from "./node.ts";
 
@@ -310,7 +311,7 @@ export const CORE_COMMAND_KEYS: ReadonlySet<string> = coreKeys<
 
 /** The entries of `definition` whose keys core does not read: those packages add through the `Extras` interfaces. */
 export function extraEntries(
-	definition: object,
+	definition: ArgDef | FlagDef | CommandMeta | RootCommandMeta,
 	core: ReadonlySet<string>,
 ): Array<[string, unknown]> {
 	return Object.entries(definition).filter(([key]) => !core.has(key));

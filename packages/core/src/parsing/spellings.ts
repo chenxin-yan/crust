@@ -1,5 +1,6 @@
 import { CrustError } from "../errors.ts";
 import type { ArgDef, FlagDef, FlagsDef } from "../types.ts";
+import type { FlagsInput } from "../validation/flags.brands.ts";
 
 // Array-index keys (below 2 ** 32 - 1) are enumerated first, ahead of insertion order. Every
 // canonical decimal integer (`0`, or digits without a leading zero) is rejected at any length;
@@ -104,7 +105,7 @@ export function flagTakesValue(def: FlagDef): boolean {
  * record keyed by canonical name. Only own enumerable string keys count.
  */
 export function flagRecordEntries(
-	record: object,
+	record: FlagsInput,
 ): ReadonlyArray<readonly [name: string, def: FlagDef]> {
 	// A `Record`-typed literal can hold `{ __proto__: def }`, which sets the prototype instead of adding a key.
 	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
@@ -117,7 +118,17 @@ export function flagRecordEntries(
 			);
 		}
 	}
-	return Object.entries(record) as Array<[string, FlagDef]>;
+	// An optional key can hold `undefined` at run time; a definition must not.
+	return Object.entries(record).map(([name, def]) => {
+		if (def === undefined) {
+			throw new CrustError("DEFINITION", `Flag "${name}" is undefined; omit the key instead`, {
+				subject: "flag",
+				name,
+				reason: "invalid-flags",
+			});
+		}
+		return [name, def] as const;
+	});
 }
 
 /** Convert flag entries to the runtime flag record, rejecting spelling collisions. */

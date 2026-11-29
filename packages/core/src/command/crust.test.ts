@@ -3534,6 +3534,7 @@ describe("definition checks on config-built definitions", () => {
 			[[{ "4294967295": { type: "string" } }], "integer-like-name", "4294967295"],
 			[[{ "a=b": { type: "string" } }], "invalid-spelling", "a=b"],
 			[[{ "-x": { type: "string" } }], "invalid-spelling", "-x"],
+			[[{ out: undefined }], "invalid-flags", "out"],
 		];
 		for (const add of attach) {
 			for (const [input, reason, name] of cases) {

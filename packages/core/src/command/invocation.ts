@@ -32,7 +32,10 @@ import {
 import type { ArgvParseResult } from "../parsing/parser.ts";
 import { applyOutputSchema, applySchemas } from "../parsing/schema.ts";
 import type {
+	ArgDef,
+	CommandMeta,
 	ExecuteOptions,
+	FlagDef,
 	InputStream,
 	InvocationIO,
 	InvocationOptions,
@@ -570,7 +573,7 @@ function checkExtensionCommandNames(
  */
 function checkOwnedKeys(node: CommandNode, path: string, owned: ReadonlySet<string>): void {
 	const check = (
-		definition: object,
+		definition: ArgDef | FlagDef | CommandMeta,
 		core: ReadonlySet<string>,
 		subject: "command" | "argument" | "flag",
 		name: string,

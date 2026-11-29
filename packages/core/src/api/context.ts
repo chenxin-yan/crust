@@ -406,7 +406,7 @@ function createContextBuilder(
 				sections,
 			),
 		// Snapshot and collision-check each call's definitions eagerly, like one combined list.
-		flags: (record: object) =>
+		flags: (record: FlagsInput) =>
 			createContextBuilder(
 				name,
 				use,
