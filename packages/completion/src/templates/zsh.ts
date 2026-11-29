@@ -86,9 +86,10 @@ function flagSpecs(ident: string, flag: CompletionFlag): Array<string> {
 
 	const specs: Array<string> = [];
 
-	if (spellings.length === 1) {
+	const [single, ...others] = spellings;
+	if (single !== undefined && others.length === 0) {
 		// Single long form — simplest spec.
-		specs.push(bashSingleQuote(`${repeat}${optionName(spellings[0]!)}${descPart}${valueSuffix}`));
+		specs.push(bashSingleQuote(`${repeat}${optionName(single)}${descPart}${valueSuffix}`));
 	} else {
 		// Multiple spellings — emit a mutex group. The standard zsh idiom
 		// (per `man zshcompsys`) is:

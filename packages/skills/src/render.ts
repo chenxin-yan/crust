@@ -73,29 +73,23 @@ export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): Array<R
 	const files: Array<RenderedFile> = [];
 
 	// Collect all command nodes from the tree (including the root)
-	const allNodes = collectNodes(root);
+	const allCommands = collectCommands(root, snapshot, undefined);
 
 	// 1. SKILL.md — entrypoint
 	files.push({
 		path: SKILL_MD,
-		content: renderSkillMd(root, meta, allNodes),
+		content: renderSkillMd(
+			root,
+			meta,
+			allCommands.map(({ node }) => node),
+		),
 	});
 
 	// 2. commands/ — per-command markdown files
-	const parents = new Map<CommandDocumentation, CommandDocumentation>();
-	// Documentation omits output metadata, so pair each node with its snapshot.
-	const commands = new Map([[root, snapshot]]);
-	for (const node of allNodes) {
-		for (const child of node.children) {
-			parents.set(child, node);
-			// Children are the visible subcommands, keyed by their last path segment.
-			commands.set(child, commands.get(node)!.subCommands[child.path.at(-1)!]!);
-		}
-	}
-	for (const node of allNodes) {
+	for (const { node, command, parent } of allCommands) {
 		files.push({
 			path: commandFilePath(node),
-			content: renderCommand(node, commands.get(node)!, parents.get(node)),
+			content: renderCommand(node, command, parent),
 		});
 	}
 
@@ -106,16 +100,28 @@ export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): Array<R
 // Tree traversal helpers
 // ────────────────────────────────────────────────────────────────────────────
 
+/** A documentation node with its parent and its snapshot, which has the output metadata documentation omits. */
+interface CollectedCommand {
+	readonly node: CommandDocumentation;
+	readonly command: CommandSnapshot;
+	readonly parent: CommandDocumentation | undefined;
+}
+
 /**
  * Collects all nodes in the documentation tree via depth-first traversal.
  * Includes the root node and all descendants.
  */
-function collectNodes(root: CommandDocumentation): Array<CommandDocumentation> {
-	const nodes: Array<CommandDocumentation> = [root];
-	for (const child of sortedChildren(root)) {
-		nodes.push(...collectNodes(child));
+function collectCommands(
+	node: CommandDocumentation,
+	command: CommandSnapshot,
+	parent: CommandDocumentation | undefined,
+): Array<CollectedCommand> {
+	const collected: Array<CollectedCommand> = [{ node, command, parent }];
+	for (const child of sortedChildren(node)) {
+		// Children are the visible subcommands, keyed by their last path segment.
+		collected.push(...collectCommands(child, command.subCommands[child.path.at(-1)!]!, node));
 	}
-	return nodes;
+	return collected;
 }
 
 function sortedChildren(node: CommandDocumentation): Array<CommandDocumentation> {

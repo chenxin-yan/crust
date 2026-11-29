@@ -91,12 +91,16 @@ function walkFlag(
 	}
 
 	const description = normaliseDescription(def.description);
-	const common = {
+	const common: Pick<CompletionFlag, "name" | "spellings" | "description" | "multiple"> = {
 		name: def.name,
 		spellings: def.spellings,
-		...(description === undefined ? {} : { description }),
-		...(def.multiple || def.type === "count" ? { multiple: true as const } : {}),
 	};
+	if (description !== undefined) {
+		common.description = description;
+	}
+	if (def.multiple || def.type === "count") {
+		common.multiple = true;
+	}
 
 	const live = completeAddress(command, node, `--${def.name}`, def.choices);
 	// The CLI answers for the value, so the choices stay out of the scripts.
@@ -115,11 +119,16 @@ function walkArg(
 	assertSafeIdentifier(def.name, "arg name");
 	const description = normaliseDescription(def.description);
 	const live = completeAddress(command, node, def.name, def.choices);
-	return {
+	const common: Pick<CompletionArg, "name" | "required" | "variadic" | "description"> = {
 		name: def.name,
 		required: def.required,
 		variadic: def.variadic,
-		...(description === undefined ? {} : { description }),
+	};
+	if (description !== undefined) {
+		common.description = description;
+	}
+	return {
+		...common,
 		...valueShape(def.type, live.complete === undefined ? def.choices : undefined),
 		...live,
 	};

@@ -3,6 +3,7 @@ import { dirname, join, relative } from "node:path";
 
 import { CrustError, defineCommand, defineExtension } from "@crustjs/core";
 import type {
+	AnyCommandDefinition,
 	BuildArtifacts,
 	CommandDefinition,
 	CommandShape,
@@ -12,6 +13,7 @@ import type {
 	ExtensionSectionContribution,
 	InvocationIO,
 	CommandSnapshot,
+	NoKeys,
 } from "@crustjs/core";
 // @crustjs/prompts and @crustjs/progress load inside the `skills` command so other commands skip their import cost.
 import { bold, dim, yellow } from "@crustjs/style";
@@ -19,7 +21,7 @@ import { BUILD_OUT_DIR_ENV, artifactPath, isSourceRun } from "@crustjs/utils/art
 import { isWithin, resolvePathLike } from "@crustjs/utils/path";
 
 import {
-	AGENT_LABELS,
+	agentLabel,
 	ALL_AGENTS,
 	detectInstalledAgents,
 	getScopeAgents,
@@ -123,7 +125,7 @@ function linkLabels(
 		label:
 			dirname(outputDir) === sharedSkillsDir(scope)
 				? SHARED_LABEL
-				: group.flatMap((entry) => (entry.agent ? [AGENT_LABELS[entry.agent]] : [])).join(", "),
+				: group.flatMap((entry) => (entry.agent ? [agentLabel(entry.agent)] : [])).join(", "),
 	}));
 }
 
@@ -342,7 +344,7 @@ export type SkillCommandDefinition<
 		[],
 		SkillInstallFlags,
 		{
-			install: CommandShape<[], SkillInstallFlags, {}, void, {}>;
+			install: CommandShape<[], SkillInstallFlags, NoKeys, void, NoKeys>;
 			uninstall: CommandShape<
 				[],
 				{
@@ -350,14 +352,14 @@ export type SkillCommandDefinition<
 					readonly all: SkillAllFlag<typeof UNINSTALL_ALL_DESCRIPTION>;
 					readonly skill: SkillNameFlag;
 				},
-				{},
+				NoKeys,
 				void,
-				{}
+				NoKeys
 			>;
-			repair: CommandShape<[], { readonly scope: SkillScopeFlag }, {}, void, {}>;
+			repair: CommandShape<[], { readonly scope: SkillScopeFlag }, NoKeys, void, NoKeys>;
 		},
 		void,
-		{}
+		NoKeys
 	>
 >;
 
@@ -367,8 +369,7 @@ type SkillCommandAliases<Command extends string> = Command extends typeof DEFAUL
 
 // A non-literal name cannot be keyed statically, so it keeps the open command namespace.
 type SkillCommands<Command extends string> = string extends Command
-	? // oxlint-disable-next-line typescript/no-explicit-any -- accepts every instantiation.
-		ReadonlyArray<CommandDefinition<any, any, any, any>>
+	? ReadonlyArray<AnyCommandDefinition>
 	: readonly [SkillCommandDefinition<Command>];
 
 /**
@@ -378,20 +379,20 @@ type SkillCommands<Command extends string> = string extends Command
 export interface SkillExtension {
 	<const Command extends string>(
 		options: SkillOptions & { command: Command },
-	): Extension<{}, [], {}, SkillCommands<Command>>;
+	): Extension<NoKeys, [], NoKeys, SkillCommands<Command>>;
 	(
 		options: SkillOptions & { command?: undefined },
-	): Extension<{}, [], {}, readonly [SkillCommandDefinition]>;
+	): Extension<NoKeys, [], NoKeys, readonly [SkillCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
-	(options: SkillOptions): Extension<{}, [], {}>;
+	(options: SkillOptions): Extension<NoKeys, [], NoKeys>;
 	readonly id: string;
 }
 
 const skillFactory: ExtensionFactory<
 	[options: SkillOptions],
-	{},
+	NoKeys,
 	[],
-	{},
+	NoKeys,
 	readonly [SkillCommandDefinition<string, ReadonlyArray<string>>]
 > = defineExtension(SKILLS).factory((extension, options) => {
 	const commandName = options.command ?? DEFAULT_SKILL_COMMAND_NAME;
@@ -509,7 +510,7 @@ async function installSkills(opts: {
 	if (unavailable) {
 		throw new CrustError(
 			"PARSE",
-			`Agent "${unavailable}" (${AGENT_LABELS[unavailable]}) has no global skills directory; use --scope project.`,
+			`Agent "${unavailable}" (${agentLabel(unavailable)}) has no global skills directory; use --scope project.`,
 			{ flag: "agent" },
 		);
 	}
@@ -560,7 +561,7 @@ async function installSkills(opts: {
 			selected = await multiselect({
 				message: "Select agents to link (the shared .agents/skills folder is always linked)",
 				choices: candidates.map((agent) => ({
-					label: AGENT_LABELS[agent],
+					label: agentLabel(agent),
 					value: agent,
 					hint: rootHint(agent),
 				})),
@@ -652,7 +653,7 @@ async function installSelectedAgents(opts: {
 	const linked: Array<{ agent?: AgentTarget; outputDir: string }> =
 		sharedResult.shared.status === "up-to-date" ? [] : [sharedResult.shared];
 	for (const agents of groupAgentsByOutputDir(toInstall, scope, packagedSkill.name).values()) {
-		const result = await install(agents, agents.map((agent) => AGENT_LABELS[agent]).join(", "));
+		const result = await install(agents, agents.map((agent) => agentLabel(agent)).join(", "));
 		if (result) {
 			linked.push(...result.agents);
 		}

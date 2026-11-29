@@ -7,8 +7,8 @@ import type { SearchIndex } from "@crustjs/utils/search";
 // Type-only: the SDK loads inside the server functions, so CLIs pay for it only when `mcp` runs.
 import type { CallToolResult, Server, ServerContext, Tool } from "@modelcontextprotocol/server";
 
-import { toolsFromSnapshot } from "./tools.ts";
-import type { McpTool, McpToolsOptions } from "./tools.ts";
+import { toolEntriesFromSnapshot } from "./tools.ts";
+import type { McpTool, McpToolsOptions, ToolEntry } from "./tools.ts";
 
 /** Server `version` when the root command declares none; the SDK requires one. */
 export const DEFAULT_SERVER_VERSION = "0.0.0";
@@ -89,16 +89,12 @@ function resultFromOutcome(outcome: RunOutcome<unknown>): CallToolResult {
 	}
 }
 
-/** A manifest entry with the snapshot of its command. */
-type ToolEntry = readonly [McpTool, CommandSnapshot];
-
 /** Runs a command of the served application: an action's `runCommand`, or `app.run()`. */
 type RunCommand = CrustCommandContext["runCommand"];
 
 /** `app.run()` as a {@link RunCommand}. */
 function runOf(app: AnyCrust): RunCommand {
-	// SAFETY: paths come from this app's own snapshot and run() validates `input`; AnyCrust erases the typed link.
-	return (path, input, options) => app.run(path as never, input as never, options);
+	return (path, input, options) => app.run(path, input, options);
 }
 
 /** What `tools/list` and `get_tool_details` say about a tool: everything but the fields run() routing uses. */
@@ -108,8 +104,9 @@ function listedTool({
 	argNames: _argNames,
 	...tool
 }: McpTool): Tool {
-	// SAFETY: the schemas are JSON; Crust types their keywords `unknown`, the SDK `JSONValue`, and
-	// under `exactOptionalPropertyTypes` the two schema types no longer overlap enough for a direct cast.
+	// SAFETY: the schemas are JSON. Core types their arrays readonly (`ReadonlyArray<JsonValue>`, a readonly
+	// `required`); the SDK's `Tool` declares mutable ones (`JSONValue[]` in `inputSchema.properties`,
+	// `string[]` in `inputSchema.required`), so neither type converts to the other with a single assertion.
 	// oxlint-disable-next-line quality/no-chained-type-assertions -- see SAFETY above.
 	return tool as unknown as Tool;
 }
@@ -211,6 +208,17 @@ function discoveryTools(): Array<Tool> {
 	];
 }
 
+/** A discovery tool's own result, shaped like a command's. */
+function discovered(result: unknown): CallToolResult {
+	return toolResultFromOutcome({
+		status: "completed",
+		result,
+		exitCode: 0,
+		stdout: "",
+		stderr: "",
+	});
+}
+
 /** {@link createMcpServer} and {@link serveStdio} options: which tools, and how the server offers them. */
 export interface McpServerOptions extends McpToolsOptions {
 	/**
@@ -228,12 +236,9 @@ async function serverFactory(
 	run: RunCommand,
 	options: McpServerOptions,
 ): Promise<() => Server> {
-	const tools = toolsFromSnapshot(snapshot, options);
-	const commandAt = (path: ReadonlyArray<string>) =>
-		path.reduce<CommandSnapshot>((command, name) => command.subCommands[name]!, snapshot);
-	const byName = new Map<string, ToolEntry>(
-		tools.map((tool) => [tool.name, [tool, commandAt(tool.path)]]),
-	);
+	const entries = toolEntriesFromSnapshot(snapshot, options);
+	const tools = entries.map(([tool]) => tool);
+	const byName = new Map(entries.map((entry) => [entry[0].name, entry]));
 	const catalogue = options.discovery === "progressive" ? discoveryTools() : undefined;
 	// Built on the first search_tools call, so serving tools never loads the ranking.
 	let search: Promise<SearchIndex> | undefined;
@@ -246,9 +251,6 @@ async function serverFactory(
 		}
 		return entry;
 	};
-	/** A discovery tool's own result, shaped like a command's. */
-	const discovered = (result: unknown) =>
-		toolResultFromOutcome({ status: "completed", result, exitCode: 0, stdout: "", stderr: "" });
 	return () => {
 		const server = new Server(
 			{ name: snapshot.meta.name, version: snapshot.meta.version ?? DEFAULT_SERVER_VERSION },
@@ -279,7 +281,7 @@ async function serverFactory(
 					search ??= import("@crustjs/utils/search").then(
 						({ commandSearchItem, createSearchIndex }) =>
 							createSearchIndex(
-								tools.map((tool) => commandSearchItem(tool.path, byName.get(tool.name)![1])),
+								entries.map(([tool, command]) => commandSearchItem(tool.path, command)),
 							),
 					);
 					return discovered(
@@ -316,7 +318,8 @@ async function serverFactory(
 /**
  * Build an MCP server whose tools are the application's commands.
  *
- * Tools come from `app.snapshot()` via {@link toolsFromSnapshot} (Extension
+ * Tools come from `app.snapshot()` via
+ * {@link https://crustjs.com/docs/modules/mcp#toolsfromsnapshotsnapshot-options | toolsFromSnapshot} (Extension
  * commands only when `include` names them); each call runs `app.run(path, input)` with its
  * own captured stdout/stderr, so concurrent calls never share state and never
  * write to the process's stdout. The server is named after the root command,

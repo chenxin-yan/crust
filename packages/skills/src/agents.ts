@@ -27,16 +27,13 @@ export const ALL_AGENTS =
 	Object.keys(AGENTS) as Array<AgentTarget>;
 
 /**
- * Human-readable labels for each agent target.
+ * Human-readable label of an agent target.
  *
  * @internal
  */
-export const AGENT_LABELS =
-	// SAFETY: ALL_AGENTS supplies every AgentTarget key to the mapped entries.
-	Object.fromEntries(ALL_AGENTS.map((agent) => [agent, AGENTS[agent][0]])) as Record<
-		AgentTarget,
-		string
-	>;
+export function agentLabel(agent: AgentTarget): string {
+	return AGENTS[agent][0];
+}
 
 function agentClass(agent: AgentTarget): AgentClass {
 	const [, projectDir, globalDir] = AGENTS[agent];
@@ -155,7 +152,7 @@ export function resolveAgentPath(agent: AgentTarget, scope: Scope, name: string)
 	const skillsDir = globalSkillsDir(agent);
 	if (skillsDir === undefined) {
 		throw new Error(
-			`Agent "${agent}" (${AGENT_LABELS[agent]}) has no global skills directory; use project scope.`,
+			`Agent "${agent}" (${agentLabel(agent)}) has no global skills directory; use project scope.`,
 		);
 	}
 	return join(skillsDir, name);

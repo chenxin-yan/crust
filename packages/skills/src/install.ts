@@ -32,8 +32,18 @@ export function groupAgentsByOutputDir(
 	agents: ReadonlyArray<AgentTarget>,
 	scope: Scope,
 	name: string,
-): Map<string, Array<AgentTarget>> {
-	return Map.groupBy(agents, (agent) => resolveAgentPath(agent, scope, name));
+): Map<string, [AgentTarget, ...Array<AgentTarget>]> {
+	const groups = new Map<string, [AgentTarget, ...Array<AgentTarget>]>();
+	for (const agent of agents) {
+		const outputDir = resolveAgentPath(agent, scope, name);
+		const group = groups.get(outputDir);
+		if (group === undefined) {
+			groups.set(outputDir, [agent]);
+		} else {
+			group.push(agent);
+		}
+	}
+	return groups;
 }
 
 async function pathExists(path: string): Promise<boolean> {
@@ -178,7 +188,7 @@ export async function installSkill(options: InstallSkillOptions): Promise<Instal
 		const status =
 			outputDir === sharedDir
 				? shared.status
-				: await linkEntry({ ...link, outputDir, target: sharedDir, agent: groupedAgents[0]! });
+				: await linkEntry({ ...link, outputDir, target: sharedDir, agent: groupedAgents[0] });
 		for (const agent of groupedAgents) {
 			results.push({ agent, outputDir, scope, status });
 		}

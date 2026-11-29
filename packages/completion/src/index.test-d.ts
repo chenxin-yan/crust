@@ -1,4 +1,5 @@
 import { Crust, defineCommand } from "@crustjs/core";
+import type { Extension, NoKeys } from "@crustjs/core";
 
 import { completion } from "./index.ts";
 
@@ -8,6 +9,10 @@ function host() {
 	);
 	return new Crust("cli", { version: "1.0.0" }).add(deploy);
 }
+
+type Expect<T extends true> = T;
+type Equal<A, B> =
+	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
 // Compile-time regression checks; intentionally never invoked.
 // `complete` is typed on arguments and flags and never reaches the action's values
@@ -62,6 +67,11 @@ function _typecheckDynamicNameOpensTree(command: string) {
 
 	void app.run([command]);
 	void app.run(["deploy"], { flags: { force: true } });
+
+	// The open command list: omitted `Commands` is `ReadonlyArray<AnyCommandDefinition>`.
+	const open = completion({ command, version: "1.0.0" });
+	const _assignable: Extension<NoKeys, [], NoKeys> = open;
+	type _exact = Expect<Equal<typeof open, Extension<NoKeys, [], NoKeys>>>;
 }
 
 // the name stays `completion` unless a `command` is guaranteed present

@@ -1,5 +1,5 @@
 import { defineCommand, defineExtension } from "@crustjs/core";
-import type { CommandDefinition, CommandShape, ExtensionFactory } from "@crustjs/core";
+import type { CommandDefinition, CommandShape, ExtensionFactory, NoKeys } from "@crustjs/core";
 import { isCompiledExecutable } from "@crustjs/utils/artifacts";
 import { shellQuote } from "@crustjs/utils/process";
 import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
@@ -105,7 +105,13 @@ export type McpConfigFlags = {
 export type McpCommandDefinition = CommandDefinition<
 	typeof MCP_COMMAND_NAME,
 	readonly [],
-	CommandShape<[], {}, { config: CommandShape<[], McpConfigFlags, {}, string, {}> }, void, {}>
+	CommandShape<
+		[],
+		NoKeys,
+		{ config: CommandShape<[], McpConfigFlags, NoKeys, string, NoKeys> },
+		void,
+		NoKeys
+	>
 >;
 
 /**
@@ -115,9 +121,9 @@ export type McpCommandDefinition = CommandDefinition<
  */
 export const mcp: ExtensionFactory<
 	[options?: McpExtensionOptions],
-	{},
+	NoKeys,
 	[],
-	{},
+	NoKeys,
 	readonly [McpCommandDefinition]
 > = defineExtension("crust:mcp")
 	.owns("mcp")
