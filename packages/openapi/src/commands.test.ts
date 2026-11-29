@@ -527,17 +527,13 @@ describe("generated commands", () => {
 
 	it("returns the text body of a response from another Fetch implementation", async () => {
 		const acme = buildApi({
-			// Every member of a real response, but not an instance of this runtime's Response.
-			fetch: async () => {
-				const native = new Response("all good\n", { headers: { "content-type": "text/plain" } });
-				return new Proxy(native, {
-					getPrototypeOf: () => Object.prototype,
-					get: (target, key) => {
-						const value: unknown = Reflect.get(target, key, target);
-						return typeof value === "function" ? value.bind(target) : value;
-					},
-				});
-			},
+			// A real response under a copy of Response.prototype: every member works, but it is not an
+			// instance of this runtime's Response.
+			fetch: async () =>
+				Object.setPrototypeOf(
+					new Response("all good\n", { headers: { "content-type": "text/plain" } }),
+					Object.create(Object.prototype, Object.getOwnPropertyDescriptors(Response.prototype)),
+				),
 		});
 		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
 

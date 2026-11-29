@@ -158,11 +158,11 @@ function groupFiles(
 	}
 	// Sorted only to number names that come out alike; the map keeps the order of `groups`.
 	const taken = new Map<string, number>();
-	for (const [, record] of [...files].toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-		const count = (taken.get(record.name) ?? 0) + 1;
-		taken.set(record.name, count);
+	for (const [, groupFile] of [...files].toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+		const count = (taken.get(groupFile.name) ?? 0) + 1;
+		taken.set(groupFile.name, count);
 		if (count > 1) {
-			record.file = `groups/${record.name}.${count}.json`;
+			groupFile.file = `groups/${groupFile.name}.${count}.json`;
 		}
 	}
 	return files;
