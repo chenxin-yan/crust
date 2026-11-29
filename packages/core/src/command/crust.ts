@@ -200,9 +200,19 @@ export interface AnyCommandDefinitionBuilder {
 	readonly _ancestorOwnedFlags: FlagsDef;
 }
 
+/**
+ * What a command recipe must return: a recipe builder, with the shape and dependency evidence
+ * `defineCommand` and `.command()` read from it. A root `Crust` (an "app" builder) or a record
+ * with only the runtime fields does not fit.
+ */
+export interface CommandRecipeResult extends AnyCommandDefinitionBuilder {
+	readonly _state: { readonly caps: "recipe" };
+	readonly _recipeTypes: { readonly shape: CommandShape; readonly deps: ContextMap };
+}
+
 // Sealed recipes build local types; .add checks the completed shape against
 // call-site Context flags. Checked attachment carries destination validation into the recipe.
-type CommandRecipe<Builder extends AnyCommandDefinitionBuilder = AnyCommandDefinitionBuilder> = (
+type CommandRecipe<Builder extends CommandRecipeResult = CommandRecipeResult> = (
 	command: CommandDefinitionBuilder<NoKeys, []>,
 ) => Builder;
 
@@ -833,17 +843,14 @@ function isCommandRecipe(value: CommandConfig | CommandRecipe | undefined): valu
  * `name` and the aliases are checked here when the CLI runs from source and in
  * `crust build`.
  */
-export function defineCommand<
-	const Name extends string,
-	Builder extends AnyCommandDefinitionBuilder,
->(
+export function defineCommand<const Name extends string, Builder extends CommandRecipeResult>(
 	name: Name,
 	recipe: CommandRecipe<Builder>,
 ): CommandDefinition<Name, readonly [], ShapeOfBuilder<Builder>, DepsOfBuilder<Builder>>;
 export function defineCommand<
 	const Name extends string,
 	const C extends CommandConfig,
-	Builder extends AnyCommandDefinitionBuilder,
+	Builder extends CommandRecipeResult,
 >(
 	name: Name,
 	config: C & LocalCommandConfigBrand<C>,
@@ -963,7 +970,7 @@ type AnyBuilderFacts = {
 	readonly providers?: Record<string, ContextValue> | undefined;
 };
 
-// Indexed access, not `infer`: `AnyCommandDefinitionBuilder`'s `any` facts must yield `any`,
+// Indexed access, not `infer`: an erased state's `any` facts must yield `any`,
 // not `object | {}`. A builder whose action returns `never` misses the variance shortcut (`any`
 // is not assignable to `never`), and the structural fallback compares these contravariant proof slots.
 // `Exclude`, not `NonNullable`: its `& {}` hit TS2589 on long `.add()` chains.
@@ -1038,8 +1045,8 @@ type ActionReturn<S extends AnyBuilderFacts> = [OutputSchemaOf<S>] extends [neve
 
 /**
  * The values an async generator action yields; `undefined` for any other (or no) action. Erased
- * builder states (`AnyCrust`, whose `output` is optional, and `AnyCommandDefinitionBuilder`,
- * whose action return is `any`) may hold any action, so stay open.
+ * builder states (`AnyCrust`, whose `output` is optional, and states whose action return
+ * is `any`) may hold any action, so stay open.
  */
 type ActionEvents<S extends AnyBuilderFacts> = undefined extends S["output"]
 	? ReadonlyArray<unknown> | undefined
@@ -1466,7 +1473,7 @@ export interface CommandGroupBuilder<State> {
 	/** Define a subcommand inline, listed under this group's heading; see `Crust.command`. */
 	command<
 		const N extends string,
-		B extends AnyCommandDefinitionBuilder,
+		B extends CommandRecipeResult,
 		S extends BuilderState = ExplicitTypeArgumentsError,
 	>(
 		this: StateReceiver<S>,
@@ -1482,7 +1489,7 @@ export interface CommandGroupBuilder<State> {
 	command<
 		const N extends string,
 		const C extends CommandConfig,
-		B extends AnyCommandDefinitionBuilder,
+		B extends CommandRecipeResult,
 		S extends BuilderState = ExplicitTypeArgumentsError,
 	>(
 		this: StateReceiver<S>,
@@ -2156,7 +2163,7 @@ export class Crust<
 	 */
 	command<
 		const N extends string,
-		B extends AnyCommandDefinitionBuilder,
+		B extends CommandRecipeResult,
 		State extends BuilderState = ExplicitTypeArgumentsError,
 	>(
 		this: StateReceiver<State>,
@@ -2170,7 +2177,7 @@ export class Crust<
 	command<
 		const N extends string,
 		const C extends CommandConfig,
-		B extends AnyCommandDefinitionBuilder,
+		B extends CommandRecipeResult,
 		State extends BuilderState = ExplicitTypeArgumentsError,
 	>(
 		this: StateReceiver<State>,
