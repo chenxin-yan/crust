@@ -318,7 +318,8 @@ async function serverFactory(
 /**
  * Build an MCP server whose tools are the application's commands.
  *
- * Tools come from `app.snapshot()` via {@link toolsFromSnapshot} (Extension
+ * Tools come from `app.snapshot()` via
+ * {@link https://crustjs.com/docs/modules/mcp#toolsfromsnapshotsnapshot-options | toolsFromSnapshot} (Extension
  * commands only when `include` names them); each call runs `app.run(path, input)` with its
  * own captured stdout/stderr, so concurrent calls never share state and never
  * write to the process's stdout. The server is named after the root command,
