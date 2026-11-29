@@ -19,8 +19,8 @@ export const layerFactories: WeakSet<AnyContextFactory> = new WeakSet();
  * branch on success versus failure/interruption (commit versus rollback).
  */
 export const actionExits: WeakMap<
-	// oxlint-disable-next-line typescript/no-explicit-any -- accepts every instantiation.
-	Context.Context<any>,
+	// Context is contravariant in its services, so `never` accepts every instantiation.
+	Context.Context<never>,
 	Exit.Exit<unknown, unknown>
 > = new WeakMap();
 
@@ -37,16 +37,16 @@ export function layer<Name extends string, ROut, E>(
 	const factory = defineContext(name).setup(
 		async ({ defer, signal }): Promise<LayerValue<ROut>> => {
 			const scope = Scope.makeUnsafe();
-			// oxlint-disable-next-line prefer-const -- the deferred finalizer below reads it before the build assigns it.
-			let built: Context.Context<ROut> | undefined;
-			// Registered before building so a partially built layer still releases.
-			// Exit.void covers Contexts pulled without a handler() having run.
-			defer(() =>
-				Effect.runPromise(Scope.close(scope, (built && actionExits.get(built)) ?? Exit.void)),
-			);
-			built = unwrapExit(
-				await Effect.runPromiseExit(Layer.buildWithScope(live, scope), { signal }),
-			);
+			const build = Effect.runPromiseExit(Layer.buildWithScope(live, scope), { signal });
+			// Registered before awaiting the build so a partially built layer still releases.
+			// Core runs it only after this setup settles. Exit.void covers a failed build
+			// and Contexts pulled without a handler() having run.
+			defer(async () => {
+				const exit = await build;
+				const handlerExit = Exit.isSuccess(exit) ? actionExits.get(exit.value) : undefined;
+				await Effect.runPromise(Scope.close(scope, handlerExit ?? Exit.void));
+			});
+			const built = unwrapExit(await build);
 			// SAFETY: the brand exists only at the type level to mark handler-provided services.
 			return built as LayerValue<ROut>;
 		},

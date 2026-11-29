@@ -1,4 +1,3 @@
-/* oxlint-disable typescript/no-explicit-any -- a constraint that accepts every instantiation erases its type parameters with `any`. */
 import { contextSources, CrustError } from "@crustjs/core";
 import type {
 	AnyContextFactory,
@@ -14,7 +13,7 @@ import type { CrustTaggedError } from "./errors.ts";
 import { actionExits, layerFactories } from "./layer.ts";
 import type { LayerValue } from "./layer.ts";
 
-type ActionInput = CrustCommandContext<any, any, any>;
+type ActionInput = CrustCommandContext;
 
 // Hoisted into a typed const: isolatedDeclarations rejects call expressions in an extends clause (TS9021).
 const HandlerInputBase: Context.ServiceClass<
@@ -72,13 +71,15 @@ export function handler<Input extends ActionInput, Out, E>(
 ): (input: Input) => Promise<Out>;
 export function handler<
 	Input extends ActionInput,
-	Eff extends Effect.Effect<any, any, ServicesOf<Input> | HandlerInput>,
+	Eff extends Effect.Effect<unknown, unknown, ServicesOf<Input> | HandlerInput>,
 	Out,
 >(fn: (input: Input) => Generator<Eff, Out, never>): (input: Input) => Promise<Out>;
 export function handler<Input extends ActionInput, Out>(
 	fn: (
 		input: Input,
-	) => Effect.Effect<Out, unknown, any> | Generator<Effect.Effect<any, any, any>, Out, never>,
+	) =>
+		| Effect.Effect<Out, unknown, unknown>
+		| Generator<Effect.Effect<unknown, unknown, unknown>, Out, never>,
 ): (input: Input) => Promise<Out> {
 	return async (input) => {
 		const ctx: ContextBag = input.ctx;
