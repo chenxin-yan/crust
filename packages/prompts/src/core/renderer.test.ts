@@ -150,6 +150,31 @@ describe("runPrompt", () => {
 		expect(rawModes).toEqual([true, false]);
 	});
 
+	it("subscribes to resize only when the output can also unsubscribe", async () => {
+		const rawModes: Array<boolean> = [];
+		const input = Object.assign(new PassThrough(), {
+			isTTY: true,
+			setRawMode(mode: boolean) {
+				rawModes.push(mode);
+				return input;
+			},
+		});
+		const output = {
+			isTTY: true,
+			columns: 80,
+			write: () => {},
+			removeListener: () => {
+				throw new Error("no such listener");
+			},
+		};
+
+		const answer = runPrompt(submitOnKey, { input, output });
+		input.write("x");
+
+		await expect(answer).resolves.toBe("done");
+		expect(rawModes).toEqual([true, false]);
+	});
+
 	it("uses streams from withTerminalIO", async () => {
 		const harness = createPromptIO();
 		const config: PromptConfig<{ value: string }, string> = {

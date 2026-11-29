@@ -19,8 +19,8 @@ export const layerFactories: WeakSet<AnyContextFactory> = new WeakSet();
  * branch on success versus failure/interruption (commit versus rollback).
  */
 export const actionExits: WeakMap<
-	// oxlint-disable-next-line typescript/no-explicit-any -- accepts every instantiation.
-	Context.Context<any>,
+	// Context is contravariant in its services, so `never` accepts every instantiation.
+	Context.Context<never>,
 	Exit.Exit<unknown, unknown>
 > = new WeakMap();
 

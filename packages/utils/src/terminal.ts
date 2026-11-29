@@ -15,6 +15,9 @@ export interface TerminalOutput {
 	readonly isTTY?: boolean | undefined;
 	readonly columns?: number | undefined;
 	write(text: string): void;
+	/** A terminal stream emits `"resize"` when `columns` changes, so a live frame can redraw at the new width. */
+	on?(event: "resize", listener: () => void): void;
+	removeListener?(event: "resize", listener: () => void): void;
 }
 
 /** Input and output streams available to terminal libraries. */

@@ -70,10 +70,12 @@ function ownVar(name: string, def: EnvVarDef): EnvVarDef {
 		if (!(error instanceof CrustError && error.is("DEFINITION"))) {
 			throw error;
 		}
-		throw new CrustError("DEFINITION", `Invalid environment variable "${name}"`, {
-			name,
-			...(error.details?.reason === undefined ? {} : { reason: error.details.reason }),
-		}).withCause(error);
+		const reason = error.details?.reason;
+		throw new CrustError(
+			"DEFINITION",
+			`Invalid environment variable "${name}"`,
+			reason === undefined ? { name } : { name, reason },
+		).withCause(error);
 	}
 }
 

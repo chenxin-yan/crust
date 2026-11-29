@@ -326,6 +326,43 @@ describe("handler with layer", () => {
 		expect(outcome.status === "completed" && outcome.result).toBe(123);
 	});
 
+	it("releases a Context pulled while a layer acquires before the layer itself", async () => {
+		const log: Array<string> = [];
+		let pullPlain = (): void => {};
+		const plain = defineContext("plain").setup(({ defer }) => {
+			defer(() => {
+				log.push("release plain");
+			});
+			return "plain";
+		});
+		const db = layer(
+			"db",
+			Layer.effect(
+				Db,
+				Effect.acquireRelease(
+					Effect.sync(() => {
+						log.push("acquire db");
+						pullPlain();
+						return { query: (sql: string) => sql };
+					}),
+					() =>
+						Effect.sync(() => {
+							log.push("release db");
+						}),
+				),
+			),
+		);
+		const app = new Crust("cli").provide(plain(), db()).action(async ({ ctx }) => {
+			pullPlain = () => void ctx.plain;
+			return Context.get(await ctx.db, Db).query("select 1");
+		});
+
+		const outcome = await app.run([]);
+
+		expect(outcome.status === "completed" && outcome.result).toBe("select 1");
+		expect(log).toEqual(["acquire db", "release plain", "release db"]);
+	});
+
 	it("lets a plain action read a layer value with Context.get", async () => {
 		const db = layer("db", Layer.succeed(Db, { query: (sql) => `rows(${sql})` }));
 		const app = new Crust("cli").provide(db()).action(async ({ ctx }) => {
