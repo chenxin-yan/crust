@@ -59,7 +59,9 @@ async function loadConfig(path: string) {
 		return await readFile(path, "utf8");
 	} catch (error) {
 		// Only a missing file means "run init"; rethrow permission and other failures as is.
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+		const missing =
+			typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+		if (!missing) {
 			throw error;
 		}
 		// [!code highlight]
