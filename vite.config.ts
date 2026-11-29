@@ -105,8 +105,6 @@ export default defineConfig({
 			"typescript/no-non-null-assertion": "off",
 			// Checks that narrow a platform value such as `URL`, `Response` or `FormData`.
 			"@nkzw/no-instanceof": "off",
-			// Annotations wider than the value, on results the code built and on JSON it validates.
-			"quality/no-known-value-widening": "off",
 			// Builder overload implementations and callbacks whose result the caller ignores.
 			"quality/no-unknown-returns": "off",
 			// JSON Schema, config documents and discovery metadata held as `Record<string, unknown>`.
@@ -155,6 +153,8 @@ export default defineConfig({
 					"quality/no-conditional-empty-object-spread": "off",
 					// Helpers write arbitrary or malformed objects as input, and stubs ignore the options they receive.
 					"quality/no-object-parameters": "off",
+					// Type tests annotate a value wider than its literal to check what the API accepts or infers.
+					"quality/no-known-value-widening": "off",
 					// A helper declared in the `describe` or test that uses it stays beside its only caller.
 					"unicorn/consistent-function-scoping": "off",
 					// Host-dependent integration tests and assertions on a narrowed union branch on purpose.

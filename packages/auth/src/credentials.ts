@@ -453,20 +453,20 @@ export function currentProfiles(
 	path: string,
 ): Record<string, string> {
 	const stored = document?.currentProfile;
-	const chosen: Record<string, string> = {};
 	if (stored === undefined) {
-		return chosen;
+		return {};
 	}
 	if (!isJsonObject(stored)) {
 		throw new CredentialStoreCorruptError(path);
 	}
-	for (const [server, profile] of Object.entries(stored)) {
-		if (!isProfileName(profile)) {
-			throw new CredentialStoreCorruptError(path);
-		}
-		chosen[server] = profile;
-	}
-	return chosen;
+	return Object.fromEntries(
+		Object.entries(stored).map(([server, profile]) => {
+			if (!isProfileName(profile)) {
+				throw new CredentialStoreCorruptError(path);
+			}
+			return [server, profile];
+		}),
+	);
 }
 
 /** `document` with `chosen` as its profile choices; none removes the field. */

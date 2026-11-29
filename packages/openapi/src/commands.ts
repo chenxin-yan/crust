@@ -285,7 +285,7 @@ export async function operationRequest(
 		header: { __proto__: null },
 		cookie: { __proto__: null },
 	};
-	const bodyFields: Record<string, unknown> = { __proto__: null };
+	const bodyFields = new Map<string, unknown>();
 	let body: unknown;
 	// Arguments and flags apart: an inherited flag may share an argument's name.
 	for (const { kind, name, target } of inputs) {
@@ -296,7 +296,7 @@ export async function operationRequest(
 		if (target.in === "param") {
 			input[target.param.in][target.param.name] = value;
 		} else if (target.in === "field") {
-			bodyFields[target.field.name] = value;
+			bodyFields.set(target.field.name, value);
 		} else if (target.in === "body") {
 			body = value;
 		}
@@ -317,7 +317,7 @@ export async function operationRequest(
 			input[param.in][name] = value;
 		}
 		if (field) {
-			bodyFields[name] = value;
+			bodyFields.set(name, value);
 		}
 	}
 	const { path, query, header } = input;
@@ -365,10 +365,10 @@ function effectiveBody(
 	spec: SpecDocument,
 	plan: CommandPlan,
 	body: unknown,
-	fieldValues: Readonly<Record<string, unknown>>,
+	fieldValues: ReadonlyMap<string, unknown>,
 ): unknown {
 	const { op, inputs } = plan;
-	if (Object.keys(fieldValues).length > 0) {
+	if (fieldValues.size > 0) {
 		if (body !== undefined && !isPlainObject(body)) {
 			throw new CrustError(
 				"VALIDATION",
@@ -378,7 +378,7 @@ function effectiveBody(
 				},
 			);
 		}
-		body = { ...body, ...fieldValues };
+		body = { ...body, ...Object.fromEntries(fieldValues) };
 	}
 	if (op.body === undefined || (body === undefined && !op.body.required)) {
 		return body;
