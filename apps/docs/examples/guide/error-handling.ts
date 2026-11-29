@@ -113,9 +113,9 @@ export const debug = defineExtension("acme:debug")
 				const text =
 					current instanceof Error
 						? (current.stack ?? current.message)
-						: typeof current === "string"
-							? current
-							: `a ${typeof current} that is not an Error`;
+						: typeof current === "object" || typeof current === "function"
+							? `a ${typeof current} that is not an Error`
+							: String(current);
 				stderr(printed.size === 0 ? text : `Caused by: ${text}`);
 				printed.add(current);
 				current = current instanceof Error ? current.cause : undefined;
