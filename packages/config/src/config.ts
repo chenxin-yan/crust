@@ -363,7 +363,7 @@ function fileError(error: unknown, path: string, action: "read" | "save"): Error
 	if (action === "read") {
 		return new CrustError("PARSE", `Cannot read config file: ${path}`).withCause(error);
 	}
-	return error instanceof Error ? error : new Error(`Cannot save ${path}`, { cause: error });
+	return Error.isError(error) ? error : new Error(`Cannot save ${path}`, { cause: error });
 }
 
 /** The nearest `file` from the working directory up. */
@@ -525,10 +525,9 @@ export function defineConfig<
 					may,
 					path,
 					values: {},
-					error:
-						error instanceof Error
-							? error
-							: new CrustError("PARSE", `Cannot read config file: ${path}`).withCause(error),
+					error: Error.isError(error)
+						? error
+						: new CrustError("PARSE", `Cannot read config file: ${path}`).withCause(error),
 				});
 			}
 		};
