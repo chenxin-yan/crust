@@ -49,8 +49,8 @@ export const version: VersionExtension = /* @__PURE__ */ defineExtension("crust:
 		return extension.flags(flags).handle(
 			"version",
 			(context) => {
-				// SAFETY: the `VersionExtension` overloads require root `version` metadata when `value` is omitted.
 				const resolvedVersion =
+					// oxlint-disable-next-line typescript/no-non-null-assertion -- the `VersionExtension` overloads require root `version` metadata when `value` is omitted, but `.factory()` gives both overloads one context type, whose `version` is optional.
 					typeof value === "function" ? value() : (value ?? context.rootCommand.meta.version!);
 				const line =
 					format === "plain"
