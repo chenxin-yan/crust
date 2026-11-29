@@ -1210,6 +1210,27 @@ describe("concurrent mutations", () => {
 		expect(await readdir(tempDir)).toEqual(["counter.json"]);
 	});
 
+	it("drops a settled mutation from its queue without reading the written config again", async () => {
+		const unhandled: Array<unknown> = [];
+		const record = (reason: unknown) => unhandled.push(reason);
+		process.on("unhandledRejection", record);
+		try {
+			const written = await counter().write({ n: 1 });
+			// oxlint-disable-next-line unicorn/no-thenable -- the test makes the written config a throwing thenable to catch a second read of it.
+			Object.defineProperty(written, "then", {
+				get() {
+					throw new Error("read again");
+				},
+			});
+			await new Promise((resolve) => {
+				setTimeout(resolve, 20);
+			});
+		} finally {
+			process.off("unhandledRejection", record);
+		}
+		expect(unhandled).toEqual([]);
+	});
+
 	it("runs mutations in call order and keeps going after a failure", async () => {
 		const store = counter();
 		const results = await Promise.allSettled([
