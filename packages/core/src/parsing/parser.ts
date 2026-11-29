@@ -1333,6 +1333,33 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 	};
 }
 
+/** Supplied values that argv did not already give. */
+function unboundInput(
+	record: RunInputPayload["args"],
+	given: Readonly<Record<string, ValueSource>>,
+) {
+	return Object.fromEntries(
+		Object.entries(record ?? {}).filter(
+			([name, value]) => value !== undefined && given[name] !== "argv",
+		),
+	);
+}
+
+function pickBound(bound: Record<string, ParsedArgValue>, names: Record<string, unknown>) {
+	return Object.fromEntries(Object.keys(names).map((name) => [name, bound[name]]));
+}
+
+function reboundSources(
+	original: Readonly<Record<string, ValueSource>>,
+	names: Record<string, unknown>,
+	structuredSources: Readonly<Record<string, ValueSource>>,
+): Readonly<Record<string, ValueSource>> {
+	return sourceRecord([
+		...Object.entries(original).filter(([name]) => !Object.hasOwn(names, name)),
+		...Object.keys(structuredSources).map((name): [string, ValueSource] => [name, "bound"]),
+	]);
+}
+
 /**
  * Bind structured input over a parse result, as `ExtensionContext.bindInput` and `bindText` do.
  * Values given on argv win; every other supplied key replaces the environment value,
@@ -1353,17 +1380,8 @@ export function bindStructuredInput(
 	text = false,
 ): ArgvParseResult {
 	const { sources } = parsed;
-	const supplied = (
-		record: RunInputPayload["args"],
-		given: Readonly<Record<string, ValueSource>>,
-	) =>
-		Object.fromEntries(
-			Object.entries(record ?? {}).filter(
-				([name, value]) => value !== undefined && given[name] !== "argv",
-			),
-		);
-	const inputArgs = supplied(input.args, sources.args);
-	const inputFlags = supplied(input.flags, sources.flags);
+	const inputArgs = unboundInput(input.args, sources.args);
+	const inputFlags = unboundInput(input.flags, sources.flags);
 	// Typed `run()` order over the merged positionals, kept ones included.
 	let omitted: string | undefined;
 	for (const { name, variadic } of command.args) {
@@ -1386,17 +1404,6 @@ export function bindStructuredInput(
 		{},
 		text,
 	);
-	const pick = (bound: Record<string, ParsedArgValue>, names: Record<string, unknown>) =>
-		Object.fromEntries(Object.keys(names).map((name) => [name, bound[name]]));
-	const rebound = (
-		original: Readonly<Record<string, ValueSource>>,
-		names: Record<string, unknown>,
-		structuredSources: Readonly<Record<string, ValueSource>>,
-	): Readonly<Record<string, ValueSource>> =>
-		sourceRecord([
-			...Object.entries(original).filter(([name]) => !Object.hasOwn(names, name)),
-			...Object.keys(structuredSources).map((name): [string, ValueSource] => [name, "bound"]),
-		]);
 	// A replaced flag's environment value error no longer applies.
 	const replaced = new Set(Object.keys(inputFlags).map((name) => `--${name}`));
 	const valueErrors = new Map(
@@ -1405,13 +1412,13 @@ export function bindStructuredInput(
 	return {
 		...parsed,
 		// Spread, not assignment: an argument may be named `__proto__`.
-		args: { ...parsed.args, ...pick(structured.args, inputArgs) },
-		flags: { ...parsed.flags, ...pick(structured.flags, inputFlags) },
+		args: { ...parsed.args, ...pickBound(structured.args, inputArgs) },
+		flags: { ...parsed.flags, ...pickBound(structured.flags, inputFlags) },
 		// A later binding must not take a bound positional for omitted.
 		suppliedArgs: new Set([...(parsed.suppliedArgs ?? []), ...(structured.suppliedArgs ?? [])]),
 		sources: Object.freeze({
-			args: rebound(sources.args, inputArgs, structured.sources.args),
-			flags: rebound(sources.flags, inputFlags, structured.sources.flags),
+			args: reboundSources(sources.args, inputArgs, structured.sources.args),
+			flags: reboundSources(sources.flags, inputFlags, structured.sources.flags),
 		}),
 		valueErrors,
 	};
