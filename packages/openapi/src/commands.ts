@@ -277,10 +277,10 @@ export async function operationRequest(
 	values: Readonly<Record<PlannedInput["kind"], CommandValues>>,
 	bound: (name: string, bind: Bind) => string | Promise<string>,
 ): Promise<OperationRequest> {
-	// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- parameter values come from a command's input, typed `unknown` by core, and `buildRequest` checks each one before anything is sent.
 	const { op, fields, inputs } = plan;
 	// Keyed by the spec's names, which may be `__proto__`: without a prototype, it is a key.
 	// Cookie parameters get no input and are never sent.
+	// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- parameter values come from a command's input, typed `unknown` by core, and `buildRequest` checks each one before anything is sent.
 	const input: Record<Param["in"], Record<string, unknown>> = {
 		path: { __proto__: null },
 		query: { __proto__: null },
