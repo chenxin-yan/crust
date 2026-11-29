@@ -112,20 +112,27 @@ type DefaultWithinChoicesBrand<T> = T extends {
 }
 	? string extends Choice
 		? unknown
-		: Default extends ReadonlyArray<string>
-			? string extends Default[number]
-				? unknown
-				: Exclude<Default[number], Choice> extends never
-					? unknown
-					: { readonly FIX_DEFAULT_CHOICE: "default must be one of choices" }
-			: Default extends string
-				? string extends Default
-					? unknown
-					: Exclude<Default, Choice> extends never
-						? unknown
-						: { readonly FIX_DEFAULT_CHOICE: "default must be one of choices" }
-				: unknown
+		: [DefaultOutsideChoices<Default, Choice>] extends [never]
+			? unknown
+			: DefaultOutsideChoices<Default, Choice>
 	: unknown;
+
+// Per member of a union default: a member within choices is `never`, not `unknown`, so it
+// cannot absorb a failing member (`default: "ok" | "bad"` with `choices: ["ok"]`).
+type DefaultOutsideChoices<Default, Choice extends string> =
+	Default extends ReadonlyArray<string>
+		? string extends Default[number]
+			? never
+			: Exclude<Default[number], Choice> extends never
+				? never
+				: { readonly FIX_DEFAULT_CHOICE: "default must be one of choices" }
+		: Default extends string
+			? string extends Default
+				? never
+				: Exclude<Default, Choice> extends never
+					? never
+					: { readonly FIX_DEFAULT_CHOICE: "default must be one of choices" }
+			: never;
 
 /** `true` only for `any`, which brands treat as widened input they leave unchecked. */
 export type IsAny<T> = 0 extends 1 & T ? true : false;
