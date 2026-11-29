@@ -1,11 +1,5 @@
 import { CrustError, defineContext, defineFlag } from "@crustjs/core";
-import type {
-	ContextFactory,
-	DefinitionErrorDetails,
-	EnvIssue,
-	FlagDef,
-	ValidatedInput,
-} from "@crustjs/core";
+import type { ContextFactory, EnvIssue, FlagDef, ValidatedInput } from "@crustjs/core";
 import { formatDescription, parseFlagValues } from "@crustjs/core/tooling";
 import type { LocalValueBrand, UnknownKeysBrand } from "@crustjs/core/tooling";
 
@@ -76,13 +70,12 @@ function ownVar(name: string, def: EnvVarDef): EnvVarDef {
 		if (!(error instanceof CrustError && error.is("DEFINITION"))) {
 			throw error;
 		}
-		const details: { name: string; reason?: DefinitionErrorDetails["reason"] } = { name };
-		if (error.details?.reason !== undefined) {
-			details.reason = error.details.reason;
-		}
-		throw new CrustError("DEFINITION", `Invalid environment variable "${name}"`, details).withCause(
-			error,
-		);
+		const reason = error.details?.reason;
+		throw new CrustError(
+			"DEFINITION",
+			`Invalid environment variable "${name}"`,
+			reason === undefined ? { name } : { name, reason },
+		).withCause(error);
 	}
 }
 
