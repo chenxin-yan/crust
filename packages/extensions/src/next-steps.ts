@@ -1,6 +1,6 @@
-/* oxlint-disable typescript/no-explicit-any -- a constraint that accepts every instantiation erases its type parameters with `any`. */
 import { defineContext, defineExtension } from "@crustjs/core";
 import type {
+	AnyCommandDefinition,
 	CommandDefinition,
 	CommandShape,
 	ContextInstance,
@@ -10,11 +10,14 @@ import type {
 } from "@crustjs/core";
 import type { RunInputPayload } from "@crustjs/core/tooling";
 
-type AnyCommandDefinition = CommandDefinition<any, any, any, any>;
-
 /** The typed `run()` input of the command added from definition `D`. */
 type DefinitionInput<D> =
-	D extends CommandDefinition<any, any, infer Shape extends CommandShape, any>
+	D extends CommandDefinition<
+		string,
+		ReadonlyArray<string>,
+		infer Shape extends CommandShape,
+		infer _Deps
+	>
 		? RunInput<Shape>
 		: RunInputPayload;
 

@@ -217,7 +217,7 @@ export function renderNextSteps(
 			}
 			argv = stepArgv(root, path.slice(1), step.input);
 		} catch (error) {
-			const name = path ? path.join(" ") : (step.command.name as string);
+			const name = path ? path.join(" ") : step.command.name;
 			notes.push(`skipped "${name}": ${error instanceof Error ? error.message : String(error)}`);
 			continue;
 		}
