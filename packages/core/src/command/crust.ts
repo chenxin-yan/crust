@@ -195,6 +195,7 @@ export interface RootCommandMeta
  * A builder in any state, root or recipe: what the builder methods' implementations return, whose
  * overloads state each result.
  */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the erased builder is the builder of `BuilderState`, whose members are `any` so that an inferred receiver is never related against a typed constraint.
 type AnyBuilder = BuilderFromState<BuilderState>;
 
 /**
@@ -204,6 +205,7 @@ type AnyBuilder = BuilderFromState<BuilderState>;
  * builder's types with another builder's node. "recipe" rules out a root application; the rest
  * of the state is erased (see `BuilderState`).
  */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the erased builder is the builder of `BuilderState`, whose members are `any` so that an inferred receiver is never related against a typed constraint.
 export type CommandRecipeResult = BuilderFromState<BuilderState, "recipe">;
 
 // Sealed recipes build local types; .add checks the completed shape against
@@ -1381,8 +1383,11 @@ type InlineCommandRecipe<State extends BuilderState, N extends string, B> = ((
 // part in assignability.
 // The constraint is `any` on purpose: checking an inferred receiver against a structural
 // constraint relates (and normalizes) its whole tree intersection on every call, O(n^2).
-// oxlint-disable-next-line typescript/no-explicit-any -- a typed constraint is related against every inferred receiver, quadratic over a chain, and `unknown` members cannot be indexed (`State["facts"]["demands"]`).
-type BuilderState = { readonly [K in keyof Crust["_state"]]: any };
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the keys are `Crust`'s own state keys, and the members are `any` because a typed constraint is related against every inferred receiver, quadratic over a chain.
+type BuilderState = {
+	// oxlint-disable-next-line typescript/no-explicit-any -- a typed constraint is related against every inferred receiver, quadratic over a chain, and `unknown` members cannot be indexed (`State["facts"]["demands"]`).
+	readonly [K in keyof Crust["_state"]]: any;
+};
 // `State` is inferred both covariantly (`_state`) and contravariantly (`_stateIn`), so a union
 // receiver whose branches differ in state finds no common `State` and the call is rejected.
 type StateReceiver<State> = {
@@ -1394,7 +1399,7 @@ type StateReceiver<State> = {
 // An explicit `State` such as `any` is not guarded: like a widened explicit `Ds`, it opts out.
 type ExplicitTypeArgumentsError = {
 	readonly FIX_EXPLICIT_TYPE_ARGUMENTS: "Builder methods infer their type arguments; remove the explicit type arguments";
-} & { readonly [K in keyof BuilderState]: never };
+} & { readonly [K in keyof Crust["_state"]]: never };
 
 /** The builder of a state, such as the one a `.group()` block's last call left. */
 type BuilderFromState<

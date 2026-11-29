@@ -957,6 +957,7 @@ export type RunInputValue =
  * a `parse` function or a Standard Schema returns any value, and flat input is unchecked. Narrow
  * each value you read.
  */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- a value from a user's `parse`, a Standard Schema or flat input can be anything, so no narrower value type is true; this alias is the one place that says so.
 export type CommandValues = Readonly<Record<string, unknown>>;
 
 /** Runtime-erased structured `run()` input bound by `parseStructured`. */

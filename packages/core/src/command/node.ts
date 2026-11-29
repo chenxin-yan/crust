@@ -403,18 +403,20 @@ function sameDefinition(a: unknown, b: unknown): boolean {
 	if (!isPlainObject(a) || !isPlainObject(b)) {
 		return false;
 	}
-	const keys = definedKeys(a);
+	const entries = Object.entries(a).filter(isDefinedEntry);
+	const others = new Map(Object.entries(b).filter(isDefinedEntry));
 	return (
-		keys.length === definedKeys(b).length && keys.every((key) => sameDefinition(a[key], b[key]))
+		entries.length === others.size &&
+		entries.every(([key, value]) => sameDefinition(value, others.get(key)))
 	);
 }
 
 // A key holding `undefined` is an absent key: a definition accepts either.
-function definedKeys(object: Record<string, unknown>): Array<string> {
-	return Object.keys(object).filter((key) => object[key] !== undefined);
+function isDefinedEntry(entry: readonly [string, unknown]): boolean {
+	return entry[1] !== undefined;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+function isPlainObject(value: unknown): value is object {
 	if (typeof value !== "object" || value === null) {
 		return false;
 	}
