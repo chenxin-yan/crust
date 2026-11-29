@@ -178,6 +178,16 @@ describe("publish manifest validation", () => {
 		writeProject({ name: "@scope/renamed", version: "1.2.3" });
 		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow("Stage is stale");
 
+		writeProject({ name: { scope: "demo" }, version: [1, 2, 3] });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			'but package.json is {"scope":"demo"}@[1,2,3].',
+		);
+
+		writeProject({ version: "1.2.3" });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			"but package.json is undefined@1.2.3.",
+		);
+
 		rmSync(join(projectDir, "package.json"));
 		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
 			`Could not read ${join(projectDir, "package.json")} to check the staged packages against it`,

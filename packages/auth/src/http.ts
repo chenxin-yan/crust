@@ -138,7 +138,7 @@ function isConnectFailure(error: unknown): boolean {
 	try {
 		const code = "code" in error ? error.code : undefined;
 		if (code !== undefined && code !== null) {
-			return CONNECT_FAILURES.has(String(code));
+			return typeof code === "string" && CONNECT_FAILURES.has(code);
 		}
 		const { cause } = error;
 		return (

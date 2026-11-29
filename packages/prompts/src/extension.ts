@@ -69,13 +69,13 @@ async function ask(
 	} else if (!list && def.type !== "count" && def.type !== "exclusive") {
 		// A kept default is bound too, so a later positional argument can follow it. Its text
 		// converts back to the declared value: a `json` default is already parsed, a `url` one is
-		// its href, and core parses a `parse` or `path` default as text.
+		// its href, core parses a `parse` or `path` default as text, and a number is its JSON.
 		const kept =
 			def.default === undefined
 				? undefined
-				: def.type === "json"
-					? JSON.stringify(def.default)
-					: String(def.default);
+				: def.type !== "json" && typeof def.default === "string"
+					? def.default
+					: JSON.stringify(def.default);
 		await input({
 			message,
 			default: kept,

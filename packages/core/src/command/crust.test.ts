@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+
 import { getAmbientTerminalIO } from "@crustjs/utils/terminal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -3398,7 +3400,7 @@ describe("value errors never echo the raw value", () => {
 		expect(error).toBeInstanceOf(CrustError);
 		for (let current = error; current !== undefined;) {
 			if (!(current instanceof Error)) {
-				expect(String(current)).not.toContain(SECRET);
+				expect(inspect(current)).not.toContain(SECRET);
 				break;
 			}
 			expect(current.message).not.toContain(SECRET);

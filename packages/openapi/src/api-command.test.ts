@@ -78,7 +78,12 @@ function stubFetch(
 			url: url.href,
 			method: init.method ?? "GET",
 			headers: Object.fromEntries(new Headers(init.headers)),
-			body: init.body === undefined ? undefined : String(init.body),
+			body:
+				init.body === undefined
+					? undefined
+					: typeof init.body === "string"
+						? init.body
+						: await new Response(init.body).text(),
 			signal: init.signal ?? undefined,
 		};
 		calls.push(call);

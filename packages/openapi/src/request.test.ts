@@ -328,7 +328,10 @@ describe("call()", () => {
 				url: url.href,
 				method: init.method ?? "GET",
 				headers: Object.fromEntries(new Headers(init.headers)),
-				...(init.body !== null && init.body !== undefined && { body: String(init.body) }),
+				...(init.body !== null &&
+					init.body !== undefined && {
+						body: typeof init.body === "string" ? init.body : await new Response(init.body).text(),
+					}),
 			});
 			return respond();
 		});

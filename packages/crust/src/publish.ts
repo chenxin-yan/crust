@@ -169,7 +169,7 @@ export function assertStageMatchesProject(projectDir: string, manifest: PublishM
 	const version = isJsonObject(project) ? project.version : undefined;
 	if (name !== manifest.root.name || version !== manifest.version) {
 		throw new Error(
-			`Stage is stale: .crust/ holds ${manifest.root.name}@${manifest.version}, but package.json is ${String(name)}@${String(version)}.\n  Run \`crust build\` before \`crust publish\`.`,
+			`Stage is stale: .crust/ holds ${manifest.root.name}@${manifest.version}, but package.json is ${jsonText(name)}@${jsonText(version)}.\n  Run \`crust build\` before \`crust publish\`.`,
 		);
 	}
 	if (manifest.packages.length === 0 || !isJsonObject(project)) {
@@ -441,12 +441,22 @@ function viewRegistryArgs(
 	cliRegistry: string | undefined,
 ): Array<string> {
 	const args = Object.entries(publishConfig ?? {}).flatMap(([key, value]) =>
-		isRegistryKey(key) && !(key === "registry" && cliRegistry) ? [`--${key}=${String(value)}`] : [],
+		isRegistryKey(key) && !(key === "registry" && cliRegistry)
+			? [`--${key}=${jsonText(value)}`]
+			: [],
 	);
 	if (cliRegistry) {
 		args.push("--registry", cliRegistry);
 	}
 	return args;
+}
+
+/** A JSON field as message or flag text: a string as itself, any other value as its JSON. */
+function jsonText(value: JsonValue | undefined): string {
+	if (value === undefined) {
+		return "undefined";
+	}
+	return typeof value === "string" ? value : JSON.stringify(value);
 }
 
 function parseJson(text: string): JsonValue | undefined {
@@ -474,7 +484,7 @@ function isVersionPublished(result: RunProcessResult, spec: string, version: str
 		return false;
 	}
 	const summary = error
-		? `${String(error.code)}: ${String(error.summary ?? "")}`.trim()
+		? `${jsonText(error.code)}: ${jsonText(error.summary ?? "")}`.trim()
 		: result.stderr.trim() || result.stdout.trim() || "unrecognized npm view output";
 	throw new Error(
 		`Could not check whether ${spec} is already published (npm view exited ${result.exitCode ?? 1}): ${summary}\n  Nothing was published.`,

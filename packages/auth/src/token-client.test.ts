@@ -176,6 +176,7 @@ describe("createTokenClient", () => {
 			JSON.stringify(tokens),
 			inspect(tokens),
 			inspect(tokens, { depth: 10 }),
+			// oxlint-disable-next-line typescript/no-base-to-string -- the default conversion is one way a caller prints a token set, so it is checked too.
 			String(tokens),
 		]) {
 			expect(printed).not.toContain("SENTINEL");

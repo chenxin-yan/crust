@@ -207,26 +207,28 @@ function invokeParse<ParseOutput>(
  * Without this, `{ type: "path", default: "./dist" }` returns the raw
  * relative string while `--out ./dist` returns an absolute path.
  *
- * `parse` is preferred when present (matches the escape-hatch contract).
+ * A string definition's `parse` is preferred when present (matches the
+ * escape-hatch contract); a default configured at runtime with another type
+ * is stringified first.
  * `type: "path"` defaults are coerced through `coercePath` because their
  * default field is a raw string (`PathArgDef`, `type: "path"` flags). `url`
  * and `json` defaults are already in their resolved form (`URL` / `unknown`)
  * per the variant interfaces, so they pass through unchanged.
  */
 function resolveDefault(def: ArgDef | FlagDef, label: string) {
-	const { default: defaultValue, parse } = def;
+	const { type, default: defaultValue, parse } = def;
 	if (defaultValue === undefined) {
 		return undefined;
 	}
 
-	if (parse) {
+	if (type === "string" && parse) {
 		if (Array.isArray(defaultValue)) {
 			return defaultValue.map((v, i) => invokeParse(parse, String(v), label, i));
 		}
 		return invokeParse(parse, String(defaultValue), label);
 	}
 
-	if (def.type === "path") {
+	if (type === "path") {
 		if (Array.isArray(defaultValue)) {
 			return defaultValue.map((v) => coercePath(String(v), label));
 		}
@@ -947,12 +949,13 @@ function coerceStructuredValue(
 			throw new CrustError("PARSE", `Expected ${STRUCTURED_EXPECTATIONS.json} for ${label}.`);
 		}
 	}
-	validateStructuredValue(def, value, label);
-	// Validated string and path values are text tokens; every other type arrives native.
-	if (def.type !== "string" && def.type !== "path") {
-		return value;
+	// A string for a string or path definition is a text token, valid as given; every other
+	// value is validated and arrives native.
+	if (typeof value === "string" && (def.type === "string" || def.type === "path")) {
+		return coerceToken(def, value, label, index);
 	}
-	return coerceToken(def, String(value), label, index);
+	validateStructuredValue(def, value, label);
+	return value;
 }
 
 function coerceStructuredFlag(name: string, def: FlagDef, value: RunInputValue): ParsedFlagValue {

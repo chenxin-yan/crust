@@ -100,7 +100,7 @@ import { defineExtension } from "@crustjs/core";
 
 export const debug = defineExtension("acme:debug")
 	.flags({ debug: { type: "boolean", description: "Print errors with their stack and causes" } })
-	// [!code highlight:15]
+	// [!code highlight:19]
 	.onError((error, { flags, stderr }) => {
 		// A cancellation is not a bug: leave it to Crust.
 		if (flags.debug !== true || (error instanceof Error && error.name === "AbortError")) {
@@ -111,7 +111,11 @@ export const debug = defineExtension("acme:debug")
 			const printed = new Set<unknown>();
 			for (let current: unknown = error; current !== undefined && !printed.has(current);) {
 				const text =
-					current instanceof Error ? (current.stack ?? current.message) : String(current);
+					current instanceof Error
+						? (current.stack ?? current.message)
+						: typeof current === "string"
+							? current
+							: `a ${typeof current} that is not an Error`;
 				stderr(printed.size === 0 ? text : `Caused by: ${text}`);
 				printed.add(current);
 				current = current instanceof Error ? current.cause : undefined;
