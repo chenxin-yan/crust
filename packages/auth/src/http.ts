@@ -159,20 +159,26 @@ async function readCapped(response: Response): Promise<string> {
 	if (!response.body) {
 		return "";
 	}
-	const reader = response.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
+	// A custom fetch's Response can carry a stream of anything: each chunk is checked.
+	const reader = response.body.getReader();
 	const chunks: Array<Uint8Array> = [];
 	let total = 0;
 	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) {
+		const result = await reader.read();
+		if (result.done) {
 			break;
+		}
+		const value: unknown = result.value;
+		if (!ArrayBuffer.isView(value)) {
+			await reader.cancel().catch(() => {});
+			throw new TypeError("The response body is not bytes");
 		}
 		total += value.byteLength;
 		if (total > MAX_RESPONSE_BYTES) {
 			await reader.cancel().catch(() => {});
 			throw new ResponseTooLargeError();
 		}
-		chunks.push(value);
+		chunks.push(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
 	}
 	return Buffer.concat(chunks).toString("utf8");
 }
