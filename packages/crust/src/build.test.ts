@@ -295,6 +295,15 @@ describe("planBuild", () => {
 		);
 	});
 
+	it("reads only the fields it uses, whatever else package.json holds", () => {
+		const depth = 100_000;
+		writeFileSync(
+			join(tmpDir, "package.json"),
+			`{"name": "plan-cli", "version": "1.0.0", "huge": 1e999, "deep": ${"[".repeat(depth)}${"]".repeat(depth)}}`,
+		);
+		expect(planBuild(binary, tmpDir)).toMatchObject({ artifact: "binary" });
+	});
+
 	const rejectedCases: Array<{
 		name: string;
 		crust: JsonValue;

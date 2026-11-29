@@ -11,7 +11,7 @@ import { BUILD_OUT_DIR_ENV, SNAPSHOT_PATH_ENV } from "@crustjs/core/tooling";
 import type { CommandSnapshot } from "@crustjs/core/tooling";
 import { yellow } from "@crustjs/style";
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { bindToProcessLifetime, killProcessTree } from "@crustjs/utils/process";
@@ -183,7 +183,7 @@ export async function buildEntrypoint(
 		let snapshot: CommandSnapshot;
 		try {
 			// Written by the application's Core, like the Build Report below.
-			const parsed = parseJsonValue(JSON.parse(serialized));
+			const parsed = parseJsonText(serialized);
 			if (!isCommandSnapshot(parsed)) {
 				throw new Error("Expected a root command with a string meta.name.");
 			}
@@ -209,7 +209,7 @@ export async function buildEntrypoint(
 		}
 		try {
 			// The subprocess uses the application's Core, which may have a different report contract.
-			const build = parseJsonValue(JSON.parse(serializedBuild));
+			const build = parseJsonText(serializedBuild);
 			if (!isBuildReport(build)) {
 				throw new Error("Expected extensions with non-empty, trimmed string ids and files arrays.");
 			}
