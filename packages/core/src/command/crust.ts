@@ -268,10 +268,12 @@ const spellingIndexes = new WeakMap<AddedChild, Set<string>>();
 
 function takeSpellingIndex(node: CommandNode): Set<string> {
 	const head = node.addedChildren;
-	const owned = head === undefined ? undefined : spellingIndexes.get(head);
-	if (owned !== undefined) {
-		spellingIndexes.delete(head!);
-		return owned;
+	if (head !== undefined) {
+		const owned = spellingIndexes.get(head);
+		if (owned !== undefined) {
+			spellingIndexes.delete(head);
+			return owned;
+		}
 	}
 	const index = new Set<string>();
 	for (const { meta } of childEntriesOf(node)) {
@@ -1894,23 +1896,20 @@ export class Crust<
 		// Shared with this builder: copied once, on the first change.
 		let flagContexts: Map<string, ReadonlyArray<string>> | undefined;
 		for (const instance of instances) {
-			const flags = Object.keys(instance.ownedFlags);
+			const flags = Object.entries(instance.ownedFlags);
 			// Fulfilling a `.use()` demand of this command or an inline ancestor shares the flags it
 			// installed; preparation checks that the provider owns exactly those.
 			if (flags.length === 0 || declared.has(instance.name)) {
 				continue;
 			}
-			for (const name of flags) {
-				registerFlag(
-					cloned._node,
-					name,
-					instance.ownedFlags[name]!,
-					"owned",
-					`Context "${instance.name}"`,
-				);
+			for (const [name, def] of flags) {
+				registerFlag(cloned._node, name, def, "owned", `Context "${instance.name}"`);
 			}
 			flagContexts ??= new Map(this._node.flagContexts);
-			flagContexts.set(instance.name, [...(flagContexts.get(instance.name) ?? []), ...flags]);
+			flagContexts.set(instance.name, [
+				...(flagContexts.get(instance.name) ?? []),
+				...flags.map(([name]) => name),
+			]);
 		}
 		if (flagContexts) {
 			cloned._node.flagContexts = flagContexts;

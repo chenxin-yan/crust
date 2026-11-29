@@ -330,7 +330,8 @@ function groupInput(
 	if (typeof flag !== "string" || typeof value !== "string") {
 		return given;
 	}
-	if (!Object.hasOwn(members, flag) || members[flag]!.type !== "url") {
+	const member = Object.hasOwn(members, flag) ? members[flag] : undefined;
+	if (member?.type !== "url") {
 		return given;
 	}
 	return { ...given, flag, value: coerceUrl(value, `--${flag}`) };
@@ -361,11 +362,8 @@ export function parseCommandInput(
 		}
 		const isArg = argNames.includes(name);
 		// Args win over a same-named Extension flag, matching commandInputSchema.
-		if (
-			!isArg &&
-			Object.hasOwn(command.flags, name) &&
-			command.flags[name]!.extension !== undefined
-		) {
+		const flag = Object.hasOwn(command.flags, name) ? command.flags[name] : undefined;
+		if (!isArg && flag?.extension !== undefined) {
 			throw notCommandInput(name);
 		}
 		let given: JsonValue;

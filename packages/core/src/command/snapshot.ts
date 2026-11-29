@@ -526,11 +526,11 @@ export function createSnapshotProjector(
 	const projectLocal = (node: CommandNode): CommandSnapshot => {
 		const subCommands = Object.create(null) as Record<string, CommandSnapshot>;
 		// childMetaOf does not build lazily prepared children.
-		for (const [name, meta] of childMetaOf(node.subCommands)) {
+		for (const [name, meta, resolve] of childMetaOf(node.subCommands)) {
 			let child: CommandSnapshot | undefined;
 			Object.defineProperty(subCommands, name, {
 				enumerable: true,
-				get: () => (child ??= projectChild(node, name, meta)),
+				get: () => (child ??= projectChild(node, name, meta, resolve)),
 			});
 		}
 		return projectNode(node, Object.freeze(subCommands), authored);
@@ -539,7 +539,12 @@ export function createSnapshotProjector(
 	 * A child that is not built yet is projected from its static metadata. Only
 	 * `meta.sections` (a recipe's own Contexts add sections) and the body build it.
 	 */
-	const projectChild = (parent: CommandNode, name: string, meta: CommandMeta): CommandSnapshot => {
+	const projectChild = (
+		parent: CommandNode,
+		name: string,
+		meta: CommandMeta,
+		resolve: () => CommandNode,
+	): CommandSnapshot => {
 		const built = builtChildOf(parent.subCommands, name);
 		if (built) {
 			return project(built);
@@ -549,7 +554,7 @@ export function createSnapshotProjector(
 			if (full) {
 				return full;
 			}
-			const node = parent.subCommands[name]!;
+			const node = resolve();
 			full = projected.get(node) ?? projectLocal(node);
 			// Later projections of this node, e.g. through its own children, return the stand-in.
 			if (!projected.has(node)) {

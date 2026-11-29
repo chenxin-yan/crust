@@ -863,10 +863,10 @@ function resolveArgvInput(root: CommandNode, argv: ReadonlyArray<string>): Resol
 /** Resolve a typed path, rejecting any element the router cannot consume as a command. */
 export function resolveTypedPath(root: CommandNode, path: ReadonlyArray<string>): CommandRoute {
 	const route = resolveCommand(root, path);
-	if (route.argv.length > 0) {
+	const [unconsumed] = route.argv;
+	if (unconsumed !== undefined) {
 		// An unconsumed path element would otherwise silently run the nearest resolved ancestor.
-		// SAFETY: the enclosing length check proves the first element exists.
-		throw commandNotFound(route.command, route.argv[0]!, route.commandPath);
+		throw commandNotFound(route.command, unconsumed, route.commandPath);
 	}
 	return route;
 }
@@ -963,17 +963,8 @@ interface ActionEventStream {
 }
 
 /** One stderr warning for each deprecated command on the route and each deprecated flag argv gave. */
-function warnDeprecated(
-	root: CommandNode,
-	route: CommandRoute,
-	parsed: ArgvParseResult,
-	stderr: OutputStream,
-): void {
-	let node = root;
-	for (const [index, name] of route.commandPath.entries()) {
-		if (index > 0) {
-			node = node.subCommands[name]!;
-		}
+function warnDeprecated(route: CommandRoute, parsed: ArgvParseResult, stderr: OutputStream): void {
+	for (const [index, node] of route.commands.entries()) {
 		const { deprecated } = node.meta;
 		if (deprecated !== undefined) {
 			stderr(
@@ -1027,7 +1018,7 @@ async function dispatch(
 			: resolveStructuredInput(rootNode, input.path, input.input);
 	const resolvedNode = route.command;
 	if ("argv" in input) {
-		warnDeprecated(rootNode, route, parsed, output.io.stderr);
+		warnDeprecated(route, parsed, output.io.stderr);
 	}
 	// `bindInput` and `bindText` add to this; hooks and `terminal()` read it live.
 	let bound = parsed;
