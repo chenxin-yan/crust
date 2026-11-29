@@ -94,8 +94,7 @@ type RunCommand = CrustCommandContext["runCommand"];
 
 /** `app.run()` as a {@link RunCommand}. */
 function runOf(app: AnyCrust): RunCommand {
-	// SAFETY: paths come from this app's own snapshot and run() validates `input`; AnyCrust erases the typed link.
-	return (path, input, options) => app.run(path as never, input as never, options);
+	return (path, input, options) => app.run(path, input, options);
 }
 
 /** What `tools/list` and `get_tool_details` say about a tool: everything but the fields run() routing uses. */
