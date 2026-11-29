@@ -104,7 +104,16 @@ const profileLogin = defineCommand("login", (command) =>
 						if (!me.ok) {
 							throw new Error(`Could not read the account: HTTP ${me.status}`);
 						}
-						return ((await me.json()) as { login: string }).login;
+						const account: unknown = await me.json();
+						if (
+							typeof account !== "object" ||
+							account === null ||
+							!("login" in account) ||
+							typeof account.login !== "string"
+						) {
+							throw new Error("Could not read the account: no login in the response");
+						}
+						return account.login;
 					}),
 				onUrl: async ({ url, open }) => {
 					stderr(`Sign in at: ${url}`);
