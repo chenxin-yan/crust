@@ -288,7 +288,7 @@ export function validateContextAvailability(
 type FactoryOutput<F> = F extends AnyContextFactory
 	? DefiningOf<F> extends {
 			readonly contextName: infer Name extends string;
-			of(value: infer Value): unknown;
+			of(value: infer Value): AnyContextInstance;
 		}
 		? NamedOutput<Name, Value>
 		: never
@@ -510,4 +510,4 @@ export function defineContext<Name extends string>(name: Name): ContextBuilder<N
 }
 
 export type FactoryValueOf<F extends AnyContextFactory> =
-	DefiningOf<F> extends { of(value: infer Value): unknown } ? Awaited<Value> : never;
+	DefiningOf<F> extends { of(value: infer Value): AnyContextInstance } ? Awaited<Value> : never;

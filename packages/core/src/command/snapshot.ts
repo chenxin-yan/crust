@@ -597,7 +597,7 @@ export function createSnapshotProjector(
 function snapshotFlags(
 	node: CommandNode,
 	defaults: ReadonlyMap<ArgDef | FlagDef, SerializableDefault>,
-): Record<string, FlagSnapshot> {
+): CommandSnapshot["flags"] {
 	const flags: Record<string, FlagSnapshot> = {};
 	Object.setPrototypeOf(flags, null);
 	for (const [name, def] of Object.entries(node.effectiveFlags)) {
