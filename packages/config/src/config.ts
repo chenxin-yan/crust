@@ -788,25 +788,29 @@ export function defineConfig<
 
 /** What a user writes in a file for one setting: the text type for `parse`, never the parsed value. */
 function settingSchema(def: ConfigSetting): Record<string, unknown> {
-	const item: Record<string, unknown> =
-		def.choices === undefined
-			? {
-					type: def.parse === undefined ? def.type : "string",
-					...(Number.isFinite(def.min) ? { minimum: def.min } : {}),
-					...(Number.isFinite(def.max) ? { maximum: def.max } : {}),
-				}
-			: { enum: [...def.choices] };
-	return {
-		...(def.multiple ? { type: "array", items: item } : item),
-		...(def.description === undefined ? {} : { description: def.description }),
-		...(def.default === undefined
-			? {}
-			: {
-					default: Array.isArray(def.default)
-						? [...(def.default as ReadonlyArray<unknown>)]
-						: def.default,
-				}),
-	};
+	let item: Record<string, unknown>;
+	if (def.choices === undefined) {
+		item = { type: def.parse === undefined ? def.type : "string" };
+		if (Number.isFinite(def.min)) {
+			item.minimum = def.min;
+		}
+		if (Number.isFinite(def.max)) {
+			item.maximum = def.max;
+		}
+	} else {
+		item = { enum: [...def.choices] };
+	}
+	// Built in this key order: the file's schema lists them so.
+	const schema: Record<string, unknown> = def.multiple ? { type: "array", items: item } : item;
+	if (def.description !== undefined) {
+		schema.description = def.description;
+	}
+	if (def.default !== undefined) {
+		schema.default = Array.isArray(def.default)
+			? [...(def.default as ReadonlyArray<unknown>)]
+			: def.default;
+	}
+	return schema;
 }
 
 function jsonSchema(name: string, settings: ConfigSettings): Record<string, unknown> {
