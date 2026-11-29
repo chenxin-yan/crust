@@ -905,11 +905,14 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 			io.stdout(`  ${dir}`);
 		}
 		io.stdout(`\n${dim("Manifest:")} ${join(stageDir, "manifest.json")}`);
-		return {
+		const result: BuildResult = {
 			stageDir,
 			artifacts: artifacts.map((artifact) => ({ ...artifact, path: staged(artifact.path) })),
-			...(reports ? { reports } : {}),
 		};
+		if (reports) {
+			result.reports = reports;
+		}
+		return result;
 	} finally {
 		if (!keepLock) {
 			rmSync(lockDir, { recursive: true, force: true });

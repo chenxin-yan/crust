@@ -188,36 +188,33 @@ function buildDistributionRootPackageJson(
 	targets: ReadonlyArray<DistributionTarget>,
 	{ artifactDirs, manPages }: StagingOptions,
 ): RootPublishPackageJson {
+	// Assigned in written order: a key the project's metadata has keeps its place, new keys follow.
+	const rootPackageJson: RootPublishPackageJson = { ...metadata.rootPackageJson };
 	// Library exports keep the project's range: their consumers import them on their own Node.
-	const { engines } = metadata.rootPackageJson;
-	const launcherEngines =
-		targets.length > 0 && metadata.exports === undefined
-			? {
-					...(engines !== undefined && isJsonObject(engines) ? engines : {}),
-					node: LAUNCHER_NODE_RANGE,
-				}
-			: undefined;
-	const rootPackageJson: RootPublishPackageJson = {
-		...metadata.rootPackageJson,
-		...(launcherEngines ? { engines: launcherEngines } : {}),
-		name: metadata.rootPackageName,
-		version: metadata.version,
-		type: "module",
-		files: ["bin", ...artifactDirs],
-		bin: Object.fromEntries(commands.map((command) => [command, `bin/${command}.js`])),
-		dependencies: metadata.dependencies,
-		...(targets.length > 0
-			? {
-					optionalDependencies: Object.fromEntries(
-						targets.map((target) => [target.packageName, metadata.version]),
-					),
-				}
-			: {}),
-		...(manPages.length > 0 ? { man: manPages.map((page) => `./man/${page}`) } : {}),
-		exports: metadata.exports,
-		peerDependencies: metadata.peerDependencies,
-		peerDependenciesMeta: metadata.peerDependenciesMeta,
-	};
+	if (targets.length > 0 && metadata.exports === undefined) {
+		const { engines } = metadata.rootPackageJson;
+		const projectEngines = engines !== undefined && isJsonObject(engines) ? engines : {};
+		rootPackageJson.engines = { ...projectEngines, node: LAUNCHER_NODE_RANGE };
+	}
+	rootPackageJson.name = metadata.rootPackageName;
+	rootPackageJson.version = metadata.version;
+	rootPackageJson.type = "module";
+	rootPackageJson.files = ["bin", ...artifactDirs];
+	rootPackageJson.bin = Object.fromEntries(
+		commands.map((command) => [command, `bin/${command}.js`]),
+	);
+	rootPackageJson.dependencies = metadata.dependencies;
+	if (targets.length > 0) {
+		rootPackageJson.optionalDependencies = Object.fromEntries(
+			targets.map((target) => [target.packageName, metadata.version]),
+		);
+	}
+	if (manPages.length > 0) {
+		rootPackageJson.man = manPages.map((page) => `./man/${page}`);
+	}
+	rootPackageJson.exports = metadata.exports;
+	rootPackageJson.peerDependencies = metadata.peerDependencies;
+	rootPackageJson.peerDependenciesMeta = metadata.peerDependenciesMeta;
 
 	return rootPackageJson;
 }
@@ -390,15 +387,18 @@ function buildDistributionPlatformPackageJson(
 	metadata: DistributionMetadata,
 	target: DistributionTarget,
 ): PlatformPublishPackageJson {
-	return {
+	const platformPackageJson: PlatformPublishPackageJson = {
 		...metadata.rootPackageJson,
 		name: target.packageName,
 		version: metadata.version,
 		files: ["bin"],
 		os: [target.os],
 		cpu: [target.cpu],
-		...(target.libc ? { libc: [target.libc] } : {}),
 	};
+	if (target.libc) {
+		platformPackageJson.libc = [target.libc];
+	}
+	return platformPackageJson;
 }
 
 function pickRootMetadata(pkgJson: IdentifiedPackageJson): PublishPackageMetadata {
@@ -456,20 +456,26 @@ function resolveDistributionMetadata(
 ): DistributionMetadata {
 	validatePackageNameLength(pkgJson.name);
 
-	return {
+	const metadata: DistributionMetadata = {
 		rootPackageName: pkgJson.name,
 		version: pkgJson.version,
 		rootPackageJson: pickRootMetadata(pkgJson),
 		sourceType: pkgJson.type,
-		// Node resolves `exports: null` like an absent field, so it publishes no library.
-		...(pkgJson.exports !== undefined && pkgJson.exports !== null
-			? { exports: pkgJson.exports }
-			: {}),
-		...(pkgJson.peerDependencies !== undefined
-			? validatePeerDependencies(pkgJson.peerDependencies, pkgJson.peerDependenciesMeta)
-			: {}),
-		...(external.length > 0 ? { dependencies: externalDependencies(pkgJson, external) } : {}),
 	};
+	// Node resolves `exports: null` like an absent field, so it publishes no library.
+	if (pkgJson.exports !== undefined && pkgJson.exports !== null) {
+		metadata.exports = pkgJson.exports;
+	}
+	if (pkgJson.peerDependencies !== undefined) {
+		Object.assign(
+			metadata,
+			validatePeerDependencies(pkgJson.peerDependencies, pkgJson.peerDependenciesMeta),
+		);
+	}
+	if (external.length > 0) {
+		metadata.dependencies = externalDependencies(pkgJson, external);
+	}
+	return metadata;
 }
 
 function resolveDistributionTarget<T extends string>(
@@ -482,7 +488,7 @@ function resolveDistributionTarget<T extends string>(
 	const packageName = derivePlatformPackageName(rootPackageName, info.alias);
 	validatePackageNameLength(packageName);
 
-	return {
+	const distributionTarget: DistributionTarget<T> = {
 		target,
 		platformKey: info.platformKey,
 		targetAlias: info.alias,
@@ -491,8 +497,11 @@ function resolveDistributionTarget<T extends string>(
 		packageDir: resolve(stageDir, info.alias),
 		os: info.os,
 		cpu: info.cpu,
-		...(info.libc ? { libc: info.libc } : {}),
 	};
+	if (info.libc) {
+		distributionTarget.libc = info.libc;
+	}
+	return distributionTarget;
 }
 
 function writeJson<T>(path: string, value: T): void {
@@ -536,18 +545,24 @@ function writeDistributionManifest(
 			dir: "root",
 			bins: [...commands],
 		},
-		packages: targets.map((target) => ({
-			target: target.targetAlias,
-			name: target.packageName,
-			dir: target.targetAlias,
-			os: target.os,
-			cpu: target.cpu,
-			...(target.libc ? { libc: target.libc } : {}),
-			bins: platformBinMap(commands, target),
-		})),
+		packages: targets.map((target) => {
+			const pkg: Omit<DistributionManifest["packages"][number], "bins"> = {
+				target: target.targetAlias,
+				name: target.packageName,
+				dir: target.targetAlias,
+				os: target.os,
+				cpu: target.cpu,
+			};
+			if (target.libc) {
+				pkg.libc = target.libc;
+			}
+			return { ...pkg, bins: platformBinMap(commands, target) };
+		}),
 		publishOrder: [...targets.map((target) => target.targetAlias), "root"],
-		...(build ? { build } : {}),
 	};
+	if (build) {
+		manifest.build = build;
+	}
 
 	writeJson(join(stageDir, "manifest.json"), manifest);
 }
