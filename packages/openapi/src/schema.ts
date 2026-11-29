@@ -13,7 +13,7 @@ export type JsonSchema = Readonly<JsonObject> | boolean;
  * every reader narrows what it reads, so a value that is not JSON reads as one that is absent.
  */
 export function givenJson(value: GivenJson): JsonObject {
-	// SAFETY: `GivenJson` is loose only because TypeScript's type for an imported `.json` file is.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `GivenJson` is loose only because TypeScript's type for an imported `.json` file is not assignable to a type of JSON values; every reader narrows what it reads.
 	return value as JsonObject;
 }
 

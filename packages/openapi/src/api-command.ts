@@ -8,7 +8,7 @@ import type {
 	InputStream,
 	NoKeys,
 } from "@crustjs/core";
-import { isJsonObject } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
 import { baseOriginUrl, fetchNextPage, resolveUrl } from "./client.ts";
@@ -580,7 +580,7 @@ export function createApiCommand(
 						let shown = givenPath;
 						let response = await api.fetch(request.path, request.init);
 						for (let pageNumber = 2; ; pageNumber++) {
-							// Bun types `clone()` as undici's Response, which lacks Bun's Headers extras.
+							// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Bun types `clone()` as undici's Response, which lacks Bun's Headers extras, and `paginate` takes the global Response a user's callback is written against.
 							const page = flags.paginate ? (response.clone() as Response) : undefined;
 							yield { response, bytes: new Uint8Array(await response.arrayBuffer()) };
 							if (!response.ok) {
@@ -680,14 +680,32 @@ function bodyText(bytes: Uint8Array): string | undefined {
 
 /** A body as JSON data: parsed when it is JSON (numbers as doubles), the text itself otherwise. */
 function bodyValue(text: string): JsonValue {
+	let value: JsonValue;
 	try {
-		// json() rejects -0, which JSON text such as `-0.0` parses to.
-		return JSON.parse(text, (_key, value: unknown) =>
-			Object.is(value, -0) ? 0 : value,
-		) as JsonValue;
+		value = parseJsonText(text);
 	} catch {
 		return text;
 	}
+	return withoutNegativeZero(value);
+}
+
+/**
+ * `value` with every `-0` as `0`: json() rejects `-0`, which JSON text such as `-0.0` parses to. A copy,
+ * not a reviver, which made parsing a large body several times slower.
+ */
+function withoutNegativeZero(value: JsonValue): JsonValue {
+	if (typeof value === "number") {
+		return Object.is(value, -0) ? 0 : value;
+	}
+	if (typeof value !== "object" || value === null) {
+		return value;
+	}
+	if (isJsonObject(value)) {
+		return Object.fromEntries(
+			Object.entries(value).map(([key, item]) => [key, withoutNegativeZero(item)]),
+		);
+	}
+	return value.map(withoutNegativeZero);
 }
 
 /** A page body as one NDJSON line: JSON compacted, any other text (even empty) as a JSON string. */
