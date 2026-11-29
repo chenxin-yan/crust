@@ -52,7 +52,8 @@ function renameDotfile(relativePath: string): string {
 
 /** Whether a path relative to the destination is `.git` or inside it, in any letter case. */
 function isGitPath(relPath: string): boolean {
-	return relPath.split(sep)[0]!.toLowerCase() === ".git";
+	const lower = relPath.toLowerCase();
+	return lower === ".git" || lower.startsWith(`.git${sep}`);
 }
 
 /** A `write` key as a path relative to the destination, refused outside it. */
@@ -187,7 +188,10 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 
 	// Each destination path maps to the file it copies, the text written from code, or both: then
 	// the text wins and the copied file's mode is kept.
-	const plan = new Map<string, { source?: string; text?: string }>();
+	const plan = new Map<
+		string,
+		{ source: string; text?: string } | { source?: undefined; text: string }
+	>();
 	if (copyDir !== undefined) {
 		const copyStat = statSync(copyDir, { throwIfNoEntry: false });
 		if (!copyStat) {
@@ -264,8 +268,9 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 
 	// The chosen root is canonicalized once (an intentionally symlinked `dest` is followed);
 	// everything below it must stay inside that canonical directory. A destination that does
-	// not exist yet has no links to check.
-	const relPaths = [...plan.keys()].sort();
+	// not exist yet has no links to check. Paths sort in code-unit order, as `sort()` does by default.
+	const planned = [...plan].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+	const relPaths = planned.map(([relPath]) => relPath);
 	if (destStat) {
 		const realDestDir = realpathSync(destDir);
 		if (conflict === "replace" && parse(realDestDir).root === realDestDir) {
@@ -291,14 +296,11 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 
 	// Every source is read before the first write: where the copied directory and the destination
 	// overlap, a written file can be the source of a later one.
-	const copies = relPaths.map((relPath) => {
-		const { source, text } = plan.get(relPath)!;
-		return {
-			relPath,
-			mode: source === undefined ? undefined : statSync(source).mode & 0o777,
-			content: text ?? readFileSync(source!),
-		};
-	});
+	const copies = planned.map(([relPath, { source, text }]) => ({
+		relPath,
+		mode: source === undefined ? undefined : statSync(source).mode & 0o777,
+		content: source === undefined ? text : (text ?? readFileSync(source)),
+	}));
 	if (conflict === "replace") {
 		for (const name of existing) {
 			rmSync(join(destDir, name), { recursive: true, force: true });

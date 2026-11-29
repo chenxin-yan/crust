@@ -347,12 +347,13 @@ export async function execNodeBinaryBuild(
 		);
 		const output = await runBuildProcess(compiler.runner, [scriptPath], outfilePath, cwd);
 		const produced = await readdir(exeDir);
-		if (produced.length !== 1) {
+		const [executable, ...others] = produced;
+		if (executable === undefined || others.length > 0) {
 			throw new Error(
 				`Build failed for ${outfilePath}: expected one executable from tsdown, found ${JSON.stringify(produced)}.`,
 			);
 		}
-		await copyFile(join(exeDir, produced[0]!), outfilePath);
+		await copyFile(join(exeDir, executable), outfilePath);
 		// Node's --build-sea (LIEF) reports ELF notes it cannot name; the executable is fine.
 		const warnings = output.replaceAll(/^Unknown section name for note '[^'\n]*'$\n?/gm, "").trim();
 		if (warnings) {
@@ -457,8 +458,10 @@ export function formatCodeCache(decisions: CodeCacheDecisions): string {
 		groups.set(decision, [...(groups.get(decision) ?? []), target]);
 	}
 	const entries = [...groups];
-	if (entries.length === 1) {
-		return entries[0]![0] === true ? "on" : `off (${entries[0]![0]})`;
+	const [only, ...others] = entries;
+	if (only !== undefined && others.length === 0) {
+		const [decision] = only;
+		return decision === true ? "on" : `off (${decision})`;
 	}
 	return entries
 		.map(([decision, targets]) =>

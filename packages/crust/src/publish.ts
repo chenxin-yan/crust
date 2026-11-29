@@ -179,17 +179,29 @@ export function assertStageMatchesProject(projectDir: string, manifest: PublishM
 	if (manifest.packages.length === 0 || !isRecord(project)) {
 		return;
 	}
-	const table: TargetTable<string> = manifest.runtime === "node" ? NODE_TARGETS : BUN_TARGETS;
 	const configured = readCrustConfig(project).targets;
+	const staged = new Set(manifest.packages.map((pkg) => pkg.target));
+	if (manifest.runtime === "node") {
+		assertStagedTargets(NODE_TARGETS, configured, staged);
+	} else {
+		assertStagedTargets(BUN_TARGETS, configured, staged);
+	}
+}
+
+/** `staged` holds the staged platform aliases; `configured` is package.json `crust.targets`. */
+function assertStagedTargets<T extends string>(
+	table: TargetTable<T>,
+	configured: ReadonlyArray<string> | undefined,
+	staged: ReadonlySet<string>,
+): void {
 	if (!configured) {
 		throw new Error(
 			`A binary release ships the targets in package.json crust.targets, which is missing.\n` +
 				`  List your release targets in package.json crust.targets and run \`crust build\`. Valid ${table.runtime} targets: ${table.targets.join(", ")}`,
 		);
 	}
-	const staged = new Set(manifest.packages.map((pkg) => pkg.target));
 	const listed = resolveTargets(table, configured);
-	const missing = listed.filter((target) => !staged.has(table.info[target]!.alias));
+	const missing = listed.filter((target) => !staged.has(table.info[target].alias));
 	if (missing.length > 0) {
 		throw new Error(
 			`Stage is incomplete: .crust/ holds ${[...staged].join(", ")}, but package.json crust.targets also lists ${missing.join(", ")}.\n` +
@@ -197,7 +209,7 @@ export function assertStageMatchesProject(projectDir: string, manifest: PublishM
 		);
 	}
 	// Staged with --target, or before the target left crust.targets.
-	const aliases = new Set(listed.map((target) => table.info[target]!.alias));
+	const aliases = new Set(listed.map((target) => table.info[target].alias));
 	const unlisted = [...staged].filter((alias) => !aliases.has(alias));
 	if (unlisted.length > 0) {
 		throw new Error(
