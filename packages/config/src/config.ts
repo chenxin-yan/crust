@@ -14,6 +14,7 @@ import { formatDescription, parseFlagValues } from "@crustjs/core/tooling";
 import type { LocalValueBrand } from "@crustjs/core/tooling";
 // Types only: the store loads when a command first reads the files, never at start-up.
 import type { StoreFormat } from "@crustjs/store";
+import type { JsonObject } from "@crustjs/utils/json";
 
 declare const settingKey: unique symbol;
 
@@ -186,7 +187,7 @@ export interface Config<
 	 * The JSON Schema (draft 2020-12) of the user's JSON config file, or with `{ project: true }`
 	 * of the project file: the settings that file may hold.
 	 */
-	jsonSchema(target?: { readonly project: true }): Record<string, unknown>;
+	jsonSchema(target?: { readonly project: true }): JsonObject;
 }
 
 /**
@@ -750,7 +751,10 @@ export function defineConfig<
 				})),
 			);
 		},
-		set: async (values: Record<string, unknown>, target?: { readonly project?: true }) => {
+		set: async (
+			values: ConfigValues<ConfigSettings, string>,
+			target?: { readonly project?: true },
+		) => {
 			// Copied and queued before anything is awaited: saves apply in call order, and the values
 			// checked are the values saved.
 			const patch = Object.fromEntries(
@@ -788,33 +792,32 @@ export function defineConfig<
 }
 
 /** What a user writes in a file for one setting: the text type for `parse`, never the parsed value. */
-function settingSchema(def: ConfigSetting): Record<string, unknown> {
-	let item: Record<string, unknown>;
+function settingSchema(def: ConfigSetting): JsonObject {
+	let item: JsonObject;
 	if (def.choices === undefined) {
 		item = { type: def.parse === undefined ? def.type : "string" };
-		if (Number.isFinite(def.min)) {
+		if (def.min !== undefined && Number.isFinite(def.min)) {
 			item.minimum = def.min;
 		}
-		if (Number.isFinite(def.max)) {
+		if (def.max !== undefined && Number.isFinite(def.max)) {
 			item.maximum = def.max;
 		}
 	} else {
 		item = { enum: [...def.choices] };
 	}
 	// Built in this key order: the file's schema lists them so.
-	const schema: Record<string, unknown> = def.multiple ? { type: "array", items: item } : item;
+	const schema: JsonObject = def.multiple ? { type: "array", items: item } : item;
 	if (def.description !== undefined) {
 		schema.description = def.description;
 	}
 	if (def.default !== undefined) {
-		schema.default = Array.isArray(def.default)
-			? [...(def.default as ReadonlyArray<unknown>)]
-			: def.default;
+		// A copy: the schema is the caller's to change, and the setting is shared.
+		schema.default = structuredClone(def.default);
 	}
 	return schema;
 }
 
-function jsonSchema(name: string, settings: ConfigSettings): Record<string, unknown> {
+function jsonSchema(name: string, settings: ConfigSettings): JsonObject {
 	return {
 		$schema: "https://json-schema.org/draft/2020-12/schema",
 		title: `${name} config file`,
