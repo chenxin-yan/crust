@@ -3,7 +3,7 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 
 import { CrustStoreError } from "./errors.ts";
 import type { IOErrorDetails, LockErrorDetails, LockOwner } from "./errors.ts";
@@ -112,7 +112,7 @@ async function readRecord(path: string): Promise<LockRecord | "unreadable" | und
 		return isErrnoException(error) && error.code === "ENOENT" ? undefined : "unreadable";
 	}
 	try {
-		const record = parseJsonValue(JSON.parse(text));
+		const record = parseJsonText(text);
 		if (
 			isJsonObject(record) &&
 			typeof record.ownerId === "string" &&
