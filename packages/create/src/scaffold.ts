@@ -154,7 +154,8 @@ function assertDestinationWritable(
  * @throws When the directory to copy cannot be resolved, does not exist, or is not a directory.
  * @throws When there is nothing to write: the directory to copy is empty and `write` has no
  *   entries.
- * @throws When `dest` is empty, or a `write` key is absolute or leaves the destination.
+ * @throws When `dest` is empty, a `write` key is absolute or leaves the destination, or a `write`
+ *   value is not a string.
  * @throws When a planned file is inside `.git`, two planned files differ only in letter case, or
  *   one planned file is the directory of another in any letter case.
  * @throws When a file to copy cannot be read.
@@ -222,6 +223,10 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 		walk("");
 	}
 	for (const [key, text] of Object.entries(write)) {
+		// The type alone does not stop an untyped caller, and `replace` deletes before writing.
+		if (typeof text !== "string") {
+			throw new Error(`write: ${JSON.stringify(key)} must be a string.`);
+		}
 		const relPath = writeKeyPath(destDir, key);
 		plan.set(relPath, { ...plan.get(relPath), text });
 	}
