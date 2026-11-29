@@ -22,6 +22,7 @@ import type {
 	ParsedFlagValue,
 	RunInputPayload,
 	ValueSource,
+	NoKeys,
 } from "../types.ts";
 import type { DeclaredDepsOf, KnownContextInstances } from "../validation/contexts.brands.ts";
 import type { FlagRecordErrors, FlagsInput, DefinedFlags } from "../validation/flags.brands.ts";
@@ -116,8 +117,8 @@ export interface ExtensionBuildContext<MetaKeys extends RootMetaKey = never> {
  * Examples below assume the `tool deploy api --trace -- --dry-run` invocation.
  */
 export interface ExtensionContext<
-	F extends ExtensionFlagsDef = {},
-	Deps extends ContextMap = {},
+	F extends ExtensionFlagsDef = NoKeys,
+	Deps extends ContextMap = NoKeys,
 	MetaKeys extends RootMetaKey = never,
 > extends Readonly<InvocationIO> {
 	/**
@@ -302,8 +303,8 @@ export interface ParsedCommandArgv {
 
 /** The context {@link ExtensionHooks.setup} receives. */
 export interface ExtensionSetupContext<
-	F extends ExtensionFlagsDef = {},
-	Deps extends ContextMap = {},
+	F extends ExtensionFlagsDef = NoKeys,
+	Deps extends ContextMap = NoKeys,
 	MetaKeys extends RootMetaKey = never,
 > extends ExtensionContext<F, Deps, MetaKeys> {
 	/**
@@ -378,8 +379,8 @@ export interface ExtensionHandleOptions {
 
 /** @internal A flag handler as stored on the Extension record. */
 export interface ExtensionHandler<
-	F extends ExtensionFlagsDef = {},
-	Deps extends ContextMap = {},
+	F extends ExtensionFlagsDef = NoKeys,
+	Deps extends ContextMap = NoKeys,
 	MetaKeys extends RootMetaKey = never,
 > {
 	readonly eager: boolean;
@@ -387,8 +388,8 @@ export interface ExtensionHandler<
 }
 
 export interface ExtensionHooks<
-	F extends ExtensionFlagsDef = {},
-	Deps extends ContextMap = {},
+	F extends ExtensionFlagsDef = NoKeys,
+	Deps extends ContextMap = NoKeys,
 	MetaKeys extends RootMetaKey = never,
 > {
 	/**
@@ -470,7 +471,7 @@ export interface ExtensionHooks<
 	readonly onError?:
 		| ((
 				error: CaughtError,
-				ctx: ExtensionContext<{}, Deps, MetaKeys> & {
+				ctx: ExtensionContext<NoKeys, Deps, MetaKeys> & {
 					readonly flags: Readonly<Partial<InferExtensionFlags<F>>>;
 				},
 		  ) => Awaitable<(() => Awaitable<void>) | void>)
@@ -502,17 +503,20 @@ type InferPreSchemaExtensionFlag<F extends ExtensionFlagDef> = F extends {
 					: never
 				: never)
 		| undefined
-	: F extends { required: true } | { default: {} }
-		? // Hooks run before validation enforces `required` and reports invalid values, which
-			// stay unset (not defaulted), so a required or defaulted value may still be absent.
-			// `{}`, not `unknown`: a `default` holding `undefined` is no default.
-			| InferFlags<{ value: F }>["value"]
-			| (F extends { default: {} }
-					? MayHoldInvalidValue<F> extends true
-						? undefined
-						: never
-					: undefined)
-		: InferFlags<{ value: F }>["value"];
+	: // Hooks run before validation enforces `required` and reports invalid values, which
+		// stay unset (not defaulted), so a required or defaulted value may still be absent.
+		true extends HasDefault<F>
+		? InferFlags<{ value: F }>["value"] | (MayHoldInvalidValue<F> extends true ? undefined : never)
+		: F extends { required: true }
+			? InferFlags<{ value: F }>["value"] | undefined
+			: InferFlags<{ value: F }>["value"];
+
+// A `default` that may hold `undefined` or `null` is no default.
+type HasDefault<F> = F extends { default: infer D }
+	? [D] extends [NonNullable<D>]
+		? true
+		: false
+	: false;
 
 /** Value flags can fail coercion; a boolean only through its `env` variable. */
 type MayHoldInvalidValue<F extends ExtensionFlagDef> = F extends { type: "boolean" }
@@ -532,7 +536,7 @@ export type InferExtensionFlags<F extends ExtensionFlagsDef> =
 		? IsUnion<F> extends true
 			? Record<string, ParsedFlagValue>
 			: {
-					-readonly [K in keyof F]: {} extends Pick<F, K>
+					-readonly [K in keyof F]: NoKeys extends Pick<F, K>
 						? ParsedFlagValue
 						: InferExtensionFlag<F[K]>;
 				}
@@ -546,14 +550,14 @@ export type ExtensionSectionContribution = CommandSectionInput & {
 // Accumulates in tail position so one Extension can `.add()` 45+ commands without TS2589.
 type CommandDefinitionsDependencies<
 	Commands extends ReadonlyArray<CommandDefinition<any, any, any, any>>,
-	Acc = {},
+	Acc = NoKeys,
 > = Commands extends readonly [
 	infer H extends CommandDefinition<any, any, any, any>,
 	...infer T extends ReadonlyArray<CommandDefinition<any, any, any, any>>,
 ]
 	? // A `never` element (e.g. a `{} as never` cast) would distribute DeclaredDepsOf
 		// to `never` and poison the whole dependency intersection.
-		CommandDefinitionsDependencies<T, Acc & ([H] extends [never] ? {} : DeclaredDepsOf<H>)>
+		CommandDefinitionsDependencies<T, Acc & ([H] extends [never] ? NoKeys : DeclaredDepsOf<H>)>
 	: Commands extends readonly []
 		? Acc
 		: Acc & Record<string, ContextValue>;
@@ -584,7 +588,7 @@ export interface ExtensionData<
 	>,
 	out MetaKeys extends RootMetaKey = never,
 	HookDeps extends ContextMap = Deps,
-	HookFlags extends FlagsDef = {},
+	HookFlags extends FlagsDef = NoKeys,
 > {
 	/** @internal Hook demands are distinct from command/provider attachment dependencies. */
 	readonly _hookDeps?: HookDeps;
@@ -625,7 +629,7 @@ export interface Extension<
 	>,
 	out MetaKeys extends RootMetaKey = never,
 	HookDeps extends ContextMap = Deps,
-	HookFlags extends FlagsDef = {},
+	HookFlags extends FlagsDef = NoKeys,
 > extends Defining<
 	ExtensionData<Deps, Provide, FlagDefs, Commands, MetaKeys, HookDeps, HookFlags>
 > {
@@ -649,7 +653,7 @@ type UseSourceDemands<S> = S extends AnyContextFactory
 	: ExtensionProvidesOutput<S extends AnyExtensionFactory ? ReturnType<S> : S>;
 
 // Tail-recursive so one `.use()` takes 46+ sources without TS2589.
-type UseSourcesDemands<Us extends ReadonlyArray<unknown>, Acc = {}> = Us extends readonly [
+type UseSourcesDemands<Us extends ReadonlyArray<unknown>, Acc = NoKeys> = Us extends readonly [
 	infer H,
 	...infer T,
 ]
@@ -671,14 +675,14 @@ export type UsedContexts<Us extends ReadonlyArray<UseSource>> =
 type ExtensionProvidesOutput<E> =
 	DefiningOf<E> extends ExtensionData<any, infer Provide, any, any, RootMetaKey>
 		? ContextsOutput<Provide>
-		: {};
+		: NoKeys;
 type ExtensionsRestProvidesOutput<Es extends ReadonlyArray<AnyExtension>> = Es extends readonly []
-	? {}
+	? NoKeys
 	: DefiningOf<Es[number]> extends ExtensionData<any, infer P, any, any, RootMetaKey>
 		? P[number] extends never
-			? {}
+			? NoKeys
 			: Record<string, ContextValue>
-		: {};
+		: NoKeys;
 
 // Folds from the last leading Extension onto the rest's output, so the tail-recursive walk keeps
 // last-write-wins nesting while one `.extend()` takes 45+ Extensions without TS2589.
@@ -707,13 +711,13 @@ export type ExtensionsProvidesOutput<Es extends ReadonlyArray<AnyExtension>> =
  */
 export type ExtensionFactory<
 	Args extends ReadonlyArray<unknown> = [],
-	Deps extends ContextMap = {},
+	Deps extends ContextMap = NoKeys,
 	Provide extends ReadonlyArray<AnyContextInstance> = [],
-	Flags extends ExtensionFlagsDef = {},
+	Flags extends ExtensionFlagsDef = NoKeys,
 	Commands extends ReadonlyArray<CommandDefinition<any, any, any, any>> = [],
 	MetaKeys extends RootMetaKey = never,
 	HookDeps extends ContextMap = Deps,
-	HookFlags extends FlagsDef = {},
+	HookFlags extends FlagsDef = NoKeys,
 	Id extends string = string,
 > = ((...args: Args) => Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags> & {
 	readonly id: Id;
@@ -791,7 +795,7 @@ type ExtensionHook<
 export interface ExtensionBuilder<
 	Use extends ReadonlyArray<AnyContextFactory> = [],
 	Provide extends ReadonlyArray<AnyContextInstance> = [],
-	OF extends ExtensionFlagsDef = {},
+	OF extends ExtensionFlagsDef = NoKeys,
 	Commands extends ReadonlyArray<CommandDefinition<any, any, any, any>> = [],
 	MetaKeys extends RootMetaKey = never,
 	Id extends string = string,
@@ -1039,7 +1043,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 export function defineExtension<
 	MetaKeys extends RootMetaKey = never,
 	const Id extends string = string,
->(id: Id): ExtensionBuilder<[], [], {}, [], MetaKeys, Id> {
+>(id: Id): ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id> {
 	// Untrimmed ids like " x " would be distinct from "x" yet render identically
 	// in error messages and audience mismatches, so reject them at the boundary.
 	if (process.env.CRUST_INTERNAL_BUILD !== "1" && (!id || id !== id.trim())) {
@@ -1058,5 +1062,5 @@ export function defineExtension<
 		commands: [],
 		hooks: {},
 		handlers: {},
-	}) as ExtensionBuilder<[], [], {}, [], MetaKeys, Id>;
+	}) as ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id>;
 }

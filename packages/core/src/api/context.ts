@@ -11,6 +11,7 @@ import type {
 	MergeFlags,
 	MergeProviders,
 	CommandSectionInput,
+	NoKeys,
 } from "../types.ts";
 import type {
 	ContextOwnedFlags,
@@ -63,7 +64,7 @@ export function sealHandle<T extends object, D>(handle: T, data: D): T & Definin
 export const contextSources: unique symbol = Symbol.for("crust.contextSources");
 
 /** Lazy, invocation-scoped Context values. Reading a property starts construction. */
-export type ContextBag<Deps extends ContextMap = {}> = {
+export type ContextBag<Deps extends ContextMap = NoKeys> = {
 	readonly [K in keyof Deps]: Promise<Deps[K]>;
 } & {
 	// Optional: hand-built bags (tests) omit it; resolver bags always define it.
@@ -107,8 +108,8 @@ export type ContextValue = Awaited<ReturnType<AnyContextInstance["setup"]>>;
 
 /** Invocation input passed to a Context's `.setup()` callback; factory options arrive as its second parameter. */
 export interface ContextSetup<
-	OF extends FlagsDef = {},
-	Deps extends ContextMap = {},
+	OF extends FlagsDef = NoKeys,
+	Deps extends ContextMap = NoKeys,
 > extends InvocationIO {
 	/** The invocation's cancellation signal; pass it to cancellable setup work. */
 	readonly signal: AbortSignal;
@@ -125,8 +126,8 @@ export interface ContextFactory<
 	Name extends string,
 	Options,
 	Value,
-	OF extends FlagsDef = {},
-	Deps extends ContextMap = {},
+	OF extends FlagsDef = NoKeys,
+	Deps extends ContextMap = NoKeys,
 	// Flags a command that uses this Context parses: its own and its setup dependencies', transitively.
 	UF extends FlagsDef = OF,
 > extends Defining<ContextFactory<Name, Options, Value, OF, Deps, UF>> {
@@ -139,7 +140,7 @@ export interface ContextFactory<
 	readonly use: ReadonlyArray<AnyContextFactory>;
 	/** @internal — owned flags, installed on the commands that use this Context */
 	readonly ownedFlags: FlagsDef;
-	of(value: Value): ContextInstance<Name, Value, OF, {}, UF>;
+	of(value: Value): ContextInstance<Name, Value, OF, NoKeys, UF>;
 	readonly _deps?: Deps;
 	/** @internal — phantom carrying the flags `.use()` installs */
 	readonly _useFlags?: UF;
@@ -177,7 +178,7 @@ type RequiredPrefix<
 
 // Folds from the last Context so the tail-recursive walk keeps last-write-wins
 // nesting while one `.provide()` takes 46+ Contexts without TS2589.
-type StaticContextsOutput<Cs extends ReadonlyArray<unknown>, Acc = {}> = Cs extends readonly [
+type StaticContextsOutput<Cs extends ReadonlyArray<unknown>, Acc = NoKeys> = Cs extends readonly [
 	...infer Init,
 	infer Last,
 ]
@@ -188,7 +189,7 @@ export type ContextsOutput<Cs extends ReadonlyArray<AnyContextInstance>> =
 	IsStaticTuple<Cs> extends true
 		? StaticContextsOutput<FoldableContexts<Cs>>
 		: Cs[number] extends never
-			? {}
+			? NoKeys
 			: Record<
 					string,
 					ContextOutput<Cs[number]> extends infer O
@@ -200,7 +201,7 @@ export type ContextsOutput<Cs extends ReadonlyArray<AnyContextInstance>> =
 
 type StaticContextsOwnedFlags<
 	Cs extends ReadonlyArray<unknown>,
-	Acc extends FlagsDef = {},
+	Acc extends FlagsDef = NoKeys,
 > = Cs extends readonly [...infer Init, infer Last]
 	? StaticContextsOwnedFlags<Init, MergeFlags<ContextOwnedFlags<Last>, Acc>>
 	: Acc;
@@ -209,7 +210,7 @@ export type ContextsOwnedFlags<Cs extends ReadonlyArray<AnyContextInstance>> =
 	IsStaticTuple<Cs> extends true
 		? StaticContextsOwnedFlags<FoldableContexts<Cs>>
 		: keyof UnionToIntersection<ContextOwnedFlags<Cs[number]>> extends never
-			? {}
+			? NoKeys
 			: FlagsDef;
 
 /** @internal The Context name a factory or instance provides. */
@@ -256,22 +257,22 @@ type FactoryOutput<F> = F extends AnyContextFactory
 	: never;
 
 // Tail-recursive accumulators let one `.use()` take 46+ Contexts without TS2589.
-type FactoriesOutput<Fs extends ReadonlyArray<AnyContextFactory>, Acc = {}> = Fs extends readonly [
-	infer H,
-	...infer T extends ReadonlyArray<AnyContextFactory>,
-]
+type FactoriesOutput<
+	Fs extends ReadonlyArray<AnyContextFactory>,
+	Acc = NoKeys,
+> = Fs extends readonly [infer H, ...infer T extends ReadonlyArray<AnyContextFactory>]
 	? FactoriesOutput<T, Acc & FactoryOutput<H>>
 	: Acc;
 
 type FactoryDeps<F> = F extends AnyContextFactory
 	? DefiningOf<F> extends ContextFactory<any, any, any, any, infer Deps>
 		? Deps
-		: {}
-	: {};
-type FactoriesDeps<Fs extends ReadonlyArray<AnyContextFactory>, Acc = {}> = Fs extends readonly [
-	infer H,
-	...infer T extends ReadonlyArray<AnyContextFactory>,
-]
+		: NoKeys
+	: NoKeys;
+type FactoriesDeps<
+	Fs extends ReadonlyArray<AnyContextFactory>,
+	Acc = NoKeys,
+> = Fs extends readonly [infer H, ...infer T extends ReadonlyArray<AnyContextFactory>]
 	? FactoriesDeps<T, Acc & FactoryDeps<H>>
 	: Acc;
 
@@ -281,12 +282,12 @@ type FactoryUseFlags<F> =
 		? IsAny<UF> extends true
 			? FlagsDef
 			: UF
-		: {};
+		: NoKeys;
 
 /** Flags a command parses for the Contexts it uses: their own and their dependencies', transitively. */
 export type ContextUseFlags<
 	Fs extends ReadonlyArray<unknown>,
-	Acc extends FlagsDef = {},
+	Acc extends FlagsDef = NoKeys,
 > = Fs extends readonly [infer H, ...infer T]
 	? ContextUseFlags<T, AppendedFlags<Acc, FactoryUseFlags<H>>>
 	: // A widened rest may hold any flag-owning factories, so its flags stay open.
@@ -314,12 +315,12 @@ export type ContextDemands<Use extends ReadonlyArray<AnyContextFactory>> =
 export type ContextDepsOf<C> = C extends AnyContextInstance
 	? DefiningOf<C> extends { readonly _deps?: (deps: infer Deps extends ContextMap) => void }
 		? Deps
-		: {}
-	: {};
+		: NoKeys
+	: NoKeys;
 // Tail-recursive so `.extend()` of an Extension providing 46+ Contexts avoids TS2589.
 export type ContextsDependencies<
 	Cs extends ReadonlyArray<AnyContextInstance>,
-	Acc = {},
+	Acc = NoKeys,
 > = Cs extends readonly [infer H, ...infer T extends ReadonlyArray<AnyContextInstance>]
 	? ContextsDependencies<T, Acc & ContextDepsOf<H>>
 	: Acc;
@@ -338,7 +339,7 @@ type ContextOptionsOf<Args extends ReadonlyArray<unknown>> = Args extends readon
 export interface ContextBuilder<
 	Name extends string,
 	Use extends ReadonlyArray<AnyContextFactory> = [],
-	OF extends FlagsDef = {},
+	OF extends FlagsDef = NoKeys,
 > {
 	/** Declare Contexts setup reads from `ctx`; consumers must provide their transitive closure. */
 	use<const Fs extends ReadonlyArray<AnyContextFactory>>(

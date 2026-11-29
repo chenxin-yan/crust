@@ -41,6 +41,7 @@ import type {
 	MergeFlags,
 	MergeProviders,
 	RunInputPayload,
+	NoKeys,
 } from "../types.ts";
 import type { AppendArgsErrors, AttachedArgs } from "../validation/args.brands.ts";
 import type {
@@ -127,7 +128,7 @@ import type {
 export interface CrustCommandContext<
 	A extends ArgsDef = ArgsDef,
 	F extends FlagsDef = FlagsDef,
-	Ctx extends ContextMap = {},
+	Ctx extends ContextMap = NoKeys,
 > extends InvocationIO {
 	/** Resolved positional arguments, keyed by arg name */
 	args: InferArgs<A>;
@@ -207,7 +208,7 @@ export type AnyCommandDefinitionBuilder = Crust<
 // Sealed recipes build local types; .add checks the completed shape against
 // call-site Context flags. Checked attachment carries destination validation into the recipe.
 type CommandRecipe<Builder extends AnyCommandDefinitionBuilder = AnyCommandDefinitionBuilder> = (
-	command: CommandDefinitionBuilder<{}, []>,
+	command: CommandDefinitionBuilder<NoKeys, []>,
 ) => Builder;
 
 interface CommandDefinitionInternal {
@@ -233,7 +234,7 @@ export interface CommandDefinition<
 	Name extends string = string,
 	Aliases extends ReadonlyArray<string> = ReadonlyArray<string>,
 	Shape extends CommandShape = CommandShape,
-	Deps extends ContextMap = {},
+	Deps extends ContextMap = NoKeys,
 > {
 	/** The subcommand name this definition is added under */
 	readonly name: Name;
@@ -325,7 +326,18 @@ function materializeCommandDefinition(
 	const internal = definition[commandDefinitionInternal];
 	const name = definition.name;
 
-	const child = new Crust<{}, [], {}, {}, {}, BuilderFacts, void, {}, string, "recipe">(name);
+	const child = new Crust<
+		NoKeys,
+		[],
+		NoKeys,
+		NoKeys,
+		NoKeys,
+		BuilderFacts,
+		void,
+		NoKeys,
+		string,
+		"recipe"
+	>(name);
 	// A reusable definition parses only the flags of the Contexts it declares with `.use()`.
 	if (internal.inline) {
 		for (const [flagName, def] of Object.entries(parent.ownedFlags)) {
@@ -374,29 +386,29 @@ type AppendedArgs<A extends ArgsDef, NewA extends ArgsDef> = readonly [...A, ...
 
 /** Configure-only capability of {@link Crust} passed to command recipes. */
 export type CommandDefinitionBuilder<
-	Flags extends FlagsDef = {},
+	Flags extends FlagsDef = NoKeys,
 	A extends ArgsDef = ArgsDef,
-	Ctx extends ContextMap = {},
-	Tree extends object = {},
-	CtxFlags extends FlagsDef = {},
+	Ctx extends ContextMap = NoKeys,
+	Tree extends object = NoKeys,
+	CtxFlags extends FlagsDef = NoKeys,
 	Result = void,
-	Deps extends ContextMap = {},
-	Providers extends Record<string, ContextValue> = {},
+	Deps extends ContextMap = NoKeys,
+	Providers extends Record<string, ContextValue> = NoKeys,
 > = Crust<
 	Flags,
 	A,
 	Ctx,
 	Tree,
 	CtxFlags,
-	BuilderFacts<{}, Deps, Providers>,
+	BuilderFacts<NoKeys, Deps, Providers>,
 	Result,
-	{},
+	NoKeys,
 	string,
 	"recipe"
 >;
 
 type ShapeOfBuilder<B> = [B] extends [never]
-	? CommandShape<[], {}, {}, never, {}>
+	? CommandShape<[], NoKeys, NoKeys, never, NoKeys>
 	: B extends { readonly _recipeTypes: { shape: infer S extends CommandShape } }
 		? S
 		: never;
@@ -411,10 +423,10 @@ type ShapeOfBuilder<B> = [B] extends [never]
 // any key extraction.
 type DepsOfBuilder<B> =
 	UnionToIntersection<
-		B extends { readonly _recipeTypes: { deps: infer Deps extends ContextMap } } ? Deps : {}
+		B extends { readonly _recipeTypes: { deps: infer Deps extends ContextMap } } ? Deps : NoKeys
 	> extends infer Merged extends ContextMap
 		? Merged
-		: {};
+		: NoKeys;
 
 // Match only established spellings; open siblings must not replace a known shape.
 // Distribute over `D`: a variadic `.add(a, b)` passes the definition union, and a
@@ -498,7 +510,11 @@ type DefinitionsTreeSlow<
 			};
 
 // Accumulates in tail position so a long batch with a runtime-only name stays clear of TS2589.
-type KnownDefinitionTree<Ds extends ReadonlyArray<unknown>, CF extends FlagsDef | false, Acc = {}> =
+type KnownDefinitionTree<
+	Ds extends ReadonlyArray<unknown>,
+	CF extends FlagsDef | false,
+	Acc = NoKeys,
+> =
 	IsUnion<Ds> extends true
 		? Acc
 		: Ds extends readonly [infer H, ...infer T]
@@ -507,7 +523,7 @@ type KnownDefinitionTree<Ds extends ReadonlyArray<unknown>, CF extends FlagsDef 
 					CF,
 					Acc &
 						(IsUnion<H> extends true
-							? {}
+							? NoKeys
 							: {
 									[K in CommandDefinitionSpellings<H>]: DefinitionEntryForSpelling<H, K, CF>;
 								})
@@ -536,20 +552,20 @@ type ExtensionProviders<E> = [E] extends [never]
 		? P
 		: [];
 type ExtensionOwnFlags<E> = [E] extends [never]
-	? {}
+	? NoKeys
 	: DefiningOf<E> extends { _flagDefs?: FlagsDef }
 		? ExtensionFlagDefsOf<E>
-		: {};
+		: NoKeys;
 type ExtensionProvidedFlags<E> = ContextsOwnedFlags<ExtensionProviders<E>>;
 /** Flags of the Contexts an Extension's hooks use: every command parses them. */
 type ExtensionHookFlags<E> = [E] extends [never]
-	? {}
+	? NoKeys
 	: DefiningOf<E> extends { readonly _hookFlags?: infer F extends FlagsDef }
 		? F
-		: {};
+		: NoKeys;
 
 // The root's: it provides the Extension Contexts, so it parses their flags too.
-type ExtensionFlags<Es extends ReadonlyArray<AnyExtension>, Acc = {}> = Es extends readonly [
+type ExtensionFlags<Es extends ReadonlyArray<AnyExtension>, Acc = NoKeys> = Es extends readonly [
 	infer H,
 	...infer T extends ReadonlyArray<AnyExtension>,
 ]
@@ -561,7 +577,7 @@ type ExtensionFlags<Es extends ReadonlyArray<AnyExtension>, Acc = {}> = Es exten
 			(keyof ExtensionOwnFlags<Es[number]> extends never
 				? keyof ExtensionProvidedFlags<Es[number]> extends never
 					? keyof ExtensionHookFlags<Es[number]> extends never
-						? {}
+						? NoKeys
 						: FlagsDef
 					: FlagsDef
 				: FlagsDef);
@@ -570,7 +586,7 @@ type RecursiveFlagsOf<E> = RecursiveOwnFlags<ExtensionOwnFlags<E>>;
 
 type RecursiveExtensionFlags<
 	Es extends ReadonlyArray<AnyExtension>,
-	Acc = {},
+	Acc = NoKeys,
 > = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
 	? RecursiveExtensionFlags<T, ReplaceEntries<Acc, RecursiveFlagsOf<H> & ExtensionHookFlags<H>>>
 	: Acc & ExtensionFlags<Es>;
@@ -578,7 +594,7 @@ type RecursiveExtensionFlags<
 // Fold of `ExtensionProvidedFlags`: inline `.command()` children added after `.extend()` inherit them.
 type ExtensionsProvidedFlags<
 	Es extends ReadonlyArray<AnyExtension>,
-	Acc = {},
+	Acc = NoKeys,
 > = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
 	? ExtensionsProvidedFlags<T, ReplaceEntries<Acc, ExtensionProvidedFlags<H>>>
 	: Acc;
@@ -589,7 +605,7 @@ type UseSourceFlags<S> = ContextUseFlags<
 		: ExtensionProviders<S extends AnyExtensionFactory ? ReturnType<S> : S>
 >;
 
-type UseSourcesFlags<Us extends ReadonlyArray<unknown>, Acc = {}> = Us extends readonly [
+type UseSourcesFlags<Us extends ReadonlyArray<unknown>, Acc = NoKeys> = Us extends readonly [
 	infer H,
 	...infer T,
 ]
@@ -902,20 +918,20 @@ async function runAt(
 
 /** Builder types beyond `Crust`'s own parameters: Context obligations, Extension contributions, output. */
 type BuilderFacts<
-	Demands extends ContextMap = {},
-	RecipeDeps extends ContextMap = {},
-	Providers extends Record<string, ContextValue> = {},
-	ActionDeps extends ContextMap = {},
+	Demands extends ContextMap = NoKeys,
+	RecipeDeps extends ContextMap = NoKeys,
+	Providers extends Record<string, ContextValue> = NoKeys,
+	ActionDeps extends ContextMap = NoKeys,
 	// Root command spellings with precise tree entries contributed by Extensions. Only `.extend()`
 	// reads it (ExtensionCommandsOf); other steps pass it through unread, `undefined` included.
 	ExtensionCommandSpellings extends string | undefined = never,
-	RecursiveFlags extends FlagsDef = {},
+	RecursiveFlags extends FlagsDef = NoKeys,
 	// The `.output()` schema and the action's awaited return, each checked against the other.
 	Output extends OutputState | undefined = InitialOutputState,
 	// Extension-provided Context flags registered so far; see `TreeWithInlineFlags`.
-	InlineFlags extends FlagsDef = {},
+	InlineFlags extends FlagsDef = NoKeys,
 	// `readonly [id, flag names]` per literal Extension id registered; see `ReplacedFlagNames`.
-	ExtensionFlagNames extends object = {},
+	ExtensionFlagNames extends object = NoKeys,
 > = {
 	readonly extensionFlagNames: ExtensionFlagNames;
 	readonly output: Output;
@@ -1045,9 +1061,9 @@ type OutputResultBrand<
 	Return extends AnyActionCompletion | undefined,
 	S extends StandardSchema,
 > = undefined extends Return
-	? {}
+	? unknown
 	: [NonNullable<Return>[0]] extends [InferInput<S>]
-		? {}
+		? unknown
 		: {
 				readonly FIX_OUTPUT: "The action's result does not match this output schema's input type";
 			};
@@ -1304,20 +1320,25 @@ type ExtensionHookDemand<E> = E extends AnyExtension
 
 // Intersect hook demands before an empty branch can erase another branch's keys.
 type ExtensionDemandValues<Es extends ReadonlyArray<AnyExtension>> =
-	ExtensionHookDemand<Es[number]> extends (deps: infer D extends ContextMap) => void ? D : {};
+	ExtensionHookDemand<Es[number]> extends (deps: infer D extends ContextMap) => void ? D : NoKeys;
 
 // Conditional recipes retain every provider and child branch, including beside an empty branch.
+// A passing branch is `never`, not `unknown`, so it cannot absorb a failing sibling in the union.
 type DescendantShapeValuesBrand<S, Deps> = S extends CommandShape
-	? DeclaredDependencyValuesBrand<Deps, NonNullable<S[typeof commandProviders]>> &
-			DescendantValuesBrand<S["children"], Deps>
-	: {};
+	? FailingBrand<
+			DeclaredDependencyValuesBrand<Deps, NonNullable<S[typeof commandProviders]>> &
+				DescendantValuesBrand<S["children"], Deps>
+		>
+	: never;
+
+type FailingBrand<B> = unknown extends B ? never : B;
 
 type DescendantValuesBrand<Tree, Deps> = keyof Deps extends never
-	? {}
+	? unknown
 	: UnionToIntersection<
 			Tree extends unknown
 				? keyof Tree extends never
-					? {}
+					? never
 					: { [K in keyof Tree]: DescendantShapeValuesBrand<Tree[K], Deps> }[keyof Tree]
 				: never
 		>;
@@ -1325,8 +1346,8 @@ type DescendantValuesBrand<Tree, Deps> = keyof Deps extends never
 type DefinitionDescendantValuesBrand<
 	Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>,
 	Deps,
-	// Guard first: alias arguments are instantiated eagerly, even on the `{}` branch.
-> = keyof Deps extends never ? {} : DescendantValuesBrand<DefinitionsTree<Ds>, Deps>;
+	// Guard first: alias arguments are instantiated eagerly, even on the `unknown` branch.
+> = keyof Deps extends never ? unknown : DescendantValuesBrand<DefinitionsTree<Ds>, Deps>;
 
 // Inline recipes validate demands after return-type inference, like sealed definitions.
 // Descendant checks constrain the recipe itself: a return intersection can lose conditional branches.
@@ -1353,11 +1374,11 @@ type InlineCommandBuilder<State extends BuilderState> = Crust<
 	State["ctxFlags"] & AppRecursiveFlagsOf<State["facts"]>,
 	[],
 	State["ctx"],
-	{},
+	NoKeys,
 	State["ctxFlags"],
-	BuilderFacts<{}, {}, {}, {}, never, AppRecursiveFlagsOf<State["facts"]>>,
+	BuilderFacts<NoKeys, NoKeys, NoKeys, NoKeys, never, AppRecursiveFlagsOf<State["facts"]>>,
 	void,
-	{},
+	NoKeys,
 	string,
 	"recipe"
 >;
@@ -1564,7 +1585,7 @@ type MissingRootMetaBrand<E, Defined extends RootMetaKey> =
 	// Structural assignability still works when the conditional defers on generic metadata keys.
 	| Extension<any, any, any, any, Defined>
 	| ([E] extends [Extension<any, any, any, any, Defined>]
-			? {}
+			? unknown
 			: {
 					readonly FIX_ROOT_META: MissingRootMetaMessage<Exclude<ExtensionMetaKeys<E>, Defined>>;
 				});
@@ -1596,15 +1617,15 @@ type MissingRootMetaBrand<E, Defined extends RootMetaKey> =
  * ```
  */
 export class Crust<
-	Flags extends FlagsDef = {},
+	Flags extends FlagsDef = NoKeys,
 	A extends ArgsDef = [],
 	// Context proof is invariant: a completed holder must not masquerade as an empty root.
-	Ctx extends ContextMap = {},
-	Tree extends object = {},
-	CtxFlags extends FlagsDef = {},
+	Ctx extends ContextMap = NoKeys,
+	Tree extends object = NoKeys,
+	CtxFlags extends FlagsDef = NoKeys,
 	Facts extends AnyBuilderFacts = BuilderFacts,
 	Result = void,
-	const out Meta extends RootCommandMeta | undefined = {},
+	const out Meta extends RootCommandMeta | undefined = NoKeys,
 	// Constructors cannot declare generics; append Name to preserve explicit type-argument order.
 	const Name extends string = string,
 	Caps extends "app" | "recipe" = "app",
@@ -1673,7 +1694,7 @@ export class Crust<
 	 */
 	constructor(
 		nameInput: Name &
-			({} extends Meta ? {} : { readonly FIX_ROOT_META: "This root requires metadata" }),
+			(NoKeys extends Meta ? unknown : { readonly FIX_ROOT_META: "This root requires metadata" }),
 	);
 	constructor(
 		nameInput: Name,
@@ -1793,7 +1814,7 @@ export class Crust<
 		...sources: Us &
 			DeclaredDependencyValuesBrand<UsedContexts<Us>, ProvidersOf<Facts>> &
 			(Caps extends "recipe"
-				? {}
+				? unknown
 				: {
 						readonly FIX_USE_ON_APP: "An app supplies a Context with .provide(context()); .use() declares the Contexts a command reads";
 					})
