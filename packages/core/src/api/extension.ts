@@ -952,7 +952,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 			next({ use: [...state.use, ...factories.map(definingOf)] }),
 		provide: (...instances: ReadonlyArray<AnyContextInstance>) =>
 			next({ provide: [...state.provide, ...instances.map(definingOf)] }),
-		flags: (record: object) =>
+		flags: (record: FlagsInput) =>
 			next({
 				flags: [
 					...state.flags,

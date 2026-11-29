@@ -1491,7 +1491,7 @@ type AnyRuntimeCrust = {
 	_node: CommandNode;
 	add(...definitions: ReadonlyArray<CommandDefinition>): AnyRuntimeCrust;
 	command(name: string, ...rest: ReadonlyArray<unknown>): AnyRuntimeCrust;
-	flags(record: object): AnyRuntimeCrust;
+	flags(record: FlagsInput): AnyRuntimeCrust;
 	_clone<Out>(nodeOverrides: Partial<CommandNode>): Out;
 };
 
@@ -1513,7 +1513,7 @@ function groupHandle(builder: AnyRuntimeCrust, group: CommandGroup): object {
 			),
 		command: (name: string, ...rest: ReadonlyArray<unknown>) =>
 			commands(builder.command(name, ...rest), [name]),
-		flags: (record: object) =>
+		flags: (record: FlagsInput) =>
 			groupHandle(
 				builder.flags(record),
 				Object.freeze({
@@ -1747,7 +1747,7 @@ export class Crust<
 		flags: F & FlagRecordErrors<F>,
 	): AfterFlags<State, DefinedFlags<F>>;
 
-	flags(record: object): unknown {
+	flags(record: FlagsInput): unknown {
 		const cloned = this._clone(cloneFlagRegistry(this._node));
 		for (const [name, def] of flagRecordEntries(record)) {
 			registerFlag(cloned._node, name, def, "local");
