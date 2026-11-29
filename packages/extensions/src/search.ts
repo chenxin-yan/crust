@@ -136,5 +136,5 @@ const searchFactory: ExtensionFactory<
  *
  * @see https://crustjs.com/docs/modules/extensions/search
  */
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot check one implementation against an overloaded call interface; the runtime command name is `options.command ?? "search"`, which each overload restates.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.command ?? "search"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
 export const search = searchFactory as SearchExtension;
