@@ -165,16 +165,19 @@ function checkSpellingCollisions(
 	}
 }
 
+/** The collections {@link ownDefinition} copies, so a caller's later change to them cannot reach the definition. */
+interface OwnedCollections {
+	aliases?: ReadonlyArray<string>;
+	choices?: ReadonlyArray<string>;
+	env?: ReadonlyArray<string>;
+	requires?: ReadonlyArray<string>;
+	flags?: Readonly<Record<string, FlagDef>>;
+	default?: ReadonlyArray<unknown>;
+}
+
 /** Copy only definition-owned collections, not JSON/URL/schema payloads. */
 export function ownDefinition<const D extends FlagDef>(def: D): D {
-	const copies: {
-		aliases?: ReadonlyArray<string>;
-		choices?: ReadonlyArray<string>;
-		env?: ReadonlyArray<string>;
-		requires?: ReadonlyArray<string>;
-		flags?: Readonly<Record<string, FlagDef>>;
-		default?: ReadonlyArray<unknown>;
-	} = {};
+	const copies: OwnedCollections = {};
 	if ("aliases" in def && def.aliases) {
 		copies.aliases = Object.freeze([...def.aliases]);
 	}
@@ -264,7 +267,7 @@ export function normalizeArg<const D extends ArgDef>(def: D): D {
 		});
 	}
 	// Not ownDefinition: it reads flag fields, which an argument's package-owned keys may share.
-	const copies: { choices?: ReadonlyArray<string> } = {};
+	const copies: Pick<OwnedCollections, "choices"> = {};
 	if (def.choices) {
 		copies.choices = Object.freeze([...def.choices]);
 	}

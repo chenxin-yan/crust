@@ -4,6 +4,7 @@ import type { JsonValue } from "@crustjs/utils/json";
 import { CrustError } from "../errors.ts";
 import { coerceUrl } from "../parsing/coercers.ts";
 import type { RunInputPayload, RunInputValue } from "../types.ts";
+import type { Writable } from "../validation/shared.ts";
 import type { ArgSnapshot, CommandSnapshot, FlagSnapshot } from "./snapshot.ts";
 
 /** A JSON Schema `type` name. */
@@ -22,11 +23,6 @@ export interface CommandInputPropertySchema {
 	readonly default?: JsonValue;
 	readonly [keyword: string]: JsonValue;
 }
-
-/** A {@link CommandInputPropertySchema} while it is being built. */
-type WritablePropertySchema = {
-	-readonly [K in keyof CommandInputPropertySchema]: CommandInputPropertySchema[K];
-};
 
 /** JSON Schema for a command's input as one flat object keyed by arg and flag names. */
 export interface CommandInputSchema {
@@ -48,7 +44,7 @@ function valueSchema(def: ArgSnapshot | FlagSnapshot): CommandInputPropertySchem
 			return { type: "integer", minimum: 0 };
 		case "number":
 		case "integer": {
-			const schema: WritablePropertySchema = { type: def.type };
+			const schema: Writable<CommandInputPropertySchema> = { type: def.type };
 			if (def.min !== undefined && Number.isFinite(def.min)) {
 				schema.minimum = def.min;
 			}
@@ -80,7 +76,7 @@ function exclusiveSchema(
 			.map(([flag, member]) => {
 				const { description, deprecated, ...value } = propertySchema(member, false, member);
 				const boolean = member.type === "boolean";
-				const schema: WritablePropertySchema = { type: "object" };
+				const schema: Writable<CommandInputPropertySchema> = { type: "object" };
 				if (description !== undefined) {
 					schema.description = description;
 				}
@@ -199,7 +195,7 @@ function propertySchema(
 			: typeof declared === "string"
 				? `${declared} (falls back to ${env.join(", ")})`
 				: `Falls back to ${env.join(", ")}`;
-	const property: WritablePropertySchema = { ...schema };
+	const property: Writable<CommandInputPropertySchema> = { ...schema };
 	if (description !== undefined) {
 		property.description = description;
 	}

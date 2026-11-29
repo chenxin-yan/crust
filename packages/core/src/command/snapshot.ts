@@ -15,7 +15,7 @@ import type {
 	ValueType,
 	VariadicMode,
 } from "../types.ts";
-import type { KeysOfAnyBranch } from "../validation/shared.ts";
+import type { KeysOfAnyBranch, Writable } from "../validation/shared.ts";
 import type { RootCommandMeta } from "./crust.ts";
 import { builtChildOf, builtChildrenOf, childMetaOf } from "./node.ts";
 import type { CommandNode } from "./node.ts";
@@ -647,9 +647,7 @@ function projectNode(
 	// Projecting an argument or flag calls its schema, so both wait for a reader.
 	let args: CommandSnapshot["args"] | undefined;
 	let flags: CommandSnapshot["flags"] | undefined;
-	const snapshot: {
-		-readonly [K in keyof Omit<CommandSnapshot, "subCommands">]: CommandSnapshot[K];
-	} = {
+	const snapshot: Writable<Omit<CommandSnapshot, "subCommands">> = {
 		meta: projectMeta(node.meta, sections),
 		hasAction: node.run !== undefined,
 		get args() {

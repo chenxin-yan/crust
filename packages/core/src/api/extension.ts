@@ -25,7 +25,7 @@ import type {
 } from "../types.ts";
 import type { DeclaredDepsOf, KnownContextInstances } from "../validation/contexts.brands.ts";
 import type { FlagRecordErrors, FlagsInput, DefinedFlags } from "../validation/flags.brands.ts";
-import type { IsClosedName, IsStaticTuple, IsUnion } from "../validation/shared.ts";
+import type { IsClosedName, IsStaticTuple, IsUnion, Writable } from "../validation/shared.ts";
 import { definingOf, sealHandle } from "./context.ts";
 import type {
 	AnyContextFactory,
@@ -933,7 +933,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 			flags,
 		);
 	}
-	const fields: { -readonly [K in keyof ExtensionData]: ExtensionData[K] } = {
+	const fields: Writable<ExtensionData> = {
 		id: state.id,
 		owns: Object.freeze([...state.owns]),
 		flags,

@@ -77,7 +77,6 @@ import {
 	createSnapshotProjector,
 	extraEntries,
 } from "./snapshot.ts";
-import type { CommandSnapshot } from "./snapshot.ts";
 import type { CommandShape, ShapeRunOutcome } from "./typed-run.ts";
 
 /** The process's stdout or stderr. Only a terminal has a width, and reading it needs the stream. */
@@ -109,15 +108,18 @@ function outputStream(
 
 type InputSource = NonNullable<NonNullable<ExecuteOptions["io"]>["stdin"]>;
 
+/** One invocation's stdin, and how to release the source it reads. */
+interface InvocationStdin {
+	readonly stdin: InputStream;
+	close(): Promise<void>;
+}
+
 /**
  * The process's stdin when `input` is omitted. Each read continues where the last one stopped.
  * `close` ends an injected iterable the reads left unfinished, as leaving a `for await` loop
  * does: a generator runs its `finally`, and a Web stream is unlocked.
  */
-function inputStream(
-	input: InputSource | undefined,
-	signal: AbortSignal,
-): { stdin: InputStream; close(): Promise<void> } {
+function inputStream(input: InputSource | undefined, signal: AbortSignal): InvocationStdin {
 	let iterator: AsyncIterator<string | Uint8Array> | undefined;
 	let pulling = false;
 	/** No pull is waiting on the source. */
@@ -911,7 +913,7 @@ function lazySnapshots(
 	prepared: PreparedInvocation,
 	command: CommandNode,
 	commandPath: ReadonlyArray<string>,
-): { readonly rootCommand: CommandSnapshot; readonly command: CommandSnapshot } {
+): Pick<ExtensionContext, "rootCommand" | "command"> {
 	const project = createSnapshotProjector(prepared.rootNode);
 	return {
 		get rootCommand() {
