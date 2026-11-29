@@ -828,10 +828,6 @@ function checkChildCommandName(name: string, aliases: ReadonlyArray<string> = []
 	}
 }
 
-function isCommandRecipe(value: CommandConfig | CommandRecipe | undefined): value is CommandRecipe {
-	return typeof value === "function";
-}
-
 /**
  * Define a reusable, inert command under a required name.
  *
@@ -857,14 +853,18 @@ export function defineCommand<
 	recipe: CommandRecipe<Builder>,
 ): CommandDefinition<Name, AliasesOf<C>, ShapeOfBuilder<Builder>, DepsOfBuilder<Builder>>;
 
-export function defineCommand(
-	name: string,
-	configOrRecipe: CommandConfig | CommandRecipe,
-	maybeRecipe?: CommandRecipe,
-): CommandDefinition {
-	const hasConfig = !isCommandRecipe(configOrRecipe);
-	const config: CommandConfig & { readonly version?: unknown } = hasConfig ? configOrRecipe : {};
-	const recipe = hasConfig ? maybeRecipe : configOrRecipe;
+export function defineCommand(name: string, ...rest: CommandDefinitionArgs): CommandDefinition {
+	return createCommandDefinition(name, rest);
+}
+
+/** The two forms `defineCommand` and `.command()` take after the name. */
+type CommandDefinitionArgs =
+	| readonly [recipe: CommandRecipe]
+	| readonly [config: CommandConfig, recipe: CommandRecipe];
+
+function createCommandDefinition(name: string, rest: CommandDefinitionArgs): CommandDefinition {
+	const [config, recipe]: readonly [CommandConfig & { readonly version?: unknown }, CommandRecipe] =
+		rest.length === 1 ? [{}, rest[0]] : rest;
 	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
 		checkChildCommandName(name, config.aliases);
 	}
@@ -877,12 +877,7 @@ export function defineCommand(
 	if (sections) {
 		meta.sections = validateCommandSections(name, sections);
 	}
-	const internal: CommandDefinitionInternal = {
-		name,
-		// SAFETY: every public overload passes a recipe; only the shared signature makes it optional.
-		recipe: recipe as CommandRecipe,
-		meta,
-	};
+	const internal: CommandDefinitionInternal = { name, recipe, meta };
 	const { aliases: _aliases, ...renamedMeta } = meta;
 	// Aliases are a type-only phantom here; the overloads restate the configured ones.
 	const named = <const DefName extends string>(
@@ -2190,20 +2185,10 @@ export class Crust<
 		State["ctxFlags"]
 	>;
 
-	command(
-		name: string,
-		configOrRecipe: CommandConfig | CommandRecipe,
-		maybeRecipe?: CommandRecipe,
-	): AnyCommandDefinitionBuilder {
-		// SAFETY: the seeded recipe generics restate runtime facts — materialization
-		// seeds the child node from this node's contexts and owned flags.
-		// oxlint-disable-next-line quality/no-chained-type-assertions -- the public overloads do not overlap this internal signature.
-		const define = defineCommand as unknown as (
-			name: string,
-			configOrRecipe: CommandConfig | CommandRecipe,
-			recipe?: CommandRecipe,
-		) => CommandDefinition;
-		const definition = define(name, configOrRecipe, maybeRecipe);
+	command(name: string, ...rest: CommandDefinitionArgs): AnyCommandDefinitionBuilder {
+		// Materialization seeds the child node from this node's contexts and owned flags, which
+		// the inline overloads' recipe types restate.
+		const definition = createCommandDefinition(name, rest);
 		const internal = Object.freeze({
 			...definition[commandDefinitionInternal],
 			inline: true as const,
