@@ -43,6 +43,7 @@ const LOCATIONS = ["path", "query", "header"] as const;
 
 /** What {@link buildRequest} takes: a {@link CallInput}, whose values it checks itself. */
 export type RequestInput = {
+	// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- parameter values come from an untyped `call()` or a command's input, and `buildRequest` checks each one, so no narrower type is known before that check.
 	readonly [Location in (typeof LOCATIONS)[number]]?: Readonly<Record<string, unknown>> | undefined;
 } & { readonly body?: unknown };
 
@@ -71,6 +72,7 @@ function invalid(op: Operation, message: string): CrustError {
 }
 
 /** An object literal or `Object.create(null)`: not an array, a class instance or a function. */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the guard checks only the prototype; a plain object's own values are whatever the caller put there.
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
 	if (typeof value !== "object" || value === null) {
 		return false;
