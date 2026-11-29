@@ -268,17 +268,18 @@ function put(target: object, key: string, value: unknown): void {
 	});
 }
 
+const isText = (field: unknown) => typeof field === "string";
+const isMeta = (field: unknown) => {
+	const meta = record(field);
+	return (
+		meta !== undefined &&
+		(meta.description === undefined || isText(meta.description)) &&
+		(meta.hidden === undefined || typeof meta.hidden === "boolean")
+	);
+};
+
 /** Whether `value`, read from a built CLI's `index.json`, is an index of this version's layout. */
 export function isSpecIndex(value: unknown): value is SpecIndex {
-	const text = (field: unknown) => typeof field === "string";
-	const isMeta = (field: unknown) => {
-		const meta = record(field);
-		return (
-			meta !== undefined &&
-			(meta.description === undefined || text(meta.description)) &&
-			(meta.hidden === undefined || typeof meta.hidden === "boolean")
-		);
-	};
 	const index = record(value);
 	return (
 		index?.version === INDEX_VERSION &&
@@ -287,10 +288,10 @@ export function isSpecIndex(value: unknown): value is SpecIndex {
 			const command = record(entry);
 			return (
 				command !== undefined &&
-				text(command.name) &&
+				isText(command.name) &&
 				isMeta(command.meta) &&
-				text(command.operationId) &&
-				text(command.file)
+				isText(command.operationId) &&
+				isText(command.file)
 			);
 		}) &&
 		Array.isArray(index.groups) &&
@@ -298,11 +299,11 @@ export function isSpecIndex(value: unknown): value is SpecIndex {
 			const group = record(entry);
 			return (
 				group !== undefined &&
-				text(group.name) &&
+				isText(group.name) &&
 				isMeta(group.meta) &&
 				Array.isArray(group.operationIds) &&
-				group.operationIds.every(text) &&
-				(group.file === undefined || text(group.file))
+				group.operationIds.every(isText) &&
+				(group.file === undefined || isText(group.file))
 			);
 		})
 	);
@@ -379,6 +380,8 @@ export function indexedCommands(
 	];
 }
 
+const planPath = ({ group, name }: CommandPlan) => (group === "" ? name : `${group} ${name}`);
+
 /**
  * The paths (such as `"users list"`) of the planned commands the app lacks, or holds with other
  * arguments or without their flags, below the command that holds the most of them (any command,
@@ -391,14 +394,13 @@ export function missingCommands(
 	if (plans.length === 0) {
 		return [];
 	}
-	const pathOf = ({ group, name }: CommandPlan) => (group === "" ? name : `${group} ${name}`);
-	const tops = new Set(plans.map((plan) => pathOf(plan).split(" ")[0]!));
+	const tops = new Set(plans.map((plan) => planPath(plan).split(" ")[0]!));
 	let fewest: Array<string> | undefined;
 	const nodes = [snapshot];
 	for (const node of nodes) {
 		const children = Object.keys(node.subCommands);
 		if (children.some((name) => tops.has(name))) {
-			const missing = plans.flatMap((plan) => (holds(node, plan) ? [] : [pathOf(plan)]));
+			const missing = plans.flatMap((plan) => (holds(node, plan) ? [] : [planPath(plan)]));
 			if (fewest === undefined || missing.length < fewest.length) {
 				fewest = missing;
 			}

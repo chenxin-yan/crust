@@ -117,10 +117,11 @@ export function deref(spec: OpenApiSpec, value: unknown): unknown {
 	}
 }
 
+const parameterList = (parameters: unknown): Array<unknown> =>
+	Array.isArray(parameters) ? parameters : [];
+
 /** The path item's `parameters`, minus those the operation redefines (same `name` and `in`), then the operation's. */
 export function mergeParameters(spec: OpenApiSpec, shared: unknown, own: unknown): Array<unknown> {
-	const list = (parameters: unknown): Array<unknown> =>
-		Array.isArray(parameters) ? parameters : [];
 	const key = (parameter: unknown): string | undefined => {
 		const { name, in: location } = (deref(spec, parameter) ?? {}) as {
 			name?: unknown;
@@ -130,12 +131,12 @@ export function mergeParameters(spec: OpenApiSpec, shared: unknown, own: unknown
 			? JSON.stringify([location, name])
 			: undefined;
 	};
-	const redefined = new Set(list(own).map(key));
+	const redefined = new Set(parameterList(own).map(key));
 	return [
-		...list(shared).filter((parameter) => {
+		...parameterList(shared).filter((parameter) => {
 			const id = key(parameter);
 			return id === undefined || !redefined.has(id);
 		}),
-		...list(own),
+		...parameterList(own),
 	];
 }
