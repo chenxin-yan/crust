@@ -59,6 +59,7 @@
     "effect": "catalog:",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
+    "vfile": "6.0.3",
     "vite-plus": "catalog:",
     "wrangler": "^4.169.0",
     "zod": "^4.6.7"
