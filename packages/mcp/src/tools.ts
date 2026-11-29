@@ -73,6 +73,11 @@ function formatPath(path: ReadonlyArray<string>): string {
 	return path.length === 0 ? "<root>" : path.join(" ");
 }
 
+// JSON keys are injective; join("\0") maps [""] onto the root's [].
+function pathKey(path: ReadonlyArray<string>): string {
+	return JSON.stringify(path);
+}
+
 /**
  * Whether every reference still resolves once the schema is nested under
  * `properties.result`: only `#/$defs/…` `$ref`s, which follow the hoisted
@@ -154,8 +159,6 @@ export function toolEntriesFromSnapshot(
 	snapshot: CommandSnapshot,
 	options: McpToolsOptions,
 ): Array<ToolEntry> {
-	// JSON keys are injective; join("\0") maps [""] onto the root's [].
-	const pathKey = (path: ReadonlyArray<string>) => JSON.stringify(path);
 	// Walk the whole tree, not the pruned one below: a path under a hidden or `mcp: false` parent is valid.
 	const known = new Set<string>();
 	const collect = (command: CommandSnapshot, path: ReadonlyArray<string>) => {
