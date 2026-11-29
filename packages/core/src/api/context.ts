@@ -170,8 +170,9 @@ export interface ContextFactory<
  * produced (`_deps`) and demanded (its instances' `_deps`), so no single `Deps` covers them all.
  */
 export interface AnyContextFactory extends Defining<AnyContextFactory> {
-	// `never` options: a factory taking any options fits; core never calls one erased.
-	(...options: Array<never>): AnyContextInstance;
+	// A required `never` first argument: a factory taking any options fits, and an erased one cannot
+	// be called, not even with no arguments, since its options may be required.
+	(options: never, ...rest: Array<never>): AnyContextInstance;
 	readonly contextName: string;
 	readonly use: ReadonlyArray<AnyContextFactory>;
 	readonly ownedFlags: FlagsDef;
