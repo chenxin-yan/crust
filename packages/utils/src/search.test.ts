@@ -126,6 +126,19 @@ describe("createSearchIndex", () => {
 		]);
 	});
 
+	it("averages field sizes over the entries it indexed", () => {
+		const entries = [{ names: ["x y"] }, { names: ["x"] }];
+		const search = createSearchIndex(entries, (entry) => {
+			const item = { names: entry.names, descriptions: [], details: [] };
+			// The source array changes while the last entry is projected.
+			if (entry === entries[1]) {
+				entries.length = 0;
+			}
+			return item;
+		});
+		expect(search("x", 2).map(({ names }) => names[0])).toEqual(["x", "x y"]);
+	});
+
 	it("breaks ties in item order and stops at the limit", () => {
 		const twins = searchOf({
 			pull: { descriptions: ["Sync the repo"] },

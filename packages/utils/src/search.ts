@@ -126,10 +126,11 @@ export function createSearchIndex<T>(
 		] as const;
 		return [entry, fields] as const;
 	});
-	// Per weight class; an empty field never matches, so 1 stands in for an average of 0.
+	// Per weight class, over the entries indexed (an `itemOf` may change `entries`); an empty
+	// field never matches, so 1 stands in for an average of 0.
 	const averageSizeOf = (kind: 0 | 1 | 2) =>
-		fieldLists.reduce((sum, [, fields]) => sum + fields[kind][1].exact.size, 0) / entries.length ||
-		1;
+		fieldLists.reduce((sum, [, fields]) => sum + fields[kind][1].exact.size, 0) /
+			fieldLists.length || 1;
 	const averageSize = [averageSizeOf(0), averageSizeOf(1), averageSizeOf(2)] as const;
 	// Each field's weight, lowered for a field with more words than average and raised for one with fewer.
 	const indexed = fieldLists.map(([entry, fields], at): IndexedEntry<T> => ({
