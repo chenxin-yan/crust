@@ -111,11 +111,14 @@ function listedTool({
 	argNames: _argNames,
 	...tool
 }: McpTool): Tool {
-	// SAFETY: the schemas are JSON. Core types their arrays readonly (`ReadonlyArray<JsonValue>`, a readonly
-	// `required`); the SDK's `Tool` declares mutable ones (`JSONValue[]` in `inputSchema.properties`,
-	// `string[]` in `inputSchema.required`), so neither type converts to the other with a single assertion.
-	// oxlint-disable-next-line quality/no-chained-type-assertions -- see SAFETY above.
-	return tool as unknown as Tool;
+	// Copied because the SDK types `required` as a mutable array, so the assertion below is checked.
+	const { required, ...inputSchema } = tool.inputSchema;
+	const listed = {
+		...tool,
+		inputSchema: required === undefined ? inputSchema : { ...inputSchema, required: [...required] },
+	};
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK types the JSON Schemas in `inputSchema.properties` with mutable arrays at every depth and core's are readonly; only a deep copy of every schema would convert them, and the SDK only serializes them.
+	return listed as Tool;
 }
 
 /** Run one command tool for `tools/call`, or `call_tool` in progressive discovery. */
@@ -162,7 +165,7 @@ async function callCommandTool(
 	};
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+function isRecord(value: unknown): value is CommandValues {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
