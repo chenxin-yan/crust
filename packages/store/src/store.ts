@@ -3,7 +3,7 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 import { tryCoerceNumber } from "@crustjs/utils/primitive";
 import { normalizeStandardIssues } from "@crustjs/utils/schema";
@@ -167,8 +167,8 @@ function jsonInstabilityIssues(document: StoreDocument): Array<StoreValidatorIss
 			continue;
 		}
 		try {
-			// oxlint-disable-next-line unicorn/prefer-structured-clone -- compares the value with what JSON keeps of it.
-			if (isDeepStrictEqual(JSON.parse(JSON.stringify(value)), value)) {
+			// What JSON keeps of the value, which a structured clone would not show.
+			if (isDeepStrictEqual(parseJsonText(JSON.stringify(value)), value)) {
 				continue;
 			}
 		} catch {
