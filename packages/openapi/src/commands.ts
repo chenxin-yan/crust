@@ -233,10 +233,9 @@ function operationRecipe(
 					const paginating = paginateFlag !== undefined && flagValues[paginateFlag] === true;
 					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Bun types `clone()` as undici's Response, which lacks Bun's Headers extras, and `paginate` takes the global Response a user's callback is written against.
 					const copy = paginating ? (response.clone() as Response) : undefined;
-					let value: unknown = await readOperationResponse(op, sent, response);
-					if (value instanceof Response) {
-						value = await responseText(value);
-					}
+					const body = await readOperationResponse(op, sent, response);
+					// The response itself comes back only for a media type other than JSON.
+					let value: unknown = body === response ? await responseText(response) : body;
 					if (fields.unwrap !== undefined) {
 						value = fields.unwrap(value, response);
 					}
