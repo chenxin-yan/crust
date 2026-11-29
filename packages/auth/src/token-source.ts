@@ -160,17 +160,16 @@ const optionsError = (message: string) => new OAuthConfigError("invalid-option",
  * getter can't change a token between its check and its use, and nothing after a failed check runs.
  */
 function loginSecret(tokens: TokenSet): PlainSecret {
-	const invalid = () => optionsError("Pass the token set of a login");
 	if (typeof tokens !== "object" || tokens === null) {
-		throw invalid();
+		throw optionsError("Pass the token set of a login");
 	}
 	const { accessToken: token } = tokens;
 	if (typeof token !== "string" || token === "" || tokens.tokenType !== "Bearer") {
-		throw invalid();
+		throw optionsError("Pass the token set of a login");
 	}
 	const { refreshToken } = tokens;
 	if (refreshToken !== undefined && (typeof refreshToken !== "string" || refreshToken === "")) {
-		throw invalid();
+		throw optionsError("Pass the token set of a login");
 	}
 	return { accessToken: token, refreshToken };
 }
