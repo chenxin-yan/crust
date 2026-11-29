@@ -1,5 +1,6 @@
 import { defineCommand, defineExtension } from "@crustjs/core";
 import type {
+	AnyCommandDefinition,
 	CommandDefinition,
 	CommandShape,
 	CrustCommandContext,
@@ -122,8 +123,7 @@ type TelemetryCommandDefinition<Command extends string = typeof DEFAULT_TELEMETR
 
 // A non-literal name cannot be keyed statically, so it keeps the open command namespace.
 type TelemetryCommands<Command extends string> = string extends Command
-	? // oxlint-disable-next-line typescript/no-explicit-any -- accepts every instantiation.
-		ReadonlyArray<CommandDefinition<any, any, any, any>>
+	? ReadonlyArray<AnyCommandDefinition>
 	: readonly [TelemetryCommandDefinition<Command>];
 
 /**
