@@ -1,6 +1,7 @@
 import { Crust, CrustError, defineContext, defineExtension } from "@crustjs/core";
 import type { AnyCrust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
+import { jsonErrorDetails } from "@crustjs/utils/json";
 import type { StandardSchema } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -205,6 +206,21 @@ describe("json", () => {
 		expect(await captureExecute(app, ["--json"])).toEqual({
 			stdout: "",
 			stderr: 'working\n{"message":"region unavailable"}\n',
+			exitCode: 1,
+		});
+	});
+
+	it("adds the details an Error opts into with jsonErrorDetails", async () => {
+		class QuotaError extends Error {
+			readonly [jsonErrorDetails] = { limit: 3 };
+		}
+		const app = appReturning(() => {
+			throw new QuotaError("quota exceeded");
+		});
+
+		expect(await captureExecute(app, ["--json"])).toEqual({
+			stdout: "",
+			stderr: 'working\n{"message":"quota exceeded","details":{"limit":3}}\n',
 			exitCode: 1,
 		});
 	});
