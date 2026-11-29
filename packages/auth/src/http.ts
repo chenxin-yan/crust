@@ -128,8 +128,9 @@ const CONNECT_FAILURES = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED"]);
 
 /**
  * A DNS or connect failure of the built-in `fetch`, before any request byte was written: Node
- * (undici) reports it as the `cause` of a `TypeError`, Bun on the error itself. Other errors,
- * such as a reset after the request was written, a timeout or TLS, may follow a sent request.
+ * (undici) reports its string `code` on the `cause` of a `TypeError`, Bun on the error itself. Other
+ * errors, such as a reset after the request was written, a timeout or TLS, or a code that is not a
+ * string, may follow a sent request.
  */
 function isConnectFailure(error: unknown): boolean {
 	if (!(error instanceof TypeError)) {
@@ -141,12 +142,11 @@ function isConnectFailure(error: unknown): boolean {
 			return typeof code === "string" && CONNECT_FAILURES.has(code);
 		}
 		const { cause } = error;
-		return (
-			typeof cause === "object" &&
-			cause !== null &&
-			"code" in cause &&
-			CONNECT_FAILURES.has(String(cause.code))
-		);
+		if (typeof cause !== "object" || cause === null || !("code" in cause)) {
+			return false;
+		}
+		const causeCode = cause.code;
+		return typeof causeCode === "string" && CONNECT_FAILURES.has(causeCode);
 	} catch {
 		// An error whose fields throw can't be classified, so it may follow a sent request.
 		return false;
