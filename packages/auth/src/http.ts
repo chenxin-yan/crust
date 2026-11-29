@@ -154,8 +154,10 @@ function isConnectFailure(error: unknown): boolean {
 }
 
 async function readCapped(response: Response): Promise<string> {
+	// A refused body is cancelled without waiting: one branch of a teed stream settles its cancel
+	// only once the other branch is cancelled too, which may be never.
 	if (Number(response.headers.get("content-length")) > MAX_RESPONSE_BYTES) {
-		await response.body?.cancel().catch(() => {});
+		void response.body?.cancel().catch(() => {});
 		throw new ResponseTooLargeError();
 	}
 	if (!response.body) {
@@ -173,14 +175,14 @@ async function readCapped(response: Response): Promise<string> {
 			}
 			const value: unknown = result.value;
 			if (!types.isUint8Array(value)) {
-				await reader.cancel().catch(() => {});
+				void reader.cancel().catch(() => {});
 				throw new TypeError("The response body is not bytes");
 			}
 			// A copy reads the chunk's own length, not a byteLength property the stream may have set.
 			const bytes = new Uint8Array(value);
 			total += bytes.byteLength;
 			if (total > MAX_RESPONSE_BYTES) {
-				await reader.cancel().catch(() => {});
+				void reader.cancel().catch(() => {});
 				throw new ResponseTooLargeError();
 			}
 			chunks.push(bytes);

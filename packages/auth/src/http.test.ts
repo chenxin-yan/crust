@@ -111,6 +111,29 @@ describe("requestJson", () => {
 		).rejects.toBeInstanceOf(ResponseTooLargeError);
 	});
 
+	it.each([
+		["that is not bytes", "x", NetworkError],
+		["past the cap", new Uint8Array(MAX_RESPONSE_BYTES + 1), ResponseTooLargeError],
+	])(
+		"refuses a chunk %s without waiting for the body's cancellation",
+		async (_name, chunk, expected) => {
+			// One branch of a teed stream settles its cancel only once the other is cancelled too.
+			const [body] = new ReadableStream({
+				start(controller) {
+					controller.enqueue(chunk);
+				},
+			}).tee();
+			await expect(
+				requestJson(
+					async () => new Response(body),
+					"https://as.example/token",
+					{ method: "GET" },
+					{},
+				),
+			).rejects.toBeInstanceOf(expected);
+		},
+	);
+
 	it("leaves a read body unlocked for a custom fetch that keeps its response", async () => {
 		const response = new Response("{}");
 		await expect(
