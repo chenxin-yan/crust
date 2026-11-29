@@ -430,7 +430,6 @@ export function defineConfig<
 	const hasProject = projectKeys.length > 0;
 	// A flag's `config` is `<name>:<key>`, so two configs with a same-named setting stay apart.
 	const prefix = `${name}:`;
-	const definitions = new Map(Object.entries(settings));
 	// The store loads when a command first reads the files, never at start-up.
 	const userPath = async () =>
 		process
@@ -597,8 +596,8 @@ export function defineConfig<
 				return [];
 			}
 			const key = flag.config.slice(prefix.length);
-			const def = definitions.get(key);
-			return def === undefined ? [] : [{ flagName, flag, key, def }];
+			// Own keys only: a flag's key may name an inherited member such as `constructor`.
+			return Object.hasOwn(settings, key) ? [{ flagName, flag, key, def: settings[key]! }] : [];
 		});
 		// No file is read, and none can fail, for a command whose config flags the run gave.
 		if (wanted.length === 0) {
