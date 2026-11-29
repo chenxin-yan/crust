@@ -839,11 +839,13 @@ export function defineCommand(
 	}
 
 	const { sections, version: _rootVersion, ...metaRest } = config;
-	const meta: Omit<CommandMeta, "name"> = {
-		...metaRest,
-		...(config.aliases ? { aliases: [...config.aliases] } : {}),
-		...(sections ? { sections: validateCommandSections(name, sections) } : {}),
-	};
+	const meta: Omit<CommandMeta, "name"> = { ...metaRest };
+	if (config.aliases) {
+		meta.aliases = [...config.aliases];
+	}
+	if (sections) {
+		meta.sections = validateCommandSections(name, sections);
+	}
 	const internal: CommandDefinitionInternal = {
 		name,
 		// SAFETY: overloads pair each recipe with its declared dependency context; storage erases it.

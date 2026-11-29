@@ -23,6 +23,11 @@ export interface CommandInputPropertySchema {
 	readonly [keyword: string]: unknown;
 }
 
+/** A {@link CommandInputPropertySchema} while it is being built. */
+type WritablePropertySchema = {
+	-readonly [K in keyof CommandInputPropertySchema]: CommandInputPropertySchema[K];
+};
+
 /** JSON Schema for a command's input as one flat object keyed by arg and flag names. */
 export interface CommandInputSchema {
 	readonly type: "object";
@@ -42,12 +47,16 @@ function valueSchema(def: ArgSnapshot | FlagSnapshot): CommandInputPropertySchem
 		case "count":
 			return { type: "integer", minimum: 0 };
 		case "number":
-		case "integer":
-			return {
-				type: def.type,
-				...(Number.isFinite(def.min) ? { minimum: def.min } : {}),
-				...(Number.isFinite(def.max) ? { maximum: def.max } : {}),
-			};
+		case "integer": {
+			const schema: WritablePropertySchema = { type: def.type };
+			if (def.min !== undefined && Number.isFinite(def.min)) {
+				schema.minimum = def.min;
+			}
+			if (def.max !== undefined && Number.isFinite(def.max)) {
+				schema.maximum = def.max;
+			}
+			return schema;
+		}
 		case "boolean":
 			return { type: "boolean" };
 		case "exclusive":
@@ -71,14 +80,17 @@ function exclusiveSchema(
 			.map(([flag, member]) => {
 				const { description, deprecated, ...value } = propertySchema(member, false, member);
 				const boolean = member.type === "boolean";
-				return {
-					type: "object",
-					...(description === undefined ? {} : { description }),
-					...(deprecated === undefined ? {} : { deprecated }),
-					properties: { flag: { const: flag }, ...(boolean ? {} : { value }) },
-					required: boolean ? ["flag"] : ["flag", "value"],
-					additionalProperties: false,
-				};
+				const schema: WritablePropertySchema = { type: "object" };
+				if (description !== undefined) {
+					schema.description = description;
+				}
+				if (deprecated !== undefined) {
+					schema.deprecated = deprecated;
+				}
+				schema.properties = boolean ? { flag: { const: flag } } : { flag: { const: flag }, value };
+				schema.required = boolean ? ["flag"] : ["flag", "value"];
+				schema.additionalProperties = false;
+				return schema;
 			}),
 	};
 }
@@ -185,12 +197,17 @@ function propertySchema(
 			: typeof declared === "string"
 				? `${declared} (falls back to ${env.join(", ")})`
 				: `Falls back to ${env.join(", ")}`;
-	return {
-		...schema,
-		...(description === undefined ? {} : { description }),
-		...(defaultValue === undefined || "default" in schema ? {} : { default: defaultValue }),
-		...(flag?.deprecated !== undefined && { deprecated: true }),
-	};
+	const property: WritablePropertySchema = { ...schema };
+	if (description !== undefined) {
+		property.description = description;
+	}
+	if (defaultValue !== undefined && !("default" in schema)) {
+		property.default = defaultValue;
+	}
+	if (flag?.deprecated !== undefined) {
+		property.deprecated = true;
+	}
+	return property;
 }
 
 /** Extension flags (`--help`, `--json`, `--input`, …) configure the invocation, not the command. */

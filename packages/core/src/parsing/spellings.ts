@@ -167,25 +167,37 @@ function checkSpellingCollisions(
 
 /** Copy only definition-owned collections, not JSON/URL/schema payloads. */
 export function ownDefinition<const D extends FlagDef>(def: D): D {
-	return Object.freeze({
-		...def,
-		...("aliases" in def && def.aliases ? { aliases: Object.freeze([...def.aliases]) } : {}),
-		...(def.choices ? { choices: Object.freeze([...def.choices]) } : {}),
-		...("env" in def && typeof def.env === "object" ? { env: Object.freeze([...def.env]) } : {}),
-		...("requires" in def && def.requires ? { requires: Object.freeze([...def.requires]) } : {}),
-		...("flags" in def && def.flags
-			? {
-					flags: Object.freeze(
-						Object.fromEntries(
-							Object.entries(def.flags).map(([name, member]) => [name, ownDefinition(member)]),
-						),
-					),
-				}
-			: {}),
-		...("multiple" in def && def.multiple && Array.isArray(def.default)
-			? { default: Object.freeze([...(def.default as ReadonlyArray<unknown>)]) }
-			: {}),
-	});
+	const copies: {
+		aliases?: ReadonlyArray<string>;
+		choices?: ReadonlyArray<string>;
+		env?: ReadonlyArray<string>;
+		requires?: ReadonlyArray<string>;
+		flags?: Readonly<Record<string, FlagDef>>;
+		default?: ReadonlyArray<unknown>;
+	} = {};
+	if ("aliases" in def && def.aliases) {
+		copies.aliases = Object.freeze([...def.aliases]);
+	}
+	if (def.choices) {
+		copies.choices = Object.freeze([...def.choices]);
+	}
+	if ("env" in def && typeof def.env === "object") {
+		copies.env = Object.freeze([...def.env]);
+	}
+	if ("requires" in def && def.requires) {
+		copies.requires = Object.freeze([...def.requires]);
+	}
+	if ("flags" in def && def.flags) {
+		copies.flags = Object.freeze(
+			Object.fromEntries(
+				Object.entries(def.flags).map(([name, member]) => [name, ownDefinition(member)]),
+			),
+		);
+	}
+	if ("multiple" in def && def.multiple && Array.isArray(def.default)) {
+		copies.default = Object.freeze([...(def.default as ReadonlyArray<unknown>)]);
+	}
+	return Object.freeze({ ...def, ...copies });
 }
 
 // `name` is undefined for a name-less `defineFlag(def)`; attachment re-normalizes under its key.
@@ -252,8 +264,9 @@ export function normalizeArg<const D extends ArgDef>(def: D): D {
 		});
 	}
 	// Not ownDefinition: it reads flag fields, which an argument's package-owned keys may share.
-	return Object.freeze({
-		...def,
-		...(def.choices ? { choices: Object.freeze([...def.choices]) } : {}),
-	});
+	const copies: { choices?: ReadonlyArray<string> } = {};
+	if (def.choices) {
+		copies.choices = Object.freeze([...def.choices]);
+	}
+	return Object.freeze({ ...def, ...copies });
 }
