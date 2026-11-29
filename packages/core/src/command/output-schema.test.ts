@@ -60,6 +60,25 @@ describe(".output()", () => {
 		expect(outcome.status === "failed" && outcome.error).toBeInstanceOf(TypeError);
 	});
 
+	it("fails with a TypeError for a validate that is an object with a call method", async () => {
+		// SAFETY: simulates a malformed schema from untyped code; `.output()` rejects it at compile time.
+		const malformed = {
+			"~standard": {
+				version: 1,
+				vendor: "crust-test",
+				validate: { call: () => ({ value: 7 }) },
+			},
+		} as unknown as StandardSchema;
+
+		const outcome = await new Crust("cli")
+			.output(malformed)
+			.action(() => 1)
+			.run([]);
+
+		expect(outcome.status).toBe("failed");
+		expect(outcome.status === "failed" && outcome.error).toBeInstanceOf(TypeError);
+	});
+
 	it("calls a validate that returns neither value nor issues", async () => {
 		// SAFETY: simulates a malformed schema from untyped code; `.output()` rejects it at compile time.
 		const malformed = {

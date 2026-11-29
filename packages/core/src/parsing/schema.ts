@@ -121,8 +121,12 @@ export async function applyOutputSchema(schema: OutputSchema, result: unknown): 
 	if (validate === undefined) {
 		return result;
 	}
+	// A `validate` that is not a function, even one with a `call` method, is a malformed schema.
+	if (typeof validate !== "function") {
+		throw new TypeError("The .output() schema's ~standard.validate is not a function");
+	}
 	const issues: Array<ValidationIssue> = [];
-	// `call` keeps `validate`'s receiver; a value that is not a function throws a TypeError here.
+	// `call` keeps `validate`'s receiver.
 	const validated = schemaResult(await validate.call(props, result), [], issues);
 	if (validated.ok) {
 		return validated.value;
