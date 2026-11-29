@@ -131,30 +131,39 @@ export function specDataFiles(
 	return new Map([[INDEX_FILE, JSON.stringify(index)], ...(whole ? [] : slices)]);
 }
 
+/** A top-level group's plans and the file its slice is written to. */
+interface GroupFile {
+	readonly plans: ReadonlyArray<CommandPlan>;
+	file: string;
+}
+
 /**
- * Each group's plans with its file name: `groups/g-<kebab-case name>.json`, which no Windows device name can be,
- * a long name cut short and ended by a hash of the group's, and `.2`, `.3`... after it for names
- * that come out alike (also by case), numbered in code unit order of the names so every build and
- * platform agrees.
+ * Each group's plans with its file name, in the order of `groups`: `groups/g-<kebab-case name>.json`,
+ * which no Windows device name can be, a long name cut short and ended by a hash of the group's,
+ * and `.2`, `.3`... after it for names that come out alike (also by case), numbered in code unit
+ * order of the names so every build and platform agrees.
  */
 function groupFiles(
 	groups: ReadonlyMap<string, ReadonlyArray<CommandPlan>>,
-): Map<string, { readonly file: string; readonly plans: ReadonlyArray<CommandPlan> }> {
-	const taken = new Map<string, number>();
-	const files = new Map<
-		string,
-		{ readonly file: string; readonly plans: ReadonlyArray<CommandPlan> }
-	>();
-	for (const [group, plans] of [...groups].toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+): Map<string, GroupFile> {
+	const files = new Map<string, GroupFile & { readonly name: string }>();
+	for (const [group, plans] of groups) {
 		const words = kebab(group);
 		const short =
 			words.length <= MAX_FILE_NAME
 				? words
 				: `${words.slice(0, MAX_FILE_NAME)}-${process.getBuiltinModule("node:crypto").createHash("sha256").update(group).digest("hex").slice(0, 12)}`;
 		const name = `g-${short}`;
-		const count = (taken.get(name) ?? 0) + 1;
-		taken.set(name, count);
-		files.set(group, { file: `groups/${count === 1 ? name : `${name}.${count}`}.json`, plans });
+		files.set(group, { name, plans, file: `groups/${name}.json` });
+	}
+	// Sorted only to number names that come out alike; the map keeps the order of `groups`.
+	const taken = new Map<string, number>();
+	for (const [, record] of [...files].toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+		const count = (taken.get(record.name) ?? 0) + 1;
+		taken.set(record.name, count);
+		if (count > 1) {
+			record.file = `groups/${record.name}.${count}.json`;
+		}
 	}
 	return files;
 }

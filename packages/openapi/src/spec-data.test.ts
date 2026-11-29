@@ -651,6 +651,15 @@ describe("spec data files", () => {
 		expect([...files.keys()].toSorted()).toEqual(["openapi/index.json", "openapi/spec.json"]);
 	});
 
+	it("keep the groups in the order the commands first name them, not in file name order", async () => {
+		const { files } = await runBuildHooks(appOf(chained()));
+
+		expect([...files.keys()].filter((path) => path.includes("/groups/"))).toEqual([
+			"openapi/groups/g-users.json",
+			"openapi/groups/g-dns.json",
+		]);
+	});
+
 	it("name a long group's file within file system limits", async () => {
 		const long = "a".repeat(300);
 		const named = () =>
