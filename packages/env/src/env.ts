@@ -123,11 +123,12 @@ async function parseVar(name: string, def: EnvVarDef, raw: string | undefined): 
 
 type OwnedVars = ReadonlyArray<readonly [name: string, def: EnvVarDef]>;
 
-async function validate<V extends EnvVarsDef>(
+/** Each declared name with its value as core's flag resolution gives it; throws `ENV` for the invalid ones. */
+async function validate(
 	vars: OwnedVars,
 	source: NonNullable<EnvOptions["source"]>,
 	emptyStringAsUndefined: boolean,
-): Promise<InferEnv<V>> {
+): Promise<Array<readonly [name: string, value: unknown]>> {
 	const results = await Promise.all(
 		vars.map(([name, def]) => parseVar(name, def, readRaw(source, name, emptyStringAsUndefined))),
 	);
@@ -138,12 +139,7 @@ async function validate<V extends EnvVarsDef>(
 		);
 		throw new CrustError("ENV", `Invalid environment variables:\n${lines.join("\n")}`, { issues });
 	}
-	const values = results.map((result) => [
-		result.name,
-		"value" in result ? result.value : undefined,
-	]);
-	// SAFETY: each declared name maps to core's flag resolution, which InferEnv reuses.
-	return Object.fromEntries(values) as InferEnv<V>;
+	return results.map((result) => [result.name, "value" in result ? result.value : undefined]);
 }
 
 /** Declared metadata only; source values never reach documentation. */
@@ -192,12 +188,10 @@ export function defineEnv<
 		.sections(...environmentSection(owned))
 		.setup(async (): Promise<EnvValue<V, O>> => {
 			const values = source ?? process.env;
-			if (skipValidation) {
-				const raw = owned.map(([key]) => [key, readRaw(values, key, emptyStringAsUndefined)]);
-				// SAFETY: exactly the declared names, each raw text or undefined.
-				return Object.fromEntries(raw) as EnvValue<V, O>;
-			}
-			// SAFETY: skipValidation was not true, so O admits the validated branch.
-			return (await validate<V>(owned, values, emptyStringAsUndefined)) as EnvValue<V, O>;
+			const entries: ReadonlyArray<readonly [name: string, value: unknown]> = skipValidation
+				? owned.map(([key]) => [key, readRaw(values, key, emptyStringAsUndefined)])
+				: await validate(owned, values, emptyStringAsUndefined);
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- EnvValue<V, O> is computed from the declarations' types, which TypeScript cannot relate to an object built from the erased definitions: the entries are exactly the declared names, raw text under skipValidation and otherwise core's flag resolution, which InferEnv reuses.
+			return Object.fromEntries(entries) as EnvValue<V, O>;
 		});
 }
