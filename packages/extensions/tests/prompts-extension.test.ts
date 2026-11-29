@@ -153,6 +153,11 @@ const app = new Crust("acme")
 			.flags({ jobs: { type: "integer", min: 1, default: 0, prompt: "Jobs" } })
 			.action(({ flags, stdout }) => stdout(`jobs=${flags.jobs}`)),
 	)
+	.command("limit", (c) =>
+		c
+			.flags({ max: { type: "number", default: Infinity, prompt: "Max" } })
+			.action(({ flags, stdout }) => stdout(`max=${flags.max}`)),
+	)
 	.command("label", (c) =>
 		c
 			.flags({
@@ -308,6 +313,15 @@ describe("prompts()", () => {
 		run.type("3");
 		run.keys("return");
 		expect(await run.done).toMatchObject({ stdout: "jobs=3\n", exitCode: 0 });
+	});
+
+	it("shows a non-finite number default as written, and keeps it on Enter", async () => {
+		const run = runInteractive(app, ["limit"]);
+		await run.waitFor(/Max/);
+		expect(run.screen()).toContain("Infinity");
+		expect(run.screen()).not.toContain("null");
+		run.keys("return");
+		expect(await run.done).toMatchObject({ stdout: "max=Infinity\n", exitCode: 0 });
 	});
 
 	it("binds an empty list for an empty pick, even over the default", async () => {

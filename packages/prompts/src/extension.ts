@@ -69,18 +69,24 @@ async function ask(
 	} else if (!list && def.type !== "count" && def.type !== "exclusive") {
 		// A kept default is bound too, so a later positional argument can follow it. Its text
 		// converts back to the declared value: a `json` default is already parsed, a `url` one is
-		// its href, core parses a `parse` or `path` default as text, and a number is its JSON.
+		// its href, core parses a `parse` or `path` default as text, and a number reads as written,
+		// `Infinity` included.
+		const declared = def.default;
 		const kept =
-			def.default === undefined
+			declared === undefined
 				? undefined
-				: def.type !== "json" && typeof def.default === "string"
-					? def.default
-					: JSON.stringify(def.default);
+				: def.type === "json"
+					? JSON.stringify(declared)
+					: typeof declared === "string"
+						? declared
+						: typeof declared === "number" || typeof declared === "boolean"
+							? String(declared)
+							: JSON.stringify(declared);
 		await input({
 			message,
 			default: kept,
 			validate: (answer) => {
-				if (answer === "" && def.default !== "") {
+				if (answer === "" && declared !== "") {
 					if (def.required) {
 						throw new Error("A value is required");
 					}
