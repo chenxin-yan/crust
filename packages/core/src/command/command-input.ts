@@ -1,4 +1,4 @@
-import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText, parseJsonValue } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 
 import { CrustError } from "../errors.ts";
@@ -172,16 +172,14 @@ function propertySchema(
 	let defaultValue: JsonValue | undefined;
 	if (def.default !== undefined) {
 		try {
-			defaultValue = parseJsonValue(
-				JSON.parse(
-					JSON.stringify(def.default, (_key, entry: unknown) => {
-						// JSON would publish a non-finite number as `null`, misstating the default.
-						if (entry === Infinity || entry === -Infinity || Number.isNaN(entry)) {
-							throw new TypeError("Non-finite number");
-						}
-						return entry;
-					}),
-				),
+			defaultValue = parseJsonText(
+				JSON.stringify(def.default, (_key, entry: unknown) => {
+					// JSON would publish a non-finite number as `null`, misstating the default.
+					if (entry === Infinity || entry === -Infinity || Number.isNaN(entry)) {
+						throw new TypeError("Non-finite number");
+					}
+					return entry;
+				}),
 			);
 		} catch {
 			// Advisory metadata must not break discovery; run() still owns the actual default.
