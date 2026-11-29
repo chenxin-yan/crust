@@ -16,8 +16,11 @@ export function resolveCommand(
 	let command = root;
 	const canonical: Array<string> = [];
 	for (const segment of path) {
-		const match = Object.hasOwn(command.subCommands, segment)
-			? ([segment, command.subCommands[segment]!] as const)
+		const named = Object.hasOwn(command.subCommands, segment)
+			? command.subCommands[segment]
+			: undefined;
+		const match = named
+			? ([segment, named] as const)
 			: Object.entries(command.subCommands).find(([, child]) =>
 					child.meta.aliases?.includes(segment),
 				);
@@ -28,7 +31,9 @@ export function resolveCommand(
 				`Unknown command "${[...canonical, segment].join(" ")}".`,
 				{
 					input: segment,
-					available: Object.keys(subCommands).filter((name) => isListed(subCommands[name]!)),
+					available: Object.entries(subCommands)
+						.filter(([, child]) => isListed(child))
+						.map(([name]) => name),
 					commandPath: [root.meta.name, ...canonical],
 					parentCommand: command,
 				},
