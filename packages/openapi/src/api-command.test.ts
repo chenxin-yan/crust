@@ -310,6 +310,20 @@ describe("api --list and --spec", () => {
 			});
 		}
 	});
+
+	it("reads only the own paths of an in-memory spec, not inherited ones", async () => {
+		const app = buildApp({
+			spec: { paths: { __proto__: { "/ghost": { get: { operationId: "ghost" } } } } },
+		});
+
+		expect((await captureExecute(app, ["api", "--list"])).stdout).toBe("");
+		for (const target of ["/ghost", "ghost"]) {
+			expect(await captureExecute(app, ["api", "--spec", target])).toMatchObject({
+				stderr: `Error: No operation or path "${target}" in the OpenAPI spec\n`,
+				exitCode: 1,
+			});
+		}
+	});
 });
 
 describe("the spec", () => {

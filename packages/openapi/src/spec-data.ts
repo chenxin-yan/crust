@@ -188,8 +188,7 @@ function sliceSpec(
 	}
 	const slice: JsonObject = {};
 	for (const key of ["openapi", "swagger", "security"]) {
-		// A JSON object holds no `undefined`: the key is there exactly when its value is defined.
-		const value = spec[key];
+		const value = childValue(spec, key);
 		if (value !== undefined) {
 			slice[key] = value;
 		}
