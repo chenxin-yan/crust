@@ -104,8 +104,9 @@ function listedTool({
 	argNames: _argNames,
 	...tool
 }: McpTool): Tool {
-	// SAFETY: the schemas are JSON; Crust types their keywords `unknown`, the SDK `JSONValue`, and
-	// under `exactOptionalPropertyTypes` the two schema types no longer overlap enough for a direct cast.
+	// SAFETY: the schemas are JSON. Core types their arrays readonly (`ReadonlyArray<JsonValue>`, a readonly
+	// `required`); the SDK's `Tool` declares mutable ones (`JSONValue[]` in `inputSchema.properties`,
+	// `string[]` in `inputSchema.required`), so neither type converts to the other with a single assertion.
 	// oxlint-disable-next-line quality/no-chained-type-assertions -- see SAFETY above.
 	return tool as unknown as Tool;
 }
