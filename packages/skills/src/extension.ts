@@ -12,6 +12,7 @@ import type {
 	ExtensionSectionContribution,
 	InvocationIO,
 	CommandSnapshot,
+	NoKeys,
 } from "@crustjs/core";
 // @crustjs/prompts and @crustjs/progress load inside the `skills` command so other commands skip their import cost.
 import { bold, dim, yellow } from "@crustjs/style";
@@ -342,7 +343,7 @@ export type SkillCommandDefinition<
 		[],
 		SkillInstallFlags,
 		{
-			install: CommandShape<[], SkillInstallFlags, {}, void, {}>;
+			install: CommandShape<[], SkillInstallFlags, NoKeys, void, NoKeys>;
 			uninstall: CommandShape<
 				[],
 				{
@@ -350,14 +351,14 @@ export type SkillCommandDefinition<
 					readonly all: SkillAllFlag<typeof UNINSTALL_ALL_DESCRIPTION>;
 					readonly skill: SkillNameFlag;
 				},
-				{},
+				NoKeys,
 				void,
-				{}
+				NoKeys
 			>;
-			repair: CommandShape<[], { readonly scope: SkillScopeFlag }, {}, void, {}>;
+			repair: CommandShape<[], { readonly scope: SkillScopeFlag }, NoKeys, void, NoKeys>;
 		},
 		void,
-		{}
+		NoKeys
 	>
 >;
 
@@ -378,20 +379,20 @@ type SkillCommands<Command extends string> = string extends Command
 export interface SkillExtension {
 	<const Command extends string>(
 		options: SkillOptions & { command: Command },
-	): Extension<{}, [], {}, SkillCommands<Command>>;
+	): Extension<NoKeys, [], NoKeys, SkillCommands<Command>>;
 	(
 		options: SkillOptions & { command?: undefined },
-	): Extension<{}, [], {}, readonly [SkillCommandDefinition]>;
+	): Extension<NoKeys, [], NoKeys, readonly [SkillCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
-	(options: SkillOptions): Extension<{}, [], {}>;
+	(options: SkillOptions): Extension<NoKeys, [], NoKeys>;
 	readonly id: string;
 }
 
 const skillFactory: ExtensionFactory<
 	[options: SkillOptions],
-	{},
+	NoKeys,
 	[],
-	{},
+	NoKeys,
 	readonly [SkillCommandDefinition<string, ReadonlyArray<string>>]
 > = defineExtension(SKILLS).factory((extension, options) => {
 	const commandName = options.command ?? DEFAULT_SKILL_COMMAND_NAME;
