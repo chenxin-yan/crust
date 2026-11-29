@@ -54,7 +54,7 @@
 	},
 	"devDependencies": {
 		"@crustjs/internal-config": "workspace:*",
-		"@opentui/core": "^0.9.7",
+		"@opentui/core": "^0.9.9",
 		"vite-plus": "catalog:"
 	},
 	"engines": {

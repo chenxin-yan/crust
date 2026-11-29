@@ -5,9 +5,9 @@ packages:
 
 catalog:
   # The docs examples type-check against @crustjs/effect, so both must resolve one copy.
-  effect: 4.1.5
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8000
-  vite-plus: 1.7.0
+  effect: 4.1.7
+  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  vite-plus: 1.8.0
 
 overrides:
   # Vite plugins resolve the same Vite+ core that `vp build`/`vp test` run on.
@@ -17,8 +17,3 @@ overrides:
 allowBuilds:
   esbuild: false
   workerd: false
-
-# Published 2026-11-22 with the fix for fuma-nama/fumadocs#3895; delete once older than the default 24h minimumReleaseAge.
-minimumReleaseAgeExclude:
-  - fumadocs-core@16.19.7
-  - fumadocs-ui@16.19.7
