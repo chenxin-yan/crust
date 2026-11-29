@@ -1,6 +1,7 @@
 // `api preview`: the request a generated command or a request path would send, without sending it.
 import { CrustError, defineCommand } from "@crustjs/core";
 import type { CommandDefinition, CommandShape, NoKeys } from "@crustjs/core";
+import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
 
@@ -246,7 +247,7 @@ function previewOf(
 	const type = headers.get("content-type");
 	if (type !== null && isJsonMediaType(type)) {
 		try {
-			return { method, url, headers: shown, bodyKind: "json", body: JSON.parse(body) as JsonValue };
+			return { method, url, headers: shown, bodyKind: "json", body: parseJsonText(body) };
 		} catch {
 			// Sent as the text it is.
 		}

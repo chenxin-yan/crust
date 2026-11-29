@@ -512,11 +512,11 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 				...state,
 				override: Object.fromEntries([
 					...Object.entries(state.override),
-					...Object.entries(entries).map(([id, entry]) => [
+					...Object.entries(entries).map(([id, entry]): [string, OverrideEntry] => [
 						id,
 						Object.hasOwn(state.override, id) ? { ...state.override[id], ...entry } : { ...entry },
 					]),
-				]) as Record<string, OverrideEntry>,
+				]),
 			}),
 		add: (group: string, ...definitions: ReadonlyArray<GeneratedDefinition>) =>
 			createApi(base, { ...state, added: [...state.added, { group, definitions }] }),

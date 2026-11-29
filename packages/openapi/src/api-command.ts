@@ -495,7 +495,7 @@ export function createApiCommand(
 				.flags({ ...browseFlags, ...requestFlags, ...paginateFlag })
 				.action(async ({ args, flags, ctx, signal, stdin, stdout, stderr }) => {
 					// Under the json() Extension's `--json`, the result is the output: JSON data on stdout.
-					const json = (flags as { json?: unknown }).json === true;
+					const json = "json" in flags && flags.json === true;
 					const browse = flags.list ? "list" : flags.spec !== undefined ? "spec" : undefined;
 					if (flags.list && flags.spec !== undefined) {
 						throw new CrustError("PARSE", "Flags --list and --spec cannot be used together", {
@@ -542,6 +542,7 @@ export function createApiCommand(
 							'Missing required argument "<path>" (or pass --list or --spec)',
 						);
 					}
+					const givenPath = args.path;
 					if (flags.paginate && paginate === undefined) {
 						throw new Error("--paginate: this CLI does not configure pagination");
 					}
@@ -550,7 +551,7 @@ export function createApiCommand(
 						method,
 						headers,
 						body: requestBody,
-					} = await passThroughRequest(baseUrl, args.path, flags, signal, (value) =>
+					} = await passThroughRequest(baseUrl, givenPath, flags, signal, (value) =>
 						readBody(value, signal, stdin),
 					);
 
@@ -559,7 +560,7 @@ export function createApiCommand(
 					async function* pages(): AsyncGenerator<Page> {
 						let request: SentPage = { path, init: { method, headers, body: requestBody }, method };
 						// What messages show: the request's path as given, never a query added by -F.
-						let shown = args.path as string;
+						let shown = givenPath;
 						let response = await api.fetch(request.path, request.init);
 						for (let pageNumber = 2; ; pageNumber++) {
 							// Bun types `clone()` as undici's Response, which lacks Bun's Headers extras.
