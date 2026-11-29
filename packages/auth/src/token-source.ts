@@ -18,6 +18,7 @@ import {
 import type {
 	CredentialsDocument,
 	LiveRecord,
+	PlainSecret,
 	StoredIdentity,
 	StoredRecord,
 } from "./credentials.ts";
@@ -153,6 +154,26 @@ function detach<T>(promise: Promise<T>, signal: AbortSignal | undefined, onAbort
 }
 
 const optionsError = (message: string) => new OAuthConfigError("invalid-option", message);
+
+/**
+ * The tokens of a login's token set. Each field is read once, in the order it is checked, so a
+ * getter can't change a token between its check and its use, and nothing after a failed check runs.
+ */
+function loginSecret(tokens: TokenSet): PlainSecret {
+	const invalid = () => optionsError("Pass the token set of a login");
+	if (typeof tokens !== "object" || tokens === null) {
+		throw invalid();
+	}
+	const { accessToken: token } = tokens;
+	if (typeof token !== "string" || token === "" || tokens.tokenType !== "Bearer") {
+		throw invalid();
+	}
+	const { refreshToken } = tokens;
+	if (refreshToken !== undefined && (typeof refreshToken !== "string" || refreshToken === "")) {
+		throw invalid();
+	}
+	return { accessToken: token, refreshToken };
+}
 
 /** The configured identity, validated without I/O. */
 function checkIdentity(options: TokenSourceOptions): StoredIdentity {
@@ -610,24 +631,13 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 						commitSignal ? [cancelled.signal, commitSignal] : [cancelled.signal],
 					);
 					try {
-						if (typeof tokens !== "object" || tokens === null) {
-							throw optionsError("Pass the token set of a login");
-						}
-						// Read once: a getter can't change a token between its check and its use.
-						const { accessToken: token, refreshToken, tokenType, expiresAt, scope } = tokens;
-						const valid =
-							typeof token === "string" &&
-							token !== "" &&
-							tokenType === "Bearer" &&
-							(refreshToken === undefined ||
-								(typeof refreshToken === "string" && refreshToken !== ""));
-						if (!valid) {
-							throw optionsError("Pass the token set of a login");
-						}
+						const secret = loginSecret(tokens);
 						const resources = resource === undefined ? undefined : [...resource];
 						if (resources?.some((value) => typeof value !== "string" || value === "")) {
 							throw optionsError("resource must list non-empty strings");
 						}
+						// Read only once the tokens and resources are valid, and only once.
+						const { expiresAt, scope } = tokens;
 						const record: Omit<LiveRecord, "secret"> = {
 							identity,
 							epoch: newId(),
@@ -643,10 +653,7 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 							async () => {
 								throwIfAborted(stop);
 								const writeKey = await store.writeKey(await store.read(), true, stop);
-								const stored = await store.withSecret(writeKey, key, record, {
-									accessToken: token,
-									refreshToken,
-								});
+								const stored = await store.withSecret(writeKey, key, record, secret);
 								throwIfAborted(stop);
 								let discarded = 0;
 								// The boundary: once the write starts, it completes.
@@ -678,8 +685,8 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 								return redacted(
 									{
 										identity: { ...identity, apiOrigins: [...identity.apiOrigins] },
-										accessToken: token,
-										refreshToken,
+										accessToken: secret.accessToken,
+										refreshToken: secret.refreshToken,
 										expiresAt,
 										scope,
 										resource: resources,
