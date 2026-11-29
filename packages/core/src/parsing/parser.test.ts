@@ -1511,3 +1511,21 @@ describe("parseFlagValues", () => {
 		});
 	});
 });
+
+describe("argv reads", () => {
+	// An accessor-backed argv must be read once per element, as the indexed loop did.
+	it("reads a pending flag's value once", () => {
+		let reads = 0;
+		const argv = ["--name"];
+		Object.defineProperty(argv, 1, {
+			enumerable: true,
+			get() {
+				reads += 1;
+				return "value";
+			},
+		});
+		const parsed = parseArgs(makeNode({ meta: "test", flags: { name: { type: "string" } } }), argv);
+		expect(parsed.flags["name"]).toBe("value");
+		expect(reads).toBe(1);
+	});
+});
