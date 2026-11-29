@@ -1502,7 +1502,7 @@ describe("profiles", () => {
 		await internals.update((document) => {
 			const key = Object.keys(document!.records).find((name) => name.startsWith("work#"))!;
 			const moved = key.replace("work#", "moved#");
-			return { ...document!, records: { ...document!.records, [moved]: document!.records[key] } };
+			return { ...document!, records: { ...document!.records, [moved]: document!.records[key]! } };
 		});
 		expect(await auth.profiles.list()).toEqual([{ name: "work", current: true }]);
 	});

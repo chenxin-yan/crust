@@ -100,7 +100,8 @@ export async function startDeviceFlow(
 	const expiresAt = requestStart + expiresIn * 1000;
 
 	let polling = false;
-	async function poll({ signal }: { signal?: AbortSignal } = {}): Promise<TokenSet> {
+	// An arrow function, not a hoisted declaration, keeps the checks above narrowing its reads.
+	const poll = async ({ signal }: { signal?: AbortSignal } = {}): Promise<TokenSet> => {
 		throwIfAborted(signal);
 		if (polling) {
 			throw new OAuthConfigError("already-used", "poll() can be called once per device login");
@@ -112,7 +113,7 @@ export async function startDeviceFlow(
 			Math.max(0, expiresAt - Date.now()),
 			() => new DeadlineError(),
 		);
-		let intervalS = Math.max(interval as number, MIN_INTERVAL_S);
+		let intervalS = Math.max(interval, MIN_INTERVAL_S);
 		let failures = 0;
 		try {
 			for (;;) {
@@ -131,7 +132,7 @@ export async function startDeviceFlow(
 				}
 				const pollBody = new URLSearchParams({
 					grant_type: DEVICE_GRANT,
-					device_code: deviceCode as string,
+					device_code: deviceCode,
 				});
 				for (const value of resource) {
 					pollBody.append("resource", value);
@@ -173,7 +174,7 @@ export async function startDeviceFlow(
 		} finally {
 			deadline.clear();
 		}
-	}
+	};
 
 	return Object.freeze({ userCode, verificationUri, verificationUriComplete, expiresAt, poll });
 }

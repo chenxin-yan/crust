@@ -1,3 +1,6 @@
+import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
+
 import {
 	AbortError,
 	AuthError,
@@ -53,7 +56,7 @@ export function throwIfAborted(signal: AbortSignal | undefined): void {
 /** Status and parsed JSON body (`undefined` when the body is not JSON). */
 export interface JsonResponse {
 	status: number;
-	body: unknown;
+	body: JsonValue | undefined;
 }
 
 /**
@@ -82,9 +85,9 @@ export async function requestJson(
 			throw new HttpError(response.status);
 		}
 		const text = await readCapped(response);
-		let body: unknown;
+		let body: JsonValue | undefined;
 		try {
-			body = JSON.parse(text);
+			body = parseJsonValue(JSON.parse(text));
 		} catch {
 			body = undefined;
 		}
@@ -124,9 +127,11 @@ function isConnectFailure(error: unknown): boolean {
 	if (!(error instanceof TypeError)) {
 		return false;
 	}
-	const { code } = error as { code?: unknown };
-	const cause = error.cause as { code?: unknown } | undefined;
-	return CONNECT_FAILURES.has(String(code ?? cause?.code));
+	const { cause } = error;
+	const code = "code" in error ? error.code : undefined;
+	const causeCode =
+		typeof cause === "object" && cause !== null && "code" in cause ? cause.code : undefined;
+	return CONNECT_FAILURES.has(String(code ?? causeCode));
 }
 
 async function readCapped(response: Response): Promise<string> {
@@ -156,10 +161,8 @@ async function readCapped(response: Response): Promise<string> {
 }
 
 /** A JSON object body, or `undefined`. */
-export function jsonObject(body: unknown): Record<string, unknown> | undefined {
-	return typeof body === "object" && body !== null && !Array.isArray(body)
-		? (body as Record<string, unknown>)
-		: undefined;
+export function jsonObject(body: JsonValue | undefined): JsonObject | undefined {
+	return body !== undefined && isJsonObject(body) ? body : undefined;
 }
 
 /**
