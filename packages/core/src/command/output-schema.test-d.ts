@@ -189,6 +189,34 @@ function _unionsWithADeclarationAreRejected(
 	void _forwardGenericSchema(z.string());
 }
 
+// What dispatch hands a declaration is the completed result: a promise's value, an async
+// generator's `return`, and anything else as it is, a plain async iterable or thenable-named
+// object included.
+function _aDeclarationAcceptsWhatDispatchHandsIt(
+	iterable: StandardTyped<AsyncIterable<number>>,
+	named: StandardTyped<{ then: string }>,
+	declared: StandardTyped<number>,
+) {
+	const values: AsyncIterable<number> = {
+		async *[Symbol.asyncIterator]() {
+			yield 1;
+		},
+	};
+	new Crust("cli").output(iterable).action(() => values);
+	new Crust("cli").action(() => values).output(iterable);
+	new Crust("cli").output(named).action(() => ({ then: "x" }));
+	new Crust("cli").action(() => ({ then: "x" })).output(named);
+	new Crust("cli").output(declared).action(async () => 1);
+	new Crust("cli").action(async () => 1).output(declared);
+	// @ts-expect-error the promise's value is a string
+	new Crust("cli").output(declared).action(async () => "1");
+	// @ts-expect-error the generator's return value is a string
+	new Crust("cli").output(declared).action(async function* () {
+		yield 1;
+		return "1";
+	});
+}
+
 // Without a known action nothing gives the declared type: the result is `unknown` (`undefined`
 // at run time) until an action is registered. A real schema still types an actionless result.
 function _anActionlessDeclarationDoesNotTypeTheResult(

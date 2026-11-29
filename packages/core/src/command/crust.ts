@@ -968,21 +968,9 @@ type ActionReturnOf<S extends AnyBuilderFacts> = OutputStateOf<S>["actionReturn"
  */
 type ActionReturn<S extends AnyBuilderFacts> = [OutputSchemaOf<S>] extends [never]
 	? unknown
-	: | ([Exclude<OutputSchemaOf<S>, StandardSchema>] extends [never]
-				? InferInput<OutputSchemaOf<S>>
-				: DeclaredValue<InferInput<OutputSchemaOf<S>>>)
+	: | InferInput<OutputSchemaOf<S>>
 		| PromiseLike<InferInput<OutputSchemaOf<S>>>
 		| AsyncGenerator<unknown, InferInput<OutputSchemaOf<S>>>;
-
-/**
- * A declaration checks nothing at run time, so what dispatch hands it, the awaited value or an
- * async generator's `return` value, must have its type: returned as is, an object value cannot be
- * a thenable or an async generator, which dispatch would await or drain first. A validating
- * schema checks the value it receives itself.
- */
-type DeclaredValue<T> = T extends object
-	? T & { readonly then?: never; readonly [Symbol.asyncIterator]?: never }
-	: T;
 
 /**
  * The values an async generator action yields; `undefined` for any other (or no) action. Erased
@@ -1021,6 +1009,20 @@ type DeclarationBrand<Return extends AnyActionCompletion | undefined, S extends 
 			: {
 					readonly FIX_OUTPUT: "A declaration without validate transforms nothing: its input and output types must be the same";
 				};
+
+// A declaration checks nothing at run time, so what dispatch hands it must have its type: the
+// completed result (awaited, or an async generator's `return`), as `.output()` after `.action()`
+// checks it. A validating schema checks that value itself. `.action()` puts it on `this`, outside
+// the inference of the action's return, which keeps its cost to one evaluation per call.
+type DeclaredResultBrand<S extends AnyBuilderFacts, R> = [OutputSchemaOf<S>] extends [
+	StandardSchema,
+]
+	? unknown
+	: [ActionCompletion<R>[0]] extends [InferInput<OutputSchemaOf<S>>]
+		? unknown
+		: {
+				readonly FIX_OUTPUT: "The action's completed result does not match this output declaration's type";
+			};
 
 // `.output()` after `.action()` checks the action's result against the new schema;
 // a state that may have no action (see `InitialOutputState`) has nothing to check.
@@ -1998,6 +2000,7 @@ export class Crust<
 	// Keeps class parameters: it runs once per builder, and on a builder union `ctx` must stay
 	// the union of every branch's Contexts, which a single inferred `State` cannot express.
 	action<R extends ActionReturn<Facts>>(
+		this: DeclaredResultBrand<Facts, R>,
 		action: (ctx: NoInfer<CrustCommandContext<A, Flags, Ctx>>) => R,
 	): AfterAction<Flags, A, Ctx, Tree, CtxFlags, Facts, R, Meta, Caps>;
 
