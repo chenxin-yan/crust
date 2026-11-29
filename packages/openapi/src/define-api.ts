@@ -1,4 +1,3 @@
-/* oxlint-disable typescript/no-explicit-any -- a constraint that accepts every instantiation erases its type parameters with `any`. */
 import { CrustError, defineExtension } from "@crustjs/core";
 import type {
 	AnyContextFactory,
@@ -13,6 +12,7 @@ import type {
 	ExtensionContext,
 	FlagsDef,
 	MergeContext,
+	NoKeys,
 	UseSource,
 	UsedContexts,
 } from "@crustjs/core";
@@ -109,26 +109,31 @@ type FactoryContexts<F> = F extends AnyContextFactory ? UsedContexts<[F]> : neve
 
 // The Contexts of `Fs`: those of each factory a spread array may hold, as the client declares them all.
 type ClientDeps<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number]] extends [never]
-	? {}
+	? NoKeys
 	: UnionToIntersection<FactoryContexts<Fs[number]>> extends infer Deps extends ContextMap
 		? Deps
-		: {};
+		: NoKeys;
 
-type FactoryFlags<F> =
-	F extends ContextFactory<any, any, any, any, any, infer Flags> ? Flags : never;
+// The flags a factory's `.use()` installs, from its data.
+type FactoryFlags<F> = F extends { readonly _useFlags?: infer Flags extends FlagsDef }
+	? Flags
+	: never;
 
 // The flags a command that uses the client parses: those each factory of `Fs` owns, transitively, a spread array's too.
 type ClientFlags<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number]] extends [never]
-	? {}
+	? NoKeys
 	: UnionToIntersection<FactoryFlags<Fs[number]>> extends infer Flags extends FlagsDef
 		? Flags
-		: {};
+		: NoKeys;
 
-type DefinitionDeps<D> = D extends CommandDefinition<any, any, any, infer Deps> ? Deps : {};
+type DefinitionDeps<D> =
+	D extends CommandDefinition<infer _Name, infer _Aliases, infer _Shape, infer Deps>
+		? Deps
+		: NoKeys;
 
-// The Contexts each definition declares, intersected, those of each definition a spread array may hold too; `any` matches every definition, as in `Crust.add()`.
+// The Contexts each definition declares, intersected, those of each definition a spread array may hold too.
 type AddedDeps<Ds extends ReadonlyArray<unknown>> = [Ds[number]] extends [never]
-	? {}
+	? NoKeys
 	: UnionToIntersection<DefinitionDeps<Ds[number]>>;
 
 /**
@@ -139,7 +144,7 @@ export interface Api<
 	Operations = unknown,
 	Deps extends ContextMap = { api: ApiClient<Operations> },
 	// The Contexts of the `.add()`ed commands, which the generated commands do not `.use()`.
-	Added extends ContextMap = {},
+	Added extends ContextMap = NoKeys,
 	// The Context factories `.use()` so far: what `.auth()` reads.
 	AuthUse extends ReadonlyArray<AnyContextFactory> = [],
 	// Those the last `.auth()` reads: the client's dependencies.
@@ -152,15 +157,15 @@ export interface Api<
 			ContextInstance<
 				"api",
 				ApiClient<Operations, ClientDeps<ClientUse>>,
-				{},
+				NoKeys,
 				ClientDeps<ClientUse>,
 				ClientFlags<ClientUse>
 			>,
 		],
-		{},
+		NoKeys,
 		readonly [ApiCommandDefinition<Operations, ClientDeps<ClientUse>, ClientFlags<ClientUse>>],
 		never,
-		{}
+		NoKeys
 	>;
 	/**
 	 * The `api` Context: `.use(acme.client)` in a command, then `await ctx.api`. Each `.auth()` makes
@@ -171,7 +176,7 @@ export interface Api<
 		"api",
 		void,
 		ApiClient<Operations, ClientDeps<ClientUse>>,
-		{},
+		NoKeys,
 		ClientDeps<ClientUse>,
 		ClientFlags<ClientUse>
 	>;
@@ -225,14 +230,29 @@ export interface Api<
 	/** Overrides by operationId, whose fields replace the rule's; an entry for the same operationId replaces the previous one's fields. */
 	override(entries: Overrides<Operations, Deps>): Api<Operations, Deps, Added, AuthUse, ClientUse>;
 	/** Puts the app's own commands in a group path, such as `"dns records"` (`""` is the root), creating the group when no operation maps to it. */
+	// oxlint-disable-next-line typescript/no-explicit-any -- a definition's shape and Contexts are invariant, so only `any` admits every whole definition; `AnyCommandDefinition` would admit erased or partial ones, whose Contexts `AddedDeps` cannot read and whose `.as()` `commands` would claim.
 	add<const Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>>(
 		group: string,
 		...definitions: Ds
 	): Api<Operations, Deps, Added & AddedDeps<Ds>, AuthUse, ClientUse>;
 }
 
-// Every handle, its types erased: the chain methods build any of them.
-type AnyApi = Api<unknown, any, any, any, any>;
+/**
+ * A handle as the chain builds it at run time, which tracks none of the types `Api` declares. The
+ * callbacks are stored with an erased `ctx`: each generated command passes them its own, which has
+ * every Context `Deps` lists, since it `.use()`s the client and the same sources.
+ */
+interface ApiHandle {
+	readonly extension: Api["extension"];
+	readonly client: ApiState["client"];
+	readonly commands: ReadonlyArray<GeneratedDefinition>;
+	use(...sources: ReadonlyArray<UseSource>): ApiHandle;
+	auth(auth: ApiAuth): ApiHandle;
+	onConfirm(onConfirm: NonNullable<ApiState["onConfirm"]>): ApiHandle;
+	each(each: NonNullable<ApiState["each"]>): ApiHandle;
+	override(entries: ApiState["override"]): ApiHandle;
+	add(group: string, ...definitions: ReadonlyArray<GeneratedDefinition>): ApiHandle;
+}
 
 /** The configuration a handle's chain adds. */
 interface ApiState {
@@ -248,7 +268,8 @@ interface ApiState {
 /** What every handle of one `defineApi()` call shares. */
 interface ApiBase {
 	readonly id: string;
-	readonly spec: URL | OpenApiSpec;
+	/** Whether `spec` is a file: URL, whose document `crust build` copies into the build. */
+	readonly isUrl: boolean;
 	readonly baseUrl: string;
 	readonly fetch?: DefineApiOptions["fetch"];
 	readonly paginate?: DefineApiOptions["paginate"];
@@ -267,7 +288,7 @@ interface ApiBase {
 		}
 	>;
 	/** Why a built CLI's `index.json` could not be read, once `commands` tried. */
-	indexFailure?: unknown;
+	indexFailure?: Error;
 }
 
 /**
@@ -278,7 +299,7 @@ interface ApiBase {
 export function defineApi<const Id extends string = never>(
 	options: DefineApiOptions<Id>,
 ): Api<SpecOperationsOf<Specs, Id>>;
-export function defineApi(options: DefineApiOptions): Api {
+export function defineApi(options: DefineApiOptions): ApiHandle {
 	const { spec, id = "openapi", paginate, baseUrl, fetch } = options;
 	if (
 		process.env.CRUST_INTERNAL_BUILD !== "1" &&
@@ -308,18 +329,19 @@ export function defineApi(options: DefineApiOptions): Api {
 	const findOperation = async (operationId: string): Promise<Operation> => {
 		byId ??= Map.groupBy(operations(document()).operations, (op) => op.id);
 		const found = byId.get(operationId) ?? [];
-		if (found.length !== 1) {
+		const [operation] = found;
+		if (operation === undefined || found.length > 1) {
 			throw new Error(
-				found.length === 0
+				operation === undefined
 					? `api: no operation "${operationId}" in the OpenAPI document`
 					: `api: the operationId "${operationId}" is ambiguous (${found.map((op) => operationLabel(op.method, op.path)).join(", ")})`,
 			);
 		}
-		return found[0]!;
+		return operation;
 	};
 
 	return createApi(
-		{ id, spec, baseUrl, fetch, paginate, findOperation, document, readCommands: new Map() },
+		{ id, isUrl, baseUrl, fetch, paginate, findOperation, document, readCommands: new Map() },
 		{
 			client: apiClientContext({ baseUrl, fetch }, findOperation),
 			sources: [],
@@ -330,7 +352,7 @@ export function defineApi(options: DefineApiOptions): Api {
 }
 
 // Untyped, like the `defineApi` implementation; its overload and `Api`'s methods add the types.
-function createApi(base: ApiBase, state: ApiState): AnyApi {
+function createApi(base: ApiBase, state: ApiState): ApiHandle {
 	const planFor = (spec: OpenApiSpec) =>
 		planCommands({
 			spec,
@@ -341,7 +363,7 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 					.entries()
 					.map(([group, adds]) => [
 						group,
-						adds.flatMap(({ definitions }) => definitions.map(({ name }) => name as string)),
+						adds.flatMap(({ definitions }) => definitions.map(({ name }) => name)),
 					]),
 			),
 			extensionCommands: ["api"],
@@ -387,29 +409,32 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 	const dataFile = (file: string): DataFile => {
 		let data = dataFiles.get(file);
 		if (data === undefined) {
-			const spec =
-				file === BUILT_SPEC_FILE ? base.document() : (readBuiltFile(base.id, file) as OpenApiSpec);
+			const spec = file === BUILT_SPEC_FILE ? base.document() : readBuiltFile(base.id, file);
 			const mismatch = (operationId: string) =>
 				new Error(
 					`api: the OpenAPI data "${file}" has no operation "${operationId}": its "${base.id}" directory comes from another build. Ship the one \`crust build\` wrote with this CLI.`,
 				);
+			const plansById = (operationIds: ReadonlyArray<string>) =>
+				new Map(
+					planFor(onlyOperations(spec, new Set(operationIds))).commands.map((each) => [
+						each.op.id,
+						each,
+					]),
+				);
+			const planOf = (byId: ReadonlyMap<string, CommandPlan>, operationId: string) => {
+				const found = byId.get(operationId);
+				if (found === undefined) {
+					throw mismatch(operationId);
+				}
+				return found;
+			};
 			data = {
 				spec,
 				plans: (operationIds) => {
-					const byId = new Map(
-						planFor(onlyOperations(spec, new Set(operationIds))).commands.map((each) => [
-							each.op.id,
-							each,
-						]),
-					);
-					return operationIds.map((operationId) => {
-						const found = byId.get(operationId);
-						if (found === undefined) {
-							throw mismatch(operationId);
-						}
-						return found;
-					});
+					const byId = plansById(operationIds);
+					return operationIds.map((operationId) => planOf(byId, operationId));
 				},
+				plan: (operationId) => planOf(plansById([operationId]), operationId),
 			};
 			dataFiles.set(file, data);
 		}
@@ -429,7 +454,8 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 			builtIndex = index;
 			return indexedCommands(index, state.added, options, dataFile);
 		} catch (error) {
-			base.indexFailure = error;
+			// A thrown non-Error becomes the cause of an Error with its text, which the Extension throws.
+			base.indexFailure = Error.isError(error) ? error : new Error(String(error), { cause: error });
 			return [];
 		}
 	};
@@ -448,7 +474,7 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 			words.length === 1 ? builtIndex.commands.find((each) => each.name === top) : undefined;
 		if (root !== undefined) {
 			const data = dataFile(root.file);
-			return { plan: data.plans([root.operationId])[0]!, spec: data.spec };
+			return { plan: data.plan(root.operationId), spec: data.spec };
 		}
 		const grouped = builtIndex.groups.find((each) => each.name === top);
 		if (grouped?.file === undefined) {
@@ -458,9 +484,9 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 		const found = data.plans(grouped.operationIds).find(at);
 		return found && { plan: found, spec: data.spec };
 	};
-	let extension: AnyApi["extension"] | undefined;
+	let extension: ApiHandle["extension"] | undefined;
 	let commands: ReadonlyArray<GeneratedDefinition> | undefined;
-	const handle = Object.freeze({
+	return Object.freeze({
 		get extension() {
 			return (extension ??= apiExtension(base, state, {
 				unavailable,
@@ -473,7 +499,7 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 		get commands() {
 			if (commands === undefined) {
 				commands =
-					base.spec instanceof URL && !isSourceRun()
+					base.isUrl && !isSourceRun()
 						? indexed()
 						: generateCommands(built(), state.added, { ...options, spec: base.document() });
 				const shared = new Set(
@@ -506,18 +532,15 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 				...state,
 				override: Object.fromEntries([
 					...Object.entries(state.override),
-					...Object.entries(entries).map(([id, entry]) => [
+					...Object.entries(entries).map(([id, entry]): [string, OverrideEntry] => [
 						id,
-						{ ...(Object.hasOwn(state.override, id) ? state.override[id] : {}), ...entry },
+						Object.hasOwn(state.override, id) ? { ...state.override[id], ...entry } : { ...entry },
 					]),
-				]) as Record<string, OverrideEntry>,
+				]),
 			}),
 		add: (group: string, ...definitions: ReadonlyArray<GeneratedDefinition>) =>
 			createApi(base, { ...state, added: [...state.added, { group, definitions }] }),
 	});
-	// The callbacks are stored with an erased `ctx`: each generated command passes them its own,
-	// which has every Context `Deps` lists, since it `.use()`s the client and the same sources.
-	return handle as AnyApi;
 }
 
 /**
@@ -539,8 +562,8 @@ function apiExtension(
 		readonly planAt: (words: ReadonlyArray<string>) => PlannedCommand | undefined;
 		readonly problems: () => string | undefined;
 	},
-): AnyApi["extension"] {
-	const { id, spec } = base;
+): ApiHandle["extension"] {
+	const { id } = base;
 	// Each `api preview` invocation's generated request, by its parsed `target` array, which core
 	// creates per invocation (a caller's signal is not): the hooks do not `.use()` the client, whose
 	// dependencies' flags would otherwise go on every command of the app.
@@ -609,7 +632,6 @@ function apiExtension(
 		)
 		.setup((ctx) => {
 			if (base.indexFailure !== undefined) {
-				// oxlint-disable-next-line typescript/only-throw-error -- rethrows the value the index load failed with.
 				throw base.indexFailure;
 			}
 			// A built CLI's commands were checked when it was built.
@@ -630,7 +652,11 @@ function apiExtension(
 			if (ctx.commandPath.length === 3 && api === "api" && preview === "preview") {
 				const { target, argv } = ctx.args;
 				// A request path is previewed by the command itself; its values are not checked yet.
-				if (!isWords(target) || target.length === 0 || target[0]!.startsWith("/")) {
+				if (!isWords(target)) {
+					return;
+				}
+				const [first] = target;
+				if (first === undefined || first.startsWith("/")) {
 					return;
 				}
 				const parsed = await ctx.parseCommandArgv([root!, ...target], isWords(argv) ? argv : []);
@@ -680,8 +706,7 @@ function apiExtension(
 			if (failure === undefined || error === failure) {
 				return;
 			}
-			return () =>
-				ctx.stderr(`Error: ${failure instanceof Error ? failure.message : String(failure)}`);
+			return () => ctx.stderr(`Error: ${failure.message}`);
 		});
 	return extension.build(async ({ snapshot }) => {
 		// The app has this handle's generated commands only if it read its `commands`, the one way to
@@ -692,7 +717,7 @@ function apiExtension(
 		if (problem !== undefined) {
 			throw new Error(problem);
 		}
-		if (!(spec instanceof URL)) {
+		if (!base.isUrl) {
 			return [];
 		}
 		// `id` names one directory; `artifactPath` alone would accept `a/b`.

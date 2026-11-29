@@ -1,16 +1,18 @@
 // The generated commands: one per planned operation, in groups, with the app's own commands added.
 import { CrustError, defineCommand } from "@crustjs/core";
 import type {
+	AnyCommandDefinition,
 	ArgDef,
 	CommandConfig,
-	CommandDefinition,
 	CommandExtras,
 	CommandDefinitionBuilder,
 	ContextBag,
 	ContextFactory,
 	FlagDef,
+	NoKeys,
 	UseSource,
 } from "@crustjs/core";
+import type { JsonObject } from "@crustjs/utils/json";
 import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
 
 import { nextPage } from "./api-command.ts";
@@ -32,9 +34,8 @@ import type { OperationRequest } from "./request.ts";
  * known only at run time, and the handle's types declare its Contexts (the client and the
  * `.use()`d sources) for `Crust.add()` to check.
  */
-// oxlint-disable-next-line typescript/no-explicit-any -- accepts every instantiation.
-export type GeneratedDefinition = CommandDefinition<any, any, any, any>;
-import { flagValue, record, standaloneSchema } from "./schema.ts";
+export type GeneratedDefinition = AnyCommandDefinition;
+import { flagValue, list, record, standaloneSchema } from "./schema.ts";
 import type { SchemaField } from "./schema.ts";
 
 /** A generated operation command's metadata. */
@@ -176,7 +177,7 @@ export function operationCommand(
 }
 
 function operationRecipe(
-	command: CommandDefinitionBuilder<{}, []>,
+	command: CommandDefinitionBuilder<NoKeys, []>,
 	plan: CommandPlan,
 	options: GenerateOptions,
 ) {
@@ -232,7 +233,7 @@ function operationRecipe(
 						paginateFlag !== undefined && flagValues[paginateFlag] === true
 							? (response.clone() as Response)
 							: undefined;
-					let value = await readOperationResponse(op, sent, response);
+					let value: unknown = await readOperationResponse(op, sent, response);
 					if (value instanceof Response) {
 						value = await responseText(value);
 					}
@@ -278,12 +279,12 @@ export async function operationRequest(
 	// Keyed by the spec's names, which may be `__proto__`: without a prototype, it is a key.
 	// Cookie parameters get no input and are never sent.
 	const input: Record<Param["in"], Record<string, unknown>> = {
-		path: Object.create(null) as Record<string, unknown>,
-		query: Object.create(null) as Record<string, unknown>,
-		header: Object.create(null) as Record<string, unknown>,
-		cookie: Object.create(null) as Record<string, unknown>,
+		path: { __proto__: null },
+		query: { __proto__: null },
+		header: { __proto__: null },
+		cookie: { __proto__: null },
 	};
-	const bodyFields = Object.create(null) as Record<string, unknown>;
+	const bodyFields: Record<string, unknown> = { __proto__: null };
 	let body: unknown;
 	// Arguments and flags apart: an inherited flag may share an argument's name.
 	for (const { kind, name, target } of inputs) {
@@ -328,17 +329,14 @@ export async function operationRequest(
 }
 
 /** The output JSON Schema a planned command advertises: its known result schema, when it can stand alone. */
-export function advertisedOutput(
-	spec: OpenApiSpec,
-	plan: CommandPlan,
-): Readonly<Record<string, unknown>> | undefined {
+export function advertisedOutput(spec: OpenApiSpec, plan: CommandPlan): JsonObject | undefined {
 	return plan.outputSchema === undefined
 		? undefined
 		: record(standaloneSchema(spec, plan.outputSchema));
 }
 
 /** Prints the result for humans (JSON pretty-printed) and returns it as the command's result. */
-function present(value: unknown, stdout: (text: string) => void): unknown {
+function present<Value>(value: Value, stdout: (text: string) => void): Value {
 	if (typeof value === "string") {
 		stdout(value.replace(/\r?\n$/, ""));
 	} else if (value !== undefined) {
@@ -417,7 +415,8 @@ function effectiveBody(
 					// A mixed enum has one flag type, and its other members are still valid JSON values.
 					!(type === "integer"
 						? Number.isSafeInteger(item)
-						: typeof item === type || values.includes(item)) && !(item === null && itemNullable),
+						: typeof item === type || values.some((member) => member === item)) &&
+					!(item === null && itemNullable),
 			)
 		) {
 			problems.push(
@@ -541,19 +540,15 @@ function bodySchema(spec: OpenApiSpec, plan: CommandPlan): StandardSchema & Stan
  * `schema` without the `names` in its `required`, and in its `allOf` members' `required`: the body's
  * own fields, as {@link schemaFields} lists them. Nested objects keep theirs.
  */
-function withoutRequired(
-	schema: Readonly<Record<string, unknown>>,
-	names: ReadonlySet<string>,
-): Record<string, unknown> {
+function withoutRequired(schema: JsonObject, names: ReadonlySet<string>): JsonObject {
 	const { required, allOf, ...rest } = schema;
-	const kept = Array.isArray(required)
-		? required.filter((name) => typeof name !== "string" || !names.has(name))
-		: [];
+	const kept = list(required)?.filter((name) => typeof name !== "string" || !names.has(name)) ?? [];
+	const members = list(allOf);
 	return {
 		...rest,
 		...(kept.length > 0 && { required: kept }),
-		...(Array.isArray(allOf) && {
-			allOf: (allOf as ReadonlyArray<unknown>).map((member) => {
+		...(members !== undefined && {
+			allOf: members.map((member) => {
 				const node = record(member);
 				return node === undefined ? member : withoutRequired(node, names);
 			}),
@@ -565,7 +560,7 @@ function withoutRequired(
  * The `.output()` schema: it passes every result (the API checks its own responses) and
  * advertises `schema` when there is one.
  */
-function outputWrapper(advertised: Readonly<Record<string, unknown>> | undefined): StandardSchema {
+function outputWrapper(advertised: JsonObject | undefined): StandardSchema {
 	return {
 		"~standard": {
 			version: 1,

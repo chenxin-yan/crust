@@ -1,3 +1,4 @@
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
 import { PROBLEM_KINDS, buildProblems, lint, planCommands } from "./lint.ts";
@@ -7,20 +8,20 @@ import type { Diagnostic } from "./operations.ts";
 const ok = { "200": { description: "ok" } };
 
 /** An operation that lints clean unless `fields` break it. */
-function op(operationId: string, fields: Record<string, unknown> = {}) {
+function op(operationId: string, fields: JsonObject = {}) {
 	return { operationId, summary: operationId, responses: ok, ...fields };
 }
 
-function spec(paths: Record<string, unknown>, components: Record<string, unknown> = {}) {
+function spec(paths: JsonObject, components: JsonObject = {}) {
 	return { openapi: "3.1.0", paths, components };
 }
 
-const json = (schema: unknown, required = false) => ({
+const json = (schema: JsonValue, required = false) => ({
 	required,
 	content: { "application/json": { schema } },
 });
 
-const object = (properties: Record<string, unknown>) => ({ type: "object", properties });
+const object = (properties: JsonObject) => ({ type: "object", properties });
 
 /** The input names of the operation `a` as planned. */
 const inputs = (input: LintInput) =>
@@ -388,8 +389,8 @@ describe("lint", () => {
 
 	it("excludes deprecated operations unless an override brings them back", () => {
 		const deprecated = spec({
-			"/a": { get: op("a", { deprecated: true, summary: undefined }) },
-			"/b": { get: op("a2", { tags: [], deprecated: true, summary: undefined }) },
+			"/a": { get: { operationId: "a", responses: ok, deprecated: true } },
+			"/b": { get: { operationId: "a2", responses: ok, tags: [], deprecated: true } },
 		});
 		expect(planCommands({ spec: deprecated })).toEqual({ diagnostics: [], commands: [] });
 		expect(
@@ -399,7 +400,7 @@ describe("lint", () => {
 		).toEqual(["a"]);
 		expect(
 			lint({
-				spec: spec({ "/a": { get: op("a", { summary: undefined }) } }),
+				spec: spec({ "/a": { get: { operationId: "a", responses: ok } } }),
 				each: () => ({ exclude: true }),
 			}),
 		).toEqual([]);
@@ -535,7 +536,7 @@ describe("lint", () => {
 			Object: { type: "object" },
 			StringsAlias: { $ref: "#/components/schemas/Strings", description: "Inner" },
 		};
-		const param = (schema: unknown) =>
+		const param = (schema: JsonValue) =>
 			lint({
 				spec: spec(
 					{
@@ -557,7 +558,7 @@ describe("lint", () => {
 		expect(param(ref("StringsAlias"))).toEqual([]);
 
 		// A list of strings is a flag; a list of objects is not.
-		const field = (names: unknown) =>
+		const field = (names: JsonValue) =>
 			inputs({
 				spec: spec(
 					{ "/a": { post: op("a", { requestBody: json(object({ names })) }) } },

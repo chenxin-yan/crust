@@ -6,24 +6,30 @@ import type {
 	ContextMap,
 	FlagsDef,
 	InputStream,
+	NoKeys,
 } from "@crustjs/core";
-import type { JsonValue } from "@crustjs/utils/json";
+import { isJsonObject } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
 import { baseOriginUrl, fetchNextPage, resolveUrl } from "./client.ts";
 import type { ApiClient } from "./client.ts";
 import type { DefineApiOptions } from "./define-api.ts";
 import type { PreviewCommandDefinition, PreviewShape } from "./preview.ts";
 import { ApiResponseError } from "./request.ts";
-import { isLocalRef, mergeParameters, rawOperations, refTarget } from "./spec-traversal.ts";
+import {
+	childValue,
+	isLocalRef,
+	mergeParameters,
+	rawOperations,
+	refTarget,
+	specPaths,
+} from "./spec-traversal.ts";
 
 /**
- * An OpenAPI document; `api --list` and `--spec` read only `paths` and local `$ref` targets.
- * Keys of `paths` not starting with `/`, such as `x-*` extensions, are skipped.
+ * An OpenAPI document, as JSON data; `api --list` and `--spec` read only `paths` and local `$ref`
+ * targets. Keys of `paths` not starting with `/`, such as `x-*` extensions, are skipped.
  */
-export interface OpenApiSpec {
-	readonly paths?: Readonly<Record<string, unknown>> | undefined;
-	readonly [key: string]: unknown;
-}
+export type OpenApiSpec = JsonObject;
 
 /**
  * A request for {@link ApiClient.fetch}; without `init`, the previous request's is reused.
@@ -66,12 +72,12 @@ export function nextPage(
 }
 
 type ListedOperation = {
-	readonly method: string;
-	readonly path: string;
-	readonly operationId?: string;
-	readonly summary?: string;
+	method: string;
+	path: string;
+	operationId?: string;
+	summary?: string;
 	/** The code of the problem that leaves its generated command out. */
-	readonly unavailable?: string;
+	unavailable?: string;
 };
 
 /**
@@ -83,15 +89,20 @@ function listOperations(
 	unavailable: ReadonlyMap<string, string>,
 ): Array<ListedOperation> {
 	return rawOperations(spec).map(({ method, path, operation }) => {
-		const { operationId, summary } = operation as { operationId?: unknown; summary?: unknown };
+		const { operationId, summary } = operation;
 		const code = unavailable.get(`${method.toUpperCase()} ${path}`);
-		return {
-			method: method.toUpperCase(),
-			path,
-			...(typeof operationId === "string" && operationId !== "" ? { operationId } : {}),
-			...(typeof summary === "string" && summary !== "" ? { summary } : {}),
-			...(code !== undefined && { unavailable: code }),
-		};
+		// In this key order: `api --list` prints the values in order, and `--json` the object.
+		const listed: ListedOperation = { method: method.toUpperCase(), path };
+		if (typeof operationId === "string" && operationId !== "") {
+			listed.operationId = operationId;
+		}
+		if (typeof summary === "string" && summary !== "") {
+			listed.summary = summary;
+		}
+		if (code !== undefined) {
+			listed.unavailable = code;
+		}
+		return listed;
 	});
 }
 
@@ -101,76 +112,89 @@ function listOperations(
  * written once under `$refs`, keyed by the `$ref` text. Inlining every use instead grows
  * exponentially with shared schemas, as in large public specs.
  */
-function resolveRefs(value: unknown, spec: OpenApiSpec): unknown {
-	const targets = new Map<string, unknown>();
-	const target = (ref: string): unknown => {
+function resolveRefs(value: JsonValue, spec: OpenApiSpec): JsonValue {
+	const targets = new Map<string, JsonValue | undefined>();
+	const target = (ref: string): JsonValue | undefined => {
 		if (!targets.has(ref)) {
 			targets.set(ref, refTarget(spec, ref));
 		}
 		return targets.get(ref);
 	};
-	// Uses of each resolvable `$ref`, counting every target's own `$ref`s once.
-	const uses = new Map<string, number>();
-	const count = (node: unknown): void => {
+	// Uses of each resolvable `$ref`, and its target, counting every target's own `$ref`s once.
+	const uses = new Map<string, { count: number; readonly target: JsonValue }>();
+	const count = (node: JsonValue): void => {
 		if (typeof node !== "object" || node === null) {
 			return;
 		}
 		for (const item of Object.values(node)) {
 			count(item);
 		}
-		const { $ref } = node as { $ref?: unknown };
-		if (!isLocalRef($ref) || target($ref) === undefined) {
+		const $ref = isJsonObject(node) ? node.$ref : undefined;
+		if (!isLocalRef($ref)) {
 			return;
 		}
-		const seen = uses.get($ref) ?? 0;
-		uses.set($ref, seen + 1);
-		if (seen === 0) {
-			count(target($ref));
+		const found = target($ref);
+		if (found === undefined) {
+			return;
 		}
+		const use = uses.get($ref);
+		if (use !== undefined) {
+			use.count++;
+			return;
+		}
+		uses.set($ref, { count: 1, target: found });
+		count(found);
 	};
 	count(value);
 
-	const refs: Record<string, unknown> = {};
-	const write = (node: unknown): unknown => {
+	const refs: JsonObject = {};
+	const writeEntries = (node: JsonObject): JsonObject =>
+		Object.fromEntries(
+			Object.entries(node).map(([key, item]): [string, JsonValue] => [
+				key,
+				key === "$ref" ? item : write(item),
+			]),
+		);
+	const write = (node: JsonValue): JsonValue => {
 		if (Array.isArray(node)) {
 			return node.map(write);
 		}
-		if (typeof node !== "object" || node === null) {
+		if (!isJsonObject(node)) {
 			return node;
 		}
-		const { $ref, ...siblings } = node as { $ref?: unknown };
-		const used = isLocalRef($ref) ? (uses.get($ref) ?? 0) : 0;
-		if (used === 1) {
-			const resolved = write(target($ref as string));
-			return typeof resolved === "object" && resolved !== null && !Array.isArray(resolved)
-				? { ...resolved, ...(write(siblings) as object) }
-				: resolved;
+		const { $ref, ...siblings } = node;
+		if (isLocalRef($ref)) {
+			const use = uses.get($ref);
+			if (use?.count === 1) {
+				const resolved = write(use.target);
+				return isJsonObject(resolved) ? { ...resolved, ...writeEntries(siblings) } : resolved;
+			}
+			if (use !== undefined && !Object.hasOwn(refs, $ref)) {
+				// Claimed before writing, so a recursive use stays a `$ref`.
+				refs[$ref] = null;
+				refs[$ref] = write(use.target);
+			}
 		}
-		if (used > 1 && !Object.hasOwn(refs, $ref as string)) {
-			// Claimed before writing, so a recursive use stays a `$ref`.
-			refs[$ref as string] = undefined;
-			refs[$ref as string] = write(target($ref as string));
-		}
-		return Object.fromEntries(
-			Object.entries(node).map(([key, item]) => [key, key === "$ref" ? item : write(item)]),
-		);
+		return writeEntries(node);
 	};
 	const written = write(value);
-	return Object.keys(refs).length > 0 ? { ...(written as object), $refs: refs } : written;
+	// Only an object or an array holds a `$ref`; an array's items become index keys beside `$refs`.
+	return Object.keys(refs).length > 0 && typeof written === "object" && written !== null
+		? { ...Object.fromEntries(Object.entries(written)), $refs: refs }
+		: written;
 }
 
 /**
  * The path item for a spec path, or the operation with that `operationId` with its method, path,
  * and the path item's shared `parameters`; local `$ref`s resolved by {@link resolveRefs}.
  */
-function specFor(spec: OpenApiSpec, target: string): unknown {
-	const paths = spec.paths ?? {};
-	if (target.startsWith("/") && Object.hasOwn(paths, target)) {
-		return resolveRefs(paths[target], spec);
+function specFor(spec: OpenApiSpec, target: string): JsonValue {
+	// Own paths only, as `api --list` lists them: an in-memory spec's `paths` may inherit keys.
+	const item = target.startsWith("/") ? childValue(specPaths(spec), target) : undefined;
+	if (item !== undefined) {
+		return resolveRefs(item, spec);
 	}
-	const matches = rawOperations(spec).filter(
-		({ operation }) => (operation as { operationId?: unknown }).operationId === target,
-	);
+	const matches = rawOperations(spec).filter(({ operation }) => operation.operationId === target);
 	const [match] = matches;
 	if (match === undefined) {
 		throw new Error(`No operation or path "${target}" in the OpenAPI spec`);
@@ -182,34 +206,28 @@ function specFor(spec: OpenApiSpec, target: string): unknown {
 		);
 	}
 	const { method, path, operation, shared } = match;
-	const parameters = mergeParameters(
-		spec,
-		shared,
-		(operation as { parameters?: unknown }).parameters,
-	);
-	return resolveRefs(
-		{
-			method: method.toUpperCase(),
-			path,
-			...operation,
-			...(parameters.length > 0 ? { parameters } : {}),
-		},
-		spec,
-	);
+	const parameters = mergeParameters(spec, shared, operation.parameters);
+	const resolved: JsonObject = { method: method.toUpperCase(), path, ...operation };
+	if (parameters.length > 0) {
+		resolved.parameters = parameters;
+	}
+	return resolveRefs(resolved, spec);
 }
 
 const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 
 /** `key=value`; `true`, `false`, `null`, and JSON numbers become JSON values, like `gh api -F`. */
-function parseField(field: string): [string, unknown] {
+function parseField(field: string): [string, JsonValue] {
 	const at = field.indexOf("=");
 	if (at <= 0) {
 		throw new CrustError("PARSE", "Invalid -F value: expected key=value.", { flag: "field" });
 	}
 	const value = field.slice(at + 1);
-	const literals: Record<string, unknown> = { true: true, false: false, null: null };
-	if (Object.hasOwn(literals, value)) {
-		return [field.slice(0, at), literals[value]];
+	if (value === "true" || value === "false") {
+		return [field.slice(0, at), value === "true"];
+	}
+	if (value === "null") {
+		return [field.slice(0, at), null];
 	}
 	if (!JSON_NUMBER.test(value)) {
 		return [field.slice(0, at), value];
@@ -422,9 +440,9 @@ type ApiFlags = typeof browseFlags & ApiRequestFlags & typeof paginateFlag;
 /** The contributed `api` command, spelled out because `defineApi()` needs a declared type. */
 export type ApiCommandDefinition<
 	Operations = unknown,
-	AuthDeps extends ContextMap = {},
+	AuthDeps extends ContextMap = NoKeys,
 	// The flags of the Contexts the client's `auth` reads, which `api` parses.
-	AuthFlags extends FlagsDef = {},
+	AuthFlags extends FlagsDef = NoKeys,
 > = CommandDefinition<
 	"api",
 	readonly [],
@@ -434,7 +452,7 @@ export type ApiCommandDefinition<
 		keyof AuthFlags extends never ? ApiFlags : ApiFlags & AuthFlags,
 		{ readonly preview: PreviewShape },
 		JsonValue | undefined,
-		{},
+		NoKeys,
 		undefined
 	>,
 	{ api: ApiClient<Operations, AuthDeps> } & AuthDeps
@@ -478,7 +496,7 @@ export function createApiCommand(
 				.flags({ ...browseFlags, ...requestFlags, ...paginateFlag })
 				.action(async ({ args, flags, ctx, signal, stdin, stdout, stderr }) => {
 					// Under the json() Extension's `--json`, the result is the output: JSON data on stdout.
-					const json = (flags as { json?: unknown }).json === true;
+					const json = "json" in flags && flags.json === true;
 					const browse = flags.list ? "list" : flags.spec !== undefined ? "spec" : undefined;
 					if (flags.list && flags.spec !== undefined) {
 						throw new CrustError("PARSE", "Flags --list and --spec cannot be used together", {
@@ -512,7 +530,7 @@ export function createApiCommand(
 						return undefined;
 					}
 					if (flags.spec !== undefined) {
-						const found = specFor(await loadSpec(), flags.spec) as JsonValue;
+						const found = specFor(await loadSpec(), flags.spec);
 						if (json) {
 							return found;
 						}
@@ -525,6 +543,7 @@ export function createApiCommand(
 							'Missing required argument "<path>" (or pass --list or --spec)',
 						);
 					}
+					const givenPath = args.path;
 					if (flags.paginate && paginate === undefined) {
 						throw new Error("--paginate: this CLI does not configure pagination");
 					}
@@ -533,7 +552,7 @@ export function createApiCommand(
 						method,
 						headers,
 						body: requestBody,
-					} = await passThroughRequest(baseUrl, args.path, flags, signal, (value) =>
+					} = await passThroughRequest(baseUrl, givenPath, flags, signal, (value) =>
 						readBody(value, signal, stdin),
 					);
 
@@ -542,7 +561,7 @@ export function createApiCommand(
 					async function* pages(): AsyncGenerator<Page> {
 						let request: SentPage = { path, init: { method, headers, body: requestBody }, method };
 						// What messages show: the request's path as given, never a query added by -F.
-						let shown = args.path as string;
+						let shown = givenPath;
 						let response = await api.fetch(request.path, request.init);
 						for (let pageNumber = 2; ; pageNumber++) {
 							// Bun types `clone()` as undici's Response, which lacks Bun's Headers extras.

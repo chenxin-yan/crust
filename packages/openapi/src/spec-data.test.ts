@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 import { didYouMean, help } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
+import type { JsonValue } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
@@ -22,18 +23,26 @@ declare module "@crustjs/core" {
 }
 
 // A built CLI reads `<dir>/<id>/`: `built.dir` makes this process one, else it runs from source.
-const built = vi.hoisted(() => ({ dir: undefined as string | undefined }));
+// `built.fail` is thrown by every artifact lookup instead.
+const built = vi.hoisted(() => ({
+	dir: undefined as string | undefined,
+	fail: undefined as unknown,
+}));
 vi.mock("@crustjs/utils/artifacts", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@crustjs/utils/artifacts")>();
 	return {
 		...actual,
 		isSourceRun: () => built.dir === undefined && actual.isSourceRun(),
-		artifactPath: (name: string) =>
-			built.dir === undefined ? actual.artifactPath(name) : `${built.dir}/${name}`,
+		artifactPath: (name: string) => {
+			if (built.fail !== undefined) {
+				throw built.fail;
+			}
+			return built.dir === undefined ? actual.artifactPath(name) : `${built.dir}/${name}`;
+		},
 	};
 });
 
-const ok = (schema?: unknown) => ({
+const ok = (schema?: JsonValue) => ({
 	"200": {
 		description: "OK",
 		content: { "application/json": schema === undefined ? {} : { schema } },
@@ -146,6 +155,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	built.dir = undefined;
+	built.fail = undefined;
 	vi.unstubAllGlobals();
 	rmSync(root, { recursive: true, force: true });
 });
@@ -275,6 +285,27 @@ describe("spec data files", () => {
 		expect(slice("groups/g-dns.json").paths).not.toHaveProperty("/status");
 		expect(slice("groups/g-users.json").components.schemas).not.toHaveProperty("Unused");
 		expect(slice("root.json")).not.toHaveProperty("components");
+	});
+
+	it("copy no target for a JSON Pointer to an array's length into a slice", async () => {
+		const ok = {
+			description: "OK",
+			content: { "application/json": { schema: { $ref: "#/x-list/length" } } },
+		};
+		writeFileSync(
+			specUrl,
+			JSON.stringify({
+				openapi: "3.1.0",
+				paths: { "/a": { get: { operationId: "a", responses: { "200": ok } } } },
+				"x-list": [1, 2],
+			}),
+		);
+		const acme = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
+		const { files, error } = await runBuildHooks(appOf(acme));
+
+		expect(error).toBeUndefined();
+		// The containers on the way are created before the last key is found missing, as for any.
+		expect(JSON.parse(files.get("openapi/root.json")!)["x-list"]).toEqual([]);
 	});
 
 	it("give a built CLI the commands of the source run and `api --list`", async () => {
@@ -828,6 +859,24 @@ describe("spec data files", () => {
 			}
 		},
 	);
+
+	it("fail every invocation of a built CLI whose index read throws a non-Error, with its text", async () => {
+		built.dir = join(root, "throwing");
+		const acme = chained();
+		built.fail = "bad index";
+		const app = appOf(acme);
+
+		for (const [argv, exitCode] of [
+			[["--help"], 1],
+			[["users", "list-users"], 2],
+		] as const) {
+			expect(await captureExecute(app, argv)).toEqual({
+				stdout: "",
+				stderr: "Error: bad index\n",
+				exitCode,
+			});
+		}
+	});
 
 	it("fail every invocation of a built CLI without its index with why, and no stack", async () => {
 		built.dir = join(root, "not-built");

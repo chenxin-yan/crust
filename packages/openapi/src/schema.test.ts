@@ -1,10 +1,11 @@
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
 import { operations } from "./operations.ts";
 import { schemaFields } from "./schema.ts";
 
 /** The fields of the body of `spec`'s only operation. */
-function bodyFields(spec: Record<string, unknown>) {
+function bodyFields(spec: JsonObject) {
 	const [op] = operations(spec).operations;
 	return schemaFields(spec, op?.body?.schema).map(({ name, required, kind }) => ({
 		name,
@@ -13,7 +14,7 @@ function bodyFields(spec: Record<string, unknown>) {
 	}));
 }
 
-function bodySpec(openapi: string, schema: unknown, schemas: Record<string, unknown> = {}) {
+function bodySpec(openapi: string, schema: JsonValue, schemas: JsonObject = {}) {
 	return {
 		openapi,
 		paths: {

@@ -1,5 +1,6 @@
 import { CrustError } from "@crustjs/core";
-import { jsonErrorDetails } from "@crustjs/utils/json";
+import { jsonErrorDetails, parseJsonText } from "@crustjs/utils/json";
+import type { JsonValue } from "@crustjs/utils/json";
 
 import type { ApiClient } from "./client.ts";
 import { isJsonMediaType } from "./operations.ts";
@@ -242,19 +243,18 @@ function serialize(
 		.join(",");
 }
 
+/** A parameter value as {@link serializable} gives it. */
+interface SerializableParam {
+	readonly items: ReadonlyArray<Scalar>;
+	readonly entries?: ReadonlyArray<readonly [string, Scalar]>;
+	readonly explode: boolean;
+}
+
 /**
  * `value` for `param`, which must be in its location's default style: its scalars, or for an object
  * its entries (properties set to `undefined` left out), and whether it explodes.
  */
-function serializable(
-	op: Operation,
-	param: Param,
-	value: unknown,
-): {
-	readonly items: ReadonlyArray<Scalar>;
-	readonly entries?: ReadonlyArray<readonly [string, Scalar]>;
-	readonly explode: boolean;
-} {
+function serializable(op: Operation, param: Param, value: unknown): SerializableParam {
 	const style = param.in === "query" ? "form" : "simple";
 	if (param.contentType !== undefined || (param.style ?? style) !== style) {
 		const how = param.contentType === undefined ? `style ${param.style}` : param.contentType;
@@ -290,7 +290,7 @@ export async function callOperation(
 	fetch: ApiClient["fetch"],
 	op: Operation,
 	input?: CallInput,
-): Promise<unknown> {
+): Promise<JsonValue | Response | undefined> {
 	const { path, init } = buildRequest(op, input);
 	return readOperationResponse(op, { path, method: init.method }, await fetch(path, init));
 }
@@ -305,7 +305,7 @@ export async function readOperationResponse(
 	op: Operation,
 	{ path, method }: { readonly path: string; readonly method: string },
 	response: Response,
-): Promise<unknown> {
+): Promise<JsonValue | Response | undefined> {
 	// Neither the query nor anything after it: a parameter may hold a credential.
 	const shown = `${method} ${path.replace(/\?[\s\S]*$/, "")}`;
 	if (!response.ok) {
@@ -322,7 +322,7 @@ export async function readOperationResponse(
 			return undefined;
 		}
 		try {
-			return JSON.parse(text);
+			return parseJsonText(text);
 		} catch {
 			// Without the parser's error as cause: it quotes the body.
 			throw new ApiResponseError(

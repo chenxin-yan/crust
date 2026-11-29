@@ -4,6 +4,7 @@ import { commandInputSchema } from "@crustjs/core/tooling";
 import { confirmation, help, json, jsonInput } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
 import { runInteractive } from "@crustjs/testing/interactive";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
@@ -1105,7 +1106,7 @@ const ok = {
 
 /** A handle and an app for `paths`, with the operations' common fields filled in. */
 function appFor(
-	paths: Record<string, Record<string, Record<string, unknown>>>,
+	paths: Record<string, Record<string, JsonObject>>,
 	options: Partial<DefineApiOptions> & { openapi?: string } = {},
 ) {
 	const { openapi = "3.1.0", ...rest } = options;
@@ -1130,7 +1131,7 @@ const pathParam = (name: string) => ({
 	required: true,
 	schema: { type: "string" },
 });
-const jsonBody = (schema: unknown) => ({
+const jsonBody = (schema: JsonValue) => ({
 	requestBody: { required: true, content: { "application/json": { schema } } },
 });
 
@@ -1382,8 +1383,22 @@ describe("generated output schemas", () => {
 		expect(at(snapshot, "same").outputSchema).toEqual({ type: "object" });
 	});
 
+	it("advertises no output schema too deep to publish, and still runs the command", async () => {
+		let deep: JsonObject = { type: "string" };
+		for (let level = 0; level < 20_000; level++) {
+			deep = { type: "array", items: deep };
+		}
+		const { acme } = appFor({ "/deep": { get: { operationId: "deep" } } }, { openapi: "3.0.3" });
+		const handle = acme.override({ deep: { outputSchema: deep } });
+		const app = new Crust("acme").extend(handle.extension).add(...handle.commands);
+		stubFetch(() => Response.json([]));
+
+		expect(at(await app.snapshot(), "deep").outputSchema).toBeUndefined();
+		expect(await app.run(["deep"])).toMatchObject({ status: "completed", result: [] });
+	});
+
 	it("advertises a joined --paginate result without the page's own list limits, and offers no joining for a tuple", async () => {
-		const list = (schema: unknown) => ({
+		const list = (schema: JsonValue) => ({
 			"200": { description: "OK", content: { "application/json": { schema } } },
 		});
 		const { app } = appFor(
