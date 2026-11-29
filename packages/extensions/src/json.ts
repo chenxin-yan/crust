@@ -9,6 +9,11 @@ const jsonFlags = {
 	},
 } as const;
 
+/** Any Error may opt into JSON details with the `jsonErrorDetails` property. */
+interface DetailedError extends Error {
+	readonly [jsonErrorDetails]?: unknown;
+}
+
 /**
  * `CrustError` serializes through its own `toJSON()`; any other failure exposes only its message
  * (its name when the message is empty, as Core's `Error:` line shows it), plus the details an
@@ -22,7 +27,8 @@ function errorData(error: unknown, detailsKey: typeof jsonErrorDetails) {
 		return { message: String(error) };
 	}
 	const message = error.message || String(error);
-	const details = detailsKey in error ? error[detailsKey] : undefined;
+	const detailed: DetailedError = error;
+	const details = detailed[detailsKey];
 	return details === undefined ? { message } : { message, details };
 }
 
