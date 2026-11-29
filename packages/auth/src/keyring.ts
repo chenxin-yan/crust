@@ -268,7 +268,7 @@ export type WriteKey =
 
 type KeyringRead =
 	| { readonly state: "unavailable" }
-	| { readonly state: "absent" }
+	| { readonly state: "absent"; readonly keyring: KeyringBackend }
 	| { readonly state: "invalid" }
 	| { readonly state: "found"; readonly fileKey: FileKey; readonly value: string };
 
@@ -381,7 +381,7 @@ export function fileKeys(
 		}
 		// Only no value is no key: an empty one is an entry this package can't read.
 		if (value === undefined) {
-			return { state: "absent" };
+			return { state: "absent", keyring };
 		}
 		const parsed = parseValue(value);
 		if (!parsed) {
@@ -446,7 +446,7 @@ export function fileKeys(
 				keyrings.deadlineMs,
 			);
 			try {
-				await (await opened())!.set(app, ENTRY, value);
+				await found.keyring.set(app, ENTRY, value);
 				const back = await read(undefined);
 				if (back.state !== "found" || back.value !== value) {
 					throw new Error("key not stored");
