@@ -1,8 +1,9 @@
 ---
-"@crustjs/extensions": patch
+"@crustjs/extensions": minor
 ---
 
-Tighter type contracts in the stock Extensions.
+Tighter type contracts in the stock Extensions. Some code that compiled before no longer does.
 
-- `NextStep`'s `command` is an `AnyCommandDefinition` from `@crustjs/core` instead of `CommandDefinition<any, any, any, any>`, and so is the open command list of `telemetry({ command })` with a non-literal name. `nextSteps().add(definition, input)` still types `input` from the definition.
-- `CommandSchema`'s `output` is a `Readonly<JsonObject>` (from `@crustjs/utils/json`), the type of the snapshot's `outputSchema` it copies, instead of `Readonly<Record<string, unknown>>`.
+- `NextStep`'s `command` is an `AnyCommandDefinition` from `@crustjs/core` instead of `CommandDefinition<any, any, any, any>`. It has a `string` `name` and no `.as()`, so code that calls `.as()` on a step's command, or reads its name as a literal type, stops compiling. `nextSteps().add(definition, input)` still types `input` from the definition.
+- `telemetry({ command })` with a non-literal `string` name returns an `Extension` whose command list is `ReadonlyArray<AnyCommandDefinition>` instead of `ReadonlyArray<CommandDefinition<any, any, any, any>>`, so assigning it to a variable annotated with the old list type stops compiling. A literal or omitted `command` is unaffected.
+- `CommandSchema`'s `output` is a `Readonly<JsonObject>` (from `@crustjs/utils/json`), the type of the snapshot's `outputSchema` it copies, instead of `Readonly<Record<string, unknown>>`. Code that builds a `CommandSchema` with an `output` that is not typed as JSON stops compiling.

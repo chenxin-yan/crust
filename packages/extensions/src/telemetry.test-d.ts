@@ -1,6 +1,11 @@
 import { Crust, defineCommand } from "@crustjs/core";
+import type { Extension, NoKeys } from "@crustjs/core";
 
 import { telemetry } from "./telemetry.ts";
+
+type Expect<T extends true> = T;
+type Equal<A, B> =
+	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
 function _telemetryOptions() {
 	const send = async () => {};
@@ -88,6 +93,10 @@ function _telemetryDynamicCommand(command: string, options: { command?: "analyti
 	);
 	void app.run([command]);
 	void app.run(["deploy"], { flags: { force: true } });
+	// Its command list is Extension's open default, `ReadonlyArray<AnyCommandDefinition>`:
+	// erased definitions with a `string` name and no `.as()`.
+	const dynamic = telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, command });
+	type _DynamicCommands = Expect<Equal<typeof dynamic, Extension<NoKeys, [], NoKeys>>>;
 	// An optional literal may be absent at runtime, so the tree stays open too.
 	void host()
 		.extend(telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, ...options }))
