@@ -245,13 +245,15 @@ async function convert(
 	}
 }
 
-/** A file value as words, one per item: a number or boolean as its text. */
+/** One item of a file value as a word: a number or boolean as its text. */
+const fileWord = (item: unknown) =>
+	typeof item === "string" || typeof item === "number" || typeof item === "boolean"
+		? String(item)
+		: undefined;
+
+/** A file value as words, one per item. */
 function fileWords(key: string, def: ConfigSetting, value: unknown, path: string) {
-	const word = (item: unknown) =>
-		typeof item === "string" || typeof item === "number" || typeof item === "boolean"
-			? String(item)
-			: undefined;
-	const words = def.multiple && Array.isArray(value) ? value.map(word) : [word(value)];
+	const words = def.multiple && Array.isArray(value) ? value.map(fileWord) : [fileWord(value)];
 	if (words.every((item) => item !== undefined)) {
 		return words;
 	}
@@ -300,6 +302,12 @@ function nearest(file: string): string | undefined {
 		}
 	}
 }
+
+const toStderr = (line: string) => void process.stderr.write(`${line}\n`);
+
+/** Where `config list` says a value comes from. */
+const origin = (source: ConfigSource) =>
+	source.kind === "env" ? `$${source.name}` : source.kind === "file" ? source.path : source.kind;
 
 /** How `config list` and `config get` print a value. */
 function shown(value: unknown, separator: string): string {
@@ -563,8 +571,6 @@ export function defineConfig<
 		return queued(() => saveNow(values, projectPath));
 	};
 
-	const toStderr = (line: string) => void process.stderr.write(`${line}\n`);
-
 	/** The files' values for the config flags the run left out, as the words core converts. */
 	const fromFilesFor = async (ctx: ExtensionContext) => {
 		const wanted = Object.entries(ctx.command.flags).filter(([flagName, flag]) => {
@@ -648,12 +654,6 @@ export function defineConfig<
 			}
 			return project;
 		};
-		const origin = (source: ConfigSource) =>
-			source.kind === "env"
-				? `$${source.name}`
-				: source.kind === "file"
-					? source.path
-					: source.kind;
 		return defineCommand("config", { description: "Read and change settings" }, (command) =>
 			command
 				.command("list", { description: "Show every setting, its value and its source" }, (list) =>
