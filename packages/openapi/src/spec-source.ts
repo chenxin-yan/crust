@@ -66,9 +66,7 @@ function readObject(
 			"code" in error &&
 			error.code === "ENOENT"
 		) {
-			// No `cause`: a runtime or renderer may print an error's cause (a raw ENOENT), and this
-			// message already says what is missing.
-			// oxlint-disable-next-line preserve-caught-error -- see above.
+			// oxlint-disable-next-line eslint/preserve-caught-error -- no `cause`: a runtime or renderer may print an error's cause (a raw ENOENT), and this message already says what is missing.
 			throw new Error(
 				`api: the OpenAPI data was not found at "${file}". Run \`crust build\` first, and ship its "${artifact}" directory with the CLI.`,
 			);
