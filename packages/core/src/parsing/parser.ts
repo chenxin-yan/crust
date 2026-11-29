@@ -847,7 +847,9 @@ function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>) {
 
 		const flag = token.pending.canonicalName;
 		const { type } = token.pending.def;
-		const value = argv[index + 1];
+		// Taking the next entry consumes the value: the loop resumes after it.
+		const following = words.next();
+		const value = following.done ? undefined : following.value[1];
 		// A next token starting with "-" more likely means a forgotten value; a lone `-` (stdin)
 		// is a value, and so is a negative number for a numeric flag.
 		const negative = (type === "number" || type === "integer") && DECIMAL.test(value ?? "");
@@ -860,8 +862,6 @@ function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>) {
 			});
 		}
 		addFlagValue(flagValues, token.pending, value);
-		// The value is consumed: the loop resumes after it.
-		words.next();
 	}
 	return { positionals, separatorIndex: positionals.length, flagValues };
 }
