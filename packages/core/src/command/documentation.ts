@@ -202,6 +202,12 @@ export interface CommandDocumentation {
 	 * order, then the ungrouped ones. Hidden commands remain invocable but are not documentation.
 	 */
 	readonly children: ReadonlyArray<CommandDocumentation>;
+	/**
+	 * The Command Snapshot this entry documents, for what documentation leaves out (e.g.
+	 * `outputSchema`). Walk `children` and read each child's `snapshot` instead of looking it up
+	 * by name. Enumerable, so `JSON.stringify` of an entry includes it.
+	 */
+	readonly snapshot: CommandSnapshot;
 }
 
 function argToken(arg: ArgSnapshot): string {
@@ -400,5 +406,6 @@ function documentCommand(
 		flags: Object.freeze(flags),
 		sections: Object.freeze([...(command.meta.sections ?? [])]),
 		children: Object.freeze(children),
+		snapshot: command,
 	});
 }

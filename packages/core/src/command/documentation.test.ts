@@ -138,6 +138,21 @@ describe("buildCommandDocumentation", () => {
 		expect(model.usage).toBe("app <command>");
 	});
 
+	it("pairs each entry with the snapshot it documents", async () => {
+		const snapshot = await new Crust("app")
+			.add(
+				defineCommand("remote", (command) =>
+					command.add(defineCommand("add", (child) => child.action(() => {}))),
+				),
+			)
+			.snapshot();
+		const model = buildCommandDocumentation(snapshot);
+		const remote = snapshot.subCommands.remote;
+		expect(model.snapshot).toBe(snapshot);
+		expect(model.children[0]?.snapshot).toBe(remote);
+		expect(model.children[0]?.children[0]?.snapshot).toBe(remote?.subCommands.add);
+	});
+
 	it("lists negations only for a flag with default: true", async () => {
 		const model = await docs(
 			new Crust("app")
