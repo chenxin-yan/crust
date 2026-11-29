@@ -2201,9 +2201,16 @@ export class Crust<
 	// The block is called with an ErasedGroupHandle.
 	// oxlint-disable-next-line typescript/no-explicit-any -- the overload's block takes a `GroupBuilder<State>`, which no erased handle type relates to, and an implementation signature must accept every overload's parameters.
 	group(title: string, block: (group: any) => object): AnyBuilder {
-		// SAFETY: a block must return the handle it received or one its calls returned. The types also
-		// admit a look-alike (a Proxy of a handle), which is no key here and fails at run time.
-		const { builder, group } = groupHandles.get(block(groupHandle(this, { title, commands: [] })))!;
+		const entry = groupHandles.get(block(groupHandle(this, { title, commands: [] })));
+		// The types admit a look-alike, such as a Proxy of a handle, which is no key here.
+		if (!entry) {
+			throw new CrustError(
+				"DEFINITION",
+				`Group "${title}" block must return the group builder it received or one its calls returned`,
+				{ subject: "command", name: this.node.meta.name, reason: "foreign-group-handle" },
+			);
+		}
+		const { builder, group } = entry;
 		const names = "commands" in group ? group.commands : group.flags;
 		if (names.length === 0) {
 			return builder;

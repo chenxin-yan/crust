@@ -455,6 +455,17 @@ describe("Crust .group()", () => {
 			"no inline commands",
 		);
 	});
+
+	it("rejects a block that returns something other than a group builder it was handed", () => {
+		expect(() => new Crust("cli").group("G", (g) => new Proxy(g, {}) as never)).toThrow(
+			expect.objectContaining({
+				code: "DEFINITION",
+				message:
+					'Group "G" block must return the group builder it received or one its calls returned',
+				details: { subject: "command", name: "cli", reason: "foreign-group-handle" },
+			}),
+		);
+	});
 });
 
 // ────────────────────────────────────────────────────────────────────────────

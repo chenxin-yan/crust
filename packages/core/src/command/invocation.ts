@@ -683,7 +683,7 @@ export function buildExtensionTree(
 		noAction = { by: extension.id, run: extension.hooks.noAction };
 	}
 	const providers: Array<ExtensionProvider> = extensions.flatMap((extension) => {
-		// SAFETY: .extend() records a position for every id it adds to the list.
+		// oxlint-disable-next-line typescript/no-non-null-assertion -- `.extend()` sets `extensionPositions` with `extensions`, a position for every Extension it lists, and only the root, which this is, has either.
 		const position = node.extensionPositions!.get(extension.id)!;
 		return extension.provide.map((instance) => ({ instance, position, extension: extension.id }));
 	});

@@ -45,10 +45,10 @@ export type ParseErrorReason =
  * spellings, collisions) run from source and in `crust build`, not in built artifacts: each tests
  * `process.env.CRUST_INTERNAL_BUILD !== "1"` literally where it runs, so the bundler that defines
  * the marker drops it. The Context reasons (`missing-context`, `context-*`,
- * `flags-before-validation`), `extension-defer-after-setup`, and `missing-extension` are raised
- * wherever the CLI runs, except `context-flags-not-parsed` when preparation throws it for a
- * same-name Context or provider whose flags differ from the declared Context's, which is a
- * definition check.
+ * `flags-before-validation`), `extension-defer-after-setup`, `foreign-group-handle`, and
+ * `missing-extension` are raised wherever the CLI runs, except `context-flags-not-parsed` when
+ * preparation throws it for a same-name Context or provider whose flags differ from the declared
+ * Context's, which is a definition check.
  */
 export type DefinitionErrorReason =
 	| "alias-collision"
@@ -72,6 +72,7 @@ export type DefinitionErrorReason =
 	| "flag-shape-mismatch"
 	| "flags-before-validation"
 	| "foreign-command-builder"
+	| "foreign-group-handle"
 	| "integer-like-name"
 	| "invalid-alias"
 	| "invalid-flags"
