@@ -156,9 +156,7 @@ function buildChainableStyleFactory(
 			open += pair.open;
 			close = pair.close + close;
 		}
-		const pairFn = styleFn as { open: string; close: string };
-		pairFn.open = open;
-		pairFn.close = close;
+		Object.assign(styleFn, { open, close });
 		Object.defineProperty(styleFn, chainSteps, { value: steps });
 		Object.setPrototypeOf(styleFn, chainPrototype);
 		return Object.freeze(styleFn);
