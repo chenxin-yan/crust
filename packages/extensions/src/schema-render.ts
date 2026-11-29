@@ -18,13 +18,8 @@ import type { CommandSchema } from "./schema.ts";
  */
 export function commandSchema(root: CommandSnapshot, path: ReadonlyArray<string>): CommandSchema {
 	const { command, path: canonical } = resolveCommand(root, path);
-	const schema: { -readonly [K in keyof CommandSchema]: CommandSchema[K] } = {
-		input: commandInputSchema(command, canonical),
-	};
-	if (command.outputSchema) {
-		schema.output = command.outputSchema;
-	}
-	return schema;
+	const input = commandInputSchema(command, canonical);
+	return command.outputSchema ? { input, output: command.outputSchema } : { input };
 }
 
 function valueLabel(type: string | undefined, multiple: boolean, required: boolean): string {

@@ -2,6 +2,12 @@ import { CrustError } from "@crustjs/core";
 import type { CommandSnapshot } from "@crustjs/core";
 import { isListed } from "@crustjs/core/tooling";
 
+/** A command {@link resolveCommand} found, and its canonical path below the root. */
+export interface ResolvedCommand {
+	readonly command: CommandSnapshot;
+	readonly path: ReadonlyArray<string>;
+}
+
 /**
  * Resolve `path` (canonical names or aliases, like routing) under `root`. Hidden
  * commands resolve too.
@@ -12,7 +18,7 @@ import { isListed } from "@crustjs/core/tooling";
 export function resolveCommand(
 	root: CommandSnapshot,
 	path: ReadonlyArray<string>,
-): { readonly command: CommandSnapshot; readonly path: ReadonlyArray<string> } {
+): ResolvedCommand {
 	let command = root;
 	const canonical: Array<string> = [];
 	for (const segment of path) {
