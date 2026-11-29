@@ -69,7 +69,6 @@ export default defineConfig({
 			],
 			"unicorn/no-array-sort": "off",
 			"typescript/no-unsafe-type-assertion": "off",
-			"typescript/consistent-return": "off",
 			"typescript/no-unnecessary-type-parameters": "off",
 
 			"import/no-cycle": "error",

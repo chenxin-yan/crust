@@ -11,18 +11,18 @@ function formatArgText(text: string, required: boolean): string {
 	return required ? yellow(text) : dim(yellow(text));
 }
 
+const USAGE_SEGMENT_COLORS = {
+	path: green,
+	custom: green,
+	command: cyan,
+	exclusive: cyan,
+	options: cyan,
+} satisfies Record<Exclude<UsageSegment["kind"], "arg">, (text: string) => string>;
+
 function formatUsageSegment(segment: UsageSegment): string {
-	switch (segment.kind) {
-		case "path":
-		case "custom":
-			return green(segment.text);
-		case "command":
-		case "exclusive":
-		case "options":
-			return cyan(segment.text);
-		case "arg":
-			return formatArgText(segment.text, segment.required);
-	}
+	return segment.kind === "arg"
+		? formatArgText(segment.text, segment.required)
+		: USAGE_SEGMENT_COLORS[segment.kind](segment.text);
 }
 
 /** Break `text` at spaces into lines of at most `width` columns; a longer word keeps a line of its own. */

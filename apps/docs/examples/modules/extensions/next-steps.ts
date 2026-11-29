@@ -29,9 +29,9 @@ const app = new Crust("my-cli")
 	.extend(
 		nextSteps({
 			onError(error) {
-				if (error instanceof NotLoggedInError) {
-					return [{ command: login, input: { flags: { sso: true } }, description: "Log in" }];
-				}
+				return error instanceof NotLoggedInError
+					? [{ command: login, input: { flags: { sso: true } }, description: "Log in" }]
+					: undefined;
 			},
 		}),
 	)

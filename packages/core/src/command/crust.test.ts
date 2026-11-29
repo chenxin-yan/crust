@@ -2400,7 +2400,7 @@ describe("Extension renderer", () => {
 				};
 			}
 			if (!claim) {
-				return;
+				return undefined;
 			}
 			return () => ctx.stderr(`claimed:${(error as Error).message}`);
 		});
@@ -3076,9 +3076,7 @@ describe("Crust .execute()", () => {
 		const recordingOnError = (seen: Array<unknown>, claim = false) =>
 			defineExtension("errors").onError((error, ctx) => {
 				seen.push(error);
-				if (claim) {
-					return () => ctx.stderr(`pretty: ${String(error)}`);
-				}
+				return claim ? () => ctx.stderr(`pretty: ${String(error)}`) : undefined;
 			});
 
 		it("renders the cleanup failure after the rendered action failure without re-running onError", async () => {

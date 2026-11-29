@@ -27,7 +27,7 @@ export const didYouMean: ExtensionFactory<[options?: DidYouMeanOptions]> =
 
 		return extension.onError(async (error, context) => {
 			if (!(error instanceof CrustError)) {
-				return;
+				return undefined;
 			}
 			if (error.is("COMMAND_NOT_FOUND")) {
 				// The suggestion search and help renderer load only on this error path.
@@ -41,5 +41,6 @@ export const didYouMean: ExtensionFactory<[options?: DidYouMeanOptions]> =
 				const { suggestFlag } = await import("./did-you-mean-report.ts");
 				suggestFlag(error, context.command);
 			}
+			return undefined;
 		});
 	});

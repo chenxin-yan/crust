@@ -104,7 +104,7 @@ export const debug = defineExtension("acme:debug")
 	.onError((error, { flags, stderr }) => {
 		// A cancellation is not a bug: leave it to Crust.
 		if (flags.debug !== true || (error instanceof Error && error.name === "AbortError")) {
-			return;
+			return undefined;
 		}
 		// Stacks and messages only: other fields, such as a request's headers, can hold secrets.
 		return () => {

@@ -245,6 +245,7 @@ const completionFactory: ExtensionFactory<
 							options,
 							SUPPORTED_SHELLS,
 						);
+						return undefined;
 					}),
 		);
 

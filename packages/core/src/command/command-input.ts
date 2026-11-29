@@ -60,11 +60,9 @@ function valueSchema(def: ArgSnapshot | FlagSnapshot): CommandInputPropertySchem
 			return { type: "boolean" };
 		case "exclusive":
 			return exclusiveSchema(def.flags ?? {});
-		case "string":
-		case "path":
-		case undefined:
-			// Only schema-backed args omit `type`; custom `parse` and schemas without a
-			// usable `inputSchema` map by their token type.
+		default:
+			// `string`, `path`, and `undefined`: only schema-backed args omit `type`; custom
+			// `parse` and schemas without a usable `inputSchema` map by their token type.
 			return { type: "string" };
 	}
 }

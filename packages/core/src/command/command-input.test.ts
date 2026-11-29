@@ -548,6 +548,7 @@ describe("parseCommandInput", () => {
 				} catch (error_) {
 					return error_;
 				}
+				return undefined;
 			})();
 			expect(error).toBeInstanceOf(CrustError);
 			expect(error).toMatchObject({
@@ -603,6 +604,7 @@ describe("parseCommandInput", () => {
 				} catch (error_) {
 					return error_;
 				}
+				return undefined;
 			})();
 			expect(error).toEqual(
 				new CrustError(

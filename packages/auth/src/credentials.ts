@@ -564,7 +564,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 		try {
 			return parseDocument(await store.read(), path);
 		} catch (error) {
-			throwStorageError(error, path, undefined);
+			return throwStorageError(error, path, undefined);
 		}
 	};
 
@@ -586,7 +586,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 			);
 			return checkDocument(written, path);
 		} catch (error) {
-			throwStorageError(error, path, signal);
+			return throwStorageError(error, path, signal);
 		}
 	};
 
@@ -598,7 +598,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 				timeout: options.lockTimeout,
 			});
 		} catch (error) {
-			throwStorageError(error, path, signal);
+			return throwStorageError(error, path, signal);
 		}
 	};
 

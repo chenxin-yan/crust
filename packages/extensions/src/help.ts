@@ -105,12 +105,12 @@ const helpFactory: ExtensionFactory<
 		.noAction(showHelp)
 		.onError((error, context) => {
 			if (!(error instanceof CrustError) || error.code !== "PARSE") {
-				return;
+				return undefined;
 			}
 			const end = context.argv.indexOf("--");
 			const words = end === -1 ? context.argv : context.argv.slice(0, end);
 			if (!words.includes("-h") && !words.includes("--help")) {
-				return;
+				return undefined;
 			}
 			return () => withTypedColorFlag(context, () => showHelp(context));
 		});
