@@ -66,6 +66,10 @@
 		"./terminal": {
 			"types": "./dist/terminal.d.ts",
 			"import": "./dist/terminal.js"
+		},
+		"./url": {
+			"types": "./dist/url.d.ts",
+			"import": "./dist/url.js"
 		}
 	},
 	"publishConfig": {

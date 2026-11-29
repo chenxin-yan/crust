@@ -1,5 +1,6 @@
 import { parseJsonValue } from "@crustjs/utils/json";
 import { tryCoerceBoolean } from "@crustjs/utils/primitive";
+import { isUrl } from "@crustjs/utils/url";
 
 import type { CommandNode } from "../command/node.ts";
 import { CrustError } from "../errors.ts";
@@ -207,7 +208,7 @@ function defaultText(value: unknown): string {
 		return value;
 	}
 	if (typeof value === "object" && value !== null) {
-		return value instanceof URL ? value.href : JSON.stringify(value);
+		return isUrl(value) ? value.href : JSON.stringify(value);
 	}
 	return String(value);
 }
@@ -922,7 +923,7 @@ function validateStructuredValue(def: ArgDef | FlagDef, value: RunInputValue, la
 	const type = def.schema ? (def.type === "boolean" ? "boolean" : "string") : def.type;
 	let valid: boolean;
 	if (type === "url") {
-		valid = value instanceof URL;
+		valid = isUrl(value);
 	} else if (type === "json") {
 		// The dynamic payload permits URLs nested in occurrence arrays; JSON records stay typed.
 		const pending: Array<RunInputValue> = [value];
@@ -930,7 +931,7 @@ function validateStructuredValue(def: ArgDef | FlagDef, value: RunInputValue, la
 		valid = true;
 		while (pending.length > 0) {
 			const item = pending.pop();
-			if (item instanceof URL) {
+			if (isUrl(item)) {
 				valid = false;
 				break;
 			}
@@ -981,10 +982,7 @@ function coerceStructuredFlag(name: string, def: FlagDef, value: RunInputValue):
 	const label = `--${name}`;
 	if (def.flags) {
 		const given =
-			typeof value === "object" &&
-			value !== null &&
-			!isOccurrenceArray(value) &&
-			!(value instanceof URL)
+			typeof value === "object" && value !== null && !isOccurrenceArray(value) && !isUrl(value)
 				? value
 				: undefined;
 		const { flag, value: memberInput } = given ?? {};

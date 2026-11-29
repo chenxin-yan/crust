@@ -1,4 +1,5 @@
 import type { JsonObject } from "@crustjs/utils/json";
+import { isUrl } from "@crustjs/utils/url";
 
 import { standardJsonSchema } from "../parsing/schema.ts";
 import { isFlagNegatable } from "../parsing/spellings.ts";
@@ -241,7 +242,7 @@ type SerializableDefault = (ArgSnapshot | FlagSnapshot)["default"];
  * and are not frozen; callers must treat them as immutable.
  */
 function serializableDefault(value: DeclaredDefault): SerializableDefault {
-	if (value instanceof URL) {
+	if (isUrl(value)) {
 		return value.href;
 	}
 	if (Array.isArray(value)) {
@@ -418,7 +419,7 @@ export function snapshotCommand(node: CommandNode): CommandSnapshot {
  * read live and unfrozen arrays are copied, so later mutations change the projection.
  */
 function isMutableDefault(value: DeclaredDefault): boolean {
-	if (value instanceof URL) {
+	if (isUrl(value)) {
 		return true;
 	}
 	if (Array.isArray(value)) {
