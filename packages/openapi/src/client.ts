@@ -128,6 +128,13 @@ interface AuthState {
 	readonly retry: AuthAttempt["retry"];
 }
 
+/** A header value is a string, so an object `headers` marks an AuthAttempt. */
+function isAuthAttempt(
+	result: Readonly<Record<string, string>> | AuthAttempt | undefined,
+): result is AuthAttempt {
+	return typeof result?.headers === "object" && result.headers !== null;
+}
+
 /** A body `fetch()` can send again: never a stream, which the first request consumed. */
 const isReplayable = (body: RequestInit["body"]): boolean =>
 	body === null ||
@@ -215,14 +222,14 @@ export function apiClientContext(
 		const credentialHeaders = ["authorization", "cookie", "proxy-authorization"];
 		let authState: Promise<AuthState> | undefined;
 		function toAuthState(result: Awaited<ReturnType<ApiAuth>>) {
-			// A header value is a string, so an object `headers` marks an AuthAttempt.
-			const attempt =
-				typeof result?.headers === "object" && result.headers !== null
-					? (result as AuthAttempt)
-					: undefined;
+			const attempt: AuthAttempt | undefined = isAuthAttempt(result)
+				? result
+				: result === undefined
+					? undefined
+					: { headers: result };
 			let headers: Headers;
 			try {
-				headers = new Headers(attempt ? attempt.headers : (result as Record<string, string>));
+				headers = new Headers(attempt?.headers);
 			} catch {
 				// Node's error quotes the value, which is a credential.
 				throw new TypeError("The auth header value is not valid");
