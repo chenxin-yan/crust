@@ -3,7 +3,7 @@ import type { CommandSnapshot } from "@crustjs/core";
 import { isListed } from "@crustjs/core/tooling";
 
 /** A command {@link resolveCommand} found, and its canonical path below the root. */
-export interface ResolvedCommand {
+interface ResolvedCommand {
 	readonly command: CommandSnapshot;
 	readonly path: ReadonlyArray<string>;
 }

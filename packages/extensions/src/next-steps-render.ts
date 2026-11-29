@@ -195,7 +195,7 @@ function stepArgv(
 }
 
 /** {@link renderNextSteps}' result. */
-export interface RenderedNextSteps {
+interface RenderedNextSteps {
 	/** One note per skipped step. */
 	readonly notes: ReadonlyArray<string>;
 	/** The `Next steps:` block; empty when no step fits. */
