@@ -12,6 +12,7 @@ import { Crust, CrustError, defineCommand } from "@crustjs/core";
 import { json } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
 import { artifactPath } from "@crustjs/utils/artifacts";
+import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
@@ -192,7 +193,7 @@ describe("api --list and --spec", () => {
 
 	it("writes each shared $ref target once, so a deep diamond-shaped schema graph stays small", async () => {
 		const depth = 40;
-		const schemas: Record<string, unknown> = { S0: { type: "string" } };
+		const schemas: JsonObject = { S0: { type: "string" } };
 		for (let i = 1; i <= depth; i++) {
 			const previous = { $ref: `#/components/schemas/S${i - 1}` };
 			schemas[`S${i}`] = {

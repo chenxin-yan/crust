@@ -388,8 +388,7 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 	const dataFile = (file: string): DataFile => {
 		let data = dataFiles.get(file);
 		if (data === undefined) {
-			const spec =
-				file === BUILT_SPEC_FILE ? base.document() : (readBuiltFile(base.id, file) as OpenApiSpec);
+			const spec = file === BUILT_SPEC_FILE ? base.document() : readBuiltFile(base.id, file);
 			const mismatch = (operationId: string) =>
 				new Error(
 					`api: the OpenAPI data "${file}" has no operation "${operationId}": its "${base.id}" directory comes from another build. Ship the one \`crust build\` wrote with this CLI.`,

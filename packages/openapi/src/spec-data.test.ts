@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 import { didYouMean, help } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
+import type { JsonValue } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
@@ -33,7 +34,7 @@ vi.mock("@crustjs/utils/artifacts", async (importOriginal) => {
 	};
 });
 
-const ok = (schema?: unknown) => ({
+const ok = (schema?: JsonValue) => ({
 	"200": {
 		description: "OK",
 		content: { "application/json": schema === undefined ? {} : { schema } },

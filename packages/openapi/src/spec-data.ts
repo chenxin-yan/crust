@@ -3,6 +3,8 @@
 // of the spec each top-level group needs, which its command reads when first used.
 import { defineCommand } from "@crustjs/core";
 import type { CommandConfig, CommandSnapshot } from "@crustjs/core";
+import { isJsonObject } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
 import type { OpenApiSpec } from "./api-command.ts";
 import {
@@ -22,9 +24,9 @@ import type { CommandPlan } from "./lint.ts";
 import { kebab } from "./names.ts";
 import type { Operation } from "./operations.ts";
 import { commandExtras } from "./overrides.ts";
-import { record } from "./schema.ts";
+import { list, record } from "./schema.ts";
 import { BUILT_SPEC_FILE } from "./spec-source.ts";
-import { METHODS, isLocalRef, pointerKeys } from "./spec-traversal.ts";
+import { METHODS, childValue, isLocalRef, pointerKeys, specPaths } from "./spec-traversal.ts";
 
 export const INDEX_FILE = "index.json";
 // The layout this version writes and reads; a built CLI rejects an index of another.
@@ -157,12 +159,12 @@ function groupFiles(groups: ReadonlyArray<string>): Map<string, string> {
 function sliceSpec(
 	spec: OpenApiSpec,
 	operations: ReadonlyArray<Pick<Operation, "method" | "path">>,
-	roots: ReadonlyArray<unknown> = [],
+	roots: ReadonlyArray<JsonValue> = [],
 ): OpenApiSpec {
 	const methods = new Set<string>(METHODS);
 	const kept = Map.groupBy(operations, ({ path }) => path);
-	const paths: Record<string, unknown> = {};
-	for (const [path, item] of Object.entries(spec.paths ?? {})) {
+	const paths: JsonObject = {};
+	for (const [path, item] of Object.entries(specPaths(spec))) {
 		const own = kept.get(path);
 		if (own === undefined || typeof item !== "object" || item === null) {
 			continue;
@@ -172,7 +174,7 @@ function sliceSpec(
 			paths,
 			path,
 			Object.fromEntries(
-				Object.entries(item).flatMap(([key, value]) =>
+				Object.entries(item).flatMap(([key, value]): Array<[string, JsonValue]> =>
 					!methods.has(key) || own.some(({ method }) => method === key)
 						? [[key, value]]
 						: // A method left out must still hide its `$ref` target's, as it does in the spec: a
@@ -184,24 +186,26 @@ function sliceSpec(
 			),
 		);
 	}
-	const slice: Record<string, unknown> = {};
+	const slice: JsonObject = {};
 	for (const key of ["openapi", "swagger", "security"]) {
-		if (Object.hasOwn(spec, key)) {
-			slice[key] = spec[key];
+		// A JSON object holds no `undefined`: the key is there exactly when its value is defined.
+		const value = spec[key];
+		if (value !== undefined) {
+			slice[key] = value;
 		}
 	}
 	slice.paths = paths;
 
 	const refs = new Set<string>();
 	const walked = new WeakSet<object>();
-	const pending: Array<unknown> = [paths, ...roots];
+	const pending: Array<JsonValue | undefined> = [paths, ...roots];
 	while (pending.length > 0) {
 		const value = pending.pop();
 		if (typeof value !== "object" || value === null || walked.has(value)) {
 			continue;
 		}
 		walked.add(value);
-		const ref: unknown = (value as { $ref?: unknown }).$ref;
+		const ref = isJsonObject(value) ? value.$ref : undefined;
 		if (isLocalRef(ref) && !refs.has(ref)) {
 			refs.add(ref);
 			const keys = pointerKeys(ref);
@@ -227,17 +231,17 @@ function sliceSpec(
  */
 function copyTarget(
 	spec: OpenApiSpec,
-	slice: Record<string, unknown>,
+	slice: JsonObject,
 	keys: ReadonlyArray<string>,
-) {
-	let source: unknown = spec;
-	let target: Record<string, unknown> = slice;
+): JsonValue | undefined {
+	let source: JsonValue = spec;
+	let target: JsonObject | ReadonlyArray<JsonValue> = slice;
 	for (const [position, key] of keys.entries()) {
-		if (typeof source !== "object" || source === null || !Object.hasOwn(source, key)) {
+		const next = childValue(source, key);
+		if (next === undefined) {
 			return undefined;
 		}
-		const next: unknown = (source as Record<string, unknown>)[key];
-		const held = Object.hasOwn(target, key) ? target[key] : undefined;
+		const held = childValue(target, key);
 		// The spec's own value is there, with everything below it.
 		if (held === next) {
 			return undefined;
@@ -249,11 +253,17 @@ function copyTarget(
 		if (typeof next !== "object" || next === null) {
 			return undefined;
 		}
-		if (held === undefined) {
-			put(target, key, Array.isArray(next) ? [] : {});
+		let child = held;
+		if (child === undefined) {
+			child = Array.isArray(next) ? [] : {};
+			put(target, key, child);
+		}
+		// A value the slice holds that is no object or array has nothing below it to copy into.
+		if (typeof child !== "object" || child === null) {
+			return undefined;
 		}
 		source = next;
-		target = target[key] as Record<string, unknown>;
+		target = child;
 	}
 	return undefined;
 }
@@ -268,8 +278,8 @@ function put(target: object, key: string, value: unknown): void {
 	});
 }
 
-const isText = (field: unknown) => typeof field === "string";
-const isMeta = (field: unknown) => {
+const isText = (field: JsonValue | undefined) => typeof field === "string";
+const isMeta = (field: JsonValue | undefined) => {
 	const meta = record(field);
 	return (
 		meta !== undefined &&
@@ -279,12 +289,10 @@ const isMeta = (field: unknown) => {
 };
 
 /** Whether `value`, read from a built CLI's `index.json`, is an index of this version's layout. */
-export function isSpecIndex(value: unknown): value is SpecIndex {
-	const index = record(value);
+export function isSpecIndex(index: JsonObject): index is JsonObject & SpecIndex {
 	return (
-		index?.version === INDEX_VERSION &&
-		Array.isArray(index.commands) &&
-		index.commands.every((entry) => {
+		index.version === INDEX_VERSION &&
+		list(index.commands)?.every((entry) => {
 			const command = record(entry);
 			return (
 				command !== undefined &&
@@ -293,19 +301,17 @@ export function isSpecIndex(value: unknown): value is SpecIndex {
 				isText(command.operationId) &&
 				isText(command.file)
 			);
-		}) &&
-		Array.isArray(index.groups) &&
-		index.groups.every((entry) => {
+		}) === true &&
+		list(index.groups)?.every((entry) => {
 			const group = record(entry);
 			return (
 				group !== undefined &&
 				isText(group.name) &&
 				isMeta(group.meta) &&
-				Array.isArray(group.operationIds) &&
-				group.operationIds.every(isText) &&
+				list(group.operationIds)?.every(isText) === true &&
 				(group.file === undefined || isText(group.file))
 			);
-		})
+		}) === true
 	);
 }
 
@@ -316,8 +322,8 @@ export function isSpecIndex(value: unknown): value is SpecIndex {
  */
 export function onlyOperations(spec: OpenApiSpec, operationIds: ReadonlySet<string>): OpenApiSpec {
 	const methods = new Set<string>(METHODS);
-	const paths: Record<string, unknown> = {};
-	for (const [path, item] of Object.entries(spec.paths ?? {})) {
+	const paths: JsonObject = {};
+	for (const [path, item] of Object.entries(specPaths(spec))) {
 		const entries = record(item);
 		put(
 			paths,
@@ -325,13 +331,17 @@ export function onlyOperations(spec: OpenApiSpec, operationIds: ReadonlySet<stri
 			entries === undefined
 				? item
 				: Object.fromEntries(
-						Object.entries(entries).map(([key, value]) => {
+						Object.entries(entries).map(([key, value]): [string, JsonValue] => {
 							const operation = methods.has(key) ? record(value) : undefined;
-							const { operationId } = operation ?? {};
-							if (typeof operationId !== "string" || operationIds.has(operationId)) {
+							const operationId = operation?.operationId;
+							if (
+								operation === undefined ||
+								typeof operationId !== "string" ||
+								operationIds.has(operationId)
+							) {
 								return [key, value];
 							}
-							const { operationId: _operationId, ...rest } = operation!;
+							const { operationId: _operationId, ...rest } = operation;
 							return [key, rest];
 						}),
 					),
