@@ -227,7 +227,7 @@ type ConfigFile = {
 	readonly may: (key: string) => boolean;
 	readonly path: string;
 	readonly values: FileValues;
-	readonly error?: unknown;
+	readonly error?: Error;
 };
 
 /**
@@ -278,7 +278,6 @@ async function fromFiles(key: string, def: ConfigSetting, files: ReadonlyArray<C
 		}
 		// Only a setting this file may hold fails on it.
 		if (error !== undefined) {
-			// oxlint-disable-next-line typescript/only-throw-error -- rethrows the value a config file's read failed with.
 			throw error;
 		}
 		if (!Object.hasOwn(values, key)) {
@@ -506,7 +505,15 @@ export function defineConfig<
 				}
 				read.push({ may, path, values });
 			} catch (error) {
-				read.push({ may, path, values: {}, error });
+				read.push({
+					may,
+					path,
+					values: {},
+					error:
+						error instanceof Error
+							? error
+							: new CrustError("PARSE", `Cannot read config file: ${path}`).withCause(error),
+				});
 			}
 		};
 		const found = hasProject ? nearest(projectName) : undefined;
