@@ -153,15 +153,19 @@ export type FieldDef =
 /** Record mapping field names to their definitions. */
 export type FieldsDef = Record<string, FieldDef>;
 
-type JsonCompatibleFields<F extends FieldsDef> = {
-	[K in keyof F]: F[K] extends { schema: infer S extends StandardSchema }
-		? Exclude<InferOutput<S>, undefined> extends JsonCompatible<Exclude<InferOutput<S>, undefined>>
-			? F[K]
-			: F[K] & {
-					readonly FIX_JSON_OUTPUT: "store schema output must be JSON data: objects, arrays, strings, finite numbers, booleans, or null (not Date, Map, Set, bigint, functions, or undefined outside optional properties)";
-				}
-		: F[K];
-};
+/**
+ * A field whose schema outputs JSON data. Distributes, so a widened {@link FieldDef} union is
+ * checked member by member: its schema member, whose output is `unknown`, is refused.
+ */
+type JsonCompatibleField<D> = D extends { schema: infer S extends StandardSchema }
+	? Exclude<InferOutput<S>, undefined> extends JsonCompatible<Exclude<InferOutput<S>, undefined>>
+		? D
+		: D & {
+				readonly FIX_JSON_OUTPUT: "store schema output must be JSON data: objects, arrays, strings, finite numbers, booleans, or null (not Date, Map, Set, bigint, functions, or undefined outside optional properties)";
+			}
+	: D;
+
+type JsonCompatibleFields<F extends FieldsDef> = { [K in keyof F]: JsonCompatibleField<F[K]> };
 
 /** The store's in-memory JSON document keyed by field name. */
 export type StoreDocument = Record<string, JsonValue | undefined>;

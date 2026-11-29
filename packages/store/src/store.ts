@@ -53,7 +53,7 @@ function makeSchemaValidator(schema: StandardSchema<unknown, unknown>): FieldVal
 			);
 			throw new Error(messages.join("; "));
 		}
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `FieldsDef` erases a schema's output type to `unknown`; createStore's `fields` constraint admits only schemas whose output type is JSON data.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `FieldsDef` erases a schema's output type to `unknown`; createStore's `fields` constraint statically admits only schemas whose output type, apart from `undefined` for an absent value, is JSON data. Nothing checks the output at run time.
 		return { value: result.value as JsonValue | undefined };
 	};
 }
@@ -268,7 +268,12 @@ function enqueue<T>(
 export function createStore<const F extends FieldsDef>(
 	options: CreateStoreOptions<F>,
 ): Store<InferStoreConfig<F>> {
-	const { dirPath, name, fields, pruneUnknown, access, strict, lockTimeout, format } = options;
+	const { dirPath, name, pruneUnknown, access, strict, lockTimeout, format } = options;
+	// A copy of each definition, so the validators below stay with the definitions they were made
+	// for: changing the caller's `fields` afterwards does not reconfigure the store.
+	const fields: FieldsDef = Object.fromEntries(
+		Object.entries(options.fields).map(([key, def]) => [key, { ...def }]),
+	);
 	type Config = InferStoreConfig<F>;
 	const validators = new Map<string, FieldValidator>();
 
@@ -289,7 +294,7 @@ export function createStore<const F extends FieldsDef>(
 			throw new CrustStoreError("DEFINITION", `field "${key}" has a default outside its choices`);
 		}
 		if (def.validate !== undefined) {
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot relate a core field's `type` and `array` to its validator's parameter; runFieldValidators calls the validator only with a defined value that matchesDeclaredType accepted for this field.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot relate a core field's `type` and `array` to its validator's parameter; the store keeps its own copy of each definition, and runFieldValidators calls the validator only with a defined value that matchesDeclaredType accepted for that definition.
 			validators.set(key, def.validate as FieldValidator);
 		}
 	}
@@ -356,11 +361,12 @@ export function createStore<const F extends FieldsDef>(
 	/**
 	 * Checks `mutableState` against every field definition, applying the transforms the operation
 	 * keeps, and returns it as the typed config. Throws `VALIDATION` with every issue found.
+	 * Wrapped, so a field named `then` holding a function does not make the promise await it.
 	 */
 	async function runFieldValidators(
 		mutableState: StoreDocument,
 		operation: ValidationErrorDetails["operation"],
-	): Promise<Config> {
+	): Promise<{ readonly config: Config }> {
 		const issues: Array<StoreValidatorIssue> = [];
 
 		for (const [key, def] of Object.entries(fields)) {
@@ -462,8 +468,8 @@ export function createStore<const F extends FieldsDef>(
 				issues,
 			});
 		}
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- InferStoreConfig<F> is computed from the field definitions' types, which TypeScript cannot relate to the checks above over the erased definitions: every field's value matched its declared type and choices, or is its schema's output.
-		return mutableState as Config;
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The declared fields were normalized and checked using their definitions; optional fields may be absent, and schema fields use the schema's successful output. TypeScript cannot infer that mapped config from the runtime loop.
+		return { config: mutableState as Config };
 	}
 
 	async function readPersisted(): Promise<StoreDocument | undefined> {
@@ -515,7 +521,7 @@ export function createStore<const F extends FieldsDef>(
 			await checkDirectory(filePath, "read");
 			await refuseSymlink(filePath, "read");
 		}
-		return runFieldValidators(toDocument(await readPersisted()), "read");
+		return (await runFieldValidators(toDocument(await readPersisted()), "read")).config;
 	}
 
 	async function persist(
@@ -523,9 +529,9 @@ export function createStore<const F extends FieldsDef>(
 		operation: Exclude<ValidationErrorDetails["operation"], "read">,
 		persisted: StoreDocument | undefined,
 	): Promise<Config> {
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot see through the generic `F` that createStore's `fields` constraint types every field's value as JSON data; jsonInstabilityIssues refuses any value that is not before anything is written.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The generic mapped config does not expose a JSON index signature; mutation validation checks the normalized candidate's set values for JSON round-trip stability before serialization.
 		const normalized = normalizeStateTypes(config as StoreDocument);
-		const validated = await runFieldValidators(normalized, operation);
+		const { config: validated } = await runFieldValidators(normalized, operation);
 		const output = inFileOrder(
 			pruneUnknown === true ? normalized : withUnknownKeys(normalized, persisted, fields),
 			persisted,
@@ -572,7 +578,7 @@ export function createStore<const F extends FieldsDef>(
 	): Promise<Config> {
 		return mutate(async () => {
 			const persisted = await readPersisted();
-			const current = await runFieldValidators(toDocument(persisted), "read");
+			const { config: current } = await runFieldValidators(toDocument(persisted), "read");
 			return persist(updater(current), "update", persisted);
 		}, signal);
 	}

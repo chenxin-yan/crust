@@ -115,6 +115,16 @@ type Expect<T extends true> = T;
 		};
 		void invalidOptions;
 
+		// A widened FieldsDef is checked member by member: its schema member outputs `unknown`.
+		const widened: FieldsDef = { theme: { type: "string" } };
+		const widenedOptions: CreateStoreOptions<FieldsDef> = {
+			dirPath: "/tmp",
+			name: "widened",
+			// @ts-expect-error -- a widened field may be a schema whose output is not JSON data
+			fields: widened,
+		};
+		void widenedOptions;
+
 		// The rejection names the problem instead of collapsing to `never`.
 		type _Brand = Expect<
 			Equal<

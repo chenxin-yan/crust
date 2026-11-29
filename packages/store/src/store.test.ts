@@ -89,6 +89,18 @@ describe("createStore", () => {
 			expect(mode & 0o777).toBe(0o600);
 		},
 	);
+
+	it("keeps the field definitions it was created with", async () => {
+		const seen: Array<string> = [];
+		const fields = {
+			name: { type: "string", validate: (value: string) => void seen.push(value) },
+		} as const;
+		const store = createStore({ dirPath: tempDir, name: "config", fields });
+		// Replacing the caller's definition afterwards does not reconfigure the store.
+		Object.assign(fields, { name: { type: "number" } });
+		expect(await store.write({ name: "a" })).toEqual({ name: "a" });
+		expect(seen).toEqual(["a"]);
+	});
 });
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -675,6 +687,25 @@ describe("store.update", () => {
 		// Patch can repair state without exposing it as a typed callback input.
 		expect(await store.patch({ count: 1 })).toEqual(await store.read());
 	});
+
+	it("calls the updater with a config whose field is named then, not awaiting it", async () => {
+		// A schema whose output is a function, as JavaScript may pass.
+		const fields: FieldsDef = {
+			// oxlint-disable-next-line unicorn/no-thenable -- a field named `then` is the case under test.
+			then: {
+				schema: {
+					"~standard": { version: 1, vendor: "test", validate: () => ({ value: () => {} }) },
+				},
+			},
+		};
+		// @ts-expect-error -- a widened FieldsDef may hold a schema whose output is not JSON data
+		const store = createStore<FieldsDef>({ dirPath: tempDir, name: "config", fields });
+		await expect(
+			store.update(() => {
+				throw new Error("the updater ran");
+			}),
+		).rejects.toThrow("the updater ran");
+	}, 10_000);
 });
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -863,6 +894,7 @@ describe("schema transform persistence", () => {
 				createStore({
 					dirPath: tempDir,
 					name: "config",
+					// @ts-expect-error -- a widened FieldsDef may hold a schema whose output is not JSON data
 					fields: malformedFields,
 				}),
 			).toThrow(expect.objectContaining({ name: "CrustStoreError", code: "DEFINITION" }));
@@ -1097,7 +1129,10 @@ describe("Object.prototype key names", () => {
 			for (const pruneUnknown of [true, false]) {
 				it(`materializes missing optional ${kind} field "${name}" as own undefined (pruneUnknown: ${pruneUnknown})`, async () => {
 					const filePath = join(tempDir, "config.json");
-					const fields: FieldsDef = { [name]: def, token: { type: "string" } };
+					const fields: Record<string, typeof def | { readonly type: "string" }> = {
+						[name]: def,
+						token: { type: "string" },
+					};
 					const store = createStore({ dirPath: tempDir, name: "config", pruneUnknown, fields });
 					const expectMissing = (document: Awaited<ReturnType<typeof store.read>>) => {
 						expect(Object.getPrototypeOf(document)).toBe(Object.prototype);
