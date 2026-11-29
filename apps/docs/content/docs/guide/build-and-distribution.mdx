@@ -140,7 +140,7 @@ A binary installed from the root npm package runs through the launcher, `root/bi
 | Users want a binary                                     | [Release downloads](#release-downloads) or [Homebrew, Scoop, and other installers](#homebrew-scoop-and-other-installers): no launcher, no Node.js.                            |
 | Your CLI needs Bun's runtime and users may not have Bun | Binaries through the root npm package. Users need only Node.js `>=24` and accept the launcher's startup cost.                                                                 |
 
-A CLI that projects install as a dependency is best shipped as a runtime package: the paths it records, such as a project's [skill link](/docs/modules/skills#link-lifecycle-and-ownership), then name `node_modules/my-cli` on every machine, where a binary's name its platform package.
+A CLI that projects install as a dependency is best shipped as a runtime package: a path it records, such as a project's [skill link](/docs/modules/skills#link-lifecycle-and-ownership), names the package itself, where a binary's names its platform package. Whether such a link can be committed still depends on the package manager's layout.
 
 Users always install the root package. A platform package holds the binary its launcher starts:
 
