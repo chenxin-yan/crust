@@ -102,7 +102,7 @@ function outputStream(
 		write: { value: write },
 		isTTY: { get: () => sink.isTTY === true },
 		columns: { get: () => sink.columns },
-	}) as unknown as OutputStream;
+	}) as OutputStream;
 }
 
 type InputSource = NonNullable<NonNullable<ExecuteOptions["io"]>["stdin"]>;
@@ -158,7 +158,9 @@ function inputStream(input: InputSource | undefined, signal: AbortSignal): Invoc
 	}
 	// A Node.js readable is read as it is, so the "in use" check sees its other consumers.
 	const stream = () =>
-		input && !(input instanceof process.getBuiltinModule("node:stream").Readable)
+		input &&
+		// oxlint-disable-next-line @nkzw/no-instanceof -- `node:stream` has no brand check for `Readable`: `isReadable` reports a stream's state, and a duck-typed test would also accept the async iterables read through `pull`.
+		!(input instanceof process.getBuiltinModule("node:stream").Readable)
 			? pull(input)
 			: readInput(input ?? process.stdin, signal);
 	return {
@@ -1162,9 +1164,9 @@ async function dispatch(
 	};
 
 	/** Deliver each yielded event live and return the generator's `return` value. */
+	// oxlint-disable-next-line quality/no-unknown-returns -- it returns the action's result, which is erased here: only the command's `.output()` schema, applied after, gives it a type.
 	const drain = async (generator: AsyncGenerator, events: Array<unknown>): Promise<unknown> => {
 		let done = false;
-	// oxlint-disable-next-line quality/no-unknown-returns -- it returns the action's result, which is erased here: only the command's `.output()` schema, applied after, gives it a type.
 		try {
 			output.renderer?.stream?.();
 			for (;;) {
