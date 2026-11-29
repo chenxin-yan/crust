@@ -151,11 +151,15 @@ async function generate(): Promise<{ version: string; source: string }> {
 		for (const id of baseIds.symmetricDifference(probeIds)) {
 			fail(id, baseIds.has(id) ? "it disappears" : "it appears");
 		}
-		if ([...baseIds].join() !== [...probeIds].join()) {
-			fail("*", "the agent order changes");
-		}
-		for (const [index, agent] of probe.agents.entries()) {
-			const base = baseline.agents[index]!;
+		// Each probe agent with the baseline agent at its index, which must be the same agent.
+		const pairs = probe.agents.map((agent, index) => {
+			const base = baseline.agents[index];
+			if (base?.id !== agent.id) {
+				fail("*", "the agent order changes");
+			}
+			return { agent, base };
+		});
+		for (const { agent, base } of pairs) {
 			if (agent.name !== base.name) {
 				fail(agent.id, "its name changes");
 			}
