@@ -239,6 +239,7 @@ async function convert(
 	env: Readonly<Record<string, string | undefined>>,
 	variable: string,
 	label: string,
+	// oxlint-disable-next-line quality/no-unknown-returns -- a setting's value is what its `parse` returns, which `ConfigSetting`, as core's `FlagDef`, types `unknown`.
 ): Promise<unknown> {
 	// The flag is never read from argv: its spellings could only collide with its name `value`.
 	const { default: _default, required: _required, aliases: _aliases, ...flag } = def;
@@ -838,7 +839,7 @@ export function defineConfig<
 			);
 		},
 	};
-	// SAFETY: each member matches `Config`'s; the types of keys and values are erased here.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the result type is computed from the settings' literal types, which TypeScript cannot relate to this object over the erased settings; each member matches `Config`'s.
 	return Object.freeze(config) as never;
 }
 
