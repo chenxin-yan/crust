@@ -553,7 +553,7 @@ function quoteFlags(names: ReadonlyArray<string>): string {
  */
 function validateRequires(
 	flagsDef: FlagsDef,
-	flags: Readonly<Record<string, unknown>>,
+	flags: Readonly<RawParsedFlags<FlagsDef>>,
 	sources: Readonly<Record<string, ValueSource>>,
 ): void {
 	const given = (name: string) => {
