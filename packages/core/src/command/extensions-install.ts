@@ -122,7 +122,7 @@ export function sectionContextsFor(
 	return isRoot ? node.contexts.map(({ instance }) => instance) : node.providedContexts;
 }
 
-/** An Extension-provided Context and its Extension's `extensionPositions` entry. */
+/** An Extension-provided Context and its Extension's registration position. */
 export interface ExtensionProvider {
 	readonly instance: AnyContextInstance;
 	readonly position: number;

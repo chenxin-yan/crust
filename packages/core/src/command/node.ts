@@ -19,6 +19,15 @@ export const commandDefinitionInternal: unique symbol = Symbol.for("crust.comman
 // oxlint-disable-next-line quality/no-unknown-returns -- the node stores every command's action erased, and its result has no static type until the command's `.output()` schema, if any, checks it.
 export type CommandAction = (ctx: CrustCommandContext) => unknown;
 
+/**
+ * An Extension registered with `.extend()`, and how many root `contexts` existed at its last
+ * registration: its providers replace those and yield to later ones.
+ */
+export interface ExtensionRegistration {
+	readonly extension: ExtensionData;
+	readonly position: number;
+}
+
 export interface CommandContext {
 	instance: AnyContextInstance;
 	/** The Extension whose `.provide()` supplied it; a command's `.use()` of that Extension declares it. */
@@ -82,13 +91,8 @@ export interface CommandNode {
 	inheritedDemands: ReadonlyArray<AnyContextFactory>;
 	/** Ids of Extensions this command uses for their Contexts; preparation checks the app extends each. */
 	usedExtensions: ReadonlyArray<string>;
-	/** Extensions registered via `.extend()` (root builder only) */
-	extensions: Array<ExtensionData>;
-	/**
-	 * Root builder only, set with `extensions`: how many root `contexts` existed at
-	 * each Extension's last registration. Its providers replace those and yield to later ones.
-	 */
-	extensionPositions?: ReadonlyMap<string, number>;
+	/** Extensions registered via `.extend()`, in registration order (root builder only) */
+	extensions: Array<ExtensionRegistration>;
 	/** The Command Action */
 	run?: CommandAction | undefined;
 	/** Schema from `.output()` that validates and transforms the action result, or only declares its type */

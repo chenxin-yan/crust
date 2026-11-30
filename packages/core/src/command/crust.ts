@@ -93,7 +93,7 @@ import {
 	installContextFlags,
 	registerFlag,
 } from "./node.ts";
-import type { AddedChild, CommandAction, CommandNode } from "./node.ts";
+import type { AddedChild, CommandAction, CommandNode, ExtensionRegistration } from "./node.ts";
 import { CORE_COMMAND_KEYS, extraEntries, snapshotCommand } from "./snapshot.ts";
 import type { CommandGroup, CommandSnapshot } from "./snapshot.ts";
 import type {
@@ -849,8 +849,13 @@ function createCommandDefinition(name: string, args: CommandArgs): CommandDefini
 	return named(name, meta);
 }
 
-function dedupeExtensions(extensions: ReadonlyArray<ExtensionData>): Array<ExtensionData> {
-	return extensions.filter((e, i) => extensions.findLastIndex((x) => x.id === e.id) === i);
+/** Each Extension id's last registration, in its last position. */
+function dedupeExtensions(
+	registrations: ReadonlyArray<ExtensionRegistration>,
+): Array<ExtensionRegistration> {
+	return registrations.filter(
+		(r, i) => registrations.findLastIndex((x) => x.extension.id === r.extension.id) === i,
+	);
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -1897,7 +1902,7 @@ export class Crust<
 		validateContextAvailability(
 			[
 				// Applied only at preparation, but already available to this node.
-				...this.node.extensions.flatMap((extension) => extension.provide),
+				...this.node.extensions.flatMap(({ extension }) => extension.provide),
 				...this.node.contexts.map(({ instance }) => instance),
 				...instances,
 			],
@@ -2083,22 +2088,17 @@ export class Crust<
 	): AfterExtend<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Es, Meta, Caps>;
 
 	extend(...inputs: ReadonlyArray<AnyExtension<DefinedRootMetaKeys<Meta>>>): AnyBuilder {
-		const extensions = inputs.map(definingOf);
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `AnyExtension` leaves out the hook fields, whose parameter types depend on each Extension's dependencies, so no type covers every record with them; every handle's defining record is an `ExtensionData`.
-		const activeExtensions = dedupeExtensions([
-			...this.node.extensions,
-			...extensions,
-		] as Array<ExtensionData>);
 		// Root `.provide()` only appends, so the Context count marks this call's position.
-		const extensionPositions = new Map(this.node.extensionPositions);
-		for (const extension of extensions) {
-			extensionPositions.set(extension.id, this.node.contexts.length);
-		}
+		const position = this.node.contexts.length;
+		const registrations = inputs.map((input) => ({
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `AnyExtensionData` omits dependency-specific hooks and handlers; `createExtension` seals a full `ExtensionData`, and `.extend()` has checked the handle's attachment requirements before storing it.
+			extension: definingOf(input) as ExtensionData,
+			position,
+		}));
 		// Only recorded: preparation applies the final list (see buildExtensionTree), so a
 		// later same-id registration can still replace a conflicting earlier one.
 		return this.clone({
-			extensions: activeExtensions,
-			extensionPositions,
+			extensions: dedupeExtensions([...this.node.extensions, ...registrations]),
 		});
 	}
 

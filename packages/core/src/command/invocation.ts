@@ -67,7 +67,13 @@ import {
 	registerFlag,
 	sameFlags,
 } from "./node.ts";
-import type { AddedChild, ChildEntry, CommandNode, FlagShapes } from "./node.ts";
+import type {
+	AddedChild,
+	ChildEntry,
+	CommandNode,
+	ExtensionRegistration,
+	FlagShapes,
+} from "./node.ts";
 import { commandNotFound, missingCommand, resolveCommand, snapshotPaths } from "./router.ts";
 import type { CommandRoute } from "./router.ts";
 import {
@@ -538,12 +544,12 @@ const preparedInvocations = new WeakMap<CommandNode, PreparedInvocation>();
 
 /**
  * Root children materialized against Extension providers, by the builder's final
- * Extension list (`extensionPositions` changes with it), then `.add()` cell. Apps
+ * Extension registrations (each with its position), then `.add()` cell. Apps
  * derived from one builder that keep the list, such as `app.flags(...)` after
  * `.extend()`, run each recipe once.
  */
 const providedChildren = new WeakMap<
-	ReadonlyArray<ExtensionData>,
+	ReadonlyArray<ExtensionRegistration>,
 	WeakMap<AddedChild, CommandNode>
 >();
 
@@ -628,7 +634,7 @@ export function buildExtensionTree(
 	node: CommandNode,
 	materializeCommandDefinition: MaterializeCommandDefinition,
 ): PreparedInvocation {
-	const extensions = Object.freeze([...node.extensions]);
+	const extensions = Object.freeze(node.extensions.map(({ extension }) => extension));
 	// By name, not `.extend()` order, so help lists Extension flags the same for every order.
 	const extensionFlags = extensions.flatMap((extension) =>
 		Object.entries(extension.flags).map(([name, { recursive = true, ...def }]) => ({
@@ -684,11 +690,9 @@ export function buildExtensionTree(
 		}
 		noAction = { by: extension.id, run: extension.hooks.noAction };
 	}
-	const providers: Array<ExtensionProvider> = extensions.flatMap((extension) => {
-		// oxlint-disable-next-line typescript/no-non-null-assertion -- `.extend()` sets `extensionPositions` with `extensions`, a position for every Extension it lists, and only the root, which this is, has either.
-		const position = node.extensionPositions!.get(extension.id)!;
-		return extension.provide.map((instance) => ({ instance, position, extension: extension.id }));
-	});
+	const providers: Array<ExtensionProvider> = node.extensions.flatMap(({ extension, position }) =>
+		extension.provide.map((instance) => ({ instance, position, extension: extension.id })),
+	);
 	const hookContexts = extensions.flatMap((extension) => extension.use);
 	// The definitions of one `.add()` call share its parent.
 	const installed = new Map<CommandNode, CommandNode>();
