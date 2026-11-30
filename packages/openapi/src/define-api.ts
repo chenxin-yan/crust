@@ -680,14 +680,8 @@ function apiExtension(
 					[root, ...target],
 					isStringArray(argv) ? argv : [],
 				);
-				// The target's snapshot: walking the root's builds only the commands on its path.
-				const candidates = generatedAt(
-					parsed.path,
-					() =>
-						// oxlint-disable-next-line typescript/no-non-null-assertion -- `parseCommandArgv` routed `parsed.path` through this root, so each name is a subcommand of the node before it, but it returns only the path.
-						parsed.path.slice(1).reduce((node, name) => node.subCommands[name]!, ctx.rootCommand),
-					ctx.commandPathOf,
-				);
+				// Read only when the commands are looked up by snapshot, so nothing is projected before then.
+				const candidates = generatedAt(parsed.path, () => parsed.command, ctx.commandPathOf);
 				const [found] = candidates;
 				if (found === undefined) {
 					throw new CrustError(
