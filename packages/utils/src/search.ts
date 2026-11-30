@@ -9,11 +9,11 @@ export interface SearchItem {
 }
 
 /**
- * Indexes of up to `limit` items that match the words of `query`, best first,
- * ties in item order. Items that match no word are left out; a `limit` below
- * 1, or `NaN`, returns none.
+ * Up to `limit` of the indexed entries whose items match the words of `query`,
+ * best first, ties in entry order. Entries that match no word are left out; a
+ * `limit` below 1, or `NaN`, returns none.
  */
-export type SearchIndex = (query: string, limit: number) => ReadonlyArray<number>;
+export type SearchIndex<T> = (query: string, limit: number) => ReadonlyArray<T>;
 
 // Name words outrank description words, which outrank detail words.
 const NAME_WEIGHT = 8;
@@ -72,8 +72,16 @@ function fieldMatch(field: Field, word: string, wordStem: string): number {
 	return 0;
 }
 
+/** One indexed entry: its position breaks ties, its weighted fields score it. */
+interface IndexedEntry<T> {
+	readonly entry: T;
+	readonly at: number;
+	readonly fields: ReadonlyArray<readonly [weight: number, field: Field]>;
+}
+
 /**
- * Build a word search over `items`. Words match without case and split at
+ * Build a word search over `entries`, each searched by the item `itemOf` returns for it;
+ * a search returns the entries themselves. Words match without case and split at
  * camelCase: as written first, then in their singular form, then by prefix.
  *
  * A query word counts by BM25's inverse document frequency, so a word most
@@ -85,7 +93,10 @@ function fieldMatch(field: Field, word: string, wordStem: string): number {
  * shortcut: a linear scan with fixed field weights and plural-only stemming;
  * move to an inverted index if query time on large item lists falls short.
  */
-export function createSearchIndex(items: ReadonlyArray<SearchItem>): SearchIndex {
+export function createSearchIndex<T>(
+	entries: ReadonlyArray<T>,
+	itemOf: (entry: T) => SearchItem,
+): SearchIndex<T> {
 	// Generated items repeat their texts (shared flags, templated descriptions), so split each text once.
 	const split = new Map<string, ReadonlyArray<string>>();
 	const fieldOf = (texts: ReadonlyArray<string | undefined>): Field => {
@@ -106,21 +117,26 @@ export function createSearchIndex(items: ReadonlyArray<SearchItem>): SearchIndex
 		}
 		return { exact, stems };
 	};
-	const fieldLists = items.map(
-		(item) =>
-			[
-				[NAME_WEIGHT, fieldOf(item.names)],
-				[DESCRIPTION_WEIGHT, fieldOf(item.descriptions)],
-				[DETAIL_WEIGHT, fieldOf(item.details)],
-			] as const,
-	);
-	// Per weight class; an empty field never matches, so 1 stands in for an average of 0.
+	const fieldLists = entries.map((entry) => {
+		const item = itemOf(entry);
+		const fields = [
+			[NAME_WEIGHT, fieldOf(item.names)],
+			[DESCRIPTION_WEIGHT, fieldOf(item.descriptions)],
+			[DETAIL_WEIGHT, fieldOf(item.details)],
+		] as const;
+		return [entry, fields] as const;
+	});
+	// Per weight class, over the entries indexed (an `itemOf` may change `entries`); an empty
+	// field never matches, so 1 stands in for an average of 0.
 	const averageSizeOf = (kind: 0 | 1 | 2) =>
-		fieldLists.reduce((sum, fields) => sum + fields[kind][1].exact.size, 0) / items.length || 1;
+		fieldLists.reduce((sum, [, fields]) => sum + fields[kind][1].exact.size, 0) /
+			fieldLists.length || 1;
 	const averageSize = [averageSizeOf(0), averageSizeOf(1), averageSizeOf(2)] as const;
 	// Each field's weight, lowered for a field with more words than average and raised for one with fewer.
-	const indexed = fieldLists.map((fields) =>
-		([0, 1, 2] as const).map((kind) => {
+	const indexed = fieldLists.map(([entry, fields], at): IndexedEntry<T> => ({
+		entry,
+		at,
+		fields: ([0, 1, 2] as const).map((kind) => {
 			const [weight, field] = fields[kind];
 			const relativeSize = field.exact.size / averageSize[kind];
 			return [
@@ -128,34 +144,34 @@ export function createSearchIndex(items: ReadonlyArray<SearchItem>): SearchIndex
 				field,
 			] as const;
 		}),
-	);
+	}));
 	return (query, limit) => {
 		if (!(limit >= 1)) {
 			return [];
 		}
-		// Summed score of each item a query word matched so far.
-		const totals = new Map<number, number>();
+		// Summed score of each entry a query word matched so far.
+		const totals = new Map<IndexedEntry<T>, number>();
 		for (const word of new Set(words(query))) {
 			const wordStem = stem(word);
-			// One query word at a time, so memory stays one score per item whatever the query's length.
-			const matches: Array<readonly [item: number, score: number]> = [];
-			for (const [item, fields] of indexed.entries()) {
+			// One query word at a time, so memory stays one score per entry whatever the query's length.
+			const matches: Array<readonly [candidate: IndexedEntry<T>, score: number]> = [];
+			for (const candidate of indexed) {
 				let score = 0;
-				for (const [weight, field] of fields) {
+				for (const [weight, field] of candidate.fields) {
 					score += weight * fieldMatch(field, word, wordStem);
 				}
 				if (score > 0) {
-					matches.push([item, score]);
+					matches.push([candidate, score]);
 				}
 			}
 			const rarity = Math.log(1 + (indexed.length - matches.length + 0.5) / (matches.length + 0.5));
-			for (const [item, score] of matches) {
-				totals.set(item, (totals.get(item) ?? 0) + score * rarity);
+			for (const [candidate, score] of matches) {
+				totals.set(candidate, (totals.get(candidate) ?? 0) + score * rarity);
 			}
 		}
 		const ranked = [...totals];
-		ranked.sort(([a, aTotal], [b, bTotal]) => bTotal - aTotal || a - b);
-		return ranked.slice(0, limit).map(([item]) => item);
+		ranked.sort(([a, aTotal], [b, bTotal]) => bTotal - aTotal || a.at - b.at);
+		return ranked.slice(0, limit).map(([{ entry }]) => entry);
 	};
 }
 

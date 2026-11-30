@@ -1,4 +1,4 @@
-import { defineCommand, defineExtension } from "@crustjs/core";
+import { declareOutput, defineCommand, defineExtension } from "@crustjs/core";
 import type {
 	CommandDefinition,
 	CommandShape,
@@ -9,8 +9,6 @@ import type {
 } from "@crustjs/core";
 import type { CommandInputSchema } from "@crustjs/core/tooling";
 import type { JsonObject } from "@crustjs/utils/json";
-
-import { printedOutput } from "./text-output.ts";
 
 // A constant, not `schema.id`: code that only renders must not keep the Extension's definition in a bundle.
 const SCHEMA = "crust:schema";
@@ -111,7 +109,7 @@ const schemaFactory: ExtensionFactory<
 							variadic: true,
 							description: PATH_ARG_DESCRIPTION,
 						})
-						.output(printedOutput<CommandSchema>({ type: "object" }))
+						.output(declareOutput<CommandSchema>({ type: "object" }))
 						.action(async ({ args, rootCommand, stdout }) => {
 							// The tooling mapping loads only when the command runs.
 							const { commandSchema } = await import("./schema-render.ts");

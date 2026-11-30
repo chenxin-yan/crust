@@ -1,11 +1,12 @@
 // The generated commands: one per planned operation, in groups, with the app's own commands added.
-import { CrustError, defineCommand } from "@crustjs/core";
+import { CrustError, declareOutput, defineCommand } from "@crustjs/core";
 import type {
 	AnyCommandDefinition,
 	ArgDef,
 	CommandConfig,
 	CommandExtras,
 	CommandDefinitionBuilder,
+	CommandValues,
 	ContextBag,
 	ContextFactory,
 	FlagDef,
@@ -13,7 +14,7 @@ import type {
 	UseSource,
 } from "@crustjs/core";
 import type { JsonObject } from "@crustjs/utils/json";
-import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
+import type { StandardJSONSchema, StandardSchema, StandardTyped } from "@crustjs/utils/schema";
 
 import { nextPage } from "./api-command.ts";
 import type { SpecDocument, SentPage } from "./api-command.ts";
@@ -273,7 +274,7 @@ function operationRecipe(
 export async function operationRequest(
 	spec: SpecDocument,
 	plan: CommandPlan,
-	values: Readonly<Record<PlannedInput["kind"], Readonly<Record<string, unknown>>>>,
+	values: Readonly<Record<PlannedInput["kind"], CommandValues>>,
 	bound: (name: string, bind: Bind) => string | Promise<string>,
 ): Promise<OperationRequest> {
 	const { op, fields, inputs } = plan;
@@ -558,16 +559,9 @@ function withoutRequired(schema: JsonObject, names: ReadonlySet<string>): JsonOb
 }
 
 /**
- * The `.output()` schema: it passes every result (the API checks its own responses) and
+ * The `.output()` declaration: it validates no result (the API checks its own responses) and
  * advertises `schema` when there is one.
  */
-function outputWrapper(advertised: JsonObject | undefined): StandardSchema {
-	return {
-		"~standard": {
-			version: 1,
-			vendor: VENDOR,
-			validate: (value) => ({ value }),
-			...(advertised && { jsonSchema: { input: () => advertised, output: () => advertised } }),
-		},
-	};
+function outputWrapper(advertised: JsonObject | undefined): StandardTyped {
+	return advertised === undefined ? declareOutput() : declareOutput(advertised);
 }

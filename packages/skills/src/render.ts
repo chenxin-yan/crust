@@ -73,7 +73,7 @@ export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): Array<R
 	const files: Array<RenderedFile> = [];
 
 	// Collect all command nodes from the tree (including the root)
-	const allCommands = collectCommands(root, snapshot, undefined);
+	const allCommands = collectCommands(root, undefined);
 
 	// 1. SKILL.md — entrypoint
 	files.push({
@@ -86,10 +86,10 @@ export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): Array<R
 	});
 
 	// 2. commands/ — per-command markdown files
-	for (const { node, command, parent } of allCommands) {
+	for (const { node, parent } of allCommands) {
 		files.push({
 			path: commandFilePath(node),
-			content: renderCommand(node, command, parent),
+			content: renderCommand(node, parent),
 		});
 	}
 
@@ -100,10 +100,9 @@ export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): Array<R
 // Tree traversal helpers
 // ────────────────────────────────────────────────────────────────────────────
 
-/** A documentation node with its parent and its snapshot, which has the output metadata documentation omits. */
+/** A documentation node with its parent. */
 interface CollectedCommand {
 	readonly node: CommandDocumentation;
-	readonly command: CommandSnapshot;
 	readonly parent: CommandDocumentation | undefined;
 }
 
@@ -113,13 +112,11 @@ interface CollectedCommand {
  */
 function collectCommands(
 	node: CommandDocumentation,
-	command: CommandSnapshot,
 	parent: CommandDocumentation | undefined,
 ): Array<CollectedCommand> {
-	const collected: Array<CollectedCommand> = [{ node, command, parent }];
+	const collected: Array<CollectedCommand> = [{ node, parent }];
 	for (const child of sortedChildren(node)) {
-		// Children are the visible subcommands, keyed by their last path segment.
-		collected.push(...collectCommands(child, command.subCommands[child.path.at(-1)!]!, node));
+		collected.push(...collectCommands(child, node));
 	}
 	return collected;
 }
@@ -353,12 +350,11 @@ function commandType(node: CommandDocumentation): string {
 /** Renders a command markdown file with its runnable details and child links. */
 function renderCommand(
 	node: CommandDocumentation,
-	command: CommandSnapshot,
 	parent: CommandDocumentation | undefined,
 ): string {
 	const lines = [...renderCommandHeading(node), ...renderCommandSections(node)];
 	if (node.hasAction) {
-		lines.push(...renderRunnableCommandSections(node, command));
+		lines.push(...renderRunnableCommandSections(node));
 	} else {
 		lines.push(...renderExamples(node));
 	}
@@ -391,10 +387,7 @@ function renderCommandSections(node: CommandDocumentation): Array<string> {
 	]);
 }
 
-function renderRunnableCommandSections(
-	node: CommandDocumentation,
-	command: CommandSnapshot,
-): Array<string> {
+function renderRunnableCommandSections(node: CommandDocumentation): Array<string> {
 	const lines = ["## Usage", "", "```", node.usage, "```", "", ...renderExamples(node)];
 
 	if (node.args.length > 0) {
@@ -406,9 +399,10 @@ function renderRunnableCommandSections(
 		lines.push("## Flags", "", ...renderFlagsTable(flags), "");
 	}
 
-	if (command.outputSchema) {
+	const { outputSchema } = node.snapshot;
+	if (outputSchema) {
 		// The dialect URI is noise for agents; `$defs` references still resolve from the root.
-		const { $schema: _dialect, ...shape } = command.outputSchema;
+		const { $schema: _dialect, ...shape } = outputSchema;
 		lines.push(
 			"## Output",
 			"",

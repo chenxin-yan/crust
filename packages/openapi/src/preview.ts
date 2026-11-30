@@ -1,9 +1,9 @@
 // `api preview`: the request a generated command or a request path would send, without sending it.
-import { CrustError, defineCommand } from "@crustjs/core";
+import { CrustError, declareOutput, defineCommand } from "@crustjs/core";
 import type { CommandDefinition, CommandShape, NoKeys } from "@crustjs/core";
 import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
-import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
+import type { StandardJSONSchema } from "@crustjs/utils/schema";
 
 import { passThroughRequest, requestFlags } from "./api-command.ts";
 import type { ApiRequestFlags } from "./api-command.ts";
@@ -72,29 +72,19 @@ const argvArg = {
 	description: "The generated command's arguments and flags, after --",
 } as const;
 
-const previewSchema: StandardSchema<unknown, ApiPreview> & StandardJSONSchema = (() => {
-	const jsonSchema = {
-		type: "object",
-		properties: {
-			method: { type: "string" },
-			url: { type: "string" },
-			headers: { type: "object", additionalProperties: { type: "string" } },
-			bodyKind: { enum: ["json", "bytes", "none"] },
-			body: {},
-			bound: { type: "array", items: { type: "string" } },
-		},
-		required: ["method", "url", "headers", "bodyKind", "body"],
-	};
-	return {
-		"~standard": {
-			version: 1,
-			vendor: "@crustjs/openapi",
-			// SAFETY: only the action's own return value, an ApiPreview, reaches it; the schema publishes its shape.
-			validate: (value) => ({ value: value as ApiPreview }),
-			jsonSchema: { input: () => jsonSchema, output: () => jsonSchema },
-		},
-	};
-})();
+// A declaration, not a validator: TypeScript checks that the action returns an ApiPreview.
+const previewSchema: StandardJSONSchema<ApiPreview> = /* @__PURE__ */ declareOutput({
+	type: "object",
+	properties: {
+		method: { type: "string" },
+		url: { type: "string" },
+		headers: { type: "object", additionalProperties: { type: "string" } },
+		bodyKind: { enum: ["json", "bytes", "none"] },
+		body: {},
+		bound: { type: "array", items: { type: "string" } },
+	},
+	required: ["method", "url", "headers", "bodyKind", "body"],
+});
 
 /** The shape of `api preview`, a child of the `api` command's. */
 export type PreviewShape = CommandShape<

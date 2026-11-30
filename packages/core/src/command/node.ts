@@ -1,8 +1,7 @@
-import type { StandardSchema } from "@crustjs/utils/schema";
-
 import type { AnyContextFactory, AnyContextInstance } from "../api/context.ts";
 import type { ExtensionData } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
+import type { OutputSchema } from "../parsing/schema.ts";
 import {
 	flagSpellings,
 	isFlagNegatable,
@@ -91,8 +90,8 @@ export interface CommandNode {
 	extensionPositions?: ReadonlyMap<string, number>;
 	/** The Command Action */
 	run?: CommandAction | undefined;
-	/** Schema from `.output()` that validates and transforms the action result */
-	outputSchema?: StandardSchema;
+	/** Schema from `.output()` that validates and transforms the action result, or only declares its type */
+	outputSchema?: OutputSchema;
 	/** Documentation headings from `.group()`, in code order */
 	groups?: ReadonlyArray<CommandGroup>;
 }
@@ -534,8 +533,8 @@ export function lazyChildRecord(
 export function commandPathOf(
 	root: CommandNode,
 	definition: AnyCommandDefinition,
-): ReadonlyArray<string> | undefined {
-	let level: Array<{ node: CommandNode; path: ReadonlyArray<string> }> = [
+): readonly [string, ...Array<string>] | undefined {
+	let level: Array<{ node: CommandNode; path: readonly [string, ...Array<string>] }> = [
 		{ node: root, path: [root.meta.name] },
 	];
 	while (level.length > 0) {

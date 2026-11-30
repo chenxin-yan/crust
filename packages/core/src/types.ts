@@ -946,6 +946,16 @@ export type RunInputValue =
 	| ReadonlyArray<RunInputValue>
 	| { readonly flag: string; readonly value?: RunInputValue | undefined };
 
+/**
+ * Argument or flag values by name, for a command whose definitions are known only at run time:
+ * the values `ExtensionContext.parseCommandArgv()` parsed, or flat input
+ * `parseCommandInput()` has yet to check. A value is `unknown` because nothing narrower is true:
+ * core's own coercions give strings, numbers, booleans, `URL`s, JSON data and lists of them, but
+ * a `parse` function or a Standard Schema returns any value, and flat input is unchecked. Narrow
+ * each value you read.
+ */
+export type CommandValues = Readonly<Record<string, unknown>>;
+
 /** Runtime-erased structured `run()` input bound by `parseStructured`. */
 export interface RunInputPayload {
 	readonly args?: Readonly<Record<string, RunInputValue | undefined>> | undefined;

@@ -19,6 +19,7 @@ export default defineConfig({
 			"src/schema.ts",
 			"src/signals.ts",
 			"src/terminal.ts",
+			"src/url.ts",
 		],
 	},
 	run: { tasks: libraryTasks },

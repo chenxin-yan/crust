@@ -238,7 +238,22 @@ const whoami = new Crust("whoami")
 - A rejected result fails the invocation with an [`OUTPUT`](/docs/api/errors#outputerrordetails) error, exit `1` under `execute()`.
 - A command without an action and without subcommands passes `undefined` to the schema, whose output becomes the result. A `handled` invocation (a flag handler or `noAction` took over) has no result to validate.
 - A later `.output()` replaces the schema. Without `.output()`, results are not validated.
+- A [Standard Typed](https://standardschema.dev) declaration, an object whose `~standard` has no `validate`, declares the result's type without validating it: TypeScript's check of the action's completed result (awaited, or an async generator's `return` value) is the only check, and the action's result is the `result` as it is. It transforms nothing, so its input and output types must be the same, and it is one thing: a union with a member that has no `validate` is rejected. Before an action is registered, the `result` is typed `unknown`: a leaf without an action completes with `undefined`, which nothing checks against the declared type. A `validate` that is present must be a validator. [`declareOutput<T>()`](#declareoutputtjsonschema) builds one. A declaration is not accepted as an argument or flag `schema`, which must validate.
 - The command's [`CommandSnapshot`](/docs/api/types#commandsnapshot) has `output: true` and, when the schema can produce one, its output JSON Schema in `outputSchema` (see [`standardJsonSchema()`](/docs/modules/core#tooling-subpath)).
+
+### `declareOutput<T>(jsonSchema?)`
+
+Builds a declaration for `.output()`: the result has type `T`, which TypeScript checks against what the action completes with, and nothing is validated at run time. With a draft 2020-12 JSON Schema, the command publishes it as its output schema.
+
+```ts
+interface Report {
+  total: number;
+}
+
+const report = new Crust("report")
+  .output(declareOutput<Report>({ type: "object", properties: { total: { type: "number" } } }))
+  .action(() => ({ total: 3 }));
+```
 
 ## `.action(action)`
 
@@ -387,7 +402,7 @@ Ctrl-C (`SIGINT`) and `SIGTERM` (sent by `docker stop`, Kubernetes, systemd, `ti
 7. Check required values and positional structure.
 8. Apply Standard Schemas and aggregate their issues.
 9. Construct Contexts as they are first pulled.
-10. Run the Command Action, validate its result with the [`.output()`](#outputschema) schema, if any, and pass it to the renderer's `result`, if any. An async generator action runs to its `return` first; Core calls the renderer's `stream` before its first event, then hands each event it yields to the renderer's `event` and then `options.onEvent` before it resumes.
+10. Run the Command Action, validate its result with the [`.output()`](#outputschema) schema, if it has one that validates, and pass it to the renderer's `result`, if any. An async generator action runs to its `return` first; Core calls the renderer's `stream` before its first event, then hands each event it yields to the renderer's `event` and then `options.onEvent` before it resumes.
 11. Run Extension `postRun` hooks in reverse registration order with the outcome.
 12. Run deferred cleanup, including cleanup deferred by Extension setups, and dispose Contexts in reverse registration order.
 

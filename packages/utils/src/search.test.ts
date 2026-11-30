@@ -5,15 +5,11 @@ import type { SearchItem } from "./search.ts";
 
 /** A search over `items` that returns the labels of the matches. */
 function searchOf(items: Readonly<Record<string, Partial<SearchItem>>>) {
-	const labels = Object.keys(items);
 	const search = createSearchIndex(
-		Object.values(items).map(({ names = [], descriptions = [], details = [] }) => ({
-			names,
-			descriptions,
-			details,
-		})),
+		Object.entries(items),
+		([, { names = [], descriptions = [], details = [] }]) => ({ names, descriptions, details }),
 	);
-	return (query: string, limit = 5) => search(query, limit).map((at) => labels[at]);
+	return (query: string, limit = 5) => search(query, limit).map(([label]) => label);
 }
 
 const search = searchOf({
@@ -115,17 +111,32 @@ describe("createSearchIndex", () => {
 		const word = () => vocabulary[(seed = (seed * 48_271) % 2_147_483_647) % vocabulary.length]!;
 		const text = (count: number) => Array.from({ length: count }, word).join(" ");
 		const items = Array.from({ length: 300 }, (_, at) => ({
+			at,
 			names: [text(1 + (at % 4))],
 			descriptions: [text(3 + (at % 6))],
 			details: [text(at % 3)],
 		}));
-		const index = createSearchIndex(items);
+		const search = createSearchIndex(items, (item) => item);
+		const index = (query: string, limit: number) => search(query, limit).map(({ at }) => at);
 		expect(index(`${vocabulary.join(" ")} purged caches rot`, 20)).toEqual([
 			71, 83, 215, 99, 210, 26, 287, 275, 298, 137, 35, 293, 97, 11, 220, 165, 233, 184, 107, 1,
 		]);
 		expect(index("purge the cache for a zone", 20)).toEqual([
 			37, 169, 99, 233, 53, 181, 241, 224, 65, 165, 5, 194, 89, 191, 71, 80, 220, 64, 43, 16,
 		]);
+	});
+
+	it("averages field sizes over the entries it indexed", () => {
+		const entries = [{ names: ["x y"] }, { names: ["x"] }];
+		const search = createSearchIndex(entries, (entry) => {
+			const item = { names: entry.names, descriptions: [], details: [] };
+			// The source array changes while the last entry is projected.
+			if (entry === entries[1]) {
+				entries.length = 0;
+			}
+			return item;
+		});
+		expect(search("x", 2).map(({ names }) => names[0])).toEqual(["x", "x y"]);
 	});
 
 	it("breaks ties in item order and stops at the limit", () => {

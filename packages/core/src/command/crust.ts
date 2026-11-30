@@ -22,6 +22,7 @@ import type {
 	UseSource,
 } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
+import type { OutputDeclaration, OutputSchema } from "../parsing/schema.ts";
 import { flagRecordEntries, isBareToken, normalizeArg } from "../parsing/spellings.ts";
 import { validateCommandSections } from "../sections.ts";
 import type {
@@ -925,7 +926,7 @@ type AppRecursiveFlagsOf<S extends AnyBuilderFacts> = Exclude<S["recursiveFlags"
  * (`undefined` before any `.action()`), kept apart from the result the schema produces.
  */
 type OutputState = {
-	readonly schema: StandardSchema | undefined;
+	readonly schema: OutputSchema | undefined;
 	readonly actionReturn: AnyActionCompletion | undefined;
 };
 
@@ -996,11 +997,38 @@ type ActionResult<S extends AnyBuilderFacts, R> = [OutputSchemaOf<S>] extends [n
 	? ActionCompletion<R>[0]
 	: Awaited<InferOutput<OutputSchemaOf<S>>>;
 
+// A declaration transforms nothing and is one thing: one type in and out, and not a union, whose
+// members TypeScript could not tell apart when it checks the action's result.
+type DeclarationBrand<Return extends AnyActionCompletion | undefined, S extends OutputDeclaration> =
+	IsUnion<S> extends true
+		? {
+				readonly FIX_OUTPUT: "A declaration without validate cannot be a union: declare one type, or validate";
+			}
+		: [InferInput<S>, InferOutput<S>] extends [InferOutput<S>, InferInput<S>]
+			? ActionReturnBrand<Return, S>
+			: {
+					readonly FIX_OUTPUT: "A declaration without validate transforms nothing: its input and output types must be the same";
+				};
+
+// A declaration checks nothing at run time, so what dispatch hands it must have its type: the
+// completed result (awaited, or an async generator's `return`), as `.output()` after `.action()`
+// checks it. A validating schema checks that value itself. `.action()` puts it on `this`, outside
+// the inference of the action's return, which keeps its cost to one evaluation per call.
+type DeclaredResultBrand<S extends AnyBuilderFacts, R> = [OutputSchemaOf<S>] extends [
+	StandardSchema,
+]
+	? unknown
+	: [ActionCompletion<R>[0]] extends [InferInput<OutputSchemaOf<S>>]
+		? unknown
+		: {
+				readonly FIX_OUTPUT: "The action's completed result does not match this output declaration's type";
+			};
+
 // `.output()` after `.action()` checks the action's result against the new schema;
 // a state that may have no action (see `InitialOutputState`) has nothing to check.
-type OutputResultBrand<
+type ActionReturnBrand<
 	Return extends AnyActionCompletion | undefined,
-	S extends StandardSchema,
+	S extends OutputSchema,
 > = undefined extends Return
 	? unknown
 	: [NonNullable<Return>[0]] extends [InferInput<S>]
@@ -1008,6 +1036,19 @@ type OutputResultBrand<
 		: {
 				readonly FIX_OUTPUT: "The action's result does not match this output schema's input type";
 			};
+
+/**
+ * The result after `.output(schema)`: the schema's awaited output. A declaration validates
+ * nothing, so before an action is known its result is whatever the builder's action returns,
+ * `undefined` without one: `unknown`.
+ */
+type OutputResult<Return extends AnyActionCompletion | undefined, S extends OutputSchema> = [
+	S,
+] extends [StandardSchema]
+	? Awaited<InferOutput<S>>
+	: undefined extends Return
+		? unknown
+		: Awaited<InferOutput<S>>;
 
 /** Extension-provided Context flags registered so far; see `TreeWithInlineFlags`. */
 type AppInlineFlagsOf<S extends AnyBuilderFacts> = Exclude<S["inlineFlags"], undefined>;
@@ -1141,7 +1182,7 @@ type AfterOutput<
 	Tree extends object,
 	CtxFlags extends FlagsDef,
 	Facts extends AnyBuilderFacts,
-	S extends StandardSchema,
+	S extends OutputSchema,
 	Meta extends RootCommandMeta | undefined,
 	Caps extends "app" | "recipe",
 > = Crust<
@@ -1153,7 +1194,7 @@ type AfterOutput<
 	Omit<Facts, "output"> & {
 		readonly output: { readonly schema: S; readonly actionReturn: ActionReturnOf<Facts> };
 	},
-	Awaited<InferOutput<S>>,
+	OutputResult<ActionReturnOf<Facts>, S>,
 	Meta,
 	string,
 	Caps
@@ -1911,14 +1952,27 @@ export class Crust<
 	 * schema's input instead. Calling `.output()` again replaces the schema. The
 	 * original builder is not mutated.
 	 *
-	 * @param schema - Standard Schema for the action result
+	 * A Standard Typed declaration, an object with `~standard` but no `validate`, such as a
+	 * `StandardJSONSchema<T>` with only its `jsonSchema` converters, declares the result's
+	 * type (and JSON Schema) without validating it: TypeScript's check of the action's
+	 * completed result is the only check, and the result is returned as the action gave it. It
+	 * transforms nothing, so its input and output types must be the same; and until an
+	 * action is registered the result is `unknown` (`undefined` without an action).
+	 *
+	 * @param schema - Standard Schema, or Standard Typed declaration, for the action result
 	 * @returns A new `Crust` instance with the output schema registered
 	 */
 	output<S extends StandardSchema>(
-		schema: S & OutputResultBrand<ActionReturnOf<Facts>, S>,
+		schema: S & ActionReturnBrand<ActionReturnOf<Facts>, S>,
 	): AfterOutput<Flags, A, Ctx, Tree, CtxFlags, Facts, S, Meta, Caps>;
 
-	output(schema: StandardSchema): AnyBuilder {
+	// A separate signature, so a generic `S extends StandardSchema` resolves without the
+	// declaration rules. A union of a validating schema and a declaration matches neither.
+	output<S extends OutputDeclaration>(
+		schema: S & DeclarationBrand<ActionReturnOf<Facts>, S>,
+	): AfterOutput<Flags, A, Ctx, Tree, CtxFlags, Facts, S, Meta, Caps>;
+
+	output(schema: OutputSchema): AnyBuilder {
 		return this.clone({ outputSchema: schema });
 	}
 
@@ -1946,6 +2000,7 @@ export class Crust<
 	// Keeps class parameters: it runs once per builder, and on a builder union `ctx` must stay
 	// the union of every branch's Contexts, which a single inferred `State` cannot express.
 	action<R extends ActionReturn<Facts>>(
+		this: DeclaredResultBrand<Facts, R>,
 		action: (ctx: NoInfer<CrustCommandContext<A, Flags, Ctx>>) => R,
 	): AfterAction<Flags, A, Ctx, Tree, CtxFlags, Facts, R, Meta, Caps>;
 

@@ -21,8 +21,8 @@ export interface CommandRoute {
 	command: CommandNode;
 	/** The argv after subcommand names have been consumed */
 	argv: Array<string>;
-	/** The command path for help text (e.g. ["crust", "generate", "command"]) */
-	commandPath: Array<string>;
+	/** The command path for help text (e.g. ["crust", "generate", "command"]), root name first */
+	commandPath: [string, ...Array<string>];
 	/** The command each `commandPath` entry names, from the root to {@link CommandRoute.command}. */
 	commands: Array<CommandNode>;
 }
@@ -224,7 +224,7 @@ export function resolveCommand(
 	argv: ReadonlyArray<string>,
 	hint = false,
 ): CommandRoute {
-	const path = [command.meta.name];
+	const path: [string, ...Array<string>] = [command.meta.name];
 	const commands = [command];
 
 	let current: CommandNode = command;

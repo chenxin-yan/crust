@@ -1,8 +1,8 @@
-import { defineCommand, defineExtension } from "@crustjs/core";
+import { declareOutput, defineCommand, defineExtension } from "@crustjs/core";
 import type { CommandDefinition, CommandShape, ExtensionFactory, NoKeys } from "@crustjs/core";
 import { isCompiledExecutable } from "@crustjs/utils/artifacts";
 import { shellQuote } from "@crustjs/utils/process";
-import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
+import type { StandardJSONSchema } from "@crustjs/utils/schema";
 
 import { serveFromSnapshot } from "./server.ts";
 import type { McpServerOptions } from "./server.ts";
@@ -76,16 +76,11 @@ const CLIENT_FLAG_DESCRIPTION = "Client whose configuration format to print";
 
 const TEXT_JSON_SCHEMA = { type: "string" };
 
-/** `mcp config` returns the snippet it prints, so `--json` prints it once, as a JSON string. */
-const textOutput: StandardSchema<string> & StandardJSONSchema<string> = {
-	"~standard": {
-		version: 1,
-		vendor: "crust",
-		// SAFETY: only the `mcp config` action returns here, and TypeScript checks that it returns text.
-		validate: (value) => ({ value: value as string }),
-		jsonSchema: { input: () => TEXT_JSON_SCHEMA, output: () => TEXT_JSON_SCHEMA },
-	},
-};
+/**
+ * `mcp config` returns the snippet it prints, so `--json` prints it once, as a JSON string. A
+ * declaration, not a validator: TypeScript checks that the action returns text.
+ */
+const textOutput: StandardJSONSchema<string> = /* @__PURE__ */ declareOutput(TEXT_JSON_SCHEMA);
 
 /** Flags of `mcp config`. */
 export type McpConfigFlags = {

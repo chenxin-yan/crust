@@ -66,6 +66,10 @@
 		"./terminal": {
 			"types": "./dist/terminal.d.ts",
 			"import": "./dist/terminal.js"
+		},
+		"./url": {
+			"types": "./dist/url.d.ts",
+			"import": "./dist/url.js"
 		}
 	},
 	"publishConfig": {
@@ -81,6 +85,7 @@
 	},
 	"devDependencies": {
 		"@crustjs/internal-config": "workspace:*",
+		"@standard-schema/spec": "^1.1.0",
 		"vite-plus": "catalog:"
 	},
 	"engines": {

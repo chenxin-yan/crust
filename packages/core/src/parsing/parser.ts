@@ -1,5 +1,6 @@
 import { parseJsonValue } from "@crustjs/utils/json";
 import { tryCoerceBoolean } from "@crustjs/utils/primitive";
+import { isUrl } from "@crustjs/utils/url";
 
 import type { CommandNode } from "../command/node.ts";
 import { CrustError } from "../errors.ts";
@@ -207,7 +208,7 @@ function defaultText(value: unknown): string {
 		return value;
 	}
 	if (typeof value === "object" && value !== null) {
-		return value instanceof URL ? value.href : JSON.stringify(value);
+		return isUrl(value) ? value.href : JSON.stringify(value);
 	}
 	return String(value);
 }
@@ -364,31 +365,35 @@ function splitOccurrences(
 }
 
 /**
- * Convert an environment value's or bound text's occurrences into the shape argv tokens
- * produce, so the shared coercion path (`choices`, `parse`, type conversion, schemas) runs
- * identically. Bound text with no occurrences is an empty list, as `--tags ""` is. Booleans
- * read the same words as positional booleans.
+ * Convert an environment value's or bound text into the shape argv tokens produce, so the
+ * shared coercion path (`choices`, `parse`, type conversion, schemas) runs identically. Bound
+ * text with no occurrences is an empty list, as `--tags ""` is. Booleans read the same words as
+ * positional booleans.
  *
- * @param occurrences - The text after a repeatable flag's `delimiter` split it, a fresh array the
- *   value keeps; a flag that is not `multiple` takes one
+ * @param text - A repeatable flag's occurrences after its `delimiter` split them, a fresh array
+ *   the value keeps; the one text of a flag that is not `multiple`
  * @param variable - The environment variable the text came from; none for bound text
  */
 function textFlagValue(
 	name: string,
 	def: FlagDef,
-	occurrences: Array<string>,
+	text: string | Array<string>,
 	variable?: string,
 ): ArgvFlagValue {
 	if (def.type !== "boolean") {
-		const value = def.multiple ? occurrences : occurrences[0]!;
 		return variable === undefined
-			? { kind: "string", value, bound: true }
-			: { kind: "string", value, env: variable };
+			? { kind: "string", value: text, bound: true }
+			: { kind: "string", value: text, env: variable };
 	}
 	const label = variable === undefined ? `--${name}` : `--${name} (from $${variable})`;
 	try {
-		const values = occurrences.map((text) => coerceBoolean(text, label));
-		return { kind: "boolean", value: def.multiple ? values : values[0]! };
+		return {
+			kind: "boolean",
+			value:
+				typeof text === "string"
+					? coerceBoolean(text, label)
+					: text.map((occurrence) => coerceBoolean(occurrence, label)),
+		};
 	} catch (error) {
 		if (!(error instanceof CrustError)) {
 			throw error;
@@ -406,10 +411,11 @@ function envFlagValue(
 	def: FlagDef,
 	[variable, text]: [string, string],
 ): ArgvFlagValue | undefined {
-	const occurrences = splitOccurrences([text], def.multiple ? def.delimiter : undefined);
-	return def.multiple && occurrences.length === 0
-		? undefined
-		: textFlagValue(name, def, occurrences, variable);
+	if (!def.multiple) {
+		return textFlagValue(name, def, text, variable);
+	}
+	const occurrences = splitOccurrences([text], def.delimiter);
+	return occurrences.length === 0 ? undefined : textFlagValue(name, def, occurrences, variable);
 }
 
 /**
@@ -917,7 +923,7 @@ function validateStructuredValue(def: ArgDef | FlagDef, value: RunInputValue, la
 	const type = def.schema ? (def.type === "boolean" ? "boolean" : "string") : def.type;
 	let valid: boolean;
 	if (type === "url") {
-		valid = value instanceof URL;
+		valid = isUrl(value);
 	} else if (type === "json") {
 		// The dynamic payload permits URLs nested in occurrence arrays; JSON records stay typed.
 		const pending: Array<RunInputValue> = [value];
@@ -925,7 +931,7 @@ function validateStructuredValue(def: ArgDef | FlagDef, value: RunInputValue, la
 		valid = true;
 		while (pending.length > 0) {
 			const item = pending.pop();
-			if (item instanceof URL) {
+			if (isUrl(item)) {
 				valid = false;
 				break;
 			}
@@ -976,10 +982,7 @@ function coerceStructuredFlag(name: string, def: FlagDef, value: RunInputValue):
 	const label = `--${name}`;
 	if (def.flags) {
 		const given =
-			typeof value === "object" &&
-			value !== null &&
-			!isOccurrenceArray(value) &&
-			!(value instanceof URL)
+			typeof value === "object" && value !== null && !isOccurrenceArray(value) && !isUrl(value)
 				? value
 				: undefined;
 		const { flag, value: memberInput } = given ?? {};
@@ -1032,20 +1035,21 @@ function textFlagInput(name: string, def: FlagDef, value: RunInputValue): ArgvFl
 	if (def.type === "count" || def.flags) {
 		throw new CrustError("PARSE", `Flag "${label}" has no text form; bind it with bindInput.`);
 	}
-	if (def.multiple && !isOccurrenceArray(value)) {
+	// Like an environment value: the command line has no word for a boolean flag's value.
+	if (!def.multiple) {
+		if (typeof value !== "string") {
+			throw new CrustError("PARSE", `Expected ${STRUCTURED_EXPECTATIONS.string} for ${label}.`);
+		}
+		return textFlagValue(name, def, value);
+	}
+	if (!isOccurrenceArray(value)) {
 		throw new CrustError("PARSE", `Expected an occurrence array for ${label}`);
 	}
-	const words: ReadonlyArray<RunInputValue> =
-		def.multiple && isOccurrenceArray(value) ? value : [value];
+	const words: ReadonlyArray<RunInputValue> = value;
 	if (!words.every((word): word is string => typeof word === "string")) {
 		throw new CrustError("PARSE", `Expected ${STRUCTURED_EXPECTATIONS.string} for ${label}.`);
 	}
-	// Like an environment value: the command line has no word for a boolean flag's value.
-	return textFlagValue(
-		name,
-		def,
-		splitOccurrences(words, def.multiple ? def.delimiter : undefined),
-	);
+	return textFlagValue(name, def, splitOccurrences(words, def.delimiter));
 }
 
 /**

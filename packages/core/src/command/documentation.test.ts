@@ -5,6 +5,7 @@ import { defineCommand, defineContext, defineExtension } from "../index.ts";
 import { Crust } from "./crust.ts";
 import type { AnyCrust } from "./crust.ts";
 import { buildCommandDocumentation, formatDefault, formatDescription } from "./documentation.ts";
+import type { CommandSnapshot } from "./snapshot.ts";
 
 async function docs(app: AnyCrust) {
 	return buildCommandDocumentation(await app.snapshot());
@@ -136,6 +137,46 @@ describe("buildCommandDocumentation", () => {
 		expect(model.children.map((child) => child.name)).toEqual(["visible"]);
 		expect(model.children[0]?.children[0]?.path).toEqual(["app", "visible", "nested"]);
 		expect(model.usage).toBe("app <command>");
+	});
+
+	it("pairs each entry with the snapshot it documents", async () => {
+		const snapshot = await new Crust("app")
+			.add(
+				defineCommand("remote", (command) =>
+					command.add(defineCommand("add", (child) => child.action(() => {}))),
+				),
+			)
+			.snapshot();
+		const model = buildCommandDocumentation(snapshot);
+		const remote = snapshot.subCommands.remote;
+		expect(model.snapshot).toBe(snapshot);
+		expect(model.children[0]?.snapshot).toBe(remote);
+		expect(model.children[0]?.children[0]?.snapshot).toBe(remote?.subCommands.add);
+	});
+
+	it("keeps the snapshot out of serialization, so a hidden lazy child is never built", async () => {
+		let root: CommandSnapshot | undefined;
+		const app = new Crust("app")
+			.add(
+				defineCommand("secret", { hidden: true }, () => {
+					throw new Error("the hidden recipe ran");
+				}),
+			)
+			.action(({ rootCommand }) => {
+				root = rootCommand;
+			});
+		await app.run([]);
+		if (root === undefined) {
+			throw new Error("the action did not run");
+		}
+		const model = buildCommandDocumentation(root);
+
+		const json = JSON.stringify(model);
+
+		expect(json).not.toContain("secret");
+		expect(Object.keys(model)).not.toContain("snapshot");
+		expect({ ...model }).not.toHaveProperty("snapshot");
+		expect(model.snapshot).toBe(root);
 	});
 
 	it("lists negations only for a flag with default: true", async () => {

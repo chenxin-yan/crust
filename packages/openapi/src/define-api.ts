@@ -18,6 +18,7 @@ import type {
 } from "@crustjs/core";
 import { artifactPath, isSourceRun } from "@crustjs/utils/artifacts";
 import { isStringArray } from "@crustjs/utils/json";
+import { isUrl } from "@crustjs/utils/url";
 
 import { createApiCommand } from "./api-command.ts";
 import type { ApiCommandDefinition, ApiRequest, OpenApiSpec, SpecDocument } from "./api-command.ts";
@@ -313,10 +314,10 @@ export function defineApi(options: DefineApiOptions): ApiHandle {
 			{ subject: "extension", name: API, reason: "invalid-base-url" },
 		);
 	}
-	const isUrl = spec instanceof URL;
+	const fromUrl = isUrl(spec);
 	if (
 		process.env.CRUST_INTERNAL_BUILD !== "1" &&
-		(isUrl ? spec.protocol !== "file:" : !isPlainObject(spec))
+		(fromUrl ? spec.protocol !== "file:" : !isPlainObject(spec))
 	) {
 		throw new CrustError(
 			"DEFINITION",
@@ -326,7 +327,7 @@ export function defineApi(options: DefineApiOptions): ApiHandle {
 	}
 
 	let loaded: SpecDocument | undefined;
-	const document = (): SpecDocument => (loaded ??= isUrl ? readSpec(spec, id) : givenJson(spec));
+	const document = (): SpecDocument => (loaded ??= fromUrl ? readSpec(spec, id) : givenJson(spec));
 	let byId: Map<string, Array<Operation>> | undefined;
 	const findOperation = async (operationId: string): Promise<Operation> => {
 		byId ??= Map.groupBy(operations(document()).operations, (op) => op.id);
@@ -343,7 +344,16 @@ export function defineApi(options: DefineApiOptions): ApiHandle {
 	};
 
 	return createApi(
-		{ id, isUrl, baseUrl, fetch, paginate, findOperation, document, readCommands: new Map() },
+		{
+			id,
+			isUrl: fromUrl,
+			baseUrl,
+			fetch,
+			paginate,
+			findOperation,
+			document,
+			readCommands: new Map(),
+		},
 		{
 			client: apiClientContext({ baseUrl, fetch }, findOperation),
 			sources: [],
@@ -662,7 +672,7 @@ function apiExtension(
 					return;
 				}
 				const parsed = await ctx.parseCommandArgv(
-					[root!, ...target],
+					[root, ...target],
 					isStringArray(argv) ? argv : [],
 				);
 				// The target's snapshot: walking the root's builds only the commands on its path.

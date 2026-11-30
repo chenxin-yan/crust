@@ -1,10 +1,64 @@
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { normalizeStandardIssues } from "@crustjs/utils/schema";
-import type { StandardJSONSchema, StandardSchema, ValidationIssue } from "@crustjs/utils/schema";
+import type {
+	StandardJSONSchema,
+	StandardSchema,
+	StandardTyped,
+	ValidationIssue,
+} from "@crustjs/utils/schema";
 
 import { CrustError } from "../errors.ts";
 import type { ArgsDef, FlagsDef, ParseResult, ValidatedInput } from "../types.ts";
+
+/**
+ * What `.output()` takes: a Standard Schema, which validates the result, or a declaration, which
+ * only types it.
+ */
+export type OutputSchema = StandardSchema | OutputDeclaration;
+
+/**
+ * A Standard Typed object that says it validates nothing: `validate` is absent. It declares a
+ * result's type (and, with Standard JSON Schema converters, its JSON Schema); TypeScript's check of
+ * the action's return is the only check.
+ */
+export type OutputDeclaration = StandardTyped & {
+	readonly "~standard": { readonly validate?: never };
+};
+
+/**
+ * Declares a command's result for `.output()` without validating it: the result has type `T`,
+ * which TypeScript checks against what the action completes with, and nothing runs at run time.
+ * With `jsonSchema`, a draft 2020-12 JSON Schema, the command also publishes it as its output
+ * schema.
+ *
+ * @example
+ * ```ts
+ * new Crust("report").output(declareOutput<Report>()).action(() => buildReport());
+ * ```
+ */
+export function declareOutput<T>(): StandardTyped<T>;
+export function declareOutput<T>(jsonSchema: JsonObject): StandardJSONSchema<T>;
+export function declareOutput<T>(jsonSchema?: JsonObject): StandardTyped<T> {
+	if (jsonSchema === undefined) {
+		return { "~standard": { version: 1, vendor: "crust" } };
+	}
+	// The schema is given in one dialect and is not translated: another target is refused, as the
+	// Standard JSON Schema spec asks of a converter that cannot produce it.
+	const convert = ({ target }: { readonly target: string }) => {
+		if (target !== "draft-2020-12") {
+			throw new Error(`declareOutput() holds a draft 2020-12 JSON Schema, not ${target}`);
+		}
+		return jsonSchema;
+	};
+	const declared: StandardJSONSchema<T> = {
+		"~standard": { version: 1, vendor: "crust", jsonSchema: { input: convert, output: convert } },
+	};
+	return declared;
+}
+
+// Standard Schema validation is async-capable, including promises from other realms.
+type ValidateResult = Awaited<ReturnType<StandardSchema["~standard"]["validate"]>>;
 
 async function runSchema(
 	schema: StandardSchema,
@@ -12,9 +66,14 @@ async function runSchema(
 	path: ReadonlyArray<PropertyKey>,
 	issues: Array<ValidationIssue>,
 ): Promise<{ readonly ok: false } | { readonly ok: true; readonly value: unknown }> {
-	// Standard Schema validation is async-capable, including promises from other realms.
-	const result = await schema["~standard"].validate(raw);
+	return schemaResult(await schema["~standard"].validate(raw), path, issues);
+}
 
+function schemaResult(
+	result: ValidateResult,
+	path: ReadonlyArray<PropertyKey>,
+	issues: Array<ValidationIssue>,
+): { readonly ok: false } | { readonly ok: true; readonly value: unknown } {
 	if (result.issues) {
 		issues.push(...normalizeStandardIssues(result.issues, path));
 		return { ok: false };
@@ -74,14 +133,27 @@ export async function applySchemas<A extends ArgsDef = ArgsDef, F extends FlagsD
 }
 
 /**
- * Validate a Command Action result against its `.output()` schema.
+ * Validate a Command Action result against its `.output()` schema. A declaration (no `validate`)
+ * returns the result as it is: TypeScript checked the action's return against it.
  *
  * @returns The schema output, which replaces the result
  * @throws {CrustError} `OUTPUT` listing every schema issue
+ * @throws {TypeError} when `validate` is present but not a function
  */
-export async function applyOutputSchema(schema: StandardSchema, result: unknown): Promise<unknown> {
+export async function applyOutputSchema(schema: OutputSchema, result: unknown): Promise<unknown> {
+	// `~standard` and `validate` are each read once, as for an argument's or flag's schema.
+	const props: Partial<StandardSchema["~standard"]> = schema["~standard"];
+	const { validate } = props;
+	if (validate === undefined) {
+		return result;
+	}
+	// A `validate` that is not a function, even one with a `call` method, is a malformed schema.
+	if (typeof validate !== "function") {
+		throw new TypeError("The .output() schema's ~standard.validate is not a function");
+	}
 	const issues: Array<ValidationIssue> = [];
-	const validated = await runSchema(schema, result, [], issues);
+	// `call` keeps `validate`'s receiver.
+	const validated = schemaResult(await validate.call(props, result), [], issues);
 	if (validated.ok) {
 		return validated.value;
 	}
@@ -108,7 +180,7 @@ export async function applyOutputSchema(schema: StandardSchema, result: unknown)
  * ```
  */
 export function standardJsonSchema(
-	schema: StandardSchema,
+	schema: StandardTyped,
 	direction: "input" | "output",
 ): JsonObject | undefined {
 	// Standard JSON Schema is optional on a Standard Schema; check before calling.

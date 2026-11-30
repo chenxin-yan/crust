@@ -1,9 +1,9 @@
-import type { StandardSchema } from "@crustjs/utils/schema";
+import type { StandardJSONSchema, StandardSchema, StandardTyped } from "@crustjs/utils/schema";
 import { z } from "zod";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { Crust, defineCommand } from "../index.ts";
-import type { RunOutcome } from "../index.ts";
+import { Crust, declareOutput, defineCommand } from "../index.ts";
+import type { CommandDefinitionBuilder, RunOutcome } from "../index.ts";
 
 type Completed<O> = Awaited<O> extends RunOutcome<infer Result> ? Result : never;
 
@@ -99,5 +99,171 @@ function _actionlessCommandsResolveToTheSchemaOutput() {
 
 function _schemasWithoutTypesAcceptAnyReturn(schema: StandardSchema) {
 	const app = new Crust("cli").output(schema).action(() => 42);
+	type _result = Expect<Equal<Completed<ReturnType<typeof app.run<[]>>>, unknown>>;
+}
+
+// A Standard Typed declaration (no `validate`) types the result; TypeScript is its only check.
+function _declarationsTypeTheResult(
+	declared: StandardTyped<User>,
+	typed: StandardJSONSchema<User>,
+) {
+	const app = new Crust("cli").output(declared).action(() => ({ id: 1, status: "active" }));
+	type _result = Expect<Equal<Completed<ReturnType<typeof app.run<[]>>>, User>>;
+	const withJson = new Crust("cli").output(typed).action(() => ({ id: 1, status: "active" }));
+	type _json = Expect<Equal<Completed<ReturnType<typeof withJson.run<[]>>>, User>>;
+	// @ts-expect-error the action returns a string id
+	new Crust("cli").output(declared).action(() => ({ id: "1", status: "active" }));
+	// @ts-expect-error `.output()` after `.action()` checks the action's result against it
+	new Crust("cli").action(() => ({ id: "1" })).output(declared);
+	// @ts-expect-error a declaration does not validate, so it is not a flag schema
+	new Crust("cli").flags({ user: { type: "json", schema: declared } });
+}
+
+function _aDeclarationIsNotAnArgumentSchema(declared: StandardTyped<string>) {
+	// @ts-expect-error a declaration does not validate, so it is not an argument schema
+	new Crust("cli").args({ name: "user", schema: declared });
+}
+
+// A declaration transforms nothing: it declares one type, in either call order.
+function _aDeclarationDeclaresOneType(declared: StandardTyped<string, number>) {
+	// @ts-expect-error its input and output types differ
+	new Crust("cli").output(declared).action(() => "four");
+	// @ts-expect-error its input and output types differ
+	new Crust("cli").action(() => "four").output(declared);
+}
+
+// A declaration checks nothing at run time, so what it receives is checked: the awaited result
+// or a generator's return value, not the promise or generator, in either call order.
+function _aDeclarationChecksTheCompletedResult(declared: StandardTyped<object>) {
+	// @ts-expect-error the promise is an object; its value, 42, is not
+	new Crust("cli").output(declared).action(async () => 42);
+	// @ts-expect-error the generator is an object; its return value, 42, is not
+	new Crust("cli").output(declared).action(async function* () {
+		yield 1;
+		return 42;
+	});
+	// @ts-expect-error the promise is an object; its value, 42, is not
+	new Crust("cli").action(async () => 42).output(declared);
+	new Crust("cli")
+		.action(async function* () {
+			yield 1;
+			return 42;
+		})
+		// @ts-expect-error the generator is an object; its return value, 42, is not
+		.output(declared);
+	const resolved = new Crust("cli").output(declared).action(async () => ({ id: 1 }));
+	type _resolved = Expect<Equal<Completed<ReturnType<typeof resolved.run<[]>>>, object>>;
+	new Crust("cli")
+		.args({ name: "id", type: "number", required: true })
+		.output(declared)
+		.action(async ({ args }) => {
+			type _args = Expect<Equal<typeof args.id, number>>;
+			return { id: args.id };
+		});
+}
+
+// A generic validating schema is forwarded without the declaration rules.
+function _forwardGenericSchema<S extends StandardSchema>(schema: S) {
+	return new Crust("cli").output(schema);
+}
+
+// A declaration is one thing: a union with a member without `validate` is rejected, in either
+// call order. A union of validating schemas behaves as before.
+function _unionsWithADeclarationAreRejected(
+	mixed: StandardSchema<string, boolean> | StandardTyped<number>,
+	sameInput: StandardSchema<string, number> | StandardTyped<string>,
+	declarations: StandardTyped<string> | StandardTyped<number>,
+) {
+	// @ts-expect-error a union with a declaration
+	new Crust("cli").output(mixed).action(() => "text");
+	// @ts-expect-error a union with a declaration
+	new Crust("cli").action(() => "text").output(mixed);
+	// @ts-expect-error a union with a declaration, even when every member accepts the result
+	new Crust("cli").output(sameInput).action(() => "x");
+	// @ts-expect-error a union of declarations
+	new Crust("cli").output(declarations).action(() => "x");
+	const validating = new Crust("cli").output(z.string().or(z.number())).action(() => "x");
+	type _validating = Expect<
+		Equal<Completed<ReturnType<typeof validating.run<[]>>>, string | number>
+	>;
+	void _forwardGenericSchema(z.string());
+}
+
+// What dispatch hands a declaration is the completed result: a promise's value, an async
+// generator's `return`, and anything else as it is, a plain async iterable included.
+function _aDeclarationAcceptsWhatDispatchHandsIt(
+	iterable: StandardTyped<AsyncIterable<number>>,
+	declared: StandardTyped<number>,
+) {
+	const values: AsyncIterable<number> = {
+		async *[Symbol.asyncIterator]() {
+			yield 1;
+		},
+	};
+	new Crust("cli").output(iterable).action(() => values);
+	new Crust("cli").action(() => values).output(iterable);
+	new Crust("cli").output(declared).action(async () => 1);
+	new Crust("cli").action(async () => 1).output(declared);
+	// @ts-expect-error the promise's value is a string
+	new Crust("cli").output(declared).action(async () => "1");
+	// @ts-expect-error the generator's return value is a string
+	new Crust("cli").output(declared).action(async function* () {
+		yield 1;
+		return "1";
+	});
+}
+
+// Without a known action nothing gives the declared type: the result is `unknown` (`undefined`
+// at run time) until an action is registered. A real schema still types an actionless result.
+function _anActionlessDeclarationDoesNotTypeTheResult(
+	declared: StandardTyped<number>,
+	open: CommandDefinitionBuilder,
+) {
+	const leaf = new Crust("cli").output(declared);
+	type _leaf = Expect<Equal<Completed<ReturnType<typeof leaf.run<[]>>>, unknown>>;
+	const withAction = leaf.action(() => 1);
+	type _action = Expect<Equal<Completed<ReturnType<typeof withAction.run<[]>>>, number>>;
+	// A builder whose action TypeScript does not know may return anything.
+	const annotated = open.output(declared);
+	type _annotated = Expect<Equal<Completed<ReturnType<typeof annotated.run<[]>>>, unknown>>;
+	const schemaLeaf = new Crust("cli").output(z.number().default(3));
+	type _schema = Expect<Equal<Completed<ReturnType<typeof schemaLeaf.run<[]>>>, number>>;
+}
+
+// `.output()` takes a validator or a declaration without `validate`, nothing in between.
+function _malformedValidatorsAreRejected() {
+	// @ts-expect-error `validate` is neither a validator nor absent
+	new Crust("cli").output({ "~standard": { version: 1, vendor: "test", validate: false } });
+	// @ts-expect-error `validate` returns neither a value nor issues
+	new Crust("cli").output({ "~standard": { version: 1, vendor: "test", validate: () => ({}) } });
+	new Crust("cli").output({
+		"~standard": {
+			version: 1,
+			vendor: "test",
+			validate: (value) => {
+				type _value = Expect<Equal<typeof value, unknown>>;
+				return { value };
+			},
+		},
+	});
+}
+
+function _declareOutputDeclaresTheResultType() {
+	const typed = new Crust("cli").output(declareOutput<number>()).action(() => 42);
+	type _typed = Expect<Equal<Completed<ReturnType<typeof typed.run<[]>>>, number>>;
+	const published = new Crust("cli")
+		.output(declareOutput<number>({ type: "number" }))
+		.action(async () => 42);
+	type _published = Expect<Equal<Completed<ReturnType<typeof published.run<[]>>>, number>>;
+	// @ts-expect-error -- the action's result does not match the declared type (FIX_OUTPUT)
+	new Crust("cli").output(declareOutput<number>()).action(() => "four");
+	// @ts-expect-error -- a declaration validates nothing, so it is no flag schema
+	new Crust("cli").flags({ port: { schema: declareOutput<number>() } });
+}
+
+function _declarationsWithoutTypesAcceptAnyReturn() {
+	const app = new Crust("cli")
+		.output({ "~standard": { version: 1, vendor: "crust-test" } })
+		.action(() => 42);
 	type _result = Expect<Equal<Completed<ReturnType<typeof app.run<[]>>>, unknown>>;
 }

@@ -67,12 +67,11 @@ function valueShape(
  * complete function, or `choices` the scripts cannot hold.
  */
 function completeAddress(
-	command: CommandSnapshot,
 	node: CommandDocumentation,
 	target: string,
 	choices: ReadonlyArray<string> | undefined,
 ): { complete?: string } {
-	return (completerOf(command, target) ?? choiceCompleter(choices)) === undefined
+	return (completerOf(node.snapshot, target) ?? choiceCompleter(choices)) === undefined
 		? {}
 		: { complete: [...node.path, target].join(" ") };
 }
@@ -81,11 +80,7 @@ function completeAddress(
  * Project a single documentation flag onto a `CompletionFlag`. A short may be any
  * character Core accepts (ripgrep's `-.`): the templates quote spellings for their shell.
  */
-function walkFlag(
-	def: DocumentationFlag,
-	command: CommandSnapshot,
-	node: CommandDocumentation,
-): CompletionFlag {
+function walkFlag(def: DocumentationFlag, node: CommandDocumentation): CompletionFlag {
 	assertSafeIdentifier(def.name, "flag name");
 	for (const alias of def.aliases) {
 		assertSafeIdentifier(alias, "flag alias");
@@ -103,7 +98,7 @@ function walkFlag(
 		common.multiple = true;
 	}
 
-	const live = completeAddress(command, node, `--${def.name}`, def.choices);
+	const live = completeAddress(node, `--${def.name}`, def.choices);
 	// The CLI answers for the value, so the choices stay out of the scripts.
 	const shape = valueShape(def.type, live.complete === undefined ? def.choices : undefined);
 	return shape.type === "boolean"
@@ -112,14 +107,10 @@ function walkFlag(
 }
 
 /** Project a single documentation argument onto a `CompletionArg`. */
-function walkArg(
-	def: DocumentationArg,
-	command: CommandSnapshot,
-	node: CommandDocumentation,
-): CompletionArg {
+function walkArg(def: DocumentationArg, node: CommandDocumentation): CompletionArg {
 	assertSafeIdentifier(def.name, "arg name");
 	const description = normaliseDescription(def.description);
-	const live = completeAddress(command, node, def.name, def.choices);
+	const live = completeAddress(node, def.name, def.choices);
 	const common: Pick<CompletionArg, "name" | "required" | "variadic" | "description"> = {
 		name: def.name,
 		required: def.required,
@@ -137,19 +128,17 @@ function walkArg(
 
 /** Build the completion model of a root Command Snapshot's visible tree. */
 export function walkCommand(root: CommandSnapshot): CompletionCommand {
-	return walkNode(root, buildCommandDocumentation(root));
+	return walkNode(buildCommandDocumentation(root));
 }
 
-function walkNode(command: CommandSnapshot, node: CommandDocumentation): CompletionCommand {
+function walkNode(node: CommandDocumentation): CompletionCommand {
 	assertSafeIdentifier(node.name, "command name");
 	for (const alias of node.aliases) {
 		assertSafeIdentifier(alias, "command alias");
 	}
-	const flags = node.flags.map((flag) => walkFlag(flag, command, node));
-	const args = node.args.map((arg) => walkArg(arg, command, node));
-	const subCommands = node.children.map((child) =>
-		walkNode(command.subCommands[child.path.at(-1)!]!, child),
-	);
+	const flags = node.flags.map((flag) => walkFlag(flag, node));
+	const args = node.args.map((arg) => walkArg(arg, node));
+	const subCommands = node.children.map(walkNode);
 
 	const result: CompletionCommand = {
 		name: node.name,

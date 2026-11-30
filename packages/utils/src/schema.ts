@@ -10,6 +10,7 @@
 // This structural consumer subset mirrors @standard-schema/spec v1.1.0.
 // Validation options are omitted because Crust never passes them; requiring
 // their vendor-specific shape would reject otherwise compatible schemas.
+// `schema.test-d.ts` checks this copy against the spec's own types.
 
 /** The Standard Typed types interface. */
 interface StandardSchemaTypes<Input = unknown, Output = Input> {
@@ -52,23 +53,62 @@ interface StandardSchemaPathSegment {
 	readonly key: PropertyKey;
 }
 
-/** The Standard Schema properties interface. */
-interface StandardSchemaProps<Input = unknown, Output = Input> {
+/** The Standard Typed properties interface: what every Standard interface's `~standard` holds. */
+interface StandardTypedProps<Input = unknown, Output = Input> {
 	/** The version number of the standard. */
 	readonly version: 1;
 	/** The vendor name of the schema library. */
 	readonly vendor: string;
 	/** Inferred types associated with the schema. */
 	readonly types?: StandardSchemaTypes<Input, Output> | undefined;
+}
+
+/** The Standard Schema properties interface. */
+interface StandardSchemaProps<Input = unknown, Output = Input> extends StandardTypedProps<
+	Input,
+	Output
+> {
 	/** Validates unknown input values. */
 	readonly validate: (
 		value: StandardSchemaTypes["input"],
 	) => StandardSchemaResult<Output> | Promise<StandardSchemaResult<Output>>;
 }
 
+/** Options for converting a schema to JSON Schema (Standard JSON Schema v1). */
+interface StandardJSONSchemaOptions {
+	/** The JSON Schema dialect, e.g. `"draft-2020-12"` or `"draft-07"`. */
+	readonly target: "draft-2020-12" | "draft-07" | "openapi-3.0" | ({} & string);
+	/** Vendor-specific conversion options. */
+	readonly libraryOptions?: Record<string, unknown> | undefined;
+}
+
+/** The Standard JSON Schema properties interface. */
+interface StandardJSONSchemaProps<Input = unknown, Output = Input> extends StandardTypedProps<
+	Input,
+	Output
+> {
+	/** Converts the input or the output type to JSON Schema. Either may throw when a type cannot be represented. */
+	readonly jsonSchema: {
+		readonly input: (options: StandardJSONSchemaOptions) => Record<string, unknown>;
+		readonly output: (options: StandardJSONSchemaOptions) => Record<string, unknown>;
+	};
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // Standard Schema type aliases
 // ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A Standard Typed object (`StandardTypedV1` in `@standard-schema/spec` v1.1.0): the
+ * `~standard` properties every Standard Schema and Standard JSON Schema shares, and
+ * nothing that validates. Its type parameters only declare types: annotate one,
+ * `const result: StandardTyped<Report> = { "~standard": { version: 1, vendor: "acme" } }`,
+ * to declare a type without a validator.
+ */
+export type StandardTyped<Input = unknown, Output = Input> = {
+	/** The Standard Typed properties. */
+	readonly "~standard": StandardTypedProps<Input, Output>;
+};
 
 /**
  * A Standard Schema-compatible schema object.
@@ -81,14 +121,6 @@ export type StandardSchema<Input = unknown, Output = Input> = {
 	readonly "~standard": StandardSchemaProps<Input, Output>;
 };
 
-/** Options for converting a schema to JSON Schema (Standard JSON Schema v1). */
-interface StandardJSONSchemaOptions {
-	/** The JSON Schema dialect, e.g. `"draft-2020-12"` or `"draft-07"`. */
-	readonly target: "draft-2020-12" | "draft-07" | "openapi-3.0" | ({} & string);
-	/** Vendor-specific conversion options. */
-	readonly libraryOptions?: Record<string, unknown> | undefined;
-}
-
 /**
  * A schema that also implements Standard JSON Schema v1
  * (`@standard-schema/spec` v1.1.0): `~standard.jsonSchema` converts its input
@@ -97,22 +129,16 @@ interface StandardJSONSchemaOptions {
  * stay valid everywhere.
  */
 export type StandardJSONSchema<Input = unknown, Output = Input> = {
-	readonly "~standard": {
-		readonly version: 1;
-		readonly vendor: string;
-		readonly types?: StandardSchemaTypes<Input, Output> | undefined;
-		readonly jsonSchema: {
-			readonly input: (options: StandardJSONSchemaOptions) => Record<string, unknown>;
-			readonly output: (options: StandardJSONSchemaOptions) => Record<string, unknown>;
-		};
-	};
+	/** The Standard JSON Schema properties. */
+	readonly "~standard": StandardJSONSchemaProps<Input, Output>;
 };
 
 /**
- * Infer the input type a Standard Schema accepts: the phantom `types.input`
- * when available, otherwise `unknown`, since `validate()` accepts any value.
+ * Infer the input type a Standard Schema, or a {@link StandardTyped} declaration, accepts:
+ * the phantom `types.input` when available, otherwise `unknown`, since `validate()` accepts
+ * any value.
  */
-export type InferInput<S extends StandardSchema> = S extends unknown
+export type InferInput<S extends StandardTyped> = S extends unknown
 	? "types" extends keyof S["~standard"]
 		? [NonNullable<S["~standard"]["types"]>] extends [never]
 			? unknown
@@ -127,18 +153,23 @@ type SuccessValue<R> = R extends { readonly issues: ReadonlyArray<unknown> }
 		? Output
 		: never;
 
+/** The awaited successful result of a `validate()`; `unknown` for a declaration without one. */
+type ValidatedOutput<Props> = Props extends { readonly validate: (value: never) => infer R }
+	? SuccessValue<Awaited<R>>
+	: unknown;
+
 /**
- * Infer the output type produced by a Standard Schema on success: the
- * phantom `types.output` when available, otherwise the awaited successful
- * `validate()` result, since `types` may be omitted or undefined. Distributes so
- * each member of a schema union keeps its own precedence.
+ * Infer the output type produced by a Standard Schema on success, or declared by a
+ * {@link StandardTyped} object: the phantom `types.output` when available, otherwise the
+ * awaited successful `validate()` result, since `types` may be omitted or undefined.
+ * Distributes so each member of a schema union keeps its own precedence.
  */
-export type InferOutput<S extends StandardSchema> = S extends unknown
+export type InferOutput<S extends StandardTyped> = S extends unknown
 	? "types" extends keyof S["~standard"]
 		? [NonNullable<S["~standard"]["types"]>] extends [never]
-			? SuccessValue<Awaited<ReturnType<S["~standard"]["validate"]>>>
+			? ValidatedOutput<S["~standard"]>
 			: NonNullable<S["~standard"]["types"]>["output"]
-		: SuccessValue<Awaited<ReturnType<S["~standard"]["validate"]>>>
+		: ValidatedOutput<S["~standard"]>
 	: never;
 
 // ────────────────────────────────────────────────────────────────────────────

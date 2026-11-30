@@ -19,6 +19,7 @@ import type {
 	MergeProviders,
 	ParsedArgValue,
 	ParsedFlagValue,
+	CommandValues,
 	RunInputPayload,
 	ValueSource,
 	NoKeys,
@@ -148,11 +149,12 @@ export interface ExtensionContext<
 	 */
 	readonly command: CommandSnapshot;
 	/**
-	 * Canonical names from the application root through the resolved command.
+	 * Canonical names from the application root through the resolved command. The root's name
+	 * always comes first, so the list is never empty.
 	 *
 	 * @example `["tool", "deploy"]`
 	 */
-	readonly commandPath: ReadonlyArray<string>;
+	readonly commandPath: readonly [string, ...Array<string>];
 	/**
 	 * Canonical names from the application root through the command added from `definition`,
 	 * in the form of {@link ExtensionContext.commandPath}; `undefined` when the application
@@ -162,7 +164,9 @@ export interface ExtensionContext<
 	 *
 	 * @example `ctx.commandPathOf(migrate)` → `["tool", "db", "migrate"]`
 	 */
-	readonly commandPathOf: (definition: AnyCommandDefinition) => ReadonlyArray<string> | undefined;
+	readonly commandPathOf: (
+		definition: AnyCommandDefinition,
+	) => readonly [string, ...Array<string>] | undefined;
 	/**
 	 * Parses `argv` for the command at `path` (canonical names from the application root, in the
 	 * form of {@link ExtensionContext.commandPath}; aliases route as on the command line) as an
@@ -293,9 +297,9 @@ export interface ExtensionDefaults {
 /** What {@link ExtensionContext.parseCommandArgv} returns: the values the Command Action would receive. */
 export interface ParsedCommandArgv {
 	/** The command's canonical path, in the form of {@link ExtensionContext.commandPath}, also when `path` used an alias. */
-	readonly path: ReadonlyArray<string>;
-	readonly args: Readonly<Record<string, unknown>>;
-	readonly flags: Readonly<Record<string, unknown>>;
+	readonly path: readonly [string, ...Array<string>];
+	readonly args: CommandValues;
+	readonly flags: CommandValues;
 }
 
 /** The context {@link ExtensionHooks.setup} receives. */

@@ -1,4 +1,4 @@
-import { defineCommand, defineExtension } from "@crustjs/core";
+import { declareOutput, defineCommand, defineExtension } from "@crustjs/core";
 import type {
 	CommandDefinition,
 	CommandShape,
@@ -6,7 +6,7 @@ import type {
 	ExtensionFactory,
 	NoKeys,
 } from "@crustjs/core";
-import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
+import type { StandardJSONSchema } from "@crustjs/utils/schema";
 
 /** One command `search` found, as it prints under `--json` and returns as its result. */
 export interface SearchMatch {
@@ -34,16 +34,9 @@ const MATCHES_JSON_SCHEMA = {
 	},
 };
 
-const matchesSchema: StandardSchema<ReadonlyArray<SearchMatch>> &
-	StandardJSONSchema<ReadonlyArray<SearchMatch>> = {
-	"~standard": {
-		version: 1,
-		vendor: "crust",
-		// SAFETY: only the action below returns here, and TypeScript checks that it returns matches.
-		validate: (value) => ({ value: value as ReadonlyArray<SearchMatch> }),
-		jsonSchema: { input: () => MATCHES_JSON_SCHEMA, output: () => MATCHES_JSON_SCHEMA },
-	},
-};
+// A declaration, not a validator: TypeScript checks that the action below returns matches.
+const matchesSchema: StandardJSONSchema<ReadonlyArray<SearchMatch>> =
+	/* @__PURE__ */ declareOutput(MATCHES_JSON_SCHEMA);
 
 const TASK_ARG_DESCRIPTION = "What you want to do, in words";
 

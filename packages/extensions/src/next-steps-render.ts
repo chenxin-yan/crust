@@ -3,6 +3,7 @@ import { checkNumber } from "@crustjs/core/tooling";
 import type { RunInputValue } from "@crustjs/core/tooling";
 import { parseJsonValue } from "@crustjs/utils/json";
 import { shellQuote } from "@crustjs/utils/process";
+import { isUrl } from "@crustjs/utils/url";
 
 import type { NextStep } from "./next-steps.ts";
 import { resolveCommand } from "./resolve-command.ts";
@@ -21,7 +22,7 @@ function argvValue(value: RunInputValue, def: ArgSnapshot | FlagSnapshot, label:
 		checkNumber(def, value, label);
 		return Object.is(value, -0) ? "-0" : String(value);
 	}
-	if (value instanceof URL) {
+	if (isUrl(value)) {
 		return value.href;
 	}
 	if (type !== "json") {

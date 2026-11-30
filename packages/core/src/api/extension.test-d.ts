@@ -2,7 +2,7 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import type { AnyCrust, RootCommandMeta } from "../command/crust.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
-import type { CommandSection } from "../types.ts";
+import type { CommandSection, CommandValues } from "../types.ts";
 import { defineContext } from "./context.ts";
 import type { AnyContextFactory } from "./context.ts";
 import { defineExtension } from "./extension.ts";
@@ -403,11 +403,28 @@ function _parseCommandArgv() {
 		const parsed = await ctx.parseCommandArgv(["app", "db"], ["--to", "3"]);
 		type _parsed = Expect<Equal<typeof parsed, ParsedCommandArgv>>;
 		type _flags = Expect<Equal<typeof parsed.flags, Readonly<Record<string, unknown>>>>;
+		type _args = Expect<Equal<typeof parsed.args, CommandValues>>;
+		type _values = Expect<Equal<CommandValues, Readonly<Record<string, unknown>>>>;
 		// @ts-expect-error -- `bindInput` replaces; there is no getter for the last payload
 		void ctx.boundInput;
 		const db = defineCommand("db", (c) => c);
 		// @ts-expect-error A path is a list of names, not a definition.
 		await ctx.parseCommandArgv(db, []);
+	});
+}
+
+// A command path always starts with the root's name.
+function _commandPathsAreNonEmpty() {
+	defineExtension("test:paths").preRun(async (ctx) => {
+		const _root: string = ctx.commandPath[0];
+		const parsed = await ctx.parseCommandArgv(["app"], []);
+		const _parsed: string = parsed.path[0];
+		const found = ctx.commandPathOf(defineCommand("db", (c) => c));
+		if (found !== undefined) {
+			const _found: string = found[0];
+		}
+		// @ts-expect-error An empty list is not a command path.
+		const _empty: typeof ctx.commandPath = [];
 	});
 }
 

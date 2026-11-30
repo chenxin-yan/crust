@@ -1,4 +1,4 @@
-import { defineCommand, defineExtension } from "@crustjs/core";
+import { declareOutput, defineCommand, defineExtension } from "@crustjs/core";
 import type {
 	AnyCommandDefinition,
 	CommandDefinition,
@@ -10,7 +10,7 @@ import type {
 	InvocationOutcome,
 	NoKeys,
 } from "@crustjs/core";
-import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
+import type { StandardJSONSchema } from "@crustjs/utils/schema";
 
 /** One usage event. It never carries argument or flag values. */
 export interface TelemetryEvent {
@@ -89,15 +89,9 @@ const STATUS_JSON_SCHEMA = {
 	additionalProperties: false,
 };
 
-const statusSchema: StandardSchema<TelemetryStatus> & StandardJSONSchema<TelemetryStatus> = {
-	"~standard": {
-		version: 1,
-		vendor: "crust",
-		// SAFETY: only the actions below return here, and TypeScript checks that they return a status.
-		validate: (value) => ({ value: value as TelemetryStatus }),
-		jsonSchema: { input: () => STATUS_JSON_SCHEMA, output: () => STATUS_JSON_SCHEMA },
-	},
-};
+// A declaration, not a validator: TypeScript checks that the actions below return a status.
+const statusSchema: StandardJSONSchema<TelemetryStatus> =
+	/* @__PURE__ */ declareOutput(STATUS_JSON_SCHEMA);
 
 const DEFAULT_TELEMETRY_COMMAND = "telemetry";
 
@@ -253,7 +247,7 @@ const telemetryFactory: ExtensionFactory<
 			const { sending } = await decide(options, async () => {
 				// Loaded only when neither variable decides, keeping it out of every CLI's startup.
 				const { readSavedSetting, settingFile } = await import("./telemetry-setting.ts");
-				return readSavedSetting(settingFile(ctx.commandPath[0]!));
+				return readSavedSetting(settingFile(ctx.commandPath[0]));
 			});
 			if (!sending) {
 				return;
