@@ -1,4 +1,5 @@
-import { createPromptIO, type PromptTestIO } from "../testing.ts";
+import { createPromptIO } from "../testing.ts";
+import type { PromptTestIO } from "../testing.ts";
 
 /**
  * Wait until the prompt has handled all input written so far and drawn the resulting frame.
@@ -11,8 +12,12 @@ import { createPromptIO, type PromptTestIO } from "../testing.ts";
  * handler that awaits a timer or I/O (such as a validator with a delay) needs an explicit wait.
  */
 export async function tick(): Promise<void> {
-	await new Promise<void>((resolve) => setImmediate(resolve));
-	await new Promise<void>((resolve) => setTimeout(resolve, 0));
+	await new Promise<void>((resolve) => {
+		setImmediate(resolve);
+	});
+	await new Promise<void>((resolve) => {
+		setTimeout(resolve, 0);
+	});
 }
 
 export function nonTTYIO(): PromptTestIO["io"] {

@@ -138,9 +138,15 @@ export function resolveColorDepth(mode: ColorMode, overrides?: CapabilityOverrid
 		if (forceColorDisables(forceColor)) {
 			return "none";
 		}
-		if (forceColor === "1") return "16";
-		if (forceColor === "2") return "256";
-		if (forceColor === "3") return "truecolor";
+		if (forceColor === "1") {
+			return "16";
+		}
+		if (forceColor === "2") {
+			return "256";
+		}
+		if (forceColor === "3") {
+			return "truecolor";
+		}
 		return detectDepth(colorTerm, term);
 	}
 

@@ -1,9 +1,5 @@
-import {
-	type ExtensionContext,
-	type ExtensionFactory,
-	CrustError,
-	defineExtension,
-} from "@crustjs/core";
+import { CrustError, defineExtension } from "@crustjs/core";
+import type { ExtensionContext, ExtensionFactory } from "@crustjs/core";
 
 const inputFlags = {
 	input: {
@@ -14,7 +10,9 @@ const inputFlags = {
 
 /** Inline JSON, `@path` (relative to the working directory, `~` expanded), or `-` (all of stdin). */
 async function readInput(value: string, context: ExtensionContext): Promise<string> {
-	if (value !== "-" && !value.startsWith("@")) return value;
+	if (value !== "-" && !value.startsWith("@")) {
+		return value;
+	}
 	const { signal } = context;
 	try {
 		return value === "-"
@@ -22,12 +20,14 @@ async function readInput(value: string, context: ExtensionContext): Promise<stri
 			: process
 					.getBuiltinModule("node:fs")
 					.readFileSync((await import("@crustjs/utils/path")).expandHome(value.slice(1)), "utf8");
-	} catch (cause) {
+	} catch (error) {
 		// Cancellation stays an abort, not a PARSE failure.
-		if (signal.aborted && cause === signal.reason) throw cause;
+		if (signal.aborted && error === signal.reason) {
+			throw error;
+		}
 		const name = value === "-" ? "stdin" : `"${value.slice(1)}"`;
-		const reason = cause instanceof Error ? ` (${cause.message})` : "";
-		throw new CrustError("PARSE", `--input: cannot read ${name}${reason}`).withCause(cause);
+		const reason = error instanceof Error ? ` (${error.message})` : "";
+		throw new CrustError("PARSE", `--input: cannot read ${name}${reason}`).withCause(error);
 	}
 }
 
@@ -54,7 +54,9 @@ export const jsonInput: ExtensionFactory<[], {}, [], typeof inputFlags> =
 			])
 			// Setup, not preRun: setups all run before the first preRun, so no check misses the values.
 			.setup(async (context) => {
-				if (typeof context.flags.input !== "string") return;
+				if (typeof context.flags.input !== "string") {
+					return;
+				}
 				const inputValue = context.flags.input;
 				const text = await readInput(inputValue, context);
 				let values: unknown;
@@ -81,9 +83,9 @@ export const jsonInput: ExtensionFactory<[], {}, [], typeof inputFlags> =
 				try {
 					// Throws when an arg and a flag share a name: keys would be ambiguous.
 					commandInputSchema(context.command, context.commandPath);
-				} catch (cause) {
-					const reason = cause instanceof Error ? cause.message : String(cause);
-					throw new CrustError("PARSE", `--input: ${reason}`).withCause(cause);
+				} catch (error) {
+					const reason = error instanceof Error ? error.message : String(error);
+					throw new CrustError("PARSE", `--input: ${reason}`).withCause(error);
 				}
 				// Drop keys argv gave before conversion, so an invalid overridden value never fails.
 				const { args, flags } = context.sources;
@@ -92,9 +94,7 @@ export const jsonInput: ExtensionFactory<[], {}, [], typeof inputFlags> =
 						...Object.entries(args),
 						// Extension flags are not input keys: `--input` itself must not hide an `input` argument.
 						...Object.entries(flags).filter(([name]) => !context.command.flags[name]?.extension),
-					]
-						.filter(([, source]) => source === "argv")
-						.map(([name]) => name),
+					].flatMap(([name, source]) => (source === "argv" ? [name] : [])),
 				);
 				const supplied = Object.fromEntries(
 					Object.entries(values).filter(([name]) => !given.has(name)),

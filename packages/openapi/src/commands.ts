@@ -1,40 +1,41 @@
 // The generated commands: one per planned operation, in groups, with the app's own commands added.
-import {
-	type ArgDef,
-	type CommandConfig,
-	type CommandDefinition,
-	type CommandExtras,
-	type CommandDefinitionBuilder,
-	type ContextBag,
-	type ContextFactory,
-	type FlagDef,
-	type UseSource,
-	CrustError,
-	defineCommand,
+import { CrustError, defineCommand } from "@crustjs/core";
+import type {
+	ArgDef,
+	CommandConfig,
+	CommandDefinition,
+	CommandExtras,
+	CommandDefinitionBuilder,
+	ContextBag,
+	ContextFactory,
+	FlagDef,
+	UseSource,
 } from "@crustjs/core";
 import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
 
-import { type OpenApiSpec, type SentPage, nextPage } from "./api-command.ts";
-import { type ApiClient, fetchNextPage } from "./client.ts";
+import { nextPage } from "./api-command.ts";
+import type { OpenApiSpec, SentPage } from "./api-command.ts";
+import { fetchNextPage } from "./client.ts";
+import type { ApiClient } from "./client.ts";
 import type { DefineApiOptions } from "./define-api.ts";
-import { type CommandPlan, type PlannedInput, boundNames } from "./lint.ts";
+import { boundNames } from "./lint.ts";
+import type { CommandPlan, PlannedInput } from "./lint.ts";
 import { kebab } from "./names.ts";
 import type { Param } from "./operations.ts";
-import { type OperationOverride, commandExtras } from "./overrides.ts";
-import {
-	type OperationRequest,
-	buildRequest,
-	isPlainObject,
-	readOperationResponse,
-} from "./request.ts";
+import { commandExtras } from "./overrides.ts";
+import type { OperationOverride } from "./overrides.ts";
+import { buildRequest, isPlainObject, readOperationResponse } from "./request.ts";
+import type { OperationRequest } from "./request.ts";
 
 /**
  * A generated or added definition. Its shape and Contexts are open: a generated command's are
  * known only at run time, and the handle's types declare its Contexts (the client and the
  * `.use()`d sources) for `Crust.add()` to check.
  */
+// oxlint-disable-next-line typescript/no-explicit-any -- accepts every instantiation.
 export type GeneratedDefinition = CommandDefinition<any, any, any, any>;
-import { type SchemaField, flagValue, record, standaloneSchema } from "./schema.ts";
+import { flagValue, record, standaloneSchema } from "./schema.ts";
+import type { SchemaField } from "./schema.ts";
 
 /** A generated operation command's metadata. */
 export type OperationMeta = Pick<CommandConfig, "description" | "hidden"> & CommandExtras;
@@ -50,7 +51,7 @@ export interface GenerateOptions {
 	readonly spec: OpenApiSpec;
 	readonly client: ContextFactory<"api", void, ApiClient>;
 	/** The app's sources from `.use()`, which every generated command `.use()`s too. */
-	readonly sources: readonly UseSource[];
+	readonly sources: ReadonlyArray<UseSource>;
 	readonly onConfirm?:
 		| ((ctx: ContextBag, message: string) => ConfirmResult | Promise<ConfirmResult>)
 		| undefined;
@@ -61,13 +62,13 @@ export interface GenerateOptions {
 /** The app's own commands for a group path, from `.add()`. */
 export interface AddedCommands {
 	readonly group: string;
-	readonly definitions: readonly GeneratedDefinition[];
+	readonly definitions: ReadonlyArray<GeneratedDefinition>;
 }
 
 /** The commands of a group path: generated ones by plan, the app's own, and its subgroups. */
 export interface GroupNode {
-	readonly plans: CommandPlan[];
-	readonly added: GeneratedDefinition[];
+	readonly plans: Array<CommandPlan>;
+	readonly added: Array<GeneratedDefinition>;
 	readonly groups: Map<string, GroupNode>;
 }
 
@@ -79,17 +80,17 @@ const VENDOR = "@crustjs/openapi";
  * ones, then its subgroups.
  */
 export function generateCommands(
-	plans: readonly CommandPlan[],
-	added: readonly AddedCommands[],
+	plans: ReadonlyArray<CommandPlan>,
+	added: ReadonlyArray<AddedCommands>,
 	options: GenerateOptions,
-): GeneratedDefinition[] {
+): Array<GeneratedDefinition> {
 	return groupChildren(groupTree(plans, added), "", options);
 }
 
 /** The root group of `plans` and `added`, each in its group path; groups in the order they first appear. */
 export function groupTree(
-	plans: readonly CommandPlan[],
-	added: readonly AddedCommands[],
+	plans: ReadonlyArray<CommandPlan>,
+	added: ReadonlyArray<AddedCommands>,
 ): GroupNode {
 	const root: GroupNode = { plans: [], added: [], groups: new Map() };
 	const nodeAt = (group: string): GroupNode => {
@@ -103,8 +104,12 @@ export function groupTree(
 		}
 		return node;
 	};
-	for (const plan of plans) nodeAt(plan.group).plans.push(plan);
-	for (const { group, definitions } of added) nodeAt(group).added.push(...definitions);
+	for (const plan of plans) {
+		nodeAt(plan.group).plans.push(plan);
+	}
+	for (const { group, definitions } of added) {
+		nodeAt(group).added.push(...definitions);
+	}
 	return root;
 }
 
@@ -113,7 +118,7 @@ export function groupChildren(
 	node: GroupNode,
 	path: string,
 	options: GenerateOptions,
-): GeneratedDefinition[] {
+): Array<GeneratedDefinition> {
 	return [
 		...node.plans.map((plan) =>
 			operationCommand(plan.name, operationMeta(plan), () => ({ plan, options })),
@@ -180,11 +185,14 @@ function operationRecipe(
 	const paginate = fields.paginate ?? options.paginate;
 	// Set only when the command offers `--paginate`; a spec parameter may also be named `paginate`.
 	const paginateFlag = inputs.find(({ target }) => target.in === "paginate")?.name;
-	const args: ArgDef[] = [];
+	const args: Array<ArgDef> = [];
 	const flags: Record<string, FlagDef> = {};
 	for (const input of inputs) {
-		if (input.kind === "arg") args.push(argDef(spec, input));
-		else flags[input.name] = flagDef(spec, input, plan);
+		if (input.kind === "arg") {
+			args.push(argDef(spec, input));
+		} else {
+			flags[input.name] = flagDef(spec, input, plan);
+		}
 	}
 	return (
 		command
@@ -217,7 +225,7 @@ function operationRecipe(
 					method: request.init.method,
 				};
 				let response = await api.fetch(sent.path, sent.init);
-				const pages: unknown[] = [];
+				const pages: Array<unknown> = [];
 				for (let pageNumber = 1; ; pageNumber++) {
 					// Bun types `clone()` as undici's Response, which lacks Bun's Headers extras.
 					const copy =
@@ -225,17 +233,25 @@ function operationRecipe(
 							? (response.clone() as Response)
 							: undefined;
 					let value = await readOperationResponse(op, sent, response);
-					if (value instanceof Response) value = await responseText(value);
-					if (fields.unwrap !== undefined) value = fields.unwrap(value, response);
-					if (copy === undefined || paginate === undefined) return present(value, stdout);
+					if (value instanceof Response) {
+						value = await responseText(value);
+					}
+					if (fields.unwrap !== undefined) {
+						value = fields.unwrap(value, response);
+					}
+					if (copy === undefined || paginate === undefined) {
+						return present(value, stdout);
+					}
 					if (!Array.isArray(value)) {
 						throw new Error(
 							`${op.id}: --paginate needs each page's result to be a list, and page ${pageNumber}'s is not`,
 						);
 					}
-					pages.push(...value);
+					pages.push(...(value as ReadonlyArray<unknown>));
 					const next = await paginate(copy);
-					if (next === undefined) return present(pages, stdout);
+					if (next === undefined) {
+						return present(pages, stdout);
+					}
 					sent = nextPage(options.baseUrl, sent, next, pageNumber + 1);
 					// A public operation's next pages are public too.
 					if (request.init.auth === false && sent.init?.auth !== false) {
@@ -262,31 +278,45 @@ export async function operationRequest(
 	// Keyed by the spec's names, which may be `__proto__`: without a prototype, it is a key.
 	// Cookie parameters get no input and are never sent.
 	const input: Record<Param["in"], Record<string, unknown>> = {
-		path: Object.create(null),
-		query: Object.create(null),
-		header: Object.create(null),
-		cookie: Object.create(null),
+		path: Object.create(null) as Record<string, unknown>,
+		query: Object.create(null) as Record<string, unknown>,
+		header: Object.create(null) as Record<string, unknown>,
+		cookie: Object.create(null) as Record<string, unknown>,
 	};
-	const bodyFields: Record<string, unknown> = Object.create(null);
+	const bodyFields = Object.create(null) as Record<string, unknown>;
 	let body: unknown;
 	// Arguments and flags apart: an inherited flag may share an argument's name.
 	for (const { kind, name, target } of inputs) {
 		const value = Object.hasOwn(values[kind], name) ? values[kind][name] : undefined;
-		if (value === undefined) continue;
-		if (target.in === "param") input[target.param.in][target.param.name] = value;
-		else if (target.in === "field") bodyFields[target.field.name] = value;
-		else if (target.in === "body") body = value;
+		if (value === undefined) {
+			continue;
+		}
+		if (target.in === "param") {
+			input[target.param.in][target.param.name] = value;
+		} else if (target.in === "field") {
+			bodyFields[target.field.name] = value;
+		} else if (target.in === "body") {
+			body = value;
+		}
 	}
 	// One value per binding, for every parameter and body field of its name.
 	// A binding the operation has no input for (an `.each()` rule's) is never called.
 	for (const [name, bind] of Object.entries(fields.bind ?? {})) {
-		if (bind === undefined) continue;
+		if (bind === undefined) {
+			continue;
+		}
 		const params = op.params.filter((param) => param.name === name && param.in !== "cookie");
 		const field = plan.bodyFields.some((bodyField) => bodyField.name === name);
-		if (params.length === 0 && !field) continue;
+		if (params.length === 0 && !field) {
+			continue;
+		}
 		const value = await bound(name, bind);
-		for (const param of params) input[param.in][name] = value;
-		if (field) bodyFields[name] = value;
+		for (const param of params) {
+			input[param.in][name] = value;
+		}
+		if (field) {
+			bodyFields[name] = value;
+		}
 	}
 	const { path, query, header } = input;
 	return buildRequest(op, {
@@ -309,8 +339,11 @@ export function advertisedOutput(
 
 /** Prints the result for humans (JSON pretty-printed) and returns it as the command's result. */
 function present(value: unknown, stdout: (text: string) => void): unknown {
-	if (typeof value === "string") stdout(value.replace(/\r?\n$/, ""));
-	else if (value !== undefined) stdout(JSON.stringify(value, null, 2));
+	if (typeof value === "string") {
+		stdout(value.replace(/\r?\n$/, ""));
+	} else if (value !== undefined) {
+		stdout(JSON.stringify(value, null, 2));
+	}
 	return value;
 }
 
@@ -348,8 +381,10 @@ function effectiveBody(
 		}
 		body = { ...body, ...fieldValues };
 	}
-	if (op.body === undefined || (body === undefined && !op.body.required)) return body;
-	const problems: string[] = [];
+	if (op.body === undefined || (body === undefined && !op.body.required)) {
+		return body;
+	}
+	const problems: Array<string> = [];
 	const flagOf = (field: SchemaField) =>
 		inputs.find(({ target }) => target.in === "field" && target.field === field);
 	for (const field of plan.bodyFields) {
@@ -364,12 +399,16 @@ function effectiveBody(
 			continue;
 		}
 		// A binding's value is text, and a field no flag can carry has no flag type to check.
-		if (field.kind === "other" || boundNames(plan.fields).has(field.name)) continue;
+		if (field.kind === "other" || boundNames(plan.fields).has(field.name)) {
+			continue;
+		}
 		const { type, multiple, choices, values, nullable, itemNullable } = flagValue(
 			spec,
 			field.schema,
 		);
-		if (value === null && nullable) continue;
+		if (value === null && nullable) {
+			continue;
+		}
 		const items = multiple ? value : [value];
 		if (
 			!Array.isArray(items) ||
@@ -391,8 +430,9 @@ function effectiveBody(
 			problems.push(`the body field "${field.name}" must be one of ${choices.join(", ")}`);
 		}
 	}
-	if (body === undefined && problems.length === 0)
+	if (body === undefined && problems.length === 0) {
 		problems.push("missing the request body (--request-body)");
+	}
 	if (problems.length > 0) {
 		throw new CrustError("VALIDATION", `${op.id}: ${problems.join("; ")}`, {
 			issues: problems.map((message) => ({ path: "flags.request-body", message })),
@@ -441,10 +481,12 @@ function flagDef(spec: OpenApiSpec, { target }: PlannedInput, plan: CommandPlan)
 		return multiple ? { type, multiple: true, ...restricted } : { type, ...restricted };
 	}
 	// One branch per type: core's flag definition does not distribute over a union `type`.
-	if (type === "number")
+	if (type === "number") {
 		return multiple ? { type, multiple: true, ...fields } : { type, ...fields };
-	if (type === "integer")
+	}
+	if (type === "integer") {
 		return multiple ? { type, multiple: true, ...fields } : { type, ...fields };
+	}
 	// `--no-<name>` is how a user sends `false`.
 	return multiple
 		? { type, multiple: true, negatable: true, ...fields }
@@ -511,7 +553,7 @@ function withoutRequired(
 		...rest,
 		...(kept.length > 0 && { required: kept }),
 		...(Array.isArray(allOf) && {
-			allOf: allOf.map((member) => {
+			allOf: (allOf as ReadonlyArray<unknown>).map((member) => {
 				const node = record(member);
 				return node === undefined ? member : withoutRequired(node, names);
 			}),

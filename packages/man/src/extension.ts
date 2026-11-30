@@ -1,10 +1,11 @@
-import { type BuildFile, type ExtensionFactory, defineExtension } from "@crustjs/core";
+import { defineExtension } from "@crustjs/core";
+import type { BuildFile, ExtensionFactory } from "@crustjs/core";
 import {
 	buildCommandDocumentation,
-	type CommandDocumentation,
 	INSTALLED_COMMAND_NAME_RULE,
 	isInstalledCommandName,
 } from "@crustjs/core/tooling";
+import type { CommandDocumentation } from "@crustjs/core/tooling";
 
 import { MAN } from "./id.ts";
 import { manPageName, renderCommandPage } from "./mdoc.ts";
@@ -19,7 +20,7 @@ export const man: ExtensionFactory<[options?: ManOptions]> = defineExtension(MAN
 	(extension, options = {}) => {
 		const section = options.section ?? 1;
 		return extension.build(async ({ snapshot }) => {
-			const pages: BuildFile[] = [];
+			const pages: Array<BuildFile> = [];
 			const visit = (command: CommandDocumentation, parent?: CommandDocumentation) => {
 				const name = manPageName(command);
 				const where = parent ? ` (command "${command.path.slice(1).join(" ")}")` : "";
@@ -33,7 +34,9 @@ export const man: ExtensionFactory<[options?: ManOptions]> = defineExtension(MAN
 					path: `man/${name}.${section}`,
 					content: renderCommandPage(command, parent, section),
 				});
-				for (const child of command.children) visit(child, command);
+				for (const child of command.children) {
+					visit(child, command);
+				}
 			};
 			visit(buildCommandDocumentation(snapshot));
 			return pages;

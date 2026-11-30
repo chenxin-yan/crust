@@ -17,7 +17,7 @@ export interface InstallSkillOptions {
 	/** Directory `skills/<name>` containing the skill's SKILL.md. A relative path resolves against the working directory. */
 	sourceDir: string | URL;
 	/** Agents to link besides the shared `.agents/skills` folder, which is always linked. Omit to use detected agents. */
-	agents?: readonly AgentTarget[] | undefined;
+	agents?: ReadonlyArray<AgentTarget> | undefined;
 	/** Agent-directory scope. @default "global" */
 	scope?: Scope | undefined;
 	/**
@@ -25,7 +25,7 @@ export interface InstallSkillOptions {
 	 * only those; a conflict elsewhere still throws. Re-pointing an owned link needs no `force`.
 	 * @default false
 	 */
-	force?: boolean | readonly string[] | undefined;
+	force?: boolean | ReadonlyArray<string> | undefined;
 }
 
 export type InstallStatus = "installed" | "repaired" | "up-to-date";
@@ -50,13 +50,13 @@ export interface SharedLinkResult {
 export interface InstallSkillResult {
 	shared: SharedLinkResult;
 	/** Agents reading the shared folder report the shared link's directory and status. */
-	agents: AgentResult[];
+	agents: Array<AgentResult>;
 }
 
 export interface UninstallSkillOptions {
 	name: string;
 	/** Agents whose own links to remove; the shared link stays. Omit to remove every link, shared included. */
-	agents?: readonly AgentTarget[] | undefined;
+	agents?: ReadonlyArray<AgentTarget> | undefined;
 	scope?: Scope | undefined;
 }
 
@@ -73,7 +73,7 @@ export interface SkillStatusOptions {
 	name: string;
 	/** Expected source used to identify stale-target links. A relative path resolves against the working directory. */
 	sourceDir: string | URL;
-	agents?: readonly AgentTarget[] | undefined;
+	agents?: ReadonlyArray<AgentTarget> | undefined;
 	scope?: Scope | undefined;
 }
 
@@ -97,7 +97,7 @@ export interface SkillOptions {
 	 * Hand-authored skill directories built alongside the generated skill. A relative path resolves
 	 * against the working directory, which is the project root during `crust build`.
 	 */
-	extras?: readonly (string | URL)[] | undefined;
+	extras?: ReadonlyArray<string | URL> | undefined;
 	/** Generated command skill name. Defaults to the root command name. */
 	name?: string | undefined;
 	/** Generated command skill description. Defaults to the root command description. */

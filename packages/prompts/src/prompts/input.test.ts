@@ -129,7 +129,9 @@ describe("input — validation", () => {
 			message: "Email?",
 			validate: (v) => {
 				validateCallCount++;
-				if (!v.includes("@")) throw new Error("Must contain @");
+				if (!v.includes("@")) {
+					throw new Error("Must contain @");
+				}
 			},
 		});
 
@@ -153,7 +155,9 @@ describe("input — validation", () => {
 			message: "Name?",
 			default: "bad",
 			validate: (v) => {
-				if (v === "bad") throw new Error("Required");
+				if (v === "bad") {
+					throw new Error("Required");
+				}
 			},
 		});
 
@@ -247,7 +251,9 @@ describe("input — schema validation", () => {
 				version: 1 as const,
 				vendor: "test",
 				validate: <Value>(value: Value) => {
-					if (value === "ok") return { value: "ok" };
+					if (value === "ok") {
+						return { value: "ok" };
+					}
 					return { issues: [{ message: "" }] };
 				},
 			},
@@ -345,7 +351,9 @@ describe("input — schema short-circuit", () => {
 
 describe("input — validate short-circuit", () => {
 	const required = (value: string) => {
-		if (!value) throw new Error("Name is required");
+		if (!value) {
+			throw new Error("Name is required");
+		}
 	};
 
 	it("returns `initial` that passes `validate`", async () => {

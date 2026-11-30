@@ -33,13 +33,13 @@ async function release(): Promise<void> {
 const options: BuildOptions = {};
 const runtimePackage: BuildOptions = { artifact: "package" };
 // Known targets are completion hints; computed strings stay accepted and are checked at build time.
-declare const computedTargets: string[];
+declare const computedTargets: Array<string>;
 const dynamicTargets: BuildOptions = { targets: computedTargets };
 const withStream: BuildOptions = { onLog: (_line, stream) => stream satisfies "stdout" | "stderr" };
 const artifact: BuildArtifact = { kind: "launcher", path: "/x/.crust/root/bin/x.js", command: "x" };
 const result: Promise<BuildResult> = build(options);
 declare const report: BuildReport;
-report.extensions[0]?.files satisfies readonly string[] | undefined;
+report.extensions[0]?.files satisfies ReadonlyArray<string> | undefined;
 
 // @ts-expect-error unknown option
 void build({ target: ["bun-linux-x64"] });

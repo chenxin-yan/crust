@@ -27,7 +27,9 @@ const ports = createStore({
 			type: "number",
 			default: 3000,
 			validate(value) {
-				if (value < 1 || value > 65535) throw new Error("Port must be 1-65535");
+				if (value < 1 || value > 65_535) {
+					throw new Error("Port must be 1-65535");
+				}
 			},
 		},
 	},

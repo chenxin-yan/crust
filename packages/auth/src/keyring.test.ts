@@ -29,7 +29,7 @@ import { keyrings } from "./keyring.ts";
 import { refreshFlights } from "./token-source.ts";
 import type { AuthWarning, CredentialStoreOptions } from "./types.ts";
 
-const roots: string[] = [];
+const roots: Array<string> = [];
 const deadlineMs = keyrings.deadlineMs;
 
 beforeEach(() => {
@@ -43,7 +43,9 @@ afterEach(() => {
 	vi.unstubAllEnvs();
 	vi.unstubAllGlobals();
 	vi.doUnmock("@napi-rs/keyring");
-	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+	for (const root of roots.splice(0)) {
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 /** {@link tokenWorld} with the keyring on, removed after the test. */
@@ -55,7 +57,7 @@ function world(options: Parameters<typeof tokenWorld>[0] = {}) {
 
 /** Another store of the same file with its own options: another process, or a restart. */
 const reopen = (w: ReturnType<typeof world>, keyring?: CredentialStoreOptions["keyring"]) =>
-	credentialStore({ app: w.app, lockTimeout: 5_000, keyring });
+	credentialStore({ app: w.app, lockTimeout: 5000, keyring });
 
 const gate = () => {
 	const { promise, resolve } = Promise.withResolvers<void>();
@@ -83,10 +85,10 @@ describe("keyring backends", () => {
 	});
 
 	it("on Node uses @napi-rs/keyring pinned to the Secret Service on Linux, never keyutils", async () => {
-		const created: unknown[][] = [];
+		const created: Array<Array<unknown>> = [];
 		vi.doMock("@napi-rs/keyring", () => ({
 			AsyncEntry: class {
-				constructor(...args: unknown[]) {
+				constructor(...args: Array<unknown>) {
 					created.push(args);
 				}
 				getPassword = async () => null;
@@ -108,7 +110,7 @@ describe("keyring backends", () => {
 			throw new Error("Cannot find package '@napi-rs/keyring'");
 		});
 		await expect(keyrings.load()).resolves.toBeUndefined();
-		const warnings: AuthWarning[] = [];
+		const warnings: Array<AuthWarning> = [];
 		const w = world({ keyring: { onWarning: (warning) => warnings.push(warning) } });
 		await login(w.source());
 		await login(w.source({ identity: { ...w.identity, profile: "work" } }));
@@ -125,7 +127,7 @@ describe("keyring backends", () => {
 
 	it("a plaintext write through a store without onWarning leaves the warning to a later store of the app", async () => {
 		noKeyring();
-		const warnings: AuthWarning[] = [];
+		const warnings: Array<AuthWarning> = [];
 		const w = world();
 		await login(w.source());
 		const late = reopen(w, { onWarning: (warning) => warnings.push(warning) });
@@ -201,7 +203,9 @@ describe("the file key", () => {
 		void second.finally(() => {
 			settled = true;
 		});
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 100);
+		});
 		expect(settled).toBe(false);
 		held.open();
 		await second;
@@ -222,11 +226,11 @@ describe("the file key", () => {
 	it("is read by every backend call within the deadline: a hung read counts as no keyring", async () => {
 		const keyring = fakeKeyring();
 		keyring.state.get = "hang";
-		const warnings: AuthWarning[] = [];
+		const warnings: Array<AuthWarning> = [];
 		const w = world({ keyring: { onWarning: (warning) => warnings.push(warning) } });
 		const started = performance.now();
 		await login(w.source());
-		expect(performance.now() - started).toBeLessThan(2_000);
+		expect(performance.now() - started).toBeLessThan(2000);
 		expect(w.document().encryption).toEqual({ kind: "plaintext" });
 		expect(warnings).toEqual([{ code: "plaintext-storage" }]);
 		expect(keyring.writes()).toBe(0);
@@ -282,7 +286,7 @@ describe("encrypted records", () => {
 						: { ...own, generation: "g-other" };
 			return { ...document!, records };
 		});
-		const error = await work.get().catch((caught: unknown) => caught);
+		const error = await work.get().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CredentialStoreCorruptError);
 		expect(error).toMatchObject({ key: work.key });
 		await expect(source.get()).resolves.toMatchObject({ value: "AT_DEFAULT" });
@@ -303,7 +307,7 @@ describe("a key that can't be used", () => {
 				() => w.source({ store: reopen(w, {}) }).forceRefresh(),
 				() => login(w.source({ store: reopen(w, {}) })),
 			]) {
-				const error = await call().catch((caught: unknown) => caught);
+				const error = await call().catch((error_: unknown) => error_);
 				expect(error).toBeInstanceOf(CredentialKeyError);
 				expect(error).toMatchObject({ code: "credential-key", reason: "unreadable" });
 			}
@@ -329,7 +333,7 @@ describe("a key that can't be used", () => {
 		const error = await w
 			.source({ store, identity: { ...w.identity, profile: "work" } })
 			.get()
-			.catch((caught: unknown) => caught);
+			.catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(LoginRequiredError);
 		expect(error).toMatchObject({ reason: "key-missing" });
 		expect(readFileSync(w.file, "utf8")).toBe(before);
@@ -372,7 +376,7 @@ describe("a key that can't be used", () => {
 		const error = await w
 			.source({ store, identity: { ...w.identity, profile: "work" } })
 			.get()
-			.catch((caught: unknown) => caught);
+			.catch((error_: unknown) => error_);
 		expect(error).toMatchObject({ code: "login-required", reason: "key-mismatch" });
 		expect(readFileSync(w.file, "utf8")).toBe(before);
 
@@ -418,8 +422,11 @@ describe("a key that can't be used", () => {
 			const w = world({ metadata: { revocation_endpoint: "https://as.example/revoke" } });
 			const source = w.source();
 			await login(source);
-			if (failure === "missing") keyring.entries.clear();
-			else keyring.state.get = "error";
+			if (failure === "missing") {
+				keyring.entries.clear();
+			} else {
+				keyring.state.get = "error";
+			}
 			await expect(w.source({ store: reopen(w, {}) }).logout()).resolves.toEqual({
 				local: "deleted",
 				remote: "skipped",
@@ -475,9 +482,9 @@ describe("a key that can't be used", () => {
 describe("no keyring", () => {
 	it("strict refuses to store a secret in plaintext and writes nothing", async () => {
 		noKeyring();
-		const warnings: AuthWarning[] = [];
+		const warnings: Array<AuthWarning> = [];
 		const w = world({ keyring: { strict: true, onWarning: (warning) => warnings.push(warning) } });
-		const error = await login(w.source()).catch((caught: unknown) => caught);
+		const error = await login(w.source()).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CredentialKeyError);
 		expect(error).toMatchObject({ reason: "unavailable" });
 		expect(w.document().records).toEqual({});
@@ -577,7 +584,7 @@ describe("encryption on the next write", () => {
 
 	it("a refresh reads or creates the key before its mark, and encrypts the response before its commit", async () => {
 		const keyring = fakeKeyring();
-		const steps: string[] = [];
+		const steps: Array<string> = [];
 		const w = world({
 			token: () => {
 				steps.push("request");
@@ -636,7 +643,7 @@ describe("encryption on the next write", () => {
 		const source = w.source();
 		await login(source);
 		vi.spyOn(crypto.subtle, "encrypt").mockRejectedValueOnce(new Error("SENTINEL encrypt failed"));
-		const error = await source.get().catch((caught: unknown) => caught);
+		const error = await source.get().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(RefreshOutcomeUnknownError);
 		expect(String((error as Error).cause)).not.toContain("SENTINEL");
 		expect(w.document().records[source.key].refreshInProgress).toBeDefined();
@@ -815,7 +822,7 @@ describe("an empty keyring entry", () => {
 describe("cancellation", () => {
 	it("an abort during a login's keyring read stops waiting and never writes a key", async () => {
 		const keyring = fakeKeyring();
-		keyrings.deadlineMs = 5_000;
+		keyrings.deadlineMs = 5000;
 		const held = gate();
 		keyring.state.readGate = held.wait;
 		const w = world();
@@ -827,7 +834,9 @@ describe("cancellation", () => {
 		// The keyring answers "no key" right after the abort.
 		held.open();
 		await expect(commit).rejects.toBeInstanceOf(AbortError);
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 100);
+		});
 		expect(keyring.writes()).toBe(0);
 		expect(w.document().records).toEqual({});
 	});
@@ -840,11 +849,15 @@ describe("cancellation", () => {
 		const controller = new AbortController();
 		const commit = ticket.commit(loginTokens(), { signal: controller.signal });
 		await vi.waitFor(() => expect(keyring.calls).toHaveLength(1));
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 50);
+		});
 		controller.abort();
 		await expect(commit).rejects.toBeInstanceOf(AbortError);
 		await lock.release();
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 100);
+		});
 		expect(keyring.writes()).toBe(0);
 		expect(keyring.calls).toHaveLength(1);
 	});
@@ -869,7 +882,7 @@ describe("cancellation", () => {
 
 	it("an abort during the keyring read of get() or status() rejects at once", async () => {
 		const keyring = fakeKeyring();
-		keyrings.deadlineMs = 5_000;
+		keyrings.deadlineMs = 5000;
 		const w = world();
 		await login(w.source(), { expiresAt: undefined });
 		keyring.state.get = "hang";
@@ -883,7 +896,7 @@ describe("cancellation", () => {
 			const pending = call(controller.signal);
 			setTimeout(() => controller.abort(), 50);
 			await expect(pending).rejects.toBeInstanceOf(AbortError);
-			expect(performance.now() - started).toBeLessThan(1_000);
+			expect(performance.now() - started).toBeLessThan(1000);
 		}
 	});
 });
@@ -941,7 +954,9 @@ describe("the other runtime's keyring", () => {
 		const w = world();
 		await login(w.source(), { accessToken: "AT_BUN", expiresAt: undefined });
 		const node = fakeKeyring("napi-keyring");
-		for (const [name, value] of bun.entries) node.entries.set(name, value);
+		for (const [name, value] of bun.entries) {
+			node.entries.set(name, value);
+		}
 		await expect(w.source({ store: reopen(w, {}) }).get()).resolves.toMatchObject({
 			value: "AT_BUN",
 		});

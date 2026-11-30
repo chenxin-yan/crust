@@ -24,7 +24,9 @@ describe("AES-256-GCM secrets", () => {
 		expect(first.iv).not.toBe(second.iv);
 		expect(first.ciphertext).not.toBe(second.ciphertext);
 		const ivs = new Set<string>();
-		for (let index = 0; index < 10_000; index += 1) ivs.add((await seal(key, "AT", aad)).iv);
+		for (let index = 0; index < 10_000; index += 1) {
+			ivs.add((await seal(key, "AT", aad)).iv);
+		}
 		expect(ivs.size).toBe(10_000);
 	});
 
@@ -41,7 +43,7 @@ describe("AES-256-GCM secrets", () => {
 		const key = await importKey(keyBytes());
 		const sealed = await seal(key, "AT", aad);
 		const other = await change();
-		await expect(unseal(other.key ?? key, sealed, other.aad)).rejects.toThrow();
+		await expect(unseal(other.key ?? key, sealed, other.aad)).rejects.toThrow(DOMException);
 	});
 
 	it("refuses a flipped ciphertext or IV byte", async () => {
@@ -54,7 +56,9 @@ describe("AES-256-GCM secrets", () => {
 		};
 		await expect(
 			unseal(key, { ...sealed, ciphertext: flip(sealed.ciphertext) }, aad),
-		).rejects.toThrow();
-		await expect(unseal(key, { ...sealed, iv: flip(sealed.iv) }, aad)).rejects.toThrow();
+		).rejects.toThrow(DOMException);
+		await expect(unseal(key, { ...sealed, iv: flip(sealed.iv) }, aad)).rejects.toThrow(
+			DOMException,
+		);
 	});
 });

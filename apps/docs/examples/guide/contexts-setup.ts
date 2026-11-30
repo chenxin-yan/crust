@@ -16,7 +16,9 @@ export const database = defineContext("database").setup(({ stdout }) => {
 //#region cancellation
 export const config = defineContext("config").setup(async ({ signal }) => {
 	const response = await fetch("https://api.example.com/config", { signal }); // [!code highlight]
-	if (!response.ok) throw new Error(`Config request failed: ${response.status}`);
+	if (!response.ok) {
+		throw new Error(`Config request failed: ${response.status}`);
+	}
 	return response.text();
 });
 //#endregion

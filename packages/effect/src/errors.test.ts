@@ -8,12 +8,12 @@ import {
 	CrustEnvError,
 	CrustOutputError,
 	CrustParseError,
-	type CrustTaggedError,
 	CrustValidationError,
 	fromCrustError,
 	tryCrust,
 	unwrapExit,
 } from "./errors.ts";
+import type { CrustTaggedError } from "./errors.ts";
 
 /** Run an Effect and unwrap its Exit the way handler() does. */
 const runAndUnwrap = async <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
@@ -21,11 +21,11 @@ const runAndUnwrap = async <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
 
 describe("tagged errors", () => {
 	const parentCommand = { meta: { name: "cli" }, args: [], flags: {}, subCommands: {} };
-	const cases: {
+	const cases: Array<{
 		error: CrustTaggedError["cause"];
-		class: Function;
+		class: abstract new (...args: Array<never>) => unknown;
 		tag: CrustTaggedError["_tag"];
-	}[] = [
+	}> = [
 		{
 			error: new CrustError("DEFINITION", "d", { subject: "context", name: "db" }),
 			class: CrustDefinitionError,
@@ -95,7 +95,9 @@ describe("tagged errors", () => {
 			}),
 		);
 		expect(Exit.isFailure(exit)).toBe(true);
-		if (!Exit.isFailure(exit)) return;
+		if (!Exit.isFailure(exit)) {
+			return;
+		}
 		expect(Cause.hasInterruptsOnly(exit.cause)).toBe(true);
 		expect(Cause.hasFails(exit.cause)).toBe(false);
 	});

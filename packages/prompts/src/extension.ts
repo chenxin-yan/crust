@@ -2,12 +2,8 @@
 // @crustjs/prompts/extension — asks for missing values declared with `prompt`
 // ────────────────────────────────────────────────────────────────────────────
 
-import {
-	type ArgSnapshot,
-	type ExtensionFactory,
-	type FlagSnapshot,
-	defineExtension,
-} from "@crustjs/core";
+import { defineExtension } from "@crustjs/core";
+import type { ArgSnapshot, ExtensionFactory, FlagSnapshot } from "@crustjs/core";
 
 import { canPrompt } from "./core/renderer.ts";
 import { confirm } from "./prompts/confirm.ts";
@@ -44,7 +40,7 @@ async function ask(
 	def: ArgSnapshot | FlagSnapshot,
 	message: string,
 	list: boolean,
-	bindText: (text: string | readonly string[]) => void,
+	bindText: (text: string | ReadonlyArray<string>) => void,
 	bindBoolean: (value: boolean) => void,
 ): Promise<void> {
 	if (def.type === "boolean" && !list) {
@@ -83,7 +79,9 @@ async function ask(
 			default: kept,
 			validate: (answer) => {
 				if (answer === "" && def.default !== "") {
-					if (def.required) throw new Error("A value is required");
+					if (def.required) {
+						throw new Error("A value is required");
+					}
 					return;
 				}
 				try {
@@ -91,7 +89,9 @@ async function ask(
 				} catch (error) {
 					// `min` and `max` check supplied values, not the default: one they would refuse
 					// stays as declared.
-					if (answer !== kept) throw error;
+					if (answer !== kept) {
+						throw error;
+					}
 				}
 			},
 		});
@@ -111,13 +111,17 @@ export const prompts: ExtensionFactory = /* @__PURE__ */ defineExtension("crust:
 	.factory((extension) =>
 		extension.preRun((ctx) => async () => {
 			// Typed `run()` captures stderr, so it is never a terminal there.
-			if (!ctx.stderr.isTTY || !canPrompt()) return;
+			if (!ctx.stderr.isTTY || !canPrompt()) {
+				return;
+			}
 			const missing = (source: string | undefined) => source === undefined || source === "default";
 			let gap = false;
 			for (const arg of ctx.command.args) {
 				// A positional argument cannot follow an omitted one, so asking for it could never
 				// bind; a list after `--` is bound apart from the positionals before it.
-				if (gap && arg.variadic !== "afterDoubleDash") continue;
+				if (gap && arg.variadic !== "afterDoubleDash") {
+					continue;
+				}
 				if (arg.prompt !== undefined && missing(ctx.sources.args[arg.name])) {
 					await ask(
 						arg,
@@ -130,7 +134,9 @@ export const prompts: ExtensionFactory = /* @__PURE__ */ defineExtension("crust:
 				gap ||= missing(ctx.sources.args[arg.name]);
 			}
 			for (const [name, flag] of Object.entries(ctx.command.flags)) {
-				if (flag.prompt === undefined || !missing(ctx.sources.flags[name])) continue;
+				if (flag.prompt === undefined || !missing(ctx.sources.flags[name])) {
+					continue;
+				}
 				await ask(
 					flag,
 					flag.prompt,

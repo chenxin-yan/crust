@@ -10,7 +10,7 @@ import type { ShikiTransformer } from "shiki";
 export const CODE_THEMES = { light: "gruvbox-light-hard", dark: "gruvbox-dark-hard" } as const;
 
 /** Only `// ^?` selections get hovers; the annotations are stripped from displayed code. */
-export function twoslashHovers(explicitTrigger = true): ShikiTransformer[] {
+export function twoslashHovers(explicitTrigger = true): Array<ShikiTransformer> {
 	return [
 		transformerTwoslash({
 			explicitTrigger,
@@ -26,7 +26,9 @@ export function twoslashHovers(explicitTrigger = true): ShikiTransformer[] {
 			name: "crust:twoslash-query-hovers",
 			preprocess() {
 				const result = this.meta.twoslash;
-				if (!result) return;
+				if (!result) {
+					return;
+				}
 				// Keep explicit queries discoverable on hover rather than adding inline type panels.
 				this.meta.twoslash = {
 					...result,

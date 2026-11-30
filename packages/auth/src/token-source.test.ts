@@ -31,13 +31,15 @@ import {
 } from "./errors.ts";
 import { createTokenSource, refreshFlights, tokenSource } from "./token-source.ts";
 
-const roots: string[] = [];
+const roots: Array<string> = [];
 
 afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
 	vi.useRealTimers();
-	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+	for (const root of roots.splice(0)) {
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 /** {@link tokenWorld}, removed after the test. */
@@ -134,7 +136,9 @@ describe("refresh", () => {
 			await vi.waitFor(() => expect(w.tokenRequests()).toHaveLength(1));
 			expect(record(w, a.key).refreshInProgress).toBeDefined();
 			// Another process has no share in this process's single-flight slot.
-			if (otherProcess) refreshFlights.clear();
+			if (otherProcess) {
+				refreshFlights.clear();
+			}
 			let settled = false;
 			const second = w
 				.source({ store: credentialStore({ app: w.app }) })
@@ -142,7 +146,9 @@ describe("refresh", () => {
 				.finally(() => {
 					settled = true;
 				});
-			await new Promise((resolve) => setTimeout(resolve, 100));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 100);
+			});
 			expect(settled).toBe(false);
 			held.open();
 			const tokens = await Promise.all([first, second]);
@@ -221,7 +227,7 @@ describe("refresh", () => {
 		const w = world({ token: () => json({ error: "invalid_grant" }, 400) });
 		const source = w.source();
 		await login(source);
-		const error = await source.get().catch((caught: unknown) => caught);
+		const error = await source.get().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(LoginRequiredError);
 		expect((error as LoginRequiredError).reason).toBe("invalid-grant");
 		expect(record(w, source.key).refreshInProgress).toBeUndefined();
@@ -360,7 +366,7 @@ describe("refresh", () => {
 			store: w.store,
 			fetch: w.fetch,
 		});
-		const error = await overridden.get().catch((caught: unknown) => caught);
+		const error = await overridden.get().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CredentialMismatchError);
 		expect((error as CredentialMismatchError).reason).toBe("issuer");
 		const client = createTokenSource({
@@ -408,7 +414,7 @@ describe("refresh", () => {
 	});
 
 	it("writes the mark before the request is sent", async () => {
-		const marks: unknown[] = [];
+		const marks: Array<unknown> = [];
 		const w = world({
 			token: () => {
 				marks.push(record(w, key).refreshInProgress);
@@ -435,6 +441,7 @@ describe("refresh", () => {
 	});
 
 	it("a reset during the refresh discards its tokens, even after another login", async () => {
+		// oxlint-disable-next-line prefer-const -- the token stub below reads it before the test assigns it.
 		let afterReset: (() => Promise<unknown>) | undefined;
 		const w = world({
 			token: async () => {
@@ -445,7 +452,7 @@ describe("refresh", () => {
 		});
 		const source = w.source();
 		await login(source);
-		const error = await source.get().catch((caught: unknown) => caught);
+		const error = await source.get().catch((error_: unknown) => error_);
 		expect(error).toMatchObject({ code: "login-required", reason: "store-changed" });
 		expect(existsSync(w.file)).toBe(false);
 
@@ -520,7 +527,7 @@ describe("logout", () => {
 	});
 
 	it("tombstones the record, then revokes the refresh token with a POST to the endpoint as configured", async () => {
-		const order: string[] = [];
+		const order: Array<string> = [];
 		const w = world({
 			metadata: { revocation_endpoint: "https://revoke.example/revoke?tenant=a" },
 			routes: {
@@ -647,8 +654,12 @@ describe("logout", () => {
 			const answers = fakeFetch({
 				[wellKnown(w.issuer)]: () => json(metadataFor(w.issuer)),
 				[`${w.issuer}/revoke`]: (request) => {
-					if (request.body.get("token_type_hint") === "refresh_token") return json({});
-					if (failure === "a 503") return new Response("", { status: 503 });
+					if (request.body.get("token_type_hint") === "refresh_token") {
+						return json({});
+					}
+					if (failure === "a 503") {
+						return new Response("", { status: 503 });
+					}
 					controller.abort();
 					return new Promise<Response>(() => {});
 				},
@@ -666,7 +677,9 @@ describe("logout", () => {
 		const lock = await holdLock((fn) => withLock(w.file, fn));
 		const controller = new AbortController();
 		const logout = source.logout({ signal: controller.signal });
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 50);
+		});
 		controller.abort();
 		await expect(logout).rejects.toBeInstanceOf(AbortError);
 		await lock.release();
@@ -721,7 +734,9 @@ describe("login tickets", () => {
 		const lock = await holdLock((fn) => withLock(w.file, fn));
 		const controller = new AbortController();
 		const begin = w.source().beginLogin({ signal: controller.signal });
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 50);
+		});
 		controller.abort();
 		await expect(begin).rejects.toBeInstanceOf(AbortError);
 		await lock.release();
@@ -780,9 +795,14 @@ describe("login tickets", () => {
 			const ticket = await source.beginLogin();
 			const lock = await holdLock((fn) => internals.lockIdentity(source.key, fn));
 			const commit = ticket.commit(loginTokens(), { signal: controller.signal });
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			if (stop === "cancel") ticket.cancel();
-			else controller.abort();
+			await new Promise((resolve) => {
+				setTimeout(resolve, 50);
+			});
+			if (stop === "cancel") {
+				ticket.cancel();
+			} else {
+				controller.abort();
+			}
 			await expect(commit).rejects.toBeInstanceOf(AbortError);
 			await lock.release();
 			expect(record(w, source.key)).toBeUndefined();
@@ -865,11 +885,15 @@ describe("cancellation", () => {
 		const lock = await holdLock((fn) => internals.lockIdentity(source.key, fn));
 		const controller = new AbortController();
 		const pending = source.get({ signal: controller.signal });
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 50);
+		});
 		controller.abort();
 		await expect(pending).rejects.toBeInstanceOf(AbortError);
 		await lock.release();
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 50);
+		});
 		expect(w.tokenRequests()).toHaveLength(0);
 		expect(record(w, source.key).refreshInProgress).toBeUndefined();
 	});

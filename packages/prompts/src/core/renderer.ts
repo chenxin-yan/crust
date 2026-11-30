@@ -2,17 +2,11 @@
 // Renderer — Core terminal rendering engine for @crustjs/prompts
 // ────────────────────────────────────────────────────────────────────────────
 
-import * as readline from "node:readline";
+import { clearScreenDown, cursorTo, emitKeypressEvents, moveCursor } from "node:readline";
 
 import { stringWidth } from "@crustjs/style";
-import {
-	getTerminalIO,
-	getTerminalSignal,
-	isCI,
-	type TerminalIO,
-	type TerminalInput,
-	type TerminalOutput,
-} from "@crustjs/utils/terminal";
+import { getTerminalIO, getTerminalSignal, isCI } from "@crustjs/utils/terminal";
+import type { TerminalIO, TerminalInput, TerminalOutput } from "@crustjs/utils/terminal";
 
 import { defaultThemeFor } from "./theme.ts";
 import type { PartialPromptTheme, PromptTheme } from "./types.ts";
@@ -141,13 +135,13 @@ type KeyInfo = { name?: string; ctrl?: boolean; meta?: boolean; shift?: boolean 
  * Keys decoded after a prompt submitted, such as the rest of a pasted `one⏎two⏎`, kept for
  * the next prompt on the same input: the decoder emits a whole chunk before any is handled.
  */
-const typedAhead = new WeakMap<TerminalInput, RawKey[]>();
+const typedAhead = new WeakMap<TerminalInput, Array<RawKey>>();
 
 // ────────────────────────────────────────────────────────────────────────────
 // ANSI escape sequences
 // ────────────────────────────────────────────────────────────────────────────
 
-const ESC = "\x1B[";
+const ESC = "\u001B[";
 const HIDE_CURSOR = `${ESC}?25l`;
 const SHOW_CURSOR = `${ESC}?25h`;
 
@@ -169,7 +163,9 @@ function physicalLineCount(content: string, columns: number): number {
 	for (const line of content.split("\n")) {
 		count++;
 		// `stringWidth` decides what an escape sequence is; a line that fits needs no walk.
-		if (stringWidth(line) <= columns) continue;
+		if (stringWidth(line) <= columns) {
+			continue;
+		}
 		let column = 0;
 		// Where the current row's text starts: measuring from there keeps a long line linear.
 		let start = 0;
@@ -210,7 +206,9 @@ export class NonInteractiveError extends Error {
  */
 export function canPrompt(io?: TerminalIO): boolean {
 	const { input, output } = resolvePromptIO(io);
-	if (!(input.isTTY && output.isTTY)) return false;
+	if (!(input.isTTY && output.isTTY)) {
+		return false;
+	}
 	// CI guards against a pseudo-terminal nobody answers; an injected input (such as
 	// `runInteractive()`'s fake terminal) is answered by whoever injected it.
 	return !isCI() || input !== process.stdin;
@@ -285,7 +283,9 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			return;
 		}
 
-		if (!canPrompt({ input: stdin, output })) throw new NonInteractiveError();
+		if (!canPrompt({ input: stdin, output })) {
+			throw new NonInteractiveError();
+		}
 		activeInputs.add(stdin);
 		activeOutputs.add(output);
 
@@ -297,7 +297,9 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 
 		// ── Cleanup helper ──────────────────────────────────────────────
 		function cleanup(): void {
-			if (isCleanedUp) return;
+			if (isCleanedUp) {
+				return;
+			}
 			isCleanedUp = true;
 			process.removeListener("exit", cleanup);
 			signal?.removeEventListener("abort", onAbort);
@@ -321,9 +323,9 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 
 			// Erase previous frame
 			if (prevLineCount > 0) {
-				readline.cursorTo(readlineOutput, 0);
-				readline.moveCursor(readlineOutput, 0, -(prevLineCount - 1));
-				readline.clearScreenDown(readlineOutput);
+				cursorTo(readlineOutput, 0);
+				moveCursor(readlineOutput, 0, -(prevLineCount - 1));
+				clearScreenDown(readlineOutput);
 			}
 
 			output.write(content);
@@ -339,6 +341,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 		const resizable =
 			typeof emitter.on === "function" && typeof emitter.removeListener === "function"
 				? // SAFETY: checked above; Node's tty.WriteStream emits "resize" when the width changes.
+					// oxlint-disable-next-line quality/no-chained-type-assertions -- TerminalOutput and EventEmitter do not overlap.
 					(output as unknown as NodeJS.EventEmitter)
 				: undefined;
 		function onResize(): void {
@@ -359,18 +362,22 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 		let renderPending: ReturnType<typeof setTimeout> | null = null;
 
 		function scheduleRender(): void {
-			if (renderPending !== null) return;
+			if (renderPending !== null) {
+				return;
+			}
 			renderPending = setTimeout(() => {
 				renderPending = null;
-				if (isCleanedUp) return;
+				if (isCleanedUp) {
+					return;
+				}
 				// The keypress handler's try/catch has already returned by the time
 				// this timer fires, so a throwing render must be caught here or it
 				// escapes as an uncaught exception with the prompt still pending.
 				try {
 					renderFrame(render(state, theme));
-				} catch (err) {
+				} catch (error) {
 					cleanup();
-					reject(err);
+					reject(error);
 				}
 			}, 0);
 		}
@@ -385,9 +392,11 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 		function cancel(reason: unknown): void {
 			flushRender();
 			try {
-				if (renderCancelled) renderFrame(renderCancelled(state, theme));
-			} catch (err) {
-				reason = err;
+				if (renderCancelled) {
+					renderFrame(renderCancelled(state, theme));
+				}
+			} catch (error) {
+				reason = error;
 			}
 			output.write("\n");
 			cleanup();
@@ -400,13 +409,15 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 		}
 
 		// Decoded but not yet handled, in order; what is left at submit goes to `typedAhead`.
-		const unhandled: RawKey[] = [];
+		const unhandled: Array<RawKey> = [];
 		// A handleKey call is in flight; Ctrl+C or Ctrl+D must not wait behind it.
 		let handling = false;
 		const cancelled = () => new DOMException("Prompt was cancelled.", "AbortError");
 
 		function onKeypress(ch: string | undefined, key?: KeyInfo): void {
-			if (isCleanedUp) return;
+			if (isCleanedUp) {
+				return;
+			}
 			// Ctrl+C or Ctrl+D (end of input) → reject with a standard AbortError
 			const isCancelKey = key?.ctrl === true && (key.name === "c" || key.name === "d");
 			// Keys typed ahead of it in the same chunk run first, so a submit there hands it to the next prompt.
@@ -416,7 +427,9 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			}
 			unhandled.push([ch, key]);
 			// A handler still running after this tick waits on something; cancel as a later Ctrl+C would.
-			if (isCancelKey) setTimeout(() => !isCleanedUp && handling && cancel(cancelled()), 0);
+			if (isCancelKey) {
+				setTimeout(() => !isCleanedUp && handling && cancel(cancelled()), 0);
+			}
 
 			const event: KeypressEvent = {
 				char: ch ?? "",
@@ -431,7 +444,9 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			// the previous one to finish before reading state
 			processing = processing.then(async () => {
 				unhandled.shift();
-				if (isCleanedUp) return;
+				if (isCleanedUp) {
+					return;
+				}
 				if (isCancelKey) {
 					cancel(cancelled());
 					return;
@@ -442,7 +457,9 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 					const result = await handleKey(event, state);
 					handling = false;
 					// A render failure or cancellation may have released these streams while awaiting.
-					if (isCleanedUp) return;
+					if (isCleanedUp) {
+						return;
+					}
 
 					if (isSubmit(result)) {
 						// Submit must render immediately — cancel any pending render
@@ -455,23 +472,25 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 						// Write newline to move past the prompt
 						output.write("\n");
 						cleanup();
-						if (unhandled.length > 0) typedAhead.set(stdin, unhandled.splice(0));
+						if (unhandled.length > 0) {
+							typedAhead.set(stdin, unhandled.splice(0));
+						}
 						resolve(value);
 					} else {
 						state = result;
 						scheduleRender();
 					}
-				} catch (err) {
+				} catch (error) {
 					flushRender();
 					cleanup();
-					reject(err);
+					reject(error);
 				}
 			});
 		}
 
 		// ── Initialize ──────────────────────────────────────────────────
 		try {
-			readline.emitKeypressEvents(stdin);
+			emitKeypressEvents(stdin);
 			if (stdin.setRawMode) {
 				stdin.setRawMode(true);
 				rawModeEnabled = true;
@@ -489,10 +508,12 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 
 			const ahead = typedAhead.get(stdin) ?? [];
 			typedAhead.delete(stdin);
-			for (const [ch, key] of ahead) onKeypress(ch, key);
-		} catch (err) {
+			for (const [ch, key] of ahead) {
+				onKeypress(ch, key);
+			}
+		} catch (error) {
 			cleanup();
-			reject(err);
+			reject(error);
 		}
 	});
 }

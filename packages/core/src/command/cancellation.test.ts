@@ -76,7 +76,7 @@ describe("invocation cancellation signal", () => {
 	it("execute({ signal }) cancels silently with exit code 130", async () => {
 		const { ready, action } = awaitingSignal();
 		const controller = new AbortController();
-		const stderr: string[] = [];
+		const stderr: Array<string> = [];
 		const exitCode = new Crust("cli").action(action).execute({
 			argv: [],
 			io: { stdout: { write() {} }, stderr: lineSink(stderr) },
@@ -117,7 +117,7 @@ describe("invocation cancellation signal", () => {
 	it("keeps a caller's non-AbortError reason and renders it as an ordinary failure", async () => {
 		const { ready, action } = awaitingSignal();
 		const controller = new AbortController();
-		const stderr: string[] = [];
+		const stderr: Array<string> = [];
 		const exitCode = new Crust("cli").action(action).execute({
 			argv: [],
 			io: { stdout: { write() {} }, stderr: lineSink(stderr) },
@@ -138,8 +138,8 @@ describe("invocation cancellation signal", () => {
 		"execute() keeps the %s exit code %i when Context disposal fails after it",
 		async (name, code) => {
 			const { ready, action } = awaitingSignal();
-			const seen: unknown[] = [];
-			const stderr: string[] = [];
+			const seen: Array<unknown> = [];
+			const stderr: Array<string> = [];
 			const resource = defineContext("resource").setup(({ defer }) => {
 				defer(() => {
 					throw new Error("db close failed");
@@ -177,8 +177,8 @@ describe("invocation cancellation signal", () => {
 		"execute() passes each Context disposal failure after %s to the renderer's cleanup and exits %i",
 		async (name, code) => {
 			const { ready, action } = awaitingSignal();
-			const cleanups: unknown[] = [];
-			const stderr: string[] = [];
+			const cleanups: Array<unknown> = [];
+			const stderr: Array<string> = [];
 			const dbError = new Error("db close failed");
 			const cacheError = new Error("cache close failed");
 			const resource = defineContext("resource").setup(({ defer }) => {
@@ -219,8 +219,8 @@ describe("invocation cancellation signal", () => {
 	it("execute() keeps exit code 130 and renders only the dispose failure when an action's await using fails while aborting", async () => {
 		const { ready, action } = awaitingSignal();
 		const controller = new AbortController();
-		const seen: unknown[] = [];
-		const stderr: string[] = [];
+		const seen: Array<unknown> = [];
+		const stderr: Array<string> = [];
 		const exitCode = new Crust("cli")
 			.extend(
 				defineExtension("errors").onError((error) => {
@@ -255,9 +255,9 @@ describe("invocation cancellation signal", () => {
 		async (_, withCleanup) => {
 			const { ready, action } = awaitingSignal();
 			const controller = new AbortController();
-			const rendered: unknown[] = [];
-			const cleanups: unknown[] = [];
-			const stderr: string[] = [];
+			const rendered: Array<unknown> = [];
+			const cleanups: Array<unknown> = [];
+			const stderr: Array<string> = [];
 			const exitCode = new Crust("cli")
 				.extend(
 					defineExtension("render").renderer((ctx) => ({
@@ -310,7 +310,7 @@ describe("invocation cancellation signal", () => {
 	});
 
 	it("execute() exits 1 for an action's SuppressedError that does not wrap cancellation", async () => {
-		const stderr: string[] = [];
+		const stderr: Array<string> = [];
 		const exitCode = await new Crust("cli")
 			.action(async () => {
 				await using _connection = failingConnection();
@@ -379,7 +379,9 @@ describe("invocation cancellation signal", () => {
 				.action(async () => {
 					started.resolve();
 					await released.promise;
-					if (outcome === "fails") throw new Error("write failed");
+					if (outcome === "fails") {
+						throw new Error("write failed");
+					}
 				})
 				.execute({ argv: [], io: quiet });
 
@@ -475,7 +477,7 @@ describe("invocation cancellation signal", () => {
 	});
 
 	it("shares one signal between Context setups, Extension hooks and the action, including the onError fallback context", async () => {
-		const seen: AbortSignal[] = [];
+		const seen: Array<AbortSignal> = [];
 		const dependency = defineContext("dependency").setup(({ signal }) => {
 			seen.push(signal);
 		});
@@ -503,7 +505,9 @@ describe("invocation cancellation signal", () => {
 
 		await app.execute({ argv: [], io: quiet });
 		expect(seen).toHaveLength(4);
-		for (const signal of seen) expect(signal).toBe(seen[0]!);
+		for (const signal of seen) {
+			expect(signal).toBe(seen[0]!);
+		}
 
 		seen.length = 0;
 		await app.execute({ argv: ["--bogus"], io: quiet });

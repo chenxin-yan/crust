@@ -17,7 +17,7 @@ import { app as completeExample } from "../examples/modules/completion-complete"
 import { app as extensionsExample } from "../examples/modules/extensions/index";
 
 const read = (path: string) => readFile(new URL(path, import.meta.url), "utf8");
-const runGuideExample = (file: string, args: string[], cwd?: string) =>
+const runGuideExample = (file: string, args: Array<string>, cwd?: string) =>
 	spawnSync(
 		"bun",
 		[fileURLToPath(new URL(`../examples/guide/${file}`, import.meta.url)), ...args],
@@ -33,7 +33,9 @@ it("the disposable Context example cleans up after success and failure", async (
 	for (const fail of [false, true]) {
 		const app = new Crust("work").provide(database()).action(async ({ ctx, stdout }) => {
 			const db = await ctx.database;
-			if (fail) throw new Error("query failed");
+			if (fail) {
+				throw new Error("query failed");
+			}
 			stdout(db.query("select 1"));
 		});
 		const outcome = await app.run([]);
@@ -215,7 +217,9 @@ it("error-handling debug example prints the stack and the cause chain under --de
 
 it("error-handling debug example prints a deep cause chain to its root", async () => {
 	let error = new Error("ROOT_CAUSE");
-	for (let depth = 1; depth <= 6; depth++) error = new Error(`WRAPPER_${depth}`, { cause: error });
+	for (let depth = 1; depth <= 6; depth++) {
+		error = new Error(`WRAPPER_${depth}`, { cause: error });
+	}
 	const app = new Crust("app").extend(debug).action(() => {
 		throw error;
 	});

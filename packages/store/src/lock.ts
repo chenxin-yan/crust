@@ -4,12 +4,8 @@
 
 import { isErrnoException } from "@crustjs/utils/error";
 
-import {
-	CrustStoreError,
-	type IOErrorDetails,
-	type LockErrorDetails,
-	type LockOwner,
-} from "./errors.ts";
+import { CrustStoreError } from "./errors.ts";
+import type { IOErrorDetails, LockErrorDetails, LockOwner } from "./errors.ts";
 import { abortableSleep, BUSY_CODES, ensureDirectory, MAX_RETRY_DELAY_MS } from "./persistence.ts";
 
 /** How long {@link withLock} waits for a lock by default. */
@@ -27,7 +23,9 @@ const PID_RULE_PLATFORMS: ReadonlySet<string> = new Set(["darwin", "win32"]);
  * @throws {CrustStoreError} `DEFINITION` unless `timeout` is undefined or a finite number >= 0.
  */
 export function checkLockTimeout(option: string, timeout: number | undefined): void {
-	if (timeout === undefined || (Number.isFinite(timeout) && timeout >= 0)) return;
+	if (timeout === undefined || (Number.isFinite(timeout) && timeout >= 0)) {
+		return;
+	}
 	throw new CrustStoreError(
 		"DEFINITION",
 		`"${option}" must be a finite number of milliseconds, at least 0: got ${String(timeout)}`,
@@ -72,7 +70,7 @@ interface Blocker {
 const readTrimmed = (path: string): Promise<string | null> =>
 	process
 		.getBuiltinModule("node:fs/promises")
-		.readFile(path, "utf-8")
+		.readFile(path, "utf8")
 		.then(
 			(text) => text.trim() || null,
 			() => null,
@@ -108,12 +106,12 @@ const isNullableString = (value: unknown) => value === null || typeof value === 
 async function readRecord(path: string): Promise<LockRecord | "unreadable" | undefined> {
 	let text: string;
 	try {
-		text = await process.getBuiltinModule("node:fs/promises").readFile(path, "utf-8");
-	} catch (err: unknown) {
-		return isErrnoException(err) && err.code === "ENOENT" ? undefined : "unreadable";
+		text = await process.getBuiltinModule("node:fs/promises").readFile(path, "utf8");
+	} catch (error: unknown) {
+		return isErrnoException(error) && error.code === "ENOENT" ? undefined : "unreadable";
 	}
 	try {
-		const record: Partial<Record<keyof LockRecord, unknown>> | null = JSON.parse(text);
+		const record = JSON.parse(text) as Partial<Record<keyof LockRecord, unknown>> | null;
 		if (
 			typeof record?.ownerId === "string" &&
 			typeof record.pid === "number" &&
@@ -141,11 +139,15 @@ function probeProcess(pid: number): "exists" | "gone" | "unknown" {
 	try {
 		process.kill(pid, 0);
 		return "exists";
-	} catch (err: unknown) {
-		if (!isErrnoException(err)) return "unknown";
-		if (err.code === "ESRCH") return "gone";
+	} catch (error: unknown) {
+		if (!isErrnoException(error)) {
+			return "unknown";
+		}
+		if (error.code === "ESRCH") {
+			return "gone";
+		}
 		// EPERM: the process exists but belongs to another user.
-		return err.code === "EPERM" ? "exists" : "unknown";
+		return error.code === "EPERM" ? "exists" : "unknown";
 	}
 }
 
@@ -157,7 +159,9 @@ async function judge(
 	record: LockRecord | "unreadable",
 	self: Omit<LockRecord, "ownerId" | "createdAt">,
 ): Promise<Blocker["verdict"]> {
-	if (record === "unreadable" || record.platform !== self.platform) return "unknown";
+	if (record === "unreadable" || record.platform !== self.platform) {
+		return "unknown";
+	}
 	if (self.platform === "linux") {
 		// A pid identifies a process only within one machine, boot, and PID namespace.
 		const { machineId, bootId, pidNamespace, startTime } = record;
@@ -172,13 +176,19 @@ async function judge(
 			return "unknown";
 		}
 		const probe = probeProcess(record.pid);
-		if (probe !== "exists") return probe === "gone" ? "dead" : "unknown";
+		if (probe !== "exists") {
+			return probe === "gone" ? "dead" : "unknown";
+		}
 		const current = await readStartTime(record.pid);
-		if (current === null) return "unknown";
+		if (current === null) {
+			return "unknown";
+		}
 		return current === startTime ? "alive" : "dead";
 	}
 	// Assumes no two machines with the same hostname share the directory.
-	if (!PID_RULE_PLATFORMS.has(self.platform) || record.host !== self.host) return "unknown";
+	if (!PID_RULE_PLATFORMS.has(self.platform) || record.host !== self.host) {
+		return "unknown";
+	}
 	const probe = probeProcess(record.pid);
 	return probe === "gone" ? "dead" : probe === "exists" ? "alive" : "unknown";
 }
@@ -189,19 +199,21 @@ async function createRecord(path: string, record: LockRecord): Promise<boolean> 
 	let handle;
 	try {
 		handle = await open(path, "wx", 0o600);
-	} catch (err: unknown) {
-		if (isErrnoException(err) && err.code === "EEXIST") return false;
-		throw err;
+	} catch (error: unknown) {
+		if (isErrnoException(error) && error.code === "EEXIST") {
+			return false;
+		}
+		throw error;
 	}
 	try {
 		await handle.writeFile(JSON.stringify(record));
 		await handle.close();
-	} catch (err: unknown) {
+	} catch (error: unknown) {
 		await handle.close().catch(() => {});
 		// This call created the file: a record left behind would block every waiter, and an empty
 		// one reads as `unknown` until deleted by hand.
 		await rm(path, { force: true }).catch(() => {});
-		throw err;
+		throw error;
 	}
 	return true;
 }
@@ -217,12 +229,14 @@ async function release(path: string, ownerId: string): Promise<void> {
 	// A refused delete is tried again: a lock left behind blocks every waiter while this process lives.
 	for (let attempt = 0; attempt < 3; attempt++) {
 		const record = await readRecord(path);
-		if (record === undefined || record === "unreadable" || record.ownerId !== ownerId) return;
+		if (record === undefined || record === "unreadable" || record.ownerId !== ownerId) {
+			return;
+		}
 		try {
 			await rm(path, { force: true });
 			return;
-		} catch (err: unknown) {
-			error = err;
+		} catch (error_: unknown) {
+			error = error_;
 		}
 		await process.getBuiltinModule("node:timers/promises").setTimeout(10);
 	}
@@ -239,9 +253,9 @@ async function releasing<T>(path: string, ownerId: string, fn: () => Promise<T>)
 	let result: T;
 	try {
 		result = await fn();
-	} catch (err: unknown) {
+	} catch (error: unknown) {
 		await release(path, ownerId).catch(() => {});
-		throw err;
+		throw error;
 	}
 	await release(path, ownerId);
 	return result;
@@ -259,7 +273,9 @@ async function recoverOrBlock(
 	signal: AbortSignal | undefined,
 ): Promise<Blocker | undefined> {
 	const owner = await readRecord(lockPath);
-	if (owner === undefined) return undefined;
+	if (owner === undefined) {
+		return undefined;
+	}
 	const verdict = await judge(owner, self);
 	if (owner === "unreadable" || verdict !== "dead") {
 		return { path: lockPath, verdict, owner: owner === "unreadable" ? undefined : owner };
@@ -271,7 +287,9 @@ async function recoverOrBlock(
 	// so and its leftover blocks recovery until it is deleted by hand.
 	const recoverBlocker = async (): Promise<Blocker | undefined> => {
 		const current = await readRecord(recoverPath);
-		if (current === undefined) return undefined;
+		if (current === undefined) {
+			return undefined;
+		}
 		return {
 			path: recoverPath,
 			verdict: await judge(current, self),
@@ -285,7 +303,9 @@ async function recoverOrBlock(
 	}
 
 	const recoverer = { ...self, ownerId: crypto.randomUUID(), createdAt: new Date().toISOString() };
-	if (!(await createRecord(recoverPath, recoverer))) return recoverBlocker();
+	if (!(await createRecord(recoverPath, recoverer))) {
+		return recoverBlocker();
+	}
 	await releasing(recoverPath, recoverer.ownerId, async () => {
 		// Since the verdict, another waiter may have recovered this lock and a successor taken
 		// the path: only the record that was judged dead is removed.
@@ -316,18 +336,22 @@ export async function checkDirectory(
 	path: string,
 	operation: IOErrorDetails["operation"],
 ): Promise<boolean> {
-	if (process.platform === "win32") return true;
+	if (process.platform === "win32") {
+		return true;
+	}
 	const dir = process.getBuiltinModule("node:path").dirname(path);
 	let stats;
 	try {
 		stats = await process.getBuiltinModule("node:fs/promises").lstat(dir);
-	} catch (err: unknown) {
-		if (isErrnoException(err) && err.code === "ENOENT") return false;
+	} catch (error: unknown) {
+		if (isErrnoException(error) && error.code === "ENOENT") {
+			return false;
+		}
 		throw new CrustStoreError(
 			"IO",
 			`Failed to inspect store directory: ${dir}`,
 			{ path, operation },
-			err,
+			error,
 		);
 	}
 	if (stats.isDirectory() && stats.uid === process.getuid?.() && (stats.mode & 0o022) === 0) {
@@ -349,7 +373,9 @@ async function validateDirectory(
 	operation: LockedOperation,
 	signal: AbortSignal | undefined,
 ): Promise<void> {
-	if (await checkDirectory(path, operation)) return;
+	if (await checkDirectory(path, operation)) {
+		return;
+	}
 	// A cancelled call creates nothing.
 	signal?.throwIfAborted();
 	// Checked again once created: another process may have created it first, with its own mode.
@@ -440,7 +466,9 @@ export async function withOperationLock<T>(
 		await validateDirectory(path, operation, signal);
 		signal?.throwIfAborted();
 		// The first attempt always runs; no later one starts past the deadline.
-		if (!first && performance.now() >= deadline) throw timeoutError(blocker);
+		if (!first && performance.now() >= deadline) {
+			throw timeoutError(blocker);
+		}
 		first = false;
 		const record = { ...self, ownerId: crypto.randomUUID(), createdAt: new Date().toISOString() };
 		try {
@@ -449,21 +477,27 @@ export async function withOperationLock<T>(
 				break;
 			}
 			const found = await recoverOrBlock(lockPath, self, deadline, signal);
-			if (found === undefined) continue;
+			if (found === undefined) {
+				continue;
+			}
 			blocker = found;
-		} catch (err: unknown) {
-			if (err instanceof CrustStoreError || (signal?.aborted && err === signal.reason)) throw err;
-			if (isErrnoException(err) && err.code === "ENOENT") {
+		} catch (error: unknown) {
+			if (error instanceof CrustStoreError || (signal?.aborted && error === signal.reason)) {
+				throw error;
+			}
+			if (isErrnoException(error) && error.code === "ENOENT") {
 				await ensureDirectory(path, 0o700);
 				continue;
 			}
-			if (!isWindowsContention(err)) {
-				throw new CrustStoreError("IO", `Failed to lock: ${path}`, { path, operation }, err);
+			if (!isWindowsContention(error)) {
+				throw new CrustStoreError("IO", `Failed to lock: ${path}`, { path, operation }, error);
 			}
 			blocker = { path: lockPath, verdict: "unknown", owner: undefined };
 		}
 		const remaining = deadline - performance.now();
-		if (remaining <= 0) throw timeoutError(blocker);
+		if (remaining <= 0) {
+			throw timeoutError(blocker);
+		}
 		await abortableSleep(Math.min(delay * (1 + Math.random()), remaining), signal);
 	}
 	return releasing(lockPath, ownerId, fn);

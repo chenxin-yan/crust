@@ -89,7 +89,7 @@ export interface InvocationOptions<Event = unknown> {
 	 * doubles from `factory.of(value)`, wherever they are provided: the root, an Extension, or a
 	 * command. A name nothing provides is ignored.
 	 */
-	provide?: readonly AnyContextInstance[] | undefined;
+	provide?: ReadonlyArray<AnyContextInstance> | undefined;
 }
 
 /**
@@ -114,7 +114,7 @@ export interface InvocationOptions<Event = unknown> {
  */
 export interface ExecuteOptions {
 	/** Arguments to parse; defaults to `process.argv.slice(2)`. */
-	argv?: readonly string[] | undefined;
+	argv?: ReadonlyArray<string> | undefined;
 	/**
 	 * Streams that replace the process's, such as in in-process tests; each one omitted stays the
 	 * process's. `stdin` takes any async iterable of text or bytes, such as a Node.js readable
@@ -152,7 +152,7 @@ export interface ExecuteOptions {
 	 * Context instances that replace the app's same-name Contexts for this invocation, such as
 	 * test doubles from `factory.of(value)`; see {@link InvocationOptions.provide}.
 	 */
-	provide?: readonly AnyContextInstance[] | undefined;
+	provide?: ReadonlyArray<AnyContextInstance> | undefined;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -222,7 +222,7 @@ type ResolveBaseType<F> = "parse" extends keyof F
 
 type ResolveUnparsedType<F> = F extends {
 	type: "string";
-	choices: readonly (infer C extends string)[];
+	choices: ReadonlyArray<infer C extends string>;
 }
 	? C
 	: F extends { type: infer T extends ValueType }
@@ -248,15 +248,18 @@ type ResolveUnparsedType<F> = F extends {
  * }
  * ```
  */
+// oxlint-disable-next-line typescript/no-empty-object-type -- packages add keys by declaration merging.
 export interface ArgExtras {}
 
 /** Keys a package adds to every flag definition and `FlagSnapshot`; see {@link ArgExtras}. */
+// oxlint-disable-next-line typescript/no-empty-object-type -- packages add keys by declaration merging.
 export interface FlagExtras {}
 
 /**
  * Keys a package adds to command metadata (`defineCommand(name, config, …)`, inline
  * `.command(name, config, …)`, and `CommandSnapshot.meta`); see {@link ArgExtras}.
  */
+// oxlint-disable-next-line typescript/no-empty-object-type -- packages add keys by declaration merging.
 export interface CommandExtras {}
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -329,7 +332,7 @@ interface StringArgDef<ParseOutput = unknown> extends ArgDefBase, NoRange {
 	 * @example
 	 * { name: "target", type: "string", choices: ["browser", "bun", "node"] }
 	 */
-	choices?: readonly string[] | undefined;
+	choices?: ReadonlyArray<string> | undefined;
 	/**
 	 * Custom synchronous parser for the raw argv string. Runs after `choices`
 	 * validation and per element for variadic args. Its return type becomes the
@@ -453,7 +456,7 @@ export type ArgDef =
 	| SchemaArgDef;
 
 /** Ordered tuple of positional argument definitions */
-export type ArgsDef = readonly ArgDef[];
+export type ArgsDef = ReadonlyArray<ArgDef>;
 
 // ────────────────────────────────────────────────────────────────────────────
 // FlagDef — Named flag definition (discriminated by `type` × `multiple`)
@@ -466,7 +469,7 @@ interface FlagDefBase extends FlagExtras {
 	/** Single-character (one code point) short alias (e.g. `"v"` → `-v`) */
 	short?: string | undefined;
 	/** Additional aliases (e.g. `["out"]` → `--out`); one-character aliases also accept one dash. */
-	aliases?: readonly string[] | undefined;
+	aliases?: ReadonlyArray<string> | undefined;
 	/** When `true`, the parser throws if the flag is not provided */
 	required?: true | undefined;
 	/**
@@ -494,7 +497,7 @@ interface FlagDefBase extends FlagExtras {
 	 * @example
 	 * { jq: { type: "string", requires: ["json"] }, json: { type: "boolean" } }
 	 */
-	requires?: readonly string[] | undefined;
+	requires?: ReadonlyArray<string> | undefined;
 	/** Only an exclusive group has members — see {@link ExclusiveFlagDef} */
 	flags?: never;
 }
@@ -504,7 +507,7 @@ interface FlagDefBase extends FlagExtras {
  * name, or a list of names where the first one that is set wins. Help shows the names, never
  * the values.
  */
-export type FlagEnv = string | readonly [string, ...string[]];
+export type FlagEnv = string | readonly [string, ...Array<string>];
 
 /** Occurrence fields of a single-value flag — `multiple` and `delimiter` must be omitted. */
 interface SingleOccurrenceFields {
@@ -551,7 +554,7 @@ type StringFlagFields<Default, ParseOutput> = {
 	 * `choices` throws `CrustError("PARSE", …)` before any `parse` transform
 	 * is applied. Also consumed by shell-completion extensions.
 	 */
-	choices?: readonly string[] | undefined;
+	choices?: ReadonlyArray<string> | undefined;
 	/**
 	 * Custom synchronous parser for the raw argv string. For multi-value
 	 * flags it runs once per occurrence. The return type becomes the flag's
@@ -592,7 +595,7 @@ type TypedFlagDef<T extends ValueType, ParseOutput = unknown> = SingleFlagBase &
 /** A repeatable core flag for the declared value type. */
 type TypedMultiFlagDef<T extends ValueType, ParseOutput = unknown> = MultiFlagBase & {
 	type: T;
-} & CoreFlagFields<T, readonly Resolve<T>[], ParseOutput>;
+} & CoreFlagFields<T, ReadonlyArray<Resolve<T>>, ParseOutput>;
 
 /** Shared fields for schema-backed flags (exclusive mode) */
 interface SchemaFlagBase extends Omit<FlagDefBase, "schema" | "required">, NoRange {
@@ -791,12 +794,12 @@ export type InferArgValue<A extends ArgDef> = A extends {
 	? InferOutput<S>
 	: A extends { variadic: VariadicMode }
 		? A extends { required: true; default?: undefined }
-			? [ResolveBaseType<A>, ...ResolveBaseType<A>[]]
-			: ResolveBaseType<A>[]
+			? [ResolveBaseType<A>, ...Array<ResolveBaseType<A>>]
+			: Array<ResolveBaseType<A>>
 		: | ("variadic" extends keyof A
 					? [Extract<A["variadic"], VariadicMode>] extends [never]
 						? never
-						: ResolveBaseType<A>[]
+						: Array<ResolveBaseType<A>>
 					: never)
 			| (A extends { required: true }
 					? ResolveBaseType<A>
@@ -810,16 +813,16 @@ export type InferArgValue<A extends ArgDef> = A extends {
 
 // Accumulate duplicates so long positional actions do not exhaust instantiation depth.
 type DuplicateArgNames<
-	A extends readonly ArgDef[],
+	A extends ReadonlyArray<ArgDef>,
 	Seen extends string = never,
 	Duplicates extends string = never,
-> = A extends readonly [infer Head extends ArgDef, ...infer Tail extends readonly ArgDef[]]
+> = A extends readonly [infer Head extends ArgDef, ...infer Tail extends ReadonlyArray<ArgDef>]
 	? DuplicateArgNames<Tail, Seen | Head["name"], Duplicates | (Head["name"] & Seen)>
 	: Duplicates;
 
-type InferDuplicateArgs<A extends readonly ArgDef[]> = A extends readonly [
+type InferDuplicateArgs<A extends ReadonlyArray<ArgDef>> = A extends readonly [
 	infer Head extends ArgDef,
-	...infer Tail extends readonly ArgDef[],
+	...infer Tail extends ReadonlyArray<ArgDef>,
 ]
 	? { [K in Head["name"]]: InferArgValue<Head> } & InferDuplicateArgs<Tail>
 	: {};
@@ -831,7 +834,7 @@ type InferDuplicateArgs<A extends readonly ArgDef[]> = A extends readonly [
  * the builder only produces fixed tuples. Unions of tuples distribute through
  * `InferArgs`'s naked conditional, so each member is inferred separately.
  */
-type InferArgsTuple<A extends readonly ArgDef[]> = number extends A["length"]
+type InferArgsTuple<A extends ReadonlyArray<ArgDef>> = number extends A["length"]
 	? {}
 	: [DuplicateArgNames<A>] extends [never]
 		? { [D in A[number] as D["name"]]: InferArgValue<D> }
@@ -885,13 +888,13 @@ type InferFlagValue<F extends FlagDef> = F extends {
 			? number
 			: F extends { multiple: true }
 				? F extends { required: true; default?: undefined }
-					? [ResolveBaseType<F>, ...ResolveBaseType<F>[]]
+					? [ResolveBaseType<F>, ...Array<ResolveBaseType<F>>]
 					: // See InferArgValue: narrow on default presence. With `parse`,
 						// the raw default is `string[]` while ResolveBaseType<F> is the
 						// parsed element type.
-						F extends { default: readonly unknown[] }
-						? ResolveBaseType<F>[]
-						: ResolveBaseType<F>[] | undefined
+						F extends { default: ReadonlyArray<unknown> }
+						? Array<ResolveBaseType<F>>
+						: Array<ResolveBaseType<F>> | undefined
 				: F extends { required: true }
 					? ResolveBaseType<F>
 					: F extends { default: infer Default }
@@ -928,7 +931,7 @@ export type InferFlags<F> = F extends FlagsDef
 export type RunInputValue =
 	| URL
 	| JsonValue
-	| readonly RunInputValue[]
+	| ReadonlyArray<RunInputValue>
 	| { readonly flag: string; readonly value?: RunInputValue | undefined };
 
 /** Runtime-erased structured `run()` input bound by `parseStructured`. */
@@ -953,7 +956,7 @@ type InputBaseValue<D> = true extends IsUnion<D> | IsUnion<D[keyof D & "type"]>
 					: D extends { type: "json" }
 						? JsonValue
 						: "choices" extends keyof D
-							? Exclude<D["choices"], undefined> extends infer Choices extends readonly string[]
+							? Exclude<D["choices"], undefined> extends infer Choices extends ReadonlyArray<string>
 								? [Choices] extends [never]
 									? D extends { type: infer T extends ValueType }
 										? Resolve<T>
@@ -975,8 +978,8 @@ type InputArgValue<D extends ArgDef, Value = InputBaseValue<D>> = [Value] extend
 	? never
 	: D extends { variadic: VariadicMode }
 		? RequiredArgNames<[D]> extends never
-			? readonly Value[]
-			: readonly [Value, ...Value[]]
+			? ReadonlyArray<Value>
+			: readonly [Value, ...Array<Value>]
 		: "variadic" extends keyof D
 			? [Extract<D["variadic"], VariadicMode>] extends [never]
 				? Value
@@ -986,8 +989,8 @@ type InputFlagValue<D, Value = InputBaseValue<D>> = [Value] extends [never]
 	? never
 	: D extends { multiple: true }
 		? D extends { required: true; default?: undefined }
-			? readonly [Value, ...Value[]]
-			: readonly Value[]
+			? readonly [Value, ...Array<Value>]
+			: ReadonlyArray<Value>
 		: "multiple" extends keyof D
 			? true extends D["multiple"]
 				? never
@@ -995,7 +998,7 @@ type InputFlagValue<D, Value = InputBaseValue<D>> = [Value] extends [never]
 			: Value;
 
 /** Names of the arguments marked `required` without a definite default. */
-export type RequiredArgNames<A extends readonly object[]> = A[number] extends infer D
+export type RequiredArgNames<A extends ReadonlyArray<object>> = A[number] extends infer D
 	? D extends { name: infer N extends string }
 		? "required" extends keyof D
 			? true extends D["required"]
@@ -1110,7 +1113,7 @@ type Audience<C> =
 	| { readonly except: C; readonly only?: never }
 	| { readonly only?: never; readonly except?: never };
 
-export type SectionAudience = Audience<readonly [SectionConsumer, ...SectionConsumer[]]>;
+export type SectionAudience = Audience<readonly [SectionConsumer, ...Array<SectionConsumer>]>;
 
 type SectionContent = {
 	readonly title: string;
@@ -1121,7 +1124,7 @@ type SectionContent = {
 export type CommandSectionInput = SectionContent & SectionAudience;
 
 /** A validated documentation section rendered after built-in command documentation. */
-export type CommandSection = SectionContent & Audience<readonly [string, ...string[]]>;
+export type CommandSection = SectionContent & Audience<readonly [string, ...Array<string>]>;
 
 /** Metadata describing a CLI command */
 export interface CommandMeta extends CommandExtras {
@@ -1140,9 +1143,9 @@ export interface CommandMeta extends CommandExtras {
 	 * @example
 	 * defineCommand("deploy", { examples: ["app deploy prod", "app deploy staging --dry-run"] }, recipe)
 	 */
-	examples?: readonly string[] | undefined;
+	examples?: ReadonlyArray<string> | undefined;
 	/** Plain-text sections rendered after built-in command documentation. */
-	sections?: readonly CommandSection[] | undefined;
+	sections?: ReadonlyArray<CommandSection> | undefined;
 	/**
 	 * Alternative names that resolve to the same command.
 	 *
@@ -1164,7 +1167,7 @@ export interface CommandMeta extends CommandExtras {
 	 * @example
 	 * defineCommand("issue", { aliases: ["issues", "i"] }, recipe)
 	 */
-	aliases?: readonly string[] | undefined;
+	aliases?: ReadonlyArray<string> | undefined;
 	/**
 	 * When `true`, omit this command from every tooling surface that
 	 * enumerates the command tree for users:
@@ -1211,7 +1214,7 @@ export interface CommandMeta extends CommandExtras {
 // ────────────────────────────────────────────────────────────────────────────
 
 /** Raw token shapes a Standard Schema receives before it runs. */
-type RawSchemaFlagInput = string | boolean | readonly (string | boolean)[] | undefined;
+type RawSchemaFlagInput = string | boolean | ReadonlyArray<string | boolean> | undefined;
 
 /** One flag value after syntax parsing and before required/schema validation. */
 type RawFlagValue<D extends FlagDef> = D extends { schema: StandardSchema }
@@ -1223,10 +1226,10 @@ type RawFlagValue<D extends FlagDef> = D extends { schema: StandardSchema }
 /** Positional counterpart of {@link RawFlagValue}. */
 export type RawArgValue<D extends ArgDef> = D extends { schema: StandardSchema }
 	? D extends { variadic: VariadicMode }
-		? string[]
+		? Array<string>
 		: string | undefined
 	: D extends { variadic: VariadicMode }
-		? ResolveBaseType<D>[] | undefined
+		? Array<ResolveBaseType<D>> | undefined
 		: InferArgValue<D> | undefined;
 
 /** Runtime-erased syntax-parsed flag value. */
@@ -1252,7 +1255,7 @@ export interface ParseResult<A extends ArgsDef = ArgsDef, F extends FlagsDef = F
 	args: RawParsedArgs<A>;
 	flags: RawParsedFlags<F>;
 	/** Positional words no declared argument took, before or after `--`; validation rejects them. */
-	excessArgs: string[];
+	excessArgs: Array<string>;
 }
 
 /** Fully validated input returned by the schema boundary. */

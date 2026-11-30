@@ -4,7 +4,7 @@ import { Crust } from "@crustjs/core";
 const aliases = new Map([["co", ["pr", "checkout"]]]);
 
 /** Replace a first word that is an alias with the words it stands for. */
-function expandAliases(argv: string[]): string[] {
+function expandAliases(argv: Array<string>): Array<string> {
 	const [first = "", ...rest] = argv;
 	const expansion = aliases.get(first);
 	return expansion ? [...expansion, ...rest] : argv;

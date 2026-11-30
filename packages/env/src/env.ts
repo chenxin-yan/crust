@@ -1,18 +1,7 @@
-import {
-	CrustError,
-	defineContext,
-	defineFlag,
-	type ContextFactory,
-	type EnvIssue,
-	type FlagDef,
-	type ValidatedInput,
-} from "@crustjs/core";
-import {
-	formatDescription,
-	type LocalValueBrand,
-	parseFlagValues,
-	type UnknownKeysBrand,
-} from "@crustjs/core/tooling";
+import { CrustError, defineContext, defineFlag } from "@crustjs/core";
+import type { ContextFactory, EnvIssue, FlagDef, ValidatedInput } from "@crustjs/core";
+import { formatDescription, parseFlagValues } from "@crustjs/core/tooling";
+import type { LocalValueBrand, UnknownKeysBrand } from "@crustjs/core/tooling";
 
 type FlagOnlyKey = "short" | "aliases" | "negatable" | "hidden" | "deprecated" | "requires" | "env";
 
@@ -78,7 +67,9 @@ function ownVar(name: string, def: EnvVarDef): EnvVarDef {
 		// A name-less definition keeps variable names such as `__proto__` out of flag spelling rules.
 		return defineFlag(def);
 	} catch (error) {
-		if (!(error instanceof CrustError && error.is("DEFINITION"))) throw error;
+		if (!(error instanceof CrustError && error.is("DEFINITION"))) {
+			throw error;
+		}
 		throw new CrustError("DEFINITION", `Invalid environment variable "${name}"`, {
 			name,
 			...(error.details?.reason === undefined ? {} : { reason: error.details.reason }),
@@ -88,7 +79,9 @@ function ownVar(name: string, def: EnvVarDef): EnvVarDef {
 
 /** Zero occurrences after delimiter splitting, or an empty boolean, is omission, as for flags. */
 function isAbsent(def: EnvVarDef, raw: string | undefined): boolean {
-	if (raw === undefined || (raw === "" && def.type === "boolean")) return true;
+	if (raw === undefined || (raw === "" && def.type === "boolean")) {
+		return true;
+	}
 	return (
 		def.multiple === true &&
 		def.delimiter !== undefined &&
@@ -126,7 +119,7 @@ async function parseVar(name: string, def: EnvVarDef, raw: string | undefined): 
 	}
 }
 
-type OwnedVars = readonly (readonly [name: string, def: EnvVarDef])[];
+type OwnedVars = ReadonlyArray<readonly [name: string, def: EnvVarDef]>;
 
 async function validate<V extends EnvVarsDef>(
 	vars: OwnedVars,
@@ -152,8 +145,10 @@ async function validate<V extends EnvVarsDef>(
 }
 
 /** Declared metadata only; source values never reach documentation. */
-function environmentSection(vars: OwnedVars): { title: string; body: string }[] {
-	if (vars.length === 0) return [];
+function environmentSection(vars: OwnedVars): Array<{ title: string; body: string }> {
+	if (vars.length === 0) {
+		return [];
+	}
 	const width = Math.max(...vars.map(([name]) => name.length));
 	const body = vars
 		.map(([name, def]) =>

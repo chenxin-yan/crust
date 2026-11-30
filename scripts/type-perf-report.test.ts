@@ -13,17 +13,17 @@ import {
 	generateConsumerSource,
 	parseCheckSeconds,
 	parseExtendedDiagnostics,
-	type TypePerfReport,
 } from "./type-perf-report.ts";
+import type { TypePerfReport } from "./type-perf-report.ts";
 
 type Measured = TypePerfReport["instantiations"]["10"];
 const report = (
 	small: Measured,
 	large: Measured,
 	stress: Measured,
-	wide: Measured = 1_000,
-	contexts: Measured = 1_000,
-	extensions: Measured = 1_000,
+	wide: Measured = 1000,
+	contexts: Measured = 1000,
+	extensions: Measured = 1000,
 	[check200, check400] = [1, 2],
 ): TypePerfReport => ({
 	typescriptVersion: "7.0.2",
@@ -43,7 +43,7 @@ const repoRoot = resolve(import.meta.dirname, "..");
 const script = join(repoRoot, "scripts/type-perf-report.ts");
 
 // Below the 60s measurement test timeout; afterEach reaps shorter tests' children.
-function measure(root: string, output: string, ...flags: string[]) {
+function measure(root: string, output: string, ...flags: Array<string>) {
 	return runBoundedProcess("bun", [script, "measure", output, root, ...flags], {
 		cwd: repoRoot,
 		timeout: 55_000,
@@ -168,7 +168,7 @@ describe("type performance report", () => {
 
 			expect(result.exitCode).toBe(1);
 			expect(result.stderr).toContain("has no exported member");
-			expect(() => readFileSync(output)).toThrow();
+			expect(() => readFileSync(output)).toThrow("ENOENT");
 
 			const tolerated = await measure(root, output, "--allow-compile-errors");
 			expect(tolerated.stdout + tolerated.stderr).toBe("");
@@ -197,7 +197,7 @@ describe("type performance report", () => {
 				{ error: "TS2589" },
 				{ error: "TS2589" },
 			),
-			report(11_000, 60_000, 120_000, 2_000, 3_000, 4_000),
+			report(11_000, 60_000, 120_000, 2000, 3000, 4000),
 		);
 		expect(output).toContain(
 			"| 60 Contexts in one call | n/a (base failed: TS2589) | 3,000 | n/a |",
@@ -230,12 +230,12 @@ describe("type performance report", () => {
 	});
 
 	it("flags check-time scaling only when it grows more than 20% above base", () => {
-		const base = report(10_000, 50_000, 100_000, 1_000, 1_000, 1_000, [1, 2.3]);
+		const base = report(10_000, 50_000, 100_000, 1000, 1000, 1000, [1, 2.3]);
 		expect(
-			formatComparison(base, report(10_000, 50_000, 100_000, 1_000, 1_000, 1_000, [2, 5.5])),
+			formatComparison(base, report(10_000, 50_000, 100_000, 1000, 1000, 1000, [2, 5.5])),
 		).toContain("Check-time scaling (400 ÷ 200 commands): base 2.30× · PR merge 2.75×");
 		expect(
-			formatComparison(base, report(10_000, 50_000, 100_000, 1_000, 1_000, 1_000, [1, 3.1])),
+			formatComparison(base, report(10_000, 50_000, 100_000, 1000, 1000, 1000, [1, 3.1])),
 		).toContain("Check-time scaling (400 ÷ 200 commands) ⚠️: base 2.30× · PR merge 3.10×");
 		const failedBase = report(10_000, 50_000, { error: "TS2590" });
 		failedBase.checkSeconds = {};

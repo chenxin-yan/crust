@@ -31,16 +31,15 @@ import {
 	metadataFor,
 	noKeyring,
 	rawRequest,
-	type RecordedRequest,
 	restoreTerminal,
 	settle,
 	tempApp,
 	terminal,
-	type TokenWorld,
 	tokenWorld,
 	uniqueIssuer,
 	wellKnown,
 } from "./helpers.ts";
+import type { RecordedRequest, TokenWorld } from "./helpers.ts";
 
 const STATIC = {
 	code: "SENTINEL_CODE",
@@ -56,10 +55,12 @@ const STATIC = {
 
 /** Every value a sink must never show: the static sentinels plus what the client sent. */
 const secrets = new Set<string>(Object.values(STATIC));
-const sinks: string[] = [];
+const sinks: Array<string> = [];
 
 function record(value: unknown, seen = new Set<unknown>()): void {
-	if (seen.has(value)) return;
+	if (seen.has(value)) {
+		return;
+	}
 	seen.add(value);
 	sinks.push(
 		String(value),
@@ -80,7 +81,9 @@ function record(value: unknown, seen = new Set<unknown>()): void {
 function captureSecretsFrom(request: RecordedRequest): void {
 	for (const name of ["code_verifier", "refresh_token", "token"]) {
 		const value = request.body.get(name);
-		if (value) secrets.add(value);
+		if (value) {
+			secrets.add(value);
+		}
 	}
 	const authorization = request.headers.get("authorization");
 	if (authorization) {
@@ -92,20 +95,20 @@ function captureSecretsFrom(request: RecordedRequest): void {
 beforeEach(() => {
 	noKeyring();
 	for (const method of ["log", "error", "warn", "info", "debug"] as const) {
-		vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+		vi.spyOn(console, method).mockImplementation((...args: Array<unknown>) => {
 			sinks.push(args.map((arg) => inspect(arg)).join(" "));
 		});
 	}
 	for (const stream of [process.stdout, process.stderr]) {
 		const write = stream.write.bind(stream);
-		vi.spyOn(stream, "write").mockImplementation((chunk: unknown, ...rest: unknown[]) => {
+		vi.spyOn(stream, "write").mockImplementation((chunk: unknown, ...rest: Array<unknown>) => {
 			sinks.push(String(chunk));
-			return (write as (...args: unknown[]) => boolean)(chunk, ...rest);
+			return (write as (...args: Array<unknown>) => boolean)(chunk, ...rest);
 		});
 	}
 });
 
-const roots: string[] = [];
+const roots: Array<string> = [];
 
 afterEach(() => {
 	restoreTerminal();
@@ -113,7 +116,9 @@ afterEach(() => {
 	vi.useRealTimers();
 	vi.unstubAllEnvs();
 	vi.unstubAllGlobals();
-	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+	for (const root of roots.splice(0)) {
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 const echoAll = () => [...secrets].join(" ");
@@ -132,7 +137,9 @@ const hostile: Record<string, () => Response> = {
 	"an unknown error code": () => json({ error: echoAll() }, 400),
 	"a non-JSON body": () => new Response(`<pre>${echoAll()}</pre>`, { status: 502 }),
 	"a response header": () =>
-		json({ error: "invalid_request" }, 400, { "x-echo": echoAll().replace(/[^\x20-\x7e]/g, "") }),
+		json({ error: "invalid_request" }, 400, {
+			"x-echo": echoAll().replaceAll(/[^\u0020-\u007e]/g, ""),
+		}),
 	"a 200 with an error": () =>
 		json({ error: echoAll(), access_token: STATIC.accessToken, token_type: "Bearer" }),
 	"an invalid token type": () => json({ access_token: STATIC.accessToken, token_type: echoAll() }),
@@ -287,8 +294,9 @@ function expectNoSecretInSinks() {
 	expect(sinks.length).toBeGreaterThan(0);
 	for (const secret of secrets) {
 		for (const sink of sinks) {
-			if (sink.includes(secret))
+			if (sink.includes(secret)) {
 				throw new Error(`A diagnostic sink leaked ${secret.slice(0, 12)}…: ${sink.slice(0, 200)}`);
+			}
 		}
 	}
 }

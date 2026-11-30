@@ -4,15 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { lineSink, unwrap } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
-import {
-	type ExtensionBuilder,
-	type ExtensionContext,
-	type ExtensionDefaults,
-	defineExtension,
-} from "../api/extension.ts";
+import { defineExtension } from "../api/extension.ts";
+import type { ExtensionBuilder, ExtensionContext, ExtensionDefaults } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { ArgsDef, FlagsDef, ParsedFlagValue, RunInputPayload } from "../types.ts";
-import { type AnyCrust, Crust, defineCommand } from "./crust.ts";
+import { Crust, defineCommand } from "./crust.ts";
+import type { AnyCrust } from "./crust.ts";
 import { unknownCommand } from "./router.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
@@ -21,14 +18,16 @@ import type { CommandSnapshot } from "./snapshot.ts";
  * process streams on Windows; capture each as a line for the mapped fds and pass every other
  * write through. Restore with `vi.restoreAllMocks()`.
  */
-function captureDefaultIO(fds: { 1?: () => string[]; 2?: () => string[] }): void {
+function captureDefaultIO(fds: { 1?: () => Array<string>; 2?: () => Array<string> }): void {
 	if (process.platform === "win32") {
 		for (const [fd, stream] of [
 			[1, process.stdout],
 			[2, process.stderr],
 		] as const) {
 			const lines = fds[fd];
-			if (!lines) continue;
+			if (!lines) {
+				continue;
+			}
 			vi.spyOn(stream, "write").mockImplementation((chunk: string | Uint8Array) => {
 				lines().push(Buffer.from(chunk).toString("utf8").replace(/\n$/, ""));
 				return true;
@@ -40,7 +39,9 @@ function captureDefaultIO(fds: { 1?: () => string[]; 2?: () => string[] }): void
 	const writeSync = fs.writeSync;
 	const capture = (fd: number, buffer: Uint8Array, offset?: number) => {
 		const lines = (fd === 1 || fd === 2) && fds[fd]?.();
-		if (!lines) return writeSync(fd, buffer, offset);
+		if (!lines) {
+			return writeSync(fd, buffer, offset);
+		}
 		lines.push(Buffer.from(buffer.subarray(offset)).toString("utf8").replace(/\n$/, ""));
 		return buffer.length - (offset ?? 0);
 	};
@@ -68,7 +69,7 @@ describe("Crust constructor", () => {
 describe("Crust builder methods — immutability + non-mutation", () => {
 	type BuilderCase = readonly [name: string, apply: (app: Crust) => AnyCrust];
 
-	const builderCases: readonly BuilderCase[] = [
+	const builderCases: ReadonlyArray<BuilderCase> = [
 		[".flags()", (app) => app.flags({ verbose: { type: "boolean" } })],
 		[".args()", (app) => app.args({ name: "file", type: "string" })],
 		[
@@ -149,7 +150,7 @@ describe("Crust .flags() records", () => {
 
 	it("ignores symbol definitions in Context setup and Extension hooks", async () => {
 		const hidden = Symbol("hidden");
-		const seen: PropertyKey[][] = [];
+		const seen: Array<Array<PropertyKey>> = [];
 		const context = defineContext("symbols")
 			// @ts-expect-error -- TypeScript rejects symbol keys; untyped callers get them ignored
 			.flags({ [hidden]: { type: "string", default: "hidden" } })
@@ -306,7 +307,7 @@ describe("command metadata", () => {
 			hidden: true,
 		});
 		expect(await app.run(["ls"])).toMatchObject({ status: "completed", result: "listed" });
-		const alias: readonly string[] = ["list"];
+		const alias: ReadonlyArray<string> = ["list"];
 		expect(() => app.command("other", { aliases: alias }, (command) => command)).toThrow(
 			'Command name "other" is already registered on this command',
 		);
@@ -419,7 +420,7 @@ describe("Crust .add() with inline definitions", () => {
 
 		// @ts-expect-error -- runtime regression deliberately exercises the preparation check.
 		const app = new Crust("cli").add(hello);
-		const error = await app.snapshot().catch((caught: unknown) => caught);
+		const error = await app.snapshot().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CrustError);
 		expect(error).toMatchObject({
 			code: "DEFINITION",
@@ -474,7 +475,7 @@ describe("Crust .extend()", () => {
 
 	it("keeps the last Extension registration for a shared id", async () => {
 		const id = "shared";
-		const calls: string[] = [];
+		const calls: Array<string> = [];
 		const firstResource = defineContext("firstResource")
 			.flags({ legacyProvider: { type: "boolean" } })
 			.setup(() => {
@@ -589,7 +590,9 @@ describe("Crust .extend()", () => {
 				.add(child as never)
 				.extend(defineExtension(id) as never),
 		];
-		for (const candidate of replaced) await expect(candidate.snapshot()).resolves.toBeDefined();
+		for (const candidate of replaced) {
+			await expect(candidate.snapshot()).resolves.toBeDefined();
+		}
 		expect(await addedBefore.run(["child"])).toMatchObject({ status: "completed", result: "ran" });
 	});
 
@@ -685,8 +688,8 @@ describe("Extension application at prepare time", () => {
 	});
 
 	it("Extension command definitions are routable, validated, and receive recursive flags", async () => {
-		const lines: string[] = [];
-		const errors: string[] = [];
+		const lines: Array<string> = [];
+		const errors: Array<string> = [];
 		const completion = defineExtension("completion")
 			.add(
 				defineCommand("completion", (command) =>
@@ -733,7 +736,9 @@ describe("Extension application at prepare time", () => {
 		const flaky = defineExtension("flaky").add(
 			defineCommand("sub", (command) => {
 				attempts++;
-				if (attempts === 1) throw new Error("recipe boom");
+				if (attempts === 1) {
+					throw new Error("recipe boom");
+				}
 				return command.action(() => {});
 			}),
 		);
@@ -748,7 +753,7 @@ describe("Extension application at prepare time", () => {
 
 describe("Extension named hooks", () => {
 	it("runs post-run hooks LIFO for completed, failed, and handled invocations", async () => {
-		const outcomes: string[] = [];
+		const outcomes: Array<string> = [];
 		const first = defineExtension("first").postRun((_ctx, outcome) => {
 			outcomes.push(`first:${outcome.status}`);
 		});
@@ -791,7 +796,7 @@ describe("Extension named hooks", () => {
 	});
 
 	it("passes the action's awaited result to postRun for run() and execute()", async () => {
-		const outcomes: unknown[] = [];
+		const outcomes: Array<unknown> = [];
 		const observer = defineExtension("observer").postRun(
 			(_ctx, outcome) => void outcomes.push(outcome),
 		);
@@ -812,7 +817,7 @@ describe("Extension named hooks", () => {
 	});
 
 	it("runs the functions preRun hooks return after every preRun, in .extend() order, before validation", async () => {
-		const order: string[] = [];
+		const order: Array<string> = [];
 		const asking = (id: string) =>
 			defineExtension(id).preRun((ctx) => {
 				order.push(`check ${id}`);
@@ -824,7 +829,7 @@ describe("Extension named hooks", () => {
 		const check = defineExtension("check").preRun(({ sources }) => {
 			order.push(`check name=${String(sources.flags.name)}`);
 		});
-		const stdout: string[] = [];
+		const stdout: Array<string> = [];
 		const app = new Crust("cli")
 			.flags({ name: { type: "string", required: true } })
 			.extend(asking("a"), check, asking("b"))
@@ -836,7 +841,7 @@ describe("Extension named hooks", () => {
 	});
 
 	it("runs no returned function when a preRun throws", async () => {
-		const order: string[] = [];
+		const order: Array<string> = [];
 		const asking = defineExtension("asking").preRun(() => () => void order.push("asked"));
 		const gate = defineExtension("gate").preRun(() => {
 			throw new Error("not logged in");
@@ -862,11 +867,13 @@ describe("Extension named hooks", () => {
 			process.exitCode = originalExitCode ?? 0;
 		});
 
-		function bindingApp(...payloads: RunInputPayload[]) {
-			const preRunSeen: unknown[] = [];
-			const received: unknown[] = [];
+		function bindingApp(...payloads: Array<RunInputPayload>) {
+			const preRunSeen: Array<unknown> = [];
+			const received: Array<unknown> = [];
 			const binder = defineExtension("binder").preRun((ctx) => {
-				for (const payload of payloads) ctx.bindInput(payload);
+				for (const payload of payloads) {
+					ctx.bindInput(payload);
+				}
 				preRunSeen.push({ args: { ...ctx.args }, flags: { ...ctx.flags } });
 			});
 			const app = new Crust("cli")
@@ -880,8 +887,8 @@ describe("Extension named hooks", () => {
 				.args({ name: "target", type: "string", default: "out" })
 				.extend(binder)
 				.action(({ args, flags }) => void received.push({ args, flags }));
-			async function execute(argv: string[]) {
-				const stderr: string[] = [];
+			async function execute(argv: Array<string>) {
+				const stderr: Array<string> = [];
 				const exitCode = await app.execute({
 					argv,
 					io: { stdout: { write() {} }, stderr: lineSink(stderr) },
@@ -972,10 +979,12 @@ describe("Extension named hooks", () => {
 		});
 
 		it("never re-resolves defaults it does not replace", async () => {
-			const calls: string[] = [];
+			const calls: Array<string> = [];
 			const strict = (raw: string) => {
 				calls.push(raw);
-				if (raw === "bad") throw new Error("rejected");
+				if (raw === "bad") {
+					throw new Error("rejected");
+				}
 				return raw;
 			};
 			const app = new Crust("cli")
@@ -1020,13 +1029,13 @@ describe("Extension named hooks", () => {
 		});
 
 		it("validates the bound values", async () => {
-			const regions: unknown[] = [];
+			const regions: Array<unknown> = [];
 			const app = (input: RunInputPayload) =>
 				new Crust("cli")
 					.flags({ region: { type: "string", required: true } })
 					.extend(defineExtension("binder").preRun((ctx) => ctx.bindInput(input)))
 					.action(({ flags }) => void regions.push(flags.region));
-			const stderr: string[] = [];
+			const stderr: Array<string> = [];
 			const io = { stdout: { write() {} }, stderr: lineSink(stderr) };
 			expect(await app({ flags: { region: "eu" } }).execute({ argv: [], io })).toBe(0);
 			expect(await app({}).execute({ argv: [], io })).toBe(2);
@@ -1037,18 +1046,18 @@ describe("Extension named hooks", () => {
 		it.each(["setup", "preRun"] as const)(
 			"routes a PARSE error from bindInput in %s through onError and postRun",
 			async (hook) => {
-				const errors: unknown[] = [];
-				const outcomes: unknown[] = [];
+				const errors: Array<unknown> = [];
+				const outcomes: Array<unknown> = [];
 				const extension = defineExtension("binder");
 				const binder = extension[hook]((ctx) => ctx.bindInput({ flags: { port: "abc" } }))
 					.postRun((_ctx, outcome) => void outcomes.push(outcome.status))
 					.onError((error) => void errors.push(error));
-				const actions: string[] = [];
+				const actions: Array<string> = [];
 				const app = new Crust("cli")
 					.flags({ port: { type: "number" } })
 					.extend(binder)
 					.action(() => void actions.push("ran"));
-				const stderr: string[] = [];
+				const stderr: Array<string> = [];
 				expect(await app.execute({ argv: [], io: { stderr: lineSink(stderr) } })).toBe(2);
 				expect(errors).toEqual([expect.objectContaining({ code: "PARSE" })]);
 				expect(stderr.join("\n")).toContain("Expected a number for --port.");
@@ -1058,7 +1067,7 @@ describe("Extension named hooks", () => {
 		);
 
 		it("shows values bound in setup to every preRun and never lets them select a flag handler", async () => {
-			const order: string[] = [];
+			const order: Array<string> = [];
 			const gate = defineExtension("gate")
 				.flags({ stop: { type: "boolean" } })
 				.handle("stop", () => void order.push("stop"))
@@ -1078,7 +1087,7 @@ describe("Extension named hooks", () => {
 				defineExtension(id).setup((ctx) => ctx.bindInput(payload));
 			const first = binder("first", { args: { source: "a" }, flags: { name: "json" } });
 			const second = binder("second", { flags: { port: 1 } });
-			const app = (...extensions: (typeof first)[]) =>
+			const app = (...extensions: Array<typeof first>) =>
 				new Crust("cli")
 					.flags({ name: { type: "string" }, port: { type: "number" } })
 					.args({ name: "source", type: "string" }, { name: "target", type: "string" })
@@ -1108,13 +1117,15 @@ describe("Extension named hooks", () => {
 		type Text = Parameters<ExtensionContext["bindText"]>[0];
 		const size = (raw: string) => {
 			const match = /^(\d+)m$/.exec(raw);
-			if (!match) throw new Error("use a number followed by m");
+			if (!match) {
+				throw new Error("use a number followed by m");
+			}
 			return Number(match[1]) * 1024 * 1024;
 		};
 
 		/** An app whose `preRun` binds `text`; its action records what it receives. */
 		function textApp(text: Text, bind: "bindText" | "bindInput" = "bindText") {
-			const received: unknown[] = [];
+			const received: Array<unknown> = [];
 			const app = new Crust("cli")
 				.flags({
 					port: { type: "number" },
@@ -1133,8 +1144,8 @@ describe("Extension named hooks", () => {
 					),
 				)
 				.action(({ args, flags }) => void received.push({ args, flags }));
-			async function execute(argv: string[]) {
-				const stderr: string[] = [];
+			async function execute(argv: Array<string>) {
+				const stderr: Array<string> = [];
 				const exitCode = await app.execute({
 					argv,
 					io: { stdout: { write() {} }, stderr: lineSink(stderr) },
@@ -1147,8 +1158,19 @@ describe("Extension named hooks", () => {
 		it("converts text as the same words on the command line: type, parse, and delimiter", async () => {
 			const fromArgv = textApp({});
 			const argv = ["3", "a.txt", "~/b.txt", "--port", "8080", "--origin", "https://x.dev/a"];
-			argv.push("--out", "dist", "--size", "10m", "--mode", "safe", "--force");
-			argv.push("--tags", "a,b", "--tags", "c");
+			argv.push(
+				"--out",
+				"dist",
+				"--size",
+				"10m",
+				"--mode",
+				"safe",
+				"--force",
+				"--tags",
+				"a,b",
+				"--tags",
+				"c",
+			);
 			expect(await fromArgv.execute(argv)).toEqual({ exitCode: 0, stderr: "" });
 			const fromText = textApp({
 				args: { count: "3", files: ["a.txt", "~/b.txt"] },
@@ -1189,7 +1211,7 @@ describe("Extension named hooks", () => {
 			[["--size", "10"], { flags: { size: "10" } }],
 			[["--mode", "slow"], { flags: { mode: "slow" } }],
 			[["1.5"], { args: { count: "1.5" } }],
-		] satisfies [string[], Text][])(
+		] satisfies Array<[Array<string>, Text]>)(
 			"fails %j with the command line's own error",
 			async (argv, text) => {
 				const fromArgv = await textApp({}).execute(argv);
@@ -1199,9 +1221,9 @@ describe("Extension named hooks", () => {
 		);
 
 		it("reads a list the delimiter leaves empty as an empty list, as argv does", async () => {
-			async function execute(text: Text, argv: string[], required: boolean) {
-				const stderr: string[] = [];
-				const stdout: string[] = [];
+			async function execute(text: Text, argv: Array<string>, required: boolean) {
+				const stderr: Array<string> = [];
+				const stdout: Array<string> = [];
 				const tags = required
 					? ({ type: "string", multiple: true, delimiter: ",", required } as const)
 					: ({ type: "string", multiple: true, delimiter: ",", default: ["d"] } as const);
@@ -1230,7 +1252,7 @@ describe("Extension named hooks", () => {
 		});
 
 		it("never converts text for a value argv gave, and reports a bound value as bound", async () => {
-			const sources: unknown[] = [];
+			const sources: Array<unknown> = [];
 			const app = new Crust("cli")
 				.flags({ port: { type: "number" }, host: { type: "string" } })
 				.extend(
@@ -1269,7 +1291,7 @@ describe("Extension named hooks", () => {
 
 	describe("defaults", () => {
 		/** An app with `extensions`; its action returns what it receives and the sources `preRun` saw. */
-		function defaultsApp(...extensions: ExtensionBuilder[]) {
+		function defaultsApp(...extensions: Array<ExtensionBuilder>) {
 			let sources: ExtensionContext["sources"] | undefined;
 			const app = new Crust("cli")
 				.flags({
@@ -1285,9 +1307,9 @@ describe("Extension named hooks", () => {
 					defineExtension("sources").preRun((ctx) => void (sources = ctx.sources)),
 				)
 				.action(({ args, flags }) => ({ args, flags, sources }));
-			async function execute(argv: string[]) {
-				const stderr: string[] = [];
-				const stdout: string[] = [];
+			async function execute(argv: Array<string>) {
+				const stderr: Array<string> = [];
+				const stdout: Array<string> = [];
 				const exitCode = await app.execute({
 					argv,
 					io: { stdout: lineSink(stdout), stderr: lineSink(stderr) },
@@ -1366,7 +1388,7 @@ describe("Extension named hooks", () => {
 		});
 
 		it("runs once per Extension, after every setup and before every preRun, only when the action will", async () => {
-			const order: string[] = [];
+			const order: Array<string> = [];
 			const gate = defineExtension("gate").preRun(() => void order.push("preRun"));
 			const source = (id: string) =>
 				defineExtension(id).defaults(() => void order.push(`defaults ${id}`));
@@ -1455,7 +1477,7 @@ describe("Extension named hooks", () => {
 
 	describe("sources", () => {
 		function recordingApp(bind: (ctx: ExtensionContext) => void = () => {}) {
-			const seen: ExtensionContext["sources"][] = [];
+			const seen: Array<ExtensionContext["sources"]> = [];
 			const recorder = defineExtension("recorder")
 				.setup((ctx) => {
 					seen.push(ctx.sources);
@@ -1532,8 +1554,8 @@ describe("Extension named hooks", () => {
 
 		it("reports an empty variadic or multiple-flag array as given under run() and bindInput", async () => {
 			const empty = { args: { files: [] }, flags: { tags: [], labels: [] } };
-			const seen: ExtensionContext["sources"][] = [];
-			const received: unknown[] = [];
+			const seen: Array<ExtensionContext["sources"]> = [];
+			const received: Array<unknown> = [];
 			const app = (bind: boolean) =>
 				new Crust("cli")
 					.flags({
@@ -1565,7 +1587,7 @@ describe("Extension named hooks", () => {
 		});
 
 		it("reads undefined for an unset name Object.prototype has, before and after bindInput", async () => {
-			const seen: unknown[] = [];
+			const seen: Array<unknown> = [];
 			const app = new Crust("cli")
 				.flags({ constructor: { type: "string" }, host: { type: "string" } })
 				.args({ name: "toString", type: "string" })
@@ -1621,9 +1643,9 @@ describe("Extension named hooks", () => {
 		});
 
 		function deferringApp() {
-			const seen: unknown[] = [];
-			const errors: unknown[] = [];
-			const actions: string[] = [];
+			const seen: Array<unknown> = [];
+			const errors: Array<unknown> = [];
+			const actions: Array<string> = [];
 			const port = { type: "number", default: 3000, env: "PORT" } as const;
 			const gate = defineExtension("gate")
 				.flags({ stop: { type: "boolean", recursive: true } })
@@ -1638,8 +1660,8 @@ describe("Extension named hooks", () => {
 					defineCommand("serve", (c) => c.flags({ port }).action(() => void actions.push("serve"))),
 				)
 				.action(() => void actions.push("root"));
-			async function execute(argv: string[]) {
-				const stderr: string[] = [];
+			async function execute(argv: Array<string>) {
+				const stderr: Array<string> = [];
 				const exitCode = await app.execute({
 					argv,
 					io: { stdout: { write() {} }, stderr: lineSink(stderr) },
@@ -1673,7 +1695,7 @@ describe("Extension named hooks", () => {
 		});
 
 		it("surfaces the original error after preRun, which sees the invalid flag unset", async () => {
-			const cases: Array<[string[], Record<string, string>, string]> = [
+			const cases: Array<[Array<string>, Record<string, string>, string]> = [
 				[["--port", "abc"], {}, "Expected a number for --port."],
 				[[], { PORT: "abc" }, "Expected a number for --port (from $PORT)."],
 				[["serve"], { PORT: "abc" }, "Expected a number for --port (from $PORT)."],
@@ -1683,7 +1705,9 @@ describe("Extension named hooks", () => {
 			const { execute, seen, errors, actions } = deferringApp();
 			for (const [argv, env, message] of cases) {
 				vi.unstubAllEnvs();
-				for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+				for (const [name, value] of Object.entries(env)) {
+					vi.stubEnv(name, value);
+				}
 				const result = await execute(argv);
 				expect(result.exitCode, argv.join(" ")).toBe(2);
 				// Core's default renderer still prints the unchanged message.
@@ -1696,7 +1720,7 @@ describe("Extension named hooks", () => {
 		});
 
 		it("shows Extension-owned defaulted flags as unset to setup and postRun", async () => {
-			const seen: unknown[] = [];
+			const seen: Array<unknown> = [];
 			const owner = defineExtension("owner")
 				.flags({ port: { type: "number", default: 3000 } })
 				.setup(({ flags }) => void seen.push(["setup", flags.port]))
@@ -1734,8 +1758,8 @@ describe("Extension named hooks", () => {
 	});
 
 	it("does not run hooks for routing failures and exposes frozen snapshots with injected io", async () => {
-		let preRunCalled = false;
-		const lines: string[] = [];
+		let preRunCalled: boolean;
+		const lines: Array<string> = [];
 		const probe = defineExtension("probe").preRun((ctx) => {
 			preRunCalled = true;
 			expect(Object.isFrozen(ctx.rootCommand)).toBe(true);
@@ -1771,7 +1795,7 @@ describe("Extension named hooks", () => {
 				.run([]),
 		).resolves.toMatchObject({ status: "failed", error: original });
 
-		const calls: string[] = [];
+		const calls: Array<string> = [];
 		const first = defineExtension("first").postRun(() => {
 			calls.push("first");
 			throw new Error("first cleanup");
@@ -1815,10 +1839,10 @@ describe("Extension setup, flag handlers, and noAction", () => {
 		];
 	}
 
-	async function outputs(argv: string[]) {
+	async function outputs(argv: Array<string>) {
 		return Promise.all(
 			handlerApps().map(async (app) => {
-				const lines: string[] = [];
+				const lines: Array<string> = [];
 				await app.execute({
 					argv,
 					io: { stdout: lineSink(lines), stderr: { write() {} } },
@@ -1870,7 +1894,7 @@ describe("Extension setup, flag handlers, and noAction", () => {
 		});
 		// `[]` and `--mode ""` are given: an empty list, not an omission.
 		expect((await listed.run([], { flags: { mode: [] } })).stdout).toBe("handled\n");
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		await listed.execute({
 			argv: ["--mode", ""],
 			io: { stdout: lineSink(lines), stderr: { write() {} } },
@@ -1891,7 +1915,7 @@ describe("Extension setup, flag handlers, and noAction", () => {
 				"handled\n",
 			);
 		}
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		await app.execute({
 			argv: ["--mode", "[]"],
 			io: { stdout: lineSink(lines), stderr: { write() {} } },
@@ -1915,7 +1939,7 @@ describe("Extension setup, flag handlers, and noAction", () => {
 		expect((await app.run(["publish"], { flags: { version: true } })).stdout).toBe(
 			"publishing true\n",
 		);
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		await app.execute({
 			argv: ["--version", "publish"],
 			io: { stdout: lineSink(lines), stderr: { write() {} } },
@@ -1938,7 +1962,7 @@ describe("Extension setup, flag handlers, and noAction", () => {
 	});
 
 	it("runs preRun after every setup and before validation, only when the action runs", async () => {
-		const seen: string[] = [];
+		const seen: Array<string> = [];
 		const gate = defineExtension("gate")
 			.flags({ stop: { type: "boolean" } })
 			.preRun(() => void seen.push("preRun"))
@@ -1985,7 +2009,7 @@ describe("Extension setup, flag handlers, and noAction", () => {
 	});
 
 	it("runs deferred setup cleanup in reverse after postRun and Context disposal, even when a later setup throws", async () => {
-		const seen: string[] = [];
+		const seen: Array<string> = [];
 		const resource = defineContext("resource").setup(() => ({
 			async [Symbol.asyncDispose]() {
 				seen.push("dispose");
@@ -2074,7 +2098,7 @@ describe("Extension renderer", () => {
 	});
 
 	/** A renderer that tags every member call, so tests read one ordered transcript. */
-	function tagging(lines: string[]) {
+	function tagging(lines: Array<string>) {
 		return {
 			text: (chunk: string | Uint8Array) => void lines.push(`text:${String(chunk).trimEnd()}`),
 			diag: (chunk: string | Uint8Array) => void lines.push(`diag:${String(chunk).trimEnd()}`),
@@ -2084,7 +2108,7 @@ describe("Extension renderer", () => {
 	}
 
 	/** Execute with captured IO; stdout and stderr share one transcript, tagged by stream. */
-	async function execute(app: AnyCrust, argv: string[], lines: string[]) {
+	async function execute(app: AnyCrust, argv: Array<string>, lines: Array<string>) {
 		return app.execute({
 			argv,
 			io: {
@@ -2095,7 +2119,7 @@ describe("Extension renderer", () => {
 	}
 
 	it("routes action and Context output and the result through the renderer, but not the Extension's own output", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		const logger = defineContext("logger").setup(({ stderr }) => stderr);
 		const render = defineExtension("render")
 			.renderer(() => tagging(lines))
@@ -2125,7 +2149,7 @@ describe("Extension renderer", () => {
 	});
 
 	it("chooses the renderer after every setup and flushes earlier action-side output through it in order", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		const logger = defineContext("logger").setup(({ stdout, stderr }) => {
 			stdout("logger:setup");
 			stderr("logger:diag");
@@ -2136,7 +2160,7 @@ describe("Extension renderer", () => {
 			.use(logger)
 			.setup(async ({ ctx }) => void (await ctx.logger));
 		let configured = false;
-		const seen: boolean[] = [];
+		const seen: Array<boolean> = [];
 		const render = defineExtension("render")
 			.setup(() => void (configured = true))
 			.renderer(() => (seen.push(configured), tagging(lines)));
@@ -2160,7 +2184,7 @@ describe("Extension renderer", () => {
 	});
 
 	it("keeps the default for an undefined selection and for omitted members", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		const render = defineExtension("render")
 			.flags({ tagged: { type: "boolean" } })
 			.renderer((ctx) =>
@@ -2199,7 +2223,7 @@ describe("Extension renderer", () => {
 	}
 
 	it("routes a setup failure, and the output waiting for it, through the renderer an argv flag selected", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		const render = defineExtension("render")
 			.flags({ tagged: { type: "boolean" } })
 			.renderer((ctx) => (ctx.flags.tagged === true ? tagging(lines) : undefined))
@@ -2214,7 +2238,7 @@ describe("Extension renderer", () => {
 	});
 
 	it("renders a setup failure by default when the selector then throws or rejects", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		for (const select of [
 			() => {
 				lines.push("selector");
@@ -2234,8 +2258,8 @@ describe("Extension renderer", () => {
 	});
 
 	it("keeps a setup failure when flushing waiting output through the renderer throws", async () => {
-		const lines: string[] = [];
-		const seen: string[] = [];
+		const lines: Array<string> = [];
+		const seen: Array<string> = [];
 		const render = defineExtension("render")
 			.renderer(() => ({
 				...tagging(lines),
@@ -2245,7 +2269,9 @@ describe("Extension renderer", () => {
 			}))
 			.onError((error) => void seen.push(`onError:${(error as Error).message}`))
 			.postRun((_ctx, outcome) => {
-				if (outcome.status === "failed") seen.push(`postRun:${(outcome.error as Error).message}`);
+				if (outcome.status === "failed") {
+					seen.push(`postRun:${(outcome.error as Error).message}`);
+				}
 			});
 
 		const failing = new Crust("cli").extend(render, brokenSetup()).action(() => {});
@@ -2266,7 +2292,7 @@ describe("Extension renderer", () => {
 	});
 
 	it("writes Context output immediately when no Extension sets a renderer", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		const logger = defineContext("logger").setup(({ stdout }) => {
 			stdout("initializing");
 			return stdout;
@@ -2288,7 +2314,7 @@ describe("Extension renderer", () => {
 	});
 
 	it("keeps the bytes of Context output waiting for the renderer as they were written", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		const logger = defineContext("logger").setup(({ stdout }) => {
 			const reused = Buffer.from("a");
 			stdout.write(reused);
@@ -2308,7 +2334,7 @@ describe("Extension renderer", () => {
 	});
 
 	it("renders routing and selector failures by default", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		let selected = false;
 		const render = defineExtension("render").renderer(() => ((selected = true), tagging(lines)));
 		const routed = new Crust("cli")
@@ -2336,7 +2362,7 @@ describe("Extension renderer", () => {
 	});
 
 	it("awaits an async selector before any handler, preRun, or action runs", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		const logger = defineContext("logger").setup(({ stdout }) => {
 			stdout("logger:setup");
 			return stdout;
@@ -2346,7 +2372,9 @@ describe("Extension renderer", () => {
 			.use(logger)
 			.setup(async ({ ctx }) => void (await ctx.logger))
 			.renderer(async () => {
-				await new Promise((resolve) => setTimeout(resolve, 0));
+				await new Promise((resolve) => {
+					setTimeout(resolve, 0);
+				});
 				lines.push("selected");
 				return tagging(lines);
 			})
@@ -2358,15 +2386,20 @@ describe("Extension renderer", () => {
 	});
 
 	it("calls error once when no onError hook prints the failure, or the hook or its printer throws", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		let claim: boolean | "throw" | "throw-printing" = false;
 		const presenter = defineExtension("presenter").onError((error, ctx) => {
-			if (claim === "throw") throw new Error("hook broke");
-			if (claim === "throw-printing")
+			if (claim === "throw") {
+				throw new Error("hook broke");
+			}
+			if (claim === "throw-printing") {
 				return () => {
 					throw new Error("printer broke");
 				};
-			if (!claim) return;
+			}
+			if (!claim) {
+				return;
+			}
 			return () => ctx.stderr(`claimed:${(error as Error).message}`);
 		});
 		const render = defineExtension("render").renderer(() => tagging(lines));
@@ -2391,7 +2424,7 @@ describe("Extension renderer", () => {
 	});
 
 	it("calls error for postRun and cleanup failures after a successful action", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		const render = defineExtension("render").renderer(() => tagging(lines));
 		const late = defineExtension("late").postRun(() => {
 			throw new Error("postRun failed");
@@ -2414,7 +2447,7 @@ describe("Extension renderer", () => {
 	});
 
 	it("calls cleanup once per disposal failure after a rendered failure, else writes Core's lines", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		let cleanup: ((error: unknown) => void) | undefined;
 		const render = defineExtension("render").renderer(() => ({
 			...tagging(lines),
@@ -2459,7 +2492,7 @@ describe("Extension renderer", () => {
 	});
 
 	it("falls back to Core's rendering when error throws, and stays silent on cancellation", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		const render = defineExtension("render").renderer(() => ({
 			...tagging(lines),
 			error() {
@@ -2483,15 +2516,17 @@ describe("Extension renderer", () => {
 	});
 
 	it("calls result only for a completed action, and a throwing result fails the invocation", async () => {
-		const lines: string[] = [];
-		const outcomes: string[] = [];
+		const lines: Array<string> = [];
+		const outcomes: Array<string> = [];
 		const render = defineExtension("render")
 			.flags({ info: { type: "boolean" } })
 			.handle("info", (ctx) => ctx.stdout("info"))
 			.renderer(() => ({
 				...tagging(lines),
 				result(value) {
-					if (value === "bad") throw new Error("cannot render bad");
+					if (value === "bad") {
+						throw new Error("cannot render bad");
+					}
 					lines.push(`result:${String(value)}`);
 				},
 			}))
@@ -2535,7 +2570,7 @@ describe("Extension renderer", () => {
 
 describe("Extension onError hooks", () => {
 	let originalExitCode: number | string | null | undefined;
-	let stderrChunks: string[];
+	let stderrChunks: Array<string>;
 
 	beforeEach(() => {
 		originalExitCode = process.exitCode;
@@ -2555,7 +2590,7 @@ describe("Extension onError hooks", () => {
 		});
 
 	it("calls every hook, then the first function returned, and retains the nonzero exit status", async () => {
-		const order: string[] = [];
+		const order: Array<string> = [];
 		const first = defineExtension("first").onError(() => void order.push("first"));
 		const presenter = defineExtension("presenter").onError((error, ctx) => {
 			order.push("presenter");
@@ -2623,8 +2658,8 @@ describe("Extension onError hooks", () => {
 	});
 
 	it("attributes handled and core-rendered failures before postRun", async () => {
-		const handled: unknown[] = [];
-		const unhandled: unknown[] = [];
+		const handled: Array<unknown> = [];
+		const unhandled: Array<unknown> = [];
 		const presenterId = "presenter";
 		const presenter = defineExtension(presenterId)
 			.onError(() => () => {})
@@ -2643,7 +2678,7 @@ describe("Extension onError hooks", () => {
 
 	it("falls through to Core's renderer without attribution when an onError hook throws", async () => {
 		let laterRan = false;
-		const outcomes: unknown[] = [];
+		const outcomes: Array<unknown> = [];
 		const thrower = defineExtension("thrower")
 			.onError(() => {
 				throw new Error("renderer broke");
@@ -2663,7 +2698,7 @@ describe("Extension onError hooks", () => {
 	});
 
 	it("falls through to Core's renderer without attribution when the returned function throws", async () => {
-		const outcomes: unknown[] = [];
+		const outcomes: Array<unknown> = [];
 		const printer = defineExtension("printer")
 			.onError(() => () => {
 				throw new Error("printer broke");
@@ -2679,7 +2714,7 @@ describe("Extension onError hooks", () => {
 	});
 
 	it("sees the routed command when its argv fails to parse, and the root when routing fails", async () => {
-		const seen: { name: string; path: readonly string[]; error: string }[] = [];
+		const seen: Array<{ name: string; path: ReadonlyArray<string>; error: string }> = [];
 		const observer = defineExtension("observer").onError((error, ctx) => {
 			seen.push({
 				name: ctx.command.meta.name,
@@ -2741,7 +2776,7 @@ describe("Crust .run()", () => {
 	});
 
 	it("captures the original CrustError without rendering or setting exitCode", async () => {
-		const stderrLines: string[] = [];
+		const stderrLines: Array<string> = [];
 		const app = new Crust("test").flags({ port: { type: "number" } }).action(() => {});
 
 		await expect(
@@ -2762,8 +2797,8 @@ describe("Crust .run()", () => {
 	});
 
 	it("makes explicitly injected run IO ambient during the invocation", async () => {
-		const out: string[] = [];
-		const err: string[] = [];
+		const out: Array<string> = [];
+		const err: Array<string> = [];
 		const app = new Crust("test").action(() => {
 			const io = getAmbientTerminalIO();
 			io?.stdout("ambient out");
@@ -2787,7 +2822,7 @@ describe("Crust .run()", () => {
 
 describe("Crust .execute()", () => {
 	let originalExitCode: number | string | null | undefined;
-	let stderrChunks: string[];
+	let stderrChunks: Array<string>;
 
 	beforeEach(() => {
 		originalExitCode = process.exitCode;
@@ -2802,7 +2837,7 @@ describe("Crust .execute()", () => {
 	});
 
 	it("offers AbortError to onError hooks before the silent default", async () => {
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 		const cancelRenderer = defineExtension("cancel-renderer").onError((error, ctx) => {
 			seen.push(error);
 			return () => ctx.stderr("Operation cancelled");
@@ -2877,7 +2912,7 @@ describe("Crust .execute()", () => {
 			["-c", "2", "cp", "a.txt"],
 			["cp", "-c", "2", "a.txt"],
 		]) {
-			const lines: string[] = [];
+			const lines: Array<string> = [];
 			expect(await app.execute({ argv, io: { stdout: lineSink(lines) } })).toBe(0);
 			expect(lines).toEqual(["a.txt 2"]);
 		}
@@ -2886,7 +2921,7 @@ describe("Crust .execute()", () => {
 			["-c", "x", "rm"],
 			["rm", "-c", "x"],
 		]) {
-			const errors: string[] = [];
+			const errors: Array<string> = [];
 			expect(await app.execute({ argv, io: { stderr: lineSink(errors) } })).toBe(2);
 			expect(errors).toEqual(['Error: Unknown flag "-c"']);
 		}
@@ -2928,13 +2963,15 @@ describe("Crust .execute()", () => {
 			)
 			.command("build", (build) => build.action(({ stdout }) => stdout("built")))
 			.action(({ args, flags, command, stdout, exitCode }) => {
-				if (!plugins.has(args.plugin)) throw unknownCommand(command, args.plugin);
+				if (!plugins.has(args.plugin)) {
+					throw unknownCommand(command, args.plugin);
+				}
 				stdout(JSON.stringify({ ...args, verbose: flags.verbose }));
 				exitCode(3);
 			});
-		const run = async (argv: string[]) => {
-			const stdout: string[] = [];
-			const stderr: string[] = [];
+		const run = async (argv: Array<string>) => {
+			const stdout: Array<string> = [];
+			const stderr: Array<string> = [];
 			const code = await app.execute({
 				argv,
 				io: { stdout: lineSink(stdout), stderr: lineSink(stderr) },
@@ -2985,8 +3022,8 @@ describe("Crust .execute()", () => {
 	});
 
 	it("keeps extension hooks and the action inside explicitly injected IO", async () => {
-		const written: string[] = [];
-		const observed: (ReturnType<typeof getAmbientTerminalIO> | undefined)[] = [];
+		const written: Array<string> = [];
+		const observed: Array<ReturnType<typeof getAmbientTerminalIO> | undefined> = [];
 		const observer = defineExtension("ambient-observer")
 			.preRun(() => {
 				observed.push(getAmbientTerminalIO());
@@ -3017,7 +3054,7 @@ describe("Crust .execute()", () => {
 	});
 
 	it("does not create an ambient terminal scope when execute IO is omitted", async () => {
-		const observations: ReturnType<typeof getAmbientTerminalIO>[] = [];
+		const observations: Array<ReturnType<typeof getAmbientTerminalIO>> = [];
 		const app = new Crust("test").action(() => {
 			observations.push(getAmbientTerminalIO());
 		});
@@ -3034,14 +3071,16 @@ describe("Crust .execute()", () => {
 					throw new Error(message);
 				},
 			}));
-		const recordingOnError = (seen: unknown[], claim = false) =>
+		const recordingOnError = (seen: Array<unknown>, claim = false) =>
 			defineExtension("errors").onError((error, ctx) => {
 				seen.push(error);
-				if (claim) return () => ctx.stderr(`pretty: ${String(error)}`);
+				if (claim) {
+					return () => ctx.stderr(`pretty: ${String(error)}`);
+				}
 			});
 
 		it("renders the cleanup failure after the rendered action failure without re-running onError", async () => {
-			const seen: unknown[] = [];
+			const seen: Array<unknown> = [];
 			const actionError = new Error("action failed");
 			const cleanupError = new Error("db close failed");
 			const resource = defineContext("resource").setup(() => ({
@@ -3064,7 +3103,9 @@ describe("Crust .execute()", () => {
 
 			const outcome = await app.run([]);
 			expect(outcome.status).toBe("failed");
-			if (outcome.status !== "failed") return;
+			if (outcome.status !== "failed") {
+				return;
+			}
 			const escaping = outcome.error as { name: string; error: unknown; suppressed: unknown };
 			expect(escaping.name).toBe("SuppressedError");
 			expect(escaping.suppressed).toBe(actionError);
@@ -3072,7 +3113,7 @@ describe("Crust .execute()", () => {
 		});
 
 		it("renders the cleanup failure even when an onError hook claims the action failure", async () => {
-			const seen: unknown[] = [];
+			const seen: Array<unknown> = [];
 			const app = new Crust("cli")
 				.provide(failingDisposer("db close failed")())
 				.extend(recordingOnError(seen, true))
@@ -3092,7 +3133,7 @@ describe("Crust .execute()", () => {
 		it.each(["x", Number.NaN])(
 			"associates the cleanup failure with a primitive action failure: %o",
 			async (actionError) => {
-				const seen: unknown[] = [];
+				const seen: Array<unknown> = [];
 				const app = new Crust("cli")
 					.provide(failingDisposer("db close failed")())
 					.extend(recordingOnError(seen))
@@ -3111,7 +3152,7 @@ describe("Crust .execute()", () => {
 		);
 
 		it("exits 130 and renders only the cleanup failure when cancellation cleanup fails", async () => {
-			const seen: unknown[] = [];
+			const seen: Array<unknown> = [];
 			const app = new Crust("cli")
 				.provide(failingDisposer("db close failed")())
 				.extend(recordingOnError(seen))
@@ -3139,13 +3180,17 @@ describe("Crust .execute()", () => {
 				});
 				const app = new Crust("cli").provide(resource()).action(async ({ ctx }) => {
 					await ctx.resource;
-					if (actionFails) throw new Error("action failed");
+					if (actionFails) {
+						throw new Error("action failed");
+					}
 				});
 
 				expect(await app.execute({ argv: [] })).toBe(1);
 				const label = actionFails ? "Cleanup failed" : "Error";
 				const expected = Array.from({ length: 10 }, (_, index) => `${label}: close ${index}`);
-				if (actionFails) expected.push("Error: action failed");
+				if (actionFails) {
+					expected.push("Error: action failed");
+				}
 				expect(stderrChunks.join("\n").split("\n").toSorted()).toEqual(expected.toSorted());
 			},
 		);
@@ -3261,7 +3306,7 @@ describe("Crust .execute()", () => {
 				let failure = new AggregateError([]);
 				let memberReads = 0;
 				if (shape === "deep") {
-					for (let index = 0; index < 1_000; index++) {
+					for (let index = 0; index < 1000; index++) {
 						failure = new AggregateError([failure]);
 					}
 				} else {
@@ -3278,7 +3323,9 @@ describe("Crust .execute()", () => {
 					// Count member reads: the renderer must stop touching the array once its budget is spent.
 					failure.errors = new Proxy(failure.errors, {
 						get(target, key) {
-							if (key !== "length") memberReads++;
+							if (key !== "length") {
+								memberReads++;
+							}
 							return target[key as keyof typeof target];
 						},
 					});
@@ -3291,8 +3338,8 @@ describe("Crust .execute()", () => {
 				const lines = stderrChunks.join("\n").split("\n");
 				expect(lines.at(-1)).toBe("Error: [additional failures omitted]");
 				// Bounded well below the 1,000-deep / 1,000,000-wide fixtures, whatever the exact budget.
-				expect(lines.length).toBeLessThan(1_000);
-				expect(memberReads).toBeLessThan(1_000);
+				expect(lines.length).toBeLessThan(1000);
+				expect(memberReads).toBeLessThan(1000);
 			},
 		);
 
@@ -3323,7 +3370,7 @@ describe("value errors never echo the raw value", () => {
 	afterEach(() => vi.unstubAllEnvs());
 
 	function valueApp() {
-		const errors: unknown[] = [];
+		const errors: Array<unknown> = [];
 		const observer = defineExtension("observer").onError((error) => void errors.push(error));
 		const app = new Crust("cli")
 			.flags({
@@ -3335,8 +3382,8 @@ describe("value errors never echo the raw value", () => {
 			.args({ name: "count", type: "number" })
 			.extend(observer)
 			.action(() => {});
-		async function execute(argv: string[]) {
-			const stderr: string[] = [];
+		async function execute(argv: Array<string>) {
+			const stderr: Array<string> = [];
 			const exitCode = await app.execute({
 				argv,
 				io: { stdout: { write() {} }, stderr: lineSink(stderr) },
@@ -3399,7 +3446,9 @@ describe("value errors never echo the raw value", () => {
 	] as const)("run() with %j", async (input, message) => {
 		const outcome = await valueApp().app.run([], input as RunInputPayload);
 		expect(outcome).toMatchObject({ status: "failed", error: { message } });
-		if (outcome.status === "failed") expectNoEcho(outcome.error);
+		if (outcome.status === "failed") {
+			expectNoEcho(outcome.error);
+		}
 	});
 });
 
@@ -3441,18 +3490,20 @@ describe("Crust .add() aliases", () => {
 		seen.length = 0;
 		await unwrap(app.run([]));
 		expect(seen).toHaveLength(2);
-		for (const { command, rootCommand } of seen) expect(command).toBe(rootCommand);
+		for (const { command, rootCommand } of seen) {
+			expect(command).toBe(rootCommand);
+		}
 	});
 });
 
 describe("definition checks on config-built definitions", () => {
-	type DynamicDefs = FlagsDef[] & ArgsDef;
+	type DynamicDefs = Array<FlagsDef> & ArgsDef;
 	// SAFETY: adversarial fixtures deliberately model definitions received from untyped JavaScript.
 	const asDynamic = (value: unknown): DynamicDefs => value as DynamicDefs;
 	// A record alone: the argument members of `DynamicDefs` would read as flags named `schema` or `choices`.
 	const asDynamicFlags = (value: unknown): FlagsDef => asDynamic(value)[0]!;
 	// SAFETY: as above; each fixture keeps its name beside the definition, as config-built input would.
-	const asFlags = (defs: readonly Record<string, unknown>[]): FlagsDef =>
+	const asFlags = (defs: ReadonlyArray<Record<string, unknown>>): FlagsDef =>
 		Object.fromEntries(defs.map(({ name, ...def }) => [name, def])) as FlagsDef;
 
 	it("accepts a short `=`, which `-=` still addresses", async () => {
@@ -3472,7 +3523,7 @@ describe("definition checks on config-built definitions", () => {
 			(input: unknown) => defineContext("cfg").flags(asDynamicFlags(input)),
 			(input: unknown) => defineExtension("cfg-ext").flags(asDynamicFlags(input)),
 		];
-		const cases: [unknown, string, string | undefined][] = [
+		const cases: Array<[unknown, string, string | undefined]> = [
 			// A literal `__proto__` key sets the record's prototype instead of naming a flag.
 			[[{ __proto__: { type: "string" } }], "invalid-flags", undefined],
 			[[{ ["__proto__"]: { type: "string" } }], "reserved-spelling", "__proto__"],
@@ -3509,7 +3560,7 @@ describe("definition checks on config-built definitions", () => {
 	});
 
 	it("rejects empty env names and delimiters from dynamic defs", () => {
-		const cases: [Record<string, ParsedFlagValue>, string][] = [
+		const cases: Array<[Record<string, ParsedFlagValue>, string]> = [
 			[{ name: "token", type: "string", env: "" }, "empty-env"],
 			[{ name: "token", type: "string", env: ["TOKEN", ""] }, "empty-env"],
 			[

@@ -2,7 +2,8 @@ import { CrustError } from "@crustjs/core";
 import { jsonErrorDetails } from "@crustjs/utils/json";
 
 import type { ApiClient } from "./client.ts";
-import { type Operation, type Param, isJsonMediaType } from "./operations.ts";
+import { isJsonMediaType } from "./operations.ts";
+import type { Operation, Param } from "./operations.ts";
 import type { CallInput } from "./typed-client.ts";
 
 /** A request for {@link ApiClient.fetch}: the path below the base URL with its query, and `init`. */
@@ -48,7 +49,7 @@ export type RequestInput = {
 export const isSuccess = (status: string): boolean => /^2(?:\d\d|XX)$/i.test(status);
 
 /** The JSON media types of the operation's 2xx responses. */
-function successJsonTypes(op: Operation): string[] {
+function successJsonTypes(op: Operation): Array<string> {
 	return op.responses.flatMap(({ status, contentType }) =>
 		isSuccess(status) && contentType !== undefined && isJsonMediaType(contentType)
 			? [contentType]
@@ -58,7 +59,7 @@ function successJsonTypes(op: Operation): string[] {
 
 /** Percent-encodes all but RFC 3986 unreserved characters, as RFC 6570 does; `encodeURIComponent` keeps `!'()*`. */
 export function encode(value: string | number | boolean): string {
-	return encodeURIComponent(String(value)).replace(
+	return encodeURIComponent(String(value)).replaceAll(
 		/[!'()*]/g,
 		(char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
 	);
@@ -70,8 +71,10 @@ function invalid(op: Operation, message: string): CrustError {
 
 /** An object literal or `Object.create(null)`: not an array, a class instance or a function. */
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
-	if (typeof value !== "object" || value === null) return false;
-	const prototype = Object.getPrototypeOf(value);
+	if (typeof value !== "object" || value === null) {
+		return false;
+	}
+	const prototype: unknown = Object.getPrototypeOf(value);
 	return prototype === Object.prototype || prototype === null;
 }
 
@@ -92,14 +95,16 @@ export function buildRequest(op: Operation, input: RequestInput = {}): Operation
 	const accept = Object.entries(input.header ?? {}).find(
 		([name, value]) => value !== undefined && name.toLowerCase() === "accept",
 	)?.[0];
-	const params: readonly Param[] =
+	const params: ReadonlyArray<Param> =
 		accept === undefined
 			? op.params
 			: [...op.params, { name: accept, in: "header", required: false }];
 	for (const location of LOCATIONS) {
 		for (const [name, value] of Object.entries(input[location] ?? {})) {
 			// A name holding `undefined` is absent.
-			if (value === undefined) continue;
+			if (value === undefined) {
+				continue;
+			}
 			if (!params.some((param) => param.in === location && param.name === name)) {
 				throw invalid(op, `no ${location} parameter "${name}"`);
 			}
@@ -107,19 +112,22 @@ export function buildRequest(op: Operation, input: RequestInput = {}): Operation
 	}
 
 	const filled = new Map<string, string>();
-	const query: string[] = [];
+	const query: Array<string> = [];
 	const headers = new Headers();
 	for (const param of params) {
 		if (param.in === "cookie") {
-			if (param.required)
+			if (param.required) {
 				throw invalid(op, `the required cookie parameter "${param.name}" cannot be sent`);
+			}
 			continue;
 		}
 		const values = input[param.in];
 		// Own values only: a parameter may be named like an Object.prototype member.
 		const value = values && Object.hasOwn(values, param.name) ? values[param.name] : undefined;
 		if (value === undefined) {
-			if (param.required) throw invalid(op, `missing the ${param.in} parameter "${param.name}"`);
+			if (param.required) {
+				throw invalid(op, `missing the ${param.in} parameter "${param.name}"`);
+			}
 			continue;
 		}
 		const { items, entries, explode } = serializable(op, param, value);
@@ -138,9 +146,13 @@ export function buildRequest(op: Operation, input: RequestInput = {}): Operation
 		} else if (!explode) {
 			query.push(`${encode(param.name)}=${serialize(items, entries, false, encode)}`);
 		} else if (entries) {
-			for (const [key, item] of entries) query.push(`${encode(key)}=${encode(item)}`);
+			for (const [key, item] of entries) {
+				query.push(`${encode(key)}=${encode(item)}`);
+			}
 		} else {
-			for (const item of items) query.push(`${encode(param.name)}=${encode(item)}`);
+			for (const item of items) {
+				query.push(`${encode(param.name)}=${encode(item)}`);
+			}
 		}
 	}
 	// Asks for the JSON the result type promises, where the spec also allows another media type.
@@ -154,10 +166,12 @@ export function buildRequest(op: Operation, input: RequestInput = {}): Operation
 	const path = op.path
 		.split("/")
 		.map((template) => {
-			const names: string[] = [];
-			const segment = template.replace(/\{([^}]+)\}/g, (placeholder, name: string) => {
+			const names: Array<string> = [];
+			const segment = template.replaceAll(/\{([^}]+)\}/g, (placeholder, name: string) => {
 				const value = filled.get(name);
-				if (value === undefined) return placeholder;
+				if (value === undefined) {
+					return placeholder;
+				}
 				names.push(name);
 				return value;
 			});
@@ -173,7 +187,9 @@ export function buildRequest(op: Operation, input: RequestInput = {}): Operation
 
 	let body: string | undefined;
 	if (input.body !== undefined) {
-		if (op.body === undefined) throw invalid(op, "the operation takes no request body");
+		if (op.body === undefined) {
+			throw invalid(op, "the operation takes no request body");
+		}
 		if (!isJsonMediaType(op.body.contentType)) {
 			throw invalid(
 				op,
@@ -186,7 +202,9 @@ export function buildRequest(op: Operation, input: RequestInput = {}): Operation
 			// A cycle or a BigInt; the platform's message may quote the body.
 		}
 		// `undefined` for a function, a symbol, or a `toJSON()` returning it.
-		if (body === undefined) throw invalid(op, "the request body cannot be sent as JSON");
+		if (body === undefined) {
+			throw invalid(op, "the request body cannot be sent as JSON");
+		}
 		headers.set("content-type", op.body.contentType);
 	} else if (op.body?.required) {
 		throw invalid(op, "missing the request body");
@@ -207,12 +225,14 @@ export function buildRequest(op: Operation, input: RequestInput = {}): Operation
  * `items` and an object's `entries` joined with commas: `a,b`, `k,v,k2,v2`, or exploded `k=v,k2=v2`.
  */
 function serialize(
-	items: readonly Scalar[],
-	entries: readonly (readonly [string, Scalar])[] | undefined,
+	items: ReadonlyArray<Scalar>,
+	entries: ReadonlyArray<readonly [string, Scalar]> | undefined,
 	explode: boolean,
 	encodeValue: (value: Scalar) => string,
 ): string {
-	if (entries === undefined) return items.map(encodeValue).join(",");
+	if (entries === undefined) {
+		return items.map(encodeValue).join(",");
+	}
 	return entries
 		.map(([key, item]) =>
 			explode
@@ -231,8 +251,8 @@ function serializable(
 	param: Param,
 	value: unknown,
 ): {
-	readonly items: readonly Scalar[];
-	readonly entries?: readonly (readonly [string, Scalar])[];
+	readonly items: ReadonlyArray<Scalar>;
+	readonly entries?: ReadonlyArray<readonly [string, Scalar]>;
 	readonly explode: boolean;
 } {
 	const style = param.in === "query" ? "form" : "simple";
@@ -244,8 +264,12 @@ function serializable(
 		);
 	}
 	const explode = param.explode ?? style === "form";
-	if (isScalar(value)) return { items: [value], explode };
-	if (Array.isArray(value) && value.every(isScalar)) return { items: value, explode };
+	if (isScalar(value)) {
+		return { items: [value], explode };
+	}
+	if (Array.isArray(value) && value.every(isScalar)) {
+		return { items: value, explode };
+	}
 	if (isPlainObject(value)) {
 		const entries = Object.entries(value).filter(([, item]) => item !== undefined);
 		if (entries.every((entry): entry is [string, Scalar] => isScalar(entry[1]))) {
@@ -294,7 +318,9 @@ export async function readOperationResponse(
 	const type = response.headers.get("content-type");
 	if (type !== null && isJsonMediaType(type)) {
 		const text = await response.text();
-		if (text === "") return undefined;
+		if (text === "") {
+			return undefined;
+		}
 		try {
 			return JSON.parse(text);
 		} catch {

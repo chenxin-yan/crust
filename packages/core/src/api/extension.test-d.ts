@@ -1,15 +1,16 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { Crust, defineCommand, type AnyCrust, type RootCommandMeta } from "../command/crust.ts";
+import { Crust, defineCommand } from "../command/crust.ts";
+import type { AnyCrust, RootCommandMeta } from "../command/crust.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 import type { CommandSection } from "../types.ts";
 import { defineContext } from "./context.ts";
-import {
-	defineExtension,
-	type Extension,
-	type ExtensionFactory,
-	type InvocationOutcome,
-	type ParsedCommandArgv,
-	type Renderer,
+import { defineExtension } from "./extension.ts";
+import type {
+	Extension,
+	ExtensionFactory,
+	InvocationOutcome,
+	ParsedCommandArgv,
+	Renderer,
 } from "./extension.ts";
 
 function _metadataRequirements() {
@@ -45,7 +46,9 @@ function _metadataRequirements() {
 	new Crust("app").extend(needsUsage);
 	new Crust("app", { usage: "app" }).extend(needsUsage);
 	const sections = defineExtension<"sections">(ID).preRun((ctx) => {
-		type _sections = Expect<Equal<typeof ctx.rootCommand.meta.sections, readonly CommandSection[]>>;
+		type _sections = Expect<
+			Equal<typeof ctx.rootCommand.meta.sections, ReadonlyArray<CommandSection>>
+		>;
 	});
 	new Crust("app", { sections: [] }).extend(sections);
 	new Crust("app", {
@@ -506,7 +509,7 @@ function _onlyACertainRegistrationRetiresAnId() {
 	const same = defineExtension("test:old");
 	const other = defineExtension("test:other");
 	const maybe = defineExtension(condition ? "test:old" : "test:other");
-	const rest: (typeof same)[] = [];
+	const rest: Array<typeof same> = [];
 	// @ts-expect-error -- a union id may be the other one: q stays required
 	void new Crust("x").extend(old).extend(maybe).run([]);
 	const name: string = "old";

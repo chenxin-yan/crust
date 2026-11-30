@@ -6,7 +6,7 @@ async function _filterTypeInferenceTests() {
 	const pick = await filter({ message: "?", choices: ["prettier", "eslint"] });
 	type _PickNarrows = Expect<Equal<typeof pick, "prettier" | "eslint">>;
 
-	const widened: string[] = ["a", "b"];
+	const widened: Array<string> = ["a", "b"];
 	const loose = await filter({ message: "?", choices: widened });
 	type _LooseIsString = Expect<Equal<typeof loose, string>>;
 	const explicitUnion = await filter<"dev" | "prod">({
@@ -14,12 +14,13 @@ async function _filterTypeInferenceTests() {
 	});
 	type _ExplicitUnionIsPreserved = Expect<Equal<typeof explicitUnion, "dev" | "prod">>;
 
-	const viaGenericChoices = <C extends readonly string[]>(choices: C) => filter({ choices });
+	const viaGenericChoices = <C extends ReadonlyArray<string>>(choices: C) => filter({ choices });
 	type _GenericChoicesReturnString = Expect<
 		Equal<ReturnType<typeof viaGenericChoices>, Promise<string>>
 	>;
-	const viaGenericObjects = <C extends readonly { label: string; value: number }[]>(choices: C) =>
-		filter({ choices });
+	const viaGenericObjects = <C extends ReadonlyArray<{ label: string; value: number }>>(
+		choices: C,
+	) => filter({ choices });
 	type _GenericObjectsReturnNumber = Expect<
 		Equal<ReturnType<typeof viaGenericObjects>, Promise<number>>
 	>;

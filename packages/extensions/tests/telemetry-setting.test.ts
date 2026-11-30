@@ -27,7 +27,7 @@ describe.each(runtimes)("telemetry's saved setting under %s", (_name, runtime) =
 	});
 	afterEach(() => rmSync(configHome, { recursive: true, force: true }));
 
-	function run(argv: readonly string[], env: NodeJS.ProcessEnv = {}): Promise<Run> {
+	function run(argv: ReadonlyArray<string>, env: NodeJS.ProcessEnv = {}): Promise<Run> {
 		return new Promise((resolvePromise, reject) => {
 			const child = spawn(runtime, [fixture, ...argv], {
 				env: {

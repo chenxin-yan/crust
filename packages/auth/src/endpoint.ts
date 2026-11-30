@@ -44,15 +44,21 @@ function invalid(what: string, why: string): OAuthConfigError {
 }
 
 function parseAbsolute(value: unknown, what: string): URL {
-	if (typeof value !== "string") throw invalid(what, "must be a URL string");
+	if (typeof value !== "string") {
+		throw invalid(what, "must be a URL string");
+	}
 	let url: URL;
 	try {
 		url = new URL(value);
 	} catch {
 		throw invalid(what, "must be an absolute URL");
 	}
-	if (value.includes("#")) throw invalid(what, "must not have a fragment");
-	if (url.username || url.password) throw invalid(what, "must not contain a user name or password");
+	if (value.includes("#")) {
+		throw invalid(what, "must not have a fragment");
+	}
+	if (url.username || url.password) {
+		throw invalid(what, "must not contain a user name or password");
+	}
 	return url;
 }
 
@@ -63,8 +69,12 @@ function parseAbsolute(value: unknown, what: string): URL {
  */
 export function checkIssuer(issuer: unknown, allowInsecureLoopback: boolean): string | undefined {
 	const url = parseAbsolute(issuer, "issuer");
-	if ((issuer as string).includes("?")) throw invalid("issuer", "must not have a query");
-	if (url.protocol === "https:") return undefined;
+	if ((issuer as string).includes("?")) {
+		throw invalid("issuer", "must not have a query");
+	}
+	if (url.protocol === "https:") {
+		return undefined;
+	}
 	if (url.protocol === "http:" && allowInsecureLoopback && LOOPBACK_LITERALS.has(url.hostname)) {
 		return url.origin;
 	}
@@ -89,7 +99,9 @@ export function checkUrl(
 	if (devOrigin !== undefined ? url.origin !== devOrigin : url.protocol !== "https:") {
 		throw invalid(what, devOrigin ? `must be on ${devOrigin}` : "must use https");
 	}
-	if (reserved) queryNames(url, what, reserved);
+	if (reserved) {
+		queryNames(url, what, reserved);
+	}
 	return value as string;
 }
 

@@ -160,7 +160,9 @@ async function packPackages(directory) {
 			inventory.push({ name, version, file });
 		}
 	}
-	if (inventory.length === 0) throw new Error("No public packages found.");
+	if (inventory.length === 0) {
+		throw new Error("No public packages found.");
+	}
 	// An incomplete pack must never leave an uploadable inventory.
 	await writeFile(join(directory, "packages.json"), `${JSON.stringify(inventory, null, 2)}\n`);
 }

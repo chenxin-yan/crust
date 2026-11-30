@@ -8,17 +8,17 @@ import type { TerminalInput, TerminalIO, TerminalOutput } from "./core/renderer.
 const namedKeys = {
 	return: "\r",
 	enter: "\r",
-	backspace: "\x7f",
-	delete: "\x1B[3~",
-	up: "\x1B[A",
-	down: "\x1B[B",
-	right: "\x1B[C",
-	left: "\x1B[D",
-	home: "\x1B[H",
-	end: "\x1B[F",
+	backspace: "\u007f",
+	delete: "\u001B[3~",
+	up: "\u001B[A",
+	down: "\u001B[B",
+	right: "\u001B[C",
+	left: "\u001B[D",
+	home: "\u001B[H",
+	end: "\u001B[F",
 	tab: "\t",
 	space: " ",
-	escape: "\x1B",
+	escape: "\u001B",
 } as const;
 
 export type NamedKey = keyof typeof namedKeys;
@@ -41,12 +41,18 @@ function isNamedKey(key: Key): key is NamedKey {
  * key name (e.g. `"pageup"`) into the prompt would corrupt the test input.
  */
 export function encodeKey(key: Key): string {
-	if (isNamedKey(key)) return namedKeys[key];
+	if (isNamedKey(key)) {
+		return namedKeys[key];
+	}
 
 	const ctrl = /^ctrl\+([a-z])$/i.exec(key);
-	if (ctrl?.[1]) return String.fromCharCode(ctrl[1].toUpperCase().charCodeAt(0) & 0x1f);
+	if (ctrl?.[1]) {
+		return String.fromCharCode(ctrl[1].toUpperCase().charCodeAt(0) & 0x1f);
+	}
 
-	if (key.length === 1) return key;
+	if (key.length === 1) {
+		return key;
+	}
 
 	throw new Error(
 		`Unsupported key name: ${JSON.stringify(key)}. Use one of ${Object.keys(namedKeys).join(", ")}, ctrl+<letter>, a single character, or type() for literal text.`,
@@ -55,9 +61,9 @@ export function encodeKey(key: Key): string {
 
 class FakeTerminal {
 	// One cell per column; a wide character's second column holds "".
-	private lines: string[][] = [[]];
+	private lines: Array<Array<string>> = [[]];
 	// Whether each row continues the row above it: the text wrapped there rather than broke at a newline.
-	private continued: boolean[] = [false];
+	private continued: Array<boolean> = [false];
 	private row = 0;
 	// Equal to `columns` after the last column is written: the wrap waits for the next character.
 	private column = 0;
@@ -74,21 +80,21 @@ class FakeTerminal {
 		while (index < text.length) {
 			const rest = text.slice(index);
 			// oxlint-disable-next-line no-control-regex -- parsing ANSI CSI sequences
-			const escape = /^\x1B\[([0-?]*)([ -/]*)([@-~])/.exec(rest);
+			const escape = /^\u001B\[([0-?]*)([ -/]*)([@-~])/.exec(rest);
 			if (escape) {
 				this.handleEscape(escape[1] ?? "", escape[3] ?? "");
 				index += escape[0].length;
 				continue;
 			}
 			// oxlint-disable-next-line no-control-regex -- OSC sequences (hyperlinks) occupy no columns
-			const osc = /^\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/.exec(rest);
+			const osc = /^\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)/.exec(rest);
 			if (osc) {
 				index += osc[0].length;
 				continue;
 			}
 
 			// oxlint-disable-next-line no-control-regex -- an unterminated CSI or OSC prefix
-			if (/^\x1B(?:\[[0-?]*[ -/]*|\][^\x07\x1B]*\x1B?)?$/.test(rest)) {
+			if (/^\u001B(?:\[[0-?]*[ -/]*|\][^\u0007\u001B]*\u001B?)?$/.test(rest)) {
 				this.pending = rest;
 				return;
 			}
@@ -107,8 +113,10 @@ class FakeTerminal {
 			} else {
 				// Segment the printable run so wide and combined characters land in whole cells.
 				// oxlint-disable-next-line no-control-regex -- stop at the next escape or line break
-				const run = /^[^\x1B\r\n]+/.exec(rest)?.[0] ?? char;
-				for (const { segment } of this.graphemes.segment(run)) this.writeChar(segment);
+				const run = /^[^\u001B\r\n]+/.exec(rest)?.[0] ?? char;
+				for (const { segment } of this.graphemes.segment(run)) {
+					this.writeChar(segment);
+				}
 				index += run.length;
 			}
 		}
@@ -116,14 +124,16 @@ class FakeTerminal {
 
 	/** Rejoin wrapped rows and wrap them again at `columns`, as most terminal emulators do on a resize. */
 	resize(columns: number): void {
-		const logicalLines: { cells: string[]; cursor?: number }[] = [];
+		const logicalLines: Array<{ cells: Array<string>; cursor?: number }> = [];
 		for (const [index, cells] of this.lines.entries()) {
 			let line = logicalLines.at(-1);
 			if (!line || !this.continued[index]) {
 				line = { cells: [] };
 				logicalLines.push(line);
 			}
-			if (index === this.row) line.cursor = line.cells.length + this.column;
+			if (index === this.row) {
+				line.cursor = line.cells.length + this.column;
+			}
 			line.cells.push(...cells);
 		}
 
@@ -131,7 +141,7 @@ class FakeTerminal {
 		this.lines = [];
 		this.continued = [];
 		for (const { cells, cursor } of logicalLines) {
-			let row: string[] = [];
+			let row: Array<string> = [];
 			this.lines.push(row);
 			this.continued.push(false);
 			for (const [index, cell] of cells.entries()) {
@@ -157,7 +167,9 @@ class FakeTerminal {
 
 	screen(): string {
 		let last = this.lines.length - 1;
-		while (last > 0 && this.lines[last]?.length === 0) last--;
+		while (last > 0 && this.lines[last]?.length === 0) {
+			last--;
+		}
 		return this.lines
 			.slice(0, last + 1)
 			.map((cells) => cells.join(""))
@@ -165,7 +177,7 @@ class FakeTerminal {
 	}
 
 	private handleEscape(parameters: string, command: string): void {
-		const count = Number(parameters.replace(/[^0-9]/g, "")) || 1;
+		const count = Number(parameters.replaceAll(/[^0-9]/g, "")) || 1;
 		if (command === "A") {
 			this.row = Math.max(0, this.row - count);
 		} else if (command === "B") {
@@ -189,7 +201,9 @@ class FakeTerminal {
 			const cells = this.lines[this.row] ?? [];
 			// After a wide character the previous cell is its "" marker; the mark belongs to its first cell.
 			const target = cells[this.column - 1] === "" ? this.column - 2 : this.column - 1;
-			if (target >= 0) cells[target] = `${cells[target] ?? ""}${char}`;
+			if (target >= 0) {
+				cells[target] = `${cells[target] ?? ""}${char}`;
+			}
 			return;
 		}
 		if (this.column + width > this.columns) {
@@ -199,12 +213,20 @@ class FakeTerminal {
 			this.continued[this.row] = true;
 		}
 		const cells = this.lines[this.row] ?? [];
-		while (cells.length < this.column) cells.push(" ");
+		while (cells.length < this.column) {
+			cells.push(" ");
+		}
 		// Overwriting either half of a wide character ("" marks its second cell) blanks the other half.
-		if (cells[this.column] === "") cells[this.column - 1] = " ";
-		if (cells[this.column + width] === "") cells[this.column + width] = " ";
+		if (cells[this.column] === "") {
+			cells[this.column - 1] = " ";
+		}
+		if (cells[this.column + width] === "") {
+			cells[this.column + width] = " ";
+		}
 		cells[this.column] = char;
-		if (width === 2) cells[this.column + 1] = "";
+		if (width === 2) {
+			cells[this.column + 1] = "";
+		}
 		this.column += width;
 	}
 
@@ -222,7 +244,7 @@ export interface PromptTestIO {
 		readonly output: TerminalOutput & { readonly rows: number };
 	};
 	type(text: string): void;
-	keys(...namedKeys: Key[]): void;
+	keys(...namedKeys: Array<Key>): void;
 	/**
 	 * Change the terminal's size, as a user resizing the window: the screen rewraps at `columns`, as
 	 * most terminal emulators do, and the output emits `resize`, as a terminal's stream does on `SIGWINCH`.
@@ -253,7 +275,7 @@ export function createPromptIO({ isTTY = true }: { isTTY?: boolean } = {}): Prom
 	const terminal = new FakeTerminal(80);
 	const output = Object.assign(
 		new Writable({
-			write(chunk, _encoding, callback) {
+			write(chunk: Buffer | string, _encoding, callback) {
 				terminal.write(chunk.toString());
 				callback();
 			},
@@ -265,7 +287,9 @@ export function createPromptIO({ isTTY = true }: { isTTY?: boolean } = {}): Prom
 		io: { input, output },
 		type: (text) => input.write(text),
 		keys: (...keys) => {
-			for (const key of keys) input.write(encodeKey(key));
+			for (const key of keys) {
+				input.write(encodeKey(key));
+			}
 		},
 		resize: (columns, rows) => {
 			terminal.resize(columns);
@@ -279,7 +303,7 @@ export function createPromptIO({ isTTY = true }: { isTTY?: boolean } = {}): Prom
 
 export interface RenderedPrompt<Answer> {
 	type(text: string): void;
-	keys(...namedKeys: Key[]): void;
+	keys(...namedKeys: Array<Key>): void;
 	screen(): string;
 	readonly answer: Promise<Answer>;
 }

@@ -3,8 +3,10 @@
 // Bun's node:http close and timeout behavior is not assumed to match Node's.
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { type AddressInfo, connect } from "node:net";
+import { createServer } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { connect } from 'node:net';
+import type { AddressInfo } from 'node:net';
 
 import {
 	createAuthorizationSession,
@@ -23,7 +25,7 @@ function listen(handler: (request: IncomingMessage, response: ServerResponse) =>
 
 async function readBody(request: IncomingMessage): Promise<URLSearchParams> {
 	let body = "";
-	for await (const chunk of request) body += chunk;
+	for await (const chunk of request) {body += chunk;}
 	return new URLSearchParams(body);
 }
 
@@ -31,7 +33,7 @@ function sendJson(response: ServerResponse, status: number, body: unknown) {
 	response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 }
 
-const offsiteRequests: string[] = [];
+const offsiteRequests: Array<string> = [];
 const offsite = await listen((request, response) => {
 	offsiteRequests.push(request.url ?? "");
 	sendJson(response, 200, { access_token: "STOLEN", token_type: "Bearer" });
@@ -39,7 +41,7 @@ const offsite = await listen((request, response) => {
 const offsiteOrigin = `http://127.0.0.1:${(offsite.address() as AddressInfo).port}`;
 
 const challenges = new Map<string, string>();
-const devicePolls: string[] = [];
+const devicePolls: Array<string> = [];
 const deviceScript = ["authorization_pending", "slow_down", "success"];
 let issuer = "";
 const as = await listen((request, response) => {
@@ -151,8 +153,9 @@ const failure = (error: unknown) => ({ code: (error as { code?: string }).code, 
 	socket.on("error", () => {});
 	await once(socket, "connect");
 	socket.write(`GET /callback HTTP/1.1\r\nHost: ${new URL(aborted.redirectUri).host}\r\n`);
-	const socketClosed = new Promise((resolve) => socket.once("close", () => resolve(true)));
+	const socketClosed = new Promise((resolve) => { socket.once("close", () => resolve(true)); });
 	const controller = new AbortController();
+	// oxlint-disable-next-line unicorn/prefer-top-level-await -- the abort below must land while this is pending.
 	const pending = aborted.wait(async () => "x", { signal: controller.signal }).catch(failure);
 	controller.abort();
 	report.close = {
@@ -160,7 +163,7 @@ const failure = (error: unknown) => ({ code: (error as { code?: string }).code, 
 		timeoutClosed: await refused(Number(new URL(timed.redirectUri).port)),
 		abort: await pending,
 		abortClosed: await refused(Number(new URL(aborted.redirectUri).port)),
-		keepAliveDestroyed: await Promise.race([socketClosed, new Promise((resolve) => setTimeout(() => resolve(false), 2_000))]),
+		keepAliveDestroyed: await Promise.race([socketClosed, new Promise((resolve) => { setTimeout(() => resolve(false), 2000); })]),
 	};
 }
 
@@ -172,8 +175,8 @@ const failure = (error: unknown) => ({ code: (error as { code?: string }).code, 
 	await once(socket, "connect");
 	const started = Date.now();
 	const closed = await Promise.race([
-		new Promise((resolve) => socket.once("close", () => resolve(true))),
-		new Promise((resolve) => setTimeout(() => resolve(false), 5_000)),
+		new Promise((resolve) => { socket.once("close", () => resolve(true)); }),
+		new Promise((resolve) => { setTimeout(() => resolve(false), 5000); }),
 	]);
 	listener.close();
 	report.idle = { closed, ms: Date.now() - started };
@@ -193,9 +196,9 @@ const failure = (error: unknown) => ({ code: (error as { code?: string }).code, 
 // timers, and the runtime's own, keep their length.
 {
 	const realSetTimeout = globalThis.setTimeout;
-	const pollWaits: number[] = [];
-	globalThis.setTimeout = ((handler: () => void, ms?: number, ...args: unknown[]) => {
-		if (ms !== 5_000 && ms !== 10_000) return realSetTimeout(handler, ms, ...args);
+	const pollWaits: Array<number> = [];
+	globalThis.setTimeout = ((handler: () => void, ms?: number, ...args: Array<unknown>) => {
+		if (ms !== 5000 && ms !== 10_000) {return realSetTimeout(handler, ms, ...args);}
 		pollWaits.push(ms);
 		return realSetTimeout(handler, ms / 1000, ...args);
 	}) as typeof setTimeout;

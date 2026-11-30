@@ -2,7 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { SCROLL_INDICATOR } from "../core/symbols.ts";
 import { renderPrompt } from "../testing.ts";
-import { multiselect, type MultiselectOptions } from "./multiselect.ts";
+import { multiselect } from "./multiselect.ts";
+import type { MultiselectOptions } from "./multiselect.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -248,7 +249,7 @@ describe("multiselect — no message", () => {
 // ────────────────────────────────────────────────────────────────────────────
 
 describe("multiselect — non-TTY", () => {
-	function nonTTY<T>(options: MultiselectOptions<T>): Promise<T[]> {
+	function nonTTY<T>(options: MultiselectOptions<T>): Promise<Array<T>> {
 		// No explicit type arg: pins that generic pass-through wrappers still
 		// resolve to the generic overload and return Promise<T[]>.
 		return multiselect(options, nonTTYIO());

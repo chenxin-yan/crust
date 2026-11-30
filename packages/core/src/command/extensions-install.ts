@@ -1,9 +1,11 @@
 import type { AnyContextInstance } from "../api/context.ts";
 import type { ExtensionData } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
-import { normalizeSection, type SectionOwner } from "../sections.ts";
+import { normalizeSection } from "../sections.ts";
+import type { SectionOwner } from "../sections.ts";
 import type { CommandDefinition } from "./crust.ts";
-import { registerFlag, type CommandContext, type CommandNode } from "./node.ts";
+import { registerFlag } from "./node.ts";
+import type { CommandContext, CommandNode } from "./node.ts";
 import { contributeSection, createSnapshotProjector } from "./snapshot.ts";
 
 export type MaterializeCommandDefinition = (
@@ -14,7 +16,7 @@ export type MaterializeCommandDefinition = (
 
 function contributionTarget(
 	root: CommandNode,
-	command: readonly string[],
+	command: ReadonlyArray<string>,
 	extension: ExtensionData,
 ): CommandNode {
 	let target = root;
@@ -46,12 +48,16 @@ function contributionTarget(
  */
 export function applyExtensionSections(
 	root: CommandNode,
-	extensions: readonly ExtensionData[],
+	extensions: ReadonlyArray<ExtensionData>,
 ): void {
-	if (!extensions.some((extension) => extension.sections !== undefined)) return;
+	if (!extensions.some((extension) => extension.sections !== undefined)) {
+		return;
+	}
 	const authored = createSnapshotProjector(root, true)(root);
 	for (const extension of extensions) {
-		if (!extension.sections) continue;
+		if (!extension.sections) {
+			continue;
+		}
 		const owner: SectionOwner = { subject: "extension", name: extension.id };
 		for (const contribution of extension.sections(authored)) {
 			const section = normalizeSection(contribution, owner);
@@ -64,12 +70,16 @@ export function applyExtensionSections(
 export function applyNodeContextSections(
 	node: CommandNode,
 	path: string,
-	instances: readonly AnyContextInstance[],
+	instances: ReadonlyArray<AnyContextInstance>,
 ): void {
 	// Match Context resolution: the last provider for a name replaces earlier ones.
 	const effective = [...new Map(instances.map((instance) => [instance.name, instance])).values()];
-	if (!effective.some((instance) => instance.sections.length > 0)) return;
-	if (process.env.CRUST_INTERNAL_BUILD !== "1") checkContextSectionTitles(node, path, effective);
+	if (!effective.some((instance) => instance.sections.length > 0)) {
+		return;
+	}
+	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+		checkContextSectionTitles(node, path, effective);
+	}
 	node.meta.sections = [
 		...(node.meta.sections ?? []),
 		...effective.flatMap((instance) => instance.sections),
@@ -79,7 +89,7 @@ export function applyNodeContextSections(
 function checkContextSectionTitles(
 	node: CommandNode,
 	path: string,
-	effective: readonly AnyContextInstance[],
+	effective: ReadonlyArray<AnyContextInstance>,
 ): void {
 	const titles = new Set((node.meta.sections ?? []).map(({ title }) => title));
 	for (const instance of effective) {
@@ -93,7 +103,9 @@ function checkContextSectionTitles(
 			}
 		}
 		// One Context may repeat its own titles, like a command's static sections.
-		for (const { title } of instance.sections) titles.add(title);
+		for (const { title } of instance.sections) {
+			titles.add(title);
+		}
 	}
 }
 
@@ -105,7 +117,7 @@ function checkContextSectionTitles(
 export function sectionContextsFor(
 	node: CommandNode,
 	isRoot: boolean,
-): readonly AnyContextInstance[] {
+): ReadonlyArray<AnyContextInstance> {
 	return isRoot ? node.contexts.map(({ instance }) => instance) : node.providedContexts;
 }
 
@@ -125,12 +137,14 @@ export interface ExtensionProvider {
  */
 export function installExtensionProviders(
 	parent: CommandNode,
-	providers: readonly ExtensionProvider[],
+	providers: ReadonlyArray<ExtensionProvider>,
 ): CommandNode {
-	if (providers.length === 0) return parent;
+	if (providers.length === 0) {
+		return parent;
+	}
 	// Root Contexts only append, so `parent`'s are a prefix of the final root's, and
 	// positions never decrease along the final Extension list.
-	const contexts: CommandContext[] = [];
+	const contexts: Array<CommandContext> = [];
 	let next = 0;
 	for (const { instance, position, extension } of providers) {
 		while (next < position && next < parent.contexts.length) {
@@ -138,14 +152,18 @@ export function installExtensionProviders(
 		}
 		contexts.push({ instance, extension });
 	}
-	for (const context of parent.contexts.slice(next)) contexts.push({ ...context });
+	for (const context of parent.contexts.slice(next)) {
+		contexts.push({ ...context });
+	}
 	// Accumulated per name: a same-name parent provider's flags stay installed beside these.
-	const flagContexts = new Map<string, readonly string[]>();
+	const flagContexts = new Map<string, ReadonlyArray<string>>();
 	for (const [name, flags] of [
 		...providers.map(({ instance }) => [instance.name, Object.keys(instance.ownedFlags)] as const),
 		...parent.flagContexts,
 	]) {
-		if (flags.length > 0) flagContexts.set(name, [...(flagContexts.get(name) ?? []), ...flags]);
+		if (flags.length > 0) {
+			flagContexts.set(name, [...(flagContexts.get(name) ?? []), ...flags]);
+		}
 	}
 	const node: CommandNode = {
 		...parent,

@@ -8,7 +8,10 @@ export function binaryFilename(command: string, target: DistributionTarget): str
 	return `${command}-${target.target}${target.os === "win32" ? ".exe" : ""}`;
 }
 
-export function generateLauncher(command: string, targets: readonly DistributionTarget[]): string {
+export function generateLauncher(
+	command: string,
+	targets: ReadonlyArray<DistributionTarget>,
+): string {
 	const targetMap = Object.fromEntries(
 		targets.map((target) => [
 			target.platformKey,

@@ -1,11 +1,11 @@
-import {
-	type CommandDefinition,
-	type CommandShape,
-	type ContextInstance,
-	type ExtensionFactory,
-	type RunInput,
-	defineContext,
-	defineExtension,
+/* oxlint-disable typescript/no-explicit-any -- a constraint that accepts every instantiation erases its type parameters with `any`. */
+import { defineContext, defineExtension } from "@crustjs/core";
+import type {
+	CommandDefinition,
+	CommandShape,
+	ContextInstance,
+	ExtensionFactory,
+	RunInput,
 } from "@crustjs/core";
 import type { RunInputPayload } from "@crustjs/core/tooling";
 
@@ -52,14 +52,14 @@ export interface NextStepsOptions {
 	 * Recovery steps for a failed invocation, printed before the steps the action added.
 	 * Receives the thrown value as-is; match it yourself, e.g. with `instanceof`.
 	 */
-	readonly onError?: (error: unknown) => readonly NextStep[] | undefined;
+	readonly onError?: (error: unknown) => ReadonlyArray<NextStep> | undefined;
 }
 
 // The postRun hook reads the steps through the Context value without exposing them on it.
-const addedSteps = new WeakMap<NextSteps, NextStep[]>();
+const addedSteps = new WeakMap<NextSteps, Array<NextStep>>();
 
 const nextStepsContext = /* @__PURE__ */ defineContext("nextSteps").setup(() => {
-	const steps: NextStep[] = [];
+	const steps: Array<NextStep> = [];
 	const next: NextSteps = {
 		add: (
 			command: AnyCommandDefinition | string,
@@ -106,9 +106,11 @@ export const nextSteps: ExtensionFactory<
 			.provide(nextStepsContext())
 			// A throwing postRun turns a completed invocation into a failure, so every error stays here.
 			.postRun(async (context, outcome) => {
-				if (outcome.status === "handled") return;
+				if (outcome.status === "handled") {
+					return;
+				}
 				try {
-					const steps: NextStep[] = [];
+					const steps: Array<NextStep> = [];
 					if (outcome.status === "failed" && options.onError) {
 						try {
 							steps.push(...(options.onError(outcome.error) ?? []));
@@ -117,20 +119,27 @@ export const nextSteps: ExtensionFactory<
 						}
 					}
 					steps.push(...(addedSteps.get(await context.ctx.nextSteps) ?? []));
-					if (steps.length === 0) return;
+					if (steps.length === 0) {
+						return;
+					}
 					const { renderNextSteps } = await import("./next-steps-render.ts");
 					const { notes, text } = renderNextSteps(
 						context.rootCommand,
 						steps,
 						context.commandPathOf,
 					);
-					for (const note of notes) context.stderr(`nextSteps(): ${note}`);
-					if (text) context.stderr(text);
+					for (const note of notes) {
+						context.stderr(`nextSteps(): ${note}`);
+					}
+					if (text) {
+						context.stderr(text);
+					}
 				} catch (error) {
-					// The report itself may fail (e.g. a throwing stderr sink); it must not escape either.
 					try {
 						context.stderr(`nextSteps(): ${errorMessage(error)}`);
-					} catch {}
+					} catch {
+						// The report itself may fail (e.g. a throwing stderr sink); it must not escape either.
+					}
 				}
 			}),
 );

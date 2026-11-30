@@ -2,7 +2,8 @@ import { Terminal } from "@xterm/headless";
 import { describe, expect, it } from "vite-plus/test";
 
 import { progress } from "./progress.ts";
-import { spinner, type TerminalOutput } from "./spinner.ts";
+import { spinner } from "./spinner.ts";
+import type { TerminalOutput } from "./spinner.ts";
 
 /** A spinner drawing into an xterm screen, plus that screen's logical lines. */
 function setup(columns: number, reflowCursorLine: boolean, message: string) {
@@ -24,7 +25,10 @@ function setup(columns: number, reflowCursorLine: boolean, message: string) {
 			write: (text: string) => terminal.write(text),
 		},
 	});
-	const flush = () => new Promise<void>((resolve) => terminal.write("", resolve));
+	const flush = () =>
+		new Promise<void>((resolve) => {
+			terminal.write("", resolve);
+		});
 	const row = (index: number) =>
 		terminal.buffer.active.getLine(index)?.translateToString(true) ?? "";
 	// Join rows the terminal wrapped, so each entry is one logical line.
@@ -61,8 +65,11 @@ describe.each([false, true])("spinner resize (reflowCursorLine: %s)", (reflowCur
 				await flush();
 				const frame = row(1);
 				terminal.resize(to, 20);
-				if (action === "redraw") handle.updateMessage("short");
-				else handle.stop("success", "done");
+				if (action === "redraw") {
+					handle.updateMessage("short");
+				} else {
+					handle.stop("success", "done");
+				}
 				await flush();
 
 				// A terminal that reflows the cursor's row wraps a frame wider than the narrower
@@ -79,7 +86,7 @@ describe.each([false, true])("spinner resize (reflowCursorLine: %s)", (reflowCur
 });
 
 describe("spinner frame wider than the row", () => {
-	const frames = (...list: string[]) => ({ frames: list, interval: 60_000 });
+	const frames = (...list: Array<string>) => ({ frames: list, interval: 60_000 });
 	it.each<
 		[
 			string,
@@ -179,7 +186,9 @@ describe("spinner frame wider than the row", () => {
 			indicator.start();
 			indicator.redraw();
 			indicator.redraw();
-			await new Promise<void>((resolve) => terminal.write("", resolve));
+			await new Promise<void>((resolve) => {
+				terminal.write("", resolve);
+			});
 
 			const rows = Array.from(
 				{ length: terminal.rows },

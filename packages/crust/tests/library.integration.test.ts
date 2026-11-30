@@ -20,7 +20,8 @@ import { formatMessage } from "publint/utils";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import crustPackage from "../package.json";
-import { build, type BuildResult } from "../src/index.ts";
+import { build } from "../src/index.ts";
+import type { BuildResult } from "../src/index.ts";
 import { BUN_TARGETS } from "../src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
 import { hostTarget } from "./helpers.ts";
@@ -53,9 +54,12 @@ function readJson<T>(path: string): T {
 }
 
 beforeAll(async () => {
-	if (host === null) throw new Error("This test compiles for the host, which has no Bun target.");
-	if (!nodePath)
+	if (host === null) {
+		throw new Error("This test compiles for the host, which has no Bun target.");
+	}
+	if (!nodePath) {
 		throw new Error("This test runs the published library under node, which is not on PATH.");
+	}
 
 	const library = await runBoundedProcess(
 		join(repoRoot, "node_modules", ".bin", "vp"),
@@ -89,7 +93,9 @@ beforeAll(async () => {
 	});
 	expect(pack.exitCode, pack.stderr).toBe(0);
 	const tgz = readdirSync(root).find((name) => name.endsWith(".tgz"));
-	if (!tgz) throw new Error(`bun pm pack wrote no tarball to ${root}`);
+	if (!tgz) {
+		throw new Error(`bun pm pack wrote no tarball to ${root}`);
+	}
 	tarball = new Uint8Array(readFileSync(join(root, tgz)));
 
 	// A packaged consumer: the staged root beside the core peer it declares.
@@ -125,7 +131,7 @@ describe("carried CommonJS exports", () => {
 		const consume = 'import lib from "commonjs-cli"; console.log(lib.value);';
 		const before = await runBoundedProcess(nodePath!, ["--input-type=module", "-e", consume], {
 			cwd: project,
-			timeout: 4_000,
+			timeout: 4000,
 		});
 		expect(before.exitCode, before.stderr).toBe(0);
 		expect(before.stdout.trim()).toBe("1");
@@ -149,13 +155,13 @@ describe("carried CommonJS exports", () => {
 		const staged = join(project, ".crust", "root");
 		const after = await runBoundedProcess(nodePath!, ["--input-type=module", "-e", consume], {
 			cwd: staged,
-			timeout: 4_000,
+			timeout: 4000,
 		});
 		expect(after.exitCode, after.stderr).toBe(0);
 		expect(after.stdout).toBe(before.stdout);
 		const cli = await runBoundedProcess(nodePath!, ["bin/commonjs-cli.js"], {
 			cwd: staged,
-			timeout: 4_000,
+			timeout: 4000,
 		});
 		expect(cli.exitCode, cli.stderr).toBe(0);
 		expect(cli.stdout.trim()).toBe("cli works");
@@ -170,7 +176,7 @@ describe("carried CommonJS exports", () => {
 		await build({ cwd: project, validate: false, typecheck: false });
 		const explicit = await runBoundedProcess(nodePath!, ["--input-type=module", "-e", consume], {
 			cwd: staged,
-			timeout: 4_000,
+			timeout: 4000,
 		});
 		expect(explicit.exitCode, explicit.stderr).toBe(0);
 		expect(explicit.stdout).toBe(before.stdout);
@@ -224,7 +230,9 @@ export const coreAcceptsResult: CoreReport | undefined = result.reports?.["cli"]
 
 	it("passes attw for ESM consumers", async () => {
 		const result = await checkPackage(createPackageFromTarballData(tarball));
-		if (result.types === false) throw new Error("Package has no types");
+		if (result.types === false) {
+			throw new Error("Package has no types");
+		}
 		const problems = result.problems.filter(
 			(problem) =>
 				!("resolutionKind" in problem) ||

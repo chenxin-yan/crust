@@ -1,20 +1,24 @@
-import { type AnyCrust, Crust, CrustError, defineCommand, defineContext } from "@crustjs/core";
+import { Crust, CrustError, defineCommand, defineContext } from "@crustjs/core";
+import type { AnyCrust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { describe, expect, it } from "vite-plus/test";
 
 import { help } from "./help.ts";
-import { type NextStepsOptions, nextSteps } from "./next-steps.ts";
+import { nextSteps } from "./next-steps.ts";
+import type { NextStepsOptions } from "./next-steps.ts";
 
 class NotLoggedInError extends Error {}
 
 /** POSIX shell word splitting for the single-quoted lines nextSteps() prints. */
-function shellWords(line: string): string[] {
-	const words: string[] = [];
+function shellWords(line: string): Array<string> {
+	const words: Array<string> = [];
 	let word: string | undefined;
 	for (let i = 0; i < line.length; i++) {
 		const char = line[i]!;
 		if (char === " ") {
-			if (word !== undefined) words.push(word);
+			if (word !== undefined) {
+				words.push(word);
+			}
 			word = undefined;
 		} else if (char === "'") {
 			const end = line.indexOf("'", i + 1);
@@ -26,12 +30,14 @@ function shellWords(line: string): string[] {
 			word = (word ?? "") + char;
 		}
 	}
-	if (word !== undefined) words.push(word);
+	if (word !== undefined) {
+		words.push(word);
+	}
 	return words;
 }
 
 /** Runs each printed step line, `  app …`, and expects it to succeed. */
-async function replay(app: AnyCrust, lines: readonly string[]) {
+async function replay(app: AnyCrust, lines: ReadonlyArray<string>) {
 	for (const line of lines) {
 		expect(await captureExecute(app, shellWords(line.trim()).slice(1)), line).toMatchObject({
 			exitCode: 0,
@@ -55,7 +61,9 @@ const deploy = defineCommand("deploy", (cmd) =>
 			const next = await ctx.nextSteps;
 			next.add(status, { args: { env: args.env } }, "Check the deployment");
 			next.add(logs);
-			if (flags.fail) throw new NotLoggedInError("not logged in");
+			if (flags.fail) {
+				throw new NotLoggedInError("not logged in");
+			}
 			return { env: args.env };
 		}),
 );
@@ -135,7 +143,7 @@ describe("nextSteps", () => {
 	});
 
 	it("passes onError the thrown object and suggests steps after a validation failure", async () => {
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 		const app = appWith({
 			onError: (error) => {
 				seen.push(error);
@@ -395,7 +403,7 @@ describe("nextSteps", () => {
 	});
 
 	it("replays each suggested command line to the input it was built from", async () => {
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 		const remove = defineCommand("delete", { aliases: ["rm"] }, (cmd) =>
 			cmd.action(() => void seen.push(["delete"])),
 		);
@@ -446,7 +454,7 @@ describe("nextSteps", () => {
 	});
 
 	it('prints an "afterDoubleDash" argument after --, a "passthrough" one as typed, and replays them', async () => {
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 		const run = defineCommand("run", (cmd) =>
 			cmd
 				.args(
@@ -508,7 +516,7 @@ describe("nextSteps", () => {
 	});
 
 	it("replays negative zero and skips non-finite numbers, which argv cannot spell", async () => {
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 		const wait = defineCommand("wait", (cmd) =>
 			cmd
 				.args({ name: "at", type: "number" })
@@ -570,7 +578,7 @@ describe("nextSteps", () => {
 	});
 
 	it("spells an exclusive group's value as its member flag, and replays it", async () => {
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 		const scoped = defineCommand("scoped", (cmd) =>
 			cmd
 				.flags({
@@ -624,7 +632,7 @@ describe("nextSteps", () => {
 	});
 
 	it("skips json values JSON would change and replays the rest", async () => {
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 		const show = defineCommand("show", (cmd) =>
 			cmd.flags({ meta: { type: "json" } }).action(({ flags }) => void seen.push(flags.meta)),
 		);
@@ -679,7 +687,7 @@ describe("nextSteps", () => {
 	});
 
 	it("renders omitted prototype-named arguments as omitted", async () => {
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 		const target = defineCommand("target", (cmd) =>
 			cmd
 				.args({ name: "constructor", type: "string" }, { name: "__proto__", type: "string" })
@@ -721,7 +729,7 @@ describe("nextSteps", () => {
 	it("rejects a command that uses nextSteps without extending nextSteps()", async () => {
 		// @ts-expect-error -- runtime regression deliberately exercises the preparation check.
 		const unextended = new Crust("app").add(deploy);
-		const error = await unextended.snapshot().catch((caught: unknown) => caught);
+		const error = await unextended.snapshot().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CrustError);
 		expect(error).toMatchObject({
 			code: "DEFINITION",

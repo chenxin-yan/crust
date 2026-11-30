@@ -12,10 +12,10 @@ import type { Operation } from "./operations.ts";
  */
 export function kebab(value: string): string {
 	return value
-		.replace(/([a-z0-9])([A-Z])/g, "$1-$2")
-		.replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
-		.replace(/[^A-Za-z0-9]+/g, "-")
-		.replace(/^-|-$/g, "")
+		.replaceAll(/([a-z0-9])([A-Z])/g, "$1-$2")
+		.replaceAll(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
+		.replaceAll(/[^A-Za-z0-9]+/g, "-")
+		.replaceAll(/^-|-$/g, "")
 		.toLowerCase();
 }
 

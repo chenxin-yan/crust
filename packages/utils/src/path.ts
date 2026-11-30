@@ -26,7 +26,9 @@ export function expandHome(raw: string): string {
  * @throws {Error} when `raw` is empty.
  */
 export function resolveUserPath(raw: string): string {
-	if (raw === "") throw new Error("Path cannot be empty");
+	if (raw === "") {
+		throw new Error("Path cannot be empty");
+	}
 	return process.getBuiltinModule("node:path").resolve(expandHome(raw));
 }
 
@@ -44,6 +46,8 @@ export function resolvePathLike(input: string | URL): string {
 		}
 		return process.getBuiltinModule("node:url").fileURLToPath(input);
 	}
-	if (input === "") throw new Error("Path cannot be empty");
+	if (input === "") {
+		throw new Error("Path cannot be empty");
+	}
 	return process.getBuiltinModule("node:path").resolve(input);
 }

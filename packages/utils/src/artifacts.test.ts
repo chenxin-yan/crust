@@ -17,8 +17,11 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-	if (originalArgv1 === undefined) process.argv.length = 1;
-	else process.argv[1] = originalArgv1;
+	if (originalArgv1 === undefined) {
+		process.argv.length = 1;
+	} else {
+		process.argv[1] = originalArgv1;
+	}
 	vi.unstubAllEnvs();
 	await rm(tmpDir, { recursive: true, force: true });
 });
@@ -72,7 +75,7 @@ describe("artifactPath", () => {
 			"D:/templates",
 			"templates/D:/x",
 			"D:templates",
-			"a\\..",
+			String.raw`a\..`,
 		]) {
 			expect(() => artifactPath(path)).toThrow("Artifact path must be names separated by");
 		}
@@ -123,7 +126,7 @@ describe("artifactPath", () => {
 		expect(artifactPath("skills")).toBe(join(tmpDir, ".crust", "root", "skills"));
 		// A `:` after more than one letter is no drive: `crust.include` stages such a POSIX name.
 		expect(artifactPath("assets:v1")).toBe(join(tmpDir, ".crust", "root", "assets:v1"));
-		for (const path of ["templates/base/a.txt", "templates\\base\\a.txt"]) {
+		for (const path of ["templates/base/a.txt", String.raw`templates\base\a.txt`]) {
 			expect(artifactPath(path)).toBe(join(tmpDir, ".crust", "root", "templates", "base", "a.txt"));
 		}
 	});

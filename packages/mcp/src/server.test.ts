@@ -3,30 +3,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { completion } from "@crustjs/completion";
-import {
-	type AnyCrust,
-	Crust,
-	CrustError,
-	defineCommand,
-	defineContext,
-	defineExtension,
-	type RunOutcome,
-} from "@crustjs/core";
+import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "@crustjs/core";
+import type { AnyCrust, RunOutcome } from "@crustjs/core";
 import { json, nextSteps } from "@crustjs/extensions";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { mcp } from "./extension.ts";
-import {
-	createMcpServer,
-	type McpServerOptions,
-	serveStdio,
-	toolResultFromOutcome,
-} from "./server.ts";
+import { createMcpServer, serveStdio, toolResultFromOutcome } from "./server.ts";
+import type { McpServerOptions } from "./server.ts";
 
-const cleanups: (() => Promise<void>)[] = [];
+const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
-	for (const cleanup of cleanups.splice(0)) await cleanup();
+	for (const cleanup of cleanups.splice(0)) {
+		await cleanup();
+	}
 });
 
 async function connect(app: AnyCrust, options: McpServerOptions = {}) {
@@ -77,7 +68,9 @@ const fixture = new Crust("fixture", { description: "Fixture", version: "1.2.3" 
 	.add(
 		defineCommand("fail", (c) =>
 			c.flags({ plain: { type: "boolean" } }).action(({ flags }) => {
-				if (flags.plain) throw new Error("boom");
+				if (flags.plain) {
+					throw new Error("boom");
+				}
 				throw new CrustError("VALIDATION", "custom failure");
 			}),
 		),
@@ -86,7 +79,9 @@ const fixture = new Crust("fixture", { description: "Fixture", version: "1.2.3" 
 		defineCommand("slow", (c) =>
 			c.args({ name: "id", type: "string", required: true }).action(async ({ args, stdout }) => {
 				stdout(`start ${args.id}`);
-				await new Promise((resolve) => setTimeout(resolve, args.id === "a" ? 30 : 1));
+				await new Promise((resolve) => {
+					setTimeout(resolve, args.id === "a" ? 30 : 1);
+				});
 				stdout(`end ${args.id}`);
 				return { id: args.id };
 			}),
@@ -263,7 +258,9 @@ describe("createMcpServer", () => {
 						.flags({ fail: { type: "boolean" } })
 						.action(async ({ flags, ctx }) => {
 							(await ctx.nextSteps).add(status, undefined, "Check the deployment");
-							if (flags.fail) throw new NotLoggedInError("not logged in");
+							if (flags.fail) {
+								throw new NotLoggedInError("not logged in");
+							}
 							return { ok: true };
 						}),
 				),
@@ -558,7 +555,7 @@ describe("createMcpServer", () => {
 			),
 		);
 		const client = await connect(app);
-		const progress: unknown[] = [];
+		const progress: Array<unknown> = [];
 		const result = await client.callTool(
 			{ name: "sync" },
 			{ onprogress: (notification) => progress.push(notification) },
@@ -581,7 +578,7 @@ describe("createMcpServer", () => {
 			),
 		);
 		const client = await connect(app);
-		const notifications: unknown[] = [];
+		const notifications: Array<unknown> = [];
 		client.fallbackNotificationHandler = async (notification) => {
 			notifications.push(notification);
 		};
@@ -697,7 +694,7 @@ describe('discovery: "progressive"', () => {
 				}),
 			),
 		);
-		const progress: unknown[] = [];
+		const progress: Array<unknown> = [];
 		const result = await (
 			await connect(app, progressive)
 		).callTool(
@@ -720,7 +717,9 @@ describe('discovery: "progressive"', () => {
 		);
 		const direct = await connect(app);
 		// SAFETY: a client that ignores the schema; the SDK's types forbid null.
-		await expect(direct.callTool({ name: "probe", arguments: null as never })).rejects.toThrow();
+		await expect(direct.callTool({ name: "probe", arguments: null as never })).rejects.toThrow(
+			"Invalid tools/call request",
+		);
 		const client = await connect(app, progressive);
 		await expect(
 			client.callTool({ name: "call_tool", arguments: { name: "probe", arguments: null } }),
@@ -844,6 +843,7 @@ describe("toolResultFromOutcome", () => {
 		};
 		const response = toolResultFromOutcome(completed(result));
 		// Round-trip like a transport would; it must not reach the action's getter.
+		// oxlint-disable-next-line unicorn/prefer-structured-clone -- checks what survives JSON, which `structuredClone` does not model.
 		expect(JSON.parse(JSON.stringify(response))).toEqual({
 			content: [{ type: "text", text: JSON.stringify({ value: 1 }, null, 2) }],
 			structuredContent: { value: 1 },

@@ -1,4 +1,5 @@
-import { type SpinnerHandle, spinner } from "./spinner.ts";
+import { spinner } from "./spinner.ts";
+import type { SpinnerHandle } from "./spinner.ts";
 import type { Equal, Expect } from "./test-helpers.ts";
 
 // Compile-time regression checks; intentionally never invoked.

@@ -8,8 +8,12 @@ function isNonFiniteNumber(value: DeclaredDefault): value is number {
 
 /** Format a declared default value for command documentation. */
 export function formatDefault(value: DeclaredDefault): string {
-	if (isNonFiniteNumber(value)) return String(value);
-	if (Array.isArray(value)) return value.map(String).join(", ");
+	if (isNonFiniteNumber(value)) {
+		return String(value);
+	}
+	if (Array.isArray(value)) {
+		return value.map(String).join(", ");
+	}
 	return JSON.stringify(value) ?? String(value);
 }
 
@@ -20,19 +24,25 @@ export function formatDefault(value: DeclaredDefault): string {
 export function formatDescription(
 	description: string | undefined,
 	defaultValue: DeclaredDefault,
-	choices: readonly string[] | undefined,
+	choices: ReadonlyArray<string> | undefined,
 	formatAnnotation: (annotation: string) => string = (annotation) => annotation,
 	env?: FlagEnv,
 	deprecated?: string,
 ): string {
 	const parts = description ? [description] : [];
-	if (deprecated !== undefined) parts.push(formatAnnotation(`[deprecated: ${deprecated}]`));
-	if (env !== undefined) parts.push(formatAnnotation(`[env: ${[env].flat().join(", ")}]`));
+	if (deprecated !== undefined) {
+		parts.push(formatAnnotation(`[deprecated: ${deprecated}]`));
+	}
+	if (env !== undefined) {
+		parts.push(formatAnnotation(`[env: ${[env].flat().join(", ")}]`));
+	}
 	// An empty list is no value to show.
 	if (defaultValue !== undefined && !(Array.isArray(defaultValue) && defaultValue.length === 0)) {
 		parts.push(formatAnnotation(`[default: ${formatDefault(defaultValue)}]`));
 	}
-	if (choices?.length) parts.push(formatAnnotation(`[choices: ${choices.join(", ")}]`));
+	if (choices?.length) {
+		parts.push(formatAnnotation(`[choices: ${choices.join(", ")}]`));
+	}
 	return parts.join(" ");
 }
 
@@ -61,7 +71,7 @@ export interface DocumentationArg {
 	/** How the argument collects its values into an array (see `ArgDef`'s `variadic`); `false` for one value. */
 	readonly variadic: VariadicMode | false;
 	/** Accepted values, e.g. `["json", "text"]`: declared `choices`, or its schema's string `enum`. */
-	readonly choices?: readonly string[] | undefined;
+	readonly choices?: ReadonlyArray<string> | undefined;
 	/** Default value used when the argument is omitted, e.g. `3000`: declared, or its schema's. */
 	readonly default?: unknown;
 }
@@ -94,11 +104,11 @@ export interface DocumentationFlag {
 	 * are listed only for a flag with `default: true`; `negatable: true` alone
 	 * accepts them without listing them.
 	 */
-	readonly spellings: readonly string[];
+	readonly spellings: ReadonlyArray<string>;
 	/** Single-character short alias without the dash, e.g. `"v"` for `-v`. */
 	readonly short?: string | undefined;
 	/** Additional long aliases without dashes, e.g. `["out"]` for `--out`. */
-	readonly aliases: readonly string[];
+	readonly aliases: ReadonlyArray<string>;
 	/** `true` for boolean flags that also accept `--no-<name>`: `default: true` or `negatable: true`. */
 	readonly negatable: boolean;
 	/** Value type, e.g. `"boolean"`, `"string"`, `"count"`; never `"exclusive"`, whose members are listed instead. */
@@ -115,7 +125,7 @@ export interface DocumentationFlag {
 	 */
 	readonly valueName?: string | undefined;
 	/** Accepted values, e.g. `["debug", "info", "error"]`: declared `choices`, or its schema's string `enum`. */
-	readonly choices?: readonly string[] | undefined;
+	readonly choices?: ReadonlyArray<string> | undefined;
 	/** Default value used when the flag is omitted, e.g. `false`: declared, or its schema's. */
 	readonly default?: unknown;
 	/** Declared environment variable names; never their values. */
@@ -155,28 +165,28 @@ export interface CommandDocumentation {
 	/** Canonical command name, e.g. `"add"`. */
 	readonly name: string;
 	/** Full invocation path from the root CLI, e.g. `["mycli", "remote", "add"]`. */
-	readonly path: readonly string[];
+	readonly path: ReadonlyArray<string>;
 	/** Human-readable description from `meta.description`. */
 	readonly description?: string | undefined;
 	/** Alternative names that route to this command, e.g. `["i"]` for `install`. */
-	readonly aliases: readonly string[];
+	readonly aliases: ReadonlyArray<string>;
 	/** Why the command is deprecated, and what to use instead. */
 	readonly deprecated?: string | undefined;
 	/** The parent's `.group()` title this command is listed under; absent when ungrouped. */
 	readonly heading?: string | undefined;
 	/** Example command lines from `meta.examples`. */
-	readonly examples: readonly string[];
+	readonly examples: ReadonlyArray<string>;
 	/**
 	 * Plain usage line: `usageSegments` texts joined with spaces —
 	 * e.g. `"mycli remote add <name> [url] [options]"`.
 	 */
 	readonly usage: string;
 	/** Structured pieces of `usage` so renderers can color parts individually. */
-	readonly usageSegments: readonly UsageSegment[];
+	readonly usageSegments: ReadonlyArray<UsageSegment>;
 	/** `true` when the command has its own action (not just a subcommand container). */
 	readonly hasAction: boolean;
 	/** Positional arguments in declaration order. */
-	readonly args: readonly DocumentationArg[];
+	readonly args: ReadonlyArray<DocumentationArg>;
 	/**
 	 * Effective flags (Context-owned + local) in listing order: the command's own ungrouped
 	 * flags, then each `.group()` heading's flags in code order, then the inherited ones, which
@@ -184,14 +194,14 @@ export interface CommandDocumentation {
 	 * path's own Context-owned flags, then Extension flags. An exclusive group's members stand
 	 * in its place, each with its `group`. Hidden flags are left out.
 	 */
-	readonly flags: readonly DocumentationFlag[];
+	readonly flags: ReadonlyArray<DocumentationFlag>;
 	/** Unfiltered command-authored and Extension-contributed documentation sections. */
-	readonly sections: readonly CommandSection[];
+	readonly sections: ReadonlyArray<CommandSection>;
 	/**
 	 * Visible children only, in listing order: each `.group()` heading's commands in code
 	 * order, then the ungrouped ones. Hidden commands remain invocable but are not documentation.
 	 */
-	readonly children: readonly CommandDocumentation[];
+	readonly children: ReadonlyArray<CommandDocumentation>;
 }
 
 function argToken(arg: ArgSnapshot): string {
@@ -208,9 +218,11 @@ function argToken(arg: ArgSnapshot): string {
 function schemaChoices(
 	def: ArgSnapshot | FlagSnapshot,
 	list: boolean | undefined,
-): readonly string[] | undefined {
+): ReadonlyArray<string> | undefined {
 	const value: unknown = list ? def.inputSchema?.items : def.inputSchema;
-	if (typeof value !== "object" || value === null || !("enum" in value)) return undefined;
+	if (typeof value !== "object" || value === null || !("enum" in value)) {
+		return undefined;
+	}
 	const { enum: values } = value;
 	return Array.isArray(values) && values.every((entry) => typeof entry === "string")
 		? Object.freeze([...values])
@@ -229,7 +241,9 @@ function groupTitles(
 	for (const group of command.groups ?? []) {
 		const names =
 			kind === "commands" ? "commands" in group && group.commands : "flags" in group && group.flags;
-		for (const name of names || []) titles.set(name, group.title);
+		for (const name of names || []) {
+			titles.set(name, group.title);
+		}
 	}
 	const order = [...new Set(titles.values())];
 	return { headingOf: (name) => titles.get(name), rank: (heading) => order.indexOf(heading) };
@@ -239,9 +253,11 @@ function documentationFlags(
 	flags: CommandSnapshot["flags"],
 	headingOf: (name: string) => string | undefined,
 	group?: { readonly name: string; readonly inherited: boolean },
-): readonly DocumentationFlag[] {
-	return Object.entries(flags).flatMap(([name, def]): DocumentationFlag[] => {
-		if (def.hidden === true) return [];
+): ReadonlyArray<DocumentationFlag> {
+	return Object.entries(flags).flatMap(([name, def]): Array<DocumentationFlag> => {
+		if (def.hidden === true) {
+			return [];
+		}
 		if (def.type === "exclusive") {
 			const heading = headingOf(name);
 			return [
@@ -287,11 +303,13 @@ function documentationFlags(
 /** Each exclusive group's usage token, `(--org-id <string> | --all)`, or `[…]` when optional. */
 function exclusiveSegments(
 	flags: CommandSnapshot["flags"],
-	documented: readonly DocumentationFlag[],
-): UsageSegment[] {
-	return Object.entries(flags).flatMap(([name, def]): UsageSegment[] => {
+	documented: ReadonlyArray<DocumentationFlag>,
+): Array<UsageSegment> {
+	return Object.entries(flags).flatMap(([name, def]): Array<UsageSegment> => {
 		const members = documented.filter((flag) => flag.group === name);
-		if (members.length === 0) return [];
+		if (members.length === 0) {
+			return [];
+		}
 		const text = members
 			.map(({ name: member, valueName }) =>
 				valueName === undefined ? `--${member}` : `--${member} <${valueName}>`,
@@ -305,14 +323,14 @@ function exclusiveSegments(
 /** Build the presentation-neutral documentation model for a full command tree. */
 export function buildCommandDocumentation(
 	command: CommandSnapshot,
-	path: readonly string[] = [command.meta.name],
+	path: ReadonlyArray<string> = [command.meta.name],
 ): CommandDocumentation {
 	return documentCommand(command, path, undefined);
 }
 
 function documentCommand(
 	command: CommandSnapshot,
-	path: readonly string[],
+	path: ReadonlyArray<string>,
 	heading: string | undefined,
 ): CommandDocumentation {
 	const args = command.args.map((arg) =>
@@ -354,7 +372,7 @@ function documentCommand(
 	const flags = [...documentationFlags(command.flags, flagGroups.headingOf)].sort(
 		(a, b) => flagRank(a) - flagRank(b),
 	);
-	const usageSegments: UsageSegment[] = command.meta.usage
+	const usageSegments: Array<UsageSegment> = command.meta.usage
 		? [{ kind: "custom", text: command.meta.usage }]
 		: [
 				{ kind: "path", text: path.join(" ") },

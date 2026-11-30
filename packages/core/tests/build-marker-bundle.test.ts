@@ -47,7 +47,9 @@ function bundle(name: string, define: Record<string, string> = {}): string {
 		],
 		{ encoding: "utf8", timeout: 30_000 },
 	);
-	if (result.status !== 0) throw new Error(`bundle failed:\n${result.stderr}`);
+	if (result.status !== 0) {
+		throw new Error(`bundle failed:\n${result.stderr}`);
+	}
 	return path;
 }
 

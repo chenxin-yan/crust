@@ -20,7 +20,8 @@ import type {
 } from "../types.ts";
 import { coerceJson, coercePath, coerceUrl } from "./coercers.ts";
 import { applySchemas } from "./schema.ts";
-import { flagTakesValue, normalizeFlag, type FlagSpelling } from "./spellings.ts";
+import { flagTakesValue, normalizeFlag } from "./spellings.ts";
+import type { FlagSpelling } from "./spellings.ts";
 
 /** Environment variables consulted by `FlagDef.env`; `parseArgs` defaults to `process.env`. */
 export type FlagEnvironment = Readonly<Record<string, string | undefined>>;
@@ -36,11 +37,11 @@ export type FlagEnvironment = Readonly<Record<string, string | undefined>>;
  * `member` is an exclusive group's value: the member given and its own value.
  */
 type ArgvFlagValue =
-	| { readonly kind: "boolean"; value: boolean | boolean[] }
+	| { readonly kind: "boolean"; value: boolean | Array<boolean> }
 	| { readonly kind: "count"; value: number }
 	| {
 			readonly kind: "string";
-			value: string | string[];
+			value: string | Array<string>;
 			readonly env?: string;
 			/** Text an Extension bound, which has no command-line spelling to correct. */
 			readonly bound?: true;
@@ -61,7 +62,7 @@ export interface ArgvParseResult<
 	 * occurrence, then environment values by name; structured input in key order.
 	 * Extension flag handlers rank by it, so the first one on the command line wins.
 	 */
-	flagOrder: readonly string[];
+	flagOrder: ReadonlyArray<string>;
 	/** Positional arguments supplied by argv or typed `run()` input; later bound input cannot skip one. */
 	suppliedArgs?: ReadonlySet<string>;
 	/** `ExtensionContext.sources`; {@link bindStructuredInput} keeps the values argv gave. */
@@ -98,7 +99,9 @@ export function checkNumber(
 	value: number,
 	label: string,
 ): number {
-	if (def.type !== "number" && def.type !== "integer") return value;
+	if (def.type !== "number" && def.type !== "integer") {
+		return value;
+	}
 	const kind = def.type === "integer" ? "an integer" : "a number";
 	if (def.type === "integer" && Number.isInteger(value) && !Number.isSafeInteger(value)) {
 		throw new CrustError(
@@ -107,7 +110,9 @@ export function checkNumber(
 		);
 	}
 	const valid = def.type === "integer" ? Number.isInteger(value) : Number.isFinite(value);
-	if (!valid) throw new CrustError("PARSE", `Expected ${kind} for ${label}.`);
+	if (!valid) {
+		throw new CrustError("PARSE", `Expected ${kind} for ${label}.`);
+	}
 	const { min, max } = def;
 	if ((min !== undefined && value < min) || (max !== undefined && value > max)) {
 		const range =
@@ -138,9 +143,15 @@ function coerceValue(value: string, def: ArgDef | FlagDef, label: string) {
 		}
 		return bool;
 	}
-	if (type === "url") return coerceUrl(value, label);
-	if (type === "path") return coercePath(value, label);
-	if (type === "json") return coerceJson(value, label);
+	if (type === "url") {
+		return coerceUrl(value, label);
+	}
+	if (type === "path") {
+		return coercePath(value, label);
+	}
+	if (type === "json") {
+		return coerceJson(value, label);
+	}
 	return value;
 }
 
@@ -153,7 +164,7 @@ function coerceValue(value: string, def: ArgDef | FlagDef, label: string) {
  * Runs *before* any `parse` transform so the user-facing comparison is on
  * the raw token, not the post-`parse` value.
  */
-function validateChoice(raw: string, choices: readonly string[], label: string): void {
+function validateChoice(raw: string, choices: ReadonlyArray<string>, label: string): void {
 	if (!choices.includes(raw)) {
 		throw new CrustError(
 			"PARSE",
@@ -172,9 +183,9 @@ function invokeParse<ParseOutput>(
 	const location = index === undefined ? label : `${label} element [${index}]`;
 	try {
 		return parse(raw);
-	} catch (err) {
-		const reason = err instanceof Error ? err.message : String(err);
-		throw new CrustError("PARSE", `Failed to parse ${location}: ${reason}`).withCause(err);
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		throw new CrustError("PARSE", `Failed to parse ${location}: ${reason}`).withCause(error);
 	}
 }
 
@@ -195,7 +206,9 @@ function invokeParse<ParseOutput>(
  */
 function resolveDefault(def: ArgDef | FlagDef, label: string) {
 	const { default: defaultValue, parse } = def;
-	if (defaultValue === undefined) return undefined;
+	if (defaultValue === undefined) {
+		return undefined;
+	}
 
 	if (parse) {
 		if (Array.isArray(defaultValue)) {
@@ -213,7 +226,7 @@ function resolveDefault(def: ArgDef | FlagDef, label: string) {
 
 	// Occurrence output is mutable; retained defaults must not be rewritten by an action.
 	return "multiple" in def && def.multiple && Array.isArray(defaultValue)
-		? [...defaultValue]
+		? [...(defaultValue as ReadonlyArray<unknown>)]
 		: defaultValue;
 }
 
@@ -229,9 +242,15 @@ function coerceToken(
 	label: string,
 	index?: number,
 ): ParsedArgValue {
-	if (def.schema && def.type !== "json") return raw;
-	if (def.choices) validateChoice(raw, def.choices, label);
-	if (def.parse) return invokeParse(def.parse, raw, label, index);
+	if (def.schema && def.type !== "json") {
+		return raw;
+	}
+	if (def.choices) {
+		validateChoice(raw, def.choices, label);
+	}
+	if (def.parse) {
+		return invokeParse(def.parse, raw, label, index);
+	}
 	return coerceValue(raw, def, label);
 }
 
@@ -244,11 +263,15 @@ function coerceOrDefer<T>(
 	defer: DeferValueError | undefined,
 	label: string,
 ): T | undefined {
-	if (!defer) return coerce();
+	if (!defer) {
+		return coerce();
+	}
 	try {
 		return coerce();
 	} catch (error) {
-		if (!(error instanceof CrustError)) throw error;
+		if (!(error instanceof CrustError)) {
+			throw error;
+		}
 		defer(error, label);
 		return undefined;
 	}
@@ -256,9 +279,15 @@ function coerceOrDefer<T>(
 
 /** Coerce a single flag's parsed value; multi-value flags coerce per element. */
 function coerceFlagValue(name: string, def: FlagDef, parsed: ArgvFlagValue): ParsedFlagValue {
-	if (parsed.kind === "invalid") throw parsed.error;
-	if (parsed.kind === "boolean" || parsed.kind === "count") return parsed.value;
-	if (parsed.kind === "member") return memberValue(def, parsed.flag, parsed.value, coerceFlagValue);
+	if (parsed.kind === "invalid") {
+		throw parsed.error;
+	}
+	if (parsed.kind === "boolean" || parsed.kind === "count") {
+		return parsed.value;
+	}
+	if (parsed.kind === "member") {
+		return memberValue(def, parsed.flag, parsed.value, coerceFlagValue);
+	}
 	const { env, bound } = parsed;
 	const label = env === undefined ? `--${name}` : `--${name} (from $${env})`;
 	const coerce = (value: string, index?: number) => {
@@ -273,8 +302,9 @@ function coerceFlagValue(name: string, def: FlagDef, parsed: ArgvFlagValue): Par
 				!value.startsWith("=") ||
 				!meant ||
 				!(error instanceof CrustError)
-			)
+			) {
 				throw error;
+			}
 			const spelling = def.short === undefined ? `--${name}` : `-${def.short}`;
 			// The error is this call's own, so amending its message touches nothing shared.
 			error.message = `${error.message.replace(/\.?$/, ".")} Write ${spelling} ${meant} or --${name}=${meant}.`;
@@ -300,8 +330,13 @@ function memberValue<V>(
 }
 
 /** Split repeatable occurrences on the declared delimiter, dropping empty segments. */
-function splitOccurrences(values: readonly string[], delimiter: string | undefined): string[] {
-	if (delimiter === undefined) return [...values];
+function splitOccurrences(
+	values: ReadonlyArray<string>,
+	delimiter: string | undefined,
+): Array<string> {
+	if (delimiter === undefined) {
+		return [...values];
+	}
 	return values.flatMap((value) => value.split(delimiter)).filter((value) => value !== "");
 }
 
@@ -318,11 +353,13 @@ function splitOccurrences(values: readonly string[], delimiter: string | undefin
 function textFlagValue(
 	name: string,
 	def: FlagDef,
-	words: readonly string[],
+	words: ReadonlyArray<string>,
 	variable?: string,
 ): ArgvFlagValue | undefined {
 	const occurrences = splitOccurrences(words, def.multiple ? def.delimiter : undefined);
-	if (def.multiple && occurrences.length === 0 && variable !== undefined) return undefined;
+	if (def.multiple && occurrences.length === 0 && variable !== undefined) {
+		return undefined;
+	}
 	if (def.type !== "boolean") {
 		const value = def.multiple ? occurrences : occurrences[0]!;
 		return variable === undefined
@@ -347,7 +384,9 @@ function envVariable(def: FlagDef, env: FlagEnvironment): [string, string] | und
 	for (const variable of [def.env ?? []].flat()) {
 		// hasOwn: a variable named `constructor` must not read Object.prototype.
 		const raw = Object.hasOwn(env, variable) ? env[variable] : undefined;
-		if (raw !== undefined && !(raw === "" && def.type === "boolean")) return [variable, raw];
+		if (raw !== undefined && !(raw === "" && def.type === "boolean")) {
+			return [variable, raw];
+		}
 	}
 	return undefined;
 }
@@ -391,7 +430,9 @@ function applyEnvAndDelimiter(
 			continue;
 		}
 		const found = envVariable(def, env);
-		if (found) values[name] = textFlagValue(name, def, [found[1]], found[0]);
+		if (found) {
+			values[name] = textFlagValue(name, def, [found[1]], found[0]);
+		}
 	}
 	return values;
 }
@@ -407,11 +448,15 @@ function envMemberValue(
 	const given = Object.entries(members).flatMap(([flag, def]) => {
 		const found = envVariable(def, env);
 		const value = found && textFlagValue(flag, def, [found[1]], found[0]);
-		if (!value || (value.kind === "boolean" && value.value === false)) return [];
+		if (!value || (value.kind === "boolean" && value.value === false)) {
+			return [];
+		}
 		return [{ flag, value, label: `"--${flag}" (from $${found[0]})` }];
 	});
 	const [first, second] = given;
-	if (second) return { kind: "invalid", error: exclusiveConflict(first!.label, second.label) };
+	if (second) {
+		return { kind: "invalid", error: exclusiveConflict(first!.label, second.label) };
+	}
 	return first && { kind: "member", flag: first.flag, value: first.value };
 }
 
@@ -471,12 +516,12 @@ function validateRequiredFlags<F extends FlagsDef>(
 }
 
 /** A group's members that its errors may name: hidden ones are left out. */
-function listedMembers(members: Readonly<Record<string, FlagDef>>): string[] {
+function listedMembers(members: Readonly<Record<string, FlagDef>>): Array<string> {
 	return Object.keys(members).filter((name) => !members[name]!.hidden);
 }
 
 /** `"--org-id", "--all"` */
-function quoteFlags(names: readonly string[]): string {
+function quoteFlags(names: ReadonlyArray<string>): string {
 	return names.map((name) => `"--${name}"`).join(", ");
 }
 
@@ -496,9 +541,13 @@ function validateRequires(
 		return source !== undefined && source !== "default" && value !== undefined && !unsetBoolean;
 	};
 	for (const [name, def] of Object.entries(flagsDef)) {
-		if (!def.requires || !given(name)) continue;
+		if (!def.requires || !given(name)) {
+			continue;
+		}
 		const needed = def.requires.find((required) => !given(required));
-		if (needed === undefined) continue;
+		if (needed === undefined) {
+			continue;
+		}
 		const members = flagsDef[needed]?.flags;
 		const names = members ? listedMembers(members) : [needed];
 		const target = names.length === 1 ? quoteFlags(names) : `one of ${quoteFlags(names)}`;
@@ -511,7 +560,9 @@ function validateRequires(
  */
 function validateRequiredArgs<A extends ArgsDef>(argsDef: A, resolvedArgs: RawParsedArgs<A>): void {
 	for (const def of argsDef) {
-		if (def.required !== true || def.default !== undefined) continue;
+		if (def.required !== true || def.default !== undefined) {
+			continue;
+		}
 		// SAFETY: name comes from the same argument definitions that produced this mapped result.
 		const value = resolvedArgs[def.name as keyof typeof resolvedArgs];
 		const missing = def.variadic
@@ -519,8 +570,9 @@ function validateRequiredArgs<A extends ArgsDef>(argsDef: A, resolvedArgs: RawPa
 			: value === undefined;
 		// It reads nothing before `--`, so say where its value goes.
 		const hint = def.variadic === "afterDoubleDash" ? ' (pass it after "--")' : "";
-		if (missing)
+		if (missing) {
 			throw new CrustError("VALIDATION", `Missing required argument "<${def.name}>"${hint}`);
+		}
 	}
 }
 
@@ -535,10 +587,10 @@ function validateRequiredArgs<A extends ArgsDef>(argsDef: A, resolvedArgs: RawPa
  */
 function resolveArgs<A extends ArgsDef, V>(
 	argsDef: A,
-	positionals: readonly V[],
+	positionals: ReadonlyArray<V>,
 	coerce: (def: ArgDef, value: V, label: string, index?: number) => ParsedArgValue,
 	defer?: DeferValueError,
-	afterDoubleDash: readonly V[] = [],
+	afterDoubleDash: ReadonlyArray<V> = [],
 	supplied?: ReadonlySet<string>,
 ) {
 	const resolved: Record<string, ParsedArgValue> = {};
@@ -563,7 +615,9 @@ function resolveArgs<A extends ArgsDef, V>(
 				remaining.length === 0 && def.default !== undefined && !supplied?.has(name)
 					? [resolveDefault(def, label)]
 					: coerceOrDefer(() => remaining.map((v, i) => coerce(def, v, label, i)), defer, label);
-			if (def.variadic !== "afterDoubleDash") index = positionals.length;
+			if (def.variadic !== "afterDoubleDash") {
+				index = positionals.length;
+			}
 		} else if (index < positionals.length) {
 			// SAFETY: the bounds check above proves this positional exists.
 			resolved[name] = coerceOrDefer(
@@ -592,7 +646,7 @@ interface FlagOccurrence {
  * value-taking flag that ends the token, so it reads the next argv token.
  */
 interface FlagToken {
-	readonly occurrences: readonly FlagOccurrence[];
+	readonly occurrences: ReadonlyArray<FlagOccurrence>;
 	readonly pending?: FlagSpelling;
 }
 
@@ -620,10 +674,12 @@ export function matchFlagToken(
 	spellings: ReadonlyMap<string, FlagSpelling>,
 	token: string,
 ): FlagToken | CrustError | undefined {
-	if (token.length < 2 || !token.startsWith("-") || token === "--") return undefined;
+	if (token.length < 2 || !token.startsWith("-") || token === "--") {
+		return undefined;
+	}
 
 	if (token[1] !== "-") {
-		const occurrences: FlagOccurrence[] = [];
+		const occurrences: Array<FlagOccurrence> = [];
 		for (let index = 1; index < token.length;) {
 			// A short is one code point; an astral one spans two UTF-16 units.
 			// SAFETY: index < token.length.
@@ -631,7 +687,9 @@ export function matchFlagToken(
 			index += short.length;
 			const spelling = spellings.get(short);
 			// A stray `-` would print as `--`, which reads as the separator; name the whole token instead.
-			if (!spelling) return unknownFlag(short === "-" ? token : `-${short}`, short);
+			if (!spelling) {
+				return unknownFlag(short === "-" ? token : `-${short}`, short);
+			}
 			if (!flagTakesValue(spelling.def)) {
 				// `=` declared as a short is the next flag of the cluster, not a value.
 				if (token[index] === "=" && !spellings.has("=")) {
@@ -644,7 +702,9 @@ export function matchFlagToken(
 				continue;
 			}
 			// A value-taking short takes the rest of the cluster (`-ovalue`), else the next token.
-			if (index === token.length) return { occurrences, pending: spelling };
+			if (index === token.length) {
+				return { occurrences, pending: spelling };
+			}
 			occurrences.push({ spelling, value: token.slice(index) });
 			break;
 		}
@@ -662,7 +722,9 @@ export function matchFlagToken(
 				? { occurrences: [], pending: spelling }
 				: { occurrences: [{ spelling, value }] };
 		}
-		if (value !== undefined) return unexpectedValue(spelling);
+		if (value !== undefined) {
+			return unexpectedValue(spelling);
+		}
 		return { occurrences: [{ spelling, value: true }] };
 	}
 
@@ -674,7 +736,9 @@ export function matchFlagToken(
 				`Flag "--${base.canonicalName}" does not support negation ("--${name}")`,
 			);
 		}
-		if (value !== undefined) return unexpectedValue(base);
+		if (value !== undefined) {
+			return unexpectedValue(base);
+		}
 		return { occurrences: [{ spelling: base, value: false }] };
 	}
 
@@ -692,7 +756,9 @@ function addFlagValue(
 ): void {
 	if (group !== undefined) {
 		const existing = values[group];
-		if (existing?.kind === "invalid") return;
+		if (existing?.kind === "invalid") {
+			return;
+		}
 		values[group] =
 			existing?.kind === "member" && existing.flag !== canonicalName
 				? {
@@ -714,9 +780,11 @@ function addFlagValue(
 			value: (existing?.kind === "count" ? existing.value : 0) + 1,
 		};
 	} else if (typeof value === "boolean") {
-		if (def.multiple && existing?.kind === "boolean" && Array.isArray(existing.value))
+		if (def.multiple && existing?.kind === "boolean" && Array.isArray(existing.value)) {
 			existing.value.push(value);
-		else values[canonicalName] = { kind: "boolean", value: def.multiple ? [value] : value };
+		} else {
+			values[canonicalName] = { kind: "boolean", value: def.multiple ? [value] : value };
+		}
 	} else if (def.multiple && existing?.kind === "string" && Array.isArray(existing.value)) {
 		existing.value.push(value);
 	} else {
@@ -728,8 +796,8 @@ function addFlagValue(
  * Split argv into positionals and canonical flag values, in argv order.
  * Strict: the first malformed flag token throws.
  */
-function tokenizeArgv(command: CommandNode, argv: readonly string[]) {
-	const positionals: string[] = [];
+function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>) {
+	const positionals: Array<string> = [];
 	const flagValues: Record<string, ArgvFlagValue | undefined> = {};
 	const passthrough = command.args.at(-1)?.variadic === "passthrough";
 	for (let index = 0; index < argv.length; index++) {
@@ -757,9 +825,15 @@ function tokenizeArgv(command: CommandNode, argv: readonly string[]) {
 			positionals.push(arg);
 			continue;
 		}
-		if (token instanceof CrustError) throw token;
-		for (const { spelling, value } of token.occurrences) addFlagValue(flagValues, spelling, value);
-		if (!token.pending) continue;
+		if (token instanceof CrustError) {
+			throw token;
+		}
+		for (const { spelling, value } of token.occurrences) {
+			addFlagValue(flagValues, spelling, value);
+		}
+		if (!token.pending) {
+			continue;
+		}
 
 		const flag = token.pending.canonicalName;
 		const { type } = token.pending.def;
@@ -782,7 +856,9 @@ function tokenizeArgv(command: CommandNode, argv: readonly string[]) {
 }
 
 // `Array.isArray` alone narrows a structured value to `any[]`.
-function isOccurrenceArray(value: RunInputValue | undefined): value is readonly RunInputValue[] {
+function isOccurrenceArray(
+	value: RunInputValue | undefined,
+): value is ReadonlyArray<RunInputValue> {
 	return Array.isArray(value);
 }
 
@@ -806,7 +882,7 @@ function validateStructuredValue(def: ArgDef | FlagDef, value: RunInputValue, la
 		valid = value instanceof URL;
 	} else if (type === "json") {
 		// The dynamic payload permits URLs nested in occurrence arrays; JSON records stay typed.
-		const pending: RunInputValue[] = [value];
+		const pending: Array<RunInputValue> = [value];
 		const seen = new Set<object>();
 		valid = true;
 		while (pending.length > 0) {
@@ -826,9 +902,12 @@ function validateStructuredValue(def: ArgDef | FlagDef, value: RunInputValue, la
 		const primitive = type === "path" ? "string" : type === "integer" ? "number" : type;
 		valid = typeof value === primitive;
 	}
-	if (!valid)
+	if (!valid) {
 		throw new CrustError("PARSE", `Expected ${STRUCTURED_EXPECTATIONS[type]} for ${label}.`);
-	if (typeof value === "number") checkNumber(def, value, label);
+	}
+	if (typeof value === "number") {
+		checkNumber(def, value, label);
+	}
 }
 
 /** Validate supplied structured values before applying transforms. */
@@ -848,7 +927,9 @@ function coerceStructuredValue(
 	}
 	validateStructuredValue(def, value, label);
 	// Validated string and path values are text tokens; every other type arrives native.
-	if (def.type !== "string" && def.type !== "path") return value;
+	if (def.type !== "string" && def.type !== "path") {
+		return value;
+	}
 	return coerceToken(def, String(value), label, index);
 }
 
@@ -916,7 +997,7 @@ function textFlagInput(
 	if (def.multiple && !isOccurrenceArray(value)) {
 		throw new CrustError("PARSE", `Expected an occurrence array for ${label}`);
 	}
-	const words: readonly RunInputValue[] =
+	const words: ReadonlyArray<RunInputValue> =
 		def.multiple && isOccurrenceArray(value) ? value : [value];
 	if (!words.every((word): word is string => typeof word === "string")) {
 		throw new CrustError("PARSE", `Expected ${STRUCTURED_EXPECTATIONS.string} for ${label}.`);
@@ -930,13 +1011,15 @@ function textFlagInput(
  * when it declares one; definitions without a value are left out.
  */
 function valueSources(
-	definitions: readonly (readonly [string, ArgDef | FlagDef])[],
+	definitions: ReadonlyArray<readonly [string, ArgDef | FlagDef]>,
 	source: (name: string) => ValueSource | undefined,
 ): Readonly<Record<string, ValueSource>> {
-	const entries: [string, ValueSource][] = [];
+	const entries: Array<[string, ValueSource]> = [];
 	for (const [name, def] of definitions) {
 		const chosen = source(name) ?? (def.default === undefined ? undefined : "default");
-		if (chosen) entries.push([name, chosen]);
+		if (chosen) {
+			entries.push([name, chosen]);
+		}
 	}
 	return sourceRecord(entries);
 }
@@ -949,18 +1032,20 @@ export function sourceRecord(
 	entries: Iterable<readonly [string, ValueSource]>,
 ): Readonly<Record<string, ValueSource>> {
 	// assign copies own properties, so an argument named `__proto__` stays a key.
-	return Object.freeze(Object.assign(Object.create(null), Object.fromEntries(entries)));
+	return Object.freeze(
+		Object.assign(Object.create(null) as Record<string, ValueSource>, Object.fromEntries(entries)),
+	);
 }
 
 /** Both front doors share binding, defaults, and canonical flag validation. */
 function bind<A extends ArgsDef, F extends FlagsDef, V, W>(
 	command: CommandNode & { args: A; effectiveFlags: F },
-	positionals: readonly V[],
+	positionals: ReadonlyArray<V>,
 	flagValues: Readonly<Record<string, W | undefined>>,
 	coerceArg: (def: ArgDef, value: V, label: string, index?: number) => ParsedArgValue,
 	coerceFlag: (name: string, def: FlagDef, value: W) => ParsedFlagValue,
 	defer?: DeferValueError,
-	afterDoubleDash?: readonly V[],
+	afterDoubleDash?: ReadonlyArray<V>,
 	suppliedArgs?: ReadonlySet<string>,
 ) {
 	// Flags given a value, so an omission that resolves to a default never orders as supplied.
@@ -1005,7 +1090,7 @@ function bind<A extends ArgsDef, F extends FlagsDef, V, W>(
  */
 export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = FlagsDef>(
 	command: CommandNode & { args: A; effectiveFlags: F },
-	argv: string[],
+	argv: Array<string>,
 	env: FlagEnvironment = process.env,
 ): ArgvParseResult<A, F> {
 	const tokens = tokenizeArgv(command, argv);
@@ -1033,7 +1118,9 @@ export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = Flag
 			.slice(0, positionals.length)
 			.map(({ name }) => name),
 	);
-	if (split && afterDoubleDash.length > 0) suppliedArgs.add(lastArg.name);
+	if (split && afterDoubleDash.length > 0) {
+		suppliedArgs.add(lastArg.name);
+	}
 	const sources = Object.freeze({
 		args: valueSources(
 			command.args.map((def) => [def.name, def] as const),
@@ -1042,7 +1129,9 @@ export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = Flag
 		// argv > env > default, as applyEnvAndDelimiter chose. Presence is read before
 		// delimiter splitting, so `--tags ""` counts as argv.
 		flags: valueSources(Object.entries(command.effectiveFlags), (name) => {
-			if (Object.hasOwn(flagValues, name)) return "argv";
+			if (Object.hasOwn(flagValues, name)) {
+				return "argv";
+			}
 			return Object.hasOwn(flagInput, name) && flagInput[name] !== undefined ? "env" : undefined;
 		}),
 	});
@@ -1080,7 +1169,9 @@ export async function parseFlagValues<const F extends FlagsDef>(
 	env: FlagEnvironment,
 ): Promise<InferFlags<F>> {
 	// defineFlag's checks, run for the throw: a `__proto__` key would swap the result record's prototype.
-	for (const [name, def] of Object.entries(flags)) normalizeFlag(name, def);
+	for (const [name, def] of Object.entries(flags)) {
+		normalizeFlag(name, def);
+	}
 	const input = applyEnvAndDelimiter(flags, {}, env);
 	const resolved = resolveFlags(flags, input, coerceFlagValue);
 	validateRequiredFlags(flags, resolved);
@@ -1124,8 +1215,8 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 	text = false,
 ): ArgvParseResult<A, F> {
 	const { args: inputArgs, flags: inputFlags } = input;
-	const positionals: RunInputValue[] = [];
-	const afterDoubleDash: RunInputValue[] = [];
+	const positionals: Array<RunInputValue> = [];
+	const afterDoubleDash: Array<RunInputValue> = [];
 	const suppliedArgs = new Set<string>();
 	let omittedArgument: string | undefined;
 	for (const definition of command.args) {
@@ -1140,8 +1231,9 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 		// Argv gives it after `--`, so it never follows the arguments before it.
 		const afterSeparator = definition.variadic === "afterDoubleDash";
 		const target = afterSeparator ? afterDoubleDash : positionals;
-		if (omittedArgument !== undefined && !afterSeparator)
+		if (omittedArgument !== undefined && !afterSeparator) {
 			throw positionalGap(definition.name, omittedArgument);
+		}
 		if (definition.variadic) {
 			if (!isOccurrenceArray(value)) {
 				throw new CrustError("PARSE", `Expected an occurrence array for <${definition.name}>`);
@@ -1182,12 +1274,17 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 	const omitted: FlagsDef = {};
 	for (const [name, def] of Object.entries(command.effectiveFlags)) {
 		const value = inputFlags && Object.hasOwn(inputFlags, name) ? inputFlags[name] : undefined;
-		if (value === undefined) omitted[name] = def;
-		else flagValues[name] = text ? textFlagInput(name, def, value) : value;
+		if (value === undefined) {
+			omitted[name] = def;
+		} else {
+			flagValues[name] = text ? textFlagInput(name, def, value) : value;
+		}
 	}
 	const fromEnv = new Set<string>();
 	for (const [name, value] of Object.entries(applyEnvAndDelimiter(omitted, {}, env))) {
-		if (value === undefined) continue;
+		if (value === undefined) {
+			continue;
+		}
 		flagValues[name] = value;
 		fromEnv.add(name);
 	}
@@ -1204,7 +1301,9 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 				: // SAFETY: every other value came from the caller's structured flags.
 					coerceStructuredFlag(name, def, value as RunInputValue),
 		(error, label) => {
-			if (!label.startsWith("--") || !fromEnv.has(label.slice(2))) throw error;
+			if (!label.startsWith("--") || !fromEnv.has(label.slice(2))) {
+				throw error;
+			}
 			valueErrors.set(label, error);
 		},
 		afterDoubleDash,
@@ -1268,9 +1367,11 @@ export function bindStructuredInput(
 	// Typed `run()` order over the merged positionals, kept ones included.
 	let omitted: string | undefined;
 	for (const { name, variadic } of command.args) {
-		if (!parsed.suppliedArgs?.has(name) && !Object.hasOwn(inputArgs, name)) omitted = name;
-		else if (omitted !== undefined && variadic !== "afterDoubleDash")
+		if (!parsed.suppliedArgs?.has(name) && !Object.hasOwn(inputArgs, name)) {
+			omitted = name;
+		} else if (omitted !== undefined && variadic !== "afterDoubleDash") {
 			throw positionalGap(name, omitted);
+		}
 	}
 	// Bind only the supplied definitions; unknown keys still fail against the narrowed command.
 	const structured = parseStructured(
@@ -1333,7 +1434,9 @@ export function validateParsed<A extends ArgsDef = ArgsDef, F extends FlagsDef =
 	parsed: ArgvParseResult<A, F>,
 ): void {
 	const [valueError] = parsed.valueErrors?.values() ?? [];
-	if (valueError) throw valueError;
+	if (valueError) {
+		throw valueError;
+	}
 	if (parsed.excessArgs.length > 0) {
 		throw new CrustError(
 			"VALIDATION",

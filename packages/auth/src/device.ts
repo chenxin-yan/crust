@@ -66,11 +66,17 @@ export async function startDeviceFlow(
 	const fetchImpl = options.fetch ?? fetch;
 
 	const body = new URLSearchParams();
-	if (scope !== undefined) body.set("scope", scope);
-	for (const value of resource) body.append("resource", value);
+	if (scope !== undefined) {
+		body.set("scope", scope);
+	}
+	for (const value of resource) {
+		body.append("resource", value);
+	}
 	const requestStart = Date.now();
 	const response = await postForm(server, fetchImpl, endpoint, body, { signal: options.signal });
-	if (response.status !== 200) throw oauthFailure(response);
+	if (response.status !== 200) {
+		throw oauthFailure(response);
+	}
 	const fields = jsonObject(response.body);
 	const deviceCode = fields?.device_code;
 	const userCode = typeof fields?.user_code === "string" ? sanitizeDisplay(fields.user_code) : "";
@@ -96,8 +102,9 @@ export async function startDeviceFlow(
 	let polling = false;
 	async function poll({ signal }: { signal?: AbortSignal } = {}): Promise<TokenSet> {
 		throwIfAborted(signal);
-		if (polling)
+		if (polling) {
 			throw new OAuthConfigError("already-used", "poll() can be called once per device login");
+		}
 		polling = true;
 		// The code's expiry also aborts a sleep or a request in flight.
 		const deadline = linkSignal(
@@ -119,12 +126,16 @@ export async function startDeviceFlow(
 				}
 				await sleep(waitMs, deadline.signal);
 				// A stalled process can wake past the deadline before the expiry timer runs.
-				if (Date.now() >= expiresAt) throw new OAuthError("expired_token");
+				if (Date.now() >= expiresAt) {
+					throw new OAuthError("expired_token");
+				}
 				const pollBody = new URLSearchParams({
 					grant_type: DEVICE_GRANT,
 					device_code: deviceCode as string,
 				});
-				for (const value of resource) pollBody.append("resource", value);
+				for (const value of resource) {
+					pollBody.append("resource", value);
+				}
 				const pollStart = Date.now();
 				let result;
 				try {
@@ -141,7 +152,9 @@ export async function startDeviceFlow(
 				}
 				failures = 0;
 				const code = jsonObject(result.body)?.error;
-				if (result.status !== 200 && code === "authorization_pending") continue;
+				if (result.status !== 200 && code === "authorization_pending") {
+					continue;
+				}
 				if (result.status !== 200 && code === "slow_down") {
 					intervalS += 5;
 					continue;

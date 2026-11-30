@@ -57,12 +57,17 @@ describe.skipIf(seaNodeDir === null || nodeHost === null)("Node binary backend d
 		"builds a Node standalone binary from a crust-like distribution installed with %s",
 		async (packageManager) => {
 			const installDir = join(root, `install-${packageManager}`);
-			if (!bunHost)
+			if (!bunHost) {
 				throw new Error(`No Bun target for this host: ${process.platform}-${process.arch}`);
-			for (const command of [packageManager, "npm", "tar"]) {
-				if (!which(command)) throw new Error(`${command} is required for this smoke test.`);
 			}
-			for (const dir of [packDir, emptyBin]) mkdirSync(dir, { recursive: true });
+			for (const command of [packageManager, "npm", "tar"]) {
+				if (!which(command)) {
+					throw new Error(`${command} is required for this smoke test.`);
+				}
+			}
+			for (const dir of [packDir, emptyBin]) {
+				mkdirSync(dir, { recursive: true });
+			}
 
 			writeFile(
 				join(carrier, "src", "carrier.ts"),

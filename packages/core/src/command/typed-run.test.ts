@@ -2,17 +2,18 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { lineSink, unwrap } from "../../tests/helpers.ts";
-import { defineExtension, type Extension } from "../api/extension.ts";
+import { defineExtension } from "../api/extension.ts";
+import type { Extension } from "../api/extension.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { CommandShapeAt, RunInput, RunOutcome } from "./typed-run.ts";
 
 // A command whose type is not statically known may be an async generator action.
-type OpenEvents = readonly unknown[] | undefined;
+type OpenEvents = ReadonlyArray<unknown> | undefined;
 interface StructuredRunCapture {
-	args: { name: string; count: number; files: string[] };
+	args: { name: string; count: number; files: Array<string> };
 	flags: {
 		fetch: boolean | undefined;
-		tag: string[] | undefined;
+		tag: Array<string> | undefined;
 		config: unknown;
 		offset: number | undefined;
 	};
@@ -187,7 +188,7 @@ describe("typed programmatic invocation", () => {
 			const echo = new Crust("cli")
 				.flags({ token: { type: "string", env: "CRUST_TEST_TOKEN", required: true } })
 				.action(({ flags, stdout }) => stdout(flags.token));
-			const output: string[] = [];
+			const output: Array<string> = [];
 			const io = { stdout: lineSink(output), stderr: lineSink(output) };
 			const exitCode = process.exitCode;
 			try {
@@ -236,11 +237,13 @@ describe("typed programmatic invocation", () => {
 
 describe('variadic: "afterDoubleDash" arguments', () => {
 	function taskRunner() {
-		const received: unknown[] = [];
+		const received: Array<unknown> = [];
 		const binder = defineExtension("dd-binder")
 			.flags({ bind: { type: "boolean" } })
 			.preRun((ctx) => {
-				if (ctx.flags.bind) ctx.bindInput({ args: { extra: ["--bound"] } });
+				if (ctx.flags.bind) {
+					ctx.bindInput({ args: { extra: ["--bound"] } });
+				}
 			});
 		const app = new Crust("mono").extend(binder).add(
 			defineCommand("run", (command) =>
@@ -251,7 +254,7 @@ describe('variadic: "afterDoubleDash" arguments', () => {
 						{ name: "extra", type: "string", variadic: "afterDoubleDash" },
 					)
 					.action(({ args }) => {
-						type _extra = Expect<Equal<typeof args.extra, string[]>>;
+						type _extra = Expect<Equal<typeof args.extra, Array<string>>>;
 						received.push(args);
 					}),
 			),
@@ -261,7 +264,7 @@ describe('variadic: "afterDoubleDash" arguments', () => {
 
 	it("splits `run <task> [pkgs...] -- <extra...>` on argv", async () => {
 		const { app, received } = taskRunner();
-		const stderr: string[] = [];
+		const stderr: Array<string> = [];
 		const io = { stdout: { write() {} }, stderr: lineSink(stderr) };
 		expect(await app.execute({ argv: ["run", "build", "core", "--", "--watch", "src"], io })).toBe(
 			0,

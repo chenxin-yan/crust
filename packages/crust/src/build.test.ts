@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
-	type PathLike,
 	mkdtempSync,
 	readFileSync,
 	realpathSync,
@@ -10,6 +9,7 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
+import type { PathLike } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -35,14 +35,15 @@ const corePath = fileURLToPath(import.meta.resolve("@crustjs/core"));
 import schema from "../schema/package.json";
 import {
 	build as buildProject,
-	type BuildOptions,
 	CRUST_CONFIG_KEYS,
 	planBuild,
 	readCrustConfig,
 	resolveBinEntries,
 } from "./build.ts";
+import type { BuildOptions } from "./build.ts";
 import { buildCommand } from "./commands/build.ts";
-import { ARTIFACT_KINDS, type DistributionManifest } from "./distribute.ts";
+import { ARTIFACT_KINDS } from "./distribute.ts";
+import type { DistributionManifest } from "./distribute.ts";
 import { BUILD_RUNTIMES, BUN_TARGETS, hostTarget, NODE_TARGETS } from "./targets.ts";
 
 const host = hostTarget(BUN_TARGETS);
@@ -366,7 +367,7 @@ describe("planBuild", () => {
 	};
 	it("ignores crust.external for binaries chosen by the artifact option", () => {
 		const dependencies = { "fake-native": "^1.0.0" };
-		const crusts: JsonValue[] = [
+		const crusts: Array<JsonValue> = [
 			{ runtime: "node", artifact: "package", external: ["fake-native"] },
 			{ runtime: "node", external: ["fake-native"] },
 		];
@@ -376,7 +377,7 @@ describe("planBuild", () => {
 		}
 	});
 
-	const externalRejectedCases: ExternalRejectedCase[] = [
+	const externalRejectedCases: Array<ExternalRejectedCase> = [
 		{
 			name: "crust.artifact binary",
 			pkg: {
@@ -427,10 +428,10 @@ describe("planBuild", () => {
 			"../native",
 			"/opt/native",
 			"~/native",
-			"C:\\native",
+			String.raw`C:\native`,
 			"native.tgz",
 			"vendor/packages/native.tgz",
-			"vendor\\native.tgz",
+			String.raw`vendor\native.tgz`,
 			1,
 		].map((range): ExternalRejectedCase => ({
 			name: `the dependency range ${JSON.stringify(range)}`,
@@ -471,7 +472,7 @@ describe("resolveBinEntries", () => {
 	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
 
 	it("requires a package name when bin is absent or a string", () => {
-		const nameless: JsonObject[] = [{}, { name: "" }, { name: 1 }, { bin: "src/cli.ts" }];
+		const nameless: Array<JsonObject> = [{}, { name: "" }, { name: 1 }, { bin: "src/cli.ts" }];
 		for (const pkg of nameless) {
 			expect(() => entries(pkg)).toThrow("package.json is missing a name field");
 		}
@@ -499,7 +500,7 @@ describe("resolveBinEntries", () => {
 			"-x",
 			".hidden",
 			"a/b",
-			"a\\b",
+			String.raw`a\b`,
 			"a b",
 			'a"b',
 			"a$b",
@@ -758,7 +759,7 @@ describe("build", () => {
 			{ name: "node-cli", crust: { runtime: "node", artifact: "package" } },
 			'console.log("first");\n',
 		);
-		const logged: string[] = [];
+		const logged: Array<string> = [];
 		const result = await build({
 			cwd: tmpDir,
 			validate: false,
@@ -788,7 +789,7 @@ describe("build", () => {
 
 		failRenameFrom.add(join(lockDir, "stage"));
 		try {
-			const logged: string[] = [];
+			const logged: Array<string> = [];
 			await expect(
 				build({ cwd: tmpDir, validate: false, onLog: (line) => logged.push(line) }),
 			).rejects.toThrow("EXDEV");
@@ -816,12 +817,14 @@ describe("build", () => {
 				{ name: "mixed", crust: { runtime: "node", artifact: "package" } },
 				`${shebang}\nconsole.log("hi");\n`,
 			);
-			const warnings: string[] = [];
+			const warnings: Array<string> = [];
 			await build({
 				cwd: tmpDir,
 				validate: false,
 				onLog: (line, stream) => {
-					if (stream === "stderr") warnings.push(line);
+					if (stream === "stderr") {
+						warnings.push(line);
+					}
 				},
 			});
 			return warnings;
@@ -840,7 +843,7 @@ describe("build", () => {
 			{ name: "bun-pkg", crust: { artifact: "package" }, engines: { bun: ">=99" } },
 			"console.log(JSON.stringify({ bun: process.versions.bun ?? null, marker: process.env.CRUST_INTERNAL_BUILD ?? null }));\n",
 		);
-		const logged: string[] = [];
+		const logged: Array<string> = [];
 		await build({ cwd: tmpDir, validate: false, onLog: (line) => logged.push(line) });
 		const bundlePath = join(stageDir, "root", "bin", "bun-pkg.js");
 		expect(readFileSync(bundlePath, "utf8")).toMatch(/^#!\/usr\/bin\/env bun\n/);
@@ -934,7 +937,7 @@ describe("build", () => {
 			try {
 				vi.stubEnv("PATH", `${shimDir}:${process.env.PATH}`);
 				await expect(build(nodeBinary)).rejects.toThrow(
-					/^Node 24\.11\.0 \(.*\) cannot build standalone executables: tsdown \S+'s executable builder requires Node \S+ or later\.\n  Binaries embed the selected node's version; crust does not install or upgrade it\./,
+					/^Node 24\.11\.0 \(.*\) cannot build standalone executables: tsdown \S+'s executable builder requires Node \S+ or later\.\n {2}Binaries embed the selected node's version; crust does not install or upgrade it\./,
 				);
 				expect(existsSync(join(stageDir, "kept.txt"))).toBe(true);
 
@@ -985,7 +988,7 @@ describe("build", () => {
 			vi.stubEnv("PATH", `${shimDir}:${process.env.PATH}`);
 			try {
 				expect(process.cwd()).not.toBe(tmpDir);
-				const logged: string[] = [];
+				const logged: Array<string> = [];
 				const result = await build({
 					cwd: tmpDir,
 					artifact: "binary",
@@ -1040,7 +1043,7 @@ describe("build type check", () => {
 	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
 
 	it("logs what tsc prints on success one line at a time", async () => {
-		const logged: string[] = [];
+		const logged: Array<string> = [];
 		await buildProject({
 			cwd: tmpDir,
 			validate: false,
@@ -1054,7 +1057,7 @@ describe("build type check", () => {
 	}, 60_000);
 
 	it("runs the project's tsc before building and keeps the previous stage on errors", async () => {
-		const logged: string[] = [];
+		const logged: Array<string> = [];
 		await buildProject({ cwd: tmpDir, validate: false, onLog: (line) => logged.push(line) });
 		expect(logged).toContain(`Type check: typescript ${typescriptVersion} (tsc --noEmit)`);
 		expect(readFileSync(bundlePath, "utf8")).toContain("first");
@@ -1211,7 +1214,7 @@ describe("buildCommand", () => {
 						"  empty-extension  0 files",
 				);
 				expect(result.stdout).not.toContain("not reported");
-				expect(readFileSync(join(tmpDir, ".crust", "artifacts", "artifact.txt"), "utf-8")).toBe(
+				expect(readFileSync(join(tmpDir, ".crust", "artifacts", "artifact.txt"), "utf8")).toBe(
 					"built",
 				);
 				// The manifest records the same report the summary printed, per bin.
@@ -1246,7 +1249,7 @@ describe("buildCommand", () => {
 					`const hook = defineExtension("hook").build(() => Object.entries(${JSON.stringify(files)}).map(([path, content]) => ({ path, content })));\n` +
 					`await new Crust(${JSON.stringify(name)}).extend(hook).action(() => {}).execute();\n`,
 			);
-		const build = (argv: string[]) =>
+		const build = (argv: Array<string>) =>
 			captureExecute(new Crust("test").add(buildCommand), [
 				"build",
 				"--artifact",

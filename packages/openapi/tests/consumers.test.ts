@@ -83,10 +83,12 @@ const user = {
 	},
 };
 
-const cleanups: (() => Promise<void> | void)[] = [];
+const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
 	vi.unstubAllGlobals();
-	for (const cleanup of cleanups.splice(0)) await cleanup();
+	for (const cleanup of cleanups.splice(0)) {
+		await cleanup();
+	}
 });
 
 describe("generated commands in their consumers", () => {
@@ -123,7 +125,7 @@ describe("generated commands in their consumers", () => {
 	});
 
 	it("MCP lists the visible generated commands as tools by default and calls one", async () => {
-		const calls: { url: string; body: string }[] = [];
+		const calls: Array<{ url: string; body: string }> = [];
 		vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
 			calls.push({ url: url.href, body: String(init.body) });
 			return Response.json({ id: "1", profile: { bio: "hi" } }, { status: 201 });
@@ -184,7 +186,7 @@ describe("generated commands in their consumers", () => {
 		vi.stubGlobal("fetch", () => {
 			throw new Error("fetch called");
 		});
-		const connect = async (include?: readonly (readonly string[])[]) => {
+		const connect = async (include?: ReadonlyArray<ReadonlyArray<string>>) => {
 			const server = await createMcpServer(app, include === undefined ? {} : { include });
 			const client = new Client({ name: "test-client", version: "0.0.0" });
 			const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();

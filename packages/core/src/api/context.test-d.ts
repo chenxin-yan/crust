@@ -1,6 +1,7 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
-import { type AnyContextFactory, type ContextFactory, defineContext } from "./context.ts";
+import { defineContext } from "./context.ts";
+import type { AnyContextFactory, ContextFactory } from "./context.ts";
 import { defineExtension } from "./extension.ts";
 import { defineFlag } from "./flags.ts";
 
@@ -288,7 +289,7 @@ function _typecheckKeepsBuildersImmutableAndChecksChainedFlags() {
 }
 
 // accepts widened and empty .use() spreads with open dependency closures
-function _typecheckAcceptsWidenedAndEmptyUseSpreads(deps: readonly AnyContextFactory[]) {
+function _typecheckAcceptsWidenedAndEmptyUseSpreads(deps: ReadonlyArray<AnyContextFactory>) {
 	const dynamic = defineContext("dynamic")
 		.use(...deps)
 		.setup(async ({ ctx }) => ctx.anything);
@@ -483,7 +484,7 @@ function _typecheckTypesContextFlagsAtUseSites() {
 	);
 
 	// A widened dependency list may hold any of its flag-owning factories, so its flags stay open.
-	const deps: readonly (typeof a | typeof b)[] = [a, b];
+	const deps: ReadonlyArray<typeof a | typeof b> = [a, b];
 	const widened = defineContext("widened")
 		.flags({ key: { type: "string" } })
 		.use(...deps)

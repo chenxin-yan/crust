@@ -18,7 +18,9 @@ it("every package declares the same TypeScript peer, optional except in @crustjs
 			peerDependenciesMeta?: Record<string, { optional?: boolean }>;
 		};
 		const range = manifest.peerDependencies?.typescript;
-		if (range === undefined) return [];
+		if (range === undefined) {
+			return [];
+		}
 		return [
 			{ name: manifest.name, range, optional: manifest.peerDependenciesMeta?.typescript?.optional },
 		];

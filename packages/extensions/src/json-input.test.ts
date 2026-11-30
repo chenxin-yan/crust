@@ -36,7 +36,7 @@ const packageDir = join(import.meta.dirname, "..");
 const inputModule = JSON.stringify(pathToFileURL(join(import.meta.dirname, "json-input.ts")).href);
 
 /** Runs `script` as a module on `command` with `stdin` piped in. */
-function runScript(command: string, options: readonly string[], script: string, stdin: string) {
+function runScript(command: string, options: ReadonlyArray<string>, script: string, stdin: string) {
 	return spawnSync(command, [...options, "-e", script], {
 		cwd: packageDir,
 		input: stdin,
@@ -50,15 +50,19 @@ async function failure(payload: string) {
 		args: { target: "typed" },
 		flags: { input: payload },
 	});
-	if (outcome.status !== "failed") throw new Error(`expected a failure, got ${outcome.status}`);
+	if (outcome.status !== "failed") {
+		throw new Error(`expected a failure, got ${outcome.status}`);
+	}
 	return outcome.error;
 }
 
 describe("jsonInput", () => {
-	const tempDirs: string[] = [];
+	const tempDirs: Array<string> = [];
 
 	afterEach(() => {
-		for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+		for (const dir of tempDirs.splice(0)) {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 
 	it("binds args and flags from inline JSON", async () => {
@@ -157,7 +161,9 @@ describe("jsonInput", () => {
 		// `~` is the home directory. POSIX walks `..` through the symlink; Windows collapses it first.
 		const posix = process.platform !== "win32";
 		mkdirSync(join(dir, "releases", "current"), { recursive: true });
-		if (posix) symlinkSync(join(dir, "releases", "current"), join(dir, "active"));
+		if (posix) {
+			symlinkSync(join(dir, "releases", "current"), join(dir, "active"));
+		}
 		writeFileSync(join(dir, "releases", "input.json"), '{"target":"staging"}');
 		vi.stubEnv("HOME", dir);
 		vi.stubEnv("USERPROFILE", dir);
@@ -264,7 +270,7 @@ describe("jsonInput", () => {
 	});
 
 	it("binds before every preRun, including one registered before jsonInput()", async () => {
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 		const check = defineExtension("check").preRun(
 			({ flags }) => void seen.push((flags as Record<string, unknown>).region),
 		);
@@ -399,7 +405,7 @@ describe("jsonInput", () => {
 		`;
 			// stdin stays open, so only cancellation can end the read.
 			const child = spawn(command, [...options, "-e", script], { cwd: packageDir });
-			const watchdog = setTimeout(() => child.kill("SIGKILL"), 3_000);
+			const watchdog = setTimeout(() => child.kill("SIGKILL"), 3000);
 			child.stderr.once("data", () => child.kill("SIGINT"));
 			const [code, signal] = await once(child, "exit");
 			clearTimeout(watchdog);

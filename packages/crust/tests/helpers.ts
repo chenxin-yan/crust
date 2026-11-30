@@ -19,7 +19,9 @@ export function hostTarget() {
  */
 export function seaNodeBinDir(): string | null {
 	const node = which("node");
-	if (!node) return null;
+	if (!node) {
+		return null;
+	}
 	const version = spawnSync(node, ["--version"], { encoding: "utf8", timeout: 10_000 }).stdout;
 	return satisfies(version.trim(), ">=26.0.0") ? dirname(node) : null;
 }
@@ -34,7 +36,9 @@ export function floorRuntime(runtime: "node" | "bun"): string {
 		readFileSync(join(import.meta.dirname, "..", "..", "core", "package.json"), "utf8"),
 	).engines as Record<string, string>;
 	const range = engines[runtime];
-	if (!range?.startsWith(">=")) throw new Error(`core's engines.${runtime} is not a ">=" range`);
+	if (!range?.startsWith(">=")) {
+		throw new Error(`core's engines.${runtime} is not a ">=" range`);
+	}
 	const version = [...range.slice(2).split("."), "0", "0"].slice(0, 3).join(".");
 	const found = spawnSync(
 		"mise",
@@ -52,9 +56,11 @@ export function floorRuntime(runtime: "node" | "bun"): string {
  * required `peerDependencies`, transitively. A test that installs a local build takes all of
  * these from the workspace, because the versions a release PR bumps are not on npm yet.
  */
-export function workspaceClosure(names: readonly string[]): Array<{ name: string; dir: string }> {
+export function workspaceClosure(
+	names: ReadonlyArray<string>,
+): Array<{ name: string; dir: string }> {
 	const packagesDir = join(import.meta.dirname, "..", "..");
-	const workspace = new Map<string, { dir: string; needs: string[] }>();
+	const workspace = new Map<string, { dir: string; needs: Array<string> }>();
 	for (const entry of readdirSync(packagesDir)) {
 		const dir = join(packagesDir, entry);
 		const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
@@ -67,7 +73,9 @@ export function workspaceClosure(names: readonly string[]): Array<{ name: string
 	const pending = [...names];
 	for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
 		const pkg = workspace.get(name);
-		if (!pkg || closure.has(name)) continue;
+		if (!pkg || closure.has(name)) {
+			continue;
+		}
 		closure.set(name, pkg.dir);
 		pending.push(...pkg.needs);
 	}

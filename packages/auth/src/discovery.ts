@@ -1,7 +1,8 @@
 import { clientSecretOf, DEFAULT_REDIRECT_PATH, isAuthConfig } from "./config.ts";
 import { AUTHORIZATION_PARAMS, checkIssuer, checkUrl, TOKEN_ENDPOINT_PARAMS } from "./endpoint.ts";
 import { HttpError, IssuerMismatchError, OAuthConfigError, OAuthError } from "./errors.ts";
-import { type Fetch, jsonObject, requestJson, throwIfAborted } from "./http.ts";
+import { jsonObject, requestJson, throwIfAborted } from "./http.ts";
+import type { Fetch } from "./http.ts";
 import type { AuthConfig, AuthServer, DiscoverOptions } from "./types.ts";
 
 /** What the library keeps about a discovered server off the frozen public object. */
@@ -47,11 +48,17 @@ async function fetchMetadata(
 			{ signal },
 		);
 	}
-	if (response.status !== 200) throw new HttpError(response.status);
+	if (response.status !== 200) {
+		throw new HttpError(response.status);
+	}
 	const metadata = jsonObject(response.body);
-	if (!metadata) throw new OAuthError("invalid_response", response.status);
+	if (!metadata) {
+		throw new OAuthError("invalid_response", response.status);
+	}
 	// Exact code-point comparison: no normalization, trailing slash significant.
-	if (metadata.issuer !== issuer) throw new IssuerMismatchError("mismatch");
+	if (metadata.issuer !== issuer) {
+		throw new IssuerMismatchError("mismatch");
+	}
 	return metadata;
 }
 

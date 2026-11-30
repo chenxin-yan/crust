@@ -1,4 +1,5 @@
-import { Crust, type AnyCrust } from "./crust.ts";
+import { Crust } from "./crust.ts";
+import type { AnyCrust } from "./crust.ts";
 
 // Names are checked when the CLI runs from source and by `crust build`, not by the types.
 function _constructorNames() {

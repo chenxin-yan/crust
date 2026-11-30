@@ -9,10 +9,10 @@ import { isInGitRepo } from "../../packages/create/dist/index.js";
 import { handler } from "../../packages/effect/dist/index.js";
 import { defineEnv } from "../../packages/env/dist/index.js";
 import { help } from "../../packages/extensions/dist/index.js";
-import * as man from "../../packages/man/dist/index.js";
+import { man } from "../../packages/man/dist/index.js";
 import { createMcpServer } from "../../packages/mcp/dist/index.js";
 import { defineApi } from "../../packages/openapi/dist/index.js";
-import * as progress from "../../packages/progress/dist/index.js";
+import { progress, spinner } from "../../packages/progress/dist/index.js";
 import {
 	canPrompt,
 	createPrompts,
@@ -21,7 +21,7 @@ import {
 import { loadPackagedSkills } from "../../packages/skills/dist/index.js";
 import { createStore } from "../../packages/store/dist/index.js";
 import { createStyle, fg, padEnd, stringWidth, table } from "../../packages/style/dist/index.js";
-import * as testing from "../../packages/testing/dist/index.js";
+import { captureExecute } from "../../packages/testing/dist/index.js";
 
 const roots = {
 	auth: createAuth,
@@ -30,34 +30,34 @@ const roots = {
 	effect: handler,
 	env: defineEnv,
 	extensions: help,
-	man: man.man,
+	man,
 	mcp: createMcpServer,
 	openapi: defineApi,
-	progress: progress.progress,
+	progress,
 	prompts: createPrompts,
 	skills: loadPackagedSkills,
 	store: createStore,
 	style: createStyle,
-	testing: testing.captureExecute,
+	testing: captureExecute,
 };
 for (const [name, value] of Object.entries(roots)) {
 	assert(value !== undefined, `Missing root export from @crustjs/${name}`);
 }
 
 const style = createStyle({ mode: "always" });
-assert(style.red("crust") === "\x1b[31mcrust\x1b[39m", "expected red ANSI output");
+assert(style.red("crust") === "\u001b[31mcrust\u001b[39m", "expected red ANSI output");
 assert(stringWidth("abc") === 3, "expected ASCII width 3");
 assert(stringWidth("界") === 2, "expected CJK width 2");
 assert(stringWidth("👋") === 2, "expected emoji width 2");
 // Exercise the built fallback through layout consumers on Node, not just Bun.
 for (const [input, width] of [
 	["\u{1F1E6}", 1],
-	["\x1b[38:2::1:2:3mX\x1b[0m", 1],
+	["\u001b[38:2::1:2:3mX\u001b[0m", 1],
 	["\u0600a", 1],
 	["\u1160", 0],
-	["\u{1f469}\x1b\x18\u200d\u{1f4bb}", 2],
-	["\u{1f469}\x1b\x1a\u200d\u{1f4bb}", 2],
-	["\u{1f469}\x1b\x9c\u200d\u{1f4bb}", 2],
+	["\u{1f469}\u001b\u0018\u200d\u{1f4bb}", 2],
+	["\u{1f469}\u001b\u001a\u200d\u{1f4bb}", 2],
+	["\u{1f469}\u001b\u009c\u200d\u{1f4bb}", 2],
 ]) {
 	assert.equal(stringWidth(input), width);
 	assert.equal(padEnd(input, 4), input + " ".repeat(4 - width));
@@ -68,7 +68,7 @@ for (const [input, width] of [
 }
 // Route through the mode-forced instance: bare `fg` degrades on non-TTY stdout.
 assert(
-	style.fg("#ff0000")("x") === "\x1b[38;2;255;0;0mx\x1b[39m",
+	style.fg("#ff0000")("x") === "\u001b[38;2;255;0;0mx\u001b[39m",
 	"expected vendored color parser output",
 );
 assert.throws(
@@ -105,7 +105,7 @@ try {
 	await rm(storeRoot, { recursive: true, force: true });
 }
 
-const { stdout: output } = await testing.captureExecute(
+const { stdout: output } = await captureExecute(
 	new Crust("runtime-smoke").extend(help()).action(() => {}),
 	["--help"],
 );
@@ -117,7 +117,7 @@ assert(
 const ambientErrors = [];
 await new Crust("ambient-dist")
 	.action(async () => {
-		await progress.spinner({
+		await spinner({
 			message: "Dist bridge",
 			task: async () => undefined,
 			theme: { success: (text) => text, message: (text) => text },

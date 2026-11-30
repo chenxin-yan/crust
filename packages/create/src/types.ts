@@ -67,7 +67,7 @@ export type ScaffoldOptions = (
  */
 export interface ScaffoldResult {
 	/** Every written file path, relative to the destination directory, sorted. */
-	readonly files: readonly string[];
+	readonly files: ReadonlyArray<string>;
 }
 
 // ────────────────────────────────────────────────────────────────────────────

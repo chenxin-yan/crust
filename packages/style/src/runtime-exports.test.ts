@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { type StyleMethodName, styleMethodNames } from "./ansi-codes.ts";
+import { styleMethodNames } from "./ansi-codes.ts";
+import type { StyleMethodName } from "./ansi-codes.ts";
 import { style } from "./create-style.ts";
 import * as runtimeExports from "./runtime-exports.ts";
 import type { PlainStyleFn } from "./types.ts";

@@ -2,11 +2,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { unwrap } from "../../tests/helpers.ts";
-import { type AnyCrust, Crust, defineCommand } from "../command/crust.ts";
+import { Crust, defineCommand } from "../command/crust.ts";
+import type { AnyCrust } from "../command/crust.ts";
 import type { RunOutcome } from "../command/typed-run.ts";
 import type { CaughtError } from "../errors.ts";
 import type { OutputStream } from "../types.ts";
-import { type AnyContextFactory, type ContextSetup, defineContext } from "./context.ts";
+import { defineContext } from "./context.ts";
+import type { AnyContextFactory, ContextSetup } from "./context.ts";
 import { defineExtension } from "./extension.ts";
 import { defineFlag } from "./flags.ts";
 type MutableDisposable = Partial<Disposable>;
@@ -33,7 +35,7 @@ describe("defineContext()", () => {
 	});
 
 	it("passes factory options as the second setup parameter, omitted as undefined", async () => {
-		const received: unknown[] = [];
+		const received: Array<unknown> = [];
 		const db = defineContext("db").setup((input, options: { url: string } = { url: "default" }) => {
 			received.push("options" in input);
 			return options.url;
@@ -48,7 +50,7 @@ describe("defineContext()", () => {
 	it("resolves widened .use() spreads and snapshots them at the call", async () => {
 		const config = defineContext("config").setup(() => "config");
 		const logger = defineContext("logger").setup(() => "logger");
-		const deps: AnyContextFactory[] = [config];
+		const deps: Array<AnyContextFactory> = [config];
 		const dynamic = defineContext("dynamic")
 			.use(...deps)
 			.setup(async ({ ctx }) => await ctx.config);
@@ -91,7 +93,7 @@ describe("defineContext()", () => {
 
 describe("Crust .provide()", () => {
 	it("constructs a transitive pull chain", async () => {
-		const builtNames: string[] = [];
+		const builtNames: Array<string> = [];
 		const base = defineContext("base").setup(() => {
 			builtNames.push("base");
 			return "base";
@@ -115,7 +117,7 @@ describe("Crust .provide()", () => {
 			return "unrelated";
 		});
 
-		const seen: string[] = [];
+		const seen: Array<string> = [];
 		const app = new Crust("cli").provide(base(), mid(), db(), unrelated()).add(
 			defineCommand("query", (cmd) =>
 				cmd.use(db).action(async ({ ctx }) => {
@@ -132,7 +134,7 @@ describe("Crust .provide()", () => {
 	});
 
 	it("constructs an inherited dependency of a self-provided Context", async () => {
-		const builtNames: string[] = [];
+		const builtNames: Array<string> = [];
 		const session = defineContext("session").setup(() => {
 			builtNames.push("session");
 			return "session";
@@ -149,7 +151,7 @@ describe("Crust .provide()", () => {
 				return `user(${value})`;
 			});
 
-		const seen: string[] = [];
+		const seen: Array<string> = [];
 		const app = new Crust("cli").provide(session(), unrelated()).add(
 			defineCommand("account", (cmd) =>
 				cmd
@@ -334,7 +336,7 @@ describe("Context-owned sections", () => {
 
 	it("keeps Extension section contributions merging after Context sections", async () => {
 		const { factory: env } = sectioned();
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 		const docs = defineExtension("docs").sections((snapshot) => {
 			seen.push(snapshot.meta.sections);
 			return [{ command: [], title: "Environment", body: "More" }];
@@ -398,7 +400,7 @@ describe("Context-owned sections", () => {
 
 describe("Context-owned flags", () => {
 	it("installs a propagating cloned flag and exposes its validated value to setup", async () => {
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 		const auth = defineContext("auth")
 			.flags({ "api-key": apiKey })
 			.setup(({ flags }) => {
@@ -424,7 +426,7 @@ describe("Context-owned flags", () => {
 
 	it("passes only each Context's owned flags to its setup", async () => {
 		const region = defineFlag({ type: "string" });
-		const seen: string[][] = [];
+		const seen: Array<Array<string>> = [];
 		const auth = defineContext("auth")
 			.flags({ "api-key": apiKey })
 			.setup(({ flags }) => {
@@ -464,11 +466,13 @@ describe("Context-owned flags", () => {
 				setupStderr = stderr;
 				return {
 					debug(message: string) {
-						if (flags.verbose) stderr(message);
+						if (flags.verbose) {
+							stderr(message);
+						}
 					},
 				};
 			});
-		const messages: string[] = [];
+		const messages: Array<string> = [];
 		const stdout = () => {};
 		const stderr = (chunk: string | Uint8Array) => messages.push(String(chunk));
 		const app = new Crust("cli").provide(logging()).action(async ({ ctx, stdout, stderr }) => {
@@ -499,7 +503,7 @@ describe("Context-owned flags", () => {
 	});
 
 	it("allows one owning factory on sibling command branches", async () => {
-		const seen: string[] = [];
+		const seen: Array<string> = [];
 		const auth = defineContext("auth")
 			.flags({ "api-key": apiKey })
 			.setup(({ flags }) => ({
@@ -524,7 +528,7 @@ describe("Context-owned flags at use sites", () => {
 	const flagsOf = (snapshot: { readonly flags: object }) => Object.keys(snapshot.flags);
 
 	it("parses them on the provider, inline children, and reusable commands that use the Context", async () => {
-		const seen: string[] = [];
+		const seen: Array<string> = [];
 		const auth = defineContext("auth")
 			.flags({ "api-key": apiKey })
 			.setup(({ flags }) => ({ apiKey: flags["api-key"] }));
@@ -691,7 +695,7 @@ describe("Context-owned flags at use sites", () => {
 
 	it("puts the flags of Contexts an Extension hook uses on every command", async () => {
 		for (const source of ["extension", "app"] as const) {
-			const seen: unknown[] = [];
+			const seen: Array<unknown> = [];
 			const confirm = defineContext("confirm")
 				.flags({ yes: { type: "boolean" } })
 				.setup(({ flags }) => flags.yes === true);
@@ -734,6 +738,7 @@ describe("Context-owned flags at use sites", () => {
 		).rejects.toThrow('Unknown flag "--api-key"');
 	});
 
+	// oxlint-disable-next-line vitest/expect-expect -- `unwrap` throws when a run fails.
 	it("gives inline commands an Extension-provided Context's flags in either attachment order", async () => {
 		const confirm = defineContext("confirm")
 			.flags({ yes: { type: "boolean" } })
@@ -1248,7 +1253,7 @@ describe("Context dependency runtime boundaries", () => {
 
 	it("keeps a child's locally provided Context over a root Extension provider", async () => {
 		const service = defineContext("service").setup(() => "extension");
-		const values: string[] = [];
+		const values: Array<string> = [];
 		const child = defineCommand("child", (builder) =>
 			builder
 				.provide(service.of("local"))
@@ -1486,7 +1491,7 @@ describe("lazy Context bags", () => {
 });
 
 describe("Context disposal", () => {
-	function disposableContext<const Name extends string>(name: Name, log: string[]) {
+	function disposableContext<const Name extends string>(name: Name, log: Array<string>) {
 		return defineContext(name).setup(() => ({
 			name,
 			async [Symbol.asyncDispose]() {
@@ -1496,7 +1501,7 @@ describe("Context disposal", () => {
 	}
 
 	it("keeps values live through postRun and disposes afterwards", async () => {
-		const events: string[] = [];
+		const events: Array<string> = [];
 		const resource = defineContext("resource").setup(() => ({
 			use() {
 				events.push("use");
@@ -1521,7 +1526,7 @@ describe("Context disposal", () => {
 	});
 
 	it("constructs a Context first pulled from postRun after a failed action", async () => {
-		const events: string[] = [];
+		const events: Array<string> = [];
 		const resource = defineContext("resource").setup(() => ({
 			use() {
 				events.push("use");
@@ -1550,7 +1555,7 @@ describe("Context disposal", () => {
 	it("rejects a cleanup callback that pulls a never-constructed Context", async () => {
 		let created = 0;
 		let closed = 0;
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const dependent = defineContext("dependent").setup(() => {
 			created++;
 			return {
@@ -1588,7 +1593,7 @@ describe("Context disposal", () => {
 	});
 
 	it("lets a cleanup callback read an already-constructed dependency before it is disposed", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const dep = disposableContext("dep", log);
 		const owner = defineContext("owner")
 			.use(dep)
@@ -1638,7 +1643,9 @@ describe("Context disposal", () => {
 			.action(() => {});
 
 		await unwrap(app.run([]));
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 0);
+		});
 		if (rejection !== undefined) {
 			expect(rejection).toMatchObject({ details: { reason: "context-during-disposal" } });
 		}
@@ -1696,7 +1703,9 @@ describe("Context disposal", () => {
 			throw new Error("boom");
 		});
 		const slow = defineContext("slow").setup(async () => {
-			await new Promise((resolve) => setTimeout(resolve, 20));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 20);
+			});
 			return {
 				[Symbol.dispose]() {
 					disposals++;
@@ -1712,7 +1721,7 @@ describe("Context disposal", () => {
 	});
 
 	it("disposes in reverse topological order when construction was reordered", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const base = defineContext("base").setup(() => ({
 			[Symbol.dispose]() {
 				log.push("dispose:base");
@@ -1744,7 +1753,7 @@ describe("Context disposal", () => {
 	});
 
 	it("disposes constructed dependencies when a dependent setup fails before the action", async () => {
-		const events: string[] = [];
+		const events: Array<string> = [];
 		const resource = defineContext("resource").setup(() => ({
 			[Symbol.dispose]() {
 				events.push("disposed");
@@ -1774,7 +1783,7 @@ describe("Context setup defer()", () => {
 	};
 
 	it("runs multiple defers once each in reverse registration order", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const cleanup = () => {
 			log.push("same");
 		};
@@ -1801,7 +1810,7 @@ describe("Context setup defer()", () => {
 	});
 
 	it("disposes the returned value before that setup's own defers", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const res = defineContext("res").setup(({ defer }) => {
 			defer(() => {
 				log.push("defer");
@@ -1824,7 +1833,7 @@ describe("Context setup defer()", () => {
 	});
 
 	it("runs defers registered before the setup throws", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const res = defineContext("res").setup(({ defer }) => {
 			defer(() => {
 				log.push("cleanup");
@@ -1857,7 +1866,7 @@ describe("Context setup defer()", () => {
 	});
 
 	it("awaits async defers, runs the rest when one rejects, and chains the errors", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const first = new Error("first failed");
 		const second = new Error("second failed");
 		const res = defineContext("res").setup(({ defer }) => {
@@ -1868,7 +1877,9 @@ describe("Context setup defer()", () => {
 			});
 			defer(async () => {
 				// Slower than `first`: if callbacks ran concurrently, `first` would log first.
-				await new Promise((resolve) => setTimeout(resolve, 5));
+				await new Promise((resolve) => {
+					setTimeout(resolve, 5);
+				});
 				log.push("second");
 				throw second;
 			});
@@ -1886,7 +1897,7 @@ describe("Context setup defer()", () => {
 	});
 
 	it("keeps the lifecycle defer when injected io carries an extra defer property", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const res = defineContext("res").setup(({ defer }) => {
 			defer(() => {
 				log.push("cleanup");
@@ -1928,7 +1939,7 @@ describe("Context setup defer()", () => {
 	});
 
 	it("tears down in registration order when each setup acquires then defers", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const base = defineContext("base").setup(({ defer }) => {
 			defer(() => {
 				log.push("cleanup:base");
@@ -1958,7 +1969,7 @@ describe("Context setup defer()", () => {
 	});
 
 	it("tears down in registration order, not topology, when a setup defers before awaiting a dependency", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const base = defineContext("base").setup(({ defer }) => {
 			defer(() => {
 				log.push("cleanup:base");
@@ -1987,7 +1998,7 @@ describe("Context setup defer()", () => {
 	});
 
 	it("keeps defers from a flags-before-validation attempt and adds the retry's defers", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		let attempts = 0;
 		const token = defineFlag({ type: "string" });
 		const auth = defineContext("auth")
@@ -2131,7 +2142,7 @@ describe("inline .command()", () => {
 describe("checked Context definitions", () => {
 	it("snapshots mutable flag definitions per .flags() call without starting setup", () => {
 		let setups = 0;
-		const flags: Record<string, { type: "string"; aliases: string[] }> = {
+		const flags: Record<string, { type: "string"; aliases: Array<string> }> = {
 			token: { type: "string", aliases: ["t"] },
 		};
 		const base = defineContext("auth").flags(flags);
@@ -2212,7 +2223,7 @@ describe("Context replacements", () => {
 
 	it("replaces a Context for one invocation with the provide option", async () => {
 		const app = new Crust("mono").provide(config(), workspace()).add(list);
-		const hooked: unknown[] = [];
+		const hooked: Array<unknown> = [];
 		const observer = defineExtension("observer")
 			.use(workspace)
 			.preRun(async ({ ctx }) => void hooked.push(await ctx.workspace));

@@ -16,32 +16,35 @@ import type { BuildReport } from "@crustjs/core";
 import { INSTALLED_COMMAND_NAME_RULE, isInstalledCommandName } from "@crustjs/core/tooling";
 import { bold, dim, green, yellow } from "@crustjs/style";
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject, type JsonObject, type JsonValue } from "@crustjs/utils/json";
+import { isJsonObject } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { runProcess } from "@crustjs/utils/process";
 
-import { type ArtifactOwner, mergeEntryArtifacts } from "./artifacts.ts";
+import { mergeEntryArtifacts } from "./artifacts.ts";
+import type { ArtifactOwner } from "./artifacts.ts";
 import { execBuild, execScriptBuild } from "./bundle.ts";
 import {
 	assertTargetsBuildableWithoutBun,
-	type BuildCompiler,
-	type BuildRunner,
 	processOutput,
 	resolveBinaryCompiler,
 	resolveBunBuildRunner,
 } from "./compilers.ts";
+import type { BuildCompiler, BuildRunner } from "./compilers.ts";
 import {
 	ARTIFACT_KINDS,
-	type ArtifactKind,
-	type BinEntry,
-	type BuildArtifact,
 	CRUST_DIR,
-	type DistributeBuildPlan,
-	type Distribution,
-	type LineIO,
 	assertPublishableRange,
 	validatePackageIdentity,
 	runDistributeBuild,
+} from "./distribute.ts";
+import type {
+	ArtifactKind,
+	BinEntry,
+	BuildArtifact,
+	DistributeBuildPlan,
+	Distribution,
+	LineIO,
 } from "./distribute.ts";
 import {
 	execNodeBinaryBuild,
@@ -50,15 +53,8 @@ import {
 	resolveNodeBinaryCompiler,
 } from "./node-exe.ts";
 import { buildEntrypoint } from "./snapshot.ts";
-import {
-	BUILD_RUNTIMES,
-	type BuildRuntime,
-	BUN_TARGETS,
-	type BunTarget,
-	NODE_TARGETS,
-	type NodeTarget,
-	resolveTargets,
-} from "./targets.ts";
+import { BUILD_RUNTIMES, BUN_TARGETS, NODE_TARGETS, resolveTargets } from "./targets.ts";
+import type { BuildRuntime, BunTarget, NodeTarget } from "./targets.ts";
 
 function readUserPackageJson(cwd: string): JsonObject {
 	const packageJsonPath = join(cwd, "package.json");
@@ -70,7 +66,7 @@ function readUserPackageJson(cwd: string): JsonObject {
 
 	let packageJson: JsonValue;
 	try {
-		packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8"));
+		packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as JsonValue;
 	} catch (error) {
 		throw new Error(
 			`Failed to parse package.json in ${cwd}: ${error instanceof Error ? error.message : String(error)}`,
@@ -101,10 +97,10 @@ export const CRUST_CONFIG_KEYS = [
 export type CrustConfig = {
 	runtime?: BuildRuntime;
 	artifact?: ArtifactKind;
-	targets?: string[];
-	bunPlugins?: string[];
-	include?: string[];
-	external?: string[];
+	targets?: Array<string>;
+	bunPlugins?: Array<string>;
+	include?: Array<string>;
+	external?: Array<string>;
 };
 
 function isBuildRuntime(value: JsonValue): value is BuildRuntime {
@@ -119,12 +115,14 @@ function isString(value: JsonValue): value is string {
 	return typeof value === "string";
 }
 
-function isStringArray(value: JsonValue): value is string[] {
+function isStringArray(value: JsonValue): value is Array<string> {
 	return Array.isArray(value) && value.every(isString);
 }
 
 export function readCrustConfig(pkg: JsonObject): CrustConfig {
-	if (pkg.crust === undefined) return {};
+	if (pkg.crust === undefined) {
+		return {};
+	}
 	const crust = pkg.crust;
 	const allowed = `Allowed keys: ${CRUST_CONFIG_KEYS.join(", ")}`;
 	if (!isJsonObject(crust)) {
@@ -217,12 +215,14 @@ const NON_DEPENDENCY_SECTIONS = [
  * would load a second copy of core.
  */
 function validateExternal(
-	external: readonly string[],
+	external: ReadonlyArray<string>,
 	pkg: JsonObject,
 	runtime: BuildRuntime,
 	configuredArtifact: ArtifactKind | undefined,
 ): void {
-	if (external.length === 0) return;
+	if (external.length === 0) {
+		return;
+	}
 	if (configuredArtifact === "binary") {
 		throw new Error(
 			"package.json crust.external is not supported for standalone binaries (artifact binary).\n  A binary bundles every dependency; remove crust.external or use artifact package.",
@@ -237,7 +237,9 @@ function validateExternal(
 	};
 	for (const name of external) {
 		const quoted = JSON.stringify(name);
-		if (name.startsWith("@crustjs/")) rejectCrustPackage(quoted, "");
+		if (name.startsWith("@crustjs/")) {
+			rejectCrustPackage(quoted, "");
+		}
 		if (!Object.hasOwn(dependencies, name)) {
 			const sections = NON_DEPENDENCY_SECTIONS.filter((section) => {
 				const deps = pkg[section];
@@ -252,7 +254,9 @@ function validateExternal(
 		const range = dependencies[name];
 		assertPublishableRange(range, `package.json dependencies[${quoted}]`);
 		const aliased = /^npm:(@crustjs\/[^@]+)/.exec(range)?.[1];
-		if (aliased !== undefined) rejectCrustPackage(quoted, ` (an alias of ${aliased})`);
+		if (aliased !== undefined) {
+			rejectCrustPackage(quoted, ` (an alias of ${aliased})`);
+		}
 	}
 }
 
@@ -268,7 +272,9 @@ type ResolvedRuntime = { runtime: BuildRuntime; source: RuntimeSource };
  * they are not consulted.
  */
 function resolveBuildRuntime(pkg: JsonObject, config: CrustConfig): ResolvedRuntime {
-	if (config.runtime !== undefined) return { runtime: config.runtime, source: "from package.json" };
+	if (config.runtime !== undefined) {
+		return { runtime: config.runtime, source: "from package.json" };
+	}
 	if (hasDependency(pkg, "@types/node") && !hasDependency(pkg, "@types/bun")) {
 		return { runtime: "node", source: "inferred from @types/node" };
 	}
@@ -276,9 +282,11 @@ function resolveBuildRuntime(pkg: JsonObject, config: CrustConfig): ResolvedRunt
 }
 
 function printBuildReport(command: string, report: BuildReport, stdout: LineIO["stdout"]): void {
-	if (report.extensions.length === 0) return;
+	if (report.extensions.length === 0) {
+		return;
+	}
 	stdout(`Preparing Command Snapshot for ${command}...`);
-	const fileCount = (files: readonly string[]) =>
+	const fileCount = (files: ReadonlyArray<string>) =>
 		`${files.length} ${files.length === 1 ? "file" : "files"}`;
 	const idWidth = Math.max(...report.extensions.map(({ id }) => id.length));
 	const countWidth = Math.max(...report.extensions.map(({ files }) => fileCount(files).length));
@@ -295,8 +303,8 @@ function printBuildReport(command: string, report: BuildReport, stdout: LineIO["
 
 export function resolveEnvFilePaths(
 	cwd: string,
-	envFiles: readonly string[] | undefined,
-): string[] {
+	envFiles: ReadonlyArray<string> | undefined,
+): Array<string> {
 	if (!envFiles || envFiles.length === 0) {
 		return [];
 	}
@@ -357,7 +365,7 @@ function resolveEntryPath(cwd: string, command: string, source: string): string 
  * collide. Command names are compared case-insensitively, because `Tool` and
  * `tool` would be the same `bin/` file on a case-insensitive filesystem.
  */
-export function resolveBinEntries(cwd: string, pkg: JsonObject): BinEntry[] {
+export function resolveBinEntries(cwd: string, pkg: JsonObject): Array<BinEntry> {
 	const bin = pkg.bin;
 	let declared: Array<[command: string, source: JsonValue]>;
 	if (bin === undefined || isString(bin)) {
@@ -426,9 +434,9 @@ export type BuildOptions = {
 	 * Rejected for runtime packages. Known names are completion hints only; any
 	 * string is checked at build time.
 	 */
-	targets?: readonly (BunTarget | NodeTarget | (string & {}))[] | undefined;
+	targets?: ReadonlyArray<BunTarget | NodeTarget | (string & {})> | undefined;
 	/** Env files inlining `PUBLIC_*` build-time constants, resolved against `cwd`. */
-	envFiles?: readonly string[] | undefined;
+	envFiles?: ReadonlyArray<string> | undefined;
 	/** Minify the output. Default: true. */
 	minify?: boolean | undefined;
 	/**
@@ -448,7 +456,7 @@ export type BuildOptions = {
 	 * Extra arguments for the type check's `tsc --noEmit`, such as `["--runExternalCode"]`.
 	 * Rejected when `typecheck` is false.
 	 */
-	tscArgs?: readonly string[] | undefined;
+	tscArgs?: ReadonlyArray<string> | undefined;
 	/**
 	 * Receives each progress line `crust build` would print; silent when omitted. Warnings arrive as `"stderr"`.
 	 * A throw rejects `build()`; on the closing summary lines `.crust/` already holds the new build.
@@ -462,15 +470,15 @@ type PlanOptions = Omit<BuildOptions, "cwd" | "onLog">;
 export type BuildResult = {
 	stageDir: string;
 	/** Generated package.json files, launchers, and compiled commands; see {@link BuildArtifact}. */
-	artifacts: BuildArtifact[];
+	artifacts: Array<BuildArtifact>;
 	/** Extension build hook output per command; absent when `validate` was false. */
 	reports?: Record<string, BuildReport>;
 };
 
 type CommonBuildPlan = DistributeBuildPlan & {
 	runtimeSource: RuntimeSource;
-	envFiles: string[];
-	bunPlugins: string[];
+	envFiles: Array<string>;
+	bunPlugins: Array<string>;
 	minify: boolean;
 	bytecode: boolean;
 };
@@ -481,8 +489,8 @@ type CommonBuildPlan = DistributeBuildPlan & {
  */
 export type BuildPlan = CommonBuildPlan &
 	(
-		| { runtime: "bun"; artifact: "binary"; targets: BunTarget[] }
-		| { runtime: "node"; artifact: "binary"; targets: NodeTarget[] }
+		| { runtime: "bun"; artifact: "binary"; targets: Array<BunTarget> }
+		| { runtime: "node"; artifact: "binary"; targets: Array<NodeTarget> }
 		| { runtime: BuildRuntime; artifact: "package" }
 	);
 
@@ -560,7 +568,9 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 		bytecode: bunBinary && (options.bytecode ?? true),
 	};
 
-	if (artifact === "package") return { ...common, runtime, artifact };
+	if (artifact === "package") {
+		return { ...common, runtime, artifact };
+	}
 	// No names means this machine's target; a release stages crust.targets (`crust publish` checks).
 	const targetInputs = options.targets?.length ? options.targets : config.targets;
 	if (runtime === "bun") {
@@ -583,7 +593,7 @@ type SelectedCompilers = {
 	/** Bun runner for Command Snapshots. */
 	snapshotRunner: BuildRunner;
 	/** Stages the distribution with the compilers selected here. */
-	stage: (reports: Record<string, BuildReport> | undefined) => Promise<BuildArtifact[]>;
+	stage: (reports: Record<string, BuildReport> | undefined) => Promise<Array<BuildArtifact>>;
 };
 
 /**
@@ -707,7 +717,11 @@ async function prepareEntries(
  * `tsconfig.json`; throws with its output on errors. tsc would otherwise look for
  * a tsconfig.json in parent directories, so the root one is required.
  */
-async function typecheckProject(cwd: string, io: LineIO, extra: readonly string[]): Promise<void> {
+async function typecheckProject(
+	cwd: string,
+	io: LineIO,
+	extra: ReadonlyArray<string>,
+): Promise<void> {
 	const skip = "pass --no-typecheck to build without type checking";
 	if (!existsSync(join(cwd, "tsconfig.json"))) {
 		throw new Error(
@@ -723,7 +737,10 @@ async function typecheckProject(cwd: string, io: LineIO, extra: readonly string[
 			{ cause: error },
 		);
 	}
-	const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+	const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+		bin: { tsc: string };
+		version: string;
+	};
 	const tsc = join(dirname(manifestPath), manifest.bin.tsc);
 	const args = ["--noEmit", ...extra];
 	io.stdout(
@@ -745,8 +762,12 @@ async function typecheckProject(cwd: string, io: LineIO, extra: readonly string[
 	// Silent unless an argument after `--` asks tsc to print, such as `--listFiles`. Each line
 	// goes to the stream tsc wrote it on.
 	const lines = (text: string) => (text.trim() ? text.trimEnd().split(/\r?\n/) : []);
-	for (const line of lines(result.stderr)) io.stderr(line);
-	for (const line of lines(result.stdout)) io.stdout(line);
+	for (const line of lines(result.stderr)) {
+		io.stderr(line);
+	}
+	for (const line of lines(result.stdout)) {
+		io.stdout(line);
+	}
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -781,7 +802,9 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 	try {
 		mkdirSync(lockDir);
 	} catch (error) {
-		if (!isErrnoException(error) || error.code !== "EEXIST") throw error;
+		if (!isErrnoException(error) || error.code !== "EEXIST") {
+			throw error;
+		}
 		const previous = join(lockDir, "previous");
 		const stageDir = join(project, CRUST_DIR);
 		// A process killed between the two swap renames leaves the previous build only in the lock.
@@ -822,8 +845,9 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 			}
 		}
 		const tscArgs = options.tscArgs ?? [];
-		if (options.typecheck ?? true) await typecheckProject(cwd, io, tscArgs);
-		else if (tscArgs.length > 0) {
+		if (options.typecheck ?? true) {
+			await typecheckProject(cwd, io, tscArgs);
+		} else if (tscArgs.length > 0) {
 			throw new Error(
 				`Arguments for tsc were given (${tscArgs.join(" ")}), but --no-typecheck skips the type check.\n  Drop --no-typecheck, or drop the arguments after --.`,
 			);
@@ -837,11 +861,15 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 		// The previous stage is moved aside, not deleted, so a failed swap can put it back.
 		const previous = join(lockDir, "previous");
 		const hadStage = existsSync(stageDir);
-		if (hadStage) renameSync(stageDir, previous);
+		if (hadStage) {
+			renameSync(stageDir, previous);
+		}
 		try {
 			renameSync(staging, stageDir);
 		} catch (error) {
-			if (!hadStage) throw error;
+			if (!hadStage) {
+				throw error;
+			}
 			try {
 				renameSync(previous, stageDir);
 			} catch {
@@ -861,7 +889,9 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 		io.stdout(
 			`\n${green("✓")} Staged ${bold(`${packageDirs.length}`)} npm package(s) successfully:`,
 		);
-		for (const dir of packageDirs) io.stdout(`  ${dir}`);
+		for (const dir of packageDirs) {
+			io.stdout(`  ${dir}`);
+		}
 		io.stdout(`\n${dim("Manifest:")} ${join(stageDir, "manifest.json")}`);
 		return {
 			stageDir,
@@ -869,6 +899,8 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 			...(reports ? { reports } : {}),
 		};
 	} finally {
-		if (!keepLock) rmSync(lockDir, { recursive: true, force: true });
+		if (!keepLock) {
+			rmSync(lockDir, { recursive: true, force: true });
+		}
 	}
 }

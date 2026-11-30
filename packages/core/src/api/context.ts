@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-explicit-any -- a constraint that accepts every instantiation erases its type parameters with `any`. */
 import { CrustError } from "../errors.ts";
 import { flagRecordEntries, toFlagsRecord } from "../parsing/spellings.ts";
 import { validateCommandSections } from "../sections.ts";
@@ -66,7 +67,7 @@ export type ContextBag<Deps extends ContextMap = {}> = {
 	readonly [K in keyof Deps]: Promise<Deps[K]>;
 } & {
 	// Optional: hand-built bags (tests) omit it; resolver bags always define it.
-	readonly [contextSources]?: readonly (AnyContextFactory | AnyContextInstance)[];
+	readonly [contextSources]?: ReadonlyArray<AnyContextFactory | AnyContextInstance>;
 };
 
 export interface ContextInstance<
@@ -82,9 +83,9 @@ export interface ContextInstance<
 	readonly name: Name;
 	readonly ownedFlags: FlagsDef;
 	/** Validated {@link ContextBuilder.sections}, frozen at declaration. */
-	readonly sections: readonly CommandSection[];
+	readonly sections: ReadonlyArray<CommandSection>;
 	/** @internal — declared direct dependency factories */
-	readonly use: readonly AnyContextFactory[];
+	readonly use: ReadonlyArray<AnyContextFactory>;
 	/** @internal defining factory, for adapters that identify Contexts by factory */
 	readonly factory: AnyContextFactory;
 	setup(input: ContextSetup<OF, ContextMap>): Awaitable<Value>;
@@ -135,7 +136,7 @@ export interface ContextFactory<
 	): ContextInstance<Name, Value, OF, Deps, UF>;
 	readonly contextName: Name;
 	/** @internal — declared direct dependency factories */
-	readonly use: readonly AnyContextFactory[];
+	readonly use: ReadonlyArray<AnyContextFactory>;
 	/** @internal — owned flags, installed on the commands that use this Context */
 	readonly ownedFlags: FlagsDef;
 	of(value: Value): ContextInstance<Name, Value, OF, {}, UF>;
@@ -162,25 +163,28 @@ type ContextOutput<C> = C extends AnyContextInstance
 // `[...Init, Last]` never matches a tuple with an optional tail (`[A, B?]`), so such tuples
 // fold over their required prefix, which head-first recursion used to visit. Tuples that end
 // in a required element skip the extra pass.
-type FoldableContexts<Cs extends readonly unknown[]> = Cs extends readonly [...unknown[], unknown]
+type FoldableContexts<Cs extends ReadonlyArray<unknown>> = Cs extends readonly [
+	...Array<unknown>,
+	unknown,
+]
 	? Cs
 	: RequiredPrefix<Cs>;
 
 type RequiredPrefix<
-	Cs extends readonly unknown[],
-	Acc extends unknown[] = [],
+	Cs extends ReadonlyArray<unknown>,
+	Acc extends Array<unknown> = [],
 > = Cs extends readonly [infer H, ...infer T] ? RequiredPrefix<T, [...Acc, H]> : Acc;
 
 // Folds from the last Context so the tail-recursive walk keeps last-write-wins
 // nesting while one `.provide()` takes 46+ Contexts without TS2589.
-type StaticContextsOutput<Cs extends readonly unknown[], Acc = {}> = Cs extends readonly [
+type StaticContextsOutput<Cs extends ReadonlyArray<unknown>, Acc = {}> = Cs extends readonly [
 	...infer Init,
 	infer Last,
 ]
 	? StaticContextsOutput<Init, MergeProviders<ContextOutput<Last>, Acc>>
 	: Acc;
 
-export type ContextsOutput<Cs extends readonly AnyContextInstance[]> =
+export type ContextsOutput<Cs extends ReadonlyArray<AnyContextInstance>> =
 	IsStaticTuple<Cs> extends true
 		? StaticContextsOutput<FoldableContexts<Cs>>
 		: Cs[number] extends never
@@ -195,13 +199,13 @@ export type ContextsOutput<Cs extends readonly AnyContextInstance[]> =
 				>;
 
 type StaticContextsOwnedFlags<
-	Cs extends readonly unknown[],
+	Cs extends ReadonlyArray<unknown>,
 	Acc extends FlagsDef = {},
 > = Cs extends readonly [...infer Init, infer Last]
 	? StaticContextsOwnedFlags<Init, MergeFlags<ContextOwnedFlags<Last>, Acc>>
 	: Acc;
 
-export type ContextsOwnedFlags<Cs extends readonly AnyContextInstance[]> =
+export type ContextsOwnedFlags<Cs extends ReadonlyArray<AnyContextInstance>> =
 	IsStaticTuple<Cs> extends true
 		? StaticContextsOwnedFlags<FoldableContexts<Cs>>
 		: keyof UnionToIntersection<ContextOwnedFlags<Cs[number]>> extends never
@@ -215,14 +219,16 @@ export function contextNameOf(source: AnyContextInstance | AnyContextFactory): s
 
 /** Check only declared availability; setup, callback values, and cycles belong to invocation. */
 export function validateContextAvailability(
-	contexts: readonly AnyContextInstance[],
-	sources: readonly (AnyContextInstance | AnyContextFactory)[],
+	contexts: ReadonlyArray<AnyContextInstance>,
+	sources: ReadonlyArray<AnyContextInstance | AnyContextFactory>,
 ): void {
 	// Last wins, as in the resolver.
 	const providers = new Map(contexts.map((instance) => [instance.name, instance]));
 	const visited = new Set<AnyContextInstance | AnyContextFactory>();
 	const visit = (source: AnyContextInstance | AnyContextFactory): void => {
-		if (visited.has(source)) return;
+		if (visited.has(source)) {
+			return;
+		}
 		visited.add(source);
 		const name = contextNameOf(source);
 		const provider = providers.get(name);
@@ -234,9 +240,13 @@ export function validateContextAvailability(
 			});
 		}
 		// A demanded factory needs what its provider's setup uses: nothing for an `.of()` value.
-		for (const dependency of ("contextName" in source ? provider : source).use) visit(dependency);
+		for (const dependency of ("contextName" in source ? provider : source).use) {
+			visit(dependency);
+		}
 	};
-	for (const source of sources) visit(source);
+	for (const source of sources) {
+		visit(source);
+	}
 }
 
 type FactoryOutput<F> = F extends AnyContextFactory
@@ -246,9 +256,9 @@ type FactoryOutput<F> = F extends AnyContextFactory
 	: never;
 
 // Tail-recursive accumulators let one `.use()` take 46+ Contexts without TS2589.
-type FactoriesOutput<Fs extends readonly AnyContextFactory[], Acc = {}> = Fs extends readonly [
+type FactoriesOutput<Fs extends ReadonlyArray<AnyContextFactory>, Acc = {}> = Fs extends readonly [
 	infer H,
-	...infer T extends readonly AnyContextFactory[],
+	...infer T extends ReadonlyArray<AnyContextFactory>,
 ]
 	? FactoriesOutput<T, Acc & FactoryOutput<H>>
 	: Acc;
@@ -258,9 +268,9 @@ type FactoryDeps<F> = F extends AnyContextFactory
 		? Deps
 		: {}
 	: {};
-type FactoriesDeps<Fs extends readonly AnyContextFactory[], Acc = {}> = Fs extends readonly [
+type FactoriesDeps<Fs extends ReadonlyArray<AnyContextFactory>, Acc = {}> = Fs extends readonly [
 	infer H,
-	...infer T extends readonly AnyContextFactory[],
+	...infer T extends ReadonlyArray<AnyContextFactory>,
 ]
 	? FactoriesDeps<T, Acc & FactoryDeps<H>>
 	: Acc;
@@ -275,7 +285,7 @@ type FactoryUseFlags<F> =
 
 /** Flags a command parses for the Contexts it uses: their own and their dependencies', transitively. */
 export type ContextUseFlags<
-	Fs extends readonly unknown[],
+	Fs extends ReadonlyArray<unknown>,
 	Acc extends FlagsDef = {},
 > = Fs extends readonly [infer H, ...infer T]
 	? ContextUseFlags<T, AppendedFlags<Acc, FactoryUseFlags<H>>>
@@ -289,7 +299,7 @@ export type ContextUseFlags<
 				: AppendedFlags<Acc, FlagsDef>;
 
 /** The Contexts a `.use()` reads: their values and their dependencies', transitively. */
-export type ContextDependencies<Use extends readonly AnyContextFactory[]> =
+export type ContextDependencies<Use extends ReadonlyArray<AnyContextFactory>> =
 	IsStaticTuple<Use> extends true
 		? FactoriesOutput<Use> & FactoriesDeps<Use>
 		: Record<string, ContextValue>;
@@ -298,7 +308,7 @@ export type ContextDependencies<Use extends readonly AnyContextFactory[]> =
  * The Contexts a `.use()` demands: only those it names. What their setups use is demanded
  * where each is provided, so a provided `.of()` value demands nothing more.
  */
-export type ContextDemands<Use extends readonly AnyContextFactory[]> =
+export type ContextDemands<Use extends ReadonlyArray<AnyContextFactory>> =
 	IsStaticTuple<Use> extends true ? FactoriesOutput<Use> : Record<string, ContextValue>;
 
 export type ContextDepsOf<C> = C extends AnyContextInstance
@@ -308,14 +318,16 @@ export type ContextDepsOf<C> = C extends AnyContextInstance
 	: {};
 // Tail-recursive so `.extend()` of an Extension providing 46+ Contexts avoids TS2589.
 export type ContextsDependencies<
-	Cs extends readonly AnyContextInstance[],
+	Cs extends ReadonlyArray<AnyContextInstance>,
 	Acc = {},
-> = Cs extends readonly [infer H, ...infer T extends readonly AnyContextInstance[]]
+> = Cs extends readonly [infer H, ...infer T extends ReadonlyArray<AnyContextInstance>]
 	? ContextsDependencies<T, Acc & ContextDepsOf<H>>
 	: Acc;
 
 /** Factory options inferred from a setup callback's optional second parameter. */
-type ContextOptionsOf<Args extends readonly unknown[]> = Args extends readonly [] ? void : Args[0];
+type ContextOptionsOf<Args extends ReadonlyArray<unknown>> = Args extends readonly []
+	? void
+	: Args[0];
 
 /**
  * Immutable fluent Context authoring handle returned by {@link defineContext}.
@@ -325,11 +337,11 @@ type ContextOptionsOf<Args extends readonly unknown[]> = Args extends readonly [
  */
 export interface ContextBuilder<
 	Name extends string,
-	Use extends readonly AnyContextFactory[] = [],
+	Use extends ReadonlyArray<AnyContextFactory> = [],
 	OF extends FlagsDef = {},
 > {
 	/** Declare Contexts setup reads from `ctx`; consumers must provide their transitive closure. */
-	use<const Fs extends readonly AnyContextFactory[]>(
+	use<const Fs extends ReadonlyArray<AnyContextFactory>>(
 		...factories: Fs
 	): ContextBuilder<Name, readonly [...Use, ...Fs], OF>;
 	/**
@@ -342,7 +354,7 @@ export interface ContextBuilder<
 		flags: F & FlagRecordErrors<F>,
 	): ContextBuilder<Name, Use, AppendedFlags<OF, DefinedFlags<F>>>;
 	/** Document only the providing command (the root for Extension-provided Contexts). */
-	sections(...sections: readonly CommandSectionInput[]): ContextBuilder<Name, Use, OF>;
+	sections(...sections: ReadonlyArray<CommandSectionInput>): ContextBuilder<Name, Use, OF>;
 	/**
 	 * Finish the definition. `setup` runs lazily, once per invocation, when a
 	 * consumer first reads the Context. Annotate its optional second parameter to
@@ -381,12 +393,12 @@ type ErasedContextSetup = (
 
 function createContextBuilder(
 	name: string,
-	use: readonly AnyContextFactory[],
+	use: ReadonlyArray<AnyContextFactory>,
 	ownedFlags: Readonly<FlagsDef>,
-	sections: readonly CommandSection[],
+	sections: ReadonlyArray<CommandSection>,
 ): ErasedContextBuilder {
 	const builder = {
-		use: (...factories: readonly AnyContextFactory[]) =>
+		use: (...factories: ReadonlyArray<AnyContextFactory>) =>
 			createContextBuilder(
 				name,
 				Object.freeze([...use, ...factories.map(definingOf)]),
@@ -401,7 +413,7 @@ function createContextBuilder(
 				Object.freeze(toFlagsRecord(flagRecordEntries(record), ownedFlags)),
 				sections,
 			),
-		sections: (...inputs: readonly CommandSectionInput[]) =>
+		sections: (...inputs: ReadonlyArray<CommandSectionInput>) =>
 			createContextBuilder(
 				name,
 				use,
@@ -417,13 +429,13 @@ function createContextBuilder(
 
 function createContextFactory(
 	name: string,
-	use: readonly AnyContextFactory[],
+	use: ReadonlyArray<AnyContextFactory>,
 	ownedFlags: Readonly<FlagsDef>,
-	sections: readonly CommandSection[],
+	sections: ReadonlyArray<CommandSection>,
 	setup: ErasedContextSetup,
 ): AnyContextFactory {
 	const instance = (
-		instanceUse: readonly AnyContextFactory[],
+		instanceUse: ReadonlyArray<AnyContextFactory>,
 		run: AnyContextInstance["setup"],
 	): AnyContextInstance => {
 		const value = { name, ownedFlags, sections, use: instanceUse, factory: sealed, setup: run };
@@ -431,7 +443,7 @@ function createContextFactory(
 		return seal(value) as AnyContextInstance;
 	};
 	const factory = (options?: ErasedContextOptions): AnyContextInstance =>
-		instance(use, (input) => setup(input, options));
+		instance(use, (input: ContextSetup<FlagsDef, ContextMap>) => setup(input, options));
 	factory.contextName = name;
 	factory.use = use;
 	factory.ownedFlags = ownedFlags;

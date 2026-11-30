@@ -1,12 +1,11 @@
 import type { CommandSnapshot } from "@crustjs/core";
 import {
-	type CommandInputPropertySchema,
-	type CommandInputSchema,
 	commandInputFields,
 	commandInputSchema,
 	formatDescription,
 	isListed,
 } from "@crustjs/core/tooling";
+import type { CommandInputPropertySchema, CommandInputSchema } from "@crustjs/core/tooling";
 
 /** JSON Schema fragment for one tool input property. */
 export type McpPropertySchema = CommandInputPropertySchema;
@@ -48,11 +47,11 @@ export interface McpTool {
 	/** The command's `mcp` hints. */
 	readonly annotations?: McpToolAnnotations;
 	/** Canonical command path for `app.run()`; `[]` is the root. */
-	readonly path: readonly string[];
+	readonly path: ReadonlyArray<string>;
 	/** Arg and flag names declared as `type: "url"`; their strings become `URL`s before `run()`. */
-	readonly urlFields: readonly string[];
+	readonly urlFields: ReadonlyArray<string>;
 	/** Arg names; every other input property is a flag. */
-	readonly argNames: readonly string[];
+	readonly argNames: ReadonlyArray<string>;
 }
 
 export interface McpToolsOptions {
@@ -61,7 +60,7 @@ export interface McpToolsOptions {
 	 * including everything under them; an unknown path or alias throws. A command
 	 * with `mcp: false` stays out, and so does everything under it.
 	 */
-	readonly include?: readonly (readonly string[])[] | undefined;
+	readonly include?: ReadonlyArray<ReadonlyArray<string>> | undefined;
 }
 
 /** Name of the command `mcp()` contributes; it sets `mcp: false`, so it is never a tool. */
@@ -70,7 +69,7 @@ export const MCP_COMMAND_NAME = "mcp";
 /** MCP specification 2026-07-28, "Tool Names". */
 const TOOL_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 
-function formatPath(path: readonly string[]): string {
+function formatPath(path: ReadonlyArray<string>): string {
 	return path.length === 0 ? "<root>" : path.join(" ");
 }
 
@@ -80,7 +79,9 @@ function formatPath(path: readonly string[]): string {
  * `$defs`, and no other `$` keyword (`$id`, `$anchor`, `$dynamicRef`, …).
  */
 function survivesWrapping(value: unknown): boolean {
-	if (typeof value !== "object" || value === null) return true;
+	if (typeof value !== "object" || value === null) {
+		return true;
+	}
 	return Object.entries(value).every(([key, entry]) =>
 		key === "$ref"
 			? typeof entry === "string" && entry.startsWith("#/$defs/")
@@ -92,13 +93,21 @@ function survivesWrapping(value: unknown): boolean {
 function toolOutputSchema(
 	schema: Readonly<Record<string, unknown>> | undefined,
 ): McpToolOutputSchema | undefined {
-	if (schema === undefined) return undefined;
-	if (schema.type === "object") return { ...schema, type: "object" };
-	const types: unknown[] = [schema.type].flat();
-	if (schema.type === undefined || types.includes("object")) return undefined;
+	if (schema === undefined) {
+		return undefined;
+	}
+	if (schema.type === "object") {
+		return { ...schema, type: "object" };
+	}
+	const types: Array<unknown> = [schema.type].flat();
+	if (schema.type === undefined || types.includes("object")) {
+		return undefined;
+	}
 	// `$schema` and `$defs` belong at the root, where `#/$defs/…` references resolve.
 	const { $schema, $defs, ...result } = schema;
-	if (!survivesWrapping(result) || !survivesWrapping($defs)) return undefined;
+	if (!survivesWrapping(result) || !survivesWrapping($defs)) {
+		return undefined;
+	}
 	return {
 		...($schema === undefined ? {} : { $schema }),
 		type: "object",
@@ -133,14 +142,16 @@ function toolOutputSchema(
 export function toolsFromSnapshot(
 	snapshot: CommandSnapshot,
 	options: McpToolsOptions = {},
-): readonly McpTool[] {
+): ReadonlyArray<McpTool> {
 	// JSON keys are injective; join("\0") maps [""] onto the root's [].
-	const pathKey = (path: readonly string[]) => JSON.stringify(path);
+	const pathKey = (path: ReadonlyArray<string>) => JSON.stringify(path);
 	// Walk the whole tree, not the pruned one below: a path under a hidden or `mcp: false` parent is valid.
 	const known = new Set<string>();
-	const collect = (command: CommandSnapshot, path: readonly string[]) => {
+	const collect = (command: CommandSnapshot, path: ReadonlyArray<string>) => {
 		known.add(pathKey(path));
-		for (const [name, sub] of Object.entries(command.subCommands)) collect(sub, [...path, name]);
+		for (const [name, sub] of Object.entries(command.subCommands)) {
+			collect(sub, [...path, name]);
+		}
 	};
 	collect(snapshot, []);
 	const unknown = (options.include ?? []).filter((path) => !known.has(pathKey(path)));
@@ -150,12 +161,14 @@ export function toolsFromSnapshot(
 		);
 	}
 	const included = new Set((options.include ?? []).map(pathKey));
-	const tools: McpTool[] = [];
-	const owners = new Map<string, readonly string[]>();
+	const tools: Array<McpTool> = [];
+	const owners = new Map<string, ReadonlyArray<string>>();
 
-	const visit = (command: CommandSnapshot, path: readonly string[], opted: boolean) => {
+	const visit = (command: CommandSnapshot, path: ReadonlyArray<string>, opted: boolean) => {
 		const { mcp } = command.meta;
-		if (!isListed(command) || mcp === false) return;
+		if (!isListed(command) || mcp === false) {
+			return;
+		}
 		opted ||= included.has(pathKey(path));
 		// Extension commands manage the CLI itself, not the application's work.
 		if (command.hasAction && (command.extension === undefined || opted)) {

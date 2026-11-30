@@ -2,12 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { executeCrust, lineSink } from "../../tests/helpers.ts";
-import { Crust, defineExtension, type InvocationOutcome, type Renderer } from "../index.ts";
+import { Crust, defineExtension } from "../index.ts";
+import type { InvocationOutcome, Renderer } from "../index.ts";
 
 const quiet = { stdout: { write() {} }, stderr: { write() {} } };
 
 /** An Extension whose renderer logs its stream signals and passes text through. */
-function loggingRenderer(log: string[], overrides: Partial<Renderer> = {}) {
+function loggingRenderer(log: Array<string>, overrides: Partial<Renderer> = {}) {
 	return defineExtension("observe").renderer((ctx) => ({
 		text: ctx.stdout.write,
 		diag: ctx.stderr.write,
@@ -21,8 +22,8 @@ function loggingRenderer(log: string[], overrides: Partial<Renderer> = {}) {
 
 describe("async generator actions", () => {
 	it("delivers each event live to the renderer, then the caller, and returns the result", async () => {
-		const log: string[] = [];
-		const outcomes: InvocationOutcome[] = [];
+		const log: Array<string> = [];
+		const outcomes: Array<InvocationOutcome> = [];
 		const observe = loggingRenderer(log).postRun((_ctx, outcome) => void outcomes.push(outcome));
 		const app = new Crust("cli").extend(observe).action(async function* ({ stdout }) {
 			log.push("start");
@@ -57,7 +58,7 @@ describe("async generator actions", () => {
 	});
 
 	it("marks a generator that yields nothing with empty events, and a normal action with none", async () => {
-		const outcomes: InvocationOutcome[] = [];
+		const outcomes: Array<InvocationOutcome> = [];
 		const observe = defineExtension("observe").postRun(
 			(_ctx, outcome) => void outcomes.push(outcome),
 		);
@@ -109,7 +110,7 @@ describe("async generator actions", () => {
 	});
 
 	it("awaits an async onEvent before resuming the action, and fails when it rejects", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const app = new Crust("cli").action(async function* () {
 			yield 1;
 			log.push("resumed");
@@ -121,7 +122,9 @@ describe("async generator actions", () => {
 			{},
 			{
 				onEvent: async () => {
-					await new Promise((resolve) => setTimeout(resolve, 5));
+					await new Promise((resolve) => {
+						setTimeout(resolve, 5);
+					});
 					log.push("consumed");
 				},
 			},
@@ -157,7 +160,7 @@ describe("async generator actions", () => {
 	});
 
 	it("fails on a throw mid-stream, keeping the events yielded before it", async () => {
-		const outcomes: InvocationOutcome[] = [];
+		const outcomes: Array<InvocationOutcome> = [];
 		const observe = defineExtension("observe").postRun(
 			(_ctx, outcome) => void outcomes.push(outcome),
 		);
@@ -179,7 +182,7 @@ describe("async generator actions", () => {
 	});
 
 	it("signals the renderer that a generator streams before its failure, and never for a normal action", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const app = new Crust("cli")
 			.extend(loggingRenderer(log))
 			.command("stream", (cmd) =>
@@ -214,7 +217,7 @@ describe("async generator actions", () => {
 
 	it("closes the generator, finishing a finally block that yields, before postRun when the caller cancels", async () => {
 		const controller = new AbortController();
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const observe = loggingRenderer(log).postRun(() => void log.push("postRun"));
 		const app = new Crust("cli").extend(observe).action(async function* () {
 			try {
@@ -288,7 +291,7 @@ describe("async generator actions", () => {
 
 	it("exits 130 and prints the cleanup failure when closing a cancelled generator throws", async () => {
 		const controller = new AbortController();
-		const stderr: string[] = [];
+		const stderr: Array<string> = [];
 		const app = new Crust("cli").action(async function* () {
 			try {
 				yield 1;
@@ -338,8 +341,8 @@ describe("async generator actions", () => {
 	});
 
 	it("delivers events to execute()'s onEvent without printing them", async () => {
-		const events: unknown[] = [];
-		const stdout: string[] = [];
+		const events: Array<unknown> = [];
+		const stdout: Array<string> = [];
 		const app = new Crust("cli").action(async function* () {
 			yield { step: 1 };
 			return "ok";

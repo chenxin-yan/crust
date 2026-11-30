@@ -11,7 +11,8 @@ import {
 	TimeoutError,
 } from "./errors.ts";
 import { linkSignal, throwIfAborted } from "./http.ts";
-import { type LoopbackListener, listenLoopback } from "./loopback.ts";
+import { listenLoopback } from "./loopback.ts";
+import type { LoopbackListener } from "./loopback.ts";
 import { checkResources, checkScope } from "./params.ts";
 import { createPkce, randomState } from "./pkce.ts";
 import type {
@@ -28,7 +29,7 @@ export const DEFAULT_WAIT_MS = 300_000;
 /** Session values kept off the frozen public object: the verifier is a secret. */
 export interface SessionInternals {
 	readonly verifier: string;
-	readonly resource: readonly string[];
+	readonly resource: ReadonlyArray<string>;
 	exchanged: boolean;
 }
 
@@ -70,7 +71,7 @@ function respond(response: ServerResponse, status: number, body: string): Promis
 }
 
 function escapeHtml(text: string): string {
-	return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+	return text.replaceAll(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
 /** The built-in result page: no links, no remote resources, no server text. */
@@ -89,7 +90,9 @@ function renderPage(view: CallbackPageView, page: WaitOptions["page"]): string {
 	if (page) {
 		try {
 			const html = page(view);
-			if (typeof html === "string") return html;
+			if (typeof html === "string") {
+				return html;
+			}
 		} catch {
 			// A throwing renderer gets the default page; wait() still settles with the flow's outcome.
 		}
@@ -116,15 +119,17 @@ export function checkLoopbackOptions(
 	if (
 		!Array.isArray(ports) ||
 		ports.length === 0 ||
-		!ports.every((port) => Number.isInteger(port) && port >= 0 && port <= 65535)
+		!ports.every((port) => Number.isInteger(port) && port >= 0 && port <= 65_535)
 	) {
 		throw new OAuthConfigError("invalid-option", "ports must list integers from 0 to 65535");
 	}
 	return { hosts, ports };
 }
 
-function checkExtra(extra: unknown, endpoint: URL): [string, string][] {
-	if (extra === undefined) return [];
+function checkExtra(extra: unknown, endpoint: URL): Array<[string, string]> {
+	if (extra === undefined) {
+		return [];
+	}
 	if (typeof extra !== "object" || extra === null || Array.isArray(extra)) {
 		throw new OAuthConfigError("invalid-option", "extra must be an object of strings");
 	}
@@ -184,7 +189,7 @@ export async function createAuthorizationSession(
 	const pkce = await createPkce();
 	const state = randomState();
 
-	let allowedHosts: readonly string[] = [];
+	let allowedHosts: ReadonlyArray<string> = [];
 	let consumed = false;
 	let deliver!: (callback: Callback) => void;
 	const arrival = new Promise<Callback>((resolve) => {
@@ -234,7 +239,9 @@ export async function createAuthorizationSession(
 	// The listener must serve exactly the declared path, or the mix-up path defense does not hold.
 	if (listener.path !== server.redirectPath || options.signal?.aborted) {
 		listener.close();
-		if (options.signal?.aborted) throw new AbortError();
+		if (options.signal?.aborted) {
+			throw new AbortError();
+		}
 		throw new OAuthConfigError(
 			"mix-up-unprotected",
 			"The listener path differs from the declared redirectPath",
@@ -255,9 +262,15 @@ export async function createAuthorizationSession(
 		code_challenge: pkce.challenge,
 		code_challenge_method: pkce.method,
 	});
-	if (scope !== undefined) authorizationParams.append("scope", scope);
-	for (const value of resource) authorizationParams.append("resource", value);
-	for (const [name, value] of extra) authorizationParams.append(name, value);
+	if (scope !== undefined) {
+		authorizationParams.append("scope", scope);
+	}
+	for (const value of resource) {
+		authorizationParams.append("resource", value);
+	}
+	for (const [name, value] of extra) {
+		authorizationParams.append(name, value);
+	}
 	const base = server.authorizationEndpoint;
 	// A trailing `?` or `&` is reused only inside an existing query.
 	const separator = !base.includes("?") ? "?" : /[?&]$/.test(base) ? "" : "&";
@@ -274,7 +287,9 @@ export async function createAuthorizationSession(
 		onCallback: (callback: { code: string }) => Promise<T>,
 		{ timeoutMs = DEFAULT_WAIT_MS, signal, page }: WaitOptions = {},
 	): Promise<T> {
-		if (waited) throw new OAuthConfigError("already-used", "wait() can be called once per session");
+		if (waited) {
+			throw new OAuthConfigError("already-used", "wait() can be called once per session");
+		}
 		waited = true;
 		const link = linkSignal(
 			AbortSignal.any(signal ? [signal, closer.signal] : [closer.signal]),
@@ -284,7 +299,9 @@ export async function createAuthorizationSession(
 		// The deadline, the signal and close() bound the whole wait, onCallback included; a
 		// callback still running when they fire is left to finish unobserved.
 		const stopped = new Promise<never>((_, reject) => {
-			if (link.signal.aborted) reject(link.signal.reason);
+			if (link.signal.aborted) {
+				reject(link.signal.reason);
+			}
 			link.signal.addEventListener("abort", () => reject(link.signal.reason), { once: true });
 		});
 		// Observed by the race below, or unused when the wait was cancelled before it began.
@@ -292,7 +309,9 @@ export async function createAuthorizationSession(
 		const handle = async (): Promise<T> => {
 			const { params, response } = await arrival;
 			// A callback queued before wait() never starts once the wait is cancelled or closed.
-			if (link.signal.aborted) throw link.signal.reason;
+			if (link.signal.aborted) {
+				throw link.signal.reason;
+			}
 			let outcome: { ok: true; value: T } | { ok: false; error: unknown };
 			try {
 				// The issuer is checked before error or code is acted on.
@@ -301,9 +320,13 @@ export async function createAuthorizationSession(
 					throw new IssuerMismatchError(iss === null ? "missing" : "mismatch");
 				}
 				const error = params.get("error");
-				if (error !== null) throw new OAuthError(oauthErrorCode(error));
+				if (error !== null) {
+					throw new OAuthError(oauthErrorCode(error));
+				}
 				const code = params.get("code");
-				if (!code) throw new OAuthError("invalid_response");
+				if (!code) {
+					throw new OAuthError("invalid_response");
+				}
 				outcome = { ok: true, value: await onCallback({ code }) };
 			} catch (error) {
 				outcome = { ok: false, error };
@@ -313,13 +336,18 @@ export async function createAuthorizationSession(
 				: outcome.error instanceof OAuthError
 					? { outcome: "failure", errorCode: outcome.error.code }
 					: { outcome: "failure" };
-			if (!link.signal.aborted)
+			if (!link.signal.aborted) {
 				await respond(response, outcome.ok ? 200 : 400, renderPage(view, page));
-			if (!outcome.ok) throw outcome.error;
+			}
+			if (!outcome.ok) {
+				throw outcome.error;
+			}
 			return outcome.value;
 		};
 		try {
-			if (link.signal.aborted) throw link.signal.reason;
+			if (link.signal.aborted) {
+				throw link.signal.reason;
+			}
 			return await Promise.race([handle(), stopped]);
 		} finally {
 			link.clear();

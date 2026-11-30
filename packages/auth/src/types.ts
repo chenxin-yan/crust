@@ -32,7 +32,7 @@ export interface AuthServerOptions {
 /** Options of `defineServers()`. */
 export interface DefineServersOptions {
 	/** Every authorization server the CLI may use. Declare them in code, never from env. */
-	servers: readonly AuthServerOptions[];
+	servers: ReadonlyArray<AuthServerOptions>;
 	/**
 	 * Allow issuers that are not in `servers` (profiles in a later release). Makes the CLI
 	 * multi-server: every server must then send `iss` or use its own `redirectPath`.
@@ -51,7 +51,7 @@ export interface AuthServerEntry {
 
 /** The validated, frozen result of `defineServers()`. */
 export interface AuthConfig {
-	readonly servers: readonly AuthServerEntry[];
+	readonly servers: ReadonlyArray<AuthServerEntry>;
 	readonly allowCustomIssuers: boolean;
 }
 
@@ -81,7 +81,7 @@ export interface AuthServer {
 	readonly userinfoEndpoint: string | undefined;
 	/** Metadata `authorization_response_iss_parameter_supported`. */
 	readonly issParameterSupported: boolean;
-	readonly grantTypesSupported: readonly string[] | undefined;
+	readonly grantTypesSupported: ReadonlyArray<string> | undefined;
 	readonly issPolicy: IssPolicy;
 }
 
@@ -114,16 +114,16 @@ export interface AuthorizationSessionOptions {
 	 * URI for each one you list.
 	 * @default ["127.0.0.1"]
 	 */
-	hosts?: readonly ("127.0.0.1" | "::1")[] | undefined;
+	hosts?: ReadonlyArray<"127.0.0.1" | "::1"> | undefined;
 	/**
 	 * Ports to try in order. `0` picks a free port, which every compliant server accepts.
 	 * @default [0]
 	 */
-	ports?: readonly number[] | undefined;
+	ports?: ReadonlyArray<number> | undefined;
 	/** Space-separated scopes. Omitted from the request when unset. */
 	scope?: string | undefined;
 	/** RFC 8707 resource indicators: absolute URIs without a fragment. */
-	resource?: string | readonly string[] | undefined;
+	resource?: string | ReadonlyArray<string> | undefined;
 	/** Extra authorization request parameters. Library-managed names are refused. */
 	extra?: Readonly<Record<string, string>> | undefined;
 	signal?: AbortSignal | undefined;
@@ -182,7 +182,7 @@ export interface DeviceFlow {
 /** Options of `startDeviceFlow()`. */
 export interface DeviceFlowOptions {
 	scope?: string | undefined;
-	resource?: string | readonly string[] | undefined;
+	resource?: string | ReadonlyArray<string> | undefined;
 	signal?: AbortSignal | undefined;
 	fetch?: Fetch | undefined;
 }
@@ -200,7 +200,7 @@ export interface TokenClient {
 		refreshToken: string,
 		options?: {
 			scope?: string | undefined;
-			resource?: string | readonly string[] | undefined;
+			resource?: string | ReadonlyArray<string> | undefined;
 			signal?: AbortSignal | undefined;
 		},
 	): Promise<TokenSet>;
@@ -247,7 +247,7 @@ export interface CreateAuthOptions extends AuthServerOptions {
 	 * `["https://api.acme.example"]`: `https` (plain `http` only on a development server's
 	 * origin). Set them in code, never from env. A token from `env` is not checked against them.
 	 */
-	apiOrigins: readonly string[];
+	apiOrigins: ReadonlyArray<string>;
 	/**
 	 * An environment variable, such as `ACME_TOKEN`, whose value (trimmed) wins over the stored
 	 * login when it is not blank.
@@ -259,7 +259,7 @@ export interface CreateAuthOptions extends AuthServerOptions {
 	 * RFC 8707 resource indicators every login asks tokens for, such as your API's URI:
 	 * absolute URIs without a fragment. Omitted from the request when unset.
 	 */
-	resource?: string | readonly string[] | undefined;
+	resource?: string | ReadonlyArray<string> | undefined;
 	/** The name the device-login message shows. @default app */
 	name?: string | undefined;
 	/** Loopback addresses the browser login tries in order. @default ["127.0.0.1"] */
@@ -454,7 +454,7 @@ export interface ProfileAuthClient extends ProfileClient {
 		 * The profiles with a stored login for this server and client id, by name. Reads the login
 		 * file only: no request, refresh, lock or keyring.
 		 */
-		readonly list: () => Promise<readonly AuthProfile[]>;
+		readonly list: () => Promise<ReadonlyArray<AuthProfile>>;
 		/**
 		 * Remembers `name` as the current profile. A profile without a stored login →
 		 * `LoginRequiredError`. Its logout forgets it again.
@@ -540,7 +540,7 @@ export interface CredentialIdentity {
 	 * The API origins the token may be sent to, such as `["https://api.example.com"]`: `https`
 	 * (plain `http` only on a development server's origin). Set them in code, never from env.
 	 */
-	apiOrigins: readonly string[];
+	apiOrigins: ReadonlyArray<string>;
 }
 
 /** Options of `createTokenSource()`. */
@@ -573,7 +573,7 @@ export interface Credential {
 	readonly refreshToken: string | undefined;
 	readonly expiresAt: number | undefined;
 	readonly scope: string | undefined;
-	readonly resource: readonly string[] | undefined;
+	readonly resource: ReadonlyArray<string> | undefined;
 	readonly tokenType: "Bearer";
 	readonly generation: string;
 	/**
@@ -592,7 +592,7 @@ export interface LoginTicket {
 	 */
 	commit(
 		tokens: TokenSet,
-		options?: { resource?: readonly string[] | undefined; signal?: AbortSignal | undefined },
+		options?: { resource?: ReadonlyArray<string> | undefined; signal?: AbortSignal | undefined },
 	): Promise<Credential>;
 	/** Finishes the ticket; a commit still waiting for its lock writes nothing. Idempotent. */
 	cancel(): void;

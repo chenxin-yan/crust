@@ -35,8 +35,8 @@ describe("progress — determinate", () => {
 		progress.advance();
 		progress.stop();
 
-		expect(writes[2]).toBe("\x1B[2K\r⠋ Uploading … (1/2)");
-		expect(writes[3]).toBe("\x1B[2K\r✓ Uploading a long file name (1/2)\n");
+		expect(writes[2]).toBe("\u001B[2K\r⠋ Uploading … (1/2)");
+		expect(writes[3]).toBe("\u001B[2K\r✓ Uploading a long file name (1/2)\n");
 	});
 
 	it("stop('error') renders the failure symbol", () => {

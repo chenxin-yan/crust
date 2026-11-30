@@ -17,7 +17,7 @@ import type { HasClosedNames, IsUnion } from "./shared.ts";
 {
 	type _closed = Expect<Equal<HasClosedNames<readonly [{ name: "a" }, { name: "b" }]>, true>>;
 	type _open = Expect<Equal<HasClosedNames<readonly [{ name: "a" }, { name: string }]>, false>>;
-	type _array = Expect<Equal<HasClosedNames<readonly { name: "a" }[]>, false>>;
+	type _array = Expect<Equal<HasClosedNames<ReadonlyArray<{ name: "a" }>>, false>>;
 	// a conditional member (`[cond ? a : b]`) may carry either name
 	type _unionMember = Expect<
 		Equal<HasClosedNames<readonly [{ name: "a" } | { name: "b" }]>, false>

@@ -44,7 +44,7 @@ afterEach(() => {
 function addFileToCopy(relativePath: string, content: string): void {
 	const filePath = join(copyDir, relativePath);
 	mkdirSync(join(filePath, ".."), { recursive: true });
-	writeFileSync(filePath, content, "utf-8");
+	writeFileSync(filePath, content, "utf8");
 }
 
 /**
@@ -71,7 +71,7 @@ function mode(path: string): number {
  * Read a file from the output directory.
  */
 function readOutputFile(relativePath: string): string {
-	return readFileSync(join(destDir, relativePath), "utf-8");
+	return readFileSync(join(destDir, relativePath), "utf8");
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -165,7 +165,9 @@ describe("scaffold", () => {
 			expect(result.files).toEqual([join("bin", "run.sh"), "keep.txt"]);
 			expect(readOutputFile(join("bin", "run.sh"))).toBe("new");
 			expect(readOutputFile("keep.txt")).toBe("kept");
-			if (process.platform !== "win32") expect(mode(join(destDir, "bin", "run.sh"))).toBe(0o755);
+			if (process.platform !== "win32") {
+				expect(mode(join(destDir, "bin", "run.sh"))).toBe(0o755);
+			}
 		});
 
 		it("writes keys as given: the _ rename applies to copied files only", async () => {
@@ -363,7 +365,7 @@ describe("scaffold", () => {
 			});
 
 			expect(result.files).toEqual(["file.txt"]);
-			expect(readFileSync(join(copyDir, "file.txt"), "utf-8")).toBe("new content");
+			expect(readFileSync(join(copyDir, "file.txt"), "utf8")).toBe("new content");
 		});
 
 		it("'overwrite' into a folder of the copied directory reads every source before writing", async () => {
@@ -373,8 +375,8 @@ describe("scaffold", () => {
 
 			await scaffold({ copy: copyDir, dest: innerDest, conflict: "overwrite" });
 
-			expect(readFileSync(join(innerDest, "a.txt"), "utf-8")).toBe("root");
-			expect(readFileSync(join(innerDest, "out", "a.txt"), "utf-8")).toBe("nested");
+			expect(readFileSync(join(innerDest, "a.txt"), "utf8")).toBe("root");
+			expect(readFileSync(join(innerDest, "out", "a.txt"), "utf8")).toBe("nested");
 		});
 
 		it("'replace' refuses a filesystem root, in a dry run", async () => {
@@ -467,7 +469,7 @@ describe("scaffold", () => {
 		async () => {
 			addFileToCopy("src/index.ts", "// my-app");
 			const outsideFile = join(tempDir, "outside.txt");
-			writeFileSync(outsideFile, "outside", "utf-8");
+			writeFileSync(outsideFile, "outside", "utf8");
 			symlinkSync(outsideFile, join(copyDir, "linked.txt"));
 			const outsideDir = join(tempDir, "outside-dir");
 			mkdirSync(outsideDir);
@@ -494,7 +496,7 @@ describe("scaffold", () => {
 			outsideDir = join(tempDir, "outside");
 			sentinel = join(outsideDir, "sentinel.txt");
 			mkdirSync(outsideDir, { recursive: true });
-			writeFileSync(sentinel, "original", "utf-8");
+			writeFileSync(sentinel, "original", "utf8");
 			mkdirSync(destDir, { recursive: true });
 		});
 
@@ -505,7 +507,7 @@ describe("scaffold", () => {
 			await expect(scaffoldCopyDir({ conflict: "overwrite" })).rejects.toThrow(
 				/config\.txt.*outside the destination/,
 			);
-			expect(readFileSync(sentinel, "utf-8")).toBe("original");
+			expect(readFileSync(sentinel, "utf8")).toBe("original");
 		});
 
 		it("rejects a destination ancestor directory link that escapes the destination", async () => {
@@ -540,7 +542,7 @@ describe("scaffold", () => {
 				);
 			}
 			expect(existsSync(join(destDir, "a.txt"))).toBe(false);
-			expect(readFileSync(sentinel, "utf-8")).toBe("original");
+			expect(readFileSync(sentinel, "utf8")).toBe("original");
 		});
 
 		it("checks write keys against links as well", async () => {
@@ -562,7 +564,7 @@ describe("scaffold", () => {
 					scaffold({ dest: destDir, write: { "src/config": "x" }, conflict: "overwrite", dryRun }),
 				).rejects.toThrow(/src.*symlink into \.git/);
 			}
-			expect(readFileSync(join(destDir, ".git", "config"), "utf-8")).toBe("[core]\n");
+			expect(readFileSync(join(destDir, ".git", "config"), "utf8")).toBe("[core]\n");
 		});
 
 		it.each([
@@ -582,7 +584,7 @@ describe("scaffold", () => {
 						scaffold({ dest: destDir, write: { [key]: "x" }, conflict: "overwrite", dryRun }),
 					).rejects.toThrow("is inside .git");
 				}
-				expect(readFileSync(join(destDir, ".git", "config"), "utf-8")).toBe("[core]\n");
+				expect(readFileSync(join(destDir, ".git", "config"), "utf8")).toBe("[core]\n");
 			},
 		);
 
@@ -604,7 +606,7 @@ describe("scaffold", () => {
 
 		it("writes through a link that stays inside the destination", async () => {
 			addFileToCopy("alias.txt", "my-app");
-			writeFileSync(join(destDir, "real.txt"), "old", "utf-8");
+			writeFileSync(join(destDir, "real.txt"), "old", "utf8");
 			symlinkSync(join(destDir, "real.txt"), join(destDir, "alias.txt"));
 
 			const result = await scaffoldCopyDir({ conflict: "overwrite" });

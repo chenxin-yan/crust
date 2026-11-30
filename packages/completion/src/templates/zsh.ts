@@ -5,12 +5,8 @@ import {
 	zshDescribeField,
 	zshOptionName,
 } from "../escape.ts";
-import {
-	type CompletionArg,
-	type CompletionCommand,
-	type CompletionFlag,
-	hasComplete,
-} from "../spec.ts";
+import { hasComplete } from "../spec.ts";
+import type { CompletionArg, CompletionCommand, CompletionFlag } from "../spec.ts";
 
 /**
  * Static zsh completion script renderer; a `complete` function's values
@@ -45,15 +41,21 @@ import {
  */
 function valueAction(ident: string, value: CompletionFlag | CompletionArg): string {
 	// The address holds validated names joined with spaces: no `:` to end the spec field.
-	if (value.complete !== undefined) return `{_${ident}_complete "${value.complete}"}`;
+	if (value.complete !== undefined) {
+		return `{_${ident}_complete "${value.complete}"}`;
+	}
 	// The walk leaves here only choices of `[A-Za-z0-9_.+:@/-]` (`isScriptChoice`).
 	// Of those only `:` needs escaping inside the `(…)` action list: bare, it
 	// would end the spec field.
 	if (value.choices !== undefined) {
-		return `(${value.choices.map((choice) => choice.replaceAll(":", "\\:")).join(" ")})`;
+		return `(${value.choices.map((choice) => choice.replaceAll(":", String.raw`\:`)).join(" ")})`;
 	}
-	if (value.valueCompletion === "files") return "_files";
-	if (value.valueCompletion === undefined && value.type === "string") return "_files";
+	if (value.valueCompletion === "files") {
+		return "_files";
+	}
+	if (value.valueCompletion === undefined && value.type === "string") {
+		return "_files";
+	}
 	return " ";
 }
 
@@ -62,7 +64,7 @@ function braceMember(name: string): string {
 	return /^[A-Za-z0-9_.=-]+$/.test(name) ? name : bashSingleQuote(name);
 }
 
-function flagSpecs(ident: string, flag: CompletionFlag): string[] {
+function flagSpecs(ident: string, flag: CompletionFlag): Array<string> {
 	const desc = flag.description ?? "";
 	const descPart = `[${zshArgsDescription(desc)}]`;
 	// Empty for booleans; `:NAME:ACTION` for value-takers, with the flag name
@@ -82,7 +84,7 @@ function flagSpecs(ident: string, flag: CompletionFlag): string[] {
 			? `${zshOptionName(spelling)}=`
 			: zshOptionName(spelling);
 
-	const specs: string[] = [];
+	const specs: Array<string> = [];
 
 	if (spellings.length === 1) {
 		// Single long form — simplest spec.
@@ -144,10 +146,12 @@ function flagSpecs(ident: string, flag: CompletionFlag): string[] {
  * helpers. Variadic args expand the `<idx>` to `*` and run the action
  * for every remaining word.
  */
-function renderArgSpecs(ident: string, node: CompletionCommand): string[] {
+function renderArgSpecs(ident: string, node: CompletionCommand): Array<string> {
 	return node.args.flatMap((arg, idx) => {
 		// Rendered on its own, after `--`; see renderHelper.
-		if (arg.variadic === "afterDoubleDash") return [];
+		if (arg.variadic === "afterDoubleDash") {
+			return [];
+		}
 		const idxToken = arg.variadic ? "*" : String(idx + 1);
 		return [bashSingleQuote(`${idxToken}:${arg.name}:${valueAction(ident, arg)}`)];
 	});
@@ -164,7 +168,7 @@ function renderArgSpecs(ident: string, node: CompletionCommand): string[] {
  * one another's helper.
  */
 function encodeHelperSegment(name: string): string {
-	return name.replace(/[^A-Za-z0-9]/g, (ch) => `_${ch.charCodeAt(0).toString(16)}`);
+	return name.replaceAll(/[^A-Za-z0-9]/g, (ch) => `_${ch.charCodeAt(0).toString(16)}`);
 }
 
 /**
@@ -172,8 +176,10 @@ function encodeHelperSegment(name: string): string {
  * path. The root is `_<ident>`; nested children append `__<segment>` for
  * each step, with segments encoded by {@link encodeHelperSegment}.
  */
-function helperName(rootIdent: string, path: readonly string[]): string {
-	if (path.length === 0) return `_${rootIdent}`;
+function helperName(rootIdent: string, path: ReadonlyArray<string>): string {
+	if (path.length === 0) {
+		return `_${rootIdent}`;
+	}
 	return `_${rootIdent}__${path.map(encodeHelperSegment).join("__")}`;
 }
 
@@ -195,9 +201,9 @@ function helperName(rootIdent: string, path: readonly string[]): string {
  */
 function renderHelper(
 	rootIdent: string,
-	path: readonly string[],
+	path: ReadonlyArray<string>,
 	node: CompletionCommand,
-	out: string[],
+	out: Array<string>,
 ): void {
 	const fnName = helperName(rootIdent, path);
 	const flagSpecLines = node.flags.flatMap((flag) => flagSpecs(rootIdent, flag));
@@ -207,20 +213,24 @@ function renderHelper(
 	out.push(`${fnName}() {`);
 
 	if (hasChildren) {
-		out.push("\tlocal context state state_descr line");
-		out.push("\ttypeset -A opt_args");
-		out.push("");
-		out.push("\t_arguments -C \\");
+		out.push(
+			"\tlocal context state state_descr line",
+			"\ttypeset -A opt_args",
+			"",
+			"\t_arguments -C \\",
+		);
 		for (const spec of flagSpecLines) {
 			out.push(`\t\t${spec} \\`);
 		}
-		out.push("\t\t'1: :->cmds' \\");
-		out.push("\t\t'*::arg:->args'");
-		out.push("");
-		out.push('\tcase "$state" in');
-		out.push("\t\tcmds)");
-		out.push("\t\t\tlocal -a subcmds");
-		out.push("\t\t\tsubcmds=(");
+		out.push(
+			"\t\t'1: :->cmds' \\",
+			"\t\t'*::arg:->args'",
+			"",
+			'\tcase "$state" in',
+			"\t\tcmds)",
+			"\t\t\tlocal -a subcmds",
+			"\t\t\tsubcmds=(",
+		);
 		for (const sub of node.subCommands) {
 			const desc = zshDescribeField(sub.description ?? "");
 			out.push(`\t\t\t\t${bashSingleQuote(`${zshDescribeField(sub.name)}:${desc}`)}`);
@@ -230,11 +240,13 @@ function renderHelper(
 				}
 			}
 		}
-		out.push("\t\t\t)");
-		out.push("\t\t\t_describe 'subcommand' subcmds");
-		out.push("\t\t\t;;");
-		out.push("\t\targs)");
-		out.push('\t\t\tcase "$line[1]" in');
+		out.push(
+			"\t\t\t)",
+			"\t\t\t_describe 'subcommand' subcmds",
+			"\t\t\t;;",
+			"\t\targs)",
+			'\t\t\tcase "$line[1]" in',
+		);
 		for (const sub of node.subCommands) {
 			const childFn = helperName(rootIdent, [...path, sub.name]);
 			// Each spelling becomes its own quoted case alternative — we
@@ -242,27 +254,23 @@ function renderHelper(
 			// is simpler to keep literal (no glob metacharacter risk).
 			const allSpellings = [sub.name, ...(sub.aliases ?? [])];
 			const alts = allSpellings.map(bashSingleQuote).join("|");
-			out.push(`\t\t\t\t${alts})`);
-			out.push(`\t\t\t\t\t${childFn}`);
-			out.push("\t\t\t\t\t;;");
+			out.push(`\t\t\t\t${alts})`, `\t\t\t\t\t${childFn}`, "\t\t\t\t\t;;");
 		}
-		out.push("\t\t\tesac");
-		out.push("\t\t\t;;");
-		out.push("\tesac");
+		out.push("\t\t\tesac", "\t\t\t;;", "\tesac");
 	} else {
 		// An `"afterDoubleDash"` argument reads only the words after `--`: complete
 		// it against those alone, keeping `--` so `-S` treats them as arguments.
 		const dd = node.args.at(-1);
 		if (dd?.variadic === "afterDoubleDash") {
-			out.push("\tlocal -i dd=${words[(i)--]}");
-			out.push("\tif (( dd < CURRENT )); then");
-			out.push('\t\twords=("$words[1]" -- "${(@)words[dd+1,-1]}")');
-			out.push("\t\t(( CURRENT -= dd - 2 ))");
 			out.push(
+				"\tlocal -i dd=${words[(i)--]}",
+				"\tif (( dd < CURRENT )); then",
+				'\t\twords=("$words[1]" -- "${(@)words[dd+1,-1]}")',
+				"\t\t(( CURRENT -= dd - 2 ))",
 				`\t\t_arguments -S ${bashSingleQuote(`*:${dd.name}:${valueAction(rootIdent, dd)}`)}`,
+				"\t\treturn",
+				"\tfi",
 			);
-			out.push("\t\treturn");
-			out.push("\tfi");
 		}
 		// Leaf — flat _arguments call. `-S`: no options after `--`, and later
 		// words keep filling argument slots, as Core parses them. `-A '-*'`: a
@@ -274,7 +282,7 @@ function renderHelper(
 		} else {
 			const passthrough = dd?.variadic === "passthrough" ? " -A '-*'" : "";
 			out.push(`\t_arguments -S${passthrough} \\`);
-			const allSpecs: string[] = [...flagSpecLines, ...argSpecLines];
+			const allSpecs: Array<string> = [...flagSpecLines, ...argSpecLines];
 			allSpecs.forEach((spec, idx) => {
 				const trailing = idx === allSpecs.length - 1 ? "" : " \\";
 				out.push(`\t\t${spec}${trailing}`);
@@ -282,8 +290,7 @@ function renderHelper(
 		}
 	}
 
-	out.push("}");
-	out.push("");
+	out.push("}", "");
 
 	for (const sub of node.subCommands) {
 		renderHelper(rootIdent, [...path, sub.name], sub, out);
@@ -311,46 +318,48 @@ export function renderZsh(
 	command = "completion",
 ): string {
 	const ident = toShellIdent(binName);
-	const lines: string[] = [];
+	const lines: Array<string> = [];
 
 	// `#compdef` MUST be the first line for zsh's autoload mechanism.
 	// `binName` was validated upstream; only the safe identifier set
 	// reaches here, so a quoted compdef target is unnecessary (and `zsh`
 	// itself rejects unusual `#compdef` arguments).
-	lines.push(`#compdef ${binName}`);
 	lines.push(
+		`#compdef ${binName}`,
 		`# completion script for ${binName} v${version} — regenerate with: ${binName} ${command} zsh`,
+		"",
 	);
-	lines.push("");
 
-	const helpers: string[] = [];
+	const helpers: Array<string> = [];
 	renderHelper(ident, [], spec, helpers);
 	// Offers what `<bin> __complete` prints for the address `$1` and the word being
 	// completed, unquoted as the action will receive it; its errors stay off the terminal.
 	if (hasComplete(spec)) {
-		lines.push(`_${ident}_complete() {`);
-		lines.push("\tlocal -a values");
 		lines.push(
+			`_${ident}_complete() {`,
+			"\tlocal -a values",
 			`\tvalues=(\${(f)"$(${bashSingleQuote(binName)} __complete -- "$1" "\${(Q)PREFIX}" 2>/dev/null)"})`,
+			"\tcompadd -a values",
+			"}",
+			"",
 		);
-		lines.push("\tcompadd -a values");
-		lines.push("}");
-		lines.push("");
 	}
-	lines.push(...helpers);
+	lines.push(
+		...helpers,
 
-	// Bootstrap line. When zsh's autoload machinery sources the file via
-	// `compdef`, it also calls the function — but if the user `source`s the
-	// file by hand (the inline `eval` install), nothing has called the
-	// entry function yet. Guard with `compdef` so the autoload path doesn't
-	// double-invoke. Pattern adapted from yargs.
-	// `binName` is validated, so the bare form is safe; we still single-
-	// quote it for readability and as defence-in-depth.
-	lines.push(`if [ "$funcstack[1]" = "_${ident}" ]; then`);
-	lines.push(`\t_${ident} "$@"`);
-	lines.push("else");
-	lines.push(`\tcompdef _${ident} ${bashSingleQuote(binName)}`);
-	lines.push("fi");
+		// Bootstrap line. When zsh's autoload machinery sources the file via
+		// `compdef`, it also calls the function — but if the user `source`s the
+		// file by hand (the inline `eval` install), nothing has called the
+		// entry function yet. Guard with `compdef` so the autoload path doesn't
+		// double-invoke. Pattern adapted from yargs.
+		// `binName` is validated, so the bare form is safe; we still single-
+		// quote it for readability and as defence-in-depth.
+		`if [ "$funcstack[1]" = "_${ident}" ]; then`,
+		`\t_${ident} "$@"`,
+		"else",
+		`\tcompdef _${ident} ${bashSingleQuote(binName)}`,
+		"fi",
+	);
 
 	return `${lines.join("\n")}\n`;
 }

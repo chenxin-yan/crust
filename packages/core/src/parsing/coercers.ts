@@ -55,7 +55,7 @@ export function coercePath(raw: string, label: string): string {
  */
 export function coerceJson(raw: string, label: string): JsonValue {
 	try {
-		return JSON.parse(raw);
+		return JSON.parse(raw) as JsonValue;
 	} catch {
 		throw new CrustError(
 			"PARSE",

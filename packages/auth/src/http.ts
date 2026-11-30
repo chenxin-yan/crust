@@ -29,8 +29,11 @@ export function linkSignal(
 	// setTimeout, not AbortSignal.timeout(), so fake timers drive it in tests.
 	const timer = setTimeout(() => controller.abort(onTimeout()), ms);
 	const onAbort = () => controller.abort(new AbortError());
-	if (signal?.aborted) onAbort();
-	else signal?.addEventListener("abort", onAbort, { once: true });
+	if (signal?.aborted) {
+		onAbort();
+	} else {
+		signal?.addEventListener("abort", onAbort, { once: true });
+	}
 	return {
 		signal: controller.signal,
 		clear() {
@@ -42,7 +45,9 @@ export function linkSignal(
 
 /** Rejects with {@link AbortError} when `signal` is already aborted. */
 export function throwIfAborted(signal: AbortSignal | undefined): void {
-	if (signal?.aborted) throw new AbortError();
+	if (signal?.aborted) {
+		throw new AbortError();
+	}
 }
 
 /** Status and parsed JSON body (`undefined` when the body is not JSON). */
@@ -85,11 +90,17 @@ export async function requestJson(
 		}
 		return { status: response.status, body };
 	} catch (error) {
-		if (link.signal.aborted) throw link.signal.reason;
-		if (error instanceof AuthError) throw error;
+		if (link.signal.aborted) {
+			throw link.signal.reason;
+		}
+		if (error instanceof AuthError) {
+			throw error;
+		}
 		// Transport and stream failures carry no message, property or cause of their own.
 		const networkError = new NetworkError();
-		if (fetchImpl === globalThis.fetch && isConnectFailure(error)) unsentRequests.add(networkError);
+		if (fetchImpl === globalThis.fetch && isConnectFailure(error)) {
+			unsentRequests.add(networkError);
+		}
 		throw networkError;
 	} finally {
 		link.clear();
@@ -110,7 +121,9 @@ const CONNECT_FAILURES = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED"]);
  * such as a reset after the request was written, a timeout or TLS, may follow a sent request.
  */
 function isConnectFailure(error: unknown): boolean {
-	if (!(error instanceof TypeError)) return false;
+	if (!(error instanceof TypeError)) {
+		return false;
+	}
 	const { code } = error as { code?: unknown };
 	const cause = error.cause as { code?: unknown } | undefined;
 	return CONNECT_FAILURES.has(String(code ?? cause?.code));
@@ -121,13 +134,17 @@ async function readCapped(response: Response): Promise<string> {
 		await response.body?.cancel().catch(() => {});
 		throw new ResponseTooLargeError();
 	}
-	if (!response.body) return "";
-	const reader = response.body.getReader();
-	const chunks: Uint8Array[] = [];
+	if (!response.body) {
+		return "";
+	}
+	const reader = response.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
+	const chunks: Array<Uint8Array> = [];
 	let total = 0;
 	for (;;) {
 		const { done, value } = await reader.read();
-		if (done) break;
+		if (done) {
+			break;
+		}
 		total += value.byteLength;
 		if (total > MAX_RESPONSE_BYTES) {
 			await reader.cancel().catch(() => {});

@@ -39,21 +39,24 @@ export interface TypePerfReport {
 // A cost that grows quadratically with commands can keep instantiations flat (e.g. relating
 // every inferred builder to a structural constraint), so the report also compares how check
 // time scales. Absolute times vary by runner; the 400/200 ratio of one run mostly cancels that.
-const scalingFixtures = ["200", "400"] as const satisfies readonly FixtureName[];
+const scalingFixtures = ["200", "400"] as const satisfies ReadonlyArray<FixtureName>;
 // Single-run ratios moved about ±3% locally (tsc 7.0.2). A quadratic builder regression moved
 // the ratio from 2.3× to 3.1× (+34%) while instantiations stayed within 0.1%.
 const scalingTolerance = 1.2;
 
 export function parseExtendedDiagnostics(output: string): number {
 	const value = output.match(/^Instantiations:\s+(\d+)$/m)?.[1];
-	if (value === undefined)
+	if (value === undefined) {
 		throw new Error("Missing instantiations in TypeScript extended diagnostics");
+	}
 	return Number(value);
 }
 
 export function parseCheckSeconds(output: string): number {
 	const value = output.match(/^Check time:\s+([\d.]+)s$/m)?.[1];
-	if (value === undefined) throw new Error("Missing check time in TypeScript extended diagnostics");
+	if (value === undefined) {
+		throw new Error("Missing check time in TypeScript extended diagnostics");
+	}
 	return Number(value);
 }
 
@@ -124,7 +127,9 @@ export function generateConsumerSource(
 	wideContexts = false,
 	wideExtensions = false,
 ): string {
-	if (!Number.isInteger(size) || size < 1) throw new Error("size must be a positive integer");
+	if (!Number.isInteger(size) || size < 1) {
+		throw new Error("size must be a positive integer");
+	}
 	const contextCount = Math.max(3, Math.ceil(size / 10));
 	const flag = (name: string, fields: string) => `{ "${name}": { ${fields} } }`;
 	const lines = [
@@ -210,8 +215,6 @@ export function generateConsumerSource(
 		'const extension = defineExtension("type-perf-extension")',
 		`\t.flags(${flag("extension-trace", 'type: "boolean"')})`,
 		`\t.add(${extensionCommand});`,
-	);
-	lines.push(
 		"",
 		'export const app = new Crust("type-perf-consumer", { description: "Synthetic type-performance fixture" })',
 		`\t.flags(${flag("root-verbose", 'type: "boolean", short: "v", aliases: ["verbose"]')})`,
@@ -223,8 +226,13 @@ export function generateConsumerSource(
 		lines.push(`\t.provide(${wideInstances})`, "\t.add(wideCommand)");
 	}
 	const commands = Array.from({ length: size }, (_, index) => `command${index}`);
-	if (wideAdd) lines.push(`\t.add(${commands.join(", ")})`);
-	else for (const command of commands) lines.push(`\t.add(${command})`);
+	if (wideAdd) {
+		lines.push(`\t.add(${commands.join(", ")})`);
+	} else {
+		for (const command of commands) {
+			lines.push(`\t.add(${command})`);
+		}
+	}
 	lines.push("\t.action(() => {});", "");
 	for (let call = 0; call < 5; call++) {
 		const index = Math.floor((call * size) / 5);
@@ -280,7 +288,7 @@ export function generateConsumerFixture(
 	);
 }
 
-function run(command: string[], cwd: string): string {
+function run(command: Array<string>, cwd: string): string {
 	const result = Bun.spawnSync(command, {
 		cwd,
 		stdout: "pipe",
@@ -334,7 +342,9 @@ function measure(outputPath: string, rootDir = ".", allowCompileErrors = false):
 			} catch (error) {
 				// A failing PR merge invalidates the comparison; an older base may predate a fixed limit.
 				const code = allowCompileErrors ? String(error).match(/error (TS\d+):/)?.[1] : undefined;
-				if (code === undefined) throw error;
+				if (code === undefined) {
+					throw error;
+				}
 				instantiations[name] = { error: code };
 				continue;
 			}
@@ -364,7 +374,9 @@ if (import.meta.main) {
 			const reports = args.map((path) => parseTypePerfReport(readFileSync(path, "utf8")));
 			const base = reports[0];
 			const head = reports[1];
-			if (!base || !head) throw new Error("compare requires base and head reports");
+			if (!base || !head) {
+				throw new Error("compare requires base and head reports");
+			}
 			console.log(formatComparison(base, head));
 		} else {
 			throw new Error(

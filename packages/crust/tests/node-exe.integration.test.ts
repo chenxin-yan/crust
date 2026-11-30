@@ -28,7 +28,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/
 import { buildCommand } from "../src/commands/build.ts";
 import type { DistributionManifest } from "../src/distribute.ts";
 import { nodeExeTarget } from "../src/node-exe.ts";
-import { hostTarget, NODE_TARGETS, type TargetInfo } from "../src/targets.ts";
+import { hostTarget, NODE_TARGETS } from "../src/targets.ts";
+import type { TargetInfo } from "../src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
 import { seaNodeBinDir, withPathPrefix } from "./helpers.ts";
 
@@ -76,7 +77,7 @@ function readJson<T>(path: string): T {
 }
 
 /** `crust build` in the project with the selected Node first on PATH. */
-async function crustBuild(argv: string[]) {
+async function crustBuild(argv: Array<string>) {
 	const originalCwd = process.cwd;
 	process.cwd = () => project;
 	try {
@@ -97,7 +98,7 @@ async function pack(dir: string): Promise<string> {
 }
 
 /** Runs a file with nothing, not even Node, on PATH. */
-function runWithoutNode(path: string, args: string[], env: NodeJS.ProcessEnv = {}) {
+function runWithoutNode(path: string, args: Array<string>, env: NodeJS.ProcessEnv = {}) {
 	return runBoundedProcess(path, args, {
 		cwd: elsewhere,
 		env: {
@@ -110,8 +111,12 @@ function runWithoutNode(path: string, args: string[], env: NodeJS.ProcessEnv = {
 }
 
 beforeAll(async () => {
-	if (seaNodeDir === null || host === null || npm === null) return;
-	for (const dir of [packDir, consumer, elsewhere, emptyBin]) mkdirSync(dir, { recursive: true });
+	if (seaNodeDir === null || host === null || npm === null) {
+		return;
+	}
+	for (const dir of [packDir, consumer, elsewhere, emptyBin]) {
+		mkdirSync(dir, { recursive: true });
+	}
 	nodeVersion = (
 		await runBoundedProcess(join(seaNodeDir, `node${exe}`), ["--version"], { timeout: 10_000 })
 	).stdout
@@ -304,14 +309,19 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 			} finally {
 				process.cwd = originalCwd;
 				for (const [key, value] of Object.entries(saved)) {
-					if (value === undefined) delete process.env[key];
-					else process.env[key] = value;
+					if (value === undefined) {
+						delete process.env[key];
+					} else {
+						process.env[key] = value;
+					}
 				}
 			}
 			expect(result.exitCode).toBe(1);
 			expect(result.stderr).toContain(`Could not provision the Node ${nodeVersion} binary`);
 			expect(result.stderr).toContain(`${host}: Failed to extract Node.js archive with \`tar\``);
-			if (process.platform === "linux") expect(result.stderr).toContain("xz");
+			if (process.platform === "linux") {
+				expect(result.stderr).toContain("xz");
+			}
 			expect(readFileSync(join(stageDir, "kept.txt"), "utf8")).toBe("kept\n");
 			expect(readFileSync(join(stageDir, "manifest.json"), "utf8")).toBe(manifest);
 			rmSync(join(stageDir, "kept.txt"));

@@ -1,9 +1,5 @@
-import {
-	type ExtensionContext,
-	type ExtensionFactory,
-	CrustError,
-	defineExtension,
-} from "@crustjs/core";
+import { CrustError, defineExtension } from "@crustjs/core";
+import type { ExtensionContext, ExtensionFactory } from "@crustjs/core";
 
 // A constant, not `noColor.id`: code that only renders must not keep the Extension's definition in a bundle.
 const NO_COLOR = "crust:no-color";
@@ -51,12 +47,20 @@ function applyColorFlag(flagValue: boolean): () => void {
 	}
 	return () => {
 		activeRuns--;
-		if (activeRuns > 0) return;
+		if (activeRuns > 0) {
+			return;
+		}
 		activeFlag = undefined;
-		if (baseForceColor === undefined) delete process.env.FORCE_COLOR;
-		else process.env.FORCE_COLOR = baseForceColor;
-		if (baseNoColor === undefined) delete process.env.NO_COLOR;
-		else process.env.NO_COLOR = baseNoColor;
+		if (baseForceColor === undefined) {
+			delete process.env.FORCE_COLOR;
+		} else {
+			process.env.FORCE_COLOR = baseForceColor;
+		}
+		if (baseNoColor === undefined) {
+			delete process.env.NO_COLOR;
+		} else {
+			process.env.NO_COLOR = baseNoColor;
+		}
 	};
 }
 
@@ -68,13 +72,17 @@ export async function withTypedColorFlag<T>(
 	context: ExtensionContext,
 	render: () => Promise<T>,
 ): Promise<T> {
-	if (context.command.flags.color?.extension !== NO_COLOR) return render();
+	if (context.command.flags.color?.extension !== NO_COLOR) {
+		return render();
+	}
 	const end = context.argv.indexOf("--");
 	// shortcut: a `--color` or `--no-color` meant for a passthrough argument counts too, since the hook cannot see where passthrough starts; upgrade if Core reports that boundary.
 	const words = end === -1 ? context.argv : context.argv.slice(0, end);
 	const on = words.lastIndexOf("--color");
 	const off = words.lastIndexOf("--no-color");
-	if (on === off) return render();
+	if (on === off) {
+		return render();
+	}
 	const restore = applyColorFlag(on > off);
 	try {
 		return await render();
@@ -110,6 +118,8 @@ export const noColor: ExtensionFactory<[], {}, [], typeof colorFlags> =
 			// A setup, so the variables apply before any handler renders (`--help --no-color`).
 			.setup((context) => {
 				const flagValue = context.flags.color;
-				if (flagValue === true || flagValue === false) context.defer(applyColorFlag(flagValue));
+				if (flagValue === true || flagValue === false) {
+					context.defer(applyColorFlag(flagValue));
+				}
 			}),
 	);

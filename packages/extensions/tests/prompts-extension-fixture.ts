@@ -1,7 +1,8 @@
 // Commands in their own file. They import only core, never `@crustjs/prompts/extension`:
 // the `prompt` key is known in every file of a project that imports the entry once. The exports
 // are annotated for `isolatedDeclarations`; the definitions stay typed inside.
-import { type CommandDefinition, defineCommand } from "@crustjs/core";
+import { defineCommand } from "@crustjs/core";
+import type { CommandDefinition } from "@crustjs/core";
 
 export const deploy: CommandDefinition<any, any, any, any> = defineCommand("deploy", (c) =>
 	c

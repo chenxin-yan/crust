@@ -36,7 +36,9 @@ async function screenAfter(columns: number, message: string): Promise<string> {
 
 	const terminal = new Terminal({ cols: columns, rows: 20, allowProposedApi: true });
 	try {
-		await new Promise<void>((resolve) => terminal.write(output, resolve));
+		await new Promise<void>((resolve) => {
+			terminal.write(output, resolve);
+		});
 		// Join rows the terminal wrapped, so each entry is one logical line.
 		let screen = "";
 		for (let index = 0; index < terminal.buffer.active.length; index++) {

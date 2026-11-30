@@ -1,16 +1,16 @@
-import {
-	type CommandDefinition,
-	type CommandShape,
-	type ContextFactory,
-	type ContextMap,
-	CrustError,
-	type FlagsDef,
-	type InputStream,
-	defineCommand,
+import { CrustError, defineCommand } from "@crustjs/core";
+import type {
+	CommandDefinition,
+	CommandShape,
+	ContextFactory,
+	ContextMap,
+	FlagsDef,
+	InputStream,
 } from "@crustjs/core";
 import type { JsonValue } from "@crustjs/utils/json";
 
-import { type ApiClient, baseOriginUrl, fetchNextPage, resolveUrl } from "./client.ts";
+import { baseOriginUrl, fetchNextPage, resolveUrl } from "./client.ts";
+import type { ApiClient } from "./client.ts";
 import type { DefineApiOptions } from "./define-api.ts";
 import type { PreviewCommandDefinition, PreviewShape } from "./preview.ts";
 import { ApiResponseError } from "./request.ts";
@@ -81,7 +81,7 @@ type ListedOperation = {
 function listOperations(
 	spec: OpenApiSpec,
 	unavailable: ReadonlyMap<string, string>,
-): ListedOperation[] {
+): Array<ListedOperation> {
 	return rawOperations(spec).map(({ method, path, operation }) => {
 		const { operationId, summary } = operation as { operationId?: unknown; summary?: unknown };
 		const code = unavailable.get(`${method.toUpperCase()} ${path}`);
@@ -104,26 +104,40 @@ function listOperations(
 function resolveRefs(value: unknown, spec: OpenApiSpec): unknown {
 	const targets = new Map<string, unknown>();
 	const target = (ref: string): unknown => {
-		if (!targets.has(ref)) targets.set(ref, refTarget(spec, ref));
+		if (!targets.has(ref)) {
+			targets.set(ref, refTarget(spec, ref));
+		}
 		return targets.get(ref);
 	};
 	// Uses of each resolvable `$ref`, counting every target's own `$ref`s once.
 	const uses = new Map<string, number>();
 	const count = (node: unknown): void => {
-		if (typeof node !== "object" || node === null) return;
-		for (const item of Object.values(node)) count(item);
+		if (typeof node !== "object" || node === null) {
+			return;
+		}
+		for (const item of Object.values(node)) {
+			count(item);
+		}
 		const { $ref } = node as { $ref?: unknown };
-		if (!isLocalRef($ref) || target($ref) === undefined) return;
+		if (!isLocalRef($ref) || target($ref) === undefined) {
+			return;
+		}
 		const seen = uses.get($ref) ?? 0;
 		uses.set($ref, seen + 1);
-		if (seen === 0) count(target($ref));
+		if (seen === 0) {
+			count(target($ref));
+		}
 	};
 	count(value);
 
 	const refs: Record<string, unknown> = {};
 	const write = (node: unknown): unknown => {
-		if (Array.isArray(node)) return node.map(write);
-		if (typeof node !== "object" || node === null) return node;
+		if (Array.isArray(node)) {
+			return node.map(write);
+		}
+		if (typeof node !== "object" || node === null) {
+			return node;
+		}
 		const { $ref, ...siblings } = node as { $ref?: unknown };
 		const used = isLocalRef($ref) ? (uses.get($ref) ?? 0) : 0;
 		if (used === 1) {
@@ -194,8 +208,12 @@ function parseField(field: string): [string, unknown] {
 	}
 	const value = field.slice(at + 1);
 	const literals: Record<string, unknown> = { true: true, false: false, null: null };
-	if (Object.hasOwn(literals, value)) return [field.slice(0, at), literals[value]];
-	if (!JSON_NUMBER.test(value)) return [field.slice(0, at), value];
+	if (Object.hasOwn(literals, value)) {
+		return [field.slice(0, at), literals[value]];
+	}
+	if (!JSON_NUMBER.test(value)) {
+		return [field.slice(0, at), value];
+	}
 	const number = Number(value);
 	// JSON.stringify would send Infinity as null.
 	if (!Number.isFinite(number)) {
@@ -260,21 +278,25 @@ function parseHeader(header: string): [string, string] {
 
 /** Inline text, `@path` (relative to the working directory, `~` expanded), or `-` (all of stdin). */
 async function readBody(value: string, signal: AbortSignal, stdin: InputStream): Promise<string> {
-	if (value !== "-" && !value.startsWith("@")) return value;
+	if (value !== "-" && !value.startsWith("@")) {
+		return value;
+	}
 	try {
 		return value === "-"
 			? await stdin.text()
 			: process
 					.getBuiltinModule("node:fs")
 					.readFileSync((await import("@crustjs/utils/path")).expandHome(value.slice(1)), "utf8");
-	} catch (cause) {
+	} catch (error) {
 		// Cancellation stays an abort, not a PARSE failure.
-		if (signal.aborted && cause === signal.reason) throw cause;
+		if (signal.aborted && error === signal.reason) {
+			throw error;
+		}
 		const name = value === "-" ? "stdin" : `"${value.slice(1)}"`;
-		const reason = cause instanceof Error ? ` (${cause.message})` : "";
+		const reason = error instanceof Error ? ` (${error.message})` : "";
 		throw new CrustError("PARSE", `--body: cannot read ${name}${reason}`, {
 			flag: "body",
-		}).withCause(cause);
+		}).withCause(error);
 	}
 }
 
@@ -321,8 +343,8 @@ export async function passThroughRequest(
 	requestPath: string,
 	flags: {
 		readonly method?: string | undefined;
-		readonly header?: readonly string[] | undefined;
-		readonly field?: readonly string[] | undefined;
+		readonly header?: ReadonlyArray<string> | undefined;
+		readonly field?: ReadonlyArray<string> | undefined;
 		readonly body?: string | undefined;
 	},
 	signal: AbortSignal,
@@ -331,9 +353,9 @@ export async function passThroughRequest(
 	let url: URL;
 	try {
 		url = baseOriginUrl(baseUrl, requestPath);
-	} catch (cause) {
-		const message = cause instanceof Error ? cause.message : String(cause);
-		throw new CrustError("PARSE", message, { argument: "path" }).withCause(cause);
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		throw new CrustError("PARSE", message, { argument: "path" }).withCause(error);
 	}
 
 	const fields = (flags.field ?? []).map(parseField);
@@ -480,7 +502,9 @@ export function createApiCommand(
 					}
 					if (flags.list) {
 						const listed = listOperations(await loadSpec(), unavailable());
-						if (json) return listed;
+						if (json) {
+							return listed;
+						}
 						for (const { unavailable: code, ...entry } of listed) {
 							const mark = code === undefined ? [] : [`[unavailable: ${code}]`];
 							stdout([...Object.values(entry), ...mark].join(" "));
@@ -489,7 +513,9 @@ export function createApiCommand(
 					}
 					if (flags.spec !== undefined) {
 						const found = specFor(await loadSpec(), flags.spec) as JsonValue;
-						if (json) return found;
+						if (json) {
+							return found;
+						}
 						stdout(JSON.stringify(found));
 						return undefined;
 					}
@@ -530,7 +556,9 @@ export function createApiCommand(
 							}
 							const next: ApiRequest | undefined =
 								page && paginate ? await paginate(page) : undefined;
-							if (next === undefined) return;
+							if (next === undefined) {
+								return;
+							}
 							request = nextPage(baseUrl, request, next, pageNumber);
 							shown = next.path;
 							response = await fetchNextPage(api, request.path, request.init);
@@ -543,8 +571,9 @@ export function createApiCommand(
 						// gets every body's exact bytes, like gh api and curl. A page is one NDJSON line, JSON
 						// cannot hold bytes, and raw bytes can garble a terminal.
 						let refusal: string | undefined;
-						if (flags.paginate) refusal = "--paginate prints only text and JSON bodies";
-						else if (json) {
+						if (flags.paginate) {
+							refusal = "--paginate prints only text and JSON bodies";
+						} else if (json) {
 							refusal =
 								"--json prints only text and JSON bodies, so run without it to write the bytes to stdout";
 						} else if (stdout.isTTY) {
@@ -566,10 +595,15 @@ export function createApiCommand(
 								continue;
 							}
 							if (!json) {
-								if (flags.paginate) stdout(compactJson(text));
-								else if (text !== "") stdout(text.replace(/\r?\n$/, ""));
+								if (flags.paginate) {
+									stdout(compactJson(text));
+								} else if (text !== "") {
+									stdout(text.replace(/\r?\n$/, ""));
+								}
 							} else if (!response.ok) {
-								if (text !== "") stderr(text.replace(/\r?\n$/, ""));
+								if (text !== "") {
+									stderr(text.replace(/\r?\n$/, ""));
+								}
 							} else if (flags.paginate || text !== "") {
 								yield bodyValue(text);
 							}
@@ -577,9 +611,13 @@ export function createApiCommand(
 						return undefined;
 					}
 					// Under --json, every page body is in the result, as one array.
-					if (flags.paginate && json) return await Array.fromAsync(bodies());
+					if (flags.paginate && json) {
+						return await Array.fromAsync(bodies());
+					}
 					let result: JsonValue | undefined;
-					for await (const value of bodies()) result = value;
+					for await (const value of bodies()) {
+						result = value;
+					}
 					return result;
 				}),
 	);
@@ -609,7 +647,9 @@ function bodyText(bytes: Uint8Array): string | undefined {
 function bodyValue(text: string): JsonValue {
 	try {
 		// json() rejects -0, which JSON text such as `-0.0` parses to.
-		return JSON.parse(text, (_key, value: unknown) => (Object.is(value, -0) ? 0 : value));
+		return JSON.parse(text, (_key, value: unknown) =>
+			Object.is(value, -0) ? 0 : value,
+		) as JsonValue;
 	} catch {
 		return text;
 	}
@@ -623,5 +663,5 @@ function compactJson(text: string): string {
 		return JSON.stringify(text);
 	}
 	// Drops whitespace outside strings instead of re-serializing, which would round numbers to doubles.
-	return text.replace(/"(?:[^"\\]|\\.)*"|\s+/g, (token) => (token[0] === '"' ? token : ""));
+	return text.replaceAll(/"(?:[^"\\]|\\.)*"|\s+/g, (token) => (token[0] === '"' ? token : ""));
 }

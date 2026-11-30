@@ -4,7 +4,8 @@
  */
 import { once } from "node:events";
 import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { type AddressInfo, createServer } from "node:net";
+import { createServer } from "node:net";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
 import { CrustStoreError } from "@crustjs/store";
@@ -23,7 +24,6 @@ import {
 	metadataFor,
 	noKeyring,
 	rawRequest,
-	type RawResponse,
 	restoreTerminal,
 	settle,
 	tempApp,
@@ -31,6 +31,7 @@ import {
 	uniqueIssuer,
 	wellKnown,
 } from "../tests/helpers.ts";
+import type { RawResponse } from "../tests/helpers.ts";
 import { createAuth } from "./client.ts";
 import { defineServers } from "./config.ts";
 import { credentialStore, credentialStoreInternals } from "./credentials.ts";
@@ -62,17 +63,19 @@ vi.mock("./browser.ts", () => ({ openBrowser }));
  * Every file `node:fs/promises` opens for reading from now until the spies are restored, so a
  * test can count the credentials file's reads. The store opens its file with numeric flags.
  */
-function recordFileReads(): string[] {
+function recordFileReads(): Array<string> {
 	const fs = process.getBuiltinModule("node:fs/promises");
 	const { open } = fs;
 	const { O_RDWR, O_WRONLY } = fs.constants;
-	const reads: string[] = [];
+	const reads: Array<string> = [];
 	vi.spyOn(fs, "open").mockImplementation((path, flags, ...rest) => {
 		const reading =
 			typeof flags === "number"
 				? (flags & (O_WRONLY | O_RDWR)) === 0
 				: flags === undefined || !/[wa+]/u.test(flags);
-		if (reading) reads.push(String(path));
+		if (reading) {
+			reads.push(String(path));
+		}
 		return open(path, flags, ...rest);
 	});
 	return reads;
@@ -94,9 +97,9 @@ const TOKEN = {
 	scope: "read",
 };
 const API = "https://api.example.com";
-const roots: string[] = [];
+const roots: Array<string> = [];
 
-const writes: string[] = [];
+const writes: Array<string> = [];
 
 /** `status().storage` without a keyring and without a stored login. */
 const noLogins = { kind: "file", plaintextRecords: 0 } as const;
@@ -109,9 +112,9 @@ beforeEach(() => {
 	writes.length = 0;
 	for (const stream of [process.stdout, process.stderr]) {
 		const write = stream.write.bind(stream);
-		vi.spyOn(stream, "write").mockImplementation((chunk: unknown, ...rest: unknown[]) => {
+		vi.spyOn(stream, "write").mockImplementation((chunk: unknown, ...rest: Array<unknown>) => {
 			writes.push(String(chunk));
-			return (write as (...args: unknown[]) => boolean)(chunk, ...rest);
+			return (write as (...args: Array<unknown>) => boolean)(chunk, ...rest);
 		});
 	}
 });
@@ -120,7 +123,9 @@ afterEach(() => {
 	restoreTerminal();
 	vi.restoreAllMocks();
 	vi.useRealTimers();
-	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+	for (const root of roots.splice(0)) {
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 type Route = Parameters<typeof fakeFetch>[0][string];
@@ -134,8 +139,8 @@ function setup(
 	options: {
 		name?: string;
 		scope?: string;
-		ports?: number[];
-		resource?: string | string[];
+		ports?: Array<number>;
+		resource?: string | Array<string>;
 		env?: string;
 		metadata?: Record<string, unknown>;
 		strict?: boolean;
@@ -235,7 +240,7 @@ describe("createAuth", () => {
 		expect(await reason({ app: "" })).toBe("invalid-option");
 		expect(await reason({ app: "  " })).toBe("invalid-option");
 		expect(await reason({ app: "a/b" })).toBe("invalid-option");
-		expect(await reason({ app: "a\\b" })).toBe("invalid-option");
+		expect(await reason({ app: String.raw`a\b` })).toBe("invalid-option");
 		expect(await reason({ name: "" })).toBe("invalid-option");
 		expect(await reason({ issuer: "http://as.example" })).toBe("invalid-url");
 		expect(await reason({ clientId: "" })).toBe("invalid-option");
@@ -269,8 +274,8 @@ it.skipIf(process.platform === "win32")(
 		let error: unknown;
 		try {
 			createAuth({ app: "acme", issuer: "https://as.example", clientId: "cli", apiOrigins: [API] });
-		} catch (caught) {
-			error = caught;
+		} catch (error_) {
+			error = error_;
 		}
 		expect(error).toBeInstanceOf(CrustStoreError);
 		expect((error as CrustStoreError).is("PATH")).toBe(true);
@@ -317,7 +322,7 @@ describe("login() in a browser", () => {
 	it("open() reports whether a browser was launched", async () => {
 		const { auth } = setup();
 		const play = browser();
-		const opened: boolean[] = [];
+		const opened: Array<boolean> = [];
 		openBrowser.mockResolvedValueOnce(false);
 		await auth.login({
 			onUrl: async (prompt) => {
@@ -395,7 +400,9 @@ describe("login() in a browser", () => {
 		expect(await rejection(login)).toBeInstanceOf(AbortError);
 		expect(await isClosed(redirectUri)).toBe(true);
 		fail(new Error("the prompt failed late"));
-		await new Promise((resolve) => setImmediate(resolve));
+		await new Promise((resolve) => {
+			setImmediate(resolve);
+		});
 		process.off("unhandledRejection", unhandled);
 		expect(unhandled).not.toHaveBeenCalled();
 	});
@@ -422,7 +429,9 @@ describe("login() in a browser", () => {
 			});
 			expect(await rejection(login)).toBeInstanceOf(AbortError);
 			fail(new Error("the prompt failed late"));
-			await new Promise((resolve) => setImmediate(resolve));
+			await new Promise((resolve) => {
+				setImmediate(resolve);
+			});
 			process.off("unhandledRejection", unhandled);
 			expect(unhandled).not.toHaveBeenCalled();
 		},
@@ -488,7 +497,7 @@ describe("login() in a browser", () => {
 describe("login() with a device code", () => {
 	it("shows the code through onCode, never the device code, and writes nothing", async () => {
 		const { auth } = setup(undefined, { name: "Acme" });
-		const prompts: DeviceLoginPrompt[] = [];
+		const prompts: Array<DeviceLoginPrompt> = [];
 		await settle(
 			auth.login({
 				flow: "device",
@@ -566,7 +575,13 @@ describe("login() with a device code", () => {
 		const { auth, requests, issuer } = setup();
 		const thrown = new Error("onCode failed");
 		const error = await settle(
-			auth.login({ flow: "device", onUrl: noUrl, onCode: async () => Promise.reject(thrown) }),
+			auth.login({
+				flow: "device",
+				onUrl: noUrl,
+				onCode: async () => {
+					throw thrown;
+				},
+			}),
 		);
 		expect(error).toBe(thrown);
 		expect(requests.some((request) => request.url === `${issuer}/token`)).toBe(false);
@@ -593,7 +608,7 @@ describe("login() with a device code", () => {
 			flow: "device",
 			signal: polling.signal,
 			onUrl: noUrl,
-			onCode: fakeTimersFrom(() => void setTimeout(() => polling.abort(), 1_000)),
+			onCode: fakeTimersFrom(() => void setTimeout(() => polling.abort(), 1000)),
 		});
 		expect(await settle(waiting)).toBeInstanceOf(AbortError);
 		expect(second.requests.some((request) => request.body.get("grant_type"))).toBe(false);
@@ -742,8 +757,11 @@ describe("the stored login", () => {
 		async (state) => {
 			const keyring = fakeKeyring();
 			const { auth, dir } = await signedIn(undefined, { env: "ACME_TOKEN" });
-			if (state === "corrupt") writeFileSync(join(dir, "credentials.json"), "{ not json");
-			else if (process.platform !== "win32") chmodSync(dir, 0o777);
+			if (state === "corrupt") {
+				writeFileSync(join(dir, "credentials.json"), "{ not json");
+			} else if (process.platform !== "win32") {
+				chmodSync(dir, 0o777);
+			}
 			vi.stubEnv("ACME_TOKEN", "ENV_TOKEN");
 			const reads = keyring.calls.length;
 			expect(await auth.status()).toEqual({ source: "env" });
@@ -819,7 +837,9 @@ describe("the stored login", () => {
 			symlinkSync(target, file, "file");
 		} catch (error) {
 			// Windows without the symlink privilege: nothing to refuse.
-			if ((error as NodeJS.ErrnoException).code === "EPERM") return;
+			if ((error as NodeJS.ErrnoException).code === "EPERM") {
+				return;
+			}
 			throw error;
 		}
 		expect(await rejection(auth.status())).toBeInstanceOf(UnsafeStorageError);
@@ -907,7 +927,7 @@ describe("the stored login", () => {
 describe("storage", () => {
 	it("encrypts the login under a key in the OS keyring by default; status() reads the key, never writes it", async () => {
 		const keyring = fakeKeyring("napi-keyring");
-		const warnings: AuthWarning[] = [];
+		const warnings: Array<AuthWarning> = [];
 		const onWarning = (warning: AuthWarning) => warnings.push(warning);
 		const { auth, app, dir } = setup();
 		expect(await auth.status()).toEqual({
@@ -932,8 +952,8 @@ describe("storage", () => {
 
 	it("without a keyring, stores the login in plaintext and tells each login's onWarning, printing nothing", async () => {
 		const { auth } = setup();
-		const first: AuthWarning[] = [];
-		const second: AuthWarning[] = [];
+		const first: Array<AuthWarning> = [];
+		const second: Array<AuthWarning> = [];
 		await auth.login({ onUrl: browser().onUrl, onCode: noCode, onWarning: (w) => first.push(w) });
 		await auth.login({ onUrl: browser().onUrl, onCode: noCode, onWarning: (w) => second.push(w) });
 		await auth.login({ onUrl: browser().onUrl, onCode: noCode });
@@ -951,7 +971,7 @@ describe("storage", () => {
 				return json({ ...TOKEN, access_token: `AT${issued}`, expires_in: issued === 1 ? 1 : 3600 });
 			},
 		}));
-		const warnings: AuthWarning[] = [];
+		const warnings: Array<AuthWarning> = [];
 		const token = await auth.token({ onWarning: (warning) => warnings.push(warning) });
 		expect(token.value).toBe("AT2");
 		expect(warnings).toEqual([{ code: "plaintext-storage" }]);
@@ -980,8 +1000,8 @@ describe("storage", () => {
 		});
 		const lock = await holdLock((fn) => credentialStoreInternals(store).lockIdentity(key, fn));
 		const flight = () => [...refreshFlights.values()][0];
-		const joined: AuthWarning[] = [];
-		const left: AuthWarning[] = [];
+		const joined: Array<AuthWarning> = [];
+		const left: Array<AuthWarning> = [];
 		const leaving = new AbortController();
 		// The first call starts the refresh without a callback; the others join it.
 		const starter = auth.token();
@@ -1004,16 +1024,20 @@ describe("storage", () => {
 	it("without a keyring, a call that joins a shared refresh while its token request runs is told too", async () => {
 		let issued = 0;
 		let answer!: () => void;
-		const answered = new Promise<void>((resolve) => (answer = resolve));
+		const answered = new Promise<void>((resolve) => {
+			answer = resolve;
+		});
 		const { auth, tokenRequests } = await signedIn((issuer) => ({
 			[`${issuer}/token`]: async () => {
 				issued += 1;
-				if (issued > 1) await answered;
+				if (issued > 1) {
+					await answered;
+				}
 				return json({ ...TOKEN, access_token: `AT${issued}`, expires_in: issued === 1 ? 1 : 3600 });
 			},
 		}));
 		const flight = () => [...refreshFlights.values()][0];
-		const warnings: AuthWarning[] = [];
+		const warnings: Array<AuthWarning> = [];
 		// The first call starts the refresh without a callback; the second joins once its request is sent.
 		const starter = auth.token();
 		await vi.waitFor(() => expect(tokenRequests()).toHaveLength(2));
@@ -1045,7 +1069,7 @@ describe("storage", () => {
 		const lock = await holdLock((fn) => credentialStoreInternals(store).lockIdentity(key, fn));
 		const flight = () => [...refreshFlights.values()][0];
 		const broken = new Error("broken output");
-		const warnings: AuthWarning[] = [];
+		const warnings: Array<AuthWarning> = [];
 		const thrower = auth.token({
 			onWarning: () => {
 				throw broken;
@@ -1064,7 +1088,7 @@ describe("storage", () => {
 	it("without a keyring, a login that is stale stores nothing and reports no plaintext write", async () => {
 		const { auth } = setup();
 		const play = browser();
-		const warnings: AuthWarning[] = [];
+		const warnings: Array<AuthWarning> = [];
 		const error = await rejection(
 			auth.login({
 				onUrl: async (prompt) => {
@@ -1097,7 +1121,7 @@ describe("storage", () => {
  * The credentials file after a login, a refresh and a logout by a client without profiles, over
  * `existing` file text. Random ids are numbered by first appearance; the rest is byte for byte.
  */
-async function goldenFiles(existing?: string): Promise<string[]> {
+async function goldenFiles(existing?: string): Promise<Array<string>> {
 	const temp = tempApp();
 	roots.push(temp.root);
 	vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 0, 1) });
@@ -1118,7 +1142,7 @@ async function goldenFiles(existing?: string): Promise<string[]> {
 	}
 	const ids = new Map<string, string>();
 	const file = () =>
-		readFileSync(join(temp.dir, "credentials.json"), "utf8").replace(
+		readFileSync(join(temp.dir, "credentials.json"), "utf8").replaceAll(
 			/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
 			(id) => ids.get(id) ?? (ids.set(id, `id-${ids.size + 1}`), `id-${ids.size}`),
 		);
@@ -1341,7 +1365,9 @@ function profiled(options: { env?: string; profilesEnv?: string } = {}) {
 		profiles: { env: options.profilesEnv },
 	});
 	// The developer's own ACME_PROFILE must not pick a profile.
-	if (options.profilesEnv !== undefined) vi.stubEnv(options.profilesEnv, "");
+	if (options.profilesEnv !== undefined) {
+		vi.stubEnv(options.profilesEnv, "");
+	}
 	const signIn = (client: Pick<typeof auth, "login">) =>
 		client.login({ onUrl: browser().onUrl, onCode: noCode });
 	const document = () => JSON.parse(readFileSync(join(world.dir, "credentials.json"), "utf8"));
@@ -1751,7 +1777,7 @@ describe("profiles", () => {
 
 	it("login({ profile }) stores the login as the profile a function names from the new tokens, or as a given name", async () => {
 		const { auth } = profiled();
-		const seen: string[] = [];
+		const seen: Array<string> = [];
 		await auth.login({
 			onUrl: browser().onUrl,
 			onCode: noCode,
@@ -1832,8 +1858,8 @@ describe("profiles", () => {
 			let error: unknown;
 			try {
 				auth.profile(name);
-			} catch (caught) {
-				error = caught;
+			} catch (error_) {
+				error = error_;
 			}
 			expect(error).toMatchObject({ code: "oauth-config", reason: "invalid-option" });
 			expect(await configReason(auth.profiles.use(name))).toBe("invalid-option");
@@ -1842,7 +1868,9 @@ describe("profiles", () => {
 			expect(fromEnv).toMatchObject({ reason: "invalid-option" });
 			expect((fromEnv as Error).message).toContain("ACME_PROFILE");
 			for (const message of [(error as Error).message, (fromEnv as Error).message]) {
-				if (name.length > 1) expect(message).not.toContain(name);
+				if (name.length > 1) {
+					expect(message).not.toContain(name);
+				}
 			}
 		}
 		vi.stubEnv("ACME_PROFILE", "");

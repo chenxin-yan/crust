@@ -12,7 +12,7 @@ new Crust("cli")
 		schema: { type: "string", schema },
 	})
 	.action(({ args, flags }) => {
-		const values: string[] = [
+		const values: Array<string> = [
 			args.__proto__,
 			flags.constructor,
 			flags.toString,

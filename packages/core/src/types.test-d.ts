@@ -52,7 +52,7 @@ type _publicArgs = Expect<
 			{
 				env: "staging" | "production";
 				mode: "a" | "b" | undefined;
-				tags: ("x" | "y")[] | undefined;
+				tags: Array<"x" | "y"> | undefined;
 			}
 		>
 	>;
@@ -60,7 +60,7 @@ type _publicArgs = Expect<
 
 {
 	// keeps plain string for choices widened to readonly string[]
-	type Flags = { env: { type: "string"; choices: readonly string[] } };
+	type Flags = { env: { type: "string"; choices: ReadonlyArray<string> } };
 	type Result = InferFlags<Flags>;
 	type _check = Expect<Equal<Result, { env: string | undefined }>>;
 }
@@ -75,7 +75,7 @@ type _publicArgs = Expect<
 	// maps multiple "string" flag to string[] | undefined
 	type Flags = { file: { type: "string"; multiple: true } };
 	type Result = InferFlags<Flags>;
-	type _check = Expect<Equal<Result, { file: string[] | undefined }>>;
+	type _check = Expect<Equal<Result, { file: Array<string> | undefined }>>;
 }
 
 // InferFlags — parse field inference
@@ -115,7 +115,7 @@ type _publicArgs = Expect<
 		};
 	};
 	type Result = InferFlags<Flags>;
-	type _check = Expect<Equal<Result, { x: number[] }>>;
+	type _check = Expect<Equal<Result, { x: Array<number> }>>;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -125,25 +125,26 @@ type _publicArgs = Expect<
 {
 	// Freeze the pre-accumulator algorithm as an equivalence oracle at the public seam.
 	type LegacyDuplicates<
-		A extends readonly ArgDef[],
+		A extends ReadonlyArray<ArgDef>,
 		Seen extends string = never,
-	> = A extends readonly [infer H extends ArgDef, ...infer T extends readonly ArgDef[]]
+	> = A extends readonly [infer H extends ArgDef, ...infer T extends ReadonlyArray<ArgDef>]
 		? (H["name"] & Seen) | LegacyDuplicates<T, Seen | H["name"]>
 		: never;
-	type LegacyDuplicateArgs<A extends readonly ArgDef[]> = A extends readonly [
+	type LegacyDuplicateArgs<A extends ReadonlyArray<ArgDef>> = A extends readonly [
 		infer H extends ArgDef,
-		...infer T extends readonly ArgDef[],
+		...infer T extends ReadonlyArray<ArgDef>,
 	]
 		? { [K in H["name"]]: InferArgValue<H> } & LegacyDuplicateArgs<T>
 		: {};
-	type LegacyTuple<A extends readonly ArgDef[]> = number extends A["length"]
+	type LegacyTuple<A extends ReadonlyArray<ArgDef>> = number extends A["length"]
 		? {}
 		: [LegacyDuplicates<A>] extends [never]
 			? { [D in A[number] as D["name"]]: InferArgValue<D> }
 			: LegacyDuplicateArgs<A>;
-	type LegacyArgs<A> = A extends readonly ArgDef[]
-		? { [K in keyof LegacyTuple<A>]: LegacyTuple<A>[K] }
-		: Record<string, never>;
+	type LegacyArgs<A> =
+		A extends ReadonlyArray<ArgDef>
+			? { [K in keyof LegacyTuple<A>]: LegacyTuple<A>[K] }
+			: Record<string, never>;
 	type Text = { name: "x"; type: "string"; required: true };
 	type Number = { name: "x"; type: "number"; required: true };
 	type Other = { name: "y"; type: "boolean" };
@@ -164,9 +165,9 @@ type _publicArgs = Expect<
 		readonly [never],
 		readonly [Text, never, Number],
 		never,
-		readonly ArgDef[],
-		readonly [Text, ...Other[]],
-		readonly [Text, Number, ...Other[]],
+		ReadonlyArray<ArgDef>,
+		readonly [Text, ...Array<Other>],
+		readonly [Text, Number, ...Array<Other>],
 		readonly [Text, Other?],
 	];
 	type Results = { [K in keyof Matrix]: Equal<InferArgs<Matrix[K]>, LegacyArgs<Matrix[K]>> };
@@ -184,7 +185,7 @@ type _publicArgs = Expect<
 
 {
 	// An OutputSink receives bytes too, so a string-only writer is rejected; a Node.js stream fits.
-	const lines: string[] = [];
+	const lines: Array<string> = [];
 	const textOnly: ExecuteOptions = {
 		// @ts-expect-error -- `stdout.write(bytes)` would hand it a Uint8Array
 		io: { stdout: { write: (line: string) => lines.push(line) } },

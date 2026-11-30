@@ -1,5 +1,5 @@
 let segmenter: Intl.Segmenter | undefined;
-const nonPrintableAscii = /[^\x20-\x7e]/;
+const nonPrintableAscii = /[^\u0020-\u007e]/;
 const zeroWidth = /[\p{Cc}\p{Cf}\p{Mn}\p{Me}]/u;
 // Wide iff rendered with emoji presentation: default-emoji code points, or
 // any Emoji code point forced emoji by VS16 (covers keycaps like "1\uFE0F\u20E3").
@@ -23,24 +23,24 @@ const ansi = /* @__PURE__ */ new RegExp(
 
 function isFullWidth(code: number): boolean {
 	return (
-		code >= 0x1100 &&
-		(code <= 0x115f ||
-			code === 0x2329 ||
-			code === 0x232a ||
-			(code >= 0x2e80 && code <= 0xa4cf && code !== 0x303f) ||
-			(code >= 0xac00 && code <= 0xd7a3) ||
-			(code >= 0xf900 && code <= 0xfaff) ||
-			(code >= 0xfe10 && code <= 0xfe19) ||
-			(code >= 0xfe30 && code <= 0xfe6f) ||
-			(code >= 0xff00 && code <= 0xff60) ||
-			(code >= 0xffe0 && code <= 0xffe6) ||
+		code >= 0x11_00 &&
+		(code <= 0x11_5f ||
+			code === 0x23_29 ||
+			code === 0x23_2a ||
+			(code >= 0x2e_80 && code <= 0xa4_cf && code !== 0x30_3f) ||
+			(code >= 0xac_00 && code <= 0xd7_a3) ||
+			(code >= 0xf9_00 && code <= 0xfa_ff) ||
+			(code >= 0xfe_10 && code <= 0xfe_19) ||
+			(code >= 0xfe_30 && code <= 0xfe_6f) ||
+			(code >= 0xff_00 && code <= 0xff_60) ||
+			(code >= 0xff_e0 && code <= 0xff_e6) ||
 			// ponytail: coarse block spans (Tangut…Kana Extended, Enclosed Ideographic
 			// Supplement) that treat interior unassigned gaps as wide, like the CJK
 			// ranges above; generate from Unicode EastAsianWidth data if a
 			// width-misalignment report lands on a code point inside these blocks.
-			(code >= 0x16fe0 && code <= 0x1b2fb) ||
-			(code >= 0x1f200 && code <= 0x1f2ff) ||
-			(code >= 0x20000 && code <= 0x3fffd))
+			(code >= 0x1_6f_e0 && code <= 0x1_b2_fb) ||
+			(code >= 0x1_f2_00 && code <= 0x1_f2_ff) ||
+			(code >= 0x2_00_00 && code <= 0x3_ff_fd))
 	);
 }
 
@@ -48,8 +48,8 @@ function isZeroWidth(code: number): boolean {
 	return (
 		zeroWidth.test(String.fromCodePoint(code)) ||
 		// Conjoining jamo medials/finals (and fillers) merge into the syllable before them.
-		(code >= 0x1160 && code <= 0x11ff) ||
-		(code >= 0xd7b0 && code <= 0xd7ff)
+		(code >= 0x11_60 && code <= 0x11_ff) ||
+		(code >= 0xd7_b0 && code <= 0xd7_ff)
 	);
 }
 
@@ -61,16 +61,20 @@ function isZeroWidth(code: number): boolean {
 export function stringWidthJs(input: string): number {
 	// Printable ASCII, raw or once ANSI is stripped, has one column per code unit;
 	// controls and non-ASCII still need grapheme segmentation.
-	if (!nonPrintableAscii.test(input)) return input.length;
-	const plain = input.replace(ansi, "");
-	if (!nonPrintableAscii.test(plain)) return plain.length;
+	if (!nonPrintableAscii.test(input)) {
+		return input.length;
+	}
+	const plain = input.replaceAll(ansi, "");
+	if (!nonPrintableAscii.test(plain)) {
+		return plain.length;
+	}
 	segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
 	let width = 0;
 	for (const { segment } of segmenter.segment(plain)) {
 		if (emoji.test(segment)) {
 			// A lone regional indicator (no flag pair) renders in one column.
 			const code = segment.codePointAt(0)!;
-			width += segment.length === 2 && code >= 0x1f1e6 && code <= 0x1f1ff ? 1 : 2;
+			width += segment.length === 2 && code >= 0x1_f1_e6 && code <= 0x1_f1_ff ? 1 : 2;
 			continue;
 		}
 		// Width of the cluster's base: its first code point that is not a control,
@@ -78,7 +82,9 @@ export function stringWidthJs(input: string): number {
 		// base's column while spacing marks (Mc) and conjoined jamo add none.
 		for (const character of segment) {
 			const code = character.codePointAt(0)!;
-			if (isZeroWidth(code)) continue;
+			if (isZeroWidth(code)) {
+				continue;
+			}
 			width += isFullWidth(code) ? 2 : 1;
 			break;
 		}

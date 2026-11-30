@@ -15,14 +15,14 @@ import type {
 // ────────────────────────────────────────────────────────────────────────────
 
 /** Preserve configured aliases; only a genuinely absent field proves an empty set. */
-export type AliasesOf<C> = C extends { readonly aliases: infer A extends readonly string[] }
+export type AliasesOf<C> = C extends { readonly aliases: infer A extends ReadonlyArray<string> }
 	? A
 	: "aliases" extends keyof C
-		? readonly string[]
+		? ReadonlyArray<string>
 		: readonly [];
 
 // All-or-nothing, so an open member never leaks literal siblings into the command tree.
-type NarrowAliases<A extends readonly string[]> =
+type NarrowAliases<A extends ReadonlyArray<string>> =
 	IsClosedName<A[number]> extends true ? A[number] : never;
 
 type RootVersionBrand<C> = "version" extends keyof C
@@ -37,10 +37,10 @@ export type LocalCommandConfigBrand<C> = RootVersionBrand<C> & UnknownKeysBrand<
 
 type DefinitionAliases<D> =
 	CommandDefinitionData<D> extends {
-		readonly _aliases?: infer A extends readonly string[];
+		readonly _aliases?: infer A extends ReadonlyArray<string>;
 	}
 		? A
-		: readonly string[];
+		: ReadonlyArray<string>;
 
 /** All statically known canonical and alias spellings carried by a command definition. */
 export type CommandDefinitionSpellings<D> = D extends unknown
@@ -58,14 +58,14 @@ export type CommandDefinitionSpellings<D> = D extends unknown
 export type ExtensionCommandDefs<E> = [E] extends [never]
 	? readonly []
 	: DefiningOf<E> extends {
-				readonly commands?: infer Cs extends readonly unknown[];
+				readonly commands?: infer Cs extends ReadonlyArray<unknown>;
 		  }
 		? Cs
 		: readonly [];
 
 /** An uncertain command collection opens only the child namespace. */
 type ExtensionCommandSpellings<E> = AttachedCommandSpellings<ExtensionCommandDefs<E>>;
-export type ExtensionsCommandSpellings<Es extends readonly unknown[]> =
+export type ExtensionsCommandSpellings<Es extends ReadonlyArray<unknown>> =
 	IsStaticTuple<Es> extends true
 		? { [I in keyof Es]: ExtensionCommandSpellings<Es[I]> }[number]
 		: ExtensionCommandDefs<Es[number]>[number] extends never
@@ -74,12 +74,12 @@ export type ExtensionsCommandSpellings<Es extends readonly unknown[]> =
 
 // Fast path for the common `.add(def)`: one definition with a closed, non-union name. A
 // conditional definition keeps the slow path even when its variants share a name.
-export type AttachedCommandSpellings<Ds extends readonly unknown[]> = [Ds] extends [
+export type AttachedCommandSpellings<Ds extends ReadonlyArray<unknown>> = [Ds] extends [
 	readonly [
 		{
 			readonly name: infer N extends string;
 			readonly [commandDefinitionInternal]: {
-				readonly _aliases?: infer Al extends readonly string[];
+				readonly _aliases?: infer Al extends ReadonlyArray<string>;
 			};
 		},
 	],
@@ -95,7 +95,7 @@ export type AttachedCommandSpellings<Ds extends readonly unknown[]> = [Ds] exten
 
 // Aliases known only at runtime add no spelling: typed paths use the canonical name, and the
 // other commands' paths stay checked.
-type AttachedCommandSpellingsSlow<Ds extends readonly unknown[]> = [Ds] extends [readonly []]
+type AttachedCommandSpellingsSlow<Ds extends ReadonlyArray<unknown>> = [Ds] extends [readonly []]
 	? never
 	: IsStaticTuple<Ds> extends true
 		? HasClosedNames<Ds> extends true

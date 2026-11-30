@@ -1,7 +1,8 @@
 import { BUILD_OUT_DIR_ENV } from "@crustjs/utils/artifacts";
 
 import type { BuildReport } from "../api/extension.ts";
-import { applyExtensionSections, type MaterializeCommandDefinition } from "./extensions-install.ts";
+import { applyExtensionSections } from "./extensions-install.ts";
+import type { MaterializeCommandDefinition } from "./extensions-install.ts";
 import { buildExtensionTree } from "./invocation.ts";
 import type { CommandNode } from "./node.ts";
 import { snapshotCommand } from "./snapshot.ts";
@@ -50,7 +51,9 @@ export async function writeSnapshotProtocol(
 		// where `Config.json` and `config.json` are one file and the second write wins.
 		const owners = new Map<string, { id: string; path: string }>();
 		for (const extension of installed) {
-			if (!extension.build) continue;
+			if (!extension.build) {
+				continue;
+			}
 			try {
 				const artifacts = await extension.build({ snapshot });
 				// Every path is checked before any file is written, so a rejected hook leaves nothing behind.

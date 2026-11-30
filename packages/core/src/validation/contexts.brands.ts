@@ -11,10 +11,10 @@ import type { CollisionBrand, DefName, IsAny } from "./shared.ts";
 
 /** Canonical names claimed by more than one instance in the same `.provide()` call. */
 type DuplicateContextNames<
-	Cs extends readonly AnyContextInstance[],
+	Cs extends ReadonlyArray<AnyContextInstance>,
 	Seen extends string = never,
 	Dups extends string = never,
-> = Cs extends readonly [infer Head, ...infer Tail extends readonly AnyContextInstance[]]
+> = Cs extends readonly [infer Head, ...infer Tail extends ReadonlyArray<AnyContextInstance>]
 	? DuplicateContextNames<Tail, Seen | DefName<Head>, Dups | (DefName<Head> & Seen)>
 	: Dups;
 
@@ -38,7 +38,7 @@ type DuplicateContextBrand<C, Existing extends string> = CollisionBrand<
  */
 export type ValidateContextNames<
 	Ctx extends ContextMap,
-	Cs extends readonly AnyContextInstance[],
+	Cs extends ReadonlyArray<AnyContextInstance>,
 	// Hoisted invariants — computed once per call, not per element.
 	Existing extends string = string extends keyof Ctx ? never : keyof Ctx & string,
 	Dups extends string = DuplicateContextNames<Cs>,
@@ -46,17 +46,17 @@ export type ValidateContextNames<
 	[I in keyof Cs]: Cs[I] & DuplicateContextBrand<Cs[I], Existing | Dups>;
 };
 
-type InstanceNames<P extends readonly unknown[], Acc extends string = never> = P extends readonly [
-	infer H,
-	...infer T extends readonly unknown[],
-]
+type InstanceNames<
+	P extends ReadonlyArray<unknown>,
+	Acc extends string = never,
+> = P extends readonly [infer H, ...infer T extends ReadonlyArray<unknown>]
 	? InstanceNames<T, Acc | DefName<H>>
 	: Acc;
 
 /** Statically known names of an Extension's provided Contexts; widened Extensions opt out. */
 type ExtensionProvidedNames<E> =
 	DefiningOf<E> extends {
-		readonly provide?: infer P extends readonly unknown[];
+		readonly provide?: infer P extends ReadonlyArray<unknown>;
 	}
 		? InstanceNames<P>
 		: never;
@@ -70,11 +70,11 @@ type ExtensionContextBrand<E, Existing extends string> = CollisionBrand<
 >;
 
 type ValidateExtensionProvidesWorker<
-	Es extends readonly unknown[],
+	Es extends ReadonlyArray<unknown>,
 	Existing extends string,
 	// Accumulating in tail position lets one `.extend()` take 45+ Extensions without TS2589.
-	Acc extends readonly unknown[] = readonly [],
-> = Es extends readonly [infer H, ...infer T extends readonly unknown[]]
+	Acc extends ReadonlyArray<unknown> = readonly [],
+> = Es extends readonly [infer H, ...infer T extends ReadonlyArray<unknown>]
 	? ValidateExtensionProvidesWorker<
 			T,
 			Existing | ExtensionProvidedNames<H>,
@@ -91,7 +91,7 @@ type ValidateExtensionProvidesWorker<
  * bound before `.extend()` a value of a different static type.
  */
 export type ValidateExtensionProvides<
-	Es extends readonly unknown[],
+	Es extends ReadonlyArray<unknown>,
 	Ctx extends ContextMap,
 > = ValidateExtensionProvidesWorker<Es, string extends keyof Ctx ? never : keyof Ctx & string>;
 
@@ -149,7 +149,7 @@ type MismatchedDependencyBrand<C, KnownValues> =
 /** Brand provided instances whose transitive dependency closure is unsatisfied. */
 export type ValidateContextDeps<
 	Ctx extends ContextMap,
-	Cs extends readonly AnyContextInstance[],
+	Cs extends ReadonlyArray<AnyContextInstance>,
 	Known extends string = (keyof Ctx & string) | DefName<Cs[number]>,
 	KnownValues extends ContextMap = Ctx & ContextsOutput<Cs>,
 > = {
@@ -203,7 +203,7 @@ export type MissingDeclaredDependencyBrand<
  */
 export type ValidateDeclaredDeps<
 	Ctx extends ContextMap,
-	Items extends readonly unknown[],
+	Items extends ReadonlyArray<unknown>,
 	Known extends string = keyof Ctx & string,
 > = {
 	[I in keyof Items]: Items[I] &
@@ -222,6 +222,6 @@ export type DeclaredDependencyValuesBrand<Deps, Values> =
 		: never;
 
 /** Structural provider copies retain their defining name. */
-export type KnownContextInstances<Cs extends readonly AnyContextInstance[]> = {
+export type KnownContextInstances<Cs extends ReadonlyArray<AnyContextInstance>> = {
 	[I in keyof Cs]: Cs[I] & Pick<DefiningOf<Cs[I]>, "name">;
 };

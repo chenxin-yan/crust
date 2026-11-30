@@ -1,17 +1,17 @@
+/* oxlint-disable typescript/no-explicit-any -- a constraint that accepts every instantiation erases its type parameters with `any`. */
 import type { InferInput, InferOutput, StandardSchema } from "@crustjs/utils/schema";
 
-import {
-	validateContextAvailability,
-	definingOf,
-	type AnyContextFactory,
-	type ContextBag,
-	type AnyContextInstance,
-	type ContextValue,
-	type ContextMap,
-	type ContextsOutput,
-	type ContextsOwnedFlags,
-	type ContextUseFlags,
-	type DefiningOf,
+import { validateContextAvailability, definingOf } from "../api/context.ts";
+import type {
+	AnyContextFactory,
+	ContextBag,
+	AnyContextInstance,
+	ContextValue,
+	ContextMap,
+	ContextsOutput,
+	ContextsOwnedFlags,
+	ContextUseFlags,
+	DefiningOf,
 } from "../api/context.ts";
 import type {
 	AnyExtension,
@@ -83,9 +83,6 @@ import {
 	runInvocation,
 } from "./invocation.ts";
 import {
-	type AddedChild,
-	type CommandAction,
-	type CommandNode,
 	cloneCommandNode,
 	cloneFlagRegistry,
 	commandDefinitionInternal,
@@ -96,6 +93,7 @@ import {
 	installContextFlags,
 	registerFlag,
 } from "./node.ts";
+import type { AddedChild, CommandAction, CommandNode } from "./node.ts";
 import { CORE_COMMAND_KEYS, extraEntries, snapshotCommand } from "./snapshot.ts";
 import type { CommandGroup, CommandSnapshot } from "./snapshot.ts";
 import type {
@@ -170,7 +168,7 @@ export interface CrustCommandContext<
 	 * ```
 	 */
 	runCommand: (
-		path: readonly string[],
+		path: ReadonlyArray<string>,
 		input?: RunInputPayload,
 		options?: InvocationOptions,
 	) => Promise<ShapeRunOutcome<CommandShape>>;
@@ -183,14 +181,14 @@ export interface CrustCommandContext<
 /** Static configuration for a reusable command definition. */
 export interface CommandConfig extends Omit<CommandMeta, "name" | "sections" | "version"> {
 	/** Plain-text sections rendered after built-in command documentation. */
-	readonly sections?: readonly CommandSectionInput[] | undefined;
+	readonly sections?: ReadonlyArray<CommandSectionInput> | undefined;
 }
 
 /** Static metadata accepted by the root command constructor, including keys packages add through {@link CommandExtras}. */
 export interface RootCommandMeta
 	extends Pick<CommandMeta, "description" | "version" | "usage" | "examples">, CommandExtras {
 	/** Plain-text sections rendered after built-in command documentation. */
-	readonly sections?: readonly CommandSectionInput[] | undefined;
+	readonly sections?: ReadonlyArray<CommandSectionInput> | undefined;
 }
 
 export type AnyCommandDefinitionBuilder = Crust<
@@ -233,7 +231,7 @@ type CommandInputShape<S extends CommandShape> = {
 
 export interface CommandDefinition<
 	Name extends string = string,
-	Aliases extends readonly string[] = readonly string[],
+	Aliases extends ReadonlyArray<string> = ReadonlyArray<string>,
 	Shape extends CommandShape = CommandShape,
 	Deps extends ContextMap = {},
 > {
@@ -278,7 +276,9 @@ function takeSpellingIndex(node: CommandNode): Set<string> {
 	const index = new Set<string>();
 	for (const { meta } of childEntriesOf(node)) {
 		index.add(meta.name);
-		for (const alias of meta.aliases ?? []) index.add(alias);
+		for (const alias of meta.aliases ?? []) {
+			index.add(alias);
+		}
 	}
 	return index;
 }
@@ -287,7 +287,7 @@ function takeSpellingIndex(node: CommandNode): Set<string> {
 function checkSiblingNames(
 	parent: CommandNode,
 	head: AddedChild | undefined,
-	definitions: readonly CommandDefinition[],
+	definitions: ReadonlyArray<CommandDefinition>,
 ): void {
 	const siblingSpellings = takeSpellingIndex(parent);
 	for (const definition of definitions) {
@@ -306,9 +306,13 @@ function checkSiblingNames(
 				},
 			);
 		}
-		for (const spelling of spellings) siblingSpellings.add(spelling);
+		for (const spelling of spellings) {
+			siblingSpellings.add(spelling);
+		}
 	}
-	if (head !== undefined) spellingIndexes.set(head, siblingSpellings);
+	if (head !== undefined) {
+		spellingIndexes.set(head, siblingSpellings);
+	}
 }
 
 function materializeCommandDefinition(
@@ -455,14 +459,14 @@ type InlineShape<S, CF extends FlagsDef> =
 type EntryShape<S, CF extends FlagsDef | false> = [CF] extends [FlagsDef] ? InlineShape<S, CF> : S;
 
 type DefinitionsTree<
-	Ds extends readonly CommandDefinition<any, any, any, any>[],
+	Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>,
 	CtxFlags extends FlagsDef | false = false,
 > = [Ds] extends [
 	readonly [
 		{
 			readonly name: infer N extends string;
 			readonly [commandDefinitionInternal]: {
-				readonly _aliases?: infer Al extends readonly string[];
+				readonly _aliases?: infer Al extends ReadonlyArray<string>;
 				readonly _shape?: infer S;
 			};
 		},
@@ -478,7 +482,7 @@ type DefinitionsTree<
 	: DefinitionsTreeSlow<Ds, CtxFlags>;
 
 type DefinitionsTreeSlow<
-	Ds extends readonly CommandDefinition<any, any, any, any>[],
+	Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>,
 	CtxFlags extends FlagsDef | false,
 > =
 	string extends AttachedCommandSpellings<Ds>
@@ -492,7 +496,7 @@ type DefinitionsTreeSlow<
 			};
 
 // Accumulates in tail position so a long batch with a runtime-only name stays clear of TS2589.
-type KnownDefinitionTree<Ds extends readonly unknown[], CF extends FlagsDef | false, Acc = {}> =
+type KnownDefinitionTree<Ds extends ReadonlyArray<unknown>, CF extends FlagsDef | false, Acc = {}> =
 	IsUnion<Ds> extends true
 		? Acc
 		: Ds extends readonly [infer H, ...infer T]
@@ -513,20 +517,20 @@ type ExtensionCheckAt<Checks, I> = I extends keyof Checks ? Checks[I] : never;
 // Extension-tuple walks below accumulate in tail position so one `.extend()` takes 45+
 // Extensions without TS2589; intersections keep their member order.
 type ExtensionCommands<
-	Es extends readonly AnyExtension[],
-	Acc extends readonly unknown[] = readonly [],
-> = Es extends readonly [infer H, ...infer T extends readonly AnyExtension[]]
+	Es extends ReadonlyArray<AnyExtension>,
+	Acc extends ReadonlyArray<unknown> = readonly [],
+> = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
 	? ExtensionCommands<T, readonly [...Acc, ...ExtensionCommandDefs<H>]>
 	: readonly [
 			...Acc,
 			...(ExtensionCommandDefs<Es[number]>[number] extends never
 				? readonly []
-				: readonly CommandDefinition<any, any, any, any>[]),
+				: ReadonlyArray<CommandDefinition<any, any, any, any>>),
 		];
 
 type ExtensionProviders<E> = [E] extends [never]
 	? []
-	: DefiningOf<E> extends { provide?: infer P extends readonly AnyContextInstance[] }
+	: DefiningOf<E> extends { provide?: infer P extends ReadonlyArray<AnyContextInstance> }
 		? P
 		: [];
 type ExtensionOwnFlags<E> = [E] extends [never]
@@ -543,9 +547,9 @@ type ExtensionHookFlags<E> = [E] extends [never]
 		: {};
 
 // The root's: it provides the Extension Contexts, so it parses their flags too.
-type ExtensionFlags<Es extends readonly AnyExtension[], Acc = {}> = Es extends readonly [
+type ExtensionFlags<Es extends ReadonlyArray<AnyExtension>, Acc = {}> = Es extends readonly [
 	infer H,
-	...infer T extends readonly AnyExtension[],
+	...infer T extends ReadonlyArray<AnyExtension>,
 ]
 	? ExtensionFlags<
 			T,
@@ -562,18 +566,18 @@ type ExtensionFlags<Es extends readonly AnyExtension[], Acc = {}> = Es extends r
 
 type RecursiveFlagsOf<E> = RecursiveOwnFlags<ExtensionOwnFlags<E>>;
 
-type RecursiveExtensionFlags<Es extends readonly AnyExtension[], Acc = {}> = Es extends readonly [
-	infer H,
-	...infer T extends readonly AnyExtension[],
-]
+type RecursiveExtensionFlags<
+	Es extends ReadonlyArray<AnyExtension>,
+	Acc = {},
+> = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
 	? RecursiveExtensionFlags<T, ReplaceEntries<Acc, RecursiveFlagsOf<H> & ExtensionHookFlags<H>>>
 	: Acc & ExtensionFlags<Es>;
 
 // Fold of `ExtensionProvidedFlags`: inline `.command()` children added after `.extend()` inherit them.
-type ExtensionsProvidedFlags<Es extends readonly AnyExtension[], Acc = {}> = Es extends readonly [
-	infer H,
-	...infer T extends readonly AnyExtension[],
-]
+type ExtensionsProvidedFlags<
+	Es extends ReadonlyArray<AnyExtension>,
+	Acc = {},
+> = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
 	? ExtensionsProvidedFlags<T, ReplaceEntries<Acc, ExtensionProvidedFlags<H>>>
 	: Acc;
 
@@ -583,7 +587,7 @@ type UseSourceFlags<S> = ContextUseFlags<
 		: ExtensionProviders<S extends AnyExtensionFactory ? ReturnType<S> : S>
 >;
 
-type UseSourcesFlags<Us extends readonly unknown[], Acc = {}> = Us extends readonly [
+type UseSourcesFlags<Us extends ReadonlyArray<unknown>, Acc = {}> = Us extends readonly [
 	infer H,
 	...infer T,
 ]
@@ -591,11 +595,12 @@ type UseSourcesFlags<Us extends readonly unknown[], Acc = {}> = Us extends reado
 	: Acc;
 
 /** Flags a command parses for a `.use()` call: an Extension stands for the Contexts it provides. */
-type UsedContextFlags<Us extends readonly UseSource[]> = Us extends readonly AnyContextFactory[]
-	? ContextUseFlags<Us>
-	: IsStaticTuple<Us> extends true
-		? UseSourcesFlags<Us>
-		: FlagsDef;
+type UsedContextFlags<Us extends ReadonlyArray<UseSource>> =
+	Us extends ReadonlyArray<AnyContextFactory>
+		? ContextUseFlags<Us>
+		: IsStaticTuple<Us> extends true
+			? UseSourcesFlags<Us>
+			: FlagsDef;
 
 type TreeWithInheritedFlags<Tree, F extends FlagsDef> = {
 	[K in keyof Tree]: ShapeWithInheritedFlags<Tree[K], F>;
@@ -672,7 +677,7 @@ type ExtensionLiteralId<E> = E extends { readonly id: infer Id extends string }
 	: never;
 
 // Only a registration that certainly happens retires an id: not a conditional or open list.
-type DefiniteExtensionIds<Es extends readonly AnyExtension[]> =
+type DefiniteExtensionIds<Es extends ReadonlyArray<AnyExtension>> =
 	IsStaticTuple<Es> extends true ? ExtensionLiteralId<Es[number]> : never;
 
 /**
@@ -688,7 +693,7 @@ type ContributedFlagNames<E> = keyof (ExtensionOwnFlags<E> &
 
 // A same-id registration replaces the earlier one at runtime, so the flags only the earlier one
 // contributed are gone; the later one's own come back through `ReplaceEntries`.
-type ReplacedFlagNames<S extends AnyBuilderFacts, Es extends readonly AnyExtension[]> = Extract<
+type ReplacedFlagNames<S extends AnyBuilderFacts, Es extends ReadonlyArray<AnyExtension>> = Extract<
 	ExtensionFlagNamesOf<S>,
 	readonly [DefiniteExtensionIds<Es>, unknown]
 >[1];
@@ -698,7 +703,7 @@ type WithoutNames<Base, Names> = [Names] extends [never]
 	: { [K in keyof Base as K extends Names ? never : K]: Base[K] };
 
 // A flat union of pairs: a nested record per `.extend()` call hits TS2589 at about 48 calls.
-type RegisteredFlagNames<Names extends object, Es extends readonly AnyExtension[]> = [
+type RegisteredFlagNames<Names extends object, Es extends ReadonlyArray<AnyExtension>> = [
 	DefiniteExtensionIds<Es>,
 ] extends [never]
 	? Names
@@ -716,7 +721,7 @@ type RegisteredFlagNames<Names extends object, Es extends readonly AnyExtension[
 // call (TS2589 at about 90 calls).
 type ExtensionCommandTree<
 	Tree,
-	Es extends readonly AnyExtension[],
+	Es extends ReadonlyArray<AnyExtension>,
 	ExtensionCommandSpellings extends string,
 > =
 	// A spelling TypeScript can't see may be a same-id re-registration replacing an earlier
@@ -740,7 +745,7 @@ type ExtensionCommandTree<
 			? R
 			: never;
 
-function checkCommandName(name: string, aliases: readonly string[] = []): void {
+function checkCommandName(name: string, aliases: ReadonlyArray<string> = []): void {
 	if (name.trim() === "") {
 		throw new CrustError("DEFINITION", "Command name must be a non-empty string", {
 			subject: "command",
@@ -769,7 +774,7 @@ function checkCommandName(name: string, aliases: readonly string[] = []): void {
 	}
 }
 
-function checkChildCommandName(name: string, aliases: readonly string[] = []): void {
+function checkChildCommandName(name: string, aliases: ReadonlyArray<string> = []): void {
 	checkCommandName(name, aliases);
 	if (!isBareToken(name)) {
 		throw new CrustError(
@@ -829,7 +834,9 @@ export function defineCommand(
 	const hasConfig = !isCommandRecipe(configOrRecipe);
 	const config: CommandConfig & { readonly version?: unknown } = hasConfig ? configOrRecipe : {};
 	const recipe = hasConfig ? maybeRecipe : configOrRecipe;
-	if (process.env.CRUST_INTERNAL_BUILD !== "1") checkChildCommandName(name, config.aliases);
+	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+		checkChildCommandName(name, config.aliases);
+	}
 
 	const { sections, version: _rootVersion, ...metaRest } = config;
 	const meta: Omit<CommandMeta, "name"> = {
@@ -852,7 +859,9 @@ export function defineCommand(
 		return Object.freeze({
 			name: defName,
 			as: <const NewName extends string>(newName: NewName) => {
-				if (process.env.CRUST_INTERNAL_BUILD !== "1") checkChildCommandName(newName);
+				if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+					checkChildCommandName(newName);
+				}
 				return named(newName, renamedMeta);
 			},
 			[commandDefinitionInternal]: Object.freeze({
@@ -865,15 +874,15 @@ export function defineCommand(
 	return named(name, meta);
 }
 
-function dedupeExtensions(extensions: readonly ExtensionData[]): ExtensionData[] {
+function dedupeExtensions(extensions: ReadonlyArray<ExtensionData>): Array<ExtensionData> {
 	return extensions.filter((e, i) => extensions.findLastIndex((x) => x.id === e.id) === i);
 }
 
 /** Shared runtime body of `Crust.run` and `CommandHandle.run`. */
 async function runAt(
 	node: CommandNode,
-	path: readonly string[],
-	args: readonly unknown[],
+	path: ReadonlyArray<string>,
+	args: ReadonlyArray<unknown>,
 ): Promise<ShapeRunOutcome<CommandShape>> {
 	// SAFETY: the public overloads constrain structured input to this runtime value union.
 	const input = (args[0] ?? {}) as RunInputPayload;
@@ -967,7 +976,7 @@ type InitialOutputState = {
 };
 
 // `never` events: an action that never returns (see `ActionCompletion`).
-type AnyActionCompletion = readonly [result: unknown, events: readonly unknown[] | undefined];
+type AnyActionCompletion = readonly [result: unknown, events: ReadonlyArray<unknown> | undefined];
 
 /**
  * What an action returning `R` completes with: its awaited return and no events, or, when it
@@ -978,11 +987,11 @@ type AnyActionCompletion = readonly [result: unknown, events: readonly unknown[]
  */
 type ActionCompletion<R> =
 	IsAny<R> extends true
-		? readonly [result: any, events: readonly unknown[] | undefined]
+		? readonly [result: any, events: ReadonlyArray<unknown> | undefined]
 		: [R] extends [never]
 			? readonly [result: never, events: never]
 			: R extends AsyncGenerator<infer Event, infer Returned>
-				? readonly [result: Awaited<Returned>, events: readonly Event[]]
+				? readonly [result: Awaited<Returned>, events: ReadonlyArray<Event>]
 				: readonly [result: Awaited<R>, events: undefined];
 
 type OutputStateOf<S extends AnyBuilderFacts> = Exclude<S["output"], undefined>;
@@ -1007,12 +1016,12 @@ type ActionReturn<S extends AnyBuilderFacts> = [OutputSchemaOf<S>] extends [neve
  * whose action return is `any`) may hold any action, so stay open.
  */
 type ActionEvents<S extends AnyBuilderFacts> = undefined extends S["output"]
-	? readonly unknown[] | undefined
+	? ReadonlyArray<unknown> | undefined
 	: IsAny<ActionReturnOf<S>> extends true
-		? readonly unknown[] | undefined
+		? ReadonlyArray<unknown> | undefined
 		: ActionReturnOf<S> extends readonly [
 					unknown,
-					infer Events extends readonly unknown[] | undefined,
+					infer Events extends ReadonlyArray<unknown> | undefined,
 			  ]
 			? Events
 			: undefined;
@@ -1076,7 +1085,7 @@ type AfterUse<
 	CtxFlags extends FlagsDef,
 	Facts extends AnyBuilderFacts,
 	Result,
-	Us extends readonly UseSource[],
+	Us extends ReadonlyArray<UseSource>,
 	Meta extends RootCommandMeta | undefined,
 > = Crust<
 	Flags & UsedContextFlags<Us>,
@@ -1109,7 +1118,7 @@ type AfterProvide<
 	CtxFlags extends FlagsDef,
 	Facts extends AnyBuilderFacts,
 	Result,
-	Cs extends readonly AnyContextInstance[],
+	Cs extends ReadonlyArray<AnyContextInstance>,
 	Meta extends RootCommandMeta | undefined,
 	Caps extends "app" | "recipe",
 > = Crust<
@@ -1197,7 +1206,7 @@ type AfterExtend<
 	CtxFlags extends FlagsDef,
 	Facts extends AnyBuilderFacts,
 	Result,
-	Es extends readonly AnyExtension[],
+	Es extends ReadonlyArray<AnyExtension>,
 	Meta extends RootCommandMeta | undefined,
 	Caps extends "app" | "recipe",
 > = Crust<
@@ -1240,7 +1249,7 @@ type AfterExtend<
 
 type AfterAdd<
 	State extends BuilderState,
-	Ds extends readonly CommandDefinition<any, any, any, any>[],
+	Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>,
 	// Context-owned flags the added commands inherit: inline `.command()` children only.
 	Inherited extends FlagsDef | false = false,
 > = Crust<
@@ -1271,7 +1280,7 @@ type AfterAdd<
 // missing). Forwarding parses no flags: those stay on the commands that `.use()` the Context.
 type AddedRecipeDeps<
 	State extends BuilderState,
-	Ds extends readonly unknown[],
+	Ds extends ReadonlyArray<unknown>,
 > = State["caps"] extends "recipe"
 	? [Ds[number]] extends [never]
 		? RecipeDepsOf<State["facts"]>
@@ -1290,7 +1299,7 @@ type ExtensionHookDemand<E> = E extends AnyExtension
 	: never;
 
 // Intersect hook demands before an empty branch can erase another branch's keys.
-type ExtensionDemandValues<Es extends readonly AnyExtension[]> =
+type ExtensionDemandValues<Es extends ReadonlyArray<AnyExtension>> =
 	ExtensionHookDemand<Es[number]> extends (deps: infer D extends ContextMap) => void ? D : {};
 
 // Conditional recipes retain every provider and child branch, including beside an empty branch.
@@ -1310,7 +1319,7 @@ type DescendantValuesBrand<Tree, Deps> = keyof Deps extends never
 		>;
 
 type DefinitionDescendantValuesBrand<
-	Ds extends readonly CommandDefinition<any, any, any, any>[],
+	Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>,
 	Deps,
 	// Guard first: alias arguments are instantiated eagerly, even on the `{}` branch.
 > = keyof Deps extends never ? {} : DescendantValuesBrand<DefinitionsTree<Ds>, Deps>;
@@ -1413,7 +1422,7 @@ export interface CommandGroupBuilder<State> {
 	readonly _stateIn: (state: State) => void;
 	/** Register command definitions listed under this group's heading; see `Crust.add`. */
 	add<
-		const Ds extends readonly CommandDefinition<any, any, any, any>[] = never,
+		const Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>> = never,
 		S extends BuilderState = ExplicitTypeArgumentsError,
 	>(
 		this: StateReceiver<S>,
@@ -1480,15 +1489,15 @@ const groupHandles = new WeakMap<
 // The runtime-erased builder methods a group handle forwards to.
 type AnyRuntimeCrust = {
 	_node: CommandNode;
-	add(...definitions: readonly CommandDefinition[]): AnyRuntimeCrust;
-	command(name: string, ...rest: readonly unknown[]): AnyRuntimeCrust;
+	add(...definitions: ReadonlyArray<CommandDefinition>): AnyRuntimeCrust;
+	command(name: string, ...rest: ReadonlyArray<unknown>): AnyRuntimeCrust;
 	flags(record: object): AnyRuntimeCrust;
 	_clone<Out>(nodeOverrides: Partial<CommandNode>): Out;
 };
 
 function groupHandle(builder: AnyRuntimeCrust, group: CommandGroup): object {
 	const { title } = group;
-	const commands = (next: AnyRuntimeCrust, names: readonly string[]) =>
+	const commands = (next: AnyRuntimeCrust, names: ReadonlyArray<string>) =>
 		groupHandle(
 			next,
 			Object.freeze({
@@ -1497,12 +1506,12 @@ function groupHandle(builder: AnyRuntimeCrust, group: CommandGroup): object {
 			}),
 		);
 	const handle = {
-		add: (...definitions: readonly CommandDefinition[]) =>
+		add: (...definitions: ReadonlyArray<CommandDefinition>) =>
 			commands(
 				builder.add(...definitions),
 				definitions.map(({ name }) => name),
 			),
-		command: (name: string, ...rest: readonly unknown[]) =>
+		command: (name: string, ...rest: ReadonlyArray<unknown>) =>
 			commands(builder.command(name, ...rest), [name]),
 		flags: (record: object) =>
 			groupHandle(
@@ -1676,12 +1685,22 @@ export class Crust<
 	constructor(nameInput: Name, ...metadata: [meta?: RootCommandMeta | undefined]) {
 		const meta: RootCommandMeta = metadata[0] ?? {};
 		const name: string = nameInput;
-		if (process.env.CRUST_INTERNAL_BUILD !== "1") checkCommandName(name);
+		if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+			checkCommandName(name);
+		}
 		this._node = createCommandNode(name);
-		if (meta.description !== undefined) this._node.meta.description = meta.description;
-		if (meta.version !== undefined) this._node.meta.version = meta.version;
-		if (meta.usage !== undefined) this._node.meta.usage = meta.usage;
-		if (meta.examples !== undefined) this._node.meta.examples = [...meta.examples];
+		if (meta.description !== undefined) {
+			this._node.meta.description = meta.description;
+		}
+		if (meta.version !== undefined) {
+			this._node.meta.version = meta.version;
+		}
+		if (meta.usage !== undefined) {
+			this._node.meta.usage = meta.usage;
+		}
+		if (meta.examples !== undefined) {
+			this._node.meta.examples = [...meta.examples];
+		}
 		if (meta.sections !== undefined) {
 			this._node.meta.sections = validateCommandSections(name, meta.sections);
 		}
@@ -1696,7 +1715,7 @@ export class Crust<
 	/** @internal — Clone this builder with a new node, preserving generics. */
 	_clone<Out = this>(nodeOverrides: Partial<CommandNode>): Out {
 		// SAFETY: the clone uses the same prototype and receives every instance field below.
-		const cloned = Object.create(Object.getPrototypeOf(this)) as this;
+		const cloned = Object.create(Object.getPrototypeOf(this) as object) as this;
 		// A builder node is never mutated once its creating method returns, so the
 		// containers a method leaves unchanged are shared, not copied. A method that
 		// mutates the clone afterwards (registerFlag) must override those containers
@@ -1704,6 +1723,7 @@ export class Crust<
 		cloned._node = { ...this._node, ...nodeOverrides };
 		cloned._ancestorOwnedFlags = this._ancestorOwnedFlags;
 		// SAFETY: every caller pairs this generic transition with the matching runtime node mutation.
+		// oxlint-disable-next-line quality/no-chained-type-assertions -- `this` and `Out` are unrelated type parameters.
 		return cloned as unknown as Out;
 	}
 
@@ -1765,7 +1785,7 @@ export class Crust<
 	 * Contexts own, and those of the Contexts their setup uses, transitively. A same-name provider of
 	 * another factory must own exactly the declared flags, or preparing the app throws `DEFINITION`.
 	 */
-	use<const Us extends readonly [UseSource, ...UseSource[]] = never>(
+	use<const Us extends readonly [UseSource, ...Array<UseSource>] = never>(
 		...sources: Us &
 			DeclaredDependencyValuesBrand<UsedContexts<Us>, ProvidersOf<Facts>> &
 			(Caps extends "recipe"
@@ -1775,11 +1795,11 @@ export class Crust<
 					})
 	): AfterUse<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Us, Meta>;
 
-	use<const Us extends readonly [UseSource, ...UseSource[]]>(
+	use<const Us extends readonly [UseSource, ...Array<UseSource>]>(
 		...sources: Us
 	): AfterUse<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Us, Meta> {
-		const demands: (AnyContextInstance | AnyContextFactory)[] = [];
-		const extensions: string[] = [];
+		const demands: Array<AnyContextInstance | AnyContextFactory> = [];
+		const extensions: Array<string> = [];
 		for (const source of sources) {
 			if ("contextName" in source) {
 				demands.push(definingOf(source));
@@ -1790,17 +1810,18 @@ export class Crust<
 			if (typeof source === "function") {
 				extensions.push(source.id);
 				for (const { instance, extension } of this._node.contexts) {
-					if (extension === source.id) demands.push(instance);
+					if (extension === source.id) {
+						demands.push(instance);
+					}
 				}
 				continue;
 			}
 			// An instance is matched by its defining id, as `.extend()` registers it, and its
 			// provided instances are demanded as given, so `.of()` values need no dependencies.
-			const {
-				id,
-				provide,
-			}: { readonly id: string; readonly provide: readonly AnyContextInstance[] } =
-				definingOf(source);
+			const { id, provide } = definingOf(source) as {
+				readonly id: string;
+				readonly provide: ReadonlyArray<AnyContextInstance>;
+			};
 			extensions.push(id);
 			demands.push(...provide);
 		}
@@ -1829,7 +1850,7 @@ export class Crust<
 	 * Context `sections` document only this command, never descendants. Preparation throws
 	 * `DEFINITION` when one repeats a section title already on this command.
 	 */
-	provide<const Cs extends readonly AnyContextInstance[] = never>(
+	provide<const Cs extends ReadonlyArray<AnyContextInstance> = never>(
 		...instances: Cs &
 			KnownContextInstances<Cs> &
 			ValidateContextNames<Caps extends "recipe" ? ProvidersOf<Facts> : Ctx, Cs> &
@@ -1840,7 +1861,7 @@ export class Crust<
 			>
 	): AfterProvide<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Cs, Meta, Caps>;
 
-	provide<const Cs extends readonly AnyContextInstance[]>(
+	provide<const Cs extends ReadonlyArray<AnyContextInstance>>(
 		...inputs: Cs
 	): AfterProvide<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Cs, Meta, Caps> {
 		const instances = inputs.map(definingOf);
@@ -1869,12 +1890,14 @@ export class Crust<
 			...demandedFactories(this._node.demands),
 		]);
 		// Shared with this builder: copied once, on the first change.
-		let flagContexts: Map<string, readonly string[]> | undefined;
+		let flagContexts: Map<string, ReadonlyArray<string>> | undefined;
 		for (const instance of instances) {
 			const flags = Object.keys(instance.ownedFlags);
 			// Fulfilling a `.use()` demand of this command or an inline ancestor shares the flags it
 			// installed; preparation checks that the provider owns exactly those.
-			if (flags.length === 0 || declared.has(instance.name)) continue;
+			if (flags.length === 0 || declared.has(instance.name)) {
+				continue;
+			}
 			for (const name of flags) {
 				registerFlag(
 					cloned._node,
@@ -1887,7 +1910,9 @@ export class Crust<
 			flagContexts ??= new Map(this._node.flagContexts);
 			flagContexts.set(instance.name, [...(flagContexts.get(instance.name) ?? []), ...flags]);
 		}
-		if (flagContexts) cloned._node.flagContexts = flagContexts;
+		if (flagContexts) {
+			cloned._node.flagContexts = flagContexts;
+		}
 
 		return cloned;
 	}
@@ -1996,7 +2021,7 @@ export class Crust<
 	 * are `DEFINITION` errors at preparation, so a later same-id registration can
 	 * replace a conflicting earlier one.
 	 */
-	extend<const Es extends readonly AnyExtension[], _Union extends this = never>(
+	extend<const Es extends ReadonlyArray<AnyExtension>, _Union extends this = never>(
 		this: { readonly _types: { readonly caps: "app" } },
 		...extensions: Es & {
 			[I in keyof Es]: ValidateDeclaredDeps<
@@ -2018,7 +2043,7 @@ export class Crust<
 		}
 	): AfterExtend<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Es, Meta, Caps>;
 
-	extend<const Es extends readonly Extension<any, any, any, any, DefinedRootMetaKeys<Meta>>[]>(
+	extend<const Es extends ReadonlyArray<Extension<any, any, any, any, DefinedRootMetaKeys<Meta>>>>(
 		...inputs: Es
 	): AfterExtend<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Es, Meta, Caps> {
 		const extensions = inputs.map(definingOf);
@@ -2026,7 +2051,7 @@ export class Crust<
 		const activeExtensions = dedupeExtensions([
 			...this._node.extensions,
 			...extensions,
-		] as ExtensionData[]);
+		] as Array<ExtensionData>);
 		// Root `.provide()` only appends, so the Context count marks this call's position.
 		const extensionPositions = new Map(this._node.extensionPositions);
 		for (const extension of extensions) {
@@ -2051,7 +2076,7 @@ export class Crust<
 	 * from source and in `crust build`, not in built artifacts.
 	 */
 	add<
-		const Ds extends readonly CommandDefinition<any, any, any, any>[] = never,
+		const Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>> = never,
 		State extends BuilderState = ExplicitTypeArgumentsError,
 	>(
 		this: StateReceiver<State>,
@@ -2060,7 +2085,7 @@ export class Crust<
 			DefinitionDescendantValuesBrand<Ds, State["facts"]["demands"]>
 	): AfterAdd<State, Ds>;
 
-	add<const Ds extends readonly CommandDefinition<any, any, any, any>[]>(
+	add<const Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>>(
 		...definitions: Ds
 	): unknown {
 		return this._addDefinitions<AfterAdd<this["_state"], Ds>>(definitions);
@@ -2117,6 +2142,7 @@ export class Crust<
 	): unknown {
 		// SAFETY: the seeded recipe generics restate runtime facts — materialization
 		// seeds the child node from this node's contexts and owned flags.
+		// oxlint-disable-next-line quality/no-chained-type-assertions -- the public overloads do not overlap this internal signature.
 		const define = defineCommand as unknown as (
 			name: string,
 			configOrRecipe: CommandConfig | CommandRecipe,
@@ -2157,11 +2183,13 @@ export class Crust<
 		// SAFETY: the types let a block return only a handle groupHandle created.
 		const { builder, group } = groupHandles.get(block(groupHandle(this, { title, commands: [] })))!;
 		const names = "commands" in group ? group.commands : group.flags;
-		if (names.length === 0) return builder;
+		if (names.length === 0) {
+			return builder;
+		}
 		return builder._clone({ groups: Object.freeze([...(builder._node.groups ?? []), group]) });
 	}
 
-	private _addDefinitions<Out>(definitions: readonly CommandDefinition[]): Out {
+	private _addDefinitions<Out>(definitions: ReadonlyArray<CommandDefinition>): Out {
 		// Recipes run later, on first use (see ChildEntry), each against this builder as its
 		// parent, never an earlier sibling; builders are immutable, so capturing the node is safe.
 		const parent = this._node;
@@ -2177,7 +2205,9 @@ export class Crust<
 				parent,
 			};
 		}
-		if (process.env.CRUST_INTERNAL_BUILD !== "1") checkSiblingNames(parent, head, definitions);
+		if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+			checkSiblingNames(parent, head, definitions);
+		}
 		return this._clone<Out>({ addedChildren: head });
 	}
 
@@ -2208,7 +2238,7 @@ export class Crust<
 	 */
 	// `Path` is only constrained to strings, and the parameter is not intersected with `Path`:
 	// either would erase the partial literal editors use for completions (see `KnownCommandPath`).
-	run<const Path extends readonly string[]>(
+	run<const Path extends ReadonlyArray<string>>(
 		this: RunWithoutInputThis<
 			CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path>,
 			{ readonly _types: { readonly caps: "app" } }
@@ -2216,7 +2246,7 @@ export class Crust<
 		path: KnownCommandPath<Path, Tree>,
 	): Promise<ShapeRunOutcome<CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path>>>;
 	run<
-		const Path extends readonly string[],
+		const Path extends ReadonlyArray<string>,
 		// Resolving the shape once here keeps contextual typing of a literal `input` from
 		// re-walking the whole tree on every pass.
 		S extends CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path> = CommandShapeAt<
@@ -2233,7 +2263,7 @@ export class Crust<
 		input: CheckedRunInput<S, Input> | OmittableRunInput<S>,
 		options?: InvocationOptions<ShapeEvent<S>>,
 	): Promise<ShapeRunOutcome<S>>;
-	run<const Path extends readonly string[], const Input>(
+	run<const Path extends ReadonlyArray<string>, const Input>(
 		this: { readonly _types: { readonly caps: "app" } },
 		path: KnownCommandPath<Path, Tree>,
 		input: Input,
@@ -2254,8 +2284,8 @@ export class Crust<
 			: readonly [invalidInput: never]
 	): Promise<ShapeRunOutcome<CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path>>>;
 	async run(
-		path: readonly string[],
-		...args: readonly unknown[]
+		path: ReadonlyArray<string>,
+		...args: ReadonlyArray<unknown>
 	): Promise<ShapeRunOutcome<CommandShape>> {
 		return await runAt(this._node, path, args);
 	}
@@ -2271,18 +2301,18 @@ export class Crust<
 	 * @param path - Typed path to the command to bind (`[]` selects the root)
 	 * @throws {CrustError} COMMAND_NOT_FOUND when the path does not name a command
 	 */
-	at<const Path extends readonly string[]>(
+	at<const Path extends ReadonlyArray<string>>(
 		this: { readonly _types: { readonly caps: "app" } },
 		path: KnownCommandPath<Path, Tree>,
 	): CommandHandle<CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path>>;
 
-	at(path: readonly string[]): CommandHandle<CommandShape> {
+	at(path: ReadonlyArray<string>): CommandHandle<CommandShape> {
 		resolveTypedPath(prepareInvocation(this._node, materializeCommandDefinition).rootNode, path);
 		const node = this._node;
 		const boundPath = Object.freeze([...path]);
 		return {
 			path: boundPath,
-			async run(...args: readonly unknown[]): Promise<ShapeRunOutcome<CommandShape>> {
+			async run(...args: ReadonlyArray<unknown>): Promise<ShapeRunOutcome<CommandShape>> {
 				return await runAt(node, boundPath, args);
 			},
 		};

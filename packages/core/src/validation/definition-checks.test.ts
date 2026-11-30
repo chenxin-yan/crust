@@ -2,15 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { unwrap } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
-import { defineExtension, type ExtensionFlagDef } from "../api/extension.ts";
+import { defineExtension } from "../api/extension.ts";
+import type { ExtensionFlagDef } from "../api/extension.ts";
 import { defineArg, defineFlag } from "../api/flags.ts";
-import {
-	Crust,
-	defineCommand,
-	type AnyCommandDefinitionBuilder,
-	type CommandDefinitionBuilder,
-} from "../command/crust.ts";
-import { CrustError, type DefinitionErrorReason } from "../errors.ts";
+import { Crust, defineCommand } from "../command/crust.ts";
+import type { AnyCommandDefinitionBuilder, CommandDefinitionBuilder } from "../command/crust.ts";
+import { CrustError } from "../errors.ts";
+import type { DefinitionErrorReason } from "../errors.ts";
 
 // Each definition rule has one check. TypeScript owns rules about types and structure; the
 // definition checks own string contents and the assembled tree. The checks run from source
@@ -23,7 +21,9 @@ async function definitionReason(define: () => unknown): Promise<string | undefin
 	try {
 		await define();
 	} catch (error) {
-		if (error instanceof CrustError && error.is("DEFINITION")) return error.details?.reason;
+		if (error instanceof CrustError && error.is("DEFINITION")) {
+			return error.details?.reason;
+		}
 		throw error;
 	}
 	return undefined;
@@ -38,9 +38,9 @@ const dynamicFlags: Record<string, ExtensionFlagDef> = {};
 // A package's augmentation types the key whether or not its Extension is installed; the casts
 // stand in for it.
 const hinted = { type: "string", hint: "x" } as { type: "string" };
-const owner = ext("owner").owns(...(["hint"] as never[]));
+const owner = ext("owner").owns(...(["hint"] as Array<never>));
 
-const checkedRules: readonly (readonly [DefinitionErrorReason, () => unknown])[] = [
+const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, () => unknown]> = [
 	["empty-spelling", () => new Crust("cli").flags({ "": { type: "string" } })],
 	["empty-spelling", () => defineFlag({ type: "string", short: "" })],
 	["integer-like-name", () => new Crust("cli").flags({ "1": { type: "string" } })],
@@ -250,7 +250,7 @@ const checkedRules: readonly (readonly [DefinitionErrorReason, () => unknown])[]
 		() =>
 			new Crust("cli")
 				.flags({ a: { type: "exclusive", flags: { b: hinted } } })
-				.extend(ext("other").owns(...(["other"] as never[])))
+				.extend(ext("other").owns(...(["other"] as Array<never>)))
 				.snapshot(),
 	],
 	["unowned-key", () => new Crust("cli").command("deploy", { hint: "x" } as {}, action).snapshot()],
@@ -374,7 +374,9 @@ describe("rules TypeScript owns", () => {
 					{ name: "b", type: "string", required: true },
 				),
 		];
-		for (const define of typeOnly) expect(await definitionReason(define)).toBeUndefined();
+		for (const define of typeOnly) {
+			expect(await definitionReason(define)).toBeUndefined();
+		}
 
 		// A parser's Promise is its value: only the types require `parse` to be synchronous.
 		const pending = Promise.resolve("x");

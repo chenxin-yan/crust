@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { ApiClient } from "./client.ts";
 import { defineApi } from "./define-api.ts";
-import { type Operation, operations } from "./operations.ts";
+import { operations } from "./operations.ts";
+import type { Operation } from "./operations.ts";
 import { ApiResponseError, buildRequest } from "./request.ts";
 
 const spec = {
@@ -307,8 +308,12 @@ describe("buildRequest", () => {
 });
 
 describe("call()", () => {
-	const fetched: { url: string; method: string; headers: Record<string, string>; body?: string }[] =
-		[];
+	const fetched: Array<{
+		url: string;
+		method: string;
+		headers: Record<string, string>;
+		body?: string;
+	}> = [];
 	let respond: () => Response;
 	afterEach(() => {
 		vi.unstubAllGlobals();
@@ -323,7 +328,7 @@ describe("call()", () => {
 				url: url.href,
 				method: init.method ?? "GET",
 				headers: Object.fromEntries(new Headers(init.headers)),
-				...(init.body != null && { body: String(init.body) }),
+				...(init.body !== null && init.body !== undefined && { body: String(init.body) }),
 			});
 			return respond();
 		});
@@ -338,7 +343,9 @@ describe("call()", () => {
 				),
 			);
 		const outcome = await app.run(["call"]);
-		if (outcome.status === "failed") throw outcome.error;
+		if (outcome.status === "failed") {
+			throw outcome.error;
+		}
 		return outcome.status === "completed" ? (outcome.result as T) : undefined;
 	}
 
@@ -366,7 +373,7 @@ describe("call()", () => {
 				await api.call("getPost", { path: { id: "a/b?c#d%", slug: "..x" } }),
 				...(await Promise.all(
 					["", ".", ".."].map((id) =>
-						api.call("getPost", { path: { id, slug: "s" } }).catch((caught: unknown) => caught),
+						api.call("getPost", { path: { id, slug: "s" } }).catch((error: unknown) => error),
 					),
 				)),
 			],
@@ -449,7 +456,7 @@ describe("call()", () => {
 				(api) =>
 					api
 						.call(id, id === "getReport" ? { path: { id: "1" } } : undefined)
-						.catch((caught: unknown) => caught),
+						.catch((error_: unknown) => error_),
 			);
 
 			expect(error).toBeInstanceOf(ApiResponseError);
@@ -482,7 +489,7 @@ describe("call()", () => {
 			(api) =>
 				api
 					.call("getPost", { path: { id: "1", slug: "s" }, query: { tags: ["secret"] } })
-					.catch((caught: unknown) => caught),
+					.catch((error_: unknown) => error_),
 		);
 
 		expect(error).toBeInstanceOf(ApiResponseError);
@@ -499,7 +506,7 @@ describe("call()", () => {
 				new Response('{"token": SECRET_SENTINEL', {
 					headers: { "content-type": "application/json" },
 				}),
-			(api) => api.call("status").catch((caught: unknown) => caught),
+			(api) => api.call("status").catch((error_: unknown) => error_),
 		);
 
 		expect(error).toBeInstanceOf(ApiResponseError);
@@ -519,7 +526,7 @@ describe("call()", () => {
 		};
 		const errors = await withClient(
 			() => Response.json({}),
-			async (api) => [await api.call("nope").catch((caught: unknown) => caught)],
+			async (api) => [await api.call("nope").catch((error: unknown) => error)],
 		);
 		const acme = defineApi({ spec: shared, baseUrl: "https://api.example.com" });
 		const outcome = await new Crust("tool")

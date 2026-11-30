@@ -27,11 +27,13 @@ function run(runtime: string, mode: string, app: string, root: string) {
 	expect(result.error).toBeUndefined();
 	expect(result.stderr).toBe("");
 	// One JSON line per step; the keyring deadline is 5 seconds per call.
-	const lines: { ms: number }[] = result.stdout
+	const lines: Array<{ ms: number }> = result.stdout
 		.trim()
 		.split("\n")
 		.map((line) => JSON.parse(line));
-	for (const line of lines) expect(line.ms).toBeLessThan(12_000);
+	for (const line of lines) {
+		expect(line.ms).toBeLessThan(12_000);
+	}
 	return Object.assign({}, ...lines);
 }
 
@@ -39,7 +41,7 @@ function run(runtime: string, mode: string, app: string, root: string) {
  * The lines one run of the fixture printed before it exited or was killed at `killMs`: a
  * keyring that waits for a person (macOS asking to allow another program) never lets it exit.
  */
-async function runBounded(runtime: string, args: string[], root: string, killMs: number) {
+async function runBounded(runtime: string, args: Array<string>, root: string, killMs: number) {
 	const child = spawn(runtime, [script, ...args], {
 		env: { ...process.env, XDG_STATE_HOME: root, LOCALAPPDATA: root },
 		stdio: ["ignore", "pipe", "pipe"],
@@ -49,7 +51,9 @@ async function runBounded(runtime: string, args: string[], root: string, killMs:
 	child.stdout.on("data", (chunk: Buffer) => (out += chunk));
 	child.stderr.on("data", (chunk: Buffer) => (errors += chunk));
 	const kill = setTimeout(() => child.kill("SIGKILL"), killMs);
-	if (child.exitCode === null && child.signalCode === null) await once(child, "exit");
+	if (child.exitCode === null && child.signalCode === null) {
+		await once(child, "exit");
+	}
 	clearTimeout(kill);
 	expect(errors).toBe("");
 	return out
@@ -104,7 +108,9 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 				}
 			}
 		} finally {
-			if (kind !== "file") fixture("delete");
+			if (kind !== "file") {
+				fixture("delete");
+			}
 			rmSync(root, { recursive: true, force: true });
 		}
 	}, 120_000);
@@ -133,7 +139,7 @@ describe.each([
 					`no result before the kill; printed: ${JSON.stringify(lines)}`,
 				).toBeDefined();
 				expect(["CONFORMANCE_AT", "credential-key:unreadable"]).toContain(result!.value);
-				expect(result!.ms).toBeLessThan(5_000);
+				expect(result!.ms).toBeLessThan(5000);
 				expect(readFileSync(join(root, app, "credentials.json"), "utf8")).toBe(file);
 				// The writer's key is still there and still the file's: nothing replaced it.
 				expect(run(writer, "read", app, root).value).toBe("CONFORMANCE_AT");
@@ -150,7 +156,9 @@ describe.each([
 			}
 		} finally {
 			// Only the writer created an item; the reader only reads.
-			if (kind !== "file") run(writer, "delete", app, root);
+			if (kind !== "file") {
+				run(writer, "delete", app, root);
+			}
 			rmSync(root, { recursive: true, force: true });
 		}
 	}, 120_000);

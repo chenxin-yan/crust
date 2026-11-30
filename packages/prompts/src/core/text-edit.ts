@@ -58,12 +58,12 @@ export type TextEditResult = TextEditState | null;
 
 /** UTF-16 length of the code point starting at `pos` (2 for a surrogate pair). */
 function codePointLengthAt(text: string, pos: number): number {
-	return (text.codePointAt(pos) ?? 0) > 0xffff ? 2 : 1;
+	return (text.codePointAt(pos) ?? 0) > 0xff_ff ? 2 : 1;
 }
 
 /** UTF-16 length of the code point ending at `pos` (2 for a surrogate pair). */
 function codePointLengthBefore(text: string, pos: number): number {
-	return pos >= 2 && (text.codePointAt(pos - 2) ?? 0) > 0xffff ? 2 : 1;
+	return pos >= 2 && (text.codePointAt(pos - 2) ?? 0) > 0xff_ff ? 2 : 1;
 }
 
 /** True when `char` is exactly one complete, non-control code point (no lone surrogate). */
@@ -71,8 +71,8 @@ function isPrintableCodePoint(char: string): boolean {
 	const cp = char.codePointAt(0);
 	return (
 		cp !== undefined &&
-		char.length === (cp > 0xffff ? 2 : 1) &&
-		(cp < 0xd800 || cp > 0xdfff) &&
+		char.length === (cp > 0xff_ff ? 2 : 1) &&
+		(cp < 0xd8_00 || cp > 0xdf_ff) &&
 		cp >= 0x20 &&
 		(cp < 0x7f || cp > 0x9f)
 	);
@@ -100,24 +100,32 @@ export function handleTextEdit(
 	cursorPos: number,
 ): TextEditResult {
 	if (key.name === "backspace") {
-		if (cursorPos === 0) return { text, cursorPos };
+		if (cursorPos === 0) {
+			return { text, cursorPos };
+		}
 		const start = cursorPos - codePointLengthBefore(text, cursorPos);
 		return { text: text.slice(0, start) + text.slice(cursorPos), cursorPos: start };
 	}
 
 	if (key.name === "delete") {
-		if (cursorPos >= text.length) return { text, cursorPos };
+		if (cursorPos >= text.length) {
+			return { text, cursorPos };
+		}
 		const end = cursorPos + codePointLengthAt(text, cursorPos);
 		return { text: text.slice(0, cursorPos) + text.slice(end), cursorPos };
 	}
 
 	if (key.name === "left") {
-		if (cursorPos === 0) return { text, cursorPos };
+		if (cursorPos === 0) {
+			return { text, cursorPos };
+		}
 		return { text, cursorPos: cursorPos - codePointLengthBefore(text, cursorPos) };
 	}
 
 	if (key.name === "right") {
-		if (cursorPos >= text.length) return { text, cursorPos };
+		if (cursorPos >= text.length) {
+			return { text, cursorPos };
+		}
 		return { text, cursorPos: cursorPos + codePointLengthAt(text, cursorPos) };
 	}
 

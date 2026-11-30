@@ -24,6 +24,7 @@ describe(".group()", () => {
 		await app.run(["logs"]);
 	});
 
+	// oxlint-disable-next-line vitest/expect-expect -- the `@ts-expect-error` below is the assertion.
 	it("rejects mixing commands and flags in one block", () => {
 		new Crust("app").group("Core", (g) =>
 			// @ts-expect-error -- a command group takes no flags
@@ -43,6 +44,7 @@ describe(".group()", () => {
 		);
 	});
 
+	// oxlint-disable-next-line vitest/expect-expect -- the `@ts-expect-error` lines below are the assertion.
 	it("takes valueName only on flags that take a value", () => {
 		new Crust("app").flags({
 			// @ts-expect-error -- a boolean takes no value

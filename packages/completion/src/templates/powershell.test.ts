@@ -149,7 +149,7 @@ describeIfPwsh("renderPowerShell · TabExpansion2", { timeout: 60_000 }, () => {
 		await rm(tmpDir, { recursive: true, force: true });
 	});
 
-	async function complete(script: string, line: string): Promise<string[]> {
+	async function complete(script: string, line: string): Promise<Array<string>> {
 		const command = [
 			`$env:PATH = ${powershellSingleQuote(`${tmpDir}${delimiter}`)} + $env:PATH`,
 			`. ${powershellSingleQuote(script)}`,
@@ -160,7 +160,9 @@ describeIfPwsh("renderPowerShell · TabExpansion2", { timeout: 60_000 }, () => {
 			["-NoProfile", "-NonInteractive", "-Command", command],
 			{ timeout: 20_000 },
 		);
-		if (exitCode !== 0) throw new Error(`pwsh exited ${exitCode}\nstderr:\n${stderr}`);
+		if (exitCode !== 0) {
+			throw new Error(`pwsh exited ${exitCode}\nstderr:\n${stderr}`);
+		}
 		return stdout
 			.split(/\r?\n/)
 			.filter((candidate) => candidate !== "")
@@ -238,7 +240,9 @@ describeIfPwsh("renderPowerShell · TabExpansion2", { timeout: 60_000 }, () => {
 
 async function isPwshAvailable(): Promise<boolean> {
 	// A missing pwsh skips; a hung one fails at the probe deadline instead of skipping.
-	if (which("pwsh") === null) return false;
+	if (which("pwsh") === null) {
+		return false;
+	}
 	return (
 		(await runBoundedProcess("pwsh", ["-NoProfile", "-Command", "exit 0"], { timeout: 20_000 }))
 			.exitCode === 0

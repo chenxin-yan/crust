@@ -75,9 +75,9 @@ export type StyleMethodName = keyof typeof modifierCodes | keyof typeof colorCod
 // bundlers keep a spread or an unannotated argument call.
 const styleMethodCodes = /* @__PURE__ */ Object.assign({}, modifierCodes, colorCodes);
 
-export const styleMethodNames: readonly StyleMethodName[] = /* @__PURE__ */ Object.freeze(
+export const styleMethodNames: ReadonlyArray<StyleMethodName> = /* @__PURE__ */ Object.freeze(
 	// SAFETY: Object.keys returns exactly the own keys of the literal code tables.
-	/* @__PURE__ */ Object.keys(styleMethodCodes) as StyleMethodName[],
+	/* @__PURE__ */ Object.keys(styleMethodCodes) as Array<StyleMethodName>,
 );
 
 export const styleMethodPairs: Readonly<Record<StyleMethodName, AnsiPair>> =
@@ -86,7 +86,7 @@ export const styleMethodPairs: Readonly<Record<StyleMethodName, AnsiPair>> =
 		/* @__PURE__ */ Object.fromEntries(
 			/* @__PURE__ */ styleMethodNames.map((name) => {
 				const [open, close] = styleMethodCodes[name];
-				return [name, { open: `\x1b[${open}m`, close: `\x1b[${close}m` }];
+				return [name, { open: `\u001b[${open}m`, close: `\u001b[${close}m` }];
 			}),
 		) as Record<StyleMethodName, AnsiPair>,
 	);

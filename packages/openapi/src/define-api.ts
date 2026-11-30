@@ -1,53 +1,47 @@
-import {
-	type AnyContextFactory,
-	type CommandDefinition,
-	type CommandShape,
-	type CommandSnapshot,
-	type ContextBag,
-	type ContextFactory,
-	type ContextInstance,
-	type ContextMap,
-	type Extension,
-	type ExtensionContext,
-	type FlagsDef,
-	type MergeContext,
-	type UseSource,
-	type UsedContexts,
-	CrustError,
-	defineExtension,
+/* oxlint-disable typescript/no-explicit-any -- a constraint that accepts every instantiation erases its type parameters with `any`. */
+import { CrustError, defineExtension } from "@crustjs/core";
+import type {
+	AnyContextFactory,
+	CommandDefinition,
+	CommandShape,
+	CommandSnapshot,
+	ContextBag,
+	ContextFactory,
+	ContextInstance,
+	ContextMap,
+	Extension,
+	ExtensionContext,
+	FlagsDef,
+	MergeContext,
+	UseSource,
+	UsedContexts,
 } from "@crustjs/core";
 import { artifactPath, isSourceRun } from "@crustjs/utils/artifacts";
 
-import {
-	type ApiCommandDefinition,
-	type ApiRequest,
-	type OpenApiSpec,
-	createApiCommand,
-} from "./api-command.ts";
-import { type ApiAuth, type ApiClient, apiClientContext } from "./client.ts";
-import {
-	type AddedCommands,
-	type ConfirmResult,
-	type GeneratedDefinition,
-	generateCommands,
-	operationRequest,
-} from "./commands.ts";
-import { type CommandPlan, buildProblems, planCommands } from "./lint.ts";
-import { type Operation, operationLabel, operations } from "./operations.ts";
+import { createApiCommand } from "./api-command.ts";
+import type { ApiCommandDefinition, ApiRequest, OpenApiSpec } from "./api-command.ts";
+import { apiClientContext } from "./client.ts";
+import type { ApiAuth, ApiClient } from "./client.ts";
+import { generateCommands, operationRequest } from "./commands.ts";
+import type { AddedCommands, ConfirmResult, GeneratedDefinition } from "./commands.ts";
+import { buildProblems, planCommands } from "./lint.ts";
+import type { CommandPlan } from "./lint.ts";
+import { operationLabel, operations } from "./operations.ts";
+import type { Operation } from "./operations.ts";
 import type { OperationOverride, OverrideEntry } from "./overrides.ts";
-import { type GeneratedPreview, createPreviewCommand } from "./preview.ts";
+import { createPreviewCommand } from "./preview.ts";
+import type { GeneratedPreview } from "./preview.ts";
 import { isPlainObject } from "./request.ts";
 import {
-	type DataFile,
 	INDEX_FILE,
 	indexedCommands,
-	type SpecIndex,
 	isPlannedCommand,
 	isSpecIndex,
 	missingCommands,
 	onlyOperations,
 	specDataFiles,
 } from "./spec-data.ts";
+import type { DataFile, SpecIndex } from "./spec-data.ts";
 import { BUILT_SPEC_FILE, builtFilePath, readBuiltFile, readSpec } from "./spec-source.ts";
 import type { SpecOperationsOf, Specs } from "./typed-client.ts";
 
@@ -103,18 +97,18 @@ type UnionToIntersection<U> = (U extends unknown ? (value: U) => void : never) e
 
 // The Context factories among `.use()` sources, a spread array's too: a Context's own `.use()` takes only those, so they are all `.auth()` can read.
 type ContextFactoriesOf<
-	Us extends readonly unknown[],
-	Acc extends readonly AnyContextFactory[] = [],
+	Us extends ReadonlyArray<unknown>,
+	Acc extends ReadonlyArray<AnyContextFactory> = [],
 > = Us extends readonly [infer H, ...infer T]
 	? ContextFactoriesOf<T, H extends AnyContextFactory ? [...Acc, H] : Acc>
 	: Us extends readonly []
 		? Acc
-		: [...Acc, ...Extract<Us[number], AnyContextFactory>[]];
+		: [...Acc, ...Array<Extract<Us[number], AnyContextFactory>>];
 
 type FactoryContexts<F> = F extends AnyContextFactory ? UsedContexts<[F]> : never;
 
 // The Contexts of `Fs`: those of each factory a spread array may hold, as the client declares them all.
-type ClientDeps<Fs extends readonly AnyContextFactory[]> = [Fs[number]] extends [never]
+type ClientDeps<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number]] extends [never]
 	? {}
 	: UnionToIntersection<FactoryContexts<Fs[number]>> extends infer Deps extends ContextMap
 		? Deps
@@ -124,7 +118,7 @@ type FactoryFlags<F> =
 	F extends ContextFactory<any, any, any, any, any, infer Flags> ? Flags : never;
 
 // The flags a command that uses the client parses: those each factory of `Fs` owns, transitively, a spread array's too.
-type ClientFlags<Fs extends readonly AnyContextFactory[]> = [Fs[number]] extends [never]
+type ClientFlags<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number]] extends [never]
 	? {}
 	: UnionToIntersection<FactoryFlags<Fs[number]>> extends infer Flags extends FlagsDef
 		? Flags
@@ -133,7 +127,7 @@ type ClientFlags<Fs extends readonly AnyContextFactory[]> = [Fs[number]] extends
 type DefinitionDeps<D> = D extends CommandDefinition<any, any, any, infer Deps> ? Deps : {};
 
 // The Contexts each definition declares, intersected, those of each definition a spread array may hold too; `any` matches every definition, as in `Crust.add()`.
-type AddedDeps<Ds extends readonly unknown[]> = [Ds[number]] extends [never]
+type AddedDeps<Ds extends ReadonlyArray<unknown>> = [Ds[number]] extends [never]
 	? {}
 	: UnionToIntersection<DefinitionDeps<Ds[number]>>;
 
@@ -147,9 +141,9 @@ export interface Api<
 	// The Contexts of the `.add()`ed commands, which the generated commands do not `.use()`.
 	Added extends ContextMap = {},
 	// The Context factories `.use()` so far: what `.auth()` reads.
-	AuthUse extends readonly AnyContextFactory[] = [],
+	AuthUse extends ReadonlyArray<AnyContextFactory> = [],
 	// Those the last `.auth()` reads: the client's dependencies.
-	ClientUse extends readonly AnyContextFactory[] = [],
+	ClientUse extends ReadonlyArray<AnyContextFactory> = [],
 > {
 	/** Contributes the `api` command and provides the `api` Context; pass it to `.extend()`. */
 	readonly extension: Extension<
@@ -186,14 +180,11 @@ export interface Api<
 	 * commands and the top-level groups, to pass to `.add()`. An operation with a problem is left
 	 * out, and `crust build` fails for one that needs a decision. Reads the spec.
 	 */
-	readonly commands: readonly CommandDefinition<
-		string,
-		readonly string[],
-		CommandShape,
-		MergeContext<Deps, Added>
-	>[];
+	readonly commands: ReadonlyArray<
+		CommandDefinition<string, ReadonlyArray<string>, CommandShape, MergeContext<Deps, Added>>
+	>;
 	/** Context factories or Extensions every generated command `.use()`s, which types `ctx` in the callbacks after it. */
-	use<const Us extends readonly [UseSource, ...UseSource[]]>(
+	use<const Us extends readonly [UseSource, ...Array<UseSource>]>(
 		...sources: Us
 	): Api<
 		Operations,
@@ -234,7 +225,7 @@ export interface Api<
 	/** Overrides by operationId, whose fields replace the rule's; an entry for the same operationId replaces the previous one's fields. */
 	override(entries: Overrides<Operations, Deps>): Api<Operations, Deps, Added, AuthUse, ClientUse>;
 	/** Puts the app's own commands in a group path, such as `"dns records"` (`""` is the root), creating the group when no operation maps to it. */
-	add<const Ds extends readonly CommandDefinition<any, any, any, any>[]>(
+	add<const Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>>(
 		group: string,
 		...definitions: Ds
 	): Api<Operations, Deps, Added & AddedDeps<Ds>, AuthUse, ClientUse>;
@@ -247,11 +238,11 @@ type AnyApi = Api<unknown, any, any, any, any>;
 interface ApiState {
 	/** The `api` Context: the last `.auth()`'s, else one without auth. */
 	readonly client: ContextFactory<"api", void, ApiClient>;
-	readonly sources: readonly UseSource[];
+	readonly sources: ReadonlyArray<UseSource>;
 	readonly onConfirm?: (ctx: ContextBag, message: string) => ConfirmResult | Promise<ConfirmResult>;
 	readonly each?: (operation: Operation) => OperationOverride | undefined;
 	readonly override: Readonly<Record<string, OverrideEntry>>;
-	readonly added: readonly AddedCommands[];
+	readonly added: ReadonlyArray<AddedCommands>;
 }
 
 /** What every handle of one `defineApi()` call shares. */
@@ -270,7 +261,10 @@ interface ApiBase {
 	 */
 	readonly readCommands: Map<
 		ApiState,
-		{ readonly generated: readonly GeneratedDefinition[]; readonly built: () => CommandPlan[] }
+		{
+			readonly generated: ReadonlyArray<GeneratedDefinition>;
+			readonly built: () => Array<CommandPlan>;
+		}
 	>;
 	/** Why a built CLI's `index.json` could not be read, once `commands` tried. */
 	indexFailure?: unknown;
@@ -310,7 +304,7 @@ export function defineApi(options: DefineApiOptions): Api {
 
 	let loaded: OpenApiSpec | undefined;
 	const document = (): OpenApiSpec => (loaded ??= isUrl ? readSpec(spec, id) : spec);
-	let byId: Map<string, Operation[]> | undefined;
+	let byId: Map<string, Array<Operation>> | undefined;
 	const findOperation = async (operationId: string): Promise<Operation> => {
 		byId ??= Map.groupBy(operations(document()).operations, (op) => op.id);
 		const found = byId.get(operationId) ?? [];
@@ -347,7 +341,7 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 					.entries()
 					.map(([group, adds]) => [
 						group,
-						adds.flatMap(({ definitions }) => definitions.map(({ name }) => name)),
+						adds.flatMap(({ definitions }) => definitions.map(({ name }) => name as string)),
 					]),
 			),
 			extensionCommands: ["api"],
@@ -357,7 +351,7 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 	let planned: ReturnType<typeof planCommands> | undefined;
 	const plan = () => (planned ??= planFor(base.document()));
 	// An operation with a problem is never built: the CLI works without it.
-	const built = (): CommandPlan[] => {
+	const built = (): Array<CommandPlan> => {
 		const { diagnostics, commands } = plan();
 		const failed = new Set(diagnostics.map(({ operationId }) => operationId));
 		return commands.filter(({ op }) => !failed.has(op.id));
@@ -366,11 +360,17 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 	// `commands` has generated commands to leave one out of: `api` alone marks nothing.
 	const unavailable = (): Map<string, string> => {
 		const codes = new Map<string, string>();
-		if (!base.readCommands.has(state)) return codes;
+		if (!base.readCommands.has(state)) {
+			return codes;
+		}
 		for (const { method, path, code } of plan().diagnostics) {
-			if (method === undefined || path === undefined) continue;
+			if (method === undefined || path === undefined) {
+				continue;
+			}
 			const label = operationLabel(method, path);
-			if (!codes.has(label)) codes.set(label, code);
+			if (!codes.has(label)) {
+				codes.set(label, code);
+			}
 		}
 		return codes;
 	};
@@ -404,7 +404,9 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 					);
 					return operationIds.map((operationId) => {
 						const found = byId.get(operationId);
-						if (found === undefined) throw mismatch(operationId);
+						if (found === undefined) {
+							throw mismatch(operationId);
+						}
 						return found;
 					});
 				},
@@ -416,7 +418,7 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 	// A built CLI's index names the top-level commands; without it there are none, and the
 	// Extension reports why.
 	let builtIndex: SpecIndex | undefined;
-	const indexed = (): readonly GeneratedDefinition[] => {
+	const indexed = (): ReadonlyArray<GeneratedDefinition> => {
 		try {
 			const index = readBuiltFile(base.id, INDEX_FILE);
 			if (!isSpecIndex(index)) {
@@ -433,7 +435,7 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 	};
 	// The planned command at `words` below where `commands` are added, from the data its command
 	// was built from: the index and the group's file in a built CLI.
-	const planAt = (words: readonly string[]): PlannedCommand | undefined => {
+	const planAt = (words: ReadonlyArray<string>): PlannedCommand | undefined => {
 		const group = words.slice(0, -1).join(" ");
 		const name = words.at(-1);
 		const at = (each: CommandPlan) => each.group === group && each.name === name;
@@ -449,13 +451,15 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 			return { plan: data.plans([root.operationId])[0]!, spec: data.spec };
 		}
 		const grouped = builtIndex.groups.find((each) => each.name === top);
-		if (grouped?.file === undefined) return undefined;
+		if (grouped?.file === undefined) {
+			return undefined;
+		}
 		const data = dataFile(grouped.file);
 		const found = data.plans(grouped.operationIds).find(at);
 		return found && { plan: found, spec: data.spec };
 	};
 	let extension: AnyApi["extension"] | undefined;
-	let commands: readonly GeneratedDefinition[] | undefined;
+	let commands: ReadonlyArray<GeneratedDefinition> | undefined;
 	const handle = Object.freeze({
 		get extension() {
 			return (extension ??= apiExtension(base, state, {
@@ -482,7 +486,7 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 			}
 			return commands;
 		},
-		use: (...sources: readonly UseSource[]) =>
+		use: (...sources: ReadonlyArray<UseSource>) =>
 			createApi(base, { ...state, sources: [...state.sources, ...sources] }),
 		auth: (auth: ApiAuth) =>
 			createApi(base, {
@@ -506,9 +510,9 @@ function createApi(base: ApiBase, state: ApiState): AnyApi {
 						id,
 						{ ...(Object.hasOwn(state.override, id) ? state.override[id] : {}), ...entry },
 					]),
-				]),
+				]) as Record<string, OverrideEntry>,
 			}),
-		add: (group: string, ...definitions: readonly GeneratedDefinition[]) =>
+		add: (group: string, ...definitions: ReadonlyArray<GeneratedDefinition>) =>
 			createApi(base, { ...state, added: [...state.added, { group, definitions }] }),
 	});
 	// The callbacks are stored with an erased `ctx`: each generated command passes them its own,
@@ -531,8 +535,8 @@ function apiExtension(
 		problems,
 	}: {
 		readonly unavailable: () => ReadonlyMap<string, string>;
-		readonly built: () => readonly CommandPlan[];
-		readonly planAt: (words: readonly string[]) => PlannedCommand | undefined;
+		readonly built: () => ReadonlyArray<CommandPlan>;
+		readonly planAt: (words: ReadonlyArray<string>) => PlannedCommand | undefined;
 		readonly problems: () => string | undefined;
 	},
 ): AnyApi["extension"] {
@@ -540,7 +544,7 @@ function apiExtension(
 	// Each `api preview` invocation's generated request, by its parsed `target` array, which core
 	// creates per invocation (a caller's signal is not): the hooks do not `.use()` the client, whose
 	// dependencies' flags would otherwise go on every command of the app.
-	const previews = new WeakMap<readonly string[], GeneratedPreview>();
+	const previews = new WeakMap<ReadonlyArray<string>, GeneratedPreview>();
 	/**
 	 * The generated commands of this handle that the command at a canonical `path`, whose snapshot
 	 * is `command`, can be. Where the app's tree places a top-level generated command on the path
@@ -549,17 +553,24 @@ function apiExtension(
 	 * path names and `command` has the shape of. Reads no group file a path does not route through.
 	 */
 	const generatedAt = (
-		path: readonly string[],
+		path: ReadonlyArray<string>,
 		command: () => CommandSnapshot,
 		commandPathOf: ExtensionContext["commandPathOf"],
-	): readonly MountedCommand[] => {
+	): ReadonlyArray<MountedCommand> => {
 		const generated = base.readCommands.get(state)?.generated ?? [];
-		const tails: { readonly words: readonly string[]; readonly mount: readonly string[] }[] = [];
+		const tails: Array<{
+			readonly words: ReadonlyArray<string>;
+			readonly mount: ReadonlyArray<string>;
+		}> = [];
 		for (let depth = 1; depth < path.length; depth++) {
 			for (const definition of generated) {
-				if (definition.name !== path[depth]) continue;
+				if (definition.name !== path[depth]) {
+					continue;
+				}
 				const mount = commandPathOf(definition);
-				if (mount === undefined) continue;
+				if (mount === undefined) {
+					continue;
+				}
 				const words = path.slice(depth);
 				if (mount.length === depth + 1 && mount.every((word, at) => word === path[at])) {
 					const found = planAt(words);
@@ -597,11 +608,18 @@ function apiExtension(
 			}),
 		)
 		.setup((ctx) => {
-			if (base.indexFailure !== undefined) throw base.indexFailure;
+			if (base.indexFailure !== undefined) {
+				// oxlint-disable-next-line typescript/only-throw-error -- rethrows the value the index load failed with.
+				throw base.indexFailure;
+			}
 			// A built CLI's commands were checked when it was built.
-			if (!isSourceRun()) return;
+			if (!isSourceRun()) {
+				return;
+			}
 			for (const [chain, { generated }] of base.readCommands) {
-				if (chain === state) continue;
+				if (chain === state) {
+					continue;
+				}
 				if (generated.some((definition) => ctx.commandPathOf(definition) !== undefined)) {
 					throw mismatch("the app holds generated commands of another chain of this API");
 				}
@@ -612,7 +630,9 @@ function apiExtension(
 			if (ctx.commandPath.length === 3 && api === "api" && preview === "preview") {
 				const { target, argv } = ctx.args;
 				// A request path is previewed by the command itself; its values are not checked yet.
-				if (!isWords(target) || target.length === 0 || target[0]!.startsWith("/")) return;
+				if (!isWords(target) || target.length === 0 || target[0]!.startsWith("/")) {
+					return;
+				}
 				const parsed = await ctx.parseCommandArgv([root!, ...target], isWords(argv) ? argv : []);
 				// The target's snapshot: walking the root's builds only the commands on its path.
 				const candidates = generatedAt(
@@ -641,7 +661,7 @@ function apiExtension(
 				}
 				// A binding is never called: its value is the placeholder `{name}`. The builder asks only
 				// for those the operation has an input of, as the command does.
-				const bound: string[] = [];
+				const bound: Array<string> = [];
 				const request = await operationRequest(
 					found.spec,
 					found.plan,
@@ -657,7 +677,9 @@ function apiExtension(
 		// A broken build fails every invocation with why, also one a missing command fails first.
 		.onError((error, ctx) => {
 			const failure = base.indexFailure;
-			if (failure === undefined || error === failure) return;
+			if (failure === undefined || error === failure) {
+				return;
+			}
 			return () =>
 				ctx.stderr(`Error: ${failure instanceof Error ? failure.message : String(failure)}`);
 		});
@@ -667,8 +689,12 @@ function apiExtension(
 		const holds = base.readCommands.has(state);
 		// Before any file: for an app that holds the commands, one that needs a decision fails the build.
 		const problem = holds ? problems() : undefined;
-		if (problem !== undefined) throw new Error(problem);
-		if (!(spec instanceof URL)) return [];
+		if (problem !== undefined) {
+			throw new Error(problem);
+		}
+		if (!(spec instanceof URL)) {
+			return [];
+		}
 		// `id` names one directory; `artifactPath` alone would accept `a/b`.
 		if (/[\\/]/.test(id)) {
 			throw new Error(`\`id\` must be a single directory name, got ${JSON.stringify(id)}.`);
@@ -690,7 +716,9 @@ function apiExtension(
 		// This handle's commands are not in the app, or it generates none: another handle's may be.
 		if (missing === undefined || plans.length === 0) {
 			for (const [chain, other] of base.readCommands) {
-				if (chain === state) continue;
+				if (chain === state) {
+					continue;
+				}
 				const otherPlans = other.built();
 				if (otherPlans.length > 0 && missingCommands(snapshot, otherPlans) !== undefined) {
 					throw mismatch("the app's generated commands are those of another handle of this API");
@@ -714,10 +742,10 @@ interface PlannedCommand {
 
 /** A planned command, and its path below the root where the app first adds it. */
 interface MountedCommand extends PlannedCommand {
-	readonly path: readonly string[];
+	readonly path: ReadonlyArray<string>;
 }
 
 /** Whether an argument value is a list of words, as a variadic string argument's. */
-function isWords(value: unknown): value is readonly string[] {
+function isWords(value: unknown): value is ReadonlyArray<string> {
 	return Array.isArray(value) && value.every((word) => typeof word === "string");
 }

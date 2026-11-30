@@ -705,7 +705,7 @@ function _typecheckExtendsSixtyExtensionsInOneCall() {
 }
 
 function _typecheckExtendsOpenRestExtensionTuple(
-	rest: readonly [typeof e0, ...(typeof e1)[]],
+	rest: readonly [typeof e0, ...Array<typeof e1>],
 	optional: readonly [typeof e0, typeof e1, typeof e2?],
 ) {
 	const app = new Crust("rest").extend(...rest);

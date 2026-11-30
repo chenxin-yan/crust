@@ -1,16 +1,13 @@
-import {
-	type CommandDefinition,
-	type CommandShape,
-	defineCommand,
-	defineExtension,
-	type ExtensionFactory,
-} from "@crustjs/core";
+import { defineCommand, defineExtension } from "@crustjs/core";
+import type { CommandDefinition, CommandShape, ExtensionFactory } from "@crustjs/core";
 import { isCompiledExecutable } from "@crustjs/utils/artifacts";
 import { shellQuote } from "@crustjs/utils/process";
 import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
 
-import { type McpServerOptions, serveFromSnapshot } from "./server.ts";
-import { MCP_COMMAND_NAME, type McpToolAnnotations } from "./tools.ts";
+import { serveFromSnapshot } from "./server.ts";
+import type { McpServerOptions } from "./server.ts";
+import { MCP_COMMAND_NAME } from "./tools.ts";
+import type { McpToolAnnotations } from "./tools.ts";
 
 declare module "@crustjs/core" {
 	interface CommandExtras {
@@ -33,7 +30,7 @@ export interface McpExtensionOptions extends McpServerOptions {
 /** How an MCP client starts this CLI: the executable plus all arguments, including `mcp`. */
 export interface McpLaunch {
 	readonly command: string;
-	readonly args: readonly string[];
+	readonly args: ReadonlyArray<string>;
 }
 
 /**
@@ -45,7 +42,7 @@ export function resolveLaunch(
 	execPath: string,
 	entry: string | undefined,
 	compiled: boolean,
-	execArgv: readonly string[] = [],
+	execArgv: ReadonlyArray<string> = [],
 ): McpLaunch {
 	return compiled || entry === undefined
 		? { command: execPath, args: [MCP_COMMAND_NAME] }

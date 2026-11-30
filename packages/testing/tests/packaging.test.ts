@@ -80,18 +80,22 @@ function pack(name: string): void {
 	tarballs.set(name, filename);
 }
 
-function createConsumer(label: string, source: string, packages: readonly string[]): string {
+function createConsumer(label: string, source: string, packages: ReadonlyArray<string>): string {
 	const dir = join(workRoot, label);
 	const modules = join(dir, "node_modules");
 	for (const name of packages) {
 		const tarball = tarballs.get(name);
-		if (tarball === undefined) throw new Error(`${name} was not packed`);
+		if (tarball === undefined) {
+			throw new Error(`${name} was not packed`);
+		}
 		const dest = join(modules, "@crustjs", name);
 		mkdirSync(dest, { recursive: true });
 		const untar = spawnSync("tar", ["-xzf", tarball, "-C", dest, "--strip-components=1"], {
 			timeout: 30_000,
 		});
-		if (untar.status !== 0) throw new Error(`tar failed for ${name}:\n${untar.stderr.toString()}`);
+		if (untar.status !== 0) {
+			throw new Error(`tar failed for ${name}:\n${untar.stderr.toString()}`);
+		}
 	}
 	mkdirSync(join(modules, "@types"), { recursive: true });
 	symlinkSync(nodeTypes, join(modules, "@types/node"));
@@ -115,11 +119,14 @@ function createConsumer(label: string, source: string, packages: readonly string
 	return dir;
 }
 
-function expectClean(file: string, args: string[], cwd: string, expectedStdout: string): void {
+function expectClean(file: string, args: Array<string>, cwd: string, expectedStdout: string): void {
 	const result = spawnSync(file, args, { cwd, timeout: 60_000 });
 	expect(result.stderr.toString()).toBe("");
-	if (expectedStdout === "") expect(result.stdout.toString()).toBe("");
-	else expect(result.stdout.toString()).toContain(expectedStdout);
+	if (expectedStdout === "") {
+		expect(result.stdout.toString()).toBe("");
+	} else {
+		expect(result.stdout.toString()).toContain(expectedStdout);
+	}
 	expect(result.status).toBe(0);
 }
 
@@ -136,7 +143,9 @@ beforeAll(() => {
 	}
 	workRoot = mkdtempSync(join(tmpdir(), "crust-testing-packed-"));
 	mkdirSync(join(workRoot, "packs"));
-	for (const name of ["utils", "core", "style", "prompts", "testing"]) pack(name);
+	for (const name of ["utils", "core", "style", "prompts", "testing"]) {
+		pack(name);
+	}
 });
 
 afterAll(() => {

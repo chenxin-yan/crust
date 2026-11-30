@@ -12,7 +12,9 @@ let ignoredMask: number | undefined;
  * Bun restores the previous disposition on listener removal (oven-sh/bun#47574).
  */
 export function isSignalIgnored(signal: NodeJS.Signals): boolean {
-	if (process.platform !== "linux" || process.versions.bun === undefined) return false;
+	if (process.platform !== "linux" || process.versions.bun === undefined) {
+		return false;
+	}
 	ignoredMask ??= readIgnoredMask();
 	const number = process.getBuiltinModule("node:os").constants.signals[signal];
 	return number !== undefined && number <= 32 && ((ignoredMask >>> (number - 1)) & 1) === 1;

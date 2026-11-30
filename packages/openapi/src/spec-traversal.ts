@@ -19,7 +19,9 @@ export const METHODS = [
  */
 export function refTarget(spec: OpenApiSpec, ref: string): unknown {
 	const keys = pointerKeys(ref);
-	if (keys === undefined) return undefined;
+	if (keys === undefined) {
+		return undefined;
+	}
 	let target: unknown = spec;
 	for (const key of keys) {
 		target =
@@ -31,14 +33,16 @@ export function refTarget(spec: OpenApiSpec, ref: string): unknown {
 }
 
 /** The keys a local `$ref`'s JSON Pointer fragment walks from the document root, or `undefined` for another fragment. */
-export function pointerKeys(ref: string): string[] | undefined {
+export function pointerKeys(ref: string): Array<string> | undefined {
 	let pointer: string;
 	try {
 		pointer = decodeURIComponent(ref.slice(1));
 	} catch {
 		return undefined;
 	}
-	if (pointer !== "" && !pointer.startsWith("/")) return undefined;
+	if (pointer !== "" && !pointer.startsWith("/")) {
+		return undefined;
+	}
 	return pointer
 		.split("/")
 		.slice(1)
@@ -59,7 +63,9 @@ export function pathItem(
 	) {
 		seen.add(ref);
 		const target = refTarget(spec, ref);
-		if (typeof target !== "object" || target === null || Array.isArray(target)) break;
+		if (typeof target !== "object" || target === null || Array.isArray(target)) {
+			break;
+		}
 		const { $ref: _ref, ...siblings } = current;
 		current = { ...target, ...siblings };
 	}
@@ -74,9 +80,11 @@ export interface RawOperation {
 	readonly shared: unknown;
 }
 
-export function rawOperations(spec: OpenApiSpec): RawOperation[] {
+export function rawOperations(spec: OpenApiSpec): Array<RawOperation> {
 	return Object.entries(spec.paths ?? {}).flatMap(([path, item]) => {
-		if (!path.startsWith("/") || typeof item !== "object" || item === null) return [];
+		if (!path.startsWith("/") || typeof item !== "object" || item === null) {
+			return [];
+		}
 		const resolved = pathItem(spec, item as Readonly<Record<string, unknown>>);
 		return METHODS.flatMap((method) => {
 			const operation = resolved[method];
@@ -97,17 +105,22 @@ export function deref(spec: OpenApiSpec, value: unknown): unknown {
 	for (;;) {
 		const ref =
 			typeof value === "object" && value !== null ? (value as { $ref?: unknown }).$ref : undefined;
-		if (!isLocalRef(ref) || seen.has(ref)) return value;
+		if (!isLocalRef(ref) || seen.has(ref)) {
+			return value;
+		}
 		seen.add(ref);
 		const target = refTarget(spec, ref);
-		if (target === undefined) return value;
+		if (target === undefined) {
+			return value;
+		}
 		value = target;
 	}
 }
 
 /** The path item's `parameters`, minus those the operation redefines (same `name` and `in`), then the operation's. */
-export function mergeParameters(spec: OpenApiSpec, shared: unknown, own: unknown): unknown[] {
-	const list = (parameters: unknown): unknown[] => (Array.isArray(parameters) ? parameters : []);
+export function mergeParameters(spec: OpenApiSpec, shared: unknown, own: unknown): Array<unknown> {
+	const list = (parameters: unknown): Array<unknown> =>
+		Array.isArray(parameters) ? parameters : [];
 	const key = (parameter: unknown): string | undefined => {
 		const { name, in: location } = (deref(spec, parameter) ?? {}) as {
 			name?: unknown;

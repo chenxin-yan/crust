@@ -8,7 +8,8 @@ import HIGHLIGHTED from "virtual:landing-twoslash";
 import { Code } from "@/components/landing/Code";
 import Showcase from "@/components/landing/Showcase";
 import { baseOptions, roadmapUrl } from "@/lib/layout.shared";
-import { PACKAGES, type PackageSlug } from "@/lib/packages";
+import { PACKAGES } from "@/lib/packages";
+import type { PackageSlug } from "@/lib/packages";
 import { buildPageMeta } from "@/lib/seo";
 
 // A head link, unlike a side-effect import, keeps the landing theme off docs pages.
@@ -41,6 +42,7 @@ export const Route = createFileRoute("/")({
 		try {
 			return { npmVersions: await getNpmVersions() };
 		} catch (error) {
+			// oxlint-disable-next-line no-console -- a server-side loader has only the server log to report to.
 			console.error("[docs] Failed to load npm versions", error);
 			return { npmVersions: {} };
 		}
@@ -58,7 +60,7 @@ const moduleEntry = (slug: PackageSlug): LandingModule => ({
 	doc: `modules/${slug}`,
 });
 
-export const MODULES: readonly LandingModule[] = [
+export const MODULES: ReadonlyArray<LandingModule> = [
 	moduleEntry("core"),
 	moduleEntry("extensions"),
 	moduleEntry("completion"),
@@ -107,7 +109,9 @@ async function fetchNpmVersion(pkg: string): Promise<string | null> {
 			headers: { Accept: "application/json" },
 			signal: AbortSignal.timeout(3000),
 		});
-		if (!res.ok) return null;
+		if (!res.ok) {
+			return null;
+		}
 		const data: unknown = await res.json();
 		return hasVersion(data) ? data.version : null;
 	} catch {

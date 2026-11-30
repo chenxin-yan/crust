@@ -21,7 +21,9 @@ const packDir = join(testRoot, "packs");
 
 async function stageSampleCli() {
 	const target = hostTarget();
-	if (!target) throw new Error(`Unsupported smoke-test host: ${process.platform}-${process.arch}`);
+	if (!target) {
+		throw new Error(`Unsupported smoke-test host: ${process.platform}-${process.arch}`);
+	}
 	rmSync(testRoot, { recursive: true, force: true });
 	mkdirSync(join(sampleDir, "src"), { recursive: true });
 	writeFileSync(
@@ -52,7 +54,9 @@ console.log(args.join(" ") || "resolver-ok");
 			"--no-validate",
 			"--no-typecheck",
 		]);
-		if (result.exitCode !== 0) throw new Error(result.stderr);
+		if (result.exitCode !== 0) {
+			throw new Error(result.stderr);
+		}
 	} finally {
 		process.cwd = originalCwd;
 	}
@@ -74,11 +78,13 @@ afterAll(() => {
 describe.each(["bun", "npm", "pnpm"] as const)("package manager smoke (%s)", (packageManager) => {
 	it("installs and runs both the .bin command and root launcher", async () => {
 		for (const command of [packageManager, "npm"]) {
-			if (!which(command)) throw new Error(`${command} is required for this smoke test.`);
+			if (!which(command)) {
+				throw new Error(`${command} is required for this smoke test.`);
+			}
 		}
 
 		await stageSampleCli();
-		const manifest = JSON.parse(readFileSync(join(stageDir, "manifest.json"), "utf-8")) as {
+		const manifest = JSON.parse(readFileSync(join(stageDir, "manifest.json"), "utf8")) as {
 			root: { name: string };
 			packages: Array<{ name: string; dir: string }>;
 		};
@@ -141,5 +147,5 @@ describe.each(["bun", "npm", "pnpm"] as const)("package manager smoke (%s)", (pa
 		});
 		expect(launcher.exitCode, launcher.stderr).toBe(0);
 		expect(launcher.stdout.trim()).toBe("launcher-ok");
-	}, 30000);
+	}, 30_000);
 });

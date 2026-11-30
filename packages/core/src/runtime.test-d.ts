@@ -4,28 +4,30 @@ import type { Equal, Expect, Repeat } from "../tests/helpers.ts";
 import {
 	Crust,
 	defineCommand,
-	type AnyContextInstance,
-	type AnyCrust,
-	type ArgsDef,
-	type FlagsDef,
-	type CommandShape,
-	type ContextInstance,
-	type ExtensionFactory,
-	type InputArgs,
-	type InputFlags,
-	type RunInput,
-	type RunOutcome,
 	defineFlag,
 	defineArg,
 	defineContext,
 	defineExtension,
+} from "./index.ts";
+import type {
+	AnyContextInstance,
+	AnyCrust,
+	ArgsDef,
+	FlagsDef,
+	CommandShape,
+	ContextInstance,
+	ExtensionFactory,
+	InputArgs,
+	InputFlags,
+	RunInput,
+	RunOutcome,
 } from "./index.ts";
 import type { CommandSectionInput } from "./types.ts";
 
 function _checkedInvocation(
 	broad: AnyCrust,
 	openArgs: Crust<{}, ArgsDef>,
-	path: readonly string[],
+	path: ReadonlyArray<string>,
 ) {
 	const root = new Crust("root");
 	void root.run([]);
@@ -112,8 +114,8 @@ function _genericCommandNameWithLiteralAliases() {
 
 function _localMetadata(
 	title: string,
-	aliases: string[],
-	only: [string, ...string[]],
+	aliases: Array<string>,
+	only: [string, ...Array<string>],
 	text: string,
 ) {
 	// @ts-expect-error -- audiences are constructively nonempty
@@ -124,14 +126,14 @@ function _localMetadata(
 	defineCommand("child", { aliases, sections: [{ title, body: text }] }, (b) => b);
 }
 
-function _localAliasProofIsNotDestinationProof(aliases: string[]) {
+function _localAliasProofIsNotDestinationProof(aliases: Array<string>) {
 	const dynamic = defineCommand("child", { aliases }, (b) => b);
 	new Crust("cli").add(dynamic);
 	defineCommand("parent", (b) => b.add(dynamic));
 	new Crust("cli").add(defineCommand("child", { aliases: ["c", "c"] }, (b) => b));
 }
 
-function _runtimeAliasesKeepOtherPathsTyped(aliases: string[]) {
+function _runtimeAliasesKeepOtherPathsTyped(aliases: Array<string>) {
 	const app = new Crust("cli")
 		.add(defineCommand("test", { aliases }, (c) => c.action(() => 1)))
 		.command("why", (c) => c.action(() => 2));
@@ -199,7 +201,7 @@ function _contextBoundaries(name: string, flags: FlagsDef) {
 	void [auth, checked];
 }
 
-function _providedContextCollections(instances: readonly ContextInstance[]) {
+function _providedContextCollections(instances: ReadonlyArray<ContextInstance>) {
 	new Crust("cli").provide(...instances);
 }
 
@@ -220,7 +222,7 @@ function _broadProviderValueEvidence(name: string) {
 	new Crust("app").provide(unknownProvider()).provide(text()).provide(dependent());
 }
 
-function _commandCompositionBoundary(definitions: readonly ReturnType<typeof defineCommand>[]) {
+function _commandCompositionBoundary(definitions: ReadonlyArray<ReturnType<typeof defineCommand>>) {
 	new Crust("cli").add(...definitions);
 	const app = new Crust("cli").flags({ known: { type: "number" } }).add(...definitions);
 	void app.run([], { flags: { known: 1 } });
@@ -322,10 +324,10 @@ function _localInputHolders() {
 }
 
 function _widenedChoicesTypeInputAsTheirElement(
-	choices: string[],
+	choices: Array<string>,
 	optional: readonly ["allowed"] | undefined,
 	conditional: readonly ["allowed"] | readonly ["other"],
-	templates: readonly ("vue" | "react")[],
+	templates: ReadonlyArray<"vue" | "react">,
 ) {
 	const app = new Crust("app").flags({
 		mode: { type: "string", choices },
@@ -337,9 +339,9 @@ function _widenedChoicesTypeInputAsTheirElement(
 	void new Crust("app")
 		.flags({ mode: importFlag(choices) })
 		.run([], { flags: { mode: "any text" } });
-	type Flags = InputFlags<{ mode: { type: "string"; choices: string[] } }>;
+	type Flags = InputFlags<{ mode: { type: "string"; choices: Array<string> } }>;
 	type _flags = Expect<Equal<Flags["mode"], string | undefined>>;
-	type Args = InputArgs<[{ name: "mode"; type: "string"; choices: string[] }]>;
+	type Args = InputArgs<[{ name: "mode"; type: "string"; choices: Array<string> }]>;
 	type _args = Expect<Equal<Args["mode"], string | undefined>>;
 	const closed = new Crust("app").flags({ template: { type: "string", choices: templates } });
 	void closed.run([], { flags: { template: "vue" } });
@@ -358,7 +360,7 @@ function _widenedChoicesTypeInputAsTheirElement(
 		.run([], { flags: { mode: "allowed" } });
 }
 
-function importFlag(choices: string[]) {
+function importFlag(choices: Array<string>) {
 	return defineFlag({ type: "string", choices });
 }
 
@@ -404,7 +406,7 @@ function _conditionalOutputs(variadic: true | undefined, defaultValue: string | 
 	new Crust("app").args({ name: "value", type: "string", variadic }).action(({ args }) => {
 		// @ts-expect-error -- checked optional variadic may produce an array
 		const _scalar: string | undefined = args.value;
-		const _correct: string | string[] | undefined = args.value;
+		const _correct: string | Array<string> | undefined = args.value;
 	});
 	new Crust("app")
 		.flags({ value: { type: "string", default: defaultValue } })
@@ -856,15 +858,20 @@ function _conditionalHelperReadonlyCollections(condition: boolean) {
 		? { type: "json", default: payload }
 		: { type: "json" };
 	const data = defineFlag(json);
-	if ("default" in data) data.default.value = 2; // Payload mutability is not definition proof.
+	if ("default" in data) {
+		data.default.value = 2;
+	} // Payload mutability is not definition proof.
 }
 
 function _openProviderNamespace() {
 	// The `ExtensionFactory` JSDoc's open provider form is writable from the package entry.
 	const logger = defineContext("logger").setup(() => "logger");
-	const optionalLogger: ExtensionFactory<[enabled: boolean], {}, readonly AnyContextInstance[]> =
-		defineExtension("test:open-providers").factory((extension, enabled: boolean) =>
-			enabled ? extension.provide(logger()) : extension,
-		);
+	const optionalLogger: ExtensionFactory<
+		[enabled: boolean],
+		{},
+		ReadonlyArray<AnyContextInstance>
+	> = defineExtension("test:open-providers").factory((extension, enabled: boolean) =>
+		enabled ? extension.provide(logger()) : extension,
+	);
 	void optionalLogger;
 }

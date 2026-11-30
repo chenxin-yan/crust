@@ -22,8 +22,9 @@ export function stageNodeExeDependencies(stageDir: string): void {
 	const backend = Object.fromEntries(
 		NODE_EXE_BACKEND_PACKAGES.map((name) => {
 			const range = crustPackage.optionalDependencies[name];
-			if (range === undefined)
+			if (range === undefined) {
 				throw new Error(`packages/crust/package.json must optionally depend on ${name}.`);
+			}
 			return [name, range];
 		}),
 	);
@@ -33,7 +34,9 @@ export function stageNodeExeDependencies(stageDir: string): void {
 	) as DistributionManifest;
 	for (const dir of [manifest.root.dir, ...manifest.packages.map((pkg) => pkg.dir)]) {
 		const path = join(stageDir, dir, "package.json");
-		const packageJson = JSON.parse(readFileSync(path, "utf8"));
+		const packageJson = JSON.parse(readFileSync(path, "utf8")) as {
+			optionalDependencies?: Record<string, string>;
+		};
 		writeFileSync(
 			path,
 			`${JSON.stringify(
@@ -48,4 +51,6 @@ export function stageNodeExeDependencies(stageDir: string): void {
 	}
 }
 
-if (import.meta.main) stageNodeExeDependencies(join(import.meta.dirname, "..", ".crust"));
+if (import.meta.main) {
+	stageNodeExeDependencies(join(import.meta.dirname, "..", ".crust"));
+}

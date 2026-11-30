@@ -37,7 +37,9 @@ function bundle(imports: string, body?: string): string {
 			timeout: 30_000,
 		},
 	);
-	if (result.status !== 0) throw new Error(`bundle failed:\n${result.stderr}`);
+	if (result.status !== 0) {
+		throw new Error(`bundle failed:\n${result.stderr}`);
+	}
 	return readFileSync(outfile, "utf8");
 }
 

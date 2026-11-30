@@ -4,7 +4,8 @@ import { Crust, defineCommand } from "@crustjs/core";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { bearerAuth } from "./bearer-auth.ts";
-import { type ApiAuth, type ApiClient, type AuthAttempt, fetchNextPage } from "./client.ts";
+import { fetchNextPage } from "./client.ts";
+import type { ApiAuth, ApiClient, AuthAttempt } from "./client.ts";
 import { defineApi } from "./define-api.ts";
 
 interface Call {
@@ -16,13 +17,13 @@ interface Call {
 
 /** Stubs `fetch`: `respond` answers each call, which is recorded. */
 function stubFetch(respond: (call: Call, index: number) => Response) {
-	const calls: Call[] = [];
+	const calls: Array<Call> = [];
 	vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
 		const call: Call = {
 			url: url.href,
 			method: init.method ?? "GET",
 			authorization: new Headers(init.headers).get("authorization"),
-			body: init.body == null ? undefined : String(init.body),
+			body: init.body === null || init.body === undefined ? undefined : String(init.body),
 		};
 		calls.push(call);
 		return respond(call, calls.length - 1);
@@ -47,11 +48,13 @@ async function withApi(auth: ApiAuth, use: (api: ApiClient) => Promise<void>) {
 			),
 		);
 	const outcome = await app.run(["call"]);
-	if (outcome.status === "failed") throw outcome.error;
+	if (outcome.status === "failed") {
+		throw outcome.error;
+	}
 }
 
 /** An attempt with token `value` that refreshes to the next token once per call of `retry`. */
-function attempts(values: string[], retries: string[] = []): AuthAttempt {
+function attempts(values: Array<string>, retries: Array<string> = []): AuthAttempt {
 	const [value, ...rest] = values;
 	return {
 		headers: { authorization: `Bearer ${value}` },
@@ -88,7 +91,7 @@ describe("api client auth retry", () => {
 
 	it("retries a 401 once with the attempt retry returns, from the first hop, and keeps it for later requests and pages", async () => {
 		const calls = stubFetch((call, index) => (index === 0 ? unauthorized() : ok()));
-		const retries: string[] = [];
+		const retries: Array<string> = [];
 		const cancel = vi.spyOn(ReadableStream.prototype, "cancel");
 		await withApi(
 			() => attempts(["AT1", "AT2"], retries),
@@ -221,10 +224,14 @@ describe("api client auth retry", () => {
 	});
 
 	it("never retries a 403, a 5xx, a stream body, the caller's own Authorization, or an off-origin 401", async () => {
-		const retries: string[] = [];
+		const retries: Array<string> = [];
 		const calls = stubFetch(({ url }) => {
-			if (url.endsWith("/forbidden")) return new Response(null, { status: 403 });
-			if (url.endsWith("/down")) return new Response(null, { status: 503 });
+			if (url.endsWith("/forbidden")) {
+				return new Response(null, { status: 403 });
+			}
+			if (url.endsWith("/down")) {
+				return new Response(null, { status: 503 });
+			}
 			if (url.endsWith("/moved")) {
 				return new Response(null, {
 					status: 302,
@@ -264,7 +271,7 @@ describe("api client auth headers and bodies", () => {
 		const calls = stubFetch(ok);
 		const error = await withApi(auth, async (api) => {
 			await api.fetch("/me");
-		}).catch((caught: unknown) => caught);
+		}).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(TypeError);
 		expect((error as Error).message).toBe("The auth header value is not valid");
 		expect((error as Error).cause).toBeUndefined();
@@ -296,10 +303,12 @@ describe("api client auth headers and bodies", () => {
 		"retries with the %s body as it was when the request was first sent",
 		async (_name, create, mutate) => {
 			const body = create();
-			const sent: string[] = [];
+			const sent: Array<string> = [];
 			vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
 				sent.push(await new Response(init.body).text());
-				if (sent.length > 1) return ok();
+				if (sent.length > 1) {
+					return ok();
+				}
 				// The caller changes its object while the first response is pending.
 				(mutate as (value: typeof body) => void)(body);
 				return unauthorized();
@@ -311,12 +320,14 @@ describe("api client auth headers and bodies", () => {
 				},
 			);
 			expect(sent).toHaveLength(2);
-			for (const text of sent) expect(text).toMatch(/amount(=|"\r\n\r\n)1(?!00)/);
+			for (const text of sent) {
+				expect(text).toMatch(/amount(=|"\r\n\r\n)1(?!00)/);
+			}
 		},
 	);
 
 	it("does not retry when the request set any header the attempt would have set", async () => {
-		const retries: string[] = [];
+		const retries: Array<string> = [];
 		const calls = stubFetch(unauthorized);
 		await withApi(
 			() => ({

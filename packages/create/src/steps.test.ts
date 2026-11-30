@@ -13,7 +13,7 @@ describe("runSteps", () => {
 	it("reports a missing editor through the stderr option", async () => {
 		const cwd = mkdtempSync(join(tmpdir(), "crust-create-steps-"));
 		vi.stubEnv("EDITOR", "crust-missing-editor");
-		const warnings: string[] = [];
+		const warnings: Array<string> = [];
 		try {
 			await runSteps([{ type: "open-editor" }], cwd, {
 				stderr: (text) => warnings.push(text),

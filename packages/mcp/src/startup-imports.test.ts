@@ -6,7 +6,9 @@ const state = vi.hoisted(() => ({ allowSdk: false, rankingLoaded: false }));
 
 // The SDK takes ~100 ms to load; a CLI using mcp() should pay that only when `mcp` runs.
 vi.mock("@modelcontextprotocol/server", async (importOriginal) => {
-	if (!state.allowSdk) throw new Error("the MCP SDK was loaded on import");
+	if (!state.allowSdk) {
+		throw new Error("the MCP SDK was loaded on import");
+	}
 	return importOriginal();
 });
 vi.mock("@modelcontextprotocol/server/stdio", () => {

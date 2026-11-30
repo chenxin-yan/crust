@@ -3,11 +3,12 @@
  * inspex adds `"<name>": { paths; components; operations }` for each `<name>.openapi.jsonc` in the
  * program, in openapi-typescript's shapes.
  */
+// oxlint-disable-next-line typescript/no-empty-object-type -- generated clients add keys by declaration merging.
 export interface Specs {}
 
 type Scalar = string | number | boolean;
 /** A path, query or header parameter value: a scalar, an array of scalars, or an object of scalars. */
-type ParamValue = Scalar | readonly Scalar[] | { readonly [key: string]: Scalar | undefined };
+type ParamValue = Scalar | ReadonlyArray<Scalar> | { readonly [key: string]: Scalar | undefined };
 
 /** What `call()` takes for an operation it has no types for. */
 export interface CallInput {
@@ -100,7 +101,8 @@ export type ParamNamesOf<Op> = unknown extends Op
 	: Op extends { parameters: infer Parameters }
 		? LocationNames<Parameters, "path" | "query" | "header">
 		: never;
-type ObjectKeys<T> = T extends readonly unknown[] ? never : T extends object ? KeysOf<T> : never;
+type ObjectKeys<T> =
+	T extends ReadonlyArray<unknown> ? never : T extends object ? KeysOf<T> : never;
 type JsonBodyNames<Body> = [Defined<Body>] extends [never]
 	? never
 	: Defined<Body> extends { content: infer Content }

@@ -37,7 +37,7 @@ type Nest<
 	Depth extends number,
 	Leaf = void,
 	Mid = void,
-	Acc extends readonly unknown[] = [],
+	Acc extends ReadonlyArray<unknown> = [],
 > = Acc["length"] extends Depth
 	? { args: []; flags: {}; children: {}; result: Leaf }
 	: {
@@ -101,7 +101,7 @@ function _typecheckKeepsDynamicallyAssembledExtensionsAndContributionArraysRunti
 	const condition = (globalThis as { __never?: boolean }).__never === true;
 
 	// Homogeneous variable-length contribution arrays may be empty at runtime.
-	const homoCommands: (typeof foo)[] = condition ? [foo] : [];
+	const homoCommands: Array<typeof foo> = condition ? [foo] : [];
 	const homoExt = defineExtension("homo").add(...homoCommands);
 	const homoApp = new Crust("cli").extend(homoExt);
 
@@ -112,7 +112,7 @@ function _typecheckKeepsDynamicallyAssembledExtensionsAndContributionArraysRunti
 	const bothApp = new Crust("cli").extend(extFoo, extBar);
 
 	// A variable-length Extension list may install nothing.
-	const extensionList: (typeof extFoo)[] = condition ? [extFoo] : [];
+	const extensionList: Array<typeof extFoo> = condition ? [extFoo] : [];
 	const spreadApp = new Crust("cli").extend(...extensionList);
 
 	void homoApp.run(["foo"]);
@@ -276,14 +276,14 @@ function _typecheckResolvesActionResultsForLiteralPathsPastTheDepthCap() {
 	// A path variable widened past the cap cannot name its command statically,
 	// so the shape (and its result) widens to unknown instead of an ancestor's.
 	type _widenedResult = Expect<
-		Equal<CommandShapeAt<Root, readonly ["root", ...string[]]>["result"], unknown>
+		Equal<CommandShapeAt<Root, readonly ["root", ...Array<string>]>["result"], unknown>
 	>;
 	// A CommandPath<Tree>-typed variable (union of literal tuples and widened
 	// arrays) never resolves to never, and a widened head widens instead.
 	type _pathVariable = CommandShapeAt<Root, CommandPath<DeepTree>>["result"];
 	type _pathVariableSound = Expect<Equal<[_pathVariable] extends [never] ? true : false, false>>;
 	type _widenedHead = Expect<
-		Equal<CommandShapeAt<Root, readonly [string, ...string[]]>["result"], unknown>
+		Equal<CommandShapeAt<Root, readonly [string, ...Array<string>]>["result"], unknown>
 	>;
 }
 
@@ -342,7 +342,7 @@ function _typecheckBindsValidPathsOnLargeAppsWithoutTS2590() {
 	// @ts-expect-error -- unknown subcommand under a valid prefix
 	void app.run(["group", "nope"], { flags: { mode: "fast" } });
 
-	type PathAt<Path extends readonly string[]> = Parameters<typeof app.at<Path>>[0];
+	type PathAt<Path extends ReadonlyArray<string>> = Parameters<typeof app.at<Path>>[0];
 	type _nested = Expect<
 		Equal<PathAt<readonly ["group", ""]>, readonly ["group"] | readonly ["group", "add"]>
 	>;
@@ -355,7 +355,7 @@ function _typecheckSuggestsContinuationsInTreesDeeperThanTheDepthCap() {
 	// @ts-expect-error -- a typo below the cap is still rejected
 	void app.at(["root", "next", "nope"]);
 
-	type PathAt<Path extends readonly string[]> = Parameters<typeof app.at<Path>>[0];
+	type PathAt<Path extends ReadonlyArray<string>> = Parameters<typeof app.at<Path>>[0];
 	type SeventeenDeep = readonly [...FifteenDeep, "next", "next"];
 	type _deepValid = Expect<Equal<PathAt<SeventeenDeep>, SeventeenDeep>>;
 	type Continuations = PathAt<readonly ["root", "next", "nope"]>;
@@ -383,7 +383,7 @@ function _typecheckNarrowsSiblingsAddedByOneVariadicAddToTheirOwnShapes() {
 		Equal<CommandShapeAt<Shape, readonly ["remote", "add"]>["result"], { name: string }>
 	>;
 	type _listResult = Expect<
-		Equal<CommandShapeAt<Shape, readonly ["remote", "list"]>["result"], string[]>
+		Equal<CommandShapeAt<Shape, readonly ["remote", "list"]>["result"], Array<string>>
 	>;
 }
 

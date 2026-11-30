@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-explicit-any -- a constraint that accepts every instantiation erases its type parameters with `any`. */
 import { isSignalIgnored } from "@crustjs/utils/signals";
 import {
 	readInput,
@@ -6,11 +7,8 @@ import {
 	writeProcessOutput,
 } from "@crustjs/utils/terminal";
 
-import {
-	definingOf,
-	validateContextAvailability,
-	type AnyContextInstance,
-} from "../api/context.ts";
+import { definingOf, validateContextAvailability } from "../api/context.ts";
+import type { AnyContextInstance } from "../api/context.ts";
 import type {
 	ExtensionData,
 	ExtensionDefaults,
@@ -22,15 +20,16 @@ import type {
 	ParsedCommandArgv,
 	Renderer,
 } from "../api/extension.ts";
-import { CrustError, type CaughtError } from "../errors.ts";
+import { CrustError } from "../errors.ts";
+import type { CaughtError } from "../errors.ts";
 import {
 	bindStructuredInput,
 	parseArgs,
 	parseStructured,
 	sourceRecord,
 	validateParsed,
-	type ArgvParseResult,
 } from "../parsing/parser.ts";
+import type { ArgvParseResult } from "../parsing/parser.ts";
 import { applyOutputSchema, applySchemas } from "../parsing/schema.ts";
 import type {
 	ExecuteOptions,
@@ -48,9 +47,8 @@ import {
 	applyNodeContextSections,
 	installExtensionProviders,
 	sectionContextsFor,
-	type ExtensionProvider,
-	type MaterializeCommandDefinition,
 } from "./extensions-install.ts";
+import type { ExtensionProvider, MaterializeCommandDefinition } from "./extensions-install.ts";
 import {
 	addedChildrenOf,
 	checkProvidedContextFlags,
@@ -64,26 +62,18 @@ import {
 	lazyChildRecord,
 	registerFlag,
 	sameFlags,
-	type AddedChild,
-	type ChildEntry,
-	type CommandNode,
-	type FlagShapes,
 } from "./node.ts";
-import {
-	commandNotFound,
-	missingCommand,
-	resolveCommand,
-	snapshotPaths,
-	type CommandRoute,
-} from "./router.ts";
+import type { AddedChild, ChildEntry, CommandNode, FlagShapes } from "./node.ts";
+import { commandNotFound, missingCommand, resolveCommand, snapshotPaths } from "./router.ts";
+import type { CommandRoute } from "./router.ts";
 import {
 	CORE_ARG_KEYS,
 	CORE_COMMAND_KEYS,
 	CORE_FLAG_KEYS,
 	createSnapshotProjector,
 	extraEntries,
-	type CommandSnapshot,
 } from "./snapshot.ts";
+import type { CommandSnapshot } from "./snapshot.ts";
 import type { CommandShape, ShapeRunOutcome } from "./typed-run.ts";
 
 /** The process's stdout or stderr. Only a terminal has a width, and reading it needs the stream. */
@@ -105,6 +95,7 @@ function outputStream(
 	write: (chunk: string | Uint8Array) => void = (chunk) => sink.write(chunk),
 ): OutputStream {
 	// SAFETY: the properties defined below complete the callable to the OutputStream shape.
+	// oxlint-disable-next-line quality/no-chained-type-assertions -- see SAFETY above.
 	return Object.defineProperties((text: string) => write(`${text}\n`), {
 		write: { value: write },
 		isTTY: { get: () => sink.isTTY === true },
@@ -131,7 +122,9 @@ function inputStream(
 	// ahead, so a failing or buffer-reusing source would act before the action asked.
 	async function* pull(source: InputSource): AsyncGenerator<Uint8Array, void, undefined> {
 		signal.throwIfAborted();
-		if (pulling) throw new Error("stdin is in use by another reader");
+		if (pulling) {
+			throw new Error("stdin is in use by another reader");
+		}
 		pulling = true;
 		// The rejecter of the pull in flight: racing every pull against one promise that lives for
 		// the whole read keeps each settled pull, and under Bun its chunk, until the read ends.
@@ -147,7 +140,9 @@ function inputStream(
 					reader.next().then(resolve, reject);
 				});
 				idle = true;
-				if (next.done) return;
+				if (next.done) {
+					return;
+				}
 				yield Buffer.from(next.value);
 				signal.throwIfAborted();
 			}
@@ -168,8 +163,10 @@ function inputStream(
 			},
 			stream,
 			async text() {
-				const chunks: Uint8Array[] = [];
-				for await (const chunk of stream()) chunks.push(chunk);
+				const chunks: Array<Uint8Array> = [];
+				for await (const chunk of stream()) {
+					chunks.push(chunk);
+				}
 				return Buffer.concat(chunks).toString("utf8");
 			},
 		},
@@ -178,7 +175,9 @@ function inputStream(
 			// through the cleanup-failure path if a host needs to see it.
 			const closing = (async () => iterator?.return?.())().catch(() => {});
 			// Behind a pull that cancellation abandoned, `return()` settles only when that pull does.
-			if (!idle || signal.aborted) return;
+			if (!idle || signal.aborted) {
+				return;
+			}
 			// A source may hold `return()` open (a `tee()` branch waits for its sibling): an abort ends the wait.
 			await new Promise<void>((resolve) => {
 				// Removed either way: a listener left on a caller's long-lived signal keeps this invocation alive.
@@ -205,7 +204,7 @@ interface BoundHandler extends ExtensionHandler<any, any, any> {
 /** One cloned, extension-applied, frozen command tree; children are prepared on first access. */
 interface PreparedInvocation {
 	rootNode: CommandNode;
-	extensions: readonly ExtensionData[];
+	extensions: ReadonlyArray<ExtensionData>;
 	/** Handlers by flag name; Extension flags never collide, so each flag has at most one. */
 	handlers: ReadonlyMap<string, BoundHandler>;
 	noAction?: { readonly by: string; readonly run: ExtensionHandler<any, any, any>["run"] };
@@ -233,11 +232,14 @@ interface InvocationOutput {
 }
 
 function createInvocationOutput(io: InvocationIO): InvocationOutput {
-	let waiting: (readonly [kind: "text" | "diag", chunk: string | Uint8Array])[] = [];
+	let waiting: Array<readonly [kind: "text" | "diag", chunk: string | Uint8Array]> = [];
 	let renderer: Renderer | undefined;
 	const write = (kind: "text" | "diag", chunk: string | Uint8Array) => {
-		if (renderer) renderer[kind](chunk);
-		else waiting.push([kind, typeof chunk === "string" ? chunk : Buffer.from(chunk)]);
+		if (renderer) {
+			renderer[kind](chunk);
+		} else {
+			waiting.push([kind, typeof chunk === "string" ? chunk : Buffer.from(chunk)]);
+		}
 	};
 	return {
 		io,
@@ -254,7 +256,9 @@ function createInvocationOutput(io: InvocationIO): InvocationOutput {
 			renderer = chosen;
 			const flushed = waiting;
 			waiting = [];
-			for (const [kind, chunk] of flushed) chosen[kind](chunk);
+			for (const [kind, chunk] of flushed) {
+				chosen[kind](chunk);
+			}
 		},
 	};
 }
@@ -283,7 +287,7 @@ const CANCELLING_SIGNALS = {
 	SIGTERM: { message: "Terminated by SIGTERM.", exitCode: 143 },
 } as const;
 type CancellingSignal = keyof typeof CANCELLING_SIGNALS;
-const CANCELLING_SIGNAL_NAMES = Object.keys(CANCELLING_SIGNALS) as CancellingSignal[];
+const CANCELLING_SIGNAL_NAMES = Object.keys(CANCELLING_SIGNALS) as Array<CancellingSignal>;
 
 /** The signal the latest signal-cancelled `execute()` re-raises once the event loop drains. */
 let pendingSignalExit: { name: CancellingSignal; exitCode: number } | undefined;
@@ -304,7 +308,9 @@ function exitBySignal(): void {
 }
 
 function isAbortError(error: CaughtError): boolean {
-	if (!(error instanceof Error)) return false;
+	if (!(error instanceof Error)) {
+		return false;
+	}
 	return error.name === "AbortError";
 }
 
@@ -318,7 +324,9 @@ function stdoutClosed(error: CaughtError): Error | undefined {
 			seen.add(current);
 			current = current.suppressed;
 		}
-		if (isAbortError(current) && (current as Error).cause === "SIGPIPE") return current as Error;
+		if (isAbortError(current) && (current as Error).cause === "SIGPIPE") {
+			return current as Error;
+		}
 	} catch {
 		// A throwing getter on an arbitrary thrown value makes it an ordinary failure.
 	}
@@ -344,13 +352,15 @@ function isSuppressedError(error: CaughtError): error is { error: unknown; suppr
  * `suppressed` side is cancellation: cleanup that failed while unwinding it. Returns
  * those cleanup failures (outermost first), or `undefined` when it is not cancellation.
  */
-function cancellationCleanupFailures(error: CaughtError): CaughtError[] | undefined {
-	const failures: CaughtError[] = [];
+function cancellationCleanupFailures(error: CaughtError): Array<CaughtError> | undefined {
+	const failures: Array<CaughtError> = [];
 	const seen = new Set<object>();
 	try {
 		let current = error;
 		while (!isAbortError(current)) {
-			if (!isSuppressedError(current) || seen.has(current)) return undefined;
+			if (!isSuppressedError(current) || seen.has(current)) {
+				return undefined;
+			}
 			seen.add(current);
 			failures.push(current.error);
 			current = current.suppressed;
@@ -378,14 +388,20 @@ const USAGE_ERROR_CODES: ReadonlySet<string> = new Set([
  * value's own non-zero integer `exitCode` (e.g. a child process error), `2` for a usage error, else `1`.
  */
 function failureExitCode(error: CaughtError, cancelledExitCode = EXIT_CODE_CANCELLED): number {
-	if (cancellationCleanupFailures(error) !== undefined) return cancelledExitCode;
+	if (cancellationCleanupFailures(error) !== undefined) {
+		return cancelledExitCode;
+	}
 	try {
 		// SAFETY: structural probe of an arbitrary thrown value; a throwing getter falls through to 1.
 		const code = isObjectLike(error) ? (error as { exitCode?: unknown }).exitCode : undefined;
 		// A failure never exits 0 (a shell keeps only the low byte, so 256 reads as 0), and
 		// `process.exitCode` rejects anything but a safe integer.
-		if (typeof code === "number" && Number.isSafeInteger(code) && code % 256 !== 0) return code;
-		if (error instanceof CrustError && USAGE_ERROR_CODES.has(error.code)) return 2;
+		if (typeof code === "number" && Number.isSafeInteger(code) && code % 256 !== 0) {
+			return code;
+		}
+		if (error instanceof CrustError && USAGE_ERROR_CODES.has(error.code)) {
+			return 2;
+		}
 	} catch {
 		// Not readable: the failure keeps the generic code.
 	}
@@ -398,8 +414,8 @@ function failureExitCode(error: CaughtError, cancelledExitCode = EXIT_CODE_CANCE
  * so a disposal failure never renders as a bare `Error: `. A member that cannot be
  * read, and the cut-off when there are too many, become marker `Error`s.
  */
-function failureMembers(error: CaughtError): CaughtError[] {
-	const members: CaughtError[] = [];
+function failureMembers(error: CaughtError): Array<CaughtError> {
+	const members: Array<CaughtError> = [];
 	// Arbitrary thrown values: every read below may hit a throwing getter or Proxy
 	// trap, and members may reference their container, so each node is visited
 	// inside its own try with an identity guard. A shared node budget bounds both
@@ -409,7 +425,9 @@ function failureMembers(error: CaughtError): CaughtError[] {
 	let remaining = 256;
 	let truncated = false;
 	const visitMember = (read: () => CaughtError): void => {
-		if (truncated) return;
+		if (truncated) {
+			return;
+		}
 		if (remaining === 0) {
 			truncated = true;
 			members.push(new Error("[additional failures omitted]"));
@@ -428,14 +446,18 @@ function failureMembers(error: CaughtError): CaughtError[] {
 	const visit = (value: CaughtError): void => {
 		try {
 			if (isObjectLike(value)) {
-				if (seen.has(value)) return;
+				if (seen.has(value)) {
+					return;
+				}
 				seen.add(value);
 			}
 			const before = members.length;
 			if (isSuppressedError(value)) {
 				visitMember(() => value.error);
 				visitMember(() => value.suppressed);
-				if (members.length > before) return;
+				if (members.length > before) {
+					return;
+				}
 			} else if (value instanceof AggregateError) {
 				// Only a genuine AggregateError expands: an ordinary error that happens to
 				// carry an `errors` array keeps its own message. The property is writable,
@@ -444,9 +466,13 @@ function failureMembers(error: CaughtError): CaughtError[] {
 				if (Array.isArray(errors)) {
 					for (let index = 0; index < errors.length; index++) {
 						visitMember(() => errors[index]);
-						if (truncated) break;
+						if (truncated) {
+							break;
+						}
 					}
-					if (members.length > before) return;
+					if (members.length > before) {
+						return;
+					}
 				}
 			}
 			// Empty containers stand for themselves rather than rendering nothing.
@@ -482,7 +508,9 @@ function freezeNode(node: CommandNode): void {
 	Object.freeze(node.ownedFlags);
 	Object.freeze(node.effectiveFlags);
 	// Section objects are already frozen during normalization.
-	if (node.meta.sections) Object.freeze(node.meta.sections);
+	if (node.meta.sections) {
+		Object.freeze(node.meta.sections);
+	}
 	Object.freeze(node.meta);
 	Object.freeze(node.contexts);
 	Object.freeze(node.extensions);
@@ -501,19 +529,25 @@ const preparedInvocations = new WeakMap<CommandNode, PreparedInvocation>();
  * derived from one builder that keep the list, such as `app.flags(...)` after
  * `.extend()`, run each recipe once.
  */
-const providedChildren = new WeakMap<readonly ExtensionData[], WeakMap<AddedChild, CommandNode>>();
+const providedChildren = new WeakMap<
+	ReadonlyArray<ExtensionData>,
+	WeakMap<AddedChild, CommandNode>
+>();
 
 function checkExtensionCommandNames(
 	entries: ReadonlyMap<string, ChildEntry>,
-	extensions: readonly ExtensionData[],
+	extensions: ReadonlyArray<ExtensionData>,
 ): void {
 	const spellings = new Set<string>();
 	for (const { meta } of entries.values()) {
 		spellings.add(meta.name);
-		for (const alias of meta.aliases ?? []) spellings.add(alias);
+		for (const alias of meta.aliases ?? []) {
+			spellings.add(alias);
+		}
 	}
 	for (const extension of extensions) {
-		for (const definition of extension.commands) {
+		// SAFETY: every erased definition still satisfies the default instantiation at runtime.
+		for (const definition of extension.commands as ReadonlyArray<CommandDefinition>) {
 			const own = [definition.name, ...(definition[commandDefinitionInternal].meta.aliases ?? [])];
 			if (own.some((spelling) => spellings.has(spelling))) {
 				throw new CrustError(
@@ -522,7 +556,9 @@ function checkExtensionCommandNames(
 					{ subject: "command", name: definition.name, reason: "command-collision" },
 				);
 			}
-			for (const spelling of own) spellings.add(spelling);
+			for (const spelling of own) {
+				spellings.add(spelling);
+			}
 		}
 	}
 }
@@ -543,7 +579,9 @@ function checkOwnedKeys(node: CommandNode, path: string, owned: ReadonlySet<stri
 		const unowned = extraEntries(definition, core).find(
 			([key, value]) => value !== undefined && !owned.has(key),
 		);
-		if (!unowned) return;
+		if (!unowned) {
+			return;
+		}
 		throw new CrustError(
 			"DEFINITION",
 			`${label} sets "${unowned[0]}", which no installed Extension owns`,
@@ -622,7 +660,9 @@ export function buildExtensionTree(
 			}
 			renderer = { by: extension.id, select: extension.hooks.renderer };
 		}
-		if (!extension.hooks.noAction) continue;
+		if (!extension.hooks.noAction) {
+			continue;
+		}
 		// Two fallbacks could only be ranked by `.extend()` order.
 		if (process.env.CRUST_INTERNAL_BUILD !== "1" && noAction) {
 			throw new CrustError(
@@ -633,7 +673,7 @@ export function buildExtensionTree(
 		}
 		noAction = { by: extension.id, run: extension.hooks.noAction };
 	}
-	const providers: ExtensionProvider[] = extensions.flatMap((extension) => {
+	const providers: Array<ExtensionProvider> = extensions.flatMap((extension) => {
 		// SAFETY: .extend() records a position for every id it adds to the list.
 		const position = node.extensionPositions!.get(extension.id)!;
 		return extension.provide.map((instance) => ({ instance, position, extension: extension.id }));
@@ -643,16 +683,22 @@ export function buildExtensionTree(
 	const installed = new Map<CommandNode, CommandNode>();
 	const withProviders = (parent: CommandNode): CommandNode => {
 		let seeded = installed.get(parent);
-		if (!seeded) installed.set(parent, (seeded = installExtensionProviders(parent, providers)));
+		if (!seeded) {
+			installed.set(parent, (seeded = installExtensionProviders(parent, providers)));
+		}
 		return seeded;
 	};
 	// A root child's recipe runs against its `.add()`-time parent plus the providers;
 	// descendants inherit them from it.
 	const rootChild = (cell: AddedChild): CommandNode => {
 		// Without providers, the builder's own once-per-`.add()` materialization applies.
-		if (providers.length === 0) return cell.resolve();
+		if (providers.length === 0) {
+			return cell.resolve();
+		}
 		let built = providedChildren.get(node.extensions);
-		if (!built) providedChildren.set(node.extensions, (built = new WeakMap()));
+		if (!built) {
+			providedChildren.set(node.extensions, (built = new WeakMap()));
+		}
 		let child = built.get(cell);
 		if (!child) {
 			child = materializeCommandDefinition(cell.definition, withProviders(cell.parent));
@@ -694,9 +740,12 @@ export function buildExtensionTree(
 		const contributedBy = new Map<string, string>();
 		if (isRoot) {
 			// A collision would silently replace or shadow a command. Recipes stay unevaluated.
-			if (process.env.CRUST_INTERNAL_BUILD !== "1") checkExtensionCommandNames(entries, extensions);
+			if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+				checkExtensionCommandNames(entries, extensions);
+			}
 			for (const extension of extensions) {
-				for (const definition of extension.commands) {
+				// SAFETY: every erased definition still satisfies the default instantiation at runtime.
+				for (const definition of extension.commands as ReadonlyArray<CommandDefinition>) {
 					const meta = { name: definition.name, ...definition[commandDefinitionInternal].meta };
 					contributedBy.set(definition.name, extension.id);
 					let child: CommandNode | undefined;
@@ -738,7 +787,9 @@ export function buildExtensionTree(
 			extension: contributor,
 		};
 		for (const { name, def, recursive } of extensionFlags) {
-			if (isRoot || recursive) registerFlag(prepared, name, def, "owned");
+			if (isRoot || recursive) {
+				registerFlag(prepared, name, def, "owned");
+			}
 		}
 		// Extension hooks run on every command, so the Contexts they use parse their flags everywhere.
 		installContextFlags(prepared, hookContexts);
@@ -780,7 +831,9 @@ export function prepareInvocation(
 	materializeCommandDefinition: MaterializeCommandDefinition,
 ): PreparedInvocation {
 	const cached = preparedInvocations.get(node);
-	if (cached) return cached;
+	if (cached) {
+		return cached;
+	}
 
 	const prepared = buildExtensionTree(node, materializeCommandDefinition);
 	applyExtensionSections(prepared.rootNode, prepared.extensions);
@@ -790,22 +843,22 @@ export function prepareInvocation(
 
 /** An invocation starts from terminal argv or a typed path plus structured values. */
 type InvocationInput =
-	| { readonly argv: readonly string[] }
-	| { readonly path: readonly string[]; readonly input: RunInputPayload };
+	| { readonly argv: ReadonlyArray<string> }
+	| { readonly path: ReadonlyArray<string>; readonly input: RunInputPayload };
 
 interface ResolvedInput {
-	argv: readonly string[];
+	argv: ReadonlyArray<string>;
 	route: CommandRoute;
 	parsed: ArgvParseResult;
 }
 
-function resolveArgvInput(root: CommandNode, argv: readonly string[]): ResolvedInput {
+function resolveArgvInput(root: CommandNode, argv: ReadonlyArray<string>): ResolvedInput {
 	const route = resolveCommand(root, argv, true);
 	return { argv, route, parsed: parseArgs(route.command, route.argv) };
 }
 
 /** Resolve a typed path, rejecting any element the router cannot consume as a command. */
-export function resolveTypedPath(root: CommandNode, path: readonly string[]): CommandRoute {
+export function resolveTypedPath(root: CommandNode, path: ReadonlyArray<string>): CommandRoute {
 	const route = resolveCommand(root, path);
 	if (route.argv.length > 0) {
 		// An unconsumed path element would otherwise silently run the nearest resolved ancestor.
@@ -818,8 +871,8 @@ export function resolveTypedPath(root: CommandNode, path: readonly string[]): Co
 /** `argv` as the command at `path` (root name first) would receive it, without running anything. */
 async function parseCommandArgv(
 	root: CommandNode,
-	path: readonly string[],
-	argv: readonly string[],
+	path: ReadonlyArray<string>,
+	argv: ReadonlyArray<string>,
 ): Promise<ParsedCommandArgv> {
 	if (path[0] !== root.meta.name) {
 		throw new CrustError(
@@ -836,7 +889,7 @@ async function parseCommandArgv(
 
 function resolveStructuredInput(
 	root: CommandNode,
-	path: readonly string[],
+	path: ReadonlyArray<string>,
 	input: RunInputPayload,
 ): ResolvedInput {
 	const route = resolveTypedPath(root, path);
@@ -853,7 +906,7 @@ function resolveStructuredInput(
 function lazySnapshots(
 	prepared: PreparedInvocation,
 	command: CommandNode,
-	commandPath: readonly string[],
+	commandPath: ReadonlyArray<string>,
 ): { readonly rootCommand: CommandSnapshot; readonly command: CommandSnapshot } {
 	const project = createSnapshotProjector(prepared.rootNode);
 	return {
@@ -883,14 +936,18 @@ function selectHandler(
 	for (const flag of parsed.flagOrder) {
 		const handler = handlers.get(flag);
 		const value = parsed.flags[flag];
-		if (!handler || (handler.rootOnly && !isRoot) || value === undefined) continue;
+		if (!handler || (handler.rootOnly && !isRoot) || value === undefined) {
+			continue;
+		}
 		if (
 			handler.boolean &&
 			(value === false || (Array.isArray(value) && value.every((item) => item === false)))
 		) {
 			continue;
 		}
-		if (handler.eager) return handler;
+		if (handler.eager) {
+			return handler;
+		}
 		first ??= handler;
 	}
 	return first;
@@ -899,7 +956,7 @@ function selectHandler(
 /** One invocation's action events: the caller's live callback, and every event once a generator action starts. */
 interface ActionEventStream {
 	readonly onEvent?: ((event: unknown) => unknown) | undefined;
-	events?: unknown[];
+	events?: Array<unknown>;
 }
 
 /** One stderr warning for each deprecated command on the route and each deprecated flag argv gave. */
@@ -911,7 +968,9 @@ function warnDeprecated(
 ): void {
 	let node = root;
 	for (const [index, name] of route.commandPath.entries()) {
-		if (index > 0) node = node.subCommands[name]!;
+		if (index > 0) {
+			node = node.subCommands[name]!;
+		}
 		const { deprecated } = node.meta;
 		if (deprecated !== undefined) {
 			stderr(
@@ -920,7 +979,9 @@ function warnDeprecated(
 		}
 	}
 	for (const [name, def] of Object.entries(route.command.effectiveFlags)) {
-		if (parsed.sources.flags[name] !== "argv") continue;
+		if (parsed.sources.flags[name] !== "argv") {
+			continue;
+		}
 		const value = parsed.flags[name];
 		// A group's member is the flag given.
 		const member =
@@ -942,16 +1003,18 @@ async function dispatch(
 	signal: AbortSignal,
 	stream: ActionEventStream,
 	// The caller's `provide` option: replaces the same-name Contexts for this invocation.
-	provide: readonly AnyContextInstance[] | undefined,
+	provide: ReadonlyArray<AnyContextInstance> | undefined,
 	onExtensionContext?: (context: ExtensionContext) => void,
 	onFailure?: (error: CaughtError, context: ExtensionContext) => Promise<string | undefined>,
 ): Promise<
-	| { status: "completed"; result: unknown; exitCode: number; events?: readonly unknown[] }
+	| { status: "completed"; result: unknown; exitCode: number; events?: ReadonlyArray<unknown> }
 	| { status: "handled"; by: string; exitCode: 0 }
 > {
 	const { rootNode, extensions } = prepared;
 	// Nothing to wait for without a selector: action-side output stays immediate and in order.
-	if (!prepared.renderer) output.choose(undefined);
+	if (!prepared.renderer) {
+		output.choose(undefined);
+	}
 
 	// Routing and syntax parsing — failures flow directly to the caller. Value errors
 	// wait in `parsed.valueErrors` for `terminal()`, so a `--help` handler still wins.
@@ -960,7 +1023,9 @@ async function dispatch(
 			? resolveArgvInput(rootNode, input.argv)
 			: resolveStructuredInput(rootNode, input.path, input.input);
 	const resolvedNode = route.command;
-	if ("argv" in input) warnDeprecated(rootNode, route, parsed, output.io.stderr);
+	if ("argv" in input) {
+		warnDeprecated(rootNode, route, parsed, output.io.stderr);
+	}
 	// `bindInput` and `bindText` add to this; hooks and `terminal()` read it live.
 	let bound = parsed;
 	// Set by the action's `exitCode(n)`; the last call wins.
@@ -1004,7 +1069,7 @@ async function dispatch(
 		},
 		commandPath: Object.freeze([...route.commandPath]),
 		commandPathOf: (definition: CommandDefinition) => commandPathOf(rootNode, definition),
-		parseCommandArgv: (path: readonly string[], commandArgv: readonly string[]) =>
+		parseCommandArgv: (path: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
 			parseCommandArgv(rootNode, path, commandArgv),
 		get args() {
 			return bound.args;
@@ -1069,8 +1134,9 @@ async function dispatch(
 				stdout: output.routed.stdout,
 				stderr: output.routed.stderr,
 				exitCode: (code: number) => {
-					if (!Number.isSafeInteger(code))
+					if (!Number.isSafeInteger(code)) {
 						throw new RangeError(`exitCode(${code}): not an integer.`);
+					}
 					actionExitCode = code;
 				},
 				// A fresh invocation, cancelled with this one unless given its own signal.
@@ -1090,12 +1156,14 @@ async function dispatch(
 			? await applyOutputSchema(resolvedNode.outputSchema, result)
 			: result;
 		// A renderer only sees results of an action that ran.
-		if (resolvedNode.run) output.renderer?.result?.(checked);
+		if (resolvedNode.run) {
+			output.renderer?.result?.(checked);
+		}
 		return checked;
 	};
 
 	/** Deliver each yielded event live and return the generator's `return` value. */
-	const drain = async (generator: AsyncGenerator, events: unknown[]): Promise<unknown> => {
+	const drain = async (generator: AsyncGenerator, events: Array<unknown>): Promise<unknown> => {
 		let done = false;
 		try {
 			output.renderer?.stream?.();
@@ -1105,13 +1173,17 @@ async function dispatch(
 				done = step.done === true;
 				// Also after the step: an abort during the final step must not complete the invocation.
 				signal.throwIfAborted();
-				if (step.done) return step.value;
+				if (step.done) {
+					return step.value;
+				}
 				events.push(step.value);
 				output.renderer?.event?.(step.value);
 				await stream.onEvent?.(step.value);
 			}
 		} catch (error) {
-			if (done) throw error;
+			if (done) {
+				throw error;
+			}
 			// Runs the generator's own `finally` on abort or a throwing consumer; a no-op once it threw.
 			// A `finally` that yields suspends `return()`, so resume it to the end; values it
 			// yields while closing are not events.
@@ -1134,13 +1206,17 @@ async function dispatch(
 			// the disposal stack with Contexts: a Context a setup pulled is disposed after it.
 			settingUp = true;
 			try {
-				for (const extension of extensions) await extension.hooks.setup?.(extensionContext);
+				for (const extension of extensions) {
+					await extension.hooks.setup?.(extensionContext);
+				}
 			} catch (error) {
 				settingUp = false;
 				// Flags are bound, so the selector still chooses how a setup failure renders. The setup
 				// failure is the root cause: a failing selector or flush must not replace it.
 				try {
-					if (prepared.renderer) output.choose(await prepared.renderer.select(extensionContext));
+					if (prepared.renderer) {
+						output.choose(await prepared.renderer.select(extensionContext));
+					}
 				} catch {
 					// No renderer yet means the default below; a chosen one still renders the failure.
 				}
@@ -1149,7 +1225,9 @@ async function dispatch(
 				settingUp = false;
 			}
 			// After every setup, so the selector sees what setups bound; before any handler output.
-			if (prepared.renderer) output.choose(await prepared.renderer.select(extensionContext));
+			if (prepared.renderer) {
+				output.choose(await prepared.renderer.select(extensionContext));
+			}
 			const handler = selectHandler(prepared.handlers, parsed, resolvedNode === rootNode);
 			const isGroup = Object.keys(resolvedNode.subCommands).length > 0;
 			if (handler) {
@@ -1160,8 +1238,12 @@ async function dispatch(
 				// bare shows help or names its commands, as cobra does, even when a required value is
 				// missing; typed `run()` input is code, whose required values TypeScript enforces.
 				const bareGroup = isGroup && "argv" in input && route.argv.length === 0;
-				if (!bareGroup) await validate();
-				if (!prepared.noAction) throw missingCommand(resolvedNode);
+				if (!bareGroup) {
+					await validate();
+				}
+				if (!prepared.noAction) {
+					throw missingCommand(resolvedNode);
+				}
 				await prepared.noAction.run(extensionContext);
 				outcome = { status: "handled", by: prepared.noAction.by };
 			} else {
@@ -1172,12 +1254,16 @@ async function dispatch(
 					const args = new Map<string, NonNullable<RunInputPayload["args"]>[string]>();
 					for (const extension of extensions) {
 						const defaults = await extension.hooks.defaults?.(extensionContext);
-						if (!defaults) continue;
+						if (!defaults) {
+							continue;
+						}
 						const unset = unsetDefaults(resolvedNode, bound, defaults);
 						bound = bindStructuredInput(resolvedNode, bound, { flags: unset.flags }, true);
 						for (const [name, value] of Object.entries(unset.args ?? {})) {
 							// The first listed wins.
-							if (!args.has(name)) args.set(name, value);
+							if (!args.has(name)) {
+								args.set(name, value);
+							}
 						}
 					}
 					// Checked again: a later hook may have bound one of them itself meanwhile.
@@ -1194,19 +1280,25 @@ async function dispatch(
 						);
 					}
 					// Every check passes before what a hook left for afterwards, such as a question.
-					const afterChecks: (() => unknown)[] = [];
+					const afterChecks: Array<() => unknown> = [];
 					for (const extension of extensions) {
 						const after = await extension.hooks.preRun?.(extensionContext);
-						if (typeof after === "function") afterChecks.push(after);
+						if (typeof after === "function") {
+							afterChecks.push(after);
+						}
 					}
-					for (const after of afterChecks) await after();
+					for (const after of afterChecks) {
+						await after();
+					}
 				}
 				const result = await terminal();
 				outcome = { status: "completed", result, ...eventsOf(stream) };
 			}
 		} catch (error) {
 			// A failing selector leaves no renderer: the failure and the output waiting for it render by default.
-			if (!output.renderer) output.choose(undefined);
+			if (!output.renderer) {
+				output.choose(undefined);
+			}
 			const by = await onFailure?.(error, extensionContext);
 			outcome = {
 				status: "failed",
@@ -1225,12 +1317,18 @@ async function dispatch(
 			try {
 				await extension.hooks?.postRun?.(extensionContext, outcome);
 			} catch (error) {
-				if (outcome.status !== "failed") postRunFailure ??= { error };
+				if (outcome.status !== "failed") {
+					postRunFailure ??= { error };
+				}
 			}
 		}
 
-		if (outcome.status === "failed") throw outcome.error;
-		if (postRunFailure) throw postRunFailure.error;
+		if (outcome.status === "failed") {
+			throw outcome.error;
+		}
+		if (postRunFailure) {
+			throw postRunFailure.error;
+		}
 	} finally {
 		// A rejected sibling pull can leave another setup in flight; wait for it
 		// so its value registers its disposer before the disposal scope exits.
@@ -1284,14 +1382,14 @@ function unsetDefaults(
 }
 
 /** `events` only after a generator action started: its presence is what marks one. */
-function eventsOf(stream: ActionEventStream): { readonly events?: readonly unknown[] } {
+function eventsOf(stream: ActionEventStream): { readonly events?: ReadonlyArray<unknown> } {
 	return stream.events ? { events: Object.freeze(stream.events) } : {};
 }
 
 /** Render one failure through Extension onError hooks, ending in the Renderer's `error` or Core's default. */
 async function renderFailure(
 	error: CaughtError,
-	argv: readonly string[],
+	argv: ReadonlyArray<string>,
 	prepared: PreparedInvocation,
 	output: InvocationOutput,
 	signal: AbortSignal,
@@ -1344,7 +1442,8 @@ async function renderFailure(
 				return snapshots.command;
 			},
 			commandPath: Object.freeze(route ? [...route.commandPath] : [prepared.rootNode.meta.name]),
-			commandPathOf: (definition) => commandPathOf(prepared.rootNode, definition),
+			commandPathOf: (definition: CommandDefinition) =>
+				commandPathOf(prepared.rootNode, definition),
 			parseCommandArgv: (path, commandArgv) =>
 				parseCommandArgv(prepared.rootNode, path, commandArgv),
 			args: Object.freeze({}),
@@ -1366,7 +1465,9 @@ async function renderFailure(
 		let print: { by: string; run: () => unknown } | undefined;
 		for (const extension of prepared.extensions) {
 			const run = await extension.hooks?.onError?.(error, context);
-			if (typeof run === "function") print ??= { by: extension.id, run };
+			if (typeof run === "function") {
+				print ??= { by: extension.id, run };
+			}
 		}
 		if (print) {
 			await print.run();
@@ -1380,7 +1481,9 @@ async function renderFailure(
 	// receives a cancellation.
 	const cleanupFailures = cancellationCleanupFailures(error);
 	if (cleanupFailures) {
-		for (const failure of cleanupFailures) renderCleanupFailure(failure, output, "Error");
+		for (const failure of cleanupFailures) {
+			renderCleanupFailure(failure, output, "Error");
+		}
 		return undefined;
 	}
 	const renderer = output.renderer;
@@ -1419,7 +1522,7 @@ function hasInjectedIO(io: ExecuteOptions["io"]): boolean {
 }
 
 /** `run()`'s captured text: every chunk as UTF-8, exactly as written. */
-function capturedText(chunks: readonly Buffer[]): string {
+function capturedText(chunks: ReadonlyArray<Buffer>): string {
 	return Buffer.concat(chunks).toString("utf8");
 }
 
@@ -1430,8 +1533,8 @@ export async function runInvocation(
 	options: InvocationOptions | undefined,
 	materializeCommandDefinition: MaterializeCommandDefinition,
 ): Promise<ShapeRunOutcome<CommandShape>> {
-	const stdout: Buffer[] = [];
-	const stderr: Buffer[] = [];
+	const stdout: Array<Buffer> = [];
+	const stderr: Array<Buffer> = [];
 	const stream: ActionEventStream = { onEvent: options?.onEvent };
 	let failed: { error: CaughtError; exitCode: number } | undefined;
 	try {
@@ -1441,7 +1544,9 @@ export async function runInvocation(
 		const resolvedIO: InvocationIO = {
 			stdin: inputStream(
 				(async function* () {
-					if (given !== undefined) yield given;
+					if (given !== undefined) {
+						yield given;
+					}
 				})(),
 				signal,
 			).stdin,
@@ -1541,7 +1646,9 @@ export async function executeInvocation(
 		} catch (error) {
 			// Extension-application failures render directly: hooks belong to
 			// Extensions that just failed to apply.
-			if (!isAbortError(error)) stderr(describeFailure(error));
+			if (!isAbortError(error)) {
+				stderr(describeFailure(error));
+			}
 			return failureExitCode(error);
 		}
 
@@ -1569,24 +1676,32 @@ export async function executeInvocation(
 			// `npm run`, `npx`, `bun run`, and pnpm relay the terminal's SIGINT to their child as well
 			// (npm/cli#8164), and a forwarded SIGTERM can meet a process-group kill, so one signal
 			// arrives twice within a millisecond; a person pressing twice takes far longer.
-			if (performance.now() - interruptedAt < RELAYED_SIGNAL_WINDOW_MS) return;
+			if (performance.now() - interruptedAt < RELAYED_SIGNAL_WINDOW_MS) {
+				return;
+			}
 			// An in-process host survives its first real signal, also after a closed stdout cancelled the run.
 			if (inProcess && interruptedAt === Number.NEGATIVE_INFINITY) {
 				interruptedAt = performance.now();
 				return;
 			}
 			process.removeListener(name, onSignal);
-			if (process.listenerCount(name) === 0) process.kill(process.pid, name);
+			if (process.listenerCount(name) === 0) {
+				process.kill(process.pid, name);
+			}
 		};
 		// An inherited ignore (background job, `nohup`) stays: listening would make the signal fatal again.
 		for (const name of CANCELLING_SIGNAL_NAMES) {
-			if (!isSignalIgnored(name)) process.on(name, onSignal);
+			if (!isSignalIgnored(name)) {
+				process.on(name, onSignal);
+			}
 		}
 
 		// The reader of stdout is gone (`cli | head`): cancel the run, as SIGPIPE ends a C program.
 		const onStdoutClosed = (error: CaughtError): void => {
 			const closed = controller.signal.aborted ? undefined : stdoutClosed(error);
-			if (closed) cancel("SIGPIPE", closed);
+			if (closed) {
+				cancel("SIGPIPE", closed);
+			}
 		};
 		const input = inputStream(options?.io?.stdin, signal);
 		const output = createInvocationOutput({
@@ -1642,7 +1757,9 @@ export async function executeInvocation(
 			} catch {
 				// A throwing getter on an arbitrary thrown value must not replace the failure.
 			}
-			if (cleanupFailure) renderCleanupFailure(cleanupFailure.error, output, "Cleanup failed");
+			if (cleanupFailure) {
+				renderCleanupFailure(cleanupFailure.error, output, "Cleanup failed");
+			}
 			// Cancellation keeps its exit code (130, 143 after SIGTERM, 141 after a closed stdout) even when cleanup failed
 			// while unwinding it (callers such as shell loops must still see the interrupt).
 			exitCode =
@@ -1659,11 +1776,17 @@ export async function executeInvocation(
 			// The module's timer, not the global: a test's fake `setImmediate` never fires.
 			if (!inProcess) {
 				const { setImmediate } = process.getBuiltinModule("node:timers");
-				await new Promise((resolve) => setImmediate(resolve));
+				await new Promise((resolve) => {
+					setImmediate(resolve);
+				});
 			}
-			for (const name of CANCELLING_SIGNAL_NAMES) process.removeListener(name, onSignal);
+			for (const name of CANCELLING_SIGNAL_NAMES) {
+				process.removeListener(name, onSignal);
+			}
 		}
-		if (cancelledBy === undefined) return exitCode;
+		if (cancelledBy === undefined) {
+			return exitCode;
+		}
 
 		// SIGINT/SIGTERM cancelled the run: the process ends by that signal whether the action threw,
 		// failed, or ignored the abort and completed, so supervisors never read success and shells

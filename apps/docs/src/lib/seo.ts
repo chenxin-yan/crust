@@ -1,8 +1,8 @@
 // Shared SEO configuration for CrustJS docs
-import type * as React from "react";
+import type { JSX } from "react";
 
-type HeadMeta = Array<React.JSX.IntrinsicElements["meta"]>;
-type HeadScript = React.JSX.IntrinsicElements["script"];
+type HeadMeta = Array<JSX.IntrinsicElements["meta"]>;
+type HeadScript = JSX.IntrinsicElements["script"];
 
 export const siteConfig = {
 	name: "CrustJS",
@@ -59,7 +59,7 @@ export function buildPageMeta({
 }
 
 /** JSON-LD structured data for the site root */
-export function buildSiteJsonLd(): HeadScript[] {
+export function buildSiteJsonLd(): Array<HeadScript> {
 	return [
 		{
 			type: "application/ld+json",

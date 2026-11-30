@@ -4,7 +4,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Server, type Socket } from "node:net";
+import { createServer } from "node:net";
+import type { Server, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,14 +13,16 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { busAnswers, keyrings, sessionBusAddress } from "../src/keyring.ts";
 
-const cleanup: (() => void)[] = [];
+const cleanup: Array<() => void> = [];
 const deadlineMs = keyrings.deadlineMs;
 
 afterEach(() => {
 	keyrings.deadlineMs = deadlineMs;
 	vi.unstubAllEnvs();
 	vi.doUnmock("@napi-rs/keyring");
-	for (const step of cleanup.splice(0)) step();
+	for (const step of cleanup.splice(0)) {
+		step();
+	}
 });
 
 /**
@@ -27,9 +30,11 @@ afterEach(() => {
  * the reply a bus sends to `Hello` (D-Bus specification, "Message Format").
  */
 function helloReply(): Buffer {
-	const bytes: number[] = [];
+	const bytes: Array<number> = [];
 	const align = (size: number) => {
-		while (bytes.length % size !== 0) bytes.push(0);
+		while (bytes.length % size !== 0) {
+			bytes.push(0);
+		}
 	};
 	const uint32 = (value: number) => {
 		align(4);
@@ -63,7 +68,7 @@ function helloReply(): Buffer {
  * none answers nothing at all.
  */
 async function bus(path: string, answer?: "hello" | "auth-only" | "rejected"): Promise<Server> {
-	const sockets: Socket[] = [];
+	const sockets: Array<Socket> = [];
 	const server = createServer((socket) => {
 		sockets.push(socket);
 		let received = Buffer.alloc(0);
@@ -72,7 +77,9 @@ async function bus(path: string, answer?: "hello" | "auth-only" | "rejected"): P
 		socket.on("data", (chunk: Buffer) => {
 			received = Buffer.concat([received, chunk]);
 			const text = received.toString("latin1");
-			if (!text.includes("\r\n") || answer === undefined) return;
+			if (!text.includes("\r\n") || answer === undefined) {
+				return;
+			}
 			if (answer === "rejected") {
 				socket.end("REJECTED EXTERNAL\r\n");
 				return;
@@ -92,7 +99,9 @@ async function bus(path: string, answer?: "hello" | "auth-only" | "rejected"): P
 	}).listen(path);
 	await once(server, "listening");
 	cleanup.push(() => {
-		for (const socket of sockets) socket.destroy();
+		for (const socket of sockets) {
+			socket.destroy();
+		}
 		server.close();
 	});
 	return server;
@@ -129,7 +138,7 @@ describe.runIf(process.platform === "linux")("the session bus probe", () => {
 		]) {
 			const started = performance.now();
 			await expect(busAnswers(address)).resolves.toBe(false);
-			expect(performance.now() - started).toBeLessThan(1_000);
+			expect(performance.now() - started).toBeLessThan(1000);
 		}
 	});
 
@@ -150,14 +159,16 @@ describe.runIf(process.platform === "linux")("the session bus probe", () => {
 		vi.stubEnv("DBUS_SESSION_BUS_ADDRESS", `unix:path=${path}`);
 		await expect(busAnswers(`unix:path=${path}`)).resolves.toBe(false);
 		const backend = (await keyrings.load())!;
-		await expect(backend.get("acme", "credentials-key")).rejects.toThrow();
+		await expect(backend.get("acme", "credentials-key")).rejects.toThrow(
+			"The D-Bus session bus does not answer",
+		);
 		expect(constructed).toBe(0);
 	});
 
 	it("passes a real dbus-daemon: the Hello call is well formed", async (context) => {
 		const found = spawnSync("dbus-daemon", ["--version"], { encoding: "utf8" });
 		context.skip(found.error !== undefined, "dbus-daemon is not installed on this host.");
-		keyrings.deadlineMs = 2_000;
+		keyrings.deadlineMs = 2000;
 		const dir = tempDir();
 		const config = join(dir, "session.conf");
 		writeFileSync(
@@ -192,7 +203,7 @@ describe.runIf(process.platform === "linux")("the session bus probe", () => {
 	});
 
 	it("tries every address of the list in order, within one deadline", async () => {
-		keyrings.deadlineMs = 1_000;
+		keyrings.deadlineMs = 1000;
 		const dir = tempDir();
 		const live = join(dir, "live");
 		await bus(live, "hello");
@@ -242,7 +253,9 @@ describe.runIf(process.platform === "linux")("the session bus probe", () => {
 		vi.stubEnv("DBUS_SESSION_BUS_ADDRESS", undefined);
 		vi.stubEnv("XDG_RUNTIME_DIR", dir);
 		const backend = (await keyrings.load())!;
-		await expect(backend.get("acme", "credentials-key")).rejects.toThrow();
+		await expect(backend.get("acme", "credentials-key")).rejects.toThrow(
+			"The D-Bus session bus does not answer",
+		);
 	});
 
 	it("remembers only a bus that answered: one that failed is probed again by the next call", async () => {
@@ -257,7 +270,9 @@ describe.runIf(process.platform === "linux")("the session bus probe", () => {
 		vi.stubEnv("DBUS_SESSION_BUS_ADDRESS", `unix:path=${path}`);
 		const backend = (await keyrings.load())!;
 		expect(backend.kind).toBe("napi-keyring");
-		await expect(backend.get("acme", "credentials-key")).rejects.toThrow();
+		await expect(backend.get("acme", "credentials-key")).rejects.toThrow(
+			"The D-Bus session bus does not answer",
+		);
 		// The bus comes back.
 		await bus(path, "hello");
 		await expect(backend.get("acme", "credentials-key")).resolves.toBe("value");
@@ -295,7 +310,7 @@ describe.runIf(process.platform === "linux")("the session bus probe", () => {
 			keyReadable: false,
 			plaintextRecords: 0,
 		});
-		expect(result.ms).toBeLessThan(3_000);
+		expect(result.ms).toBeLessThan(3000);
 		expect(lines[0].timer).toBeLessThan(500);
 	}, 30_000);
 });

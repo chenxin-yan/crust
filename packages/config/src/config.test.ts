@@ -20,7 +20,8 @@ import { captureExecute, withEnv } from "@crustjs/testing";
 import { runInteractive } from "@crustjs/testing/interactive";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { type ConfigOptions, defineConfig } from "./config.ts";
+import { defineConfig } from "./config.ts";
+import type { ConfigOptions } from "./config.ts";
 
 let root: string;
 const saved = { cwd: process.cwd(), env: { ...process.env } };
@@ -91,7 +92,7 @@ function acme(options: Pick<ConfigOptions<{}, {}, {}>, "files" | "format"> = {})
 	return { config, app };
 }
 
-async function deploy(argv: readonly string[] = [], env: Record<string, string> = {}) {
+async function deploy(argv: ReadonlyArray<string> = [], env: Record<string, string> = {}) {
 	const { stdout, stderr, exitCode } = await captureExecute(acme().app, ["deploy", ...argv], {
 		env: { ...process.env, ...env },
 	});
@@ -383,7 +384,7 @@ describe("a setting only the project file may hold", () => {
 					expect(warn).toHaveBeenCalledWith(
 						`Warning: ${projectFile()} sets "pager", which only config.json may set; ignored.\n`,
 					);
-					await expect(config.get("pager")).rejects.toThrow();
+					await expect(config.get("pager")).rejects.toThrow("Cannot resolve the config directory");
 				} finally {
 					warn.mockRestore();
 					home.mockRestore();
@@ -558,7 +559,9 @@ describe("get, list and set", () => {
 			pager: "less",
 			replicas: 2,
 		});
-		if (process.platform !== "win32") expect(statSync(userFile()).mode & 0o777).toBe(0o600);
+		if (process.platform !== "win32") {
+			expect(statSync(userFile()).mode & 0o777).toBe(0o600);
+		}
 	});
 
 	it("set() gives the replacement the file's owner, as an elevated save must", async () => {
@@ -669,7 +672,7 @@ describe("get, list and set", () => {
 });
 
 describe("command: true", () => {
-	const run = (argv: readonly string[]) => captureExecute(acme().app, ["config", ...argv]);
+	const run = (argv: ReadonlyArray<string>) => captureExecute(acme().app, ["config", ...argv]);
 
 	it("sets, gets and unsets a setting, converted as its text", async () => {
 		expect(await run(["set", "replicas", "3"])).toMatchObject({
@@ -735,7 +738,9 @@ it("runs as if started in another folder with a -C Extension, wherever it is lis
 	const chdir = defineExtension("app:chdir")
 		.flags({ dir: { type: "path", short: "C" } })
 		.setup((ctx) => {
-			if (ctx.flags.dir) process.chdir(ctx.flags.dir);
+			if (ctx.flags.dir) {
+				process.chdir(ctx.flags.dir);
+			}
 		});
 	const app = new Crust("acme")
 		.extend(config.extension, chdir)

@@ -15,14 +15,14 @@ import type { ColorDepth, ColorInput } from "./types.ts";
 // ────────────────────────────────────────────────────────────────────────────
 
 /** Foreground close: matches the close of every static fg color (`\x1b[39m`). */
-const FG_CLOSE = "\x1b[39m";
+const FG_CLOSE = "\u001b[39m";
 
 /** Background close: matches the close of every static bg color (`\x1b[49m`). */
-const BG_CLOSE = "\x1b[49m";
+const BG_CLOSE = "\u001b[49m";
 
 /** Foreground/background extended-color SGR introducers. */
-const FG_INTRODUCER = "\x1b[38;";
-const BG_INTRODUCER = "\x1b[48;";
+const FG_INTRODUCER = "\u001b[38;";
+const BG_INTRODUCER = "\u001b[48;";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Internal helpers
@@ -79,7 +79,9 @@ function parseRgb(input: ColorInput): readonly [number, number, number] {
 			/^rgb\(\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})\s*\)$/.exec(value);
 		if (rgb) {
 			const channels = [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] as const;
-			if (channels.every((channel) => channel <= 255)) return channels;
+			if (channels.every((channel) => channel <= 255)) {
+				return channels;
+			}
 		}
 	}
 	throw new TypeError(`Invalid color input: ${describeInput(input)}`);
@@ -131,9 +133,13 @@ function rgbToAnsi16Param(r: number, g: number, b: number): number {
  */
 function fgOpen(input: ColorInput, depth: Exclude<ColorDepth, "none">): string {
 	const [r, g, b] = parseRgb(input);
-	if (depth === "16") return `\x1b[${rgbToAnsi16Param(r, g, b)}m`;
-	if (depth === "256") return `\x1b[38;5;${rgbToAnsi256(r, g, b)}m`;
-	return `\x1b[38;2;${r};${g};${b}m`;
+	if (depth === "16") {
+		return `\u001b[${rgbToAnsi16Param(r, g, b)}m`;
+	}
+	if (depth === "256") {
+		return `\u001b[38;5;${rgbToAnsi256(r, g, b)}m`;
+	}
+	return `\u001b[38;2;${r};${g};${b}m`;
 }
 
 /**
@@ -145,7 +151,7 @@ function fgOpen(input: ColorInput, depth: Exclude<ColorDepth, "none">): string {
 function bgOpen(input: ColorInput, depth: Exclude<ColorDepth, "none">): string {
 	if (depth === "16") {
 		const [r, g, b] = parseRgb(input);
-		return `\x1b[${rgbToAnsi16Param(r, g, b) + 10}m`;
+		return `\u001b[${rgbToAnsi16Param(r, g, b) + 10}m`;
 	}
 	return fgOpen(input, depth).replace(FG_INTRODUCER, BG_INTRODUCER);
 }

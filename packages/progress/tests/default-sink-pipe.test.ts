@@ -43,7 +43,7 @@ await new Crust("pipe-cli")
 writeSync(1, JSON.stringify(touched));
 `,
 				],
-				{ encoding: "utf8", env: { ...process.env, NO_COLOR: "1" }, timeout: 5_000 },
+				{ encoding: "utf8", env: { ...process.env, NO_COLOR: "1" }, timeout: 5000 },
 			);
 			expect(stderr).toBe("before\n✓ Working\nafter\n");
 			expect(stdout).toBe("[]");

@@ -28,7 +28,7 @@ export interface ValidationErrorDetails {
 	/** The store operation during which validation failed. */
 	operation: "read" | "write" | "update" | "patch";
 	/** Structured validation issues for programmatic handling. */
-	issues: readonly StoreValidatorIssue[];
+	issues: ReadonlyArray<StoreValidatorIssue>;
 }
 
 /** The owner a lock record names, as reported by a `LOCK` error. */

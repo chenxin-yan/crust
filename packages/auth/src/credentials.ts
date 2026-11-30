@@ -5,7 +5,8 @@ import { createStore, CrustStoreError, stateDir, withLock } from "@crustjs/store
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import type { StandardSchema } from "@crustjs/utils/schema";
 
-import { type SealedSecret, seal, unseal } from "./cipher.ts";
+import { seal, unseal } from "./cipher.ts";
+import type { SealedSecret } from "./cipher.ts";
 import {
 	AbortError,
 	AuthError,
@@ -16,7 +17,8 @@ import {
 	UnsafeStorageError,
 } from "./errors.ts";
 import { throwIfAborted } from "./http.ts";
-import { fileKeys, type KeyringKind, type WriteKey } from "./keyring.ts";
+import { fileKeys } from "./keyring.ts";
+import type { KeyringKind, WriteKey } from "./keyring.ts";
 import type { CredentialStore, CredentialStoreOptions, CredentialStoreStatus } from "./types.ts";
 
 // The credentials file: one strict `@crustjs/store` document, changed only
@@ -32,7 +34,7 @@ export interface StoredIdentity {
 	issuer: string;
 	clientId: string;
 	profile: string;
-	apiOrigins: string[];
+	apiOrigins: Array<string>;
 }
 
 /** A record's tokens, as a plaintext file stores them and as they are before encryption. */
@@ -56,7 +58,7 @@ export interface StoredRecord {
 	refreshInProgress: { generation: string; since: string } | undefined;
 	expiresAt: number | undefined;
 	scope: string | undefined;
-	resource: string[] | undefined;
+	resource: Array<string> | undefined;
 	/** `undefined` only in a tombstone. */
 	secret: StoredSecret | undefined;
 }
@@ -155,7 +157,9 @@ const internals = new WeakMap<CredentialStore, CredentialStoreInternals>();
 /** The internals of a store from `credentialStore()`; anything else is refused. */
 export function credentialStoreInternals(store: CredentialStore): CredentialStoreInternals {
 	const found = internals.get(store);
-	if (!found) throw new TypeError("Pass a store returned by credentialStore()");
+	if (!found) {
+		throw new TypeError("Pass a store returned by credentialStore()");
+	}
 	return found;
 }
 
@@ -188,24 +192,34 @@ const optional = <T>(
 	value: unknown,
 	check: (value: unknown) => value is T,
 ): value is T | undefined => value === undefined || check(value);
-const isStringArray = (value: unknown): value is string[] =>
+const isStringArray = (value: unknown): value is Array<string> =>
 	Array.isArray(value) && value.every(isString);
 
 function parseIdentity(value: unknown): StoredIdentity | undefined {
-	if (!isObject(value)) return undefined;
+	if (!isObject(value)) {
+		return undefined;
+	}
 	const { issuer, clientId, profile, apiOrigins } = value;
-	if (!isString(issuer) || !isString(clientId) || !isString(profile)) return undefined;
-	if (!isStringArray(apiOrigins) || apiOrigins.length === 0) return undefined;
+	if (!isString(issuer) || !isString(clientId) || !isString(profile)) {
+		return undefined;
+	}
+	if (!isStringArray(apiOrigins) || apiOrigins.length === 0) {
+		return undefined;
+	}
 	return { issuer, clientId, profile, apiOrigins: [...apiOrigins] };
 }
 
 function parseSecret(value: unknown): StoredSecret | undefined {
-	if (!isObject(value)) return undefined;
+	if (!isObject(value)) {
+		return undefined;
+	}
 	const { accessToken, refreshToken, iv, ciphertext } = value;
 	if (accessToken === undefined && refreshToken === undefined) {
 		return isString(iv) && isString(ciphertext) ? { iv, ciphertext } : undefined;
 	}
-	if (iv !== undefined || ciphertext !== undefined) return undefined;
+	if (iv !== undefined || ciphertext !== undefined) {
+		return undefined;
+	}
 	return isString(accessToken) && optional(refreshToken, isString)
 		? { accessToken, refreshToken }
 		: undefined;
@@ -213,9 +227,13 @@ function parseSecret(value: unknown): StoredSecret | undefined {
 
 /** A record, or `undefined` when it is invalid. */
 export function parseRecord(value: JsonValue | undefined): StoredRecord | undefined {
-	if (!isObject(value) || !isString(value.epoch)) return undefined;
+	if (!isObject(value) || !isString(value.epoch)) {
+		return undefined;
+	}
 	const identity = value.identity === undefined ? undefined : parseIdentity(value.identity);
-	if (value.identity !== undefined && identity === undefined) return undefined;
+	if (value.identity !== undefined && identity === undefined) {
+		return undefined;
+	}
 	const empty: StoredRecord = {
 		identity,
 		epoch: value.epoch,
@@ -227,7 +245,9 @@ export function parseRecord(value: JsonValue | undefined): StoredRecord | undefi
 		resource: undefined,
 		secret: undefined,
 	};
-	if (value.tombstone === true) return empty;
+	if (value.tombstone === true) {
+		return empty;
+	}
 	const { generation, refreshInProgress, expiresAt, scope, resource, tokenType } = value;
 	const secret = parseSecret(value.secret);
 	const mark = refreshInProgress;
@@ -241,7 +261,9 @@ export function parseRecord(value: JsonValue | undefined): StoredRecord | undefi
 		optional(scope, (v): v is string => typeof v === "string") &&
 		optional(resource, isStringArray) &&
 		secret !== undefined;
-	if (!valid) return undefined;
+	if (!valid) {
+		return undefined;
+	}
 	return {
 		...empty,
 		tombstone: false,
@@ -261,14 +283,26 @@ export function parseRecord(value: JsonValue | undefined): StoredRecord | undefi
 export function serializeRecord(record: StoredRecord): JsonObject {
 	const { identity, epoch } = record;
 	const persisted: Record<string, JsonValue> = { epoch };
-	if (identity) persisted.identity = { ...identity, apiOrigins: [...identity.apiOrigins] };
-	if (record.tombstone) return { ...persisted, tombstone: true };
+	if (identity) {
+		persisted.identity = { ...identity, apiOrigins: [...identity.apiOrigins] };
+	}
+	if (record.tombstone) {
+		return { ...persisted, tombstone: true };
+	}
 	persisted.generation = record.generation as string;
 	persisted.tokenType = "Bearer";
-	if (record.refreshInProgress) persisted.refreshInProgress = { ...record.refreshInProgress };
-	if (record.expiresAt !== undefined) persisted.expiresAt = record.expiresAt;
-	if (record.scope !== undefined) persisted.scope = record.scope;
-	if (record.resource !== undefined) persisted.resource = [...record.resource];
+	if (record.refreshInProgress) {
+		persisted.refreshInProgress = { ...record.refreshInProgress };
+	}
+	if (record.expiresAt !== undefined) {
+		persisted.expiresAt = record.expiresAt;
+	}
+	if (record.scope !== undefined) {
+		persisted.scope = record.scope;
+	}
+	if (record.resource !== undefined) {
+		persisted.resource = [...record.resource];
+	}
 	const secret = record.secret as StoredSecret;
 	persisted.secret = isSealed(secret)
 		? { iv: secret.iv, ciphertext: secret.ciphertext }
@@ -295,8 +329,12 @@ export function tombstone(identity: StoredIdentity | undefined): StoredRecord {
 
 /** Whether `document` may take a secret stored as `writeKey` says: a commit's key check. */
 export function accepts(document: CredentialsDocument, writeKey: WriteKey): boolean {
-	if (writeKey.kind === "plaintext") return document.keyId === undefined;
-	if (writeKey.replaces !== undefined) return document.keyId === writeKey.replaces;
+	if (writeKey.kind === "plaintext") {
+		return document.keyId === undefined;
+	}
+	if (writeKey.replaces !== undefined) {
+		return document.keyId === writeKey.replaces;
+	}
 	return document.keyId === undefined || document.keyId === writeKey.fileKey.keyId;
 }
 
@@ -308,7 +346,9 @@ export function withFileKey(
 	document: CredentialsDocument,
 	writeKey: WriteKey,
 ): { document: CredentialsDocument; discarded: number } {
-	if (writeKey.kind === "plaintext") return { document, discarded: 0 };
+	if (writeKey.kind === "plaintext") {
+		return { document, discarded: 0 };
+	}
 	const keyId = writeKey.fileKey.keyId;
 	// The backend that wrote the key; one that reaches the same entry (macOS) does not change it.
 	const keyring =
@@ -322,7 +362,9 @@ export function withFileKey(
 	const records = Object.fromEntries(
 		Object.entries(document.records).map(([key, raw]) => {
 			const record = parseRecord(raw);
-			if (!record?.secret || !isSealed(record.secret)) return [key, raw];
+			if (!record?.secret || !isSealed(record.secret)) {
+				return [key, raw];
+			}
 			discarded += 1;
 			return [key, serializeRecord(tombstone(record.identity))];
 		}),
@@ -402,10 +444,16 @@ export function currentProfiles(
 ): Record<string, string> {
 	const stored = document?.currentProfile;
 	const chosen: Record<string, string> = {};
-	if (stored === undefined) return chosen;
-	if (!isObject(stored)) throw new CredentialStoreCorruptError(path);
+	if (stored === undefined) {
+		return chosen;
+	}
+	if (!isObject(stored)) {
+		throw new CredentialStoreCorruptError(path);
+	}
 	for (const [server, profile] of Object.entries(stored)) {
-		if (!isProfileName(profile)) throw new CredentialStoreCorruptError(path);
+		if (!isProfileName(profile)) {
+			throw new CredentialStoreCorruptError(path);
+		}
 		chosen[server] = profile;
 	}
 	return chosen;
@@ -421,7 +469,7 @@ export const withCurrentProfiles = (
 });
 
 /** The AAD of a record's secret: it binds the ciphertext to its file, record and generation. */
-function aadOf(app: string, key: string, record: StoredRecord): string[] {
+function aadOf(app: string, key: string, record: StoredRecord): Array<string> {
 	const { issuer, clientId, profile, apiOrigins } = record.identity as StoredIdentity;
 	return [
 		String(VERSION),
@@ -440,10 +488,18 @@ function aadOf(app: string, key: string, record: StoredRecord): string[] {
  * its cause: a parse error can quote the file.
  */
 function storageError(error: unknown, path: string, signal: AbortSignal | undefined): unknown {
-	if (error instanceof AuthError) return error;
-	if (signal?.aborted && error === signal.reason) return new AbortError();
-	if (!(error instanceof CrustStoreError)) return error;
-	if (error.is("PARSE") || error.is("VALIDATION")) return new CredentialStoreCorruptError(path);
+	if (error instanceof AuthError) {
+		return error;
+	}
+	if (signal?.aborted && error === signal.reason) {
+		return new AbortError();
+	}
+	if (!(error instanceof CrustStoreError)) {
+		return error;
+	}
+	if (error.is("PARSE") || error.is("VALIDATION")) {
+		return new CredentialStoreCorruptError(path);
+	}
 	if (error.is("PATH") && error.details.reason !== undefined) {
 		return new UnsafeStorageError(error.details.path);
 	}
@@ -541,8 +597,12 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 
 	const reveal: CredentialStoreInternals["reveal"] = async (document, key, record, signal) => {
 		const secret = record.secret as StoredSecret;
-		if (!isSealed(secret)) return secret;
-		if (document.keyId === undefined) throw new CredentialStoreCorruptError(path, { key });
+		if (!isSealed(secret)) {
+			return secret;
+		}
+		if (document.keyId === undefined) {
+			throw new CredentialStoreCorruptError(path, { key });
+		}
 		const { key: cryptoKey } = await keys.forFile(document.keyId, document.keyring, signal);
 		let plain: StoredSecret | undefined;
 		try {
@@ -553,7 +613,9 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 			// Tampered, or moved from another record, key or generation.
 			throw new CredentialStoreCorruptError(path, { key });
 		}
-		if (!plain || isSealed(plain)) throw new CredentialStoreCorruptError(path, { key });
+		if (!plain || isSealed(plain)) {
+			throw new CredentialStoreCorruptError(path, { key });
+		}
 		return plain;
 	};
 
@@ -563,7 +625,9 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 		record,
 		secret,
 	) => {
-		if (writeKey.kind === "plaintext") return { ...record, secret };
+		if (writeKey.kind === "plaintext") {
+			return { ...record, secret };
+		}
 		const plaintext = JSON.stringify(secret);
 		const sealed = await seal(writeKey.fileKey.key, plaintext, aadOf(options.app, key, record));
 		return { ...record, secret: sealed };

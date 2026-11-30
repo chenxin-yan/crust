@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { renderPrompt } from "../testing.ts";
-import { confirm, type ConfirmOptions } from "./confirm.ts";
+import { confirm } from "./confirm.ts";
+import type { ConfirmOptions } from "./confirm.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
 
 // ────────────────────────────────────────────────────────────────────────────

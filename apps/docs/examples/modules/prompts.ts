@@ -12,7 +12,9 @@ import { cyan, magenta } from "@crustjs/style";
 const name = await input({
 	message: "Project name?",
 	validate(value) {
-		if (!value.trim()) throw new Error("Name is required");
+		if (!value.trim()) {
+			throw new Error("Name is required");
+		}
 	},
 });
 const runtime = await select({ message: "Runtime?", choices: ["bun", "node"] });
@@ -36,7 +38,8 @@ await prompts.input({ message: "Name?", initial: "Ada" });
 //#endregion
 
 //#region custom
-import { type TerminalIO, runPrompt, submit } from "@crustjs/prompts";
+import { runPrompt, submit } from "@crustjs/prompts";
+import type { TerminalIO } from "@crustjs/prompts";
 import { renderPrompt } from "@crustjs/prompts/testing";
 
 function counter(options: { message: string }, promptIO?: TerminalIO) {

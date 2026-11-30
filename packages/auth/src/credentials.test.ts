@@ -33,12 +33,14 @@ import {
 } from "./errors.ts";
 
 const posix = process.platform !== "win32";
-const roots: string[] = [];
+const roots: Array<string> = [];
 
 afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
-	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+	for (const root of roots.splice(0)) {
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 function world(options: Parameters<typeof tokenWorld>[0] = {}) {
@@ -112,7 +114,9 @@ describe("credentials file", () => {
 			symlinkSync(target, w.file, "file");
 		} catch (error) {
 			// Windows without the symlink privilege: nothing to refuse.
-			if ((error as NodeJS.ErrnoException).code === "EPERM") return;
+			if ((error as NodeJS.ErrnoException).code === "EPERM") {
+				return;
+			}
 			throw error;
 		}
 		const before = readFileSync(target, "utf8");
@@ -141,7 +145,7 @@ describe("credentials file", () => {
 			() => w.store.resetCredentials({ key: source.key }),
 		];
 		for (const call of calls) {
-			const error = await call().catch((caught: unknown) => caught);
+			const error = await call().catch((error_: unknown) => error_);
 			expect(error).toBeInstanceOf(CredentialStoreCorruptError);
 			expect((error as Error).cause).toBeUndefined();
 			expect(inspect(error, { showHidden: true, depth: 10 })).not.toContain("SENTINEL");
@@ -161,7 +165,7 @@ describe("credentials file", () => {
 		const error = await w
 			.source()
 			.get()
-			.catch((caught: unknown) => caught);
+			.catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CredentialStoreCorruptError);
 		expect((error as Error).message).toContain("newer version");
 		await expect(login(w.source())).rejects.toBeInstanceOf(CredentialStoreCorruptError);
@@ -174,7 +178,9 @@ describe("credentials file", () => {
 		const lock = await holdLock((fn) => withLock(w.file, fn));
 		const controller = new AbortController();
 		const reset = w.store.resetCredentials({ signal: controller.signal });
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 50);
+		});
 		controller.abort();
 		await expect(reset).rejects.toBeInstanceOf(AbortError);
 		await lock.release();
@@ -214,7 +220,9 @@ describe("credentials file", () => {
 		const lock = await holdLock((fn) => withLock(w.file, fn));
 		const controller = new AbortController();
 		const reset = w.store.resetCredentials({ key: source.key, signal: controller.signal });
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 50);
+		});
 		controller.abort();
 		await expect(reset).rejects.toBeInstanceOf(AbortError);
 		await lock.release();
@@ -316,7 +324,7 @@ describe("identity lock", () => {
 		// Another store instance stands for another process: same file, a live owner.
 		const other = credentialStoreInternals(credentialStore({ app: w.app }));
 		const held = await holdLock((fn) => other.lockIdentity(source.key, fn));
-		const error = await source.get().catch((caught: unknown) => caught);
+		const error = await source.get().catch((error_: unknown) => error_);
 		await held.release();
 		expect(error).toBeInstanceOf(LockTimeoutError);
 		const timeout = error as LockTimeoutError;
@@ -344,7 +352,7 @@ describe("identity lock", () => {
 		const gone = spawnSync(process.execPath, ["-e", ""]).pid;
 		writeFileSync(path, JSON.stringify({ ...own, ownerId: "dead", pid: gone }));
 		writeFileSync(`${path}.recover`, JSON.stringify({ ...own, ownerId: "recoverer" }));
-		const error = await source.get().catch((caught: unknown) => caught);
+		const error = await source.get().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(LockRecoveryRequiredError);
 		expect(error).toMatchObject({ path: `${path}.recover`, owner: { ownerId: "recoverer" } });
 	});
@@ -375,7 +383,7 @@ describe("identity lock", () => {
 			startTime: null,
 		});
 		writeFileSync(path, foreign);
-		const error = await source.get().catch((caught: unknown) => caught);
+		const error = await source.get().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(LockRecoveryRequiredError);
 		expect(error).toMatchObject({ path, owner: { ownerId: "foreign", host: "container" } });
 

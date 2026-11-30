@@ -14,7 +14,7 @@ import { withLock } from "./lock.ts";
 import { createStore } from "./store.ts";
 
 // Durability-relevant fs calls in order, as `<call> <path>`.
-const fsTrace = vi.hoisted((): string[] => []);
+const fsTrace = vi.hoisted((): Array<string> => []);
 // Error codes the next `sync` of a handle opened on the keyed path fails with.
 const syncFailures = vi.hoisted(() => new Map<string, string>());
 // Runs while `lstat` of the keyed path is in flight, whether it succeeds or fails.
@@ -67,7 +67,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 			await close.apply(handle);
 			const code = closeFailures.get(path);
 			closeFailures.delete(path);
-			if (code !== undefined) throw Object.assign(new Error(code), { code });
+			if (code !== undefined) {
+				throw Object.assign(new Error(code), { code });
+			}
 		};
 		handle.writeFile = (...writeArgs) => {
 			fsTrace.push(`write ${path}`);
@@ -77,7 +79,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 			fsTrace.push(`sync ${path}`);
 			const code = syncFailures.get(path);
 			syncFailures.delete(path);
-			if (code !== undefined) throw Object.assign(new Error(code), { code });
+			if (code !== undefined) {
+				throw Object.assign(new Error(code), { code });
+			}
 			return sync.apply(handle);
 		};
 		return handle;
@@ -118,7 +122,7 @@ afterEach(async () => {
 
 /** The record this process writes for a lock it holds right now. */
 async function ownRecord(): Promise<Record<string, unknown>> {
-	return withLock(path, async () => JSON.parse(readFileSync(lockPath, "utf-8")));
+	return withLock(path, async () => JSON.parse(readFileSync(lockPath, "utf8")));
 }
 
 /** A lock record of this process with `changes` applied, written at `file`. Takes the lock to learn the record. */
@@ -153,7 +157,9 @@ async function holdLock(): Promise<() => Promise<void>> {
 /** Runs `withLock` with a short deadline and returns the error it fails with. */
 async function lockError(options: { signal?: AbortSignal; timeout?: number } = {}) {
 	const fn = vi.fn(async () => {});
-	const error = await withLock(path, fn, { timeout: 300, ...options }).catch((err: unknown) => err);
+	const error = await withLock(path, fn, { timeout: 300, ...options }).catch(
+		(error_: unknown) => error_,
+	);
 	expect(fn).not.toHaveBeenCalled();
 	return error;
 }
@@ -183,7 +189,7 @@ describe("withLock", () => {
 
 	it("never takes a live owner's lock: fails with LOCK at its deadline and leaves it", async () => {
 		const release = await holdLock();
-		const held = readFileSync(lockPath, "utf-8");
+		const held = readFileSync(lockPath, "utf8");
 		try {
 			const start = Date.now();
 			const error = await lockError({ timeout: 300 });
@@ -198,7 +204,7 @@ describe("withLock", () => {
 					manualStep: expect.stringContaining(`delete ${lockPath}`),
 				},
 			});
-			expect(readFileSync(lockPath, "utf-8")).toBe(held);
+			expect(readFileSync(lockPath, "utf8")).toBe(held);
 		} finally {
 			await release();
 		}
@@ -212,7 +218,7 @@ describe("withLock", () => {
 			const start = performance.now();
 
 			expect(await lockError({ timeout: 300 })).toMatchObject({ code: "LOCK" });
-			expect(performance.now() - start).toBeLessThan(2_000);
+			expect(performance.now() - start).toBeLessThan(2000);
 		} finally {
 			await release();
 		}
@@ -229,7 +235,7 @@ describe("withLock", () => {
 	it("takes over the lock of an owner whose process is gone", async () => {
 		await writeRecord(lockPath, { pid: MISSING_PID });
 
-		const ran = await withLock(path, async () => true, { timeout: 2_000 });
+		const ran = await withLock(path, async () => true, { timeout: 2000 });
 
 		expect(ran).toBe(true);
 		expect(await readdir(dir)).toEqual([]);
@@ -238,11 +244,13 @@ describe("withLock", () => {
 	it("lets two waiters on a dead owner's lock hold it one at a time", async () => {
 		await writeRecord(lockPath, { pid: MISSING_PID });
 		let holders = 0;
-		const overlaps: number[] = [];
+		const overlaps: Array<number> = [];
 		const critical = async () => {
 			holders++;
 			overlaps.push(holders);
-			await new Promise((resolve) => setTimeout(resolve, 20));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 20);
+			});
 			holders--;
 		};
 
@@ -268,7 +276,7 @@ describe("withLock", () => {
 		const error = await lockError();
 
 		expect(error).toMatchObject({ code: "LOCK", details: { path: lockPath, verdict: "alive" } });
-		expect(readFileSync(lockPath, "utf-8")).toBe(successor);
+		expect(readFileSync(lockPath, "utf8")).toBe(successor);
 		expect(existsSync(`${lockPath}.recover`)).toBe(false);
 	});
 
@@ -283,7 +291,7 @@ describe("withLock", () => {
 			code: "LOCK",
 			details: { path: lockPath, verdict: "unknown", owner: undefined },
 		});
-		expect(readFileSync(lockPath, "utf-8")).toBe(content);
+		expect(readFileSync(lockPath, "utf8")).toBe(content);
 	});
 
 	it("never takes over a record from another platform", async () => {
@@ -294,7 +302,7 @@ describe("withLock", () => {
 			code: "LOCK",
 			details: { verdict: "unknown", owner: { platform } },
 		});
-		expect(readFileSync(lockPath, "utf-8")).toBe(record);
+		expect(readFileSync(lockPath, "utf8")).toBe(record);
 	});
 
 	describe.runIf(process.platform === "linux")("on Linux", () => {
@@ -308,7 +316,7 @@ describe("withLock", () => {
 		it("takes over a lock whose pid now belongs to another process", async () => {
 			await writeRecord(lockPath, { pid: process.pid, startTime: "1" });
 
-			expect(await withLock(path, async () => true, { timeout: 2_000 })).toBe(true);
+			expect(await withLock(path, async () => true, { timeout: 2000 })).toBe(true);
 		});
 
 		it.each([
@@ -324,7 +332,7 @@ describe("withLock", () => {
 				code: "LOCK",
 				details: { verdict: "unknown" },
 			});
-			expect(readFileSync(lockPath, "utf-8")).toBe(record);
+			expect(readFileSync(lockPath, "utf8")).toBe(record);
 		});
 	});
 
@@ -343,7 +351,7 @@ describe("withLock", () => {
 		it("takes over a same-host lock whose process is gone", async () => {
 			await writeRecord(lockPath, { pid: MISSING_PID });
 
-			expect(await withLock(path, async () => true, { timeout: 2_000 })).toBe(true);
+			expect(await withLock(path, async () => true, { timeout: 2000 })).toBe(true);
 		});
 
 		it("never takes over a lock whose pid exists, whatever process has it now", async () => {
@@ -353,7 +361,7 @@ describe("withLock", () => {
 				code: "LOCK",
 				details: { verdict: "alive", owner: { pid: process.ppid } },
 			});
-			expect(readFileSync(lockPath, "utf-8")).toBe(record);
+			expect(readFileSync(lockPath, "utf8")).toBe(record);
 		});
 
 		it.each([
@@ -363,7 +371,7 @@ describe("withLock", () => {
 			const record = await writeRecord(lockPath, { pid: MISSING_PID, ...changes });
 
 			expect(await lockError()).toMatchObject({ code: "LOCK", details: { verdict: "unknown" } });
-			expect(readFileSync(lockPath, "utf-8")).toBe(record);
+			expect(readFileSync(lockPath, "utf8")).toBe(record);
 		});
 	});
 
@@ -372,7 +380,7 @@ describe("withLock", () => {
 			const recover = await writeRecord(`${lockPath}.recover`, { pid: MISSING_PID });
 
 			expect(await withLock(path, async () => existsSync(lockPath))).toBe(true);
-			expect(readFileSync(`${lockPath}.recover`, "utf-8")).toBe(recover);
+			expect(readFileSync(`${lockPath}.recover`, "utf8")).toBe(recover);
 		});
 
 		it("never recovers a dead owner's lock: fails naming `.recover` at its deadline", async () => {
@@ -388,8 +396,8 @@ describe("withLock", () => {
 					manualStep: expect.stringContaining(`delete ${lockPath}.recover`),
 				},
 			});
-			expect(readFileSync(lockPath, "utf-8")).toBe(lock);
-			expect(readFileSync(`${lockPath}.recover`, "utf-8")).toBe(recover);
+			expect(readFileSync(lockPath, "utf8")).toBe(lock);
+			expect(readFileSync(`${lockPath}.recover`, "utf8")).toBe(recover);
 		});
 	});
 
@@ -403,15 +411,17 @@ describe("withLock", () => {
 			const lock = await writeRecord(lockPath, { pid: MISSING_PID });
 			const kill = process.kill.bind(process);
 			vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
-				if (pid === MISSING_PID) jumpPastDeadline();
+				if (pid === MISSING_PID) {
+					jumpPastDeadline();
+				}
 				return kill(pid, signal);
 			});
 
-			expect(await lockError({ timeout: 1_000 })).toMatchObject({
+			expect(await lockError({ timeout: 1000 })).toMatchObject({
 				code: "LOCK",
 				details: { path: lockPath, verdict: "dead" },
 			});
-			expect(readFileSync(lockPath, "utf-8")).toBe(lock);
+			expect(readFileSync(lockPath, "utf8")).toBe(lock);
 			expect(existsSync(`${lockPath}.recover`)).toBe(false);
 		});
 
@@ -420,11 +430,13 @@ describe("withLock", () => {
 			const lock = await writeRecord(lockPath, { pid: MISSING_PID });
 			const kill = process.kill.bind(process);
 			vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
-				if (pid === MISSING_PID && !vi.isMockFunction(performance.now)) jumpPastDeadline();
+				if (pid === MISSING_PID && !vi.isMockFunction(performance.now)) {
+					jumpPastDeadline();
+				}
 				return kill(pid, signal);
 			});
 
-			expect(await lockError({ timeout: 1_000 })).toMatchObject({
+			expect(await lockError({ timeout: 1000 })).toMatchObject({
 				code: "LOCK",
 				details: {
 					path: `${lockPath}.recover`,
@@ -432,8 +444,8 @@ describe("withLock", () => {
 					owner: { ownerId: JSON.parse(recover).ownerId },
 				},
 			});
-			expect(readFileSync(lockPath, "utf-8")).toBe(lock);
-			expect(readFileSync(`${lockPath}.recover`, "utf-8")).toBe(recover);
+			expect(readFileSync(lockPath, "utf8")).toBe(lock);
+			expect(readFileSync(`${lockPath}.recover`, "utf8")).toBe(recover);
 		});
 
 		it("makes no new attempt once the deadline passed during a recovery", async () => {
@@ -441,11 +453,13 @@ describe("withLock", () => {
 			const kill = process.kill.bind(process);
 			vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
 				// The second check of the dead owner runs while `.recover` is held.
-				if (pid === MISSING_PID && existsSync(`${lockPath}.recover`)) jumpPastDeadline();
+				if (pid === MISSING_PID && existsSync(`${lockPath}.recover`)) {
+					jumpPastDeadline();
+				}
 				return kill(pid, signal);
 			});
 
-			expect(await lockError({ timeout: 1_000 })).toMatchObject({
+			expect(await lockError({ timeout: 1000 })).toMatchObject({
 				code: "LOCK",
 				details: { path: lockPath, verdict: "unknown" },
 			});
@@ -466,7 +480,7 @@ describe("withLock", () => {
 			closeFailures.set(`${lockPath}.recover`, "EIO");
 
 			expect(await lockError()).toMatchObject({ code: "IO", cause: { code: "EIO" } });
-			expect(readFileSync(lockPath, "utf-8")).toBe(lock);
+			expect(readFileSync(lockPath, "utf8")).toBe(lock);
 			expect(existsSync(`${lockPath}.recover`)).toBe(false);
 		});
 	});
@@ -512,14 +526,14 @@ describe("withLock", () => {
 	describe("abort", () => {
 		it("rejects with the signal's reason while waiting for a live owner", async () => {
 			const release = await holdLock();
-			const held = readFileSync(lockPath, "utf-8");
+			const held = readFileSync(lockPath, "utf8");
 			try {
 				const reason = new Error("stop");
 				const controller = new AbortController();
 				setTimeout(() => controller.abort(reason), 50);
 
 				expect(await lockError({ signal: controller.signal, timeout: 10_000 })).toBe(reason);
-				expect(readFileSync(lockPath, "utf-8")).toBe(held);
+				expect(readFileSync(lockPath, "utf8")).toBe(held);
 			} finally {
 				await release();
 			}
@@ -532,8 +546,8 @@ describe("withLock", () => {
 			const controller = new AbortController();
 			setTimeout(() => controller.abort(reason), 50);
 			expect(await lockError({ signal: controller.signal, timeout: 10_000 })).toBe(reason);
-			expect(readFileSync(lockPath, "utf-8")).toBe(lock);
-			expect(readFileSync(`${lockPath}.recover`, "utf-8")).toBe(recover);
+			expect(readFileSync(lockPath, "utf8")).toBe(lock);
+			expect(readFileSync(`${lockPath}.recover`, "utf8")).toBe(recover);
 		});
 
 		it.skipIf(process.platform === "win32")(
@@ -557,12 +571,14 @@ describe("withLock", () => {
 			const controller = new AbortController();
 			const kill = process.kill.bind(process);
 			vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
-				if (pid === MISSING_PID) controller.abort(reason);
+				if (pid === MISSING_PID) {
+					controller.abort(reason);
+				}
 				return kill(pid, signal);
 			});
 
 			expect(await lockError({ signal: controller.signal, timeout: 10_000 })).toBe(reason);
-			expect(readFileSync(lockPath, "utf-8")).toBe(lock);
+			expect(readFileSync(lockPath, "utf8")).toBe(lock);
 			expect(existsSync(`${lockPath}.recover`)).toBe(false);
 		});
 
@@ -749,7 +765,7 @@ describe("a strict store", () => {
 			strict: true,
 		}).reset();
 
-		expect(readFileSync(file, "utf-8")).toBe(JSON.stringify({ n: 1 }));
+		expect(readFileSync(file, "utf8")).toBe(JSON.stringify({ n: 1 }));
 		expect(trace()).toEqual(["lstat nested"]);
 	});
 

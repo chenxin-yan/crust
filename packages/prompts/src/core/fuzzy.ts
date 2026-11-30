@@ -17,7 +17,7 @@ export interface FuzzyMatchResult {
 	/** Match quality score — higher is better. 0 if no match. */
 	readonly score: number;
 	/** Indices of matched characters in the candidate string */
-	readonly indices: readonly number[];
+	readonly indices: ReadonlyArray<number>;
 }
 
 /**
@@ -35,7 +35,7 @@ export interface FuzzyFilterResult<
 	/** Match quality score */
 	readonly score: number;
 	/** Indices of matched characters in the label */
-	readonly indices: readonly number[];
+	readonly indices: ReadonlyArray<number>;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -99,9 +99,13 @@ function matchScore(
 ): number {
 	let score = MATCH_SCORE;
 	// Consecutive match bonus
-	if (lowerIdx === prevMatchIdx + 1) score += CONSECUTIVE_BONUS;
+	if (lowerIdx === prevMatchIdx + 1) {
+		score += CONSECUTIVE_BONUS;
+	}
 	// Start-of-string bonus
-	if (lowerIdx === 0) score += START_BONUS;
+	if (lowerIdx === 0) {
+		score += START_BONUS;
+	}
 	// Word boundary bonus (character after a separator), read from the original label
 	if (startsChar && candIdx > 0) {
 		const prevChar = candidate[candIdx - 1];
@@ -114,7 +118,7 @@ function matchScore(
 
 /** Match an already-lowercased, non-empty query so filtering normalizes it once per pass. */
 function matchLowered(queryLower: string, candidate: string): FuzzyMatchResult {
-	const indices: number[] = [];
+	const indices: Array<number> = [];
 	let score = 0;
 	let queryIdx = 0;
 	let prevMatchIdx = -2; // -2 so first match isn't falsely consecutive
@@ -122,9 +126,15 @@ function matchLowered(queryLower: string, candidate: string): FuzzyMatchResult {
 	// copy nor the code-point walk. This runs per candidate on every filter keystroke.
 	for (let i = 0; i < candidate.length && queryIdx < queryLower.length; i++) {
 		let code = candidate.charCodeAt(i);
-		if (code >= 0x80) return matchUnicode(queryLower, candidate);
-		if (code >= 0x41 && code <= 0x5a) code += 0x20;
-		if (code !== queryLower.charCodeAt(queryIdx)) continue;
+		if (code >= 0x80) {
+			return matchUnicode(queryLower, candidate);
+		}
+		if (code >= 0x41 && code <= 0x5a) {
+			code += 0x20;
+		}
+		if (code !== queryLower.charCodeAt(queryIdx)) {
+			continue;
+		}
 		score += matchScore(candidate, i, i, prevMatchIdx, true);
 		indices.push(i);
 		prevMatchIdx = i;
@@ -136,7 +146,7 @@ function matchLowered(queryLower: string, candidate: string): FuzzyMatchResult {
 }
 
 function matchUnicode(queryLower: string, candidate: string): FuzzyMatchResult {
-	const indices: number[] = [];
+	const indices: Array<number> = [];
 	let score = 0;
 	let queryIdx = 0;
 	let prevMatchIdx = -2;
@@ -148,17 +158,21 @@ function matchUnicode(queryLower: string, candidate: string): FuzzyMatchResult {
 	let candIdx = 0; // offset of the current code point in the original candidate
 	while (candIdx < candidate.length && queryIdx < queryLower.length) {
 		const code = candidate.codePointAt(candIdx) ?? 0;
-		const charLength = code > 0xffff ? 2 : 1;
+		const charLength = code > 0xff_ff ? 2 : 1;
 		// Mapping length is context-free even where the mapping itself is not; ASCII maps 1:1.
 		const lowerLength =
 			code < 0x80 ? 1 : candidate.slice(candIdx, candIdx + charLength).toLowerCase().length;
 		let charMatched = false;
 
 		for (let k = 0; k < lowerLength && queryIdx < queryLower.length; k++, lowerIdx++) {
-			if (candidateLower[lowerIdx] !== queryLower[queryIdx]) continue;
+			if (candidateLower[lowerIdx] !== queryLower[queryIdx]) {
+				continue;
+			}
 			score += matchScore(candidate, lowerIdx, candIdx, prevMatchIdx, k === 0);
 			if (!charMatched) {
-				for (let unit = 0; unit < charLength; unit++) indices.push(candIdx + unit);
+				for (let unit = 0; unit < charLength; unit++) {
+					indices.push(candIdx + unit);
+				}
 				charMatched = true;
 			}
 			prevMatchIdx = lowerIdx;
@@ -203,13 +217,13 @@ export function fuzzyFilter<
 		readonly label: string;
 		readonly value: T;
 	},
->(query: string, items: readonly Item[]): FuzzyFilterResult<T, Item>[] {
+>(query: string, items: ReadonlyArray<Item>): Array<FuzzyFilterResult<T, Item>> {
 	if (query.length === 0) {
 		return items.map((item) => ({ item, score: 0, indices: [] }));
 	}
 
 	const queryLower = query.toLowerCase();
-	const results: FuzzyFilterResult<T, Item>[] = [];
+	const results: Array<FuzzyFilterResult<T, Item>> = [];
 
 	for (const item of items) {
 		const result = matchLowered(queryLower, item.label);
@@ -231,10 +245,12 @@ export function fuzzyFilter<
 /** Apply the filter-match style to matched runs in a label. */
 export function highlightMatches(
 	label: string,
-	indices: readonly number[],
+	indices: ReadonlyArray<number>,
 	theme: PromptTheme,
 ): string {
-	if (indices.length === 0) return label;
+	if (indices.length === 0) {
+		return label;
+	}
 
 	const indexSet = new Set(indices);
 	let result = "";

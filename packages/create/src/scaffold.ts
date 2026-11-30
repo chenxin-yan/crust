@@ -12,9 +12,9 @@ import {
 	realpathSync,
 	rmSync,
 	statSync,
-	type Stats,
 	writeFileSync,
 } from "node:fs";
+import type { Stats } from "node:fs";
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
 import { isErrnoException } from "@crustjs/utils/error";
@@ -121,7 +121,9 @@ function assertDestinationWritable(
 		const isFile = index === segments.length - 1;
 		if (stat.isDirectory() === isFile) {
 			// Without keepsExisting, `replace` deletes this component before writing.
-			if (!keepsExisting) return;
+			if (!keepsExisting) {
+				return;
+			}
 			throw new Error(
 				`Destination path "${current}" is ${isFile ? "a directory" : "not a directory"}, so "${relPath}" cannot be written.`,
 			);
@@ -206,8 +208,11 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 				const relFromCopyDir = join(relDir, name);
 				const source = join(copyDir, relFromCopyDir);
 				const stat = lstatSync(source);
-				if (stat.isDirectory()) walk(relFromCopyDir);
-				else if (stat.isFile()) plan.set(renameDotfile(relFromCopyDir), { source });
+				if (stat.isDirectory()) {
+					walk(relFromCopyDir);
+				} else if (stat.isFile()) {
+					plan.set(renameDotfile(relFromCopyDir), { source });
+				}
 			}
 		};
 		walk("");
@@ -230,7 +235,9 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 			throw new Error(`"${other}" and "${relPath}" differ only in letter case.`);
 		}
 		folded.set(relPath.toLowerCase(), relPath);
-		if (source !== undefined && text === undefined) accessSync(source, constants.R_OK);
+		if (source !== undefined && text === undefined) {
+			accessSync(source, constants.R_OK);
+		}
 	}
 	for (const relPath of plan.keys()) {
 		if (isGitPath(relPath)) {
@@ -278,7 +285,9 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 			assertDestinationWritable(realDestDir, relPath, conflict !== "replace");
 		}
 	}
-	if (dryRun) return { files: relPaths };
+	if (dryRun) {
+		return { files: relPaths };
+	}
 
 	// Every source is read before the first write: where the copied directory and the destination
 	// overlap, a written file can be the source of a later one.
@@ -291,7 +300,9 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 		};
 	});
 	if (conflict === "replace") {
-		for (const name of existing) rmSync(join(destDir, name), { recursive: true, force: true });
+		for (const name of existing) {
+			rmSync(join(destDir, name), { recursive: true, force: true });
+		}
 	}
 	mkdirSync(destDir, { recursive: true });
 	const realDestDir = realpathSync(destDir);
@@ -300,7 +311,9 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 		mkdirSync(dirname(destFilePath), { recursive: true });
 		// A file an earlier layer copied read-only is still replaced: opening it for writing needs the write bit.
 		const old = statSync(destFilePath, { throwIfNoEntry: false });
-		if (old && !(old.mode & 0o200)) chmodSync(destFilePath, old.mode | 0o200);
+		if (old && !(old.mode & 0o200)) {
+			chmodSync(destFilePath, old.mode | 0o200);
+		}
 		if (mode === undefined) {
 			writeFileSync(destFilePath, content);
 			continue;

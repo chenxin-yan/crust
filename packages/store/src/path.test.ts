@@ -2,7 +2,8 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { configDir, dataDir, type PlatformEnv, resolveStorePath } from "./path.ts";
+import { configDir, dataDir, resolveStorePath } from "./path.ts";
+import type { PlatformEnv } from "./path.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Test helpers
@@ -26,7 +27,10 @@ function darwinEnv({ homedir = "/Users/testuser", ...env }: EnvOverrides = {}): 
 	return { platform: "darwin", env, homedir };
 }
 
-function win32Env({ homedir = "C:\\Users\\testuser", ...env }: EnvOverrides = {}): PlatformEnv {
+function win32Env({
+	homedir = String.raw`C:\Users\testuser`,
+	...env
+}: EnvOverrides = {}): PlatformEnv {
 	return { platform: "win32", env, homedir };
 }
 
@@ -39,9 +43,12 @@ describe("appName validation", () => {
 		expect(() => configDir("   ", linuxEnv())).toThrow(pathError("non-empty"));
 	});
 
-	it.each(["my/app", "my\\app"])("should reject appName %j with path separators", (appName) => {
-		expect(() => configDir(appName, linuxEnv())).toThrow(pathError("path separators"));
-	});
+	it.each(["my/app", String.raw`my\app`])(
+		"should reject appName %j with path separators",
+		(appName) => {
+			expect(() => configDir(appName, linuxEnv())).toThrow(pathError("path separators"));
+		},
+	);
 });
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -89,30 +96,30 @@ describe("configDir", () => {
 	describe("Windows", () => {
 		it("should use APPDATA when set", () => {
 			const env = win32Env({
-				APPDATA: "C:\\Users\\testuser\\AppData\\Roaming",
+				APPDATA: String.raw`C:\Users\testuser\AppData\Roaming`,
 			});
 			expect(configDir("my-cli", env)).toBe(
-				join("C:\\Users\\testuser\\AppData\\Roaming", "my-cli"),
+				join(String.raw`C:\Users\testuser\AppData\Roaming`, "my-cli"),
 			);
 		});
 
 		it("should fall back to ~/AppData/Roaming when APPDATA is not set", () => {
 			const env = win32Env();
 			expect(configDir("my-cli", env)).toBe(
-				join("C:\\Users\\testuser", "AppData", "Roaming", "my-cli"),
+				join(String.raw`C:\Users\testuser`, "AppData", "Roaming", "my-cli"),
 			);
 		});
 
 		it("should fall back to ~/AppData/Roaming when APPDATA is empty or relative", () => {
-			for (const APPDATA of ["", "AppData\\Roaming"]) {
+			for (const APPDATA of ["", String.raw`AppData\Roaming`]) {
 				expect(configDir("my-cli", win32Env({ APPDATA }))).toBe(
-					join("C:\\Users\\testuser", "AppData", "Roaming", "my-cli"),
+					join(String.raw`C:\Users\testuser`, "AppData", "Roaming", "my-cli"),
 				);
 			}
 		});
 
 		it("should reject a relative home directory", () => {
-			expect(() => configDir("my-cli", win32Env({ homedir: "Users\\testuser" }))).toThrow(
+			expect(() => configDir("my-cli", win32Env({ homedir: String.raw`Users\testuser` }))).toThrow(
 				pathError("set USERPROFILE or APPDATA to an absolute path"),
 			);
 		});
@@ -139,10 +146,10 @@ describe("dataDir", () => {
 	describe("Windows", () => {
 		it("should use LOCALAPPDATA with Data bucket when set", () => {
 			const env = win32Env({
-				LOCALAPPDATA: "C:\\Users\\testuser\\AppData\\Local",
+				LOCALAPPDATA: String.raw`C:\Users\testuser\AppData\Local`,
 			});
 			expect(dataDir("my-cli", env)).toBe(
-				join("C:\\Users\\testuser\\AppData\\Local", "my-cli", "Data"),
+				join(String.raw`C:\Users\testuser\AppData\Local`, "my-cli", "Data"),
 			);
 		});
 	});
@@ -165,8 +172,8 @@ describe("resolveStorePath", () => {
 		});
 
 		it("should accept Windows-style absolute dirPath", () => {
-			const result = resolveStorePath("C:\\Users\\test\\config-dir", "config");
-			expect(result).toBe(join("C:\\Users\\test\\config-dir", "config.json"));
+			const result = resolveStorePath(String.raw`C:\Users\test\config-dir`, "config");
+			expect(result).toBe(join(String.raw`C:\Users\test\config-dir`, "config.json"));
 		});
 	});
 

@@ -1,7 +1,8 @@
 import type { StandardSchema } from "@crustjs/utils/schema";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { type ContextBag, defineContext } from "../api/context.ts";
+import { defineContext } from "../api/context.ts";
+import type { ContextBag } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { defineFlag } from "../api/flags.ts";
 import { Crust, defineCommand } from "./crust.ts";
@@ -220,7 +221,7 @@ function _typecheckExtensionOwnedHookFlags() {
 			tags: {
 				type: "string",
 				multiple: true,
-				schema: {} as StandardSchema<string[], string[]>,
+				schema: {} as StandardSchema<Array<string>, Array<string>>,
 			},
 		})
 		.preRun((ctx) => {
@@ -230,7 +231,7 @@ function _typecheckExtensionOwnedHookFlags() {
 			type _token = Expect<Equal<typeof ctx.flags.token, string | undefined>>;
 			// Schema flags reflect the raw syntax token, not the schema output.
 			type _endpoint = Expect<Equal<typeof ctx.flags.endpoint, string | undefined>>;
-			type _tags = Expect<Equal<typeof ctx.flags.tags, string[] | undefined>>;
+			type _tags = Expect<Equal<typeof ctx.flags.tags, Array<string> | undefined>>;
 			// @ts-expect-error A flag the Extension neither owns nor reaches through a Context is untyped.
 			void ctx.flags.commandFlag;
 		});

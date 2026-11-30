@@ -91,7 +91,7 @@ export type Choice<T> =
  * (e.g. `["dev", "prod"]` → `"dev" | "prod"`); a widened
  * `readonly string[]` stays `string`.
  */
-export type ChoiceValue<C extends readonly Choice<unknown>[]> = C[number] extends infer E
+export type ChoiceValue<C extends ReadonlyArray<Choice<unknown>>> = C[number] extends infer E
 	? E extends { readonly value: infer V }
 		? V
 		: E
@@ -103,8 +103,8 @@ export type ChoiceValue<C extends readonly Choice<unknown>[]> = C[number] extend
  * widening the result. Arrays have no explicit `"0"` property, so this
  * structural constraint also accepts unresolved generic array types.
  */
-export type NotChoiceTuple<C extends readonly unknown[]> = {
-	readonly "0"?: C extends readonly [unknown, ...unknown[]] ? never : C[number];
+export type NotChoiceTuple<C extends ReadonlyArray<unknown>> = {
+	readonly "0"?: C extends readonly [unknown, ...Array<unknown>] ? never : C[number];
 };
 
 // ────────────────────────────────────────────────────────────────────────────

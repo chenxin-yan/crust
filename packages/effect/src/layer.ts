@@ -1,5 +1,7 @@
-import { type AnyContextFactory, type ContextFactory, defineContext } from "@crustjs/core";
-import { Context, Effect, Exit, Layer, Scope } from "effect";
+import { defineContext } from "@crustjs/core";
+import type { AnyContextFactory, ContextFactory } from "@crustjs/core";
+import type { Context } from "effect";
+import { Effect, Exit, Layer, Scope } from "effect";
 
 import { unwrapExit } from "./errors.ts";
 
@@ -17,6 +19,7 @@ export const layerFactories: WeakSet<AnyContextFactory> = new WeakSet();
  * branch on success versus failure/interruption (commit versus rollback).
  */
 export const actionExits: WeakMap<
+	// oxlint-disable-next-line typescript/no-explicit-any -- accepts every instantiation.
 	Context.Context<any>,
 	Exit.Exit<unknown, unknown>
 > = new WeakMap();
@@ -34,6 +37,7 @@ export function layer<Name extends string, ROut, E>(
 	const factory = defineContext(name).setup(
 		async ({ defer, signal }): Promise<LayerValue<ROut>> => {
 			const scope = Scope.makeUnsafe();
+			// oxlint-disable-next-line prefer-const -- the deferred finalizer below reads it before the build assigns it.
 			let built: Context.Context<ROut> | undefined;
 			// Registered before building so a partially built layer still releases.
 			// Exit.void covers Contexts pulled without a handler() having run.

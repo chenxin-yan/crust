@@ -3,7 +3,6 @@ import { defineServers } from "./config.ts";
 import {
 	credentialStore,
 	credentialStoreInternals,
-	type CredentialsDocument,
 	currentProfiles,
 	emptyDocument,
 	isProfileName,
@@ -12,6 +11,7 @@ import {
 	serverKey,
 	withCurrentProfiles,
 } from "./credentials.ts";
+import type { CredentialsDocument } from "./credentials.ts";
 import { startDeviceFlow } from "./device.ts";
 import { discover, serverInternals } from "./discovery.ts";
 import { deviceCodeMessage } from "./display.ts";
@@ -91,7 +91,9 @@ function checkName(value: unknown, field: "app" | "name"): string {
  * answers must not hold the login (and its listener) open. A later result is ignored.
  */
 function unlessAborted<T>(result: T | Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-	if (!signal) return Promise.resolve(result);
+	if (!signal) {
+		return Promise.resolve(result);
+	}
 	return new Promise<T>((resolve, reject) => {
 		const abort = () => reject(new AbortError());
 		// Observed on every path: a callback that aborts the login and rejects later must not
@@ -146,7 +148,7 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 	// Copied now: a later change to `options` must not move this client's logins.
 	const clientId = options.clientId;
 	const apiOrigins = Array.isArray(options.apiOrigins)
-		? [...options.apiOrigins]
+		? [...(options.apiOrigins as ReadonlyArray<string>)]
 		: options.apiOrigins;
 	const config = defineServers({
 		servers: [
@@ -279,8 +281,9 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 				}
 			};
 			// Opened before the flow, so a logout while it runs makes the commit fail, not undo it.
-			if (typeof target !== "function")
+			if (typeof target !== "function") {
 				return save(target, () => signIn(server, mode, loginOptions));
+			}
 			// The profile is named only after sign-in, so its commit is checked against the file as it
 			// was before: a logout or login of that profile meanwhile still makes it fail.
 			const before =
@@ -317,7 +320,9 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 		async function token({ signal, baseUrl, onWarning }: TokenOptions = {}): Promise<AuthToken> {
 			throwIfAborted(signal);
 			const value = envValue();
-			if (value !== undefined) return redacted({ value, source: "env" as const }, ["value"]);
+			if (value !== undefined) {
+				return redacted({ value, source: "env" as const }, ["value"]);
+			}
 			const { source, profile, read } = await select();
 			const stored = await tokenSourceInternals(source)
 				.get(await read(), { signal, baseUrl, onWarning })
@@ -327,7 +332,9 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 
 		async function status(): Promise<ProfileAuthStatus> {
 			// An env token needs no login file: CI and containers may have none, or a broken one.
-			if (envValue() !== undefined) return { source: "env" };
+			if (envValue() !== undefined) {
+				return { source: "env" };
+			}
 			const { source, profile, read } = await select();
 			const document = await read();
 			const { kind, plaintextRecords } = await files.statusOf(document, undefined);
@@ -368,7 +375,9 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 	const server = serverKey({ issuer, clientId });
 	/** The profile the profiles `env` variable names, when it is set and not blank. */
 	function envProfile(): Profile | undefined {
-		if (profileEnv === undefined) return undefined;
+		if (profileEnv === undefined) {
+			return undefined;
+		}
 		const value = readEnv(profileEnv);
 		return value === undefined ? undefined : { name: checkProfile(value, profileEnv), via: "env" };
 	}
@@ -382,7 +391,9 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 
 	const selectCurrent = async () => {
 		const fromEnv = envProfile();
-		if (fromEnv) return { source: sourceOf(fromEnv.name), profile: fromEnv, read: readDocument };
+		if (fromEnv) {
+			return { source: sourceOf(fromEnv.name), profile: fromEnv, read: readDocument };
+		}
 		const document = await files.read();
 		const profile = chosenIn(document);
 		return { source: sourceOf(profile.name), profile, read: async () => document };
@@ -390,13 +401,15 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 	const current = clientOf(selectCurrent);
 
 	function profileClient(profileName?: string): ProfileClient {
-		if (profileName === undefined) return current;
+		if (profileName === undefined) {
+			return current;
+		}
 		const chosen: Profile = { name: checkProfile(profileName, "A profile name"), via: "argument" };
 		const source = sourceOf(chosen.name);
 		return clientOf(async () => ({ source, profile: chosen, read: readDocument }));
 	}
 
-	async function list(): Promise<readonly AuthProfile[]> {
+	async function list(): Promise<ReadonlyArray<AuthProfile>> {
 		const document = await files.read();
 		const currentName = (envProfile() ?? chosenIn(document)).name;
 		// Only logins `profile()` can reach: a name it accepts, under the key of that identity.

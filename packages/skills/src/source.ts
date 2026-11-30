@@ -1,4 +1,5 @@
-import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import type { Dirent } from "node:fs";
 import { join } from "node:path";
 
 import { artifactPath } from "@crustjs/utils/artifacts";
@@ -29,7 +30,9 @@ export function readSkillFrontmatter(
 		content = readFileSync(join(sourceDir, SKILL_MD), "utf8");
 	} catch (error) {
 		// ENOENT: the directory is not a skill; anything else (EACCES, EISDIR) is unexpected.
-		if (!isErrnoException(error) || error.code !== "ENOENT") throw error;
+		if (!isErrnoException(error) || error.code !== "ENOENT") {
+			throw error;
+		}
 		throw new Error(`Skill source directory "${sourceDir}" is missing SKILL.md.`, { cause: error });
 	}
 	const subject = `Skill source directory "${sourceDir}"`;
@@ -42,9 +45,9 @@ export function readSkillFrontmatter(
  */
 export function loadPackagedSkills(
 	path: string = artifactPath(SKILLS_ARTIFACT),
-): readonly PackagedSkill[] {
+): ReadonlyArray<PackagedSkill> {
 	const root = resolvePathLike(path);
-	let entries: Dirent[];
+	let entries: Array<Dirent>;
 	try {
 		entries = readdirSync(root, { withFileTypes: true });
 	} catch (error) {
@@ -58,13 +61,17 @@ export function loadPackagedSkills(
 			{ cause: error },
 		);
 	}
-	const skills: PackagedSkill[] = [];
+	const skills: Array<PackagedSkill> = [];
 	for (const entry of entries) {
-		if (!entry.isDirectory()) continue;
+		if (!entry.isDirectory()) {
+			continue;
+		}
 		const sourceDir = join(root, entry.name);
 		// Cruft directories (__MACOSX, editor droppings) must not take down every
 		// valid skill; only a directory that claims to be a skill is validated.
-		if (!existsSync(join(sourceDir, SKILL_MD))) continue;
+		if (!existsSync(join(sourceDir, SKILL_MD))) {
+			continue;
+		}
 		const frontmatter = readSkillFrontmatter(sourceDir);
 		if (frontmatter.name !== entry.name) {
 			throw new Error(

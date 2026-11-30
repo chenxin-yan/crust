@@ -17,19 +17,24 @@ import { ensureDist } from "./helpers.ts";
 const dist = resolve(import.meta.dirname, "../dist");
 
 /** Every file reachable from `entry` through static imports, plus external specifiers. */
-function staticGraph(entry: string): { files: string[]; external: string[] } {
-	const files: string[] = [];
-	const external: string[] = [];
+function staticGraph(entry: string): { files: Array<string>; external: Array<string> } {
+	const files: Array<string> = [];
+	const external: Array<string> = [];
 	const visit = (file: string) => {
-		if (files.includes(file)) return;
+		if (files.includes(file)) {
+			return;
+		}
 		files.push(file);
 		const source = readFileSync(file, "utf8");
 		for (const match of source.matchAll(
 			/^(?:import|export)\s[^"'\n]*?\bfrom\s*["']([^"']+)["']|^import\s*["']([^"']+)["']/gm,
 		)) {
 			const specifier = (match[1] ?? match[2])!;
-			if (specifier.startsWith(".")) visit(resolve(dirname(file), specifier));
-			else external.push(specifier);
+			if (specifier.startsWith(".")) {
+				visit(resolve(dirname(file), specifier));
+			} else {
+				external.push(specifier);
+			}
 		}
 	};
 	visit(entry);

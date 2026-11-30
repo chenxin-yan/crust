@@ -83,7 +83,7 @@ describe("renderFish", () => {
 		const script = renderFish(fixture, "mycli", "1.0.0");
 		// Top-level rules use the variadic zero offset before the root's
 		// child spellings, matching the path at any non-child positional.
-		expect(script).toContain("-n '__mycli_path_at_arg \\'*0\\' \\'build deploy dep\\''");
+		expect(script).toContain(String.raw`-n '__mycli_path_at_arg \'*0\' \'build deploy dep\''`);
 		// Build / deploy / deploy-alias rules each carry their own `-a`.
 		expect(script).toMatch(/-f -a 'build' -d 'Build artifact'/);
 		expect(script).toMatch(/-f -a 'deploy' -d 'Deploy'/);
@@ -108,7 +108,7 @@ describe("renderFish", () => {
 		const script = renderFish(fixture, "mycli", "1.0.0");
 		// At depth `[deploy]` the leaf-block list is `prod` (its only
 		// child); the helper rejects when `prod` has already appeared.
-		expect(script).toContain("-n '__mycli_path_at_arg \\'deploy dep\\' \\'<*0\\' \\'prod\\''");
+		expect(script).toContain(String.raw`-n '__mycli_path_at_arg \'deploy dep\' \'<*0\' \'prod\''`);
 	});
 
 	it("emits boolean flags without -r/-x", () => {
@@ -124,7 +124,9 @@ describe("renderFish", () => {
 					.join(" "),
 			),
 		).toEqual(["s r", "l release", "l optimized", "l no-release", "l no-optimized"]);
-		for (const line of rules) expect(line).not.toMatch(/ -(?:r|x)\b/);
+		for (const line of rules) {
+			expect(line).not.toMatch(/ -(?:r|x)\b/);
+		}
 	});
 
 	it("emits per-slot positional choice rules gated on `__<ident>_path_at_arg`", () => {
@@ -179,20 +181,23 @@ describe("renderFish", () => {
 		expect(script).toContain("function __mp_path_at_arg");
 
 		// Slot 0 of `two` -> exact spec `0`; one rule per choice value.
-		expect(script).toContain("-n '__mp_path_at_arg \\'two\\' \\'0\\' \\'\\''");
+		expect(script).toContain(String.raw`-n '__mp_path_at_arg \'two\' \'0\' \'\''`);
 		expect(
-			script.split("\n").filter((l) => l.includes("__mp_path_at_arg \\'two\\' \\'0\\'")).length,
+			script.split("\n").filter((l) => l.includes(String.raw`__mp_path_at_arg \'two\' \'0\'`))
+				.length,
 		).toBe(2); // one rule per choice value
 
 		// Slot 1 of `two` -> exact spec `1`.
 		expect(
-			script.split("\n").filter((l) => l.includes("__mp_path_at_arg \\'two\\' \\'1\\'")).length,
+			script.split("\n").filter((l) => l.includes(String.raw`__mp_path_at_arg \'two\' \'1\'`))
+				.length,
 		).toBe(2);
 
 		// `vary`'s variadic arg lives at index 0 and is declared variadic
 		// -> spec is `*0` (matches every slot >= 0).
 		expect(
-			script.split("\n").filter((l) => l.includes("__mp_path_at_arg \\'vary\\' \\'*0\\'")).length,
+			script.split("\n").filter((l) => l.includes(String.raw`__mp_path_at_arg \'vary\' \'*0\'`))
+				.length,
 		).toBe(2);
 	});
 
@@ -204,8 +209,8 @@ describe("renderFish", () => {
 			})
 			.action(() => {});
 		const script = renderFish(walkCommand(await app.snapshot()), "mycli", "1.0.0");
-		expect(script).toContain("printf '%s\\n' '-p' '-P' '--port' '--P' '--listen'");
-		expect(script).toContain("printf '%s\\n' '-q' '-Q'");
+		expect(script).toContain(String.raw`printf '%s\n' '-p' '-P' '--port' '--P' '--listen'`);
+		expect(script).toContain(String.raw`printf '%s\n' '-q' '-Q'`);
 		const options = script.split("\n").flatMap(
 			(line) =>
 				line
@@ -247,7 +252,7 @@ describe("renderFish", () => {
 		// Description goes through `fishSingleQuote`, which produces
 		// `'it\'s complicated'` — fish single-quote with `\'` for the
 		// embedded apostrophe.
-		expect(script).toContain("-d 'it\\'s complicated'");
+		expect(script).toContain(String.raw`-d 'it\'s complicated'`);
 	});
 });
 
@@ -267,7 +272,7 @@ describe("renderFish · punctuation shorts and complete functions", () => {
 			"1.0.0",
 		);
 		expect(script).toContain("-s '.'");
-		expect(script).toContain("-s '\\''");
+		expect(script).toContain(String.raw`-s '\''`);
 	});
 
 	it("offers what `<bin> __complete` prints, with the flag's own word", () => {
@@ -358,7 +363,7 @@ describeIfFish("renderFish · subprocess completion", () => {
 			type: "string",
 			takesValue: true,
 		};
-		const slot = (name: string, choices: string[]): CompletionCommand["args"][number] => ({
+		const slot = (name: string, choices: Array<string>): CompletionCommand["args"][number] => ({
 			name,
 			type: "string",
 			required: true,
@@ -493,7 +498,7 @@ describeIfFish("renderFish · afterDoubleDash", () => {
 	it("offers it only after `--`, the other arguments only before, and no flags after", async () => {
 		const choice = (
 			name: string,
-			choices: string[],
+			choices: Array<string>,
 			variadic: CompletionCommand["args"][number]["variadic"] = false,
 		): CompletionCommand["args"][number] => ({
 			name,
@@ -591,15 +596,17 @@ describeIfFish("renderFish · afterDoubleDash", () => {
 
 async function isFishAvailable(): Promise<boolean> {
 	// A missing fish skips; a hung one fails at the probe deadline instead of skipping.
-	if (which("fish") === null) return false;
-	return (await runBoundedProcess("fish", ["--version"], { timeout: 5_000 })).exitCode === 0;
+	if (which("fish") === null) {
+		return false;
+	}
+	return (await runBoundedProcess("fish", ["--version"], { timeout: 5000 })).exitCode === 0;
 }
 
 /** Source the script and list the candidate words fish completes for `line`. */
-async function fishComplete(scriptPath: string, line: string): Promise<string[]> {
+async function fishComplete(scriptPath: string, line: string): Promise<Array<string>> {
 	const driver = `source ${shQuoteForFish(scriptPath)}; complete -C ${shQuoteForFish(line)}`;
 	const { exitCode, stdout, stderr } = await runBoundedProcess("fish", ["-c", driver], {
-		timeout: 4_000,
+		timeout: 4000,
 	});
 	expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
 	return stdout
@@ -609,7 +616,7 @@ async function fishComplete(scriptPath: string, line: string): Promise<string[]>
 }
 
 function shQuoteForFish(value: string): string {
-	return `'${value.replace(/'/g, `'\\''`)}'`;
+	return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
 describe("renderFish — url/path/json value-flag handling", () => {

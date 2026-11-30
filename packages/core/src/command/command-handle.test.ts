@@ -4,7 +4,7 @@ import { unwrap } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "./crust.ts";
 
 function buildGit() {
-	const received: { args: unknown; flags: unknown }[] = [];
+	const received: Array<{ args: unknown; flags: unknown }> = [];
 	const add = defineCommand("add", (command) =>
 		command
 			.args(

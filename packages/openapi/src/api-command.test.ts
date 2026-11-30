@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
-import { type RequestListener, createServer } from "node:http";
+import { createServer } from "node:http";
+import type { RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,8 +15,10 @@ import { artifactPath } from "@crustjs/utils/artifacts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
-import { type ApiAuth, fetchNextPage } from "./client.ts";
-import { type DefineApiOptions, defineApi } from "./define-api.ts";
+import { fetchNextPage } from "./client.ts";
+import type { ApiAuth } from "./client.ts";
+import { defineApi } from "./define-api.ts";
+import type { DefineApiOptions } from "./define-api.ts";
 import { ApiResponseError } from "./request.ts";
 
 const spec = {
@@ -65,8 +68,10 @@ interface FetchCall {
 }
 
 /** Stubs `fetch` with `respond`, recording each call. */
-function stubFetch(respond: (call: FetchCall) => Response = () => new Response("{}")): FetchCall[] {
-	const calls: FetchCall[] = [];
+function stubFetch(
+	respond: (call: FetchCall) => Response = () => new Response("{}"),
+): Array<FetchCall> {
+	const calls: Array<FetchCall> = [];
 	vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
 		const call: FetchCall = {
 			url: url.href,
@@ -337,8 +342,8 @@ describe("the spec", () => {
 		let error: unknown;
 		try {
 			defineApi({ spec: value as never, baseUrl: "https://api.example.com" });
-		} catch (thrown) {
-			error = thrown;
+		} catch (error_) {
+			error = error_;
 		}
 
 		expect(error).toBeInstanceOf(CrustError);
@@ -407,7 +412,9 @@ describe("the spec", () => {
 				? `Error: api: the OpenAPI document "${file}" is not a JSON object`
 				: `Error: api: cannot read the OpenAPI document "${file}" (`,
 		);
-		if (reason !== undefined) expect(stderr).toContain(reason);
+		if (reason !== undefined) {
+			expect(stderr).toContain(reason);
+		}
 	});
 
 	it("fails in a built CLI whose data directory is missing, naming it and the fix", async () => {
@@ -577,7 +584,9 @@ describe("api <path>", () => {
 		const posix = process.platform !== "win32";
 		const name = posix ? "ada" : "grace";
 		mkdirSync(join(dir, "releases", "current"), { recursive: true });
-		if (posix) symlinkSync(join(dir, "releases", "current"), join(dir, "active"));
+		if (posix) {
+			symlinkSync(join(dir, "releases", "current"), join(dir, "active"));
+		}
 		writeFileSync(join(dir, "releases", "body.json"), '{"name":"ada"}');
 		vi.stubEnv("HOME", dir);
 		vi.stubEnv("USERPROFILE", dir);
@@ -852,7 +861,9 @@ describe("api <path>", () => {
 		const app = buildApp({
 			paginate: () => {
 				pagesSeen++;
-				if (pagesSeen === 2) shared.method = "GET";
+				if (pagesSeen === 2) {
+					shared.method = "GET";
+				}
 				return pagesSeen <= 2 ? { path: "/users", init: shared } : undefined;
 			},
 		});
@@ -1050,7 +1061,7 @@ describe("api <path>", () => {
 
 	it.each([
 		["https://evil.example/x", "https://evil.example/x"],
-		["https:\\\\evil.example/x", "https://evil.example/x"],
+		[String.raw`https:\\evil.example/x`, "https://evil.example/x"],
 		["https://api.example.com@evil.example/x", "https://api.example.com@evil.example/x"],
 		["http://api.example.com/v1/users", "http://api.example.com/v1/users"],
 		["https://api.example.com:8443/v1/users", "https://api.example.com:8443/v1/users"],
@@ -1083,7 +1094,7 @@ describe("api <path>", () => {
 
 	it.each([
 		["//evil.example/x", "https://api.example.com/v1/evil.example/x"],
-		["\\\\evil.example/x", "https://api.example.com/v1///evil.example/x"],
+		[String.raw`\\evil.example/x`, "https://api.example.com/v1///evil.example/x"],
 		["https://api.example.com/other", "https://api.example.com/other"],
 		["HTTPS://API.EXAMPLE.COM:443/v1/users", "https://api.example.com/v1/users"],
 	])("keeps %s on the base URL's origin", async (path, url) => {
@@ -1195,7 +1206,7 @@ describe("api preview <path>", () => {
 	});
 
 	it("shows a body that is not JSON as text, and no body as none", async () => {
-		const preview = async (...argv: string[]) =>
+		const preview = async (...argv: Array<string>) =>
 			JSON.parse((await captureExecute(buildApp(), ["api", "preview", ...argv])).stdout) as unknown;
 
 		expect(
@@ -1215,7 +1226,7 @@ describe("api preview <path>", () => {
 	});
 
 	it("refuses to read stdin or take a second path", async () => {
-		const preview = async (...argv: string[]) =>
+		const preview = async (...argv: Array<string>) =>
 			(await captureExecute(buildApp(), ["api", "preview", ...argv])).stderr;
 
 		expect(await preview("/users", "--body", "-")).toBe(
@@ -1485,7 +1496,7 @@ describe("the api client", () => {
 	it("allows absolute URLs on the base URL's origin and calls auth once per invocation", async () => {
 		const auth = vi.fn(() => ({ authorization: "Bearer secret" }));
 		const calls = stubFetch();
-		const authCalls: number[] = [];
+		const authCalls: Array<number> = [];
 		const acme = buildApi({ auth });
 		const app = new Crust("tool").extend(acme.extension).add(
 			defineCommand("sync", {}, (command) =>
@@ -1541,7 +1552,7 @@ describe("the api client", () => {
 		"rejects a URL off the base URL's origin with a TypeError before any request (auth: %s)",
 		async (auth) => {
 			const calls = stubFetch();
-			const errors: unknown[] = [];
+			const errors: Array<unknown> = [];
 			const acme = buildApi({ auth });
 			const app = new Crust("tool").extend(acme.extension).add(
 				defineCommand("leak", {}, (command) =>
@@ -1586,7 +1597,9 @@ describe("the api client", () => {
 		// /r/0 through /r/9 on the base origin, the rest on another one.
 		const calls = stubFetch(({ url }) => {
 			const hop = Number(url.split("/").pop());
-			if (hop === total) return new Response("done");
+			if (hop === total) {
+				return new Response("done");
+			}
 			const origin = hop + 1 < 10 ? "https://api.example.com/v1" : "https://other.example.com";
 			return new Response(null, { status: 302, headers: { location: `${origin}/r/${hop + 1}` } });
 		});
@@ -1615,7 +1628,7 @@ describe("the api client", () => {
 				? new Response(null, { status: 301, headers: { location: "/v1/new" } })
 				: new Response("{}"),
 		);
-		const seen: boolean[] = [];
+		const seen: Array<boolean> = [];
 		const acme = buildApi({
 			paginate: (response) => void seen.push(response.redirected),
 		});
@@ -1658,7 +1671,9 @@ describe("the api client", () => {
 				"/v1/away-cookie": `${other.url}/landing-cookie`,
 				"/v1/created": "/v1/result",
 			}[request.url ?? ""];
-			if (location === undefined) return record(request, response);
+			if (location === undefined) {
+				return record(request, response);
+			}
 			response.writeHead(request.url === "/v1/created" ? 303 : 302, { location }).end();
 		});
 		const acme = defineApi({ spec, baseUrl: `${api.url}/v1` }).auth(() => ({

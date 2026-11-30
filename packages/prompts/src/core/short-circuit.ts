@@ -58,7 +58,9 @@ export async function resolveTextShortCircuit<Output>(
 		throw new Error(`${promptName}() cannot combine "schema" with "validate"`);
 	}
 	const { schema, validate } = options;
-	if (!schema && !validate) return resolveShortCircuit(options, io);
+	if (!schema && !validate) {
+		return resolveShortCircuit(options, io);
+	}
 	return resolveShortCircuit(options, io, async (value, source) => {
 		const result = await validateSubmitValue(value, schema, validate);
 		if (!result.ok) {

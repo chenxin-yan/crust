@@ -4,7 +4,8 @@
 import { execFile, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { type Server, createServer } from "node:http";
+import { createServer } from "node:http";
+import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -42,14 +43,16 @@ async function listUsers(entry: string, runtime?: string, cwd = root) {
 }
 const users = `${JSON.stringify([{ id: "1" }], null, 2)}\n`;
 
-function run(command: string, args: readonly string[], cwd = root) {
+function run(command: string, args: ReadonlyArray<string>, cwd = root) {
 	const result = spawnSync(command, args, { cwd, encoding: "utf8", timeout: 60_000 });
-	if (result.error) throw result.error;
+	if (result.error) {
+		throw result.error;
+	}
 	return result;
 }
 
 /** `bun build` of the fixture entry as `crust build` runs it: the build marker defined. */
-function bundle(outfile: string, ...options: string[]) {
+function bundle(outfile: string, ...options: Array<string>) {
 	const result = run("bun", [
 		"build",
 		join(fixture, "cli.ts"),

@@ -1,10 +1,15 @@
-import { type Diagnostic, type Operation, type Param, operations } from "./operations.ts";
+import { operations } from "./operations.ts";
+import type { Diagnostic, Operation, Param } from "./operations.ts";
 
 // Compile-time regression checks; intentionally never invoked.
 function _typecheckOperations() {
-	const result: { operations: Operation[]; diagnostics: Diagnostic[] } = operations({ paths: {} });
+	const result: { operations: Array<Operation>; diagnostics: Array<Diagnostic> } = operations({
+		paths: {},
+	});
 	const [op] = result.operations;
-	if (op === undefined) return;
+	if (op === undefined) {
+		return;
+	}
 
 	const method: "get" | "put" | "post" | "delete" | "options" | "head" | "patch" | "trace" =
 		op.method;

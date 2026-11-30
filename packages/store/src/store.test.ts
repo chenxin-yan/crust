@@ -53,7 +53,9 @@ const VALIDATED_FIELDS = {
 		type: "number",
 		default: 3000,
 		validate: (v: number) => {
-			if (v < 1 || v > 65535) throw new Error("port must be 1-65535");
+			if (v < 1 || v > 65_535) {
+				throw new Error("port must be 1-65535");
+			}
 		},
 	},
 	host: { type: "string", default: "localhost" },
@@ -258,7 +260,7 @@ describe("store.read", () => {
 			fields: { port: { type: "number" } },
 		});
 
-		const error = await store.read().catch((err: unknown) => err);
+		const error = await store.read().catch((error_: unknown) => error_);
 		expect(error).toMatchObject({ code: "VALIDATION", details: { path: filePath } });
 		expect((error as Error).message).toContain(filePath);
 	});
@@ -311,7 +313,7 @@ describe("store.read", () => {
 					type: "string",
 					array: true,
 					choices: ["us"],
-					validate: (items: string[]) => {
+					validate: (items: Array<string>) => {
 						items.push("mars");
 					},
 				},
@@ -366,7 +368,7 @@ describe("the store file", () => {
 		await store.write({ blob: "old" });
 		const filePath = join(tempDir, "config.json");
 
-		const error = await store.patch({ blob: blobOf(MiB16 + 1) }).catch((err: unknown) => err);
+		const error = await store.patch({ blob: blobOf(MiB16 + 1) }).catch((error_: unknown) => error_);
 		expect(error).toMatchObject({
 			code: "VALIDATION",
 			details: { path: filePath, operation: "patch" },
@@ -386,7 +388,7 @@ describe("the store file", () => {
 		await expect(store.write({ blob: "small" })).rejects.toMatchObject({ code: "PATH" });
 		await expect(store.patch({ blob: "small" })).rejects.toMatchObject({ code: "PATH" });
 		await expect(store.update(() => ({ blob: "small" }))).rejects.toMatchObject({ code: "PATH" });
-		expect(await readFile(filePath, "utf-8")).toBe(text);
+		expect(await readFile(filePath, "utf8")).toBe(text);
 	});
 
 	it("rejects a file over 16 MiB with PATH", async () => {
@@ -441,7 +443,7 @@ describe("the store file", () => {
 				message: `Store file is not a regular file: ${filePath}`,
 			});
 		},
-		2_000,
+		2000,
 	);
 
 	it.skipIf(process.platform === "win32")(
@@ -470,7 +472,9 @@ describe("format", () => {
 					.split("\n")
 					.filter((line) => line !== "")
 					.map((line) => {
-						if (!line.includes(" = ")) throw new Error(`not a setting: ${line}`);
+						if (!line.includes(" = ")) {
+							throw new Error(`not a setting: ${line}`);
+						}
 						return line.split(" = ");
 					}),
 			),
@@ -493,7 +497,7 @@ describe("format", () => {
 		await store.update((state) => ({ ...state, runs: state.runs + 1 }));
 
 		// The file's own text, whatever order the keys are in.
-		const text = await readFile(join(tempDir, "state.conf"), "utf-8");
+		const text = await readFile(join(tempDir, "state.conf"), "utf8");
 		expect(text.split("\n").toSorted()).toEqual(["", "region = eu", "runs = 1"]);
 		// The file holds text; a number field converts it as for a JSON string.
 		expect(await store.read()).toEqual({ region: "eu", runs: 1 });
@@ -505,7 +509,7 @@ describe("format", () => {
 		await store.patch({ region: "eu" });
 		await store.patch({ region: undefined });
 
-		expect(await readFile(join(tempDir, "state.conf"), "utf-8")).toBe("runs = 0\n");
+		expect(await readFile(join(tempDir, "state.conf"), "utf8")).toBe("runs = 0\n");
 	});
 
 	it("rejects a file its parse throws on, and one that does not hold an object", async () => {
@@ -536,10 +540,10 @@ describe("format", () => {
 		});
 		await expect(store.read()).rejects.toMatchObject({ code: "PARSE" });
 		await expect(store.patch({ region: "us" })).rejects.toMatchObject({ code: "PARSE" });
-		expect(await readFile(path, "utf-8")).toBe("region = eu\n");
+		expect(await readFile(path, "utf8")).toBe("region = eu\n");
 	});
 
-	it.each(["", ".conf", "a/b", "a\\b"])("refuses the extension %j", (extension) => {
+	it.each(["", ".conf", "a/b", String.raw`a\b`])("refuses the extension %j", (extension) => {
 		expect(() =>
 			createStore({ dirPath: tempDir, name: "state", fields: {}, format: { ...lines, extension } }),
 		).toThrow(expect.objectContaining({ code: "PATH" }));
@@ -555,7 +559,7 @@ describe("store.write", () => {
 		const store = createStore({ dirPath: tempDir, name: "config", fields: BASIC_FIELDS });
 		await store.write({ theme: "dark", verbose: true });
 
-		const raw = await readFile(join(tempDir, "config.json"), "utf-8");
+		const raw = await readFile(join(tempDir, "config.json"), "utf8");
 		expect(raw).toBe(`${JSON.stringify({ theme: "dark", verbose: true }, null, "\t")}\n`);
 	});
 
@@ -563,7 +567,7 @@ describe("store.write", () => {
 		const filePath = join(tempDir, "config.json");
 		await writeFile(filePath, JSON.stringify({ verbose: true, other: 1, theme: "dark" }));
 		const store = createStore({ dirPath: tempDir, name: "config", fields: BASIC_FIELDS });
-		const keys = async () => Object.keys(JSON.parse(await readFile(filePath, "utf-8")));
+		const keys = async () => Object.keys(JSON.parse(await readFile(filePath, "utf8")));
 
 		await store.patch({ theme: "light" });
 		expect(await keys()).toEqual(["verbose", "other", "theme"]);
@@ -583,7 +587,7 @@ describe("store.write", () => {
 			fields: VALIDATED_FIELDS,
 		});
 
-		await expect(store.write({ port: 99999, host: "localhost" })).rejects.toMatchObject({
+		await expect(store.write({ port: 99_999, host: "localhost" })).rejects.toMatchObject({
 			name: "CrustStoreError",
 			code: "VALIDATION",
 			details: {
@@ -601,7 +605,9 @@ describe("store.write", () => {
 				default: 3000,
 				validate: (v: number) => {
 					expect(v).toBe(8080);
-					if (v < 1 || v > 65535) throw new Error("invalid port");
+					if (v < 1 || v > 65_535) {
+						throw new Error("invalid port");
+					}
 				},
 			},
 		} as const satisfies FieldsDef;
@@ -615,7 +621,7 @@ describe("store.write", () => {
 		const malformedConfig: { port: number } = JSON.parse('{"port":"8080"}');
 		await store.write(malformedConfig);
 
-		const raw = await readFile(join(tempDir, "config.json"), "utf-8");
+		const raw = await readFile(join(tempDir, "config.json"), "utf8");
 		expect(JSON.parse(raw)).toEqual({ port: 8080 });
 	});
 });
@@ -771,14 +777,18 @@ describe("field validation", () => {
 				type: "number",
 				default: 3000,
 				validate: (v: number) => {
-					if (v < 1) throw new Error("port too low");
+					if (v < 1) {
+						throw new Error("port too low");
+					}
 				},
 			},
 			host: {
 				type: "string",
 				default: "localhost",
 				validate: (v: string) => {
-					if (v === "") throw new Error("host required");
+					if (v === "") {
+						throw new Error("host required");
+					}
 				},
 			},
 		} as const satisfies FieldsDef;
@@ -871,7 +881,7 @@ describe("schema transform persistence", () => {
 		expect(persisted).toEqual({ name: "hi" });
 		expect(persisted).toEqual(await store.read());
 		const filePath = join(tempDir, "config.json");
-		const raw = await readFile(filePath, "utf-8");
+		const raw = await readFile(filePath, "utf8");
 		expect(JSON.parse(raw)).toEqual(persisted);
 	});
 
@@ -889,7 +899,7 @@ describe("schema transform persistence", () => {
 		const result = await store.read();
 		expect(result.name).toBe("hi");
 
-		const rawAfter = await readFile(filePath, "utf-8");
+		const rawAfter = await readFile(filePath, "utf8");
 		expect(JSON.parse(rawAfter)).toEqual({ name: "  hi  " });
 	});
 
@@ -933,7 +943,7 @@ describe("schema transform persistence", () => {
 		await store.write({ tags: ["  a  ", "b "] });
 
 		const filePath = join(tempDir, "config.json");
-		const raw = await readFile(filePath, "utf-8");
+		const raw = await readFile(filePath, "utf8");
 		expect(JSON.parse(raw)).toEqual({ tags: ["a", "b"] });
 	});
 });
@@ -1034,7 +1044,7 @@ describe("Object.prototype key names", () => {
 			["theme", "dark"],
 			["verbose", false],
 		]);
-		expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual(
+		expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual(
 			JSON.parse(
 				'{"constructor":"kept","toString":"t","__proto__":{"a":1},"theme":"dark","verbose":false}',
 			),
@@ -1072,7 +1082,7 @@ describe("Object.prototype key names", () => {
 				["toString", 2],
 				["__proto__", true],
 			]);
-			expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual(
+			expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual(
 				JSON.parse('{"constructor":"x","toString":2,"__proto__":true}'),
 			);
 			expect(Object.entries(await store.read())).toEqual(Object.entries(patched));
@@ -1100,11 +1110,11 @@ describe("Object.prototype key names", () => {
 					expectMissing(await store.patch({}));
 					expectMissing(await store.update((current) => current));
 					expectMissing(await store.write({}));
-					expect(await readFile(filePath, "utf-8")).toBe("{}\n");
+					expect(await readFile(filePath, "utf8")).toBe("{}\n");
 					expectMissing(await store.read());
 
 					expect(Object.entries(await store.patch({ [name]: "v" }))).toEqual([[name, "v"]]);
-					expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual(
+					expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual(
 						JSON.parse(`{"${name}":"v"}`),
 					);
 					expect(Object.entries(await store.read())).toEqual([[name, "v"]]);
@@ -1138,7 +1148,7 @@ describe("unknown persisted keys", () => {
 		});
 		expect(await older.write({ name: "Grace" })).toEqual({ name: "Grace" });
 
-		expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual({
+		expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({
 			name: "Grace",
 			theme: "solarized",
 		});
@@ -1156,12 +1166,12 @@ describe("unknown persisted keys", () => {
 		});
 
 		expect(await older.read()).toEqual({ name: "Ada" });
-		expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual({
+		expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({
 			name: "Ada",
 			theme: "solarized",
 		});
 		await older.patch({ name: "Ada L." });
-		expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual({ name: "Ada L." });
+		expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({ name: "Ada L." });
 	});
 
 	it("do not stop write() from replacing a corrupt file", async () => {
@@ -1174,7 +1184,7 @@ describe("unknown persisted keys", () => {
 			message: `Malformed JSON in store file: ${filePath}`,
 		});
 		await store.write({ name: "Ada" });
-		expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual({ name: "Ada" });
+		expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({ name: "Ada" });
 	});
 });
 
@@ -1238,7 +1248,9 @@ describe("concurrent mutations", () => {
 		const pending = store.patch({ n: 1 }).finally(() => {
 			settled = true;
 		});
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 50);
+		});
 		expect(settled).toBe(false);
 		await rm(lockPath);
 		expect(await pending).toEqual({ n: 1 });
@@ -1265,7 +1277,9 @@ describe("concurrent mutations", () => {
 		const kill = process.kill.bind(process);
 		const spy = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
 			// The owner released and exited, and a successor took the lock, before this check.
-			if (pid === gone) writeFileSync(lockPath, successor);
+			if (pid === gone) {
+				writeFileSync(lockPath, successor);
+			}
 			return kill(pid, signal);
 		});
 		let settled = false;
@@ -1275,10 +1289,12 @@ describe("concurrent mutations", () => {
 				settled = true;
 			});
 
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 100);
+		});
 		spy.mockRestore();
 		expect(settled).toBe(false);
-		expect(readFileSync(lockPath, "utf-8")).toBe(successor);
+		expect(readFileSync(lockPath, "utf8")).toBe(successor);
 		await rm(lockPath);
 		expect(await pending).toEqual({ n: 1 });
 	});
@@ -1301,7 +1317,7 @@ describe("concurrent mutations", () => {
 
 		await store.patch({ n: 1 });
 
-		expect(readFileSync(lockPath, "utf-8")).toBe(other);
+		expect(readFileSync(lockPath, "utf8")).toBe(other);
 	});
 
 	it("does not create a missing directory to reset", async () => {
@@ -1374,7 +1390,7 @@ describe("mutation signal", () => {
 				signal: controller.signal,
 			}),
 		).rejects.toBe(reason);
-		expect(readFileSync(lockPath, "utf-8")).toBe(foreign);
+		expect(readFileSync(lockPath, "utf8")).toBe(foreign);
 	});
 });
 
@@ -1570,7 +1586,7 @@ describe("strict", () => {
 			["update", (store) => store.update((current) => current)],
 			["patch", (store) => store.patch({ verbose: true })],
 			["reset", (store) => store.reset()],
-		] satisfies [string, (store: ReturnType<typeof strictStore>) => Promise<unknown>][])(
+		] satisfies Array<[string, (store: ReturnType<typeof strictStore>) => Promise<unknown>]>)(
 			"is refused by %s, which leaves the link and its target alone",
 			async (_operation, run) => {
 				await expect(run(strictStore())).rejects.toMatchObject({
@@ -1578,7 +1594,7 @@ describe("strict", () => {
 					details: { path: join(dirPath, "auth.json"), reason: "symlink" },
 				});
 				expect((await lstat(join(dirPath, "auth.json"))).isSymbolicLink()).toBe(true);
-				expect(await readFile(target, "utf-8")).toBe(JSON.stringify({ theme: "light" }));
+				expect(await readFile(target, "utf8")).toBe(JSON.stringify({ theme: "light" }));
 				expect((await readdir(dirPath)).toSorted()).toEqual(["auth.json"]);
 			},
 		);

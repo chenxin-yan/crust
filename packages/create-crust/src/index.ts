@@ -3,13 +3,8 @@ import { basename, dirname, isAbsolute, relative } from "node:path";
 
 import { Crust, artifactPath } from "@crustjs/core";
 import { INSTALLED_COMMAND_NAME_RULE, isInstalledCommandName } from "@crustjs/core/tooling";
-import {
-	detectPackageManager,
-	isInGitRepo,
-	type PackageManager,
-	runSteps,
-	scaffold,
-} from "@crustjs/create";
+import { detectPackageManager, isInGitRepo, runSteps, scaffold } from "@crustjs/create";
+import type { PackageManager } from "@crustjs/create";
 import type { BuildOptions } from "@crustjs/crust";
 import { help, version } from "@crustjs/extensions";
 import { spinner } from "@crustjs/progress";
@@ -342,7 +337,9 @@ export const app = new Crust("create-crust", {
 			const word = process.platform === "win32" ? `"${target}"` : shellQuote(target);
 			stdout(`  cd ${word}`);
 		}
-		if (!installDeps) stdout(`  ${packageManager} install`);
+		if (!installDeps) {
+			stdout(`  ${packageManager} install`);
+		}
 		stdout(`  ${packageManager} run dev`);
 		stdout(`  ${packageManager} run build`);
 	});

@@ -18,7 +18,7 @@ describe("isInstalledCommandName", () => {
 		"my~cli",
 		"~cli",
 		"a/b",
-		"a\\b",
+		String.raw`a\b`,
 		"a b",
 		'a"b',
 		"a\nb",

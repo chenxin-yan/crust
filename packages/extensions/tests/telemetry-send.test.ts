@@ -56,7 +56,7 @@ describe.each(runtimes)("telemetry send under %s", (_name, runtime) => {
 		const exit = await runFixture(runtime, false);
 		expect(exit.stderr).toBe("send aborted: TimeoutError\n");
 		expect(exit.code).toBe(0);
-		expect(exit.ms).toBeLessThan(4_000);
+		expect(exit.ms).toBeLessThan(4000);
 	}, 30_000);
 
 	it("aborts send's signal at 1 s after Ctrl-C, so the signal exit is not held", async () => {
@@ -64,6 +64,6 @@ describe.each(runtimes)("telemetry send under %s", (_name, runtime) => {
 		expect(exit.stderr).toContain("send aborted: TimeoutError\n");
 		expect(exit.signal).toBe("SIGINT");
 		expect(exit.ms).toBeGreaterThanOrEqual(900);
-		expect(exit.ms).toBeLessThan(3_000);
+		expect(exit.ms).toBeLessThan(3000);
 	}, 30_000);
 });

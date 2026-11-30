@@ -42,7 +42,7 @@ describe("shellQuote", () => {
 describe("getWindowsShimCommand", () => {
 	it("only selects command shims on Windows when shell mode was not requested", () => {
 		expect(getWindowsShimCommand("C:/tools/bun.CMD", ["install"], false, "win32")).not.toBeNull();
-		expect(getWindowsShimCommand("tools\\gen.bat", [], true, "win32")).toBeNull();
+		expect(getWindowsShimCommand(String.raw`tools\gen.bat`, [], true, "win32")).toBeNull();
 		expect(getWindowsShimCommand("tools/gen.bat", [], false, "linux")).toBeNull();
 		expect(getWindowsShimCommand("tools/gen.exe", [], false, "win32")).toBeNull();
 	});
@@ -50,7 +50,7 @@ describe("getWindowsShimCommand", () => {
 	it("preserves the resolved shim path and escapes ordinary Windows paths", () => {
 		const invocation = getWindowsShimCommand(
 			"C:/tools/bun.cmd",
-			["build", "--env=PUBLIC_*", "C:\\work\\my app\\dist\\crust.exe"],
+			["build", "--env=PUBLIC_*", String.raw`C:\work\my app\dist\crust.exe`],
 			false,
 			"win32",
 		);
@@ -61,15 +61,15 @@ describe("getWindowsShimCommand", () => {
 				"/d",
 				"/s",
 				"/c",
-				'"C:\\tools\\bun.cmd ^^^"build^^^" ^^^"--env=PUBLIC_^^^*^^^" ^^^"C:\\work\\my^^^ app\\dist\\crust.exe^^^""',
+				String.raw`"C:\tools\bun.cmd ^^^"build^^^" ^^^"--env=PUBLIC_^^^*^^^" ^^^"C:\work\my^^^ app\dist\crust.exe^^^""`,
 			],
 			windowsVerbatimArguments: true,
 		});
 	});
 
 	it("caret-escapes spaces in the resolved shim path", () => {
-		const invocation = getWindowsShimCommand("C:\\bad tools\\bun.cmd", [], false, "win32");
-		expect(invocation?.args[3]).toBe('"C:\\bad^ tools\\bun.cmd"');
+		const invocation = getWindowsShimCommand(String.raw`C:\bad tools\bun.cmd`, [], false, "win32");
+		expect(invocation?.args[3]).toBe(String.raw`"C:\bad^ tools\bun.cmd"`);
 	});
 
 	it("rejects unsafe shell characters before selecting a command shim", () => {
@@ -165,7 +165,7 @@ describe("runProcess", () => {
 				vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 				const reason = new Error("cancelled");
 				controller.abort(reason);
-				vi.advanceTimersByTime(5_000);
+				vi.advanceTimersByTime(5000);
 				await expect(run).rejects.toBe(reason);
 			} finally {
 				vi.useRealTimers();
@@ -194,14 +194,14 @@ require("node:fs").writeFileSync(${JSON.stringify(pidsFile)}, JSON.stringify([pr
 ${exitParent ? "process.exit(0);" : "setTimeout(() => {}, 20000);"}`;
 				try {
 					await expect(
-						runProcess(process.execPath, ["-e", script], { timeout: 2_000 }),
+						runProcess(process.execPath, ["-e", script], { timeout: 2000 }),
 					).rejects.toThrow(/ did not exit within 2000 ms and was killed\.$/);
-					const pids = JSON.parse(readFileSync(pidsFile, "utf8")) as number[];
+					const pids = JSON.parse(readFileSync(pidsFile, "utf8")) as Array<number>;
 					expect(pids).toHaveLength(2);
 					await vi.waitFor(() => expect(pids.filter(isRunning)).toEqual([]));
 				} finally {
 					try {
-						const pids = JSON.parse(readFileSync(pidsFile, "utf8")) as number[];
+						const pids = JSON.parse(readFileSync(pidsFile, "utf8")) as Array<number>;
 						for (const pid of pids) {
 							if (isRunning(pid)) {
 								try {
@@ -225,7 +225,7 @@ ${exitParent ? "process.exit(0);" : "setTimeout(() => {}, 20000);"}`;
 
 	it("removes its parent-lifetime listeners once a timed run settles", async () => {
 		const before = listenerCounts();
-		await runProcess(process.execPath, ["-e", ""], { timeout: 5_000 });
+		await runProcess(process.execPath, ["-e", ""], { timeout: 5000 });
 		await expect(
 			runProcess(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { timeout: 500 }),
 		).rejects.toThrow("was killed");
@@ -235,7 +235,7 @@ ${exitParent ? "process.exit(0);" : "setTimeout(() => {}, 20000);"}`;
 	it("shares one parent-lifetime listener per event across concurrent timed runs", async () => {
 		const before = listenerCounts();
 		const runs = Array.from({ length: 12 }, () =>
-			runProcess(process.execPath, ["-e", ""], { timeout: 5_000 }),
+			runProcess(process.execPath, ["-e", ""], { timeout: 5000 }),
 		);
 		const shared = process.platform === "win32" ? 0 : 1;
 		expect(listenerCounts()).toEqual(before.map((count) => count + shared));
@@ -279,12 +279,13 @@ for (const run of runs) {
 process.exit(0);
 `,
 			);
-			const pids: number[] = [];
+			const pids: Array<number> = [];
 			try {
 				const result = spawnSync(process.execPath, [host], { encoding: "utf8", timeout: 10_000 });
 				for (const pidFile of pidFiles) {
-					if (existsSync(pidFile))
-						pids.push(...(JSON.parse(readFileSync(pidFile, "utf8")) as number[]));
+					if (existsSync(pidFile)) {
+						pids.push(...(JSON.parse(readFileSync(pidFile, "utf8")) as Array<number>));
+					}
 				}
 				return { result, pids };
 			} finally {
@@ -292,7 +293,7 @@ process.exit(0);
 			}
 		}
 
-		const leftovers: number[] = [];
+		const leftovers: Array<number> = [];
 
 		afterEach(() => {
 			for (const pid of leftovers.splice(0)) {
@@ -308,7 +309,7 @@ process.exit(0);
 			const { result, pids } = runInterruptedHost(mode);
 			leftovers.push(...pids);
 			expect(pids).toHaveLength(mode === "concurrent" ? 4 : 2);
-			await vi.waitFor(() => expect(pids.filter(isRunning)).toEqual([]), { timeout: 5_000 });
+			await vi.waitFor(() => expect(pids.filter(isRunning)).toEqual([]), { timeout: 5000 });
 			return result;
 		}
 
@@ -391,7 +392,7 @@ console.log("alive");`,
 			writeFileSync(shim, `@echo off\r\n"${process.execPath}" "${probe}" %*\r\n`);
 
 			try {
-				const result = await runProcess(shim, args, { timeout: 5_000 });
+				const result = await runProcess(shim, args, { timeout: 5000 });
 				expect(result.exitCode).toBe(0);
 				expect(JSON.parse(result.stdout)).toEqual(args);
 			} finally {
@@ -445,7 +446,7 @@ describe("which", () => {
 			const originalCwd = process.cwd();
 			process.chdir(dir);
 			try {
-				const cases: [path: string | undefined, command: string, expected: string | null][] = [
+				const cases: Array<[path: string | undefined, command: string, expected: string | null]> = [
 					[`${a}${delimiter}${b}`, "probe", join(a, "probe")],
 					[`${b}${delimiter}${a}`, "probe", join(b, "probe")],
 					[`${a}${delimiter}${b}`, "nonexec", join(b, "nonexec")],

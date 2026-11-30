@@ -257,7 +257,7 @@ function _countAndInteger() {
 		.args({ name: "replicas", type: "integer", required: true })
 		.flags({
 			verbose: { type: "count", short: "v" },
-			port: { type: "integer", min: 1, max: 65535, default: 80 },
+			port: { type: "integer", min: 1, max: 65_535, default: 80 },
 			trunc: { type: "boolean", default: true },
 		})
 		.action(({ args, flags }) => {

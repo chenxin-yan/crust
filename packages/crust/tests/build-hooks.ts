@@ -15,7 +15,6 @@ export async function runBuildHooks(
 ): Promise<{ readonly files: Map<string, string>; readonly error?: string }> {
 	const dir = await mkdtemp(join(tmpdir(), "crust-build-hooks-"));
 	const outDir = join(dir, "out");
-	// oxlint-disable-next-line typescript/unbound-method -- restored unchanged after the stub.
 	const originalExit = process.exit;
 	const originalEnv = [SNAPSHOT_PATH_ENV, BUILD_OUT_DIR_ENV].map(
 		(key) => [key, process.env[key]] as const,
@@ -40,11 +39,15 @@ export async function runBuildHooks(
 					},
 				},
 			});
-		} catch (thrown) {
-			if (thrown !== exited) throw thrown;
+		} catch (error_) {
+			if (error_ !== exited) {
+				throw error_;
+			}
 		}
 		const files = new Map<string, string>();
-		if (error !== undefined) return { files, error };
+		if (error !== undefined) {
+			return { files, error };
+		}
 		const report: BuildReport = JSON.parse(await readFile(join(dir, "build-report.json"), "utf8"));
 		for (const path of report.extensions.flatMap((extension) => extension.files)) {
 			files.set(path, await readFile(join(outDir, path), "utf8"));
@@ -53,8 +56,11 @@ export async function runBuildHooks(
 	} finally {
 		process.exit = originalExit;
 		for (const [key, value] of originalEnv) {
-			if (value === undefined) delete process.env[key];
-			else process.env[key] = value;
+			if (value === undefined) {
+				delete process.env[key];
+			} else {
+				process.env[key] = value;
+			}
 		}
 		await rm(dir, { recursive: true, force: true });
 	}

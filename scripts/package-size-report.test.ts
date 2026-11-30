@@ -105,7 +105,7 @@ afterEach(reapBoundedProcesses);
 
 afterAll(() => rmSync(testRoot, { recursive: true, force: true }));
 
-function run(cmd: string[], errorCode?: string, tree?: Record<string, Manifest>) {
+function run(cmd: Array<string>, errorCode?: string, tree?: Record<string, Manifest>) {
 	return runBoundedProcess("bun", [reportScript, ...cmd], {
 		env: {
 			...process.env,
@@ -114,11 +114,11 @@ function run(cmd: string[], errorCode?: string, tree?: Record<string, Manifest>)
 			...(errorCode ? { FAKE_NPM_ERROR: errorCode } : {}),
 			...(tree ? { FAKE_NPM_TREE: JSON.stringify(tree) } : {}),
 		},
-		timeout: 4_000,
+		timeout: 4000,
 	});
 }
 
-async function runJson(cmd: string[]) {
+async function runJson(cmd: Array<string>) {
 	const result = await run(cmd);
 	expect(result.stderr).toBe("");
 	expect(result.exitCode).toBe(0);

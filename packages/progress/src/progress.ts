@@ -2,12 +2,8 @@
 // Progress — Determinate (current/total) progress for @crustjs/progress
 // ────────────────────────────────────────────────────────────────────────────
 
-import {
-	createSpinnerHandle,
-	type SpinnerHandle,
-	type SpinnerHandleOptions,
-	type SpinnerOutcome,
-} from "./spinner.ts";
+import { createSpinnerHandle } from "./spinner.ts";
+import type { SpinnerHandle, SpinnerHandleOptions, SpinnerOutcome } from "./spinner.ts";
 
 export interface ProgressOptions extends SpinnerHandleOptions {
 	/** Total number of units of work. */
@@ -43,7 +39,9 @@ export function progress(options: ProgressOptions): ProgressHandle {
 		start: handle.start,
 		advance(amount = 1, nextMessage?: string) {
 			current += amount;
-			if (nextMessage !== undefined) message = nextMessage;
+			if (nextMessage !== undefined) {
+				message = nextMessage;
+			}
 			handle.updateMessage(message);
 		},
 		stop(outcome: SpinnerOutcome = "success", finalMessage?: string) {

@@ -160,7 +160,9 @@ export async function password<Output>(
 	io?: TerminalIO,
 ): Promise<Output | string> {
 	const shortCircuit = await resolveTextShortCircuit("password", options, io);
-	if (shortCircuit.shortCircuited) return shortCircuit.value;
+	if (shortCircuit.shortCircuited) {
+		return shortCircuit.value;
+	}
 	const { promptIO } = shortCircuit;
 
 	const mask = options.mask ?? "*";

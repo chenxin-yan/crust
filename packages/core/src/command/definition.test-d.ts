@@ -95,7 +95,7 @@ function _typecheckInlineCommandConfig() {
 			c.action(() => 1),
 		)
 		.command("show", { sections: [{ title: "Notes", body: "Read-only." }] }, (c) => c);
-	type Outcome<P extends readonly string[]> = Awaited<ReturnType<typeof app.run<P>>>;
+	type Outcome<P extends ReadonlyArray<string>> = Awaited<ReturnType<typeof app.run<P>>>;
 	type _Alias = Expect<Equal<Outcome<["ls"]>, Outcome<["list"]>>>;
 	type _Result = Expect<Equal<Extract<Outcome<["ls"]>, { status: "completed" }>["result"], number>>;
 

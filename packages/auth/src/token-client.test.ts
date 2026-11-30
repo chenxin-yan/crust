@@ -22,10 +22,12 @@ import { createAuthorizationSession } from "./session.ts";
 import { createTokenClient } from "./token-client.ts";
 import type { AuthorizationSession } from "./types.ts";
 
-const sessions: AuthorizationSession[] = [];
+const sessions: Array<AuthorizationSession> = [];
 
 afterEach(() => {
-	for (const session of sessions.splice(0)) session.close();
+	for (const session of sessions.splice(0)) {
+		session.close();
+	}
 	vi.useRealTimers();
 });
 
@@ -84,7 +86,7 @@ describe("createTokenClient", () => {
 
 	it("sends one exchange per session and never retries", async () => {
 		const { session, client, tokenRequests } = await tokenSetup(() => json({}, 500));
-		const error = await client.exchangeCode(session, "CODE").catch((caught: unknown) => caught);
+		const error = await client.exchangeCode(session, "CODE").catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(HttpError);
 		expect((error as HttpError).status).toBe(500);
 		await expect(client.exchangeCode(session, "CODE")).rejects.toMatchObject({
@@ -105,7 +107,9 @@ describe("createTokenClient", () => {
 		expect(request.url).not.toContain("SECRET_CODE");
 		// Every body field the client sends is a name refused in endpoint queries, so a
 		// body field can never duplicate an endpoint query parameter.
-		for (const name of request.body.keys()) expect(TOKEN_ENDPOINT_PARAMS.has(name)).toBe(true);
+		for (const name of request.body.keys()) {
+			expect(TOKEN_ENDPOINT_PARAMS.has(name)).toBe(true);
+		}
 	});
 
 	it.each([
@@ -131,7 +135,7 @@ describe("createTokenClient", () => {
 		["a non-object body", ["AT"]],
 	])("rejects a token response with %s", async (_name, body) => {
 		const { session, client } = await tokenSetup(() => json(body));
-		const error = await client.exchangeCode(session, "C").catch((caught: unknown) => caught);
+		const error = await client.exchangeCode(session, "C").catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(OAuthError);
 		expect((error as OAuthError).code).toBe("invalid_response");
 	});
@@ -176,6 +180,7 @@ describe("createTokenClient", () => {
 		]) {
 			expect(printed).not.toContain("SENTINEL");
 		}
+		// oxlint-disable-next-line unicorn/prefer-structured-clone -- checks what survives JSON, which `structuredClone` does not model.
 		expect(JSON.parse(JSON.stringify(tokens))).toMatchObject({
 			accessToken: "[Redacted]",
 			refreshToken: "[Redacted]",
@@ -194,7 +199,7 @@ describe("createTokenClient", () => {
 		const empty = await tokenSetup(() => json({}, 400));
 		const error = await empty.client
 			.exchangeCode(empty.session, "C")
-			.catch((caught: unknown) => caught);
+			.catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(HttpError);
 		expect((error as HttpError).status).toBe(400);
 	});
@@ -203,7 +208,7 @@ describe("createTokenClient", () => {
 		const html = await tokenSetup(() => new Response("<h1>SENTINEL gateway</h1>", { status: 502 }));
 		const gateway = await html.client
 			.exchangeCode(html.session, "C")
-			.catch((caught: unknown) => caught);
+			.catch((error_: unknown) => error_);
 		expect(gateway).toBeInstanceOf(HttpError);
 		expect((gateway as HttpError).status).toBe(502);
 		expect(String(gateway)).not.toContain("SENTINEL");
@@ -213,7 +218,7 @@ describe("createTokenClient", () => {
 		);
 		const invalid = await grant.client
 			.exchangeCode(grant.session, "C")
-			.catch((caught: unknown) => caught);
+			.catch((error_: unknown) => error_);
 		expect(invalid).toMatchObject({ code: "invalid_grant", status: 400 });
 
 		const hostile = await tokenSetup(() =>
@@ -228,7 +233,7 @@ describe("createTokenClient", () => {
 		);
 		const unknown = await hostile.client
 			.exchangeCode(hostile.session, "C")
-			.catch((caught: unknown) => caught);
+			.catch((error_: unknown) => error_);
 		expect(unknown).toBeInstanceOf(OAuthError);
 		expect((unknown as OAuthError).code).toBe("unknown");
 		const error = unknown as Error;
@@ -289,7 +294,7 @@ describe("createTokenClient", () => {
 	it("times out a server that never answers", async () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		const { session, client } = await tokenSetup(() => new Promise<Response>(() => {}));
-		const pending = client.exchangeCode(session, "C").catch((caught: unknown) => caught);
+		const pending = client.exchangeCode(session, "C").catch((error: unknown) => error);
 		await vi.advanceTimersByTimeAsync(30_000);
 		expect(await pending).toBeInstanceOf(TimeoutError);
 	});
@@ -299,7 +304,7 @@ describe("createTokenClient", () => {
 			() =>
 				new Response(null, { status: 307, headers: { location: "https://evil.example/token" } }),
 		);
-		const error = await client.exchangeCode(session, "C").catch((caught: unknown) => caught);
+		const error = await client.exchangeCode(session, "C").catch((error_: unknown) => error_);
 		expect(error).toMatchObject({ code: "http", status: 307 });
 		expect(requests.some((request) => request.url.includes("evil.example"))).toBe(false);
 		// fetch() itself must not follow: a 307 would replay the code and verifier.
@@ -324,7 +329,7 @@ describe("createTokenClient", () => {
 	});
 
 	it("wraps a transport or stream failure in NetworkError without its cause", async () => {
-		const failures: (() => Response)[] = [
+		const failures: Array<() => Response> = [
 			() => {
 				throw Object.assign(new TypeError("fetch failed: SENTINEL_RT"), {
 					cause: new Error("SENTINEL_RT"),
@@ -343,7 +348,7 @@ describe("createTokenClient", () => {
 			const { server } = await setupServer();
 			const error = await createTokenClient(server, { fetch: async () => failure() })
 				.refresh("SENTINEL_RT")
-				.catch((caught: unknown) => caught);
+				.catch((error_: unknown) => error_);
 			expect(error).toBeInstanceOf(NetworkError);
 			expect((error as NetworkError).code).toBe("network");
 			expect((error as Error).cause).toBeUndefined();
@@ -391,7 +396,7 @@ describe("createTokenClient", () => {
 		const setup = await setupServer({
 			metadata: { revocation_endpoint: "https://revoke.example/r?tenant=t" },
 		});
-		const calls: { url: string; init: RequestInit }[] = [];
+		const calls: Array<{ url: string; init: RequestInit }> = [];
 		const client = createTokenClient(setup.server, {
 			fetch: async (url, init) => {
 				calls.push({ url, init });

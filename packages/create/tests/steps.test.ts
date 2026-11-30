@@ -70,8 +70,8 @@ describe("runSteps", () => {
 				writeFileSync(join(tempDir, "README.md"), "# Test Project\n");
 			});
 
-			function git(...args: string[]) {
-				return spawnSync("git", args, { cwd: tempDir, timeout: 10_000, encoding: "utf-8" });
+			function git(...args: Array<string>) {
+				return spawnSync("git", args, { cwd: tempDir, timeout: 10_000, encoding: "utf8" });
 			}
 
 			it("commits with a fallback identity without persisting it", async () => {
@@ -128,7 +128,7 @@ describe("runSteps", () => {
 				});
 				vi.stubEnv("PATH", binDir);
 				await runSteps([{ type: "install" }], tempDir);
-				expect(readFileSync(join(tempDir, "install-ran"), "utf-8")).toBe("install\n");
+				expect(readFileSync(join(tempDir, "install-ran"), "utf8")).toBe("install\n");
 			},
 		);
 
@@ -143,7 +143,7 @@ describe("runSteps", () => {
 				});
 				vi.stubEnv("PATH", binDir);
 				await runSteps([{ type: "install", packageManager: "pnpm" }], tempDir);
-				expect(readFileSync(join(tempDir, "install-ran"), "utf-8")).toBe("install\n");
+				expect(readFileSync(join(tempDir, "install-ran"), "utf8")).toBe("install\n");
 			},
 		);
 
@@ -179,7 +179,7 @@ describe("runSteps", () => {
 await runSteps([{ type: "command", cmd: "echo child-output" }], ${JSON.stringify(tempDir)});`;
 
 			const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
-				encoding: "utf-8",
+				encoding: "utf8",
 				timeout: 20_000,
 			});
 

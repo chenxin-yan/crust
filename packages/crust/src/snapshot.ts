@@ -7,15 +7,18 @@ import { join, posix, resolve, win32 } from "node:path";
 import { text } from "node:stream/consumers";
 
 import type { BuildReport } from "@crustjs/core";
-import { BUILD_OUT_DIR_ENV, type CommandSnapshot, SNAPSHOT_PATH_ENV } from "@crustjs/core/tooling";
+import { BUILD_OUT_DIR_ENV, SNAPSHOT_PATH_ENV } from "@crustjs/core/tooling";
+import type { CommandSnapshot } from "@crustjs/core/tooling";
 import { yellow } from "@crustjs/style";
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject, type JsonObject, type JsonValue } from "@crustjs/utils/json";
+import { isJsonObject } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { bindToProcessLifetime, killProcessTree } from "@crustjs/utils/process";
 
 import { toBunEnvFileArgs } from "./bundle.ts";
-import { type BuildRunner, resolveBunBuildRunner } from "./compilers.ts";
+import { resolveBunBuildRunner } from "./compilers.ts";
+import type { BuildRunner } from "./compilers.ts";
 import type { LineIO } from "./distribute.ts";
 
 const SNAPSHOT_TIMEOUT_MS = 30_000;
@@ -67,7 +70,7 @@ function isCommandSnapshot(value: JsonValue): value is JsonObject & CommandSnaps
 export async function buildEntrypoint(
 	entryPath: string,
 	outDir: string,
-	envFiles: readonly string[],
+	envFiles: ReadonlyArray<string>,
 	io: LineIO,
 	cwd: string,
 	runner: BuildRunner = resolveBunBuildRunner(),
@@ -98,8 +101,8 @@ export async function buildEntrypoint(
 				let failure = new Error(message);
 				try {
 					killProcessTree(proc);
-				} catch (cause) {
-					failure = new Error(`${message}\n  Process-tree cleanup failed.`, { cause });
+				} catch (error) {
+					failure = new Error(`${message}\n  Process-tree cleanup failed.`, { cause: error });
 				}
 				// A descendant holding the inherited stderr pipe must not keep "close" pending.
 				proc.stderr.destroy();
@@ -109,7 +112,7 @@ export async function buildEntrypoint(
 		const timer = setTimeout(
 			() =>
 				stop(
-					`Command Snapshot preparation timed out after ${timeoutMs / 1_000}s.\n  An Extension build hook may be hanging. Use --no-validate to skip entry preparation and build hooks.`,
+					`Command Snapshot preparation timed out after ${timeoutMs / 1000}s.\n  An Extension build hook may be hanging. Use --no-validate to skip entry preparation and build hooks.`,
 				),
 			timeoutMs,
 		);
@@ -127,13 +130,15 @@ export async function buildEntrypoint(
 				})
 			: () => {};
 		const [rawStderr, [exitCode]] = await Promise.race([
-			Promise.all([text(proc.stderr), once(proc, "close")]),
+			Promise.all([text(proc.stderr), once(proc, "close") as Promise<[exitCode: number | null]>]),
 			stopped,
 		]).finally(() => {
 			clearTimeout(timer);
 			release();
 			// Workers the entry left behind in its detached group would escape terminal signals.
-			if (detached) killRemainingGroup();
+			if (detached) {
+				killRemainingGroup();
+			}
 		});
 		const stderr = rawStderr.trim();
 
@@ -178,7 +183,7 @@ export async function buildEntrypoint(
 		let snapshot: CommandSnapshot;
 		try {
 			// Written by the application's Core, like the Build Report below.
-			const parsed: JsonValue = JSON.parse(serialized);
+			const parsed = JSON.parse(serialized) as JsonValue;
 			if (!isCommandSnapshot(parsed)) {
 				throw new Error("Expected a root command with a string meta.name.");
 			}
@@ -204,7 +209,7 @@ export async function buildEntrypoint(
 		}
 		try {
 			// The subprocess uses the application's Core, which may have a different report contract.
-			const build: JsonValue = JSON.parse(serializedBuild);
+			const build = JSON.parse(serializedBuild) as JsonValue;
 			if (!isBuildReport(build)) {
 				throw new Error("Expected extensions with non-empty, trimmed string ids and files arrays.");
 			}

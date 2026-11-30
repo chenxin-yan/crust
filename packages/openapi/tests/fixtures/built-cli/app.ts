@@ -1,4 +1,5 @@
-import { type AnyCrust, Crust } from "@crustjs/core";
+import { Crust } from '@crustjs/core';
+import type { AnyCrust } from '@crustjs/core';
 
 import { defineApi } from "../../../src/index.ts";
 

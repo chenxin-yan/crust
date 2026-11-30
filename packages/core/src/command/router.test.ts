@@ -78,9 +78,11 @@ describe("resolveCommand", () => {
 // ──────────────────────────────────────────────────────────────────────────────
 
 describe("resolveCommand — aliases", () => {
-	function makeChild(name: string, aliases?: readonly string[]): CommandNode {
+	function makeChild(name: string, aliases?: ReadonlyArray<string>): CommandNode {
 		const node = createCommandNode(name);
-		if (aliases) node.meta.aliases = aliases;
+		if (aliases) {
+			node.meta.aliases = aliases;
+		}
 		node.run = () => {
 			/* noop */
 		};
@@ -96,8 +98,8 @@ describe("resolveCommand — aliases", () => {
 			let caught: unknown;
 			try {
 				resolveCommand(root, [candidate, "x"]);
-			} catch (err) {
-				caught = err;
+			} catch (error) {
+				caught = error;
 			}
 			// Untrusted argv: an inherited prototype member must not resolve as a subcommand node.
 			expect(caught).toBeInstanceOf(CrustError);

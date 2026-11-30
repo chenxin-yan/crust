@@ -2,12 +2,8 @@
 // @crustjs/extensions — Update notifier extension
 // ────────────────────────────────────────────────────────────────────────────
 
-import {
-	type Extension,
-	type OutputStream,
-	type RootMetaKey,
-	defineExtension,
-} from "@crustjs/core";
+import { defineExtension } from "@crustjs/core";
+import type { Extension, OutputStream, RootMetaKey } from "@crustjs/core";
 import type { PackageManager } from "@crustjs/utils/package-manager";
 
 export type UpdateNotifierPackageManager = PackageManager;
@@ -151,7 +147,7 @@ export type UpdateNotifierOptions = UpdateNotifierBaseOptions &
 const DEFAULT_INTERVAL_MS = 86_400_000;
 
 /** Default network timeout: 5 seconds. */
-const DEFAULT_TIMEOUT_MS = 5_000;
+const DEFAULT_TIMEOUT_MS = 5000;
 
 /** Default npm registry URL. */
 const DEFAULT_REGISTRY_URL = "https://registry.npmjs.org";
@@ -162,7 +158,9 @@ const DEFAULT_REGISTRY_URL = "https://registry.npmjs.org";
 
 /** CI runs, redirected stderr, and the user's opt-out skip the check entirely. */
 async function isUpdateCheckSuppressed(stderr: OutputStream): Promise<boolean> {
-	if (process.env.NO_UPDATE_NOTIFIER || !stderr.isTTY) return true;
+	if (process.env.NO_UPDATE_NOTIFIER || !stderr.isTTY) {
+		return true;
+	}
 	// Loaded lazily so importing the package does not load `@crustjs/utils`.
 	return (await import("@crustjs/utils/terminal")).isCI();
 }
@@ -235,13 +233,17 @@ export const updateNotifier: UpdateNotifierExtension = /* @__PURE__ */ defineExt
 	const intervalMs = (cache === false ? undefined : cache?.intervalMs) ?? DEFAULT_INTERVAL_MS;
 
 	return extension.postRun(async (context, outcome) => {
-		if (outcome.status !== "completed") return;
+		if (outcome.status !== "completed") {
+			return;
+		}
 
 		// SAFETY: the `UpdateNotifierExtension` overloads require root `version` metadata without `currentVersion`.
 		const resolvedCurrentVersion = currentVersion ?? context.rootCommand.meta.version!;
 
 		try {
-			if (await isUpdateCheckSuppressed(context.stderr)) return;
+			if (await isUpdateCheckSuppressed(context.stderr)) {
+				return;
+			}
 			// The registry check, cache, and notice (with @crustjs/style) load only when a check runs.
 			const { runUpdateCheck } = await import("./update-notifier-check.ts");
 			await runUpdateCheck({

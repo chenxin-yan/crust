@@ -5,13 +5,20 @@
 import type { TerminalIO } from "./core/renderer.ts";
 import { defaultTheme } from "./core/theme.ts";
 import type { PartialPromptTheme, PromptTheme } from "./core/types.ts";
-import { type ConfirmOptions, confirm } from "./prompts/confirm.ts";
-import { type FilterOptions, filter } from "./prompts/filter.ts";
-import { type InputOptions, input } from "./prompts/input.ts";
-import { type MultifilterOptions, multifilter } from "./prompts/multifilter.ts";
-import { type MultiselectOptions, multiselect } from "./prompts/multiselect.ts";
-import { type PasswordOptions, password } from "./prompts/password.ts";
-import { type SelectOptions, select } from "./prompts/select.ts";
+import { confirm } from "./prompts/confirm.ts";
+import type { ConfirmOptions } from "./prompts/confirm.ts";
+import { filter } from "./prompts/filter.ts";
+import type { FilterOptions } from "./prompts/filter.ts";
+import { input } from "./prompts/input.ts";
+import type { InputOptions } from "./prompts/input.ts";
+import { multifilter } from "./prompts/multifilter.ts";
+import type { MultifilterOptions } from "./prompts/multifilter.ts";
+import { multiselect } from "./prompts/multiselect.ts";
+import type { MultiselectOptions } from "./prompts/multiselect.ts";
+import { password } from "./prompts/password.ts";
+import type { PasswordOptions } from "./prompts/password.ts";
+import { select } from "./prompts/select.ts";
+import type { SelectOptions } from "./prompts/select.ts";
 
 /** Configuration for {@link createPrompts}. */
 export interface CreatePromptsOptions {

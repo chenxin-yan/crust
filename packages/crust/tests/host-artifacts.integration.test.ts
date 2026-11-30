@@ -68,11 +68,13 @@ function readJson<T>(path: string): T {
 
 function requireTool(name: string): string {
 	const path = which(name);
-	if (!path) throw new Error(`${name} is required for host artifact acceptance.`);
+	if (!path) {
+		throw new Error(`${name} is required for host artifact acceptance.`);
+	}
 	return path;
 }
 
-async function run(command: string, args: readonly string[], cwd: string, timeout = 60_000) {
+async function run(command: string, args: ReadonlyArray<string>, cwd: string, timeout = 60_000) {
 	const result = await runBoundedProcess(command, args, { cwd, timeout });
 	expect(result.exitCode, `${command} ${args.join(" ")}\n${result.stderr}`).toBe(0);
 	return result;
@@ -111,7 +113,7 @@ async function npmInstall(dir: string, dependencies: Record<string, string>): Pr
 async function buildProject(
 	mode: string,
 	crust: { runtime: BuildRuntime; artifact: ArtifactKind },
-	argv: readonly string[],
+	argv: ReadonlyArray<string>,
 	files: Record<string, string> = {},
 ) {
 	const project = join(root, mode, "project");
@@ -119,7 +121,9 @@ async function buildProject(
 	mkdirSync(join(project, "assets"));
 	writeFileSync(join(project, "assets", "greeting.txt"), "hello from assets\n");
 	writeFileSync(join(project, "src", "greet.ts"), ENTRY);
-	for (const [name, content] of Object.entries(files)) writeFileSync(join(project, name), content);
+	for (const [name, content] of Object.entries(files)) {
+		writeFileSync(join(project, name), content);
+	}
 	await npmInstall(
 		project,
 		Object.fromEntries(
@@ -172,7 +176,7 @@ async function installStaged(mode: string, project: string, manifest: Distributi
 }
 
 /** Runs the command from the unrelated cwd and returns its parsed JSON output. */
-async function greet(command: string, args: readonly string[]) {
+async function greet(command: string, args: ReadonlyArray<string>) {
 	const result = await runBoundedProcess(command, [...args, "world", "--shout"], {
 		cwd: elsewhere,
 		timeout: 60_000,
@@ -182,7 +186,7 @@ async function greet(command: string, args: readonly string[]) {
 }
 
 /** Core's dispatch error path inside the shipped bundle. */
-async function expectUnknownFlag(command: string, args: readonly string[]) {
+async function expectUnknownFlag(command: string, args: ReadonlyArray<string>) {
 	const result = await runBoundedProcess(command, [...args, "--definitely-not-a-flag"], {
 		cwd: elsewhere,
 		timeout: 60_000,
@@ -212,8 +216,9 @@ describe("host artifact acceptance", () => {
 			const dir = resolve(import.meta.dirname, "..", "..", name);
 			// Fail, not skip: CI must build the workspace dists before this suite.
 			statSync(join(dir, "dist"));
-			if (name === "core")
+			if (name === "core") {
 				coreVersion = readJson<{ version: string }>(join(dir, "package.json")).version;
+			}
 			// pnpm rewrites workspace ranges as on publish.
 			const packed = await run(
 				requireTool("pnpm"),
@@ -240,7 +245,9 @@ describe("host artifact acceptance", () => {
 	afterAll(async () => {
 		await reapBoundedProcesses();
 		process.cwd = originalCwd;
-		if (root) rmSync(root, { recursive: true, force: true });
+		if (root) {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 
 	it("Node package: installed CLI runs under Node with PUBLIC_* env-file values only", async () => {
@@ -270,7 +277,9 @@ describe("host artifact acceptance", () => {
 		const bundlePath = join(stagedRoot, "bin", "greet.js");
 		const bundle = readFileSync(bundlePath, "utf8");
 		expect(bundle.startsWith("#!/usr/bin/env node\n")).toBe(true);
-		if (process.platform !== "win32") expect(statSync(bundlePath).mode & 0o111).not.toBe(0);
+		if (process.platform !== "win32") {
+			expect(statSync(bundlePath).mode & 0o111).not.toBe(0);
+		}
 		// The marker is inlined as a literal, not read from the environment.
 		expect(bundle).not.toContain("process.env.CRUST_INTERNAL_BUILD");
 		// Definition checks ran when the build took its snapshot and are compiled out of the bundle.
@@ -315,7 +324,9 @@ describe("host artifact acceptance", () => {
 		const node = requireTool("node");
 		const runtimeVersion = await toolVersion("bun", /^(\S+)/);
 		const target = hostTarget();
-		if (!target) throw new Error(`Unsupported bun host: ${process.platform}-${process.arch}`);
+		if (!target) {
+			throw new Error(`Unsupported bun host: ${process.platform}-${process.arch}`);
+		}
 		const { project, stdout, manifest } = await buildProject(
 			"bun-binary",
 			{ runtime: "bun", artifact: "binary" },

@@ -167,7 +167,7 @@ it.each([
 	expect(result.status).toBe(0);
 });
 
-function run(file: string, argv: string[], env: Record<string, string> = {}) {
+function run(file: string, argv: Array<string>, env: Record<string, string> = {}) {
 	const result = spawnSync(process.execPath, [file, ...argv], {
 		cwd: fixtureDir,
 		env: { ...process.env, ...env },

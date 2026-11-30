@@ -1,6 +1,5 @@
 import { AuthError, createAuth } from "@crustjs/auth";
 import {
-	type AccessToken,
 	createAuthorizationSession,
 	createTokenClient,
 	createTokenSource,
@@ -11,8 +10,10 @@ import {
 	openBrowser,
 	startDeviceFlow,
 } from "@crustjs/auth/oauth";
+import type { AccessToken } from "@crustjs/auth/oauth";
 import { defineCommand } from "@crustjs/core";
-import { type BearerCredential, bearerAuth, defineApi } from "@crustjs/openapi";
+import { bearerAuth, defineApi } from "@crustjs/openapi";
+import type { BearerCredential } from "@crustjs/openapi";
 
 //#region client
 const auth = createAuth({
@@ -100,7 +101,9 @@ const profileLogin = defineCommand("login", (command) =>
 							headers: { authorization: `Bearer ${accessToken}` },
 							signal,
 						});
-						if (!me.ok) throw new Error(`Could not read the account: HTTP ${me.status}`);
+						if (!me.ok) {
+							throw new Error(`Could not read the account: HTTP ${me.status}`);
+						}
 						return ((await me.json()) as { login: string }).login;
 					}),
 				onUrl: async ({ url, open }) => {
@@ -138,7 +141,9 @@ try {
 } catch (error) {
 	if (error instanceof AuthError && error.code === "login-required") {
 		console.error("Not signed in. Run `acme login`, or set ACME_TOKEN.");
-	} else throw error;
+	} else {
+		throw error;
+	}
 }
 //#endregion
 

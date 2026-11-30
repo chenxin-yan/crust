@@ -1,11 +1,11 @@
 import type { CommandSnapshot } from "@crustjs/core";
 import {
-	type CommandDocumentation,
 	buildCommandDocumentation,
 	commandInputSchema,
 	formatDescription,
 	sectionsFor,
 } from "@crustjs/core/tooling";
+import type { CommandDocumentation } from "@crustjs/core/tooling";
 
 import { resolveCommand } from "./resolve-command.ts";
 import type { CommandSchema } from "./schema.ts";
@@ -16,7 +16,7 @@ import type { CommandSchema } from "./schema.ts";
  *
  * @throws {CrustError} `COMMAND_NOT_FOUND` naming the path up to the unknown segment
  */
-export function commandSchema(root: CommandSnapshot, path: readonly string[]): CommandSchema {
+export function commandSchema(root: CommandSnapshot, path: ReadonlyArray<string>): CommandSchema {
 	const { command, path: canonical } = resolveCommand(root, path);
 	return {
 		input: commandInputSchema(command, canonical),
@@ -53,8 +53,12 @@ export function renderCommandIndex(root: CommandSnapshot, consumer: string): str
 			undefined,
 			doc.deprecated,
 		);
-		if (description) lines.push("", description);
-		if (doc.examples.length > 0) lines.push("", "Examples:", "", "```", ...doc.examples, "```");
+		if (description) {
+			lines.push("", description);
+		}
+		if (doc.examples.length > 0) {
+			lines.push("", "Examples:", "", "```", ...doc.examples, "```");
+		}
 		if (doc.args.length > 0) {
 			lines.push("", "Arguments:", "");
 			for (const arg of doc.args) {
@@ -70,7 +74,9 @@ export function renderCommandIndex(root: CommandSnapshot, consumer: string): str
 		let heading: string | undefined;
 		for (const flag of doc.flags) {
 			const next = flag.inherited ? "Global flags" : (flag.heading ?? "Flags");
-			if (next !== heading) lines.push("", `${(heading = next)}:`, "");
+			if (next !== heading) {
+				lines.push("", `${(heading = next)}:`, "");
+			}
 			// A declared value name says more than the type the label already gives.
 			const value =
 				flag.valueName === undefined || flag.valueName === flag.type ? "" : ` <${flag.valueName}>`;
@@ -96,7 +102,9 @@ export function renderCommandIndex(root: CommandSnapshot, consumer: string): str
 		for (const section of sectionsFor(doc.sections, consumer)) {
 			lines.push("", `### ${section.title}`, "", section.body);
 		}
-		for (const child of doc.children) visit(child);
+		for (const child of doc.children) {
+			visit(child);
+		}
 	};
 	visit(buildCommandDocumentation(root));
 	return lines.join("\n");

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { OpenApiSpec } from "./api-command.ts";
-import { type Operation, operations } from "./operations.ts";
+import { operations } from "./operations.ts";
+import type { Operation } from "./operations.ts";
 
 const user = { $ref: "#/components/schemas/User" };
 
@@ -103,7 +104,7 @@ const conformance = {
 
 const userSchema = conformance.components.schemas.User;
 
-const expected: Operation[] = [
+const expected: Array<Operation> = [
 	{
 		id: "listUsers",
 		method: "get",
@@ -188,7 +189,9 @@ const expected: Operation[] = [
 
 function deepFreeze<T>(value: T): T {
 	if (typeof value === "object" && value !== null) {
-		for (const item of Object.values(value)) deepFreeze(item);
+		for (const item of Object.values(value)) {
+			deepFreeze(item);
+		}
 		Object.freeze(value);
 	}
 	return value;
@@ -199,13 +202,16 @@ function deepFreeze<T>(value: T): T {
  * same pointers, as the per-group spec files hold. Besides `paths`, the model reads only the
  * root `openapi` and `security`.
  */
-function slice(spec: OpenApiSpec, picks: readonly { method: string; path: string }[]): OpenApiSpec {
+function slice(
+	spec: OpenApiSpec,
+	picks: ReadonlyArray<{ method: string; path: string }>,
+): OpenApiSpec {
 	const out: Record<string, unknown> = {
 		openapi: spec.openapi,
 		security: spec.security,
 		paths: {},
 	};
-	const at = (root: unknown, pointer: string[]): unknown =>
+	const at = (root: unknown, pointer: Array<string>): unknown =>
 		pointer.reduce<unknown>((node, key) => (node as Record<string, unknown>)?.[key], root);
 	const pointer = (ref: string) =>
 		decodeURIComponent(ref.slice(2))
@@ -213,23 +219,33 @@ function slice(spec: OpenApiSpec, picks: readonly { method: string; path: string
 			.map((key) => key.replaceAll("~1", "/").replaceAll("~0", "~"));
 	const seen = new Set<string>();
 	const visit = (node: unknown): void => {
-		if (typeof node !== "object" || node === null) return;
+		if (typeof node !== "object" || node === null) {
+			return;
+		}
 		const { $ref } = node as { $ref?: unknown };
 		if (typeof $ref === "string" && $ref.startsWith("#/") && !seen.has($ref)) {
 			seen.add($ref);
 			const keys = pointer($ref);
 			let parent = out;
-			for (const key of keys.slice(0, -1)) parent = (parent[key] ??= {}) as Record<string, unknown>;
+			for (const key of keys.slice(0, -1)) {
+				parent = (parent[key] ??= {}) as Record<string, unknown>;
+			}
 			parent[keys.at(-1)!] = at(spec, keys);
 			visit(at(spec, keys));
 		}
-		for (const item of Object.values(node)) visit(item);
+		for (const item of Object.values(node)) {
+			visit(item);
+		}
 	};
 	const paths = out.paths as Record<string, Record<string, unknown>>;
 	for (const { method, path } of picks) {
 		const item = spec.paths![path] as Record<string, unknown>;
 		const copy = (paths[path] ??= {});
-		for (const key of ["$ref", "parameters", method]) if (key in item) copy[key] = item[key];
+		for (const key of ["$ref", "parameters", method]) {
+			if (key in item) {
+				copy[key] = item[key];
+			}
+		}
 		visit(copy);
 	}
 	return out;

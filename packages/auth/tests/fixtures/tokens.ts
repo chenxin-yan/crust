@@ -18,11 +18,14 @@
 //   retry and a cross-origin redirect through @crustjs/openapi. Prints one JSON report.
 import { once } from "node:events";
 import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { type AddressInfo, connect } from "node:net";
+import { createServer } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { connect } from 'node:net';
+import type { AddressInfo } from 'node:net';
 
 import { Crust, defineCommand } from "@crustjs/core";
-import { type BearerCredential, bearerAuth, defineApi } from "@crustjs/openapi";
+import { bearerAuth, defineApi } from '@crustjs/openapi';
+import type { BearerCredential } from '@crustjs/openapi';
 
 import { createAuth } from "../../src/client.ts";
 import { credentialStoreInternals } from "../../src/credentials.ts";
@@ -40,7 +43,7 @@ const [
 	deadlineMs,
 ] = process.argv.slice(2);
 
-if (deadlineMs) keyrings.deadlineMs = Number(deadlineMs);
+if (deadlineMs) {keyrings.deadlineMs = Number(deadlineMs);}
 if (keyringFile) {
 	keyrings.load = async () => ({
 		kind: "bun-secrets",
@@ -59,7 +62,7 @@ if (keyringFile) {
 				renameSync(`${keyringFile}.late.tmp`, `${keyringFile}.late`);
 				await new Promise(() => {});
 			}
-			await new Promise((resolve) => setTimeout(resolve, Number(writeDelay)));
+			await new Promise((resolve) => { setTimeout(resolve, Number(writeDelay)); });
 			writeFileSync(keyringFile, value);
 		},
 	});
@@ -99,13 +102,13 @@ async function listen(handler: (request: IncomingMessage, response: ServerRespon
 /** Closes `server` and proves its port now refuses a TCP connect. */
 async function shutDown(server: ReturnType<typeof createServer>, port: number) {
 	server.closeAllConnections();
-	await new Promise((resolve) => server.close(resolve));
+	await new Promise((resolve) => { server.close(resolve); });
 	const socket = connect(port, "127.0.0.1");
 	try {
 		await once(socket, "connect");
 		throw new Error(`port ${port} still accepts connections after close`);
 	} catch (error) {
-		if ((error as { code?: string }).code !== "ECONNREFUSED") throw error;
+		if ((error as { code?: string }).code !== "ECONNREFUSED") {throw error;}
 	} finally {
 		socket.destroy();
 	}
@@ -224,7 +227,7 @@ if (mode === "refresh") {
 		sendJson(response, 200, { authorization: request.headers.authorization ?? null });
 	});
 	let tokenPosts = 0;
-	const seen: (string | null)[] = [];
+	const seen: Array<string | null> = [];
 	const as = await listen((request, response) => {
 		if (request.url === "/token") {
 			tokenPosts += 1;
@@ -278,8 +281,8 @@ if (mode === "refresh") {
 	await shutDown(offsite.server, offsite.port);
 	// Records what the runtime's fetch threw, so an unexpected outcome explains itself.
 	const runtimeFetch = globalThis.fetch;
-	const fetchErrors: unknown[] = [];
-	const fetchStatuses: number[] = [];
+	const fetchErrors: Array<unknown> = [];
+	const fetchStatuses: Array<number> = [];
 	const postsBefore = tokenPosts;
 	const started = Date.now();
 	globalThis.fetch = Object.assign(
@@ -295,7 +298,9 @@ if (mode === "refresh") {
 		},
 		runtimeFetch,
 	);
-	const refused = await source.get().catch((error: { code?: string }) => error.code);
+	const refused = await source
+		.get()
+		.catch((error: unknown) => (error as { code?: string }).code);
 	const document = await credentialStoreInternals(store).read();
 	const record = document?.records[source.key] as { refreshInProgress?: unknown } | undefined;
 	const report: Record<string, unknown> = {

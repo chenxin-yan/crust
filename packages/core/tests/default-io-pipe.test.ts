@@ -53,7 +53,7 @@ const EARLY_CLOSE_SOURCE = `${importCore("dist/index.js")}await new Crust("pipe-
 async function runWithEarlyClose(runtime: string, closed: "stdout" | "stderr") {
 	const proc = spawn(runtime, ["--input-type=module", "--eval", EARLY_CLOSE_SOURCE], {
 		stdio: ["ignore", "pipe", "pipe"],
-		timeout: 5_000,
+		timeout: 5000,
 	});
 	const exited = once(proc, "close");
 	await once(proc[closed], "data");
@@ -74,7 +74,7 @@ const PIPELINE_DEADLINE = "setTimeout(() => process.exit(9), 4_000).unref();\n";
 const run = (runtime: string, source: string) =>
 	spawnSync(runtime, ["--input-type=module", "--eval", source], {
 		encoding: "utf8",
-		timeout: 5_000,
+		timeout: 5000,
 	});
 
 describe("default IO", () => {
@@ -139,7 +139,7 @@ writeSync(1, JSON.stringify(touched));
 			status: exitCode,
 		} = spawnSync(bun, ["--input-type=module", "--eval", LARGE_SOURCE], {
 			encoding: "utf8",
-			timeout: 5_000,
+			timeout: 5000,
 		});
 		expect(exitCode).toBe(0);
 		expect(stdout).toBe(`${"x".repeat(LINE_LENGTH)}\n`);
@@ -200,7 +200,7 @@ await new Crust("pipe-cli")
 						runtime,
 						source,
 					],
-					{ encoding: "utf8", timeout: 5_000 },
+					{ encoding: "utf8", timeout: 5000 },
 				);
 				expect({ stdout, stderr, status }).toEqual({
 					stdout: "line 0\n141 0\n",
@@ -237,7 +237,7 @@ await new Crust("pipe-cli")
 						runtime,
 						source,
 					],
-					{ encoding: "utf8", timeout: 5_000 },
+					{ encoding: "utf8", timeout: 5000 },
 				);
 				expect({ stdout, status }).toEqual({ stdout: "130 0\n", status: 0 });
 			},
@@ -272,7 +272,7 @@ process.exitCode = 0;
 						runtime,
 						source,
 					],
-					{ encoding: "utf8", timeout: 5_000 },
+					{ encoding: "utf8", timeout: 5000 },
 				);
 				expect({ stdout, stderr, status }).toEqual({
 					stdout: "0 0\n",
@@ -293,7 +293,7 @@ process.exitCode = 0;
 			const { stdout, stderr, status } = spawnSync(
 				runtime,
 				["--input-type=module", "--eval", source],
-				{ input: "a\0b\0", encoding: "utf8", timeout: 5_000 },
+				{ input: "a\0b\0", encoding: "utf8", timeout: 5000 },
 			);
 			expect({ stdout, stderr, status }).toEqual({
 				stdout: "a\0b\0",
@@ -314,7 +314,7 @@ process.exitCode = 0;
 `;
 			const proc = spawn(runtime, ["--input-type=module", "--eval", source], {
 				stdio: ["pipe", "pipe", "inherit"],
-				timeout: 5_000,
+				timeout: 5000,
 			});
 			const stdout = text(proc.stdout);
 			proc.stdin.write("a\n");
@@ -347,7 +347,7 @@ process.exitCode = 0;
 				// stdin stays open: the read ends only by cancellation.
 				const proc = spawn(runtime, ["--input-type=module", "--eval", source], {
 					stdio: ["pipe", "ignore", "pipe"],
-					timeout: 5_000,
+					timeout: 5000,
 				});
 				const stderr = text(proc.stderr);
 				const [code, signal] = await once(proc, "close");
@@ -368,7 +368,7 @@ process.exitCode = 0;
 					const { stderr, status } = spawnSync(
 						runtime,
 						["--input-type=module", "--eval", EARLY_CLOSE_SOURCE],
-						{ stdio: ["ignore", full, "pipe"], encoding: "utf8", timeout: 5_000 },
+						{ stdio: ["ignore", full, "pipe"], encoding: "utf8", timeout: 5000 },
 					);
 					expect({ stderr, status }).toEqual({
 						stderr: "Error: ENOSPC: no space left on device, write\n",

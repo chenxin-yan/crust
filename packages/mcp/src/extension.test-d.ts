@@ -1,4 +1,5 @@
-import { type CommandShapeAt, Crust, defineCommand, type RunInput } from "@crustjs/core";
+import { Crust, defineCommand } from "@crustjs/core";
+import type { CommandShapeAt, RunInput } from "@crustjs/core";
 
 import { mcp } from "./extension.ts";
 

@@ -1,9 +1,5 @@
-import {
-	type Extension,
-	type RootMetaKey,
-	type ExtensionContext,
-	defineExtension,
-} from "@crustjs/core";
+import { defineExtension } from "@crustjs/core";
+import type { Extension, RootMetaKey, ExtensionContext } from "@crustjs/core";
 
 export type VersionValue = string | (() => string);
 

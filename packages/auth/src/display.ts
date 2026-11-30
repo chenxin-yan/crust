@@ -28,7 +28,9 @@ export function redactUrl(url: string): string {
 	} catch {
 		return REDACTED;
 	}
-	if (parsed.password) parsed.password = "REDACTED";
+	if (parsed.password) {
+		parsed.password = "REDACTED";
+	}
 	const query = [...parsed.searchParams]
 		.map(
 			([name, value]) =>
@@ -43,9 +45,9 @@ export function redactUrl(url: string): string {
 // ESC sequences (CSI, OSC/DCS/APC/PM/SOS strings, two-byte escapes) and the 8-bit C1 CSI.
 const ESCAPE_SEQUENCE =
 	// oxlint-disable-next-line no-control-regex -- matching control characters is the point.
-	/\x1b\[[0-?]*[ -/]*[@-~]|\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[\s\S]?|\x9b[0-?]*[ -/]*[@-~]/g;
+	/\u001b\[[0-?]*[ -/]*[@-~]|\u001b[\]PX^_][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\u001b[\s\S]?|\u009b[0-?]*[ -/]*[@-~]/g;
 // oxlint-disable-next-line no-control-regex -- matching control characters is the point.
-const CONTROL_CHARACTER = /[\x00-\x1f\x7f-\x9f]/g;
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/g;
 
 /**
  * Makes a server-supplied string safe to print on a terminal or page: removes
@@ -54,8 +56,8 @@ const CONTROL_CHARACTER = /[\x00-\x1f\x7f-\x9f]/g;
  */
 export function sanitizeDisplay(text: string): string {
 	return text
-		.replace(ESCAPE_SEQUENCE, "")
-		.replace(CONTROL_CHARACTER, "")
+		.replaceAll(ESCAPE_SEQUENCE, "")
+		.replaceAll(CONTROL_CHARACTER, "")
 		.slice(0, MAX_DISPLAY_LENGTH);
 }
 

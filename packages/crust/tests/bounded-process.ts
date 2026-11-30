@@ -10,11 +10,8 @@ import { readFileSync } from "node:fs";
 
 // Imported as a package, never by source path: `vp pack` for this package emits
 // declarations beside any out-of-package source file its test program reaches.
-import {
-	getWindowsShimCommand,
-	killProcessTree,
-	type RunProcessResult,
-} from "@crustjs/utils/process";
+import { getWindowsShimCommand, killProcessTree } from "@crustjs/utils/process";
+import type { RunProcessResult } from "@crustjs/utils/process";
 
 export type BoundedProcessOptions = {
 	cwd?: string | undefined;
@@ -30,7 +27,7 @@ const running = new Set<RunningProcess>();
 /** runProcess (same Windows command-shim handling and result, plus the exit signal) with a kill deadline. */
 export async function runBoundedProcess(
 	command: string,
-	args: readonly string[],
+	args: ReadonlyArray<string>,
 	options: BoundedProcessOptions,
 ): Promise<RunProcessResult & { signal: NodeJS.Signals | null }> {
 	const windowsShimCommand = getWindowsShimCommand(command, args, undefined);
@@ -80,14 +77,18 @@ export async function runBoundedProcess(
 		clearTimeout(timer);
 		running.delete(entry);
 		// Leftover members of the child's process group die with it.
-		if (process.platform !== "win32") killProcessTree(child);
+		if (process.platform !== "win32") {
+			killProcessTree(child);
+		}
 	}
 }
 
 /** Kills every bounded child still running and waits until each has exited. */
 export async function reapBoundedProcesses(): Promise<void> {
 	const entries = [...running];
-	for (const entry of entries) entry.stop("was killed during test teardown");
+	for (const entry of entries) {
+		entry.stop("was killed during test teardown");
+	}
 	await Promise.all(entries.map((entry) => entry.closed));
 }
 

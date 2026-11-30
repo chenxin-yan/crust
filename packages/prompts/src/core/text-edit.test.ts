@@ -32,7 +32,7 @@ describe("handleTextEdit — supplementary code points", () => {
 
 describe("handleTextEdit — control characters", () => {
 	it("does not insert C0, DEL, or C1 control characters", () => {
-		for (const char of ["\t", "\n", "\r", "\x1B", "\x7F", "\x85"]) {
+		for (const char of ["\t", "\n", "\r", "\u001B", "\u007F", "\u0085"]) {
 			expect(handleTextEdit(key("", char), "ab", 1)).toBeNull();
 		}
 	});

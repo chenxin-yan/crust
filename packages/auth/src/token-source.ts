@@ -1,7 +1,6 @@
 import { isAuthConfig } from "./config.ts";
 import {
 	accepts,
-	type CredentialsDocument,
 	credentialStoreInternals,
 	currentProfiles,
 	emptyDocument,
@@ -10,12 +9,11 @@ import {
 	recordKey,
 	serializeRecord,
 	serverKey,
-	type StoredIdentity,
-	type StoredRecord,
 	tombstone,
 	withCurrentProfiles,
 	withFileKey,
 } from "./credentials.ts";
+import type { CredentialsDocument, StoredIdentity, StoredRecord } from "./credentials.ts";
 import { discover } from "./discovery.ts";
 import { checkIssuer, checkUrl } from "./endpoint.ts";
 import {
@@ -119,7 +117,9 @@ const sourceInternals = new WeakMap<TokenSource, TokenSourceInternals>();
 /** The internals of a source from `createTokenSource()`; anything else is refused. */
 export function tokenSourceInternals(source: TokenSource): TokenSourceInternals {
 	const found = sourceInternals.get(source);
-	if (!found) throw new TypeError("Pass a token source returned by createTokenSource()");
+	if (!found) {
+		throw new TypeError("Pass a token source returned by createTokenSource()");
+	}
 	return found;
 }
 
@@ -128,7 +128,9 @@ const accessToken = (value: string, generation: string): AccessToken =>
 
 /** Rejects with {@link AbortError} on `signal` without stopping `promise`, which others share. */
 function detach<T>(promise: Promise<T>, signal: AbortSignal | undefined, onAbort: () => void) {
-	if (!signal) return promise;
+	if (!signal) {
+		return promise;
+	}
 	return new Promise<T>((resolve, reject) => {
 		const abort = () => {
 			onAbort();
@@ -148,8 +150,12 @@ const optionsError = (message: string) => new OAuthConfigError("invalid-option",
 /** The configured identity, validated without I/O. */
 function checkIdentity(options: TokenSourceOptions): StoredIdentity {
 	const { config, identity } = options;
-	if (!isAuthConfig(config)) throw optionsError("Pass a config returned by defineServers()");
-	if (typeof identity !== "object" || identity === null) throw optionsError("Pass an identity");
+	if (!isAuthConfig(config)) {
+		throw optionsError("Pass a config returned by defineServers()");
+	}
+	if (typeof identity !== "object" || identity === null) {
+		throw optionsError("Pass an identity");
+	}
 	const { issuer, clientId, profile = "default", apiOrigins } = identity;
 	const entry = config.servers.find((server) => server.issuer === issuer);
 	if (!entry && !config.allowCustomIssuers) {
@@ -173,9 +179,15 @@ function checkIdentity(options: TokenSourceOptions): StoredIdentity {
 
 /** Why `stored` is not `configured`, or `undefined` when they are the same identity. */
 function mismatch(stored: StoredIdentity, configured: StoredIdentity) {
-	if (stored.issuer !== configured.issuer) return "issuer";
-	if (stored.clientId !== configured.clientId) return "client";
-	if (stored.profile !== configured.profile) return "profile";
+	if (stored.issuer !== configured.issuer) {
+		return "issuer";
+	}
+	if (stored.clientId !== configured.clientId) {
+		return "client";
+	}
+	if (stored.profile !== configured.profile) {
+		return "profile";
+	}
 	const origins = [...stored.apiOrigins].sort();
 	return origins.join(" ") === configured.apiOrigins.join(" ") ? undefined : "origin";
 }
@@ -218,10 +230,16 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 			throw new LoginRequiredError("missing");
 		}
 		const record = parseRecord(raw);
-		if (!record) throw new CredentialStoreCorruptError(store.path, { key });
-		if (record.tombstone) throw new LoginRequiredError("missing");
+		if (!record) {
+			throw new CredentialStoreCorruptError(store.path, { key });
+		}
+		if (record.tombstone) {
+			throw new LoginRequiredError("missing");
+		}
 		const reason = mismatch(record.identity as StoredIdentity, identity);
-		if (reason) throw new CredentialMismatchError(reason);
+		if (reason) {
+			throw new CredentialMismatchError(reason);
+		}
 		if (baseUrl !== undefined && !identity.apiOrigins.includes(new URL(baseUrl).origin)) {
 			throw new CredentialMismatchError("origin");
 		}
@@ -234,7 +252,9 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 		storeId: string,
 		observed: StoredRecord,
 	): StoredRecord | undefined {
-		if (!document || document.storeId !== storeId) return undefined;
+		if (!document || document.storeId !== storeId) {
+			return undefined;
+		}
 		const record = parseRecord(document.records[key]);
 		return record &&
 			!record.tombstone &&
@@ -274,14 +294,18 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 				const record = liveRecord(read);
 				const document = read as CredentialsDocument;
 				// With the lock held, a mark's refresh is no longer running: its outcome is unknown.
-				if (record.refreshInProgress) throw new RefreshOutcomeUnknownError();
+				if (record.refreshInProgress) {
+					throw new RefreshOutcomeUnknownError();
+				}
 				// Another process or source refreshed or logged in meanwhile: use its token.
 				if (record.generation !== generation) {
 					return { token: await tokenOf(document, record, signal), plaintext: false };
 				}
 				// The keys come first: one that can't be read or created stops the refresh unmarked.
 				const secret = await store.reveal(document, key, record, signal);
-				if (secret.refreshToken === undefined) throw new LoginRequiredError("expired");
+				if (secret.refreshToken === undefined) {
+					throw new LoginRequiredError("expired");
+				}
 				const writeKey = await store.writeKey(document, false, signal);
 				const server = await discoverServer(signal);
 				throwIfAborted(signal);
@@ -299,8 +323,9 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 						});
 					}, signal);
 				} catch (error) {
-					if (error instanceof AbortError || error instanceof CredentialStoreCorruptError)
+					if (error instanceof AbortError || error instanceof CredentialStoreCorruptError) {
 						throw error;
+					}
 					throw new RefreshFailedError();
 				}
 				// From here on nothing cancels the refresh: the server may rotate the token.
@@ -363,11 +388,15 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 		const unsent =
 			(error instanceof NetworkError && unsentRequests.has(error)) ||
 			error instanceof OAuthConfigError;
-		if (!refused && !unsent) return new RefreshOutcomeUnknownError();
+		if (!refused && !unsent) {
+			return new RefreshOutcomeUnknownError();
+		}
 		try {
 			await store.update((current) => {
 				const found = unchanged(current, storeId, record);
-				if (!found?.refreshInProgress) throw new RefreshFailedError();
+				if (!found?.refreshInProgress) {
+					throw new RefreshFailedError();
+				}
 				return withRecord(current as CredentialsDocument, {
 					...found,
 					refreshInProgress: undefined,
@@ -395,7 +424,9 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 		if (!flight) {
 			const controller = new AbortController();
 			const promise = refresh(generation, controller.signal).finally(() => {
-				if (refreshFlights.get(id) === flight) refreshFlights.delete(id);
+				if (refreshFlights.get(id) === flight) {
+					refreshFlights.delete(id);
+				}
 			});
 			promise.catch(() => {});
 			flight = { promise, controller, waiters: 0 };
@@ -406,9 +437,13 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 		const { token, plaintext } = await detach(joined.promise, signal, () => {
 			joined.waiters -= 1;
 			// Until the mark is written, the refresh stops when its last waiter leaves.
-			if (joined.waiters === 0) joined.controller.abort(new AbortError());
+			if (joined.waiters === 0) {
+				joined.controller.abort(new AbortError());
+			}
 		});
-		if (plaintext) onWarning?.({ code: "plaintext-storage" });
+		if (plaintext) {
+			onWarning?.({ code: "plaintext-storage" });
+		}
 		return token;
 	}
 
@@ -441,7 +476,9 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 	): Promise<LogoutResult["remote"]> {
 		try {
 			const server = await discoverServer(signal);
-			if (!server.revocationEndpoint) return "unsupported";
+			if (!server.revocationEndpoint) {
+				return "unsupported";
+			}
 			const client = createTokenClient(server, { fetch: fetchImpl });
 			if (tokens.refreshToken === undefined) {
 				await client.revoke(tokens.accessToken, { tokenTypeHint: "access_token", signal });
@@ -452,8 +489,9 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 			await client
 				.revoke(tokens.accessToken, { tokenTypeHint: "access_token", signal })
 				.catch((error: unknown) => {
-					if (!(error instanceof OAuthError && error.code === "unsupported_token_type"))
+					if (!(error instanceof OAuthError && error.code === "unsupported_token_type")) {
 						throw error;
+					}
 				});
 			return "revoked";
 		} catch (error) {
@@ -507,12 +545,16 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 			observedIn?: CredentialsDocument | undefined;
 		} = {}): Promise<LoginTicket> {
 			throwIfAborted(signal);
-			if (openLogins.has(id)) throw new LoginInProgressError();
+			if (openLogins.has(id)) {
+				throw new LoginInProgressError();
+			}
 			openLogins.add(id);
 			const cancelled = new AbortController();
 			let finished = false;
 			const finish = () => {
-				if (finished) return;
+				if (finished) {
+					return;
+				}
 				finished = true;
 				openLogins.delete(id);
 				cancelled.abort(new AbortError());
@@ -550,7 +592,7 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 					{
 						resource,
 						signal: commitSignal,
-					}: { resource?: readonly string[]; signal?: AbortSignal } = {},
+					}: { resource?: ReadonlyArray<string>; signal?: AbortSignal } = {},
 				): Promise<Credential> {
 					if (finished) {
 						throw new OAuthConfigError("already-used", "This login ticket is finished");
@@ -565,7 +607,9 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 							tokens.tokenType === "Bearer" &&
 							(tokens.refreshToken === undefined ||
 								(typeof tokens.refreshToken === "string" && tokens.refreshToken !== ""));
-						if (!valid) throw optionsError("Pass the token set of a login");
+						if (!valid) {
+							throw optionsError("Pass the token set of a login");
+						}
 						const resources = resource === undefined ? undefined : [...resource];
 						if (resources?.some((value) => typeof value !== "string" || value === "")) {
 							throw optionsError("resource must list non-empty strings");
@@ -609,14 +653,18 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 									const next = withFileKey(current, writeKey);
 									discarded = next.discarded;
 									const written = withRecord(next.document, stored);
-									if (!profiles) return written;
+									if (!profiles) {
+										return written;
+									}
 									// A login makes its profile the current one, in the write that stores it.
 									return withCurrentProfiles(written, {
 										...currentProfiles(written, store.path),
 										[serverKey(identity)]: identity.profile,
 									});
 								}, stop);
-								if (writeKey.kind === "plaintext") onWarning?.({ code: "plaintext-storage" });
+								if (writeKey.kind === "plaintext") {
+									onWarning?.({ code: "plaintext-storage" });
+								}
 								return redacted(
 									{
 										identity: { ...identity, apiOrigins: [...identity.apiOrigins] },
@@ -670,11 +718,15 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 					try {
 						await store.update((current) => {
 							const next = withRecord(current ?? emptyDocument(), tombstone(identity));
-							if (!profiles) return next;
+							if (!profiles) {
+								return next;
+							}
 							// The profile chosen as current falls back to "default" once its login is gone.
 							const server = serverKey(identity);
 							const chosen = currentProfiles(next, store.path);
-							if (chosen[server] !== identity.profile) return next;
+							if (chosen[server] !== identity.profile) {
+								return next;
+							}
 							delete chosen[server];
 							return withCurrentProfiles(next, chosen);
 						}, signal);
@@ -688,7 +740,9 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 				},
 				signal,
 			);
-			if (local === "failed" || !captured) return { local, remote: "skipped" };
+			if (local === "failed" || !captured) {
+				return { local, remote: "skipped" };
+			}
 			return { local, remote: await revoke(captured, signal) };
 		},
 	});

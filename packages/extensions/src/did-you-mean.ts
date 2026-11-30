@@ -1,4 +1,5 @@
-import { CrustError, type ExtensionFactory, defineExtension } from "@crustjs/core";
+import { CrustError, defineExtension } from "@crustjs/core";
+import type { ExtensionFactory } from "@crustjs/core";
 
 import { renderHelp } from "./help.ts";
 import { withTypedColorFlag } from "./no-color.ts";
@@ -25,7 +26,9 @@ export const didYouMean: ExtensionFactory<[options?: DidYouMeanOptions]> =
 		const mode = options.mode ?? "error";
 
 		return extension.onError(async (error, context) => {
-			if (!(error instanceof CrustError)) return;
+			if (!(error instanceof CrustError)) {
+				return;
+			}
 			if (error.is("COMMAND_NOT_FOUND")) {
 				// The suggestion search and help renderer load only on this error path.
 				const { reportUnknownCommand } = await import("./did-you-mean-report.ts");

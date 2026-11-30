@@ -1,5 +1,6 @@
 import type { ArgSnapshot, CommandSnapshot, ExtensionContext, FlagSnapshot } from "@crustjs/core";
-import { checkNumber, type RunInputValue } from "@crustjs/core/tooling";
+import { checkNumber } from "@crustjs/core/tooling";
+import type { RunInputValue } from "@crustjs/core/tooling";
 import { parseJsonValue } from "@crustjs/utils/json";
 import { shellQuote } from "@crustjs/utils/process";
 
@@ -8,24 +9,34 @@ import type { NextStep } from "./next-steps.ts";
 /** Argv parses a `json` value with `JSON.parse`, so even a string value needs its JSON encoding. */
 function argvValue(value: RunInputValue, def: ArgSnapshot | FlagSnapshot, label: string): string {
 	const { type } = def;
-	if (typeof value === "string" && type !== "json") return value;
+	if (typeof value === "string" && type !== "json") {
+		return value;
+	}
 	// Argv reads only finite decimals, and checks an `integer` and `min`/`max` as `run()` does.
 	if (typeof value === "number" && type !== "json") {
-		if (!Number.isFinite(value)) throw new Error(`${label} value ${value} has no argv spelling`);
+		if (!Number.isFinite(value)) {
+			throw new Error(`${label} value ${value} has no argv spelling`);
+		}
 		checkNumber(def, value, label);
 		return Object.is(value, -0) ? "-0" : String(value);
 	}
-	if (value instanceof URL) return value.href;
-	if (type !== "json") return JSON.stringify(value);
+	if (value instanceof URL) {
+		return value.href;
+	}
+	if (type !== "json") {
+		return JSON.stringify(value);
+	}
 	// Skip values `JSON.stringify` would change (non-finite numbers, `-0`, …) instead of suggesting other data.
 	try {
 		return JSON.stringify(parseJsonValue(value), (_key, item: unknown) => {
-			if (Object.is(item, -0)) throw new TypeError("-0 does not survive JSON");
+			if (Object.is(item, -0)) {
+				throw new TypeError("-0 does not survive JSON");
+			}
 			return item;
 		});
-	} catch (cause) {
-		const reason = cause instanceof Error ? cause.message : String(cause);
-		throw new Error(`${label} value has no JSON spelling (${reason})`, { cause });
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		throw new Error(`${label} value has no JSON spelling (${reason})`, { cause: error });
 	}
 }
 
@@ -38,55 +49,73 @@ function isSubcommandSpelling(command: CommandSnapshot, token: string): boolean 
 /** The argv after the application name for `names`' command; throws a reason when `input` does not fit it. */
 function stepArgv(
 	root: CommandSnapshot,
-	names: readonly string[],
+	names: ReadonlyArray<string>,
 	input: NextStep["input"],
-): string[] {
+): Array<string> {
 	let command = root;
-	for (const name of names) command = command.subCommands[name]!;
+	for (const name of names) {
+		command = command.subCommands[name]!;
+	}
 	const { args = {}, flags = {} } = input ?? {};
 
-	const options: string[] = [];
+	const options: Array<string> = [];
 	for (const [key, given] of Object.entries(flags)) {
-		if (given === undefined) continue;
-		if (!Object.hasOwn(command.flags, key)) throw new Error(`unknown flag "--${key}"`);
+		if (given === undefined) {
+			continue;
+		}
+		if (!Object.hasOwn(command.flags, key)) {
+			throw new Error(`unknown flag "--${key}"`);
+		}
 		let [name, flag, value] = [key, command.flags[key]!, given];
 		// An exclusive group's value names the member to spell: `{ flag: "all" }` is `--all`.
 		if (flag.flags) {
 			const member = typeof value === "object" && value !== null && "flag" in value ? value : {};
-			if (typeof member.flag !== "string" || !Object.hasOwn(flag.flags, member.flag))
+			if (typeof member.flag !== "string" || !Object.hasOwn(flag.flags, member.flag)) {
 				throw new Error(`"--${key}" value names none of its flags`);
+			}
 			const memberDef = flag.flags[member.flag]!;
 			const boolean = memberDef.type === "boolean";
 			// As `run()` reads it: no other key, and a boolean member takes no value.
 			if (
 				Object.keys(member).some((k) => k !== "flag" && k !== "value") ||
 				(boolean && member.value !== undefined)
-			)
+			) {
 				throw new Error(
 					`"--${key}" value is not ${boolean ? `{ flag: "${member.flag}" }` : `{ flag: "${member.flag}", value }`}`,
 				);
+			}
 			const memberValue = boolean ? true : member.value;
-			if (memberValue === undefined) throw new Error(`"--${member.flag}" value is missing`);
+			if (memberValue === undefined) {
+				throw new Error(`"--${member.flag}" value is missing`);
+			}
 			[name, flag, value] = [member.flag, memberDef, memberValue];
 		}
-		for (const item of flag.multiple && Array.isArray(value) ? value : [value]) {
+		for (const item of flag.multiple && Array.isArray(value)
+			? (value as ReadonlyArray<RunInputValue>)
+			: [value]) {
 			if (flag.type === "boolean") {
-				if (typeof item !== "boolean") throw new Error(`"--${name}" value is not a boolean`);
+				if (typeof item !== "boolean") {
+					throw new Error(`"--${name}" value is not a boolean`);
+				}
 				// `false` on a flag that is not negatable has no spelling: it is the flag left unset,
 				// which its environment variable may turn on, or which is required.
-				if (item) options.push(`--${name}`);
-				else if (flag.negatable) options.push(`--no-${name}`);
-				else if (flag.env !== undefined)
+				if (item) {
+					options.push(`--${name}`);
+				} else if (flag.negatable) {
+					options.push(`--no-${name}`);
+				} else if (flag.env !== undefined) {
 					throw new Error(
 						`"--${name}" false has no spelling, and its environment variable may set it`,
 					);
-				else if (flag.required)
+				} else if (flag.required) {
 					throw new Error(`"--${name}" false has no spelling, and the flag is required`);
+				}
 				continue;
 			}
 			if (flag.type === "count") {
-				if (!Number.isSafeInteger(item) || Number(item) < 0)
+				if (!Number.isSafeInteger(item) || Number(item) < 0) {
 					throw new Error(`"--${name}" value is not a count`);
+				}
 				options.push(...Array.from({ length: Number(item) }, () => `--${name}`));
 				continue;
 			}
@@ -104,11 +133,12 @@ function stepArgv(
 	}
 
 	for (const name of Object.keys(args)) {
-		if (!command.args.some((arg) => arg.name === name))
+		if (!command.args.some((arg) => arg.name === name)) {
 			throw new Error(`unknown argument "${name}"`);
+		}
 	}
-	const positionals: string[] = [];
-	const afterDoubleDash: string[] = [];
+	const positionals: Array<string> = [];
+	const afterDoubleDash: Array<string> = [];
 	const last = command.args.at(-1);
 	let omitted: string | undefined;
 	for (const arg of command.args) {
@@ -116,16 +146,20 @@ function stepArgv(
 		const value = Object.hasOwn(args, arg.name) ? args[arg.name] : undefined;
 		const afterSeparator = arg.variadic === "afterDoubleDash";
 		if (value === undefined) {
-			if (!afterSeparator) omitted ??= arg.name;
+			if (!afterSeparator) {
+				omitted ??= arg.name;
+			}
 			continue;
 		}
 		// An `"afterDoubleDash"` argument reads only tokens after `--`, so earlier omissions don't shift it.
-		if (omitted !== undefined && !afterSeparator)
+		if (omitted !== undefined && !afterSeparator) {
 			throw new Error(`argument "${arg.name}" follows omitted "${omitted}"`);
+		}
 		(afterSeparator ? afterDoubleDash : positionals).push(
-			...(arg.variadic && Array.isArray(value) ? value : [value]).map((item) =>
-				argvValue(item, arg, `argument "${arg.name}"`),
-			),
+			...(arg.variadic && Array.isArray(value)
+				? (value as ReadonlyArray<RunInputValue>)
+				: [value]
+			).map((item) => argvValue(item, arg, `argument "${arg.name}"`)),
 		);
 	}
 	if (last?.variadic === "afterDoubleDash") {
@@ -162,11 +196,11 @@ function stepArgv(
  */
 export function renderNextSteps(
 	root: CommandSnapshot,
-	steps: readonly NextStep[],
+	steps: ReadonlyArray<NextStep>,
 	commandPathOf: ExtensionContext["commandPathOf"],
-): { readonly notes: readonly string[]; readonly text: string } {
-	const notes: string[] = [];
-	const lines: string[] = [];
+): { readonly notes: ReadonlyArray<string>; readonly text: string } {
+	const notes: Array<string> = [];
+	const lines: Array<string> = [];
 	const print = (line: string, description: string | undefined) =>
 		lines.push(...(description ? [`  ${description}:`, `    ${line}`] : [`  ${line}`]));
 	for (const step of steps) {
@@ -174,14 +208,16 @@ export function renderNextSteps(
 			print(step.command, step.description);
 			continue;
 		}
-		let path: readonly string[] | undefined;
-		let argv: string[];
+		let path: ReadonlyArray<string> | undefined;
+		let argv: Array<string>;
 		try {
 			path = commandPathOf(step.command);
-			if (!path) throw new Error("the application does not add this command");
+			if (!path) {
+				throw new Error("the application does not add this command");
+			}
 			argv = stepArgv(root, path.slice(1), step.input);
 		} catch (error) {
-			const name = path ? path.join(" ") : step.command.name;
+			const name = path ? path.join(" ") : (step.command.name as string);
 			notes.push(`skipped "${name}": ${error instanceof Error ? error.message : String(error)}`);
 			continue;
 		}

@@ -18,7 +18,8 @@ import { which } from "@crustjs/utils/process";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { buildCommand } from "../src/commands/build.ts";
-import { BUN_TARGETS, type BunTarget } from "../src/targets.ts";
+import { BUN_TARGETS } from "../src/targets.ts";
+import type { BunTarget } from "../src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
 import { hostTarget } from "./helpers.ts";
 
@@ -154,7 +155,7 @@ await new Crust("${name}").extend(hook).action(({ stdout }) => stdout("running $
 				"greet.1",
 			]);
 			expect(
-				readJson<{ bin: Record<string, string>; files: string[]; man: string[] }>(
+				readJson<{ bin: Record<string, string>; files: Array<string>; man: Array<string> }>(
 					join(projectDir, ".crust", "root", "package.json"),
 				),
 			).toMatchObject({
@@ -167,8 +168,8 @@ await new Crust("${name}").extend(hook).action(({ stdout }) => stdout("running $
 				readJson<object>(join(projectDir, ".crust", alias, "package.json")),
 			).not.toHaveProperty("bin");
 			const staged = readJson<{
-				root: { bins: string[] };
-				packages: { bins: Record<string, string> }[];
+				root: { bins: Array<string> };
+				packages: Array<{ bins: Record<string, string> }>;
 			}>(join(projectDir, ".crust", "manifest.json"));
 			expect(staged.packages[0]!.bins).toEqual({
 				greet: `bin/greet-${host}${host.includes("windows") ? ".exe" : ""}`,
@@ -265,7 +266,7 @@ await app.execute();
 			const { exitCode, stdout } = await runBoundedProcess(outPath, [], {
 				cwd: tmpDir,
 				env: {},
-				timeout: 4_000,
+				timeout: 4000,
 			});
 
 			expect(exitCode).toBe(0);
@@ -342,7 +343,9 @@ await new Crust("marker-cli").action(() => console.log(JSON.stringify({
 			"--env-file",
 			".env.build",
 		]);
-		if (exitCode !== 0) throw new Error(stderr);
+		if (exitCode !== 0) {
+			throw new Error(stderr);
+		}
 		expect(stdout).toContain("Staged");
 		expect(existsSync(join(tmpDir, ".env.build"))).toBe(true);
 		expect(readdirSync(tmpDir).filter((name) => name.startsWith(".crust-build-"))).toEqual([]);
@@ -389,7 +392,9 @@ describe.skipIf(hostTarget() === null)(
 
 			// The build task stages every target, host included. Restaging only the host here
 			// would replace that stage while other test files read it.
-			if (existsSync(crustBinary)) return;
+			if (existsSync(crustBinary)) {
+				return;
+			}
 			process.cwd = () => crustPackageDir;
 			try {
 				const { exitCode, stderr } = await captureExecute(new Crust("test").add(buildCommand), [
@@ -398,7 +403,9 @@ describe.skipIf(hostTarget() === null)(
 					hostTarget()!,
 					"--no-validate",
 				]);
-				if (exitCode !== 0) throw new Error(stderr);
+				if (exitCode !== 0) {
+					throw new Error(stderr);
+				}
 			} finally {
 				process.cwd = originalCwd;
 			}
@@ -428,13 +435,15 @@ describe.skipIf(hostTarget() === null)(
 				"--no-typecheck",
 			]);
 			process.cwd = originalCwd;
-			if (exitCode !== 0) throw new Error(stderr);
+			if (exitCode !== 0) {
+				throw new Error(stderr);
+			}
 
 			const outPath = stagedBunBinary(projectDir, "env-cli", hostTarget()!);
 			const run = await runBoundedProcess(outPath, [], {
 				cwd: preloadCwd,
 				env: {},
-				timeout: 4_000,
+				timeout: 4000,
 			});
 			expect(run.stderr).not.toContain("preload not found");
 			expect(run.exitCode).toBe(0);
@@ -464,7 +473,7 @@ await new Crust("preload-cli").action(() => {}).execute();
 				["build", "--no-typecheck"],
 				{
 					cwd: projectDir,
-					timeout: 4_000,
+					timeout: 4000,
 				},
 			);
 			expect(stderr).toBe("");

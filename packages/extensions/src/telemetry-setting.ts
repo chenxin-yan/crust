@@ -25,20 +25,24 @@ export function settingFile(appName: string): string | Error {
  * `telemetry`, set to `"on"` or `"off"`, is `"unreadable"`. Never throws.
  */
 export async function readSavedSetting(file: string | Error): Promise<SavedSetting | undefined> {
-	if (file instanceof Error) return "unreadable";
+	if (file instanceof Error) {
+		return "unreadable";
+	}
 	const fs = process.getBuiltinModule("node:fs/promises");
 	let text: string;
 	try {
 		text = await fs.readFile(file, "utf8");
 	} catch (error) {
-		if (!isErrnoException(error) || error.code !== "ENOENT") return "unreadable";
+		if (!isErrnoException(error) || error.code !== "ENOENT") {
+			return "unreadable";
+		}
 		// A link whose target is missing also reads as ENOENT, and it is an entry, not an absent file.
 		// Only lstat's own ENOENT proves there is none.
 		try {
 			await fs.lstat(file);
 			return "unreadable";
-		} catch (missing) {
-			return isErrnoException(missing) && missing.code === "ENOENT" ? undefined : "unreadable";
+		} catch (error_) {
+			return isErrnoException(error_) && error_.code === "ENOENT" ? undefined : "unreadable";
 		}
 	}
 	try {
@@ -135,7 +139,9 @@ export function describeStatus(
 				status.decidedBy === "env"
 					? `Telemetry is ${state} for this run because ${variable} is set.`
 					: `Telemetry is off because ${variable} is set.`;
-			if (status.saved === undefined) return run;
+			if (status.saved === undefined) {
+				return run;
+			}
 			return status.saved === "unreadable"
 				? `${run}\nThe saved preference could not be read. ${repair}`
 				: `${run}\nThe saved preference is ${status.saved}.`;

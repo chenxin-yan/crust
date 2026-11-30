@@ -7,7 +7,8 @@ import type { FileHandle } from "node:fs/promises";
 import { isErrnoException } from "@crustjs/utils/error";
 import type { JsonValue } from "@crustjs/utils/json";
 
-import { CrustStoreError, type IOErrorDetails } from "./errors.ts";
+import { CrustStoreError } from "./errors.ts";
+import type { IOErrorDetails } from "./errors.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // WriteJsonOptions — File/directory permission control
@@ -96,40 +97,52 @@ export async function readJson(
 	try {
 		// Non-blocking, so opening a FIFO without a writer returns at once; Windows has no such flag.
 		handle = await fs.open(filePath, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
-	} catch (err: unknown) {
+	} catch (error: unknown) {
 		// File not found is a normal case — nothing persisted yet
-		if (isErrnoException(err) && err.code === "ENOENT") {
+		if (isErrnoException(error) && error.code === "ENOENT") {
 			return undefined;
 		}
-		if (isErrnoException(err) && err.code === "EISDIR") throw notRegular();
-		throw readError(err);
+		if (isErrnoException(error) && error.code === "EISDIR") {
+			throw notRegular();
+		}
+		throw readError(error);
 	}
 
 	let raw: string;
 	try {
 		const stats = await handle.stat();
-		if (!stats.isFile()) throw notRegular();
-		if (stats.size > MAX_FILE_BYTES) throw tooLarge();
+		if (!stats.isFile()) {
+			throw notRegular();
+		}
+		if (stats.size > MAX_FILE_BYTES) {
+			throw tooLarge();
+		}
 		// Read to the end rather than trusting the size: the file may grow while it is read. One buffer,
 		// grown only when full, and never more than one byte past the limit is asked for.
 		let buffer = Buffer.allocUnsafe(stats.size + 1);
 		let length = 0;
 		for (;;) {
 			if (length === buffer.length) {
-				if (length > MAX_FILE_BYTES) break;
+				if (length > MAX_FILE_BYTES) {
+					break;
+				}
 				const grown = Buffer.allocUnsafe(Math.min(length * 2, MAX_FILE_BYTES + 1));
 				buffer.copy(grown, 0, 0, length);
 				buffer = grown;
 			}
 			const { bytesRead } = await handle.read(buffer, length, buffer.length - length, null);
-			if (bytesRead === 0) break;
+			if (bytesRead === 0) {
+				break;
+			}
 			length += bytesRead;
 		}
-		if (length > MAX_FILE_BYTES) throw tooLarge();
+		if (length > MAX_FILE_BYTES) {
+			throw tooLarge();
+		}
 		// Editors on Windows may save a byte order mark, which JSON.parse rejects.
-		raw = buffer.toString("utf-8", 0, length).replace(/^\uFEFF/u, "");
-	} catch (err: unknown) {
-		throw err instanceof CrustStoreError ? err : readError(err);
+		raw = buffer.toString("utf8", 0, length).replace(/^\uFEFF/u, "");
+	} catch (error: unknown) {
+		throw error instanceof CrustStoreError ? error : readError(error);
 	} finally {
 		await handle.close().catch(() => {});
 	}
@@ -138,16 +151,18 @@ export async function readJson(
 		// SAFETY: a format's `parse` returns what the file holds; the store's fields check it.
 		const value = parse(raw) as JsonValue | undefined;
 		// `undefined` means no file: the file is there, so a write must not take it for missing.
-		if (value === undefined) throw new Error("the format's parse returned undefined");
+		if (value === undefined) {
+			throw new Error("the format's parse returned undefined");
+		}
 		return value;
-	} catch (err: unknown) {
+	} catch (error: unknown) {
 		throw new CrustStoreError(
 			"PARSE",
 			`Malformed ${parse === JSON.parse ? "JSON in store" : "store"} file: ${filePath}`,
 			{
 				path: filePath,
 			},
-			err,
+			error,
 		);
 	}
 }
@@ -159,8 +174,12 @@ const isWindows = () => process.platform === "win32";
 
 /** Whether a failed `chown` only means an unprivileged process cannot give a file away. */
 function isChownErrorOk(err: unknown): boolean {
-	if (!isErrnoException(err)) return false;
-	if (err.code === "ENOSYS") return true;
+	if (!isErrnoException(err)) {
+		return false;
+	}
+	if (err.code === "ENOSYS") {
+		return true;
+	}
 	return process.getuid?.() !== 0 && (err.code === "EPERM" || err.code === "EINVAL");
 }
 
@@ -178,7 +197,7 @@ export async function ensureDirectory(filePath: string, mode: number | undefined
 	try {
 		// mkdir returns the first directory it created (or undefined if the directory already existed).
 		createdDir = await mkdir(dir, { recursive: true, mode: directoryMode });
-	} catch (err: unknown) {
+	} catch (error: unknown) {
 		throw new CrustStoreError(
 			"IO",
 			`Failed to create store directory: ${dir}`,
@@ -186,7 +205,7 @@ export async function ensureDirectory(filePath: string, mode: number | undefined
 				path: filePath,
 				operation: "write",
 			},
-			err,
+			error,
 		);
 	}
 
@@ -194,7 +213,7 @@ export async function ensureDirectory(filePath: string, mode: number | undefined
 	if (directoryMode !== undefined && createdDir !== undefined) {
 		try {
 			await chmod(dir, directoryMode);
-		} catch (err: unknown) {
+		} catch (error: unknown) {
 			throw new CrustStoreError(
 				"IO",
 				`Failed to set permissions on store directory: ${dir}`,
@@ -202,15 +221,19 @@ export async function ensureDirectory(filePath: string, mode: number | undefined
 					path: filePath,
 					operation: "write",
 				},
-				err,
+				error,
 			);
 		}
 	}
 	// A new directory's entry lives in its parent: flush the parent of each directory created.
-	if (createdDir === undefined) return;
+	if (createdDir === undefined) {
+		return;
+	}
 	for (let created = dir; ; created = dirname(created)) {
 		await syncDirectory(created, "write");
-		if (created === createdDir || dirname(created) === created) break;
+		if (created === createdDir || dirname(created) === created) {
+			break;
+		}
 	}
 }
 
@@ -227,13 +250,15 @@ export async function refuseSymlink(
 	let stats;
 	try {
 		stats = await process.getBuiltinModule("node:fs/promises").lstat(filePath);
-	} catch (err: unknown) {
-		if (isErrnoException(err) && err.code === "ENOENT") return;
+	} catch (error: unknown) {
+		if (isErrnoException(error) && error.code === "ENOENT") {
+			return;
+		}
 		throw new CrustStoreError(
 			"IO",
 			`Failed to inspect store file: ${filePath}`,
 			{ path: filePath, operation },
-			err,
+			error,
 		);
 	}
 	if (stats.isSymbolicLink()) {
@@ -298,22 +323,26 @@ export async function writeJson(
 	try {
 		const handle = await open(tempPath, "wx", fileMode);
 		try {
-			await handle.writeFile(json, "utf-8");
+			await handle.writeFile(json, "utf8");
 			await handle.sync();
 		} finally {
 			await handle.close();
 		}
 		// Before the chmod: chown clears setuid/setgid bits.
 		if (existing !== undefined) {
-			await chown(tempPath, existing.uid, existing.gid).catch((err: unknown) => {
-				if (!isChownErrorOk(err)) throw err;
+			await chown(tempPath, existing.uid, existing.gid).catch((error: unknown) => {
+				if (!isChownErrorOk(error)) {
+					throw error;
+				}
 			});
 		}
 		// Enforce the mode exactly regardless of `umask`. Done on the temp inode
 		// before rename, which preserves the mode — so the final file is never
 		// momentarily world-readable.
-		if (fileMode !== undefined) await chmod(tempPath, fileMode);
-	} catch (err: unknown) {
+		if (fileMode !== undefined) {
+			await chmod(tempPath, fileMode);
+		}
+	} catch (error: unknown) {
 		await rm(tempPath, { force: true }).catch(() => {});
 
 		throw new CrustStoreError(
@@ -323,13 +352,13 @@ export async function writeJson(
 				path: filePath,
 				operation: "write",
 			},
-			err,
+			error,
 		);
 	}
 
 	try {
 		await commit(tempPath, filePath);
-	} catch (err: unknown) {
+	} catch (error: unknown) {
 		await rm(tempPath, { force: true }).catch(() => {});
 
 		throw new CrustStoreError(
@@ -339,7 +368,7 @@ export async function writeJson(
 				path: filePath,
 				operation: "write",
 			},
-			err,
+			error,
 		);
 	}
 
@@ -352,7 +381,9 @@ export async function writeJson(
  * A missing directory has nothing to flush.
  */
 async function syncDirectory(filePath: string, operation: "write" | "delete"): Promise<void> {
-	if (isWindows()) return;
+	if (isWindows()) {
+		return;
+	}
 	const dir = process.getBuiltinModule("node:path").dirname(filePath);
 	try {
 		const handle = await process.getBuiltinModule("node:fs/promises").open(dir, "r");
@@ -361,19 +392,21 @@ async function syncDirectory(filePath: string, operation: "write" | "delete"): P
 		} finally {
 			await handle.close();
 		}
-	} catch (err: unknown) {
-		if (isErrnoException(err) && err.code === "ENOENT") return;
+	} catch (error: unknown) {
+		if (isErrnoException(error) && error.code === "ENOENT") {
+			return;
+		}
 		throw new CrustStoreError(
 			"IO",
 			`Failed to flush store directory: ${dir}`,
 			{ path: filePath, operation },
-			err,
+			error,
 		);
 	}
 }
 
 /** How long a rename blocked by another program's open handle is retried on Windows. */
-const RENAME_RETRY_MS = 2_000;
+const RENAME_RETRY_MS = 2000;
 export const MAX_RETRY_DELAY_MS = 100;
 export const BUSY_CODES: ReadonlySet<string> = new Set(["EPERM", "EACCES", "EBUSY"]);
 
@@ -398,9 +431,11 @@ async function commit(tempPath: string, filePath: string): Promise<void> {
 	for (let delay = 1; ; delay = Math.min(delay * 2, MAX_RETRY_DELAY_MS)) {
 		try {
 			return await rename(tempPath, filePath);
-		} catch (err: unknown) {
-			const busy = isWindows() && isErrnoException(err) && BUSY_CODES.has(err.code ?? "");
-			if (!busy || Date.now() - start >= RENAME_RETRY_MS) throw err;
+		} catch (error: unknown) {
+			const busy = isWindows() && isErrnoException(error) && BUSY_CODES.has(error.code ?? "");
+			if (!busy || Date.now() - start >= RENAME_RETRY_MS) {
+				throw error;
+			}
 		}
 		await process.getBuiltinModule("node:timers/promises").setTimeout(delay);
 	}
@@ -423,7 +458,7 @@ async function commit(tempPath: string, filePath: string): Promise<void> {
 export async function deleteJson(filePath: string): Promise<void> {
 	try {
 		await process.getBuiltinModule("node:fs/promises").rm(filePath, { force: true });
-	} catch (err: unknown) {
+	} catch (error: unknown) {
 		throw new CrustStoreError(
 			"IO",
 			`Failed to delete store file: ${filePath}`,
@@ -431,7 +466,7 @@ export async function deleteJson(filePath: string): Promise<void> {
 				path: filePath,
 				operation: "delete",
 			},
-			err,
+			error,
 		);
 	}
 	await syncDirectory(filePath, "delete");
@@ -458,9 +493,9 @@ function isProcessAlive(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
 		return true;
-	} catch (err: unknown) {
+	} catch (error: unknown) {
 		// EPERM: the process exists but belongs to another user.
-		return isErrnoException(err) && err.code === "EPERM";
+		return isErrnoException(error) && error.code === "EPERM";
 	}
 }
 
@@ -469,10 +504,13 @@ async function readLockPid(lockPath: string): Promise<number | undefined> {
 	try {
 		const fs = process.getBuiltinModule("node:fs/promises");
 		// A lock is a file of its own: a link or a device at the path, as a cloned folder can hold, is not read.
-		if (!(await fs.lstat(lockPath)).isFile()) return undefined;
-		const owner: { pid?: unknown; host?: unknown } | null = JSON.parse(
-			await fs.readFile(lockPath, "utf-8"),
-		);
+		if (!(await fs.lstat(lockPath)).isFile()) {
+			return undefined;
+		}
+		const owner = JSON.parse(await fs.readFile(lockPath, "utf8")) as {
+			pid?: unknown;
+			host?: unknown;
+		} | null;
 		// A pid only identifies a process on the host that wrote it.
 		return owner?.host === process.getBuiltinModule("node:os").hostname() &&
 			typeof owner.pid === "number"
@@ -544,8 +582,8 @@ export async function withFileLock<T>(
 	try {
 		const host = process.getBuiltinModule("node:os").hostname();
 		owner = JSON.stringify({ pid: process.pid, host });
-	} catch (err: unknown) {
-		throw lockError(err);
+	} catch (error: unknown) {
+		throw lockError(error);
 	}
 	// On Windows a create or delete that races another process's delete of the same file
 	// fails with an access error. That is contention, until it outlasts a stale lock.
@@ -554,7 +592,9 @@ export async function withFileLock<T>(
 	let refusedSince: number | undefined;
 	const isContention = (err: unknown): boolean => {
 		const code = isWindows() && isErrnoException(err) ? (err.code ?? "") : "";
-		if (code !== "EFAULT" && !BUSY_CODES.has(code)) return false;
+		if (code !== "EFAULT" && !BUSY_CODES.has(code)) {
+			return false;
+		}
 		refusedSince ??= Date.now();
 		return Date.now() - refusedSince < STALE_LOCK_MS;
 	};
@@ -570,33 +610,41 @@ export async function withFileLock<T>(
 					named = false;
 				});
 				await handle.close();
-			} catch (err: unknown) {
+			} catch (error: unknown) {
 				// The lock is ours but unusable: release it, so it never stalls the next mutation.
 				await handle.close().catch(() => {});
 				await rm(lockPath, { force: true }).catch(() => {});
-				throw err;
+				throw error;
 			}
 			break;
-		} catch (err: unknown) {
-			if (isErrnoException(err) && err.code === "ENOENT") {
+		} catch (error: unknown) {
+			if (isErrnoException(error) && error.code === "ENOENT") {
 				// No directory means no store file: nothing to delete, nothing to guard.
-				if (options.operation === "delete") return await fn();
+				if (options.operation === "delete") {
+					return await fn();
+				}
 				await ensureDirectory(filePath, options.directoryMode);
 				continue;
 			}
-			const held = isErrnoException(err) && err.code === "EEXIST";
-			if (!held && !isContention(err)) throw lockError(err);
+			const held = isErrnoException(error) && error.code === "EEXIST";
+			if (!held && !isContention(error)) {
+				throw lockError(error);
+			}
 		}
 		const removed =
 			(await isStaleLock(lockPath)) &&
 			(await rm(lockPath, { force: true }).then(
 				() => true,
-				(err: unknown) => {
-					if (!isContention(err)) throw lockError(err);
+				(error: unknown) => {
+					if (!isContention(error)) {
+						throw lockError(error);
+					}
 					return false;
 				},
 			));
-		if (!removed) await abortableSleep(delay * (1 + Math.random()), options.signal);
+		if (!removed) {
+			await abortableSleep(delay * (1 + Math.random()), options.signal);
+		}
 	}
 	try {
 		return await fn();
@@ -605,12 +653,16 @@ export async function withFileLock<T>(
 		// delete is tried again, since a lock left behind stalls this process's next mutation
 		// for 10 seconds; each try checks the owner first.
 		for (let attempt = 0; attempt < 3; attempt++) {
-			if (named && (await readLockPid(lockPath)) !== process.pid) break;
+			if (named && (await readLockPid(lockPath)) !== process.pid) {
+				break;
+			}
 			const done = await rm(lockPath, { force: true }).then(
 				() => true,
 				() => !named,
 			);
-			if (done) break;
+			if (done) {
+				break;
+			}
 			await process.getBuiltinModule("node:timers/promises").setTimeout(10);
 		}
 	}

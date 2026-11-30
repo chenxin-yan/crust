@@ -21,7 +21,7 @@ function _typecheckBindsTheSelectedCommandShapeIntoAPathFreeTypedInvoker() {
 			CommandHandle<CommandShapeAt<(typeof app)["_types"]["shape"], readonly ["remote", "add"]>>
 		>
 	>;
-	type _path = Expect<Equal<typeof remoteAdd.path, readonly string[]>>;
+	type _path = Expect<Equal<typeof remoteAdd.path, ReadonlyArray<string>>>;
 
 	const result = remoteAdd.run({ args: { name: "origin" }, flags: { fetch: true } });
 	type _result = Expect<Equal<typeof result, Promise<RunOutcome<{ remote: string }>>>>;
@@ -56,7 +56,7 @@ function _typecheckPartialPathsResolveToTheirValidContinuations() {
 	);
 	const app = new Crust("git").add(defineCommand("status", (c) => c)).add(remote);
 
-	type PathAt<Path extends readonly string[]> = Parameters<typeof app.at<Path>>[0];
+	type PathAt<Path extends ReadonlyArray<string>> = Parameters<typeof app.at<Path>>[0];
 	type All = readonly [] | readonly ["status"] | readonly ["remote"] | readonly ["remote", "add"];
 	type _root = Expect<Equal<PathAt<readonly [""]>, All>>;
 	type _nested = Expect<
@@ -66,7 +66,7 @@ function _typecheckPartialPathsResolveToTheirValidContinuations() {
 	type _leaf = Expect<Equal<PathAt<readonly ["status", ""]>, readonly ["status"]>>;
 	type _valid = Expect<Equal<PathAt<readonly ["remote", "add"]>, readonly ["remote", "add"]>>;
 	// Signature help before any argument is typed falls back to the constraint.
-	type _uninferred = Expect<Equal<PathAt<readonly string[]>, All>>;
+	type _uninferred = Expect<Equal<PathAt<ReadonlyArray<string>>, All>>;
 	type _run = Expect<
 		Equal<Parameters<typeof app.run<readonly ["status", ""]>>[0], readonly ["status"]>
 	>;

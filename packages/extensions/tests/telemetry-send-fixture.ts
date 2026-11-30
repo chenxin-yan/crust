@@ -21,7 +21,9 @@ const app = new Crust("acme")
 		}),
 	)
 	.action(async ({ signal }) => {
-		if (!process.env.FIXTURE_WAIT) return;
+		if (!process.env.FIXTURE_WAIT) {
+			return;
+		}
 		// Runs until Ctrl-C.
 		await new Promise<void>((_resolve, reject) => {
 			// Keeps the event loop alive: Node exits early when only a signal listener is left.

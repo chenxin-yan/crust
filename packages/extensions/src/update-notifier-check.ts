@@ -3,7 +3,8 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import { bold, cyan, dim, green, padEnd, stringWidth, yellow } from "@crustjs/style";
-import { isJsonObject, type JsonValue } from "@crustjs/utils/json";
+import { isJsonObject } from "@crustjs/utils/json";
+import type { JsonValue } from "@crustjs/utils/json";
 import { packageManagerFromUserAgent } from "@crustjs/utils/package-manager";
 
 import type {
@@ -34,7 +35,9 @@ function compareSemver(left: string, right: string): -1 | 0 | 1 {
 		const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(
 			version,
 		);
-		if (!match) throw new TypeError(`Invalid semantic version: ${version}`);
+		if (!match) {
+			throw new TypeError(`Invalid semantic version: ${version}`);
+		}
 		return {
 			core: match.slice(1, 4).map(Number),
 			prerelease: match[4]?.split(".") ?? [],
@@ -43,7 +46,9 @@ function compareSemver(left: string, right: string): -1 | 0 | 1 {
 	const a = parse(left);
 	const b = parse(right);
 	for (let index = 0; index < 3; index++) {
-		if (a.core[index] !== b.core[index]) return a.core[index]! < b.core[index]! ? -1 : 1;
+		if (a.core[index] !== b.core[index]) {
+			return a.core[index]! < b.core[index]! ? -1 : 1;
+		}
 	}
 	if (a.prerelease.length === 0 || b.prerelease.length === 0) {
 		return a.prerelease.length === b.prerelease.length ? 0 : a.prerelease.length === 0 ? 1 : -1;
@@ -51,12 +56,20 @@ function compareSemver(left: string, right: string): -1 | 0 | 1 {
 	for (let index = 0; index < Math.max(a.prerelease.length, b.prerelease.length); index++) {
 		const x = a.prerelease[index];
 		const y = b.prerelease[index];
-		if (x === undefined || y === undefined) return x === undefined ? -1 : 1;
-		if (x === y) continue;
+		if (x === undefined || y === undefined) {
+			return x === undefined ? -1 : 1;
+		}
+		if (x === y) {
+			continue;
+		}
 		const xNumeric = /^\d+$/.test(x);
 		const yNumeric = /^\d+$/.test(y);
-		if (xNumeric && yNumeric) return Number(x) < Number(y) ? -1 : 1;
-		if (xNumeric !== yNumeric) return xNumeric ? -1 : 1;
+		if (xNumeric && yNumeric) {
+			return Number(x) < Number(y) ? -1 : 1;
+		}
+		if (xNumeric !== yNumeric) {
+			return xNumeric ? -1 : 1;
+		}
 		return x < y ? -1 : 1;
 	}
 	return 0;
@@ -104,9 +117,11 @@ export async function fetchLatestVersion(
 			headers: { Accept: "application/vnd.npm.install-v1+json" },
 		});
 
-		if (!response.ok) return null;
+		if (!response.ok) {
+			return null;
+		}
 
-		const data: JsonValue = JSON.parse(await response.text());
+		const data = JSON.parse(await response.text()) as JsonValue;
 		const tags = isJsonObject(data) ? data["dist-tags"] : undefined;
 		const latest = tags !== undefined && isJsonObject(tags) ? tags.latest : undefined;
 		return typeof latest === "string" && latest.length > 0 ? latest : null;
@@ -137,9 +152,9 @@ export async function lookUpLatestVersion(
 	const bound = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
 	try {
 		bound.throwIfAborted();
-		const aborted = new Promise<never>((_resolve, reject) =>
-			bound.addEventListener("abort", () => reject(bound.reason), { once: true }),
-		);
+		const aborted = new Promise<never>((_resolve, reject) => {
+			bound.addEventListener("abort", () => reject(bound.reason), { once: true });
+		});
 		// A sync throw must land inside the race, or `aborted` rejects later unhandled.
 		const latest = await Promise.race([Promise.resolve().then(() => lookup(bound)), aborted]);
 		return typeof latest === "string" && latest.length > 0 ? latest : null;
@@ -157,7 +172,9 @@ export async function lookUpLatestVersion(
 function normalizeNotifierState(
 	input: UpdateNotifierState | null | undefined,
 ): UpdateNotifierState {
-	if (!input) return { lastCheckedAt: 0 };
+	if (!input) {
+		return { lastCheckedAt: 0 };
+	}
 
 	const lastCheckedAt = Number.isFinite(input.lastCheckedAt) ? input.lastCheckedAt : 0;
 	const latestVersion = input.latestVersion?.length ? input.latestVersion : undefined;
@@ -199,7 +216,9 @@ export async function createStoreCacheAdapter(
 		// State cached from a different registry is stale, not reusable
 		read: async () => {
 			const state = await store.read();
-			if (state.registryUrl !== registryUrl) return null;
+			if (state.registryUrl !== registryUrl) {
+				return null;
+			}
 			return {
 				lastCheckedAt: state.lastCheckedAt,
 				latestVersion: state.latestVersion,
@@ -220,13 +239,19 @@ export async function createStoreCacheAdapter(
 
 function detectPackageManager(): UpdateNotifierPackageManager {
 	const detectedFromUserAgent = packageManagerFromUserAgent(process.env.npm_config_user_agent);
-	if (detectedFromUserAgent) return detectedFromUserAgent;
+	if (detectedFromUserAgent) {
+		return detectedFromUserAgent;
+	}
 
 	const detectedFromExecPath = detectPackageManagerFromExecPath(process.env.npm_execpath);
-	if (detectedFromExecPath) return detectedFromExecPath;
+	if (detectedFromExecPath) {
+		return detectedFromExecPath;
+	}
 
 	const detectedFromRuntime = detectPackageManagerFromExecPath(process.execPath);
-	if (detectedFromRuntime) return detectedFromRuntime;
+	if (detectedFromRuntime) {
+		return detectedFromRuntime;
+	}
 
 	return "npm";
 }
@@ -234,13 +259,23 @@ function detectPackageManager(): UpdateNotifierPackageManager {
 function detectPackageManagerFromExecPath(
 	execPath: string | undefined,
 ): UpdateNotifierPackageManager | null {
-	if (!execPath) return null;
+	if (!execPath) {
+		return null;
+	}
 
 	const executable = process.getBuiltinModule("node:path").basename(execPath).toLowerCase();
-	if (executable === "bun" || executable.startsWith("bun-")) return "bun";
-	if (executable === "pnpm" || executable.startsWith("pnpm-")) return "pnpm";
-	if (executable === "yarn" || executable.startsWith("yarn-")) return "yarn";
-	if (executable === "npm" || executable.startsWith("npm-")) return "npm";
+	if (executable === "bun" || executable.startsWith("bun-")) {
+		return "bun";
+	}
+	if (executable === "pnpm" || executable.startsWith("pnpm-")) {
+		return "pnpm";
+	}
+	if (executable === "yarn" || executable.startsWith("yarn-")) {
+		return "yarn";
+	}
+	if (executable === "npm" || executable.startsWith("npm-")) {
+		return "npm";
+	}
 	return null;
 }
 
@@ -264,7 +299,9 @@ function resolveUpdateCommand(
 	packageName: string,
 	updateCommand: UpdateNotifierOptions["updateCommand"],
 ): string | undefined {
-	if (updateCommand === undefined || typeof updateCommand === "string") return updateCommand;
+	if (updateCommand === undefined || typeof updateCommand === "string") {
+		return updateCommand;
+	}
 
 	const packageManager = detectPackageManager();
 	if (typeof updateCommand === "function") {

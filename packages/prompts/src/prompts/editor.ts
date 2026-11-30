@@ -52,9 +52,13 @@ export interface EditorOptions {
 export async function editor(options: EditorOptions = {}, io?: TerminalIO): Promise<string> {
 	const { signal } = resolvePromptIO(io);
 	signal?.throwIfAborted();
-	if (!canPrompt(io)) throw new NonInteractiveError();
+	if (!canPrompt(io)) {
+		throw new NonInteractiveError();
+	}
 	const command = process.env.VISUAL || process.env.EDITOR;
-	if (!command) throw new Error("editor() needs $VISUAL or $EDITOR to name an editor.");
+	if (!command) {
+		throw new Error("editor() needs $VISUAL or $EDITOR to name an editor.");
+	}
 	const filename = options.filename ?? "edit.txt";
 	if (basename(filename) !== filename || filename === "." || filename === "..") {
 		throw new Error(`editor() filename must be a file name, not a path: ${filename}`);
@@ -74,7 +78,9 @@ export async function editor(options: EditorOptions = {}, io?: TerminalIO): Prom
 			[],
 			{ shell: true, stdio: "stderr", env: { ...process.env, CRUST_EDITOR_FILE: file }, signal },
 		);
-		if (exitCode !== 0) throw new Error(`The editor (${command}) exited with status ${exitCode}.`);
+		if (exitCode !== 0) {
+			throw new Error(`The editor (${command}) exited with status ${exitCode}.`);
+		}
 		const text = await readFile(file, "utf8");
 		signal?.throwIfAborted();
 		return text;

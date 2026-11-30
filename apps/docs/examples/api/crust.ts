@@ -6,7 +6,9 @@ const logging = defineContext("logging")
 	.flags({ verbose })
 	.setup(({ flags, stderr }) => ({
 		debug(message: string) {
-			if (flags.verbose) stderr(message);
+			if (flags.verbose) {
+				stderr(message);
+			}
 		},
 	}));
 const auth = defineContext("auth").setup(() => ({ user: "Ada" }));
@@ -35,8 +37,12 @@ const app = new Crust("my-cli", { description: "Deploy tool", version: "1.2.3" }
 
 //#region run
 const outcome = await app.run(["deploy"], { args: { target: "prod" }, flags: { verbose: true } });
-if (outcome.status === "failed") throw outcome.error;
-if (outcome.status === "completed") console.log(outcome.stdout); // => Ada deployed prod
+if (outcome.status === "failed") {
+	throw outcome.error;
+}
+if (outcome.status === "completed") {
+	console.log(outcome.stdout);
+} // => Ada deployed prod
 //#endregion
 
 //#region at

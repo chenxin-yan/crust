@@ -29,9 +29,11 @@ function writeTemplates(dir: string, text: string): void {
 	writeFileSync(join(dir, "templates", "hello.txt"), text);
 }
 
-function run(command: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv) {
+function run(command: string, args: Array<string>, cwd: string, env?: NodeJS.ProcessEnv) {
 	const result = spawnSync(command, args, { cwd, env, encoding: "utf8", timeout: 60_000 });
-	if (result.error) throw result.error;
+	if (result.error) {
+		throw result.error;
+	}
 	return result;
 }
 

@@ -106,7 +106,7 @@ describe("writeSkills", () => {
 		const outDir = join(tempRoot, "skills");
 		const app = new Crust("gyst", { description: "Generated command reference" }).action(() => {});
 
-		await writeSkills({ app: app, outDir, version: "1.0.0", extras: [bundleDir] });
+		await writeSkills({ app, outDir, version: "1.0.0", extras: [bundleDir] });
 
 		const skill = await readFile(join(outDir, "gyst", "SKILL.md"), "utf8");
 		expect(skill).toContain("description: Authored co-review workflow");
@@ -119,7 +119,7 @@ describe("writeSkills", () => {
 		// No root description: generating this skill would fail, but it is replaced.
 		const app = new Crust("gyst").action(() => {});
 
-		await writeSkills({ app: app, outDir, extras: [bundleDir] });
+		await writeSkills({ app, outDir, extras: [bundleDir] });
 
 		const skill = await readFile(join(outDir, "gyst", "SKILL.md"), "utf8");
 		expect(skill).toContain("description: Authored co-review workflow");
@@ -180,10 +180,10 @@ describe("writeSkills", () => {
 		const outDir = join(tempRoot, "skills");
 		const app = new Crust("demo").action(() => {});
 
-		await expect(writeSkills({ app: app, outDir, version: "1.0.0" })).rejects.toThrow(
+		await expect(writeSkills({ app, outDir, version: "1.0.0" })).rejects.toThrow(
 			"requires a description",
 		);
-		await expect(readdir(outDir)).rejects.toThrow();
+		await expect(readdir(outDir)).rejects.toThrow("ENOENT");
 	});
 
 	it("requires the package skills directory layout", async () => {
@@ -192,12 +192,12 @@ describe("writeSkills", () => {
 		await expect(writeSkills({ app: createApp(), outDir, version: "1.0.0" })).rejects.toThrow(
 			'must be named "skills"',
 		);
-		await expect(readdir(outDir)).rejects.toThrow();
+		await expect(readdir(outDir)).rejects.toThrow("ENOENT");
 	});
 
 	it.each([
 		["../../../escaped", '"../../../escaped"'],
-		["..\\..\\escaped", '"..\\..\\escaped"'],
+		[String.raw`..\..\escaped`, String.raw`"..\..\escaped"`],
 		["..", '".."'],
 		["con", '"con"'],
 		["NUL.txt", '"NUL.txt"'],
@@ -243,7 +243,7 @@ describe("writeSkills", () => {
 		await expect(writeSkills({ app, outDir, version: "1.0.0" })).rejects.toThrow(
 			'Cannot generate skills: commands "demo x" and "demo x.md" both render to "commands/x.md".',
 		);
-		await expect(readdir(outDir)).rejects.toThrow();
+		await expect(readdir(outDir)).rejects.toThrow("ENOENT");
 	});
 
 	it.each([
@@ -321,7 +321,7 @@ describe("writeSkills", () => {
 
 		const result = writeSkills({ app: createApp(), outDir, version: "1.0.0", name: "Bad_Name" });
 		await expect(result).rejects.toThrow('Invalid skill name "Bad_Name"');
-		await expect(readdir(outDir)).rejects.toThrow();
+		await expect(readdir(outDir)).rejects.toThrow("ENOENT");
 	});
 });
 

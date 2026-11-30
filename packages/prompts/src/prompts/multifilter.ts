@@ -42,11 +42,11 @@ export interface MultifilterOptions<T> {
 	/** The prompt message displayed to the user */
 	readonly message?: string | undefined;
 	/** List of choices — strings or `{ label, value, hint? }` objects */
-	readonly choices: readonly Choice<T>[];
+	readonly choices: ReadonlyArray<Choice<T>>;
 	/** Default selected values — pre-selects matching choices */
-	readonly default?: readonly T[] | undefined;
+	readonly default?: ReadonlyArray<T> | undefined;
 	/** Initial value — if provided, the prompt is skipped and this value is returned immediately */
-	readonly initial?: readonly T[] | undefined;
+	readonly initial?: ReadonlyArray<T> | undefined;
 	/**
 	 * Whether at least one item must be selected.
 	 *
@@ -85,9 +85,9 @@ interface MultifilterState<T> {
 	/** Cursor position within the query text */
 	readonly cursorPos: number;
 	/** All normalized choices (unfiltered) */
-	readonly choices: readonly NormalizedChoice<T>[];
+	readonly choices: ReadonlyArray<NormalizedChoice<T>>;
 	/** Filtered results matching the current query */
-	readonly results: readonly FuzzyFilterResult<T>[];
+	readonly results: ReadonlyArray<FuzzyFilterResult<T>>;
 	/** Cursor position in the filtered results list */
 	readonly listCursor: number;
 	/** Scroll offset for the filtered results viewport */
@@ -107,7 +107,10 @@ function createHandleKey<T>(
 	required?: boolean,
 	min?: number,
 	max?: number,
-): (key: KeypressEvent, state: MultifilterState<T>) => MultifilterState<T> | SubmitResult<T[]> {
+): (
+	key: KeypressEvent,
+	state: MultifilterState<T>,
+) => MultifilterState<T> | SubmitResult<Array<T>> {
 	return (key, state) => {
 		if (key.name === "return") {
 			const error = validateSelection(state.selected.size, required, min, max);
@@ -123,10 +126,14 @@ function createHandleKey<T>(
 
 		if (key.name === "space") {
 			const result = state.results[state.listCursor];
-			if (!result) return state;
+			if (!result) {
+				return state;
+			}
 
 			const selectedIndex = state.choices.indexOf(result.item);
-			if (selectedIndex === -1) return state;
+			if (selectedIndex === -1) {
+				return state;
+			}
 
 			const selected = new Set(state.selected);
 			if (selected.has(selectedIndex)) {
@@ -159,7 +166,7 @@ function renderMultifilter<T>(
 
 	const queryLine = renderTextWithCursor(state.query, state.cursorPos, theme, placeholder);
 
-	const lines: string[] = [formatPromptLine(prefix, msg, queryLine), theme.hint(HINT_LINE)];
+	const lines: Array<string> = [formatPromptLine(prefix, msg, queryLine), theme.hint(HINT_LINE)];
 
 	const totalResults = state.results.length;
 	if (totalResults === 0 && state.query.length > 0) {
@@ -231,29 +238,31 @@ function renderSubmitted<T>(
  * automatically if provided.
  */
 // Narrowing overloads — see `select` for the pattern rationale.
-export function multifilter<const C extends readonly string[]>(
+export function multifilter<const C extends ReadonlyArray<string>>(
 	options: MultifilterOptions<string> & { readonly choices: C & NotChoiceTuple<C> },
 	io?: TerminalIO,
-): Promise<string[]>;
-export function multifilter<T, const C extends readonly Choice<T>[] = readonly Choice<T>[]>(
+): Promise<Array<string>>;
+export function multifilter<T, const C extends ReadonlyArray<Choice<T>> = ReadonlyArray<Choice<T>>>(
 	options: MultifilterOptions<T> & { readonly choices: C & NotChoiceTuple<C> },
 	io?: TerminalIO,
-): Promise<T[]>;
-export function multifilter<const C extends readonly Choice<unknown>[]>(
+): Promise<Array<T>>;
+export function multifilter<const C extends ReadonlyArray<Choice<unknown>>>(
 	options: MultifilterOptions<ChoiceValue<C>> & { readonly choices: C },
 	io?: TerminalIO,
-): Promise<ChoiceValue<C>[]>;
+): Promise<Array<ChoiceValue<C>>>;
 export async function multifilter<T>(
 	options: MultifilterOptions<T>,
 	io?: TerminalIO,
-): Promise<T[]> {
-	const setup = await setupListPrompt<T, readonly T[]>(
+): Promise<Array<T>> {
+	const setup = await setupListPrompt<T, ReadonlyArray<T>>(
 		options,
 		options.default ?? [],
 		io,
 		(answer) => validateSelection(answer.length, options.required, options.min, options.max),
 	);
-	if (setup.shortCircuited) return [...setup.value];
+	if (setup.shortCircuited) {
+		return [...setup.value];
+	}
 
 	const { choices, cursor, maxVisible, promptIO, scrollOffset, selected } = setup;
 	const results = fuzzyFilter("", choices);
@@ -269,7 +278,7 @@ export async function multifilter<T>(
 		error: null,
 	};
 
-	return runPrompt<MultifilterState<T>, T[]>(
+	return runPrompt<MultifilterState<T>, Array<T>>(
 		{
 			initialState,
 			theme: options.theme,

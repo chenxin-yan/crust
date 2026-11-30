@@ -23,7 +23,7 @@ export interface TableOptions {
 	 * remaining columns default to `"left"`. If omitted, all columns are
 	 * left-aligned.
 	 */
-	align?: readonly ColumnAlignment[] | undefined;
+	align?: ReadonlyArray<ColumnAlignment> | undefined;
 	/**
 	 * Draw `|` borders and a separator row under the headers. With `false`, columns are separated
 	 * by two spaces and lines end without padding, like `docker ps`.
@@ -41,16 +41,18 @@ export interface TableOptions {
  * Compute the maximum visible width for each column across headers and rows.
  */
 function computeColumnWidths(
-	headers: readonly string[],
-	rows: readonly (readonly string[])[],
-): number[] {
+	headers: ReadonlyArray<string>,
+	rows: ReadonlyArray<ReadonlyArray<string>>,
+): Array<number> {
 	const columnCount = headers.length;
 	const widths = Array<number>(columnCount).fill(0);
 
 	for (const row of [headers, ...rows]) {
 		for (let col = 0; col < columnCount; col++) {
 			const cell = row[col];
-			if (cell !== undefined) widths[col] = Math.max(widths[col]!, stringWidth(cell));
+			if (cell !== undefined) {
+				widths[col] = Math.max(widths[col]!, stringWidth(cell));
+			}
 		}
 	}
 
@@ -75,9 +77,9 @@ function alignCell(value: string, width: number, alignment: ColumnAlignment): st
  * Format a single row of cells into a bordered row string.
  */
 function formatRow(
-	cells: readonly string[],
-	columnWidths: readonly number[],
-	alignments: readonly ColumnAlignment[],
+	cells: ReadonlyArray<string>,
+	columnWidths: ReadonlyArray<number>,
+	alignments: ReadonlyArray<ColumnAlignment>,
 ): string {
 	const formattedCells = columnWidths.map((width, col) => {
 		const cell = cells[col] ?? "";
@@ -89,7 +91,7 @@ function formatRow(
 }
 
 /** Separator row of `-` matching the column widths. */
-function formatSeparator(columnWidths: readonly number[]): string {
+function formatSeparator(columnWidths: ReadonlyArray<number>): string {
 	const segments = columnWidths.map((width) => "-".repeat(width + 2));
 	return `|${segments.join("|")}|`;
 }
@@ -131,8 +133,8 @@ function formatSeparator(columnWidths: readonly number[]): string {
  * ```
  */
 export function table(
-	headers: readonly string[],
-	rows: readonly (readonly string[])[],
+	headers: ReadonlyArray<string>,
+	rows: ReadonlyArray<ReadonlyArray<string>>,
 	options?: TableOptions,
 ): string {
 	const alignments = options?.align ?? [];
@@ -149,13 +151,15 @@ export function table(
 			.join("\n");
 	}
 
-	const lines: string[] = [];
+	const lines: Array<string> = [];
 
 	// Header row
-	lines.push(formatRow(headers, columnWidths, alignments));
+	lines.push(
+		formatRow(headers, columnWidths, alignments),
 
-	// Separator row
-	lines.push(formatSeparator(columnWidths));
+		// Separator row
+		formatSeparator(columnWidths),
+	);
 
 	// Data rows
 	for (const row of rows) {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { type Equal, type Expect, unwrap } from "../../tests/helpers.ts";
+import { unwrap } from "../../tests/helpers.ts";
+import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust } from "../command/crust.ts";
 import { defineArg, defineFlag } from "./flags.ts";
 
@@ -123,7 +124,9 @@ it("preserves default payload identity", async () => {
 		})
 		.action(({ flags }) => flags);
 	const outcome = await defaults.run([]);
-	if (outcome.status !== "completed") throw new Error("Expected completed invocation");
+	if (outcome.status !== "completed") {
+		throw new Error("Expected completed invocation");
+	}
 	expect(outcome.result.json).toBe(payload);
 	expect(outcome.result.url[0]).toBe(endpoint);
 	expect(Object.isFrozen(payload)).toBe(false);

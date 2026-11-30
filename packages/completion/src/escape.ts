@@ -70,7 +70,7 @@ export function assertSafeIdentifier(name: string, kind: string): string {
 
 /** Map a validated CLI identifier to a shell function identifier. */
 export function toShellIdent(name: string): string {
-	return name.replace(/[^A-Za-z0-9_]/g, "_");
+	return name.replaceAll(/[^A-Za-z0-9_]/g, "_");
 }
 
 /**
@@ -110,7 +110,7 @@ export function sanitizeFreeText(value: string): string {
 	// to a single space so callers can safely embed values in shell
 	// comment lines and shell-quoted strings.
 	// oxlint-disable-next-line no-control-regex -- deliberately match controls
-	return value.replace(/[\x00-\x08\x0A-\x1F\x7F]/g, " ");
+	return value.replaceAll(/[\u0000-\u0008\u000A-\u001F\u007F]/g, " ");
 }
 
 // ── Bash ──────────────────────────────────────────────────────────────────
@@ -128,7 +128,7 @@ export function sanitizeFreeText(value: string): string {
  * (description, version, choice value).
  */
 export function bashSingleQuote(value: string): string {
-	return `'${value.replace(/'/g, "'\\''")}'`;
+	return `'${value.replaceAll("'", String.raw`'\''`)}'`;
 }
 
 /**
@@ -138,7 +138,7 @@ export function bashSingleQuote(value: string): string {
  * or `-'` literal.
  */
 export function bashCompgenWord(value: string): string {
-	return value.replace(/[^A-Za-z0-9_.-]/gu, "\\$&");
+	return value.replaceAll(/[^A-Za-z0-9_.-]/gu, String.raw`\$&`);
 }
 
 /**
@@ -154,7 +154,7 @@ export function bashCompgenWord(value: string): string {
  * `"<path>|<word>"` from multiple escaped pieces.
  */
 export function bashDoubleQuoteInner(value: string): string {
-	return value.replace(/[\\$`"]/g, "\\$&");
+	return value.replaceAll(/[\\$`"]/g, String.raw`\$&`);
 }
 
 // ── Zsh ───────────────────────────────────────────────────────────────────
@@ -170,11 +170,11 @@ export function bashDoubleQuoteInner(value: string): string {
  */
 export function zshArgsDescription(value: string): string {
 	return value
-		.replace(/\\/g, "\\\\")
-		.replace(/\[/g, "\\[")
-		.replace(/]/g, "\\]")
-		.replace(/:/g, "\\:")
-		.replace(/[\r\n]+/g, " ");
+		.replaceAll("\\", String.raw`\\`)
+		.replaceAll("[", String.raw`\[`)
+		.replaceAll("]", String.raw`\]`)
+		.replaceAll(":", String.raw`\:`)
+		.replaceAll(/[\r\n]+/g, " ");
 }
 
 /**
@@ -186,7 +186,7 @@ export function zshArgsDescription(value: string): string {
  * `-\+` or `-\=`.
  */
 export function zshOptionName(spelling: string): string {
-	return spelling.replace(/["#$&'()*;<>?[\\\]^`{|}:+=]/gu, "\\$&");
+	return spelling.replaceAll(/["#$&'()*;<>?[\\\]^`{|}:+=]/gu, String.raw`\$&`);
 }
 
 /**
@@ -202,9 +202,9 @@ export function zshOptionName(spelling: string): string {
  */
 export function zshDescribeField(value: string): string {
 	return value
-		.replace(/\\/g, "\\\\")
-		.replace(/:/g, "\\:")
-		.replace(/[\r\n]+/g, " ");
+		.replaceAll("\\", String.raw`\\`)
+		.replaceAll(":", String.raw`\:`)
+		.replaceAll(/[\r\n]+/g, " ");
 }
 
 // ── Fish ──────────────────────────────────────────────────────────────────
@@ -214,7 +214,7 @@ export function zshDescribeField(value: string): string {
  * only escape `\\` and `\'`; everything else is literal.
  */
 export function fishSingleQuote(value: string): string {
-	return `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+	return `'${value.replaceAll("\\", String.raw`\\`).replaceAll("'", String.raw`\'`)}'`;
 }
 
 // ── PowerShell ────────────────────────────────────────────────────────────
@@ -225,5 +225,5 @@ export function fishSingleQuote(value: string): string {
  * every quote character is doubled.
  */
 export function powershellSingleQuote(value: string): string {
-	return `'${value.replace(/['\u2018-\u201B]/g, "$&$&")}'`;
+	return `'${value.replaceAll(/['\u2018-\u201B]/g, "$&$&")}'`;
 }

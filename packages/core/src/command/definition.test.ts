@@ -6,7 +6,8 @@ import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { defineFlag } from "../api/flags.ts";
 import { CrustError } from "../errors.ts";
-import { type CommandDefinitionBuilder, Crust, defineCommand } from "./crust.ts";
+import { Crust, defineCommand } from "./crust.ts";
+import type { CommandDefinitionBuilder } from "./crust.ts";
 import { subCommandsOf } from "./node.ts";
 
 describe("command definitions", () => {
@@ -41,7 +42,7 @@ describe("command definitions", () => {
 	});
 
 	it("rejects a later batch recipe returning an earlier recipe's fluent builder", async () => {
-		const events: string[] = [];
+		const events: Array<string> = [];
 		let retained: CommandDefinitionBuilder<{ "from-first": { type: "boolean" } }, []> | undefined;
 		const receiver = new Crust("cli").add(defineCommand("existing", (command) => command));
 		const first = defineCommand("first", (command) => {
@@ -51,7 +52,9 @@ describe("command definitions", () => {
 		});
 		const second = defineCommand("second", () => {
 			events.push("second");
-			if (!retained) throw new Error("first recipe has not run");
+			if (!retained) {
+				throw new Error("first recipe has not run");
+			}
 			return retained;
 		});
 		const later = defineCommand("later", (command) => {
@@ -71,7 +74,7 @@ describe("command definitions", () => {
 	});
 
 	it("parses Context-owned flags only in definitions that use the Context", async () => {
-		const calls: string[] = [];
+		const calls: Array<string> = [];
 		const apiKey = defineFlag({ type: "string" });
 		const auth = defineContext("auth")
 			.flags({ "api-key": apiKey })
@@ -98,7 +101,7 @@ describe("command definitions", () => {
 	});
 
 	it("accepts multiple factories in one variadic .use() call", async () => {
-		const calls: string[] = [];
+		const calls: Array<string> = [];
 		const logging = defineContext("logging").setup(() => ({ verbose: true }));
 		const db = defineContext("db").setup(() => "database");
 		const status = defineCommand("status", (command) =>
@@ -159,7 +162,7 @@ describe("command definitions", () => {
 	it.each(["first", "existing"])(
 		"checks a batch duplicate of %s before any recipe runs and stops registration",
 		async (name: string) => {
-			const events: string[] = [];
+			const events: Array<string> = [];
 			const receiver = new Crust("cli").add(defineCommand("existing", (command) => command));
 			const first = defineCommand("first", (command) => {
 				events.push("first");
@@ -193,7 +196,7 @@ describe("command definitions", () => {
 		["e", []],
 	])(
 		"rejects batch name %s with aliases %j colliding with an existing or earlier spelling",
-		(name: string, aliases: string[]) => {
+		(name: string, aliases: Array<string>) => {
 			const receiver = new Crust("cli").add(
 				defineCommand("existing", { aliases: ["e"] }, (command) => command),
 			);
@@ -210,7 +213,7 @@ describe("command definitions", () => {
 	);
 
 	it("runs only the routed command's recipe, so a broken sibling fails only when used", async () => {
-		const configured: string[] = [];
+		const configured: Array<string> = [];
 		const good = defineCommand("good", (command) => {
 			configured.push("good");
 			return command.action(() => "ok");
@@ -231,7 +234,7 @@ describe("command definitions", () => {
 	});
 
 	it("reports an unknown command without building its siblings, even a broken one", async () => {
-		const configured: string[] = [];
+		const configured: Array<string> = [];
 		const failure = new Error("broken recipe");
 		const app = new Crust("cli").add(
 			defineCommand("good", { description: "Good", aliases: ["g"] }, (command) => {
@@ -246,14 +249,18 @@ describe("command definitions", () => {
 		);
 		// Explicit reads: a deep matcher would walk, and build, every sibling's body.
 		const notFound = (error: unknown) => {
-			if (!(error instanceof CrustError) || !error.is("COMMAND_NOT_FOUND")) throw error;
+			if (!(error instanceof CrustError) || !error.is("COMMAND_NOT_FOUND")) {
+				throw error;
+			}
 			expect(error.details.input).toBe("typo");
 			expect(error.details.available).toEqual(["good", "bad"]);
 			return error.details.parentCommand;
 		};
 
 		const outcome = await app.run(["typo"] as never);
-		if (outcome.status !== "failed") throw new Error("expected a failure");
+		if (outcome.status !== "failed") {
+			throw new Error("expected a failure");
+		}
 		const parentCommand = notFound(outcome.error);
 		let thrown: unknown;
 		try {
@@ -273,7 +280,7 @@ describe("command definitions", () => {
 	});
 
 	it("keeps nested siblings deferred through recipe cloning and alias routing", async () => {
-		const configured: string[] = [];
+		const configured: Array<string> = [];
 		const failure = new Error("broken nested recipe");
 		const app = new Crust("cli").command("group", (command) =>
 			command.add(
@@ -295,7 +302,7 @@ describe("command definitions", () => {
 	});
 
 	it("keeps recipes deferred through extension provider replacement and descendant shadowing", async () => {
-		const configured: string[] = [];
+		const configured: Array<string> = [];
 		const context = defineContext("value").setup((_, value: string) => value);
 		const options = defineContext("options")
 			.flags({ value: { type: "string" } })
@@ -372,7 +379,7 @@ describe("command definitions", () => {
 	});
 
 	it("defers unused Extension command recipes", async () => {
-		const configured: string[] = [];
+		const configured: Array<string> = [];
 		const app = new Crust("cli").extend(
 			defineExtension("first").add(
 				defineCommand("bad", () => {
@@ -396,7 +403,7 @@ describe("command definitions", () => {
 	});
 
 	it("projects rootCommand children on read, sharing the routed command's snapshot", async () => {
-		const configured: string[] = [];
+		const configured: Array<string> = [];
 		const command = (name: string) =>
 			defineCommand(name, (c) => {
 				configured.push(name);
@@ -408,9 +415,13 @@ describe("command definitions", () => {
 					const listed = Object.keys(context.rootCommand.subCommands);
 					const afterKeys = [...configured];
 					// Listing reads static metadata only; a child's body builds it.
-					for (const child of Object.values(context.rootCommand.subCommands)) void child.meta.name;
+					for (const child of Object.values(context.rootCommand.subCommands)) {
+						void child.meta.name;
+					}
 					const afterWalk = [...configured];
-					for (const child of Object.values(context.rootCommand.subCommands)) void child.flags;
+					for (const child of Object.values(context.rootCommand.subCommands)) {
+						void child.flags;
+					}
 					return {
 						before,
 						same,
@@ -454,8 +465,8 @@ describe("command definitions", () => {
 	});
 
 	it("adds multiple definitions in argument order without mutating retained builders", async () => {
-		const configured: string[] = [];
-		const ran: string[] = [];
+		const configured: Array<string> = [];
+		const ran: Array<string> = [];
 		const build = defineCommand("build", (command) => {
 			configured.push("build");
 			return command.action(() => {

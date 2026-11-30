@@ -1,11 +1,5 @@
-import {
-	type CommandDefinition,
-	type CommandShape,
-	type Extension,
-	type ExtensionFactory,
-	defineCommand,
-	defineExtension,
-} from "@crustjs/core";
+import { defineCommand, defineExtension } from "@crustjs/core";
+import type { CommandDefinition, CommandShape, Extension, ExtensionFactory } from "@crustjs/core";
 import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
 
 /** One command `search` found, as it prints under `--json` and returns as its result. */
@@ -34,13 +28,13 @@ const MATCHES_JSON_SCHEMA = {
 	},
 };
 
-const matchesSchema: StandardSchema<readonly SearchMatch[]> &
-	StandardJSONSchema<readonly SearchMatch[]> = {
+const matchesSchema: StandardSchema<ReadonlyArray<SearchMatch>> &
+	StandardJSONSchema<ReadonlyArray<SearchMatch>> = {
 	"~standard": {
 		version: 1,
 		vendor: "crust",
 		// SAFETY: only the action below returns here, and TypeScript checks that it returns matches.
-		validate: (value) => ({ value: value as readonly SearchMatch[] }),
+		validate: (value) => ({ value: value as ReadonlyArray<SearchMatch> }),
 		jsonSchema: { input: () => MATCHES_JSON_SCHEMA, output: () => MATCHES_JSON_SCHEMA },
 	},
 };
@@ -63,7 +57,7 @@ type SearchCommandDefinition<Name extends string = "search"> = CommandDefinition
 		],
 		{},
 		{},
-		readonly SearchMatch[],
+		ReadonlyArray<SearchMatch>,
 		{}
 	>
 >;

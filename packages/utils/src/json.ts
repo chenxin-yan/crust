@@ -1,5 +1,5 @@
 /** Any value representable in a JSON document. */
-export type JsonValue = string | number | boolean | null | readonly JsonValue[] | JsonObject;
+export type JsonValue = string | number | boolean | null | ReadonlyArray<JsonValue> | JsonObject;
 
 export interface JsonObject {
 	[key: string]: JsonValue;
@@ -11,9 +11,9 @@ export interface JsonObject {
  */
 export type JsonCompatible<T> = T extends JsonValue
 	? T
-	: T extends (...arguments_: never[]) => void
+	: T extends (...arguments_: Array<never>) => void
 		? never
-		: T extends readonly unknown[]
+		: T extends ReadonlyArray<unknown>
 			? { [K in keyof T]: JsonCompatible<T[K]> }
 			: T extends object
 				? {
@@ -27,6 +27,16 @@ export type JsonCompatible<T> = T extends JsonValue
  * Opt-in, so no field of another library's error, which may hold a credential, is printed.
  */
 export const jsonErrorDetails: unique symbol = Symbol.for("crustjs.json.errorDetails");
+
+/**
+ * Parse JSON text into a typed value. Without a reviver `JSON.parse` returns only JSON values,
+ * which its `any` return type hides, so this is the one place that states it. Nothing is
+ * copied or walked: use it where `JSON.parse` was, and check the fields you read afterwards.
+ * Throws the `SyntaxError` that `JSON.parse` throws.
+ */
+export function parseJsonText(text: string): JsonValue {
+	return JSON.parse(text) as JsonValue;
+}
 
 /** Narrow a JSON document root to an object (not array/scalar/null). */
 export function isJsonObject(value: JsonValue): value is JsonObject {
@@ -80,15 +90,23 @@ function copyJsonValue(
 ): JsonValue {
 	const fail = (reason: string) =>
 		new TypeError(path === "" ? reason : `${path.replace(/^\./, "")}: ${reason}`);
-	if (isJsonPrimitive(value)) return value;
-	if (!isObject(value)) throw fail("Not JSON data");
+	if (isJsonPrimitive(value)) {
+		return value;
+	}
+	if (!isObject(value)) {
+		throw fail("Not JSON data");
+	}
 	if (copies.has(value)) {
 		const copy = copies.get(value);
-		if (copy === undefined) throw fail("Cycle");
+		if (copy === undefined) {
+			throw fail("Cycle");
+		}
 		return copy;
 	}
-	if (Object.getOwnPropertySymbols(value).length > 0) throw fail("Symbol key");
-	const proto = Object.getPrototypeOf(value);
+	if (Object.getOwnPropertySymbols(value).length > 0) {
+		throw fail("Symbol key");
+	}
+	const proto: unknown = Object.getPrototypeOf(value);
 	const names = Object.getOwnPropertyNames(value);
 	if (Array.isArray(value)) {
 		// Holes serialize as `null` and named keys are dropped: require exactly the indices plus `length`.
@@ -99,7 +117,9 @@ function copyJsonValue(
 			throw fail("Array hole");
 		}
 	} else {
-		if (proto !== Object.prototype && proto !== null) throw fail("Not a plain object");
+		if (proto !== Object.prototype && proto !== null) {
+			throw fail("Not a plain object");
+		}
 		// Non-enumerable keys are dropped.
 		if (!names.every((name) => Object.prototype.propertyIsEnumerable.call(value, name))) {
 			throw fail("Non-enumerable key");
@@ -114,7 +134,7 @@ function copyJsonValue(
 			// `fromEntries` defines own properties, so a `__proto__` key cannot set the prototype.
 			Object.fromEntries(
 				names.map((key) => {
-					// oxlint-disable-next-line eslint/no-restricted-properties -- this JSON boundary recursively validates each dynamic property before accepting it.
+					// oxlint-disable-next-line quality/no-reflect-get -- this JSON boundary validates each dynamic property before accepting it.
 					const item: unknown = Reflect.get(value, key);
 					return [key, item === undefined ? item : copyJsonValue(item, copies, keyPath(path, key))];
 				}),

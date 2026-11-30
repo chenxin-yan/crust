@@ -13,12 +13,12 @@ function parseJsonc(text: string): unknown {
 	const strings = /"(?:[^"\\]|\\.)*"/.source;
 	const withoutComments = text
 		.replace(/^\uFEFF/, "")
-		.replace(
+		.replaceAll(
 			new RegExp(`(${strings})|//[^\\r\\n]*|/\\*[\\s\\S]*?\\*/`, "g"),
 			(match, string?: string) => string ?? " ",
 		);
 	return JSON.parse(
-		withoutComments.replace(
+		withoutComments.replaceAll(
 			new RegExp(`(${strings})|,(?=\\s*[}\\]])`, "g"),
 			(match, string?: string) => string ?? "",
 		),
@@ -54,12 +54,12 @@ function readObject(file: string, parse: (text: string) => unknown, artifact?: s
 	let spec: unknown;
 	try {
 		spec = parse(process.getBuiltinModule("node:fs").readFileSync(file, "utf8"));
-	} catch (cause) {
+	} catch (error) {
 		if (
 			artifact !== undefined &&
-			cause instanceof Error &&
-			"code" in cause &&
-			cause.code === "ENOENT"
+			error instanceof Error &&
+			"code" in error &&
+			error.code === "ENOENT"
 		) {
 			// No `cause`: a runtime or renderer may print an error's cause (a raw ENOENT), and this
 			// message already says what is missing.
@@ -68,8 +68,10 @@ function readObject(file: string, parse: (text: string) => unknown, artifact?: s
 				`api: the OpenAPI data was not found at "${file}". Run \`crust build\` first, and ship its "${artifact}" directory with the CLI.`,
 			);
 		}
-		const reason = cause instanceof Error ? cause.message : String(cause);
-		throw new Error(`api: cannot read the OpenAPI document "${file}" (${reason})`, { cause });
+		const reason = error instanceof Error ? error.message : String(error);
+		throw new Error(`api: cannot read the OpenAPI document "${file}" (${reason})`, {
+			cause: error,
+		});
 	}
 	if (typeof spec !== "object" || spec === null || Array.isArray(spec)) {
 		throw new Error(`api: the OpenAPI document "${file}" is not a JSON object`);

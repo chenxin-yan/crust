@@ -52,13 +52,14 @@ export function defineServers(options: DefineServersOptions): AuthConfig {
 		throw option("allowCustomIssuers must be a boolean");
 	}
 	const issuers = new Set<string>();
-	const effectivePaths = options.servers.map(
-		(server) => server.redirectPath ?? DEFAULT_REDIRECT_PATH,
-	);
-	const servers = options.servers.map((server) => {
+	// `Array.isArray` narrows a readonly array to `any[]`.
+	const declared = options.servers as DefineServersOptions["servers"];
+	const effectivePaths = declared.map((server) => server.redirectPath ?? DEFAULT_REDIRECT_PATH);
+	const servers = declared.map((server) => {
 		const allowInsecureLoopback = server.allowInsecureLoopback ?? false;
-		if (typeof allowInsecureLoopback !== "boolean")
+		if (typeof allowInsecureLoopback !== "boolean") {
 			throw option("allowInsecureLoopback must be a boolean");
+		}
 		checkIssuer(server.issuer, allowInsecureLoopback);
 		if (typeof server.clientId !== "string" || server.clientId === "") {
 			throw option("clientId must be a non-empty string");
@@ -89,7 +90,9 @@ export function defineServers(options: DefineServersOptions): AuthConfig {
 			redirectPath: server.redirectPath,
 			allowInsecureLoopback,
 		});
-		if (server.clientSecret !== undefined) clientSecrets.set(entry, server.clientSecret);
+		if (server.clientSecret !== undefined) {
+			clientSecrets.set(entry, server.clientSecret);
+		}
 		return entry;
 	});
 	const config: AuthConfig = Object.freeze({

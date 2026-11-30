@@ -1,6 +1,7 @@
 //#region usage
 import { Crust, defineCommand } from "@crustjs/core";
-import { type TelemetryOptions, telemetry } from "@crustjs/extensions";
+import { telemetry } from "@crustjs/extensions";
+import type { TelemetryOptions } from "@crustjs/extensions";
 
 const app = new Crust("acme")
 	.extend(

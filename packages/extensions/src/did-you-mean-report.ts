@@ -7,8 +7,12 @@ function levenshtein(a: string, b: string): number {
 	const aLen = a.length;
 	const bLen = b.length;
 
-	if (aLen === 0) return bLen;
-	if (bLen === 0) return aLen;
+	if (aLen === 0) {
+		return bLen;
+	}
+	if (bLen === 0) {
+		return aLen;
+	}
 
 	const row = Uint32Array.from({ length: bLen + 1 }, (_, i) => i);
 
@@ -40,9 +44,11 @@ function levenshtein(a: string, b: string): number {
  */
 function findSuggestion(
 	input: string,
-	candidates: Iterable<readonly [name: string, spellings: readonly string[]]>,
+	candidates: Iterable<readonly [name: string, spellings: ReadonlyArray<string>]>,
 ): string | undefined {
-	if (input === "") return undefined;
+	if (input === "") {
+		return undefined;
+	}
 	let bestName: string | undefined;
 	let bestDistance = Infinity;
 
@@ -71,25 +77,31 @@ function findSuggestion(
  */
 function* commandCandidates(
 	subCommands: Readonly<Record<string, CommandSnapshot>>,
-): Generator<readonly [string, readonly string[]]> {
+): Generator<readonly [string, ReadonlyArray<string>]> {
 	for (const [name, node] of Object.entries(subCommands)) {
-		if (isListed(node)) yield [name, [name, ...(node.meta.aliases ?? [])]];
+		if (isListed(node)) {
+			yield [name, [name, ...(node.meta.aliases ?? [])]];
+		}
 	}
 }
 
 /** Visible long spellings of `flags`, without dashes; an exclusive group's members stand for it. */
 function* flagCandidates(
 	flags: Readonly<Record<string, FlagSnapshot>>,
-): Generator<readonly [string, readonly string[]]> {
+): Generator<readonly [string, ReadonlyArray<string>]> {
 	for (const [name, flag] of Object.entries(flags)) {
-		if (flag.hidden) continue;
+		if (flag.hidden) {
+			continue;
+		}
 		if (flag.flags) {
 			yield* flagCandidates(flag.flags);
 			continue;
 		}
 		const longs = [name, ...(flag.aliases ?? []).filter((alias) => alias.length > 1)];
 		yield [name, longs];
-		if (flag.negatable) yield [`no-${name}`, longs.map((long) => `no-${long}`)];
+		if (flag.negatable) {
+			yield [`no-${name}`, longs.map((long) => `no-${long}`)];
+		}
 	}
 }
 
@@ -100,11 +112,14 @@ function* flagCandidates(
 export function suggestFlag(error: CrustError<"PARSE">, command: CommandSnapshot): void {
 	const flag = error.details?.flag;
 	// A one-letter name may be a short flag, and any short name is within two edits of it.
-	if (flag === undefined || Array.from(flag).length < 2) return;
+	if (flag === undefined || Array.from(flag).length < 2) {
+		return;
+	}
 	const suggestion = findSuggestion(flag, flagCandidates(command.flags));
 	// Core also reports a known flag as `unknown-flag` (e.g. one given as `--input` JSON).
-	if (suggestion !== undefined && suggestion !== flag)
+	if (suggestion !== undefined && suggestion !== flag) {
 		error.message += `. Did you mean "--${suggestion}"?`;
+	}
 }
 
 /** Report a command-not-found failure; loaded only when one occurs. */
@@ -114,7 +129,7 @@ export async function reportUnknownCommand(
 	mode: "error" | "help",
 	renderHelp: (
 		command: CommandSnapshot,
-		path: readonly string[],
+		path: ReadonlyArray<string>,
 		options: RenderHelpOptions,
 	) => Promise<string>,
 ): Promise<void> {

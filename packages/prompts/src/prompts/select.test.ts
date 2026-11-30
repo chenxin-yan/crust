@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { renderPrompt } from "../testing.ts";
-import { select, type SelectOptions } from "./select.ts";
+import { select } from "./select.ts";
+import type { SelectOptions } from "./select.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
 
 // ────────────────────────────────────────────────────────────────────────────

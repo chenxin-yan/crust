@@ -1,7 +1,7 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import type { CommandDefinitionSpellings } from "./commands.brands.ts";
 
-type Def<Name extends string, Aliases extends readonly string[] = readonly []> = {
+type Def<Name extends string, Aliases extends ReadonlyArray<string> = readonly []> = {
 	readonly name: Name;
 	readonly _aliases?: Aliases;
 };

@@ -15,15 +15,11 @@ import { pathToFileURL } from "node:url";
 
 import { runProcess } from "@crustjs/utils/process";
 
-import {
-	type BuildRunner,
-	bunCompileTarget,
-	processOutput,
-	resolveBunBuildRunner,
-} from "./compilers.ts";
+import { bunCompileTarget, processOutput, resolveBunBuildRunner } from "./compilers.ts";
+import type { BuildRunner } from "./compilers.ts";
 import type { BunTarget } from "./targets.ts";
 
-export function toBunEnvFileArgs(envFiles: readonly string[]): string[] {
+export function toBunEnvFileArgs(envFiles: ReadonlyArray<string>): Array<string> {
 	return envFiles.flatMap((envFile) => ["--env-file", envFile]);
 }
 
@@ -62,7 +58,7 @@ type BunPluginDriverBuild = {
 	| {
 			target: "bun" | "node";
 			format: "esm";
-			external: readonly string[];
+			external: ReadonlyArray<string>;
 			/** With `outdir` and `naming`: Bun writes the entry and its chunks there. */
 			splitting?: boolean;
 			outdir?: string;
@@ -75,7 +71,7 @@ export type BunPluginDriverOptions = {
 	build: BunPluginDriverBuild;
 	outfile: string;
 	/** Module paths whose leading shebang line is blanked on load. */
-	stripShebang?: string[] | undefined;
+	stripShebang?: Array<string> | undefined;
 };
 
 /**
@@ -132,16 +128,16 @@ export type BundleSettings = {
 	cwd: string;
 	minify: boolean;
 	/** Env files whose `PUBLIC_*` values are inlined. */
-	envFiles: readonly string[];
+	envFiles: ReadonlyArray<string>;
 	/**
 	 * Precompile Bun standalone executables to bytecode (`--bytecode`). Bun embeds
 	 * it with its own runtime, so it always matches; Node cannot read it.
 	 */
 	bytecode?: boolean;
 	/** Bun bundler plugin specifiers; when present the build runs through the generated `Bun.build` driver. */
-	bunPlugins: readonly string[];
+	bunPlugins: ReadonlyArray<string>;
 	/** Package names left as bare imports (`crust.external`); runtime packages only. */
-	external: readonly string[];
+	external: ReadonlyArray<string>;
 };
 
 async function runBunPluginDriver(
@@ -149,7 +145,7 @@ async function runBunPluginDriver(
 	outfilePath: string,
 	{ cwd, envFiles, bunPlugins }: BundleSettings,
 	runner: BuildRunner,
-	stripShebang?: string[],
+	stripShebang?: Array<string>,
 ): Promise<void> {
 	const driverPath = join(cwd, `.crust-build-${randomBytes(6).toString("hex")}.ts`);
 	await writeFile(
@@ -232,9 +228,9 @@ export function createBunCompileArgs(
 	outfilePath: string,
 	minify: boolean,
 	target: string,
-	envFiles: readonly string[] = [],
+	envFiles: ReadonlyArray<string> = [],
 	bytecode = false,
-): string[] {
+): Array<string> {
 	return [
 		"build",
 		"--compile",
@@ -267,7 +263,7 @@ const CHUNK_PATTERN = /^_chunk-\w+\.js$/;
 /** Runs one compiler step; returns its output, which a successful step may still print (warnings). */
 export async function runBuildProcess(
 	runner: BuildRunner,
-	args: readonly string[],
+	args: ReadonlyArray<string>,
 	outfilePath: string,
 	cwd: string,
 ): Promise<string> {
@@ -385,7 +381,9 @@ export async function execScriptBuild(
 			}
 		}
 	} finally {
-		if (outdir !== undefined) await rm(outdir, { recursive: true, force: true });
+		if (outdir !== undefined) {
+			await rm(outdir, { recursive: true, force: true });
+		}
 	}
 
 	const output = (await readFile(outfilePath, "utf8")).replace(/^#![^\n]*(?:\n|$)/, "");
@@ -396,5 +394,7 @@ export async function execScriptBuild(
 		);
 	}
 	await writeFile(outfilePath, `#!/usr/bin/env ${target}\n${output}`);
-	if (process.platform !== "win32") await chmod(outfilePath, 0o755);
+	if (process.platform !== "win32") {
+		await chmod(outfilePath, 0o755);
+	}
 }

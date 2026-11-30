@@ -1,4 +1,5 @@
-import { type AnyCrust, Crust, defineCommand } from "@crustjs/core";
+import { Crust, defineCommand } from "@crustjs/core";
+import type { AnyCrust } from "@crustjs/core";
 import { describe, expect, it } from "vite-plus/test";
 
 import { completion } from "./index.ts";
@@ -123,7 +124,7 @@ describe("walkCommand", () => {
 	});
 
 	it("strips ANSI escapes and drops empty descriptions", async () => {
-		const ESC = "\x1b";
+		const ESC = "\u001b";
 		const app = new Crust("mycli", { description: `${ESC}[1mcolored desc${ESC}[0m` })
 			.flags({
 				verbose: { type: "boolean", description: `${ESC}[2mverbose${ESC}[0m` },

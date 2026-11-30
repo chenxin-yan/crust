@@ -10,13 +10,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
 import {
 	completion,
-	type CompletionOptions,
-	type CompletionRenderOptions,
 	renderBashCompletion,
 	renderFishCompletion,
 	renderPowerShellCompletion,
 	renderZshCompletion,
 } from "./index.ts";
+import type { CompletionOptions, CompletionRenderOptions } from "./index.ts";
 
 function buildCli(options?: CompletionOptions) {
 	return new Crust("mycli", { description: "Test CLI", version: "1.2.3" })

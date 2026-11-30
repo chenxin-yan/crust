@@ -8,12 +8,12 @@ import { createPromptIO } from "../testing.ts";
 import {
 	canPrompt,
 	NonInteractiveError,
-	type PromptConfig,
 	resolvePromptIO,
 	runPrompt,
 	submit,
 	withTerminalIO,
 } from "./renderer.ts";
+import type { PromptConfig } from "./renderer.ts";
 import { defaultThemeFor } from "./theme.ts";
 
 /** An output stream that records every byte a prompt writes. */
@@ -41,7 +41,7 @@ const submitOnKey: PromptConfig<undefined, string> = {
 
 describe("resolvePromptIO", () => {
 	it("prefers explicit and prompt-scoped output over ambient terminal output", () => {
-		const errors: string[] = [];
+		const errors: Array<string> = [];
 		const explicit = new Writable({ write: (_chunk, _encoding, done) => done() });
 		const scoped = new Writable({ write: (_chunk, _encoding, done) => done() });
 
@@ -122,7 +122,7 @@ describe("runPrompt — default theme color", () => {
 		);
 		harness.type("x");
 		await answer;
-		expect(recorded.raw).toContain("\x1b[36m?\x1b[39m");
+		expect(recorded.raw).toContain("\u001b[36m?\u001b[39m");
 	});
 
 	// runPrompt refuses a non-TTY output, so check the theme it would resolve directly.
@@ -134,7 +134,7 @@ describe("runPrompt — default theme color", () => {
 
 describe("runPrompt", () => {
 	it("disables raw mode on a fake input without isRaw", async () => {
-		const rawModes: boolean[] = [];
+		const rawModes: Array<boolean> = [];
 		const input = Object.assign(new PassThrough(), {
 			isTTY: true,
 			setRawMode(mode: boolean) {
@@ -201,13 +201,15 @@ describe("runPrompt", () => {
 		const recorded = recordingOutput();
 		const promise = runPrompt(submitOnKey, { input: harness.io.input, output: recorded.output });
 
-		await new Promise((r) => setTimeout(r, 10));
+		await new Promise((r) => {
+			setTimeout(r, 10);
+		});
 		harness.keys("return");
 
 		await promise;
 
-		expect(recorded.raw.startsWith("\x1B[?25l")).toBe(true);
-		expect(recorded.raw.endsWith("\x1B[?25h")).toBe(true);
+		expect(recorded.raw.startsWith("\u001B[?25l")).toBe(true);
+		expect(recorded.raw.endsWith("\u001B[?25h")).toBe(true);
 	});
 
 	it("restores the cursor and raw mode on process exit and removes the exit listener", async () => {
@@ -221,8 +223,10 @@ describe("runPrompt", () => {
 		expect(added).toHaveLength(1);
 		// Invoke directly — emitting a real "exit" would run the test runner's listeners.
 		added[0]?.(0);
-		await new Promise((r) => setTimeout(r, 0));
-		expect(recorded.raw.endsWith("\x1B[?25h")).toBe(true);
+		await new Promise((r) => {
+			setTimeout(r, 0);
+		});
+		expect(recorded.raw.endsWith("\u001B[?25h")).toBe(true);
 		expect(harness.io.input.isRaw).toBe(false);
 		expect(new Set(process.listeners("exit"))).toEqual(previousHandlers);
 
@@ -251,7 +255,9 @@ describe("runPrompt", () => {
 	it("rejects and cleans up when a deferred render throws", async () => {
 		const config: PromptConfig<number, string> = {
 			render: (state) => {
-				if (state > 0) throw new Error("render error");
+				if (state > 0) {
+					throw new Error("render error");
+				}
 				return "ready";
 			},
 			handleKey: (_key, state) => state + 1,
@@ -285,11 +291,15 @@ describe("runPrompt", () => {
 			{
 				initialState: 0,
 				render: (state) => {
-					if (state > 0) throw new Error("render error");
+					if (state > 0) {
+						throw new Error("render error");
+					}
 					return "old prompt";
 				},
 				handleKey: (_key, state) => {
-					if (state === 0) return 1;
+					if (state === 0) {
+						return 1;
+					}
 					entered.resolve();
 					return pending.promise;
 				},
@@ -334,7 +344,7 @@ describe("runPrompt", () => {
 	it("drops keys typed ahead of a cancelled prompt", async () => {
 		const harness = createPromptIO();
 		const first = runPrompt(submitOnKey, harness.io);
-		harness.type("\x03x");
+		harness.type("\u0003x");
 		await expect(first).rejects.toMatchObject({ name: "AbortError" });
 
 		const second = runPrompt({ ...submitOnKey, handleKey: (key) => submit(key.name) }, harness.io);
@@ -352,7 +362,7 @@ describe("runPrompt", () => {
 		};
 
 		const first = runPrompt(line, harness.io);
-		harness.type("one\r\x04");
+		harness.type("one\r\u0004");
 		expect(await first).toBe("one");
 		await expect(runPrompt(line, harness.io)).rejects.toMatchObject({ name: "AbortError" });
 	});
@@ -360,7 +370,7 @@ describe("runPrompt", () => {
 	it("cancels the next prompt once when Ctrl+C and Ctrl+D follow a submit in the same chunk", async () => {
 		const harness = createPromptIO();
 		const first = runPrompt({ ...submitOnKey, renderSubmitted: () => "first" }, harness.io);
-		harness.type("\r\x03\x04");
+		harness.type("\r\u0003\u0004");
 		await first;
 		const second = runPrompt({ ...submitOnKey, renderCancelled: () => "x second" }, harness.io);
 
@@ -374,7 +384,7 @@ describe("runPrompt", () => {
 			{ ...submitOnKey, handleKey: () => new Promise<undefined>(() => {}) },
 			harness.io,
 		);
-		harness.type("a\x03");
+		harness.type("a\u0003");
 
 		await expect(promise).rejects.toMatchObject({ name: "AbortError" });
 	});
@@ -404,7 +414,7 @@ describe("runPrompt", () => {
 		recorded.output.columns = 40;
 		recorded.output.emit("resize");
 		await tick();
-		expect(recorded.raw).toContain("\x1B[2A");
+		expect(recorded.raw).toContain("\u001B[2A");
 
 		harness.keys("return");
 		await promise;
@@ -434,7 +444,7 @@ describe("runPrompt", () => {
 		};
 		// A DCS sequence, then the two visible columns "OK": one row on a 4-column output.
 		const promise = runPrompt(
-			{ ...submitOnKey, render: () => "\x1bP$qm\x1b\\OK", renderSubmitted: () => "OK" },
+			{ ...submitOnKey, render: () => "\u001bP$qm\u001b\\OK", renderSubmitted: () => "OK" },
 			{ input: harness.io.input, output },
 		);
 		await tick();
@@ -442,7 +452,7 @@ describe("runPrompt", () => {
 		harness.keys("return");
 		await promise;
 
-		expect(written).not.toContain("\x1b[1A");
+		expect(written).not.toContain("\u001b[1A");
 	});
 
 	it("finishes on an output with on() but no removeListener(), and can run again", async () => {
@@ -507,7 +517,7 @@ describe("runPrompt", () => {
 		controller.abort(reason);
 
 		await expect(promise).rejects.toBe(reason);
-		expect(recorded.raw.endsWith("\n\x1B[?25h")).toBe(true);
+		expect(recorded.raw.endsWith("\n\u001B[?25h")).toBe(true);
 		expect(harness.io.input.isRaw).toBe(false);
 		expect(harness.io.input.listenerCount("keypress")).toBe(0);
 		expect(process.listenerCount("exit")).toBe(exitListeners);

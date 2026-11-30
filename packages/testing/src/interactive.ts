@@ -2,16 +2,11 @@ import { setTimeout } from "node:timers/promises";
 
 import type { OutputSink } from "@crustjs/core";
 import { withTerminalIO } from "@crustjs/prompts";
-import { createPromptIO, type NamedKey } from "@crustjs/prompts/testing";
+import { createPromptIO } from "@crustjs/prompts/testing";
+import type { NamedKey } from "@crustjs/prompts/testing";
 
-import {
-	type CaptureOptions,
-	type CapturedExecute,
-	captureText,
-	type ExecutableApp,
-	executeInProcess,
-	isolate,
-} from "./capture.ts";
+import { captureText, executeInProcess, isolate } from "./capture.ts";
+import type { CaptureOptions, CapturedExecute, ExecutableApp } from "./capture.ts";
 
 type Letter =
 	| "a"
@@ -50,7 +45,7 @@ export interface InteractiveRun {
 	waitFor(pattern: RegExp, timeoutMs?: number): Promise<void>;
 	/** Type `text` as the user would. */
 	type(text: string): void;
-	keys(...keys: InteractiveKey[]): void;
+	keys(...keys: Array<InteractiveKey>): void;
 	/**
 	 * Resize the terminal: the screen rewraps at `columns`, as most terminal emulators do,
 	 * `stderr.columns` reports it, and the terminal emits `resize`.
@@ -75,14 +70,14 @@ export interface InteractiveRun {
  */
 export function runInteractive(
 	app: ExecutableApp,
-	argv: readonly string[],
+	argv: ReadonlyArray<string>,
 	options?: CaptureOptions,
 ): InteractiveRun {
 	const harness = createPromptIO();
 	const terminal = harness.io.output;
 	const controller = new AbortController();
-	const stdoutChunks: Buffer[] = [];
-	const stderrChunks: Buffer[] = [];
+	const stdoutChunks: Array<Buffer> = [];
+	const stderrChunks: Array<Buffer> = [];
 	// One decoder across stderr writes, so a character split between two writes reaches the screen whole.
 	const stderrDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
 	const stdout: OutputSink = {
@@ -120,7 +115,9 @@ export function runInteractive(
 		),
 	).then((code) => {
 		const rest = stderrDecoder.decode();
-		if (rest) terminal.write(rest);
+		if (rest) {
+			terminal.write(rest);
+		}
 		exitCode = code;
 		return {
 			stdout: captureText(stdoutChunks, options),
@@ -131,13 +128,15 @@ export function runInteractive(
 
 	return {
 		waitFor: async (pattern, timeoutMs = 5000) => {
-			const matcher = new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, ""));
+			const matcher = new RegExp(pattern.source, pattern.flags.replaceAll(/[gy]/g, ""));
 			const deadline = Date.now() + timeoutMs;
 			while (!matcher.test(harness.screen())) {
 				if (exitCode !== undefined) {
 					// All writes land before settlement; re-test once in case the
 					// loop condition ran before the final frame was written.
-					if (matcher.test(harness.screen())) return;
+					if (matcher.test(harness.screen())) {
+						return;
+					}
 					throw new Error(
 						`waitFor(${matcher}) never matched; the application already exited with code ${exitCode}. Screen:\n${harness.screen()}`,
 					);

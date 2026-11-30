@@ -1,13 +1,7 @@
 import type { OutputSink } from "@crustjs/core";
 
-import {
-	type CaptureOptions,
-	type CapturedExecute,
-	captureText,
-	type ExecutableApp,
-	executeInProcess,
-	isolate,
-} from "./capture.ts";
+import { captureText, executeInProcess, isolate } from "./capture.ts";
+import type { CaptureOptions, CapturedExecute, ExecutableApp } from "./capture.ts";
 
 export type { CaptureOptions, CapturedExecute, Environment, ExecutableApp } from "./capture.ts";
 export { withEnv } from "./capture.ts";
@@ -39,14 +33,14 @@ export type CaptureExecuteOptions = CaptureOptions & {
  */
 export async function captureExecute(
 	app: ExecutableApp,
-	argv: readonly string[],
+	argv: ReadonlyArray<string>,
 	options?: CaptureExecuteOptions,
 ): Promise<CapturedExecute> {
-	const stdoutChunks: Buffer[] = [];
-	const stderrChunks: Buffer[] = [];
+	const stdoutChunks: Array<Buffer> = [];
+	const stderrChunks: Array<Buffer> = [];
 	const isTTY = options?.isTTY === true;
 	const columns = isTTY ? (options.columns ?? 80) : undefined;
-	const sink = (chunks: Buffer[]): OutputSink => ({
+	const sink = (chunks: Array<Buffer>): OutputSink => ({
 		write: (chunk) => void chunks.push(Buffer.from(chunk)),
 		isTTY,
 		columns,
@@ -54,7 +48,9 @@ export async function captureExecute(
 	const input = options?.stdin;
 	const stdin = Object.assign(
 		(async function* () {
-			if (input !== undefined) yield input;
+			if (input !== undefined) {
+				yield input;
+			}
 		})(),
 		{ isTTY: isTTY && input === undefined },
 	);

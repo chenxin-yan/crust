@@ -17,7 +17,9 @@ const users = defineCommand("users", { description: "List users" }, (cmd) =>
 				{ id: 2, name: "Linus" },
 			];
 			stdout("ID  NAME");
-			for (const row of rows) stdout(`${row.id}   ${row.name}`);
+			for (const row of rows) {
+				stdout(`${row.id}   ${row.name}`);
+			}
 			return rows;
 		}),
 );

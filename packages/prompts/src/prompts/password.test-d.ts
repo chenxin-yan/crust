@@ -17,7 +17,9 @@ async function _passwordTypeInferenceTests() {
 	const secret = await password({
 		message: "?",
 		validate: (v) => {
-			if (v.length < 8) throw new Error("too short");
+			if (v.length < 8) {
+				throw new Error("too short");
+			}
 		},
 	});
 	type _SecretIsString = Expect<Equal<typeof secret, string>>;

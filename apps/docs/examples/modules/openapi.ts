@@ -1,9 +1,11 @@
 import { setTimeout } from "node:timers/promises";
 
 import { createAuth } from "@crustjs/auth";
-import { type ContextMap, Crust, defineCommand, defineContext } from "@crustjs/core";
+import { Crust, defineCommand, defineContext } from "@crustjs/core";
+import type { ContextMap } from "@crustjs/core";
 import { confirmation } from "@crustjs/extensions";
-import { type ApiClient, type Specs, bearerAuth, defineApi } from "@crustjs/openapi";
+import { bearerAuth, defineApi } from "@crustjs/openapi";
+import type { ApiClient, Specs } from "@crustjs/openapi";
 
 //#region cli
 const api = defineApi({
@@ -97,7 +99,14 @@ const patient = async (input: URL, init: RequestInit): Promise<Response> => {
 		const response = await fetch(input, init);
 		const retryAfter = response.headers.get("retry-after") ?? "";
 		const wait = /^\d+$/.test(retryAfter) ? Number(retryAfter) : Infinity;
-		if (response.status !== 429 || attempt === 3 || init.body != null || wait > 30) return response;
+		if (
+			response.status !== 429 ||
+			attempt === 3 ||
+			(init.body !== null && init.body !== undefined) ||
+			wait > 30
+		) {
+			return response;
+		}
 		await response.body?.cancel();
 		await setTimeout(wait * 1000, undefined, { signal: init.signal ?? undefined });
 	}

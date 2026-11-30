@@ -33,7 +33,7 @@ it("keeps safe pre-action shadowing, compatible bound replacement, and descendan
 
 it("replaces the action on the new builder without mutating the prior action", async () => {
 	const text = defineContext("db").setup(() => "parent");
-	const calls: string[] = [];
+	const calls: Array<string> = [];
 	const original = new Crust("cli").provide(text()).action(async ({ ctx }) => {
 		calls.push("old");
 		return (await ctx.db).toUpperCase();
@@ -65,7 +65,9 @@ describe("runCommand", () => {
 					({ signal }) =>
 						new Promise((resolve, reject) => {
 							const abort = () => reject(signal.reason);
-							if (signal.aborted) abort();
+							if (signal.aborted) {
+								abort();
+							}
 							signal.addEventListener("abort", abort);
 							setTimeout(() => resolve("done"), 20);
 						}),
@@ -73,7 +75,7 @@ describe("runCommand", () => {
 			);
 
 	it("runs a command of the same application as app.run() does, capturing its output", async () => {
-		const parentOut: string[] = [];
+		const parentOut: Array<string> = [];
 		const outcome = await app()
 			.action(({ runCommand }) => runCommand(["deploy"], { args: { target: "api" } }))
 			.run([], {}, { stdout: (chunk) => void parentOut.push(String(chunk)) });
@@ -122,13 +124,15 @@ describe("runCommand", () => {
 	});
 
 	it("is cancelled with the caller unless given its own signal", async () => {
-		const outcomes: unknown[] = [];
+		const outcomes: Array<unknown> = [];
 		const run = (own?: AbortSignal) => {
 			const controller = new AbortController();
 			return app()
 				.action(async ({ runCommand }) => {
 					const pending = runCommand(["wait"], {}, own && { signal: own });
-					await new Promise((resolve) => setTimeout(resolve, 5));
+					await new Promise((resolve) => {
+						setTimeout(resolve, 5);
+					});
 					controller.abort();
 					outcomes.push(await pending);
 				})
@@ -153,7 +157,9 @@ describe("runCommand", () => {
 					.args({ name: "word", type: "string", required: true })
 					.action(async ({ args, ctx, stdout }) => {
 						const id = await ctx.counter;
-						await new Promise((resolve) => setTimeout(resolve, 5));
+						await new Promise((resolve) => {
+							setTimeout(resolve, 5);
+						});
 						stdout(args.word);
 						return id;
 					}),

@@ -18,12 +18,12 @@ import { isWithin } from "@crustjs/utils/path";
  */
 export function collectIncludeDirs(
 	cwd: string,
-	outputDirs: readonly string[],
-	include: readonly string[],
-	artifactNames: readonly string[],
-): string[] {
+	outputDirs: ReadonlyArray<string>,
+	include: ReadonlyArray<string>,
+	artifactNames: ReadonlyArray<string>,
+): Array<string> {
 	const names = [...artifactNames];
-	const includeDirs: string[] = [];
+	const includeDirs: Array<string> = [];
 	for (const entry of include) {
 		const dir = resolve(cwd, entry);
 		const name = relative(cwd, dir);
@@ -94,7 +94,7 @@ const NPM_DROPPED_NAME = /^\.(?:gitignore|npmignore|npmrc)$/i;
 function assertResolvesInsideProject(cwd: string, entry: string, dir: string): void {
 	const realCwd = realpathSync(cwd);
 	const seen = new Set<string>();
-	const npmDropped: string[] = [];
+	const npmDropped: Array<string> = [];
 	const walk = (path: string): void => {
 		const real = realpathSync(path);
 		if (!isWithin(realCwd, real)) {
@@ -102,11 +102,17 @@ function assertResolvesInsideProject(cwd: string, entry: string, dir: string): v
 				`package.json crust.include entry ${JSON.stringify(entry)} resolves outside the project root: ${relative(cwd, path)} -> ${real}`,
 			);
 		}
-		if (NPM_DROPPED_NAME.test(basename(path))) npmDropped.push(relative(cwd, path));
+		if (NPM_DROPPED_NAME.test(basename(path))) {
+			npmDropped.push(relative(cwd, path));
+		}
 		// A symlink back to an ancestor would otherwise recurse forever.
-		if (seen.has(real) || !statSync(path).isDirectory()) return;
+		if (seen.has(real) || !statSync(path).isDirectory()) {
+			return;
+		}
 		seen.add(real);
-		for (const child of readdirSync(path)) walk(join(path, child));
+		for (const child of readdirSync(path)) {
+			walk(join(path, child));
+		}
 	};
 	walk(dir);
 	if (npmDropped.length > 0) {
@@ -166,7 +172,9 @@ export function mergeEntryArtifacts(
 					`Build artifact "${relativePath}" is written by both bin ${JSON.stringify(owner?.command ?? "an earlier bin")} and ${JSON.stringify(command)}.\n  Extension build hooks of different commands must write distinct paths under ${artifactDir}.`,
 				);
 			}
-			if (!owner) owners.set(key, { command, directory: dirent.isDirectory(), path: relativePath });
+			if (!owner) {
+				owners.set(key, { command, directory: dirent.isDirectory(), path: relativePath });
+			}
 			if (dirent.isDirectory()) {
 				mkdirSync(destination, { recursive: true });
 				merge(relativePath);
@@ -177,7 +185,9 @@ export function mergeEntryArtifacts(
 		}
 	};
 	const root = lstatSync(entryOutDir, { throwIfNoEntry: false });
-	if (root === undefined) return;
+	if (root === undefined) {
+		return;
+	}
 	if (!root.isDirectory()) {
 		throw new Error(
 			`Build artifact directory for bin ${JSON.stringify(command)} must be a directory, not a symlink or other file type: ${entryOutDir}`,
@@ -186,7 +196,7 @@ export function mergeEntryArtifacts(
 	merge("");
 }
 
-type CollectedArtifacts = { names: string[]; manPages: string[] };
+type CollectedArtifacts = { names: Array<string>; manPages: Array<string> };
 
 export function collectArtifacts(artifactOutDir: string | undefined): CollectedArtifacts {
 	if (!artifactOutDir || !existsSync(artifactOutDir)) {

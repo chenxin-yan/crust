@@ -1,13 +1,7 @@
 import { serverInternals } from "./discovery.ts";
 import { OAuthConfigError, OAuthError, oauthErrorCode } from "./errors.ts";
-import {
-	type Fetch,
-	jsonObject,
-	type JsonResponse,
-	oauthFailure,
-	requestJson,
-	REVOCATION_TIMEOUT_MS,
-} from "./http.ts";
+import { jsonObject, oauthFailure, requestJson, REVOCATION_TIMEOUT_MS } from "./http.ts";
+import type { Fetch, JsonResponse } from "./http.ts";
 import { checkResources, checkScope } from "./params.ts";
 import { sessionInternals } from "./session.ts";
 import type { AuthServer, TokenClient, TokenSet } from "./types.ts";
@@ -16,10 +10,14 @@ const MAX_EXPIRES_IN_SECONDS = 10 * 365 * 24 * 60 * 60;
 const INSPECT = Symbol.for("nodejs.util.inspect.custom");
 
 /** A frozen copy of `fields` whose `toJSON()` and `util.inspect()` hide the `secrets`. */
-export function redacted<T extends object>(fields: T, secrets: readonly (keyof T)[]): T {
+export function redacted<T extends object>(fields: T, secrets: ReadonlyArray<keyof T>): T {
 	const view = () => {
 		const copy: Record<PropertyKey, unknown> = { ...(fields as Record<PropertyKey, unknown>) };
-		for (const key of secrets) if (copy[key] !== undefined) copy[key] = "[Redacted]";
+		for (const key of secrets) {
+			if (copy[key] !== undefined) {
+				copy[key] = "[Redacted]";
+			}
+		}
 		return copy;
 	};
 	return Object.freeze(
@@ -35,10 +33,16 @@ const createTokenSet = (fields: TokenSet): TokenSet =>
  * `id_token` and every other field are dropped unread.
  */
 export function parseTokenResponse(response: JsonResponse, requestStart: number): TokenSet {
-	if (response.status < 200 || response.status >= 300) throw oauthFailure(response);
+	if (response.status < 200 || response.status >= 300) {
+		throw oauthFailure(response);
+	}
 	const body = jsonObject(response.body);
-	if (!body) throw new OAuthError("invalid_response", response.status);
-	if (body.error !== undefined) throw new OAuthError(oauthErrorCode(body.error), response.status);
+	if (!body) {
+		throw new OAuthError("invalid_response", response.status);
+	}
+	if (body.error !== undefined) {
+		throw new OAuthError(oauthErrorCode(body.error), response.status);
+	}
 	const { access_token, token_type, expires_in, refresh_token, scope } = body;
 	const valid =
 		typeof access_token === "string" &&
@@ -52,7 +56,9 @@ export function parseTokenResponse(response: JsonResponse, requestStart: number)
 				expires_in <= MAX_EXPIRES_IN_SECONDS)) &&
 		(refresh_token === undefined || (typeof refresh_token === "string" && refresh_token !== "")) &&
 		(scope === undefined || typeof scope === "string");
-	if (!valid) throw new OAuthError("invalid_response", response.status);
+	if (!valid) {
+		throw new OAuthError("invalid_response", response.status);
+	}
 	return createTokenSet({
 		accessToken: access_token,
 		tokenType: "Bearer",
@@ -130,7 +136,9 @@ export function createTokenClient(
 				redirect_uri: session.redirectUri,
 				code_verifier: internals.verifier,
 			});
-			for (const resource of internals.resource) body.append("resource", resource);
+			for (const resource of internals.resource) {
+				body.append("resource", resource);
+			}
 			return grant(body, signal);
 		},
 		async refresh(refreshToken, call = {}) {
@@ -142,8 +150,12 @@ export function createTokenClient(
 				grant_type: "refresh_token",
 				refresh_token: refreshToken,
 			});
-			if (checkScope(scope) !== undefined) body.set("scope", scope as string);
-			for (const value of checkResources(resource)) body.append("resource", value);
+			if (checkScope(scope) !== undefined) {
+				body.set("scope", scope as string);
+			}
+			for (const value of checkResources(resource)) {
+				body.append("resource", value);
+			}
 			return grant(body, signal);
 		},
 		async revoke(token, call = {}) {
@@ -155,13 +167,17 @@ export function createTokenClient(
 				throw new OAuthConfigError("invalid-option", "token must be a non-empty string");
 			}
 			const body = new URLSearchParams({ token });
-			if (tokenTypeHint !== undefined) body.set("token_type_hint", tokenTypeHint);
+			if (tokenTypeHint !== undefined) {
+				body.set("token_type_hint", tokenTypeHint);
+			}
 			const response = await postForm(server, fetchImpl, server.revocationEndpoint, body, {
 				signal,
 				timeoutMs: REVOCATION_TIMEOUT_MS,
 			});
 			// RFC 7009 §2.2: 200 is success and the body is not read.
-			if (response.status !== 200) throw oauthFailure(response);
+			if (response.status !== 200) {
+				throw oauthFailure(response);
+			}
 		},
 	} satisfies TokenClient);
 }

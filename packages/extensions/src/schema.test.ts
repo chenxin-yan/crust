@@ -23,7 +23,9 @@ function outputSchema(json: Record<string, unknown> | Error) {
 			jsonSchema: {
 				input: () => ({}),
 				output: () => {
-					if (json instanceof Error) throw json;
+					if (json instanceof Error) {
+						throw json;
+					}
 					return json;
 				},
 			},

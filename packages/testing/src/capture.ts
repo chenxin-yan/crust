@@ -30,7 +30,7 @@ export interface CaptureOptions {
 	 * Context instances that replace the same-name Contexts for the run, such as test doubles
 	 * from `factory.of(value)`, wherever they are provided. A name nothing provides is ignored.
 	 */
-	provide?: readonly AnyContextInstance[] | undefined;
+	provide?: ReadonlyArray<AnyContextInstance> | undefined;
 }
 
 /** Minimal structural surface of `execute()` the helpers invoke. */
@@ -56,7 +56,7 @@ export interface CapturedExecute {
 
 /** Captured text as the helpers return it: plain unless `raw` keeps escape sequences. */
 export function captureText(
-	chunks: readonly Buffer[],
+	chunks: ReadonlyArray<Buffer>,
 	options: CaptureOptions | undefined,
 ): string {
 	const text = Buffer.concat(chunks).toString("utf8");
@@ -64,9 +64,14 @@ export function captureText(
 }
 
 function replaceEnv(env: Environment): void {
-	for (const name of Object.keys(process.env)) delete process.env[name];
-	for (const [name, value] of Object.entries(env))
-		if (value !== undefined) process.env[name] = value;
+	for (const name of Object.keys(process.env)) {
+		delete process.env[name];
+	}
+	for (const [name, value] of Object.entries(env)) {
+		if (value !== undefined) {
+			process.env[name] = value;
+		}
+	}
 }
 
 // The environment and working directory belong to the process: replacing them while another
@@ -79,7 +84,9 @@ let replacing = false;
  */
 export function isolate<T>(options: CaptureOptions | undefined, fn: () => Promise<T>): Promise<T> {
 	const cwd = options?.cwd;
-	if (options?.env === undefined && cwd === undefined) return fn();
+	if (options?.env === undefined && cwd === undefined) {
+		return fn();
+	}
 	// shortcut: a run without `env` or `cwd` that starts during a replacement is not caught, because
 	// telling it from a run nested in withEnv() needs AsyncLocalStorage.
 	if (replacing || activeExecutions > 0) {
@@ -91,15 +98,23 @@ export function isolate<T>(options: CaptureOptions | undefined, fn: () => Promis
 	const env = options?.env && { ...options.env };
 	const savedEnv = { ...process.env };
 	const savedCwd = process.cwd();
-	if (cwd !== undefined) process.chdir(cwd);
+	if (cwd !== undefined) {
+		process.chdir(cwd);
+	}
 	replacing = true;
-	if (env !== undefined) replaceEnv(env);
+	if (env !== undefined) {
+		replaceEnv(env);
+	}
 	return (async () => {
 		try {
 			return await fn();
 		} finally {
-			if (env !== undefined) replaceEnv(savedEnv);
-			if (cwd !== undefined) process.chdir(savedCwd);
+			if (env !== undefined) {
+				replaceEnv(savedEnv);
+			}
+			if (cwd !== undefined) {
+				process.chdir(savedCwd);
+			}
 			replacing = false;
 		}
 	})();
@@ -123,7 +138,9 @@ export async function executeInProcess(
 	app: ExecutableApp,
 	options: ExecuteOptions,
 ): Promise<number> {
-	if (activeExecutions === 0) exitCodeBeforeExecutions = process.exitCode;
+	if (activeExecutions === 0) {
+		exitCodeBeforeExecutions = process.exitCode;
+	}
 	activeExecutions++;
 	try {
 		return await app.execute(options);

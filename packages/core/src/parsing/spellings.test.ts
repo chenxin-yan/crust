@@ -14,11 +14,15 @@ const flags = {
 describe("flag spelling table", () => {
 	it("drives parsing and routing for equals values and short bundles", () => {
 		const root = createCommandNode("app");
-		for (const [name, def] of Object.entries(flags)) registerFlag(root, name, def, "local");
+		for (const [name, def] of Object.entries(flags)) {
+			registerFlag(root, name, def, "local");
+		}
 		// Routing only forwards pre-subcommand flags the child can parse, so the
 		// child carries the same flags (as Context propagation would).
 		const run = createCommandNode("run");
-		for (const [name, def] of Object.entries(flags)) registerFlag(run, name, def, "owned");
+		for (const [name, def] of Object.entries(flags)) {
+			registerFlag(run, name, def, "owned");
+		}
 		root.subCommands.run = run;
 
 		expect(resolveCommand(root, ["--config=app.json", "run"])).toMatchObject({

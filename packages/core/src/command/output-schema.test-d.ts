@@ -2,7 +2,8 @@ import type { StandardSchema } from "@crustjs/utils/schema";
 import { z } from "zod";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { Crust, defineCommand, type RunOutcome } from "../index.ts";
+import { Crust, defineCommand } from "../index.ts";
+import type { RunOutcome } from "../index.ts";
 
 type Completed<O> = Awaited<O> extends RunOutcome<infer Result> ? Result : never;
 
@@ -55,7 +56,7 @@ function _subcommandResultsUseTheSchemaOutput() {
 		.add(show)
 		.command("list", (cmd) => cmd.output(z.array(user)).action(() => []));
 	const shown: Promise<RunOutcome<User>> = app.run(["show"]);
-	const listed: Promise<RunOutcome<User[]>> = app.run(["list"]);
+	const listed: Promise<RunOutcome<Array<User>>> = app.run(["list"]);
 	void shown;
 	void listed;
 }

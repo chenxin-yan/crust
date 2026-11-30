@@ -1,10 +1,13 @@
-import { isJsonObject, type JsonObject, type JsonValue } from "@crustjs/utils/json";
-import { type RunProcessResult, runProcess, which } from "@crustjs/utils/process";
+import { isJsonObject } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
+import { runProcess, which } from "@crustjs/utils/process";
+import type { RunProcessResult } from "@crustjs/utils/process";
 import satisfies from "semver/functions/satisfies.js";
 import validVersion from "semver/functions/valid.js";
 import validRange from "semver/ranges/valid.js";
 
-import { BUN_TARGETS, type BuildRuntime, type BunTarget, hostTarget } from "./targets.ts";
+import { BUN_TARGETS, hostTarget } from "./targets.ts";
+import type { BuildRuntime, BunTarget } from "./targets.ts";
 
 export type BuildRunner = {
 	command: string;
@@ -93,7 +96,7 @@ export function bunCompileTarget(
  * fallback and no `-baseline` alias can stand in for it (arm64 hosts).
  */
 export function assertTargetsBuildableWithoutBun(
-	targets: readonly BunTarget[],
+	targets: ReadonlyArray<BunTarget>,
 	runner: BuildRunner,
 	host = hostTarget(BUN_TARGETS),
 ): void {
@@ -184,12 +187,16 @@ export function assertCompilerSatisfiesEngines(
 	userPackageJson: JsonObject,
 ): void {
 	const { engines } = userPackageJson;
-	if (engines === undefined) return;
+	if (engines === undefined) {
+		return;
+	}
 	if (!isJsonObject(engines)) {
 		throw new Error("package.json engines must be an object of runtime version ranges.");
 	}
 	const constraint = engines[compiler.runtime];
-	if (constraint === undefined) return;
+	if (constraint === undefined) {
+		return;
+	}
 	const field = `package.json engines.${compiler.runtime}`;
 	if (!isVersionRange(constraint)) {
 		throw new Error(
