@@ -425,6 +425,9 @@ importers:
       '@crustjs/store':
         specifier: workspace:^
         version: link:../store
+      '@crustjs/utils':
+        specifier: workspace:^
+        version: link:../utils
       typescript:
         specifier: '>=5.9.0'
         version: 7.0.2

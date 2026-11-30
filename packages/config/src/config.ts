@@ -7,12 +7,14 @@ import type {
 	ExtensionContext,
 	FlagDef,
 	FlagsDef,
+	NoKeys,
 	ValidatedInput,
 } from "@crustjs/core";
 import { formatDescription, parseFlagValues } from "@crustjs/core/tooling";
 import type { LocalValueBrand } from "@crustjs/core/tooling";
 // Types only: the store loads when a command first reads the files, never at start-up.
 import type { StoreFormat } from "@crustjs/store";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
 declare const settingKey: unique symbol;
 
@@ -50,7 +52,7 @@ type AllKeys<T> = T extends unknown ? keyof T : never;
 
 /** A property no setting has, which a generic record of settings would otherwise admit. */
 type KnownPropertiesBrand<D> = [Exclude<keyof D, AllKeys<ConfigSetting>>] extends [never]
-	? {}
+	? unknown
 	: {
 			readonly FIX_UNKNOWN_PROPERTY: `a setting has no property "${Exclude<keyof D, AllKeys<ConfigSetting>> & string}"`;
 		};
@@ -68,7 +70,7 @@ export type SettingValue<D> = D extends unknown
 	: never;
 
 /** One item of a setting as a file holds it: what the user types for a `parse` setting. */
-type FileItem<D> = D extends { parse: (text: string) => unknown }
+type FileItem<D> = D extends { parse: (text: string) => infer _Output }
 	? string
 	: D extends { choices: ReadonlyArray<infer C> }
 		? C
@@ -180,12 +182,12 @@ export interface Config<
 		target: { readonly project: true },
 	): Promise<void>;
 	/** Binds the files' values into the flags `config.flag()` gave: `.extend(config.extension)`. */
-	readonly extension: Extension<{}, [], {}, Commands>;
+	readonly extension: Extension<NoKeys, [], NoKeys, Commands>;
 	/**
 	 * The JSON Schema (draft 2020-12) of the user's JSON config file, or with `{ project: true }`
 	 * of the project file: the settings that file may hold.
 	 */
-	jsonSchema(target?: { readonly project: true }): Record<string, unknown>;
+	jsonSchema(target?: { readonly project: true }): JsonObject;
 }
 
 /**
@@ -197,7 +199,7 @@ type KnownNamesBrand<G> = [OpenNames<G>] extends [never]
 	: { readonly FIX_SETTING_NAMES_UNKNOWN: "write each setting of a group by name" };
 
 /** The keys of `G` that are no single name: `string`, or a pattern such as `plugin-${string}`. */
-type OpenNames<G> = keyof { [K in keyof G as {} extends Record<K, 1> ? K : never]: 1 };
+type OpenNames<G> = keyof { [K in keyof G as NoKeys extends Record<K, 1> ? K : never]: 1 };
 
 /** Same value brands as defineFlag (default within choices, synchronous parse), per setting. */
 type CheckedSettings<G> = {
@@ -206,10 +208,15 @@ type CheckedSettings<G> = {
 	KnownNamesBrand<G>;
 
 /** A group's settings: none for a group given as `undefined`. */
-type Group<G> = G extends ConfigSettings ? G : {};
+type Group<G> = G extends ConfigSettings ? G : NoKeys;
 
 /** The settings that are in two groups. */
 type InTwoGroups<U, P, B> = (keyof U & keyof P) | (keyof U & keyof B) | (keyof P & keyof B);
+
+/** The flags of `config set` and `config unset`: `--project`, when the config has two files. */
+type ProjectFlag = {
+	project?: { readonly type: "boolean"; readonly description: string };
+};
 
 /** The variable name the files' text is converted under, as the text of an environment variable. */
 const TEXT = "CRUST_CONFIG_TEXT";
@@ -220,7 +227,7 @@ type ConfigFile = {
 	readonly may: (key: string) => boolean;
 	readonly path: string;
 	readonly values: FileValues;
-	readonly error?: unknown;
+	readonly error?: Error;
 };
 
 /**
@@ -245,13 +252,15 @@ async function convert(
 	}
 }
 
-/** A file value as words, one per item: a number or boolean as its text. */
+/** One item of a file value as a word: a number or boolean as its text. */
+const fileWord = (item: unknown) =>
+	typeof item === "string" || typeof item === "number" || typeof item === "boolean"
+		? String(item)
+		: undefined;
+
+/** A file value as words, one per item. */
 function fileWords(key: string, def: ConfigSetting, value: unknown, path: string) {
-	const word = (item: unknown) =>
-		typeof item === "string" || typeof item === "number" || typeof item === "boolean"
-			? String(item)
-			: undefined;
-	const words = def.multiple && Array.isArray(value) ? value.map(word) : [word(value)];
+	const words = def.multiple && Array.isArray(value) ? value.map(fileWord) : [fileWord(value)];
 	if (words.every((item) => item !== undefined)) {
 		return words;
 	}
@@ -259,6 +268,60 @@ function fileWords(key: string, def: ConfigSetting, value: unknown, path: string
 		"PARSE",
 		`Expected ${def.multiple ? "a value or a list of values" : "one value"} for "${key}" in ${path}.`,
 	);
+}
+
+/** The first file that gives `key` a value: a value that converts to nothing gives none. */
+async function fromFiles(key: string, def: ConfigSetting, files: ReadonlyArray<ConfigFile>) {
+	for (const { may, path, values, error } of files) {
+		if (!may(key)) {
+			continue;
+		}
+		// Only a setting this file may hold fails on it.
+		if (error !== undefined) {
+			throw error;
+		}
+		if (!Object.hasOwn(values, key)) {
+			continue;
+		}
+		const words = fileWords(key, def, values[key], path);
+		const converted = await Promise.all(
+			words.map((word) => convert(def, { [TEXT]: word }, TEXT, `"${key}" in ${path}`)),
+		);
+		const value = def.multiple
+			? converted.flat().filter((item) => item !== undefined)
+			: converted[0];
+		if (value !== undefined && !(Array.isArray(value) && value.length === 0)) {
+			return { path, words, value };
+		}
+	}
+	return undefined;
+}
+
+/** A setting's value and where it comes from: its variable, the files, then its default. */
+async function resolve(
+	key: string,
+	def: ConfigSetting,
+	files: () => Promise<Array<ConfigFile>>,
+): Promise<{ value: unknown; source: ConfigSource }> {
+	// The first variable that is set, as core picks it, whatever its text converts to.
+	const variable = [def.env ?? []].flat().find((candidate) => {
+		const raw = Object.hasOwn(process.env, candidate) ? process.env[candidate] : undefined;
+		return raw !== undefined && !(raw === "" && def.type === "boolean");
+	});
+	if (variable !== undefined) {
+		const value = await convert(def, process.env, variable, `"${key}" (from $${variable})`);
+		if (value !== undefined) {
+			return { value, source: { kind: "env", name: variable } };
+		}
+	}
+	const file = await fromFiles(key, def, await files());
+	if (file !== undefined) {
+		return { value: file.value, source: { kind: "file", path: file.path } };
+	}
+	// Core's own default: a `parse` setting's default is parsed, as on the flag.
+	const { env: _env, required: _required, aliases: _aliases, ...withDefault } = def;
+	const value = (await parseFlagValues({ value: withDefault }, {})).value;
+	return { value, source: value === undefined ? { kind: "unset" } : { kind: "default" } };
 }
 
 /** A store field that holds whatever the file holds: core converts a setting's value. */
@@ -269,22 +332,38 @@ const ANY_VALUE = {
 };
 
 /** A store's failure as the config file's: the store's own message names a "store file". */
-function fileError(error: unknown, path: string, action: "read" | "save"): unknown {
-	const { code, details } = error as {
-		code?: unknown;
-		details?: { issues?: ReadonlyArray<{ message: string }> };
-	};
+function fileError(error: unknown, path: string, action: "read" | "save"): Error {
+	// By its code and shape, not its class: a format's own parse or stringify error may say
+	// PARSE or VALIDATION too.
+	const { code, details }: { code?: unknown; details?: unknown } =
+		typeof error === "object" && error !== null ? error : {};
 	if (code === "PARSE") {
 		// Not the parser's message: it may repeat the file's text.
 		return new CrustError("PARSE", `Malformed config file: ${path}`).withCause(error);
 	}
-	if (code === "VALIDATION" && details?.issues !== undefined) {
-		const reasons = details.issues.map((issue) => issue.message).join("; ");
-		return new CrustError("VALIDATION", `Cannot save ${path}: ${reasons}`).withCause(error);
+	if (code === "VALIDATION") {
+		const issues: unknown =
+			typeof details === "object" && details !== null && "issues" in details
+				? details.issues
+				: undefined;
+		if (Array.isArray(issues)) {
+			// The issues' messages, not the error's own: it may repeat the values being saved.
+			const reasons = issues
+				.flatMap((issue: unknown) => {
+					const message: unknown =
+						typeof issue === "object" && issue !== null && "message" in issue
+							? issue.message
+							: undefined;
+					return typeof message === "string" ? [message] : [];
+				})
+				.join("; ");
+			return new CrustError("VALIDATION", `Cannot save ${path}: ${reasons}`).withCause(error);
+		}
 	}
-	return action === "read"
-		? new CrustError("PARSE", `Cannot read config file: ${path}`).withCause(error)
-		: error;
+	if (action === "read") {
+		return new CrustError("PARSE", `Cannot read config file: ${path}`).withCause(error);
+	}
+	return Error.isError(error) ? error : new Error(`Cannot save ${path}`, { cause: error });
 }
 
 /** The nearest `file` from the working directory up. */
@@ -301,6 +380,12 @@ function nearest(file: string): string | undefined {
 	}
 }
 
+const toStderr = (line: string) => void process.stderr.write(`${line}\n`);
+
+/** Where `config list` says a value comes from. */
+const origin = (source: ConfigSource) =>
+	source.kind === "env" ? `$${source.name}` : source.kind === "file" ? source.path : source.kind;
+
 /** How `config list` and `config get` print a value. */
 function shown(value: unknown, separator: string): string {
 	return Array.isArray(value) ? value.join(separator) : String(value);
@@ -316,9 +401,9 @@ function shown(value: unknown, separator: string): string {
  */
 export function defineConfig<
 	// `| undefined`: a group given as `undefined` is then inferred as that, not as every name.
-	const U extends ConfigSettings | undefined = {},
-	const P extends ConfigSettings | undefined = {},
-	const B extends ConfigSettings | undefined = {},
+	const U extends ConfigSettings | undefined = NoKeys,
+	const P extends ConfigSettings | undefined = NoKeys,
+	const B extends ConfigSettings | undefined = NoKeys,
 	const C extends boolean = false,
 >(
 	options: ConfigOptions<U, P, B> & {
@@ -344,7 +429,7 @@ export function defineConfig<
 		both: options.both ?? {},
 	};
 	// `config list` and help show them in this order.
-	const settings: ConfigSettings = { ...groups.both, ...groups.user, ...groups.project };
+	const settings = { ...groups.both, ...groups.user, ...groups.project };
 	const fileExtension = format?.extension ?? "json";
 	const userName = `${options.files?.user ?? "config"}.${fileExtension}`;
 	const projectName = `${options.files?.project ?? `${name}.config`}.${fileExtension}`;
@@ -360,7 +445,6 @@ export function defineConfig<
 	const hasProject = projectKeys.length > 0;
 	// A flag's `config` is `<name>:<key>`, so two configs with a same-named setting stay apart.
 	const prefix = `${name}:`;
-	const isKey = (key: string) => Object.hasOwn(settings, key);
 	// The store loads when a command first reads the files, never at start-up.
 	const userPath = async () =>
 		process
@@ -437,7 +521,14 @@ export function defineConfig<
 				}
 				read.push({ may, path, values });
 			} catch (error) {
-				read.push({ may, path, values: {}, error });
+				read.push({
+					may,
+					path,
+					values: {},
+					error: Error.isError(error)
+						? error
+						: new CrustError("PARSE", `Cannot read config file: ${path}`).withCause(error),
+				});
 			}
 		};
 		const found = hasProject ? nearest(projectName) : undefined;
@@ -454,61 +545,6 @@ export function defineConfig<
 	const filesOnce = (warn: (line: string) => void) => {
 		let pending: Promise<Array<ConfigFile>> | undefined;
 		return () => (pending ??= readFiles(warn));
-	};
-
-	/** The first file that gives `key` a value: a value that converts to nothing gives none. */
-	const fromFiles = async (key: string, files: ReadonlyArray<ConfigFile>) => {
-		const def = settings[key]!;
-		for (const { may, path, values, error } of files) {
-			if (!may(key)) {
-				continue;
-			}
-			// Only a setting this file may hold fails on it.
-			if (error !== undefined) {
-				// oxlint-disable-next-line typescript/only-throw-error -- rethrows the value a config file's read failed with.
-				throw error;
-			}
-			if (!Object.hasOwn(values, key)) {
-				continue;
-			}
-			const words = fileWords(key, def, values[key], path);
-			const converted = await Promise.all(
-				words.map((word) => convert(def, { [TEXT]: word }, TEXT, `"${key}" in ${path}`)),
-			);
-			const value = def.multiple
-				? converted.flat().filter((item) => item !== undefined)
-				: converted[0];
-			if (value !== undefined && !(Array.isArray(value) && value.length === 0)) {
-				return { path, words, value };
-			}
-		}
-		return undefined;
-	};
-
-	const resolve = async (
-		key: string,
-		files: () => Promise<Array<ConfigFile>>,
-	): Promise<{ value: unknown; source: ConfigSource }> => {
-		const def = settings[key]!;
-		// The first variable that is set, as core picks it, whatever its text converts to.
-		const variable = [def.env ?? []].flat().find((candidate) => {
-			const raw = Object.hasOwn(process.env, candidate) ? process.env[candidate] : undefined;
-			return raw !== undefined && !(raw === "" && def.type === "boolean");
-		});
-		if (variable !== undefined) {
-			const value = await convert(def, process.env, variable, `"${key}" (from $${variable})`);
-			if (value !== undefined) {
-				return { value, source: { kind: "env", name: variable } };
-			}
-		}
-		const file = await fromFiles(key, await files());
-		if (file !== undefined) {
-			return { value: file.value, source: { kind: "file", path: file.path } };
-		}
-		// Core's own default: a `parse` setting's default is parsed, as on the flag.
-		const { env: _env, required: _required, aliases: _aliases, ...withDefault } = def;
-		const value = (await parseFlagValues({ value: withDefault }, {})).value;
-		return { value, source: value === undefined ? { kind: "unset" } : { kind: "default" } };
 	};
 
 	// Read when a save is asked for, not when its turn comes: the working directory may have changed.
@@ -563,17 +599,19 @@ export function defineConfig<
 		return queued(() => saveNow(values, projectPath));
 	};
 
-	const toStderr = (line: string) => void process.stderr.write(`${line}\n`);
-
 	/** The files' values for the config flags the run left out, as the words core converts. */
 	const fromFilesFor = async (ctx: ExtensionContext) => {
-		const wanted = Object.entries(ctx.command.flags).filter(([flagName, flag]) => {
+		const wanted = Object.entries(ctx.command.flags).flatMap(([flagName, flag]) => {
 			const source = ctx.sources.flags[flagName];
-			return (
-				flag.config?.startsWith(prefix) === true &&
-				isKey(flag.config.slice(prefix.length)) &&
-				(source === undefined || source === "default")
-			);
+			if (
+				flag.config?.startsWith(prefix) !== true ||
+				(source !== undefined && source !== "default")
+			) {
+				return [];
+			}
+			const key = flag.config.slice(prefix.length);
+			// Own keys only: a flag's key may name an inherited member such as `constructor`.
+			return Object.hasOwn(settings, key) ? [{ flagName, flag, key, def: settings[key]! }] : [];
 		});
 		// No file is read, and none can fail, for a command whose config flags the run gave.
 		if (wanted.length === 0) {
@@ -581,9 +619,9 @@ export function defineConfig<
 		}
 		const read = await readFiles((line) => ctx.stderr(line));
 		const flags: Record<string, string | Array<string>> = {};
-		for (const [flagName, flag] of wanted) {
+		for (const { flagName, flag, key, def } of wanted) {
 			// Converted here, so an error names the file; core converts the same words again.
-			const file = await fromFiles(flag.config!.slice(prefix.length), read);
+			const file = await fromFiles(key, def, read);
 			if (file !== undefined) {
 				flags[flagName] = flag.multiple ? file.words : file.words[0]!;
 			}
@@ -613,12 +651,11 @@ export function defineConfig<
 				title: "Configuration",
 				body: [
 					`A flag for a setting that the run does not give takes its environment variable, then ${where.join(", then ")}, then its default.`,
-					...keys
-						.filter((key) => !settings[key]!.hidden)
-						.map((key) => {
-							const def = settings[key]!;
-							return `${key.padEnd(width)}  ${formatDescription(def.description, def.default, def.choices, undefined, def.env)}${only(key)}`.trimEnd();
-						}),
+					...Object.entries(settings)
+						.filter(([, def]) => !def.hidden)
+						.map(([key, def]) =>
+							`${key.padEnd(width)}  ${formatDescription(def.description, def.default, def.choices, undefined, def.env)}${only(key)}`.trimEnd(),
+						),
 				].join("\n"),
 			},
 		]);
@@ -627,19 +664,21 @@ export function defineConfig<
 		const key = {
 			name: "key",
 			type: "string",
-			// SAFETY: the setting names, as the choices of the argument.
-			choices: keys as [string, ...Array<string>],
+			choices: keys,
 			required: true,
 			description: "A setting",
 		} as const;
 		// `--project` exists only when there are two files to choose from; the actions read it as
 		// optional, and a config with one file saves in it.
-		const inProjectFlag: {} =
-			hasUser && hasProject
-				? { project: { type: "boolean", description: `Use ${projectName}, not your own file` } }
-				: {};
-		const toProject = (setting: string, flags: object) => {
-			const project = !hasUser || (flags as { project?: boolean }).project === true;
+		const inProjectFlag: ProjectFlag = {};
+		if (hasUser && hasProject) {
+			inProjectFlag.project = {
+				type: "boolean",
+				description: `Use ${projectName}, not your own file`,
+			};
+		}
+		const toProject = (setting: string, projectFlag: boolean | undefined) => {
+			const project = !hasUser || projectFlag === true;
 			if (!project && !inUser(setting)) {
 				throw new CrustError(
 					"VALIDATION",
@@ -648,35 +687,35 @@ export function defineConfig<
 			}
 			return project;
 		};
-		const origin = (source: ConfigSource) =>
-			source.kind === "env"
-				? `$${source.name}`
-				: source.kind === "file"
-					? source.path
-					: source.kind;
 		return defineCommand("config", { description: "Read and change settings" }, (command) =>
 			command
 				.command("list", { description: "Show every setting, its value and its source" }, (list) =>
 					list.action(async ({ stdout, stderr }) => {
 						const files = filesOnce((line) => stderr(line));
 						const entries = await Promise.all(
-							keys.map(async (setting) => ({ setting, ...(await resolve(setting, files)) })),
+							Object.entries(settings).map(async ([setting, def]) => ({
+								setting,
+								...(await resolve(setting, def, files)),
+							})),
 						);
-						const values = entries.map(({ value }) =>
-							value === undefined ? "" : shown(value, ","),
-						);
-						const valueWidth = Math.max(0, ...values.map((value) => value.length));
-						entries.forEach(({ setting, source }, index) =>
+						const rows = entries.map(({ setting, value, source }) => ({
+							setting,
+							shownValue: value === undefined ? "" : shown(value, ","),
+							source,
+						}));
+						const valueWidth = Math.max(0, ...rows.map(({ shownValue }) => shownValue.length));
+						for (const { setting, shownValue, source } of rows) {
 							stdout(
-								`${setting.padEnd(width)}  ${values[index]!.padEnd(valueWidth)}  ${origin(source)}`,
-							),
-						);
+								`${setting.padEnd(width)}  ${shownValue.padEnd(valueWidth)}  ${origin(source)}`,
+							);
+						}
 					}),
 				)
 				.command("get", { description: "Print a setting's value" }, (get) =>
 					get.args(key).action(async ({ args, stdout, stderr }) => {
 						const { value } = await resolve(
 							args.key,
+							settings[args.key]!,
 							filesOnce((line) => stderr(line)),
 						);
 						if (value !== undefined) {
@@ -693,7 +732,7 @@ export function defineConfig<
 							const value = await convert(def, { [TEXT]: args.value }, TEXT, `"${args.key}"`);
 							// A `parse` setting keeps what the user typed, as a file holds it.
 							const saved = def.parse === undefined ? value : args.value;
-							const path = await save({ [args.key]: saved }, toProject(args.key, flags));
+							const path = await save({ [args.key]: saved }, toProject(args.key, flags.project));
 							stdout(`Saved ${args.key} in ${path}`);
 						}),
 				)
@@ -702,7 +741,10 @@ export function defineConfig<
 						.args(key)
 						.flags(inProjectFlag)
 						.action(async ({ args, flags, stdout }) => {
-							const path = await save({ [args.key]: undefined }, toProject(args.key, flags));
+							const path = await save(
+								{ [args.key]: undefined },
+								toProject(args.key, flags.project),
+							);
 							stdout(`Removed ${args.key} from ${path}`);
 						}),
 				),
@@ -712,8 +754,8 @@ export function defineConfig<
 	const config = {
 		flag: (key: string) => ({ ...settings[key], config: `${prefix}${key}` }),
 		get: async (key: string) => {
-			const { value } = await resolve(key, filesOnce(toStderr));
 			const def = settings[key]!;
+			const { value } = await resolve(key, def, filesOnce(toStderr));
 			if (value === undefined && def.required) {
 				const variables = [def.env ?? []].flat().map((variable) => `$${variable}`);
 				throw new CrustError(
@@ -725,9 +767,17 @@ export function defineConfig<
 		},
 		list: async () => {
 			const files = filesOnce(toStderr);
-			return Promise.all(keys.map(async (key) => ({ key, ...(await resolve(key, files)) })));
+			return Promise.all(
+				Object.entries(settings).map(async ([key, def]) => ({
+					key,
+					...(await resolve(key, def, files)),
+				})),
+			);
 		},
-		set: async (values: Record<string, unknown>, target?: { readonly project?: true }) => {
+		set: async (
+			values: ConfigValues<ConfigSettings, string>,
+			target?: { readonly project?: true },
+		) => {
 			// Copied and queued before anything is awaited: saves apply in call order, and the values
 			// checked are the values saved.
 			const patch = Object.fromEntries(
@@ -752,42 +802,49 @@ export function defineConfig<
 			});
 		},
 		extension: options.command ? extension.add(configCommand()) : extension,
-		jsonSchema: (target?: { readonly project: true }) =>
-			jsonSchema(
+		jsonSchema: (target?: { readonly project: true }) => {
+			// The keys the config was defined with: the caller's groups may have changed since.
+			const fileKeys = new Set(target?.project === true ? projectKeys : userKeys);
+			return jsonSchema(
 				name,
-				Object.fromEntries(
-					(target?.project === true ? projectKeys : userKeys).map((key) => [key, settings[key]!]),
-				),
-			),
+				Object.fromEntries(Object.entries(settings).filter(([key]) => fileKeys.has(key))),
+			);
+		},
 	};
 	// SAFETY: each member matches `Config`'s; the types of keys and values are erased here.
 	return Object.freeze(config) as never;
 }
 
 /** What a user writes in a file for one setting: the text type for `parse`, never the parsed value. */
-function settingSchema(def: ConfigSetting): Record<string, unknown> {
-	const item: Record<string, unknown> =
-		def.choices === undefined
-			? {
-					type: def.parse === undefined ? def.type : "string",
-					...(Number.isFinite(def.min) ? { minimum: def.min } : {}),
-					...(Number.isFinite(def.max) ? { maximum: def.max } : {}),
-				}
-			: { enum: [...def.choices] };
-	return {
-		...(def.multiple ? { type: "array", items: item } : item),
-		...(def.description === undefined ? {} : { description: def.description }),
-		...(def.default === undefined
-			? {}
-			: {
-					default: Array.isArray(def.default)
-						? [...(def.default as ReadonlyArray<unknown>)]
-						: def.default,
-				}),
-	};
+function settingSchema(def: ConfigSetting): JsonObject {
+	let item: JsonObject;
+	if (def.choices === undefined) {
+		item = { type: def.parse === undefined ? def.type : "string" };
+		// Each bound read once, so the value stated is the value checked.
+		const { min, max } = def;
+		if (typeof min === "number" && Number.isFinite(min)) {
+			item.minimum = min;
+		}
+		if (typeof max === "number" && Number.isFinite(max)) {
+			item.maximum = max;
+		}
+	} else {
+		item = { enum: [...def.choices] };
+	}
+	// Built in this key order: the file's schema lists them so.
+	const schema: JsonObject = def.multiple ? { type: "array", items: item } : item;
+	if (def.description !== undefined) {
+		schema.description = def.description;
+	}
+	if (def.default !== undefined) {
+		schema.default = Array.isArray(def.default)
+			? [...(def.default as ReadonlyArray<JsonValue>)]
+			: def.default;
+	}
+	return schema;
 }
 
-function jsonSchema(name: string, settings: ConfigSettings): Record<string, unknown> {
+function jsonSchema(name: string, settings: ConfigSettings): JsonObject {
 	return {
 		$schema: "https://json-schema.org/draft/2020-12/schema",
 		title: `${name} config file`,
