@@ -29,7 +29,8 @@ export type OutputDeclaration = StandardTyped & {
 /**
  * Declares a command's result for `.output()` without validating it: the result has type `T`,
  * which TypeScript checks against what the action completes with, and nothing runs at run time.
- * With `jsonSchema`, the command also publishes that JSON Schema as its output schema.
+ * With `jsonSchema`, a draft 2020-12 JSON Schema, the command also publishes it as its output
+ * schema.
  *
  * @example
  * ```ts
@@ -42,12 +43,16 @@ export function declareOutput<T>(jsonSchema?: JsonObject): StandardTyped<T> {
 	if (jsonSchema === undefined) {
 		return { "~standard": { version: 1, vendor: "crust" } };
 	}
+	// The schema is given in one dialect and is not translated: another target is refused, as the
+	// Standard JSON Schema spec asks of a converter that cannot produce it.
+	const convert = ({ target }: { readonly target: string }) => {
+		if (target !== "draft-2020-12") {
+			throw new Error(`declareOutput() holds a draft 2020-12 JSON Schema, not ${target}`);
+		}
+		return jsonSchema;
+	};
 	const declared: StandardJSONSchema<T> = {
-		"~standard": {
-			version: 1,
-			vendor: "crust",
-			jsonSchema: { input: () => jsonSchema, output: () => jsonSchema },
-		},
+		"~standard": { version: 1, vendor: "crust", jsonSchema: { input: convert, output: convert } },
 	};
 	return declared;
 }

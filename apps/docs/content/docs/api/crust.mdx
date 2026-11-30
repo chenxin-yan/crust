@@ -243,7 +243,7 @@ const whoami = new Crust("whoami")
 
 ### `declareOutput<T>(jsonSchema?)`
 
-Builds a declaration for `.output()`: the result has type `T`, which TypeScript checks against what the action completes with, and nothing is validated at run time. With a JSON Schema, the command publishes it as its output schema.
+Builds a declaration for `.output()`: the result has type `T`, which TypeScript checks against what the action completes with, and nothing is validated at run time. With a draft 2020-12 JSON Schema, the command publishes it as its output schema.
 
 ```ts
 interface Report {

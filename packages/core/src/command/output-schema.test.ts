@@ -52,6 +52,16 @@ describe(".output()", () => {
 		expect((await published.snapshot()).outputSchema).toEqual(jsonSchema);
 	});
 
+	it("declareOutput() converts only to draft 2020-12, the dialect of the schema it was given", () => {
+		const jsonSchema = { type: "array", prefixItems: [{ type: "string" }] };
+		const { jsonSchema: converters } = declareOutput<[string]>(jsonSchema)["~standard"];
+
+		expect(converters.input({ target: "draft-2020-12" })).toBe(jsonSchema);
+		expect(converters.output({ target: "draft-2020-12" })).toBe(jsonSchema);
+		expect(() => converters.input({ target: "draft-07" })).toThrow("draft-07");
+		expect(() => converters.output({ target: "openapi-3.0" })).toThrow("openapi-3.0");
+	});
+
 	it("completes an actionless declaration with undefined", async () => {
 		const declared: StandardTyped<number> = { "~standard": { version: 1, vendor: "crust-test" } };
 
