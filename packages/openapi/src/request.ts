@@ -41,9 +41,15 @@ export class ApiResponseError extends Error {
 
 const LOCATIONS = ["path", "query", "header"] as const;
 
+/** An operation's parameter values by location, each table keyed by the spec's parameter names. */
+export type ParamTables = {
+	// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Command converters can produce arbitrary values; each supplied path, query or header value is checked for its operation before serialization.
+	[Location in Param["in"]]: Record<string, unknown>;
+};
+
 /** What {@link buildRequest} takes: a {@link CallInput}, whose values it checks itself. */
 export type RequestInput = {
-	readonly [Location in (typeof LOCATIONS)[number]]?: Readonly<Record<string, unknown>> | undefined;
+	readonly [Location in (typeof LOCATIONS)[number]]?: Readonly<ParamTables[Location]> | undefined;
 } & { readonly body?: unknown };
 
 /** A 2xx status of the spec: `"200"` or a range such as `"2XX"`. */
@@ -71,6 +77,7 @@ function invalid(op: Operation, message: string): CrustError {
 }
 
 /** An object literal or `Object.create(null)`: not an array, a class instance or a function. */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the guard checks only the prototype; a plain object's own values are whatever the caller put there.
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
 	if (typeof value !== "object" || value === null) {
 		return false;

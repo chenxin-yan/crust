@@ -67,7 +67,13 @@ import {
 	registerFlag,
 	sameFlags,
 } from "./node.ts";
-import type { AddedChild, ChildEntry, CommandNode, FlagShapes } from "./node.ts";
+import type {
+	AddedChild,
+	ChildEntry,
+	CommandNode,
+	ExtensionRegistration,
+	FlagShapes,
+} from "./node.ts";
 import { commandNotFound, missingCommand, resolveCommand, snapshotPaths } from "./router.ts";
 import type { CommandRoute } from "./router.ts";
 import {
@@ -77,6 +83,7 @@ import {
 	createSnapshotProjector,
 	extraEntries,
 } from "./snapshot.ts";
+import type { CommandSnapshot } from "./snapshot.ts";
 import type { CommandShape, ShapeRunOutcome } from "./typed-run.ts";
 
 /** The process's stdout or stderr. Only a terminal has a width, and reading it needs the stream. */
@@ -97,13 +104,12 @@ function outputStream(
 	sink: OutputSink,
 	write: (chunk: string | Uint8Array) => void = (chunk) => sink.write(chunk),
 ): OutputStream {
-	// SAFETY: the properties defined below complete the callable to the OutputStream shape.
-	// oxlint-disable-next-line quality/no-chained-type-assertions -- see SAFETY above.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript types `Object.defineProperties` as returning its first argument's type, so the callable's type never gains the properties defined on it.
 	return Object.defineProperties((text: string) => write(`${text}\n`), {
 		write: { value: write },
 		isTTY: { get: () => sink.isTTY === true },
 		columns: { get: () => sink.columns },
-	}) as unknown as OutputStream;
+	}) as OutputStream;
 }
 
 type InputSource = NonNullable<NonNullable<ExecuteOptions["io"]>["stdin"]>;
@@ -159,7 +165,9 @@ function inputStream(input: InputSource | undefined, signal: AbortSignal): Invoc
 	}
 	// A Node.js readable is read as it is, so the "in use" check sees its other consumers.
 	const stream = () =>
-		input && !(input instanceof process.getBuiltinModule("node:stream").Readable)
+		input &&
+		// oxlint-disable-next-line @nkzw/no-instanceof -- `node:stream` has no brand check for `Readable`: `isReadable` reports a stream's state, and a duck-typed test would also accept the async iterables read through `pull`.
+		!(input instanceof process.getBuiltinModule("node:stream").Readable)
 			? pull(input)
 			: readInput(input ?? process.stdin, signal);
 	return {
@@ -537,12 +545,12 @@ const preparedInvocations = new WeakMap<CommandNode, PreparedInvocation>();
 
 /**
  * Root children materialized against Extension providers, by the builder's final
- * Extension list (`extensionPositions` changes with it), then `.add()` cell. Apps
+ * Extension registrations (each with its position), then `.add()` cell. Apps
  * derived from one builder that keep the list, such as `app.flags(...)` after
  * `.extend()`, run each recipe once.
  */
 const providedChildren = new WeakMap<
-	ReadonlyArray<ExtensionData>,
+	ReadonlyArray<ExtensionRegistration>,
 	WeakMap<AddedChild, CommandNode>
 >();
 
@@ -627,7 +635,7 @@ export function buildExtensionTree(
 	node: CommandNode,
 	materializeCommandDefinition: MaterializeCommandDefinition,
 ): PreparedInvocation {
-	const extensions = Object.freeze([...node.extensions]);
+	const extensions = Object.freeze(node.extensions.map(({ extension }) => extension));
 	// By name, not `.extend()` order, so help lists Extension flags the same for every order.
 	const extensionFlags = extensions.flatMap((extension) =>
 		Object.entries(extension.flags).map(([name, { recursive = true, ...def }]) => ({
@@ -683,11 +691,9 @@ export function buildExtensionTree(
 		}
 		noAction = { by: extension.id, run: extension.hooks.noAction };
 	}
-	const providers: Array<ExtensionProvider> = extensions.flatMap((extension) => {
-		// SAFETY: .extend() records a position for every id it adds to the list.
-		const position = node.extensionPositions!.get(extension.id)!;
-		return extension.provide.map((instance) => ({ instance, position, extension: extension.id }));
-	});
+	const providers: Array<ExtensionProvider> = node.extensions.flatMap(({ extension, position }) =>
+		extension.provide.map((instance) => ({ instance, position, extension: extension.id })),
+	);
 	const hookContexts = extensions.flatMap((extension) => extension.use);
 	// The definitions of one `.add()` call share its parent.
 	const installed = new Map<CommandNode, CommandNode>();
@@ -882,6 +888,7 @@ async function parseCommandArgv(
 	root: CommandNode,
 	path: ReadonlyArray<string>,
 	argv: ReadonlyArray<string>,
+	snapshotAt: SnapshotAt,
 ): Promise<ParsedCommandArgv> {
 	if (path[0] !== root.meta.name) {
 		throw new CrustError(
@@ -893,7 +900,14 @@ async function parseCommandArgv(
 	const parsed = parseArgs(command, [...argv]);
 	validateParsed(command, parsed);
 	const { args, flags } = await applySchemas(command, parsed);
-	return { path: Object.freeze([...commandPath]), args, flags };
+	return {
+		path: Object.freeze([...commandPath]),
+		args,
+		flags,
+		get command() {
+			return snapshotAt(command, commandPath);
+		},
+	};
 }
 
 function resolveStructuredInput(
@@ -916,20 +930,27 @@ function lazySnapshots(
 	prepared: PreparedInvocation,
 	command: CommandNode,
 	commandPath: ReadonlyArray<string>,
-): Pick<ExtensionContext, "rootCommand" | "command"> {
+): Pick<ExtensionContext, "rootCommand" | "command"> & { readonly at: SnapshotAt } {
 	const project = createSnapshotProjector(prepared.rootNode);
+	const at: SnapshotAt = (node, path) => {
+		const snapshot = project(node);
+		// `unknownCommand(command, name)` reads it.
+		snapshotPaths.set(snapshot, path);
+		return snapshot;
+	};
 	return {
 		get rootCommand() {
 			return project(prepared.rootNode);
 		},
 		get command() {
-			const snapshot = project(command);
-			// `unknownCommand(command, name)` reads it.
-			snapshotPaths.set(snapshot, commandPath);
-			return snapshot;
+			return at(command, commandPath);
 		},
+		at,
 	};
 }
+
+/** The snapshot of a prepared command at its canonical path, from one invocation's projection. */
+type SnapshotAt = (node: CommandNode, commandPath: ReadonlyArray<string>) => CommandSnapshot;
 
 /**
  * The flag handler that takes the invocation: eager handlers first, then the flag given
@@ -1071,7 +1092,7 @@ async function dispatch(
 		commandPath,
 		commandPathOf: (definition: AnyCommandDefinition) => commandPathOf(rootNode, definition),
 		parseCommandArgv: (path: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
-			parseCommandArgv(rootNode, path, commandArgv),
+			parseCommandArgv(rootNode, path, commandArgv, snapshots.at),
 		get args() {
 			return bound.args;
 		},
@@ -1163,6 +1184,7 @@ async function dispatch(
 	};
 
 	/** Deliver each yielded event live and return the generator's `return` value. */
+	// oxlint-disable-next-line quality/no-unknown-returns -- `drain` returns the erased generator's completion value, not one of its yielded events; dispatch may further validate or replace that value.
 	const drain = async (generator: AsyncGenerator, events: Array<unknown>): Promise<unknown> => {
 		let done = false;
 		try {
@@ -1456,7 +1478,7 @@ async function renderFailure(
 			commandPathOf: (definition: AnyCommandDefinition) =>
 				commandPathOf(prepared.rootNode, definition),
 			parseCommandArgv: (path, commandArgv) =>
-				parseCommandArgv(prepared.rootNode, path, commandArgv),
+				parseCommandArgv(prepared.rootNode, path, commandArgv, snapshots.at),
 			args: Object.freeze({}),
 			flags: Object.freeze({}),
 			sources: Object.freeze({ args: sourceRecord([]), flags: sourceRecord([]) }),

@@ -1410,6 +1410,17 @@ describe("api with json()", () => {
 		}
 	});
 
+	it("returns a JSON body too deep to walk as its text", async () => {
+		const deep = `${"[".repeat(100_000)}-0${"]".repeat(100_000)}`;
+		stubFetch(() => new Response(deep));
+
+		expect(await captureExecute(jsonApp(), ["api", "/users", "--json"])).toEqual({
+			stdout: `${JSON.stringify(deep)}\n`,
+			stderr: "",
+			exitCode: 0,
+		});
+	});
+
 	it("prints --list and --spec as JSON data on stdout", async () => {
 		const list = await captureExecute(jsonApp(), ["api", "--list", "--json"]);
 		const operation = await captureExecute(jsonApp(), ["api", "--spec", "listUsers", "--json"]);

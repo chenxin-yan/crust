@@ -11,7 +11,12 @@ import type { ExtensionBuilder, ExtensionContext, ExtensionDefaults } from "../a
 import { CrustError } from "../errors.ts";
 import type { ArgsDef, FlagsDef, ParsedFlagValue, RunInputPayload } from "../types.ts";
 import { Crust, defineCommand } from "./crust.ts";
-import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "./crust.ts";
+import type {
+	AnyCrust,
+	CommandDefinition,
+	CommandDefinitionBuilder,
+	CommandGroupBuilder,
+} from "./crust.ts";
 import { unknownCommand } from "./router.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
@@ -454,6 +459,26 @@ describe("Crust .group()", () => {
 		expect(() => new NoInline("cli").group("G", (g) => g.command("child", (c) => c))).toThrow(
 			"no inline commands",
 		);
+	});
+
+	it("rejects a block that returns a group builder it was not handed", () => {
+		const foreign = expect.objectContaining({
+			code: "DEFINITION",
+			message:
+				'Group "G" block must return the group builder it received or one its calls returned',
+			details: { subject: "command", name: "cli", reason: "foreign-group-handle" },
+		});
+		const leaf = defineCommand("leaf", (c) => c.action(() => {}));
+		let saved: CommandGroupBuilder<any> | undefined;
+		new Crust("other").group("Other", (g) => (saved = g.add(leaf)));
+		const fromOtherApp = saved!;
+		expect(() => new Crust("cli").group("G", () => fromOtherApp)).toThrow(foreign);
+
+		expect(() =>
+			new Crust("cli").group("Sibling", (g) => (saved = g.add(leaf))).group("G", () => saved!),
+		).toThrow(foreign);
+
+		expect(() => new Crust("cli").group("G", (g) => new Proxy(g.add(leaf), {}))).toThrow(foreign);
 	});
 });
 

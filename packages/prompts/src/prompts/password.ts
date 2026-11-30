@@ -22,7 +22,7 @@ import { formatCancelled, formatPromptLine, formatSubmitted } from "../core/util
 // Types
 // ────────────────────────────────────────────────────────────────────────────
 
-interface PasswordBaseOptions {
+export interface PasswordBaseOptions {
 	/** The prompt message displayed to the user */
 	readonly message?: string | undefined;
 	/**
@@ -63,8 +63,11 @@ const SUBMITTED_MASK_LENGTH = 4;
 
 /** Count code points, the unit `handleTextEdit` moves the cursor by, so each mask char is one step. */
 function codePointCount(text: string): number {
-	// oxlint-disable-next-line typescript/no-misused-spread -- code points, not graphemes, match the cursor step.
-	return [...text].length;
+	let count = 0;
+	for (const _ of text) {
+		count++;
+	}
+	return count;
 }
 
 function renderPassword(

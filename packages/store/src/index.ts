@@ -21,6 +21,7 @@ export type {
 	InferStoreConfig,
 	Store,
 	StoreAccess,
+	StoreFileObject,
 	StoreFormat,
 	StoreMutationOptions,
 	StorePermissionBits,

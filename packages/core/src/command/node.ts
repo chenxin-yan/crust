@@ -16,7 +16,17 @@ import type { CommandGroup } from "./snapshot.ts";
 export const commandDefinitionInternal: unique symbol = Symbol.for("crust.commandDefinition");
 
 /** Runtime-erased Command Action; typed builders and run() own the specific result contract. */
+// oxlint-disable-next-line quality/no-unknown-returns -- One node type stores actions for every command; an action can return any value, including a promise or an async generator, and only the typed builder retains its result type.
 export type CommandAction = (ctx: CrustCommandContext) => unknown;
+
+/**
+ * An Extension registered with `.extend()`, and how many root `contexts` existed at its last
+ * registration: its providers replace those and yield to later ones.
+ */
+export interface ExtensionRegistration {
+	readonly extension: ExtensionData;
+	readonly position: number;
+}
 
 export interface CommandContext {
 	instance: AnyContextInstance;
@@ -81,13 +91,8 @@ export interface CommandNode {
 	inheritedDemands: ReadonlyArray<AnyContextFactory>;
 	/** Ids of Extensions this command uses for their Contexts; preparation checks the app extends each. */
 	usedExtensions: ReadonlyArray<string>;
-	/** Extensions registered via `.extend()` (root builder only) */
-	extensions: Array<ExtensionData>;
-	/**
-	 * Root builder only, set with `extensions`: how many root `contexts` existed at
-	 * each Extension's last registration. Its providers replace those and yield to later ones.
-	 */
-	extensionPositions?: ReadonlyMap<string, number>;
+	/** Extensions registered via `.extend()`, in registration order (root builder only) */
+	extensions: Array<ExtensionRegistration>;
 	/** The Command Action */
 	run?: CommandAction | undefined;
 	/** Schema from `.output()` that validates and transforms the action result, or only declares its type */
@@ -402,17 +407,15 @@ function sameDefinition(a: unknown, b: unknown): boolean {
 	if (!isPlainObject(a) || !isPlainObject(b)) {
 		return false;
 	}
-	const keys = definedKeys(a);
+	// A key holding `undefined` is an absent key: a definition accepts either.
+	const keys = Object.keys(a).filter((key) => a[key] !== undefined);
 	return (
-		keys.length === definedKeys(b).length && keys.every((key) => sameDefinition(a[key], b[key]))
+		keys.length === Object.keys(b).filter((key) => b[key] !== undefined).length &&
+		keys.every((key) => sameDefinition(a[key], b[key]))
 	);
 }
 
-// A key holding `undefined` is an absent key: a definition accepts either.
-function definedKeys(object: Record<string, unknown>): Array<string> {
-	return Object.keys(object).filter((key) => object[key] !== undefined);
-}
-
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- a nested default or choice can be any plain object of arbitrary values, read here by key; `Object.entries` would allocate a pair per key and runs up to twice as slow under Bun on this preparation path.
 function isPlainObject(value: unknown): value is Record<string, unknown> {
 	if (typeof value !== "object" || value === null) {
 		return false;

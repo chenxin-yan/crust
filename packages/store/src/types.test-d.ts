@@ -115,6 +115,16 @@ type Expect<T extends true> = T;
 		};
 		void invalidOptions;
 
+		// A widened FieldsDef is checked member by member: its schema member outputs `unknown`.
+		const widened: FieldsDef = { theme: { type: "string" } };
+		const widenedOptions: CreateStoreOptions<FieldsDef> = {
+			dirPath: "/tmp",
+			name: "widened",
+			// @ts-expect-error -- a widened field may be a schema whose output is not JSON data
+			fields: widened,
+		};
+		void widenedOptions;
+
 		// The rejection names the problem instead of collapsing to `never`.
 		type _Brand = Expect<
 			Equal<
@@ -289,4 +299,24 @@ type Expect<T extends true> = T;
 	void store.patch({ region: "mars" });
 	// @ts-expect-error -- choices are for string fields only
 	createStore({ dirPath: "/tmp", name: "c", fields: { n: { type: "number", choices: ["1"] } } });
+}
+
+{
+	// A raw field reads as `unknown` and takes any value or `undefined` in a mutation.
+	const store = createStore({ dirPath: "/tmp", name: "raw", fields: { extra: { raw: true } } });
+	type Config = Awaited<ReturnType<typeof store.read>>;
+	type _Extra = Expect<Equal<Config["extra"], unknown>>;
+	void store.patch({ extra: { nested: [1, "two"] } });
+	void store.patch({ extra: undefined });
+
+	// A raw field takes no other key.
+	const schema = {} as StandardSchema<unknown, string>;
+	// @ts-expect-error -- raw with a core type
+	const _withType: FieldsDef = { extra: { raw: true, type: "string" } };
+	// @ts-expect-error -- raw with a schema
+	const _withSchema: FieldsDef = { extra: { raw: true, schema } };
+	// @ts-expect-error -- raw with a default
+	const _withDefault: FieldsDef = { extra: { raw: true, default: "x" } };
+	// @ts-expect-error -- raw with a validator
+	const _withValidate: FieldsDef = { extra: { raw: true, validate: () => {} } };
 }

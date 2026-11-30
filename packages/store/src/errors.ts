@@ -163,7 +163,7 @@ export class CrustStoreError<C extends StoreErrorCode = StoreErrorCode> extends 
 		super(message, { cause });
 		this.name = "CrustStoreError";
 		this.code = code;
-		// SAFETY: the conditional details tuple requires a value exactly when this error code owns details.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript does not resolve the conditional rest tuple for a generic `C`; the tuple requires `details` exactly when `StoreErrorDetails<C>` is not `undefined`.
 		this.details = details as StoreErrorDetails<C>;
 	}
 

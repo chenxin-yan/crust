@@ -45,7 +45,7 @@ import type { CommandNode } from "./node.ts";
  * // `required`/`variadic` keys absent — not declared on the def
  * ```
  */
-// oxlint-disable-next-line no-generated-empty-object-type -- empty until a package augments ArgExtras.
+// oxlint-disable-next-line typescript/no-generated-empty-object-type -- `ArgExtras` is empty until a package augments it, and the snapshot must carry the keys it adds.
 export interface ArgSnapshot extends Readonly<ArgExtras> {
 	/** Argument name as defined, e.g. `"file"`. */
 	readonly name: string;
@@ -89,7 +89,7 @@ export interface ArgSnapshot extends Readonly<ArgExtras> {
  * // => { type: "boolean", short: "v", default: false, negatable: true }
  * ```
  */
-// oxlint-disable-next-line no-generated-empty-object-type -- empty until a package augments FlagExtras.
+// oxlint-disable-next-line typescript/no-generated-empty-object-type -- `FlagExtras` is empty until a package augments it, and the snapshot must carry the keys it adds.
 export interface FlagSnapshot extends Readonly<FlagExtras> {
 	/** Value type, e.g. `"boolean"`, `"string"`, `"count"`. */
 	readonly type: FlagDef["type"];
@@ -196,41 +196,55 @@ export interface CommandSnapshot {
 	readonly flags: Readonly<Record<string, FlagSnapshot>>;
 	/**
 	 * Draft 2020-12 JSON Schema of the action result, from the command's
-	 * `.output()` schema (`~standard.jsonSchema.output`). Absent without
+	 * `.output()` schema (`~standard.jsonSchema.output`). `undefined` without
 	 * `.output()` or when the schema cannot produce JSON Schema. Not frozen:
 	 * treat it as immutable.
 	 */
-	readonly outputSchema?: Readonly<JsonObject>;
+	readonly outputSchema?: Readonly<JsonObject> | undefined;
 	/**
 	 * `true` when the command declared `.output()`, whether or not its schema can produce
-	 * {@link CommandSnapshot.outputSchema}; absent otherwise.
+	 * {@link CommandSnapshot.outputSchema}; `undefined` otherwise.
 	 */
-	readonly output?: true;
+	readonly output?: true | undefined;
 	/**
 	 * The Extension that contributed this command, or the Extension command it
-	 * sits under (e.g. `completion`, `skills install`); absent for the application's own commands.
+	 * sits under (e.g. `completion`, `skills install`); `undefined` for the application's own commands.
 	 */
-	readonly extension?: string;
-	/** The command's `.group()` headings; absent when it has none. */
-	readonly groups?: ReadonlyArray<CommandGroup>;
+	readonly extension?: string | undefined;
+	/** The command's `.group()` headings; `undefined` when it has none. */
+	readonly groups?: ReadonlyArray<CommandGroup> | undefined;
 	/**
 	 * Direct subcommand snapshots keyed by canonical name (includes hidden ones). In
 	 * invocation snapshots a pending child exposes `meta` (except `meta.sections`)
-	 * without being built; reading anything else builds it. No prototype, so a lookup by an
-	 * untrusted word (`help constructor`) finds only commands.
+	 * without being built; reading anything else builds it. A pending child has every field as
+	 * a key, so an optional field the command lacks holds `undefined` instead of being absent.
+	 * No prototype, so a lookup by an untrusted word (`help constructor`) finds only commands.
 	 */
 	readonly subCommands: Readonly<Record<string, CommandSnapshot>>;
 }
 
-/** Drop keys with `undefined` values so snapshots serialize cleanly, then freeze. */
-function freezeCompact<T extends object>(obj: T): T {
+/**
+ * `T`'s string-keyed fields with `undefined` values left out: a field whose type admits
+ * `undefined` may be absent, and holds a defined value when present.
+ */
+type Compact<T> = {
+	[K in keyof T as K extends string ? (undefined extends T[K] ? never : K) : never]: T[K];
+} & {
+	[K in keyof T as K extends string ? (undefined extends T[K] ? K : never) : never]?: Exclude<
+		T[K],
+		undefined
+	>;
+};
+
+/** Copy `obj`'s own enumerable string entries but those holding `undefined`, so snapshots serialize cleanly, then freeze. */
+function freezeCompact<T extends object>(obj: T): Readonly<Compact<T>> {
 	// Copy instead of `delete`: deleting keys drops V8 objects into slow dictionary mode.
 	// fromEntries defines own properties, so a package-owned key named `__proto__` stays a key.
 	const compact = Object.fromEntries(
 		Object.entries(obj).filter(([, value]) => value !== undefined),
 	);
-	// SAFETY: only keys whose value is `undefined` were left out, matching T's optional fields.
-	return Object.freeze(compact as T);
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript types `Object.fromEntries` as a record of `any`; the copy holds exactly `obj`'s own enumerable string entries with a defined value, which `Compact<T>` describes for an object literal's fields.
+	return Object.freeze(compact as Compact<T>);
 }
 
 type SerializableDefault = (ArgSnapshot | FlagSnapshot)["default"];
@@ -499,6 +513,13 @@ export function createSnapshotProjector(
 	authored = false,
 ): (node: CommandNode) => CommandSnapshot {
 	const projected = new Map<CommandNode, CommandSnapshot>();
+	// Children read before they were built. One that routing builds afterwards projects as its
+	// stand-in, so a command has one snapshot per projection whichever was read first.
+	const standIns: Array<{
+		readonly parent: CommandNode;
+		readonly name: string;
+		readonly snapshot: CommandSnapshot;
+	}> = [];
 	let reuse: boolean | undefined;
 	const share = (node: CommandNode): CommandSnapshot => {
 		const existing = shared.get(node);
@@ -523,6 +544,12 @@ export function createSnapshotProjector(
 		const existing = projected.get(node);
 		if (existing) {
 			return existing;
+		}
+		for (const { parent, name, snapshot } of standIns) {
+			if (builtChildOf(parent.subCommands, name) === node) {
+				projected.set(node, snapshot);
+				return snapshot;
+			}
 		}
 		const snapshot = projectLocal(node);
 		projected.set(node, snapshot);
@@ -561,35 +588,48 @@ export function createSnapshotProjector(
 				return full;
 			}
 			const node = resolve();
-			full = projected.get(node) ?? projectLocal(node);
+			const existing = projected.get(node);
+			// The node may already project as this stand-in (see `standIns`); its body is the node's own.
+			full = existing !== undefined && existing !== snapshot ? existing : projectLocal(node);
 			// Later projections of this node, e.g. through its own children, return the stand-in.
 			if (!projected.has(node)) {
 				projected.set(node, snapshot);
 			}
 			return full;
 		};
-		const snapshot: CommandSnapshot = Object.freeze(
-			// SAFETY: every CommandSnapshot field is defined below.
-			Object.defineProperties({} as CommandSnapshot, {
-				meta: {
+		const snapshot: CommandSnapshot = Object.freeze({
+			meta: Object.freeze(
+				Object.defineProperty({ ...projectMeta(meta, undefined) }, "sections", {
 					enumerable: true,
-					value: Object.freeze(
-						Object.defineProperty({ ...projectMeta(meta, undefined) }, "sections", {
-							enumerable: true,
-							get: () => body().meta.sections,
-						}),
-					),
-				},
-				hasAction: { enumerable: true, get: () => body().hasAction },
-				args: { enumerable: true, get: () => body().args },
-				flags: { enumerable: true, get: () => body().flags },
-				outputSchema: { enumerable: true, get: () => body().outputSchema },
-				output: { enumerable: true, get: () => body().output },
-				extension: { enumerable: true, get: () => body().extension },
-				groups: { enumerable: true, get: () => body().groups },
-				subCommands: { enumerable: true, get: () => body().subCommands },
-			}),
-		);
+					get: () => body().meta.sections,
+				}),
+			),
+			get hasAction() {
+				return body().hasAction;
+			},
+			get args() {
+				return body().args;
+			},
+			get flags() {
+				return body().flags;
+			},
+			get outputSchema() {
+				return body().outputSchema;
+			},
+			get output() {
+				return body().output;
+			},
+			get extension() {
+				return body().extension;
+			},
+			get groups() {
+				return body().groups;
+			},
+			get subCommands() {
+				return body().subCommands;
+			},
+		});
+		standIns.push({ parent, name, snapshot });
 		return snapshot;
 	};
 	return project;

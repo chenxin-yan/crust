@@ -37,7 +37,7 @@ export function layer<Name extends string, ROut, E>(
 	const factory = defineContext(name).setup(
 		async ({ defer, signal }): Promise<LayerValue<ROut>> => {
 			const scope = Scope.makeUnsafe();
-			// oxlint-disable-next-line prefer-const -- the deferred finalizer below reads it before the build assigns it.
+			// oxlint-disable-next-line eslint/prefer-const -- Cleanup is registered before building; if the build throws, the finalizer must see `undefined`, not an uninitialized `const`.
 			let built: Context.Context<ROut> | undefined;
 			// Registered before building so a partially built layer still releases.
 			// Exit.void covers Contexts pulled without a handler() having run.
@@ -47,7 +47,7 @@ export function layer<Name extends string, ROut, E>(
 			built = unwrapExit(
 				await Effect.runPromiseExit(Layer.buildWithScope(live, scope), { signal }),
 			);
-			// SAFETY: the brand exists only at the type level to mark handler-provided services.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `LayerBrand` exists only at the type level, to mark handler-provided services; no run-time value carries it, so only an assertion can apply it.
 			return built as LayerValue<ROut>;
 		},
 	);

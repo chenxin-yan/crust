@@ -594,10 +594,42 @@ describe("Invocation pipeline — parseCommandArgv", () => {
 				path: ["app", "users", "delete"],
 				args: { id: "u_1" },
 				flags: { force: true, region: "eu", tag: ["A"], trace: true },
+				command: expect.objectContaining({
+					meta: expect.objectContaining({ name: "delete" }),
+					args: [expect.objectContaining({ name: "id", required: true })],
+				}),
 			},
 		]);
 		// Only the preview invocation's own hooks and action ran; no sibling recipe was built.
 		expect(ran).toEqual(["setup", "preRun app preview", "users recipe", "preview action"]);
+	});
+
+	it("returns the snapshot an Extension already holds for a child it read before the parse", async () => {
+		const ran: Array<string> = [];
+		const teams = defineCommand("teams", (c) => {
+			ran.push("teams recipe");
+			return c.action(() => {});
+		});
+		const users = defineCommand("users", (c) => {
+			ran.push("users recipe");
+			return c.action(() => {});
+		});
+		const same: Array<boolean> = [];
+		const inspect = defineExtension("inspect").preRun(async (ctx) => {
+			// Only the reference: the child is not built yet, so this is its stand-in.
+			const held = ctx.rootCommand.subCommands.teams;
+			const parsed = await ctx.parseCommandArgv(["app", "teams"], []);
+			same.push(parsed.command === held, parsed.command.hasAction);
+		});
+		const app = new Crust("app")
+			.extend(inspect)
+			.add(users, teams)
+			.command("preview", (c) => c.action(() => {}));
+
+		expect(await app.run(["preview"], {})).toMatchObject({ status: "completed" });
+		expect(same).toEqual([true, true]);
+		// Routing built only the parsed command; the sibling's recipe never ran.
+		expect(ran).toEqual(["teams recipe"]);
 	});
 
 	it("fails as the command's own invocation would", async () => {

@@ -23,9 +23,8 @@ import { source } from "@/lib/source";
 
 export const Route = createFileRoute("/docs/$")({
 	component: Page,
-	loader: async ({ params }) => {
-		// oxlint-disable-next-line eslint/no-underscore-dangle -- `_splat` is the name TanStack Router gives a `$` route's catch-all parameter.
-		const slugs = params._splat?.split("/") ?? [];
+	loader: async ({ params: { _splat: splat } }) => {
+		const slugs = splat?.split("/") ?? [];
 		const data = await serverLoader({ data: slugs });
 		await clientLoader.preload(data.path);
 		return data;

@@ -13,7 +13,7 @@ import type {
 import { formatDescription, parseFlagValues } from "@crustjs/core/tooling";
 import type { LocalValueBrand } from "@crustjs/core/tooling";
 // Types only: the store loads when a command first reads the files, never at start-up.
-import type { StoreFormat } from "@crustjs/store";
+import type { InferStoreConfig, StoreFormat } from "@crustjs/store";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
 declare const settingKey: unique symbol;
@@ -221,7 +221,8 @@ type ProjectFlag = {
 /** The variable name the files' text is converted under, as the text of an environment variable. */
 const TEXT = "CRUST_CONFIG_TEXT";
 
-type FileValues = Readonly<Record<string, unknown>>;
+/** A file's settings as its format parsed them: core converts a setting's value, not the store. */
+type FileValues = InferStoreConfig<Record<string, typeof RAW_VALUE>>;
 /** A file as read: the settings it may hold, and its values or why it could not be read. */
 type ConfigFile = {
 	readonly may: (key: string) => boolean;
@@ -239,6 +240,7 @@ async function convert(
 	env: Readonly<Record<string, string | undefined>>,
 	variable: string,
 	label: string,
+	// oxlint-disable-next-line quality/no-unknown-returns -- A custom setting parser may return any value; the erased `ConfigSetting` does not retain its output type.
 ): Promise<unknown> {
 	// The flag is never read from argv: its spellings could only collide with its name `value`.
 	const { default: _default, required: _required, aliases: _aliases, ...flag } = def;
@@ -258,11 +260,23 @@ const fileWord = (item: unknown) =>
 		? String(item)
 		: undefined;
 
-/** A file value as words, one per item. */
-function fileWords(key: string, def: ConfigSetting, value: unknown, path: string) {
-	const words = def.multiple && Array.isArray(value) ? value.map(fileWord) : [fileWord(value)];
-	if (words.every((item) => item !== undefined)) {
-		return words;
+/** A file value as the words core converts: one word, or a list of them for a `multiple` setting. */
+function fileWords(
+	key: string,
+	def: ConfigSetting,
+	value: unknown,
+	path: string,
+): string | Array<string> {
+	if (!def.multiple) {
+		const word = fileWord(value);
+		if (word !== undefined) {
+			return word;
+		}
+	} else {
+		const words = Array.isArray(value) ? value.map(fileWord) : [fileWord(value)];
+		if (words.every((item) => item !== undefined)) {
+			return words;
+		}
 	}
 	throw new CrustError(
 		"PARSE",
@@ -284,12 +298,13 @@ async function fromFiles(key: string, def: ConfigSetting, files: ReadonlyArray<C
 			continue;
 		}
 		const words = fileWords(key, def, values[key], path);
-		const converted = await Promise.all(
-			words.map((word) => convert(def, { [TEXT]: word }, TEXT, `"${key}" in ${path}`)),
-		);
-		const value = def.multiple
-			? converted.flat().filter((item) => item !== undefined)
-			: converted[0];
+		const label = `"${key}" in ${path}`;
+		const value =
+			typeof words === "string"
+				? await convert(def, { [TEXT]: words }, TEXT, label)
+				: (await Promise.all(words.map((word) => convert(def, { [TEXT]: word }, TEXT, label))))
+						.flat()
+						.filter((item) => item !== undefined);
 		if (value !== undefined && !(Array.isArray(value) && value.length === 0)) {
 			return { path, words, value };
 		}
@@ -325,11 +340,7 @@ async function resolve(
 }
 
 /** A store field that holds whatever the file holds: core converts a setting's value. */
-const ANY_VALUE = {
-	schema: {
-		"~standard": { version: 1, vendor: "crust", validate: (value: unknown) => ({ value }) },
-	},
-};
+const RAW_VALUE = { raw: true } as const;
 
 /** A store's failure as the config file's: the store's own message names a "store file". */
 function fileError(error: unknown, path: string, action: "read" | "save"): Error {
@@ -434,6 +445,20 @@ export function defineConfig<
 	const userName = `${options.files?.user ?? "config"}.${fileExtension}`;
 	const projectName = `${options.files?.project ?? `${name}.config`}.${fileExtension}`;
 	const keys = Object.keys(settings);
+	/** A setting's definition, by own key only: a key may name an inherited member such as `constructor`. */
+	const findSetting = (key: string): ConfigSetting | undefined =>
+		Object.hasOwn(settings, key) ? settings[key] : undefined;
+	/** The definition of the setting `key`; a `VALIDATION` `CrustError` for a key that names none. */
+	const settingOf = (key: string): ConfigSetting => {
+		const def = findSetting(key);
+		if (def === undefined) {
+			throw new CrustError(
+				"VALIDATION",
+				`"${key}" is not a setting of ${name}; the settings are: ${keys.join(", ")}`,
+			);
+		}
+		return def;
+	};
 	const inUser = (key: string) =>
 		Object.hasOwn(groups.user, key) || Object.hasOwn(groups.both, key);
 	const inProject = (key: string) =>
@@ -450,21 +475,19 @@ export function defineConfig<
 		process
 			.getBuiltinModule("node:path")
 			.join((await import("@crustjs/store")).configDir(name), userName);
-	const fields = Object.fromEntries(keys.map((key) => [key, ANY_VALUE]));
+	const fields = Object.fromEntries(keys.map((key) => [key, RAW_VALUE]));
 	/** The store of the config file at `path`: it reads, locks and replaces the file. */
 	const storeAt = async (path: string) => {
 		const { createStore } = await import("@crustjs/store");
 		const { basename, dirname, sep } = process.getBuiltinModule("node:path");
-		// oxlint-disable-next-line quality/no-chained-type-assertions -- the store's inferred field types say nothing of a setting's value.
 		return createStore({
 			// With the separator: the store takes a `dirPath` ending in `.json` for a file's path, and a
 			// project's folder may be named so.
 			dirPath: dirname(path) + sep,
 			name: basename(path, `.${fileExtension}`),
-			// SAFETY: a setting's value is checked by core when it is converted, not by the store.
-			fields: fields as never,
+			fields,
 			format,
-		}) as unknown as { read(): Promise<FileValues>; patch(values: FileValues): Promise<unknown> };
+		});
 	};
 	/** The settings the file at `path` holds; a missing file holds none. */
 	const readValues = async (path: string): Promise<FileValues> => {
@@ -551,10 +574,7 @@ export function defineConfig<
 	const projectFile = (): string =>
 		nearest(projectName) ?? process.getBuiltinModule("node:path").join(process.cwd(), projectName);
 	// `projectPath` is the project file to save in; without it the user's file is saved.
-	const saveNow = async (
-		values: Record<string, unknown>,
-		projectPath: string | undefined,
-	): Promise<string> => {
+	const saveNow = async (values: FileValues, projectPath: string | undefined): Promise<string> => {
 		const toProject = projectPath !== undefined;
 		const refused = Object.keys(values).filter((key) => !(toProject ? inProject : inUser)(key));
 		if (refused.length > 0) {
@@ -594,7 +614,7 @@ export function defineConfig<
 		saving = next.catch(() => {});
 		return next;
 	};
-	const save = (values: Record<string, unknown>, toProject: boolean): Promise<string> => {
+	const save = (values: FileValues, toProject: boolean): Promise<string> => {
 		const projectPath = toProject ? projectFile() : undefined;
 		return queued(() => saveNow(values, projectPath));
 	};
@@ -610,8 +630,8 @@ export function defineConfig<
 				return [];
 			}
 			const key = flag.config.slice(prefix.length);
-			// Own keys only: a flag's key may name an inherited member such as `constructor`.
-			return Object.hasOwn(settings, key) ? [{ flagName, flag, key, def: settings[key]! }] : [];
+			const def = findSetting(key);
+			return def === undefined ? [] : [{ flagName, flag, key, def }];
 		});
 		// No file is read, and none can fail, for a command whose config flags the run gave.
 		if (wanted.length === 0) {
@@ -622,8 +642,18 @@ export function defineConfig<
 		for (const { flagName, flag, key, def } of wanted) {
 			// Converted here, so an error names the file; core converts the same words again.
 			const file = await fromFiles(key, def, read);
-			if (file !== undefined) {
-				flags[flagName] = flag.multiple ? file.words : file.words[0]!;
+			if (file === undefined) {
+				continue;
+			}
+			// In the shape of the flag that takes it, which a command may make differ from the setting.
+			const { words } = file;
+			if (flag.multiple) {
+				flags[flagName] = typeof words === "string" ? [words] : words;
+				continue;
+			}
+			const word = typeof words === "string" ? words : words[0];
+			if (word !== undefined) {
+				flags[flagName] = word;
 			}
 		}
 		return { flags };
@@ -715,7 +745,7 @@ export function defineConfig<
 					get.args(key).action(async ({ args, stdout, stderr }) => {
 						const { value } = await resolve(
 							args.key,
-							settings[args.key]!,
+							settingOf(args.key),
 							filesOnce((line) => stderr(line)),
 						);
 						if (value !== undefined) {
@@ -728,7 +758,7 @@ export function defineConfig<
 						.args(key, { name: "value", type: "string", required: true, description: "Its value" })
 						.flags(inProjectFlag)
 						.action(async ({ args, flags, stdout }) => {
-							const def = settings[args.key]!;
+							const def = settingOf(args.key);
 							const value = await convert(def, { [TEXT]: args.value }, TEXT, `"${args.key}"`);
 							// A `parse` setting keeps what the user typed, as a file holds it.
 							const saved = def.parse === undefined ? value : args.value;
@@ -754,7 +784,7 @@ export function defineConfig<
 	const config = {
 		flag: (key: string) => ({ ...settings[key], config: `${prefix}${key}` }),
 		get: async (key: string) => {
-			const def = settings[key]!;
+			const def = settingOf(key);
 			const { value } = await resolve(key, def, filesOnce(toStderr));
 			if (value === undefined && def.required) {
 				const variables = [def.env ?? []].flat().map((variable) => `$${variable}`);
@@ -779,22 +809,26 @@ export function defineConfig<
 			target?: { readonly project?: true },
 		) => {
 			// Copied and queued before anything is awaited: saves apply in call order, and the values
-			// checked are the values saved.
-			const patch = Object.fromEntries(
-				Object.entries(values).map(([key, value]) => [
-					key,
-					Array.isArray(value) ? [...(value as ReadonlyArray<unknown>)] : value,
-				]),
+			// checked are the values saved. Each key is a setting's, whatever its value, before any
+			// file is looked for.
+			const entries = Object.entries(values).map(
+				([key, value]) =>
+					[
+						key,
+						settingOf(key),
+						Array.isArray(value) ? [...(value as ReadonlyArray<unknown>)] : value,
+					] as const,
 			);
+			const patch = Object.fromEntries(entries.map(([key, , value]) => [key, value]));
 			const projectPath = target?.project === true ? projectFile() : undefined;
 			await queued(async () => {
 				// A value the setting's rules refuse would fail every command that reads it.
-				for (const [key, value] of Object.entries(patch)) {
+				for (const [key, def, value] of entries) {
 					if (value === undefined) {
 						continue;
 					}
-					const def = settings[key]!;
-					for (const word of fileWords(key, def, value, "set()")) {
+					const words = fileWords(key, def, value, "set()");
+					for (const word of typeof words === "string" ? [words] : words) {
 						await convert(def, { [TEXT]: word }, TEXT, `"${key}"`);
 					}
 				}
@@ -811,7 +845,7 @@ export function defineConfig<
 			);
 		},
 	};
-	// SAFETY: each member matches `Config`'s; the types of keys and values are erased here.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The public result computes keys, value types, command presence and the duplicate-group diagnostic from the type arguments; the runtime builder operates on erased setting records.
 	return Object.freeze(config) as never;
 }
 

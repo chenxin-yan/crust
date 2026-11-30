@@ -48,8 +48,11 @@ const fields = <C extends CrustErrorCode>(error: CrustError<C>): CrustErrorField
 	cause: error,
 });
 
-/** Wrap a caught {@link CrustError} in the tagged class for its `code`. */
-export function fromCrustError(error: CrustError): CrustTaggedError {
+/**
+ * The tagged class for a {@link CrustError}'s `code`, or `undefined` for a code it has none for: one
+ * added by augmenting `CrustErrorDetailsMap`.
+ */
+function taggedCrustError(error: CrustError): CrustTaggedError | undefined {
 	if (error.is("DEFINITION")) {
 		return new CrustDefinitionError(fields(error));
 	}
@@ -65,8 +68,22 @@ export function fromCrustError(error: CrustError): CrustTaggedError {
 	if (error.is("OUTPUT")) {
 		return new CrustOutputError(fields(error));
 	}
-	// SAFETY: only six codes exist and `is()` narrows `this`, not the remainder, so this is COMMAND_NOT_FOUND.
-	return new CrustCommandNotFoundError(fields(error as CrustError<"COMMAND_NOT_FOUND">));
+	if (error.is("COMMAND_NOT_FOUND")) {
+		return new CrustCommandNotFoundError(fields(error));
+	}
+	return undefined;
+}
+
+/**
+ * Wrap a caught {@link CrustError} in the tagged class for its `code`. Throws `error` itself for a
+ * code with no tagged class, one added by augmenting `CrustErrorDetailsMap`.
+ */
+export function fromCrustError(error: CrustError): CrustTaggedError {
+	const wrapped = taggedCrustError(error);
+	if (wrapped === undefined) {
+		throw error;
+	}
+	return wrapped;
 }
 
 function isCrustTaggedError(value: unknown): value is CrustTaggedError {
@@ -88,7 +105,7 @@ function isAbortError(value: unknown): value is Error {
 /**
  * Lift a throwing thunk or promise into an Effect. A thrown `CrustError`
  * fails with its tagged wrapper, an `AbortError` interrupts the fiber, and
- * anything else is a defect.
+ * anything else, including a `CrustError` of a code with no tagged class, is a defect.
  */
 export function tryCrust<A>(
 	evaluate: () => A | PromiseLike<A>,
@@ -101,10 +118,8 @@ export function tryCrust<A>(
 			if (isAbortError(error)) {
 				return Effect.interrupt;
 			}
-			if (error instanceof CrustError) {
-				return Effect.fail(fromCrustError(error));
-			}
-			return Effect.die(error);
+			const wrapped = error instanceof CrustError ? taggedCrustError(error) : undefined;
+			return wrapped === undefined ? Effect.die(error) : Effect.fail(wrapped);
 		}),
 	);
 }

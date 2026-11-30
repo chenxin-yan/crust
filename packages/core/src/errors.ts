@@ -1,7 +1,7 @@
 import type { CommandSnapshot } from "./command/snapshot.ts";
 
 /** A value thrown by user code crossing a Core error boundary. */
-// oxlint-disable-next-line quality/no-unknown-type-aliases -- names the one place `unknown` is a caught value.
+// oxlint-disable-next-line quality/no-unknown-type-aliases -- JavaScript can throw any value, so a caught value has no narrower type; the alias marks the parameters that receive one.
 export type CaughtError = unknown;
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -45,10 +45,10 @@ export type ParseErrorReason =
  * spellings, collisions) run from source and in `crust build`, not in built artifacts: each tests
  * `process.env.CRUST_INTERNAL_BUILD !== "1"` literally where it runs, so the bundler that defines
  * the marker drops it. The Context reasons (`missing-context`, `context-*`,
- * `flags-before-validation`), `extension-defer-after-setup`, and `missing-extension` are raised
- * wherever the CLI runs, except `context-flags-not-parsed` when preparation throws it for a
- * same-name Context or provider whose flags differ from the declared Context's, which is a
- * definition check.
+ * `flags-before-validation`), `extension-defer-after-setup`, `foreign-group-handle`, and
+ * `missing-extension` are raised wherever the CLI runs, except `context-flags-not-parsed` when
+ * preparation throws it for a same-name Context or provider whose flags differ from the declared
+ * Context's, which is a definition check.
  */
 export type DefinitionErrorReason =
 	| "alias-collision"
@@ -72,6 +72,7 @@ export type DefinitionErrorReason =
 	| "flag-shape-mismatch"
 	| "flags-before-validation"
 	| "foreign-command-builder"
+	| "foreign-group-handle"
 	| "integer-like-name"
 	| "invalid-alias"
 	| "invalid-flags"
@@ -213,7 +214,7 @@ export class CrustError<C extends CrustErrorCode = CrustErrorCode> extends Error
 		super(message);
 		this.name = "CrustError";
 		this.code = code;
-		// SAFETY: the details tuple is empty only when this error code permits undefined.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the rest tuple is empty only when `CrustErrorDetails<C>` admits `undefined`, and TypeScript cannot narrow a tuple typed by a condition on the generic `C`.
 		this.details = details[0] as CrustErrorDetails<C>;
 	}
 
@@ -225,6 +226,7 @@ export class CrustError<C extends CrustErrorCode = CrustErrorCode> extends Error
 	static override [Symbol.hasInstance]<Ctor extends { readonly prototype: unknown }>(
 		this: Ctor,
 		value: unknown,
+		// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the identity comparison needs a type parameter that each side uses once: TypeScript relates two such deferred conditional types only when their checked types are identical.
 	): value is (<X>() => X extends Ctor ? 1 : 2) extends <X>() => X extends typeof CrustError ? 1 : 2
 		? AnyCrustError
 		: Ctor["prototype"] {

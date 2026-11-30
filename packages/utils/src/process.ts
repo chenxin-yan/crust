@@ -353,7 +353,7 @@ export function urlLauncher(
  * print the URL as well, for a user without a browser.
  */
 export async function openUrl(url: string): Promise<boolean> {
-	// oxlint-disable-next-line no-control-regex -- matching control characters is the point.
+	// oxlint-disable-next-line eslint/no-control-regex -- matching control characters is the point.
 	if (/[\u0000-\u001f\u007f-\u009f]/.test(url)) {
 		return false;
 	}

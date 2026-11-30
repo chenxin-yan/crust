@@ -140,10 +140,13 @@ const isReplayable = (body: RequestInit["body"]): boolean =>
 	body === null ||
 	body === undefined ||
 	typeof body === "string" ||
+	// oxlint-disable-next-line @nkzw/no-instanceof -- Retry recognizes the runtime's `URLSearchParams`; Node and Bun expose no portable non-throwing brand predicate for it.
 	body instanceof URLSearchParams ||
 	process.getBuiltinModule("node:util").types.isArrayBuffer(body) ||
 	ArrayBuffer.isView(body) ||
+	// oxlint-disable-next-line @nkzw/no-instanceof -- Retry recognizes the runtime's `Blob`; Node and Bun expose no portable non-throwing brand predicate for it.
 	body instanceof Blob ||
+	// oxlint-disable-next-line @nkzw/no-instanceof -- Retry recognizes the runtime's `FormData`; Node and Bun expose no portable non-throwing brand predicate for it.
 	body instanceof FormData;
 
 /**
@@ -151,6 +154,7 @@ const isReplayable = (body: RequestInit["body"]): boolean =>
  * it as it was when `fetch()` was called.
  */
 function snapshot(body: RequestInit["body"]): RequestInit["body"] {
+	// oxlint-disable-next-line @nkzw/no-instanceof -- Snapshotting needs the runtime's `URLSearchParams`, for which Node and Bun expose no portable non-throwing brand predicate.
 	if (body instanceof URLSearchParams) {
 		return new URLSearchParams(body);
 	}
@@ -160,6 +164,7 @@ function snapshot(body: RequestInit["body"]): RequestInit["body"] {
 	if (ArrayBuffer.isView(body)) {
 		return new Uint8Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength));
 	}
+	// oxlint-disable-next-line @nkzw/no-instanceof -- Snapshotting needs the runtime's `FormData`, for which Node and Bun expose no portable non-throwing brand predicate.
 	if (body instanceof FormData) {
 		const copy = new FormData();
 		body.forEach((value, name) => copy.append(name, value));

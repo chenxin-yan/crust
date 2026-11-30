@@ -125,7 +125,7 @@ export async function applySchemas<A extends ArgsDef = ArgsDef, F extends FlagsD
 		throw new CrustError("VALIDATION", `Invalid input:\n${lines.join("\n")}`, { issues });
 	}
 
-	// SAFETY: schema-backed keys were replaced by schema outputs above; callers own requiredness.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The maps start with all parsed entries; on success schema-backed entries hold validated outputs, and callers have checked requiredness. `fromEntries` loses the definition-to-output mapping.
 	return { args: Object.fromEntries(args), flags: Object.fromEntries(flags) } as ValidatedInput<
 		A,
 		F
@@ -140,6 +140,7 @@ export async function applySchemas<A extends ArgsDef = ArgsDef, F extends FlagsD
  * @throws {CrustError} `OUTPUT` listing every schema issue
  * @throws {TypeError} when `validate` is present but not a function
  */
+// oxlint-disable-next-line quality/no-unknown-returns -- the result is an action's erased result and the output an erased schema's: neither has a static type here, and the typed builder states the command's result.
 export async function applyOutputSchema(schema: OutputSchema, result: unknown): Promise<unknown> {
 	// `~standard` and `validate` are each read once, as for an argument's or flag's schema.
 	const props: Partial<StandardSchema["~standard"]> = schema["~standard"];

@@ -2,16 +2,16 @@
 // @crustjs/store — Field-based defaults application
 // ────────────────────────────────────────────────────────────────────────────
 
-import type { FieldsDef, StoreDocument } from "./types.ts";
+import type { FieldsDef, StoreFileObject } from "./types.ts";
 
 /**
  * Sets an own enumerable data property. Plain assignment would invoke the
  * inherited `__proto__` setter instead of storing a `__proto__` field.
  */
 export function setDocumentValue(
-	document: StoreDocument,
+	document: StoreFileObject,
 	key: string,
-	value: StoreDocument[string],
+	value: StoreFileObject[string],
 ): void {
 	Object.defineProperty(document, key, {
 		value,
@@ -39,10 +39,10 @@ export function setDocumentValue(
  * @returns A new object with field defaults applied.
  */
 export function applyFieldDefaults(
-	persisted: Readonly<StoreDocument> | undefined,
+	persisted: Readonly<StoreFileObject> | undefined,
 	fields: FieldsDef,
-): StoreDocument {
-	const result: StoreDocument = {};
+): StoreFileObject {
+	const result: StoreFileObject = {};
 
 	for (const [key, def] of Object.entries(fields)) {
 		if (persisted && Object.hasOwn(persisted, key)) {
@@ -62,11 +62,11 @@ export function applyFieldDefaults(
  * never deletes it. Keys already in `document` win.
  */
 export function withUnknownKeys(
-	document: Readonly<StoreDocument>,
-	persisted: Readonly<StoreDocument> | undefined,
+	document: Readonly<StoreFileObject>,
+	persisted: Readonly<StoreFileObject> | undefined,
 	fields: FieldsDef,
-): StoreDocument {
-	const result: StoreDocument = { ...document };
+): StoreFileObject {
+	const result: StoreFileObject = { ...document };
 	if (persisted === undefined) {
 		return result;
 	}
@@ -83,10 +83,10 @@ export function withUnknownKeys(
  * others in their order, so a write never reorders the file a person may have arranged.
  */
 export function inFileOrder(
-	document: Readonly<StoreDocument>,
-	persisted: Readonly<StoreDocument> | undefined,
-): StoreDocument {
-	const result: StoreDocument = {};
+	document: Readonly<StoreFileObject>,
+	persisted: Readonly<StoreFileObject> | undefined,
+): StoreFileObject {
+	const result: StoreFileObject = {};
 	for (const key of [...Object.keys(persisted ?? {}), ...Object.keys(document)]) {
 		if (Object.hasOwn(document, key) && !Object.hasOwn(result, key)) {
 			setDocumentValue(result, key, document[key]);

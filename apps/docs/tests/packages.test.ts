@@ -5,10 +5,11 @@ import { fileURLToPath } from "node:url";
 import { frontmatter } from "fumadocs-core/content/md/frontmatter";
 import { pageSchema } from "fumadocs-core/source/schema";
 import { dynamic } from "fumadocs-mdx/runtime/dynamic";
+import { VFile } from "vfile";
 import { describe, expect, it } from "vite-plus/test";
 
 import { MODULE_PACKAGES, packagePageSchema, remarkPackageTable } from "../package-pages";
-import type { MdastNode } from "../package-pages";
+import type { MdastRoot } from "../package-pages";
 import * as sourceConfig from "../source.config";
 import { PACKAGES } from "../src/lib/packages";
 
@@ -41,17 +42,30 @@ it("every published package with a module page is in PACKAGES under its director
 	expect(moduleSlugs).toEqual(packageSlugs);
 });
 
+type Content = MdastRoot["children"][number];
+type Cell = Extract<Content, { type: "table" }>["children"][number]["children"][number];
+
+/** A cell's first child: its text, or a link's URL and the text of the link's first child. */
+function cellContent(cell: Cell | undefined): { text?: string; url?: string } {
+	const [child] = cell?.children ?? [];
+	if (child?.type === "link") {
+		const [label] = child.children;
+		return { url: child.url, text: label && "value" in label ? label.value : undefined };
+	}
+	return { text: child && "value" in child ? child.value : undefined };
+}
+
 describe("remarkPackageTable", () => {
-	const packageTable = (group: string): MdastNode => ({
+	const packageTable = (group: string): Content => ({
 		type: "mdxJsxFlowElement",
 		name: "PackageTable",
 		attributes: [{ type: "mdxJsxAttribute", name: "group", value: group }],
 		children: [],
 	});
-	const expand = (children: Array<MdastNode>) => {
-		const tree: MdastNode = { type: "root", children };
-		remarkPackageTable()(tree, { path: "index.mdx" });
-		return tree.children ?? [];
+	const expand = (children: Array<Content>) => {
+		const tree: MdastRoot = { type: "root", children };
+		remarkPackageTable()(tree, new VFile({ path: "index.mdx" }));
+		return tree.children;
 	};
 
 	it("renders the overview groups in sidebar order with package.json descriptions", () => {
@@ -61,16 +75,18 @@ describe("remarkPackageTable", () => {
 		);
 		const tables = expand(groups.map(packageTable));
 		const rows = tables.map((table) => {
-			expect(table.type).toBe("table");
-			const [header, ...body] = table.children ?? [];
-			expect(header?.children?.map((cell) => cell.children?.[0]?.value)).toEqual([
+			if (table.type !== "table") {
+				throw new Error(`expected a table, got a ${table.type}`);
+			}
+			const [header, ...body] = table.children;
+			expect(header?.children.map((cell) => cellContent(cell).text)).toEqual([
 				"Module",
 				"Description",
 			]);
-			return body.map(({ children: [link, description] = [] }) => ({
-				name: link?.children?.[0]?.children?.[0]?.value,
-				url: link?.children?.[0]?.url,
-				description: description?.children?.[0]?.value,
+			return body.map(({ children: [link, description] }) => ({
+				name: cellContent(link).text,
+				url: cellContent(link).url,
+				description: cellContent(description).text,
 			}));
 		});
 		const descriptions = Object.fromEntries(published.map((pkg) => [pkg.name, pkg.description]));
@@ -118,7 +134,7 @@ describe("remarkPackageTable", () => {
 	});
 
 	it("keeps other nodes and rejects an unknown group", () => {
-		const paragraph: MdastNode = { type: "paragraph", children: [] };
+		const paragraph: Content = { type: "paragraph", children: [] };
 		expect(expand([paragraph])).toEqual([paragraph]);
 		expect(() => expand([packageTable("core")])).toThrow(
 			'index.mdx from <PackageTable>: unknown group "core"',

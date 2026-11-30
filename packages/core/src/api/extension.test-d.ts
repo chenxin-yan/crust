@@ -404,6 +404,7 @@ function _parseCommandArgv() {
 		type _parsed = Expect<Equal<typeof parsed, ParsedCommandArgv>>;
 		type _flags = Expect<Equal<typeof parsed.flags, Readonly<Record<string, unknown>>>>;
 		type _args = Expect<Equal<typeof parsed.args, CommandValues>>;
+		type _command = Expect<Equal<typeof parsed.command, CommandSnapshot>>;
 		type _values = Expect<Equal<CommandValues, Readonly<Record<string, unknown>>>>;
 		// @ts-expect-error -- `bindInput` replaces; there is no getter for the last payload
 		void ctx.boundInput;

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { contextSources, defineContext } from "../api/context.ts";
-import type { ContextBag } from "../api/context.ts";
 import { defineFlag } from "../api/flags.ts";
 import type { CaughtError } from "../errors.ts";
 import type { InvocationIO } from "../types.ts";
 import { createContextResolver } from "./context-resolver.ts";
+import type { ErasedContextBag } from "./context-resolver.ts";
 
 /** A resolver with silent IO and a signal that never aborts. */
 function resolverFor(
@@ -37,7 +37,7 @@ describe("createContextResolver", () => {
 		try {
 			await using disposal = new AsyncDisposableStack();
 			const resolver = resolverFor([gate()], disposal, new Map([["gate", ["token"]]]));
-			const bag = resolver.bag<{ gate: string }>([gate]);
+			const bag = resolver.bag([gate]);
 			// Spread invokes every getter without awaiting; before flag validation the
 			// getter returns a rejected promise that must arrive pre-handled.
 			const spread = { ...bag };
@@ -56,13 +56,13 @@ describe("createContextResolver", () => {
 	it("keeps missing and disposed guards on lazy bag getters", async () => {
 		const service = defineContext("service").setup(() => "service");
 		await using missingDisposal = new AsyncDisposableStack();
-		const missing = resolverFor([], missingDisposal).bag<{ service: string }>([service]);
+		const missing = resolverFor([], missingDisposal).bag([service]);
 		await expect(missing.service).rejects.toMatchObject({ details: { reason: "missing-context" } });
 
-		let disposed: ContextBag<{ service: string }>;
+		let disposed: ErasedContextBag;
 		{
 			await using disposal = new AsyncDisposableStack();
-			disposed = resolverFor([service()], disposal).bag<{ service: string }>([service]);
+			disposed = resolverFor([service()], disposal).bag([service]);
 		}
 		await expect(disposed.service).rejects.toMatchObject({
 			details: { reason: "context-after-disposal" },
@@ -77,7 +77,7 @@ describe("createContextResolver", () => {
 		});
 		const instance = db();
 		await using disposal = new AsyncDisposableStack();
-		const bag = resolverFor([instance], disposal).bag<{ db: string }>([instance]);
+		const bag = resolverFor([instance], disposal).bag([instance]);
 
 		expect(instance.factory).toBe(db);
 		expect(bag[contextSources]).toEqual([instance]);
@@ -121,11 +121,7 @@ describe("createContextResolver", () => {
 		{
 			await using disposal = new AsyncDisposableStack();
 			const resolver = resolverFor([late(), slow(), fresh()], disposal);
-			const bag = resolver.bag<{ slow: unknown; late: unknown; fresh: string }>([
-				slow,
-				late,
-				fresh,
-			]);
+			const bag = resolver.bag([slow, late, fresh]);
 			const pulled = bag.slow;
 			let settled = false;
 			const draining = resolver.settle().finally(() => {

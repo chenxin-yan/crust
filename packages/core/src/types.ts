@@ -95,6 +95,7 @@ export interface InvocationOptions<Event = unknown> {
 	 * after the selected Renderer's `event`. The action resumes once it returns, or once the
 	 * promise it returns resolves. A throw or rejection fails the invocation.
 	 */
+	// oxlint-disable-next-line quality/no-unknown-returns -- the result is awaited and otherwise ignored: `void` would flag the async listeners it waits for under `no-misused-promises`, and `Awaitable<void>` would reject a listener that returns a value, such as `events.push`.
 	onEvent?: ((event: Event) => unknown) | undefined;
 	/**
 	 * Context instances that replace the same-name Contexts for this invocation, such as test
@@ -159,7 +160,7 @@ export interface ExecuteOptions {
 	 * after the selected Renderer's `event`. Core never prints events. The action resumes once it
 	 * returns, or once the promise it returns resolves. A throw or rejection fails the invocation.
 	 */
-	onEvent?: ((event: unknown) => unknown) | undefined;
+	onEvent?: InvocationOptions["onEvent"];
 	/**
 	 * Context instances that replace the app's same-name Contexts for this invocation, such as
 	 * test doubles from `factory.of(value)`; see {@link InvocationOptions.provide}.
@@ -588,7 +589,7 @@ type TypedFlagFields<T extends Exclude<ValueType, "string">, Default> = {
 	negatable?: T extends "boolean" ? true | undefined : never;
 	valueName?: T extends "boolean" ? never : string | undefined;
 	/** Use `type: "string"` with `parse` for custom parsing. */
-	parse?: ((raw: string) => unknown) & {
+	parse?: StringFlagFields<Default, unknown>["parse"] & {
 		readonly FIX_PARSE: '`parse` is for string flags: use type: "string" with parse';
 	};
 } & (T extends "number" | "integer" ? NumberRange : NoRange);
@@ -954,6 +955,7 @@ export type RunInputValue =
  * a `parse` function or a Standard Schema returns any value, and flat input is unchecked. Narrow
  * each value you read.
  */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- a value from a user's `parse`, a Standard Schema or flat input can be anything, so no narrower value type is true; this alias is the one place that says so.
 export type CommandValues = Readonly<Record<string, unknown>>;
 
 /** Runtime-erased structured `run()` input bound by `parseStructured`. */
@@ -1146,7 +1148,7 @@ type SectionContent = {
 export type CommandSectionInput = SectionContent & SectionAudience;
 
 /** A validated documentation section rendered after built-in command documentation. */
-export type CommandSection = SectionContent & Audience<readonly [string, ...Array<string>]>;
+export type CommandSection = SectionContent & Audience<ReadonlyArray<string>>;
 
 /** Metadata describing a CLI command */
 export interface CommandMeta extends CommandExtras {

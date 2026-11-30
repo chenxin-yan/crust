@@ -129,6 +129,7 @@ function effectiveProviders(ctx: ContextBag): Array<ContextInstance> {
 
 function readContext<T>(ctx: ContextBag, name: string): Promise<T> {
 	// SAFETY: callers pass an effective provider's name, and that provider's factory fixes the value type.
+	// oxlint-disable-next-line typescript/no-non-null-assertion -- Core's resolver defines a property for every provider in `contextSources`, the only names callers pass; `ContextBag`'s erased keys cannot say so.
 	return (ctx as Readonly<Record<string, Promise<T>>>)[name]!;
 }
 

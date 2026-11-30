@@ -99,15 +99,9 @@ export function artifactPath(path: string): string {
 	}
 
 	if (isCrustBundle()) {
-		// import.meta.url is the bundle or one of its chunks, all in `bin/`, and Node
+		// import.meta.dirname is the `bin/` of the bundle or one of its chunks, and Node
 		// realpaths it, unlike process.argv[1] through a node_modules/.bin symlink.
-		return resolve(
-			// oxlint-disable-next-line unicorn/prefer-import-meta-properties -- the bundle targets are verified against `import.meta.url` only.
-			process.getBuiltinModule("node:url").fileURLToPath(import.meta.url),
-			"..",
-			"..",
-			...segments,
-		);
+		return resolve(import.meta.dirname, "..", ...segments);
 	}
 
 	const entrypoint = process.argv[1];

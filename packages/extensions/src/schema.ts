@@ -130,5 +130,5 @@ const schemaFactory: ExtensionFactory<
  * root-only `--llms` flag that prints a Markdown index of every visible command, including
  * the documentation sections visible to `schema()` ({@link renderCommandIndex}).
  */
-// SAFETY: the runtime command name is `options.command ?? "schema"`, which each overload restates.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.command ?? "schema"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
 export const schema = schemaFactory as SchemaExtension;

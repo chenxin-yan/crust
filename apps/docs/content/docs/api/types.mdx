@@ -187,7 +187,7 @@ const sections = [
 ] satisfies CommandSectionInput[];
 ```
 
-Renderers filter sections for their audience first, then merge entries with the same exact, case-sensitive title, joining bodies with a newline. `CommandSection` is the validated form stored on snapshot `meta.sections`, with consumers resolved to Extension ids.
+Renderers filter sections for their audience first, then merge entries with the same exact, case-sensitive title, joining bodies with a newline. `CommandSection` is the validated form stored on snapshot `meta.sections`, with consumers resolved to Extension ids. Its `only` or `except` is typed `readonly string[]`: the input's nonempty list becomes one id per consumer, and an empty list from untyped input is kept as given.
 
 ## Command Snapshots
 
@@ -200,7 +200,7 @@ Command Snapshots are frozen, serializable descriptions of the command tree. Key
   name="CommandSnapshot"
 />
 
-Snapshots from Command Actions, Extension hooks, and `COMMAND_NOT_FOUND` details build pending commands only when read. A child's `meta`, except `meta.sections`, comes from its `defineCommand()` config, so reading it never runs the recipe. Reading the child's `meta.sections`, `hasAction`, `args`, `flags`, `outputSchema`, `output`, or `subCommands` builds it and throws any recipe error. `app.snapshot()` builds the full tree up front.
+Snapshots from Command Actions, Extension hooks, and `COMMAND_NOT_FOUND` details build pending commands only when read. A child's `meta`, except `meta.sections`, comes from its `defineCommand()` config, so reading it never runs the recipe. Reading the child's `meta.sections`, `hasAction`, `args`, `flags`, `outputSchema`, `output`, or `subCommands` builds it and throws any recipe error. Such a child has every field as a key, so an optional field the command lacks holds `undefined` instead of being absent. `app.snapshot()` builds the full tree up front.
 
 `flags` contains effective local and Context-owned flags; those the command does not declare itself have `inherited: true`. In snapshots Core projects, `flags`, `subCommands`, and an exclusive group's member `flags` have no prototype, so `snapshot.subCommands[word]` is `undefined` for any word that is not a command, `constructor` included. A snapshot `crust build` reads back from JSON has ordinary prototypes, so code that may receive one checks `Object.hasOwn(snapshot.subCommands, word)`. `groups` lists the command's [`.group()`](/docs/api/crust#grouptitle-block) headings in code order, each with the names of its `commands` or its `flags`. `meta.sections` holds each command-authored, Context-owned, and Extension-contributed section separately; same-title merging happens only when a renderer consumes them.
 
@@ -435,7 +435,7 @@ Returns where a [command definition](/docs/api/crust#definecommandname-config-re
 
 #### `parseCommandArgv(path, argv)`
 
-Parses `argv` for the command at `path` as an invocation of that command would, and resolves to a `ParsedCommandArgv`: the command's canonical `path` and the `args` and `flags` its Command Action would receive. `path` has the form of `commandPath`, starting with the root's name; an alias routes as it does on the command line.
+Parses `argv` for the command at `path` as an invocation of that command would, and resolves to a `ParsedCommandArgv`: the command's canonical `path`, the `args` and `flags` its Command Action would receive, and its `command` snapshot, from the same projection as `ctx.command`: projected when first read, its children built only when read. `path` has the form of `commandPath`, starting with the root's name; an alias routes as it does on the command line.
 
 - Values come from argv, then environment fallbacks and defaults; required values and Standard Schemas are checked, and schemas transform values, as before an action.
 - `args` and `flags` are `CommandValues`, `Readonly<Record<string, unknown>>` by name: a `parse` function or a Standard Schema can return any value, so narrow each value you read. `parseCommandInput()` takes the same type for the flat input it checks.

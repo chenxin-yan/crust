@@ -166,6 +166,66 @@ function stubFetch(
 	return calls;
 }
 
+/**
+ * A response from another Fetch implementation: not an instance of this runtime's Response, with
+ * every member forwarding to an intact one, so each accessor runs on the real response.
+ */
+class ForeignResponse {
+	// The type `clone()` returns, which Bun's typings declare as undici's Response.
+	readonly #response: ReturnType<Response["clone"]>;
+	constructor(response: ReturnType<Response["clone"]>) {
+		this.#response = response;
+	}
+	get body() {
+		return this.#response.body;
+	}
+	get bodyUsed() {
+		return this.#response.bodyUsed;
+	}
+	get headers() {
+		return this.#response.headers;
+	}
+	get ok() {
+		return this.#response.ok;
+	}
+	get redirected() {
+		return this.#response.redirected;
+	}
+	get status() {
+		return this.#response.status;
+	}
+	get statusText() {
+		return this.#response.statusText;
+	}
+	get type() {
+		return this.#response.type;
+	}
+	get url() {
+		return this.#response.url;
+	}
+	arrayBuffer() {
+		return this.#response.arrayBuffer();
+	}
+	blob() {
+		return this.#response.blob();
+	}
+	bytes() {
+		return this.#response.bytes();
+	}
+	formData() {
+		return this.#response.formData();
+	}
+	json() {
+		return this.#response.json();
+	}
+	text() {
+		return this.#response.text();
+	}
+	clone() {
+		return new ForeignResponse(this.#response.clone());
+	}
+}
+
 const auth = vi.fn(() => ({ authorization: "Bearer secret" }));
 
 function buildApi({
@@ -523,6 +583,22 @@ describe("generated commands", () => {
 		});
 		expect(auth).not.toHaveBeenCalled();
 		expect(calls[0]?.headers.authorization).toBeUndefined();
+	});
+
+	it("returns the text body of a response from another Fetch implementation", async () => {
+		const acme = buildApi({
+			fetch: async () =>
+				new ForeignResponse(
+					new Response("all good\n", { headers: { "content-type": "text/plain" } }),
+				) as unknown as Response,
+		});
+		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+
+		expect(await captureExecute(app, ["get-status"])).toEqual({
+			stdout: "all good\n",
+			stderr: "",
+			exitCode: 0,
+		});
 	});
 
 	it("fails with ApiResponseError for a non-2xx response", async () => {

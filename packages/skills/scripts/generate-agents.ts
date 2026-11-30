@@ -92,11 +92,43 @@ async function runSnapshot(variable?: string, value?: string): Promise<Snapshot>
 		timeout: 20_000,
 		maxBuffer: 16 * 1024 * 1024,
 	});
+	const probe = variable ? ` with ${variable}` : "";
 	const line = stdout.split("\n").find((text) => text.startsWith(RESULT_PREFIX));
 	if (!line) {
-		throw new Error(`No snapshot from the child process${variable ? ` with ${variable}` : ""}.`);
+		throw new Error(`No snapshot from the child process${probe}.`);
 	}
-	return JSON.parse(line.slice(RESULT_PREFIX.length)) as Snapshot;
+	const parsed: unknown = JSON.parse(line.slice(RESULT_PREFIX.length));
+	if (
+		typeof parsed !== "object" ||
+		parsed === null ||
+		!("version" in parsed) ||
+		typeof parsed.version !== "string" ||
+		!("reads" in parsed) ||
+		!Array.isArray(parsed.reads) ||
+		!parsed.reads.every((name): name is string => typeof name === "string") ||
+		!("agents" in parsed) ||
+		!Array.isArray(parsed.agents) ||
+		!parsed.agents.every(isAgentSnapshot)
+	) {
+		throw new Error(`Invalid snapshot from the child process${probe}.`);
+	}
+	return { version: parsed.version, agents: parsed.agents, reads: parsed.reads };
+}
+
+/** One row of the registry as `snapshot()` prints it. */
+function isAgentSnapshot(value: unknown): value is AgentSnapshot {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		"id" in value &&
+		typeof value.id === "string" &&
+		"name" in value &&
+		typeof value.name === "string" &&
+		"projectSkillsDir" in value &&
+		typeof value.projectSkillsDir === "string" &&
+		"globalSkillsDir" in value &&
+		(value.globalSkillsDir === null || typeof value.globalSkillsDir === "string")
+	);
 }
 
 function posixRelative(dir: string, root: string): string | undefined {
@@ -150,11 +182,15 @@ async function generate(): Promise<{ version: string; source: string }> {
 		for (const id of baseIds.symmetricDifference(probeIds)) {
 			fail(id, baseIds.has(id) ? "it disappears" : "it appears");
 		}
-		if ([...baseIds].join() !== [...probeIds].join()) {
-			fail("*", "the agent order changes");
-		}
-		for (const [index, agent] of probe.agents.entries()) {
-			const base = baseline.agents[index]!;
+		// Each probe agent with the baseline agent at its index, which must be the same agent.
+		const pairs = probe.agents.map((agent, index) => {
+			const base = baseline.agents[index];
+			if (base?.id !== agent.id) {
+				fail("*", "the agent order changes");
+			}
+			return { agent, base };
+		});
+		for (const { agent, base } of pairs) {
 			if (agent.name !== base.name) {
 				fail(agent.id, "its name changes");
 			}
@@ -207,6 +243,11 @@ async function generate(): Promise<{ version: string; source: string }> {
 	const source = `// Generated from the agent registry of skills@${baseline.version} (https://github.com/vercel-labs/skills).
 // skills is MIT licensed: ${copyright}
 // Do not edit; regenerate with \`${REGENERATE_COMMAND}\`.
+
+/** Every agent id, in the order of {@link AGENTS}. */
+export const AGENT_IDS = [
+${entries.map(({ id }) => `\t${JSON.stringify(id)},`).join("\n")}
+] as const;
 
 /**
  * Agent id: [label, project skills dir, global skills dir under the home directory or \`null\`],

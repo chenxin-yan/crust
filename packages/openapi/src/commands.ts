@@ -24,11 +24,10 @@ import type { DefineApiOptions } from "./define-api.ts";
 import { boundNames } from "./lint.ts";
 import type { CommandPlan, PlannedInput } from "./lint.ts";
 import { kebab } from "./names.ts";
-import type { Param } from "./operations.ts";
 import { commandExtras } from "./overrides.ts";
 import type { OperationOverride } from "./overrides.ts";
 import { buildRequest, isPlainObject, readOperationResponse } from "./request.ts";
-import type { OperationRequest } from "./request.ts";
+import type { OperationRequest, ParamTables } from "./request.ts";
 
 /**
  * A generated or added definition. Its shape and Contexts are open: a generated command's are
@@ -230,15 +229,12 @@ function operationRecipe(
 				let response = await api.fetch(sent.path, sent.init);
 				const pages: Array<unknown> = [];
 				for (let pageNumber = 1; ; pageNumber++) {
-					// Bun types `clone()` as undici's Response, which lacks Bun's Headers extras.
-					const copy =
-						paginateFlag !== undefined && flagValues[paginateFlag] === true
-							? (response.clone() as Response)
-							: undefined;
-					let value: unknown = await readOperationResponse(op, sent, response);
-					if (value instanceof Response) {
-						value = await responseText(value);
-					}
+					const paginating = paginateFlag !== undefined && flagValues[paginateFlag] === true;
+					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `bun-types` declares `clone()` as returning undici's `Response`, which lacks Bun's `Headers` extras, and `paginate` takes the global `Response` a user's callback is written against.
+					const copy = paginating ? (response.clone() as Response) : undefined;
+					const body = await readOperationResponse(op, sent, response);
+					// The response itself comes back only for a media type other than JSON.
+					let value: unknown = body === response ? await responseText(response) : body;
 					if (fields.unwrap !== undefined) {
 						value = fields.unwrap(value, response);
 					}
@@ -280,7 +276,7 @@ export async function operationRequest(
 	const { op, fields, inputs } = plan;
 	// Keyed by the spec's names, which may be `__proto__`: without a prototype, it is a key.
 	// Cookie parameters get no input and are never sent.
-	const input: Record<Param["in"], Record<string, unknown>> = {
+	const input: ParamTables = {
 		path: { __proto__: null },
 		query: { __proto__: null },
 		header: { __proto__: null },
@@ -367,6 +363,7 @@ function effectiveBody(
 	plan: CommandPlan,
 	body: unknown,
 	fieldValues: ReadonlyMap<string, unknown>,
+	// oxlint-disable-next-line quality/no-unknown-returns -- the body is `--request-body` with field values merged in, all command values typed `unknown` by core, and is sent as whatever JSON it serializes to.
 ): unknown {
 	const { op, inputs } = plan;
 	if (fieldValues.size > 0) {

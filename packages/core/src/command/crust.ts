@@ -93,7 +93,7 @@ import {
 	installContextFlags,
 	registerFlag,
 } from "./node.ts";
-import type { AddedChild, CommandAction, CommandNode } from "./node.ts";
+import type { AddedChild, CommandAction, CommandNode, ExtensionRegistration } from "./node.ts";
 import { CORE_COMMAND_KEYS, extraEntries, snapshotCommand } from "./snapshot.ts";
 import type { CommandGroup, CommandSnapshot } from "./snapshot.ts";
 import type {
@@ -195,6 +195,7 @@ export interface RootCommandMeta
  * A builder in any state, root or recipe: what the builder methods' implementations return, whose
  * overloads state each result.
  */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the erased builder is the builder of `BuilderState`, whose members are `any` so that an inferred receiver is never related against a typed constraint.
 type AnyBuilder = BuilderFromState<BuilderState>;
 
 /**
@@ -204,6 +205,7 @@ type AnyBuilder = BuilderFromState<BuilderState>;
  * builder's types with another builder's node. "recipe" rules out a root application; the rest
  * of the state is erased (see `BuilderState`).
  */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the erased builder is the builder of `BuilderState`, whose members are `any` so that an inferred receiver is never related against a typed constraint.
 export type CommandRecipeResult = BuilderFromState<BuilderState, "recipe">;
 
 // Sealed recipes build local types; .add checks the completed shape against
@@ -786,28 +788,26 @@ export function defineCommand<
 	recipe: CommandRecipe<Builder>,
 ): CommandDefinition<Name, AliasesOf<C>, ShapeOfBuilder<Builder>, DepsOfBuilder<Builder>>;
 
-export function defineCommand(
-	name: string,
-	configOrRecipe: CommandConfig | CommandRecipe,
-	maybeRecipe?: CommandRecipe,
-): CommandDefinition {
-	return createCommandDefinition(name, configOrRecipe, maybeRecipe);
+export function defineCommand(name: string, ...args: CommandArgs): CommandDefinition {
+	return createCommandDefinition(name, args);
 }
 
-function isCommandRecipe(value: CommandConfig | CommandRecipe | undefined): value is CommandRecipe {
-	return typeof value === "function";
+/** What `defineCommand()` and `.command()` take after the name: a recipe, or a config and a recipe. */
+type CommandArgs =
+	| readonly [recipe: CommandRecipe]
+	| readonly [config: CommandConfig, recipe: CommandRecipe];
+
+function startsWithRecipe(
+	args: CommandArgs,
+): args is CommandArgs & readonly [CommandRecipe, ...Array<unknown>] {
+	return typeof args[0] === "function";
 }
 
 // Dispatched on whether the second argument is a function, which is what an untyped caller's
 // call means: a recipe there runs and any third argument is ignored.
-function createCommandDefinition(
-	name: string,
-	configOrRecipe: CommandConfig | CommandRecipe,
-	maybeRecipe?: CommandRecipe,
-): CommandDefinition {
-	const hasConfig = !isCommandRecipe(configOrRecipe);
-	const config: CommandConfig & { readonly version?: unknown } = hasConfig ? configOrRecipe : {};
-	const recipe = hasConfig ? maybeRecipe : configOrRecipe;
+function createCommandDefinition(name: string, args: CommandArgs): CommandDefinition {
+	const [config, recipe]: readonly [CommandConfig & { readonly version?: unknown }, CommandRecipe] =
+		startsWithRecipe(args) ? [{}, args[0]] : args;
 	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
 		checkChildCommandName(name, config.aliases);
 	}
@@ -822,8 +822,7 @@ function createCommandDefinition(
 	}
 	const internal: CommandDefinitionInternal = {
 		name,
-		// SAFETY: every public overload passes a recipe; only the shared signature makes it optional.
-		recipe: recipe as CommandRecipe,
+		recipe,
 		meta,
 	};
 	const { aliases: _aliases, ...renamedMeta } = meta;
@@ -850,8 +849,13 @@ function createCommandDefinition(
 	return named(name, meta);
 }
 
-function dedupeExtensions(extensions: ReadonlyArray<ExtensionData>): Array<ExtensionData> {
-	return extensions.filter((e, i) => extensions.findLastIndex((x) => x.id === e.id) === i);
+/** Each Extension id's last registration, in its last position. */
+function dedupeExtensions(
+	registrations: ReadonlyArray<ExtensionRegistration>,
+): Array<ExtensionRegistration> {
+	return registrations.filter(
+		(r, i) => registrations.findLastIndex((x) => x.extension.id === r.extension.id) === i,
+	);
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -1381,8 +1385,11 @@ type InlineCommandRecipe<State extends BuilderState, N extends string, B> = ((
 // part in assignability.
 // The constraint is `any` on purpose: checking an inferred receiver against a structural
 // constraint relates (and normalizes) its whole tree intersection on every call, O(n^2).
-// oxlint-disable-next-line typescript/no-explicit-any -- a typed constraint is related against every inferred receiver, quadratic over a chain, and `unknown` members cannot be indexed (`State["facts"]["demands"]`).
-type BuilderState = { readonly [K in keyof Crust["_state"]]: any };
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the keys are `Crust`'s own state keys, and the members are `any` because a typed constraint is related against every inferred receiver, quadratic over a chain.
+type BuilderState = {
+	// oxlint-disable-next-line typescript/no-explicit-any -- a typed constraint is related against every inferred receiver, quadratic over a chain, and `unknown` members cannot be indexed (`State["facts"]["demands"]`).
+	readonly [K in keyof Crust["_state"]]: any;
+};
 // `State` is inferred both covariantly (`_state`) and contravariantly (`_stateIn`), so a union
 // receiver whose branches differ in state finds no common `State` and the call is rejected.
 type StateReceiver<State> = {
@@ -1394,7 +1401,7 @@ type StateReceiver<State> = {
 // An explicit `State` such as `any` is not guarded: like a widened explicit `Ds`, it opts out.
 type ExplicitTypeArgumentsError = {
 	readonly FIX_EXPLICIT_TYPE_ARGUMENTS: "Builder methods infer their type arguments; remove the explicit type arguments";
-} & { readonly [K in keyof BuilderState]: never };
+} & { readonly [K in keyof Crust["_state"]]: never };
 
 /** The builder of a state, such as the one a `.group()` block's last call left. */
 type BuilderFromState<
@@ -1493,11 +1500,12 @@ export interface FlagGroupBuilder<State> {
 	): FlagGroupBuilder<AfterFlags<S, DefinedFlags<F>>["_state"]>;
 }
 
-/** Each group handle's builder and what its block registered so far; handles stay immutable, like builders. */
-const groupHandles = new WeakMap<
-	object,
-	{ readonly builder: AnyBuilder; readonly group: CommandGroup }
->();
+/**
+ * The handles one `.group()` call created, each with its builder and what its block registered so
+ * far; handles stay immutable, like builders. One table per call, so a handle from another block
+ * is no key in it.
+ */
+type GroupHandles = WeakMap<object, { readonly builder: AnyBuilder; readonly group: CommandGroup }>;
 
 /** The runtime handle a `.group()` block receives; `GroupBuilder` adds the types. */
 interface ErasedGroupHandle {
@@ -1511,11 +1519,16 @@ interface ErasedCommandMethod {
 	command(name: string, ...rest: ReadonlyArray<unknown>): AnyBuilder;
 }
 
-function groupHandle(builder: AnyBuilder, group: CommandGroup): ErasedGroupHandle {
+function groupHandle(
+	handles: GroupHandles,
+	builder: AnyBuilder,
+	group: CommandGroup,
+): ErasedGroupHandle {
 	const { title } = group;
 	const forward: ErasedCommandMethod = builder;
 	const commands = (next: AnyBuilder, names: ReadonlyArray<string>) =>
 		groupHandle(
+			handles,
 			next,
 			Object.freeze({
 				title,
@@ -1532,6 +1545,7 @@ function groupHandle(builder: AnyBuilder, group: CommandGroup): ErasedGroupHandl
 			commands(forward.command(name, ...rest), [name]),
 		flags: (record: FlagsInput) =>
 			groupHandle(
+				handles,
 				builder.flags(record),
 				Object.freeze({
 					title,
@@ -1539,7 +1553,7 @@ function groupHandle(builder: AnyBuilder, group: CommandGroup): ErasedGroupHandl
 				}),
 			),
 	};
-	groupHandles.set(handle, { builder, group });
+	handles.set(handle, { builder, group });
 	return handle;
 }
 
@@ -1740,7 +1754,7 @@ export class Crust<
 
 	/** A builder of the same class and lineage whose node applies `nodeOverrides`. */
 	private clone(nodeOverrides: Partial<CommandNode>): this {
-		// SAFETY: the clone uses the same prototype and receives every instance field below.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The library returns `any` for prototype cloning; the clone preserves the receiver's prototype without invoking its constructor and initializes Crust's `node` and `lineage`.
 		const cloned = Object.create(Object.getPrototypeOf(this) as object) as this;
 		// A builder node is never mutated once its creating method returns, so the
 		// containers a method leaves unchanged are shared, not copied. A method that
@@ -1888,7 +1902,7 @@ export class Crust<
 		validateContextAvailability(
 			[
 				// Applied only at preparation, but already available to this node.
-				...this.node.extensions.flatMap((extension) => extension.provide),
+				...this.node.extensions.flatMap(({ extension }) => extension.provide),
 				...this.node.contexts.map(({ instance }) => instance),
 				...instances,
 			],
@@ -2004,8 +2018,8 @@ export class Crust<
 		action: (ctx: NoInfer<CrustCommandContext<A, Flags, Ctx>>) => R,
 	): AfterAction<Flags, A, Ctx, Tree, CtxFlags, Facts, R, Meta, Caps>;
 
-	action(action: (ctx: CrustCommandContext<A, Flags, Ctx>) => unknown): AnyBuilder {
-		// SAFETY: dispatch reconstructs this node's context from its own validated definitions.
+	action(action: (ctx: CrustCommandContext<A, Flags, Ctx>) => ActionReturn<Facts>): AnyBuilder {
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the node stores every action under the erased context; dispatch builds each action's `ctx` from the same definitions that type it here.
 		return this.clone({ run: action as CommandAction });
 	}
 
@@ -2050,6 +2064,7 @@ export class Crust<
 	 * are `DEFINITION` errors at preparation, so a later same-id registration can
 	 * replace a conflicting earlier one.
 	 */
+	// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- `_Union` is a phantom bound to `this`: builders in a union then have different type-parameter lists, so TypeScript refuses to merge their `extend` signatures, a merge that loses the rest tuple's inference.
 	extend<const Es extends ReadonlyArray<AnyExtension>, _Union extends this = never>(
 		this: { readonly _types: { readonly caps: "app" } },
 		...extensions: Es & {
@@ -2073,22 +2088,17 @@ export class Crust<
 	): AfterExtend<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Es, Meta, Caps>;
 
 	extend(...inputs: ReadonlyArray<AnyExtension<DefinedRootMetaKeys<Meta>>>): AnyBuilder {
-		const extensions = inputs.map(definingOf);
-		// SAFETY: composition checked metadata compatibility; runtime storage erases hook requirements.
-		const activeExtensions = dedupeExtensions([
-			...this.node.extensions,
-			...extensions,
-		] as Array<ExtensionData>);
 		// Root `.provide()` only appends, so the Context count marks this call's position.
-		const extensionPositions = new Map(this.node.extensionPositions);
-		for (const extension of extensions) {
-			extensionPositions.set(extension.id, this.node.contexts.length);
-		}
+		const position = this.node.contexts.length;
+		const registrations = inputs.map((input) => ({
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `AnyExtensionData` omits dependency-specific hooks and handlers; `createExtension` seals a full `ExtensionData`, and `.extend()` has checked the handle's attachment requirements before storing it.
+			extension: definingOf(input) as ExtensionData,
+			position,
+		}));
 		// Only recorded: preparation applies the final list (see buildExtensionTree), so a
 		// later same-id registration can still replace a conflicting earlier one.
 		return this.clone({
-			extensions: activeExtensions,
-			extensionPositions,
+			extensions: dedupeExtensions([...this.node.extensions, ...registrations]),
 		});
 	}
 
@@ -2160,14 +2170,10 @@ export class Crust<
 		State["ctxFlags"]
 	>;
 
-	command(
-		name: string,
-		configOrRecipe: CommandConfig | CommandRecipe,
-		maybeRecipe?: CommandRecipe,
-	): AnyBuilder {
+	command(name: string, ...args: CommandArgs): AnyBuilder {
 		// Materialization seeds the child node from this node's contexts and owned flags, which
 		// the inline overloads' recipe types restate.
-		const definition = createCommandDefinition(name, configOrRecipe, maybeRecipe);
+		const definition = createCommandDefinition(name, args);
 		const internal = Object.freeze({
 			...definition[commandDefinitionInternal],
 			inline: true as const,
@@ -2201,9 +2207,17 @@ export class Crust<
 	// The block is called with an ErasedGroupHandle.
 	// oxlint-disable-next-line typescript/no-explicit-any -- the overload's block takes a `GroupBuilder<State>`, which no erased handle type relates to, and an implementation signature must accept every overload's parameters.
 	group(title: string, block: (group: any) => object): AnyBuilder {
-		// SAFETY: a block must return the handle it received or one its calls returned. The types also
-		// admit a look-alike (a Proxy of a handle), which is no key here and fails at run time.
-		const { builder, group } = groupHandles.get(block(groupHandle(this, { title, commands: [] })))!;
+		const handles: GroupHandles = new WeakMap();
+		const entry = handles.get(block(groupHandle(handles, this, { title, commands: [] })));
+		// The types admit a handle of another block, or a look-alike such as a Proxy of a handle.
+		if (!entry) {
+			throw new CrustError(
+				"DEFINITION",
+				`Group "${title}" block must return the group builder it received or one its calls returned`,
+				{ subject: "command", name: this.node.meta.name, reason: "foreign-group-handle" },
+			);
+		}
+		const { builder, group } = entry;
 		const names = "commands" in group ? group.commands : group.flags;
 		if (names.length === 0) {
 			return builder;
@@ -2442,7 +2456,7 @@ export class Crust<
 	): Promise<ShapeRunOutcome<CommandShape>> {
 		// SAFETY: the public overloads constrain structured input to this runtime value union.
 		const input = (args[0] ?? {}) as RunInputPayload;
-		// SAFETY: the public overloads constrain the second argument to invocation options.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `run` and bound `handle.run` forward erased argument lists; their public signatures constrain this slot to options for the selected command's event type.
 		const options = args[1] as InvocationOptions | undefined;
 		// Programmatic calls capture failures and never change process status.
 		return await runInvocation(node, { path, input }, options, Crust.materialize);

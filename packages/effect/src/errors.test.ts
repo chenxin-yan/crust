@@ -15,6 +15,13 @@ import {
 } from "./errors.ts";
 import type { CrustTaggedError } from "./errors.ts";
 
+declare module "@crustjs/core" {
+	// A code an application adds, which @crustjs/effect has no tagged class for.
+	interface CrustErrorDetailsMap {
+		TEST_AUGMENTED: undefined;
+	}
+}
+
 /** Run an Effect and unwrap its Exit the way handler() does. */
 const runAndUnwrap = async <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
 	unwrapExit(await Effect.runPromiseExit(effect));
@@ -100,6 +107,24 @@ describe("tagged errors", () => {
 		}
 		expect(Cause.hasInterruptsOnly(exit.cause)).toBe(true);
 		expect(Cause.hasFails(exit.cause)).toBe(false);
+	});
+
+	it("lets a CrustError of a code with no tagged class through unchanged", async () => {
+		const custom = new CrustError("TEST_AUGMENTED", "augmented");
+		expect(() => fromCrustError(custom)).toThrow(custom);
+		const exit = await Effect.runPromiseExit(
+			tryCrust(() => {
+				throw custom;
+			}),
+		);
+		expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+		await expect(
+			runAndUnwrap(
+				tryCrust(() => {
+					throw custom;
+				}),
+			),
+		).rejects.toBe(custom);
 	});
 
 	it("treats a non-Crust throw as a defect", async () => {

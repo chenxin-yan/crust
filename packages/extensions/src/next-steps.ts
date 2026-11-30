@@ -65,20 +65,28 @@ export interface NextStepsOptions {
 // The postRun hook reads the steps through the Context value without exposing them on it.
 const addedSteps = new WeakMap<NextSteps, Array<NextStep>>();
 
+/** The arguments of either `NextSteps.add` overload. */
+type AddArguments =
+	| [
+			definition: AnyCommandDefinition,
+			input?: RunInputPayload | undefined,
+			description?: string | undefined,
+	  ]
+	| [text: string, description?: string | undefined];
+
+/** The first argument tells the overloads apart: only the text form starts with a string. */
+function isTextStep(args: AddArguments): args is [text: string, description?: string | undefined] {
+	return typeof args[0] === "string";
+}
+
 const nextStepsContext = /* @__PURE__ */ defineContext("nextSteps").setup(() => {
 	const steps: Array<NextStep> = [];
 	const next: NextSteps = {
-		add: (
-			command: AnyCommandDefinition | string,
-			input?: RunInputPayload | string,
-			description?: string,
-		) =>
+		add: (...args: AddArguments) =>
 			void steps.push(
-				typeof command === "string"
-					? // SAFETY: the text overload's second parameter is the description.
-						{ command, description: input as string | undefined }
-					: // SAFETY: the definition overload's second parameter is the input.
-						{ command, input: input as RunInputPayload | undefined, description },
+				isTextStep(args)
+					? { command: args[0], description: args[1] }
+					: { command: args[0], input: args[1], description: args[2] },
 			),
 	};
 	addedSteps.set(next, steps);

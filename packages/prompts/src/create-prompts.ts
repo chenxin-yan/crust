@@ -2,21 +2,23 @@
 // createPrompts — themed prompt instance factory for @crustjs/prompts
 // ────────────────────────────────────────────────────────────────────────────
 
+import type { StandardSchema } from "@crustjs/utils/schema";
+
 import type { TerminalIO } from "./core/renderer.ts";
 import { defaultTheme } from "./core/theme.ts";
-import type { PartialPromptTheme, PromptTheme } from "./core/types.ts";
+import type { PartialPromptTheme, PromptTheme, ValidateFn } from "./core/types.ts";
 import { confirm } from "./prompts/confirm.ts";
 import type { ConfirmOptions } from "./prompts/confirm.ts";
 import { filter } from "./prompts/filter.ts";
 import type { FilterOptions } from "./prompts/filter.ts";
 import { input } from "./prompts/input.ts";
-import type { InputOptions } from "./prompts/input.ts";
+import type { InputBaseOptions, InputOptions } from "./prompts/input.ts";
 import { multifilter } from "./prompts/multifilter.ts";
 import type { MultifilterOptions } from "./prompts/multifilter.ts";
 import { multiselect } from "./prompts/multiselect.ts";
 import type { MultiselectOptions } from "./prompts/multiselect.ts";
 import { password } from "./prompts/password.ts";
-import type { PasswordOptions } from "./prompts/password.ts";
+import type { PasswordBaseOptions, PasswordOptions } from "./prompts/password.ts";
 import { select } from "./prompts/select.ts";
 import type { SelectOptions } from "./prompts/select.ts";
 
@@ -77,14 +79,54 @@ export function createPrompts(options: CreatePromptsOptions = {}): PromptsInstan
 		...opts,
 		theme: { ...overrides, ...opts.theme },
 	});
+	// Overloaded as `input` and `password` are; the branch on `schema` lets each call reach the
+	// matching overload of the prompt it forwards to.
+	function themedInput<Output>(
+		opts: InputBaseOptions & {
+			readonly schema: StandardSchema<unknown, Output>;
+			readonly validate?: undefined;
+		},
+		io?: TerminalIO,
+	): Promise<Output>;
+	function themedInput(
+		opts?: InputBaseOptions & {
+			readonly schema?: undefined;
+			readonly validate?: ValidateFn<string> | undefined;
+		},
+		io?: TerminalIO,
+	): Promise<string>;
+	function themedInput<Output>(
+		opts?: InputOptions<Output>,
+		io?: TerminalIO,
+	): Promise<Output | string> {
+		const withTheme = themed(opts ?? {});
+		return withTheme.schema === undefined ? input(withTheme, io) : input(withTheme, io);
+	}
+	function themedPassword<Output>(
+		opts: PasswordBaseOptions & {
+			readonly schema: StandardSchema<unknown, Output>;
+			readonly validate?: undefined;
+		},
+		io?: TerminalIO,
+	): Promise<Output>;
+	function themedPassword(
+		opts?: PasswordBaseOptions & {
+			readonly schema?: undefined;
+			readonly validate?: ValidateFn<string> | undefined;
+		},
+		io?: TerminalIO,
+	): Promise<string>;
+	function themedPassword<Output>(
+		opts?: PasswordOptions<Output>,
+		io?: TerminalIO,
+	): Promise<Output | string> {
+		const withTheme = themed(opts ?? {});
+		return withTheme.schema === undefined ? password(withTheme, io) : password(withTheme, io);
+	}
 	return {
 		theme: { ...defaultTheme, ...overrides },
-		// SAFETY: adding an optional theme preserves every input overload's options and return type.
-		input: ((opts?: InputOptions<unknown>, io?: TerminalIO) =>
-			input(themed(opts ?? {}) as never, io)) as typeof input,
-		// SAFETY: adding an optional theme preserves every password overload's options and return type.
-		password: ((opts?: PasswordOptions<unknown>, io?: TerminalIO) =>
-			password(themed(opts ?? {}) as never, io)) as typeof password,
+		input: themedInput,
+		password: themedPassword,
 		confirm: (opts: ConfirmOptions, io?: TerminalIO) => confirm(themed(opts), io),
 		select: <T>(opts: SelectOptions<T>, io?: TerminalIO) => select(themed(opts), io),
 		multiselect: <T>(opts: MultiselectOptions<T>, io?: TerminalIO) => multiselect(themed(opts), io),

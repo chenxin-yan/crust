@@ -79,21 +79,21 @@ class FakeTerminal {
 		let index = 0;
 		while (index < text.length) {
 			const rest = text.slice(index);
-			// oxlint-disable-next-line no-control-regex -- parsing ANSI CSI sequences
+			// oxlint-disable-next-line eslint/no-control-regex -- an ANSI CSI sequence starts with ESC, a control character the pattern must match.
 			const escape = /^\u001B\[([0-?]*)([ -/]*)([@-~])/.exec(rest);
 			if (escape) {
 				this.handleEscape(escape[1] ?? "", escape[3] ?? "");
 				index += escape[0].length;
 				continue;
 			}
-			// oxlint-disable-next-line no-control-regex -- OSC sequences (hyperlinks) occupy no columns
+			// oxlint-disable-next-line eslint/no-control-regex -- An OSC sequence starts with ESC and terminates with BEL or ESC followed by backslash.
 			const osc = /^\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)/.exec(rest);
 			if (osc) {
 				index += osc[0].length;
 				continue;
 			}
 
-			// oxlint-disable-next-line no-control-regex -- an unterminated CSI or OSC prefix
+			// oxlint-disable-next-line eslint/no-control-regex -- an unterminated CSI or OSC prefix starts with ESC, a control character the pattern must match.
 			if (/^\u001B(?:\[[0-?]*[ -/]*|\][^\u0007\u001B]*\u001B?)?$/.test(rest)) {
 				this.pending = rest;
 				return;
@@ -112,7 +112,7 @@ class FakeTerminal {
 				index++;
 			} else {
 				// Segment the printable run so wide and combined characters land in whole cells.
-				// oxlint-disable-next-line no-control-regex -- stop at the next escape or line break
+				// oxlint-disable-next-line eslint/no-control-regex -- the printable run ends at ESC, CR or LF, control characters the pattern must name.
 				const run = /^[^\u001B\r\n]+/.exec(rest)?.[0] ?? char;
 				for (const { segment } of this.graphemes.segment(run)) {
 					this.writeChar(segment);

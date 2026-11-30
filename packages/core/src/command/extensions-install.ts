@@ -36,6 +36,7 @@ function contributionTarget(
 				},
 			);
 		}
+		// oxlint-disable-next-line typescript/no-non-null-assertion -- Source and validated builds reject an unresolved segment above; shipped code deliberately trusts the authored canonical path and compiles out that check.
 		target = next!;
 	}
 	return target;
@@ -121,7 +122,7 @@ export function sectionContextsFor(
 	return isRoot ? node.contexts.map(({ instance }) => instance) : node.providedContexts;
 }
 
-/** An Extension-provided Context and its Extension's `extensionPositions` entry. */
+/** An Extension-provided Context and its Extension's registration position. */
 export interface ExtensionProvider {
 	readonly instance: AnyContextInstance;
 	readonly position: number;

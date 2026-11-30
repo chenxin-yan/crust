@@ -88,9 +88,7 @@ export function normalizeSection(
 	) {
 		throw invalidSections(owner);
 	}
-	const audience = (
-		consumers: ReadonlyArray<SectionConsumer>,
-	): readonly [string, ...Array<string>] => {
+	const audience = (consumers: ReadonlyArray<SectionConsumer>): ReadonlyArray<string> => {
 		const ids = consumers.map((consumer) =>
 			typeof consumer === "string" ? consumer : consumer.id,
 		);
@@ -98,8 +96,7 @@ export function normalizeSection(
 		if (process.env.CRUST_INTERNAL_BUILD !== "1" && ids.some((id) => !id || id !== id.trim())) {
 			throw invalidSections(owner);
 		}
-		// SAFETY: the types require a nonempty audience; an empty one from untyped input is kept as given.
-		return Object.freeze(ids) as readonly [string, ...Array<string>];
+		return Object.freeze(ids);
 	};
 	return Object.freeze({
 		title,

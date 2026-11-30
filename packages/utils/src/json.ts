@@ -38,6 +38,7 @@ export const jsonErrorDetails: unique symbol = Symbol.for("crustjs.json.errorDet
  * Throws the `SyntaxError` that `JSON.parse` throws.
  */
 export function parseJsonText(text: string): JsonValue {
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript types `JSON.parse` as `any`; without a reviver it returns only JSON values.
 	return JSON.parse(text) as JsonValue;
 }
 
@@ -151,7 +152,7 @@ function copyJsonValue(
 			// `fromEntries` defines own properties, so a `__proto__` key cannot set the prototype.
 			Object.fromEntries(
 				names.map((key) => {
-					// oxlint-disable-next-line quality/no-reflect-get -- this JSON boundary validates each dynamic property before accepting it.
+					// oxlint-disable-next-line quality/no-reflect-get -- Read each previously validated name once without assuming an index signature or re-enumerating keys after user getters run.
 					const item: unknown = Reflect.get(value, key);
 					return [key, item === undefined ? item : copyJsonValue(item, copies, keyPath(path, key))];
 				}),

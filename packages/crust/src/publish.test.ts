@@ -387,6 +387,12 @@ describe("publish manifest validation", () => {
 		}
 	});
 
+	it("rejects a packages list with a hole, which no JSON file holds", () => {
+		const sparse: DistributionManifest = { ...manifest, packages: [...manifest.packages] };
+		sparse.packages.length += 1;
+		expect(() => validatePublishManifest(tmpDir, sparse)).toThrow(/Invalid manifest.json/);
+	});
+
 	it("rejects malformed publish order", async () => {
 		const invalid: DistributionManifest = {
 			...manifest,

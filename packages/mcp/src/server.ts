@@ -111,11 +111,12 @@ function listedTool({
 	argNames: _argNames,
 	...tool
 }: McpTool): Tool {
-	// SAFETY: the schemas are JSON. Core types their arrays readonly (`ReadonlyArray<JsonValue>`, a readonly
-	// `required`); the SDK's `Tool` declares mutable ones (`JSONValue[]` in `inputSchema.properties`,
-	// `string[]` in `inputSchema.required`), so neither type converts to the other with a single assertion.
-	// oxlint-disable-next-line quality/no-chained-type-assertions -- see SAFETY above.
-	return tool as unknown as Tool;
+	// Replacing `inputSchema` in the spread keeps the key where it was.
+	return {
+		...tool,
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK declares mutable JSON arrays in tool input properties; these schemas can contain readonly arrays at any depth, and listing a tool does not mutate them.
+		inputSchema: tool.inputSchema as Tool["inputSchema"],
+	};
 }
 
 /** Run one command tool for `tools/call`, or `call_tool` in progressive discovery. */
@@ -132,9 +133,8 @@ async function callCommandTool(
 		// Input shaping failures (bad URL, non-JSON value) surface like action failures.
 		return toolResultFromOutcome({ status: "failed", error, exitCode: 2, stdout: "", stderr: "" });
 	}
-	const { signal, notify } = ctx.mcpReq;
-	// oxlint-disable-next-line eslint/no-underscore-dangle -- `_meta` is the MCP protocol's request metadata field, named by the SDK.
-	const progressToken = ctx.mcpReq._meta?.progressToken;
+	const { signal, notify, _meta: meta } = ctx.mcpReq;
+	const progressToken = meta?.progressToken;
 	let progress = 0;
 	const onEvent =
 		progressToken === undefined
@@ -162,7 +162,7 @@ async function callCommandTool(
 	};
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+function isRecord(value: unknown): value is CommandValues {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

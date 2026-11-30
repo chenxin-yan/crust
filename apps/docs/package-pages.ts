@@ -1,4 +1,3 @@
-import type { StructuredDataContent } from "fumadocs-core/mdx-plugins";
 import { markdownTable, replaceSource } from "fumadocs-core/mdx-plugins/stringifier";
 import { tableRowToStructuredData } from "fumadocs-core/search";
 import { pageSchema } from "fumadocs-core/source/schema";
@@ -63,36 +62,37 @@ export function packagePageSchema({ path }: { path: string }) {
 	});
 }
 
-/** The mdast subtree, typed only as far as remarkPackageTable reads and writes it. */
-export interface MdastNode {
-	type: string;
-	name?: string | null;
-	attributes?: Array<{ type: string; name?: string; value?: string | { type: string } | null }>;
-	position?: { start: { line: number; column: number } };
-	children?: Array<MdastNode>;
-	value?: string;
-	url?: string;
-	align?: Array<null>;
-	data?: { structuredData?: { contents: Array<StructuredDataContent> } };
-}
-
 type SourceFile = Parameters<typeof replaceSource>[0];
 type SourceNode = Parameters<typeof replaceSource>[1];
+/** The mdast tree unified passes a remark plugin. */
+export type MdastRoot = Extract<SourceNode, { type: "root" }>;
+type RootContent = MdastRoot["children"][number];
+type Table = Extract<RootContent, { type: "table" }>;
+type TableRow = Table["children"][number];
+type TableCell = TableRow["children"][number];
+type PhrasingContent = TableCell["children"][number];
+type JsxAttribute = Extract<RootContent, { type: "mdxJsxFlowElement" }>["attributes"][number];
 
-const tableCell = (...children: Array<MdastNode>): MdastNode => ({ type: "tableCell", children });
-const tableText = (value: string): MdastNode => ({ type: "text", value });
+const tableCell = (...children: Array<PhrasingContent>): TableCell => ({
+	type: "tableCell",
+	children,
+});
+const tableText = (value: string): PhrasingContent => ({ type: "text", value });
 
 /** Expands top-level `<PackageTable group="..." />` into a Markdown table, so search and llms.txt see the rows too. */
 export function remarkPackageTable() {
-	return (tree: MdastNode, file: { path: string }) => {
-		tree.children = tree.children?.map((node) => {
+	return (tree: MdastRoot, file: SourceFile) => {
+		tree.children = tree.children.map((node): RootContent => {
 			if (node.type !== "mdxJsxFlowElement" || node.name !== "PackageTable") {
 				return node;
 			}
 			const location = node.position
 				? `${file.path}:${node.position.start.line}:${node.position.start.column}`
 				: file.path;
-			const value = node.attributes?.find((attribute) => attribute.name === "group")?.value;
+			const value = node.attributes.find(
+				(attribute: JsxAttribute) =>
+					attribute.type === "mdxJsxAttribute" && attribute.name === "group",
+			)?.value;
 			const group = PACKAGE_GROUPS.find((candidate) => candidate === value);
 			if (group === undefined) {
 				throw new Error(
@@ -117,8 +117,7 @@ export function remarkPackageTable() {
 			]);
 			// Processed Markdown and search records are sliced from the authored source, so a generated
 			// table node alone only renders: register its Markdown and its rows explicitly.
-			// SAFETY: unified passes the VFile and the authored mdast node; the local types only narrow what this reads.
-			replaceSource(file as SourceFile, node as SourceNode, markdownTable([header, ...rows]));
+			replaceSource(file, node, markdownTable([header, ...rows]));
 			return {
 				type: "table",
 				align: [null, null],
@@ -139,7 +138,7 @@ export function remarkPackageTable() {
 						type: "tableRow",
 						children: header.map((cell) => tableCell(tableText(cell))),
 					},
-					...packages.map((pkg) => ({
+					...packages.map((pkg): TableRow => ({
 						type: "tableRow",
 						children: [
 							tableCell({

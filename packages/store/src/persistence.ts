@@ -6,10 +6,15 @@ import type { FileHandle } from "node:fs/promises";
 
 import { isErrnoException } from "@crustjs/utils/error";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
-import type { JsonValue } from "@crustjs/utils/json";
 
 import { CrustStoreError } from "./errors.ts";
 import type { IOErrorDetails } from "./errors.ts";
+import type { StoreFileObject, StoreFormat } from "./types.ts";
+
+/** An object, not an array or `null`: its keys hold values the store has not narrowed. */
+function isFileObject(value: unknown): value is StoreFileObject {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 // ────────────────────────────────────────────────────────────────────────────
 // WriteJsonOptions — File/directory permission control
@@ -54,25 +59,27 @@ export interface WriteJsonOptions {
 export const MAX_FILE_BYTES: number = 16 * 1024 * 1024;
 
 /**
- * Reads and parses a JSON store file from disk.
+ * Reads and parses a store file from disk, as JSON or with `format`.
  *
  * Returns `undefined` when the file does not exist (ENOENT), allowing callers
- * to fall back to defaults. Malformed JSON throws a `CrustStoreError` with `PARSE`
- * code — the store never silently recovers corrupt data. Only a regular file (or a
- * symbolic link to one) is read, never more than {@link MAX_FILE_BYTES}, and a
- * leading byte order mark is ignored.
+ * to fall back to defaults. Malformed text, or a root that is not an object, throws a
+ * `CrustStoreError` with `PARSE` code — the store never silently recovers corrupt data.
+ * Only a regular file (or a symbolic link to one) is read, never more than
+ * {@link MAX_FILE_BYTES}, and a leading byte order mark is ignored.
  *
- * @param filePath - Absolute path to the JSON store file.
- * @returns Parsed JSON value, or `undefined` if the file does not exist.
+ * @param filePath - Absolute path to the store file.
+ * @param format - The store's format; JSON without one.
+ * @returns The parsed object, or `undefined` if the file does not exist.
  * @throws {CrustStoreError} `PATH` if the path is not a regular file (a directory, FIFO or device),
  *   or the file is larger than the limit.
- * @throws {CrustStoreError} `PARSE` if the file contains malformed JSON.
+ * @throws {CrustStoreError} `PARSE` if the file is malformed or its root is not an object.
  * @throws {CrustStoreError} `IO` on filesystem read failures other than ENOENT.
  */
 export async function readJson(
 	filePath: string,
-	parse: (text: string) => unknown = JSON.parse,
-): Promise<JsonValue | undefined> {
+	format?: StoreFormat,
+): Promise<StoreFileObject | undefined> {
+	const parse = format?.parse ?? JSON.parse;
 	const notRegular = () =>
 		new CrustStoreError("PATH", `Store file is not a regular file: ${filePath}`, {
 			path: filePath,
@@ -148,14 +155,15 @@ export async function readJson(
 		await handle.close().catch(() => {});
 	}
 
+	let root: unknown;
 	try {
-		// SAFETY: a format's `parse` returns what the file holds; the store's fields check it.
-		const value = parse(raw) as JsonValue | undefined;
+		// An async parse is awaited here: its rejection is a malformed file too, and the checks
+		// below see what it resolved to, never its promise.
+		root = await Promise.resolve(parse(raw));
 		// `undefined` means no file: the file is there, so a write must not take it for missing.
-		if (value === undefined) {
+		if (root === undefined) {
 			throw new Error("the format's parse returned undefined");
 		}
-		return value;
 	} catch (error: unknown) {
 		throw new CrustStoreError(
 			"PARSE",
@@ -166,6 +174,15 @@ export async function readJson(
 			error,
 		);
 	}
+	if (isFileObject(root)) {
+		return root;
+	}
+	// A syntactically valid non-object root is still corrupt store data; do not silently reset it.
+	throw new CrustStoreError(
+		"PARSE",
+		`Expected ${format === undefined ? "a JSON" : "an"} object in store file: ${filePath}`,
+		{ path: filePath },
+	);
 }
 
 // Unix permission bits are meaningless on Windows (it uses ACLs, not POSIX

@@ -3,7 +3,12 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import type { AnsiPair, StyleMethodName } from "./ansi-codes.ts";
-import { isModifierName, styleMethodNames, styleMethodPairs } from "./ansi-codes.ts";
+import {
+	isModifierName,
+	styleMethodNames,
+	styleMethodPairs,
+	styleMethodRecord,
+} from "./ansi-codes.ts";
 import { resolveColorDepth, resolveModifierCapability } from "./capability.ts";
 import { colorPair, paint } from "./color.ts";
 import { linkCode, link as linkDirect } from "./hyperlinks.ts";
@@ -133,7 +138,7 @@ function buildChainableStyleFactory(
 		//   chain(text)                          — direct
 		//   chain`tagged ${value} template`      — tagged template
 		//   chain(undefined | null)               — defensive (returns "")
-		// SAFETY: chainPrototype supplies the methods; steps, open, and close are attached below.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the chain methods come from `chainPrototype` through `Object.setPrototypeOf` below, which TypeScript cannot type; `open` and `close` are attached below too.
 		const styleFn = ((first?: StyleInput | TemplateStringsArray, ...rest: Array<unknown>) =>
 			applyChain(callText(first, rest), steps, resolveCapabilities)) as ChainableStyleFn;
 
@@ -168,14 +173,7 @@ function buildChainableStyleFactory(
 function buildStyleMethods(
 	createChainableStyle: (steps: ReadonlyArray<ChainStep>) => ChainableStyleFn,
 ): StyleMethodMap {
-	// SAFETY: the loop assigns every name from the registry before methods is returned.
-	const methods = {} as { [K in StyleMethodName]: ChainableStyleFn };
-
-	for (const methodName of styleMethodNames) {
-		methods[methodName] = createChainableStyle([{ kind: "named", name: methodName }]);
-	}
-
-	return methods;
+	return styleMethodRecord((name) => createChainableStyle([{ kind: "named", name }]));
 }
 
 function resolveStyleCapabilities(options?: StyleOptions): ResolvedStyleCapabilities {

@@ -284,7 +284,6 @@ const telemetryFactory: ExtensionFactory<
 		});
 });
 
-// SAFETY: the runtime command name is `options.command ?? "telemetry"`, which each overload's name restates.
 /**
  * Sends one usage event per invocation through the app's `send`, after the invocation settles.
  * Reports the outcome this Extension's `postRun` sees; an unknown command or flag fails before setup and sends nothing.
@@ -293,4 +292,5 @@ const telemetryFactory: ExtensionFactory<
  *
  * @see https://crustjs.com/docs/modules/extensions/telemetry
  */
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.command ?? "telemetry"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
 export const telemetry = telemetryFactory as TelemetryExtension;

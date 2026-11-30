@@ -98,6 +98,7 @@ const anyJson: StandardSchema<unknown, JsonValue | undefined> = {
 	"~standard": {
 		version: 1,
 		vendor: "crustjs-auth",
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- This store has no custom format, so a field's value is JSON.parse output, or undefined for a missing field.
 		validate: (value) => ({ value: value as JsonValue | undefined }),
 	},
 };

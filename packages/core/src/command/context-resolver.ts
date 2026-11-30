@@ -3,7 +3,6 @@ import type {
 	AnyContextFactory,
 	AnyContextInstance,
 	ContextBag,
-	ContextMap,
 	ContextValue,
 } from "../api/context.ts";
 import { CrustError } from "../errors.ts";
@@ -39,10 +38,11 @@ function registerDisposable(
 /** Validated flag values for one invocation, erased to the resolver. */
 type ValidatedFlags = InferFlags<FlagsDef>;
 
+/** A bag of Context values by name, for sources known only at run time. */
+export type ErasedContextBag = ContextBag<Record<string, ContextValue>>;
+
 export interface ContextResolver {
-	bag<Deps extends ContextMap>(
-		sources: ReadonlyArray<AnyContextFactory | AnyContextInstance>,
-	): ContextBag<Deps>;
+	bag(sources: ReadonlyArray<AnyContextFactory | AnyContextInstance>): ErasedContextBag;
 	setValidatedFlags(flags: ValidatedFlags): void;
 	settle(): Promise<void>;
 }
@@ -262,11 +262,11 @@ export function createContextResolver(
 		return entry.promise;
 	};
 
-	const makeBag = <Deps extends ContextMap>(
+	const makeBag = (
 		sources: ReadonlyArray<AnyContextFactory | AnyContextInstance>,
 		origin: Entry | null,
-	): ContextBag<Deps> => {
-		const bag: Record<string, Promise<ContextValue>> = {};
+	): ErasedContextBag => {
+		const bag: ErasedContextBag = {};
 		const add = (source: AnyContextFactory | AnyContextInstance): void => {
 			const name = contextNameOf(source);
 			if (Object.hasOwn(bag, name)) {
@@ -290,8 +290,7 @@ export function createContextResolver(
 			add(source);
 		}
 		Object.defineProperty(bag, contextSources, { value: Object.freeze([...sources]) });
-		// SAFETY: the loop defines every name inferred as Deps: the sources, and for a setup their closure.
-		return Object.freeze(bag) as ContextBag<Deps>;
+		return Object.freeze(bag);
 	};
 
 	return {

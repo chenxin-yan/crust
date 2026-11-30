@@ -79,6 +79,7 @@ interface StandardJSONSchemaOptions {
 	/** The JSON Schema dialect, e.g. `"draft-2020-12"` or `"draft-07"`. */
 	readonly target: "draft-2020-12" | "draft-07" | "openapi-3.0" | ({} & string);
 	/** Vendor-specific conversion options. */
+	// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Standard JSON Schema v1 (`@standard-schema/spec` 1.1.0) types this as `Record<string, unknown>`, and the copy must accept every schema that conforms to it.
 	readonly libraryOptions?: Record<string, unknown> | undefined;
 }
 
@@ -89,7 +90,9 @@ interface StandardJSONSchemaProps<Input = unknown, Output = Input> extends Stand
 > {
 	/** Converts the input or the output type to JSON Schema. Either may throw when a type cannot be represented. */
 	readonly jsonSchema: {
+		// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Standard JSON Schema v1 (`@standard-schema/spec` 1.1.0) types this as `Record<string, unknown>`, and the copy must accept every schema that conforms to it.
 		readonly input: (options: StandardJSONSchemaOptions) => Record<string, unknown>;
+		// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Standard JSON Schema v1 (`@standard-schema/spec` 1.1.0) types this as `Record<string, unknown>`, and the copy must accept every schema that conforms to it.
 		readonly output: (options: StandardJSONSchemaOptions) => Record<string, unknown>;
 	};
 }

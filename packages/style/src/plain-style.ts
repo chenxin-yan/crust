@@ -2,7 +2,7 @@
 // Plain Style — `createStyle()` settings without the chain engine
 // ────────────────────────────────────────────────────────────────────────────
 
-import { isModifierName, styleMethodNames, styleMethodPairs } from "./ansi-codes.ts";
+import { isModifierName, styleMethodPairs, styleMethodRecord } from "./ansi-codes.ts";
 import { resolveColorDepth, resolveModifierCapability } from "./capability.ts";
 import { plainStyleFn } from "./style-engine.ts";
 import type { PlainStyle, StyleOptions } from "./types.ts";
@@ -27,16 +27,9 @@ export function createPlainStyle(options?: StyleOptions): PlainStyle {
 	const colors = resolveColorDepth(mode, options?.overrides) !== "none";
 	const modifiersEnabled = () => modifiers;
 	const colorsEnabled = () => colors;
-	// SAFETY: styleMethodNames lists every StyleMethodName key of PlainStyle.
 	return Object.freeze(
-		Object.fromEntries(
-			styleMethodNames.map((name) => [
-				name,
-				plainStyleFn(
-					styleMethodPairs[name],
-					isModifierName(name) ? modifiersEnabled : colorsEnabled,
-				),
-			]),
+		styleMethodRecord((name) =>
+			plainStyleFn(styleMethodPairs[name], isModifierName(name) ? modifiersEnabled : colorsEnabled),
 		),
-	) as PlainStyle;
+	);
 }
