@@ -5,6 +5,7 @@ import { parseJsonValue } from "@crustjs/utils/json";
 import { shellQuote } from "@crustjs/utils/process";
 
 import type { NextStep } from "./next-steps.ts";
+import { resolveCommand } from "./resolve-command.ts";
 
 /** Argv parses a `json` value with `JSON.parse`, so even a string value needs its JSON encoding. */
 function argvValue(value: RunInputValue, def: ArgSnapshot | FlagSnapshot, label: string): string {
@@ -52,10 +53,7 @@ function stepArgv(
 	names: ReadonlyArray<string>,
 	input: NextStep["input"],
 ): Array<string> {
-	let command = root;
-	for (const name of names) {
-		command = command.subCommands[name]!;
-	}
+	const { command } = resolveCommand(root, names);
 	const { args = {}, flags = {} } = input ?? {};
 
 	const options: Array<string> = [];
@@ -63,17 +61,23 @@ function stepArgv(
 		if (given === undefined) {
 			continue;
 		}
-		if (!Object.hasOwn(command.flags, key)) {
+		const def = Object.hasOwn(command.flags, key) ? command.flags[key] : undefined;
+		if (def === undefined) {
 			throw new Error(`unknown flag "--${key}"`);
 		}
-		let [name, flag, value] = [key, command.flags[key]!, given];
+		let [name, flag, value] = [key, def, given];
 		// An exclusive group's value names the member to spell: `{ flag: "all" }` is `--all`.
 		if (flag.flags) {
 			const member = typeof value === "object" && value !== null && "flag" in value ? value : {};
-			if (typeof member.flag !== "string" || !Object.hasOwn(flag.flags, member.flag)) {
+			// Read once: caller input may be accessor-backed, and every use must see the same name.
+			const memberName = member.flag;
+			if (typeof memberName !== "string") {
 				throw new Error(`"--${key}" value names none of its flags`);
 			}
-			const memberDef = flag.flags[member.flag]!;
+			const memberDef = Object.hasOwn(flag.flags, memberName) ? flag.flags[memberName] : undefined;
+			if (memberDef === undefined) {
+				throw new Error(`"--${key}" value names none of its flags`);
+			}
 			const boolean = memberDef.type === "boolean";
 			// As `run()` reads it: no other key, and a boolean member takes no value.
 			if (
@@ -81,14 +85,14 @@ function stepArgv(
 				(boolean && member.value !== undefined)
 			) {
 				throw new Error(
-					`"--${key}" value is not ${boolean ? `{ flag: "${member.flag}" }` : `{ flag: "${member.flag}", value }`}`,
+					`"--${key}" value is not ${boolean ? `{ flag: "${memberName}" }` : `{ flag: "${memberName}", value }`}`,
 				);
 			}
 			const memberValue = boolean ? true : member.value;
 			if (memberValue === undefined) {
-				throw new Error(`"--${member.flag}" value is missing`);
+				throw new Error(`"--${memberName}" value is missing`);
 			}
-			[name, flag, value] = [member.flag, memberDef, memberValue];
+			[name, flag, value] = [memberName, memberDef, memberValue];
 		}
 		for (const item of flag.multiple && Array.isArray(value)
 			? (value as ReadonlyArray<RunInputValue>)
@@ -190,6 +194,14 @@ function stepArgv(
 	return [...names, ...options, ...(separator ? ["--"] : []), ...positionals];
 }
 
+/** {@link renderNextSteps}' result. */
+interface RenderedNextSteps {
+	/** One note per skipped step. */
+	readonly notes: ReadonlyArray<string>;
+	/** The `Next steps:` block; empty when no step fits. */
+	readonly text: string;
+}
+
 /**
  * The `Next steps:` block for the steps whose command `root`'s application adds and
  * whose input fits it (`text` is empty when none do), and one note per skipped step.
@@ -198,7 +210,7 @@ export function renderNextSteps(
 	root: CommandSnapshot,
 	steps: ReadonlyArray<NextStep>,
 	commandPathOf: ExtensionContext["commandPathOf"],
-): { readonly notes: ReadonlyArray<string>; readonly text: string } {
+): RenderedNextSteps {
 	const notes: Array<string> = [];
 	const lines: Array<string> = [];
 	const print = (line: string, description: string | undefined) =>
@@ -217,7 +229,7 @@ export function renderNextSteps(
 			}
 			argv = stepArgv(root, path.slice(1), step.input);
 		} catch (error) {
-			const name = path ? path.join(" ") : (step.command.name as string);
+			const name = path ? path.join(" ") : step.command.name;
 			notes.push(`skipped "${name}": ${error instanceof Error ? error.message : String(error)}`);
 			continue;
 		}

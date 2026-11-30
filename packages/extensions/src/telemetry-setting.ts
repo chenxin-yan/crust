@@ -6,6 +6,7 @@
 // the key, and either must not be read as "nothing saved".
 import { configDir } from "@crustjs/store";
 import { isErrnoException } from "@crustjs/utils/error";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 
 import type { SavedSetting, TelemetryStatus } from "./telemetry.ts";
 
@@ -46,10 +47,10 @@ export async function readSavedSetting(file: string | Error): Promise<SavedSetti
 		}
 	}
 	try {
-		const document: unknown = JSON.parse(text);
-		if (typeof document === "object" && document !== null && !Array.isArray(document)) {
+		const document = parseJsonText(text);
+		if (isJsonObject(document)) {
 			const keys = Object.keys(document);
-			const value = (document as { telemetry?: unknown }).telemetry;
+			const value = document.telemetry;
 			if (keys.length === 1 && keys[0] === "telemetry" && (value === "on" || value === "off")) {
 				return value;
 			}

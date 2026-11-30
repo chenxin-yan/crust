@@ -6,6 +6,7 @@ import type {
 	Extension,
 	ExtensionContext,
 	ExtensionFactory,
+	NoKeys,
 } from "@crustjs/core";
 
 import { withTypedColorFlag } from "./no-color.ts";
@@ -59,10 +60,10 @@ type HelpCommandDefinition = CommandDefinition<
 				readonly description: typeof COMMAND_ARG_DESCRIPTION;
 			},
 		],
-		{},
-		{},
+		NoKeys,
+		NoKeys,
 		string | undefined,
-		{}
+		NoKeys
 	>
 >;
 
@@ -84,16 +85,16 @@ export interface HelpOptions {
 export interface HelpExtension {
 	(
 		options: HelpOptions & { readonly command: true },
-	): Extension<{}, [], typeof helpFlags, readonly [HelpCommandDefinition]>;
+	): Extension<NoKeys, [], typeof helpFlags, readonly [HelpCommandDefinition]>;
 	(
 		options?: HelpOptions & { readonly command?: false | undefined },
-	): Extension<{}, [], typeof helpFlags, []>;
+	): Extension<NoKeys, [], typeof helpFlags, []>;
 	readonly id: string;
 }
 
 const helpFactory: ExtensionFactory<
 	[options?: HelpOptions],
-	{},
+	NoKeys,
 	[],
 	typeof helpFlags,
 	ReadonlyArray<HelpCommandDefinition>

@@ -1,5 +1,11 @@
 import { defineCommand, defineExtension } from "@crustjs/core";
-import type { CommandDefinition, CommandShape, Extension, ExtensionFactory } from "@crustjs/core";
+import type {
+	CommandDefinition,
+	CommandShape,
+	Extension,
+	ExtensionFactory,
+	NoKeys,
+} from "@crustjs/core";
 import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
 
 /** One command `search` found, as it prints under `--json` and returns as its result. */
@@ -55,10 +61,10 @@ type SearchCommandDefinition<Name extends string = "search"> = CommandDefinition
 				readonly description: typeof TASK_ARG_DESCRIPTION;
 			},
 		],
-		{},
-		{},
+		NoKeys,
+		NoKeys,
 		ReadonlyArray<SearchMatch>,
-		{}
+		NoKeys
 	>
 >;
 
@@ -81,21 +87,21 @@ export interface SearchExtension {
 	<const Name extends string>(
 		options: SearchOptions & { command: Name },
 	): string extends Name
-		? Extension<{}, [], {}>
-		: Extension<{}, [], {}, readonly [SearchCommandDefinition<Name>]>;
+		? Extension<NoKeys, [], NoKeys>
+		: Extension<NoKeys, [], NoKeys, readonly [SearchCommandDefinition<Name>]>;
 	(
 		options?: SearchOptions & { command?: undefined },
-	): Extension<{}, [], {}, readonly [SearchCommandDefinition]>;
+	): Extension<NoKeys, [], NoKeys, readonly [SearchCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
-	(options?: SearchOptions): Extension<{}, [], {}>;
+	(options?: SearchOptions): Extension<NoKeys, [], NoKeys>;
 	readonly id: string;
 }
 
 const searchFactory: ExtensionFactory<
 	[options?: SearchOptions],
-	{},
+	NoKeys,
 	[],
-	{},
+	NoKeys,
 	readonly [SearchCommandDefinition<string>]
 > = /* @__PURE__ */ defineExtension("crust:search").factory((extension, options = {}) => {
 	const name = options.command ?? "search";

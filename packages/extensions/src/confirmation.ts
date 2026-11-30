@@ -1,5 +1,5 @@
 import { defineContext, defineExtension } from "@crustjs/core";
-import type { ContextInstance, ExtensionFactory } from "@crustjs/core";
+import type { ContextInstance, ExtensionFactory, NoKeys } from "@crustjs/core";
 
 const yesFlags = {
 	yes: {
@@ -43,8 +43,8 @@ const confirmContext = /* @__PURE__ */ defineContext("confirm")
  */
 export const confirmation: ExtensionFactory<
 	[],
-	{},
-	readonly [ContextInstance<"confirm", Confirm, typeof yesFlags, {}>]
+	NoKeys,
+	readonly [ContextInstance<"confirm", Confirm, typeof yesFlags, NoKeys>]
 > = /* @__PURE__ */ defineExtension("crust:confirmation").factory((extension) =>
 	extension.provide(confirmContext()),
 );

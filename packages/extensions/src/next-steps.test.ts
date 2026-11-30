@@ -631,6 +631,38 @@ describe("nextSteps", () => {
 		]);
 	});
 
+	it("reads an exclusive group value's member name once", async () => {
+		const scoped = defineCommand("scoped", (cmd) =>
+			cmd
+				.flags({
+					scope: {
+						type: "exclusive",
+						flags: { all: { type: "boolean" }, none: { type: "boolean" } },
+					},
+				})
+				.action(() => {}),
+		);
+		let reads = 0;
+		const shifting = {
+			get flag() {
+				reads++;
+				return reads <= 2 ? "all" : "none";
+			},
+		};
+		const app = new Crust("app")
+			.extend(nextSteps())
+			.add(scoped)
+			.command("suggest", (cmd) =>
+				cmd.use(nextSteps).action(async ({ ctx }) => {
+					(await ctx.nextSteps).add(scoped, { flags: { scope: shifting as never } });
+				}),
+			);
+
+		const { stderr } = await captureExecute(app, ["suggest"]);
+		expect(stderr).toBe("Next steps:\n  app scoped --all\n");
+		expect(reads).toBe(1);
+	});
+
 	it("skips json values JSON would change and replays the rest", async () => {
 		const seen: Array<unknown> = [];
 		const show = defineCommand("show", (cmd) =>

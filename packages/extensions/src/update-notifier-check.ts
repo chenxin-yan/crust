@@ -3,8 +3,7 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import { bold, cyan, dim, green, padEnd, stringWidth, yellow } from "@crustjs/style";
-import { isJsonObject } from "@crustjs/utils/json";
-import type { JsonValue } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { packageManagerFromUserAgent } from "@crustjs/utils/package-manager";
 
 import type {
@@ -30,24 +29,23 @@ export interface UpdateCheck {
 	readonly signal?: AbortSignal | undefined;
 }
 
-function compareSemver(left: string, right: string): -1 | 0 | 1 {
-	const parse = (version: string) => {
-		const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(
-			version,
-		);
-		if (!match) {
-			throw new TypeError(`Invalid semantic version: ${version}`);
-		}
-		return {
-			core: match.slice(1, 4).map(Number),
-			prerelease: match[4]?.split(".") ?? [],
-		};
+function parseSemver(version: string) {
+	const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(version);
+	if (!match) {
+		throw new TypeError(`Invalid semantic version: ${version}`);
+	}
+	return {
+		core: [Number(match[1]), Number(match[2]), Number(match[3])] as const,
+		prerelease: match[4]?.split(".") ?? [],
 	};
-	const a = parse(left);
-	const b = parse(right);
-	for (let index = 0; index < 3; index++) {
+}
+
+function compareSemver(left: string, right: string): -1 | 0 | 1 {
+	const a = parseSemver(left);
+	const b = parseSemver(right);
+	for (const index of [0, 1, 2] as const) {
 		if (a.core[index] !== b.core[index]) {
-			return a.core[index]! < b.core[index]! ? -1 : 1;
+			return a.core[index] < b.core[index] ? -1 : 1;
 		}
 	}
 	if (a.prerelease.length === 0 || b.prerelease.length === 0) {
@@ -121,9 +119,9 @@ export async function fetchLatestVersion(
 			return null;
 		}
 
-		const data = JSON.parse(await response.text()) as JsonValue;
+		const data = parseJsonText(await response.text());
 		const tags = isJsonObject(data) ? data["dist-tags"] : undefined;
-		const latest = tags !== undefined && isJsonObject(tags) ? tags.latest : undefined;
+		const latest = isJsonObject(tags) ? tags.latest : undefined;
 		return typeof latest === "string" && latest.length > 0 ? latest : null;
 	} catch {
 		// Network error, abort, JSON parse failure — all soft failures
