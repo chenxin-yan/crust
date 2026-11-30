@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 
 import { bold, cyan, dim, green } from "@crustjs/style";
-import { isJsonObject } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { runProcess, which } from "@crustjs/utils/process";
@@ -32,10 +32,6 @@ type PublishManifest = {
 	publishOrder: Array<string>;
 };
 
-function isRecord(value: JsonValue | undefined): value is JsonObject {
-	return value !== undefined && isJsonObject(value);
-}
-
 function isNonemptyString(value: JsonValue | undefined): value is string {
 	return typeof value === "string" && value.trim() !== "";
 }
@@ -45,7 +41,7 @@ function isNonemptyStringArray(value: JsonValue | undefined): value is Array<str
 }
 
 function isStringRecord(value: JsonValue | undefined): value is Record<string, string> {
-	return isRecord(value) && Object.values(value).every(isNonemptyString);
+	return isJsonObject(value) && Object.values(value).every(isNonemptyString);
 }
 
 /** publishConfig keys that decide which registry npm publishes to; see viewRegistryArgs. */
@@ -58,17 +54,17 @@ function isRegistryKey(key: string): boolean {
 /** Only registry keys are interpreted; access, provenance, tag, ... pass through to npm. */
 function isPublishConfig(value: JsonValue | undefined): value is JsonObject {
 	return (
-		isRecord(value) &&
+		isJsonObject(value) &&
 		Object.entries(value).every(([key, entry]) => !isRegistryKey(key) || isNonemptyString(entry))
 	);
 }
 
 function assertPublishManifest(value: JsonValue): asserts value is PublishManifest {
 	if (
-		!isRecord(value) ||
+		!isJsonObject(value) ||
 		!isNonemptyString(value.version) ||
 		(value.runtime !== "bun" && value.runtime !== "node") ||
-		!isRecord(value.root) ||
+		!isJsonObject(value.root) ||
 		!isNonemptyString(value.root.name) ||
 		!isNonemptyString(value.root.dir) ||
 		!isNonemptyStringArray(value.root.bins) ||
@@ -76,7 +72,7 @@ function assertPublishManifest(value: JsonValue): asserts value is PublishManife
 		!Array.isArray(value.packages) ||
 		!value.packages.every(
 			(pkg: JsonValue) =>
-				isRecord(pkg) &&
+				isJsonObject(pkg) &&
 				isNonemptyString(pkg.target) &&
 				isNonemptyString(pkg.name) &&
 				isNonemptyString(pkg.dir) &&
@@ -129,7 +125,7 @@ type PublishOptions = {
 function readStagedJson(path: string): JsonValue {
 	const text = readFileSync(path, "utf8");
 	try {
-		return JSON.parse(text) as JsonValue;
+		return parseJsonText(text);
 	} catch (error) {
 		throw new Error(
 			`Invalid JSON in ${path}: ${error instanceof Error ? error.message : String(error)}\n  Run \`crust build\` again.`,
@@ -162,34 +158,46 @@ export function assertStageMatchesProject(projectDir: string, manifest: PublishM
 	const packageJsonPath = join(projectDir, "package.json");
 	let project: JsonValue;
 	try {
-		project = JSON.parse(readFileSync(packageJsonPath, "utf8")) as JsonValue;
+		project = parseJsonText(readFileSync(packageJsonPath, "utf8"));
 	} catch (error) {
 		throw new Error(
 			`Could not read ${packageJsonPath} to check the staged packages against it: ${error instanceof Error ? error.message : String(error)}`,
 			{ cause: error },
 		);
 	}
-	const name = isRecord(project) ? project.name : undefined;
-	const version = isRecord(project) ? project.version : undefined;
+	const name = isJsonObject(project) ? project.name : undefined;
+	const version = isJsonObject(project) ? project.version : undefined;
 	if (name !== manifest.root.name || version !== manifest.version) {
 		throw new Error(
 			`Stage is stale: .crust/ holds ${manifest.root.name}@${manifest.version}, but package.json is ${String(name)}@${String(version)}.\n  Run \`crust build\` before \`crust publish\`.`,
 		);
 	}
-	if (manifest.packages.length === 0 || !isRecord(project)) {
+	if (manifest.packages.length === 0 || !isJsonObject(project)) {
 		return;
 	}
-	const table: TargetTable<string> = manifest.runtime === "node" ? NODE_TARGETS : BUN_TARGETS;
 	const configured = readCrustConfig(project).targets;
+	const staged = new Set(manifest.packages.map((pkg) => pkg.target));
+	if (manifest.runtime === "node") {
+		assertStagedTargets(NODE_TARGETS, configured, staged);
+	} else {
+		assertStagedTargets(BUN_TARGETS, configured, staged);
+	}
+}
+
+/** `staged` holds the staged platform aliases; `configured` is package.json `crust.targets`. */
+function assertStagedTargets<T extends string>(
+	table: TargetTable<T>,
+	configured: ReadonlyArray<string> | undefined,
+	staged: ReadonlySet<string>,
+): void {
 	if (!configured) {
 		throw new Error(
 			`A binary release ships the targets in package.json crust.targets, which is missing.\n` +
 				`  List your release targets in package.json crust.targets and run \`crust build\`. Valid ${table.runtime} targets: ${table.targets.join(", ")}`,
 		);
 	}
-	const staged = new Set(manifest.packages.map((pkg) => pkg.target));
 	const listed = resolveTargets(table, configured);
-	const missing = listed.filter((target) => !staged.has(table.info[target]!.alias));
+	const missing = listed.filter((target) => !staged.has(table.info[target].alias));
 	if (missing.length > 0) {
 		throw new Error(
 			`Stage is incomplete: .crust/ holds ${[...staged].join(", ")}, but package.json crust.targets also lists ${missing.join(", ")}.\n` +
@@ -197,7 +205,7 @@ export function assertStageMatchesProject(projectDir: string, manifest: PublishM
 		);
 	}
 	// Staged with --target, or before the target left crust.targets.
-	const aliases = new Set(listed.map((target) => table.info[target]!.alias));
+	const aliases = new Set(listed.map((target) => table.info[target].alias));
 	const unlisted = [...staged].filter((alias) => !aliases.has(alias));
 	if (unlisted.length > 0) {
 		throw new Error(
@@ -443,7 +451,7 @@ function viewRegistryArgs(
 
 function parseJson(text: string): JsonValue | undefined {
 	try {
-		return JSON.parse(text.trim()) as JsonValue;
+		return parseJsonText(text.trim());
 	} catch {
 		return undefined;
 	}
@@ -461,7 +469,7 @@ function isVersionPublished(result: RunProcessResult, spec: string, version: str
 	if (result.exitCode === 0 && body === published) {
 		return true;
 	}
-	const error = isRecord(body) && isRecord(body.error) ? body.error : undefined;
+	const error = isJsonObject(body) && isJsonObject(body.error) ? body.error : undefined;
 	if (result.exitCode !== 0 && error?.code === "E404") {
 		return false;
 	}

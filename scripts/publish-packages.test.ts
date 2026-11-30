@@ -256,4 +256,29 @@ describe("repository release pack", () => {
 		});
 		expect(existsSync(join(workspace, "packages", "app", "LICENSE"))).toBe(false);
 	});
+
+	it("refuses a manifest whose private field is not a boolean, instead of skipping its package", async () => {
+		const workspace = join(root, "malformed");
+		mkdirSync(join(workspace, "scripts"), { recursive: true });
+		copyFileSync(script, join(workspace, "scripts", "publish-packages.mjs"));
+		mkdirSync(join(workspace, "packages", "crust", "src"), { recursive: true });
+		writeFileSync(join(workspace, "packages", "crust", "src", "publish.ts"), "");
+		writeFileSync(join(workspace, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
+		mkdirSync(join(workspace, "packages", "lib"));
+		writeFileSync(
+			join(workspace, "packages", "lib", "package.json"),
+			JSON.stringify({ name: "@fixture/lib", version: "1.0.0", private: "false" }),
+		);
+		const result = await runBoundedProcess(
+			"bun",
+			[
+				join(workspace, "scripts", "publish-packages.mjs"),
+				"--pack-dir",
+				join(root, "malformed-pack"),
+			],
+			{ cwd: workspace, timeout: 4000 },
+		);
+		expect(result.exitCode).not.toBe(0);
+		expect(result.stderr).toContain("a boolean private field");
+	});
 });

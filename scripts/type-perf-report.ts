@@ -73,6 +73,8 @@ const percentage = (base: number, head: number) =>
 		? "n/a"
 		: `${head > base ? "+" : head < base ? "−" : "±"}${Math.abs(((head - base) / base) * 100).toFixed(1)}%`;
 
+const ratio = (value: number | undefined) => (value === undefined ? "n/a" : `${value.toFixed(2)}×`);
+
 export function formatComparison(base: TypePerfReport, head: TypePerfReport): string {
 	if (base.typescriptVersion !== head.typescriptVersion) {
 		throw new Error(
@@ -86,8 +88,6 @@ export function formatComparison(base: TypePerfReport, head: TypePerfReport): st
 		headScaling > baseScaling * scalingTolerance
 			? " ⚠️"
 			: "";
-	const ratio = (value: number | undefined) =>
-		value === undefined ? "n/a" : `${value.toFixed(2)}×`;
 	return [
 		"| Top-level commands | Base instantiations | PR merge instantiations | Δ |",
 		"|---:|---:|---:|---:|",
@@ -110,6 +110,14 @@ export function formatComparison(base: TypePerfReport, head: TypePerfReport): st
 	].join("\n");
 }
 
+const flag = (name: string, fields: string) => `{ "${name}": { ${fields} } }`;
+
+const context = (index: number, setup: string, use?: string) =>
+	`defineContext("context-${index}").flags({ "context-${index}-token": contextFlag${index} })${use ? `.use(${use})` : ""}.setup(${setup})`;
+
+const valueContext = (name: string, value: number) =>
+	`defineContext("${name}").setup(() => ${value})`;
+
 /**
  * Generate a deterministic downstream app with `size` top-level sibling commands.
  * Each command has three chained flags and two chained args. Context count is
@@ -131,14 +139,11 @@ export function generateConsumerSource(
 		throw new Error("size must be a positive integer");
 	}
 	const contextCount = Math.max(3, Math.ceil(size / 10));
-	const flag = (name: string, fields: string) => `{ "${name}": { ${fields} } }`;
 	const lines = [
 		'import { Crust, defineCommand, defineContext, defineExtension, defineFlag } from "@crustjs/core";',
 		"",
 	];
 
-	const context = (index: number, setup: string, use?: string) =>
-		`defineContext("context-${index}").flags({ "context-${index}-token": contextFlag${index} })${use ? `.use(${use})` : ""}.setup(${setup})`;
 	for (let index = 0; index < contextCount; index++) {
 		lines.push(
 			`const contextFlag${index} = defineFlag({ type: "string", aliases: ["ctx-${index}-token"] });`,
@@ -155,8 +160,6 @@ export function generateConsumerSource(
 	}
 	lines.push("");
 
-	const valueContext = (name: string, value: number) =>
-		`defineContext("${name}").setup(() => ${value})`;
 	const wide = Array.from({ length: wideContexts ? 60 : 0 }, (_, index) => `wide${index}`);
 	const wideInstances = wide.map((name) => `${name}()`).join(", ");
 	if (wideContexts) {
@@ -302,9 +305,52 @@ function run(command: Array<string>, cwd: string): string {
 	return result.stdout.toString().trim();
 }
 
-function parseTypePerfReport(content: string): TypePerfReport {
-	// SAFETY: self-produced by measure()
-	return JSON.parse(content) as TypePerfReport;
+function isMeasurement(value: unknown): value is number | { error: string } {
+	return (
+		typeof value === "number" ||
+		(typeof value === "object" &&
+			value !== null &&
+			"error" in value &&
+			typeof value.error === "string")
+	);
+}
+
+function isTypePerfReport(value: unknown): value is TypePerfReport {
+	if (
+		typeof value !== "object" ||
+		value === null ||
+		!("typescriptVersion" in value) ||
+		!("instantiations" in value) ||
+		!("checkSeconds" in value)
+	) {
+		return false;
+	}
+	const { typescriptVersion, instantiations, checkSeconds } = value;
+	if (
+		typeof typescriptVersion !== "string" ||
+		typeof instantiations !== "object" ||
+		instantiations === null ||
+		typeof checkSeconds !== "object" ||
+		checkSeconds === null
+	) {
+		return false;
+	}
+	const measured = new Map<string, unknown>(Object.entries(instantiations));
+	return (
+		fixtures.every(({ name }) => isMeasurement(measured.get(name))) &&
+		Object.values(checkSeconds).every((seconds) => typeof seconds === "number")
+	);
+}
+
+/** Reads a report `measure` wrote, possibly from the base branch's version of this script. */
+export function parseTypePerfReport(content: string): TypePerfReport {
+	const report: unknown = JSON.parse(content);
+	if (!isTypePerfReport(report)) {
+		throw new Error(
+			`Invalid type performance report: expected a TypeScript version, a measurement for each of ${fixtures.map(({ name }) => JSON.stringify(name)).join(", ")}, and numeric check times.`,
+		);
+	}
+	return report;
 }
 
 function measure(outputPath: string, rootDir = ".", allowCompileErrors = false): void {
@@ -312,8 +358,8 @@ function measure(outputPath: string, rootDir = ".", allowCompileErrors = false):
 	// Both trees use the harness's compiler, even when their lockfiles differ.
 	const tsc = resolve(import.meta.dir, "../node_modules/.bin/tsc");
 	const version = run([tsc, "--version"], root).replace(/^Version\s+/, "");
-	// SAFETY: the loop assigns every fixture or throws
-	const instantiations = {} as TypePerfReport["instantiations"];
+	// Complete once the loop ends: it measures every fixture or throws. compare re-checks on read.
+	const instantiations: Partial<TypePerfReport["instantiations"]> = {};
 	const checkSeconds: TypePerfReport["checkSeconds"] = {};
 	const fixtureRoot = mkdtempSync(join(tmpdir(), "crust-type-perf-"));
 	try {
@@ -354,7 +400,7 @@ function measure(outputPath: string, rootDir = ".", allowCompileErrors = false):
 	} finally {
 		rmSync(fixtureRoot, { recursive: true, force: true });
 	}
-	const report: TypePerfReport = {
+	const report = {
 		typescriptVersion: version,
 		instantiations,
 		checkSeconds,

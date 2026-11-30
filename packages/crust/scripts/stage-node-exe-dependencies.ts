@@ -9,9 +9,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+
 import crustPackage from "../package.json" with { type: "json" };
-import type { DistributionManifest } from "../src/distribute.ts";
 import { NODE_EXE_BACKEND_PACKAGES } from "../src/node-exe.ts";
+import { readPublishManifest } from "../src/publish.ts";
 
 /**
  * Adds the backend packages, with their ranges from `optionalDependencies`, to
@@ -28,15 +30,17 @@ export function stageNodeExeDependencies(stageDir: string): void {
 			return [name, range];
 		}),
 	);
-	// SAFETY: `crust build` wrote this manifest; publish validation re-checks it.
-	const manifest = JSON.parse(
-		readFileSync(join(stageDir, "manifest.json"), "utf8"),
-	) as DistributionManifest;
+	const manifest = readPublishManifest(stageDir);
 	for (const dir of [manifest.root.dir, ...manifest.packages.map((pkg) => pkg.dir)]) {
 		const path = join(stageDir, dir, "package.json");
-		const packageJson = JSON.parse(readFileSync(path, "utf8")) as {
-			optionalDependencies?: Record<string, string>;
-		};
+		const packageJson = parseJsonText(readFileSync(path, "utf8"));
+		if (
+			!isJsonObject(packageJson) ||
+			(packageJson.optionalDependencies !== undefined &&
+				!isJsonObject(packageJson.optionalDependencies))
+		) {
+			throw new Error(`${path} must be an object whose optionalDependencies is an object.`);
+		}
 		writeFileSync(
 			path,
 			`${JSON.stringify(

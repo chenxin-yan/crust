@@ -13,6 +13,7 @@ import {
 	generateConsumerSource,
 	parseCheckSeconds,
 	parseExtendedDiagnostics,
+	parseTypePerfReport,
 } from "./type-perf-report.ts";
 import type { TypePerfReport } from "./type-perf-report.ts";
 
@@ -259,6 +260,15 @@ describe("type performance report", () => {
 		expect(formatComparison(report(0, 50_000, 100_000), report(100, 50_000, 100_000))).toContain(
 			"| 10 ⚠️ | 0 | 100 | +100 (n/a) |",
 		);
+	});
+
+	it("reads a measured report and rejects one missing a fixture", () => {
+		const measured = report(100, 1000, 2000);
+		expect(parseTypePerfReport(JSON.stringify(measured))).toEqual(measured);
+		const { "60 Extensions in one call": _missing, ...older } = measured.instantiations;
+		expect(() =>
+			parseTypePerfReport(JSON.stringify({ ...measured, instantiations: older })),
+		).toThrow("Invalid type performance report");
 	});
 
 	it("rejects comparisons made with different compiler versions", () => {
