@@ -10,6 +10,7 @@
 // This structural consumer subset mirrors @standard-schema/spec v1.1.0.
 // Validation options are omitted because Crust never passes them; requiring
 // their vendor-specific shape would reject otherwise compatible schemas.
+// `schema.test-d.ts` checks this copy against the spec's own types.
 
 /** The Standard Typed types interface. */
 interface StandardSchemaTypes<Input = unknown, Output = Input> {
