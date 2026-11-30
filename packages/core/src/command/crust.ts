@@ -1528,9 +1528,9 @@ function groupHandle(
 	const forward: ErasedCommandMethod = builder;
 	const commands = (next: AnyBuilder, names: ReadonlyArray<string>) =>
 		groupHandle(
+			handles,
 			next,
 			Object.freeze({
-			handles,
 				title,
 				commands: Object.freeze([...("commands" in group ? group.commands : []), ...names]),
 			}),
@@ -1545,9 +1545,9 @@ function groupHandle(
 			commands(forward.command(name, ...rest), [name]),
 		flags: (record: FlagsInput) =>
 			groupHandle(
+				handles,
 				builder.flags(record),
 				Object.freeze({
-				handles,
 					title,
 					flags: Object.freeze([...("flags" in group ? group.flags : []), ...Object.keys(record)]),
 				}),
