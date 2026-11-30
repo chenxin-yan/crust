@@ -67,8 +67,6 @@ export default defineConfig({
 						"Replace `Reflect.set` with typed property assignment. Parse dynamic input into a named domain type before writing it.",
 				},
 			],
-			"typescript/no-unsafe-type-assertion": "off",
-			"typescript/no-unnecessary-type-parameters": "off",
 
 			"import/no-cycle": "error",
 			"vite-plus/prefer-vite-plus-imports": "error",
@@ -93,16 +91,6 @@ export default defineConfig({
 				"error",
 				{ additionalTestBlockFunctions: ["beforeAll", "afterEach"] },
 			],
-
-			// Preset rules not adopted yet, with what their findings in package source are.
-			// Lookups the code has already proven, such as an index in bounds or a key just checked.
-			"typescript/no-non-null-assertion": "off",
-			// Checks that narrow a platform value such as `URL`, `Response` or `FormData`.
-			"@nkzw/no-instanceof": "off",
-			// Builder overload implementations and callbacks whose result the caller ignores.
-			"quality/no-unknown-returns": "off",
-			// JSON Schema, config documents and discovery metadata held as `Record<string, unknown>`.
-			"quality/no-unsafe-dictionary-type": "off",
 		},
 		ignorePatterns: [
 			...cloudflare.ignorePatterns,
@@ -121,6 +109,7 @@ export default defineConfig({
 					"**/*.spec.tsx",
 					// Helpers and fixtures the tests import or spawn.
 					"**/tests/**",
+					"**/test-helpers.ts",
 				],
 				rules: {
 					// Fixtures are CLI programs whose output the tests read; a few tests stub or print to the console.
@@ -155,6 +144,18 @@ export default defineConfig({
 					"quality/no-known-value-widening": "off",
 					// A helper declared in a `describe` or test stays beside the tests that use it.
 					"unicorn/consistent-function-scoping": "off",
+					// Tests assert on a value after narrowing it by hand: a caught error's class, a parsed fixture, a deliberately wrong input.
+					"typescript/no-unsafe-type-assertion": "off",
+					// Fixtures and type tests index a result or an argument they have just checked or control.
+					"typescript/no-non-null-assertion": "off",
+					// Type tests are built from the type-equality idiom and from generic probes whose parameter appears once.
+					"typescript/no-unnecessary-type-parameters": "off",
+					// Tests check that a platform value such as a `Response` came back as itself.
+					"@nkzw/no-instanceof": "off",
+					// Type tests declare providers and helpers that return `unknown` to check how the API treats it.
+					"quality/no-unknown-returns": "off",
+					// Fixtures build untyped reports and custom formats; type tests spell the loose shapes the API accepts.
+					"quality/no-unsafe-dictionary-type": "off",
 					// Host-dependent integration tests and assertions on a narrowed union branch on purpose.
 					"vitest/no-conditional-expect": "off",
 					// `vi.fn(implementation)` takes its types from the implementation; bare `vi.fn()` only records calls.
