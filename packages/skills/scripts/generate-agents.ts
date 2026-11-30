@@ -112,6 +112,21 @@ function posixRelative(dir: string, root: string): string | undefined {
 		.join("/");
 }
 
+/** `id` as an object key: bare when it is an identifier, quoted otherwise. */
+function key(id: string): string {
+	return /^[A-Za-z_$][\w$]*$/.test(id) ? id : JSON.stringify(id);
+}
+
+// The formatter's layout (100 columns, a tab counting 2): a longer row gets one value per line.
+function formatRow(id: string, row: ReadonlyArray<string | null>): string {
+	const values = row.map((value) => JSON.stringify(value));
+	const line = `\t${key(id)}: [${values.join(", ")}],`;
+	if (line.length + 1 <= 100) {
+		return line;
+	}
+	return `\t${key(id)}: [\n${values.map((value) => `\t\t${value},\n`).join("")}\t],`;
+}
+
 async function generate(): Promise<{ version: string; source: string }> {
 	const baseline = await runSnapshot();
 	const variables = baseline.reads.filter((name) => name !== "HOME" && name !== "USERPROFILE");
@@ -124,7 +139,8 @@ async function generate(): Promise<{ version: string; source: string }> {
 
 	const overrides = new Map<string, { variable: string; rest: string }>();
 	for (const { variable, value, snapshot: probe } of probes) {
-		const fail = (agent: string, what: string) => {
+		// Annotated so a call narrows like a throw.
+		const fail: (agent: string, what: string) => never = (agent, what) => {
 			throw new Error(
 				`${variable} changes agent "${agent}" in a way the snapshot cannot record: ${what}.`,
 			);
@@ -157,7 +173,7 @@ async function generate(): Promise<{ version: string; source: string }> {
 			if (existing) {
 				fail(agent.id, `it already follows ${existing.variable}`);
 			}
-			overrides.set(agent.id, { variable, rest: rest! });
+			overrides.set(agent.id, { variable, rest });
 		}
 	}
 
@@ -188,16 +204,6 @@ async function generate(): Promise<{ version: string; source: string }> {
 		throw new Error("skills/LICENSE has no copyright line.");
 	}
 
-	const key = (id: string) => (/^[A-Za-z_$][\w$]*$/.test(id) ? id : JSON.stringify(id));
-	// The formatter's layout (100 columns, a tab counting 2): a longer row gets one value per line.
-	const formatRow = (id: string, row: ReadonlyArray<string | null>) => {
-		const values = row.map((value) => JSON.stringify(value));
-		const line = `\t${key(id)}: [${values.join(", ")}],`;
-		if (line.length + 1 <= 100) {
-			return line;
-		}
-		return `\t${key(id)}: [\n${values.map((value) => `\t\t${value},\n`).join("")}\t],`;
-	};
 	const source = `// Generated from the agent registry of skills@${baseline.version} (https://github.com/vercel-labs/skills).
 // skills is MIT licensed: ${copyright}
 // Do not edit; regenerate with \`${REGENERATE_COMMAND}\`.

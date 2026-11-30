@@ -6,6 +6,7 @@ import {
 	isListed,
 } from "@crustjs/core/tooling";
 import type { CommandInputPropertySchema, CommandInputSchema } from "@crustjs/core/tooling";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
 /** JSON Schema fragment for one tool input property. */
 export type McpPropertySchema = CommandInputPropertySchema;
@@ -16,7 +17,7 @@ export type McpToolInputSchema = CommandInputSchema;
 /** JSON Schema object accepted by `tools/list` as a tool's `outputSchema`. */
 export interface McpToolOutputSchema {
 	readonly type: "object";
-	readonly [keyword: string]: unknown;
+	readonly [keyword: string]: JsonValue;
 }
 
 /**
@@ -54,6 +55,11 @@ export interface McpTool {
 	readonly argNames: ReadonlyArray<string>;
 }
 
+type ListedTool = Omit<McpTool, "path" | "urlFields" | "argNames">;
+
+/** A read-only result while it is being built. */
+type Writable<T> = { -readonly [K in keyof T]: T[K] };
+
 export interface McpToolsOptions {
 	/**
 	 * Canonical paths of Extension commands (e.g. `["schema"]`) to serve as tools,
@@ -71,6 +77,11 @@ const TOOL_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 
 function formatPath(path: ReadonlyArray<string>): string {
 	return path.length === 0 ? "<root>" : path.join(" ");
+}
+
+// JSON keys are injective; join("\0") maps [""] onto the root's [].
+function pathKey(path: ReadonlyArray<string>): string {
+	return JSON.stringify(path);
 }
 
 /**
@@ -91,7 +102,7 @@ function survivesWrapping(value: unknown): boolean {
 
 /** A command's output JSON Schema as MCP `outputSchema`; see {@link toolsFromSnapshot}. */
 function toolOutputSchema(
-	schema: Readonly<Record<string, unknown>> | undefined,
+	schema: Readonly<JsonObject> | undefined,
 ): McpToolOutputSchema | undefined {
 	if (schema === undefined) {
 		return undefined;
@@ -108,13 +119,14 @@ function toolOutputSchema(
 	if (!survivesWrapping(result) || !survivesWrapping($defs)) {
 		return undefined;
 	}
-	return {
-		...($schema === undefined ? {} : { $schema }),
-		type: "object",
-		properties: { result },
-		required: ["result"],
-		...($defs === undefined ? {} : { $defs }),
-	};
+	const wrapped: Writable<McpToolOutputSchema> =
+		$schema === undefined ? { type: "object" } : { $schema, type: "object" };
+	wrapped.properties = { result };
+	wrapped.required = ["result"];
+	if ($defs !== undefined) {
+		wrapped.$defs = $defs;
+	}
+	return wrapped;
 }
 
 /**
@@ -143,8 +155,17 @@ export function toolsFromSnapshot(
 	snapshot: CommandSnapshot,
 	options: McpToolsOptions = {},
 ): ReadonlyArray<McpTool> {
-	// JSON keys are injective; join("\0") maps [""] onto the root's [].
-	const pathKey = (path: ReadonlyArray<string>) => JSON.stringify(path);
+	return toolEntriesFromSnapshot(snapshot, options).map(([tool]) => tool);
+}
+
+/** A tool with the snapshot of the command it runs. */
+export type ToolEntry = readonly [McpTool, CommandSnapshot];
+
+/** {@link toolsFromSnapshot}, each tool paired with the snapshot of its command. */
+export function toolEntriesFromSnapshot(
+	snapshot: CommandSnapshot,
+	options: McpToolsOptions,
+): Array<ToolEntry> {
 	// Walk the whole tree, not the pruned one below: a path under a hidden or `mcp: false` parent is valid.
 	const known = new Set<string>();
 	const collect = (command: CommandSnapshot, path: ReadonlyArray<string>) => {
@@ -161,7 +182,7 @@ export function toolsFromSnapshot(
 		);
 	}
 	const included = new Set((options.include ?? []).map(pathKey));
-	const tools: Array<McpTool> = [];
+	const entries: Array<ToolEntry> = [];
 	const owners = new Map<string, ReadonlyArray<string>>();
 
 	const visit = (command: CommandSnapshot, path: ReadonlyArray<string>, opted: boolean) => {
@@ -195,20 +216,21 @@ export function toolsFromSnapshot(
 				undefined,
 				deprecated,
 			);
-			tools.push({
-				name,
-				...(text === "" ? {} : { description: text }),
-				inputSchema: commandInputSchema(command, path),
-				...(outputSchema === undefined ? {} : { outputSchema }),
-				...(mcp === undefined ? {} : { annotations: mcp }),
-				...commandInputFields(command),
-				path,
-			});
+			const inputSchema = commandInputSchema(command, path);
+			const listed: Writable<ListedTool> =
+				text === "" ? { name, inputSchema } : { name, description: text, inputSchema };
+			if (outputSchema !== undefined) {
+				listed.outputSchema = outputSchema;
+			}
+			if (mcp !== undefined) {
+				listed.annotations = mcp;
+			}
+			entries.push([{ ...listed, ...commandInputFields(command), path }, command]);
 		}
 		for (const [name, sub] of Object.entries(command.subCommands)) {
 			visit(sub, [...path, name], opted);
 		}
 	};
 	visit(snapshot, [], false);
-	return tools;
+	return entries;
 }

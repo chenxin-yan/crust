@@ -1,10 +1,12 @@
 import { defineCommand, defineExtension } from "@crustjs/core";
 import type {
+	AnyCommandDefinition,
 	CommandDefinition,
 	CommandShape,
 	CommandSnapshot,
 	Extension,
 	ExtensionFactory,
+	NoKeys,
 } from "@crustjs/core";
 
 import { COMPLETE_COMMAND, completerAt } from "./complete.ts";
@@ -94,9 +96,9 @@ export type CompletionCommandDefinition<Name extends string = "completion"> = Co
 				readonly description: typeof OUTPUT_DIR_DESCRIPTION;
 			};
 		},
-		{},
+		NoKeys,
 		string | undefined,
-		{}
+		NoKeys
 	>
 >;
 
@@ -109,15 +111,14 @@ export type CompleteCommandDefinition = CommandDefinition<
 			{ readonly name: "address"; readonly type: "string"; readonly required: true },
 			{ readonly name: "word"; readonly type: "string" },
 		],
-		{},
-		{},
+		NoKeys,
+		NoKeys,
 		void,
-		{}
+		NoKeys
 	>
 >;
 
-// oxlint-disable-next-line typescript/no-explicit-any -- accepts every instantiation.
-type OpenCommands = ReadonlyArray<CommandDefinition<any, any, any, any>>;
+type OpenCommands = ReadonlyArray<AnyCommandDefinition>;
 
 // A non-literal name cannot be keyed statically, so it keeps the open command namespace.
 type CompletionCommands<Name extends string> = string extends Name
@@ -132,25 +133,30 @@ type CompletionCommands<Name extends string> = string extends Name
 export interface CompletionExtension {
 	<const Name extends string>(
 		options: CompletionOptions & { command: Name; version: string },
-	): Extension<{}, [], {}, CompletionCommands<Name>>;
+	): Extension<NoKeys, [], NoKeys, CompletionCommands<Name>>;
 	<const Name extends string>(
 		options: CompletionOptions & { command: Name },
-	): Extension<{}, [], {}, CompletionCommands<Name>, "version">;
+	): Extension<NoKeys, [], NoKeys, CompletionCommands<Name>, "version">;
 	(
 		options: CompletionOptions & { command?: undefined; version: string },
-	): Extension<{}, [], {}, readonly [CompletionCommandDefinition, CompleteCommandDefinition]>;
+	): Extension<
+		NoKeys,
+		[],
+		NoKeys,
+		readonly [CompletionCommandDefinition, CompleteCommandDefinition]
+	>;
 	(
 		options?: CompletionOptions & { command?: undefined },
 	): Extension<
-		{},
+		NoKeys,
 		[],
-		{},
+		NoKeys,
 		readonly [CompletionCommandDefinition, CompleteCommandDefinition],
 		"version"
 	>;
 	// Omitted `Commands` is the open command namespace.
-	(options: CompletionOptions & { version: string }): Extension<{}, [], {}>;
-	(options?: CompletionOptions): Extension<{}, [], {}, OpenCommands, "version">;
+	(options: CompletionOptions & { version: string }): Extension<NoKeys, [], NoKeys>;
+	(options?: CompletionOptions): Extension<NoKeys, [], NoKeys, OpenCommands, "version">;
 	readonly id: string;
 }
 
@@ -188,9 +194,9 @@ export async function renderPowerShellCompletion(
 
 const completionFactory: ExtensionFactory<
 	[options?: CompletionOptions],
-	{},
+	NoKeys,
 	[],
-	{},
+	NoKeys,
 	readonly [CompletionCommandDefinition<string>, CompleteCommandDefinition]
 > = /* @__PURE__ */ defineExtension("crust:completion")
 	.owns("complete")
