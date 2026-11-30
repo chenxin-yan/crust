@@ -57,7 +57,6 @@ export default defineConfig({
 			},
 		},
 		rules: {
-			"eslint/no-underscore-dangle": "off",
 			// The preset's `quality/no-reflect-apply` and `quality/no-reflect-get` ban calls to the other two.
 			"eslint/no-restricted-properties": [
 				"error",
@@ -128,6 +127,8 @@ export default defineConfig({
 					"eslint/no-console": "off",
 					"eslint/no-new": "off",
 					"eslint/no-shadow": "off",
+					// Type tests name the values and functions they never read with a leading `_`, as `no-unused-vars` expects.
+					"eslint/no-underscore-dangle": "off",
 					// Tests spy on a module, enumerate its exports, or check its type surface through the namespace.
 					"import/no-namespace": "off",
 					// `importOriginal<typeof import("...")>()` is how `vi.mock` types the real module.

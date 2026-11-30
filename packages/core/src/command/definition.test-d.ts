@@ -3,7 +3,8 @@ import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { NoKeys } from "../types.ts";
 import { Crust, defineCommand } from "./crust.ts";
-import type { CommandDefinitionBuilder } from "./crust.ts";
+import type { AnyCommandDefinition, CommandDefinitionBuilder } from "./crust.ts";
+import type { CommandNode, commandDefinitionInternal } from "./node.ts";
 
 // Compile-time regression checks; intentionally never invoked.
 // infers pulled Context values while preserving fluent action types
@@ -168,23 +169,24 @@ function _typecheckGroupForwardsChildDemands() {
 	new Crust("app").provide(other()).add(version);
 }
 
+type StoredRecipe = AnyCommandDefinition[typeof commandDefinitionInternal]["recipe"];
+
 // A recipe returns the recipe builder it was given, which carries the shape and dependencies.
-function _recipeResultIsTheRecipeBuilder() {
+function _recipeResultIsTheRecipeBuilder(runtimeFields: { node: CommandNode; lineage: object }) {
 	// @ts-expect-error -- a root application is no recipe builder
 	defineCommand("child", () => new Crust("other"));
 	const db = defineContext("db").setup(() => "db");
 	// @ts-expect-error -- the runtime fields alone carry no shape or dependency evidence
-	defineCommand("child", (c) => {
-		const built = c.use(db);
-		return { _node: built._node, _ancestorOwnedFlags: built._ancestorOwnedFlags };
-	});
+	defineCommand("child", () => runtimeFields);
+	// @ts-expect-error -- nor are they what a definition's stored recipe returns
+	const _storedResult: ReturnType<StoredRecipe> = runtimeFields;
 	// @ts-expect-error -- inline commands too
 	new Crust("app").command("child", () => new Crust("other"));
-	// A record holding the untouched builder's types and another builder's node, as a spread
-	// ({ ...c, _node }) would, hides the Context that node demands.
+	// A record holding the untouched builder's types and another builder's run-time fields, as a
+	// spread would, hides the Context that builder demands.
 	const disguise = (c: CommandDefinitionBuilder<NoKeys, []>) => ({
-		_node: c.use(db)._node,
-		_ancestorOwnedFlags: c._ancestorOwnedFlags,
+		// oxlint-disable-next-line typescript/no-misused-spread -- the test checks that a record spread from a builder is rejected.
+		...c.use(db),
 		_state: c._state,
 		_recipeTypes: c._recipeTypes,
 	});

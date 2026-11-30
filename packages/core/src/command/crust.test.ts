@@ -433,6 +433,30 @@ describe("Crust .add() with inline definitions", () => {
 	});
 });
 
+describe("Crust .group()", () => {
+	it("forwards g.command() to the builder's own command(), which a subclass may override", async () => {
+		class InlineOnly extends Crust {
+			override add(): never {
+				throw new Error("no reusable definitions");
+			}
+		}
+		class NoInline extends Crust {
+			override command(): never {
+				throw new Error("no inline commands");
+			}
+		}
+
+		const app = new InlineOnly("cli").group("G", (g) =>
+			g.command("child", (c) => c.action(() => "ran")),
+		);
+
+		expect(await unwrap(app.run(["child"]))).toMatchObject({ status: "completed", result: "ran" });
+		expect(() => new NoInline("cli").group("G", (g) => g.command("child", (c) => c))).toThrow(
+			"no inline commands",
+		);
+	});
+});
+
 // ────────────────────────────────────────────────────────────────────────────
 // .extend() — Runtime tests
 // ────────────────────────────────────────────────────────────────────────────

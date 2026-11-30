@@ -127,6 +127,7 @@ async function callCommandTool(
 		return toolResultFromOutcome({ status: "failed", error, exitCode: 2, stdout: "", stderr: "" });
 	}
 	const { signal, notify } = ctx.mcpReq;
+	// oxlint-disable-next-line eslint/no-underscore-dangle -- `_meta` is the MCP protocol's request metadata field, named by the SDK.
 	const progressToken = ctx.mcpReq._meta?.progressToken;
 	let progress = 0;
 	const onEvent =
