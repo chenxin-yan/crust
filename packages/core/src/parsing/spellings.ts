@@ -1,5 +1,6 @@
 import { CrustError } from "../errors.ts";
 import type { ArgDef, FlagDef, FlagsDef } from "../types.ts";
+import type { FlagsInput } from "../validation/flags.brands.ts";
 
 // Array-index keys (below 2 ** 32 - 1) are enumerated first, ahead of insertion order. Every
 // canonical decimal integer (`0`, or digits without a leading zero) is rejected at any length;
@@ -104,7 +105,7 @@ export function flagTakesValue(def: FlagDef): boolean {
  * record keyed by canonical name. Only own enumerable string keys count.
  */
 export function flagRecordEntries(
-	record: object,
+	record: FlagsInput,
 ): ReadonlyArray<readonly [name: string, def: FlagDef]> {
 	// A `Record`-typed literal can hold `{ __proto__: def }`, which sets the prototype instead of adding a key.
 	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
@@ -117,7 +118,17 @@ export function flagRecordEntries(
 			);
 		}
 	}
-	return Object.entries(record) as Array<[string, FlagDef]>;
+	// An optional key can hold `undefined` at run time; a definition must not.
+	return Object.entries(record).map(([name, def]) => {
+		if (def === undefined) {
+			throw new CrustError("DEFINITION", `Flag "${name}" is undefined; omit the key instead`, {
+				subject: "flag",
+				name,
+				reason: "invalid-flags",
+			});
+		}
+		return [name, def] as const;
+	});
 }
 
 /** Convert flag entries to the runtime flag record, rejecting spelling collisions. */
@@ -154,27 +165,44 @@ function checkSpellingCollisions(
 	}
 }
 
+/** The collections {@link ownDefinition} copies, so a caller's later change to them cannot reach the definition. */
+interface OwnedCollections {
+	aliases?: ReadonlyArray<string>;
+	choices?: ReadonlyArray<string>;
+	env?: ReadonlyArray<string>;
+	requires?: ReadonlyArray<string>;
+	flags?: Readonly<Record<string, FlagDef>>;
+	default?: ReadonlyArray<unknown>;
+}
+
 /** Copy only definition-owned collections, not JSON/URL/schema payloads. */
 export function ownDefinition<const D extends FlagDef>(def: D): D {
-	return Object.freeze({
-		...def,
-		...("aliases" in def && def.aliases ? { aliases: Object.freeze([...def.aliases]) } : {}),
-		...(def.choices ? { choices: Object.freeze([...def.choices]) } : {}),
-		...("env" in def && typeof def.env === "object" ? { env: Object.freeze([...def.env]) } : {}),
-		...("requires" in def && def.requires ? { requires: Object.freeze([...def.requires]) } : {}),
-		...("flags" in def && def.flags
-			? {
-					flags: Object.freeze(
-						Object.fromEntries(
-							Object.entries(def.flags).map(([name, member]) => [name, ownDefinition(member)]),
-						),
-					),
-				}
-			: {}),
-		...("multiple" in def && def.multiple && Array.isArray(def.default)
-			? { default: Object.freeze([...(def.default as ReadonlyArray<unknown>)]) }
-			: {}),
-	});
+	// Spread first, as the copies replace what it read: each getter is read in the same order.
+	const own = { ...def };
+	const copies: OwnedCollections = {};
+	if ("aliases" in def && def.aliases) {
+		copies.aliases = Object.freeze([...def.aliases]);
+	}
+	if (def.choices) {
+		copies.choices = Object.freeze([...def.choices]);
+	}
+	if ("env" in def && typeof def.env === "object") {
+		copies.env = Object.freeze([...def.env]);
+	}
+	if ("requires" in def && def.requires) {
+		copies.requires = Object.freeze([...def.requires]);
+	}
+	if ("flags" in def && def.flags) {
+		copies.flags = Object.freeze(
+			Object.fromEntries(
+				Object.entries(def.flags).map(([name, member]) => [name, ownDefinition(member)]),
+			),
+		);
+	}
+	if ("multiple" in def && def.multiple && Array.isArray(def.default)) {
+		copies.default = Object.freeze([...(def.default as ReadonlyArray<unknown>)]);
+	}
+	return Object.freeze({ ...own, ...copies });
 }
 
 // `name` is undefined for a name-less `defineFlag(def)`; attachment re-normalizes under its key.
@@ -241,8 +269,10 @@ export function normalizeArg<const D extends ArgDef>(def: D): D {
 		});
 	}
 	// Not ownDefinition: it reads flag fields, which an argument's package-owned keys may share.
-	return Object.freeze({
-		...def,
-		...(def.choices ? { choices: Object.freeze([...def.choices]) } : {}),
-	});
+	const own = { ...def };
+	const copies: Pick<OwnedCollections, "choices"> = {};
+	if (def.choices) {
+		copies.choices = Object.freeze([...def.choices]);
+	}
+	return Object.freeze({ ...own, ...copies });
 }

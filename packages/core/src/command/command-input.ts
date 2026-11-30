@@ -1,9 +1,10 @@
-import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText, parseJsonValue } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 
 import { CrustError } from "../errors.ts";
 import { coerceUrl } from "../parsing/coercers.ts";
 import type { RunInputPayload, RunInputValue } from "../types.ts";
+import type { Writable } from "../validation/shared.ts";
 import type { ArgSnapshot, CommandSnapshot, FlagSnapshot } from "./snapshot.ts";
 
 /** A JSON Schema `type` name. */
@@ -13,15 +14,16 @@ type JsonSchemaTypeName = "string" | "number" | "integer" | "boolean" | "array" 
  * JSON Schema fragment for one property of a command's JSON input. Schema-backed
  * definitions may carry any further keywords their JSON Schema declares.
  */
-export interface CommandInputPropertySchema {
+// An intersection: beside an index signature of JSON values, an optional keyword is an error
+// (TS2411) for a consumer without `exactOptionalPropertyTypes`, where its type includes `undefined`.
+export type CommandInputPropertySchema = {
 	readonly type?: JsonSchemaTypeName | ReadonlyArray<JsonSchemaTypeName>;
 	readonly description?: string;
 	readonly format?: string;
 	readonly enum?: ReadonlyArray<JsonValue>;
 	readonly items?: CommandInputPropertySchema;
-	readonly default?: unknown;
-	readonly [keyword: string]: unknown;
-}
+	readonly default?: JsonValue;
+} & { readonly [keyword: string]: JsonValue };
 
 /** JSON Schema for a command's input as one flat object keyed by arg and flag names. */
 export interface CommandInputSchema {
@@ -42,12 +44,18 @@ function valueSchema(def: ArgSnapshot | FlagSnapshot): CommandInputPropertySchem
 		case "count":
 			return { type: "integer", minimum: 0 };
 		case "number":
-		case "integer":
-			return {
-				type: def.type,
-				...(Number.isFinite(def.min) ? { minimum: def.min } : {}),
-				...(Number.isFinite(def.max) ? { maximum: def.max } : {}),
-			};
+		case "integer": {
+			const schema: Writable<CommandInputPropertySchema> = { type: def.type };
+			// Each bound read once, so the value published is the value checked.
+			const { min, max } = def;
+			if (min !== undefined && Number.isFinite(min)) {
+				schema.minimum = min;
+			}
+			if (max !== undefined && Number.isFinite(max)) {
+				schema.maximum = max;
+			}
+			return schema;
+		}
 		case "boolean":
 			return { type: "boolean" };
 		case "exclusive":
@@ -71,14 +79,17 @@ function exclusiveSchema(
 			.map(([flag, member]) => {
 				const { description, deprecated, ...value } = propertySchema(member, false, member);
 				const boolean = member.type === "boolean";
-				return {
-					type: "object",
-					...(description === undefined ? {} : { description }),
-					...(deprecated === undefined ? {} : { deprecated }),
-					properties: { flag: { const: flag }, ...(boolean ? {} : { value }) },
-					required: boolean ? ["flag"] : ["flag", "value"],
-					additionalProperties: false,
-				};
+				const schema: Writable<CommandInputPropertySchema> = { type: "object" };
+				if (description !== undefined) {
+					schema.description = description;
+				}
+				if (deprecated !== undefined) {
+					schema.deprecated = deprecated;
+				}
+				schema.properties = boolean ? { flag: { const: flag } } : { flag: { const: flag }, value };
+				schema.required = boolean ? ["flag"] : ["flag", "value"];
+				schema.additionalProperties = false;
+				return schema;
 			}),
 	};
 }
@@ -99,7 +110,7 @@ const NAMED_SCHEMA_KEYWORDS = new Set([
 const DATA_KEYWORDS = new Set(["const", "enum", "default", "examples"]);
 
 /** `$ref`, `$defs`, `$id`, … resolve against the schema's own root, which nesting would move. */
-function hasRootKeyword(schema: unknown): boolean {
+function hasRootKeyword(schema: JsonValue): boolean {
 	if (typeof schema !== "object" || schema === null) {
 		return false;
 	}
@@ -114,7 +125,7 @@ function hasRootKeyword(schema: unknown): boolean {
 			return false;
 		}
 		if (NAMED_SCHEMA_KEYWORDS.has(key) && typeof entry === "object" && entry !== null) {
-			return Object.values(entry as object).some(hasRootKeyword);
+			return Object.values(entry).some(hasRootKeyword);
 		}
 		return hasRootKeyword(entry);
 	});
@@ -161,10 +172,10 @@ function propertySchema(
 	const value = valueSchema(def);
 	const schema: CommandInputPropertySchema =
 		schemaPropertySchema(def, list) ?? (list ? { type: "array", items: value } : value);
-	let defaultValue: unknown;
+	let defaultValue: JsonValue | undefined;
 	if (def.default !== undefined) {
 		try {
-			defaultValue = JSON.parse(
+			defaultValue = parseJsonText(
 				JSON.stringify(def.default, (_key, entry: unknown) => {
 					// JSON would publish a non-finite number as `null`, misstating the default.
 					if (entry === Infinity || entry === -Infinity || Number.isNaN(entry)) {
@@ -185,12 +196,17 @@ function propertySchema(
 			: typeof declared === "string"
 				? `${declared} (falls back to ${env.join(", ")})`
 				: `Falls back to ${env.join(", ")}`;
-	return {
-		...schema,
-		...(description === undefined ? {} : { description }),
-		...(defaultValue === undefined || "default" in schema ? {} : { default: defaultValue }),
-		...(flag?.deprecated !== undefined && { deprecated: true }),
-	};
+	const property: Writable<CommandInputPropertySchema> = { ...schema };
+	if (description !== undefined) {
+		property.description = description;
+	}
+	if (defaultValue !== undefined && !("default" in schema)) {
+		property.default = defaultValue;
+	}
+	if (flag?.deprecated !== undefined) {
+		property.deprecated = true;
+	}
+	return property;
 }
 
 /** Extension flags (`--help`, `--json`, `--input`, …) configure the invocation, not the command. */
@@ -228,7 +244,8 @@ export function commandInputSchema(
 ): CommandInputSchema {
 	// Null prototype: core allows definitions named `constructor` or `__proto__`,
 	// which `in` and plain assignment would confuse with Object.prototype.
-	const properties = Object.create(null) as Record<string, CommandInputPropertySchema>;
+	const properties: Record<string, CommandInputPropertySchema> = {};
+	Object.setPrototypeOf(properties, null);
 	const required: Array<string> = [];
 	const claim = (
 		name: string,
@@ -313,7 +330,8 @@ function groupInput(
 	if (typeof flag !== "string" || typeof value !== "string") {
 		return given;
 	}
-	if (!Object.hasOwn(members, flag) || members[flag]!.type !== "url") {
+	const member = Object.hasOwn(members, flag) ? members[flag] : undefined;
+	if (member?.type !== "url") {
 		return given;
 	}
 	return { ...given, flag, value: coerceUrl(value, `--${flag}`) };
@@ -335,8 +353,10 @@ export function parseCommandInput(
 	values: Readonly<Record<string, unknown>>,
 ): RunInputPayload {
 	// Null prototypes so a `__proto__` definition binds as an own property.
-	const args = Object.create(null) as Record<string, RunInputValue>;
-	const flags = Object.create(null) as Record<string, RunInputValue>;
+	const args: Record<string, RunInputValue> = {};
+	Object.setPrototypeOf(args, null);
+	const flags: Record<string, RunInputValue> = {};
+	Object.setPrototypeOf(flags, null);
 	const { argNames, urlFields } = commandInputFields(command);
 	for (const [name, value] of Object.entries(values)) {
 		if (value === undefined) {
@@ -344,11 +364,8 @@ export function parseCommandInput(
 		}
 		const isArg = argNames.includes(name);
 		// Args win over a same-named Extension flag, matching commandInputSchema.
-		if (
-			!isArg &&
-			Object.hasOwn(command.flags, name) &&
-			command.flags[name]!.extension !== undefined
-		) {
+		const flag = !isArg && Object.hasOwn(command.flags, name) ? command.flags[name] : undefined;
+		if (flag?.extension !== undefined) {
 			throw notCommandInput(name);
 		}
 		let given: JsonValue;

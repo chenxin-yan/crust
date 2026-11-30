@@ -27,7 +27,7 @@ type NarrowAliases<A extends ReadonlyArray<string>> =
 
 type RootVersionBrand<C> = "version" extends keyof C
 	? { readonly FIX_ROOT_VERSION: 'Command config "version" belongs on the root Crust constructor' }
-	: {};
+	: unknown;
 
 /**
  * Command config checks. Names, aliases and sections are checked when the CLI runs from

@@ -46,7 +46,12 @@ type ArgvFlagValue =
 			/** Text an Extension bound, which has no command-line spelling to correct. */
 			readonly bound?: true;
 	  }
-	| { readonly kind: "member"; readonly flag: string; readonly value: ArgvFlagValue }
+	| {
+			readonly kind: "member";
+			readonly flag: string;
+			readonly def: FlagDef;
+			readonly value: ArgvFlagValue;
+	  }
 	| { readonly kind: "invalid"; readonly error: CrustError };
 
 /** Records a value error, keyed by its definition's label, instead of throwing it; see {@link parseArgs}. */
@@ -129,6 +134,14 @@ export function checkNumber(
 /**
  * Coerce a string value to the definition's type.
  */
+function coerceBoolean(value: string, label: string): boolean {
+	const bool = tryCoerceBoolean(value);
+	if (bool === undefined) {
+		throw new CrustError("PARSE", `Expected a boolean (${BOOLEAN_WORDS}) for ${label}.`);
+	}
+	return bool;
+}
+
 function coerceValue(value: string, def: ArgDef | FlagDef, label: string) {
 	const { type } = def;
 	if (type === "number" || type === "integer") {
@@ -137,11 +150,7 @@ function coerceValue(value: string, def: ArgDef | FlagDef, label: string) {
 	}
 	if (type === "boolean") {
 		// Positional booleans arrive as text; option booleans are already native values.
-		const bool = tryCoerceBoolean(value);
-		if (bool === undefined) {
-			throw new CrustError("PARSE", `Expected a boolean (${BOOLEAN_WORDS}) for ${label}.`);
-		}
-		return bool;
+		return coerceBoolean(value, label);
 	}
 	if (type === "url") {
 		return coerceUrl(value, label);
@@ -286,7 +295,7 @@ function coerceFlagValue(name: string, def: FlagDef, parsed: ArgvFlagValue): Par
 		return parsed.value;
 	}
 	if (parsed.kind === "member") {
-		return memberValue(def, parsed.flag, parsed.value, coerceFlagValue);
+		return memberValue(parsed.flag, parsed.def, parsed.value, coerceFlagValue);
 	}
 	const { env, bound } = parsed;
 	const label = env === undefined ? `--${name}` : `--${name} (from $${env})`;
@@ -318,13 +327,11 @@ function coerceFlagValue(name: string, def: FlagDef, parsed: ArgvFlagValue): Par
 
 /** An exclusive group's value from its member's: `{ flag, value }`, or `{ flag }` for a boolean. */
 function memberValue<V>(
-	group: FlagDef,
 	flag: string,
+	member: FlagDef,
 	value: V,
 	coerce: (name: string, def: FlagDef, value: V) => ParsedFlagValue,
 ): ParsedFlagValue {
-	// SAFETY: only a group's member spellings and checked typed input produce member values.
-	const member = group.flags![flag]!;
 	const coerced = coerce(flag, member, value);
 	return member.type === "boolean" ? { flag } : { flag, value: coerced };
 }
@@ -341,25 +348,21 @@ function splitOccurrences(
 }
 
 /**
- * Convert an environment value or bound text into the shape argv tokens produce, so the
- * shared coercion path (`choices`, `parse`, type conversion, schemas) runs
- * identically. A repeatable flag's `delimiter` splits the text; zero occurrences
- * after the split leave a variable unset, while bound text is an empty list, as
- * `--tags ""` is. Booleans read the same words as positional booleans.
+ * Convert an environment value's or bound text's occurrences into the shape argv tokens
+ * produce, so the shared coercion path (`choices`, `parse`, type conversion, schemas) runs
+ * identically. Bound text with no occurrences is an empty list, as `--tags ""` is. Booleans
+ * read the same words as positional booleans.
  *
- * @param words - One word per occurrence; a flag that is not `multiple` takes one
+ * @param occurrences - The text after a repeatable flag's `delimiter` split it, a fresh array the
+ *   value keeps; a flag that is not `multiple` takes one
  * @param variable - The environment variable the text came from; none for bound text
  */
 function textFlagValue(
 	name: string,
 	def: FlagDef,
-	words: ReadonlyArray<string>,
+	occurrences: Array<string>,
 	variable?: string,
-): ArgvFlagValue | undefined {
-	const occurrences = splitOccurrences(words, def.multiple ? def.delimiter : undefined);
-	if (def.multiple && occurrences.length === 0 && variable !== undefined) {
-		return undefined;
-	}
+): ArgvFlagValue {
 	if (def.type !== "boolean") {
 		const value = def.multiple ? occurrences : occurrences[0]!;
 		return variable === undefined
@@ -368,12 +371,29 @@ function textFlagValue(
 	}
 	const label = variable === undefined ? `--${name}` : `--${name} (from $${variable})`;
 	try {
-		const values = occurrences.map((text) => coerceValue(text, def, label) as boolean);
+		const values = occurrences.map((text) => coerceBoolean(text, label));
 		return { kind: "boolean", value: def.multiple ? values : values[0]! };
 	} catch (error) {
-		// SAFETY: coerceValue throws only CrustError for a boolean definition.
-		return { kind: "invalid", error: error as CrustError };
+		if (!(error instanceof CrustError)) {
+			throw error;
+		}
+		return { kind: "invalid", error };
 	}
+}
+
+/**
+ * A set environment variable's text as a flag value: a repeatable flag's `delimiter` splits it,
+ * and text that splits into no occurrences leaves the flag unset.
+ */
+function envFlagValue(
+	name: string,
+	def: FlagDef,
+	[variable, text]: [string, string],
+): ArgvFlagValue | undefined {
+	const occurrences = splitOccurrences([text], def.multiple ? def.delimiter : undefined);
+	return def.multiple && occurrences.length === 0
+		? undefined
+		: textFlagValue(name, def, occurrences, variable);
 }
 
 /**
@@ -431,7 +451,7 @@ function applyEnvAndDelimiter(
 		}
 		const found = envVariable(def, env);
 		if (found) {
-			values[name] = textFlagValue(name, def, [found[1]], found[0]);
+			values[name] = envFlagValue(name, def, found);
 		}
 	}
 	return values;
@@ -447,17 +467,17 @@ function envMemberValue(
 ): ArgvFlagValue | undefined {
 	const given = Object.entries(members).flatMap(([flag, def]) => {
 		const found = envVariable(def, env);
-		const value = found && textFlagValue(flag, def, [found[1]], found[0]);
+		const value = found && envFlagValue(flag, def, found);
 		if (!value || (value.kind === "boolean" && value.value === false)) {
 			return [];
 		}
-		return [{ flag, value, label: `"--${flag}" (from $${found[0]})` }];
+		return [{ flag, def, value, label: `"--${flag}" (from $${found[0]})` }];
 	});
 	const [first, second] = given;
-	if (second) {
-		return { kind: "invalid", error: exclusiveConflict(first!.label, second.label) };
+	if (first && second) {
+		return { kind: "invalid", error: exclusiveConflict(first.label, second.label) };
 	}
-	return first && { kind: "member", flag: first.flag, value: first.value };
+	return first && { kind: "member", flag: first.flag, def: first.def, value: first.value };
 }
 
 function exclusiveConflict(first: string, second: string): CrustError {
@@ -517,7 +537,9 @@ function validateRequiredFlags<F extends FlagsDef>(
 
 /** A group's members that its errors may name: hidden ones are left out. */
 function listedMembers(members: Readonly<Record<string, FlagDef>>): Array<string> {
-	return Object.keys(members).filter((name) => !members[name]!.hidden);
+	return Object.entries(members)
+		.filter(([, member]) => !member.hidden)
+		.map(([name]) => name);
 }
 
 /** `"--org-id", "--all"` */
@@ -531,7 +553,7 @@ function quoteFlags(names: ReadonlyArray<string>): string {
  */
 function validateRequires(
 	flagsDef: FlagsDef,
-	flags: Readonly<Record<string, unknown>>,
+	flags: Readonly<RawParsedFlags<FlagsDef>>,
 	sources: Readonly<Record<string, ValueSource>>,
 ): void {
 	const given = (name: string) => {
@@ -680,10 +702,9 @@ export function matchFlagToken(
 
 	if (token[1] !== "-") {
 		const occurrences: Array<FlagOccurrence> = [];
-		for (let index = 1; index < token.length;) {
-			// A short is one code point; an astral one spans two UTF-16 units.
-			// SAFETY: index < token.length.
-			const short = String.fromCodePoint(token.codePointAt(index)!);
+		let index = 1;
+		// A short is one code point; an astral one spans two UTF-16 units.
+		for (const short of token.slice(1)) {
 			index += short.length;
 			const spelling = spellings.get(short);
 			// A stray `-` would print as `--`, which reads as the separator; name the whole token instead.
@@ -768,6 +789,7 @@ function addFlagValue(
 				: {
 						kind: "member",
 						flag: canonicalName,
+						def,
 						value:
 							typeof value === "boolean" ? { kind: "boolean", value } : { kind: "string", value },
 					};
@@ -800,9 +822,8 @@ function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>) {
 	const positionals: Array<string> = [];
 	const flagValues: Record<string, ArgvFlagValue | undefined> = {};
 	const passthrough = command.args.at(-1)?.variadic === "passthrough";
-	for (let index = 0; index < argv.length; index++) {
-		// SAFETY: index < argv.length.
-		const arg = argv[index]!;
+	const words = argv.entries();
+	for (const [index, arg] of words) {
 		// POSIX guideline 10: every token after the first `--` is an operand
 		// (https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap12.html#tag_12_02).
 		if (arg === "--") {
@@ -837,7 +858,9 @@ function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>) {
 
 		const flag = token.pending.canonicalName;
 		const { type } = token.pending.def;
-		const value = argv[index + 1];
+		// Taking the next entry consumes the value: the loop resumes after it.
+		const following = words.next();
+		const value = following.done ? undefined : following.value[1];
 		// A next token starting with "-" more likely means a forgotten value; a lone `-` (stdin)
 		// is a value, and so is a negative number for a numeric flag.
 		const negative = (type === "number" || type === "integer") && DECIMAL.test(value ?? "");
@@ -850,7 +873,6 @@ function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>) {
 			});
 		}
 		addFlagValue(flagValues, token.pending, value);
-		index++;
 	}
 	return { positionals, separatorIndex: positionals.length, flagValues };
 }
@@ -936,29 +958,32 @@ function coerceStructuredValue(
 function coerceStructuredFlag(name: string, def: FlagDef, value: RunInputValue): ParsedFlagValue {
 	const label = `--${name}`;
 	if (def.flags) {
-		const { flag, value: memberInput } =
+		const given =
 			typeof value === "object" &&
 			value !== null &&
-			!Array.isArray(value) &&
+			!isOccurrenceArray(value) &&
 			!(value instanceof URL)
-				? (value as { readonly flag?: unknown; readonly value?: RunInputValue })
-				: {};
-		if (typeof flag !== "string" || !Object.hasOwn(def.flags, flag)) {
+				? value
+				: undefined;
+		const { flag, value: memberInput } = given ?? {};
+		const member =
+			typeof flag === "string" && Object.hasOwn(def.flags, flag) ? def.flags[flag] : undefined;
+		if (given === undefined || typeof flag !== "string" || member === undefined) {
 			throw new CrustError(
 				"PARSE",
 				`Expected ${STRUCTURED_EXPECTATIONS.exclusive} for ${label}, with flag one of: ${listedMembers(def.flags).join(", ")}`,
 			);
 		}
-		const boolean = def.flags[flag]!.type === "boolean";
-		const otherKey = Object.keys(value as object).some((key) => key !== "flag" && key !== "value");
+		const boolean = member.type === "boolean";
+		const otherKey = Object.keys(given).some((key) => key !== "flag" && key !== "value");
 		if (otherKey || boolean !== (memberInput === undefined)) {
 			throw new CrustError(
 				"PARSE",
 				`Expected ${boolean ? `{ flag: "${flag}" }` : `{ flag: "${flag}", value }`} for ${label}`,
 			);
 		}
-		return memberValue(def, flag, memberInput, (member, memberDef, input) =>
-			input === undefined ? true : coerceStructuredFlag(member, memberDef, input),
+		return memberValue(flag, member, memberInput, (memberName, memberDef, input) =>
+			input === undefined ? true : coerceStructuredFlag(memberName, memberDef, input),
 		);
 	}
 	// Only multiple flags interpret arrays as occurrences; scalar JSON can itself be an array.
@@ -985,11 +1010,7 @@ function coerceTextArg(
 }
 
 /** A flag's bound text in the shape argv tokens produce; see {@link textFlagValue}. */
-function textFlagInput(
-	name: string,
-	def: FlagDef,
-	value: RunInputValue,
-): ArgvFlagValue | undefined {
+function textFlagInput(name: string, def: FlagDef, value: RunInputValue): ArgvFlagValue {
 	const label = `--${name}`;
 	if (def.type === "count" || def.flags) {
 		throw new CrustError("PARSE", `Flag "${label}" has no text form; bind it with bindInput.`);
@@ -1003,7 +1024,11 @@ function textFlagInput(
 		throw new CrustError("PARSE", `Expected ${STRUCTURED_EXPECTATIONS.string} for ${label}.`);
 	}
 	// Like an environment value: the command line has no word for a boolean flag's value.
-	return textFlagValue(name, def, words);
+	return textFlagValue(
+		name,
+		def,
+		splitOccurrences(words, def.multiple ? def.delimiter : undefined),
+	);
 }
 
 /**
@@ -1031,10 +1056,10 @@ function valueSources(
 export function sourceRecord(
 	entries: Iterable<readonly [string, ValueSource]>,
 ): Readonly<Record<string, ValueSource>> {
-	// assign copies own properties, so an argument named `__proto__` stays a key.
-	return Object.freeze(
-		Object.assign(Object.create(null) as Record<string, ValueSource>, Object.fromEntries(entries)),
-	);
+	// fromEntries defines own properties, so an argument named `__proto__` stays a key.
+	const record: Record<string, ValueSource> = Object.fromEntries(entries);
+	Object.setPrototypeOf(record, null);
+	return Object.freeze(record);
 }
 
 /** Both front doors share binding, defaults, and canonical flag validation. */
@@ -1270,14 +1295,21 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 		}
 	}
 	// Each known value is read once here, so own getters run once.
-	const flagValues: Record<string, RunInputValue | ArgvFlagValue | undefined> = {};
+	// Text (bound or from the environment) converts like argv; anything else is a typed value.
+	const flagValues: Record<
+		string,
+		| { readonly kind: "text"; readonly value: ArgvFlagValue }
+		| { readonly kind: "structured"; readonly value: RunInputValue }
+	> = {};
 	const omitted: FlagsDef = {};
 	for (const [name, def] of Object.entries(command.effectiveFlags)) {
 		const value = inputFlags && Object.hasOwn(inputFlags, name) ? inputFlags[name] : undefined;
 		if (value === undefined) {
 			omitted[name] = def;
+		} else if (!text) {
+			flagValues[name] = { kind: "structured", value };
 		} else {
-			flagValues[name] = text ? textFlagInput(name, def, value) : value;
+			flagValues[name] = { kind: "text", value: textFlagInput(name, def, value) };
 		}
 	}
 	const fromEnv = new Set<string>();
@@ -1285,7 +1317,7 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 		if (value === undefined) {
 			continue;
 		}
-		flagValues[name] = value;
+		flagValues[name] = { kind: "text", value };
 		fromEnv.add(name);
 	}
 	const valueErrors = new Map<string, CrustError>();
@@ -1294,12 +1326,10 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 		positionals,
 		flagValues,
 		text ? coerceTextArg : coerceStructuredValue,
-		(name, def, value) =>
-			text || fromEnv.has(name)
-				? // SAFETY: textFlagInput or applyEnvAndDelimiter produced the value.
-					coerceFlagValue(name, def, value as ArgvFlagValue)
-				: // SAFETY: every other value came from the caller's structured flags.
-					coerceStructuredFlag(name, def, value as RunInputValue),
+		(name, def, flagValue) =>
+			flagValue.kind === "text"
+				? coerceFlagValue(name, def, flagValue.value)
+				: coerceStructuredFlag(name, def, flagValue.value),
 		(error, label) => {
 			if (!label.startsWith("--") || !fromEnv.has(label.slice(2))) {
 				throw error;
@@ -1333,6 +1363,36 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 	};
 }
 
+/** Supplied values that argv did not already give. */
+function unboundInput(
+	record: RunInputPayload["args"],
+	given: Readonly<Record<string, ValueSource>>,
+) {
+	return Object.fromEntries(
+		Object.entries(record ?? {}).filter(
+			([name, value]) => value !== undefined && given[name] !== "argv",
+		),
+	);
+}
+
+function pickBound(
+	bound: Record<string, ParsedArgValue>,
+	names: Readonly<Record<string, RunInputValue | undefined>>,
+) {
+	return Object.fromEntries(Object.keys(names).map((name) => [name, bound[name]]));
+}
+
+function reboundSources(
+	original: Readonly<Record<string, ValueSource>>,
+	names: Readonly<Record<string, RunInputValue | undefined>>,
+	structuredSources: Readonly<Record<string, ValueSource>>,
+): Readonly<Record<string, ValueSource>> {
+	return sourceRecord([
+		...Object.entries(original).filter(([name]) => !Object.hasOwn(names, name)),
+		...Object.keys(structuredSources).map((name): [string, ValueSource] => [name, "bound"]),
+	]);
+}
+
 /**
  * Bind structured input over a parse result, as `ExtensionContext.bindInput` and `bindText` do.
  * Values given on argv win; every other supplied key replaces the environment value,
@@ -1353,17 +1413,8 @@ export function bindStructuredInput(
 	text = false,
 ): ArgvParseResult {
 	const { sources } = parsed;
-	const supplied = (
-		record: RunInputPayload["args"],
-		given: Readonly<Record<string, ValueSource>>,
-	) =>
-		Object.fromEntries(
-			Object.entries(record ?? {}).filter(
-				([name, value]) => value !== undefined && given[name] !== "argv",
-			),
-		);
-	const inputArgs = supplied(input.args, sources.args);
-	const inputFlags = supplied(input.flags, sources.flags);
+	const inputArgs = unboundInput(input.args, sources.args);
+	const inputFlags = unboundInput(input.flags, sources.flags);
 	// Typed `run()` order over the merged positionals, kept ones included.
 	let omitted: string | undefined;
 	for (const { name, variadic } of command.args) {
@@ -1386,17 +1437,6 @@ export function bindStructuredInput(
 		{},
 		text,
 	);
-	const pick = (bound: Record<string, ParsedArgValue>, names: Record<string, unknown>) =>
-		Object.fromEntries(Object.keys(names).map((name) => [name, bound[name]]));
-	const rebound = (
-		original: Readonly<Record<string, ValueSource>>,
-		names: Record<string, unknown>,
-		structuredSources: Readonly<Record<string, ValueSource>>,
-	): Readonly<Record<string, ValueSource>> =>
-		sourceRecord([
-			...Object.entries(original).filter(([name]) => !Object.hasOwn(names, name)),
-			...Object.keys(structuredSources).map((name): [string, ValueSource] => [name, "bound"]),
-		]);
 	// A replaced flag's environment value error no longer applies.
 	const replaced = new Set(Object.keys(inputFlags).map((name) => `--${name}`));
 	const valueErrors = new Map(
@@ -1405,13 +1445,13 @@ export function bindStructuredInput(
 	return {
 		...parsed,
 		// Spread, not assignment: an argument may be named `__proto__`.
-		args: { ...parsed.args, ...pick(structured.args, inputArgs) },
-		flags: { ...parsed.flags, ...pick(structured.flags, inputFlags) },
+		args: { ...parsed.args, ...pickBound(structured.args, inputArgs) },
+		flags: { ...parsed.flags, ...pickBound(structured.flags, inputFlags) },
 		// A later binding must not take a bound positional for omitted.
 		suppliedArgs: new Set([...(parsed.suppliedArgs ?? []), ...(structured.suppliedArgs ?? [])]),
 		sources: Object.freeze({
-			args: rebound(sources.args, inputArgs, structured.sources.args),
-			flags: rebound(sources.flags, inputFlags, structured.sources.flags),
+			args: reboundSources(sources.args, inputArgs, structured.sources.args),
+			flags: reboundSources(sources.flags, inputFlags, structured.sources.flags),
 		}),
 		valueErrors,
 	};

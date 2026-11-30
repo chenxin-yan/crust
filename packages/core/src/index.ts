@@ -48,6 +48,7 @@ export type {
 } from "./command/snapshot.ts";
 // Command definitions and context
 export type {
+	AnyCommandDefinition,
 	AnyCrust,
 	CommandConfig,
 	CommandDefinition,
@@ -118,6 +119,7 @@ export type {
 	OutputStream,
 	MergeContext,
 	MergeFlags,
+	NoKeys,
 	ParsedArgValue,
 	ParsedFlagValue,
 	ParseResult,

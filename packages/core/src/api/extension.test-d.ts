@@ -4,8 +4,12 @@ import type { AnyCrust, RootCommandMeta } from "../command/crust.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 import type { CommandSection } from "../types.ts";
 import { defineContext } from "./context.ts";
+import type { AnyContextFactory } from "./context.ts";
 import { defineExtension } from "./extension.ts";
 import type {
+	AnyExtension,
+	UseSource,
+	AnyExtensionFactory,
 	Extension,
 	ExtensionFactory,
 	InvocationOutcome,
@@ -541,4 +545,22 @@ function _onlyACertainRegistrationRetiresAnId() {
 	void new Crust("x").extend(old).extend(other, same).run([]);
 	// @ts-expect-error -- another id keeps q required
 	void new Crust("x").extend(old).extend(other).run([]);
+}
+
+// An erased Extension factory cannot be called: its arguments may be required.
+function _erasedExtensionFactoryIsNotCallable() {
+	const configured = defineExtension("needs-args").factory((extension, _url: string) => extension);
+	const erased: AnyExtensionFactory = configured;
+	// @ts-expect-error -- not even with no arguments
+	erased();
+	configured("https://example.com");
+}
+
+// A factory whose callback returns its handle through an erasing helper still returns an Extension.
+function _erasedFactoryResult(
+	erase: (source: UseSource) => Exclude<UseSource, AnyExtensionFactory | AnyContextFactory>,
+) {
+	const made = defineExtension("erased").factory((extension) => erase(extension));
+	type _callable = Expect<Equal<ReturnType<typeof made>, AnyExtension>>;
+	made();
 }

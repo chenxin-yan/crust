@@ -1,3 +1,4 @@
+import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 import { resolveUserPath } from "@crustjs/utils/path";
 
@@ -51,11 +52,12 @@ export function coercePath(raw: string, label: string): string {
  * a common foot-gun. The `SyntaxError` is dropped, message and cause: newer
  * engines quote a snippet of the input in it.
  *
+ *
  * Note: `JSON.parse` loses precision on integers above `Number.MAX_SAFE_INTEGER`.
  */
 export function coerceJson(raw: string, label: string): JsonValue {
 	try {
-		return JSON.parse(raw) as JsonValue;
+		return parseJsonText(raw);
 	} catch {
 		throw new CrustError(
 			"PARSE",

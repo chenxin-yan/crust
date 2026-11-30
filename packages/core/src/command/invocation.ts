@@ -1,4 +1,3 @@
-/* oxlint-disable typescript/no-explicit-any -- a constraint that accepts every instantiation erases its type parameters with `any`. */
 import { isSignalIgnored } from "@crustjs/utils/signals";
 import {
 	readInput,
@@ -8,10 +7,11 @@ import {
 } from "@crustjs/utils/terminal";
 
 import { definingOf, validateContextAvailability } from "../api/context.ts";
-import type { AnyContextInstance } from "../api/context.ts";
+import type { AnyContextInstance, ContextMap } from "../api/context.ts";
 import type {
 	ExtensionData,
 	ExtensionDefaults,
+	ExtensionFlagsDef,
 	ExtensionHandler,
 	ExtensionHooks,
 	ExtensionSetupContext,
@@ -32,7 +32,11 @@ import {
 import type { ArgvParseResult } from "../parsing/parser.ts";
 import { applyOutputSchema, applySchemas } from "../parsing/schema.ts";
 import type {
+	ArgDef,
+	Awaitable,
+	CommandMeta,
 	ExecuteOptions,
+	FlagDef,
 	InputStream,
 	InvocationIO,
 	InvocationOptions,
@@ -41,7 +45,7 @@ import type {
 	RunInputPayload,
 } from "../types.ts";
 import { createContextResolver } from "./context-resolver.ts";
-import type { CommandDefinition, CrustCommandContext } from "./crust.ts";
+import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
 import {
 	applyExtensionSections,
 	applyNodeContextSections,
@@ -73,7 +77,6 @@ import {
 	createSnapshotProjector,
 	extraEntries,
 } from "./snapshot.ts";
-import type { CommandSnapshot } from "./snapshot.ts";
 import type { CommandShape, ShapeRunOutcome } from "./typed-run.ts";
 
 /** The process's stdout or stderr. Only a terminal has a width, and reading it needs the stream. */
@@ -105,15 +108,18 @@ function outputStream(
 
 type InputSource = NonNullable<NonNullable<ExecuteOptions["io"]>["stdin"]>;
 
+/** One invocation's stdin, and how to release the source it reads. */
+interface InvocationStdin {
+	readonly stdin: InputStream;
+	close(): Promise<void>;
+}
+
 /**
  * The process's stdin when `input` is omitted. Each read continues where the last one stopped.
  * `close` ends an injected iterable the reads left unfinished, as leaving a `for await` loop
  * does: a generator runs its `finally`, and a Web stream is unlocked.
  */
-function inputStream(
-	input: InputSource | undefined,
-	signal: AbortSignal,
-): { stdin: InputStream; close(): Promise<void> } {
+function inputStream(input: InputSource | undefined, signal: AbortSignal): InvocationStdin {
 	let iterator: AsyncIterator<string | Uint8Array> | undefined;
 	let pulling = false;
 	/** No pull is waiting on the source. */
@@ -193,7 +199,7 @@ function inputStream(
 }
 
 /** A flag handler with the Extension that registered it. */
-interface BoundHandler extends ExtensionHandler<any, any, any> {
+interface BoundHandler extends ExtensionHandler<ExtensionFlagsDef, ContextMap> {
 	readonly by: string;
 	/** A `recursive: false` flag; a child may own an unrelated flag with the same name. */
 	readonly rootOnly: boolean;
@@ -207,10 +213,13 @@ interface PreparedInvocation {
 	extensions: ReadonlyArray<ExtensionData>;
 	/** Handlers by flag name; Extension flags never collide, so each flag has at most one. */
 	handlers: ReadonlyMap<string, BoundHandler>;
-	noAction?: { readonly by: string; readonly run: ExtensionHandler<any, any, any>["run"] };
+	noAction?: {
+		readonly by: string;
+		readonly run: ExtensionHandler<ExtensionFlagsDef, ContextMap>["run"];
+	};
 	renderer?: {
 		readonly by: string;
-		readonly select: NonNullable<ExtensionHooks<any, any, any>["renderer"]>;
+		readonly select: NonNullable<ExtensionHooks<ExtensionFlagsDef, ContextMap>["renderer"]>;
 	};
 	/** Run a command of the same application as `app.run()` does: the action's `runCommand`. */
 	runCommand: CrustCommandContext["runCommand"];
@@ -282,12 +291,14 @@ const EXIT_CODE_CANCELLED = 130;
 /** 128 + SIGPIPE: what a process killed by the signal reports. Node and Bun ignore SIGPIPE, so none dies by it. */
 const EXIT_CODE_STDOUT_CLOSED = 141;
 /** Signals `execute()` turns into cancellation: the abort message and the 128+n exit code. */
-const CANCELLING_SIGNALS = {
+const CANCELLING_SIGNAL_NAMES = ["SIGINT", "SIGTERM"] as const;
+type CancellingSignal = (typeof CANCELLING_SIGNAL_NAMES)[number];
+const CANCELLING_SIGNALS: Readonly<
+	Record<CancellingSignal, { readonly message: string; readonly exitCode: number }>
+> = {
 	SIGINT: { message: "Interrupted by SIGINT.", exitCode: EXIT_CODE_CANCELLED },
 	SIGTERM: { message: "Terminated by SIGTERM.", exitCode: 143 },
-} as const;
-type CancellingSignal = keyof typeof CANCELLING_SIGNALS;
-const CANCELLING_SIGNAL_NAMES = Object.keys(CANCELLING_SIGNALS) as Array<CancellingSignal>;
+};
 
 /** The signal the latest signal-cancelled `execute()` re-raises once the event loop drains. */
 let pendingSignalExit: { name: CancellingSignal; exitCode: number } | undefined;
@@ -307,7 +318,7 @@ function exitBySignal(): void {
 	}
 }
 
-function isAbortError(error: CaughtError): boolean {
+function isAbortError(error: CaughtError): error is Error {
 	if (!(error instanceof Error)) {
 		return false;
 	}
@@ -324,8 +335,8 @@ function stdoutClosed(error: CaughtError): Error | undefined {
 			seen.add(current);
 			current = current.suppressed;
 		}
-		if (isAbortError(current) && (current as Error).cause === "SIGPIPE") {
-			return current as Error;
+		if (isAbortError(current) && current.cause === "SIGPIPE") {
+			return current;
 		}
 	} catch {
 		// A throwing getter on an arbitrary thrown value makes it an ordinary failure.
@@ -342,8 +353,9 @@ function isSuppressedError(error: CaughtError): error is { error: unknown; suppr
 		isObjectLike(error) &&
 		"error" in error &&
 		"suppressed" in error &&
-		// SAFETY: structural probe of an arbitrary thrown value; callers guard the getter with try.
-		(error as { name?: unknown }).name === "SuppressedError"
+		// Callers guard the getter with try.
+		"name" in error &&
+		error.name === "SuppressedError"
 	);
 }
 
@@ -546,8 +558,7 @@ function checkExtensionCommandNames(
 		}
 	}
 	for (const extension of extensions) {
-		// SAFETY: every erased definition still satisfies the default instantiation at runtime.
-		for (const definition of extension.commands as ReadonlyArray<CommandDefinition>) {
+		for (const definition of extension.commands) {
 			const own = [definition.name, ...(definition[commandDefinitionInternal].meta.aliases ?? [])];
 			if (own.some((spelling) => spellings.has(spelling))) {
 				throw new CrustError(
@@ -570,7 +581,7 @@ function checkExtensionCommandNames(
  */
 function checkOwnedKeys(node: CommandNode, path: string, owned: ReadonlySet<string>): void {
 	const check = (
-		definition: object,
+		definition: ArgDef | FlagDef | CommandMeta,
 		core: ReadonlySet<string>,
 		subject: "command" | "argument" | "flag",
 		name: string,
@@ -744,8 +755,7 @@ export function buildExtensionTree(
 				checkExtensionCommandNames(entries, extensions);
 			}
 			for (const extension of extensions) {
-				// SAFETY: every erased definition still satisfies the default instantiation at runtime.
-				for (const definition of extension.commands as ReadonlyArray<CommandDefinition>) {
+				for (const definition of extension.commands) {
 					const meta = { name: definition.name, ...definition[commandDefinitionInternal].meta };
 					contributedBy.set(definition.name, extension.id);
 					let child: CommandNode | undefined;
@@ -860,10 +870,10 @@ function resolveArgvInput(root: CommandNode, argv: ReadonlyArray<string>): Resol
 /** Resolve a typed path, rejecting any element the router cannot consume as a command. */
 export function resolveTypedPath(root: CommandNode, path: ReadonlyArray<string>): CommandRoute {
 	const route = resolveCommand(root, path);
-	if (route.argv.length > 0) {
-		// An unconsumed path element would otherwise silently run the nearest resolved ancestor.
-		// SAFETY: the enclosing length check proves the first element exists.
-		throw commandNotFound(route.command, route.argv[0]!, route.commandPath);
+	// An unconsumed path element, a hole included, would otherwise silently run the nearest
+	// resolved ancestor: the first one is the command not found.
+	for (const unconsumed of route.argv) {
+		throw commandNotFound(route.command, unconsumed, route.commandPath);
 	}
 	return route;
 }
@@ -907,7 +917,7 @@ function lazySnapshots(
 	prepared: PreparedInvocation,
 	command: CommandNode,
 	commandPath: ReadonlyArray<string>,
-): { readonly rootCommand: CommandSnapshot; readonly command: CommandSnapshot } {
+): Pick<ExtensionContext, "rootCommand" | "command"> {
 	const project = createSnapshotProjector(prepared.rootNode);
 	return {
 		get rootCommand() {
@@ -955,22 +965,13 @@ function selectHandler(
 
 /** One invocation's action events: the caller's live callback, and every event once a generator action starts. */
 interface ActionEventStream {
-	readonly onEvent?: ((event: unknown) => unknown) | undefined;
+	readonly onEvent?: ExecuteOptions["onEvent"];
 	events?: Array<unknown>;
 }
 
 /** One stderr warning for each deprecated command on the route and each deprecated flag argv gave. */
-function warnDeprecated(
-	root: CommandNode,
-	route: CommandRoute,
-	parsed: ArgvParseResult,
-	stderr: OutputStream,
-): void {
-	let node = root;
-	for (const [index, name] of route.commandPath.entries()) {
-		if (index > 0) {
-			node = node.subCommands[name]!;
-		}
+function warnDeprecated(route: CommandRoute, parsed: ArgvParseResult, stderr: OutputStream): void {
+	for (const [index, node] of route.commands.entries()) {
 		const { deprecated } = node.meta;
 		if (deprecated !== undefined) {
 			stderr(
@@ -1024,7 +1025,7 @@ async function dispatch(
 			: resolveStructuredInput(rootNode, input.path, input.input);
 	const resolvedNode = route.command;
 	if ("argv" in input) {
-		warnDeprecated(rootNode, route, parsed, output.io.stderr);
+		warnDeprecated(route, parsed, output.io.stderr);
 	}
 	// `bindInput` and `bindText` add to this; hooks and `terminal()` read it live.
 	let bound = parsed;
@@ -1068,7 +1069,7 @@ async function dispatch(
 			return snapshots.command;
 		},
 		commandPath: Object.freeze([...route.commandPath]),
-		commandPathOf: (definition: CommandDefinition) => commandPathOf(rootNode, definition),
+		commandPathOf: (definition: AnyCommandDefinition) => commandPathOf(rootNode, definition),
 		parseCommandArgv: (path: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
 			parseCommandArgv(rootNode, path, commandArgv),
 		get args() {
@@ -1146,10 +1147,9 @@ async function dispatch(
 			// Streams exactly when the action's type says so: it returns an async generator itself,
 			// not a promise of one, so `async () => watch()` returns the generator as its result.
 			const returned = resolvedNode.run(context);
-			result =
-				Object.prototype.toString.call(returned) === "[object AsyncGenerator]"
-					? await drain(returned as AsyncGenerator, (stream.events = []))
-					: await returned;
+			result = isAsyncGenerator(returned)
+				? await drain(returned, (stream.events = []))
+				: await returned;
 		}
 		// An actionless command's `undefined` result still meets its `.output()` contract.
 		const checked = resolvedNode.outputSchema
@@ -1280,7 +1280,7 @@ async function dispatch(
 						);
 					}
 					// Every check passes before what a hook left for afterwards, such as a question.
-					const afterChecks: Array<() => unknown> = [];
+					const afterChecks: Array<() => Awaitable<void>> = [];
 					for (const extension of extensions) {
 						const after = await extension.hooks.preRun?.(extensionContext);
 						if (typeof after === "function") {
@@ -1300,12 +1300,10 @@ async function dispatch(
 				output.choose(undefined);
 			}
 			const by = await onFailure?.(error, extensionContext);
-			outcome = {
-				status: "failed",
-				error,
-				...(by === undefined ? {} : { by }),
-				...eventsOf(stream),
-			};
+			outcome =
+				by === undefined
+					? { status: "failed", error, ...eventsOf(stream) }
+					: { status: "failed", error, by, ...eventsOf(stream) };
 		}
 
 		// Frozen so a mutating post-run hook cannot rewrite the outcome Core
@@ -1353,27 +1351,13 @@ function unsetDefaults(
 	parsed: ArgvParseResult,
 	defaults: ExtensionDefaults,
 ): RunInputPayload {
-	const unset = (
-		values: ExtensionDefaults["args"],
-		takes: (name: string) => boolean,
-		sources: Readonly<Record<string, string>>,
-	) =>
-		Object.fromEntries(
-			Object.entries(values ?? {}).flatMap(([name, value]) =>
-				value !== undefined &&
-				takes(name) &&
-				(sources[name] === undefined || sources[name] === "default")
-					? [[name, Array.isArray(value) ? value.map(String) : String(value)]]
-					: [],
-			),
-		);
 	return {
-		args: unset(
+		args: unsetDefaultValues(
 			defaults.args,
 			(name) => command.args.some((arg) => arg.name === name),
 			parsed.sources.args,
 		),
-		flags: unset(
+		flags: unsetDefaultValues(
 			defaults.flags,
 			(name) => Object.hasOwn(command.effectiveFlags, name),
 			parsed.sources.flags,
@@ -1381,9 +1365,44 @@ function unsetDefaults(
 	};
 }
 
+function unsetDefaultValues(
+	values: ExtensionDefaults["args"],
+	takes: (name: string) => boolean,
+	sources: Readonly<Record<string, string>>,
+) {
+	return Object.fromEntries(
+		Object.entries(values ?? {}).flatMap(([name, value]) =>
+			value !== undefined &&
+			takes(name) &&
+			(sources[name] === undefined || sources[name] === "default")
+				? [[name, Array.isArray(value) ? value.map(String) : String(value)]]
+				: [],
+		),
+	);
+}
+
+// Brand check, not `Symbol.asyncIterator`: an action returning another async iterable is not streamed.
+function isAsyncGenerator(value: unknown): value is AsyncGenerator {
+	return Object.prototype.toString.call(value) === "[object AsyncGenerator]";
+}
+
 /** `events` only after a generator action started: its presence is what marks one. */
 function eventsOf(stream: ActionEventStream): { readonly events?: ReadonlyArray<unknown> } {
 	return stream.events ? { events: Object.freeze(stream.events) } : {};
+}
+
+function disposedContextRejection(property: PropertyKey): Promise<never> {
+	return Promise.reject(
+		new CrustError(
+			"DEFINITION",
+			`Context "${String(property)}" cannot be pulled from onError because invocation Contexts have already been disposed.`,
+			{
+				subject: "context",
+				name: String(property),
+				reason: "context-after-disposal",
+			},
+		),
+	);
 }
 
 /** Render one failure through Extension onError hooks, ending in the Renderer's `error` or Core's default. */
@@ -1401,24 +1420,13 @@ async function renderFailure(
 	// The synthetic fallback exists only for failures before a context was built.
 	let context = extensionContext;
 	if (!context) {
-		function unavailable(property: PropertyKey): Promise<never> {
-			return Promise.reject(
-				new CrustError(
-					"DEFINITION",
-					`Context "${String(property)}" cannot be pulled from onError because invocation Contexts have already been disposed.`,
-					{
-						subject: "context",
-						name: String(property),
-						reason: "context-after-disposal",
-					},
-				),
-			);
-		}
 		const unavailableContext = new Proxy(
 			{},
 			{
 				get: (_, property) =>
-					property === "then" || isSymbol(property) ? undefined : unavailable(property),
+					property === "then" || isSymbol(property)
+						? undefined
+						: disposedContextRejection(property),
 			},
 		);
 		// Routing is pure, so redoing it recovers the command whose argv failed to parse.
@@ -1442,7 +1450,7 @@ async function renderFailure(
 				return snapshots.command;
 			},
 			commandPath: Object.freeze(route ? [...route.commandPath] : [prepared.rootNode.meta.name]),
-			commandPathOf: (definition: CommandDefinition) =>
+			commandPathOf: (definition: AnyCommandDefinition) =>
 				commandPathOf(prepared.rootNode, definition),
 			parseCommandArgv: (path, commandArgv) =>
 				parseCommandArgv(prepared.rootNode, path, commandArgv),
@@ -1462,7 +1470,7 @@ async function renderFailure(
 
 	try {
 		// Every hook sees the error before anything prints it; the first function returned prints.
-		let print: { by: string; run: () => unknown } | undefined;
+		let print: { by: string; run: () => Awaitable<void> } | undefined;
 		for (const extension of prepared.extensions) {
 			const run = await extension.hooks?.onError?.(error, context);
 			if (typeof run === "function") {

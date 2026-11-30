@@ -1,7 +1,7 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import { defineContext } from "./context.ts";
-import type { AnyContextFactory, ContextFactory } from "./context.ts";
+import type { AnyContextFactory, ContextFactory, FactoryValueOf } from "./context.ts";
 import { defineExtension } from "./extension.ts";
 import { defineFlag } from "./flags.ts";
 
@@ -53,7 +53,16 @@ function _typecheckChecksDependencyGraphsAtEveryCompositionBoundary() {
 	new Crust("cli").provide(config(), db()).extend(extension);
 
 	const widened: AnyContextFactory = config;
-	new Crust("cli").provide(widened(undefined));
+	// @ts-expect-error -- a widened factory's options are unknown, so it cannot be called
+	widened(undefined);
+	const needsOptions: AnyContextFactory = defineContext("needs").setup(
+		(_input, options: { url: string }) => options.url,
+	);
+	// @ts-expect-error -- not even with no arguments: its options may be required
+	needsOptions();
+	// @ts-expect-error -- nor can it make a double: its value type is unknown, so no value is known to fit
+	widened.of({ url: "postgres://" });
+	new Crust("cli").provide(config.of({ url: "postgres://" }));
 
 	const invalidCompositions = () => {
 		// @ts-expect-error -- db's transitive dependency closure is unsatisfied
@@ -289,12 +298,24 @@ function _typecheckKeepsBuildersImmutableAndChecksChainedFlags() {
 }
 
 // accepts widened and empty .use() spreads with open dependency closures
-function _typecheckAcceptsWidenedAndEmptyUseSpreads(deps: ReadonlyArray<AnyContextFactory>) {
+function _typecheckAcceptsWidenedAndEmptyUseSpreads(
+	deps: ReadonlyArray<AnyContextFactory>,
+	one: AnyContextFactory,
+) {
 	const dynamic = defineContext("dynamic")
 		.use(...deps)
 		.setup(async ({ ctx }) => ctx.anything);
 	// Open closures are checked by the runtime availability check at composition.
 	new Crust("cli").provide(dynamic());
+
+	// A widened factory's value is unknown, not the `never` its `.of()` takes.
+	type _Value = Expect<Equal<FactoryValueOf<AnyContextFactory>, unknown>>;
+	type _None = Expect<Equal<FactoryValueOf<never>, never>>;
+	defineContext("one")
+		.use(one)
+		.setup(async ({ ctx }) => {
+			type _Used = Expect<Equal<Awaited<typeof ctx.anything>, unknown>>;
+		});
 
 	const empty = defineContext("empty")
 		.use()

@@ -98,7 +98,7 @@ export function normalizeSection(
 		if (process.env.CRUST_INTERNAL_BUILD !== "1" && ids.some((id) => !id || id !== id.trim())) {
 			throw invalidSections(owner);
 		}
-		// SAFETY: `CommandSectionInput` audiences are nonempty.
+		// SAFETY: the types require a nonempty audience; an empty one from untyped input is kept as given.
 		return Object.freeze(ids) as readonly [string, ...Array<string>];
 	};
 	return Object.freeze({

@@ -1,3 +1,5 @@
+import type { JsonObject } from "@crustjs/utils/json";
+
 import { standardJsonSchema } from "../parsing/schema.ts";
 import { isFlagNegatable } from "../parsing/spellings.ts";
 import type {
@@ -13,7 +15,8 @@ import type {
 	ValueType,
 	VariadicMode,
 } from "../types.ts";
-import type { KeysOfAnyBranch } from "../validation/shared.ts";
+import type { KeysOfAnyBranch, Writable } from "../validation/shared.ts";
+import type { RootCommandMeta } from "./crust.ts";
 import { builtChildOf, builtChildrenOf, childMetaOf } from "./node.ts";
 import type { CommandNode } from "./node.ts";
 
@@ -69,7 +72,7 @@ export interface ArgSnapshot extends Readonly<ArgExtras> {
 	 * (`~standard.jsonSchema.input`). Absent without a schema or when the schema
 	 * cannot produce JSON Schema. Not frozen: treat it as immutable.
 	 */
-	readonly inputSchema?: Readonly<Record<string, unknown>> | undefined;
+	readonly inputSchema?: Readonly<JsonObject> | undefined;
 }
 
 /**
@@ -123,7 +126,7 @@ export interface FlagSnapshot extends Readonly<FlagExtras> {
 	 * (`~standard.jsonSchema.input`). Absent without a schema or when the schema
 	 * cannot produce JSON Schema. Not frozen: treat it as immutable.
 	 */
-	readonly inputSchema?: Readonly<Record<string, unknown>> | undefined;
+	readonly inputSchema?: Readonly<JsonObject> | undefined;
 	/** `true` when the flag is left out of listings; it still parses. */
 	readonly hidden?: boolean | undefined;
 	/** Why the flag is deprecated, and what to use instead. */
@@ -196,7 +199,7 @@ export interface CommandSnapshot {
 	 * `.output()` or when the schema cannot produce JSON Schema. Not frozen:
 	 * treat it as immutable.
 	 */
-	readonly outputSchema?: Readonly<Record<string, unknown>>;
+	readonly outputSchema?: Readonly<JsonObject>;
 	/**
 	 * `true` when the command declared `.output()`, whether or not its schema can produce
 	 * {@link CommandSnapshot.outputSchema}; absent otherwise.
@@ -310,7 +313,7 @@ export const CORE_COMMAND_KEYS: ReadonlySet<string> = coreKeys<
 
 /** The entries of `definition` whose keys core does not read: those packages add through the `Extras` interfaces. */
 export function extraEntries(
-	definition: object,
+	definition: ArgDef | FlagDef | CommandMeta | RootCommandMeta,
 	core: ReadonlySet<string>,
 ): Array<[string, unknown]> {
 	return Object.entries(definition).filter(([key]) => !core.has(key));
@@ -379,22 +382,22 @@ function snapshotFlag(
 		inputSchema: def.schema && standardJsonSchema(def.schema, "input"),
 		hidden: def.hidden,
 		deprecated: def.deprecated,
-		flags:
-			def.flags &&
-			Object.freeze(
-				Object.assign(
-					Object.create(null) as Record<string, FlagSnapshot>,
-					Object.fromEntries(
-						Object.entries(def.flags).map(([name, member]) => [
-							name,
-							snapshotFlag(member, undefined),
-						]),
-					),
-				),
-			),
+		flags: def.flags && memberSnapshots(def.flags),
 		extension,
 		inherited,
 	});
+}
+
+/** An exclusive group's member snapshots; no prototype, like {@link CommandSnapshot.flags}. */
+function memberSnapshots(
+	members: Readonly<Record<string, FlagDef>>,
+): Readonly<Record<string, FlagSnapshot>> {
+	// fromEntries defines own properties, so a member named `__proto__` stays a key.
+	const snapshots: Record<string, FlagSnapshot> = Object.fromEntries(
+		Object.entries(members).map(([name, member]) => [name, snapshotFlag(member, undefined)]),
+	);
+	Object.setPrototypeOf(snapshots, null);
+	return Object.freeze(snapshots);
 }
 
 /**
@@ -402,7 +405,8 @@ function snapshotFlag(
  * {@link CommandSnapshot}.
  */
 export function snapshotCommand(node: CommandNode): CommandSnapshot {
-	const subCommands = Object.create(null) as Record<string, CommandSnapshot>;
+	const subCommands: Record<string, CommandSnapshot> = {};
+	Object.setPrototypeOf(subCommands, null);
 	for (const [name, sub] of Object.entries(node.subCommands)) {
 		subCommands[name] = snapshotCommand(sub);
 	}
@@ -500,7 +504,8 @@ export function createSnapshotProjector(
 		if (existing) {
 			return existing;
 		}
-		const subCommands = Object.create(null) as Record<string, CommandSnapshot>;
+		const subCommands: Record<string, CommandSnapshot> = {};
+		Object.setPrototypeOf(subCommands, null);
 		for (const [name, sub] of Object.entries(node.subCommands)) {
 			subCommands[name] = share(sub);
 		}
@@ -523,13 +528,14 @@ export function createSnapshotProjector(
 		return snapshot;
 	};
 	const projectLocal = (node: CommandNode): CommandSnapshot => {
-		const subCommands = Object.create(null) as Record<string, CommandSnapshot>;
+		const subCommands: Record<string, CommandSnapshot> = {};
+		Object.setPrototypeOf(subCommands, null);
 		// childMetaOf does not build lazily prepared children.
-		for (const [name, meta] of childMetaOf(node.subCommands)) {
+		for (const [name, meta, resolve] of childMetaOf(node.subCommands)) {
 			let child: CommandSnapshot | undefined;
 			Object.defineProperty(subCommands, name, {
 				enumerable: true,
-				get: () => (child ??= projectChild(node, name, meta)),
+				get: () => (child ??= projectChild(node, name, meta, resolve)),
 			});
 		}
 		return projectNode(node, Object.freeze(subCommands), authored);
@@ -538,7 +544,12 @@ export function createSnapshotProjector(
 	 * A child that is not built yet is projected from its static metadata. Only
 	 * `meta.sections` (a recipe's own Contexts add sections) and the body build it.
 	 */
-	const projectChild = (parent: CommandNode, name: string, meta: CommandMeta): CommandSnapshot => {
+	const projectChild = (
+		parent: CommandNode,
+		name: string,
+		meta: CommandMeta,
+		resolve: () => CommandNode,
+	): CommandSnapshot => {
 		const built = builtChildOf(parent.subCommands, name);
 		if (built) {
 			return project(built);
@@ -548,7 +559,7 @@ export function createSnapshotProjector(
 			if (full) {
 				return full;
 			}
-			const node = parent.subCommands[name]!;
+			const node = resolve();
 			full = projected.get(node) ?? projectLocal(node);
 			// Later projections of this node, e.g. through its own children, return the stand-in.
 			if (!projected.has(node)) {
@@ -586,8 +597,9 @@ export function createSnapshotProjector(
 function snapshotFlags(
 	node: CommandNode,
 	defaults: ReadonlyMap<ArgDef | FlagDef, SerializableDefault>,
-): Record<string, FlagSnapshot> {
-	const flags = Object.create(null) as Record<string, FlagSnapshot>;
+): CommandSnapshot["flags"] {
+	const flags: Record<string, FlagSnapshot> = {};
+	Object.setPrototypeOf(flags, null);
 	for (const [name, def] of Object.entries(node.effectiveFlags)) {
 		flags[name] = snapshotFlag(
 			def,
@@ -639,7 +651,7 @@ function projectNode(
 	// Projecting an argument or flag calls its schema, so both wait for a reader.
 	let args: CommandSnapshot["args"] | undefined;
 	let flags: CommandSnapshot["flags"] | undefined;
-	return Object.freeze({
+	const snapshot: Writable<Omit<CommandSnapshot, "subCommands">> = {
 		meta: projectMeta(node.meta, sections),
 		hasAction: node.run !== undefined,
 		get args() {
@@ -648,10 +660,19 @@ function projectNode(
 		get flags() {
 			return (flags ??= Object.freeze(snapshotFlags(node, defaults)));
 		},
-		...(outputSchema ? { outputSchema } : {}),
-		...(node.outputSchema ? { output: true as const } : {}),
-		...(node.extension ? { extension: node.extension } : {}),
-		...(node.groups ? { groups: node.groups } : {}),
-		subCommands,
-	});
+	};
+	if (outputSchema) {
+		snapshot.outputSchema = outputSchema;
+	}
+	if (node.outputSchema) {
+		snapshot.output = true;
+	}
+	if (node.extension) {
+		snapshot.extension = node.extension;
+	}
+	if (node.groups) {
+		snapshot.groups = node.groups;
+	}
+	// Assigned onto `snapshot`, not spread, so the lazy getters stay unread.
+	return Object.freeze(Object.assign(snapshot, { subCommands }));
 }

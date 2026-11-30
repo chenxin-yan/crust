@@ -241,3 +241,14 @@ function _typecheckRequiredMultipleIsNonEmpty() {
 	// @ts-expect-error -- a required multiple flag needs at least one value
 	void app.run([], { flags: { id: [] } });
 }
+
+// One definition whose `default` is a union: every member must be among the choices.
+function _unionDefaultWithinChoices(value: "ok" | "bad", fine: "ok" | "also") {
+	// @ts-expect-error -- "bad" is not a choice
+	defineFlag({ type: "string", choices: ["ok"], default: value });
+	// @ts-expect-error -- arguments check the same
+	defineArg("mode", { type: "string", choices: ["ok"], default: value });
+	// @ts-expect-error -- as do flag records
+	new Crust("cli").flags({ mode: { type: "string", choices: ["ok"], default: value } });
+	defineFlag({ type: "string", choices: ["ok", "also"], default: fine });
+}

@@ -11,7 +11,7 @@ import {
 } from "../parsing/spellings.ts";
 import type { FlagSpelling } from "../parsing/spellings.ts";
 import type { ArgsDef, CommandMeta, FlagDef, FlagsDef } from "../types.ts";
-import type { CommandDefinition, CrustCommandContext } from "./crust.ts";
+import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
 import type { CommandGroup } from "./snapshot.ts";
 
 export const commandDefinitionInternal: unique symbol = Symbol.for("crust.commandDefinition");
@@ -128,6 +128,10 @@ export function createCommandNode(name: string): CommandNode {
 	};
 }
 
+function ownerSuffix(by: string | undefined): string {
+	return by === undefined ? "" : ` of ${by}`;
+}
+
 /** Who declares the existing flag `name` on `node`, for collision messages; `undefined` for the command. */
 function existingFlagOwner(node: CommandNode, name: string): string | undefined {
 	if (Object.hasOwn(node.localFlags, name)) {
@@ -170,10 +174,9 @@ export function registerFlag(
 				source === "local"
 					? undefined
 					: (owner ?? (extension === undefined ? "a Context" : `Extension "${extension}"`));
-			const of = (by: string | undefined) => (by === undefined ? "" : ` of ${by}`);
 			throw new CrustError(
 				"DEFINITION",
-				`Flag "${name}"${of(newOwner)} collides with existing flag "${existingName}"${of(existingFlagOwner(node, existingName))} on command "${node.meta.name}"`,
+				`Flag "${name}"${ownerSuffix(newOwner)} collides with existing flag "${existingName}"${ownerSuffix(existingFlagOwner(node, existingName))} on command "${node.meta.name}"`,
 				{ subject: "flag", name, reason: "flag-collision" },
 			);
 		}
@@ -219,14 +222,17 @@ export function installContextFlags(
 	let flagContexts: Map<string, ReadonlyArray<string>> | undefined;
 	for (const { contextName, ownedFlags } of declaredContextFactories(factories)) {
 		const installed = (flagContexts ?? node.flagContexts).get(contextName) ?? [];
-		const added = Object.keys(ownedFlags).filter((flag) => !installed.includes(flag));
+		const added = Object.entries(ownedFlags).filter(([flag]) => !installed.includes(flag));
 		if (added.length === 0) {
 			continue;
 		}
-		for (const flag of added) {
-			registerFlag(node, flag, ownedFlags[flag]!, "owned", `Context "${contextName}"`);
+		for (const [flag, def] of added) {
+			registerFlag(node, flag, def, "owned", `Context "${contextName}"`);
 		}
-		(flagContexts ??= new Map(node.flagContexts)).set(contextName, [...installed, ...added]);
+		(flagContexts ??= new Map(node.flagContexts)).set(contextName, [
+			...installed,
+			...added.map(([flag]) => flag),
+		]);
 	}
 	if (flagContexts) {
 		node.flagContexts = flagContexts;
@@ -257,7 +263,8 @@ export function checkProvidedContextFlags(
 	for (const factory of factories) {
 		const name = factory.contextName;
 		for (const [flag, def] of Object.entries(factory.ownedFlags)) {
-			if (sameFlag(node.ownedFlags[flag]!, def)) {
+			const parsed = node.ownedFlags[flag];
+			if (parsed !== undefined && sameFlag(parsed, def)) {
 				continue;
 			}
 			throw new CrustError(
@@ -302,6 +309,10 @@ export function checkProvidedContextFlags(
 	}
 }
 
+function describeTakesValue(takesValue: boolean): string {
+	return takesValue ? "takes a value" : "takes no value";
+}
+
 /** Each flag spelling a command or its ancestors parse: whether it takes a value, and the nearest command path that parses it. */
 export type FlagShapes = ReadonlyMap<
 	string,
@@ -324,10 +335,9 @@ export function checkReusedFlagShapes(
 		const ancestor = ancestors.get(spelling);
 		if (ancestor && ancestor.takesValue !== takesValue) {
 			const flag = Array.from(spelling).length === 1 ? `-${spelling}` : `--${spelling}`;
-			const takes = (value: boolean) => (value ? "takes a value" : "takes no value");
 			throw new CrustError(
 				"DEFINITION",
-				`Flag "${flag}" ${takes(takesValue)} on command "${path}" but ${takes(ancestor.takesValue)} on "${ancestor.path}"; a subcommand may reuse a parent's flag spelling only if both take a value or neither does`,
+				`Flag "${flag}" ${describeTakesValue(takesValue)} on command "${path}" but ${describeTakesValue(ancestor.takesValue)} on "${ancestor.path}"; a subcommand may reuse a parent's flag spelling only if both take a value or neither does`,
 				{ subject: "flag", name: canonicalName, reason: "flag-shape-mismatch" },
 			);
 		}
@@ -366,10 +376,13 @@ export function declaredContextNames(factories: ReadonlyArray<AnyContextFactory>
 
 // The same flag names with equal definitions; a schema, even a plain object, by identity.
 export function sameFlags(a: FlagsDef, b: FlagsDef): boolean {
-	const names = Object.keys(a);
+	const entries = Object.entries(a);
 	return (
-		names.length === Object.keys(b).length &&
-		names.every((name) => Object.hasOwn(b, name) && sameFlag(a[name]!, b[name]!))
+		entries.length === Object.keys(b).length &&
+		entries.every(([name, def]) => {
+			const other = Object.hasOwn(b, name) ? b[name] : undefined;
+			return other !== undefined && sameFlag(def, other);
+		})
 	);
 }
 
@@ -390,11 +403,15 @@ function sameDefinition(a: unknown, b: unknown): boolean {
 	if (!isPlainObject(a) || !isPlainObject(b)) {
 		return false;
 	}
-	// A key holding `undefined` is an absent key: a definition accepts either.
-	const held = (object: Record<string, unknown>) =>
-		Object.keys(object).filter((key) => object[key] !== undefined);
-	const keys = held(a);
-	return keys.length === held(b).length && keys.every((key) => sameDefinition(a[key], b[key]));
+	const keys = definedKeys(a);
+	return (
+		keys.length === definedKeys(b).length && keys.every((key) => sameDefinition(a[key], b[key]))
+	);
+}
+
+// A key holding `undefined` is an absent key: a definition accepts either.
+function definedKeys(object: Record<string, unknown>): Array<string> {
+	return Object.keys(object).filter((key) => object[key] !== undefined);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -427,7 +444,7 @@ export function cloneFlagRegistry(
 export interface AddedChild extends ChildEntry {
 	readonly next: AddedChild | undefined;
 	/** Lets preparation materialize a root child against a parent carrying Extension providers. */
-	readonly definition: CommandDefinition;
+	readonly definition: AnyCommandDefinition;
 	/** The builder node at `.add()` time: `.provide()` stays positional. */
 	readonly parent: CommandNode;
 }
@@ -443,17 +460,17 @@ export interface ChildEntry {
 	/** Materializes the child once; a throwing recipe throws again on the next call. */
 	readonly resolve: () => CommandNode;
 	/** The definition `.add()` or an Extension contributed the child from. */
-	readonly definition?: CommandDefinition | undefined;
+	readonly definition?: AnyCommandDefinition | undefined;
 }
 
 /** The node's children in insertion order, without materializing pending ones. */
 export function childEntriesOf(node: CommandNode): Array<ChildEntry> {
 	const subCommands = node.subCommands;
-	const definitions = lazyChildDefinitions.get(subCommands);
-	const entries: Array<ChildEntry> = [...childMetaOf(subCommands)].map(([name, meta]) => ({
+	const definitions = lazyChildren.get(subCommands)?.definitions;
+	const entries: Array<ChildEntry> = [...childMetaOf(subCommands)].map(([name, meta, resolve]) => ({
 		name,
 		meta,
-		resolve: () => subCommands[name]!,
+		resolve,
 		definition: definitions?.get(name),
 	}));
 	entries.push(...addedChildrenOf(node));
@@ -466,11 +483,7 @@ export function addedChildrenOf(node: CommandNode): Array<AddedChild> {
 	for (let cell = node.addedChildren; cell; cell = cell.next) {
 		newestFirst.push(cell);
 	}
-	const added: Array<AddedChild> = [];
-	for (let i = newestFirst.length - 1; i >= 0; i--) {
-		added.push(newestFirst[i]!);
-	}
-	return added;
+	return newestFirst.toReversed();
 }
 
 const childRecords = new WeakMap<AddedChild, Record<string, CommandNode>>();
@@ -495,9 +508,14 @@ export function subCommandsOf(node: CommandNode): Record<string, CommandNode> {
 	return record;
 }
 
-const lazyChildMeta = new WeakMap<object, ReadonlyMap<string, CommandMeta>>();
-const lazyChildBuilt = new WeakMap<object, ReadonlyMap<string, CommandNode>>();
-const lazyChildDefinitions = new WeakMap<object, ReadonlyMap<string, CommandDefinition>>();
+/** A lazy child record's children by name, kept beside the record (see {@link lazyChildRecord}). */
+interface LazyChildren {
+	readonly pending: ReadonlyMap<string, { meta: CommandMeta; resolve: () => CommandNode }>;
+	readonly built: ReadonlyMap<string, CommandNode>;
+	readonly definitions: ReadonlyMap<string, AnyCommandDefinition>;
+}
+
+const lazyChildren = new WeakMap<object, LazyChildren>();
 
 /**
  * A frozen children record whose nodes are built on first property access, so an
@@ -509,28 +527,24 @@ export function lazyChildRecord(
 	build: (entry: ChildEntry) => CommandNode,
 ): Record<string, CommandNode> {
 	const record: Record<string, CommandNode> = {};
-	const meta = new Map<string, CommandMeta>();
+	const pending = new Map<string, { meta: CommandMeta; resolve: () => CommandNode }>();
 	const built = new Map<string, CommandNode>();
-	const definitions = new Map<string, CommandDefinition>();
+	const definitions = new Map<string, AnyCommandDefinition>();
 	for (const entry of entries) {
 		if (entry.definition) {
 			definitions.set(entry.name, entry.definition);
 		}
-		Object.defineProperty(record, entry.name, {
-			enumerable: true,
-			get: () => {
-				let child = built.get(entry.name);
-				if (!child) {
-					built.set(entry.name, (child = build(entry)));
-				}
-				return child;
-			},
-		});
-		meta.set(entry.name, entry.meta);
+		const resolve = (): CommandNode => {
+			let child = built.get(entry.name);
+			if (!child) {
+				built.set(entry.name, (child = build(entry)));
+			}
+			return child;
+		};
+		Object.defineProperty(record, entry.name, { enumerable: true, get: resolve });
+		pending.set(entry.name, { meta: entry.meta, resolve });
 	}
-	lazyChildMeta.set(record, meta);
-	lazyChildBuilt.set(record, built);
-	lazyChildDefinitions.set(record, definitions);
+	lazyChildren.set(record, { pending, built, definitions });
 	return Object.freeze(record);
 }
 
@@ -541,14 +555,14 @@ export function lazyChildRecord(
  */
 export function commandPathOf(
 	root: CommandNode,
-	definition: CommandDefinition,
+	definition: AnyCommandDefinition,
 ): ReadonlyArray<string> | undefined {
 	let level: Array<{ node: CommandNode; path: ReadonlyArray<string> }> = [
 		{ node: root, path: [root.meta.name] },
 	];
 	while (level.length > 0) {
 		for (const { node, path } of level) {
-			for (const [name, candidate] of lazyChildDefinitions.get(node.subCommands) ?? []) {
+			for (const [name, candidate] of lazyChildren.get(node.subCommands)?.definitions ?? []) {
 				if (candidate === definition) {
 					return Object.freeze([...path, name]);
 				}
@@ -565,14 +579,27 @@ export function commandPathOf(
 	return undefined;
 }
 
-/** Child metadata by name, read without building children when the record is lazy. */
-export function childMetaOf(
+/**
+ * Child metadata by name, read without building children when the record is lazy, with the
+ * function that builds (or returns) each child. Yielded on demand, so a search can stop early.
+ */
+export function* childMetaOf(
 	subCommands: Record<string, CommandNode>,
-): Iterable<[string, CommandMeta]> {
-	return (
-		lazyChildMeta.get(subCommands) ??
-		Object.entries(subCommands).map(([name, child]): [string, CommandMeta] => [name, child.meta])
-	);
+): Generator<
+	readonly [name: string, meta: CommandMeta, resolve: () => CommandNode],
+	void,
+	undefined
+> {
+	const lazy = lazyChildren.get(subCommands);
+	if (lazy) {
+		for (const [name, { meta, resolve }] of lazy.pending) {
+			yield [name, meta, resolve];
+		}
+		return;
+	}
+	for (const [name, child] of Object.entries(subCommands)) {
+		yield [name, child.meta, () => child];
+	}
 }
 
 /** The named child if it is already built, else `undefined`; never builds it. */
@@ -580,7 +607,7 @@ export function builtChildOf(
 	subCommands: Record<string, CommandNode>,
 	name: string,
 ): CommandNode | undefined {
-	const built = lazyChildBuilt.get(subCommands);
+	const built = lazyChildren.get(subCommands)?.built;
 	return built ? built.get(name) : subCommands[name];
 }
 
@@ -589,11 +616,11 @@ export function builtChildrenOf(node: CommandNode): Array<CommandNode> | undefin
 	if (node.addedChildren) {
 		return undefined;
 	}
-	const built = lazyChildBuilt.get(node.subCommands);
-	if (!built) {
+	const lazy = lazyChildren.get(node.subCommands);
+	if (!lazy) {
 		return Object.values(node.subCommands);
 	}
-	return built.size === lazyChildMeta.get(node.subCommands)!.size ? [...built.values()] : undefined;
+	return lazy.built.size === lazy.pending.size ? [...lazy.built.values()] : undefined;
 }
 
 /** Clone a command subtree on access without mutating the builder graph. */

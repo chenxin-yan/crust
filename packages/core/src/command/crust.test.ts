@@ -9,7 +9,7 @@ import type { ExtensionBuilder, ExtensionContext, ExtensionDefaults } from "../a
 import { CrustError } from "../errors.ts";
 import type { ArgsDef, FlagsDef, ParsedFlagValue, RunInputPayload } from "../types.ts";
 import { Crust, defineCommand } from "./crust.ts";
-import type { AnyCrust } from "./crust.ts";
+import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "./crust.ts";
 import { unknownCommand } from "./router.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
@@ -3534,6 +3534,7 @@ describe("definition checks on config-built definitions", () => {
 			[[{ "4294967295": { type: "string" } }], "integer-like-name", "4294967295"],
 			[[{ "a=b": { type: "string" } }], "invalid-spelling", "a=b"],
 			[[{ "-x": { type: "string" } }], "invalid-spelling", "-x"],
+			[[{ out: undefined }], "invalid-flags", "out"],
 		];
 		for (const add of attach) {
 			for (const [input, reason, name] of cases) {
@@ -3600,5 +3601,41 @@ describe("definition checks on config-built definitions", () => {
 		expect(() => defineCommand(spacedName, (cmd) => cmd)).toThrow(invalidName("my cmd"));
 		const tabbedRename: string = "de\tploy";
 		expect(() => deploy.as(tabbedRename)).toThrow(invalidName("de\tploy"));
+	});
+});
+
+describe("defineCommand from untyped callers", () => {
+	// The call is dispatched on whether the second argument is a function, as JavaScript sees it.
+	const untyped = defineCommand as unknown as (
+		name: string,
+		...rest: Array<unknown>
+	) => CommandDefinition;
+
+	it("runs the second argument when it is a recipe, ignoring a third", async () => {
+		const ran: Array<string> = [];
+		const first = (c: CommandDefinitionBuilder) => c.action(() => void ran.push("first"));
+		const second = (c: CommandDefinitionBuilder) => c.action(() => void ran.push("second"));
+		const app = new Crust("cli").add(untyped("x", first, second));
+		await app.execute({ argv: ["x"] });
+		expect(ran).toEqual(["first"]);
+	});
+
+	it("accepts a recipe forwarded with an undefined third argument", async () => {
+		let ran = false;
+		const recipe = (c: CommandDefinitionBuilder) =>
+			c.action(() => {
+				ran = true;
+			});
+		await new Crust("cli").add(untyped("x", recipe, undefined)).execute({ argv: ["x"] });
+		expect(ran).toBe(true);
+	});
+
+	it("checks a config's aliases when the recipe is missing", () => {
+		expect(() => untyped("x", { aliases: ["-bad"] })).toThrow(
+			expect.objectContaining({
+				code: "DEFINITION",
+				details: expect.objectContaining({ reason: "invalid-alias" }),
+			}),
+		);
 	});
 });

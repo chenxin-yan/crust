@@ -1,5 +1,5 @@
 import type { DefiningOf } from "../api/context.ts";
-import type { ExclusiveMemberDef, FlagDef, FlagsDef } from "../types.ts";
+import type { ExclusiveMemberDef, FlagDef, FlagsDef, NoKeys } from "../types.ts";
 import type { IsUnion, KeysOfAnyBranch, LocalValueBrand, UnknownKeysBrand } from "./shared.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -11,7 +11,7 @@ import type { IsUnion, KeysOfAnyBranch, LocalValueBrand, UnknownKeysBrand } from
 export type ContextOwnedFlags<C> = C extends unknown
 	? DefiningOf<C> extends { readonly _ownedFlags?: infer OF extends FlagsDef }
 		? OF
-		: {}
+		: NoKeys
 	: never;
 
 /**
@@ -19,7 +19,7 @@ export type ContextOwnedFlags<C> = C extends unknown
  * unions of Extensions (whose flags may be absent) opt out.
  */
 export type ExtensionFlagDefsOf<E> = [E] extends [never]
-	? {}
+	? NoKeys
 	: EachExtensionFlags<E> extends infer F extends FlagsDef
 		? IsUnion<F> extends true
 			? FlagsDef
@@ -35,7 +35,7 @@ type EachExtensionFlags<E> = E extends unknown
 
 // `recursive: false` flags stay on the root; a possibly-recursive or dynamic record stays open.
 export type RecursiveOwnFlags<F> = keyof F extends never
-	? {}
+	? NoKeys
 	: string extends keyof F
 		? FlagsDef
 		: true extends {
@@ -73,7 +73,7 @@ type PresentRecord<F> = false extends StrictNulls
 		? {
 				[
 					K in keyof F as [Exclude<F[K], undefined>] extends [never]
-						? {} extends Pick<F, K>
+						? NoKeys extends Pick<F, K>
 							? never
 							: K
 						: K
@@ -100,41 +100,41 @@ type KnownFlagKey<K> = string extends K ? never : number extends K ? never : K;
 // `requires` names flags of the same record; an open name proves nothing either way.
 type RequiresBrand<F, D> = D extends { readonly requires: ReadonlyArray<infer R extends string> }
 	? string extends R
-		? {}
+		? unknown
 		: [Exclude<R, keyof F>] extends [never]
-			? {}
+			? unknown
 			: {
 					readonly FIX_REQUIRES: `requires names "${Exclude<R, keyof F>}", which is not a flag of this record`;
 				}
-	: {};
+	: unknown;
 
 // An exclusive group's members are checked as a record of their own, under its `flags`.
 type MemberErrors<D> = D extends { readonly type: "exclusive"; readonly flags: infer M }
 	? unknown extends RecordErrors<M, ExclusiveMemberDef>
-		? {}
+		? unknown
 		: { readonly flags: RecordErrors<M, ExclusiveMemberDef> }
-	: {};
+	: unknown;
 
 // Only these fields can make one flag's values invalid; most flags skip the check.
 type FlagValueBrand<D> = KeysOfAnyBranch<D> & ("choices" | "parse" | "schema") extends never
-	? {}
+	? unknown
 	: LocalValueBrand<D>;
 
 // An `undefined` definition is no flag; only an optional key may be absent.
 // Without strictNullChecks every type admits `undefined`, so the check cannot tell.
-type StrictNulls = undefined extends {} ? false : true;
+type StrictNulls = null extends string ? false : true;
 
 type UndefinedFlagBrand<F, K extends keyof F> = false extends StrictNulls
-	? {}
+	? unknown
 	: undefined extends F[K]
 		? 0 extends 1 & F[K]
-			? {}
-			: {} extends Pick<F, K>
-				? {}
+			? unknown
+			: NoKeys extends Pick<F, K>
+				? unknown
 				: {
 						readonly FIX_UNDEFINED_FLAG: "Flag definitions must not be undefined; make a flag conditional with { ...(cond ? { name: def } : {}) }";
 					}
-		: {};
+		: unknown;
 
 /**
  * `.flags()` input. TypeScript adds `missing?: undefined` to each branch of a conditional
@@ -160,5 +160,5 @@ type DefinedRecord<F> = false extends StrictNulls
 
 // `unknown` when nothing is wrong: an empty `{}` left in `F & Errors` makes every call relate
 // its record to the intersection, which measurably slows checking.
-type DropEmpty<M> = NonEmpty<{ [K in keyof M as {} extends M[K] ? never : K]: M[K] }>;
+type DropEmpty<M> = NonEmpty<{ [K in keyof M as unknown extends M[K] ? never : K]: M[K] }>;
 type NonEmpty<M> = keyof M extends never ? unknown : M;

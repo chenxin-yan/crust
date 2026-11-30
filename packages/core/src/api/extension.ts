@@ -1,7 +1,6 @@
-/* oxlint-disable typescript/no-explicit-any -- a constraint that accepts every instantiation erases its type parameters with `any`. */
 import type { JsonValue } from "@crustjs/utils/json";
 
-import type { CommandDefinition, RootCommandMeta } from "../command/crust.ts";
+import type { AnyCommandDefinition, RootCommandMeta } from "../command/crust.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
@@ -22,10 +21,11 @@ import type {
 	ParsedFlagValue,
 	RunInputPayload,
 	ValueSource,
+	NoKeys,
 } from "../types.ts";
 import type { DeclaredDepsOf, KnownContextInstances } from "../validation/contexts.brands.ts";
 import type { FlagRecordErrors, FlagsInput, DefinedFlags } from "../validation/flags.brands.ts";
-import type { IsClosedName, IsStaticTuple, IsUnion } from "../validation/shared.ts";
+import type { IsClosedName, IsStaticTuple, IsUnion, Writable } from "../validation/shared.ts";
 import { definingOf, sealHandle } from "./context.ts";
 import type {
 	AnyContextFactory,
@@ -116,8 +116,8 @@ export interface ExtensionBuildContext<MetaKeys extends RootMetaKey = never> {
  * Examples below assume the `tool deploy api --trace -- --dry-run` invocation.
  */
 export interface ExtensionContext<
-	F extends ExtensionFlagsDef = {},
-	Deps extends ContextMap = {},
+	F extends ExtensionFlagsDef = NoKeys,
+	Deps extends ContextMap = NoKeys,
 	MetaKeys extends RootMetaKey = never,
 > extends Readonly<InvocationIO> {
 	/**
@@ -162,9 +162,7 @@ export interface ExtensionContext<
 	 *
 	 * @example `ctx.commandPathOf(migrate)` → `["tool", "db", "migrate"]`
 	 */
-	readonly commandPathOf: (
-		definition: CommandDefinition<any, any, any, any>,
-	) => ReadonlyArray<string> | undefined;
+	readonly commandPathOf: (definition: AnyCommandDefinition) => ReadonlyArray<string> | undefined;
 	/**
 	 * Parses `argv` for the command at `path` (canonical names from the application root, in the
 	 * form of {@link ExtensionContext.commandPath}; aliases route as on the command line) as an
@@ -302,8 +300,8 @@ export interface ParsedCommandArgv {
 
 /** The context {@link ExtensionHooks.setup} receives. */
 export interface ExtensionSetupContext<
-	F extends ExtensionFlagsDef = {},
-	Deps extends ContextMap = {},
+	F extends ExtensionFlagsDef = NoKeys,
+	Deps extends ContextMap = NoKeys,
 	MetaKeys extends RootMetaKey = never,
 > extends ExtensionContext<F, Deps, MetaKeys> {
 	/**
@@ -378,8 +376,8 @@ export interface ExtensionHandleOptions {
 
 /** @internal A flag handler as stored on the Extension record. */
 export interface ExtensionHandler<
-	F extends ExtensionFlagsDef = {},
-	Deps extends ContextMap = {},
+	F extends ExtensionFlagsDef = NoKeys,
+	Deps extends ContextMap = NoKeys,
 	MetaKeys extends RootMetaKey = never,
 > {
 	readonly eager: boolean;
@@ -387,8 +385,8 @@ export interface ExtensionHandler<
 }
 
 export interface ExtensionHooks<
-	F extends ExtensionFlagsDef = {},
-	Deps extends ContextMap = {},
+	F extends ExtensionFlagsDef = NoKeys,
+	Deps extends ContextMap = NoKeys,
 	MetaKeys extends RootMetaKey = never,
 > {
 	/**
@@ -470,7 +468,7 @@ export interface ExtensionHooks<
 	readonly onError?:
 		| ((
 				error: CaughtError,
-				ctx: ExtensionContext<{}, Deps, MetaKeys> & {
+				ctx: ExtensionContext<NoKeys, Deps, MetaKeys> & {
 					readonly flags: Readonly<Partial<InferExtensionFlags<F>>>;
 				},
 		  ) => Awaitable<(() => Awaitable<void>) | void>)
@@ -502,17 +500,20 @@ type InferPreSchemaExtensionFlag<F extends ExtensionFlagDef> = F extends {
 					: never
 				: never)
 		| undefined
-	: F extends { required: true } | { default: {} }
-		? // Hooks run before validation enforces `required` and reports invalid values, which
-			// stay unset (not defaulted), so a required or defaulted value may still be absent.
-			// `{}`, not `unknown`: a `default` holding `undefined` is no default.
-			| InferFlags<{ value: F }>["value"]
-			| (F extends { default: {} }
-					? MayHoldInvalidValue<F> extends true
-						? undefined
-						: never
-					: undefined)
-		: InferFlags<{ value: F }>["value"];
+	: // Hooks run before validation enforces `required` and reports invalid values, which
+		// stay unset (not defaulted), so a required or defaulted value may still be absent.
+		true extends HasDefault<F>
+		? InferFlags<{ value: F }>["value"] | (MayHoldInvalidValue<F> extends true ? undefined : never)
+		: F extends { required: true }
+			? InferFlags<{ value: F }>["value"] | undefined
+			: InferFlags<{ value: F }>["value"];
+
+// A `default` that may hold `undefined` or `null` is no default.
+type HasDefault<F> = F extends { default: infer D }
+	? [D] extends [NonNullable<D>]
+		? true
+		: false
+	: false;
 
 /** Value flags can fail coercion; a boolean only through its `env` variable. */
 type MayHoldInvalidValue<F extends ExtensionFlagDef> = F extends { type: "boolean" }
@@ -532,7 +533,7 @@ export type InferExtensionFlags<F extends ExtensionFlagsDef> =
 		? IsUnion<F> extends true
 			? Record<string, ParsedFlagValue>
 			: {
-					-readonly [K in keyof F]: {} extends Pick<F, K>
+					-readonly [K in keyof F]: NoKeys extends Pick<F, K>
 						? ParsedFlagValue
 						: InferExtensionFlag<F[K]>;
 				}
@@ -545,15 +546,15 @@ export type ExtensionSectionContribution = CommandSectionInput & {
 
 // Accumulates in tail position so one Extension can `.add()` 45+ commands without TS2589.
 type CommandDefinitionsDependencies<
-	Commands extends ReadonlyArray<CommandDefinition<any, any, any, any>>,
-	Acc = {},
+	Commands extends ReadonlyArray<AnyCommandDefinition>,
+	Acc = NoKeys,
 > = Commands extends readonly [
-	infer H extends CommandDefinition<any, any, any, any>,
-	...infer T extends ReadonlyArray<CommandDefinition<any, any, any, any>>,
+	infer H extends AnyCommandDefinition,
+	...infer T extends ReadonlyArray<AnyCommandDefinition>,
 ]
 	? // A `never` element (e.g. a `{} as never` cast) would distribute DeclaredDepsOf
 		// to `never` and poison the whole dependency intersection.
-		CommandDefinitionsDependencies<T, Acc & ([H] extends [never] ? {} : DeclaredDepsOf<H>)>
+		CommandDefinitionsDependencies<T, Acc & ([H] extends [never] ? NoKeys : DeclaredDepsOf<H>)>
 	: Commands extends readonly []
 		? Acc
 		: Acc & Record<string, ContextValue>;
@@ -561,7 +562,7 @@ type CommandDefinitionsDependencies<
 type ExtensionDeps<
 	Use extends ReadonlyArray<AnyContextFactory>,
 	Provide extends ReadonlyArray<AnyContextInstance>,
-	Commands extends ReadonlyArray<CommandDefinition<any, any, any, any>>,
+	Commands extends ReadonlyArray<AnyCommandDefinition>,
 > = ContextDemands<Use> & ContextsDependencies<Provide> & CommandDefinitionsDependencies<Commands>;
 
 // Only a definitely empty state takes the first-call fast path; unions retain their uncertainty.
@@ -579,12 +580,10 @@ export interface ExtensionData<
 	Deps extends ContextMap = ContextMap,
 	Provide extends ReadonlyArray<AnyContextInstance> = ReadonlyArray<AnyContextInstance>,
 	FlagDefs extends ExtensionFlagsDef = ExtensionFlagsDef,
-	Commands extends ReadonlyArray<CommandDefinition<any, any, any, any>> = ReadonlyArray<
-		CommandDefinition<any, any, any, any>
-	>,
+	Commands extends ReadonlyArray<AnyCommandDefinition> = ReadonlyArray<AnyCommandDefinition>,
 	out MetaKeys extends RootMetaKey = never,
 	HookDeps extends ContextMap = Deps,
-	HookFlags extends FlagsDef = {},
+	HookFlags extends FlagsDef = NoKeys,
 > {
 	/** @internal Hook demands are distinct from command/provider attachment dependencies. */
 	readonly _hookDeps?: HookDeps;
@@ -597,6 +596,8 @@ export interface ExtensionData<
 	readonly flags: Readonly<Record<string, ExtensionFlagDef>>;
 	/** @internal — phantom carrying the declared flag record for the flags' types */
 	readonly _flagDefs?: FlagDefs;
+	/** @internal — phantom: the root metadata keys its sections, build step, and hooks read */
+	readonly _metaKeys?: MetaKeys;
 	readonly commands: Commands;
 	readonly use: ReadonlyArray<AnyContextFactory>;
 	readonly provide: Provide;
@@ -606,9 +607,9 @@ export interface ExtensionData<
 	readonly build?:
 		| ((ctx: ExtensionBuildContext<MetaKeys>) => Awaitable<BuildArtifacts>)
 		| undefined;
-	readonly hooks: ExtensionHooks<any, Deps, MetaKeys>;
+	readonly hooks: ExtensionHooks<ExtensionFlagsDef, Deps, MetaKeys>;
 	/** Flag handlers keyed by the owned flag they bind to. */
-	readonly handlers: Readonly<Record<string, ExtensionHandler<any, Deps, MetaKeys>>>;
+	readonly handlers: Readonly<Record<string, ExtensionHandler<ExtensionFlagsDef, Deps, MetaKeys>>>;
 	readonly _deps?: Deps;
 }
 
@@ -620,23 +621,43 @@ export interface Extension<
 	Deps extends ContextMap = ContextMap,
 	Provide extends ReadonlyArray<AnyContextInstance> = ReadonlyArray<AnyContextInstance>,
 	FlagDefs extends ExtensionFlagsDef = ExtensionFlagsDef,
-	Commands extends ReadonlyArray<CommandDefinition<any, any, any, any>> = ReadonlyArray<
-		CommandDefinition<any, any, any, any>
-	>,
+	Commands extends ReadonlyArray<AnyCommandDefinition> = ReadonlyArray<AnyCommandDefinition>,
 	out MetaKeys extends RootMetaKey = never,
 	HookDeps extends ContextMap = Deps,
-	HookFlags extends FlagsDef = {},
+	HookFlags extends FlagsDef = NoKeys,
 > extends Defining<
 	ExtensionData<Deps, Provide, FlagDefs, Commands, MetaKeys, HookDeps, HookFlags>
 > {
 	readonly id: string;
 }
 
-/** @internal Broad Extension constraint; contravariance requires the full metadata key set. */
-export type AnyExtension = Extension<any, any, any, any, RootMetaKey>;
+/**
+ * @internal Broad Extension constraint. Not an instantiation of {@link Extension}: its hooks read
+ * `Deps` and its record provides them, so no single `Deps` covers every Extension. It keeps the
+ * root metadata keys, so `AnyExtension<Defined>` admits only Extensions whose sections, build
+ * step, and hooks read keys in `Defined` (through `_metaKeys`, which also holds for generic keys).
+ */
+export interface AnyExtension<MetaKeys extends RootMetaKey = RootMetaKey> extends Defining<
+	AnyExtensionData<MetaKeys>
+> {
+	readonly id: string;
+}
 
-/** @internal Broad Extension factory constraint. */
-export type AnyExtensionFactory = ((...args: Array<any>) => AnyExtension) & { readonly id: string };
+/** What every Extension record holds, without the dependency types its hooks read. */
+interface AnyExtensionData<MetaKeys extends RootMetaKey> {
+	readonly id: string;
+	readonly owns: ReadonlyArray<string>;
+	readonly flags: Readonly<Record<string, ExtensionFlagDef>>;
+	readonly commands: ReadonlyArray<AnyCommandDefinition>;
+	readonly use: ReadonlyArray<AnyContextFactory>;
+	readonly provide: ReadonlyArray<AnyContextInstance>;
+	readonly _metaKeys?: MetaKeys;
+}
+
+/** @internal Broad Extension factory constraint: a required `never` argument admits a factory of any arguments and makes an erased one uncallable. */
+export type AnyExtensionFactory = ((first: never, ...rest: Array<never>) => AnyExtension) & {
+	readonly id: string;
+};
 
 /**
  * What a command's `.use()` accepts: a Context factory, or an Extension or Extension factory,
@@ -649,7 +670,7 @@ type UseSourceDemands<S> = S extends AnyContextFactory
 	: ExtensionProvidesOutput<S extends AnyExtensionFactory ? ReturnType<S> : S>;
 
 // Tail-recursive so one `.use()` takes 46+ sources without TS2589.
-type UseSourcesDemands<Us extends ReadonlyArray<unknown>, Acc = {}> = Us extends readonly [
+type UseSourcesDemands<Us extends ReadonlyArray<unknown>, Acc = NoKeys> = Us extends readonly [
 	infer H,
 	...infer T,
 ]
@@ -669,16 +690,20 @@ export type UsedContexts<Us extends ReadonlyArray<UseSource>> =
 			: Record<string, ContextValue>;
 
 type ExtensionProvidesOutput<E> =
-	DefiningOf<E> extends ExtensionData<any, infer Provide, any, any, RootMetaKey>
+	DefiningOf<E> extends {
+		readonly provide: infer Provide extends ReadonlyArray<AnyContextInstance>;
+	}
 		? ContextsOutput<Provide>
-		: {};
+		: NoKeys;
 type ExtensionsRestProvidesOutput<Es extends ReadonlyArray<AnyExtension>> = Es extends readonly []
-	? {}
-	: DefiningOf<Es[number]> extends ExtensionData<any, infer P, any, any, RootMetaKey>
+	? NoKeys
+	: DefiningOf<Es[number]> extends {
+				readonly provide: infer P extends ReadonlyArray<AnyContextInstance>;
+		  }
 		? P[number] extends never
-			? {}
+			? NoKeys
 			: Record<string, ContextValue>
-		: {};
+		: NoKeys;
 
 // Folds from the last leading Extension onto the rest's output, so the tail-recursive walk keeps
 // last-write-wins nesting while one `.extend()` takes 45+ Extensions without TS2589.
@@ -703,17 +728,17 @@ export type ExtensionsProvidesOutput<Es extends ReadonlyArray<AnyExtension>> =
  * A callable Extension constructor whose identity is also a section consumer.
  * Contribution parameters default to closed sets. Use `ContextMap`,
  * `readonly AnyContextInstance[]`, `ExtensionFlagsDef`, or
- * `readonly CommandDefinition<any, any, any, any>[]` to keep a namespace open.
+ * `readonly AnyCommandDefinition[]` to keep a namespace open.
  */
 export type ExtensionFactory<
 	Args extends ReadonlyArray<unknown> = [],
-	Deps extends ContextMap = {},
+	Deps extends ContextMap = NoKeys,
 	Provide extends ReadonlyArray<AnyContextInstance> = [],
-	Flags extends ExtensionFlagsDef = {},
-	Commands extends ReadonlyArray<CommandDefinition<any, any, any, any>> = [],
+	Flags extends ExtensionFlagsDef = NoKeys,
+	Commands extends ReadonlyArray<AnyCommandDefinition> = [],
 	MetaKeys extends RootMetaKey = never,
 	HookDeps extends ContextMap = Deps,
-	HookFlags extends FlagsDef = {},
+	HookFlags extends FlagsDef = NoKeys,
 	Id extends string = string,
 > = ((...args: Args) => Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags> & {
 	readonly id: Id;
@@ -744,7 +769,8 @@ type ExtensionFactoryOf<Args extends ReadonlyArray<unknown>, E> =
 				HookFlags,
 				E extends { readonly id: infer Id extends string } ? Id : string
 			>
-		: never;
+		: // An erased Extension (an `AnyExtension`) has no record types to carry; the factory returns it as is.
+			((...args: Args) => E) & { readonly id: string };
 
 /** Hooks that run before flag validation, where pulling a Context that owns flags rejects. */
 type PreValidationHook = "setup" | "renderer" | "defaults" | "preRun";
@@ -791,8 +817,8 @@ type ExtensionHook<
 export interface ExtensionBuilder<
 	Use extends ReadonlyArray<AnyContextFactory> = [],
 	Provide extends ReadonlyArray<AnyContextInstance> = [],
-	OF extends ExtensionFlagsDef = {},
-	Commands extends ReadonlyArray<CommandDefinition<any, any, any, any>> = [],
+	OF extends ExtensionFlagsDef = NoKeys,
+	Commands extends ReadonlyArray<AnyCommandDefinition> = [],
 	MetaKeys extends RootMetaKey = never,
 	Id extends string = string,
 > extends Extension<
@@ -848,7 +874,7 @@ export interface ExtensionBuilder<
 		...keys: ReadonlyArray<Extract<keyof (ArgExtras & FlagExtras & CommandExtras), string>>
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
 	/** Contribute root commands; names and aliases must not collide with any other root command. */
-	add<const Ds extends ReadonlyArray<CommandDefinition<any, any, any, any>>>(
+	add<const Ds extends ReadonlyArray<AnyCommandDefinition>>(
 		...definitions: Ds
 	): ExtensionBuilder<Use, Provide, OF, readonly [...Commands, ...Ds], MetaKeys, Id>;
 	/** See {@link ExtensionHooks.setup}. */
@@ -918,7 +944,32 @@ interface ExtensionState extends Omit<ExtensionData, "flags"> {
 	readonly flags: ReadonlyArray<readonly [name: string, def: ExtensionFlagDef]>;
 }
 
-type ErasedExtensionBuilder = ExtensionBuilder<any, any, any, any, any>;
+/** The runtime handle behind every {@link ExtensionBuilder}; its public signatures add the types. */
+interface ErasedExtensionBuilder {
+	readonly id: string;
+	use(...factories: ReadonlyArray<AnyContextFactory>): ErasedExtensionBuilder;
+	provide(...instances: ReadonlyArray<AnyContextInstance>): ErasedExtensionBuilder;
+	flags(record: FlagsInput): ErasedExtensionBuilder;
+	owns(...keys: ReadonlyArray<string>): ErasedExtensionBuilder;
+	add(...definitions: ReadonlyArray<AnyCommandDefinition>): ErasedExtensionBuilder;
+	setup(setup: ExtensionHooks["setup"]): ErasedExtensionBuilder;
+	renderer(renderer: ExtensionHooks["renderer"]): ErasedExtensionBuilder;
+	defaults(defaults: ExtensionHooks["defaults"]): ErasedExtensionBuilder;
+	preRun(preRun: ExtensionHooks["preRun"]): ErasedExtensionBuilder;
+	handle(
+		flag: string,
+		run: ExtensionHandler["run"],
+		options?: ExtensionHandleOptions,
+	): ErasedExtensionBuilder;
+	noAction(noAction: ExtensionHooks["noAction"]): ErasedExtensionBuilder;
+	postRun(postRun: ExtensionHooks["postRun"]): ErasedExtensionBuilder;
+	onError(onError: ExtensionHooks["onError"]): ErasedExtensionBuilder;
+	sections(sections: ExtensionData["sections"]): ErasedExtensionBuilder;
+	build(build: ExtensionData["build"]): ErasedExtensionBuilder;
+	factory(
+		define: (extension: ErasedExtensionBuilder, ...args: Array<unknown>) => AnyExtension,
+	): AnyExtensionFactory;
+}
 
 // Fields a snapshot sets itself, which would replace an owned key of that name, and `toJSON`,
 // which JSON.stringify would call in place of writing the definition.
@@ -933,7 +984,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 			flags,
 		);
 	}
-	const data: ExtensionData = Object.freeze({
+	const fields: Writable<ExtensionData> = {
 		id: state.id,
 		owns: Object.freeze([...state.owns]),
 		flags,
@@ -942,9 +993,14 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 		provide: Object.freeze([...state.provide]),
 		hooks: Object.freeze({ ...state.hooks }),
 		handlers: Object.freeze({ ...state.handlers }),
-		...(state.sections ? { sections: state.sections } : {}),
-		...(state.build ? { build: state.build } : {}),
-	});
+	};
+	if (state.sections) {
+		fields.sections = state.sections;
+	}
+	if (state.build) {
+		fields.build = state.build;
+	}
+	const data: ExtensionData = Object.freeze(fields);
 	const next = (change: Partial<ExtensionState>) => createExtension({ ...state, ...change });
 	const handle = {
 		id: state.id,
@@ -952,7 +1008,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 			next({ use: [...state.use, ...factories.map(definingOf)] }),
 		provide: (...instances: ReadonlyArray<AnyContextInstance>) =>
 			next({ provide: [...state.provide, ...instances.map(definingOf)] }),
-		flags: (record: object) =>
+		flags: (record: FlagsInput) =>
 			next({
 				flags: [
 					...state.flags,
@@ -970,7 +1026,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 			}
 			return next({ owns: [...state.owns, ...keys] });
 		},
-		add: (...definitions: ReadonlyArray<CommandDefinition<any, any, any, any>>) =>
+		add: (...definitions: ReadonlyArray<AnyCommandDefinition>) =>
 			next({ commands: [...state.commands, ...definitions] }),
 		setup: (setup: ExtensionHooks["setup"]) => next({ hooks: { ...state.hooks, setup } }),
 		renderer: (renderer: ExtensionHooks["renderer"]) =>
@@ -1016,8 +1072,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 				{ id: state.id },
 			),
 	};
-	// SAFETY: the public builder signatures checked every input; the runtime record erases their phantoms.
-	const sealed = sealHandle(handle, data) as ErasedExtensionBuilder;
+	const sealed: ErasedExtensionBuilder = sealHandle(handle, data);
 	return sealed;
 }
 
@@ -1034,7 +1089,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 export function defineExtension<
 	MetaKeys extends RootMetaKey = never,
 	const Id extends string = string,
->(id: Id): ExtensionBuilder<[], [], {}, [], MetaKeys, Id> {
+>(id: Id): ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id> {
 	// Untrimmed ids like " x " would be distinct from "x" yet render identically
 	// in error messages and audience mismatches, so reject them at the boundary.
 	if (process.env.CRUST_INTERNAL_BUILD !== "1" && (!id || id !== id.trim())) {
@@ -1053,5 +1108,5 @@ export function defineExtension<
 		commands: [],
 		hooks: {},
 		handlers: {},
-	}) as ExtensionBuilder<[], [], {}, [], MetaKeys, Id>;
+	}) as ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id>;
 }

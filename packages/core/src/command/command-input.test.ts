@@ -614,3 +614,63 @@ describe("parseCommandInput", () => {
 		}
 	});
 });
+
+describe("snapshot reads", () => {
+	const snapshot = (fields: object): never =>
+		({
+			meta: { name: "cli" },
+			hasAction: true,
+			args: [],
+			flags: {},
+			subCommands: {},
+			...fields,
+		}) as never;
+
+	// The bound published is the one checked for finiteness: each is read once.
+	it("reads each numeric bound once", () => {
+		let reads = 0;
+		const arg = {
+			name: "count",
+			type: "number",
+			get min() {
+				reads += 1;
+				return reads;
+			},
+		};
+		const { properties } = commandInputSchema(snapshot({ args: [arg] }), []);
+		expect(properties["count"]).toMatchObject({ minimum: 1 });
+		expect(reads).toBe(1);
+	});
+
+	// The published type is read before the bounds, as the branch that entered it was.
+	it("reads the published type before the bounds", () => {
+		let boundsRead = false;
+		const arg = {
+			name: "count",
+			get type() {
+				return boundsRead ? "integer" : "number";
+			},
+			get min() {
+				boundsRead = true;
+				return 0;
+			},
+		};
+		const { properties } = commandInputSchema(snapshot({ args: [arg] }), []);
+		expect(properties["count"]).toMatchObject({ type: "number", minimum: 0 });
+	});
+
+	// A positional input never looks up the same-named flag.
+	it("does not read a same-named flag for an argument's input", () => {
+		let reads = 0;
+		const flags = {
+			get target() {
+				reads += 1;
+				return { type: "string" };
+			},
+		};
+		parseCommandInput(snapshot({ args: [{ name: "target", type: "string" }], flags }), {
+			target: "x",
+		});
+		expect(reads).toBe(1);
+	});
+});

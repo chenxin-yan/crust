@@ -1,7 +1,7 @@
 import type { JsonValue } from "@crustjs/utils/json";
 import type { InferInput, StandardSchema } from "@crustjs/utils/schema";
 
-import type { VariadicMode } from "../types.ts";
+import type { NoKeys, VariadicMode } from "../types.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Shared type helpers
@@ -17,6 +17,9 @@ export type DefName<T> = T extends { name: infer N extends string }
 		? N
 		: never
 	: never;
+
+/** `T` with its `readonly` modifiers removed, for an object built key by key before it is frozen. */
+export type Writable<T> = { -readonly [K in keyof T]: T[K] };
 
 export type UnionToIntersection<U> = (U extends unknown ? (x: U) => void : never) extends (
 	x: infer I,
@@ -75,9 +78,9 @@ export type CollisionBrand<
 	Before extends string,
 	After extends string,
 > = string extends S | Existing
-	? {}
+	? unknown
 	: [S & Existing] extends [never]
-		? {}
+		? unknown
 		: { readonly [K in Key]: `${Before}"${S & Existing}"${After}` };
 
 /**
@@ -95,12 +98,12 @@ export type KnownSpellings<S extends string> = string extends S ? never : S;
  * that may be unset is still checked.
  */
 type AsyncParseBrand<T> = T extends { parse?: ((...args: Array<never>) => infer R) | undefined }
-	? Extract<R, Promise<unknown>> extends never
-		? {}
+	? [Extract<R, Promise<unknown>>] extends [never]
+		? unknown
 		: {
 				readonly FIX_ASYNC_PARSE: "parse must be synchronous; do async work in run()";
 			}
-	: {};
+	: unknown;
 
 /** Brand literal defaults that fall outside a literal `choices` tuple. */
 type DefaultWithinChoicesBrand<T> = T extends {
@@ -108,21 +111,28 @@ type DefaultWithinChoicesBrand<T> = T extends {
 	default: infer Default;
 }
 	? string extends Choice
-		? {}
-		: Default extends ReadonlyArray<string>
-			? string extends Default[number]
-				? {}
-				: Exclude<Default[number], Choice> extends never
-					? {}
+		? unknown
+		: [DefaultOutsideChoices<Default, Choice>] extends [never]
+			? unknown
+			: DefaultOutsideChoices<Default, Choice>
+	: unknown;
+
+// Per member of a union default: a member within choices is `never`, not `unknown`, so it
+// cannot absorb a failing member (`default: "ok" | "bad"` with `choices: ["ok"]`).
+type DefaultOutsideChoices<Default, Choice extends string> =
+	Default extends ReadonlyArray<string>
+		? string extends Default[number]
+			? never
+			: Exclude<Default[number], Choice> extends never
+				? never
+				: { readonly FIX_DEFAULT_CHOICE: "default must be one of choices" }
+		: Default extends string
+			? string extends Default
+				? never
+				: Exclude<Default, Choice> extends never
+					? never
 					: { readonly FIX_DEFAULT_CHOICE: "default must be one of choices" }
-			: Default extends string
-				? string extends Default
-					? {}
-					: Exclude<Default, Choice> extends never
-						? {}
-						: { readonly FIX_DEFAULT_CHOICE: "default must be one of choices" }
-				: {}
-	: {};
+			: never;
 
 /** `true` only for `any`, which brands treat as widened input they leave unchecked. */
 export type IsAny<T> = 0 extends 1 & T ? true : false;
@@ -131,7 +141,7 @@ export type IsAny<T> = 0 extends 1 & T ? true : false;
  * Distribute first so a finite union member cannot hide an open member's index signature.
  */
 export type IsClosedName<N extends string> = false extends (
-	N extends unknown ? ({} extends Record<N, true> ? false : true) : never
+	N extends unknown ? (NoKeys extends Record<N, true> ? false : true) : never
 )
 	? false
 	: true;
@@ -204,7 +214,7 @@ type AcceptsJsonMember<M, Seen extends ReadonlyArray<unknown>> = M extends
 					? AcceptsJsonElements<M, [...Seen, M]>
 					: M extends object
 						? false extends {
-								[K in keyof M]-?: {} extends Pick<M, K>
+								[K in keyof M]-?: NoKeys extends Pick<M, K>
 									? true
 									: K extends symbol
 										? false
@@ -244,9 +254,9 @@ type SchemaInputBrand<T> = T extends { schema: infer S extends StandardSchema }
 				? AcceptsJson<InferInput<S>>
 				: AcceptsTokens<SchemaTokens<T>, InferInput<S>>
 		) extends true
-		? {}
+		? unknown
 		: { readonly FIX_SCHEMA_INPUT: SchemaInputMessage<T> }
-	: {};
+	: unknown;
 
 // `keyof` a union lists only shared keys, so a key in one branch alone would escape its checks.
 export type KeysOfAnyBranch<D> = D extends unknown ? keyof D : never;
@@ -266,8 +276,12 @@ export type UnknownKeysBrand<T, Def> =
 			: { readonly FIX_UNKNOWN_PROPERTY: `Unknown property "${UnknownKeys<T, Def> & string}"` };
 
 /** Reject independently provable invalid local values, including members of uncertain definitions. */
-export type LocalValueBrand<T> = UnionToIntersection<
+// Each branch's brand is a parameter, so inference intersects them: in a plain union, a valid
+// branch's `unknown` would absorb an invalid sibling's errors.
+export type LocalValueBrand<T> = (
 	T extends unknown
-		? AsyncParseBrand<T> & DefaultWithinChoicesBrand<T> & SchemaInputBrand<T>
+		? (brand: AsyncParseBrand<T> & DefaultWithinChoicesBrand<T> & SchemaInputBrand<T>) => void
 		: never
->;
+) extends (brand: infer B) => void
+	? B
+	: never;

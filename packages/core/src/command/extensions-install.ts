@@ -3,13 +3,13 @@ import type { ExtensionData } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import { normalizeSection } from "../sections.ts";
 import type { SectionOwner } from "../sections.ts";
-import type { CommandDefinition } from "./crust.ts";
+import type { AnyCommandDefinition } from "./crust.ts";
 import { registerFlag } from "./node.ts";
 import type { CommandContext, CommandNode } from "./node.ts";
 import { contributeSection, createSnapshotProjector } from "./snapshot.ts";
 
 export type MaterializeCommandDefinition = (
-	definition: CommandDefinition,
+	definition: AnyCommandDefinition,
 	parent: CommandNode,
 	extensionId?: string,
 ) => CommandNode;
@@ -147,9 +147,10 @@ export function installExtensionProviders(
 	const contexts: Array<CommandContext> = [];
 	let next = 0;
 	for (const { instance, position, extension } of providers) {
-		while (next < position && next < parent.contexts.length) {
-			contexts.push({ ...parent.contexts[next++]! });
+		for (const context of parent.contexts.slice(next, position)) {
+			contexts.push({ ...context });
 		}
+		next = Math.max(next, Math.min(position, parent.contexts.length));
 		contexts.push({ instance, extension });
 	}
 	for (const context of parent.contexts.slice(next)) {

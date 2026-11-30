@@ -23,6 +23,8 @@ export interface CommandRoute {
 	argv: Array<string>;
 	/** The command path for help text (e.g. ["crust", "generate", "command"]) */
 	commandPath: Array<string>;
+	/** The command each `commandPath` entry names, from the root to {@link CommandRoute.command}. */
+	commands: Array<CommandNode>;
 }
 
 /** Build the COMMAND_NOT_FOUND error for an unknown child of `parent`. */
@@ -105,10 +107,9 @@ function findAliasMatch(
 	candidate: string,
 ): { canonicalName: string; node: CommandNode } | null {
 	// Metadata only: building every child to read its aliases would defeat lazy preparation.
-	for (const [name, meta] of childMetaOf(subCommands)) {
+	for (const [name, meta, resolve] of childMetaOf(subCommands)) {
 		if (meta.aliases?.includes(candidate)) {
-			// SAFETY: childMetaOf yields only names present in the record.
-			return { canonicalName: name, node: subCommands[name]! };
+			return { canonicalName: name, node: resolve() };
 		}
 	}
 	return null;
@@ -224,6 +225,7 @@ export function resolveCommand(
 	hint = false,
 ): CommandRoute {
 	const path = [command.meta.name];
+	const commands = [command];
 
 	let current: CommandNode = command;
 	let routedArgv: ReadonlyArray<string> = argv;
@@ -279,6 +281,7 @@ export function resolveCommand(
 		if (child) {
 			current = child.node;
 			path.push(child.canonicalName);
+			commands.push(child.node);
 			routedArgv = routedArgv.slice(1);
 			continue;
 		}
@@ -295,5 +298,6 @@ export function resolveCommand(
 		command: current,
 		argv: [...skippedFlagTokens, ...routedArgv],
 		commandPath: path,
+		commands,
 	};
 }

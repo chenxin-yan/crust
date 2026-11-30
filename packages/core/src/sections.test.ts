@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { definingOf } from "./api/context.ts";
 import { defineExtension } from "./api/extension.ts";
 import { defineCommand, Crust } from "./command/crust.ts";
-import { sectionsFor, visibleSectionsFor } from "./sections.ts";
+import { normalizeSection, sectionsFor, visibleSectionsFor } from "./sections.ts";
 
 const agentDocs = "agent-docs";
 const terminal = "terminal";
@@ -117,5 +117,20 @@ describe("visibleSectionsFor", () => {
 		expect(await definingOf(webDocs).build?.({ snapshot })).toEqual([
 			{ path: "deploy/docs.md", content: "Safety\nScreenshots" },
 		]);
+	});
+});
+
+describe("normalizeSection", () => {
+	// Untyped input can pass an empty or sparse audience; it is kept, not dereferenced.
+	it("keeps an empty or sparse audience from untyped input", () => {
+		const owner = { subject: "command", name: "cli" } as const;
+		const empty: never = [] as never;
+		expect(normalizeSection({ title: "T", body: "B", only: empty }, owner).only).toEqual([]);
+		const holey: Array<string> = [];
+		holey[1] = "acme:docs";
+		const sparse: never = holey as never;
+		const except = normalizeSection({ title: "T", body: "B", except: sparse }, owner).except;
+		expect(except).toHaveLength(2);
+		expect(except?.[1]).toBe("acme:docs");
 	});
 });

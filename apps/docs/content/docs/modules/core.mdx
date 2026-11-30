@@ -156,6 +156,6 @@ Defaults are advertised as `JSON.stringify` copies: `URL`s become strings, and n
 `standardJsonSchema(schema, "input" | "output")` returns the draft 2020-12 JSON Schema of a Standard Schema's input or output type, through its [Standard JSON Schema](https://standardschema.dev/json-schema) converter (`~standard.jsonSchema`).
 
 - Zod 4.2+ and ArkType 2.1.28+ provide a converter. Wrap a Valibot schema with `toStandardJsonSchema()` from `@valibot/to-json-schema`.
-- It returns `undefined` when the schema has no converter or the converter throws, as Zod does for a transform's output.
+- It returns `undefined` when the schema has no converter, the converter throws, as Zod does for a transform's output, or its JSON Schema is not an object (a boolean schema such as `true`).
 
 Snapshots use it: a command's [`.output()`](/docs/api/crust#outputschema) schema appears as `outputSchema`, and an arg or flag schema's input as `inputSchema`.

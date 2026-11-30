@@ -197,7 +197,7 @@ function _outputChecksTheGeneratorReturn() {
 
 function _alwaysThrowingGeneratorSubcommands() {
 	// A generator that only throws returns `never`, which TypeScript matches against
-	// `AnyCommandDefinitionBuilder` structurally.
+	// `CommandRecipeResult` structurally.
 	new Crust("cli").command("fail", (cmd) =>
 		// oxlint-disable-next-line require-yield -- it throws before yielding on purpose.
 		cmd.action(async function* () {
