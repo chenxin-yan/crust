@@ -1,7 +1,6 @@
-import type { CommandExtras, ContextBag, ContextMap } from "@crustjs/core";
+import type { CommandExtras, ContextBag, ContextMap, NoKeys } from "@crustjs/core";
 
-import type { ApiRequest } from "./api-command.ts";
-import type { JsonSchema } from "./schema.ts";
+import type { ApiRequest, GivenJson } from "./api-command.ts";
 import type { BodyNamesOf, ParamNamesOf } from "./typed-client.ts";
 
 /**
@@ -12,7 +11,7 @@ import type { BodyNamesOf, ParamNamesOf } from "./typed-client.ts";
  * copied onto the command as given.
  */
 export interface OperationOverride<
-	Deps extends ContextMap = {},
+	Deps extends ContextMap = NoKeys,
 	Op = unknown,
 > extends CommandExtras {
 	/** Leaves the operation out. Default: the operation's `deprecated`. */
@@ -44,12 +43,12 @@ export interface OperationOverride<
 		| undefined;
 	/** The command's result from the response body, such as `(body) => (body as { result: unknown }).result`. */
 	readonly unwrap?: ((body: unknown, response: Response) => unknown) | undefined;
-	/** The JSON Schema of the result after `unwrap`; without it, an `unwrap`ped command advertises no output schema. */
-	readonly outputSchema?: JsonSchema | undefined;
+	/** The JSON Schema of the result after `unwrap`, as JSON data; without it, an `unwrap`ped command advertises no output schema. */
+	readonly outputSchema?: GivenJson | boolean | undefined;
 }
 
 /** An `.override()` entry: an {@link OperationOverride} and the method and path it was written for. */
-export type OverrideEntry<Deps extends ContextMap = {}, Op = unknown> = OperationOverride<
+export type OverrideEntry<Deps extends ContextMap = NoKeys, Op = unknown> = OperationOverride<
 	Deps,
 	Op
 > & {

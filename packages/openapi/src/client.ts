@@ -1,5 +1,11 @@
 import { defineContext } from "@crustjs/core";
-import type { AnyContextFactory, ContextFactory, ContextMap, ContextSetup } from "@crustjs/core";
+import type {
+	AnyContextFactory,
+	ContextFactory,
+	ContextMap,
+	ContextSetup,
+	NoKeys,
+} from "@crustjs/core";
 
 import type { DefineApiOptions } from "./define-api.ts";
 import type { Operation } from "./operations.ts";
@@ -35,8 +41,8 @@ export interface AuthAttempt {
  * Contexts `Ctx` of the Context factories `.use()`d before `.auth()`; the second argument holds
  * the `baseUrl` as configured.
  */
-export type ApiAuth<Ctx extends ContextMap = {}> = (
-	input: ContextSetup<{}, Ctx>,
+export type ApiAuth<Ctx extends ContextMap = NoKeys> = (
+	input: ContextSetup<NoKeys, Ctx>,
 	client: { readonly baseUrl: string },
 ) =>
 	| Readonly<Record<string, string>>
@@ -51,7 +57,7 @@ declare const authContexts: unique symbol;
  * operation of the spec, typed by `Operations` when a spec is registered in `Specs`. `AuthDeps` are
  * the Contexts its `.auth()` reads.
  */
-export interface ApiClient<Operations = unknown, AuthDeps extends ContextMap = {}> {
+export interface ApiClient<Operations = unknown, AuthDeps extends ContextMap = NoKeys> {
 	// Type only, and invariant: a command whose client's `auth` reads other Contexts than the app's client's fails to compile.
 	readonly [authContexts]?: (deps: AuthDeps) => AuthDeps;
 	readonly baseUrl: string;
@@ -122,13 +128,20 @@ interface AuthState {
 	readonly retry: AuthAttempt["retry"];
 }
 
+/** A header value is a string, so an object `headers` marks an AuthAttempt. */
+function isAuthAttempt(
+	result: Readonly<Record<string, string>> | AuthAttempt | undefined,
+): result is AuthAttempt {
+	return typeof result?.headers === "object" && result.headers !== null;
+}
+
 /** A body `fetch()` can send again: never a stream, which the first request consumed. */
 const isReplayable = (body: RequestInit["body"]): boolean =>
 	body === null ||
 	body === undefined ||
 	typeof body === "string" ||
 	body instanceof URLSearchParams ||
-	body instanceof ArrayBuffer ||
+	process.getBuiltinModule("node:util").types.isArrayBuffer(body) ||
 	ArrayBuffer.isView(body) ||
 	body instanceof Blob ||
 	body instanceof FormData;
@@ -141,7 +154,7 @@ function snapshot(body: RequestInit["body"]): RequestInit["body"] {
 	if (body instanceof URLSearchParams) {
 		return new URLSearchParams(body);
 	}
-	if (body instanceof ArrayBuffer) {
+	if (process.getBuiltinModule("node:util").types.isArrayBuffer(body)) {
 		return body.slice(0);
 	}
 	if (ArrayBuffer.isView(body)) {
@@ -164,13 +177,16 @@ const MAX_REDIRECTS = 20;
 // Request-body headers the Fetch standard drops when a redirect turns the request into a GET.
 const BODY_HEADERS = ["content-encoding", "content-language", "content-location", "content-type"];
 
-/** `response` reporting `redirected`, as `fetch()` does after following a redirect, on its clones too. */
-function markRedirected(response: Response): Response {
+/**
+ * `response` reporting `redirected`, as `fetch()` does after following a redirect, on its clones
+ * too. Generic over the response type: Bun types `clone()` as undici's Response, which lacks Bun's
+ * Headers extras.
+ */
+function markRedirected<R extends ReturnType<Response["clone"]>>(response: R): R {
 	const clone = response.clone.bind(response);
 	return Object.defineProperties(response, {
 		redirected: { value: true },
-		// Bun types `clone()` as undici's Response, which lacks Bun's Headers extras.
-		clone: { value: () => markRedirected(clone() as Response) },
+		clone: { value: () => markRedirected(clone()) },
 	});
 }
 
@@ -209,14 +225,14 @@ export function apiClientContext(
 		const credentialHeaders = ["authorization", "cookie", "proxy-authorization"];
 		let authState: Promise<AuthState> | undefined;
 		function toAuthState(result: Awaited<ReturnType<ApiAuth>>) {
-			// A header value is a string, so an object `headers` marks an AuthAttempt.
-			const attempt =
-				typeof result?.headers === "object" && result.headers !== null
-					? (result as AuthAttempt)
-					: undefined;
+			const attempt: AuthAttempt | undefined = isAuthAttempt(result)
+				? result
+				: result === undefined
+					? undefined
+					: { headers: result };
 			let headers: Headers;
 			try {
-				headers = new Headers(attempt ? attempt.headers : (result as Record<string, string>));
+				headers = new Headers(attempt?.headers);
 			} catch {
 				// Node's error quotes the value, which is a credential.
 				throw new TypeError("The auth header value is not valid");

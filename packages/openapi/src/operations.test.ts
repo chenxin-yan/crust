@@ -1,6 +1,7 @@
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { OpenApiSpec } from "./api-command.ts";
+import type { SpecDocument } from "./api-command.ts";
 import { operations } from "./operations.ts";
 import type { Operation } from "./operations.ts";
 
@@ -203,9 +204,9 @@ function deepFreeze<T>(value: T): T {
  * root `openapi` and `security`.
  */
 function slice(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	picks: ReadonlyArray<{ method: string; path: string }>,
-): OpenApiSpec {
+): SpecDocument {
 	const out: Record<string, unknown> = {
 		openapi: spec.openapi,
 		security: spec.security,
@@ -239,7 +240,7 @@ function slice(
 	};
 	const paths = out.paths as Record<string, Record<string, unknown>>;
 	for (const { method, path } of picks) {
-		const item = spec.paths![path] as Record<string, unknown>;
+		const item = (spec.paths as JsonObject)[path] as Record<string, unknown>;
 		const copy = (paths[path] ??= {});
 		for (const key of ["$ref", "parameters", method]) {
 			if (key in item) {
@@ -248,7 +249,7 @@ function slice(
 		}
 		visit(copy);
 	}
-	return out;
+	return out as SpecDocument;
 }
 
 describe("operations", () => {
@@ -399,7 +400,7 @@ describe("operations", () => {
 	});
 
 	it("keeps a 3.1 sibling allOf beside a $ref, whatever the target", () => {
-		const body = (base: unknown) => ({
+		const body = (base: JsonValue) => ({
 			openapi: "3.1.0",
 			paths: {
 				"/t": {
@@ -609,7 +610,14 @@ describe("operations", () => {
 		]);
 	});
 
-	it.each<[string, Record<string, unknown>]>([
+	it("reads no operation from a method that holds an array, and reports none missing an operationId", () => {
+		expect(operations({ openapi: "3.1.0", paths: { "/a": { get: [] } } })).toEqual({
+			operations: [],
+			diagnostics: [],
+		});
+	});
+
+	it.each<[string, JsonObject]>([
 		["a Swagger 2.0 document", { swagger: "2.0", paths: { "/a": { get: { operationId: "a" } } } }],
 		["a document without a version", { paths: {} }],
 		["OpenAPI 3.2", { openapi: "3.2.0", paths: {} }],

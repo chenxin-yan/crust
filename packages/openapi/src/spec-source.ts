@@ -1,6 +1,8 @@
 import { artifactPath, isSourceRun } from "@crustjs/utils/artifacts";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
-import type { OpenApiSpec } from "./api-command.ts";
+import type { SpecDocument } from "./api-command.ts";
 
 /** The file `crust build` writes the spec of a URL `spec` to, below the artifact directory `id`. */
 export const BUILT_SPEC_FILE = "spec.json";
@@ -9,7 +11,7 @@ export const BUILT_SPEC_FILE = "spec.json";
  * JSONC text (JSON with comments and trailing commas) parsed as JSON, read as inspex reads it: a
  * leading byte order mark is skipped, and a line comment ends at CR or LF.
  */
-function parseJsonc(text: string): unknown {
+function parseJsonc(text: string): JsonValue {
 	const strings = /"(?:[^"\\]|\\.)*"/.source;
 	const withoutComments = text
 		.replace(/^\uFEFF/, "")
@@ -17,7 +19,7 @@ function parseJsonc(text: string): unknown {
 			new RegExp(`(${strings})|//[^\\r\\n]*|/\\*[\\s\\S]*?\\*/`, "g"),
 			(match, string?: string) => string ?? " ",
 		);
-	return JSON.parse(
+	return parseJsonText(
 		withoutComments.replaceAll(
 			new RegExp(`(${strings})|,(?=\\s*[}\\]])`, "g"),
 			(match, string?: string) => string ?? "",
@@ -29,19 +31,18 @@ function parseJsonc(text: string): unknown {
  * Reads the spec at `url`: the pinned file itself when running from source, else the plain JSON
  * copy `crust build` wrote to the artifact directory `id`.
  */
-export function readSpec(url: URL, id: string): OpenApiSpec {
-	const spec = isSourceRun()
+export function readSpec(url: URL, id: string): SpecDocument {
+	return isSourceRun()
 		? readObject(process.getBuiltinModule("node:url").fileURLToPath(url), parseJsonc)
 		: readBuiltFile(id, BUILT_SPEC_FILE);
-	return spec as OpenApiSpec;
 }
 
 /**
  * Reads the JSON object `crust build` wrote to `file` (such as `"index.json"`) below the artifact
  * directory `id`, in a built CLI.
  */
-export function readBuiltFile(id: string, file: string): object {
-	return readObject(builtFilePath(id, file), JSON.parse, id);
+export function readBuiltFile(id: string, file: string): JsonObject {
+	return readObject(builtFilePath(id, file), parseJsonText, id);
 }
 
 /** Where a built CLI finds `file` below the artifact directory `id`. */
@@ -50,8 +51,12 @@ export function builtFilePath(id: string, file: string): string {
 }
 
 /** The JSON object in `file`, read with `parse`; `artifact` names the directory a built file comes from. */
-function readObject(file: string, parse: (text: string) => unknown, artifact?: string): object {
-	let spec: unknown;
+function readObject(
+	file: string,
+	parse: (text: string) => JsonValue,
+	artifact?: string,
+): JsonObject {
+	let spec: JsonValue;
 	try {
 		spec = parse(process.getBuiltinModule("node:fs").readFileSync(file, "utf8"));
 	} catch (error) {
@@ -73,7 +78,7 @@ function readObject(file: string, parse: (text: string) => unknown, artifact?: s
 			cause: error,
 		});
 	}
-	if (typeof spec !== "object" || spec === null || Array.isArray(spec)) {
+	if (!isJsonObject(spec)) {
 		throw new Error(`api: the OpenAPI document "${file}" is not a JSON object`);
 	}
 	return spec;

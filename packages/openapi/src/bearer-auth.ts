@@ -1,4 +1,4 @@
-import type { ContextBag, ContextMap } from "@crustjs/core";
+import type { ContextBag, ContextMap, NoKeys } from "@crustjs/core";
 
 import type { ApiAuth, AuthAttempt } from "./client.ts";
 
@@ -10,7 +10,7 @@ export interface BearerCredential {
 }
 
 /** What {@link bearerAuth} passes to its resolver. */
-export interface BearerResolveOptions<Ctx extends ContextMap = {}> {
+export interface BearerResolveOptions<Ctx extends ContextMap = NoKeys> {
 	/** The invocation's cancellation signal. */
 	readonly signal: AbortSignal;
 	/** The client's `baseUrl` as configured, so a stored login can check it may go there. */
@@ -23,7 +23,7 @@ export interface BearerResolveOptions<Ctx extends ContextMap = {}> {
  * What `.auth()` takes for a bearer token: `Authorization: Bearer <value>` from `resolve`, called
  * on the first request that sends credentials. A 401 is retried once with `refresh()`.
  */
-export function bearerAuth<Ctx extends ContextMap = {}>(
+export function bearerAuth<Ctx extends ContextMap = NoKeys>(
 	resolve: (options: BearerResolveOptions<Ctx>) => BearerCredential | Promise<BearerCredential>,
 ): ApiAuth<Ctx> {
 	const attempt = ({ value, refresh }: BearerCredential): AuthAttempt => ({

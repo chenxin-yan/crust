@@ -12,6 +12,7 @@ import { Crust, CrustError, defineCommand } from "@crustjs/core";
 import { json } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
 import { artifactPath } from "@crustjs/utils/artifacts";
+import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
@@ -192,7 +193,7 @@ describe("api --list and --spec", () => {
 
 	it("writes each shared $ref target once, so a deep diamond-shaped schema graph stays small", async () => {
 		const depth = 40;
-		const schemas: Record<string, unknown> = { S0: { type: "string" } };
+		const schemas: JsonObject = { S0: { type: "string" } };
 		for (let i = 1; i <= depth; i++) {
 			const previous = { $ref: `#/components/schemas/S${i - 1}` };
 			schemas[`S${i}`] = {
@@ -308,6 +309,72 @@ describe("api --list and --spec", () => {
 				exitCode: 1,
 			});
 		}
+	});
+
+	it("reads only the own paths of an in-memory spec, not inherited ones", async () => {
+		const app = buildApp({
+			spec: { paths: { __proto__: { "/ghost": { get: { operationId: "ghost" } } } } },
+		});
+
+		expect((await captureExecute(app, ["api", "--list"])).stdout).toBe("");
+		for (const target of ["/ghost", "ghost"]) {
+			expect(await captureExecute(app, ["api", "--spec", target])).toMatchObject({
+				stderr: `Error: No operation or path "${target}" in the OpenAPI spec\n`,
+				exitCode: 1,
+			});
+		}
+	});
+});
+
+describe("api --list and --spec on malformed documents", () => {
+	it("resolves no JSON Pointer to an array's length", async () => {
+		const app = buildApp({
+			spec: {
+				paths: { "/a": { get: { operationId: "a", schema: { $ref: "#/x-list/length" } } } },
+				"x-list": [1, 2],
+			},
+		});
+
+		expect((await captureExecute(app, ["api", "--spec", "a"])).stdout).toBe(
+			'{"method":"GET","path":"/a","operationId":"a","schema":{"$ref":"#/x-list/length"}}\n',
+		);
+	});
+
+	it("lists no operation that is an array", async () => {
+		const app = buildApp({
+			spec: { paths: { "/a": { get: [], post: { operationId: "make" } } } },
+		});
+
+		expect((await captureExecute(app, ["api", "--list"])).stdout).toBe("POST /a make\n");
+	});
+
+	it("reads paths that are not an object as none", async () => {
+		for (const paths of [["/a"], "/a", 1, null]) {
+			// As any object: a spec's own type says `paths` is an object.
+			const spec: Record<string, unknown> = { paths };
+			const app = buildApp({ spec });
+
+			expect((await captureExecute(app, ["api", "--list"])).stdout).toBe("");
+			expect(await captureExecute(app, ["api", "--spec", "/a"])).toMatchObject({
+				stderr: 'Error: No operation or path "/a" in the OpenAPI spec\n',
+				exitCode: 1,
+			});
+		}
+	});
+
+	it("writes a path item that is an array with its items as index keys beside $refs", async () => {
+		const app = buildApp({
+			spec: {
+				paths: { "/a": [{ $ref: "#/components/schemas/S" }, { $ref: "#/components/schemas/S" }] },
+				components: { schemas: { S: { type: "string" } } },
+			},
+		});
+
+		expect(JSON.parse((await captureExecute(app, ["api", "--spec", "/a"])).stdout)).toEqual({
+			0: { $ref: "#/components/schemas/S" },
+			1: { $ref: "#/components/schemas/S" },
+			$refs: { "#/components/schemas/S": { type: "string" } },
+		});
 	});
 });
 

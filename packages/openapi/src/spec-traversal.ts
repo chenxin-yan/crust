@@ -1,6 +1,19 @@
 // Read-only traversal and local `$ref` resolution shared by `api --list` / `--spec` and the
 // operation model; the `$refs` print format stays in api-command.ts.
-import type { OpenApiSpec } from "./api-command.ts";
+import { isJsonObject } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
+
+import type { SpecDocument } from "./api-command.ts";
+
+/** `value` when it is a JSON object. */
+export function record(value: JsonValue | undefined): JsonObject | undefined {
+	return isJsonObject(value) ? value : undefined;
+}
+
+/** `value` when it is a JSON array. */
+export function list(value: JsonValue | undefined): ReadonlyArray<JsonValue> | undefined {
+	return Array.isArray(value) ? value : undefined;
+}
 
 export const METHODS = [
 	"get",
@@ -17,19 +30,25 @@ export const METHODS = [
  * The value a local `$ref`'s JSON Pointer fragment (`#/...`, URI-encoded or not) points to
  * in `spec`, or `undefined`, also for other fragments such as `#anchor`.
  */
-export function refTarget(spec: OpenApiSpec, ref: string): unknown {
+export function refTarget(spec: SpecDocument, ref: string): JsonValue | undefined {
 	const keys = pointerKeys(ref);
 	if (keys === undefined) {
 		return undefined;
 	}
-	let target: unknown = spec;
+	let target: JsonValue | undefined = spec;
 	for (const key of keys) {
-		target =
-			typeof target === "object" && target !== null && Object.hasOwn(target, key)
-				? (target as Record<string, unknown>)[key]
-				: undefined;
+		target = childValue(target, key);
 	}
 	return target;
+}
+
+/** The value of a JSON object's own `key`, or of the array index `key`; else `undefined`. */
+export function childValue(value: JsonValue | undefined, key: string): JsonValue | undefined {
+	if (typeof value !== "object" || value === null || !Object.hasOwn(value, key)) {
+		return undefined;
+	}
+	// An array's own keys are its indices and `length`, which is no JSON Pointer token.
+	return isJsonObject(value) ? value[key] : key === "length" ? undefined : value[Number(key)];
 }
 
 /** The keys a local `$ref`'s JSON Pointer fragment walks from the document root, or `undefined` for another fragment. */
@@ -50,11 +69,8 @@ export function pointerKeys(ref: string): Array<string> | undefined {
 }
 
 /** A Path Item with its own local `$ref`s (e.g. to `components.pathItems`) followed; sibling keys win. */
-export function pathItem(
-	spec: OpenApiSpec,
-	item: Readonly<Record<string, unknown>>,
-): Record<string, unknown> {
-	let current: Record<string, unknown> = item;
+export function pathItem(spec: SpecDocument, item: JsonObject): JsonObject {
+	let current = item;
 	const seen = new Set<string>();
 	for (
 		let ref = current.$ref;
@@ -63,7 +79,7 @@ export function pathItem(
 	) {
 		seen.add(ref);
 		const target = refTarget(spec, ref);
-		if (typeof target !== "object" || target === null || Array.isArray(target)) {
+		if (!isJsonObject(target)) {
 			break;
 		}
 		const { $ref: _ref, ...siblings } = current;
@@ -75,24 +91,29 @@ export function pathItem(
 export interface RawOperation {
 	readonly method: (typeof METHODS)[number];
 	readonly path: string;
-	readonly operation: object;
+	readonly operation: JsonObject;
 	/** The path item's shared `parameters`. */
-	readonly shared: unknown;
+	readonly shared: JsonValue | undefined;
 }
 
-export function rawOperations(spec: OpenApiSpec): Array<RawOperation> {
-	return Object.entries(spec.paths ?? {}).flatMap(([path, item]) => {
-		if (!path.startsWith("/") || typeof item !== "object" || item === null) {
+export function rawOperations(spec: SpecDocument): Array<RawOperation> {
+	return Object.entries(specPaths(spec)).flatMap(([path, item]) => {
+		if (!path.startsWith("/") || !isJsonObject(item)) {
 			return [];
 		}
-		const resolved = pathItem(spec, item as Readonly<Record<string, unknown>>);
+		const resolved = pathItem(spec, item);
 		return METHODS.flatMap((method) => {
 			const operation = resolved[method];
-			return typeof operation === "object" && operation !== null
+			return isJsonObject(operation)
 				? [{ method, path, operation, shared: resolved.parameters }]
 				: [];
 		});
 	});
+}
+
+/** The document's `paths`; none when it has no `paths` object. */
+export function specPaths(spec: SpecDocument): JsonObject {
+	return record(spec.paths) ?? {};
 }
 
 export function isLocalRef(ref: unknown): ref is string {
@@ -100,11 +121,10 @@ export function isLocalRef(ref: unknown): ref is string {
 }
 
 /** `value` with its local `$ref` chain followed, stopping at a cycle or a dangling `$ref`. */
-export function deref(spec: OpenApiSpec, value: unknown): unknown {
+export function deref(spec: SpecDocument, value: JsonValue | undefined): JsonValue | undefined {
 	const seen = new Set<string>();
 	for (;;) {
-		const ref =
-			typeof value === "object" && value !== null ? (value as { $ref?: unknown }).$ref : undefined;
+		const ref = isJsonObject(value) ? value.$ref : undefined;
 		if (!isLocalRef(ref) || seen.has(ref)) {
 			return value;
 		}
@@ -118,24 +138,28 @@ export function deref(spec: OpenApiSpec, value: unknown): unknown {
 }
 
 /** The path item's `parameters`, minus those the operation redefines (same `name` and `in`), then the operation's. */
-export function mergeParameters(spec: OpenApiSpec, shared: unknown, own: unknown): Array<unknown> {
-	const list = (parameters: unknown): Array<unknown> =>
-		Array.isArray(parameters) ? parameters : [];
-	const key = (parameter: unknown): string | undefined => {
-		const { name, in: location } = (deref(spec, parameter) ?? {}) as {
-			name?: unknown;
-			in?: unknown;
-		};
+export function mergeParameters(
+	spec: SpecDocument,
+	shared: JsonValue | undefined,
+	own: JsonValue | undefined,
+): Array<JsonValue> {
+	const key = (parameter: JsonValue): string | undefined => {
+		const resolved = deref(spec, parameter);
+		if (!isJsonObject(resolved)) {
+			return undefined;
+		}
+		const { name, in: location } = resolved;
 		return typeof name === "string" && typeof location === "string"
 			? JSON.stringify([location, name])
 			: undefined;
 	};
-	const redefined = new Set(list(own).map(key));
+	const ownList = list(own) ?? [];
+	const redefined = new Set(ownList.map(key));
 	return [
-		...list(shared).filter((parameter) => {
+		...(list(shared) ?? []).filter((parameter) => {
 			const id = key(parameter);
 			return id === undefined || !redefined.has(id);
 		}),
-		...list(own),
+		...ownList,
 	];
 }

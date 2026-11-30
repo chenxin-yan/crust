@@ -1,9 +1,9 @@
 import { Crust, defineCommand, defineContext } from "@crustjs/core";
-import type { ContextMap } from "@crustjs/core";
+import type { AnyCommandDefinition, ContextMap } from "@crustjs/core";
 import { confirmation, help } from "@crustjs/extensions";
 
 import { bearerAuth, defineApi } from "./index.ts";
-import type { ApiClient } from "./index.ts";
+import type { ApiClient, OpenApiSpec } from "./index.ts";
 import type { SpecOperationsOf } from "./typed-client.ts";
 
 type Equal<A, B> =
@@ -268,6 +268,87 @@ function _typecheckSpecIsAUrlOrAnObject() {
 	defineApi({ spec: "./acme.openapi.jsonc", baseUrl });
 }
 
+function _typecheckAddTakesWholeDefinitions() {
+	const erased: AnyCommandDefinition = purge;
+	// @ts-expect-error -- an erased definition hides the Contexts it uses (`region`)
+	const api = defineApi({ spec, baseUrl }).add("", erased);
+	new Crust("acme").extend(api.extension).add(...api.commands);
+	const { as: _rename, ...partial } = purge;
+	// @ts-expect-error -- a definition without `.as()`, which `commands` would claim it has
+	const other = defineApi({ spec: { openapi: "3.1.0", paths: {} }, baseUrl }).add("", partial);
+	other.commands[0]?.as("renamed");
+}
+
+function _typecheckSpecShapes() {
+	defineApi({ spec: new URL("./acme.openapi.jsonc", import.meta.url), baseUrl });
+	defineApi({
+		spec: { openapi: "3.1.0", paths: { "/users": { get: { operationId: "listUsers" } } } },
+		baseUrl,
+	});
+	// What TypeScript infers for `import spec from "./acme.openapi.json"`: literal properties, no index signature.
+	const imported: {
+		openapi: string;
+		info: { title: string; version: string };
+		paths: {
+			"/users/{id}": {
+				get: {
+					operationId: string;
+					parameters: Array<{
+						name: string;
+						in: string;
+						required: boolean;
+						schema: { type: string };
+					}>;
+					responses: { "200": { description: string } };
+				};
+			};
+		};
+		tags: Array<{ name: string; description: string }>;
+		"x-count": number;
+		"x-none": null;
+	} = {
+		openapi: "3.1.0",
+		info: { title: "Acme", version: "1" },
+		paths: {
+			"/users/{id}": {
+				get: {
+					operationId: "getUser",
+					parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+					responses: { "200": { description: "OK" } },
+				},
+			},
+		},
+		tags: [{ name: "users", description: "Users" }],
+		"x-count": 1,
+		"x-none": null,
+	};
+	defineApi({ spec: imported, baseUrl });
+	const readonlySpec = {
+		openapi: "3.1.0",
+		paths: { "/users": { get: { operationId: "listUsers", tags: ["users"] } } },
+	} as const;
+	defineApi({ spec: readonlySpec, baseUrl });
+	// Without `exactOptionalPropertyTypes`, an imported `.json` file types a key that some items of
+	// an array omit, such as a parameter's `required`, as `undefined` on the others.
+	const optional: {
+		openapi: string;
+		paths: {};
+		parameters: Array<{ name: string; required: boolean } | { name: string; required?: undefined }>;
+		summary?: string | undefined;
+	} = { openapi: "3.1.0", paths: {}, parameters: [{ name: "id", required: true }, { name: "q" }] };
+	const api = defineApi({ spec: optional, baseUrl });
+	// An override's `outputSchema` held in a variable is typed the same way.
+	const result: { type: string; description?: string | undefined } = { type: "string" };
+	api.each(() => ({ unwrap: (body) => body, outputSchema: result }));
+}
+
+function _typecheckSpecType(document: OpenApiSpec) {
+	void document.paths?.["/users"];
+	// @ts-expect-error -- `paths` is an object
+	const typo: OpenApiSpec = { paths: "users" };
+	void typo;
+}
+
 const account = defineContext("account").setup(() => ({ id: "acc_1" }));
 const region = defineContext("region").setup(() => "eu");
 const purge = defineCommand("purge", (command) =>
@@ -285,6 +366,8 @@ function _typecheckChainContexts() {
 			confirm: op.method === "delete" ? `Delete ${op.path}?` : undefined,
 		}))
 		.add("users", purge);
+	// @ts-expect-error -- `.add()` takes command definitions, not objects that look like one
+	defineApi({ spec, baseUrl }).add("users", { name: "purge" });
 	// Every Context the generated and the added commands use is provided.
 	new Crust("acme")
 		.extend(help(), confirmation(), acme.extension)

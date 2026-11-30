@@ -1,20 +1,22 @@
 // The generated commands: one per planned operation, in groups, with the app's own commands added.
 import { CrustError, defineCommand } from "@crustjs/core";
 import type {
+	AnyCommandDefinition,
 	ArgDef,
 	CommandConfig,
-	CommandDefinition,
 	CommandExtras,
 	CommandDefinitionBuilder,
 	ContextBag,
 	ContextFactory,
 	FlagDef,
+	NoKeys,
 	UseSource,
 } from "@crustjs/core";
+import type { JsonObject } from "@crustjs/utils/json";
 import type { StandardJSONSchema, StandardSchema } from "@crustjs/utils/schema";
 
 import { nextPage } from "./api-command.ts";
-import type { OpenApiSpec, SentPage } from "./api-command.ts";
+import type { SpecDocument, SentPage } from "./api-command.ts";
 import { fetchNextPage } from "./client.ts";
 import type { ApiClient } from "./client.ts";
 import type { DefineApiOptions } from "./define-api.ts";
@@ -32,10 +34,10 @@ import type { OperationRequest } from "./request.ts";
  * known only at run time, and the handle's types declare its Contexts (the client and the
  * `.use()`d sources) for `Crust.add()` to check.
  */
-// oxlint-disable-next-line typescript/no-explicit-any -- accepts every instantiation.
-export type GeneratedDefinition = CommandDefinition<any, any, any, any>;
-import { flagValue, record, standaloneSchema } from "./schema.ts";
+export type GeneratedDefinition = AnyCommandDefinition;
+import { flagValue, standaloneSchema } from "./schema.ts";
 import type { SchemaField } from "./schema.ts";
+import { list, record } from "./spec-traversal.ts";
 
 /** A generated operation command's metadata. */
 export type OperationMeta = Pick<CommandConfig, "description" | "hidden"> & CommandExtras;
@@ -48,7 +50,7 @@ export type ConfirmResult = void | boolean;
 
 /** What every generated command shares. */
 export interface GenerateOptions {
-	readonly spec: OpenApiSpec;
+	readonly spec: SpecDocument;
 	readonly client: ContextFactory<"api", void, ApiClient>;
 	/** The app's sources from `.use()`, which every generated command `.use()`s too. */
 	readonly sources: ReadonlyArray<UseSource>;
@@ -134,7 +136,7 @@ export function groupChildren(
 }
 
 /** The metadata of a group's command. */
-export function groupMeta(spec: OpenApiSpec, group: string): Pick<CommandConfig, "description"> {
+export function groupMeta(spec: SpecDocument, group: string): Pick<CommandConfig, "description"> {
 	const description = tagDescription(spec, group);
 	return description === undefined ? {} : { description };
 }
@@ -150,7 +152,7 @@ export function operationMeta(plan: CommandPlan): OperationMeta {
 }
 
 /** The description of the spec's tag whose kebab-case name is the group path, as a group's. */
-function tagDescription(spec: OpenApiSpec, group: string): string | undefined {
+function tagDescription(spec: SpecDocument, group: string): string | undefined {
 	const tags = Array.isArray(spec.tags) ? spec.tags : [];
 	const tag = tags
 		.map(record)
@@ -176,7 +178,7 @@ export function operationCommand(
 }
 
 function operationRecipe(
-	command: CommandDefinitionBuilder<{}, []>,
+	command: CommandDefinitionBuilder<NoKeys, []>,
 	plan: CommandPlan,
 	options: GenerateOptions,
 ) {
@@ -232,7 +234,7 @@ function operationRecipe(
 						paginateFlag !== undefined && flagValues[paginateFlag] === true
 							? (response.clone() as Response)
 							: undefined;
-					let value = await readOperationResponse(op, sent, response);
+					let value: unknown = await readOperationResponse(op, sent, response);
 					if (value instanceof Response) {
 						value = await responseText(value);
 					}
@@ -269,7 +271,7 @@ function operationRecipe(
  * {@link effectiveBody}, before anything is sent.
  */
 export async function operationRequest(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	plan: CommandPlan,
 	values: Readonly<Record<PlannedInput["kind"], Readonly<Record<string, unknown>>>>,
 	bound: (name: string, bind: Bind) => string | Promise<string>,
@@ -278,12 +280,12 @@ export async function operationRequest(
 	// Keyed by the spec's names, which may be `__proto__`: without a prototype, it is a key.
 	// Cookie parameters get no input and are never sent.
 	const input: Record<Param["in"], Record<string, unknown>> = {
-		path: Object.create(null) as Record<string, unknown>,
-		query: Object.create(null) as Record<string, unknown>,
-		header: Object.create(null) as Record<string, unknown>,
-		cookie: Object.create(null) as Record<string, unknown>,
+		path: { __proto__: null },
+		query: { __proto__: null },
+		header: { __proto__: null },
+		cookie: { __proto__: null },
 	};
-	const bodyFields = Object.create(null) as Record<string, unknown>;
+	const bodyFields: Record<string, unknown> = { __proto__: null };
 	let body: unknown;
 	// Arguments and flags apart: an inherited flag may share an argument's name.
 	for (const { kind, name, target } of inputs) {
@@ -328,17 +330,14 @@ export async function operationRequest(
 }
 
 /** The output JSON Schema a planned command advertises: its known result schema, when it can stand alone. */
-export function advertisedOutput(
-	spec: OpenApiSpec,
-	plan: CommandPlan,
-): Readonly<Record<string, unknown>> | undefined {
+export function advertisedOutput(spec: SpecDocument, plan: CommandPlan): JsonObject | undefined {
 	return plan.outputSchema === undefined
 		? undefined
 		: record(standaloneSchema(spec, plan.outputSchema));
 }
 
 /** Prints the result for humans (JSON pretty-printed) and returns it as the command's result. */
-function present(value: unknown, stdout: (text: string) => void): unknown {
+function present<Value>(value: Value, stdout: (text: string) => void): Value {
 	if (typeof value === "string") {
 		stdout(value.replace(/\r?\n$/, ""));
 	} else if (value !== undefined) {
@@ -363,7 +362,7 @@ async function responseText(response: Response): Promise<string> {
  * error for a required body or body field that is missing, or a field value its schema refuses.
  */
 function effectiveBody(
-	spec: OpenApiSpec,
+	spec: SpecDocument,
 	plan: CommandPlan,
 	body: unknown,
 	fieldValues: Readonly<Record<string, unknown>>,
@@ -417,7 +416,8 @@ function effectiveBody(
 					// A mixed enum has one flag type, and its other members are still valid JSON values.
 					!(type === "integer"
 						? Number.isSafeInteger(item)
-						: typeof item === type || values.includes(item)) && !(item === null && itemNullable),
+						: typeof item === type || values.some((member) => member === item)) &&
+					!(item === null && itemNullable),
 			)
 		) {
 			problems.push(
@@ -442,7 +442,7 @@ function effectiveBody(
 }
 
 // A list is only ever the last argument: one before another is a `positional-order` problem.
-function argDef(spec: OpenApiSpec, { name, target }: PlannedInput): ArgDef {
+function argDef(spec: SpecDocument, { name, target }: PlannedInput): ArgDef {
 	const param = target.in === "param" ? target.param : undefined;
 	const { type, multiple } = flagValue(spec, param?.schema);
 	return {
@@ -454,7 +454,7 @@ function argDef(spec: OpenApiSpec, { name, target }: PlannedInput): ArgDef {
 	};
 }
 
-function flagDef(spec: OpenApiSpec, { target }: PlannedInput, plan: CommandPlan): FlagDef {
+function flagDef(spec: SpecDocument, { target }: PlannedInput, plan: CommandPlan): FlagDef {
 	if (target.in === "paginate") {
 		return {
 			type: "boolean",
@@ -499,7 +499,7 @@ function flagDef(spec: OpenApiSpec, { target }: PlannedInput, plan: CommandPlan)
  * Schema standing alone ({@link standaloneSchema}) without the required fields a flag can fill;
  * one that cannot stand alone is published as its top-level fields, each standing alone or `{}`.
  */
-function bodySchema(spec: OpenApiSpec, plan: CommandPlan): StandardSchema & StandardJSONSchema {
+function bodySchema(spec: SpecDocument, plan: CommandPlan): StandardSchema & StandardJSONSchema {
 	const schema = plan.op.body?.schema;
 	const objectBody = plan.bodyFields.length > 0 || record(schema)?.type === "object";
 	// Body fields the command fills itself: from a flag, or bound.
@@ -541,19 +541,15 @@ function bodySchema(spec: OpenApiSpec, plan: CommandPlan): StandardSchema & Stan
  * `schema` without the `names` in its `required`, and in its `allOf` members' `required`: the body's
  * own fields, as {@link schemaFields} lists them. Nested objects keep theirs.
  */
-function withoutRequired(
-	schema: Readonly<Record<string, unknown>>,
-	names: ReadonlySet<string>,
-): Record<string, unknown> {
+function withoutRequired(schema: JsonObject, names: ReadonlySet<string>): JsonObject {
 	const { required, allOf, ...rest } = schema;
-	const kept = Array.isArray(required)
-		? required.filter((name) => typeof name !== "string" || !names.has(name))
-		: [];
+	const kept = list(required)?.filter((name) => typeof name !== "string" || !names.has(name)) ?? [];
+	const members = list(allOf);
 	return {
 		...rest,
 		...(kept.length > 0 && { required: kept }),
-		...(Array.isArray(allOf) && {
-			allOf: (allOf as ReadonlyArray<unknown>).map((member) => {
+		...(members !== undefined && {
+			allOf: members.map((member) => {
 				const node = record(member);
 				return node === undefined ? member : withoutRequired(node, names);
 			}),
@@ -565,7 +561,7 @@ function withoutRequired(
  * The `.output()` schema: it passes every result (the API checks its own responses) and
  * advertises `schema` when there is one.
  */
-function outputWrapper(advertised: Readonly<Record<string, unknown>> | undefined): StandardSchema {
+function outputWrapper(advertised: JsonObject | undefined): StandardSchema {
 	return {
 		"~standard": {
 			version: 1,

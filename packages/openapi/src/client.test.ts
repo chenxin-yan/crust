@@ -1,4 +1,5 @@
 import { inspect } from "node:util";
+import { runInNewContext } from "node:vm";
 
 import { Crust, defineCommand } from "@crustjs/core";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -289,6 +290,16 @@ describe("api client auth headers and bodies", () => {
 			"Uint8Array",
 			() => new TextEncoder().encode("amount=1"),
 			(body: Uint8Array) => body.set([0x39], 7),
+		],
+		[
+			// From another realm, as a buffer from a worker or `node:vm` is: not `instanceof ArrayBuffer` here.
+			"ArrayBuffer",
+			() => {
+				const buffer: ArrayBuffer = runInNewContext("new ArrayBuffer(8)");
+				new Uint8Array(buffer).set(new TextEncoder().encode("amount=1"));
+				return buffer;
+			},
+			(body: ArrayBuffer) => new Uint8Array(body).set([0x39], 7),
 		],
 		[
 			"FormData",
