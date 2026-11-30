@@ -65,6 +65,17 @@ function loginRequired(error: LoginRequiredError, profile: string): LoginRequire
 	return named;
 }
 
+/** `error`, naming `profile` when it is a `LoginRequiredError` of a client with profiles. */
+const named =
+	(profile: Profile | undefined) =>
+	(error: unknown): never => {
+		throw profile && error instanceof LoginRequiredError
+			? loginRequired(error, profile.name)
+			: error;
+	};
+
+const isVariable = (value: unknown) => typeof value === "string" && value.trim() !== "";
+
 /** An environment variable's trimmed value, when it is set and not blank. */
 const readEnv = (variable: string): string | undefined =>
 	process.env[variable]?.trim() || undefined;
@@ -121,7 +132,6 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 	const app = checkName(options?.app, "app");
 	const name = checkName(options.name ?? app, "name");
 	const { issuer, scope, hosts, ports, fetch, env, strict, profiles } = options;
-	const isVariable = (value: unknown) => typeof value === "string" && value.trim() !== "";
 	if (env !== undefined && !isVariable(env)) {
 		throw new OAuthConfigError("invalid-option", "env must name an environment variable");
 	}
@@ -218,15 +228,6 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 			session.close();
 		}
 	}
-
-	/** `error`, naming `profile` when it is a `LoginRequiredError` of a client with profiles. */
-	const named =
-		(profile: Profile | undefined) =>
-		(error: unknown): never => {
-			throw profile && error instanceof LoginRequiredError
-				? loginRequired(error, profile.name)
-				: error;
-		};
 
 	/**
 	 * The four methods over the login `select` picks at each call, with `read`, the file as the

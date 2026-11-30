@@ -43,10 +43,14 @@ function invalid(what: string, why: string): OAuthConfigError {
 	return new OAuthConfigError("invalid-url", `${what} ${why}`);
 }
 
-function parseAbsolute(value: unknown, what: string): URL {
+function urlString(value: unknown, what: string): string {
 	if (typeof value !== "string") {
 		throw invalid(what, "must be a URL string");
 	}
+	return value;
+}
+
+function parseAbsolute(value: string, what: string): URL {
 	let url: URL;
 	try {
 		url = new URL(value);
@@ -68,8 +72,9 @@ function parseAbsolute(value: unknown, what: string): URL {
  * `http://[::1]`, otherwise `undefined` (HTTPS only).
  */
 export function checkIssuer(issuer: unknown, allowInsecureLoopback: boolean): string | undefined {
-	const url = parseAbsolute(issuer, "issuer");
-	if ((issuer as string).includes("?")) {
+	const value = urlString(issuer, "issuer");
+	const url = parseAbsolute(value, "issuer");
+	if (value.includes("?")) {
 		throw invalid("issuer", "must not have a query");
 	}
 	if (url.protocol === "https:") {
@@ -95,14 +100,15 @@ export function checkUrl(
 	devOrigin: string | undefined,
 	reserved?: ReadonlySet<string>,
 ): string {
-	const url = parseAbsolute(value, what);
+	const text = urlString(value, what);
+	const url = parseAbsolute(text, what);
 	if (devOrigin !== undefined ? url.origin !== devOrigin : url.protocol !== "https:") {
 		throw invalid(what, devOrigin ? `must be on ${devOrigin}` : "must use https");
 	}
 	if (reserved) {
 		queryNames(url, what, reserved);
 	}
-	return value as string;
+	return text;
 }
 
 /** Decoded query names of `url`, each at most once and none of them `reserved`. */

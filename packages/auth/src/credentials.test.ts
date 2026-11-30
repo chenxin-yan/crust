@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { inspect } from "node:util";
 
 import { withLock } from "@crustjs/store";
+import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { holdLock, login, loginTokens, tokenWorld } from "../tests/helpers.ts";
@@ -211,6 +212,45 @@ describe("credentials file", () => {
 		await expect(ticket.commit(loginTokens())).rejects.toBeInstanceOf(StaleCommitError);
 		expect(w.document().records[work.key]).toMatchObject({ tombstone: true });
 		await expect(login(work)).resolves.toMatchObject({ accessToken: "AT1" });
+	});
+
+	it("a number that overflows in one record fails only its own key, and a key reset replaces it", async () => {
+		const w = world();
+		const source = w.source();
+		const work = w.source({ identity: { ...w.identity, profile: "work" } });
+		await login(source, { expiresAt: undefined });
+		await login(work, { expiresAt: 4_242_424_242 });
+		// JSON.parse reads 1e400 as Infinity: only an edit on disk can store it.
+		writeFileSync(w.file, readFileSync(w.file, "utf8").replace("4242424242", "1e400"));
+		await expect(work.get()).rejects.toMatchObject({
+			code: "credential-store-corrupt",
+			key: work.key,
+		});
+		await expect(source.get()).resolves.toMatchObject({ value: "AT1" });
+		await w.store.resetCredentials({ key: work.key });
+		expect(w.document().records[work.key]).toMatchObject({ tombstone: true });
+		await expect(login(work)).resolves.toMatchObject({ accessToken: "AT1" });
+	});
+
+	it("refuses a write that JSON would change, such as a secret holding undefined, and writes nothing", async () => {
+		const w = world();
+		const source = w.source();
+		await login(source, { expiresAt: undefined });
+		const before = readFileSync(w.file, "utf8");
+		const internals = credentialStoreInternals(w.store);
+		const secret: JsonObject = {};
+		Object.assign(secret, { accessToken: undefined });
+		await expect(
+			internals.update((document) => ({
+				...document!,
+				records: {
+					...document!.records,
+					[source.key]: { ...(document!.records[source.key] as object), secret },
+				},
+			})),
+		).rejects.toBeInstanceOf(CredentialStoreCorruptError);
+		expect(readFileSync(w.file, "utf8")).toBe(before);
+		await expect(source.get()).resolves.toMatchObject({ value: "AT1" });
 	});
 
 	it("a key reset waiting for the file's lock is cancellable and writes nothing", async () => {
