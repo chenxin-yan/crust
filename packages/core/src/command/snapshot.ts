@@ -196,22 +196,22 @@ export interface CommandSnapshot {
 	readonly flags: Readonly<Record<string, FlagSnapshot>>;
 	/**
 	 * Draft 2020-12 JSON Schema of the action result, from the command's
-	 * `.output()` schema (`~standard.jsonSchema.output`). Absent without
+	 * `.output()` schema (`~standard.jsonSchema.output`). `undefined` without
 	 * `.output()` or when the schema cannot produce JSON Schema. Not frozen:
 	 * treat it as immutable.
 	 */
 	readonly outputSchema?: Readonly<JsonObject> | undefined;
 	/**
 	 * `true` when the command declared `.output()`, whether or not its schema can produce
-	 * {@link CommandSnapshot.outputSchema}; absent otherwise.
+	 * {@link CommandSnapshot.outputSchema}; `undefined` otherwise.
 	 */
 	readonly output?: true | undefined;
 	/**
 	 * The Extension that contributed this command, or the Extension command it
-	 * sits under (e.g. `completion`, `skills install`); absent for the application's own commands.
+	 * sits under (e.g. `completion`, `skills install`); `undefined` for the application's own commands.
 	 */
 	readonly extension?: string | undefined;
-	/** The command's `.group()` headings; absent when it has none. */
+	/** The command's `.group()` headings; `undefined` when it has none. */
 	readonly groups?: ReadonlyArray<CommandGroup> | undefined;
 	/**
 	 * Direct subcommand snapshots keyed by canonical name (includes hidden ones). In
@@ -223,15 +223,28 @@ export interface CommandSnapshot {
 	readonly subCommands: Readonly<Record<string, CommandSnapshot>>;
 }
 
-/** Drop keys with `undefined` values so snapshots serialize cleanly, then freeze. */
-function freezeCompact<T extends object>(obj: T): T {
+/**
+ * `T`'s string-keyed fields with `undefined` values left out: a field whose type admits
+ * `undefined` may be absent, and holds a defined value when present.
+ */
+type Compact<T> = {
+	[K in keyof T as K extends string ? (undefined extends T[K] ? never : K) : never]: T[K];
+} & {
+	[K in keyof T as K extends string ? (undefined extends T[K] ? K : never) : never]?: Exclude<
+		T[K],
+		undefined
+	>;
+};
+
+/** Copy `obj`'s own enumerable string entries but those holding `undefined`, so snapshots serialize cleanly, then freeze. */
+function freezeCompact<T extends object>(obj: T): Readonly<Compact<T>> {
 	// Copy instead of `delete`: deleting keys drops V8 objects into slow dictionary mode.
 	// fromEntries defines own properties, so a package-owned key named `__proto__` stays a key.
 	const compact = Object.fromEntries(
 		Object.entries(obj).filter(([, value]) => value !== undefined),
 	);
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript types `Object.fromEntries` as a string-keyed record; the copy keeps every key of `T` except those holding `undefined`, which only `T`'s optional fields may hold.
-	return Object.freeze(compact as T);
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript types `Object.fromEntries` as a record of `any`; the copy holds exactly `obj`'s own enumerable string entries with a defined value, which `Compact<T>` describes for an object literal's fields.
+	return Object.freeze(compact as Compact<T>);
 }
 
 type SerializableDefault = (ArgSnapshot | FlagSnapshot)["default"];
