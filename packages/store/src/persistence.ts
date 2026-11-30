@@ -155,11 +155,13 @@ export async function readJson(
 		await handle.close().catch(() => {});
 	}
 
-	let value: unknown;
+	let root: unknown;
 	try {
-		value = parse(raw);
+		// An async parse is awaited here: its rejection is a malformed file too, and the checks
+		// below see what it resolved to, never its promise.
+		root = await Promise.resolve(parse(raw));
 		// `undefined` means no file: the file is there, so a write must not take it for missing.
-		if (value === undefined) {
+		if (root === undefined) {
 			throw new Error("the format's parse returned undefined");
 		}
 	} catch (error: unknown) {
@@ -172,8 +174,6 @@ export async function readJson(
 			error,
 		);
 	}
-	// The root is checked on what an async parse resolves to, never on its promise.
-	const root = await Promise.resolve(value);
 	if (isFileObject(root)) {
 		return root;
 	}

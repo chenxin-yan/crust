@@ -579,6 +579,24 @@ describe("format", () => {
 		expect(await readFile(path, "utf8")).toBe("region = eu\n");
 	});
 
+	it("treats a rejected async parse as a malformed file, which write() may replace", async () => {
+		const path = join(tempDir, "state.conf");
+		await writeFile(path, "nonsense");
+		const store = createStore({
+			dirPath: tempDir,
+			name: "state",
+			fields: { region: { type: "string" } },
+			format: { ...lines, parse: async (text: string) => lines.parse(text) },
+		});
+
+		await expect(store.read()).rejects.toMatchObject({
+			code: "PARSE",
+			message: `Malformed store file: ${path}`,
+		});
+		await store.write({ region: "us" });
+		expect(await readFile(path, "utf8")).toBe("region = us\n");
+	});
+
 	it("keeps the format's messages for a format whose parse is JSON.parse", async () => {
 		const path = join(tempDir, "state.cfg");
 		const json = createStore({
