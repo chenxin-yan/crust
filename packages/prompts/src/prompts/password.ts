@@ -64,7 +64,7 @@ const SUBMITTED_MASK_LENGTH = 4;
 /** Count code points, the unit `handleTextEdit` moves the cursor by, so each mask char is one step. */
 function codePointCount(text: string): number {
 	let count = 0;
-	for (const point of text) {
+	for (const _ of text) {
 		count++;
 	}
 	return count;
