@@ -172,8 +172,10 @@ export async function readJson(
 			error,
 		);
 	}
-	if (isFileObject(value)) {
-		return value;
+	// The root is checked on what an async parse resolves to, never on its promise.
+	const root = await Promise.resolve(value);
+	if (isFileObject(root)) {
+		return root;
 	}
 	// A syntactically valid non-object root is still corrupt store data; do not silently reset it.
 	throw new CrustStoreError(

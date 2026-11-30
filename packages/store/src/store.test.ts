@@ -544,6 +544,22 @@ describe("format", () => {
 		});
 	});
 
+	it("checks the root an async parse resolves to, and leaves the file as it was", async () => {
+		const path = join(tempDir, "state.conf");
+		await writeFile(path, "region = eu\n");
+		const store = createStore({
+			dirPath: tempDir,
+			name: "state",
+			fields: { region: { type: "string" } },
+			format: { ...lines, parse: async () => [] },
+		});
+		const notAnObject = { code: "PARSE", message: `Expected an object in store file: ${path}` };
+
+		await expect(store.read()).rejects.toMatchObject(notAnObject);
+		await expect(store.patch({ region: "us" })).rejects.toMatchObject(notAnObject);
+		expect(await readFile(path, "utf8")).toBe("region = eu\n");
+	});
+
 	it("keeps the format's messages for a format whose parse is JSON.parse", async () => {
 		const path = join(tempDir, "state.cfg");
 		const json = createStore({
