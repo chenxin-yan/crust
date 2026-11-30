@@ -1150,7 +1150,7 @@ type SectionContent = {
 export type CommandSectionInput = SectionContent & SectionAudience;
 
 /** A validated documentation section rendered after built-in command documentation. */
-export type CommandSection = SectionContent & Audience<readonly [string, ...Array<string>]>;
+export type CommandSection = SectionContent & Audience<ReadonlyArray<string>>;
 
 /** Metadata describing a CLI command */
 export interface CommandMeta extends CommandExtras {

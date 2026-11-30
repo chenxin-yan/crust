@@ -1,7 +1,7 @@
 import type {
 	ArgDef,
 	CommandDefinition,
-	CommandSection,
+	CommandSectionInput,
 	CommandSnapshot,
 	FlagDef,
 } from "@crustjs/core";
@@ -55,7 +55,7 @@ export interface CommandFixture {
 		usage?: string;
 		examples?: ReadonlyArray<string>;
 		hidden?: boolean;
-		sections?: ReadonlyArray<CommandSection>;
+		sections?: ReadonlyArray<CommandSectionInput>;
 	};
 	args?: ReadonlyArray<ArgDef>;
 	flags?: Record<string, FlagDef>;
