@@ -3,8 +3,7 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
-import type { JsonValue } from "@crustjs/utils/json";
+import { parseJsonText } from "@crustjs/utils/json";
 import { tryCoerceNumber } from "@crustjs/utils/primitive";
 import { normalizeStandardIssues } from "@crustjs/utils/schema";
 import type { StandardSchema } from "@crustjs/utils/schema";
@@ -28,7 +27,7 @@ import type {
 	FieldsDef,
 	InferStoreConfig,
 	Store,
-	StoreDocument,
+	StoreFileObject,
 	StoreMutationOptions,
 	StoreUpdater,
 	StoreValidatorIssue,
@@ -38,10 +37,8 @@ import type {
 const isDeepStrictEqual = (a: unknown, b: unknown): boolean =>
 	process.getBuiltinModule("node:util").isDeepStrictEqual(a, b);
 
-type FieldValidationResult = void | { value: JsonValue | undefined };
-type FieldValidator = (
-	value: JsonValue | undefined,
-) => FieldValidationResult | Promise<FieldValidationResult>;
+type FieldValidationResult = void | { value: unknown };
+type FieldValidator = (value: unknown) => FieldValidationResult | Promise<FieldValidationResult>;
 
 function makeSchemaValidator(schema: StandardSchema<unknown, unknown>): FieldValidator {
 	return async (value) => {
@@ -53,15 +50,14 @@ function makeSchemaValidator(schema: StandardSchema<unknown, unknown>): FieldVal
 			);
 			throw new Error(messages.join("; "));
 		}
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `FieldsDef` erases a schema's output type to `unknown`; createStore's `fields` constraint statically admits only schemas whose output type, apart from `undefined` for an absent value, is JSON data. Nothing checks the output at run time.
-		return { value: result.value as JsonValue | undefined };
+		return { value: result.value };
 	};
 }
 
 /** Narrow a field validator return to the exact transform-result shape. */
 function isFieldValueResult(
 	result: Awaited<ReturnType<FieldValidator>>,
-): result is { value: JsonValue | undefined } {
+): result is { value: unknown } {
 	return (
 		typeof result === "object" &&
 		result !== null &&
@@ -70,11 +66,8 @@ function isFieldValueResult(
 	);
 }
 
-function matchesDeclaredType(
-	def: { type: ValueType; array?: true },
-	value: JsonValue | undefined,
-): boolean {
-	const matches = (item: JsonValue | undefined) => {
+function matchesDeclaredType(def: { type: ValueType; array?: true }, value: unknown): boolean {
+	const matches = (item: unknown) => {
 		return typeof item === def.type && (def.type !== "number" || Number.isFinite(item));
 	};
 	return def.array === true ? Array.isArray(value) && value.every(matches) : matches(value);
@@ -87,7 +80,7 @@ function expectedTypeMessage(def: { type: ValueType; array?: true }): string {
 /** The message for a value outside `choices`; never quotes the value, which may be a secret. */
 function outsideChoices(
 	def: { array?: true; choices?: ReadonlyArray<string> | undefined },
-	value: JsonValue | undefined,
+	value: unknown,
 ): string | undefined {
 	const { choices } = def;
 	if (choices === undefined) {
@@ -107,18 +100,19 @@ const BOOLEAN_TEXT: ReadonlyMap<string, boolean> = new Map([
 	["0", false],
 ]);
 
-function coerceByType(value: JsonValue, type: ValueType): JsonValue {
-	if (type === "number" && typeof value === "string") {
-		return tryCoerceNumber(value) ?? value;
+/** The text in a number or boolean field as its value; any other text stays a string. */
+function coerceText(text: string, type: ValueType): string | number | boolean {
+	if (type === "number") {
+		return tryCoerceNumber(text) ?? text;
 	}
 
 	// Only the four spellings that say true or false: any other text stays a string, so the type check
 	// rejects it, as a non-numeric string fails a number field. A typo must not read as false.
-	if (type === "boolean" && typeof value === "string") {
-		return BOOLEAN_TEXT.get(value) ?? value;
+	if (type === "boolean") {
+		return BOOLEAN_TEXT.get(text) ?? text;
 	}
 
-	return value;
+	return text;
 }
 
 /**
@@ -130,7 +124,7 @@ function coerceByType(value: JsonValue, type: ValueType): JsonValue {
  */
 async function readUnstableTransformMessage(
 	validator: FieldValidator,
-	transformed: JsonValue | undefined,
+	transformed: unknown,
 ): Promise<string | undefined> {
 	let recheck: Awaited<ReturnType<FieldValidator>>;
 	try {
@@ -159,7 +153,7 @@ async function readUnstableTransformMessage(
  * value JSON serialization would alter (NaN/Infinity → null, -0 → 0,
  * array holes → null, dropped undefined object properties) is rejected.
  */
-function jsonInstabilityIssues(document: StoreDocument): Array<StoreValidatorIssue> {
+function jsonInstabilityIssues(document: StoreFileObject): Array<StoreValidatorIssue> {
 	const issues: Array<StoreValidatorIssue> = [];
 	for (const [key, value] of Object.entries(document)) {
 		// Required fields are type-checked separately; optional undefined can be omitted.
@@ -278,6 +272,17 @@ export function createStore<const F extends FieldsDef>(
 	const validators = new Map<string, FieldValidator>();
 
 	for (const [key, def] of Object.entries(fields)) {
+		if (def.raw === true) {
+			for (const option of ["schema", "type", "array", "default", "validate", "choices"] as const) {
+				if (def[option] !== undefined) {
+					throw new CrustStoreError(
+						"DEFINITION",
+						`field "${key}" mixes "raw" with "${option}" — a raw field keeps the value as the file holds it`,
+					);
+				}
+			}
+			continue;
+		}
 		if (def.schema !== undefined) {
 			for (const option of ["default", "validate"] as const) {
 				if (def[option] !== undefined) {
@@ -322,7 +327,7 @@ export function createStore<const F extends FieldsDef>(
 				? {}
 				: { fileMode: access.file, directoryMode: access.directory };
 
-	function normalizeStateTypes(state: StoreDocument): StoreDocument {
+	function normalizeStateTypes(state: StoreFileObject): StoreFileObject {
 		const normalized = { ...state };
 
 		for (const [key, def] of Object.entries(fields)) {
@@ -334,7 +339,7 @@ export function createStore<const F extends FieldsDef>(
 				}
 				continue;
 			}
-			if (def.schema !== undefined) {
+			if (def.schema !== undefined || def.raw === true) {
 				continue;
 			}
 
@@ -344,15 +349,20 @@ export function createStore<const F extends FieldsDef>(
 			}
 
 			if (def.array === true && Array.isArray(value)) {
+				const items: ReadonlyArray<unknown> = value;
 				setDocumentValue(
 					normalized,
 					key,
-					(value as ReadonlyArray<JsonValue>).map((item) => coerceByType(item, def.type)),
+					items.map((item) => (typeof item === "string" ? coerceText(item, def.type) : item)),
 				);
 				continue;
 			}
 
-			setDocumentValue(normalized, key, coerceByType(value, def.type));
+			setDocumentValue(
+				normalized,
+				key,
+				typeof value === "string" ? coerceText(value, def.type) : value,
+			);
 		}
 
 		return normalized;
@@ -364,12 +374,16 @@ export function createStore<const F extends FieldsDef>(
 	 * Wrapped, so a field named `then` holding a function does not make the promise await it.
 	 */
 	async function runFieldValidators(
-		mutableState: StoreDocument,
+		mutableState: StoreFileObject,
 		operation: ValidationErrorDetails["operation"],
 	): Promise<{ readonly config: Config }> {
 		const issues: Array<StoreValidatorIssue> = [];
 
 		for (const [key, def] of Object.entries(fields)) {
+			// A raw field keeps what the file holds; a mutation's JSON check still applies to it.
+			if (def.raw === true) {
+				continue;
+			}
 			const value = Object.hasOwn(mutableState, key) ? mutableState[key] : undefined;
 
 			if (value === undefined && def.schema === undefined) {
@@ -472,21 +486,12 @@ export function createStore<const F extends FieldsDef>(
 		return { config: mutableState as Config };
 	}
 
-	async function readPersisted(): Promise<StoreDocument | undefined> {
-		const persisted = await readJson(filePath, format?.parse);
-		if (persisted === undefined || isJsonObject(persisted)) {
-			return persisted;
-		}
-		// A syntactically valid non-object root is still corrupt store data; do not silently reset it.
-		throw new CrustStoreError(
-			"PARSE",
-			`Expected ${format === undefined ? "a JSON" : "an"} object in store file: ${filePath}`,
-			{ path: filePath },
-		);
+	function readPersisted(): Promise<StoreFileObject | undefined> {
+		return readJson(filePath, format);
 	}
 
 	/** The declared fields of a persisted object, with defaults and core coercion applied. */
-	function toDocument(persisted: StoreDocument | undefined): StoreDocument {
+	function toDocument(persisted: StoreFileObject | undefined): StoreFileObject {
 		return normalizeStateTypes(applyFieldDefaults(persisted, fields));
 	}
 
@@ -527,10 +532,9 @@ export function createStore<const F extends FieldsDef>(
 	async function persist(
 		config: Readonly<Partial<Config>>,
 		operation: Exclude<ValidationErrorDetails["operation"], "read">,
-		persisted: StoreDocument | undefined,
+		persisted: StoreFileObject | undefined,
 	): Promise<Config> {
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The generic mapped config does not expose a JSON index signature; mutation validation checks the normalized candidate's set values for JSON round-trip stability before serialization.
-		const normalized = normalizeStateTypes(config as StoreDocument);
+		const normalized = normalizeStateTypes(config);
 		const { config: validated } = await runFieldValidators(normalized, operation);
 		const output = inFileOrder(
 			pruneUnknown === true ? normalized : withUnknownKeys(normalized, persisted, fields),

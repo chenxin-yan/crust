@@ -26,7 +26,7 @@ import { z } from "zod";
 
 import { CrustStoreError } from "./errors.ts";
 import { createStore } from "./store.ts";
-import type { FieldsDef } from "./types.ts";
+import type { FieldsDef, StoreFileObject } from "./types.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Test helpers
@@ -490,7 +490,7 @@ describe("format", () => {
 						return line.split(" = ");
 					}),
 			),
-		stringify: (document: Record<string, unknown>) =>
+		stringify: (document: StoreFileObject) =>
 			Object.entries(document)
 				.map(([key, value]) => `${key} = ${String(value)}\n`)
 				.join(""),
@@ -538,7 +538,61 @@ describe("format", () => {
 			fields: {},
 			format: { ...lines, parse: () => ["a"] },
 		});
-		await expect(list.read()).rejects.toMatchObject({ code: "PARSE" });
+		await expect(list.read()).rejects.toMatchObject({
+			code: "PARSE",
+			message: `Expected an object in store file: ${path}`,
+		});
+	});
+
+	it("keeps the format's messages for a format whose parse is JSON.parse", async () => {
+		const path = join(tempDir, "state.cfg");
+		const json = createStore({
+			dirPath: tempDir,
+			name: "state",
+			fields: {},
+			format: { extension: "cfg", parse: JSON.parse, stringify: JSON.stringify },
+		});
+		await writeFile(path, "{ nonsense");
+		await expect(json.read()).rejects.toMatchObject({
+			message: `Malformed JSON in store file: ${path}`,
+		});
+		await writeFile(path, "[]");
+		await expect(json.read()).rejects.toMatchObject({
+			message: `Expected an object in store file: ${path}`,
+		});
+	});
+
+	it("carries a key it does not declare to stringify as parse returned it", async () => {
+		const when = new Date(0);
+		let written: StoreFileObject | undefined;
+		const store = createStore({
+			dirPath: tempDir,
+			name: "state",
+			fields: { region: { type: "string" } },
+			format: {
+				extension: "conf",
+				parse: () => ({ region: "eu", when }),
+				stringify: (document) => {
+					written = document;
+					return "region = us\n";
+				},
+			},
+		});
+		await writeFile(join(tempDir, "state.conf"), "region = eu\n");
+		await store.patch({ region: "us" });
+		expect(written?.when).toBe(when);
+	});
+
+	it("reads a raw field as the format parsed it, which need not be JSON", async () => {
+		const when = new Date(0);
+		const store = createStore({
+			dirPath: tempDir,
+			name: "state",
+			fields: { when: { raw: true } },
+			format: { ...lines, parse: () => ({ when }) },
+		});
+		await writeFile(join(tempDir, "state.conf"), "when = then\n");
+		expect((await store.read()).when).toBe(when);
 	});
 
 	it("rejects a file its parse returns undefined for, and leaves it as it is", async () => {
@@ -559,6 +613,50 @@ describe("format", () => {
 		expect(() =>
 			createStore({ dirPath: tempDir, name: "state", fields: {}, format: { ...lines, extension } }),
 		).toThrow(expect.objectContaining({ code: "PATH" }));
+	});
+});
+
+describe("raw fields", () => {
+	const rawStore = () =>
+		createStore({ dirPath: tempDir, name: "config", fields: { extra: { raw: true } } });
+
+	it("reads the value as the file holds it, with no default or check", async () => {
+		expect(await rawStore().read()).toEqual({ extra: undefined });
+		await writeFile(join(tempDir, "config.json"), JSON.stringify({ extra: { a: [1, "x"] } }));
+		expect(await rawStore().read()).toEqual({ extra: { a: [1, "x"] } });
+	});
+
+	it("writes any value JSON keeps, removes the key on undefined, and refuses the rest", async () => {
+		const store = rawStore();
+		await store.patch({ extra: ["a", 2] });
+		expect(JSON.parse(await readFile(join(tempDir, "config.json"), "utf8"))).toEqual({
+			extra: ["a", 2],
+		});
+		await store.patch({ extra: undefined });
+		expect(await readFile(join(tempDir, "config.json"), "utf8")).toBe("{}\n");
+		await expect(store.patch({ extra: Number.NaN })).rejects.toMatchObject({
+			code: "VALIDATION",
+		});
+		expect(await readFile(join(tempDir, "config.json"), "utf8")).toBe("{}\n");
+	});
+
+	it.each([
+		["schema", { raw: true, schema: z.string() }],
+		["type", { raw: true, type: "string" }],
+		["array", { raw: true, array: true }],
+		["default", { raw: true, default: "x" }],
+		["validate", { raw: true, validate: () => {} }],
+		["choices", { raw: true, choices: ["a"] }],
+	])("refuses a raw field with %s", (option, def) => {
+		const fields: FieldsDef = {};
+		Object.assign(fields, { extra: def });
+		// @ts-expect-error -- a widened FieldsDef may hold a schema whose output is not JSON data
+		expect(() => createStore({ dirPath: tempDir, name: "config", fields })).toThrow(
+			expect.objectContaining({
+				code: "DEFINITION",
+				message: `field "extra" mixes "raw" with "${option}" — a raw field keeps the value as the file holds it`,
+			}),
+		);
 	});
 });
 

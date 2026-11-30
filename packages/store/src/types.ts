@@ -2,7 +2,7 @@
 // @crustjs/store — Public type contracts
 // ────────────────────────────────────────────────────────────────────────────
 
-import type { JsonCompatible, JsonValue } from "@crustjs/utils/json";
+import type { JsonCompatible } from "@crustjs/utils/json";
 import type { BaseValueType, ResolvePrimitive } from "@crustjs/utils/primitive";
 import type { InferOutput, StandardSchema } from "@crustjs/utils/schema";
 
@@ -21,6 +21,8 @@ export type ValueType = BaseValueType;
 interface FieldDefBase<V> {
 	/** Standard Schemas are an exclusive definition mode. */
 	schema?: never;
+	/** A raw field is an exclusive definition mode. */
+	raw?: never;
 
 	/**
 	 * Optional per-field validation function.
@@ -118,9 +120,25 @@ interface BooleanArrayFieldDef extends ArrayFieldBase<Array<boolean>> {
 interface SchemaFieldDef {
 	/** Standard Schema that owns validation, transformation, defaults, and optionality. */
 	schema: StandardSchema<unknown, unknown>;
+	raw?: never;
 	// Keep these discriminants so core-field validate callbacks retain contextual typing.
 	type?: BaseValueType;
 	array?: true;
+	default?: never;
+	validate?: never;
+	choices?: never;
+}
+
+/**
+ * A field the store keeps as the file holds it: `read()` returns the value as the file's format
+ * parsed it, which for a custom `format` need not be JSON, with no default, coercion or check. A
+ * mutation writes a value only if it survives a JSON round trip; `undefined` removes the key.
+ */
+interface RawFieldDef {
+	raw: true;
+	schema?: never;
+	type?: never;
+	array?: never;
 	default?: never;
 	validate?: never;
 	choices?: never;
@@ -131,13 +149,15 @@ interface SchemaFieldDef {
  *
  * Core definitions are discriminated by `type` and `array`. Schema-backed
  * definitions use a `schema` key and cannot mix schema semantics with
- * `default` or `validate`.
+ * `default` or `validate`. A raw definition, `{ raw: true }`, keeps the value as
+ * the file holds it and takes no other key.
  *
  * @example
  * ```ts
  * const fields = {
  *   theme: { type: "string", default: "light" },
  *   port: { schema: z.coerce.number().int().positive() },
+ *   extra: { raw: true },
  * } satisfies FieldsDef;
  * ```
  */
@@ -148,7 +168,8 @@ export type FieldDef =
 	| StringArrayFieldDef
 	| NumberArrayFieldDef
 	| BooleanArrayFieldDef
-	| SchemaFieldDef;
+	| SchemaFieldDef
+	| RawFieldDef;
 
 /** Record mapping field names to their definitions. */
 export type FieldsDef = Record<string, FieldDef>;
@@ -167,8 +188,12 @@ type JsonCompatibleField<D> = D extends { schema: infer S extends StandardSchema
 
 type JsonCompatibleFields<F extends FieldsDef> = { [K in keyof F]: JsonCompatibleField<F[K]> };
 
-/** The store's in-memory JSON document keyed by field name. */
-export type StoreDocument = Record<string, JsonValue | undefined>;
+/**
+ * An object as a store file holds it, keyed by field name: what the format's `parse` returned, or
+ * what a mutation is about to write. The store narrows only the declared fields it reads.
+ */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- A store file holds whatever its format parsed: the store narrows only the declared fields it reads and carries every other key to stringify untouched.
+export type StoreFileObject = { readonly [key: string]: unknown };
 
 // ────────────────────────────────────────────────────────────────────────────
 // InferStoreConfig — Type inference from field definitions
@@ -177,24 +202,25 @@ export type StoreDocument = Record<string, JsonValue | undefined>;
 /**
  * Infer the resolved type for a single field definition.
  *
+ * - **raw** → `unknown`: the value as the file's format parsed it
  * - **schema** → the schema's exact output type
  * - **array** → `primitive[]` (or `primitive[] | undefined` if no default)
  * - **has default** → `primitive` (guaranteed present)
  * - **no default** → `primitive | undefined` (optional)
  */
-type InferFieldValue<F extends FieldDef> = F extends {
-	schema: infer S extends StandardSchema;
-}
-	? InferOutput<S>
-	: F extends { type: ValueType }
-		? F extends { array: true }
-			? F extends { default: ReadonlyArray<ResolvePrimitive<F["type"]>> }
-				? Array<FieldItem<F>>
-				: Array<FieldItem<F>> | undefined
-			: F extends { default: ResolvePrimitive<F["type"]> }
-				? FieldItem<F>
-				: FieldItem<F> | undefined
-		: never;
+type InferFieldValue<F extends FieldDef> = F extends { raw: true }
+	? unknown
+	: F extends { schema: infer S extends StandardSchema }
+		? InferOutput<S>
+		: F extends { type: ValueType }
+			? F extends { array: true }
+				? F extends { default: ReadonlyArray<ResolvePrimitive<F["type"]>> }
+					? Array<FieldItem<F>>
+					: Array<FieldItem<F>> | undefined
+				: F extends { default: ResolvePrimitive<F["type"]> }
+					? FieldItem<F>
+					: FieldItem<F> | undefined
+			: never;
 
 /** A core field's value, or one item of an array field: its `choices` union when declared. */
 type FieldItem<F extends { type: ValueType }> = F extends {
@@ -269,9 +295,13 @@ export interface StoreFormat {
 	/** The file's extension, without the dot: `name: "config"` with `"toml"` is `config.toml`. */
 	readonly extension: string;
 	/** Reads the file's text into an object of fields. */
+	// oxlint-disable-next-line quality/no-unknown-returns -- A format's parse is the caller's own parser and may return any value; the store narrows the root and each declared field where it reads them.
 	readonly parse: (text: string) => unknown;
-	/** Writes an object of fields as the file's text, the reverse of `parse`. */
-	readonly stringify: (document: Record<string, unknown>) => string;
+	/**
+	 * Writes an object of fields as the file's text, the reverse of `parse`: the declared fields that
+	 * are set, and the keys the store does not declare as `parse` returned them.
+	 */
+	readonly stringify: (document: StoreFileObject) => string;
 }
 
 /**
