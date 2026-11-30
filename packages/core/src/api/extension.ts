@@ -179,7 +179,7 @@ export interface ExtensionContext<
 	 *   that does not start at the root, and the `PARSE` and `VALIDATION` errors the command's
 	 *   own invocation would fail with
 	 *
-	 * @example `await ctx.parseCommandArgv(["tool", "db", "migrate"], ["--to", "3"])` → `{ path: ["tool", "db", "migrate"], args: {}, flags: { to: 3 } }`
+	 * @example `await ctx.parseCommandArgv(["tool", "db", "migrate"], ["--to", "3"])` → `{ path: ["tool", "db", "migrate"], args: {}, flags: { to: 3 }, command: { meta: { name: "migrate" }, … } }`
 	 */
 	readonly parseCommandArgv: (
 		path: ReadonlyArray<string>,
@@ -300,6 +300,11 @@ export interface ParsedCommandArgv {
 	readonly path: readonly [string, ...Array<string>];
 	readonly args: CommandValues;
 	readonly flags: CommandValues;
+	/**
+	 * The command's snapshot, from the same projection as {@link ExtensionContext.command}:
+	 * projected when first read, its children built only when read.
+	 */
+	readonly command: CommandSnapshot;
 }
 
 /** The context {@link ExtensionHooks.setup} receives. */

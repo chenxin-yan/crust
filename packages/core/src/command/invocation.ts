@@ -83,6 +83,7 @@ import {
 	createSnapshotProjector,
 	extraEntries,
 } from "./snapshot.ts";
+import type { CommandSnapshot } from "./snapshot.ts";
 import type { CommandShape, ShapeRunOutcome } from "./typed-run.ts";
 
 /** The process's stdout or stderr. Only a terminal has a width, and reading it needs the stream. */
@@ -887,6 +888,7 @@ async function parseCommandArgv(
 	root: CommandNode,
 	path: ReadonlyArray<string>,
 	argv: ReadonlyArray<string>,
+	snapshotAt: SnapshotAt,
 ): Promise<ParsedCommandArgv> {
 	if (path[0] !== root.meta.name) {
 		throw new CrustError(
@@ -898,7 +900,14 @@ async function parseCommandArgv(
 	const parsed = parseArgs(command, [...argv]);
 	validateParsed(command, parsed);
 	const { args, flags } = await applySchemas(command, parsed);
-	return { path: Object.freeze([...commandPath]), args, flags };
+	return {
+		path: Object.freeze([...commandPath]),
+		args,
+		flags,
+		get command() {
+			return snapshotAt(command, commandPath);
+		},
+	};
 }
 
 function resolveStructuredInput(
@@ -921,20 +930,27 @@ function lazySnapshots(
 	prepared: PreparedInvocation,
 	command: CommandNode,
 	commandPath: ReadonlyArray<string>,
-): Pick<ExtensionContext, "rootCommand" | "command"> {
+): Pick<ExtensionContext, "rootCommand" | "command"> & { readonly at: SnapshotAt } {
 	const project = createSnapshotProjector(prepared.rootNode);
+	const at: SnapshotAt = (node, path) => {
+		const snapshot = project(node);
+		// `unknownCommand(command, name)` reads it.
+		snapshotPaths.set(snapshot, path);
+		return snapshot;
+	};
 	return {
 		get rootCommand() {
 			return project(prepared.rootNode);
 		},
 		get command() {
-			const snapshot = project(command);
-			// `unknownCommand(command, name)` reads it.
-			snapshotPaths.set(snapshot, commandPath);
-			return snapshot;
+			return at(command, commandPath);
 		},
+		at,
 	};
 }
+
+/** The snapshot of a prepared command at its canonical path, from one invocation's projection. */
+type SnapshotAt = (node: CommandNode, commandPath: ReadonlyArray<string>) => CommandSnapshot;
 
 /**
  * The flag handler that takes the invocation: eager handlers first, then the flag given
@@ -1076,7 +1092,7 @@ async function dispatch(
 		commandPath,
 		commandPathOf: (definition: AnyCommandDefinition) => commandPathOf(rootNode, definition),
 		parseCommandArgv: (path: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
-			parseCommandArgv(rootNode, path, commandArgv),
+			parseCommandArgv(rootNode, path, commandArgv, snapshots.at),
 		get args() {
 			return bound.args;
 		},
@@ -1462,7 +1478,7 @@ async function renderFailure(
 			commandPathOf: (definition: AnyCommandDefinition) =>
 				commandPathOf(prepared.rootNode, definition),
 			parseCommandArgv: (path, commandArgv) =>
-				parseCommandArgv(prepared.rootNode, path, commandArgv),
+				parseCommandArgv(prepared.rootNode, path, commandArgv, snapshots.at),
 			args: Object.freeze({}),
 			flags: Object.freeze({}),
 			sources: Object.freeze({ args: sourceRecord([]), flags: sourceRecord([]) }),

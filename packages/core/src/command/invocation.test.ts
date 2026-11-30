@@ -594,6 +594,10 @@ describe("Invocation pipeline — parseCommandArgv", () => {
 				path: ["app", "users", "delete"],
 				args: { id: "u_1" },
 				flags: { force: true, region: "eu", tag: ["A"], trace: true },
+				command: expect.objectContaining({
+					meta: expect.objectContaining({ name: "delete" }),
+					args: [expect.objectContaining({ name: "id", required: true })],
+				}),
 			},
 		]);
 		// Only the preview invocation's own hooks and action ran; no sibling recipe was built.
