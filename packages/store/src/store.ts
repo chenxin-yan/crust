@@ -203,11 +203,8 @@ function enqueue<T>(
 	});
 	const tail = run.catch(() => {});
 	mutationQueues.set(filePath, tail);
-	void tail.then(() => {
-		if (mutationQueues.get(filePath) === tail) {
-			mutationQueues.delete(filePath);
-		}
-	});
+	// The cleanup returns a boolean, so the detached chain never resolves with the caller's config.
+	void tail.then(() => mutationQueues.get(filePath) === tail && mutationQueues.delete(filePath));
 	if (signal === undefined) {
 		return run;
 	}

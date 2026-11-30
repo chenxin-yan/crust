@@ -58,7 +58,7 @@ for r in "\${COMPREPLY[@]}"; do printf '%s\\n' "$r"; done
 	return out
 		.split("\n")
 		.filter((l) => l.length > 0)
-		.sort();
+		.toSorted();
 }
 
 afterEach(reapBoundedProcesses);
@@ -110,7 +110,7 @@ describe("renderBash · behavioural subprocess tests", () => {
 			"--target",
 			"",
 		]);
-		expect(completions.sort()).toEqual(["browser", "bun", "node"]);
+		expect(completions.toSorted()).toEqual(["browser", "bun", "node"]);
 	});
 });
 
@@ -440,7 +440,7 @@ describe("renderBash · punctuation shorts", () => {
 				"-\\`",
 				"-+",
 				"--money",
-			].sort(),
+			].toSorted(),
 		);
 	});
 

@@ -231,7 +231,7 @@ function specFor(spec: SpecDocument, target: string): JsonValue {
 const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 
 /** `key=value`; `true`, `false`, `null`, and JSON numbers become JSON values, like `gh api -F`. */
-function parseField(field: string): [string, JsonValue] {
+function parseField(field: string): [string, string | number | boolean | null] {
 	const at = field.indexOf("=");
 	if (at <= 0) {
 		throw new CrustError("PARSE", "Invalid -F value: expected key=value.", { flag: "field" });

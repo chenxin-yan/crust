@@ -51,7 +51,7 @@ export function visibleSectionsFor(
 		if (sections.length > 0) {
 			groups.push({ path, sections });
 		}
-		for (const [name, child] of Object.entries(command.subCommands).sort(([a], [b]) =>
+		for (const [name, child] of Object.entries(command.subCommands).toSorted(([a], [b]) =>
 			a.localeCompare(b),
 		)) {
 			if (isListed(child)) {

@@ -162,7 +162,7 @@ export function renderCommandPage(
 			lines.push(
 				`.Bl -tag -width ${Math.max(8, ...children.map((child) => commandLabel(child).length))}n`,
 			);
-			for (const child of children.sort(byName)) {
+			for (const child of children.toSorted(byName)) {
 				lines.push(`.It Nm ${commandLabel(child)}`);
 				const body = formatDescription(
 					child.description?.trim(),
@@ -191,7 +191,7 @@ export function renderCommandPage(
 				lines.push(`.Ss ${macroArgument(heading)}`);
 			}
 			lines.push(`.Bl -tag -width ${Math.max(8, ...flags.map((flag) => flagLabel(flag).length))}n`);
-			for (const flag of flags.sort(byName)) {
+			for (const flag of flags.toSorted(byName)) {
 				lines.push(`.It ${flagMacros(flag)}`);
 				const body = formatDescription(
 					flag.description,
@@ -231,7 +231,7 @@ export function renderCommandPage(
 	for (const metadataSection of sectionsFor(command.sections, MAN)) {
 		lines.push(`.Sh ${shTitle(metadataSection.title)}`, ...bodyLines(metadataSection.body));
 	}
-	const related = [...(parent ? [parent] : []), ...[...command.children].sort(byName)];
+	const related = [...(parent ? [parent] : []), ...command.children.toSorted(byName)];
 	if (related.length > 0) {
 		lines.push(
 			".Sh SEE ALSO",

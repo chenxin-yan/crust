@@ -37,7 +37,7 @@ export function landingTwoslash(): Plugin {
 		},
 		async load(id) {
 			if (id !== RESOLVED_ID) {
-				return;
+				return undefined;
 			}
 			const shiki = await highlighter;
 			const out: Record<string, Root> = {};

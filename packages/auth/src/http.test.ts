@@ -69,6 +69,28 @@ describe("requestJson", () => {
 		},
 	);
 
+	it.each([
+		["own", (code: unknown) => ({ code }), true],
+		["cause's", (code: unknown) => ({ cause: { code } }), true],
+		["own non-string", () => ({ code: ["ECONNREFUSED"] }), false],
+		["cause's non-string", () => ({ cause: { code: ["ECONNREFUSED"] } }), false],
+	])(
+		"marks a connect failure unsent only for a string code: %s code",
+		async (_name, fields, unsent) => {
+			vi.stubGlobal("fetch", async () => {
+				throw Object.assign(new TypeError("fetch failed"), fields("ECONNREFUSED"));
+			});
+			const error = await requestJson(
+				globalThis.fetch,
+				"https://as.example/token",
+				{ method: "GET" },
+				{},
+			).catch((error_: unknown) => error_);
+			expect(error).toBeInstanceOf(NetworkError);
+			expect(unsentRequests.has(error as NetworkError)).toBe(unsent);
+		},
+	);
+
 	it("refuses a custom fetch's body stream of anything but bytes, before reading it all", async () => {
 		const endless = new ReadableStream({
 			pull(controller) {

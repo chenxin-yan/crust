@@ -323,7 +323,7 @@ describe("scaffold", () => {
 
 			await scaffoldCopyDir({ conflict: "replace" });
 
-			expect(readdirSync(destDir).sort()).toEqual([".git", "file.txt"]);
+			expect(readdirSync(destDir).toSorted()).toEqual([".git", "file.txt"]);
 			expect(readOutputFile("file.txt")).toBe("new content");
 			expect(readOutputFile(join(".git", "HEAD"))).toBe("ref: refs/heads/main\n");
 		});
@@ -422,7 +422,8 @@ describe("scaffold", () => {
 		const result = await scaffoldCopyDir();
 
 		const nested = join("config", ".eslintrc.json");
-		expect([...result.files].sort()).toEqual([".gitignore", nested]);
+		// `files` is sorted, as `ScaffoldResult` promises.
+		expect(result.files).toEqual([".gitignore", nested]);
 		expect(existsSync(join(destDir, "_gitignore"))).toBe(false);
 		expect(readOutputFile(".gitignore")).toBe("node_modules\ndist\n");
 		expect(readOutputFile(nested)).toBe('{ "root": true }');

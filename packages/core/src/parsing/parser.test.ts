@@ -862,6 +862,17 @@ describe("parseArgs \u2014 default coercion symmetry", () => {
 		expect(received).toBe("42");
 	});
 
+	it("parses the default of a non-string definition that carries `parse`, as it parses the flag given", () => {
+		// From JavaScript: the types allow `parse` on string definitions only.
+		const parse = (raw: string) => Number(raw) * 10;
+		const cmd = makeNode({
+			meta: "test",
+			flags: { n: { type: "number", default: 2, parse } as never },
+		});
+		expect(parseArgs(cmd, []).flags.n).toBe(20);
+		expect(parseArgs(cmd, ["--n", "2"]).flags.n).toBe(20);
+	});
+
 	it("names the flag whose dynamic definition is invalid", () => {
 		const short: string = "vv";
 		expect(() => new Crust("test").flags({ verbose: { type: "boolean", short } })).toThrow(

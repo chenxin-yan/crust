@@ -76,7 +76,7 @@ async function snapshot(variable?: string, value?: string): Promise<void> {
 			projectSkillsDir,
 			globalSkillsDir,
 		}));
-	const result: Snapshot = { version, agents, reads: [...reads].sort() };
+	const result: Snapshot = { version, agents, reads: [...reads].toSorted() };
 	console.log(RESULT_PREFIX + JSON.stringify(result));
 }
 
@@ -193,7 +193,7 @@ async function generate(): Promise<{ version: string; source: string }> {
 				row: override ? [...row, override.variable, override.rest] : row,
 			};
 		})
-		.sort((a, b) => (a.id < b.id ? -1 : 1));
+		.toSorted((a, b) => (a.id < b.id ? -1 : 1));
 
 	const license = readFileSync(
 		join(dirname(fileURLToPath(import.meta.resolve("skills/package.json"))), "LICENSE"),

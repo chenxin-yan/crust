@@ -300,6 +300,26 @@ describe("renderManPageMdoc", () => {
 		}
 	});
 
+	it("lists subcommands, flags and related pages by name, whatever their definition order", async () => {
+		const leaf = (name: string) => defineCommand(name, (cmd) => cmd.action(() => {}));
+		const root = await new Crust("demo")
+			.flags({ zulu: { type: "boolean" }, alpha: { type: "boolean" }, mike: { type: "boolean" } })
+			.add(leaf("zulu"), leaf("alpha"), leaf("mike"))
+			.action(() => {})
+			.snapshot();
+		const mdoc = renderManPageMdoc({ root, section: 1 });
+
+		expect(mdoc).toContain(
+			".Sh SUBCOMMANDS\n.Bl -tag -width 8n\n.It Nm alpha\n.It Nm mike\n.It Nm zulu\n.El\n",
+		);
+		expect(mdoc).toContain(
+			".Sh OPTIONS\n.Bl -tag -width 8n\n.It Fl Fl alpha\n.It Fl Fl mike\n.It Fl Fl zulu\n.El\n",
+		);
+		expect(mdoc).toMatch(
+			/\.Sh SEE ALSO\n\.Xr demo-alpha 1 ,\n\.Xr demo-mike 1 ,\n\.Xr demo-zulu 1\n$/,
+		);
+	});
+
 	it("renders subcommand aliases inline next to the canonical name", async () => {
 		const app = new Crust("demo", { description: "Demo CLI for alias tests." })
 			.add(

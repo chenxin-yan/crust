@@ -84,7 +84,8 @@ function resultFromOutcome(outcome: RunOutcome<unknown>): CallToolResult {
 		}
 		case "handled":
 			return text(outcome.stdout);
-		case "failed":
+		default:
+			// `failureText` takes only a failed outcome, so a new status fails to compile here.
 			return text(failureText(outcome));
 	}
 }

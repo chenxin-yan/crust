@@ -128,7 +128,7 @@ describe("createContextResolver", () => {
 			]);
 			const pulled = bag.slow;
 			let settled = false;
-			const draining = resolver.settle().then(() => {
+			const draining = resolver.settle().finally(() => {
 				settled = true;
 			});
 

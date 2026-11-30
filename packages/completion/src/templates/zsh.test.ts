@@ -352,7 +352,7 @@ print -rl -- \${(u)\${\${(M)\${(f)all//$'\\r'/}:#CAND:*}#CAND:}}
 	return stdout
 		.split("\n")
 		.filter((candidate) => candidate !== "")
-		.sort();
+		.toSorted();
 }
 
 /** Core accepts a one-character alias with one dash (`-P`); completion reads that from the doc model. */
@@ -420,7 +420,7 @@ describeIfZsh("renderZsh · punctuation shorts", () => {
 
 	it("offers every punctuation short as typed", async () => {
 		expect(await zshComplete(scriptPath, "mycli -")).toEqual(
-			["-.", "-:", "-[", "-'", "-$", "-+", "--money"].sort(),
+			["-.", "-:", "-[", "-'", "-$", "-+", "--money"].toSorted(),
 		);
 	});
 

@@ -125,7 +125,7 @@ function collectCommands(
 }
 
 function sortedChildren(node: CommandDocumentation): Array<CommandDocumentation> {
-	return [...node.children].sort((a, b) => a.name.localeCompare(b.name));
+	return node.children.toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
 function normalizeName(raw: string): string {
@@ -402,7 +402,7 @@ function renderRunnableCommandSections(
 	}
 
 	if (node.flags.length > 0) {
-		const flags = [...node.flags].sort((a, b) => a.name.localeCompare(b.name));
+		const flags = node.flags.toSorted((a, b) => a.name.localeCompare(b.name));
 		lines.push("## Flags", "", ...renderFlagsTable(flags), "");
 	}
 

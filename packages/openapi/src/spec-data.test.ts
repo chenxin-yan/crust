@@ -229,7 +229,7 @@ describe("spec data files", () => {
 	it("are an index, root.json and a file per top-level group beside spec.json, the same every build", async () => {
 		const files = await runBuildHooks(appOf(chained()));
 
-		expect([...files.files.keys()].sort()).toEqual([
+		expect([...files.files.keys()].toSorted()).toEqual([
 			"openapi/groups/g-dns.json",
 			"openapi/groups/g-users.json",
 			"openapi/index.json",
@@ -613,7 +613,7 @@ describe("spec data files", () => {
 		const plain = () => defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
 		const files = await ship(appOf(plain()));
 
-		expect([...files.keys()].sort()).toEqual(["openapi/index.json", "openapi/spec.json"]);
+		expect([...files.keys()].toSorted()).toEqual(["openapi/index.json", "openapi/spec.json"]);
 		expect(JSON.parse(files.get("openapi/index.json")!).groups).toEqual(
 			["a", "b", "c"].map((name) => expect.objectContaining({ name, file: "spec.json" })),
 		);
@@ -648,7 +648,7 @@ describe("spec data files", () => {
 			appOf(defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" })),
 		);
 
-		expect([...files.keys()].sort()).toEqual(["openapi/index.json", "openapi/spec.json"]);
+		expect([...files.keys()].toSorted()).toEqual(["openapi/index.json", "openapi/spec.json"]);
 	});
 
 	it("name a long group's file within file system limits", async () => {
@@ -681,7 +681,7 @@ describe("spec data files", () => {
 		const files = await ship(appOf(named()));
 		const app = appOf(named());
 
-		expect([...files.keys()].filter((path) => path.includes("/groups/")).sort()).toEqual([
+		expect([...files.keys()].filter((path) => path.includes("/groups/")).toSorted()).toEqual([
 			"openapi/groups/g-con.json",
 			"openapi/groups/g-dns.json",
 			"openapi/groups/g-users.2.json",

@@ -251,7 +251,7 @@ describe("encrypted records", () => {
 		const text = readFileSync(w.file, "utf8");
 		expect(text).not.toContain("SENTINEL");
 		const stored = w.document().records[source.key];
-		expect(Object.keys(stored.secret).sort()).toEqual(["ciphertext", "iv"]);
+		expect(Object.keys(stored.secret).toSorted()).toEqual(["ciphertext", "iv"]);
 		expect(stored).toMatchObject({
 			scope: "read",
 			tokenType: "Bearer",

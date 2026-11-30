@@ -16,6 +16,7 @@ export type Awaitable<T> = T | Promise<T>;
  * into `never`, `Record<never, never>` stays in intersections, and `unknown` satisfies no
  * record constraint. Not for values: as a value type it would accept any non-nullish value.
  */
+// oxlint-disable-next-line typescript/no-empty-object-type -- only `{}` both satisfies record constraints and drops out of intersections: `Record<never, never>` stays in them, and `unknown` satisfies no record.
 export type NoKeys = {};
 export type Simplify<T> = { [K in keyof T]: T[K] };
 

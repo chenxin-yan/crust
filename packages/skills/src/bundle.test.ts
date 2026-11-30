@@ -2,9 +2,17 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { loadBundleFiles } from "./bundle.ts";
+
+// Node lists a directory sorted on POSIX; reversed, the order the code returns is its own.
+vi.mock("node:fs/promises", async (importOriginal) => {
+	const fs = await importOriginal<typeof import("node:fs/promises")>();
+	const readdir = (async (...args: Parameters<typeof fs.readdir>) =>
+		(await fs.readdir(...args)).toReversed()) as typeof fs.readdir;
+	return { ...fs, readdir };
+});
 
 // ────────────────────────────────────────────────────────────────────────────
 // Test helpers
@@ -54,13 +62,39 @@ describe("loadBundleFiles", () => {
 		);
 
 		const { files } = await loadBundleFiles(dir);
-		const paths = files.map((f) => f.path).sort();
+		const paths = files.map((f) => f.path).toSorted();
 		expect(paths).toContain("SKILL.md");
 		expect(paths).toContain("node_modules/left-pad/index.js");
 		expect(paths).toContain(".env.example");
 		expect(paths).toContain(".tool-versions");
 		expect(paths).toContain(".DS_Store");
 		expect(paths).toContain(".git/HEAD");
+	});
+
+	it("lists files in path order, each directory's entries sorted, whatever order the directory reads in", async () => {
+		const dir = await writeBundle("---\nname: ordered\ndescription: Ordered files\n---\n");
+		await mkdir(join(dir, "docs", "zeta"), { recursive: true });
+		for (const file of [
+			"zulu.md",
+			"kilo.md",
+			"alpha.md",
+			"docs/mike.md",
+			"docs/zeta/b.md",
+			"docs/a.md",
+		]) {
+			await writeFile(join(dir, file), file);
+		}
+
+		const { files } = await loadBundleFiles(dir);
+		expect(files.map((f) => f.path)).toEqual([
+			"SKILL.md",
+			"alpha.md",
+			"docs/a.md",
+			"docs/mike.md",
+			"docs/zeta/b.md",
+			"kilo.md",
+			"zulu.md",
+		]);
 	});
 
 	it("survives an internal directory symlink cycle without unbounded recursion", async () => {
@@ -73,7 +107,7 @@ describe("loadBundleFiles", () => {
 		await symlink(".", join(dir, "loop"));
 
 		const { files } = await loadBundleFiles(dir);
-		const paths = files.map((f) => f.path).sort();
+		const paths = files.map((f) => f.path).toSorted();
 		expect(paths).toEqual(["SKILL.md"]);
 	});
 

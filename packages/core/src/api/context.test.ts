@@ -922,7 +922,7 @@ describe("Context-owned flags at use sites", () => {
 		// @ts-expect-error -- TypeScript rejects the replacement too (FIX_DUPLICATE_CONTEXT)
 		const app = new Crust("cli").provide(old()).extend(ext);
 		const snapshot = await app.add(list).snapshot();
-		expect(flagsOf(snapshot).sort()).toEqual(["current", "old"]);
+		expect(flagsOf(snapshot).toSorted()).toEqual(["current", "old"]);
 		expect(flagsOf(snapshot.subCommands.list!)).toEqual(["current"]);
 	});
 

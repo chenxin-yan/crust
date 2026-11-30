@@ -55,7 +55,7 @@ function stubApi(respond: (call: ApiCall) => Response | Promise<Response>): Arra
  */
 async function withApi(
 	w: TokenWorld,
-	use: (api: ApiClient) => Promise<void>,
+	use: (api: ApiClient) => Promise<unknown>,
 	options: { baseUrl?: string; envToken?: string; signal?: AbortSignal } = {},
 ) {
 	vi.stubEnv("ACME_TOKEN", options.envToken ?? "");
@@ -71,13 +71,13 @@ async function withApi(
 		spec: { openapi: "3.1.0", paths: {} },
 		baseUrl: options.baseUrl ?? "https://api.example.com/v1",
 	}).auth(bearerAuth(auth.token));
-	const app = new Crust("acme")
-		.extend(acme.extension)
-		.add(
-			defineCommand("call", {}, (command) =>
-				command.use(acme.client).action(async ({ ctx }) => use(await ctx.api)),
-			),
-		);
+	const app = new Crust("acme").extend(acme.extension).add(
+		defineCommand("call", {}, (command) =>
+			command.use(acme.client).action(async ({ ctx }) => {
+				await use(await ctx.api);
+			}),
+		),
+	);
 	const outcome = await app.run(["call"], undefined, { signal: options.signal });
 	if (outcome.status === "failed") {
 		throw outcome.error;
@@ -100,7 +100,7 @@ describe("bearer tokens for the API", () => {
 		const w = world();
 		await login(w.source(), { expiresAt: undefined });
 		const calls = stubApi(() => new Response("{}"));
-		const result = withApi(w, (api) => api.fetch("/me").then(() => {}), { baseUrl });
+		const result = withApi(w, (api) => api.fetch("/me"), { baseUrl });
 		if (allowed) {
 			await result;
 			expect(calls.map((call) => call.authorization)).toEqual(["Bearer AT1"]);
@@ -119,7 +119,7 @@ describe("bearer tokens for the API", () => {
 				? new Response(null, { status: 302, headers: { location: "https://files.example/x" } })
 				: new Response("{}"),
 		);
-		await withApi(w, (api) => api.fetch("/download").then(() => {}));
+		await withApi(w, (api) => api.fetch("/download"));
 		expect(calls).toEqual([
 			{ url: "https://api.example.com/v1/download", authorization: "Bearer SENTINEL_AT_1" },
 			{ url: "https://files.example/x", authorization: null },
@@ -204,7 +204,7 @@ describe("bearer tokens for the API", () => {
 		});
 		await login(w.source(), { expiresAt: undefined });
 		const calls = stubApi(unauthorized);
-		const error = await withApi(w, (api) => api.fetch("/me").then(() => {}), {
+		const error = await withApi(w, (api) => api.fetch("/me"), {
 			signal: controller.signal,
 		}).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(AbortError);
@@ -234,9 +234,7 @@ describe("bearer tokens for the API", () => {
 		});
 		expect(w.requests).toEqual([]);
 		expect(calls).toEqual([{ url: "https://api.example.com/v1/status", authorization: null }]);
-		await expect(withApi(w, (api) => api.fetch("/me").then(() => {}))).rejects.toBeInstanceOf(
-			LoginRequiredError,
-		);
+		await expect(withApi(w, (api) => api.fetch("/me"))).rejects.toBeInstanceOf(LoginRequiredError);
 	});
 
 	it("bearerAuth(auth.token) refreshes the client's login once on a 401", async () => {

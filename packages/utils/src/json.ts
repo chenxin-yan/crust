@@ -17,7 +17,10 @@ export type JsonCompatible<T> = T extends JsonValue
 			? { [K in keyof T]: JsonCompatible<T[K]> }
 			: T extends object
 				? {
-						[K in keyof T]: JsonCompatible<T[K]> | ({} extends Pick<T, K> ? undefined : never);
+						[K in keyof T]:
+							| JsonCompatible<T[K]>
+							// oxlint-disable-next-line typescript/no-empty-object-type -- `{} extends Pick<T, K>` tests that `K` is optional; the repo names this `{}` `NoKeys` in core, which utils cannot import, and another spelling of `{}` would only hide it.
+							| ({} extends Pick<T, K> ? undefined : never);
 					}
 				: never;
 

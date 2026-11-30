@@ -709,7 +709,7 @@ function apiExtension(
 		.onError((error, ctx) => {
 			const failure = base.indexFailure;
 			if (failure === undefined || error === failure) {
-				return;
+				return undefined;
 			}
 			return () => ctx.stderr(`Error: ${failure.message}`);
 		});

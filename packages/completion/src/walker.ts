@@ -31,34 +31,35 @@ type ValueShape =
 	| ({ type: "string" } & StringCompletion);
 
 /**
- * Map a Core value type onto its completion shape. url/path/json consume
- * string tokens but keep their completion intent; schema-backed args
- * (`undefined`) complete as free-form strings. A count takes no value, as a boolean.
+ * The completion shape of each Core value type. url/path/json consume string tokens but keep
+ * their completion intent. A count takes no value, as a boolean.
+ */
+const VALUE_SHAPES = {
+	boolean: { type: "boolean" },
+	number: { type: "number" },
+	count: { type: "boolean" },
+	integer: { type: "number" },
+	path: { type: "string", valueCompletion: "files" },
+	url: { type: "string", valueCompletion: "none" },
+	json: { type: "string", valueCompletion: "none" },
+	string: { type: "string" },
+} satisfies Record<ValueType | "count", ValueShape>;
+
+/**
+ * Map a Core value type onto its completion shape: a string with `choices` completes them, and
+ * schema-backed args (`undefined`) complete as free-form strings.
  */
 function valueShape(
 	type: ValueType | "count" | undefined,
 	choices: ReadonlyArray<string> | undefined,
 ): ValueShape {
-	switch (type) {
-		case "boolean":
-		case "number":
-			return { type };
-		case "count":
-			return { type: "boolean" };
-		case "integer":
-			return { type: "number" };
-		case "path":
-			return { type: "string", valueCompletion: "files" };
-		case "url":
-		case "json":
-			return { type: "string", valueCompletion: "none" };
-		case "string":
-			return choices !== undefined && choices.length > 0
-				? { type: "string", choices }
-				: { type: "string" };
-		case undefined:
-			return { type: "string" };
+	if (type === undefined) {
+		return VALUE_SHAPES.string;
 	}
+	if (type === "string" && choices !== undefined && choices.length > 0) {
+		return { type: "string", choices };
+	}
+	return VALUE_SHAPES[type];
 }
 
 /**

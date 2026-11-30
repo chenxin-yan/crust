@@ -10,24 +10,18 @@ import { renderZsh } from "./templates/zsh.ts";
 import { walkCommand } from "./walker.ts";
 
 /** Filename convention for each shell's drop-in completion file. */
-function filenameForShell(shell: CompletionShell, binName: string): string {
-	switch (shell) {
-		case "bash":
-			// bash-completion expects the file named exactly after the command
-			// (no extension) under
-			// `~/.local/share/bash-completion/completions/`.
-			return binName;
-		case "zsh":
-			// zsh's `compinit` autoloads files named `_<command>` from $fpath.
-			return `_${binName}`;
-		case "fish":
-			// fish auto-loads `~/.config/fish/completions/<command>.fish`.
-			return `${binName}.fish`;
-		case "powershell":
-			// PowerShell autoloads no completion files; `$PROFILE` dot-sources the script.
-			return `${binName}.ps1`;
-	}
-}
+const SHELL_FILENAMES = {
+	// bash-completion expects the file named exactly after the command
+	// (no extension) under
+	// `~/.local/share/bash-completion/completions/`.
+	bash: (binName) => binName,
+	// zsh's `compinit` autoloads files named `_<command>` from $fpath.
+	zsh: (binName) => `_${binName}`,
+	// fish auto-loads `~/.config/fish/completions/<command>.fish`.
+	fish: (binName) => `${binName}.fish`,
+	// PowerShell autoloads no completion files; `$PROFILE` dot-sources the script.
+	powershell: (binName) => `${binName}.ps1`,
+} satisfies Record<CompletionShell, (binName: string) => string>;
 
 const SHELL_RENDERERS = {
 	bash: renderBash,
@@ -65,7 +59,7 @@ export function renderCompletionFiles(
 ): BuildArtifacts {
 	const { spec, binName, version, command } = prepareRender(root, options);
 	return shells.map((shell) => ({
-		path: filenameForShell(shell, binName),
+		path: SHELL_FILENAMES[shell](binName),
 		content: SHELL_RENDERERS[shell](spec, binName, version, command),
 	}));
 }

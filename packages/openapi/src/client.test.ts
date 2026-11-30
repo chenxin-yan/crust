@@ -24,7 +24,12 @@ function stubFetch(respond: (call: Call, index: number) => Response) {
 			url: url.href,
 			method: init.method ?? "GET",
 			authorization: new Headers(init.headers).get("authorization"),
-			body: init.body === null || init.body === undefined ? undefined : String(init.body),
+			body:
+				init.body === null || init.body === undefined
+					? undefined
+					: typeof init.body === "string"
+						? init.body
+						: await new Response(init.body).text(),
 		};
 		calls.push(call);
 		return respond(call, calls.length - 1);

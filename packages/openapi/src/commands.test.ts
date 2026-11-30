@@ -153,7 +153,12 @@ function stubFetch(
 			url: url.href,
 			method: init.method ?? "GET",
 			headers: Object.fromEntries(new Headers(init.headers)),
-			body: init.body === undefined || init.body === null ? undefined : String(init.body),
+			body:
+				init.body === undefined || init.body === null
+					? undefined
+					: typeof init.body === "string"
+						? init.body
+						: await new Response(init.body).text(),
 		};
 		calls.push(call);
 		return respond(call);
@@ -186,14 +191,14 @@ function surface(root: CommandSnapshot): Array<string> {
 			const path = prefix === "" ? name : `${prefix} ${name}`;
 			if (child.hasAction) {
 				const args = child.args.map((arg) => arg.name).join(",");
-				const flags = Object.keys(child.flags).sort().join(",");
+				const flags = Object.keys(child.flags).toSorted().join(",");
 				lines.push(`${path} [${args}] [${flags}]${child.outputSchema ? " output" : ""}`);
 			}
 			walk(child, path);
 		}
 	};
 	walk(root, "");
-	return lines.sort();
+	return lines.toSorted();
 }
 
 /** The message of a failed outcome. */
@@ -213,7 +218,7 @@ describe("generated commands", () => {
 		const snapshot = await app.snapshot();
 		const users = at(snapshot, "users");
 
-		expect(Object.keys(snapshot.subCommands).sort()).toEqual(["api", "get-status", "users"]);
+		expect(Object.keys(snapshot.subCommands).toSorted()).toEqual(["api", "get-status", "users"]);
 		expect(users.meta.description).toBe("Manage users");
 		expect(
 			Object.values(users.subCommands).map(({ meta }) => [meta.name, meta.description]),

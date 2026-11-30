@@ -453,20 +453,20 @@ export function currentProfiles(
 	path: string,
 ): Record<string, string> {
 	const stored = document?.currentProfile;
-	const chosen: Record<string, string> = {};
 	if (stored === undefined) {
-		return chosen;
+		return {};
 	}
 	if (!isJsonObject(stored)) {
 		throw new CredentialStoreCorruptError(path);
 	}
-	for (const [server, profile] of Object.entries(stored)) {
-		if (!isProfileName(profile)) {
-			throw new CredentialStoreCorruptError(path);
-		}
-		chosen[server] = profile;
-	}
-	return chosen;
+	return Object.fromEntries(
+		Object.entries(stored).map(([server, profile]) => {
+			if (!isProfileName(profile)) {
+				throw new CredentialStoreCorruptError(path);
+			}
+			return [server, profile];
+		}),
+	);
 }
 
 /** `document` with `chosen` as its profile choices; none removes the field. */
@@ -492,7 +492,7 @@ function aadOf(
 		issuer,
 		clientId,
 		profile,
-		...[...apiOrigins].sort(),
+		...apiOrigins.toSorted(),
 		record.generation,
 	];
 }
@@ -564,7 +564,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 		try {
 			return parseDocument(await store.read(), path);
 		} catch (error) {
-			throwStorageError(error, path, undefined);
+			return throwStorageError(error, path, undefined);
 		}
 	};
 
@@ -586,7 +586,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 			);
 			return checkDocument(written, path);
 		} catch (error) {
-			throwStorageError(error, path, signal);
+			return throwStorageError(error, path, signal);
 		}
 	};
 
@@ -598,7 +598,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 				timeout: options.lockTimeout,
 			});
 		} catch (error) {
-			throwStorageError(error, path, signal);
+			return throwStorageError(error, path, signal);
 		}
 	};
 

@@ -2,9 +2,17 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { loadPackagedSkills, SkillSourceUnavailableError } from "./source.ts";
+
+// Node lists a directory sorted on POSIX; reversed, the order the code returns is its own.
+vi.mock("node:fs", async (importOriginal) => {
+	const fs = await importOriginal<typeof import("node:fs")>();
+	const readdirSync = ((...args: Parameters<typeof fs.readdirSync>) =>
+		fs.readdirSync(...args).toReversed()) as typeof fs.readdirSync;
+	return { ...fs, readdirSync };
+});
 
 let tempRoot: string;
 
@@ -52,5 +60,20 @@ describe("packaged skill sources", () => {
 		await writeSkill(root, "demo");
 		await mkdir(join(root, "__MACOSX"), { recursive: true });
 		expect(loadPackagedSkills(root)).toMatchObject([{ name: "demo" }]);
+	});
+
+	it("lists skills by name, whatever order the directory reads in", async () => {
+		const root = join(tempRoot, "skills");
+		for (const name of ["kilo", "delta", "zulu", "alpha", "mike", "bravo"]) {
+			await writeSkill(root, name);
+		}
+		expect(loadPackagedSkills(root).map((skill) => skill.name)).toEqual([
+			"alpha",
+			"bravo",
+			"delta",
+			"kilo",
+			"mike",
+			"zulu",
+		]);
 	});
 });

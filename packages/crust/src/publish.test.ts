@@ -178,6 +178,22 @@ describe("publish manifest validation", () => {
 		writeProject({ name: "@scope/renamed", version: "1.2.3" });
 		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow("Stage is stale");
 
+		writeProject({ name: { scope: "demo" }, version: [1, 2, 3] });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			'but package.json is {"scope":"demo"}@[1,2,3].',
+		);
+
+		writeProject({ version: "1.2.3" });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			"but package.json is undefined@1.2.3.",
+		);
+
+		// JSON.parse reads a number too large for a double as Infinity, which JSON would print as null.
+		writeFileSync(join(projectDir, "package.json"), '{ "name": "@scope/demo", "version": 1e400 }');
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			"but package.json is @scope/demo@Infinity.",
+		);
+
 		rmSync(join(projectDir, "package.json"));
 		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
 			`Could not read ${join(projectDir, "package.json")} to check the staged packages against it`,
@@ -592,12 +608,22 @@ describe("publish manifest validation", () => {
 				throw new Error("spawn npm EAGAIN");
 			},
 		],
+		[
+			"non-string error fields",
+			() => ({
+				exitCode: 1,
+				stdout: '{ "error": { "code": 1e400, "summary": { "reason": "down" } } }\n',
+				stderr: "",
+			}),
+		],
 	])("aborts before any publish when the lookup is inconclusive (%s)", async (label, view) => {
 		const runNpm = mockNpm({ view });
 		await expect(publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io)).rejects.toThrow(
 			label.startsWith("E") || label === "FETCH_ERROR"
 				? new RegExp(label)
-				: /Could not check.*\n.*Nothing was published/,
+				: label === "non-string error fields"
+					? 'Infinity: {"reason":"down"}\n  Nothing was published.'
+					: /Could not check.*\n.*Nothing was published/,
 		);
 		expect(publishCalls(runNpm)).toEqual([]);
 	});

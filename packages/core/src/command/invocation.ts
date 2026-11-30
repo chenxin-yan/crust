@@ -629,16 +629,15 @@ export function buildExtensionTree(
 ): PreparedInvocation {
 	const extensions = Object.freeze([...node.extensions]);
 	// By name, not `.extend()` order, so help lists Extension flags the same for every order.
-	const extensionFlags = extensions
-		.flatMap((extension) =>
-			Object.entries(extension.flags).map(([name, { recursive = true, ...def }]) => ({
-				name,
-				def,
-				recursive,
-				by: extension.id,
-			})),
-		)
-		.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+	const extensionFlags = extensions.flatMap((extension) =>
+		Object.entries(extension.flags).map(([name, { recursive = true, ...def }]) => ({
+			name,
+			def,
+			recursive,
+			by: extension.id,
+		})),
+	);
+	extensionFlags.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 	const flagOwners = (isRoot: boolean): ReadonlyMap<string, string> =>
 		new Map(
 			extensionFlags

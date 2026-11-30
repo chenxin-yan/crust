@@ -1377,7 +1377,7 @@ function profiled(options: { env?: string; profilesEnv?: string } = {}) {
 describe("profiles", () => {
 	it("are absent without the profiles option, and status() names no profile", async () => {
 		const { auth } = await signedIn();
-		expect(Object.keys(auth).sort()).toEqual(["login", "logout", "status", "token"]);
+		expect(Object.keys(auth).toSorted()).toEqual(["login", "logout", "status", "token"]);
 		expect(await auth.status()).not.toHaveProperty("profile");
 	});
 
@@ -1576,7 +1576,7 @@ describe("profiles", () => {
 		expect(await configReason(noOrigins)).toBe("invalid-option");
 		const auth = createAuth({ ...base, profiles: {} });
 		expect(Object.isFrozen(auth) && Object.isFrozen(auth.profiles)).toBe(true);
-		expect(Object.keys(auth).sort()).toEqual([
+		expect(Object.keys(auth).toSorted()).toEqual([
 			"login",
 			"logout",
 			"profile",
@@ -1711,6 +1711,21 @@ describe("profiles", () => {
 		expect(document().encryption).toMatchObject({ kind: "aes-256-gcm" });
 		expect(Object.values(document().currentProfile)).toEqual(["work"]);
 		expect(keyring.writes()).toBe(1);
+	});
+
+	it("use() keeps every stored choice, one keyed `__proto__` included", async () => {
+		const { auth, signIn, document, app } = profiled();
+		await signIn(auth.profile("work"));
+		const internals = credentialStoreInternals(credentialStore({ app }));
+		await internals.update((stored) => ({
+			...stored!,
+			currentProfile: JSON.parse('{"__proto__":"other"}'),
+		}));
+		await auth.profiles.use("work");
+		const chosen = document().currentProfile;
+		expect(Object.keys(chosen)).toHaveLength(2);
+		expect(Object.getOwnPropertyDescriptor(chosen, "__proto__")?.value).toBe("other");
+		expect(Object.values(chosen)).toContain("work");
 	});
 
 	it("the current profile survives other profiles' refreshes and logouts, and its own logout clears it", async () => {

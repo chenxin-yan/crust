@@ -127,7 +127,10 @@ describe("generated commands in their consumers", () => {
 	it("MCP lists the visible generated commands as tools by default and calls one", async () => {
 		const calls: Array<{ url: string; body: string }> = [];
 		vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
-			calls.push({ url: url.href, body: String(init.body) });
+			calls.push({
+				url: url.href,
+				body: typeof init.body === "string" ? init.body : await new Response(init.body).text(),
+			});
 			return Response.json({ id: "1", profile: { bio: "hi" } }, { status: 201 });
 		});
 		const server = await createMcpServer(app);

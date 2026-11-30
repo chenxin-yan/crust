@@ -33,7 +33,12 @@ it("every published package with a module page is in PACKAGES under its director
 	expect(
 		Object.fromEntries(Object.entries(PACKAGES).map(([slug, pkg]) => [slug, pkg.name])),
 	).toEqual(Object.fromEntries(documented.map((pkg) => [pkg.slug, pkg.name])));
-	expect(MODULE_PACKAGES.map((pkg) => pkg.slug).sort()).toEqual(Object.keys(PACKAGES).sort());
+	// Sorted in place: the docs app's `lib` is ES2022, without `toSorted`.
+	const moduleSlugs = MODULE_PACKAGES.map((pkg) => pkg.slug);
+	const packageSlugs = Object.keys(PACKAGES);
+	moduleSlugs.sort();
+	packageSlugs.sort();
+	expect(moduleSlugs).toEqual(packageSlugs);
 });
 
 describe("remarkPackageTable", () => {

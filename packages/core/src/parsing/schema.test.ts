@@ -142,7 +142,7 @@ describe("Standard Schema on flag definitions", () => {
 		if (!(outcome.error instanceof CrustError) || !outcome.error.is("VALIDATION")) {
 			throw outcome.error;
 		}
-		expect(outcome.error.details?.issues.map((issue) => issue.path).sort()).toEqual([
+		expect(outcome.error.details?.issues.map((issue) => issue.path).toSorted()).toEqual([
 			"args.input",
 			"flags.port",
 		]);

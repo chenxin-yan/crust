@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+
 import { getAmbientTerminalIO } from "@crustjs/utils/terminal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -2398,7 +2400,7 @@ describe("Extension renderer", () => {
 				};
 			}
 			if (!claim) {
-				return;
+				return undefined;
 			}
 			return () => ctx.stderr(`claimed:${(error as Error).message}`);
 		});
@@ -3074,9 +3076,7 @@ describe("Crust .execute()", () => {
 		const recordingOnError = (seen: Array<unknown>, claim = false) =>
 			defineExtension("errors").onError((error, ctx) => {
 				seen.push(error);
-				if (claim) {
-					return () => ctx.stderr(`pretty: ${String(error)}`);
-				}
+				return claim ? () => ctx.stderr(`pretty: ${String(error)}`) : undefined;
 			});
 
 		it("renders the cleanup failure after the rendered action failure without re-running onError", async () => {
@@ -3398,7 +3398,10 @@ describe("value errors never echo the raw value", () => {
 		expect(error).toBeInstanceOf(CrustError);
 		for (let current = error; current !== undefined;) {
 			if (!(current instanceof Error)) {
+				// A `toString` holding the sentinel shows only in `String()`, its fields only in `inspect`.
+				// oxlint-disable-next-line typescript/no-base-to-string -- the default conversion is one way a cause is printed, so it is checked too.
 				expect(String(current)).not.toContain(SECRET);
+				expect(inspect(current)).not.toContain(SECRET);
 				break;
 			}
 			expect(current.message).not.toContain(SECRET);
@@ -3408,6 +3411,14 @@ describe("value errors never echo the raw value", () => {
 			current = current.cause;
 		}
 	}
+
+	it("expectNoEcho() catches the sentinel in a non-Error cause's fields and in its default conversion", () => {
+		const echoing = (cause: unknown) => () =>
+			expectNoEcho(new CrustError("PARSE", "Bad value.").withCause(cause));
+		expect(echoing({ value: SECRET })).toThrow(SECRET);
+		expect(echoing({ toString: () => SECRET })).toThrow(SECRET);
+		expect(echoing({ value: "other" })).not.toThrow();
+	});
 
 	it.each([
 		[["--port", SECRET], "Expected a number for --port."],

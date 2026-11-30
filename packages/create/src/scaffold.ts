@@ -273,8 +273,8 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 
 	// The chosen root is canonicalized once (an intentionally symlinked `dest` is followed);
 	// everything below it must stay inside that canonical directory. A destination that does
-	// not exist yet has no links to check. Paths sort in code-unit order, as `sort()` does by default.
-	const planned = [...plan].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+	// not exist yet has no links to check. Paths sort in code-unit order, as `toSorted()` does by default.
+	const planned = [...plan].toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 	const relPaths = planned.map(([relPath]) => relPath);
 	if (destStat) {
 		const realDestDir = realpathSync(destDir);

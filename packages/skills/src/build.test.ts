@@ -68,16 +68,16 @@ describe("writeSkills", () => {
 			join("demo", "commands", "demo.md"),
 			join("demo", "commands", "serve.md"),
 		]);
-		expect((await readdir(tempRoot)).sort()).toEqual(["deployment-guide", "skills"]);
+		expect((await readdir(tempRoot)).toSorted()).toEqual(["deployment-guide", "skills"]);
 		expect(await readFile(join(outDir, "demo", "SKILL.md"), "utf8")).toContain("name: demo");
 		const serve = await readFile(join(outDir, "demo", "commands", "serve.md"), "utf8");
 		expect(serve).toContain("# `demo serve`");
 		expect(serve).toContain("## Deployment\nCheck the target environment first.");
-		expect((await readdir(join(outDir, "demo"))).sort()).toEqual(["SKILL.md", "commands"]);
+		expect((await readdir(join(outDir, "demo"))).toSorted()).toEqual(["SKILL.md", "commands"]);
 		expect(await readFile(join(outDir, "deployment-guide", "references", "guide.md"), "utf8")).toBe(
 			"# Guide\n",
 		);
-		expect((await readdir(join(outDir, "deployment-guide"))).sort()).toEqual([
+		expect((await readdir(join(outDir, "deployment-guide"))).toSorted()).toEqual([
 			"SKILL.md",
 			"references",
 		]);
@@ -151,7 +151,7 @@ describe("writeSkills", () => {
 		expect(await readFile(join(authored, "SKILL.md"), "utf8")).toContain(
 			"description: Hand-written demo skill",
 		);
-		expect((await readdir(authored)).sort()).toEqual(["SKILL.md", "references"]);
+		expect((await readdir(authored)).toSorted()).toEqual(["SKILL.md", "references"]);
 		expect((await lstat(join(outDir, "demo"))).isSymbolicLink()).toBe(false);
 		expect(await readFile(join(outDir, "demo", "SKILL.md"), "utf8")).toContain(
 			"description: Demo CLI",
@@ -212,7 +212,7 @@ describe("writeSkills", () => {
 		const result = writeSkills({ app, outDir, version: "1.0.0" });
 		await expect(result).rejects.toThrow(`Cannot generate skills for command name ${quoted}`);
 		expect(await readdir(outDir)).toEqual(["previous"]);
-		expect((await readdir(tempRoot)).sort()).toEqual(["out"]);
+		expect((await readdir(tempRoot)).toSorted()).toEqual(["out"]);
 		expect(await readdir(join(tempRoot, "out"))).toEqual(["skills"]);
 	});
 

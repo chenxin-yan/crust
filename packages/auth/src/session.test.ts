@@ -535,7 +535,7 @@ describe("createAuthorizationSession", () => {
 	it("freezes the session and keeps the verifier off it", async () => {
 		const session = await open();
 		expect(Object.isFrozen(session)).toBe(true);
-		expect(Object.keys(session).sort()).toEqual([
+		expect(Object.keys(session).toSorted()).toEqual([
 			"clientId",
 			"close",
 			"issuer",

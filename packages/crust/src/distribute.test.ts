@@ -668,8 +668,8 @@ describe("runDistributeBuild", () => {
 			.split("\n")
 			.filter((line) => line.startsWith("  templates"))
 			.map((line) => line.trim().replaceAll("\\", "/"))
-			.sort();
-		expect(listed).toEqual(dropped.map((name) => `templates/base/${name}`).sort());
+			.toSorted();
+		expect(listed).toEqual(dropped.map((name) => `templates/base/${name}`).toSorted());
 		expect((error as Error).message).toContain("_gitignore");
 		expect(compiled).toEqual([]);
 

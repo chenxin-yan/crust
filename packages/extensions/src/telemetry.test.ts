@@ -339,7 +339,9 @@ describe("telemetry", () => {
 		]);
 		expect(JSON.stringify(events)).not.toContain(sentinel);
 		expect(
-			events.every((event) => Object.keys(event).sort().join() === "ci,command,durationMs,outcome"),
+			events.every(
+				(event) => Object.keys(event).toSorted().join() === "ci,command,durationMs,outcome",
+			),
 		).toBe(true);
 	});
 

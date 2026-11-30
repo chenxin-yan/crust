@@ -161,7 +161,7 @@ describe("sizes", () => {
 		const sizes = await runJson(["sizes", fixtureRoot]);
 		const small = sizes["@crustjs/core"].consumers;
 		const large = (await runJson(["sizes", otherRoot]))["@crustjs/core"].consumers;
-		expect(Object.keys(small).sort()).toEqual(["cli", "error-only", "tooling-docs"]);
+		expect(Object.keys(small).toSorted()).toEqual(["cli", "error-only", "tooling-docs"]);
 		for (const fixture of ["error-only", "tooling-docs"]) {
 			expect(small[fixture]).toBeGreaterThan(0);
 			expect(large[fixture]).toBeGreaterThan(small[fixture] + 1000);

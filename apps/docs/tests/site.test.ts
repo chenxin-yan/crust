@@ -64,7 +64,10 @@ it("landing module list links every module page", () => {
 		.getPages()
 		.filter((page) => page.slugs.length === 2 && page.slugs[0] === "modules")
 		.map((page) => page.slugs.join("/"));
-	expect(linked.sort()).toEqual(pages.sort());
+	// Sorted in place: the docs app's `lib` is ES2022, without `toSorted`.
+	linked.sort();
+	pages.sort();
+	expect(linked).toEqual(pages);
 });
 
 it("every landing snippet the page renders exists on disk", async () => {

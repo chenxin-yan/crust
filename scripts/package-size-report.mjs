@@ -378,7 +378,7 @@ if (mode === "sizes") {
 	console.log(JSON.stringify(await measurePublished(args[0] ?? "."), null, 2));
 } else if (mode === "compare") {
 	const [base, head] = args.map((f) => JSON.parse(readFileSync(f, "utf8")));
-	const names = [...new Set([...Object.keys(base), ...Object.keys(head)])].sort();
+	const names = [...new Set([...Object.keys(base), ...Object.keys(head)])].toSorted();
 
 	const bundle = [
 		"### Bundle cost (per entrypoint, minified + gzip)",
@@ -415,7 +415,7 @@ if (mode === "sizes") {
 				...Object.keys(base[name]?.[key] ?? {}),
 				...Object.keys(head[name]?.[key] ?? {}),
 			]),
-		].sort();
+		].toSorted();
 	for (const name of names) {
 		for (const entry of keysOf(name, "entries")) {
 			const b = base[name]?.entries?.[entry];

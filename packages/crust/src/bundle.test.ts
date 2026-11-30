@@ -307,7 +307,7 @@ describe("execScriptBuild for Node", () => {
 				expect(output).not.toContain("// @bun");
 				const leftovers = (await readdir(directory)).filter((name) => name.startsWith("."));
 				expect(leftovers).toEqual([]);
-				expect((await readdir(join(directory, "src"))).sort()).toEqual([
+				expect((await readdir(join(directory, "src"))).toSorted()).toEqual([
 					"cli.ts",
 					"cycle.ts",
 					"lib.ts",
@@ -444,7 +444,7 @@ describe("execScriptBuild with crust.external", () => {
 					settings(directory, { bunPlugins, external: ["fake-esm"] }),
 				);
 				const bin = await readdir(join(installed, "bin"));
-				expect(bin.sort()).toEqual([expect.stringMatching(/^_chunk-\w+\.js$/), "cli.js"]);
+				expect(bin.toSorted()).toEqual([expect.stringMatching(/^_chunk-\w+\.js$/), "cli.js"]);
 				const run = (command?: string) =>
 					spawnSync(which("node")!, [outfile, ...(command ? [command] : [])], {
 						env: { PATH: process.env.PATH },

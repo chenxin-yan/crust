@@ -66,7 +66,7 @@ describe("createTokenClient", () => {
 		const [request] = tokenRequests();
 		expect(request!.method).toBe("POST");
 		expect(request!.headers.get("content-type")).toBe("application/x-www-form-urlencoded");
-		expect([...request!.body.keys()].sort()).toEqual([
+		expect([...request!.body.keys()].toSorted()).toEqual([
 			"client_id",
 			"code",
 			"code_verifier",
@@ -147,7 +147,7 @@ describe("createTokenClient", () => {
 		);
 		const tokens = await client.exchangeCode(session, "C");
 		expect(tokens.expiresAt).toBeUndefined();
-		expect(Object.keys(tokens).sort()).toEqual([
+		expect(Object.keys(tokens).toSorted()).toEqual([
 			"accessToken",
 			"expiresAt",
 			"refreshToken",
@@ -176,6 +176,7 @@ describe("createTokenClient", () => {
 			JSON.stringify(tokens),
 			inspect(tokens),
 			inspect(tokens, { depth: 10 }),
+			// oxlint-disable-next-line typescript/no-base-to-string -- the default conversion is one way a caller prints a token set, so it is checked too.
 			String(tokens),
 		]) {
 			expect(printed).not.toContain("SENTINEL");

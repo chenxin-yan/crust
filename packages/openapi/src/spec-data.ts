@@ -140,7 +140,7 @@ export function specDataFiles(
 function groupFiles(groups: ReadonlyArray<string>): Map<string, string> {
 	const taken = new Map<string, number>();
 	const files = new Map<string, string>();
-	for (const group of [...groups].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+	for (const group of groups.toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
 		const words = kebab(group);
 		const short =
 			words.length <= MAX_FILE_NAME

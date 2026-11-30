@@ -130,6 +130,7 @@
 .fn-showcase-runtime {
 	display: flex;
 	gap: 2px;
+	min-inline-size: 0; /* a fieldset's default is min-content; preflight resets only its border, margin and padding */
 }
 .fn-showcase-runtime-option {
 	padding: 2px 8px;

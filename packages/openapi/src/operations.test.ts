@@ -270,7 +270,7 @@ describe("operations", () => {
 	it("derives the same operations from a slice that holds them and the $ref targets they reach", () => {
 		const users = expected.filter(({ tags }) => tags[0] === "Users");
 		const part = slice(conformance, users);
-		expect(Object.keys((part.components as object) ?? {}).sort()).toEqual([
+		expect(Object.keys((part.components as object) ?? {}).toSorted()).toEqual([
 			"parameters",
 			"responses",
 			"schemas",

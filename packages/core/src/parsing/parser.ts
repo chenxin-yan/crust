@@ -199,6 +199,20 @@ function invokeParse<ParseOutput>(
 }
 
 /**
+ * The text a default stands for, as `parse` receives argv: a string as itself, a URL as its
+ * href, another object as its JSON, and any other value through `String()`.
+ */
+function defaultText(value: unknown): string {
+	if (typeof value === "string") {
+		return value;
+	}
+	if (typeof value === "object" && value !== null) {
+		return value instanceof URL ? value.href : JSON.stringify(value);
+	}
+	return String(value);
+}
+
+/**
  * Resolve a flag/arg default to its runtime value, mirroring the argv-side
  * coercion pipeline so omitted-flag behavior matches user-supplied behavior:
  *
@@ -207,26 +221,28 @@ function invokeParse<ParseOutput>(
  * Without this, `{ type: "path", default: "./dist" }` returns the raw
  * relative string while `--out ./dist` returns an absolute path.
  *
- * `parse` is preferred when present (matches the escape-hatch contract).
+ * `parse` is preferred when present (matches the escape-hatch contract),
+ * whatever the definition's type, as argv tokens go through it; a default
+ * that is not a string is handed to it as {@link defaultText}.
  * `type: "path"` defaults are coerced through `coercePath` because their
  * default field is a raw string (`PathArgDef`, `type: "path"` flags). `url`
  * and `json` defaults are already in their resolved form (`URL` / `unknown`)
  * per the variant interfaces, so they pass through unchanged.
  */
 function resolveDefault(def: ArgDef | FlagDef, label: string) {
-	const { default: defaultValue, parse } = def;
+	const { type, default: defaultValue, parse } = def;
 	if (defaultValue === undefined) {
 		return undefined;
 	}
 
 	if (parse) {
 		if (Array.isArray(defaultValue)) {
-			return defaultValue.map((v, i) => invokeParse(parse, String(v), label, i));
+			return defaultValue.map((v, i) => invokeParse(parse, defaultText(v), label, i));
 		}
-		return invokeParse(parse, String(defaultValue), label);
+		return invokeParse(parse, defaultText(defaultValue), label);
 	}
 
-	if (def.type === "path") {
+	if (type === "path") {
 		if (Array.isArray(defaultValue)) {
 			return defaultValue.map((v) => coercePath(String(v), label));
 		}
@@ -947,12 +963,13 @@ function coerceStructuredValue(
 			throw new CrustError("PARSE", `Expected ${STRUCTURED_EXPECTATIONS.json} for ${label}.`);
 		}
 	}
-	validateStructuredValue(def, value, label);
-	// Validated string and path values are text tokens; every other type arrives native.
-	if (def.type !== "string" && def.type !== "path") {
-		return value;
+	// A string for a string or path definition is a text token, valid as given; every other
+	// value is validated and arrives native.
+	if (typeof value === "string" && (def.type === "string" || def.type === "path")) {
+		return coerceToken(def, value, label, index);
 	}
-	return coerceToken(def, String(value), label, index);
+	validateStructuredValue(def, value, label);
+	return value;
 }
 
 function coerceStructuredFlag(name: string, def: FlagDef, value: RunInputValue): ParsedFlagValue {
@@ -1160,16 +1177,15 @@ export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = Flag
 			return Object.hasOwn(flagInput, name) && flagInput[name] !== undefined ? "env" : undefined;
 		}),
 	});
+	// `flagValues` keys follow first occurrence in argv. Environment values have no
+	// position; sorting them keeps the order independent of declaration order.
+	const envFlags = [...present].filter((name) => !Object.hasOwn(flagValues, name));
+	envFlags.sort();
 	return {
 		args,
 		flags,
 		excessArgs: positionals.slice(consumed),
-		// `flagValues` keys follow first occurrence in argv. Environment values have no
-		// position; sorting them keeps the order independent of declaration order.
-		flagOrder: [
-			...Object.keys(flagValues).filter((name) => present.has(name)),
-			...[...present].filter((name) => !Object.hasOwn(flagValues, name)).sort(),
-		],
+		flagOrder: [...Object.keys(flagValues).filter((name) => present.has(name)), ...envFlags],
 		...(suppliedArgs.size > 0 && { suppliedArgs }),
 		sources,
 		...(valueErrors.size > 0 && { valueErrors }),
@@ -1340,9 +1356,11 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 		suppliedArgs,
 	);
 	// Key order stands in for command-line order; environment values follow, sorted, as on argv.
+	const envFlags = [...fromEnv].filter((name) => present.has(name));
+	envFlags.sort();
 	const flagOrder = [
 		...Object.keys(inputFlags ?? {}).filter((name) => present.has(name) && !fromEnv.has(name)),
-		...[...fromEnv].filter((name) => present.has(name)).sort(),
+		...envFlags,
 	];
 	return {
 		args,
