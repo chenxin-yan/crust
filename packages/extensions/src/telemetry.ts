@@ -1,4 +1,4 @@
-import { defineCommand, defineExtension } from "@crustjs/core";
+import { declareOutput, defineCommand, defineExtension } from "@crustjs/core";
 import type {
 	AnyCommandDefinition,
 	CommandDefinition,
@@ -90,13 +90,8 @@ const STATUS_JSON_SCHEMA = {
 };
 
 // A declaration, not a validator: TypeScript checks that the actions below return a status.
-const statusSchema: StandardJSONSchema<TelemetryStatus> = {
-	"~standard": {
-		version: 1,
-		vendor: "crust",
-		jsonSchema: { input: () => STATUS_JSON_SCHEMA, output: () => STATUS_JSON_SCHEMA },
-	},
-};
+const statusSchema: StandardJSONSchema<TelemetryStatus> =
+	/* @__PURE__ */ declareOutput(STATUS_JSON_SCHEMA);
 
 const DEFAULT_TELEMETRY_COMMAND = "telemetry";
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { executeCrust } from "../../tests/helpers.ts";
-import { Crust, CrustError, defineExtension } from "../index.ts";
+import { Crust, CrustError, declareOutput, defineExtension } from "../index.ts";
 import type { InvocationOutcome } from "../index.ts";
 import { standardJsonSchema } from "../tooling.ts";
 
@@ -35,6 +35,21 @@ describe(".output()", () => {
 		const snapshot = await app.snapshot();
 		expect(snapshot.outputSchema).toEqual(jsonSchema);
 		expect(snapshot.output).toBe(true);
+	});
+
+	it("declareOutput() returns the action's result unchecked and publishes the JSON Schema it was given", async () => {
+		const jsonSchema = { type: "object", properties: { total: { type: "number" } } };
+		const typed = new Crust("cli").output(declareOutput<{ total: number }>()).action(() => ({
+			total: 3,
+		}));
+		const published = new Crust("cli")
+			.output(declareOutput<{ total: number }>(jsonSchema))
+			.action(() => ({ total: 3 }));
+
+		expect(await typed.run([])).toMatchObject({ status: "completed", result: { total: 3 } });
+		expect((await typed.snapshot()).outputSchema).toBeUndefined();
+		expect(await published.run([])).toMatchObject({ status: "completed", result: { total: 3 } });
+		expect((await published.snapshot()).outputSchema).toEqual(jsonSchema);
 	});
 
 	it("completes an actionless declaration with undefined", async () => {

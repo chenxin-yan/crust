@@ -2,7 +2,7 @@ import type { StandardJSONSchema, StandardSchema, StandardTyped } from "@crustjs
 import { z } from "zod";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { Crust, defineCommand } from "../index.ts";
+import { Crust, declareOutput, defineCommand } from "../index.ts";
 import type { CommandDefinitionBuilder, RunOutcome } from "../index.ts";
 
 type Completed<O> = Awaited<O> extends RunOutcome<infer Result> ? Result : never;
@@ -246,6 +246,19 @@ function _malformedValidatorsAreRejected() {
 			},
 		},
 	});
+}
+
+function _declareOutputDeclaresTheResultType() {
+	const typed = new Crust("cli").output(declareOutput<number>()).action(() => 42);
+	type _typed = Expect<Equal<Completed<ReturnType<typeof typed.run<[]>>>, number>>;
+	const published = new Crust("cli")
+		.output(declareOutput<number>({ type: "number" }))
+		.action(async () => 42);
+	type _published = Expect<Equal<Completed<ReturnType<typeof published.run<[]>>>, number>>;
+	// @ts-expect-error -- the action's result does not match the declared type (FIX_OUTPUT)
+	new Crust("cli").output(declareOutput<number>()).action(() => "four");
+	// @ts-expect-error -- a declaration validates nothing, so it is no flag schema
+	new Crust("cli").flags({ port: { schema: declareOutput<number>() } });
 }
 
 function _declarationsWithoutTypesAcceptAnyReturn() {

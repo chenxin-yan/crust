@@ -1,5 +1,5 @@
 // The generated commands: one per planned operation, in groups, with the app's own commands added.
-import { CrustError, defineCommand } from "@crustjs/core";
+import { CrustError, declareOutput, defineCommand } from "@crustjs/core";
 import type {
 	AnyCommandDefinition,
 	ArgDef,
@@ -563,11 +563,5 @@ function withoutRequired(schema: JsonObject, names: ReadonlySet<string>): JsonOb
  * advertises `schema` when there is one.
  */
 function outputWrapper(advertised: JsonObject | undefined): StandardTyped {
-	return {
-		"~standard": {
-			version: 1,
-			vendor: VENDOR,
-			...(advertised && { jsonSchema: { input: () => advertised, output: () => advertised } }),
-		},
-	};
+	return advertised === undefined ? declareOutput() : declareOutput(advertised);
 }

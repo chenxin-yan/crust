@@ -1,3 +1,4 @@
+import { declareOutput } from "@crustjs/core";
 import type { StandardTyped } from "@crustjs/utils/schema";
 
 /**
@@ -6,6 +7,4 @@ import type { StandardTyped } from "@crustjs/utils/schema";
  * It has no JSON Schema, so MCP does not require a string from `completion --output-dir`,
  * which returns nothing. A declaration, not a validator: TypeScript checks what the action returns.
  */
-export const textOutput: StandardTyped<string | undefined> = {
-	"~standard": { version: 1, vendor: "crust" },
-};
+export const textOutput: StandardTyped<string | undefined> = /* @__PURE__ */ declareOutput();

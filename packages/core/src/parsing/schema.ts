@@ -22,14 +22,35 @@ export type OutputSchema = StandardSchema | OutputDeclaration;
  * result's type (and, with Standard JSON Schema converters, its JSON Schema); TypeScript's check of
  * the action's return is the only check.
  */
-export type OutputDeclaration = {
-	readonly "~standard": {
-		readonly version: 1;
-		readonly vendor: string;
-		readonly types?: StandardTyped["~standard"]["types"];
-		readonly validate?: never;
-	};
+export type OutputDeclaration = StandardTyped & {
+	readonly "~standard": { readonly validate?: never };
 };
+
+/**
+ * Declares a command's result for `.output()` without validating it: the result has type `T`,
+ * which TypeScript checks against what the action completes with, and nothing runs at run time.
+ * With `jsonSchema`, the command also publishes that JSON Schema as its output schema.
+ *
+ * @example
+ * ```ts
+ * new Crust("report").output(declareOutput<Report>()).action(() => buildReport());
+ * ```
+ */
+export function declareOutput<T>(): StandardTyped<T>;
+export function declareOutput<T>(jsonSchema: JsonObject): StandardJSONSchema<T>;
+export function declareOutput<T>(jsonSchema?: JsonObject): StandardTyped<T> {
+	if (jsonSchema === undefined) {
+		return { "~standard": { version: 1, vendor: "crust" } };
+	}
+	const declared: StandardJSONSchema<T> = {
+		"~standard": {
+			version: 1,
+			vendor: "crust",
+			jsonSchema: { input: () => jsonSchema, output: () => jsonSchema },
+		},
+	};
+	return declared;
+}
 
 // Standard Schema validation is async-capable, including promises from other realms.
 type ValidateResult = Awaited<ReturnType<StandardSchema["~standard"]["validate"]>>;

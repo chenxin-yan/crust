@@ -1,4 +1,4 @@
-import { defineCommand, defineExtension } from "@crustjs/core";
+import { declareOutput, defineCommand, defineExtension } from "@crustjs/core";
 import type {
 	CommandDefinition,
 	CommandShape,
@@ -35,13 +35,8 @@ const MATCHES_JSON_SCHEMA = {
 };
 
 // A declaration, not a validator: TypeScript checks that the action below returns matches.
-const matchesSchema: StandardJSONSchema<ReadonlyArray<SearchMatch>> = {
-	"~standard": {
-		version: 1,
-		vendor: "crust",
-		jsonSchema: { input: () => MATCHES_JSON_SCHEMA, output: () => MATCHES_JSON_SCHEMA },
-	},
-};
+const matchesSchema: StandardJSONSchema<ReadonlyArray<SearchMatch>> =
+	/* @__PURE__ */ declareOutput(MATCHES_JSON_SCHEMA);
 
 const TASK_ARG_DESCRIPTION = "What you want to do, in words";
 
