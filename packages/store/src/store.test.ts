@@ -101,6 +101,25 @@ describe("createStore", () => {
 		expect(await store.write({ name: "a" })).toEqual({ name: "a" });
 		expect(seen).toEqual(["a"]);
 	});
+
+	it("keeps a definition's members that live on its prototype", async () => {
+		class Region {
+			readonly type = "string";
+			validate(value: string): void {
+				if (value === "bad") {
+					throw new Error("not a region");
+				}
+			}
+		}
+		const store = createStore({
+			dirPath: tempDir,
+			name: "config",
+			fields: { region: new Region() },
+		});
+
+		await expect(store.write({ region: "bad" })).rejects.toMatchObject({ code: "VALIDATION" });
+		expect(existsSync(join(tempDir, "config.json"))).toBe(false);
+	});
 });
 
 // ────────────────────────────────────────────────────────────────────────────

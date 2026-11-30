@@ -24,6 +24,7 @@ import {
 import type { WriteJsonOptions } from "./persistence.ts";
 import type {
 	CreateStoreOptions,
+	FieldDef,
 	FieldsDef,
 	InferStoreConfig,
 	Store,
@@ -64,6 +65,17 @@ function isFieldValueResult(
 		Object.hasOwn(result, "value") &&
 		Object.keys(result).length === 1
 	);
+}
+
+/**
+ * A copy of `def` with every property the store reads, its own or one its prototype answers for,
+ * each read once and in this order: changing the caller's definition afterwards does not
+ * reconfigure the store.
+ */
+function copyDefinition(def: FieldDef): FieldDef {
+	const { schema, raw, type, array, default: fallback, validate, choices } = def;
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Each property is the caller's definition's own answer, read once; TypeScript cannot rebuild a `FieldDef` union member from properties read one by one, and a mix the store rejects must reach that check unchanged.
+	return { schema, raw, type, array, default: fallback, validate, choices } as FieldDef;
 }
 
 function matchesDeclaredType(def: { type: ValueType; array?: true }, value: unknown): boolean {
@@ -266,7 +278,7 @@ export function createStore<const F extends FieldsDef>(
 	// A copy of each definition, so the validators below stay with the definitions they were made
 	// for: changing the caller's `fields` afterwards does not reconfigure the store.
 	const fields: FieldsDef = Object.fromEntries(
-		Object.entries(options.fields).map(([key, def]) => [key, { ...def }]),
+		Object.entries(options.fields).map(([key, def]) => [key, copyDefinition(def)]),
 	);
 	type Config = InferStoreConfig<F>;
 	const validators = new Map<string, FieldValidator>();
