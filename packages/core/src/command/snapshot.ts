@@ -513,6 +513,13 @@ export function createSnapshotProjector(
 	authored = false,
 ): (node: CommandNode) => CommandSnapshot {
 	const projected = new Map<CommandNode, CommandSnapshot>();
+	// Children read before they were built. One that routing builds afterwards projects as its
+	// stand-in, so a command has one snapshot per projection whichever was read first.
+	const standIns: Array<{
+		readonly parent: CommandNode;
+		readonly name: string;
+		readonly snapshot: CommandSnapshot;
+	}> = [];
 	let reuse: boolean | undefined;
 	const share = (node: CommandNode): CommandSnapshot => {
 		const existing = shared.get(node);
@@ -537,6 +544,12 @@ export function createSnapshotProjector(
 		const existing = projected.get(node);
 		if (existing) {
 			return existing;
+		}
+		for (const { parent, name, snapshot } of standIns) {
+			if (builtChildOf(parent.subCommands, name) === node) {
+				projected.set(node, snapshot);
+				return snapshot;
+			}
 		}
 		const snapshot = projectLocal(node);
 		projected.set(node, snapshot);
@@ -575,7 +588,9 @@ export function createSnapshotProjector(
 				return full;
 			}
 			const node = resolve();
-			full = projected.get(node) ?? projectLocal(node);
+			const existing = projected.get(node);
+			// The node may already project as this stand-in (see `standIns`); its body is the node's own.
+			full = existing !== undefined && existing !== snapshot ? existing : projectLocal(node);
 			// Later projections of this node, e.g. through its own children, return the stand-in.
 			if (!projected.has(node)) {
 				projected.set(node, snapshot);
@@ -614,6 +629,7 @@ export function createSnapshotProjector(
 				return body().subCommands;
 			},
 		});
+		standIns.push({ parent, name, snapshot });
 		return snapshot;
 	};
 	return project;
