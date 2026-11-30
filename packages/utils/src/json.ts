@@ -152,7 +152,7 @@ function copyJsonValue(
 			// `fromEntries` defines own properties, so a `__proto__` key cannot set the prototype.
 			Object.fromEntries(
 				names.map((key) => {
-					// oxlint-disable-next-line quality/no-reflect-get -- `value` is known only as an object, which has no index signature; `Reflect.get` reads a validated own key without asserting a record type.
+					// oxlint-disable-next-line quality/no-reflect-get -- Read each previously validated name once without assuming an index signature or re-enumerating keys after user getters run.
 					const item: unknown = Reflect.get(value, key);
 					return [key, item === undefined ? item : copyJsonValue(item, copies, keyPath(path, key))];
 				}),

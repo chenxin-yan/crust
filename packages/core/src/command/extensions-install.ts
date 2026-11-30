@@ -36,7 +36,7 @@ function contributionTarget(
 				},
 			);
 		}
-		// oxlint-disable-next-line typescript/no-non-null-assertion -- `crust build` runs the target check above and built artifacts drop it, as they drop every definition check; where it runs, a missing target has already thrown.
+		// oxlint-disable-next-line typescript/no-non-null-assertion -- Source and validated builds reject an unresolved segment above; shipped code deliberately trusts the authored canonical path and compiles out that check.
 		target = next!;
 	}
 	return target;

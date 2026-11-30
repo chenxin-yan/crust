@@ -125,7 +125,7 @@ export async function applySchemas<A extends ArgsDef = ArgsDef, F extends FlagsD
 		throw new CrustError("VALIDATION", `Invalid input:\n${lines.join("\n")}`, { issues });
 	}
 
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot relate entries collected at run time to the mapped type of generic definitions; the maps hold every parsed key, each schema-backed one replaced by its schema's output.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The maps start with all parsed entries; on success schema-backed entries hold validated outputs, and callers have checked requiredness. `fromEntries` loses the definition-to-output mapping.
 	return { args: Object.fromEntries(args), flags: Object.fromEntries(flags) } as ValidatedInput<
 		A,
 		F

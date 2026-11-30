@@ -1102,7 +1102,7 @@ export function defineExtension<
 			reason: "empty-id",
 		});
 	}
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `MetaKeys` and `Id` are type-only: the run-time builder is the same for every root metadata requirement and id literal, so the erased builder is the typed one.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `createExtension` seals the record with the supplied `id` and empty initial contributions; its erased return type loses the literal id, metadata requirement and staged hook signatures.
 	return createExtension({
 		id,
 		owns: [],

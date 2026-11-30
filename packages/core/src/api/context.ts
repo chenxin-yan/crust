@@ -50,7 +50,7 @@ type Sealed<T> = T & Defining<Sealed<T>>;
 
 /** @internal */
 function seal<T extends object>(value: T): Sealed<T> {
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot type a value whose brand holds the value itself: `sealHandle` types the brand's data as the handle before branding, and the two are one object.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `sealHandle(value, value)` stores the original object under the brand, then freezes that same object; its inferred brand points to `T`, not recursively to the branded `T`.
 	return sealHandle(value, value) as Sealed<T>;
 }
 

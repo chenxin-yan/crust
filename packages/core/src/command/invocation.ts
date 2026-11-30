@@ -1168,7 +1168,7 @@ async function dispatch(
 	};
 
 	/** Deliver each yielded event live and return the generator's `return` value. */
-	// oxlint-disable-next-line quality/no-unknown-returns -- it returns the action's result, which is erased here: only the command's `.output()` schema, applied after, gives it a type.
+	// oxlint-disable-next-line quality/no-unknown-returns -- `drain` returns the erased generator's completion value, not one of its yielded events; dispatch may further validate or replace that value.
 	const drain = async (generator: AsyncGenerator, events: Array<unknown>): Promise<unknown> => {
 		let done = false;
 		try {
