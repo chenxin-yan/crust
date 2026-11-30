@@ -16,7 +16,6 @@ import gruvboxLightHard from "shiki/themes/gruvbox-light-hard.mjs";
 import type { Plugin } from "vite-plus";
 
 import { SNIPPET_SOURCES } from "../src/components/landing/snippets.ts";
-import type { SnippetKey } from "../src/components/landing/snippets.ts";
 import { CODE_THEMES, twoslashHovers } from "../twoslash.ts";
 
 const MODULE_ID = "virtual:landing-twoslash";
@@ -41,12 +40,11 @@ export function landingTwoslash(): Plugin {
 				return;
 			}
 			const shiki = await highlighter;
-			const out: Partial<Record<SnippetKey, Root>> = {};
+			const out: Record<string, Root> = {};
 			for (const [key, { file, lang }] of Object.entries(SNIPPET_SOURCES)) {
 				const path = join(root, file);
 				this.addWatchFile(path); // editing a snippet invalidates this module
-				// SAFETY: `Object.entries` widens the key to string; SNIPPET_SOURCES has only SnippetKey keys.
-				out[key as SnippetKey] = shiki.codeToHast((await readFile(path, "utf8")).trimEnd(), {
+				out[key] = shiki.codeToHast((await readFile(path, "utf8")).trimEnd(), {
 					lang,
 					themes: CODE_THEMES,
 					defaultColor: false,

@@ -2,7 +2,7 @@
 // Renderer — Core terminal rendering engine for @crustjs/prompts
 // ────────────────────────────────────────────────────────────────────────────
 
-import { clearScreenDown, cursorTo, emitKeypressEvents, moveCursor } from "node:readline";
+import { emitKeypressEvents } from "node:readline";
 
 import { stringWidth } from "@crustjs/style";
 import { getTerminalIO, getTerminalSignal, isCI } from "@crustjs/utils/terminal";
@@ -147,6 +147,24 @@ const SHOW_CURSOR = `${ESC}?25h`;
 
 const graphemes = new Intl.Segmenter();
 
+const cancelled = () => new DOMException("Prompt was cancelled.", "AbortError");
+
+/** A terminal stream, which emits `"resize"` when `columns` changes, so a live frame can redraw at the new width. */
+interface ResizableOutput extends TerminalOutput {
+	on(event: "resize", listener: () => void): void;
+	removeListener(event: "resize", listener: () => void): void;
+}
+
+/** Only a terminal stream emits "resize"; an injected output may be a plain writer. */
+function isResizable(output: TerminalOutput): output is ResizableOutput {
+	return (
+		"on" in output &&
+		typeof output.on === "function" &&
+		"removeListener" in output &&
+		typeof output.removeListener === "function"
+	);
+}
+
 /**
  * Count the number of physical terminal lines a string occupies,
  * accounting for line wrapping based on terminal column width.
@@ -265,8 +283,6 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 	const { render, handleKey, initialState, renderSubmitted, renderCancelled } = config;
 	const { input: stdin, output, signal } = resolvePromptIO(io);
 	const theme = { ...defaultThemeFor(output), ...config.theme };
-	// SAFETY: readline's cursor helpers only call write(), which TerminalOutput provides.
-	const readlineOutput = output as NodeJS.WritableStream;
 
 	return new Promise<T>((resolve, reject) => {
 		if (signal?.aborted) {
@@ -323,9 +339,12 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 
 			// Erase previous frame
 			if (prevLineCount > 0) {
-				cursorTo(readlineOutput, 0);
-				moveCursor(readlineOutput, 0, -(prevLineCount - 1));
-				clearScreenDown(readlineOutput);
+				// Column 1, up to the frame's first row, then clear to the end of the screen.
+				output.write(`${ESC}1G`);
+				if (prevLineCount > 1) {
+					output.write(`${ESC}${prevLineCount - 1}A`);
+				}
+				output.write(`${ESC}0J`);
 			}
 
 			output.write(content);
@@ -336,14 +355,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 		}
 
 		// The terminal rewraps the frame at the new width, so the next erase must count rows at it.
-		// Only a terminal stream emits "resize"; an injected output may be a plain writer.
-		const emitter = output as Partial<NodeJS.EventEmitter>;
-		const resizable =
-			typeof emitter.on === "function" && typeof emitter.removeListener === "function"
-				? // SAFETY: checked above; Node's tty.WriteStream emits "resize" when the width changes.
-					// oxlint-disable-next-line quality/no-chained-type-assertions -- TerminalOutput and EventEmitter do not overlap.
-					(output as unknown as NodeJS.EventEmitter)
-				: undefined;
+		const resizable = isResizable(output) ? output : undefined;
 		function onResize(): void {
 			prevLineCount = physicalLineCount(prevContent, output.columns || 80);
 			scheduleRender();
@@ -412,7 +424,6 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 		const unhandled: Array<RawKey> = [];
 		// A handleKey call is in flight; Ctrl+C or Ctrl+D must not wait behind it.
 		let handling = false;
-		const cancelled = () => new DOMException("Prompt was cancelled.", "AbortError");
 
 		function onKeypress(ch: string | undefined, key?: KeyInfo): void {
 			if (isCleanedUp) {

@@ -100,7 +100,7 @@ function buildChainableStyleFactory(
 	// Chain methods live on one shared prototype instead of being defined on every
 	// chain function: the default instance builds ~40 chains at import, and
 	// per-function properties made importing @crustjs/style cost ~25M instructions.
-	const chainPrototype = Object.create(Function.prototype) as Record<PropertyKey, unknown>;
+	const chainPrototype = { __proto__: Function.prototype };
 	for (const name of styleMethodNames) {
 		Object.defineProperty(chainPrototype, name, {
 			enumerable: true,
@@ -137,8 +137,11 @@ function buildChainableStyleFactory(
 		const styleFn = ((first?: StyleInput | TemplateStringsArray, ...rest: Array<unknown>) =>
 			applyChain(callText(first, rest), steps, resolveCapabilities)) as ChainableStyleFn;
 
-		if (cache.size >= 1024) {
-			cache.delete(cache.keys().next().value!);
+		for (const oldest of cache.keys()) {
+			if (cache.size < 1024) {
+				break;
+			}
+			cache.delete(oldest);
 		}
 		cache.set(key, styleFn);
 
@@ -153,9 +156,7 @@ function buildChainableStyleFactory(
 			open += pair.open;
 			close = pair.close + close;
 		}
-		const pairFn = styleFn as { open: string; close: string };
-		pairFn.open = open;
-		pairFn.close = close;
+		Object.assign(styleFn, { open, close });
 		Object.defineProperty(styleFn, chainSteps, { value: steps });
 		Object.setPrototypeOf(styleFn, chainPrototype);
 		return Object.freeze(styleFn);
@@ -199,18 +200,17 @@ function createStyleInstance(options: StyleOptions | undefined, runtime: boolean
 	const createChainableStyle = buildChainableStyleFactory(resolveCapabilities, runtime);
 	const methods = buildStyleMethods(createChainableStyle);
 
-	// SAFETY: dynamicColorKinds contains exactly the fg and bg entries required by this map.
-	const dynamicColors = Object.fromEntries(
-		dynamicColorKinds.map((kind) => [
-			kind,
-			(...args: [input: ColorInput] | [text: string, input: ColorInput]) => {
-				if (args.length === 1) {
-					return createChainableStyle([colorStep(kind, args[0])]);
-				}
-				return paint(kind, args[0], args[1], resolveCapabilities().colorDepth);
-			},
-		]),
-	) as Pick<StyleInstance, "fg" | "bg">;
+	function dynamicColor(kind: (typeof dynamicColorKinds)[number]): StyleInstance["fg"] {
+		function color(input: ColorInput): ChainableStyleFn;
+		function color(text: string, input: ColorInput): string;
+		function color(...args: [input: ColorInput] | [text: string, input: ColorInput]) {
+			if (args.length === 1) {
+				return createChainableStyle([colorStep(kind, args[0])]);
+			}
+			return paint(kind, args[0], args[1], resolveCapabilities().colorDepth);
+		}
+		return color;
+	}
 
 	const instance: StyleInstance = {
 		get enabled() {
@@ -237,7 +237,8 @@ function createStyleInstance(options: StyleOptions | undefined, runtime: boolean
 			return text;
 		},
 
-		...dynamicColors,
+		fg: dynamicColor("fg"),
+		bg: dynamicColor("bg"),
 		...methods,
 	};
 

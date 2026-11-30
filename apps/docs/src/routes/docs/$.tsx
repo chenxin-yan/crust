@@ -2,8 +2,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { useFumadocsLoader } from "fumadocs-core/source/client";
 import browserCollections from "fumadocs-mdx:collections/browser";
-// oxlint-disable-next-line import/no-namespace -- every export is an MDX component, spread into the component map.
-import * as Twoslash from "fumadocs-twoslash/ui";
+import { Popup, PopupContent, PopupTrigger } from "fumadocs-twoslash/ui";
 import { TypeTable } from "fumadocs-ui/components/type-table";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import {
@@ -103,7 +102,9 @@ const clientLoader = browserCollections.docs.createClientLoader({
 					<MDX
 						components={{
 							...defaultMdxComponents,
-							...Twoslash,
+							Popup,
+							PopupContent,
+							PopupTrigger,
 							TypeTable,
 							CommunityLinks,
 						}}

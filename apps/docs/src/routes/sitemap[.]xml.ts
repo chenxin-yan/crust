@@ -26,10 +26,10 @@ export const Route = createFileRoute("/sitemap.xml")({
   </url>`,
 					// All docs pages
 					...pages.map((page) => {
-						const lastmod =
-							"lastModified" in page.data && page.data.lastModified instanceof Date
-								? `\n    <lastmod>${page.data.lastModified.toISOString().slice(0, 10)}</lastmod>`
-								: "";
+						const { lastModified } = page.data;
+						const lastmod = lastModified
+							? `\n    <lastmod>${lastModified.toISOString().slice(0, 10)}</lastmod>`
+							: "";
 						return `  <url>
     <loc>${escapeXml(absoluteUrl(page.url))}</loc>${lastmod}
     <changefreq>weekly</changefreq>

@@ -14,7 +14,7 @@ export const stamp: StampFactory = defineExtension("acme:stamp").factory(
 	(extension, version?: string) =>
 		extension.preRun((ctx) => {
 			// The overloads guarantee root `version` whenever `version` is omitted.
-			const resolved = version ?? ctx.rootCommand.meta.version!;
+			const resolved = version ?? ctx.rootCommand.meta.version;
 			ctx.stdout(`version ${resolved}`);
 		}),
 );
