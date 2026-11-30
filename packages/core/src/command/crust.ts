@@ -1498,11 +1498,12 @@ export interface FlagGroupBuilder<State> {
 	): FlagGroupBuilder<AfterFlags<S, DefinedFlags<F>>["_state"]>;
 }
 
-/** Each group handle's builder and what its block registered so far; handles stay immutable, like builders. */
-const groupHandles = new WeakMap<
-	object,
-	{ readonly builder: AnyBuilder; readonly group: CommandGroup }
->();
+/**
+ * The handles one `.group()` call created, each with its builder and what its block registered so
+ * far; handles stay immutable, like builders. One table per call, so a handle from another block
+ * is no key in it.
+ */
+type GroupHandles = WeakMap<object, { readonly builder: AnyBuilder; readonly group: CommandGroup }>;
 
 /** The runtime handle a `.group()` block receives; `GroupBuilder` adds the types. */
 interface ErasedGroupHandle {
@@ -1516,13 +1517,18 @@ interface ErasedCommandMethod {
 	command(name: string, ...rest: ReadonlyArray<unknown>): AnyBuilder;
 }
 
-function groupHandle(builder: AnyBuilder, group: CommandGroup): ErasedGroupHandle {
+function groupHandle(
+	handles: GroupHandles,
+	builder: AnyBuilder,
+	group: CommandGroup,
+): ErasedGroupHandle {
 	const { title } = group;
 	const forward: ErasedCommandMethod = builder;
 	const commands = (next: AnyBuilder, names: ReadonlyArray<string>) =>
 		groupHandle(
 			next,
 			Object.freeze({
+			handles,
 				title,
 				commands: Object.freeze([...("commands" in group ? group.commands : []), ...names]),
 			}),
@@ -1539,12 +1545,13 @@ function groupHandle(builder: AnyBuilder, group: CommandGroup): ErasedGroupHandl
 			groupHandle(
 				builder.flags(record),
 				Object.freeze({
+				handles,
 					title,
 					flags: Object.freeze([...("flags" in group ? group.flags : []), ...Object.keys(record)]),
 				}),
 			),
 	};
-	groupHandles.set(handle, { builder, group });
+	handles.set(handle, { builder, group });
 	return handle;
 }
 
@@ -2207,8 +2214,9 @@ export class Crust<
 	// The block is called with an ErasedGroupHandle.
 	// oxlint-disable-next-line typescript/no-explicit-any -- the overload's block takes a `GroupBuilder<State>`, which no erased handle type relates to, and an implementation signature must accept every overload's parameters.
 	group(title: string, block: (group: any) => object): AnyBuilder {
-		const entry = groupHandles.get(block(groupHandle(this, { title, commands: [] })));
-		// The types admit a look-alike, such as a Proxy of a handle, which is no key here.
+		const handles: GroupHandles = new WeakMap();
+		const entry = handles.get(block(groupHandle(handles, this, { title, commands: [] })));
+		// The types admit a handle of another block, or a look-alike such as a Proxy of a handle.
 		if (!entry) {
 			throw new CrustError(
 				"DEFINITION",
