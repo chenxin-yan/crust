@@ -52,18 +52,45 @@ interface StandardSchemaPathSegment {
 	readonly key: PropertyKey;
 }
 
-/** The Standard Schema properties interface. */
-interface StandardSchemaProps<Input = unknown, Output = Input> {
+/** The Standard Typed properties interface: what every Standard interface's `~standard` holds. */
+interface StandardTypedProps<Input = unknown, Output = Input> {
 	/** The version number of the standard. */
 	readonly version: 1;
 	/** The vendor name of the schema library. */
 	readonly vendor: string;
 	/** Inferred types associated with the schema. */
 	readonly types?: StandardSchemaTypes<Input, Output> | undefined;
+}
+
+/** The Standard Schema properties interface. */
+interface StandardSchemaProps<Input = unknown, Output = Input> extends StandardTypedProps<
+	Input,
+	Output
+> {
 	/** Validates unknown input values. */
 	readonly validate: (
 		value: StandardSchemaTypes["input"],
 	) => StandardSchemaResult<Output> | Promise<StandardSchemaResult<Output>>;
+}
+
+/** Options for converting a schema to JSON Schema (Standard JSON Schema v1). */
+interface StandardJSONSchemaOptions {
+	/** The JSON Schema dialect, e.g. `"draft-2020-12"` or `"draft-07"`. */
+	readonly target: "draft-2020-12" | "draft-07" | "openapi-3.0" | ({} & string);
+	/** Vendor-specific conversion options. */
+	readonly libraryOptions?: Record<string, unknown> | undefined;
+}
+
+/** The Standard JSON Schema properties interface. */
+interface StandardJSONSchemaProps<Input = unknown, Output = Input> extends StandardTypedProps<
+	Input,
+	Output
+> {
+	/** Converts the input or the output type to JSON Schema. Either may throw when a type cannot be represented. */
+	readonly jsonSchema: {
+		readonly input: (options: StandardJSONSchemaOptions) => Record<string, unknown>;
+		readonly output: (options: StandardJSONSchemaOptions) => Record<string, unknown>;
+	};
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -79,14 +106,7 @@ interface StandardSchemaProps<Input = unknown, Output = Input> {
  */
 export type StandardTyped<Input = unknown, Output = Input> = {
 	/** The Standard Typed properties. */
-	readonly "~standard": {
-		/** The version number of the standard. */
-		readonly version: 1;
-		/** The vendor name of the schema library. */
-		readonly vendor: string;
-		/** Inferred types associated with the schema. */
-		readonly types?: StandardSchemaTypes<Input, Output> | undefined;
-	};
+	readonly "~standard": StandardTypedProps<Input, Output>;
 };
 
 /**
@@ -100,14 +120,6 @@ export type StandardSchema<Input = unknown, Output = Input> = {
 	readonly "~standard": StandardSchemaProps<Input, Output>;
 };
 
-/** Options for converting a schema to JSON Schema (Standard JSON Schema v1). */
-interface StandardJSONSchemaOptions {
-	/** The JSON Schema dialect, e.g. `"draft-2020-12"` or `"draft-07"`. */
-	readonly target: "draft-2020-12" | "draft-07" | "openapi-3.0" | ({} & string);
-	/** Vendor-specific conversion options. */
-	readonly libraryOptions?: Record<string, unknown> | undefined;
-}
-
 /**
  * A schema that also implements Standard JSON Schema v1
  * (`@standard-schema/spec` v1.1.0): `~standard.jsonSchema` converts its input
@@ -116,15 +128,8 @@ interface StandardJSONSchemaOptions {
  * stay valid everywhere.
  */
 export type StandardJSONSchema<Input = unknown, Output = Input> = {
-	readonly "~standard": {
-		readonly version: 1;
-		readonly vendor: string;
-		readonly types?: StandardSchemaTypes<Input, Output> | undefined;
-		readonly jsonSchema: {
-			readonly input: (options: StandardJSONSchemaOptions) => Record<string, unknown>;
-			readonly output: (options: StandardJSONSchemaOptions) => Record<string, unknown>;
-		};
-	};
+	/** The Standard JSON Schema properties. */
+	readonly "~standard": StandardJSONSchemaProps<Input, Output>;
 };
 
 /**
