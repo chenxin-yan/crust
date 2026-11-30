@@ -788,28 +788,26 @@ export function defineCommand<
 	recipe: CommandRecipe<Builder>,
 ): CommandDefinition<Name, AliasesOf<C>, ShapeOfBuilder<Builder>, DepsOfBuilder<Builder>>;
 
-export function defineCommand(
-	name: string,
-	configOrRecipe: CommandConfig | CommandRecipe,
-	maybeRecipe?: CommandRecipe,
-): CommandDefinition {
-	return createCommandDefinition(name, configOrRecipe, maybeRecipe);
+export function defineCommand(name: string, ...args: CommandArgs): CommandDefinition {
+	return createCommandDefinition(name, args);
 }
 
-function isCommandRecipe(value: CommandConfig | CommandRecipe | undefined): value is CommandRecipe {
-	return typeof value === "function";
+/** What `defineCommand()` and `.command()` take after the name: a recipe, or a config and a recipe. */
+type CommandArgs =
+	| readonly [recipe: CommandRecipe]
+	| readonly [config: CommandConfig, recipe: CommandRecipe];
+
+function startsWithRecipe(
+	args: CommandArgs,
+): args is CommandArgs & readonly [CommandRecipe, ...Array<unknown>] {
+	return typeof args[0] === "function";
 }
 
 // Dispatched on whether the second argument is a function, which is what an untyped caller's
 // call means: a recipe there runs and any third argument is ignored.
-function createCommandDefinition(
-	name: string,
-	configOrRecipe: CommandConfig | CommandRecipe,
-	maybeRecipe?: CommandRecipe,
-): CommandDefinition {
-	const hasConfig = !isCommandRecipe(configOrRecipe);
-	const config: CommandConfig & { readonly version?: unknown } = hasConfig ? configOrRecipe : {};
-	const recipe = hasConfig ? maybeRecipe : configOrRecipe;
+function createCommandDefinition(name: string, args: CommandArgs): CommandDefinition {
+	const [config, recipe]: readonly [CommandConfig & { readonly version?: unknown }, CommandRecipe] =
+		startsWithRecipe(args) ? [{}, args[0]] : args;
 	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
 		checkChildCommandName(name, config.aliases);
 	}
@@ -824,8 +822,7 @@ function createCommandDefinition(
 	}
 	const internal: CommandDefinitionInternal = {
 		name,
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- every public overload passes a recipe; the shared implementation signature makes it optional, and TypeScript cannot narrow it by the overload that was called.
-		recipe: recipe as CommandRecipe,
+		recipe,
 		meta,
 	};
 	const { aliases: _aliases, ...renamedMeta } = meta;
@@ -2173,14 +2170,10 @@ export class Crust<
 		State["ctxFlags"]
 	>;
 
-	command(
-		name: string,
-		configOrRecipe: CommandConfig | CommandRecipe,
-		maybeRecipe?: CommandRecipe,
-	): AnyBuilder {
+	command(name: string, ...args: CommandArgs): AnyBuilder {
 		// Materialization seeds the child node from this node's contexts and owned flags, which
 		// the inline overloads' recipe types restate.
-		const definition = createCommandDefinition(name, configOrRecipe, maybeRecipe);
+		const definition = createCommandDefinition(name, args);
 		const internal = Object.freeze({
 			...definition[commandDefinitionInternal],
 			inline: true as const,
