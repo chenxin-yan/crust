@@ -403,20 +403,16 @@ function sameDefinition(a: unknown, b: unknown): boolean {
 	if (!isPlainObject(a) || !isPlainObject(b)) {
 		return false;
 	}
-	const entries = Object.entries(a).filter(isDefinedEntry);
-	const others = new Map(Object.entries(b).filter(isDefinedEntry));
+	// A key holding `undefined` is an absent key: a definition accepts either.
+	const keys = Object.keys(a).filter((key) => a[key] !== undefined);
 	return (
-		entries.length === others.size &&
-		entries.every(([key, value]) => sameDefinition(value, others.get(key)))
+		keys.length === Object.keys(b).filter((key) => b[key] !== undefined).length &&
+		keys.every((key) => sameDefinition(a[key], b[key]))
 	);
 }
 
-// A key holding `undefined` is an absent key: a definition accepts either.
-function isDefinedEntry(entry: readonly [string, unknown]): boolean {
-	return entry[1] !== undefined;
-}
-
-function isPlainObject(value: unknown): value is object {
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- a nested default or choice can be any plain object of arbitrary values, read here by key; `Object.entries` would allocate a pair per key and runs up to twice as slow under Bun on this preparation path.
+function isPlainObject(value: unknown): value is Record<string, unknown> {
 	if (typeof value !== "object" || value === null) {
 		return false;
 	}
