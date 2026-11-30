@@ -3,7 +3,7 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 import { tryCoerceNumber } from "@crustjs/utils/primitive";
 import { normalizeStandardIssues } from "@crustjs/utils/schema";
@@ -89,25 +89,23 @@ function outsideChoices(
 	def: { array?: true; choices?: ReadonlyArray<string> | undefined },
 	value: JsonValue | undefined,
 ): string | undefined {
-	if (def.choices === undefined) {
+	const { choices } = def;
+	if (choices === undefined) {
 		return undefined;
 	}
 	const items = def.array === true && Array.isArray(value) ? value : [value];
-	if (items.every((item) => def.choices!.includes(item as string))) {
+	if (items.every((item) => typeof item === "string" && choices.includes(item))) {
 		return undefined;
 	}
-	return `Expected one of: ${def.choices.join(", ")}`;
+	return `Expected one of: ${choices.join(", ")}`;
 }
 
-const BOOLEAN_TEXT: Readonly<Record<string, boolean>> = Object.assign(
-	Object.create(null) as Record<string, boolean>,
-	{
-		true: true,
-		"1": true,
-		false: false,
-		"0": false,
-	},
-);
+const BOOLEAN_TEXT: ReadonlyMap<string, boolean> = new Map([
+	["true", true],
+	["1", true],
+	["false", false],
+	["0", false],
+]);
 
 function coerceByType(value: JsonValue, type: ValueType): JsonValue {
 	if (type === "number" && typeof value === "string") {
@@ -117,7 +115,7 @@ function coerceByType(value: JsonValue, type: ValueType): JsonValue {
 	// Only the four spellings that say true or false: any other text stays a string, so the type check
 	// rejects it, as a non-numeric string fails a number field. A typo must not read as false.
 	if (type === "boolean" && typeof value === "string") {
-		return BOOLEAN_TEXT[value] ?? value;
+		return BOOLEAN_TEXT.get(value) ?? value;
 	}
 
 	return value;
@@ -169,8 +167,8 @@ function jsonInstabilityIssues(document: StoreDocument): Array<StoreValidatorIss
 			continue;
 		}
 		try {
-			// oxlint-disable-next-line unicorn/prefer-structured-clone -- compares the value with what JSON keeps of it.
-			if (isDeepStrictEqual(JSON.parse(JSON.stringify(value)), value)) {
+			// What JSON keeps of the value, which a structured clone would not show.
+			if (isDeepStrictEqual(parseJsonText(JSON.stringify(value)), value)) {
 				continue;
 			}
 		} catch {
@@ -483,47 +481,29 @@ export function createStore<const F extends FieldsDef>(
 		return normalizeStateTypes(applyFieldDefaults(persisted, fields));
 	}
 
-	/** Serialized within the process, then locked across processes. */
-	function mutate<T>(
+	/** Locked across processes; the caller serializes it within the process with enqueue. */
+	function runLocked<T>(
 		operation: "write" | "delete",
 		task: () => Promise<T>,
 		signal: AbortSignal | undefined,
 	): Promise<T> {
-		return enqueue(
-			filePath,
-			async () => {
-				if (strict !== true) {
-					const { directoryMode } = writeOptions;
-					return withFileLock(filePath, task, { operation, directoryMode, signal });
-				}
-				// No directory means no store file: the reset is complete, and none is created. It does
-				// not run the delete, which would be unlocked once another process creates the store.
-				// lstat, so a dangling link at the directory path still meets the directory checks.
-				if (operation === "delete") {
-					const dir = process.getBuiltinModule("node:path").dirname(filePath);
-					const missing = await process
-						.getBuiltinModule("node:fs/promises")
-						.lstat(dir)
-						.then(
-							() => false,
-							(error: unknown) => isErrnoException(error) && error.code === "ENOENT",
-						);
-					// SAFETY: only reset() deletes, and it resolves to undefined.
-					if (missing) {
-						return undefined as T;
-					}
-				}
-				const checkedTask = async () => {
-					await refuseSymlink(filePath, operation);
-					return task();
-				};
-				return withOperationLock(operation, filePath, checkedTask, {
-					signal,
-					timeout: lockTimeout,
-				});
-			},
+		if (strict !== true) {
+			const { directoryMode } = writeOptions;
+			return withFileLock(filePath, task, { operation, directoryMode, signal });
+		}
+		const checkedTask = async () => {
+			await refuseSymlink(filePath, operation);
+			return task();
+		};
+		return withOperationLock(operation, filePath, checkedTask, {
 			signal,
-		);
+			timeout: lockTimeout,
+		});
+	}
+
+	/** A write, serialized within the process, then locked across processes. */
+	function mutate<T>(task: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+		return enqueue(filePath, () => runLocked("write", task, signal), signal);
 	}
 
 	async function read(): Promise<Config> {
@@ -571,58 +551,68 @@ export function createStore<const F extends FieldsDef>(
 	}
 
 	function write(config: Config, { signal }: StoreMutationOptions = {}): Promise<Config> {
-		return mutate(
-			"write",
-			async () => {
-				// write() replaces a corrupt file, which leaves no unknown keys to keep.
-				const persisted =
-					pruneUnknown === true
-						? undefined
-						: await readPersisted().catch((error: unknown) => {
-								if (error instanceof CrustStoreError && error.is("PARSE")) {
-									return undefined;
-								}
-								throw error;
-							});
-				// SAFETY: field definitions constrain config values and schema outputs to JSON-compatible values.
-				return persist({ ...config } as StoreDocument, "write", persisted);
-			},
-			signal,
-		);
+		return mutate(async () => {
+			// write() replaces a corrupt file, which leaves no unknown keys to keep.
+			const persisted =
+				pruneUnknown === true
+					? undefined
+					: await readPersisted().catch((error: unknown) => {
+							if (error instanceof CrustStoreError && error.is("PARSE")) {
+								return undefined;
+							}
+							throw error;
+						});
+			// SAFETY: field definitions constrain config values and schema outputs to JSON-compatible values.
+			return persist({ ...config } as StoreDocument, "write", persisted);
+		}, signal);
 	}
 
 	function update(
 		updater: StoreUpdater<Config>,
 		{ signal }: StoreMutationOptions = {},
 	): Promise<Config> {
-		return mutate(
-			"write",
-			async () => {
-				const persisted = await readPersisted();
-				const current = toDocument(persisted);
-				await runFieldValidators(current, "read");
-				// SAFETY: the document was normalized and validated against every field definition.
-				const updated = updater(current as Config);
-				// SAFETY: field definitions constrain updater output to JSON-compatible values.
-				return persist({ ...updated } as StoreDocument, "update", persisted);
-			},
-			signal,
-		);
+		return mutate(async () => {
+			const persisted = await readPersisted();
+			const current = toDocument(persisted);
+			await runFieldValidators(current, "read");
+			// SAFETY: the document was normalized and validated against every field definition.
+			const updated = updater(current as Config);
+			// SAFETY: field definitions constrain updater output to JSON-compatible values.
+			return persist({ ...updated } as StoreDocument, "update", persisted);
+		}, signal);
 	}
 
 	function patch(partial: Partial<Config>, { signal }: StoreMutationOptions = {}): Promise<Config> {
-		return mutate(
-			"write",
-			async () => {
-				const persisted = await readPersisted();
-				return persist({ ...toDocument(persisted), ...partial }, "patch", persisted);
-			},
-			signal,
-		);
+		return mutate(async () => {
+			const persisted = await readPersisted();
+			return persist({ ...toDocument(persisted), ...partial }, "patch", persisted);
+		}, signal);
 	}
 
 	function reset({ signal }: StoreMutationOptions = {}): Promise<void> {
-		return mutate("delete", () => deleteJson(filePath), signal);
+		return enqueue(
+			filePath,
+			async () => {
+				// No directory means no store file: the reset is complete, and none is created. It does
+				// not run the delete, which would be unlocked once another process creates the store.
+				// lstat, so a dangling link at the directory path still meets the directory checks.
+				if (strict === true) {
+					const dir = process.getBuiltinModule("node:path").dirname(filePath);
+					const missing = await process
+						.getBuiltinModule("node:fs/promises")
+						.lstat(dir)
+						.then(
+							() => false,
+							(error: unknown) => isErrnoException(error) && error.code === "ENOENT",
+						);
+					if (missing) {
+						return;
+					}
+				}
+				return runLocked("delete", () => deleteJson(filePath), signal);
+			},
+			signal,
+		);
 	}
 
 	return { read, write, update, patch, reset };

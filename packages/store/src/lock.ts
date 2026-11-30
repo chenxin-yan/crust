@@ -3,6 +3,7 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import { isErrnoException } from "@crustjs/utils/error";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 
 import { CrustStoreError } from "./errors.ts";
 import type { IOErrorDetails, LockErrorDetails, LockOwner } from "./errors.ts";
@@ -111,9 +112,10 @@ async function readRecord(path: string): Promise<LockRecord | "unreadable" | und
 		return isErrnoException(error) && error.code === "ENOENT" ? undefined : "unreadable";
 	}
 	try {
-		const record = JSON.parse(text) as Partial<Record<keyof LockRecord, unknown>> | null;
+		const record = parseJsonText(text);
 		if (
-			typeof record?.ownerId === "string" &&
+			isJsonObject(record) &&
+			typeof record.ownerId === "string" &&
 			typeof record.pid === "number" &&
 			Number.isSafeInteger(record.pid) &&
 			record.pid > 0 &&
@@ -125,8 +127,17 @@ async function readRecord(path: string): Promise<LockRecord | "unreadable" | und
 			isNullableString(record.pidNamespace) &&
 			isNullableString(record.startTime)
 		) {
-			// SAFETY: every field of LockRecord was checked above.
-			return record as LockRecord;
+			return {
+				ownerId: record.ownerId,
+				pid: record.pid,
+				host: record.host,
+				platform: record.platform,
+				createdAt: record.createdAt,
+				machineId: record.machineId,
+				bootId: record.bootId,
+				pidNamespace: record.pidNamespace,
+				startTime: record.startTime,
+			};
 		}
 	} catch {
 		// An empty or partly written file: its owner is unknown.

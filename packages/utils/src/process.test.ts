@@ -175,6 +175,10 @@ describe("runProcess", () => {
 		15_000,
 	);
 
+	it("rejects with the spawn failure when the command does not exist", async () => {
+		await expect(runProcess("crust-no-such-command", [])).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
 	it("rejects an aborted signal without spawning", async () => {
 		const reason = new Error("cancelled");
 		await expect(
