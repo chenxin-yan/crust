@@ -42,7 +42,17 @@ export function resolveBunPluginSource(specifier: string, cwd: string): string {
  */
 const CRUST_BUILD_DEFINE = { "process.env.CRUST_INTERNAL_BUILD": '"1"' } as const;
 // The value keeps its quotes so bun inlines a string literal, not a number.
-const CRUST_BUILD_DEFINE_ARG = 'process.env.CRUST_INTERNAL_BUILD="1"';
+export const CRUST_BUILD_DEFINE_ARG = 'process.env.CRUST_INTERNAL_BUILD="1"';
+
+/** `bun build --define` arguments for {@link BundleSettings.defines}. */
+function defineArgs(defines: Readonly<Record<string, string>> = {}): Array<string> {
+	return Object.entries(defines).flatMap(([name, value]) => ["--define", `${name}=${value}`]);
+}
+
+/** Whether the entry's first line is a shebang that names bun. */
+export async function hasBunShebang(entryPath: string): Promise<boolean> {
+	return /^#![^\n]*\bbun\b/.test(await readFile(entryPath, "utf8"));
+}
 
 type BunPluginDriverBuild = {
 	entrypoints: [string];
@@ -72,6 +82,8 @@ export type BunPluginDriverOptions = {
 	outfile: string;
 	/** Module paths whose leading shebang line is blanked on load. */
 	stripShebang?: Array<string> | undefined;
+	/** `BundleSettings.defines`, added to the build's own define. */
+	define?: Readonly<Record<string, string>> | undefined;
 };
 
 /**
@@ -107,7 +119,7 @@ if (options.stripShebang) {
 		build.onLoad({ filter: new RegExp(\`^(?:\${options.stripShebang.map(RegExp.escape).join("|")})$\`) }, async ({ path, loader }) => ({ contents: (await Bun.file(path).text()).replace(/^#![^\\n]*/, ""), loader }));
 	} });
 }
-const result = await Bun.build({ ...options.build, define: ${JSON.stringify(CRUST_BUILD_DEFINE)}, plugins, throw: false });
+const result = await Bun.build({ ...options.build, define: { ...${JSON.stringify(CRUST_BUILD_DEFINE)}, ...options.define }, plugins, throw: false });
 if (!result.success) {
 	for (const log of result.logs) console.error(log);
 	process.exit(1);
@@ -138,12 +150,14 @@ export type BundleSettings = {
 	bunPlugins: ReadonlyArray<string>;
 	/** Package names left as bare imports (`crust.external`); runtime packages only. */
 	external: ReadonlyArray<string>;
+	/** Extra defines from `featureDefines`, by the expression each replaces. */
+	defines?: Readonly<Record<string, string>>;
 };
 
 async function runBunPluginDriver(
 	build: BunPluginDriverBuild,
 	outfilePath: string,
-	{ cwd, envFiles, bunPlugins }: BundleSettings,
+	{ cwd, envFiles, bunPlugins, defines }: BundleSettings,
 	runner: BuildRunner,
 	stripShebang?: Array<string>,
 ): Promise<void> {
@@ -158,6 +172,7 @@ async function runBunPluginDriver(
 			build,
 			outfile: outfilePath,
 			stripShebang,
+			define: defines,
 		}),
 	);
 	try {
@@ -218,6 +233,7 @@ export async function execBuild(
 		compileTarget,
 		settings.envFiles,
 		settings.bytecode,
+		settings.defines,
 	);
 	await runBuildProcess(runner, args, outfilePath, settings.cwd);
 }
@@ -229,6 +245,7 @@ export function createBunCompileArgs(
 	target: string,
 	envFiles: ReadonlyArray<string> = [],
 	bytecode = false,
+	defines?: Readonly<Record<string, string>>,
 ): Array<string> {
 	return [
 		"build",
@@ -241,6 +258,7 @@ export function createBunCompileArgs(
 		"--env=PUBLIC_*",
 		"--define",
 		CRUST_BUILD_DEFINE_ARG,
+		...defineArgs(defines),
 		"--outfile",
 		outfilePath,
 		...(minify ? ["--minify"] : []),
@@ -299,7 +317,7 @@ export async function execScriptBuild(
 	// TODO: Bun documents the shebang as replacing only the default target. Drop the blanking and
 	// the `// @bun` check below once https://github.com/oven-sh/bun/issues/48810 is fixed.
 	const stripShebang =
-		target === "node" && /^#![^\n]*\bbun\b/.test(await readFile(entryPath, "utf8"))
+		target === "node" && (await hasBunShebang(entryPath))
 			? [entryPath, await realpath(entryPath)]
 			: undefined;
 	// A bundle inlines an `import()`ed module and hoists its external imports to the
@@ -336,6 +354,7 @@ export async function execScriptBuild(
 					"--env=PUBLIC_*",
 					"--define",
 					CRUST_BUILD_DEFINE_ARG,
+					...defineArgs(settings.defines),
 					"--target",
 					target,
 					"--format",

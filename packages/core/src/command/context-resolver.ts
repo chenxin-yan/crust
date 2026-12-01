@@ -5,7 +5,7 @@ import type {
 	ContextBag,
 	ContextValue,
 } from "../api/context.ts";
-import { CrustError } from "../errors.ts";
+import { CrustError, featureLeftOut } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
 import type { FlagsDef, InferFlags, InvocationIO } from "../types.ts";
 
@@ -86,6 +86,23 @@ function handledRejection(reason: CrustError): Promise<never> {
 
 /** Internal lazy invocation container. Public consumers receive scoped Context bags. */
 export function createContextResolver(
+	...args: Parameters<typeof createFullContextResolver>
+): ContextResolver {
+	if (process.env.CRUST_INTERNAL_NO_CONTEXTS !== "1") {
+		return createFullContextResolver(...args);
+	}
+	// The bag of no Contexts, as the full resolver makes it: one for the invocation.
+	const emptyBag: ErasedContextBag = {};
+	Object.defineProperty(emptyBag, contextSources, { value: Object.freeze([]) });
+	Object.freeze(emptyBag);
+	return {
+		bag: (sources) => (sources.length === 0 ? emptyBag : featureLeftOut("Contexts")),
+		setValidatedFlags() {},
+		settle: async () => {},
+	};
+}
+
+function createFullContextResolver(
 	contexts: ReadonlyArray<AnyContextInstance>,
 	// Names of the Contexts whose owned flags the invoked command parses.
 	flagContexts: ReadonlyMap<string, ReadonlyArray<string>>,

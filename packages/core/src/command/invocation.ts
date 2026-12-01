@@ -20,7 +20,7 @@ import type {
 	ParsedCommandArgv,
 	Renderer,
 } from "../api/extension.ts";
-import { CrustError } from "../errors.ts";
+import { CrustError, featureLeftOut } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
 import {
 	bindStructuredInput,
@@ -185,6 +185,22 @@ interface InvocationStdin {
  * does: a generator runs its `finally`, and a Web stream is unlocked.
  */
 function inputStream(input: InputSource | undefined, signal: AbortSignal): InvocationStdin {
+	if (process.env.CRUST_INTERNAL_NO_STDIN !== "1") {
+		return readableInputStream(input, signal);
+	}
+	return {
+		stdin: {
+			get isTTY(): boolean {
+				return featureLeftOut("stdin");
+			},
+			stream: () => featureLeftOut("stdin"),
+			text: async () => featureLeftOut("stdin"),
+		},
+		close: async () => {},
+	};
+}
+
+function readableInputStream(input: InputSource | undefined, signal: AbortSignal): InvocationStdin {
 	let iterator: AsyncIterator<string | Uint8Array> | undefined;
 	let pulling = false;
 	/** No pull is waiting on the source. */
@@ -898,8 +914,12 @@ export function buildExtensionTree(
 		handlers,
 		...(noAction && { noAction }),
 		...(renderer && { renderer }),
-		runCommand: (path, input = {}, options) =>
-			runInvocation(node, { path, input }, options, materializeCommandDefinition),
+		runCommand: (path, input = {}, options) => {
+			if (process.env.CRUST_INTERNAL_NO_STRUCTURED_INPUT !== "1") {
+				return runInvocation(node, { path, input }, options, materializeCommandDefinition);
+			}
+			return featureLeftOut("structured input");
+		},
 	};
 }
 
@@ -918,6 +938,14 @@ export function prepareInvocation(
 	preparedInvocations.set(node, prepared);
 	return prepared;
 }
+
+/** {@link bindStructuredInput} unless `crust build` left structured input out. */
+const bindStructured: typeof bindStructuredInput = (...args) => {
+	if (process.env.CRUST_INTERNAL_NO_STRUCTURED_INPUT !== "1") {
+		return bindStructuredInput(...args);
+	}
+	return featureLeftOut("structured input");
+};
 
 /** An invocation starts from terminal argv or a typed path plus structured values. */
 type InvocationInput =
@@ -978,8 +1006,11 @@ function resolveStructuredInput(
 	path: ReadonlyArray<string>,
 	input: RunInputPayload,
 ): ResolvedInput {
-	const route = resolveTypedPath(root, path);
-	return { argv: path, route, parsed: parseStructured(route.command, input, process.env) };
+	if (process.env.CRUST_INTERNAL_NO_STRUCTURED_INPUT !== "1") {
+		const route = resolveTypedPath(root, path);
+		return { argv: path, route, parsed: parseStructured(route.command, input, process.env) };
+	}
+	return featureLeftOut("structured input");
 }
 
 /** One invocation's snapshots, each projected when first read. */
@@ -1176,10 +1207,10 @@ async function dispatch(
 			signal,
 			ctx: resolver.bag(extensions.flatMap((extension) => extension.use)),
 			bindInput(payload: RunInputPayload) {
-				bound = bindStructuredInput(resolvedNode, bound, payload);
+				bound = bindStructured(resolvedNode, bound, payload);
 			},
 			bindText(payload: RunInputPayload) {
-				bound = bindStructuredInput(resolvedNode, bound, payload, true);
+				bound = bindStructured(resolvedNode, bound, payload, true);
 			},
 			stdin: output.io.stdin,
 			stdout: output.io.stdout,
@@ -1356,7 +1387,7 @@ async function dispatch(
 							continue;
 						}
 						const unset = unsetDefaults(resolvedNode, bound, defaults);
-						bound = bindStructuredInput(resolvedNode, bound, { flags: unset.flags }, true);
+						bound = bindStructured(resolvedNode, bound, { flags: unset.flags }, true);
 						for (const [name, value] of Object.entries(unset.args ?? {})) {
 							// The first listed wins.
 							if (!args.has(name)) {
@@ -1370,12 +1401,7 @@ async function dispatch(
 						return source === undefined || source === "default";
 					});
 					if (unset.length > 0) {
-						bound = bindStructuredInput(
-							resolvedNode,
-							bound,
-							{ args: Object.fromEntries(unset) },
-							true,
-						);
+						bound = bindStructured(resolvedNode, bound, { args: Object.fromEntries(unset) }, true);
 					}
 					// Every check passes before what a hook left for afterwards, such as a question.
 					const afterChecks: Array<() => Awaitable<void>> = [];

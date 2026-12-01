@@ -46,6 +46,7 @@ import type {
 	Distribution,
 	LineIO,
 } from "./distribute.ts";
+import { featureDefines } from "./feature-defines.ts";
 import {
 	execNodeBinaryBuild,
 	formatCodeCache,
@@ -91,6 +92,7 @@ export const CRUST_CONFIG_KEYS = [
 	"bunPlugins",
 	"include",
 	"external",
+	"prune",
 ] as const;
 
 /** The `crust` block of the user's package.json, shape-validated. */
@@ -101,6 +103,7 @@ export type CrustConfig = {
 	bunPlugins?: Array<string>;
 	include?: Array<string>;
 	external?: Array<string>;
+	prune?: boolean;
 };
 
 function isBuildRuntime(value: JsonValue): value is BuildRuntime {
@@ -187,6 +190,14 @@ export function readCrustConfig(pkg: JsonObject): CrustConfig {
 			);
 		}
 		config.external = external;
+	}
+	if (crust.prune !== undefined) {
+		if (typeof crust.prune !== "boolean") {
+			throw new Error(
+				"package.json crust.prune must be true or false; false keeps every Core feature in the build.",
+			);
+		}
+		config.prune = crust.prune;
 	}
 	return config;
 }
@@ -476,6 +487,8 @@ type CommonBuildPlan = DistributeBuildPlan & {
 	bunPlugins: Array<string>;
 	minify: boolean;
 	bytecode: boolean;
+	/** `crust.prune`: leave out the Core features the entry never names. */
+	prune: boolean;
 };
 
 /**
@@ -561,6 +574,7 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 		validate: options.validate ?? true,
 		minify: options.minify ?? true,
 		bytecode: bunBinary && (options.bytecode ?? true),
+		prune: config.prune ?? true,
 	};
 
 	if (artifact === "package") {
@@ -601,6 +615,19 @@ type SelectedCompilers = {
  * requirement there and are not checked against the bundler.
  */
 async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCompilers> {
+	// One scan per entry, whatever the number of targets it compiles for.
+	const scans = new Map<string, Promise<Record<string, string>>>();
+	const definesFor = (target: "bun" | "node", entry: string, runner: BuildRunner) => {
+		let scan = scans.get(entry);
+		if (!scan) {
+			scan = featureDefines(target, entry, plan, runner).then(({ defines, note }) => {
+				io.stdout(`${dim("Features:")} ${note}`);
+				return defines;
+			});
+			scans.set(entry, scan);
+		}
+		return scan;
+	};
 	if (plan.artifact === "package") {
 		const runner = resolveBunBuildRunner();
 		const target = plan.runtime === "bun" ? "bun" : "node";
@@ -610,7 +637,14 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 				runDistributeBuild(
 					plan,
 					{
-						execute: (entry, outfile) => execScriptBuild(target, entry, outfile, plan, runner),
+						execute: async (entry, outfile) =>
+							execScriptBuild(
+								target,
+								entry,
+								outfile,
+								{ ...plan, defines: await definesFor(target, entry, runner) },
+								runner,
+							),
 					},
 					io,
 					reports,
@@ -634,12 +668,12 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 			table: NODE_TARGETS,
 			targets: plan.targets,
 			embeddedRuntimeVersion: compiler.version,
-			execute: (entry, outfile, target) =>
+			execute: async (entry, outfile, target) =>
 				execNodeBinaryBuild(
 					entry,
 					outfile,
 					target,
-					plan,
+					{ ...plan, defines: await definesFor("node", resolve(plan.cwd, entry), bunRunner) },
 					compiler,
 					bunRunner,
 					io.stderr,
@@ -658,7 +692,14 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 		table: BUN_TARGETS,
 		targets: plan.targets,
 		embeddedRuntimeVersion: compiler.version,
-		execute: (entry, outfile, target) => execBuild(entry, outfile, target, plan, compiler.runner),
+		execute: async (entry, outfile, target) =>
+			execBuild(
+				entry,
+				outfile,
+				target,
+				{ ...plan, defines: await definesFor("bun", entry, compiler.runner) },
+				compiler.runner,
+			),
 	};
 	return {
 		snapshotRunner: compiler.runner,

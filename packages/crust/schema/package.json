@@ -75,6 +75,10 @@
 					"items": {
 						"type": "string"
 					}
+				},
+				"prune": {
+					"description": "Whether `crust build` leaves out the Core features (structured input, Contexts, the stdin reader) that no bundled module names. Default: true. Set false if a built CLI reports that a feature was left out.",
+					"type": "boolean"
 				}
 			}
 		}

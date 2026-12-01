@@ -21,7 +21,7 @@ import type {
 	UsedContexts,
 	UseSource,
 } from "../api/extension.ts";
-import { CrustError } from "../errors.ts";
+import { CrustError, featureLeftOut } from "../errors.ts";
 import type { OutputDeclaration, OutputSchema } from "../parsing/schema.ts";
 import { flagRecordEntries, isBareToken, normalizeArg } from "../parsing/spellings.ts";
 import { validateCommandSections } from "../sections.ts";
@@ -1864,40 +1864,43 @@ export class Crust<
 	): AfterUse<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Us, Meta>;
 
 	use(...sources: ReadonlyArray<UseSource>): AnyBuilder {
-		const demands: Array<AnyContextInstance | AnyContextFactory> = [];
-		const extensions: Array<string> = [];
-		for (const source of sources) {
-			if ("contextName" in source) {
-				demands.push(definingOf(source));
-				continue;
-			}
-			// A factory's provided Contexts are known only per call: the extended Extension's, which
-			// its providers tag on this node when the app materializes the command (none otherwise).
-			if (typeof source === "function") {
-				extensions.push(source.id);
-				for (const { instance, extension } of this.node.contexts) {
-					if (extension === source.id) {
-						demands.push(instance);
-					}
+		if (process.env.CRUST_INTERNAL_NO_CONTEXTS !== "1") {
+			const demands: Array<AnyContextInstance | AnyContextFactory> = [];
+			const extensions: Array<string> = [];
+			for (const source of sources) {
+				if ("contextName" in source) {
+					demands.push(definingOf(source));
+					continue;
 				}
-				continue;
+				// A factory's provided Contexts are known only per call: the extended Extension's, which
+				// its providers tag on this node when the app materializes the command (none otherwise).
+				if (typeof source === "function") {
+					extensions.push(source.id);
+					for (const { instance, extension } of this.node.contexts) {
+						if (extension === source.id) {
+							demands.push(instance);
+						}
+					}
+					continue;
+				}
+				// An instance is matched by its defining id, as `.extend()` registers it, and its
+				// provided instances are demanded as given, so `.of()` values need no dependencies.
+				const { id, provide } = definingOf(source) as {
+					readonly id: string;
+					readonly provide: ReadonlyArray<AnyContextInstance>;
+				};
+				extensions.push(id);
+				demands.push(...provide);
 			}
-			// An instance is matched by its defining id, as `.extend()` registers it, and its
-			// provided instances are demanded as given, so `.of()` values need no dependencies.
-			const { id, provide } = definingOf(source) as {
-				readonly id: string;
-				readonly provide: ReadonlyArray<AnyContextInstance>;
-			};
-			extensions.push(id);
-			demands.push(...provide);
+			const cloned = this.clone({
+				...cloneFlagRegistry(this.node),
+				demands: [...this.node.demands, ...demands],
+				usedExtensions: [...this.node.usedExtensions, ...extensions],
+			});
+			installContextFlags(cloned.node, demandedFactories(demands));
+			return cloned;
 		}
-		const cloned = this.clone({
-			...cloneFlagRegistry(this.node),
-			demands: [...this.node.demands, ...demands],
-			usedExtensions: [...this.node.usedExtensions, ...extensions],
-		});
-		installContextFlags(cloned.node, demandedFactories(demands));
-		return cloned;
+		return featureLeftOut("Contexts");
 	}
 
 	/**
@@ -1928,52 +1931,55 @@ export class Crust<
 	): AfterProvide<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Cs, Meta, Caps>;
 
 	provide(...inputs: ReadonlyArray<AnyContextInstance>): AnyBuilder {
-		const instances = inputs.map(definingOf);
-		validateContextAvailability(
-			[
-				// Applied only at preparation, but already available to this node.
-				...this.node.extensions.flatMap(({ extension }) => extension.provide),
-				...this.node.contexts.map(({ instance }) => instance),
-				...instances,
-			],
-			instances,
-		);
+		if (process.env.CRUST_INTERNAL_NO_CONTEXTS !== "1") {
+			const instances = inputs.map(definingOf);
+			validateContextAvailability(
+				[
+					// Applied only at preparation, but already available to this node.
+					...this.node.extensions.flatMap(({ extension }) => extension.provide),
+					...this.node.contexts.map(({ instance }) => instance),
+					...instances,
+				],
+				instances,
+			);
 
-		// Positional by design: providers reach only this node and children added
-		// afterwards (flag scoping; see definition.test.ts). Extension `.provide()`
-		// differ deliberately: they are application-wide, applied to every command at preparation.
-		const cloned = this.clone({
-			...cloneFlagRegistry(this.node),
-			contexts: [...this.node.contexts, ...instances.map((instance) => ({ instance }))],
-			providedContexts: [...this.node.providedContexts, ...instances],
-		});
-		const declared = declaredContextNames([
-			...this.node.inheritedDemands,
-			...demandedFactories(this.node.demands),
-		]);
-		// Shared with this builder: copied once, on the first change.
-		let flagContexts: Map<string, ReadonlyArray<string>> | undefined;
-		for (const instance of instances) {
-			const flags = Object.entries(instance.ownedFlags);
-			// Fulfilling a `.use()` demand of this command or an inline ancestor shares the flags it
-			// installed; preparation checks that the provider owns exactly those.
-			if (flags.length === 0 || declared.has(instance.name)) {
-				continue;
-			}
-			for (const [name, def] of flags) {
-				registerFlag(cloned.node, name, def, "owned", `Context "${instance.name}"`);
-			}
-			flagContexts ??= new Map(this.node.flagContexts);
-			flagContexts.set(instance.name, [
-				...(flagContexts.get(instance.name) ?? []),
-				...flags.map(([name]) => name),
+			// Positional by design: providers reach only this node and children added
+			// afterwards (flag scoping; see definition.test.ts). Extension `.provide()`
+			// differ deliberately: they are application-wide, applied to every command at preparation.
+			const cloned = this.clone({
+				...cloneFlagRegistry(this.node),
+				contexts: [...this.node.contexts, ...instances.map((instance) => ({ instance }))],
+				providedContexts: [...this.node.providedContexts, ...instances],
+			});
+			const declared = declaredContextNames([
+				...this.node.inheritedDemands,
+				...demandedFactories(this.node.demands),
 			]);
-		}
-		if (flagContexts) {
-			cloned.node.flagContexts = flagContexts;
-		}
+			// Shared with this builder: copied once, on the first change.
+			let flagContexts: Map<string, ReadonlyArray<string>> | undefined;
+			for (const instance of instances) {
+				const flags = Object.entries(instance.ownedFlags);
+				// Fulfilling a `.use()` demand of this command or an inline ancestor shares the flags it
+				// installed; preparation checks that the provider owns exactly those.
+				if (flags.length === 0 || declared.has(instance.name)) {
+					continue;
+				}
+				for (const [name, def] of flags) {
+					registerFlag(cloned.node, name, def, "owned", `Context "${instance.name}"`);
+				}
+				flagContexts ??= new Map(this.node.flagContexts);
+				flagContexts.set(instance.name, [
+					...(flagContexts.get(instance.name) ?? []),
+					...flags.map(([name]) => name),
+				]);
+			}
+			if (flagContexts) {
+				cloned.node.flagContexts = flagContexts;
+			}
 
-		return cloned;
+			return cloned;
+		}
+		return featureLeftOut("Contexts");
 	}
 
 	/**
@@ -2484,11 +2490,14 @@ export class Crust<
 		path: ReadonlyArray<string>,
 		args: ReadonlyArray<unknown>,
 	): Promise<ShapeRunOutcome<CommandShape>> {
-		// SAFETY: the public overloads constrain structured input to this runtime value union.
-		const input = (args[0] ?? {}) as RunInputPayload;
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `run` and bound `handle.run` forward erased argument lists; their public signatures constrain this slot to options for the selected command's event type.
-		const options = args[1] as InvocationOptions | undefined;
-		// Programmatic calls capture failures and never change process status.
-		return await runInvocation(node, { path, input }, options, Crust.materialize);
+		if (process.env.CRUST_INTERNAL_NO_STRUCTURED_INPUT !== "1") {
+			// SAFETY: the public overloads constrain structured input to this runtime value union.
+			const input = (args[0] ?? {}) as RunInputPayload;
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `run` and bound `handle.run` forward erased argument lists; their public signatures constrain this slot to options for the selected command's event type.
+			const options = args[1] as InvocationOptions | undefined;
+			// Programmatic calls capture failures and never change process status.
+			return await runInvocation(node, { path, input }, options, Crust.materialize);
+		}
+		return featureLeftOut("structured input");
 	}
 }
