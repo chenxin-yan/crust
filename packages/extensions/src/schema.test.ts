@@ -250,22 +250,22 @@ describe("schema", () => {
 		expect(stdout).toContain("## `tool list`\n\n## `tool schema");
 	});
 
-	it("--llms keeps a flag under its commands when two Contexts define it differently", async () => {
-		const fast = defineContext("fast")
-			.flags({ mode: { type: "boolean" } })
+	it("--llms keeps a flag under its commands when they define it differently and print it alike", async () => {
+		// One name, two Contexts: `--tags a,b` is two values for the root and one for the child.
+		const comma = defineContext("comma")
+			.flags({ tags: { type: "string", multiple: true, delimiter: "," } })
 			.setup(() => {});
-		const named = defineContext("named")
-			.flags({ mode: { type: "string" } })
+		const pipe = defineContext("pipe")
+			.flags({ tags: { type: "string", multiple: true, delimiter: "|" } })
 			.setup(() => {});
-		const app = new Crust("tool").add(
-			defineCommand("a", (cmd) => cmd.provide(fast()).action(() => {})),
-			defineCommand("b", (cmd) => cmd.provide(named()).action(() => {})),
-		);
+		const app = new Crust("tool")
+			.provide(comma())
+			.add(defineCommand("child", (cmd) => cmd.provide(pipe()).action(() => {})));
 
 		const index = await renderCommandIndex(await app.snapshot());
+
 		expect(index).not.toContain("accepted by every command");
-		expect(index).toContain("## `tool a [options]`\n\nGlobal flags:\n\n- `--mode` (boolean)");
-		expect(index).toContain("## `tool b [options]`\n\nGlobal flags:\n\n- `--mode` (string)");
+		expect(index.match(/Global flags:\n\n- `--tags` \(string, multiple\)/g)).toHaveLength(2);
 	});
 
 	it("--llms renders each listed command's sections visible to schema() after its flags", async () => {

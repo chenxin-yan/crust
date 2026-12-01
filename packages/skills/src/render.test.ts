@@ -531,26 +531,24 @@ describe("renderSkill", () => {
 			expect(skill).not.toContain("`--yes`");
 		});
 
-		it("keeps a flag in each command's file when two Contexts define it differently", async () => {
-			const fast = defineContext("fast")
-				.flags({ mode: { type: "boolean" } })
+		it("keeps a flag in each command's file when they define it differently and print it alike", async () => {
+			// A `url` flag is documented as a string, and rejects what a plain string flag takes.
+			const text = defineContext("text")
+				.flags({ target: { type: "string" } })
 				.setup(() => {});
-			const named = defineContext("named")
-				.flags({ mode: { type: "string" } })
+			const link = defineContext("link")
+				.flags({ target: { type: "url" } })
 				.setup(() => {});
-			const modes = new Crust("app").add(
-				defineCommand("a", (c) => c.provide(fast()).action(() => {})),
-				defineCommand("b", (c) => c.provide(named()).action(() => {})),
+			const targets = new Crust("app").add(
+				defineCommand("a", (c) => c.provide(text()).action(() => {})),
+				defineCommand("b", (c) => c.provide(link()).action(() => {})),
 			);
-			const files = renderSkill(await modes.snapshot(), baseMeta);
+			const files = renderSkill(await targets.snapshot(), baseMeta);
+			const row = "| `--target` | string | No | - |";
 
 			expect(expectTextContent(findFile(files, "SKILL.md"))).not.toContain("## Global Flags");
-			expect(expectTextContent(findFile(files, "commands/a.md"))).toContain(
-				"| `--mode` | boolean | No | - |",
-			);
-			expect(expectTextContent(findFile(files, "commands/b.md"))).toContain(
-				"| `--mode` | string | No | - |",
-			);
+			expect(expectTextContent(findFile(files, "commands/a.md"))).toContain(row);
+			expect(expectTextContent(findFile(files, "commands/b.md"))).toContain(row);
 		});
 	});
 

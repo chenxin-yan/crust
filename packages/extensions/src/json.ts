@@ -66,6 +66,19 @@ export function jsonRequested(ctx: ExtensionContext): boolean {
 	return typedJson(ctx.argv) && ctx.rootCommand.flags.json?.extension === JSON_ID;
 }
 
+type UnknownCommandDetails = CrustError<"COMMAND_NOT_FOUND">["details"];
+
+/** Details that say how they serialize, as `JSON.stringify` asks any value it prints. */
+interface SelfSerializing {
+	toJSON(): Partial<UnknownCommandDetails>;
+}
+
+function serializesItself(
+	details: UnknownCommandDetails | SelfSerializing,
+): details is SelfSerializing {
+	return "toJSON" in details && typeof details.toJSON === "function";
+}
+
 /**
  * A `CrustError`'s own `toJSON()`, without the parent Command Snapshot a `COMMAND_NOT_FOUND`
  * error carries for renderers: `available` already names the commands an agent can call.
@@ -75,8 +88,11 @@ function crustErrorJson(error: CrustError) {
 		return error.toJSON();
 	}
 	const data = error.toJSON();
-	// Copied first: a subclass's `toJSON()` may leave `details` out.
-	const { parentCommand: _parentCommand, ...details } = { ...data.details };
+	// A subclass's `toJSON()` may leave `details` out. Details are asked for their own JSON first,
+	// as `JSON.stringify` would ask them; the snapshot is then dropped without being read.
+	const given: UnknownCommandDetails | undefined = data.details;
+	const shown = given && serializesItself(given) ? given.toJSON() : given;
+	const { parentCommand: _parentCommand, ...details } = { ...shown };
 	return { ...data, details };
 }
 

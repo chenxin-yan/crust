@@ -3,8 +3,9 @@
 "@crustjs/mcp": minor
 "@crustjs/skills": minor
 "@crustjs/utils": minor
-"@crustjs/prompts": patch
-"@crustjs/tui": patch
+"@crustjs/prompts": minor
+"@crustjs/tui": minor
+"@crustjs/core": minor
 ---
 
 An agent can branch on a failure's code, and the indexes it reads no longer repeat the flags every command shares.
@@ -17,3 +18,5 @@ An agent can branch on a failure's code, and the indexes it reads no longer repe
 **Behavior change:** the `--llms` index lists a flag once, under "Global flags" before the commands, when every command inherits it with the same definition, such as `--help` or `--json`. Each command still lists the rest of its flags.
 
 **Behavior change:** a generated skill documents such a flag once, under "Global Flags" in `SKILL.md`, and each command's file links there instead of repeating it.
+
+`@crustjs/core/tooling` exports `sharedInheritedFlags(commands)`, which both renderers use: the flags every one of the given commands inherits with one definition. A flag that two Contexts define differently under one name is not shared, even where the two print alike.

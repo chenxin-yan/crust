@@ -4,7 +4,12 @@
 
 import { posix } from "node:path";
 
-import { buildCommandDocumentation, formatDescription, sectionsFor } from "@crustjs/core/tooling";
+import {
+	buildCommandDocumentation,
+	formatDescription,
+	sectionsFor,
+	sharedInheritedFlags,
+} from "@crustjs/core/tooling";
 import type {
 	CommandDocumentation,
 	CommandSnapshot,
@@ -74,18 +79,9 @@ export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): Array<R
 
 	// Collect all command nodes from the tree (including the root)
 	const allCommands = collectCommands(root, undefined);
-	// A flag every runnable command inherits, documented alike in each, is documented once, in
-	// SKILL.md. Two Contexts may each own a flag of one name, so the name alone is not enough.
-	const [first, ...others] = allCommands.flatMap(({ node }) => (node.hasAction ? [node] : []));
-	const globalFlags = (first?.flags ?? []).filter(
-		(flag) =>
-			flag.inherited &&
-			others.every((node) =>
-				node.flags.some(
-					(other) =>
-						other.inherited && other.name === flag.name && flagRow(other) === flagRow(flag),
-				),
-			),
+	// A flag every runnable command inherits with one definition is documented once, in SKILL.md.
+	const globalFlags = sharedInheritedFlags(
+		allCommands.flatMap(({ node }) => (node.hasAction ? [node] : [])),
 	);
 	const shared = new Set(globalFlags.map((flag) => flag.name));
 

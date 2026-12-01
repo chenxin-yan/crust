@@ -4,6 +4,7 @@ import {
 	commandInputSchema,
 	formatDescription,
 	sectionsFor,
+	sharedInheritedFlags,
 } from "@crustjs/core/tooling";
 import type { CommandDocumentation, DocumentationFlag } from "@crustjs/core/tooling";
 
@@ -68,19 +69,8 @@ export function renderCommandIndex(root: CommandSnapshot, consumer: string): str
 			collect(child);
 		}
 	};
-	const rootDoc = buildCommandDocumentation(root);
-	collect(rootDoc);
-	// Two Contexts may each own a flag of one name, so the name alone does not make it shared.
-	const globals = rootDoc.flags.filter(
-		(flag) =>
-			flag.inherited &&
-			commands.every((doc) =>
-				doc.flags.some(
-					(other) =>
-						other.inherited && other.name === flag.name && flagItem(other) === flagItem(flag),
-				),
-			),
-	);
+	collect(buildCommandDocumentation(root));
+	const globals = sharedInheritedFlags(commands);
 	const shared = new Set(globals.map((flag) => flag.name));
 	const lines = [`# ${root.meta.name}`];
 	if (globals.length > 0) {

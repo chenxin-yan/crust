@@ -24,6 +24,7 @@ export {
 	buildCommandDocumentation,
 	formatDefault,
 	formatDescription,
+	sharedInheritedFlags,
 } from "./command/documentation.ts";
 export type {
 	CommandDocumentation,

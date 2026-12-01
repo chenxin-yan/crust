@@ -277,6 +277,38 @@ describe("json", () => {
 		});
 	});
 
+	it("prints an unknown-command error's details through their own toJSON()", async () => {
+		const parent = await new Crust("app")
+			.command("deploy", (cmd) => cmd.action(() => {}))
+			.snapshot();
+		// Details that redact their input when serialized, as `JSON.stringify(error)` honours.
+		class RedactedDetails {
+			readonly input = "secret-input";
+			readonly available = ["deploy"];
+			readonly commandPath = ["app"];
+			readonly parentCommand = parent;
+			toJSON() {
+				return {
+					input: "[redacted]",
+					available: this.available,
+					parentCommand: this.parentCommand,
+				};
+			}
+		}
+		const error = new CrustError("COMMAND_NOT_FOUND", "Unknown command.", new RedactedDetails());
+		const app = new Crust("app").extend(json()).action(() => {
+			throw error;
+		});
+
+		const { stderr } = await captureExecute(app, ["--json"]);
+
+		expect(JSON.parse(stderr)).toEqual({
+			code: "COMMAND_NOT_FOUND",
+			message: "Unknown command.",
+			details: { input: "[redacted]", available: ["deploy"] },
+		});
+	});
+
 	it("adds the details an Error opts into with jsonErrorDetails", async () => {
 		class QuotaError extends Error {
 			readonly [jsonErrorDetails] = { limit: 3 };
