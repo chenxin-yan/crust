@@ -239,8 +239,12 @@ export function renderHelpText(
 		);
 	}
 	const text = lines.join("\n");
+	if (!plain) {
+		return text;
+	}
 	// Text styled when its module loaded keeps its colors; drop them once color is off (`--no-color`).
 	// Not `node:util`'s stripper: it eats the letter after a character-set selection, leaves the
-	// payload of a C1 hyperlink, and costs Bun about 2 ms to load.
-	return plain ? stripAnsi(text) : text;
+	// payload of a C1 hyperlink, and costs Bun about 2 ms to load. Line by line: a sequence that
+	// never ends, such as a cut-off hyperlink, runs to the end of what is stripped.
+	return text.split("\n").map(stripAnsi).join("\n");
 }

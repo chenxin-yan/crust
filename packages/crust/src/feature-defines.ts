@@ -43,6 +43,17 @@ const FEATURES: ReadonlyArray<{ name: string; define: string; use: RegExp }> = [
 	{ name: "stdin", define: "CRUST_INTERNAL_NO_STDIN", use: /\bstdin\b/ },
 ];
 
+/**
+ * Code this scan never reads is loaded at run time and can be handed the action's context, such
+ * as a handler shipped with `crust.include`. Bun bundles an `import()` or `require()` (which it
+ * emits as `__require()`) whose whole argument is one string literal; any other argument is a
+ * path computed at run time, and `createRequire()` makes a loader that takes one.
+ */
+const LOADS_AT_RUN_TIME =
+	/(?:import|require)\s*\((?!\s*(?:"[^"\\\n]*"|'[^'\\\n]*')\s*[,)])|createRequire\w*\s*\(/;
+/** Bun's own `require` for the modules it bundles, which is not the application's loader. */
+const BUN_REQUIRE_HELPER = "var __require = /* @__PURE__ */ createRequire(import.meta.url);";
+
 export type FeatureDefines = {
 	/** A define for every feature, for `bun build --define` or `Bun.build({ define })`. */
 	defines: Record<string, string>;
@@ -118,9 +129,7 @@ export async function featureDefines(
 			};
 		}
 		const bundled = await readFile(outfile, "utf8");
-		// Bun bundles an `import()` or `require()` of a literal path; one left with any other
-		// argument loads code at run time that this text does not hold.
-		if (/\b(?:import|require)\s*\(\s*(?!["'])/.test(bundled)) {
+		if (LOADS_AT_RUN_TIME.test(bundled.replace(BUN_REQUIRE_HELPER, ""))) {
 			return {
 				defines: defineValues([]),
 				note: "all kept (a module is loaded by a computed path)",
