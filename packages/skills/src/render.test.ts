@@ -1,5 +1,6 @@
 import type { ArgDef, CommandSnapshot } from "@crustjs/core";
-import { Crust } from "@crustjs/core";
+import { Crust, defineCommand, defineContext } from "@crustjs/core";
+import { confirmation, json, schema } from "@crustjs/extensions";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeCommand, snapshotFixture } from "../tests/fixtures.ts";
@@ -503,6 +504,53 @@ describe("renderSkill", () => {
 				'## Output\n\nThe command\'s result matches this JSON Schema:\n\n```json\n{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}\n```\n\n## Command Documentation Authority',
 			);
 			expect(expectTextContent(findFile(files, "commands/list.md"))).not.toContain("## Output");
+		});
+	});
+
+	describe("flags every command inherits", () => {
+		const app = new Crust("app").extend(json(), schema(), confirmation()).add(
+			defineCommand("deploy", (c) => c.use(confirmation).action(() => {})),
+			defineCommand("list", (c) => c.flags({ all: { type: "boolean" } }).action(() => {})),
+		);
+
+		it("documents an inherited flag every runnable command accepts once, in SKILL.md", async () => {
+			const files = renderSkill(await app.snapshot(), baseMeta);
+			const skill = expectTextContent(findFile(files, "SKILL.md"));
+			const list = expectTextContent(findFile(files, "commands/list.md"));
+			const deploy = expectTextContent(findFile(files, "commands/deploy.md"));
+
+			expect(skill).toContain(
+				"## Global Flags\n\nEvery runnable command above also accepts these flags.\n\n| Flag | Type | Required | Description |\n| ---- | ---- | -------- | ----------- |\n| `--json` | boolean | No | Print machine-readable JSON output |\n",
+			);
+			expect(list).not.toContain("`--json`");
+			expect(list).toContain("| `--all` | boolean | No | - |");
+			expect(list).toContain("The [Global Flags](../SKILL.md#global-flags) apply too.");
+			expect(list).toContain("documented in this file and in the Global Flags as supported");
+			// Only deploy uses confirmation, so its --yes stays in its own table.
+			expect(deploy).toContain("| `-y`, `--yes` | boolean | No | Confirm without asking |");
+			expect(skill).not.toContain("`--yes`");
+		});
+
+		it("keeps a flag in each command's file when two Contexts define it differently", async () => {
+			const fast = defineContext("fast")
+				.flags({ mode: { type: "boolean" } })
+				.setup(() => {});
+			const named = defineContext("named")
+				.flags({ mode: { type: "string" } })
+				.setup(() => {});
+			const modes = new Crust("app").add(
+				defineCommand("a", (c) => c.provide(fast()).action(() => {})),
+				defineCommand("b", (c) => c.provide(named()).action(() => {})),
+			);
+			const files = renderSkill(await modes.snapshot(), baseMeta);
+
+			expect(expectTextContent(findFile(files, "SKILL.md"))).not.toContain("## Global Flags");
+			expect(expectTextContent(findFile(files, "commands/a.md"))).toContain(
+				"| `--mode` | boolean | No | - |",
+			);
+			expect(expectTextContent(findFile(files, "commands/b.md"))).toContain(
+				"| `--mode` | string | No | - |",
+			);
 		});
 	});
 
