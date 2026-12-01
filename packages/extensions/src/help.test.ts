@@ -623,6 +623,27 @@ describe("help", () => {
 		});
 		expect(wrapped.stdout).toContain("      Select the output format\n      here\n");
 		expect(wrapped.stdout).not.toContain("\u0007");
+
+		// A cut-off hyperlink takes the rest of its own line of the description, and nothing help adds.
+		const twoLines = new Crust("app")
+			.extend(help())
+			.flags({
+				format: {
+					type: "string",
+					required: true,
+					description: "Pick a format\u001B]8;;url\nUse JSON for exports.\u001B]8;;url",
+				},
+			})
+			.action(() => {});
+		const both = await captureExecute(twoLines, ["--help"], {
+			isTTY: true,
+			columns: 34,
+			env: { NO_COLOR: "1" },
+			raw: true,
+		});
+		expect(both.stdout).toContain(
+			"      Pick a format\n      Use JSON for exports.\n      [required]\n",
+		);
 	});
 
 	it("help wins over a mistyped flag when -h or --help is its own word before --", async () => {
