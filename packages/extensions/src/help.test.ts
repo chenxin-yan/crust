@@ -593,6 +593,15 @@ describe("help", () => {
 
 		expect(stdout).toContain("app - draws a line\n");
 		expect(stdout).toContain("Examples:\n  link\n");
+
+		// A hyperlink that never ends takes the rest of its own line, not the help below it.
+		const cut = new Crust("app", { description: "details\u001B]8;;url" })
+			.extend(help())
+			.action(() => {});
+		const cutHelp = await captureExecute(cut, ["--help"], { env: { NO_COLOR: "1" }, raw: true });
+		expect(cutHelp.stdout).toMatch(
+			/^app - details\n\nUsage:\n {2}app \[options\]\n[\s\S]*-h, --help/,
+		);
 		// oxlint-disable-next-line no-control-regex -- the test is that none is left
 		expect(stdout).not.toMatch(/[\u001B\u0080-\u009F]/);
 	});
