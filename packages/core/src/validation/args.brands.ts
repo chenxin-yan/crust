@@ -5,6 +5,7 @@ import type {
 	CollisionBrand,
 	DefName,
 	HasClosedNames,
+	KeysOfAnyBranch,
 	LocalValueBrand,
 	UnknownKeysBrand,
 } from "./shared.ts";
@@ -139,9 +140,28 @@ export type AppendArgsChecks<A extends ArgsDef, NewA extends ArgsDef> = A extend
 	: ValidateArgs<NewA>;
 
 /** Errors-only view of {@link AppendArgsChecks}: `unknown` when no element carries a `FIX_*` brand. */
-export type AppendArgsErrors<A extends ArgsDef, NewA extends ArgsDef> =
-	// A valid branch's `unknown` would absorb an invalid sibling's errors in a union, so the branches intersect.
-	BranchArgsErrors<A, NewA> extends (errors: infer E) => void ? E : never;
+export type AppendArgsErrors<A extends ArgsDef, NewA extends ArgsDef> = [
+	PlainFirstArg<A, NewA>,
+] extends [true]
+	? unknown
+	: // A valid branch's `unknown` would absorb an invalid sibling's errors in a union, so the branches intersect.
+		BranchArgsErrors<A, NewA> extends (errors: infer E) => void
+		? E
+		: never;
+
+// One argument appended to none, with only known fields and none of those that have a check of
+// their own, has no name to collide with and no position to break, so `ValidateArgs` would find
+// nothing. The checked fields are tested against the definition's own keys, not removed from the
+// known ones: an augmented `ArgExtras` index signature would put them back.
+type PlainFirstArg<A extends ArgsDef, NewA extends ArgsDef> = A extends readonly []
+	? NewA extends readonly [infer D]
+		? [KeysOfAnyBranch<D>] extends [KeysOfAnyBranch<ArgDef>]
+			? [KeysOfAnyBranch<D> & ("variadic" | "schema" | "parse" | "choices")] extends [never]
+				? true
+				: false
+			: false
+		: false
+	: false;
 
 type BranchArgsErrors<A extends ArgsDef, NewA extends ArgsDef> = NewA extends unknown
 	? (errors: OneArgsErrors<A, NewA>) => void

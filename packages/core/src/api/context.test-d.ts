@@ -7,6 +7,8 @@ import { defineFlag } from "./flags.ts";
 
 const apiKey = defineFlag({ type: "string", short: "k", aliases: ["token"] });
 const config = defineContext("config").setup(() => ({ url: "memory://" }));
+// A definition from untyped code.
+declare const untyped: any;
 
 // Compile-time regression checks; intentionally never invoked.
 // merges owned flag types from multiple Contexts in one provide call
@@ -69,6 +71,8 @@ function _typecheckChecksDependencyGraphsAtEveryCompositionBoundary() {
 		new Crust("cli").provide(db());
 		// @ts-expect-error -- command dependencies are checked by .add()
 		new Crust("cli").add(command);
+		// @ts-expect-error -- and for each definition on its own: an `any` beside it hides nothing
+		new Crust("cli").add(command, untyped);
 		// @ts-expect-error -- Extension dependencies are checked by .extend()
 		new Crust("cli").extend(extension);
 		const badProvide = defineExtension("bad-provide").provide(db());

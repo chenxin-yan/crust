@@ -849,9 +849,12 @@ type InferDuplicateArgs<A extends ReadonlyArray<ArgDef>> = A extends readonly [
  */
 type InferArgsTuple<A extends ReadonlyArray<ArgDef>> = number extends A["length"]
 	? NoKeys
-	: [DuplicateArgNames<A>] extends [never]
+	: // One argument has no name to repeat.
+		[A["length"]] extends [0 | 1]
 		? { [D in A[number] as D["name"]]: InferArgValue<D> }
-		: InferDuplicateArgs<A>;
+		: [DuplicateArgNames<A>] extends [never]
+			? { [D in A[number] as D["name"]]: InferArgValue<D> }
+			: InferDuplicateArgs<A>;
 
 /**
  * Maps an ArgsDef tuple to resolved arg types keyed by each arg's `name`.

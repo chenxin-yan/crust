@@ -50,6 +50,13 @@ import { Crust, defineCommand } from "../command/crust.ts";
 		// @ts-expect-error `defualt` is not a flag property
 		command.flags({ region: { type: "string", defualt: "us" } }),
 	);
+	// A named key is checked as itself beside an index signature, whose value type does not show it.
+	const indexed = {} as {
+		[name: `f${string}`]: { type: "string" };
+		foo: { type: "string"; requried: true };
+	};
+	// @ts-expect-error `requried` on the named key `foo`
+	new Crust("tool").flags(indexed);
 }
 
 {

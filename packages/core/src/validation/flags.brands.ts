@@ -56,10 +56,35 @@ export type RecursiveOwnFlags<F> = keyof F extends never
  * lands on that flag's object literal. Names, spellings and collisions are checked when the
  * CLI runs from source and by `crust build`, not here.
  */
-export type FlagRecordErrors<F, Def = FlagDef> =
-	// Each branch of a conditional record is checked on its own; a valid branch's `unknown`
-	// would absorb an invalid sibling's errors in a union, so the branches intersect.
-	BranchRecordErrors<F, Def> extends (errors: infer E) => void ? E : never;
+export type FlagRecordErrors<F, Def = FlagDef> = [PlainRecord<F, Def>] extends [true]
+	? unknown
+	: // Each branch of a conditional record is checked on its own; a valid branch's `unknown`
+		// would absorb an invalid sibling's errors in a union, so the branches intersect.
+		BranchRecordErrors<F, Def> extends (errors: infer E) => void
+		? E
+		: never;
+
+// A record with literal string keys, no undefined definition, only known fields and none of
+// those that have a check of their own has nothing for the per-flag brands to reject, so one pass
+// over the union of its definitions' keys replaces them. Per branch: one irregular branch takes
+// the full check, as does an index signature, whose value type can hide a named key's own.
+type PlainRecord<F, Def> = F extends unknown
+	? NoKeys extends Record<keyof F, 1>
+		? false
+		: [keyof F] extends [string]
+			? [F[keyof F]] extends [object]
+				? [KeysOfAnyBranch<F[keyof F]>] extends [KeysOfAnyBranch<Def>]
+					? [KeysOfAnyBranch<F[keyof F]> & CheckedFlagKeys] extends [never]
+						? true
+						: false
+					: false
+				: false
+			: false
+	: never;
+
+// Tested against the definitions' own keys, not removed from the known ones: an augmented
+// `FlagExtras` index signature would put them back.
+type CheckedFlagKeys = "choices" | "parse" | "schema" | "requires" | "flags";
 
 type BranchRecordErrors<F, Def> = F extends unknown
 	? (errors: RecordErrors<PresentRecord<F>, Def>) => void
