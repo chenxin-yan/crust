@@ -210,6 +210,35 @@ describe("json", () => {
 		});
 	});
 
+	it("adds an identifier-like string code, so an agent tells failures apart without the message", async () => {
+		class NotFoundError extends Error {
+			readonly code = "NOT_FOUND";
+		}
+		const app = appReturning(() => {
+			throw new NotFoundError("No item 2");
+		});
+
+		expect(await captureExecute(app, ["--json"])).toEqual({
+			stdout: "",
+			stderr: 'working\n{"code":"NOT_FOUND","message":"No item 2"}\n',
+			exitCode: 1,
+		});
+	});
+
+	it.each([
+		["a number", 404],
+		["text that is not an identifier", "token abc123 expired"],
+		["an empty string", ""],
+	])("leaves out a code that is %s", async (_label, code) => {
+		const app = appReturning(() => {
+			throw Object.assign(new Error("failed"), { code });
+		});
+
+		expect(await captureExecute(app, ["--json"])).toMatchObject({
+			stderr: 'working\n{"message":"failed"}\n',
+		});
+	});
+
 	it("adds the details an Error opts into with jsonErrorDetails", async () => {
 		class QuotaError extends Error {
 			readonly [jsonErrorDetails] = { limit: 3 };

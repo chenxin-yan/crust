@@ -1,6 +1,6 @@
 import { CrustError, defineExtension } from "@crustjs/core";
 import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
-import type { jsonErrorDetails } from "@crustjs/utils/json";
+import type { errorCode, jsonErrorDetails } from "@crustjs/utils/json";
 
 const jsonFlags = {
 	json: {
@@ -16,10 +16,11 @@ interface DetailedError extends Error {
 
 /**
  * `CrustError` serializes through its own `toJSON()`; any other failure exposes only its message
- * (its name when the message is empty, as Core's `Error:` line shows it), plus the details an
- * error opts into with the `detailsKey` property (`jsonErrorDetails`).
+ * (its name when the message is empty, as Core's `Error:` line shows it), its `code` when
+ * `codeOf` (`errorCode`) accepts it, plus the details an error opts into with the `detailsKey`
+ * property (`jsonErrorDetails`).
  */
-function errorData(error: unknown, detailsKey: typeof jsonErrorDetails) {
+function errorData(error: unknown, detailsKey: typeof jsonErrorDetails, codeOf: typeof errorCode) {
 	if (error instanceof CrustError) {
 		return error.toJSON();
 	}
@@ -28,8 +29,10 @@ function errorData(error: unknown, detailsKey: typeof jsonErrorDetails) {
 	}
 	const message = error.message || String(error);
 	const detailed: DetailedError = error;
+	const code = codeOf(error);
 	const details = detailed[detailsKey];
-	return details === undefined ? { message } : { message, details };
+	const data = code === undefined ? { message } : { code, message };
+	return details === undefined ? data : { ...data, details };
 }
 
 /** One NDJSON line of a generator action's stream. */
@@ -154,11 +157,13 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 							ctx.stdout(
 								JSON.stringify({
 									type: "error",
-									error: errorData(error, jsonUtils.jsonErrorDetails),
+									error: errorData(error, jsonUtils.jsonErrorDetails, jsonUtils.errorCode),
 								}),
 							);
 						} else {
-							ctx.stderr(JSON.stringify(errorData(error, jsonUtils.jsonErrorDetails)));
+							ctx.stderr(
+								JSON.stringify(errorData(error, jsonUtils.jsonErrorDetails, jsonUtils.errorCode)),
+							);
 						}
 					},
 					// Always stderr, even while streaming, so stdout keeps exactly one final line.
@@ -166,7 +171,7 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 						ctx.stderr(
 							JSON.stringify({
 								type: "cleanup",
-								error: errorData(error, jsonUtils.jsonErrorDetails),
+								error: errorData(error, jsonUtils.jsonErrorDetails, jsonUtils.errorCode),
 							}),
 						),
 				};

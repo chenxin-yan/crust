@@ -69,6 +69,9 @@ describe("confirmation", () => {
 		});
 		const outcome = await app.run(["drop"]);
 		expect(outcome.status === "failed" && outcome.error).toBeInstanceOf(ConfirmationRequiredError);
+		expect(outcome.status === "failed" && outcome.error).toMatchObject({
+			code: "CONFIRMATION_REQUIRED",
+		});
 	});
 
 	it("fails with ConfirmationRequiredError on the process terminal under CI", async () => {

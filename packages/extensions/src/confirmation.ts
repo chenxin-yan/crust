@@ -15,6 +15,8 @@ type Confirm = (message: string) => Promise<void>;
 /** Confirmation was needed without `--yes` where no confirmation prompt can be shown. */
 export class ConfirmationRequiredError extends Error {
 	override name = "ConfirmationRequiredError";
+	/** Printed by `json()` and MCP, so an agent can tell this failure from others without reading the message. */
+	readonly code = "CONFIRMATION_REQUIRED";
 
 	constructor(message: string) {
 		super(`Confirmation required: ${message} Pass --yes to confirm.`);

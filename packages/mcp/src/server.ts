@@ -8,7 +8,7 @@ import type {
 } from "@crustjs/core";
 import { parseCommandInput } from "@crustjs/core/tooling";
 import type { RunInputPayload } from "@crustjs/core/tooling";
-import { isJsonObject, parseJsonValue } from "@crustjs/utils/json";
+import { errorCode, isJsonObject, parseJsonValue } from "@crustjs/utils/json";
 import type { SearchIndex } from "@crustjs/utils/search";
 // Type-only: the SDK loads inside the server functions, so CLIs pay for it only when `mcp` runs.
 import type { CallToolResult, Server, ServerContext, Tool } from "@modelcontextprotocol/server";
@@ -29,13 +29,16 @@ function text(value: string): CallToolResult {
 
 type FailedOutcome = Extract<RunOutcome<unknown>, { status: "failed" }>;
 
-/** `CrustError` renders as `<code>: <message>`; other errors as `<name>: <message>`; thrown non-errors via `String()`. */
+/**
+ * `CrustError`, and any error with an identifier-like string `code` (`errorCode`), renders as
+ * `<code>: <message>`; other errors as `<name>: <message>`; thrown non-errors via `String()`.
+ */
 function failureText({ error }: FailedOutcome): string {
 	if (error instanceof CrustError) {
 		return `${error.code}: ${error.message}`;
 	}
 	if (error instanceof Error) {
-		return `${error.name}: ${error.message}`;
+		return `${errorCode(error) ?? error.name}: ${error.message}`;
 	}
 	return String(error);
 }

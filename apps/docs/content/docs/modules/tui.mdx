@@ -31,7 +31,7 @@ npm install @opentui/react react
 
 `mount` receives the OpenTUI renderer and may be async; `config` is OpenTUI's `CliRendererConfig` plus `signal`. See the [examples](#solid) below and the [declaration](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/index.ts).
 
-`runTui()` requires both the configured (or process) stdin and stdout to be TTYs. It throws a `NonInteractiveError` before creating a renderer otherwise. Match this portable convention with `error.name === "NonInteractiveError"`.
+`runTui()` requires both the configured (or process) stdin and stdout to be TTYs. It throws a `NonInteractiveError` before creating a renderer otherwise. Match this portable convention with `error.name === "NonInteractiveError"`, or with `error.code === "NON_INTERACTIVE"`, which [`--json`](/docs/modules/extensions/json#behavior) and MCP print.
 
 The renderer defaults to `screenMode: "alternate-screen"`, `consoleMode: "disabled"`, and `exitOnCtrlC: true`; explicit config values win. The promise resolves once the renderer is destroyed and has restored the terminal, so the command can write to stdout right after it: call `renderer.destroy()` to quit (in components, via `useRenderer()` from `@opentui/solid` or `@opentui/react`). This also covers destruction while `mount` is still pending. A mounting error destroys the renderer before being rethrown. If the output stream fails, the renderer destroys itself and the promise rejects with that error.
 
