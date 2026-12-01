@@ -113,6 +113,10 @@ describe("featureDefines", () => {
 			"a loader from createRequire()",
 			'import { createRequire } from "node:module";\nconst load = createRequire(import.meta.url);\nload(process.argv[2] ?? "");',
 		],
+		[
+			"a loader from createRequire() imported under another name, beside a bundled require()",
+			'import { createRequire as makeLoader } from "node:module";\nrequire("node:fs");\nconst load = makeLoader(import.meta.url);\nload(process.argv[2] ?? "");',
+		],
 	])("keeps every feature for %s", async (_label, body) => {
 		const result = await scan(`${body}\nawait app.execute();`);
 		expect(result).toEqual({

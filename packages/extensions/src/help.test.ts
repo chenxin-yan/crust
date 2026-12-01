@@ -604,6 +604,25 @@ describe("help", () => {
 		);
 		// oxlint-disable-next-line no-control-regex -- the test is that none is left
 		expect(stdout).not.toMatch(/[\u001B\u0080-\u009F]/);
+
+		// A sequence with a space in it is stripped before the text around it is wrapped.
+		const titled = new Crust("app")
+			.extend(help())
+			.flags({
+				format: {
+					type: "string",
+					description: "Select the output format \u001B]0;output configuration\u0007here",
+				},
+			})
+			.action(() => {});
+		const wrapped = await captureExecute(titled, ["--help"], {
+			isTTY: true,
+			columns: 34,
+			env: { NO_COLOR: "1" },
+			raw: true,
+		});
+		expect(wrapped.stdout).toContain("      Select the output format\n      here\n");
+		expect(wrapped.stdout).not.toContain("\u0007");
 	});
 
 	it("help wins over a mistyped flag when -h or --help is its own word before --", async () => {

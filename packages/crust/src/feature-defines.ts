@@ -47,12 +47,14 @@ const FEATURES: ReadonlyArray<{ name: string; define: string; use: RegExp }> = [
  * Code this scan never reads is loaded at run time and can be handed the action's context, such
  * as a handler shipped with `crust.include`. Bun bundles an `import()` or `require()` (which it
  * emits as `__require()`) whose whole argument is one string literal; any other argument is a
- * path computed at run time, and `createRequire()` makes a loader that takes one.
+ * path computed at run time. `createRequire` makes a loader that takes one, under whatever name
+ * it is imported or called, so its name anywhere counts.
  */
 const LOADS_AT_RUN_TIME =
-	/(?:import|require)\s*\((?!\s*(?:"[^"\\\n]*"|'[^'\\\n]*')\s*[,)])|createRequire\w*\s*\(/;
+	/(?:import|require)\s*\((?!\s*(?:"[^"\\\n]*"|'[^'\\\n]*')\s*[,)])|createRequire/;
 /** Bun's own `require` for the modules it bundles, which is not the application's loader. */
-const BUN_REQUIRE_HELPER = "var __require = /* @__PURE__ */ createRequire(import.meta.url);";
+const BUN_REQUIRE_HELPER =
+	'import { createRequire } from "node:module";\nvar __require = /* @__PURE__ */ createRequire(import.meta.url);';
 
 export type FeatureDefines = {
 	/** A define for every feature, for `bun build --define` or `Bun.build({ define })`. */
