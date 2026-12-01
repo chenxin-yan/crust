@@ -93,8 +93,6 @@ describe("featureDefines", () => {
 			// Bun bundles this entry for Bun until the real build strips the line.
 			await scan(body, {}, "#!/usr/bin/env bun\n"),
 			await scan("import './missing.ts';"),
-			// Code the scan never reads, such as a handler shipped with `crust.include`.
-			await scan(`${body}\nawait import(process.argv[2] ?? "");`),
 		];
 		expect(kept.map((result) => result.defines)).toEqual(kept.map(() => defines(0, 0, 0)));
 		expect(kept.map((result) => result.note.replace(/: .*\)$/, ")"))).toEqual([
@@ -103,7 +101,30 @@ describe("featureDefines", () => {
 			"all kept (crust.bunPlugins or crust.external is set)",
 			"all kept (the entry has a bun shebang)",
 			"all kept (the scan bundle failed)",
-			"all kept (a module is loaded by a computed path)",
 		]);
+	});
+
+	// Code the scan never reads, such as a handler shipped with `crust.include`.
+	it.each([
+		["import() of a computed path", "await import(process.argv[2] ?? '');"],
+		["import() of a path that starts with a literal", 'await import("file://" + process.argv[2]);'],
+		["require() of a computed path", "require(process.argv[2] ?? '');"],
+		[
+			"a loader from createRequire()",
+			'import { createRequire } from "node:module";\nconst load = createRequire(import.meta.url);\nload(process.argv[2] ?? "");',
+		],
+	])("keeps every feature for %s", async (_label, body) => {
+		const result = await scan(`${body}\nawait app.execute();`);
+		expect(result).toEqual({
+			defines: defines(0, 0, 0),
+			note: "all kept (a module is loaded by a computed path)",
+		});
+	});
+
+	it("still leaves features out beside an import() or require() of a literal", async () => {
+		const result = await scan(
+			'const { existsSync } = require("node:fs");\nexistsSync(".");\nawait import("node:os");\nawait app.execute();',
+		);
+		expect(result.defines).toEqual(defines(1, 1, 1));
 	});
 });
