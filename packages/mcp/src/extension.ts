@@ -120,7 +120,7 @@ export const mcp: ExtensionFactory<
 	[],
 	NoKeys,
 	readonly [McpCommandDefinition]
-> = defineExtension("crust:mcp")
+> = /* @__PURE__ */ defineExtension("crust:mcp")
 	.owns("mcp")
 	.factory((extension, options = {}) =>
 		extension.add(
