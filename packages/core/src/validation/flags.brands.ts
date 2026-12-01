@@ -67,11 +67,10 @@ export type FlagRecordErrors<F, Def = FlagDef> = [PlainRecord<F, Def>] extends [
 // A record with literal string keys, no undefined definition, only known fields and none of
 // those that have a check of their own has nothing for the per-flag brands to reject, so one pass
 // over the union of its definitions' keys replaces them. Per branch: one irregular branch takes
-// the full check, as does an index signature, whose value type can hide a named key's own.
+// the full check, as does any index signature, whose value type can hide a named key's own.
 type PlainRecord<F, Def> = F extends unknown
-	? NoKeys extends Record<keyof F, 1>
-		? false
-		: [keyof F] extends [string]
+	? [OpenKey<keyof F>] extends [never]
+		? [keyof F] extends [string]
 			? [F[keyof F]] extends [object]
 				? [KeysOfAnyBranch<F[keyof F]>] extends [KeysOfAnyBranch<Def>]
 					? [KeysOfAnyBranch<F[keyof F]> & CheckedFlagKeys] extends [never]
@@ -80,6 +79,15 @@ type PlainRecord<F, Def> = F extends unknown
 					: false
 				: false
 			: false
+		: false
+	: never;
+
+// The members of a key union that are not literals: `string`, `number`, a template pattern. Each
+// key is asked on its own, since one literal beside an index signature closes the whole union.
+type OpenKey<K> = K extends unknown
+	? NoKeys extends Record<K & PropertyKey, 1>
+		? K
+		: never
 	: never;
 
 // Tested against the definitions' own keys, not removed from the known ones: an augmented
