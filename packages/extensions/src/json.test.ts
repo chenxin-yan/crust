@@ -287,9 +287,10 @@ describe("json", () => {
 			readonly available = ["deploy"];
 			readonly commandPath = ["app"];
 			readonly parentCommand = parent;
-			toJSON() {
+			// Asked with the key it is serialized under, as `JSON.stringify` asks.
+			toJSON(key: string) {
 				return {
-					input: "[redacted]",
+					input: key === "details" ? "[redacted]" : this.input,
 					available: this.available,
 					parentCommand: this.parentCommand,
 				};
@@ -306,6 +307,19 @@ describe("json", () => {
 			code: "COMMAND_NOT_FOUND",
 			message: "Unknown command.",
 			details: { input: "[redacted]", available: ["deploy"] },
+		});
+
+		// What the details' own `toJSON()` returns is printed as it is, whatever its type.
+		const listed = new CrustError(
+			"COMMAND_NOT_FOUND",
+			"Unknown command.",
+			Object.assign(new RedactedDetails(), { toJSON: () => ["item"] }),
+		);
+		const listing = new Crust("app").extend(json()).action(() => {
+			throw listed;
+		});
+		expect(JSON.parse((await captureExecute(listing, ["--json"])).stderr)).toMatchObject({
+			details: ["item"],
 		});
 	});
 

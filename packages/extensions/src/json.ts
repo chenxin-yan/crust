@@ -25,7 +25,7 @@ interface DetailedError extends Error {
  */
 function errorData(error: unknown, detailsKey: typeof jsonErrorDetails, codeOf: typeof errorCode) {
 	if (error instanceof CrustError) {
-		return crustErrorJson(error);
+		return error.toJSON();
 	}
 	if (!(error instanceof Error)) {
 		return { message: String(error) };
@@ -66,34 +66,29 @@ export function jsonRequested(ctx: ExtensionContext): boolean {
 	return typedJson(ctx.argv) && ctx.rootCommand.flags.json?.extension === JSON_ID;
 }
 
-type UnknownCommandDetails = CrustError<"COMMAND_NOT_FOUND">["details"];
-
-/** Details that say how they serialize, as `JSON.stringify` asks any value it prints. */
-interface SelfSerializing {
-	toJSON(): Partial<UnknownCommandDetails>;
-}
-
-function serializesItself(
-	details: UnknownCommandDetails | SelfSerializing,
-): details is SelfSerializing {
-	return "toJSON" in details && typeof details.toJSON === "function";
-}
-
 /**
- * A `CrustError`'s own `toJSON()`, without the parent Command Snapshot a `COMMAND_NOT_FOUND`
- * error carries for renderers: `available` already names the commands an agent can call.
+ * `JSON.stringify(value)` for a failure, without the parent Command Snapshot a `COMMAND_NOT_FOUND`
+ * error's details carry for renderers: `available` already names the commands an agent can call.
+ * A replacer, so each `toJSON()` runs exactly as `JSON.stringify` runs it, and the snapshot is
+ * left out before it is read.
  */
-function crustErrorJson(error: CrustError) {
-	if (!error.is("COMMAND_NOT_FOUND")) {
-		return error.toJSON();
-	}
-	const data = error.toJSON();
-	// A subclass's `toJSON()` may leave `details` out. Details are asked for their own JSON first,
-	// as `JSON.stringify` would ask them; the snapshot is then dropped without being read.
-	const given: UnknownCommandDetails | undefined = data.details;
-	const shown = given && serializesItself(given) ? given.toJSON() : given;
-	const { parentCommand: _parentCommand, ...details } = { ...shown };
-	return { ...data, details };
+function failureText(value: unknown): string {
+	let details: unknown;
+	return JSON.stringify(value, function leaveOutParent(this: unknown, key: string, entry: unknown) {
+		if (key === "details" && isUnknownCommand(this)) {
+			details = entry;
+		}
+		return key === "parentCommand" && details !== undefined && this === details ? undefined : entry;
+	});
+}
+
+function isUnknownCommand(failure: unknown): boolean {
+	return (
+		typeof failure === "object" &&
+		failure !== null &&
+		"code" in failure &&
+		failure.code === "COMMAND_NOT_FOUND"
+	);
 }
 
 /**
@@ -210,21 +205,21 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 						flush();
 						if (streaming && !ended) {
 							ctx.stdout(
-								JSON.stringify({
+								failureText({
 									type: "error",
 									error: errorData(error, jsonUtils.jsonErrorDetails, jsonUtils.errorCode),
 								}),
 							);
 						} else {
 							ctx.stderr(
-								JSON.stringify(errorData(error, jsonUtils.jsonErrorDetails, jsonUtils.errorCode)),
+								failureText(errorData(error, jsonUtils.jsonErrorDetails, jsonUtils.errorCode)),
 							);
 						}
 					},
 					// Always stderr, even while streaming, so stdout keeps exactly one final line.
 					cleanup: (error) =>
 						ctx.stderr(
-							JSON.stringify({
+							failureText({
 								type: "cleanup",
 								error: errorData(error, jsonUtils.jsonErrorDetails, jsonUtils.errorCode),
 							}),
@@ -245,6 +240,6 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 				if (!typedJson(ctx.argv)) {
 					return undefined;
 				}
-				return () => ctx.stderr(JSON.stringify(crustErrorJson(error)));
+				return () => ctx.stderr(failureText(error));
 			}),
 	);
