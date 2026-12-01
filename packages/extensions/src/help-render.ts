@@ -48,6 +48,9 @@ type Row = readonly [heading: string, label: string, description: string];
 
 function formatRows(
 	paint: PlainStyle,
+	// Applied to a description before it is wrapped: a break inside an escape sequence would
+	// leave two halves that no longer strip.
+	tidy: (text: string) => string,
 	width: number,
 	rows: ReadonlyArray<Row>,
 	columns: number | undefined,
@@ -59,7 +62,8 @@ function formatRows(
 	const column = Math.max(width, ...rows.map(([, label]) => stringWidth(label) + 1));
 	const indent = " ".repeat(column + 3);
 	const sections: Array<Array<string>> = [];
-	for (const [heading, label, description] of rows) {
+	for (const [heading, label, authored] of rows) {
+		const description = tidy(authored);
 		const title = paint.bold(paint.cyan(`${heading}:`));
 		let section = sections.at(-1);
 		if (section?.[0] !== title) {
@@ -129,6 +133,9 @@ export function renderHelpText(
 	// description, an example or a section body carries.
 	const plain = styled.cyan(" ") === " ";
 	const paint = plain ? createPlainStyle({ mode: "never" }) : styled;
+	// Not `node:util`'s stripper: it eats the letter after a character-set selection, leaves the
+	// payload of a C1 hyperlink, and costs Bun about 2 ms to load.
+	const tidy = plain ? stripAnsi : (text: string) => text;
 	// Help lists children by static metadata only; reading anything else from a
 	// child would build it, running its recipe.
 	const model = buildCommandDocumentation(
@@ -179,6 +186,7 @@ export function renderHelpText(
 	for (const section of [
 		...formatRows(
 			paint,
+			tidy,
 			COMMAND_COLUMN_WIDTH,
 			model.children.map(
 				(child) =>
@@ -192,6 +200,7 @@ export function renderHelpText(
 		),
 		...formatRows(
 			paint,
+			tidy,
 			ARG_COLUMN_WIDTH,
 			model.args.map(
 				(arg) =>
@@ -205,6 +214,7 @@ export function renderHelpText(
 		),
 		...formatRows(
 			paint,
+			tidy,
 			FLAG_COLUMN_WIDTH,
 			model.flags.map(
 				(flag) =>
@@ -243,8 +253,7 @@ export function renderHelpText(
 		return text;
 	}
 	// Text styled when its module loaded keeps its colors; drop them once color is off (`--no-color`).
-	// Not `node:util`'s stripper: it eats the letter after a character-set selection, leaves the
-	// payload of a C1 hyperlink, and costs Bun about 2 ms to load. Line by line: a sequence that
-	// never ends, such as a cut-off hyperlink, runs to the end of what is stripped.
-	return text.split("\n").map(stripAnsi).join("\n");
+	// Line by line: a sequence that never ends, such as a cut-off hyperlink, runs to the end of
+	// what is stripped.
+	return text.split("\n").map(tidy).join("\n");
 }
