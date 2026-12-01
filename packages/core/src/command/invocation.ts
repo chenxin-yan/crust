@@ -86,9 +86,30 @@ import {
 import type { CommandSnapshot } from "./snapshot.ts";
 import type { CommandShape, ShapeRunOutcome } from "./typed-run.ts";
 
+/**
+ * False when one `fstat` proves `fd` is no terminal: `node:tty` loads `node:net` (Bun 1.4: about
+ * 38 M instructions, Node 24: 11 M), which a pipe, a file or Linux's `/dev/null` (major 1) never
+ * needs. Anything else, a failed `fstat` included, is left for `isatty` to answer.
+ */
+function mayBeTerminal(fd: 1 | 2): boolean {
+	if (process.platform === "win32") {
+		return true;
+	}
+	try {
+		const stats = process.getBuiltinModule("node:fs").fstatSync(fd);
+		// Linux encodes major 1 with a minor below 256 as 0x100–0x1ff: /dev/null, /dev/zero, /dev/full.
+		return (
+			stats.isCharacterDevice() &&
+			!(process.platform === "linux" && Math.floor(stats.rdev / 256) === 1)
+		);
+	} catch {
+		return true;
+	}
+}
+
 /** The process's stdout or stderr. Only a terminal has a width, and reading it needs the stream. */
 function processOutput(fd: 1 | 2): OutputSink {
-	const isTTY = () => process.getBuiltinModule("node:tty").isatty(fd);
+	const isTTY = () => mayBeTerminal(fd) && process.getBuiltinModule("node:tty").isatty(fd);
 	return {
 		write: (chunk) => writeProcessOutput(fd, chunk),
 		get isTTY() {
