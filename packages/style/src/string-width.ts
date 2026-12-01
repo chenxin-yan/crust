@@ -58,6 +58,19 @@ function isZeroWidth(code: number): boolean {
 }
 
 /**
+ * `text` without its escape sequences: the ones {@link stringWidth} measures as zero columns,
+ * such as colors, hyperlinks, and character-set selection.
+ *
+ * @example
+ * ```ts
+ * stripAnsi("\u001B[31mred\u001B[39m"); // "red"
+ * ```
+ */
+export function stripAnsi(text: string): string {
+	return text.replaceAll(ansi, "");
+}
+
+/**
  * @internal JavaScript fallback for runtimes without a native width implementation.
  * Matches `Bun.stringWidth` for common terminal text (ASCII, ANSI, CJK, emoji,
  * combining marks); exotic clusters may measure differently.

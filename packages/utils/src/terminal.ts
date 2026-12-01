@@ -163,8 +163,7 @@ let retryPause: Int32Array | undefined;
  */
 function writeFd(fd: 1 | 2, text: string | Uint8Array): void {
 	const { writeSync } = process.getBuiltinModule("node:fs");
-	// Not `Buffer.from`: Bun's first Buffer use costs ~0.3 M instructions more on every run.
-	const buffer = typeof text === "string" ? new TextEncoder().encode(text) : text;
+	const buffer = typeof text === "string" ? Buffer.from(text) : text;
 	let offset = 0;
 	while (offset < buffer.length) {
 		try {
