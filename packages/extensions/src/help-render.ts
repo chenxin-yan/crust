@@ -28,6 +28,21 @@ function formatUsageSegment(paint: PlainStyle, segment: UsageSegment): string {
 		: paint[USAGE_SEGMENT_COLORS[segment.kind]](segment.text);
 }
 
+/** A description as help lays it out: as written, or without its styling once colors are off. */
+type Tidy = <T extends string | undefined>(text: T) => T | string;
+
+/**
+ * `text` without escape sequences, for help printed with colors off: styling applied when a
+ * module loaded would otherwise stay. Descriptions are stripped before help wraps them and adds
+ * to them, since a break inside a sequence leaves two halves that no longer strip. Each line on
+ * its own: a sequence that never ends, such as a cut-off hyperlink, runs to the end of what is
+ * stripped. Not `node:util`'s stripper: it eats the letter after a character-set selection,
+ * leaves the payload of a C1 hyperlink, and costs Bun about 2 ms to load.
+ */
+function stripLines<T extends string | undefined>(text: T): T | string {
+	return text === undefined ? text : text.split("\n").map(stripAnsi).join("\n");
+}
+
 /** Break `text` at spaces into lines of at most `width` columns; a longer word keeps a line of its own. */
 function wrap(text: string, width: number): Array<string> {
 	const lines: Array<string> = [];
@@ -48,9 +63,6 @@ type Row = readonly [heading: string, label: string, description: string];
 
 function formatRows(
 	paint: PlainStyle,
-	// Applied to a description before it is wrapped: a break inside an escape sequence would
-	// leave two halves that no longer strip.
-	tidy: (text: string) => string,
 	width: number,
 	rows: ReadonlyArray<Row>,
 	columns: number | undefined,
@@ -62,8 +74,7 @@ function formatRows(
 	const column = Math.max(width, ...rows.map(([, label]) => stringWidth(label) + 1));
 	const indent = " ".repeat(column + 3);
 	const sections: Array<Array<string>> = [];
-	for (const [heading, label, authored] of rows) {
-		const description = tidy(authored);
+	for (const [heading, label, description] of rows) {
 		const title = paint.bold(paint.cyan(`${heading}:`));
 		let section = sections.at(-1);
 		if (section?.[0] !== title) {
@@ -108,9 +119,13 @@ function formatFlagLabel(paint: PlainStyle, flag: DocumentationFlag): string {
 	return paint.cyan(flag.spellings.join(", ") + value + repeats);
 }
 
-function formatCommandDescription(paint: PlainStyle, command: CommandDocumentation): string {
+function formatCommandDescription(
+	paint: PlainStyle,
+	tidy: Tidy,
+	command: CommandDocumentation,
+): string {
 	return formatDescription(
-		command.description,
+		tidy(command.description),
 		undefined,
 		undefined,
 		paint.dim,
@@ -133,9 +148,7 @@ export function renderHelpText(
 	// description, an example or a section body carries.
 	const plain = styled.cyan(" ") === " ";
 	const paint = plain ? createPlainStyle({ mode: "never" }) : styled;
-	// Not `node:util`'s stripper: it eats the letter after a character-set selection, leaves the
-	// payload of a C1 hyperlink, and costs Bun about 2 ms to load.
-	const tidy = plain ? stripAnsi : (text: string) => text;
+	const tidy: Tidy = plain ? stripLines : (text) => text;
 	// Help lists children by static metadata only; reading anything else from a
 	// child would build it, running its recipe.
 	const model = buildCommandDocumentation(
@@ -163,7 +176,7 @@ export function renderHelpText(
 		path,
 	);
 	const heading = model.path.join(" ");
-	const description = formatCommandDescription(paint, model);
+	const description = formatCommandDescription(paint, tidy, model);
 	const lines = [
 		description ? `${paint.bold(heading)} - ${paint.dim(description)}` : paint.bold(heading),
 		"",
@@ -186,35 +199,32 @@ export function renderHelpText(
 	for (const section of [
 		...formatRows(
 			paint,
-			tidy,
 			COMMAND_COLUMN_WIDTH,
 			model.children.map(
 				(child) =>
 					[
 						child.heading ?? ungrouped,
 						formatCommandLabel(paint, child),
-						formatCommandDescription(paint, child),
+						formatCommandDescription(paint, tidy, child),
 					] as const,
 			),
 			columns,
 		),
 		...formatRows(
 			paint,
-			tidy,
 			ARG_COLUMN_WIDTH,
 			model.args.map(
 				(arg) =>
 					[
 						"Arguments",
 						formatArgText(paint, arg.token, arg.required),
-						formatDescription(arg.description, arg.default, arg.choices, paint.dim),
+						formatDescription(tidy(arg.description), arg.default, arg.choices, paint.dim),
 					] as const,
 			),
 			columns,
 		),
 		...formatRows(
 			paint,
-			tidy,
 			FLAG_COLUMN_WIDTH,
 			model.flags.map(
 				(flag) =>
@@ -223,7 +233,7 @@ export function renderHelpText(
 						formatFlagLabel(paint, flag),
 						[
 							formatDescription(
-								flag.description,
+								tidy(flag.description),
 								flag.default,
 								flag.choices,
 								paint.dim,
@@ -252,8 +262,6 @@ export function renderHelpText(
 	if (!plain) {
 		return text;
 	}
-	// Text styled when its module loaded keeps its colors; drop them once color is off (`--no-color`).
-	// Line by line: a sequence that never ends, such as a cut-off hyperlink, runs to the end of
-	// what is stripped.
-	return text.split("\n").map(tidy).join("\n");
+	// What is neither wrapped nor annotated, such as an example or a section body, is stripped here.
+	return stripLines(text);
 }
