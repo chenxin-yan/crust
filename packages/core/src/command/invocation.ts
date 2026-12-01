@@ -1113,8 +1113,36 @@ function warnDeprecated(route: CommandRoute, parsed: ArgvParseResult, stderr: Ou
 	}
 }
 
-/** Resolve, parse, and run one invocation without rendering failures. */
+/**
+ * Resolve, parse, and run one invocation without rendering failures: {@link dispatchIn} inside
+ * `await using disposal = new AsyncDisposableStack()`, written out because Bun lowers `using` to a
+ * helper runtime for `--target node` although Node 24 runs it natively (about 300 B gzip in every
+ * Node package). Put `await using` back in `dispatchIn` once `bun build --target node` keeps it.
+ */
 async function dispatch(
+	...args: Parameters<typeof dispatchIn> extends [unknown, ...infer Rest] ? Rest : never
+): ReturnType<typeof dispatchIn> {
+	const disposal = new AsyncDisposableStack();
+	// Read now, as `await using` reads the disposer when the resource is declared.
+	const dispose = disposal[Symbol.asyncDispose].bind(disposal);
+	let result: Awaited<ReturnType<typeof dispatchIn>>;
+	try {
+		result = await dispatchIn(disposal, ...args);
+	} catch (error) {
+		try {
+			await dispose();
+		} catch (disposeError) {
+			throw new SuppressedError(disposeError, error, "An error was suppressed during disposal");
+		}
+		throw error;
+	}
+	await dispose();
+	return result;
+}
+
+async function dispatchIn(
+	// One resource scope and resolver span pre-run, the action, and post-run.
+	disposal: AsyncDisposableStack,
 	input: InvocationInput,
 	prepared: PreparedInvocation,
 	output: InvocationOutput,
@@ -1149,8 +1177,6 @@ async function dispatch(
 	// Set by the action's `exitCode(n)`; the last call wins.
 	let actionExitCode = 0;
 
-	// One resource scope and resolver span pre-run, the action, and post-run.
-	await using disposal = new AsyncDisposableStack();
 	// The resolver takes the last instance of a name, so a replacement wins.
 	const contexts = resolvedNode.contexts.map(({ instance }) => instance);
 	for (const replacement of (provide ?? []).map(definingOf)) {
