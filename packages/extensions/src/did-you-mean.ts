@@ -2,6 +2,7 @@ import { CrustError, defineExtension } from "@crustjs/core";
 import type { ExtensionFactory } from "@crustjs/core";
 
 import { renderHelpFor } from "./help.ts";
+import { jsonRequested } from "./json.ts";
 import { withTypedColorFlag } from "./no-color.ts";
 
 export interface DidYouMeanOptions {
@@ -31,7 +32,12 @@ export const didYouMean: ExtensionFactory<[options?: DidYouMeanOptions]> =
 			}
 			if (error.is("COMMAND_NOT_FOUND")) {
 				// The suggestion search and help renderer load only on this error path.
-				const { reportUnknownCommand } = await import("./did-you-mean-report.ts");
+				const { reportUnknownCommand, suggestCommand } = await import("./did-you-mean-report.ts");
+				if (jsonRequested(context)) {
+					// json() prints it, so the suggestion goes into the message, as for flags.
+					suggestCommand(error);
+					return undefined;
+				}
 				return () =>
 					reportUnknownCommand(error, context, mode, (command, path) =>
 						withTypedColorFlag(context, () => renderHelpFor(context.stdout, command, path)),

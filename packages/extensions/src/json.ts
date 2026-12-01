@@ -9,6 +9,9 @@ const jsonFlags = {
 	},
 } as const;
 
+// A constant, not `json.id`: `jsonRequested()` must not keep the Extension's definition in a bundle.
+const JSON_ID = "crust:json";
+
 /** Any Error may opt into JSON details with the `jsonErrorDetails` property. */
 interface DetailedError extends Error {
 	readonly [jsonErrorDetails]?: unknown;
@@ -22,7 +25,7 @@ interface DetailedError extends Error {
  */
 function errorData(error: unknown, detailsKey: typeof jsonErrorDetails, codeOf: typeof errorCode) {
 	if (error instanceof CrustError) {
-		return error.toJSON();
+		return crustErrorJson(error);
 	}
 	if (!(error instanceof Error)) {
 		return { message: String(error) };
@@ -41,6 +44,41 @@ const line = (type: "event" | "result", data: string): string =>
 
 /** Per invocation: writes the stdout text its renderer still holds to stderr. */
 const flushHeld = /* @__PURE__ */ new WeakMap<ExtensionContext, () => void>();
+
+/** Invocations whose bound `--json` selected the JSON renderer. */
+const rendering = /* @__PURE__ */ new WeakSet<ExtensionContext>();
+
+/** Whether `--json` is its own word before any `--` in `argv`. */
+function typedJson(argv: ReadonlyArray<string>): boolean {
+	const end = argv.indexOf("--");
+	return (end === -1 ? argv : argv.slice(0, end)).includes("--json");
+}
+
+/**
+ * Whether `json()` renders this invocation's failure: its bound `--json` selected JSON, or the
+ * failure came before flags were bound and `--json` was typed before any `--` with `json()`
+ * installed. `didYouMean()` leaves an unknown command to `json()` then, whatever the `.extend()` order.
+ */
+export function jsonRequested(ctx: ExtensionContext): boolean {
+	if (flushHeld.has(ctx)) {
+		return rendering.has(ctx);
+	}
+	return typedJson(ctx.argv) && ctx.rootCommand.flags.json?.extension === JSON_ID;
+}
+
+/**
+ * A `CrustError`'s own `toJSON()`, without the parent Command Snapshot a `COMMAND_NOT_FOUND`
+ * error carries for renderers: `available` already names the commands an agent can call.
+ */
+function crustErrorJson(error: CrustError) {
+	if (!error.is("COMMAND_NOT_FOUND")) {
+		return error.toJSON();
+	}
+	const data = error.toJSON();
+	// Copied first: a subclass's `toJSON()` may leave `details` out.
+	const { parentCommand: _parentCommand, ...details } = { ...data.details };
+	return { ...data, details };
+}
 
 /**
  * Adds a recursive `--json` flag. With it, the Command Action's result is
@@ -64,7 +102,7 @@ const flushHeld = /* @__PURE__ */ new WeakMap<ExtensionContext, () => void>();
  * @see https://crustjs.com/docs/modules/extensions/json
  */
 export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
-	/* @__PURE__ */ defineExtension("crust:json").factory((extension) =>
+	/* @__PURE__ */ defineExtension(JSON_ID).factory((extension) =>
 		extension
 			.flags(jsonFlags)
 			.sections(() => [
@@ -80,6 +118,7 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 					flushHeld.set(ctx, () => {});
 					return undefined;
 				}
+				rendering.add(ctx);
 				// Loaded only under --json, keeping it out of every CLI's startup.
 				const jsonUtils = await import("@crustjs/utils/json");
 				/** JSON text for `value`, or a clear failure naming `what` when JSON cannot represent it exactly. */
@@ -179,15 +218,17 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 			.postRun((ctx) => flushHeld.get(ctx)?.())
 			// Argv that fails to parse never selects the renderer, but the person still asked for JSON.
 			.onError((error, ctx) => {
-				if (flushHeld.has(ctx) || !(error instanceof CrustError) || !error.is("PARSE")) {
+				if (
+					flushHeld.has(ctx) ||
+					!(error instanceof CrustError) ||
+					!(error.is("PARSE") || error.is("COMMAND_NOT_FOUND"))
+				) {
 					return undefined;
 				}
 				// shortcut: on a `PARSE` failure before binding, a `--json` meant for a passthrough argument also selects JSON here, since the hook cannot see where passthrough starts; upgrade if Core reports that boundary.
-				const end = ctx.argv.indexOf("--");
-				const words = end === -1 ? ctx.argv : ctx.argv.slice(0, end);
-				if (!words.includes("--json")) {
+				if (!typedJson(ctx.argv)) {
 					return undefined;
 				}
-				return () => ctx.stderr(JSON.stringify(error.toJSON()));
+				return () => ctx.stderr(JSON.stringify(crustErrorJson(error)));
 			}),
 	);

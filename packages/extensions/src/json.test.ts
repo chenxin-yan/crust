@@ -1,4 +1,4 @@
-import { Crust, CrustError, defineContext, defineExtension } from "@crustjs/core";
+import { Crust, CrustError, defineContext, defineExtension, unknownCommand } from "@crustjs/core";
 import type { AnyCrust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { jsonErrorDetails } from "@crustjs/utils/json";
@@ -239,6 +239,44 @@ describe("json", () => {
 		});
 	});
 
+	it("still prints the failure as JSON when reading its code throws", async () => {
+		const app = appReturning(() => {
+			throw Object.defineProperty(new Error("failed"), "code", {
+				get() {
+					throw new Error("no code for you");
+				},
+			});
+		});
+
+		expect(await captureExecute(app, ["--json"])).toMatchObject({
+			stderr: 'working\n{"message":"failed"}\n',
+		});
+	});
+
+	it("prints an unknown-command error through its own toJSON(), without the parent snapshot", async () => {
+		const parent = await new Crust("app")
+			.command("deploy", (cmd) => cmd.action(() => {}))
+			.snapshot();
+		const redacted = Object.assign(unknownCommand(parent, "secret-input"), {
+			toJSON: () => ({
+				code: "COMMAND_NOT_FOUND",
+				message: "redacted",
+				details: { parentCommand: parent },
+			}),
+		});
+		const app = new Crust("app").extend(json()).action(() => {
+			throw redacted;
+		});
+
+		const { stderr } = await captureExecute(app, ["--json"]);
+
+		expect(JSON.parse(stderr)).toEqual({
+			code: "COMMAND_NOT_FOUND",
+			message: "redacted",
+			details: {},
+		});
+	});
+
 	it("adds the details an Error opts into with jsonErrorDetails", async () => {
 		class QuotaError extends Error {
 			readonly [jsonErrorDetails] = { limit: 3 };
@@ -444,13 +482,26 @@ describe("json", () => {
 		expect(exitCode).toBe(2);
 	});
 
-	it("falls back to the default renderer when routing fails before flags are bound", async () => {
+	it("renders an unknown command as JSON when routing fails before flags are bound", async () => {
 		const app = new Crust("app").extend(json()).command("deploy", (cmd) => cmd.action(() => {}));
 
 		const { stderr, exitCode } = await captureExecute(app, ["nope", "--json"]);
 
-		expect(stderr).toMatch(/^Error: /);
+		expect(JSON.parse(stderr)).toEqual({
+			code: "COMMAND_NOT_FOUND",
+			message: 'Unknown command "nope".',
+			details: { input: "nope", available: ["deploy"], commandPath: ["app"] },
+		});
 		expect(exitCode).toBe(2);
+	});
+
+	it.each([
+		["without --json", ["nope"]],
+		["with --json after --", ["nope", "--", "--json"]],
+	])("leaves an unknown command as text %s", async (_label, argv) => {
+		const app = new Crust("app").extend(json()).command("deploy", (cmd) => cmd.action(() => {}));
+
+		expect((await captureExecute(app, argv)).stderr).toBe('Error: Unknown command "nope".\n');
 	});
 
 	it.each([
