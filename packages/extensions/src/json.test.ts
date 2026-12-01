@@ -323,6 +323,47 @@ describe("json", () => {
 		});
 	});
 
+	it("leaves the parent snapshot out before anything reads it", async () => {
+		const parent = await new Crust("app")
+			.command("deploy", (cmd) => cmd.action(() => {}))
+			.snapshot();
+		// `JSON.stringify` would call this before a replacer could drop the key.
+		const unreadable = Object.assign(Object.create(parent), {
+			toJSON() {
+				throw new Error("the snapshot was read");
+			},
+		});
+		const error = unknownCommand(parent, "nope");
+		const app = new Crust("app").extend(json()).action(() => {
+			throw Object.assign(error, { details: { ...error.details, parentCommand: unreadable } });
+		});
+
+		const { stderr } = await captureExecute(app, ["--json"]);
+
+		expect(JSON.parse(stderr)).toMatchObject({
+			code: "COMMAND_NOT_FOUND",
+			details: { input: "nope", available: ["deploy"] },
+		});
+	});
+
+	it("keeps an application error's own details, whatever its code and their keys", async () => {
+		class LookupError extends Error {
+			readonly code = "COMMAND_NOT_FOUND";
+			readonly [jsonErrorDetails] = { parentCommand: "deploy" };
+		}
+		const app = appReturning(() => {
+			throw new LookupError("no such command in the registry");
+		});
+
+		const { stderr } = await captureExecute(app, ["--json"]);
+
+		expect(JSON.parse(stderr.slice(stderr.indexOf("{")))).toEqual({
+			code: "COMMAND_NOT_FOUND",
+			message: "no such command in the registry",
+			details: { parentCommand: "deploy" },
+		});
+	});
+
 	it("adds the details an Error opts into with jsonErrorDetails", async () => {
 		class QuotaError extends Error {
 			readonly [jsonErrorDetails] = { limit: 3 };
