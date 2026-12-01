@@ -580,6 +580,23 @@ describe("help", () => {
 		expect(plain.stdout).toBe(stripAnsi(styled.stdout));
 	});
 
+	it("keeps every visible letter of text whose styling it strips", async () => {
+		// A line-drawing character set around one word, and a hyperlink in its 8-bit form.
+		const app = new Crust("app", {
+			description: "draws a \u001B(0line\u001B(B",
+			examples: ["\u009D8;;https://example.org\u009Clink\u009D8;;\u009C"],
+		})
+			.extend(help())
+			.action(() => {});
+
+		const { stdout } = await captureExecute(app, ["--help"], { env: { NO_COLOR: "1" }, raw: true });
+
+		expect(stdout).toContain("app - draws a line\n");
+		expect(stdout).toContain("Examples:\n  link\n");
+		// oxlint-disable-next-line no-control-regex -- the test is that none is left
+		expect(stdout).not.toMatch(/[\u001B\u0080-\u009F]/);
+	});
+
 	it("help wins over a mistyped flag when -h or --help is its own word before --", async () => {
 		const app = new Crust("app")
 			.extend(help())
