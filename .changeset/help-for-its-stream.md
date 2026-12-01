@@ -1,0 +1,14 @@
+---
+"@crustjs/extensions": minor
+"@crustjs/core": patch
+"@crustjs/style": patch
+---
+
+`--help` starts faster, and is styled and wrapped for the stream it is written to.
+
+- `help()` styles its output for the invocation's `stdout` instead of `process.stdout`: `--help`, the `help` command, and the help `didYouMean({ mode: "help" })` prints. Help captured through `execute({ io })` or `captureExecute()` is plain unless that stream reports a terminal or `FORCE_COLOR` or `--color` forces colors. `renderHelp()` names no stream and still follows `process.stdout`.
+- On a narrow terminal, a description with fewer than 16 columns left beside its label goes on the lines below the label. Descriptions used to wrap to at least 20 columns however little room was left. Text still breaks only at spaces, so a label or a word wider than the terminal overflows it.
+- Outside Windows, Core no longer loads `node:tty`, and `node:net` with it, to learn that a pipe or a file is not a terminal, nor on Linux for `/dev/null`: one `fstat` answers it. This runs whenever something reads `stdout.isTTY` or `stdout.columns`, as help does.
+- A built CLI no longer bundles the chainable `style` object for help, `@crustjs/style` builds its Unicode property patterns the first time it measures a string that is not printable ASCII, and a parent's help lists children that have only metadata in one pass.
+
+**Behavior change:** with colors off (a pipe or file, `NO_COLOR`, or `--no-color`) help prints no ANSI sequences at all, from `help()` and from `renderHelp()`. It used to keep bold and dim around headings, descriptions, and defaults while dropping colors, and stripped only section bodies; now it also strips styling that a description or an example carries.

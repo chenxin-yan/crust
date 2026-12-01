@@ -1,28 +1,31 @@
 import type { CommandSnapshot } from "@crustjs/core";
 import { buildCommandDocumentation, formatDescription, sectionsFor } from "@crustjs/core/tooling";
 import type { CommandDocumentation, DocumentationFlag, UsageSegment } from "@crustjs/core/tooling";
-import { bold, cyan, dim, green, padEnd, stringWidth, style, yellow } from "@crustjs/style";
+import { createPlainStyle, padEnd, stringWidth } from "@crustjs/style";
+import type { PlainStyle } from "@crustjs/style";
 
 const FLAG_COLUMN_WIDTH = 28;
 const ARG_COLUMN_WIDTH = 18;
 const COMMAND_COLUMN_WIDTH = 10;
+const MIN_DESCRIPTION_WIDTH = 16;
+const STACKED_INDENT = "      ";
 
-function formatArgText(text: string, required: boolean): string {
-	return required ? yellow(text) : dim(yellow(text));
+function formatArgText(paint: PlainStyle, text: string, required: boolean): string {
+	return required ? paint.yellow(text) : paint.dim(paint.yellow(text));
 }
 
 const USAGE_SEGMENT_COLORS = {
-	path: green,
-	custom: green,
-	command: cyan,
-	exclusive: cyan,
-	options: cyan,
-} satisfies Record<Exclude<UsageSegment["kind"], "arg">, (text: string) => string>;
+	path: "green",
+	custom: "green",
+	command: "cyan",
+	exclusive: "cyan",
+	options: "cyan",
+} as const satisfies Record<Exclude<UsageSegment["kind"], "arg">, keyof PlainStyle>;
 
-function formatUsageSegment(segment: UsageSegment): string {
+function formatUsageSegment(paint: PlainStyle, segment: UsageSegment): string {
 	return segment.kind === "arg"
-		? formatArgText(segment.text, segment.required)
-		: USAGE_SEGMENT_COLORS[segment.kind](segment.text);
+		? formatArgText(paint, segment.text, segment.required)
+		: paint[USAGE_SEGMENT_COLORS[segment.kind]](segment.text);
 }
 
 /** Break `text` at spaces into lines of at most `width` columns; a longer word keeps a line of its own. */
@@ -44,6 +47,7 @@ function wrap(text: string, width: number): Array<string> {
 type Row = readonly [heading: string, label: string, description: string];
 
 function formatRows(
+	paint: PlainStyle,
 	width: number,
 	rows: ReadonlyArray<Row>,
 	columns: number | undefined,
@@ -56,18 +60,30 @@ function formatRows(
 	const indent = " ".repeat(column + 3);
 	const sections: Array<Array<string>> = [];
 	for (const [heading, label, description] of rows) {
-		const title = bold(cyan(`${heading}:`));
+		const title = paint.bold(paint.cyan(`${heading}:`));
 		let section = sections.at(-1);
 		if (section?.[0] !== title) {
 			section = [title];
 			sections.push(section);
 		}
-		const [first, ...rest] =
-			columns === undefined
-				? [description]
-				: description
-						.split("\n")
-						.flatMap((line) => wrap(line, Math.max(columns - indent.length, 20)));
+		if (columns === undefined) {
+			section.push(`  ${padEnd(label, column)} ${description}`.trimEnd());
+			continue;
+		}
+		// Lines stay within `columns`; with less room than this beside the labels, descriptions move below them.
+		const stacked = columns - indent.length < MIN_DESCRIPTION_WIDTH;
+		const lineIndent = stacked ? STACKED_INDENT : indent;
+		const lines = description
+			.split("\n")
+			.flatMap((line) => wrap(line, columns - lineIndent.length));
+		if (stacked) {
+			section.push(
+				`  ${label}`,
+				...(description === "" ? [] : lines.map((line) => (lineIndent + line).trimEnd())),
+			);
+			continue;
+		}
+		const [first, ...rest] = lines;
 		section.push(
 			`  ${padEnd(label, column)} ${first}`.trimEnd(),
 			...rest.map((line) => indent + line),
@@ -76,24 +92,24 @@ function formatRows(
 	return sections;
 }
 
-function formatCommandLabel(command: CommandDocumentation): string {
-	const name = green(command.name);
+function formatCommandLabel(paint: PlainStyle, command: CommandDocumentation): string {
+	const name = paint.green(command.name);
 	return command.aliases.length === 0 ? name : `${name} (${command.aliases.join(", ")})`;
 }
 
-function formatFlagLabel(flag: DocumentationFlag): string {
+function formatFlagLabel(paint: PlainStyle, flag: DocumentationFlag): string {
 	const value = flag.valueName === undefined ? "" : ` <${flag.valueName}>`;
 	// clap marks a count flag as repeatable the same way.
 	const repeats = flag.multiple || flag.type === "count" ? "..." : "";
-	return cyan(flag.spellings.join(", ") + value + repeats);
+	return paint.cyan(flag.spellings.join(", ") + value + repeats);
 }
 
-function formatCommandDescription(command: CommandDocumentation): string {
+function formatCommandDescription(paint: PlainStyle, command: CommandDocumentation): string {
 	return formatDescription(
 		command.description,
 		undefined,
 		undefined,
-		dim,
+		paint.dim,
 		undefined,
 		command.deprecated,
 	);
@@ -104,7 +120,15 @@ export function renderHelpText(
 	path: ReadonlyArray<string> | undefined,
 	consumer: string,
 	columns: number | undefined,
+	isTTY: boolean | undefined,
 ): string {
+	// Styled for the stream help goes to: `undefined` reads `process.stdout`.
+	const styled = createPlainStyle(isTTY === undefined ? undefined : { overrides: { isTTY } });
+	// A color helper returns its text unchanged exactly when colors are off; help then prints
+	// no ANSI at all (`NO_COLOR`, `--no-color`, a pipe): no bold or dim of its own, and none that a
+	// description, an example or a section body carries.
+	const plain = styled.cyan(" ") === " ";
+	const paint = plain ? createPlainStyle({ mode: "never" }) : styled;
 	// Help lists children by static metadata only; reading anything else from a
 	// child would build it, running its recipe.
 	const model = buildCommandDocumentation(
@@ -132,64 +156,71 @@ export function renderHelpText(
 		path,
 	);
 	const heading = model.path.join(" ");
-	const description = formatCommandDescription(model);
+	const description = formatCommandDescription(paint, model);
 	const lines = [
-		description ? `${bold(heading)} - ${dim(description)}` : bold(heading),
+		description ? `${paint.bold(heading)} - ${paint.dim(description)}` : paint.bold(heading),
 		"",
-		bold(cyan("Usage:")),
-		`  ${model.usageSegments.map(formatUsageSegment).join(" ")}`,
+		paint.bold(paint.cyan("Usage:")),
+		`  ${model.usageSegments.map((segment) => formatUsageSegment(paint, segment)).join(" ")}`,
 	];
 	if (model.examples.length > 0) {
-		lines.push("", bold(cyan("Examples:")), ...model.examples.map((example) => `  ${example}`));
+		lines.push(
+			"",
+			paint.bold(paint.cyan("Examples:")),
+			...model.examples.map((example) => `  ${example}`),
+		);
 	}
 	if (model.aliases.length > 0) {
-		lines.push("", bold(cyan("Aliases:")), `  ${model.aliases.join(", ")}`);
+		lines.push("", paint.bold(paint.cyan("Aliases:")), `  ${model.aliases.join(", ")}`);
 	}
 	const ungrouped = model.children.some((child) => child.heading !== undefined)
 		? "Additional commands"
 		: "Commands";
 	for (const section of [
 		...formatRows(
+			paint,
 			COMMAND_COLUMN_WIDTH,
 			model.children.map(
 				(child) =>
 					[
 						child.heading ?? ungrouped,
-						formatCommandLabel(child),
-						formatCommandDescription(child),
+						formatCommandLabel(paint, child),
+						formatCommandDescription(paint, child),
 					] as const,
 			),
 			columns,
 		),
 		...formatRows(
+			paint,
 			ARG_COLUMN_WIDTH,
 			model.args.map(
 				(arg) =>
 					[
 						"Arguments",
-						formatArgText(arg.token, arg.required),
-						formatDescription(arg.description, arg.default, arg.choices, dim),
+						formatArgText(paint, arg.token, arg.required),
+						formatDescription(arg.description, arg.default, arg.choices, paint.dim),
 					] as const,
 			),
 			columns,
 		),
 		...formatRows(
+			paint,
 			FLAG_COLUMN_WIDTH,
 			model.flags.map(
 				(flag) =>
 					[
 						flag.inherited ? "Global options" : (flag.heading ?? "Options"),
-						formatFlagLabel(flag),
+						formatFlagLabel(paint, flag),
 						[
 							formatDescription(
 								flag.description,
 								flag.default,
 								flag.choices,
-								dim,
+								paint.dim,
 								flag.env,
 								flag.deprecated,
 							),
-							flag.required && dim("[required]"),
+							flag.required && paint.dim("[required]"),
 						]
 							.filter(Boolean)
 							.join(" "),
@@ -200,13 +231,17 @@ export function renderHelpText(
 	]) {
 		lines.push("", ...section);
 	}
-	// A body styled when its module loaded keeps its colors; drop them once color is off (`--no-color`).
-	const plain = !style.colorsEnabled;
 	for (const section of sectionsFor(model.sections, consumer)) {
-		const body = plain
-			? process.getBuiltinModule("node:util").stripVTControlCharacters(section.body)
-			: section.body;
-		lines.push("", bold(cyan(`${section.title}:`)), ...body.split("\n").map((l) => `  ${l}`));
+		lines.push(
+			"",
+			paint.bold(paint.cyan(`${section.title}:`)),
+			...section.body.split("\n").map((l) => `  ${l}`),
+		);
 	}
-	return lines.join("\n");
+	const text = lines.join("\n");
+	// Text styled when its module loaded keeps its colors; drop them once color is off (`--no-color`).
+	// Only text that holds a control sequence needs `node:util`, which costs Bun about 2 ms to load.
+	return plain && (text.includes("\u001B") || text.includes("\u009B"))
+		? process.getBuiltinModule("node:util").stripVTControlCharacters(text)
+		: text;
 }

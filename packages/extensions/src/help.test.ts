@@ -542,6 +542,44 @@ describe("help", () => {
 		expect(await renderHelp(snapshot)).toContain("Templates:\n  vue-ts");
 	});
 
+	it("moves descriptions below their labels when fewer than 16 columns are left for them", async () => {
+		const app = new Crust("app")
+			.extend(help())
+			.flags({
+				name: { type: "string", short: "n", description: "one two three four five six seven" },
+			})
+			.action(() => {});
+		const { stdout } = await captureExecute(app, ["--help"], { isTTY: true, columns: 40 });
+		expect(stdout).toContain(
+			"Options:\n  -n, --name <string>\n      one two three four five six seven\n",
+		);
+		expect(Math.max(...stdout.split("\n").map((line) => line.length))).toBeLessThanOrEqual(40);
+	});
+
+	it("styles help for the terminal it writes to", async () => {
+		// A description that carries its own styling, as one built with `@crustjs/style` at load does.
+		const app = new Crust("app", { description: "Test \u001b[31mapp\u001b[39m" })
+			.extend(help({ command: true }))
+			.flags({ name: { type: "string", description: "Name" } })
+			.action(() => {});
+
+		const styled = await captureExecute(app, ["--help"], { isTTY: true, env: {}, raw: true });
+		expect(styled.stdout).toContain("\u001b[1m");
+		expect(styled.stdout).toContain("\u001b[31mapp");
+		// The `help` command prints for the same stream as the flag.
+		const command = await captureExecute(app, ["help"], { isTTY: true, env: {}, raw: true });
+		expect(command.stdout).toBe(styled.stdout);
+		const piped = await captureExecute(app, ["--help"], { env: {}, raw: true });
+		expect(piped.stdout).toBe(stripAnsi(styled.stdout));
+		// No bold or dim either once colors are off on a terminal, nor the description's own red.
+		const plain = await captureExecute(app, ["--help"], {
+			isTTY: true,
+			env: { NO_COLOR: "1" },
+			raw: true,
+		});
+		expect(plain.stdout).toBe(stripAnsi(styled.stdout));
+	});
+
 	it("help wins over a mistyped flag when -h or --help is its own word before --", async () => {
 		const app = new Crust("app")
 			.extend(help())

@@ -1,7 +1,7 @@
 import { CrustError, defineExtension } from "@crustjs/core";
 import type { ExtensionFactory } from "@crustjs/core";
 
-import { renderHelp } from "./help.ts";
+import { renderHelpFor } from "./help.ts";
 import { withTypedColorFlag } from "./no-color.ts";
 
 export interface DidYouMeanOptions {
@@ -33,8 +33,8 @@ export const didYouMean: ExtensionFactory<[options?: DidYouMeanOptions]> =
 				// The suggestion search and help renderer load only on this error path.
 				const { reportUnknownCommand } = await import("./did-you-mean-report.ts");
 				return () =>
-					reportUnknownCommand(error, context, mode, (...args) =>
-						withTypedColorFlag(context, () => renderHelp(...args)),
+					reportUnknownCommand(error, context, mode, (command, path) =>
+						withTypedColorFlag(context, () => renderHelpFor(context.stdout, command, path)),
 					);
 			}
 			if (error.is("PARSE") && error.details?.reason === "unknown-flag") {
