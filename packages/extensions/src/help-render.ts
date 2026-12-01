@@ -1,7 +1,7 @@
 import type { CommandSnapshot } from "@crustjs/core";
 import { buildCommandDocumentation, formatDescription, sectionsFor } from "@crustjs/core/tooling";
 import type { CommandDocumentation, DocumentationFlag, UsageSegment } from "@crustjs/core/tooling";
-import { createPlainStyle, padEnd, stringWidth } from "@crustjs/style";
+import { createPlainStyle, padEnd, stringWidth, stripAnsi } from "@crustjs/style";
 import type { PlainStyle } from "@crustjs/style";
 
 const FLAG_COLUMN_WIDTH = 28;
@@ -240,8 +240,7 @@ export function renderHelpText(
 	}
 	const text = lines.join("\n");
 	// Text styled when its module loaded keeps its colors; drop them once color is off (`--no-color`).
-	// Only text that holds a control sequence needs `node:util`, which costs Bun about 2 ms to load.
-	return plain && (text.includes("\u001B") || text.includes("\u009B"))
-		? process.getBuiltinModule("node:util").stripVTControlCharacters(text)
-		: text;
+	// Not `node:util`'s stripper: it eats the letter after a character-set selection, leaves the
+	// payload of a C1 hyperlink, and costs Bun about 2 ms to load.
+	return plain ? stripAnsi(text) : text;
 }
