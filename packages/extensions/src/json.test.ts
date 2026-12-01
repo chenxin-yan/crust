@@ -346,6 +346,52 @@ describe("json", () => {
 		});
 	});
 
+	it("prints what JSON.stringify would print of an unknown-command error, minus the snapshot", async () => {
+		const parent = await new Crust("app")
+			.command("deploy", (cmd) => cmd.action(() => {}))
+			.snapshot();
+		const stderrOf = async (error: Error) => {
+			const app = new Crust("app").extend(json()).action(() => {
+				throw error;
+			});
+			return JSON.parse((await captureExecute(app, ["--json"])).stderr) as unknown;
+		};
+
+		// Details the error's own `toJSON()` hides stay hidden.
+		const hidden = unknownCommand(parent, "nope");
+		Object.assign(hidden, {
+			toJSON: () =>
+				Object.defineProperty({ code: hidden.code, message: hidden.message }, "details", {
+					value: hidden.details,
+					enumerable: false,
+				}),
+		});
+		expect(await stderrOf(hidden)).toEqual({
+			code: "COMMAND_NOT_FOUND",
+			message: 'Unknown command "nope".',
+		});
+
+		// A snapshot behind a getter is not read.
+		const guarded = unknownCommand(parent, "nope");
+		Object.defineProperty(guarded.details, "parentCommand", {
+			enumerable: true,
+			get() {
+				throw new Error("the snapshot was read");
+			},
+		});
+		expect(await stderrOf(guarded)).toMatchObject({ details: { input: "nope" } });
+
+		// What the details' `toJSON()` returns is not asked for its own `toJSON()` again.
+		const twice = new CrustError(
+			"COMMAND_NOT_FOUND",
+			"Unknown command.",
+			Object.assign(unknownCommand(parent, "nope").details, {
+				toJSON: () => ({ input: "once", toJSON: () => "twice" }),
+			}),
+		);
+		expect(await stderrOf(twice)).toMatchObject({ details: { input: "once" } });
+	});
+
 	it("keeps an application error's own details, whatever its code and their keys", async () => {
 		class LookupError extends Error {
 			readonly code = "COMMAND_NOT_FOUND";
