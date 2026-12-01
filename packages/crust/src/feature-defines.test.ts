@@ -93,6 +93,8 @@ describe("featureDefines", () => {
 			// Bun bundles this entry for Bun until the real build strips the line.
 			await scan(body, {}, "#!/usr/bin/env bun\n"),
 			await scan("import './missing.ts';"),
+			// Code the scan never reads, such as a handler shipped with `crust.include`.
+			await scan(`${body}\nawait import(process.argv[2] ?? "");`),
 		];
 		expect(kept.map((result) => result.defines)).toEqual(kept.map(() => defines(0, 0, 0)));
 		expect(kept.map((result) => result.note.replace(/: .*\)$/, ")"))).toEqual([
@@ -101,6 +103,7 @@ describe("featureDefines", () => {
 			"all kept (crust.bunPlugins or crust.external is set)",
 			"all kept (the entry has a bun shebang)",
 			"all kept (the scan bundle failed)",
+			"all kept (a module is loaded by a computed path)",
 		]);
 	});
 });

@@ -190,14 +190,20 @@ function inputStream(input: InputSource | undefined, signal: AbortSignal): Invoc
 	}
 	return {
 		stdin: {
-			get isTTY(): boolean {
-				return featureLeftOut("stdin");
+			// Answered without the reader: serializing or inspecting the action's context reads it.
+			get isTTY() {
+				return inputIsTTY(input);
 			},
 			stream: () => featureLeftOut("stdin"),
 			text: async () => featureLeftOut("stdin"),
 		},
 		close: async () => {},
 	};
+}
+
+/** Whether stdin is a terminal: an injected source's own answer, else the process's. */
+function inputIsTTY(input: InputSource | undefined): boolean {
+	return input ? input.isTTY === true : process.getBuiltinModule("node:tty").isatty(0);
 }
 
 function readableInputStream(input: InputSource | undefined, signal: AbortSignal): InvocationStdin {
@@ -248,7 +254,7 @@ function readableInputStream(input: InputSource | undefined, signal: AbortSignal
 	return {
 		stdin: {
 			get isTTY() {
-				return input ? input.isTTY === true : process.getBuiltinModule("node:tty").isatty(0);
+				return inputIsTTY(input);
 			},
 			stream,
 			async text() {
@@ -918,7 +924,10 @@ export function buildExtensionTree(
 			if (process.env.CRUST_INTERNAL_NO_STRUCTURED_INPUT !== "1") {
 				return runInvocation(node, { path, input }, options, materializeCommandDefinition);
 			}
-			return featureLeftOut("structured input");
+			// Rejects, as any other failure of the invocation does.
+			return new Promise(() => {
+				featureLeftOut("structured input");
+			});
 		},
 	};
 }

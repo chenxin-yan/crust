@@ -326,13 +326,17 @@ describe("features left out by crust build", () => {
 
 	it("rejects typed run() and runCommand, and still executes argv", async () => {
 		vi.stubEnv("CRUST_INTERNAL_NO_STRUCTURED_INPUT", "1");
+		let returned = false;
 		const lines: Array<string> = [];
 		const app = new Crust("app")
 			.add(defineCommand("leaf", (command) => command.action(() => {})))
 			.add(
 				defineCommand("caller", (command) =>
 					command.action(async ({ runCommand }) => {
-						await runCommand(["leaf"]);
+						// A rejection, as from any failed invocation, not a throw from the call itself.
+						const pending = runCommand(["leaf"]);
+						returned = true;
+						await pending;
 					}),
 				),
 			);
@@ -350,6 +354,7 @@ describe("features left out by crust build", () => {
 			}),
 		).toBe(1);
 		expect(lines.join("\n")).toMatch(/left structured input out/);
+		expect(returned).toBe(true);
 	});
 
 	it("rejects a Context or stdin read and still runs an action that reads neither", async () => {
@@ -365,6 +370,9 @@ describe("features left out by crust build", () => {
 			app.execute({ argv, io: { stdout: lineSink(lines), stderr: lineSink(lines) } });
 		expect(await run(["plain"])).toBe(0);
 		expect([await run(["input"]), await run(["db"])]).toEqual([1, 1]);
+		// Whether stdin is a terminal needs no reader, so a context can still be serialized.
+		const tty = new Crust("app").action(({ stdin }) => JSON.stringify({ stdin }));
+		expect(await tty.run([])).toMatchObject({ result: '{"stdin":{"isTTY":false}}' });
 		expect(lines.join("\n")).toMatch(/left stdin out[\s\S]*left Contexts out/);
 	});
 
