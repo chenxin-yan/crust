@@ -31,6 +31,7 @@ import {
 } from "../parsing/parser.ts";
 import type { ArgvParseResult } from "../parsing/parser.ts";
 import { applyOutputSchema, applySchemas } from "../parsing/schema.ts";
+import { flagEntries, rememberFlagEntries } from "../parsing/spellings.ts";
 import type {
 	ArgDef,
 	Awaitable,
@@ -107,10 +108,15 @@ function mayBeTerminal(fd: 1 | 2): boolean {
 	}
 }
 
-/** The process's stdout or stderr. Only a terminal has a width, and reading it needs the stream. */
+const processOutputs: Array<OutputSink | undefined> = [];
+
+/**
+ * The process's stdout or stderr, made once: it holds no invocation state. Only a terminal has a
+ * width, and reading it needs the stream.
+ */
 function processOutput(fd: 1 | 2): OutputSink {
 	const isTTY = () => mayBeTerminal(fd) && process.getBuiltinModule("node:tty").isatty(fd);
-	return {
+	return (processOutputs[fd] ??= {
 		write: (chunk) => writeProcessOutput(fd, chunk),
 		get isTTY() {
 			return isTTY();
@@ -118,19 +124,51 @@ function processOutput(fd: 1 | 2): OutputSink {
 		get columns() {
 			return isTTY() ? (fd === 1 ? process.stdout : process.stderr).columns : undefined;
 		},
-	};
+	});
 }
+
+const streamState = Symbol("state");
+
+/** What one OutputStream writes to. */
+interface StreamState {
+	readonly sink: OutputSink;
+	readonly write: (chunk: string | Uint8Array) => void;
+}
+
+/**
+ * Every OutputStream's `write`, `isTTY` and `columns`, read-only as before: an invocation makes
+ * four streams, and defining the three on each fresh callable cost more than the rest of its setup.
+ */
+const outputStreamPrototype = {};
+Object.setPrototypeOf(outputStreamPrototype, Function.prototype);
+Object.defineProperties(outputStreamPrototype, {
+	write: {
+		get(this: { readonly [streamState]: StreamState }) {
+			return this[streamState].write;
+		},
+	},
+	isTTY: {
+		get(this: { readonly [streamState]: StreamState }) {
+			return this[streamState].sink.isTTY === true;
+		},
+	},
+	columns: {
+		get(this: { readonly [streamState]: StreamState }) {
+			return this[streamState].sink.columns;
+		},
+	},
+});
 
 function outputStream(
 	sink: OutputSink,
 	write: (chunk: string | Uint8Array) => void = (chunk) => sink.write(chunk),
 ): OutputStream {
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript types `Object.defineProperties` as returning its first argument's type, so the callable's type never gains the properties defined on it.
-	return Object.defineProperties((text: string) => write(`${text}\n`), {
-		write: { value: write },
-		isTTY: { get: () => sink.isTTY === true },
-		columns: { get: () => sink.columns },
-	}) as OutputStream;
+	const state: StreamState = { sink, write };
+	const stream = (text: string) => write(`${text}\n`);
+	Object.setPrototypeOf(stream, outputStreamPrototype);
+	// Not enumerable, so a stream still has no own keys and spreads to nothing.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the prototype supplies `write`, `isTTY` and `columns`, which TypeScript cannot see `Object.setPrototypeOf` add.
+	return Object.defineProperty(stream, streamState, { value: state }) as OutputStream;
 }
 
 type InputSource = NonNullable<NonNullable<ExecuteOptions["io"]>["stdin"]>;
@@ -206,6 +244,10 @@ function inputStream(input: InputSource | undefined, signal: AbortSignal): Invoc
 			},
 		},
 		async close() {
+			// Nothing was read through `pull`: no source iterator to return.
+			if (iterator === undefined) {
+				return;
+			}
 			// shortcut: a throwing `return()` is swallowed, as the source is the caller's; report it
 			// through the cleanup-failure path if a host needs to see it.
 			const closing = (async () => iterator?.return?.())().catch(() => {});
@@ -271,27 +313,25 @@ interface InvocationOutput {
 
 function createInvocationOutput(io: InvocationIO): InvocationOutput {
 	let waiting: Array<readonly [kind: "text" | "diag", chunk: string | Uint8Array]> = [];
-	let renderer: Renderer | undefined;
 	const write = (kind: "text" | "diag", chunk: string | Uint8Array) => {
-		if (renderer) {
-			renderer[kind](chunk);
+		if (output.renderer) {
+			output.renderer[kind](chunk);
 		} else {
 			waiting.push([kind, typeof chunk === "string" ? chunk : Buffer.from(chunk)]);
 		}
 	};
-	return {
+	// A plain field, not a getter: an accessor in an object literal costs more to create than the rest of it.
+	const output: InvocationOutput & { renderer: Renderer | undefined } = {
 		io,
 		routed: {
 			stdin: io.stdin,
 			stdout: outputStream(io.stdout, (chunk) => write("text", chunk)),
 			stderr: outputStream(io.stderr, (chunk) => write("diag", chunk)),
 		},
-		get renderer() {
-			return renderer;
-		},
+		renderer: undefined,
 		choose(selected) {
 			const chosen = selected ?? { text: io.stdout.write, diag: io.stderr.write };
-			renderer = chosen;
+			output.renderer = chosen;
 			const flushed = waiting;
 			waiting = [];
 			for (const [kind, chunk] of flushed) {
@@ -299,6 +339,7 @@ function createInvocationOutput(io: InvocationIO): InvocationOutput {
 			}
 		},
 	};
+	return output;
 }
 
 /**
@@ -548,6 +589,7 @@ function freezeNode(node: CommandNode): void {
 	Object.freeze(node.localFlags);
 	Object.freeze(node.ownedFlags);
 	Object.freeze(node.effectiveFlags);
+	rememberFlagEntries(node.effectiveFlags);
 	// Section objects are already frozen during normalization.
 	if (node.meta.sections) {
 		Object.freeze(node.meta.sections);
@@ -940,6 +982,13 @@ function resolveStructuredInput(
 	return { argv: path, route, parsed: parseStructured(route.command, input, process.env) };
 }
 
+/** One invocation's snapshots, each projected when first read. */
+interface LazySnapshots {
+	readonly rootCommand: () => ExtensionContext["rootCommand"];
+	readonly command: () => ExtensionContext["command"];
+	readonly at: SnapshotAt;
+}
+
 /**
  * Lazy `rootCommand` / `command` projections. Most invocations read only the routed
  * command (help checks `hasAction`) or root metadata (version, update checks), so
@@ -951,7 +1000,7 @@ function lazySnapshots(
 	prepared: PreparedInvocation,
 	command: CommandNode,
 	commandPath: ReadonlyArray<string>,
-): Pick<ExtensionContext, "rootCommand" | "command"> & { readonly at: SnapshotAt } {
+): LazySnapshots {
 	const project = createSnapshotProjector(prepared.rootNode);
 	const at: SnapshotAt = (node, path) => {
 		const snapshot = project(node);
@@ -960,12 +1009,8 @@ function lazySnapshots(
 		return snapshot;
 	};
 	return {
-		get rootCommand() {
-			return project(prepared.rootNode);
-		},
-		get command() {
-			return at(command, commandPath);
-		},
+		rootCommand: () => project(prepared.rootNode),
+		command: () => at(command, commandPath),
 		at,
 	};
 }
@@ -1020,7 +1065,7 @@ function warnDeprecated(route: CommandRoute, parsed: ArgvParseResult, stderr: Ou
 			);
 		}
 	}
-	for (const [name, def] of Object.entries(route.command.effectiveFlags)) {
+	for (const [name, def] of flagEntries(route.command.effectiveFlags)) {
 		if (parsed.sources.flags[name] !== "argv") {
 			continue;
 		}
@@ -1046,8 +1091,8 @@ async function dispatch(
 	stream: ActionEventStream,
 	// The caller's `provide` option: replaces the same-name Contexts for this invocation.
 	provide: ReadonlyArray<AnyContextInstance> | undefined,
-	onExtensionContext?: (context: ExtensionContext) => void,
-	onFailure?: (error: CaughtError, context: ExtensionContext) => Promise<string | undefined>,
+	onExtensionContext?: (context: () => ExtensionContext) => void,
+	onFailure?: (error: CaughtError, context: () => ExtensionContext) => Promise<string | undefined>,
 ): Promise<
 	| { status: "completed"; result: unknown; exitCode: number; events?: ReadonlyArray<unknown> }
 	| { status: "handled"; by: string; exitCode: 0 }
@@ -1102,49 +1147,54 @@ async function dispatch(
 	// Setups register cleanup only while they run; one shared object keeps per-invocation
 	// identity (e.g. WeakMap keys) from setup through onError.
 	let settingUp = false;
-	const extensionContext: ExtensionSetupContext = Object.freeze({
-		argv: [...argv],
-		get rootCommand() {
-			return snapshots.rootCommand;
-		},
-		get command() {
-			return snapshots.command;
-		},
-		commandPath,
-		commandPathOf: (definition: AnyCommandDefinition) => commandPathOf(rootNode, definition),
-		parseCommandArgv: (path: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
-			parseCommandArgv(rootNode, path, commandArgv, snapshots.at),
-		get args() {
-			return bound.args;
-		},
-		get flags() {
-			return bound.flags;
-		},
-		get sources() {
-			return bound.sources;
-		},
-		signal,
-		ctx: resolver.bag(extensions.flatMap((extension) => extension.use)),
-		bindInput(payload: RunInputPayload) {
-			bound = bindStructuredInput(resolvedNode, bound, payload);
-		},
-		bindText(payload: RunInputPayload) {
-			bound = bindStructuredInput(resolvedNode, bound, payload, true);
-		},
-		stdin: output.io.stdin,
-		stdout: output.io.stdout,
-		stderr: output.io.stderr,
-		defer(cleanup: () => void | PromiseLike<void>) {
-			if (!settingUp) {
-				throw new CrustError(
-					"DEFINITION",
-					"Extension cleanup can only be registered while Extension setups run.",
-					{ subject: "extension", reason: "extension-defer-after-setup" },
-				);
-			}
-			disposal.defer(cleanup);
-		},
-	});
+	// Copied now: the context below is built later, and the caller's array may have changed by then.
+	const contextArgv = [...argv];
+	// Built on first use: an invocation no hook, handler, or renderer reads never pays for it.
+	let builtExtensionContext: ExtensionSetupContext | undefined;
+	const extensionContext = (): ExtensionSetupContext =>
+		(builtExtensionContext ??= Object.freeze({
+			argv: contextArgv,
+			get rootCommand() {
+				return snapshots.rootCommand();
+			},
+			get command() {
+				return snapshots.command();
+			},
+			commandPath,
+			commandPathOf: (definition: AnyCommandDefinition) => commandPathOf(rootNode, definition),
+			parseCommandArgv: (path: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
+				parseCommandArgv(rootNode, path, commandArgv, snapshots.at),
+			get args() {
+				return bound.args;
+			},
+			get flags() {
+				return bound.flags;
+			},
+			get sources() {
+				return bound.sources;
+			},
+			signal,
+			ctx: resolver.bag(extensions.flatMap((extension) => extension.use)),
+			bindInput(payload: RunInputPayload) {
+				bound = bindStructuredInput(resolvedNode, bound, payload);
+			},
+			bindText(payload: RunInputPayload) {
+				bound = bindStructuredInput(resolvedNode, bound, payload, true);
+			},
+			stdin: output.io.stdin,
+			stdout: output.io.stdout,
+			stderr: output.io.stderr,
+			defer(cleanup: () => void | PromiseLike<void>) {
+				if (!settingUp) {
+					throw new CrustError(
+						"DEFINITION",
+						"Extension cleanup can only be registered while Extension setups run.",
+						{ subject: "extension", reason: "extension-defer-after-setup" },
+					);
+				}
+				disposal.defer(cleanup);
+			},
+		}));
 	onExtensionContext?.(extensionContext);
 
 	const validate = async () => {
@@ -1168,10 +1218,10 @@ async function dispatch(
 				ctx: resolver.bag(contexts),
 				signal,
 				get command() {
-					return snapshots.command;
+					return snapshots.command();
 				},
 				get rootCommand() {
-					return snapshots.rootCommand;
+					return snapshots.rootCommand();
 				},
 				stdin: output.routed.stdin,
 				stdout: output.routed.stdout,
@@ -1250,7 +1300,9 @@ async function dispatch(
 			settingUp = true;
 			try {
 				for (const extension of extensions) {
-					await extension.hooks.setup?.(extensionContext);
+					if (extension.hooks.setup) {
+						await extension.hooks.setup(extensionContext());
+					}
 				}
 			} catch (error) {
 				settingUp = false;
@@ -1258,7 +1310,7 @@ async function dispatch(
 				// failure is the root cause: a failing selector or flush must not replace it.
 				try {
 					if (prepared.renderer) {
-						output.choose(await prepared.renderer.select(extensionContext));
+						output.choose(await prepared.renderer.select(extensionContext()));
 					}
 				} catch {
 					// No renderer yet means the default below; a chosen one still renders the failure.
@@ -1269,12 +1321,12 @@ async function dispatch(
 			}
 			// After every setup, so the selector sees what setups bound; before any handler output.
 			if (prepared.renderer) {
-				output.choose(await prepared.renderer.select(extensionContext));
+				output.choose(await prepared.renderer.select(extensionContext()));
 			}
 			const handler = selectHandler(prepared.handlers, parsed, resolvedNode === rootNode);
 			const isGroup = Object.keys(resolvedNode.subCommands).length > 0;
 			if (handler) {
-				await handler.run(extensionContext);
+				await handler.run(extensionContext());
 				outcome = { status: "handled", by: handler.by };
 			} else if (!resolvedNode.run && (prepared.noAction || isGroup)) {
 				// A command without an action checks its input as one with an action does. A group typed
@@ -1287,7 +1339,7 @@ async function dispatch(
 				if (!prepared.noAction) {
 					throw missingCommand(resolvedNode);
 				}
-				await prepared.noAction.run(extensionContext);
+				await prepared.noAction.run(extensionContext());
 				outcome = { status: "handled", by: prepared.noAction.by };
 			} else {
 				// Gates such as login checks precede only an action, never `--help` or a fallback.
@@ -1296,7 +1348,10 @@ async function dispatch(
 					// omitted one, and two hooks may each supply one of a pair, in either order.
 					const args = new Map<string, NonNullable<RunInputPayload["args"]>[string]>();
 					for (const extension of extensions) {
-						const defaults = await extension.hooks.defaults?.(extensionContext);
+						if (!extension.hooks.defaults) {
+							continue;
+						}
+						const defaults = await extension.hooks.defaults(extensionContext());
 						if (!defaults) {
 							continue;
 						}
@@ -1325,7 +1380,10 @@ async function dispatch(
 					// Every check passes before what a hook left for afterwards, such as a question.
 					const afterChecks: Array<() => Awaitable<void>> = [];
 					for (const extension of extensions) {
-						const after = await extension.hooks.preRun?.(extensionContext);
+						if (!extension.hooks.preRun) {
+							continue;
+						}
+						const after = await extension.hooks.preRun(extensionContext());
 						if (typeof after === "function") {
 							afterChecks.push(after);
 						}
@@ -1354,9 +1412,12 @@ async function dispatch(
 		Object.freeze(outcome);
 
 		let postRunFailure: { error: CaughtError } | undefined;
-		for (const extension of extensions.toReversed()) {
+		for (let index = extensions.length - 1; index >= 0; index--) {
+			const extension = extensions[index];
 			try {
-				await extension.hooks?.postRun?.(extensionContext, outcome);
+				if (extension?.hooks?.postRun) {
+					await extension.hooks.postRun(extensionContext(), outcome);
+				}
 			} catch (error) {
 				if (outcome.status !== "failed") {
 					postRunFailure ??= { error };
@@ -1448,6 +1509,62 @@ function disposedContextRejection(property: PropertyKey): Promise<never> {
 	);
 }
 
+/** The context onError hooks see for a failure before dispatch built one. */
+function unavailableExtensionContext(
+	argv: ReadonlyArray<string>,
+	prepared: PreparedInvocation,
+	output: InvocationOutput,
+	signal: AbortSignal,
+): ExtensionContext {
+	const unavailableContext = new Proxy(
+		{},
+		{
+			get: (_, property) =>
+				property === "then" || isSymbol(property) ? undefined : disposedContextRejection(property),
+		},
+	);
+	// Routing is pure, so redoing it recovers the command whose argv failed to parse.
+	let route: CommandRoute | undefined;
+	try {
+		route = resolveCommand(prepared.rootNode, argv);
+	} catch {
+		// Routing itself failed: the root stands in, as documented on `ExtensionContext.command`.
+	}
+	const snapshots = lazySnapshots(
+		prepared,
+		route?.command ?? prepared.rootNode,
+		route?.commandPath ?? [prepared.rootNode.meta.name],
+	);
+	const commandPath: readonly [string, ...Array<string>] = Object.freeze(
+		route ? [...route.commandPath] : [prepared.rootNode.meta.name],
+	);
+	return Object.freeze({
+		argv: [...argv],
+		get rootCommand() {
+			return snapshots.rootCommand();
+		},
+		get command() {
+			return snapshots.command();
+		},
+		commandPath,
+		commandPathOf: (definition: AnyCommandDefinition) =>
+			commandPathOf(prepared.rootNode, definition),
+		parseCommandArgv: (path, commandArgv) =>
+			parseCommandArgv(prepared.rootNode, path, commandArgv, snapshots.at),
+		args: Object.freeze({}),
+		flags: Object.freeze({}),
+		sources: Object.freeze({ args: sourceRecord([]), flags: sourceRecord([]) }),
+		signal,
+		stdin: output.io.stdin,
+		stdout: output.io.stdout,
+		stderr: output.io.stderr,
+		// No action runs after a failure this early, so there is nothing to bind.
+		bindInput() {},
+		bindText() {},
+		ctx: unavailableContext,
+	} satisfies ExtensionContext);
+}
+
 /** Render one failure through Extension onError hooks, ending in the Renderer's `error` or Core's default. */
 async function renderFailure(
 	error: CaughtError,
@@ -1455,70 +1572,26 @@ async function renderFailure(
 	prepared: PreparedInvocation,
 	output: InvocationOutput,
 	signal: AbortSignal,
-	extensionContext: ExtensionContext | undefined,
+	extensionContext: (() => ExtensionContext) | undefined,
 ): Promise<string | undefined> {
 	// Reuse the dispatch context so per-invocation identity (e.g. WeakMap keys
 	// set in preRun) survives into onError. During dispatch its Contexts remain
 	// live through postRun; errors raised after cleanup see the closed resolver.
 	// The synthetic fallback exists only for failures before a context was built.
-	let context = extensionContext;
-	if (!context) {
-		const unavailableContext = new Proxy(
-			{},
-			{
-				get: (_, property) =>
-					property === "then" || isSymbol(property)
-						? undefined
-						: disposedContextRejection(property),
-			},
-		);
-		// Routing is pure, so redoing it recovers the command whose argv failed to parse.
-		let route: CommandRoute | undefined;
-		try {
-			route = resolveCommand(prepared.rootNode, argv);
-		} catch {
-			// Routing itself failed: the root stands in, as documented on `ExtensionContext.command`.
-		}
-		const snapshots = lazySnapshots(
-			prepared,
-			route?.command ?? prepared.rootNode,
-			route?.commandPath ?? [prepared.rootNode.meta.name],
-		);
-		const commandPath: readonly [string, ...Array<string>] = Object.freeze(
-			route ? [...route.commandPath] : [prepared.rootNode.meta.name],
-		);
-		context = Object.freeze({
-			argv: [...argv],
-			get rootCommand() {
-				return snapshots.rootCommand;
-			},
-			get command() {
-				return snapshots.command;
-			},
-			commandPath,
-			commandPathOf: (definition: AnyCommandDefinition) =>
-				commandPathOf(prepared.rootNode, definition),
-			parseCommandArgv: (path, commandArgv) =>
-				parseCommandArgv(prepared.rootNode, path, commandArgv, snapshots.at),
-			args: Object.freeze({}),
-			flags: Object.freeze({}),
-			sources: Object.freeze({ args: sourceRecord([]), flags: sourceRecord([]) }),
-			signal,
-			stdin: output.io.stdin,
-			stdout: output.io.stdout,
-			stderr: output.io.stderr,
-			// No action runs after a failure this early, so there is nothing to bind.
-			bindInput() {},
-			bindText() {},
-			ctx: unavailableContext,
-		} satisfies ExtensionContext);
-	}
+	let fallbackContext: ExtensionContext | undefined;
+	// Built only when an onError hook is there to read it.
+	const context =
+		extensionContext ??
+		(() => (fallbackContext ??= unavailableExtensionContext(argv, prepared, output, signal)));
 
 	try {
 		// Every hook sees the error before anything prints it; the first function returned prints.
 		let print: { by: string; run: () => Awaitable<void> } | undefined;
 		for (const extension of prepared.extensions) {
-			const run = await extension.hooks?.onError?.(error, context);
+			if (!extension.hooks?.onError) {
+				continue;
+			}
+			const run = await extension.hooks.onError(error, context());
 			if (typeof run === "function") {
 				print ??= { by: extension.id, run };
 			}
@@ -1770,7 +1843,7 @@ export async function executeInvocation(
 			}),
 			stderr,
 		});
-		let extensionContext: ExtensionContext | undefined;
+		let extensionContext: (() => ExtensionContext) | undefined;
 		let rendered: { error: CaughtError; exitCode: number } | undefined;
 		let exitCode = 0;
 		try {

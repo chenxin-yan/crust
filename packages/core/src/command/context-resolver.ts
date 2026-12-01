@@ -262,10 +262,16 @@ export function createContextResolver(
 		return entry.promise;
 	};
 
+	let emptyBag: ErasedContextBag | undefined;
 	const makeBag = (
 		sources: ReadonlyArray<AnyContextFactory | AnyContextInstance>,
 		origin: Entry | null,
 	): ErasedContextBag => {
+		// The bag of no Contexts holds nothing, so one serves the whole invocation. It is not shared
+		// between invocations: `ctx` can key a WeakMap of one run's state.
+		if (sources.length === 0 && emptyBag) {
+			return emptyBag;
+		}
 		const bag: ErasedContextBag = {};
 		const add = (source: AnyContextFactory | AnyContextInstance): void => {
 			const name = contextNameOf(source);
@@ -290,7 +296,11 @@ export function createContextResolver(
 			add(source);
 		}
 		Object.defineProperty(bag, contextSources, { value: Object.freeze([...sources]) });
-		return Object.freeze(bag);
+		Object.freeze(bag);
+		if (sources.length === 0) {
+			emptyBag = bag;
+		}
+		return bag;
 	};
 
 	return {

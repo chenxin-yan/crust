@@ -21,7 +21,7 @@ import type {
 } from "../types.ts";
 import { coerceJson, coercePath, coerceUrl } from "./coercers.ts";
 import { applySchemas } from "./schema.ts";
-import { flagTakesValue, normalizeFlag } from "./spellings.ts";
+import { flagEntries, flagTakesValue, normalizeFlag } from "./spellings.ts";
 import type { FlagSpelling } from "./spellings.ts";
 
 /** Environment variables consulted by `FlagDef.env`; `parseArgs` defaults to `process.env`. */
@@ -448,7 +448,7 @@ function applyEnvAndDelimiter(
 	env: FlagEnvironment,
 ) {
 	const values: Record<string, ArgvFlagValue | undefined> = {};
-	for (const [name, def] of Object.entries(flagsDef)) {
+	for (const [name, def] of flagEntries(flagsDef)) {
 		// hasOwn: a flag named `constructor` must not read Object.prototype as a supplied value.
 		const argvValue = Object.hasOwn(argvValues, name) ? argvValues[name] : undefined;
 		if (argvValue !== undefined) {
@@ -518,7 +518,7 @@ function resolveFlags<F extends FlagsDef, V>(
 	present?: Set<string>,
 ): RawParsedFlags<F> {
 	const resolved: Record<string, ParsedFlagValue> = {};
-	for (const [name, def] of Object.entries(flagsDef)) {
+	for (const [name, def] of flagEntries(flagsDef)) {
 		const parsedValue = Object.hasOwn(values, name) ? values[name] : undefined;
 		if (parsedValue !== undefined) {
 			present?.add(name);
@@ -541,7 +541,7 @@ function validateRequiredFlags<F extends FlagsDef>(
 	flagsDef: F,
 	resolvedFlags: RawParsedFlags<F>,
 ): void {
-	for (const [name, def] of Object.entries(flagsDef)) {
+	for (const [name, def] of flagEntries(flagsDef)) {
 		if (def.required === true && def.default === undefined) {
 			const value = resolvedFlags[name];
 			if (value === undefined || (def.multiple && Array.isArray(value) && value.length === 0)) {
@@ -584,7 +584,7 @@ function validateRequires(
 		const unsetBoolean = flagsDef[name]?.type === "boolean" && value === false;
 		return source !== undefined && source !== "default" && value !== undefined && !unsetBoolean;
 	};
-	for (const [name, def] of Object.entries(flagsDef)) {
+	for (const [name, def] of flagEntries(flagsDef)) {
 		if (!def.requires || !given(name)) {
 			continue;
 		}
@@ -643,13 +643,18 @@ function resolveArgs<A extends ArgsDef, V>(
 	for (const def of argsDef) {
 		const { name } = def;
 		const label = `<${name}>`;
-		// Positional names include __proto__; always create an own data property.
-		Object.defineProperty(resolved, name, {
-			value: undefined,
-			writable: true,
-			enumerable: true,
-			configurable: true,
-		});
+		// A name `Object.prototype` has, such as `__proto__` or `toString`, is defined: assigning it would
+		// set the prototype, or throw where the inherited property is read-only.
+		if (name in resolved) {
+			Object.defineProperty(resolved, name, {
+				value: undefined,
+				writable: true,
+				enumerable: true,
+				configurable: true,
+			});
+		} else {
+			resolved[name] = undefined;
+		}
 
 		if (def.variadic) {
 			const remaining =
@@ -1077,9 +1082,12 @@ function valueSources(
 export function sourceRecord(
 	entries: Iterable<readonly [string, ValueSource]>,
 ): Readonly<Record<string, ValueSource>> {
-	// fromEntries defines own properties, so an argument named `__proto__` stays a key.
-	const record: Record<string, ValueSource> = Object.fromEntries(entries);
+	// Without a prototype, assigning `__proto__` adds a key; dropping the prototype of a filled record costs more than filling it.
+	const record: Record<string, ValueSource> = {};
 	Object.setPrototypeOf(record, null);
+	for (const [name, source] of entries) {
+		record[name] = source;
+	}
 	return Object.freeze(record);
 }
 
@@ -1158,12 +1166,17 @@ export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = Flag
 		afterDoubleDash,
 	);
 	// Declared arguments take one positional each (a variadic, last, takes the rest).
-	const suppliedArgs = new Set(
-		command.args
-			.filter(({ variadic }) => variadic !== "afterDoubleDash")
-			.slice(0, positionals.length)
-			.map(({ name }) => name),
-	);
+	const suppliedArgs = new Set<string>();
+	let taken = 0;
+	for (const { name, variadic } of command.args) {
+		if (taken === positionals.length) {
+			break;
+		}
+		if (variadic !== "afterDoubleDash") {
+			suppliedArgs.add(name);
+			taken++;
+		}
+	}
 	if (split && afterDoubleDash.length > 0) {
 		suppliedArgs.add(lastArg.name);
 	}
@@ -1174,7 +1187,7 @@ export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = Flag
 		),
 		// argv > env > default, as applyEnvAndDelimiter chose. Presence is read before
 		// delimiter splitting, so `--tags ""` counts as argv.
-		flags: valueSources(Object.entries(command.effectiveFlags), (name) => {
+		flags: valueSources(flagEntries(command.effectiveFlags), (name) => {
 			if (Object.hasOwn(flagValues, name)) {
 				return "argv";
 			}
@@ -1322,7 +1335,7 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 		| { readonly kind: "structured"; readonly value: RunInputValue }
 	> = {};
 	const omitted: FlagsDef = {};
-	for (const [name, def] of Object.entries(command.effectiveFlags)) {
+	for (const [name, def] of flagEntries(command.effectiveFlags)) {
 		const value = inputFlags && Object.hasOwn(inputFlags, name) ? inputFlags[name] : undefined;
 		if (value === undefined) {
 			omitted[name] = def;
@@ -1377,7 +1390,7 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 				command.args.map((def) => [def.name, def] as const),
 				(name) => (suppliedArgs.has(name) ? "run" : undefined),
 			),
-			flags: valueSources(Object.entries(command.effectiveFlags), (name) =>
+			flags: valueSources(flagEntries(command.effectiveFlags), (name) =>
 				present.has(name) ? (fromEnv.has(name) ? "env" : "run") : undefined,
 			),
 		}),
