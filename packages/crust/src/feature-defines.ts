@@ -60,7 +60,8 @@ export type FeatureDefines = {
  * instead of running the call. A build the scan does not see as the compiler does keeps every
  * feature: Bun plugins (which may rewrite sources after the scan), `crust.external` packages (not
  * bundled, so not scanned), a Node entry with a Bun shebang (which Bun bundles for another
- * target until the real build strips it), and a scan bundle that fails. So does
+ * target until the real build strips it), a module loaded by a computed path (never bundled, and
+ * it can be handed the action's context), and a scan bundle that fails. So does
  * `"crust": { "prune": false }`.
  *
  * Every feature gets a define, "0" when kept, so a built CLI never reads these from its environment.
@@ -117,6 +118,14 @@ export async function featureDefines(
 			};
 		}
 		const bundled = await readFile(outfile, "utf8");
+		// Bun bundles an `import()` or `require()` of a literal path; one left with any other
+		// argument loads code at run time that this text does not hold.
+		if (/\b(?:import|require)\s*\(\s*(?!["'])/.test(bundled)) {
+			return {
+				defines: defineValues([]),
+				note: "all kept (a module is loaded by a computed path)",
+			};
+		}
 		const kept: Array<string> = [];
 		const leftOut = FEATURES.filter((feature) => {
 			const use = feature.use.exec(bundled);

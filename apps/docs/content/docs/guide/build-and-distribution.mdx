@@ -404,7 +404,7 @@ It cannot see a call that never names the API, such as `app[method]()` with a na
 }
 ```
 
-Three kinds of build keep every feature, because the check would not see the code the compiler does: one with `crust.bunPlugins`, a runtime package with `crust.external`, and a Node.js build whose entry starts with a `bun` shebang.
+Some builds keep every feature, because the check would not see the code that runs: one with `crust.bunPlugins`, a runtime package with `crust.external`, a Node.js build whose entry starts with a `bun` shebang, and one whose code loads a module by a computed path, such as `import(artifactPath("handlers/read.mjs"))`. So does a build whose scan fails. The `Features:` line names the reason.
 
 ### Programmatic builds
 
