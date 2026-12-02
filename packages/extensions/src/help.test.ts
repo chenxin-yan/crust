@@ -644,6 +644,28 @@ describe("help", () => {
 		expect(both.stdout).toContain(
 			"      Pick a format\n      Use JSON for exports.\n      [required]\n",
 		);
+
+		// What help appends to a description is authored text too.
+		const deprecated = new Crust("app")
+			.extend(help())
+			.flags({
+				format: {
+					type: "string",
+					deprecated: "Use the new \u001B]0;Window Title\u0007option instead.",
+				},
+			})
+			.action(() => {});
+		const noted = await captureExecute(deprecated, ["--help"], {
+			isTTY: true,
+			columns: 34,
+			env: { NO_COLOR: "1" },
+			raw: true,
+		});
+		expect(noted.stdout.replaceAll(/\n +/g, " ")).toContain(
+			"[deprecated: Use the new option instead.]",
+		);
+		expect(noted.stdout).not.toContain("Title");
+		expect(noted.stdout).not.toContain("\u0007");
 	});
 
 	it("help wins over a mistyped flag when -h or --help is its own word before --", async () => {
