@@ -72,8 +72,9 @@ export function jsonRequested(ctx: ExtensionContext): boolean {
  * left out: `available` already names the commands an agent can call.
  *
  * A replacer does it at the moment `JSON.stringify` reaches `data.details`, so every `toJSON()`
- * runs as it would without this, and on a copy made from property descriptors, so the
- * snapshot is never read.
+ * runs as it would without this. It hands back the details' other enumerable properties, each
+ * read through the details themselves as `JSON.stringify` would read it; the snapshot is the
+ * one property never read.
  */
 function failureText(
 	error: unknown,
@@ -96,8 +97,12 @@ function failureText(
 			) {
 				return value;
 			}
-			const { parentCommand: _parentCommand, ...kept } = Object.getOwnPropertyDescriptors(value);
-			return Object.defineProperties({}, kept);
+			return Object.fromEntries(
+				Object.keys(value)
+					.filter((name) => name !== "parentCommand")
+					// oxlint-disable-next-line quality/no-reflect-get -- the details are whatever a caller's `toJSON()` returned, with no type to parse into; each property is read through that object, as `JSON.stringify` reads it, so a proxy or a getter answers as it does there.
+					.map((name): [string, unknown] => [name, Reflect.get(value, name)]),
+			);
 		},
 	);
 }

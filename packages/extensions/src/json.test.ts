@@ -390,6 +390,34 @@ describe("json", () => {
 			}),
 		);
 		expect(await stderrOf(twice)).toMatchObject({ details: { input: "once" } });
+
+		// Each property left in is read through the details themselves: a proxy still answers,
+		// and a getter still sees the whole object.
+		const masked = new CrustError(
+			"COMMAND_NOT_FOUND",
+			"Unknown command.",
+			Object.assign(unknownCommand(parent, "nope").details, {
+				toJSON: () =>
+					new Proxy(
+						{
+							input: "typed",
+							parentCommand: parent,
+							get root() {
+								return this.parentCommand.meta.name;
+							},
+						},
+						{
+							get: (target, key) =>
+								key === "input" ? "[hidden]" : target[key as keyof typeof target],
+						},
+					),
+			}),
+		);
+		expect(await stderrOf(masked)).toEqual({
+			code: "COMMAND_NOT_FOUND",
+			message: "Unknown command.",
+			details: { input: "[hidden]", root: "app" },
+		});
 	});
 
 	it("keeps an application error's own details, whatever its code and their keys", async () => {
