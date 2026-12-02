@@ -120,15 +120,15 @@ function formatFlagLabel(paint: PlainStyle, flag: DocumentationFlag): string {
 }
 
 function formatCommandDescription(
-	paint: PlainStyle,
 	tidy: Tidy,
+	note: (annotation: string) => string,
 	command: CommandDocumentation,
 ): string {
 	return formatDescription(
 		tidy(command.description),
 		undefined,
 		undefined,
-		paint.dim,
+		note,
 		undefined,
 		command.deprecated,
 	);
@@ -149,6 +149,8 @@ export function renderHelpText(
 	const plain = styled.cyan(" ") === " ";
 	const paint = plain ? createPlainStyle({ mode: "never" }) : styled;
 	const tidy: Tidy = plain ? stripLines : (text) => text;
+	// An annotation such as `[deprecated: …]` or `[default: …]` holds authored text too.
+	const note = (annotation: string) => paint.dim(tidy(annotation));
 	// Help lists children by static metadata only; reading anything else from a
 	// child would build it, running its recipe.
 	const model = buildCommandDocumentation(
@@ -176,7 +178,7 @@ export function renderHelpText(
 		path,
 	);
 	const heading = model.path.join(" ");
-	const description = formatCommandDescription(paint, tidy, model);
+	const description = formatCommandDescription(tidy, note, model);
 	const lines = [
 		description ? `${paint.bold(heading)} - ${paint.dim(description)}` : paint.bold(heading),
 		"",
@@ -205,7 +207,7 @@ export function renderHelpText(
 					[
 						child.heading ?? ungrouped,
 						formatCommandLabel(paint, child),
-						formatCommandDescription(paint, tidy, child),
+						formatCommandDescription(tidy, note, child),
 					] as const,
 			),
 			columns,
@@ -218,7 +220,7 @@ export function renderHelpText(
 					[
 						"Arguments",
 						formatArgText(paint, arg.token, arg.required),
-						formatDescription(tidy(arg.description), arg.default, arg.choices, paint.dim),
+						formatDescription(tidy(arg.description), arg.default, arg.choices, note),
 					] as const,
 			),
 			columns,
@@ -236,7 +238,7 @@ export function renderHelpText(
 								tidy(flag.description),
 								flag.default,
 								flag.choices,
-								paint.dim,
+								note,
 								flag.env,
 								flag.deprecated,
 							),
