@@ -11,13 +11,11 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { callbackPath, configReason, isClosed, rawRequest, setupServer } from "../tests/helpers.ts";
 import { AbortError, IssuerMismatchError, OAuthError, TimeoutError } from "./errors.ts";
+// A consumer's `renderCallbackPage` takes this type from the package root.
+import type { CallbackPageView } from "./index.ts";
 import type { LoopbackListener } from "./loopback.ts";
 import { pkceChallenge } from "./pkce.ts";
-import type {
-	AuthorizationSession,
-	AuthorizationSessionOptions,
-	CallbackPageView,
-} from "./types.ts";
+import type { AuthorizationSession, AuthorizationSessionOptions } from "./types.ts";
 
 // Pass-through wrapper so tests can count binds and inject a listener whose path or port differs.
 const loopback = vi.hoisted(() => ({

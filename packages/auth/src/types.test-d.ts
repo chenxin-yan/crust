@@ -3,17 +3,18 @@
 import { bearerAuth } from "@crustjs/openapi";
 import type { ApiAuth } from "@crustjs/openapi";
 
-import { createAuth } from "./client.ts";
 import { LoginRequiredError } from "./errors.ts";
-import type { AuthError, AuthErrorCode, OAuthError } from "./errors.ts";
+import type { OAuthError } from "./errors.ts";
+// The client surface comes from the package root, as a consumer imports it.
+import { createAuth } from "./index.ts";
 import type {
 	AuthClient,
-	AuthorizationSession,
-	AuthServer,
+	AuthError,
+	AuthErrorCode,
 	CreateAuthOptions,
 	ProfileAuthClient,
-	TokenSet,
-} from "./types.ts";
+} from "./index.ts";
+import type { AuthorizationSession, AuthServer, TokenSet } from "./types.ts";
 
 type Equal<A, B> =
 	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
