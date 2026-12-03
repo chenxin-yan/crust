@@ -1,5 +1,59 @@
 # @crustjs/create
 
+## 0.4.0
+
+### Minor Changes
+
+- [#707](https://github.com/chenxin-yan/crust/pull/707) [`aa64910`](https://github.com/chenxin-yan/crust/commit/aa64910af94f0659c2790fb4ea3a5729852d3520) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Paths now follow one rule everywhere: a relative path resolves against the place it was written.
+  
+  - A path the user types resolves against the working directory, with a leading `~` as the home directory. That now covers `create-crust [directory]` and its prompt, `completion --output-dir`, `--input @path`, and `api --body @path`, so `--output-dir=~/completions` and `--input @~/args.json` work where they used to name a directory called `~`.
+  - `type: "path"` also expands `~\` on Windows.
+  - A path passed in code resolves against the working directory, as Node's `fs` does.
+  
+  **Behavior change:** in `@crustjs/skills`, a relative `sourceDir` (`installSkill()`, `getSkillStatus()`) or `extras` entry (`skills()`, `writeSkills()`) resolves against the working directory. It used to resolve against the nearest `package.json` above the CLI's entry file, which depended on how the CLI was distributed. During `crust build` the working directory is the project root, so `skills({ extras })` is unaffected there. Elsewhere, pass a path under `artifactPath()`, an absolute path, or a `file:` URL.
+  
+  **Behavior change:** in `@crustjs/create`, a `command` step's relative `cwd` resolves against the directory passed to `runSteps()`, where it used to resolve against the process working directory. `scaffold()` rejects an empty `copy`, and a `copy` URL that is not `file:` fails with `Path URL must use the file: protocol`.
+  
+  **Behavior change:** the `create-crust` prompt accepts the same directory paths as the positional argument, including `:` and `\`, so a Windows path such as `C:\projects\my-cli` can be typed. Only the basename is checked.
+  
+  **Behavior change:** `resolveSourceDir()` is removed from `@crustjs/utils/source`. Use `resolvePathLike()` from `@crustjs/utils/path`.
+
+- [#715](https://github.com/chenxin-yan/crust/pull/715) [`920bd71`](https://github.com/chenxin-yan/crust/commit/920bd715368d3abaa65f36c632f0e48954301466) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `scaffold()` copies a directory exactly and writes the files that depend on the user's answers from code, so TypeScript checks what they contain.
+  
+  ```ts
+  import pkg from "../templates/base/package.json" with { type: "json" };
+  
+  await scaffold({
+    copy: artifactPath("templates/base"),
+    dest,
+    write: { "package.json": `${JSON.stringify({ ...pkg, name }, null, "\t")}\n` },
+  });
+  ```
+  
+  - `copy` names the directory to copy. Its files keep their bytes and permission bits: a Latin-1 file is no longer transcoded, an executable script stays executable, and a private file is never readable by others while it is written.
+  - `write` maps a path in the new project to its text. It comes after `copy`, so an entry wins over the copied file at the same path and keeps that file's permission bits. A key outside the project throws. A call needs `copy`, `write`, or both; one with neither does not compile.
+  - Symlinks in the copied directory are skipped, symlinked directories included: their files are no longer copied.
+  - `conflict: "replace"` empties the destination first and keeps `.git`. It refuses a destination that is a filesystem root, in a dry run as well. A destination holding only `.git` counts as empty.
+  - `dryRun: true` runs every check and returns the same `{ files }` without writing anything. All checks now run before the first write or deletion: a call with nothing to write, a file inside `.git` (from `write`, the copied directory, or a symlink into it), an unreadable file to copy, two files whose paths differ only in letter case, a file that is also another file's directory in any letter case, an existing file or directory of the wrong kind under `"overwrite"`, and a directory to copy and a destination that contain each other under `"replace"` all throw before anything is deleted.
+  - `runSteps()`: `{ type: "install", packageManager }` installs with the given package manager. A failed step's error carries the child's `exitCode`.
+  - `packageManagerFromUserAgent()` is exported.
+  
+  **Behavior change:** the `template` option is now `copy`, and its files are copied as they are. The `{{key}}` placeholders, the `context` and `render` options, and `interpolate()` are removed: write the files that change from code with `write`, and render a prose file with a template engine of your choice.
+  
+  **Behavior change:** the `install` and `command` steps send their children's standard output to standard error, so it never mixes with a CLI's own output such as `--json` results.
+  
+  **Behavior change:** `detectPackageManager()` returns `undefined` when no lockfile or user agent names a package manager, instead of `"npm"`.
+  
+  **Behavior change:** `scaffold()` returns its files sorted, and rejects an empty `dest` and a `dest` that exists and is not a directory, in a dry run as well.
+
+### Patch Changes
+
+- [#750](https://github.com/chenxin-yan/crust/pull/750) [`35b0a7a`](https://github.com/chenxin-yan/crust/commit/35b0a7aca45333d8c7acf35320c1501db15c5a97) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `scaffold()` rejects a `write` value that is not a string, such as `undefined` or `null` from an untyped caller, before anything is deleted or written. Before, the call failed with a Node TypeError, or silently kept the copied file when one existed at that path. A `Buffer` or `Uint8Array`, whose bytes an untyped caller could write before, is rejected too: put a binary file in the directory given to `copy`.
+
+- [#739](https://github.com/chenxin-yan/crust/pull/739) [`442bb7a`](https://github.com/chenxin-yan/crust/commit/442bb7a5111e29e57278b2fa37853cf7112c78c0) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Optional options and definition keys accept an explicit `undefined` under `exactOptionalPropertyTypes`, so a value that may be absent, such as an optional flag's, can be passed on as it is: `{ env: flags.env }` instead of `...(flags.env ? { env: flags.env } : {})`. This covers the options of exported functions, constructors and builder methods, argument, flag and command definitions with the keys packages add to them, and configuration types. Without the option nothing changes. `updateNotifier()` also accepts a `latestVersion` that may be `undefined` when no `registryUrl` is given.
+- Updated dependencies [[`9c974d5`](https://github.com/chenxin-yan/crust/commit/9c974d55627926643762fce87f3a2d7546c20c0e), [`2ff8367`](https://github.com/chenxin-yan/crust/commit/2ff8367098e6fced79f7f56409745ba88c58452f), [`aa64910`](https://github.com/chenxin-yan/crust/commit/aa64910af94f0659c2790fb4ea3a5729852d3520), [`6a90c7e`](https://github.com/chenxin-yan/crust/commit/6a90c7ed3e2ab915497a55b5c56b0c0bd2307e5b), [`aa64910`](https://github.com/chenxin-yan/crust/commit/aa64910af94f0659c2790fb4ea3a5729852d3520), [`673fcfb`](https://github.com/chenxin-yan/crust/commit/673fcfbbb53b51bafc76e79659d52d384dad1b7f), [`2b026a7`](https://github.com/chenxin-yan/crust/commit/2b026a7f3d5ae19d7e0d7217cab66f03f8e87191), [`e9d4b03`](https://github.com/chenxin-yan/crust/commit/e9d4b039f23eb923e10347cbdd62fcd14a1218c1), [`79fc33a`](https://github.com/chenxin-yan/crust/commit/79fc33a844e5a6327d6b67e5ca24697f2ec316b7), [`920bd71`](https://github.com/chenxin-yan/crust/commit/920bd715368d3abaa65f36c632f0e48954301466), [`442bb7a`](https://github.com/chenxin-yan/crust/commit/442bb7a5111e29e57278b2fa37853cf7112c78c0), [`1f7c8c0`](https://github.com/chenxin-yan/crust/commit/1f7c8c0ea4504b0ac2b833f436fe46077600ee4d), [`9707347`](https://github.com/chenxin-yan/crust/commit/9707347f1e907527b275cb1d28a2965ad43c6a93), [`edb6671`](https://github.com/chenxin-yan/crust/commit/edb66715c2462bdc11a6032054dc759eb48ceb5b), [`e9d4b03`](https://github.com/chenxin-yan/crust/commit/e9d4b039f23eb923e10347cbdd62fcd14a1218c1), [`87f44c7`](https://github.com/chenxin-yan/crust/commit/87f44c7aabd291f18a602f8abd8545c677921311), [`72a8a6c`](https://github.com/chenxin-yan/crust/commit/72a8a6c7af61fc57c167d8a2325fb828e34ffab7), [`2301bb3`](https://github.com/chenxin-yan/crust/commit/2301bb3426ca621e51cdd0b2c1d2ba20059ff8ab), [`829a63e`](https://github.com/chenxin-yan/crust/commit/829a63ecbd719d51d784584eec40fedc5dd1a670)]:
+  - @crustjs/utils@0.4.0
+
 ## 0.3.1
 
 ### Patch Changes

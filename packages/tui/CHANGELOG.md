@@ -1,5 +1,30 @@
 # @crustjs/tui
 
+## 0.1.0
+
+### Minor Changes
+
+- [#768](https://github.com/chenxin-yan/crust/pull/768) [`9c974d5`](https://github.com/chenxin-yan/crust/commit/9c974d55627926643762fce87f3a2d7546c20c0e) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - An agent can branch on a failure's code, and the indexes it reads no longer repeat the flags every command shares.
+  
+  - `json()` prints an error's `code` when it is an identifier-like string, such as Node's `ENOENT` or your own `NOT_FOUND`: `{"code":"NOT_FOUND","message":"No item 2"}`. An MCP tool failure starts with that code instead of the error's class name. Only the shape is checked, so a code of that shape set by a library you call is printed too. `ConfirmationRequiredError` has the code `CONFIRMATION_REQUIRED`, and the `NonInteractiveError` of `@crustjs/prompts` and `@crustjs/tui` has `NON_INTERACTIVE`. `@crustjs/utils/json` exports `errorCode(error)`, which reads it.
+  - An unknown command prints as JSON when `--json` is typed before any `--`: `my-cli delpoy --json` writes `{"code":"COMMAND_NOT_FOUND","message":"Unknown command \"delpoy\".","details":{…}}` to stderr, where `json()` alone printed Core's plain `Error:` line and `didYouMean()` printed its own text. With `didYouMean()` the JSON message ends with its suggestion, whatever the `.extend()` order.
+  
+  **Behavior change:** `details.parentCommand`, the parent's whole Command Snapshot, is no longer enumerable on a `COMMAND_NOT_FOUND` `CrustError`: the constructor hides it on the details it is given. `JSON.stringify(error)`, `json()`, a spread, and `Object.keys(error.details)` leave it out, and serializing the error no longer builds every lazy command; read it as `error.details.parentCommand`. `details.available` still names the commands.
+  
+  **Behavior change:** the `--llms` index of two or more commands lists a flag once, under "Global flags" before the commands, when every command inherits it with the same definition, such as `--help` or `--json`. Each command still lists the rest of its flags.
+  
+  **Behavior change:** a generated skill documents such a flag once, under "Global Flags" in `SKILL.md`, and each command's file links there instead of repeating it.
+  
+  `@crustjs/core/tooling` exports `sharedInheritedFlags(commands)`, which both renderers use: the flags every one of two or more given commands inherits with one definition. A flag that two Contexts define differently under one name is not shared, even where the two print alike, and a member of an exclusive group is shared only when the whole group is the same.
+
+- [#711](https://github.com/chenxin-yan/crust/pull/711) [`eacd0df`](https://github.com/chenxin-yan/crust/commit/eacd0df0077cff9607dff4e1b3fecfd6f3b92bf6) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `runTui(mount, { signal })` closes the app when `signal` aborts: it destroys the renderer, waits for the terminal to be restored, and rejects with the signal's reason. An already aborted signal rejects before a renderer is created. Pass the action's `signal` so the TUI closes when the invocation is cancelled, for example by `SIGTERM`.
+
+### Patch Changes
+
+- [#739](https://github.com/chenxin-yan/crust/pull/739) [`442bb7a`](https://github.com/chenxin-yan/crust/commit/442bb7a5111e29e57278b2fa37853cf7112c78c0) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Optional options and definition keys accept an explicit `undefined` under `exactOptionalPropertyTypes`, so a value that may be absent, such as an optional flag's, can be passed on as it is: `{ env: flags.env }` instead of `...(flags.env ? { env: flags.env } : {})`. This covers the options of exported functions, constructors and builder methods, argument, flag and command definitions with the keys packages add to them, and configuration types. Without the option nothing changes. `updateNotifier()` also accepts a `latestVersion` that may be `undefined` when no `registryUrl` is given.
+
+- [#708](https://github.com/chenxin-yan/crust/pull/708) [`eee5648`](https://github.com/chenxin-yan/crust/commit/eee5648ebd33769c091dad20813ce51a05495b6a) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Require `@opentui/core` ^0.9.0. OpenTUI 0.9 always uses its native input parser and removes the `experimental_nativeInput` and `stdinParserMaxBufferBytes` renderer options, removes the `h()`/`Box()`/`Text()` composition API, and replaces Markdown's `renderNode` with `renderBlock`; see the [0.9.0 release notes](https://github.com/anomalyco/opentui/releases/tag/v0.9.0). `runTui()` behaves as before.
+
 ## 0.0.8
 
 ### Patch Changes

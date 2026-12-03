@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/config",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"description": "A CLI's settings, defined once, read from config files into typed Crust flags",
 	"type": "module",
 	"sideEffects": false,
