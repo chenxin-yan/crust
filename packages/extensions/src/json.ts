@@ -67,47 +67,6 @@ export function jsonRequested(ctx: ExtensionContext): boolean {
 }
 
 /**
- * The JSON text of a failure: `data`, which is `error`'s JSON, alone or as a stream's `type`
- * line. For an unknown command, the parent Command Snapshot its details carry for renderers is
- * left out: `available` already names the commands an agent can call.
- *
- * A replacer does it at the moment `JSON.stringify` reaches `data.details`, so every `toJSON()`
- * runs as it would without this. It hands back the details' other enumerable properties, each
- * read through the details themselves as `JSON.stringify` would read it; the snapshot is the
- * one property never read.
- */
-function failureText(
-	error: unknown,
-	data: ReturnType<typeof errorData>,
-	type?: "error" | "cleanup",
-): string {
-	const printed = type === undefined ? data : { type, error: data };
-	if (!(error instanceof CrustError) || !error.is("COMMAND_NOT_FOUND")) {
-		return JSON.stringify(printed);
-	}
-	return JSON.stringify(
-		printed,
-		function leaveOutParent(this: unknown, key: string, value: unknown) {
-			if (
-				key !== "details" ||
-				this !== data ||
-				typeof value !== "object" ||
-				value === null ||
-				Array.isArray(value)
-			) {
-				return value;
-			}
-			return Object.fromEntries(
-				Object.keys(value)
-					.filter((name) => name !== "parentCommand")
-					// oxlint-disable-next-line quality/no-reflect-get -- the details are whatever a caller's `toJSON()` returned, with no type to parse into; each property is read through that object, as `JSON.stringify` reads it, so a proxy or a getter answers as it does there.
-					.map((name): [string, unknown] => [name, Reflect.get(value, name)]),
-			);
-		},
-	);
-}
-
-/**
  * Adds a recursive `--json` flag. With it, the Command Action's result is
  * printed to stdout as one line of JSON (nothing for an `undefined` result),
  * what the action and Contexts write to `stderr` goes to stderr, and failures are
@@ -121,9 +80,10 @@ function failureText(
  * closed stdout), or a failure another Extension's `onError` hook prints, ends
  * the stream without that final line, so consumers should check the exit status. Cleanup that fails after a failure
  * was rendered, or while a cancellation unwinds, is written to stderr as one
- * `{"type":"cleanup","error":…}` line. A `PARSE` error that stops the invocation
- * before the flag is read is written to stderr as JSON too when `--json` was typed
- * before any `--`. Exit codes are unchanged. Adds a "JSON output" section to the root
+ * `{"type":"cleanup","error":…}` line. A `PARSE` or `COMMAND_NOT_FOUND` error that
+ * stops the invocation before the flag is read is written to stderr as JSON too when
+ * `--json` was typed before any `--`. An error that is not a `CrustError` prints its
+ * `code` beside its message when that is an identifier-like string. Exit codes are unchanged. Adds a "JSON output" section to the root
  * command's documentation saying so.
  *
  * @see https://crustjs.com/docs/modules/extensions/json
@@ -221,19 +181,18 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 						flush();
 						const data = errorData(error, jsonUtils.jsonErrorDetails, jsonUtils.errorCode);
 						if (streaming && !ended) {
-							ctx.stdout(failureText(error, data, "error"));
+							ctx.stdout(JSON.stringify({ type: "error", error: data }));
 						} else {
-							ctx.stderr(failureText(error, data));
+							ctx.stderr(JSON.stringify(data));
 						}
 					},
 					// Always stderr, even while streaming, so stdout keeps exactly one final line.
 					cleanup: (error) =>
 						ctx.stderr(
-							failureText(
-								error,
-								errorData(error, jsonUtils.jsonErrorDetails, jsonUtils.errorCode),
-								"cleanup",
-							),
+							JSON.stringify({
+								type: "cleanup",
+								error: errorData(error, jsonUtils.jsonErrorDetails, jsonUtils.errorCode),
+							}),
 						),
 				};
 			})
@@ -251,6 +210,6 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 				if (!typedJson(ctx.argv)) {
 					return undefined;
 				}
-				return () => ctx.stderr(failureText(error, error.toJSON()));
+				return () => ctx.stderr(JSON.stringify(error.toJSON()));
 			}),
 	);
