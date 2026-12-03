@@ -571,13 +571,38 @@ describe("help", () => {
 		expect(command.stdout).toBe(styled.stdout);
 		const piped = await captureExecute(app, ["--help"], { env: {}, raw: true });
 		expect(piped.stdout).toBe(stripAnsi(styled.stdout));
-		// No bold or dim either once colors are off on a terminal, nor the description's own red.
-		const plain = await captureExecute(app, ["--help"], {
+		// A terminal that takes no ANSI gets none.
+		const dumb = await captureExecute(app, ["--help"], {
+			isTTY: true,
+			env: { TERM: "dumb" },
+			raw: true,
+		});
+		expect(dumb.stdout).toBe(stripAnsi(styled.stdout));
+	});
+
+	it("drops only colors under NO_COLOR on a terminal", async () => {
+		const app = new Crust("app", {
+			description: "\u001B[1;31mbold red\u001B[0m, \u001B[38;5;196;4m256\u001B[39;24m",
+			examples: ["\u001B[38;2;1;2;3mtruecolor\u001B[39m \u001B[38:5:9mcolon\u001B[m"],
+			sections: [{ title: "Notes", body: "\u001B[4;34mlinked\u001B[24;39m" }],
+		})
+			.extend(help())
+			.flags({ name: { type: "string", default: "x", description: "\u001B[92mName\u001B[39m" } })
+			.action(() => {});
+
+		const { stdout } = await captureExecute(app, ["--help"], {
 			isTTY: true,
 			env: { NO_COLOR: "1" },
 			raw: true,
 		});
-		expect(plain.stdout).toBe(stripAnsi(styled.stdout));
+
+		// Help's own bold and dim stay, as `@crustjs/style` keeps them, and so do an author's.
+		expect(stdout).toContain(
+			"\u001B[1mapp\u001B[22m - \u001B[2m\u001B[1mbold red\u001B[0m, \u001B[4m256\u001B[24m\u001B[22m\n",
+		);
+		expect(stdout).toContain("\u001B[1mExamples:\u001B[22m\n  truecolor colon\u001B[m\n");
+		expect(stdout).toContain('Name \u001B[2m[default: "x"]\u001B[22m\n');
+		expect(stdout).toContain("\u001B[1mNotes:\u001B[22m\n  \u001B[4mlinked\u001B[24m");
 	});
 
 	it("keeps every visible letter of text whose styling it strips", async () => {
@@ -618,7 +643,7 @@ describe("help", () => {
 		const wrapped = await captureExecute(titled, ["--help"], {
 			isTTY: true,
 			columns: 34,
-			env: { NO_COLOR: "1" },
+			env: { TERM: "dumb" },
 			raw: true,
 		});
 		expect(wrapped.stdout).toContain("      Select the output format\n      here\n");
@@ -638,7 +663,7 @@ describe("help", () => {
 		const both = await captureExecute(twoLines, ["--help"], {
 			isTTY: true,
 			columns: 34,
-			env: { NO_COLOR: "1" },
+			env: { TERM: "dumb" },
 			raw: true,
 		});
 		expect(both.stdout).toContain(
@@ -658,7 +683,7 @@ describe("help", () => {
 		const noted = await captureExecute(deprecated, ["--help"], {
 			isTTY: true,
 			columns: 34,
-			env: { NO_COLOR: "1" },
+			env: { TERM: "dumb" },
 			raw: true,
 		});
 		expect(noted.stdout.replaceAll(/\n +/g, " ")).toContain(
