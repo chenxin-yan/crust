@@ -1746,22 +1746,22 @@ export async function executeInvocation(
 	const signal = options?.signal
 		? AbortSignal.any([options.signal, controller.signal])
 		: controller.signal;
-	// Literal property access, no destructuring: `crust build` defines the marker
-	// as `"1"`, so bundlers fold this to `undefined` and drop the snapshot branch.
-	const snapshotPath =
-		process.env.CRUST_INTERNAL_BUILD === "1" ? undefined : process.env[SNAPSHOT_PATH_ENV];
-
-	if (snapshotPath) {
-		try {
-			// Build-only (crust build sets the path), so every other run skips loading it.
-			const { writeSnapshotProtocol } = await import("./snapshot-protocol.ts");
-			await writeSnapshotProtocol(node, snapshotPath, materializeCommandDefinition);
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			stderr(message);
-			return process.exit(1);
+	// Literal property access, tested by the `if` itself: `crust build` defines the marker as
+	// `"1"`, and a bundler drops the branch with its import. Through a variable, esbuild keeps it.
+	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+		const snapshotPath = process.env[SNAPSHOT_PATH_ENV];
+		if (snapshotPath) {
+			try {
+				// Build-only (crust build sets the path), so every other run skips loading it.
+				const { writeSnapshotProtocol } = await import("./snapshot-protocol.ts");
+				await writeSnapshotProtocol(node, snapshotPath, materializeCommandDefinition);
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				stderr(message);
+				return process.exit(1);
+			}
+			return process.exit(0);
 		}
-		return process.exit(0);
 	}
 
 	// Injected `io` marks an in-process host (tests, `@crustjs/testing`): it must survive a
