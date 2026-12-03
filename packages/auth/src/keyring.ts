@@ -321,36 +321,33 @@ function parseValue(value: string): { keyId: string; bytes: Uint8Array<ArrayBuff
 	return { keyId, bytes: new Uint8Array(bytes) };
 }
 
+/** The key an encrypted credentials file records: its id and the backend holding it. */
+export interface RecordedKey {
+	id: string;
+	keyring: KeyringKind;
+}
+
 /** The file key of what a credentials file stores: `undefined` options mean no keyring at all. */
 export interface FileKeys {
+	/** The key of a file that records `recorded`: this runtime's keyring must hold it. Never writes. */
+	forFile(recorded: RecordedKey, signal: AbortSignal | undefined): Promise<FileKey>;
 	/**
-	 * The key of a file encrypted under `keyId`, held by the backend `keyring` (`undefined` for a
-	 * file that does not record it): this runtime's keyring must hold it. Never writes.
-	 */
-	forFile(
-		keyId: string,
-		keyring: KeyringKind | undefined,
-		signal: AbortSignal | undefined,
-	): Promise<FileKey>;
-	/**
-	 * How a write into a file recording `fileKeyId` and `fileKeyring` stores its secret. Creates the key when the
+	 * How a write into a file recording `recorded` stores its secret. Creates the key when the
 	 * keyring has none. Only a `login` may replace a file key that is missing or another.
 	 * `signal` is observed until the key's write is dispatched. A plaintext fallback is reported
 	 * to the keyring options' `onWarning` once per process.
 	 */
 	forWrite(
-		fileKeyId: string | undefined,
-		fileKeyring: KeyringKind | undefined,
+		recorded: RecordedKey | undefined,
 		login: boolean,
 		signal: AbortSignal | undefined,
 	): Promise<WriteKey>;
 	/**
-	 * Where the key of a file recording `fileKeyId` and `fileKeyring` is (the file's backend when
-	 * it records one), and whether this runtime can read it. Never writes.
+	 * Where the key of a file recording `recorded` is (the file's backend when it records one),
+	 * and whether this runtime can read it. Never writes.
 	 */
 	status(
-		fileKeyId: string | undefined,
-		fileKeyring: KeyringKind | undefined,
+		recorded: RecordedKey | undefined,
 		signal: AbortSignal | undefined,
 	): Promise<{ kind: KeyringKind | "file"; keyReadable: boolean }>;
 }
@@ -401,8 +398,7 @@ export function fileKeys(
 	}
 
 	async function forFile(
-		keyId: string,
-		keyring: KeyringKind | undefined,
+		{ id: keyId, keyring }: RecordedKey,
 		signal: AbortSignal | undefined,
 	): Promise<FileKey> {
 		if (validated?.keyId === keyId) {
@@ -414,7 +410,7 @@ export function fileKeys(
 		}
 		if (found.state === "absent" || found.fileKey.keyId !== keyId) {
 			// Bun.secrets and @napi-rs/keyring address different entries on Linux and Windows.
-			if (keyring !== undefined && keyring !== (await opened())?.kind) {
+			if (keyring !== (await opened())?.kind) {
 				throw new LoginRequiredError("key-other-keyring");
 			}
 			throw new LoginRequiredError(found.state === "absent" ? "key-missing" : "key-mismatch");
@@ -469,13 +465,13 @@ export function fileKeys(
 	}
 
 	async function forWrite(
-		fileKeyId: string | undefined,
-		fileKeyring: KeyringKind | undefined,
+		recorded: RecordedKey | undefined,
 		login: boolean,
 		signal: AbortSignal | undefined,
 	): Promise<WriteKey> {
-		if (fileKeyId !== undefined && (!login || validated?.keyId === fileKeyId)) {
-			return sealed(await forFile(fileKeyId, fileKeyring, signal));
+		const fileKeyId = recorded?.id;
+		if (recorded !== undefined && (!login || validated?.keyId === fileKeyId)) {
+			return sealed(await forFile(recorded, signal));
 		}
 		if (fileKeyId === undefined && !options) {
 			return PLAINTEXT;
@@ -510,11 +506,9 @@ export function fileKeys(
 		};
 	}
 
-	async function status(
-		fileKeyId: string | undefined,
-		fileKeyring: KeyringKind | undefined,
-		signal: AbortSignal | undefined,
-	) {
+	async function status(recorded: RecordedKey | undefined, signal: AbortSignal | undefined) {
+		const fileKeyId = recorded?.id;
+		const fileKeyring = recorded?.keyring;
 		throwIfAborted(signal);
 		const keyring = await opened();
 		if (!keyring) {

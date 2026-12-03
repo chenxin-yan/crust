@@ -922,17 +922,16 @@ describe("the other runtime's keyring", () => {
 		expect(node.writes()).toBe(0);
 	});
 
-	it("a file that records no keyring keeps key-missing", async () => {
-		fakeKeyring("bun-secrets");
+	it("an encrypted file that records no keyring is a corrupt file", async () => {
+		fakeKeyring();
 		const w = world();
 		await login(w.source());
 		const raw = JSON.parse(readFileSync(w.file, "utf8"));
 		delete raw.encryption.keyring;
 		writeFileSync(w.file, JSON.stringify(raw));
-		fakeKeyring("napi-keyring");
-		await expect(w.source({ store: reopen(w, {}) }).get()).rejects.toMatchObject({
-			reason: "key-missing",
-		});
+		await expect(w.source({ store: reopen(w, {}) }).get()).rejects.toBeInstanceOf(
+			CredentialStoreCorruptError,
+		);
 	});
 
 	it("an unknown keyring in the file is a corrupt file", async () => {

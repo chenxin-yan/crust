@@ -334,38 +334,32 @@ type SkillInstallFlags = {
  * factory needs a declared type: a closed name keeps the host's command tree
  * precise after `.extend()`.
  */
-export type SkillCommandDefinition<
-	Command extends string = typeof DEFAULT_SKILL_COMMAND_NAME,
-	Aliases extends ReadonlyArray<string> = SkillCommandAliases<Command>,
-> = CommandDefinition<
-	Command,
-	Aliases,
-	CommandShape<
-		[],
-		SkillInstallFlags,
-		{
-			install: CommandShape<[], SkillInstallFlags, NoKeys, void, NoKeys>;
-			uninstall: CommandShape<
-				[],
-				{
-					readonly scope: SkillScopeFlag;
-					readonly all: SkillAllFlag<typeof UNINSTALL_ALL_DESCRIPTION>;
-					readonly skill: SkillNameFlag;
-				},
-				NoKeys,
-				void,
-				NoKeys
-			>;
-			repair: CommandShape<[], { readonly scope: SkillScopeFlag }, NoKeys, void, NoKeys>;
-		},
-		void,
-		NoKeys
-	>
->;
-
-type SkillCommandAliases<Command extends string> = Command extends typeof DEFAULT_SKILL_COMMAND_NAME
-	? readonly ["skill"]
-	: readonly [];
+export type SkillCommandDefinition<Command extends string = typeof DEFAULT_SKILL_COMMAND_NAME> =
+	CommandDefinition<
+		Command,
+		readonly [],
+		CommandShape<
+			[],
+			SkillInstallFlags,
+			{
+				install: CommandShape<[], SkillInstallFlags, NoKeys, void, NoKeys>;
+				uninstall: CommandShape<
+					[],
+					{
+						readonly scope: SkillScopeFlag;
+						readonly all: SkillAllFlag<typeof UNINSTALL_ALL_DESCRIPTION>;
+						readonly skill: SkillNameFlag;
+					},
+					NoKeys,
+					void,
+					NoKeys
+				>;
+				repair: CommandShape<[], { readonly scope: SkillScopeFlag }, NoKeys, void, NoKeys>;
+			},
+			void,
+			NoKeys
+		>
+	>;
 
 // A non-literal name cannot be keyed statically, so it keeps the open command namespace.
 type SkillCommands<Command extends string> = string extends Command
@@ -393,7 +387,7 @@ const skillFactory: ExtensionFactory<
 	NoKeys,
 	[],
 	NoKeys,
-	readonly [SkillCommandDefinition<string, ReadonlyArray<string>>]
+	readonly [SkillCommandDefinition<string>]
 > = /* @__PURE__ */ defineExtension(SKILLS).factory((extension, options) => {
 	const commandName = options.command ?? DEFAULT_SKILL_COMMAND_NAME;
 	const runtime = extension.add(buildSkillCommand(commandName, options)).preRun(async (context) => {
@@ -437,7 +431,7 @@ const skillFactory: ExtensionFactory<
 				.build((context) => buildSkills(options, context));
 });
 
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.command ?? "skills"` and gives it the `skill` alias exactly when that name is `skills`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.command ?? "skills"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
 const skillsExtension = skillFactory as SkillExtension;
 // Exported under its public name without a module binding, which local `skills` lists would shadow.
 export { skillsExtension as skills };
@@ -770,10 +764,7 @@ function buildSkillCommand(commandName: string, options: SkillOptions) {
 	};
 	return defineCommand(
 		commandName,
-		{
-			description: "Manage agent skill installations (shorthand for `install`)",
-			aliases: commandName === DEFAULT_SKILL_COMMAND_NAME ? ["skill"] : [],
-		},
+		{ description: "Manage agent skill installations (shorthand for `install`)" },
 		(command) =>
 			command
 				.flags(INSTALL_FLAGS)

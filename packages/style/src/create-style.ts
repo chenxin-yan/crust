@@ -53,7 +53,6 @@ interface ResolvedStyleCapabilities {
 	readonly modifiersEnabled: boolean;
 	readonly colorDepth: ColorDepth;
 	readonly colorsEnabled: boolean;
-	readonly trueColorEnabled: boolean;
 }
 
 function applyChain(
@@ -184,7 +183,6 @@ function resolveStyleCapabilities(options?: StyleOptions): ResolvedStyleCapabili
 		modifiersEnabled,
 		colorDepth,
 		colorsEnabled: colorDepth !== "none",
-		trueColorEnabled: colorDepth === "truecolor",
 	};
 }
 
@@ -217,9 +215,6 @@ function createStyleInstance(options: StyleOptions | undefined, runtime: boolean
 		},
 		get colorsEnabled() {
 			return resolveCapabilities().colorsEnabled;
-		},
-		get trueColorEnabled() {
-			return resolveCapabilities().trueColorEnabled;
 		},
 		get colorDepth() {
 			return resolveCapabilities().colorDepth;

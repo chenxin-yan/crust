@@ -236,7 +236,7 @@ export async function buildEntrypoint(
 			return { snapshot, build };
 		} catch (error) {
 			throw new Error(
-				`Entry produced an invalid Build Report.\n  Ensure ${absoluteEntry} uses a compatible @crustjs/core version; upgrade Core, @crustjs/crust, and build-hook Extensions together to the pure-return build API.`,
+				`Entry produced an invalid Build Report.\n  Ensure ${absoluteEntry} uses a compatible @crustjs/core version; upgrade Core, @crustjs/crust, and build-hook Extensions together.`,
 				{ cause: error },
 			);
 		}

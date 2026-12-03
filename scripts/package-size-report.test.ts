@@ -208,13 +208,20 @@ describe("sizes-published", () => {
 });
 
 describe("compare", () => {
-	it("reports consumer bundles and runtime footprint next to the old rows", async () => {
-		// base.json from a ref predating consumers/footprint still compares.
+	it("reports a new consumer bundle and the runtime footprint change", async () => {
 		const base = join(testRoot, "base.json");
 		const head = join(testRoot, "head.json");
 		writeFileSync(
 			base,
-			JSON.stringify({ "@x/core": { entries: { ".": 1024 }, tarball: 1, unpacked: 2048 } }),
+			JSON.stringify({
+				"@x/core": {
+					entries: { ".": 1024 },
+					consumers: {},
+					tarball: 1,
+					unpacked: 2048,
+					footprint: 2048,
+				},
+			}),
 		);
 		writeFileSync(
 			head,
@@ -233,6 +240,8 @@ describe("compare", () => {
 		const table = result.stdout;
 		expect(table).toContain("### Consumer bundles (minified + gzip)");
 		expect(table).toContain("| `@x/core` cli | — | 0.50 KB | new |");
-		expect(table).toContain("| `@x/core` | 0.00 KB | 2.00 KB | ±0 | 4.00 KB | new |");
+		expect(table).toContain(
+			"| `@x/core` | 0.00 KB | 2.00 KB | ±0 | 4.00 KB | +2.00 KB (+100.0%) |",
+		);
 	});
 });

@@ -135,24 +135,18 @@ function executeWithPrompts(argv: Array<string>) {
 }
 
 describe("skills extension packaged directory", () => {
-	it("registers skills as the canonical command with skill as an alias", async () => {
+	it("registers skills as the command", async () => {
 		const snapshot = await createApp().snapshot();
 
-		expect(snapshot.subCommands.skills?.meta.name).toBe("skills");
-		expect(snapshot.subCommands.skills?.meta.aliases).toEqual(["skill"]);
-		expect(snapshot.subCommands.skill).toBeUndefined();
+		expect(Object.keys(snapshot.subCommands)).toEqual(["skills"]);
 		expect(await renderHelp(snapshot)).toContain("Then run `demo skills`");
 	});
 
-	it.each(["agents", "skill"])(
-		"preserves the custom command name %s without aliases",
-		async (command) => {
-			const snapshot = await new Crust("demo").extend(skills({ command })).snapshot();
+	it("registers a custom command name in place of skills", async () => {
+		const snapshot = await new Crust("demo").extend(skills({ command: "agents" })).snapshot();
 
-			expect(Object.keys(snapshot.subCommands)).toEqual([command]);
-			expect(snapshot.subCommands[command]?.meta.aliases ?? []).toEqual([]);
-		},
-	);
+		expect(Object.keys(snapshot.subCommands)).toEqual(["agents"]);
+	});
 
 	it("advertises every packaged skill in help with its resolved source path", async () => {
 		const source = await writeSource("demo", "demo", "Run demo workflows");
@@ -325,7 +319,7 @@ describe("skills extension packaged directory", () => {
 		await writeSource("demo");
 		await writeSource("guide");
 
-		const { harness, run } = executeWithPrompts(["skill"]);
+		const { harness, run } = executeWithPrompts(["skills"]);
 		await waitForPrompt(harness, "Select skills to install");
 		// Nothing is installed, so both skills start selected; drop "guide".
 		harness.keys("down", "space", "enter");
@@ -343,7 +337,7 @@ describe("skills extension packaged directory", () => {
 			installSkill({ sourceDir: join(source, "guide"), agents: [], scope: "project" }),
 		);
 
-		const { harness, run } = executeWithPrompts(["skill"]);
+		const { harness, run } = executeWithPrompts(["skills"]);
 		await waitForPrompt(harness, "Select skills to install");
 		// Only the installed "guide" starts selected; swap it for "demo".
 		harness.keys("space", "down", "space", "enter");
@@ -377,11 +371,11 @@ describe("skills extension packaged directory", () => {
 	it("uninstalls selected skills and leaves the rest linked", async () => {
 		const source = await writeSource("demo");
 		await writeSource("guide");
-		await withCwd(tempRoot, () => createApp().execute({ argv: ["skill", "--all"] }));
+		await withCwd(tempRoot, () => createApp().execute({ argv: ["skills", "--all"] }));
 
 		const harness = createPromptIO();
 		const run = withCwd(tempRoot, () =>
-			withTerminalIO(harness.io, () => captureExecute(createApp(), ["skill", "uninstall"])),
+			withTerminalIO(harness.io, () => captureExecute(createApp(), ["skills", "uninstall"])),
 		);
 		await waitForPrompt(harness, "Select skills to uninstall");
 		// Nothing is preselected; pick "demo" (first choice) so only it is removed.
@@ -405,7 +399,7 @@ describe("skills extension packaged directory", () => {
 	it("reports when nothing is installed to uninstall", async () => {
 		await writeSource("demo");
 		const captured = await withCwd(tempRoot, () =>
-			captureExecute(createApp(), ["skill", "uninstall", "--all"]),
+			captureExecute(createApp(), ["skills", "uninstall", "--all"]),
 		);
 		expect(captured.stdout).toContain("No installed skills (project).");
 	});
@@ -452,7 +446,7 @@ await new Crust("demo")
   .extend(skills({ autoUpdate: false }))
   .action(() => {})
   .execute({
-    argv: ["skill", "--all", "--scope", "project"],
+    argv: ["skills", "--all", "--scope", "project"],
     io: { stderr: { write: (chunk) => installErrors.push(String(chunk).trimEnd()) } },
   });
 
@@ -663,7 +657,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		await writeFile(join(target(), "manual.md"), "unowned\n");
 
 		// No agent needs its own link, so the overwrite confirm is the only prompt.
-		const { harness, run } = executeWithPrompts(["skill"]);
+		const { harness, run } = executeWithPrompts(["skills"]);
 		// The message holds a temp path, so join the rows the fake terminal wrapped it onto.
 		while (!harness.screen().replaceAll("\n", "").includes("Overwrite?")) {
 			await new Promise((resolve) => {
@@ -718,7 +712,9 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		await mkdir(join(tempRoot, "home", ".kiro"));
 		await mkdir(join(tempRoot, ".claude", "skills", "demo"), { recursive: true });
 
-		const captured = await withCwd(tempRoot, () => captureExecute(createApp(), ["skill", "--all"]));
+		const captured = await withCwd(tempRoot, () =>
+			captureExecute(createApp(), ["skills", "--all"]),
+		);
 		expect(captured.stderr).toContain("Skipped Claude Code [demo]");
 		expect(await readlink(join(tempRoot, ".kiro", "skills", "demo"))).toBe(
 			join("..", "..", ".agents", "skills", "demo"),

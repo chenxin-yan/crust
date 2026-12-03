@@ -19,7 +19,7 @@ import {
 } from "./errors.ts";
 import { throwIfAborted } from "./http.ts";
 import { fileKeys } from "./keyring.ts";
-import type { KeyringKind, WriteKey } from "./keyring.ts";
+import type { RecordedKey, WriteKey } from "./keyring.ts";
 import type { CredentialStore, CredentialStoreOptions, CredentialStoreStatus } from "./types.ts";
 
 // The credentials file: one strict `@crustjs/store` document, changed only
@@ -82,9 +82,7 @@ export type StoredRecord = TombstoneRecord | LiveRecord;
 export interface CredentialsDocument {
 	storeId: string;
 	/** The key the file's encrypted records use; `undefined` while every record is plaintext. */
-	keyId: string | undefined;
-	/** The backend holding that key; `undefined` in a file written before it was recorded. */
-	keyring: KeyringKind | undefined;
+	key: RecordedKey | undefined;
 	records: JsonObject;
 	/**
 	 * The profiles chosen with `profiles.use()`, by {@link serverKey}, as stored: read and checked
@@ -331,12 +329,12 @@ export function tombstone(identity: StoredIdentity | undefined): TombstoneRecord
 /** Whether `document` may take a secret stored as `writeKey` says: a commit's key check. */
 export function accepts(document: CredentialsDocument, writeKey: WriteKey): boolean {
 	if (writeKey.kind === "plaintext") {
-		return document.keyId === undefined;
+		return document.key === undefined;
 	}
 	if (writeKey.replaces !== undefined) {
-		return document.keyId === writeKey.replaces;
+		return document.key?.id === writeKey.replaces;
 	}
-	return document.keyId === undefined || document.keyId === writeKey.fileKey.keyId;
+	return document.key === undefined || document.key.id === writeKey.fileKey.keyId;
 }
 
 /** A document that records a write's key, and how many logins recording it logged out. */
@@ -353,14 +351,11 @@ export function withFileKey(document: CredentialsDocument, writeKey: WriteKey): 
 	if (writeKey.kind === "plaintext") {
 		return { document, discarded: 0 };
 	}
-	const keyId = writeKey.fileKey.keyId;
+	const { keyId, keyring } = writeKey.fileKey;
 	// The backend that wrote the key; one that reaches the same entry (macOS) does not change it.
-	const keyring =
-		document.keyId === keyId && document.keyring !== undefined
-			? document.keyring
-			: writeKey.fileKey.keyring;
+	const recorded = document.key?.id === keyId ? document.key : { id: keyId, keyring };
 	if (writeKey.replaces === undefined) {
-		return { document: { ...document, keyId, keyring }, discarded: 0 };
+		return { document: { ...document, key: recorded }, discarded: 0 };
 	}
 	let discarded = 0;
 	const records = Object.fromEntries(
@@ -373,7 +368,7 @@ export function withFileKey(document: CredentialsDocument, writeKey: WriteKey): 
 			return [key, serializeRecord(tombstone(record.identity))];
 		}),
 	);
-	return { document: { ...document, keyId, keyring, records }, discarded };
+	return { document: { ...document, key: recorded, records }, discarded };
 }
 
 /** The document in `raw`, or `undefined` when the file has none of its fields. */
@@ -406,16 +401,15 @@ function checkDocument(raw: RawDocument, path: string): CredentialsDocument {
 		!isString(storeId) ||
 		!isJsonObject(encryption) ||
 		(encryption.kind !== "plaintext" && keyId === undefined) ||
-		(keyring !== undefined &&
-			(keyId === undefined || (keyring !== "bun-secrets" && keyring !== "napi-keyring"))) ||
+		(keyring !== undefined && keyring !== "bun-secrets" && keyring !== "napi-keyring") ||
+		(keyId === undefined) !== (keyring === undefined) ||
 		!isJsonObject(records)
 	) {
 		throw new CredentialStoreCorruptError(path);
 	}
 	return {
 		storeId,
-		keyId,
-		keyring,
+		key: keyId === undefined || keyring === undefined ? undefined : { id: keyId, keyring },
 		records: { ...records },
 		currentProfile,
 	};
@@ -426,11 +420,9 @@ function serializeDocument(document: CredentialsDocument): RawDocument {
 		version: VERSION,
 		storeId: document.storeId,
 		encryption:
-			document.keyId === undefined
+			document.key === undefined
 				? { kind: "plaintext" }
-				: document.keyring === undefined
-					? { kind: "aes-256-gcm", keyId: document.keyId }
-					: { kind: "aes-256-gcm", keyId: document.keyId, keyring: document.keyring },
+				: { kind: "aes-256-gcm", keyId: document.key.id, keyring: document.key.keyring },
 		records: document.records,
 		currentProfile: document.currentProfile,
 	};
@@ -439,8 +431,7 @@ function serializeDocument(document: CredentialsDocument): RawDocument {
 /** A new, empty document with a fresh `storeId`. */
 export const emptyDocument = (): CredentialsDocument => ({
 	storeId: newId(),
-	keyId: undefined,
-	keyring: undefined,
+	key: undefined,
 	records: {},
 	currentProfile: undefined,
 });
@@ -617,10 +608,10 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 		if (!isSealed(secret)) {
 			return secret;
 		}
-		if (document.keyId === undefined) {
+		if (document.key === undefined) {
 			throw new CredentialStoreCorruptError(path, { key });
 		}
-		const { key: cryptoKey } = await keys.forFile(document.keyId, document.keyring, signal);
+		const { key: cryptoKey } = await keys.forFile(document.key, signal);
 		let plain: StoredSecret | undefined;
 		try {
 			plain = parseSecret(
@@ -655,10 +646,10 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 			const record = parseRecord(raw);
 			return record?.tombstone === false && !isSealed(record.secret);
 		}).length;
-		const { kind, keyReadable } = await keys.status(document?.keyId, document?.keyring, signal);
+		const { kind, keyReadable } = await keys.status(document?.key, signal);
 		return {
 			kind,
-			encryption: document?.keyId === undefined ? "plaintext" : "aes-256-gcm",
+			encryption: document?.key === undefined ? "plaintext" : "aes-256-gcm",
 			keyReadable,
 			plaintextRecords,
 		};
@@ -706,8 +697,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 		update,
 		lockIdentity,
 		reveal,
-		writeKey: (document, login, signal) =>
-			keys.forWrite(document?.keyId, document?.keyring, login, signal),
+		writeKey: (document, login, signal) => keys.forWrite(document?.key, login, signal),
 		withSecret,
 	});
 	return credentials;
