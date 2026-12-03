@@ -93,7 +93,7 @@ await runSteps(
 
 Steps run in order and stop at the first error. A failed step throws an `Error` whose `exitCode` is the child's exit status (`null` when a signal ended it). Thrown from a Command Action, a non-zero `exitCode` becomes the CLI's exit status. The `install` and `command` children write their output to standard error, so it never mixes with your CLI's standard output, such as `--json` results. A relative `cwd` resolves against the working directory, and a `command` step's relative `cwd` against the `runSteps` directory. Inside a Crust command, pass the action's `stderr` as `options.stderr` so non-fatal warnings go through the invocation's output.
 
-`options.signal` defaults to the ambient terminal signal (the invocation's `signal` inside a Crust command); on abort, it terminates the running child (`SIGTERM` with a 5-second `SIGKILL` fallback), rejects with `signal.reason`, and skips remaining steps.
+`options.signal` defaults to the ambient terminal signal (the invocation's `signal` inside a Crust command). On abort, `install`, `git-init`, and `command` steps terminate their child (`SIGTERM` with a 5-second `SIGKILL` fallback on macOS/Linux; immediate process-tree termination on Windows), reject with `signal.reason`, and skip remaining steps; `open-editor` does not observe the signal once started, and on macOS/Linux shell descendants can outlive the child.
 
 <auto-type-table path="../../../../../packages/create/src/types.ts" name="RunStepsOptions" />
 

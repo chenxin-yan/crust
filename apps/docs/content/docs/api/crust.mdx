@@ -379,7 +379,7 @@ Runs the terminal boundary: parses `process.argv.slice(2)` (or `options.argv`), 
 - `options.onEvent` receives each event an async generator action yields, live; the action waits for a promise it returns. Events are never printed.
 - `options.provide` replaces the app's same-name Contexts for this invocation, with the same flag-matching check as `run()`.
 
-Ctrl-C (`SIGINT`) and `SIGTERM` abort the invocation's `signal` with an `AbortError` (`cause: "SIGINT"` or `"SIGTERM"`). Once `postRun` hooks and Context cleanup finish, `execute()` resolves to `130` (`SIGINT`) or `143` (`SIGTERM`), and Core re-raises the signal on exit (unless on Windows, with `options.io`, or when another signal listener is installed). A second signal after the initial burst forces immediate exit. See [cancellation](/docs/api/errors#cancellation).
+Ctrl-C (`SIGINT`) and `SIGTERM` abort the invocation's `signal` with an `AbortError` (`cause: "SIGINT"` or `"SIGTERM"`). Once `postRun` hooks and Context cleanup finish, `execute()` resolves to `130` (`SIGINT`) or `143` (`SIGTERM`), and Core re-raises the signal on exit (unless on Windows, with `options.io`, or when another signal listener is installed). A second signal after the initial burst forces immediate exit unless another listener owns the signal. See [cancellation](/docs/api/errors#cancellation).
 
 ### Invocation order
 

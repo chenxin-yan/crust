@@ -187,7 +187,7 @@ export const FEATURES: ReadonlyArray<Feature> = [
 			out("    }"),
 			out("  }"),
 			out("}"),
-			out("Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp"),
+			err("Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp"),
 		],
 	},
 	{

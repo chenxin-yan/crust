@@ -9,7 +9,7 @@ Every type on this page is a type export of `@crustjs/core`. Tables are generate
 
 Declared in [`types.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/types.ts).
 
-A property a definition doesn't have, such as a misspelled `requried`, is a compile error (`FIX_UNKNOWN_PROPERTY`) wherever a definition is written: `.flags()`, `.args()`, `defineFlag()`, `defineArg()`, a Context's or Extension's `.flags()`, and a command's config. Any unknown property that gets past TypeScript fails at runtime (from source and in `crust build`) with `DEFINITION` (`unowned-key`) unless an installed Extension owns the key.
+A property a definition doesn't have, such as a misspelled `requried`, is a compile error (`FIX_UNKNOWN_PROPERTY`) wherever a definition is written: `.flags()`, `.args()`, `defineFlag()`, `defineArg()`, a Context's or Extension's `.flags()`, and a command's config. Any unknown property with a defined value that gets past TypeScript fails at runtime (from source and in `crust build`) with `DEFINITION` (`unowned-key`) unless an installed Extension owns the key.
 
 ### `ValueType`
 
@@ -423,7 +423,7 @@ Dynamic or conditional records do not claim typed ownership of hook values. An o
   name="ExtensionContext"
 />
 
-`args` and `flags` are syntax-parsed values; `flags` types the Extension's owned flags and those of Contexts the hooks `.use()`, each possibly `undefined`. Hooks do not change Command Action types. `parseCommandArgv` returns `args` and `flags` as `CommandValues` (`Readonly<Record<string, unknown>>`), so narrow each value you read.
+`args` and `flags` hold the current pre-validation bound values (parsed from argv, or supplied via structured `run()` input, `bindInput`, or `bindText`); `flags` types the Extension's owned flags and those of Contexts the hooks `.use()`, each possibly `undefined`. Hooks do not change Command Action types. `parseCommandArgv` returns `args` and `flags` as `CommandValues` (`Readonly<Record<string, unknown>>`), so narrow each value you read.
 
 ### `ValueSource`
 

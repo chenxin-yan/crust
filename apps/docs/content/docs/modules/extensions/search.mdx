@@ -46,4 +46,4 @@ A literal name keeps the command tree typed, so `app.run(["find"], …)` type-ch
 
 ## Ranking
 
-Matching is case-insensitive (splitting camelCase and punctuation), ranks exact, singular, and prefix matches across command names/aliases, descriptions, and non-extension arguments/flags (in that priority), favors rarer terms, and breaks ties in command-tree order.
+Matching is case-insensitive (splitting camelCase and punctuation), weights command names/aliases over descriptions over arguments and visible non-extension flags (scoring exact, singular, then prefix matches within each), favors rarer terms, and breaks ties in command-tree order.

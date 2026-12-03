@@ -75,7 +75,7 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
 | `context-after-disposal`                                                          | Any Context is pulled after disposal                                                                                                                                                                                                             |
 | `duplicate-section`                                                               | A Context's section title matches a command section or another Context's section on the same command                                                                                                                                             |
 
-Reasons about names, spellings, collisions, sections, unowned keys, and mismatched same-name Context flags come from the [definition checks](/docs/api/crust#definition-checks) (source runs and `crust build` only). Runtime composition and lifecycle errors (missing Contexts or Extensions, cycles, disposal misuse, and foreign handles) are always checked.
+Reasons about names, spellings, collisions, sections, unowned keys, and definition-time same-name Context flag mismatches come from the [definition checks](/docs/api/crust#definition-checks) (source runs and `crust build` only). Runtime composition, `provide` replacement mismatches, and lifecycle errors (missing Contexts or Extensions, cycles, disposal misuse, and foreign handles) are always checked.
 
 ### `ParseErrorDetails`
 

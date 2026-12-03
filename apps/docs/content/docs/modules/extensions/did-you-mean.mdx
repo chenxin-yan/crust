@@ -24,7 +24,7 @@ Error: Unknown flag "--forse". Did you mean "--force"?
 `didYouMean()` presents `COMMAND_NOT_FOUND` errors in `execute()`. It suggests the visible sibling command closest to the typed name:
 
 - Candidates are visible command names and their aliases; the suggestion always prints the canonical name.
-- A candidate matches when it starts with the typed text or is within two edits. Prefix matches rank first, then fewer edits, then alphabetically.
+- A candidate matches a non-empty word when it starts with the typed text or is within two edits. Prefix matches rank first, then fewer edits, then alphabetically.
 
 Without a match, the message has no `Did you mean` part. Under [`--json`](/docs/modules/extensions/json), the suggestion is added to the error's message instead and `json()` prints the error, whatever the `.extend()` order and `mode`.
 

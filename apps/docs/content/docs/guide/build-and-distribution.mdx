@@ -154,7 +154,7 @@ Crust builds Node.js binaries with [tsdown's executable support](https://tsdown.
 - **Build machine:** needs a qualifying `node` on `PATH` (Node.js 26+ with the bundled tsdown 0.23, matching `engines.node`) and `bun` for initial bundling. Cross-platform targets download and cache the matching official Node.js archive. See [install requirements](/docs/modules/crust#install).
 - **Your users:** running the executable needs no Node.js. Every non-builtin dependency must be bundleable: native addons, computed imports, `crust.bunPlugins`, and `crust.external` are not supported.
 - **macOS signing:** macOS executables are code-signed only when built on macOS; sign cross-built ones yourself before running them on Apple silicon.
-- **Startup cache:** host-target builds using an official nodejs.org binary also embed a [V8 code cache](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support) so the command starts without recompiling its JavaScript.
+- **Startup cache:** host-target builds using an official nodejs.org binary with `NODE_OPTIONS` unset also embed a [V8 code cache](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support) so the command starts without recompiling its JavaScript; otherwise the build reports the cache as off.
 
 ## Run locally
 

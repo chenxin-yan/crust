@@ -99,9 +99,9 @@ The event never contains argument or flag values: `command` holds only the names
 
 ## What the outcome covers
 
-- `completed`: the Command Action finished.
+- `completed`: the Command Action finished, or an actionless leaf command completed.
 - `handled`: a flag handler (`--help`, `--version`, `--llms`) or a `noAction` hook ended the invocation.
-- `failed`: validation, a hook, or the action threw (including cancellation with Ctrl-C or `SIGTERM`).
+- `failed`: validation, a hook before `postRun`, or the action threw (including cancellation with Ctrl-C or `SIGTERM`).
 
 Pre-routing parse errors (such as unknown commands or flags), the `telemetry` command itself, and process exit codes are not reported.
 

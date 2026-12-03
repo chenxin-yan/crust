@@ -97,7 +97,7 @@ An installed command name uses letters, digits, `.`, `_`, and `-`, and starts wi
 
 ### Flag values without argv
 
-`parseFlagValues(flags, env)` runs the flag pipeline on environment values only (delimiter splitting, choices, coercion/parsing, defaults, requiredness, `requires`, and Standard Schemas). Invalid definitions reject with `DEFINITION` and invalid values reject with `PARSE` or `VALIDATION`, naming the variable rather than its value.
+`parseFlagValues(flags, env)` runs the flag pipeline on environment values only (delimiter splitting, choices, coercion/parsing, defaults, requiredness, `requires`, and Standard Schemas). Invalid definitions reject with `DEFINITION` and invalid values reject with `PARSE` or `VALIDATION`; Core's messages name the variable rather than its value, while Standard Schema issue messages come from the validator.
 
 ### Command input as JSON
 
@@ -105,7 +105,7 @@ An installed command name uses letters, digits, `.`, `_`, and `-`, and starts wi
 
 Built-in types map to their JSON Schema equivalents (`string`, `number`, `integer` with `min`/`max`, `boolean`, `array` for `variadic`/`multiple`, `string` with `format: "uri"` for `url`, `{}` for `json`, `enum` for `choices`, `oneOf` for `exclusive` groups, and `deprecated: true`). Standard Schema definitions use their input JSON Schema when it matches the token type (or any shape for `type: "json"`) and has no `$ref`, `$defs`, or other root-scoped `$` keywords (excluding `$comment`); otherwise they fall back to the declared token type.
 
-`parseCommandInput(command, values)` splits a flat JSON object back into structured `run()` input (`args` and `flags`), converting `url` strings into `URL` instances (see `commandInputFields(command)`) and rejecting Extension flags, non-JSON values, or invalid URLs with `PARSE`.
+`parseCommandInput(command, values)` splits a flat JSON object back into structured `run()` input (`args` and `flags`), converting `url` strings into `URL` instances (see `commandInputFields(command)`), skipping `undefined` entries, and rejecting Extension flags, other non-JSON values, or invalid URLs with `PARSE`.
 
 ### JSON Schema from a Standard Schema
 

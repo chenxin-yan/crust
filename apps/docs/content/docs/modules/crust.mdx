@@ -152,7 +152,7 @@ To ship a library alongside the CLI:
 
 - `exports` targets must be `./` paths to staged files: a `crust.include` file, an Extension artifact, or `./package.json`. Nested conditions and `null` are supported; wildcards, fallback arrays, missing files, and `.`, `..`, `node_modules`, or empty segments are rejected.
 - Included files are copied, not transformed. A CommonJS source package needs an included nested `package.json` such as `dist/package.json` with `{"type":"commonjs"}`, or explicit `.cjs`/`.d.cts` extensions.
-- `peerDependencies` must use publishable registry ranges: `workspace:`, `catalog:`, `file:`, `link:`, and `portal:` specifiers, local paths, and local tarballs are rejected. `peerDependenciesMeta` entries must name declared peers.
+- `peerDependencies` must use publishable dependency specifiers: `workspace:`, `catalog:`, `file:`, `link:`, and `portal:` specifiers, local paths, and local tarballs are rejected. `peerDependenciesMeta` entries must name declared peers.
 
 ## Supported targets
 

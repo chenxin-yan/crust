@@ -129,7 +129,7 @@ Errors always print. To let users suppress optional output such as progress line
 
 <include lang="ts">../../../examples/guide/error-handling.ts#quiet</include>
 
-Each command decides what to skip; commands that don't `.use(quiet)` reject `--quiet`, and Extensions keep their own output.
+Each command decides what to skip; `--quiet` is accepted only on commands that provide `quiet` (and their inline children) or declare `.use(quiet)`, and Extensions keep their own output.
 
 ## Cancellation
 
