@@ -394,7 +394,7 @@ const skillFactory: ExtensionFactory<
 	[],
 	NoKeys,
 	readonly [SkillCommandDefinition<string, ReadonlyArray<string>>]
-> = defineExtension(SKILLS).factory((extension, options) => {
+> = /* @__PURE__ */ defineExtension(SKILLS).factory((extension, options) => {
 	const commandName = options.command ?? DEFAULT_SKILL_COMMAND_NAME;
 	const runtime = extension.add(buildSkillCommand(commandName, options)).preRun(async (context) => {
 		if (context.commandPath[1] === commandName || options.autoUpdate === false) {

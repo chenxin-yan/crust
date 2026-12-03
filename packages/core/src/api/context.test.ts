@@ -2273,6 +2273,17 @@ describe("Context replacements", () => {
 			status: "completed",
 			result: 2,
 		});
+		// A `NaN` default is the same definition as itself, though no equal of itself.
+		const unset = defineContext("n")
+			.flags({ limit: { type: "number", default: Number.NaN } })
+			.setup(({ flags }) => flags.limit);
+		const counting = new Crust("cli")
+			.provide(unset())
+			.command("count", (cmd) => cmd.use(unset).action(async ({ ctx }) => await ctx.n));
+		expect(await counting.run(["count"], {}, { provide: [unset.of(1)] })).toMatchObject({
+			status: "completed",
+			result: 1,
+		});
 	});
 
 	it("replaces a Context a command or an Extension provides, and ignores a name nothing provides", async () => {

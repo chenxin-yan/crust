@@ -1,4 +1,4 @@
-import { CrustError } from "../errors.ts";
+import { contextRuntime } from "../command/context-runtime.ts";
 import { flagRecordEntries, toFlagsRecord } from "../parsing/spellings.ts";
 import { validateCommandSections } from "../sections.ts";
 import type {
@@ -25,45 +25,32 @@ import type {
 	IsClosedName,
 	UnionToIntersection,
 } from "../validation/shared.ts";
+import {
+	carryContextRuntime,
+	contextNameOf,
+	contextSources,
+	definingOf,
+	sealHandle,
+} from "./context-keys.ts";
+import type { Defining, DefiningOf } from "./context-keys.ts";
 
 /** Upper bound for phantom name-to-value context maps. */
 export type ContextMap = object;
 
-const defining: unique symbol = Symbol("crust.defining");
 declare const contextProof: unique symbol;
 
-/** @internal Immutable defining data retained through public structural copies. */
-export interface Defining<T> {
-	readonly [defining]: T;
-}
-
-/** @internal */
-export type DefiningOf<T> = T extends Defining<unknown> ? T[typeof defining] : T;
-
-/** @internal */
-export function definingOf<T extends Defining<unknown>>(value: T): T[typeof defining] {
-	return value[defining];
-}
+export type { Defining, DefiningOf };
+export { contextNameOf, contextSources, definingOf, sealHandle };
 
 /** @internal A value whose defining data is the sealed value itself. */
 type Sealed<T> = T & Defining<Sealed<T>>;
 
 /** @internal */
 function seal<T extends object>(value: T): Sealed<T> {
+	carryContextRuntime(value, contextRuntime);
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `sealHandle(value, value)` stores the original object under the brand, then freezes that same object; its inferred brand points to `T`, not recursively to the branded `T`.
 	return sealHandle(value, value) as Sealed<T>;
 }
-
-/** @internal Freeze a public handle whose defining data is a separate record. */
-export function sealHandle<T extends object, D>(handle: T, data: D): T & Defining<D> {
-	return Object.freeze(Object.assign(handle, { [defining]: data }));
-}
-
-/**
- * Adapter hook: the Context sources a bag was built from, exposed as a
- * non-enumerable symbol property. Reading it never starts construction.
- */
-export const contextSources: unique symbol = Symbol.for("crust.contextSources");
 
 /** Lazy, invocation-scoped Context values. Reading a property starts construction. */
 export type ContextBag<Deps extends ContextMap = NoKeys> = {
@@ -248,43 +235,6 @@ export type ContextsOwnedFlags<Cs extends ReadonlyArray<AnyContextInstance>> =
 		: keyof UnionToIntersection<ContextOwnedFlags<Cs[number]>> extends never
 			? NoKeys
 			: FlagsDef;
-
-/** @internal The Context name a factory or instance provides. */
-export function contextNameOf(source: AnyContextInstance | AnyContextFactory): string {
-	return "contextName" in source ? source.contextName : source.name;
-}
-
-/** Check only declared availability; setup, callback values, and cycles belong to invocation. */
-export function validateContextAvailability(
-	contexts: ReadonlyArray<AnyContextInstance>,
-	sources: ReadonlyArray<AnyContextInstance | AnyContextFactory>,
-): void {
-	// Last wins, as in the resolver.
-	const providers = new Map(contexts.map((instance) => [instance.name, instance]));
-	const visited = new Set<AnyContextInstance | AnyContextFactory>();
-	const visit = (source: AnyContextInstance | AnyContextFactory): void => {
-		if (visited.has(source)) {
-			return;
-		}
-		visited.add(source);
-		const name = contextNameOf(source);
-		const provider = providers.get(name);
-		if (!provider) {
-			throw new CrustError("DEFINITION", `No provider for Context "${name}"`, {
-				subject: "context",
-				name,
-				reason: "missing-context",
-			});
-		}
-		// A demanded factory needs what its provider's setup uses: nothing for an `.of()` value.
-		for (const dependency of ("contextName" in source ? provider : source).use) {
-			visit(dependency);
-		}
-	};
-	for (const source of sources) {
-		visit(source);
-	}
-}
 
 // The value is read from the instances' setup, not from `.of()`'s parameter: an erased factory's
 // takes `never`, and its value is unknown.

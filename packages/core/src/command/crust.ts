@@ -1,6 +1,7 @@
 import type { InferInput, InferOutput, StandardSchema } from "@crustjs/utils/schema";
 
-import { validateContextAvailability, definingOf } from "../api/context.ts";
+import { contextRuntimeIn, definingOf } from "../api/context-keys.ts";
+import type { DefiningOf } from "../api/context-keys.ts";
 import type {
 	AnyContextFactory,
 	ContextBag,
@@ -10,7 +11,6 @@ import type {
 	ContextsOutput,
 	ContextsOwnedFlags,
 	ContextUseFlags,
-	DefiningOf,
 } from "../api/context.ts";
 import type {
 	AnyExtension,
@@ -89,9 +89,6 @@ import {
 	commandDefinitionInternal,
 	createCommandNode,
 	childEntriesOf,
-	declaredContextNames,
-	demandedFactories,
-	installContextFlags,
 	registerFlag,
 } from "./node.ts";
 import type { AddedChild, CommandAction, CommandNode, ExtensionRegistration } from "./node.ts";
@@ -1901,7 +1898,7 @@ export class Crust<
 			demands: [...this.node.demands, ...demands],
 			usedExtensions: [...this.node.usedExtensions, ...extensions],
 		});
-		installContextFlags(cloned.node, demandedFactories(demands));
+		contextRuntimeIn(demands)?.installFlags(cloned.node, demands);
 		return cloned;
 	}
 
@@ -1934,16 +1931,6 @@ export class Crust<
 
 	provide(...inputs: ReadonlyArray<AnyContextInstance>): AnyBuilder {
 		const instances = inputs.map(definingOf);
-		validateContextAvailability(
-			[
-				// Applied only at preparation, but already available to this node.
-				...this.node.extensions.flatMap(({ extension }) => extension.provide),
-				...this.node.contexts.map(({ instance }) => instance),
-				...instances,
-			],
-			instances,
-		);
-
 		// Positional by design: providers reach only this node and children added
 		// afterwards (flag scoping; see definition.test.ts). Extension `.provide()`
 		// differ deliberately: they are application-wide, applied to every command at preparation.
@@ -1952,32 +1939,7 @@ export class Crust<
 			contexts: [...this.node.contexts, ...instances.map((instance) => ({ instance }))],
 			providedContexts: [...this.node.providedContexts, ...instances],
 		});
-		const declared = declaredContextNames([
-			...this.node.inheritedDemands,
-			...demandedFactories(this.node.demands),
-		]);
-		// Shared with this builder: copied once, on the first change.
-		let flagContexts: Map<string, ReadonlyArray<string>> | undefined;
-		for (const instance of instances) {
-			const flags = Object.entries(instance.ownedFlags);
-			// Fulfilling a `.use()` demand of this command or an inline ancestor shares the flags it
-			// installed; preparation checks that the provider owns exactly those.
-			if (flags.length === 0 || declared.has(instance.name)) {
-				continue;
-			}
-			for (const [name, def] of flags) {
-				registerFlag(cloned.node, name, def, "owned", `Context "${instance.name}"`);
-			}
-			flagContexts ??= new Map(this.node.flagContexts);
-			flagContexts.set(instance.name, [
-				...(flagContexts.get(instance.name) ?? []),
-				...flags.map(([name]) => name),
-			]);
-		}
-		if (flagContexts) {
-			cloned.node.flagContexts = flagContexts;
-		}
-
+		contextRuntimeIn(instances)?.provide(this.node, cloned.node, instances);
 		return cloned;
 	}
 
@@ -2451,7 +2413,7 @@ export class Crust<
 			child.node.flagContexts = parent.flagContexts;
 			child.node.inheritedDemands = [
 				...parent.inheritedDemands,
-				...demandedFactories(parent.demands),
+				...(contextRuntimeIn(parent.demands)?.demandedFactories(parent.demands) ?? []),
 			];
 		}
 		child.node.contexts = parent.contexts.map((context) => ({ ...context }));
@@ -2474,7 +2436,7 @@ export class Crust<
 
 		const childNode = cloneCommandNode(configured.node);
 
-		validateContextAvailability(
+		contextRuntimeIn(childNode.demands)?.validateAvailability(
 			childNode.contexts.map(({ instance }) => instance),
 			childNode.demands,
 		);
