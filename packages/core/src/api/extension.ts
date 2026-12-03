@@ -27,7 +27,8 @@ import type {
 import type { DeclaredDepsOf, KnownContextInstances } from "../validation/contexts.brands.ts";
 import type { FlagRecordErrors, FlagsInput, DefinedFlags } from "../validation/flags.brands.ts";
 import type { IsClosedName, IsStaticTuple, IsUnion, Writable } from "../validation/shared.ts";
-import { definingOf, sealHandle } from "./context.ts";
+import { definingOf, sealHandle } from "./context-keys.ts";
+import type { Defining, DefiningOf } from "./context-keys.ts";
 import type {
 	AnyContextFactory,
 	AnyContextInstance,
@@ -38,8 +39,6 @@ import type {
 	ContextValue,
 	ContextsDependencies,
 	ContextsOutput,
-	Defining,
-	DefiningOf,
 } from "./context.ts";
 
 // ────────────────────────────────────────────────────────────────────────────

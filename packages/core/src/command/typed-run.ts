@@ -135,6 +135,24 @@ type CommandPathContinuations<
 		: CommandPath<Tree>
 	: CommandPath<Tree>;
 
+// Whether `Path` is one of `CommandPath<Tree>`, answered by stepping through the tree: building
+// that union to relate one path against it costs every path of the application on each call.
+type PathInTree<
+	Path extends ReadonlyArray<string>,
+	Tree extends object,
+	Depth extends ReadonlyArray<unknown> = readonly [],
+> = Depth["length"] extends 15
+	? true
+	: string extends keyof Tree
+		? true
+		: Path extends readonly [infer Head extends string, ...infer Tail extends ReadonlyArray<string>]
+			? Head extends keyof Tree
+				? Tree[Head] extends CommandShape
+					? PathInTree<Tail, Tree[Head]["children"], readonly [...Depth, unknown]>
+					: false
+				: false
+			: true;
+
 export type KnownCommandPath<
 	Path extends ReadonlyArray<string>,
 	Tree extends object,
@@ -143,7 +161,7 @@ export type KnownCommandPath<
 	: IsStaticTuple<Path> extends true
 		? string extends Path[number]
 			? never
-			: [Path] extends [CommandPath<Tree>]
+			: PathInTree<Path, Tree> extends true
 				? Path
 				: CommandPathContinuations<Path, Tree>
 		: // An uninferred path (`at(|)`) shows every command; union paths stay rejected.

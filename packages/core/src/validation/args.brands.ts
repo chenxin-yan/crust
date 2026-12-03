@@ -150,16 +150,21 @@ export type AppendArgsErrors<A extends ArgsDef, NewA extends ArgsDef> = [
 		: never;
 
 // One argument appended to none, with only known fields and none of those that have a check of
-// their own, has no name to collide with and no position to break, so `ValidateArgs` would find
-// nothing. The checked fields are tested against the definition's own keys, not removed from the
-// known ones: an augmented `ArgExtras` index signature would put them back.
+// their own, has no name to collide with and no position to break, whatever its `variadic`, so
+// `ValidateArgs` would find nothing. The checked fields are tested against the definition's own
+// keys, not removed from the known ones: an augmented `ArgExtras` index signature would put them
+// back. `choices` has one check, against `default`.
 type PlainFirstArg<A extends ArgsDef, NewA extends ArgsDef> = A extends readonly []
 	? NewA extends readonly [infer D]
-		? [KeysOfAnyBranch<D>] extends [KeysOfAnyBranch<ArgDef>]
-			? [KeysOfAnyBranch<D> & ("variadic" | "schema" | "parse" | "choices")] extends [never]
-				? true
+		? KeysOfAnyBranch<D> extends infer K
+			? [K] extends [KeysOfAnyBranch<ArgDef>]
+				? [K & ("schema" | "parse")] extends [never]
+					? ["choices" | "default"] extends [K]
+						? false
+						: true
+					: false
 				: false
-			: false
+			: never
 		: false
 	: false;
 
