@@ -1,3 +1,4 @@
+import { installContextResolver } from "../command/context-resolver.ts";
 import { CrustError } from "../errors.ts";
 import { flagRecordEntries, toFlagsRecord } from "../parsing/spellings.ts";
 import { validateCommandSections } from "../sections.ts";
@@ -25,6 +26,7 @@ import type {
 	IsClosedName,
 	UnionToIntersection,
 } from "../validation/shared.ts";
+import { contextNameOf, contextSources } from "./context-keys.ts";
 
 /** Upper bound for phantom name-to-value context maps. */
 export type ContextMap = object;
@@ -54,16 +56,12 @@ function seal<T extends object>(value: T): Sealed<T> {
 	return sealHandle(value, value) as Sealed<T>;
 }
 
+export { contextNameOf, contextSources };
+
 /** @internal Freeze a public handle whose defining data is a separate record. */
 export function sealHandle<T extends object, D>(handle: T, data: D): T & Defining<D> {
 	return Object.freeze(Object.assign(handle, { [defining]: data }));
 }
-
-/**
- * Adapter hook: the Context sources a bag was built from, exposed as a
- * non-enumerable symbol property. Reading it never starts construction.
- */
-export const contextSources: unique symbol = Symbol.for("crust.contextSources");
 
 /** Lazy, invocation-scoped Context values. Reading a property starts construction. */
 export type ContextBag<Deps extends ContextMap = NoKeys> = {
@@ -248,11 +246,6 @@ export type ContextsOwnedFlags<Cs extends ReadonlyArray<AnyContextInstance>> =
 		: keyof UnionToIntersection<ContextOwnedFlags<Cs[number]>> extends never
 			? NoKeys
 			: FlagsDef;
-
-/** @internal The Context name a factory or instance provides. */
-export function contextNameOf(source: AnyContextInstance | AnyContextFactory): string {
-	return "contextName" in source ? source.contextName : source.name;
-}
 
 /** Check only declared availability; setup, callback values, and cycles belong to invocation. */
 export function validateContextAvailability(
@@ -503,6 +496,7 @@ function createContextFactory(
  * dependency. Chain `.use()`, `.flags()`, and `.sections()`, then `.setup()` for the factory.
  */
 export function defineContext<Name extends string>(name: Name): ContextBuilder<Name> {
+	installContextResolver();
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the typed builder's name, flags and dependencies are type-only state over a run-time builder that is the same for every such state, so the erased builder is the typed one.
 	return createContextBuilder(
 		name,

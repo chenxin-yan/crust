@@ -1,4 +1,4 @@
-import { contextNameOf, contextSources } from "../api/context.ts";
+import { contextNameOf, contextSources } from "../api/context-keys.ts";
 import type {
 	AnyContextFactory,
 	AnyContextInstance,
@@ -84,8 +84,45 @@ function handledRejection(reason: CrustError): Promise<never> {
 	return rejection;
 }
 
-/** Internal lazy invocation container. Public consumers receive scoped Context bags. */
+let fullResolver: typeof createFullContextResolver | undefined;
+
+/**
+ * Makes the resolver available to invocations. Only `defineContext()` calls this and nothing
+ * else refers to the resolver, so a bundler leaves it out of a program that defines no Context.
+ * No such program can need it: a Context reaches an invocation only through `defineContext()`.
+ */
+export function installContextResolver(): void {
+	fullResolver = createFullContextResolver;
+}
+
+/** The invocation's Context resolver: the full one once any Context has been defined. */
 export function createContextResolver(
+	...args: Parameters<typeof createFullContextResolver>
+): ContextResolver {
+	if (fullResolver) {
+		return fullResolver(...args);
+	}
+	// The bag of no Contexts, as the full resolver makes it: one for the invocation.
+	const emptyBag: ErasedContextBag = {};
+	Object.defineProperty(emptyBag, contextSources, { value: Object.freeze([]) });
+	Object.freeze(emptyBag);
+	return {
+		bag(sources) {
+			const [foreign] = sources;
+			if (foreign) {
+				throw new Error(
+					`Context "${contextNameOf(foreign)}" was defined by another copy of @crustjs/core; this copy defined none. Install a single version.`,
+				);
+			}
+			return emptyBag;
+		},
+		setValidatedFlags() {},
+		settle: async () => {},
+	};
+}
+
+/** Internal lazy invocation container. Public consumers receive scoped Context bags. */
+function createFullContextResolver(
 	contexts: ReadonlyArray<AnyContextInstance>,
 	// Names of the Contexts whose owned flags the invoked command parses.
 	flagContexts: ReadonlyMap<string, ReadonlyArray<string>>,
