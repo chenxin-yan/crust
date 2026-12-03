@@ -380,4 +380,62 @@ process.exitCode = 0;
 			},
 		);
 	}
+
+	// `node:tty` loads `node:net`; a pipe is no terminal, which one fstat shows. `/dev/null` is a
+	// character device, told apart by its device number on Linux only.
+	it.runIf(fdWriter && runtimes.includes("node"))(
+		"answers isTTY and columns for a pipe, and on Linux /dev/null, without loading node:tty (node)",
+		() => {
+			const source = `${importCore("dist/index.js")}await new Crust("probe")
+	.action(({ stdout }) => {
+		const answer = \`\${stdout.isTTY} \${stdout.columns}\`;
+		const tty = process.moduleLoadList.includes("NativeModule tty");
+		process.getBuiltinModule("node:fs").writeSync(2, \`\${answer} \${tty}\`);
+	})
+	.execute({ argv: [] });
+`;
+			const devNull = openSync("/dev/null", "w");
+			try {
+				for (const stdout of process.platform === "linux"
+					? (["pipe", devNull] as const)
+					: (["pipe"] as const)) {
+					const { stderr, status } = spawnSync("node", ["--input-type=module", "--eval", source], {
+						stdio: ["ignore", stdout, "pipe"],
+						encoding: "utf8",
+						timeout: 5000,
+					});
+					expect({ stderr, status }, String(stdout)).toEqual({
+						stderr: "false undefined false",
+						status: 0,
+					});
+				}
+			} finally {
+				closeSync(devNull);
+			}
+		},
+	);
+
+	// A sandbox can refuse fstat on an inherited descriptor: the check must not then answer for isatty.
+	it.runIf(fdWriter && runtimes.includes("node"))(
+		"leaves isTTY to isatty when fstat fails (node)",
+		() => {
+			const source = `${importCore("dist/index.js")}const fs = process.getBuiltinModule("node:fs");
+fs.fstatSync = () => {
+	throw new Error("EPERM");
+};
+process.getBuiltinModule("node:tty").isatty = () => true;
+await new Crust("probe")
+	.action(({ stdout }) => {
+		fs.writeSync(2, String(stdout.isTTY));
+	})
+	.execute({ argv: [] });
+`;
+			const { stderr, status } = spawnSync("node", ["--input-type=module", "--eval", source], {
+				stdio: ["ignore", "pipe", "pipe"],
+				encoding: "utf8",
+				timeout: 5000,
+			});
+			expect({ stderr, status }).toEqual({ stderr: "true", status: 0 });
+		},
+	);
 });

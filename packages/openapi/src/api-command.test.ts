@@ -826,6 +826,10 @@ describe("api <path>", () => {
 	])("fails instead of writing a binary body to a terminal on %s", (_runtime, command, options) => {
 		const script = `
 			process.getBuiltinModule("node:tty").isatty = (fd) => fd === 1;
+			// Core asks fstat first, and this child's stdout is a pipe.
+			const fs = process.getBuiltinModule("node:fs");
+			const { fstatSync } = fs;
+			fs.fstatSync = (fd, ...rest) => (fd === 1 ? { isCharacterDevice: () => true, rdev: 0 } : fstatSync(fd, ...rest));
 			const { Crust } = await import("@crustjs/core");
 			const { defineApi } = await import(${JSON.stringify(pathToFileURL(join(import.meta.dirname, "define-api.ts")).href)});
 			globalThis.fetch = async () => new Response(new Uint8Array([0x50, 0x4b, 0xff]), { headers: { "content-type": "application/zip" } });

@@ -1,8 +1,6 @@
 import type { CommandSnapshot, CrustError, ExtensionContext, FlagSnapshot } from "@crustjs/core";
 import { isListed } from "@crustjs/core/tooling";
 
-import type { RenderHelpOptions } from "./help.ts";
-
 function levenshtein(a: string, b: string): number {
 	const aLen = a.length;
 	const bLen = b.length;
@@ -128,11 +126,7 @@ export async function reportUnknownCommand(
 	error: CrustError<"COMMAND_NOT_FOUND">,
 	context: ExtensionContext,
 	mode: "error" | "help",
-	renderHelp: (
-		command: CommandSnapshot,
-		path: ReadonlyArray<string>,
-		options: RenderHelpOptions,
-	) => Promise<string>,
+	renderHelp: (command: CommandSnapshot, path: ReadonlyArray<string>) => Promise<string>,
 ): Promise<void> {
 	const details = error.details;
 	const suggestion = findSuggestion(
@@ -148,11 +142,7 @@ export async function reportUnknownCommand(
 	if (mode === "help") {
 		context.stdout(message);
 		context.stdout("");
-		context.stdout(
-			await renderHelp(details.parentCommand, details.commandPath, {
-				columns: context.stdout.columns,
-			}),
-		);
+		context.stdout(await renderHelp(details.parentCommand, details.commandPath));
 		return;
 	}
 

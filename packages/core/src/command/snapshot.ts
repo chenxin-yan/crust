@@ -599,7 +599,7 @@ export function createSnapshotProjector(
 		};
 		const snapshot: CommandSnapshot = Object.freeze({
 			meta: Object.freeze(
-				Object.defineProperty({ ...projectMeta(meta, undefined) }, "sections", {
+				Object.defineProperty(metaFields(meta, undefined), "sections", {
 					enumerable: true,
 					get: () => body().meta.sections,
 				}),
@@ -656,20 +656,58 @@ function projectMeta(
 	meta: CommandMeta,
 	sections: ReadonlyArray<CommandSection> | undefined,
 ): Readonly<CommandMeta> {
-	return freezeCompact({
-		...Object.fromEntries(extraEntries(meta, CORE_COMMAND_KEYS)),
-		name: meta.name,
-		description: meta.description,
-		version: meta.version,
-		usage: meta.usage,
-		examples: meta.examples ? Object.freeze([...meta.examples]) : undefined,
-		sections: sections
-			? Object.freeze(sections.map((section) => Object.freeze({ ...section })))
-			: undefined,
-		aliases: meta.aliases ? Object.freeze([...meta.aliases]) : undefined,
-		hidden: meta.hidden,
-		deprecated: meta.deprecated,
-	});
+	return Object.freeze(metaFields(meta, sections));
+}
+
+/**
+ * {@link projectMeta}'s fields, unfrozen: what `freezeCompact` would keep, in one pass. Each
+ * listed child projects its meta, so `--help` at 200 commands spends about 6% here on Bun.
+ */
+function metaFields(
+	meta: CommandMeta,
+	sections: ReadonlyArray<CommandSection> | undefined,
+): CommandMeta {
+	const fields: Partial<CommandMeta> = {};
+	// Extras first, so a same-named extra never overrides a core field; defined, so a key named `__proto__` stays a key.
+	for (const [key, value] of extraEntries(meta, CORE_COMMAND_KEYS)) {
+		if (value !== undefined) {
+			Object.defineProperty(fields, key, {
+				value,
+				enumerable: true,
+				writable: true,
+				configurable: true,
+			});
+		}
+	}
+	if (meta.name !== undefined) {
+		fields.name = meta.name;
+	}
+	if (meta.description !== undefined) {
+		fields.description = meta.description;
+	}
+	if (meta.version !== undefined) {
+		fields.version = meta.version;
+	}
+	if (meta.usage !== undefined) {
+		fields.usage = meta.usage;
+	}
+	if (meta.examples) {
+		fields.examples = Object.freeze([...meta.examples]);
+	}
+	if (sections) {
+		fields.sections = Object.freeze(sections.map((section) => Object.freeze({ ...section })));
+	}
+	if (meta.aliases) {
+		fields.aliases = Object.freeze([...meta.aliases]);
+	}
+	if (meta.hidden !== undefined) {
+		fields.hidden = meta.hidden;
+	}
+	if (meta.deprecated !== undefined) {
+		fields.deprecated = meta.deprecated;
+	}
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `fields` holds `meta`'s extras and its core fields with a defined value, `name` among them, as `CommandMeta` requires.
+	return fields as CommandMeta;
 }
 
 function projectNode(

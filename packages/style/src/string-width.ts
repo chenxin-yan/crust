@@ -1,10 +1,12 @@
 let segmenter: Intl.Segmenter | undefined;
 const nonPrintableAscii = /[^\u0020-\u007e]/;
-const zeroWidth = /[\p{Cc}\p{Cf}\p{Mn}\p{Me}]/u;
+// The `\p{…}` patterns are built on first use, which printable ASCII never reaches: V8 checks a
+// regex literal's property escapes when it parses the script, about 4 M instructions on every Node start.
+let zeroWidth: RegExp | undefined;
 // Wide iff rendered with emoji presentation: default-emoji code points, or
 // any Emoji code point forced emoji by VS16 (covers keycaps like "1\uFE0F\u20E3").
 // Text-presentation pictographs (©, ☺) stay narrow.
-const emoji = /\p{Emoji_Presentation}|\p{Emoji}\uFE0F/u;
+let emoji: RegExp | undefined;
 // Escape sequences measure zero columns the way Bun's recognizer treats them,
 // which node:util.stripVTControlCharacters does not: CSI runs through its final
 // byte (colon SGR parameters included) or to the end of the string; OSC runs to
@@ -46,7 +48,9 @@ function isFullWidth(code: number): boolean {
 
 function isZeroWidth(code: number): boolean {
 	return (
-		zeroWidth.test(String.fromCodePoint(code)) ||
+		(zeroWidth ??= new RegExp(String.raw`[\p{Cc}\p{Cf}\p{Mn}\p{Me}]`, "u")).test(
+			String.fromCodePoint(code),
+		) ||
 		// Conjoining jamo medials/finals (and fillers) merge into the syllable before them.
 		(code >= 0x11_60 && code <= 0x11_ff) ||
 		(code >= 0xd7_b0 && code <= 0xd7_ff)
@@ -69,6 +73,7 @@ export function stringWidthJs(input: string): number {
 		return plain.length;
 	}
 	segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+	emoji ??= new RegExp(String.raw`\p{Emoji_Presentation}|\p{Emoji}\uFE0F`, "u");
 	let width = 0;
 	for (const { segment } of segmenter.segment(plain)) {
 		if (emoji.test(segment)) {

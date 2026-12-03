@@ -32,17 +32,29 @@ export async function renderHelp(
 	options?: RenderHelpOptions,
 ): Promise<string> {
 	const { renderHelpText } = await import("./help-render.ts");
-	return renderHelpText(command, path, HELP, options?.columns);
+	return renderHelpText(command, path, HELP, options?.columns, undefined);
 }
 
 const helpFlags = {
 	help: { type: "boolean", short: "h", description: "Show help" },
 } as const;
 
+/**
+ * Help styled and wrapped for `stdout`, the stream it is about to be written to. `--help`, the
+ * `help` command and `didYouMean()` all print through this, so they agree; {@link renderHelp} has
+ * no stream and follows `process.stdout`.
+ */
+export async function renderHelpFor(
+	stdout: ExtensionContext["stdout"],
+	command: CommandSnapshot,
+	path: ReadonlyArray<string>,
+): Promise<string> {
+	const { renderHelpText } = await import("./help-render.ts");
+	return renderHelpText(command, path, HELP, stdout.columns, stdout.isTTY);
+}
+
 async function showHelp(context: ExtensionContext): Promise<void> {
-	context.stdout(
-		await renderHelp(context.command, context.commandPath, { columns: context.stdout.columns }),
-	);
+	context.stdout(await renderHelpFor(context.stdout, context.command, context.commandPath));
 }
 
 const COMMAND_ARG_DESCRIPTION = "Command path, e.g. `remote add`; omit for the root command";
@@ -130,9 +142,7 @@ const helpFactory: ExtensionFactory<
 				.action(async ({ args, rootCommand, stdout }) => {
 					const { resolveCommand } = await import("./resolve-command.ts");
 					const { command, path } = resolveCommand(rootCommand, args.command);
-					const text = await renderHelp(command, [rootCommand.meta.name, ...path], {
-						columns: stdout.columns,
-					});
+					const text = await renderHelpFor(stdout, command, [rootCommand.meta.name, ...path]);
 					stdout(text);
 					return text;
 				}),

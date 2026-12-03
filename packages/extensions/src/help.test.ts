@@ -542,6 +542,69 @@ describe("help", () => {
 		expect(await renderHelp(snapshot)).toContain("Templates:\n  vue-ts");
 	});
 
+	it("moves descriptions below their labels when fewer than 16 columns are left for them", async () => {
+		const app = new Crust("app")
+			.extend(help())
+			.flags({
+				name: { type: "string", short: "n", description: "one two three four five six seven" },
+			})
+			.action(() => {});
+		const { stdout } = await captureExecute(app, ["--help"], { isTTY: true, columns: 40 });
+		expect(stdout).toContain(
+			"Options:\n  -n, --name <string>\n      one two three four five six seven\n",
+		);
+		expect(Math.max(...stdout.split("\n").map((line) => line.length))).toBeLessThanOrEqual(40);
+	});
+
+	it("styles help for the terminal it writes to", async () => {
+		// A description that carries its own styling, as one built with `@crustjs/style` at load does.
+		const app = new Crust("app", { description: "Test \u001b[31mapp\u001b[39m" })
+			.extend(help({ command: true }))
+			.flags({ name: { type: "string", description: "Name" } })
+			.action(() => {});
+
+		const styled = await captureExecute(app, ["--help"], { isTTY: true, env: {}, raw: true });
+		expect(styled.stdout).toContain("\u001b[1m");
+		expect(styled.stdout).toContain("\u001b[31mapp");
+		// The `help` command prints for the same stream as the flag.
+		const command = await captureExecute(app, ["help"], { isTTY: true, env: {}, raw: true });
+		expect(command.stdout).toBe(styled.stdout);
+		const piped = await captureExecute(app, ["--help"], { env: {}, raw: true });
+		expect(piped.stdout).toBe(stripAnsi(styled.stdout));
+		// A terminal that takes no ANSI gets none.
+		const dumb = await captureExecute(app, ["--help"], {
+			isTTY: true,
+			env: { TERM: "dumb" },
+			raw: true,
+		});
+		expect(dumb.stdout).toBe(stripAnsi(styled.stdout));
+	});
+
+	it("drops only colors under NO_COLOR on a terminal", async () => {
+		const app = new Crust("app", {
+			description: "\u001B[1;31mbold red\u001B[0m, \u001B[38;5;196;4m256\u001B[39;24m",
+			examples: ["\u001B[38;2;1;2;3mtruecolor\u001B[39m \u001B[38:5:9mcolon\u001B[m"],
+			sections: [{ title: "Notes", body: "\u001B[4;34mlinked\u001B[24;39m" }],
+		})
+			.extend(help())
+			.flags({ name: { type: "string", default: "x", description: "\u001B[92mName\u001B[39m" } })
+			.action(() => {});
+
+		const { stdout } = await captureExecute(app, ["--help"], {
+			isTTY: true,
+			env: { NO_COLOR: "1" },
+			raw: true,
+		});
+
+		// Help's own bold and dim stay, as `@crustjs/style` keeps them, and so do an author's.
+		expect(stdout).toContain(
+			"\u001B[1mapp\u001B[22m - \u001B[2m\u001B[1mbold red\u001B[0m, \u001B[4m256\u001B[24m\u001B[22m\n",
+		);
+		expect(stdout).toContain("\u001B[1mExamples:\u001B[22m\n  truecolor colon\u001B[m\n");
+		expect(stdout).toContain('Name \u001B[2m[default: "x"]\u001B[22m\n');
+		expect(stdout).toContain("\u001B[1mNotes:\u001B[22m\n  \u001B[4mlinked\u001B[24m");
+	});
+
 	it("help wins over a mistyped flag when -h or --help is its own word before --", async () => {
 		const app = new Crust("app")
 			.extend(help())
