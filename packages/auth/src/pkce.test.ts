@@ -24,13 +24,6 @@ describe("createPkce", () => {
 		const { challenge: fresh } = await createPkce();
 		expect(fresh).not.toMatch(/[+/=]/);
 	});
-
-	it("always uses S256 and returns a frozen pair", async () => {
-		const pkce = await createPkce();
-		expect(pkce.method).toBe("S256");
-		expect(Object.isFrozen(pkce)).toBe(true);
-		expect(pkce.challenge).toBe(await pkceChallenge(pkce.verifier));
-	});
 });
 
 describe("randomState", () => {

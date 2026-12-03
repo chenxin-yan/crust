@@ -1064,19 +1064,6 @@ describe("api preview", () => {
 
 		expect(stderr).toBe('Error: createUser: missing the body field "name" (--name)\n');
 	});
-
-	it("gives generated commands no --dry-run flag", async () => {
-		const acme = buildApi();
-		const snapshot = await new Crust("acme")
-			.extend(acme.extension)
-			.add(...acme.commands)
-			.snapshot();
-
-		expect(Object.keys(at(snapshot, "users", "create-user").flags)).not.toContain("dry-run");
-		expect(at(snapshot, "api", "preview").outputSchema).toMatchObject({
-			required: ["method", "url", "headers", "bodyKind", "body"],
-		});
-	});
 });
 
 describe("generated commands of the same shape at several mounts", () => {

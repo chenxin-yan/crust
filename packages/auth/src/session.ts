@@ -24,7 +24,7 @@ import type {
 } from "./types.ts";
 
 /** Browser callback wait. */
-export const DEFAULT_WAIT_MS = 300_000;
+const DEFAULT_WAIT_MS = 300_000;
 
 /** Session values kept off the frozen public object: the verifier is a secret. */
 export interface SessionInternals {

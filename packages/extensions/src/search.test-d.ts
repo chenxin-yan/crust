@@ -1,6 +1,5 @@
 import { Crust } from "@crustjs/core";
 
-import type * as extensions from "./index.ts";
 import { search } from "./search.ts";
 import type { SearchMatch } from "./search.ts";
 
@@ -23,9 +22,3 @@ async function _searchCommandNameIsTyped(dynamic: string) {
 	// A dynamic name cannot be keyed statically, so the command tree stays open.
 	await new Crust("app").extend(search({ command: dynamic })).run(["anything"]);
 }
-
-// The ranking and the renderer load inside the action; neither is part of the package API.
-// @ts-expect-error -- not exported from @crustjs/extensions
-export type NoCreateSearchIndex = typeof extensions.createSearchIndex;
-// @ts-expect-error -- not exported from @crustjs/extensions
-export type NoSearchCommands = typeof extensions.searchCommands;

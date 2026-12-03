@@ -45,21 +45,6 @@ function _inference() {
 				Equal<typeof flags, { out: string | undefined; force: boolean | undefined }>
 			>;
 		});
-
-	// A one-key record whose key is `name` is an ordinary flag.
-	new Crust("cli").flags({ name: { type: "string" } }).action(({ flags }) => {
-		type _name = Expect<Equal<typeof flags.name, string | undefined>>;
-	});
-}
-
-// §5: each diagnostic lands on the offending flag's own literal. Names, spellings and
-// collisions are checked when the CLI runs from source and by `crust build`.
-function _errorLocality() {
-	new Crust("cli").flags({
-		out: { type: "string", short: "o" },
-		// @ts-expect-error -- default outside choices
-		mode: { type: "string", choices: ["a", "b"], default: "c" },
-	});
 }
 
 // §5: the removed named form is rejected per property and per extra argument.

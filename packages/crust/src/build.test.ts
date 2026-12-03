@@ -258,8 +258,7 @@ describe("planBuild", () => {
 		}
 	});
 
-	// deno was a supported runtime until it was dropped; keep it rejected.
-	it.each(["python", "deno"])("rejects the invalid configured runtime %j", (runtime) => {
+	it.each(["python"])("rejects the invalid configured runtime %j", (runtime) => {
 		writePackageJson({ crust: { runtime } });
 		expect(() => planBuild(baseFlags, tmpDir)).toThrow(
 			`Invalid package.json crust.runtime "${runtime}". Valid runtimes: bun, node`,

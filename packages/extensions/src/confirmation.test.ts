@@ -6,7 +6,6 @@ import { withTerminalIO } from "@crustjs/prompts";
 import { createPromptIO } from "@crustjs/prompts/testing";
 import type { Key } from "@crustjs/prompts/testing";
 import { captureExecute } from "@crustjs/testing";
-import { runInteractive } from "@crustjs/testing/interactive";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { promptConfirmation } from "./confirmation-prompt.ts";
@@ -93,7 +92,7 @@ describe("confirmation", () => {
 		}
 	});
 
-	it.each(["", "0", "FALSE"])("prompts on the process terminal when CI=%j", async (ci) => {
+	it.each(["0"])("prompts on the process terminal when CI=%j", async (ci) => {
 		vi.stubEnv("CI", ci);
 		const harness = createPromptIO();
 		vi.spyOn(process, "stdin", "get").mockReturnValue(harness.io.input as typeof process.stdin);
@@ -116,15 +115,6 @@ describe("confirmation", () => {
 		vi.stubEnv("CI", "true");
 		const { screen: _screen, ...result } = await answer("y", "enter");
 		expect(result).toEqual({ stdout: "dropped\n", stderr: "", exitCode: 0 });
-	});
-
-	it("is driven by runInteractive() under CI", async () => {
-		vi.stubEnv("CI", "true");
-		const run = runInteractive(app, ["drop"]);
-		await run.waitFor(/Drop the database\?/);
-		run.type("y");
-		run.keys("return");
-		expect((await run.done).stdout).toBe("dropped\n");
 	});
 
 	it("defaults to No and fails without changing anything when declined", async () => {

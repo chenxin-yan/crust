@@ -412,42 +412,10 @@ describe("invocation cancellation signal", () => {
 		expect(getTerminalSignal()).toBeUndefined();
 	});
 
-	it("a second SIGINT removes Core's listener and leaves termination to any remaining listener", async () => {
-		vi.useFakeTimers({ toFake: ["performance"] });
-		onTestFinished(() => void vi.useRealTimers());
-		// Guard listener: without it Core would re-raise SIGINT into the test runner.
-		const guard = () => {};
-		process.on("SIGINT", guard);
-		const before = process.listenerCount("SIGINT");
-		const { ready, action } = awaitingSignal();
-		const released = Promise.withResolvers<void>();
-		const app = new Crust("cli").action(async (ctx) => {
-			try {
-				await action(ctx);
-			} finally {
-				await released.promise;
-			}
-		});
-		const exitCode = app.execute({ argv: [], io: quiet });
-		try {
-			await ready;
-			const core = process.listeners("SIGINT").at(-1)!;
-			core("SIGINT");
-			expect(process.listenerCount("SIGINT")).toBe(before + 1);
-			vi.advanceTimersByTime(51);
-			core("SIGINT");
-			expect(process.listenerCount("SIGINT")).toBe(before);
-			expect(process.listeners("SIGINT")).toContain(guard);
-			released.resolve();
-			expect(await exitCode).toBe(130);
-		} finally {
-			process.removeListener("SIGINT", guard);
-		}
-	});
-
 	it("treats a SIGINT within 50 ms of the first as the same Ctrl-C relayed by a parent", async () => {
 		vi.useFakeTimers({ toFake: ["performance"] });
 		onTestFinished(() => void vi.useRealTimers());
+		// Guard listener: without it Core would re-raise SIGINT into the test runner.
 		const guard = () => {};
 		process.on("SIGINT", guard);
 		onTestFinished(() => void process.removeListener("SIGINT", guard));
@@ -469,9 +437,11 @@ describe("invocation cancellation signal", () => {
 		vi.advanceTimersByTime(1);
 		core("SIGINT");
 		expect(process.listenerCount("SIGINT")).toBe(before + 1);
-		vi.advanceTimersByTime(200);
+		// 51 ms after the first: a second press removes Core's listener and leaves termination to the guard.
+		vi.advanceTimersByTime(50);
 		core("SIGINT");
 		expect(process.listenerCount("SIGINT")).toBe(before);
+		expect(process.listeners("SIGINT")).toContain(guard);
 		released.resolve();
 		expect(await exitCode).toBe(130);
 	});

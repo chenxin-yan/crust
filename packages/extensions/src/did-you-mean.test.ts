@@ -293,25 +293,27 @@ describe("didYouMean", () => {
 			expect(exitCode).toBe(2);
 		});
 
-		it("suggests once when an application throws the same error again", async () => {
-			const parent = await app().snapshot();
-			const error = unknownCommand(parent, "delpoy");
-			const rethrowing = new Crust("app").extend(didYouMean(), json()).action(() => {
-				throw error;
-			});
-
-			await captureExecute(rethrowing, ["--json"]);
-			const { stderr } = await captureExecute(rethrowing, ["--json"]);
-
-			expect(JSON.parse(stderr)).toMatchObject({
-				message: 'Unknown command "delpoy". Did you mean "deploy"?',
-			});
-		});
-
 		it("keeps the text report without --json", async () => {
 			const { stderr, stdout } = await captureExecute(app(), ["delpoy"]);
 
 			expect(`${stdout}${stderr}`).toContain('Unknown command "delpoy". Did you mean "deploy"?');
+		});
+	});
+
+	it("suggests once when an application throws the same error again", async () => {
+		const parent = await new Crust("app")
+			.add(defineCommand("deploy", (c) => c.action(() => {})))
+			.snapshot();
+		const error = unknownCommand(parent, "delpoy");
+		const rethrowing = new Crust("app").extend(didYouMean(), json()).action(() => {
+			throw error;
+		});
+
+		await captureExecute(rethrowing, ["--json"]);
+		const { stderr } = await captureExecute(rethrowing, ["--json"]);
+
+		expect(JSON.parse(stderr)).toMatchObject({
+			message: 'Unknown command "delpoy". Did you mean "deploy"?',
 		});
 	});
 

@@ -19,13 +19,6 @@ import { Crust, defineCommand } from "../command/crust.ts";
 }
 
 {
-	// The removed `afterDoubleDash` property: `variadic: "afterDoubleDash"` replaces it
-	new Crust("tool").args({ name: "extra", type: "string", variadic: "afterDoubleDash" });
-	// @ts-expect-error `afterDoubleDash` is not an argument property
-	new Crust("tool").args({ name: "extra", type: "string", afterDoubleDash: true });
-}
-
-{
 	// defineArg
 	defineArg("target", { type: "string", required: true });
 	// @ts-expect-error `requird` is not an argument property

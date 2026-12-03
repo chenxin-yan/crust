@@ -422,17 +422,6 @@ describe("the store file", () => {
 		expect(await readFile(filePath, "utf8")).toBe(text);
 	});
 
-	it("rejects a file over 16 MiB with PATH", async () => {
-		const filePath = join(tempDir, "config.json");
-		await writeFile(filePath, `${JSON.stringify({ blob: blobOf(MiB16 + 1) }, null, "\t")}\n`);
-
-		await expect(blobStore().read()).rejects.toMatchObject({
-			code: "PATH",
-			message: `Store file is larger than 16 MiB: ${filePath}`,
-			details: { path: filePath },
-		});
-	});
-
 	it("stops at the limit instead of reading a huge file", async () => {
 		// Sparse: 4 GiB on paper, nothing on disk. Reading it whole would fail, not answer PATH.
 		const filePath = join(tempDir, "config.json");
@@ -442,6 +431,7 @@ describe("the store file", () => {
 		await expect(blobStore().read()).rejects.toMatchObject({
 			code: "PATH",
 			message: `Store file is larger than 16 MiB: ${filePath}`,
+			details: { path: filePath },
 		});
 	});
 

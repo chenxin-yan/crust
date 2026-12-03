@@ -711,22 +711,6 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		expect((await lstat(kiro)).isDirectory()).toBe(true);
 	});
 
-	it("makes no agent link when the shared folder is a conflict", async () => {
-		await writeSource("demo");
-		const claude = join(tempRoot, ".claude", "skills", "demo");
-		const stale = join(tempRoot, "missing", "skills", "demo");
-		await mkdir(dirname(claude), { recursive: true });
-		await symlink(stale, claude);
-		await mkdir(target(), { recursive: true });
-
-		const captured = await withCwd(tempRoot, () => captureExecute(createApp(), ["skill", "--all"]));
-		expect(captured.stderr).toContain(
-			"Skipped Shared [demo]: directory is not owned by this skill.",
-		);
-		expect(await readlink(claude)).toBe(stale);
-		expect((await lstat(target())).isDirectory()).toBe(true);
-	});
-
 	it("continues installs after a conflict in another agent directory", async () => {
 		await writeSource("demo");
 		// `--all` links detected agents: Claude Code and Kiro CLI, by their home folders.

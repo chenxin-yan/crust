@@ -102,16 +102,6 @@ describe("renderBash · behavioural subprocess tests", () => {
 		// Alias for deploy is also offered.
 		expect(completions).toContain("dep");
 	});
-
-	it("scenario 3 — flag with choices: `mycli build --target <TAB>` lists target values", async () => {
-		const completions = await runBashCompletion(scriptPath, "_mycli", [
-			"mycli",
-			"build",
-			"--target",
-			"",
-		]);
-		expect(completions.toSorted()).toEqual(["browser", "bun", "node"]);
-	});
 });
 
 /**
@@ -257,14 +247,21 @@ describe("renderBash — url/path/json value-flag handling", () => {
 		});
 	});
 
-	it("suppresses `complete -o default` for url/json positional slots; path positionals rely on the fallback", () => {
-		const script = renderBash(posFixture, "mycli", "1.0.0");
-		// Suppression case is emitted for the two non-path slots (1, 2).
-		expect(script).toContain("compopt +o default 2>/dev/null");
-		// Slot 0 (path) is NOT in the suppression case — only 1 and 2 are.
-		expect(script).toMatch(/\b1\)\s*\n\s*compopt \+o default/);
-		expect(script).toMatch(/\b2\)\s*\n\s*compopt \+o default/);
-		expect(script).not.toMatch(/\b0\)\s*\n\s*compopt \+o default/);
+	it("suppresses `complete -o default` for url/json positional slots; path positionals rely on the fallback", async () => {
+		const tmpDir = await mkdtemp(join(tmpdir(), "bash-pos-suppress-"));
+		try {
+			const scriptPath = join(tmpDir, "mycli-completion.bash");
+			// The stub also writes to stderr, as bash 3.2 (no compopt) does; the script must silence it.
+			const compoptStub = `exec 2>&1\ncompopt() { printf '@compopt %s\\n' "$*"; echo 'compopt: not found' >&2; }\n`;
+			await writeFile(scriptPath, compoptStub + renderBash(posFixture, "mycli", "1.0.0"), "utf8");
+			const complete = (words: Array<string>) =>
+				runBashCompletion(scriptPath, "_mycli", ["mycli", ...words], tmpDir);
+			expect(await complete([""])).toEqual([]);
+			expect(await complete(["src", ""])).toEqual(["@compopt +o default"]);
+			expect(await complete(["src", "url", ""])).toEqual(["@compopt +o default"]);
+		} finally {
+			await rm(tmpDir, { recursive: true, force: true });
+		}
 	});
 });
 

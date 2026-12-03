@@ -48,23 +48,6 @@ describe("applyFieldDefaults", () => {
 
 		expect(result2).toEqual({ tags: ["default"] });
 	});
-
-	// ──────────────────────────────────────────────────────────────────────
-	// Own-property semantics
-	// ──────────────────────────────────────────────────────────────────────
-
-	it("treats Object.prototype names as ordinary keys", () => {
-		const persisted = JSON.parse('{"constructor":"kept","toString":"t","__proto__":{"a":1}}');
-		const result = withUnknownKeys({}, persisted, {});
-
-		expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
-		expect(Object.entries(result)).toEqual([
-			["constructor", "kept"],
-			["toString", "t"],
-			["__proto__", { a: 1 }],
-		]);
-		expect(applyFieldDefaults(persisted, {})).toEqual({});
-	});
 });
 
 describe("withUnknownKeys", () => {

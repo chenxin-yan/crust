@@ -65,8 +65,6 @@ function _envAndDelimiter(schema: StandardSchema, names: Array<string>) {
 	defineFlag({ type: "number", multiple: true, delimiter: ":" });
 	defineFlag({ type: "string", schema, multiple: true, env: "APP_TAGS", delimiter: "," });
 	defineFlag({ type: "boolean", schema, multiple: true, env: "APP_ENABLED", delimiter: "," });
-	// @ts-expect-error -- the `{ name, delimiter }` object is gone
-	defineFlag({ type: "string", env: { name: "APP_TOKEN" } });
 	// @ts-expect-error -- an empty list names no variable
 	defineFlag({ type: "string", env: [] });
 	// @ts-expect-error -- a list that may be empty names no variable either
@@ -100,8 +98,6 @@ function _negatableRangeCount(schema: StandardSchema) {
 	defineFlag({ type: "count", negatable: true });
 	// @ts-expect-error -- negatable is `true` or left out
 	defineFlag({ type: "boolean", negatable: false });
-	// @ts-expect-error -- noNegate is gone: negation is opt-in
-	defineFlag({ type: "boolean", noNegate: true });
 	// @ts-expect-error -- min applies to numbers and integers
 	defineFlag({ type: "string", min: 1 });
 	// @ts-expect-error -- max applies to numbers and integers

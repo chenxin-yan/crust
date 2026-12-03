@@ -59,7 +59,6 @@ function _typecheckDynamicNameOpensTree(command: string) {
 
 	// The open command list: omitted `Commands` is `ReadonlyArray<AnyCommandDefinition>`.
 	const open = skills({ command });
-	const _assignable: Extension<NoKeys, [], NoKeys> = open;
 	type _exact = Expect<Equal<typeof open, Extension<NoKeys, [], NoKeys>>>;
 }
 

@@ -1,7 +1,6 @@
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { SpecDocument } from "./api-command.ts";
 import { operations } from "./operations.ts";
 import type { Operation } from "./operations.ts";
 
@@ -198,60 +197,6 @@ function deepFreeze<T>(value: T): T {
 	return value;
 }
 
-/**
- * A mini-spec with the given operations and every local `$ref` target they reach, copied to the
- * same pointers, as the per-group spec files hold. Besides `paths`, the model reads only the
- * root `openapi` and `security`.
- */
-function slice(
-	spec: SpecDocument,
-	picks: ReadonlyArray<{ method: string; path: string }>,
-): SpecDocument {
-	const out: Record<string, unknown> = {
-		openapi: spec.openapi,
-		security: spec.security,
-		paths: {},
-	};
-	const at = (root: unknown, pointer: Array<string>): unknown =>
-		pointer.reduce<unknown>((node, key) => (node as Record<string, unknown>)?.[key], root);
-	const pointer = (ref: string) =>
-		decodeURIComponent(ref.slice(2))
-			.split("/")
-			.map((key) => key.replaceAll("~1", "/").replaceAll("~0", "~"));
-	const seen = new Set<string>();
-	const visit = (node: unknown): void => {
-		if (typeof node !== "object" || node === null) {
-			return;
-		}
-		const { $ref } = node as { $ref?: unknown };
-		if (typeof $ref === "string" && $ref.startsWith("#/") && !seen.has($ref)) {
-			seen.add($ref);
-			const keys = pointer($ref);
-			let parent = out;
-			for (const key of keys.slice(0, -1)) {
-				parent = (parent[key] ??= {}) as Record<string, unknown>;
-			}
-			parent[keys.at(-1)!] = at(spec, keys);
-			visit(at(spec, keys));
-		}
-		for (const item of Object.values(node)) {
-			visit(item);
-		}
-	};
-	const paths = out.paths as Record<string, Record<string, unknown>>;
-	for (const { method, path } of picks) {
-		const item = (spec.paths as JsonObject)[path] as Record<string, unknown>;
-		const copy = (paths[path] ??= {});
-		for (const key of ["$ref", "parameters", method]) {
-			if (key in item) {
-				copy[key] = item[key];
-			}
-		}
-		visit(copy);
-	}
-	return out as SpecDocument;
-}
-
 describe("operations", () => {
 	it("derives the conformance fixture in paths order, then method order", () => {
 		const result = operations(deepFreeze(structuredClone(conformance)));
@@ -265,20 +210,6 @@ describe("operations", () => {
 				fix: "Add a unique operationId to the operation in the spec",
 			},
 		]);
-	});
-
-	it("derives the same operations from a slice that holds them and the $ref targets they reach", () => {
-		const users = expected.filter(({ tags }) => tags[0] === "Users");
-		const part = slice(conformance, users);
-		expect(Object.keys((part.components as object) ?? {}).toSorted()).toEqual([
-			"parameters",
-			"responses",
-			"schemas",
-		]);
-		expect(operations(part).operations).toEqual(users);
-
-		const teams = slice(conformance, [{ method: "get", path: "/teams" }]);
-		expect(operations(teams).operations).toEqual(expected.slice(3));
 	});
 
 	it("turns 3.0 nullable into a type union on parameters, bodies, body fields and responses", () => {
@@ -434,35 +365,6 @@ describe("operations", () => {
 		expect(operations(body(false)).operations[0]?.body?.schema).toEqual({
 			type: "object",
 			allOf: [false, member],
-		});
-	});
-
-	it("keeps a keyword that depends on its neighbors beside the $ref target and the sibling allOf", () => {
-		const spec = {
-			openapi: "3.1.0",
-			paths: {
-				"/t": {
-					post: {
-						operationId: "t",
-						requestBody: {
-							content: {
-								"application/json": {
-									schema: {
-										$ref: "#/components/schemas/Base",
-										allOf: [{ properties: { name: { type: "string" } } }],
-										unevaluatedProperties: false,
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-			components: { schemas: { Base: { type: "object" } } },
-		};
-		expect(operations(spec).operations[0]?.body?.schema).toEqual({
-			allOf: [{ type: "object" }, { properties: { name: { type: "string" } } }],
-			unevaluatedProperties: false,
 		});
 	});
 

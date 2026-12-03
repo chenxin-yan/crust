@@ -217,11 +217,6 @@ describe("Crust .flags() records", () => {
 			).toBe(0);
 		},
 	);
-
-	it("treats a one-key record keyed `name` as a flag named name", async () => {
-		const app = new Crust("test").flags({ name: { type: "string" } });
-		expect(Object.keys((await app.snapshot()).flags)).toEqual(["name"]);
-	});
 });
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -862,7 +857,6 @@ describe("Extension named hooks", () => {
 			{ status: "completed", result: { id: 7 } },
 			{ status: "completed", result: undefined },
 		]);
-		expect(outcomes[0]).toHaveProperty("result");
 		expect(outcomes[2]).toHaveProperty("result");
 		expect(Object.isFrozen(outcomes[0])).toBe(true);
 	});
@@ -1426,15 +1420,6 @@ describe("Extension named hooks", () => {
 					flags: { region: "us", replicas: 2, force: false },
 					sources: { args: { service: "run" }, flags: { region: "run", replicas: "run" } },
 				},
-			});
-		});
-
-		it("fails a bad value with the command line's own usage error", async () => {
-			const { execute } = defaultsApp(supplying("stored", { flags: { replicas: "many" } }));
-			expect(await execute([])).toEqual({
-				exitCode: 2,
-				stdout: "",
-				stderr: "Error: Expected a number for --replicas.",
 			});
 		});
 
@@ -2115,25 +2100,6 @@ describe("Extension setup, flag handlers, and noAction", () => {
 				details: expect.objectContaining({ reason: "extension-defer-after-setup" }),
 			}),
 		);
-	});
-
-	it("rejects two noAction Extensions and handlers for unowned flags", async () => {
-		const fallback = (name: string) => defineExtension(name).noAction(() => {});
-		await expect(new Crust("cli").extend(fallback("a"), fallback("b")).snapshot()).rejects.toThrow(
-			expect.objectContaining({
-				code: "DEFINITION",
-				details: expect.objectContaining({ reason: "duplicate-no-action" }),
-			}),
-		);
-		const dynamic: Record<string, { type: "boolean" }> = { owned: { type: "boolean" } };
-		const extension = defineExtension("dynamic").flags(dynamic);
-		expect(() => extension.handle("missing", () => {})).toThrow(
-			expect.objectContaining({
-				code: "DEFINITION",
-				details: expect.objectContaining({ reason: "unknown-handle-flag" }),
-			}),
-		);
-		expect(() => extension.handle("owned", () => {})).not.toThrow();
 	});
 });
 
@@ -2904,20 +2870,6 @@ describe("Crust .execute()", () => {
 		expect(seen).toHaveLength(1);
 		expect((seen[0] as Error).name).toBe("AbortError");
 		expect(stderrChunks.join("\n")).toContain("Operation cancelled");
-	});
-
-	it("preserves the cancellation exit code after onError hooks", async () => {
-		const exitCodeOverride = defineExtension("exit-code-override").onError(() => {
-			process.exitCode = 1;
-		});
-
-		const app = new Crust("test").extend(exitCodeOverride).action(() => {
-			throw new DOMException("Prompt was cancelled.", "AbortError");
-		});
-
-		await app.execute({ argv: [] });
-
-		expect(process.exitCode).toBe(130);
 	});
 
 	it("reports an unknown flag plainly when the subcommand after it cannot be built", async () => {

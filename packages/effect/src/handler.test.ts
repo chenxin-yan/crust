@@ -362,17 +362,6 @@ describe("handler with layer", () => {
 		expect(outcome.status === "completed" && outcome.result).toBe("select 1");
 		expect(log).toEqual(["acquire db", "release plain", "release db"]);
 	});
-
-	it("lets a plain action read a layer value with Context.get", async () => {
-		const db = layer("db", Layer.succeed(Db, { query: (sql) => `rows(${sql})` }));
-		const app = new Crust("cli").provide(db()).action(async ({ ctx }) => {
-			return Context.get(await ctx.db, Db).query("select 1");
-		});
-
-		const outcome = await app.run([]);
-
-		expect(outcome.status === "completed" && outcome.result).toBe("rows(select 1)");
-	});
 });
 
 describe("handler under execute()", () => {

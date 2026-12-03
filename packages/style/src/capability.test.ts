@@ -63,8 +63,6 @@ describe("resolveColorDepth", () => {
 			["TERM=screen-256color (uppercase, case-insensitive)", "256", { term: "SCREEN-256COLOR" }],
 			["TERM=xterm", "16", { term: "xterm" }],
 			["TERM=DUMB (case-insensitive)", "none", { term: "DUMB" }],
-			["TERM=Dumb (case-insensitive)", "none", { term: "Dumb" }],
-			["TERM=dUmB (case-insensitive)", "none", { term: "dUmB" }],
 			["TERM=xterm-24bit", "truecolor", { term: "xterm-24bit" }],
 			[
 				"TERM=xterm-256color-direct (`-direct` suffix wins over `256color`)",

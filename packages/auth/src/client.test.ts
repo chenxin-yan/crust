@@ -32,7 +32,6 @@ import {
 	wellKnown,
 } from "../tests/helpers.ts";
 import type { RawResponse } from "../tests/helpers.ts";
-import { createAuth } from "./client.ts";
 import { defineServers } from "./config.ts";
 import { credentialStore, credentialStoreInternals } from "./credentials.ts";
 import { deviceCodeMessage } from "./display.ts";
@@ -47,14 +46,16 @@ import {
 	StaleCommitError,
 	UnsafeStorageError,
 } from "./errors.ts";
-import { createTokenSource, refreshFlights } from "./token-source.ts";
+// The client surface comes from the package root, as a consumer imports it.
+import { createAuth } from "./index.ts";
 import type {
 	AuthWarning,
 	BrowserLoginPrompt,
 	DeviceLoginPrompt,
 	LoginOptions,
 	ProfileLoginOptions,
-} from "./types.ts";
+} from "./index.ts";
+import { createTokenSource, refreshFlights } from "./token-source.ts";
 
 const openBrowser = vi.hoisted(() => vi.fn(async (_url: string, _options?: object) => true));
 vi.mock("./browser.ts", () => ({ openBrowser }));

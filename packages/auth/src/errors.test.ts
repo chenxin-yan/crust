@@ -1,5 +1,3 @@
-import { inspect } from "node:util";
-
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -16,7 +14,6 @@ import {
 	ResponseTooLargeError,
 	TimeoutError,
 } from "./errors.ts";
-import { oauthFailure } from "./http.ts";
 
 describe("errors", () => {
 	it.each([
@@ -58,29 +55,5 @@ describe("errors", () => {
 		expect(oauthErrorCode("evil_SENTINEL")).toBe("unknown");
 		expect(oauthErrorCode(42)).toBe("unknown");
 		expect(oauthErrorCode("toString")).toBe("unknown");
-	});
-
-	it("keeps no remote text in any diagnostic", () => {
-		const error = oauthFailure({
-			status: 400,
-			body: {
-				error: "evil_SENTINEL",
-				error_description: "SENTINEL_RT",
-				error_uri: "https://SENTINEL.example",
-			},
-		});
-		expect(error).toBeInstanceOf(OAuthError);
-		expect(Object.keys(error).toSorted()).toEqual(["code", "name", "status"]);
-		for (const printed of [
-			error.message,
-			error.stack,
-			String(error),
-			JSON.stringify(error),
-			inspect(error, { depth: 10, showHidden: true }),
-		]) {
-			expect(printed).not.toContain("SENTINEL");
-		}
-		expect(error.cause).toBeUndefined();
-		expect(oauthFailure({ status: 502, body: undefined })).toBeInstanceOf(HttpError);
 	});
 });

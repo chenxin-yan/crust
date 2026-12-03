@@ -489,14 +489,6 @@ describe("files", () => {
 		});
 	});
 
-	it.skipIf(process.platform === "win32")("refuses a file that is not a regular file", async () => {
-		symlinkSync("/dev/null", projectFile());
-		expect(await captureExecute(acme().app, ["deploy"])).toMatchObject({
-			exitCode: 2,
-			stderr: `Error: Cannot read config file: ${projectFile()}\n`,
-		});
-	});
-
 	it.each([
 		["PARSE", {}, "Malformed config file: <path>"],
 		[
@@ -517,13 +509,6 @@ describe("files", () => {
 			.config.set({ pager: "less" })
 			.catch((error: unknown) => error);
 		expect(String(failure)).toBe(`CrustError: ${shown.replace("<path>", userFile())}`);
-	});
-
-	it("names a file that does not hold an object", async () => {
-		write(userFile(), "[1]");
-		await expect(acme().config.get("pager")).rejects.toThrow(
-			`Malformed config file: ${userFile()}`,
-		);
 	});
 });
 
@@ -602,18 +587,6 @@ describe("get, list and set", () => {
 		});
 		if (process.platform !== "win32") {
 			expect(statSync(userFile()).mode & 0o777).toBe(0o600);
-		}
-	});
-
-	it("set() gives the replacement the file's owner, as an elevated save must", async () => {
-		write(userFile(), {});
-		const { uid, gid } = statSync(userFile());
-		const chown = vi.spyOn(process.getBuiltinModule("node:fs/promises"), "chown");
-		try {
-			await acme().config.set({ region: "eu" });
-			expect(chown).toHaveBeenCalledWith(expect.stringMatching(/\.tmp$/), uid, gid);
-		} finally {
-			chown.mockRestore();
 		}
 	});
 

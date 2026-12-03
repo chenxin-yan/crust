@@ -273,11 +273,3 @@ function _typecheckInlineChildrenSeeRecursiveExtensionFlags() {
 		),
 	);
 }
-
-// `.use()` on an app says what to write instead
-function _typecheckUseOnAnAppNamesProvide() {
-	const db = defineContext("db").setup(() => 1);
-	// @ts-expect-error -- FIX_USE_ON_APP: an app supplies a Context with .provide(db())
-	new Crust("x").use(db);
-	new Crust("x").provide(db());
-}

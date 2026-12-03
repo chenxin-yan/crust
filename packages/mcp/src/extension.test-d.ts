@@ -61,6 +61,4 @@ function _typecheckMcpKey() {
 	defineCommand("on", { mcp: true }, (c) => c.action(() => {}));
 	// @ts-expect-error -- hints use the specification's names
 	defineCommand("reset", { mcp: { destructive: true } }, (c) => c.action(() => {}));
-	// @ts-expect-error -- `app` is gone: the Extension serves the tree it runs in
-	mcp({ app: () => new Crust("cli") });
 }

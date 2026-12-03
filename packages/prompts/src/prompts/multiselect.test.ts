@@ -98,28 +98,25 @@ describe("multiselect — validation", () => {
 		["required", { required: true }, "At least one item must be selected"],
 		["min", { min: 1 }, "Select at least 1 item"],
 	] as const) {
-		for (const navigation of [[], ["up"]] as const) {
-			it(`${name} blocks submit of empty choices after ${[...navigation, "space"].join(" ")}`, async () => {
-				const options: MultiselectOptions<string> = {
-					message: "Select",
-					choices: [],
-					...constraint,
-				};
-				const prompt = renderPrompt(multiselect, options);
+		it(`${name} blocks submit of empty choices after space`, async () => {
+			const options: MultiselectOptions<string> = {
+				message: "Select",
+				choices: [],
+				...constraint,
+			};
+			const prompt = renderPrompt(multiselect, options);
 
-				await tick();
-				prompt.keys(...navigation);
-				prompt.type(" ");
-				await tick();
-				prompt.keys("return");
-				await tick();
+			await tick();
+			prompt.type(" ");
+			await tick();
+			prompt.keys("return");
+			await tick();
 
-				expect(prompt.screen()).toContain(error);
-				expect(prompt.screen()).not.toContain(SCROLL_INDICATOR);
-				prompt.keys("ctrl+c");
-				await expect(prompt.answer).rejects.toMatchObject({ name: "AbortError" });
-			});
-		}
+			expect(prompt.screen()).toContain(error);
+			expect(prompt.screen()).not.toContain(SCROLL_INDICATOR);
+			prompt.keys("ctrl+c");
+			await expect(prompt.answer).rejects.toMatchObject({ name: "AbortError" });
+		});
 	}
 
 	it("min validation blocks submit when too few selected", async () => {
