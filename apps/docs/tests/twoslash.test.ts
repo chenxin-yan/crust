@@ -24,7 +24,7 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 		// Exact hover types a reader should learn, keyed by snippet then hovered token. Not every
 		// selection is listed; count parity below keeps the rest honest.
 		const EXPECTED_HOVERS = {
-			"examples/landing/greet.ts": { args: "args: Simplify<{ name: string; }>", flags: "flags: { help: boolean | undefined; shout: boolean | undefined; }" },
+			"examples/landing/greet.ts": { args: "args: { name: string; }", flags: "flags: { help: boolean | undefined; shout: boolean | undefined; }" },
 			"examples/landing/inputs.ts": { to: "to: string" },
 			"../../../examples/guide/arguments-defaults.ts": { format: "const format: string", label: "const label: string | undefined" },
 			"../../../examples/guide/arguments-variadic.ts": { files: "const files: string[]" },

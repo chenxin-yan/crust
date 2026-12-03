@@ -413,7 +413,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 // Frozen flag definitions compare structurally; functions and class instances by identity.
 function sameDefinition(a: unknown, b: unknown): boolean {
-	if (a === b) {
+	// `Object.is` as well: a `NaN` default is the same definition as itself.
+	if (a === b || Object.is(a, b)) {
 		return true;
 	}
 	if (Array.isArray(a)) {
