@@ -13,4 +13,4 @@
 
 - `@crustjs/style` exports `stripAnsi(text)`: the text without the escape sequences `stringWidth()` skips. Help strips with it; `node:util`'s `stripVTControlCharacters()` removes the letter after a character-set selection and leaves the address of a hyperlink written with 8-bit controls.
 
-**Behavior change:** with colors off (a pipe or file, `NO_COLOR`, or `--no-color`) help prints no ANSI sequences at all, from `help()` and from `renderHelp()`. It used to keep bold and dim around headings, descriptions, and defaults while dropping colors, and stripped only section bodies; now it also strips styling that a description or an example carries.
+**Behavior change:** the styling a description, an example, or a section body carries now follows the rules of help's own styling, from `help()` and from `renderHelp()`. On a terminal with `NO_COLOR` or `--no-color`, their colors go and their bold, underline, and hyperlinks stay; a description's own colors used to stay, and a section body used to lose everything. Where no ANSI goes (a pipe or file, `TERM=dumb`, `FORCE_COLOR=0`), help prints none; a description's or an example's styling used to stay.
