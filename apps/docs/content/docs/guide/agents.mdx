@@ -217,7 +217,7 @@ Agents and CI jobs can't complete a browser login. With [`@crustjs/auth`](/docs/
 ## Checklist
 
 - Give every command, argument, and flag a `description`.
-- Return structured data and declare `.output()` so results are typed, validated, and discoverable.
+- Return structured data and declare `.output()` so results are typed and discoverable, and validated when the declaration is a validating schema.
 - Register [`json()`](/docs/modules/extensions/json), [`jsonInput()`](/docs/modules/extensions/json-input), and [`schema()`](/docs/modules/extensions/schema) (plus [`search()`](/docs/modules/extensions/search) for large CLIs).
 - Yield events from long-running commands and pass `signal` to async work so cancellation cleans up promptly.
 - Support `--dry-run` on previewable commands and guard destructive actions with [`confirmation()`](/docs/modules/extensions/confirmation) after any preview.

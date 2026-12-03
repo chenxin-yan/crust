@@ -54,7 +54,7 @@ spec: new URL("./acme.openapi.jsonc", import.meta.url),
 - The file may be JSONC: comments and trailing commas are allowed, whatever its name. Name it `<name>.openapi.jsonc` to have it [typed](#typed-client).
 - A file that cannot be read or parsed fails with `api: cannot read the OpenAPI document "<file>" (<reason>)`, and exit code 1.
 
-[`crust build`](/docs/guide/build-and-distribution) writes the document's data files into `<id>/` in the build output (`id` defaults to `"openapi"`), keeping the spec out of the bundle and lazy-loading operations per command group so startup stays fast regardless of spec size.
+[`crust build`](/docs/guide/build-and-distribution) writes the document's data files into `<id>/` in the build output (`id` defaults to `"openapi"`), keeping the spec out of the bundle and lazy-loading operations per command group so startup stays fast as the spec grows. When the group files would total more than twice the spec's size (schemas that all reference each other), every command reads the whole spec instead.
 
 - Take `acme.extension` and `acme.commands` from the same handle, and add `acme.commands` whole (use `exclude` to omit operations). Mixing handles fails with a `DEFINITION` error.
 - Several bins of one CLI can share one API: `crust build` merges the identical files each bin writes.
@@ -218,6 +218,8 @@ $ my-cli api /users/9 --json
 | `api preview …`         | The [preview](#preview-a-request) object                                                                                                                                        |
 
 A non-2xx body is written to stderr, followed by the error JSON, whose `details` hold the `status`.
+
+Under `--json`, numbers are read as JavaScript numbers, so digits beyond double precision (such as a large numeric ID) are lost. Run without `--json` to get the body exactly.
 
 ## Generated commands
 
@@ -384,7 +386,7 @@ An unsupported input skips the operation only when required; an optional one get
 
 `acme.client` is the `api` Context. A command that declares it with `.use(acme.client)` gets the client: `call()` for an operation of the spec, and `fetch()` for any request, both bound to the base URL and [`.auth()`](#authfn).
 
-Each `.auth()` creates a new `client` shared by handles chained after it. Take a command's `client` from the handle whose `extension` the app registers (or an earlier handle after the same `.auth()`); mixing clients from different `.auth()` chains fails at compile time or with a `DEFINITION` error at runtime.
+Each `.auth()` creates a new `client` shared by handles chained after it. Take a command's `client` from the handle whose `extension` the app registers (or an earlier handle after the same `.auth()`). The types tell clients apart only by the Contexts their `auth` reads: a client from another `.auth()` chain fails to compile when those differ, but compiles when they match (also when neither reads any), and its requests then use the `auth` of the registered handle.
 
 `ApiClient<Operations>` is the client of an `auth` that reads no Contexts. A helper that takes any handle's client is generic in them:
 

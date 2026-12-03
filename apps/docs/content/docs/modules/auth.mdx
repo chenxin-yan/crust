@@ -361,7 +361,7 @@ Errors carry local text, the `status`, and the allowlisted code only. A server's
 
 ## Cancellation
 
-Every async method that performs network or file I/O (including `auth.login()`, `auth.token()`, `auth.logout()`, `auth.profiles.use()`, and the OAuth and store building blocks) accepts `{ signal }`. An aborted signal rejects with `AbortError` before any request or listener; aborting mid-way stops the request, sleep, or wait and closes the listener. Handle Ctrl-C in your command (a Crust command's `ctx.signal` already does) and pass its signal down.
+Every async method that performs network or file I/O (including `auth.login()`, `auth.token()`, `auth.logout()`, `auth.profiles.use()`, and the OAuth and store building blocks) accepts `{ signal }`, except `auth.status()`, a profile's `status()`, and `auth.profiles.list()`, which take no arguments. An aborted signal rejects with `AbortError` before any request or listener; aborting mid-way stops the request, sleep, or wait and closes the listener. Handle Ctrl-C in your command (a Crust command's `ctx.signal` already does) and pass its signal down.
 
 A change to the credentials file can be cancelled until its first write, including while it waits for a lock; from then on it completes and reports its real outcome:
 

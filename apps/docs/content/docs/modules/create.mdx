@@ -77,6 +77,11 @@ A destination holding only `.git` counts as empty, so `git init` before scaffold
 
 All validation runs before anything is deleted or written, including under `dryRun: true`: source readability, path containment inside `dest` and outside `.git`, case-insensitive path collisions, conflict rules (`"replace"` also rejects overlapping `copy`/`dest` paths and filesystem roots), and destination symlinks (`dest` itself may be a symlink, and symlinks inside `dest` are followed, while symlinks resolving outside `dest`, to missing targets, or into `.git` throw).
 
+<Callout type="warn">
+  These path checks are not atomic with filesystem writes. Use a destination whose directories
+  untrusted processes cannot modify concurrently.
+</Callout>
+
 ## `runSteps(steps, cwd, options?)`
 
 ```ts
