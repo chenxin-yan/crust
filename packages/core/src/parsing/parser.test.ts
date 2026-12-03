@@ -1463,6 +1463,18 @@ describe("parseFlagValues", () => {
 		});
 	});
 
+	it("reads a caller's record again on every call", async () => {
+		let current: { type: "string"; default: string } = { type: "string", default: "first" };
+		const flags = Object.freeze({
+			get value() {
+				return current;
+			},
+		});
+		await expect(parseFlagValues(flags, {})).resolves.toEqual({ value: "first" });
+		current = { type: "string", default: "second" };
+		await expect(parseFlagValues(flags, {})).resolves.toEqual({ value: "second" });
+	});
+
 	it("rejects coercion and requiredness failures", async () => {
 		await expect(
 			parseFlagValues({ port: { type: "number", env: "PORT" } }, { PORT: "x" }),
