@@ -167,6 +167,8 @@ describe("schema", () => {
 			message: 'Unknown command "remote ad".',
 			details: { input: "ad", available: ["add"], commandPath: ["mycli", "remote"] },
 		});
+		// The parent snapshot is read by renderers and left out of the error's JSON, as on Core's.
+		expect(JSON.stringify(error)).not.toContain("subCommands");
 		expect(await captureExecute(buildCli(), ["schema", "nope"])).toEqual({
 			stdout: "",
 			stderr: 'Error: Unknown command "nope".\n',

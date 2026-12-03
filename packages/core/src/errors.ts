@@ -18,7 +18,8 @@ export interface CommandNotFoundErrorDetails {
 	commandPath: Array<string>;
 	/**
 	 * Readonly snapshot of the parent command, for a renderer to read. Not enumerable on the
-	 * error's `details`: `JSON.stringify(error)`, a spread and `Object.keys()` leave it out.
+	 * errors Core raises and `unknownCommand()` returns: `JSON.stringify(error)`, a spread and
+	 * `Object.keys()` leave it out.
 	 */
 	parentCommand: CommandSnapshot;
 }
@@ -220,13 +221,6 @@ export class CrustError<C extends CrustErrorCode = CrustErrorCode> extends Error
 		this.code = code;
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the rest tuple is empty only when `CrustErrorDetails<C>` admits `undefined`, and TypeScript cannot narrow a tuple typed by a condition on the generic `C`.
 		this.details = details[0] as CrustErrorDetails<C>;
-		if (this.is("COMMAND_NOT_FOUND")) {
-			// Enumerable, the snapshot would put the command tree in the error's JSON, building every
-			// lazy command on the way. On a copy: the caller's details may be frozen.
-			this.details = Object.defineProperty({ ...this.details }, "parentCommand", {
-				enumerable: false,
-			});
-		}
 	}
 
 	// A class's `instanceof` narrowing otherwise yields `CrustError<any>`. On

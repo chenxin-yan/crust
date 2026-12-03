@@ -108,7 +108,7 @@ Every schema failure in one invocation is aggregated into one `VALIDATION` error
   name="CommandNotFoundErrorDetails"
 />
 
-`available` lists visible children only. `parentCommand` is a snapshot for a renderer to read; it is not enumerable, so `JSON.stringify(error)`, a spread, and `Object.keys(error.details)` leave it out. Both read only the children's static metadata, so a sibling whose recipe throws cannot replace this error; reading a child's body from `parentCommand` builds it.
+`available` lists visible children only. `parentCommand` is a snapshot for a renderer to read. On the errors Core and its Extensions raise, and the one `unknownCommand()` returns, it is not enumerable, so `JSON.stringify(error)`, a spread, and `Object.keys(error.details)` leave it out; an error you build yourself keeps the details as you made them. Both read only the children's static metadata, so a sibling whose recipe throws cannot replace this error; reading a child's body from `parentCommand` builds it.
 
 ### `EnvErrorDetails`
 
