@@ -215,6 +215,7 @@ describe("runPrompt", () => {
 		const io = { input: createPromptIO().io.input, output: recordingOutput(false).output };
 
 		await expect(runPrompt(submitOnKey, io)).rejects.toThrow(NonInteractiveError);
+		await expect(runPrompt(submitOnKey, io)).rejects.toMatchObject({ code: "NON_INTERACTIVE" });
 	});
 
 	it("defaults output to stderr, not stdout", () => {

@@ -4,7 +4,12 @@
 
 import { posix } from "node:path";
 
-import { buildCommandDocumentation, formatDescription, sectionsFor } from "@crustjs/core/tooling";
+import {
+	buildCommandDocumentation,
+	formatDescription,
+	sectionsFor,
+	sharedInheritedFlags,
+} from "@crustjs/core/tooling";
 import type {
 	CommandDocumentation,
 	CommandSnapshot,
@@ -74,6 +79,11 @@ export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): Array<R
 
 	// Collect all command nodes from the tree (including the root)
 	const allCommands = collectCommands(root, undefined);
+	// A flag every runnable command inherits with one definition is documented once, in SKILL.md.
+	const globalFlags = sharedInheritedFlags(
+		allCommands.flatMap(({ node }) => (node.hasAction ? [node] : [])),
+	);
+	const shared = new Set(globalFlags.map((flag) => flag.name));
 
 	// 1. SKILL.md — entrypoint
 	files.push({
@@ -82,6 +92,7 @@ export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): Array<R
 			root,
 			meta,
 			allCommands.map(({ node }) => node),
+			globalFlags,
 		),
 	});
 
@@ -89,7 +100,7 @@ export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): Array<R
 	for (const { node, parent } of allCommands) {
 		files.push({
 			path: commandFilePath(node),
-			content: renderCommand(node, parent),
+			content: renderCommand(node, parent, shared),
 		});
 	}
 
@@ -237,6 +248,7 @@ function renderSkillMd(
 	root: CommandDocumentation,
 	meta: SkillMeta,
 	allNodes: Array<CommandDocumentation>,
+	globalFlags: ReadonlyArray<DocumentationFlag>,
 ): string {
 	const lines: Array<string> = [];
 
@@ -277,7 +289,7 @@ function renderSkillMd(
 		"2. You must check the `Type` column before suggesting execution: `runnable` and `runnable, group` commands can be executed, while `group` commands are organizational only.",
 		"3. You should read only the linked file or files you need from `commands/`.",
 		"4. You must read a command's file before answering a command-specific question or suggesting that command.",
-		"5. You must treat the command file as the source of truth for usage, arguments, flags, aliases, and defaults.",
+		`5. You must treat the command file${globalFlags.length > 0 ? ", with the Global Flags below," : ""} as the source of truth for usage, arguments, flags, aliases, and defaults.`,
 		"6. If a flag, argument, alias, or default is not documented there, you must say it is not documented instead of guessing.",
 		"",
 
@@ -289,6 +301,17 @@ function renderSkillMd(
 		...renderCommandReferenceTable(allNodes),
 		"",
 	);
+
+	if (globalFlags.length > 0) {
+		lines.push(
+			"## Global Flags",
+			"",
+			"Every runnable command above also accepts these flags.",
+			"",
+			...renderFlagsTable(globalFlags.toSorted((a, b) => a.name.localeCompare(b.name))),
+			"",
+		);
+	}
 
 	// Root command details (if runnable)
 	if (root.hasAction) {
@@ -351,10 +374,11 @@ function commandType(node: CommandDocumentation): string {
 function renderCommand(
 	node: CommandDocumentation,
 	parent: CommandDocumentation | undefined,
+	shared: ReadonlySet<string>,
 ): string {
 	const lines = [...renderCommandHeading(node), ...renderCommandSections(node)];
 	if (node.hasAction) {
-		lines.push(...renderRunnableCommandSections(node));
+		lines.push(...renderRunnableCommandSections(node, shared));
 	} else {
 		lines.push(...renderExamples(node));
 	}
@@ -387,16 +411,27 @@ function renderCommandSections(node: CommandDocumentation): Array<string> {
 	]);
 }
 
-function renderRunnableCommandSections(node: CommandDocumentation): Array<string> {
+function renderRunnableCommandSections(
+	node: CommandDocumentation,
+	shared: ReadonlySet<string>,
+): Array<string> {
 	const lines = ["## Usage", "", "```", node.usage, "```", "", ...renderExamples(node)];
 
 	if (node.args.length > 0) {
 		lines.push("## Arguments", "", ...renderArgsTable(node.args), "");
 	}
 
-	if (node.flags.length > 0) {
-		const flags = node.flags.toSorted((a, b) => a.name.localeCompare(b.name));
+	const flags = node.flags
+		.filter((flag) => !(flag.inherited && shared.has(flag.name)))
+		.toSorted((a, b) => a.name.localeCompare(b.name));
+	if (flags.length > 0) {
 		lines.push("## Flags", "", ...renderFlagsTable(flags), "");
+	}
+	if (shared.size > 0) {
+		lines.push(
+			`The [Global Flags](${relativePath(commandFilePath(node), SKILL_MD)}#global-flags) apply too.`,
+			"",
+		);
 	}
 
 	const { outputSchema } = node.snapshot;
@@ -418,7 +453,7 @@ function renderRunnableCommandSections(node: CommandDocumentation): Array<string
 	lines.push(
 		"## Command Documentation Authority",
 		"",
-		"You must treat only the arguments, flags, options, aliases, and defaults documented in this file as supported for this command.",
+		`You must treat only the arguments, flags, options, aliases, and defaults documented in this file${shared.size > 0 ? " and in the Global Flags" : ""} as supported for this command.`,
 		"You must not infer or invent additional command-line options.",
 		"",
 	);
@@ -477,28 +512,26 @@ function renderArgsTable(args: ReadonlyArray<DocumentationArg>): Array<string> {
  * Renders a markdown table for named flags.
  */
 function renderFlagsTable(flags: ReadonlyArray<DocumentationFlag>): Array<string> {
-	const lines: Array<string> = [];
-
-	lines.push(
+	return [
 		"| Flag | Type | Required | Description |",
 		"| ---- | ---- | -------- | ----------- |",
+		...flags.map(flagRow),
+	];
+}
+
+/** One flag's row: everything the skill says about it. */
+function flagRow(flag: DocumentationFlag): string {
+	// A declared value name says more than the type the next column gives.
+	const value =
+		flag.valueName === undefined || flag.valueName === flag.type ? "" : ` <${flag.valueName}>`;
+	const name = escapeTableCell(
+		flag.spellings
+			.map((spelling, index, all) => `\`${spelling}${index === all.length - 1 ? value : ""}\``)
+			.join(", "),
 	);
-
-	for (const flag of flags) {
-		// A declared value name says more than the type the next column gives.
-		const value =
-			flag.valueName === undefined || flag.valueName === flag.type ? "" : ` <${flag.valueName}>`;
-		const name = escapeTableCell(
-			flag.spellings
-				.map((spelling, index, all) => `\`${spelling}${index === all.length - 1 ? value : ""}\``)
-				.join(", "),
-		);
-		const required = flag.required ? "Yes" : "No";
-		const desc = escapeTableCell(formatFieldDescription(flag));
-		lines.push(`| ${name} | ${displayType(flag.type)} | ${required} | ${desc} |`);
-	}
-
-	return lines;
+	const required = flag.required ? "Yes" : "No";
+	const desc = escapeTableCell(formatFieldDescription(flag));
+	return `| ${name} | ${displayType(flag.type)} | ${required} | ${desc} |`;
 }
 
 function formatFieldDescription(field: DocumentationArg | DocumentationFlag): string {

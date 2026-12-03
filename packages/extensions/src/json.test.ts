@@ -210,6 +210,95 @@ describe("json", () => {
 		});
 	});
 
+	it("adds an identifier-like string code, so an agent tells failures apart without the message", async () => {
+		class NotFoundError extends Error {
+			readonly code = "NOT_FOUND";
+		}
+		const app = appReturning(() => {
+			throw new NotFoundError("No item 2");
+		});
+
+		expect(await captureExecute(app, ["--json"])).toEqual({
+			stdout: "",
+			stderr: 'working\n{"code":"NOT_FOUND","message":"No item 2"}\n',
+			exitCode: 1,
+		});
+	});
+
+	it.each([
+		["a number", 404],
+		["text that is not an identifier", "token abc123 expired"],
+		["an empty string", ""],
+	])("leaves out a code that is %s", async (_label, code) => {
+		const app = appReturning(() => {
+			throw Object.assign(new Error("failed"), { code });
+		});
+
+		expect(await captureExecute(app, ["--json"])).toMatchObject({
+			stderr: 'working\n{"message":"failed"}\n',
+		});
+	});
+
+	it("still prints the failure as JSON when reading its code throws", async () => {
+		const app = appReturning(() => {
+			throw Object.defineProperty(new Error("failed"), "code", {
+				get() {
+					throw new Error("no code for you");
+				},
+			});
+		});
+
+		expect(await captureExecute(app, ["--json"])).toMatchObject({
+			stderr: 'working\n{"message":"failed"}\n',
+		});
+	});
+
+	it("prints an unknown-command error's details through their own toJSON()", async () => {
+		const parent = await new Crust("app")
+			.command("deploy", (cmd) => cmd.action(() => {}))
+			.snapshot();
+		// Details that redact their input when serialized: Core hands them on as they were given.
+		class RedactedDetails {
+			readonly input = "secret-input";
+			readonly available = ["deploy"];
+			readonly commandPath = ["app"];
+			readonly parentCommand = parent;
+			toJSON() {
+				return { input: "[redacted]", available: this.available };
+			}
+		}
+		const error = new CrustError("COMMAND_NOT_FOUND", "Unknown command.", new RedactedDetails());
+		const app = new Crust("app").extend(json()).action(() => {
+			throw error;
+		});
+
+		const { stderr } = await captureExecute(app, ["--json"]);
+
+		expect(JSON.parse(stderr)).toEqual({
+			code: "COMMAND_NOT_FOUND",
+			message: "Unknown command.",
+			details: { input: "[redacted]", available: ["deploy"] },
+		});
+	});
+
+	it("keeps an application error's own details, whatever its code and their keys", async () => {
+		class LookupError extends Error {
+			readonly code = "COMMAND_NOT_FOUND";
+			readonly [jsonErrorDetails] = { parentCommand: "deploy" };
+		}
+		const app = appReturning(() => {
+			throw new LookupError("no such command in the registry");
+		});
+
+		const { stderr } = await captureExecute(app, ["--json"]);
+
+		expect(JSON.parse(stderr.slice(stderr.indexOf("{")))).toEqual({
+			code: "COMMAND_NOT_FOUND",
+			message: "no such command in the registry",
+			details: { parentCommand: "deploy" },
+		});
+	});
+
 	it("adds the details an Error opts into with jsonErrorDetails", async () => {
 		class QuotaError extends Error {
 			readonly [jsonErrorDetails] = { limit: 3 };
@@ -415,13 +504,26 @@ describe("json", () => {
 		expect(exitCode).toBe(2);
 	});
 
-	it("falls back to the default renderer when routing fails before flags are bound", async () => {
+	it("renders an unknown command as JSON when routing fails before flags are bound", async () => {
 		const app = new Crust("app").extend(json()).command("deploy", (cmd) => cmd.action(() => {}));
 
 		const { stderr, exitCode } = await captureExecute(app, ["nope", "--json"]);
 
-		expect(stderr).toMatch(/^Error: /);
+		expect(JSON.parse(stderr)).toEqual({
+			code: "COMMAND_NOT_FOUND",
+			message: 'Unknown command "nope".',
+			details: { input: "nope", available: ["deploy"], commandPath: ["app"] },
+		});
 		expect(exitCode).toBe(2);
+	});
+
+	it.each([
+		["without --json", ["nope"]],
+		["with --json after --", ["nope", "--", "--json"]],
+	])("leaves an unknown command as text %s", async (_label, argv) => {
+		const app = new Crust("app").extend(json()).command("deploy", (cmd) => cmd.action(() => {}));
+
+		expect((await captureExecute(app, argv)).stderr).toBe('Error: Unknown command "nope".\n');
 	});
 
 	it.each([

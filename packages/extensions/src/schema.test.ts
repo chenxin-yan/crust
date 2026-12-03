@@ -1,7 +1,8 @@
-import { Crust, CrustError, defineCommand } from "@crustjs/core";
+import { Crust, CrustError, defineCommand, defineContext } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { describe, expect, it } from "vite-plus/test";
 
+import { confirmation } from "./confirmation.ts";
 import { help } from "./help.ts";
 import { jsonInput } from "./json-input.ts";
 import { json } from "./json.ts";
@@ -166,6 +167,8 @@ describe("schema", () => {
 			message: 'Unknown command "remote ad".',
 			details: { input: "ad", available: ["add"], commandPath: ["mycli", "remote"] },
 		});
+		// The parent snapshot is read by renderers and left out of the error's JSON, as on Core's.
+		expect(JSON.stringify(error)).not.toContain("subCommands");
 		expect(await captureExecute(buildCli(), ["schema", "nope"])).toEqual({
 			stdout: "",
 			stderr: 'Error: Unknown command "nope".\n',
@@ -181,6 +184,10 @@ describe("schema", () => {
 			[
 				"# mycli",
 				"",
+				"Global flags, accepted by every command below:",
+				"",
+				"- `-h`, `--help` (boolean): Show help",
+				"",
 				"## `mycli [options]`",
 				"",
 				"Test CLI",
@@ -188,10 +195,6 @@ describe("schema", () => {
 				"Flags:",
 				"",
 				"- `--llms` (boolean): Print a Markdown index of all commands for LLMs",
-				"",
-				"Global flags:",
-				"",
-				"- `-h`, `--help` (boolean): Show help",
 				"",
 				"## `mycli deploy <target> [options]`",
 				"",
@@ -212,27 +215,15 @@ describe("schema", () => {
 				"- `-f`, `--force` (boolean): Skip checks [default: false]",
 				"- `--tag <name>` (string, multiple): [env: DEPLOY_TAG]",
 				"",
-				"Global flags:",
-				"",
-				"- `-h`, `--help` (boolean): Show help",
-				"",
 				"## `mycli remote <command> [options]`",
 				"",
 				"Manage remotes",
-				"",
-				"Global flags:",
-				"",
-				"- `-h`, `--help` (boolean): Show help",
 				"",
 				"## `mycli remote add <url> [options]`",
 				"",
 				"Arguments:",
 				"",
 				"- `<url>` (url)",
-				"",
-				"Global flags:",
-				"",
-				"- `-h`, `--help` (boolean): Show help",
 				"",
 				"## `mycli schema [path...] [options]`",
 				"",
@@ -242,12 +233,41 @@ describe("schema", () => {
 				"",
 				"- `[path...]` (string): Command path, e.g. `remote add`; omit for the root command",
 				"",
-				"Global flags:",
-				"",
-				"- `-h`, `--help` (boolean): Show help",
-				"",
 			].join("\n"),
 		);
+	});
+
+	it("--llms lists an inherited flag under each command that accepts it when not every command does", async () => {
+		const app = new Crust("tool").extend(schema(), confirmation()).add(
+			defineCommand("drop", (cmd) => cmd.use(confirmation).action(() => {})),
+			defineCommand("list", (cmd) => cmd.action(() => {})),
+		);
+
+		const { stdout } = await captureExecute(app, ["--llms"]);
+
+		expect(stdout).not.toContain("accepted by every command");
+		expect(stdout).toContain(
+			"## `tool drop [options]`\n\nGlobal flags:\n\n- `-y`, `--yes` (boolean): Confirm without asking\n",
+		);
+		expect(stdout).toContain("## `tool list`\n\n## `tool schema");
+	});
+
+	it("--llms keeps a flag under its commands when they define it differently and print it alike", async () => {
+		// One name, two Contexts: `--tags a,b` is two values for the root and one for the child.
+		const comma = defineContext("comma")
+			.flags({ tags: { type: "string", multiple: true, delimiter: "," } })
+			.setup(() => {});
+		const pipe = defineContext("pipe")
+			.flags({ tags: { type: "string", multiple: true, delimiter: "|" } })
+			.setup(() => {});
+		const app = new Crust("tool")
+			.provide(comma())
+			.add(defineCommand("child", (cmd) => cmd.provide(pipe()).action(() => {})));
+
+		const index = await renderCommandIndex(await app.snapshot());
+
+		expect(index).not.toContain("accepted by every command");
+		expect(index.match(/Global flags:\n\n- `--tags` \(string, multiple\)/g)).toHaveLength(2);
 	});
 
 	it("--llms renders each listed command's sections visible to schema() after its flags", async () => {
@@ -277,7 +297,7 @@ describe("schema", () => {
 		const [root, deploy] = stdout.split("\n## ").slice(1);
 
 		expect(root).toMatch(
-			/- `--json` [^\n]*\n\n### Auth\n\nSet MYCLI_TOKEN\.\n\n### JSON output\n\n--json [^\n]*\n\n### JSON input\n\n--input [^\n]*\n$/,
+			/- `--llms` [^\n]*\n\n### Auth\n\nSet MYCLI_TOKEN\.\n\n### JSON output\n\n--json [^\n]*\n\n### JSON input\n\n--input [^\n]*\n$/,
 		);
 		expect(deploy).toMatch(/\n\n### Safety\n\nRun preview first\.\n$/);
 		expect(stdout).not.toContain("Not for schema");

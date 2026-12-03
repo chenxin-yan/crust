@@ -32,6 +32,21 @@ export type JsonCompatible<T> = T extends JsonValue
 export const jsonErrorDetails: unique symbol = Symbol.for("crustjs.json.errorDetails");
 
 /**
+ * An Error's `code` when it is an identifier-like string (Node's `ENOENT`, an application's
+ * `NOT_FOUND`), which `json()` and MCP print beside the message. The shape is all that is
+ * checked: such a code is published whatever library set it. Any other value, and a `code`
+ * that throws when read, is no code.
+ */
+export function errorCode(error: Error): string | undefined {
+	try {
+		const { code } = error as Error & { readonly code?: unknown };
+		return typeof code === "string" && /^[A-Za-z][\w.-]{0,63}$/.test(code) ? code : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
  * Parse JSON text into a typed value. Without a reviver `JSON.parse` returns only JSON values,
  * which its `any` return type hides, so this is the one place that states it. Nothing is
  * copied or walked: use it where `JSON.parse` was, and check the fields you read afterwards.

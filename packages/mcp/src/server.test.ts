@@ -67,9 +67,12 @@ const fixture = new Crust("fixture", { description: "Fixture", version: "1.2.3" 
 	.add(defineCommand("scalar", (c) => c.action(() => 42)))
 	.add(
 		defineCommand("fail", (c) =>
-			c.flags({ plain: { type: "boolean" } }).action(({ flags }) => {
+			c.flags({ plain: { type: "boolean" }, coded: { type: "boolean" } }).action(({ flags }) => {
 				if (flags.plain) {
 					throw new Error("boom");
+				}
+				if (flags.coded) {
+					throw Object.assign(new Error("No item 2"), { code: "NOT_FOUND" });
 				}
 				throw new CrustError("VALIDATION", "custom failure");
 			}),
@@ -216,6 +219,11 @@ describe("createMcpServer", () => {
 		expect(plain).toMatchObject({
 			isError: true,
 			content: [{ type: "text", text: "Error: boom" }],
+		});
+		const coded = await client.callTool({ name: "fail", arguments: { coded: true } });
+		expect(coded).toMatchObject({
+			isError: true,
+			content: [{ type: "text", text: "NOT_FOUND: No item 2" }],
 		});
 		const badUrl = await client.callTool({
 			name: "echo",

@@ -121,6 +121,17 @@ export function suggestFlag(error: CrustError<"PARSE">, command: CommandSnapshot
 	}
 }
 
+/** Append the closest visible sibling to an unknown-command error's message, for a renderer that prints it. */
+export function suggestCommand(error: CrustError<"COMMAND_NOT_FOUND">): void {
+	const { input, parentCommand } = error.details;
+	const suggestion = findSuggestion(input, commandCandidates(parentCommand.subCommands));
+	const hint = ` Did you mean "${suggestion}"?`;
+	// An application may throw one error object more than once.
+	if (suggestion !== undefined && !error.message.endsWith(hint)) {
+		error.message += hint;
+	}
+}
+
 /** Report a command-not-found failure; loaded only when one occurs. */
 export async function reportUnknownCommand(
 	error: CrustError<"COMMAND_NOT_FOUND">,

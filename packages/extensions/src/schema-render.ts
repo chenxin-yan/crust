@@ -4,8 +4,9 @@ import {
 	commandInputSchema,
 	formatDescription,
 	sectionsFor,
+	sharedInheritedFlags,
 } from "@crustjs/core/tooling";
-import type { CommandDocumentation } from "@crustjs/core/tooling";
+import type { CommandDocumentation, DocumentationFlag } from "@crustjs/core/tooling";
 
 import { resolveCommand } from "./resolve-command.ts";
 import type { CommandSchema } from "./schema.ts";
@@ -35,13 +36,47 @@ function item(token: string, label: string, description: string): string {
 	return `- ${token}${label}${description ? `: ${description}` : ""}`;
 }
 
+function flagItem(flag: DocumentationFlag): string {
+	// A declared value name says more than the type the label already gives.
+	const value =
+		flag.valueName === undefined || flag.valueName === flag.type ? "" : ` <${flag.valueName}>`;
+	return item(
+		flag.spellings
+			.map((spelling, index, all) => `\`${spelling}${index === all.length - 1 ? value : ""}\``)
+			.join(", "),
+		valueLabel(flag.type, flag.multiple, flag.required),
+		formatDescription(
+			flag.description,
+			flag.default,
+			flag.choices,
+			undefined,
+			flag.env,
+			flag.deprecated,
+		),
+	);
+}
+
 /**
  * Compact Markdown index of every visible command: usage, description, args,
- * flags, and the documentation sections visible to `consumer`.
+ * flags, and the documentation sections visible to `consumer`. A flag every
+ * command inherits, documented alike in each, is listed once, before the commands.
  */
 export function renderCommandIndex(root: CommandSnapshot, consumer: string): string {
+	const commands: Array<CommandDocumentation> = [];
+	const collect = (doc: CommandDocumentation) => {
+		commands.push(doc);
+		for (const child of doc.children) {
+			collect(child);
+		}
+	};
+	collect(buildCommandDocumentation(root));
+	const globals = sharedInheritedFlags(commands);
+	const shared = new Set(globals.map((flag) => flag.name));
 	const lines = [`# ${root.meta.name}`];
-	const visit = (doc: CommandDocumentation) => {
+	if (globals.length > 0) {
+		lines.push("", "Global flags, accepted by every command below:", "", ...globals.map(flagItem));
+	}
+	for (const doc of commands) {
 		lines.push("", `## \`${doc.usage}\``);
 		const description = formatDescription(
 			doc.description,
@@ -71,39 +106,18 @@ export function renderCommandIndex(root: CommandSnapshot, consumer: string): str
 		}
 		let heading: string | undefined;
 		for (const flag of doc.flags) {
+			if (flag.inherited && shared.has(flag.name)) {
+				continue;
+			}
 			const next = flag.inherited ? "Global flags" : (flag.heading ?? "Flags");
 			if (next !== heading) {
 				lines.push("", `${(heading = next)}:`, "");
 			}
-			// A declared value name says more than the type the label already gives.
-			const value =
-				flag.valueName === undefined || flag.valueName === flag.type ? "" : ` <${flag.valueName}>`;
-			lines.push(
-				item(
-					flag.spellings
-						.map(
-							(spelling, index, all) => `\`${spelling}${index === all.length - 1 ? value : ""}\``,
-						)
-						.join(", "),
-					valueLabel(flag.type, flag.multiple, flag.required),
-					formatDescription(
-						flag.description,
-						flag.default,
-						flag.choices,
-						undefined,
-						flag.env,
-						flag.deprecated,
-					),
-				),
-			);
+			lines.push(flagItem(flag));
 		}
 		for (const section of sectionsFor(doc.sections, consumer)) {
 			lines.push("", `### ${section.title}`, "", section.body);
 		}
-		for (const child of doc.children) {
-			visit(child);
-		}
-	};
-	visit(buildCommandDocumentation(root));
+	}
 	return lines.join("\n");
 }

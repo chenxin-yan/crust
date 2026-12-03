@@ -269,6 +269,9 @@ describe("command definitions", () => {
 		}
 		notFound(thrown);
 		expect(configured).toEqual([]);
+		// Nor does printing the error: the snapshot is not among its details' own keys.
+		expect(JSON.stringify(outcome.error)).not.toContain("subCommands");
+		expect(configured).toEqual([]);
 
 		// Child metadata is static, so reading it does not run the recipe; the body does.
 		const good = parentCommand.subCommands.good!;

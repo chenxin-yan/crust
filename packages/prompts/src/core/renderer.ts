@@ -210,6 +210,9 @@ function physicalLineCount(content: string, columns: number): number {
  * Error thrown when a prompt requires an interactive TTY but none is available.
  */
 export class NonInteractiveError extends Error {
+	/** Printed by `json()` and MCP, so an agent can tell this failure from others without reading the message. */
+	readonly code = "NON_INTERACTIVE";
+
 	constructor(message?: string) {
 		super(message ?? "Prompts require an interactive terminal (TTY).");
 		this.name = "NonInteractiveError";

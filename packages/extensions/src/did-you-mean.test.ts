@@ -246,4 +246,83 @@ describe("didYouMean", () => {
 			expect(exitCode).toBe(2);
 		},
 	);
+
+	describe.each([
+		["before", [didYouMean(), json()]],
+		["after", [json(), didYouMean()]],
+		["before, in help mode,", [didYouMean({ mode: "help" }), json()]],
+	] as const)("an unknown command under --json, listed %s json()", (_, extensions) => {
+		const app = () =>
+			new Crust("app")
+				.extend(...extensions)
+				.command("math", (m) => m.add(defineCommand("add", (c) => c.action(() => {}))))
+				.add(
+					defineCommand("deploy", (c) =>
+						c.args({ name: "path", type: "string" }).action(({ args, command }) => {
+							throw unknownCommand(command, args.path ?? "");
+						}),
+					),
+				);
+
+		it.each([
+			[["delpoy", "--json"], "delpoy", ["math", "deploy"], ["app"]],
+			[["math", "ad", "--json"], "ad", ["add"], ["app", "math"]],
+		])(
+			"prints JSON on stderr for routing that fails in %j",
+			async (argv, input, available, path) => {
+				const { stdout, stderr, exitCode } = await captureExecute(app(), argv);
+
+				expect(stdout).toBe("");
+				expect(JSON.parse(stderr)).toEqual({
+					code: "COMMAND_NOT_FOUND",
+					message: `Unknown command "${input}". Did you mean "${available.at(-1)}"?`,
+					details: { input, available, commandPath: path },
+				});
+				expect(exitCode).toBe(2);
+			},
+		);
+
+		it("prints JSON for COMMAND_NOT_FOUND an action throws after --json was bound", async () => {
+			const { stderr, exitCode } = await captureExecute(app(), ["deploy", "mth", "--json"]);
+
+			expect(JSON.parse(stderr)).toEqual({
+				code: "COMMAND_NOT_FOUND",
+				message: 'Unknown command "mth".',
+				details: { input: "mth", available: [], commandPath: ["app", "deploy"] },
+			});
+			expect(exitCode).toBe(2);
+		});
+
+		it("suggests once when an application throws the same error again", async () => {
+			const parent = await app().snapshot();
+			const error = unknownCommand(parent, "delpoy");
+			const rethrowing = new Crust("app").extend(didYouMean(), json()).action(() => {
+				throw error;
+			});
+
+			await captureExecute(rethrowing, ["--json"]);
+			const { stderr } = await captureExecute(rethrowing, ["--json"]);
+
+			expect(JSON.parse(stderr)).toMatchObject({
+				message: 'Unknown command "delpoy". Did you mean "deploy"?',
+			});
+		});
+
+		it("keeps the text report without --json", async () => {
+			const { stderr, stdout } = await captureExecute(app(), ["delpoy"]);
+
+			expect(`${stdout}${stderr}`).toContain('Unknown command "delpoy". Did you mean "deploy"?');
+		});
+	});
+
+	it("keeps the text report when --json is typed but json() is not installed", async () => {
+		const app = new Crust("app")
+			.extend(didYouMean())
+			.add(defineCommand("deploy", (c) => c.action(() => {})));
+
+		const { stderr } = await captureExecute(app, ["delpoy", "--json"]);
+
+		expect(stderr).toContain('Unknown command "delpoy". Did you mean "deploy"?');
+		expect(stderr).toContain("Available commands: deploy");
+	});
 });

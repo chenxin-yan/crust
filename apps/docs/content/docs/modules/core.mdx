@@ -76,21 +76,22 @@ const visible = visibleSectionsFor(snapshot, "acme:web-docs");
 
 Each documentation entry holds the Command Snapshot it documents as `snapshot`, so a renderer that walks `children` reads what documentation leaves out, such as `outputSchema`, without looking the child up by name. The property is not enumerable, so serializing or spreading an entry leaves it out.
 
-| Export                                                                             | Role                                                               |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `BUILD_OUT_DIR_ENV` / `SNAPSHOT_PATH_ENV`                                          | Environment variable names for the first-party subprocess protocol |
-| `buildCommandDocumentation()`                                                      | Builds a renderer-ready documentation tree from a Command Snapshot |
-| `formatDefault()` / `formatDescription()`                                          | Formats input defaults and descriptions                            |
-| `isListed()` / `sectionsFor()` / `visibleSectionsFor()`                            | Filters commands and sections for an Extension or its id           |
-| `isInstalledCommandName()` / `INSTALLED_COMMAND_NAME_RULE`                         | Checks and describes the installed command name rule               |
-| `CommandDocumentation` / `DocumentationArg` / `DocumentationFlag` / `UsageSegment` | Documentation model types                                          |
-| `CommandSnapshot`                                                                  | Same type as the root export, for tooling-only imports             |
-| `parseFlagValues()` / `FlagEnvironment`                                            | Resolves flags from their `env` bindings without argv              |
-| `checkNumber()`                                                                    | Checks a number against an `integer` type and `min`/`max`          |
-| `commandInputSchema()` / `CommandInputSchema` / `CommandInputPropertySchema`       | Describes a command's flat JSON input as JSON Schema               |
-| `parseCommandInput()` / `RunInputPayload` / `RunInputValue`                        | Splits flat JSON input into structured `run()` input               |
-| `commandInputFields()` / `CommandInputFields`                                      | Lists a command's arg names and `url` fields for that split        |
-| `standardJsonSchema()`                                                             | Converts a Standard Schema's input or output type to JSON Schema   |
+| Export                                                                             | Role                                                                 |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `BUILD_OUT_DIR_ENV` / `SNAPSHOT_PATH_ENV`                                          | Environment variable names for the first-party subprocess protocol   |
+| `buildCommandDocumentation()`                                                      | Builds a renderer-ready documentation tree from a Command Snapshot   |
+| `formatDefault()` / `formatDescription()`                                          | Formats input defaults and descriptions                              |
+| `sharedInheritedFlags()`                                                           | The flags two or more given commands all inherit with one definition |
+| `isListed()` / `sectionsFor()` / `visibleSectionsFor()`                            | Filters commands and sections for an Extension or its id             |
+| `isInstalledCommandName()` / `INSTALLED_COMMAND_NAME_RULE`                         | Checks and describes the installed command name rule                 |
+| `CommandDocumentation` / `DocumentationArg` / `DocumentationFlag` / `UsageSegment` | Documentation model types                                            |
+| `CommandSnapshot`                                                                  | Same type as the root export, for tooling-only imports               |
+| `parseFlagValues()` / `FlagEnvironment`                                            | Resolves flags from their `env` bindings without argv                |
+| `checkNumber()`                                                                    | Checks a number against an `integer` type and `min`/`max`            |
+| `commandInputSchema()` / `CommandInputSchema` / `CommandInputPropertySchema`       | Describes a command's flat JSON input as JSON Schema                 |
+| `parseCommandInput()` / `RunInputPayload` / `RunInputValue`                        | Splits flat JSON input into structured `run()` input                 |
+| `commandInputFields()` / `CommandInputFields`                                      | Lists a command's arg names and `url` fields for that split          |
+| `standardJsonSchema()`                                                             | Converts a Standard Schema's input or output type to JSON Schema     |
 
 The [tooling entry point](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/tooling.ts) is the full export list.
 

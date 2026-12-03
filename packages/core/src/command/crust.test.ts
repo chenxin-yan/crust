@@ -2979,13 +2979,15 @@ describe("Crust .execute()", () => {
 	});
 
 	it("lets an action decline a word with the error Core raises for an unknown command", async () => {
+		const declined: Array<CrustError<"COMMAND_NOT_FOUND">> = [];
 		const app = new Crust("app").command("tools", (tools) =>
 			tools
 				.args({ name: "name", type: "string", required: true })
 				.command("lint", (lint) => lint.action(() => {}))
 				.command("secret", { hidden: true }, (secret) => secret.action(() => {}))
 				.action(({ args, command }) => {
-					throw unknownCommand(command, args.name);
+					declined.push(unknownCommand(command, args.name));
+					throw declined[0]!;
 				}),
 		);
 		expect(await app.run(["tools"], { args: { name: "lnt" } })).toMatchObject({
@@ -3002,6 +3004,11 @@ describe("Crust .execute()", () => {
 				},
 			},
 		});
+		// The snapshot is for a renderer to read, not to print, and a rebuilt error still has it.
+		const [error] = declined;
+		expect(Object.keys(error!.details)).toEqual(["input", "available", "commandPath"]);
+		const again = new CrustError("COMMAND_NOT_FOUND", "Unknown command.", error!.details);
+		expect(again.details.parentCommand.meta.name).toBe("tools");
 	});
 
 	it('hands a root "passthrough" action every word a subcommand does not take, as typed', async () => {

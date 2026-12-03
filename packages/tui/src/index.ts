@@ -6,6 +6,8 @@ export type { CliRenderer, CliRendererConfig };
 /** Thrown when stdin/stdout is not a TTY. Match with `error.name === "NonInteractiveError"` (same convention as `@crustjs/prompts`). */
 export class NonInteractiveError extends Error {
 	override readonly name = "NonInteractiveError";
+	/** Printed by `json()` and MCP, as for `@crustjs/prompts`' `NonInteractiveError`. */
+	readonly code = "NON_INTERACTIVE";
 
 	constructor(message = "TUI requires an interactive terminal (TTY).") {
 		super(message);

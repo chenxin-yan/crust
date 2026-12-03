@@ -1,6 +1,6 @@
 import { CrustError, defineExtension } from "@crustjs/core";
 import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
-import type { jsonErrorDetails } from "@crustjs/utils/json";
+import type { errorCode, jsonErrorDetails } from "@crustjs/utils/json";
 
 const jsonFlags = {
 	json: {
@@ -9,6 +9,9 @@ const jsonFlags = {
 	},
 } as const;
 
+// A constant, not `json.id`: `jsonRequested()` must not keep the Extension's definition in a bundle.
+const JSON_ID = "crust:json";
+
 /** Any Error may opt into JSON details with the `jsonErrorDetails` property. */
 interface DetailedError extends Error {
 	readonly [jsonErrorDetails]?: unknown;
@@ -16,10 +19,11 @@ interface DetailedError extends Error {
 
 /**
  * `CrustError` serializes through its own `toJSON()`; any other failure exposes only its message
- * (its name when the message is empty, as Core's `Error:` line shows it), plus the details an
- * error opts into with the `detailsKey` property (`jsonErrorDetails`).
+ * (its name when the message is empty, as Core's `Error:` line shows it), its `code` when
+ * `codeOf` (`errorCode`) accepts it, plus the details an error opts into with the `detailsKey`
+ * property (`jsonErrorDetails`).
  */
-function errorData(error: unknown, detailsKey: typeof jsonErrorDetails) {
+function errorData(error: unknown, detailsKey: typeof jsonErrorDetails, codeOf: typeof errorCode) {
 	if (error instanceof CrustError) {
 		return error.toJSON();
 	}
@@ -28,8 +32,10 @@ function errorData(error: unknown, detailsKey: typeof jsonErrorDetails) {
 	}
 	const message = error.message || String(error);
 	const detailed: DetailedError = error;
+	const code = codeOf(error);
 	const details = detailed[detailsKey];
-	return details === undefined ? { message } : { message, details };
+	const data = code === undefined ? { message } : { code, message };
+	return details === undefined ? data : { ...data, details };
 }
 
 /** One NDJSON line of a generator action's stream. */
@@ -38,6 +44,27 @@ const line = (type: "event" | "result", data: string): string =>
 
 /** Per invocation: writes the stdout text its renderer still holds to stderr. */
 const flushHeld = /* @__PURE__ */ new WeakMap<ExtensionContext, () => void>();
+
+/** Invocations whose bound `--json` selected the JSON renderer. */
+const rendering = /* @__PURE__ */ new WeakSet<ExtensionContext>();
+
+/** Whether `--json` is its own word before any `--` in `argv`. */
+function typedJson(argv: ReadonlyArray<string>): boolean {
+	const end = argv.indexOf("--");
+	return (end === -1 ? argv : argv.slice(0, end)).includes("--json");
+}
+
+/**
+ * Whether `json()` renders this invocation's failure: its bound `--json` selected JSON, or the
+ * failure came before flags were bound and `--json` was typed before any `--` with `json()`
+ * installed. `didYouMean()` leaves an unknown command to `json()` then, whatever the `.extend()` order.
+ */
+export function jsonRequested(ctx: ExtensionContext): boolean {
+	if (flushHeld.has(ctx)) {
+		return rendering.has(ctx);
+	}
+	return typedJson(ctx.argv) && ctx.rootCommand.flags.json?.extension === JSON_ID;
+}
 
 /**
  * Adds a recursive `--json` flag. With it, the Command Action's result is
@@ -53,15 +80,16 @@ const flushHeld = /* @__PURE__ */ new WeakMap<ExtensionContext, () => void>();
  * closed stdout), or a failure another Extension's `onError` hook prints, ends
  * the stream without that final line, so consumers should check the exit status. Cleanup that fails after a failure
  * was rendered, or while a cancellation unwinds, is written to stderr as one
- * `{"type":"cleanup","error":…}` line. A `PARSE` error that stops the invocation
- * before the flag is read is written to stderr as JSON too when `--json` was typed
- * before any `--`. Exit codes are unchanged. Adds a "JSON output" section to the root
+ * `{"type":"cleanup","error":…}` line. A `PARSE` or `COMMAND_NOT_FOUND` error that
+ * stops the invocation before the flag is read is written to stderr as JSON too when
+ * `--json` was typed before any `--`. An error that is not a `CrustError` prints its
+ * `code` beside its message when that is an identifier-like string. Exit codes are unchanged. Adds a "JSON output" section to the root
  * command's documentation saying so.
  *
  * @see https://crustjs.com/docs/modules/extensions/json
  */
 export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
-	/* @__PURE__ */ defineExtension("crust:json").factory((extension) =>
+	/* @__PURE__ */ defineExtension(JSON_ID).factory((extension) =>
 		extension
 			.flags(jsonFlags)
 			.sections(() => [
@@ -77,6 +105,7 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 					flushHeld.set(ctx, () => {});
 					return undefined;
 				}
+				rendering.add(ctx);
 				// Loaded only under --json, keeping it out of every CLI's startup.
 				const jsonUtils = await import("@crustjs/utils/json");
 				/** JSON text for `value`, or a clear failure naming `what` when JSON cannot represent it exactly. */
@@ -150,15 +179,11 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 					},
 					error(error) {
 						flush();
+						const data = errorData(error, jsonUtils.jsonErrorDetails, jsonUtils.errorCode);
 						if (streaming && !ended) {
-							ctx.stdout(
-								JSON.stringify({
-									type: "error",
-									error: errorData(error, jsonUtils.jsonErrorDetails),
-								}),
-							);
+							ctx.stdout(JSON.stringify({ type: "error", error: data }));
 						} else {
-							ctx.stderr(JSON.stringify(errorData(error, jsonUtils.jsonErrorDetails)));
+							ctx.stderr(JSON.stringify(data));
 						}
 					},
 					// Always stderr, even while streaming, so stdout keeps exactly one final line.
@@ -166,7 +191,7 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 						ctx.stderr(
 							JSON.stringify({
 								type: "cleanup",
-								error: errorData(error, jsonUtils.jsonErrorDetails),
+								error: errorData(error, jsonUtils.jsonErrorDetails, jsonUtils.errorCode),
 							}),
 						),
 				};
@@ -174,13 +199,15 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 			.postRun((ctx) => flushHeld.get(ctx)?.())
 			// Argv that fails to parse never selects the renderer, but the person still asked for JSON.
 			.onError((error, ctx) => {
-				if (flushHeld.has(ctx) || !(error instanceof CrustError) || !error.is("PARSE")) {
+				if (
+					flushHeld.has(ctx) ||
+					!(error instanceof CrustError) ||
+					!(error.is("PARSE") || error.is("COMMAND_NOT_FOUND"))
+				) {
 					return undefined;
 				}
 				// shortcut: on a `PARSE` failure before binding, a `--json` meant for a passthrough argument also selects JSON here, since the hook cannot see where passthrough starts; upgrade if Core reports that boundary.
-				const end = ctx.argv.indexOf("--");
-				const words = end === -1 ? ctx.argv : ctx.argv.slice(0, end);
-				if (!words.includes("--json")) {
+				if (!typedJson(ctx.argv)) {
 					return undefined;
 				}
 				return () => ctx.stderr(JSON.stringify(error.toJSON()));

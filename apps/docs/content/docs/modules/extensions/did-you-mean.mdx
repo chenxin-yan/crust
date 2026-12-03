@@ -28,7 +28,7 @@ Error: Unknown flag "--forse". Did you mean "--force"?
 - Prefix matches rank first, then fewer edits; ties go alphabetically.
 - Hidden commands are never suggested.
 
-Without a match, the message has no `Did you mean` part.
+Without a match, the message has no `Did you mean` part. Under [`--json`](/docs/modules/extensions/json), the suggestion is added to the error's message instead and `json()` prints the error, whatever the `.extend()` order and `mode`.
 
 It also suggests a flag for an unknown flag, from the flag name in Core's `PARSE` error (`details.reason` is `"unknown-flag"`):
 
