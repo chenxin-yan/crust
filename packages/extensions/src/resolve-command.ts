@@ -32,20 +32,17 @@ export function resolveCommand(
 				);
 		if (!match) {
 			const subCommands = command.subCommands;
-			const details = {
-				input: segment,
-				available: Object.entries(subCommands)
-					.filter(([, child]) => isListed(child))
-					.map(([name]) => name),
-				commandPath: [root.meta.name, ...canonical],
-				parentCommand: command,
-			};
-			// Not enumerable, as on the error Core raises: read by renderers, left out of its JSON.
-			Object.defineProperty(details, "parentCommand", { enumerable: false });
 			throw new CrustError(
 				"COMMAND_NOT_FOUND",
 				`Unknown command "${[...canonical, segment].join(" ")}".`,
-				details,
+				{
+					input: segment,
+					available: Object.entries(subCommands)
+						.filter(([, child]) => isListed(child))
+						.map(([name]) => name),
+					commandPath: [root.meta.name, ...canonical],
+					parentCommand: command,
+				},
 			);
 		}
 		canonical.push(match[0]);

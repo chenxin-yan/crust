@@ -79,18 +79,14 @@ function commandNotFoundIn(
 	candidate: string,
 	commandPath: ReadonlyArray<string>,
 ): CrustError<"COMMAND_NOT_FOUND"> {
-	const details = {
+	return new CrustError("COMMAND_NOT_FOUND", `Unknown command "${candidate}".`, {
 		input: candidate,
 		available: Object.entries(parentCommand.subCommands).flatMap(([name, child]) =>
 			isListed(child) ? [name] : [],
 		),
 		commandPath: [...commandPath],
 		parentCommand,
-	};
-	// For a renderer to read, not to print: enumerable, the snapshot would put the command tree in
-	// the error's JSON, building every lazy command on the way.
-	Object.defineProperty(details, "parentCommand", { enumerable: false });
-	return new CrustError("COMMAND_NOT_FOUND", `Unknown command "${candidate}".`, details);
+	});
 }
 
 // ────────────────────────────────────────────────────────────────────────────
