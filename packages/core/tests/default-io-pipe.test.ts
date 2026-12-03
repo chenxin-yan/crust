@@ -414,4 +414,28 @@ process.exitCode = 0;
 			}
 		},
 	);
+
+	// A sandbox can refuse fstat on an inherited descriptor: the check must not then answer for isatty.
+	it.runIf(fdWriter && runtimes.includes("node"))(
+		"leaves isTTY to isatty when fstat fails (node)",
+		() => {
+			const source = `${importCore("dist/index.js")}const fs = process.getBuiltinModule("node:fs");
+fs.fstatSync = () => {
+	throw new Error("EPERM");
+};
+process.getBuiltinModule("node:tty").isatty = () => true;
+await new Crust("probe")
+	.action(({ stdout }) => {
+		fs.writeSync(2, String(stdout.isTTY));
+	})
+	.execute({ argv: [] });
+`;
+			const { stderr, status } = spawnSync("node", ["--input-type=module", "--eval", source], {
+				stdio: ["ignore", "pipe", "pipe"],
+				encoding: "utf8",
+				timeout: 5000,
+			});
+			expect({ stderr, status }).toEqual({ stderr: "true", status: 0 });
+		},
+	);
 });
