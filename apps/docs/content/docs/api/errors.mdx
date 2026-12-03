@@ -75,7 +75,7 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
 | `context-after-disposal`                                                          | Any Context is pulled after disposal                                                                                                                                                                                                             |
 | `duplicate-section`                                                               | A Context's section title matches a command section or another Context's section on the same command                                                                                                                                             |
 
-The reasons about names, spellings, collisions, sections, and unowned keys come from the [definition checks](/docs/api/crust#definition-checks): they are raised when the CLI runs from source and by `crust build`, never by a built CLI. The Context reasons, `missing-extension`, `extension-defer-after-setup`, `foreign-group-handle`, and `foreign-handle` are raised wherever the CLI runs, except `context-flags-not-parsed` when preparation throws it for a same-name Context or provider whose flags differ from the declared Context's, which is a definition check too. A definition that is not an object, such as a string, an array, or `undefined`, is a TypeScript error and is not checked at runtime.
+Reasons about names, spellings, collisions, sections, unowned keys, and mismatched same-name Context flags come from the [definition checks](/docs/api/crust#definition-checks) (source runs and `crust build` only). Runtime composition and lifecycle errors (missing Contexts or Extensions, cycles, disposal misuse, and foreign handles) are always checked.
 
 ### `ParseErrorDetails`
 
@@ -108,7 +108,7 @@ Every schema failure in one invocation is aggregated into one `VALIDATION` error
   name="CommandNotFoundErrorDetails"
 />
 
-`available` lists visible children only. `parentCommand` is a snapshot for a renderer to read. `CrustError` makes it non-enumerable on the details it is given, so `JSON.stringify(error)`, a spread, and `Object.keys(error.details)` leave it out; frozen details are left as they are. Both read only the children's static metadata, so a sibling whose recipe throws cannot replace this error; reading a child's body from `parentCommand` builds it.
+`available` lists visible children only. `parentCommand` is a snapshot for renderers and is omitted from `JSON.stringify(error)` and object enumeration. Both read only static child metadata, so a sibling whose recipe throws cannot shadow this error; reading a child's body from `parentCommand` materializes it.
 
 ### `EnvErrorDetails`
 
@@ -137,11 +137,7 @@ Every issue the `.output()` schema reports for one result is aggregated into one
 | Extension hooks before the action (including `bindInput`, `bindText`, and `defaults` values), validation, Context setup, Command Action, `.output()` validation | `failed` outcome after `postRun` hooks | Rendered via `onError`; exit `1` (`2` for a `PARSE` or `VALIDATION` error)                                               |
 | Cancellation (an `AbortError`, even when cleanup then fails)                                                                                                    | `failed` outcome                       | Offered to `onError`, else only cleanup failures render; exit `130` (`143` after `SIGTERM`, `141` after a closed stdout) |
 
-When definition checks run:
-
-- `.add()` checks sibling names and aliases immediately. Recipes, inherited flags, and Context demands are checked when commands materialize on first use; `at()` can also throw these while resolving a path.
-- `.extend()` checks nothing at the call. Extension flag and command collisions and missing Contexts for an Extension's `.use()` or `.provide()` are preparation errors.
-- `await app.snapshot()` materializes and validates the full tree without running Command Actions, and rejects with any deferred definition or preparation error.
+For when each definition check runs, see [Definition checks](/docs/api/crust#definition-checks).
 
 After a lifecycle failure:
 

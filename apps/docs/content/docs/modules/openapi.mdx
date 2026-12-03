@@ -54,19 +54,11 @@ spec: new URL("./acme.openapi.jsonc", import.meta.url),
 - The file may be JSONC: comments and trailing commas are allowed, whatever its name. Name it `<name>.openapi.jsonc` to have it [typed](#typed-client).
 - A file that cannot be read or parsed fails with `api: cannot read the OpenAPI document "<file>" (<reason>)`, and exit code 1.
 
-[`crust build`](/docs/guide/build-and-distribution) writes the document's data files to `<id>/` in the build output (`id` defaults to `"openapi"`), and a built CLI reads them there with [`artifactPath(id)`](/docs/api/crust#artifactpathpath). The entry never imports the document, so it stays out of the bundle, and start-up depends on the command that runs, not on the size of the API:
+[`crust build`](/docs/guide/build-and-distribution) writes the document's data files into `<id>/` in the build output (`id` defaults to `"openapi"`), keeping the spec out of the bundle and lazy-loading operations per command group so startup stays fast regardless of spec size.
 
-| File                                 | Holds                                                                                                                  | Read                                                    |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `index.json`                         | The generated root commands and top-level groups, with their descriptions                                              | At start, when the app reads `acme.commands`            |
-| `root.json`, `groups/g-<group>.json` | The part of the document the root commands, or one top-level group, need: their operations and every `$ref` they reach | When one of those commands first runs or shows its help |
-| `spec.json`                          | The whole document, as plain JSON                                                                                      | For `api --list`, `api --spec` and `call()`             |
-
-- A command reads only the operations it needs from its file. Anything that walks every command, such as `--llms`, a completion script, or MCP's list of tools, reads every file.
-- When the group files would total more than twice the document's bytes (a spec whose schemas all reference each other), they are not written, and every command reads `spec.json`.
-- The files describe the commands of the app that was built: take `acme.extension` and `acme.commands` from the same handle, and add `acme.commands` whole (`exclude` an operation to leave it out). Otherwise `crust build` fails with a `DEFINITION` error naming this handle's commands that are missing or different (by path, arguments, flags, description or hidden state), or saying the app's are another handle's, and a run from source fails with one when the app holds the generated commands of another handle of the same call. Commands you `.add()` are yours, so handles may share them. An app that never reads `acme.commands` gets only `spec.json`, whatever commands of its own it has, and nothing of it is checked; one that reads them from a handle that generates none also gets the index, empty.
-- Several bins of one CLI can share one API: `crust build` merges the identical files each one writes.
-- Like skills and man pages, a standalone executable needs the `<id>` directory beside it, and the directory belongs to the build that wrote it: never copy one from another build. A built CLI without it has no generated commands, and every invocation fails with ``api: the OpenAPI data was not found at "<dir>/index.json". Run `crust build` first, and ship its "<id>" directory with the CLI.`` and exit code 1, or 2 when the arguments are a usage error without the generated commands, such as one of their names. The same message names any other missing file when a command needs it, and an `index.json` that is damaged or of another version of `@crustjs/openapi` fails every invocation the same way, naming it. Extend `acme.extension` before [`didYouMean()`](/docs/modules/extensions/did-you-mean): an Extension extended earlier reports a command it cannot find first.
+- Take `acme.extension` and `acme.commands` from the same handle, and add `acme.commands` whole (use `exclude` to omit operations). Mixing handles fails with a `DEFINITION` error.
+- Several bins of one CLI can share one API: `crust build` merges the identical files each bin writes.
+- Like skills and man pages, ship the `<id>/` directory beside a standalone executable; it belongs to the build that wrote it.
 
 A plain object, such as a small inline spec or one in a test, works too: it is kept in memory, bundled with the CLI, and the build writes nothing.
 
@@ -122,30 +114,7 @@ Both read the spec this way:
 - A path item that is itself a local `$ref` (such as to `components.pathItems`) is followed.
 - Keys of `paths` that do not start with `/`, such as `x-*` extensions, are skipped.
 
-`--spec` resolves local JSON Pointer `$ref`s (`#/...`, URI-encoded or not), writing each target once, so the output stays as small as the spec, even for large public specs with schemas shared across thousands of places:
-
-- A target used once in the output replaces its `$ref`, keeping sibling keys such as `description`.
-- A target used more than once, or recursively, keeps its `$ref`s and is written once under a top-level `$refs` object, keyed by the `$ref` text:
-
-  ```json
-  {
-    "method": "POST",
-    "path": "/users",
-    "requestBody": {
-      "content": { "application/json": { "schema": { "$ref": "#/components/schemas/User" } } }
-    },
-    "$refs": {
-      "#/components/schemas/User": {
-        "type": "object",
-        "properties": {
-          "friends": { "type": "array", "items": { "$ref": "#/components/schemas/User" } }
-        }
-      }
-    }
-  }
-  ```
-
-- Other `$ref`s, such as external files, `#anchor`, or a pointer to nothing, stay as is.
+`--spec` resolves local JSON Pointer `$ref`s (`#/...`), inlining single-use targets and writing shared or recursive targets once under a top-level `$refs` map so output stays compact. External or unresolvable `$ref`s stay as-is.
 
 ### Send requests
 
@@ -162,7 +131,7 @@ my-cli api /users --paginate                       # every page, one JSON line e
 
 | Flag                        | Behavior                                                                                                                                                                                                           |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `-X, --method`              | HTTP method. Default: `GET`, or `POST` when fields or a body are given. See [methods](#methods)                                                                                                                    |
+| `-X, --method`              | HTTP method (upper-cased; default `GET`, or `POST` when fields or a body are given). Invalid or unsupported methods fail with a `PARSE` error before sending                                                       |
 | `-F, --field key=value`     | Repeatable. `true`, `false`, `null`, and JSON numbers become JSON values; anything else, such as `007`, stays a string. A number too large for a double, such as `1e309`, is rejected                              |
 | `--body <value>`            | Request body: inline, `@path` (relative to the working directory, `~` expanded), or `-` for all of stdin. Stdin already read to the end, such as by `--input -` from the `jsonInput()` Extension, is an empty body |
 | `-H, --header 'Key: Value'` | Repeatable request header. Overrides the `auth` header of the same name                                                                                                                                            |
@@ -172,26 +141,18 @@ my-cli api /users --paginate                       # every page, one JSON line e
 - A JSON object holds one value per key, so a key given twice in a field body, such as `-F tag=a -F tag=b`, fails with a `PARSE` error before any request; send a list or a nested value as JSON with `--body '{"tag":["a","b"]}'`. In the query, each one is sent, as OpenAPI sends a list parameter: `?tag=a&tag=b`.
 - A body is sent with `Content-Type: application/json` unless a header sets it.
 
-#### Methods
-
-`-X` takes an HTTP method token ([RFC 9110](https://www.rfc-editor.org/rfc/rfc9110#name-methods)): letters, digits, and ``!#$%&'*+-.^_`|~``.
-
-- The method is sent in upper case whatever its case, so `-X patch` sends `PATCH`.
-- An empty value or one with spaces or other characters, such as `-X "DELETE "`, fails with a `PARSE` error before any request.
-- So does a method the runtime's `fetch()` would not send, naming what it would send instead: one Node's `fetch()` forbids, such as `CONNECT`, or, on Bun, one it does not know, which its `fetch()` would send as `GET`.
-
 #### `--paginate`
 
 After each successful page, `--paginate` calls `paginate(response)` with a copy of the response, so it may read headers or the body. It requests the page `paginate` returns, until it returns `undefined`.
 
 - A returned request without `init` reuses the previous request's method, headers, and body.
-- Each page body is printed as one JSON line (NDJSON), so `my-cli api /users --paginate | jq -s` collects the pages into one array, like `gh api --paginate --slurp`. (Without `--slurp`, `gh api` instead joins array pages into one array.) JSON is compacted by removing whitespace outside strings, so numbers keep their exact digits; any other text body, including an empty one, is printed as a JSON string. A page body that is not valid UTF-8 has no JSON line, so it fails the command with exit code 1; pages already printed stay printed.
+- Each page body is printed as one JSON line (NDJSON), so `my-cli api /users --paginate | jq -s` collects the pages into one array. JSON is compacted without altering number precision; any other text body, including an empty one, is printed as a JSON string. A page body that is not valid UTF-8 fails the command with exit code 1; pages already printed stay printed.
 - If `paginate` returns the request just sent (same resolved URL and method, without a new `init`), it fails with exit code 1 instead of looping. Pages already printed stay printed.
 - Without a `paginate` option, `--paginate` fails before any request.
 
 ### Origins and credentials
 
-Like `gh api`, the request must stay on the base URL's origin (scheme, host, and port, after URL normalization), so credentials never reach a host given on the command line.
+Requests must stay on the base URL's origin (scheme, host, and port, after URL normalization), so credentials never reach a host given on the command line.
 
 - An absolute URL to another origin, including tricks such as `https://api.example.com@evil.example`, fails with a `PARSE` [`CrustError`](/docs/api/errors) naming the URL and the allowed origin, before any request.
 - `..` segments may leave the base URL's path: the boundary is the origin, not the path prefix.
@@ -217,8 +178,8 @@ $ my-cli api preview /users/42 -X DELETE            # a request path, with the f
 - Nothing runs that could have an effect: no `.auth()` call, no Context set up (so no credential or keyring read), no [`.onConfirm()`](#confirmation) handler, no [`bind`](#overrides) function, no request. A bound parameter or body field stays the placeholder `{name}`, and its name is listed in `bound`. Headers the client adds, such as the `auth` ones, are not shown.
 - `Authorization`, `Proxy-Authorization`, `Cookie` and `X-Api-Key` headers given with `-H` show as `<redacted>`. Query parameters and body fields are shown as given.
 - The generated command's arguments and flags are parsed with its own definitions, environment fallbacks and defaults. No hook runs, so values other Extensions bind during set-up are not applied: `--input` from [`jsonInput()`](/docs/modules/extensions/json-input) is left out, and the preview fails as the command would without it. A [`@crustjs/config`](/docs/modules/config) setting reaches a request only through a `bind`, so its parameter stays the placeholder too.
-- A target starting with `/` is a request path, and `api preview` takes the `-X`, `-H`, `-F`, `--body` and `--paginate` flags of [`api <path>`](#send-requests) for it. It never reads stdin: `--body -` is refused, and `--body @file` reads only a regular file of at most 16 MiB, so `@/dev/stdin` or a FIFO is refused too. Any other target is a generated command's path, through an alias too, and at any place the app adds `acme.commands`, even more than one; its own flags go after `--`. Below the first place, a command is told apart only by its path and shape, so where a path there fits two operations of the same shape, `api preview` refuses it and names the paths to preview instead. `--paginate` previews the first page's request without calling `paginate`, and fails as `api <path> --paginate` does when the CLI configures no pagination.
-- It declares an [output schema](/docs/api/crust#outputschema), so `--json` prints only the preview. Like `api`, it is an Extension's command, so [MCP](/docs/modules/mcp#tools) offers it as a tool only when `include` names it: `include: [["api", "preview"]]` exposes the preview without the request-sending `api` tool, and `include: [["api"]]` exposes both.
+- A target starting with `/` previews `api <path>` with its request flags (`-X`, `-H`, `-F`, `--body`, `--paginate`), without reading stdin (`--body -` is refused). Any other target previews a generated command path (including aliases), with the command's own arguments and flags after `--`. `--paginate` previews the first page without calling `paginate`, and fails when no pagination is configured.
+- It declares an [output schema](/docs/api/crust#outputschema), so `--json` prints only the preview. See [Which to use](#which-to-use) for exposing `api preview` as an MCP tool.
 
 A request path always starts with `/`, so `api preview` never shadows one: `my-cli api /preview` requests `/preview`.
 
@@ -227,7 +188,7 @@ A request path always starts with `/`, so `api preview` never shadows one: `my-c
 The response body goes to stdout:
 
 - When stdout is not a terminal, such as a pipe, a file, or an `execute({ io })` sink, the body is written as its exact bytes, whatever its `Content-Type`, so `my-cli api /export.zip > export.zip` works and a text body keeps its line endings. Output captured by [`run()`](/docs/api/crust#runpath-input-options) or `captureExecute()`, and so an [MCP](/docs/modules/mcp) tool result, is text: those bytes decoded as UTF-8, so a binary body arrives with replacement characters.
-- To a terminal, the body is printed as text, ending with exactly one newline; an empty body prints nothing. A body that is not valid UTF-8 can't be printed as text and fails the command with exit code 1 after the request, as `gh api` and `curl` refuse to print binary to a terminal; a non-2xx one is left out, and the command fails with the `ApiResponseError`.
+- To a terminal, the body is printed as text, ending with exactly one newline; an empty body prints nothing. A body that is not valid UTF-8 fails the command with exit code 1 after the request; a non-2xx binary body is omitted and the command fails with `ApiResponseError`.
 
 | Failure                                                                                                                                                                   | Result                                                                                                                                                                                        |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -253,11 +214,10 @@ $ my-cli api /users/9 --json
 | `api --list`            | An array of `{ method, path, operationId?, summary?, unavailable? }`                                                                                                            |
 | `api --spec <target>`   | The definition `--spec` prints, as above                                                                                                                                        |
 | `api <path>`            | The response body: parsed when it is JSON, otherwise its text as a JSON string; nothing for an empty body. A body that is not UTF-8 fails the command, since JSON can't hold it |
-| `api <path> --paginate` | One array of every page's body as above (an empty body is `""`), like `gh api --paginate --slurp`; a failing page fails the command and prints no page                          |
+| `api <path> --paginate` | One array of every page's body as above (an empty body is `""`); a failing page fails the command and prints no page                                                            |
 | `api preview …`         | The [preview](#preview-a-request) object                                                                                                                                        |
 
-- A non-2xx body is written to stderr, followed by the error JSON, whose `details` hold the `status`.
-- JSON numbers are read as JavaScript numbers, so digits beyond double precision are lost and `-0` becomes `0`. Without `--json`, the body is printed exactly, and `--paginate` pages keep their exact digits.
+A non-2xx body is written to stderr, followed by the error JSON, whose `details` hold the `status`.
 
 ## Generated commands
 
@@ -319,7 +279,7 @@ A command gets `--paginate` when a `paginate` function applies (an override's, e
 
 <include lang="ts">../../../examples/modules/openapi.ts#unwrap</include>
 
-A tuple schema (`prefixItems`) gets no `--paginate`. Its result is every page's result joined into one array, as `paginate` requests them, and the advertised schema leaves out the limits of one page's list (`minItems`, `maxItems`, `uniqueItems`, `contains`); the items keep theirs. Without `--paginate` offered, a spec parameter named `paginate` is an ordinary flag. An override's `paginate` on an operation whose result is known not to be a list, or is a tuple, leaves the operation out and fails `crust build` (`paginate-needs-array`); `defineApi`'s `paginate` is offered only where it applies. A page whose result is not a list fails, naming the operation, and so does a `paginate` that returns the request just sent. With and without `--paginate`, the result is a list of the same items, so one output schema describes both. (`api <path> --paginate` instead prints one JSON line per page.)
+With `--paginate`, every page's array result is joined into one array (unlike `api <path> --paginate`, which prints one JSON line per page), so one output schema describes both paginated and single-page calls. Tuple schemas do not get `--paginate`, and an override's `paginate` on a non-list or tuple result fails `crust build` (`paginate-needs-array`); `defineApi`'s `paginate` is offered only where it applies. A page whose result is not a list, or a `paginate` callback that returns the request just sent, fails the command. Without `--paginate` offered, a spec parameter named `paginate` remains an ordinary flag.
 
 ### Collisions and left-out operations
 
@@ -393,18 +353,13 @@ A CI job can bump the pin and open a pull request with the new snapshot for revi
 
 ## How the spec is read
 
-Generated commands, `api --list` marks and `crust build` read the spec's operations one way. They walk `paths` the way [`api --list`](#browse-the-spec) does, in the same order, and normalize each operation once:
+Generated commands, `api --list` markers, and `crust build` support OpenAPI 3.0 and 3.1 documents without mutating the spec:
 
-- Local `$ref`s are followed for path items, parameters, request bodies, responses, and each top-level schema. Deeper `$ref`s inside schemas stay as they are, so a recursive schema stays finite.
-- Each schema is published as a JSON Schema 2020-12 schema that means what the API's schema means. Only these changes are made; everything else, such as `allOf`, stays as written:
-  - In a 3.1 document, a schema `$ref` with keywords beside it applies in place like a one-member `allOf`: the keywords stay as written, and the resolved target becomes the first member of their `allOf`. A `$ref` alone is replaced by its target. Boolean schemas (`true`, `false`) stay booleans.
-  - In a 3.0 document, the dialect differences are translated at every inline level: `nullable: true` adds `"null"` to `type` (`{ type: ["string", "null"] }`), the boolean `exclusiveMinimum` / `exclusiveMaximum` become the numeric form, and a `$ref` keeps no sibling keywords, which 3.0 ignores. A schema reached through a nested `$ref` is still in the document's own 3.0 form.
-- The path item's `parameters` are merged in: an operation parameter with the same `name` and `in` replaces the shared one. `Accept`, `Content-Type`, and `Authorization` header parameters are left out, as OpenAPI says to ignore them.
-- A request body or response with several media types is read through its JSON one (`application/json` or `application/*+json`), else its first.
-- `security` is the operation's, else the document's; `[]` marks a public operation.
-- The spec is never modified.
+- Local `$ref`s are resolved for path items, parameters, request bodies, responses, and top-level schemas, and OpenAPI 3.0 schemas are normalized to JSON Schema 2020-12.
+- Path-item `parameters` are merged into each operation (operation parameters with the same `name` and `in` take precedence); `Accept`, `Content-Type`, and `Authorization` header parameters are ignored per OpenAPI.
+- Request bodies and responses prefer JSON media types (`application/json` or `application/*+json`), falling back to the first declared media type. `security` falls back to the document-level setting (`[]` marks a public operation).
 
-Each operation is an `Operation`, the `op` that [`.each()`](#overrides) receives:
+Each operation is exposed to [`.each()`](#overrides) as an `Operation`:
 
 <auto-type-table path="../../../../../packages/openapi/src/operations.ts" name="Operation" />
 
@@ -412,26 +367,24 @@ Each of its `params`:
 
 <auto-type-table path="../../../../../packages/openapi/src/operations.ts" name="Param" />
 
-Deprecated operations are read too, and left out of the generated commands unless an override sets `exclude: false`.
+Deprecated operations are read too, and omitted from generated commands unless an override sets `exclude: false`. `api --list` and `api --spec` stay permissive, reading documents without a version and operations without an `operationId`.
 
-`api --list` and `api --spec` stay permissive: they also read documents without a version and operations without an `operationId`, also in a CLI built without generated commands.
+Spec names (`operationId`s, tags, parameter names, and body fields) are kebab-cased into command, group, and flag names (for example, `deleteWebhook` -> `delete-webhook`, `notification_url` -> `notification-url`), and compared after kebab-casing.
 
-When Crust turns spec names (operationIds, tags, parameter and body field names) into command, group, or flag names, it kebab-cases them: a capital after a lowercase letter or digit, and the last capital of a capital run followed by a lowercase letter, start a word, and every run of other characters than ASCII letters and digits is one `-`. So `DeleteWebhook` and `deleteWebhook` both become `delete-webhook`, `notification_url` becomes `notification-url`, and `getHTTPResponse` becomes `get-http-response`, while plural acronyms split before their last capital: `CAs` becomes `c-as` and `AAGUIDs` becomes `aagui-ds`. Names are compared after kebab-casing, so two that differ only in case or separators are the same name.
-
-When Crust maps an operation's inputs to a command, it cannot offer:
+Generated commands cannot offer inputs for:
 
 - a path parameter that is not a scalar in style `simple`;
 - a query (style `form`) or header (style `simple`) parameter in another style, or one that is not a scalar or an array of scalars;
 - a parameter described by `content`, or a cookie parameter;
 - a request body that is not JSON, such as form-encoded or multipart.
 
-Such an input leaves the operation out only when the operation cannot be called without it: a required one does; an optional one gets no flag, and stays reachable through `api <path>`.
+An unsupported input skips the operation only when required; an optional one gets no flag and stays reachable through `api <path>`.
 
 ## The API client
 
 `acme.client` is the `api` Context. A command that declares it with `.use(acme.client)` gets the client: `call()` for an operation of the spec, and `fetch()` for any request, both bound to the base URL and [`.auth()`](#authfn).
 
-Each `.auth()` makes a new `client`, which the handles chained after it share; before any `.auth()`, every handle shares one client that sends no credentials. Take a command's client from the handle whose `extension` the app extends, or from one before it after the same `.auth()`. A command with another client fails to compile where the app adds it (`FIX_DEPENDENCY_TYPE`), also one that uses the client of a handle before `.auth()` and is `.add()`ed to a handle after it. The types tell clients apart by the types of the Contexts their `auth` reads only: a client of another `.auth()` that reads Contexts of the same types, or of an `.auth()` that reads none against the handle before it, compiles. Its requests then use the `auth` of the handle the app extends, provided the command parses the flags of the Contexts that `auth` reads; otherwise the command fails with a `DEFINITION` error and sends nothing.
+Each `.auth()` creates a new `client` shared by handles chained after it. Take a command's `client` from the handle whose `extension` the app registers (or an earlier handle after the same `.auth()`); mixing clients from different `.auth()` chains fails at compile time or with a `DEFINITION` error at runtime.
 
 `ApiClient<Operations>` is the client of an `auth` that reads no Contexts. A helper that takes any handle's client is generic in them:
 
@@ -443,13 +396,9 @@ Each `.auth()` makes a new `client`, which the handles chained after it share; b
 
 Sends the operation with that `operationId`, as `whoami` does above. `input` holds the operation's `path`, `query` and `header` parameters by name, and its `body`:
 
-- A parameter value is a scalar, an array of scalars, or an object of scalars, serialized by the parameter's `explode` as OpenAPI says. Cookie parameters are never sent.
-- Path parameters fill the path template, percent-encoded (style `simple`): an array as `a,b`, an object as `k,v` or exploded `k=v`. A value that would make an empty, `.` or `..` path segment is rejected, since the URL would address another resource, such as `/users/..` the API's root.
-- Query parameters are sent in style `form`: an array repeats the parameter (`?tag=a&tag=b`), or with `explode: false` is comma-separated (`?tag=a,b`); an object sends each property as a parameter (`?role=admin`), or with `explode: false` as `?filter=role,admin`.
-- Header parameters are sent as headers (style `simple`), like path values without percent-encoding.
-- `body` is sent as JSON, with the operation's JSON media type as `Content-Type`.
-- When a 2xx response of the operation declares JSON, the request asks for it with `Accept: application/json` (and the operation's own `+json` types), unless `input.header` sets `Accept` (or `accept`), which the typed input allows for every operation, next to the headers the spec declares.
-- The request goes through [`fetch()`](#fetchpath-init), so it gets the same base URL, auth, redirects and [401 retry](#authentication). An operation with `security: []` is public: it is sent with `auth: false`.
+- `path` (style `simple`, percent-encoded), `query` (style `form`), and `header` (style `simple`) parameters accept scalars, arrays of scalars, or objects of scalars, serialized according to OpenAPI's `explode` setting. Path values that would produce empty, `.`, or `..` segments are rejected, and cookie parameters are never sent.
+- `body` is serialized as JSON with the operation's JSON `Content-Type`. When a 2xx response declares JSON, `Accept` is set accordingly unless `input.header` overrides it.
+- Requests go through [`fetch()`](#fetchpath-init), inheriting base URL, auth, redirects, and [401 retry](#authentication); operations with `security: []` send `auth: false`.
 
 It resolves to:
 
@@ -464,23 +413,16 @@ It resolves to:
 
 Every `ApiResponseError` also holds the response's `headers`, such as `Retry-After`.
 
-Before any request, `call()` fails with a `VALIDATION` [`CrustError`](/docs/api/errors) for a missing required parameter or body, a parameter the operation does not have, or a body it does not take; for a path value that would make an empty, `.` or `..` segment, a header value HTTP does not allow, or a body `JSON.stringify()` cannot send (a function, a symbol, a cycle, a `BigInt`), whose messages never repeat the value; and for an input it cannot send: a body that is not JSON, a parameter in another style or described by `content`, a required cookie. Use `fetch()` for those. An `operationId` the spec does not have, or that several operations share, fails with an error naming it, and so does a spec that cannot be read ([The spec](#the-spec)). Errors of the request itself, such as a network error, a refused redirect or an error `auth` throws, reject `call()` as they reject [`fetch()`](#fetchpath-init); the table above lists the rest. `call()` does not paginate; use `fetch()` with your own loop, or `api <path> --paginate`.
+Before sending, `call()` fails with a `VALIDATION` [`CrustError`](/docs/api/errors) for missing required inputs, unknown parameters or unexpected bodies, unsafe path segments, invalid header values, non-JSON-serializable bodies, or inputs it cannot serialize (non-JSON bodies, unsupported parameter styles, `content` parameters, or required cookies—use `fetch()` for those). Unknown or duplicate `operationId`s fail with an error, and request/transport failures reject as in [`fetch()`](#fetchpath-init). `call()` does not paginate; use `fetch()` in a loop or `api <path> --paginate`.
 
 ### `fetch(path, init?)`
 
-Resolves `path` like `api <path>` and returns the `Response`.
+Resolves `path` like `api <path>` and returns the `Response`, enforcing the same [origin and credential rules](#origins-and-credentials):
 
 - A `path` off the base URL's origin rejects with a `TypeError` before any request.
-- It adds the `auth` headers the request does not set itself.
-- It passes the invocation's cancellation signal unless `init.signal` is given.
-- With `init.auth: false`, for a public operation, neither the request nor its redirects call `auth` or carry its headers. Until `auth` has run in the invocation its header names are unknown, so only `Authorization`, `Cookie`, and `Proxy-Authorization` are stripped from such a request on another origin.
-
-Unless `init.redirect` is `"manual"` or `"error"`, `fetch()` follows redirects itself, with the global `fetch()`'s rules:
-
-- `http:` and `https:` targets only, at most 20 redirects per request, counted across origins.
-- `301` and `302` turn a `POST`, and `303` any method but `GET` and `HEAD`, into a bodyless `GET`.
-- A redirect to another origin continues without `Authorization`, `Cookie`, `Proxy-Authorization`, or any header named like an `auth` header, even when the request set its value.
-- After a redirect, the response (and its `clone()`) reports `redirected` as `true` and `url` as the final URL.
+- Adds `.auth()` headers not already set on the request, and forwards the invocation's cancellation `signal` unless `init.signal` is given.
+- With `init.auth: false` (used for public operations), `auth` is not called and no `auth` headers are added.
+- Unless `init.redirect` is `"manual"` or `"error"`, follows up to 20 `http:`/`https:` redirects, stripping credential headers on cross-origin hops and preserving `response.redirected` and `response.url`.
 
 ### `.auth(fn)`
 
@@ -554,9 +496,7 @@ user.nickname;
 - The result is typed, not validated: nothing checks a response against the spec at run time, so an API that answers otherwise than its spec says gives a value whose type does not match. Where that matters, check the result with a schema.
 - With one spec registered, every handle uses it. With several, pass `id` set to the spec's name (`id: "acme"` for `acme.openapi.jsonc`); `id` also names the directory `crust build` writes the document to.
 
-Editors run the mapper only when allowed to: VS Code asks for workspace trust and the content mapper permission. An editor that starts TypeScript's language server (`tsc --lsp --stdio`) itself must pass `runExternalCode: true` in its initialization options (in Neovim, `init_options = { runExternalCode = true }`).
-
-Where the mapper does not run (TypeScript 7.0 or older, 7.1 without `--runExternalCode`, which also reports `TS18068`, an editor without the opt-in, type-aware lint such as oxlint's), or with several specs registered and no `id`, `call()` is untyped: any `operationId` compiles, `input` only has to have the shape above, and the result is `unknown`. Override names are plain strings then, checked by [`crust build`](#what-crust-build-checks). Calls still compile; code that reads a field of a result fails with `TS18046` until the mapper runs. See inspex's README for its diagnostics and limits.
+Editors require opting in to external code execution (for example, workspace trust and content mapper permission in VS Code, or `runExternalCode: true` in LSP initialization options). When the mapper is not running—or when multiple specs are registered without `id`—`call()` falls back to untyped (`unknown` result) and override keys become plain strings still checked by [`crust build`](#what-crust-build-checks). See inspex's README for editor setup, diagnostics, and limits.
 
 ## Authentication
 
@@ -566,18 +506,18 @@ Where the mapper does not run (TypeScript 7.0 or older, 7.1 without `--runExtern
 
 <auto-type-table path="../../../../../packages/openapi/src/client.ts" name="AuthAttempt" />
 
-When a request gets a 401, it is sent again once with the attempt `retry(response, { signal })` returns, if all of these hold; otherwise the 401 is returned as is:
+When a request gets a `401`, it is retried once with the attempt `retry(response, { signal })` returns when all of these hold (otherwise the `401` is returned as-is):
 
-- `auth` returned an `AuthAttempt` with `retry` (`bearerAuth()` sets it only when the credential has `refresh`, so never for a token from a flag or the environment).
-- The request that got the 401 carried an `auth` header the library added: not one the request set itself, and not a redirect to another origin, which carries none.
-- Its body can be sent again: none, a string, `URLSearchParams`, an `ArrayBuffer` or typed array, a `Blob`, or `FormData`, never a stream.
-- It is not already a retry, and the invocation was not cancelled.
+- `auth` returned an `AuthAttempt` with `retry` (`bearerAuth()` sets it only when the credential has `refresh`).
+- The request carried an `auth` header added by the client (not a caller-supplied header or a cross-origin redirect).
+- The request body is replayable (not a stream).
+- The request is not already a retry, and the invocation was not cancelled.
 
-The 401 response's body is cancelled (even if `retry` read it), and only the request that got the 401 is sent again: after a redirect, that is the redirected request, with the method and body it was sent with, never the request before it. Redirects after it are followed as usual. The new attempt replaces the old one for the rest of the invocation, so later requests and `--paginate` pages use it. A 403 or a 5xx is never retried. `retry` returning `undefined` keeps the 401; an error it throws, such as `RefreshOutcomeUnknownError`, rejects the request.
+The new attempt replaces the old one for subsequent requests and `--paginate` pages in the invocation. `403` and `5xx` responses are never retried; returning `undefined` from `retry` keeps the `401`, and throwing rejects the request.
 
 ## Bring your own request logic
 
-Requests go through the global `fetch`, and the only retry is the [401 refresh](#authentication). For anything else, such as waiting out a `429`, logging or a proxy, pass `fetch` to `defineApi()`: it sends every request of the client, `api` and the generated commands, as openapi-fetch's `fetch` option does.
+Requests go through the global `fetch`, and the only retry is the [401 refresh](#authentication). For anything else, such as waiting out a `429`, logging or a proxy, pass `fetch` to `defineApi()`: it sends every request of the client, `api` and the generated commands.
 
 <include lang="ts">../../../examples/modules/openapi.ts#own-fetch</include>
 

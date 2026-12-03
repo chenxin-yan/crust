@@ -275,7 +275,7 @@ function FurnaceHome() {
 					</div>
 				</section>
 
-				{/* Showcase: eight features, real code and real output, driven by scroll */}
+				{/* Showcase: ten features, real code and real output, driven by scroll */}
 				<Showcase />
 
 				{/* Modules */}

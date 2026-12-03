@@ -176,12 +176,8 @@ The `prompts()` Extension from `@crustjs/prompts/extension` asks on a terminal f
 | `choices` with `multiple: true` or `variadic` | Several of them, [`multiselect()`](#multiselectoptions-io)                                                        |
 | Anything else                                 | Text, [`input()`](#inputoptions-io), converted as the same word on the command line: its `type` or custom `parse` |
 
-- A value from argv, an environment variable, or another Extension, such as [`--input`](/docs/modules/extensions/json-input) or a [`.defaults()`](/docs/guide/extensions#supply-stored-values) hook, is never asked for. A value that only has its `default` is asked for, with the default preselected; Enter keeps it.
-- It asks after every Extension's [`preRun`](/docs/guide/extensions#hooks) check passed, whatever the `.extend()` order, so a login check refuses the run before anything is asked. A check therefore never sees an answer; validation and the action do.
-- An empty answer to a text question without a default leaves an optional value unset; a required one shows `A value is required` and stays open, as an empty pick does for a required list.
-- An empty pick for an optional list binds an empty list, even where the list has a default: deselecting every default gives the action `[]`.
-- A positional argument after one that is still omitted is not asked for: the command line could not take it either. A list taken after `--` is still asked for.
-- Text the command line would reject shows the command line's own error, and the question stays open. A flag validated by a `schema` is checked after the questions, with the other values.
+- **When it asks**: Only under `execute()` when [`canPrompt()`](#non-interactive-environments) is true (never under typed `run()`, MCP, pipes, or CI, where normal missing-value errors apply), and only after every Extension's [`preRun`](/docs/guide/extensions#hooks) check passes. Values from argv, env, or another Extension (such as [`--input`](/docs/modules/extensions/json-input) or [`.defaults()`](/docs/guide/extensions#supply-stored-values)) are skipped; values with only a `default` are still prompted with the default preselected. For boolean flags, set [`negatable: true`](/docs/guide/arguments-and-flags#aliases-and-negation) so `--no-<flag>` sets `false` and skips the prompt.
+- **Empty answers and validation**: Required text or list prompts reject empty input inline (`A value is required`); an optional text prompt without a default stays unset, while an empty pick on an optional list binds `[]` (even if it has a default). Invalid text shows the parser's own error inline; flag `schema` validation runs after all prompts complete.
 
 ```text
 ┃ Replicas
@@ -189,10 +185,8 @@ The `prompts()` Extension from `@crustjs/prompts/extension` asks on a terminal f
   Expected a number for --replicas.
 ```
 
-- It asks only under `execute()` where [`canPrompt()`](#non-interactive-environments) is true: never under typed `run()`, MCP, a pipe, or CI. There the command's own errors apply, such as `Error: Missing required argument "<service>"`.
-- To answer no from the command line, give the boolean flag [`negatable: true`](/docs/guide/arguments-and-flags#aliases-and-negation). For example, `--no-canary` sets `canary` to `false` and skips its question.
-- It asks nothing for a list without `choices`, a count flag, or an exclusive group. It has no masked question: ask for a secret with [`password()`](#passwordoptions-io) in the action, or take it from `env` or stdin.
-- The key exists in every file of a project that imports `@crustjs/prompts/extension`, so command files need no import. Without `prompts()` in `.extend()`, a `prompt` key is a `DEFINITION` error (`unowned-key`), from source and in `crust build`. See [Own a definition key](/docs/guide/extensions#own-a-definition-key).
+- **Skipped definitions**: Lists without `choices`, count flags, exclusive groups, and positionals after an omitted positional are not prompted (a list taken after `--` still is). There is no masked prompt key—use [`password()`](#passwordoptions-io) in the action, `env`, or stdin for secrets.
+- **Definition key ownership**: Importing `@crustjs/prompts/extension` adds the `prompt` key project-wide; using it without `prompts()` in `.extend()` fails with a `DEFINITION` error (`unowned-key`), from source and in `crust build`. See [Own a definition key](/docs/guide/extensions#own-a-definition-key).
 
 ## Validation
 

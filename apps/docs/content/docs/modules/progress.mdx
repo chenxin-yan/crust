@@ -34,18 +34,16 @@ await spinner({ message: "Building", task: async () => build() });
 
 - `task` may return a value or a promise; `spinner({ task })` always resolves to its result.
 - A failed task prints `✗ <message>`, then rejects with the task error.
-- Non-TTY output omits animation and cursor-control sequences.
+- Non-TTY sinks print only the final line (see [Non-interactive behavior](#non-interactive-behavior)).
+
+<auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerOptions" />
 
 ### Frame layout
 
 Interactive spinners and progress indicators outside a [group](#progressgroupoptions) draw the animated frame on one row:
 
-- The frame is cut with `…` at its first line break or before the terminal's last column. The message is cut first, so `progress()` keeps its count; the final `✓`/`✗` line prints the message in full.
-- A line printed through Crust's process writer while the frame is live, such as an action's default `stdout()` or `stderr()` line on the terminal, erases the frame first and redraws it below the line.
-- Other writes, such as `console.log` or `process.stdout.write`, start on the spinner's row: a complete line stays on screen after the frame text it interrupted, and a write without a trailing newline is erased by the next frame (if it wraps, only its last row is erased).
-- Narrowing a terminal that reflows the cursor's row can leave the start of the previous frame above the spinner.
-
-<auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerOptions" />
+- Long frames truncate with `…` at the first line break or terminal width (the message truncates first so `progress()` keeps its count); the final `✓`/`✗` line prints the full message.
+- Print through the action's `stdout()` or `stderr()` while an indicator is active so Crust erases and redraws the frame cleanly; raw `console.log` or `process.stdout.write` calls interrupt the active row.
 
 ### Imperative spinner
 
@@ -58,11 +56,11 @@ handle.stop("success", "Deployed"); // ✓ Deployed
 
 `stop()` defaults to `"success"` and the last message shown; later calls do nothing. Without `start()`, nothing renders until `stop()` prints the final line.
 
+<auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerHandle" />
+
 ### Cancellation
 
 A spinner or progress indicator follows the `signal` option, else the ambient `withTerminalIO()` signal, which inside a Crust command is the invocation's `signal`. When it aborts while the indicator runs, the indicator stops with `✗` and its current message, unless a `stop()` in the same turn renders its own final line (a `finally` that the cancellation reaches, or the failed `task` of `spinner({ task })`). An indicator started after the abort, for example to show cleanup, ignores it.
-
-<auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerHandle" />
 
 ### `progress(options)`
 
@@ -86,7 +84,7 @@ One `spinner()` or `progress()` draws on a single row, so two running at once ov
 
 <include lang="ts">../../../examples/modules/progress.ts#group</include>
 
-`group.add({ total, message })` returns the same `ProgressHandle` as `progress()`. The group takes the options of `spinner()` without `message`: `spinner`, `theme`, `sigint`, `sink`, and `signal` apply to every indicator in it.
+`group.add({ total, message })` returns the same `ProgressHandle` as `progress()`. The group accepts `spinner`, `theme`, `sigint`, `sink`, and `signal` (`ProgressGroupOptions`), applying them to every indicator in it.
 
 ```text
 ✓ a3ed95caeb02: Pull complete (3/3)
@@ -134,7 +132,7 @@ import { cyan } from "@crustjs/style";
 spinner({ message: "Working", theme: { spinner: cyan } });
 ```
 
-A `ProgressTheme` has `spinner`, `message`, `success`, and `error` style slots. Per-call slots (a `PartialProgressTheme`) override the defaults; unset slots keep the default styles, which detect color from the sink (see [Non-interactive behavior](#non-interactive-behavior)). The exported `defaultTheme` holds the same styles but detects color from stdout.
+A `ProgressTheme` has `spinner`, `message`, `success`, and `error` style slots. Per-call slots (`PartialProgressTheme`) override the defaults; see [Non-interactive behavior](#non-interactive-behavior) for sink vs. stdout color detection (the exported `defaultTheme` uses stdout detection).
 
 ## Output sinks
 

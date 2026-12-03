@@ -46,8 +46,4 @@ A literal name keeps the command tree typed, so `app.run(["find"], …)` type-ch
 
 ## Ranking
 
-Words are matched without letter case and split at camelCase and punctuation. A word counts most when it matches as written, less when only its singular form matches (`keys` matches `key`; `news` also matches `new`, below an exact `news`), and least when it only starts a longer word (`rot` matches `rotate`). Words in a command's name, path, and aliases have the highest base weight, words in its description less, and words in its argument and flag names and descriptions the least, all else equal; flags an Extension declares, such as `--help`, are left out. Ties keep the order of the command tree.
-
-A word counts more the fewer commands it matches, so `for` or `a` in a long generated name weighs little next to a rare word such as `purge`, and a match counts more in a short name or description than in a long one. A command's score therefore depends on the other commands, and [MCP](/docs/modules/mcp#discovery)'s `search_tools`, which ranks tools the same way, can order two results differently.
-
-To find a word rather than a task, filter `--llms` instead: `my-cli --llms | grep -i '^## .*purge'` prints the command headings containing `purge` (also `purged`), and `my-cli --llms | grep '^## ' | grep -iw purge` only those with the whole word.
+Matching is case-insensitive (splitting camelCase and punctuation), ranks exact, singular, and prefix matches across command names/aliases, descriptions, and non-extension arguments/flags (in that priority), favors rarer terms, and breaks ties in command-tree order.

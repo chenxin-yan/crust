@@ -80,8 +80,6 @@ Error: Unexpected positional argument: "extra"
 
 Words after `--` are never read as flags. They fill arguments like any other positional values, so `--` passes a value that starts with `-`. A word no argument takes is a usage error (exit code `2`), before or after `--`.
 
-This follows the POSIX utility syntax guidelines ([Guideline 10](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap12.html#tag_12_02)): tokens after `--` are operands, like the positionals before it. getopt, Node.js `util.parseArgs`, Commander, and clap behave the same way by default.
-
 ### Wrapper commands
 
 A command that hands words to another program declares a list argument for them. `variadic` says which words it collects:
@@ -105,7 +103,7 @@ $ run build core cli -- --watch
 build in core, cli: --watch
 ```
 
-`variadic: "afterDoubleDash"` makes an argument take only the words after `--`, like clap's [`Arg::last`](https://docs.rs/clap/latest/clap/struct.Arg.html#method.last). Use it when the arguments before `--` and the ones after it belong to different consumers, as in `run <task> [packages...] -- <args...>`:
+`variadic: "afterDoubleDash"` makes an argument take only the words after `--`. Use it when the arguments before `--` and the ones after it belong to different consumers, as in `run <task> [packages...] -- <args...>`:
 
 - It must be the last argument. A `variadic: true` argument may come right before it.
 - The other arguments fill only from words before `--`, so a variadic before it stops at `--`.
@@ -163,7 +161,7 @@ Error: Expected a number for --port.
 - **Names:** quote a name that is not an identifier, such as `"dry-run"`, and read it as `flags["dry-run"]`. A name must not contain whitespace or `=`, or start with `-`; such a name throws a `DEFINITION` error when the CLI runs from source or in `crust build` (see [definition checks](/docs/api/crust#definition-checks)).
 - **Omitted:** a flag without `required`, `default`, or an `env` binding is `undefined`.
 - **Value name:** help shows a value-taking flag's type as its value, `--port <number>`; name it with `valueName`, such as `memory: { type: "string", valueName: "bytes" }` for `--memory <bytes>`. Flags that take no value (`boolean`, `count`) have none.
-- **Values:** a value-taking flag needs one value, so `serve --port` fails. Built-in types convert the text and reject invalid input, including a blank number, before the action runs. There are no flags whose value is optional (`--color[=when]`), as [POSIX](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap12.html#tag_12_02) advises: give the flag `choices` and a `default` instead.
+- **Values:** a value-taking flag needs one value, so `serve --port` fails. Built-in types convert the text and reject invalid input, including a blank number, before the action runs. Flags never take optional values (`--color[=when]`); use `choices` with a `default` instead.
 
 Malformed argv, such as an unknown flag or `serve --port --help`, fails before any hook runs; with [`help()`](/docs/modules/extensions/help), a `-h` or `--help` on that line prints the command's help instead, and the exit code stays `2`. Invalid values fail later, after [flag handlers and `preRun` hooks](/docs/guide/extensions#hooks), so `serve --port nope --help` still prints help and exits `0`. An invalid value is reported before a missing required one.
 
@@ -219,7 +217,7 @@ Error: Flag "--color" does not take a value; write --color or --no-color
 ```
 
 - `short` sets a one-character (one code point) alias; `aliases` sets long aliases. Every spelling writes to the flag's key.
-- A boolean flag is `true` when given and takes no value: `--color=false` fails with a hint, as in GNU tools, clap, and Node.js `util.parseArgs`.
+- A boolean flag is `true` when given and takes no value: `--color=false` fails with a hint.
 - `--no-<name>` and `--no-<alias>` exist only for a flag with `default: true`, where they are the way to turn it off, or with `negatable: true`, such as to override an [environment variable](#environment-variables). Help lists them only for `default: true` flags.
 
 See the [`.flags()` contract](/docs/api/crust#flagsflags) for all accepted spellings.
@@ -325,9 +323,9 @@ $ serve --tag -nightly
 Error: Missing value for flag "--tag"; to pass a value starting with "-", write --tag=<value>
 ```
 
-Attach a dash-leading flag value with `=`, as Node.js `util.parseArgs` and argparse require: a separate word that starts with `-` more likely means a forgotten value. The exception is a negative number for an `integer` or `number` flag, so `head -n -5` reads `-5`. For a positional argument, pass it after `--`, as in `seek -- -5`: POSIX treats every token after `--` as an operand, even one that starts with `-`; see [Words after `--`](#words-after---). Arguments before a [`variadic: "afterDoubleDash"`](#only-after---) argument read nothing after `--`, so give them such values through a flag instead.
+Attach a dash-leading flag value with `=` (except a negative number for an `integer` or `number` flag, so `head -n -5` reads `-5`). For a positional argument, pass it after `--`, as in `seek -- -5` (see [Words after `--`](#words-after---)). Arguments before a [`variadic: "afterDoubleDash"`](#only-after---) argument read nothing after `--`, so pass dash-leading values to them through a flag instead.
 
-A short flag's attached value is everything after the letter, `=` included, as in POSIX tools, `util.parseArgs`, and Commander: `cut -d=` splits on `=`. So `-t=vue` gives `--template` the value `=vue`, and when that value is rejected the error says what to write instead:
+A short flag's attached value is everything after the letter, `=` included: `-t=vue` passes `=vue` to `--template`, and if rejected the error suggests `-t vue` or `--template=vue`:
 
 ```sh
 $ create -t=vue

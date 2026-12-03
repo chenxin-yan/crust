@@ -35,7 +35,6 @@ const app = new Crust("my-cli")
 - Hidden commands, and everything under them, get no page.
 - The build fails when a page name is not letters, digits, `.`, `_`, and `-` starting with a letter or digit, naming the command, or when two commands get the same page name, such as `a-b` and `a b`.
 - Pass `man({ section: 5 })` to change the section and file name.
-- `man.id` is the Extension identity, for [section filtering](#page-contents).
 
 <auto-type-table path="../../../../../packages/man/src/extension.ts" name="ManOptions" />
 
@@ -105,4 +104,4 @@ new Crust("my-cli", {
 });
 ```
 
-Use `only: [man]` to include a section only in manual pages, or `except: [man]` to omit it there.
+Use `only: [man]` to include a section only in manual pages, or `except: [man]` to omit it there (`man.id`, `"crust:man"`, is the string equivalent).

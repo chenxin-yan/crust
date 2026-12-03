@@ -37,10 +37,8 @@ The hook skips the check entirely (no cache read, no network request, no notice)
   name="UpdateNotifierOptions"
 />
 
-- The current version comes from `currentVersion` or root metadata. Without a string `currentVersion`, `.extend()` is a type error unless the root declares `version`.
-- The notice appears when the latest version, npm's `latest` dist-tag by default, is newer by SemVer precedence.
-- `timeoutMs` bounds only the version lookup, not cache operations or the whole hook. Ctrl-C or `SIGTERM` ends the lookup at once.
-- `updateDocsUrl` adds a `See <url> to update` line to the notice.
+- Without a string `currentVersion`, `.extend()` is a type error unless the root declares `version`.
+- The notice appears when the latest version is newer by SemVer precedence.
 
 ## Latest version
 
@@ -87,7 +85,7 @@ updateNotifier({
 });
 ```
 
-Package-manager detection checks `npm_config_user_agent`, then `npm_execpath`, then the runtime executable name, and defaults to npm. Yarn global updates use `npm install -g <package>@latest`.
+Yarn global updates use `npm install -g <package>@latest`.
 
 ## Cache
 

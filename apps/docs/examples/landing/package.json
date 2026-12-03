@@ -10,6 +10,6 @@
   },
   "scripts": {
     "build": "crust build",
-    "release": "crust publish"
+    "release": "crust build && crust publish"
   }
 }

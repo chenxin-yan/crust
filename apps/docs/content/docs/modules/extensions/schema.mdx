@@ -27,7 +27,7 @@ $ my-cli --llms
 Prints one line of JSON describing the command at `path`, or the root command when `path` is omitted:
 
 - `input`: the JSON Schema of the command's arguments and flags as one flat object, from [`commandInputSchema()`](/docs/modules/core#tooling-subpath). This is the object [`jsonInput()`](/docs/modules/extensions/json-input)'s `--input` and the [MCP](/docs/modules/mcp) server accept.
-- `output`: the draft 2020-12 JSON Schema of the result, from the command's [`.output()`](/docs/api/crust#outputschema) schema. It is omitted when the command has no `.output()` or its schema cannot produce JSON Schema (see [`standardJsonSchema()`](/docs/modules/core#tooling-subpath)), rather than replaced by an empty `{}` schema; a converter's own object result is printed as is, and a non-object result (a boolean schema) counts as no JSON Schema.
+- `output`: the draft 2020-12 JSON Schema of the result, from the command's [`.output()`](/docs/api/crust#outputschema) schema. It is omitted when the command has no `.output()` or its schema cannot produce JSON Schema (see [`standardJsonSchema()`](/docs/modules/core#tooling-subpath)).
 
 Path segments are canonical command names or aliases, like routing; hidden commands resolve too. An unknown segment fails with a [`COMMAND_NOT_FOUND`](/docs/api/errors) error naming the path up to it, such as `Unknown command "remote ad".`; [`didYouMean()`](/docs/modules/extensions/did-you-mean) presents it like any unknown command.
 
@@ -44,12 +44,12 @@ Standard Schema–backed arguments and flags are described by their schema's inp
 Prints a compact Markdown index of every visible command. With more than one command listed, it starts with the "Global flags" they all inherit with the same definition, such as `--help` and `--json`, listed once. Then each command gets:
 
 - a `## ` heading with its usage line, then its description and its `examples`;
-- its arguments and flags with their types, descriptions, defaults, choices, and environment variables, including those a schema defines. A flag with a `valueName` shows it, such as `` `--memory <bytes>` ``. Flags are listed under "Flags", then each [`.group()`](/docs/api/crust#grouptitle-block) title, then "Global flags" for those the command does not declare itself and not every command inherits with the same definition, such as [`confirmation()`](/docs/modules/extensions/confirmation)'s `--yes` (a root-only Extension flag such as `--llms` is listed under the root's "Flags");
+- its arguments and flags with their types, descriptions, defaults, choices, and environment variables, including those a schema defines. A flag with a `valueName` shows it, such as `` `--memory <bytes>` ``. Flags are grouped under "Flags", declared [`.group()`](/docs/api/crust#grouptitle-block) titles, and "Global flags";
 - its [documentation sections](/docs/guide/extensions#section-consumers) as `### ` headings, except those with `except: [schema]` or an `only` list without `schema`.
 
 Hidden commands are left out. `--llms` takes over the invocation like `--help`. It is root-only, so `my-cli deploy --llms` is an unknown flag.
 
-`renderCommandIndex(root)` returns the same Markdown for a [Command Snapshot](/docs/api/types#commandsnapshot) without running the app, for example to write it to a file at build time. It includes the sections visible to `schema()`, and loads the renderer on the first call:
+`renderCommandIndex(root)` returns the same Markdown for a [Command Snapshot](/docs/api/types#commandsnapshot) without running the app, for example to write it to a file at build time. It includes the sections visible to `schema()`:
 
 ```ts
 import { renderCommandIndex } from "@crustjs/extensions";
