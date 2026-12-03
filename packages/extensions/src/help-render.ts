@@ -1,7 +1,7 @@
 import type { CommandSnapshot } from "@crustjs/core";
 import { buildCommandDocumentation, formatDescription, sectionsFor } from "@crustjs/core/tooling";
 import type { CommandDocumentation, DocumentationFlag, UsageSegment } from "@crustjs/core/tooling";
-import { createPlainStyle, padEnd, stringWidth, stripAnsi } from "@crustjs/style";
+import { createPlainStyle, padEnd, stringWidth } from "@crustjs/style";
 import type { PlainStyle } from "@crustjs/style";
 
 const FLAG_COLUMN_WIDTH = 28;
@@ -28,19 +28,15 @@ function formatUsageSegment(paint: PlainStyle, segment: UsageSegment): string {
 		: paint[USAGE_SEGMENT_COLORS[segment.kind]](segment.text);
 }
 
-/** A description as help lays it out: as written, or without the styling the stream does not take. */
-type Tidy = <T extends string | undefined>(text: T) => T | string;
-
 /**
  * `text` without escape sequences, for help written where no ANSI goes (a pipe, `TERM=dumb`):
- * styling applied when a module loaded would otherwise stay. Descriptions are stripped before
- * help wraps them and adds to them, since a break inside a sequence leaves two halves that no
- * longer strip. Each line on its own: a sequence that never ends, such as a cut-off hyperlink,
- * runs to the end of what is stripped. Not `node:util`'s stripper: it eats the letter after a
- * character-set selection, leaves the payload of a C1 hyperlink, and costs Bun about 2 ms to load.
+ * styling applied when a module loaded would otherwise stay. `node:util` loads only for text
+ * that has an escape byte, which help without such styling never does.
  */
-function stripLines<T extends string | undefined>(text: T): T | string {
-	return text === undefined ? text : text.split("\n").map(stripAnsi).join("\n");
+function stripStyling(text: string): string {
+	return text.includes("\u001B") || text.includes("\u009B")
+		? process.getBuiltinModule("node:util").stripVTControlCharacters(text)
+		: text;
 }
 
 const sgr = /* @__PURE__ */ new RegExp(String.raw`(\x1b\[|\x9b)([\d;:]*)m`, "g");
@@ -55,10 +51,7 @@ function setsColor(code: number): boolean {
  * `--no-color`). Bold, underline and hyperlinks stay, as they do in `@crustjs/style` and in help's
  * own headings: `NO_COLOR` asks for no color and nothing more (https://no-color.org).
  */
-function dropColors<T extends string | undefined>(text: T): T | string {
-	if (text === undefined) {
-		return text;
-	}
+function dropColors(text: string): string {
 	return text.replaceAll(sgr, (_sequence, introducer: string, parameters: string) => {
 		const all = parameters.split(";");
 		const kept: Array<string> = [];
@@ -153,16 +146,12 @@ function formatFlagLabel(paint: PlainStyle, flag: DocumentationFlag): string {
 	return paint.cyan(flag.spellings.join(", ") + value + repeats);
 }
 
-function formatCommandDescription(
-	tidy: Tidy,
-	note: (annotation: string) => string,
-	command: CommandDocumentation,
-): string {
+function formatCommandDescription(paint: PlainStyle, command: CommandDocumentation): string {
 	return formatDescription(
-		tidy(command.description),
+		command.description,
 		undefined,
 		undefined,
-		note,
+		paint.dim,
 		undefined,
 		command.deprecated,
 	);
@@ -177,14 +166,6 @@ export function renderHelpText(
 ): string {
 	// Styled for the stream help goes to: `undefined` reads `process.stdout`.
 	const paint = createPlainStyle(isTTY === undefined ? undefined : { overrides: { isTTY } });
-	// A helper returns its text unchanged exactly when what it adds is off. What a description, an
-	// example or a section body carries follows the same two switches as help's own styling: all
-	// of it stays with colors on, only colors go with them off, and nothing stays where no ANSI goes.
-	const colors = paint.cyan(" ") !== " ";
-	const modifiers = paint.bold(" ") !== " ";
-	const tidy: Tidy = colors ? (text) => text : modifiers ? dropColors : stripLines;
-	// An annotation such as `[deprecated: …]` or `[default: …]` holds authored text too.
-	const note = (annotation: string) => paint.dim(tidy(annotation));
 	// Help lists children by static metadata only; reading anything else from a
 	// child would build it, running its recipe.
 	const model = buildCommandDocumentation(
@@ -212,7 +193,7 @@ export function renderHelpText(
 		path,
 	);
 	const heading = model.path.join(" ");
-	const description = formatCommandDescription(tidy, note, model);
+	const description = formatCommandDescription(paint, model);
 	const lines = [
 		description ? `${paint.bold(heading)} - ${paint.dim(description)}` : paint.bold(heading),
 		"",
@@ -241,7 +222,7 @@ export function renderHelpText(
 					[
 						child.heading ?? ungrouped,
 						formatCommandLabel(paint, child),
-						formatCommandDescription(tidy, note, child),
+						formatCommandDescription(paint, child),
 					] as const,
 			),
 			columns,
@@ -254,7 +235,7 @@ export function renderHelpText(
 					[
 						"Arguments",
 						formatArgText(paint, arg.token, arg.required),
-						formatDescription(tidy(arg.description), arg.default, arg.choices, note),
+						formatDescription(arg.description, arg.default, arg.choices, paint.dim),
 					] as const,
 			),
 			columns,
@@ -269,10 +250,10 @@ export function renderHelpText(
 						formatFlagLabel(paint, flag),
 						[
 							formatDescription(
-								tidy(flag.description),
+								flag.description,
 								flag.default,
 								flag.choices,
-								note,
+								paint.dim,
 								flag.env,
 								flag.deprecated,
 							),
@@ -294,6 +275,12 @@ export function renderHelpText(
 			...section.body.split("\n").map((l) => `  ${l}`),
 		);
 	}
-	// What is neither wrapped nor annotated, such as an example or a section body, is tidied here.
-	return tidy(lines.join("\n"));
+	const text = lines.join("\n");
+	// A helper returns its text unchanged exactly when what it adds is off. What a description, an
+	// example or a section body carries follows the same two switches as help's own styling: all
+	// of it stays with colors on, only colors go with them off, and nothing stays where no ANSI goes.
+	if (paint.cyan(" ") !== " ") {
+		return text;
+	}
+	return paint.bold(" ") === " " ? stripStyling(text) : dropColors(text);
 }
