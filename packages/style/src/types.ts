@@ -242,13 +242,9 @@ export interface StyleInstance extends StyleMethodMap {
 	/** Whether ANSI color codes will be emitted by this instance. */
 	readonly colorsEnabled: boolean;
 
-	/** Whether truecolor (24-bit) sequences will be emitted by this instance. */
-	readonly trueColorEnabled: boolean;
-
 	/**
 	 * The resolved color depth tier this instance will emit through
-	 * {@link fg} / {@link bg}. Equivalent to {@link trueColorEnabled} when
-	 * `"truecolor"`; `"none"` indicates color emission is disabled.
+	 * {@link fg} / {@link bg}; `"none"` indicates color emission is disabled.
 	 */
 	readonly colorDepth: ColorDepth;
 

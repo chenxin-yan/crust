@@ -140,7 +140,7 @@ export const FEATURES: ReadonlyArray<Feature> = [
 			out(""),
 			out("Commands:"),
 			out("  deploy     Deploy the app"),
-			out("  skills (skill) Manage agent skill installations (shorthand for `install`)"),
+			out("  skills     Manage agent skill installations (shorthand for `install`)"),
 			out(""),
 			out("Options:"),
 			out("  -h, --help                   Show help"),

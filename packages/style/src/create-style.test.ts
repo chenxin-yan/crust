@@ -49,14 +49,12 @@ describe("createStyle — colorDepth introspection", () => {
 	it('reflects "truecolor" in always mode', () => {
 		const s = createStyle({ mode: "always" });
 		expect(s.colorDepth).toBe("truecolor");
-		expect(s.trueColorEnabled).toBe(true);
 		expect(s.colorsEnabled).toBe(true);
 	});
 
 	it('reflects "none" in never mode', () => {
 		const s = createStyle({ mode: "never" });
 		expect(s.colorDepth).toBe("none");
-		expect(s.trueColorEnabled).toBe(false);
 		expect(s.colorsEnabled).toBe(false);
 	});
 });
@@ -145,7 +143,6 @@ describe("createStyle — dynamic colors auto mode with truecolor overrides", ()
 		});
 		expect(s.enabled).toBe(false);
 		expect(s.colorsEnabled).toBe(false);
-		expect(s.trueColorEnabled).toBe(false);
 		expect(s.red("text")).toBe("text");
 		expect(s.bold("text")).toBe("text");
 		expect(s.fg("text", [255, 0, 0])).toBe("text");

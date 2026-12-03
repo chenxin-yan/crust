@@ -21,7 +21,7 @@ function _typecheckDefaultNameKeepsHostTreeClosed() {
 
 	void app.run(["deploy"], { flags: { force: true } });
 	void app.run(["skills"], { flags: { scope: "project", all: true } });
-	void app.run(["skill", "uninstall"], { flags: { all: true } });
+	void app.run(["skills", "uninstall"], { flags: { all: true } });
 	void app.run(["skills", "install"], { flags: { agent: ["claude-code"], skill: ["demo"] } });
 	void app.run(["skills", "uninstall"], { flags: { skill: ["demo"] } });
 	// @ts-expect-error -- `uninstall` declares no `--agent`
@@ -42,8 +42,8 @@ function _typecheckLiteralNameKeepsHostTreeClosed() {
 	const app = host().extend(skills({ command: "agents" }));
 
 	void app.run(["agents", "install"], { flags: { all: true } });
-	// @ts-expect-error -- the `skill` alias belongs to the default name only
-	void app.run(["skill"]);
+	// @ts-expect-error -- the default name is replaced, not kept beside the new one
+	void app.run(["skills"]);
 	// @ts-expect-error -- unknown command paths stay rejected after extend()
 	void app.run(["deplyo"]);
 	// @ts-expect-error -- unknown flags on host commands stay rejected
@@ -65,7 +65,7 @@ function _typecheckDynamicNameOpensTree(command: string) {
 // the name stays `skills` unless a `command` is guaranteed present
 function _typecheckOmittedNameKeepsDefault(options: { command?: "agents" }) {
 	const app = host().extend(skills({ command: undefined }));
-	void app.run(["skill", "repair"]);
+	void app.run(["skills", "repair"]);
 	// @ts-expect-error -- an explicit name argument cannot rename the runtime default
 	skills<"agents">({});
 	// An optional literal may be absent at runtime, so the tree stays open.

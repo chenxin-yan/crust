@@ -178,7 +178,7 @@ describe("symlink-only skill installation", () => {
 		await expect(lstat(outputDir())).rejects.toThrow("ENOENT");
 	});
 
-	it("keeps an older agent link that points straight at the source", async () => {
+	it("keeps an agent link that points straight at the source", async () => {
 		const sourceDir = await createSource();
 		await mkdir(dirname(outputDir()), { recursive: true });
 		await symlink(join("..", "..", "package", "skills", "demo"), outputDir());

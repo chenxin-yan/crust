@@ -119,7 +119,7 @@ export interface SkillOptions {
 	 */
 	autoUpdate?: boolean | undefined;
 	/**
-	 * Name of the interactive management command. The default includes a `skill` alias.
+	 * Name of the interactive management command.
 	 * A literal name keeps the host's command tree type-checked; a dynamic `string` opens it.
 	 * @default "skills"
 	 */
