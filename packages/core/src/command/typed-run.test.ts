@@ -1,10 +1,7 @@
-import fs from "node:fs";
-
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { lineSink, unwrap } from "../../tests/helpers.ts";
-import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { Extension } from "../api/extension.ts";
 import { Crust, defineCommand } from "./crust.ts";
@@ -305,89 +302,5 @@ describe('variadic: "afterDoubleDash" arguments', () => {
 			{ task: "build", pkgs: [], extra: ["--watch"] },
 			{ task: "build", pkgs: [], extra: ["--bound"] },
 		]);
-	});
-});
-
-describe("features left out by crust build", () => {
-	// Each report also goes to the process's stderr, which is the test runner's.
-	let direct = "";
-	beforeEach(() => {
-		direct = "";
-		vi.spyOn(fs, "writeSync").mockImplementation((_fd, chunk) => {
-			const text = typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
-			direct += text;
-			return text.length;
-		});
-	});
-	afterEach(() => {
-		vi.unstubAllEnvs();
-		vi.restoreAllMocks();
-	});
-
-	it("rejects typed run() and runCommand, and still executes argv", async () => {
-		vi.stubEnv("CRUST_INTERNAL_NO_STRUCTURED_INPUT", "1");
-		let returned = false;
-		const lines: Array<string> = [];
-		const app = new Crust("app")
-			.add(defineCommand("leaf", (command) => command.action(() => {})))
-			.add(
-				defineCommand("caller", (command) =>
-					command.action(async ({ runCommand }) => {
-						// A rejection, as from any failed invocation, not a throw from the call itself.
-						const pending = runCommand(["leaf"]);
-						returned = true;
-						await pending;
-					}),
-				),
-			);
-		await expect(app.run(["leaf"], {})).rejects.toThrow(/left structured input out/);
-		expect(
-			await app.execute({
-				argv: ["leaf"],
-				io: { stdout: lineSink(lines), stderr: lineSink(lines) },
-			}),
-		).toBe(0);
-		expect(
-			await app.execute({
-				argv: ["caller"],
-				io: { stdout: lineSink(lines), stderr: lineSink(lines) },
-			}),
-		).toBe(1);
-		expect(lines.join("\n")).toMatch(/left structured input out/);
-		expect(returned).toBe(true);
-	});
-
-	it("rejects a Context or stdin read and still runs an action that reads neither", async () => {
-		vi.stubEnv("CRUST_INTERNAL_NO_CONTEXTS", "1");
-		vi.stubEnv("CRUST_INTERNAL_NO_STDIN", "1");
-		const lines: Array<string> = [];
-		const db = defineContext("db").setup(() => 1);
-		const app = new Crust("app")
-			.add(defineCommand("plain", (command) => command.action(({ ctx }) => Object.keys(ctx))))
-			.add(defineCommand("input", (command) => command.action(({ stdin }) => stdin.text())))
-			.add(defineCommand("db", (command) => command.provide(db()).action(({ ctx }) => ctx.db)));
-		const run = (argv: Array<string>) =>
-			app.execute({ argv, io: { stdout: lineSink(lines), stderr: lineSink(lines) } });
-		expect(await run(["plain"])).toBe(0);
-		expect([await run(["input"]), await run(["db"])]).toEqual([1, 1]);
-		// Whether stdin is a terminal needs no reader, so a context can still be serialized.
-		const tty = new Crust("app").action(({ stdin }) => JSON.stringify({ stdin }));
-		expect(await tty.run([])).toMatchObject({ result: '{"stdin":{"isTTY":false}}' });
-		expect(lines.join("\n")).toMatch(/left stdin out[\s\S]*left Contexts out/);
-	});
-
-	it("reports a left-out feature even when the caller catches the error", async () => {
-		vi.stubEnv("CRUST_INTERNAL_NO_STDIN", "1");
-		const app = new Crust("app").action(async ({ stdin }) => {
-			try {
-				await stdin.text();
-			} catch {
-				// An application that treats a failed read as "no input".
-			}
-		});
-		const lines: Array<string> = [];
-		const io = { stdout: lineSink(lines), stderr: lineSink(lines) };
-		expect(await app.execute({ argv: [], io })).toBe(0);
-		expect(direct).toMatch(/left stdin out.*"prune": false/);
 	});
 });

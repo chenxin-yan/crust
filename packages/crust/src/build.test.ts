@@ -629,9 +629,6 @@ describe("readCrustConfig", () => {
 		expect(() => readCrustConfig({ crust: { include: "templates" } })).toThrow(
 			"crust.include must be an array",
 		);
-		expect(() => readCrustConfig({ crust: { prune: "no" } })).toThrow(
-			"crust.prune must be true or false",
-		);
 	});
 
 	it("matches the published JSON schema (schema/package.json)", () => {
@@ -1010,8 +1007,7 @@ describe("build", () => {
 				});
 				expect(logged).toContain(`Compiler: bun ${bunVersion} (${join(shimDir, "bun")})`);
 				const calls = readFileSync(log, "utf8").trim().split("\n");
-				// The first build is featureDefines' scan bundle.
-				expect(calls).toEqual([`${project} --version`, `${project} build`, `${project} build`]);
+				expect(calls).toEqual([`${project} --version`, `${project} build`]);
 				expect(readManifest(join(stageDir, "manifest.json")).embeddedRuntimeVersion).toBe(
 					bunVersion,
 				);
