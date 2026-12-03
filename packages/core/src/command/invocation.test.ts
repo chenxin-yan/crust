@@ -1298,6 +1298,83 @@ console.log("alive");`,
 	);
 });
 
+describe("Invocation pipeline — per-invocation state", () => {
+	let originalExitCode: typeof process.exitCode;
+	beforeEach(() => {
+		originalExitCode = process.exitCode;
+	});
+	afterEach(() => {
+		process.exitCode = originalExitCode ?? 0;
+	});
+	const io = { stdout: { write() {} }, stderr: { write() {} } };
+
+	it("gives hooks the argv the invocation started with", async () => {
+		const argv = ["original"];
+		const seen: Array<ReadonlyArray<string>> = [];
+		const app = new Crust("app")
+			.args({ name: "word", type: "string" })
+			.extend(defineExtension("observe").postRun((context) => void seen.push(context.argv)))
+			.action(() => {
+				argv[0] = "changed";
+			});
+		await app.execute({ argv, io });
+		expect(seen).toEqual([["original"]]);
+	});
+
+	it("keeps a stream's write, isTTY and columns off its own keys, and read-only", async () => {
+		const copies: Array<object> = [];
+		let assigned: unknown;
+		const app = new Crust("app").action(({ stdout }) => {
+			copies.push(Object.assign({}, stdout));
+			try {
+				Object.assign(stdout, { write() {} });
+				assigned = "assigned";
+			} catch (error) {
+				assigned = error;
+			}
+		});
+		await app.execute({ argv: [], io });
+		expect(copies).toEqual([{}]);
+		expect(Object.getOwnPropertySymbols(copies[0])).toEqual([]);
+		expect(assigned).toBeInstanceOf(TypeError);
+	});
+
+	it("shares no stream and no empty Context bag between invocations", async () => {
+		const frozenOnArrival: Array<boolean> = [];
+		const streams: Array<unknown> = [];
+		const bags: Array<unknown> = [];
+		const app = new Crust("app")
+			.extend(
+				defineExtension("freezer").setup(({ stderr }) => {
+					frozenOnArrival.push(Object.isFrozen(stderr));
+					streams.push(Object.freeze(stderr));
+				}),
+			)
+			.action(({ ctx }) => void bags.push(ctx));
+		await app.execute({ argv: [], io });
+		await app.execute({ argv: [], io });
+		expect(frozenOnArrival).toEqual([false, false]);
+		expect(streams[0]).not.toBe(streams[1]);
+		// `ctx` can key a WeakMap of one run's state.
+		expect(bags[0]).not.toBe(bags[1]);
+	});
+
+	it("keeps what one invocation adds to a stream's prototype from the next", async () => {
+		const seen: Array<boolean> = [];
+		const app = new Crust("app").action(({ stdout }) => {
+			seen.push("tag" in stdout);
+			try {
+				Object.assign(Object.getPrototypeOf(stdout), { tag: "leaked" });
+			} catch {
+				// Refusing the write is one way to keep it out.
+			}
+		});
+		await app.execute({ argv: [], io });
+		await app.execute({ argv: [], io });
+		expect(seen).toEqual([false, false]);
+	});
+});
+
 describe("deprecation warnings", () => {
 	const app = new Crust("app")
 		.flags({

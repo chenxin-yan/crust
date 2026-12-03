@@ -1,6 +1,14 @@
 /** SigIgn bits from the first read, taken before Crust installs any listener. */
 let ignoredMask: number | undefined;
 
+/** The signals Crust listens for, numbered alike on every Linux architecture: Bun takes ~1 M instructions to load `node:os`. */
+const LINUX_SIGNAL_NUMBERS: Partial<Record<NodeJS.Signals, number>> = {
+	SIGHUP: 1,
+	SIGINT: 2,
+	SIGQUIT: 3,
+	SIGTERM: 15,
+};
+
 /**
  * Whether `signal` is inherited as ignored, such as SIGHUP under `nohup` or SIGINT for a
  * background job in a script. Adding a listener replaces that disposition and removing the
@@ -16,7 +24,8 @@ export function isSignalIgnored(signal: NodeJS.Signals): boolean {
 		return false;
 	}
 	ignoredMask ??= readIgnoredMask();
-	const number = process.getBuiltinModule("node:os").constants.signals[signal];
+	const number =
+		LINUX_SIGNAL_NUMBERS[signal] ?? process.getBuiltinModule("node:os").constants.signals[signal];
 	return number !== undefined && number <= 32 && ((ignoredMask >>> (number - 1)) & 1) === 1;
 }
 

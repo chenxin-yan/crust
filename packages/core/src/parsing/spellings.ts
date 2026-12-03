@@ -100,6 +100,22 @@ export function flagTakesValue(def: FlagDef): boolean {
 	return def.type !== "boolean" && def.type !== "count";
 }
 
+const preparedFlagEntries = new WeakMap<FlagsDef, ReadonlyArray<readonly [string, FlagDef]>>();
+
+/** Keep the entries of a prepared command's flags, which Core built and froze, for {@link flagEntries}. */
+export function rememberFlagEntries(flags: FlagsDef): void {
+	preparedFlagEntries.set(flags, Object.freeze(Object.entries(flags)));
+}
+
+/**
+ * `Object.entries(flags)`, read once for a prepared command's flags: each invocation walks them
+ * several times. Any other record is a caller's, which may change or compute its entries, so it
+ * is read each time.
+ */
+export function flagEntries(flags: FlagsDef): ReadonlyArray<readonly [string, FlagDef]> {
+	return preparedFlagEntries.get(flags) ?? Object.entries(flags);
+}
+
 /**
  * Read the `[name, def]` entries of a `.flags()` call: exactly one plain-object
  * record keyed by canonical name. Only own enumerable string keys count.
