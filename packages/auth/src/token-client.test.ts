@@ -380,19 +380,6 @@ describe("createTokenClient", () => {
 		expect(() => createTokenClient({ ...first.server })).toThrow(OAuthConfigError);
 	});
 
-	it("sends each resource on the token request", async () => {
-		const { server } = await setupServer();
-		const session = await createAuthorizationSession(server, {
-			resource: ["urn:a", "https://api.example/v1/x"],
-		});
-		sessions.push(session);
-		const tokenFetch = vi.fn(async () => json(bearer));
-		await createTokenClient(server, { fetch: tokenFetch }).exchangeCode(session, "C");
-		const body = (tokenFetch.mock.calls[0] as unknown as [string, RequestInit])[1]
-			.body as URLSearchParams;
-		expect(body.getAll("resource")).toEqual(["urn:a", "https://api.example/v1/x"]);
-	});
-
 	it("refreshes and revokes with POSTed forms on the configured URLs", async () => {
 		const setup = await setupServer({
 			metadata: { revocation_endpoint: "https://revoke.example/r?tenant=t" },

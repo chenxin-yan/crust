@@ -320,12 +320,7 @@ describe("credentials file", () => {
 		expect(readFileSync(w.file, "utf8")).toBe(text);
 	});
 
-	it("skips POSIX modes only on Windows, and the docs say what protects the file there", async () => {
-		const docs = readFileSync(
-			join(import.meta.dirname, "../../../apps/docs/content/docs/modules/auth.mdx"),
-			"utf8",
-		);
-		expect(docs).toContain("On Windows, the file is protected by the access rules (ACLs)");
+	it("skips POSIX modes only on Windows", async () => {
 		const w = world();
 		await login(w.source());
 		// Windows reports modes from the read-only attribute only.

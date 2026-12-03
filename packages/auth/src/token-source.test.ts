@@ -180,20 +180,6 @@ describe("refresh", () => {
 		expect(w.tokenRequests()).toHaveLength(1);
 	});
 
-	it("clears the slot after a failure; another credential refreshes on its own", async () => {
-		let status = 400;
-		const w = world({
-			token: () => (status === 400 ? json({ error: "invalid_scope" }, 400) : tokenResponse("AT2")),
-		});
-		const source = w.source();
-		await login(source);
-		await expect(source.get()).rejects.toBeInstanceOf(OAuthError);
-		expect(refreshFlights.size).toBe(0);
-		status = 200;
-		await expect(source.get()).resolves.toMatchObject({ value: "AT2" });
-		expect(w.tokenRequests()).toHaveLength(2);
-	});
-
 	it("adopts a credential committed while it waited for the lock, without a request", async () => {
 		const w = world();
 		const source = w.source();

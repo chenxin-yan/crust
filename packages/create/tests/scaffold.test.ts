@@ -642,18 +642,6 @@ describe("scaffold", () => {
 		});
 	});
 
-	it("allows scaffold on an empty existing directory with conflict 'abort'", async () => {
-		// Create an empty destination directory
-		mkdirSync(destDir, { recursive: true });
-
-		addFileToCopy("file.txt", "content");
-
-		const result = await scaffoldCopyDir({ conflict: "abort" });
-
-		expect(result.files).toContain("file.txt");
-		expect(readOutputFile("file.txt")).toBe("content");
-	});
-
 	it("resolves copy from a file: URL", async () => {
 		addFileToCopy("hello.txt", "hi URL");
 

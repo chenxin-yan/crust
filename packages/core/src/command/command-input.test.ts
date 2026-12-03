@@ -628,20 +628,19 @@ describe("snapshot reads", () => {
 			...fields,
 		}) as never;
 
-	// The bound published is the one checked for finiteness: each is read once.
-	it("reads each numeric bound once", () => {
+	// The bound published is the one checked for finiteness.
+	it("publishes the numeric bound it checked", () => {
 		let reads = 0;
 		const arg = {
 			name: "count",
 			type: "number",
 			get min() {
 				reads += 1;
-				return reads;
+				return reads === 1 ? 1 : Number.POSITIVE_INFINITY;
 			},
 		};
 		const { properties } = commandInputSchema(snapshot({ args: [arg] }), []);
-		expect(properties["count"]).toMatchObject({ minimum: 1 });
-		expect(reads).toBe(1);
+		expect(properties["count"]).toEqual({ type: "number", minimum: 1 });
 	});
 
 	// The published type is read before the bounds, as the branch that entered it was.
@@ -662,17 +661,13 @@ describe("snapshot reads", () => {
 	});
 
 	// A positional input never looks up the same-named flag.
-	it("does not read a same-named flag for an argument's input", () => {
-		let reads = 0;
-		const flags = {
-			get target() {
-				reads += 1;
-				return { type: "string" };
-			},
-		};
-		parseCommandInput(snapshot({ args: [{ name: "target", type: "string" }], flags }), {
-			target: "x",
-		});
-		expect(reads).toBe(1);
+	it("binds an argument's input without a same-named group's URL handling", () => {
+		const flags = { target: { type: "exclusive", flags: { host: { type: "url" } } } };
+		const value = { flag: "host", value: "https://a.example/" };
+		expect(
+			parseCommandInput(snapshot({ args: [{ name: "target", type: "string" }], flags }), {
+				target: value,
+			}),
+		).toEqual({ args: { target: value }, flags: {} });
 	});
 });

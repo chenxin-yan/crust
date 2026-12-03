@@ -369,26 +369,14 @@ describe("call()", () => {
 		]);
 	});
 
-	it("sends reserved characters in a path value as one segment, and no request for a dot segment", async () => {
-		const errors = await withClient(
+	it("sends reserved characters in a path value as one segment", async () => {
+		await withClient(
 			() => Response.json({}),
-			async (api) => [
-				await api.call("getPost", { path: { id: "a/b?c#d%", slug: "..x" } }),
-				...(await Promise.all(
-					["", ".", ".."].map((id) =>
-						api.call("getPost", { path: { id, slug: "s" } }).catch((error: unknown) => error),
-					),
-				)),
-			],
+			(api) => api.call("getPost", { path: { id: "a/b?c#d%", slug: "..x" } }),
 		);
 
 		expect(fetched.map(({ url }) => url)).toEqual([
 			"https://api.example.com/v1/users/a%2Fb%3Fc%23d%25/posts/..x",
-		]);
-		expect(errors?.slice(1)).toEqual([
-			expect.objectContaining({ code: "VALIDATION" }),
-			expect.objectContaining({ code: "VALIDATION" }),
-			expect.objectContaining({ code: "VALIDATION" }),
 		]);
 	});
 

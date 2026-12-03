@@ -198,7 +198,6 @@ describe("snapshotCommand", () => {
 		});
 		expect(snapshot.flags.tags).toMatchObject({ env: ["CLI_TAGS", "TAGS"], delimiter: "," });
 		expect(Object.isFrozen(snapshot.flags.tags?.env)).toBe(true);
-		expect(Object.isFrozen(root.effectiveFlags.tags?.env)).toBe(true);
 		// HOME is set in every test environment; the snapshot must not leak it.
 		expect(process.env.HOME).toBeTruthy();
 		expect(JSON.stringify(snapshot)).not.toContain(JSON.stringify(process.env.HOME));

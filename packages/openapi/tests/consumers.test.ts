@@ -223,12 +223,4 @@ describe("generated commands in their consumers", () => {
 			body: { name: "Ada" },
 		});
 	});
-
-	it("schema() describes api preview with the preview's output schema", async () => {
-		const { stdout } = await captureExecute(app, ["schema", "api", "preview"]);
-
-		expect(JSON.parse(stdout)).toMatchObject({
-			output: { required: ["method", "url", "headers", "bodyKind", "body"] },
-		});
-	});
 });

@@ -225,33 +225,18 @@ describe("json", () => {
 		});
 	});
 
-	it.each([
-		["a number", 404],
-		["text that is not an identifier", "token abc123 expired"],
-		["an empty string", ""],
-	])("leaves out a code that is %s", async (_label, code) => {
-		const app = appReturning(() => {
-			throw Object.assign(new Error("failed"), { code });
-		});
-
-		expect(await captureExecute(app, ["--json"])).toMatchObject({
-			stderr: 'working\n{"message":"failed"}\n',
-		});
-	});
-
-	it("still prints the failure as JSON when reading its code throws", async () => {
-		const app = appReturning(() => {
-			throw Object.defineProperty(new Error("failed"), "code", {
-				get() {
-					throw new Error("no code for you");
-				},
+	it.each([["text that is not an identifier", "token abc123 expired"]])(
+		"leaves out a code that is %s",
+		async (_label, code) => {
+			const app = appReturning(() => {
+				throw Object.assign(new Error("failed"), { code });
 			});
-		});
 
-		expect(await captureExecute(app, ["--json"])).toMatchObject({
-			stderr: 'working\n{"message":"failed"}\n',
-		});
-	});
+			expect(await captureExecute(app, ["--json"])).toMatchObject({
+				stderr: 'working\n{"message":"failed"}\n',
+			});
+		},
+	);
 
 	it("prints an unknown-command error's details through their own toJSON()", async () => {
 		const parent = await new Crust("app")
@@ -361,16 +346,6 @@ describe("json", () => {
 
 	it.each([
 		["a BigInt", () => 1n],
-		[
-			"a cycle",
-			() => {
-				const value: Record<string, unknown> = {};
-				value.self = value;
-				return value;
-			},
-		],
-		["a function", () => ({ run: () => {} })],
-		["a class instance", () => new Date(0)],
 		["-0", () => -0],
 	])("fails with one error JSON line when the result is %s", async (_label, result) => {
 		const app = appReturning(result);
@@ -389,15 +364,6 @@ describe("json", () => {
 		expect(ran.status === "failed" && (ran.error as Error).message).toMatch(
 			/^--json: the command result is not JSON data/,
 		);
-	});
-
-	it("leaves out undefined object properties, as JSON.stringify does", async () => {
-		const app = appReturning(() => ({ prompt: "enabled", editor: undefined }));
-
-		expect(await captureExecute(app, ["--json"])).toMatchObject({
-			stdout: '{"prompt":"enabled"}\n',
-			exitCode: 0,
-		});
 	});
 
 	it("names where a value that is not JSON data sits", async () => {

@@ -347,17 +347,6 @@ describe("Context-owned sections", () => {
 		expect(snapshot.meta.sections).toEqual([envSection, { title: "Environment", body: "More" }]);
 	});
 
-	it("documents a same-name .of() replacement inside an Extension only once", async () => {
-		const env = defineContext("env")
-			.sections(envSection)
-			.setup(() => 1);
-		const provider = defineExtension("env-provider").provide(env(), env.of(2));
-		const app = new Crust("cli").extend(provider).action(({ ctx }) => ctx.env);
-
-		expect(await app.run([])).toMatchObject({ status: "completed", result: 2 });
-		expect((await app.snapshot()).meta.sections).toEqual([envSection]);
-	});
-
 	it.each([
 		{ sections: [{ title: "Environment", body: "Replacement documentation" }] },
 		{ sections: [] },

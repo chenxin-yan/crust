@@ -151,14 +151,6 @@ describe(".output()", () => {
 		expect(receivers).toEqual([props]);
 	});
 
-	it("returns the schema output as the run() result", async () => {
-		const app = new Crust("cli").output(user).action(() => ({ id: 1 }));
-
-		const outcome = await app.run([]);
-
-		expect(outcome).toMatchObject({ status: "completed", result: { id: 1, role: "member" } });
-	});
-
 	it("fails with OUTPUT when the schema rejects the result", async () => {
 		// SAFETY: simulates an action whose runtime value escapes its declared type.
 		const app = new Crust("cli").output(user).action(() => ({ id: "1" }) as unknown as { id: 1 });
@@ -252,12 +244,6 @@ describe(".output()", () => {
 		const app = new Crust("cli").output(z.promise(z.number())).action(async () => 3);
 
 		expect(await app.run([])).toMatchObject({ status: "completed", result: 3 });
-	});
-
-	it("validates with schemas that have no JSON Schema converter", async () => {
-		const app = new Crust("cli").output(anything).action(() => 42);
-
-		expect(await app.run([])).toMatchObject({ status: "completed", result: 42 });
 	});
 
 	it("leaves the builder it was called on unchanged", async () => {

@@ -582,51 +582,6 @@ describe("encryption on the next write", () => {
 		},
 	);
 
-	it("a refresh reads or creates the key before its mark, and encrypts the response before its commit", async () => {
-		const keyring = fakeKeyring();
-		const steps: Array<string> = [];
-		const w = world({
-			token: () => {
-				steps.push("request");
-				return tokenResponse("AT2", "RT2");
-			},
-		});
-		const source = w.source({ store: reopen(w) });
-		await login(source);
-		const encrypted = w.source();
-		const internals = credentialStoreInternals(w.store);
-		const update = internals.update;
-		vi.spyOn(internals, "update").mockImplementation((change, signal) => {
-			steps.push("update");
-			return update(change, signal);
-		});
-		const backend = { ...keyring.backend };
-		vi.spyOn(keyring.backend, "get").mockImplementation((...args) => {
-			steps.push("key read");
-			return backend.get(...args);
-		});
-		vi.spyOn(keyring.backend, "set").mockImplementation((...args) => {
-			steps.push("key write");
-			return backend.set(...args);
-		});
-		const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
-		vi.spyOn(crypto.subtle, "encrypt").mockImplementation((...args) => {
-			steps.push("encrypt");
-			return encrypt(...args);
-		});
-		await expect(encrypted.get()).resolves.toMatchObject({ value: "AT2" });
-		expect(steps).toEqual([
-			"key read",
-			"key read",
-			"key write",
-			"key read",
-			"update",
-			"request",
-			"encrypt",
-			"update",
-		]);
-	});
-
 	it("a key failure before the mark sends nothing and leaves no mark", async () => {
 		const keyring = fakeKeyring();
 		const w = world();

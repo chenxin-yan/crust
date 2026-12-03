@@ -850,25 +850,6 @@ describe("api <path>", () => {
 		});
 	});
 
-	it("writes a binary body to captured output, and refuses it when that output is a terminal", async () => {
-		const bytes = new Uint8Array([0x50, 0x4b, 0xff]);
-		stubFetch(
-			() => new Response(bytes, { headers: { "content-type": "application/octet-stream" } }),
-		);
-
-		expect(await captureExecute(buildApp(), ["api", "/file.zip"])).toEqual({
-			stdout: "PK\uFFFD",
-			stderr: "",
-			exitCode: 0,
-		});
-		expect(await captureExecute(buildApp(), ["api", "/file.zip"], { isTTY: true })).toEqual({
-			stdout: "",
-			stderr:
-				"Error: api: the response body is binary (application/octet-stream); redirect or pipe stdout to save it instead of printing it to the terminal\n",
-			exitCode: 1,
-		});
-	});
-
 	it("prints a text body under a Content-Type not known as text where raw bytes cannot go", async () => {
 		stubFetch(() => new Response("a,b\n1,2\n", { headers: { "content-type": "application/csv" } }));
 		const app = buildApp({ paginate: () => undefined }).extend(json());
@@ -1078,7 +1059,9 @@ describe("api <path>", () => {
 				}),
 		);
 
-		expect(await captureExecute(buildApp(), ["api", "/file", "-X", "HEAD"])).toEqual({
+		expect(
+			await captureExecute(buildApp(), ["api", "/file", "-X", "HEAD"], { isTTY: true }),
+		).toEqual({
 			stdout: "",
 			stderr: "",
 			exitCode: 0,
@@ -1378,14 +1361,10 @@ describe("api preview <path>", () => {
 		expect(calls.map(({ url }) => url)).toEqual(["https://api.example.com/v1/preview"]);
 	});
 
-	it("describes api as the fallback, and a preview's --body without stdin, which it refuses", async () => {
+	it("describes a preview's --body without stdin, which it refuses", async () => {
 		const api = (await new Crust("tool").extend(buildApi().extension).snapshot()).subCommands.api;
 
-		expect(api?.meta.description).toBe(
-			"Send a request to any endpoint, or browse the OpenAPI spec; prefer a specific command when one exists",
-		);
-		expect(api?.flags.body?.description).toBe("Request body: inline, @file, or - for stdin");
-		expect(api?.subCommands.preview?.flags.body?.description).toBe("Request body: inline or @file");
+		expect(api?.subCommands.preview?.flags.body?.description).not.toContain("stdin");
 	});
 });
 

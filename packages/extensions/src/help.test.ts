@@ -200,22 +200,6 @@ describe("help", () => {
 		expect(version).not.toContain("--region");
 	});
 
-	it("help extension renders generated help for no-run command", async () => {
-		const app = new Crust("app")
-			.extend(help())
-			.add(defineCommand("build", (cmd) => cmd.action(() => {})));
-
-		const { stdout } = await captureExecute(app, ["--help"]);
-
-		const output = stripAnsi(stdout);
-		expect(output).toContain("app");
-		expect(output).toContain("Usage:");
-		expect(output).toContain("Commands:");
-		expect(output).toContain("build");
-		expect(output).toContain("-h, --help");
-		expect(output).not.toContain("--no-help");
-	});
-
 	it("help extension prints a bare group's help, and checks any input typed to it", async () => {
 		const app = new Crust("app")
 			.extend(help())

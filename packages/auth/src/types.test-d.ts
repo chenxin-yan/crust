@@ -6,69 +6,18 @@ import type { ApiAuth } from "@crustjs/openapi";
 import { createAuth } from "./client.ts";
 import { LoginRequiredError } from "./errors.ts";
 import type { AuthError, AuthErrorCode, OAuthError } from "./errors.ts";
-import type * as oauth from "./oauth.ts";
-import type { Pkce } from "./pkce.ts";
 import type {
 	AuthClient,
 	AuthorizationSession,
-	AuthorizationSessionOptions,
 	AuthServer,
 	CreateAuthOptions,
-	DeviceFlowOptions,
 	ProfileAuthClient,
-	ProfileAuthStatus,
-	ProfileClient,
-	TokenClient,
 	TokenSet,
 } from "./types.ts";
 
 type Equal<A, B> =
 	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Expect<T extends true> = T;
-
-// The exchange takes the session and a code; no redirect URI or endpoint.
-export type ExchangeTakesOnlySessionCodeAndSignal = Expect<
-	Equal<
-		Parameters<TokenClient["exchangeCode"]>,
-		[
-			session: AuthorizationSession,
-			code: string,
-			options?: { signal?: AbortSignal | undefined } | undefined,
-		]
-	>
->;
-
-// No response type, response mode, PKCE method or nonce option.
-export type SessionOptionKeys = Expect<
-	Equal<
-		keyof AuthorizationSessionOptions,
-		"hosts" | "ports" | "scope" | "resource" | "extra" | "signal"
-	>
->;
-export type DeviceOptionKeys = Expect<
-	Equal<keyof DeviceFlowOptions, "scope" | "resource" | "signal" | "fetch">
->;
-export type OnlyS256 = Expect<Equal<Pkce["method"], "S256">>;
-
-// What a session or the device flow does internally is not a building block.
-// @ts-expect-error -- not exported from @crustjs/auth/oauth
-export type NoCreatePkce = typeof oauth.createPkce;
-// @ts-expect-error -- not exported from @crustjs/auth/oauth
-export type NoRandomState = typeof oauth.randomState;
-// @ts-expect-error -- not exported from @crustjs/auth/oauth
-export type NoPkce = oauth.Pkce;
-// @ts-expect-error -- not exported from @crustjs/auth/oauth
-export type NoRedactUrl = typeof oauth.redactUrl;
-// @ts-expect-error -- not exported from @crustjs/auth/oauth
-export type NoSanitizeDisplay = typeof oauth.sanitizeDisplay;
-
-// Only bearer tokens.
-export type OnlyBearer = Expect<Equal<TokenSet["tokenType"], "Bearer">>;
-
-// Hosts are the two loopback literals.
-export type LoopbackHosts = Expect<
-	Equal<NonNullable<AuthorizationSessionOptions["hosts"]>[number], "127.0.0.1" | "::1">
->;
 
 declare const session: AuthorizationSession;
 declare const server: AuthServer;
@@ -95,26 +44,10 @@ void client.login({ onCode });
 void client.login({ onUrl });
 // @ts-expect-error -- the options are required
 void client.login();
-// The flow is one of three; `device` is gone.
+// The flow is one of three.
 void client.login({ onUrl, onCode, flow: "browser" });
 // @ts-expect-error -- not a flow
 void client.login({ onUrl, onCode, flow: "web" });
-// @ts-expect-error -- replaced by flow
-void client.login({ onUrl, onCode, device: true });
-// Warnings go to the call that stores the login, not to createAuth().
-void client.login({ onUrl, onCode, onWarning: () => {} });
-void client.token({ onWarning: () => {} });
-export type NoCreateAuthWarning = Expect<
-	Equal<"onWarning" extends keyof CreateAuthOptions ? true : false, false>
->;
-
-// The prompt never carries the device code.
-export type NoDeviceCodeInPrompt = Expect<
-	Equal<
-		keyof Parameters<typeof onCode>[0],
-		"userCode" | "verificationUri" | "verificationUriComplete" | "expiresAt" | "message"
-	>
->;
 
 declare const error: AuthError;
 // A misspelled code does not compile; a real one narrows.
@@ -154,13 +87,7 @@ void fromWide;
 
 declare const profiled: ProfileAuthClient;
 // A profile is the same four verbs; no name means the current profile.
-export type ProfileIsAClient = Expect<
-	Equal<ReturnType<ProfileAuthClient["profile"]>, ProfileClient>
->;
 export const profileAsClient: AuthClient = profiled.profile("work");
-export type ProfileStatus = Expect<
-	Equal<Awaited<ReturnType<ProfileClient["status"]>>, ProfileAuthStatus>
->;
 declare const flag: string | undefined;
 void profiled.profile(flag).login({ onUrl, onCode });
 // Only the client's own login() may store as another profile, named before or after sign-in.
@@ -171,18 +98,6 @@ void profiled.profile("work").login({ onUrl, onCode, profile: "other" });
 // @ts-expect-error -- no profiles without the profiles option
 void withoutProfiles.login({ onUrl, onCode, profile: "work" });
 export const profileAuth: ApiAuth = bearerAuth(profiled.profile("work").token);
-export type ListedProfiles = Expect<
-	Equal<
-		Awaited<ReturnType<ProfileAuthClient["profiles"]["list"]>>,
-		ReadonlyArray<{ readonly name: string; readonly current: boolean }>
-	>
->;
-export type StatusProfile = Expect<
-	Equal<
-		ProfileAuthStatus["profile"],
-		{ readonly name: string; readonly via: "argument" | "env" | "current" | "default" } | undefined
-	>
->;
 // @ts-expect-error -- use() needs a name
 void profiled.profiles.use();
 

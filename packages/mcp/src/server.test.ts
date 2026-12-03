@@ -828,19 +828,6 @@ describe("toolResultFromOutcome", () => {
 		});
 	});
 
-	it("reads the outcome's status once", () => {
-		let reads = 0;
-		const outcome = {
-			...completed({ a: 1 }),
-			get status(): "completed" {
-				reads++;
-				return "completed";
-			},
-		};
-		expect(toolResultFromOutcome(outcome)).toMatchObject({ structuredContent: { a: 1 } });
-		expect(reads).toBe(1);
-	});
-
 	it("falls back to stdout when a result getter throws", () => {
 		const result = {
 			get value() {

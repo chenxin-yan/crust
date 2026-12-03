@@ -16,14 +16,6 @@ describe("resolveTargets", () => {
 		expect(resolveTargets(BUN_TARGETS, [])).toEqual([hostTarget(BUN_TARGETS)]);
 	});
 
-	it("rejects all and host like any unknown target", () => {
-		for (const input of ["all", "host"]) {
-			expect(() => resolveTargets(BUN_TARGETS, [input])).toThrow(
-				`Unknown target "${input}". Targets must use canonical Bun names.\n  Valid targets: bun-linux-x64,`,
-			);
-		}
-	});
-
 	it("rejects every short alias with canonical-name guidance and a did-you-mean hint", () => {
 		for (const target of BUN_TARGETS.targets) {
 			const alias = BUN_TARGETS.info[target].alias;

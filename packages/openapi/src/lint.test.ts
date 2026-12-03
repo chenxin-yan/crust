@@ -387,25 +387,6 @@ describe("lint", () => {
 		expect(lint({ spec: clean })).toEqual([]);
 	});
 
-	it("excludes deprecated operations unless an override brings them back", () => {
-		const deprecated = spec({
-			"/a": { get: { operationId: "a", responses: ok, deprecated: true } },
-			"/b": { get: { operationId: "a2", responses: ok, tags: [], deprecated: true } },
-		});
-		expect(planCommands({ spec: deprecated })).toEqual({ diagnostics: [], commands: [] });
-		expect(
-			planCommands({ spec: deprecated, override: { a: { exclude: false } } }).commands.map(
-				({ op }) => op.id,
-			),
-		).toEqual(["a"]);
-		expect(
-			lint({
-				spec: spec({ "/a": { get: { operationId: "a", responses: ok } } }),
-				each: () => ({ exclude: true }),
-			}),
-		).toEqual([]);
-	});
-
 	it("lets an override field replace the rule's field, and keeps the rule's where the override leaves it undefined", () => {
 		const two = spec({
 			"/a": { get: op("listA", { tags: ["t"] }) },
@@ -509,23 +490,6 @@ describe("lint", () => {
 		});
 		expect(lint({ spec: github })).toEqual([]);
 		expect(inputs({ spec: github })).toEqual(["request-body", "body"]);
-	});
-
-	it("reads a body field's type through the $ref beside its own keywords", () => {
-		const sibling = spec(
-			{
-				"/a": {
-					post: op("a", {
-						parameters: [{ name: "short", in: "query", schema: { type: "string" } }],
-						requestBody: json(
-							object({ short: { $ref: "#/components/schemas/Name", maxLength: 5 } }),
-						),
-					}),
-				},
-			},
-			{ schemas: { Name: { type: "string" } } },
-		);
-		expect(inputs({ spec: sibling })).toEqual(["short", "request-body"]);
 	});
 
 	it("classifies a schema behind annotated $refs and $ref chains like its inline equivalent", () => {

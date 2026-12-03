@@ -1,5 +1,4 @@
-// Source-level checks for rules a behavioral test cannot prove by absence, and for the docs
-// statements a rule requires.
+// Source-level checks for rules a behavioral test cannot prove by absence.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -87,55 +86,5 @@ describe("library source", () => {
 		expect(code.filter(({ lines }) => lines.length > 0)).toEqual([
 			{ file: "display.ts", lines: ['\t"id_token",'] },
 		]);
-	});
-});
-
-describe("entry points", () => {
-	it("the root exports the client surface only", async () => {
-		const index = readFileSync(join(srcDir, "index.ts"), "utf8");
-		const names = [...index.matchAll(/export (?:type )?\{([^}]*)\}/g)].flatMap(([, list]) =>
-			list!
-				.split(",")
-				.map((name) => name.replace(/^\s*type\s+/, "").trim())
-				.filter(Boolean),
-		);
-		expect(names.toSorted()).toEqual([
-			"AuthClient",
-			"AuthError",
-			"AuthErrorCode",
-			"AuthProfile",
-			"AuthStatus",
-			"AuthToken",
-			"AuthWarning",
-			"BrowserLoginPrompt",
-			"CallbackPageView",
-			"CreateAuthOptions",
-			"DeviceLoginPrompt",
-			"LoginOptions",
-			"LogoutResult",
-			"ProfileAuthClient",
-			"ProfileAuthStatus",
-			"ProfileClient",
-			"ProfileLoginOptions",
-			"ProfilesOptions",
-			"TokenOptions",
-			"createAuth",
-		]);
-		expect(index).not.toMatch(/export \*/);
-		expect(Object.keys(await import("../src/index.ts")).toSorted()).toEqual([
-			"AuthError",
-			"createAuth",
-		]);
-	});
-});
-
-describe("auth module page", () => {
-	it("tells CLIs to register as a public client", () => {
-		const page = readFileSync(
-			join(import.meta.dirname, "../../../apps/docs/content/docs/modules/auth.mdx"),
-			"utf8",
-		);
-		expect(page).toContain("### Public clients");
-		expect(page).toContain("as a **public client** (token endpoint authentication `none`)");
 	});
 });

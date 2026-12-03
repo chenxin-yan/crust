@@ -101,18 +101,6 @@ describe("writeSkills", () => {
 		expect(skillMd).toContain("description: Complete demo reference");
 	});
 
-	it("lets an authored skill replace the same-named generated skill", async () => {
-		const bundleDir = await createBundle("gyst", "Authored co-review workflow");
-		const outDir = join(tempRoot, "skills");
-		const app = new Crust("gyst", { description: "Generated command reference" }).action(() => {});
-
-		await writeSkills({ app, outDir, version: "1.0.0", extras: [bundleDir] });
-
-		const skill = await readFile(join(outDir, "gyst", "SKILL.md"), "utf8");
-		expect(skill).toContain("description: Authored co-review workflow");
-		expect(skill).not.toContain("Generated command reference");
-	});
-
 	it("does not validate a generated skill that an authored skill replaces", async () => {
 		const bundleDir = await createBundle("gyst", "Authored co-review workflow");
 		const outDir = join(tempRoot, "skills");

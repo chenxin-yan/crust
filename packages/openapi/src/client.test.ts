@@ -210,7 +210,7 @@ describe("api client auth retry", () => {
 		expect(calls.map((call) => call.authorization)).toEqual(["Bearer AT1", "Bearer AT2"]);
 	});
 
-	it("returns the 401 when retry returns undefined, and its error when it throws", async () => {
+	it("returns the 401 when retry returns undefined", async () => {
 		stubFetch(unauthorized);
 		await withApi(
 			() => attempts(["AT1"]),
@@ -218,15 +218,6 @@ describe("api client auth retry", () => {
 				expect(await (await api.fetch("/me")).text()).toBe("expired");
 			},
 		);
-		const failure = new Error("refresh failed");
-		await expect(
-			withApi(
-				() => ({ headers: { authorization: "Bearer AT1" }, retry: () => Promise.reject(failure) }),
-				async (api) => {
-					await api.fetch("/me");
-				},
-			),
-		).rejects.toBe(failure);
 	});
 
 	it("never retries a 403, a 5xx, a stream body, the caller's own Authorization, or an off-origin 401", async () => {

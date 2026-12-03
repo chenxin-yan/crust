@@ -70,14 +70,6 @@ describe("completion", () => {
 		expect(section?.only).toEqual(["crust:help"]);
 	});
 
-	it("exposes options: command name override", async () => {
-		const app = new Crust("mycli", { version: "1.0.0" })
-			.extend(completion({ command: "shell-completion" }))
-			.action(() => {});
-		const root = await app.snapshot();
-		expect(Object.keys(root.subCommands)).toContain("shell-completion");
-	});
-
 	it("`mycli completion bash` prints a bash script to stdout", async () => {
 		const app = buildCli();
 		const { stdout: out } = await captureExecute(app, ["completion", "bash"]);

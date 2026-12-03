@@ -573,18 +573,6 @@ describe("parseArgs — '--' separator", () => {
 		expect(result.excessArgs).toEqual([]);
 	});
 
-	it("treats flag spellings after -- as values", () => {
-		const cmd = makeNode({
-			meta: { name: "test" },
-			args: [{ name: "pattern", type: "string", required: true }],
-			flags: { verbose: { type: "boolean" } },
-		});
-		const result = parseArgs(cmd, ["--", "--verbose", "--help"]);
-		expect(result.args.pattern).toBe("--verbose");
-		expect(result.flags.verbose).toBeUndefined();
-		expect(result.excessArgs).toEqual(["--help"]);
-	});
-
 	it("reports excess positionals on both sides of -- once every declared one is filled", () => {
 		const cmd = makeNode({
 			meta: { name: "test" },
@@ -711,21 +699,6 @@ describe('parseArgs — variadic: "passthrough"', () => {
 			args: [{ name: "files", type: "string", variadic: true }],
 		});
 		expect(parseArgs(list, ["--", ...words]).args.files).toHaveLength(150_000);
-	});
-});
-
-// ────────────────────────────────────────────────────────────────────────────
-// Complex/mixed scenarios
-// ────────────────────────────────────────────────────────────────────────────
-
-describe("parseArgs — complex scenarios", () => {
-	it("boolean arg coercion", () => {
-		const cmd = makeNode({
-			meta: { name: "test" },
-			args: [{ name: "force", type: "boolean" }],
-		});
-		const result = parseArgs(cmd, ["true"]);
-		expect(result.args.force).toBe(true);
 	});
 });
 

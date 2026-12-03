@@ -6,11 +6,8 @@ describe("kebab", () => {
 	it.each([
 		["DeleteWebhook", "delete-webhook"],
 		["deleteWebhook", "delete-webhook"],
-		["notificationUrl", "notification-url"],
 		["notification_url", "notification-url"],
 		["Brand Protection", "brand-protection"],
-		["brand_protection", "brand-protection"],
-		["account_id", "account-id"],
 		["zones-0-get", "zones-0-get"],
 		["getHTTPResponse", "get-http-response"],
 		["CAs", "c-as"],

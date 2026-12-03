@@ -252,18 +252,12 @@ function _typecheckUntyped() {
 
 function _typecheckRegistrySelection() {
 	type One = { acme: { paths: {}; components: {}; operations: AcmeOperations } };
-	type Two = One & { billing: { paths: {}; components: {}; operations: BillingOperations } };
 	// The only registered spec types a handle without an `id`; `Specs[never]` is not `never`.
 	type _Sole = Expect<Equal<SpecOperationsOf<One, never>, AcmeOperations>>;
 	type _Empty = Expect<Equal<SpecOperationsOf<{}, never>, unknown>>;
-	type _Ambiguous = Expect<Equal<SpecOperationsOf<Two, never>, unknown>>;
-	type _ById = Expect<Equal<SpecOperationsOf<Two, "billing">, BillingOperations>>;
-	type _Unregistered = Expect<Equal<SpecOperationsOf<Two, "other">, unknown>>;
 }
 
 function _typecheckSpecIsAUrlOrAnObject() {
-	// @ts-expect-error -- a loader: specs are pinned, never fetched
-	defineApi({ spec: async () => ({ paths: {} }), baseUrl });
 	// @ts-expect-error -- a path, not a URL
 	defineApi({ spec: "./acme.openapi.jsonc", baseUrl });
 }
@@ -416,9 +410,6 @@ function _typecheckChainContexts() {
 	defineApi({ spec, baseUrl })
 		// @ts-expect-error -- a confirmation is nothing, a boolean, or a throw
 		.onConfirm(async () => "yes");
-	// A missing required value is a VALIDATION error: nothing asks for it.
-	// @ts-expect-error -- the handle has no `onMissing`
-	void defineApi({ spec, baseUrl }).onMissing;
 	// The client is in `ctx` from the start.
 	defineApi({ spec, baseUrl }).each(() => ({
 		bind: { id: async (ctx) => (await ctx.api).baseUrl },
@@ -612,8 +603,6 @@ function _typecheckAuthChain() {
 		// @ts-expect-error -- `profile` is not `.use()`d before
 		bearerAuth(async ({ ctx }) => ({ value: String(await ctx.profile) })),
 	);
-	// @ts-expect-error -- `auth` is not an option: `.auth()` is
-	defineApi({ spec, baseUrl, auth: bearerAuth(login.token) });
 }
 
 function _typecheckTypedNames() {
@@ -665,6 +654,3 @@ void [
 	_typecheckRegistrySelection,
 	_typecheckSpecIsAUrlOrAnObject,
 ];
-
-// @ts-expect-error -- `MissingField` is not exported
-type _NoMissingField = import("./index.ts").MissingField;

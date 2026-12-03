@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { OAuthConfigError } from "./errors.ts";
 
 /** Slow-loris bound for the loopback receiver. */
-export const LOOPBACK_IDLE_TIMEOUT_MS = 10_000;
+const LOOPBACK_IDLE_TIMEOUT_MS = 10_000;
 
 /** A bound loopback listener. */
 export interface LoopbackListener {

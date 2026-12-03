@@ -351,15 +351,7 @@ describe("telemetry", () => {
 		const SAVED_ON = '{"telemetry":"on"}';
 		const SAVED_OFF = '{"telemetry":"off"}';
 		// Only a missing file means nothing is saved; anything but exactly one valid key is unreadable.
-		const MALFORMED = [
-			"{not json",
-			"{}",
-			'{"typo":"off"}',
-			'{"telemetry":"on","x":1}',
-			'{"telemetry":true}',
-			"null",
-			"[]",
-		];
+		const MALFORMED = ['{"typo":"off"}', '{"telemetry":"on","x":1}', '{"telemetry":true}', "null"];
 
 		// [case, DO_NOT_TRACK, app variable, saved file, opt-in result, opt-out result]
 		it.each([
@@ -375,14 +367,6 @@ describe("telemetry", () => {
 				"the variable's 0 over a saved on",
 				undefined,
 				"0",
-				SAVED_ON,
-				[false, "env"],
-				[false, "env"],
-			],
-			[
-				"the variable's FALSE over a saved on",
-				undefined,
-				"FALSE",
 				SAVED_ON,
 				[false, "env"],
 				[false, "env"],

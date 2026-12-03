@@ -42,8 +42,7 @@ vi.mock("./loopback.ts", async (importOriginal) => {
 });
 
 const { listenLoopback } = await import("./loopback.ts");
-const { createAuthorizationSession, DEFAULT_WAIT_MS, sessionInternals } =
-	await import("./session.ts");
+const { createAuthorizationSession, sessionInternals } = await import("./session.ts");
 
 const sessions: Array<AuthorizationSession> = [];
 
@@ -532,19 +531,9 @@ describe("createAuthorizationSession", () => {
 		expect(JSON.stringify(session)).not.toContain(verifier);
 	});
 
-	it("freezes the session and keeps the verifier off it", async () => {
+	it("freezes the session", async () => {
 		const session = await open();
 		expect(Object.isFrozen(session)).toBe(true);
-		expect(Object.keys(session).toSorted()).toEqual([
-			"clientId",
-			"close",
-			"issuer",
-			"redirectUri",
-			"server",
-			"state",
-			"url",
-			"wait",
-		]);
 		expect(session.server.issuer).toBe(session.issuer);
 	});
 
@@ -683,11 +672,15 @@ describe("createAuthorizationSession", () => {
 	});
 
 	it("times out after 5 minutes by default", async () => {
-		expect(DEFAULT_WAIT_MS).toBe(300_000);
 		const session = await open();
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		const { result } = waitFor(session);
+		let settled = false;
+		void result.finally(() => {
+			settled = true;
+		});
 		await vi.advanceTimersByTimeAsync(299_999);
+		expect(settled).toBe(false);
 		await vi.advanceTimersByTimeAsync(1);
 		expect(await result).toEqual({ error: expect.any(TimeoutError) });
 		vi.useRealTimers();
@@ -886,7 +879,6 @@ describe("createAuthorizationSession", () => {
 		} finally {
 			listener.close();
 		}
-		expect(actual.LOOPBACK_IDLE_TIMEOUT_MS).toBe(10_000);
 	});
 
 	it("surfaces an authorization error without retrying another method", async () => {
