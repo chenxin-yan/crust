@@ -64,7 +64,7 @@ Error: No app.config.json found. Run `app init` to create one.
 
 - Recognize it with `instanceof`, never by message text, in [`run()` outcomes](#handle-errors-in-code), tests, and [`onError` hooks](#customize-error-output).
 - Pass the underlying failure as `{ cause }` to keep it for [debugging](#print-stack-traces). Crust renders only the message.
-- Setting `name` is optional: it labels stack traces. Crust never reads `name` or any other field of your errors to decide what to do, except `AbortError` for [cancellation](#cancellation) and a non-zero integer `exitCode` for the [exit status](#exit-status).
+- Setting `name` is optional: it labels stack traces. Crust never reads `name` or any other field of your errors to decide what to do, except `AbortError` for [cancellation](#cancellation) and a non-zero integer `exitCode` for the [exit status](#exit-status). The [`json()`](/docs/modules/extensions/json#behavior) Extension and MCP also print an identifier-like string `code`, so give an error one when an agent should tell it apart.
 
 ## Exit status
 

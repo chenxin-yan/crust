@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isJsonObject, isStringArray, parseJsonText, parseJsonValue } from "./json.ts";
+import { errorCode, isJsonObject, isStringArray, parseJsonText, parseJsonValue } from "./json.ts";
 
 describe("parseJsonValue", () => {
 	it("leaves out object properties holding undefined, as JSON.stringify does", () => {
@@ -55,5 +55,43 @@ describe("parseJsonText", () => {
 
 	it("throws the SyntaxError JSON.parse throws", () => {
 		expect(() => parseJsonText("{")).toThrow(SyntaxError);
+	});
+});
+
+describe("errorCode", () => {
+	const coded = (code: unknown) => Object.assign(new Error("failed"), { code });
+
+	it.each([
+		"E",
+		"ENOENT",
+		"login-required",
+		"auth.expired",
+		"RATE_LIMITED_2",
+		`A${"b".repeat(63)}`,
+	])("reads the identifier-like code %s", (code) => {
+		expect(errorCode(coded(code))).toBe(code);
+	});
+
+	it.each([
+		["no code", undefined],
+		["a number", 404],
+		["an empty string", ""],
+		["a leading digit", "2FA"],
+		["a leading underscore", "_private"],
+		["a space", "not found"],
+		["a trailing line break", "ENOENT\n"],
+		["65 characters", `A${"b".repeat(64)}`],
+	])("reads %s as no code", (_, code) => {
+		expect(errorCode(coded(code))).toBeUndefined();
+	});
+
+	it("reads a code that throws when read as no code", () => {
+		const error = Object.defineProperty(new Error("failed"), "code", {
+			get() {
+				throw new Error("unreadable");
+			},
+		});
+
+		expect(errorCode(error)).toBeUndefined();
 	});
 });
