@@ -58,7 +58,8 @@ Next steps:                                              # stderr, see below
 ```
 
 - Failures become one line of JSON on stderr: [`CrustError`](/docs/api/errors)'s `toJSON()`, or `{ "message" }` for any other error, with its `code` when it is an identifier-like string. Give your errors a `code`, such as `NOT_FOUND`, so an agent can branch on it instead of the message.
-- An unknown command prints `COMMAND_NOT_FOUND` JSON with the commands available there; see [`json()` limitations](/docs/modules/extensions/json#limitations).
+- An unknown command prints `COMMAND_NOT_FOUND` JSON with the commands available there.
+- Two failures are not JSON: one that another Extension's `onError` hook prints keeps that Extension's format, and a cancelled command prints none. See [`json()` limitations](/docs/modules/extensions/json#limitations).
 - Exit codes don't change, so an agent still checks them first. Make messages actionable; see [error handling](/docs/guide/error-handling).
 
 ## Output schemas and end-to-end types
