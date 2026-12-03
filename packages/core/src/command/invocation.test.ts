@@ -1358,6 +1358,21 @@ describe("Invocation pipeline — per-invocation state", () => {
 		// `ctx` can key a WeakMap of one run's state.
 		expect(bags[0]).not.toBe(bags[1]);
 	});
+
+	it("keeps what one invocation adds to a stream's prototype from the next", async () => {
+		const seen: Array<boolean> = [];
+		const app = new Crust("app").action(({ stdout }) => {
+			seen.push("tag" in stdout);
+			try {
+				Object.assign(Object.getPrototypeOf(stdout), { tag: "leaked" });
+			} catch {
+				// Refusing the write is one way to keep it out.
+			}
+		});
+		await app.execute({ argv: [], io });
+		await app.execute({ argv: [], io });
+		expect(seen).toEqual([false, false]);
+	});
 });
 
 describe("deprecation warnings", () => {
