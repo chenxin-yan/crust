@@ -95,17 +95,23 @@ describe("finished Bun/Node bundle with the build marker", () => {
 	});
 });
 
-describe("bundle of a program and the Context resolver", () => {
-	// Text only the resolver has: its error for a Context first read during cleanup.
-	const RESOLVER_TEXT = "cannot be constructed during invocation cleanup";
+describe("bundle of a program and what Core does with Contexts", () => {
+	// Text only that code has: the resolver's error for a Context first read during cleanup, and
+	// the availability check's for a Context nothing provides.
+	const CONTEXT_TEXTS = [
+		"cannot be constructed during invocation cleanup",
+		"No provider for Context",
+	];
 
-	it("leaves the resolver out when the program defines no Context", () => {
-		expect(readFileSync(bundle("no-context"), "utf8")).not.toContain(RESOLVER_TEXT);
+	it("leaves it out when the program defines no Context", () => {
+		const text = readFileSync(bundle("no-context"), "utf8");
+		expect(CONTEXT_TEXTS.filter((marker) => text.includes(marker))).toEqual([]);
 	});
 
-	it("keeps the resolver, which resolves, when the program defines a Context", () => {
+	it("keeps it, and it resolves, when the program defines a Context", () => {
 		const bundlePath = bundle("context", {}, "context-entry.ts");
-		expect(readFileSync(bundlePath, "utf8")).toContain(RESOLVER_TEXT);
+		const text = readFileSync(bundlePath, "utf8");
+		expect(CONTEXT_TEXTS.filter((marker) => text.includes(marker))).toEqual(CONTEXT_TEXTS);
 		const result = spawnSync("bun", [bundlePath, "greet"], { encoding: "utf8", timeout: 30_000 });
 		expect(result.stderr).toBe("");
 		expect(result.stdout).toBe("from a Context\n");

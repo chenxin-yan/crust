@@ -6,7 +6,7 @@ import {
 	writeProcessOutput,
 } from "@crustjs/utils/terminal";
 
-import { definingOf, validateContextAvailability } from "../api/context.ts";
+import { contextRuntimeIn, definingOf, emptyContextBag } from "../api/context-keys.ts";
 import type { AnyContextInstance, ContextMap } from "../api/context.ts";
 import type {
 	ExtensionData,
@@ -47,26 +47,17 @@ import type {
 } from "../types.ts";
 import { createContextResolver } from "./context-resolver.ts";
 import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
-import {
-	applyExtensionSections,
-	applyNodeContextSections,
-	installExtensionProviders,
-	sectionContextsFor,
-} from "./extensions-install.ts";
+import { applyExtensionSections } from "./extensions-install.ts";
 import type { ExtensionProvider, MaterializeCommandDefinition } from "./extensions-install.ts";
 import {
 	addedChildrenOf,
-	checkProvidedContextFlags,
 	checkReusedFlagShapes,
 	childEntriesOf,
 	cloneFlagRegistry,
 	commandDefinitionInternal,
 	commandPathOf,
-	demandedFactories,
-	installContextFlags,
 	lazyChildRecord,
 	registerFlag,
-	sameFlags,
 } from "./node.ts";
 import type {
 	AddedChild,
@@ -602,10 +593,6 @@ function freezeNode(node: CommandNode): void {
 	Object.freeze(node.args);
 }
 
-function isSymbol<T>(value: T): value is T & symbol {
-	return typeof value === "symbol";
-}
-
 const preparedInvocations = new WeakMap<CommandNode, PreparedInvocation>();
 
 /**
@@ -762,10 +749,17 @@ export function buildExtensionTree(
 	const hookContexts = extensions.flatMap((extension) => extension.use);
 	// The definitions of one `.add()` call share its parent.
 	const installed = new Map<CommandNode, CommandNode>();
+	const providerRuntime = contextRuntimeIn(providers.map(({ instance }) => instance));
 	const withProviders = (parent: CommandNode): CommandNode => {
+		if (!providerRuntime) {
+			return parent;
+		}
 		let seeded = installed.get(parent);
 		if (!seeded) {
-			installed.set(parent, (seeded = installExtensionProviders(parent, providers)));
+			installed.set(
+				parent,
+				(seeded = providerRuntime.installExtensionProviders(parent, providers)),
+			);
 		}
 		return seeded;
 	};
@@ -872,27 +866,33 @@ export function buildExtensionTree(
 			}
 		}
 		// Extension hooks run on every command, so the Contexts they use parse their flags everywhere.
-		installContextFlags(prepared, hookContexts);
+		contextRuntimeIn(hookContexts)?.installFlags(prepared, hookContexts);
 		// Its providers and flags are final only now: the recipe may `.provide()` after `.use()`,
 		// and hook-used Contexts' flags are parsed by every command.
 		if (process.env.CRUST_INTERNAL_BUILD !== "1") {
-			checkProvidedContextFlags(prepared, [
+			contextRuntimeIn([
 				...prepared.inheritedDemands,
-				...demandedFactories(prepared.demands),
+				...prepared.demands,
 				...hookContexts,
-			]);
+			])?.checkProvidedFlags(prepared, prepared.inheritedDemands, prepared.demands, hookContexts);
 			flagShapes = checkReusedFlagShapes(prepared, path, ancestorFlagShapes ?? new Map());
 			checkOwnedKeys(prepared, path, new Set(extensions.flatMap((extension) => extension.owns)));
 		}
-		applyNodeContextSections(prepared, path, sectionContextsFor(prepared, isRoot));
+		contextRuntimeIn(
+			isRoot ? prepared.contexts.map(({ instance }) => instance) : prepared.providedContexts,
+		)?.applyNodeContextSections(prepared, path, isRoot);
 		freezeNode(prepared);
 		return prepared;
 	};
 
 	const root = withProviders(node);
-	validateContextAvailability(
+	const extensionDemands = extensions.flatMap((extension) => [
+		...extension.use,
+		...extension.provide,
+	]);
+	contextRuntimeIn(extensionDemands)?.validateAvailability(
 		root.contexts.map(({ instance }) => instance),
-		extensions.flatMap((extension) => [...extension.use, ...extension.provide]),
+		extensionDemands,
 	);
 	return {
 		rootNode: prepare(root, node.meta.name, true),
@@ -1152,18 +1152,8 @@ async function dispatchIn(
 
 	// The resolver takes the last instance of a name, so a replacement wins.
 	const contexts = resolvedNode.contexts.map(({ instance }) => instance);
-	for (const replacement of (provide ?? []).map(definingOf)) {
-		const replaced = contexts.findLast(({ name }) => name === replacement.name);
-		// Its setup receives the flags parsed for the Context it replaces.
-		if (replaced && !sameFlags(replaced.ownedFlags, replacement.ownedFlags)) {
-			throw new CrustError(
-				"DEFINITION",
-				`Context "${replacement.name}" given to the provide option does not own the same flags as the Context "${replacement.name}" it replaces: pass the same factory (for example its .of()).`,
-				{ subject: "context", name: replacement.name, reason: "context-flags-not-parsed" },
-			);
-		}
-		contexts.push(replacement);
-	}
+	const replacements = (provide ?? []).map(definingOf);
+	contextRuntimeIn(replacements)?.mergeProvideReplacements(contexts, replacements);
 	const resolver = createContextResolver(
 		contexts,
 		resolvedNode.flagContexts,
@@ -1525,20 +1515,6 @@ function eventsOf(stream: ActionEventStream): { readonly events?: ReadonlyArray<
 	return stream.events ? { events: Object.freeze(stream.events) } : {};
 }
 
-function disposedContextRejection(property: PropertyKey): Promise<never> {
-	return Promise.reject(
-		new CrustError(
-			"DEFINITION",
-			`Context "${String(property)}" cannot be pulled from onError because invocation Contexts have already been disposed.`,
-			{
-				subject: "context",
-				name: String(property),
-				reason: "context-after-disposal",
-			},
-		),
-	);
-}
-
 /** The context onError hooks see for a failure before dispatch built one. */
 function unavailableExtensionContext(
 	argv: ReadonlyArray<string>,
@@ -1546,13 +1522,11 @@ function unavailableExtensionContext(
 	output: InvocationOutput,
 	signal: AbortSignal,
 ): ExtensionContext {
-	const unavailableContext = new Proxy(
-		{},
-		{
-			get: (_, property) =>
-				property === "then" || isSymbol(property) ? undefined : disposedContextRejection(property),
-		},
-	);
+	// A hook can only name a Context its Extension uses, so with none there is none to refuse.
+	const unavailableContext =
+		contextRuntimeIn(
+			prepared.extensions.flatMap((extension) => extension.use),
+		)?.unavailableContext() ?? emptyContextBag();
 	// Routing is pure, so redoing it recovers the command whose argv failed to parse.
 	let route: CommandRoute | undefined;
 	try {
