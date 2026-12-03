@@ -59,7 +59,7 @@ export {
 	yellow,
 } from "./runtime-exports.ts";
 // Text utilities
-export { stringWidth, stripAnsi } from "./string-width.ts";
+export { stringWidth } from "./string-width.ts";
 export { center, padEnd, padStart } from "./pad.ts";
 // Capability detection
 export type {
