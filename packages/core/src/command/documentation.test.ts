@@ -4,7 +4,12 @@ import { z } from "zod";
 import { defineCommand, defineContext, defineExtension } from "../index.ts";
 import { Crust } from "./crust.ts";
 import type { AnyCrust } from "./crust.ts";
-import { buildCommandDocumentation, formatDefault, formatDescription } from "./documentation.ts";
+import {
+	buildCommandDocumentation,
+	formatDefault,
+	formatDescription,
+	sharedInheritedFlags,
+} from "./documentation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
 async function docs(app: AnyCrust) {
@@ -385,5 +390,75 @@ describe("buildCommandDocumentation", () => {
 		expect(formatDescription(undefined, model.flags[0]?.default, undefined)).toBe(
 			"[default: null]",
 		);
+	});
+});
+
+describe("sharedInheritedFlags", () => {
+	const verbose = defineExtension("verbose").flags({
+		verbose: { type: "boolean", recursive: true },
+	});
+	const names = (flags: ReturnType<typeof sharedInheritedFlags>) => flags.map((flag) => flag.name);
+
+	it("returns the flags every command inherits, and its own flags never", async () => {
+		const root = await docs(
+			new Crust("app")
+				.extend(verbose)
+				.command("build", (build) => build.flags({ watch: { type: "boolean" } }).action(() => {}))
+				.command("test", (test) => test.flags({ watch: { type: "boolean" } }).action(() => {})),
+		);
+
+		expect(names(sharedInheritedFlags(root.children))).toEqual(["verbose"]);
+	});
+
+	it("shares nothing among fewer than two commands", async () => {
+		const root = await docs(
+			new Crust("app").extend(verbose).command("build", (build) => build.action(() => {})),
+		);
+
+		expect(sharedInheritedFlags([])).toEqual([]);
+		expect(sharedInheritedFlags(root.children)).toEqual([]);
+	});
+
+	it("keeps apart a member of two exclusive groups that differ", async () => {
+		const members = { "org-id": { type: "string" }, all: { type: "boolean" } } as const;
+		const strict = defineCommand("strict", (command) =>
+			command
+				.provide(
+					defineContext("strict")
+						.flags({ scope: { type: "exclusive", required: true, flags: members } })
+						.setup(() => 1)(),
+				)
+				.action(() => {}),
+		);
+		const loose = defineCommand("loose", (command) =>
+			command
+				.provide(
+					defineContext("loose")
+						.flags({ scope: { type: "exclusive", flags: members } })
+						.setup(() => 1)(),
+				)
+				.action(() => {}),
+		);
+		const narrow = defineCommand("narrow", (command) =>
+			command
+				.provide(
+					defineContext("narrow")
+						.flags({
+							scope: { type: "exclusive", required: true, flags: { "org-id": { type: "string" } } },
+						})
+						.setup(() => 1)(),
+				)
+				.action(() => {}),
+		);
+		const shared = async (app: AnyCrust) => names(sharedInheritedFlags((await docs(app)).children));
+
+		// The same group under another name is one definition.
+		expect(await shared(new Crust("app").add(strict, strict.as("again")))).toEqual([
+			"org-id",
+			"all",
+		]);
+		// One required and one optional; one with a member the other lacks.
+		expect(await shared(new Crust("app").add(strict, loose))).toEqual([]);
+		expect(await shared(new Crust("app").add(strict, narrow))).toEqual([]);
 	});
 });

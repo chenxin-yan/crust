@@ -16,7 +16,7 @@ npm install @crustjs/skills
 
 <include lang="ts">../../../examples/modules/skills.ts#write</include>
 
-`writeSkills()` generates one skill directory from `app` (a `SKILL.md` plus one file per command under `commands/`) and copies any authored `extras`. A flag every runnable command inherits with the same definition, such as `--help` or `--json`, is documented once, under "Global Flags" in `SKILL.md`, and each command's file links there.
+`writeSkills()` generates one skill directory from `app` (a `SKILL.md` plus one file per command under `commands/`) and copies any authored `extras`. When there is more than one runnable command, a flag they all inherit with the same definition, such as `--help` or `--json`, is documented once, under "Global Flags" in `SKILL.md`, and each command's file links there.
 
 - `outDir` must be a dedicated directory named `skills`: it is replaced on every call. The returned paths are relative to it.
 - Relative `outDir` and `extras` paths resolve against the working directory.

@@ -335,24 +335,24 @@ export function buildCommandDocumentation(
 
 /**
  * The flags every one of `commands` inherits with one definition, in the first command's order:
- * what a renderer can document once for all of them. Two Contexts may each own a flag of one
- * name, so the name is not enough, nor is how a renderer prints it: a `string` and a `url`
- * flag, or two delimiters, can print alike.
+ * what a renderer can document once for all of them. Fewer than two commands share nothing:
+ * there is no repetition to remove. Two Contexts may each own a flag of one name, so the name
+ * is not enough, nor is how a renderer prints it: a `string` and a `url` flag, or two
+ * delimiters, can print alike. A member of an exclusive group is shared only with its whole
+ * group, which holds its `required` and the members it excludes.
  */
 export function sharedInheritedFlags(
 	commands: ReadonlyArray<CommandDocumentation>,
 ): Array<DocumentationFlag> {
 	const [first, ...rest] = commands;
-	if (!first) {
+	if (!first || rest.length === 0) {
 		return [];
 	}
 	const { isDeepStrictEqual } = process.getBuiltinModule("node:util");
 	// What documentation says of the flag, and the definition it was read from.
 	const definition = (command: CommandDocumentation, flag: DocumentationFlag) => [
 		flag,
-		flag.group === undefined
-			? command.snapshot.flags[flag.name]
-			: command.snapshot.flags[flag.group]?.flags?.[flag.name],
+		command.snapshot.flags[flag.group ?? flag.name],
 	];
 	return first.flags.filter(
 		(flag) =>
