@@ -28,19 +28,53 @@ function formatUsageSegment(paint: PlainStyle, segment: UsageSegment): string {
 		: paint[USAGE_SEGMENT_COLORS[segment.kind]](segment.text);
 }
 
-/** A description as help lays it out: as written, or without its styling once colors are off. */
+/** A description as help lays it out: as written, or without the styling the stream does not take. */
 type Tidy = <T extends string | undefined>(text: T) => T | string;
 
 /**
- * `text` without escape sequences, for help printed with colors off: styling applied when a
- * module loaded would otherwise stay. Descriptions are stripped before help wraps them and adds
- * to them, since a break inside a sequence leaves two halves that no longer strip. Each line on
- * its own: a sequence that never ends, such as a cut-off hyperlink, runs to the end of what is
- * stripped. Not `node:util`'s stripper: it eats the letter after a character-set selection,
- * leaves the payload of a C1 hyperlink, and costs Bun about 2 ms to load.
+ * `text` without escape sequences, for help written where no ANSI goes (a pipe, `TERM=dumb`):
+ * styling applied when a module loaded would otherwise stay. Descriptions are stripped before
+ * help wraps them and adds to them, since a break inside a sequence leaves two halves that no
+ * longer strip. Each line on its own: a sequence that never ends, such as a cut-off hyperlink,
+ * runs to the end of what is stripped. Not `node:util`'s stripper: it eats the letter after a
+ * character-set selection, leaves the payload of a C1 hyperlink, and costs Bun about 2 ms to load.
  */
 function stripLines<T extends string | undefined>(text: T): T | string {
 	return text === undefined ? text : text.split("\n").map(stripAnsi).join("\n");
+}
+
+const sgr = /* @__PURE__ */ new RegExp(String.raw`(\x1b\[|\x9b)([\d;:]*)m`, "g");
+
+/** Whether an SGR parameter sets or resets a foreground, background or underline color. */
+function setsColor(code: number): boolean {
+	return (code >= 30 && code <= 49) || (code >= 90 && code <= 107) || code === 58 || code === 59;
+}
+
+/**
+ * `text` without the colors its SGR sequences set, for a terminal with colors off (`NO_COLOR`,
+ * `--no-color`). Bold, underline and hyperlinks stay, as they do in `@crustjs/style` and in help's
+ * own headings: `NO_COLOR` asks for no color and nothing more (https://no-color.org).
+ */
+function dropColors<T extends string | undefined>(text: T): T | string {
+	if (text === undefined) {
+		return text;
+	}
+	return text.replaceAll(sgr, (_sequence, introducer: string, parameters: string) => {
+		const all = parameters.split(";");
+		const kept: Array<string> = [];
+		for (let index = 0; index < all.length; index++) {
+			const parameter = all[index] ?? "";
+			const code = Number.parseInt(parameter, 10);
+			if (!setsColor(code)) {
+				kept.push(parameter);
+			} else if ((code === 38 || code === 48 || code === 58) && !parameter.includes(":")) {
+				// Written with semicolons, an extended color's mode and values are the next parameters.
+				const mode = all[index + 1];
+				index += mode === "5" ? 2 : mode === "2" ? 4 : 0;
+			}
+		}
+		return kept.length === 0 ? "" : `${introducer}${kept.join(";")}m`;
+	});
 }
 
 /** Break `text` at spaces into lines of at most `width` columns; a longer word keeps a line of its own. */
@@ -142,13 +176,13 @@ export function renderHelpText(
 	isTTY: boolean | undefined,
 ): string {
 	// Styled for the stream help goes to: `undefined` reads `process.stdout`.
-	const styled = createPlainStyle(isTTY === undefined ? undefined : { overrides: { isTTY } });
-	// A color helper returns its text unchanged exactly when colors are off; help then prints
-	// no ANSI at all (`NO_COLOR`, `--no-color`, a pipe): no bold or dim of its own, and none that a
-	// description, an example or a section body carries.
-	const plain = styled.cyan(" ") === " ";
-	const paint = plain ? createPlainStyle({ mode: "never" }) : styled;
-	const tidy: Tidy = plain ? stripLines : (text) => text;
+	const paint = createPlainStyle(isTTY === undefined ? undefined : { overrides: { isTTY } });
+	// A helper returns its text unchanged exactly when what it adds is off. What a description, an
+	// example or a section body carries follows the same two switches as help's own styling: all
+	// of it stays with colors on, only colors go with them off, and nothing stays where no ANSI goes.
+	const colors = paint.cyan(" ") !== " ";
+	const modifiers = paint.bold(" ") !== " ";
+	const tidy: Tidy = colors ? (text) => text : modifiers ? dropColors : stripLines;
 	// An annotation such as `[deprecated: …]` or `[default: …]` holds authored text too.
 	const note = (annotation: string) => paint.dim(tidy(annotation));
 	// Help lists children by static metadata only; reading anything else from a
@@ -260,10 +294,6 @@ export function renderHelpText(
 			...section.body.split("\n").map((l) => `  ${l}`),
 		);
 	}
-	const text = lines.join("\n");
-	if (!plain) {
-		return text;
-	}
-	// What is neither wrapped nor annotated, such as an example or a section body, is stripped here.
-	return stripLines(text);
+	// What is neither wrapped nor annotated, such as an example or a section body, is tidied here.
+	return tidy(lines.join("\n"));
 }
