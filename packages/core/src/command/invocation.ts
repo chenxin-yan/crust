@@ -20,7 +20,7 @@ import type {
 	ParsedCommandArgv,
 	Renderer,
 } from "../api/extension.ts";
-import { CrustError, featureLeftOut } from "../errors.ts";
+import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
 import {
 	bindStructuredInput,
@@ -185,28 +185,6 @@ interface InvocationStdin {
  * does: a generator runs its `finally`, and a Web stream is unlocked.
  */
 function inputStream(input: InputSource | undefined, signal: AbortSignal): InvocationStdin {
-	if (process.env.CRUST_INTERNAL_NO_STDIN !== "1") {
-		return readableInputStream(input, signal);
-	}
-	return {
-		stdin: {
-			// Answered without the reader: serializing or inspecting the action's context reads it.
-			get isTTY() {
-				return inputIsTTY(input);
-			},
-			stream: () => featureLeftOut("stdin"),
-			text: async () => featureLeftOut("stdin"),
-		},
-		close: async () => {},
-	};
-}
-
-/** Whether stdin is a terminal: an injected source's own answer, else the process's. */
-function inputIsTTY(input: InputSource | undefined): boolean {
-	return input ? input.isTTY === true : process.getBuiltinModule("node:tty").isatty(0);
-}
-
-function readableInputStream(input: InputSource | undefined, signal: AbortSignal): InvocationStdin {
 	let iterator: AsyncIterator<string | Uint8Array> | undefined;
 	let pulling = false;
 	/** No pull is waiting on the source. */
@@ -254,7 +232,7 @@ function readableInputStream(input: InputSource | undefined, signal: AbortSignal
 	return {
 		stdin: {
 			get isTTY() {
-				return inputIsTTY(input);
+				return input ? input.isTTY === true : process.getBuiltinModule("node:tty").isatty(0);
 			},
 			stream,
 			async text() {
@@ -920,15 +898,8 @@ export function buildExtensionTree(
 		handlers,
 		...(noAction && { noAction }),
 		...(renderer && { renderer }),
-		runCommand: (path, input = {}, options) => {
-			if (process.env.CRUST_INTERNAL_NO_STRUCTURED_INPUT !== "1") {
-				return runInvocation(node, { path, input }, options, materializeCommandDefinition);
-			}
-			// Rejects, as any other failure of the invocation does.
-			return new Promise(() => {
-				featureLeftOut("structured input");
-			});
-		},
+		runCommand: (path, input = {}, options) =>
+			runInvocation(node, { path, input }, options, materializeCommandDefinition),
 	};
 }
 
@@ -947,14 +918,6 @@ export function prepareInvocation(
 	preparedInvocations.set(node, prepared);
 	return prepared;
 }
-
-/** {@link bindStructuredInput} unless `crust build` left structured input out. */
-const bindStructured: typeof bindStructuredInput = (...args) => {
-	if (process.env.CRUST_INTERNAL_NO_STRUCTURED_INPUT !== "1") {
-		return bindStructuredInput(...args);
-	}
-	return featureLeftOut("structured input");
-};
 
 /** An invocation starts from terminal argv or a typed path plus structured values. */
 type InvocationInput =
@@ -1015,11 +978,8 @@ function resolveStructuredInput(
 	path: ReadonlyArray<string>,
 	input: RunInputPayload,
 ): ResolvedInput {
-	if (process.env.CRUST_INTERNAL_NO_STRUCTURED_INPUT !== "1") {
-		const route = resolveTypedPath(root, path);
-		return { argv: path, route, parsed: parseStructured(route.command, input, process.env) };
-	}
-	return featureLeftOut("structured input");
+	const route = resolveTypedPath(root, path);
+	return { argv: path, route, parsed: parseStructured(route.command, input, process.env) };
 }
 
 /** One invocation's snapshots, each projected when first read. */
@@ -1244,10 +1204,10 @@ async function dispatchIn(
 			signal,
 			ctx: resolver.bag(extensions.flatMap((extension) => extension.use)),
 			bindInput(payload: RunInputPayload) {
-				bound = bindStructured(resolvedNode, bound, payload);
+				bound = bindStructuredInput(resolvedNode, bound, payload);
 			},
 			bindText(payload: RunInputPayload) {
-				bound = bindStructured(resolvedNode, bound, payload, true);
+				bound = bindStructuredInput(resolvedNode, bound, payload, true);
 			},
 			stdin: output.io.stdin,
 			stdout: output.io.stdout,
@@ -1424,7 +1384,7 @@ async function dispatchIn(
 							continue;
 						}
 						const unset = unsetDefaults(resolvedNode, bound, defaults);
-						bound = bindStructured(resolvedNode, bound, { flags: unset.flags }, true);
+						bound = bindStructuredInput(resolvedNode, bound, { flags: unset.flags }, true);
 						for (const [name, value] of Object.entries(unset.args ?? {})) {
 							// The first listed wins.
 							if (!args.has(name)) {
@@ -1438,7 +1398,12 @@ async function dispatchIn(
 						return source === undefined || source === "default";
 					});
 					if (unset.length > 0) {
-						bound = bindStructured(resolvedNode, bound, { args: Object.fromEntries(unset) }, true);
+						bound = bindStructuredInput(
+							resolvedNode,
+							bound,
+							{ args: Object.fromEntries(unset) },
+							true,
+						);
 					}
 					// Every check passes before what a hook left for afterwards, such as a question.
 					const afterChecks: Array<() => Awaitable<void>> = [];

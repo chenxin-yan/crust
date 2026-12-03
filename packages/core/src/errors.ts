@@ -1,5 +1,3 @@
-import { writeProcessOutput } from "@crustjs/utils/terminal";
-
 import type { CommandSnapshot } from "./command/snapshot.ts";
 
 /** A value thrown by user code crossing a Core error boundary. */
@@ -251,18 +249,4 @@ export class CrustError<C extends CrustErrorCode = CrustErrorCode> extends Error
 			details: this.details,
 		};
 	}
-}
-
-/**
- * `crust build` defines `CRUST_INTERNAL_NO_STRUCTURED_INPUT`, `CRUST_INTERNAL_NO_CONTEXTS` or
- * `CRUST_INTERNAL_NO_STDIN` as "1" when no bundled module outside Core names an API that reaches
- * that feature, so the bundler drops it. Each site tests the define literally, like
- * `CRUST_INTERNAL_BUILD`, with the feature's code inside the `!== "1"` branch: Bun keeps what a
- * statement after a constant `return` references. Reaching this means the scan missed a use.
- */
-export function featureLeftOut(feature: string): never {
-	const message = `crust build left ${feature} out of this CLI, but a call reached it: set "crust": { "prune": false } in package.json and rebuild.`;
-	// Also written to the process's stderr: code that catches the error must not hide a build that is wrong.
-	writeProcessOutput(2, `${message}\n`);
-	throw new Error(message);
 }

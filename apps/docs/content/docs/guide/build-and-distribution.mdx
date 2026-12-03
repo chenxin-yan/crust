@@ -380,32 +380,6 @@ Bun executables also load `.env` from their working directory at startup, but no
 
 Plugins apply to Bun binaries and to Bun and Node.js runtime packages, not to build preparation; Node.js binaries reject them. If entry imports need the same transform during preparation, also register a runtime plugin in `bunfig.toml` `preload`. See [plugin configuration](/docs/modules/crust#packagejson-configuration) and the [TUI setup](/docs/modules/tui).
 
-### Core features your CLI never uses
-
-`crust build` leaves three parts of Core out of a runtime package or a binary when no bundled module outside Core names an API that reaches them, and prints what it decided:
-
-```text
-Features: Contexts, stdin left out (no use found); structured input kept (src/cli.ts uses ".run")
-```
-
-| Left out         | Unless a module names                                          |
-| ---------------- | -------------------------------------------------------------- |
-| Structured input | `run`, `at`, `runCommand`, `bindInput`, `bindText`, `defaults` |
-| Contexts         | `use`, `provide`                                               |
-| The stdin reader | `stdin`                                                        |
-
-A name counts as a member (`app.run`), a quoted key (`app["run"]`, `Reflect.get(app, "run")`), or a destructured name (`const { run } = app`); `runCommand`, `bindInput`, `bindText`, `defaults`, `provide`, and `stdin` count anywhere. The check reads names, not types, so a word such as `stdin` anywhere in a bundled dependency keeps that feature, which only costs bytes.
-
-It cannot see a call that never names the API, such as `app[method]()` with a name computed at run time. The built CLI then writes `crust build left structured input out of this CLI, but a call reached it` to stderr and the call throws. Keep every feature to fix it:
-
-```json title="package.json (partial)"
-{
-  "crust": { "prune": false }
-}
-```
-
-Some builds keep every feature, because the check would not see the code that runs: one with `crust.bunPlugins`, a runtime package with `crust.external`, a Node.js build whose entry starts with a `bun` shebang, and one whose code loads a module by a computed path, such as `import(artifactPath("handlers/read.mjs"))`. So does a build whose scan fails. The `Features:` line names the reason.
-
 ### Programmatic builds
 
 ```ts title="scripts/build.ts"
