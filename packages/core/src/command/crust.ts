@@ -1404,7 +1404,12 @@ type InlineCommandBuilder<State extends BuilderState> = Crust<
 type InlineCommandRecipe<State extends BuilderState, N extends string, B> = ((
 	command: InlineCommandBuilder<State>,
 ) => B & ValidateInlineCommandDeps<State, N, NoInfer<B>>) &
-	NoInfer<DescendantValuesBrand<{ child: ShapeOfBuilder<B> }, State["facts"]["demands"]>>;
+	// Guard first, as in DefinitionDescendantValuesBrand: the child's shape is built eagerly otherwise.
+	NoInfer<
+		keyof State["facts"]["demands"] extends never
+			? unknown
+			: DescendantValuesBrand<{ child: ShapeOfBuilder<B> }, State["facts"]["demands"]>
+	>;
 
 // A generic method that names any class parameter is instantiated through a composite
 // class+method mapper, which re-instantiates every object-valued argument on each call

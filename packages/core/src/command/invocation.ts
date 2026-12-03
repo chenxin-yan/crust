@@ -116,7 +116,8 @@ const processOutputs: Array<OutputSink | undefined> = [];
  */
 function processOutput(fd: 1 | 2): OutputSink {
 	const isTTY = () => mayBeTerminal(fd) && process.getBuiltinModule("node:tty").isatty(fd);
-	return (processOutputs[fd] ??= {
+	// Frozen, like the prototype below: both outlive the invocation that reaches them.
+	return (processOutputs[fd] ??= Object.freeze<OutputSink>({
 		write: (chunk) => writeProcessOutput(fd, chunk),
 		get isTTY() {
 			return isTTY();
@@ -124,7 +125,7 @@ function processOutput(fd: 1 | 2): OutputSink {
 		get columns() {
 			return isTTY() ? (fd === 1 ? process.stdout : process.stderr).columns : undefined;
 		},
-	});
+	}));
 }
 
 const streamState = Symbol("state");
@@ -158,6 +159,7 @@ Object.defineProperties(outputStreamPrototype, {
 		},
 	},
 });
+Object.freeze(outputStreamPrototype);
 
 function outputStream(
 	sink: OutputSink,

@@ -72,11 +72,16 @@ type PlainRecord<F, Def> = F extends unknown
 	? [OpenKey<keyof F>] extends [never]
 		? [keyof F] extends [string]
 			? [F[keyof F]] extends [object]
-				? [KeysOfAnyBranch<F[keyof F]>] extends [KeysOfAnyBranch<Def>]
-					? [KeysOfAnyBranch<F[keyof F]> & CheckedFlagKeys] extends [never]
-						? true
+				? KeysOfAnyBranch<F[keyof F]> extends infer K
+					? [K] extends [KeysOfAnyBranch<Def>]
+						? [K & CheckedFlagKeys] extends [never]
+							? // `choices` has one check, against `default`; without both there is nothing to fail.
+								["choices" | "default"] extends [K]
+								? false
+								: true
+							: false
 						: false
-					: false
+					: never
 				: false
 			: false
 		: false
@@ -92,7 +97,7 @@ type OpenKey<K> = K extends unknown
 
 // Tested against the definitions' own keys, not removed from the known ones: an augmented
 // `FlagExtras` index signature would put them back.
-type CheckedFlagKeys = "choices" | "parse" | "schema" | "requires" | "flags";
+type CheckedFlagKeys = "parse" | "schema" | "requires" | "flags";
 
 type BranchRecordErrors<F, Def> = F extends unknown
 	? (errors: RecordErrors<PresentRecord<F>, Def>) => void
