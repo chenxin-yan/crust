@@ -11,6 +11,8 @@ export const SNIPPET_SOURCES = {
 	contexts: { file: "examples/landing/contexts.ts", lang: "typescript" },
 	extension: { file: "examples/landing/extension.ts", lang: "typescript" },
 	testing: { file: "examples/landing/testing.ts", lang: "typescript" },
+	json: { file: "examples/landing/json.ts", lang: "typescript" },
+	mcp: { file: "examples/landing/mcp.ts", lang: "typescript" },
 	// The create-crust template's package.json, cropped to what `crust build` reads.
 	build: { file: "examples/landing/package.json", lang: "json" },
 } as const satisfies Record<string, { file: string; lang: "typescript" | "json" }>;

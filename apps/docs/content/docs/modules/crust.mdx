@@ -13,7 +13,7 @@ npm install -D @crustjs/crust
 These are requirements of the build machine, not of users running your binaries:
 
 - The `crust` command runs on Node: it is a Node launcher for a standalone executable with Bun embedded, so no separate Bun install is needed.
-- Exception: on arm64 hosts, building the host's own target needs `bun` on `PATH`. The error names the targets you can build without it.
+- Exception: on arm64 hosts, building the host's own Bun binary target needs `bun` on `PATH` (other targets can be built without it via `--target`).
 - [Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries) need the optional dependencies `tsdown` and `@tsdown/exe`, plus `node` on `PATH`. Other builds never load them, so an install that skipped them still builds everything else.
 - The [`build()`](#programmatic-api) library needs `bun` on `PATH` unless the script runs under Bun.
 - `@crustjs/core` is a peer dependency, so `BuildReport` is the same type your Extensions see.
@@ -64,7 +64,7 @@ crust publish --dry-run
 | `--dry-run`  | boolean | `false` | Print publish order and commands without publishing |
 | `--registry` | string  | none    | Override the registry passed to npm publish         |
 
-`crust publish` reads `.crust/manifest.json`. It fails with `Staged manifest not found` if there is none, with `Stage is stale` if your `package.json` name or version no longer matches it or binaries hold a target `crust.targets` does not list, and with `Stage is incomplete` if binaries miss a target listed there; each tells you to run `crust build` first. Binaries also need `crust.targets`: without it, it fails and lists the target names to choose from. It uses `npm`, which must be on `PATH`, because npm supports [trusted publishing](https://docs.npmjs.com/trusted-publishers) from CI.
+`crust publish` reads `.crust/manifest.json` and verifies that it exists and matches `package.json` (`name`, `version`, and, for binaries, the exact set of targets in `crust.targets`), failing if the stage is missing, stale, or incomplete. Binaries require `crust.targets` to be set. Publishing uses `npm` on `PATH`, which supports [trusted publishing](https://docs.npmjs.com/trusted-publishers) from CI.
 
 - For each staged package, it checks `name@version` with `npm view` and runs `npm publish` only if that version is missing. Existing versions are skipped and never re-tagged, so rerunning after a failure resumes. `--dry-run` stays offline.
 - Before anything publishes, it verifies the manifest, that package names are unique, and that every package directory resolves inside the staging root.
@@ -102,17 +102,14 @@ crust publish --dry-run
 3. Selects the compiler and checks it against `engines` (binaries) and tsdown's requirements (Node.js binaries). Node.js binary targets are downloaded and unpacked here.
 4. Stages every package in a temporary folder, writing `manifest.json` last, and replaces `.crust/` with it only when everything succeeded. A failed build keeps the previous `.crust/`.
 
-- It prints nothing and throws on failure; `onLog` receives each progress line with its stream. A throw from `onLog` on the closing summary, printed once the output is in place, still rejects `build()` although `.crust/` holds the new build.
+- It is silent unless `onLog` is provided, and throws on failure.
 - `BuildReport` is `@crustjs/core`'s type, re-exported.
 
 <Callout type="warn">
-  Overlapping builds of the same project directory reject before staging, across processes and
-  symlink aliases. The lock is a `.crust.lock` directory beside `.crust/`, which also holds the
-  build in progress, removed on success or failure; after an interrupted build, remove it only once
-  no build is running, and if `.crust/` is missing and `.crust.lock/previous` exists, move that back
-  to `.crust/` first. If a finished build cannot replace `.crust/` nor put the previous one back,
-  the lock is kept, holding the previous build in `.crust.lock/previous`, and the error says so. The
-  lock does not protect publishing or other readers, so consume staged artifacts before rebuilding.
+  Concurrent builds of the same project directory reject via a `.crust.lock` directory beside
+  `.crust/`. If a build is interrupted, remove `.crust.lock` once no build is running (moving
+  `.crust.lock/previous` back to `.crust/` first if `.crust/` is missing). The lock does not guard
+  readers or publishing, so consume staged artifacts before rebuilding.
 </Callout>
 
 ## Build output
@@ -155,7 +152,7 @@ To ship a library alongside the CLI:
 
 - `exports` targets must be `./` paths to staged files: a `crust.include` file, an Extension artifact, or `./package.json`. Nested conditions and `null` are supported; wildcards, fallback arrays, missing files, and `.`, `..`, `node_modules`, or empty segments are rejected.
 - Included files are copied, not transformed. A CommonJS source package needs an included nested `package.json` such as `dist/package.json` with `{"type":"commonjs"}`, or explicit `.cjs`/`.d.cts` extensions.
-- Peer ranges are published as written: `workspace:`, `catalog:`, `file:`, `link:`, and `portal:` ranges are rejected, as are local paths (`./native`, `../native`, `/opt/native`, `~/native`) and local tarballs (`native.tgz`). `peerDependenciesMeta` entries must name declared peers.
+- `peerDependencies` must use publishable dependency specifiers: `workspace:`, `catalog:`, `file:`, `link:`, and `portal:` specifiers, local paths, and local tarballs are rejected. `peerDependenciesMeta` entries must name declared peers.
 
 ## Supported targets
 
@@ -178,9 +175,8 @@ The root package's launcher selects the platform package for the host:
 
 - It supports only the targets included in the build.
 - It checks the root package's own `node_modules` first, then looks beside the root package. A nested platform package takes precedence over a hoisted copy, which may belong to another version.
-- On POSIX it replaces itself with the binary (`process.execve`), so signals sent to the command reach the binary and the exit status is the binary's. This needs Node.js `>=24`, which binary-only root packages declare in `engines.node`; roots that also publish library `exports` keep the project's range.
-- Signals ignored by whatever starts the command are not passed on: Node.js resets inherited ignores (except `SIGPIPE` and `SIGXFSZ`) before the launcher runs. Under `nohup` the binary still ends on `SIGHUP`, and as a background job of a non-interactive shell (`my-cli &` in a script) it still takes `SIGINT`. Run the platform binary directly when those ignores matter.
-- On Windows, which has no `execve`, it starts the binary, forwards `SIGTERM` and `SIGHUP`, and exits with the binary's exit code or signal. `SIGINT` is never forwarded: the console delivers Ctrl-C to the binary directly.
+- On POSIX, it replaces itself with the binary via `process.execve` (requiring Node.js `>=24`, declared in `engines.node` for binary-only root packages), so signals and exit status belong to the binary. Run the platform binary directly if inherited signal ignores (such as under `nohup`) must be preserved.
+- On Windows, it spawns the binary, forwards termination signals, and exits with the binary's exit status or signal.
 
 ### Linux glibc and musl
 

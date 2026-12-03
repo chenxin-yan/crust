@@ -26,13 +26,7 @@ npm install @crustjs/skills
 
 ### Generated file names
 
-Command file names are trimmed and lowercased: each command renders to `<name>.md`, and each nested command group also gets a `<name>` directory. Before replacing output, generation fails on:
-
-- command names containing path separators, or equal to `.` or `..`;
-- file or directory names with control characters, Windows-reserved characters, device names (such as `con.md` or `nul.txt.md`), or a trailing dot (a `trailing.` group fails, while a `trailing.` command renders to `trailing..md`);
-- names that collide after lowercasing and Unicode normalization, including composed/decomposed spellings that alias on macOS.
-
-Normalization is only used for collision checks; generated paths and command invocations keep their original Unicode spelling.
+Command file names are trimmed and lowercased: each command renders to `<name>.md`, and each nested group gets a `<name>` directory. Generation fails before replacing output if a name is not portable across filesystems or collides after lowercasing and Unicode normalization.
 
 <auto-type-table path="../../../../../packages/skills/src/build.ts" name="WriteSkillsOptions" />
 
@@ -68,7 +62,7 @@ Each flag answers its prompt, and whatever is left is asked: `--skill <name>` (r
 
 - **Install is additive.** It always links the shared folder, then the selected agents, and never removes links. Interactively, it asks which skills (when more than one is packaged) and which agents, and confirms before overwriting each directory it does not own. The agent prompt lists only agents that need their own link at that scope, those [detected](#supported-agents) and those already holding one of the skills, and is skipped when there are none. `--all` links the shared folder and all of them.
 - **Uninstall removes selected links.** It lists the skills linked at the chosen scope, with nothing preselected, and removes the shared link and every owned agent link of the selected ones. `--all` or `--skill` skips the prompt.
-- **Repair** re-points the shared link to this copy, then every owned agent link that does not lead to it, without prompting.
+- **Repair** re-points the shared link to this copy, then every owned agent link that does not lead to it. It prompts for scope when neither `--scope` nor `defaultScope` is set, and otherwise skips skill, agent, and overwrite prompts.
 
 <auto-type-table path="../../../../../packages/skills/src/types.ts" name="SkillOptions" />
 
@@ -88,15 +82,13 @@ The shared link leads to wherever the CLI's own files really are, so whether a p
 - Commit it when its target is a path every checkout has after install, such as `../../node_modules/my-cli/skills/my-cli`. npm gives that for a [runtime package](/docs/guide/build-and-distribution#choose-an-artifact-to-ship) the project depends on.
 - Leave it out of version control when its target names one install: a platform package, such as `node_modules/my-cli-linux-x64/bin/skills/my-cli` for a binary release from npm, or a package manager's store folder, such as pnpm's `node_modules/.pnpm/my-cli@1.2.3/node_modules/my-cli/skills/my-cli`, which changes with the version. Elsewhere such a link is broken until the CLI there repairs it, which changes the file.
 
-Before each Command Action, an installed CLI checks only the shared link of each scope, unless `autoUpdate: false`. Agent links point at the shared link, which does not move, so they are not inspected:
+Before each Command Action, an installed CLI checks only the shared link of each scope (or `defaultScope` when set), unless `autoUpdate: false`. Agent links point at the shared link, which does not move, so they are not inspected:
 
 - It re-links a Crust-owned shared link whose target no longer exists, silently, and never creates one that was not installed. A repair that fails prints one line and does not stop the command.
 - Anything else is left alone and nothing is printed: a working link, even one that leads to another installed copy of the CLI, and a directory or foreign link at the shared path. Which copy should own a link cannot be told reliably across npm, version managers, and other installs, so links move only when broken or when you run `skills repair` or `skills install`.
 - Running from source (`bun run`, `node`) skips the check, so trying a checkout never moves an installed CLI's links to its build. Run `skills repair` there to relink deliberately.
 
-When another installed copy of the CLI holds the link, for example after an upgrade that keeps the old version installed, run `skills repair` from the copy you want.
-
-`skills repair` re-points the shared link even when it leads to another live copy, then every owned agent link that does not lead to this copy, so that it targets the shared link. An agent link that points straight at the packaged skill still leads to this copy and is left as it is.
+When another installed copy holds the link—for example after an upgrade that keeps the old version installed—run `skills repair` from the copy you want to re-point the shared link and any owned agent links that no longer lead to it.
 
 A link is Crust-owned when its textual target ends in `skills/<name>`; shared and agent links both do. Real directories and foreign links conflict unless low-level installation gets `force: true`, or `force` listing their exact paths; `skills install` asks about each such path separately.
 
@@ -111,7 +103,7 @@ Universal targets, such as codex, cline, and pi, read the shared folders at both
 
 An additional agent is detected when the folder containing its global skills directory exists, such as `~/.claude` for `~/.claude/skills`. Project folders, the home directory itself, and the shared `~/.agents` do not count.
 
-The agent list is generated from the registry of the [`skills`](https://www.npmjs.com/package/skills) package; [`agents.generated.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/skills/src/agents.generated.ts) lists every target and its directories. The table also records the environment variables upstream honors for a global directory, such as `CLAUDE_CONFIG_DIR` for Claude Code or `XDG_CONFIG_HOME` for OpenCode: when one is set to a non-blank value, the global directory moves under it, and detection follows. Values are trimmed, a blank value is ignored, and a relative value resolves against the working directory; upstream differs only for a padded or blank `XDG_CONFIG_HOME`. Per-platform paths are not carried: every agent uses the POSIX directories in that file on every platform.
+[`agents.generated.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/skills/src/agents.generated.ts) lists every supported target, its directories, and any environment variable that overrides its global directory (such as `CLAUDE_CONFIG_DIR` or `XDG_CONFIG_HOME`). Non-blank values are trimmed, relative values resolve against the working directory, and detection follows the overridden directory. Every agent uses the POSIX directories listed in that file on every platform.
 
 When the working directory is the home directory, project scope becomes global scope. Result objects include the effective scope.
 

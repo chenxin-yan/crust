@@ -63,9 +63,7 @@ The commands below assume Node.js and Bun are installed. Node.js binaries also n
 npm run build
 ```
 
-The build first type-checks the project: it runs the project's own TypeScript, `tsc --noEmit`, on the `tsconfig.json` in the project root, and a type error fails the build before anything is staged. A project without `typescript` installed or without a root `tsconfig.json` fails with a message naming the missing piece; scaffolded projects have both. Words after `--` go to that `tsc`: `crust build -- --runExternalCode` runs `tsc --noEmit --runExternalCode`. `--no-typecheck` skips the check. Running from source with `bun` or `node` does not type-check.
-
-The check covers what `tsc --noEmit` covers for the root `tsconfig.json`, so that file must include the CLI's entries. A root file that only points at other projects (`"files": []` with `"references"`) checks nothing and passes: check those projects yourself, for example with `tsc -b` (which also writes their outputs), and skip the build's check: `"build": "tsc -b && crust build --no-typecheck"`.
+The build first type-checks the project with `tsc --noEmit` on the root `tsconfig.json` (pass `--no-typecheck` to skip, or forward flags after `--`). If your root `tsconfig.json` only lists project references, run `tsc -b` yourself and build with `--no-typecheck`. See [`crust build` options](/docs/modules/crust#crust-build-options).
 
 Binaries are built for the platforms [`crust.targets`](#choose-release-targets) lists, or for your machine only without it. Runtime packages have no targets.
 
@@ -151,30 +149,12 @@ Users always install the root package. A platform package holds the binary its l
 
 ### Node.js binaries
 
-Crust builds Node.js binaries with [tsdown's executable support](https://tsdown.dev/options/exe) (Node.js single executable applications). `@crustjs/crust` ships `tsdown` and `@tsdown/exe` as optional dependencies, so no global tsdown is needed.
+Crust builds Node.js binaries with [tsdown's executable support](https://tsdown.dev/options/exe) (Node.js single executable applications), using `@crustjs/crust`'s optional `tsdown` and `@tsdown/exe` dependencies.
 
-**Build machine requirements** (not your users'):
-
-- **tsdown installed:** package managers skip optional dependencies when they are disabled or the installing Node.js is outside tsdown's engines. The build then reports the missing backend. Reinstall `@crustjs/crust` with optional dependencies under the Node.js you build with. A project's own tsdown is never used.
-- **A qualifying `node` on `PATH`:** it runs the build and is embedded, so it must satisfy your `engines.node`, tsdown's engines, and tsdown's executable minimum. With the bundled tsdown 0.23, that means Node.js 26 or later. The build names the requirement that fails.
-- **Bun:** each command is first bundled by Bun, even with `--no-validate`.
-- **Unpacking tools:** for each target, tsdown downloads the official Node.js archive of the same version once, verifies its checksum, and caches it. Archives unpack with the host's `tar`, plus `xz` for Linux targets under GNU tar, or `unzip` for Windows targets on non-Windows hosts. On Windows, put the native `tar` before Git Bash's GNU tar on `PATH`. Cached targets need none of these tools.
-
-All of this is checked, and every archive downloaded, before anything is staged.
-
-**Your users:** running the executable needs no Node.js, so platform packages omit `engines.node`. The root package declares the launcher's own `>=24` instead, unless it also publishes library `exports`, which keep your range. Your `engines.node` can stay as wide as you like, such as `>=24`, as long as the build machine satisfies it.
-
-**What gets bundled:** each command is its own executable, bundled like a Node.js runtime package, with all application dependencies and the same `PUBLIC_*` [env file values](#environment-variables). `import.meta.main` and `require.main === module` are true only in the command's entry.
-
-- A build fails if any import other than a Node.js built-in would be left unbundled.
-- Native addons, computed imports, `crust.bunPlugins`, and `crust.external` are not supported.
-- macOS executables are code-signed only when built on macOS. Sign cross-built ones yourself before running them on Apple silicon.
-
-**V8 code cache:** when the `node` on `PATH` is the official nodejs.org binary for the host's own target (as most version managers and `actions/setup-node` install), Crust also embeds a [V8 code cache](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support), so the command starts without compiling its JavaScript.
-
-- Other targets, distribution or Homebrew builds of Node.js, and builds with `NODE_OPTIONS` set get no cache.
-- The build prints `Code cache: on`, or `off` with a reason such as `cross-built`; mixed targets are listed per group, as in `on for linux-x64; off for darwin-arm64 (cross-built)`.
-- Running a binary with V8 flags such as `--jitless` in `NODE_OPTIONS` makes Node.js reject the cache and print a warning.
+- **Build machine:** needs a qualifying `node` on `PATH` (Node.js 26+ with the bundled tsdown 0.23, matching `engines.node`) and `bun` for initial bundling. Cross-platform targets download and cache the matching official Node.js archive. See [install requirements](/docs/modules/crust#install).
+- **Your users:** running the executable needs no Node.js. Every non-builtin dependency must be bundleable: native addons, computed imports, `crust.bunPlugins`, and `crust.external` are not supported.
+- **macOS signing:** macOS executables are code-signed only when built on macOS; sign cross-built ones yourself before running them on Apple silicon.
+- **Startup cache:** host-target builds using an official nodejs.org binary with `NODE_OPTIONS` unset also embed a [V8 code cache](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support) so the command starts without recompiling its JavaScript; otherwise the build reports the cache as off.
 
 ## Run locally
 
@@ -208,10 +188,9 @@ npm run release
 ```
 
 - `--dry-run` validates staged metadata and prints the plan **without contacting the registry**.
-- Binaries need [`crust.targets`](#choose-release-targets): without it, it fails and asks you to list your release targets. The stage must hold every listed target, or it fails with `Stage is incomplete`, names the missing ones, and suggests `crust build`. A staged target that `crust.targets` does not list fails with `Stage is stale`.
-- A real publish uses npm, uploads platform packages before the root, and stops on failure.
-- Publish Linux and macOS targets from Linux or macOS. Windows records no execute permission, so their binaries would be packed without it, and `crust publish` warns. The launcher adds the permission on first run, which fails for a user who does not own the installed files, as after `sudo npm install -g`.
-- Rerun to resume: existing `name@version` pairs are skipped, never overwritten or re-tagged.
+- Binary publishes require [`crust.targets`](#choose-release-targets) and a matching, complete stage in `.crust/` (see [`crust publish` options](/docs/modules/crust#crust-publish-options)).
+- A real publish uses `npm`, uploads platform packages before the root, and stops on failure. Rerunning skips existing `name@version` pairs, so it is safe to resume.
+- Publish Linux and macOS targets from Linux or macOS so executable permissions are preserved in the published tarball.
 
 For a scoped public package, add `"publishConfig": { "access": "public" }` to your `package.json` before building. Users install only the root package:
 
@@ -318,18 +297,7 @@ Use it for packages the CLI needs on disk at runtime:
 - packages the CLI spawns or reads files from, such as running `typescript`'s `tsc`, even if never imported;
 - very large dependencies you would rather install than bundle.
 
-Rules:
-
-- Node and Bun runtime packages only; binaries reject it.
-- Each entry must be a `dependencies` key with a publishable range. `@crustjs/*` packages must stay bundled; see [`package.json` configuration](/docs/modules/crust#packagejson-configuration).
-- Validation runs each entry under Bun with your project's dependencies, so externals must be installed when you build. An entry that does not run a Crust app needs `--no-validate`.
-
-A module your CLI loads with `await import()` imports its externals itself: the bundle is split at each `import()`, with the pieces written next to it in `bin/` as `_chunk-*.js`. A command that never loads the module starts even when the external is missing. Files an import emits beside the bundle, such as `with { type: "file" }`, are rejected; ship them with [`crust.include`](#ship-extra-directories-with-crustinclude) instead.
-
-Limits:
-
-- A named ESM import of a CommonJS external, such as `import { open } from "some-cjs-package"`, may fail on Node.js. Use the default import (`import pkg from "some-cjs-package"`) or `require()`.
-- A third-party package that depends on `@crustjs/core` should stay bundled; as an external it would load its own copy of core.
+Only Node and Bun runtime packages support `crust.external` (binaries reject it). Each entry must be a publishable `dependencies` key, and `@crustjs/*` packages (or third-party packages depending on `@crustjs/core`) must stay bundled. Dynamic `import()` calls split into separate chunks so unused externals aren't loaded at startup; on Node.js, use a default import or `require()` for CommonJS externals. See [`crust.external` rules](/docs/modules/crust#packagejson-configuration).
 
 ### Read `name` and `version` from `package.json`
 

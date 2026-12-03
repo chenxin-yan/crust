@@ -82,13 +82,15 @@ Report progress as data by writing the action as an [async generator](/docs/guid
 
 <include lang="ts">../../../examples/guide/agents.ts#status</include>
 
-People see only what the action writes. With `--json`, [`json()` streams NDJSON](/docs/modules/extensions/json#generator-actions) that ends with one result or error line:
+People see only what the action writes. With `--json`, [`json()` streams NDJSON](/docs/modules/extensions/json#generator-actions) on stdout that ends with one result or error line (because `status` doesn't declare `.output()`, its `stdout()` text is redirected to stderr):
 
 ```sh
 $ my-cli status prod --json
-{"type":"event","data":{"step":"build"}}
-{"type":"event","data":{"step":"ship"}}
-{"type":"result","data":{"target":"prod","healthy":true}}
+build: done                                               # stderr
+{"type":"event","data":{"step":"build"}}                  # stdout
+ship: done                                                # stderr
+{"type":"event","data":{"step":"ship"}}                   # stdout
+{"type":"result","data":{"target":"prod","healthy":true}} # stdout
 ```
 
 A cancelled invocation (exit code 130, 143 after `SIGTERM`, or 141 after a closed stdout), or a failure another Extension's `onError` hook prints, ends the stream without that last line ([`json()` limitations](/docs/modules/extensions/json#limitations)). Check the exit status rather than waiting for it.
@@ -110,7 +112,7 @@ An agent learns a CLI from what it prints about itself. Write `description`s for
 
 All of them read the same command snapshot (descriptions, arguments and flags, `.output()`, sections).
 
-On a large CLI in a shell, search for a task in words with `my-cli search "purge the cache"`, or grep for a word: `my-cli --llms | grep -i '^## .*purge'` prints the command headings containing `purge` (`grep '^## ' | grep -iw purge` keeps only the whole word), and for an [API CLI](#the-api-command) `my-cli api --list | grep -i purge` prints the operations whose line contains it.
+On a large CLI in a shell, agents can search for a task in words with `my-cli search "purge the cache"` (from `search()`) or inspect the compact `--llms` index.
 
 ```sh
 $ my-cli schema deploy
@@ -138,7 +140,7 @@ Ask before a change that is hard to undo, without stalling an agent. With [`conf
 | A person on a terminal                 | Yes/no prompt; "no" fails              |
 | No TTY, or `CI` set                    | Fails with `ConfirmationRequiredError` |
 
-On reusable commands, only those that `.use(confirmation)` accept `--yes`; see [where `--yes` is accepted](/docs/modules/extensions/confirmation#behavior). `CI` counts as set unless it is empty, `0`, or `false` in any letter case, because a CI job can run on a pseudo-terminal nobody answers. A terminal injected with [`withTerminalIO`](/docs/modules/prompts#injecting-io), such as [`runInteractive()`](/docs/modules/testing#runinteractiveapp-argv)'s, still prompts under `CI`, because the test that injected it answers it.
+On reusable commands, only those that `.use(confirmation)` accept `--yes`; prompts and `confirmation()` fail without a TTY or under `CI`. See [`confirmation()` behavior](/docs/modules/extensions/confirmation#behavior) for `--yes` scoping and `CI` detection.
 
 ```sh
 $ my-cli deploy prod < /dev/null
@@ -186,7 +188,7 @@ $ my-cli init --name demo < /dev/null
 Created demo in us-east-1
 ```
 
-Crust doesn't detect agents or add a global `--no-input`: the TTY check is the rule. That rule, [`canPrompt()`](/docs/modules/prompts#non-interactive-environments), also refuses the process terminal under `CI`, for every prompt and [`confirmation()`](/docs/modules/extensions/confirmation), as [above](#confirmation).
+Crust doesn't detect agents or add a global `--no-input`: prompts and [`confirmation()`](/docs/modules/extensions/confirmation) fail without a TTY or under `CI`. See [non-interactive environments](/docs/modules/prompts#non-interactive-environments) for the exact rules.
 
 ## MCP
 
@@ -206,22 +208,19 @@ Crust doesn't detect agents or add a global `--no-input`: the TTY check is the r
 
 ## The `api` command
 
-For a CLI backed by an HTTP API, [`@crustjs/openapi`](/docs/modules/openapi) adds a `gh api`-style `api` command: an agent can list and read the bundled OpenAPI document offline and call endpoints your commands don't wrap yet, with your CLI's base URL and auth. Its [generated commands](/docs/modules/openapi#generated-commands), one per operation, carry typed flags, the request body's JSON Schema and an output schema, so `schema`, skills and MCP tools describe them; `api --list` marks an operation left out of them as `unavailable`. An agent can preview any mutation with [`api preview <command>`](/docs/modules/openapi#preview-a-request), which prints the request it would send without sending it. [Which to use](/docs/modules/openapi#which-to-use) says when an agent should reach for `api` and how to offer it fewer commands.
+For a CLI backed by an HTTP API, [`@crustjs/openapi`](/docs/modules/openapi) generates typed commands with input and output schemas from your OpenAPI document, adds a `gh api`-style `api` command for offline spec inspection and raw requests, and supports `api preview <command>` to preview mutations without sending them. With [`json()`](/docs/modules/extensions/json) registered, `api` outputs structured JSON on stdout and includes the HTTP `status` in error details. See [`@crustjs/openapi`](/docs/modules/openapi).
 
-With [`json()`](/docs/modules/extensions/json) registered, `api --list --json`, `api --spec <operationId> --json`, and `api <path> --json` print JSON data on stdout: the operations, the definition with its method, path, and parameters, or the parsed response body. A non-2xx response fails with the HTTP `status` in the error JSON's `details`; see [JSON output](/docs/modules/openapi#json-output).
+## Authentication
 
-Agents and CI jobs can't complete a browser login. With [`@crustjs/auth`](/docs/modules/auth#the-token-status-and-logout), set `env: "ACME_TOKEN"` on `createAuth()` so that variable works without one, and pass `auth.token` to `bearerAuth()`. A `whoami` command that returns `auth.status()` tells an agent which credential is in use: `env`, `login`, or `none`. With [profiles](/docs/modules/auth#profiles) and `profiles: { env: "ACME_PROFILE" }`, that variable picks the account without a flag or a prompt (`ACME_PROFILE=work`); without `env`, no variable is read. The token variable wins over every profile.
+Agents and CI jobs can't complete a browser login. With [`@crustjs/auth`](/docs/modules/auth), configure a token environment variable (such as `env: "ACME_TOKEN"`) and optional profile variable on `createAuth()` so non-interactive callers authenticate without prompting, and expose `auth.status()` so an agent can check which credential is active. See [Add login to your CLI](/docs/guide/login).
 
 ## Checklist
 
-- Every command, argument, and flag has a `description`.
-- Results are returned, not only printed.
-- Every command that returns data declares `.output()`: typed (and validated, when the declaration is a validating schema), discoverable, and no duplicate text under `--json`.
-- [`json()`](/docs/modules/extensions/json), [`jsonInput()`](/docs/modules/extensions/json-input), and [`schema()`](/docs/modules/extensions/schema) are registered; a CLI with many commands adds [`search()`](/docs/modules/extensions/search).
-- Long-running commands yield events.
-- Long-running work passes `signal` to what it awaits: CI cancellation, agent harnesses, and `timeout` stop a command with `SIGTERM`, which aborts the `signal` and runs cleanup; the process then ends by `SIGTERM` (shells report 143). Work that ignores it runs until it finishes or a second `SIGTERM` arrives, and still ends by `SIGTERM`.
-- Commands that can preview declare a `dry-run` flag; generated API commands are previewed with `api preview`.
-- Commands that change things call [`confirmation()`](/docs/modules/extensions/confirmation)'s `ctx.confirm` first, after any dry-run preview.
-- Error messages say what to do next; known failures have recovery steps from [`nextSteps()`](/docs/modules/extensions/next-steps).
-- Every prompt has a flag for `initial` or a `default`.
-- Optionally: an MCP server, a packaged skill, and an `api` command. Set [`mcp: false`](/docs/modules/mcp#the-mcp-key) on commands an agent should not run unattended (generated API commands that write and delete are tools too, and an [override](/docs/modules/openapi#overrides) sets `mcp: false` on them), and set secrets through `env` bindings rather than tool arguments.
+- Give every command, argument, and flag a `description`.
+- Return structured data and declare `.output()` so results are typed and discoverable, and validated when the declaration is a validating schema.
+- Register [`json()`](/docs/modules/extensions/json), [`jsonInput()`](/docs/modules/extensions/json-input), and [`schema()`](/docs/modules/extensions/schema) (plus [`search()`](/docs/modules/extensions/search) for large CLIs).
+- Yield events from long-running commands and pass `signal` to async work so cancellation cleans up promptly.
+- Support `--dry-run` on previewable commands and guard destructive actions with [`confirmation()`](/docs/modules/extensions/confirmation) after any preview.
+- Write actionable error messages and attach recovery commands with [`nextSteps()`](/docs/modules/extensions/next-steps).
+- Make every prompt answerable via a flag (`initial`) or a `default`.
+- Optionally add [MCP](#mcp), [skills](#skills), or an [`api` command](#the-api-command); set [`mcp: false`](/docs/modules/mcp#the-mcp-key) on commands agents should not run unattended, and pass secrets via `env` bindings rather than tool arguments.

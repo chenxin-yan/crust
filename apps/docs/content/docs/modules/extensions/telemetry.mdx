@@ -82,11 +82,9 @@ Each invocation decides once, when it settles. Turning telemetry off stops the e
 
 ## Where the preference is kept
 
-In `telemetry.json` in the [config directory](/docs/modules/store#storage-paths) named after the root command: `~/.config/acme/telemetry.json` on Linux and macOS (under `$XDG_CONFIG_HOME` when it is set), `%APPDATA%\acme\telemetry.json` on Windows. It holds one key, `{"telemetry":"off"}` or `{"telemetry":"on"}`. The location is fixed. The file is written to a temporary file and renamed over the old one, so a reader sees the old or the new preference. On Linux and macOS the file is created readable by its owner only (`0600`), as is the directory when the command creates it (`0700`); an existing directory keeps its mode. On Windows modes do not apply: the file inherits the access rules of the CLI's config directory (`%APPDATA%\acme`), so its privacy is that directory's.
+In `telemetry.json` in the [config directory](/docs/modules/store#storage-paths) named after the root command (`~/.config/acme/telemetry.json` on Linux and macOS under `$XDG_CONFIG_HOME`, or `%APPDATA%\acme\telemetry.json` on Windows), storing `{"telemetry":"on"}` or `{"telemetry":"off"}`.
 
-Only a missing file means nothing is saved. A file that cannot be read (a link whose target is gone included), or holds anything but exactly that one key with `"on"` or `"off"` (`{}` included), is unreadable: when neither variable decides, no event is sent, and the command that ran never fails because of it. `status` says so and names the file; `enable` or `disable` rewrites it, given write permission to the directory. When the config directory itself cannot be resolved (for example, a relative `HOME`), `status` says that instead.
-
-The file is read only when it is needed: when the command runs, or when an invocation settles and neither variable decided. Adding `telemetry()` loads nothing more at startup.
+An unreadable or invalid file disables sending when no environment variable decides, without failing commands. `status` reports it, and `enable` or `disable` rewrites it.
 
 ## The event
 
@@ -101,38 +99,25 @@ The event never contains argument or flag values: `command` holds only the names
 
 ## What the outcome covers
 
-The event reports the outcome the Extension's `postRun` hook sees:
-
-- `completed`: the Command Action finished. A command without an action and without subcommands also reports `completed` unless an Extension with a `noAction` hook, such as [`help()`](/docs/modules/extensions/help), takes it; one with subcommands reports `failed` (`Missing command`) instead.
+- `completed`: the Command Action finished, or an actionless leaf command completed.
 - `handled`: a flag handler (`--help`, `--version`, `--llms`) or a `noAction` hook ended the invocation.
-- `failed`: the action, a hook, or validation threw. A run cancelled with Ctrl-C or `SIGTERM` reports `failed` (an `AbortError`), or `completed` if the action ignored the cancellation.
+- `failed`: validation, a hook before `postRun`, or the action threw (including cancellation with Ctrl-C or `SIGTERM`).
 
-Not covered:
-
-- Failures while routing or parsing argv, before a command is selected: an unknown command (`acme nope`, or `acme keys nope` under a group whose action, if any, declares no arguments) or an unknown flag fails before any `setup`, so no event is sent. Once a command is selected, its validation runs after `setup` and reports `failed`: a missing required argument, a value of the wrong type (`--replicas many` for a number flag), or an extra word after a command that has an action (`acme deploy nope` reports `["acme", "deploy"]`).
-- The `telemetry` command's own invocations (see above).
-- Outcome changes by later hooks: another Extension's `postRun` that throws fails a completed invocation, but every `postRun` receives the outcome as it was, so the event still says `completed`.
-- The process exit code.
+Pre-routing parse errors (such as unknown commands or flags), the `telemetry` command itself, and process exit codes are not reported.
 
 ## Delivery
 
-`send` runs inside `postRun`, so an invocation that sends ends only when it settles, or after 1 second at most. At that deadline its `signal` aborts with a `TimeoutError`; pass it to `fetch` (or whatever does the work) so the request ends too. It is not `ctx.signal`, which is already aborted after Ctrl-C. A `send` that throws, rejects, or takes longer is ignored and never changes the outcome or the exit code.
-
-The 1 second bounds only the wait. Work that ignores `signal`, such as a request without it or a timer, keeps the process alive until it finishes, and so does code that blocks the event loop. That includes Ctrl-C: Crust exits by the signal only once the event loop is empty.
+`send` runs inside `postRun` and is bounded to at most 1 second, after which its `signal` aborts with a `TimeoutError`. Pass `signal` to `fetch` (or your transport) so in-flight work stops on timeout; it is separate from `ctx.signal`. A `send` that throws, rejects, or times out is ignored and never changes the outcome or exit code.
 
 ## Not slowing commands down
 
-Only invocations that call `send` wait for it. Those do wait: a `send` that makes a request adds its round trip, up to the full second on a slow network, to the command the user ran. (The second bounds only that wait, not reading the saved preference or code that blocks.) To keep the network off the command's path, have `send` append the event to a private local file and return:
+Invocations that send wait for `send` (up to 1 second). To keep network calls off the command's path, have `send` append the event to a private local file and return:
 
 <include lang="ts" meta='title="cli.ts"'>
   ../../../../examples/modules/extensions/telemetry-queue.ts
 </include>
 
-The events are then collected but not yet delivered, so whatever uploads them later, such as a scheduled job or a background command, must follow three rules:
-
-- Before uploading, check the effective setting again (`acme telemetry --json`, or `run(["telemetry"])`, and its `sending`). If it is off, delete the queued events instead: a user who turned telemetry off after an event was queued did not agree to its delivery.
-- Lose no event while uploading: a command that is running can still append to a file the uploader has already read, also after that file was renamed. Delete only what was uploaded, and leave anything appended since for the next run.
-- Keep the queue readable by the user only. The example's modes do that on Linux and macOS when it creates the directory and the file; they change neither an existing file nor Windows permissions.
+If a separate job uploads queued events later, re-check telemetry status (`acme telemetry --json` or `run(["telemetry"])`) before uploading and discard queued events if `sending` is `false`.
 
 ## API
 

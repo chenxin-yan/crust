@@ -16,7 +16,7 @@ Write data on stdout and messages for people on stderr, so `app | jq` and `app >
 `stderr(text)` and `stderr.write(chunk)` work the same way.
 
 - Outside Windows, each call is one synchronous write to the process's stdout or stderr. Join many short lines into fewer writes when you print a lot.
-- When the reader of stdout goes away, as in `app | head -1`, the next write throws and the run ends with exit code 141; any other failed write to stdout, such as a full disk, fails the run with exit code 1. See [Cancellation](/docs/guide/error-handling#cancellation).
+- Outside Windows, when the reader of stdout goes away, as in `app | head -1`, the next write throws and the run ends with exit code 141; any other failed write to stdout, such as a full disk, fails the run with exit code 1. See [Cancellation](/docs/guide/error-handling#cancellation).
 
 ## Ask about the terminal
 

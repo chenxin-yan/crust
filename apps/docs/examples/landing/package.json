@@ -6,10 +6,13 @@
   },
   "crust": {
     "runtime": "bun",
-    "artifact": "binary"
+    "artifact": "binary",
+    "targets": [
+      "bun-linux-x64"
+    ]
   },
   "scripts": {
     "build": "crust build",
-    "release": "crust publish"
+    "release": "crust build && crust publish"
   }
 }

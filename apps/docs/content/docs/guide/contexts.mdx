@@ -132,13 +132,7 @@ Setup receives the validated values. A flag appears only on commands whose `ctx`
 
 For a Context an Extension provides, see [Dependency injection](/docs/guide/extensions#dependency-injection).
 
-A command that `.use()`s a Context may also `.provide()` it; the two share its flags.
-
-- To replace only the value, provide the same factory, for example its [`.of()`](#replace-a-context-in-tests) double.
-- To change a flag, change the declared Context. A different same-name Context must own exactly the same flags; otherwise preparing the app throws a `DEFINITION` error (`context-flags-not-parsed`). See [`.use()`](/docs/api/crust#usefactories) for the exact rule.
-- Reading a flag-owning Context on a command that doesn't parse its flags, which only an untyped access such as a cast allows, throws the same error, naming the missing `.use()`.
-
-See [`.provide()`](/docs/api/crust#provideinstances) for collision rules.
+A command that `.use()`s a Context may also `.provide()` it, such as with [`.of()`](#replace-a-context-in-tests); a replacement provider for the same name must own the same flags (see [`.use()`](/docs/api/crust#usefactories) and [`.provide()`](/docs/api/crust#provideinstances)).
 
 ## Documentation owned by a Context
 
@@ -194,7 +188,7 @@ Provide every dependency. Order within one `.provide()` call does not matter. Se
   ../../../examples/guide/contexts-doubles.ts#replacement
 </include>
 
-The command stays unchanged, but neither `database opened` nor its deferred `database closed` runs. An `.of()` value needs none of the real setup's dependencies, and it fits wherever the real instance does, such as a parameter typed `ReturnType<typeof database>`. Type such a parameter with that alone: a union with `ReturnType<typeof database.of>` fails with `FIX_DEPENDENCY_TYPE`.
+The command stays unchanged, but neither `database opened` nor its deferred `database closed` runs. An `.of()` value needs none of the real setup's dependencies, and it fits wherever the real instance does, such as a parameter typed `ReturnType<typeof database>`.
 
 To swap a Context on an app that is already assembled, pass `provide` to [`run()`](/docs/api/crust#runpath-input-options) or the [testing helpers](/docs/modules/testing#captureoptions). It replaces the same-name Context for that invocation only, wherever it is provided: at the root, by an Extension, or by a command itself. A name nothing provides is ignored. `.of()` already types the double's value by its Context, so the option takes any Context instance:
 

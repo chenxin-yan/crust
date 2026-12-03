@@ -125,22 +125,11 @@ Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
 
 ## Quiet output
 
-Errors always print. To let users skip a command's optional output, such as progress lines, define a `--quiet` flag on a [Context](/docs/guide/contexts#flags-owned-by-a-context) and check it in the commands that [`.use()`](/docs/guide/contexts#use-from-a-reusable-command) it:
+Errors always print. To let users suppress optional output such as progress lines, define a `--quiet` flag on a [Context](/docs/guide/contexts#flags-owned-by-a-context) and check it in commands that [`.use()`](/docs/guide/contexts#use-from-a-reusable-command) it:
 
 <include lang="ts">../../../examples/guide/error-handling.ts#quiet</include>
 
-```sh
-$ app publish
-Uploading 3 files...
-Published v1.2.0
-$ app publish -q
-Published v1.2.0
-$ APP_QUIET=1 app publish
-Published v1.2.0
-```
-
-- `APP_QUIET` applies when the flag is omitted: `1`, `true`, `yes`, or `on` turns quiet on. `negatable: true` adds `--no-quiet` to override it. See [environment variables](/docs/guide/arguments-and-flags#environment-variables).
-- Each command decides what to skip. Other commands reject `--quiet` as an unknown flag, and Extensions keep their own output.
+Each command decides what to skip; `--quiet` is accepted only on commands that provide `quiet` (and their inline children) or declare `.use(quiet)`, and Extensions keep their own output.
 
 ## Cancellation
 

@@ -44,7 +44,7 @@ nothing changed
 
 `.handle(flag, run)` takes over the invocation when the user passes that flag:
 
-- `run` replaces `preRun`, validation, and the action; `run()` reports a `handled` outcome.
+- `run` replaces `defaults`, `preRun`, validation, and the action; `run()` reports a `handled` outcome.
 - A `false` value, such as `--no-preview` on a `negatable` flag, doesn't trigger it.
 - The flag must come from the Extension's own `.flags()`, so a typo is a compile error.
 - Invalid argv or environment values don't stop a handler. They read as `undefined` in `ctx.flags` and `ctx.args`, not as their default, and an invalid value of a handled flag doesn't trigger its handler.
@@ -89,7 +89,6 @@ checking my-cli
 Contributed commands work like commands added with `.add()`, including typed `run()` paths.
 
 - A name or alias that collides with an app command or another Extension's command is a `DEFINITION` error when the app prepares, from source or in `crust build` (see [definition checks](/docs/api/crust#definition-checks)).
-- Such a runtime-only name makes `run()` results `unknown` for the Extension commands registered up to and in that `.extend()` call, since a same-id re-registration may replace them. Your own commands keep their result types.
 - They are [MCP tools](/docs/modules/mcp#tools) only when `include` names them.
 
 [`@crustjs/mcp`](/docs/modules/mcp) uses this pattern to install an `mcp` command that serves your commands as MCP tools.
@@ -180,7 +179,7 @@ setup → handle → defaults → preRun → validation → action → postRun
 - **Early failures:** routing, argv-parse, and typed `run()` input failures happen before the other hooks. Under `execute()`, `onError` still sees routing and argv-parse failures; `run()` never calls `onError` and returns a `failed` outcome.
 - **One per app:** only one Extension may set `noAction`, and only one `.renderer()`. A second is a `DEFINITION` error when the app prepares, from source or in `crust build`.
 
-Reordering `.extend()` rarely changes what an app does. Only handlers and `noAction` can end an invocation early, and the order changes neither choice. The hooks that give a flag its value (`setup`, then `defaults`) run before the hooks that read it (`preRun`, validation, the action), and a function a `preRun` hook returns waits for every check. Where two Extensions still meet, the one listed first wins: two `defaults` hooks that supply the same flag, and two `onError` hooks that both return a function to print a failure. Otherwise the order only sets the order hooks of one kind run in: registration order for setups, `defaults`, `preRun`, and `onError` hooks, reverse for `postRun` hooks and cleanups.
+Reordering `.extend()` rarely changes behavior because handlers and `noAction` don't depend on registration order, and value-binding hooks (`setup`, `defaults`) always run before `preRun` and validation. When two Extensions compete on the same hook—such as two `defaults` hooks supplying the same flag or two `onError` hooks returning a printer—the one listed first wins.
 
 <Callout type="warn">
   Hook flags are **pre-validation values**, not schema outputs. Check values before using them.
@@ -203,14 +202,7 @@ See [`ExtensionContext`](/docs/api/types#extensioncontext) for the exact rules.
 
 ### Bind values
 
-Two methods bind values into the invocation from `setup` or `preRun`. Later hooks, validation, and the action see the bound values, and `ctx.sources` reports them as `"bound"`.
-
-| Method                           | Takes                                                              | Converted as                                                                                             |
-| -------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `ctx.bindInput({ args, flags })` | Typed values: a number, a `URL`, parsed JSON                       | Typed `run()` input                                                                                      |
-| `ctx.bindText({ args, flags })`  | Text, such as a prompt's answer: one string, or one per occurrence | The same words on the command line: `type`, `choices`, a custom `parse`, a repeatable flag's `delimiter` |
-
-Use `bindInput` for structured input, such as the JSON [`jsonInput()`](/docs/modules/extensions/json-input) reads from `--input`. Use `bindText` for what a person typed: `bindInput({ flags: { port: "8080" } })` fails, because `"8080"` is not a number, and converting the text yourself first would run a custom `parse` twice. A value `bindText` rejects throws the `PARSE` error the same word gets on the command line, so a prompt can show it and ask again:
+From `setup` or `preRun`, `ctx.bindInput({ args, flags })` binds structured values (like parsed JSON from [`jsonInput()`](/docs/modules/extensions/json-input)), and `ctx.bindText({ args, flags })` binds text as typed on the command line (such as a prompt's answer):
 
 ```ts
 defineExtension("acme:port").preRun((ctx) => {
@@ -218,15 +210,11 @@ defineExtension("acme:port").preRun((ctx) => {
 });
 ```
 
-- Values given explicitly on argv win, and their supplied values are never converted; other supplied keys replace environment values and defaults.
-- Calls add up, from one Extension or several: a key bound again takes the later value, and the keys a call leaves out keep theirs.
-- Bind in `setup` so every `preRun` sees the values; it then also happens for `--help` and `--version`. Bind in `preRun` to bind only when the action will run.
-- A bound flag never selects a handler.
-- An unknown key or a value that fails conversion throws a `PARSE` error from the calling hook. A count flag or an exclusive group has no text form: bind it with `bindInput`.
+Explicit argv values always win; bound values replace environment fallbacks and defaults, report `"bound"` in `ctx.sources`, and never trigger a flag handler. Bind in `setup` if every `preRun` needs the value, or in `preRun` to bind only when the action will run. See [`ExtensionContext`](/docs/api/types#extensioncontext) for conversion and precedence rules.
 
 ### Supply stored values
 
-For values that come from somewhere other than this run, such as a config file, the last run, or a profile, return them from `.defaults()` by argument and flag name:
+For values from a config file, profile, or previous run, return them from `.defaults()` by argument and flag name:
 
 ```ts
 defineExtension("acme:last-used").defaults(async () => ({
@@ -235,10 +223,7 @@ defineExtension("acme:last-used").defaults(async () => ({
 }));
 ```
 
-- A value is text as typed on the command line: a number or boolean is taken as its text, a list is for a repeatable flag or variadic argument, and `undefined` is no value.
-- Crust keeps only the names the command takes that have no value yet or only their default. The command line, an environment variable, typed `run()` input, anything bound in `setup` (such as `--input`), and an Extension listed earlier all win. A dropped value is never converted, so a bad stored value for a flag the user typed can't fail.
-- The rest is converted as `bindText` converts it, so a bad value is the usual `PARSE` usage error. Kept values report `"bound"` in `ctx.sources`.
-- It runs only when the action will run, after every `setup` and before every `preRun`, under `execute()`, typed `run()`, and MCP alike.
+`.defaults()` runs only when the action will run, after `setup` and before `preRun`. Crust applies only keys the command declares that have no explicit, environment, `run()`, or `setup`-bound value yet, converting them like `bindText`. See [`ExtensionHooks`](/docs/api/types#extensionhooks) for the full rules.
 
 ### Renderers
 
@@ -329,13 +314,7 @@ An Extension that needs `version` can require it with `defineExtension<"version"
 
 TypeScript rejects `.extend(stamp)` unless the root declares `version`. Only TypeScript checks this: the runtime [doesn't repeat it](/docs/api/crust#chaining-semantics), and `bun` and `node` don't type-check, so run `tsc --noEmit` before running from source. [`crust build`](/docs/guide/build-and-distribution#build) type-checks the project itself.
 
-If a factory argument can supply the value instead, build the factory without a metadata requirement and annotate it with overloads. Only calls that omit the argument then require root metadata, so code that type-checks can rely on one of the two being set:
-
-<include lang="ts" meta='title="metadata-optional.ts"'>
-  ../../../examples/guide/extensions-metadata-optional.ts
-</include>
-
-[`version()`](/docs/modules/extensions/version), [`updateNotifier()`](/docs/modules/extensions/update-notifier), and [`completion()`](/docs/modules/completion) use this pattern.
+When a factory argument can supply the value instead—as in [`version()`](/docs/modules/extensions/version), [`updateNotifier()`](/docs/modules/extensions/update-notifier), and [`completion()`](/docs/modules/completion)—annotate the factory with overloads so root metadata is required only when the argument is omitted. See [`RootMetaKey`](/docs/api/types#rootmetakey).
 
 ## Command sections
 
