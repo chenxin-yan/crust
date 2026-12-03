@@ -801,7 +801,25 @@ export type MergeProviders<A, B> = keyof A extends never
  * Required core variadics without defaults resolve to nonempty tuples.
  * Schema-backed and default-backed arguments retain their own output contracts.
  */
-export type InferArgValue<A extends ArgDef> = A extends {
+export type InferArgValue<A extends ArgDef> = A extends unknown
+	? [keyof A & ("schema" | "variadic" | "parse" | "choices")] extends [never]
+		? A extends { type: infer T extends ValueType }
+			? PlainValue<A, Resolve<T>>
+			: InferArgValueOf<A>
+		: InferArgValueOf<A>
+	: never;
+
+// A definition with none of the fields that change its value's type resolves from `type`,
+// `required` and `default` alone. Per branch: a conditional definition has each branch's own keys.
+type PlainValue<D, Value> = D extends { required: true }
+	? Value
+	: D extends { default: infer Default }
+		? undefined extends Default
+			? Value | undefined
+			: Value
+		: Value | undefined;
+
+type InferArgValueOf<A extends ArgDef> = A extends {
 	schema: infer S extends StandardSchema;
 }
 	? InferOutput<S>
@@ -849,9 +867,13 @@ type InferDuplicateArgs<A extends ReadonlyArray<ArgDef>> = A extends readonly [
  */
 type InferArgsTuple<A extends ReadonlyArray<ArgDef>> = number extends A["length"]
 	? NoKeys
-	: [DuplicateArgNames<A>] extends [never]
+	: // One argument has no name to repeat.
+		[A["length"]] extends [0 | 1]
 		? { [D in A[number] as D["name"]]: InferArgValue<D> }
-		: InferDuplicateArgs<A>;
+		: [DuplicateArgNames<A>] extends [never]
+			? { [D in A[number] as D["name"]]: InferArgValue<D> }
+			: // The one branch that builds an intersection.
+				Simplify<InferDuplicateArgs<A>>;
 
 /**
  * Maps an ArgsDef tuple to resolved arg types keyed by each arg's `name`.
@@ -866,7 +888,7 @@ type InferArgsTuple<A extends ReadonlyArray<ArgDef>> = number extends A["length"
  * // Result = { port: number; name: string; files: string[] }
  * ```
  */
-export type InferArgs<A> = A extends ArgsDef ? Simplify<InferArgsTuple<A>> : Record<string, never>;
+export type InferArgs<A> = A extends ArgsDef ? InferArgsTuple<A> : Record<string, never>;
 
 /** One member's value; `D` is bare so a conditional member definition distributes. */
 type ExclusiveMember<K, D, Input extends boolean> = D extends { type: "boolean" }
@@ -891,7 +913,15 @@ type ExclusiveValue<M, Input extends boolean> = {
  * - **required** or **has default** → `primitive` (non-optional)
  * - otherwise → `primitive | undefined`
  */
-type InferFlagValue<F extends FlagDef> = F extends {
+type InferFlagValue<F extends FlagDef> = F extends unknown
+	? [keyof F & ("schema" | "multiple" | "parse" | "choices" | "flags")] extends [never]
+		? F extends { type: infer T extends ValueType }
+			? PlainValue<F, Resolve<T>>
+			: InferFlagValueOf<F>
+		: InferFlagValueOf<F>
+	: never;
+
+type InferFlagValueOf<F extends FlagDef> = F extends {
 	schema: infer S extends StandardSchema;
 }
 	? InferOutput<S>

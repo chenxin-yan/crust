@@ -7,6 +7,7 @@ import type {
 	IsClosedName,
 	IsStaticTuple,
 	IsUnion,
+	KeysOfAnyBranch,
 	UnknownKeysBrand,
 } from "./shared.ts";
 
@@ -33,7 +34,10 @@ type RootVersionBrand<C> = "version" extends keyof C
  * Command config checks. Names, aliases and sections are checked when the CLI runs from
  * source and by `crust build`, not here.
  */
-export type LocalCommandConfigBrand<C> = RootVersionBrand<C> & UnknownKeysBrand<C, CommandConfig>;
+export type LocalCommandConfigBrand<C> = RootVersionBrand<C> &
+	([KeysOfAnyBranch<C>] extends [keyof CommandConfig]
+		? unknown
+		: UnknownKeysBrand<C, CommandConfig>);
 
 type DefinitionAliases<D> =
 	CommandDefinitionData<D> extends {

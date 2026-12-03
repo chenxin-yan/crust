@@ -73,6 +73,7 @@ import type {
 	IsClosedName,
 	IsStaticTuple,
 	IsUnion,
+	KeysOfAnyBranch,
 	KnownSpellings,
 	UnionToIntersection,
 } from "../validation/shared.ts";
@@ -1264,17 +1265,20 @@ type AfterAdd<
 	State["ctx"],
 	State["tree"] & DefinitionsTree<Ds, Inherited>,
 	State["ctxFlags"],
-	BuilderFacts<
-		State["facts"]["demands"],
-		AddedRecipeDeps<State, Ds>,
-		ProvidersOf<State["facts"]>,
-		ActionDepsOf<State["facts"]>,
-		State["facts"]["extensionCommands"],
-		AppRecursiveFlagsOf<State["facts"]>,
-		State["facts"]["output"],
-		AppInlineFlagsOf<State["facts"]>,
-		ExtensionFlagNamesOf<State["facts"]>
-	>,
+	// Only a recipe forwards its definitions' demands; an app's facts pass through unchanged.
+	State["caps"] extends "recipe"
+		? BuilderFacts<
+				State["facts"]["demands"],
+				AddedRecipeDeps<State, Ds>,
+				ProvidersOf<State["facts"]>,
+				ActionDepsOf<State["facts"]>,
+				State["facts"]["extensionCommands"],
+				AppRecursiveFlagsOf<State["facts"]>,
+				State["facts"]["output"],
+				AppInlineFlagsOf<State["facts"]>,
+				ExtensionFlagNamesOf<State["facts"]>
+			>
+		: State["facts"],
 	State["result"],
 	State["meta"],
 	string,
@@ -1339,15 +1343,41 @@ type DefinitionDescendantValuesBrand<
 
 // Inline recipes validate demands after return-type inference, like sealed definitions.
 // Descendant checks constrain the recipe itself: a return intersection can lose conditional branches.
-type ValidateInlineCommandDeps<
-	State extends BuilderState,
-	N extends string,
-	B,
-> = MissingDeclaredDependencyBrand<
-	{ readonly name: N; readonly _deps?: DepsOfBuilder<B> },
-	KnownDepsAt<State>
-> &
-	DeclaredDependencyValuesBrand<DepsOfBuilder<B>, State["ctx"]>;
+type ValidateInlineCommandDeps<State extends BuilderState, N extends string, B> = [
+	RecipeDepsKeys<B>,
+] extends [never]
+	? unknown
+	: MissingDeclaredDependencyBrand<
+			{ readonly name: N; readonly _deps?: DepsOfBuilder<B> },
+			KnownDepsAt<State>
+		> &
+			DeclaredDependencyValuesBrand<DepsOfBuilder<B>, State["ctx"]>;
+
+// Keys of every branch of a conditional recipe (`B` may arrive as one `NoInfer` of the union, which does not
+// distribute): a recipe that `.use()`s nothing has nothing to check.
+type RecipeDepsKeys<B> = B extends { readonly _recipeTypes: { readonly deps: infer Deps } }
+	? KeysOfAnyBranch<Deps>
+	: never;
+
+// Definitions that declare no dependency have nothing to brand: skip the per-definition tuple.
+type ValidateAddedDeps<
+	Ctx extends ContextMap,
+	Ds extends ReadonlyArray<AnyCommandDefinition>,
+	Known extends string,
+> =
+	// One `any` definition makes the whole union `any`, which shows no keys: check each slot then.
+	IsAny<Ds[number]> extends true
+		? ValidateDeclaredDeps<Ctx, Ds, Known>
+		: [AddedDepsKeys<Ds[number]>] extends [never]
+			? unknown
+			: ValidateDeclaredDeps<Ctx, Ds, Known>;
+
+// Read off the definition directly, per definition: `DeclaredDepsOf` also unwraps Extensions and `any`.
+type AddedDepsKeys<D> = D extends {
+	readonly [commandDefinitionInternal]: { readonly _deps?: infer Deps };
+}
+	? KeysOfAnyBranch<Exclude<Deps, undefined>>
+	: never;
 
 /** A recipe forwards the demands it can't meet (see `AddedRecipeDeps`); the root reports them. */
 type KnownDepsAt<State extends BuilderState> = State["caps"] extends "recipe"
@@ -1374,7 +1404,12 @@ type InlineCommandBuilder<State extends BuilderState> = Crust<
 type InlineCommandRecipe<State extends BuilderState, N extends string, B> = ((
 	command: InlineCommandBuilder<State>,
 ) => B & ValidateInlineCommandDeps<State, N, NoInfer<B>>) &
-	NoInfer<DescendantValuesBrand<{ child: ShapeOfBuilder<B> }, State["facts"]["demands"]>>;
+	// Guard first, as in DefinitionDescendantValuesBrand: the child's shape is built eagerly otherwise.
+	NoInfer<
+		keyof State["facts"]["demands"] extends never
+			? unknown
+			: DescendantValuesBrand<{ child: ShapeOfBuilder<B> }, State["facts"]["demands"]>
+	>;
 
 // A generic method that names any class parameter is instantiated through a composite
 // class+method mapper, which re-instantiates every object-valued argument on each call
@@ -1447,7 +1482,7 @@ export interface CommandGroupBuilder<State> {
 	>(
 		this: StateReceiver<S>,
 		...definitions: Ds &
-			ValidateDeclaredDeps<S["ctx"], Ds, KnownDepsAt<S>> &
+			ValidateAddedDeps<S["ctx"], Ds, KnownDepsAt<S>> &
 			DefinitionDescendantValuesBrand<Ds, S["facts"]["demands"]>
 	): CommandGroupBuilder<AfterAdd<S, Ds>["_state"]>;
 	/** Define a subcommand inline, listed under this group's heading; see `Crust.command`. */
@@ -2118,7 +2153,7 @@ export class Crust<
 	>(
 		this: StateReceiver<State>,
 		...definitions: Ds &
-			ValidateDeclaredDeps<State["ctx"], Ds, KnownDepsAt<State>> &
+			ValidateAddedDeps<State["ctx"], Ds, KnownDepsAt<State>> &
 			DefinitionDescendantValuesBrand<Ds, State["facts"]["demands"]>
 	): AfterAdd<State, Ds>;
 
