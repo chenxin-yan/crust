@@ -1124,9 +1124,11 @@ function warnDeprecated(route: CommandRoute, parsed: ArgvParseResult, stderr: Ou
 
 /**
  * Resolve, parse, and run one invocation without rendering failures: {@link dispatchIn} inside
- * `await using disposal = new AsyncDisposableStack()`, written out because Bun lowers `using` to a
- * helper runtime for `--target node` although Node 24 runs it natively (about 300 B gzip in every
- * Node package). Put `await using` back in `dispatchIn` once `bun build --target node` keeps it.
+ * `await using disposal = new AsyncDisposableStack()`, written out by hand.
+ *
+ * shortcut: `bun build --target node` lowers `using` to a helper runtime although Node 24 runs it
+ * natively (about 300 B gzip in every Node package). Put `await using` back in `dispatchIn` once
+ * Bun keeps it for that target.
  */
 async function dispatch(
 	...args: Parameters<typeof dispatchIn> extends [unknown, ...infer Rest] ? Rest : never
