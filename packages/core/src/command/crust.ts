@@ -67,14 +67,14 @@ import type {
 	DeclarationBrand,
 	DeclaredResultBrand,
 	ActionReturnBrand,
-	AfterFlags,
-	AfterArgs,
+	AppendedArgs,
 	AfterUse,
 	AfterProvide,
 	AfterAction,
 	AfterOutput,
 	AfterExtend,
-	AfterAdd,
+	DefinitionsTree,
+	AddedFacts,
 	ExtensionDemandValues,
 	DescendantValuesBrand,
 	DefinitionDescendantValuesBrand,
@@ -677,11 +677,22 @@ export class Crust<
 	// Combined union signatures can lose rest-tuple inference. Registration inputs
 	// (use/provide/add) default to never to reject that fallback without mapping the
 	// receiver. flags/args/add/command reject differing builder states through
-	// `StateReceiver`; extend keeps a this-bound phantom.
+	// `StateReceiver`; extend keeps a this-bound phantom. Their results spell out `Crust<…>`:
+	// a wrapper alias costs another instantiation on every call.
 	flags<const F extends FlagsInput, State extends BuilderState = ExplicitTypeArgumentsError>(
 		this: StateReceiver<State>,
 		flags: F & FlagRecordErrors<F>,
-	): AfterFlags<State, DefinedFlags<F>>;
+	): Crust<
+		State["flags"] & DefinedFlags<F>,
+		State["args"],
+		State["ctx"],
+		State["tree"],
+		State["ctxFlags"],
+		State["facts"],
+		State["result"],
+		State["meta"],
+		State["caps"]
+	>;
 
 	flags(record: FlagsInput): AnyBuilder {
 		const cloned = this.clone(cloneFlagRegistry(this.node));
@@ -705,7 +716,17 @@ export class Crust<
 	args<const NewA extends ArgsDef, State extends BuilderState = ExplicitTypeArgumentsError>(
 		this: StateReceiver<State>,
 		...defs: NewA & AppendArgsErrors<State["args"], NewA>
-	): AfterArgs<State, NewA>;
+	): Crust<
+		State["flags"],
+		AppendedArgs<State["args"], NewA>,
+		State["ctx"],
+		State["tree"],
+		State["ctxFlags"],
+		State["facts"],
+		State["result"],
+		State["meta"],
+		State["caps"]
+	>;
 
 	args(...defs: ArgsDef): AnyBuilder {
 		const combined = [...this.node.args, ...defs.map(normalizeArg)];
@@ -983,7 +1004,17 @@ export class Crust<
 		...definitions: Ds &
 			ValidateAddedDeps<State, Ds> &
 			DefinitionDescendantValuesBrand<Ds, State["facts"]["demands"]>
-	): AfterAdd<State, Ds>;
+	): Crust<
+		State["flags"],
+		State["args"],
+		State["ctx"],
+		State["tree"] & DefinitionsTree<Ds>,
+		State["ctxFlags"],
+		AddedFacts<State, Ds>,
+		State["result"],
+		State["meta"],
+		State["caps"]
+	>;
 
 	add(...definitions: ReadonlyArray<AnyCommandDefinition>): AnyBuilder {
 		return this.addDefinitions(definitions);
@@ -1012,10 +1043,23 @@ export class Crust<
 		this: StateReceiver<State>,
 		name: N,
 		recipe: InlineCommandRecipe<State, N, B>,
-	): AfterAdd<
-		State,
-		readonly [CommandDefinition<N, readonly [], ShapeOfBuilder<B>, DepsOfBuilder<B>>],
-		State["ctxFlags"]
+	): Crust<
+		State["flags"],
+		State["args"],
+		State["ctx"],
+		State["tree"] &
+			DefinitionsTree<
+				readonly [CommandDefinition<N, readonly [], ShapeOfBuilder<B>, DepsOfBuilder<B>>],
+				State["ctxFlags"]
+			>,
+		State["ctxFlags"],
+		AddedFacts<
+			State,
+			readonly [CommandDefinition<N, readonly [], ShapeOfBuilder<B>, DepsOfBuilder<B>>]
+		>,
+		State["result"],
+		State["meta"],
+		State["caps"]
 	>;
 	command<
 		const N extends string,
@@ -1027,10 +1071,23 @@ export class Crust<
 		name: N,
 		config: C & LocalCommandConfigBrand<C>,
 		recipe: InlineCommandRecipe<State, N, B>,
-	): AfterAdd<
-		State,
-		readonly [CommandDefinition<N, AliasesOf<C>, ShapeOfBuilder<B>, DepsOfBuilder<B>>],
-		State["ctxFlags"]
+	): Crust<
+		State["flags"],
+		State["args"],
+		State["ctx"],
+		State["tree"] &
+			DefinitionsTree<
+				readonly [CommandDefinition<N, AliasesOf<C>, ShapeOfBuilder<B>, DepsOfBuilder<B>>],
+				State["ctxFlags"]
+			>,
+		State["ctxFlags"],
+		AddedFacts<
+			State,
+			readonly [CommandDefinition<N, AliasesOf<C>, ShapeOfBuilder<B>, DepsOfBuilder<B>>]
+		>,
+		State["result"],
+		State["meta"],
+		State["caps"]
 	>;
 
 	command(name: string, ...args: CommandArgs): AnyBuilder {

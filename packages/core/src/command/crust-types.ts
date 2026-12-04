@@ -78,7 +78,10 @@ export type AnyBuilder = BuilderFromState<BuilderState>;
 export type CommandRecipeResult = BuilderFromState<BuilderState, "recipe">;
 
 // Unknown previous positional state remains open after appends.
-type AppendedArgs<A extends ArgsDef, NewA extends ArgsDef> = readonly [...A, ...AttachedArgs<NewA>];
+export type AppendedArgs<A extends ArgsDef, NewA extends ArgsDef> = readonly [
+	...A,
+	...AttachedArgs<NewA>,
+];
 
 export type ShapeOfBuilder<B> = [B] extends [never]
 	? CommandShape<[], NoKeys, NoKeys, never, NoKeys>
@@ -145,7 +148,7 @@ type InlineShape<S, CF extends FlagsDef> =
 // Contexts' (a same-name provider must own exactly those; see `checkProvidedContextFlags`).
 type EntryShape<S, CF extends FlagsDef | false> = [CF] extends [FlagsDef] ? InlineShape<S, CF> : S;
 
-type DefinitionsTree<
+export type DefinitionsTree<
 	Ds extends ReadonlyArray<AnyCommandDefinition>,
 	CtxFlags extends FlagsDef | false = false,
 > = [Ds] extends [
@@ -655,18 +658,6 @@ export type AfterFlags<State extends BuilderState, F extends FlagsDef> = Crust<
 	State["caps"]
 >;
 
-export type AfterArgs<State extends BuilderState, NewA extends ArgsDef> = Crust<
-	State["flags"],
-	AppendedArgs<State["args"], NewA>,
-	State["ctx"],
-	State["tree"],
-	State["ctxFlags"],
-	State["facts"],
-	State["result"],
-	State["meta"],
-	State["caps"]
->;
-
 export type AfterUse<
 	Flags extends FlagsDef,
 	A extends ArgsDef,
@@ -843,24 +834,29 @@ export type AfterAdd<
 	State["ctx"],
 	State["tree"] & DefinitionsTree<Ds, Inherited>,
 	State["ctxFlags"],
-	// Only a recipe forwards its definitions' demands; an app's facts pass through unchanged.
-	State["caps"] extends "recipe"
-		? BuilderFacts<
-				State["facts"]["demands"],
-				AddedRecipeDeps<State, Ds>,
-				ProvidersOf<State["facts"]>,
-				ActionDepsOf<State["facts"]>,
-				State["facts"]["extensionCommands"],
-				AppRecursiveFlagsOf<State["facts"]>,
-				State["facts"]["output"],
-				AppInlineFlagsOf<State["facts"]>,
-				ExtensionFlagNamesOf<State["facts"]>
-			>
-		: State["facts"],
+	AddedFacts<State, Ds>,
 	State["result"],
 	State["meta"],
 	State["caps"]
 >;
+
+// Only a recipe forwards its definitions' demands; an app's facts pass through unchanged.
+export type AddedFacts<
+	State extends BuilderState,
+	Ds extends ReadonlyArray<AnyCommandDefinition>,
+> = State["caps"] extends "recipe"
+	? BuilderFacts<
+			State["facts"]["demands"],
+			AddedRecipeDeps<State, Ds>,
+			ProvidersOf<State["facts"]>,
+			ActionDepsOf<State["facts"]>,
+			State["facts"]["extensionCommands"],
+			AppRecursiveFlagsOf<State["facts"]>,
+			State["facts"]["output"],
+			AppInlineFlagsOf<State["facts"]>,
+			ExtensionFlagNamesOf<State["facts"]>
+		>
+	: State["facts"];
 
 // A definition demands its recipe's `.use()` Contexts and its children's demands that its own
 // Contexts don't cover; the command that adds it checks them all (only the root reports them
