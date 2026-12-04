@@ -195,6 +195,31 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		60_000,
 	);
 
+	it("starts an app that cannot be precomputed only for root --help and --version", async () => {
+		const starts = join(tmpdir(), `crust-precompute-starts-${process.pid}`);
+		rmSync(starts, { force: true });
+		// The bundle defines the build marker, so only starts of the built CLI append a line.
+		const source =
+			`import { appendFileSync } from "node:fs";\n` +
+			`if (process.env.CRUST_INTERNAL_BUILD === "1") appendFileSync(${JSON.stringify(starts)}, process.argv.slice(2).join(" ") + "\\n");\n` +
+			// Read at the top level, so root --help reads it too, not only greet's (deferred) definition.
+			`const preName = process.env.PRE_NAME ?? "anon";\n` +
+			entry("preName");
+		try {
+			expect(await buildProject(source)).toEqual([
+				"Precomputed: off for pre: it reads PRE_NAME from the environment",
+			]);
+			expect(readFileSync(starts, "utf8").trim().split("\n").toSorted()).toEqual([
+				"--help",
+				"--help",
+				"--version",
+				"--version",
+			]);
+		} finally {
+			rmSync(starts, { force: true });
+		}
+	}, 60_000);
+
 	it.skipIf(executable === null)(
 		"embeds no check in a Bun binary when off",
 		async () => {

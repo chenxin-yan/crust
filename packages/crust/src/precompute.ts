@@ -17,6 +17,8 @@ import { runProcess } from "@crustjs/utils/process";
 import type { BuildRunner } from "./compilers.ts";
 
 const PASS_TIMEOUT_MS = 30_000;
+/** The first argvs of {@link precomputedArgvs}, root `--help` and `--version`, judged before the rest. */
+const PROBE_ARGVS = 2;
 
 /**
  * Environment variables a precomputed output may read. Crust's colour detection reads the first
@@ -190,6 +192,7 @@ export function bunPrecomputeRuntime(runner: BuildRunner): PrecomputeRuntime {
  * the two passes differ in any argv's stdout, stderr or exit status, or when no argv exits 0
  * with only stdout. `scratchDir` must lie inside the project, so the copy resolves the same
  * `node_modules`. A compiled Bun executable runs itself, with the recorder in `BUN_OPTIONS`.
+ * Root `--help` and `--version` are judged first; the other argvs run only when they pass.
  */
 export async function precomputeOutputs(
 	bundle: string,
@@ -240,70 +243,89 @@ export async function precomputeOutputs(
 			},
 		];
 		const read = new Set<string>();
-		const runs = await mapLimit(
-			argvs.flatMap((argv) => passes.map((pass) => ({ argv, pass }))),
-			availableParallelism(),
-			async ({ argv, pass }, index): Promise<PassOutput | undefined> => {
-				const recordPath = join(dir, `record-${index}.json`);
-				const env: NodeJS.ProcessEnv = {
-					...pass.env,
-					CRUST_INTERNAL_PRECOMPUTE_RECORD: recordPath,
-				};
-				const [command, args] =
-					runtime.command === undefined
-						? [pass.bundle, argv]
-						: [runtime.command, [runtime.preloadFlag, pass.recorder, pass.bundle, ...argv]];
-				if (runtime.command === undefined) {
-					env.BUN_OPTIONS = `--preload ${pass.recorder}`;
+		const runArgv = async (
+			argv: ReadonlyArray<string>,
+			pass: (typeof passes)[number],
+			recordPath: string,
+		): Promise<PassOutput | undefined> => {
+			const env: NodeJS.ProcessEnv = {
+				...pass.env,
+				CRUST_INTERNAL_PRECOMPUTE_RECORD: recordPath,
+			};
+			const [command, args] =
+				runtime.command === undefined
+					? [pass.bundle, argv]
+					: [runtime.command, [runtime.preloadFlag, pass.recorder, pass.bundle, ...argv]];
+			if (runtime.command === undefined) {
+				env.BUN_OPTIONS = `--preload ${pass.recorder}`;
+			}
+			const result = await runProcess(command, args, {
+				env,
+				cwd: pass.cwd,
+				timeout: PASS_TIMEOUT_MS,
+			}).catch(() => undefined);
+			if (result === undefined || !existsSync(recordPath)) {
+				return undefined;
+			}
+			const keys = parseJsonText(readFileSync(recordPath, "utf8"));
+			for (const key of Array.isArray(keys) ? keys : []) {
+				if (typeof key === "string") {
+					read.add(key);
 				}
-				const result = await runProcess(command, args, {
-					env,
-					cwd: pass.cwd,
-					timeout: PASS_TIMEOUT_MS,
-				}).catch(() => undefined);
-				if (result === undefined || !existsSync(recordPath)) {
-					return undefined;
-				}
-				const keys = parseJsonText(readFileSync(recordPath, "utf8"));
-				for (const key of Array.isArray(keys) ? keys : []) {
-					if (typeof key === "string") {
-						read.add(key);
-					}
-				}
-				return result;
-			},
-		);
-		if (read.has("*")) {
-			return "it lists the environment";
-		}
-		const unlisted = [...read].filter(
-			(key) => !PRECOMPUTE_ENV_ALLOWLIST.some((allowed) => allowed === key),
-		);
-		if (unlisted.length > 0) {
-			return `it reads ${unlisted.toSorted().join(", ")} from the environment`;
-		}
+			}
+			return result;
+		};
 		const outputs = new Map<string, string>();
-		for (const [index, argv] of argvs.entries()) {
-			const [built, isolated] = runs.slice(2 * index, 2 * index + 2);
-			if (built === undefined || isolated === undefined) {
-				return `\`${argv.join(" ")}\` did not finish`;
+		/** Runs `batch` in both passes; the reason precomputation is off, or undefined. */
+		const judge = async (
+			batch: ReadonlyArray<ReadonlyArray<string>>,
+			first: number,
+		): Promise<string | undefined> => {
+			const runs = await mapLimit(
+				batch.flatMap((argv) => passes.map((pass) => ({ argv, pass }))),
+				availableParallelism(),
+				({ argv, pass }, index) => runArgv(argv, pass, join(dir, `record-${first + index}.json`)),
+			);
+			if (read.has("*")) {
+				return "it lists the environment";
 			}
-			if (
-				built.stdout !== isolated.stdout ||
-				built.stderr !== isolated.stderr ||
-				built.exitCode !== isolated.exitCode
-			) {
-				return `\`${argv.join(" ")}\` prints differently in another directory, environment or platform`;
+			const unlisted = [...read].filter(
+				(key) => !PRECOMPUTE_ENV_ALLOWLIST.some((allowed) => allowed === key),
+			);
+			if (unlisted.length > 0) {
+				return `it reads ${unlisted.toSorted().join(", ")} from the environment`;
 			}
-			// U+FFFD: stdout was not valid UTF-8, which a JSON string cannot carry byte for byte.
-			if (
-				built.exitCode === 0 &&
-				built.stderr === "" &&
-				built.stdout !== "" &&
-				!built.stdout.includes("\uFFFD")
-			) {
-				outputs.set(argv.join("\0"), built.stdout);
+			for (const [index, argv] of batch.entries()) {
+				const [built, isolated] = runs.slice(2 * index, 2 * index + 2);
+				if (built === undefined || isolated === undefined) {
+					return `\`${argv.join(" ")}\` did not finish`;
+				}
+				if (
+					built.stdout !== isolated.stdout ||
+					built.stderr !== isolated.stderr ||
+					built.exitCode !== isolated.exitCode
+				) {
+					return `\`${argv.join(" ")}\` prints differently in another directory, environment or platform`;
+				}
+				// U+FFFD: stdout was not valid UTF-8, which a JSON string cannot carry byte for byte.
+				if (
+					built.exitCode === 0 &&
+					built.stderr === "" &&
+					built.stdout !== "" &&
+					!built.stdout.includes("\uFFFD")
+				) {
+					outputs.set(argv.join("\0"), built.stdout);
+				}
 			}
+			return undefined;
+		};
+		// Root `--help` and `--version` first: an app that cannot be precomputed is started four
+		// times, not twice per argv, so whatever its help does happens on the build machine less.
+		const probe = argvs.slice(0, PROBE_ARGVS);
+		const reason =
+			(await judge(probe, 0)) ?? (await judge(argvs.slice(PROBE_ARGVS), 2 * PROBE_ARGVS));
+		if (reason !== undefined) {
+			return reason;
 		}
 		if (outputs.size === 0) {
 			return "no --help or --version exits 0 with only standard output";
