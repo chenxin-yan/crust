@@ -12,8 +12,9 @@ const fsPromises = process.getBuiltinModule("node:fs/promises");
 const { readdir } = fsPromises;
 const reversedReaddir = vi
 	.spyOn(fsPromises, "readdir")
-	.mockImplementation((async (...args: Parameters<typeof readdir>) =>
-		(await readdir(...args)).toReversed()) as typeof readdir);
+	.mockImplementation(async (...args: Parameters<typeof readdir>) =>
+		(await readdir(...args)).toReversed(),
+	);
 
 // ────────────────────────────────────────────────────────────────────────────
 // Test helpers

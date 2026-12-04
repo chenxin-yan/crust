@@ -12,8 +12,9 @@ const fs = process.getBuiltinModule("node:fs");
 const { readdirSync } = fs;
 const reversedReaddirSync = vi
 	.spyOn(fs, "readdirSync")
-	.mockImplementation(((...args: Parameters<typeof readdirSync>) =>
-		readdirSync(...args).toReversed()) as typeof readdirSync);
+	.mockImplementation((...args: Parameters<typeof readdirSync>) =>
+		readdirSync(...args).toReversed(),
+	);
 
 let tempRoot: string;
 
