@@ -26,6 +26,7 @@ export {
 	formatDescription,
 	isRepeatable,
 	listedChildren,
+	markdownCodeSpan,
 	markdownFlagSpellings,
 	sharedInheritedFlags,
 	walkCommandDocumentation,

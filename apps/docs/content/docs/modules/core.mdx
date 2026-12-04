@@ -77,6 +77,7 @@ An entry's `children` are documented the first time they are read, and documenti
 | `buildCommandDocumentation()`                                                      | Builds a renderer-ready documentation tree from a Command Snapshot   |
 | `formatDefault()` / `formatDescription()`                                          | Formats defaults, and descriptions with their annotations            |
 | `isRepeatable()`                                                                   | Whether a documented flag can repeat: `multiple` or `count`          |
+| `markdownCodeSpan()`                                                               | Text as a Markdown code span that keeps the backticks in it          |
 | `markdownFlagSpellings()`                                                          | A documented flag's spellings as Markdown code spans                 |
 | `walkCommandDocumentation()`                                                       | Every command in a documentation tree with its parent, depth first   |
 | `sharedInheritedFlags()`                                                           | The flags two or more given commands all inherit with one definition |

@@ -8,6 +8,7 @@ import {
 	buildCommandDocumentation,
 	formatDescription,
 	isRepeatable,
+	markdownCodeSpan,
 	markdownFlagSpellings,
 	sectionsFor,
 	sharedInheritedFlags,
@@ -281,7 +282,7 @@ function renderSkillMd(
 
 	// When-to-use guidance for agents
 	lines.push(
-		`You should use this skill when you need accurate help with \`${meta.name}\` commands, including command selection, syntax, arguments, flags, defaults, and subcommands.`,
+		`You should use this skill when you need accurate help with ${markdownCodeSpan(meta.name)} commands, including command selection, syntax, arguments, flags, defaults, and subcommands.`,
 		"",
 
 		// Agent workflow for navigating command documentation
@@ -349,7 +350,9 @@ function renderCommandReferenceTable(allNodes: Array<CommandDocumentation>): Arr
 		const filePath = commandFilePath(node);
 		const type = commandType(node);
 		const description = escapeTableCell(node.description || "-");
-		lines.push(`| \`${invocation}\` | ${type} | ${description} | [${filePath}](${filePath}) |`);
+		lines.push(
+			`| ${markdownCodeSpan(invocation)} | ${type} | ${description} | [${filePath}](${filePath}) |`,
+		);
 	}
 
 	return lines;
@@ -396,7 +399,7 @@ function renderCommand(
 // ────────────────────────────────────────────────────────────────────────────
 
 function renderCommandHeading(node: CommandDocumentation): Array<string> {
-	const lines = [`# \`${commandInvocation(node)}\``, ""];
+	const lines = [`# ${markdownCodeSpan(commandInvocation(node))}`, ""];
 
 	if (node.description) {
 		lines.push(node.description, "");
@@ -406,7 +409,7 @@ function renderCommandHeading(node: CommandDocumentation): Array<string> {
 	}
 	// As typed, unlike the names above: an alias names no file.
 	if (node.aliases.length > 0) {
-		lines.push(`Aliases: ${node.aliases.map((alias) => `\`${alias}\``).join(", ")}`, "");
+		lines.push(`Aliases: ${node.aliases.map(markdownCodeSpan).join(", ")}`, "");
 	}
 
 	return lines;
@@ -482,7 +485,7 @@ function renderSubcommandLinks(node: CommandDocumentation, filePath: string): Ar
 		const childRelative = relativePath(filePath, childPath);
 		const text = formatDescription(child);
 		const desc = text ? ` - ${text}` : "";
-		lines.push(`- [\`${normalizeName(child.name)}\`](${childRelative})${desc}`);
+		lines.push(`- [${markdownCodeSpan(normalizeName(child.name))}](${childRelative})${desc}`);
 	}
 
 	lines.push("");
@@ -504,7 +507,7 @@ function renderArgsTable(args: ReadonlyArray<DocumentationArg>): Array<string> {
 		const name = `${arg.variadic === "afterDoubleDash" ? "-- " : ""}${arg.name}${arg.variadic ? "..." : ""}`;
 		const required = arg.required ? "Yes" : "No";
 		const desc = escapeTableCell(formatFieldDescription(arg));
-		lines.push(`| \`${name}\` | ${displayType(arg.type)} | ${required} | ${desc} |`);
+		lines.push(`| ${markdownCodeSpan(name)} | ${displayType(arg.type)} | ${required} | ${desc} |`);
 	}
 
 	return lines;
@@ -537,7 +540,7 @@ function formatFieldDescription(field: DocumentationArg | DocumentationFlag): st
 	]
 		.filter(Boolean)
 		.join(". ");
-	return formatDescription({ ...field, description }, (annotation) => `\`${annotation}\``) || "-";
+	return formatDescription({ ...field, description }, markdownCodeSpan) || "-";
 }
 
 /**
@@ -554,7 +557,7 @@ function renderNavigation(
 
 	if (parent) {
 		const parentRelative = relativePath(filePath, commandFilePath(parent));
-		lines.push(`Parent: [\`${commandInvocation(parent)}\`](${parentRelative})`, "");
+		lines.push(`Parent: [${markdownCodeSpan(commandInvocation(parent))}](${parentRelative})`, "");
 	}
 
 	// Link to SKILL.md

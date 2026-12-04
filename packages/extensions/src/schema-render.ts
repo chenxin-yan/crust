@@ -4,6 +4,7 @@ import {
 	commandInputSchema,
 	formatDescription,
 	isRepeatable,
+	markdownCodeSpan,
 	markdownFlagSpellings,
 	sectionsFor,
 	sharedInheritedFlags,
@@ -64,7 +65,7 @@ export function renderCommandIndex(root: CommandSnapshot, consumer: string): str
 		lines.push("", "Global flags, accepted by every command below:", "", ...globals.map(flagItem));
 	}
 	for (const doc of commands) {
-		lines.push("", `## \`${doc.usage}\``);
+		lines.push("", `## ${markdownCodeSpan(doc.usage)}`);
 		const description = formatDescription(doc);
 		if (description) {
 			lines.push("", description);
@@ -76,7 +77,11 @@ export function renderCommandIndex(root: CommandSnapshot, consumer: string): str
 			lines.push("", "Arguments:", "");
 			for (const arg of doc.args) {
 				lines.push(
-					item(`\`${arg.token}\``, valueLabel(arg.type, false, false), formatDescription(arg)),
+					item(
+						markdownCodeSpan(arg.token),
+						valueLabel(arg.type, false, false),
+						formatDescription(arg),
+					),
 				);
 			}
 		}

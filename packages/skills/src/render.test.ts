@@ -718,6 +718,28 @@ describe("renderSkill", () => {
 			);
 		});
 
+		it("writes a name holding backticks as a code span that keeps them", async () => {
+			const tick = defineCommand("a`b", { description: "Tick", aliases: ["c``d"] }, (command) =>
+				command
+					.args({ name: "x`y", type: "string" })
+					.flags({ "f``g": { type: "string", default: "`" } })
+					.action(() => {}),
+			);
+			const files = renderSkill(await new Crust("app").add(tick).snapshot(), baseMeta);
+			const content = expectTextContent(findFile(files, "commands/a`b.md"));
+
+			expect(content).toContain("# ``app a`b``\n\nTick\n\nAliases: ```c``d```\n");
+			expect(content).toContain("| ``x`y`` | string | No | - |");
+			expect(content).toContain('| ```--f``g``` | string | No | ``[default: "`"]`` |');
+			expect(content).toContain("Parent: [`app`](app.md)");
+			expect(expectTextContent(findFile(files, "commands/app.md"))).toContain(
+				"- [``a`b``](a`b.md) - Tick",
+			);
+			expect(expectTextContent(findFile(files, "SKILL.md"))).toContain(
+				"| ``app a`b`` | runnable | Tick |",
+			);
+		});
+
 		it("marks deprecated flags and leaves hidden flags out", async () => {
 			const cmd = makeCommand({
 				meta: { name: "serve" },

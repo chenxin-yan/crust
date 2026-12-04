@@ -230,6 +230,23 @@ describe("schema", () => {
 		expect(index).toContain("- `-v`, `--verbose` (count, multiple)\n- `--tag` (string, multiple)");
 	});
 
+	it("--llms writes a name holding backticks as a code span that keeps them", async () => {
+		const app = new Crust("tool").add(
+			defineCommand("a`b", (cmd) =>
+				cmd
+					.args({ name: "x`y", type: "string" })
+					.flags({ "f``g": { type: "string" } })
+					.action(() => {}),
+			),
+		);
+
+		const index = await renderCommandIndex(await app.snapshot());
+
+		expect(index).toContain(
+			"## ``tool a`b [x`y] [options]``\n\nArguments:\n\n- ``[x`y]`` (string)\n\nFlags:\n\n- ```--f``g``` (string)",
+		);
+	});
+
 	it("--llms lists an inherited flag under each command that accepts it when not every command does", async () => {
 		const app = new Crust("tool").extend(schema(), confirmation()).add(
 			defineCommand("drop", (cmd) => cmd.use(confirmation).action(() => {})),

@@ -9,6 +9,7 @@ import {
 	formatDefault,
 	formatDescription,
 	listedChildren,
+	markdownCodeSpan,
 	sharedInheritedFlags,
 } from "./documentation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
@@ -52,6 +53,22 @@ describe("formatDescription", () => {
 		expect(
 			formatDescription({ description: "Old", default: "x", env: "OLD", deprecated: "Use --new." }),
 		).toBe('Old [deprecated: Use --new.] [env: OLD] [default: "x"]');
+	});
+});
+
+describe("markdownCodeSpan", () => {
+	it("fences text with one backtick more than its longest run of them", () => {
+		expect(markdownCodeSpan("--out")).toBe("`--out`");
+		expect(markdownCodeSpan("a`b")).toBe("``a`b``");
+		expect(markdownCodeSpan("c``d")).toBe("```c``d```");
+	});
+
+	it("pads text that CommonMark would otherwise misread at its ends", () => {
+		expect(markdownCodeSpan("`a")).toBe("`` `a ``");
+		expect(markdownCodeSpan("a`")).toBe("`` a` ``");
+		expect(markdownCodeSpan(" a ")).toBe("`  a  `");
+		expect(markdownCodeSpan(" a")).toBe("` a`");
+		expect(markdownCodeSpan(" ")).toBe("` `");
 	});
 });
 
