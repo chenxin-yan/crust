@@ -76,6 +76,16 @@ export function isStringArray(value: unknown): value is Array<string> {
 	return true;
 }
 
+/** An object literal or `Object.create(null)`: not an array, a class instance or a function. */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the guard checks only the prototype; a plain object's own values are whatever the caller put there, and callers read them by key.
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+	if (typeof value !== "object" || value === null) {
+		return false;
+	}
+	const prototype: unknown = Object.getPrototypeOf(value);
+	return prototype === Object.prototype || prototype === null;
+}
+
 function isJsonPrimitive(value: unknown): value is string | number | boolean | null {
 	return (
 		value === null ||

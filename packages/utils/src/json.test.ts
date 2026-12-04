@@ -1,8 +1,11 @@
+import { runInNewContext } from "node:vm";
+
 import { describe, expect, it } from "vite-plus/test";
 
 import {
 	errorCode,
 	isJsonObject,
+	isPlainObject,
 	isStringArray,
 	parseJsonText,
 	parseJsonValue,
@@ -60,6 +63,18 @@ describe("stringifyJsonValue", () => {
 		expect(() => stringifyJsonValue({ at: new Date(0) })).toThrow(
 			new TypeError("at: Not a plain object"),
 		);
+	});
+});
+
+describe("isPlainObject", () => {
+	it("accepts an object literal and Object.create(null) only", () => {
+		expect([{}, Object.create(null)].map(isPlainObject)).toEqual([true, true]);
+		// The last is an object literal from another realm, whose prototype is that realm's.
+		expect(
+			[[], new URL("file:///"), null, new Date(0), new Map(), runInNewContext("({})")].map(
+				isPlainObject,
+			),
+		).toEqual([false, false, false, false, false, false]);
 	});
 });
 
