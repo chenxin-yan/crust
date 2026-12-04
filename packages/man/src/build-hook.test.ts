@@ -18,18 +18,16 @@ import { man } from ${JSON.stringify(fileURLToPath(new URL("./index.ts", import.
 await new Crust("demo").extend(man()).action(({ stdout }) => stdout("ran")).execute();
 `,
 		);
-		const bundles = [[], ["--define", 'process.env.CRUST_INTERNAL_BUILD="1"']].map(
-			(define, index) => {
-				const outfile = join(dir, `cli-${index}.js`);
-				const result = spawnSync(
-					"bun",
-					["build", "--minify", "--target=bun", ...define, entry, "--outfile", outfile],
-					{ encoding: "utf8", timeout: 30_000 },
-				);
-				expect(result.status, result.stderr || result.error?.message).toBe(0);
-				return outfile;
-			},
-		);
+		const bundles = [[], ["--define", "__CRUST_BUILT__=true"]].map((define, index) => {
+			const outfile = join(dir, `cli-${index}.js`);
+			const result = spawnSync(
+				"bun",
+				["build", "--minify", "--target=bun", ...define, entry, "--outfile", outfile],
+				{ encoding: "utf8", timeout: 30_000 },
+			);
+			expect(result.status, result.stderr || result.error?.message).toBe(0);
+			return outfile;
+		});
 		// A section heading every page has.
 		const [fromSource, built] = bundles.map((path) =>
 			readFileSync(path, "utf8").includes(".Sh NAME"),

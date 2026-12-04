@@ -39,7 +39,5 @@ it("bundles one shell's renderer without the other shells' templates", () => {
 
 it("leaves the build hook out of a Crust-built bundle", () => {
 	expect(bundle("completion")).toContain("completions/");
-	expect(bundle("completion", ["--define", 'process.env.CRUST_INTERNAL_BUILD="1"'])).not.toContain(
-		"completions/",
-	);
+	expect(bundle("completion", ["--define", "__CRUST_BUILT__=true"])).not.toContain("completions/");
 });

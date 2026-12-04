@@ -309,7 +309,7 @@ export function defineApi<const Id extends string = never>(
 export function defineApi(options: DefineApiOptions): ApiHandle {
 	const { spec, id = "openapi", paginate, baseUrl, fetch } = options;
 	if (
-		process.env.CRUST_INTERNAL_BUILD !== "1" &&
+		typeof __CRUST_BUILT__ === "undefined" &&
 		!/^https?:$/.test(URL.parse(baseUrl)?.protocol ?? "")
 	) {
 		throw new CrustError(
@@ -320,7 +320,7 @@ export function defineApi(options: DefineApiOptions): ApiHandle {
 	}
 	const fromUrl = isUrl(spec);
 	if (
-		process.env.CRUST_INTERNAL_BUILD !== "1" &&
+		typeof __CRUST_BUILT__ === "undefined" &&
 		(fromUrl ? spec.protocol !== "file:" : !isPlainObject(spec))
 	) {
 		throw new CrustError(
@@ -651,7 +651,7 @@ function apiExtension(
 				throw base.indexFailure;
 			}
 			// A built CLI's commands were checked when it was built.
-			if (process.env.CRUST_INTERNAL_BUILD !== "1" && isSourceRun()) {
+			if (typeof __CRUST_BUILT__ === "undefined" && isSourceRun()) {
 				for (const [chain, { generated }] of base.readCommands) {
 					if (chain === state) {
 						continue;
@@ -721,9 +721,9 @@ function apiExtension(
 			}
 			return () => ctx.stderr(`Error: ${failure.message}`);
 		});
-	// `crust build` runs build hooks from source; literal property access lets a Crust-built bundle
+	// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built bundle
 	// fold this and drop the spec slicing.
-	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+	if (typeof __CRUST_BUILT__ === "undefined") {
 		return extension.build(async ({ snapshot }) => {
 			// The app has this handle's generated commands only if it read its `commands`, the one way to
 			// get them; one that never did uses `api` alone, whatever commands of its own it has.

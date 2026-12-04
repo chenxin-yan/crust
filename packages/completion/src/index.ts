@@ -322,9 +322,9 @@ const completionFactory: ExtensionFactory<
 				},
 			];
 		});
-		// `crust build` runs build hooks from source; literal property access lets a Crust-built
+		// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built
 		// bundle fold this and drop the hook.
-		return process.env.CRUST_INTERNAL_BUILD === "1"
+		return typeof __CRUST_BUILT__ !== "undefined"
 			? withCommands
 			: withCommands.build(async ({ snapshot }) =>
 					(await loadRenderer())
