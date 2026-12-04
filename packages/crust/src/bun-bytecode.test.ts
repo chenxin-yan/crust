@@ -37,15 +37,20 @@ const APP = `import { Crust, defineCommand } from "@crustjs/core";
 import { help, version } from "@crustjs/extensions";
 import { greet } from "./greet.ts";
 import virtual from "./answer.ts";
+import { helperMain } from "./helper.ts";
 await Promise.resolve();
 const strict = (function () { return this === undefined; })();
 const where = defineCommand("where", { description: "Where" }, (c) => c.action(({ stdout }) => stdout(/_pre\\.\\w+\\.js/.exec(new Error().stack ?? "")?.[0] ?? "pre.js")));
-const facts = defineCommand("facts", { description: "Facts" }, (c) => c.action(({ stdout }) => stdout(JSON.stringify({ strict, virtual, main: import.meta.main, url: import.meta.url.endsWith("/bin/pre.js"), dir: import.meta.dir.endsWith("/bin"), marker: process.env.CRUST_INTERNAL_BUILD ?? null }))));
+const facts = defineCommand("facts", { description: "Facts" }, (c) => c.action(({ stdout }) => stdout(JSON.stringify({ strict, virtual, helperMain, url: import.meta.url.endsWith("/bin/pre.js"), dir: import.meta.dir.endsWith("/bin"), marker: process.env.CRUST_INTERNAL_BUILD ?? null }))));
 const fail = defineCommand("fail", { description: "Fail" }, (c) => c.action(() => { throw new Error("failed on purpose"); }));
 await new Crust("pre", { description: "Bytecode test" }).extend(help(), version("1.2.3")).add(greet).add(where).add(facts).add(fail).execute();
 `;
 const GREET = `import { defineCommand } from "@crustjs/core";
 export const greet = defineCommand("greet", { description: "Greet" }, (c) => c.flags({ name: { type: "string", default: "anon", description: "Name" } }).action(({ flags, stdout }) => stdout(flags.name)));
+`;
+/** Only the entry is main: in the plain bundle Bun folds this module's check to false. */
+const HELPER = `export const helperMain = import.meta.main;
+if (import.meta.main) console.log("helper ran as main");
 `;
 const PLUGIN = `export default { name: "answer", setup(build) {
 	build.onLoad({ filter: /answer\\.ts$/ }, () => ({ contents: "export default 42;", loader: "ts" }));
@@ -130,7 +135,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 	const runAll = (dir: string) => ARGVS.map((argv) => run(dir, argv));
 
 	it("ships bytecode only on request and prints what the plain bundle prints, on any Bun", async () => {
-		const files = { "cli.ts": APP, "greet.ts": GREET };
+		const files = { "cli.ts": APP, "greet.ts": GREET, "helper.ts": HELPER };
 		expect(await buildProject(files)).toEqual([
 			"Lazy commands: 1 module(s) loaded on use: src/greet.ts",
 		]);
@@ -142,7 +147,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			expect(readdirSync(plainDir).toSorted()).toEqual(["pre.js", "pre.precomputed.json"]);
 			const plain = runAll(plainDir);
 			expect(plain[6]!.stdout).toBe(
-				'{"strict":true,"virtual":42,"main":true,"url":true,"dir":true,"marker":"1"}\n',
+				'{"strict":true,"virtual":42,"helperMain":false,"url":true,"dir":true,"marker":"1"}\n',
 			);
 			expect(plain[7]!.stderr).toContain("failed on purpose");
 
@@ -205,6 +210,11 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			name: "exports",
 			source: "export const a = 1;\nconsole.log(a);\n",
 			reason: "its entry has exports",
+		},
+		{
+			name: "an import.meta.main in the entry",
+			source: 'if (import.meta.main) console.log("main");\n',
+			reason: "it does not compile as a script (",
 		},
 		{
 			name: "a top-level arguments",

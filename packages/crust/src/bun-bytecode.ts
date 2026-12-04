@@ -6,13 +6,14 @@ import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 
 import { runBuildProcess } from "./bundle.ts";
-import { CODE_CACHE_DEFINE, scriptErrorReason } from "./code-cache.ts";
+import { CODE_CACHE_DEFINE, CODE_CACHE_IMPORT_META, scriptErrorReason } from "./code-cache.ts";
 import type { BuildRunner } from "./compilers.ts";
 
 const IDENTITY_TIMEOUT_MS = 30_000;
 /** Where the launcher leaves its `import.meta` for the ESM form, which has its own. */
 const IMPORT_META_GLOBAL = 'globalThis[Symbol.for("crust.importMeta")]';
-const { "import.meta": META, "import.meta.url": META_URL } = CODE_CACHE_DEFINE;
+const META = CODE_CACHE_IMPORT_META;
+const META_URL = CODE_CACHE_DEFINE["import.meta.url"];
 
 /**
  * Gives a Bun package bundle a bytecode build, behind a launcher at `outfile` that runs it only on
@@ -20,8 +21,8 @@ const { "import.meta": META, "import.meta.url": META_URL } = CODE_CACHE_DEFINE;
  *
  * `bun build --bytecode` without `--compile` writes CommonJS only, which has no top-level
  * `await`, so the bundle's body becomes the body of a strict async function:
- * - `buildBundle` bundles the entry, with `import.meta` a parameter ({@link CODE_CACHE_DEFINE}),
- *   to the path it is given, and returns its number of chunk files. A split bundle is refused.
+ * - `buildBundle` bundles the entry, with the launcher's members of `import.meta` read from a
+ *   parameter ({@link CODE_CACHE_DEFINE}), to the path it is given, and returns its number of chunk files. A split bundle is refused.
  *   Bun keeps built-in imports static for its own target, so a bundle with one is refused below.
  * - The body must parse as an async arrow in a class field initializer, which rejects what
  *   differs inside a function: `import` and `export` declarations, `import.meta`, and a top-level
@@ -32,8 +33,9 @@ const { "import.meta": META, "import.meta.url": META_URL } = CODE_CACHE_DEFINE;
  * - `buildLauncher` bundles the launcher source at the path it is given to `outfile`, so a
  *   precomputed-output check imported first runs before the launcher reads either form.
  *
- * The launcher passes its own `import.meta` to either form, so `url`, `dir` and `main` are the
- * bundle's own. It loads the bytecode build only when `Bun.version` and `Bun.revision` are the
+ * The launcher passes its own `import.meta` to either form, so `url` and `dir` are the bundle's
+ * own. Bun folds a dependency's `import.meta.main` to `false` and leaves the entry's in place,
+ * which the body check then refuses. It loads the bytecode build only when `Bun.version` and `Bun.revision` are the
  * compiler's; any other Bun, or a bytecode build that fails to load, runs the ESM form. Bun
  * itself parses the source when the `.jsc` file is missing or does not match it.
  */

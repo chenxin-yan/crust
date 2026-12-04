@@ -4,14 +4,25 @@ import { builtinModules } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { Script } from "node:vm";
 
+/** The parameter that stands for the launcher's `import.meta` in a bundle run as a function body. */
+export const CODE_CACHE_IMPORT_META = "__crustImportMeta";
+
 /**
- * What a Node package bundle is built with when it may run as a script: `import.meta` becomes a
- * parameter of the function the bundle is wrapped in. A bare identifier for `import.meta.url`
- * lets Bun drop its `createRequire(import.meta.url)` helper when nothing uses it.
+ * What a bundle is built with when it may run as a function body: the members of `import.meta`
+ * that are the launcher's too (`dir` and `path` are Bun's) read the launcher's, a parameter of
+ * the function the bundle is wrapped in. `import.meta.main` is left to Bun, which folds it to
+ * `false` outside the entry and, for Node, lowers the entry's to a check of its own; any other
+ * `import.meta` is left in place and fails to compile as a script. A bare identifier for
+ * `import.meta.url` lets Bun drop its `createRequire(import.meta.url)` helper when nothing uses
+ * it.
  */
 export const CODE_CACHE_DEFINE = {
-	"import.meta": "__crustImportMeta",
 	"import.meta.url": "__crustImportMetaUrl",
+	"import.meta.filename": `${CODE_CACHE_IMPORT_META}.filename`,
+	"import.meta.dirname": `${CODE_CACHE_IMPORT_META}.dirname`,
+	"import.meta.resolve": `${CODE_CACHE_IMPORT_META}.resolve`,
+	"import.meta.dir": `${CODE_CACHE_IMPORT_META}.dir`,
+	"import.meta.path": `${CODE_CACHE_IMPORT_META}.path`,
 } as const;
 
 // Bun's own modules, which Node lacks (Bun 1.4.5 lists them in builtinModules). `module` stays an
@@ -29,7 +40,7 @@ export const NODE_BUILTIN_FILTER = `^(?:node:(?!module$).+|${builtinModules
 
 // A function, not an arrow, so top-level `this` stays undefined as in a module. Async, so a
 // top-level await still works. On the first line, so every line of the bundle keeps its number.
-const SCRIPT_PREFIX = `"use strict";(async function(${CODE_CACHE_DEFINE["import.meta"]},${CODE_CACHE_DEFINE["import.meta.url"]}){\n`;
+const SCRIPT_PREFIX = `"use strict";(async function(${CODE_CACHE_IMPORT_META},${CODE_CACHE_DEFINE["import.meta.url"]}){\n`;
 
 /**
  * The bundle (without its shebang) as the body of a function a `vm.Script` returns, or why it

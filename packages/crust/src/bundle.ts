@@ -732,7 +732,7 @@ export async function runBuildProcess(
  * Node, or Bun-targeted so the installed bin launches with Bun rather than Node.
  * `entryPrefix` is code put before the entry's own, on its first line, such as an
  * `import` that must run before the app. `codeCacheScript` builds a code cache launcher's bundle:
- * `import.meta` becomes a parameter ({@link CODE_CACHE_DEFINE}) and Node built-ins are read
+ * `import.meta`'s members the launcher shares read a parameter ({@link CODE_CACHE_DEFINE}) and Node built-ins are read
  * through `process.getBuiltinModule` ({@link NODE_BUILTIN_FILTER}).
  *
  * With `settings.lazy`, a Bun bundle is split like a `crust.external` one when the code it reaches
