@@ -226,7 +226,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		);
 		expect(Object.keys(lazy)).toEqual([join(dir, "lazy.ts")]);
 		expect(lazy[join(dir, "lazy.ts")]).toEqual([
-			{ exportName: "lazy", name: "lazy", meta: { description: "Run lazy" } },
+			{ exportNames: ["lazy"], name: "lazy", meta: { description: "Run lazy" } },
 		]);
 		expect(kept).toEqual([
 			"awaited.ts: reaches top-level await in tla.ts",
@@ -330,9 +330,9 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"heavy.ts":
 				'if (process.env.LAZY_BOOM === "1") throw new Error("boom at load");\nglobalThis.loaded = [...(globalThis.loaded ?? []), "heavy"];\nexport const shout = (text: string) => text.toUpperCase();\n',
 			"cmds/deploy.ts":
-				'import { defineCommand } from "@crustjs/core";\nimport { shout } from "../heavy.ts";\nexport const deploy = defineCommand("deploy", { description: "Deploy it", aliases: ["ship"] }, (c) => c.args({ name: "target", type: "string", required: true }).action(({ args, stdout }) => stdout(shout(args.target))));\n',
+				'import { defineCommand } from "@crustjs/core";\nimport { shout } from "../heavy.ts";\nconst deploy = defineCommand("deploy", { description: "Deploy it", aliases: ["ship"] }, (c) => c.args({ name: "target", type: "string", required: true }).action(({ args, stdout }) => stdout(shout(args.target))));\nexport { deploy, deploy as release };\n',
 			"shared.ts":
-				'import { defineCommand } from "@crustjs/core";\nimport { deploy } from "./cmds/deploy.ts";\nimport { deploy as again } from "./cmds/deploy";\nexport const check = defineCommand("check", { description: "Check identity" }, (c) => c.action(({ stdout }) => stdout(JSON.stringify({ same: deploy === again, app: deploy === globalThis.appDeploy, loaded: globalThis.loaded ?? [] }))));\n',
+				'import { defineCommand } from "@crustjs/core";\nimport { deploy } from "./cmds/deploy.ts";\nimport { deploy as again, release } from "./cmds/deploy";\nexport const check = defineCommand("check", { description: "Check identity" }, (c) => c.action(({ stdout }) => stdout(JSON.stringify({ same: deploy === again, alias: deploy === release, app: deploy === globalThis.appDeploy, loaded: globalThis.loaded ?? [] }))));\n',
 			"app.ts":
 				'import { Crust, defineCommand } from "@crustjs/core";\nimport { deploy } from "./cmds/deploy.ts";\nimport { check } from "./shared.ts";\nglobalThis.appDeploy = deploy;\nconst group = defineCommand("group", { description: "A group" }, (c) => c.add(deploy));\nexport const app = new Crust("idapp", { description: "Identity" }).add(deploy).add(group).add(check);\n',
 			"cli.ts":
@@ -374,15 +374,17 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		]) {
 			expect(run(lazyBundle, args)).toEqual(run(eagerBundle, args));
 		}
-		// The tree, the app and a second importer hold the same stub; the command module (and the
+		// The tree, the app, a second importer and the definition's second export name hold the same stub; the command module (and the
 		// heavy module it imports) loads only when a command needs it.
 		expect(JSON.parse(run(lazyBundle, ["check"]).stdout)).toEqual({
 			same: true,
+			alias: true,
 			app: true,
 			loaded: [],
 		});
 		expect(JSON.parse(run(eagerBundle, ["check"]).stdout)).toEqual({
 			same: true,
+			alias: true,
 			app: true,
 			loaded: ["heavy"],
 		});

@@ -95,8 +95,12 @@ type BunPluginDriverOptions = {
 		| undefined;
 };
 
-/** Each export of a command module a stub stands in for: its export name, command name and metadata. */
-export type LazyCommandStub = { exportName: string; name: string; meta: JsonObject };
+/** Each definition of a command module a stub stands in for: its export names, command name and metadata. */
+export type LazyCommandStub = {
+	exportNames: ReadonlyArray<string>;
+	name: string;
+	meta: JsonObject;
+};
 /** Absolute path of each lazy command module to the stubs of its exports. */
 export type LazyCommandModules = Readonly<Record<string, ReadonlyArray<LazyCommandStub>>>;
 
@@ -116,8 +120,8 @@ const stubSource = (file, stubs) =>
 	'import { defineCommand } from "@crustjs/core";\n' +
 	"const load = () => require(" + JSON.stringify("crust-lazy-real:" + file) + ");\n" +
 	'const K = Symbol.for("crust.commandDefinition");\n' +
-	stubs.map((stub, i) => "const c" + i + " = defineCommand(" + JSON.stringify(stub.name) + ", " + JSON.stringify(stub.meta) + ", (command) => load()[" + JSON.stringify(stub.exportName) + "][K].recipe(command));\n").join("") +
-	"export { " + stubs.map((stub, i) => "c" + i + " as " + JSON.stringify(stub.exportName)).join(", ") + " };\n";
+	stubs.map((stub, i) => "const c" + i + " = defineCommand(" + JSON.stringify(stub.name) + ", " + JSON.stringify(stub.meta) + ", (command) => load()[" + JSON.stringify(stub.exportNames[0]) + "][K].recipe(command));\n").join("") +
+	"export { " + stubs.flatMap((stub, i) => stub.exportNames.map((exportName) => "c" + i + " as " + JSON.stringify(exportName))).join(", ") + " };\n";
 const lazyPlugin = (modules) => ({ name: "crust-lazy-commands", setup(build) {
 	const files = Object.keys(modules);
 	build.onLoad({ filter: new RegExp("^(?:" + files.map(RegExp.escape).join("|") + ")$") }, ({ path }) => ({ contents: stubSource(path, modules[path]), loader: "js" }));
@@ -207,7 +211,10 @@ if (options.lazyVerify) {
 				if (internal === undefined) return "exports " + exportName + ", which is not a command definition";
 				if (internal.inline) return "exports " + exportName + ", an inline command";
 				if (internal.name !== value.name) return "exports " + exportName + ", whose name differs from its definition's";
-				stubs.push({ exportName, name: internal.name, meta: internal.meta });
+				// One stub per definition, exported under each of its names, so the names stay one object.
+				const same = stubs.find((stub) => ns[stub.exportNames[0]] === value);
+				if (same) same.exportNames.push(exportName);
+				else stubs.push({ exportNames: [exportName], name: internal.name, meta: internal.meta });
 			}
 			if (!Bun.deepEquals(JSON.parse(JSON.stringify(stubs)), stubs, true)) return "its command metadata is not plain data";
 			modules[file] = stubs;
@@ -472,11 +479,15 @@ export async function discoverLazyCommands(
 				for (const stub of jsonArray(stubs)) {
 					if (
 						isJsonObject(stub) &&
-						typeof stub.exportName === "string" &&
+						isStringArray(stub.exportNames) &&
 						typeof stub.name === "string" &&
 						isJsonObject(stub.meta)
 					) {
-						modules[file].push({ exportName: stub.exportName, name: stub.name, meta: stub.meta });
+						modules[file].push({
+							exportNames: stub.exportNames,
+							name: stub.name,
+							meta: stub.meta,
+						});
 					}
 				}
 			}
