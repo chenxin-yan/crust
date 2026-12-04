@@ -23,7 +23,7 @@ import { createContextResolver } from "./context-resolver.ts";
 import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
 import type { BoundHandler, PreparedInvocation } from "./invocation.ts";
 import type { InvocationOutput } from "./io.ts";
-import { commandPathOf } from "./node.ts";
+import { commandPathOf, hasChildren } from "./node.ts";
 import type { CommandNode } from "./node.ts";
 import { commandNotFound, missingCommand, resolveCommand, snapshotPaths } from "./router.ts";
 import type { CommandRoute } from "./router.ts";
@@ -452,7 +452,7 @@ async function dispatchIn(
 				output.choose(await prepared.renderer.select(extensionContext()));
 			}
 			const handler = selectHandler(prepared.handlers, parsed, resolvedNode === rootNode);
-			const isGroup = Object.keys(resolvedNode.subCommands).length > 0;
+			const isGroup = hasChildren(resolvedNode.subCommands);
 			if (handler) {
 				await handler.run(extensionContext());
 				outcome = { status: "handled", by: handler.by };

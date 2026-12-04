@@ -408,6 +408,12 @@ export function* childMetaOf(
 	}
 }
 
+/** Whether the record has a child, without listing them: routing asks at every step. */
+export function hasChildren(subCommands: Record<string, CommandNode>): boolean {
+	const lazy = lazyChildren.get(subCommands);
+	return lazy ? lazy.pending.size > 0 : Object.keys(subCommands).length > 0;
+}
+
 /** The named child if it is already built, else `undefined`; never builds it. */
 export function builtChildOf(
 	subCommands: Record<string, CommandNode>,

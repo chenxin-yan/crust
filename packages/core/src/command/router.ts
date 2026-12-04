@@ -1,7 +1,7 @@
 import { CrustError } from "../errors.ts";
 import { matchFlagToken } from "../parsing/parser.ts";
 import { isListed } from "../sections.ts";
-import { childMetaOf } from "./node.ts";
+import { childMetaOf, hasChildren } from "./node.ts";
 import type { CommandNode } from "./node.ts";
 import { createSnapshotProjector } from "./snapshot.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
@@ -235,7 +235,7 @@ export function resolveCommand(
 
 	while (routedArgv.length > 0) {
 		const subCommands = current.subCommands;
-		if (Object.keys(subCommands).length === 0) {
+		if (!hasChildren(subCommands)) {
 			// No subcommands defined — argv goes to the parser
 			break;
 		}
