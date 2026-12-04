@@ -111,6 +111,11 @@ async function readRecord(path: string): Promise<LockRecord | "unreadable" | und
 	} catch (error: unknown) {
 		return isErrnoException(error) && error.code === "ENOENT" ? undefined : "unreadable";
 	}
+	return parseRecord(text);
+}
+
+/** The record in `text`, the content of a lock file; `"unreadable"` when it is not a record. */
+function parseRecord(text: string): LockRecord | "unreadable" {
 	try {
 		const record = parseJsonText(text);
 		if (
@@ -232,21 +237,25 @@ async function createRecord(path: string, record: LockRecord): Promise<boolean> 
 /**
  * Removes `path` if it still holds `ownerId`'s record.
  *
- * @throws {CrustStoreError} `IO` when the record cannot be removed.
+ * @throws {CrustStoreError} `IO` when the record cannot be read or removed.
  */
 async function release(path: string, ownerId: string): Promise<void> {
-	const { rm } = process.getBuiltinModule("node:fs/promises");
+	const { readFile, rm } = process.getBuiltinModule("node:fs/promises");
 	let error: unknown;
-	// A refused delete is tried again: a lock left behind blocks every waiter while this process lives.
+	// A refused read or delete is tried again: a lock left behind blocks every waiter while this
+	// process lives.
 	for (let attempt = 0; attempt < 3; attempt++) {
-		const record = await readRecord(path);
-		if (record === undefined || record === "unreadable" || record.ownerId !== ownerId) {
-			return;
-		}
 		try {
+			const record = parseRecord(await readFile(path, "utf8"));
+			if (record === "unreadable" || record.ownerId !== ownerId) {
+				return;
+			}
 			await rm(path, { force: true });
 			return;
 		} catch (error_: unknown) {
+			if (isErrnoException(error_) && error_.code === "ENOENT") {
+				return;
+			}
 			error = error_;
 		}
 		await process.getBuiltinModule("node:timers/promises").setTimeout(10);
@@ -447,8 +456,9 @@ const isWindowsContention = (err: unknown): boolean =>
  * @throws {CrustStoreError} `LOCK` when the lock is not acquired before `timeout`.
  * @throws {CrustStoreError} `DEFINITION` when `timeout` is not a finite number of at least 0.
  * @throws {CrustStoreError} `PATH` when the directory is unsafe (POSIX).
- * @throws {CrustStoreError} `IO` when a lock or `.recover` file cannot be created or removed. An
- *   error of `fn` wins over a failed removal of the lock.
+ * @throws {CrustStoreError} `IO` when a lock or `.recover` file cannot be created or removed, or
+ *   the lock's record cannot be read back to remove it. An error of `fn` wins over a failed
+ *   removal of the lock.
  */
 export function withLock<T>(
 	path: string,
