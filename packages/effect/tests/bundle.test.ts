@@ -26,7 +26,15 @@ it("bundles one tagged error class without the others or HandlerInput", () => {
 		}
 		const code = readFileSync(outfile, "utf8");
 		expect(code).toContain("CrustParseError");
-		expect(code).not.toContain("CrustDefinitionError");
+		for (const name of [
+			"CrustDefinitionError",
+			"CrustValidationError",
+			"CrustCommandNotFoundError",
+			"CrustEnvError",
+			"CrustOutputError",
+		]) {
+			expect(code).not.toContain(name);
+		}
 		expect(code).not.toContain("@crustjs/effect/HandlerInput");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
