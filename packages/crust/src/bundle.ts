@@ -14,6 +14,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import type { JsonObject } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 
 import { bunCompileTarget, processOutput, resolveBunBuildRunner } from "./compilers.ts";
@@ -203,7 +204,7 @@ async function runBunPluginDriver(
  * @param outfilePath - Absolute path to the output binary
  * @param target - Bun compile target
  * @param runner - The selected Bun compiler (`resolveBinaryCompiler`)
- * @returns The number of chunks embedded besides the entry; 0 when nothing was split
+ * @returns The number of chunks loaded on use; 0 when nothing was split
  * @throws {Error} If the build fails
  */
 export async function execBuild(
@@ -233,11 +234,51 @@ export async function execBuild(
 		}
 		const meta = parseJsonText(await readFile(metafile, "utf8"));
 		return isJsonObject(meta) && isJsonObject(meta.outputs)
-			? Object.keys(meta.outputs).length - 1
+			? countLazyChunks(meta.outputs, entryPath, settings.cwd)
 			: 0;
 	} finally {
 		await rm(metafile, { force: true });
 	}
+}
+
+/**
+ * Chunks the entry reaches only through `import()`, from a Bun metafile's `outputs`. A chunk
+ * the entry imports statically loads at start-up, and Bun also writes a chunk for an
+ * `import()` whose caller tree shaking dropped (Bun 1.3); neither is counted.
+ */
+function countLazyChunks(outputs: JsonObject, entryPath: string, cwd: string): number {
+	const reach = (from: string, kinds: ReadonlyArray<string>): Set<string> => {
+		const reached = new Set([from]);
+		for (const name of reached) {
+			const output = outputs[name];
+			const imports = isJsonObject(output) && Array.isArray(output.imports) ? output.imports : [];
+			for (const edge of imports) {
+				if (
+					isJsonObject(edge) &&
+					typeof edge.path === "string" &&
+					kinds.includes(String(edge.kind))
+				) {
+					reached.add(edge.path);
+				}
+			}
+		}
+		return reached;
+	};
+	const entry = Object.keys(outputs).find((name) => {
+		const output = outputs[name];
+		return (
+			isJsonObject(output) &&
+			typeof output.entryPoint === "string" &&
+			resolve(cwd, output.entryPoint) === entryPath
+		);
+	});
+	if (entry === undefined) {
+		return 0;
+	}
+	return (
+		reach(entry, ["import-statement", "dynamic-import"]).size -
+		reach(entry, ["import-statement"]).size
+	);
 }
 
 async function compileExecutable(
