@@ -951,6 +951,37 @@ describe("build", () => {
 		60_000,
 	);
 
+	it.skipIf(which("node") === null || which("bun") === null)(
+		"runs a Node package's code cache launcher under Bun, without a cache",
+		async () => {
+			writeProject(
+				{ name: "node-cli", crust: { runtime: "node", artifact: "package" } },
+				'import { EOL } from "node:os";\nimport * as path from "node:path";\nawait 0;\nconsole.log(path.basename(import.meta.url), path.basename(import.meta.filename), import.meta.main, EOL === "\\n");\nprocess.exitCode = 3;\n',
+			);
+			await build({ cwd: tmpDir, validate: false });
+			const bin = join(stageDir, "root", "bin", "node-cli.js");
+			expect(existsSync(join(stageDir, "root", "bin", "_node-cli.js"))).toBe(true);
+			const cache = join(tmpDir, "cache");
+			const run = (runtime: string) =>
+				spawnSync(runtime, [bin], {
+					encoding: "utf8",
+					env: { PATH: process.env.PATH, XDG_CACHE_HOME: cache },
+					timeout: 20_000,
+				});
+			const expected = {
+				status: 3,
+				stdout: "node-cli.js node-cli.js true true\n",
+				stderr: "",
+			};
+			expect(run(which("bun")!)).toMatchObject(expected);
+			expect(run(which("bun")!)).toMatchObject(expected);
+			expect(existsSync(cache)).toBe(false);
+			expect(run(which("node")!)).toMatchObject(expected);
+			expect(existsSync(cache)).toBe(true);
+		},
+		60_000,
+	);
+
 	it("warns when an entry's shebang names another runtime than crust.runtime", async () => {
 		const build1 = async (shebang: string) => {
 			writeProject(
