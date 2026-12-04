@@ -142,7 +142,7 @@ Staged manifests are generated rather than copied:
 | `exports`, `peerDependencies`, `peerDependenciesMeta` | Preserved in the root only, subject to the rules below                                                                                  |
 | `private`, source scripts, `$schema`                  | Omitted                                                                                                                                 |
 
-¹ For binary builds without library `exports`, the root's `engines.node` is replaced by the npm launcher's requirement, `>=24`; a root with `exports` keeps your range, because its importers run that code on their own Node.js. Platform packages of Node.js binaries omit `engines.node`, which constrained the Node.js that built and is embedded in the executables. Other `engines` keys are copied.
+¹ For binary builds without library `exports`, the root's `engines.node` is replaced by the npm launcher's requirement, `>=24`; a root with `exports` keeps your range, because its importers run that code on their own Node.js, and gets the launcher's when you declare none. Platform packages, and a root without `exports`, omit the engine of the runtime the executables embed (`engines.bun` for Bun binaries, `engines.node` for Node.js binaries): it constrained the compiler, not your users. Other `engines` keys are copied.
 
 `publishConfig.bin` is left out: each staged `bin` is generated, and pnpm would write the override over it when packing.
 
@@ -175,7 +175,7 @@ The root package's launcher selects the platform package for the host:
 
 - It supports only the targets included in the build.
 - It checks the root package's own `node_modules` first, then looks beside the root package. A nested platform package takes precedence over a hoisted copy, which may belong to another version.
-- On POSIX, it replaces itself with the binary via `process.execve` (requiring Node.js `>=24`, declared in `engines.node` for binary-only root packages), so signals and exit status belong to the binary. Run the platform binary directly if inherited signal ignores (such as under `nohup`) must be preserved.
+- On POSIX, it replaces itself with the binary via `process.execve` (requiring Node.js `>=24`, declared in the root's `engines.node` unless a library root sets its own), so signals and exit status belong to the binary. Run the platform binary directly if inherited signal ignores (such as under `nohup`) must be preserved.
 - On Windows, it spawns the binary, forwards termination signals, and exits with the binary's exit status or signal.
 
 ### Linux glibc and musl

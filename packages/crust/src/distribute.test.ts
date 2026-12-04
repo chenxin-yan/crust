@@ -989,21 +989,30 @@ describe("runDistributeBuild", () => {
 		await stage({ ...source, exports: { ".": "./dist/index.js" } });
 		expect(staged("root").engines).toEqual(engines);
 		expect(staged("linux-x64").engines).toEqual({ bun: ">=1.4.0" });
+		// Without a project range, the root still needs the launcher's Node.
+		await stage({ engines: { bun: ">=1.4.0" }, exports: { ".": "./dist/index.js" } });
+		expect(staged("root").engines).toEqual({ bun: ">=1.4.0", node: ">=24" });
 		// Node resolves `exports: null` like no exports, so the root is still binary-only.
 		await stage({ ...source, exports: null });
 		expect(staged("root").engines).toEqual({ bun: ">=1.4.0", node: ">=24" });
 		expect(staged("root")).not.toHaveProperty("exports");
 
-		// Node runtime packages and other runtimes' binaries keep engines as written.
+		// Node runtime packages keep engines as written.
 		await stage(source, "node", { execute: fakeExecutor });
 		expect(staged("root").engines).toEqual(engines);
-		rmSync(stageDir, { recursive: true, force: true });
-		await runDistributeBuild(
-			createPlan(tmpDir, { name: "node-cli", version: "0.1.0", ...source }),
-			bunDistribution(["bun-linux-x64"]),
-			io,
-		);
-		expect(staged("root").engines).toEqual({ ...engines, node: ">=24" });
-		expect(staged("linux-x64").engines).toEqual(engines);
+		// A Bun binary embeds Bun, so neither its root nor its platform packages ask users for one.
+		const stageBun = (fields: Record<string, JsonValue>) => {
+			rmSync(stageDir, { recursive: true, force: true });
+			return runDistributeBuild(
+				createPlan(tmpDir, { name: "node-cli", version: "0.1.0", ...source, ...fields }),
+				bunDistribution(["bun-linux-x64"]),
+				io,
+			);
+		};
+		await stageBun({});
+		expect(staged("root").engines).toEqual({ node: ">=24" });
+		expect(staged("linux-x64").engines).toEqual({ node: ">=20" });
+		await stageBun({ engines: { bun: ">=1.4.0" } });
+		expect(staged("linux-x64")).not.toHaveProperty("engines");
 	});
 });
