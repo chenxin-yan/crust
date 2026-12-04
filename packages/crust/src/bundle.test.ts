@@ -324,6 +324,53 @@ describe("execScriptBuild for Bun", () => {
 			[],
 		);
 	});
+
+	// 60 and 70 KiB of import()-only code sit either side of SPLIT_MIN_LAZY_BYTES (64 KiB).
+	it.each([
+		{ kib: 70, lazy: true, bunPlugins: [], chunks: 1 },
+		{ kib: 70, lazy: true, bunPlugins: ["./plugin.ts"], chunks: 1 },
+		{ kib: 60, lazy: true, bunPlugins: [], chunks: 0 },
+		{ kib: 60, lazy: true, bunPlugins: ["./plugin.ts"], chunks: 0 },
+		{ kib: 70, lazy: false, bunPlugins: [], chunks: 0 },
+	])(
+		"splits $kib KiB of import()-only code into $chunks chunk(s) (lazy: $lazy, bunPlugins: $bunPlugins)",
+		async ({ kib, lazy, bunPlugins, chunks }) => {
+			const directory = await project();
+			await writeFile(
+				join(directory, "cli.ts"),
+				'const { data } = await import("./lazy.ts");\nconsole.log(data.length);\n',
+			);
+			await writeFile(
+				join(directory, "lazy.ts"),
+				`export const data = "${"x".repeat(kib * 1024)}";\n`,
+			);
+			const build = async (name: string, lazySetting: boolean) => {
+				const outfile = join(directory, name, "cli.js");
+				const written = await execScriptBuild(
+					"bun",
+					join(directory, "cli.ts"),
+					outfile,
+					settings(directory, { lazy: lazySetting, bunPlugins }),
+				);
+				return { outfile, written };
+			};
+			const { outfile, written } = await build("out", lazy);
+			expect(written).toBe(chunks);
+			const files = await readdir(join(directory, "out"));
+			expect(files.filter((name) => name !== "cli.js")).toHaveLength(chunks);
+			const run = spawnSync(which("bun")!, [outfile], { encoding: "utf8", timeout: 10_000 });
+			expect(run.stdout).toBe(`${kib * 1024}\n`);
+			if (chunks === 0) {
+				// One file is the bundle a build without crust.lazy makes, byte for byte.
+				const eager = await build("eager", false);
+				expect(await readFile(outfile, "utf8")).toBe(await readFile(eager.outfile, "utf8"));
+			}
+			expect((await readdir(directory)).filter((name) => name.startsWith(".crust-"))).toEqual([]);
+			expect(
+				(await readdir(join(directory, "out"))).filter((name) => name.startsWith(".")),
+			).toEqual([]);
+		},
+	);
 });
 
 describe("execScriptBuild for Node", () => {

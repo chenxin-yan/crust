@@ -166,7 +166,8 @@ export type BundleSettings = {
 	bytecode?: boolean;
 	/**
 	 * Load code reached only through `import()` on use (`crust.lazy`): a Bun standalone executable
-	 * embeds each `import()` as its own chunk (`--splitting`).
+	 * embeds each `import()` as its own chunk (`--splitting`), and a Bun runtime package writes
+	 * them as chunk files when they total {@link SPLIT_MIN_LAZY_BYTES} or more.
 	 */
 	lazy: boolean;
 	/** Bun bundler plugin specifiers; when present the build runs through the generated `Bun.build` driver. */
@@ -379,6 +380,52 @@ export function createBunCompileArgs(
 const CHUNK_NAMING = "_chunk-[hash].[ext]";
 const CHUNK_PATTERN = /^_chunk-\w+\.js$/;
 
+/**
+ * The code a lazy Bun package reaches only through `import()` that makes it ship split. Below it
+ * one file starts faster: a split entry still parses every chunk it imports statically.
+ */
+export const SPLIT_MIN_LAZY_BYTES = 64 * 1024;
+
+/** Bytes of the outputs in Bun's `metafile` that `entryName` reaches only through `import()`. */
+async function importOnlyBytes(metafile: string, entryName: string): Promise<number> {
+	const meta = parseJsonText(await readFile(metafile, "utf8"));
+	if (!isJsonObject(meta) || !isJsonObject(meta.outputs)) {
+		return 0;
+	}
+	const outputs = meta.outputs;
+	const entry = Object.keys(outputs).find((path) => basename(path) === entryName);
+	const reach = (kinds: ReadonlyArray<string>): Set<string> => {
+		const reached = new Set(entry === undefined ? [] : [entry]);
+		for (const path of reached) {
+			const output = outputs[path];
+			const imports = isJsonObject(output) ? output.imports : undefined;
+			const edges =
+				typeof imports === "object" && imports !== null && !isJsonObject(imports) ? imports : [];
+			for (const edge of edges) {
+				if (
+					isJsonObject(edge) &&
+					typeof edge.path === "string" &&
+					typeof edge.kind === "string" &&
+					kinds.includes(edge.kind) &&
+					edge.path in outputs
+				) {
+					reached.add(edge.path);
+				}
+			}
+		}
+		return reached;
+	};
+	const eager = reach(["import-statement"]);
+	let bytes = 0;
+	for (const path of reach(["import-statement", "dynamic-import"])) {
+		const output = outputs[path];
+		if (!eager.has(path) && isJsonObject(output) && typeof output.bytes === "number") {
+			bytes += output.bytes;
+		}
+	}
+	return bytes;
+}
+
 /** Runs one compiler step; returns its output, which a successful step may still print (warnings). */
 export async function runBuildProcess(
 	runner: BuildRunner,
@@ -405,6 +452,13 @@ export async function runBuildProcess(
  * `import` that must run before the app. `codeCacheScript` builds a code cache launcher's bundle:
  * `import.meta` becomes a parameter ({@link CODE_CACHE_DEFINE}) and Node built-ins are read
  * through `process.getBuiltinModule` ({@link NODE_BUILTIN_FILTER}).
+ *
+ * With `settings.lazy`, a Bun bundle is split like a `crust.external` one when the code it reaches
+ * only through `import()` totals {@link SPLIT_MIN_LAZY_BYTES} or more; otherwise it is one file,
+ * byte for byte as without `lazy`. A Node bundle stays one file: its code cache launcher runs only
+ * one file, and that beats a split bundle from the third run on.
+ *
+ * @returns The number of chunk files written beside the bundle; 0 when it is one file
  */
 export async function execScriptBuild(
 	target: "bun" | "node",
@@ -414,7 +468,7 @@ export async function execScriptBuild(
 	runner: BuildRunner = resolveBunBuildRunner(),
 	entryPrefix?: string,
 	codeCacheScript = false,
-): Promise<void> {
+): Promise<number> {
 	const { cwd, minify, envFiles, external } = settings;
 	// Bun bundles an entry starting `#!/usr/bin/env bun` as Bun code even for `--target node`
 	// (bundle_v2.rs target_from_hashbang, Bun 1.4.4); any other bun shebang is blanked too,
@@ -431,12 +485,15 @@ export async function execScriptBuild(
 	// A bundle inlines an `import()`ed module and hoists its external imports to the
 	// top, so every command would load them. Split instead: each `import()` becomes a
 	// chunk that imports its externals itself, written beside the bundle.
+	const trial = external.length === 0 && target === "bun" && settings.lazy;
 	let outdir: string | undefined;
-	if (external.length > 0) {
+	if (external.length > 0 || trial) {
 		await mkdir(dirname(outfilePath), { recursive: true });
 		outdir = await mkdtemp(join(dirname(outfilePath), ".crust-split-"));
 	}
+	const metafile = trial ? `${outdir}.metafile.json` : undefined;
 	const entryName = basename(outfilePath);
+	let chunks = 0;
 	try {
 		if (
 			settings.bunPlugins.length > 0 ||
@@ -466,7 +523,7 @@ export async function execScriptBuild(
 				settings,
 				runner,
 				stripShebang,
-				undefined,
+				metafile,
 				entryPrefix === undefined
 					? undefined
 					: { paths: [entryPath, await realpath(entryPath)], code: entryPrefix },
@@ -495,6 +552,7 @@ export async function execScriptBuild(
 								entryName,
 								"--chunk-naming",
 								CHUNK_NAMING,
+								...(metafile !== undefined ? [`--metafile=${metafile}`] : []),
 							]
 						: ["--outfile", outfilePath]),
 					...(minify ? ["--minify"] : []),
@@ -502,6 +560,20 @@ export async function execScriptBuild(
 				],
 				outfilePath,
 				cwd,
+			);
+		}
+		if (
+			metafile !== undefined &&
+			(await importOnlyBytes(metafile, entryName)) < SPLIT_MIN_LAZY_BYTES
+		) {
+			return await execScriptBuild(
+				target,
+				entryPath,
+				outfilePath,
+				{ ...settings, lazy: false },
+				runner,
+				entryPrefix,
+				codeCacheScript,
 			);
 		}
 		if (outdir !== undefined) {
@@ -527,10 +599,14 @@ export async function execScriptBuild(
 			for (const name of reachable) {
 				await rename(join(outdir, name), join(dirname(outfilePath), name));
 			}
+			chunks = reachable.size - 1;
 		}
 	} finally {
 		if (outdir !== undefined) {
 			await rm(outdir, { recursive: true, force: true });
+		}
+		if (metafile !== undefined) {
+			await rm(metafile, { force: true });
 		}
 	}
 
@@ -545,4 +621,5 @@ export async function execScriptBuild(
 	if (process.platform !== "win32") {
 		await chmod(outfilePath, 0o755);
 	}
+	return chunks;
 }

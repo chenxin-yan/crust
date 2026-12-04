@@ -725,6 +725,7 @@ async function buildPackageBundle(
 			: undefined;
 	const codeCache = target === "node" && codeCacheOff === undefined;
 	const scriptPath = join(dirname(outfile), `_${basename(outfile)}`);
+	let chunks = 0;
 	/**
 	 * Builds the bundle with `entryPrefix` first: in the launcher when the bundle runs with a code
 	 * cache, so precomputed output never reads the bundle; in the bundle otherwise.
@@ -733,16 +734,16 @@ async function buildPackageBundle(
 		if (codeCache) {
 			try {
 				await execScriptBuild(target, entry, outfile, plan, runner, undefined, true);
-				codeCacheOff = await installCodeCacheLauncher(outfile, (launcherEntry) =>
-					execScriptBuild(
+				codeCacheOff = await installCodeCacheLauncher(outfile, async (launcherEntry) => {
+					await execScriptBuild(
 						"node",
 						launcherEntry,
 						outfile,
 						{ ...plan, bunPlugins: [], external: [] },
 						runner,
 						entryPrefix,
-					),
-				);
+					);
+				});
 			} catch {
 				// The build below reports the entry's own errors.
 				codeCacheOff = "the entry does not build with import.meta replaced";
@@ -752,7 +753,7 @@ async function buildPackageBundle(
 				return;
 			}
 		}
-		await execScriptBuild(target, entry, outfile, plan, runner, entryPrefix);
+		chunks = await execScriptBuild(target, entry, outfile, plan, runner, entryPrefix);
 	};
 	const precomputed = async (): Promise<number | string> => {
 		const setup = await precomputeSetup(command, entry, plan, runner, argvs);
@@ -803,6 +804,9 @@ async function buildPackageBundle(
 	io.stdout(precomputeLine(command, result));
 	if (target === "node") {
 		io.stdout(codeCacheLine(command, codeCacheOff));
+	}
+	if (chunks > 0) {
+		io.stdout(`    ${dim("Lazy:")} ${chunks} chunk(s) loaded on use`);
 	}
 }
 
