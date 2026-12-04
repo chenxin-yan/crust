@@ -64,16 +64,19 @@ export function precomputedSidecarName(command: string): string {
  *
  * @param terminalModule - Absolute path of the `@crustjs/utils/terminal` the app's Core imports.
  * @param outputs - `{ sidecar }`: a file beside the bundle; `{ embedded }`: a file the compiler
- *   embeds in the executable.
+ *   embeds in the executable; `{ seaAsset }`: the key of a Node single-executable asset.
  */
 export function precomputedCheckSource(
 	terminalModule: string,
-	outputs: { sidecar: string } | { embedded: string },
+	outputs: { sidecar: string } | { embedded: string } | { seaAsset: string },
 ): string {
-	const file =
+	const fs = 'process.getBuiltinModule("node:fs")';
+	const text =
 		"sidecar" in outputs
-			? `new URL(${JSON.stringify(`./${outputs.sidecar}`)}, import.meta.url)`
-			: "embeddedOutputs";
+			? `${fs}.readFileSync(new URL(${JSON.stringify(`./${outputs.sidecar}`)}, import.meta.url), "utf8")`
+			: "embedded" in outputs
+				? `${fs}.readFileSync(embeddedOutputs, "utf8")`
+				: `process.getBuiltinModule("node:sea").getAsset(${JSON.stringify(outputs.seaAsset)}, "utf8")`;
 	return `import { isTerminal, writeProcessOutput } from ${JSON.stringify(terminalModule)};
 ${"embedded" in outputs ? `import embeddedOutputs from ${JSON.stringify(outputs.embedded)} with { type: "file" };\n` : ""}{
 	const argv = process.argv.slice(2);
@@ -83,7 +86,7 @@ ${"embedded" in outputs ? `import embeddedOutputs from ${JSON.stringify(outputs.
 		if (process.platform === "win32" || process.env.FORCE_COLOR !== undefined || isTerminal(1) || isTerminal(2) || isTerminal(0)) return;
 		let text;
 		try {
-			const outputs = JSON.parse(process.getBuiltinModule("node:fs").readFileSync(${file}, "utf8"));
+			const outputs = JSON.parse(${text});
 			const key = argv.join("\\0");
 			if (Object.hasOwn(outputs, key) && typeof outputs[key] === "string") text = outputs[key];
 		} catch {}
@@ -161,12 +164,14 @@ async function mapLimit<T, R>(
 }
 
 /**
- * How to start the built CLI: the runtime and its preload flag, or none for a compiled Bun
- * executable, which takes the preload from `BUN_OPTIONS`; and the environment it needs.
+ * How to start the built CLI: the runtime and its preload flag, or none for an executable, which
+ * takes the preload flag from `BUN_OPTIONS` (Bun) or `NODE_OPTIONS` (Node); and the environment
+ * it needs.
  */
 export type PrecomputeRuntime = {
 	command: string | undefined;
-	preloadFlag: "--preload" | "--import";
+	/** `--require` for a Node single executable, which ignores `--import`. */
+	preloadFlag: "--preload" | "--import" | "--require";
 	/** Kept in the isolated pass too (a compiled Crust running as bun needs `BUN_BE_BUN`). */
 	env: NodeJS.ProcessEnv;
 };
@@ -257,7 +262,8 @@ export async function precomputeOutputs(
 					? [pass.bundle, argv]
 					: [runtime.command, [runtime.preloadFlag, pass.recorder, pass.bundle, ...argv]];
 			if (runtime.command === undefined) {
-				env.BUN_OPTIONS = `--preload ${pass.recorder}`;
+				env[runtime.preloadFlag === "--preload" ? "BUN_OPTIONS" : "NODE_OPTIONS"] =
+					`${runtime.preloadFlag} ${pass.recorder}`;
 			}
 			const result = await runProcess(command, args, {
 				env,

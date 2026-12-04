@@ -16,7 +16,7 @@ import { which } from "@crustjs/utils/process";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { build } from "./build.ts";
-import { BUN_TARGETS, hostTarget } from "./targets.ts";
+import { BUN_TARGETS, NODE_TARGETS, hostTarget } from "./targets.ts";
 
 const packageDir = (name: string) => {
 	let dir = dirname(fileURLToPath(import.meta.resolve(name)));
@@ -116,36 +116,59 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		expect(run(["--version"]).stdout).toBe("pre v1.2.3\n");
 	}, 60_000);
 
-	describe.skipIf(executable === null)("in a Bun binary", () => {
-		it.each([true, false])(
-			"embeds help and version, printed without running the app (crust.lazy %s)",
-			async (lazy) => {
-				expect(
-					await buildProject(entry('"anon"'), { runtime: "bun", artifact: "binary", lazy }),
-				).toEqual(["Precomputed: 3 output(s) of --help and --version for pre"]);
-				const marker = join(tmpDir, "marker.js");
-				const ranFile = join(tmpDir, "ran");
-				writeFileSync(
-					marker,
-					`process.on("exit", () => require("node:fs").writeFileSync(${JSON.stringify(ranFile)}, String(globalThis.appRan === true)));\n`,
-				);
-				const ran = (args: Array<string>, env: NodeJS.ProcessEnv = {}) => {
-					const result = spawn(executable!, args, { BUN_OPTIONS: `--preload ${marker}`, ...env });
-					return { ...result, ran: readFileSync(ranFile, "utf8") };
-				};
-				for (const argv of ARGVS) {
-					const fast = ran(argv);
-					const app = ran(argv, { FORCE_COLOR: "0" });
-					expect(fast.ran).toBe("false");
-					expect(app.ran).toBe("true");
-					expect({ ...fast, ran: "" }).toEqual({ ...app, ran: "" });
-				}
-				expect(ran(["-h"]).ran).toBe("true");
-				expect(ran(["greet"])).toMatchObject({ stdout: "anon\n", ran: "true" });
-			},
-			120_000,
-		);
-	});
+	const nodeHost = hostTarget(NODE_TARGETS);
+	const binaries = [
+		...[true, false].map((lazy) => ({
+			form: `a Bun binary (crust.lazy ${lazy})`,
+			crust: { runtime: "bun", artifact: "binary", lazy },
+			path: executable,
+			preload: (marker: string) => ({ BUN_OPTIONS: `--preload ${marker}` }),
+		})),
+		{
+			form: "a Node single executable",
+			crust: { runtime: "node", artifact: "binary" },
+			path:
+				nodeHost &&
+				join(
+					tmpDir,
+					".crust",
+					NODE_TARGETS.info[nodeHost].alias,
+					"bin",
+					`pre-${NODE_TARGETS.info[nodeHost].alias}`,
+				),
+			// A single executable ignores --import.
+			preload: (marker: string) => ({ NODE_OPTIONS: `--require ${marker}` }),
+		},
+	];
+	it.for(binaries)(
+		"embeds help and version in $form, printed without running the app",
+		{ timeout: 120_000 },
+		async ({ crust, path, preload }, context) => {
+			context.skip(path === null, "no host target");
+			expect(await buildProject(entry('"anon"'), crust)).toEqual([
+				"Precomputed: 3 output(s) of --help and --version for pre",
+			]);
+			const marker = join(tmpDir, "marker.cjs");
+			const ranFile = join(tmpDir, "ran");
+			writeFileSync(
+				marker,
+				`process.on("exit", () => require("node:fs").writeFileSync(${JSON.stringify(ranFile)}, String(globalThis.appRan === true)));\n`,
+			);
+			const ran = (args: Array<string>, env: NodeJS.ProcessEnv = {}) => {
+				const result = spawn(path!, args, { ...preload(marker), ...env });
+				return { ...result, ran: readFileSync(ranFile, "utf8") };
+			};
+			for (const argv of ARGVS) {
+				const fast = ran(argv);
+				const app = ran(argv, { FORCE_COLOR: "0" });
+				expect(fast.ran).toBe("false");
+				expect(app.ran).toBe("true");
+				expect({ ...fast, ran: "" }).toEqual({ ...app, ran: "" });
+			}
+			expect(ran(["-h"]).ran).toBe("true");
+			expect(ran(["greet"])).toMatchObject({ stdout: "anon\n", ran: "true" });
+		},
+	);
 
 	it.each([
 		{

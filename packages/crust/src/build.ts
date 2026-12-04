@@ -627,6 +627,12 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 	};
 }
 
+/** The asset key under which a Node single executable carries its precomputed outputs. */
+const PRECOMPUTED_SEA_ASSET = "crust-precomputed-output";
+
+/** A Node binary command's Bun bundle and the single-executable assets built with it. */
+type NodeBinaryBundle = { bundle: string; assets: Record<string, string> };
+
 /** Each command's argvs whose output the build precomputes; absent when the snapshots did not run. */
 type PrecomputeArgvs = Map<string, Array<Array<string>>> | undefined;
 
@@ -852,39 +858,113 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 		const bunRunner = resolveBunBuildRunner();
 		return {
 			snapshotRunner: bunRunner,
-			stage: async (reports) => {
-				for (const { command } of plan.entries) {
-					io.stdout(precomputeLine(command, "not built for Node single executables"));
-				}
+			stage: async (reports, argvs) => {
 				// The Bun bundle does not depend on the target: build it once per command.
 				const bundleDir = await mkdtemp(join(tmpdir(), "crust-node-bundle-"));
-				const bundles = new Map<string, string>();
+				const bundles = new Map<string, Promise<NodeBinaryBundle>>();
+				const settings = { ...plan, bunPlugins: [], external: [] };
+				const buildExecutable = (
+					{ bundle, assets }: NodeBinaryBundle,
+					outfile: string,
+					target: NodeTarget,
+				) =>
+					execNodeBinaryBuild(
+						bundle,
+						outfile,
+						target,
+						plan,
+						compiler,
+						io.stderr,
+						useCodeCache[target] === true,
+						assets,
+					);
+				/**
+				 * The command's bundle, with the check and its outputs as a single-executable asset when
+				 * precomputed. The passes run a host executable built from it with the asset `{}`.
+				 */
+				const prepare = async (entry: string, bundle: string): Promise<NodeBinaryBundle> => {
+					const command = plan.entries.find(({ entryPath }) => entryPath === entry)?.command ?? "";
+					const precomputed = async (): Promise<string | NodeBinaryBundle> => {
+						const setup = await precomputeSetup(command, entry, plan, bunRunner, argvs);
+						if (typeof setup === "string") {
+							return setup;
+						}
+						const host = hostTarget(NODE_TARGETS);
+						if (host === null) {
+							return "the build machine runs no Node binary target";
+						}
+						const outputsFile = join(setup.scratch, `${command}.outputs.json`);
+						writeFileSync(outputsFile, "{}");
+						const check = join(setup.scratch, `${command}.check.js`);
+						writeFileSync(
+							check,
+							precomputedCheckSource(setup.terminal, { seaAsset: PRECOMPUTED_SEA_ASSET }),
+						);
+						const prefixed: NodeBinaryBundle = {
+							bundle,
+							assets: { [PRECOMPUTED_SEA_ASSET]: outputsFile },
+						};
+						const passDir = mkdtempSync(join(setup.scratch, `${command}-binary-`));
+						try {
+							try {
+								await execScriptBuild(
+									"node",
+									entry,
+									bundle,
+									settings,
+									bunRunner,
+									`import ${JSON.stringify(check)};`,
+								);
+								if (!readFileSync(bundle, "utf8").includes(PRECOMPUTED_SEA_ASSET)) {
+									return "a crust.bunPlugins onLoad hook replaced the entry";
+								}
+								cpSync(join(plan.stageDir, "root"), passDir, {
+									recursive: true,
+									verbatimSymlinks: true,
+								});
+								await buildExecutable(prefixed, join(passDir, command), host);
+							} catch {
+								// The build without the check reports the entry's own errors.
+								return "the entry does not build with the check";
+							}
+							const outputs = await precomputeOutputs(
+								join(passDir, command),
+								passDir,
+								setup.argvs,
+								plan.cwd,
+								{ command: undefined, preloadFlag: "--require", env: {} },
+								bunRunner.env,
+								setup.scratch,
+							);
+							if (typeof outputs === "string") {
+								return outputs;
+							}
+							writeFileSync(outputsFile, precomputedOutputsJson(outputs));
+							io.stdout(precomputeLine(command, outputs.size));
+							return prefixed;
+						} finally {
+							rmSync(passDir, { recursive: true, force: true });
+						}
+					};
+					const result = await precomputed();
+					if (typeof result !== "string") {
+						return result;
+					}
+					io.stdout(precomputeLine(command, result));
+					await execScriptBuild("node", entry, bundle, settings, bunRunner);
+					return { bundle, assets: {} };
+				};
 				const distribution: Distribution<NodeTarget> = {
 					table: NODE_TARGETS,
 					targets: plan.targets,
 					embeddedRuntimeVersion: compiler.version,
 					execute: async (entry, outfile, target) => {
-						let bundle = bundles.get(entry);
-						if (bundle === undefined) {
-							bundle = join(bundleDir, `${bundles.size}.mjs`);
-							await execScriptBuild(
-								"node",
-								resolve(plan.cwd, entry),
-								bundle,
-								{ ...plan, bunPlugins: [], external: [] },
-								bunRunner,
-							);
-							bundles.set(entry, bundle);
+						let prepared = bundles.get(entry);
+						if (prepared === undefined) {
+							prepared = prepare(resolve(plan.cwd, entry), join(bundleDir, `${bundles.size}.mjs`));
+							bundles.set(entry, prepared);
 						}
-						await execNodeBinaryBuild(
-							bundle,
-							outfile,
-							target,
-							plan,
-							compiler,
-							io.stderr,
-							useCodeCache[target] === true,
-						);
+						await buildExecutable(await prepared, outfile, target);
 					},
 				};
 				try {
