@@ -1,4 +1,3 @@
-import { createCliRenderer } from "@opentui/core";
 import type { CliRenderer, CliRendererConfig, KeyEvent } from "@opentui/core";
 
 export type { CliRenderer, CliRendererConfig };
@@ -56,6 +55,8 @@ export async function runTui(mount: TuiMount, options: RunTuiConfig = {}): Promi
 		throw new NonInteractiveError();
 	}
 	signal?.throwIfAborted();
+	// Loaded here so that importing only NonInteractiveError does not bundle OpenTUI.
+	const { createCliRenderer } = await import("@opentui/core");
 
 	let aborted = false;
 	const { promise: destroyed, resolve: settle } = Promise.withResolvers<void>();
