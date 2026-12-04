@@ -18,14 +18,16 @@ type TaggedCrustError<Tag extends string, C extends CrustErrorCode> = new (
 const tagged = <Tag extends string, C extends CrustErrorCode>(tag: Tag): TaggedCrustError<Tag, C> =>
 	Data.TaggedError(tag);
 const DefinitionBase: TaggedCrustError<"CrustDefinitionError", "DEFINITION"> =
-	tagged("CrustDefinitionError");
+	/* @__PURE__ */ tagged("CrustDefinitionError");
 const ValidationBase: TaggedCrustError<"CrustValidationError", "VALIDATION"> =
-	tagged("CrustValidationError");
-const ParseBase: TaggedCrustError<"CrustParseError", "PARSE"> = tagged("CrustParseError");
+	/* @__PURE__ */ tagged("CrustValidationError");
+const ParseBase: TaggedCrustError<"CrustParseError", "PARSE"> =
+	/* @__PURE__ */ tagged("CrustParseError");
 const CommandNotFoundBase: TaggedCrustError<"CrustCommandNotFoundError", "COMMAND_NOT_FOUND"> =
-	tagged("CrustCommandNotFoundError");
-const EnvBase: TaggedCrustError<"CrustEnvError", "ENV"> = tagged("CrustEnvError");
-const OutputBase: TaggedCrustError<"CrustOutputError", "OUTPUT"> = tagged("CrustOutputError");
+	/* @__PURE__ */ tagged("CrustCommandNotFoundError");
+const EnvBase: TaggedCrustError<"CrustEnvError", "ENV"> = /* @__PURE__ */ tagged("CrustEnvError");
+const OutputBase: TaggedCrustError<"CrustOutputError", "OUTPUT"> =
+	/* @__PURE__ */ tagged("CrustOutputError");
 
 export class CrustDefinitionError extends DefinitionBase {}
 export class CrustValidationError extends ValidationBase {}
