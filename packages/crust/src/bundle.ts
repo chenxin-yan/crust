@@ -478,7 +478,9 @@ export async function discoverLazyCommands(
 			}
 			// Without a source, whether it is a command module is unknown, so it gets a line either way.
 			if (typeof candidate.js !== "string") {
-				kept.push(`${relative(settings.cwd, candidate.file)}: ${String(candidate.reason)}`);
+				kept.push(
+					`${relative(settings.cwd, candidate.file)}: ${typeof candidate.reason === "string" ? candidate.reason : "its source could not be transpiled"}`,
+				);
 				continue;
 			}
 			const source = commandModuleSource(candidate.js);
