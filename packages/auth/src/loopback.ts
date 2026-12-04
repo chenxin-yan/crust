@@ -1,4 +1,3 @@
-import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -42,10 +41,12 @@ export async function listenLoopback(
 ): Promise<LoopbackListener> {
 	for (const host of hosts) {
 		for (const port of ports) {
-			const server = createServer(
-				{ requestTimeout: idleTimeoutMs, headersTimeout: idleTimeoutMs, maxHeaderSize: 4096 },
-				onRequest,
-			);
+			const server = process
+				.getBuiltinModule("node:http")
+				.createServer(
+					{ requestTimeout: idleTimeoutMs, headersTimeout: idleTimeoutMs, maxHeaderSize: 4096 },
+					onRequest,
+				);
 			server.maxHeadersCount = 32;
 			// A connection that goes quiet is destroyed, including one that never sends a byte.
 			server.on("connection", (socket) => socket.setTimeout(idleTimeoutMs, () => socket.destroy()));

@@ -1,6 +1,7 @@
 import { openBrowser } from "./browser.ts";
 import { defineServers } from "./config.ts";
 import {
+	checkKeyring,
 	credentialStore,
 	credentialStoreInternals,
 	currentProfiles,
@@ -26,7 +27,7 @@ import { detectLoginMode } from "./login-mode.ts";
 import { checkResources, checkScope } from "./params.ts";
 import { checkLoopbackOptions, createAuthorizationSession } from "./session.ts";
 import { createTokenClient, redacted } from "./token-client.ts";
-import { tokenSource, tokenSourceInternals } from "./token-source.ts";
+import { checkIdentity, tokenSource, tokenSourceInternals } from "./token-source.ts";
 import type {
 	AccessToken,
 	AuthClient,
@@ -34,6 +35,7 @@ import type {
 	AuthServer,
 	AuthToken,
 	CreateAuthOptions,
+	CredentialStore,
 	LoginOptions,
 	ProfileAuthClient,
 	ProfileAuthStatus,
@@ -174,11 +176,16 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 	checkScope(scope);
 	const resource = checkResources(options.resource);
 	checkLoopbackOptions({ hosts, ports });
-	const store = credentialStore({ app, keyring: { strict } });
-	const files = credentialStoreInternals(store);
+	checkKeyring({ strict });
+	checkIdentity({ config, identity: { issuer, clientId, apiOrigins } });
+	// Created on first use: the state directory and the record key's hash load Node modules that a
+	// command which never signs in must not pay for.
+	let store: CredentialStore | undefined;
+	const storeOf = () => (store ??= credentialStore({ app, keyring: { strict } }));
+	const files = () => credentialStoreInternals(storeOf());
 	const sourceOf = (profile: string) =>
 		tokenSource(
-			{ config, identity: { issuer, clientId, apiOrigins, profile }, store, fetch },
+			{ config, identity: { issuer, clientId, apiOrigins, profile }, store: storeOf(), fetch },
 			profiles !== undefined,
 		);
 
@@ -288,8 +295,8 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 			// The profile is named only after sign-in, so its commit is checked against the file as it
 			// was before: a logout or login of that profile meanwhile still makes it fail.
 			const before =
-				(await files.read()) ??
-				(await files.update((current) => current ?? emptyDocument(), signal));
+				(await files().read()) ??
+				(await files().update((current) => current ?? emptyDocument(), signal));
 			const tokens = await signIn(server, mode, loginOptions);
 			const profileName = checkProfile(await unlessAborted(target(tokens), signal), "profile");
 			return save(sourceOf(profileName), async () => tokens, before);
@@ -338,7 +345,7 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 			}
 			const { source, profile, read } = await select();
 			const document = await read();
-			const { kind, plaintextRecords } = await files.statusOf(document, undefined);
+			const { kind, plaintextRecords } = await files().statusOf(document, undefined);
 			const storage = { kind, plaintextRecords };
 			const withProfile = profile && { profile: { ...profile } };
 			try {
@@ -361,19 +368,18 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 		return Object.freeze({ login, token, status, logout });
 	}
 
-	const readDocument = () => files.read();
-	// Created now, so an invalid identity throws here, with or without profiles.
-	const defaultSource = sourceOf("default");
+	const readDocument = () => files().read();
+	let defaultSource: TokenSource | undefined;
 	if (profiles === undefined) {
 		return clientOf(async () => ({
-			source: defaultSource,
+			source: (defaultSource ??= sourceOf("default")),
 			profile: undefined,
 			read: readDocument,
 		}));
 	}
 
 	const profileEnv = profiles.env;
-	const server = serverKey({ issuer, clientId });
+	const server = () => serverKey({ issuer, clientId });
 	/** The profile the profiles `env` variable names, when it is set and not blank. */
 	function envProfile(): Profile | undefined {
 		if (profileEnv === undefined) {
@@ -384,7 +390,7 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 	}
 	/** The profile chosen with `use()` in `document`, else `"default"`. */
 	function chosenIn(document: CredentialsDocument | undefined): Profile {
-		const chosen = currentProfiles(document, files.path)[server];
+		const chosen = currentProfiles(document, files().path)[server()];
 		return chosen === undefined
 			? { name: "default", via: "default" }
 			: { name: chosen, via: "current" };
@@ -395,7 +401,7 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 		if (fromEnv) {
 			return { source: sourceOf(fromEnv.name), profile: fromEnv, read: readDocument };
 		}
-		const document = await files.read();
+		const document = await files().read();
 		const profile = chosenIn(document);
 		return { source: sourceOf(profile.name), profile, read: async () => document };
 	};
@@ -406,12 +412,16 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 			return current;
 		}
 		const chosen: Profile = { name: checkProfile(profileName, "A profile name"), via: "argument" };
-		const source = sourceOf(chosen.name);
-		return clientOf(async () => ({ source, profile: chosen, read: readDocument }));
+		let source: TokenSource | undefined;
+		return clientOf(async () => ({
+			source: (source ??= sourceOf(chosen.name)),
+			profile: chosen,
+			read: readDocument,
+		}));
 	}
 
 	async function list(): Promise<ReadonlyArray<AuthProfile>> {
-		const document = await files.read();
+		const document = await files().read();
 		const currentName = (envProfile() ?? chosenIn(document)).name;
 		// Only logins `profile()` can reach: a name it accepts, under the key of that identity.
 		const names = Object.entries(document?.records ?? {}).flatMap(([key, raw]) => {
@@ -432,15 +442,15 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 	async function use(profileName: string, { signal }: { signal?: AbortSignal | undefined } = {}) {
 		const chosen = checkProfile(profileName, "A profile name");
 		const source = tokenSourceInternals(sourceOf(chosen));
-		await files.update((document) => {
+		await files().update((document) => {
 			// The same check as `token()`: a missing, corrupt or another identity's login is refused.
 			try {
 				source.storedLogin(document);
 			} catch (error) {
 				named({ name: chosen, via: "argument" })(error);
 			}
-			const choices = currentProfiles(document, files.path);
-			choices[server] = chosen;
+			const choices = currentProfiles(document, files().path);
+			choices[server()] = chosen;
 			return withCurrentProfiles(document ?? emptyDocument(), choices);
 		}, signal);
 	}

@@ -175,7 +175,9 @@ function loginSecret(tokens: TokenSet): PlainSecret {
 }
 
 /** The configured identity, validated without I/O. */
-function checkIdentity(options: TokenSourceOptions): StoredIdentity {
+export function checkIdentity(
+	options: Pick<TokenSourceOptions, "config" | "identity">,
+): StoredIdentity {
 	const { config, identity } = options;
 	if (!isAuthConfig(config)) {
 		throw optionsError("Pass a config returned by defineServers()");

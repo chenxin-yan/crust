@@ -1,6 +1,3 @@
-import { createHash } from "node:crypto";
-import { join } from "node:path";
-
 import { createStore, CrustStoreError, stateDir, withLock } from "@crustjs/store";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
@@ -182,7 +179,7 @@ export const newId = (): string => crypto.randomUUID();
 
 /** base64url SHA-256, for record keys and lock file names: never a secret. */
 export const hashOf = (value: string): string =>
-	createHash("sha256").update(value).digest("base64url");
+	process.getBuiltinModule("node:crypto").createHash("sha256").update(value).digest("base64url");
 
 /** The server part of a record key: `hash(issuer, clientId)`. */
 export const serverKey = (identity: Pick<StoredIdentity, "issuer" | "clientId">): string =>
@@ -526,14 +523,8 @@ function throwStorageError(error: unknown, path: string, signal: AbortSignal | u
 	throw error;
 }
 
-/**
- * The private credentials file of an app: `credentials.json` in the app's state
- * directory, `0600` in a `0700` directory on POSIX, never a symbolic link. With `keyring`, its
- * tokens are encrypted under a key kept in the OS keyring. Creating it does no I/O; the file is
- * read when a token source first needs it.
- */
-export function credentialStore(options: CredentialStoreOptions): CredentialStore {
-	const { keyring } = options;
+/** Throws unless `keyring` is a valid `keyring` option of {@link credentialStore}. */
+export function checkKeyring(keyring: CredentialStoreOptions["keyring"]): void {
 	if (
 		keyring !== undefined &&
 		(typeof keyring !== "object" ||
@@ -547,6 +538,18 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 			"keyring must be an object; its strict must be a boolean and its onWarning a function",
 		);
 	}
+}
+
+/**
+ * The private credentials file of an app: `credentials.json` in the app's state
+ * directory, `0600` in a `0700` directory on POSIX, never a symbolic link. With `keyring`, its
+ * tokens are encrypted under a key kept in the OS keyring. Creating it does no I/O; the file is
+ * read when a token source first needs it.
+ */
+export function credentialStore(options: CredentialStoreOptions): CredentialStore {
+	const { keyring } = options;
+	checkKeyring(keyring);
+	const { join } = process.getBuiltinModule("node:path");
 	const name = options.name ?? "credentials";
 	const dir = stateDir(options.app);
 	const store = createDocumentStore(dir, name, options.lockTimeout);
