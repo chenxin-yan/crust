@@ -40,7 +40,7 @@ function errorData(error: unknown) {
 /** JSON text for `value`, or a clear failure naming `what` when JSON cannot represent it exactly. */
 function serialize(value: unknown, what: string): string {
 	try {
-		return stringifyJsonValue(value);
+		return stringifyJsonValue(value).text;
 	} catch (error) {
 		const reason = error instanceof Error ? ` (${error.message})` : "";
 		throw new Error(`--json: ${what} is not JSON data${reason}.`, { cause: error });

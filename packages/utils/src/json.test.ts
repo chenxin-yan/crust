@@ -48,8 +48,22 @@ describe("stringifyJsonValue", () => {
 	it("writes JSON text, indented by space", () => {
 		const value = { a: [1, "x", null], b: undefined };
 
-		expect(stringifyJsonValue(value)).toBe('{"a":[1,"x",null]}');
-		expect(stringifyJsonValue(value, 2)).toBe(JSON.stringify(value, undefined, 2));
+		expect(stringifyJsonValue(value).text).toBe('{"a":[1,"x",null]}');
+		expect(stringifyJsonValue(value, 2).text).toBe(JSON.stringify(value, undefined, 2));
+	});
+
+	it("returns the copy its text was written from, reading each property once", () => {
+		let reads = 0;
+		const value = {
+			get n() {
+				reads += 1;
+				return reads;
+			},
+		};
+
+		const { value: copy, text } = stringifyJsonValue(value);
+
+		expect([copy, text, reads]).toEqual([{ n: 1 }, '{"n":1}', 1]);
 	});
 
 	it.each([
