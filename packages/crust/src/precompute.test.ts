@@ -116,6 +116,29 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		expect(run(["--version"]).stdout).toBe("pre v1.2.3\n");
 	}, 60_000);
 
+	it("prints precomputed output only when the bundle is the program, not imported by one", async () => {
+		expect(await buildProject(entry('"anon"'))).toEqual([
+			"Precomputed: 3 output(s) of --help and --version for pre",
+		]);
+		const outputs = JSON.parse(readFileSync(sidecar, "utf8"));
+		writeFileSync(sidecar, JSON.stringify({ ...outputs, "--version": "sidecar\n" }));
+		// A package manager's bin link reaches the bundle through a symlink.
+		const link = join(tmpDir, "node_modules", ".bin", "pre");
+		mkdirSync(dirname(link), { recursive: true });
+		symlinkSync(join(bin, "pre.js"), link);
+		expect(spawn(node!, [link, "--version"]).stdout).toBe("sidecar\n");
+		const parent = join(tmpDir, "parent.mjs");
+		writeFileSync(
+			parent,
+			`await import(${JSON.stringify(join(bin, "pre.js"))});\nconsole.log("parent continued");\n`,
+		);
+		expect(spawn(node!, [parent, "--version"])).toEqual({
+			stdout: "pre v1.2.3\nparent continued\n",
+			stderr: "",
+			status: 0,
+		});
+	}, 60_000);
+
 	const nodeHost = hostTarget(NODE_TARGETS);
 	const binaries = [
 		...[true, false].map((lazy) => ({

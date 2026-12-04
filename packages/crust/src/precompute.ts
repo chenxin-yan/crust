@@ -52,8 +52,9 @@ export function precomputedSidecarName(command: string): string {
  * Source of the module the build imports first in the entry, so it runs before any of the app.
  * It prints a precomputed output and exits only under the conditions the build rendered it in:
  * argv is exactly a rendered one, not Windows (Core writes through `process.stdout` there),
- * `FORCE_COLOR` unset, and none of stdin, stdout and stderr a terminal (the passes ran with
- * none). Anything else, or a missing or unreadable `outputs` file, returns and the app runs.
+ * `FORCE_COLOR` unset, none of stdin, stdout and stderr a terminal (the passes ran with none),
+ * and for a package bundle, the bundle is the program (`process.argv[1]`, through any link).
+ * Anything else, or a missing or unreadable `outputs` file, returns and the app runs.
  * `outputs` is read only when argv ends in `--help` or `--version`, so a run never parses the
  * text. The write is Core's own (`writeProcessOutput`): a closed reader exits 141 as Core does.
  *
@@ -79,7 +80,17 @@ ${"embedded" in outputs ? `import embeddedOutputs from ${JSON.stringify(outputs.
 	// A function, so a run compiles none of it: inline, the unused code cost Bun 0.6 M instructions per run.
 	const print = () => {
 		if (process.platform === "win32" || process.env.FORCE_COLOR !== undefined || isTerminal(1) || isTerminal(2) || isTerminal(0)) return;
-		let text;
+${
+	"sidecar" in outputs
+		? `		// Only as the program: a program importing the bundle keeps its own argv and its run.
+		try {
+			if (${fs}.realpathSync(process.argv[1]) !== ${fs}.realpathSync(new URL(import.meta.url))) return;
+		} catch {
+			return;
+		}
+`
+		: ""
+}		let text;
 		try {
 			const outputs = JSON.parse(${text});
 			const key = argv.join("\\0");
