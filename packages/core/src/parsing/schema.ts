@@ -10,6 +10,7 @@ import type {
 
 import { CrustError } from "../errors.ts";
 import type { ArgsDef, FlagsDef, ParseResult, ValidatedInput } from "../types.ts";
+import type { ArgvParseResult } from "./parser.ts";
 import { flagEntries } from "./spellings.ts";
 
 /**
@@ -144,7 +145,9 @@ export async function applySchemas<A extends ArgsDef = ArgsDef, F extends FlagsD
 }
 
 /**
- * Validate Standard Schemas only for the arguments and flags named in `payload`.
+ * Validate Standard Schemas only for the arguments and flags named in `payload` that argv did
+ * not give: binding drops those keys, so their values keep their usual check. A key named with
+ * `undefined` is checked as it stands, unset or at its default.
  * Used by `ExtensionContext.bindText(payload, { validate: true })` so interactive prompts can
  * validate a single field's schema inline before committing the value.
  *
@@ -152,7 +155,7 @@ export async function applySchemas<A extends ArgsDef = ArgsDef, F extends FlagsD
  */
 export async function validateBoundSchemas(
 	node: { args: ArgsDef; effectiveFlags: FlagsDef },
-	parsed: Pick<ParseResult, "args" | "flags">,
+	parsed: Pick<ArgvParseResult, "args" | "flags" | "sources">,
 	payload: {
 		readonly args?: object | undefined;
 		readonly flags?: object | undefined;
@@ -161,7 +164,11 @@ export async function validateBoundSchemas(
 	const issues: Array<ValidationIssue> = [];
 	if (payload.args) {
 		for (const def of node.args) {
-			if (def.schema === undefined || !Object.hasOwn(payload.args, def.name)) {
+			if (
+				def.schema === undefined ||
+				!Object.hasOwn(payload.args, def.name) ||
+				parsed.sources.args[def.name] === "argv"
+			) {
 				continue;
 			}
 			await runSchema(def.schema, parsed.args[def.name], ["args", def.name], issues);
@@ -169,7 +176,11 @@ export async function validateBoundSchemas(
 	}
 	if (payload.flags) {
 		for (const [name, def] of flagEntries(node.effectiveFlags)) {
-			if (def.schema === undefined || !Object.hasOwn(payload.flags, name)) {
+			if (
+				def.schema === undefined ||
+				!Object.hasOwn(payload.flags, name) ||
+				parsed.sources.flags[name] === "argv"
+			) {
 				continue;
 			}
 			await runSchema(def.schema, parsed.flags[name], ["flags", name], issues);

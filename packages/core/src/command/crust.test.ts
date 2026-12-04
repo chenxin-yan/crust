@@ -1366,6 +1366,60 @@ describe("Extension named hooks", () => {
 			expect(await app.run([])).toMatchObject({ status: "completed", result: "abc" });
 			expect(seen).toEqual([{ name: undefined }, undefined, { name: "abc" }, "bound"]);
 		});
+
+		it("keeps every binding made while a validated bindText waits", async () => {
+			const app = new Crust("cli")
+				.flags({ a: { type: "string" }, b: { type: "string" }, c: { type: "string" } })
+				.extend(
+					defineExtension("overlap").preRun(async (ctx) => {
+						const pending = Promise.all([
+							ctx.bindText({ flags: { a: "one" } }, { validate: true }),
+							ctx.bindText({ flags: { b: "two" } }, { validate: true }),
+						]);
+						ctx.bindInput({ flags: { c: "three" } });
+						await pending;
+					}),
+				)
+				.action(({ flags }) => flags);
+			expect(await app.run([])).toMatchObject({ result: { a: "one", b: "two", c: "three" } });
+		});
+
+		it("with { validate: true }, checks only the keys argv did not give, an omitted one included", async () => {
+			const min3: StandardSchema<string, string> = {
+				"~standard": {
+					version: 1,
+					vendor: "test",
+					validate: async (value) =>
+						typeof value === "string" && value.length >= 3
+							? { value }
+							: { issues: [{ message: "at least 3 chars" }] },
+				},
+			};
+			const outcomes: Array<unknown> = [];
+			const app = new Crust("cli")
+				.flags({
+					name: { type: "string", schema: min3 },
+					owner: { type: "string", schema: min3 },
+				})
+				.extend(
+					defineExtension("validate-text").preRun(async (ctx) => {
+						// argv gave `name`: the bind drops the key, so its value keeps its usual check.
+						await ctx.bindText({ flags: { name: "valid" } }, { validate: true });
+						outcomes.push({ ...ctx.flags });
+						await ctx
+							.bindText({ flags: { owner: undefined } }, { validate: true })
+							.catch((error: unknown) => outcomes.push(error));
+						outcomes.push(ctx.sources.flags.owner);
+					}),
+				)
+				.action(() => {});
+			await app.execute({ argv: ["--name", "no"], io: { stderr: { write() {} } } });
+			expect(outcomes).toMatchObject([
+				{ name: "no" },
+				{ code: "VALIDATION", details: { issues: [{ path: "flags.owner" }] } },
+				undefined,
+			]);
+		});
 	});
 
 	describe("defaults", () => {

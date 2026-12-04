@@ -638,7 +638,7 @@ function checkExtensionCommandNames(
 }
 
 interface OwnedSurfaceEntry<Def> {
-	readonly owners: Array<{ readonly extensionId: string; readonly shared: boolean }>;
+	readonly owners: Array<{ readonly extensionId: string; shared: boolean }>;
 	readonly validators: Array<OwnedKeyValidator<Def>>;
 }
 
@@ -672,7 +672,11 @@ function collectSurface<Def>(
 					{ subject: "extension", name: extension.id, reason: "duplicate-owner" },
 				);
 			}
-			if (!existing.owners.some((owner) => owner.extensionId === extension.id)) {
+			const own = existing.owners.find((owner) => owner.extensionId === extension.id);
+			if (own) {
+				// One exclusive claim makes the Extension's ownership exclusive, in either order.
+				own.shared &&= registration.shared;
+			} else {
 				existing.owners.push({ extensionId: extension.id, shared: registration.shared });
 			}
 			if (registration.validate) {
@@ -1269,9 +1273,13 @@ async function dispatchIn(
 	): void | Promise<void> {
 		if (options?.validate) {
 			return (async () => {
-				const next = bindStructuredInput(resolvedNode, bound, payload, true);
-				await validateBoundSchemas(resolvedNode, next, payload);
-				bound = next;
+				await validateBoundSchemas(
+					resolvedNode,
+					bindStructuredInput(resolvedNode, bound, payload, true),
+					payload,
+				);
+				// Bound again, over the current state: a binding made while the schemas ran stays.
+				bound = bindStructuredInput(resolvedNode, bound, payload, true);
 			})();
 		}
 		bound = bindStructuredInput(resolvedNode, bound, payload, true);

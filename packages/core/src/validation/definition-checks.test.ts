@@ -302,6 +302,19 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, () => unknown
 				.snapshot(),
 	],
 	[
+		"duplicate-owner",
+		() =>
+			new Crust("cli")
+				.extend(
+					// Shared, then exclusive: the exclusive claim holds whatever the order.
+					ext("first")
+						.owns({ flags: { hint: { shared: true } } as never })
+						.owns({ flags: { hint: true } as never }),
+					ext("second").owns({ flags: { hint: { shared: true } } as never }),
+				)
+				.snapshot(),
+	],
+	[
 		"invalid-owned-key",
 		() =>
 			new Crust("cli")

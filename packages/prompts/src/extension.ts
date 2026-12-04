@@ -95,13 +95,14 @@ function validatePromptFlag({
  * (several picks for a list value), otherwise text, converted as the same word on the command
  * line and asked again with the error (including Standard Schema validation errors) until it
  * succeeds. An empty text answer without a default leaves an optional value unset, and an empty
- * pick binds an empty list; both are refused for a required value.
+ * pick binds an empty list; both are refused for a required value. A pick or a yes/no answer is
+ * not asked again: one its schema refuses fails the command with that `VALIDATION` error.
  */
 async function ask(
 	def: ArgSnapshot | FlagSnapshot,
 	message: string,
 	list: boolean,
-	bindText: (text: string | ReadonlyArray<string>) => Promise<void>,
+	bindText: (text: string | ReadonlyArray<string> | undefined) => Promise<void>,
 	bindBoolean: (value: boolean) => void,
 ): Promise<void> {
 	if (def.type === "boolean" && !list) {
@@ -145,14 +146,14 @@ async function ask(
 			message,
 			default: kept,
 			validate: async (answer) => {
-				if (answer === "" && declared !== "") {
-					if (def.required) {
-						throw new Error("A value is required");
-					}
-					return;
+				const omitted = answer === "" && declared !== "";
+				if (omitted && def.required) {
+					throw new Error("A value is required");
 				}
 				try {
-					await bindText(answer);
+					// `undefined` binds nothing: a schema whose requiredness could not be read
+					// beforehand, such as an async one, refuses the omission here, while it can be fixed.
+					await bindText(omitted ? undefined : answer);
 				} catch (error) {
 					// `min` and `max` check supplied values, not the default: one they would refuse
 					// stays as declared.
@@ -181,10 +182,12 @@ async function ask(
  * command's own errors, such as a missing required flag, apply.
  */
 export const prompts: ExtensionFactory = /* @__PURE__ */ defineExtension("crust:prompts")
-	.owns({
-		args: { prompt: validatePromptArg },
-		flags: { prompt: validatePromptFlag },
-	})
+	.owns(
+		// A conditional the bundler folds, so a Crust-built bundle drops the checks it never runs.
+		process.env.CRUST_INTERNAL_BUILD === "1"
+			? {}
+			: { args: { prompt: validatePromptArg }, flags: { prompt: validatePromptFlag } },
+	)
 	.factory((extension) =>
 		extension.preRun((ctx) => async () => {
 			// Typed `run()` captures stderr, so it is never a terminal there.

@@ -241,10 +241,12 @@ const completionFactory: ExtensionFactory<
 	NoKeys,
 	readonly [CompletionCommandDefinition<string>, CompleteCommandDefinition]
 > = /* @__PURE__ */ defineExtension("crust:completion")
-	.owns({
-		args: { complete: validateCompleteArg },
-		flags: { complete: validateCompleteFlag },
-	})
+	.owns(
+		// A conditional the bundler folds, so a Crust-built bundle drops the checks it never runs.
+		process.env.CRUST_INTERNAL_BUILD === "1"
+			? {}
+			: { args: { complete: validateCompleteArg }, flags: { complete: validateCompleteFlag } },
+	)
 	.factory((extension, options = {}) => {
 		const subcommandName = options.command ?? "completion";
 

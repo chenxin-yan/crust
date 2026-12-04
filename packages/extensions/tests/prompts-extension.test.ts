@@ -477,8 +477,11 @@ describe("prompts()", () => {
 			.args({ name: "slug", schema: minSlug, prompt: "Slug" })
 			.flags({
 				config: { type: "json", schema: portConfig, prompt: "Config" },
+				owner: { type: "string", schema: minSlug, prompt: "Owner" },
 			})
-			.action(({ args, flags, stdout }) => stdout(`${args.slug}:${flags.config.port}`));
+			.action(({ args, flags, stdout }) =>
+				stdout(`${args.slug}:${flags.config.port}:${flags.owner}`),
+			);
 
 		const run = runInteractive(schemaApp, []);
 		await run.waitFor(/Slug/);
@@ -497,8 +500,15 @@ describe("prompts()", () => {
 		run.type('{"port":8080}');
 		run.keys("return");
 
+		// An async schema cannot be read as required beforehand: it refuses the empty answer itself.
+		await run.waitFor(/Owner/);
+		run.keys("return");
+		await run.waitFor(/Owner[^]*must be at least 3 lowercase slug chars/);
+		run.type("acme");
+		run.keys("return");
+
 		expect(await run.done).toEqual({
-			stdout: "api-v1:8080\n",
+			stdout: "api-v1:8080:acme\n",
 			stderr: "",
 			exitCode: 0,
 		});

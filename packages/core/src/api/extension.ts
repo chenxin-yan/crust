@@ -264,7 +264,10 @@ export interface ExtensionContext<
 	 *
 	 * Pass `{ validate: true }` to also run any Standard Schema on the supplied arguments and
 	 * flags before committing; when a schema rejects, nothing is bound and a `VALIDATION`
-	 * {@link CrustError} is thrown.
+	 * {@link CrustError} is thrown. A key argv gave is not checked: its value stays, with its
+	 * usual validation. A key supplied as `undefined` binds nothing and is checked as it stands,
+	 * unset or at its default, which tells whether its schema accepts leaving it out. The schema
+	 * runs again when the command's input is validated.
 	 *
 	 * @throws {CrustError} The `PARSE` error the same word fails with on the command line, a
 	 *   `VALIDATION` error with `{ validate: true }`, or one of `bindInput`'s
@@ -282,8 +285,8 @@ export interface ExtensionContext<
 
 /** Text payload accepted by {@link ExtensionContext.bindText}. */
 export interface BindTextInput {
-	readonly args?: Readonly<Record<string, string | ReadonlyArray<string>>> | undefined;
-	readonly flags?: Readonly<Record<string, string | ReadonlyArray<string>>> | undefined;
+	readonly args?: Readonly<Record<string, string | ReadonlyArray<string> | undefined>> | undefined;
+	readonly flags?: Readonly<Record<string, string | ReadonlyArray<string> | undefined>> | undefined;
 }
 
 /** Context passed to an Extension's owned-key validator during definition checks. */
@@ -300,7 +303,10 @@ export interface OwnedKeyCheckContext<Def> {
 	readonly exclusiveGroup?: string | undefined;
 }
 
-/** Validates one definition that sets an Extension-owned key; throw a `DEFINITION` `CrustError` to reject it. */
+/**
+ * Validates one definition that sets an Extension-owned key; throw a `DEFINITION` `CrustError` to
+ * reject it. Synchronous: a returned promise is not awaited, so its rejection rejects nothing.
+ */
 export type OwnedKeyValidator<Def> = (context: OwnedKeyCheckContext<Def>) => void;
 
 /** Ownership options for one key on one definition surface. */
