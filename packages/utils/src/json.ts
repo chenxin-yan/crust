@@ -112,6 +112,24 @@ export function parseJsonValue(value: unknown): JsonValue {
 }
 
 /**
+ * JSON text for `value`, indented by `space` as `JSON.stringify` indents. The value is copied
+ * with {@link parseJsonValue} first and throws what it throws; a `-0` anywhere throws
+ * `TypeError("-0 does not survive JSON")`, since `JSON.stringify` would write it as `0`.
+ */
+export function stringifyJsonValue(value: unknown, space?: number): string {
+	return JSON.stringify(
+		parseJsonValue(value),
+		(_key, item: unknown) => {
+			if (Object.is(item, -0)) {
+				throw new TypeError("-0 does not survive JSON");
+			}
+			return item;
+		},
+		space,
+	);
+}
+
+/**
  * `copies` maps each object to its finished copy, or `undefined` while it is being
  * copied: an object referenced twice reuses one capture, and reaching an in-progress
  * object is a cycle. `path` is where `value` sits, `""` for the root.

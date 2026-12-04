@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { errorCode, isJsonObject, isStringArray, parseJsonText, parseJsonValue } from "./json.ts";
+import {
+	errorCode,
+	isJsonObject,
+	isStringArray,
+	parseJsonText,
+	parseJsonValue,
+	stringifyJsonValue,
+} from "./json.ts";
 
 describe("parseJsonValue", () => {
 	it("leaves out object properties holding undefined, as JSON.stringify does", () => {
@@ -31,6 +38,28 @@ describe("parseJsonValue", () => {
 		(value.list as Array<unknown>).push(value);
 
 		expect(() => parseJsonValue(value)).toThrow(new TypeError("list[0]: Cycle"));
+	});
+});
+
+describe("stringifyJsonValue", () => {
+	it("writes JSON text, indented by space", () => {
+		const value = { a: [1, "x", null], b: undefined };
+
+		expect(stringifyJsonValue(value)).toBe('{"a":[1,"x",null]}');
+		expect(stringifyJsonValue(value, 2)).toBe(JSON.stringify(value, undefined, 2));
+	});
+
+	it.each([
+		["-0", -0],
+		["a nested -0", { a: [1, { b: -0 }] }],
+	])("throws on %s, which JSON.stringify writes as 0", (_label, value) => {
+		expect(() => stringifyJsonValue(value)).toThrow(new TypeError("-0 does not survive JSON"));
+	});
+
+	it("throws what parseJsonValue throws", () => {
+		expect(() => stringifyJsonValue({ at: new Date(0) })).toThrow(
+			new TypeError("at: Not a plain object"),
+		);
 	});
 });
 

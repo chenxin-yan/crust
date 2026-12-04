@@ -1,6 +1,6 @@
 import { CrustError, defineExtension } from "@crustjs/core";
 import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
-import { errorCode, jsonErrorDetails, parseJsonValue } from "@crustjs/utils/json";
+import { errorCode, jsonErrorDetails, stringifyJsonValue } from "@crustjs/utils/json";
 
 const jsonFlags = {
 	json: {
@@ -40,12 +40,7 @@ function errorData(error: unknown) {
 /** JSON text for `value`, or a clear failure naming `what` when JSON cannot represent it exactly. */
 function serialize(value: unknown, what: string): string {
 	try {
-		return JSON.stringify(parseJsonValue(value), (_key, item: unknown) => {
-			if (Object.is(item, -0)) {
-				throw new TypeError("-0 does not survive JSON");
-			}
-			return item;
-		});
+		return stringifyJsonValue(value);
 	} catch (error) {
 		const reason = error instanceof Error ? ` (${error.message})` : "";
 		throw new Error(`--json: ${what} is not JSON data${reason}.`, { cause: error });
