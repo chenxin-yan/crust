@@ -108,7 +108,7 @@ Every schema failure in one invocation is aggregated into one `VALIDATION` error
   name="CommandNotFoundErrorDetails"
 />
 
-`available` lists visible children only. `parentCommand` is a snapshot for renderers and is omitted from `JSON.stringify(error)` and object enumeration. Both read only static child metadata, so a sibling whose recipe throws cannot shadow this error; reading a child's body from `parentCommand` materializes it.
+`available` lists visible children only. `parentCommand` is a snapshot for renderers and is omitted from `JSON.stringify(error)` and object enumeration, unless the details refuse the change, as frozen ones do. Both read only static child metadata, so a sibling whose recipe throws cannot shadow this error; reading a child's body from `parentCommand` materializes it.
 
 ### `EnvErrorDetails`
 

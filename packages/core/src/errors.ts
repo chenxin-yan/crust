@@ -17,8 +17,9 @@ export interface CommandNotFoundErrorDetails {
 	/** Canonical path to the command whose child could not be resolved. */
 	commandPath: Array<string>;
 	/**
-	 * Readonly snapshot of the parent command, for a renderer to read. Not enumerable on a
-	 * `CrustError`'s details, so `JSON.stringify(error)`, a spread and `Object.keys()` leave it out.
+	 * Readonly snapshot of the parent command, for a renderer to read. `CrustError` makes it
+	 * non-enumerable on the details it is given, so `JSON.stringify(error)`, a spread and
+	 * `Object.keys()` leave it out; details that refuse the change, such as frozen ones, keep it.
 	 */
 	parentCommand: CommandSnapshot;
 }
@@ -223,14 +224,15 @@ export class CrustError<C extends CrustErrorCode = CrustErrorCode> extends Error
 		// The one place that keeps an unknown command's parent snapshot out of the error's JSON:
 		// enumerable, it would print the command tree and build every lazy command on the way.
 		// Marked on the details as given, so their prototype, their other properties and a snapshot
-		// already hidden stay as they are; details that cannot be changed are left alone.
+		// already hidden stay as they are. `Reflect`, which reports a refusal where `Object` throws:
+		// details that cannot be changed, frozen or behind a proxy, are left alone.
 		const [given] = details;
 		if (
 			code === "COMMAND_NOT_FOUND" &&
 			given !== undefined &&
 			Object.getOwnPropertyDescriptor(given, "parentCommand")?.configurable
 		) {
-			Object.defineProperty(given, "parentCommand", { enumerable: false });
+			Reflect.defineProperty(given, "parentCommand", { enumerable: false });
 		}
 	}
 
