@@ -1024,13 +1024,15 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 				],
 			}),
 		owns: (...keys: ReadonlyArray<string>) => {
-			const taken = keys.find((key) => SNAPSHOT_KEYS.has(key));
-			if (process.env.CRUST_INTERNAL_BUILD !== "1" && taken !== undefined) {
-				throw new CrustError(
-					"DEFINITION",
-					`Extension "${state.id}" cannot own "${taken}": a snapshot uses that name itself`,
-					{ subject: "extension", name: state.id, reason: "reserved-name" },
-				);
+			if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+				const taken = keys.find((key) => SNAPSHOT_KEYS.has(key));
+				if (taken !== undefined) {
+					throw new CrustError(
+						"DEFINITION",
+						`Extension "${state.id}" cannot own "${taken}": a snapshot uses that name itself`,
+						{ subject: "extension", name: state.id, reason: "reserved-name" },
+					);
+				}
 			}
 			return next({ owns: [...state.owns, ...keys] });
 		},
