@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/completion",
-	"version": "0.6.1",
+	"version": "0.7.0",
 	"description": "Shell completion scripts for bash, zsh, fish, and PowerShell from Crust command definitions",
 	"type": "module",
 	"sideEffects": false,

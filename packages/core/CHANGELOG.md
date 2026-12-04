@@ -1,5 +1,388 @@
 # @crustjs/core
 
+## 0.7.0
+
+### Minor Changes
+
+- [#768](https://github.com/chenxin-yan/crust/pull/768) [`9c974d5`](https://github.com/chenxin-yan/crust/commit/9c974d55627926643762fce87f3a2d7546c20c0e) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - An agent can branch on a failure's code, and the indexes it reads no longer repeat the flags every command shares.
+  
+  - `json()` prints an error's `code` when it is an identifier-like string, such as Node's `ENOENT` or your own `NOT_FOUND`: `{"code":"NOT_FOUND","message":"No item 2"}`. An MCP tool failure starts with that code instead of the error's class name. Only the shape is checked, so a code of that shape set by a library you call is printed too. `ConfirmationRequiredError` has the code `CONFIRMATION_REQUIRED`, and the `NonInteractiveError` of `@crustjs/prompts` and `@crustjs/tui` has `NON_INTERACTIVE`. `@crustjs/utils/json` exports `errorCode(error)`, which reads it.
+  - An unknown command prints as JSON when `--json` is typed before any `--`: `my-cli delpoy --json` writes `{"code":"COMMAND_NOT_FOUND","message":"Unknown command \"delpoy\".","details":{…}}` to stderr, where `json()` alone printed Core's plain `Error:` line and `didYouMean()` printed its own text. With `didYouMean()` the JSON message ends with its suggestion, whatever the `.extend()` order.
+  
+  **Behavior change:** `details.parentCommand`, the parent's whole Command Snapshot, is no longer enumerable on a `COMMAND_NOT_FOUND` `CrustError`: the constructor hides it on the details it is given. `JSON.stringify(error)`, `json()`, a spread, and `Object.keys(error.details)` leave it out, and serializing the error no longer builds every lazy command; read it as `error.details.parentCommand`. `details.available` still names the commands.
+  
+  **Behavior change:** the `--llms` index of two or more commands lists a flag once, under "Global flags" before the commands, when every command inherits it with the same definition, such as `--help` or `--json`. Each command still lists the rest of its flags.
+  
+  **Behavior change:** a generated skill documents such a flag once, under "Global Flags" in `SKILL.md`, and each command's file links there instead of repeating it.
+  
+  `@crustjs/core/tooling` exports `sharedInheritedFlags(commands)`, which both renderers use: the flags every one of two or more given commands inherits with one definition. A flag that two Contexts define differently under one name is not shared, even where the two print alike, and a member of an exclusive group is shared only when the whole group is the same.
+
+- [#717](https://github.com/chenxin-yan/crust/pull/717) [`2ff8367`](https://github.com/chenxin-yan/crust/commit/2ff8367098e6fced79f7f56409745ba88c58452f) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `artifactPath()` run from source resolves a path under a `crust.include` folder to that folder in the project, so templates and other shipped files are found before the first build and edits show up without rebuilding. Extension build artifacts, such as `skills`, still come from the last `crust build`.
+  
+  **Behavior change:** from source, `artifactPath("templates")` with `"crust": { "include": ["templates"] }` returns `<project>/templates` instead of `<project>/.crust/root/templates`.
+
+- [#707](https://github.com/chenxin-yan/crust/pull/707) [`aa64910`](https://github.com/chenxin-yan/crust/commit/aa64910af94f0659c2790fb4ea3a5729852d3520) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `artifactPath(path)` replaces `resolveArtifactDir(name)` and accepts a path below a shipped directory, so files shipped with your CLI no longer need a `join`.
+  
+  ```ts
+  import { artifactPath } from "@crustjs/core";
+  
+  const template = artifactPath("templates/base");
+  const schema = readFileSync(artifactPath("data/schema.json"), "utf8");
+  ```
+  
+  The path starts with an Extension artifact or `crust.include` directory name. An absolute path, an empty, `.`, or `..` segment, or a segment starting with a drive such as `D:` throws.
+  
+  `loadPackagedSkills()` reads the skills shipped with the CLI when called without a directory.
+  
+  **Behavior change:** `resolveArtifactDir()` is removed from `@crustjs/core`. Rename each call to `artifactPath()`; a single directory name works as before.
+
+- [#720](https://github.com/chenxin-yan/crust/pull/720) [`2301bb3`](https://github.com/chenxin-yan/crust/commit/2301bb3426ca621e51cdd0b2c1d2ba20059ff8ab) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - The action's `stdout` and `stderr` can write raw text and bytes and say whether they are a terminal, and a new `stdin` reads input that Ctrl+C can cancel. Context setups and Extension hooks receive the same streams. See the new [Terminal I/O](https://crustjs.com/docs/guide/terminal-io) guide. **Breaking:** the `execute({ io })` streams, the `run()` output callbacks, and a Renderer's `text` and `diag` receive each write as it was made, newline included.
+  
+  - `stdout(text)` and `stderr(text)` still write a line. `stdout.write(chunk)` writes text or a `Uint8Array` as it is, adding no newline, so `ls -0`-style output, binary data, and partial lines no longer need a private writer. A failed `stdout.write()` throws like `stdout()`: a closed reader cancels the run with exit code 141, and any other write error fails it with exit code 1.
+  - `stdout.isTTY`, `stdout.columns`, `stderr.isTTY`, and `stderr.columns` describe the invocation's stream: the process's under `execute()`, never a terminal under `run()`, and what a test sets under `captureExecute()`. `columns` is `undefined` when the stream has no width, such as a pipe.
+  - `stdin.text()` resolves to the rest of stdin, and `stdin.stream()` yields it chunk by chunk. Both stop with the invocation's cancellation, so the first Ctrl+C ends a run waiting on stdin. Each read continues where the last one stopped, and a read started while another is unfinished throws. `stdin.isTTY` says whether stdin is a terminal.
+  - `execute({ io })` takes `stdout` and `stderr` objects with a `write(chunk)` method and optional `isTTY` and `columns`, such as a Node.js writable stream, instead of line callbacks, and a `stdin` async iterable. `run()`'s `stdout` and `stderr` callbacks receive each chunk as written: `stdout("a")` arrives as `"a\n"`. A Renderer's `text` and `diag` receive the same chunks; pass them on with `ctx.stdout.write`, not `ctx.stdout`. Core exports the `OutputStream`, `InputStream`, and `OutputSink` types.
+  - `captureExecute(app, argv, options)` takes `stdin` (the text the action reads), `isTTY: true` (the streams report a terminal), and `columns` (its width, default 80). Without them, stdin is empty and nothing is a terminal. The unused `CaptureIO` type is removed.
+  - `jsonInput()`'s `--input -` and `@crustjs/openapi`'s `--body -` read the invocation's `stdin`.
+  - `updateNotifier()` checks whether the invocation's `stderr` is a terminal, where it writes its notice, instead of `process.stderr`; under `run()` it never checks.
+  - `@crustjs/openapi`'s `api <path>` writes a body's bytes through `stdout.write()`, so an `execute({ io })` sink receives them as a pipe does, and `run()` and `captureExecute()` capture them decoded as UTF-8 instead of refusing a binary body, and decides whether stdout is a terminal from the invocation's `stdout`.
+  
+  ```ts
+  await new Crust("upper")
+  	.action(async ({ stdin, stdout }) => {
+  		if (stdin.isTTY) throw new Error("Pipe text to stdin.");
+  		stdout.write((await stdin.text()).toUpperCase());
+  	})
+  	.execute();
+  ```
+
+- [#724](https://github.com/chenxin-yan/crust/pull/724) [`673fcfb`](https://github.com/chenxin-yan/crust/commit/673fcfbbb53b51bafc76e79659d52d384dad1b7f) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Booleans, numbers, and environment variables follow common CLI conventions, and flags gain `type: "integer"`, `type: "count"`, and `min`/`max`. See [Arguments and flags](https://crustjs.com/docs/guide/arguments-and-flags#aliases-and-negation). **Breaking:** `--no-<name>` exists only when a flag asks for it, `noNegate` is removed, `type: "number"` is stricter, boolean text is strict, and `env` takes a name or a list of names instead of `{ name, delimiter }`.
+  
+  - Negation is opt-in. A boolean flag accepts `--no-<name>` and `--no-<alias>` only with `default: true` or the new `negatable: true`; for any other flag it is a `PARSE` error. Help, man pages, completion, and generated skills list the negations only for `default: true` flags. `noNegate` is removed; `negatable` on a non-boolean is a compile error. `noColor()` declares `--color` negatable, so `--no-color` works as before; so do `create-crust`'s `--no-install`, `--no-git`, and `--no-overwrite`, `crust build --no-bytecode`, and `--no-<name>` on an OpenAPI boolean parameter, which sends `false`.
+  - A boolean still takes no value, as in GNU tools, clap, and Node.js `util.parseArgs`; the error now says what to write: `Flag "--rm" does not take a value; write --rm, or leave it out`.
+  - `type: "number"` reads only a finite decimal (`-1.5`, `2e3`): `0x10`, `Infinity`, `1_000`, and padded text such as `" 7 "` are `PARSE` errors, as is a non-finite number in typed `run()` input.
+  - New `type: "integer"`: digits with an optional leading minus, typed `number`. New `min` and `max` on `number` and `integer` flags, arguments, and config settings: inclusive bounds checked on argv, environment, typed `run()`, and config file values, not on the `default`. `commandInputSchema()` and the config file schema publish them as `minimum` and `maximum`.
+  - New `type: "count"` for flags: `-vvv` is `3` and an omitted flag is `0`, typed `number`. It takes no value, negation, `default`, `required`, `multiple`, or `env`.
+  - Boolean text, from an environment variable or a positional argument, is `true`, `1`, `yes`, or `on`, or `false`, `0`, `no`, or `off`, in any letter case. Any other text is a `PARSE` error naming the variable (`Expected a boolean (true, false, 1, 0, yes, no, on, off) for --frozen (from $FROZEN).`) instead of `false`. An empty boolean variable counts as unset, in `@crustjs/env` too.
+  - `env` on a flag or setting is a variable name or a list of names, where the first one that is set wins: `env: "ACME_ORG"`, `env: ["CPNPM_REGISTRY", "npm_config_registry"]`. The `{ name, delimiter }` object is removed; the flag's own `delimiter` now also splits the variable's text. `FlagSnapshot.env` and `DocumentationFlag.env` hold the name or list, help shows `[env: A, B]`, and `FlagSnapshot.noNegate` is removed.
+  - `nextSteps()` skips a step that gives `false` to a boolean flag that is not negatable but has an `env` binding or is `required`, since the printed command would leave the flag to that variable or fail without it.
+  - `defineEnv()` rejects a key a variable definition does not have, such as `noNegate` or a misspelling, at compile time; it was accepted and ignored.
+  - `@crustjs/utils/primitive`: `coerceBooleanString()` is replaced by `tryCoerceBoolean()`, which reads the words above and returns `undefined` for any other text.
+  
+  ```ts
+  new Crust("serve").flags({
+    port: { type: "integer", min: 1, max: 65535, default: 3000, env: ["SERVE_PORT", "PORT"] },
+    verbose: { type: "count", short: "v" },
+    cache: { type: "boolean", default: true }, // --no-cache
+    color: { type: "boolean", negatable: true }, // --color, --no-color
+  });
+  ```
+
+- [#762](https://github.com/chenxin-yan/crust/pull/762) [`e9d4b03`](https://github.com/chenxin-yan/crust/commit/e9d4b039f23eb923e10347cbdd62fcd14a1218c1) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A command path is typed as never empty: `ExtensionContext.commandPath`, the result of `ctx.commandPathOf()`, and `ParsedCommandArgv.path` are `readonly [string, ...Array<string>]` instead of `ReadonlyArray<string>`, so the root's name reads as `ctx.commandPath[0]` without a non-null assertion under `noUncheckedIndexedAccess`. **Breaking (types only):** code that builds one of these values itself, such as a test double of an `ExtensionContext`, must give at least the root's name.
+
+- [#762](https://github.com/chenxin-yan/crust/pull/762) [`e9d4b03`](https://github.com/chenxin-yan/crust/commit/e9d4b039f23eb923e10347cbdd62fcd14a1218c1) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `CommandValues` names the argument or flag values, by name, of a command whose definitions are known only at run time: `Readonly<Record<string, unknown>>`, since a `parse` function or a Standard Schema can return any value. `ParsedCommandArgv.args` and `.flags` and the `values` of `parseCommandInput()` (`@crustjs/core/tooling`) use it; the types are unchanged.
+
+- [#714](https://github.com/chenxin-yan/crust/pull/714) [`7c784bc`](https://github.com/chenxin-yan/crust/commit/7c784bcae98346a3f53dee54469e5c80527df039) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Each rule about a CLI's definition is now checked once: by TypeScript, or by Core when the CLI runs from source and when `crust build` takes its snapshot. A built CLI no longer carries or runs the runtime checks: `crust build` compiles them out of the artifacts it bundles.
+  
+  - TypeScript checks types and structure: unknown keys, a `default` within literal `choices`, the argument list (unique names, the position of `variadic` arguments), a schema's input, a synchronous `parse`, Context dependencies, an `env` binding that is an object, `delimiter` only with `multiple`, and a section with a nonempty `only` or `except` but not both. Nothing checks these at runtime any more.
+  - Core checks names, spellings, and the assembled tree: blank, reserved, or malformed names and spellings, the `no-` prefix, integer-like flag names, one-character `short`s, empty `env` names and delimiters, section text, and every collision (flags, aliases, sibling commands, Extension commands, section titles, a second `renderer` or `noAction`). These throw a `DEFINITION` error from source (`bun`, `node`, tests), and fail `crust build`.
+  - Registering an Extension id again with a flag or command of the same name but a different definition now compiles, and the types take the later registration's definition, as the runtime does, also when both are passed to one `.extend()` call (a command both contribute is then typed as either result). An app command keeps its own type when a later registration removes the Extension command that collided with it.
+  
+  ```ts
+  new Crust("cli").flags({
+    out: { type: "string", short: "o" },
+    open: { type: "boolean", short: "o" },
+  });
+  // Before: a compile error. Now it compiles, and running it from source or `crust build` throws:
+  // Flag "open" collides with existing flag "out" on command "cli"
+  ```
+  
+  **Breaking changes:**
+  
+  - A collision or a malformed name or spelling is no longer a compile error (the `FIX_ALIAS_COLLISION`, `FIX_COMMAND_COLLISION`, `FIX_SPELLING_SHAPE`, `FIX_EMPTY_SPELLING`, `FIX_EMPTY_NAME`, `FIX_NO_PREFIX`, `FIX_NAME_SHAPE`, `FIX_ALIAS_SHAPE`, `FIX_RESERVED_NAME`, `FIX_RESERVED_SPELLING`, `FIX_SHORT_LENGTH`, `FIX_INTEGER_LIKE_NAME`, `FIX_EMPTY_ENV`, `FIX_EMPTY_DELIMITER`, `FIX_SECTION_TEXT`, `FIX_SECTION_AUDIENCE`, and `FIX_EXTENSION_ID` brands are removed). Run the CLI or its tests, or `crust build`, to find them. `crust build --no-validate` skips them.
+  - A default outside `choices`, a variadic or `afterDoubleDash` argument that is not last, a repeated argument name, a `delimiter` without `multiple`, a malformed `env` binding, an async `parse`, and `.extend()` inside a command recipe no longer throw at runtime: they are TypeScript errors only. The `DEFINITION` reasons `default-outside-choices`, `variadic-position`, `after-double-dash-position`, `duplicate-arg`, `delimiter-without-multiple`, `invalid-env`, and `nested-command-extension` are removed.
+  - A definition must be the same on every run: one that varies with the platform or the environment is checked as it is on the build machine. A name built from runtime data, such as a user-configured alias, is input your CLI must validate.
+  - `Crust` and `CommandDefinitionBuilder` lose their `Sibs` and `Sp` type parameters, and `CommandDefinition` its `Spellings` parameter: `CommandDefinitionBuilder<{}, [], {}, never, never>` becomes `CommandDefinitionBuilder<{}, []>`.
+  - A section's `only` and `except` take a nonempty tuple wherever sections are written (`new Crust()`, `defineCommand()`, a Context's and an Extension's `.sections()`), as `CommandSectionInput` already did: an array typed `string[]` no longer compiles, so write a literal, or use `as const` or a `[string, ...string[]]` annotation.
+  - `@crustjs/env`: `defineEnv()` no longer throws for a flag-only key such as `short`; it stays a type error.
+  - `@crustjs/config`: `.flags()` no longer reports a setting's flag spelling or collision at compile time (`FIX_FLAG_SPELLING`); Core reports it from source and in `crust build`.
+  - `@crustjs/openapi`: `defineApi()`'s check of `spec` runs from source and in `crust build`, not in a built CLI.
+
+- [#762](https://github.com/chenxin-yan/crust/pull/762) [`e9d4b03`](https://github.com/chenxin-yan/crust/commit/e9d4b039f23eb923e10347cbdd62fcd14a1218c1) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Each `CommandDocumentation` entry from `buildCommandDocumentation()` (`@crustjs/core/tooling`) holds the Command Snapshot it documents as `snapshot`. A renderer that walks `children` reads a child's snapshot from the child instead of finding it again in its parent's `subCommands`. The field is not enumerable: `JSON.stringify`, a spread, or an enumerable deep comparison of an entry shows what it showed before, so serializing documentation never reaches hidden commands or builds a lazy one.
+
+- [#735](https://github.com/chenxin-yan/crust/pull/735) [`d59860e`](https://github.com/chenxin-yan/crust/commit/d59860e96475c339381e048e82b3e4a906da7ad9) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** a repeatable flag with a `delimiter` given only empty text on the command line, such as `--filter ""`, is now an empty list (`[]`) instead of counting as omitted. It used to give the flag's `default`, or nothing when it has none, so "filter to nothing" meant "filter to everything". A required flag still needs a value, and an environment variable left with no value after splitting still counts as unset.
+
+- [#738](https://github.com/chenxin-yan/crust/pull/738) [`5dbb450`](https://github.com/chenxin-yan/crust/commit/5dbb45029a4ebb44cd37a3c832c3d3b3b97fc2e4) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** an empty array in structured input is an empty list. For a variadic argument or a `multiple` flag, `[]` given to `run()`, to `bindInput()` or `bindText()`, through `--input`, or as an MCP tool argument is now a supplied value: the default does not apply and the environment variable is not read. It used to count as not given, so `run([], { flags: { filter: [] } })` filtered by the default. Leave the key out (or set it to `undefined`) for "not given". A required list given `[]` fails with `Missing required flag "--filter"` (or `Missing required argument`), the error `--filter ""` gives on the command line.
+  
+  With `prompts()` from `@crustjs/prompts/extension`, an empty pick in a list question therefore binds `[]`: the action gets an empty list where it used to get `undefined`, or the default when every preselected default was deselected.
+
+- [#718](https://github.com/chenxin-yan/crust/pull/718) [`cc222e5`](https://github.com/chenxin-yan/crust/commit/cc222e5df58dbb5b9a564d71b4c56fa157bd6298) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - An invocation now owns one exit code, and a Command Action can choose it. **Breaking:** usage errors exit 2, and `process.exitCode = n` inside an action or hook no longer changes the exit status.
+  
+  - `exitCode(n)` on the action context sets the code `execute()` ends with when the action completes. The action carries on, and the last call wins; `return` or `throw` to stop early.
+  - A thrown value with a non-zero integer `exitCode` property exits with it, so a child process error passes its status through. Any other failure exits 1.
+  - `PARSE`, `VALIDATION`, and `COMMAND_NOT_FOUND` errors exit 2 instead of 1, as `grep`, `rg`, and argparse do, so scripts can tell "called wrong" from "the work failed".
+  - `execute()` resolves to the code and assigns `process.exitCode` once at the end. It does not take the exit code from `process.exitCode`, so a value an action or `onError` hook assigns is overwritten. Cancellation still exits 130 (143 after `SIGTERM`).
+  - `run()` outcomes carry a readonly `exitCode`: the code `execute()` would end with. `captureExecute().exitCode` and `runInteractive()` reflect every case. **Breaking:** a `RunOutcome` built by hand (for example one passed to `@crustjs/mcp`'s `toolResultFromOutcome`) must now include `exitCode`.
+  
+  ```ts
+  new Crust("search")
+    .args({ name: "pattern", type: "string", required: true })
+    .action(({ args, stdout, exitCode }) => {
+      const found = lines.filter((line) => line.includes(args.pattern));
+      for (const line of found) stdout(line);
+      if (found.length === 0) exitCode(1);
+    });
+  // Before: `process.exitCode = 1` in the action, invisible to `execute()` and tests.
+  // `search` with no pattern: before exit 1, now exit 2.
+  ```
+
+- [#743](https://github.com/chenxin-yan/crust/pull/743) [`c8faa53`](https://github.com/chenxin-yan/crust/commit/c8faa536016ec50c22d94d543b68c25886098d11) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** an Extension's id is the string passed to `defineExtension()`. `defineExtensionId()` and the `ExtensionId` type are removed.
+  
+  - Replace `defineExtension(defineExtensionId("acme:preview"))` with `defineExtension("acme:preview")`, and drop the `defineExtensionId` import. The literal id is still inferred, so a later registration of the same id still removes the earlier one's flags from the types. A blank or untrimmed id throws the same `DEFINITION` error (`empty-id`), now from `defineExtension()`.
+  - Where a type said `ExtensionId`, it says `string`: `outcome.by`, `command.extension` and `flag.extension` in snapshots, the build report's ids, and section audiences.
+  - `sectionsFor()` and `visibleSectionsFor()` from `@crustjs/core/tooling` accept an Extension as well as an id, as `only` and `except` do. An Extension can name itself in its own hook: `visibleSectionsFor(snapshot, webDocs)` inside `webDocs`'s own `.build()`. An audience id given as a string must be non-empty and trimmed, as an Extension's id is.
+  - Refer to an Extension by the Extension itself, not a separate id variable: `only: [help]`, `outcome.by === help.id`.
+  - `@crustjs/mcp`: **Breaking:** the `MCP` id constant is no longer exported; use `mcp.id`.
+  
+  See [Extensions](https://crustjs.com/docs/guide/extensions#ids-and-builders).
+
+- [#727](https://github.com/chenxin-yan/crust/pull/727) [`a2bf260`](https://github.com/chenxin-yan/crust/commit/a2bf260e384be38f4a6ed031b26041b6a6ca74ab) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Packages can own keys on definitions, Extensions can bind text as the command line converts it, and an action can run another command of its app. See [Own a definition key](https://crustjs.com/docs/guide/extensions#own-a-definition-key) and [Bind values](https://crustjs.com/docs/guide/extensions#bind-values). **Breaking:** `bindInput` calls add up instead of re-binding against the original input.
+  
+  - New exported interfaces `ArgExtras`, `FlagExtras`, and `CommandExtras`, which argument definitions, flag definitions, and command metadata extend, as do `ArgSnapshot`, `FlagSnapshot`, and `CommandSnapshot.meta`. A package adds an optional key with `declare module "@crustjs/core" { interface FlagExtras { hint?: string } }`; the key is typed in every file of the app once any file imports the package, and stays an unknown-key compile error without it. Snapshots pass such keys through unchanged, so the Extension reads them typed.
+  - New `.owns(...keys)` on `defineExtension()`: the keys the Extension owns. It refuses `toJSON`, `inputSchema`, `extension`, and `inherited` with a `DEFINITION` error (`reserved-name`). A definition that sets a key no installed Extension owns is a `DEFINITION` error (`unowned-key`) from source and in `crust build`.
+  - New `ctx.bindText({ args, flags })` on the Extension context: binds text, such as a prompt's answer, converted exactly as the same word on the command line (`type`, `choices`, a custom `parse`, a repeatable flag's `delimiter`), and a bad value throws the command line's own `PARSE` error. `bindInput` stays for typed values.
+  - **Breaking:** `bindInput` and `bindText` calls add to earlier bindings, so two Extensions that bind no longer undo each other: a key bound again takes the later value, and keys a call leaves out keep theirs. Before, each call re-bound against the original input and the last call won.
+  - New `runCommand(path, input?, options?)` on the action context: runs a command of the same app as `app.run()` does, as a fresh invocation with its own Contexts and captured output, cancelled with the caller unless given its own `signal`. It resolves to the `RunOutcome` and never throws.
+
+- [#722](https://github.com/chenxin-yan/crust/pull/722) [`209f46e`](https://github.com/chenxin-yan/crust/commit/209f46e06bff20368dda2c114c79ce47858cb68a) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - The command that runs reads every flag, wherever it was typed, and a command without an action checks its input. See [Commands](https://crustjs.com/docs/guide/commands#how-a-command-line-is-routed). **Breaking:** a flag reused by a subcommand with a different shape is a definition error, a bare group without `help()` exits 2, and an unknown word under a command whose action declares no arguments is `Unknown command`.
+  
+  - A flag typed before a subcommand name is read by the subcommand, even when it means something else there: `app -c prod cp` is `app cp -c prod`. A flag the running command doesn't know is the same `Unknown flag` error on either side of the subcommand name; the `flag-not-forwardable` reason is removed. A subcommand flag that reuses a root-only Extension flag's spelling follows the same rule: under `version()`, a subcommand's `--version` must be a boolean.
+  - A flag only a subcommand knows, typed before its name, is still an error, now with a hint: `Unknown flag "--force"; flags of subcommand "rm" go after its name`.
+  - New definition check (`flag-shape-mismatch`): a subcommand may reuse an ancestor's flag spelling only if both take a value or neither does. It runs from source and in `crust build`, and is left out of built CLIs.
+  - A command without an action validates its flags and arguments before a `noAction` hook, such as `help()`'s, runs: `app --level bogus` is a usage error instead of help with exit 0. A group with nothing typed after its name still shows help even when a required flag is unset. Without a `noAction` hook, a command with subcommands run bare fails with `Missing command. Available: …` (`VALIDATION`, exit 2) instead of exiting 0.
+  - A command with subcommands whose action declares no arguments reports a word that names no subcommand as `Unknown command` (`COMMAND_NOT_FOUND`, so `didYouMean()` suggests one), not `Unexpected positional argument`.
+  - New `unknownCommand(command, name)` builds the `COMMAND_NOT_FOUND` error Core raises, so an action that takes any word can decline one.
+
+- [#725](https://github.com/chenxin-yan/crust/pull/725) [`2b026a7`](https://github.com/chenxin-yan/crust/commit/2b026a7f3d5ae19d7e0d7217cab66f03f8e87191) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Flags can be hidden, deprecated, grouped as mutually exclusive, and made to need another flag, and `integer` and `number` flags take a negative number as the next word. See [Arguments and flags](https://crustjs.com/docs/guide/arguments-and-flags#one-of-several-flags). **Breaking:** `FlagDef` gains `type: "exclusive"`, `UsageSegment` gains `kind: "exclusive"`, and `RunInputValue` gains the group's `{ flag, value }`, so code that switches over them needs a case.
+  
+  - New `type: "exclusive"` flag groups: one entry whose `flags` are the members, each a single-value flag with its own spellings, and optional `required: true`. The value is `{ flag, value }` for the member given, or `{ flag }` for a boolean member; typed `run()`, `--input`, and MCP take the same shape. Two members, or none when required, is a usage error (exit status 2), and sources are compared level by level: the command line, then the environment. Usage shows the group as `(--org-id <string> | --all)`; help, man pages, completion, and skills list the members. Member names share the flag namespace, checked like other collisions when the CLI runs from source or in `crust build`.
+  - New `requires: ["json"]` on a flag: given without the named flags of the same record, the invocation is a usage error (`Flag "--jq" requires "--json"`). Names are type-checked.
+  - New `hidden: true` on flags: parsed as usual, and left out of help, man pages, completion, skills, search, and command input schemas.
+  - New `deprecated: "message"` on flags and in command config: given on the command line, it prints `Warning: flag "--name" is deprecated. message` (or `command "app db"`) on stderr once, and help, man pages, skills, and the schema index append `[deprecated: message]`. Command input schemas mark such a flag `deprecated: true`, and an MCP tool's description carries the command's marker. `CommandDocumentation` and `DocumentationFlag` gain `deprecated`, `DocumentationFlag` gains `group`, and `FlagSnapshot` gains `hidden`, `deprecated`, and the group's `flags`. `formatDescription()` takes the deprecation message as a sixth argument.
+  - `integer` and `number` flags take a negative number as the next word (`head -n -5`); other value-taking flags still refuse a word that starts with `-` and say to write `--flag=<value>`.
+  - A short flag keeps the `=` of an attached value (`-d=` is `=`), as POSIX tools do. When such a value is rejected, the error says what to write: `Invalid value for --template. Expected one of: vue, react. Write -t vue or --template=vue.` `-D=1` on a boolean short now says `Flag "-D" does not take a value.` instead of `Unknown flag "-="`.
+  - `@crustjs/env` rejects `deprecated`, `requires`, and `type: "exclusive"` at compile time, as argv-only vocabulary. `@crustjs/config` settings take `hidden` and `deprecated`.
+  
+  ```ts
+  new Crust("deploy").flags({
+    scope: {
+      type: "exclusive",
+      required: true,
+      flags: { "org-id": { type: "string", env: "DEPLOY_ORG_ID" }, all: { type: "boolean" } },
+    },
+    jq: { type: "string", requires: ["json"] },
+    json: { type: "boolean" },
+    "kernel-memory": { type: "string", hidden: true, deprecated: "Use --memory instead." },
+  });
+  ```
+
+- [#763](https://github.com/chenxin-yan/crust/pull/763) [`40cafaa`](https://github.com/chenxin-yan/crust/commit/40cafaa9d2bc6829c37603c3ff2c47537a42da44) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A `.group()` block must return the group builder it received or one its calls returned. A block that returns any other value, such as a group builder kept from another block (of the same app or another one) or a `Proxy` of one, throws a `DEFINITION` error with the new reason `foreign-group-handle`. Before, a look-alike threw a `TypeError` and a builder from another block was accepted, so `.group()` returned that block's builder. Like the other run-time definition errors, it is raised wherever the CLI runs.
+
+- [#728](https://github.com/chenxin-yan/crust/pull/728) [`3adc7a5`](https://github.com/chenxin-yan/crust/commit/3adc7a5b73b847fd8ef3a663066be8e48b7c2923) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Commands and flags carry more documentation for help and the other generated docs. See [Group commands and flags in help](https://crustjs.com/docs/guide/commands#group-commands-and-flags-in-help).
+  
+  - `examples: string[]` on a command's config and the root metadata: example command lines, listed right after the usage line.
+  - `valueName` on a flag that takes a value names it in docs: `--memory <bytes>`. On a `boolean`, `count`, or exclusive-group flag it is a compile error.
+  - `defineConfig()` settings take `valueName` too.
+  - `.group(title, block)` lists the commands (`g.add()`, `g.command()`) or the flags (`g.flags()`) a block registers under a heading. The first call decides the kind; the other kind is a compile error, and blocks do not nest. A group changes documentation only; the snapshot records it in `CommandSnapshot.groups`.
+  - `FlagSnapshot.inherited` marks the flags a command does not declare itself (Context-owned and recursive Extension flags; a root-only Extension flag such as `--version` counts as the root's own), and `FlagSnapshot.valueName` carries the value name.
+  - A schema-backed argument or flag whose schema rejects a missing value is `required: true` in the snapshot, so help, skills, the `--llms` index, and MCP tool inputs show it as required. The documentation model reads a schema's `enum` and `default` as its choices and default, and no longer shows an empty list default as `[default: ]`. Completion now offers a flag's schema `enum` too, and a member its scripts cannot hold fails the script generation, as a `choices` value does.
+  - **Breaking:** `buildCommandDocumentation()` lists flags in help order (the command's own, then its flag groups, then the inherited ones) and children by group. `DocumentationFlag` gains `valueName`, `heading`, and `inherited`; `CommandDocumentation` gains `heading` and `examples`.
+
+- [#746](https://github.com/chenxin-yan/crust/pull/746) [`40867cf`](https://github.com/chenxin-yan/crust/commit/40867cf6a325be0b6659bb91ba6ec74b58c5e507) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Each Extension hook has one job, so the `.extend()` order of Extensions rarely matters.
+  
+  - New `.defaults(fn)` hook for values from somewhere other than the run, such as a config file or the last run. It returns `{ args?, flags? }` by name, as text typed on the command line (a number or boolean is taken as its text). It runs only when the Command Action will, after every `setup` and before every `preRun`, also under typed `run()` and MCP. Core keeps only the names the command takes that have no value yet or only their default, so the command line, an environment variable, typed `run()` input, anything bound in `setup`, and an Extension listed earlier all win; a dropped value is never converted. The rest is converted as `bindText` converts it and reports `bound`. The `ExtensionDefaults` type names what it returns.
+  - **Breaking:** `onError` returns the function that prints the failure instead of `true`. Core calls every Extension's `onError` first, so each sees the failure and may add to it, then calls the first function returned; that Extension is the outcome's `by`. When the returned function throws, the failure renders as if no hook had printed it.
+  - `preRun` may return a function, which runs once every `preRun` returned without throwing, in `.extend()` order and before validation. Asking a question this way lets every check refuse the run before anything is asked.
+  - During `crust build`, every build hook receives the same snapshot, taken before the first one runs; section callbacks are no longer evaluated again after each hook.
+  
+  See [Hooks](https://crustjs.com/docs/guide/extensions#hooks).
+
+- [#762](https://github.com/chenxin-yan/crust/pull/762) [`e9d4b03`](https://github.com/chenxin-yan/crust/commit/e9d4b039f23eb923e10347cbdd62fcd14a1218c1) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `.output()` accepts a Standard Typed declaration: an object whose `~standard` has `version` and `vendor` (and optionally Standard JSON Schema `jsonSchema` converters) but no `validate`. It declares the result's type, and its JSON Schema when it has converters, without validating the result: TypeScript's check of the action's completed result (awaited, or an async generator's `return` value) is the only check, and the result is returned as the action gave it. A declaration transforms nothing, so its input and output types must be the same, a union with a member that has no `validate` is rejected, and until an action is registered the result is typed `unknown` (a leaf without an action completes with `undefined`). A schema with `validate` behaves as before; `.output()` accepts a `validate` only as a validator. `declareOutput<T>(jsonSchema?)`, exported from `@crustjs/core`, builds one: `.output(declareOutput<Report>())` declares the result's type, and with a JSON Schema the command publishes it as its output schema. A command that returns data it already typed no longer needs a pass-through schema whose `validate` asserts its input to that type. See [`.output(schema)`](https://crustjs.com/docs/api/crust#outputschema).
+  
+  `@crustjs/utils/schema` exports `StandardTyped<Input, Output>` (`StandardTypedV1` of `@standard-schema/spec` v1.1.0), and `InferInput` and `InferOutput` accept it: `InferOutput` of a declaration without `types` or `validate` is `unknown`. `standardJsonSchema()` from `@crustjs/core/tooling` accepts a declaration too.
+
+- [#719](https://github.com/chenxin-yan/crust/pull/719) [`79fc33a`](https://github.com/chenxin-yan/crust/commit/79fc33a844e5a6327d6b67e5ca24697f2ec316b7) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A failed write to stdout now throws from `stdout()` instead of vanishing, and `signal.reason.cause` names what cancelled a run. **Breaking:** `app > /dev/full` exits 1, and `app | head` exits 141 for the writer.
+  
+  - When the reader of stdout goes away (`app | head -1`), `stdout()` throws an `AbortError` and aborts the invocation's `signal` with it. Nothing prints, and the run exits 141 (128 + `SIGPIPE`) whatever the action did, so a streaming action that watches `signal` stops instead of running on. Under `set -o pipefail` the pipeline reports 141, as it does for `yes | head -1`.
+  - Any other failed write to stdout, such as `ENOSPC` on a full disk, throws the system error: the run fails with `Error: ENOSPC: no space left on device, write` and exit 1, as `ls` and `jq` do. Before, the write was dropped and the run exited 0.
+  - `@crustjs/openapi`'s binary response bodies follow the same rules.
+  - A failed write to stderr is still ignored.
+  - `signal.reason.cause` is `"SIGINT"`, `"SIGTERM"`, or `"SIGPIPE"`, so code that forwards the signal to a child no longer reads the English message.
+  - This applies to the default output on macOS and Linux; Windows keeps the stream writer, which never throws.
+  
+  ```ts
+  await new Crust("follow")
+  	.action(async ({ stdout, signal }) => {
+  		for (let n = 0; !signal.aborted; n++) {
+  			stdout(`line ${n}`);
+  			await new Promise((resolve) => setTimeout(resolve, 10));
+  		}
+  	})
+  	.execute();
+  // `follow | head -1`: before, printed `line 0` and hung until killed; now it ends at once with 141.
+  ```
+
+- [#763](https://github.com/chenxin-yan/crust/pull/763) [`40cafaa`](https://github.com/chenxin-yan/crust/commit/40cafaa9d2bc6829c37603c3ff2c47537a42da44) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `ParsedCommandArgv`, what `ctx.parseCommandArgv(path, argv)` resolves to, also carries the parsed command's snapshot as `command`, from the same projection as `ctx.command`: projected when first read, its children built only when read. An Extension no longer walks `ctx.rootCommand` along the path to find it.
+
+- [#695](https://github.com/chenxin-yan/crust/pull/695) [`f33da63`](https://github.com/chenxin-yan/crust/commit/f33da63cfb00fda51e6011b8aa7beb081fc42ead) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Extension hooks can parse argv for another command. `await ctx.parseCommandArgv(["my-cli", "db", "migrate"], ["--to", "3"])` resolves to the command's canonical `path` and the `args` and `flags` its action would receive (argv, environment fallbacks, defaults, required checks, and Standard Schemas), without running any hook, Context setup, or action, and building only the commands on the path; a new `ParsedCommandArgv` type is exported.
+
+- [#761](https://github.com/chenxin-yan/crust/pull/761) [`7587690`](https://github.com/chenxin-yan/crust/commit/75876906d0fec3637cc8649a032c871c0ff49d76) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A `Crust` builder no longer has public `_node`, `_ancestorOwnedFlags` or `_clone` members, so they no longer show up in autocomplete or in the published types. The builder's run-time state is held in TypeScript `private` members instead: the instance members `node`, `lineage`, `clone` and `addDefinitions`, and the static methods `materialize` and `runAt`.
+  
+  These members are private in the types only. JavaScript can still read them at run time, but they are not API and can change in any release.
+  
+  **Behavior change:** code that read `builder._node` or called `builder._clone()` no longer compiles. At run time `_node` reads `undefined` and `_clone()` throws. A subclass of `Crust` that declares an instance member named `node`, `lineage`, `clone` or `addDefinitions` gets a TypeScript error, and at run time its member replaces the builder's own. A subclass's static `materialize` or `runAt` gets a TypeScript error too, but Core calls `Crust.materialize` and `Crust.runAt` directly, so a subclass's statics never replace them. An instance method named `materialize` or `runAt` is unaffected.
+  
+  **Type change:** the recipe a command definition holds internally must now return a recipe builder (`CommandRecipeResult`); a record of a builder's run-time fields no longer satisfies `AnyCommandDefinition`.
+
+- [#738](https://github.com/chenxin-yan/crust/pull/738) [`5dbb450`](https://github.com/chenxin-yan/crust/commit/5dbb45029a4ebb44cd37a3c832c3d3b3b97fc2e4) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - The root command's metadata takes the keys packages add through `CommandExtras`, as every other command does: `new Crust("my-cli", { mcp: { readOnlyHint: true } })` compiles once `@crustjs/mcp` is in the project. `RootCommandMeta` is now an interface that extends `CommandExtras`. On the root, `mcp: false` keeps every command out of the tools, and hints become the root tool's annotations. A root key no installed Extension owns is a `DEFINITION` error (`unowned-key`) from source and in `crust build`, as on any command.
+
+- [#738](https://github.com/chenxin-yan/crust/pull/738) [`5dbb450`](https://github.com/chenxin-yan/crust/commit/5dbb45029a4ebb44cd37a3c832c3d3b3b97fc2e4) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** `run()` and the action's `runCommand()` capture output exactly as written. `RunOutcome.stdout` and `.stderr` no longer drop a final newline, so `stdout("done")` captures `"done\n"`, as `captureExecute()` already does: one rule for every capture. Compare `outcome.stdout` against text that ends in the newline, such as `"done\n"`. An MCP tool's text content is the captured output as it is, so a text result or stderr block now ends in its newline.
+
+- [#677](https://github.com/chenxin-yan/crust/pull/677) [`a01d6e9`](https://github.com/chenxin-yan/crust/commit/a01d6e99886183a5dd52ec13712d5ba4fdcf353e) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Flags can take a structured value checked by a schema. `body: { type: "json", schema: z.object({ name: z.string() }) }` parses `--body '{"name":"ada"}'` (or its `env` value) as JSON and hands the schema the parsed value; `run()`, `--input`, and MCP pass the JSON value itself, and anything that is not JSON data (a `Date`, a bigint, a `URL`) is a `PARSE` error. `ctx.flags.body` is the schema's output, typed `run()` input takes the schema's input, and a schema issue is a `VALIDATION` error naming the flag. The schema's input JSON Schema becomes the flag's command input property (`CommandInputPropertySchema` now types any JSON Schema `type` and `enum`), so the `schema` command and MCP `tools/list` show the shape and an agent sends an object. The schema's input must accept JSON data: `z.date()` or `z.bigint()` on a `json` flag is a TypeScript error (`FIX_SCHEMA_INPUT`). A `json` schema flag takes one value; `multiple` is not supported.
+
+- [#763](https://github.com/chenxin-yan/crust/pull/763) [`40cafaa`](https://github.com/chenxin-yan/crust/commit/40cafaa9d2bc6829c37603c3ff2c47537a42da44) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A validated `CommandSection`'s `only` or `except` (on snapshot `meta.sections`) is typed `ReadonlyArray<string>` instead of a nonempty tuple. `CommandSectionInput` still requires a nonempty list, but an empty list from untyped input is kept as given, so the nonempty output type was not true. **Breaking (types only):** code that reads `section.only[0]` as a `string` must handle `undefined`.
+
+- [#763](https://github.com/chenxin-yan/crust/pull/763) [`40cafaa`](https://github.com/chenxin-yan/crust/commit/40cafaa9d2bc6829c37603c3ff2c47537a42da44) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `CommandSnapshot`'s optional `outputSchema`, `output`, `extension`, and `groups` fields are typed `| undefined`. A pending child in an invocation snapshot has every field as a key, so an optional field the command lacks holds `undefined` instead of being absent; the types now say so under `exactOptionalPropertyTypes`. Reading a field is unchanged.
+
+- [#753](https://github.com/chenxin-yan/crust/pull/753) [`e8f1e5a`](https://github.com/chenxin-yan/crust/commit/e8f1e5abaaaf802e4a3ffcb613c3c4f0181bcd95) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Tighter runtime checks and type contracts in core.
+  
+  - `.flags()` on a command, Context, or Extension rejects a key whose definition is `undefined` with a `DEFINITION` error (`reason: "invalid-flags"`) instead of failing with a `TypeError`. Omit the key to leave a flag out.
+  - JSON Schema values are typed as JSON: `standardJsonSchema()` returns `JsonObject | undefined`, a snapshot's `inputSchema` and `outputSchema` are `Readonly<JsonObject>`, and `CommandInputPropertySchema` keywords (including `default`) are `JsonValue`. A schema whose JSON Schema root is not an object now counts as producing no JSON Schema.
+  - Compile-time brands such as `LocalValueBrand` (from `@crustjs/core/tooling`) are `unknown` when a definition is valid, instead of `{}`, so intersecting a parameter with a brand leaves its type unchanged. Type parameters that start empty, such as the flags and Contexts of a new `Crust`, use the empty record `NoKeys`, now exported from `@crustjs/core` for code that spells such a state; it is the same type as `{}`.
+  - `AnyCommandDefinition` is exported: any command definition, whatever its name, aliases, input shape, and Context dependencies. Use it in place of `CommandDefinition<any, any, any, any>` to hold or pass definitions; `ExtensionContext.commandPathOf()` and Extension `.add()` take it.
+  - `AnyContextFactory` and `AnyContextInstance` are interfaces of what every factory and instance holds instead of instantiations with `any`. A value typed `AnyContextFactory` can no longer be called (its options are unknown) or make a double with `.of()` (its value type is unknown, so a wrong value would reach a typed action); its `contextName` still works. Keep the factory's own type to call it or use `.of()`, and narrow a union of factories to one factory first.
+
+- [#726](https://github.com/chenxin-yan/crust/pull/726) [`bf57699`](https://github.com/chenxin-yan/crust/commit/bf57699ac02ff54eee86b6964d9ce68a164e637c) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Types that match what runs, test doubles that fit where the real Context goes, and `{ provide }` to swap a Context for one invocation. See [Replace a Context in tests](https://crustjs.com/docs/guide/contexts#replace-a-context-in-tests). **Breaking:** an `async` action that returns a generator no longer streams, hook `flags` lose their catch-all index signature, a callback reads only the Contexts its `.use()` names, `.as(name)` drops the original's aliases, and an `api --paginate --json` call of `@crustjs/openapi` prints one array.
+  
+  - **Breaking:** an action streams events only when it returns an async generator, as an `async function*` does, and its type says so. Any other value, including a promise of a generator or another async iterable, is its result and is never drained. Write `async () => watch()` as `async function* () { return yield* watch(); }`.
+  - An async `onEvent` is awaited: the action resumes once its promise resolves, and a rejection fails the invocation.
+  - `factory.of(value)` is assignable wherever the factory's instance is (`ReturnType<typeof engine>`), and demands nothing: `new Crust("mono").provide(workspace.of(fake)).add(list)` no longer asks for the Contexts the real `workspace` setup reads, at compile time or when the app prepares.
+  - New `provide` option on `run()`, `execute()`, and `@crustjs/testing`'s `captureExecute()` and `runInteractive()`: Context instances that replace the same-name Contexts for that invocation, wherever they are provided (the root, an Extension, or a command), `app.run(["ps"], {}, { provide: [engine.of(fakeEngine)] })`. A replacement owns the same flags as the Context it replaces. It takes any Context instance, `readonly AnyContextInstance[]`: `.of(value)` already types the double by its factory. A name nothing provides is ignored.
+  - **Breaking:** an action or hook reads only the Contexts its `.use()` names, which are those it demands: after `.use(db)`, `ctx.config` is a compile error even though `db`'s setup uses `config`. Write `.use(db, config)`, which demands `config` too. `UsedContexts` is those named Contexts, and `@crustjs/openapi`'s callbacks, `.auth()` included, read only the Contexts of the factories `.use()` names.
+  - **Breaking:** hook `ctx.flags` types the flags the Extension owns and those of the Contexts its hooks `.use()`, each possibly `undefined`; the catch-all index signature is gone, so a typo is a compile error. Read another command's flag with a cast. In `onError` every flag is optional.
+  - `setup`, `renderer`, flag handlers, and `preRun` leave out of `ctx` the Contexts that own flags or use one that does, since reading them there rejects unless their setup catches the failure.
+  - Inline `.command()` children, at any depth, see the recursive Extension flags registered before them in their action's `flags` type.
+  - A required `multiple` flag without a default is `[T, ...T[]]` in the action and in typed input, like a required variadic argument. Typed input takes readonly arrays for `multiple` flags and variadic arguments.
+  - A `choices` list built at runtime (`readonly Template[]`) types the input as its element type instead of rejecting every value.
+  - An alias list known only at runtime no longer opens every typed path to any string; such aliases are no typed path, so use the command's name.
+  - **Breaking:** `definition.as(name)` returns the copy without the original's aliases.
+  - Registering a literal Extension id again in a later `.extend()` call removes the flags only the earlier registration contributed from every typed view, as the runtime does. `defineExtension("acme:preview")` keeps the literal id.
+  - `InferFlags` and `InferArgs` are exported.
+  - Clearer diagnostics: `.use()` on an app says to `.provide()`; `parse` on a non-string flag says it is for string flags; a missing Context mentions `.extend()`ing the Extension that provides it; a flag collision names the Context or Extension that owns each flag (`Flag "conn" of Context "cache" collides with existing flag "conn" of Context "db" on command "sub"`); and the published `.d.ts` files keep readable type names instead of one-letter aliases.
+  - `@crustjs/openapi`: **Breaking:** `api <path> --paginate --json` prints every page body in one JSON array, like `gh api --paginate --slurp`, instead of NDJSON events.
+
+- [#710](https://github.com/chenxin-yan/crust/pull/710) [`5875326`](https://github.com/chenxin-yan/crust/commit/587532604fea8f191aff23d897d4fc8e49526381) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A property a definition doesn't have is now a compile error (`FIX_UNKNOWN_PROPERTY`) in `.flags()`, `.args()`, `defineFlag()`, `defineArg()`, a Context's or Extension's `.flags()`, and a command's config. A misspelled key such as `requried` or `chocies` used to compile and be ignored.
+  
+  A misspelled key set to `undefined` is rejected too, and `.args()` now checks every branch of a conditional argument tuple, so a typo or a misplaced variadic in one branch no longer compiles.
+  
+  ```ts
+  defineFlag({ type: "string", requried: true });
+  //                           ~~~~~~~~ Unknown property "requried"
+  ```
+
+- [#723](https://github.com/chenxin-yan/crust/pull/723) [`9c4ae2c`](https://github.com/chenxin-yan/crust/commit/9c4ae2cad5fe3600ea39028f20fd2993a6b4a758) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - One property says how a list argument collects its words: `variadic: true | "afterDoubleDash" | "passthrough"`. Wrapper commands such as `docker run <image> <command...>` now take the other program's words as typed, without `--`. See [Wrapper commands](https://crustjs.com/docs/guide/arguments-and-flags#wrapper-commands). **Breaking:** `afterDoubleDash: true` is replaced by `variadic: "afterDoubleDash"`, `rawArgs` and `raw` are removed, and a word no argument takes is a usage error after `--` too.
+  
+  - `variadic: "passthrough"`: the command reads flags only before its first positional. From there on every word is kept as typed, flags and a later `--` included, so `run --rm alpine ls -la --color` gives `command` the words `ls -la --color`. A `--` before the first positional still ends flags. Help shows `[options]` before every argument, and shell completion offers no flags after the first positional and completes every later word as the argument it fills. Bash and fish completion also treat a lone `-` (stdin) as a positional, as Core does.
+  - `variadic: "afterDoubleDash"` replaces `afterDoubleDash: true` and takes every word after `--`. The single-word form (`afterDoubleDash: true` without `variadic`) is gone.
+  - Words after `--` fill arguments like any other positional values, and a word no argument takes is `Unexpected positional argument` (`VALIDATION`, exit 2): `app ps -- anything` fails instead of running `ps`. A list of words after `--` too long to spread as call arguments (about 135,000 words on Node) no longer overflows the call stack.
+  - `rawArgs` is removed from the action and Extension contexts and from `ParsedCommandArgv`, and `ParseResult.rawArgs` with it; `excessArgs` now holds the leftover words on both sides of `--`. `raw` is removed from typed `run()` input, `bindInput()`, `sources`, `--input`, `commandInputSchema()`, `parseCommandInput()`, and MCP tool inputs; `RAW_INPUT_PROPERTY` is no longer exported from `@crustjs/core/tooling`, and `raw` is an ordinary argument or flag name. Declare a `"passthrough"` or `"afterDoubleDash"` argument for words meant for another program.
+  - The argument-list rules are TypeScript errors only: an `"afterDoubleDash"` or `"passthrough"` argument must be last (`FIX_LAST_ARGUMENT_POSITION`); a `variadic: true` argument must be last or directly before a final `"afterDoubleDash"` one (`FIX_VARIADIC_POSITION`); and, new, a required argument cannot follow an optional one (`FIX_REQUIRED_AFTER_OPTIONAL`), which could never be left out. `ArgSnapshot.afterDoubleDash` and `DocumentationArg.afterDoubleDash` are removed; `variadic` carries the mode. The new `VariadicMode` type is exported.
+  - `@crustjs/openapi`: the `reserved-input-name` lint rule is removed, since `raw` is no longer reserved.
+  
+  ```ts
+  new Crust("run")
+    .flags({ rm: { type: "boolean" } })
+    .args(
+      { name: "image", type: "string", required: true },
+      { name: "command", type: "string", variadic: "passthrough" },
+    )
+    .action(({ args, stdout }) => stdout(`${args.image}: ${args.command.join(" ")}`));
+  // run --rm alpine ls -la --color  →  alpine: ls -la --color
+  ```
+
+- [#734](https://github.com/chenxin-yan/crust/pull/734) [`f73b7df`](https://github.com/chenxin-yan/crust/commit/f73b7df5d91c407c6db7da77b69093bee4889cbd) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** under typed `run()` and the action's `runCommand()`, `stdin` is empty, with `isTTY` false, unless the caller passes the new `stdin` option, text or bytes as `captureExecute()` takes: `app.run(["sort"], {}, { stdin: "b\na\n" })`. It used to be the process's stdin, so a command that read stdin under `run()` made a test wait on the test runner's stdin, and a command an MCP client called as a tool failed with `stdin is in use by another reader`; it now reads no input. A read without the option does not throw, so a command that reads stdin only when something was piped keeps working.
+
+- [#721](https://github.com/chenxin-yan/crust/pull/721) [`4280430`](https://github.com/chenxin-yan/crust/commit/4280430065cc30bbf6ed16ea62008ddd4ab0169f) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `captureExecute()` and `runInteractive()` both take argv, run it through `execute()`, and resolve to `{ stdout, stderr, exitCode }`. Their `env` option replaces the whole process environment for the run. See [Testing](https://crustjs.com/docs/guide/testing). **Breaking:** `runInteractive(app, argv, options)` replaces `runInteractive(app, path, input, options)`, captured text keeps its final newline, `env` replaces `process.env` instead of feeding flags' `env` fallbacks, and core's `run()` and `execute()` no longer take an `env` option.
+  
+  - `runInteractive(app, argv, options)` runs argv on a fake terminal, as a user types it. `done` resolves to `{ stdout, stderr, exitCode }` and never rejects: a failure is its rendered error and exit code. For a typed result, call `app.run(path, input)`.
+  - The handle gains `resize(columns, rows)`, which resizes the terminal and emits `resize`, and `cancel()`, which cancels the run as Ctrl-C does (exit code 130). A `waitFor()` that times out cancels the run too, so a failing test does not leave the environment replaced. `keys()` takes named keys and `ctrl+<letter>` only, so `keys("entr")` is a compile error instead of a run-time throw.
+  - Captured `stdout` and `stderr` are exactly what was written: `stdout("a")` captures `"a\n"`.
+  - `env` replaces `process.env` for the run and restores it afterwards, so settings, config and state directories, app code reading `process.env`, and child processes read only these variables too. `{}` is an empty environment, `{ ...process.env, NAME: "value" }` changes one variable, and an `undefined` value is left out. The new `cwd` option sets the working directory the same way. A run that replaces either while another run is active throws.
+  - `withEnv(env, fn)` runs `fn` with the environment replaced and keeps its result's type, for typed `app.run()` tests: `await withEnv({}, () => app.run(["deploy"], input))`.
+  - Core: the `env` option of `run()` and `execute()` is removed. Flags' `env` fallbacks read `process.env`; isolate a test with `withEnv()` or the helpers' `env` option.
+  - `@crustjs/prompts/testing`: `createPromptIO()` gains `resize(columns, rows)`, and its output reports `rows` (24 at first).
+
+### Patch Changes
+
+- [#765](https://github.com/chenxin-yan/crust/pull/765) [`6a90c7e`](https://github.com/chenxin-yan/crust/commit/6a90c7ed3e2ab915497a55b5c56b0c0bd2307e5b) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Each `execute()` and `run()` call does less work, which shows most in a process that runs many commands, such as an MCP server or a test suite. What a command prints and returns is unchanged.
+  
+  - An invocation builds its Extension context only when a hook, a flag handler, or the renderer reads it, and no longer waits a turn for each Extension that has no hook in a phase. Hooks run in the same order; work an application queues on its own with `queueMicrotask()` or an unawaited promise can run later relative to them than it did.
+  - The action's `stdout` and `stderr` take `write`, `isTTY`, and `columns` from a shared prototype instead of defining all three on every stream. They read the same and are still read-only; `Object.hasOwn(stdout, "write")` is now `false`.
+  - A prepared command's flag definitions are listed once instead of on every parse, and a command with no argument or flag schema skips input validation. An `.output()` schema is validated as before.
+  - On Linux, checking whether `SIGHUP`, `SIGINT`, `SIGQUIT`, or `SIGTERM` is inherited as ignored no longer loads `node:os`, which cost Bun at every start.
+
+- [#707](https://github.com/chenxin-yan/crust/pull/707) [`aa64910`](https://github.com/chenxin-yan/crust/commit/aa64910af94f0659c2790fb4ea3a5729852d3520) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Paths now follow one rule everywhere: a relative path resolves against the place it was written.
+  
+  - A path the user types resolves against the working directory, with a leading `~` as the home directory. That now covers `create-crust [directory]` and its prompt, `completion --output-dir`, `--input @path`, and `api --body @path`, so `--output-dir=~/completions` and `--input @~/args.json` work where they used to name a directory called `~`.
+  - `type: "path"` also expands `~\` on Windows.
+  - A path passed in code resolves against the working directory, as Node's `fs` does.
+  
+  **Behavior change:** in `@crustjs/skills`, a relative `sourceDir` (`installSkill()`, `getSkillStatus()`) or `extras` entry (`skills()`, `writeSkills()`) resolves against the working directory. It used to resolve against the nearest `package.json` above the CLI's entry file, which depended on how the CLI was distributed. During `crust build` the working directory is the project root, so `skills({ extras })` is unaffected there. Elsewhere, pass a path under `artifactPath()`, an absolute path, or a `file:` URL.
+  
+  **Behavior change:** in `@crustjs/create`, a `command` step's relative `cwd` resolves against the directory passed to `runSteps()`, where it used to resolve against the process working directory. `scaffold()` rejects an empty `copy`, and a `copy` URL that is not `file:` fails with `Path URL must use the file: protocol`.
+  
+  **Behavior change:** the `create-crust` prompt accepts the same directory paths as the positional argument, including `:` and `\`, so a Windows path such as `C:\projects\my-cli` can be typed. Only the basename is checked.
+  
+  **Behavior change:** `resolveSourceDir()` is removed from `@crustjs/utils/source`. Use `resolvePathLike()` from `@crustjs/utils/path`.
+
+- [#766](https://github.com/chenxin-yan/crust/pull/766) [`3994884`](https://github.com/chenxin-yan/crust/commit/3994884d2099611723c7821c49a1ebe247ddd3d8) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Type-checking an app costs fewer type instantiations: 105,518 instead of 158,042 for 100 commands that each take one argument and three flags (TypeScript 7), and 12.4% fewer on this repository's own 100-command fixture, which uses Contexts and schemas throughout.
+  
+  A definition that no compile-time check can reject now skips those checks: a `.flags()` record with literal keys and no `parse`, `schema`, `requires`, or exclusive group, and no `choices` beside a `default`; a first `.args()` positional with no `schema` or `parse`, and no `choices` beside a `default`; and an `.add()` or inline `.command()` whose definitions use no Context. Any other definition is checked as before, so the same compile-time errors are reported.
+  
+  The values of plain arguments and flags are inferred from `type`, `required`, and `default` alone, and typed `run()` and `at()` find their path by walking the command tree instead of listing every path of the application.
+
+- [#735](https://github.com/chenxin-yan/crust/pull/735) [`d59860e`](https://github.com/chenxin-yan/crust/commit/d59860e96475c339381e048e82b3e4a906da7ad9) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A command snapshot's `subCommands` and `flags` records, and an exclusive group's member `flags`, have no prototype. Looking up an untrusted word, as `snapshot.subCommands[word]` for `mycli help constructor`, used to return an inherited `Object.prototype` member instead of `undefined`, which crashed code that then read `.meta` from it.
+
+- [#731](https://github.com/chenxin-yan/crust/pull/731) [`822f480`](https://github.com/chenxin-yan/crust/commit/822f480b1ab4db31b4c0f83903b81d612bd99b67) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `ExtensionContext.sources` maps have no prototype, so `ctx.sources.flags[name] === undefined` holds for an unset flag or argument named like an `Object.prototype` member, such as `constructor` or `toString`.
+
+- [#693](https://github.com/chenxin-yan/crust/pull/693) [`224c684`](https://github.com/chenxin-yan/crust/commit/224c684dfc59be282a1ef4319ade4c017b62283b) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Export the `UseSource` and `UsedContexts` types: what a command's `.use()` accepts, and the Contexts such a call adds to `ctx`, for a library whose own `.use()` forwards to a command's.
+
+- [#739](https://github.com/chenxin-yan/crust/pull/739) [`442bb7a`](https://github.com/chenxin-yan/crust/commit/442bb7a5111e29e57278b2fa37853cf7112c78c0) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Optional options and definition keys accept an explicit `undefined` under `exactOptionalPropertyTypes`, so a value that may be absent, such as an optional flag's, can be passed on as it is: `{ env: flags.env }` instead of `...(flags.env ? { env: flags.env } : {})`. This covers the options of exported functions, constructors and builder methods, argument, flag and command definitions with the keys packages add to them, and configuration types. Without the option nothing changes. `updateNotifier()` also accepts a `latestVersion` that may be `undefined` when no `registryUrl` is given.
+
+- [#764](https://github.com/chenxin-yan/crust/pull/764) [`9a872e7`](https://github.com/chenxin-yan/crust/commit/9a872e72e5377ed9a690e9a3be204a9a5e05070d) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `--help` starts faster, and is styled and wrapped for the stream it is written to.
+  
+  - `help()` styles its output for the invocation's `stdout` instead of `process.stdout`: `--help`, the `help` command, and the help `didYouMean({ mode: "help" })` prints. Help captured through `execute({ io })` or `captureExecute()` is plain unless that stream reports a terminal or `FORCE_COLOR` or `--color` forces colors. `renderHelp()` names no stream and still follows `process.stdout`.
+  - On a narrow terminal, a description with fewer than 16 columns left beside its label goes on the lines below the label. Descriptions used to wrap to at least 20 columns however little room was left. Text still breaks only at spaces, so a label or a word wider than the terminal overflows it.
+  - Outside Windows, Core no longer loads `node:tty`, and `node:net` with it, to learn that a pipe or a file is not a terminal, nor on Linux for `/dev/null`: one `fstat` answers it. This runs whenever something reads `stdout.isTTY` or `stdout.columns`, as help does.
+  - A built CLI no longer bundles the chainable `style` object for help, `@crustjs/style` builds its Unicode property patterns the first time it measures a string that is not printable ASCII, and a parent's help lists children that have only metadata in one pass.
+  
+  **Behavior change:** the styling a description, an example, or a section body carries now follows the rules of help's own styling, from `help()` and from `renderHelp()`. On a terminal with `NO_COLOR` or `--no-color`, their colors go and their bold, underline, and hyperlinks stay; a description's own colors used to stay, and a section body used to lose everything. Where no ANSI goes (a pipe or file, `TERM=dumb`, `FORCE_COLOR=0`), help prints none; a description's or an example's styling used to stay.
+
+- [#738](https://github.com/chenxin-yan/crust/pull/738) [`5dbb450`](https://github.com/chenxin-yan/crust/commit/5dbb45029a4ebb44cd37a3c832c3d3b3b97fc2e4) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** an OpenAPI `integer` parameter or top-level body field, or a list of them, becomes an `integer` flag or argument instead of a `number` one, and help shows `<integer>`. `--limit 1.5` is now a usage error before any request, and so is an id a JavaScript number cannot hold exactly: `--id 9007199254740993` used to be rounded and sent as `…992`, another resource. A body field from `--request-body` must be such an integer too. The spec's `minimum` and `maximum` are still left to the API.
+  
+  Core's error for an integer outside ±9007199254740991 now says so, `Expected an integer from -9007199254740991 to 9007199254740991 for --id; larger ones lose precision.`, instead of `Expected an integer for --id.`
+
+- [#767](https://github.com/chenxin-yan/crust/pull/767) [`0e7d514`](https://github.com/chenxin-yan/crust/commit/0e7d514a42dd20fcb67224548f520de5038f9443) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A built CLI carries less code it does not use.
+  
+  - A program that defines no Context is bundled without the code that serves Contexts, about 2 KB gzip. Each Context carries that code with it, so a bundler drops it when nothing calls `defineContext()`. There is nothing to configure. A CLI that uses a Context is about 0.3 KB larger.
+  - A Context or Extension defined by another copy of `@crustjs/core`, such as a second installed version, is refused where it is handed to an app, with a `DEFINITION` error of reason `foreign-handle`. Before, it failed inside Core with a `TypeError`.
+  - A CLI that uses `man()` no longer carries the page renderer: `crust build` runs it, the built CLI never does. About 2.7 KB gzip.
+  - Bundled with esbuild and the build marker defined, a CLI no longer carries the snapshot protocol, about 1.2 KB gzip. Output from `crust build` is unchanged.
+  - Core no longer makes a Node runtime package carry Bun's helper for `await using`.
+  - Importing a helper from `@crustjs/man`, `@crustjs/mcp`, or `@crustjs/skills` without calling its Extension no longer bundles the Extension.
+- Updated dependencies [[`9c974d5`](https://github.com/chenxin-yan/crust/commit/9c974d55627926643762fce87f3a2d7546c20c0e), [`2ff8367`](https://github.com/chenxin-yan/crust/commit/2ff8367098e6fced79f7f56409745ba88c58452f), [`aa64910`](https://github.com/chenxin-yan/crust/commit/aa64910af94f0659c2790fb4ea3a5729852d3520), [`6a90c7e`](https://github.com/chenxin-yan/crust/commit/6a90c7ed3e2ab915497a55b5c56b0c0bd2307e5b), [`aa64910`](https://github.com/chenxin-yan/crust/commit/aa64910af94f0659c2790fb4ea3a5729852d3520), [`673fcfb`](https://github.com/chenxin-yan/crust/commit/673fcfbbb53b51bafc76e79659d52d384dad1b7f), [`2b026a7`](https://github.com/chenxin-yan/crust/commit/2b026a7f3d5ae19d7e0d7217cab66f03f8e87191), [`e9d4b03`](https://github.com/chenxin-yan/crust/commit/e9d4b039f23eb923e10347cbdd62fcd14a1218c1), [`79fc33a`](https://github.com/chenxin-yan/crust/commit/79fc33a844e5a6327d6b67e5ca24697f2ec316b7), [`920bd71`](https://github.com/chenxin-yan/crust/commit/920bd715368d3abaa65f36c632f0e48954301466), [`442bb7a`](https://github.com/chenxin-yan/crust/commit/442bb7a5111e29e57278b2fa37853cf7112c78c0), [`1f7c8c0`](https://github.com/chenxin-yan/crust/commit/1f7c8c0ea4504b0ac2b833f436fe46077600ee4d), [`9707347`](https://github.com/chenxin-yan/crust/commit/9707347f1e907527b275cb1d28a2965ad43c6a93), [`edb6671`](https://github.com/chenxin-yan/crust/commit/edb66715c2462bdc11a6032054dc759eb48ceb5b), [`e9d4b03`](https://github.com/chenxin-yan/crust/commit/e9d4b039f23eb923e10347cbdd62fcd14a1218c1), [`87f44c7`](https://github.com/chenxin-yan/crust/commit/87f44c7aabd291f18a602f8abd8545c677921311), [`72a8a6c`](https://github.com/chenxin-yan/crust/commit/72a8a6c7af61fc57c167d8a2325fb828e34ffab7), [`2301bb3`](https://github.com/chenxin-yan/crust/commit/2301bb3426ca621e51cdd0b2c1d2ba20059ff8ab), [`829a63e`](https://github.com/chenxin-yan/crust/commit/829a63ecbd719d51d784584eec40fedc5dd1a670)]:
+  - @crustjs/utils@0.4.0
+
 ## 0.6.1
 
 ### Patch Changes
