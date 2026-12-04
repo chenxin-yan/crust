@@ -923,7 +923,10 @@ describe("build", () => {
 				expect(
 					execFileSync(which("node")!, [bin], {
 						encoding: "utf8",
-						env: { PATH: process.env.PATH, NODE_DISABLE_COMPILE_CACHE: "1" },
+						env: {
+							PATH: process.env.PATH,
+							NODE_DISABLE_COMPILE_CACHE: process.env.NODE_DISABLE_COMPILE_CACHE,
+						},
 					}),
 				).toBe("true true\n");
 			}
@@ -936,7 +939,10 @@ describe("build", () => {
 			await build({ cwd: tmpDir, validate: false });
 			const missing = spawnSync(which("node")!, [join(stageDir, "root", "bin", "node-cli.js")], {
 				encoding: "utf8",
-				env: { PATH: process.env.PATH, NODE_DISABLE_COMPILE_CACHE: "1" },
+				env: {
+					PATH: process.env.PATH,
+					NODE_DISABLE_COMPILE_CACHE: process.env.NODE_DISABLE_COMPILE_CACHE,
+				},
 			});
 			expect(missing.status).toBe(1);
 			expect(missing.stdout).toBe("");

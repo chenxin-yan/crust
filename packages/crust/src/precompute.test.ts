@@ -82,7 +82,11 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 	const spawn = (command: string, args: Array<string>, env: NodeJS.ProcessEnv = {}) => {
 		const { stdout, stderr, status } = spawnSync(command, args, {
 			encoding: "utf8",
-			env: { PATH: process.env.PATH, ...env },
+			env: {
+				PATH: process.env.PATH,
+				NODE_DISABLE_COMPILE_CACHE: process.env.NODE_DISABLE_COMPILE_CACHE,
+				...env,
+			},
 			stdio: ["ignore", "pipe", "pipe"],
 			timeout: 10_000,
 		});
