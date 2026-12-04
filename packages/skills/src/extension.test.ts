@@ -276,6 +276,8 @@ describe("skills extension packaged directory", () => {
 
 	it("keeps the build's paths out of the man page", async () => {
 		const app = new Crust("demo", { description: "Demo" }).extend(man(), skills({}));
+		// Without it `.Dd` is today's date, which differs between builds across midnight.
+		vi.stubEnv("SOURCE_DATE_EPOCH", "0");
 
 		const [first, second] = [
 			(await buildArtifacts(app)).get(join("man", "demo.1")),
