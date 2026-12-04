@@ -82,7 +82,7 @@
 					"default": true
 				},
 				"precompute": {
-					"description": "Ship the --help and --version output crust build renders, printed without loading the app when no standard stream is a terminal (not on Windows, not with FORCE_COLOR). Default true. The build turns it off for a command, and says why, when the output depends on the environment, the platform or the working directory; set false when it depends on something the build cannot detect, or when help must run Extension hooks or the app's own code.",
+					"description": "Ship the --help and --version output crust build renders (runtime packages and Bun binaries), printed without loading the app when no standard stream is a terminal (not on Windows, not with FORCE_COLOR). Default true. The build turns it off for a command, and says why, when the output depends on the environment, the platform or the working directory; set false when it depends on something the build cannot detect, or when help must run Extension hooks or the app's own code.",
 					"type": "boolean",
 					"default": true
 				}

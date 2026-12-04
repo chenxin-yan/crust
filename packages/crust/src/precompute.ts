@@ -7,7 +7,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { availableParallelism } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
 import type { CommandSnapshot } from "@crustjs/core/tooling";
@@ -157,9 +157,12 @@ async function mapLimit<T, R>(
 	return results;
 }
 
-/** How to start the built CLI: the runtime, its preload flag, and the environment it needs. */
+/**
+ * How to start the built CLI: the runtime and its preload flag, or none for a compiled Bun
+ * executable, which takes the preload from `BUN_OPTIONS`; and the environment it needs.
+ */
 export type PrecomputeRuntime = {
-	command: string;
+	command: string | undefined;
 	preloadFlag: "--preload" | "--import";
 	/** Kept in the isolated pass too (a compiled Crust running as bun needs `BUN_BE_BUN`). */
 	env: NodeJS.ProcessEnv;
@@ -185,7 +188,7 @@ export function bunPrecomputeRuntime(runner: BuildRunner): PrecomputeRuntime {
  * an environment key outside {@link PRECOMPUTE_ENV_ALLOWLIST} or lists the environment, when
  * the two passes differ in any argv's stdout, stderr or exit status, or when no argv exits 0
  * with only stdout. `scratchDir` must lie inside the project, so the copy resolves the same
- * `node_modules`.
+ * `node_modules`. A compiled Bun executable runs itself, with the recorder in `BUN_OPTIONS`.
  */
 export async function precomputeOutputs(
 	bundle: string,
@@ -201,7 +204,12 @@ export async function precomputeOutputs(
 		arch: process.arch === "arm64" ? "x64" : "arm64",
 	};
 	const dir = mkdtempSync(join(scratchDir, "precompute-"));
+	// Outside the project: `BUN_OPTIONS` splits on whitespace and has no quoting.
+	const recorderDir = mkdtempSync(join(tmpdir(), "crust-precompute-"));
 	try {
+		if (/\s/.test(recorderDir)) {
+			return `the temporary directory ${recorderDir} contains whitespace`;
+		}
 		const copy = join(dir, "package");
 		cpSync(packageDir, copy, { recursive: true, verbatimSymlinks: true });
 		const emptyCwd = join(dir, "cwd");
@@ -210,8 +218,8 @@ export async function precomputeOutputs(
 		for (const path of [emptyCwd, home, temp]) {
 			mkdirSync(path);
 		}
-		const buildRecorder = join(dir, "record-build.mjs");
-		const isolatedRecorder = join(dir, "record-isolated.mjs");
+		const buildRecorder = join(recorderDir, "record-build.mjs");
+		const isolatedRecorder = join(recorderDir, "record-isolated.mjs");
 		writeFileSync(buildRecorder, recorderSource(undefined));
 		writeFileSync(isolatedRecorder, recorderSource(fake));
 		const { FORCE_COLOR: _forceColor, ...builtEnv } = buildEnv;
@@ -236,15 +244,22 @@ export async function precomputeOutputs(
 			availableParallelism(),
 			async ({ argv, pass }, index): Promise<PassOutput | undefined> => {
 				const recordPath = join(dir, `record-${index}.json`);
-				const result = await runProcess(
-					runtime.command,
-					[runtime.preloadFlag, pass.recorder, pass.bundle, ...argv],
-					{
-						env: { ...pass.env, CRUST_INTERNAL_PRECOMPUTE_RECORD: recordPath },
-						cwd: pass.cwd,
-						timeout: PASS_TIMEOUT_MS,
-					},
-				).catch(() => undefined);
+				const env: NodeJS.ProcessEnv = {
+					...pass.env,
+					CRUST_INTERNAL_PRECOMPUTE_RECORD: recordPath,
+				};
+				const [command, args] =
+					runtime.command === undefined
+						? [pass.bundle, argv]
+						: [runtime.command, [runtime.preloadFlag, pass.recorder, pass.bundle, ...argv]];
+				if (runtime.command === undefined) {
+					env.BUN_OPTIONS = `--preload ${pass.recorder}`;
+				}
+				const result = await runProcess(command, args, {
+					env,
+					cwd: pass.cwd,
+					timeout: PASS_TIMEOUT_MS,
+				}).catch(() => undefined);
 				if (result === undefined || !existsSync(recordPath)) {
 					return undefined;
 				}
@@ -295,6 +310,7 @@ export async function precomputeOutputs(
 		return outputs;
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
+		rmSync(recorderDir, { recursive: true, force: true });
 	}
 }
 
@@ -314,6 +330,8 @@ export async function resolveTerminalModule(
 	const result = await runProcess(
 		runner.command,
 		[
+			// Without it Bun falls back to its global install cache: another Core than the entry's.
+			"--no-install",
 			"-e",
 			'const { dirname } = require("node:path"); process.stdout.write(Bun.resolveSync("@crustjs/utils/terminal", dirname(Bun.resolveSync("@crustjs/core", process.env.CRUST_INTERNAL_ENTRY_DIR))));',
 		],

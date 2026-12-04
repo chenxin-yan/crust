@@ -132,7 +132,9 @@ Code your CLI reaches only through `import()` is loaded when a command first run
 
 ### Precomputed help and version
 
-A runtime package prints `--help`, `--version` and `<command> --help` without loading your app when none of stdin, stdout and stderr is a terminal (a pipe, a file, an agent), outside Windows, and with `FORCE_COLOR` unset: `crust build` runs the built CLI for each of them and ships what it printed in `bin/<command>.precomputed.json`, beside the bundle. Only that exact argv qualifies; an alias, `-h`, an extra flag or another order runs the app as before. The build prints one line per command, such as `Precomputed: 32 output(s) of --help and --version for my-cli`.
+Runtime packages and Bun binaries print `--help`, `--version` and `<command> --help` without loading your app when none of stdin, stdout and stderr is a terminal (a pipe, a file, an agent), outside Windows, and with `FORCE_COLOR` unset: `crust build` runs the built CLI for each of them and ships what it printed, in `bin/<command>.precomputed.json` beside a package's bundle, or as a file embedded in each binary, read only for these argvs. Only that exact argv qualifies; an alias, `-h`, an extra flag or another order runs the app as before. The build prints one line per command, such as `Precomputed: 32 output(s) of --help and --version for my-cli`. Node.js binaries do not precompute: their line reads `off for my-cli: not built for Node single executables`.
+
+All three streams must be redirected because the build renders the text with all three redirected, and the shortcut vouches only for that state. So `my-cli --help | less` typed at a terminal, where stdin and stderr are still the terminal, runs your app as before.
 
 The build runs each argv twice, once as it runs and once from a copy of the package in an empty directory with an almost empty environment, another time zone, and another platform and architecture reported, and turns precomputation off for the command, naming the reason, when:
 
@@ -140,7 +142,9 @@ The build runs each argv twice, once as it runs and once from a copy of the pack
 - any output, error output or exit status differs between the two runs;
 - `--no-validate` skips the Command Snapshot, which lists the commands.
 
-An output that exits non-zero or writes to stderr is left to the app. With precomputed output, a piped `--help` runs no Extension hooks and none of your entry's top-level code, and the build itself runs your CLI with these argvs. Set `"crust": { "precompute": false }` when help must run them, or when it depends on something the build cannot see, such as a file outside the package, the clock, or a runtime version. Binaries do not precompute yet.
+A Bun binary's runs use an executable for the build machine compiled like the shipped ones, with the text left out; binaries for other targets ship the same text. That is why the second run reports another platform.
+
+An output that exits non-zero or writes to stderr is left to the app. With precomputed output, a piped `--help` runs no Extension hooks and none of your entry's top-level code, and the build itself runs your CLI with these argvs. Set `"crust": { "precompute": false }` when help must run them, or when it depends on something the build cannot see, such as a file outside the package, the clock, or a runtime version.
 
 ### Choose an artifact to ship
 

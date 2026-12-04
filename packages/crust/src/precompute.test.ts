@@ -16,6 +16,7 @@ import { which } from "@crustjs/utils/process";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { build } from "./build.ts";
+import { BUN_TARGETS, hostTarget } from "./targets.ts";
 
 const packageDir = (name: string) => {
 	let dir = dirname(fileURLToPath(import.meta.resolve(name)));
@@ -26,18 +27,31 @@ const packageDir = (name: string) => {
 };
 const node = which("node");
 
-/** An entry whose `greet` flag default, shown by `greet --help`, is `greeting` (source). */
-const entry = (greeting: string) =>
+/**
+ * An entry whose `greet` flag default, shown by `greet --help`, is `greeting` (source). It sets
+ * `globalThis.appRan` first, so a preload can tell whether any of the app ran.
+ */
+const entry = (greeting: string, extensions = 'help(), version("1.2.3")') =>
+	`globalThis.appRan = true;\n` +
 	`import { Crust, defineCommand } from "@crustjs/core";\n` +
 	`import { help, version } from "@crustjs/extensions";\n` +
 	`const greet = defineCommand("greet", { description: "Greet" }, (c) => c.flags({ name: { type: "string", default: ${greeting}, description: "Name" } }).action(({ flags, stdout }) => stdout(flags.name)));\n` +
-	`await new Crust("pre", { description: "Precompute test" }).extend(help(), version("1.2.3")).add(greet).execute();\n`;
+	`await new Crust("pre", { description: "Precompute test" }).extend(${extensions}).add(greet).execute();\n`;
+
+const ARGVS = [["--help"], ["--version"], ["greet", "--help"]];
 
 describe.skipIf(node === null || process.platform === "win32")("precomputed output", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-precompute-"));
 	const bin = join(tmpDir, ".crust", "root", "bin");
 	const sidecar = join(bin, "pre.precomputed.json");
-	const buildProject = async (greeting: string, crust: Record<string, unknown> = {}) => {
+	const host = hostTarget(BUN_TARGETS);
+	const executable =
+		host && join(tmpDir, ".crust", BUN_TARGETS.info[host].alias, "bin", `pre-${host}`);
+	const buildProject = async (
+		source: string,
+		crust: Record<string, unknown> = {},
+		options: { validate?: boolean | undefined; files?: Record<string, string> | undefined } = {},
+	) => {
 		rmSync(tmpDir, { recursive: true, force: true });
 		mkdirSync(join(tmpDir, "src"), { recursive: true });
 		mkdirSync(join(tmpDir, "node_modules", "@crustjs"), { recursive: true });
@@ -52,13 +66,21 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 				crust: { runtime: "node", artifact: "package", ...crust },
 			}),
 		);
-		writeFileSync(join(tmpDir, "src", "cli.ts"), entry(greeting));
+		writeFileSync(join(tmpDir, "src", "cli.ts"), source);
+		for (const [file, content] of Object.entries(options.files ?? {})) {
+			writeFileSync(join(tmpDir, file), content);
+		}
 		const logged: Array<string> = [];
-		await build({ cwd: tmpDir, typecheck: false, onLog: (line) => logged.push(line) });
+		await build({
+			cwd: tmpDir,
+			typecheck: false,
+			validate: options.validate,
+			onLog: (line) => logged.push(line),
+		});
 		return logged.flatMap((line) => (line.includes("Precomputed:") ? [line.trim()] : []));
 	};
-	const run = (args: Array<string>, env: NodeJS.ProcessEnv = {}) => {
-		const { stdout, stderr, status } = spawnSync(node!, [join(bin, "pre.js"), ...args], {
+	const spawn = (command: string, args: Array<string>, env: NodeJS.ProcessEnv = {}) => {
+		const { stdout, stderr, status } = spawnSync(command, args, {
 			encoding: "utf8",
 			env: { PATH: process.env.PATH, ...env },
 			stdio: ["ignore", "pipe", "pipe"],
@@ -66,16 +88,18 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		});
 		return { stdout, stderr, status };
 	};
+	const run = (args: Array<string>, env: NodeJS.ProcessEnv = {}) =>
+		spawn(node!, [join(bin, "pre.js"), ...args], env);
 
 	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
 
 	it("ships help and version beside the bundle, printed as the app prints them", async () => {
-		expect(await buildProject('"anon"')).toEqual([
+		expect(await buildProject(entry('"anon"'))).toEqual([
 			"Precomputed: 3 output(s) of --help and --version for pre",
 		]);
 		const outputs = JSON.parse(readFileSync(sidecar, "utf8"));
 		expect(Object.keys(outputs)).toEqual(["--help", "--version", "greet\0--help"]);
-		for (const argv of [["--help"], ["--version"], ["greet", "--help"]]) {
+		for (const argv of ARGVS) {
 			const fast = run(argv);
 			// FORCE_COLOR=0 skips the precomputed output and colours nothing: the app's own answer.
 			expect(fast).toEqual(run(argv, { FORCE_COLOR: "0" }));
@@ -92,32 +116,96 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		expect(run(["--version"]).stdout).toBe("pre v1.2.3\n");
 	}, 60_000);
 
-	it("stays off when a definition reads an environment variable", async () => {
-		expect(await buildProject('process.env.PRE_NAME ?? "anon"')).toEqual([
-			"Precomputed: off for pre: it reads PRE_NAME from the environment",
-		]);
-		expect(existsSync(sidecar)).toBe(false);
-		expect(readFileSync(join(bin, "pre.js"), "utf8")).not.toContain("precomputed");
-	}, 60_000);
+	describe.skipIf(executable === null)("in a Bun binary", () => {
+		it.each([true, false])(
+			"embeds help and version, printed without running the app (crust.lazy %s)",
+			async (lazy) => {
+				expect(
+					await buildProject(entry('"anon"'), { runtime: "bun", artifact: "binary", lazy }),
+				).toEqual(["Precomputed: 3 output(s) of --help and --version for pre"]);
+				const marker = join(tmpDir, "marker.js");
+				const ranFile = join(tmpDir, "ran");
+				writeFileSync(
+					marker,
+					`process.on("exit", () => require("node:fs").writeFileSync(${JSON.stringify(ranFile)}, String(globalThis.appRan === true)));\n`,
+				);
+				const ran = (args: Array<string>, env: NodeJS.ProcessEnv = {}) => {
+					const result = spawn(executable!, args, { BUN_OPTIONS: `--preload ${marker}`, ...env });
+					return { ...result, ran: readFileSync(ranFile, "utf8") };
+				};
+				for (const argv of ARGVS) {
+					const fast = ran(argv);
+					const app = ran(argv, { FORCE_COLOR: "0" });
+					expect(fast.ran).toBe("false");
+					expect(app.ran).toBe("true");
+					expect({ ...fast, ran: "" }).toEqual({ ...app, ran: "" });
+				}
+				expect(ran(["-h"]).ran).toBe("true");
+				expect(ran(["greet"])).toMatchObject({ stdout: "anon\n", ran: "true" });
+			},
+			120_000,
+		);
+	});
 
-	it("stays off when help depends on the platform", async () => {
-		expect(await buildProject('process.platform === "darwin" ? "mac" : "other"')).toEqual([
-			"Precomputed: off for pre: `greet --help` prints differently in another directory, environment or platform",
-		]);
-		expect(existsSync(sidecar)).toBe(false);
-	}, 60_000);
+	it.each([
+		{
+			reason: "crust.precompute is false",
+			source: entry('"anon"'),
+			crust: { precompute: false },
+		},
+		{
+			reason: "--no-validate skips the Command Snapshot",
+			source: entry('"anon"'),
+			validate: false,
+		},
+		{
+			reason: "it reads PRE_NAME from the environment",
+			source: entry('process.env.PRE_NAME ?? "anon"'),
+		},
+		{
+			reason: "`greet --help` prints differently in another directory, environment or platform",
+			source: entry('process.platform === "darwin" ? "mac" : "other"'),
+		},
+		{
+			reason: "`greet --help` prints differently in another directory, environment or platform",
+			source: entry("process.cwd()"),
+		},
+		{
+			reason: "no --help or --version exits 0 with only standard output",
+			source: entry('"anon"', ""),
+		},
+		{
+			reason: "a crust.bunPlugins onLoad hook replaced the entry",
+			source: entry('"anon"'),
+			crust: { bunPlugins: ["./entry-plugin.ts"] },
+			files: {
+				"entry-plugin.ts":
+					'export default { name: "entry", setup(build) { build.onLoad({ filter: /cli\\.ts$/ }, async ({ path }) => ({ contents: await Bun.file(path).text(), loader: "ts" })); } };\n',
+			},
+		},
+	])(
+		"stages no check and no outputs when off: $reason",
+		async ({ reason, source, crust, validate, files }) => {
+			expect(await buildProject(source, crust, { validate, files })).toEqual([
+				`Precomputed: off for pre: ${reason}`,
+			]);
+			expect(existsSync(sidecar)).toBe(false);
+			expect(readFileSync(join(bin, "pre.js"), "utf8")).not.toContain("precomputed");
+		},
+		60_000,
+	);
 
-	it("stays off when help depends on the working directory", async () => {
-		const logged = await buildProject("process.cwd()");
-		expect(logged).toEqual([
-			"Precomputed: off for pre: `greet --help` prints differently in another directory, environment or platform",
-		]);
-	}, 60_000);
-
-	it("stays off with crust.precompute false", async () => {
-		expect(await buildProject('"anon"', { precompute: false })).toEqual([
-			"Precomputed: off for pre: crust.precompute is false",
-		]);
-		expect(existsSync(sidecar)).toBe(false);
-	}, 60_000);
+	it.skipIf(executable === null)(
+		"embeds no check in a Bun binary when off",
+		async () => {
+			expect(
+				await buildProject(entry('process.env.PRE_NAME ?? "anon"'), {
+					runtime: "bun",
+					artifact: "binary",
+				}),
+			).toEqual(["Precomputed: off for pre: it reads PRE_NAME from the environment"]);
+			expect(readFileSync(executable!).includes("pre.outputs")).toBe(false);
+		},
+		120_000,
+	);
 });

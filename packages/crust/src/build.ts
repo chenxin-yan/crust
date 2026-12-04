@@ -1,6 +1,8 @@
 import {
+	cpSync,
 	existsSync,
 	mkdirSync,
+	mkdtempSync,
 	readFileSync,
 	realpathSync,
 	renameSync,
@@ -64,7 +66,13 @@ import {
 } from "./precompute.ts";
 import type { PrecomputeRuntime } from "./precompute.ts";
 import { buildEntrypoint } from "./snapshot.ts";
-import { BUILD_RUNTIMES, BUN_TARGETS, NODE_TARGETS, resolveTargets } from "./targets.ts";
+import {
+	BUILD_RUNTIMES,
+	BUN_TARGETS,
+	NODE_TARGETS,
+	hostTarget,
+	resolveTargets,
+} from "./targets.ts";
 import type { BuildRuntime, BunTarget, NodeTarget } from "./targets.ts";
 
 function readUserPackageJson(cwd: string): JsonObject {
@@ -636,6 +644,34 @@ const precomputeLine = (command: string, result: string | number) =>
 	`    ${dim("Precomputed:")} ${typeof result === "number" ? `${result} output(s) of --help and --version for ${command}` : `off for ${command}: ${result}`}`;
 
 /**
+ * What every form needs before precomputing `command`: its argvs, the `@crustjs/utils/terminal`
+ * the check imports, and a scratch directory; or the reason precomputation is off.
+ */
+async function precomputeSetup(
+	command: string,
+	entry: string,
+	plan: BuildPlan,
+	runner: BuildRunner,
+	argvs: PrecomputeArgvs,
+): Promise<{ argvs: Array<Array<string>>; terminal: string; scratch: string } | string> {
+	const commandArgvs = argvs?.get(command);
+	if (!plan.precompute) {
+		return "crust.precompute is false";
+	}
+	if (commandArgvs === undefined) {
+		return "--no-validate skips the Command Snapshot";
+	}
+	const terminal = await resolveTerminalModule(entry, runner);
+	if (terminal === undefined) {
+		return "@crustjs/utils/terminal cannot be resolved from the entry's @crustjs/core";
+	}
+	// In the lock directory: inside the project, removed with the lock, never published.
+	const scratch = join(dirname(plan.stageDir), "precompute");
+	mkdirSync(scratch, { recursive: true });
+	return { argvs: commandArgvs, terminal, scratch };
+}
+
+/**
  * Bundles a runtime package entry to `outfile`; with precomputation, the bundle imports a check
  * first and its `--help` and `--version` outputs are written beside it ({@link precomputeOutputs}).
  * Whenever precomputation is off the bundle is built as without it, and the line says why.
@@ -651,12 +687,9 @@ async function buildPackageBundle(
 ): Promise<void> {
 	const command = basename(outfile, ".js");
 	const precomputed = async (): Promise<number | string> => {
-		const commandArgvs = argvs?.get(command);
-		if (!plan.precompute) {
-			return "crust.precompute is false";
-		}
-		if (commandArgvs === undefined) {
-			return "--no-validate skips the Command Snapshot";
+		const setup = await precomputeSetup(command, entry, plan, runner, argvs);
+		if (typeof setup === "string") {
+			return setup;
 		}
 		let runtime: PrecomputeRuntime;
 		if (target === "bun") {
@@ -668,28 +701,33 @@ async function buildPackageBundle(
 			}
 			runtime = { command: node, preloadFlag: "--import", env: {} };
 		}
-		const terminal = await resolveTerminalModule(entry, runner);
-		if (terminal === undefined) {
-			return "@crustjs/utils/terminal cannot be resolved from the entry's @crustjs/core";
-		}
-		// In the lock directory: inside the project, removed with the lock, never published.
-		const scratch = join(dirname(plan.stageDir), "precompute");
-		mkdirSync(scratch, { recursive: true });
-		const check = join(scratch, `${command}.check.js`);
+		const check = join(setup.scratch, `${command}.check.js`);
 		const sidecar = precomputedSidecarName(command);
-		writeFileSync(check, precomputedCheckSource(terminal, { sidecar }));
-		await execScriptBuild(target, entry, outfile, plan, runner, `import ${JSON.stringify(check)};`);
+		writeFileSync(check, precomputedCheckSource(setup.terminal, { sidecar }));
+		try {
+			await execScriptBuild(
+				target,
+				entry,
+				outfile,
+				plan,
+				runner,
+				`import ${JSON.stringify(check)};`,
+			);
+		} catch {
+			// The build without the check below reports the entry's own errors.
+			return "the entry does not build with the check";
+		}
 		if (!readFileSync(outfile, "utf8").includes(sidecar)) {
 			return "a crust.bunPlugins onLoad hook replaced the entry";
 		}
 		const outputs = await precomputeOutputs(
 			outfile,
 			dirname(dirname(outfile)),
-			commandArgvs,
+			setup.argvs,
 			plan.cwd,
 			runtime,
 			runner.env,
-			scratch,
+			setup.scratch,
 		);
 		if (typeof outputs === "string") {
 			return outputs;
@@ -702,6 +740,74 @@ async function buildPackageBundle(
 		await execScriptBuild(target, entry, outfile, plan, runner);
 	}
 	io.stdout(precomputeLine(command, result));
+}
+
+/**
+ * Prepares the precomputed output of a Bun binary's `command`; returns the entry prefix every
+ * target compiles with, or undefined when precomputation is off (the line says why). The outputs
+ * are embedded in the executable as a file the check reads only for `--help` and `--version`.
+ * The passes run a host-target executable compiled like the shipped ones, from a copy of the
+ * staged root package (which holds the same artifact directories as a platform `bin/`), with
+ * the embedded outputs empty so it runs the app; the shipped executables differ only in that
+ * file's content and its embedded name.
+ */
+async function prepareBinaryPrecompute(
+	command: string,
+	entry: string,
+	plan: Extract<BuildPlan, { runtime: "bun"; artifact: "binary" }>,
+	runner: BuildRunner,
+	argvs: PrecomputeArgvs,
+	io: LineIO,
+): Promise<string | undefined> {
+	const precomputed = async (): Promise<string | { prefix: string; size: number }> => {
+		const setup = await precomputeSetup(command, entry, plan, runner, argvs);
+		if (typeof setup === "string") {
+			return setup;
+		}
+		const host = hostTarget(BUN_TARGETS);
+		if (host === null) {
+			return "the build machine runs no Bun binary target";
+		}
+		const outputsFile = join(setup.scratch, `${command}.outputs.json`);
+		writeFileSync(outputsFile, "{}");
+		const check = join(setup.scratch, `${command}.check.js`);
+		writeFileSync(check, precomputedCheckSource(setup.terminal, { embedded: outputsFile }));
+		const prefix = `import ${JSON.stringify(check)};`;
+		const passDir = mkdtempSync(join(setup.scratch, `${command}-binary-`));
+		try {
+			cpSync(join(plan.stageDir, "root"), passDir, { recursive: true, verbatimSymlinks: true });
+			const executable = join(passDir, command);
+			try {
+				await execBuild(entry, executable, host, plan, runner, prefix);
+			} catch {
+				// The target builds without the check report the entry's own errors.
+				return "the entry does not build with the check";
+			}
+			// The embedded file's name is in the executable only when the check made it in.
+			if (!readFileSync(executable).includes(`${command}.outputs`)) {
+				return "a crust.bunPlugins onLoad hook replaced the entry";
+			}
+			const outputs = await precomputeOutputs(
+				executable,
+				passDir,
+				setup.argvs,
+				plan.cwd,
+				{ command: undefined, preloadFlag: "--preload", env: {} },
+				runner.env,
+				setup.scratch,
+			);
+			if (typeof outputs === "string") {
+				return outputs;
+			}
+			writeFileSync(outputsFile, precomputedOutputsJson(outputs));
+			return { prefix, size: outputs.size };
+		} finally {
+			rmSync(passDir, { recursive: true, force: true });
+		}
+	};
+	const result = await precomputed();
+	io.stdout(precomputeLine(command, typeof result === "string" ? result : result.size));
+	return typeof result === "string" ? undefined : result.prefix;
 }
 
 /**
@@ -792,23 +898,38 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 	const compiler: BuildCompiler = await resolveBinaryCompiler(plan.userPackageJson, plan.cwd);
 	printCompiler(compiler);
 	assertTargetsBuildableWithoutBun(plan.targets, compiler.runner);
-	const distribution: Distribution<BunTarget> = {
-		table: BUN_TARGETS,
-		targets: plan.targets,
-		embeddedRuntimeVersion: compiler.version,
-		execute: async (entry, outfile, target) => {
-			const chunks = await execBuild(entry, outfile, target, plan, compiler.runner);
-			if (chunks > 0) {
-				io.stdout(`    ${dim("Lazy:")} ${chunks} chunk(s) loaded on use`);
-			}
-		},
-	};
 	return {
 		snapshotRunner: compiler.runner,
-		stage: (reports) => {
-			for (const { command } of plan.entries) {
-				io.stdout(precomputeLine(command, "not built for Bun binaries yet"));
-			}
+		stage: (reports, argvs) => {
+			// Per command, once, on its first target: the staged root package exists by then.
+			const prefixes = new Map<string, Promise<string | undefined>>();
+			const distribution: Distribution<BunTarget> = {
+				table: BUN_TARGETS,
+				targets: plan.targets,
+				embeddedRuntimeVersion: compiler.version,
+				execute: async (entry, outfile, target) => {
+					let prefix = prefixes.get(entry);
+					if (prefix === undefined) {
+						const command = plan.entries.find(({ entryPath }) => entryPath === entry)?.command;
+						prefix =
+							command === undefined
+								? Promise.resolve(undefined)
+								: prepareBinaryPrecompute(command, entry, plan, compiler.runner, argvs, io);
+						prefixes.set(entry, prefix);
+					}
+					const chunks = await execBuild(
+						entry,
+						outfile,
+						target,
+						plan,
+						compiler.runner,
+						await prefix,
+					);
+					if (chunks > 0) {
+						io.stdout(`    ${dim("Lazy:")} ${chunks} chunk(s) loaded on use`);
+					}
+				},
+			};
 			return runDistributeBuild(plan, distribution, io, reports);
 		},
 	};

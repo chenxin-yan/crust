@@ -214,6 +214,7 @@ async function runBunPluginDriver(
  * @param outfilePath - Absolute path to the output binary
  * @param target - Bun compile target
  * @param runner - The selected Bun compiler (`resolveBinaryCompiler`)
+ * @param entryPrefix - Code put before the entry's own, on its first line (see `execScriptBuild`)
  * @returns The number of chunks embedded besides the entry; 0 when nothing was split
  * @throws {Error} If the build fails
  */
@@ -223,16 +224,33 @@ export async function execBuild(
 	target: BunTarget,
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
+	entryPrefix?: string,
 ): Promise<number> {
 	if (!settings.lazy) {
-		await compileExecutable(entryPath, outfilePath, target, settings, runner, undefined);
+		await compileExecutable(
+			entryPath,
+			outfilePath,
+			target,
+			settings,
+			runner,
+			undefined,
+			entryPrefix,
+		);
 		return 0;
 	}
 	// Only read back to count the chunks; never staged.
 	const metafile = `${outfilePath}.metafile.json`;
 	try {
 		try {
-			await compileExecutable(entryPath, outfilePath, target, settings, runner, metafile);
+			await compileExecutable(
+				entryPath,
+				outfilePath,
+				target,
+				settings,
+				runner,
+				metafile,
+				entryPrefix,
+			);
 		} catch (error) {
 			if (!(error instanceof Error)) {
 				throw error;
@@ -258,9 +276,10 @@ async function compileExecutable(
 	settings: BundleSettings,
 	runner: BuildRunner,
 	metafile: string | undefined,
+	entryPrefix: string | undefined,
 ): Promise<void> {
 	const compileTarget = bunCompileTarget(target, runner);
-	if (settings.bunPlugins.length > 0) {
+	if (settings.bunPlugins.length > 0 || entryPrefix !== undefined) {
 		const build: BunPluginDriverBuild = {
 			entrypoints: [entryPath],
 			minify: settings.minify,
@@ -280,7 +299,17 @@ async function compileExecutable(
 			build.bytecode = true;
 			build.format = "esm";
 		}
-		await runBunPluginDriver(build, outfilePath, settings, runner, undefined, metafile);
+		await runBunPluginDriver(
+			build,
+			outfilePath,
+			settings,
+			runner,
+			undefined,
+			metafile,
+			entryPrefix === undefined
+				? undefined
+				: { paths: [entryPath, await realpath(entryPath)], code: entryPrefix },
+		);
 		return;
 	}
 	const args = createBunCompileArgs(
