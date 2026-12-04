@@ -76,25 +76,26 @@ export function precomputedCheckSource(
 ${"embedded" in outputs ? `import embeddedOutputs from ${JSON.stringify(outputs.embedded)} with { type: "file" };\n` : ""}{
 	const argv = process.argv.slice(2);
 	const last = argv.at(-1);
-	if ((last === "--help" || last === "--version") && process.platform !== "win32" && process.env.FORCE_COLOR === undefined && !isTerminal(1) && !isTerminal(2) && !isTerminal(0)) {
+	// A function, so a run compiles none of it: inline, the unused code cost Bun 0.6 M instructions per run.
+	const print = () => {
+		if (process.platform === "win32" || process.env.FORCE_COLOR !== undefined || isTerminal(1) || isTerminal(2) || isTerminal(0)) return;
 		let text;
 		try {
 			const outputs = JSON.parse(process.getBuiltinModule("node:fs").readFileSync(${file}, "utf8"));
 			const key = argv.join("\\0");
 			if (Object.hasOwn(outputs, key) && typeof outputs[key] === "string") text = outputs[key];
 		} catch {}
-		if (text !== undefined) {
-			let written = false;
-			try {
-				writeProcessOutput(1, text);
-				written = true;
-			} catch (error) {
-				if (error?.cause === "SIGPIPE") process.exit(141);
-				// shortcut: another write failure leaves the run to the app, which may repeat bytes already written; track the offset if one is ever seen.
-			}
-			if (written) process.exit(0);
+		if (text === undefined) return;
+		try {
+			writeProcessOutput(1, text);
+		} catch (error) {
+			if (error?.cause === "SIGPIPE") process.exit(141);
+			// shortcut: another write failure leaves the run to the app, which may repeat bytes already written; track the offset if one is ever seen.
+			return;
 		}
-	}
+		process.exit(0);
+	};
+	if (last === "--help" || last === "--version") print();
 }
 `;
 }
