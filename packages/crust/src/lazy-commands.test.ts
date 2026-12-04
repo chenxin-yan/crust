@@ -307,7 +307,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		]);
 	}, 60_000);
 
-	it("keeps a .js module holding JSX eager instead of failing the build", async () => {
+	it("keeps a .js module holding JSX eager, with a line, instead of failing the build", async () => {
 		const dir = project("jsx", {
 			"tsconfig.json": JSON.stringify({ compilerOptions: { jsx: "react", jsxFactory: "h" } }),
 			// Bun's bundler reads a .js file as JSX.
@@ -325,7 +325,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			settings(dir),
 		);
 		expect(Object.keys(modules)).toEqual([join(dir, "hello.ts")]);
-		expect(kept).toEqual([]);
+		expect(kept).toEqual(["view.js: its source could not be transpiled (Unexpected <)"]);
 	}, 60_000);
 
 	it.each([

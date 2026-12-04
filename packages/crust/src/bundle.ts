@@ -160,8 +160,9 @@ if (options.lazyCandidates) {
 		let js;
 		try {
 			js = new Bun.Transpiler({ loader: loaderOf(file) }).transformSync(new TextDecoder().decode(await Bun.file(file).bytes()));
-		} catch {
+		} catch (error) {
 			// The bundler parses a .js file as JSX, which the js loader rejects; such a module stays eager.
+			candidates.push({ file, reason: "its source could not be transpiled (" + (error instanceof Error ? error.message : String(error)).split("\n")[0] + ")" });
 			continue;
 		}
 		const back = (imports[file] ?? []).find((next) => reaches(next, file));
@@ -390,7 +391,7 @@ const jsonArray = (value: JsonValue | undefined): ReadonlyArray<JsonValue> =>
  *
  * Two Bun driver runs. The first takes the bundler's static graph and, for each project module
  * the entry imports statically, its source as `Bun.Transpiler` prints it, or why it cannot be
- * lazy: it imports the entry, or it is in an import cycle. This process judges each source
+ * lazy: its source cannot be transpiled, it imports the entry, or it is in an import cycle. This process judges each source
  * ({@link commandModuleSource}); a module that exports no `defineCommand()` result is not a
  * command module and stays eager without a line. The second run imports only the command
  * modules that passed, as the
@@ -446,11 +447,12 @@ export async function discoverLazyCommands(
 		const kept: Array<string> = [];
 		const verify: Record<string, Record<string, string>> = {};
 		for (const candidate of jsonArray(isJsonObject(found) ? found.candidates : undefined)) {
-			if (
-				!isJsonObject(candidate) ||
-				typeof candidate.file !== "string" ||
-				typeof candidate.js !== "string"
-			) {
+			if (!isJsonObject(candidate) || typeof candidate.file !== "string") {
+				continue;
+			}
+			// Without a source, whether it is a command module is unknown, so it gets a line either way.
+			if (typeof candidate.js !== "string") {
+				kept.push(`${relative(settings.cwd, candidate.file)}: ${String(candidate.reason)}`);
 				continue;
 			}
 			const source = commandModuleSource(candidate.js);
