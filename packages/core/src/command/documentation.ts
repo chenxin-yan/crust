@@ -20,7 +20,8 @@ export function formatDefault(value: DeclaredDefault): string {
 /**
  * Format a documented command, argument or flag's description and its deprecation/env/default/choice
  * annotations, each passed through `formatAnnotation`. `env` is the variable *names* only, joined
- * with commas; renderers never see their values.
+ * with commas; renderers never see their values. Pass an argument's `description`, `default` and
+ * `choices`, not the argument: an Extension's own argument field may be named `env` or `deprecated`.
  */
 export function formatDescription(
 	documented: {

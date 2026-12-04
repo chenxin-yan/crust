@@ -540,7 +540,19 @@ function formatFieldDescription(field: DocumentationArg | DocumentationFlag): st
 	]
 		.filter(Boolean)
 		.join(". ");
-	return formatDescription({ ...field, description }, markdownCodeSpan) || "-";
+	// Not `field` itself: an Extension's argument field may share a name formatDescription reads.
+	return (
+		formatDescription(
+			{
+				description,
+				default: field.default,
+				choices: field.choices,
+				env: flag?.env,
+				deprecated: flag?.deprecated,
+			},
+			markdownCodeSpan,
+		) || "-"
+	);
 }
 
 /**

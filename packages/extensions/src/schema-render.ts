@@ -80,7 +80,12 @@ export function renderCommandIndex(root: CommandSnapshot, consumer: string): str
 					item(
 						markdownCodeSpan(arg.token),
 						valueLabel(arg.type, false, false),
-						formatDescription(arg),
+						// Not `arg` itself: an Extension's argument field may share a name formatDescription reads.
+						formatDescription({
+							description: arg.description,
+							default: arg.default,
+							choices: arg.choices,
+						}),
 					),
 				);
 			}

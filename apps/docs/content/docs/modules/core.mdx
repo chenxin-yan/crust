@@ -69,7 +69,7 @@ Each documentation entry holds the Command Snapshot it documents as `snapshot`, 
 
 An entry's `children` are documented the first time they are read, and documenting a child builds it if it is defined lazily. A renderer that only lists a command's children, as help does, calls `listedChildren()` instead: it reads nothing from a child but its `meta`.
 
-`formatDescription()` takes the documented thing, a documentation entry, argument or flag, or an object with any of their `description`, `default`, `choices`, `env` and `deprecated`, and an optional function that styles each annotation: `formatDescription(flag, dim)`.
+`formatDescription()` takes a documentation entry or flag, or an object with any of their `description`, `default`, `choices`, `env` and `deprecated`, and an optional function that styles each annotation: `formatDescription(flag, dim)`. For an argument, pass its `description`, `default` and `choices`, not the argument: an Extension's own argument field may be named `env` or `deprecated`.
 
 | Export                                                                             | Role                                                                 |
 | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------- |

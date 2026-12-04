@@ -1,5 +1,5 @@
 import type { ArgDef, CommandSnapshot } from "@crustjs/core";
-import { Crust, defineCommand, defineContext } from "@crustjs/core";
+import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 import { confirmation, json, schema } from "@crustjs/extensions";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -702,6 +702,18 @@ describe("renderSkill", () => {
 			expect(serve).toContain(
 				"| `--format` | string | No | Output format `[env: SERVE_FORMAT]` `[choices: json, text]` |",
 			);
+		});
+
+		it("reads no env or deprecated annotation from an Extension's argument field", async () => {
+			const owned = { env: { hint: "local" }, deprecated: "x" };
+			const app = new Crust("app")
+				.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
+				.args({ name: "file", type: "string", description: "The file", ...(owned as object) })
+				.action(() => {});
+			const files = renderSkill(await app.snapshot(), baseMeta);
+			const content = expectTextContent(findFile(files, "commands/app.md"));
+
+			expect(content).toContain("| `file` | string | No | The file |");
 		});
 
 		it("lists the command's aliases and its deprecation under its heading", async () => {
