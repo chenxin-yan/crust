@@ -21,19 +21,14 @@ const PASS_TIMEOUT_MS = 30_000;
 const PROBE_ARGVS = 2;
 
 /**
- * Environment variables a precomputed output may read. Crust's colour detection reads the first
- * four, and on a non-terminal without `FORCE_COLOR` (the only case the shipped check answers)
- * they cannot turn colour on. Node's module loader reads `WATCH_REPORT_DEPENDENCIES`, which only
- * `node --watch` sets, to send loaded file names to its parent. Every other key read during a
- * pass turns precomputation off.
+ * Environment variables a precomputed output may read. Crust's colour detection reads
+ * `FORCE_COLOR` first, and the shipped check falls through when it is set; with it unset on a
+ * non-terminal (the state the passes run in) the detection reads no other variable, so a read of
+ * `NO_COLOR`, `TERM` or `COLORTERM` is the app's and turns precomputation off. Node's module
+ * loader reads `WATCH_REPORT_DEPENDENCIES`, which only `node --watch` sets, to send loaded file
+ * names to its parent. Every other key read during a pass turns precomputation off.
  */
-export const PRECOMPUTE_ENV_ALLOWLIST = [
-	"FORCE_COLOR",
-	"NO_COLOR",
-	"TERM",
-	"COLORTERM",
-	"WATCH_REPORT_DEPENDENCIES",
-] as const;
+export const PRECOMPUTE_ENV_ALLOWLIST = ["FORCE_COLOR", "WATCH_REPORT_DEPENDENCIES"] as const;
 
 /** Root `--help` and `--version`, and `--help` under every command path (canonical names only). */
 export function precomputedArgvs(snapshot: CommandSnapshot): Array<Array<string>> {

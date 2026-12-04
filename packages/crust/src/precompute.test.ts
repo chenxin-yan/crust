@@ -185,6 +185,11 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 			reason: "it reads PRE_NAME from the environment",
 			source: entry('process.env.PRE_NAME ?? "anon"'),
 		},
+		// Crust's colour detection reads these only on a terminal or with FORCE_COLOR; the app's own reads count.
+		...["TERM", "NO_COLOR", "COLORTERM"].map((name) => ({
+			reason: `it reads ${name} from the environment`,
+			source: entry(`process.env.${name} === "dumb" ? "plain" : "rich"`),
+		})),
 		{
 			reason: "`greet --help` prints differently in another directory, environment or platform",
 			source: entry('process.platform === "darwin" ? "mac" : "other"'),

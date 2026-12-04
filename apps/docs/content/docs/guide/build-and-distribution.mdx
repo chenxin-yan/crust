@@ -138,7 +138,7 @@ All three streams must be redirected because the build renders the text with all
 
 The build runs each argv twice, once as it runs and once from a copy of the package in an empty directory with an almost empty environment, another time zone, and another platform and architecture reported, and turns precomputation off for the command, naming the reason, when:
 
-- the CLI reads an environment variable other than `FORCE_COLOR`, `NO_COLOR`, `TERM` and `COLORTERM` (which cannot colour output to a non-terminal), or lists the environment;
+- the CLI reads an environment variable other than `FORCE_COLOR` (with it set, the app runs) and `WATCH_REPORT_DEPENDENCIES` (set only by `node --watch`), or lists the environment. Crust's colour detection reads `NO_COLOR`, `TERM` and `COLORTERM` only on a terminal or with `FORCE_COLOR` set, so a read of them here is your CLI's;
 - any output, error output or exit status differs between the two runs;
 - `--no-validate` skips the Command Snapshot, which lists the commands.
 
