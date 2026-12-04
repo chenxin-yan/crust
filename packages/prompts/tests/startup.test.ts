@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { expect, it } from "vite-plus/test";
 
@@ -24,7 +25,7 @@ Intl.Segmenter = class extends Segmenter {
 		segmenters++;
 	}
 };
-await import(${JSON.stringify(entry)});
+await import(${JSON.stringify(pathToFileURL(entry).href)});
 const readline = process.moduleLoadList.includes("NativeModule readline");
 console.log(JSON.stringify({ segmenters, readline }));
 `,
