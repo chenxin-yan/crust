@@ -1,6 +1,6 @@
 import { Crust, defineCommand, unknownCommand } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { didYouMean } from "./did-you-mean.ts";
 import { jsonInput } from "./json-input.ts";
@@ -51,9 +51,14 @@ describe("didYouMean", () => {
 			.add(defineCommand("zebra", { aliases: ["cap"] }, (cmd) => cmd.action(() => {})))
 			.add(defineCommand("cat", (cmd) => cmd.action(() => {})));
 
+		// localeCompare loads ICU collation, about 67 M instructions on Node.
+		const localeCompare = vi.spyOn(String.prototype, "localeCompare");
 		const { stderr } = await captureExecute(app, ["car"]);
+		const localeCompareCalls = localeCompare.mock.calls.length;
+		localeCompare.mockRestore();
 
 		expect(stderr).toContain('Did you mean "cat"?');
+		expect(localeCompareCalls).toBe(0);
 	});
 
 	// ──────────────────────────────────────────────────────────────────────────────
