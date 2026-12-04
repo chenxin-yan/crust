@@ -263,16 +263,19 @@ function detectPackageManagerFromExecPath(
 	}
 
 	const executable = process.getBuiltinModule("node:path").basename(execPath).toLowerCase();
-	if (executable === "bun" || executable.startsWith("bun-")) {
+	// `bun`, `bun.exe`, `pnpm.cjs`, `pnpm.cmd`, `yarn.js`, `yarn-4.5.0.cjs`, `npm-cli.js`.
+	const isNamed = (name: string) =>
+		executable === name || executable.startsWith(`${name}-`) || executable.startsWith(`${name}.`);
+	if (isNamed("bun")) {
 		return "bun";
 	}
-	if (executable === "pnpm" || executable.startsWith("pnpm-")) {
+	if (isNamed("pnpm")) {
 		return "pnpm";
 	}
-	if (executable === "yarn" || executable.startsWith("yarn-")) {
+	if (isNamed("yarn")) {
 		return "yarn";
 	}
-	if (executable === "npm" || executable.startsWith("npm-")) {
+	if (isNamed("npm")) {
 		return "npm";
 	}
 	return null;

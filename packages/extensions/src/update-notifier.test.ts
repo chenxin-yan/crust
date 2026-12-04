@@ -599,6 +599,21 @@ describe("updateNotifier post-run hook", () => {
 			expect(getOutput()).toContain(`bun add -g ${pkgName}@latest`);
 		});
 
+		it.each([
+			["C:/Users/me/.bun/bin/bun.exe", "bun add"],
+			["/usr/lib/node_modules/pnpm/bin/pnpm.cjs", "pnpm add"],
+			["C:/Program Files/nodejs/pnpm.cmd", "pnpm add"],
+			["/usr/lib/node_modules/yarn/bin/yarn.js", "yarn add"],
+		])("infers the package manager from npm_execpath %s", async (execPath, install) => {
+			vi.stubEnv("npm_config_user_agent", undefined);
+			vi.stubEnv("npm_execpath", execPath);
+			mockRegistryResponse("2.0.0");
+
+			await runNotifier({ updateCommand: { scope: "local" } });
+
+			expect(getOutput()).toContain(`${install} ${pkgName}@latest`);
+		});
+
 		it("omits the update command when updateCommand is unset", async () => {
 			mockRegistryResponse("2.0.0");
 
