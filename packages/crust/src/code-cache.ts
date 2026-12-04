@@ -53,9 +53,14 @@ export function toScriptBody(output: string): { body: string } | { reason: strin
 /**
  * Turns the Node package bundle at `outfile` into a launcher and the bundle it runs, `_<name>.js`
  * beside it, when the bundle can be a script body ({@link toScriptBody}); otherwise leaves the
- * bundle as it is and returns the reason.
+ * bundle as it is and returns the reason. `buildLauncher` bundles the launcher source at the
+ * path it is given to `outfile`, so a precomputed-output check imported first runs before the
+ * launcher reads the bundle.
  */
-export async function installCodeCacheLauncher(outfile: string): Promise<string | undefined> {
+export async function installCodeCacheLauncher(
+	outfile: string,
+	buildLauncher: (launcherEntry: string) => Promise<void>,
+): Promise<string | undefined> {
 	const bundleName = `_${basename(outfile)}`;
 	const bundlePath = join(dirname(outfile), bundleName);
 	const script = toScriptBody((await readFile(outfile, "utf8")).replace(/^#![^\n]*\n/, ""));
@@ -65,7 +70,16 @@ export async function installCodeCacheLauncher(outfile: string): Promise<string 
 	}
 	await writeFile(bundlePath, script.body);
 	const buildKey = createHash("sha256").update(script.body).digest("hex").slice(0, 16);
-	await writeFile(outfile, codeCacheLauncherSource(basename(outfile, ".js"), bundleName, buildKey));
+	const launcherEntry = join(dirname(outfile), `.${basename(outfile, ".js")}.launcher.js`);
+	await writeFile(
+		launcherEntry,
+		codeCacheLauncherSource(basename(outfile, ".js"), bundleName, buildKey),
+	);
+	try {
+		await buildLauncher(launcherEntry);
+	} finally {
+		await rm(launcherEntry, { force: true });
+	}
 	return undefined;
 }
 
@@ -91,12 +105,12 @@ export async function installCodeCacheLauncher(outfile: string): Promise<string 
  *   rejected or damaged cache is rewritten on exit. Each write goes to a temporary name, 0600,
  *   and is renamed into place (the cache after an `fsync`), so a reader sees a whole file.
  * - Never: under Bun, with `NODE_DISABLE_COMPILE_CACHE` set (Node's own switch, any value), or
- *   for an argv ending in `--help` or `--version`, whose output the bundle may print from the
- *   precomputed outputs before loading the app. Any failure runs the bundle without a cache.
+ *   for an argv ending in `--help` or `--version`, which the precomputed-output check (bundled
+ *   into the launcher ahead of this code) answers when it can. Any failure runs the bundle
+ *   without a cache.
  */
 function codeCacheLauncherSource(command: string, bundleName: string, buildKey: string): string {
-	return `#!/usr/bin/env node
-const fs = process.getBuiltinModule("node:fs");
+	return `const fs = process.getBuiltinModule("node:fs");
 const path = process.getBuiltinModule("node:path");
 const filename = path.join(import.meta.dirname, ${JSON.stringify(bundleName)});
 const last = process.argv.at(-1);

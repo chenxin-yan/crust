@@ -12,6 +12,7 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -52,7 +53,10 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		writeFileSync(join(dir, "pkg", "package.json"), '{ "type": "module" }\n');
 		const bin = join(dir, "pkg", "bin", "cli.js");
 		writeFileSync(bin, `#!/usr/bin/env node\n${bundle}`);
-		expect(await installCodeCacheLauncher(bin)).toBeUndefined();
+		// What the build does with the launcher source, less the bundling.
+		const copyLauncher = (entry: string) =>
+			writeFile(bin, `#!/usr/bin/env node\n${readFileSync(entry, "utf8")}`);
+		expect(await installCodeCacheLauncher(bin, copyLauncher)).toBeUndefined();
 		const cacheDir = join(dir, "cache", "crust-code-cache");
 		const run = (
 			args: Array<string> = ["a"],

@@ -718,23 +718,34 @@ async function buildPackageBundle(
 			: undefined;
 	const codeCache = target === "node" && codeCacheOff === undefined;
 	const scriptPath = join(dirname(outfile), `_${basename(outfile)}`);
-	/** Builds the bundle; returns the file that holds its code. */
-	const bundle = async (entryPrefix?: string): Promise<string> => {
+	/**
+	 * Builds the bundle with `entryPrefix` first: in the launcher when the bundle runs with a code
+	 * cache, so precomputed output never reads the bundle; in the bundle otherwise.
+	 */
+	const bundle = async (entryPrefix?: string): Promise<void> => {
 		if (codeCache) {
 			try {
-				await execScriptBuild(target, entry, outfile, plan, runner, entryPrefix, CODE_CACHE_DEFINE);
-				codeCacheOff = await installCodeCacheLauncher(outfile);
+				await execScriptBuild(target, entry, outfile, plan, runner, undefined, CODE_CACHE_DEFINE);
+				codeCacheOff = await installCodeCacheLauncher(outfile, (launcherEntry) =>
+					execScriptBuild(
+						"node",
+						launcherEntry,
+						outfile,
+						{ ...plan, bunPlugins: [], external: [] },
+						runner,
+						entryPrefix,
+					),
+				);
 			} catch {
 				// The build below reports the entry's own errors.
 				codeCacheOff = "the entry does not build with import.meta replaced";
 				rmSync(scriptPath, { force: true });
 			}
 			if (codeCacheOff === undefined) {
-				return scriptPath;
+				return;
 			}
 		}
 		await execScriptBuild(target, entry, outfile, plan, runner, entryPrefix);
-		return outfile;
 	};
 	const precomputed = async (): Promise<number | string> => {
 		const setup = await precomputeSetup(command, entry, plan, runner, argvs);
@@ -754,14 +765,13 @@ async function buildPackageBundle(
 		const check = join(setup.scratch, `${command}.check.js`);
 		const sidecar = precomputedSidecarName(command);
 		writeFileSync(check, precomputedCheckSource(setup.terminal, { sidecar }));
-		let code: string;
 		try {
-			code = await bundle(`import ${JSON.stringify(check)};`);
+			await bundle(`import ${JSON.stringify(check)};`);
 		} catch {
 			// The build without the check below reports the entry's own errors.
 			return "the entry does not build with the check";
 		}
-		if (!readFileSync(code, "utf8").includes(sidecar)) {
+		if (!readFileSync(outfile, "utf8").includes(sidecar)) {
 			return "a crust.bunPlugins onLoad hook replaced the entry";
 		}
 		const outputs = await precomputeOutputs(

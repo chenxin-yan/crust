@@ -106,6 +106,13 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 			expect(fast.stdout).toBe(outputs[argv.join("\0")]);
 		}
 		expect(run(["greet"]).stdout).toBe("anon\n");
+		// The code cache launcher runs the check before it reads the bundle beside it.
+		const script = join(bin, "_pre.js");
+		const code = readFileSync(script);
+		rmSync(script);
+		expect(run(["--help"])).toEqual({ stdout: outputs["--help"], stderr: "", status: 0 });
+		expect(run(["greet"]).status).not.toBe(0);
+		writeFileSync(script, code);
 		// A doctored sidecar proves the check printed it, not the app; other argvs still reach the app.
 		writeFileSync(sidecar, JSON.stringify({ ...outputs, "--version": "sidecar\n" }));
 		expect(run(["--version"])).toEqual({ stdout: "sidecar\n", stderr: "", status: 0 });
@@ -200,7 +207,8 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		{
 			reason: "a crust.bunPlugins onLoad hook replaced the entry",
 			source: entry('"anon"'),
-			crust: { bunPlugins: ["./entry-plugin.ts"] },
+			// The plain bundle: a code cache launcher imports the check itself, past project plugins.
+			crust: { bunPlugins: ["./entry-plugin.ts"], codeCache: false },
 			files: {
 				"entry-plugin.ts":
 					'export default { name: "entry", setup(build) { build.onLoad({ filter: /cli\\.ts$/ }, async ({ path }) => ({ contents: await Bun.file(path).text(), loader: "ts" })); } };\n',
