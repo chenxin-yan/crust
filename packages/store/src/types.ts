@@ -361,7 +361,8 @@ export interface CreateStoreOptions<F extends FieldsDef> {
 	 * `read()` returns only the declared fields either way. When `false` (the
 	 * default), `write`, `update`, and `patch` keep unknown keys in the file, so
 	 * an older app version or another tool sharing the file never deletes
-	 * fields it does not know. Set to `true` to drop them on the next mutation.
+	 * fields it does not know. Set to `true` to drop them on the next mutation,
+	 * and to write only declared keys of the state a mutation is given.
 	 *
 	 * @default false
 	 */

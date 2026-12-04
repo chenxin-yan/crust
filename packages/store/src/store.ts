@@ -546,7 +546,12 @@ export function createStore<const F extends FieldsDef>(
 		operation: Exclude<ValidationErrorDetails["operation"], "read">,
 		persisted: StoreFileObject | undefined,
 	): Promise<Config> {
-		const normalized = normalizeStateTypes(config);
+		// A caller past the types may pass undeclared keys; with pruneUnknown they are not written.
+		const normalized = normalizeStateTypes(
+			pruneUnknown === true
+				? Object.fromEntries(Object.entries(config).filter(([key]) => Object.hasOwn(fields, key)))
+				: config,
+		);
 		const { config: validated } = await runFieldValidators(normalized, operation);
 		const output = inFileOrder(
 			pruneUnknown === true ? normalized : withUnknownKeys(normalized, persisted, fields),
