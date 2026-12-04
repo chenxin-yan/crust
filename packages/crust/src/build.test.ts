@@ -947,6 +947,28 @@ describe("build", () => {
 			expect(missing.status).toBe(1);
 			expect(missing.stdout).toBe("");
 			expect(missing.stderr).toContain("No such built-in module: node:crust-missing");
+
+			// Each module's import.meta.main is its own, as in the plain bundle: only the entry is main.
+			writeProject(
+				{ name: "node-cli", crust: { runtime: "node", artifact: "package" } },
+				'import { helperMain } from "./helper.ts";\nif (import.meta.main) console.log("entry main");\nconsole.log(import.meta.main, helperMain);\n',
+			);
+			writeFileSync(
+				join(tmpDir, "src", "helper.ts"),
+				'if (import.meta.main) console.log("helper main");\nexport const helperMain = import.meta.main;\n',
+			);
+			const mainLogged: Array<string> = [];
+			await build({ cwd: tmpDir, validate: false, onLog: (text) => mainLogged.push(text) });
+			expect(mainLogged.map((text) => text.trim())).toContain("Code cache: on for node-cli");
+			expect(
+				execFileSync(which("node")!, [join(stageDir, "root", "bin", "node-cli.js")], {
+					encoding: "utf8",
+					env: {
+						PATH: process.env.PATH,
+						NODE_DISABLE_COMPILE_CACHE: process.env.NODE_DISABLE_COMPILE_CACHE,
+					},
+				}),
+			).toBe("entry main\ntrue false\n");
 		},
 		60_000,
 	);
