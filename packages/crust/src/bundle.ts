@@ -14,7 +14,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
-import type { JsonObject } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 
 import { bunCompileTarget, processOutput, resolveBunBuildRunner } from "./compilers.ts";
@@ -251,12 +251,14 @@ function countLazyChunks(outputs: JsonObject, entryPath: string, cwd: string): n
 		const reached = new Set([from]);
 		for (const name of reached) {
 			const output = outputs[name];
-			const imports = isJsonObject(output) && Array.isArray(output.imports) ? output.imports : [];
+			const imports: ReadonlyArray<JsonValue> =
+				isJsonObject(output) && Array.isArray(output.imports) ? output.imports : [];
 			for (const edge of imports) {
 				if (
 					isJsonObject(edge) &&
 					typeof edge.path === "string" &&
-					kinds.includes(String(edge.kind))
+					typeof edge.kind === "string" &&
+					kinds.includes(edge.kind)
 				) {
 					reached.add(edge.path);
 				}
