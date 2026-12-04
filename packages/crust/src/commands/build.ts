@@ -65,7 +65,7 @@ export const buildCommand = defineCommand(
 					// from the implicit bun-binary default (true, applied by `build`).
 					negatable: true,
 					description:
-						"Precompile bun binaries to bytecode for faster startup (default for bun binaries; unsupported otherwise; --no-bytecode to skip)",
+						"Precompile bun output to bytecode for faster startup (default for bun binaries; opt-in for bun packages; unsupported for node; --no-bytecode to skip)",
 				},
 			})
 			.args({

@@ -56,21 +56,26 @@ export function toScriptBody(output: string): { body: string } | { reason: strin
 	try {
 		void new Script(body);
 	} catch (error) {
-		// Only names the reason; failing to compile is what decides.
-		const staticImport = /(?:^|[;}\n])\s*import\s*(?:[\w$*{][^;]*?from\s*)?["']([^"']+)["']/.exec(
-			output,
-		);
-		if (staticImport !== null) {
-			return { reason: `it imports ${staticImport[1]} statically` };
-		}
-		if (/(?:^|[;}\n])\s*export\s*[\w$*{]/.test(output)) {
-			return { reason: "its entry has exports" };
-		}
-		return {
-			reason: `it does not compile as a script (${error instanceof Error ? error.message : String(error)})`,
-		};
+		return { reason: scriptErrorReason(output, error) };
 	}
 	return { body };
+}
+
+/**
+ * Why the bundle `output` failed to compile as a function body with `error`. Only names the
+ * reason; failing to compile is what decides.
+ */
+export function scriptErrorReason(output: string, error: unknown): string {
+	const staticImport = /(?:^|[;}\n])\s*import\s*(?:[\w$*{][^;]*?from\s*)?["']([^"']+)["']/.exec(
+		output,
+	);
+	if (staticImport !== null) {
+		return `it imports ${staticImport[1]} statically`;
+	}
+	if (/(?:^|[;}\n])\s*export\s*[\w$*{]/.test(output)) {
+		return "its entry has exports";
+	}
+	return `it does not compile as a script (${error instanceof Error ? error.message : String(error)})`;
 }
 
 /**
