@@ -6,8 +6,9 @@ import { join, resolve } from "node:path";
 import { expect, it } from "vite-plus/test";
 
 // The shipped artifact: the default theme decides color for the spinner's sink, which must not
-// pull in @crustjs/style's chain engine (shared prototype getters, CSS colour names).
-it("bundles a spinner without @crustjs/style's chain engine", () => {
+// pull in @crustjs/style's chain engine (shared prototype getters, CSS colour names), nor the
+// exported `defaultTheme` the spinner never uses, built from @crustjs/style's bare styles.
+it("bundles a spinner without @crustjs/style's chain engine or the unused default theme", () => {
 	const dir = mkdtempSync(join(tmpdir(), "crust-progress-bundle-"));
 	try {
 		const entry = join(dir, "entry.ts");
@@ -30,6 +31,8 @@ it("bundles a spinner without @crustjs/style's chain engine", () => {
 		const code = readFileSync(outfile, "utf8");
 		expect(code).not.toContain("crust.style.steps");
 		expect(code).not.toContain("rebeccapurple");
+		// The bare `magenta` is `color(35, 39)`; only `defaultTheme` uses it.
+		expect(code).not.toMatch(/\(35,39\)/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
