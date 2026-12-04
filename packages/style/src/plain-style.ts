@@ -3,7 +3,7 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import { isModifierName, styleMethodPairs, styleMethodRecord } from "./ansi-codes.ts";
-import { resolveColorDepth, resolveModifierCapability } from "./capability.ts";
+import { resolveColorCapability, resolveModifierCapability } from "./capability.ts";
 import { plainStyleFn } from "./style-engine.ts";
 import type { PlainStyle, StyleOptions } from "./types.ts";
 
@@ -24,7 +24,7 @@ import type { PlainStyle, StyleOptions } from "./types.ts";
 export function createPlainStyle(options?: StyleOptions): PlainStyle {
 	const mode = options?.mode ?? "auto";
 	const modifiers = resolveModifierCapability(mode, options?.overrides);
-	const colors = resolveColorDepth(mode, options?.overrides) !== "none";
+	const colors = resolveColorCapability(mode, options?.overrides);
 	const modifiersEnabled = () => modifiers;
 	const colorsEnabled = () => colors;
 	return Object.freeze(
