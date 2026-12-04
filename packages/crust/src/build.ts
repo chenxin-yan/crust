@@ -13,7 +13,7 @@ import {
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import type { BuildReport } from "@crustjs/core";
 import { INSTALLED_COMMAND_NAME_RULE, isInstalledCommandName } from "@crustjs/core/tooling";
@@ -28,7 +28,8 @@ import { ARTIFACT_KINDS } from "./artifact-kinds.ts";
 import type { ArtifactKind } from "./artifact-kinds.ts";
 import { mergeEntryArtifacts } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
-import { execBuild, execScriptBuild } from "./bundle.ts";
+import { discoverLazyCommands, execBuild, execScriptBuild } from "./bundle.ts";
+import type { BundleSettings } from "./bundle.ts";
 import { installCodeCacheLauncher } from "./code-cache.ts";
 import {
 	assertTargetsBuildableWithoutBun,
@@ -698,6 +699,35 @@ async function precomputeSetup(
 	return { argvs: commandArgvs, terminal, scratch };
 }
 
+/**
+ * `settings` with the command modules of `entry` that load on first use (`crust.lazy`), after
+ * printing them and each command module kept eager; without any when lazy loading is off or
+ * `--no-validate` promises not to import the project's modules.
+ */
+async function withLazyCommands<S extends BundleSettings & { validate: boolean }>(
+	target: "bun" | "node",
+	entry: string,
+	settings: S,
+	runner: BuildRunner,
+	io: LineIO,
+): Promise<S> {
+	if (!settings.lazy || !settings.validate) {
+		return settings;
+	}
+	const { modules, kept } = await discoverLazyCommands(target, entry, settings, runner);
+	for (const reason of kept) {
+		io.stdout(`    ${dim("Kept eager:")} ${reason}`);
+	}
+	const files = Object.keys(modules).map((file) => relative(settings.cwd, file));
+	if (files.length === 0) {
+		return settings;
+	}
+	io.stdout(
+		`    ${dim("Lazy commands:")} ${files.length} module(s) loaded on use: ${files.join(", ")}`,
+	);
+	return { ...settings, lazyCommands: modules };
+}
+
 const codeCacheLine = (command: string, reason: string | undefined) =>
 	`    ${dim("Code cache:")} ${reason === undefined ? `on for ${command}` : `off for ${command}: ${reason}`}`;
 
@@ -718,6 +748,7 @@ async function buildPackageBundle(
 	io: LineIO,
 ): Promise<void> {
 	const command = basename(outfile, ".js");
+	const settings = await withLazyCommands(target, entry, plan, runner, io);
 	let codeCacheOff = !plan.codeCache
 		? "crust.codeCache is false"
 		: plan.external.length > 0
@@ -733,7 +764,7 @@ async function buildPackageBundle(
 	const bundle = async (entryPrefix?: string): Promise<void> => {
 		if (codeCache) {
 			try {
-				await execScriptBuild(target, entry, outfile, plan, runner, undefined, true);
+				await execScriptBuild(target, entry, outfile, settings, runner, undefined, true);
 				codeCacheOff = await installCodeCacheLauncher(outfile, async (launcherEntry) => {
 					await execScriptBuild(
 						"node",
@@ -753,7 +784,7 @@ async function buildPackageBundle(
 				return;
 			}
 		}
-		chunks = await execScriptBuild(target, entry, outfile, plan, runner, entryPrefix);
+		chunks = await execScriptBuild(target, entry, outfile, settings, runner, entryPrefix);
 	};
 	const precomputed = async (): Promise<number | string> => {
 		const setup = await precomputeSetup(command, entry, plan, runner, argvs);
@@ -826,6 +857,7 @@ async function prepareBinaryPrecompute(
 	runner: BuildRunner,
 	argvs: PrecomputeArgvs,
 	io: LineIO,
+	settings: BundleSettings,
 ): Promise<string | undefined> {
 	const precomputed = async (): Promise<string | { prefix: string; size: number }> => {
 		const setup = await precomputeSetup(command, entry, plan, runner, argvs);
@@ -846,7 +878,7 @@ async function prepareBinaryPrecompute(
 			cpSync(join(plan.stageDir, "root"), passDir, { recursive: true, verbatimSymlinks: true });
 			const executable = join(passDir, command);
 			try {
-				await execBuild(entry, executable, host, plan, runner, prefix);
+				await execBuild(entry, executable, host, settings, runner, prefix);
 			} catch {
 				// The target builds without the check report the entry's own errors.
 				return "the entry does not build with the check";
@@ -946,6 +978,7 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 				 */
 				const prepare = async (entry: string, bundle: string): Promise<NodeBinaryBundle> => {
 					const command = plan.entries.find(({ entryPath }) => entryPath === entry)?.command ?? "";
+					const entrySettings = await withLazyCommands("node", entry, settings, bunRunner, io);
 					const precomputed = async (): Promise<string | NodeBinaryBundle> => {
 						const setup = await precomputeSetup(command, entry, plan, bunRunner, argvs);
 						if (typeof setup === "string") {
@@ -973,7 +1006,7 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 									"node",
 									entry,
 									bundle,
-									settings,
+									entrySettings,
 									bunRunner,
 									`import ${JSON.stringify(check)};`,
 								);
@@ -1013,7 +1046,7 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 						return result;
 					}
 					io.stdout(precomputeLine(command, result));
-					await execScriptBuild("node", entry, bundle, settings, bunRunner);
+					await execScriptBuild("node", entry, bundle, entrySettings, bunRunner);
 					return { bundle, assets: {} };
 				};
 				const distribution: Distribution<NodeTarget> = {
@@ -1045,25 +1078,39 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 		stage: (reports, argvs) => {
 			// Per command, once, on its first target: the staged root package exists by then.
 			const prefixes = new Map<string, Promise<string | undefined>>();
+			const entrySettings = new Map<string, Promise<BundleSettings>>();
 			const distribution: Distribution<BunTarget> = {
 				table: BUN_TARGETS,
 				targets: plan.targets,
 				embeddedRuntimeVersion: compiler.version,
 				execute: async (entry, outfile, target) => {
+					let settings = entrySettings.get(entry);
+					if (settings === undefined) {
+						settings = withLazyCommands("bun", entry, plan, compiler.runner, io);
+						entrySettings.set(entry, settings);
+					}
 					let prefix = prefixes.get(entry);
 					if (prefix === undefined) {
 						const command = plan.entries.find(({ entryPath }) => entryPath === entry)?.command;
 						prefix =
 							command === undefined
 								? Promise.resolve(undefined)
-								: prepareBinaryPrecompute(command, entry, plan, compiler.runner, argvs, io);
+								: prepareBinaryPrecompute(
+										command,
+										entry,
+										plan,
+										compiler.runner,
+										argvs,
+										io,
+										await settings,
+									);
 						prefixes.set(entry, prefix);
 					}
 					const chunks = await execBuild(
 						entry,
 						outfile,
 						target,
-						plan,
+						await settings,
 						compiler.runner,
 						await prefix,
 					);
