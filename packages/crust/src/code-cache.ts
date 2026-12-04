@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
+import { builtinModules } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { Script } from "node:vm";
 
@@ -13,6 +14,19 @@ export const CODE_CACHE_DEFINE = {
 	"import.meta.url": "__crustImportMetaUrl",
 } as const;
 
+// Bun's own modules, which Node lacks (Bun 1.4.5 lists them in builtinModules). `module` stays an
+// import: Bun places its createRequire helper, which imports it, ahead of a module the plugin
+// answers, so the helper would read it before it is defined; such a bundle falls back.
+const UNANSWERED_BUILTINS = new Set(["bun", "undici", "ws", "module"]);
+/**
+ * Specifiers a code cache script reads through `process.getBuiltinModule`: `node:` names except
+ * `node:module`, and bare built-in names (a `bun:` name has a colon).
+ */
+export const NODE_BUILTIN_FILTER = `^(?:node:(?!module$).+|${builtinModules
+	.filter((name) => !name.includes(":") && !UNANSWERED_BUILTINS.has(name))
+	.map((name) => RegExp.escape(name))
+	.join("|")})$`;
+
 // A function, not an arrow, so top-level `this` stays undefined as in a module. Async, so a
 // top-level await still works. On the first line, so every line of the bundle keeps its number.
 const SCRIPT_PREFIX = `"use strict";(async function(${CODE_CACHE_DEFINE["import.meta"]},${CODE_CACHE_DEFINE["import.meta.url"]}){\n`;
@@ -24,12 +38,21 @@ const SCRIPT_PREFIX = `"use strict";(async function(${CODE_CACHE_DEFINE["import.
  * `import()` compiles but throws when called: Node runs it in a `vm.Script` only with an
  * experimental loader option, which warns. Matched as text, so a string mentioning it falls back
  * too, which only costs the cache.
+ *
+ * The `createRequire` import Bun puts first for its `require` helper becomes a read of
+ * `node:module` through `process.getBuiltinModule`: first in the file, it cannot be inside a
+ * string, and it runs before any code, as the import would.
  */
 export function toScriptBody(output: string): { body: string } | { reason: string } {
 	if (/\bimport\s*\(/.test(output)) {
 		return { reason: "it calls import()" };
 	}
-	const body = `${SCRIPT_PREFIX}${output}\n})`;
+	const code = output.replace(
+		/^import\s*\{\s*createRequire(?:\s+as\s+([\w$]+))?\s*\}\s*from\s*"node:module";/,
+		(_, name: string | undefined) =>
+			`const{createRequire:${name ?? "createRequire"}}=process.getBuiltinModule("node:module");`,
+	);
+	const body = `${SCRIPT_PREFIX}${code}\n})`;
 	try {
 		void new Script(body);
 	} catch (error) {

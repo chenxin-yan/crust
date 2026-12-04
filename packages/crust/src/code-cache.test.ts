@@ -35,6 +35,15 @@ describe("toScriptBody", () => {
 			reason: "it imports ./_chunk-abc.js statically",
 		});
 		expect(toScriptBody("var a=1;export{a};")).toEqual({ reason: "its entry has exports" });
+		// Bun's require helper reads node:module through process.getBuiltinModule instead.
+		expect(
+			toScriptBody('import{createRequire as e}from"node:module";var r=e(__crustImportMetaUrl);'),
+		).toEqual({
+			body: '"use strict";(async function(__crustImportMeta,__crustImportMetaUrl){\nconst{createRequire:e}=process.getBuiltinModule("node:module");var r=e(__crustImportMetaUrl);\n})',
+		});
+		expect(toScriptBody('var r=1;import{createRequire as e}from"node:module";')).toEqual({
+			reason: "it imports node:module statically",
+		});
 		expect(toScriptBody("console.log(import.meta.dirname);")).toMatchObject({
 			reason: expect.stringMatching(/^it does not compile as a script \(.+\)$/),
 		});

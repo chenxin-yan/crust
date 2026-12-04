@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
 	cpSync,
 	existsSync,
@@ -882,12 +882,13 @@ describe("build", () => {
 				],
 				[
 					{},
-					'import { EOL } from "node:os";\nconsole.log(true, EOL === "\\n");\n',
-					"off for node-cli: it imports node:os statically",
+					'import os, { EOL } from "node:os";\nimport * as path from "path";\nconsole.log(EOL === os.EOL, typeof path.join === "function");\n',
+					"on for node-cli",
 				],
 				[
 					{},
-					'const { EOL } = await import("node:os");\nconsole.log(true, EOL === "\\n");\n',
+					// Bun inlines an import() it can resolve; one of a computed specifier stays.
+					'const name = ["node", "os"].join(":");\nconst { EOL } = await import(name);\nconsole.log(true, EOL === "\\n");\n',
 					"off for node-cli: it calls import()",
 				],
 				[
@@ -926,6 +927,20 @@ describe("build", () => {
 					}),
 				).toBe("true true\n");
 			}
+
+			// A built-in the running Node lacks fails as its importer starts, not when the bundle links.
+			writeProject(
+				{ name: "node-cli", crust: { runtime: "node", artifact: "package" } },
+				'console.log("before");\nimport missing from "node:crust-missing";\nconsole.log(missing);\n',
+			);
+			await build({ cwd: tmpDir, validate: false });
+			const missing = spawnSync(which("node")!, [join(stageDir, "root", "bin", "node-cli.js")], {
+				encoding: "utf8",
+				env: { PATH: process.env.PATH, NODE_DISABLE_COMPILE_CACHE: "1" },
+			});
+			expect(missing.status).toBe(1);
+			expect(missing.stdout).toBe("");
+			expect(missing.stderr).toContain("No such built-in module: node:crust-missing");
 		},
 		60_000,
 	);

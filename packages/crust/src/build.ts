@@ -29,7 +29,7 @@ import type { ArtifactKind } from "./artifact-kinds.ts";
 import { mergeEntryArtifacts } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
 import { execBuild, execScriptBuild } from "./bundle.ts";
-import { CODE_CACHE_DEFINE, installCodeCacheLauncher } from "./code-cache.ts";
+import { installCodeCacheLauncher } from "./code-cache.ts";
 import {
 	assertTargetsBuildableWithoutBun,
 	processOutput,
@@ -725,7 +725,7 @@ async function buildPackageBundle(
 	const bundle = async (entryPrefix?: string): Promise<void> => {
 		if (codeCache) {
 			try {
-				await execScriptBuild(target, entry, outfile, plan, runner, undefined, CODE_CACHE_DEFINE);
+				await execScriptBuild(target, entry, outfile, plan, runner, undefined, true);
 				codeCacheOff = await installCodeCacheLauncher(outfile, (launcherEntry) =>
 					execScriptBuild(
 						"node",

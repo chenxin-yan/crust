@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 
+import { CODE_CACHE_DEFINE, NODE_BUILTIN_FILTER } from "./code-cache.ts";
 import { bunCompileTarget, processOutput, resolveBunBuildRunner } from "./compilers.ts";
 import type { BuildRunner } from "./compilers.ts";
 import type { BunTarget } from "./targets.ts";
@@ -80,6 +81,8 @@ type BunPluginDriverOptions = {
 	entryPrefix?: { paths: Array<string>; code: string } | undefined;
 	/** Where to write Bun's metafile, for builds that read it back. */
 	metafile?: string | undefined;
+	/** Specifier pattern of the Node built-ins a code cache script reads through `process.getBuiltinModule`. */
+	nodeBuiltins?: string | undefined;
 };
 
 /**
@@ -120,6 +123,14 @@ if (options.stripShebang || options.entryPrefix) {
 			if (prefixed.includes(path)) contents = contents.replace(/^(?:#![^\\n]*\\n)?/, (line) => line + options.entryPrefix.code);
 			return { contents, loader };
 		});
+	} });
+}
+if (options.nodeBuiltins) {
+	// Last, so a project plugin's onResolve still wins. CommonJS, so a default, named or namespace
+	// import reads the module object at use; a built-in this Node lacks throws when its importer runs.
+	plugins.push({ name: "crust-node-builtins", setup(build) {
+		build.onResolve({ filter: new RegExp(options.nodeBuiltins) }, ({ path }) => ({ path, namespace: "crust-node-builtin" }));
+		build.onLoad({ filter: /.*/, namespace: "crust-node-builtin" }, ({ path }) => ({ loader: "js", contents: \`module.exports = process.getBuiltinModule(\${JSON.stringify(path)}) ?? (() => { throw Object.assign(new Error(\${JSON.stringify(\`No such built-in module: \${path}\`)}), { code: "ERR_UNKNOWN_BUILTIN_MODULE" }); })();\` }));
 	} });
 }
 const result = await Bun.build({ ...options.build, define: { ...${JSON.stringify(CRUST_BUILD_DEFINE)}, ...options.build.define }, plugins, throw: false, metafile: options.metafile !== undefined });
@@ -172,6 +183,7 @@ async function runBunPluginDriver(
 	stripShebang?: Array<string>,
 	metafile?: string,
 	entryPrefix?: BunPluginDriverOptions["entryPrefix"],
+	nodeBuiltins?: string,
 ): Promise<void> {
 	const driverPath = join(cwd, `.crust-build-${randomBytes(6).toString("hex")}.ts`);
 	await writeFile(
@@ -186,6 +198,7 @@ async function runBunPluginDriver(
 			stripShebang,
 			metafile,
 			entryPrefix,
+			nodeBuiltins,
 		}),
 	);
 	try {
@@ -389,7 +402,9 @@ export async function runBuildProcess(
  * Bundle a runtime package entry as ESM behind `#!/usr/bin/env <target>`: for
  * Node, or Bun-targeted so the installed bin launches with Bun rather than Node.
  * `entryPrefix` is code put before the entry's own, on its first line, such as an
- * `import` that must run before the app. `define` replaces expressions, as `--define` does.
+ * `import` that must run before the app. `codeCacheScript` builds a code cache launcher's bundle:
+ * `import.meta` becomes a parameter ({@link CODE_CACHE_DEFINE}) and Node built-ins are read
+ * through `process.getBuiltinModule` ({@link NODE_BUILTIN_FILTER}).
  */
 export async function execScriptBuild(
 	target: "bun" | "node",
@@ -398,7 +413,7 @@ export async function execScriptBuild(
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
 	entryPrefix?: string,
-	define: Readonly<Record<string, string>> = {},
+	codeCacheScript = false,
 ): Promise<void> {
 	const { cwd, minify, envFiles, external } = settings;
 	// Bun bundles an entry starting `#!/usr/bin/env bun` as Bun code even for `--target node`
@@ -423,7 +438,12 @@ export async function execScriptBuild(
 	}
 	const entryName = basename(outfilePath);
 	try {
-		if (settings.bunPlugins.length > 0 || stripShebang !== undefined || entryPrefix !== undefined) {
+		if (
+			settings.bunPlugins.length > 0 ||
+			stripShebang !== undefined ||
+			entryPrefix !== undefined ||
+			codeCacheScript
+		) {
 			const build: BunPluginDriverBuild = {
 				entrypoints: [entryPath],
 				minify,
@@ -431,8 +451,10 @@ export async function execScriptBuild(
 				target,
 				format: "esm",
 				external,
-				define,
 			};
+			if (codeCacheScript) {
+				build.define = CODE_CACHE_DEFINE;
+			}
 			if (outdir !== undefined) {
 				build.splitting = true;
 				build.outdir = outdir;
@@ -448,6 +470,7 @@ export async function execScriptBuild(
 				entryPrefix === undefined
 					? undefined
 					: { paths: [entryPath, await realpath(entryPath)], code: entryPrefix },
+				codeCacheScript ? NODE_BUILTIN_FILTER : undefined,
 			);
 		} else {
 			await runBuildProcess(
@@ -458,7 +481,6 @@ export async function execScriptBuild(
 					"--env=PUBLIC_*",
 					"--define",
 					CRUST_BUILD_DEFINE_ARG,
-					...Object.entries(define).flatMap(([key, value]) => ["--define", `${key}=${value}`]),
 					"--target",
 					target,
 					"--format",
