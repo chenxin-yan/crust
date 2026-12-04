@@ -766,8 +766,23 @@ export function defineConfig<
 						.action(async ({ args, flags, stdout }) => {
 							const def = settingOf(args.key);
 							const value = await convert(def, { [TEXT]: args.value }, TEXT, `"${args.key}"`);
-							// A `parse` setting keeps what the user typed, as a file holds it.
-							const saved = def.parse === undefined ? value : args.value;
+							// Saving `undefined` would remove the setting: "" for a boolean, or only delimiters.
+							if (value === undefined) {
+								throw new CrustError(
+									"PARSE",
+									`No value for "${args.key}" in "${args.value}"; to remove it, run config unset ${args.key}`,
+								);
+							}
+							// A `parse` setting keeps what the user typed, as a file holds it: a `multiple` one as
+							// its list of texts, split as core splits a variable's text.
+							const saved =
+								def.parse === undefined
+									? value
+									: !def.multiple
+										? args.value
+										: def.delimiter === undefined
+											? [args.value]
+											: args.value.split(def.delimiter).filter((text) => text !== "");
 							const path = await save({ [args.key]: saved }, toProject(args.key, flags.project));
 							stdout(`Saved ${args.key} in ${path}`);
 						}),
