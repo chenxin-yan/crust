@@ -94,7 +94,7 @@ export const CRUST_CONFIG_KEYS = [
 ] as const;
 
 /** The `crust` block of the user's package.json, shape-validated. */
-export type CrustConfig = {
+type CrustConfig = {
 	runtime?: BuildRuntime;
 	artifact?: ArtifactKind;
 	targets?: Array<string>;
@@ -217,7 +217,6 @@ const rejectCrustPackage = (quoted: string, detail: string): never => {
 function validateExternal(
 	external: ReadonlyArray<string>,
 	pkg: JsonObject,
-	runtime: BuildRuntime,
 	configuredArtifact: ArtifactKind | undefined,
 ): void {
 	if (external.length === 0) {
@@ -296,7 +295,7 @@ function printBuildReport(command: string, report: BuildReport, stdout: LineIO["
 	}
 }
 
-export function resolveEnvFilePaths(
+function resolveEnvFilePaths(
 	cwd: string,
 	envFiles: ReadonlyArray<string> | undefined,
 ): Array<string> {
@@ -482,7 +481,7 @@ type CommonBuildPlan = DistributeBuildPlan & {
  * The publishable `.crust/` tree: a root-only runtime package, or a root
  * launcher package plus one platform package per binary target.
  */
-export type BuildPlan = CommonBuildPlan &
+type BuildPlan = CommonBuildPlan &
 	(
 		| { runtime: "bun"; artifact: "binary"; targets: Array<BunTarget> }
 		| { runtime: "node"; artifact: "binary"; targets: Array<NodeTarget> }
@@ -544,7 +543,7 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 			"package.json crust.bunPlugins is not supported for node standalone binaries.\n  Remove crust.bunPlugins, or use artifact package or the bun runtime.",
 		);
 	}
-	validateExternal(external, userPackageJson, runtime, config.artifact);
+	validateExternal(external, userPackageJson, config.artifact);
 
 	const stageDir = resolve(cwd, CRUST_DIR);
 	const common = {

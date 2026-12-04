@@ -72,7 +72,7 @@ export function resolveBunBuildRunner(
  * true` is never Bun's compiled-in default, so it is never the self-copy target.
  * arm64 spellings with the suffix resolve to the plain aarch64 base instead.
  */
-export function bunBaselineAlias(target: BunTarget): string | null {
+function bunBaselineAlias(target: BunTarget): string | null {
 	return BUN_TARGETS.info[target].cpu === "x64" ? `${target}-baseline` : null;
 }
 

@@ -34,7 +34,7 @@ import type { NodeTarget } from "./targets.ts";
 export const NODE_EXE_BACKEND_PACKAGES = ["tsdown", "@tsdown/exe"] as const;
 
 /** Crust's installed tsdown, as the selected Node resolves and loads it. */
-export type NodeExeBackend = {
+type NodeExeBackend = {
 	/** tsdown's package.json, resolved from Crust's own installation. */
 	packageJsonPath: string;
 	version: string;
@@ -45,7 +45,7 @@ export type NodeExeBackend = {
 };
 
 /** The selected external Node together with the backend it builds binaries with. */
-export type NodeBinaryCompiler = BuildCompiler & { runtime: "node"; backend: NodeExeBackend };
+type NodeBinaryCompiler = BuildCompiler & { runtime: "node"; backend: NodeExeBackend };
 
 /**
  * A file of Crust's own installation that the backend is resolved from, never
@@ -233,7 +233,7 @@ export async function resolveNodeBinaryCompiler(
 }
 
 /** tsdown's `ExeTarget` (`@tsdown/exe`): Node's release platform and arch, and the exact embedded version. */
-export type NodeExeTarget = {
+type NodeExeTarget = {
 	platform: "linux" | "darwin" | "win";
 	arch: "x64" | "arm64";
 	nodeVersion: string;
@@ -449,7 +449,7 @@ export async function provisionNodeExeTargets(
 }
 
 /** Per target, `true` when the V8 code cache is embedded, or why it is not. */
-export type CodeCacheDecisions = Partial<Record<NodeTarget, true | string>>;
+type CodeCacheDecisions = Partial<Record<NodeTarget, true | string>>;
 
 /** The build log's `Code cache:` value: `on`, `off (reason)`, or per-target groups when they differ. */
 export function formatCodeCache(decisions: CodeCacheDecisions): string {
