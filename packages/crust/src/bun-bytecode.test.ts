@@ -6,6 +6,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -15,7 +16,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { which } from "@crustjs/utils/process";
-import { afterAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { build } from "./build.ts";
 
@@ -199,6 +200,30 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			rmSync(dirname(plainDir), { recursive: true, force: true });
 		}
 	}, 120_000);
+
+	it("reads the identity of the Bun that compiles, in the directory it compiles in", async () => {
+		const shimDir = mkdtempSync(join(tmpdir(), "crust-bun-shim-"));
+		// The real bun inside the project; another Bun's identity anywhere else.
+		writeFileSync(
+			join(shimDir, "bun"),
+			`#!/bin/sh\ncase "$(pwd -P)/" in '${realpathSync(tmpDir)}/'*) exec '${bun}' "$@";; esac\n` +
+				`if [ "$1" = -e ]; then printf '0.0.0+0'; exit 0; fi\nexec '${bun}' "$@"\n`,
+			{ mode: 0o755 },
+		);
+		vi.stubEnv("PATH", `${shimDir}:${process.env.PATH}`);
+		try {
+			expect(process.cwd().startsWith(realpathSync(tmpDir))).toBe(false);
+			const where =
+				'console.log(/_pre\\.\\w+\\.js/.exec(new Error().stack ?? "")?.[0] ?? "pre.js");\n';
+			expect(await buildProject({ "cli.ts": where }, { bytecode: true, validate: false })).toEqual([
+				"Bytecode: on for pre",
+			]);
+		} finally {
+			vi.unstubAllEnvs();
+			rmSync(shimDir, { recursive: true, force: true });
+		}
+		expect(run(bin, []).stdout).toBe("_pre.bytecode.js\n");
+	}, 60_000);
 
 	it.for([
 		{

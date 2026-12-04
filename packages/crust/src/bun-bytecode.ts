@@ -61,10 +61,11 @@ export async function installBytecodeLauncher(
 	// Also clears what an earlier build of this bundle installed, for any return but success.
 	let installed = false;
 	try {
+		// In the directory the bytecode build runs in, where a version manager picks the same Bun.
 		const identity = await runProcess(
 			runner.command,
 			["-e", 'process.stdout.write(Bun.version + "+" + Bun.revision)'],
-			{ env: runner.env, timeout: IDENTITY_TIMEOUT_MS },
+			{ env: runner.env, cwd: workDir, timeout: IDENTITY_TIMEOUT_MS },
 		).catch(() => undefined);
 		if (identity?.exitCode !== 0 || !/^\d+\.\d+\.\d+\S*\+[0-9a-f]+$/.test(identity.stdout)) {
 			return `could not read the version of the Bun that compiles it (${runner.command})`;
