@@ -63,7 +63,8 @@
 	"dependencies": {
 		"@crustjs/core": "workspace:^",
 		"@crustjs/extensions": "workspace:^",
-		"@crustjs/style": "workspace:^"
+		"@crustjs/style": "workspace:^",
+		"acorn": "^8.19.0"
 	},
 	"optionalDependencies": {
 		"@tsdown/exe": "0.23.7",

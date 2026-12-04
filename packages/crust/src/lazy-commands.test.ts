@@ -13,63 +13,139 @@ import type { BundleSettings } from "./bundle.ts";
 import { commandModuleSource } from "./lazy-commands.ts";
 
 describe("commandModuleSource", () => {
-	const definition = 'import { defineCommand } from "@crustjs/core";\n';
+	const core = 'import { defineCommand } from "@crustjs/core";\n';
+	const deploy = (recipeBody: string) =>
+		`${core}export const deploy = defineCommand("deploy", { description: "Deploy" }, (c) => c.action(() => ${recipeBody}));\n`;
 
 	it("maps each export to its local const", () => {
 		expect(
 			commandModuleSource(
-				`${definition}const a = defineCommand("a", { description: "a: }" }, (c) => c.action(({ stdout }) => stdout(\`\${"}"}\`)));\n` +
+				`${core}const a = defineCommand("a", { description: "a: }" }, (c) => c.action(({ stdout }) => stdout(\`\${"}"}\`)));\n` +
 					"const re = /[}/]/g;\nfunction helper() {\n  return re;\n}\nexport { a as b, a };\n" +
-					'export const deploy = defineCommand("deploy", {}, (c) => c.action(() => ({ deploy: 1 })));\n',
+					'export const deploy = defineCommand("deploy", {}, (c) => c.action(() => ({ deploy: 1 }))).as("ship");\n',
 			),
-		).toEqual({ exports: { b: "a", a: "a", deploy: "deploy" } });
+		).toEqual({ exports: { b: "a", a: "a", deploy: "deploy" }, exportsDefinition: true });
+	});
+
+	// Each of these misleads a hand-written tokenizer; the module stays lazy.
+	it.each([
+		["a regular expression after )", "function f(a) {\n  if (a) /}/.test(a);\n}\n"],
+		["a regular expression after }", 'function f() {\n  {}\n  /re}/.test("x");\n}\n'],
+		["division after an identifier", "const half = (n) => n / 2 / 1;\n"],
+		["nested template literals", 'const t = (x) => `a${`b${"}`"}${x}`}c`;\n'],
+		["optional chaining", 'const f = (o) => o?.a?.(1) ?? o?.["b"];\n'],
+		["an arrow that calls things", "const run = () => open().then((db) => db.close());\n"],
+		[
+			"plain data",
+			'const config = { name: "x", list: [1, "two", null, { deep: true }], tag: `v${1}` };\n',
+		],
+	])("lets a module with %s be lazy", (_, body) => {
+		const js = `${body}${deploy("1")}`;
+		expect(commandModuleSource(js)).toEqual({
+			exports: { deploy: "deploy" },
+			exportsDefinition: true,
+		});
 	});
 
 	it.each([
 		[
 			"a self-reference",
-			`${definition}export const deploy = defineCommand("deploy", {}, (c) => c.action(() => run(deploy)));\n`,
+			deploy("run(deploy)"),
+			"refers to its own export deploy besides declaring and exporting it",
+		],
+		[
+			"a shorthand property",
+			deploy("({ deploy })"),
 			"refers to its own export deploy besides declaring and exporting it",
 		],
 		[
 			"a side-effect-only import",
-			'import "./polyfill.ts";\nexport const a = 1;\n',
+			`import "./polyfill.ts";\n${deploy("1")}`,
 			'has a side-effect-only import of "./polyfill.ts"',
 		],
-		["a default export", "export default 1;\n", "has a default export"],
-		["a re-export", 'export { a } from "./a.ts";\n', 're-exports from "./a.ts"'],
-		["a star re-export", 'export * from "./a.ts";\n', 're-exports from "./a.ts"'],
+		[
+			"a default export",
+			`${core}export default defineCommand("x", {}, (c) => c);\n`,
+			"has a default export",
+		],
+		["a re-export", `export { a } from "./a.ts";\n${deploy("1")}`, 're-exports from "./a.ts"'],
+		["a star re-export", `export * from "./a.ts";\n${deploy("1")}`, 're-exports from "./a.ts"'],
 		[
 			"top-level code",
-			'import { x } from "y";\nx();\nexport const a = 1;\n',
-			"has top-level code other than imports, declarations and exports (x ( ) …)",
+			`import { x } from "y";\nx();\n${deploy("1")}`,
+			"has a top-level expression statement",
 		],
+		["a let", `let a = 1;\n${deploy("a")}`, "has a top-level let declaration"],
 		[
-			"a let",
-			"let a = 1;\nexport { a };\n",
-			"has top-level code other than imports, declarations and exports (let a = 1 …)",
+			"a class with a static block",
+			`class K {\n  static {\n    run();\n  }\n}\n${deploy("1")}`,
+			"has a top-level class declaration",
 		],
 		[
 			"an exported function",
-			"export function a() {\n}\n",
-			"exports function a ( ) { }, which is not a command definition",
+			`export function format() {\n}\n${deploy("1")}`,
+			"exports a function declaration format, which is not a command definition",
 		],
 		[
 			"a destructuring const",
-			"const { a } = b;\nexport { a };\n",
-			"has a top-level declaration other than a plain const (const { a } = b …)",
+			`const { a } = b;\n${deploy("a")}`,
+			"declares a top-level object pattern const",
+		],
+		[
+			"a const with a call initializer",
+			`const db = open();\n${deploy("db")}`,
+			"runs code as it loads: the initializer of const db is not plain data, a function or a defineCommand() call",
+		],
+		[
+			"a const with a member call",
+			`const z = schema.object();\n${deploy("z")}`,
+			"runs code as it loads: the initializer of const z is not plain data, a function or a defineCommand() call",
+		],
+		[
+			"a const with new",
+			`const when = new Date(0);\n${deploy("when")}`,
+			"runs code as it loads: the initializer of const when is not plain data, a function or a defineCommand() call",
+		],
+		[
+			"a const with a tagged template",
+			"const q = sql`select 1`;\n" + deploy("q"),
+			"runs code as it loads: the initializer of const q is not plain data, a function or a defineCommand() call",
+		],
+		[
+			"a const with await",
+			`const v = await load();\n${deploy("v")}`,
+			"runs code as it loads: the initializer of const v is not plain data, a function or a defineCommand() call",
+		],
+		[
+			"defineCommand() not from @crustjs/core",
+			'import { defineCommand } from "./mine.ts";\nexport const deploy = defineCommand("deploy", {}, (c) => c);\n',
+			"runs code as it loads: the initializer of const deploy is not plain data, a function or a defineCommand() call",
+		],
+		[
+			"a read of import.meta",
+			deploy("import.meta.url"),
+			"reads import.meta, which differs in the module a stub loads",
+		],
+		[
+			"a read of require",
+			deploy('require("x")'),
+			"reads require, which differs in the module a stub loads",
 		],
 		[
 			"an exported function declaration",
-			"function a() {\n}\nexport { a };\n",
+			`function a() {\n}\nexport { a };\n${deploy("1")}`,
 			"exports a, which is not a const declared in it",
 		],
-		["an unterminated template", "const a = `x;\n", "its source could not be analysed"],
 	])("keeps a module with %s eager", (_, js, reason) => {
-		expect(commandModuleSource(js)).toEqual({ reason });
+		expect(commandModuleSource(js).reason).toBe(reason);
+	});
+
+	it("keeps a module whose source does not parse eager", () => {
+		expect(commandModuleSource("const a = `x;\n").reason).toMatch(
+			/^its source could not be parsed \(/,
+		);
 	});
 });
-
 const packageDir = (name: string) => {
 	let dir = dirname(fileURLToPath(import.meta.resolve(name)));
 	while (!existsSync(join(dir, "package.json"))) {
@@ -110,7 +186,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			self: `import { defineCommand } from "@crustjs/core";\nexport const self = defineCommand("self", {}, (c) => c.action(({ stdout }) => stdout(self.name)));\n`,
 			helper: `${command("helper")}export function format() {\n}\n`,
 			fallback: `import { defineCommand } from "@crustjs/core";\nexport default defineCommand("fallback", {}, (c) => c);\n`,
-			dated: `import { defineCommand } from "@crustjs/core";\nexport const dated = defineCommand("dated", { description: "d", when: new Date(0) }, (c) => c);\n`,
+			dated: `import { defineCommand } from "@crustjs/core";\nexport const dated = defineCommand("dated", { description: "d", when: () => 0 }, (c) => c);\n`,
 			side: command("side", 'import "./polyfill.ts";\n'),
 			effect: command("effect", "globalThis.effect = 1;\n"),
 			backed: command("backed", 'import { ran } from "./cli.ts";\nconst other = () => ran;\n'),
@@ -126,7 +202,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 				"awaited",
 				'import { value } from "./tla.ts";\nconst other = () => value;\n',
 			),
-			located: command("located", "const here = import.meta.url;\n"),
+			located: `import { defineCommand } from "@crustjs/core";\nexport const located = defineCommand("located", {}, (c) => c.action(({ stdout }) => stdout(import.meta.url)));\n`,
 		};
 		const files: Record<string, string> = {
 			"polyfill.ts": "globalThis.polyfilled = true;\n",
@@ -158,10 +234,10 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"cycleA.ts: is part of an import cycle through cycleB.ts",
 			"cycleB.ts: is part of an import cycle through cycleA.ts",
 			"dated.ts: its command metadata is not plain data",
-			"effect.ts: has top-level code other than imports, declarations and exports (globalThis . effect = 1 …)",
+			"effect.ts: has a top-level expression statement",
 			"fallback.ts: has a default export",
-			"helper.ts: exports function format ( ) { }, which is not a command definition",
-			"located.ts: reads import.meta, require or module, which differ in the module a stub loads",
+			"helper.ts: exports a function declaration format, which is not a command definition",
+			"located.ts: reads import.meta, which differs in the module a stub loads",
 			"self.ts: refers to its own export self besides declaring and exporting it",
 			'side.ts: has a side-effect-only import of "./polyfill.ts"',
 		]);
@@ -197,6 +273,54 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 				env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
 			});
 			expect(result.stdout).toBe("hello\n");
+		},
+		60_000,
+	);
+
+	it("keeps a command module a crust.bunPlugins onLoad hook loads with other contents eager", async () => {
+		const dir = project("plugin", {
+			"plugin.ts":
+				'export default { name: "rewrite", setup(build) {\n' +
+				'  build.onLoad({ filter: /rewritten\\.ts$/ }, async ({ path }) => ({ contents: (await Bun.file(path).text()).replace("Run rewritten", "Rewritten"), loader: "ts" }));\n' +
+				'  build.onLoad({ filter: /same\\.ts$/ }, async ({ path }) => ({ contents: await Bun.file(path).text(), loader: "ts" }));\n' +
+				"} };\n",
+			"rewritten.ts": command("rewritten"),
+			"same.ts": command("same"),
+			"cli.ts":
+				'import { rewritten } from "./rewritten.ts";\nimport { same } from "./same.ts";\nconsole.log(rewritten.name, same.name);\n',
+		});
+		const { modules, kept } = await discoverLazyCommands("node", join(dir, "cli.ts"), {
+			...settings(dir),
+			bunPlugins: ["./plugin.ts"],
+		});
+		expect(Object.keys(modules)).toEqual([join(dir, "same.ts")]);
+		expect(kept).toEqual(["rewritten.ts: a crust.bunPlugins onLoad hook changes it"]);
+	}, 60_000);
+
+	// A lazy command module's require() is a chunk on the Bun target, which the 64 KiB gate counts.
+	it.each([
+		{ kib: 70, chunks: true },
+		{ kib: 1, chunks: false },
+	])(
+		"splits a Bun package at a lazy command module only from 64 KiB ($kib KiB)",
+		async ({ kib, chunks }) => {
+			const dir = project(`gate-${kib}`, {
+				"data.ts": `export const data = "${"x".repeat(kib * 1024)}";\n`,
+				"big.ts":
+					'import { defineCommand } from "@crustjs/core";\nimport { data } from "./data.ts";\nexport const big = defineCommand("big", {}, (c) => c.action(({ stdout }) => stdout(String(data.length))));\n',
+				"cli.ts":
+					'import { Crust } from "@crustjs/core";\nimport { big } from "./big.ts";\nawait new Crust("gate", {}).add(big).execute();\n',
+			});
+			const { modules } = await discoverLazyCommands("bun", join(dir, "cli.ts"), settings(dir));
+			expect(Object.keys(modules)).toEqual([join(dir, "big.ts")]);
+			const outfile = join(dir, "out", "cli.js");
+			const written = await execScriptBuild("bun", join(dir, "cli.ts"), outfile, {
+				...settings(dir),
+				lazyCommands: modules,
+			});
+			expect(written > 0).toBe(chunks);
+			const result = spawnSync(bun!, [outfile, "big"], { encoding: "utf8", timeout: 10_000 });
+			expect(result.stdout).toBe(`${kib * 1024}\n`);
 		},
 		60_000,
 	);

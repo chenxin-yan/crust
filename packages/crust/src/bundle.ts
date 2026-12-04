@@ -10,11 +10,11 @@ import {
 	rm,
 	writeFile,
 } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
-import type { JsonObject } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 
 import { CODE_CACHE_DEFINE, NODE_BUILTIN_FILTER } from "./code-cache.ts";
@@ -87,8 +87,12 @@ type BunPluginDriverOptions = {
 	nodeBuiltins?: string | undefined;
 	/** Command modules answered with stubs that load them on first use ({@link discoverLazyCommands}). */
 	lazyCommands?: LazyCommandModules | undefined;
-	/** Find the entry's lazy command modules and write `{ modules, kept }` here instead of building. */
-	discoverLazyCommands?: string | undefined;
+	/** Write the entry's import graph and each candidate command module's transpiled source here instead of building. */
+	lazyCandidates?: string | undefined;
+	/** Import these modules (path to export name to local), probe them with stubs and write `{ modules, kept }` to `report` instead of building. */
+	lazyVerify?:
+		| { candidates: string; modules: Record<string, Record<string, string>>; report: string }
+		| undefined;
 };
 
 /** Each export of a command module a stub stands in for: its export name, command name and metadata. */
@@ -124,51 +128,78 @@ const lazyPlugin = (modules) => ({ name: "crust-lazy-commands", setup(build) {
 		return { contents: await Bun.file(file).text(), loader: loaderOf(file), resolveDir: dirname(file) };
 	});
 } });
-if (options.discoverLazyCommands) {
-	const commandModuleSource = (${"$"}{COMMAND_MODULE_SOURCE});
-	const probe = { entrypoints: options.build.entrypoints, target: options.build.target, format: "esm", external: options.build.external ?? [], define: { ...DEFINE, ...options.build.define }, throw: false };
-	const graph = await Bun.build({ ...probe, plugins, metafile: true });
+const probe = { entrypoints: options.build.entrypoints, target: options.build.target, format: "esm", external: options.build.external ?? [], define: { ...DEFINE, ...options.build.define }, throw: false };
+const named = (file) => relative(process.cwd(), file);
+if (options.lazyCandidates) {
+	// What each project plugin's onLoad returned, by path: the first result is the one Bun uses.
+	const loaded = new Map();
+	const recording = plugins.map((plugin, index) => index >= options.plugins.length ? plugin : { name: plugin.name, setup(build) {
+		return plugin.setup(new Proxy(build, { get(target, key) {
+			const value = Reflect.get(target, key);
+			if (key !== "onLoad") return typeof value === "function" ? value.bind(target) : value;
+			return (filter, callback) => value.call(target, filter, async (args) => {
+				const result = await callback(args);
+				if (result?.contents !== undefined && !loaded.has(args.path)) loaded.set(args.path, result);
+				return result;
+			});
+		} }));
+	} });
+	const graph = await Bun.build({ ...probe, plugins: recording, metafile: true });
 	if (!graph.success) {
 		for (const log of graph.logs) console.error(log);
 		process.exit(1);
 	}
 	const inputs = typeof graph.metafile === "string" ? JSON.parse(graph.metafile).inputs : graph.metafile.inputs;
-	const imports = new Map();
-	const bytes = new Map();
+	const imports = {};
 	for (const [path, input] of Object.entries(inputs)) {
-		imports.set(resolve(path), input.imports.filter((edge) => !edge.external && (edge.kind === "import-statement" || edge.kind === "require-call")).map((edge) => resolve(edge.path)));
-		bytes.set(resolve(path), input.bytes);
+		imports[resolve(path)] = input.imports.filter((edge) => !edge.external && (edge.kind === "import-statement" || edge.kind === "require-call")).map((edge) => resolve(edge.path));
 	}
 	const reaches = (from, to) => {
 		const seen = new Set([from]);
 		for (const file of seen) {
 			if (file === to) return true;
-			for (const next of imports.get(file) ?? []) seen.add(next);
+			for (const next of imports[file] ?? []) seen.add(next);
 		}
 		return false;
 	};
 	const entry = resolve(options.build.entrypoints[0]);
-	const named = (file) => relative(process.cwd(), file);
 	const project = (file) => !named(file).startsWith("..") && !/[\\/]node_modules[\\/]/.test(file) && /\.[cm]?[jt]sx?$/.test(file);
+	const candidates = [];
+	for (const file of Object.keys(imports).filter((file) => file !== entry && project(file) && reaches(entry, file)).sort()) {
+		const bytes = await Bun.file(file).bytes();
+		const js = new Bun.Transpiler({ loader: loaderOf(file) }).transformSync(new TextDecoder().decode(bytes));
+		const plugin = loaded.get(file);
+		const back = (imports[file] ?? []).find((next) => reaches(next, file));
+		const reason =
+			plugin !== undefined && (!Bun.deepEquals(typeof plugin.contents === "string" ? new TextEncoder().encode(plugin.contents) : new Uint8Array(plugin.contents), bytes) || (plugin.loader !== undefined && plugin.loader !== loaderOf(file))) ? "a crust.bunPlugins onLoad hook changes it"
+			: reaches(file, entry) ? "imports the entry"
+			: back !== undefined ? "is part of an import cycle through " + named(back)
+			: undefined;
+		candidates.push({ file, js, reason });
+	}
+	await Bun.write(options.lazyCandidates, JSON.stringify({ imports, candidates }));
+	process.exit(0);
+}
+if (options.lazyVerify) {
+	const { imports } = JSON.parse(await Bun.file(options.lazyVerify.candidates).text());
+	const reaches = (from, to) => {
+		const seen = new Set([from]);
+		for (const file of seen) {
+			if (file === to) return true;
+			for (const next of imports[file] ?? []) seen.add(next);
+		}
+		return false;
+	};
 	const kept = [];
 	const modules = {};
-	for (const file of [...imports.keys()].filter((file) => file !== entry && project(file) && reaches(entry, file)).sort()) {
-		const source = await Bun.file(file).text();
-		const js = new Bun.Transpiler({ loader: loaderOf(file) }).transformSync(source);
+	for (const [file, exported] of Object.entries(options.lazyVerify.modules)) {
 		const reason = await (async () => {
-			if (bytes.get(file) !== Buffer.byteLength(source)) return "a crust.bunPlugins onLoad hook changes it";
-			if (reaches(file, entry)) return "imports the entry";
-			const back = (imports.get(file) ?? []).find((next) => reaches(next, file));
-			if (back !== undefined) return "is part of an import cycle through " + named(back);
-			if (/\bimport\.meta\b|\b__dirname\b|\b__filename\b|\brequire\b|\bmodule\.exports\b/.test(js)) return "reads import.meta, require or module, which differ in the module a stub loads";
-			const scanned = commandModuleSource(js);
-			if ("reason" in scanned) return scanned.reason;
 			let ns;
 			try { ns = await import(file); } catch (error) {
 				return "could not be imported at build time (" + (error instanceof Error ? error.message : String(error)).split("\n")[0] + ")";
 			}
 			const names = Object.keys(ns).sort();
-			if (names.join() !== Object.keys(scanned.exports).sort().join()) return "its exports differ from its source's";
+			if (names.join() !== Object.keys(exported).sort().join()) return "its exports differ from its source's";
 			const stubs = [];
 			for (const exportName of names) {
 				const value = ns[exportName];
@@ -182,10 +213,7 @@ if (options.discoverLazyCommands) {
 			modules[file] = stubs;
 			return undefined;
 		})();
-		// Only a module exporting a defineCommand() result gets a line; any other is eager without saying so.
-		const defined = [...js.matchAll(/\bconst\s+([\w$]+)\s*=\s*defineCommand\s*\(/g)].map((match) => match[1]);
-		const exportsDefinition = /\bexport\s+(?:const\s+[\w$]+\s*=|default)\s*defineCommand\s*\(/.test(js) || [...js.matchAll(/\bexport\s*\{([^}]*)\}/g)].some((match) => match[1].split(",").some((part) => defined.includes(part.trim().split(/\s+/)[0])));
-		if (reason !== undefined && exportsDefinition) kept.push(named(file) + ": " + reason);
+		if (reason !== undefined) kept.push(named(file) + ": " + reason);
 	}
 	// A module whose graph has a top-level await cannot be require()d; the bundler names the module.
 	while (Object.keys(modules).length > 0) {
@@ -202,7 +230,7 @@ if (options.discoverLazyCommands) {
 			kept.push("all command modules: the build with stubs failed (" + String(result.logs[0]).split("\n")[0] + ")");
 		}
 	}
-	await Bun.write(options.discoverLazyCommands, JSON.stringify({ modules, kept: kept.sort() }));
+	await Bun.write(options.lazyVerify.report, JSON.stringify({ modules, kept }));
 	process.exit(0);
 }
 if (options.lazyCommands && Object.keys(options.lazyCommands).length > 0) plugins.unshift(lazyPlugin(options.lazyCommands));
@@ -257,7 +285,7 @@ if (options.nodeBuiltins) {
 	} });
 }
 const DEFINE = ${JSON.stringify(CRUST_BUILD_DEFINE)};
-${options.discoverLazyCommands !== undefined || options.lazyCommands !== undefined ? LAZY_COMMANDS_DRIVER.replace("${COMMAND_MODULE_SOURCE}", () => commandModuleSource.toString()) : ""}
+${options.lazyCandidates !== undefined || options.lazyVerify !== undefined || options.lazyCommands !== undefined ? LAZY_COMMANDS_DRIVER : ""}
 const result = await Bun.build({ ...options.build, define: { ...DEFINE, ...options.build.define }, plugins, throw: false, metafile: options.metafile !== undefined });
 if (!result.success) {
 	for (const log of result.logs) console.error(log);
@@ -312,7 +340,7 @@ async function runBunPluginDriver(
 	metafile?: string,
 	entryPrefix?: BunPluginDriverOptions["entryPrefix"],
 	nodeBuiltins?: string,
-	lazyReport?: string,
+	lazy?: Pick<BunPluginDriverOptions, "lazyCandidates" | "lazyVerify">,
 ): Promise<void> {
 	const driverPath = join(cwd, `.crust-build-${randomBytes(6).toString("hex")}.ts`);
 	await writeFile(
@@ -329,7 +357,7 @@ async function runBunPluginDriver(
 			entryPrefix,
 			nodeBuiltins,
 			lazyCommands,
-			discoverLazyCommands: lazyReport,
+			...lazy,
 		}),
 	);
 	try {
@@ -351,17 +379,24 @@ async function bunShebangPaths(
 		: undefined;
 }
 
+/** The array a JSON value holds, or none: `Array.isArray` would widen it to `any[]`. */
+const jsonArray = (value: JsonValue | undefined): ReadonlyArray<JsonValue> =>
+	typeof value === "object" && value !== null && !isJsonObject(value) ? value : [];
+
 /**
  * Finds the command modules of `entryPath` a build answers with stubs that load them on first use
  * (`crust.lazy`), and why each other command module stays eager (`kept`, `<file>: <reason>`).
  *
- * A module qualifies when the entry imports it statically and, in the order checked: no
- * `crust.bunPlugins` hook changes it; it does not import the entry; it is in no import cycle;
- * it reads no `import.meta`, `require` or `module`; its source passes
- * {@link commandModuleSource}; importing it at build time yields only command definitions,
- * none `inline`, with JSON metadata; and a bundle that `require()`s it reaches no top-level
- * await. Only modules that pass the source checks are imported, in a Bun driver run with the
- * project's plugins, as the Command Snapshot pass imports them.
+ * Two Bun driver runs with the project's plugins. The first takes the bundler's static graph
+ * and, for each project module the entry imports statically, its source as `Bun.Transpiler`
+ * prints it, or why it cannot be lazy: a `crust.bunPlugins` hook loads it with other contents,
+ * it imports the entry, or it is in an import cycle. This process judges each source
+ * ({@link commandModuleSource}); a module that exports no `defineCommand()` result is not a
+ * command module and stays eager without a line. The second run imports only the command
+ * modules that passed, as the
+ * Command Snapshot pass imports them, keeps those whose exports are all command definitions,
+ * none `inline`, with JSON metadata, and drops each a bundle cannot `require()` because it
+ * reaches a top-level await.
  */
 export async function discoverLazyCommands(
 	target: "bun" | "node",
@@ -369,34 +404,72 @@ export async function discoverLazyCommands(
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
 ): Promise<{ modules: LazyCommandModules; kept: Array<string> }> {
-	const reportPath = join(settings.cwd, `.crust-lazy-${randomBytes(6).toString("hex")}.json`);
-	try {
-		await runBunPluginDriver(
-			{
-				entrypoints: [entryPath],
-				minify: settings.minify,
-				env: "PUBLIC_*",
-				target,
-				format: "esm",
-				external: settings.external,
-			},
-			reportPath,
-			{ ...settings, lazyCommands: undefined },
+	const id = randomBytes(6).toString("hex");
+	const candidatesPath = join(settings.cwd, `.crust-lazy-${id}.json`);
+	const reportPath = join(settings.cwd, `.crust-lazy-${id}.report.json`);
+	const build: BunPluginDriverBuild = {
+		entrypoints: [entryPath],
+		minify: settings.minify,
+		env: "PUBLIC_*",
+		target,
+		format: "esm",
+		external: settings.external,
+	};
+	const driverSettings = { ...settings, lazyCommands: undefined };
+	const stripShebang = await bunShebangPaths(target, entryPath);
+	const run = (
+		outfile: string,
+		lazy: Pick<BunPluginDriverOptions, "lazyCandidates" | "lazyVerify">,
+	) =>
+		runBunPluginDriver(
+			build,
+			outfile,
+			driverSettings,
 			runner,
-			await bunShebangPaths(target, entryPath),
+			stripShebang,
 			undefined,
 			undefined,
 			undefined,
-			reportPath,
+			lazy,
 		);
-		const report = parseJsonText(await readFile(reportPath, "utf8"));
+	try {
+		await run(candidatesPath, { lazyCandidates: candidatesPath });
+		const found = parseJsonText(await readFile(candidatesPath, "utf8"));
+		const kept: Array<string> = [];
+		const verify: Record<string, Record<string, string>> = {};
+		for (const candidate of jsonArray(isJsonObject(found) ? found.candidates : undefined)) {
+			if (
+				!isJsonObject(candidate) ||
+				typeof candidate.file !== "string" ||
+				typeof candidate.js !== "string"
+			) {
+				continue;
+			}
+			const source = commandModuleSource(candidate.js);
+			const reason = typeof candidate.reason === "string" ? candidate.reason : source.reason;
+			// Only a module exporting a defineCommand() result is a command module; any other is eager without saying so.
+			if (!source.exportsDefinition) {
+				continue;
+			}
+			if (reason === undefined) {
+				verify[candidate.file] = source.exports;
+			} else {
+				kept.push(`${relative(settings.cwd, candidate.file)}: ${reason}`);
+			}
+		}
 		const modules: Record<string, Array<LazyCommandStub>> = {};
-		if (isJsonObject(report) && isJsonObject(report.modules) && isStringArray(report.kept)) {
+		if (Object.keys(verify).length > 0) {
+			await run(reportPath, {
+				lazyVerify: { candidates: candidatesPath, modules: verify, report: reportPath },
+			});
+			const report = parseJsonText(await readFile(reportPath, "utf8"));
+			if (!isJsonObject(report) || !isJsonObject(report.modules) || !isStringArray(report.kept)) {
+				throw new Error(`Lazy command discovery for ${entryPath} wrote no report.`);
+			}
+			kept.push(...report.kept);
 			for (const [file, stubs] of Object.entries(report.modules)) {
 				modules[file] = [];
-				const list =
-					typeof stubs === "object" && stubs !== null && !isJsonObject(stubs) ? stubs : [];
-				for (const stub of list) {
+				for (const stub of jsonArray(stubs)) {
 					if (
 						isJsonObject(stub) &&
 						typeof stub.exportName === "string" &&
@@ -407,10 +480,10 @@ export async function discoverLazyCommands(
 					}
 				}
 			}
-			return { modules, kept: report.kept };
 		}
-		throw new Error(`Lazy command discovery for ${entryPath} wrote no report.`);
+		return { modules, kept: kept.toSorted() };
 	} finally {
+		await rm(candidatesPath, { force: true });
 		await rm(reportPath, { force: true });
 	}
 }
