@@ -973,7 +973,8 @@ describe("build", () => {
 		60_000,
 	);
 
-	it.skipIf(which("node") === null || which("bun") === null)(
+	// POSIX only: it expects "\n" line ends and sets XDG_CACHE_HOME, which Windows does not read.
+	it.skipIf(process.platform === "win32" || which("node") === null || which("bun") === null)(
 		"runs a Node package's code cache launcher under Bun, without a cache",
 		async () => {
 			writeProject(
