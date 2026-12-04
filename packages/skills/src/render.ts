@@ -507,7 +507,9 @@ function renderArgsTable(args: ReadonlyArray<DocumentationArg>): Array<string> {
 		const name = `${arg.variadic === "afterDoubleDash" ? "-- " : ""}${arg.name}${arg.variadic ? "..." : ""}`;
 		const required = arg.required ? "Yes" : "No";
 		const desc = escapeTableCell(formatFieldDescription(arg));
-		lines.push(`| ${markdownCodeSpan(name)} | ${displayType(arg.type)} | ${required} | ${desc} |`);
+		lines.push(
+			`| ${escapeTableCell(markdownCodeSpan(name))} | ${displayType(arg.type)} | ${required} | ${desc} |`,
+		);
 	}
 
 	return lines;

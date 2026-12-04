@@ -704,6 +704,14 @@ describe("renderSkill", () => {
 			);
 		});
 
+		it("escapes a | in an argument name, which would end its table cell", async () => {
+			const app = new Crust("app").args({ name: "x|y", type: "string" }).action(() => {});
+			const files = renderSkill(await app.snapshot(), baseMeta);
+			const content = expectTextContent(findFile(files, "commands/app.md"));
+
+			expect(content).toContain("| `x\\|y` | string | No | - |");
+		});
+
 		it("reads no env or deprecated annotation from an Extension's argument field", async () => {
 			const owned = { env: { hint: "local" }, deprecated: "x" };
 			const app = new Crust("app")
