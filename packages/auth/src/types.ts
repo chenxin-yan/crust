@@ -238,8 +238,8 @@ export type LoginMode = "browser" | "device" | "refuse";
 /** Options of `createAuth()`: the one authorization server your CLI signs in with. */
 export interface CreateAuthOptions extends AuthServerOptions {
 	/**
-	 * Your CLI's name, such as `acme`: a non-empty name without path separators. The login is
-	 * stored in its state directory.
+	 * Your CLI's name, such as `acme`: a non-empty name without path separators, and not `.` or
+	 * `..`. The login is stored in its state directory.
 	 */
 	app: string;
 	/**
