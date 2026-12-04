@@ -257,6 +257,63 @@ describe("repository release pack", () => {
 		expect(existsSync(join(workspace, "packages", "app", "LICENSE"))).toBe(false);
 	});
 
+	it("refuses a binary stage that lacks a crust.targets target, as crust publish does", async () => {
+		const workspace = join(root, "partial");
+		const cli = join(workspace, "packages", "cli");
+		mkdirSync(join(workspace, "scripts"), { recursive: true });
+		copyFileSync(script, join(workspace, "scripts", "publish-packages.mjs"));
+		mkdirSync(join(workspace, "packages", "crust", "src"), { recursive: true });
+		// The real stage checks; the staged packages are not read, so only those checks can reject the stage.
+		writeFileSync(
+			join(workspace, "packages", "crust", "src", "publish.ts"),
+			`export { assertStageMatchesProject, readPublishManifest } from ${JSON.stringify(join(import.meta.dirname, "..", "packages", "crust", "src", "publish.ts"))};\nexport const validatePublishManifest = () => [];\n`,
+		);
+		writeFileSync(join(workspace, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
+		mkdirSync(join(cli, ".crust"), { recursive: true });
+		writeFileSync(
+			join(cli, "package.json"),
+			JSON.stringify({
+				name: "@fixture/cli",
+				version: "1.0.0",
+				scripts: { release: "crust publish" },
+				crust: { artifact: "binary", targets: ["bun-linux-x64", "bun-darwin-arm64"] },
+			}),
+		);
+		// What `crust build --target bun-linux-x64` stages.
+		writeFileSync(
+			join(cli, ".crust", "manifest.json"),
+			JSON.stringify({
+				version: "1.0.0",
+				runtime: "bun",
+				artifact: "binary",
+				root: { name: "@fixture/cli", dir: "root", bins: ["cli"] },
+				packages: [
+					{
+						target: "linux-x64",
+						name: "@fixture/cli-linux-x64",
+						dir: "linux-x64",
+						os: "linux",
+						cpu: "x64",
+						bins: { cli: "bin/cli-bun-linux-x64" },
+					},
+				],
+				publishOrder: ["linux-x64", "root"],
+			}),
+		);
+		const result = await runBoundedProcess(
+			"bun",
+			[
+				join(workspace, "scripts", "publish-packages.mjs"),
+				"--pack-dir",
+				join(root, "partial-pack"),
+			],
+			{ cwd: workspace, timeout: 4000 },
+		);
+		expect(result.exitCode).not.toBe(0);
+		expect(result.stderr).toContain("Stage is incomplete");
+		expect(result.stderr).toContain("bun-darwin-arm64");
+	});
+
 	it("refuses a manifest whose private field is not a boolean, instead of skipping its package", async () => {
 		const workspace = join(root, "malformed");
 		mkdirSync(join(workspace, "scripts"), { recursive: true });
