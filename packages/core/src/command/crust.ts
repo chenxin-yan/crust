@@ -55,6 +55,7 @@ import type {
 	ExtensionCheckAt,
 	ExtensionCommands,
 	AppShape,
+	StateAppShape,
 	BuilderFacts,
 	AnyBuilderFacts,
 	RecipeDepsOf,
@@ -504,7 +505,7 @@ export type AnyCrust = Pick<
 		unknown,
 		RootCommandMeta
 	>,
-	"_types" | "run" | "execute" | "snapshot"
+	"_types" | "_state" | "run" | "execute" | "snapshot"
 >;
 
 /**
@@ -1137,51 +1138,57 @@ export class Crust<
 	 */
 	// `Path` is only constrained to strings, and the parameter is not intersected with `Path`:
 	// either would erase the partial literal editors use for completions (see `KnownCommandPath`).
-	run<const Path extends ReadonlyArray<string>>(
-		this: RunWithoutInputThis<
-			CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path>,
-			{ readonly _types: { readonly caps: "app" } }
-		>,
-		path: KnownCommandPath<Path, Tree>,
-	): Promise<ShapeRunOutcome<CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path>>>;
+	// `run()` and `at()` read the state off `this`, as the builder methods do (see `BuilderState`).
 	run<
 		const Path extends ReadonlyArray<string>,
+		State extends BuilderState = ExplicitTypeArgumentsError,
+	>(
+		this: RunWithoutInputThis<
+			CommandShapeAt<StateAppShape<State>, Path>,
+			{ readonly _state: State; readonly _types: { readonly caps: "app" } }
+		>,
+		path: KnownCommandPath<Path, State["tree"]>,
+	): Promise<ShapeRunOutcome<CommandShapeAt<StateAppShape<State>, Path>>>;
+	run<
+		const Path extends ReadonlyArray<string>,
+		State extends BuilderState = ExplicitTypeArgumentsError,
 		// Resolving the shape once here keeps contextual typing of a literal `input` from
 		// re-walking the whole tree on every pass.
-		S extends CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path> = CommandShapeAt<
-			AppShape<A, Flags, Tree, Result, Facts>,
+		S extends CommandShapeAt<StateAppShape<State>, Path> = CommandShapeAt<
+			StateAppShape<State>,
 			Path
 		>,
 		const Input extends RunInput<S> | OmittableRunInput<S> = RunInput<S>,
 	>(
 		// The reverse check also rejects explicit subtypes that narrow results or add flags.
-		this: [CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path>] extends [S]
-			? { readonly _types: { readonly caps: "app" } }
+		this: [CommandShapeAt<StateAppShape<State>, Path>] extends [S]
+			? { readonly _state: State; readonly _types: { readonly caps: "app" } }
 			: never,
-		path: KnownCommandPath<Path, Tree>,
+		path: KnownCommandPath<Path, State["tree"]>,
 		input: CheckedRunInput<S, Input> | OmittableRunInput<S>,
 		options?: InvocationOptions<ShapeEvent<S>>,
 	): Promise<ShapeRunOutcome<S>>;
-	run<const Path extends ReadonlyArray<string>, const Input>(
-		this: { readonly _types: { readonly caps: "app" } },
-		path: KnownCommandPath<Path, Tree>,
+	run<
+		const Path extends ReadonlyArray<string>,
+		const Input,
+		State extends BuilderState = ExplicitTypeArgumentsError,
+	>(
+		this: { readonly _state: State; readonly _types: { readonly caps: "app" } },
+		path: KnownCommandPath<Path, State["tree"]>,
 		input: Input,
 		// Validate after inference: a recursive Input intersection exhausts contextual typing
 		// even for a broad string supplied to a simple choice flag. Check the whole
 		// input union so a valid branch cannot hide an invalid one.
 		...validation: [Input] extends [
-			CompatibleRunInput<
-				CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, NoInfer<Path>>,
-				Input
-			>,
+			CompatibleRunInput<CommandShapeAt<StateAppShape<State>, NoInfer<Path>>, Input>,
 		]
 			? readonly [
 					options?: InvocationOptions<
-						ShapeEvent<CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, NoInfer<Path>>>
+						ShapeEvent<CommandShapeAt<StateAppShape<State>, NoInfer<Path>>>
 					>,
 				]
 			: readonly [invalidInput: never]
-	): Promise<ShapeRunOutcome<CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path>>>;
+	): Promise<ShapeRunOutcome<CommandShapeAt<StateAppShape<State>, Path>>>;
 	async run(
 		path: ReadonlyArray<string>,
 		...args: ReadonlyArray<unknown>
@@ -1200,10 +1207,13 @@ export class Crust<
 	 * @param path - Typed path to the command to bind (`[]` selects the root)
 	 * @throws {CrustError} COMMAND_NOT_FOUND when the path does not name a command
 	 */
-	at<const Path extends ReadonlyArray<string>>(
-		this: { readonly _types: { readonly caps: "app" } },
-		path: KnownCommandPath<Path, Tree>,
-	): CommandHandle<CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path>>;
+	at<
+		const Path extends ReadonlyArray<string>,
+		State extends BuilderState = ExplicitTypeArgumentsError,
+	>(
+		this: { readonly _state: State; readonly _types: { readonly caps: "app" } },
+		path: KnownCommandPath<Path, State["tree"]>,
+	): CommandHandle<CommandShapeAt<StateAppShape<State>, Path>>;
 
 	at(path: ReadonlyArray<string>): CommandHandle<CommandShape> {
 		resolveTypedPath(prepareInvocation(this.node, Crust.materialize).rootNode, path);

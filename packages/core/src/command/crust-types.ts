@@ -344,6 +344,15 @@ export type AppShape<
 	ActionEvents<S>
 >;
 
+/** The root shape of a builder state, as `run()` and `at()` read it off their receiver. */
+export type StateAppShape<State extends BuilderState> = AppShape<
+	State["args"],
+	State["flags"],
+	State["tree"],
+	State["result"],
+	State["facts"]
+>;
+
 // Literal keys only: an open record's index signature names no entry to replace.
 type LiteralKeys<T> = keyof { [K in keyof T as string extends K ? never : K]: 0 };
 

@@ -72,6 +72,10 @@ function _typecheckRejectsExplicitTypeArgumentsOnStateMethods() {
 	void app.add<readonly [typeof child]>(child);
 	// @ts-expect-error -- FIX_EXPLICIT_TYPE_ARGUMENTS
 	void app.command<"inline", any>("inline", (command) => command);
+	// @ts-expect-error -- FIX_EXPLICIT_TYPE_ARGUMENTS
+	void app.run<readonly []>([]);
+	// @ts-expect-error -- FIX_EXPLICIT_TYPE_ARGUMENTS
+	void app.at<readonly []>([]);
 }
 
 // generic and polymorphic-`this` receivers resolve builder state through their constraint
