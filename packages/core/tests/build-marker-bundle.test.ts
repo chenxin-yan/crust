@@ -72,6 +72,8 @@ describe("finished Bun/Node bundle with the build marker", () => {
 		const text = readFileSync(bundlePath, "utf8");
 		expect(text).not.toContain("CRUST_INTERNAL_SNAPSHOT_PATH");
 		expect(text).not.toContain("build-report.json");
+		// A definition check TypeScript also makes.
+		expect(text).not.toContain("omit the key instead");
 
 		const snapshotPath = join(fixtureDir, "marked-snapshot.json");
 		const { stdout, stderr, exitCode } = runWithSnapshotEnv(bundlePath, snapshotPath);

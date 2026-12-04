@@ -134,17 +134,20 @@ export function flagRecordEntries(
 			);
 		}
 	}
-	// An optional key can hold `undefined` at run time; a definition must not.
-	return Object.entries(record).map(([name, def]) => {
-		if (def === undefined) {
+	const entries: Array<readonly [name: string, def: FlagDef]> = [];
+	for (const [name, def] of Object.entries(record)) {
+		if (def !== undefined) {
+			entries.push([name, def]);
+		} else if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+			// An optional key can hold `undefined` at run time; a definition must not.
 			throw new CrustError("DEFINITION", `Flag "${name}" is undefined; omit the key instead`, {
 				subject: "flag",
 				name,
 				reason: "invalid-flags",
 			});
 		}
-		return [name, def] as const;
-	});
+	}
+	return entries;
 }
 
 /** Convert flag entries to the runtime flag record, rejecting spelling collisions. */
