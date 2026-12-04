@@ -144,6 +144,44 @@ export async function applySchemas<A extends ArgsDef = ArgsDef, F extends FlagsD
 }
 
 /**
+ * Validate Standard Schemas only for the arguments and flags named in `payload`.
+ * Used by `ExtensionContext.bindText(payload, { validate: true })` so interactive prompts can
+ * validate a single field's schema inline before committing the value.
+ *
+ * @throws {CrustError} `VALIDATION` with the schema's issues when any named field fails
+ */
+export async function validateBoundSchemas(
+	node: { args: ArgsDef; effectiveFlags: FlagsDef },
+	parsed: Pick<ParseResult, "args" | "flags">,
+	payload: {
+		readonly args?: object | undefined;
+		readonly flags?: object | undefined;
+	},
+): Promise<void> {
+	const issues: Array<ValidationIssue> = [];
+	if (payload.args) {
+		for (const def of node.args) {
+			if (def.schema === undefined || !Object.hasOwn(payload.args, def.name)) {
+				continue;
+			}
+			await runSchema(def.schema, parsed.args[def.name], ["args", def.name], issues);
+		}
+	}
+	if (payload.flags) {
+		for (const [name, def] of flagEntries(node.effectiveFlags)) {
+			if (def.schema === undefined || !Object.hasOwn(payload.flags, name)) {
+				continue;
+			}
+			await runSchema(def.schema, parsed.flags[name], ["flags", name], issues);
+		}
+	}
+	if (issues.length > 0) {
+		const lines = issues.map((issue) => `  - ${issue.path}: ${issue.message}`);
+		throw new CrustError("VALIDATION", `Invalid input:\n${lines.join("\n")}`, { issues });
+	}
+}
+
+/**
  * Validate a Command Action result against its `.output()` schema. A declaration (no `validate`)
  * returns the result as it is: TypeScript checked the action's return against it.
  *

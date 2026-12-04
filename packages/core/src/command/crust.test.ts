@@ -1,5 +1,6 @@
 import { inspect } from "node:util";
 
+import type { StandardSchema } from "@crustjs/utils/schema";
 import { getAmbientTerminalIO } from "@crustjs/utils/terminal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -1331,6 +1332,39 @@ describe("Extension named hooks", () => {
 				exitCode: 2,
 				stderr: "Error: Expected an occurrence array for --tags",
 			});
+		});
+
+		it("validates Standard Schemas before committing when { validate: true } is set", async () => {
+			const min3: StandardSchema<string, string> = {
+				"~standard": {
+					version: 1,
+					vendor: "test",
+					validate: async (value) =>
+						typeof value === "string" && value.length >= 3
+							? { value }
+							: { issues: [{ message: "at least 3 chars" }] },
+				},
+			};
+			const seen: Array<unknown> = [];
+			const app = new Crust("cli")
+				.flags({ name: { type: "string", schema: min3 } })
+				.extend(
+					defineExtension("validate-text").preRun(async (ctx) => {
+						await expect(
+							ctx.bindText({ flags: { name: "ab" } }, { validate: true }),
+						).rejects.toMatchObject({
+							code: "VALIDATION",
+							details: { issues: [{ path: "flags.name", message: "at least 3 chars" }] },
+						});
+						// Rejected schema validation leaves the bound state untouched.
+						seen.push({ ...ctx.flags }, ctx.sources.flags.name);
+						await ctx.bindText({ flags: { name: "abc" } }, { validate: true });
+						seen.push({ ...ctx.flags }, ctx.sources.flags.name);
+					}),
+				)
+				.action(({ flags }) => flags.name);
+			expect(await app.run([])).toMatchObject({ status: "completed", result: "abc" });
+			expect(seen).toEqual([{ name: undefined }, undefined, { name: "abc" }, "bound"]);
 		});
 	});
 

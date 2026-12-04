@@ -1,12 +1,15 @@
-import { defineCommand, defineExtension } from "@crustjs/core";
+import { CrustError, defineCommand, defineExtension } from "@crustjs/core";
 import type {
 	AnyCommandDefinition,
+	ArgDef,
 	CommandDefinition,
 	CommandShape,
 	CommandSnapshot,
 	Extension,
 	ExtensionFactory,
+	FlagDef,
 	NoKeys,
+	OwnedKeyCheckContext,
 } from "@crustjs/core";
 
 import { COMPLETE_COMMAND, completerAt } from "./complete.ts";
@@ -23,11 +26,11 @@ declare module "@crustjs/core" {
 		 */
 		complete?: Completer | undefined;
 	}
-	interface FlagExtras {
+	interface ValueFlagExtras {
 		/**
 		 * Live completion values for a flag that takes a value, read only by `completion()`: the
-		 * generated scripts call the CLI's hidden `__complete` command, which calls this with
-		 * the word being completed.
+		 * generated scripts call the CLI's hidden `__complete` command, which calls this with the
+		 * word being completed.
 		 */
 		complete?: Completer | undefined;
 	}
@@ -192,6 +195,45 @@ export async function renderPowerShellCompletion(
 	return (await loadRenderer()).renderCompletionScript("powershell", root, options);
 }
 
+function validateCompleteArg({
+	definition,
+	name,
+	commandPath,
+}: OwnedKeyCheckContext<ArgDef>): void {
+	if (typeof definition.complete !== "function") {
+		throw new CrustError(
+			"DEFINITION",
+			`Argument "<${name}>" of command "${commandPath}" must set "complete" to a function`,
+			{ subject: "argument", name, reason: "invalid-owned-key" },
+		);
+	}
+}
+
+function validateCompleteFlag({
+	definition,
+	name,
+	commandPath,
+}: OwnedKeyCheckContext<FlagDef>): void {
+	if (
+		definition.type === "boolean" ||
+		definition.type === "count" ||
+		definition.type === "exclusive"
+	) {
+		throw new CrustError(
+			"DEFINITION",
+			`Flag "--${name}" of command "${commandPath}" cannot use "complete": "${definition.type}" flags do not take a value`,
+			{ subject: "flag", name, reason: "invalid-owned-key" },
+		);
+	}
+	if (typeof definition.complete !== "function") {
+		throw new CrustError(
+			"DEFINITION",
+			`Flag "--${name}" of command "${commandPath}" must set "complete" to a function`,
+			{ subject: "flag", name, reason: "invalid-owned-key" },
+		);
+	}
+}
+
 const completionFactory: ExtensionFactory<
 	[options?: CompletionOptions],
 	NoKeys,
@@ -199,7 +241,10 @@ const completionFactory: ExtensionFactory<
 	NoKeys,
 	readonly [CompletionCommandDefinition<string>, CompleteCommandDefinition]
 > = /* @__PURE__ */ defineExtension("crust:completion")
-	.owns("complete")
+	.owns({
+		args: { complete: validateCompleteArg },
+		flags: { complete: validateCompleteFlag },
+	})
 	.factory((extension, options = {}) => {
 		const subcommandName = options.command ?? "completion";
 

@@ -43,8 +43,8 @@ const app = new Crust("acme")
 					required: true,
 					prompt: "Features",
 				},
-				tags: { type: "string", multiple: true, prompt: "Tags" },
-				verbose: { type: "boolean", multiple: true, prompt: "Verbose?" },
+				tags: { type: "string", multiple: true },
+				verbose: { type: "boolean", multiple: true },
 			})
 			.action(({ args, flags, stdout }) =>
 				stdout(
@@ -256,15 +256,13 @@ describe("prompts()", () => {
 		expect(run.screen()).not.toContain("Project name");
 	});
 
-	it("picks several values for a list with choices, and asks nothing for a list without", async () => {
+	it("picks several values for a list with choices", async () => {
 		const run = runInteractive(app, ["create", "web", "--template", "vanilla"]);
 		const result = await answer(run, [/Features/, "", "space", "down", "space"]);
 		expect(result).toMatchObject({
 			stdout: "name=web template=vanilla features=lint,test tags=undefined\n",
 			exitCode: 0,
 		});
-		expect(run.screen()).not.toContain("Tags");
-		expect(run.screen()).not.toContain("Verbose?");
 	});
 
 	it("keeps every default on Enter, and leaves an optional value without one unset", async () => {
@@ -448,5 +446,119 @@ describe("prompts()", () => {
 	it("never asks under typed run(), even inside a terminal scope", async () => {
 		const outcome = await withTerminalIO(createPromptIO().io, () => app.run(["db", "reset"]));
 		expect(outcome).toMatchObject({ status: "completed", stdout: "db reset confirm=false\n" });
+	});
+
+	it("validates Standard Schemas inline for string args, string flags, and json flags", async () => {
+		const minSlug = {
+			"~standard": {
+				version: 1 as const,
+				vendor: "test",
+				validate: async (value: unknown) =>
+					typeof value === "string" && /^[a-z0-9-]{3,}$/.test(value)
+						? { value }
+						: { issues: [{ message: "must be at least 3 lowercase slug chars" }] },
+			},
+		};
+		const portConfig = {
+			"~standard": {
+				version: 1 as const,
+				vendor: "test",
+				validate: (value: unknown) =>
+					typeof value === "object" &&
+					value !== null &&
+					"port" in value &&
+					typeof value.port === "number"
+						? { value: { port: value.port } }
+						: { issues: [{ message: "port must be a number" }] },
+			},
+		};
+		const schemaApp = new Crust("acme")
+			.extend(prompts())
+			.args({ name: "slug", schema: minSlug, prompt: "Slug" })
+			.flags({
+				config: { type: "json", schema: portConfig, prompt: "Config" },
+			})
+			.action(({ args, flags, stdout }) => stdout(`${args.slug}:${flags.config.port}`));
+
+		const run = runInteractive(schemaApp, []);
+		await run.waitFor(/Slug/);
+		run.type("NO");
+		run.keys("return");
+		await run.waitFor(/must be at least 3 lowercase slug chars/);
+		run.keys("backspace", "backspace");
+		run.type("api-v1");
+		run.keys("return");
+
+		await run.waitFor(/Config/);
+		run.type('{"port":"bad"}');
+		run.keys("return");
+		await run.waitFor(/port must be a number/);
+		run.keys(...Array.from('{"port":"bad"}', () => "backspace" as const));
+		run.type('{"port":8080}');
+		run.keys("return");
+
+		expect(await run.done).toEqual({
+			stdout: "api-v1:8080\n",
+			stderr: "",
+			exitCode: 0,
+		});
+	});
+
+	it("rejects prompt on unsupported argument, flag, and command definitions", async () => {
+		const cases = [
+			[
+				"count flag",
+				() =>
+					new Crust("acme").extend(prompts()).flags({ v: { type: "count", prompt: "Verbose" } }),
+				{ subject: "flag", name: "v", reason: "invalid-owned-key" },
+			],
+			[
+				"exclusive group",
+				() =>
+					new Crust("acme").extend(prompts()).flags({
+						scope: { type: "exclusive", prompt: "Scope", flags: { a: { type: "string" } } },
+					}),
+				{ subject: "flag", name: "scope", reason: "invalid-owned-key" },
+			],
+			[
+				"exclusive member",
+				() =>
+					new Crust("acme").extend(prompts()).flags({
+						scope: {
+							type: "exclusive",
+							flags: { a: { type: "string", prompt: "Org" } },
+						},
+					}),
+				{ subject: "flag", name: "a", reason: "invalid-owned-key" },
+			],
+			[
+				"repeatable flag without choices",
+				() =>
+					new Crust("acme")
+						.extend(prompts())
+						.flags({ tags: { type: "string", multiple: true, prompt: "Tags" } }),
+				{ subject: "flag", name: "tags", reason: "invalid-owned-key" },
+			],
+			[
+				"variadic arg without choices",
+				() =>
+					new Crust("acme")
+						.extend(prompts())
+						.args({ name: "files", type: "string", variadic: true, prompt: "Files" }),
+				{ subject: "argument", name: "files", reason: "invalid-owned-key" },
+			],
+			[
+				"command metadata",
+				() => new Crust("acme", { prompt: "Nope" } as {}).extend(prompts()),
+				{ subject: "command", name: "acme", reason: "unowned-key" },
+			],
+		] as const;
+
+		for (const [_label, build, expected] of cases) {
+			await expect(build().snapshot()).rejects.toMatchObject({
+				code: "DEFINITION",
+				details: expected,
+			});
+		}
 	});
 });

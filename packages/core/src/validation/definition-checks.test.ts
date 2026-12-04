@@ -265,6 +265,63 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, () => unknown
 				)
 				.snapshot(),
 	],
+	[
+		"unowned-key",
+		() =>
+			new Crust("cli")
+				.extend(ext("cmd-only").owns({ commands: { hint: true } as never }))
+				.flags({ a: hinted })
+				.snapshot(),
+	],
+	[
+		"unowned-key",
+		() =>
+			new Crust("cli")
+				.extend(ext("flag-only").owns({ flags: { hint: true } as never }))
+				.args({ name: "a", ...hinted })
+				.snapshot(),
+	],
+	[
+		"duplicate-owner",
+		() =>
+			new Crust("cli")
+				.extend(
+					ext("first").owns({ flags: { hint: true } as never }),
+					ext("second").owns({ flags: { hint: true } as never }),
+				)
+				.snapshot(),
+	],
+	[
+		"duplicate-owner",
+		() =>
+			new Crust("cli")
+				.extend(
+					ext("first").owns({ flags: { hint: { shared: true } } as never }),
+					ext("second").owns({ flags: { hint: true } as never }),
+				)
+				.snapshot(),
+	],
+	[
+		"invalid-owned-key",
+		() =>
+			new Crust("cli")
+				.extend(
+					ext("checked").owns({
+						flags: {
+							hint: ({ name }: { name: string }) => {
+								throw new CrustError("DEFINITION", `bad hint on --${name}`, {
+									subject: "flag",
+									name,
+									reason: "invalid-owned-key",
+								});
+							},
+						} as never,
+					}),
+				)
+				.flags({ a: hinted })
+				.snapshot(),
+	],
+	["reserved-name", () => ext("bad").owns({ flags: { toJSON: true } as never })],
 	["factory-id-mismatch", () => ext("a").factory(() => ext("b"))()],
 	[
 		"unknown-handle-flag",
@@ -293,6 +350,41 @@ describe("definition checks", () => {
 			.flags({ rocket: { type: "string", short: "🚀" } })
 			.command("c", (c) => c.flags({ r: { type: "boolean", short: "🚀" } }).action(() => {}));
 		await expect(app.snapshot()).rejects.toThrow(/^Flag "-🚀" takes no value on command "cli c"/);
+	});
+
+	it("allows the same key name on different surfaces and shared co-owners on the same surface", async () => {
+		const calls: Array<string> = [];
+		const app = new Crust("cli")
+			.extend(
+				ext("cmd-tag").owns({ commands: { hint: true } as never }),
+				ext("flag-a").owns({
+					flags: {
+						hint: {
+							shared: true,
+							validate: ({ name, exclusiveGroup }: { name: string; exclusiveGroup?: string }) => {
+								calls.push(`a:${name}:${exclusiveGroup ?? ""}`);
+							},
+						},
+					} as never,
+				}),
+				ext("flag-b").owns({
+					flags: {
+						hint: {
+							shared: true,
+							validate: ({ name, exclusiveGroup }: { name: string; exclusiveGroup?: string }) => {
+								calls.push(`b:${name}:${exclusiveGroup ?? ""}`);
+							},
+						},
+					} as never,
+				}),
+			)
+			.flags({
+				plain: hinted,
+				scope: { type: "exclusive", flags: { member: hinted } },
+			})
+			.command("deploy", { hint: "x" } as {}, action);
+		await expect(app.snapshot()).resolves.toBeDefined();
+		expect(calls).toEqual(["a:plain:", "b:plain:", "a:member:scope", "b:member:scope"]);
 	});
 
 	it.each(checkedRules.map(([reason, define]) => ({ reason, define })))(
