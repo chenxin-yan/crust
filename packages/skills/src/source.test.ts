@@ -7,12 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { loadPackagedSkills, SkillSourceUnavailableError } from "./source.ts";
 
 // Node lists a directory sorted on POSIX; reversed, the order the code returns is its own.
-vi.mock("node:fs", async (importOriginal) => {
-	const fs = await importOriginal<typeof import("node:fs")>();
-	const readdirSync = ((...args: Parameters<typeof fs.readdirSync>) =>
-		fs.readdirSync(...args).toReversed()) as typeof fs.readdirSync;
-	return { ...fs, readdirSync };
-});
+// `vi.mock` would not reach it: the code gets the module with `process.getBuiltinModule`.
+const fs = process.getBuiltinModule("node:fs");
+const { readdirSync } = fs;
+const reversedReaddirSync = vi
+	.spyOn(fs, "readdirSync")
+	.mockImplementation(((...args: Parameters<typeof readdirSync>) =>
+		readdirSync(...args).toReversed()) as typeof readdirSync);
 
 let tempRoot: string;
 
@@ -75,5 +76,6 @@ describe("packaged skill sources", () => {
 			"mike",
 			"zulu",
 		]);
+		expect(reversedReaddirSync).toHaveBeenCalled();
 	});
 });

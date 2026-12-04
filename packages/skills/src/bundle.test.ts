@@ -7,12 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { loadBundleFiles } from "./bundle.ts";
 
 // Node lists a directory sorted on POSIX; reversed, the order the code returns is its own.
-vi.mock("node:fs/promises", async (importOriginal) => {
-	const fs = await importOriginal<typeof import("node:fs/promises")>();
-	const readdir = (async (...args: Parameters<typeof fs.readdir>) =>
-		(await fs.readdir(...args)).toReversed()) as typeof fs.readdir;
-	return { ...fs, readdir };
-});
+// `vi.mock` would not reach it: the code gets the module with `process.getBuiltinModule`.
+const fsPromises = process.getBuiltinModule("node:fs/promises");
+const { readdir } = fsPromises;
+const reversedReaddir = vi
+	.spyOn(fsPromises, "readdir")
+	.mockImplementation((async (...args: Parameters<typeof readdir>) =>
+		(await readdir(...args)).toReversed()) as typeof readdir);
 
 // ────────────────────────────────────────────────────────────────────────────
 // Test helpers
@@ -95,6 +96,7 @@ describe("loadBundleFiles", () => {
 			"kilo.md",
 			"zulu.md",
 		]);
+		expect(reversedReaddir).toHaveBeenCalled();
 	});
 
 	it("survives an internal directory symlink cycle without unbounded recursion", async () => {
