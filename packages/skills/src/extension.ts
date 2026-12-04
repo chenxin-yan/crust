@@ -268,14 +268,22 @@ async function autoRepairSkills(options: SkillOptions, io: SkillIO): Promise<voi
 	}
 }
 
+/** A skill for the docs section; {@link plannedSkills} leaves out `sourceDir`. */
+type DocumentedSkill = Pick<PackagedSkill, "name" | "description"> & {
+	readonly sourceDir?: string;
+};
+
 function formatSkillDocumentation(
 	commandName: string,
 	appName: string,
-	load: () => ReadonlyArray<PackagedSkill>,
+	load: () => ReadonlyArray<DocumentedSkill>,
 ): string {
 	try {
 		return load()
 			.map((packagedSkill) => {
+				if (packagedSkill.sourceDir === undefined) {
+					return `${packagedSkill.name} — ${packagedSkill.description}`;
+				}
 				// Relativizing across unrelated roots yields ../ chains that still spell
 				// out the absolute path; keep the absolute form when outside the cwd.
 				const sourcePath = isWithin(process.cwd(), packagedSkill.sourceDir)
@@ -300,11 +308,13 @@ function formatSkillDocumentation(
 /**
  * The skills {@link buildSkills} writes, read from the options and the authored `SKILL.md` files
  * instead of the build output, so the docs section is the same whatever the build hooks' order.
+ * Without a source path: the build's output directory is temporary and absent where the CLI is
+ * installed, so it must not reach a man page or any other build artifact.
  */
 function plannedSkills(
 	options: SkillOptions,
 	snapshot: CommandSnapshot,
-): ReadonlyArray<PackagedSkill> {
+): ReadonlyArray<DocumentedSkill> {
 	const { realpathSync, statSync } = process.getBuiltinModule("node:fs");
 	const { join } = process.getBuiltinModule("node:path");
 	const skills = new Map<string, string>();
@@ -323,9 +333,8 @@ function plannedSkills(
 	if (options.generated !== false && !skills.has(generated)) {
 		skills.set(generated, options.description ?? snapshot.meta.description ?? "");
 	}
-	const root = artifactPath(SKILLS_ARTIFACT);
 	return [...skills]
-		.map(([name, description]) => ({ name, description, sourceDir: join(root, name) }))
+		.map(([name, description]) => ({ name, description }))
 		.toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -442,7 +451,7 @@ const skillFactory: ExtensionFactory<
 	// help and man pages reflect the packaged directory as it exists at render time.
 	const section = (
 		appName: string,
-		load: () => ReadonlyArray<PackagedSkill>,
+		load: () => ReadonlyArray<DocumentedSkill>,
 	): ReadonlyArray<ExtensionSectionContribution> => [
 		{
 			command: [],

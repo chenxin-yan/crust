@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { reapBoundedProcesses, runBoundedProcess } from "../../crust/tests/bounded-process.ts";
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
+import { man } from "../../man/src/index.ts";
 import { stubAgentOverridesUnset, withCwd } from "../tests/fixtures.ts";
 import { skills } from "./extension.ts";
 import { installSkill } from "./install.ts";
@@ -254,9 +255,11 @@ describe("skills extension packaged directory", () => {
 		const authored = join(tempRoot, "authored", "guide");
 		await mkdir(authored, { recursive: true });
 		await writeFile(join(authored, "SKILL.md"), "---\nname: guide\ndescription: Guide\n---\n");
-		let body: string | undefined;
+		const bodies: Array<string | undefined> = [];
 		const reader = defineExtension("reader").build(({ snapshot }) => {
-			body = snapshot.meta.sections?.find((section) => section.title === "Agent skills")?.body;
+			bodies.push(
+				snapshot.meta.sections?.find((section) => section.title === "Agent skills")?.body,
+			);
 			return [];
 		});
 		const app = new Crust("demo", { description: "Demo" }).extend(
@@ -264,11 +267,24 @@ describe("skills extension packaged directory", () => {
 			skills({ extras: [authored] }),
 		);
 
+		// Each build writes to its own temporary directory, which must not reach the section.
+		await buildArtifacts(app);
 		await buildArtifacts(app);
 
-		expect(body).toMatch(
-			/^demo — Demo\n {2}Source: .*skills[\\/]demo\n\nguide — Guide\n {2}Source: .*skills[\\/]guide$/,
-		);
+		expect(bodies).toEqual(["demo — Demo\n\nguide — Guide", "demo — Demo\n\nguide — Guide"]);
+	});
+
+	it("keeps the build's paths out of the man page", async () => {
+		const app = new Crust("demo", { description: "Demo" }).extend(man(), skills({}));
+
+		const [first, second] = [
+			(await buildArtifacts(app)).get(join("man", "demo.1")),
+			(await buildArtifacts(app)).get(join("man", "demo.1")),
+		];
+
+		expect(first).toContain(".Sh AGENT SKILLS\ndemo — Demo\n");
+		expect(first).not.toContain(tmpdir());
+		expect(second).toBe(first);
 	});
 
 	// POSIX-only: a symbolic link needs a privilege on Windows.
