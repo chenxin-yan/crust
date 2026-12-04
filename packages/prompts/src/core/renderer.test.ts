@@ -56,18 +56,17 @@ describe("resolvePromptIO", () => {
 	});
 });
 
-describe("canPrompt", () => {
-	const ttys = [process.stdin, process.stderr].map((stream) => [stream, stream.isTTY] as const);
-	const setProcessTTY = (value: boolean) => {
-		for (const [stream] of ttys) {
-			Object.defineProperty(stream, "isTTY", { value, writable: true, configurable: true });
-		}
-	};
+/** Make `isatty` decide which descriptors are terminals: a failed `fstat` leaves the answer to it. */
+function stubTerminalFds(isTerminal: (fd: number) => boolean): void {
+	vi.spyOn(process.getBuiltinModule("node:fs"), "fstatSync").mockImplementation(() => {
+		throw new Error("EPERM");
+	});
+	vi.spyOn(process.getBuiltinModule("node:tty"), "isatty").mockImplementation(isTerminal);
+}
 
+describe("canPrompt", () => {
 	afterEach(() => {
-		for (const [stream, value] of ttys) {
-			Object.defineProperty(stream, "isTTY", { value, writable: true, configurable: true });
-		}
+		vi.restoreAllMocks();
 		vi.unstubAllEnvs();
 	});
 
@@ -83,7 +82,7 @@ describe("canPrompt", () => {
 	});
 
 	it("refuses the process terminal under CI, but not an injected one", () => {
-		setProcessTTY(true);
+		stubTerminalFds(() => true);
 		vi.stubEnv("CI", "");
 		expect(canPrompt()).toBe(true);
 		vi.stubEnv("CI", "true");
@@ -101,6 +100,7 @@ describe("runPrompt — default theme color", () => {
 
 	afterEach(() => {
 		Object.defineProperty(process.stdout, "isTTY", { value: originalIsTTY, configurable: true });
+		vi.restoreAllMocks();
 		vi.unstubAllEnvs();
 	});
 
@@ -109,6 +109,8 @@ describe("runPrompt — default theme color", () => {
 		vi.stubEnv("NO_COLOR", undefined);
 		vi.stubEnv("COLORTERM", undefined);
 		vi.stubEnv("TERM", undefined);
+		// The theme compares with fd 1; the default theme's styles read `process.stdout`.
+		stubTerminalFds((fd) => fd === 1 && stdoutIsTTY);
 		Object.defineProperty(process.stdout, "isTTY", { value: stdoutIsTTY, configurable: true });
 	}
 

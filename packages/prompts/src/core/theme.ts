@@ -4,6 +4,7 @@
 
 import { bold, createPlainStyle, cyan, dim, green, red } from "@crustjs/style";
 import type { PlainStyle } from "@crustjs/style";
+import { isTerminal } from "@crustjs/utils/terminal";
 
 import type { PromptTheme } from "./types.ts";
 
@@ -41,7 +42,7 @@ export const defaultTheme: PromptTheme = themeFromStyle({ bold, cyan, dim, green
 /** {@link defaultTheme} with color support detected from `output` rather than stdout. */
 export function defaultThemeFor(output: { readonly isTTY?: boolean | undefined }): PromptTheme {
 	// Same TTY state as stdout: the late-bound default already decides, without building a style.
-	if ((output.isTTY ?? false) === (process.stdout?.isTTY ?? false)) {
+	if ((output.isTTY ?? false) === isTerminal(1)) {
 		return defaultTheme;
 	}
 	// Env is snapshotted once per prompt/spinner here; changing it mid-render is not a real use case.

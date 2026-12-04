@@ -5,7 +5,7 @@
 import { emitKeypressEvents } from "node:readline";
 
 import { stringWidth } from "@crustjs/style";
-import { getTerminalIO, getTerminalSignal, isCI } from "@crustjs/utils/terminal";
+import { getTerminalIO, getTerminalSignal, isCI, isTerminal } from "@crustjs/utils/terminal";
 import type { TerminalIO, TerminalInput, TerminalOutput } from "@crustjs/utils/terminal";
 
 import { defaultThemeFor } from "./theme.ts";
@@ -226,13 +226,16 @@ export class NonInteractiveError extends Error {
  * `false`, a prompt returns its `default` or rejects with {@link NonInteractiveError}.
  */
 export function canPrompt(io?: TerminalIO): boolean {
-	const { input, output } = resolvePromptIO(io);
-	if (!(input.isTTY && output.isTTY)) {
+	const ambient = getTerminalIO();
+	const input = io?.input ?? ambient?.input;
+	const output = io?.output ?? ambient?.output;
+	// The process's own streams answer from their descriptors, so a pipe never creates them.
+	if (!((input ? input.isTTY : isTerminal(0)) && (output ? output.isTTY : isTerminal(2)))) {
 		return false;
 	}
 	// CI guards against a pseudo-terminal nobody answers; an injected input (such as
 	// `runInteractive()`'s fake terminal) is answered by whoever injected it.
-	return !isCI() || input !== process.stdin;
+	return !isCI() || (input !== undefined && input !== process.stdin);
 }
 
 // ────────────────────────────────────────────────────────────────────────────
