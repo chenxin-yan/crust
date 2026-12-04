@@ -87,14 +87,11 @@ import type {
 	DefinedRootMetaKeys,
 	MissingRootMetaBrand,
 } from "./crust-types.ts";
+import { resolveTypedPath } from "./dispatch.ts";
+import { executeInvocation } from "./execute-invocation.ts";
 import { groupHandle } from "./group.ts";
 import type { GroupBuilder, CommandGroupBuilder, FlagGroupBuilder, GroupHandles } from "./group.ts";
-import {
-	executeInvocation,
-	prepareInvocation,
-	resolveTypedPath,
-	runInvocation,
-} from "./invocation.ts";
+import { prepareInvocation, runInvocation } from "./invocation.ts";
 import {
 	cloneCommandNode,
 	cloneFlagRegistry,
