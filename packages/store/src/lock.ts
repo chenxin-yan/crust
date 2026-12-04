@@ -7,6 +7,7 @@ import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 
 import { CrustStoreError } from "./errors.ts";
 import type { IOErrorDetails, LockErrorDetails, LockOwner } from "./errors.ts";
+import { isFullyQualified } from "./path.ts";
 import { abortableSleep, BUSY_CODES, ensureDirectory, MAX_RETRY_DELAY_MS } from "./persistence.ts";
 
 /** How long {@link withLock} waits for a lock by default. */
@@ -478,7 +479,7 @@ export function withLock<T>(
 ): Promise<T> {
 	// Relative to the working directory, the lock could be released from another one after `fn`
 	// changes it, and stay behind.
-	if (!process.getBuiltinModule("node:path").isAbsolute(path)) {
+	if (!isFullyQualified(path)) {
 		return Promise.reject(new CrustStoreError("PATH", "path must be an absolute path", { path }));
 	}
 	return withOperationLock("write", path, fn, options);
