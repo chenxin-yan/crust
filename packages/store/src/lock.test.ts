@@ -342,6 +342,18 @@ describe("withLock", () => {
 			expect(await lockError()).toMatchObject({ code: "LOCK", details: { verdict: "unknown" } });
 		});
 
+		it("reads this process's identity once, not for every lock", async () => {
+			await withLock(path, async () => {});
+			const fs = process.getBuiltinModule("node:fs/promises");
+			const readFile = vi.spyOn(fs, "readFile");
+			const readlink = vi.spyOn(fs, "readlink");
+
+			await withLock(path, async () => {});
+
+			expect(readFile.mock.calls.map(([file]) => file)).toEqual([lockPath]);
+			expect(readlink).not.toHaveBeenCalled();
+		});
+
 		it("takes over a lock whose pid now belongs to another process", async () => {
 			await writeRecord(lockPath, { pid: process.pid, startTime: "1" });
 

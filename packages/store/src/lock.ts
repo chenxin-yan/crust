@@ -84,20 +84,31 @@ async function readStartTime(pid: number | "self"): Promise<string | null> {
 	return stat === null || end < 0 ? null : (stat.slice(end + 2).split(" ")[19] ?? null);
 }
 
-/** This process's record, without the per-acquisition `ownerId` and `createdAt`. */
-async function ownRecord(): Promise<Omit<LockRecord, "ownerId" | "createdAt">> {
+type ProcessIdentity = Pick<LockRecord, "machineId" | "bootId" | "pidNamespace" | "startTime">;
+
+/** This process's Linux identity, read once: none of it changes while the process runs. */
+let processIdentity: Promise<ProcessIdentity> | undefined;
+
+async function readProcessIdentity(): Promise<ProcessIdentity> {
 	const linux = process.platform === "linux";
 	const { readlink } = process.getBuiltinModule("node:fs/promises");
 	return {
-		pid: process.pid,
-		host: process.getBuiltinModule("node:os").hostname(),
-		platform: process.platform,
 		machineId: linux
 			? ((await readTrimmed("/etc/machine-id")) ?? (await readTrimmed("/var/lib/dbus/machine-id")))
 			: null,
 		bootId: linux ? await readTrimmed("/proc/sys/kernel/random/boot_id") : null,
 		pidNamespace: linux ? await readlink("/proc/self/ns/pid").catch(() => null) : null,
 		startTime: linux ? await readStartTime("self") : null,
+	};
+}
+
+/** This process's record, without the per-acquisition `ownerId` and `createdAt`. */
+async function ownRecord(): Promise<Omit<LockRecord, "ownerId" | "createdAt">> {
+	return {
+		pid: process.pid,
+		host: process.getBuiltinModule("node:os").hostname(),
+		platform: process.platform,
+		...(await (processIdentity ??= readProcessIdentity())),
 	};
 }
 
