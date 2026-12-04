@@ -200,6 +200,8 @@ export interface CommandDocumentation {
 	/**
 	 * Visible children only, in listing order: each `.group()` heading's commands in code
 	 * order, then the ungrouped ones. Hidden commands remain invocable but are not documentation.
+	 * Documented on first read, which builds a lazily defined child; a renderer that lists
+	 * children without documenting them reads {@link listedChildren} instead.
 	 */
 	readonly children: ReadonlyArray<CommandDocumentation>;
 	/**
@@ -325,6 +327,29 @@ function exclusiveSegments(
 	});
 }
 
+/**
+ * The children `command` lists, for display: each listed child's name, `meta` and `.group()`
+ * heading, in listing order: each heading's commands in code order, then the ungrouped ones.
+ * Reads nothing from a child but its `meta`, so it never builds a lazily defined one.
+ */
+export function listedChildren(command: CommandSnapshot): ReadonlyArray<{
+	readonly name: string;
+	readonly meta: CommandSnapshot["meta"];
+	readonly heading?: string | undefined;
+}> {
+	const { headingOf, rank } = groupTitles(command, "commands");
+	const childRank = (heading: string | undefined) =>
+		heading === undefined ? Infinity : rank(heading);
+	const listed = [];
+	for (const [name, child] of Object.entries(command.subCommands)) {
+		if (isListed(child)) {
+			listed.push({ name, meta: child.meta, heading: headingOf(name) });
+		}
+	}
+	// `toSorted` is stable, and ungrouped entries compare equal (`Infinity - Infinity` is NaN, read as 0).
+	return listed.toSorted((a, b) => childRank(a.heading) - childRank(b.heading));
+}
+
 /** Build the presentation-neutral documentation model for a full command tree. */
 export function buildCommandDocumentation(
 	command: CommandSnapshot,
@@ -369,13 +394,24 @@ export function sharedInheritedFlags(
 
 const NONE: ReadonlyArray<never> = Object.freeze([]);
 
+/** Whether `command` lists a child, reading its children only up to the first listed one. */
+function hasListedChild(command: CommandSnapshot): boolean {
+	for (const name in command.subCommands) {
+		const child = command.subCommands[name];
+		if (child && isListed(child)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 function documentCommand(
 	command: CommandSnapshot,
 	path: ReadonlyArray<string>,
 	heading: string | undefined,
 ): CommandDocumentation {
-	// Metadata only, like each child a parent's help lists: the same entry without the per-part
-	// work, which for 200 children is about 8% of `--help` on Bun.
+	// Metadata only, as a leaf is in an app without a recursive flag such as `--help`: the same
+	// entry without the per-part work, about a fifth of documenting 200 such leaves.
 	if (
 		command.args.length === 0 &&
 		!command.meta.usage &&
@@ -383,7 +419,15 @@ function documentCommand(
 		Object.keys(command.subCommands).length === 0
 	) {
 		const text = path.join(" ");
-		return documentationEntry(command, path, heading, [{ kind: "path", text }], NONE, NONE, NONE);
+		return documentationEntry(
+			command,
+			path,
+			heading,
+			[{ kind: "path", text }],
+			NONE,
+			NONE,
+			() => NONE,
+		);
 	}
 	const args = command.args.map((arg) =>
 		Object.freeze({
@@ -407,17 +451,6 @@ function documentCommand(
 	const beforeOptions = args.slice(0, args.length - afterOptions.length);
 	const argSegments = (list: typeof args) =>
 		list.map((arg) => ({ kind: "arg", text: arg.token, required: arg.required }) as const);
-	const commandGroups = groupTitles(command, "commands");
-	const childRank = (child: CommandDocumentation) =>
-		child.heading === undefined ? Infinity : commandGroups.rank(child.heading);
-	// `toSorted` is stable, and ungrouped entries compare equal (`Infinity - Infinity` is NaN, read as 0).
-	const children = Object.entries(command.subCommands)
-		.flatMap(([name, child]) =>
-			isListed(child)
-				? [documentCommand(child, [...path, name], commandGroups.headingOf(name))]
-				: [],
-		)
-		.toSorted((a, b) => childRank(a) - childRank(b));
 	const flagGroups = groupTitles(command, "flags");
 	const flagRank = (flag: DocumentationFlag) =>
 		flag.inherited ? Infinity : flag.heading === undefined ? -1 : flagGroups.rank(flag.heading);
@@ -428,7 +461,7 @@ function documentCommand(
 		? [{ kind: "custom", text: command.meta.usage }]
 		: [
 				{ kind: "path", text: path.join(" ") },
-				...(children.length > 0 && !command.hasAction
+				...(!command.hasAction && hasListedChild(command)
 					? [{ kind: "command", text: "<command>" } as const]
 					: []),
 				...argSegments(beforeOptions),
@@ -438,6 +471,12 @@ function documentCommand(
 					: []),
 				...argSegments(afterOptions),
 			];
+	// Documenting a child reads more than its metadata, which builds a lazily defined one.
+	const children = () =>
+		listedChildren(command).flatMap(({ name, heading: childHeading }) => {
+			const child = command.subCommands[name];
+			return child ? [documentCommand(child, [...path, name], childHeading)] : [];
+		});
 	return documentationEntry(command, path, heading, usageSegments, args, flags, children);
 }
 
@@ -448,8 +487,9 @@ function documentationEntry(
 	usageSegments: ReadonlyArray<UsageSegment>,
 	args: ReadonlyArray<DocumentationArg>,
 	flags: ReadonlyArray<DocumentationFlag>,
-	children: ReadonlyArray<CommandDocumentation>,
+	documentChildren: () => ReadonlyArray<CommandDocumentation>,
 ): CommandDocumentation {
+	let children: ReadonlyArray<CommandDocumentation> | undefined;
 	const entry: CommandDocumentation = {
 		name: command.meta.name,
 		path: Object.freeze([...path]),
@@ -464,7 +504,9 @@ function documentationEntry(
 		args: Object.freeze(args),
 		flags: Object.freeze(flags),
 		sections: Object.freeze([...(command.meta.sections ?? [])]),
-		children: Object.freeze(children),
+		get children() {
+			return (children ??= Object.freeze(documentChildren()));
+		},
 		snapshot: command,
 	};
 	Object.defineProperty(entry, "snapshot", { enumerable: false });
