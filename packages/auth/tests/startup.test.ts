@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
@@ -42,7 +43,7 @@ process.getBuiltinModule = (id) => {
 function acme(command: string) {
 	const result = spawnSync(
 		process.execPath,
-		["--import", join(built, "hooks.mjs"), join(built, "cli.mjs"), command],
+		["--import", pathToFileURL(join(built, "hooks.mjs")).href, join(built, "cli.mjs"), command],
 		{
 			cwd: home,
 			encoding: "utf8",

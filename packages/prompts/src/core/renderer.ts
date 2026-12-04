@@ -232,6 +232,11 @@ export function canPrompt(io?: TerminalIO): boolean {
 	if (!((input ? input.isTTY : isTerminal(0)) && (output ? output.isTTY : isTerminal(2)))) {
 		return false;
 	}
+	// A worker thread shares the terminal's descriptors, but its own stdin and stderr, which the
+	// prompt would use, are not terminals. A prompt that runs creates these streams anyway.
+	if (!((input || process.stdin.isTTY) && (output || process.stderr.isTTY))) {
+		return false;
+	}
 	// CI guards against a pseudo-terminal nobody answers; an injected input (such as
 	// `runInteractive()`'s fake terminal) is answered by whoever injected it.
 	return !isCI() || (input !== undefined && input !== process.stdin);

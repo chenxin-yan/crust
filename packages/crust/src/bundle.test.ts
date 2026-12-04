@@ -547,6 +547,30 @@ describe("execScriptBuild with crust.external", () => {
 			expect(await readFile(outfile, "utf8")).toContain(`./${bin.toSorted()[0]}`);
 		});
 
+		it(`stages a chunk only another chunk loads, minified by ${path}`, async () => {
+			const directory = await project();
+			await writeFile(join(directory, "c.ts"), 'export const c = "c-marker";\n');
+			await writeFile(
+				join(directory, "b.ts"),
+				'export const b = async () => (await import("./c.ts")).c;\n',
+			);
+			await writeFile(
+				join(directory, "cli.ts"),
+				'console.log(await (await import("./b.ts")).b());\n',
+			);
+			const outfile = join(directory, "out", "cli.js");
+			await execScriptBuild(
+				"node",
+				join(directory, "cli.ts"),
+				outfile,
+				settings(directory, { bunPlugins, minify: true, external: ["fake-esm"] }),
+			);
+			const chunk = expect.stringMatching(/^_chunk-\w+\.js$/);
+			expect((await readdir(join(directory, "out"))).toSorted()).toEqual([chunk, chunk, "cli.js"]);
+			const run = spawnSync(which("node")!, [outfile], { encoding: "utf8", timeout: 10_000 });
+			expect(run).toMatchObject({ status: 0, stdout: "c-marker\n", stderr: "" });
+		});
+
 		it(`refuses a file an import emits beside a split bundle built by ${path}`, async () => {
 			const directory = await project();
 			await writeFile(join(directory, "asset.bin"), "payload\n");
