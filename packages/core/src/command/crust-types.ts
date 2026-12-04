@@ -163,7 +163,7 @@ type DefinitionsTree<
 		? DefinitionsTreeSlow<Ds, CtxFlags>
 		: IsUnion<Ds[number]> extends true
 			? DefinitionsTreeSlow<Ds, CtxFlags>
-			: [IsClosedName<N>, IsClosedName<Al[number]>] extends [true, true]
+			: IsClosedName<N | Al[number]> extends true
 				? { [K in N | Al[number]]: EntryShape<S, CtxFlags> }
 				: DefinitionsTreeSlow<Ds, CtxFlags>
 	: DefinitionsTreeSlow<Ds, CtxFlags>;
@@ -937,17 +937,17 @@ type RecipeDepsKeys<B> = B extends { readonly _recipeTypes: { readonly deps: inf
 	: never;
 
 // Definitions that declare no dependency have nothing to brand: skip the per-definition tuple.
+// Takes the whole state, not `KnownDepsAt<State>`: alias arguments are instantiated eagerly.
 export type ValidateAddedDeps<
-	Ctx extends ContextMap,
+	State extends BuilderState,
 	Ds extends ReadonlyArray<AnyCommandDefinition>,
-	Known extends string,
 > =
 	// One `any` definition makes the whole union `any`, which shows no keys: check each slot then.
 	IsAny<Ds[number]> extends true
-		? ValidateDeclaredDeps<Ctx, Ds, Known>
+		? ValidateDeclaredDeps<State["ctx"], Ds, KnownDepsAt<State>>
 		: [AddedDepsKeys<Ds[number]>] extends [never]
 			? unknown
-			: ValidateDeclaredDeps<Ctx, Ds, Known>;
+			: ValidateDeclaredDeps<State["ctx"], Ds, KnownDepsAt<State>>;
 
 // Read off the definition directly, per definition: `DeclaredDepsOf` also unwraps Extensions and `any`.
 type AddedDepsKeys<D> = D extends {
@@ -957,7 +957,7 @@ type AddedDepsKeys<D> = D extends {
 	: never;
 
 /** A recipe forwards the demands it can't meet (see `AddedRecipeDeps`); the root reports them. */
-export type KnownDepsAt<State extends BuilderState> = State["caps"] extends "recipe"
+type KnownDepsAt<State extends BuilderState> = State["caps"] extends "recipe"
 	? string
 	: keyof State["ctx"] & string;
 

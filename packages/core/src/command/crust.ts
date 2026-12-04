@@ -79,7 +79,6 @@ import type {
 	DescendantValuesBrand,
 	DefinitionDescendantValuesBrand,
 	ValidateAddedDeps,
-	KnownDepsAt,
 	InlineCommandRecipe,
 	BuilderState,
 	StateReceiver,
@@ -982,7 +981,7 @@ export class Crust<
 	>(
 		this: StateReceiver<State>,
 		...definitions: Ds &
-			ValidateAddedDeps<State["ctx"], Ds, KnownDepsAt<State>> &
+			ValidateAddedDeps<State, Ds> &
 			DefinitionDescendantValuesBrand<Ds, State["facts"]["demands"]>
 	): AfterAdd<State, Ds>;
 

@@ -9,7 +9,6 @@ import type {
 	AfterAdd,
 	DefinitionDescendantValuesBrand,
 	ValidateAddedDeps,
-	KnownDepsAt,
 	InlineCommandRecipe,
 	BuilderState,
 	StateReceiver,
@@ -45,7 +44,7 @@ export interface CommandGroupBuilder<State> {
 	>(
 		this: StateReceiver<S>,
 		...definitions: Ds &
-			ValidateAddedDeps<S["ctx"], Ds, KnownDepsAt<S>> &
+			ValidateAddedDeps<S, Ds> &
 			DefinitionDescendantValuesBrand<Ds, S["facts"]["demands"]>
 	): CommandGroupBuilder<AfterAdd<S, Ds>["_state"]>;
 	/** Define a subcommand inline, listed under this group's heading; see `Crust.command`. */
