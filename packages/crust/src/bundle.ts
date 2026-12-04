@@ -135,20 +135,7 @@ const lazyPlugin = (modules) => ({ name: "crust-lazy-commands", setup(build) {
 const probe = { entrypoints: options.build.entrypoints, target: options.build.target, format: "esm", external: options.build.external ?? [], define: { ...DEFINE, ...options.build.define }, throw: false };
 const named = (file) => relative(process.cwd(), file);
 if (options.lazyCandidates) {
-	// What each project plugin's onLoad returned, by path: the first result is the one Bun uses.
-	const loaded = new Map();
-	const recording = plugins.map((plugin, index) => index >= options.plugins.length ? plugin : { name: plugin.name, setup(build) {
-		return plugin.setup(new Proxy(build, { get(target, key) {
-			const value = Reflect.get(target, key);
-			if (key !== "onLoad") return typeof value === "function" ? value.bind(target) : value;
-			return (filter, callback) => value.call(target, filter, async (args) => {
-				const result = await callback(args);
-				if (result?.contents !== undefined && !loaded.has(args.path)) loaded.set(args.path, result);
-				return result;
-			});
-		} }));
-	} });
-	const graph = await Bun.build({ ...probe, plugins: recording, metafile: true });
+	const graph = await Bun.build({ ...probe, plugins, metafile: true });
 	if (!graph.success) {
 		for (const log of graph.logs) console.error(log);
 		process.exit(1);
@@ -170,13 +157,10 @@ if (options.lazyCandidates) {
 	const project = (file) => !named(file).startsWith("..") && !/[\\/]node_modules[\\/]/.test(file) && /\.[cm]?[jt]sx?$/.test(file);
 	const candidates = [];
 	for (const file of Object.keys(imports).filter((file) => file !== entry && project(file) && reaches(entry, file)).sort()) {
-		const bytes = await Bun.file(file).bytes();
-		const js = new Bun.Transpiler({ loader: loaderOf(file) }).transformSync(new TextDecoder().decode(bytes));
-		const plugin = loaded.get(file);
+		const js = new Bun.Transpiler({ loader: loaderOf(file) }).transformSync(new TextDecoder().decode(await Bun.file(file).bytes()));
 		const back = (imports[file] ?? []).find((next) => reaches(next, file));
 		const reason =
-			plugin !== undefined && (!Bun.deepEquals(typeof plugin.contents === "string" ? new TextEncoder().encode(plugin.contents) : new Uint8Array(plugin.contents), bytes) || (plugin.loader !== undefined && plugin.loader !== loaderOf(file))) ? "a crust.bunPlugins onLoad hook changes it"
-			: reaches(file, entry) ? "imports the entry"
+			reaches(file, entry) ? "imports the entry"
 			: back !== undefined ? "is part of an import cycle through " + named(back)
 			: undefined;
 		candidates.push({ file, js, reason });
@@ -394,10 +378,13 @@ const jsonArray = (value: JsonValue | undefined): ReadonlyArray<JsonValue> =>
  * Finds the command modules of `entryPath` a build answers with stubs that load them on first use
  * (`crust.lazy`), and why each other command module stays eager (`kept`, `<file>: <reason>`).
  *
- * Two Bun driver runs with the project's plugins. The first takes the bundler's static graph
- * and, for each project module the entry imports statically, its source as `Bun.Transpiler`
- * prints it, or why it cannot be lazy: a `crust.bunPlugins` hook loads it with other contents,
- * it imports the entry, or it is in an import cycle. This process judges each source
+ * With `crust.bunPlugins` every command module stays eager, with one line: the second run reads a
+ * command's name and metadata by importing its module, which no bundler plugin reaches, and a
+ * plugin may supply or change any module that feeds them.
+ *
+ * Two Bun driver runs. The first takes the bundler's static graph and, for each project module
+ * the entry imports statically, its source as `Bun.Transpiler` prints it, or why it cannot be
+ * lazy: it imports the entry, or it is in an import cycle. This process judges each source
  * ({@link commandModuleSource}); a module that exports no `defineCommand()` result is not a
  * command module and stays eager without a line. The second run imports only the command
  * modules that passed, as the
@@ -411,6 +398,14 @@ export async function discoverLazyCommands(
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
 ): Promise<{ modules: LazyCommandModules; kept: Array<string> }> {
+	if (settings.bunPlugins.length > 0) {
+		return {
+			modules: {},
+			kept: [
+				"all command modules: crust.bunPlugins is set, and the build reads command names and metadata without them",
+			],
+		};
+	}
 	const id = randomBytes(6).toString("hex");
 	const candidatesPath = join(settings.cwd, `.crust-lazy-${id}.json`);
 	const reportPath = join(settings.cwd, `.crust-lazy-${id}.report.json`);

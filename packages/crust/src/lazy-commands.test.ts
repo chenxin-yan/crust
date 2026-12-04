@@ -277,24 +277,52 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		60_000,
 	);
 
-	it("keeps a command module a crust.bunPlugins onLoad hook loads with other contents eager", async () => {
+	it("keeps every command module eager when crust.bunPlugins is set", async () => {
+		const virtual =
+			'  build.onResolve({ filter: /^\\.\\/virtual\\.ts$/ }, () => ({ path: "virtual.ts", namespace: "virtual" }));\n' +
+			'  build.onLoad({ filter: /.*/, namespace: "virtual" }, () => ({ contents: \'export const greeting = "hi";\', loader: "ts" }));\n';
 		const dir = project("plugin", {
+			"package.json": JSON.stringify({
+				name: "pluginapp",
+				version: "0.1.0",
+				bin: { pluginapp: "cli.ts" },
+				crust: {
+					runtime: "node",
+					artifact: "package",
+					precompute: false,
+					bunPlugins: ["./plugin.ts"],
+				},
+			}),
+			// The Command Snapshot imports the entry at run time, which needs the virtual module too.
+			"bunfig.toml": 'preload = ["./preload.ts"]\n',
+			"preload.ts": `Bun.plugin({ name: "virtual", setup(build) {\n${virtual}} });\n`,
 			"plugin.ts":
-				'export default { name: "rewrite", setup(build) {\n' +
-				'  build.onLoad({ filter: /rewritten\\.ts$/ }, async ({ path }) => ({ contents: (await Bun.file(path).text()).replace("Run rewritten", "Rewritten"), loader: "ts" }));\n' +
-				'  build.onLoad({ filter: /same\\.ts$/ }, async ({ path }) => ({ contents: await Bun.file(path).text(), loader: "ts" }));\n' +
+				`export default { name: "rewrite", setup(build) {\n${virtual}` +
+				'  build.onLoad({ filter: /config\\.ts$/ }, async ({ path }) => ({ contents: (await Bun.file(path).text()).replace("original", "rewritten"), loader: "ts" }));\n' +
 				"} };\n",
-			"rewritten.ts": command("rewritten"),
-			"same.ts": command("same"),
+			"config.ts": 'export const NAME = "original";\n',
+			"named.ts":
+				'import { defineCommand } from "@crustjs/core";\nimport { NAME } from "./config.ts";\nimport { greeting } from "./virtual.ts";\nexport const named = defineCommand(NAME, {}, (c) => c.action(({ stdout }) => stdout(greeting)));\n',
 			"cli.ts":
-				'import { rewritten } from "./rewritten.ts";\nimport { same } from "./same.ts";\nconsole.log(rewritten.name, same.name);\n',
+				'import { Crust } from "@crustjs/core";\nimport { named } from "./named.ts";\nawait new Crust("pluginapp", {}).add(named).execute();\n',
 		});
-		const { modules, kept } = await discoverLazyCommands("node", join(dir, "cli.ts"), {
-			...settings(dir),
-			bunPlugins: ["./plugin.ts"],
-		});
-		expect(Object.keys(modules)).toEqual([join(dir, "same.ts")]);
-		expect(kept).toEqual(["rewritten.ts: a crust.bunPlugins onLoad hook changes it"]);
+		const logged: Array<string> = [];
+		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
+		expect(
+			logged.flatMap((text) => (/Kept eager:|Lazy commands:/.test(text) ? [text.trim()] : [])),
+		).toEqual([
+			"Kept eager: all command modules: crust.bunPlugins is set, and the build reads command names and metadata without them",
+		]);
+		const result = spawnSync(
+			node!,
+			[join(dir, ".crust", "root", "bin", "pluginapp.js"), "rewritten"],
+			{
+				encoding: "utf8",
+				timeout: 10_000,
+				env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
+			},
+		);
+		expect(result.stdout).toBe("hi\n");
 	}, 60_000);
 
 	// A lazy command module's require() is a chunk on the Bun target, which the 64 KiB gate counts.
