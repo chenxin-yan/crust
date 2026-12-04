@@ -228,7 +228,7 @@ export async function execBuild(
 				throw error;
 			}
 			throw new Error(
-				`${error.message}\n  This build splits import()ed code into chunks; to build without, set package.json "crust": { "lazy": false }.`,
+				`${error.message}\n  If splitting import()ed code into chunks caused this, set package.json "crust": { "lazy": false } to build without it.`,
 				{ cause: error },
 			);
 		}

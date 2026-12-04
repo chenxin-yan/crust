@@ -217,7 +217,7 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild", () => {
 				settings(directory),
 			),
 		).rejects.toThrow(
-			/missing\.ts[\s\S]*\n {2}This build splits import\(\)ed code into chunks; to build without, set package\.json "crust": \{ "lazy": false \}\.$/,
+			/missing\.ts[\s\S]*\n {2}If splitting import\(\)ed code into chunks caused this, set package\.json "crust": \{ "lazy": false \} to build without it\.$/,
 		);
 	});
 });
