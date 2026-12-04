@@ -679,7 +679,7 @@ const CHUNK_PATTERN = /^_chunk-\w+\.js$/;
  */
 export const SPLIT_MIN_LAZY_BYTES = 64 * 1024;
 
-/** Bytes of the outputs in Bun's `metafile` that `entryName` reaches only through `import()` or `require()`. */
+/** Bytes of the outputs in Bun's `metafile` that `entryName` reaches only through `import()` or a lazy command module's `require()`. */
 async function importOnlyBytes(metafile: string, entryName: string): Promise<number> {
 	const meta = parseJsonText(await readFile(metafile, "utf8"));
 	if (!isJsonObject(meta) || !isJsonObject(meta.outputs)) {
@@ -687,7 +687,19 @@ async function importOnlyBytes(metafile: string, entryName: string): Promise<num
 	}
 	const outputs = meta.outputs;
 	const entry = Object.keys(outputs).find((path) => basename(path) === entryName);
-	const reach = (kinds: ReadonlyArray<string>): Set<string> => {
+	// A lazy command module's require() is a chunk on the Bun target whose entry point is the module
+	// in the stub plugin's namespace (LAZY_COMMANDS_DRIVER); any other require() runs at start-up.
+	const deferred = (kind: string, path: string): boolean => {
+		const output = outputs[path];
+		return (
+			kind === "dynamic-import" ||
+			(kind === "require-call" &&
+				isJsonObject(output) &&
+				typeof output.entryPoint === "string" &&
+				output.entryPoint.startsWith("crust-lazy-real:"))
+		);
+	};
+	const reach = (follows: (kind: string, path: string) => boolean): Set<string> => {
 		const reached = new Set(entry === undefined ? [] : [entry]);
 		for (const path of reached) {
 			const output = outputs[path];
@@ -699,8 +711,8 @@ async function importOnlyBytes(metafile: string, entryName: string): Promise<num
 					isJsonObject(edge) &&
 					typeof edge.path === "string" &&
 					typeof edge.kind === "string" &&
-					kinds.includes(edge.kind) &&
-					edge.path in outputs
+					edge.path in outputs &&
+					follows(edge.kind, edge.path)
 				) {
 					reached.add(edge.path);
 				}
@@ -708,10 +720,9 @@ async function importOnlyBytes(metafile: string, entryName: string): Promise<num
 		}
 		return reached;
 	};
-	const eager = reach(["import-statement"]);
+	const eager = reach((kind, path) => !deferred(kind, path));
 	let bytes = 0;
-	// A lazy command module's `require()` splits like an `import()` on the Bun target.
-	for (const path of reach(["import-statement", "dynamic-import", "require-call"])) {
+	for (const path of reach(() => true)) {
 		const output = outputs[path];
 		if (!eager.has(path) && isJsonObject(output) && typeof output.bytes === "number") {
 			bytes += output.bytes;
