@@ -7,7 +7,16 @@ vi.mock("@crustjs/prompts", () => {
 vi.mock("@crustjs/progress", () => {
 	throw new Error("@crustjs/progress was loaded on import");
 });
+// Node built-ins load where they are used, so a bundled CLI does not load them for every command.
+// `node:path` and `node:fs/promises` are not checked: the build hook's renderer imports them, and a
+// built CLI drops it.
+vi.mock("node:fs", () => {
+	throw new Error("node:fs was loaded on import");
+});
+vi.mock("node:os", () => {
+	throw new Error("node:os was loaded on import");
+});
 
-it("does not load prompts or progress when imported", async () => {
+it("does not load prompts, progress, or Node built-ins when imported", async () => {
 	await expect(import("./index.ts")).resolves.toHaveProperty("skills");
 });

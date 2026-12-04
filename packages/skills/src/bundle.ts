@@ -2,9 +2,6 @@
 // Authored bundle loading for package skill-source builds
 // ────────────────────────────────────────────────────────────────────────────
 
-import { readdir, readFile, realpath, stat } from "node:fs/promises";
-import { join } from "node:path";
-
 import { isWithin, resolvePathLike } from "@crustjs/utils/path";
 
 import type { RenderedFile } from "./types.ts";
@@ -153,6 +150,8 @@ async function collectBundleEntries(
 	relPrefix: string,
 	visitedDirs: Set<string>,
 ): Promise<Array<CollectedFile>> {
+	const { readdir, realpath, stat } = process.getBuiltinModule("node:fs/promises");
+	const { join } = process.getBuiltinModule("node:path");
 	// readdir order is filesystem-dependent; sort so reported artifact paths are stable across hosts.
 	const entries = (await readdir(dir)).toSorted();
 	const collected: Array<CollectedFile> = [];
@@ -217,6 +216,7 @@ function missingSkillMdError(root: string): Error {
  * author owns it.
  */
 export async function loadBundleFiles(sourceDir: string | URL): Promise<LoadedBundle> {
+	const { readFile, realpath, stat } = process.getBuiltinModule("node:fs/promises");
 	const resolved = resolvePathLike(sourceDir);
 
 	let canonicalRoot: string;
@@ -256,7 +256,7 @@ export async function loadBundleFiles(sourceDir: string | URL): Promise<LoadedBu
 	// Decode the bytes already loaded so frontmatter and returned content
 	// describe the same snapshot of SKILL.md.
 	const skillContent = skillMd.content.toString("utf8");
-	const subject = `Extra skill SKILL.md at "${join(canonicalRoot, SKILL_MD)}"`;
+	const subject = `Extra skill SKILL.md at "${process.getBuiltinModule("node:path").join(canonicalRoot, SKILL_MD)}"`;
 	const frontmatter = requireSkillFrontmatter(probeFrontmatter(skillContent, subject), subject);
 
 	return { files, frontmatter };

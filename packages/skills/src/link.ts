@@ -1,6 +1,3 @@
-import { homedir } from "node:os";
-import { dirname, join, relative } from "node:path";
-
 import type { Scope } from "./agents.ts";
 
 /** Returns whether a symlink target carries Crust's skill ownership signature. */
@@ -10,12 +7,15 @@ export function isOwnedSkillLink(target: string, name: string): boolean {
 }
 
 export function skillLinkTarget(sourceDir: string, outputDir: string, scope: Scope): string {
+	const { dirname, relative } = process.getBuiltinModule("node:path");
 	return scope === "project" ? relative(dirname(outputDir), sourceDir) : sourceDir;
 }
 
 /** @internal */
 export function resolveEffectiveScope(scope: Scope): Scope {
-	return scope === "project" && process.cwd() === homedir() ? "global" : scope;
+	return scope === "project" && process.cwd() === process.getBuiltinModule("node:os").homedir()
+		? "global"
+		: scope;
 }
 
 /**
@@ -25,5 +25,6 @@ export function resolveEffectiveScope(scope: Scope): Scope {
  * @internal
  */
 export function sharedSkillsDir(scope: Scope): string {
-	return join(scope === "project" ? process.cwd() : homedir(), ".agents", "skills");
+	const root = scope === "project" ? process.cwd() : process.getBuiltinModule("node:os").homedir();
+	return process.getBuiltinModule("node:path").join(root, ".agents", "skills");
 }
