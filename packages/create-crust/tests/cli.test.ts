@@ -251,6 +251,7 @@ describe("create-crust CLI", () => {
 				const readme = readFileSync(join(projectDir, "README.md"), "utf8");
 				expect(readme).toContain(`Runtime: **${runtime}**`);
 				expect(readme).toContain(`Build output: **${artifact}**`);
+				expect(readme).not.toContain("<%");
 				expect(readme).toContain("npm is optional");
 			},
 		);

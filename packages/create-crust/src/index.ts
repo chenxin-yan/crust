@@ -1,18 +1,11 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, relative } from "node:path";
-
 import { Crust, artifactPath } from "@crustjs/core";
 import { INSTALLED_COMMAND_NAME_RULE, isInstalledCommandName } from "@crustjs/core/tooling";
-import { detectPackageManager, isInGitRepo, runSteps, scaffold } from "@crustjs/create";
 import type { PackageManager } from "@crustjs/create";
 import type { BuildOptions } from "@crustjs/crust";
 import { help, version } from "@crustjs/extensions";
-import { spinner } from "@crustjs/progress";
-import { canPrompt, confirm, input, select } from "@crustjs/prompts";
 import type { JsonObject } from "@crustjs/utils/json";
 import { resolveUserPath } from "@crustjs/utils/path";
 import { shellQuote } from "@crustjs/utils/process";
-import { Eta } from "eta/core";
 
 import corePkg from "../../core/package.json" with { type: "json" };
 import crustPkg from "../../crust/package.json" with { type: "json" };
@@ -24,18 +17,15 @@ import pkg from "../package.json" with { type: "json" };
 type Runtime = "bun" | "node";
 type Artifact = NonNullable<BuildOptions["artifact"]>;
 
-// `eta/core` renders template strings only: no file loading or includes. Templates
-// are trusted package code, not sandboxed. Generated files are never HTML, so output
-// is raw, and whitespace is trimmed only where a tag asks for it (`-%>`).
-const eta = new Eta({ autoEscape: false, autoTrim: false });
-
 // ────────────────────────────────────────────────────────────────────────────
 // Generated files
 // ────────────────────────────────────────────────────────────────────────────
 
 /** `templates` is a crust.include directory staged next to this bundle. */
 function readTemplate(path: string): string {
-	return readFileSync(artifactPath(`templates/${path}`), "utf8");
+	return process
+		.getBuiltinModule("node:fs")
+		.readFileSync(artifactPath(`templates/${path}`), "utf8");
 }
 
 function json(value: unknown): string {
@@ -110,16 +100,21 @@ function projectFiles(
 		},
 		include: ["src"],
 	};
+	const readme = new Map([
+		["name", name],
+		["runtime", runtime],
+		["artifact", artifact],
+		["run", `${packageManager} run`],
+		["install", `${packageManager} install`],
+	]);
 	return {
 		"package.json": json(manifest),
 		"tsconfig.json": json(tsconfig),
-		"README.md": eta.renderString(readTemplate("README.md"), {
-			name,
-			runtime,
-			artifact,
-			run: `${packageManager} run`,
-			install: `${packageManager} install`,
-		}),
+		// The template only substitutes values: `<%~ it.name %>` and the like, with no logic.
+		"README.md": readTemplate("README.md").replaceAll(
+			/<%~ it\.(\w+) %>/g,
+			(tag, key: string) => readme.get(key) ?? tag,
+		),
 		"src/app.ts": readTemplate("base/src/app.ts").replace(
 			'new Crust("my-cli"',
 			`new Crust(${JSON.stringify(name)}`,
@@ -152,7 +147,7 @@ function validateProjectDirectory(path: string): void {
 	if (!path) {
 		throw new Error("Project directory cannot be empty");
 	}
-	validateProjectName(basename(resolveUserPath(path)));
+	validateProjectName(process.getBuiltinModule("node:path").basename(resolveUserPath(path)));
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -198,6 +193,14 @@ export const app = new Crust("create-crust", {
 		description: "Project directory to scaffold into",
 	})
 	.action(async ({ args, flags, stdout, stderr }) => {
+		// Loaded here, not at the top, so --help and --version do not load them.
+		const { canPrompt, confirm, input, select } = await import("@crustjs/prompts");
+		const { detectPackageManager, isInGitRepo, runSteps, scaffold } =
+			await import("@crustjs/create");
+		const { spinner } = await import("@crustjs/progress");
+		const { existsSync, readdirSync } = process.getBuiltinModule("node:fs");
+		const { basename, dirname, isAbsolute, relative } = process.getBuiltinModule("node:path");
+
 		// ── Collect all prompts before any file operations ──────────────
 		// This ensures a mid-prompt Ctrl+C won't leave partially scaffolded files.
 
