@@ -5,6 +5,7 @@
 import { defineExtension } from "@crustjs/core";
 import type { Extension, NoKeys, OutputStream, RootMetaKey } from "@crustjs/core";
 import type { PackageManager } from "@crustjs/utils/package-manager";
+import { isCI } from "@crustjs/utils/terminal";
 
 export type UpdateNotifierPackageManager = PackageManager;
 
@@ -157,12 +158,11 @@ const DEFAULT_REGISTRY_URL = "https://registry.npmjs.org";
 // ────────────────────────────────────────────────────────────────────────────
 
 /** CI runs, redirected stderr, and the user's opt-out skip the check entirely. */
-async function isUpdateCheckSuppressed(stderr: OutputStream): Promise<boolean> {
+function isUpdateCheckSuppressed(stderr: OutputStream): boolean {
 	if (process.env.NO_UPDATE_NOTIFIER || !stderr.isTTY) {
 		return true;
 	}
-	// Loaded lazily so importing the package does not load `@crustjs/utils`.
-	return (await import("@crustjs/utils/terminal")).isCI();
+	return isCI();
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -241,7 +241,7 @@ export const updateNotifier: UpdateNotifierExtension = /* @__PURE__ */ defineExt
 		const resolvedCurrentVersion = currentVersion ?? context.rootCommand.meta.version!;
 
 		try {
-			if (await isUpdateCheckSuppressed(context.stderr)) {
+			if (isUpdateCheckSuppressed(context.stderr)) {
 				return;
 			}
 			// The registry check, cache, and notice (with @crustjs/style) load only when a check runs.

@@ -1,5 +1,6 @@
 import { CrustError, defineExtension } from "@crustjs/core";
 import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
+import { expandHome } from "@crustjs/utils/path";
 
 const inputFlags = {
 	input: {
@@ -17,9 +18,7 @@ async function readInput(value: string, context: ExtensionContext): Promise<stri
 	try {
 		return value === "-"
 			? await context.stdin.text()
-			: process
-					.getBuiltinModule("node:fs")
-					.readFileSync((await import("@crustjs/utils/path")).expandHome(value.slice(1)), "utf8");
+			: process.getBuiltinModule("node:fs").readFileSync(expandHome(value.slice(1)), "utf8");
 	} catch (error) {
 		// Cancellation stays an abort, not a PARSE failure.
 		if (signal.aborted && error === signal.reason) {
