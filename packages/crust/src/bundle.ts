@@ -157,7 +157,13 @@ if (options.lazyCandidates) {
 	const project = (file) => !named(file).startsWith("..") && !/[\\/]node_modules[\\/]/.test(file) && /\.[cm]?[jt]sx?$/.test(file);
 	const candidates = [];
 	for (const file of Object.keys(imports).filter((file) => file !== entry && project(file) && reaches(entry, file)).sort()) {
-		const js = new Bun.Transpiler({ loader: loaderOf(file) }).transformSync(new TextDecoder().decode(await Bun.file(file).bytes()));
+		let js;
+		try {
+			js = new Bun.Transpiler({ loader: loaderOf(file) }).transformSync(new TextDecoder().decode(await Bun.file(file).bytes()));
+		} catch {
+			// The bundler parses a .js file as JSX, which the js loader rejects; such a module stays eager.
+			continue;
+		}
 		const back = (imports[file] ?? []).find((next) => reaches(next, file));
 		const reason =
 			reaches(file, entry) ? "imports the entry"

@@ -243,6 +243,27 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		]);
 	}, 60_000);
 
+	it("keeps a .js module holding JSX eager instead of failing the build", async () => {
+		const dir = project("jsx", {
+			"tsconfig.json": JSON.stringify({ compilerOptions: { jsx: "react", jsxFactory: "h" } }),
+			// Bun's bundler reads a .js file as JSX.
+			"view.js":
+				"const h = (tag, props, ...kids) => `<${tag}>${kids.join('')}</${tag}>`;\nexport const view = () => <b>hi</b>;\n",
+			"hello.ts": command(
+				"hello",
+				'import { view } from "./view.js";\nconst other = () => view;\n',
+			),
+			"cli.ts": 'import { hello } from "./hello.ts";\nconsole.log(hello.name);\n',
+		});
+		const { modules, kept } = await discoverLazyCommands(
+			"node",
+			join(dir, "cli.ts"),
+			settings(dir),
+		);
+		expect(Object.keys(modules)).toEqual([join(dir, "hello.ts")]);
+		expect(kept).toEqual([]);
+	}, 60_000);
+
 	it.each([
 		{ lazy: true, validate: true, line: true },
 		{ lazy: false, validate: true, line: false },
