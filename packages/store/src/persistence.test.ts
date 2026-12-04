@@ -45,6 +45,8 @@ const handleOverrides = vi.hoisted(
 const openFailures = vi.hoisted(() => new Map<string, Array<string>>());
 // Error codes the next `close` of a handle opened on the keyed path fails with, after closing.
 const closeFailures = vi.hoisted(() => new Map<string, string>());
+// How many of the next `readFile` calls on the keyed path fail with `EBUSY`.
+const readFailures = vi.hoisted(() => new Map<string, number>());
 // Durability-relevant fs calls in order, as `<call> <path>`; the fsync order is asserted on it.
 const fsTrace = vi.hoisted((): Array<string> => []);
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -113,7 +115,15 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 		}
 		return handle;
 	});
-	const mocked = { rename, chown, chmod, rm, open };
+	const readFile = (async (path: string, options?: never) => {
+		const failures = readFailures.get(path) ?? 0;
+		if (failures > 0) {
+			readFailures.set(path, failures - 1);
+			throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+		}
+		return actual.readFile(path, options);
+	}) as typeof actual.readFile;
+	const mocked = { rename, chown, chmod, rm, open, readFile };
 	const fs = { ...actual, ...mocked };
 	// The store loads built-ins with process.getBuiltinModule, which vi.mock does not reach.
 	const getBuiltinModule = process.getBuiltinModule.bind(process);
@@ -540,6 +550,27 @@ describe("withFileLock", () => {
 			expect(existsSync(`${filePath}.lock`)).toBe(false);
 		} finally {
 			rmFailures.length = 0;
+			await rm(tempDir, { recursive: true, force: true });
+		}
+	});
+
+	it("removes its lock after a refused read of its owner", async () => {
+		const tempDir = createTempDir();
+		await mkdir(tempDir, { recursive: true });
+		const filePath = join(tempDir, "config.json");
+		try {
+			await withFileLock(
+				filePath,
+				async () => {
+					readFailures.set(`${filePath}.lock`, 1);
+				},
+				{ operation: "write" },
+			);
+
+			expect(readFailures.get(`${filePath}.lock`)).toBe(0);
+			expect(existsSync(`${filePath}.lock`)).toBe(false);
+		} finally {
+			readFailures.clear();
 			await rm(tempDir, { recursive: true, force: true });
 		}
 	});
