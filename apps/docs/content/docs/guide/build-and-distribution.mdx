@@ -130,6 +130,18 @@ Bun binaries are precompiled to [bytecode](https://bun.com/docs/compiler/bytecod
 
 Code your CLI reaches only through `import()` is loaded when a command first runs it, not at startup: a Bun binary embeds each `import()` as its own chunk, and the build prints how many under the target, such as `Lazy: 6 chunk(s) loaded on use`. In a lazily imported module, `import.meta.url` and `import.meta.path` name its chunk inside the binary instead of the binary itself; `import.meta.dir` is unchanged. Set `"crust": { "lazy": false }` to build one inlined bundle instead.
 
+### Precomputed help and version
+
+A runtime package prints `--help`, `--version` and `<command> --help` without loading your app when none of stdin, stdout and stderr is a terminal (a pipe, a file, an agent), outside Windows, and with `FORCE_COLOR` unset: `crust build` runs the built CLI for each of them and ships what it printed in `bin/<command>.precomputed.json`, beside the bundle. Only that exact argv qualifies; an alias, `-h`, an extra flag or another order runs the app as before. The build prints one line per command, such as `Precomputed: 32 output(s) of --help and --version for my-cli`.
+
+The build runs each argv twice, once as it runs and once from a copy of the package in an empty directory with an almost empty environment, another time zone, and another platform and architecture reported, and turns precomputation off for the command, naming the reason, when:
+
+- the CLI reads an environment variable other than `FORCE_COLOR`, `NO_COLOR`, `TERM` and `COLORTERM` (which cannot colour output to a non-terminal), or lists the environment;
+- any output, error output or exit status differs between the two runs;
+- `--no-validate` skips the Command Snapshot, which lists the commands.
+
+An output that exits non-zero or writes to stderr is left to the app. With precomputed output, a piped `--help` runs no Extension hooks and none of your entry's top-level code, and the build itself runs your CLI with these argvs. Set `"crust": { "precompute": false }` when help must run them, or when it depends on something the build cannot see, such as a file outside the package, the clock, or a runtime version. Binaries do not precompute yet.
+
 ### Choose an artifact to ship
 
 A binary installed from the root npm package runs through the launcher, `root/bin/my-cli.js`. This small Node.js script finds the platform package npm installed for the user's OS, CPU, and C library, then replaces itself with that binary (Windows starts it as a child process). Every run pays for one extra Node.js start, roughly 20 ms on Linux x64.

@@ -74,6 +74,8 @@ type BunPluginDriverOptions = {
 	outfile: string;
 	/** Module paths whose leading shebang line is blanked on load. */
 	stripShebang?: Array<string> | undefined;
+	/** Code put at the start of these modules' first line of code on load, keeping line numbers. */
+	entryPrefix?: { paths: Array<string>; code: string } | undefined;
 	/** Where to write Bun's metafile, for builds that read it back. */
 	metafile?: string | undefined;
 };
@@ -105,10 +107,17 @@ for (const { specifier, source } of options.plugins) {
 	}
 	plugins.push(plugin);
 }
-if (options.stripShebang) {
+if (options.stripShebang || options.entryPrefix) {
+	const strip = options.stripShebang ?? [];
+	const prefixed = options.entryPrefix?.paths ?? [];
 	// Last, so a project plugin's onLoad for the entry still wins. The emptied line keeps line numbers.
-	plugins.push({ name: "crust-strip-shebang", setup(build) {
-		build.onLoad({ filter: new RegExp(\`^(?:\${options.stripShebang.map(RegExp.escape).join("|")})$\`) }, async ({ path, loader }) => ({ contents: (await Bun.file(path).text()).replace(/^#![^\\n]*/, ""), loader }));
+	plugins.push({ name: "crust-entry", setup(build) {
+		build.onLoad({ filter: new RegExp(\`^(?:\${[...strip, ...prefixed].map(RegExp.escape).join("|")})$\`) }, async ({ path, loader }) => {
+			let contents = await Bun.file(path).text();
+			if (strip.includes(path)) contents = contents.replace(/^#![^\\n]*/, "");
+			if (prefixed.includes(path)) contents = contents.replace(/^(?:#![^\\n]*\\n)?/, (line) => line + options.entryPrefix.code);
+			return { contents, loader };
+		});
 	} });
 }
 const result = await Bun.build({ ...options.build, define: ${JSON.stringify(CRUST_BUILD_DEFINE)}, plugins, throw: false, metafile: options.metafile !== undefined });
@@ -160,6 +169,7 @@ async function runBunPluginDriver(
 	runner: BuildRunner,
 	stripShebang?: Array<string>,
 	metafile?: string,
+	entryPrefix?: BunPluginDriverOptions["entryPrefix"],
 ): Promise<void> {
 	const driverPath = join(cwd, `.crust-build-${randomBytes(6).toString("hex")}.ts`);
 	await writeFile(
@@ -173,6 +183,7 @@ async function runBunPluginDriver(
 			outfile: outfilePath,
 			stripShebang,
 			metafile,
+			entryPrefix,
 		}),
 	);
 	try {
@@ -346,6 +357,8 @@ export async function runBuildProcess(
 /**
  * Bundle a runtime package entry as ESM behind `#!/usr/bin/env <target>`: for
  * Node, or Bun-targeted so the installed bin launches with Bun rather than Node.
+ * `entryPrefix` is code put before the entry's own, on its first line, such as an
+ * `import` that must run before the app.
  */
 export async function execScriptBuild(
 	target: "bun" | "node",
@@ -353,6 +366,7 @@ export async function execScriptBuild(
 	outfilePath: string,
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
+	entryPrefix?: string,
 ): Promise<void> {
 	const { cwd, minify, envFiles, external } = settings;
 	// Bun bundles an entry starting `#!/usr/bin/env bun` as Bun code even for `--target node`
@@ -377,7 +391,7 @@ export async function execScriptBuild(
 	}
 	const entryName = basename(outfilePath);
 	try {
-		if (settings.bunPlugins.length > 0 || stripShebang !== undefined) {
+		if (settings.bunPlugins.length > 0 || stripShebang !== undefined || entryPrefix !== undefined) {
 			const build: BunPluginDriverBuild = {
 				entrypoints: [entryPath],
 				minify,
@@ -391,7 +405,17 @@ export async function execScriptBuild(
 				build.outdir = outdir;
 				build.naming = { entry: entryName, chunk: CHUNK_NAMING };
 			}
-			await runBunPluginDriver(build, outfilePath, settings, runner, stripShebang);
+			await runBunPluginDriver(
+				build,
+				outfilePath,
+				settings,
+				runner,
+				stripShebang,
+				undefined,
+				entryPrefix === undefined
+					? undefined
+					: { paths: [entryPath, await realpath(entryPath)], code: entryPrefix },
+			);
 		} else {
 			await runBuildProcess(
 				runner,
