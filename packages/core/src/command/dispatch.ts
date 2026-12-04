@@ -239,10 +239,6 @@ async function dispatchIn(
 	| { status: "handled"; by: string; exitCode: 0 }
 > {
 	const { rootNode, extensions } = prepared;
-	// Nothing to wait for without a selector: action-side output stays immediate and in order.
-	if (!prepared.renderer) {
-		output.choose(undefined);
-	}
 
 	// Routing and syntax parsing — failures flow directly to the caller. Value errors
 	// wait in `parsed.valueErrors` for `terminal()`, so a `--help` handler still wins.

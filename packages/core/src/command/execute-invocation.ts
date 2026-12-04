@@ -178,18 +178,21 @@ export async function executeInvocation(
 			}
 		};
 		const input = inputStream(options?.io?.stdin, signal);
-		const output = createInvocationOutput({
-			stdin: input.stdin,
-			stdout: outputStream(stdoutSink, (chunk) => {
-				try {
-					stdoutSink.write(chunk);
-				} catch (error) {
-					onStdoutClosed(error);
-					throw error;
-				}
-			}),
-			stderr,
-		});
+		const output = createInvocationOutput(
+			{
+				stdin: input.stdin,
+				stdout: outputStream(stdoutSink, (chunk) => {
+					try {
+						stdoutSink.write(chunk);
+					} catch (error) {
+						onStdoutClosed(error);
+						throw error;
+					}
+				}),
+				stderr,
+			},
+			prepared.renderer !== undefined,
+		);
 		let extensionContext: (() => ExtensionContext) | undefined;
 		let rendered: { error: CaughtError; exitCode: number } | undefined;
 		let exitCode = 0;
