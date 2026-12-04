@@ -273,12 +273,14 @@ describe("buildCommandDocumentation", () => {
 				.flags({
 					port: { type: "number", short: "p", aliases: ["P", "listen"] },
 					q: { type: "boolean", aliases: ["Q"], default: true },
+					"🔥": { type: "boolean", aliases: ["🚀", "fire"] },
 				})
 				.action(() => {}),
 		);
 		expect(model.flags.map((flag) => flag.spellings)).toEqual([
 			["-p", "-P", "--port", "--P", "--listen"],
 			["-q", "-Q", "--q", "--Q", "--no-q", "--no-Q"],
+			["-🔥", "-🚀", "--🔥", "--🚀", "--fire"],
 		]);
 	});
 
