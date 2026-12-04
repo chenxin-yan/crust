@@ -91,6 +91,7 @@ export const CRUST_CONFIG_KEYS = [
 	"bunPlugins",
 	"include",
 	"external",
+	"lazy",
 ] as const;
 
 /** The `crust` block of the user's package.json, shape-validated. */
@@ -101,6 +102,7 @@ type CrustConfig = {
 	bunPlugins?: Array<string>;
 	include?: Array<string>;
 	external?: Array<string>;
+	lazy?: boolean;
 };
 
 function isBuildRuntime(value: JsonValue): value is BuildRuntime {
@@ -187,6 +189,14 @@ export function readCrustConfig(pkg: JsonObject): CrustConfig {
 			);
 		}
 		config.external = external;
+	}
+	if (crust.lazy !== undefined) {
+		if (typeof crust.lazy !== "boolean") {
+			throw new Error(
+				`package.json crust.lazy must be true or false, got ${JSON.stringify(crust.lazy)}.`,
+			);
+		}
+		config.lazy = crust.lazy;
 	}
 	return config;
 }
@@ -475,6 +485,7 @@ type CommonBuildPlan = DistributeBuildPlan & {
 	bunPlugins: Array<string>;
 	minify: boolean;
 	bytecode: boolean;
+	lazy: boolean;
 };
 
 /**
@@ -560,6 +571,7 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 		validate: options.validate ?? true,
 		minify: options.minify ?? true,
 		bytecode: bunBinary && (options.bytecode ?? true),
+		lazy: config.lazy ?? true,
 	};
 
 	if (artifact === "package") {
@@ -678,7 +690,12 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 		table: BUN_TARGETS,
 		targets: plan.targets,
 		embeddedRuntimeVersion: compiler.version,
-		execute: (entry, outfile, target) => execBuild(entry, outfile, target, plan, compiler.runner),
+		execute: async (entry, outfile, target) => {
+			const chunks = await execBuild(entry, outfile, target, plan, compiler.runner);
+			if (chunks > 0) {
+				io.stdout(`    ${dim("Lazy:")} ${chunks} chunk(s) loaded on use`);
+			}
+		},
 	};
 	return {
 		snapshotRunner: compiler.runner,
