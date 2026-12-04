@@ -31,6 +31,7 @@ import {
 	childValue,
 	isLocalRef,
 	list,
+	pathItem,
 	pointerKeys,
 	record,
 	specPaths,
@@ -348,7 +349,9 @@ export function onlyOperations(
 	const methods = new Set<string>(METHODS);
 	const paths: JsonObject = {};
 	for (const [path, item] of Object.entries(specPaths(spec))) {
-		const entries = record(item);
+		// A path item behind a `$ref` is copied resolved, so its operations are filtered too.
+		const raw = record(item);
+		const entries = raw && pathItem(spec, raw);
 		put(
 			paths,
 			path,
