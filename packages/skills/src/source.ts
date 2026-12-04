@@ -12,6 +12,8 @@ export const SKILLS_ARTIFACT = "skills";
 /** The packaged skills root is missing or holds no skills: the CLI has not been built yet. */
 export class SkillSourceUnavailableError extends Error {
 	override readonly name = "SkillSourceUnavailableError";
+	/** Printed by `json()` and MCP, so an agent can tell this failure from others without reading the message. */
+	readonly code = "SKILL_SOURCE_UNAVAILABLE";
 }
 
 export interface PackagedSkill {

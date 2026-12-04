@@ -125,7 +125,10 @@ describe("writeSkills", () => {
 		});
 
 		await expect(result).rejects.toBeInstanceOf(SkillSourceConflictError);
-		await expect(result).rejects.toMatchObject({ skillName: "guide" });
+		await expect(result).rejects.toMatchObject({
+			skillName: "guide",
+			code: "SKILL_SOURCE_CONFLICT",
+		});
 	});
 
 	it("replaces a symlinked skill directory instead of writing through it", async () => {

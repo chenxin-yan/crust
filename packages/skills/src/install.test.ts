@@ -99,6 +99,7 @@ describe("symlink-only skill installation", () => {
 			installSkill({ sourceDir, agents: ["claude-code"], scope: "project", force: [sharedDir()] }),
 		).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(SkillConflictError);
+		expect(error).toHaveProperty("code", "SKILL_CONFLICT");
 		expect((error as SkillConflictError).details).toEqual({
 			agent: "claude-code",
 			outputDir: outputDir(),

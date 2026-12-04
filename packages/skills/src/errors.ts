@@ -2,6 +2,8 @@ import type { AgentTarget } from "./agents.ts";
 
 export class SkillSourceConflictError extends Error {
 	override readonly name = "SkillSourceConflictError";
+	/** Printed by `json()` and MCP, so an agent can tell this failure from others without reading the message. */
+	readonly code = "SKILL_SOURCE_CONFLICT";
 	readonly skillName: string;
 
 	constructor(skillName: string) {
@@ -19,6 +21,8 @@ export interface SkillConflictDetails {
 /** Refuses to overwrite an entry that is not owned by the requested skill. */
 export class SkillConflictError extends Error {
 	override readonly name = "SkillConflictError";
+	/** Printed by `json()` and MCP, so an agent can tell this failure from others without reading the message. */
+	readonly code = "SKILL_CONFLICT";
 	readonly details: SkillConflictDetails;
 
 	constructor(details: SkillConflictDetails) {

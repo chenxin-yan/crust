@@ -156,4 +156,4 @@ const skills = loadPackagedSkills();
 
 `loadPackagedSkills()` reads the skills shipped with the CLI, or the directory you pass, validates each `SKILL.md` name and non-empty description, and skips directories without a `SKILL.md`.
 
-`SkillConflictError` covers install conflicts, `SkillSourceConflictError` covers duplicate authored names, and `SkillSourceUnavailableError` means the root is missing or empty: the CLI has not been built yet.
+`SkillConflictError` (`code`: `SKILL_CONFLICT`) covers install conflicts, `SkillSourceConflictError` (`SKILL_SOURCE_CONFLICT`) covers duplicate authored names, and `SkillSourceUnavailableError` (`SKILL_SOURCE_UNAVAILABLE`) means the root is missing or empty: the CLI has not been built yet. [`--json`](/docs/modules/extensions/json#behavior) and MCP print the `code`.
