@@ -337,6 +337,24 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		120_000,
 	);
 
+	it.skipIf(executable === null || process.arch === "arm64")(
+		"keeps the compiler's BUN_BE_BUN out of a Bun binary's passes",
+		async () => {
+			// A packaged Crust compiles as bun with BUN_BE_BUN=1 (x64 hosts only: it compiles the
+			// host target through its -baseline alias); the app must not run as bun in the passes.
+			process.env.BUN_BE_BUN = "1";
+			try {
+				expect(await buildProject(entry('"anon"'), { runtime: "bun", artifact: "binary" })).toEqual(
+					["Precomputed: 3 output(s) of --help and --version for pre"],
+				);
+			} finally {
+				delete process.env.BUN_BE_BUN;
+			}
+			expect(spawn(executable!, ["--version"]).stdout).toBe("pre v1.2.3\n");
+		},
+		120_000,
+	);
+
 	it.skipIf(executable === null)(
 		"embeds no check in a Bun binary when off",
 		async () => {

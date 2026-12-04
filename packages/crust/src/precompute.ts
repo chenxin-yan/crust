@@ -253,6 +253,10 @@ export async function precomputeOutputs(
 		writeFileSync(buildRecorder, recorderSource(undefined));
 		writeFileSync(isolatedRecorder, recorderSource(fake));
 		const { FORCE_COLOR: _forceColor, ...builtEnv } = buildEnv;
+		if (runtime.command === undefined) {
+			// A packaged Crust compiles as bun with it set; the built executable would run as bun too.
+			delete builtEnv.BUN_BE_BUN;
+		}
 		const passes = [
 			{ bundle, cwd, env: { ...builtEnv, ...runtime.env }, recorder: buildRecorder },
 			{
