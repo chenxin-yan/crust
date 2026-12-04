@@ -760,6 +760,20 @@ describe("command: true", () => {
 		expect(JSON.parse(readFileSync(userFile(), "utf8"))).toEqual({ verbose: true, tags: ["a"] });
 	});
 
+	it("points a text with no value under --project at unset --project", async () => {
+		write(userFile(), { tags: ["user"] });
+		write(projectFile(), { tags: ["project"] });
+		const refused = await run(["set", "--project", "tags", ",,"]);
+		expect(refused).toMatchObject({
+			exitCode: 2,
+			stderr: 'Error: No value for "tags" in ",,"; to remove it, run config unset --project tags\n',
+		});
+		// The command named in the hint removes the project's value, not the user's.
+		expect(await run(["unset", "--project", "tags"])).toMatchObject({ exitCode: 0 });
+		expect(JSON.parse(readFileSync(projectFile(), "utf8"))).toEqual({});
+		expect(JSON.parse(readFileSync(userFile(), "utf8"))).toEqual({ tags: ["user"] });
+	});
+
 	it("saves a list of texts for a multiple setting with parse, as its schema states", async () => {
 		const config = defineConfig({
 			name: "acme",

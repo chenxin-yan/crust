@@ -437,7 +437,7 @@ describe("scaffold", () => {
 
 		for (const dryRun of [true, false]) {
 			await expect(scaffoldCopyDir({ conflict: "replace", dryRun })).rejects.toThrow(
-				/"sub.(\.|_)gitignore" and "sub.(\.|_)gitignore" are both copied to "sub.\.gitignore"/,
+				/"(?:sub[\\/]\.gitignore" and "sub[\\/]_gitignore|sub[\\/]_gitignore" and "sub[\\/]\.gitignore)" are both copied to "sub[\\/]\.gitignore"/,
 			);
 		}
 		expect(readdirSync(destDir)).toEqual(["keep.txt"]);
