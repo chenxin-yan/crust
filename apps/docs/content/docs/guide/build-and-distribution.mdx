@@ -140,7 +140,7 @@ A module is loaded on use only when the build can show that this changes nothing
 - its top level holds only imports that bind names, `const` declarations and function declarations, with no side-effect-only `import "./x"`;
 - each top-level `const` runs nothing as it loads: its value is a literal, a name, a function, an object, array or template literal of these, or a `defineCommand()` call with the builder calls after it (`const db = open()` keeps the module as it is);
 - it mentions none of its exported commands outside their declaration and export (a command that runs itself keeps its module as it is);
-- it reads no `import.meta`, `require` or `module`, does not import your entry, is in no import cycle, and nothing it imports uses top-level `await`;
+- it reads no `import.meta`, `require`, `module`, `exports`, `__dirname` or `__filename`, does not import your entry, is in no import cycle, and nothing it imports uses top-level `await`;
 - your project sets no `crust.bunPlugins`: the build reads command names and metadata by importing your modules, which no bundler plugin reaches, so with plugins every command module stays as it is and the build prints one `Kept eager: all command modules: …` line.
 
 Any other command module is bundled as before, and the build says why, such as `Kept eager: src/commands/deploy.ts: refers to its own export deploy besides declaring and exporting it`.
