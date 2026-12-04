@@ -333,6 +333,26 @@ describe("api client auth headers and bodies", () => {
 		},
 	);
 
+	it.each([
+		["no", undefined],
+		["a string", "{}"],
+	])("sends %s body without loading node:util", async (_name, body) => {
+		const calls = stubFetch(ok);
+		const getBuiltinModule = vi.spyOn(process, "getBuiltinModule");
+		try {
+			await withApi(
+				() => ({}),
+				async (api) => {
+					await api.fetch("/me", { method: "POST", body });
+				},
+			);
+			expect(getBuiltinModule).not.toHaveBeenCalledWith("node:util");
+		} finally {
+			getBuiltinModule.mockRestore();
+		}
+		expect(calls).toMatchObject([{ body }]);
+	});
+
 	it("does not retry when the request set any header the attempt would have set", async () => {
 		const retries: Array<string> = [];
 		const calls = stubFetch(unauthorized);
