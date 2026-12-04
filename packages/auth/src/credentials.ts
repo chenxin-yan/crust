@@ -125,7 +125,8 @@ export interface CredentialStoreInternals {
 	): Promise<CredentialStoreStatus>;
 	/**
 	 * One locked read-modify-write. `change` runs synchronously inside the document lock and
-	 * throws to write nothing. `signal` is observed only while waiting for the lock.
+	 * throws, or returns the document it was given, to write nothing. `signal` is observed only
+	 * while waiting for the lock.
 	 */
 	update(
 		change: (document: CredentialsDocument | undefined) => CredentialsDocument,
@@ -565,11 +566,18 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 
 	const update: CredentialStoreInternals["update"] = async (change, signal) => {
 		throwIfAborted(signal);
+		// Set when `change` returns the document it was given: `stop` leaves the store's updater
+		// without a write.
+		let unchanged: { document: CredentialsDocument; stop: Error } | undefined;
 		try {
 			const written = await store.update(
 				(raw) => {
 					const document = parseDocument(raw, path);
 					const next = change(document);
+					if (document !== undefined && next === document) {
+						unchanged = { document, stop: new Error("The document is unchanged") };
+						throw unchanged.stop;
+					}
 					// A file without the credentials fields keeps `currentProfile` as one of its own keys.
 					return serializeDocument(
 						document === undefined && next.currentProfile === undefined
@@ -581,6 +589,9 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 			);
 			return checkDocument(written, path);
 		} catch (error) {
+			if (unchanged !== undefined && error === unchanged.stop) {
+				return unchanged.document;
+			}
 			return throwStorageError(error, path, signal);
 		}
 	};

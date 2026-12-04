@@ -332,9 +332,15 @@ describe("credentials file", () => {
 		const sources = Array.from({ length: 50 }, (_, index) =>
 			w.source({ identity: { ...w.identity, profile: `p${index}` } }),
 		);
+		const rename = vi.spyOn(process.getBuiltinModule("node:fs/promises"), "rename");
 		await Promise.all(sources.map((source) => login(source)));
 		const records = w.document().records;
 		expect(sources.every((source) => records[source.key]?.secret.accessToken === "AT1")).toBe(true);
+		// One write creates the file and one commits each login; a retried rename keeps its temp file.
+		const writes = new Set(
+			rename.mock.calls.filter(([, to]) => to === w.file).map(([from]) => from),
+		);
+		expect(writes.size).toBe(51);
 	});
 
 	it("prints a committed credential and its access token as redacted", async () => {
