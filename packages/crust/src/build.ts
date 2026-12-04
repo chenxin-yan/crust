@@ -21,6 +21,8 @@ import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { runProcess } from "@crustjs/utils/process";
 
+import { ARTIFACT_KINDS } from "./artifact-kinds.ts";
+import type { ArtifactKind } from "./artifact-kinds.ts";
 import { mergeEntryArtifacts } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
 import { execBuild, execScriptBuild } from "./bundle.ts";
@@ -32,14 +34,12 @@ import {
 } from "./compilers.ts";
 import type { BuildCompiler, BuildRunner } from "./compilers.ts";
 import {
-	ARTIFACT_KINDS,
 	CRUST_DIR,
 	assertPublishableRange,
 	validatePackageIdentity,
 	runDistributeBuild,
 } from "./distribute.ts";
 import type {
-	ArtifactKind,
 	BinEntry,
 	BuildArtifact,
 	DistributeBuildPlan,
