@@ -140,9 +140,10 @@ export async function installCodeCacheLauncher(
  *   rejected or damaged cache is rewritten on exit. Each write goes to a temporary name, 0600,
  *   and is renamed into place (the cache after an `fsync`), so a reader sees a whole file.
  * - Pruning: a run that writes a cache then removes every other file in the directory not
- *   modified for 30 days (caches of removed installs, temporary files of killed writers). Reading
- *   a cache does not touch it, which would cost every run a write, so an install in use loses its
- *   cache 30 days after it was written and writes it again.
+ *   modified for 30 days (caches of removed installs, temporary files of killed writers). A run
+ *   uses its own cache whatever its age, and reading it does not touch it, which would cost every
+ *   run a write, so a cache in use is removed only by another install's writing run once it is 30
+ *   days old, and then written again.
  * - Never: under Bun, with `NODE_DISABLE_COMPILE_CACHE` set (Node's own switch, any value), or
  *   for an argv ending in `--help` or `--version`, which the precomputed-output check (bundled
  *   into the launcher ahead of this code) answers when it can. Any failure runs the bundle
