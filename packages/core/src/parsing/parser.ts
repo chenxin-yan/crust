@@ -21,7 +21,7 @@ import type {
 } from "../types.ts";
 import { coerceJson, coercePath, coerceUrl } from "./coercers.ts";
 import { applySchemas } from "./schema.ts";
-import { flagEntries, flagTakesValue, normalizeFlag } from "./spellings.ts";
+import { flagEntries, flagsMayDeclare, flagTakesValue, normalizeFlag } from "./spellings.ts";
 import type { FlagSpelling } from "./spellings.ts";
 
 /** Environment variables consulted by `FlagDef.env`; `parseArgs` defaults to `process.env`. */
@@ -1520,6 +1520,10 @@ export function validateParsed<A extends ArgsDef = ArgsDef, F extends FlagsDef =
 	}
 
 	validateRequiredArgs(command.args, parsed.args);
-	validateRequiredFlags(command.effectiveFlags, parsed.flags);
-	validateRequires(command.effectiveFlags, parsed.flags, parsed.sources.flags);
+	if (flagsMayDeclare(command.effectiveFlags, "required")) {
+		validateRequiredFlags(command.effectiveFlags, parsed.flags);
+	}
+	if (flagsMayDeclare(command.effectiveFlags, "requires")) {
+		validateRequires(command.effectiveFlags, parsed.flags, parsed.sources.flags);
+	}
 }

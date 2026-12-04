@@ -17,7 +17,7 @@ import {
 } from "../parsing/parser.ts";
 import type { ArgvParseResult } from "../parsing/parser.ts";
 import { applyOutputSchema, applySchemas } from "../parsing/schema.ts";
-import { flagEntries } from "../parsing/spellings.ts";
+import { flagEntries, flagsMayDeclare } from "../parsing/spellings.ts";
 import type { Awaitable, ExecuteOptions, OutputStream, RunInputPayload } from "../types.ts";
 import { createContextResolver } from "./context-resolver.ts";
 import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
@@ -175,6 +175,9 @@ function warnDeprecated(route: CommandRoute, parsed: ArgvParseResult, stderr: Ou
 				`Warning: command "${route.commandPath.slice(0, index + 1).join(" ")}" is deprecated. ${deprecated}`,
 			);
 		}
+	}
+	if (!flagsMayDeclare(route.command.effectiveFlags, "deprecated")) {
+		return;
 	}
 	for (const [name, def] of flagEntries(route.command.effectiveFlags)) {
 		if (parsed.sources.flags[name] !== "argv") {
