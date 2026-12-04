@@ -68,8 +68,9 @@ function validateSegment(value: string, field: "appName" | "name"): void {
 
 /**
  * Whether `path` names the same place from any working directory, by the rules of `pathModule`
- * (the host's by default; `posix` and `win32` share one type). Windows' `isAbsolute` also accepts a path rooted on the current drive
- * (`\dir`), which moves when the working directory changes drive.
+ * (the host's by default; `posix` and `win32` share one type). Windows' `isAbsolute` also
+ * accepts a path rooted on the current drive (`\dir`), which moves when the working directory
+ * changes drive.
  */
 export function isFullyQualified(
 	path: string,
