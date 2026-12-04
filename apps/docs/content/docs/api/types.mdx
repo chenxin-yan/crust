@@ -139,7 +139,7 @@ const target = defineArg("target", { type: "string", required: true });
 new Crust("build").flags({ verbose }).args(target); // --verbose
 ```
 
-Invalid literal names, defaults, and parsers fail typecheck. Dynamic definitions are checked where they are consumed. `UnnamedArgDef` is the `defineArg()` definition without its name.
+Invalid literal defaults and parsers fail typecheck. Names are checked by the [definition checks](/docs/api/crust#definition-checks), not by TypeScript. Dynamic definitions are checked where they are consumed. `UnnamedArgDef` is the `defineArg()` definition without its name.
 
 ### `InferFlags` and `InferArgs`
 
@@ -216,7 +216,7 @@ Snapshots from Command Actions, Extension hooks, and `COMMAND_NOT_FOUND` details
 
 ## Typed invocation
 
-Declared in [`command/typed-run.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/command/typed-run.ts). These types back [`run()`](/docs/api/crust#runpath-input-options), [`at()`](/docs/api/crust#atpath), and the [`@crustjs/testing`](/docs/modules/testing) helpers.
+Declared in [`command/typed-run.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/command/typed-run.ts). These types back [`run()`](/docs/api/crust#runpath-input-options) and [`at()`](/docs/api/crust#atpath).
 
 | Type                                 | Role                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------- |
@@ -319,7 +319,7 @@ Declared in [`api/context.ts`](https://github.com/chenxin-yan/crust/blob/main/pa
 `defineContext(name)` starts an immutable definition. `.use()`, `.flags()`, and `.sections()` append and return new frozen builders; the original is unchanged. The terminal `.setup(callback)` returns a [`ContextFactory`](#contextfactory). An unfinished builder cannot be provided or used as a factory.
 
 - `.use(...factories)` declares the dependencies setup reads from `ctx`. Literal lists retain exact types; widened arrays declare open dependencies checked at runtime during composition. Empty calls are allowed.
-- `.flags(flags)` declares owned flags from one record keyed by flag name. Definitions are copied, and spellings are checked against earlier calls both by TypeScript and when the method runs. Only commands whose `ctx` exposes the Context parse them; see [Flags owned by a Context](/docs/guide/contexts#flags-owned-by-a-context).
+- `.flags(flags)` declares owned flags from one record keyed by flag name. Definitions are copied, and spellings are checked against earlier calls when the method runs, by the [definition checks](/docs/api/crust#definition-checks). Only commands whose `ctx` exposes the Context parse them; see [Flags owned by a Context](/docs/guide/contexts#flags-owned-by-a-context).
 - `.sections(...sections)` declares [`CommandSectionInput`](#commandsectioninput) documentation, validated and frozen at declaration. It documents only the providing command (the root for Extension-provided Contexts); duplicate titles from other Contexts or command sections fail preparation. See [Context-owned documentation](/docs/guide/contexts#documentation-owned-by-a-context).
 - Setup receives types from the preceding declarations. Annotate its second parameter for factory options without restating `ctx`, flag, or return types:
 
