@@ -72,12 +72,16 @@ describe.skipIf(seaNodeDir === null || nodeHost === null)("Node binary backend d
 			writeFile(
 				join(carrier, "src", "carrier.ts"),
 				`import { join } from "node:path";
+import { execScriptBuild } from ${JSON.stringify(join(src, "bundle.ts"))};
 import { resolveBunBuildRunner } from ${JSON.stringify(join(src, "compilers.ts"))};
 import { execNodeBinaryBuild, resolveNodeBinaryCompiler } from ${JSON.stringify(join(src, "node-exe.ts"))};
 import { hostTarget, NODE_TARGETS } from ${JSON.stringify(join(src, "targets.ts"))};
 const [project, outfile] = process.argv.slice(2);
 const compiler = await resolveNodeBinaryCompiler({}, project);
-await execNodeBinaryBuild(join(project, "src", "cli.ts"), outfile, hostTarget(NODE_TARGETS), { cwd: project, minify: true, envFiles: [] }, compiler, resolveBunBuildRunner());
+const settings = { cwd: project, minify: true, envFiles: [], bunPlugins: [], external: [] };
+const bundle = outfile + ".mjs";
+await execScriptBuild("node", join(project, "src", "cli.ts"), bundle, settings, resolveBunBuildRunner());
+await execNodeBinaryBuild(bundle, outfile, hostTarget(NODE_TARGETS), settings, compiler);
 console.log(JSON.stringify({ tsdown: compiler.backend.packageJsonPath, node: compiler.version }));
 `,
 			);

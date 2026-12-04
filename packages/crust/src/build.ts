@@ -7,7 +7,7 @@ import {
 	rmSync,
 	statSync,
 } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -629,25 +629,46 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 		io.stdout(`${dim("Code cache:")} ${formatCodeCache(useCodeCache)}`);
 		// Bun bundles every command before tsdown, even without Command Snapshots.
 		const bunRunner = resolveBunBuildRunner();
-		const distribution: Distribution<NodeTarget> = {
-			table: NODE_TARGETS,
-			targets: plan.targets,
-			embeddedRuntimeVersion: compiler.version,
-			execute: (entry, outfile, target) =>
-				execNodeBinaryBuild(
-					entry,
-					outfile,
-					target,
-					plan,
-					compiler,
-					bunRunner,
-					io.stderr,
-					useCodeCache[target] === true,
-				),
-		};
 		return {
 			snapshotRunner: bunRunner,
-			stage: (reports) => runDistributeBuild(plan, distribution, io, reports),
+			stage: async (reports) => {
+				// The Bun bundle does not depend on the target: build it once per command.
+				const bundleDir = await mkdtemp(join(tmpdir(), "crust-node-bundle-"));
+				const bundles = new Map<string, string>();
+				const distribution: Distribution<NodeTarget> = {
+					table: NODE_TARGETS,
+					targets: plan.targets,
+					embeddedRuntimeVersion: compiler.version,
+					execute: async (entry, outfile, target) => {
+						let bundle = bundles.get(entry);
+						if (bundle === undefined) {
+							bundle = join(bundleDir, `${bundles.size}.mjs`);
+							await execScriptBuild(
+								"node",
+								resolve(plan.cwd, entry),
+								bundle,
+								{ ...plan, bunPlugins: [], external: [] },
+								bunRunner,
+							);
+							bundles.set(entry, bundle);
+						}
+						await execNodeBinaryBuild(
+							bundle,
+							outfile,
+							target,
+							plan,
+							compiler,
+							io.stderr,
+							useCodeCache[target] === true,
+						);
+					},
+				};
+				try {
+					return await runDistributeBuild(plan, distribution, io, reports);
+				} finally {
+					await rm(bundleDir, { recursive: true, force: true });
+				}
+			},
 		};
 	}
 	const compiler: BuildCompiler = await resolveBinaryCompiler(plan.userPackageJson, plan.cwd);
