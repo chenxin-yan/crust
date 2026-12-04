@@ -10,6 +10,7 @@ import {
 	rmSync,
 	statSync,
 	symlinkSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { writeFile } from "node:fs/promises";
@@ -251,6 +252,40 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 			noCache({ XDG_CACHE_HOME: "cache", HOME: "home" });
 		},
 	);
+
+	it("removes files not modified for 30 days, only on a run that writes a cache", async () => {
+		const { cacheDir, run } = await install(BUNDLE);
+		const days = (count: number) => new Date(Date.now() - count * 24 * 60 * 60 * 1000);
+		const backdate = (name: string, age: number, directory = false) => {
+			const path = join(cacheDir, name);
+			if (directory) {
+				mkdirSync(path);
+			} else {
+				writeFileSync(path, "x");
+			}
+			utimesSync(path, days(age), days(age));
+		};
+		mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
+		backdate("gone-0000aaaa", 31);
+		backdate("gone-0000aaaa.123-abc.tmp", 31);
+		backdate("recent-0000bbbb", 29);
+		backdate("old-directory", 31, true);
+		const names = () => readdirSync(cacheDir).toSorted();
+
+		// The run that leaves the header removes nothing.
+		expect(run()).toMatchObject(OUTPUT);
+		expect(names()).toHaveLength(5);
+		const own = names().find((name) => name.startsWith("cli-"))!;
+		const header = statSync(join(cacheDir, own)).size;
+		// The run that writes the cache removes the old files.
+		expect(run()).toMatchObject(OUTPUT);
+		expect(statSync(join(cacheDir, own)).size).toBeGreaterThan(header);
+		expect(names()).toEqual(["old-directory", own, "recent-0000bbbb"].toSorted());
+		// A run that reads the cache removes nothing.
+		backdate("gone-0000aaaa", 31);
+		expect(run()).toMatchObject(OUTPUT);
+		expect(names()).toContain("gone-0000aaaa");
+	});
 
 	it("keeps a whole cache when runs start together or a writer dies before its rename", async () => {
 		const { cacheDir, cacheFile, inspect, run } = await install(BUNDLE);

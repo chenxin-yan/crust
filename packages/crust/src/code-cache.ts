@@ -127,6 +127,10 @@ export async function installCodeCacheLauncher(
  *   writes the cache when it exits, so a CLI run once (a container, CI) never pays for it. A
  *   rejected or damaged cache is rewritten on exit. Each write goes to a temporary name, 0600,
  *   and is renamed into place (the cache after an `fsync`), so a reader sees a whole file.
+ * - Pruning: a run that writes a cache then removes every other file in the directory not
+ *   modified for 30 days (caches of removed installs, temporary files of killed writers). Reading
+ *   a cache does not touch it, which would cost every run a write, so an install in use loses its
+ *   cache 30 days after it was written and writes it again.
  * - Never: under Bun, with `NODE_DISABLE_COMPILE_CACHE` set (Node's own switch, any value), or
  *   for an argv ending in `--help` or `--version`, which the precomputed-output check (bundled
  *   into the launcher ahead of this code) answers when it can. Any failure runs the bundle
@@ -198,7 +202,6 @@ function openCodeCache(stat) {
 }
 
 function writeCodeCache({ file, header }, payload) {
-	// shortcut: a writer killed before its rename leaves its temporary file behind; remove stale ones if that is ever seen.
 	const temporary = \`\${file}.\${process.pid}-\${Math.random().toString(36).slice(2)}.tmp\`;
 	try {
 		const fd = fs.openSync(temporary, "wx", 0o600);
@@ -211,7 +214,20 @@ function writeCodeCache({ file, header }, payload) {
 		fs.renameSync(temporary, file);
 	} catch {
 		fs.rmSync(temporary, { force: true });
+		return;
 	}
+	if (payload === undefined) return;
+	// Caches of removed installs and temporary files of killed writers; a used cache is not touched, so this is 30 days since written.
+	try {
+		const dir = path.dirname(file);
+		const stale = Date.now() - 30 * 24 * 60 * 60 * 1000;
+		for (const name of fs.readdirSync(dir)) {
+			const entry = path.join(dir, name);
+			try {
+				if (entry !== file && fs.lstatSync(entry).mtimeMs < stale) fs.unlinkSync(entry);
+			} catch {}
+		}
+	} catch {}
 }
 `;
 }
