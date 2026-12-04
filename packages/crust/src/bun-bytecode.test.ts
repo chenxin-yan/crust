@@ -11,16 +11,76 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { which } from "@crustjs/utils/process";
 import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { build } from "./build.ts";
+import { readEntryMainFromLauncher } from "./bun-bytecode.ts";
 
 const bun = which("bun");
+
+/**
+ * The Bun on PATH, which builds, and each other Bun from core's floor (1.4.0) installed in mise's
+ * directory, run by path.
+ */
+const runtimeBuns = (): Array<string> => {
+	const installs = join(homedir(), ".local", "share", "mise", "installs", "bun");
+	const installed = existsSync(installs)
+		? readdirSync(installs).map((name) => join(installs, name, "bin", "bun"))
+		: [];
+	const found = new Map<string, string>();
+	for (const path of [bun!, ...installed]) {
+		if (!existsSync(path) || found.has(realpathSync(path))) {
+			continue;
+		}
+		const version = spawnSync(path, ["--version"], { encoding: "utf8", timeout: 10_000 });
+		const [major = 0, minor = 0] = version.stdout.trim().split(".").map(Number);
+		if (major > 1 || (major === 1 && minor >= 4)) {
+			found.set(realpathSync(path), path);
+		}
+	}
+	return [...found.values()];
+};
+
+describe("readEntryMainFromLauncher", () => {
+	const entry = resolve("/p", "src", "cli.ts");
+	const map = (source: string, mappings: string) =>
+		Buffer.from(JSON.stringify({ version: 3, sources: [source], names: [], mappings })).toString(
+			"base64",
+		);
+	const code = "if(import.meta.main)f();\n";
+
+	it("reads an import.meta.main from the launcher only where the source map places it in the entry", () => {
+		expect(
+			readEntryMainFromLauncher(code, map("src/cli.ts", "AAAA,GAAG"), entry, resolve("/p")),
+		).toEqual({
+			code: "if(__crustImportMeta.main)f();\n",
+		});
+		// From a module Bun did not fold, or where the map names no position, it is refused.
+		const refused = {
+			reason: "its source map does not place the import.meta.main at 1:4 in its entry",
+		};
+		expect(
+			readEntryMainFromLauncher(code, map("src/dep.ts", "AAAA,GAAG"), entry, resolve("/p")),
+		).toEqual(refused);
+		expect(
+			readEntryMainFromLauncher(code, map("src/cli.ts", "AAAA"), entry, resolve("/p")),
+		).toEqual(refused);
+		// Any other import.meta is left for the body check to refuse.
+		expect(
+			readEntryMainFromLauncher(
+				"f(import.meta.file);\n",
+				map("src/cli.ts", "AAAA"),
+				entry,
+				resolve("/p"),
+			),
+		).toEqual({ code: "f(import.meta.file);\n" });
+	});
+});
 
 const packageDir = (name: string) => {
 	let dir = dirname(fileURLToPath(import.meta.resolve(name)));
@@ -225,6 +285,39 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		expect(run(bin, []).stdout).toBe("_pre.bytecode.js\n");
 	}, 60_000);
 
+	it("gives the entry the launcher's import.meta.main and a dependency false, on every Bun", async () => {
+		const files = {
+			"cli.ts":
+				'import { depMain } from "./dep.ts";\nif (import.meta.main) console.log("entry ran as main");\nconsole.log(JSON.stringify({ entry: import.meta.main, dep: depMain }));\nconsole.error(/_pre\\.\\w+\\.js/.exec(new Error().stack ?? "")?.[0] ?? "pre.js");\n',
+			"dep.ts":
+				'export const depMain = import.meta.main;\nif (import.meta.main) console.log("dep ran as main");\n',
+		};
+		const stdout = 'entry ran as main\n{"entry":true,"dep":false}\n';
+		expect(await buildProject(files, { validate: false })).toEqual([]);
+		const plainDir = join(`${tmpDir}-plain`, "bin");
+		rmSync(dirname(plainDir), { recursive: true, force: true });
+		cpSync(bin, plainDir, { recursive: true });
+		try {
+			expect(await buildProject(files, { bytecode: true, validate: false })).toEqual([
+				"Bytecode: on for pre",
+			]);
+			const buns = runtimeBuns();
+			for (const runtime of buns) {
+				expect(run(plainDir, [], runtime)).toEqual({ stdout, stderr: "pre.js\n", status: 0 });
+				// The bytecode form on the Bun that compiled it, the ESM form on any other.
+				const form = runtime === bun ? "_pre.bytecode.js" : "_pre.esm.js";
+				expect(run(bin, [], runtime)).toEqual({ stdout, stderr: `${form}\n`, status: 0 });
+			}
+			const launcher = readFileSync(join(bin, "pre.js"), "utf8");
+			const identity = /"\d+\.\d+\.\d+[^"+]*\+[0-9a-f]+"/;
+			expect(launcher).toMatch(identity);
+			writeFileSync(join(bin, "pre.js"), launcher.replace(identity, '"0.0.0+0"'));
+			expect(run(bin, [])).toEqual({ stdout, stderr: "_pre.esm.js\n", status: 0 });
+		} finally {
+			rmSync(dirname(plainDir), { recursive: true, force: true });
+		}
+	}, 120_000);
+
 	it.for([
 		{
 			name: "a static import",
@@ -237,8 +330,8 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			reason: "its entry has exports",
 		},
 		{
-			name: "an import.meta.main in the entry",
-			source: 'if (import.meta.main) console.log("main");\n',
+			name: "an import.meta other than the launcher's",
+			source: "console.log(import.meta.file);\n",
 			reason: "it does not compile as a script (",
 		},
 		{

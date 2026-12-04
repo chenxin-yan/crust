@@ -1,8 +1,11 @@
-import { mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { SourceMap } from "node:module";
+import { basename, dirname, join, resolve } from "node:path";
 
-import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
+import { parse } from "acorn";
+import type { AnyNode, Program } from "acorn";
 
 import { runBuildProcess } from "./bundle.ts";
 import {
@@ -12,12 +15,16 @@ import {
 	scriptErrorReason,
 } from "./code-cache.ts";
 import type { BuildRunner } from "./compilers.ts";
+import { isNode } from "./lazy-commands.ts";
 
 const IDENTITY_TIMEOUT_MS = 30_000;
 /** Where the launcher leaves its `import.meta` for the ESM form, which has its own. */
 const IMPORT_META_GLOBAL = 'globalThis[Symbol.for("crust.importMeta")]';
 const META = CODE_CACHE_IMPORT_META;
 const META_URL = CODE_CACHE_DEFINE["import.meta.url"];
+/** The inline source map Bun appends to a bundle, after its debug ID. */
+const INLINE_SOURCE_MAP =
+	/\n(?:\/\/# debugId=[0-9A-Fa-f]+\n)?\/\/# sourceMappingURL=data:application\/json;base64,([A-Za-z0-9+/=]+)\n?$/;
 
 /**
  * Gives a Bun package bundle a bytecode build, behind a launcher at `outfile` that runs it only on
@@ -25,9 +32,12 @@ const META_URL = CODE_CACHE_DEFINE["import.meta.url"];
  *
  * `bun build --bytecode` without `--compile` writes CommonJS only, which has no top-level
  * `await`, so the bundle's body becomes the body of a strict async function:
- * - `buildBundle` bundles the entry, with the launcher's members of `import.meta` read from a
- *   parameter ({@link CODE_CACHE_DEFINE}), to the path it is given, and returns its number of
- *   chunk files. A split bundle is refused. Bun keeps built-in imports static for its own target, so a bundle with one is refused below.
+ * - `buildBundle` bundles `entry`, with the launcher's members of `import.meta` read from a
+ *   parameter ({@link CODE_CACHE_DEFINE}) and an inline source map whose sources are relative to
+ *   `cwd`, to the path it is given, and returns its number of chunk files. A split bundle is
+ *   refused. The entry's `import.meta.main` is read from the launcher too
+ *   ({@link readEntryMainFromLauncher}). Bun keeps built-in imports static for its own target,
+ *   so a bundle with one is refused below.
  * - The body must parse as an async arrow in a class field initializer
  *   ({@link compileAsFunctionBody}, the code cache's check too), which rejects what differs
  *   inside a function: `import` and `export` declarations, `import.meta`, and a top-level
@@ -38,14 +48,15 @@ const META_URL = CODE_CACHE_DEFINE["import.meta.url"];
  * - `buildLauncher` bundles the launcher source at the path it is given to `outfile`, so a
  *   precomputed-output check imported first runs before the launcher reads either form.
  *
- * The launcher passes its own `import.meta` to either form, so `url` and `dir` are the bundle's
- * own. Bun folds a dependency's `import.meta.main` to `false` and leaves the entry's in place,
- * which the body check then refuses. It loads the bytecode build only when `Bun.version` and `Bun.revision` are the
- * compiler's; any other Bun, or a bytecode build that fails to load, runs the ESM form. Bun
- * itself parses the source when the `.jsc` file is missing or does not match it.
+ * The launcher passes its own `import.meta` to either form, so `url`, `dir` and the entry's
+ * `main` are the bundle's own. It loads the bytecode build only when `Bun.version` and
+ * `Bun.revision` are the compiler's; any other Bun, or a bytecode build that fails to load, runs
+ * the ESM form. Bun itself parses the source when the `.jsc` file is missing or does not match it.
  */
 export async function installBytecodeLauncher(
 	outfile: string,
+	entry: string,
+	cwd: string,
 	minify: boolean,
 	runner: BuildRunner,
 	buildBundle: (bundlePath: string) => Promise<number>,
@@ -75,7 +86,21 @@ export async function installBytecodeLauncher(
 		if (chunks > 0) {
 			return `crust.lazy splits the bundle into ${chunks} chunk file(s)`;
 		}
-		const output = (await readFile(bundlePath, "utf8")).replace(/^#![^\n]*\n/, "");
+		const mapped = await readFile(bundlePath, "utf8");
+		const sourceMap = INLINE_SOURCE_MAP.exec(mapped);
+		if (sourceMap === null) {
+			return "Bun did not append the bundle's inline source map";
+		}
+		const read = readEntryMainFromLauncher(
+			mapped.slice(0, sourceMap.index),
+			sourceMap[1] ?? "",
+			await realpath(entry),
+			await realpath(cwd),
+		);
+		if ("reason" in read) {
+			return read.reason;
+		}
+		const output = read.code.replace(/^#![^\n]*\n/, "");
 		if (!output.startsWith("// @bun\n")) {
 			return "Bun did not mark the bundle as Bun code (// @bun)";
 		}
@@ -154,6 +179,92 @@ export async function installBytecodeLauncher(
 		}
 		await rm(workDir, { recursive: true, force: true });
 	}
+}
+
+/**
+ * `code`, Bun's bundle of `entry`, with each `import.meta.main` left in it read from the launcher's
+ * `import.meta`, or why not. Bun folds every other module's `import.meta.main` to `false`, as in
+ * the plain bundle, and leaves the entry's, which the launcher's answers as the plain bundle's
+ * would. That holds for the entry's only, so the bundle's source map (`map`, base64, with sources
+ * relative to `cwd`) must place each one in `entry`, at its exact position; any other refuses
+ * the bytecode build. Any other `import.meta` stays, for the body check to refuse.
+ */
+export function readEntryMainFromLauncher(
+	code: string,
+	map: string,
+	entry: string,
+	cwd: string,
+): { code: string } | { reason: string } {
+	if (!code.includes("import.meta")) {
+		return { code };
+	}
+	let program: Program;
+	try {
+		program = parse(code, { ecmaVersion: "latest", sourceType: "module", locations: true });
+	} catch (error) {
+		return {
+			reason: `acorn cannot parse it (${error instanceof Error ? error.message : String(error)})`,
+		};
+	}
+	const payload = parseJsonText(Buffer.from(map, "base64").toString("utf8"));
+	if (
+		!isJsonObject(payload) ||
+		!isStringArray(payload.sources) ||
+		typeof payload.mappings !== "string"
+	) {
+		return { reason: "Bun's source map of the bundle has no sources or mappings" };
+	}
+	const sources = new SourceMap({
+		version: 3,
+		file: "",
+		sourceRoot: "",
+		names: [],
+		sourcesContent: [],
+		sources: payload.sources,
+		mappings: payload.mappings,
+	});
+	const metas: Array<AnyNode> = [];
+	let stray: string | undefined;
+	const visit = (node: AnyNode) => {
+		if (
+			node.type === "MemberExpression" &&
+			node.object.type === "MetaProperty" &&
+			node.object.meta.name === "import" &&
+			!node.computed &&
+			node.property.type === "Identifier" &&
+			node.property.name === "main"
+		) {
+			const { line = 0, column = 0 } = node.object.loc?.start ?? {};
+			const mapping = sources.findEntry(line - 1, column);
+			if (
+				!("originalSource" in mapping) ||
+				mapping.generatedLine !== line - 1 ||
+				mapping.generatedColumn !== column ||
+				resolve(cwd, mapping.originalSource) !== entry
+			) {
+				stray ??= `${line}:${column + 1}`;
+			}
+			metas.push(node.object);
+		}
+		for (const value of Object.values(node)) {
+			for (const child of Array.isArray(value) ? value : [value]) {
+				if (isNode(child)) {
+					visit(child);
+				}
+			}
+		}
+	};
+	visit(program);
+	if (stray !== undefined) {
+		return {
+			reason: `its source map does not place the import.meta.main at ${stray} in its entry`,
+		};
+	}
+	let rewritten = code;
+	for (const meta of metas.toSorted((a, b) => b.start - a.start)) {
+		rewritten = `${rewritten.slice(0, meta.start)}${META}${rewritten.slice(meta.end)}`;
+	}
+	return { code: rewritten };
 }
 
 /**

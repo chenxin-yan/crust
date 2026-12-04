@@ -793,10 +793,12 @@ async function buildPackageBundle(
 			try {
 				bytecodeOff = await installBytecodeLauncher(
 					outfile,
+					entry,
+					settings.cwd,
 					plan.minify,
 					runner,
 					(bundlePath) =>
-						execScriptBuild(target, entry, bundlePath, settings, runner, undefined, true),
+						execScriptBuild(target, entry, bundlePath, settings, runner, undefined, true, true),
 					async (launcherEntry) => {
 						await execScriptBuild(
 							target,
