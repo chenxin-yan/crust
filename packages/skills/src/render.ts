@@ -7,6 +7,8 @@ import { posix } from "node:path";
 import {
 	buildCommandDocumentation,
 	formatDescription,
+	isRepeatable,
+	markdownFlagSpellings,
 	sectionsFor,
 	sharedInheritedFlags,
 } from "@crustjs/core/tooling";
@@ -478,14 +480,7 @@ function renderSubcommandLinks(node: CommandDocumentation, filePath: string): Ar
 	for (const child of sortedChildren(node)) {
 		const childPath = commandFilePath(child);
 		const childRelative = relativePath(filePath, childPath);
-		const text = formatDescription(
-			child.description,
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			child.deprecated,
-		);
+		const text = formatDescription(child);
 		const desc = text ? ` - ${text}` : "";
 		lines.push(`- [\`${normalizeName(child.name)}\`](${childRelative})${desc}`);
 	}
@@ -528,14 +523,7 @@ function renderFlagsTable(flags: ReadonlyArray<DocumentationFlag>): Array<string
 
 /** One flag's row: everything the skill says about it. */
 function flagRow(flag: DocumentationFlag): string {
-	// A declared value name says more than the type the next column gives.
-	const value =
-		flag.valueName === undefined || flag.valueName === flag.type ? "" : ` <${flag.valueName}>`;
-	const name = escapeTableCell(
-		flag.spellings
-			.map((spelling, index, all) => `\`${spelling}${index === all.length - 1 ? value : ""}\``)
-			.join(", "),
-	);
+	const name = escapeTableCell(markdownFlagSpellings(flag));
 	const required = flag.required ? "Yes" : "No";
 	const desc = escapeTableCell(formatFieldDescription(flag));
 	return `| ${name} | ${displayType(flag.type)} | ${required} | ${desc} |`;
@@ -545,20 +533,11 @@ function formatFieldDescription(field: DocumentationArg | DocumentationFlag): st
 	const flag = "multiple" in field ? field : undefined;
 	const description = [
 		field.description,
-		flag?.multiple || field.type === "count" ? "Can be specified multiple times" : "",
+		flag && isRepeatable(flag) ? "Can be specified multiple times" : "",
 	]
 		.filter(Boolean)
 		.join(". ");
-	return (
-		formatDescription(
-			description,
-			field.default,
-			field.choices,
-			(annotation) => `\`${annotation}\``,
-			flag?.env,
-			flag?.deprecated,
-		) || "-"
-	);
+	return formatDescription({ ...field, description }, (annotation) => `\`${annotation}\``) || "-";
 }
 
 /**

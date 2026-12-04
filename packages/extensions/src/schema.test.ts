@@ -219,6 +219,17 @@ describe("schema", () => {
 		);
 	});
 
+	it("--llms labels a count flag as given more than once, as a multiple one", async () => {
+		const app = new Crust("tool").flags({
+			verbose: { type: "count", short: "v" },
+			tag: { type: "string", multiple: true },
+		});
+
+		const index = await renderCommandIndex(await app.snapshot());
+
+		expect(index).toContain("- `-v`, `--verbose` (count, multiple)\n- `--tag` (string, multiple)");
+	});
+
 	it("--llms lists an inherited flag under each command that accepts it when not every command does", async () => {
 		const app = new Crust("tool").extend(schema(), confirmation()).add(
 			defineCommand("drop", (cmd) => cmd.use(confirmation).action(() => {})),

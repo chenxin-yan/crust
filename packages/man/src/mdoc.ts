@@ -1,4 +1,9 @@
-import { buildCommandDocumentation, formatDescription, sectionsFor } from "@crustjs/core/tooling";
+import {
+	buildCommandDocumentation,
+	formatDescription,
+	isRepeatable,
+	sectionsFor,
+} from "@crustjs/core/tooling";
 import type {
 	CommandSnapshot,
 	CommandDocumentation,
@@ -36,7 +41,7 @@ function flagMacro(spelling: string): string {
 	return spelling.startsWith("--") ? `Fl Fl ${spelling.slice(2)}` : `Fl ${spelling.slice(1)}`;
 }
 function repeats(flag: DocumentationFlag): string {
-	return flag.multiple || flag.type === "count" ? " ..." : "";
+	return isRepeatable(flag) ? " ..." : "";
 }
 function flagMacros(flag: DocumentationFlag): string {
 	const value = flag.valueName === undefined ? "" : ` Ar ${macroArgument(flag.valueName)}`;
@@ -139,16 +144,7 @@ export function renderCommandPage(
 		...bodyLines(command.usage),
 		".Ed",
 		".Sh DESCRIPTION",
-		...bodyLines(
-			formatDescription(
-				description,
-				undefined,
-				undefined,
-				undefined,
-				undefined,
-				command.deprecated,
-			),
-		),
+		...bodyLines(formatDescription({ description, deprecated: command.deprecated })),
 	];
 
 	// Each child has its own page; this one lists only the immediate children.
@@ -164,14 +160,10 @@ export function renderCommandPage(
 			);
 			for (const child of children.toSorted(byName)) {
 				lines.push(`.It Nm ${commandLabel(child)}`);
-				const body = formatDescription(
-					child.description?.trim(),
-					undefined,
-					undefined,
-					undefined,
-					undefined,
-					child.deprecated,
-				);
+				const body = formatDescription({
+					description: child.description?.trim(),
+					deprecated: child.deprecated,
+				});
 				if (body) {
 					lines.push(...bodyLines(body));
 				}
@@ -193,14 +185,7 @@ export function renderCommandPage(
 			lines.push(`.Bl -tag -width ${Math.max(8, ...flags.map((flag) => flagLabel(flag).length))}n`);
 			for (const flag of flags.toSorted(byName)) {
 				lines.push(`.It ${flagMacros(flag)}`);
-				const body = formatDescription(
-					flag.description,
-					flag.default,
-					flag.choices,
-					undefined,
-					flag.env,
-					flag.deprecated,
-				);
+				const body = formatDescription(flag);
 				if (body) {
 					lines.push(...bodyLines(body));
 				}
@@ -213,7 +198,7 @@ export function renderCommandPage(
 		for (const arg of command.args) {
 			const separator = arg.variadic === "afterDoubleDash" ? String.raw`Fl \- ` : "";
 			lines.push(`.It ${separator}Ar ${arg.name}${arg.variadic ? " ..." : ""}`);
-			const body = formatDescription(arg.description, arg.default, arg.choices);
+			const body = formatDescription(arg);
 			if (body) {
 				lines.push(...bodyLines(body));
 			}
