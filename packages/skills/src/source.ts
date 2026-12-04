@@ -88,7 +88,8 @@ export function loadPackagedSkills(
 			`Packaged skills at "${root}" do not contain any skill directories. Run \`crust build\` first.`,
 		);
 	}
-	// Skill names are lowercase ASCII and unique; localeCompare would load ICU collation (tens of
-	// millions of instructions on Node) for the same order.
+	// Names `crust build` accepts are lowercase ASCII and unique, so localeCompare would load ICU
+	// collation (tens of millions of instructions on Node) for the same order. A custom root's other
+	// names sort by code unit (`Beta` before `alpha`); `isValidSkillName` rejects them at install.
 	return skills.toSorted((a, b) => (a.name < b.name ? -1 : 1));
 }

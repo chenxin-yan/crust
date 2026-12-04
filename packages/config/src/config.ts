@@ -770,7 +770,7 @@ export function defineConfig<
 							if (value === undefined) {
 								throw new CrustError(
 									"PARSE",
-									`No value for "${args.key}" in "${args.value}"; to remove it, run config unset ${args.key}`,
+									`No value for "${args.key}" in "${args.value}"; to remove it, run config unset ${flags.project === true ? "--project " : ""}${args.key}`,
 								);
 							}
 							// A `parse` setting keeps what the user typed, as a file holds it: a `multiple` one as

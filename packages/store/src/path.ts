@@ -2,6 +2,8 @@
 // @crustjs/store — Cross-platform path resolution for config/data/state/cache
 // ────────────────────────────────────────────────────────────────────────────
 
+import type { posix } from "node:path";
+
 import { CrustStoreError } from "./errors.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -64,11 +66,26 @@ function validateSegment(value: string, field: "appName" | "name"): void {
 	}
 }
 
+/**
+ * Whether `path` names the same place from any working directory, by the rules of `pathModule`
+ * (the host's by default; `posix` and `win32` share one type). Windows' `isAbsolute` also
+ * accepts a path rooted on the current drive (`\dir`), which moves when the working directory
+ * changes drive.
+ */
+export function isFullyQualified(
+	path: string,
+	pathModule: typeof posix = process.getBuiltinModule("node:path"),
+): boolean {
+	const { isAbsolute, parse, sep } = pathModule;
+	// The root of `\dir`, and of `\\server` without a share, is the separator alone.
+	return isAbsolute(path) && (sep === "/" || parse(path).root.length > 1);
+}
+
 function validateDirPath(value: string): void {
 	validateNonEmpty(value, "dirPath");
 
 	// The host's rule, since the store opens the path: `C:\\dir` is relative outside Windows.
-	if (!process.getBuiltinModule("node:path").isAbsolute(value)) {
+	if (!isFullyQualified(value)) {
 		throw new CrustStoreError("PATH", "dirPath must be an absolute path", { path: value });
 	}
 
@@ -132,17 +149,17 @@ function resolvePlatformDir(
 	}
 
 	const { join, posix, win32 } = process.getBuiltinModule("node:path");
-	const { isAbsolute } = windows ? win32 : posix;
+	const pathModule = windows ? win32 : posix;
 	const variable = windows ? config.windowsEnv : config.xdg;
 	const suffix = windows ? config.windowsSuffix : [];
 	const configured = env.env[variable];
 	// The XDG Base Directory spec says relative values are invalid and must be ignored; APPDATA gets the same rule.
-	if (configured && isAbsolute(configured)) {
+	if (configured && isFullyQualified(configured, pathModule)) {
 		return join(configured, appName, ...suffix);
 	}
 
 	// `os.homedir()` returns HOME / USERPROFILE verbatim, so a relative one would resolve against the cwd.
-	if (!isAbsolute(env.homedir)) {
+	if (!isFullyQualified(env.homedir, pathModule)) {
 		throw new CrustStoreError(
 			"PATH",
 			`Cannot resolve the ${kind} directory: home directory "${env.homedir}" is not absolute; set ${windows ? "USERPROFILE" : "HOME"} or ${variable} to an absolute path`,
@@ -167,7 +184,7 @@ function resolvePlatformDir(
  * macOS uses XDG conventions for consistency with Linux.
  *
  * @param appName - Application name used as directory name. Must be a non-empty
- *   string without path separators, other than `.` and `..`.
+ *   string without path separators, and not `.` or `..`.
  * @param env - Optional platform environment override for testing.
  * @returns Absolute path to the app's config directory.
  * @throws {CrustStoreError} `PATH` if `appName` is invalid, the platform is unsupported,
@@ -201,7 +218,7 @@ export function configDir(appName: string, env?: PlatformEnv): string {
  * macOS uses XDG conventions for consistency with Linux.
  *
  * @param appName - Application name used as directory name. Must be a non-empty
- *   string without path separators, other than `.` and `..`.
+ *   string without path separators, and not `.` or `..`.
  * @param env - Optional platform environment override for testing.
  * @returns Absolute path to the app's data directory.
  * @throws {CrustStoreError} `PATH` if `appName` is invalid, the platform is unsupported,
@@ -235,7 +252,7 @@ export function dataDir(appName: string, env?: PlatformEnv): string {
  * macOS uses XDG conventions for consistency with Linux.
  *
  * @param appName - Application name used as directory name. Must be a non-empty
- *   string without path separators, other than `.` and `..`.
+ *   string without path separators, and not `.` or `..`.
  * @param env - Optional platform environment override for testing.
  * @returns Absolute path to the app's state directory.
  * @throws {CrustStoreError} `PATH` if `appName` is invalid, the platform is unsupported,
@@ -269,7 +286,7 @@ export function stateDir(appName: string, env?: PlatformEnv): string {
  * macOS uses XDG conventions for consistency with Linux.
  *
  * @param appName - Application name used as directory name. Must be a non-empty
- *   string without path separators, other than `.` and `..`.
+ *   string without path separators, and not `.` or `..`.
  * @param env - Optional platform environment override for testing.
  * @returns Absolute path to the app's cache directory.
  * @throws {CrustStoreError} `PATH` if `appName` is invalid, the platform is unsupported,
