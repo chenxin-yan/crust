@@ -167,8 +167,16 @@ it.each([
 	expect(result.status).toBe(0);
 });
 
-function run(file: string, argv: Array<string>, env: Record<string, string> = {}) {
-	const result = spawnSync(process.execPath, [file, ...argv], {
+// What a CLI built by `crust build` sees, from source: `__CRUST_BUILT__` defined.
+const BUILT = ["--import", "data:text/javascript,globalThis.__CRUST_BUILT__=true"];
+
+function run(
+	file: string,
+	argv: Array<string>,
+	env: Record<string, string> = {},
+	nodeArgs: Array<string> = [],
+) {
+	const result = spawnSync(process.execPath, [...nodeArgs, file, ...argv], {
 		cwd: fixtureDir,
 		env: { ...process.env, ...env },
 		timeout: 30_000,
@@ -203,12 +211,18 @@ it("reports a key no installed Extension owns from source, and not in a built CL
 		stdout: "",
 		stderr: 'Error: Command "acme deploy" sets "tool", which no installed Extension owns\n',
 	});
-	expect(run("unowned.ts", ["deploy", "api"], { CRUST_INTERNAL_BUILD: "1" })).toMatchObject({
-		status: 0,
-	});
+	expect(run("unowned.ts", ["deploy", "api"], {}, BUILT)).toMatchObject({ status: 0 });
 	expect(run("unowned-root.ts", [])).toEqual({
 		status: 1,
 		stdout: "",
 		stderr: 'Error: Command "acme" sets "tool", which no installed Extension owns\n',
+	});
+});
+
+it("runs the definition checks from source whatever the environment holds", () => {
+	expect(run("unowned.ts", ["deploy", "api"], { CRUST_INTERNAL_BUILD: "1" })).toEqual({
+		status: 1,
+		stdout: "",
+		stderr: 'Error: Command "acme deploy" sets "tool", which no installed Extension owns\n',
 	});
 });

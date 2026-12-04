@@ -70,7 +70,7 @@ describe.skipIf(!hasBun)("a built CLI", () => {
 				join(fixture, "cli.ts"),
 				"--target=node",
 				"--define",
-				'process.env.CRUST_INTERNAL_BUILD="1"',
+				"__CRUST_BUILT__=true",
 				"--external",
 				"@napi-rs/keyring",
 				"--outfile",

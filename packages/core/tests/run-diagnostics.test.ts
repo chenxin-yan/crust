@@ -35,7 +35,8 @@ void app.run([], { flags: { mode: broad } });
 					skipLibCheck: true,
 					types: [join(repoRoot, "node_modules/@types/bun")],
 				},
-				files: ["input.ts"],
+				// Core's source tests the build constant its packages declare there.
+				files: ["input.ts", join(repoRoot, "packages/internal-config/build-constant.d.ts")],
 			}),
 		);
 		const result = spawnSync(tscBin, ["-p", fixture], { timeout: 60_000 });

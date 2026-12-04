@@ -57,6 +57,8 @@ function bundle(outfile: string, ...options: Array<string>) {
 		"build",
 		join(fixture, "cli.ts"),
 		"--define",
+		"__CRUST_BUILT__=true",
+		"--define",
 		'process.env.CRUST_INTERNAL_BUILD="1"',
 		"--outfile",
 		outfile,

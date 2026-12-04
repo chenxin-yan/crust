@@ -262,7 +262,7 @@ const rejectCrustPackage = (quoted: string, detail: string): never => {
 /**
  * `crust.external` names ship as root `dependencies` of a Node or Bun runtime
  * package, so each needs a publishable `dependencies` range. Crust packages
- * stay bundled: core reads `process.env.CRUST_INTERNAL_BUILD`, which the
+ * stay bundled: core reads `__CRUST_BUILT__`, which the
  * bundler defines only in bundled code, and an external `@crustjs/*` package
  * would load a second copy of core.
  */

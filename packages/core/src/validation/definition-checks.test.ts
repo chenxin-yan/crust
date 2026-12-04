@@ -13,9 +13,9 @@ import type { DefinitionErrorReason } from "../errors.ts";
 
 // Each definition rule has one check. TypeScript owns rules about types and structure; the
 // definition checks own string contents and the assembled tree. The checks run from source
-// (dev, tests) and inside `crust build`, which defines `process.env.CRUST_INTERNAL_BUILD` as
-// "1" in the artifacts it bundles so they compile out. A rule here compiles without a
-// `@ts-expect-error`, and a rule TypeScript owns has no runtime check.
+// (dev, tests) and inside `crust build`, which defines `__CRUST_BUILT__` in the artifacts it
+// bundles so they compile out. A rule here compiles without a `@ts-expect-error`, and a rule
+// TypeScript owns has no runtime check.
 
 /** The `DEFINITION` reason a definition throws or rejects with, if any. */
 async function definitionReason(define: () => unknown): Promise<string | undefined> {
@@ -278,7 +278,7 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, () => unknown
 
 describe("definition checks", () => {
 	afterEach(() => {
-		vi.unstubAllEnvs();
+		vi.unstubAllGlobals();
 		captured = undefined;
 	});
 
@@ -299,7 +299,7 @@ describe("definition checks", () => {
 	it.each(checkedRules.map(([reason, define]) => ({ reason, define })))(
 		"$reason is not checked in a built artifact",
 		async ({ reason, define }) => {
-			vi.stubEnv("CRUST_INTERNAL_BUILD", "1");
+			vi.stubGlobal("__CRUST_BUILT__", true);
 			// Without its check, a definition may fail in some other way; it never reports the rule.
 			const reported = await definitionReason(define).catch(() => undefined);
 			expect(reported).not.toBe(reason);

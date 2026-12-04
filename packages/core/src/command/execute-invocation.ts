@@ -29,8 +29,8 @@ import type { CommandNode } from "./node.ts";
  * build output directory is set, writes its final JSON snapshot and Build Report, and exits
  * without dispatching a Command Action. In-process callers use `Crust.snapshot()`.
  *
- * Only source entries run by `crust build` honor it: finished Bun/Node bundles carry
- * `process.env.CRUST_INTERNAL_BUILD === "1"` as a literal and compile the protocol out.
+ * Only source entries run by `crust build` honor it: finished Bun/Node bundles define
+ * `__CRUST_BUILT__` and compile the protocol out.
  */
 export const SNAPSHOT_PATH_ENV = "CRUST_INTERNAL_SNAPSHOT_PATH";
 
@@ -91,7 +91,7 @@ export async function executeInvocation(
 		: controller.signal;
 	// Literal property access, tested by the `if` itself: `crust build` defines the marker as
 	// `"1"`, and a bundler drops the branch with its import. Through a variable, esbuild keeps it.
-	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+	if (typeof __CRUST_BUILT__ === "undefined") {
 		const snapshotPath = process.env[SNAPSHOT_PATH_ENV];
 		if (snapshotPath) {
 			try {

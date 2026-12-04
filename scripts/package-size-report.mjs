@@ -63,7 +63,12 @@ const [mode, ...args] = process.argv.slice(2);
 const fixturesDir = join(import.meta.dirname, "package-size-fixtures");
 // What `crust build` defines for finished Bun/Node bundles, so build-only
 // branches in core are dead code for the CLI fixture as they are in real apps.
-const finishedBuildDefine = { "process.env.CRUST_INTERNAL_BUILD": '"1"' };
+const finishedBuildDefine = {
+	__CRUST_BUILT__: "true",
+	// The marker a measured base ref older than `__CRUST_BUILT__` reads.
+	// TODO: remove once no compared base predates the release that ships `__CRUST_BUILT__`.
+	"process.env.CRUST_INTERNAL_BUILD": '"1"',
+};
 // Consumer fixtures per package. Packages absent from the measured tree are
 // simply never visited, so older base refs need no fixture support. They are
 // unchecked .mjs because Bun bundles them against the measured tree, which may
@@ -391,7 +396,7 @@ if (mode === "sizes") {
 		"### Consumer bundles (minified + gzip)",
 		"",
 		"Fixture apps from `scripts/package-size-fixtures/`, bundled against the measured tree. " +
-			"`cli` uses the finished-build define `crust build` applies (`process.env.CRUST_INTERNAL_BUILD`).",
+			"`cli` uses the finished-build define `crust build` applies (`__CRUST_BUILT__`).",
 		"",
 		"| Fixture | Base | Head | Δ |",
 		"|---|---:|---:|---:|",

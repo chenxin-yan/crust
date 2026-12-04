@@ -209,7 +209,7 @@ export function buildExtensionTree(
 		}
 		if (extension.hooks.renderer) {
 			// Two renderers could only be ranked by `.extend()` order.
-			if (process.env.CRUST_INTERNAL_BUILD !== "1" && renderer) {
+			if (typeof __CRUST_BUILT__ === "undefined" && renderer) {
 				throw new CrustError(
 					"DEFINITION",
 					`Extensions "${renderer.by}" and "${extension.id}" both set renderer; an application can have one`,
@@ -222,7 +222,7 @@ export function buildExtensionTree(
 			continue;
 		}
 		// Two fallbacks could only be ranked by `.extend()` order.
-		if (process.env.CRUST_INTERNAL_BUILD !== "1" && noAction) {
+		if (typeof __CRUST_BUILT__ === "undefined" && noAction) {
 			throw new CrustError(
 				"DEFINITION",
 				`Extensions "${noAction.by}" and "${extension.id}" both set noAction; an application can have one`,
@@ -303,7 +303,7 @@ export function buildExtensionTree(
 		const contributedBy = new Map<string, string>();
 		if (isRoot) {
 			// A collision would silently replace or shadow a command. Recipes stay unevaluated.
-			if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+			if (typeof __CRUST_BUILT__ === "undefined") {
 				checkExtensionCommandNames(entries, extensions);
 			}
 			for (const extension of extensions) {
@@ -357,7 +357,7 @@ export function buildExtensionTree(
 		contextRuntimeIn(hookContexts)?.installFlags(prepared, hookContexts);
 		// Its providers and flags are final only now: the recipe may `.provide()` after `.use()`,
 		// and hook-used Contexts' flags are parsed by every command.
-		if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+		if (typeof __CRUST_BUILT__ === "undefined") {
 			contextRuntimeIn([
 				...prepared.inheritedDemands,
 				...prepared.demands,

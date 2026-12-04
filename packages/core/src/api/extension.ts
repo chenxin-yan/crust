@@ -986,7 +986,7 @@ const SNAPSHOT_KEYS = new Set(["inputSchema", "extension", "inherited", "toJSON"
 function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 	const flags = Object.freeze(toFlagsRecord(state.flags));
 	// Provided Context-owned spellings collide with owned flags but stay Context-owned.
-	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+	if (typeof __CRUST_BUILT__ === "undefined") {
 		toFlagsRecord(
 			state.provide.flatMap((instance) => Object.entries(instance.ownedFlags)),
 			flags,
@@ -1024,7 +1024,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 				],
 			}),
 		owns: (...keys: ReadonlyArray<string>) => {
-			if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+			if (typeof __CRUST_BUILT__ === "undefined") {
 				const taken = keys.find((key) => SNAPSHOT_KEYS.has(key));
 				if (taken !== undefined) {
 					throw new CrustError(
@@ -1046,7 +1046,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 		preRun: (preRun: ExtensionHooks["preRun"]) => next({ hooks: { ...state.hooks, preRun } }),
 		handle: (flag: string, run: ExtensionHandler["run"], options: ExtensionHandleOptions = {}) => {
 			// A dynamic flag record hides its names from the types.
-			if (process.env.CRUST_INTERNAL_BUILD !== "1" && !Object.hasOwn(flags, flag)) {
+			if (typeof __CRUST_BUILT__ === "undefined" && !Object.hasOwn(flags, flag)) {
 				throw new CrustError(
 					"DEFINITION",
 					`Extension "${state.id}" handles flag "--${flag}", which it does not own`,
@@ -1070,7 +1070,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 				(...args: Array<unknown>) => {
 					const extension = define(sealed, ...args);
 					// Identity is a runtime value: types cannot tell one Extension id from another.
-					if (process.env.CRUST_INTERNAL_BUILD !== "1" && definingOf(extension).id !== state.id) {
+					if (typeof __CRUST_BUILT__ === "undefined" && definingOf(extension).id !== state.id) {
 						throw new CrustError(
 							"DEFINITION",
 							`Extension factory "${state.id}" returned Extension "${definingOf(extension).id}"; return an Extension built from the handle it receives`,
@@ -1102,7 +1102,7 @@ export function defineExtension<
 >(id: Id): ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id> {
 	// Untrimmed ids like " x " would be distinct from "x" yet render identically
 	// in error messages and audience mismatches, so reject them at the boundary.
-	if (process.env.CRUST_INTERNAL_BUILD !== "1" && (!id || id !== id.trim())) {
+	if (typeof __CRUST_BUILT__ === "undefined" && (!id || id !== id.trim())) {
 		throw new CrustError("DEFINITION", "Extension id must be a non-empty, trimmed string", {
 			subject: "extension",
 			reason: "empty-id",
