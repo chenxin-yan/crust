@@ -755,13 +755,24 @@ async function buildPackageBundle(
 }
 
 /**
- * Prepares the precomputed output of a Bun binary's `command`; returns the entry prefix every
- * target compiles with, or undefined when precomputation is off (the line says why). The outputs
- * are embedded in the executable as a file the check reads only for `--help` and `--version`.
- * The passes run a host-target executable compiled like the shipped ones, from a copy of the
- * staged root package (which holds the same artifact directories as a platform `bin/`), with
- * the embedded outputs empty so it runs the app; the shipped executables differ only in that
- * file's content and its embedded name.
+ * Whether a Bun binary for `target` runs the JavaScript the passes ran. Bun builds
+ * `process.platform` and `process.arch` into a compiled executable as constants, where the
+ * platform pass B reports cannot reach them, so only a binary for the build machine's own
+ * platform and architecture (any libc) is shown to print the passes' text.
+ */
+function runsOnBuildMachine(target: BunTarget): boolean {
+	const { os, cpu } = BUN_TARGETS.info[target];
+	return os === process.platform && cpu === process.arch;
+}
+
+/**
+ * Prepares the precomputed output of a Bun binary's `command`; returns the entry prefix the
+ * targets {@link runsOnBuildMachine} compile with, or undefined when precomputation is off (the
+ * line says why). The outputs are embedded in the executable as a file the check reads only for
+ * `--help` and `--version`. The passes run a host-target executable compiled like the shipped
+ * ones, from a copy of the staged root package (which holds the same artifact directories as a
+ * platform `bin/`), with the embedded outputs empty so it runs the app; the shipped executables
+ * differ only in that file's content and its embedded name.
  */
 async function prepareBinaryPrecompute(
 	command: string,
@@ -782,6 +793,9 @@ async function prepareBinaryPrecompute(
 		const host = hostTarget(BUN_TARGETS);
 		if (host === null) {
 			return "the build machine runs no Bun binary target";
+		}
+		if (!plan.targets.some(runsOnBuildMachine)) {
+			return "no target is the build machine's platform and architecture, which Bun builds into the binary";
 		}
 		const outputsFile = join(setup.scratch, `${command}.outputs.json`);
 		writeFileSync(outputsFile, "{}");
@@ -1000,14 +1014,24 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 				targets: plan.targets,
 				embeddedRuntimeVersion: compiler.version,
 				execute: async (entry, outfile, target) => {
+					const command = plan.entries.find(({ entryPath }) => entryPath === entry)?.command;
 					let prefix = prefixes.get(entry);
 					if (prefix === undefined) {
-						const command = plan.entries.find(({ entryPath }) => entryPath === entry)?.command;
 						prefix =
 							command === undefined
 								? Promise.resolve(undefined)
 								: prepareBinaryPrecompute(command, entry, plan, compiler.runner, argvs, io);
 						prefixes.set(entry, prefix);
+					}
+					let targetPrefix = await prefix;
+					if (targetPrefix !== undefined && command !== undefined && !runsOnBuildMachine(target)) {
+						targetPrefix = undefined;
+						io.stdout(
+							precomputeLine(
+								command,
+								`Bun builds the platform and architecture into a ${BUN_TARGETS.info[target].alias} binary, which the build machine cannot run`,
+							),
+						);
 					}
 					const chunks = await execBuild(
 						entry,
@@ -1015,7 +1039,7 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 						target,
 						plan,
 						compiler.runner,
-						await prefix,
+						targetPrefix,
 					);
 					if (chunks > 0) {
 						io.stdout(`    ${dim("Lazy:")} ${chunks} chunk(s) loaded on use`);

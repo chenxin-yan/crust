@@ -244,6 +244,45 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 	}, 60_000);
 
 	it.skipIf(executable === null)(
+		"embeds output only in Bun binaries for the build machine's platform and architecture",
+		async () => {
+			const foreign = process.platform === "darwin" ? "bun-linux-x64" : "bun-darwin-arm64";
+			const { alias } = BUN_TARGETS.info[foreign];
+			// Bun builds the target's `process.platform` into the executable, out of the passes' reach.
+			expect(
+				await buildProject(entry('process.platform === "darwin" ? "mac" : "other"'), {
+					runtime: "bun",
+					artifact: "binary",
+					targets: [host, foreign],
+				}),
+			).toEqual([
+				"Precomputed: 3 output(s) of --help and --version for pre",
+				`Precomputed: off for pre: Bun builds the platform and architecture into a ${alias} binary, which the build machine cannot run`,
+			]);
+			expect(readFileSync(executable!).includes("pre.outputs")).toBe(true);
+			const foreignBinary = join(tmpDir, ".crust", alias, "bin", `pre-${foreign}`);
+			expect(readFileSync(foreignBinary).includes("pre.outputs")).toBe(false);
+		},
+		180_000,
+	);
+
+	it.skipIf(nodeHost === null)(
+		"keeps help that reads process.platform off in a Node single executable",
+		async () => {
+			// Its bundle is not compiled for a target, so the pass's reported platform reaches the read.
+			expect(
+				await buildProject(entry('process.platform === "darwin" ? "mac" : "other"'), {
+					runtime: "node",
+					artifact: "binary",
+				}),
+			).toEqual([
+				"Precomputed: off for pre: `greet --help` prints differently in another directory, environment or platform",
+			]);
+		},
+		120_000,
+	);
+
+	it.skipIf(executable === null)(
 		"embeds no check in a Bun binary when off",
 		async () => {
 			expect(
