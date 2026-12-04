@@ -294,6 +294,33 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		180_000,
 	);
 
+	it.for([
+		{ form: "a Node package", crust: {}, name: "process.argv[1]", skip: false },
+		...["process.argv[1]", "process.execPath"].map((name) => ({
+			form: "a Bun binary",
+			crust: { runtime: "bun", artifact: "binary" },
+			name,
+			skip: executable === null,
+		})),
+		{
+			form: "a Node single executable",
+			crust: { runtime: "node", artifact: "binary" },
+			name: "process.execPath",
+			skip: nodeHost === null,
+		},
+	])(
+		"keeps help that names the running file ($name) off in $form",
+		{ timeout: 120_000 },
+		async ({ crust, name, skip }, context) => {
+			context.skip(skip, "no host target");
+			// The shipped file is named differently from the passes' (`pre-<target>`, a bin link `pre`).
+			const source = `import { basename } from "node:path";\n${entry(`basename(${name})`)}`;
+			expect(await buildProject(source, crust)).toEqual([
+				"Precomputed: off for pre: `greet --help` prints differently in another directory, environment or platform",
+			]);
+		},
+	);
+
 	it.skipIf(nodeHost === null)(
 		"keeps help that reads process.platform off in a Node single executable",
 		async () => {

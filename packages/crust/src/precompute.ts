@@ -8,7 +8,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
 import type { CommandSnapshot } from "@crustjs/core/tooling";
 import { parseJsonText } from "@crustjs/utils/json";
@@ -197,12 +197,15 @@ export function bunPrecomputeRuntime(runner: BuildRunner): PrecomputeRuntime {
  *
  * Each argv runs as its own process, with stdin, stdout and stderr no terminal, twice: as the
  * build runs (cwd, environment without `FORCE_COLOR`), and from a copy of the package at
- * another path, in an empty directory, with only `HOME`, `TMPDIR`, `TZ` and `LC_ALL` (each
- * different) set, and another POSIX platform and architecture reported. Off when a pass reads
- * an environment key outside {@link PRECOMPUTE_ENV_ALLOWLIST} or lists the environment, when
- * the two passes differ in any argv's stdout, stderr or exit status, or when no argv exits 0
- * with only stdout. `scratchDir` must lie inside the project, so the copy resolves the same
- * `node_modules`. A compiled Bun executable runs itself, with the recorder in `BUN_OPTIONS`.
+ * another path with the CLI under another file name, in an empty directory, with only `HOME`,
+ * `TMPDIR`, `TZ` and `LC_ALL` (each different) set, and another POSIX platform and
+ * architecture reported. Off when a pass reads an environment key outside
+ * {@link PRECOMPUTE_ENV_ALLOWLIST} or lists the environment, when the two passes differ in any
+ * argv's stdout, stderr or exit status, or when no argv exits 0 with only stdout. `scratchDir`
+ * must lie inside the project, so the copy resolves the same `node_modules`. A compiled Bun
+ * executable runs itself, with the recorder in `BUN_OPTIONS`. The other file name is
+ * `isolatedBundle`'s, a CLI built like `bundle` under that name for a compiler that builds the
+ * name in (Bun); by default a copy of `bundle` named `isolated-<name>`.
  * Root `--help` and `--version` are judged first; the other argvs run only when they pass.
  */
 export async function precomputeOutputs(
@@ -213,6 +216,7 @@ export async function precomputeOutputs(
 	runtime: PrecomputeRuntime,
 	buildEnv: NodeJS.ProcessEnv,
 	scratchDir: string,
+	isolatedBundle?: string,
 ): Promise<Map<string, string> | string> {
 	const fake = {
 		platform: process.platform === "darwin" ? "linux" : "darwin",
@@ -226,7 +230,18 @@ export async function precomputeOutputs(
 			return `the temporary directory ${recorderDir} contains whitespace`;
 		}
 		const copy = join(dir, "package");
-		cpSync(packageDir, copy, { recursive: true, verbatimSymlinks: true });
+		cpSync(packageDir, copy, {
+			recursive: true,
+			verbatimSymlinks: true,
+			filter: (source) => resolve(source) !== resolve(bundle),
+		});
+		// Output that names the running file (`process.argv[1]`, `process.execPath`) then differs.
+		const renamedBundle = join(
+			copy,
+			dirname(relative(packageDir, bundle)),
+			basename(isolatedBundle ?? `isolated-${basename(bundle)}`),
+		);
+		cpSync(isolatedBundle ?? bundle, renamedBundle);
 		const emptyCwd = join(dir, "cwd");
 		const home = join(dir, "home");
 		const temp = join(dir, "tmp");
@@ -241,7 +256,7 @@ export async function precomputeOutputs(
 		const passes = [
 			{ bundle, cwd, env: { ...builtEnv, ...runtime.env }, recorder: buildRecorder },
 			{
-				bundle: join(copy, relative(packageDir, bundle)),
+				bundle: renamedBundle,
 				cwd: emptyCwd,
 				env: {
 					...runtime.env,

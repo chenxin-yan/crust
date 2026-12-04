@@ -803,11 +803,19 @@ async function prepareBinaryPrecompute(
 		writeFileSync(check, precomputedCheckSource(setup.terminal, { embedded: outputsFile }));
 		const prefix = `import ${JSON.stringify(check)};`;
 		const passDir = mkdtempSync(join(setup.scratch, `${command}-binary-`));
+		// Bun builds the file name into the executable (`process.argv[1]`, `import.meta`), so the
+		// second pass runs its own build under another name, kept out of pass A's package.
+		const isolatedDir = mkdtempSync(join(setup.scratch, `${command}-isolated-`));
 		try {
 			cpSync(join(plan.stageDir, "root"), passDir, { recursive: true, verbatimSymlinks: true });
 			const executable = join(passDir, command);
+			const isolatedExecutable = join(isolatedDir, `isolated-${command}`);
 			try {
-				await execBuild(entry, executable, host, plan, runner, prefix);
+				await Promise.all(
+					[executable, isolatedExecutable].map((outfile) =>
+						execBuild(entry, outfile, host, plan, runner, prefix),
+					),
+				);
 			} catch {
 				// The target builds without the check report the entry's own errors.
 				return "the entry does not build with the check";
@@ -824,6 +832,7 @@ async function prepareBinaryPrecompute(
 				{ command: undefined, preloadFlag: "--preload", env: {} },
 				runner.env,
 				setup.scratch,
+				isolatedExecutable,
 			);
 			if (typeof outputs === "string") {
 				return outputs;
@@ -832,6 +841,7 @@ async function prepareBinaryPrecompute(
 			return { prefix, size: outputs.size };
 		} finally {
 			rmSync(passDir, { recursive: true, force: true });
+			rmSync(isolatedDir, { recursive: true, force: true });
 		}
 	};
 	const result = await precomputed();
