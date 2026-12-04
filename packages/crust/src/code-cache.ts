@@ -70,12 +70,12 @@ export function toScriptBody(output: string): { body: string } | { reason: strin
 	} catch (error) {
 		// Only names the reason; failing to compile is what decides.
 		const staticImport = /(?:^|[;}\n])\s*import\s*(?:[\w$*{][^;]*?from\s*)?["']([^"']+)["']/.exec(
-			output,
+			code,
 		);
 		if (staticImport !== null) {
 			return { reason: `it imports ${staticImport[1]} statically` };
 		}
-		if (/(?:^|[;}\n])\s*export\s*[\w$*{]/.test(output)) {
+		if (/(?:^|[;}\n])\s*export\s*[\w$*{]/.test(code)) {
 			return { reason: "its entry has exports" };
 		}
 		return {
