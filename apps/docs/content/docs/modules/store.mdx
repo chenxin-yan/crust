@@ -14,7 +14,7 @@ npm install @crustjs/store
 
 <include lang="ts">../../../examples/modules/store.ts#store</include>
 
-Field types and defaults determine the state type. `createStore()` resolves `<dirPath>/<name>.json` once; `dirPath` must be absolute, and `name` cannot contain path separators or end in `.json`. Each name is an independent file, so use one store per file, such as `config` and `auth`. The store keeps a copy of each field definition: changing the `fields` object afterwards does not change the store.
+Field types and defaults determine the state type. `createStore()` resolves `<dirPath>/<name>.json` once; `dirPath` must be absolute (on Windows, with a drive or a UNC share: `\dir` depends on the current drive), and `name` cannot contain path separators or end in `.json`. Each name is an independent file, so use one store per file, such as `config` and `auth`. The store keeps a copy of each field definition: changing the `fields` object afterwards does not change the store.
 
 <auto-type-table path="../../../../../packages/store/src/types.ts" name="CreateStoreOptions" />
 
@@ -59,7 +59,7 @@ Field types and defaults determine the state type. `createStore()` resolves `<di
 - `strict` implies `access: "private"`; combining it with any other `access` throws `DEFINITION`, as does a `lockTimeout` that is not a finite number of at least 0.
 - Every process that opens the file must use `strict`: a default store still takes the lock over after 10 seconds.
 
-`withLock(path, fn, { signal, timeout })` runs `fn` under the same strict lock on `<path>.lock`. It needs no store: use it for work that is more than one write, such as asking a server and then saving the answer, on a path of its own. `path` must be absolute; a relative one is rejected with `PATH`. It has the same rules, directory checks, and `LOCK` error, and rejects a `timeout` that is not a finite number of at least 0 with `DEFINITION`. It does not reenter: calling it for a path whose lock the same process holds waits until its deadline. So do not pass a strict store's own file path and change that store inside `fn`, since the store takes the same lock.
+`withLock(path, fn, { signal, timeout })` runs `fn` under the same strict lock on `<path>.lock`. It needs no store: use it for work that is more than one write, such as asking a server and then saving the answer, on a path of its own. `path` must be absolute, as for `dirPath`; any other is rejected with `PATH`. It has the same rules, directory checks, and `LOCK` error, and rejects a `timeout` that is not a finite number of at least 0 with `DEFINITION`. It does not reenter: calling it for a path whose lock the same process holds waits until its deadline. So do not pass a strict store's own file path and change that store inside `fn`, since the store takes the same lock.
 
 ### Unknown keys
 
@@ -95,7 +95,7 @@ const store = createStore({
 | `stateDir`  | `~/.local/state/<app>` | `%LOCALAPPDATA%\<app>\State` | `XDG_STATE_HOME`; `LOCALAPPDATA` on Windows |
 | `cacheDir`  | `~/.cache/<app>`       | `%LOCALAPPDATA%\<app>\Cache` | `XDG_CACHE_HOME`; `LOCALAPPDATA` on Windows |
 
-Choose by intent: user configuration, durable app data, runtime state, or regenerable cache. The app name cannot contain path separators or be `.` or `..`. macOS uses the XDG paths. Relative `XDG_*`, `APPDATA`, and `LOCALAPPDATA` values are ignored, as the XDG spec requires for `XDG_*`. When the home directory (`HOME`, or `USERPROFILE` on Windows) is needed but not absolute, the helpers throw `PATH` instead of returning a relative path. Each helper accepts a `PlatformEnv` second argument for deterministic tests.
+Choose by intent: user configuration, durable app data, runtime state, or regenerable cache. The app name cannot contain path separators or be `.` or `..`. macOS uses the XDG paths. Relative `XDG_*`, `APPDATA`, and `LOCALAPPDATA` values (on Windows, also one without a drive or UNC share, such as `\dir`) are ignored, as the XDG spec requires for `XDG_*`. When the home directory (`HOME`, or `USERPROFILE` on Windows) is needed but not absolute, the helpers throw `PATH` instead of returning a relative path. Each helper accepts a `PlatformEnv` second argument for deterministic tests.
 
 ## Secret files
 
