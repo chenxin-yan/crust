@@ -121,16 +121,20 @@ export function parseJsonValue(value: unknown): JsonValue {
 	return copyJsonValue(value, new Map(), "");
 }
 
+/** What {@link stringifyJsonValue} returns. */
+interface JsonValueText {
+	/** The detached copy `text` was written from. */
+	readonly value: JsonValue;
+	readonly text: string;
+}
+
 /**
  * JSON text for `value`, indented by `space` as `JSON.stringify` indents, and the detached copy
  * it was written from. The value is copied with {@link parseJsonValue} first and throws what it
  * throws; a `-0` anywhere throws `TypeError("-0 does not survive JSON")`, since `JSON.stringify`
  * would write it as `0`.
  */
-export function stringifyJsonValue(
-	value: unknown,
-	space?: number,
-): { readonly value: JsonValue; readonly text: string } {
+export function stringifyJsonValue(value: unknown, space?: number): JsonValueText {
 	const copy = parseJsonValue(value);
 	const text = JSON.stringify(
 		copy,
