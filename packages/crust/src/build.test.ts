@@ -866,7 +866,8 @@ describe("build", () => {
 		}
 	}, 30_000);
 
-	it.skipIf(which("node") === null)(
+	// POSIX only: its import() case expects "\n" line ends.
+	it.skipIf(process.platform === "win32" || which("node") === null)(
 		"runs a Node package through the code cache launcher unless its bundle cannot be a script",
 		async () => {
 			const cases = [
