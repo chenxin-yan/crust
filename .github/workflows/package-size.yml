@@ -27,6 +27,9 @@ jobs:
     if: github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The report skips CLI packages, so crust's binaries are never measured.
+    env:
+      CRUST_HOST_TARGET_ONLY: "1"
     outputs:
       artifact-id: ${{ steps.report.outputs.artifact-id }}
     steps:
