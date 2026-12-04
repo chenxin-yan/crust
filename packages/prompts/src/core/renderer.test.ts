@@ -64,6 +64,13 @@ function stubTerminalFds(isTerminal: (fd: number) => boolean): void {
 	vi.spyOn(process.getBuiltinModule("node:tty"), "isatty").mockImplementation(isTerminal);
 }
 
+/** Make `process.stdin` and `process.stderr` terminals or not; a worker thread's never are. */
+function stubProcessStreams(isTTY: boolean): void {
+	const { io } = createPromptIO({ isTTY });
+	vi.spyOn(process, "stdin", "get").mockReturnValue(io.input as typeof process.stdin);
+	vi.spyOn(process, "stderr", "get").mockReturnValue(io.output as unknown as typeof process.stderr);
+}
+
 describe("canPrompt", () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
@@ -81,8 +88,17 @@ describe("canPrompt", () => {
 		withTerminalIO(tty, () => expect(canPrompt()).toBe(true));
 	});
 
+	it("refuses terminal descriptors whose process streams are not terminals, as in a worker thread", () => {
+		stubTerminalFds(() => true);
+		stubProcessStreams(false);
+		vi.stubEnv("CI", "");
+		expect(canPrompt()).toBe(false);
+		withTerminalIO(createPromptIO().io, () => expect(canPrompt()).toBe(true));
+	});
+
 	it("refuses the process terminal under CI, but not an injected one", () => {
 		stubTerminalFds(() => true);
+		stubProcessStreams(true);
 		vi.stubEnv("CI", "");
 		expect(canPrompt()).toBe(true);
 		vi.stubEnv("CI", "true");
