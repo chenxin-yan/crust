@@ -735,9 +735,8 @@ export async function runBuildProcess(
  * `import` that must run before the app. `codeCacheScript` builds a code cache launcher's bundle:
  * `import.meta`'s members the launcher shares read a parameter ({@link CODE_CACHE_DEFINE}) and
  * Node built-ins are read through `process.getBuiltinModule` ({@link NODE_BUILTIN_FILTER}).
- * `inlineSourceMap` appends
- * Bun's source map to a bundle that is one file, with sources relative to `settings.cwd`, and
- * leaves the bundle as Bun wrote it, without the shebang crust gives a bin.
+ * `inlineSourceMap` appends Bun's source map to a bundle that is one file, with sources relative
+ * to `settings.cwd`, and leaves the bundle as Bun wrote it, without the shebang crust gives a bin.
  *
  * With `settings.lazy`, a Bun bundle is split like a `crust.external` one when the code it reaches
  * only through `import()` totals {@link SPLIT_MIN_LAZY_BYTES} or more; otherwise it is one file,
