@@ -67,7 +67,7 @@ export function toScriptBody(output: string): { body: string } | { reason: strin
 	try {
 		void new Script(body);
 	} catch (error) {
-		return { reason: scriptErrorReason(output, error) };
+		return { reason: scriptErrorReason(code, error) };
 	}
 	return { body };
 }

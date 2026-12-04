@@ -42,6 +42,10 @@ describe("toScriptBody", () => {
 		).toEqual({
 			body: '"use strict";(async function(__crustImportMeta,__crustImportMetaUrl){\nconst{createRequire:e}=process.getBuiltinModule("node:module");var r=e(__crustImportMetaUrl);\n})',
 		});
+		// The reason is the rewritten bundle's, which no longer imports node:module first.
+		expect(
+			toScriptBody('import{createRequire as e}from"node:module";var r=e(".");export{r};'),
+		).toEqual({ reason: "its entry has exports" });
 		expect(toScriptBody('var r=1;import{createRequire as e}from"node:module";')).toEqual({
 			reason: "it imports node:module statically",
 		});
