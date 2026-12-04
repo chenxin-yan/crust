@@ -680,6 +680,13 @@ async function precomputeSetup(
 	// In the lock directory: inside the project, removed with the lock, never published.
 	const scratch = join(dirname(plan.stageDir), "precompute");
 	mkdirSync(scratch, { recursive: true });
+	// The check is imported for its side effects only, and a project's `"sideEffects": false`
+	// lets Bun drop such an import. The nearest package.json with a name decides (Bun 1.4.0 to
+	// 1.4.5 ignore one without), so the check gets its own.
+	writeFileSync(
+		join(scratch, "package.json"),
+		'{ "name": "crust-precomputed-check", "private": true, "sideEffects": true }\n',
+	);
 	return { argvs: commandArgvs, terminal, scratch };
 }
 

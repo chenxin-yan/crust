@@ -50,7 +50,12 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 	const buildProject = async (
 		source: string,
 		crust: Record<string, unknown> = {},
-		options: { validate?: boolean | undefined; files?: Record<string, string> | undefined } = {},
+		options: {
+			validate?: boolean | undefined;
+			files?: Record<string, string> | undefined;
+			/** More package.json fields. */
+			pkg?: Record<string, unknown> | undefined;
+		} = {},
 	) => {
 		rmSync(tmpDir, { recursive: true, force: true });
 		mkdirSync(join(tmpDir, "src"), { recursive: true });
@@ -63,6 +68,7 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 			JSON.stringify({
 				name: "pre",
 				version: "0.1.0",
+				...options.pkg,
 				crust: { runtime: "node", artifact: "package", ...crust },
 			}),
 		);
@@ -114,6 +120,16 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		rmSync(sidecar);
 		expect(run(["--version"])).toEqual(run(["--version"], { FORCE_COLOR: "0" }));
 		expect(run(["--version"]).stdout).toBe("pre v1.2.3\n");
+	}, 60_000);
+
+	it("keeps the check of a Node package with sideEffects false", async () => {
+		expect(await buildProject(entry('"anon"'), {}, { pkg: { sideEffects: false } })).toEqual([
+			"Precomputed: 3 output(s) of --help and --version for pre",
+		]);
+		const outputs = JSON.parse(readFileSync(sidecar, "utf8"));
+		writeFileSync(sidecar, JSON.stringify({ ...outputs, "--version": "sidecar\n" }));
+		expect(run(["--version"])).toEqual({ stdout: "sidecar\n", stderr: "", status: 0 });
+		expect(run(["greet"]).stdout).toBe("anon\n");
 	}, 60_000);
 
 	it("prints precomputed output only when the bundle is the program, not imported by one", async () => {
@@ -168,7 +184,8 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		{ timeout: 120_000 },
 		async ({ crust, path, preload }, context) => {
 			context.skip(path === null, "no host target");
-			expect(await buildProject(entry('"anon"'), crust)).toEqual([
+			// `"sideEffects": false` must not let Bun drop the check, which is imported for its effects.
+			expect(await buildProject(entry('"anon"'), crust, { pkg: { sideEffects: false } })).toEqual([
 				"Precomputed: 3 output(s) of --help and --version for pre",
 			]);
 			const marker = join(tmpDir, "marker.cjs");
