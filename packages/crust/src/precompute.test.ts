@@ -74,6 +74,7 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		);
 		writeFileSync(join(tmpDir, "src", "cli.ts"), source);
 		for (const [file, content] of Object.entries(options.files ?? {})) {
+			mkdirSync(dirname(join(tmpDir, file)), { recursive: true });
 			writeFileSync(join(tmpDir, file), content);
 		}
 		const logged: Array<string> = [];
@@ -262,6 +263,27 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		},
 		60_000,
 	);
+
+	it("stays off when crust.external splits the bundle", async () => {
+		// Its imports, here a package that prints a banner, run before the check would print.
+		expect(
+			await buildProject(
+				`import "banner";\n${entry('"anon"')}`,
+				{ external: ["banner"] },
+				{
+					pkg: { dependencies: { banner: "1.0.0" } },
+					files: {
+						"node_modules/banner/package.json": '{ "name": "banner", "version": "1.0.0" }',
+						"node_modules/banner/index.js": 'process.stdout.write("BANNER\\n");\n',
+					},
+				},
+			),
+		).toEqual([
+			"Precomputed: off for pre: crust.external splits the bundle, whose imports run before the check",
+		]);
+		expect(existsSync(sidecar)).toBe(false);
+		expect(run(["--version"]).stdout).toBe("BANNER\npre v1.2.3\n");
+	}, 60_000);
 
 	it("starts an app that cannot be precomputed only for root --help and --version", async () => {
 		const starts = join(tmpdir(), `crust-precompute-starts-${process.pid}`);

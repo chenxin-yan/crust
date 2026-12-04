@@ -710,6 +710,11 @@ async function buildPackageBundle(
 		if (typeof setup === "string") {
 			return setup;
 		}
+		// The entry's static imports of externals and shared chunks evaluate before its own code, so
+		// the check would follow whatever they print or do, which the app's output then repeats.
+		if (plan.external.length > 0) {
+			return "crust.external splits the bundle, whose imports run before the check";
+		}
 		let runtime: PrecomputeRuntime;
 		if (target === "bun") {
 			runtime = bunPrecomputeRuntime(runner);
