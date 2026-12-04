@@ -787,5 +787,3 @@ interface PlannedCommand {
 interface MountedCommand extends PlannedCommand {
 	readonly path: ReadonlyArray<string>;
 }
-
-/** Whether an argument value is a list of words, as a variadic string argument's. */
