@@ -11,8 +11,8 @@ const CODE_CACHE_IMPORT_META = "__crustImportMeta";
  * What a Node package bundle is built with when it may run as a script: the members of
  * `import.meta` that are the launcher's too read the launcher's, a parameter of the function the
  * bundle is wrapped in. `import.meta.main` is left to Bun, which folds it to `false` outside the
- * entry and lowers the entry's to a check of its own; any other `import.meta` is left in place and fails to
- * compile as a script. A bare identifier for `import.meta.url` lets Bun drop its
+ * entry and lowers the entry's to a check of its own; any other `import.meta` is left in place
+ * and fails to compile as a script. A bare identifier for `import.meta.url` lets Bun drop its
  * `createRequire(import.meta.url)` helper when nothing uses it.
  */
 export const CODE_CACHE_DEFINE = {
@@ -42,7 +42,8 @@ const SCRIPT_PREFIX = `"use strict";(async function(${CODE_CACHE_IMPORT_META},${
 /**
  * The bundle (without its shebang) as the body of a function a `vm.Script` returns, or why it
  * cannot be one. A static `import` or `export` (a Node built-in, a chunk, an export of the
- * entry) and an `import.meta` the define did not replace fail to compile as a script. An
+ * entry), an `import.meta` the define did not replace and a top-level `arguments` fail to
+ * compile as a script. An
  * `import()` compiles but throws when called: Node runs it in a `vm.Script` only with an
  * experimental loader option, which warns. Matched as text, so a string mentioning it falls back
  * too, which only costs the cache.
@@ -63,6 +64,9 @@ export function toScriptBody(output: string): { body: string } | { reason: strin
 	const body = `${SCRIPT_PREFIX}${code}\n})`;
 	try {
 		void new Script(body);
+		// A module has no top-level `arguments`, but the function has its own: a class field
+		// initializer rejects `arguments` where the function would read it.
+		void new Script(`"use strict";(class{static f=async()=>{\n${code}\n}})`);
 	} catch (error) {
 		// Only names the reason; failing to compile is what decides.
 		const staticImport = /(?:^|[;}\n])\s*import\s*(?:[\w$*{][^;]*?from\s*)?["']([^"']+)["']/.exec(
