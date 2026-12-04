@@ -455,7 +455,7 @@ const isWindowsContention = (err: unknown): boolean =>
  *
  * @throws {CrustStoreError} `LOCK` when the lock is not acquired before `timeout`.
  * @throws {CrustStoreError} `DEFINITION` when `timeout` is not a finite number of at least 0.
- * @throws {CrustStoreError} `PATH` when the directory is unsafe (POSIX).
+ * @throws {CrustStoreError} `PATH` when `path` is not absolute, or the directory is unsafe (POSIX).
  * @throws {CrustStoreError} `IO` when a lock or `.recover` file cannot be created or removed, or
  *   the lock's record cannot be read back to remove it. An error of `fn` wins over a failed
  *   removal of the lock.
@@ -465,6 +465,11 @@ export function withLock<T>(
 	fn: () => Promise<T>,
 	options: LockOptions = {},
 ): Promise<T> {
+	// Relative to the working directory, the lock could be released from another one after `fn`
+	// changes it, and stay behind.
+	if (!process.getBuiltinModule("node:path").isAbsolute(path)) {
+		return Promise.reject(new CrustStoreError("PATH", "path must be an absolute path", { path }));
+	}
 	return withOperationLock("write", path, fn, options);
 }
 

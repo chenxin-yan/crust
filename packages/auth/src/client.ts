@@ -87,12 +87,12 @@ function checkName(value: unknown, field: "app" | "name"): string {
 	if (
 		typeof value !== "string" ||
 		value.trim() === "" ||
-		(field === "app" && /[/\\]/.test(value))
+		(field === "app" && (/[/\\]/.test(value) || value === "." || value === ".."))
 	) {
 		throw new OAuthConfigError(
 			"invalid-option",
 			field === "app"
-				? "app must be a non-empty name without path separators"
+				? 'app must be a non-empty name without path separators, other than "." and ".."'
 				: "name must be a non-empty string",
 		);
 	}

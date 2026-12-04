@@ -240,6 +240,16 @@ describe("withLock", () => {
 		},
 	);
 
+	it("rejects a relative path with PATH", async () => {
+		const fn = vi.fn(async () => {});
+
+		await expect(withLock("doc.json", fn)).rejects.toMatchObject({
+			code: "PATH",
+			details: { path: "doc.json" },
+		});
+		expect(fn).not.toHaveBeenCalled();
+	});
+
 	it("takes over the lock of an owner whose process is gone", async () => {
 		await writeRecord(lockPath, { pid: MISSING_PID });
 

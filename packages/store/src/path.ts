@@ -54,6 +54,11 @@ function validateSegment(value: string, field: "appName" | "name"): void {
 		throw new CrustStoreError("PATH", `${field} must not contain path separators`, { path: value });
 	}
 
+	// The directory itself or its parent, not a directory of the app's own.
+	if (field === "appName" && (value === "." || value === "..")) {
+		throw new CrustStoreError("PATH", 'appName must not be "." or ".."', { path: value });
+	}
+
 	if (field === "name" && value.endsWith(".json")) {
 		throw new CrustStoreError("PATH", "name must not include the .json extension", { path: value });
 	}
@@ -62,7 +67,8 @@ function validateSegment(value: string, field: "appName" | "name"): void {
 function validateDirPath(value: string): void {
 	validateNonEmpty(value, "dirPath");
 
-	if (!process.getBuiltinModule("node:path").win32.isAbsolute(value)) {
+	// The host's rule, since the store opens the path: `C:\\dir` is relative outside Windows.
+	if (!process.getBuiltinModule("node:path").isAbsolute(value)) {
 		throw new CrustStoreError("PATH", "dirPath must be an absolute path", { path: value });
 	}
 
@@ -161,7 +167,7 @@ function resolvePlatformDir(
  * macOS uses XDG conventions for consistency with Linux.
  *
  * @param appName - Application name used as directory name. Must be a non-empty
- *   string without path separators.
+ *   string without path separators, other than `.` and `..`.
  * @param env - Optional platform environment override for testing.
  * @returns Absolute path to the app's config directory.
  * @throws {CrustStoreError} `PATH` if `appName` is invalid, the platform is unsupported,
@@ -195,7 +201,7 @@ export function configDir(appName: string, env?: PlatformEnv): string {
  * macOS uses XDG conventions for consistency with Linux.
  *
  * @param appName - Application name used as directory name. Must be a non-empty
- *   string without path separators.
+ *   string without path separators, other than `.` and `..`.
  * @param env - Optional platform environment override for testing.
  * @returns Absolute path to the app's data directory.
  * @throws {CrustStoreError} `PATH` if `appName` is invalid, the platform is unsupported,
@@ -229,7 +235,7 @@ export function dataDir(appName: string, env?: PlatformEnv): string {
  * macOS uses XDG conventions for consistency with Linux.
  *
  * @param appName - Application name used as directory name. Must be a non-empty
- *   string without path separators.
+ *   string without path separators, other than `.` and `..`.
  * @param env - Optional platform environment override for testing.
  * @returns Absolute path to the app's state directory.
  * @throws {CrustStoreError} `PATH` if `appName` is invalid, the platform is unsupported,
@@ -263,7 +269,7 @@ export function stateDir(appName: string, env?: PlatformEnv): string {
  * macOS uses XDG conventions for consistency with Linux.
  *
  * @param appName - Application name used as directory name. Must be a non-empty
- *   string without path separators.
+ *   string without path separators, other than `.` and `..`.
  * @param env - Optional platform environment override for testing.
  * @returns Absolute path to the app's cache directory.
  * @throws {CrustStoreError} `PATH` if `appName` is invalid, the platform is unsupported,

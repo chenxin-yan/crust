@@ -49,6 +49,10 @@ describe("appName validation", () => {
 			expect(() => configDir(appName, linuxEnv())).toThrow(pathError("path separators"));
 		},
 	);
+
+	it.each([".", ".."])("should reject appName %j", (appName) => {
+		expect(() => configDir(appName, linuxEnv())).toThrow(pathError('"." or ".."'));
+	});
 });
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -171,10 +175,19 @@ describe("resolveStorePath", () => {
 			);
 		});
 
-		it("should accept Windows-style absolute dirPath", () => {
+		it.runIf(process.platform === "win32")("should accept Windows-style absolute dirPath", () => {
 			const result = resolveStorePath(String.raw`C:\Users\test\config-dir`, "config");
 			expect(result).toBe(join(String.raw`C:\Users\test\config-dir`, "config.json"));
 		});
+
+		it.skipIf(process.platform === "win32")(
+			"should reject a Windows-style dirPath outside Windows",
+			() => {
+				expect(() => resolveStorePath(String.raw`C:\Users\test\config-dir`, "config")).toThrow(
+					pathError("absolute"),
+				);
+			},
+		);
 	});
 
 	describe("name parameter", () => {
