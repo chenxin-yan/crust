@@ -23,6 +23,15 @@ const drop = defineCommand("drop", (cmd) =>
 
 const app = new Crust("app").extend(confirmation()).add(drop);
 
+/** Make fds 0 and 2 terminals: `canPrompt()` asks them when no stream was injected. */
+function stubTerminalFds() {
+	// A failed `fstat` leaves the answer to `isatty`.
+	vi.spyOn(process.getBuiltinModule("node:fs"), "fstatSync").mockImplementation(() => {
+		throw new Error("EPERM");
+	});
+	vi.spyOn(process.getBuiltinModule("node:tty"), "isatty").mockReturnValue(true);
+}
+
 /** Runs `app drop` on a fake TTY and presses `keys` once the prompt shows. */
 async function answer(...keys: Array<Key>) {
 	const harness = createPromptIO();
@@ -75,25 +84,28 @@ describe("confirmation", () => {
 
 	it("fails with ConfirmationRequiredError on the process terminal under CI", async () => {
 		vi.stubEnv("CI", "true");
-		const ttys = [process.stdin, process.stderr].map((stream) => [stream, stream.isTTY] as const);
-		for (const [stream] of ttys) {
-			Object.defineProperty(stream, "isTTY", { configurable: true, value: true });
-		}
+		stubTerminalFds();
+		// A terminal on stdin that would answer yes, so only the CI check can refuse to ask.
+		const harness = createPromptIO();
+		vi.spyOn(process, "stdin", "get").mockReturnValue(harness.io.input as typeof process.stdin);
+		harness.keys("y", "enter");
 		try {
-			expect(await captureExecute(app, ["drop"])).toEqual({
+			// An injected output keeps `captureExecute`'s bridge from replacing the terminal.
+			expect(
+				await withTerminalIO({ output: harness.io.output }, () => captureExecute(app, ["drop"])),
+			).toEqual({
 				stdout: "",
 				stderr: "Error: Confirmation required: Drop the database? Pass --yes to confirm.\n",
 				exitCode: 1,
 			});
 		} finally {
-			for (const [stream, isTTY] of ttys) {
-				Object.defineProperty(stream, "isTTY", { configurable: true, value: isTTY });
-			}
+			vi.restoreAllMocks();
 		}
 	});
 
 	it.each(["0"])("prompts on the process terminal when CI=%j", async (ci) => {
 		vi.stubEnv("CI", ci);
+		stubTerminalFds();
 		const harness = createPromptIO();
 		vi.spyOn(process, "stdin", "get").mockReturnValue(harness.io.input as typeof process.stdin);
 		vi.spyOn(process, "stderr", "get").mockReturnValue(
