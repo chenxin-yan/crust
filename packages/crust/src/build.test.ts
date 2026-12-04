@@ -164,6 +164,13 @@ describe("planBuild", () => {
 		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ precompute: false });
 	});
 
+	it("plans a Node code cache unless crust.codeCache is false", () => {
+		writePackageJson({ crust: { runtime: "node", artifact: "package" } });
+		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ codeCache: true });
+		writePackageJson({ crust: { runtime: "node", artifact: "package", codeCache: false } });
+		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ codeCache: false });
+	});
+
 	it("plans lazy loading unless crust.lazy is false", () => {
 		writePackageJson({ crust: { runtime: "bun", artifact: "binary" } });
 		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ lazy: true });
@@ -590,7 +597,7 @@ describe("resolveBinEntries", () => {
 });
 
 describe("readCrustConfig", () => {
-	it("accepts the eight documented keys and nothing else", () => {
+	it("accepts the nine documented keys and nothing else", () => {
 		expect(readCrustConfig({ name: "x" })).toEqual({});
 		expect(
 			readCrustConfig({
@@ -603,6 +610,7 @@ describe("readCrustConfig", () => {
 					external: ["typescript"],
 					lazy: false,
 					precompute: false,
+					codeCache: false,
 				},
 			}),
 		).toEqual({
@@ -614,15 +622,21 @@ describe("readCrustConfig", () => {
 			external: ["typescript"],
 			lazy: false,
 			precompute: false,
+			codeCache: false,
 		});
 		for (const key of ["bunPlugin", "entry", "target", "externals"]) {
 			expect(() => readCrustConfig({ crust: { [key]: [] } })).toThrow(
-				`Unknown package.json crust key "${key}". Allowed keys: runtime, artifact, targets, bunPlugins, include, external, lazy, precompute`,
+				`Unknown package.json crust key "${key}". Allowed keys: runtime, artifact, targets, bunPlugins, include, external, lazy, precompute, codeCache`,
 			);
 		}
 		for (const precompute of ["false", 0, null, []]) {
 			expect(() => readCrustConfig({ crust: { precompute } })).toThrow(
 				`package.json crust.precompute must be true or false, got ${JSON.stringify(precompute)}.`,
+			);
+		}
+		for (const codeCache of ["false", 0, null, []]) {
+			expect(() => readCrustConfig({ crust: { codeCache } })).toThrow(
+				`package.json crust.codeCache must be true or false, got ${JSON.stringify(codeCache)}.`,
 			);
 		}
 		for (const lazy of ["false", 0, null, []]) {
@@ -666,6 +680,7 @@ describe("readCrustConfig", () => {
 		expect(crust.properties.artifact.enum).toEqual([...ARTIFACT_KINDS]);
 		expect(crust.properties.lazy.type).toBe("boolean");
 		expect(crust.properties.precompute.type).toBe("boolean");
+		expect(crust.properties.codeCache.type).toBe("boolean");
 		expect(crust.properties.targets.items.enum).toEqual([
 			...BUN_TARGETS.targets,
 			...NODE_TARGETS.targets,
@@ -811,7 +826,8 @@ describe("build", () => {
 
 		writeFileSync(join(tmpDir, "src", "cli.ts"), 'import "missing-package-for-crust-test";\n');
 		await expect(build({ cwd: tmpDir, validate: false })).rejects.toThrow("Build failed for");
-		expect(readFileSync(bundlePath, "utf8")).toContain("first");
+		// The code cache launcher runs the bundle from beside it.
+		expect(readFileSync(join(stageDir, "root", "bin", "_node-cli.js"), "utf8")).toContain("first");
 		expect(existsSync(join(stageDir, "manifest.json"))).toBe(true);
 		expect(existsSync(join(tmpDir, ".crust.lock"))).toBe(false);
 	}, 30_000);
@@ -824,7 +840,7 @@ describe("build", () => {
 		await build({ cwd: tmpDir, validate: false });
 		writeFileSync(join(tmpDir, "src", "cli.ts"), 'console.log("second");\n');
 		const lockDir = join(realpathSync(tmpDir), ".crust.lock");
-		const bundlePath = join(stageDir, "root", "bin", "node-cli.js");
+		const bundlePath = join(stageDir, "root", "bin", "_node-cli.js");
 
 		failRenameFrom.add(join(lockDir, "stage"));
 		try {
@@ -843,12 +859,76 @@ describe("build", () => {
 				`nor restore the previous build, which is kept in ${join(lockDir, "previous")}.`,
 			);
 			expect(
-				readFileSync(join(lockDir, "previous", "root", "bin", "node-cli.js"), "utf8"),
+				readFileSync(join(lockDir, "previous", "root", "bin", "_node-cli.js"), "utf8"),
 			).toContain("first");
 		} finally {
 			failRenameFrom.clear();
 		}
 	}, 30_000);
+
+	it.skipIf(which("node") === null)(
+		"runs a Node package through the code cache launcher unless its bundle cannot be a script",
+		async () => {
+			const cases = [
+				[
+					{},
+					"console.log(import.meta.url.endsWith('/bin/node-cli.js'), import.meta.main);\n",
+					"on for node-cli",
+				],
+				[
+					{ codeCache: false },
+					"console.log(true, true);\n",
+					"off for node-cli: crust.codeCache is false",
+				],
+				[
+					{},
+					'import { EOL } from "node:os";\nconsole.log(true, EOL === "\\n");\n',
+					"off for node-cli: it imports node:os statically",
+				],
+				[
+					{},
+					'const { EOL } = await import("node:os");\nconsole.log(true, EOL === "\\n");\n',
+					"off for node-cli: it calls import()",
+				],
+				[
+					{},
+					"export const value = true;\nconsole.log(value, true);\n",
+					"off for node-cli: its entry has exports",
+				],
+				[
+					{ external: ["fake-native"] },
+					"console.log(true, true);\n",
+					"off for node-cli: crust.external splits the bundle into chunk files",
+				],
+			] as const;
+			for (const [crust, entry, line] of cases) {
+				writeProject(
+					{
+						name: "node-cli",
+						dependencies: { "fake-native": "^1.0.0" },
+						crust: { runtime: "node", artifact: "package", ...crust },
+					},
+					entry,
+				);
+				const logged: Array<string> = [];
+				await build({ cwd: tmpDir, validate: false, onLog: (text) => logged.push(text) });
+				expect(
+					logged.flatMap((text) => (text.includes("Code cache:") ? [text.trim()] : [])),
+				).toEqual([`Code cache: ${line}`]);
+				const bin = join(stageDir, "root", "bin", "node-cli.js");
+				expect(existsSync(join(stageDir, "root", "bin", "_node-cli.js"))).toBe(
+					line.startsWith("on"),
+				);
+				expect(
+					execFileSync(which("node")!, [bin], {
+						encoding: "utf8",
+						env: { PATH: process.env.PATH, NODE_DISABLE_COMPILE_CACHE: "1" },
+					}),
+				).toBe("true true\n");
+			}
+		},
+		60_000,
+	);
 
 	it("warns when an entry's shebang names another runtime than crust.runtime", async () => {
 		const build1 = async (shebang: string) => {

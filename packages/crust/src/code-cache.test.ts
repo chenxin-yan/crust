@@ -1,0 +1,281 @@
+import { spawn, spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, describe, expect, it } from "vite-plus/test";
+
+import { installCodeCacheLauncher, toScriptBody } from "./code-cache.ts";
+
+describe("toScriptBody", () => {
+	it("wraps a bundle that compiles as a script and names why any other cannot be one", () => {
+		expect(toScriptBody("await 0;\nconsole.log(__crustImportMetaUrl);")).toEqual({
+			body: '"use strict";(async function(__crustImportMeta,__crustImportMetaUrl){\nawait 0;\nconsole.log(__crustImportMetaUrl);\n})',
+		});
+		expect(toScriptBody('const m = await import("./x.js");')).toEqual({
+			reason: "it calls import()",
+		});
+		expect(toScriptBody('import{readFileSync as r}from"node:fs";r(".");')).toEqual({
+			reason: "it imports node:fs statically",
+		});
+		expect(toScriptBody('import"./_chunk-abc.js";')).toEqual({
+			reason: "it imports ./_chunk-abc.js statically",
+		});
+		expect(toScriptBody("var a=1;export{a};")).toEqual({ reason: "its entry has exports" });
+		expect(toScriptBody("console.log(import.meta.dirname);")).toMatchObject({
+			reason: expect.stringMatching(/^it does not compile as a script \(.+\)$/),
+		});
+	});
+});
+
+describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => {
+	const root = mkdtempSync(join(tmpdir(), "crust-code-cache-"));
+	afterAll(() => rmSync(root, { recursive: true, force: true }));
+	let count = 0;
+
+	/** A package whose bin runs `bundle` through the launcher, with its own cache directory. */
+	const install = async (bundle: string) => {
+		const dir = join(root, String(count++));
+		mkdirSync(join(dir, "pkg", "bin"), { recursive: true });
+		writeFileSync(join(dir, "pkg", "package.json"), '{ "type": "module" }\n');
+		const bin = join(dir, "pkg", "bin", "cli.js");
+		writeFileSync(bin, `#!/usr/bin/env node\n${bundle}`);
+		expect(await installCodeCacheLauncher(bin)).toBeUndefined();
+		const cacheDir = join(dir, "cache", "crust-code-cache");
+		const run = (
+			args: Array<string> = ["a"],
+			env: NodeJS.ProcessEnv = {},
+			execArgv: Array<string> = [],
+			node = process.execPath,
+		): SpawnSyncReturns<string> =>
+			spawnSync(node, [...execArgv, bin, ...args], {
+				env: {
+					PATH: process.env.PATH,
+					HOME: join(dir, "home"),
+					XDG_CACHE_HOME: join(dir, "cache"),
+					...env,
+				},
+				cwd: dir,
+				encoding: "utf8",
+				timeout: 10_000,
+			});
+		const cacheFile = () => {
+			const names = (existsSync(cacheDir) ? readdirSync(cacheDir) : []).filter(
+				(name) => !name.endsWith(".tmp"),
+			);
+			expect(names.length).toBeLessThanOrEqual(1);
+			return names[0] === undefined ? undefined : join(cacheDir, names[0]);
+		};
+		/** The header and whether the file holds two identical, non-empty copies of a payload. */
+		const inspect = () => {
+			const data = readFileSync(cacheFile()!);
+			const end = data.indexOf(10) + 1;
+			const half = (data.length - end) / 2;
+			return {
+				header: data.toString("latin1", 0, end),
+				twin: half > 0 && data.subarray(end, end + half).equals(data.subarray(end + half)),
+				end,
+				size: data.length,
+			};
+		};
+		return { dir, bin, cacheDir, run, cacheFile, inspect };
+	};
+
+	const BUNDLE =
+		"const f = () => process.argv[2];\nawait 0;\nconsole.log(f(), this, __crustImportMeta.filename === process.argv[1], __crustImportMetaUrl === __crustImportMeta.url);\nprocess.exitCode = 3;\n";
+	const OUTPUT = { status: 3, stdout: "a undefined true true\n", stderr: "" };
+
+	it("leaves a header on the first run, writes the cache on the second and reads it after", async () => {
+		const { bin, cacheDir, run, cacheFile, inspect } = await install(BUNDLE);
+		expect(readFileSync(bin, "utf8")).toMatch(/^#!\/usr\/bin\/env node\n/);
+		expect(readFileSync(join(bin, "..", "_cli.js"), "utf8")).toContain("await 0;");
+
+		expect(run()).toMatchObject(OUTPUT);
+		expect(statSync(cacheDir).mode & 0o777).toBe(0o700);
+		expect(cacheFile()).toMatch(/[/\\]cli-[0-9a-f]+$/);
+		expect(statSync(cacheFile()!).mode & 0o777).toBe(0o600);
+		const header = inspect();
+		expect(header.header).toMatch(
+			new RegExp(
+				`^crust-code-cache [0-9a-f]{16} ${process.version} ${process.arch} \\d+ \\d+ [\\d.]+\\n$`,
+			),
+		);
+		expect(header.size).toBe(header.end);
+
+		expect(run()).toMatchObject(OUTPUT);
+		const written = inspect();
+		expect(written).toMatchObject({ header: header.header, twin: true });
+		const { mtimeMs } = statSync(cacheFile()!);
+		expect(run()).toMatchObject(OUTPUT);
+		expect(statSync(cacheFile()!).mtimeMs).toBe(mtimeMs);
+		expect(readdirSync(cacheDir)).toHaveLength(1);
+
+		// Stack traces name the bundle by path, at its line in the bin it replaced.
+		const thrown = (await install("\nthrow new Error('boom');\n")).run();
+		expect(thrown.status).toBe(1);
+		expect(thrown.stderr).toMatch(/_cli\.js:3\b/);
+	});
+
+	it("runs without the cache and rewrites it when either copy or the file is damaged", async () => {
+		const { cacheFile, inspect, run } = await install(BUNDLE);
+		run();
+		run();
+		const { end, size } = inspect();
+		const half = (size - end) / 2;
+		const offsets = [0, 40, Math.floor(half / 2), half - 1].flatMap((offset) => [
+			end + offset,
+			end + half + offset,
+		]);
+		for (const offset of offsets) {
+			const data = readFileSync(cacheFile()!);
+			data[offset]! ^= 0xff;
+			writeFileSync(cacheFile()!, data);
+			expect(run()).toMatchObject(OUTPUT);
+			expect(inspect()).toMatchObject({ twin: true, size });
+		}
+		for (const length of [size - 1, size - half, end + 1]) {
+			writeFileSync(cacheFile()!, readFileSync(cacheFile()!).subarray(0, length));
+			expect(run()).toMatchObject(OUTPUT);
+			expect(inspect()).toMatchObject({ twin: true, size });
+		}
+		// A damaged header reads as another build's: the next run leaves a fresh header.
+		const data = readFileSync(cacheFile()!);
+		data[3]! ^= 0xff;
+		writeFileSync(cacheFile()!, data);
+		expect(run()).toMatchObject(OUTPUT);
+		expect(inspect().size).toBe(end);
+	});
+
+	it("discards a cache from another build, Node version or architecture, or with other V8 flags", async () => {
+		const { bin, cacheFile, inspect, run } = await install(BUNDLE);
+		run();
+		run();
+		const warm = inspect();
+		for (const [field, value] of [
+			[2, "v1.0.0"],
+			[3, "other"],
+			[1, "0000000000000000"],
+		] as const) {
+			const parts = warm.header.split(" ");
+			parts[field] = value;
+			const data = readFileSync(cacheFile()!);
+			writeFileSync(
+				cacheFile()!,
+				Buffer.concat([Buffer.from(parts.join(" "), "latin1"), data.subarray(warm.end)]),
+			);
+			expect(run()).toMatchObject(OUTPUT);
+			expect(inspect()).toEqual({ ...warm, twin: false, size: warm.end });
+			run();
+		}
+		// V8 rejects a cache made with other flags; the run rewrites it.
+		const before = readFileSync(cacheFile()!);
+		expect(run(["a"], {}, ["--no-opt"])).toMatchObject(OUTPUT);
+		expect(readFileSync(cacheFile()!).equals(before)).toBe(false);
+		expect(inspect().twin).toBe(true);
+
+		// The bundle changed in place, even at the same length.
+		const bundle = join(bin, "..", "_cli.js");
+		writeFileSync(bundle, readFileSync(bundle, "utf8").replace("exitCode = 3", "exitCode = 4"));
+		expect(run()).toMatchObject({ ...OUTPUT, status: 4 });
+		expect(inspect().size).toBeLessThan(warm.size);
+	});
+
+	it("never reads or writes the cache for --help or --version, under Bun or with NODE_DISABLE_COMPILE_CACHE", async () => {
+		const { cacheDir, run } = await install("console.log(process.argv.slice(2).join(' '));\n");
+		expect(run(["--help"])).toMatchObject({ status: 0, stdout: "--help\n" });
+		expect(run(["x", "--version"])).toMatchObject({ status: 0, stdout: "x --version\n" });
+		expect(run(["a"], { NODE_DISABLE_COMPILE_CACHE: "" })).toMatchObject({ stdout: "a\n" });
+		expect(run(["a"], { NODE_DISABLE_COMPILE_CACHE: "1" })).toMatchObject({ stdout: "a\n" });
+		expect(existsSync(cacheDir)).toBe(false);
+		expect(run(["a"])).toMatchObject({ stdout: "a\n" });
+		expect(existsSync(cacheDir)).toBe(true);
+	});
+
+	it.skipIf(process.getuid?.() === 0)(
+		"runs without a cache in a directory that is not its own private one or cannot be written",
+		async () => {
+			const { dir, cacheDir, cacheFile, run } = await install(BUNDLE);
+			const noCache = (env: NodeJS.ProcessEnv = {}, execArgv: Array<string> = []) => {
+				expect(run(["a"], env, execArgv)).toMatchObject(OUTPUT);
+				expect(cacheFile()).toBeUndefined();
+			};
+			mkdirSync(cacheDir, { recursive: true });
+			for (const mode of [0o770, 0o707, 0o500]) {
+				chmodSync(cacheDir, mode);
+				noCache();
+			}
+			chmodSync(cacheDir, 0o700);
+			// Another owner, which only root can arrange, as the launcher sees it.
+			const otherUser = join(dir, "other-user.mjs");
+			writeFileSync(otherUser, "process.getuid = () => process.geteuid() + 1;\n");
+			noCache({}, ["--import", otherUser]);
+			rmSync(cacheDir, { recursive: true });
+			const elsewhere = join(dir, "elsewhere");
+			mkdirSync(elsewhere, { mode: 0o700 });
+			symlinkSync(elsewhere, cacheDir);
+			noCache();
+			expect(readdirSync(elsewhere)).toEqual([]);
+			rmSync(cacheDir);
+			// A read-only cache home: the directory cannot be created.
+			chmodSync(join(dir, "cache"), 0o500);
+			noCache();
+			chmodSync(join(dir, "cache"), 0o700);
+			// A relative XDG_CACHE_HOME is ignored for ~/.cache.
+			expect(run(["a"], { XDG_CACHE_HOME: "cache" })).toMatchObject(OUTPUT);
+			expect(readdirSync(join(dir, "home", ".cache", "crust-code-cache"))).toHaveLength(1);
+			noCache({ XDG_CACHE_HOME: "cache", HOME: "home" });
+		},
+	);
+
+	it("keeps a whole cache when runs start together or a writer dies before its rename", async () => {
+		const { cacheDir, cacheFile, inspect, run } = await install(BUNDLE);
+		run();
+		const header = inspect();
+		const runs = await Promise.all(
+			Array.from(
+				{ length: 6 },
+				() =>
+					new Promise<number | null>((resolve) => {
+						const child = spawn(
+							process.execPath,
+							[join(cacheDir, "..", "..", "pkg", "bin", "cli.js"), "a"],
+							{
+								env: { PATH: process.env.PATH, XDG_CACHE_HOME: join(cacheDir, "..") },
+								stdio: "ignore",
+							},
+						);
+						child.on("exit", resolve);
+					}),
+			),
+		);
+		expect(runs).toEqual([3, 3, 3, 3, 3, 3]);
+		expect(inspect()).toMatchObject({ header: header.header, twin: true });
+		expect(readdirSync(cacheDir)).toHaveLength(1);
+
+		// Killed after writing its temporary file: the named file is untouched.
+		const before = readFileSync(cacheFile()!);
+		writeFileSync(cacheFile()!, before.subarray(0, header.end));
+		const dies = join(cacheDir, "..", "dies.mjs");
+		writeFileSync(
+			dies,
+			'import fs from "node:fs";\nfs.fsyncSync = () => process.kill(process.pid, "SIGKILL");\n',
+		);
+		expect(run(["a"], {}, ["--import", dies]).signal).toBe("SIGKILL");
+		expect(readFileSync(cacheFile()!).length).toBe(header.end);
+		expect(readdirSync(cacheDir).filter((name) => name.endsWith(".tmp"))).toHaveLength(1);
+		expect(run()).toMatchObject(OUTPUT);
+		expect(inspect().twin).toBe(true);
+	});
+});

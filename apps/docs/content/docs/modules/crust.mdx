@@ -128,6 +128,7 @@ crust publish --dry-run
 - Binary builds record `embeddedRuntimeVersion` in `manifest.json`: the compiler version embedded in every platform binary. See [Binary runtime version](/docs/guide/build-and-distribution#binary-runtime-version).
 - The build checks that `package.json` has a non-empty `name` and `version` before staging, even with `--no-validate`.
 - A runtime package's `root/bin/` holds `<command>.precomputed.json` beside each bundle when the build precomputed its help and version output. See [Precomputed help and version](/docs/guide/build-and-distribution#precomputed-help-and-version).
+- A Node runtime package's `root/bin/<command>.js` is a launcher that runs `_<command>.js` beside it with a V8 code cache, unless the build line says the code cache is off. See [Node.js package startup](/docs/guide/build-and-distribution#nodejs-package-startup).
 
 ### Staged `package.json` files
 
@@ -229,6 +230,7 @@ Each `bin` key is an installed command name and each value is the TypeScript ent
 | `crust.external`   | Packages a Node or Bun runtime package leaves out of its bundles and ships as `dependencies` of the staged root package, with their `dependencies` ranges, in this order. See [Keep dependencies external](/docs/guide/build-and-distribution#keep-dependencies-external). Rejected with `"artifact": "binary"`; ignored when `--artifact binary` is passed.   |
 | `crust.lazy`       | `true` (default) or `false`. Load code reached only through `import()` when a command first runs it, not at startup: Bun binaries embed each `import()` as its own chunk. `false` builds one inlined bundle. See [Bun binary startup](/docs/guide/build-and-distribution#bun-binary-startup).                                                                  |
 | `crust.precompute` | `true` (default) or `false`. Runtime packages and binaries print `--help` and `--version` rendered by the build, without loading the app, when no standard stream is a terminal; the build turns it off per command when it detects a dependence. See [Precomputed help and version](/docs/guide/build-and-distribution#precomputed-help-and-version).         |
+| `crust.codeCache`  | `true` (default) or `false`. A Node runtime package runs each bundle from a launcher with a V8 code cache in the user's cache directory; the build ships the plain bundle, and says why, when the bundle cannot run as a script. See [Node.js package startup](/docs/guide/build-and-distribution#nodejs-package-startup).                                     |
 
 `crust.include` rules:
 

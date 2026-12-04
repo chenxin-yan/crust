@@ -61,6 +61,8 @@ type BunPluginDriverBuild = {
 			target: "bun" | "node";
 			format: "esm";
 			external: ReadonlyArray<string>;
+			/** Merged over the define every crust build gets. */
+			define?: Readonly<Record<string, string>>;
 			/** With `outdir` and `naming`: Bun writes the entry and its chunks there. */
 			splitting?: boolean;
 			outdir?: string;
@@ -120,7 +122,7 @@ if (options.stripShebang || options.entryPrefix) {
 		});
 	} });
 }
-const result = await Bun.build({ ...options.build, define: ${JSON.stringify(CRUST_BUILD_DEFINE)}, plugins, throw: false, metafile: options.metafile !== undefined });
+const result = await Bun.build({ ...options.build, define: { ...${JSON.stringify(CRUST_BUILD_DEFINE)}, ...options.build.define }, plugins, throw: false, metafile: options.metafile !== undefined });
 if (!result.success) {
 	for (const log of result.logs) console.error(log);
 	process.exit(1);
@@ -387,7 +389,7 @@ export async function runBuildProcess(
  * Bundle a runtime package entry as ESM behind `#!/usr/bin/env <target>`: for
  * Node, or Bun-targeted so the installed bin launches with Bun rather than Node.
  * `entryPrefix` is code put before the entry's own, on its first line, such as an
- * `import` that must run before the app.
+ * `import` that must run before the app. `define` replaces expressions, as `--define` does.
  */
 export async function execScriptBuild(
 	target: "bun" | "node",
@@ -396,6 +398,7 @@ export async function execScriptBuild(
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
 	entryPrefix?: string,
+	define: Readonly<Record<string, string>> = {},
 ): Promise<void> {
 	const { cwd, minify, envFiles, external } = settings;
 	// Bun bundles an entry starting `#!/usr/bin/env bun` as Bun code even for `--target node`
@@ -428,6 +431,7 @@ export async function execScriptBuild(
 				target,
 				format: "esm",
 				external,
+				define,
 			};
 			if (outdir !== undefined) {
 				build.splitting = true;
@@ -454,6 +458,7 @@ export async function execScriptBuild(
 					"--env=PUBLIC_*",
 					"--define",
 					CRUST_BUILD_DEFINE_ARG,
+					...Object.entries(define).flatMap(([key, value]) => ["--define", `${key}=${value}`]),
 					"--target",
 					target,
 					"--format",

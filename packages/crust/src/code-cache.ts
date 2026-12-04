@@ -1,0 +1,180 @@
+import { createHash } from "node:crypto";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { Script } from "node:vm";
+
+/**
+ * What a Node package bundle is built with when it may run as a script: `import.meta` becomes a
+ * parameter of the function the bundle is wrapped in. A bare identifier for `import.meta.url`
+ * lets Bun drop its `createRequire(import.meta.url)` helper when nothing uses it.
+ */
+export const CODE_CACHE_DEFINE = {
+	"import.meta": "__crustImportMeta",
+	"import.meta.url": "__crustImportMetaUrl",
+} as const;
+
+// A function, not an arrow, so top-level `this` stays undefined as in a module. Async, so a
+// top-level await still works. On the first line, so every line of the bundle keeps its number.
+const SCRIPT_PREFIX = `"use strict";(async function(${CODE_CACHE_DEFINE["import.meta"]},${CODE_CACHE_DEFINE["import.meta.url"]}){\n`;
+
+/**
+ * The bundle (without its shebang) as the body of a function a `vm.Script` returns, or why it
+ * cannot be one. A static `import` or `export` (a Node built-in, a chunk, an export of the
+ * entry) and an `import.meta` the define did not replace fail to compile as a script. An
+ * `import()` compiles but throws when called: Node runs it in a `vm.Script` only with an
+ * experimental loader option, which warns. Matched as text, so a string mentioning it falls back
+ * too, which only costs the cache.
+ */
+export function toScriptBody(output: string): { body: string } | { reason: string } {
+	if (/\bimport\s*\(/.test(output)) {
+		return { reason: "it calls import()" };
+	}
+	const body = `${SCRIPT_PREFIX}${output}\n})`;
+	try {
+		void new Script(body);
+	} catch (error) {
+		// Only names the reason; failing to compile is what decides.
+		const staticImport = /(?:^|[;}\n])\s*import\s*(?:[\w$*{][^;]*?from\s*)?["']([^"']+)["']/.exec(
+			output,
+		);
+		if (staticImport !== null) {
+			return { reason: `it imports ${staticImport[1]} statically` };
+		}
+		if (/(?:^|[;}\n])\s*export\s*[\w$*{]/.test(output)) {
+			return { reason: "its entry has exports" };
+		}
+		return {
+			reason: `it does not compile as a script (${error instanceof Error ? error.message : String(error)})`,
+		};
+	}
+	return { body };
+}
+
+/**
+ * Turns the Node package bundle at `outfile` into a launcher and the bundle it runs, `_<name>.js`
+ * beside it, when the bundle can be a script body ({@link toScriptBody}); otherwise leaves the
+ * bundle as it is and returns the reason.
+ */
+export async function installCodeCacheLauncher(outfile: string): Promise<string | undefined> {
+	const bundleName = `_${basename(outfile)}`;
+	const bundlePath = join(dirname(outfile), bundleName);
+	const script = toScriptBody((await readFile(outfile, "utf8")).replace(/^#![^\n]*\n/, ""));
+	if ("reason" in script) {
+		await rm(bundlePath, { force: true });
+		return script.reason;
+	}
+	await writeFile(bundlePath, script.body);
+	const buildKey = createHash("sha256").update(script.body).digest("hex").slice(0, 16);
+	await writeFile(outfile, codeCacheLauncherSource(basename(outfile, ".js"), bundleName, buildKey));
+	return undefined;
+}
+
+/**
+ * The bin of a Node package whose bundle runs as a `vm.Script` with a V8 code cache. Node
+ * compiles a module anew on every run, and its own compile cache keeps only what compiles before
+ * the module runs; this cache, written when a run exits, also keeps every function that run
+ * compiled.
+ *
+ * - Where: `crust-code-cache` in the user's cache directory (`XDG_CACHE_HOME` when absolute, else
+ *   `~/.cache`; `%LOCALAPPDATA%\crust-code-cache\Cache` on Windows), as `@crustjs/store`'s
+ *   `cacheDir` resolves it. Created 0700, and used only if it is a directory (not a symlink)
+ *   owned by this user and not writable by group or others. Windows has no owner or mode bits
+ *   here; there it must be a directory. One file per installed bundle (`<command>-<hash of its
+ *   path>`), replaced by the next build or Node version that runs it.
+ * - Staleness: the file starts with a header naming the build (a hash of the bundle), the Node
+ *   version and architecture, and the bundle file's inode, size and change time; any difference
+ *   discards it. V8 itself rejects a cache made with other V8 flags (`cachedDataRejected`).
+ * - Integrity: V8 does not checksum a cache it reads, and a flipped byte can crash it, so the
+ *   payload is stored twice and used only if both copies are identical.
+ * - Writes: a run with no file, or another header, leaves a header-only file; the next run
+ *   writes the cache when it exits, so a CLI run once (a container, CI) never pays for it. A
+ *   rejected or damaged cache is rewritten on exit. Each write goes to a temporary name, 0600,
+ *   and is renamed into place (the cache after an `fsync`), so a reader sees a whole file.
+ * - Never: under Bun, with `NODE_DISABLE_COMPILE_CACHE` set (Node's own switch, any value), or
+ *   for an argv ending in `--help` or `--version`, whose output the bundle may print from the
+ *   precomputed outputs before loading the app. Any failure runs the bundle without a cache.
+ */
+function codeCacheLauncherSource(command: string, bundleName: string, buildKey: string): string {
+	return `#!/usr/bin/env node
+const fs = process.getBuiltinModule("node:fs");
+const path = process.getBuiltinModule("node:path");
+const filename = path.join(import.meta.dirname, ${JSON.stringify(bundleName)});
+const last = process.argv.at(-1);
+const useCache = last !== "--help" && last !== "--version" && process.versions.bun === undefined && process.env.NODE_DISABLE_COMPILE_CACHE === undefined;
+const before = useCache ? fs.statSync(filename) : undefined;
+// By path, which Node reads faster than through a descriptor.
+const source = fs.readFileSync(filename, "utf8");
+let cache;
+if (useCache) {
+	try {
+		// The cache is keyed to the file's identity, so it must be the file that was read.
+		const after = fs.statSync(filename);
+		if (after.ino === before.ino && after.size === before.size && after.ctimeMs === before.ctimeMs) cache = openCodeCache(after);
+	} catch {}
+}
+const script = new (process.getBuiltinModule("node:vm").Script)(source, { filename, cachedData: cache?.data });
+if (cache?.write || (cache?.data !== undefined && script.cachedDataRejected)) {
+	process.once("exit", () => {
+		try {
+			writeCodeCache(cache, script.createCachedData());
+		} catch {}
+	});
+}
+await script.runInThisContext()(import.meta, import.meta.url);
+
+function openCodeCache(stat) {
+	const full = (dir) => dir !== undefined && path.isAbsolute(dir) && (path.sep === "/" || path.parse(dir).root.length > 1);
+	const windows = process.platform === "win32";
+	const configured = process.env[windows ? "LOCALAPPDATA" : "XDG_CACHE_HOME"];
+	const home = full(configured) ? undefined : process.getBuiltinModule("node:os").homedir();
+	const base = home === undefined ? configured : full(home) ? path.join(home, ...(windows ? ["AppData", "Local"] : [".cache"])) : undefined;
+	if (base === undefined) return;
+	const dir = path.join(base, "crust-code-cache", ...(windows ? ["Cache"] : []));
+	// Without throwing: a thrown fs error costs more than the call.
+	let dirStat = fs.lstatSync(dir, { throwIfNoEntry: false });
+	const created = dirStat === undefined;
+	if (created) {
+		fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+		dirStat = fs.lstatSync(dir);
+	}
+	if (!dirStat.isDirectory() || (!windows && (dirStat.uid !== process.getuid() || (dirStat.mode & 0o022) !== 0))) return;
+	let hash = 0x811c9dc5;
+	for (let i = 0; i < filename.length; i++) hash = Math.imul(hash ^ filename.charCodeAt(i), 0x01000193);
+	const file = path.join(dir, ${JSON.stringify(`${command}-`)} + (hash >>> 0).toString(16));
+	const header = \`crust-code-cache ${buildKey} \${process.version} \${process.arch} \${stat.ino} \${stat.size} \${stat.ctimeMs}\\n\`;
+	let data;
+	try {
+		if (!created) data = fs.readFileSync(file);
+	} catch {}
+	const cache = { file, header, data: undefined, write: false };
+	if (data === undefined || data.toString("latin1", 0, header.length) !== header) {
+		writeCodeCache(cache);
+		return cache;
+	}
+	const half = (data.length - header.length) / 2;
+	if (half > 0 && Number.isInteger(half) && data.subarray(header.length, header.length + half).equals(data.subarray(header.length + half))) {
+		cache.data = data.subarray(header.length + half);
+	} else {
+		cache.write = true;
+	}
+	return cache;
+}
+
+function writeCodeCache({ file, header }, payload) {
+	// shortcut: a writer killed before its rename leaves its temporary file behind; remove stale ones if that is ever seen.
+	const temporary = \`\${file}.\${process.pid}-\${Math.random().toString(36).slice(2)}.tmp\`;
+	try {
+		const fd = fs.openSync(temporary, "wx", 0o600);
+		try {
+			fs.writeFileSync(fd, payload === undefined ? header : Buffer.concat([Buffer.from(header, "latin1"), payload, payload]));
+			if (payload !== undefined) fs.fsyncSync(fd);
+		} finally {
+			fs.closeSync(fd);
+		}
+		fs.renameSync(temporary, file);
+	} catch {
+		fs.rmSync(temporary, { force: true });
+	}
+}
+`;
+}
