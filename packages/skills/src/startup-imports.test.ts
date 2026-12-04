@@ -17,6 +17,10 @@ vi.mock("node:os", () => {
 	throw new Error("node:os was loaded on import");
 });
 
+// `vi.mock` sees only `import`; the package gets built-ins with `process.getBuiltinModule`.
 it("does not load prompts, progress, or Node built-ins when imported", async () => {
+	const getBuiltinModule = vi.spyOn(process, "getBuiltinModule");
 	await expect(import("./index.ts")).resolves.toHaveProperty("skills");
+	expect(getBuiltinModule).not.toHaveBeenCalledWith("node:fs");
+	expect(getBuiltinModule).not.toHaveBeenCalledWith("node:os");
 });
