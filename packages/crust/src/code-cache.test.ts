@@ -52,6 +52,13 @@ describe("toScriptBody", () => {
 		expect(toScriptBody("console.log(import.meta.dirname);")).toMatchObject({
 			reason: expect.stringMatching(/^it does not compile as a script \(.+\)$/),
 		});
+		// In a module `typeof arguments` is "undefined"; in the function it would be "object".
+		expect(toScriptBody("console.log(typeof arguments);")).toMatchObject({
+			reason: expect.stringMatching(/^it does not compile as a script \(.*arguments.*\)$/),
+		});
+		expect(toScriptBody("function f(){return arguments.length}console.log(f(1));")).toHaveProperty(
+			"body",
+		);
 	});
 });
 

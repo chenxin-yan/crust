@@ -45,7 +45,8 @@ const SCRIPT_PREFIX = `"use strict";(async function(${CODE_CACHE_IMPORT_META},${
 /**
  * The bundle (without its shebang) as the body of a function a `vm.Script` returns, or why it
  * cannot be one. A static `import` or `export` (a Node built-in, a chunk, an export of the
- * entry) and an `import.meta` the define did not replace fail to compile as a script. An
+ * entry), an `import.meta` the define did not replace and a top-level `arguments` fail to
+ * compile as a script ({@link compileAsFunctionBody}). An
  * `import()` compiles but throws when called: Node runs it in a `vm.Script` only with an
  * experimental loader option, which warns. Matched as text, so a string mentioning it falls back
  * too, which only costs the cache.
@@ -66,10 +67,22 @@ export function toScriptBody(output: string): { body: string } | { reason: strin
 	const body = `${SCRIPT_PREFIX}${code}\n})`;
 	try {
 		void new Script(body);
+		compileAsFunctionBody(code);
 	} catch (error) {
 		return { reason: scriptErrorReason(code, error) };
 	}
 	return { body };
+}
+
+/**
+ * Compiles `code` as the body of an async arrow in a class field initializer, which throws where
+ * the bundle cannot run inside a function as it runs at a module's top level: an `import` or
+ * `export` declaration, an `import.meta`, and a top-level `arguments`, which a module does not
+ * have but a function does (a class field initializer rejects it where the function would read
+ * it).
+ */
+export function compileAsFunctionBody(code: string): void {
+	void new Script(`"use strict";(class{static f=async()=>{\n${code}\n}})`);
 }
 
 /**

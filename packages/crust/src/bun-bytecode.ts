@@ -1,12 +1,16 @@
 import { mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { Script } from "node:vm";
 
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 
 import { runBuildProcess } from "./bundle.ts";
-import { CODE_CACHE_DEFINE, CODE_CACHE_IMPORT_META, scriptErrorReason } from "./code-cache.ts";
+import {
+	CODE_CACHE_DEFINE,
+	CODE_CACHE_IMPORT_META,
+	compileAsFunctionBody,
+	scriptErrorReason,
+} from "./code-cache.ts";
 import type { BuildRunner } from "./compilers.ts";
 
 const IDENTITY_TIMEOUT_MS = 30_000;
@@ -22,10 +26,11 @@ const META_URL = CODE_CACHE_DEFINE["import.meta.url"];
  * `bun build --bytecode` without `--compile` writes CommonJS only, which has no top-level
  * `await`, so the bundle's body becomes the body of a strict async function:
  * - `buildBundle` bundles the entry, with the launcher's members of `import.meta` read from a
- *   parameter ({@link CODE_CACHE_DEFINE}), to the path it is given, and returns its number of chunk files. A split bundle is refused.
- *   Bun keeps built-in imports static for its own target, so a bundle with one is refused below.
- * - The body must parse as an async arrow in a class field initializer, which rejects what
- *   differs inside a function: `import` and `export` declarations, `import.meta`, and a top-level
+ *   parameter ({@link CODE_CACHE_DEFINE}), to the path it is given, and returns its number of
+ *   chunk files. A split bundle is refused. Bun keeps built-in imports static for its own target, so a bundle with one is refused below.
+ * - The body must parse as an async arrow in a class field initializer
+ *   ({@link compileAsFunctionBody}, the code cache's check too), which rejects what differs
+ *   inside a function: `import` and `export` declarations, `import.meta`, and a top-level
  *   `arguments`. Bun has already resolved `this`, `require`, `module` and `__dirname`.
  * - `_<name>.bytecode.js` exports that function, and `_<name>.bytecode.js.jsc` is its bytecode.
  *   Nothing may edit either afterwards: the bytecode is valid for that text only.
@@ -75,7 +80,7 @@ export async function installBytecodeLauncher(
 		}
 		const body = output.slice("// @bun\n".length);
 		try {
-			void new Script(`"use strict";(class{static f=async()=>{\n${body}\n}})`);
+			compileAsFunctionBody(body);
 		} catch (error) {
 			return scriptErrorReason(body, error);
 		}
