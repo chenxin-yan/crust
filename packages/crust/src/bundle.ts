@@ -341,9 +341,10 @@ export type BundleSettings = {
 	 */
 	bytecode?: boolean;
 	/**
-	 * Load code reached only through `import()` on use (`crust.lazy`): a Bun standalone executable
-	 * embeds each `import()` as its own chunk (`--splitting`), and a Bun runtime package writes
-	 * them as chunk files when they total {@link SPLIT_MIN_LAZY_BYTES} or more.
+	 * Load on use (`crust.lazy`) the code reached only through `import()` and the command modules
+	 * {@link discoverLazyCommands} finds: a Bun standalone executable embeds each as its own chunk
+	 * (`--splitting`), and a Bun runtime package writes them as chunk files when they total
+	 * {@link SPLIT_MIN_LAZY_BYTES} or more.
 	 */
 	lazy: boolean;
 	/** Bun bundler plugin specifiers; when present the build runs through the generated `Bun.build` driver. */
@@ -701,8 +702,9 @@ const CHUNK_NAMING = "_chunk-[hash].[ext]";
 const CHUNK_PATTERN = /^_chunk-\w+\.js$/;
 
 /**
- * The code a lazy Bun package reaches only through `import()` that makes it ship split. Below it
- * one file starts faster: a split entry still parses every chunk it imports statically.
+ * The code a lazy Bun package reaches only through `import()` or a lazy command module's `require()`
+ * that makes it ship split. Below it one file starts faster: a split entry still parses every chunk
+ * it imports statically.
  */
 export const SPLIT_MIN_LAZY_BYTES = 64 * 1024;
 
@@ -786,9 +788,9 @@ export async function runBuildProcess(
  * through `process.getBuiltinModule` ({@link NODE_BUILTIN_FILTER}).
  *
  * With `settings.lazy`, a Bun bundle is split like a `crust.external` one when the code it reaches
- * only through `import()` totals {@link SPLIT_MIN_LAZY_BYTES} or more; otherwise it is one file,
- * byte for byte as without `lazy`. A Node bundle stays one file: its code cache launcher runs only
- * one file, and that beats a split bundle from the third run on.
+ * only through `import()` or a lazy command module's `require()` totals {@link SPLIT_MIN_LAZY_BYTES}
+ * or more; otherwise it is one file, byte for byte as without `lazy`. A Node bundle stays one file:
+ * its code cache launcher runs only one file, and that beats a split bundle from the third run on.
  *
  * @returns The number of chunk files written beside the bundle; 0 when it is one file
  */
