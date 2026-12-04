@@ -93,7 +93,6 @@ import { groupHandle } from "./group.ts";
 import type { GroupBuilder, CommandGroupBuilder, FlagGroupBuilder, GroupHandles } from "./group.ts";
 import { prepareInvocation, runInvocation } from "./invocation.ts";
 import {
-	cloneCommandNode,
 	cloneFlagRegistry,
 	commandDefinitionInternal,
 	createCommandNode,
@@ -1365,14 +1364,14 @@ export class Crust<
 			);
 		}
 
-		const childNode = cloneCommandNode(configured.node);
+		// The recipe's builder is this call's own, and preparing the child copies it before any change.
+		const childNode: CommandNode = { ...configured.node, meta: { name, ...internal.meta } };
 
 		contextRuntimeIn(childNode.demands)?.validateAvailability(
 			childNode.contexts.map(({ instance }) => instance),
 			childNode.demands,
 		);
 
-		childNode.meta = { name, ...internal.meta };
 		return childNode;
 	}
 
