@@ -45,13 +45,8 @@ export function resolveBunPluginSource(specifier: string, cwd: string): string {
  * `artifactPath` can tell a staged bundle from source at runtime. A global, not an environment
  * variable, so nothing can set it outside a build.
  */
-const CRUST_BUILD_DEFINE = {
-	__CRUST_BUILT__: "true",
-	"process.env.CRUST_INTERNAL_BUILD": '"1"',
-} as const;
+const CRUST_BUILD_DEFINE = { __CRUST_BUILT__: "true" } as const;
 const CRUST_BUILD_DEFINE_ARG = "__CRUST_BUILT__=true";
-// The value keeps its quotes so bun inlines a string literal, not a number.
-const LEGACY_BUILD_DEFINE_ARG = 'process.env.CRUST_INTERNAL_BUILD="1"';
 
 type BunPluginDriverBuild = {
 	entrypoints: [string];
@@ -648,8 +643,6 @@ export function createBunCompileArgs(
 		"--env=PUBLIC_*",
 		"--define",
 		CRUST_BUILD_DEFINE_ARG,
-		"--define",
-		LEGACY_BUILD_DEFINE_ARG,
 		"--outfile",
 		outfilePath,
 		...(minify ? ["--minify"] : []),
@@ -825,8 +818,6 @@ export async function execScriptBuild(
 					"--env=PUBLIC_*",
 					"--define",
 					CRUST_BUILD_DEFINE_ARG,
-					"--define",
-					LEGACY_BUILD_DEFINE_ARG,
 					"--target",
 					target,
 					"--format",
