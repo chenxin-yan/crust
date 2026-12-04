@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -326,6 +334,63 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		);
 		expect(Object.keys(modules)).toEqual([join(dir, "hello.ts")]);
 		expect(kept).toEqual(["view.js: its source could not be transpiled (Unexpected <)"]);
+	}, 60_000);
+
+	// The real module loads through an onLoad, which tsconfig.json's transpile options do not reach.
+	it("keeps a command module eager unless it bundles the same when loaded on use", async () => {
+		const dir = project("tsconfig", {
+			"package.json": JSON.stringify({ imports: { "#internal/*": "./lib/internal/*.ts" } }),
+			"tsconfig.json": JSON.stringify({
+				compilerOptions: {
+					jsx: "react",
+					jsxFactory: "h",
+					experimentalDecorators: true,
+					baseUrl: ".",
+					paths: { "@lib/*": ["lib/*"] },
+				},
+			}),
+			"lib/h.ts":
+				"export const h = (tag: string, props: unknown, ...kids: unknown[]) => `${tag}(${kids.join()})`;\n",
+			"lib/alias.ts": 'export const alias = "alias";\n',
+			"lib/base.ts": 'export const base = "base";\n',
+			"lib/internal/x.ts": 'export const x = "internal";\n',
+			"data.json": JSON.stringify({ version: "1.2.3" }),
+			"cmds/sibling.ts": 'export const sibling = "sibling";\n',
+			"cmds/view.tsx": command(
+				"view",
+				'import { h } from "../lib/h.ts";\nconst other = () => <b>x</b>;\n',
+			),
+			"cmds/deco.ts": command(
+				"deco",
+				"const other = () => {\n  const seen: string[] = [];\n  const tag = (cls: any) => { seen.push(cls.name); };\n  @tag class Job {}\n  return seen;\n};\n",
+			),
+			"cmds/resolved.ts":
+				'import { defineCommand } from "@crustjs/core";\nimport { alias } from "@lib/alias";\nimport { base } from "lib/base";\nimport { x } from "#internal/x";\nimport { sibling } from "./sibling.ts";\nimport { version } from "../data.json";\nexport const resolved = defineCommand("resolved", {}, (c) => c.action(({ stdout }) => stdout([alias, base, x, sibling, version].join(" "))));\n',
+			"cli.ts":
+				'import { Crust } from "@crustjs/core";\nimport { view } from "./cmds/view.tsx";\nimport { deco } from "./cmds/deco.ts";\nimport { resolved } from "./cmds/resolved.ts";\nawait new Crust("tsapp", {}).add(view).add(deco).add(resolved).execute();\n',
+		});
+		const { modules, kept } = await discoverLazyCommands(
+			"node",
+			join(dir, "cli.ts"),
+			settings(dir),
+		);
+		expect(Object.keys(modules)).toEqual([join(dir, "cmds", "resolved.ts")]);
+		expect(kept).toEqual([
+			"cmds/deco.ts: bundles to other code when loaded on use, which tsconfig.json options such as jsxFactory or experimentalDecorators do not reach",
+			"cmds/view.tsx: bundles to other code when loaded on use, which tsconfig.json options such as jsxFactory or experimentalDecorators do not reach",
+		]);
+		expect(readdirSync(dir).filter((name) => name.startsWith(".crust-"))).toEqual([]);
+		const lazyBundle = join(dir, "lazy", "cli.js");
+		const eagerBundle = join(dir, "eager", "cli.js");
+		await execScriptBuild("node", join(dir, "cli.ts"), lazyBundle, {
+			...settings(dir),
+			lazyCommands: modules,
+		});
+		await execScriptBuild("node", join(dir, "cli.ts"), eagerBundle, settings(dir));
+		const run = (bundle: string) =>
+			spawnSync(node!, [bundle, "resolved"], { encoding: "utf8", timeout: 10_000 }).stdout;
+		expect(run(lazyBundle)).toBe("alias base internal sibling 1.2.3\n");
+		expect(run(lazyBundle)).toBe(run(eagerBundle));
 	}, 60_000);
 
 	it.each([

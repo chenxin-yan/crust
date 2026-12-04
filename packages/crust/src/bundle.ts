@@ -122,15 +122,18 @@ const stubSource = (file, stubs) =>
 	'const K = Symbol.for("crust.commandDefinition");\n' +
 	stubs.map((stub, i) => "const c" + i + " = defineCommand(" + JSON.stringify(stub.name) + ", " + JSON.stringify(stub.meta) + ", (command) => load()[" + JSON.stringify(stub.exportNames[0]) + "][K].recipe(command));\n").join("") +
 	"export { " + stubs.flatMap((stub, i) => stub.exportNames.map((exportName) => "c" + i + " as " + JSON.stringify(exportName))).join(", ") + " };\n";
-const lazyPlugin = (modules) => ({ name: "crust-lazy-commands", setup(build) {
-	const files = Object.keys(modules);
-	build.onLoad({ filter: new RegExp("^(?:" + files.map(RegExp.escape).join("|") + ")$") }, ({ path }) => ({ contents: stubSource(path, modules[path]), loader: "js" }));
+const realModules = (build) => {
 	// Its own path, since the bundler keys a module by path whatever its namespace.
 	build.onResolve({ filter: /^crust-lazy-real:/ }, ({ path }) => ({ path: path.slice("crust-lazy-real:".length) + LAZY_REAL, namespace: "crust-lazy-real" }));
 	build.onLoad({ filter: /.*/, namespace: "crust-lazy-real" }, async ({ path }) => {
 		const file = path.slice(0, -LAZY_REAL.length);
 		return { contents: await Bun.file(file).text(), loader: loaderOf(file), resolveDir: dirname(file) };
 	});
+};
+const lazyPlugin = (modules) => ({ name: "crust-lazy-commands", setup(build) {
+	const files = Object.keys(modules);
+	build.onLoad({ filter: new RegExp("^(?:" + files.map(RegExp.escape).join("|") + ")$") }, ({ path }) => ({ contents: stubSource(path, modules[path]), loader: "js" }));
+	realModules(build);
 } });
 const probe = { entrypoints: options.build.entrypoints, target: options.build.target, format: "esm", external: options.build.external ?? [], define: { ...DEFINE, ...options.build.define }, throw: false };
 const named = (file) => relative(process.cwd(), file);
@@ -212,6 +215,28 @@ if (options.lazyVerify) {
 			return undefined;
 		})();
 		if (reason !== undefined) kept.push(named(file) + ": " + reason);
+	}
+	// tsconfig.json's transpile options, such as jsxFactory or experimentalDecorators, do not reach
+	// the contents an onLoad returns: keep a module only where it bundles to the same code both ways.
+	const { mkdtemp, rm } = await import("node:fs/promises");
+	const checks = await mkdtemp(resolve(".crust-lazy-check-"));
+	try {
+		for (const file of Object.keys(modules)) {
+			const entries = ["", "crust-lazy-real:"].map((prefix, i) => ({ path: resolve(checks, i + ".js"), code: "export * from " + JSON.stringify(prefix + file) + ";\n" }));
+			for (const entry of entries) await Bun.write(entry.path, entry.code);
+			const result = await Bun.build({ ...probe, entrypoints: entries.map((entry) => entry.path), minify: true, plugins: [{ name: "crust-lazy-real", setup: realModules }] });
+			const code = result.success ? await Promise.all(["0.js", "1.js"].map((name) => result.outputs.find((output) => output.path.endsWith(name)).text())) : [];
+			const reason =
+				!result.success ? "could not be bundled to load on use (" + String(result.logs[0]).split("\n")[0] + ")"
+				: code[0] !== code[1] ? "bundles to other code when loaded on use, which tsconfig.json options such as jsxFactory or experimentalDecorators do not reach"
+				: undefined;
+			if (reason !== undefined) {
+				kept.push(named(file) + ": " + reason);
+				delete modules[file];
+			}
+		}
+	} finally {
+		await rm(checks, { recursive: true, force: true });
 	}
 	// A module whose graph has a top-level await cannot be require()d; the bundler names the module.
 	while (Object.keys(modules).length > 0) {
@@ -391,13 +416,13 @@ const jsonArray = (value: JsonValue | undefined): ReadonlyArray<JsonValue> =>
  *
  * Two Bun driver runs. The first takes the bundler's static graph and, for each project module
  * the entry imports statically, its source as `Bun.Transpiler` prints it, or why it cannot be
- * lazy: its source cannot be transpiled, it imports the entry, or it is in an import cycle. This process judges each source
- * ({@link commandModuleSource}); a module that exports no `defineCommand()` result is not a
- * command module and stays eager without a line. The second run imports only the command
- * modules that passed, as the
- * Command Snapshot pass imports them, keeps those whose exports are all command definitions,
- * none `inline`, with JSON metadata, and drops each a bundle cannot `require()` because it
- * reaches a top-level await.
+ * lazy: its source cannot be transpiled, it imports the entry, or it is in an import cycle. This
+ * process judges each source ({@link commandModuleSource}); a module that exports no
+ * `defineCommand()` result is not a command module and stays eager without a line. The second run
+ * imports only the command modules that passed, as the Command Snapshot pass imports them, keeps
+ * those whose exports are all command definitions, none `inline`, with JSON metadata, that bundle
+ * to the same code when loaded on use as when imported, and drops each a bundle cannot `require()`
+ * because it reaches a top-level await.
  */
 export async function discoverLazyCommands(
 	target: "bun" | "node",
