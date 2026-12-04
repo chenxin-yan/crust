@@ -458,6 +458,30 @@ describe("execScriptBuild with crust.external", () => {
 			},
 		);
 
+		it(`stages only the chunks a split bundle built by ${path} reaches`, async () => {
+			const directory = await project();
+			await writeFile(join(directory, "a.ts"), 'export const a = () => "a-marker";\n');
+			// Bun splits a.ts at this import() before dropping `unused`, and emits a chunk nothing loads.
+			await writeFile(
+				join(directory, "lib.ts"),
+				'export const unused = () => import("./a.ts");\nexport const used = 1;\n',
+			);
+			await writeFile(
+				join(directory, "cli.ts"),
+				'import { a } from "./a.ts";\nimport { used } from "./lib.ts";\nconsole.log(a(), used);\n',
+			);
+			const outfile = join(directory, "out", "cli.js");
+			await execScriptBuild(
+				"node",
+				join(directory, "cli.ts"),
+				outfile,
+				settings(directory, { bunPlugins, external: ["fake-esm"] }),
+			);
+			const bin = await readdir(join(directory, "out"));
+			expect(bin.toSorted()).toEqual([expect.stringMatching(/^_chunk-\w+\.js$/), "cli.js"]);
+			expect(await readFile(outfile, "utf8")).toContain(`./${bin.toSorted()[0]}`);
+		});
+
 		it(`refuses a file an import emits beside a split bundle built by ${path}`, async () => {
 			const directory = await project();
 			await writeFile(join(directory, "asset.bin"), "payload\n");

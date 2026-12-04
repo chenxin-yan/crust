@@ -368,7 +368,18 @@ export async function execScriptBuild(
 					`Build failed for ${outfilePath}: an import emits ${asset} beside the bundle, which the installed CLI cannot locate.\n  Move the file into a crust.include directory and read it with artifactPath().`,
 				);
 			}
-			for (const name of outputs) {
+			// Bun also emits a chunk for an `import()` whose caller tree-shaking dropped; nothing loads it.
+			const reachable = new Set([entryName]);
+			for (const name of reachable) {
+				const code = await readFile(join(outdir, name), "utf8");
+				// By file name alone, wherever it appears: a wrong match keeps a file, never drops one.
+				for (const chunk of outputs) {
+					if (code.includes(chunk)) {
+						reachable.add(chunk);
+					}
+				}
+			}
+			for (const name of reachable) {
 				await rename(join(outdir, name), join(dirname(outfilePath), name));
 			}
 		}
