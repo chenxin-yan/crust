@@ -368,6 +368,28 @@ describe("updateNotifier post-run hook", () => {
 			expect(getOutput()).toContain("1.0.0");
 			expect(getOutput()).toContain("2.0.0");
 		});
+
+		it("styles the notice for stderr, whatever stdout is", async () => {
+			vi.stubEnv("NO_COLOR", undefined);
+			vi.stubEnv("FORCE_COLOR", undefined);
+			vi.stubEnv("TERM", "xterm-256color");
+			const stdoutIsTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+			// Piped stdout, as in `my-cli | jq`, while stderr is a terminal.
+			Object.defineProperty(process.stdout, "isTTY", { value: false, configurable: true });
+			mockRegistryResponse("2.0.0");
+
+			try {
+				await runNotifier();
+			} finally {
+				if (stdoutIsTTY === undefined) {
+					Reflect.deleteProperty(process.stdout, "isTTY");
+				} else {
+					Object.defineProperty(process.stdout, "isTTY", stdoutIsTTY);
+				}
+			}
+
+			expect(getOutput()).toContain("\u001B[33m╭");
+		});
 	});
 
 	// ── Suppression ───────────────────────────────────────────────────────
