@@ -142,7 +142,7 @@ The build runs each argv twice, once as it runs and once from a copy of the pack
 - any output, error output or exit status differs between the two runs;
 - `--no-validate` skips the Command Snapshot, which lists the commands.
 
-A binary's runs use an executable for the build machine built like the shipped ones, with the text left out; binaries for other targets ship the same text. That is why the second run reports another platform.
+A binary's runs use an executable for the build machine built like the shipped ones, with the text left out; binaries for other targets ship the same text. That is why the second run reports another platform. A Windows build machine precomputes no binary.
 
 An output that exits non-zero or writes to stderr is left to the app. With precomputed output, a piped `--help` runs no Extension hooks and none of your entry's top-level code, and the build itself runs your CLI with these argvs: root `--help` and `--version` twice each first, and every other argv twice only when those two qualify. A CLI whose help has side effects, such as sending telemetry or writing files, should set `"crust": { "precompute": false }`, so the build never starts it. Set `"crust": { "precompute": false }` when help must run them, or when it depends on something the build cannot see, such as a file outside the package, the clock, or a runtime version.
 

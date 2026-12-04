@@ -646,6 +646,12 @@ type SelectedCompilers = {
 	) => Promise<Array<BuildArtifact>>;
 };
 
+/**
+ * Why a binary build runs no precompute passes on this machine. On Windows the check never prints
+ * the text, and the pass executable would need the `.exe` the build does not give it.
+ */
+const BINARY_PRECOMPUTE_WINDOWS = "binaries are not precomputed on a Windows build machine";
+
 const precomputeLine = (command: string, result: string | number) =>
 	`    ${dim("Precomputed:")} ${typeof result === "number" ? `${result} output(s) of --help and --version for ${command}` : `off for ${command}: ${result}`}`;
 
@@ -770,6 +776,9 @@ async function prepareBinaryPrecompute(
 		if (typeof setup === "string") {
 			return setup;
 		}
+		if (process.platform === "win32") {
+			return BINARY_PRECOMPUTE_WINDOWS;
+		}
 		const host = hostTarget(BUN_TARGETS);
 		if (host === null) {
 			return "the build machine runs no Bun binary target";
@@ -888,6 +897,9 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 						const setup = await precomputeSetup(command, entry, plan, bunRunner, argvs);
 						if (typeof setup === "string") {
 							return setup;
+						}
+						if (process.platform === "win32") {
+							return BINARY_PRECOMPUTE_WINDOWS;
 						}
 						const host = hostTarget(NODE_TARGETS);
 						if (host === null) {
