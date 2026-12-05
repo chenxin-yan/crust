@@ -7,6 +7,8 @@ import type {
 	ExtensionFlagsDef,
 	ExtensionHandler,
 	ExtensionHooks,
+	OwnedKeyRegistration,
+	OwnedKeyValidator,
 } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
@@ -122,44 +124,133 @@ function checkExtensionCommandNames(
 	}
 }
 
+interface OwnedSurfaceEntry<Def> {
+	readonly owners: Array<{ readonly extensionId: string; shared: boolean }>;
+	readonly validators: Array<OwnedKeyValidator<Def>>;
+}
+
+interface OwnedKeyRegistry {
+	readonly commands: ReadonlyMap<string, OwnedSurfaceEntry<CommandMeta>>;
+	readonly args: ReadonlyMap<string, OwnedSurfaceEntry<ArgDef>>;
+	readonly flags: ReadonlyMap<string, OwnedSurfaceEntry<FlagDef>>;
+}
+
+function collectSurface<Def>(
+	extensions: ReadonlyArray<ExtensionData>,
+	surface: "command" | "argument" | "flag",
+	entriesOf: (extension: ExtensionData) => ReadonlyArray<OwnedKeyRegistration<Def>>,
+): ReadonlyMap<string, OwnedSurfaceEntry<Def>> {
+	const map = new Map<string, OwnedSurfaceEntry<Def>>();
+	for (const extension of extensions) {
+		for (const registration of entriesOf(extension)) {
+			const existing = map.get(registration.key);
+			if (!existing) {
+				map.set(registration.key, {
+					owners: [{ extensionId: extension.id, shared: registration.shared }],
+					validators: registration.validate ? [registration.validate] : [],
+				});
+				continue;
+			}
+			const other = existing.owners.find((owner) => owner.extensionId !== extension.id);
+			if (other && !(other.shared && registration.shared)) {
+				throw new CrustError(
+					"DEFINITION",
+					`Extensions "${other.extensionId}" and "${extension.id}" both own ${surface} key "${registration.key}"`,
+					{ subject: "extension", name: extension.id, reason: "duplicate-owner" },
+				);
+			}
+			const own = existing.owners.find((owner) => owner.extensionId === extension.id);
+			if (own) {
+				// One exclusive claim makes the Extension's ownership exclusive, in either order.
+				own.shared &&= registration.shared;
+			} else {
+				existing.owners.push({ extensionId: extension.id, shared: registration.shared });
+			}
+			if (registration.validate) {
+				existing.validators.push(registration.validate);
+			}
+		}
+	}
+	return map;
+}
+
+function collectOwnedKeys(extensions: ReadonlyArray<ExtensionData>): OwnedKeyRegistry {
+	return {
+		commands: collectSurface(extensions, "command", (ext) => ext.owns.commands),
+		args: collectSurface(extensions, "argument", (ext) => ext.owns.args),
+		flags: collectSurface(extensions, "flag", (ext) => ext.owns.flags),
+	};
+}
+
 /**
- * Reject a definition key Core does not read that no installed Extension owns, such as one a
- * package adds through `ArgExtras`, `FlagExtras`, or `CommandExtras`: the key's type exists
- * whether or not its package is installed.
+ * Reject a definition key Core does not read that no installed Extension owns on that surface,
+ * and run any Extension-registered validator for owned keys present on the definition.
  */
-function checkOwnedKeys(node: CommandNode, path: string, owned: ReadonlySet<string>): void {
-	const check = (
-		definition: ArgDef | FlagDef | CommandMeta,
+function checkOwnedKeys(node: CommandNode, path: string, owned: OwnedKeyRegistry): void {
+	const check = <Def extends ArgDef | FlagDef | CommandMeta>(
+		definition: Def,
 		core: ReadonlySet<string>,
+		surface: ReadonlyMap<string, OwnedSurfaceEntry<Def>>,
 		subject: "command" | "argument" | "flag",
 		name: string,
 		label: string,
+		exclusiveGroup?: string,
 	) => {
-		const unowned = extraEntries(definition, core).find(
-			([key, value]) => value !== undefined && !owned.has(key),
-		);
-		if (!unowned) {
-			return;
+		for (const [key, value] of extraEntries(definition, core)) {
+			if (value === undefined) {
+				continue;
+			}
+			const entry = surface.get(key);
+			if (!entry) {
+				throw new CrustError(
+					"DEFINITION",
+					`${label} sets "${key}", which no installed Extension owns`,
+					{ subject, name, reason: "unowned-key" },
+				);
+			}
+			for (const validate of entry.validators) {
+				validate({
+					definition,
+					key,
+					name,
+					commandPath: path,
+					...(exclusiveGroup !== undefined && { exclusiveGroup }),
+				});
+			}
 		}
-		throw new CrustError(
-			"DEFINITION",
-			`${label} sets "${unowned[0]}", which no installed Extension owns`,
-			{ subject, name, reason: "unowned-key" },
-		);
 	};
-	check(node.meta, CORE_COMMAND_KEYS, "command", node.meta.name, `Command "${path}"`);
+	check(
+		node.meta,
+		CORE_COMMAND_KEYS,
+		owned.commands,
+		"command",
+		node.meta.name,
+		`Command "${path}"`,
+	);
 	for (const def of node.args) {
 		check(
 			def,
 			CORE_ARG_KEYS,
+			owned.args,
 			"argument",
 			def.name,
 			`Argument "<${def.name}>" of command "${path}"`,
 		);
 	}
 	for (const [name, def] of Object.entries(node.effectiveFlags)) {
-		for (const [flag, flagDef] of [[name, def], ...Object.entries(def.flags ?? {})] as const) {
-			check(flagDef, CORE_FLAG_KEYS, "flag", flag, `Flag "--${flag}" of command "${path}"`);
+		check(def, CORE_FLAG_KEYS, owned.flags, "flag", name, `Flag "--${name}" of command "${path}"`);
+		if (def.type === "exclusive") {
+			for (const [member, memberDef] of Object.entries(def.flags)) {
+				check(
+					memberDef,
+					CORE_FLAG_KEYS,
+					owned.flags,
+					"flag",
+					member,
+					`Flag "--${member}" of command "${path}"`,
+					name,
+				);
+			}
 		}
 	}
 }
@@ -270,6 +361,8 @@ export function buildExtensionTree(
 		return child;
 	};
 
+	const ownedKeys =
+		typeof __CRUST_BUILT__ === "undefined" ? collectOwnedKeys(extensions) : undefined;
 	const prepare = (
 		source: CommandNode,
 		path: string,
@@ -364,7 +457,9 @@ export function buildExtensionTree(
 				...hookContexts,
 			])?.checkProvidedFlags(prepared, prepared.inheritedDemands, prepared.demands, hookContexts);
 			flagShapes = checkReusedFlagShapes(prepared, path, ancestorFlagShapes ?? new Map());
-			checkOwnedKeys(prepared, path, new Set(extensions.flatMap((extension) => extension.owns)));
+			if (ownedKeys) {
+				checkOwnedKeys(prepared, path, ownedKeys);
+			}
 		}
 		contextRuntimeIn(
 			isRoot ? prepared.contexts.map(({ instance }) => instance) : prepared.providedContexts,

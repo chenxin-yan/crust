@@ -198,7 +198,12 @@ export function renderCommandPage(
 		for (const arg of command.args) {
 			const separator = arg.variadic === "afterDoubleDash" ? String.raw`Fl \- ` : "";
 			lines.push(`.It ${separator}Ar ${arg.name}${arg.variadic ? " ..." : ""}`);
-			const body = formatDescription(arg);
+			// Not `arg` itself: an Extension's argument field may share a name formatDescription reads.
+			const body = formatDescription({
+				description: arg.description,
+				default: arg.default,
+				choices: arg.choices,
+			});
 			if (body) {
 				lines.push(...bodyLines(body));
 			}

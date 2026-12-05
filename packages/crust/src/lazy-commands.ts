@@ -11,7 +11,7 @@ export type CommandModuleSource = {
 	exportsDefinition: boolean;
 };
 
-const isNode = (value: unknown): value is AnyNode =>
+export const isNode = (value: unknown): value is AnyNode =>
 	typeof value === "object" &&
 	value !== null &&
 	"type" in value &&
@@ -67,6 +67,12 @@ const namesNoBinding = (parent: AnyNode | undefined, key: string): boolean => {
  *   so the real definition cannot leak from the module. Reads are counted on the tree, without
  *   scopes: a shorthand property is a read, a property key, member name or label is not, and a
  *   same-named inner binding counts, which only keeps a module eager.
+ * - A stub copies each command's name and metadata at build time, so they must be the same on
+ *   every machine by their shape: the name and metadata arguments of `defineCommand()`, and the
+ *   arguments of the method calls after it, hold only literals, `undefined`, object, array and
+ *   template literals of these, and names of top-level `const`s whose initializers follow the
+ *   same rule. An import, a global, a member expression or any other expression keeps the
+ *   module eager.
  */
 export function commandModuleSource(js: string): CommandModuleSource {
 	let program;
@@ -262,6 +268,96 @@ export function commandModuleSource(js: string): CommandModuleSource {
 				exports: {},
 				exportsDefinition,
 				reason: `refers to its own export ${local} besides declaring and exporting it`,
+			};
+		}
+	}
+	const constant = new Map(
+		[...declared].flatMap(([name, count]) =>
+			count === 1 ? [[name, initializers.get(name)] as const] : [],
+		),
+	);
+	const imported = new Set(
+		program.body.flatMap((node) =>
+			node.type === "ImportDeclaration"
+				? node.specifiers.map((specifier) => specifier.local.name)
+				: [],
+		),
+	);
+	const functions = new Set(
+		program.body.flatMap((node) => (node.type === "FunctionDeclaration" ? [node.id.name] : [])),
+	);
+	const followed = (node: AnyNode | null | undefined, seen: ReadonlySet<string>) =>
+		node?.type === "Identifier" && constant.has(node.name) && !seen.has(node.name)
+			? { node: constant.get(node.name), seen: new Set(seen).add(node.name) }
+			: { node, seen };
+	// What a command's name or metadata reads that may differ between machines, or nothing.
+	const variable = (
+		start: AnyNode | null | undefined,
+		from: ReadonlySet<string>,
+	): string | undefined => {
+		const { node, seen } = followed(start, from);
+		if (node === null || node === undefined) {
+			return undefined;
+		}
+		switch (node.type) {
+			case "Literal":
+				return "regex" in node || "bigint" in node ? `the literal ${node.raw}` : undefined;
+			case "TemplateLiteral":
+				return node.expressions.map((expression) => variable(expression, seen)).find(Boolean);
+			case "ArrayExpression":
+				return node.elements.map((element) => variable(element, seen)).find(Boolean);
+			case "ObjectExpression":
+				return node.properties
+					.map((property) =>
+						property.type === "Property" && property.kind === "init" && !property.method
+							? ((property.computed ? variable(property.key, seen) : undefined) ??
+								variable(property.value, seen))
+							: js.slice(property.start, property.end).split("\n")[0],
+					)
+					.find(Boolean);
+			case "Identifier":
+				if (imported.has(node.name)) {
+					return `the import ${node.name}`;
+				}
+				if (functions.has(node.name)) {
+					return `the function ${node.name}`;
+				}
+				return node.name === "undefined" ? undefined : `the global ${node.name}`;
+			default:
+				return js.slice(node.start, node.end).split("\n")[0];
+		}
+	};
+	const recipe = (node: AnyNode | undefined) => {
+		const resolved = followed(node, new Set()).node;
+		return (
+			resolved?.type === "ArrowFunctionExpression" ||
+			resolved?.type === "FunctionExpression" ||
+			(resolved?.type === "Identifier" && functions.has(resolved.name))
+		);
+	};
+	// The name and metadata of `defineCommand(name, metadata, recipe)` or `defineCommand(name,
+	// recipe)`, then every argument of a method called on the definition, such as `.as(name)`.
+	const definitionReads = (
+		start: AnyNode | null | undefined,
+		from: ReadonlySet<string>,
+	): string | undefined => {
+		const { node, seen } = followed(start, from);
+		if (node?.type !== "CallExpression") {
+			return undefined;
+		}
+		const [name, metadata] = node.arguments;
+		return node.callee.type === "MemberExpression"
+			? (node.arguments.map((argument) => variable(argument, seen)).find(Boolean) ??
+					definitionReads(node.callee.object, seen))
+			: (variable(name, seen) ?? (recipe(metadata) ? undefined : variable(metadata, seen)));
+	};
+	for (const local of new Set(Object.values(exported))) {
+		const read = definitionReads(initializers.get(local), new Set([local]));
+		if (read !== undefined) {
+			return {
+				exports: {},
+				exportsDefinition,
+				reason: `the name or metadata of ${local} reads ${read}, which a stub would copy from the build machine`,
 			};
 		}
 	}

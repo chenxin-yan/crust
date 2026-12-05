@@ -1,6 +1,7 @@
 import { contextRuntimeIn, definingOf } from "../api/context-keys.ts";
 import type { AnyContextInstance } from "../api/context.ts";
 import type {
+	BindTextInput,
 	ExtensionDefaults,
 	ExtensionSetupContext,
 	ExtensionContext,
@@ -11,12 +12,14 @@ import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
 import {
 	bindStructuredInput,
+	convertStructuredInput,
+	mergeConvertedInput,
 	parseArgs,
 	parseStructured,
 	validateParsed,
 } from "../parsing/parser.ts";
 import type { ArgvParseResult } from "../parsing/parser.ts";
-import { applyOutputSchema, applySchemas } from "../parsing/schema.ts";
+import { applyOutputSchema, applySchemas, validateBoundSchemas } from "../parsing/schema.ts";
 import { flagEntries, flagsMayDeclare } from "../parsing/spellings.ts";
 import type { Awaitable, ExecuteOptions, OutputStream, RunInputPayload } from "../types.ts";
 import { createContextResolver } from "./context-resolver.ts";
@@ -277,6 +280,23 @@ async function dispatchIn(
 	let settingUp = false;
 	// Copied now: the context below is built later, and the caller's array may have changed by then.
 	const contextArgv = [...argv];
+	function bindText(payload: BindTextInput): void;
+	function bindText(payload: BindTextInput, options: { readonly validate: true }): Promise<void>;
+	function bindText(
+		payload: BindTextInput,
+		options?: { readonly validate?: true | undefined },
+	): void | Promise<void> {
+		if (options?.validate) {
+			return (async () => {
+				// Converted once, before the schemas run: what they check is what gets bound.
+				const converted = convertStructuredInput(resolvedNode, bound, payload, true);
+				await validateBoundSchemas(resolvedNode, mergeConvertedInput(bound, converted), payload);
+				// Merged over the current state: a binding made while the schemas ran stays.
+				bound = mergeConvertedInput(bound, converted);
+			})();
+		}
+		bound = bindStructuredInput(resolvedNode, bound, payload, true);
+	}
 	// Built on first use: an invocation no hook, handler, or renderer reads never pays for it.
 	let builtExtensionContext: ExtensionSetupContext | undefined;
 	const extensionContext = (): ExtensionSetupContext =>
@@ -306,9 +326,7 @@ async function dispatchIn(
 			bindInput(payload: RunInputPayload) {
 				bound = bindStructuredInput(resolvedNode, bound, payload);
 			},
-			bindText(payload: RunInputPayload) {
-				bound = bindStructuredInput(resolvedNode, bound, payload, true);
-			},
+			bindText,
 			stdin: output.io.stdin,
 			stdout: output.io.stdout,
 			stderr: output.io.stderr,

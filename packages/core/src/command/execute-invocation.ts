@@ -89,8 +89,8 @@ export async function executeInvocation(
 	const signal = options?.signal
 		? AbortSignal.any([options.signal, controller.signal])
 		: controller.signal;
-	// Literal property access, tested by the `if` itself: `crust build` defines the marker as
-	// `"1"`, and a bundler drops the branch with its import. Through a variable, esbuild keeps it.
+	// Tested by the `if` itself: `crust build` defines `__CRUST_BUILT__` as `true`, the test folds
+	// to `false`, and a bundler drops the branch with its import. Through a variable, esbuild keeps it.
 	if (typeof __CRUST_BUILT__ === "undefined") {
 		const snapshotPath = process.env[SNAPSHOT_PATH_ENV];
 		if (snapshotPath) {

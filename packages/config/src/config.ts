@@ -676,7 +676,7 @@ export function defineConfig<
 			: ` (${inUser(key) ? userName : projectName} only)`;
 	const width = Math.max(0, ...keys.map((key) => key.length));
 	const extension = defineExtension(`crust:config:${name}`)
-		.owns("config")
+		.owns({ flags: { config: { shared: true } } })
 		.setup(startRun)
 		// Only when the action will run, so `--help` reads no file, and after every setup, so what
 		// `--input` gave and where a `-C` flag went are settled, whatever the `.extend()` order.
