@@ -164,13 +164,6 @@ describe("planBuild", () => {
 		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ precompute: false });
 	});
 
-	it("plans lazy loading unless crust.lazy is false", () => {
-		writePackageJson({ crust: { runtime: "bun", artifact: "binary" } });
-		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ lazy: true });
-		writePackageJson({ crust: { runtime: "bun", artifact: "binary", lazy: false } });
-		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ lazy: false });
-	});
-
 	it("plans node standalone binaries over Node's own target table", () => {
 		writePackageJson({
 			crust: { runtime: "node", artifact: "binary", targets: [...NODE_TARGETS.targets] },
@@ -590,7 +583,7 @@ describe("resolveBinEntries", () => {
 });
 
 describe("readCrustConfig", () => {
-	it("accepts the eight documented keys and nothing else", () => {
+	it("accepts the seven documented keys and nothing else", () => {
 		expect(readCrustConfig({ name: "x" })).toEqual({});
 		expect(
 			readCrustConfig({
@@ -601,7 +594,6 @@ describe("readCrustConfig", () => {
 					bunPlugins: ["./p.ts"],
 					include: ["t"],
 					external: ["typescript"],
-					lazy: false,
 					precompute: false,
 				},
 			}),
@@ -612,22 +604,16 @@ describe("readCrustConfig", () => {
 			bunPlugins: ["./p.ts"],
 			include: ["t"],
 			external: ["typescript"],
-			lazy: false,
 			precompute: false,
 		});
 		for (const key of ["bunPlugin", "entry", "target", "externals"]) {
 			expect(() => readCrustConfig({ crust: { [key]: [] } })).toThrow(
-				`Unknown package.json crust key "${key}". Allowed keys: runtime, artifact, targets, bunPlugins, include, external, lazy, precompute`,
+				`Unknown package.json crust key "${key}". Allowed keys: runtime, artifact, targets, bunPlugins, include, external, precompute`,
 			);
 		}
 		for (const precompute of ["false", 0, null, []]) {
 			expect(() => readCrustConfig({ crust: { precompute } })).toThrow(
 				`package.json crust.precompute must be true or false, got ${JSON.stringify(precompute)}.`,
-			);
-		}
-		for (const lazy of ["false", 0, null, []]) {
-			expect(() => readCrustConfig({ crust: { lazy } })).toThrow(
-				`package.json crust.lazy must be true or false, got ${JSON.stringify(lazy)}.`,
 			);
 		}
 		for (const external of ["typescript", ["typescript", 1], { typescript: true }]) {
@@ -664,7 +650,6 @@ describe("readCrustConfig", () => {
 		expect(Object.keys(crust.properties)).toEqual([...CRUST_CONFIG_KEYS]);
 		expect(crust.properties.runtime.enum).toEqual([...BUILD_RUNTIMES]);
 		expect(crust.properties.artifact.enum).toEqual([...ARTIFACT_KINDS]);
-		expect(crust.properties.lazy.type).toBe("boolean");
 		expect(crust.properties.precompute.type).toBe("boolean");
 		expect(crust.properties.targets.items.enum).toEqual([
 			...BUN_TARGETS.targets,

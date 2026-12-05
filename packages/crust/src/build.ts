@@ -110,7 +110,6 @@ export const CRUST_CONFIG_KEYS = [
 	"bunPlugins",
 	"include",
 	"external",
-	"lazy",
 	"precompute",
 ] as const;
 
@@ -122,7 +121,6 @@ type CrustConfig = {
 	bunPlugins?: Array<string>;
 	include?: Array<string>;
 	external?: Array<string>;
-	lazy?: boolean;
 	precompute?: boolean;
 };
 
@@ -210,14 +208,6 @@ export function readCrustConfig(pkg: JsonObject): CrustConfig {
 			);
 		}
 		config.external = external;
-	}
-	if (crust.lazy !== undefined) {
-		if (typeof crust.lazy !== "boolean") {
-			throw new Error(
-				`package.json crust.lazy must be true or false, got ${JSON.stringify(crust.lazy)}.`,
-			);
-		}
-		config.lazy = crust.lazy;
 	}
 	if (crust.precompute !== undefined) {
 		if (typeof crust.precompute !== "boolean") {
@@ -514,7 +504,6 @@ type CommonBuildPlan = DistributeBuildPlan & {
 	bunPlugins: Array<string>;
 	minify: boolean;
 	bytecode: boolean;
-	lazy: boolean;
 	/** Ship `--help` and `--version` output rendered by the build (`crust.precompute`). */
 	precompute: boolean;
 };
@@ -602,7 +591,6 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 		validate: options.validate ?? true,
 		minify: options.minify ?? true,
 		bytecode: bunBinary && (options.bytecode ?? true),
-		lazy: config.lazy ?? true,
 		precompute: config.precompute ?? true,
 	};
 
@@ -710,10 +698,10 @@ async function buildPackageBundle(
 		if (typeof setup === "string") {
 			return setup;
 		}
-		// The entry's static imports of externals and shared chunks evaluate before its own code, so
+		// The bundle's static imports of externals are hoisted above the check and evaluate first, so
 		// the check would follow whatever they print or do, which the app's output then repeats.
 		if (plan.external.length > 0) {
-			return "crust.external splits the bundle, whose imports run before the check";
+			return "with crust.external, the bundle's imports of external packages run before the check";
 		}
 		let runtime: PrecomputeRuntime;
 		if (target === "bun") {
@@ -1055,17 +1043,7 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 							),
 						);
 					}
-					const chunks = await execBuild(
-						entry,
-						outfile,
-						target,
-						plan,
-						compiler.runner,
-						targetPrefix,
-					);
-					if (chunks > 0) {
-						io.stdout(`    ${dim("Lazy:")} ${chunks} chunk(s) loaded on use`);
-					}
+					await execBuild(entry, outfile, target, plan, compiler.runner, targetPrefix);
 				},
 			};
 			return runDistributeBuild(plan, distribution, io, reports);
