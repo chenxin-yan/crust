@@ -76,11 +76,6 @@
 						"type": "string"
 					}
 				},
-				"lazy": {
-					"description": "Load code the CLI reaches only through import() when a command first runs it, not at start-up. Default true. Applies to Bun binaries, which embed each import() as its own chunk; in a lazily imported module, import.meta.url and import.meta.path then name that chunk instead of the executable (import.meta.dir is unchanged). false builds one inlined bundle.",
-					"type": "boolean",
-					"default": true
-				},
 				"precompute": {
 					"description": "Ship the --help and --version output crust build renders (runtime packages and binaries), printed without loading the app when no standard stream is a terminal (not on Windows, not with FORCE_COLOR). Default true. The build turns it off for a command, and says why, when the output depends on the environment, the platform or the working directory; set false when it depends on something the build cannot detect, or when help must run Extension hooks or the app's own code.",
 					"type": "boolean",

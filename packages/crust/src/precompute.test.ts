@@ -173,12 +173,12 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 
 	const nodeHost = hostTarget(NODE_TARGETS);
 	const binaries = [
-		...[true, false].map((lazy) => ({
-			form: `a Bun binary (crust.lazy ${lazy})`,
-			crust: { runtime: "bun", artifact: "binary", lazy },
+		{
+			form: "a Bun binary",
+			crust: { runtime: "bun", artifact: "binary" },
 			path: executable,
 			preload: (marker: string) => ({ BUN_OPTIONS: `--preload ${marker}` }),
-		})),
+		},
 		{
 			form: "a Node single executable",
 			crust: { runtime: "node", artifact: "binary" },
@@ -224,6 +224,34 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 			expect(ran(["-h"]).ran).toBe("true");
 			expect(ran(["greet"])).toMatchObject({ stdout: "anon\n", ran: "true" });
 		},
+	);
+
+	// With Bun's code splitting, shared.ts, which the entry and an import()ed module both use, ran in
+	// a chunk before the check, so its line printed before the precomputed text, which repeats it.
+	it.skipIf(executable === null)(
+		"prints a module the entry shares with an import()ed one once for a piped --version of a Bun binary",
+		async () => {
+			const source =
+				'import { value } from "./shared.ts";\n' +
+				'if (process.argv[2] === "later") console.log((await import("./lazy.ts")).value);\n' +
+				entry("value");
+			expect(
+				await buildProject(
+					source,
+					{ runtime: "bun", artifact: "binary" },
+					{
+						files: {
+							"src/shared.ts": 'console.log("BANNER");\nexport const value = "ready";\n',
+							"src/lazy.ts": 'export { value } from "./shared.ts";\n',
+						},
+					},
+				),
+			).toEqual(["Precomputed: 3 output(s) of --help and --version for pre"]);
+			const app = spawn(executable!, ["--version"], { FORCE_COLOR: "0" });
+			expect(app).toEqual({ stdout: "BANNER\npre v1.2.3\n", stderr: "", status: 0 });
+			expect(spawn(executable!, ["--version"])).toEqual(app);
+		},
+		120_000,
 	);
 
 	it.each([
@@ -280,7 +308,7 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		60_000,
 	);
 
-	it("stays off when crust.external splits the bundle", async () => {
+	it("stays off with crust.external", async () => {
 		// Its imports, here a package that prints a banner, run before the check would print.
 		expect(
 			await buildProject(
@@ -295,7 +323,7 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 				},
 			),
 		).toEqual([
-			"Precomputed: off for pre: crust.external splits the bundle, whose imports run before the check",
+			"Precomputed: off for pre: with crust.external, the bundle's imports of external packages run before the check",
 		]);
 		expect(existsSync(sidecar)).toBe(false);
 		expect(run(["--version"]).stdout).toBe("BANNER\npre v1.2.3\n");
