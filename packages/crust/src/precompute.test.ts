@@ -158,12 +158,12 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 
 	const nodeHost = hostTarget(NODE_TARGETS);
 	const binaries = [
-		...[true, false].map((lazy) => ({
-			form: `a Bun binary (crust.lazy ${lazy})`,
-			crust: { runtime: "bun", artifact: "binary", lazy },
+		{
+			form: "a Bun binary",
+			crust: { runtime: "bun", artifact: "binary" },
 			path: executable,
 			preload: (marker: string) => ({ BUN_OPTIONS: `--preload ${marker}` }),
-		})),
+		},
 		{
 			form: "a Node single executable",
 			crust: { runtime: "node", artifact: "binary" },

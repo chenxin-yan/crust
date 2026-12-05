@@ -128,8 +128,6 @@ Bun binaries are precompiled to [bytecode](https://bun.com/docs/compiler/bytecod
 - Cross-compiled targets need Bun 1.4.1 or later to embed bytecode; older versions build them without it.
 - `--bytecode` is rejected for runtime packages, which run on whatever Bun the user has, and for Node.js binaries, which use a different engine.
 
-Code your CLI reaches only through `import()` is loaded when a command first runs it, not at startup: a Bun binary embeds each `import()` as its own chunk, and the build prints how many under the target, such as `Lazy: 6 chunk(s) loaded on use`. In a lazily imported module, `import.meta.url` and `import.meta.path` name its chunk inside the binary instead of the binary itself; `import.meta.dir` is unchanged. Set `"crust": { "lazy": false }` to build one inlined bundle instead.
-
 ### Precomputed help and version
 
 Runtime packages and binaries print `--help`, `--version` and `<command> --help` without loading your app when none of stdin, stdout and stderr is a terminal (a pipe, a file, an agent), outside Windows, and with `FORCE_COLOR` unset: `crust build` runs the built CLI for each of them and ships what it printed, in `bin/<command>.precomputed.json` beside a package's bundle, or embedded in each binary (a Node.js binary carries it as a single-executable asset), read only for these argvs. Only that exact argv qualifies; an alias, `-h`, an extra flag or another order runs the app as before, and so does a program that imports a package's bundle instead of running it. The build prints one line per command, such as `Precomputed: 32 output(s) of --help and --version for my-cli`.
@@ -316,7 +314,7 @@ Use it for packages the CLI needs on disk at runtime:
 - packages the CLI spawns or reads files from, such as running `typescript`'s `tsc`, even if never imported;
 - very large dependencies you would rather install than bundle.
 
-Only Node and Bun runtime packages support `crust.external` (binaries reject it). Each entry must be a publishable `dependencies` key, and `@crustjs/*` packages (or third-party packages depending on `@crustjs/core`) must stay bundled. Dynamic `import()` calls split into separate chunks so unused externals aren't loaded at startup; on Node.js, use a default import or `require()` for CommonJS externals. See [`crust.external` rules](/docs/modules/crust#packagejson-configuration).
+Only Node and Bun runtime packages support `crust.external` (binaries reject it). Each entry must be a publishable `dependencies` key, and `@crustjs/*` packages (or third-party packages depending on `@crustjs/core`) must stay bundled. Each command ships as one bundle file. A static `import` of an external loads it at startup, as it does from source; load an external a command needs only sometimes with `await import("pkg")` or `require("pkg")` where it is used, so a missing optional dependency fails only that command. The build fails when a module your entry reaches only through `import()` or `require()` imports an external statically and no module the entry imports statically imports it: one bundle file would load it at startup instead of on use. On Node.js, use a default import or `require()` for CommonJS externals. See [`crust.external` rules](/docs/modules/crust#packagejson-configuration).
 
 ### Read `name` and `version` from `package.json`
 

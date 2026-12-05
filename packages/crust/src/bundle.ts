@@ -1,20 +1,10 @@
 import { randomBytes } from "node:crypto";
-import {
-	chmod,
-	mkdir,
-	mkdtemp,
-	readdir,
-	readFile,
-	realpath,
-	rename,
-	rm,
-	writeFile,
-} from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { chmod, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
-import type { JsonObject, JsonValue } from "@crustjs/utils/json";
+import type { JsonValue } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 
 import { bunCompileTarget, processOutput, resolveBunBuildRunner } from "./compilers.ts";
@@ -54,7 +44,6 @@ type BunPluginDriverBuild = {
 	| {
 			target: "bun";
 			compile: { target: string; outfile: string; autoloadBunfig: false };
-			splitting?: true;
 			bytecode?: true;
 			format?: "esm";
 	  }
@@ -62,10 +51,6 @@ type BunPluginDriverBuild = {
 			target: "bun" | "node";
 			format: "esm";
 			external: ReadonlyArray<string>;
-			/** With `outdir` and `naming`: Bun writes the entry and its chunks there. */
-			splitting?: boolean;
-			outdir?: string;
-			naming?: { entry: string; chunk: string };
 	  }
 );
 
@@ -130,7 +115,7 @@ if (options.metafile) {
 	// A JSON string by Bun's types; an object in Bun 1.4.0 to 1.4.5.
 	await Bun.write(options.metafile, typeof result.metafile === "string" ? result.metafile : JSON.stringify(result.metafile));
 }
-if (!options.build.compile && !options.build.outdir) {
+if (!options.build.compile) {
 	if (result.outputs.length !== 1) {
 		// Same refusal as \`bun build --outfile\`: a file-type asset import yields entry + asset.
 		console.error("error: cannot write multiple output files without an output directory");
@@ -152,11 +137,6 @@ export type BundleSettings = {
 	 * it with its own runtime, so it always matches; Node cannot read it.
 	 */
 	bytecode?: boolean;
-	/**
-	 * Load code reached only through `import()` on use (`crust.lazy`): a Bun standalone executable
-	 * embeds each `import()` as its own chunk (`--splitting`).
-	 */
-	lazy: boolean;
 	/** Bun bundler plugin specifiers; when present the build runs through the generated `Bun.build` driver. */
 	bunPlugins: ReadonlyArray<string>;
 	/** Package names left as bare imports (`crust.external`); runtime packages only. */
@@ -204,19 +184,11 @@ async function runBunPluginDriver(
  * This avoids in-process compiler issues seen on some host/target
  * combinations while still supporting env-file loading natively.
  *
- * With `settings.lazy`, each `import()` becomes a chunk embedded in the executable, so a
- * command loads the lazily imported code (and its Node built-ins) only when it runs it;
- * unsplit, Bun inlines that code and hoists its external imports to start-up. The one
- * observable difference: in a lazily imported module, `import.meta.url` and
- * `import.meta.path` name its chunk inside the executable instead of the executable
- * (`import.meta.dir` is the same).
- *
  * @param entryPath - Absolute path to the entry file
  * @param outfilePath - Absolute path to the output binary
  * @param target - Bun compile target
  * @param runner - The selected Bun compiler (`resolveBinaryCompiler`)
  * @param entryPrefix - Code put before the entry's own, on its first line (see `execScriptBuild`)
- * @returns The number of chunks loaded on use; 0 when nothing was split
  * @throws {Error} If the build fails
  */
 export async function execBuild(
@@ -226,100 +198,6 @@ export async function execBuild(
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
 	entryPrefix?: string,
-): Promise<number> {
-	if (!settings.lazy) {
-		await compileExecutable(
-			entryPath,
-			outfilePath,
-			target,
-			settings,
-			runner,
-			undefined,
-			entryPrefix,
-		);
-		return 0;
-	}
-	// Only read back to count the chunks; never staged.
-	const metafile = `${outfilePath}.metafile.json`;
-	try {
-		try {
-			await compileExecutable(
-				entryPath,
-				outfilePath,
-				target,
-				settings,
-				runner,
-				metafile,
-				entryPrefix,
-			);
-		} catch (error) {
-			if (!(error instanceof Error)) {
-				throw error;
-			}
-			throw new Error(
-				`${error.message}\n  If splitting import()ed code into chunks caused this, set package.json "crust": { "lazy": false } to build without it.`,
-				{ cause: error },
-			);
-		}
-		const meta = parseJsonText(await readFile(metafile, "utf8"));
-		return isJsonObject(meta) && isJsonObject(meta.outputs)
-			? countLazyChunks(meta.outputs, entryPath, settings.cwd)
-			: 0;
-	} finally {
-		await rm(metafile, { force: true });
-	}
-}
-
-/**
- * Chunks the entry reaches only through `import()`, from a Bun metafile's `outputs`. A chunk
- * the entry imports statically loads at start-up, and Bun also writes a chunk for an
- * `import()` whose caller tree shaking dropped (Bun 1.3); neither is counted.
- */
-function countLazyChunks(outputs: JsonObject, entryPath: string, cwd: string): number {
-	const reach = (from: string, kinds: ReadonlyArray<string>): Set<string> => {
-		const reached = new Set([from]);
-		for (const name of reached) {
-			const output = outputs[name];
-			const imports: ReadonlyArray<JsonValue> =
-				isJsonObject(output) && Array.isArray(output.imports) ? output.imports : [];
-			for (const edge of imports) {
-				if (
-					isJsonObject(edge) &&
-					typeof edge.path === "string" &&
-					typeof edge.kind === "string" &&
-					kinds.includes(edge.kind)
-				) {
-					reached.add(edge.path);
-				}
-			}
-		}
-		return reached;
-	};
-	const entry = Object.keys(outputs).find((name) => {
-		const output = outputs[name];
-		return (
-			isJsonObject(output) &&
-			typeof output.entryPoint === "string" &&
-			resolve(cwd, output.entryPoint) === entryPath
-		);
-	});
-	if (entry === undefined) {
-		return 0;
-	}
-	return (
-		reach(entry, ["import-statement", "dynamic-import"]).size -
-		reach(entry, ["import-statement"]).size
-	);
-}
-
-async function compileExecutable(
-	entryPath: string,
-	outfilePath: string,
-	target: BunTarget,
-	settings: BundleSettings,
-	runner: BuildRunner,
-	metafile: string | undefined,
-	entryPrefix: string | undefined,
 ): Promise<void> {
 	const compileTarget = bunCompileTarget(target, runner);
 	if (settings.bunPlugins.length > 0 || entryPrefix !== undefined) {
@@ -334,9 +212,6 @@ async function compileExecutable(
 				autoloadBunfig: false,
 			},
 		};
-		if (metafile !== undefined) {
-			build.splitting = true;
-		}
 		// Bytecode defaults to CommonJS output, which rejects top-level await in entry files.
 		if (settings.bytecode) {
 			build.bytecode = true;
@@ -348,7 +223,7 @@ async function compileExecutable(
 			settings,
 			runner,
 			undefined,
-			metafile,
+			undefined,
 			entryPrefix === undefined
 				? undefined
 				: { paths: [entryPath, await realpath(entryPath)], code: entryPrefix },
@@ -362,7 +237,6 @@ async function compileExecutable(
 		compileTarget,
 		settings.envFiles,
 		settings.bytecode,
-		metafile,
 	);
 	await runBuildProcess(runner, args, outfilePath, settings.cwd);
 }
@@ -374,8 +248,6 @@ export function createBunCompileArgs(
 	target: string,
 	envFiles: ReadonlyArray<string> = [],
 	bytecode = false,
-	/** Split each `import()` into a chunk and write Bun's metafile here (`crust.lazy`). */
-	splitMetafile?: string,
 ): Array<string> {
 	return [
 		"build",
@@ -384,7 +256,6 @@ export function createBunCompileArgs(
 		// started in, so an unresolvable consumer `preload` would kill it before
 		// user code. `.env` autoloading is intentionally left on.
 		"--no-compile-autoload-bunfig",
-		...(splitMetafile !== undefined ? ["--splitting", `--metafile=${splitMetafile}`] : []),
 		...toBunEnvFileArgs(envFiles),
 		"--env=PUBLIC_*",
 		"--define",
@@ -401,11 +272,72 @@ export function createBunCompileArgs(
 }
 
 /**
- * Chunks of a split runtime package bundle, flat beside it in `bin/` so `artifactPath` still
- * finds the package root. No command name starts with `_`, so a chunk cannot replace a bundle.
+ * A module the entry reaches only through `import()` or `require()` that statically imports an
+ * `external` package no module the entry reaches through static imports imports, from a Bun
+ * metafile. A one-file bundle hoists every static import to its top, so that package would load
+ * at start-up instead of on use, and a missing optional dependency would fail every command.
+ * Paths are resolved against `cwd`: Bun 1.3 writes the imports' paths absolute, its keys relative.
  */
-const CHUNK_NAMING = "_chunk-[hash].[ext]";
-const CHUNK_PATTERN = /^_chunk-\w+\.js$/;
+function externalHoistedToStartup(
+	meta: JsonValue,
+	external: ReadonlyArray<string>,
+	cwd: string,
+): { module: string; specifier: string } | undefined {
+	const inputs = isJsonObject(meta) && isJsonObject(meta.inputs) ? meta.inputs : {};
+	const outputs = isJsonObject(meta) && isJsonObject(meta.outputs) ? meta.outputs : {};
+	const modules = new Map<
+		string,
+		{ name: string; imports: Array<{ path: string; kind: string; external: boolean }> }
+	>();
+	for (const [name, input] of Object.entries(inputs)) {
+		const edges: ReadonlyArray<JsonValue> =
+			isJsonObject(input) && Array.isArray(input.imports) ? input.imports : [];
+		modules.set(resolve(cwd, name), {
+			name,
+			imports: edges.flatMap((edge) =>
+				isJsonObject(edge) && typeof edge.path === "string" && typeof edge.kind === "string"
+					? [{ path: edge.path, kind: edge.kind, external: edge.external === true }]
+					: [],
+			),
+		});
+	}
+	const entries = Object.values(outputs).flatMap((output) =>
+		isJsonObject(output) && typeof output.entryPoint === "string"
+			? [resolve(cwd, output.entryPoint)]
+			: [],
+	);
+	const reach = (staticOnly: boolean): Set<string> => {
+		const reached = new Set(entries);
+		for (const path of reached) {
+			for (const edge of modules.get(path)?.imports ?? []) {
+				if (!edge.external && (!staticOnly || edge.kind === "import-statement")) {
+					reached.add(resolve(cwd, edge.path));
+				}
+			}
+		}
+		return reached;
+	};
+	const isPackage = (specifier: string) =>
+		external.some((name) => specifier === name || specifier.startsWith(`${name}/`));
+	const staticImports = (path: string) =>
+		(modules.get(path)?.imports ?? []).filter(
+			(edge) => edge.external && edge.kind === "import-statement" && isPackage(edge.path),
+		);
+	const eager = reach(true);
+	const atStartup = new Set(
+		[...eager].flatMap((path) => staticImports(path).map((edge) => edge.path)),
+	);
+	for (const path of reach(false)) {
+		if (eager.has(path)) {
+			continue;
+		}
+		const hoisted = staticImports(path).find((edge) => !atStartup.has(edge.path));
+		if (hoisted !== undefined) {
+			return { module: modules.get(path)?.name ?? path, specifier: hoisted.path };
+		}
+	}
+	return undefined;
+}
 
 /** Runs one compiler step; returns its output, which a successful step may still print (warnings). */
 export async function runBuildProcess(
@@ -453,15 +385,8 @@ export async function execScriptBuild(
 		target === "node" && /^#![^\n]*\bbun\b/.test(await readFile(entryPath, "utf8"))
 			? [entryPath, await realpath(entryPath)]
 			: undefined;
-	// A bundle inlines an `import()`ed module and hoists its external imports to the
-	// top, so every command would load them. Split instead: each `import()` becomes a
-	// chunk that imports its externals itself, written beside the bundle.
-	let outdir: string | undefined;
-	if (external.length > 0) {
-		await mkdir(dirname(outfilePath), { recursive: true });
-		outdir = await mkdtemp(join(dirname(outfilePath), ".crust-split-"));
-	}
-	const entryName = basename(outfilePath);
+	// Read back to find externals the one file would load at start-up; never staged.
+	const metafile = external.length > 0 ? `${outfilePath}.metafile.json` : undefined;
 	try {
 		if (settings.bunPlugins.length > 0 || stripShebang !== undefined || entryPrefix !== undefined) {
 			const build: BunPluginDriverBuild = {
@@ -472,18 +397,13 @@ export async function execScriptBuild(
 				format: "esm",
 				external,
 			};
-			if (outdir !== undefined) {
-				build.splitting = true;
-				build.outdir = outdir;
-				build.naming = { entry: entryName, chunk: CHUNK_NAMING };
-			}
 			await runBunPluginDriver(
 				build,
 				outfilePath,
 				settings,
 				runner,
 				stripShebang,
-				undefined,
+				metafile,
 				entryPrefix === undefined
 					? undefined
 					: { paths: [entryPath, await realpath(entryPath)], code: entryPrefix },
@@ -502,17 +422,9 @@ export async function execScriptBuild(
 					"--format",
 					"esm",
 					...external.flatMap((name) => ["--external", name]),
-					...(outdir !== undefined
-						? [
-								"--splitting",
-								"--outdir",
-								outdir,
-								"--entry-naming",
-								entryName,
-								"--chunk-naming",
-								CHUNK_NAMING,
-							]
-						: ["--outfile", outfilePath]),
+					...(metafile !== undefined ? [`--metafile=${metafile}`] : []),
+					"--outfile",
+					outfilePath,
 					...(minify ? ["--minify"] : []),
 					entryPath,
 				],
@@ -520,33 +432,21 @@ export async function execScriptBuild(
 				cwd,
 			);
 		}
-		if (outdir !== undefined) {
-			const outputs = await readdir(outdir);
-			const asset = outputs.find((name) => name !== entryName && !CHUNK_PATTERN.test(name));
-			if (asset !== undefined) {
-				// Bun refers to an emitted file by a path relative to the working directory, not the bundle.
+		if (metafile !== undefined) {
+			const hoisted = externalHoistedToStartup(
+				parseJsonText(await readFile(metafile, "utf8")),
+				external,
+				cwd,
+			);
+			if (hoisted !== undefined) {
 				throw new Error(
-					`Build failed for ${outfilePath}: an import emits ${asset} beside the bundle, which the installed CLI cannot locate.\n  Move the file into a crust.include directory and read it with artifactPath().`,
+					`Build failed for ${outfilePath}: ${hoisted.module} imports the crust.external package ${hoisted.specifier} with a static import, and the entry reaches ${hoisted.module} only through import() or require(). The bundle is one file, which would load ${hoisted.specifier} at start-up for every command.\n  In ${hoisted.module}, load it where it is used with await import(${JSON.stringify(hoisted.specifier)}), which behaves the same from source.`,
 				);
-			}
-			// Bun also emits a chunk for an `import()` whose caller tree-shaking dropped; nothing loads it.
-			const reachable = new Set([entryName]);
-			for (const name of reachable) {
-				const code = await readFile(join(outdir, name), "utf8");
-				// By file name alone, wherever it appears: a wrong match keeps a file, never drops one.
-				for (const chunk of outputs) {
-					if (code.includes(chunk)) {
-						reachable.add(chunk);
-					}
-				}
-			}
-			for (const name of reachable) {
-				await rename(join(outdir, name), join(dirname(outfilePath), name));
 			}
 		}
 	} finally {
-		if (outdir !== undefined) {
-			await rm(outdir, { recursive: true, force: true });
+		if (metafile !== undefined) {
+			await rm(metafile, { force: true });
 		}
 	}
 
