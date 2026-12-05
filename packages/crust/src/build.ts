@@ -526,6 +526,7 @@ type CommonBuildPlan = DistributeBuildPlan & {
 	bunPlugins: Array<string>;
 	minify: boolean;
 	bytecode: boolean;
+	/** Load command modules on first use (`crust.lazy`). */
 	lazy: boolean;
 	/** Ship `--help` and `--version` output rendered by the build (`crust.precompute`). */
 	precompute: boolean;
@@ -710,7 +711,7 @@ async function precomputeSetup(
  * printing them and each command module kept eager; without any when lazy loading is off or
  * `--no-validate` promises not to import the project's modules.
  */
-async function withLazyCommands<S extends BundleSettings & { validate: boolean }>(
+async function withLazyCommands<S extends BundleSettings & { lazy: boolean; validate: boolean }>(
 	target: "bun" | "node",
 	entry: string,
 	settings: S,
@@ -755,14 +756,9 @@ async function buildPackageBundle(
 ): Promise<void> {
 	const command = basename(outfile, ".js");
 	const settings = await withLazyCommands(target, entry, plan, runner, io);
-	let codeCacheOff = !plan.codeCache
-		? "crust.codeCache is false"
-		: plan.external.length > 0
-			? "crust.external splits the bundle into chunk files"
-			: undefined;
+	let codeCacheOff = !plan.codeCache ? "crust.codeCache is false" : undefined;
 	const codeCache = target === "node" && codeCacheOff === undefined;
 	const scriptPath = join(dirname(outfile), `_${basename(outfile)}`);
-	let chunks = 0;
 	/**
 	 * Builds the bundle with `entryPrefix` first: in the launcher when the bundle runs with a code
 	 * cache, so precomputed output never reads the bundle; in the bundle otherwise.
@@ -790,17 +786,17 @@ async function buildPackageBundle(
 				return;
 			}
 		}
-		chunks = await execScriptBuild(target, entry, outfile, settings, runner, entryPrefix);
+		await execScriptBuild(target, entry, outfile, settings, runner, entryPrefix);
 	};
 	const precomputed = async (): Promise<number | string> => {
 		const setup = await precomputeSetup(command, entry, plan, runner, argvs);
 		if (typeof setup === "string") {
 			return setup;
 		}
-		// The entry's static imports of externals and shared chunks evaluate before its own code, so
+		// The bundle's static imports of externals are hoisted above the check and evaluate first, so
 		// the check would follow whatever they print or do, which the app's output then repeats.
 		if (plan.external.length > 0) {
-			return "crust.external splits the bundle, whose imports run before the check";
+			return "with crust.external, the bundle's imports of external packages run before the check";
 		}
 		let runtime: PrecomputeRuntime;
 		if (target === "bun") {
@@ -847,20 +843,17 @@ async function buildPackageBundle(
 	if (target === "node") {
 		io.stdout(codeCacheLine(command, codeCacheOff));
 	}
-	if (chunks > 0) {
-		io.stdout(`    ${dim("Lazy:")} ${chunks} chunk(s) loaded on use`);
-	}
 }
 
 /**
- * Whether a Bun binary for `target` runs the JavaScript the passes ran. Bun builds
- * `process.platform` and `process.arch` into a compiled executable as constants, where the
- * platform pass B reports cannot reach them, so only a binary for the build machine's own
- * platform and architecture (any libc) is shown to print the passes' text.
+ * Whether a Bun binary for `target` is the one the passes ran: the build machine's own target.
+ * Bun builds `process.platform` and `process.arch` into a compiled executable as constants, where
+ * the platform pass B reports cannot reach them, and a binary for the other C library on the same
+ * platform and architecture can tell which it runs on (`process.report`), so no other binary is
+ * shown to print the passes' text.
  */
 function runsOnBuildMachine(target: BunTarget): boolean {
-	const { os, cpu } = BUN_TARGETS.info[target];
-	return os === process.platform && cpu === process.arch;
+	return target === hostTarget(BUN_TARGETS);
 }
 
 /**
@@ -893,8 +886,8 @@ async function prepareBinaryPrecompute(
 		if (host === null) {
 			return "the build machine runs no Bun binary target";
 		}
-		if (!plan.targets.some(runsOnBuildMachine)) {
-			return "no target is the build machine's platform and architecture, which Bun builds into the binary";
+		if (!plan.targets.includes(host)) {
+			return `no target is the build machine's own (${BUN_TARGETS.info[host].alias}), whose binary renders the text`;
 		}
 		const outputsFile = join(setup.scratch, `${command}.outputs.json`);
 		writeFileSync(outputsFile, "{}");
@@ -1153,21 +1146,11 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 						io.stdout(
 							precomputeLine(
 								command,
-								`Bun builds the platform and architecture into a ${BUN_TARGETS.info[target].alias} binary, which the build machine cannot run`,
+								`the text is rendered by a binary for the build machine's own target, not a ${BUN_TARGETS.info[target].alias} one`,
 							),
 						);
 					}
-					const chunks = await execBuild(
-						entry,
-						outfile,
-						target,
-						await settings,
-						compiler.runner,
-						targetPrefix,
-					);
-					if (chunks > 0) {
-						io.stdout(`    ${dim("Lazy:")} ${chunks} chunk(s) loaded on use`);
-					}
+					await execBuild(entry, outfile, target, await settings, compiler.runner, targetPrefix);
 				},
 			};
 			return runDistributeBuild(plan, distribution, io, reports);

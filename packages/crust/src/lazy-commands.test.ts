@@ -234,7 +234,6 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 	const settings = (cwd: string): BundleSettings => ({
 		cwd,
 		minify: false,
-		lazy: true,
 		envFiles: [],
 		bunPlugins: [],
 		external: [],
@@ -504,30 +503,38 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		expect(result.stdout).toBe("hi\n");
 	}, 60_000);
 
-	// A lazy command module's require() is a chunk on the Bun target, which the 64 KiB gate counts.
-	it.each([
-		{ kib: 70, chunks: true },
-		{ kib: 1, chunks: false },
-	])(
-		"splits a Bun package at a lazy command module only from 64 KiB ($kib KiB)",
-		async ({ kib, chunks }) => {
-			const dir = project(`gate-${kib}`, {
-				"data.ts": `export const data = "${"x".repeat(kib * 1024)}";\n`,
+	// From source the entry imports big.ts statically, so fake-ext loads at start-up; the one-file
+	// bundle imports it at its top, the same. A module reached only through import() would fail the build.
+	it.each(["bun", "node"] as const)(
+		"builds a %s bundle whose lazy command module imports a crust.external package statically",
+		async (target) => {
+			const dir = project(`external-${target}`, {
+				"node_modules/fake-ext/package.json":
+					'{ "name": "fake-ext", "version": "1.0.0", "type": "module", "main": "index.js" }',
+				"node_modules/fake-ext/index.js":
+					'console.log("ext loaded");\nexport const value = "ext";\n',
 				"big.ts":
-					'import { defineCommand } from "@crustjs/core";\nimport { data } from "./data.ts";\nexport const big = defineCommand("big", {}, (c) => c.action(({ stdout }) => stdout(String(data.length))));\n',
+					'import { defineCommand } from "@crustjs/core";\nimport { value } from "fake-ext";\nexport const big = defineCommand("big", {}, (c) => c.action(({ stdout }) => stdout(value)));\n',
 				"cli.ts":
-					'import { Crust } from "@crustjs/core";\nimport { big } from "./big.ts";\nawait new Crust("gate", {}).add(big).execute();\n',
+					'import { Crust, defineCommand } from "@crustjs/core";\nimport { big } from "./big.ts";\nconst other = defineCommand("other", {}, (c) => c.action(({ stdout }) => stdout("other")));\nawait new Crust("ext", {}).add(big).add(other).execute();\n',
 			});
-			const { modules } = await discoverLazyCommands("bun", join(dir, "cli.ts"), settings(dir));
+			const lazySettings = { ...settings(dir), external: ["fake-ext"] };
+			const { modules } = await discoverLazyCommands(target, join(dir, "cli.ts"), lazySettings);
 			expect(Object.keys(modules)).toEqual([join(dir, "big.ts")]);
 			const outfile = join(dir, "out", "cli.js");
-			const written = await execScriptBuild("bun", join(dir, "cli.ts"), outfile, {
-				...settings(dir),
+			await execScriptBuild(target, join(dir, "cli.ts"), outfile, {
+				...lazySettings,
 				lazyCommands: modules,
 			});
-			expect(written > 0).toBe(chunks);
-			const result = spawnSync(bun!, [outfile, "big"], { encoding: "utf8", timeout: 10_000 });
-			expect(result.stdout).toBe(`${kib * 1024}\n`);
+			expect(readdirSync(join(dir, "out"))).toEqual(["cli.js"]);
+			const run = (command: string) =>
+				spawnSync(target === "bun" ? bun! : node!, [outfile, command], {
+					encoding: "utf8",
+					timeout: 10_000,
+					env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
+				}).stdout;
+			expect(run("other")).toBe("ext loaded\nother\n");
+			expect(run("big")).toBe("ext loaded\next\n");
 		},
 		60_000,
 	);
