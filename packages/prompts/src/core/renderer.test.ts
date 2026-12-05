@@ -125,8 +125,6 @@ describe("runPrompt — default theme color", () => {
 		vi.stubEnv("NO_COLOR", undefined);
 		vi.stubEnv("COLORTERM", undefined);
 		vi.stubEnv("TERM", undefined);
-		// The theme compares with fd 1; the default theme's styles read `process.stdout`.
-		stubTerminalFds((fd) => fd === 1 && stdoutIsTTY);
 		Object.defineProperty(process.stdout, "isTTY", { value: stdoutIsTTY, configurable: true });
 	}
 
@@ -141,6 +139,13 @@ describe("runPrompt — default theme color", () => {
 		harness.type("x");
 		await answer;
 		expect(recorded.raw).toContain("\u001b[36m?\u001b[39m");
+	});
+
+	// A worker thread started from a terminal: descriptor 1 is one, the worker's `process.stdout` is not.
+	it("colors the default theme on a TTY output when only descriptor 1 is a terminal", () => {
+		stubColorEnvironment(false);
+		stubTerminalFds((fd) => fd === 1);
+		expect(defaultThemeFor({ isTTY: true }).prefix("?")).toBe("\u001b[36m?\u001b[39m");
 	});
 
 	// runPrompt refuses a non-TTY output, so check the theme it would resolve directly.
