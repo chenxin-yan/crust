@@ -1432,7 +1432,7 @@ describe("api with json()", () => {
 			stdout: "",
 			stderr: [
 				'{"message":"not found"}',
-				'{"message":"GET /users/9: HTTP 404 Not Found","details":{"status":404}}',
+				'{"code":"API_RESPONSE","message":"GET /users/9: HTTP 404 Not Found","details":{"status":404}}',
 				"",
 			].join("\n"),
 			exitCode: 1,

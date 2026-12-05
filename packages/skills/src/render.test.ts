@@ -704,6 +704,20 @@ describe("renderSkill", () => {
 			);
 		});
 
+		it("lists the command's aliases and its deprecation under its heading", async () => {
+			const install = defineCommand(
+				"install",
+				{ description: "Install packages", aliases: ["i", "add"], deprecated: "Use `app get`." },
+				(command) => command.action(() => {}),
+			);
+			const files = renderSkill(await new Crust("app").add(install).snapshot(), baseMeta);
+			const content = expectTextContent(findFile(files, "commands/install.md"));
+
+			expect(content).toContain(
+				"# `app install`\n\nInstall packages\n\nDeprecated: Use `app get`.\n\nAliases: `i`, `add`\n",
+			);
+		});
+
 		it("marks deprecated flags and leaves hidden flags out", async () => {
 			const cmd = makeCommand({
 				meta: { name: "serve" },
