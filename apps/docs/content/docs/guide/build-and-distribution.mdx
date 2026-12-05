@@ -128,8 +128,6 @@ Bun binaries are precompiled to [bytecode](https://bun.com/docs/compiler/bytecod
 - Cross-compiled targets need Bun 1.4.1 or later to embed bytecode; older versions build them without it.
 - `--bytecode` is rejected for runtime packages, which run on whatever Bun the user has, and for Node.js binaries, which use a different engine.
 
-Code your CLI reaches only through `import()` is loaded when a command first runs it, not at startup: a Bun binary embeds each `import()` as its own chunk, and the build prints how many under the target, such as `Lazy: 6 chunk(s) loaded on use`. In a lazily imported module, `import.meta.url` and `import.meta.path` name its chunk inside the binary instead of the binary itself; `import.meta.dir` is unchanged. Set `"crust": { "lazy": false }` to build one inlined bundle instead.
-
 ### Choose an artifact to ship
 
 A binary installed from the root npm package runs through the launcher, `root/bin/my-cli.js`. This small Node.js script finds the platform package npm installed for the user's OS, CPU, and C library, then replaces itself with that binary (Windows starts it as a child process). Every run pays for one extra Node.js start, roughly 20 ms on Linux x64.

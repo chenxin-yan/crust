@@ -4,7 +4,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
-import type { JsonObject, JsonValue } from "@crustjs/utils/json";
+import type { JsonValue } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 
 import { bunCompileTarget, processOutput, resolveBunBuildRunner } from "./compilers.ts";
@@ -44,7 +44,6 @@ type BunPluginDriverBuild = {
 	| {
 			target: "bun";
 			compile: { target: string; outfile: string; autoloadBunfig: false };
-			splitting?: true;
 			bytecode?: true;
 			format?: "esm";
 	  }
@@ -129,11 +128,6 @@ export type BundleSettings = {
 	 * it with its own runtime, so it always matches; Node cannot read it.
 	 */
 	bytecode?: boolean;
-	/**
-	 * Load code reached only through `import()` on use (`crust.lazy`): a Bun standalone executable
-	 * embeds each `import()` as its own chunk (`--splitting`).
-	 */
-	lazy: boolean;
 	/** Bun bundler plugin specifiers; when present the build runs through the generated `Bun.build` driver. */
 	bunPlugins: ReadonlyArray<string>;
 	/** Package names left as bare imports (`crust.external`); runtime packages only. */
@@ -179,18 +173,10 @@ async function runBunPluginDriver(
  * This avoids in-process compiler issues seen on some host/target
  * combinations while still supporting env-file loading natively.
  *
- * With `settings.lazy`, each `import()` becomes a chunk embedded in the executable, so a
- * command loads the lazily imported code (and its Node built-ins) only when it runs it;
- * unsplit, Bun inlines that code and hoists its external imports to start-up. The one
- * observable difference: in a lazily imported module, `import.meta.url` and
- * `import.meta.path` name its chunk inside the executable instead of the executable
- * (`import.meta.dir` is the same).
- *
  * @param entryPath - Absolute path to the entry file
  * @param outfilePath - Absolute path to the output binary
  * @param target - Bun compile target
  * @param runner - The selected Bun compiler (`resolveBinaryCompiler`)
- * @returns The number of chunks loaded on use; 0 when nothing was split
  * @throws {Error} If the build fails
  */
 export async function execBuild(
@@ -199,83 +185,6 @@ export async function execBuild(
 	target: BunTarget,
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
-): Promise<number> {
-	if (!settings.lazy) {
-		await compileExecutable(entryPath, outfilePath, target, settings, runner, undefined);
-		return 0;
-	}
-	// Only read back to count the chunks; never staged.
-	const metafile = `${outfilePath}.metafile.json`;
-	try {
-		try {
-			await compileExecutable(entryPath, outfilePath, target, settings, runner, metafile);
-		} catch (error) {
-			if (!(error instanceof Error)) {
-				throw error;
-			}
-			throw new Error(
-				`${error.message}\n  If splitting import()ed code into chunks caused this, set package.json "crust": { "lazy": false } to build without it.`,
-				{ cause: error },
-			);
-		}
-		const meta = parseJsonText(await readFile(metafile, "utf8"));
-		return isJsonObject(meta) && isJsonObject(meta.outputs)
-			? countLazyChunks(meta.outputs, entryPath, settings.cwd)
-			: 0;
-	} finally {
-		await rm(metafile, { force: true });
-	}
-}
-
-/**
- * Chunks the entry reaches only through `import()`, from a Bun metafile's `outputs`. A chunk
- * the entry imports statically loads at start-up, and Bun also writes a chunk for an
- * `import()` whose caller tree shaking dropped (Bun 1.3); neither is counted.
- */
-function countLazyChunks(outputs: JsonObject, entryPath: string, cwd: string): number {
-	const reach = (from: string, kinds: ReadonlyArray<string>): Set<string> => {
-		const reached = new Set([from]);
-		for (const name of reached) {
-			const output = outputs[name];
-			const imports: ReadonlyArray<JsonValue> =
-				isJsonObject(output) && Array.isArray(output.imports) ? output.imports : [];
-			for (const edge of imports) {
-				if (
-					isJsonObject(edge) &&
-					typeof edge.path === "string" &&
-					typeof edge.kind === "string" &&
-					kinds.includes(edge.kind)
-				) {
-					reached.add(edge.path);
-				}
-			}
-		}
-		return reached;
-	};
-	const entry = Object.keys(outputs).find((name) => {
-		const output = outputs[name];
-		return (
-			isJsonObject(output) &&
-			typeof output.entryPoint === "string" &&
-			resolve(cwd, output.entryPoint) === entryPath
-		);
-	});
-	if (entry === undefined) {
-		return 0;
-	}
-	return (
-		reach(entry, ["import-statement", "dynamic-import"]).size -
-		reach(entry, ["import-statement"]).size
-	);
-}
-
-async function compileExecutable(
-	entryPath: string,
-	outfilePath: string,
-	target: BunTarget,
-	settings: BundleSettings,
-	runner: BuildRunner,
-	metafile: string | undefined,
 ): Promise<void> {
 	const compileTarget = bunCompileTarget(target, runner);
 	if (settings.bunPlugins.length > 0) {
@@ -290,15 +199,12 @@ async function compileExecutable(
 				autoloadBunfig: false,
 			},
 		};
-		if (metafile !== undefined) {
-			build.splitting = true;
-		}
 		// Bytecode defaults to CommonJS output, which rejects top-level await in entry files.
 		if (settings.bytecode) {
 			build.bytecode = true;
 			build.format = "esm";
 		}
-		await runBunPluginDriver(build, outfilePath, settings, runner, undefined, metafile);
+		await runBunPluginDriver(build, outfilePath, settings, runner);
 		return;
 	}
 	const args = createBunCompileArgs(
@@ -308,7 +214,6 @@ async function compileExecutable(
 		compileTarget,
 		settings.envFiles,
 		settings.bytecode,
-		metafile,
 	);
 	await runBuildProcess(runner, args, outfilePath, settings.cwd);
 }
@@ -320,8 +225,6 @@ export function createBunCompileArgs(
 	target: string,
 	envFiles: ReadonlyArray<string> = [],
 	bytecode = false,
-	/** Split each `import()` into a chunk and write Bun's metafile here (`crust.lazy`). */
-	splitMetafile?: string,
 ): Array<string> {
 	return [
 		"build",
@@ -330,7 +233,6 @@ export function createBunCompileArgs(
 		// started in, so an unresolvable consumer `preload` would kill it before
 		// user code. `.env` autoloading is intentionally left on.
 		"--no-compile-autoload-bunfig",
-		...(splitMetafile !== undefined ? ["--splitting", `--metafile=${splitMetafile}`] : []),
 		...toBunEnvFileArgs(envFiles),
 		"--env=PUBLIC_*",
 		"--define",
