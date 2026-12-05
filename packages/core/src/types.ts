@@ -269,6 +269,17 @@ export interface ArgExtras {}
 export interface FlagExtras {}
 
 /**
+ * Keys a package adds to flag definitions that take a value (non-boolean core flags, schema
+ * string/json flags, and non-boolean exclusive members) and `FlagSnapshot`; see {@link ArgExtras}.
+ * Boolean, `count`, and `exclusive` group flags reject these keys at compile time.
+ */
+// oxlint-disable-next-line typescript/no-empty-object-type -- packages add keys by declaration merging.
+export interface ValueFlagExtras {}
+
+/** Rejects `ValueFlagExtras` keys on flags that do not take a value. */
+type NoValueFlagExtras = { readonly [K in keyof ValueFlagExtras]?: never };
+
+/**
  * Keys a package adds to command metadata (`defineCommand(name, config, …)`, inline
  * `.command(name, config, …)`, and `CommandSnapshot.meta`); see {@link ArgExtras}.
  */
@@ -601,14 +612,16 @@ type CoreFlagFields<T extends ValueType, Default, ParseOutput> = T extends "stri
 		: never;
 
 /** A single-value core flag for the declared value type. */
-type TypedFlagDef<T extends ValueType, ParseOutput = unknown> = SingleFlagBase & {
-	type: T;
-} & CoreFlagFields<T, Resolve<T>, ParseOutput>;
+type TypedFlagDef<T extends ValueType, ParseOutput = unknown> = SingleFlagBase &
+	(T extends "boolean" ? NoValueFlagExtras : ValueFlagExtras) & {
+		type: T;
+	} & CoreFlagFields<T, Resolve<T>, ParseOutput>;
 
 /** A repeatable core flag for the declared value type. */
-type TypedMultiFlagDef<T extends ValueType, ParseOutput = unknown> = MultiFlagBase & {
-	type: T;
-} & CoreFlagFields<T, ReadonlyArray<Resolve<T>>, ParseOutput>;
+type TypedMultiFlagDef<T extends ValueType, ParseOutput = unknown> = MultiFlagBase &
+	(T extends "boolean" ? NoValueFlagExtras : ValueFlagExtras) & {
+		type: T;
+	} & CoreFlagFields<T, ReadonlyArray<Resolve<T>>, ParseOutput>;
 
 /** Shared fields for schema-backed flags (exclusive mode) */
 interface SchemaFlagBase extends Omit<FlagDefBase, "schema" | "required">, NoRange {
@@ -627,21 +640,23 @@ interface SchemaFlagBase extends Omit<FlagDefBase, "schema" | "required">, NoRan
  * defaults, requiredness, and validation; its input type must accept a present
  * token. `type` declares token consumption only.
  */
-type SchemaStringFlagDef = SchemaFlagBase & {
-	type: "string";
-	negatable?: never;
-} & (SingleOccurrenceFields | RepeatableOccurrenceFields);
+type SchemaStringFlagDef = SchemaFlagBase &
+	ValueFlagExtras & {
+		type: "string";
+		negatable?: never;
+	} & (SingleOccurrenceFields | RepeatableOccurrenceFields);
 
 /**
  * A schema-backed toggle flag (no value token). The schema receives the raw
  * `boolean | undefined` (or `boolean[] | undefined` with `multiple: true`).
  */
-type SchemaBooleanFlagDef = SchemaFlagBase & {
-	type: "boolean";
-	/** Also accept `--no-<name>` (and `--no-<alias>`) for `false`; help does not list it. */
-	negatable?: true | undefined;
-	valueName?: never;
-} & (SingleOccurrenceFields | RepeatableOccurrenceFields);
+type SchemaBooleanFlagDef = SchemaFlagBase &
+	NoValueFlagExtras & {
+		type: "boolean";
+		/** Also accept `--no-<name>` (and `--no-<alias>`) for `false`; help does not list it. */
+		negatable?: true | undefined;
+		valueName?: never;
+	} & (SingleOccurrenceFields | RepeatableOccurrenceFields);
 
 /**
  * A schema-backed flag whose value token is JSON text. The schema receives the
@@ -649,16 +664,17 @@ type SchemaBooleanFlagDef = SchemaFlagBase & {
  * `--input`, MCP) passes the JSON value itself. Its input type must accept JSON
  * data, and its input JSON Schema becomes the flag's command input property.
  */
-type SchemaJsonFlagDef = SchemaFlagBase & {
-	type: "json";
-	negatable?: never;
-} & SingleOccurrenceFields;
+type SchemaJsonFlagDef = SchemaFlagBase &
+	ValueFlagExtras & {
+		type: "json";
+		negatable?: never;
+	} & SingleOccurrenceFields;
 
 /**
  * A flag that counts its occurrences: `-vvv` gives `3`, and an omitted flag `0`. It takes
  * no value and has no negation.
  */
-interface CountFlagDef extends Omit<FlagDefBase, "required">, NoRange {
+interface CountFlagDef extends Omit<FlagDefBase, "required">, NoRange, NoValueFlagExtras {
 	type: "count";
 	required?: never;
 	default?: never;
@@ -703,7 +719,7 @@ export type ExclusiveMemberDef = {
  * // flags.scope: { flag: "org-id"; value: string } | { flag: "all" }
  * ```
  */
-export interface ExclusiveFlagDef extends NoRange, FlagExtras {
+export interface ExclusiveFlagDef extends NoRange, FlagExtras, NoValueFlagExtras {
 	type: "exclusive";
 	/** When `true`, one member must be given */
 	required?: true | undefined;
