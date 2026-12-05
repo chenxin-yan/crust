@@ -430,6 +430,16 @@ describe("help", () => {
 		expect(plain).not.toContain(process.env.HOME as string);
 	});
 
+	it("renderHelp reads no env or deprecated annotation from an Extension's argument field", async () => {
+		const owned = { env: { hint: "local" }, deprecated: "x" };
+		const app = new Crust("app")
+			.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
+			.args({ name: "file", type: "string", description: "The file", ...(owned as object) })
+			.action(() => {});
+		const plain = stripAnsi(await renderHelp(await app.snapshot()));
+		expect(plain).toMatch(/\[file\] +The file$/m);
+	});
+
 	it("renderHelp leads with examples and the command's own aliases, and shows a schema's choices and default", async () => {
 		const snapshot = await new Crust("app")
 			.add(

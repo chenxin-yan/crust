@@ -661,6 +661,12 @@ type SelectedCompilers = {
 	) => Promise<Array<BuildArtifact>>;
 };
 
+/**
+ * Why a binary build runs no precompute passes on this machine. On Windows the check never prints
+ * the text, and the pass executable would need the `.exe` the build does not give it.
+ */
+const BINARY_PRECOMPUTE_WINDOWS = "binaries are not precomputed on a Windows build machine";
+
 const precomputeLine = (command: string, result: string | number) =>
 	`    ${dim("Precomputed:")} ${typeof result === "number" ? `${result} output(s) of --help and --version for ${command}` : `off for ${command}: ${result}`}`;
 
@@ -791,6 +797,11 @@ async function buildPackageBundle(
 		if (typeof setup === "string") {
 			return setup;
 		}
+		// The entry's static imports of externals and shared chunks evaluate before its own code, so
+		// the check would follow whatever they print or do, which the app's output then repeats.
+		if (plan.external.length > 0) {
+			return "crust.external splits the bundle, whose imports run before the check";
+		}
 		let runtime: PrecomputeRuntime;
 		if (target === "bun") {
 			runtime = bunPrecomputeRuntime(runner);
@@ -842,13 +853,24 @@ async function buildPackageBundle(
 }
 
 /**
- * Prepares the precomputed output of a Bun binary's `command`; returns the entry prefix every
- * target compiles with, or undefined when precomputation is off (the line says why). The outputs
- * are embedded in the executable as a file the check reads only for `--help` and `--version`.
- * The passes run a host-target executable compiled like the shipped ones, from a copy of the
- * staged root package (which holds the same artifact directories as a platform `bin/`), with
- * the embedded outputs empty so it runs the app; the shipped executables differ only in that
- * file's content and its embedded name.
+ * Whether a Bun binary for `target` runs the JavaScript the passes ran. Bun builds
+ * `process.platform` and `process.arch` into a compiled executable as constants, where the
+ * platform pass B reports cannot reach them, so only a binary for the build machine's own
+ * platform and architecture (any libc) is shown to print the passes' text.
+ */
+function runsOnBuildMachine(target: BunTarget): boolean {
+	const { os, cpu } = BUN_TARGETS.info[target];
+	return os === process.platform && cpu === process.arch;
+}
+
+/**
+ * Prepares the precomputed output of a Bun binary's `command`; returns the entry prefix the
+ * targets {@link runsOnBuildMachine} compile with, or undefined when precomputation is off (the
+ * line says why). The outputs are embedded in the executable as a file the check reads only for
+ * `--help` and `--version`. The passes run a host-target executable compiled like the shipped
+ * ones, from a copy of the staged root package (which holds the same artifact directories as a
+ * platform `bin/`), with the embedded outputs empty so it runs the app; the shipped executables
+ * differ only in that file's content and its embedded name.
  */
 async function prepareBinaryPrecompute(
 	command: string,
@@ -864,9 +886,15 @@ async function prepareBinaryPrecompute(
 		if (typeof setup === "string") {
 			return setup;
 		}
+		if (process.platform === "win32") {
+			return BINARY_PRECOMPUTE_WINDOWS;
+		}
 		const host = hostTarget(BUN_TARGETS);
 		if (host === null) {
 			return "the build machine runs no Bun binary target";
+		}
+		if (!plan.targets.some(runsOnBuildMachine)) {
+			return "no target is the build machine's platform and architecture, which Bun builds into the binary";
 		}
 		const outputsFile = join(setup.scratch, `${command}.outputs.json`);
 		writeFileSync(outputsFile, "{}");
@@ -874,11 +902,19 @@ async function prepareBinaryPrecompute(
 		writeFileSync(check, precomputedCheckSource(setup.terminal, { embedded: outputsFile }));
 		const prefix = `import ${JSON.stringify(check)};`;
 		const passDir = mkdtempSync(join(setup.scratch, `${command}-binary-`));
+		// Bun builds the file name into the executable (`process.argv[1]`, `import.meta`), so the
+		// second pass runs its own build under another name, kept out of pass A's package.
+		const isolatedDir = mkdtempSync(join(setup.scratch, `${command}-isolated-`));
 		try {
 			cpSync(join(plan.stageDir, "root"), passDir, { recursive: true, verbatimSymlinks: true });
 			const executable = join(passDir, command);
+			const isolatedExecutable = join(isolatedDir, `isolated-${command}`);
 			try {
-				await execBuild(entry, executable, host, settings, runner, prefix);
+				await Promise.all(
+					[executable, isolatedExecutable].map((outfile) =>
+						execBuild(entry, outfile, host, settings, runner, prefix),
+					),
+				);
 			} catch {
 				// The target builds without the check report the entry's own errors.
 				return "the entry does not build with the check";
@@ -895,6 +931,7 @@ async function prepareBinaryPrecompute(
 				{ command: undefined, preloadFlag: "--preload", env: {} },
 				runner.env,
 				setup.scratch,
+				isolatedExecutable,
 			);
 			if (typeof outputs === "string") {
 				return outputs;
@@ -903,6 +940,7 @@ async function prepareBinaryPrecompute(
 			return { prefix, size: outputs.size };
 		} finally {
 			rmSync(passDir, { recursive: true, force: true });
+			rmSync(isolatedDir, { recursive: true, force: true });
 		}
 	};
 	const result = await precomputed();
@@ -983,6 +1021,9 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 						const setup = await precomputeSetup(command, entry, plan, bunRunner, argvs);
 						if (typeof setup === "string") {
 							return setup;
+						}
+						if (process.platform === "win32") {
+							return BINARY_PRECOMPUTE_WINDOWS;
 						}
 						const host = hostTarget(NODE_TARGETS);
 						if (host === null) {
@@ -1089,9 +1130,9 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 						settings = withLazyCommands("bun", entry, plan, compiler.runner, io);
 						entrySettings.set(entry, settings);
 					}
+					const command = plan.entries.find(({ entryPath }) => entryPath === entry)?.command;
 					let prefix = prefixes.get(entry);
 					if (prefix === undefined) {
-						const command = plan.entries.find(({ entryPath }) => entryPath === entry)?.command;
 						prefix =
 							command === undefined
 								? Promise.resolve(undefined)
@@ -1106,13 +1147,23 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 									);
 						prefixes.set(entry, prefix);
 					}
+					let targetPrefix = await prefix;
+					if (targetPrefix !== undefined && command !== undefined && !runsOnBuildMachine(target)) {
+						targetPrefix = undefined;
+						io.stdout(
+							precomputeLine(
+								command,
+								`Bun builds the platform and architecture into a ${BUN_TARGETS.info[target].alias} binary, which the build machine cannot run`,
+							),
+						);
+					}
 					const chunks = await execBuild(
 						entry,
 						outfile,
 						target,
 						await settings,
 						compiler.runner,
-						await prefix,
+						targetPrefix,
 					);
 					if (chunks > 0) {
 						io.stdout(`    ${dim("Lazy:")} ${chunks} chunk(s) loaded on use`);

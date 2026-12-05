@@ -1,5 +1,5 @@
 import { contextRuntimeIn, emptyContextBag } from "../api/context-keys.ts";
-import type { ExtensionContext } from "../api/extension.ts";
+import type { BindTextInput, ExtensionContext } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
 import { sourceRecord } from "../parsing/parser.ts";
@@ -215,6 +215,17 @@ export function describeFailure(error: CaughtError, label = "Error"): string {
 		.join("\n");
 }
 
+function noopBindText(payload: BindTextInput): void;
+function noopBindText(payload: BindTextInput, options: { readonly validate: true }): Promise<void>;
+function noopBindText(
+	_payload: BindTextInput,
+	options?: { readonly validate?: true | undefined },
+): void | Promise<void> {
+	if (options?.validate) {
+		return Promise.resolve();
+	}
+}
+
 /** The context onError hooks see for a failure before dispatch built one. */
 function unavailableExtensionContext(
 	argv: ReadonlyArray<string>,
@@ -264,7 +275,7 @@ function unavailableExtensionContext(
 		stderr: output.io.stderr,
 		// No action runs after a failure this early, so there is nothing to bind.
 		bindInput() {},
-		bindText() {},
+		bindText: noopBindText,
 		ctx: unavailableContext,
 	} satisfies ExtensionContext);
 }

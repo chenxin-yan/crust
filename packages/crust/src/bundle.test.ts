@@ -160,6 +160,7 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild", () => {
 	});
 
 	// Unsplit, Bun inlines the module and gives it the executable's URL; a chunk has its own.
+	// shared.ts, imported by both, goes to a chunk loaded at start-up, which is not counted.
 	it.each([
 		{ lazy: true, bunPlugins: [], expected: "chunk" },
 		{ lazy: true, bunPlugins: ["./plugin.ts"], expected: "chunk" },
@@ -172,9 +173,13 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild", () => {
 			tempDirs.push(directory);
 			await writeFile(
 				join(directory, "cli.ts"),
-				'const lazy = await import("./lazy.ts");\nconsole.log(lazy.url === import.meta.url ? "inlined" : "chunk");\n',
+				'import { name } from "./shared.ts";\nconst lazy = await import("./lazy.ts");\nconsole.log(lazy.url === import.meta.url ? "inlined" : "chunk", name === lazy.name);\n',
 			);
-			await writeFile(join(directory, "lazy.ts"), "export const url = import.meta.url;\n");
+			await writeFile(
+				join(directory, "lazy.ts"),
+				'export { name } from "./shared.ts";\nexport const url = import.meta.url;\n',
+			);
+			await writeFile(join(directory, "shared.ts"), 'export const name = "shared";\n');
 			await writeFile(
 				join(directory, "plugin.ts"),
 				'export default { name: "noop", setup() {} };\n',
@@ -188,13 +193,14 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild", () => {
 			);
 			expect(chunks).toBe(lazy ? 1 : 0);
 			const result = spawnSync(outfile, [], { encoding: "utf8", timeout: 30_000 });
-			expect(result.stdout).toBe(`${expected}\n`);
+			expect(result.stdout).toBe(`${expected} true\n`);
 			// The metafile that counted the chunks is not left beside the executable.
 			expect((await readdir(directory)).toSorted()).toEqual([
 				"cli.ts",
 				"lazy.ts",
 				"out",
 				"plugin.ts",
+				"shared.ts",
 			]);
 		},
 	);
@@ -211,7 +217,7 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild", () => {
 				settings(directory),
 			),
 		).rejects.toThrow(
-			/missing\.ts[\s\S]*\n {2}This build splits import\(\)ed code into chunks; to build without, set package\.json "crust": \{ "lazy": false \}\.$/,
+			/missing\.ts[\s\S]*\n {2}If splitting import\(\)ed code into chunks caused this, set package\.json "crust": \{ "lazy": false \} to build without it\.$/,
 		);
 	});
 });
