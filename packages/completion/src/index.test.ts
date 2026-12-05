@@ -275,4 +275,31 @@ describe("complete", () => {
 			/sets "complete", which no installed Extension owns/,
 		);
 	});
+
+	it("rejects complete on unsupported flag types and commands during definition checks", async () => {
+		const complete = () => [];
+		const onBoolean = new Crust("mycli", { version: "1.0.0" })
+			.extend(completion())
+			.flags({ quiet: { type: "boolean", complete } as never });
+		await expect(onBoolean.snapshot()).rejects.toMatchObject({
+			code: "DEFINITION",
+			details: { subject: "flag", name: "quiet", reason: "invalid-owned-key" },
+		});
+
+		const onCount = new Crust("mycli", { version: "1.0.0" })
+			.extend(completion())
+			.flags({ verbose: { type: "count", complete } as never });
+		await expect(onCount.snapshot()).rejects.toMatchObject({
+			code: "DEFINITION",
+			details: { subject: "flag", name: "verbose", reason: "invalid-owned-key" },
+		});
+
+		const onCommand = new Crust("mycli", { version: "1.0.0", ...({ complete } as {}) }).extend(
+			completion(),
+		);
+		await expect(onCommand.snapshot()).rejects.toMatchObject({
+			code: "DEFINITION",
+			details: { subject: "command", name: "mycli", reason: "unowned-key" },
+		});
+	});
 });
