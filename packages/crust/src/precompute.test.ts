@@ -50,7 +50,12 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 	const buildProject = async (
 		source: string,
 		crust: Record<string, unknown> = {},
-		options: { validate?: boolean | undefined; files?: Record<string, string> | undefined } = {},
+		options: {
+			validate?: boolean | undefined;
+			files?: Record<string, string> | undefined;
+			/** More package.json fields. */
+			pkg?: Record<string, unknown> | undefined;
+		} = {},
 	) => {
 		rmSync(tmpDir, { recursive: true, force: true });
 		mkdirSync(join(tmpDir, "src"), { recursive: true });
@@ -63,11 +68,13 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 			JSON.stringify({
 				name: "pre",
 				version: "0.1.0",
+				...options.pkg,
 				crust: { runtime: "node", artifact: "package", ...crust },
 			}),
 		);
 		writeFileSync(join(tmpDir, "src", "cli.ts"), source);
 		for (const [file, content] of Object.entries(options.files ?? {})) {
+			mkdirSync(dirname(join(tmpDir, file)), { recursive: true });
 			writeFileSync(join(tmpDir, file), content);
 		}
 		const logged: Array<string> = [];
@@ -116,6 +123,39 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		expect(run(["--version"]).stdout).toBe("pre v1.2.3\n");
 	}, 60_000);
 
+	it("keeps the check of a Node package with sideEffects false", async () => {
+		expect(await buildProject(entry('"anon"'), {}, { pkg: { sideEffects: false } })).toEqual([
+			"Precomputed: 3 output(s) of --help and --version for pre",
+		]);
+		const outputs = JSON.parse(readFileSync(sidecar, "utf8"));
+		writeFileSync(sidecar, JSON.stringify({ ...outputs, "--version": "sidecar\n" }));
+		expect(run(["--version"])).toEqual({ stdout: "sidecar\n", stderr: "", status: 0 });
+		expect(run(["greet"]).stdout).toBe("anon\n");
+	}, 60_000);
+
+	it("prints precomputed output only when the bundle is the program, not imported by one", async () => {
+		expect(await buildProject(entry('"anon"'))).toEqual([
+			"Precomputed: 3 output(s) of --help and --version for pre",
+		]);
+		const outputs = JSON.parse(readFileSync(sidecar, "utf8"));
+		writeFileSync(sidecar, JSON.stringify({ ...outputs, "--version": "sidecar\n" }));
+		// A package manager's bin link reaches the bundle through a symlink.
+		const link = join(tmpDir, "node_modules", ".bin", "pre");
+		mkdirSync(dirname(link), { recursive: true });
+		symlinkSync(join(bin, "pre.js"), link);
+		expect(spawn(node!, [link, "--version"]).stdout).toBe("sidecar\n");
+		const parent = join(tmpDir, "parent.mjs");
+		writeFileSync(
+			parent,
+			`await import(${JSON.stringify(join(bin, "pre.js"))});\nconsole.log("parent continued");\n`,
+		);
+		expect(spawn(node!, [parent, "--version"])).toEqual({
+			stdout: "pre v1.2.3\nparent continued\n",
+			stderr: "",
+			status: 0,
+		});
+	}, 60_000);
+
 	const nodeHost = hostTarget(NODE_TARGETS);
 	const binaries = [
 		...[true, false].map((lazy) => ({
@@ -145,7 +185,8 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		{ timeout: 120_000 },
 		async ({ crust, path, preload }, context) => {
 			context.skip(path === null, "no host target");
-			expect(await buildProject(entry('"anon"'), crust)).toEqual([
+			// `"sideEffects": false` must not let Bun drop the check, which is imported for its effects.
+			expect(await buildProject(entry('"anon"'), crust, { pkg: { sideEffects: false } })).toEqual([
 				"Precomputed: 3 output(s) of --help and --version for pre",
 			]);
 			const marker = join(tmpDir, "marker.cjs");
@@ -185,6 +226,11 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 			reason: "it reads PRE_NAME from the environment",
 			source: entry('process.env.PRE_NAME ?? "anon"'),
 		},
+		// Crust's colour detection reads these only on a terminal or with FORCE_COLOR; the app's own reads count.
+		...["TERM", "NO_COLOR", "COLORTERM"].map((name) => ({
+			reason: `it reads ${name} from the environment`,
+			source: entry(`process.env.${name} === "dumb" ? "plain" : "rich"`),
+		})),
 		{
 			reason: "`greet --help` prints differently in another directory, environment or platform",
 			source: entry('process.platform === "darwin" ? "mac" : "other"'),
@@ -218,6 +264,27 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		60_000,
 	);
 
+	it("stays off when crust.external splits the bundle", async () => {
+		// Its imports, here a package that prints a banner, run before the check would print.
+		expect(
+			await buildProject(
+				`import "banner";\n${entry('"anon"')}`,
+				{ external: ["banner"] },
+				{
+					pkg: { dependencies: { banner: "1.0.0" } },
+					files: {
+						"node_modules/banner/package.json": '{ "name": "banner", "version": "1.0.0" }',
+						"node_modules/banner/index.js": 'process.stdout.write("BANNER\\n");\n',
+					},
+				},
+			),
+		).toEqual([
+			"Precomputed: off for pre: crust.external splits the bundle, whose imports run before the check",
+		]);
+		expect(existsSync(sidecar)).toBe(false);
+		expect(run(["--version"]).stdout).toBe("BANNER\npre v1.2.3\n");
+	}, 60_000);
+
 	it("starts an app that cannot be precomputed only for root --help and --version", async () => {
 		const starts = join(tmpdir(), `crust-precompute-starts-${process.pid}`);
 		rmSync(starts, { force: true });
@@ -242,6 +309,90 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 			rmSync(starts, { force: true });
 		}
 	}, 60_000);
+
+	it.skipIf(executable === null)(
+		"embeds output only in Bun binaries for the build machine's platform and architecture",
+		async () => {
+			const foreign = process.platform === "darwin" ? "bun-linux-x64" : "bun-darwin-arm64";
+			const { alias } = BUN_TARGETS.info[foreign];
+			// Bun builds the target's `process.platform` into the executable, out of the passes' reach.
+			expect(
+				await buildProject(entry('process.platform === "darwin" ? "mac" : "other"'), {
+					runtime: "bun",
+					artifact: "binary",
+					targets: [host, foreign],
+				}),
+			).toEqual([
+				"Precomputed: 3 output(s) of --help and --version for pre",
+				`Precomputed: off for pre: Bun builds the platform and architecture into a ${alias} binary, which the build machine cannot run`,
+			]);
+			expect(readFileSync(executable!).includes("pre.outputs")).toBe(true);
+			const foreignBinary = join(tmpDir, ".crust", alias, "bin", `pre-${foreign}`);
+			expect(readFileSync(foreignBinary).includes("pre.outputs")).toBe(false);
+		},
+		180_000,
+	);
+
+	it.for([
+		{ form: "a Node package", crust: {}, name: "process.argv[1]", skip: false },
+		...["process.argv[1]", "process.execPath"].map((name) => ({
+			form: "a Bun binary",
+			crust: { runtime: "bun", artifact: "binary" },
+			name,
+			skip: executable === null,
+		})),
+		{
+			form: "a Node single executable",
+			crust: { runtime: "node", artifact: "binary" },
+			name: "process.execPath",
+			skip: nodeHost === null,
+		},
+	])(
+		"keeps help that names the running file ($name) off in $form",
+		{ timeout: 120_000 },
+		async ({ crust, name, skip }, context) => {
+			context.skip(skip, "no host target");
+			// The shipped file is named differently from the passes' (`pre-<target>`, a bin link `pre`).
+			const source = `import { basename } from "node:path";\n${entry(`basename(${name})`)}`;
+			expect(await buildProject(source, crust)).toEqual([
+				"Precomputed: off for pre: `greet --help` prints differently in another directory, environment or platform",
+			]);
+		},
+	);
+
+	it.skipIf(nodeHost === null)(
+		"keeps help that reads process.platform off in a Node single executable",
+		async () => {
+			// Its bundle is not compiled for a target, so the pass's reported platform reaches the read.
+			expect(
+				await buildProject(entry('process.platform === "darwin" ? "mac" : "other"'), {
+					runtime: "node",
+					artifact: "binary",
+				}),
+			).toEqual([
+				"Precomputed: off for pre: `greet --help` prints differently in another directory, environment or platform",
+			]);
+		},
+		120_000,
+	);
+
+	it.skipIf(executable === null || process.arch === "arm64")(
+		"keeps the compiler's BUN_BE_BUN out of a Bun binary's passes",
+		async () => {
+			// A packaged Crust compiles as bun with BUN_BE_BUN=1 (x64 hosts only: it compiles the
+			// host target through its -baseline alias); the app must not run as bun in the passes.
+			process.env.BUN_BE_BUN = "1";
+			try {
+				expect(await buildProject(entry('"anon"'), { runtime: "bun", artifact: "binary" })).toEqual(
+					["Precomputed: 3 output(s) of --help and --version for pre"],
+				);
+			} finally {
+				delete process.env.BUN_BE_BUN;
+			}
+			expect(spawn(executable!, ["--version"]).stdout).toBe("pre v1.2.3\n");
+		},
+		120_000,
+	);
 
 	it.skipIf(executable === null)(
 		"embeds no check in a Bun binary when off",

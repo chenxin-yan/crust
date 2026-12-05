@@ -8,7 +8,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
 import type { CommandSnapshot } from "@crustjs/core/tooling";
 import { parseJsonText } from "@crustjs/utils/json";
@@ -21,19 +21,14 @@ const PASS_TIMEOUT_MS = 30_000;
 const PROBE_ARGVS = 2;
 
 /**
- * Environment variables a precomputed output may read. Crust's colour detection reads the first
- * four, and on a non-terminal without `FORCE_COLOR` (the only case the shipped check answers)
- * they cannot turn colour on. Node's module loader reads `WATCH_REPORT_DEPENDENCIES`, which only
- * `node --watch` sets, to send loaded file names to its parent. Every other key read during a
- * pass turns precomputation off.
+ * Environment variables a precomputed output may read. Crust's colour detection reads
+ * `FORCE_COLOR` first, and the shipped check falls through when it is set; with it unset on a
+ * non-terminal (the state the passes run in) the detection reads no other variable, so a read of
+ * `NO_COLOR`, `TERM` or `COLORTERM` is the app's and turns precomputation off. Node's module
+ * loader reads `WATCH_REPORT_DEPENDENCIES`, which only `node --watch` sets, to send loaded file
+ * names to its parent. Every other key read during a pass turns precomputation off.
  */
-export const PRECOMPUTE_ENV_ALLOWLIST = [
-	"FORCE_COLOR",
-	"NO_COLOR",
-	"TERM",
-	"COLORTERM",
-	"WATCH_REPORT_DEPENDENCIES",
-] as const;
+export const PRECOMPUTE_ENV_ALLOWLIST = ["FORCE_COLOR", "WATCH_REPORT_DEPENDENCIES"] as const;
 
 /** Root `--help` and `--version`, and `--help` under every command path (canonical names only). */
 export function precomputedArgvs(snapshot: CommandSnapshot): Array<Array<string>> {
@@ -57,8 +52,9 @@ export function precomputedSidecarName(command: string): string {
  * Source of the module the build imports first in the entry, so it runs before any of the app.
  * It prints a precomputed output and exits only under the conditions the build rendered it in:
  * argv is exactly a rendered one, not Windows (Core writes through `process.stdout` there),
- * `FORCE_COLOR` unset, and none of stdin, stdout and stderr a terminal (the passes ran with
- * none). Anything else, or a missing or unreadable `outputs` file, returns and the app runs.
+ * `FORCE_COLOR` unset, none of stdin, stdout and stderr a terminal (the passes ran with none),
+ * and for a package bundle, the bundle is the program (`process.argv[1]`, through any link).
+ * Anything else, or a missing or unreadable `outputs` file, returns and the app runs.
  * `outputs` is read only when argv ends in `--help` or `--version`, so a run never parses the
  * text. The write is Core's own (`writeProcessOutput`): a closed reader exits 141 as Core does.
  *
@@ -84,7 +80,17 @@ ${"embedded" in outputs ? `import embeddedOutputs from ${JSON.stringify(outputs.
 	// A function, so a run compiles none of it: inline, the unused code cost Bun 0.6 M instructions per run.
 	const print = () => {
 		if (process.platform === "win32" || process.env.FORCE_COLOR !== undefined || isTerminal(1) || isTerminal(2) || isTerminal(0)) return;
-		let text;
+${
+	"sidecar" in outputs
+		? `		// Only as the program: a program importing the bundle keeps its own argv and its run.
+		try {
+			if (${fs}.realpathSync(process.argv[1]) !== ${fs}.realpathSync(new URL(import.meta.url))) return;
+		} catch {
+			return;
+		}
+`
+		: ""
+}		let text;
 		try {
 			const outputs = JSON.parse(${text});
 			const key = argv.join("\\0");
@@ -191,12 +197,15 @@ export function bunPrecomputeRuntime(runner: BuildRunner): PrecomputeRuntime {
  *
  * Each argv runs as its own process, with stdin, stdout and stderr no terminal, twice: as the
  * build runs (cwd, environment without `FORCE_COLOR`), and from a copy of the package at
- * another path, in an empty directory, with only `HOME`, `TMPDIR`, `TZ` and `LC_ALL` (each
- * different) set, and another POSIX platform and architecture reported. Off when a pass reads
- * an environment key outside {@link PRECOMPUTE_ENV_ALLOWLIST} or lists the environment, when
- * the two passes differ in any argv's stdout, stderr or exit status, or when no argv exits 0
- * with only stdout. `scratchDir` must lie inside the project, so the copy resolves the same
- * `node_modules`. A compiled Bun executable runs itself, with the recorder in `BUN_OPTIONS`.
+ * another path with the CLI under another file name, in an empty directory, with only `HOME`,
+ * `TMPDIR`, `TZ` and `LC_ALL` (each different) set, and another POSIX platform and
+ * architecture reported. Off when a pass reads an environment key outside
+ * {@link PRECOMPUTE_ENV_ALLOWLIST} or lists the environment, when the two passes differ in any
+ * argv's stdout, stderr or exit status, or when no argv exits 0 with only stdout. `scratchDir`
+ * must lie inside the project, so the copy resolves the same `node_modules`. A compiled Bun
+ * executable runs itself, with the recorder in `BUN_OPTIONS`. The other file name is
+ * `isolatedBundle`'s, a CLI built like `bundle` under that name for a compiler that builds the
+ * name in (Bun); by default a copy of `bundle` named `isolated-<name>`.
  * Root `--help` and `--version` are judged first; the other argvs run only when they pass.
  */
 export async function precomputeOutputs(
@@ -207,6 +216,7 @@ export async function precomputeOutputs(
 	runtime: PrecomputeRuntime,
 	buildEnv: NodeJS.ProcessEnv,
 	scratchDir: string,
+	isolatedBundle?: string,
 ): Promise<Map<string, string> | string> {
 	const fake = {
 		platform: process.platform === "darwin" ? "linux" : "darwin",
@@ -220,7 +230,18 @@ export async function precomputeOutputs(
 			return `the temporary directory ${recorderDir} contains whitespace`;
 		}
 		const copy = join(dir, "package");
-		cpSync(packageDir, copy, { recursive: true, verbatimSymlinks: true });
+		cpSync(packageDir, copy, {
+			recursive: true,
+			verbatimSymlinks: true,
+			filter: (source) => resolve(source) !== resolve(bundle),
+		});
+		// Output that names the running file (`process.argv[1]`, `process.execPath`) then differs.
+		const renamedBundle = join(
+			copy,
+			dirname(relative(packageDir, bundle)),
+			basename(isolatedBundle ?? `isolated-${basename(bundle)}`),
+		);
+		cpSync(isolatedBundle ?? bundle, renamedBundle);
 		const emptyCwd = join(dir, "cwd");
 		const home = join(dir, "home");
 		const temp = join(dir, "tmp");
@@ -232,10 +253,14 @@ export async function precomputeOutputs(
 		writeFileSync(buildRecorder, recorderSource(undefined));
 		writeFileSync(isolatedRecorder, recorderSource(fake));
 		const { FORCE_COLOR: _forceColor, ...builtEnv } = buildEnv;
+		if (runtime.command === undefined) {
+			// A packaged Crust compiles as bun with it set; the built executable would run as bun too.
+			delete builtEnv.BUN_BE_BUN;
+		}
 		const passes = [
 			{ bundle, cwd, env: { ...builtEnv, ...runtime.env }, recorder: buildRecorder },
 			{
-				bundle: join(copy, relative(packageDir, bundle)),
+				bundle: renamedBundle,
 				cwd: emptyCwd,
 				env: {
 					...runtime.env,
