@@ -122,6 +122,34 @@ export function isCI(env: Readonly<Record<string, string | undefined>> = process
 	return !!ci && ci !== "0" && ci.toLowerCase() !== "false";
 }
 
+/**
+ * Whether `fd` is a terminal, without creating `process.stdin`, `process.stdout` or `process.stderr`.
+ */
+export function isTerminal(fd: 0 | 1 | 2): boolean {
+	return mayBeTerminal(fd) && process.getBuiltinModule("node:tty").isatty(fd);
+}
+
+/**
+ * False when one `fstat` proves `fd` is no terminal: `node:tty` loads `node:net` (Bun 1.4: about
+ * 38 M instructions, Node 24: 11 M), which a pipe, a file or Linux's `/dev/null` (major 1) never
+ * needs. Anything else, a failed `fstat` included, is left for `isatty` to answer.
+ */
+function mayBeTerminal(fd: 0 | 1 | 2): boolean {
+	if (process.platform === "win32") {
+		return true;
+	}
+	try {
+		const stats = process.getBuiltinModule("node:fs").fstatSync(fd);
+		// Linux encodes major 1 with a minor below 256 as 0x100–0x1ff: /dev/null, /dev/zero, /dev/full.
+		return (
+			stats.isCharacterDevice() &&
+			!(process.platform === "linux" && Math.floor(stats.rdev / 256) === 1)
+		);
+	} catch {
+		return true;
+	}
+}
+
 const ignoreStreamError = () => {};
 
 /**
@@ -201,7 +229,7 @@ function writeFd(fd: 1 | 2, text: string | Uint8Array): void {
  */
 export function writeProcessOutput(fd: 1 | 2, text: string | Uint8Array): void {
 	const frame = globals[LIVE_FRAME_KEY];
-	if (frame === undefined || interrupting || !process.getBuiltinModule("node:tty").isatty(fd)) {
+	if (frame === undefined || interrupting || !isTerminal(fd)) {
 		writeRaw(fd, text);
 		return;
 	}
@@ -258,7 +286,7 @@ export function registerLiveFrame(frame: LiveFrame): () => void {
  */
 export const processStderr: TerminalOutput = {
 	get isTTY() {
-		return process.getBuiltinModule("node:tty").isatty(2);
+		return isTerminal(2);
 	},
 	// Only drawing on a terminal reads the width, which needs the stream.
 	get columns() {
@@ -341,7 +369,7 @@ export async function withProcessTerminalSignal<T>(
 
 /** Return the terminal streams in the current async scope, if any. */
 export function getTerminalIO(): TerminalIO | undefined {
-	return storage().getStore();
+	return globals[STORAGE_KEY]?.getStore();
 }
 
 function lineBufferedOutput(io: AmbientTerminalIO): TerminalOutput {
@@ -390,6 +418,6 @@ export function withAmbientTerminalIO<T>(
 
 /** Return Core's line-oriented terminal output in the current async scope, if any. */
 export function getAmbientTerminalIO(): AmbientTerminalIO | undefined {
-	const output = storage().getStore()?.output;
-	return output === undefined ? undefined : ambientCallbacks().get(output);
+	const output = globals[STORAGE_KEY]?.getStore()?.output;
+	return output === undefined ? undefined : globals[AMBIENT_CALLBACKS_KEY]?.get(output);
 }

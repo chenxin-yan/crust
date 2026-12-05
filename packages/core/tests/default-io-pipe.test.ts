@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { closeSync, openSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { text } from "node:stream/consumers";
 
@@ -381,36 +382,40 @@ process.exitCode = 0;
 		);
 	}
 
-	// `node:tty` loads `node:net`; a pipe is no terminal, which one fstat shows. `/dev/null` is a
-	// character device, told apart by its device number on Linux only.
+	// `node:tty` loads `node:net`; a pipe or a file is no terminal, which one fstat shows.
+	// `/dev/null` is a character device, told apart by its device number on Linux only.
 	it.runIf(fdWriter && runtimes.includes("node"))(
-		"answers isTTY and columns for a pipe, and on Linux /dev/null, without loading node:tty (node)",
+		"answers isTTY and columns for a pipe, a file, and on Linux /dev/null, without loading node:tty (node)",
 		() => {
 			const source = `${importCore("dist/index.js")}await new Crust("probe")
-	.action(({ stdout }) => {
-		const answer = \`\${stdout.isTTY} \${stdout.columns}\`;
+	.action(({ stdin, stdout, stderr }) => {
+		const answer = \`\${stdin.isTTY} \${stdout.isTTY} \${stdout.columns} \${stderr.isTTY} \${stderr.columns}\`;
 		const tty = process.moduleLoadList.includes("NativeModule tty");
-		process.getBuiltinModule("node:fs").writeSync(2, \`\${answer} \${tty}\`);
+		process.getBuiltinModule("node:fs").writeSync(3, \`\${answer} \${tty}\`);
 	})
 	.execute({ argv: [] });
 `;
-			const devNull = openSync("/dev/null", "w");
+			const dir = mkdtempSync(join(tmpdir(), "crust-default-io-"));
+			const file = openSync(join(dir, "io"), "w+");
+			const devNull = openSync("/dev/null", "r+");
 			try {
-				for (const stdout of process.platform === "linux"
-					? (["pipe", devNull] as const)
-					: (["pipe"] as const)) {
-					const { stderr, status } = spawnSync("node", ["--input-type=module", "--eval", source], {
-						stdio: ["ignore", stdout, "pipe"],
+				for (const io of process.platform === "linux"
+					? (["pipe", file, devNull] as const)
+					: (["pipe", file] as const)) {
+					const { output, status } = spawnSync("node", ["--input-type=module", "--eval", source], {
+						stdio: [io, io, io, "pipe"],
 						encoding: "utf8",
 						timeout: 5000,
 					});
-					expect({ stderr, status }, String(stdout)).toEqual({
-						stderr: "false undefined false",
+					expect({ answer: output[3], status }, String(io)).toEqual({
+						answer: "false false undefined false undefined false",
 						status: 0,
 					});
 				}
 			} finally {
+				closeSync(file);
 				closeSync(devNull);
+				rmSync(dir, { recursive: true, force: true });
 			}
 		},
 	);

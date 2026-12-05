@@ -56,18 +56,24 @@ describe("resolvePromptIO", () => {
 	});
 });
 
-describe("canPrompt", () => {
-	const ttys = [process.stdin, process.stderr].map((stream) => [stream, stream.isTTY] as const);
-	const setProcessTTY = (value: boolean) => {
-		for (const [stream] of ttys) {
-			Object.defineProperty(stream, "isTTY", { value, writable: true, configurable: true });
-		}
-	};
+/** Make `isatty` decide which descriptors are terminals: a failed `fstat` leaves the answer to it. */
+function stubTerminalFds(isTerminal: (fd: number) => boolean): void {
+	vi.spyOn(process.getBuiltinModule("node:fs"), "fstatSync").mockImplementation(() => {
+		throw new Error("EPERM");
+	});
+	vi.spyOn(process.getBuiltinModule("node:tty"), "isatty").mockImplementation(isTerminal);
+}
 
+/** Make `process.stdin` and `process.stderr` terminals or not; a worker thread's never are. */
+function stubProcessStreams(isTTY: boolean): void {
+	const { io } = createPromptIO({ isTTY });
+	vi.spyOn(process, "stdin", "get").mockReturnValue(io.input as typeof process.stdin);
+	vi.spyOn(process, "stderr", "get").mockReturnValue(io.output as unknown as typeof process.stderr);
+}
+
+describe("canPrompt", () => {
 	afterEach(() => {
-		for (const [stream, value] of ttys) {
-			Object.defineProperty(stream, "isTTY", { value, writable: true, configurable: true });
-		}
+		vi.restoreAllMocks();
 		vi.unstubAllEnvs();
 	});
 
@@ -82,8 +88,17 @@ describe("canPrompt", () => {
 		withTerminalIO(tty, () => expect(canPrompt()).toBe(true));
 	});
 
+	it("refuses terminal descriptors whose process streams are not terminals, as in a worker thread", () => {
+		stubTerminalFds(() => true);
+		stubProcessStreams(false);
+		vi.stubEnv("CI", "");
+		expect(canPrompt()).toBe(false);
+		withTerminalIO(createPromptIO().io, () => expect(canPrompt()).toBe(true));
+	});
+
 	it("refuses the process terminal under CI, but not an injected one", () => {
-		setProcessTTY(true);
+		stubTerminalFds(() => true);
+		stubProcessStreams(true);
 		vi.stubEnv("CI", "");
 		expect(canPrompt()).toBe(true);
 		vi.stubEnv("CI", "true");
@@ -101,6 +116,7 @@ describe("runPrompt — default theme color", () => {
 
 	afterEach(() => {
 		Object.defineProperty(process.stdout, "isTTY", { value: originalIsTTY, configurable: true });
+		vi.restoreAllMocks();
 		vi.unstubAllEnvs();
 	});
 
@@ -123,6 +139,13 @@ describe("runPrompt — default theme color", () => {
 		harness.type("x");
 		await answer;
 		expect(recorded.raw).toContain("\u001b[36m?\u001b[39m");
+	});
+
+	// A worker thread started from a terminal: descriptor 1 is one, the worker's `process.stdout` is not.
+	it("colors the default theme on a TTY output when only descriptor 1 is a terminal", () => {
+		stubColorEnvironment(false);
+		stubTerminalFds((fd) => fd === 1);
+		expect(defaultThemeFor({ isTTY: true }).prefix("?")).toBe("\u001b[36m?\u001b[39m");
 	});
 
 	// runPrompt refuses a non-TTY output, so check the theme it would resolve directly.

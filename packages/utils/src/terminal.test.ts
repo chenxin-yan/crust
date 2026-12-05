@@ -1,5 +1,9 @@
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
+
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { which } from "./process.ts";
 import {
 	getAmbientTerminalIO,
 	getTerminalIO,
@@ -101,12 +105,49 @@ describe("terminal signal", () => {
 	});
 });
 
+// `node:tty` loads `node:net`, and `node:async_hooks` costs Bun start-up: a piped stderr and an
+// absent terminal scope need neither.
+describe("process terminal reads", () => {
+	const source = `const loaded = [];
+const getBuiltinModule = process.getBuiltinModule;
+process.getBuiltinModule = (id) => {
+	loaded.push(id);
+	return getBuiltinModule(id);
+};
+const { getAmbientTerminalIO, getTerminalIO, processStderr } = await import(${JSON.stringify(resolve(import.meta.dirname, "../dist/terminal.js"))});
+const answer = [processStderr.isTTY, getTerminalIO(), getAmbientTerminalIO()];
+getBuiltinModule("node:fs").writeSync(1, JSON.stringify({ answer, loaded }));
+`;
+
+	for (const runtime of ["node", ...(which("bun") ? ["bun"] : [])]) {
+		it.skipIf(process.platform === "win32")(
+			`answers for a piped stderr and an absent scope without loading node:tty or node:async_hooks (${runtime})`,
+			() => {
+				const { stdout, status } = spawnSync(runtime, ["--input-type=module", "--eval", source], {
+					stdio: ["ignore", "pipe", "pipe"],
+					encoding: "utf8",
+					timeout: 5000,
+				});
+				expect({ ...JSON.parse(stdout), status }).toEqual({
+					answer: [false, null, null],
+					loaded: ["node:fs"],
+					status: 0,
+				});
+			},
+		);
+	}
+});
+
 describe("writeProcessOutput", () => {
 	afterEach(() => vi.restoreAllMocks());
 
 	/** Capture fd writes, with `ttys` reporting as terminals. */
 	function captureWrites(ttys: ReadonlyArray<number>): Array<string> {
 		const written: Array<string> = [];
+		// A failed `fstat` leaves the answer to `isatty`.
+		vi.spyOn(process.getBuiltinModule("node:fs"), "fstatSync").mockImplementation(() => {
+			throw new Error("EPERM");
+		});
 		vi.spyOn(process.getBuiltinModule("node:tty"), "isatty").mockImplementation((fd) =>
 			ttys.includes(fd),
 		);

@@ -1,5 +1,6 @@
 import { isSignalIgnored } from "@crustjs/utils/signals";
 import {
+	isTerminal,
 	readInput,
 	withAmbientTerminalIO,
 	withProcessTerminalSignal,
@@ -83,27 +84,6 @@ import {
 import type { CommandSnapshot } from "./snapshot.ts";
 import type { CommandShape, ShapeRunOutcome } from "./typed-run.ts";
 
-/**
- * False when one `fstat` proves `fd` is no terminal: `node:tty` loads `node:net` (Bun 1.4: about
- * 38 M instructions, Node 24: 11 M), which a pipe, a file or Linux's `/dev/null` (major 1) never
- * needs. Anything else, a failed `fstat` included, is left for `isatty` to answer.
- */
-function mayBeTerminal(fd: 1 | 2): boolean {
-	if (process.platform === "win32") {
-		return true;
-	}
-	try {
-		const stats = process.getBuiltinModule("node:fs").fstatSync(fd);
-		// Linux encodes major 1 with a minor below 256 as 0x100–0x1ff: /dev/null, /dev/zero, /dev/full.
-		return (
-			stats.isCharacterDevice() &&
-			!(process.platform === "linux" && Math.floor(stats.rdev / 256) === 1)
-		);
-	} catch {
-		return true;
-	}
-}
-
 const processOutputs: Array<OutputSink | undefined> = [];
 
 /**
@@ -111,15 +91,14 @@ const processOutputs: Array<OutputSink | undefined> = [];
  * width, and reading it needs the stream.
  */
 function processOutput(fd: 1 | 2): OutputSink {
-	const isTTY = () => mayBeTerminal(fd) && process.getBuiltinModule("node:tty").isatty(fd);
 	// Frozen, like the prototype below: both outlive the invocation that reaches them.
 	return (processOutputs[fd] ??= Object.freeze<OutputSink>({
 		write: (chunk) => writeProcessOutput(fd, chunk),
 		get isTTY() {
-			return isTTY();
+			return isTerminal(fd);
 		},
 		get columns() {
-			return isTTY() ? (fd === 1 ? process.stdout : process.stderr).columns : undefined;
+			return isTerminal(fd) ? (fd === 1 ? process.stdout : process.stderr).columns : undefined;
 		},
 	}));
 }
@@ -230,7 +209,7 @@ function inputStream(input: InputSource | undefined, signal: AbortSignal): Invoc
 	return {
 		stdin: {
 			get isTTY() {
-				return input ? input.isTTY === true : process.getBuiltinModule("node:tty").isatty(0);
+				return input ? input.isTTY === true : isTerminal(0);
 			},
 			stream,
 			async text() {
