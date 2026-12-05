@@ -6,6 +6,7 @@ import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
 import { flagRecordEntries, ownDefinition, toFlagsRecord } from "../parsing/spellings.ts";
 import type {
+	ArgDef,
 	ArgExtras,
 	Awaitable,
 	CommandExtras,
@@ -21,6 +22,7 @@ import type {
 	ParsedFlagValue,
 	CommandValues,
 	RunInputPayload,
+	ValueFlagExtras,
 	ValueSource,
 	NoKeys,
 } from "../types.ts";
@@ -260,8 +262,15 @@ export interface ExtensionContext<
 	 * variadic argument or `multiple` flag takes one word per occurrence. Count flags and
 	 * exclusive groups have no text form; bind them with `bindInput`.
 	 *
-	 * @throws {CrustError} The `PARSE` error the same word fails with on the command line, or
-	 *   one of `bindInput`'s
+	 * Pass `{ validate: true }` to also run any Standard Schema on the supplied arguments and
+	 * flags before committing; when a schema rejects, nothing is bound and a `VALIDATION`
+	 * {@link CrustError} is thrown. A key argv gave is not checked: its value stays, with its
+	 * usual validation. A key supplied as `undefined` binds nothing and is checked as it stands,
+	 * unset or at its default, which tells whether its schema accepts leaving it out. The schema
+	 * runs again when the command's input is validated.
+	 *
+	 * @throws {CrustError} The `PARSE` error the same word fails with on the command line, a
+	 *   `VALIDATION` error with `{ validate: true }`, or one of `bindInput`'s
 	 *
 	 * @example
 	 * ```ts
@@ -270,10 +279,78 @@ export interface ExtensionContext<
 	 * }
 	 * ```
 	 */
-	readonly bindText: (input: {
-		readonly args?: Readonly<Record<string, string | ReadonlyArray<string>>> | undefined;
-		readonly flags?: Readonly<Record<string, string | ReadonlyArray<string>>> | undefined;
-	}) => void;
+	bindText(input: BindTextInput): void;
+	bindText(input: BindTextInput, options: { readonly validate: true }): Promise<void>;
+}
+
+/** Text payload accepted by {@link ExtensionContext.bindText}. */
+export interface BindTextInput {
+	readonly args?: Readonly<Record<string, string | ReadonlyArray<string> | undefined>> | undefined;
+	readonly flags?: Readonly<Record<string, string | ReadonlyArray<string> | undefined>> | undefined;
+}
+
+/** Context passed to an Extension's owned-key validator during definition checks. */
+export interface OwnedKeyCheckContext<Def> {
+	/** The definition that set the owned key. */
+	readonly definition: Def;
+	/** The owned key name. */
+	readonly key: string;
+	/** Command name, argument name, or canonical flag name. */
+	readonly name: string;
+	/** Canonical command path, e.g. `"my-cli deploy"`. */
+	readonly commandPath: string;
+	/** When validating a member of an exclusive flag group, the group's canonical key. */
+	readonly exclusiveGroup?: string | undefined;
+}
+
+/**
+ * Validates one definition that sets an Extension-owned key; throw a `DEFINITION` `CrustError` to
+ * reject it. Synchronous: a returned promise is not awaited, so the definition passes and the
+ * promise's rejection goes unhandled instead of being reported as a `DEFINITION` error.
+ */
+export type OwnedKeyValidator<Def> = (context: OwnedKeyCheckContext<Def>) => void;
+
+/** Ownership options for one key on one definition surface. */
+export interface OwnedKeyEntry<Def> {
+	/** Check each definition that sets this key; runs from source and in `crust build`. */
+	readonly validate?: OwnedKeyValidator<Def> | undefined;
+	/** Allow multiple Extensions to co-own this key (e.g. multiple `defineConfig()` instances). */
+	readonly shared?: true | undefined;
+}
+
+/** Rule accepted for one key in {@link OwnedKeysConfig}. */
+export type OwnedKeyRule<Def> = true | OwnedKeyValidator<Def> | OwnedKeyEntry<Def>;
+
+/** Keys owned on one definition surface (`args`, `flags`, or `commands`). */
+export type OwnedKeySurfaceSpec<Extras, Def> = [Extract<keyof Extras, string>] extends [never]
+	? Readonly<Record<string, never>>
+	: {
+			readonly [K in Extract<keyof Extras, string>]?: OwnedKeyRule<Def> | undefined;
+		};
+
+/**
+ * Per-surface ownership declaration passed to {@link ExtensionBuilder.owns}. Each key is owned
+ * only on the surfaces listed; two Extensions claiming the same key on the same surface fail with
+ * `duplicate-owner` unless both mark `shared: true`.
+ */
+export interface OwnedKeysConfig {
+	readonly args?: OwnedKeySurfaceSpec<ArgExtras, ArgDef> | undefined;
+	readonly flags?: OwnedKeySurfaceSpec<FlagExtras & ValueFlagExtras, FlagDef> | undefined;
+	readonly commands?: OwnedKeySurfaceSpec<CommandExtras, CommandMeta> | undefined;
+}
+
+/** @internal Normalized owned-key registration stored on an Extension record. */
+export interface OwnedKeyRegistration<Def> {
+	readonly key: string;
+	readonly validate?: OwnedKeyValidator<Def> | undefined;
+	readonly shared: boolean;
+}
+
+/** @internal Per-surface owned keys stored on an Extension record. */
+export interface OwnedKeysData {
+	readonly args: ReadonlyArray<OwnedKeyRegistration<ArgDef>>;
+	readonly flags: ReadonlyArray<OwnedKeyRegistration<FlagDef>>;
+	readonly commands: ReadonlyArray<OwnedKeyRegistration<CommandMeta>>;
 }
 
 type DefaultValue =
@@ -600,7 +677,7 @@ export interface ExtensionData<
 	readonly [extensionHookProof]?: (deps: HookDeps) => void;
 	readonly id: string;
 	/** Definition keys this Extension owns; see {@link ExtensionBuilder.owns}. */
-	readonly owns: ReadonlyArray<string>;
+	readonly owns: OwnedKeysData;
 	readonly flags: Readonly<Record<string, ExtensionFlagDef>>;
 	/** @internal — phantom carrying the declared flag record for the flags' types */
 	readonly _flagDefs?: FlagDefs;
@@ -654,7 +731,7 @@ export interface AnyExtension<MetaKeys extends RootMetaKey = RootMetaKey> extend
 /** What every Extension record holds, without the dependency types its hooks read. */
 interface AnyExtensionData<MetaKeys extends RootMetaKey> {
 	readonly id: string;
-	readonly owns: ReadonlyArray<string>;
+	readonly owns: OwnedKeysData;
 	readonly flags: Readonly<Record<string, ExtensionFlagDef>>;
 	readonly commands: ReadonlyArray<AnyCommandDefinition>;
 	readonly use: ReadonlyArray<AnyContextFactory>;
@@ -872,15 +949,20 @@ export interface ExtensionBuilder<
 	>;
 	/**
 	 * Own definition keys that a package adds to argument, flag, or command definitions with
-	 * module augmentation of `ArgExtras`, `FlagExtras`, or `CommandExtras`. Only this Extension
-	 * reads them, from the snapshots. A definition that sets a key no installed Extension owns is a
-	 * `DEFINITION` error (`unowned-key`), from source and in `crust build`. Owning `toJSON`, or
-	 * `inputSchema`, `extension` or `inherited`, which a snapshot sets itself, is a `DEFINITION`
-	 * error (`reserved-name`).
+	 * module augmentation of `ArgExtras`, `FlagExtras`, `ValueFlagExtras`, or `CommandExtras`.
+	 * Pass either key names (owned on every surface) or a per-surface `{ args?, flags?, commands? }`
+	 * record with optional validators and `shared: true` opt-in. A definition that sets a key no
+	 * installed Extension owns on that surface is a `DEFINITION` error (`unowned-key`), two
+	 * Extensions claiming the same key on the same surface without `shared: true` is a `DEFINITION`
+	 * error (`duplicate-owner`), and owning `toJSON`, `inputSchema`, `extension`, or `inherited`
+	 * is a `DEFINITION` error (`reserved-name`). All checks run from source and in `crust build`.
 	 */
 	owns(
-		...keys: ReadonlyArray<Extract<keyof (ArgExtras & FlagExtras & CommandExtras), string>>
+		...keys: ReadonlyArray<
+			Extract<keyof (ArgExtras & FlagExtras & ValueFlagExtras & CommandExtras), string>
+		>
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	owns(config: OwnedKeysConfig): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
 	/** Contribute root commands; names and aliases must not collide with any other root command. */
 	add<const Ds extends ReadonlyArray<AnyCommandDefinition>>(
 		...definitions: Ds
@@ -958,7 +1040,7 @@ interface ErasedExtensionBuilder {
 	use(...factories: ReadonlyArray<AnyContextFactory>): ErasedExtensionBuilder;
 	provide(...instances: ReadonlyArray<AnyContextInstance>): ErasedExtensionBuilder;
 	flags(record: FlagsInput): ErasedExtensionBuilder;
-	owns(...keys: ReadonlyArray<string>): ErasedExtensionBuilder;
+	owns(...args: ReadonlyArray<string | OwnedKeysConfig>): ErasedExtensionBuilder;
 	add(...definitions: ReadonlyArray<AnyCommandDefinition>): ErasedExtensionBuilder;
 	setup(setup: ExtensionHooks["setup"]): ErasedExtensionBuilder;
 	renderer(renderer: ExtensionHooks["renderer"]): ErasedExtensionBuilder;
@@ -983,6 +1065,46 @@ interface ErasedExtensionBuilder {
 // which JSON.stringify would call in place of writing the definition.
 const SNAPSHOT_KEYS = new Set(["inputSchema", "extension", "inherited", "toJSON"]);
 
+const EMPTY_OWNS: OwnedKeysData = Object.freeze({
+	args: Object.freeze([]),
+	flags: Object.freeze([]),
+	commands: Object.freeze([]),
+});
+
+function assertOwnedKeyName(extensionId: string, key: string): void {
+	if (SNAPSHOT_KEYS.has(key)) {
+		throw new CrustError(
+			"DEFINITION",
+			`Extension "${extensionId}" cannot own "${key}": a snapshot uses that name itself`,
+			{ subject: "extension", name: extensionId, reason: "reserved-name" },
+		);
+	}
+}
+
+function parseOwnedSurface<Def>(
+	extensionId: string,
+	spec: Readonly<Record<string, OwnedKeyRule<Def> | undefined>> | undefined,
+): Array<OwnedKeyRegistration<Def>> {
+	if (spec === undefined) {
+		return [];
+	}
+	const entries: Array<OwnedKeyRegistration<Def>> = [];
+	for (const [key, rule] of Object.entries(spec)) {
+		if (rule === undefined) {
+			continue;
+		}
+		assertOwnedKeyName(extensionId, key);
+		if (rule === true) {
+			entries.push({ key, shared: false });
+		} else if (typeof rule === "function") {
+			entries.push({ key, validate: rule, shared: false });
+		} else {
+			entries.push({ key, validate: rule.validate, shared: rule.shared === true });
+		}
+	}
+	return entries;
+}
+
 function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 	const flags = Object.freeze(toFlagsRecord(state.flags));
 	// Provided Context-owned spellings collide with owned flags but stay Context-owned.
@@ -994,7 +1116,11 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 	}
 	const fields: Writable<ExtensionData> = {
 		id: state.id,
-		owns: Object.freeze([...state.owns]),
+		owns: Object.freeze({
+			args: Object.freeze([...state.owns.args]),
+			flags: Object.freeze([...state.owns.flags]),
+			commands: Object.freeze([...state.owns.commands]),
+		}),
 		flags,
 		commands: Object.freeze([...state.commands]),
 		use: Object.freeze([...state.use]),
@@ -1023,18 +1149,32 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 					...flagRecordEntries(record).map(([name, def]) => [name, ownDefinition(def)] as const),
 				],
 			}),
-		owns: (...keys: ReadonlyArray<string>) => {
-			if (process.env.CRUST_INTERNAL_BUILD !== "1") {
-				const taken = keys.find((key) => SNAPSHOT_KEYS.has(key));
-				if (taken !== undefined) {
-					throw new CrustError(
-						"DEFINITION",
-						`Extension "${state.id}" cannot own "${taken}": a snapshot uses that name itself`,
-						{ subject: "extension", name: state.id, reason: "reserved-name" },
-					);
-				}
+		owns: (...args: ReadonlyArray<string | OwnedKeysConfig>) => {
+			if (process.env.CRUST_INTERNAL_BUILD === "1") {
+				return sealed;
 			}
-			return next({ owns: [...state.owns, ...keys] });
+			const [first] = args;
+			if (typeof first === "object" && first !== null) {
+				return next({
+					owns: {
+						args: [...state.owns.args, ...parseOwnedSurface(state.id, first.args)],
+						flags: [...state.owns.flags, ...parseOwnedSurface(state.id, first.flags)],
+						commands: [...state.owns.commands, ...parseOwnedSurface(state.id, first.commands)],
+					},
+				});
+			}
+			const keys = args.filter((key): key is string => typeof key === "string");
+			for (const key of keys) {
+				assertOwnedKeyName(state.id, key);
+			}
+			const added = keys.map((key) => ({ key, shared: false }));
+			return next({
+				owns: {
+					args: [...state.owns.args, ...added],
+					flags: [...state.owns.flags, ...added],
+					commands: [...state.owns.commands, ...added],
+				},
+			});
 		},
 		add: (...definitions: ReadonlyArray<AnyCommandDefinition>) =>
 			next({ commands: [...state.commands, ...definitions] }),
@@ -1111,7 +1251,7 @@ export function defineExtension<
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `createExtension` seals the record with the supplied `id` and empty initial contributions; its erased return type loses the literal id, metadata requirement and staged hook signatures.
 	return createExtension({
 		id,
-		owns: [],
+		owns: EMPTY_OWNS,
 		use: [],
 		provide: [],
 		flags: [],
