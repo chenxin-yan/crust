@@ -307,7 +307,7 @@ const PROCESS_SIGNAL_KEY: unique symbol = Symbol.for("crustjs.terminal.process-s
 const LIVE_FRAME_KEY: unique symbol = Symbol.for("crustjs.terminal.live-frame");
 type TerminalGlobals = {
 	[STORAGE_KEY]?: AsyncLocalStorage<TerminalIO>;
-	[AMBIENT_CALLBACKS_KEY]?: WeakMap<TerminalOutput, AmbientTerminalIO>;
+	[AMBIENT_CALLBACKS_KEY]?: WeakMap<TerminalOutput | TerminalIO, AmbientTerminalIO>;
 	[PROCESS_SIGNAL_KEY]?: AbortSignal | undefined;
 	[LIVE_FRAME_KEY]?: LiveFrame | undefined;
 };
@@ -323,7 +323,7 @@ function storage(): AsyncLocalStorage<TerminalIO> {
 	).AsyncLocalStorage)<TerminalIO>());
 }
 
-function ambientCallbacks(): WeakMap<TerminalOutput, AmbientTerminalIO> {
+function ambientCallbacks(): WeakMap<TerminalOutput | TerminalIO, AmbientTerminalIO> {
 	return (globals[AMBIENT_CALLBACKS_KEY] ??= new WeakMap());
 }
 
@@ -402,22 +402,34 @@ export function withAmbientTerminalIO<T>(
 	signal?: AbortSignal,
 ): T {
 	const current = storage().getStore();
-	return withTerminalIO(
-		{
-			input: current?.input,
-			// Replace an enclosing invocation's bridge, but preserve explicitly supplied terminal streams.
-			output:
-				current?.output && !ambientCallbacks().has(current.output)
-					? current.output
-					: lineBufferedOutput(io),
-			signal,
+	const callbacks = ambientCallbacks();
+	// Replace an enclosing invocation's bridge, but preserve explicitly supplied terminal streams.
+	// A scope registered itself is a bridge not yet made: reading its `output` would make it.
+	const inherited = current && !callbacks.has(current) ? current.output : undefined;
+	const scope = { input: current?.input, signal: signal ?? current?.signal };
+	if (inherited && !callbacks.has(inherited)) {
+		return storage().run({ ...scope, output: inherited }, fn);
+	}
+	// The stream is made when a prompt or spinner first reads it, not for every invocation.
+	let output: TerminalOutput | undefined;
+	const store: TerminalIO = {
+		...scope,
+		get output() {
+			return (output ??= lineBufferedOutput(io));
 		},
-		fn,
-	);
+	};
+	callbacks.set(store, io);
+	return storage().run(store, fn);
 }
 
 /** Return Core's line-oriented terminal output in the current async scope, if any. */
 export function getAmbientTerminalIO(): AmbientTerminalIO | undefined {
-	const output = globals[STORAGE_KEY]?.getStore()?.output;
-	return output === undefined ? undefined : globals[AMBIENT_CALLBACKS_KEY]?.get(output);
+	const store = globals[STORAGE_KEY]?.getStore();
+	const callbacks = globals[AMBIENT_CALLBACKS_KEY];
+	if (store === undefined || callbacks === undefined) {
+		return undefined;
+	}
+	return (
+		callbacks.get(store) ?? (store.output === undefined ? undefined : callbacks.get(store.output))
+	);
 }

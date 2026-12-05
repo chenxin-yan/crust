@@ -408,6 +408,12 @@ export function* childMetaOf(
 	}
 }
 
+/** Whether the record has a child, without listing them: routing asks at every step. */
+export function hasChildren(subCommands: Record<string, CommandNode>): boolean {
+	const lazy = lazyChildren.get(subCommands);
+	return lazy ? lazy.pending.size > 0 : Object.keys(subCommands).length > 0;
+}
+
 /** The named child if it is already built, else `undefined`; never builds it. */
 export function builtChildOf(
 	subCommands: Record<string, CommandNode>,
@@ -427,25 +433,4 @@ export function builtChildrenOf(node: CommandNode): Array<CommandNode> | undefin
 		return Object.values(node.subCommands);
 	}
 	return lazy.built.size === lazy.pending.size ? [...lazy.built.values()] : undefined;
-}
-
-/** Clone a command subtree on access without mutating the builder graph. */
-export function cloneCommandNode(node: CommandNode): CommandNode {
-	// Spread first, then override every structural field with a decoupled copy.
-	return {
-		...node,
-		// Section objects/arrays are never mutated in place (prepare replaces
-		// them wholesale), so sharing them here is safe.
-		meta: { ...node.meta },
-		...cloneFlagRegistry(node),
-		args: [...node.args],
-		subCommands: lazyChildRecord(childEntriesOf(node), (entry) =>
-			cloneCommandNode(entry.resolve()),
-		),
-		addedChildren: undefined,
-		contexts: node.contexts.map((context) => ({ ...context })),
-		providedContexts: [...node.providedContexts],
-		demands: [...node.demands],
-		extensions: [...node.extensions],
-	};
 }
