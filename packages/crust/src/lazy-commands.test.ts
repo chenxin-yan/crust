@@ -426,6 +426,38 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		60_000,
 	);
 
+	// Bun.Transpiler folds these by default, so the shape check saw a literal name, while the stub
+	// copied the name an import evaluated and the eager bundle folds NODE_ENV to "development".
+	it.each(
+		["bun", "node"].flatMap((target) =>
+			[
+				'process.env.NODE_ENV === "development"',
+				'process.env.BUN_ENV === "development"',
+				"process.browser",
+			].map((condition) => ({ target: target as "bun" | "node", condition })),
+		),
+	)(
+		"keeps a $target command module whose name reads $condition eager",
+		async ({ target, condition }) => {
+			const dir = project(`folded-${target}-${condition.replaceAll(/\W/g, "")}`, {
+				"serve.ts": `import { defineCommand } from "@crustjs/core";\nexport const serve = defineCommand(${condition} ? "debug" : "serve", {}, (c) => c.action(({ stdout }) => stdout("ran")));\n`,
+				"cli.ts":
+					'import { Crust } from "@crustjs/core";\nimport { serve } from "./serve.ts";\nawait new Crust("envapp", {}).add(serve).execute();\n',
+			});
+			const { modules, kept } = await discoverLazyCommands(
+				target,
+				join(dir, "cli.ts"),
+				settings(dir),
+			);
+			expect({ modules, kept }).toEqual({
+				modules: {},
+				kept: [
+					"serve.ts: runs code as it loads: the initializer of const serve is not plain data, a function or a defineCommand() call",
+				],
+			});
+		},
+	);
+
 	it("keeps a command module whose name another module computes at run time eager", async () => {
 		const dir = project("runtime-name", {
 			"package.json": JSON.stringify({

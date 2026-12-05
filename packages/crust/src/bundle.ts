@@ -147,7 +147,10 @@ if (options.lazyCandidates) {
 	for (const file of Object.keys(imports).filter((file) => file !== entry && project(file) && reaches(entry, file)).sort()) {
 		let js;
 		try {
-			js = new Bun.Transpiler({ loader: loaderOf(file) }).transformSync(new TextDecoder().decode(await Bun.file(file).bytes()));
+			// Bun.Transpiler folds these to constants by default (Bun 1.4.5), which would show the shape
+			// check a literal where the source reads the environment; each is defined as itself.
+			// shortcut: lists the defaults known to fold, re-probe them when upgrading Bun.
+			js = new Bun.Transpiler({ loader: loaderOf(file), define: { "process.env.NODE_ENV": "process.env.NODE_ENV", "process.env.BUN_ENV": "process.env.BUN_ENV", "process.browser": "process.browser" } }).transformSync(new TextDecoder().decode(await Bun.file(file).bytes()));
 		} catch (error) {
 			// The bundler parses a .js file as JSX, which the js loader rejects; such a module stays eager.
 			candidates.push({ file, reason: "its source could not be transpiled (" + (error instanceof Error ? error.message : String(error)).split("\n")[0] + ")" });
