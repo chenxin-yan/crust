@@ -331,7 +331,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		}
 	}, 120_000);
 
-	// Each was off when crust.external or 64 KiB of import()-only code split the bundle into chunks.
+	// Neither crust.external nor a large import()ed module changes the bundle's shape: it is one file.
 	it("runs one bundle file with crust.external set and 70 KiB it import()s from bytecode", async () => {
 		const lines = await buildProject(
 			{
