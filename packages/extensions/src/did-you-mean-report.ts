@@ -34,7 +34,7 @@ function levenshtein(a: string, b: string): number {
 /**
  * The best suggestion for `input`: each candidate is the name to suggest and the
  * spellings that match it, so an alias maps back to its canonical name. The better
- * score of a candidate's spellings counts, and ties go to the alphabetically first name.
+ * score of a candidate's spellings counts, and ties go to the name first in code-unit order.
  *
  * A spelling matches when it starts with `input` (a forward-completion hint for a
  * typed prefix) or is within two edits of it, cobra's cutoff. An empty input matches
@@ -60,7 +60,7 @@ function findSuggestion(
 			distance <= 2 &&
 			(bestName === undefined ||
 				distance < bestDistance ||
-				(distance === bestDistance && name.localeCompare(bestName) < 0))
+				(distance === bestDistance && name < bestName))
 		) {
 			bestName = name;
 			bestDistance = distance;

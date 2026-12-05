@@ -501,8 +501,14 @@ export function defineConfig<
 	// `get()` in its action) and warns once. Kept per run, so two runs at once each warn.
 	type Run = { readonly warned: Set<string>; over: boolean };
 	let runs: AsyncLocalStorage<Run> | undefined;
+	// A file warns only of a setting that only the other file may hold: without one, no run warns.
+	const mayWarn =
+		hasUser && hasProject && (userKeys.length < keys.length || projectKeys.length < keys.length);
 	/** Marks the start of a run. Called before a hook first awaits, so the run's later steps see it. */
 	const startRun = (ctx: { defer(cleanup: () => void): void }) => {
+		if (!mayWarn) {
+			return;
+		}
 		runs ??= new (process.getBuiltinModule("node:async_hooks").AsyncLocalStorage)<Run>();
 		const run: Run = { warned: new Set(), over: false };
 		// Not `run()`: a hook cannot wrap the rest of its invocation.

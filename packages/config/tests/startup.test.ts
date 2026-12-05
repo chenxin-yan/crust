@@ -13,14 +13,20 @@ const hasBun = spawnSync("bun", ["--version"]).status === 0;
 let built = "";
 let home = "";
 
-// Logs each import of the store as Node resolves it.
-const HOOKS = `import { registerHooks } from "node:module";
+// Logs each import of the store as Node resolves it, and each run state entered.
+const HOOKS = `import { AsyncLocalStorage } from "node:async_hooks";
+import { registerHooks } from "node:module";
 registerHooks({
 	resolve(specifier, context, nextResolve) {
 		if (specifier === "@crustjs/store") process.stderr.write("loaded @crustjs/store\\n");
 		return nextResolve(specifier, context);
 	},
 });
+const enterWith = AsyncLocalStorage.prototype.enterWith;
+AsyncLocalStorage.prototype.enterWith = function (store) {
+	process.stderr.write("entered AsyncLocalStorage\\n");
+	return enterWith.call(this, store);
+};
 `;
 
 function acme(command: string, env: Record<string, string> = {}) {
@@ -80,6 +86,15 @@ describe.skipIf(!hasBun)("a built CLI", () => {
 		expect(status, stderr).toBe(0);
 		expect(stdout).toBe("pong\n");
 		expect(stderr).not.toContain("loaded @crustjs/store");
+	});
+
+	// The fixture's settings are all `both`, so no file can warn of one, and a run keeps no state.
+	it("enters no run state for a config that cannot warn", () => {
+		for (const command of ["ping", "show"]) {
+			const { status, stderr } = acme(command);
+			expect(status, stderr).toBe(0);
+			expect(stderr).not.toContain("entered AsyncLocalStorage");
+		}
 	});
 
 	it("does not load the store for a setting its variable gave", () => {

@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { Crust, defineCommand } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
@@ -73,9 +74,22 @@ function staticGraph(entry: string): { modules: Set<string>; external: Set<strin
 
 describe("startup import graph", () => {
 	const root = staticGraph(join(srcDir, "index.ts"));
+	const core = staticGraph(fileURLToPath(import.meta.resolve("@crustjs/core")));
 
-	it("loads only @crustjs/core when the package is imported", () => {
-		expect([...root.external]).toEqual(["@crustjs/core"]);
+	it("loads only @crustjs/core and modules it loads itself when the package is imported", () => {
+		expect(root.external).toContain("@crustjs/core");
+		expect([...root.external].filter((specifier) => !core.external.has(specifier))).toEqual([
+			"@crustjs/core",
+		]);
+	});
+
+	it("imports what @crustjs/core loads statically, never through import()", () => {
+		// A split build (`crust.external`) makes every import() target its own chunk, so one
+		// that Core also loads splits Core's modules into chunks that every command then loads.
+		const dynamic = [...root.modules].flatMap((file) =>
+			importsOf(file).dynamic.filter((specifier) => core.external.has(specifier)),
+		);
+		expect(dynamic).toEqual([]);
 	});
 
 	it("keeps lazily loaded modules from importing startup modules", () => {
