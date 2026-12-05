@@ -212,7 +212,11 @@ export function renderHelpText(
 					[
 						"Arguments",
 						formatArgText(paint, arg.token, arg.required),
-						formatDescription(arg, paint.dim),
+						// Not `arg` itself: an Extension's argument field may share a name formatDescription reads.
+						formatDescription(
+							{ description: arg.description, default: arg.default, choices: arg.choices },
+							paint.dim,
+						),
 					] as const,
 			),
 			columns,

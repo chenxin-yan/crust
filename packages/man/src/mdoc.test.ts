@@ -208,6 +208,18 @@ describe("renderManPageMdoc", () => {
 		);
 	});
 
+	it("reads no env or deprecated annotation from an Extension's argument field", async () => {
+		const owned = { env: { hint: "local" }, deprecated: "x" };
+		const app = new Crust("x")
+			.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
+			.args({ name: "file", type: "string", description: "The file", ...(owned as object) })
+			.action(() => {});
+
+		const mdoc = renderManPageMdoc({ root: await app.snapshot() });
+
+		expect(mdoc).toContain(".It Ar file\nThe file\n");
+	});
+
 	it("escapes leading dots in descriptions and .Nd", async () => {
 		const app = new Crust("x", {
 			description: ".config is read automatically.",

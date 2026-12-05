@@ -42,7 +42,7 @@ The root barrel exports the command, Context, Extension, input, snapshot, and er
 | `ContextBag` / `ContextBuilder` / `ContextFactory` / `ContextSetup` | [Context types](/docs/api/types#context-types)                                                  |
 | `Extension` / `ExtensionBuilder` / `ExtensionFactory`               | [Extension types](/docs/api/types#extension-types)                                              |
 | `CommandSnapshot` / `ArgSnapshot` / `FlagSnapshot`                  | [Command Snapshots](/docs/api/types#command-snapshots)                                          |
-| `ArgExtras` / `FlagExtras` / `CommandExtras`                        | [Owned definition keys](/docs/api/types#argextras-flagextras-and-commandextras)                 |
+| `ArgExtras` / `FlagExtras` / `ValueFlagExtras` / `CommandExtras`    | [Owned definition keys](/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) |
 | `BuildFile` / `BuildArtifacts` (Extension build hooks)              | [`BuildFile`](/docs/api/types#buildfile) and [`BuildArtifacts`](/docs/api/types#buildartifacts) |
 | `BuildReport`                                                       | [`BuildReport`](/docs/api/types#buildreport)                                                    |
 | `RootMetaKey`                                                       | [`RootMetaKey`](/docs/api/types#rootmetakey)                                                    |
@@ -69,7 +69,7 @@ Each documentation entry holds the Command Snapshot it documents as `snapshot`, 
 
 An entry's `children` are documented the first time they are read, and documenting a child builds it if it is defined lazily. A renderer that only lists a command's children, as help does, calls `listedChildren()` instead: it reads nothing from a child but its `meta`.
 
-`formatDescription()` takes the documented thing, a documentation entry, argument or flag, or an object with any of their `description`, `default`, `choices`, `env` and `deprecated`, and an optional function that styles each annotation: `formatDescription(flag, dim)`.
+`formatDescription()` takes a documentation entry or flag, or an object with any of their `description`, `default`, `choices`, `env` and `deprecated`, and an optional function that styles each annotation: `formatDescription(flag, dim)`. For an argument, pass its `description`, `default` and `choices`, not the argument: an Extension's own argument field may be named `env` or `deprecated`.
 
 | Export                                                                             | Role                                                                 |
 | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------- |

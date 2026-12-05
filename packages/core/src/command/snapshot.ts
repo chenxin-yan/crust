@@ -13,6 +13,7 @@ import type {
 	FlagDef,
 	FlagEnv,
 	FlagExtras,
+	ValueFlagExtras,
 	ValueType,
 	VariadicMode,
 } from "../types.ts";
@@ -89,8 +90,8 @@ export interface ArgSnapshot extends Readonly<ArgExtras> {
  * // => { type: "boolean", short: "v", default: false, negatable: true }
  * ```
  */
-// oxlint-disable-next-line typescript/no-generated-empty-object-type -- `FlagExtras` is empty until a package augments it, and the snapshot must carry the keys it adds.
-export interface FlagSnapshot extends Readonly<FlagExtras> {
+// oxlint-disable-next-line typescript/no-generated-empty-object-type -- `FlagExtras` and `ValueFlagExtras` are empty until a package augments them, and the snapshot must carry the keys they add.
+export interface FlagSnapshot extends Readonly<FlagExtras & ValueFlagExtras> {
 	/** Value type, e.g. `"boolean"`, `"string"`, `"count"`. */
 	readonly type: FlagDef["type"];
 	/** Human-readable description for help text. */
@@ -288,7 +289,9 @@ export const CORE_ARG_KEYS: ReadonlySet<string> = coreKeys<CoreKeys<ArgDef, ArgE
 });
 
 /** The keys every flag definition may hold that core reads. */
-export const CORE_FLAG_KEYS: ReadonlySet<string> = coreKeys<CoreKeys<FlagDef, FlagExtras>>({
+export const CORE_FLAG_KEYS: ReadonlySet<string> = coreKeys<
+	CoreKeys<FlagDef, FlagExtras & ValueFlagExtras>
+>({
 	type: true,
 	description: true,
 	short: true,

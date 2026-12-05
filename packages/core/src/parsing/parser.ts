@@ -1447,6 +1447,28 @@ export function bindStructuredInput(
 	input: RunInputPayload,
 	text = false,
 ): ArgvParseResult {
+	return mergeConvertedInput(parsed, convertStructuredInput(command, parsed, input, text));
+}
+
+/** The supplied keys argv did not give, and their converted values. */
+interface ConvertedInput {
+	readonly inputArgs: Readonly<Record<string, RunInputValue | undefined>>;
+	readonly inputFlags: Readonly<Record<string, RunInputValue | undefined>>;
+	readonly structured: ArgvParseResult;
+}
+
+/**
+ * The conversion half of {@link bindStructuredInput}: every check and conversion it makes, and
+ * nothing bound. {@link mergeConvertedInput} binds the result, over `parsed` or a later binding
+ * of it: a binding never changes which keys argv gave and only adds supplied positionals, so the
+ * checks made here still hold there.
+ */
+export function convertStructuredInput(
+	command: CommandNode,
+	parsed: ArgvParseResult,
+	input: RunInputPayload,
+	text = false,
+): ConvertedInput {
 	const { sources } = parsed;
 	const inputArgs = unboundInput(input.args, sources.args);
 	const inputFlags = unboundInput(input.flags, sources.flags);
@@ -1472,6 +1494,15 @@ export function bindStructuredInput(
 		{},
 		text,
 	);
+	return { inputArgs, inputFlags, structured };
+}
+
+/** Bind what {@link convertStructuredInput} converted over `parsed`. */
+export function mergeConvertedInput(
+	parsed: ArgvParseResult,
+	{ inputArgs, inputFlags, structured }: ConvertedInput,
+): ArgvParseResult {
+	const { sources } = parsed;
 	// A replaced flag's environment value error no longer applies.
 	const replaced = new Set(Object.keys(inputFlags).map((name) => `--${name}`));
 	const valueErrors = new Map(

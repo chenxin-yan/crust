@@ -31,6 +31,22 @@ function _typecheckCompleteKey() {
 	);
 	// @ts-expect-error -- a completer returns strings
 	defineCommand("bad", (command) => command.flags({ x: { type: "string", complete: () => [1] } }));
+	// Value-taking exclusive members accept complete, while boolean, count, and exclusive groups do not.
+	defineCommand("exclusive-ok", (command) =>
+		command.flags({
+			scope: { type: "exclusive", flags: { team: { type: "string", complete: () => ["a"] } } },
+		}),
+	);
+	defineCommand("bad-targets", (command) =>
+		command.flags({
+			// @ts-expect-error -- boolean flags take no value
+			quiet: { type: "boolean", complete: () => [] },
+			// @ts-expect-error -- count flags take no value
+			verbose: { type: "count", complete: () => [] },
+			// @ts-expect-error -- exclusive group flags take no value
+			group: { type: "exclusive", complete: () => [], flags: { a: { type: "string" } } },
+		}),
+	);
 }
 
 // the default `completion` command keeps the host's command tree closed

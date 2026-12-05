@@ -1,7 +1,7 @@
 import type { ArgSnapshot, CommandSnapshot, ExtensionContext, FlagSnapshot } from "@crustjs/core";
 import { checkNumber } from "@crustjs/core/tooling";
 import type { RunInputValue } from "@crustjs/core/tooling";
-import { parseJsonValue } from "@crustjs/utils/json";
+import { stringifyJsonValue } from "@crustjs/utils/json";
 import { shellQuote } from "@crustjs/utils/process";
 import { isUrl } from "@crustjs/utils/url";
 
@@ -30,12 +30,7 @@ function argvValue(value: RunInputValue, def: ArgSnapshot | FlagSnapshot, label:
 	}
 	// Skip values `JSON.stringify` would change (non-finite numbers, `-0`, …) instead of suggesting other data.
 	try {
-		return JSON.stringify(parseJsonValue(value), (_key, item: unknown) => {
-			if (Object.is(item, -0)) {
-				throw new TypeError("-0 does not survive JSON");
-			}
-			return item;
-		});
+		return stringifyJsonValue(value).text;
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
 		throw new Error(`${label} value has no JSON spelling (${reason})`, { cause: error });
