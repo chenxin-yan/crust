@@ -496,14 +496,17 @@ describe("execScriptBuild with crust.external", () => {
 		});
 
 		it.skipIf(which("node") === null)(
-			`keeps an import()ed module's externals lazy in a node bundle built by ${path}`,
+			`keeps an external an import()ed module imports with import() lazy in one node bundle built by ${path}`,
 			async () => {
 				const directory = await project();
 				await writeFile(
 					join(directory, "cli.ts"),
-					'if (process.argv[2] === "lazy") console.log((await import("./lazy.ts")).greeting);\nelse console.log("default");\n',
+					'if (process.argv[2] === "lazy") console.log(await (await import("./lazy.ts")).greeting());\nelse console.log("default");\n',
 				);
-				await writeFile(join(directory, "lazy.ts"), 'export { greeting } from "fake-esm";\n');
+				await writeFile(
+					join(directory, "lazy.ts"),
+					'export const greeting = async () => (await import("fake-esm")).greeting;\n',
+				);
 				// Outside the project, so no node_modules resolves the external.
 				const installed = await mkdtemp(join(tmpdir(), "crust-external-installed-"));
 				tempDirs.push(installed);
@@ -514,8 +517,7 @@ describe("execScriptBuild with crust.external", () => {
 					outfile,
 					settings(directory, { bunPlugins, external: ["fake-esm"] }),
 				);
-				const bin = await readdir(join(installed, "bin"));
-				expect(bin.toSorted()).toEqual([expect.stringMatching(/^_chunk-\w+\.js$/), "cli.js"]);
+				expect(await readdir(join(installed, "bin"))).toEqual(["cli.js"]);
 				const run = (command?: string) =>
 					spawnSync(which("node")!, [outfile, ...(command ? [command] : [])], {
 						env: { PATH: process.env.PATH },
@@ -529,75 +531,71 @@ describe("execScriptBuild with crust.external", () => {
 			},
 		);
 
-		it(`stages only the chunks a split bundle built by ${path} reaches`, async () => {
+		it(`refuses an external only an import()ed or require()d module imports statically, built by ${path}`, async () => {
 			const directory = await project();
-			await writeFile(join(directory, "a.ts"), 'export const a = () => "a-marker";\n');
-			// Bun splits a.ts at this import() before dropping `unused`, and emits a chunk nothing loads.
-			await writeFile(
-				join(directory, "lib.ts"),
-				'export const unused = () => import("./a.ts");\nexport const used = 1;\n',
-			);
 			await writeFile(
 				join(directory, "cli.ts"),
-				'import { a } from "./a.ts";\nimport { used } from "./lib.ts";\nconsole.log(a(), used);\n',
+				'console.log(process.argv[2] ? (await import("./lazy.ts")).greeting : require("./required.ts").value);\n',
 			);
+			await writeFile(join(directory, "lazy.ts"), 'export { greeting } from "fake-esm";\n');
+			await writeFile(join(directory, "required.ts"), 'export { value } from "fake-cjs";\n');
 			const outfile = join(directory, "out", "cli.js");
-			await execScriptBuild(
-				"node",
-				join(directory, "cli.ts"),
-				outfile,
-				settings(directory, { bunPlugins, external: ["fake-esm"] }),
-			);
-			const bin = await readdir(join(directory, "out"));
-			expect(bin.toSorted()).toEqual([expect.stringMatching(/^_chunk-\w+\.js$/), "cli.js"]);
-			expect(await readFile(outfile, "utf8")).toContain(`./${bin.toSorted()[0]}`);
-		});
-
-		it(`stages a chunk only another chunk loads, minified by ${path}`, async () => {
-			const directory = await project();
-			await writeFile(join(directory, "c.ts"), 'export const c = "c-marker";\n');
-			await writeFile(
-				join(directory, "b.ts"),
-				'export const b = async () => (await import("./c.ts")).c;\n',
-			);
-			await writeFile(
-				join(directory, "cli.ts"),
-				'console.log(await (await import("./b.ts")).b());\n',
-			);
-			const outfile = join(directory, "out", "cli.js");
-			await execScriptBuild(
-				"node",
-				join(directory, "cli.ts"),
-				outfile,
-				settings(directory, { bunPlugins, minify: true, external: ["fake-esm"] }),
-			);
-			const chunk = expect.stringMatching(/^_chunk-\w+\.js$/);
-			expect((await readdir(join(directory, "out"))).toSorted()).toEqual([chunk, chunk, "cli.js"]);
-			const run = spawnSync(which("node")!, [outfile], { encoding: "utf8", timeout: 10_000 });
-			expect(run).toMatchObject({ status: 0, stdout: "c-marker\n", stderr: "" });
-		});
-
-		it(`refuses a file an import emits beside a split bundle built by ${path}`, async () => {
-			const directory = await project();
-			await writeFile(join(directory, "asset.bin"), "payload\n");
-			await writeFile(
-				join(directory, "cli.ts"),
-				'import asset from "./asset.bin" with { type: "file" };\nconsole.log(asset);\n',
-			);
-			const outfile = join(directory, "out", "cli.js");
-			await expect(
+			const build = (external: Array<string>) =>
 				execScriptBuild(
 					"node",
 					join(directory, "cli.ts"),
 					outfile,
-					settings(directory, { bunPlugins, external: ["fake-esm"] }),
-				),
-			).rejects.toThrow(
-				/^Build failed for .*cli\.js: an import emits asset-\w+\.bin beside the bundle, which the installed CLI cannot locate\./,
+					settings(directory, { bunPlugins, external }),
+				);
+			await expect(build(["fake-esm"])).rejects.toThrow(
+				/^Build failed for .*cli\.js: lazy\.ts imports the crust\.external package fake-esm with a static import, and the entry reaches lazy\.ts only through import\(\) or require\(\)\. The bundle is one file, which would load fake-esm at start-up for every command\.\n {2}In lazy\.ts, load it where it is used with await import\("fake-esm"\), which behaves the same from source\.$/,
 			);
-			expect(await readdir(join(directory, "out"))).toEqual([]);
+			await expect(build(["fake-cjs"])).rejects.toThrow(
+				"required.ts imports the crust.external package fake-cjs with a static import",
+			);
+			// A static import from the entry loads it at start-up from source too.
+			await writeFile(
+				join(directory, "cli.ts"),
+				`import "fake-esm";\n${await readFile(join(directory, "cli.ts"), "utf8")}`,
+			);
+			await build(["fake-esm"]);
+			expect(await readdir(join(directory, "out"))).toEqual(["cli.js"]);
 		});
 	}
+
+	// An import()ed module and the entry share shared.ts, which reads what setup.ts sets.
+	// A split bundle ran shared.ts in a chunk before the entry's setup.ts.
+	it.each(["node", "bun"] as const)(
+		"runs a %s bundle's modules in source order",
+		async (target) => {
+			const runtime = which(target);
+			if (runtime === null) {
+				return;
+			}
+			const directory = await project();
+			await writeFile(
+				join(directory, "cli.ts"),
+				'import "./setup.ts";\nimport { value } from "./shared.ts";\nconsole.log(process.argv[2] ? (await import("./lazy.ts")).value : value);\n',
+			);
+			await writeFile(join(directory, "setup.ts"), 'globalThis.config = { message: "ready" };\n');
+			await writeFile(
+				join(directory, "shared.ts"),
+				"export const value = globalThis.config.message;\n",
+			);
+			await writeFile(join(directory, "lazy.ts"), 'export { value } from "./shared.ts";\n');
+			const outfile = join(directory, "out", "cli.js");
+			await execScriptBuild(
+				target,
+				join(directory, "cli.ts"),
+				outfile,
+				settings(directory, { external: ["fake-esm"] }),
+			);
+			for (const argv of [[], ["lazy"]]) {
+				const run = spawnSync(runtime, [outfile, ...argv], { encoding: "utf8", timeout: 10_000 });
+				expect(run).toMatchObject({ status: 0, stdout: "ready\n", stderr: "" });
+			}
+		},
+	);
 });
 
 describe("createBunCompileArgs", () => {
