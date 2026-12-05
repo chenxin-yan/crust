@@ -95,7 +95,7 @@ Contributed commands work like commands added with `.add()`, including typed `ru
 
 ## Own a definition key
 
-A package can add its own key to argument, flag, or command definitions and read it in its Extension. Add the key to `ArgExtras`, `FlagExtras`, or `CommandExtras` with a `declare module` block in the entry that exports the Extension, and declare it with `.owns()`. [`@crustjs/completion`](/docs/modules/completion#live-values) owns its `complete` key this way:
+A package can add its own key to argument, flag, or command definitions and read it in its Extension. Add the key to `ArgExtras`, `FlagExtras`, `ValueFlagExtras` (for value-taking flags only), or `CommandExtras` with a `declare module` block in the entry that exports the Extension, and declare it with `.owns()`. [`@crustjs/completion`](/docs/modules/completion#live-values) owns its `complete` key this way:
 
 ```ts title="acme-hints/index.ts"
 import { defineExtension } from "@crustjs/core";
@@ -109,7 +109,7 @@ declare module "@crustjs/core" {
 
 export const hints = () =>
   defineExtension("acme:hints")
-    .owns("hint")
+    .owns({ flags: { hint: true } })
     .preRun(({ command, sources, stderr }) => {
       for (const [name, flag] of Object.entries(command.flags)) {
         if (flag.hint && sources.flags[name] === undefined) stderr(`--${name}: ${flag.hint}`);
@@ -138,7 +138,8 @@ deploying to the default region
 - Core never reads the key. Snapshots pass it through unchanged, so the Extension reads `flag.hint` typed, without a cast.
 - The value must be JSON data or a function. `crust build` leaves a function out of the snapshot file it writes, and fails on anything else JSON refuses, such as a BigInt or a cyclic object.
 - The key cannot be named `toJSON` or after a field a snapshot sets itself (`inputSchema`, `extension`, `inherited`): `.owns()` refuses it with a `DEFINITION` error (`reserved-name`).
-- A definition that sets a key no installed Extension owns is a `DEFINITION` error (`unowned-key`) from source and in `crust build`: the type exists whenever the package is in the project, even if the app never calls `.extend()` with its Extension.
+- A definition that sets a key no installed Extension owns on that surface is a `DEFINITION` error (`unowned-key`) from source and in `crust build`: the type exists whenever the package is in the project, even if the app never calls `.extend()` with its Extension.
+- Two Extensions claiming the same key on the same surface fail with a `DEFINITION` error (`duplicate-owner`), unless both pass `{ shared: true }` (such as multiple `defineConfig()` instances co-owning `config`). Pass a validator function (or `{ validate }`) in `.owns({ args, flags, commands })` to check definitions from source and in `crust build`.
 
 Two rules keep an owned key safe for every app that uses it:
 
