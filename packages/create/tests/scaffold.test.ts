@@ -429,6 +429,20 @@ describe("scaffold", () => {
 		expect(readOutputFile(nested)).toBe('{ "root": true }');
 	});
 
+	it("refuses a file and its _ form before deleting anything, in a dry run as well", async () => {
+		addFileToCopy("sub/.gitignore", "from-dot");
+		addFileToCopy("sub/_gitignore", "from-underscore");
+		mkdirSync(destDir);
+		writeFileSync(join(destDir, "keep.txt"), "keep");
+
+		for (const dryRun of [true, false]) {
+			await expect(scaffoldCopyDir({ conflict: "replace", dryRun })).rejects.toThrow(
+				/"(?:sub[\\/]\.gitignore" and "sub[\\/]_gitignore|sub[\\/]_gitignore" and "sub[\\/]\.gitignore)" are both copied to "sub[\\/]\.gitignore"/,
+			);
+		}
+		expect(readdirSync(destDir)).toEqual(["keep.txt"]);
+	});
+
 	it("does not rename files starting with double underscore", async () => {
 		addFileToCopy("__file.ts", "export const preserved = true;");
 		addFileToCopy("__tests__/foo.test.ts", "test('foo', () => {})");

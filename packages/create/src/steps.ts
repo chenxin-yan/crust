@@ -140,12 +140,13 @@ async function runOpenEditor(cwd: string, stderr: (text: string) => void): Promi
 		// Don't block the event loop on a long-lived editor process.
 		proc.unref();
 		// GUI editors outlive us: a 500 ms race only catches an immediate failed exit.
+		let timer: ReturnType<typeof setTimeout> | undefined;
 		const raceResult = await Promise.race([
 			once(proc, "close").then(() => ({ kind: "exited" as const, code: proc.exitCode })),
 			new Promise<{ kind: "timeout" }>((resolve) => {
-				setTimeout(() => resolve({ kind: "timeout" }), 500);
+				timer = setTimeout(() => resolve({ kind: "timeout" }), 500);
 			}),
-		]);
+		]).finally(() => clearTimeout(timer));
 
 		// If it exited immediately with a non-zero code, the editor likely wasn't found
 		if (raceResult.kind === "exited" && raceResult.code !== 0) {

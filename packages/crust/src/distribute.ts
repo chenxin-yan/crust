@@ -191,10 +191,12 @@ function buildDistributionRootPackageJson(
 	// Assigned in written order: a key the project's metadata has keeps its place, new keys follow.
 	const rootPackageJson: RootPublishPackageJson = { ...metadata.rootPackageJson };
 	// Library exports keep the project's range: their consumers import them on their own Node.
-	if (targets.length > 0 && metadata.exports === undefined) {
+	if (targets.length > 0) {
 		const { engines } = metadata.rootPackageJson;
 		const projectEngines = isJsonObject(engines) ? engines : {};
-		rootPackageJson.engines = { ...projectEngines, node: LAUNCHER_NODE_RANGE };
+		if (metadata.exports === undefined || projectEngines.node === undefined) {
+			rootPackageJson.engines = { ...projectEngines, node: LAUNCHER_NODE_RANGE };
+		}
 	}
 	rootPackageJson.name = metadata.rootPackageName;
 	rootPackageJson.version = metadata.version;
@@ -564,13 +566,13 @@ function writeDistributionManifest(
 	writeJson(join(stageDir, "manifest.json"), manifest);
 }
 
-/** `pkg` without `engines.node`, dropping `engines` once nothing else is left. */
-function omitNodeEngine(pkg: PublishPackageMetadata): PublishPackageMetadata {
+/** `pkg` without `engines[runtime]`, dropping `engines` once nothing else is left. */
+function omitEngine(pkg: PublishPackageMetadata, runtime: BuildRuntime): PublishPackageMetadata {
 	const { engines, ...rest } = pkg;
-	if (!isJsonObject(engines) || engines.node === undefined) {
+	if (!isJsonObject(engines) || engines[runtime] === undefined) {
 		return pkg;
 	}
-	const others = Object.entries(engines).filter(([runtime]) => runtime !== "node");
+	const others = Object.entries(engines).filter(([key]) => key !== runtime);
 	return others.length > 0 ? { ...rest, engines: Object.fromEntries(others) } : rest;
 }
 
@@ -675,13 +677,15 @@ export async function runDistributeBuild<T extends string>(
 	const sourceMetadata = resolveDistributionMetadata(plan.userPackageJson, plan.external);
 	const commands = plan.entries.map((entry) => entry.command);
 	const table = distribution.table;
-	// A Node binary embeds the Node that engines.node was checked against; its
-	// users need only the launcher's Node. The root keeps engines.node for the
-	// consumers of a staged library `exports`, which run on their own Node.
-	const platformMetadata =
-		plan.runtime === "node" && table
-			? { ...sourceMetadata, rootPackageJson: omitNodeEngine(sourceMetadata.rootPackageJson) }
-			: sourceMetadata;
+	// A binary embeds the runtime that engines[runtime] was checked against; its
+	// users need only the launcher's Node. The root keeps the project's engines for
+	// the consumers of a staged library `exports`, which run on their own runtime.
+	const platformMetadata = table
+		? {
+				...sourceMetadata,
+				rootPackageJson: omitEngine(sourceMetadata.rootPackageJson, plan.runtime),
+			}
+		: sourceMetadata;
 	const metadata = sourceMetadata.exports === undefined ? platformMetadata : sourceMetadata;
 	const distributionTargets = table
 		? distribution.targets.map((target) =>

@@ -402,7 +402,7 @@ export function validatePublishManifest(
 // (oven-sh/bun#15601). Staged package.json files carry no workspace: ranges,
 // so npm can publish the directories directly. npm reads publishConfig.access
 // from each staged package.json, copied from the project package.json.
-export function buildPublishCommand(args: {
+function buildPublishCommand(args: {
 	tag?: string | undefined;
 	registry?: string | undefined;
 }): Array<string> {

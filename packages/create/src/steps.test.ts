@@ -26,6 +26,20 @@ describe("runSteps", () => {
 		]);
 	});
 
+	it("leaves no timer behind once the editor exits", async () => {
+		const cwd = mkdtempSync(join(tmpdir(), "crust-create-steps-"));
+		vi.stubEnv("EDITOR", "crust-missing-editor");
+		const timers = () => process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+		const before = timers();
+		try {
+			await runSteps([{ type: "open-editor" }], cwd, { stderr: () => {} });
+		} finally {
+			rmSync(cwd, { recursive: true, force: true });
+		}
+		// A pending timer would hold the process open after the scaffolder is done.
+		expect(timers()).toBe(before);
+	});
+
 	// The step's shell command is POSIX `sleep`; the abort path itself is platform-neutral.
 	it.skipIf(process.platform === "win32")(
 		"terminates the running step and skips the rest when the ambient signal aborts",

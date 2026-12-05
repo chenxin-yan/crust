@@ -158,6 +158,8 @@ function assertDestinationWritable(
  *   value is not a string.
  * @throws When a planned file is inside `.git`, two planned files differ only in letter case, or
  *   one planned file is the directory of another in any letter case.
+ * @throws When the directory to copy holds both a file and its `_` form, such as `.gitignore` and
+ *   `_gitignore`.
  * @throws When a file to copy cannot be read.
  * @throws When `dest` exists and is not a directory.
  * @throws When `conflict` is `"abort"` and the destination holds anything besides `.git`.
@@ -216,7 +218,14 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 				if (stat.isDirectory()) {
 					walk(relFromCopyDir);
 				} else if (stat.isFile()) {
-					plan.set(renameDotfile(relFromCopyDir), { source });
+					const relPath = renameDotfile(relFromCopyDir);
+					const other = plan.get(relPath)?.source;
+					if (other !== undefined) {
+						throw new Error(
+							`"${relative(copyDir, other)}" and "${relFromCopyDir}" are both copied to "${relPath}".`,
+						);
+					}
+					plan.set(relPath, { source });
 				}
 			}
 		};

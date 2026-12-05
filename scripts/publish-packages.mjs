@@ -180,7 +180,7 @@ async function packPackages(directory) {
 		throw new Error(`Pack directory must be empty: ${directory}`);
 	}
 	// Only the unprivileged pack job loads workspace code and runs lifecycle hooks.
-	const { readPublishManifest, validatePublishManifest } =
+	const { assertStageMatchesProject, readPublishManifest, validatePublishManifest } =
 		await import("../packages/crust/src/publish.ts");
 	/** @type {PackageEntry[]} */
 	const inventory = [];
@@ -190,11 +190,7 @@ async function packPackages(directory) {
 		if (pkg.scripts?.release) {
 			const stageDir = join(pkg.dir, ".crust");
 			const manifest = readPublishManifest(stageDir);
-			if (manifest.root.name !== pkg.name || manifest.version !== pkg.version) {
-				throw new Error(
-					`Staged identity does not match ${pkg.name}@${pkg.version}; rebuild before packing.`,
-				);
-			}
+			assertStageMatchesProject(pkg.dir, manifest);
 			entries = validatePublishManifest(stageDir, manifest);
 		}
 		for (const entry of entries) {

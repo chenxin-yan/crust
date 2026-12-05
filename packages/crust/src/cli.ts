@@ -14,6 +14,6 @@ import { publishCommand } from "./commands/publish.ts";
  * - `crust build` - Build your CLI for Bun or Node into staged npm packages
  * - `crust publish` - Publish staged npm packages in manifest order
  */
-export const crustApp = crustBase.add(buildCommand, publishCommand);
+const crustApp = crustBase.add(buildCommand, publishCommand);
 
 await crustApp.execute();

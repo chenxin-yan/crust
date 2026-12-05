@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { copyFile, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
@@ -12,7 +12,7 @@ import satisfies from "semver/functions/satisfies.js";
 import validVersion from "semver/functions/valid.js";
 
 import { optionalDependencies } from "../package.json" with { type: "json" };
-import { execScriptBuild, runBuildProcess } from "./bundle.ts";
+import { runBuildProcess } from "./bundle.ts";
 import type { BundleSettings } from "./bundle.ts";
 import {
 	assertCompilerSatisfiesEngines,
@@ -34,7 +34,7 @@ import type { NodeTarget } from "./targets.ts";
 export const NODE_EXE_BACKEND_PACKAGES = ["tsdown", "@tsdown/exe"] as const;
 
 /** Crust's installed tsdown, as the selected Node resolves and loads it. */
-export type NodeExeBackend = {
+type NodeExeBackend = {
 	/** tsdown's package.json, resolved from Crust's own installation. */
 	packageJsonPath: string;
 	version: string;
@@ -45,7 +45,7 @@ export type NodeExeBackend = {
 };
 
 /** The selected external Node together with the backend it builds binaries with. */
-export type NodeBinaryCompiler = BuildCompiler & { runtime: "node"; backend: NodeExeBackend };
+type NodeBinaryCompiler = BuildCompiler & { runtime: "node"; backend: NodeExeBackend };
 
 /**
  * A file of Crust's own installation that the backend is resolved from, never
@@ -233,7 +233,7 @@ export async function resolveNodeBinaryCompiler(
 }
 
 /** tsdown's `ExeTarget` (`@tsdown/exe`): Node's release platform and arch, and the exact embedded version. */
-export type NodeExeTarget = {
+type NodeExeTarget = {
 	platform: "linux" | "darwin" | "win";
 	arch: "x64" | "arm64";
 	nodeVersion: string;
@@ -291,30 +291,30 @@ await build({
 }
 
 /**
- * Build a single entry file into a Node standalone executable: Bun first
- * bundles it for Node exactly as a Node runtime package ({@link execScriptBuild}:
- * `PUBLIC_*` constants from `envFiles` and the environment, each module's own
- * `import.meta.main` and `require.main === module`, CommonJS and ESM inputs),
- * then tsdown's executable builder (Node SEA), run by the selected external
- * Node, turns that bundle into an executable embedding exactly its version
- * for `target`. tsdown takes a single entry per executable, so callers build
- * every command separately. Matching official Node binaries for targets are
- * downloaded, checksum-verified, and cached by @tsdown/exe. Builds for darwin
- * are only code-signed on a macOS host.
+ * Build one command's Bun bundle into a Node standalone executable. The
+ * bundle is the command's entry bundled for Node exactly as a Node runtime
+ * package (`execScriptBuild` with target `"node"`: `PUBLIC_*` constants
+ * from `envFiles` and the environment, each module's own `import.meta.main`
+ * and `require.main === module`, CommonJS and ESM inputs); it does not depend
+ * on the target, so callers bundle each command once. tsdown's executable
+ * builder (Node SEA), run by the selected external Node, turns it into an
+ * executable embedding exactly its version for `target`. tsdown takes a
+ * single entry per executable, so callers build every command separately.
+ * Matching official Node binaries for targets are downloaded,
+ * checksum-verified, and cached by @tsdown/exe. Builds for darwin are only
+ * code-signed on a macOS host.
  *
  * @param compiler - The selected Node compiler (`resolveNodeBinaryCompiler`)
- * @param bunRunner - The Bun that bundles (`resolveBunBuildRunner`)
  * @param onWarning - Receives the backend's warnings (such as a skipped code
  *   signature) after a successful build
  * @throws {Error} If the build fails
  */
 export async function execNodeBinaryBuild(
-	entryPath: string,
+	bundlePath: string,
 	outfilePath: string,
 	target: NodeTarget,
-	settings: Omit<BundleSettings, "bunPlugins" | "external">,
+	settings: Pick<BundleSettings, "cwd" | "minify">,
 	compiler: NodeBinaryCompiler,
-	bunRunner: BuildRunner,
 	onWarning: (message: string) => void = () => {},
 	useCodeCache = false,
 ): Promise<void> {
@@ -322,22 +322,13 @@ export async function execNodeBinaryBuild(
 	const workDir = await mkdtemp(join(tmpdir(), "crust-node-exe-"));
 	try {
 		const scriptPath = join(workDir, "build.mjs");
-		const bunBundle = join(workDir, "app.mjs");
 		const exeDir = join(workDir, "exe");
-		// ponytail: rebundled per target; bundle once per command if many targets get slow.
-		await execScriptBuild(
-			"node",
-			resolve(cwd, entryPath),
-			bunBundle,
-			{ ...settings, bunPlugins: [], external: [] },
-			bunRunner,
-		);
 		await writeFile(
 			scriptPath,
 			createNodeExeBuildScript({
 				tsdownPackageJson: compiler.backend.packageJsonPath,
 				cwd,
-				entry: bunBundle,
+				entry: bundlePath,
 				bundleDir: join(workDir, "bundle"),
 				exeDir,
 				minify,
@@ -449,7 +440,7 @@ export async function provisionNodeExeTargets(
 }
 
 /** Per target, `true` when the V8 code cache is embedded, or why it is not. */
-export type CodeCacheDecisions = Partial<Record<NodeTarget, true | string>>;
+type CodeCacheDecisions = Partial<Record<NodeTarget, true | string>>;
 
 /** The build log's `Code cache:` value: `on`, `off (reason)`, or per-target groups when they differ. */
 export function formatCodeCache(decisions: CodeCacheDecisions): string {
