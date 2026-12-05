@@ -55,6 +55,7 @@ import type {
 	ExtensionCheckAt,
 	ExtensionCommands,
 	AppShape,
+	StateAppShape,
 	BuilderFacts,
 	AnyBuilderFacts,
 	RecipeDepsOf,
@@ -66,19 +67,18 @@ import type {
 	DeclarationBrand,
 	DeclaredResultBrand,
 	ActionReturnBrand,
-	AfterFlags,
-	AfterArgs,
+	AppendedArgs,
 	AfterUse,
 	AfterProvide,
 	AfterAction,
 	AfterOutput,
 	AfterExtend,
-	AfterAdd,
+	DefinitionsTree,
+	AddedFacts,
 	ExtensionDemandValues,
 	DescendantValuesBrand,
 	DefinitionDescendantValuesBrand,
 	ValidateAddedDeps,
-	KnownDepsAt,
 	InlineCommandRecipe,
 	BuilderState,
 	StateReceiver,
@@ -504,7 +504,7 @@ export type AnyCrust = Pick<
 		unknown,
 		RootCommandMeta
 	>,
-	"_types" | "run" | "execute" | "snapshot"
+	"_types" | "_state" | "_stateIn" | "run" | "execute" | "snapshot"
 >;
 
 /**
@@ -677,11 +677,22 @@ export class Crust<
 	// Combined union signatures can lose rest-tuple inference. Registration inputs
 	// (use/provide/add) default to never to reject that fallback without mapping the
 	// receiver. flags/args/add/command reject differing builder states through
-	// `StateReceiver`; extend keeps a this-bound phantom.
+	// `StateReceiver`; extend keeps a this-bound phantom. Their results spell out `Crust<…>`:
+	// a wrapper alias costs another instantiation on every call.
 	flags<const F extends FlagsInput, State extends BuilderState = ExplicitTypeArgumentsError>(
 		this: StateReceiver<State>,
 		flags: F & FlagRecordErrors<F>,
-	): AfterFlags<State, DefinedFlags<F>>;
+	): Crust<
+		State["flags"] & DefinedFlags<F>,
+		State["args"],
+		State["ctx"],
+		State["tree"],
+		State["ctxFlags"],
+		State["facts"],
+		State["result"],
+		State["meta"],
+		State["caps"]
+	>;
 
 	flags(record: FlagsInput): AnyBuilder {
 		const cloned = this.clone(cloneFlagRegistry(this.node));
@@ -705,7 +716,17 @@ export class Crust<
 	args<const NewA extends ArgsDef, State extends BuilderState = ExplicitTypeArgumentsError>(
 		this: StateReceiver<State>,
 		...defs: NewA & AppendArgsErrors<State["args"], NewA>
-	): AfterArgs<State, NewA>;
+	): Crust<
+		State["flags"],
+		AppendedArgs<State["args"], NewA>,
+		State["ctx"],
+		State["tree"],
+		State["ctxFlags"],
+		State["facts"],
+		State["result"],
+		State["meta"],
+		State["caps"]
+	>;
 
 	args(...defs: ArgsDef): AnyBuilder {
 		const combined = [...this.node.args, ...defs.map(normalizeArg)];
@@ -981,9 +1002,19 @@ export class Crust<
 	>(
 		this: StateReceiver<State>,
 		...definitions: Ds &
-			ValidateAddedDeps<State["ctx"], Ds, KnownDepsAt<State>> &
+			ValidateAddedDeps<State, Ds> &
 			DefinitionDescendantValuesBrand<Ds, State["facts"]["demands"]>
-	): AfterAdd<State, Ds>;
+	): Crust<
+		State["flags"],
+		State["args"],
+		State["ctx"],
+		State["tree"] & DefinitionsTree<Ds>,
+		State["ctxFlags"],
+		AddedFacts<State, Ds>,
+		State["result"],
+		State["meta"],
+		State["caps"]
+	>;
 
 	add(...definitions: ReadonlyArray<AnyCommandDefinition>): AnyBuilder {
 		return this.addDefinitions(definitions);
@@ -1012,10 +1043,23 @@ export class Crust<
 		this: StateReceiver<State>,
 		name: N,
 		recipe: InlineCommandRecipe<State, N, B>,
-	): AfterAdd<
-		State,
-		readonly [CommandDefinition<N, readonly [], ShapeOfBuilder<B>, DepsOfBuilder<B>>],
-		State["ctxFlags"]
+	): Crust<
+		State["flags"],
+		State["args"],
+		State["ctx"],
+		State["tree"] &
+			DefinitionsTree<
+				readonly [CommandDefinition<N, readonly [], ShapeOfBuilder<B>, DepsOfBuilder<B>>],
+				State["ctxFlags"]
+			>,
+		State["ctxFlags"],
+		AddedFacts<
+			State,
+			readonly [CommandDefinition<N, readonly [], ShapeOfBuilder<B>, DepsOfBuilder<B>>]
+		>,
+		State["result"],
+		State["meta"],
+		State["caps"]
 	>;
 	command<
 		const N extends string,
@@ -1027,10 +1071,23 @@ export class Crust<
 		name: N,
 		config: C & LocalCommandConfigBrand<C>,
 		recipe: InlineCommandRecipe<State, N, B>,
-	): AfterAdd<
-		State,
-		readonly [CommandDefinition<N, AliasesOf<C>, ShapeOfBuilder<B>, DepsOfBuilder<B>>],
-		State["ctxFlags"]
+	): Crust<
+		State["flags"],
+		State["args"],
+		State["ctx"],
+		State["tree"] &
+			DefinitionsTree<
+				readonly [CommandDefinition<N, AliasesOf<C>, ShapeOfBuilder<B>, DepsOfBuilder<B>>],
+				State["ctxFlags"]
+			>,
+		State["ctxFlags"],
+		AddedFacts<
+			State,
+			readonly [CommandDefinition<N, AliasesOf<C>, ShapeOfBuilder<B>, DepsOfBuilder<B>>]
+		>,
+		State["result"],
+		State["meta"],
+		State["caps"]
 	>;
 
 	command(name: string, ...args: CommandArgs): AnyBuilder {
@@ -1137,51 +1194,70 @@ export class Crust<
 	 */
 	// `Path` is only constrained to strings, and the parameter is not intersected with `Path`:
 	// either would erase the partial literal editors use for completions (see `KnownCommandPath`).
-	run<const Path extends ReadonlyArray<string>>(
-		this: RunWithoutInputThis<
-			CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path>,
-			{ readonly _types: { readonly caps: "app" } }
-		>,
-		path: KnownCommandPath<Path, Tree>,
-	): Promise<ShapeRunOutcome<CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path>>>;
+	// `run()` and `at()` read the state off `this`, as the builder methods do (see `BuilderState`);
+	// `_stateIn` rejects a builder union, which would type input by its least restrictive branch.
 	run<
 		const Path extends ReadonlyArray<string>,
+		State extends BuilderState = ExplicitTypeArgumentsError,
+	>(
+		this: RunWithoutInputThis<
+			CommandShapeAt<StateAppShape<State>, Path>,
+			{
+				readonly _state: State;
+				readonly _stateIn: (state: State) => void;
+				readonly _types: { readonly caps: "app" };
+			}
+		>,
+		path: KnownCommandPath<Path, State["tree"]>,
+	): Promise<ShapeRunOutcome<CommandShapeAt<StateAppShape<State>, Path>>>;
+	run<
+		const Path extends ReadonlyArray<string>,
+		State extends BuilderState = ExplicitTypeArgumentsError,
 		// Resolving the shape once here keeps contextual typing of a literal `input` from
 		// re-walking the whole tree on every pass.
-		S extends CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path> = CommandShapeAt<
-			AppShape<A, Flags, Tree, Result, Facts>,
+		S extends CommandShapeAt<StateAppShape<State>, Path> = CommandShapeAt<
+			StateAppShape<State>,
 			Path
 		>,
 		const Input extends RunInput<S> | OmittableRunInput<S> = RunInput<S>,
 	>(
 		// The reverse check also rejects explicit subtypes that narrow results or add flags.
-		this: [CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path>] extends [S]
-			? { readonly _types: { readonly caps: "app" } }
+		this: [CommandShapeAt<StateAppShape<State>, Path>] extends [S]
+			? {
+					readonly _state: State;
+					readonly _stateIn: (state: State) => void;
+					readonly _types: { readonly caps: "app" };
+				}
 			: never,
-		path: KnownCommandPath<Path, Tree>,
+		path: KnownCommandPath<Path, State["tree"]>,
 		input: CheckedRunInput<S, Input> | OmittableRunInput<S>,
 		options?: InvocationOptions<ShapeEvent<S>>,
 	): Promise<ShapeRunOutcome<S>>;
-	run<const Path extends ReadonlyArray<string>, const Input>(
-		this: { readonly _types: { readonly caps: "app" } },
-		path: KnownCommandPath<Path, Tree>,
+	run<
+		const Path extends ReadonlyArray<string>,
+		const Input,
+		State extends BuilderState = ExplicitTypeArgumentsError,
+	>(
+		this: {
+			readonly _state: State;
+			readonly _stateIn: (state: State) => void;
+			readonly _types: { readonly caps: "app" };
+		},
+		path: KnownCommandPath<Path, State["tree"]>,
 		input: Input,
 		// Validate after inference: a recursive Input intersection exhausts contextual typing
 		// even for a broad string supplied to a simple choice flag. Check the whole
 		// input union so a valid branch cannot hide an invalid one.
 		...validation: [Input] extends [
-			CompatibleRunInput<
-				CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, NoInfer<Path>>,
-				Input
-			>,
+			CompatibleRunInput<CommandShapeAt<StateAppShape<State>, NoInfer<Path>>, Input>,
 		]
 			? readonly [
 					options?: InvocationOptions<
-						ShapeEvent<CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, NoInfer<Path>>>
+						ShapeEvent<CommandShapeAt<StateAppShape<State>, NoInfer<Path>>>
 					>,
 				]
 			: readonly [invalidInput: never]
-	): Promise<ShapeRunOutcome<CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path>>>;
+	): Promise<ShapeRunOutcome<CommandShapeAt<StateAppShape<State>, Path>>>;
 	async run(
 		path: ReadonlyArray<string>,
 		...args: ReadonlyArray<unknown>
@@ -1200,10 +1276,17 @@ export class Crust<
 	 * @param path - Typed path to the command to bind (`[]` selects the root)
 	 * @throws {CrustError} COMMAND_NOT_FOUND when the path does not name a command
 	 */
-	at<const Path extends ReadonlyArray<string>>(
-		this: { readonly _types: { readonly caps: "app" } },
-		path: KnownCommandPath<Path, Tree>,
-	): CommandHandle<CommandShapeAt<AppShape<A, Flags, Tree, Result, Facts>, Path>>;
+	at<
+		const Path extends ReadonlyArray<string>,
+		State extends BuilderState = ExplicitTypeArgumentsError,
+	>(
+		this: {
+			readonly _state: State;
+			readonly _stateIn: (state: State) => void;
+			readonly _types: { readonly caps: "app" };
+		},
+		path: KnownCommandPath<Path, State["tree"]>,
+	): CommandHandle<CommandShapeAt<StateAppShape<State>, Path>>;
 
 	at(path: ReadonlyArray<string>): CommandHandle<CommandShape> {
 		resolveTypedPath(prepareInvocation(this.node, Crust.materialize).rootNode, path);

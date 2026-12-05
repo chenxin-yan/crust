@@ -1,6 +1,12 @@
 import type { DefiningOf } from "../api/context.ts";
 import type { ExclusiveMemberDef, FlagDef, FlagsDef, NoKeys } from "../types.ts";
-import type { IsUnion, KeysOfAnyBranch, LocalValueBrand, UnknownKeysBrand } from "./shared.ts";
+import type {
+	IsClosedName,
+	IsUnion,
+	KeysOfAnyBranch,
+	LocalValueBrand,
+	UnknownKeysBrand,
+} from "./shared.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Compile-time validation
@@ -69,8 +75,8 @@ export type FlagRecordErrors<F, Def = FlagDef> = [PlainRecord<F, Def>] extends [
 // over the union of its definitions' keys replaces them. Per branch: one irregular branch takes
 // the full check, as does any index signature, whose value type can hide a named key's own.
 type PlainRecord<F, Def> = F extends unknown
-	? [OpenKey<keyof F>] extends [never]
-		? [keyof F] extends [string]
+	? [keyof F] extends [string]
+		? IsClosedName<keyof F & string> extends true
 			? [F[keyof F]] extends [object]
 				? KeysOfAnyBranch<F[keyof F]> extends infer K
 					? [K] extends [KeysOfAnyBranch<Def>]
@@ -85,14 +91,6 @@ type PlainRecord<F, Def> = F extends unknown
 				: false
 			: false
 		: false
-	: never;
-
-// The members of a key union that are not literals: `string`, `number`, a template pattern. Each
-// key is asked on its own, since one literal beside an index signature closes the whole union.
-type OpenKey<K> = K extends unknown
-	? NoKeys extends Record<K & PropertyKey, 1>
-		? K
-		: never
 	: never;
 
 // Tested against the definitions' own keys, not removed from the known ones: an augmented
