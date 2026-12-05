@@ -997,6 +997,10 @@ export type BuilderState = {
 	// oxlint-disable-next-line typescript/no-explicit-any -- a typed constraint is related against every inferred receiver, quadratic over a chain, and `unknown` members cannot be indexed (`State["facts"]["demands"]`).
 	readonly [K in keyof Crust["_state"]]: any;
 };
+// The declared `in` holds whatever the consumer's `strictFunctionTypes` says; with it off, a
+// plain function parameter is bivariant and is inferred covariantly. `_contextProof` stays
+// invariant through it, and `run()`/`at()` infer `State` from it alone (`_stateSink`).
+export type StateSink<in State> = (state: State) => void;
 // `State` is inferred both covariantly (`_state`) and contravariantly (`_stateIn`), so a union
 // receiver whose branches differ in state finds no common `State` and the call is rejected.
 export type StateReceiver<State> = {
