@@ -10,6 +10,7 @@ import type {
 
 import { CrustError } from "../errors.ts";
 import type { ArgsDef, FlagsDef, ParseResult, ValidatedInput } from "../types.ts";
+import type { ArgvParseResult } from "./parser.ts";
 import { flagEntries } from "./spellings.ts";
 
 /**
@@ -141,6 +142,54 @@ export async function applySchemas<A extends ArgsDef = ArgsDef, F extends FlagsD
 		A,
 		F
 	>;
+}
+
+/**
+ * Validate Standard Schemas only for the arguments and flags named in `payload` that argv did
+ * not give: binding drops those keys, so their values keep their usual check. A key named with
+ * `undefined` is checked as it stands, unset or at its default.
+ * Used by `ExtensionContext.bindText(payload, { validate: true })` so interactive prompts can
+ * validate a single field's schema inline before committing the value.
+ *
+ * @throws {CrustError} `VALIDATION` with the schema's issues when any named field fails
+ */
+export async function validateBoundSchemas(
+	node: { args: ArgsDef; effectiveFlags: FlagsDef },
+	parsed: Pick<ArgvParseResult, "args" | "flags" | "sources">,
+	payload: {
+		readonly args?: object | undefined;
+		readonly flags?: object | undefined;
+	},
+): Promise<void> {
+	const issues: Array<ValidationIssue> = [];
+	if (payload.args) {
+		for (const def of node.args) {
+			if (
+				def.schema === undefined ||
+				!Object.hasOwn(payload.args, def.name) ||
+				parsed.sources.args[def.name] === "argv"
+			) {
+				continue;
+			}
+			await runSchema(def.schema, parsed.args[def.name], ["args", def.name], issues);
+		}
+	}
+	if (payload.flags) {
+		for (const [name, def] of flagEntries(node.effectiveFlags)) {
+			if (
+				def.schema === undefined ||
+				!Object.hasOwn(payload.flags, name) ||
+				parsed.sources.flags[name] === "argv"
+			) {
+				continue;
+			}
+			await runSchema(def.schema, parsed.flags[name], ["flags", name], issues);
+		}
+	}
+	if (issues.length > 0) {
+		const lines = issues.map((issue) => `  - ${issue.path}: ${issue.message}`);
+		throw new CrustError("VALIDATION", `Invalid input:\n${lines.join("\n")}`, { issues });
+	}
 }
 
 /**
