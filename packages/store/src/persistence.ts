@@ -104,7 +104,9 @@ export async function readJson(
 	let handle: FileHandle;
 	try {
 		// Non-blocking, so opening a FIFO without a writer returns at once; Windows has no such flag.
-		handle = await fs.open(filePath, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+		handle = await whileBusy(() =>
+			fs.open(filePath, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0)),
+		);
 	} catch (error: unknown) {
 		// File not found is a normal case — nothing persisted yet
 		if (isErrnoException(error) && error.code === "ENOENT") {
@@ -423,8 +425,8 @@ async function syncDirectory(filePath: string, operation: "write" | "delete"): P
 	}
 }
 
-/** How long a rename blocked by another program's open handle is retried on Windows. */
-const RENAME_RETRY_MS = 2000;
+/** How long an open or rename blocked by another program's open handle is retried on Windows. */
+const BUSY_RETRY_MS = 2000;
 export const MAX_RETRY_DELAY_MS = 100;
 export const BUSY_CODES: ReadonlySet<string> = new Set(["EPERM", "EACCES", "EBUSY"]);
 
@@ -437,26 +439,31 @@ export async function abortableSleep(ms: number, signal: AbortSignal | undefined
 }
 
 /**
- * Renames `tempPath` over `filePath`.
+ * Runs `fn`, an open or a rename of the store file, again while Windows reports the file busy.
  *
- * Windows refuses to replace a file that any process holds open, including another
- * process reading this store, an antivirus scanner, or an indexer; such handles are
- * usually brief.
+ * Windows refuses to open or replace a file that another process holds in a conflicting way,
+ * including another process replacing this store, an antivirus scanner, or an indexer; such
+ * handles are usually brief.
  */
-async function commit(tempPath: string, filePath: string): Promise<void> {
-	const { rename } = process.getBuiltinModule("node:fs/promises");
+async function whileBusy<T>(fn: () => Promise<T>): Promise<T> {
 	const start = Date.now();
 	for (let delay = 1; ; delay = Math.min(delay * 2, MAX_RETRY_DELAY_MS)) {
 		try {
-			return await rename(tempPath, filePath);
+			return await fn();
 		} catch (error: unknown) {
 			const busy = isWindows() && isErrnoException(error) && BUSY_CODES.has(error.code ?? "");
-			if (!busy || Date.now() - start >= RENAME_RETRY_MS) {
+			if (!busy || Date.now() - start >= BUSY_RETRY_MS) {
 				throw error;
 			}
 		}
 		await process.getBuiltinModule("node:timers/promises").setTimeout(delay);
 	}
+}
+
+/** Renames `tempPath` over `filePath`. */
+async function commit(tempPath: string, filePath: string): Promise<void> {
+	const { rename } = process.getBuiltinModule("node:fs/promises");
+	return whileBusy(() => rename(tempPath, filePath));
 }
 
 // ────────────────────────────────────────────────────────────────────────────

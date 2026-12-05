@@ -242,6 +242,8 @@ describe("createAuth", () => {
 		expect(await reason({ app: "  " })).toBe("invalid-option");
 		expect(await reason({ app: "a/b" })).toBe("invalid-option");
 		expect(await reason({ app: String.raw`a\b` })).toBe("invalid-option");
+		expect(await reason({ app: "." })).toBe("invalid-option");
+		expect(await reason({ app: ".." })).toBe("invalid-option");
 		expect(await reason({ name: "" })).toBe("invalid-option");
 		expect(await reason({ issuer: "http://as.example" })).toBe("invalid-url");
 		expect(await reason({ clientId: "" })).toBe("invalid-option");

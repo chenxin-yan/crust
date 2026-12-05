@@ -1,7 +1,6 @@
 import { createStore, CrustStoreError, stateDir, withLock } from "@crustjs/store";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
-import type { StandardSchema } from "@crustjs/utils/schema";
 
 import { seal, unseal } from "./cipher.ts";
 import type { SealedSecret } from "./cipher.ts";
@@ -88,22 +87,13 @@ export interface CredentialsDocument {
 	currentProfile: JsonValue | undefined;
 }
 
-/** Accepts any JSON value: the document is validated here, not by the store. */
-const anyJson: StandardSchema<unknown, JsonValue | undefined> = {
-	"~standard": {
-		version: 1,
-		vendor: "crustjs-auth",
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- This store has no custom format, so a field's value is JSON.parse output, or undefined for a missing field.
-		validate: (value) => ({ value: value as JsonValue | undefined }),
-	},
-};
-
+// Raw: the document is validated here, not by the store.
 const FIELDS = {
-	version: { schema: anyJson },
-	storeId: { schema: anyJson },
-	encryption: { schema: anyJson },
-	records: { schema: anyJson },
-	currentProfile: { schema: anyJson },
+	version: { raw: true },
+	storeId: { raw: true },
+	encryption: { raw: true },
+	records: { raw: true },
+	currentProfile: { raw: true },
 } as const;
 
 function createDocumentStore(dirPath: string, name: string, lockTimeout: number | undefined) {
@@ -111,7 +101,12 @@ function createDocumentStore(dirPath: string, name: string, lockTimeout: number 
 }
 
 type DocumentStore = ReturnType<typeof createDocumentStore>;
-type RawDocument = Awaited<ReturnType<DocumentStore["read"]>>;
+type RawDocument = { [Field in keyof typeof FIELDS]: JsonValue | undefined };
+
+/** The fields the store returned, typed as what they are. */
+const rawDocument = (stored: Awaited<ReturnType<DocumentStore["read"]>>): RawDocument =>
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- This store has no custom format, so a field's value is JSON.parse output, or undefined for a missing field.
+	stored as RawDocument;
 
 /** What token sources need of a {@link CredentialStore}; kept off the public object. */
 export interface CredentialStoreInternals {
@@ -558,7 +553,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 
 	const read = async () => {
 		try {
-			return parseDocument(await store.read(), path);
+			return parseDocument(rawDocument(await store.read()), path);
 		} catch (error) {
 			return throwStorageError(error, path, undefined);
 		}
@@ -571,7 +566,8 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 		let unchanged: { document: CredentialsDocument; stop: Error } | undefined;
 		try {
 			const written = await store.update(
-				(raw) => {
+				(stored) => {
+					const raw = rawDocument(stored);
 					const document = parseDocument(raw, path);
 					const next = change(document);
 					if (document !== undefined && next === document) {
@@ -587,7 +583,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 				},
 				{ signal },
 			);
-			return checkDocument(written, path);
+			return checkDocument(rawDocument(written), path);
 		} catch (error) {
 			if (unchanged !== undefined && error === unchanged.stop) {
 				return unchanged.document;

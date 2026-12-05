@@ -82,9 +82,6 @@ describe("library source", () => {
 				.split("\n")
 				.filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line) && line.includes("id_token")),
 		}));
-		// The redaction list is the only mention outside comments.
-		expect(code.filter(({ lines }) => lines.length > 0)).toEqual([
-			{ file: "display.ts", lines: ['\t"id_token",'] },
-		]);
+		expect(code.filter(({ lines }) => lines.length > 0)).toEqual([]);
 	});
 });

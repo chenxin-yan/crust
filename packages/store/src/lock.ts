@@ -7,6 +7,7 @@ import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 
 import { CrustStoreError } from "./errors.ts";
 import type { IOErrorDetails, LockErrorDetails, LockOwner } from "./errors.ts";
+import { isFullyQualified } from "./path.ts";
 import { abortableSleep, BUSY_CODES, ensureDirectory, MAX_RETRY_DELAY_MS } from "./persistence.ts";
 
 /** How long {@link withLock} waits for a lock by default. */
@@ -84,20 +85,31 @@ async function readStartTime(pid: number | "self"): Promise<string | null> {
 	return stat === null || end < 0 ? null : (stat.slice(end + 2).split(" ")[19] ?? null);
 }
 
-/** This process's record, without the per-acquisition `ownerId` and `createdAt`. */
-async function ownRecord(): Promise<Omit<LockRecord, "ownerId" | "createdAt">> {
+type ProcessIdentity = Pick<LockRecord, "machineId" | "bootId" | "pidNamespace" | "startTime">;
+
+/** This process's Linux identity, read once: none of it changes while the process runs. */
+let processIdentity: Promise<ProcessIdentity> | undefined;
+
+async function readProcessIdentity(): Promise<ProcessIdentity> {
 	const linux = process.platform === "linux";
 	const { readlink } = process.getBuiltinModule("node:fs/promises");
 	return {
-		pid: process.pid,
-		host: process.getBuiltinModule("node:os").hostname(),
-		platform: process.platform,
 		machineId: linux
 			? ((await readTrimmed("/etc/machine-id")) ?? (await readTrimmed("/var/lib/dbus/machine-id")))
 			: null,
 		bootId: linux ? await readTrimmed("/proc/sys/kernel/random/boot_id") : null,
 		pidNamespace: linux ? await readlink("/proc/self/ns/pid").catch(() => null) : null,
 		startTime: linux ? await readStartTime("self") : null,
+	};
+}
+
+/** This process's record, without the per-acquisition `ownerId` and `createdAt`. */
+async function ownRecord(): Promise<Omit<LockRecord, "ownerId" | "createdAt">> {
+	return {
+		pid: process.pid,
+		host: process.getBuiltinModule("node:os").hostname(),
+		platform: process.platform,
+		...(await (processIdentity ??= readProcessIdentity())),
 	};
 }
 
@@ -111,6 +123,11 @@ async function readRecord(path: string): Promise<LockRecord | "unreadable" | und
 	} catch (error: unknown) {
 		return isErrnoException(error) && error.code === "ENOENT" ? undefined : "unreadable";
 	}
+	return parseRecord(text);
+}
+
+/** The record in `text`, the content of a lock file; `"unreadable"` when it is not a record. */
+function parseRecord(text: string): LockRecord | "unreadable" {
 	try {
 		const record = parseJsonText(text);
 		if (
@@ -232,21 +249,25 @@ async function createRecord(path: string, record: LockRecord): Promise<boolean> 
 /**
  * Removes `path` if it still holds `ownerId`'s record.
  *
- * @throws {CrustStoreError} `IO` when the record cannot be removed.
+ * @throws {CrustStoreError} `IO` when the record cannot be read or removed.
  */
 async function release(path: string, ownerId: string): Promise<void> {
-	const { rm } = process.getBuiltinModule("node:fs/promises");
+	const { readFile, rm } = process.getBuiltinModule("node:fs/promises");
 	let error: unknown;
-	// A refused delete is tried again: a lock left behind blocks every waiter while this process lives.
+	// A refused read or delete is tried again: a lock left behind blocks every waiter while this
+	// process lives.
 	for (let attempt = 0; attempt < 3; attempt++) {
-		const record = await readRecord(path);
-		if (record === undefined || record === "unreadable" || record.ownerId !== ownerId) {
-			return;
-		}
 		try {
+			const record = parseRecord(await readFile(path, "utf8"));
+			if (record === "unreadable" || record.ownerId !== ownerId) {
+				return;
+			}
 			await rm(path, { force: true });
 			return;
 		} catch (error_: unknown) {
+			if (isErrnoException(error_) && error_.code === "ENOENT") {
+				return;
+			}
 			error = error_;
 		}
 		await process.getBuiltinModule("node:timers/promises").setTimeout(10);
@@ -446,15 +467,21 @@ const isWindowsContention = (err: unknown): boolean =>
  *
  * @throws {CrustStoreError} `LOCK` when the lock is not acquired before `timeout`.
  * @throws {CrustStoreError} `DEFINITION` when `timeout` is not a finite number of at least 0.
- * @throws {CrustStoreError} `PATH` when the directory is unsafe (POSIX).
- * @throws {CrustStoreError} `IO` when a lock or `.recover` file cannot be created or removed. An
- *   error of `fn` wins over a failed removal of the lock.
+ * @throws {CrustStoreError} `PATH` when `path` is not absolute, or the directory is unsafe (POSIX).
+ * @throws {CrustStoreError} `IO` when a lock or `.recover` file cannot be created or removed, or
+ *   the lock's record cannot be read back to remove it. An error of `fn` wins over a failed
+ *   removal of the lock.
  */
 export function withLock<T>(
 	path: string,
 	fn: () => Promise<T>,
 	options: LockOptions = {},
 ): Promise<T> {
+	// Relative to the working directory, the lock could be released from another one after `fn`
+	// changes it, and stay behind.
+	if (!isFullyQualified(path)) {
+		return Promise.reject(new CrustStoreError("PATH", "path must be an absolute path", { path }));
+	}
 	return withOperationLock("write", path, fn, options);
 }
 

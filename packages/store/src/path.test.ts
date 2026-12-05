@@ -1,8 +1,8 @@
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { configDir, dataDir, resolveStorePath } from "./path.ts";
+import { configDir, dataDir, isFullyQualified, resolveStorePath } from "./path.ts";
 import type { PlatformEnv } from "./path.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -49,6 +49,10 @@ describe("appName validation", () => {
 			expect(() => configDir(appName, linuxEnv())).toThrow(pathError("path separators"));
 		},
 	);
+
+	it.each([".", ".."])("should reject appName %j", (appName) => {
+		expect(() => configDir(appName, linuxEnv())).toThrow(pathError('"." or ".."'));
+	});
 });
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -123,6 +127,16 @@ describe("configDir", () => {
 				pathError("set USERPROFILE or APPDATA to an absolute path"),
 			);
 		});
+
+		it("should treat a path rooted on the current drive as relative", () => {
+			const env = win32Env({ APPDATA: String.raw`\Users\testuser\AppData\Roaming` });
+			expect(configDir("my-cli", env)).toBe(
+				join(String.raw`C:\Users\testuser`, "AppData", "Roaming", "my-cli"),
+			);
+			expect(() => configDir("my-cli", win32Env({ homedir: String.raw`\Users\testuser` }))).toThrow(
+				pathError("set USERPROFILE or APPDATA to an absolute path"),
+			);
+		});
 	});
 
 	describe("unsupported platform", () => {
@@ -159,6 +173,30 @@ describe("dataDir", () => {
 // resolveStorePath() — dirPath + name → file path
 // ────────────────────────────────────────────────────────────────────────────
 
+describe("isFullyQualified", () => {
+	it.each([
+		String.raw`C:\state`,
+		"C:/state",
+		String.raw`\\server\share\state`,
+		"//server/share/state",
+		String.raw`\\?\C:\state`,
+	])("accepts %j on Windows", (path) => {
+		expect(isFullyQualified(path, win32)).toBe(true);
+	});
+
+	it.each([String.raw`\state`, "/state", String.raw`\\server`, "C:state", "state"])(
+		"rejects %j on Windows, which depends on the working directory",
+		(path) => {
+			expect(isFullyQualified(path, win32)).toBe(false);
+		},
+	);
+
+	it("follows the POSIX rule with node:path/posix", () => {
+		expect(isFullyQualified("/state", posix)).toBe(true);
+		expect(isFullyQualified(String.raw`C:\state`, posix)).toBe(false);
+	});
+});
+
 describe("resolveStorePath", () => {
 	describe("dirPath validation", () => {
 		it("should reject relative dirPath", () => {
@@ -171,10 +209,19 @@ describe("resolveStorePath", () => {
 			);
 		});
 
-		it("should accept Windows-style absolute dirPath", () => {
+		it.runIf(process.platform === "win32")("should accept Windows-style absolute dirPath", () => {
 			const result = resolveStorePath(String.raw`C:\Users\test\config-dir`, "config");
 			expect(result).toBe(join(String.raw`C:\Users\test\config-dir`, "config.json"));
 		});
+
+		it.skipIf(process.platform === "win32")(
+			"should reject a Windows-style dirPath outside Windows",
+			() => {
+				expect(() => resolveStorePath(String.raw`C:\Users\test\config-dir`, "config")).toThrow(
+					pathError("absolute"),
+				);
+			},
+		);
 	});
 
 	describe("name parameter", () => {

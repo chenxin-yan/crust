@@ -41,6 +41,8 @@ const handleOverrides = vi.hoisted(
 			}
 		>(),
 );
+// Error codes the next `open` calls of the keyed path fail with, as when another program holds it.
+const openFailures = vi.hoisted(() => new Map<string, Array<string>>());
 // Error codes the next `close` of a handle opened on the keyed path fails with, after closing.
 const closeFailures = vi.hoisted(() => new Map<string, string>());
 // Durability-relevant fs calls in order, as `<call> <path>`; the fsync order is asserted on it.
@@ -71,6 +73,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 	};
 	const open = vi.fn(async (...args: Parameters<typeof actual.open>) => {
 		const path = String(args[0]);
+		const code = openFailures.get(path)?.shift();
+		if (code !== undefined) {
+			throw Object.assign(new Error(code), { code });
+		}
 		const handle = await actual.open(...args);
 		fsTrace.push(`open ${path} ${String(args[1] ?? "r")}`);
 		const sync = handle.sync.bind(handle);
@@ -140,8 +146,35 @@ describe("readJson", () => {
 	});
 
 	afterEach(async () => {
+		openFailures.clear();
 		await rm(tempDir, { recursive: true, force: true });
 	});
+
+	it("retries an open that another program's handle blocks on Windows", async () => {
+		await writeFile(filePath, JSON.stringify({ data: true }));
+		openFailures.set(filePath, ["EPERM", "EBUSY", "EACCES"]);
+		const platform = process.platform;
+		Object.defineProperty(process, "platform", { value: "win32" });
+		try {
+			expect(await readJson(filePath)).toEqual({ data: true });
+		} finally {
+			Object.defineProperty(process, "platform", { value: platform });
+		}
+		expect(openFailures.get(filePath)).toEqual([]);
+	});
+
+	it.skipIf(process.platform === "win32")(
+		"does not retry a failed open outside Windows",
+		async () => {
+			await writeFile(filePath, JSON.stringify({ data: true }));
+			openFailures.set(filePath, ["EBUSY"]);
+
+			await expect(readJson(filePath)).rejects.toMatchObject({
+				code: "IO",
+				cause: { code: "EBUSY" },
+			});
+		},
+	);
 
 	it("should throw CrustStoreError PARSE on malformed JSON", async () => {
 		await writeFile(filePath, "{ invalid json }}}");
