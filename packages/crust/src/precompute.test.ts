@@ -89,7 +89,11 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 	const spawn = (command: string, args: Array<string>, env: NodeJS.ProcessEnv = {}) => {
 		const { stdout, stderr, status } = spawnSync(command, args, {
 			encoding: "utf8",
-			env: { PATH: process.env.PATH, ...env },
+			env: {
+				PATH: process.env.PATH,
+				NODE_DISABLE_COMPILE_CACHE: process.env.NODE_DISABLE_COMPILE_CACHE,
+				...env,
+			},
 			stdio: ["ignore", "pipe", "pipe"],
 			timeout: 10_000,
 		});
@@ -113,6 +117,13 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 			expect(fast.stdout).toBe(outputs[argv.join("\0")]);
 		}
 		expect(run(["greet"]).stdout).toBe("anon\n");
+		// The code cache launcher runs the check before it reads the bundle beside it.
+		const script = join(bin, "_pre.js");
+		const code = readFileSync(script);
+		rmSync(script);
+		expect(run(["--help"])).toEqual({ stdout: outputs["--help"], stderr: "", status: 0 });
+		expect(run(["greet"]).status).not.toBe(0);
+		writeFileSync(script, code);
 		// A doctored sidecar proves the check printed it, not the app; other argvs still reach the app.
 		writeFileSync(sidecar, JSON.stringify({ ...outputs, "--version": "sidecar\n" }));
 		expect(run(["--version"])).toEqual({ stdout: "sidecar\n", stderr: "", status: 0 });
@@ -123,15 +134,19 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		expect(run(["--version"]).stdout).toBe("pre v1.2.3\n");
 	}, 60_000);
 
-	it("keeps the check of a Node package with sideEffects false", async () => {
-		expect(await buildProject(entry('"anon"'), {}, { pkg: { sideEffects: false } })).toEqual([
-			"Precomputed: 3 output(s) of --help and --version for pre",
-		]);
-		const outputs = JSON.parse(readFileSync(sidecar, "utf8"));
-		writeFileSync(sidecar, JSON.stringify({ ...outputs, "--version": "sidecar\n" }));
-		expect(run(["--version"])).toEqual({ stdout: "sidecar\n", stderr: "", status: 0 });
-		expect(run(["greet"]).stdout).toBe("anon\n");
-	}, 60_000);
+	it.for([{ codeCache: true }, { codeCache: false }])(
+		"keeps the check of a Node package with sideEffects false (codeCache $codeCache)",
+		{ timeout: 60_000 },
+		async ({ codeCache }) => {
+			expect(
+				await buildProject(entry('"anon"'), { codeCache }, { pkg: { sideEffects: false } }),
+			).toEqual(["Precomputed: 3 output(s) of --help and --version for pre"]);
+			const outputs = JSON.parse(readFileSync(sidecar, "utf8"));
+			writeFileSync(sidecar, JSON.stringify({ ...outputs, "--version": "sidecar\n" }));
+			expect(run(["--version"])).toEqual({ stdout: "sidecar\n", stderr: "", status: 0 });
+			expect(run(["greet"]).stdout).toBe("anon\n");
+		},
+	);
 
 	it("prints precomputed output only when the bundle is the program, not imported by one", async () => {
 		expect(await buildProject(entry('"anon"'))).toEqual([
@@ -246,7 +261,8 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		{
 			reason: "a crust.bunPlugins onLoad hook replaced the entry",
 			source: entry('"anon"'),
-			crust: { bunPlugins: ["./entry-plugin.ts"] },
+			// The plain bundle: a code cache launcher imports the check itself, past project plugins.
+			crust: { bunPlugins: ["./entry-plugin.ts"], codeCache: false },
 			files: {
 				"entry-plugin.ts":
 					'export default { name: "entry", setup(build) { build.onLoad({ filter: /cli\\.ts$/ }, async ({ path }) => ({ contents: await Bun.file(path).text(), loader: "ts" })); } };\n',

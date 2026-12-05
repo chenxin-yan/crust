@@ -49,7 +49,8 @@ export function precomputedSidecarName(command: string): string {
 }
 
 /**
- * Source of the module the build imports first in the entry, so it runs before any of the app.
+ * Source of the module the build imports first in the entry, or in a Node package's code cache
+ * launcher, so it runs before any of the app (and, in the launcher, before the bundle is read).
  * It prints a precomputed output and exits only under the conditions the build rendered it in:
  * argv is exactly a rendered one, not Windows (Core writes through `process.stdout` there),
  * `FORCE_COLOR` unset, none of stdin, stdout and stderr a terminal (the passes ran with none),

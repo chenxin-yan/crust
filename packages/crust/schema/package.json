@@ -85,6 +85,11 @@
 					"description": "Ship the --help and --version output crust build renders (runtime packages and binaries), printed without loading the app when no standard stream is a terminal (not on Windows, not with FORCE_COLOR). Default true. The build turns it off for a command, and says why, when the output depends on the environment, the platform or the working directory; set false when it depends on something the build cannot detect, or when help must run Extension hooks or the app's own code.",
 					"type": "boolean",
 					"default": true
+				},
+				"codeCache": {
+					"description": "Run a Node runtime package's bundle as a vm.Script with a V8 code cache kept in the user's cache directory, so runs after the first two skip compiling it. Default true. The build turns it off for a command, and says why, when the bundle cannot run as a script (an import() Bun leaves in place, an export from the entry, crust.external chunks). Other forms do not use it: a Node single executable embeds its own code cache when its build can, and its build line says so.",
+					"type": "boolean",
+					"default": true
 				}
 			}
 		}
