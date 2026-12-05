@@ -8,7 +8,15 @@ import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { CrustStoreError } from "./errors.ts";
 import type { IOErrorDetails, LockErrorDetails, LockOwner } from "./errors.ts";
 import { isFullyQualified } from "./path.ts";
-import { abortableSleep, BUSY_CODES, ensureDirectory, MAX_RETRY_DELAY_MS } from "./persistence.ts";
+import {
+	abortableSleep,
+	createLockFile,
+	ensureDirectory,
+	isWindowsContention,
+	MAX_RETRY_DELAY_MS,
+	probeProcess,
+	releaseLockFile,
+} from "./persistence.ts";
 
 /** How long {@link withLock} waits for a lock by default. */
 const DEFAULT_LOCK_TIMEOUT_MS = 40_000;
@@ -162,23 +170,6 @@ function parseRecord(text: string): LockRecord | "unreadable" {
 	return "unreadable";
 }
 
-/** Whether a process with `pid` exists; `unknown` when the probe fails for another reason. */
-function probeProcess(pid: number): "exists" | "gone" | "unknown" {
-	try {
-		process.kill(pid, 0);
-		return "exists";
-	} catch (error: unknown) {
-		if (!isErrnoException(error)) {
-			return "unknown";
-		}
-		if (error.code === "ESRCH") {
-			return "gone";
-		}
-		// EPERM: the process exists but belongs to another user.
-		return error.code === "EPERM" ? "exists" : "unknown";
-	}
-}
-
 /**
  * Whether the owner of `record` provably no longer runs (`dead`), runs (`alive`), or
  * cannot be judged from here (`unknown`). Only `dead` allows a takeover.
@@ -221,63 +212,25 @@ async function judge(
 	return probe === "gone" ? "dead" : probe === "exists" ? "alive" : "unknown";
 }
 
-/** Creates `path` exclusively, holding `record`; `false` when it already exists. */
-async function createRecord(path: string, record: LockRecord): Promise<boolean> {
-	const { open, rm } = process.getBuiltinModule("node:fs/promises");
-	let handle;
-	try {
-		handle = await open(path, "wx", 0o600);
-	} catch (error: unknown) {
-		if (isErrnoException(error) && error.code === "EEXIST") {
-			return false;
-		}
-		throw error;
-	}
-	try {
-		await handle.writeFile(JSON.stringify(record));
-		await handle.close();
-	} catch (error: unknown) {
-		await handle.close().catch(() => {});
-		// This call created the file: a record left behind would block every waiter, and an empty
-		// one reads as `unknown` until deleted by hand.
-		await rm(path, { force: true }).catch(() => {});
-		throw error;
-	}
-	return true;
-}
-
 /**
  * Removes `path` if it still holds `ownerId`'s record.
  *
  * @throws {CrustStoreError} `IO` when the record cannot be read or removed.
  */
 async function release(path: string, ownerId: string): Promise<void> {
-	const { readFile, rm } = process.getBuiltinModule("node:fs/promises");
-	let error: unknown;
-	// A refused read or delete is tried again: a lock left behind blocks every waiter while this
-	// process lives.
-	for (let attempt = 0; attempt < 3; attempt++) {
-		try {
-			const record = parseRecord(await readFile(path, "utf8"));
-			if (record === "unreadable" || record.ownerId !== ownerId) {
-				return;
-			}
-			await rm(path, { force: true });
-			return;
-		} catch (error_: unknown) {
-			if (isErrnoException(error_) && error_.code === "ENOENT") {
-				return;
-			}
-			error = error_;
-		}
-		await process.getBuiltinModule("node:timers/promises").setTimeout(10);
-	}
-	throw new CrustStoreError(
-		"IO",
-		`Failed to release lock: ${path}`,
-		{ path, operation: "delete" },
-		error,
-	);
+	await releaseLockFile(path, async (lockPath) => {
+		const record = parseRecord(
+			await process.getBuiltinModule("node:fs/promises").readFile(lockPath, "utf8"),
+		);
+		return record !== "unreadable" && record.ownerId === ownerId;
+	}).catch((error: unknown) => {
+		throw new CrustStoreError(
+			"IO",
+			`Failed to release lock: ${path}`,
+			{ path, operation: "delete" },
+			error,
+		);
+	});
 }
 
 /** Runs `fn`, then releases `path`; an error of `fn` wins over a failed release. */
@@ -335,7 +288,7 @@ async function recoverOrBlock(
 	}
 
 	const recoverer = { ...self, ownerId: crypto.randomUUID(), createdAt: new Date().toISOString() };
-	if (!(await createRecord(recoverPath, recoverer))) {
+	if (!(await createLockFile(recoverPath, JSON.stringify(recoverer), 0o600))) {
 		return recoverBlocker();
 	}
 	await releasing(recoverPath, recoverer.ownerId, async () => {
@@ -440,14 +393,6 @@ function timeoutError(blocker: Blocker): CrustStoreError<"LOCK"> {
 	);
 }
 
-// On Windows a create or delete that races another process's delete of the same file fails with
-// an access error. TODO: Bun reports the delete's EPERM as EFAULT; drop EFAULT here once
-// https://github.com/oven-sh/bun/issues/48811 is fixed.
-const isWindowsContention = (err: unknown): boolean =>
-	process.platform === "win32" &&
-	isErrnoException(err) &&
-	(err.code === "EFAULT" || BUSY_CODES.has(err.code ?? ""));
-
 /**
  * Runs `fn` while holding `<path>.lock`, a strict advisory lock shared by every process that
  * uses this function, or a `strict` store, on the same path.
@@ -510,7 +455,7 @@ export async function withOperationLock<T>(
 		first = false;
 		const record = { ...self, ownerId: crypto.randomUUID(), createdAt: new Date().toISOString() };
 		try {
-			if (await createRecord(lockPath, record)) {
+			if (await createLockFile(lockPath, JSON.stringify(record), 0o600)) {
 				ownerId = record.ownerId;
 				break;
 			}
