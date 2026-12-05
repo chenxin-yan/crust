@@ -66,6 +66,7 @@ type BunPluginDriverBuild = {
 			external: ReadonlyArray<string>;
 			/** Merged over the define every crust build gets. */
 			define?: Readonly<Record<string, string>>;
+			sourcemap?: "inline";
 			/** With `outdir` and `naming`: Bun writes the entry and its chunks there. */
 			splitting?: boolean;
 			outdir?: string;
@@ -828,8 +829,10 @@ export async function runBuildProcess(
  * Node, or Bun-targeted so the installed bin launches with Bun rather than Node.
  * `entryPrefix` is code put before the entry's own, on its first line, such as an
  * `import` that must run before the app. `codeCacheScript` builds a code cache launcher's bundle:
- * `import.meta`'s members the launcher shares read a parameter ({@link CODE_CACHE_DEFINE}) and Node built-ins are read
- * through `process.getBuiltinModule` ({@link NODE_BUILTIN_FILTER}).
+ * `import.meta`'s members the launcher shares read a parameter ({@link CODE_CACHE_DEFINE}) and
+ * Node built-ins are read through `process.getBuiltinModule` ({@link NODE_BUILTIN_FILTER}).
+ * `inlineSourceMap` appends Bun's source map to a bundle that is one file, with sources relative
+ * to `settings.cwd`, and leaves the bundle as Bun wrote it, without the shebang crust gives a bin.
  *
  * With `settings.lazy`, a Bun bundle is split like a `crust.external` one when the code it reaches
  * only through `import()` or a lazy command module's `require()` totals {@link SPLIT_MIN_LAZY_BYTES}
@@ -846,6 +849,7 @@ export async function execScriptBuild(
 	runner: BuildRunner = resolveBunBuildRunner(),
 	entryPrefix?: string,
 	codeCacheScript = false,
+	inlineSourceMap = false,
 ): Promise<number> {
 	const { cwd, minify, envFiles, external } = settings;
 	// Bun bundles an entry starting `#!/usr/bin/env bun` as Bun code even for `--target node`
@@ -875,6 +879,7 @@ export async function execScriptBuild(
 			stripShebang !== undefined ||
 			entryPrefix !== undefined ||
 			codeCacheScript ||
+			inlineSourceMap ||
 			settings.lazyCommands !== undefined
 		) {
 			const build: BunPluginDriverBuild = {
@@ -887,6 +892,10 @@ export async function execScriptBuild(
 			};
 			if (codeCacheScript) {
 				build.define = CODE_CACHE_DEFINE;
+			}
+			// Not on a split trial: the map would count in the bytes that decide the split.
+			if (inlineSourceMap && outdir === undefined) {
+				build.sourcemap = "inline";
 			}
 			if (outdir !== undefined) {
 				build.splitting = true;
@@ -950,6 +959,7 @@ export async function execScriptBuild(
 				runner,
 				entryPrefix,
 				codeCacheScript,
+				inlineSourceMap,
 			);
 		}
 		if (outdir !== undefined) {
@@ -986,6 +996,10 @@ export async function execScriptBuild(
 		}
 	}
 
+	if (inlineSourceMap) {
+		// Left as Bun wrote it, which is what its source map describes.
+		return chunks;
+	}
 	const output = (await readFile(outfilePath, "utf8")).replace(/^#![^\n]*(?:\n|$)/, "");
 	if (target === "node" && output.startsWith("// @bun")) {
 		// Only a crust.bunPlugins onLoad that returns the entry itself gets here: it runs instead of the blanking one.

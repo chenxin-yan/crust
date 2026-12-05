@@ -11,7 +11,7 @@ export type CommandModuleSource = {
 	exportsDefinition: boolean;
 };
 
-const isNode = (value: unknown): value is AnyNode =>
+export const isNode = (value: unknown): value is AnyNode =>
 	typeof value === "object" &&
 	value !== null &&
 	"type" in value &&

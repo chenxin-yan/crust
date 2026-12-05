@@ -5,21 +5,24 @@ import { basename, dirname, join } from "node:path";
 import { Script } from "node:vm";
 
 /** The parameter that stands for the launcher's `import.meta` in a bundle run as a function body. */
-const CODE_CACHE_IMPORT_META = "__crustImportMeta";
+export const CODE_CACHE_IMPORT_META = "__crustImportMeta";
 
 /**
- * What a Node package bundle is built with when it may run as a script: the members of
- * `import.meta` that are the launcher's too read the launcher's, a parameter of the function the
- * bundle is wrapped in. `import.meta.main` is left to Bun, which folds it to `false` outside the
- * entry and lowers the entry's to a check of its own; any other `import.meta` is left in place
- * and fails to compile as a script. A bare identifier for `import.meta.url` lets Bun drop its
- * `createRequire(import.meta.url)` helper when nothing uses it.
+ * What a bundle is built with when it may run as a function body: the members of `import.meta`
+ * that are the launcher's too (`dir` and `path` are Bun's) read the launcher's, a parameter of
+ * the function the bundle is wrapped in. `import.meta.main` is left to Bun, which folds it to
+ * `false` outside the entry and, for Node, lowers the entry's to a check of its own; any other
+ * `import.meta` is left in place and fails to compile as a script. A bare identifier for
+ * `import.meta.url` lets Bun drop its `createRequire(import.meta.url)` helper when nothing uses
+ * it.
  */
 export const CODE_CACHE_DEFINE = {
 	"import.meta.url": "__crustImportMetaUrl",
 	"import.meta.filename": `${CODE_CACHE_IMPORT_META}.filename`,
 	"import.meta.dirname": `${CODE_CACHE_IMPORT_META}.dirname`,
 	"import.meta.resolve": `${CODE_CACHE_IMPORT_META}.resolve`,
+	"import.meta.dir": `${CODE_CACHE_IMPORT_META}.dir`,
+	"import.meta.path": `${CODE_CACHE_IMPORT_META}.path`,
 } as const;
 
 // Bun's own modules, which Node lacks (Bun 1.4.5 lists them in builtinModules). `module` stays an
@@ -43,7 +46,7 @@ const SCRIPT_PREFIX = `"use strict";(async function(${CODE_CACHE_IMPORT_META},${
  * The bundle (without its shebang) as the body of a function a `vm.Script` returns, or why it
  * cannot be one. A static `import` or `export` (a Node built-in, a chunk, an export of the
  * entry), an `import.meta` the define did not replace and a top-level `arguments` fail to
- * compile as a script. An
+ * compile as a script ({@link compileAsFunctionBody}). An
  * `import()` compiles but throws when called: Node runs it in a `vm.Script` only with an
  * experimental loader option, which warns. Matched as text, so a string mentioning it falls back
  * too, which only costs the cache.
@@ -64,25 +67,39 @@ export function toScriptBody(output: string): { body: string } | { reason: strin
 	const body = `${SCRIPT_PREFIX}${code}\n})`;
 	try {
 		void new Script(body);
-		// A module has no top-level `arguments`, but the function has its own: a class field
-		// initializer rejects `arguments` where the function would read it.
-		void new Script(`"use strict";(class{static f=async()=>{\n${code}\n}})`);
+		compileAsFunctionBody(code);
 	} catch (error) {
-		// Only names the reason; failing to compile is what decides.
-		const staticImport = /(?:^|[;}\n])\s*import\s*(?:[\w$*{][^;]*?from\s*)?["']([^"']+)["']/.exec(
-			code,
-		);
-		if (staticImport !== null) {
-			return { reason: `it imports ${staticImport[1]} statically` };
-		}
-		if (/(?:^|[;}\n])\s*export\s*[\w$*{]/.test(code)) {
-			return { reason: "its entry has exports" };
-		}
-		return {
-			reason: `it does not compile as a script (${error instanceof Error ? error.message : String(error)})`,
-		};
+		return { reason: scriptErrorReason(code, error) };
 	}
 	return { body };
+}
+
+/**
+ * Compiles `code` as the body of an async arrow in a class field initializer, which throws where
+ * the bundle cannot run inside a function as it runs at a module's top level: an `import` or
+ * `export` declaration, an `import.meta`, and a top-level `arguments`, which a module does not
+ * have but a function does (a class field initializer rejects it where the function would read
+ * it).
+ */
+export function compileAsFunctionBody(code: string): void {
+	void new Script(`"use strict";(class{static f=async()=>{\n${code}\n}})`);
+}
+
+/**
+ * Why the bundle `output` failed to compile as a function body with `error`. Only names the
+ * reason; failing to compile is what decides.
+ */
+export function scriptErrorReason(output: string, error: unknown): string {
+	const staticImport = /(?:^|[;}\n])\s*import\s*(?:[\w$*{][^;]*?from\s*)?["']([^"']+)["']/.exec(
+		output,
+	);
+	if (staticImport !== null) {
+		return `it imports ${staticImport[1]} statically`;
+	}
+	if (/(?:^|[;}\n])\s*export\s*[\w$*{]/.test(output)) {
+		return "its entry has exports";
+	}
+	return `it does not compile as a script (${error instanceof Error ? error.message : String(error)})`;
 }
 
 /**
