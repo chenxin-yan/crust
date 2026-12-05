@@ -6,20 +6,81 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { which } from "@crustjs/utils/process";
-import { afterAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { build } from "./build.ts";
+import { readEntryMainFromLauncher } from "./bun-bytecode.ts";
 
 const bun = which("bun");
+
+/**
+ * The Bun on PATH, which builds, and each other Bun from core's floor (1.4.0) installed in mise's
+ * directory, run by path.
+ */
+const runtimeBuns = (): Array<string> => {
+	const installs = join(homedir(), ".local", "share", "mise", "installs", "bun");
+	const installed = existsSync(installs)
+		? readdirSync(installs).map((name) => join(installs, name, "bin", "bun"))
+		: [];
+	const found = new Map<string, string>();
+	for (const path of [bun!, ...installed]) {
+		if (!existsSync(path) || found.has(realpathSync(path))) {
+			continue;
+		}
+		const version = spawnSync(path, ["--version"], { encoding: "utf8", timeout: 10_000 });
+		const [major = 0, minor = 0] = version.stdout.trim().split(".").map(Number);
+		if (major > 1 || (major === 1 && minor >= 4)) {
+			found.set(realpathSync(path), path);
+		}
+	}
+	return [...found.values()];
+};
+
+describe("readEntryMainFromLauncher", () => {
+	const entry = resolve("/p", "src", "cli.ts");
+	const map = (source: string, mappings: string) =>
+		Buffer.from(JSON.stringify({ version: 3, sources: [source], names: [], mappings })).toString(
+			"base64",
+		);
+	const code = "if(import.meta.main)f();\n";
+
+	it("reads an import.meta.main from the launcher only where the source map places it in the entry", () => {
+		expect(
+			readEntryMainFromLauncher(code, map("src/cli.ts", "AAAA,GAAG"), entry, resolve("/p")),
+		).toEqual({
+			code: "if(__crustImportMeta.main)f();\n",
+		});
+		// From a module Bun did not fold, or where the map names no position, it is refused.
+		const refused = {
+			reason: "its source map does not place the import.meta.main at 1:4 in its entry",
+		};
+		expect(
+			readEntryMainFromLauncher(code, map("src/dep.ts", "AAAA,GAAG"), entry, resolve("/p")),
+		).toEqual(refused);
+		expect(
+			readEntryMainFromLauncher(code, map("src/cli.ts", "AAAA"), entry, resolve("/p")),
+		).toEqual(refused);
+		// Any other import.meta is left for the body check to refuse.
+		expect(
+			readEntryMainFromLauncher(
+				"f(import.meta.file);\n",
+				map("src/cli.ts", "AAAA"),
+				entry,
+				resolve("/p"),
+			),
+		).toEqual({ code: "f(import.meta.file);\n" });
+	});
+});
 
 const packageDir = (name: string) => {
 	let dir = dirname(fileURLToPath(import.meta.resolve(name)));
@@ -37,15 +98,20 @@ const APP = `import { Crust, defineCommand } from "@crustjs/core";
 import { help, version } from "@crustjs/extensions";
 import { greet } from "./greet.ts";
 import virtual from "./answer.ts";
+import { helperMain } from "./helper.ts";
 await Promise.resolve();
 const strict = (function () { return this === undefined; })();
 const where = defineCommand("where", { description: "Where" }, (c) => c.action(({ stdout }) => stdout(/_pre\\.\\w+\\.js/.exec(new Error().stack ?? "")?.[0] ?? "pre.js")));
-const facts = defineCommand("facts", { description: "Facts" }, (c) => c.action(({ stdout }) => stdout(JSON.stringify({ strict, virtual, main: import.meta.main, url: import.meta.url.endsWith("/bin/pre.js"), dir: import.meta.dir.endsWith("/bin"), marker: typeof __CRUST_BUILT__ !== "undefined" }))));
+const facts = defineCommand("facts", { description: "Facts" }, (c) => c.action(({ stdout }) => stdout(JSON.stringify({ strict, virtual, helperMain, url: import.meta.url.endsWith("/bin/pre.js"), dir: import.meta.dir.endsWith("/bin"), marker: typeof __CRUST_BUILT__ !== "undefined" }))));
 const fail = defineCommand("fail", { description: "Fail" }, (c) => c.action(() => { throw new Error("failed on purpose"); }));
 await new Crust("pre", { description: "Bytecode test" }).extend(help(), version("1.2.3")).add(greet).add(where).add(facts).add(fail).execute();
 `;
 const GREET = `import { defineCommand } from "@crustjs/core";
 export const greet = defineCommand("greet", { description: "Greet" }, (c) => c.flags({ name: { type: "string", default: "anon", description: "Name" } }).action(({ flags, stdout }) => stdout(flags.name)));
+`;
+/** Only the entry is main: in the plain bundle Bun folds this module's check to false. */
+const HELPER = `export const helperMain = import.meta.main;
+if (import.meta.main) console.log("helper ran as main");
 `;
 const PLUGIN = `export default { name: "answer", setup(build) {
 	build.onLoad({ filter: /answer\\.ts$/ }, () => ({ contents: "export default 42;", loader: "ts" }));
@@ -130,7 +196,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 	const runAll = (dir: string) => ARGVS.map((argv) => run(dir, argv));
 
 	it("ships bytecode only on request and prints what the plain bundle prints, on any Bun", async () => {
-		const files = { "cli.ts": APP, "greet.ts": GREET };
+		const files = { "cli.ts": APP, "greet.ts": GREET, "helper.ts": HELPER };
 		expect(await buildProject(files)).toEqual([
 			"Lazy commands: 1 module(s) loaded on use: src/greet.ts",
 		]);
@@ -142,7 +208,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			expect(readdirSync(plainDir).toSorted()).toEqual(["pre.js", "pre.precomputed.json"]);
 			const plain = runAll(plainDir);
 			expect(plain[6]!.stdout).toBe(
-				'{"strict":true,"virtual":42,"main":true,"url":true,"dir":true,"marker":true}\n',
+				'{"strict":true,"virtual":42,"helperMain":false,"url":true,"dir":true,"marker":true}\n',
 			);
 			expect(plain[7]!.stderr).toContain("failed on purpose");
 
@@ -195,6 +261,63 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		}
 	}, 120_000);
 
+	it("reads the identity of the Bun that compiles, in the directory it compiles in", async () => {
+		const shimDir = mkdtempSync(join(tmpdir(), "crust-bun-shim-"));
+		// The real bun inside the project; another Bun's identity anywhere else.
+		writeFileSync(
+			join(shimDir, "bun"),
+			`#!/bin/sh\ncase "$(pwd -P)/" in '${realpathSync(tmpDir)}/'*) exec '${bun}' "$@";; esac\n` +
+				`if [ "$1" = -e ]; then printf '0.0.0+0'; exit 0; fi\nexec '${bun}' "$@"\n`,
+			{ mode: 0o755 },
+		);
+		vi.stubEnv("PATH", `${shimDir}:${process.env.PATH}`);
+		try {
+			expect(process.cwd().startsWith(realpathSync(tmpDir))).toBe(false);
+			const where =
+				'console.log(/_pre\\.\\w+\\.js/.exec(new Error().stack ?? "")?.[0] ?? "pre.js");\n';
+			expect(await buildProject({ "cli.ts": where }, { bytecode: true, validate: false })).toEqual([
+				"Bytecode: on for pre",
+			]);
+		} finally {
+			vi.unstubAllEnvs();
+			rmSync(shimDir, { recursive: true, force: true });
+		}
+		expect(run(bin, []).stdout).toBe("_pre.bytecode.js\n");
+	}, 60_000);
+
+	it("gives the entry the launcher's import.meta.main and a dependency false, on every Bun", async () => {
+		const files = {
+			"cli.ts":
+				'import { depMain } from "./dep.ts";\nif (import.meta.main) console.log("entry ran as main");\nconsole.log(JSON.stringify({ entry: import.meta.main, dep: depMain }));\nconsole.error(/_pre\\.\\w+\\.js/.exec(new Error().stack ?? "")?.[0] ?? "pre.js");\n',
+			"dep.ts":
+				'export const depMain = import.meta.main;\nif (import.meta.main) console.log("dep ran as main");\n',
+		};
+		const stdout = 'entry ran as main\n{"entry":true,"dep":false}\n';
+		expect(await buildProject(files, { validate: false })).toEqual([]);
+		const plainDir = join(`${tmpDir}-plain`, "bin");
+		rmSync(dirname(plainDir), { recursive: true, force: true });
+		cpSync(bin, plainDir, { recursive: true });
+		try {
+			expect(await buildProject(files, { bytecode: true, validate: false })).toEqual([
+				"Bytecode: on for pre",
+			]);
+			const buns = runtimeBuns();
+			for (const runtime of buns) {
+				expect(run(plainDir, [], runtime)).toEqual({ stdout, stderr: "pre.js\n", status: 0 });
+				// The bytecode form on the Bun that compiled it, the ESM form on any other.
+				const form = runtime === bun ? "_pre.bytecode.js" : "_pre.esm.js";
+				expect(run(bin, [], runtime)).toEqual({ stdout, stderr: `${form}\n`, status: 0 });
+			}
+			const launcher = readFileSync(join(bin, "pre.js"), "utf8");
+			const identity = /"\d+\.\d+\.\d+[^"+]*\+[0-9a-f]+"/;
+			expect(launcher).toMatch(identity);
+			writeFileSync(join(bin, "pre.js"), launcher.replace(identity, '"0.0.0+0"'));
+			expect(run(bin, [])).toEqual({ stdout, stderr: "_pre.esm.js\n", status: 0 });
+		} finally {
+			rmSync(dirname(plainDir), { recursive: true, force: true });
+		}
+	}, 120_000);
+
 	it.for([
 		{
 			name: "a static import",
@@ -205,6 +328,11 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			name: "exports",
 			source: "export const a = 1;\nconsole.log(a);\n",
 			reason: "its entry has exports",
+		},
+		{
+			name: "an import.meta other than the launcher's",
+			source: "console.log(import.meta.file);\n",
+			reason: "it does not compile as a script (",
 		},
 		{
 			name: "a top-level arguments",

@@ -27,6 +27,9 @@ declare module "@crustjs/core" {
 	interface FlagExtras {
 		hint?: string;
 	}
+	interface ValueFlagExtras {
+		suggest?: () => Array<string>;
+	}
 	interface CommandExtras {
 		tool?: false | { readonly readOnly?: true };
 	}
@@ -35,11 +38,17 @@ declare module "@crustjs/core" {
 // Reads its keys from the routed command's snapshot, typed, without a cast.
 export const standIn = () =>
 	defineExtension("acme:stand-in")
-		.owns("hint", "tool")
+		.owns({
+			args: { hint: true },
+			flags: { hint: true, suggest: true },
+			commands: { tool: true },
+		})
 		.preRun(({ command, stdout }) => {
 			const tool: false | { readonly readOnly?: true } | undefined = command.meta.tool;
 			const args: (string | undefined)[] = command.args.map((arg) => arg.hint);
 			const flags = Object.entries(command.flags).map(([name, flag]) => [name, flag.hint]);
+			const _suggest: (() => Array<string>) | undefined = command.flags.region?.suggest;
+			void _suggest;
 			stdout(JSON.stringify({ tool, args, flags }));
 		});
 
@@ -71,6 +80,23 @@ export const deploy = defineCommand("deploy", { tool: { readOnly: true } }, (c) 
 defineCommand("bad", { tool: true }, (c) => c);
 // @ts-expect-error -- an unknown key is still a compile error
 defineCommand("typo", { tol: false }, (c) => c);
+// ValueFlagExtras works on value flags and non-boolean exclusive members, not boolean/count/exclusive.
+defineCommand("suggest-ok", (c) =>
+	c.flags({
+		region: { type: "string", suggest: () => ["us"] },
+		scope: { type: "exclusive", flags: { org: { type: "string", suggest: () => ["acme"] } } },
+	}),
+);
+defineCommand("suggest-bad", (c) =>
+	c.flags({
+		// @ts-expect-error -- boolean flags do not accept ValueFlagExtras
+		quiet: { type: "boolean", suggest: () => [] },
+		// @ts-expect-error -- count flags do not accept ValueFlagExtras
+		verbose: { type: "count", suggest: () => [] },
+		// @ts-expect-error -- exclusive group flags do not accept ValueFlagExtras
+		group: { type: "exclusive", suggest: () => [], flags: { a: { type: "string" } } },
+	}),
+);
 `;
 
 const APP = `import { Crust } from "@crustjs/core";

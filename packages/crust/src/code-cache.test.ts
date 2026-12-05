@@ -42,12 +42,23 @@ describe("toScriptBody", () => {
 		).toEqual({
 			body: '"use strict";(async function(__crustImportMeta,__crustImportMetaUrl){\nconst{createRequire:e}=process.getBuiltinModule("node:module");var r=e(__crustImportMetaUrl);\n})',
 		});
+		// The reason is the rewritten bundle's, which no longer imports node:module first.
+		expect(
+			toScriptBody('import{createRequire as e}from"node:module";var r=e(".");export{r};'),
+		).toEqual({ reason: "its entry has exports" });
 		expect(toScriptBody('var r=1;import{createRequire as e}from"node:module";')).toEqual({
 			reason: "it imports node:module statically",
 		});
 		expect(toScriptBody("console.log(import.meta.dirname);")).toMatchObject({
 			reason: expect.stringMatching(/^it does not compile as a script \(.+\)$/),
 		});
+		// In a module `typeof arguments` is "undefined"; in the function it would be "object".
+		expect(toScriptBody("console.log(typeof arguments);")).toMatchObject({
+			reason: expect.stringMatching(/^it does not compile as a script \(.*arguments.*\)$/),
+		});
+		expect(toScriptBody("function f(){return arguments.length}console.log(f(1));")).toHaveProperty(
+			"body",
+		);
 	});
 });
 
