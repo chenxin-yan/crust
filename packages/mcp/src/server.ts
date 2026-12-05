@@ -8,7 +8,7 @@ import type {
 } from "@crustjs/core";
 import { parseCommandInput } from "@crustjs/core/tooling";
 import type { RunInputPayload } from "@crustjs/core/tooling";
-import { errorCode, isJsonObject, parseJsonValue } from "@crustjs/utils/json";
+import { errorCode, isJsonObject, stringifyJsonValue } from "@crustjs/utils/json";
 import type { SearchIndex } from "@crustjs/utils/search";
 // Type-only: the SDK loads inside the server functions, so CLIs pay for it only when `mcp` runs.
 import type { CallToolResult, Server, ServerContext, Tool } from "@modelcontextprotocol/server";
@@ -70,18 +70,8 @@ function resultFromOutcome(outcome: RunOutcome<unknown>): CallToolResult {
 		case "completed": {
 			try {
 				// The copy is all the transport sees, so action getters run exactly once.
-				const result = parseJsonValue(outcome.result);
-				const json = JSON.stringify(
-					result,
-					// `-0` serializes as `0`; throwing takes the stdout fallback below.
-					(_key, value: unknown) => {
-						if (Object.is(value, -0)) {
-							throw new RangeError("-0 does not survive JSON");
-						}
-						return value;
-					},
-					2,
-				);
+				// A `-0` throws, which takes the stdout fallback below.
+				const { value: result, text: json } = stringifyJsonValue(outcome.result, 2);
 				return {
 					content: [{ type: "text", text: json }],
 					structuredContent: isJsonObject(result) ? result : { result },

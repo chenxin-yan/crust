@@ -208,14 +208,7 @@ export function toolEntriesFromSnapshot(
 			owners.set(name, path);
 			const outputSchema = toolOutputSchema(command.outputSchema);
 			const { description, deprecated } = command.meta;
-			const text = formatDescription(
-				description,
-				undefined,
-				undefined,
-				undefined,
-				undefined,
-				deprecated,
-			);
+			const text = formatDescription({ description, deprecated });
 			const inputSchema = commandInputSchema(command, path);
 			const listed: Writable<ListedTool> =
 				text === "" ? { name, inputSchema } : { name, description: text, inputSchema };

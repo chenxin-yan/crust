@@ -18,7 +18,7 @@ import type {
 	UsedContexts,
 } from "@crustjs/core";
 import { artifactPath, isSourceRun } from "@crustjs/utils/artifacts";
-import { isStringArray } from "@crustjs/utils/json";
+import { isPlainObject, isStringArray } from "@crustjs/utils/json";
 import { isUrl } from "@crustjs/utils/url";
 
 import { createApiCommand } from "./api-command.ts";
@@ -34,7 +34,6 @@ import type { Operation } from "./operations.ts";
 import type { OperationOverride, OverrideEntry } from "./overrides.ts";
 import { createPreviewCommand } from "./preview.ts";
 import type { GeneratedPreview } from "./preview.ts";
-import { isPlainObject } from "./request.ts";
 import { givenJson } from "./schema.ts";
 import {
 	INDEX_FILE,
@@ -788,5 +787,3 @@ interface PlannedCommand {
 interface MountedCommand extends PlannedCommand {
 	readonly path: ReadonlyArray<string>;
 }
-
-/** Whether an argument value is a list of words, as a variadic string argument's. */

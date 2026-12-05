@@ -150,7 +150,7 @@ function environmentSection(vars: OwnedVars): Array<{ title: string; body: strin
 	const width = Math.max(...vars.map(([name]) => name.length));
 	const body = vars
 		.map(([name, def]) =>
-			`${name.padEnd(width)}  ${formatDescription(def.description, def.default, def.choices)}`.trimEnd(),
+			`${name.padEnd(width)}  ${formatDescription({ description: def.description, default: def.default, choices: def.choices })}`.trimEnd(),
 		)
 		.join("\n");
 	return [{ title: "Environment", body }];

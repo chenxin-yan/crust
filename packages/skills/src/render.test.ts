@@ -1,5 +1,5 @@
 import type { ArgDef, CommandSnapshot } from "@crustjs/core";
-import { Crust, defineCommand, defineContext } from "@crustjs/core";
+import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 import { confirmation, json, schema } from "@crustjs/extensions";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -704,6 +704,26 @@ describe("renderSkill", () => {
 			);
 		});
 
+		it("escapes a | in an argument name, which would end its table cell", async () => {
+			const app = new Crust("app").args({ name: "x|y", type: "string" }).action(() => {});
+			const files = renderSkill(await app.snapshot(), baseMeta);
+			const content = expectTextContent(findFile(files, "commands/app.md"));
+
+			expect(content).toContain("| `x\\|y` | string | No | - |");
+		});
+
+		it("reads no env or deprecated annotation from an Extension's argument field", async () => {
+			const owned = { env: { hint: "local" }, deprecated: "x" };
+			const app = new Crust("app")
+				.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
+				.args({ name: "file", type: "string", description: "The file", ...(owned as object) })
+				.action(() => {});
+			const files = renderSkill(await app.snapshot(), baseMeta);
+			const content = expectTextContent(findFile(files, "commands/app.md"));
+
+			expect(content).toContain("| `file` | string | No | The file |");
+		});
+
 		it("lists the command's aliases and its deprecation under its heading", async () => {
 			const install = defineCommand(
 				"install",
@@ -715,6 +735,28 @@ describe("renderSkill", () => {
 
 			expect(content).toContain(
 				"# `app install`\n\nInstall packages\n\nDeprecated: Use `app get`.\n\nAliases: `i`, `add`\n",
+			);
+		});
+
+		it("writes a name holding backticks as a code span that keeps them", async () => {
+			const tick = defineCommand("a`b", { description: "Tick", aliases: ["c``d"] }, (command) =>
+				command
+					.args({ name: "x`y", type: "string" })
+					.flags({ "f``g": { type: "string", default: "`" } })
+					.action(() => {}),
+			);
+			const files = renderSkill(await new Crust("app").add(tick).snapshot(), baseMeta);
+			const content = expectTextContent(findFile(files, "commands/a`b.md"));
+
+			expect(content).toContain("# ``app a`b``\n\nTick\n\nAliases: ```c``d```\n");
+			expect(content).toContain("| ``x`y`` | string | No | - |");
+			expect(content).toContain('| ```--f``g``` | string | No | ``[default: "`"]`` |');
+			expect(content).toContain("Parent: [`app`](app.md)");
+			expect(expectTextContent(findFile(files, "commands/app.md"))).toContain(
+				"- [``a`b``](a`b.md) - Tick",
+			);
+			expect(expectTextContent(findFile(files, "SKILL.md"))).toContain(
+				"| ``app a`b`` | runnable | Tick |",
 			);
 		});
 

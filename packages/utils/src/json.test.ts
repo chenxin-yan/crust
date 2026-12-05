@@ -1,6 +1,16 @@
+import { runInNewContext } from "node:vm";
+
 import { describe, expect, it } from "vite-plus/test";
 
-import { errorCode, isJsonObject, isStringArray, parseJsonText, parseJsonValue } from "./json.ts";
+import {
+	errorCode,
+	isJsonObject,
+	isPlainObject,
+	isStringArray,
+	parseJsonText,
+	parseJsonValue,
+	stringifyJsonValue,
+} from "./json.ts";
 
 describe("parseJsonValue", () => {
 	it("leaves out object properties holding undefined, as JSON.stringify does", () => {
@@ -31,6 +41,54 @@ describe("parseJsonValue", () => {
 		(value.list as Array<unknown>).push(value);
 
 		expect(() => parseJsonValue(value)).toThrow(new TypeError("list[0]: Cycle"));
+	});
+});
+
+describe("stringifyJsonValue", () => {
+	it("writes JSON text, indented by space", () => {
+		const value = { a: [1, "x", null], b: undefined };
+
+		expect(stringifyJsonValue(value).text).toBe('{"a":[1,"x",null]}');
+		expect(stringifyJsonValue(value, 2).text).toBe(JSON.stringify(value, undefined, 2));
+	});
+
+	it("returns the copy its text was written from, reading each property once", () => {
+		let reads = 0;
+		const value = {
+			get n() {
+				reads += 1;
+				return reads;
+			},
+		};
+
+		const { value: copy, text } = stringifyJsonValue(value);
+
+		expect([copy, text, reads]).toEqual([{ n: 1 }, '{"n":1}', 1]);
+	});
+
+	it.each([
+		["-0", -0],
+		["a nested -0", { a: [1, { b: -0 }] }],
+	])("throws on %s, which JSON.stringify writes as 0", (_label, value) => {
+		expect(() => stringifyJsonValue(value)).toThrow(new TypeError("-0 does not survive JSON"));
+	});
+
+	it("throws what parseJsonValue throws", () => {
+		expect(() => stringifyJsonValue({ at: new Date(0) })).toThrow(
+			new TypeError("at: Not a plain object"),
+		);
+	});
+});
+
+describe("isPlainObject", () => {
+	it("accepts an object literal and Object.create(null) only", () => {
+		expect([{}, Object.create(null)].map(isPlainObject)).toEqual([true, true]);
+		// The last is an object literal from another realm, whose prototype is that realm's.
+		expect(
+			[[], new URL("file:///"), null, new Date(0), new Map(), runInNewContext("({})")].map(
+				isPlainObject,
+			),
+		).toEqual([false, false, false, false, false, false]);
 	});
 });
 
