@@ -8,5 +8,14 @@ export default defineConfig({
 		...pack,
 		entry: ["src/index.ts", "src/tooling.ts"],
 	},
-	run: { tasks: libraryTasks },
+	run: {
+		tasks: {
+			...libraryTasks,
+			// Builder typing must also hold for a consumer who turns `strictFunctionTypes` off.
+			"check:types:task": {
+				...libraryTasks["check:types:task"],
+				command: "tsc --noEmit && tsc --noEmit -p tsconfig.no-strict-function-types.json",
+			},
+		},
+	},
 });
