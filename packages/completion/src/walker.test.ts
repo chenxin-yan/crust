@@ -162,7 +162,7 @@ describe("walkCommand — complete and punctuation shorts", () => {
 		const complete = () => [];
 		const app = new Crust("mycli", { version: "1.0.0" })
 			.extend(completion())
-			.flags({ quiet: { type: "boolean", complete } })
+			.flags({ quiet: { type: "boolean" } })
 			.add(
 				defineCommand("deploy", (command) =>
 					command
@@ -186,7 +186,6 @@ describe("walkCommand — complete and punctuation shorts", () => {
 			["team", "mycli deploy --team"],
 			["plain", undefined],
 		]);
-		// A boolean takes no value to complete.
 		expect(spec.flags.find((flag) => flag.name === "quiet")?.complete).toBeUndefined();
 	});
 

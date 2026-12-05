@@ -2,8 +2,15 @@
 // @crustjs/prompts/extension — asks for missing values declared with `prompt`
 // ────────────────────────────────────────────────────────────────────────────
 
-import { defineExtension } from "@crustjs/core";
-import type { ArgSnapshot, ExtensionFactory, FlagSnapshot } from "@crustjs/core";
+import { CrustError, defineExtension } from "@crustjs/core";
+import type {
+	ArgDef,
+	ArgSnapshot,
+	ExtensionFactory,
+	FlagDef,
+	FlagSnapshot,
+	OwnedKeyCheckContext,
+} from "@crustjs/core";
 
 import { canPrompt } from "./core/renderer.ts";
 import { confirm } from "./prompts/confirm.ts";
@@ -30,19 +37,72 @@ declare module "@crustjs/core" {
 
 const missing = (source: string | undefined) => source === undefined || source === "default";
 
+function validatePromptArg({ definition, name, commandPath }: OwnedKeyCheckContext<ArgDef>): void {
+	if (typeof definition.prompt !== "string") {
+		throw new CrustError(
+			"DEFINITION",
+			`Argument "<${name}>" of command "${commandPath}" must set "prompt" to a string`,
+			{ subject: "argument", name, reason: "invalid-owned-key" },
+		);
+	}
+	if (definition.variadic !== undefined && definition.choices === undefined) {
+		throw new CrustError(
+			"DEFINITION",
+			`Argument "<${name}>" of command "${commandPath}" cannot use "prompt": variadic arguments require "choices" to prompt`,
+			{ subject: "argument", name, reason: "invalid-owned-key" },
+		);
+	}
+}
+
+function validatePromptFlag({
+	definition,
+	name,
+	commandPath,
+	exclusiveGroup,
+}: OwnedKeyCheckContext<FlagDef>): void {
+	if (typeof definition.prompt !== "string") {
+		throw new CrustError(
+			"DEFINITION",
+			`Flag "--${name}" of command "${commandPath}" must set "prompt" to a string`,
+			{ subject: "flag", name, reason: "invalid-owned-key" },
+		);
+	}
+	if (exclusiveGroup !== undefined) {
+		throw new CrustError(
+			"DEFINITION",
+			`Flag "--${name}" of command "${commandPath}" cannot use "prompt": members of exclusive group "${exclusiveGroup}" are not prompted`,
+			{ subject: "flag", name, reason: "invalid-owned-key" },
+		);
+	}
+	if (definition.type === "count" || definition.type === "exclusive") {
+		throw new CrustError(
+			"DEFINITION",
+			`Flag "--${name}" of command "${commandPath}" cannot use "prompt": "${definition.type}" flags are not prompted`,
+			{ subject: "flag", name, reason: "invalid-owned-key" },
+		);
+	}
+	if (definition.multiple === true && definition.choices === undefined) {
+		throw new CrustError(
+			"DEFINITION",
+			`Flag "--${name}" of command "${commandPath}" cannot use "prompt": repeatable flags require "choices" to prompt`,
+			{ subject: "flag", name, reason: "invalid-owned-key" },
+		);
+	}
+}
+
 /**
  * Asks for `def`'s value and binds the answer: yes/no for a boolean, a list for `choices`
  * (several picks for a list value), otherwise text, converted as the same word on the command
- * line and asked again with the error until it converts. An empty text answer without a default
- * leaves an optional value unset, and an empty pick binds an empty list; both are refused for a
- * required value. Asks nothing for a list value without `choices`, a count flag, or an
- * exclusive group.
+ * line and asked again with the error (including Standard Schema validation errors) until it
+ * succeeds. An empty text answer without a default leaves an optional value unset, and an empty
+ * pick binds an empty list; both are refused for a required value. A pick or a yes/no answer is
+ * not asked again: one its schema refuses fails the command with that `VALIDATION` error.
  */
 async function ask(
 	def: ArgSnapshot | FlagSnapshot,
 	message: string,
 	list: boolean,
-	bindText: (text: string | ReadonlyArray<string>) => void,
+	bindText: (text: string | ReadonlyArray<string> | undefined) => Promise<void>,
 	bindBoolean: (value: boolean) => void,
 ): Promise<void> {
 	if (def.type === "boolean" && !list) {
@@ -62,10 +122,10 @@ async function ask(
 			preselected !== undefined &&
 			picked.length === new Set(preselected).size &&
 			picked.every((value) => preselected.includes(value));
-		bindText(kept ? preselected : picked);
+		await bindText(kept ? preselected : picked);
 	} else if (def.choices) {
 		const preselected = typeof def.default === "string" ? def.default : undefined;
-		bindText(await select({ message, choices: def.choices, default: preselected }));
+		await bindText(await select({ message, choices: def.choices, default: preselected }));
 	} else if (!list && def.type !== "count" && def.type !== "exclusive") {
 		// A kept default is bound too, so a later positional argument can follow it. Its text
 		// converts back to the declared value: a `json` default is already parsed, a `url` one is
@@ -85,19 +145,26 @@ async function ask(
 		await input({
 			message,
 			default: kept,
-			validate: (answer) => {
-				if (answer === "" && declared !== "") {
-					if (def.required) {
-						throw new Error("A value is required");
-					}
-					return;
+			validate: async (answer) => {
+				const omitted = answer === "" && declared !== "";
+				if (omitted && def.required) {
+					throw new Error("A value is required");
 				}
 				try {
-					bindText(answer);
+					// `undefined` binds nothing: a schema whose requiredness could not be read
+					// beforehand, such as an async one, refuses the omission here, while it can be fixed.
+					await bindText(omitted ? undefined : answer);
 				} catch (error) {
 					// `min` and `max` check supplied values, not the default: one they would refuse
 					// stays as declared.
 					if (answer !== kept) {
+						if (
+							error instanceof CrustError &&
+							error.code === "VALIDATION" &&
+							error.details?.issues[0]
+						) {
+							throw new Error(error.details.issues[0].message, { cause: error });
+						}
 						throw error;
 					}
 				}
@@ -115,7 +182,12 @@ async function ask(
  * command's own errors, such as a missing required flag, apply.
  */
 export const prompts: ExtensionFactory = /* @__PURE__ */ defineExtension("crust:prompts")
-	.owns("prompt")
+	.owns(
+		// A conditional the bundler folds, so a Crust-built bundle drops the checks it never runs.
+		process.env.CRUST_INTERNAL_BUILD === "1"
+			? {}
+			: { args: { prompt: validatePromptArg }, flags: { prompt: validatePromptFlag } },
+	)
 	.factory((extension) =>
 		extension.preRun((ctx) => async () => {
 			// Typed `run()` captures stderr, so it is never a terminal there.
@@ -134,7 +206,7 @@ export const prompts: ExtensionFactory = /* @__PURE__ */ defineExtension("crust:
 						arg,
 						arg.prompt,
 						arg.variadic !== undefined,
-						(text) => ctx.bindText({ args: { [arg.name]: text } }),
+						(text) => ctx.bindText({ args: { [arg.name]: text } }, { validate: true }),
 						(value) => ctx.bindInput({ args: { [arg.name]: value } }),
 					);
 				}
@@ -148,7 +220,7 @@ export const prompts: ExtensionFactory = /* @__PURE__ */ defineExtension("crust:
 					flag,
 					flag.prompt,
 					flag.multiple === true,
-					(text) => ctx.bindText({ flags: { [name]: text } }),
+					(text) => ctx.bindText({ flags: { [name]: text } }, { validate: true }),
 					(value) => ctx.bindInput({ flags: { [name]: value } }),
 				);
 			}
