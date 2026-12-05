@@ -783,7 +783,8 @@ async function buildPackageBundle(
 				});
 			} catch {
 				// The build below reports the entry's own errors.
-				codeCacheOff = "the entry does not build with import.meta replaced";
+				codeCacheOff =
+					"the entry does not build with built-ins read through process.getBuiltinModule";
 				rmSync(scriptPath, { force: true });
 			}
 			if (codeCacheOff === undefined) {
@@ -794,12 +795,10 @@ async function buildPackageBundle(
 			try {
 				bytecodeOff = await installBytecodeLauncher(
 					outfile,
-					entry,
-					settings.cwd,
 					plan.minify,
 					runner,
 					(bundlePath) =>
-						execScriptBuild(target, entry, bundlePath, settings, runner, undefined, true, true),
+						execScriptBuild(target, entry, bundlePath, settings, runner, undefined, true),
 					async (launcherEntry) => {
 						await execScriptBuild(
 							target,

@@ -23,8 +23,8 @@ import { installCodeCacheLauncher, toScriptBody } from "./code-cache.ts";
 
 describe("toScriptBody", () => {
 	it("wraps a bundle that compiles as a script and names why any other cannot be one", () => {
-		expect(toScriptBody("await 0;\nconsole.log(__crustImportMetaUrl);")).toEqual({
-			body: '"use strict";(async function(__crustImportMeta,__crustImportMetaUrl){\nawait 0;\nconsole.log(__crustImportMetaUrl);\n})',
+		expect(toScriptBody("await 0;\nconsole.log(1);")).toEqual({
+			body: '"use strict";(async function(__crustImportMeta){\nawait 0;\nconsole.log(1);\n})',
 		});
 		expect(toScriptBody('const m = await import("./x.js");')).toEqual({
 			reason: "it calls import()",
@@ -38,9 +38,9 @@ describe("toScriptBody", () => {
 		expect(toScriptBody("var a=1;export{a};")).toEqual({ reason: "its entry has exports" });
 		// Bun's require helper reads node:module through process.getBuiltinModule instead.
 		expect(
-			toScriptBody('import{createRequire as e}from"node:module";var r=e(__crustImportMetaUrl);'),
+			toScriptBody('import{createRequire as e}from"node:module";var r=e(import.meta.url);'),
 		).toEqual({
-			body: '"use strict";(async function(__crustImportMeta,__crustImportMetaUrl){\nconst{createRequire:e}=process.getBuiltinModule("node:module");var r=e(__crustImportMetaUrl);\n})',
+			body: '"use strict";(async function(__crustImportMeta){\nconst{createRequire:e}=process.getBuiltinModule("node:module");var r=e(__crustImportMeta.url);\n})',
 		});
 		// The reason is the rewritten bundle's, which no longer imports node:module first.
 		expect(
@@ -49,8 +49,16 @@ describe("toScriptBody", () => {
 		expect(toScriptBody('var r=1;import{createRequire as e}from"node:module";')).toEqual({
 			reason: "it imports node:module statically",
 		});
-		expect(toScriptBody("console.log(import.meta.dirname);")).toMatchObject({
-			reason: expect.stringMatching(/^it does not compile as a script \(.+\)$/),
+		// Every import.meta is the launcher's, on the syntax tree: not one in a string or a comment.
+		expect(
+			toScriptBody(
+				'const m=import.meta;f(import.meta?.env,{...import.meta?.env},typeof import.meta,import.meta["main"],m.url,"import.meta",`import.meta ${import.meta.dirname}`);//import.meta\n',
+			),
+		).toEqual({
+			body: '"use strict";(async function(__crustImportMeta){\nconst m=__crustImportMeta;f(__crustImportMeta?.env,{...__crustImportMeta?.env},typeof __crustImportMeta,__crustImportMeta["main"],m.url,"import.meta",`import.meta ${__crustImportMeta.dirname}`);//import.meta\n\n})',
+		});
+		expect(toScriptBody("console.log(import.meta.url;")).toMatchObject({
+			reason: expect.stringMatching(/^acorn cannot parse it \(.+\)$/),
 		});
 		// In a module `typeof arguments` is "undefined"; in the function it would be "object".
 		expect(toScriptBody("console.log(typeof arguments);")).toMatchObject({
@@ -119,7 +127,7 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 	};
 
 	const BUNDLE =
-		"const f = () => process.argv[2];\nawait 0;\nconsole.log(f(), this, __crustImportMeta.filename === process.argv[1], __crustImportMetaUrl === __crustImportMeta.url);\nprocess.exitCode = 3;\n";
+		"const f = () => process.argv[2];\nawait 0;\nconsole.log(f(), this, __crustImportMeta.filename === process.argv[1], __crustImportMeta.url.endsWith('/cli.js'));\nprocess.exitCode = 3;\n";
 	const OUTPUT = { status: 3, stdout: "a undefined true true\n", stderr: "" };
 
 	it("leaves a header on the first run, writes the cache on the second and reads it after", async () => {

@@ -7,7 +7,7 @@ import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json"
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 
-import { CODE_CACHE_DEFINE, NODE_BUILTIN_FILTER } from "./code-cache.ts";
+import { NODE_BUILTIN_FILTER } from "./code-cache.ts";
 import { bunCompileTarget, processOutput, resolveBunBuildRunner } from "./compilers.ts";
 import type { BuildRunner } from "./compilers.ts";
 import { commandModuleSource } from "./lazy-commands.ts";
@@ -56,7 +56,6 @@ type BunPluginDriverBuild = {
 			external: ReadonlyArray<string>;
 			/** Merged over the define every crust build gets. */
 			define?: Readonly<Record<string, string>>;
-			sourcemap?: "inline";
 	  }
 );
 
@@ -709,10 +708,7 @@ export async function runBuildProcess(
  * Node, or Bun-targeted so the installed bin launches with Bun rather than Node.
  * `entryPrefix` is code put before the entry's own, on its first line, such as an
  * `import` that must run before the app. `codeCacheScript` builds a code cache launcher's bundle:
- * `import.meta`'s members the launcher shares read a parameter ({@link CODE_CACHE_DEFINE}) and
  * Node built-ins are read through `process.getBuiltinModule` ({@link NODE_BUILTIN_FILTER}).
- * `inlineSourceMap` appends Bun's source map to the bundle, with sources relative to
- * `settings.cwd`, and leaves the bundle as Bun wrote it, without the shebang crust gives a bin.
  */
 export async function execScriptBuild(
 	target: "bun" | "node",
@@ -722,7 +718,6 @@ export async function execScriptBuild(
 	runner: BuildRunner = resolveBunBuildRunner(),
 	entryPrefix?: string,
 	codeCacheScript = false,
-	inlineSourceMap = false,
 ): Promise<void> {
 	const { cwd, minify, envFiles, external } = settings;
 	// Bun bundles an entry starting `#!/usr/bin/env bun` as Bun code even for `--target node`
@@ -742,7 +737,6 @@ export async function execScriptBuild(
 			stripShebang !== undefined ||
 			entryPrefix !== undefined ||
 			codeCacheScript ||
-			inlineSourceMap ||
 			settings.lazyCommands !== undefined
 		) {
 			const build: BunPluginDriverBuild = {
@@ -753,12 +747,6 @@ export async function execScriptBuild(
 				format: "esm",
 				external,
 			};
-			if (codeCacheScript) {
-				build.define = CODE_CACHE_DEFINE;
-			}
-			if (inlineSourceMap) {
-				build.sourcemap = "inline";
-			}
 			await runBunPluginDriver(
 				build,
 				outfilePath,
@@ -813,10 +801,6 @@ export async function execScriptBuild(
 		}
 	}
 
-	if (inlineSourceMap) {
-		// Left as Bun wrote it, which is what its source map describes.
-		return;
-	}
 	const output = (await readFile(outfilePath, "utf8")).replace(/^#![^\n]*(?:\n|$)/, "");
 	if (target === "node" && output.startsWith("// @bun")) {
 		// Only a crust.bunPlugins onLoad that returns the entry itself gets here: it runs instead of the blanking one.

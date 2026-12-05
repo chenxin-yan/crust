@@ -4,26 +4,59 @@ import { builtinModules } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { Script } from "node:vm";
 
+import { parse } from "acorn";
+import type { AnyNode, Program } from "acorn";
+
+import { isNode } from "./lazy-commands.ts";
+
 /** The parameter that stands for the launcher's `import.meta` in a bundle run as a function body. */
 export const CODE_CACHE_IMPORT_META = "__crustImportMeta";
 
 /**
- * What a bundle is built with when it may run as a function body: the members of `import.meta`
- * that are the launcher's too (`dir` and `path` are Bun's) read the launcher's, a parameter of
- * the function the bundle is wrapped in. `import.meta.main` is left to Bun, which folds it to
- * `false` outside the entry and, for Node, lowers the entry's to a check of its own; any other
- * `import.meta` is left in place and fails to compile as a script. A bare identifier for
- * `import.meta.url` lets Bun drop its `createRequire(import.meta.url)` helper when nothing uses
- * it.
+ * `code`, a one-file bundle as Bun wrote it, with every `import.meta` in it (not a string or a
+ * comment that mentions it) read from the launcher's, or why not.
+ *
+ * Each read keeps the value it has in the plain bundle, which is the same output of Bun:
+ * - Bun has already resolved what it resolves per module (it folds an imported module's
+ *   `import.meta.main` to `false` and lowers the Node entry's itself), so every `import.meta`
+ *   left is the bundle file's, whichever module it came from: one object.
+ * - The launcher is installed at the plain bundle's path and loaded as it would be, as the
+ *   program or imported by one, so its `import.meta` is the same in every member: `url`,
+ *   `filename`, `dirname`, `resolve`, `main`, and Bun's `dir`, `path`, `file`, `require` and
+ *   `env`.
  */
-export const CODE_CACHE_DEFINE = {
-	"import.meta.url": "__crustImportMetaUrl",
-	"import.meta.filename": `${CODE_CACHE_IMPORT_META}.filename`,
-	"import.meta.dirname": `${CODE_CACHE_IMPORT_META}.dirname`,
-	"import.meta.resolve": `${CODE_CACHE_IMPORT_META}.resolve`,
-	"import.meta.dir": `${CODE_CACHE_IMPORT_META}.dir`,
-	"import.meta.path": `${CODE_CACHE_IMPORT_META}.path`,
-} as const;
+export function readImportMetaFromLauncher(code: string): { code: string } | { reason: string } {
+	if (!code.includes("import.meta")) {
+		return { code };
+	}
+	let program: Program;
+	try {
+		program = parse(code, { ecmaVersion: "latest", sourceType: "module" });
+	} catch (error) {
+		return {
+			reason: `acorn cannot parse it (${error instanceof Error ? error.message : String(error)})`,
+		};
+	}
+	const metas: Array<AnyNode> = [];
+	const visit = (node: AnyNode) => {
+		if (node.type === "MetaProperty" && node.meta.name === "import") {
+			metas.push(node);
+		}
+		for (const value of Object.values(node)) {
+			for (const child of Array.isArray(value) ? value : [value]) {
+				if (isNode(child)) {
+					visit(child);
+				}
+			}
+		}
+	};
+	visit(program);
+	let rewritten = code;
+	for (const meta of metas.toSorted((a, b) => b.start - a.start)) {
+		rewritten = `${rewritten.slice(0, meta.start)}${CODE_CACHE_IMPORT_META}${rewritten.slice(meta.end)}`;
+	}
+	return { code: rewritten };
+}
 
 // Bun's own modules, which Node lacks (Bun 1.4.5 lists them in builtinModules). `module` stays an
 // import: Bun places its createRequire helper, which imports it, ahead of a module the plugin
@@ -40,13 +73,13 @@ export const NODE_BUILTIN_FILTER = `^(?:node:(?!module$).+|${builtinModules
 
 // A function, not an arrow, so top-level `this` stays undefined as in a module. Async, so a
 // top-level await still works. On the first line, so every line of the bundle keeps its number.
-const SCRIPT_PREFIX = `"use strict";(async function(${CODE_CACHE_IMPORT_META},${CODE_CACHE_DEFINE["import.meta.url"]}){\n`;
+const SCRIPT_PREFIX = `"use strict";(async function(${CODE_CACHE_IMPORT_META}){\n`;
 
 /**
  * The bundle (without its shebang) as the body of a function a `vm.Script` returns, or why it
  * cannot be one. A static `import` or `export` (a Node built-in, a `crust.external` package, an export of the
- * entry), an `import.meta` the define did not replace and a top-level `arguments` fail to
- * compile as a script ({@link compileAsFunctionBody}). An
+ * entry) and a top-level `arguments` fail to compile as a script ({@link compileAsFunctionBody});
+ * every `import.meta` is read from the launcher's ({@link readImportMetaFromLauncher}). An
  * `import()` compiles but throws when called: Node runs it in a `vm.Script` only with an
  * experimental loader option, which warns. Matched as text, so a string mentioning it falls back
  * too, which only costs the cache.
@@ -59,7 +92,11 @@ export function toScriptBody(output: string): { body: string } | { reason: strin
 	if (/\bimport\s*\(/.test(output)) {
 		return { reason: "it calls import()" };
 	}
-	const code = output.replace(
+	const read = readImportMetaFromLauncher(output);
+	if ("reason" in read) {
+		return read;
+	}
+	const code = read.code.replace(
 		/^import\s*\{\s*createRequire(?:\s+as\s+([\w$]+))?\s*\}\s*from\s*"node:module";/,
 		(_, name: string | undefined) =>
 			`const{createRequire:${name ?? "createRequire"}}=process.getBuiltinModule("node:module");`,
@@ -191,7 +228,7 @@ if (cache?.write || (cache?.data !== undefined && script.cachedDataRejected)) {
 		} catch {}
 	});
 }
-await script.runInThisContext()(import.meta, import.meta.url);
+await script.runInThisContext()(import.meta);
 
 function openCodeCache(stat) {
 	const full = (dir) => dir !== undefined && path.isAbsolute(dir) && (path.sep === "/" || path.parse(dir).root.length > 1);
