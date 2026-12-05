@@ -42,4 +42,16 @@ describe("CrustError details", () => {
 		expect(new CrustError("COMMAND_NOT_FOUND", "Unknown command.", frozen).details).toBe(frozen);
 		expect(Object.keys(frozen)).toContain("parentCommand");
 	});
+
+	it("still builds the error when the details refuse the change", async () => {
+		const parentCommand = await new Crust("app").snapshot();
+		const refusing = new Proxy(
+			{ input: "typo", available: [], commandPath: ["app"], parentCommand },
+			{ defineProperty: () => false },
+		);
+
+		expect(new CrustError("COMMAND_NOT_FOUND", "Unknown command.", refusing).details).toBe(
+			refusing,
+		);
+	});
 });
