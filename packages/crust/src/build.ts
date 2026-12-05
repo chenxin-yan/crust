@@ -712,11 +712,7 @@ async function buildPackageBundle(
 	io: LineIO,
 ): Promise<void> {
 	const command = basename(outfile, ".js");
-	let codeCacheOff = !plan.codeCache
-		? "crust.codeCache is false"
-		: plan.external.length > 0
-			? "crust.external splits the bundle into chunk files"
-			: undefined;
+	let codeCacheOff = !plan.codeCache ? "crust.codeCache is false" : undefined;
 	const codeCache = target === "node" && codeCacheOff === undefined;
 	const scriptPath = join(dirname(outfile), `_${basename(outfile)}`);
 	/**

@@ -884,8 +884,14 @@ describe("build", () => {
 				],
 				[
 					{ external: ["fake-native"] },
-					"console.log(true, true);\n",
-					"off for node-cli: crust.external splits the bundle into chunk files",
+					// The import makes the entry ESM: Bun bundles one with only require() as CommonJS.
+					'import { EOL } from "node:os";\nconst native = require("fake-native");\nconsole.log(EOL === "\\n", native.ok);\n',
+					"on for node-cli",
+				],
+				[
+					{ external: ["fake-native"] },
+					'import native from "fake-native";\nconsole.log(true, native.ok);\n',
+					"off for node-cli: it imports fake-native statically",
 				],
 			] as const;
 			for (const [crust, entry, line] of cases) {
@@ -896,6 +902,15 @@ describe("build", () => {
 						crust: { runtime: "node", artifact: "package", ...crust },
 					},
 					entry,
+				);
+				mkdirSync(join(tmpDir, "node_modules", "fake-native"), { recursive: true });
+				writeFileSync(
+					join(tmpDir, "node_modules", "fake-native", "package.json"),
+					'{ "name": "fake-native", "version": "1.0.0" }',
+				);
+				writeFileSync(
+					join(tmpDir, "node_modules", "fake-native", "index.js"),
+					"module.exports = { ok: true };\n",
 				);
 				const logged: Array<string> = [];
 				await build({ cwd: tmpDir, validate: false, onLog: (text) => logged.push(text) });
