@@ -17,6 +17,9 @@ jobs:
     name: Format, lint, and type check
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Lint and tsc read crust's dist/, not its compiled binaries.
+    env:
+      CRUST_HOST_TARGET_ONLY: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,6 +53,9 @@ jobs:
             tags: --tags-filter windows
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    # Only Linux runs installed-tools.smoke.test.ts, which installs the staged crust for every target.
+    env:
+      CRUST_HOST_TARGET_ONLY: ${{ matrix.label != 'Linux' && '1' || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
