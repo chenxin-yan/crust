@@ -49,6 +49,9 @@ describe("bare colour exports", () => {
 		expect(code).not.toContain("crust.style.steps");
 		expect(code).not.toContain("rebeccapurple");
 		expect(code).not.toContain("brightMagenta");
+		// Neither color depth detection nor `link()`'s closing sequence.
+		expect(code).not.toContain("256color");
+		expect(code).not.toContain("8;;");
 	});
 });
 
@@ -60,5 +63,7 @@ describe("createPlainStyle", () => {
 		);
 		expect(code).not.toContain("crust.style.steps");
 		expect(code).not.toContain("rebeccapurple");
+		expect(code).not.toContain("256color");
+		expect(code).not.toContain("8;;");
 	});
 });

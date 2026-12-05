@@ -3,7 +3,8 @@ import { applyStyle } from "./style-engine.ts";
 
 const OSC = "\u001b]";
 const ST = "\u001b\\";
-const HYPERLINK_CLOSE = `${OSC}8;;${ST}`;
+// A literal, not built from `OSC` and `ST`, so a bundle without `link` leaves it out.
+const HYPERLINK_CLOSE = "\u001b]8;;\u001b\\";
 export interface HyperlinkOptions {
 	/**
 	 * Optional OSC 8 hyperlink id used by some terminals to keep visually

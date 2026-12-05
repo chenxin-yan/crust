@@ -672,8 +672,8 @@ function metaFields(
 ): CommandMeta {
 	const fields: Partial<CommandMeta> = {};
 	// Extras first, so a same-named extra never overrides a core field; defined, so a key named `__proto__` stays a key.
-	for (const [key, value] of extraEntries(meta, CORE_COMMAND_KEYS)) {
-		if (value !== undefined) {
+	for (const [key, value] of Object.entries(meta)) {
+		if (value !== undefined && !CORE_COMMAND_KEYS.has(key)) {
 			Object.defineProperty(fields, key, {
 				value,
 				enumerable: true,

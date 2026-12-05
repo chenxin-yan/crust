@@ -2,7 +2,7 @@
 // Runtime Exports — Top-level color/modifier helpers
 // ────────────────────────────────────────────────────────────────────────────
 
-import { resolveColorDepth, resolveModifierCapability } from "./capability.ts";
+import { resolveColorCapability, resolveModifierCapability } from "./capability.ts";
 import { style } from "./create-style.ts";
 import { plainStyleFn } from "./style-engine.ts";
 import type { PlainStyleFn, StyleInstance } from "./types.ts";
@@ -14,7 +14,7 @@ import type { PlainStyleFn, StyleInstance } from "./types.ts";
 // Resolved per call, like the default `style` instance. Separate resolvers keep
 // a modifier-only import from bundling color-depth detection.
 const modifiersEnabled = () => resolveModifierCapability("auto");
-const colorsEnabled = () => resolveColorDepth("auto") !== "none";
+const colorsEnabled = () => resolveColorCapability("auto");
 
 function modifier(open: number, close: number): PlainStyleFn {
 	return plainStyleFn({ open: `\u001b[${open}m`, close: `\u001b[${close}m` }, modifiersEnabled);

@@ -8,6 +8,7 @@ import {
 	buildCommandDocumentation,
 	formatDefault,
 	formatDescription,
+	listedChildren,
 	sharedInheritedFlags,
 } from "./documentation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
@@ -142,6 +143,15 @@ describe("buildCommandDocumentation", () => {
 		expect(model.children.map((child) => child.name)).toEqual(["visible"]);
 		expect(model.children[0]?.children[0]?.path).toEqual(["app", "visible", "nested"]);
 		expect(model.usage).toBe("app <command>");
+	});
+
+	it("adds <command> to the usage only when a child is listed", async () => {
+		const leaf = (name: string, hidden?: true) =>
+			defineCommand(name, hidden ? { hidden } : {}, (command) => command.action(() => {}));
+		const onlyHidden = await docs(new Crust("app").add(leaf("a", true), leaf("b", true)));
+		expect(onlyHidden.usage).toBe("app");
+		const listedAfterHidden = await docs(new Crust("app").add(leaf("a", true), leaf("b")));
+		expect(listedAfterHidden.usage).toBe("app <command>");
 	});
 
 	it("pairs each entry with the snapshot it documents", async () => {
@@ -392,6 +402,99 @@ describe("buildCommandDocumentation", () => {
 		expect(formatDescription(undefined, model.flags[0]?.default, undefined)).toBe(
 			"[default: null]",
 		);
+	});
+});
+
+describe("listedChildren", () => {
+	/** A child whose every field but `meta` throws when read. */
+	function metaOnly(name: string, hidden?: true): CommandSnapshot {
+		const unread = (): never => {
+			throw new Error(`read more than the meta of ${name}`);
+		};
+		return {
+			meta: hidden ? { name, hidden } : { name },
+			get hasAction() {
+				return unread();
+			},
+			get args() {
+				return unread();
+			},
+			get flags() {
+				return unread();
+			},
+			get groups() {
+				return unread();
+			},
+			get subCommands() {
+				return unread();
+			},
+		};
+	}
+
+	it("lists by .group() heading in code order, then the ungrouped ones, reading only each child's meta", () => {
+		const subCommands = {
+			misc: metaOnly("misc"),
+			deploy: metaOnly("deploy"),
+			secret: metaOnly("secret", true),
+			users: metaOnly("users"),
+			status: metaOnly("status"),
+		};
+		const listed = listedChildren({
+			meta: { name: "app" },
+			hasAction: false,
+			args: [],
+			flags: {},
+			groups: [
+				{ title: "Core", commands: ["deploy"] },
+				{ title: "Admin", commands: ["users"] },
+				{ title: "Core", commands: ["status"] },
+			],
+			subCommands,
+		});
+		expect(listed.map(({ name, heading }) => [name, heading])).toEqual([
+			["deploy", "Core"],
+			["status", "Core"],
+			["users", "Admin"],
+			["misc", undefined],
+		]);
+		expect(listed[0]?.meta).toBe(subCommands.deploy.meta);
+	});
+});
+
+describe("buildCommandDocumentation children", () => {
+	it("documents no child, so builds none, until children is read, then returns the same array", async () => {
+		const built: Array<string> = [];
+		const lazy = (name: string) =>
+			defineCommand(name, { description: name }, (cmd) => {
+				built.push(name);
+				return cmd.action(() => {});
+			});
+		// Children are built lazily when the app runs; `snapshot()` builds them all.
+		const app = new Crust("app").add(lazy("build"), lazy("test")).action(({ rootCommand }) => {
+			const model = buildCommandDocumentation(rootCommand);
+			const before = { usage: model.usage, built: [...built] };
+			const { children } = model;
+			return {
+				before,
+				after: [...built],
+				usages: children.map((child) => child.usage),
+				same: model.children === children,
+				frozen: Object.isFrozen(children),
+				enumerable: Object.keys(model).includes("children"),
+			};
+		});
+
+		expect(await app.run([])).toMatchObject({
+			status: "completed",
+			result: {
+				before: { usage: "app", built: [] },
+				after: ["build", "test"],
+				usages: ["app build", "app test"],
+				same: true,
+				frozen: true,
+				enumerable: true,
+			},
+		});
 	});
 });
 
