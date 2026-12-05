@@ -1,6 +1,3 @@
-import { createHash } from "node:crypto";
-import { join } from "node:path";
-
 import { createStore, CrustStoreError, stateDir, withLock } from "@crustjs/store";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
@@ -128,7 +125,8 @@ export interface CredentialStoreInternals {
 	): Promise<CredentialStoreStatus>;
 	/**
 	 * One locked read-modify-write. `change` runs synchronously inside the document lock and
-	 * throws to write nothing. `signal` is observed only while waiting for the lock.
+	 * throws, or returns the document it was given, to write nothing. `signal` is observed only
+	 * while waiting for the lock.
 	 */
 	update(
 		change: (document: CredentialsDocument | undefined) => CredentialsDocument,
@@ -182,7 +180,7 @@ export const newId = (): string => crypto.randomUUID();
 
 /** base64url SHA-256, for record keys and lock file names: never a secret. */
 export const hashOf = (value: string): string =>
-	createHash("sha256").update(value).digest("base64url");
+	process.getBuiltinModule("node:crypto").createHash("sha256").update(value).digest("base64url");
 
 /** The server part of a record key: `hash(issuer, clientId)`. */
 export const serverKey = (identity: Pick<StoredIdentity, "issuer" | "clientId">): string =>
@@ -526,14 +524,8 @@ function throwStorageError(error: unknown, path: string, signal: AbortSignal | u
 	throw error;
 }
 
-/**
- * The private credentials file of an app: `credentials.json` in the app's state
- * directory, `0600` in a `0700` directory on POSIX, never a symbolic link. With `keyring`, its
- * tokens are encrypted under a key kept in the OS keyring. Creating it does no I/O; the file is
- * read when a token source first needs it.
- */
-export function credentialStore(options: CredentialStoreOptions): CredentialStore {
-	const { keyring } = options;
+/** Throws unless `keyring` is a valid `keyring` option of {@link credentialStore}. */
+export function checkKeyring(keyring: CredentialStoreOptions["keyring"]): void {
 	if (
 		keyring !== undefined &&
 		(typeof keyring !== "object" ||
@@ -547,6 +539,18 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 			"keyring must be an object; its strict must be a boolean and its onWarning a function",
 		);
 	}
+}
+
+/**
+ * The private credentials file of an app: `credentials.json` in the app's state
+ * directory, `0600` in a `0700` directory on POSIX, never a symbolic link. With `keyring`, its
+ * tokens are encrypted under a key kept in the OS keyring. Creating it does no I/O; the file is
+ * read when a token source first needs it.
+ */
+export function credentialStore(options: CredentialStoreOptions): CredentialStore {
+	const { keyring } = options;
+	checkKeyring(keyring);
+	const { join } = process.getBuiltinModule("node:path");
 	const name = options.name ?? "credentials";
 	const dir = stateDir(options.app);
 	const store = createDocumentStore(dir, name, options.lockTimeout);
@@ -562,11 +566,18 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 
 	const update: CredentialStoreInternals["update"] = async (change, signal) => {
 		throwIfAborted(signal);
+		// Set when `change` returns the document it was given: `stop` leaves the store's updater
+		// without a write.
+		let unchanged: { document: CredentialsDocument; stop: Error } | undefined;
 		try {
 			const written = await store.update(
 				(raw) => {
 					const document = parseDocument(raw, path);
 					const next = change(document);
+					if (document !== undefined && next === document) {
+						unchanged = { document, stop: new Error("The document is unchanged") };
+						throw unchanged.stop;
+					}
 					// A file without the credentials fields keeps `currentProfile` as one of its own keys.
 					return serializeDocument(
 						document === undefined && next.currentProfile === undefined
@@ -578,6 +589,9 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 			);
 			return checkDocument(written, path);
 		} catch (error) {
+			if (unchanged !== undefined && error === unchanged.stop) {
+				return unchanged.document;
+			}
 			return throwStorageError(error, path, signal);
 		}
 	};

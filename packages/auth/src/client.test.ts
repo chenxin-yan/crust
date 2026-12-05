@@ -268,16 +268,17 @@ describe("createAuth", () => {
 });
 
 it.skipIf(process.platform === "win32")(
-	"createAuth() throws the store's PATH error when the state directory has no absolute base",
-	() => {
+	"the first use of the login file throws the store's PATH error when the state directory has no absolute base",
+	async () => {
 		vi.stubEnv("XDG_STATE_HOME", "relative/state");
 		vi.stubEnv("HOME", "relative-home");
-		let error: unknown;
-		try {
-			createAuth({ app: "acme", issuer: "https://as.example", clientId: "cli", apiOrigins: [API] });
-		} catch (error_) {
-			error = error_;
-		}
+		const auth = createAuth({
+			app: "acme",
+			issuer: "https://as.example",
+			clientId: "cli",
+			apiOrigins: [API],
+		});
+		const error: unknown = await auth.status().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CrustStoreError);
 		expect((error as CrustStoreError).is("PATH")).toBe(true);
 	},

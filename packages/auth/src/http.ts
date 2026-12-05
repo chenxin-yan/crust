@@ -1,5 +1,3 @@
-import { types } from "node:util";
-
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
@@ -174,7 +172,7 @@ async function readCapped(response: Response): Promise<string> {
 				break;
 			}
 			const value: unknown = result.value;
-			if (!types.isUint8Array(value)) {
+			if (!process.getBuiltinModule("node:util").types.isUint8Array(value)) {
 				void reader.cancel().catch(() => {});
 				throw new TypeError("The response body is not bytes");
 			}
