@@ -134,7 +134,7 @@ A command module, a file whose exports are commands made with `defineCommand()`,
 
 A module is loaded on use only when the build can show that this changes nothing but when it runs. Your entry must import it statically, and:
 
-- every export is a `defineCommand()` result whose metadata is plain JSON data: no default export, re-export or other export, and no `inline` command;
+- every export is a `const` the module declares with a `defineCommand()` call, whose metadata is plain JSON data: no default export, re-export or other export, no `inline` command, and no `const` holding a definition by name (`export const run = shared` keeps the module as it is; export a local definition under another name with `export { deploy as run }`);
 - its top level holds only imports that bind names, `const` declarations and function declarations, with no side-effect-only `import "./x"`;
 - each top-level `const` runs nothing as it loads: its value is a literal, a name, a function, an object, array or template literal of these, or a `defineCommand()` call with the builder calls after it (`const db = open()` keeps the module as it is);
 - each command's name and metadata are the same on every machine by their shape, since the stand-in copies them when the build runs: the name and metadata you pass to `defineCommand()`, and the name you pass to `.as()`, hold only literals, `undefined`, object, array and template literals of these, and names of top-level `const`s built the same way (`defineCommand(NAME, …)` with `NAME` imported keeps the module as it is);

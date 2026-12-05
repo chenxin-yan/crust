@@ -212,6 +212,31 @@ describe("commandModuleSource", () => {
 		);
 	});
 
+	// A stub would copy the definition the name holds at build time: an imported one loses its
+	// identity and a name computed from the environment. A local alias is kept too, conservatively:
+	// `export { a as b }` exports the module's own definition under another name.
+	it.each([
+		[
+			"an imported definition",
+			'import { shared } from "./shared.ts";\n',
+			"export const run = shared;\n",
+		],
+		["a local alias", 'const a = defineCommand("a", {}, (c) => c);\n', "export const run = a;\n"],
+		[
+			"an object of definitions",
+			"",
+			'export const run = { a: defineCommand("a", {}, (c) => c) };\n',
+		],
+	])("keeps a module exporting a const that is %s eager", (_, before, after) => {
+		expect(
+			commandModuleSource(`${core}${before}${deploy("1").slice(core.length)}${after}`),
+		).toEqual({
+			exports: {},
+			exportsDefinition: true,
+			reason: "exports run, whose value is not a defineCommand() call in it",
+		});
+	});
+
 	it("keeps a module whose source does not parse eager", () => {
 		expect(commandModuleSource("const a = `x;\n").reason).toMatch(
 			/^its source could not be parsed \(/,

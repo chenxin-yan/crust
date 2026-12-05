@@ -63,6 +63,8 @@ const namesNoBinding = (parent: AnyNode | undefined, key: string): boolean => {
  *   it, each with such arguments.
  * - No `import.meta`, and no read of `require`, `module`, `exports`, `__dirname` or
  *   `__filename`: those differ in the module a stub loads.
+ * - Each exported `const` is initialized by a `defineCommand()` call chain, not a name: a name
+ *   (`export const run = shared`) holds a definition the module does not own, imported or local.
  * - The binding of an exported `const` is read nowhere but its declarator and export specifiers,
  *   so the real definition cannot leak from the module. Reads are counted on the tree, without
  *   scopes: a shorthand property is a read, a property key, member name or label is not, and a
@@ -261,6 +263,15 @@ export function commandModuleSource(js: string): CommandModuleSource {
 				exports: {},
 				exportsDefinition,
 				reason: `exports ${local}, which is not a const declared in it`,
+			};
+		}
+		// A stub copies the definition a name evaluates to at build time; only one declared here by a
+		// defineCommand() call is the module's own, which nothing else holds.
+		if (!definesCommand(initializers.get(local))) {
+			return {
+				exports: {},
+				exportsDefinition,
+				reason: `exports ${local}, whose value is not a defineCommand() call in it`,
 			};
 		}
 		if ((reads.get(local) ?? 0) > 0) {
