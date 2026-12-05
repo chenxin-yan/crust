@@ -160,6 +160,7 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild", () => {
 	});
 
 	// Unsplit, Bun inlines the module and gives it the executable's URL; a chunk has its own.
+	// shared.ts, imported by both, goes to a chunk loaded at start-up, which is not counted.
 	it.each([
 		{ lazy: true, bunPlugins: [], expected: "chunk" },
 		{ lazy: true, bunPlugins: ["./plugin.ts"], expected: "chunk" },
@@ -172,9 +173,13 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild", () => {
 			tempDirs.push(directory);
 			await writeFile(
 				join(directory, "cli.ts"),
-				'const lazy = await import("./lazy.ts");\nconsole.log(lazy.url === import.meta.url ? "inlined" : "chunk");\n',
+				'import { name } from "./shared.ts";\nconst lazy = await import("./lazy.ts");\nconsole.log(lazy.url === import.meta.url ? "inlined" : "chunk", name === lazy.name);\n',
 			);
-			await writeFile(join(directory, "lazy.ts"), "export const url = import.meta.url;\n");
+			await writeFile(
+				join(directory, "lazy.ts"),
+				'export { name } from "./shared.ts";\nexport const url = import.meta.url;\n',
+			);
+			await writeFile(join(directory, "shared.ts"), 'export const name = "shared";\n');
 			await writeFile(
 				join(directory, "plugin.ts"),
 				'export default { name: "noop", setup() {} };\n',
@@ -188,13 +193,14 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild", () => {
 			);
 			expect(chunks).toBe(lazy ? 1 : 0);
 			const result = spawnSync(outfile, [], { encoding: "utf8", timeout: 30_000 });
-			expect(result.stdout).toBe(`${expected}\n`);
+			expect(result.stdout).toBe(`${expected} true\n`);
 			// The metafile that counted the chunks is not left beside the executable.
 			expect((await readdir(directory)).toSorted()).toEqual([
 				"cli.ts",
 				"lazy.ts",
 				"out",
 				"plugin.ts",
+				"shared.ts",
 			]);
 		},
 	);
@@ -211,7 +217,7 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild", () => {
 				settings(directory),
 			),
 		).rejects.toThrow(
-			/missing\.ts[\s\S]*\n {2}This build splits import\(\)ed code into chunks; to build without, set package\.json "crust": \{ "lazy": false \}\.$/,
+			/missing\.ts[\s\S]*\n {2}If splitting import\(\)ed code into chunks caused this, set package\.json "crust": \{ "lazy": false \} to build without it\.$/,
 		);
 	});
 });
@@ -325,20 +331,24 @@ describe("execScriptBuild for Bun", () => {
 		);
 	});
 
-	// 60 and 70 KiB of import()-only code sit either side of SPLIT_MIN_LAZY_BYTES (64 KiB).
+	// 60 and 70 KiB of import()-only code sit either side of SPLIT_MIN_LAZY_BYTES (64 KiB). A
+	// require() the entry runs at start-up is not deferred, though Bun splits it into a chunk too.
 	it.each([
-		{ kib: 70, lazy: true, bunPlugins: [], chunks: 1 },
-		{ kib: 70, lazy: true, bunPlugins: ["./plugin.ts"], chunks: 1 },
-		{ kib: 60, lazy: true, bunPlugins: [], chunks: 0 },
-		{ kib: 60, lazy: true, bunPlugins: ["./plugin.ts"], chunks: 0 },
-		{ kib: 70, lazy: false, bunPlugins: [], chunks: 0 },
+		{ kib: 70, load: "import", lazy: true, bunPlugins: [], chunks: 1 },
+		{ kib: 70, load: "import", lazy: true, bunPlugins: ["./plugin.ts"], chunks: 1 },
+		{ kib: 60, load: "import", lazy: true, bunPlugins: [], chunks: 0 },
+		{ kib: 60, load: "import", lazy: true, bunPlugins: ["./plugin.ts"], chunks: 0 },
+		{ kib: 70, load: "import", lazy: false, bunPlugins: [], chunks: 0 },
+		{ kib: 70, load: "require", lazy: true, bunPlugins: [], chunks: 0 },
 	])(
-		"splits $kib KiB of import()-only code into $chunks chunk(s) (lazy: $lazy, bunPlugins: $bunPlugins)",
-		async ({ kib, lazy, bunPlugins, chunks }) => {
+		"splits $kib KiB the entry loads through $load() into $chunks chunk(s) (lazy: $lazy, bunPlugins: $bunPlugins)",
+		async ({ kib, load, lazy, bunPlugins, chunks }) => {
 			const directory = await project();
 			await writeFile(
 				join(directory, "cli.ts"),
-				'const { data } = await import("./lazy.ts");\nconsole.log(data.length);\n',
+				load === "import"
+					? 'const { data } = await import("./lazy.ts");\nconsole.log(data.length);\n'
+					: 'const { data } = require("./lazy.ts");\nconsole.log(data.length);\n',
 			);
 			await writeFile(
 				join(directory, "lazy.ts"),

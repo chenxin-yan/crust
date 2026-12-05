@@ -78,13 +78,14 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 		}
 
 		// Landing: the same transformers and trimming as vite/landing-twoslash.ts.
-		const landing = [transformerNotationHighlight(), ...twoslashHovers(false)];
+		const landing = [transformerNotationHighlight(), ...twoslashHovers(false, false)];
 		for (const { file, lang } of Object.values(SNIPPET_SOURCES)) {
 			const source = readFileSync(file, "utf8").trimEnd();
 			const hast = highlighter.codeToHast(source, {
 				lang, themes: CODE_THEMES, defaultColor: false, transformers: landing,
 			});
 			checkRendered(file, source, "", hast);
+			assert.ok(!walk(hast).some(node => /twoslash-popup-docs/.test(node.properties?.class ?? "")), file + ": JSDoc in hover");
 		}
 
 		// Expand each <include> with Fumadocs' own remark-include, so regions and dedent match the page.

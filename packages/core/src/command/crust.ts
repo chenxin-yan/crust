@@ -503,7 +503,7 @@ export type AnyCrust = Pick<
 		unknown,
 		RootCommandMeta
 	>,
-	"_types" | "_state" | "run" | "execute" | "snapshot"
+	"_types" | "_state" | "_stateIn" | "run" | "execute" | "snapshot"
 >;
 
 /**
@@ -1193,14 +1193,19 @@ export class Crust<
 	 */
 	// `Path` is only constrained to strings, and the parameter is not intersected with `Path`:
 	// either would erase the partial literal editors use for completions (see `KnownCommandPath`).
-	// `run()` and `at()` read the state off `this`, as the builder methods do (see `BuilderState`).
+	// `run()` and `at()` read the state off `this`, as the builder methods do (see `BuilderState`);
+	// `_stateIn` rejects a builder union, which would type input by its least restrictive branch.
 	run<
 		const Path extends ReadonlyArray<string>,
 		State extends BuilderState = ExplicitTypeArgumentsError,
 	>(
 		this: RunWithoutInputThis<
 			CommandShapeAt<StateAppShape<State>, Path>,
-			{ readonly _state: State; readonly _types: { readonly caps: "app" } }
+			{
+				readonly _state: State;
+				readonly _stateIn: (state: State) => void;
+				readonly _types: { readonly caps: "app" };
+			}
 		>,
 		path: KnownCommandPath<Path, State["tree"]>,
 	): Promise<ShapeRunOutcome<CommandShapeAt<StateAppShape<State>, Path>>>;
@@ -1217,7 +1222,11 @@ export class Crust<
 	>(
 		// The reverse check also rejects explicit subtypes that narrow results or add flags.
 		this: [CommandShapeAt<StateAppShape<State>, Path>] extends [S]
-			? { readonly _state: State; readonly _types: { readonly caps: "app" } }
+			? {
+					readonly _state: State;
+					readonly _stateIn: (state: State) => void;
+					readonly _types: { readonly caps: "app" };
+				}
 			: never,
 		path: KnownCommandPath<Path, State["tree"]>,
 		input: CheckedRunInput<S, Input> | OmittableRunInput<S>,
@@ -1228,7 +1237,11 @@ export class Crust<
 		const Input,
 		State extends BuilderState = ExplicitTypeArgumentsError,
 	>(
-		this: { readonly _state: State; readonly _types: { readonly caps: "app" } },
+		this: {
+			readonly _state: State;
+			readonly _stateIn: (state: State) => void;
+			readonly _types: { readonly caps: "app" };
+		},
 		path: KnownCommandPath<Path, State["tree"]>,
 		input: Input,
 		// Validate after inference: a recursive Input intersection exhausts contextual typing
@@ -1266,7 +1279,11 @@ export class Crust<
 		const Path extends ReadonlyArray<string>,
 		State extends BuilderState = ExplicitTypeArgumentsError,
 	>(
-		this: { readonly _state: State; readonly _types: { readonly caps: "app" } },
+		this: {
+			readonly _state: State;
+			readonly _stateIn: (state: State) => void;
+			readonly _types: { readonly caps: "app" };
+		},
 		path: KnownCommandPath<Path, State["tree"]>,
 	): CommandHandle<CommandShapeAt<StateAppShape<State>, Path>>;
 

@@ -507,7 +507,9 @@ function renderArgsTable(args: ReadonlyArray<DocumentationArg>): Array<string> {
 		const name = `${arg.variadic === "afterDoubleDash" ? "-- " : ""}${arg.name}${arg.variadic ? "..." : ""}`;
 		const required = arg.required ? "Yes" : "No";
 		const desc = escapeTableCell(formatFieldDescription(arg));
-		lines.push(`| ${markdownCodeSpan(name)} | ${displayType(arg.type)} | ${required} | ${desc} |`);
+		lines.push(
+			`| ${escapeTableCell(markdownCodeSpan(name))} | ${displayType(arg.type)} | ${required} | ${desc} |`,
+		);
 	}
 
 	return lines;
@@ -540,7 +542,19 @@ function formatFieldDescription(field: DocumentationArg | DocumentationFlag): st
 	]
 		.filter(Boolean)
 		.join(". ");
-	return formatDescription({ ...field, description }, markdownCodeSpan) || "-";
+	// Not `field` itself: an Extension's argument field may share a name formatDescription reads.
+	return (
+		formatDescription(
+			{
+				description,
+				default: field.default,
+				choices: field.choices,
+				env: flag?.env,
+				deprecated: flag?.deprecated,
+			},
+			markdownCodeSpan,
+		) || "-"
+	);
 }
 
 /**
