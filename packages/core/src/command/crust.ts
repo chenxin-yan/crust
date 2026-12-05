@@ -82,6 +82,7 @@ import type {
 	InlineCommandRecipe,
 	BuilderState,
 	StateReceiver,
+	StateSink,
 	ExplicitTypeArgumentsError,
 	BuilderFromState,
 	DefinedRootMetaKeys,
@@ -503,7 +504,7 @@ export type AnyCrust = Pick<
 		unknown,
 		RootCommandMeta
 	>,
-	"_types" | "_state" | "_stateIn" | "run" | "execute" | "snapshot"
+	"_types" | "_state" | "_stateIn" | "_stateSink" | "run" | "execute" | "snapshot"
 >;
 
 /**
@@ -545,9 +546,9 @@ export class Crust<
 	Caps extends "app" | "recipe" = "app",
 > {
 	/** @internal — not `private`: declaration emit erases private member types, dropping the proof from dist. */
-	declare readonly _contextProof: (
-		state: [Flags, A, Ctx, CtxFlags, Facts["demands"], ActionDepsOf<Facts>, Caps],
-	) => void;
+	declare readonly _contextProof: StateSink<
+		[Flags, A, Ctx, CtxFlags, Facts["demands"], ActionDepsOf<Facts>, Caps]
+	>;
 
 	/** @internal — recipe state, without structural inference through builder methods. */
 	declare readonly _recipeTypes: {
@@ -580,6 +581,13 @@ export class Crust<
 	declare readonly _stateIn: {
 		bivariant(
 			state: Crust<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Meta, Caps>["_state"],
+		): void;
+	}["bivariant"];
+	// Read by `run()` and `at()` only; the method keeps the sink's `in` out of the class's variance.
+	/** @internal */
+	declare readonly _stateSink: {
+		bivariant(
+			sink: StateSink<Crust<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Meta, Caps>["_state"]>,
 		): void;
 	}["bivariant"];
 
@@ -1193,8 +1201,9 @@ export class Crust<
 	 */
 	// `Path` is only constrained to strings, and the parameter is not intersected with `Path`:
 	// either would erase the partial literal editors use for completions (see `KnownCommandPath`).
-	// `run()` and `at()` read the state off `this`, as the builder methods do (see `BuilderState`);
-	// `_stateIn` rejects a builder union, which would type input by its least restrictive branch.
+	// `run()` and `at()` read the state off `this`, as the builder methods do (see `BuilderState`).
+	// A builder union must be rejected, not typed by its least restrictive branch: `State` is
+	// inferred from `_stateSink` alone (see `StateSink`), so a branch fails `_state` or `_stateIn`.
 	run<
 		const Path extends ReadonlyArray<string>,
 		State extends BuilderState = ExplicitTypeArgumentsError,
@@ -1202,8 +1211,9 @@ export class Crust<
 		this: RunWithoutInputThis<
 			CommandShapeAt<StateAppShape<State>, Path>,
 			{
-				readonly _state: State;
-				readonly _stateIn: (state: State) => void;
+				readonly _state: NoInfer<State>;
+				readonly _stateIn: (state: NoInfer<State>) => void;
+				readonly _stateSink: (sink: StateSink<State>) => void;
 				readonly _types: { readonly caps: "app" };
 			}
 		>,
@@ -1223,8 +1233,9 @@ export class Crust<
 		// The reverse check also rejects explicit subtypes that narrow results or add flags.
 		this: [CommandShapeAt<StateAppShape<State>, Path>] extends [S]
 			? {
-					readonly _state: State;
-					readonly _stateIn: (state: State) => void;
+					readonly _state: NoInfer<State>;
+					readonly _stateIn: (state: NoInfer<State>) => void;
+					readonly _stateSink: (sink: StateSink<State>) => void;
 					readonly _types: { readonly caps: "app" };
 				}
 			: never,
@@ -1238,8 +1249,9 @@ export class Crust<
 		State extends BuilderState = ExplicitTypeArgumentsError,
 	>(
 		this: {
-			readonly _state: State;
-			readonly _stateIn: (state: State) => void;
+			readonly _state: NoInfer<State>;
+			readonly _stateIn: (state: NoInfer<State>) => void;
+			readonly _stateSink: (sink: StateSink<State>) => void;
 			readonly _types: { readonly caps: "app" };
 		},
 		path: KnownCommandPath<Path, State["tree"]>,
@@ -1280,8 +1292,9 @@ export class Crust<
 		State extends BuilderState = ExplicitTypeArgumentsError,
 	>(
 		this: {
-			readonly _state: State;
-			readonly _stateIn: (state: State) => void;
+			readonly _state: NoInfer<State>;
+			readonly _stateIn: (state: NoInfer<State>) => void;
+			readonly _stateSink: (sink: StateSink<State>) => void;
 			readonly _types: { readonly caps: "app" };
 		},
 		path: KnownCommandPath<Path, State["tree"]>,
