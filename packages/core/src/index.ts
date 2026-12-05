@@ -12,6 +12,7 @@ export type {
 } from "./api/context.ts";
 export { contextSources, defineContext } from "./api/context.ts";
 export type {
+	BindTextInput,
 	BuildArtifacts,
 	BuildFile,
 	BuildReport,
@@ -30,6 +31,12 @@ export type {
 	ExtensionHooks,
 	InferExtensionFlags,
 	InvocationOutcome,
+	OwnedKeyCheckContext,
+	OwnedKeyEntry,
+	OwnedKeyRule,
+	OwnedKeysConfig,
+	OwnedKeySurfaceSpec,
+	OwnedKeyValidator,
 	ParsedCommandArgv,
 	Renderer,
 	UsedContexts,
@@ -109,6 +116,7 @@ export type {
 	FlagDef,
 	FlagExtras,
 	FlagsDef,
+	ValueFlagExtras,
 	InferArgs,
 	InferFlags,
 	InputArgs,
