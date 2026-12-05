@@ -802,14 +802,14 @@ async function buildPackageBundle(
 }
 
 /**
- * Whether a Bun binary for `target` runs the JavaScript the passes ran. Bun builds
- * `process.platform` and `process.arch` into a compiled executable as constants, where the
- * platform pass B reports cannot reach them, so only a binary for the build machine's own
- * platform and architecture (any libc) is shown to print the passes' text.
+ * Whether a Bun binary for `target` is the one the passes ran: the build machine's own target.
+ * Bun builds `process.platform` and `process.arch` into a compiled executable as constants, where
+ * the platform pass B reports cannot reach them, and a binary for the other C library on the same
+ * platform and architecture can tell which it runs on (`process.report`), so no other binary is
+ * shown to print the passes' text.
  */
 function runsOnBuildMachine(target: BunTarget): boolean {
-	const { os, cpu } = BUN_TARGETS.info[target];
-	return os === process.platform && cpu === process.arch;
+	return target === hostTarget(BUN_TARGETS);
 }
 
 /**
@@ -841,8 +841,8 @@ async function prepareBinaryPrecompute(
 		if (host === null) {
 			return "the build machine runs no Bun binary target";
 		}
-		if (!plan.targets.some(runsOnBuildMachine)) {
-			return "no target is the build machine's platform and architecture, which Bun builds into the binary";
+		if (!plan.targets.includes(host)) {
+			return `no target is the build machine's own (${BUN_TARGETS.info[host].alias}), whose binary renders the text`;
 		}
 		const outputsFile = join(setup.scratch, `${command}.outputs.json`);
 		writeFileSync(outputsFile, "{}");
@@ -1086,7 +1086,7 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 						io.stdout(
 							precomputeLine(
 								command,
-								`Bun builds the platform and architecture into a ${BUN_TARGETS.info[target].alias} binary, which the build machine cannot run`,
+								`the text is rendered by a binary for the build machine's own target, not a ${BUN_TARGETS.info[target].alias} one`,
 							),
 						);
 					}
