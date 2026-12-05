@@ -1413,12 +1413,46 @@ describe("Extension named hooks", () => {
 					}),
 				)
 				.action(() => {});
-			await app.execute({ argv: ["--name", "no"], io: { stderr: { write() {} } } });
+			const stderr: Array<string> = [];
+			const exitCode = await app.execute({
+				argv: ["--name", "no"],
+				io: { stderr: { write: (text) => void stderr.push(String(text)) } },
+			});
 			expect(outcomes).toMatchObject([
 				{ name: "no" },
 				{ code: "VALIDATION", details: { issues: [{ path: "flags.owner" }] } },
 				undefined,
 			]);
+			expect(exitCode).toBe(2);
+			expect(stderr.join("")).toContain("flags.name: at least 3 chars");
+		});
+
+		it("with { validate: true }, converts the text once, as it was when called", async () => {
+			let parses = 0;
+			const app = new Crust("cli")
+				.flags({
+					id: {
+						type: "string",
+						parse: (raw) => {
+							parses += 1;
+							return raw.toUpperCase();
+						},
+					},
+					other: { type: "string" },
+				})
+				.extend(
+					defineExtension("once").preRun(async (ctx) => {
+						const flags = { id: "checked" };
+						const pending = ctx.bindText({ flags }, { validate: true });
+						flags.id = "changed";
+						// Another binding meanwhile, so the bind lands on a later state.
+						ctx.bindInput({ flags: { other: "x" } });
+						await pending;
+					}),
+				)
+				.action(({ flags }) => flags);
+			expect(await app.run([])).toMatchObject({ result: { id: "CHECKED", other: "x" } });
+			expect(parses).toBe(1);
 		});
 	});
 

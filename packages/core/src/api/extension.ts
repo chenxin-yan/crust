@@ -305,7 +305,8 @@ export interface OwnedKeyCheckContext<Def> {
 
 /**
  * Validates one definition that sets an Extension-owned key; throw a `DEFINITION` `CrustError` to
- * reject it. Synchronous: a returned promise is not awaited, so its rejection rejects nothing.
+ * reject it. Synchronous: a returned promise is not awaited, so the definition passes and the
+ * promise's rejection goes unhandled instead of being reported as a `DEFINITION` error.
  */
 export type OwnedKeyValidator<Def> = (context: OwnedKeyCheckContext<Def>) => void;
 

@@ -27,6 +27,8 @@ import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
 import {
 	bindStructuredInput,
+	convertStructuredInput,
+	mergeConvertedInput,
 	parseArgs,
 	parseStructured,
 	sourceRecord,
@@ -1273,13 +1275,11 @@ async function dispatchIn(
 	): void | Promise<void> {
 		if (options?.validate) {
 			return (async () => {
-				await validateBoundSchemas(
-					resolvedNode,
-					bindStructuredInput(resolvedNode, bound, payload, true),
-					payload,
-				);
-				// Bound again, over the current state: a binding made while the schemas ran stays.
-				bound = bindStructuredInput(resolvedNode, bound, payload, true);
+				// Converted once, before the schemas run: what they check is what gets bound.
+				const converted = convertStructuredInput(resolvedNode, bound, payload, true);
+				await validateBoundSchemas(resolvedNode, mergeConvertedInput(bound, converted), payload);
+				// Merged over the current state: a binding made while the schemas ran stays.
+				bound = mergeConvertedInput(bound, converted);
 			})();
 		}
 		bound = bindStructuredInput(resolvedNode, bound, payload, true);
