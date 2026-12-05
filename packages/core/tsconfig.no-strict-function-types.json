@@ -1,6 +1,5 @@
 {
 	"extends": "./tsconfig.json",
 	"compilerOptions": { "strictFunctionTypes": false },
-	"include": [],
-	"files": ["src/command/builder-variance.test-d.ts"]
+	"include": ["src/command/builder-variance.test-d.ts"]
 }
