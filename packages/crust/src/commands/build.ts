@@ -1,12 +1,12 @@
 import { defineCommand } from "@crustjs/core";
 
-import { build } from "../build.ts";
-import { ARTIFACT_KINDS } from "../distribute.ts";
+import { ARTIFACT_KINDS } from "../artifact-kinds.ts";
 
 /**
- * The `crust build` command: {@link build} with its flags mapped onto
+ * The `crust build` command: `build` with its flags mapped onto
  * its `BuildOptions`, printing progress as it goes. Kept apart from
- * `build.ts` so the programmatic library never constructs this definition.
+ * `build.ts` so the programmatic library never constructs this definition,
+ * and loads `build.ts` on use so `crust --help` does not.
  *
  * @example
  * ```sh
@@ -75,6 +75,7 @@ export const buildCommand = defineCommand(
 				description: "Arguments for the type check's tsc, such as --runExternalCode",
 			})
 			.action(async ({ args, flags, stdout, stderr }) => {
+				const { build } = await import("../build.ts");
 				await build({
 					cwd: process.cwd(),
 					artifact: flags.artifact,

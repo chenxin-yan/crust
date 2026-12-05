@@ -1,13 +1,4 @@
-import { resolve } from "node:path";
-
 import { defineCommand } from "@crustjs/core";
-
-import { CRUST_DIR } from "../distribute.ts";
-import {
-	assertStageMatchesProject,
-	publishStagedPackages,
-	readPublishManifest,
-} from "../publish.ts";
 
 export const publishCommand = defineCommand(
 	"publish",
@@ -30,8 +21,12 @@ export const publishCommand = defineCommand(
 				},
 			})
 			.action(async ({ flags, stdout, stderr }) => {
+				// Loaded on use, so `crust --help` does not load the publish code.
+				const { CRUST_DIR } = await import("../distribute.ts");
+				const { assertStageMatchesProject, publishStagedPackages, readPublishManifest } =
+					await import("../publish.ts");
 				const cwd = process.cwd();
-				const stageDir = resolve(cwd, CRUST_DIR);
+				const stageDir = process.getBuiltinModule("node:path").resolve(cwd, CRUST_DIR);
 				const manifest = readPublishManifest(stageDir);
 				assertStageMatchesProject(cwd, manifest);
 
