@@ -168,9 +168,9 @@ type SharedFlags = InferFlags<typeof shared>; // { region: "us" | "eu" }
 
 `version` comes from `new Crust(name, { version })` and appears on the root snapshot. `hidden` removes a command from generated listings and suggestions without disabling routing. `deprecated` prints a warning on stderr when the command line runs the command, and help marks it; it is independent of `hidden`. `sections` are rendered by documentation Extensions after their built-in sections.
 
-### `ArgExtras`, `FlagExtras`, and `CommandExtras`
+### `ArgExtras`, `FlagExtras`, `ValueFlagExtras`, and `CommandExtras`
 
-Empty interfaces that argument definitions, flag definitions, and command metadata (the root's [`RootCommandMeta`](/docs/api/crust#constructor) included) extend, as do `ArgSnapshot`, `FlagSnapshot`, and `CommandSnapshot.meta`. A package adds an optional key with module augmentation (`declare module "@crustjs/core" { interface FlagExtras { hint?: string } }`), and its Extension declares the key with [`.owns()`](#extensionbuilder). Core never reads such a key and passes it through to snapshots unchanged. See [Own a definition key](/docs/guide/extensions#own-a-definition-key).
+Empty interfaces that argument definitions, flag definitions, value-taking flag definitions, and command metadata (the root's [`RootCommandMeta`](/docs/api/crust#constructor) included) extend, as do `ArgSnapshot`, `FlagSnapshot`, and `CommandSnapshot.meta`. `ValueFlagExtras` applies only to flags that take a value (non-boolean core flags, schema string/json flags, and non-boolean exclusive members) and rejects those keys on `boolean`, `count`, and `exclusive` flags at compile time. A package adds an optional key with module augmentation (`declare module "@crustjs/core" { interface FlagExtras { hint?: string } }`), and its Extension declares the key with [`.owns()`](#extensionbuilder). Core never reads such a key and passes it through to snapshots unchanged. See [Own a definition key](/docs/guide/extensions#own-a-definition-key).
 
 ### `CommandSectionInput`
 
@@ -191,7 +191,7 @@ Renderers filter sections for their audience first, then merge entries with the 
 
 ## Command Snapshots
 
-Command Snapshots are frozen, serializable descriptions of the command tree. Keys a package adds through [`ArgExtras`, `FlagExtras`, or `CommandExtras`](#argextras-flagextras-and-commandextras) pass through with their values unchanged, so they are as serializable as those values. They omit Command Actions, parsers, schemas, and Context functions; a command's `.output()` schema appears only as `output: true` plus its JSON Schema, `outputSchema`, and a schema-backed arg or flag's schema only as its input JSON Schema, `inputSchema`; each JSON Schema is present only when the schema can produce one. Command Actions, Extension hooks, and `COMMAND_NOT_FOUND` details receive snapshots. Declared in [`snapshot.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/command/snapshot.ts).
+Command Snapshots are frozen, serializable descriptions of the command tree. Keys a package adds through [`ArgExtras`, `FlagExtras`, `ValueFlagExtras`, or `CommandExtras`](#argextras-flagextras-valueflagextras-and-commandextras) pass through with their values unchanged, so they are as serializable as those values. They omit Command Actions, parsers, schemas, and Context functions; a command's `.output()` schema appears only as `output: true` plus its JSON Schema, `outputSchema`, and a schema-backed arg or flag's schema only as its input JSON Schema, `inputSchema`; each JSON Schema is present only when the schema can produce one. Command Actions, Extension hooks, and `COMMAND_NOT_FOUND` details receive snapshots. Declared in [`snapshot.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/command/snapshot.ts).
 
 ### `CommandSnapshot`
 
@@ -386,7 +386,7 @@ Declared in [`api/extension.ts`](https://github.com/chenxin-yan/crust/blob/main/
 - Lifecycle setters replace the previous callback: `.setup()`, `.renderer()`, `.noAction()`, `.defaults()`, `.preRun()`, `.postRun()`, and `.onError()` set the [hooks](#extensionhooks); `.handle(flag, run, options)` sets the [handler](#extensionhandleoptions) for one owned flag; `.sections(snapshot)` returns [section contributions](#extensionsectioncontribution); `.build(ctx)` returns [`BuildArtifacts`](#buildartifacts) for build tooling to write.
 - Each callback is typed by the declarations made before it in the chain.
 - Flag spellings are checked for collisions when the method runs, and contributed command names when the app prepares, by the [definition checks](/docs/api/crust#definition-checks).
-- `.owns(...keys)` declares the keys the Extension owns among those packages add through [`ArgExtras`, `FlagExtras`, and `CommandExtras`](#argextras-flagextras-and-commandextras); repeated calls append. It refuses `toJSON`, `inputSchema`, `extension`, and `inherited` with a `DEFINITION` error (`reserved-name`). A definition that sets a key no installed Extension owns fails preparation with a `DEFINITION` error (`unowned-key`) from the definition checks.
+- `.owns(...keys)` or `.owns({ args?, flags?, commands? })` declares the keys the Extension owns among those packages add through [`ArgExtras`, `FlagExtras`, `ValueFlagExtras`, and `CommandExtras`](#argextras-flagextras-valueflagextras-and-commandextras); repeated calls append. The object form scopes each key to specific surfaces and accepts a validator callback or `{ validate?, shared?: true }`. It refuses `toJSON`, `inputSchema`, `extension`, and `inherited` with a `DEFINITION` error (`reserved-name`). Two Extensions claiming the same key on the same surface fail with `duplicate-owner` unless both set `shared: true`, and a definition that sets a key no installed Extension owns on that surface fails preparation with `unowned-key`, all during the definition checks.
 
 `.factory(define)` returns an [`ExtensionFactory`](#extensionfactory).
 

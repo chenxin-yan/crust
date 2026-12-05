@@ -28,7 +28,7 @@ export function landingTwoslash(): Plugin {
 		langs: [langTypescript, langJson],
 		engine: createJavaScriptRegexEngine(),
 	});
-	const twoslash = twoslashHovers(false);
+	const twoslash = twoslashHovers(false, false);
 
 	return {
 		name: "landing-twoslash",
