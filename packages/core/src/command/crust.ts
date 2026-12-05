@@ -352,7 +352,6 @@ export type CommandDefinitionBuilder<
 	BuilderFacts<NoKeys, Deps, Providers>,
 	Result,
 	NoKeys,
-	string,
 	"recipe"
 >;
 
@@ -1064,7 +1063,6 @@ type AfterFlags<State extends BuilderState, F extends FlagsDef> = Crust<
 	State["facts"],
 	State["result"],
 	State["meta"],
-	string,
 	State["caps"]
 >;
 
@@ -1077,7 +1075,6 @@ type AfterArgs<State extends BuilderState, NewA extends ArgsDef> = Crust<
 	State["facts"],
 	State["result"],
 	State["meta"],
-	string,
 	State["caps"]
 >;
 
@@ -1110,7 +1107,6 @@ type AfterUse<
 	>,
 	Result,
 	Meta,
-	string,
 	"recipe"
 >;
 
@@ -1144,7 +1140,6 @@ type AfterProvide<
 	>,
 	Result,
 	Meta,
-	string,
 	Caps
 >;
 
@@ -1173,7 +1168,6 @@ type AfterAction<
 	},
 	ActionResult<Facts, R>,
 	Meta,
-	string,
 	Caps
 >;
 
@@ -1198,7 +1192,6 @@ type AfterOutput<
 	},
 	OutputResult<ActionReturnOf<Facts>, S>,
 	Meta,
-	string,
 	Caps
 >;
 
@@ -1247,7 +1240,6 @@ type AfterExtend<
 	>,
 	Result,
 	Meta,
-	string,
 	Caps
 >;
 
@@ -1278,7 +1270,6 @@ type AfterAdd<
 		: State["facts"],
 	State["result"],
 	State["meta"],
-	string,
 	State["caps"]
 >;
 
@@ -1394,7 +1385,6 @@ type InlineCommandBuilder<State extends BuilderState> = Crust<
 	BuilderFacts<NoKeys, NoKeys, NoKeys, NoKeys, never, AppRecursiveFlagsOf<State["facts"]>>,
 	void,
 	NoKeys,
-	string,
 	"recipe"
 >;
 
@@ -1448,7 +1438,6 @@ type BuilderFromState<
 	State["facts"],
 	State["result"],
 	State["meta"],
-	string,
 	Caps
 >;
 
@@ -1674,8 +1663,6 @@ export class Crust<
 	Facts extends AnyBuilderFacts = BuilderFacts,
 	Result = void,
 	const out Meta extends RootCommandMeta | undefined = NoKeys,
-	// Constructors cannot declare generics; append Name to preserve explicit type-argument order.
-	const Name extends string = string,
 	Caps extends "app" | "recipe" = "app",
 > {
 	/** @internal — not `private`: declaration emit erases private member types, dropping the proof from dist. */
@@ -1713,7 +1700,7 @@ export class Crust<
 	/** @internal */
 	declare readonly _stateIn: {
 		bivariant(
-			state: Crust<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Meta, Name, Caps>["_state"],
+			state: Crust<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Meta, Caps>["_state"],
 		): void;
 	}["bivariant"];
 
@@ -1740,11 +1727,11 @@ export class Crust<
 	 * @param metadata - Optional root description, version, usage, examples, documentation sections, and keys packages add through `CommandExtras`.
 	 */
 	constructor(
-		nameInput: Name &
+		name: string &
 			(NoKeys extends Meta ? unknown : { readonly FIX_ROOT_META: "This root requires metadata" }),
 	);
 	constructor(
-		nameInput: Name,
+		name: string,
 		meta: Meta &
 			(
 				| undefined
@@ -1754,9 +1741,8 @@ export class Crust<
 			),
 	);
 
-	constructor(nameInput: Name, ...metadata: [meta?: RootCommandMeta | undefined]) {
+	constructor(name: string, ...metadata: [meta?: RootCommandMeta | undefined]) {
 		const meta: RootCommandMeta = metadata[0] ?? {};
-		const name: string = nameInput;
 		if (process.env.CRUST_INTERNAL_BUILD !== "1") {
 			checkCommandName(name);
 		}
@@ -2402,7 +2388,6 @@ export class Crust<
 			BuilderFacts,
 			void,
 			NoKeys,
-			string,
 			"recipe"
 		>(name);
 		// A reusable definition parses only the flags of the Contexts it declares with `.use()`.

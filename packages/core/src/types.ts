@@ -1225,9 +1225,9 @@ export interface CommandMeta extends CommandExtras {
 	 *
 	 * **Conflict policy.** Alias strings must not collide with this command's
 	 * own canonical `name`, with any sibling's `name`, or with any sibling's
-	 * own alias. TypeScript reports statically known collisions. Each alias
-	 * must also be a non-empty string with no
-	 * whitespace and must not start with `-`.
+	 * own alias. Each alias must also be a non-empty string with no
+	 * whitespace and must not start with `-`. The definition checks report
+	 * both when the CLI runs from source and in `crust build`.
 	 *
 	 * **Display contract.** Help output renders the canonical name with
 	 * aliases inline as `name (a, b, c)`. The canonical `name` is what
