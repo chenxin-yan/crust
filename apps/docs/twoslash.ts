@@ -9,11 +9,15 @@ import type { ShikiTransformer } from "shiki";
  */
 export const CODE_THEMES = { light: "gruvbox-light-hard", dark: "gruvbox-dark-hard" } as const;
 
-/** Only `// ^?` selections get hovers; the annotations are stripped from displayed code. */
-export function twoslashHovers(explicitTrigger = true): Array<ShikiTransformer> {
+/**
+ * Only `// ^?` selections get hovers; the annotations are stripped from displayed code.
+ * `jsdoc: false` leaves only the type in each hover.
+ */
+export function twoslashHovers(explicitTrigger = true, jsdoc = true): Array<ShikiTransformer> {
 	return [
 		transformerTwoslash({
 			explicitTrigger,
+			rendererRich: { jsdoc },
 			twoslashOptions: {
 				handbookOptions: { noStaticSemanticInfo: true },
 			},

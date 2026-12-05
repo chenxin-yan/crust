@@ -511,3 +511,22 @@ function _typecheckKeepsRequiredInputIndependentOfInference(
 	void optional.at([]).run(undefined);
 	void optional.at([]).run(maybeOptional);
 }
+
+// rejects run() and at() on a builder union, whose less restrictive branch would drop required input
+function _typecheckRejectsRunAndAtOnBuilderUnion(condition: boolean) {
+	const plain = new Crust("cli").action(() => 1);
+	const strict = plain.flags({ token: { type: "string", required: true } });
+	const app = condition ? strict : plain;
+
+	// @ts-expect-error -- a builder union is not a valid receiver for run()
+	void app.run([]);
+	// @ts-expect-error -- a builder union is not a valid receiver for run()
+	void app.run([], {});
+	// @ts-expect-error -- a builder union is not a valid receiver for run()
+	void app.run([], { flags: { token: "t" } });
+	// @ts-expect-error -- a builder union is not a valid receiver for at()
+	void app.at([]).run();
+	void strict.run([], { flags: { token: "t" } });
+	void strict.at([]).run({ flags: { token: "t" } });
+	void plain.run([]);
+}
