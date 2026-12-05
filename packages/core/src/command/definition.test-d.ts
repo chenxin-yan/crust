@@ -98,9 +98,12 @@ function _typecheckInlineCommandConfig() {
 			c.action(() => 1),
 		)
 		.command("show", { sections: [{ title: "Notes", body: "Read-only." }] }, (c) => c);
-	type Outcome<P extends ReadonlyArray<string>> = Awaited<ReturnType<typeof app.run<P>>>;
-	type _Alias = Expect<Equal<Outcome<["ls"]>, Outcome<["list"]>>>;
-	type _Result = Expect<Equal<Extract<Outcome<["ls"]>, { status: "completed" }>["result"], number>>;
+	const ls = app.run(["ls"]);
+	const list = app.run(["list"]);
+	type _Alias = Expect<Equal<Awaited<typeof ls>, Awaited<typeof list>>>;
+	type _Result = Expect<
+		Equal<Extract<Awaited<typeof ls>, { status: "completed" }>["result"], number>
+	>;
 
 	// @ts-expect-error -- version belongs on the root constructor
 	app.command("other", { version: "1.0.0" }, (c) => c);
