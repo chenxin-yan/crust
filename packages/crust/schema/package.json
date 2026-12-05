@@ -76,6 +76,11 @@
 						"type": "string"
 					}
 				},
+				"lazy": {
+					"description": "Load each command module (a file whose exports are defineCommand() commands) when one of its commands runs, not at start-up, in every form; the bundle stays one file. Default true. The build keeps a module eager, and says why, when loading it on use could change more than when it runs. false bundles every module eagerly.",
+					"type": "boolean",
+					"default": true
+				},
 				"precompute": {
 					"description": "Ship the --help and --version output crust build renders (runtime packages and binaries), printed without loading the app when no standard stream is a terminal (not on Windows, not with FORCE_COLOR). Default true. The build turns it off for a command, and says why, when the output depends on the environment, the platform or the working directory; set false when it depends on something the build cannot detect, or when help must run Extension hooks or the app's own code.",
 					"type": "boolean",
