@@ -17,6 +17,7 @@ import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { build } from "./build.ts";
 import { BUN_TARGETS, NODE_TARGETS, hostTarget } from "./targets.ts";
+import type { BunTarget } from "./targets.ts";
 
 const packageDir = (name: string) => {
 	let dir = dirname(fileURLToPath(import.meta.resolve(name)));
@@ -339,24 +340,45 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 	}, 60_000);
 
 	it.skipIf(executable === null)(
-		"embeds output only in Bun binaries for the build machine's platform and architecture",
+		"embeds output only in the Bun binary for the build machine's own target",
 		async () => {
 			const foreign = process.platform === "darwin" ? "bun-linux-x64" : "bun-darwin-arm64";
-			const { alias } = BUN_TARGETS.info[foreign];
-			// Bun builds the target's `process.platform` into the executable, out of the passes' reach.
+			// The same platform and architecture with the other C library, on Linux.
+			const otherLibc = BUN_TARGETS.targets.find(
+				(target) =>
+					target !== host &&
+					BUN_TARGETS.info[target].os === "linux" &&
+					BUN_TARGETS.info[target].os === process.platform &&
+					BUN_TARGETS.info[target].cpu === process.arch,
+			);
+			const others: Array<BunTarget> = otherLibc === undefined ? [foreign] : [foreign, otherLibc];
+			// Bun builds the target's `process.platform` into the executable, out of the passes' reach,
+			// and a binary for the other C library can tell it runs there.
+			const source = entry(
+				'process.platform === "darwin" ? "mac" : process.report?.getReport().header.glibcVersionRuntime ? "glibc" : "other"',
+			);
 			expect(
-				await buildProject(entry('process.platform === "darwin" ? "mac" : "other"'), {
+				await buildProject(source, {
 					runtime: "bun",
 					artifact: "binary",
-					targets: [host, foreign],
+					targets: [host, ...others],
 				}),
 			).toEqual([
 				"Precomputed: 3 output(s) of --help and --version for pre",
-				`Precomputed: off for pre: Bun builds the platform and architecture into a ${alias} binary, which the build machine cannot run`,
+				...others.map(
+					(target) =>
+						`Precomputed: off for pre: the text is rendered by a binary for the build machine's own target, not a ${BUN_TARGETS.info[target].alias} one`,
+				),
 			]);
 			expect(readFileSync(executable!).includes("pre.outputs")).toBe(true);
-			const foreignBinary = join(tmpDir, ".crust", alias, "bin", `pre-${foreign}`);
-			expect(readFileSync(foreignBinary).includes("pre.outputs")).toBe(false);
+			for (const target of others) {
+				const { alias } = BUN_TARGETS.info[target];
+				expect(
+					readFileSync(join(tmpDir, ".crust", alias, "bin", `pre-${target}`)).includes(
+						"pre.outputs",
+					),
+				).toBe(false);
+			}
 		},
 		180_000,
 	);
