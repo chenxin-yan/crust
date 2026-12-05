@@ -153,6 +153,15 @@ describe("command definitions", () => {
 		expect(() => new Crust("cli").flags({ conn: { type: "string" } }).provide(cache())).toThrow(
 			'Flag "conn" of Context "cache" collides with existing flag "conn" on command "cli"',
 		);
+		// Two Contexts in one call: the message names the first.
+		expect(() => new Crust("cli").provide(db(), cache())).toThrow(
+			'Flag "conn" of Context "cache" collides with existing flag "conn" of Context "db" on command "cli"',
+		);
+		const both = defineCommand("sub", (cmd) => cmd.use(db, cache));
+		// @ts-expect-error -- nothing provides db or cache: providing both would collide first
+		await expect(new Crust("cli").add(both).snapshot()).rejects.toThrow(
+			'Flag "conn" of Context "cache" collides with existing flag "conn" of Context "db" on command "sub"',
+		);
 		// Without `.use(db)`, the recipe does not parse db's flags, so nothing collides.
 		const free = defineCommand("sub", (cmd) => cmd.provide(cache()));
 		await expect(new Crust("cli").provide(db()).add(free).snapshot()).resolves.toBeDefined();

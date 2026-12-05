@@ -368,6 +368,28 @@ describe("updateNotifier post-run hook", () => {
 			expect(getOutput()).toContain("1.0.0");
 			expect(getOutput()).toContain("2.0.0");
 		});
+
+		it("styles the notice for stderr, whatever stdout is", async () => {
+			vi.stubEnv("NO_COLOR", undefined);
+			vi.stubEnv("FORCE_COLOR", undefined);
+			vi.stubEnv("TERM", "xterm-256color");
+			const stdoutIsTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+			// Piped stdout, as in `my-cli | jq`, while stderr is a terminal.
+			Object.defineProperty(process.stdout, "isTTY", { value: false, configurable: true });
+			mockRegistryResponse("2.0.0");
+
+			try {
+				await runNotifier();
+			} finally {
+				if (stdoutIsTTY === undefined) {
+					Reflect.deleteProperty(process.stdout, "isTTY");
+				} else {
+					Object.defineProperty(process.stdout, "isTTY", stdoutIsTTY);
+				}
+			}
+
+			expect(getOutput()).toContain("\u001B[33m╭");
+		});
 	});
 
 	// ── Suppression ───────────────────────────────────────────────────────
@@ -575,6 +597,21 @@ describe("updateNotifier post-run hook", () => {
 			await runNotifier({ updateCommand: { scope: "global" } });
 
 			expect(getOutput()).toContain(`bun add -g ${pkgName}@latest`);
+		});
+
+		it.each([
+			["C:/Users/me/.bun/bin/bun.exe", "bun add"],
+			["/usr/lib/node_modules/pnpm/bin/pnpm.cjs", "pnpm add"],
+			["C:/Program Files/nodejs/pnpm.cmd", "pnpm add"],
+			["/usr/lib/node_modules/yarn/bin/yarn.js", "yarn add"],
+		])("infers the package manager from npm_execpath %s", async (execPath, install) => {
+			vi.stubEnv("npm_config_user_agent", undefined);
+			vi.stubEnv("npm_execpath", execPath);
+			mockRegistryResponse("2.0.0");
+
+			await runNotifier({ updateCommand: { scope: "local" } });
+
+			expect(getOutput()).toContain(`${install} ${pkgName}@latest`);
 		});
 
 		it("omits the update command when updateCommand is unset", async () => {

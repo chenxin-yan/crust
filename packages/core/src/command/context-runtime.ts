@@ -392,13 +392,10 @@ function installContextFlags(node: CommandNode, factories: ReadonlyArray<AnyCont
 		for (const [flag, def] of added) {
 			registerFlag(node, flag, def, "owned", `Context "${contextName}"`);
 		}
-		(flagContexts ??= new Map(node.flagContexts)).set(contextName, [
-			...installed,
-			...added.map(([flag]) => flag),
-		]);
-	}
-	if (flagContexts) {
+		// Attached at once, so a collision with a later Context names this one.
+		flagContexts ??= new Map(node.flagContexts);
 		node.flagContexts = flagContexts;
+		flagContexts.set(contextName, [...installed, ...added.map(([flag]) => flag)]);
 	}
 }
 
@@ -660,14 +657,13 @@ function provideContext(
 		for (const [name, def] of flags) {
 			registerFlag(cloned, name, def, "owned", `Context "${instance.name}"`);
 		}
+		// Attached at once, so a collision with a later instance names this one.
 		flagContexts ??= new Map(source.flagContexts);
+		cloned.flagContexts = flagContexts;
 		flagContexts.set(instance.name, [
 			...(flagContexts.get(instance.name) ?? []),
 			...flags.map(([name]) => name),
 		]);
-	}
-	if (flagContexts) {
-		cloned.flagContexts = flagContexts;
 	}
 }
 
