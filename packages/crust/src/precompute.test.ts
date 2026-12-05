@@ -17,6 +17,7 @@ import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { build } from "./build.ts";
 import { BUN_TARGETS, NODE_TARGETS, hostTarget } from "./targets.ts";
+import type { BunTarget } from "./targets.ts";
 
 const packageDir = (name: string) => {
 	let dir = dirname(fileURLToPath(import.meta.resolve(name)));
@@ -173,12 +174,12 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 
 	const nodeHost = hostTarget(NODE_TARGETS);
 	const binaries = [
-		...[true, false].map((lazy) => ({
-			form: `a Bun binary (crust.lazy ${lazy})`,
-			crust: { runtime: "bun", artifact: "binary", lazy },
+		{
+			form: "a Bun binary",
+			crust: { runtime: "bun", artifact: "binary" },
 			path: executable,
 			preload: (marker: string) => ({ BUN_OPTIONS: `--preload ${marker}` }),
-		})),
+		},
 		{
 			form: "a Node single executable",
 			crust: { runtime: "node", artifact: "binary" },
@@ -224,6 +225,34 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 			expect(ran(["-h"]).ran).toBe("true");
 			expect(ran(["greet"])).toMatchObject({ stdout: "anon\n", ran: "true" });
 		},
+	);
+
+	// With Bun's code splitting, shared.ts, which the entry and an import()ed module both use, ran in
+	// a chunk before the check, so its line printed before the precomputed text, which repeats it.
+	it.skipIf(executable === null)(
+		"prints a module the entry shares with an import()ed one once for a piped --version of a Bun binary",
+		async () => {
+			const source =
+				'import { value } from "./shared.ts";\n' +
+				'if (process.argv[2] === "later") console.log((await import("./lazy.ts")).value);\n' +
+				entry("value");
+			expect(
+				await buildProject(
+					source,
+					{ runtime: "bun", artifact: "binary" },
+					{
+						files: {
+							"src/shared.ts": 'console.log("BANNER");\nexport const value = "ready";\n',
+							"src/lazy.ts": 'export { value } from "./shared.ts";\n',
+						},
+					},
+				),
+			).toEqual(["Precomputed: 3 output(s) of --help and --version for pre"]);
+			const app = spawn(executable!, ["--version"], { FORCE_COLOR: "0" });
+			expect(app).toEqual({ stdout: "BANNER\npre v1.2.3\n", stderr: "", status: 0 });
+			expect(spawn(executable!, ["--version"])).toEqual(app);
+		},
+		120_000,
 	);
 
 	it.each([
@@ -280,7 +309,7 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		60_000,
 	);
 
-	it("stays off when crust.external splits the bundle", async () => {
+	it("stays off with crust.external", async () => {
 		// Its imports, here a package that prints a banner, run before the check would print.
 		expect(
 			await buildProject(
@@ -295,7 +324,7 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 				},
 			),
 		).toEqual([
-			"Precomputed: off for pre: crust.external splits the bundle, whose imports run before the check",
+			"Precomputed: off for pre: with crust.external, the bundle's imports of external packages run before the check",
 		]);
 		expect(existsSync(sidecar)).toBe(false);
 		expect(run(["--version"]).stdout).toBe("BANNER\npre v1.2.3\n");
@@ -327,24 +356,45 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 	}, 60_000);
 
 	it.skipIf(executable === null)(
-		"embeds output only in Bun binaries for the build machine's platform and architecture",
+		"embeds output only in the Bun binary for the build machine's own target",
 		async () => {
 			const foreign = process.platform === "darwin" ? "bun-linux-x64" : "bun-darwin-arm64";
-			const { alias } = BUN_TARGETS.info[foreign];
-			// Bun builds the target's `process.platform` into the executable, out of the passes' reach.
+			// The same platform and architecture with the other C library, on Linux.
+			const otherLibc = BUN_TARGETS.targets.find(
+				(target) =>
+					target !== host &&
+					BUN_TARGETS.info[target].os === "linux" &&
+					BUN_TARGETS.info[target].os === process.platform &&
+					BUN_TARGETS.info[target].cpu === process.arch,
+			);
+			const others: Array<BunTarget> = otherLibc === undefined ? [foreign] : [foreign, otherLibc];
+			// Bun builds the target's `process.platform` into the executable, out of the passes' reach,
+			// and a binary for the other C library can tell it runs there.
+			const source = entry(
+				'process.platform === "darwin" ? "mac" : process.report?.getReport().header.glibcVersionRuntime ? "glibc" : "other"',
+			);
 			expect(
-				await buildProject(entry('process.platform === "darwin" ? "mac" : "other"'), {
+				await buildProject(source, {
 					runtime: "bun",
 					artifact: "binary",
-					targets: [host, foreign],
+					targets: [host, ...others],
 				}),
 			).toEqual([
 				"Precomputed: 3 output(s) of --help and --version for pre",
-				`Precomputed: off for pre: Bun builds the platform and architecture into a ${alias} binary, which the build machine cannot run`,
+				...others.map(
+					(target) =>
+						`Precomputed: off for pre: the text is rendered by a binary for the build machine's own target, not a ${BUN_TARGETS.info[target].alias} one`,
+				),
 			]);
 			expect(readFileSync(executable!).includes("pre.outputs")).toBe(true);
-			const foreignBinary = join(tmpDir, ".crust", alias, "bin", `pre-${foreign}`);
-			expect(readFileSync(foreignBinary).includes("pre.outputs")).toBe(false);
+			for (const target of others) {
+				const { alias } = BUN_TARGETS.info[target];
+				expect(
+					readFileSync(join(tmpDir, ".crust", alias, "bin", `pre-${target}`)).includes(
+						"pre.outputs",
+					),
+				).toBe(false);
+			}
 		},
 		180_000,
 	);

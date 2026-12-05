@@ -212,6 +212,31 @@ describe("commandModuleSource", () => {
 		);
 	});
 
+	// A stub would copy the definition the name holds at build time: an imported one loses its
+	// identity and a name computed from the environment. A local alias is kept too, conservatively:
+	// `export { a as b }` exports the module's own definition under another name.
+	it.each([
+		[
+			"an imported definition",
+			'import { shared } from "./shared.ts";\n',
+			"export const run = shared;\n",
+		],
+		["a local alias", 'const a = defineCommand("a", {}, (c) => c);\n', "export const run = a;\n"],
+		[
+			"an object of definitions",
+			"",
+			'export const run = { a: defineCommand("a", {}, (c) => c) };\n',
+		],
+	])("keeps a module exporting a const that is %s eager", (_, before, after) => {
+		expect(
+			commandModuleSource(`${core}${before}${deploy("1").slice(core.length)}${after}`),
+		).toEqual({
+			exports: {},
+			exportsDefinition: true,
+			reason: "exports run, whose value is not a defineCommand() call in it",
+		});
+	});
+
 	it("keeps a module whose source does not parse eager", () => {
 		expect(commandModuleSource("const a = `x;\n").reason).toMatch(
 			/^its source could not be parsed \(/,
@@ -234,7 +259,6 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 	const settings = (cwd: string): BundleSettings => ({
 		cwd,
 		minify: false,
-		lazy: true,
 		envFiles: [],
 		bunPlugins: [],
 		external: [],
@@ -427,6 +451,38 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		60_000,
 	);
 
+	// Bun.Transpiler folds these by default, so the shape check saw a literal name, while the stub
+	// copied the name an import evaluated and the eager bundle folds NODE_ENV to "development".
+	it.each(
+		["bun", "node"].flatMap((target) =>
+			[
+				'process.env.NODE_ENV === "development"',
+				'process.env.BUN_ENV === "development"',
+				"process.browser",
+			].map((condition) => ({ target: target as "bun" | "node", condition })),
+		),
+	)(
+		"keeps a $target command module whose name reads $condition eager",
+		async ({ target, condition }) => {
+			const dir = project(`folded-${target}-${condition.replaceAll(/\W/g, "")}`, {
+				"serve.ts": `import { defineCommand } from "@crustjs/core";\nexport const serve = defineCommand(${condition} ? "debug" : "serve", {}, (c) => c.action(({ stdout }) => stdout("ran")));\n`,
+				"cli.ts":
+					'import { Crust } from "@crustjs/core";\nimport { serve } from "./serve.ts";\nawait new Crust("envapp", {}).add(serve).execute();\n',
+			});
+			const { modules, kept } = await discoverLazyCommands(
+				target,
+				join(dir, "cli.ts"),
+				settings(dir),
+			);
+			expect({ modules, kept }).toEqual({
+				modules: {},
+				kept: [
+					"serve.ts: runs code as it loads: the initializer of const serve is not plain data, a function or a defineCommand() call",
+				],
+			});
+		},
+	);
+
 	it("keeps a command module whose name another module computes at run time eager", async () => {
 		const dir = project("runtime-name", {
 			"package.json": JSON.stringify({
@@ -504,30 +560,38 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		expect(result.stdout).toBe("hi\n");
 	}, 60_000);
 
-	// A lazy command module's require() is a chunk on the Bun target, which the 64 KiB gate counts.
-	it.each([
-		{ kib: 70, chunks: true },
-		{ kib: 1, chunks: false },
-	])(
-		"splits a Bun package at a lazy command module only from 64 KiB ($kib KiB)",
-		async ({ kib, chunks }) => {
-			const dir = project(`gate-${kib}`, {
-				"data.ts": `export const data = "${"x".repeat(kib * 1024)}";\n`,
+	// From source the entry imports big.ts statically, so fake-ext loads at start-up; the one-file
+	// bundle imports it at its top, the same. A module reached only through import() would fail the build.
+	it.each(["bun", "node"] as const)(
+		"builds a %s bundle whose lazy command module imports a crust.external package statically",
+		async (target) => {
+			const dir = project(`external-${target}`, {
+				"node_modules/fake-ext/package.json":
+					'{ "name": "fake-ext", "version": "1.0.0", "type": "module", "main": "index.js" }',
+				"node_modules/fake-ext/index.js":
+					'console.log("ext loaded");\nexport const value = "ext";\n',
 				"big.ts":
-					'import { defineCommand } from "@crustjs/core";\nimport { data } from "./data.ts";\nexport const big = defineCommand("big", {}, (c) => c.action(({ stdout }) => stdout(String(data.length))));\n',
+					'import { defineCommand } from "@crustjs/core";\nimport { value } from "fake-ext";\nexport const big = defineCommand("big", {}, (c) => c.action(({ stdout }) => stdout(value)));\n',
 				"cli.ts":
-					'import { Crust } from "@crustjs/core";\nimport { big } from "./big.ts";\nawait new Crust("gate", {}).add(big).execute();\n',
+					'import { Crust, defineCommand } from "@crustjs/core";\nimport { big } from "./big.ts";\nconst other = defineCommand("other", {}, (c) => c.action(({ stdout }) => stdout("other")));\nawait new Crust("ext", {}).add(big).add(other).execute();\n',
 			});
-			const { modules } = await discoverLazyCommands("bun", join(dir, "cli.ts"), settings(dir));
+			const lazySettings = { ...settings(dir), external: ["fake-ext"] };
+			const { modules } = await discoverLazyCommands(target, join(dir, "cli.ts"), lazySettings);
 			expect(Object.keys(modules)).toEqual([join(dir, "big.ts")]);
 			const outfile = join(dir, "out", "cli.js");
-			const written = await execScriptBuild("bun", join(dir, "cli.ts"), outfile, {
-				...settings(dir),
+			await execScriptBuild(target, join(dir, "cli.ts"), outfile, {
+				...lazySettings,
 				lazyCommands: modules,
 			});
-			expect(written > 0).toBe(chunks);
-			const result = spawnSync(bun!, [outfile, "big"], { encoding: "utf8", timeout: 10_000 });
-			expect(result.stdout).toBe(`${kib * 1024}\n`);
+			expect(readdirSync(join(dir, "out"))).toEqual(["cli.js"]);
+			const run = (command: string) =>
+				spawnSync(target === "bun" ? bun! : node!, [outfile, command], {
+					encoding: "utf8",
+					timeout: 10_000,
+					env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
+				}).stdout;
+			expect(run("other")).toBe("ext loaded\nother\n");
+			expect(run("big")).toBe("ext loaded\next\n");
 		},
 		60_000,
 	);
