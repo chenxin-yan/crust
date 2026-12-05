@@ -44,7 +44,7 @@ const SCRIPT_PREFIX = `"use strict";(async function(${CODE_CACHE_IMPORT_META},${
 
 /**
  * The bundle (without its shebang) as the body of a function a `vm.Script` returns, or why it
- * cannot be one. A static `import` or `export` (a Node built-in, a chunk, an export of the
+ * cannot be one. A static `import` or `export` (a Node built-in, a `crust.external` package, an export of the
  * entry), an `import.meta` the define did not replace and a top-level `arguments` fail to
  * compile as a script ({@link compileAsFunctionBody}). An
  * `import()` compiles but throws when called: Node runs it in a `vm.Script` only with an

@@ -34,8 +34,7 @@ const INLINE_SOURCE_MAP =
  * `await`, so the bundle's body becomes the body of a strict async function:
  * - `buildBundle` bundles `entry`, with the launcher's members of `import.meta` read from a
  *   parameter ({@link CODE_CACHE_DEFINE}) and an inline source map whose sources are relative to
- *   `cwd`, to the path it is given, and returns its number of chunk files. A split bundle is
- *   refused. The entry's `import.meta.main` is read from the launcher too
+ *   `cwd`, to the path it is given. The entry's `import.meta.main` is read from the launcher too
  *   ({@link readEntryMainFromLauncher}). Bun keeps built-in imports static for its own target,
  *   so a bundle with one is refused below.
  * - The body must parse as an async arrow in a class field initializer
@@ -59,7 +58,7 @@ export async function installBytecodeLauncher(
 	cwd: string,
 	minify: boolean,
 	runner: BuildRunner,
-	buildBundle: (bundlePath: string) => Promise<number>,
+	buildBundle: (bundlePath: string) => Promise<void>,
 	buildLauncher: (launcherEntry: string) => Promise<void>,
 ): Promise<string | undefined> {
 	const binDir = dirname(outfile);
@@ -82,10 +81,7 @@ export async function installBytecodeLauncher(
 			return `could not read the version of the Bun that compiles it (${runner.command})`;
 		}
 		const bundlePath = join(workDir, basename(outfile));
-		const chunks = await buildBundle(bundlePath);
-		if (chunks > 0) {
-			return `crust.lazy splits the bundle into ${chunks} chunk file(s)`;
-		}
+		await buildBundle(bundlePath);
 		const mapped = await readFile(bundlePath, "utf8");
 		const sourceMap = INLINE_SOURCE_MAP.exec(mapped);
 		if (sourceMap === null) {

@@ -77,7 +77,7 @@
 					}
 				},
 				"lazy": {
-					"description": "Load code the CLI reaches only through import() when a command first runs it, not at start-up. Default true. Applies to Bun binaries, which embed each import() as its own chunk; in a lazily imported module, import.meta.url and import.meta.path then name that chunk instead of the executable (import.meta.dir is unchanged). false builds one inlined bundle.",
+					"description": "Load each command module (a file whose exports are defineCommand() commands) when one of its commands runs, not at start-up, in every form; the bundle stays one file. Default true. The build keeps a module eager, and says why, when loading it on use could change more than when it runs. false bundles every module eagerly.",
 					"type": "boolean",
 					"default": true
 				},
@@ -87,7 +87,7 @@
 					"default": true
 				},
 				"codeCache": {
-					"description": "Run a Node runtime package's bundle as a vm.Script with a V8 code cache kept in the user's cache directory, so runs after the first two skip compiling it. Default true. The build turns it off for a command, and says why, when the bundle cannot run as a script (an import() Bun leaves in place, an export from the entry, crust.external chunks). Other forms do not use it: a Node single executable embeds its own code cache when its build can, and its build line says so.",
+					"description": "Run a Node runtime package's bundle as a vm.Script with a V8 code cache kept in the user's cache directory, so runs after the first two skip compiling it. Default true. The build turns it off for a command, and says why, when the bundle cannot run as a script (an import() Bun leaves in place, a static import of a crust.external package, an export from the entry). Other forms do not use it: a Node single executable embeds its own code cache when its build can, and its build line says so.",
 					"type": "boolean",
 					"default": true
 				}

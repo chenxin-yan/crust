@@ -331,6 +331,25 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		}
 	}, 120_000);
 
+	// Each was off when crust.external or 64 KiB of import()-only code split the bundle into chunks.
+	it("runs one bundle file with crust.external set and 70 KiB it import()s from bytecode", async () => {
+		const lines = await buildProject(
+			{
+				"cli.ts": 'console.log((await import("./big.ts")).big.length);\n',
+				"big.ts": `export const big = ${JSON.stringify("x".repeat(70 * 1024))};\n`,
+			},
+			{
+				bytecode: true,
+				validate: false,
+				crust: { external: ["left-out"] },
+				dependencies: { "left-out": "1.0.0" },
+			},
+		);
+		expect(lines).toEqual(["Bytecode: on for pre"]);
+		expect(readdirSync(bin).toSorted()).toEqual([...shipped, "pre.js"]);
+		expect(run(bin, [])).toEqual({ stdout: `${70 * 1024}\n`, stderr: "", status: 0 });
+	}, 60_000);
+
 	it.for([
 		{
 			name: "a static import",
@@ -352,27 +371,11 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			source: "console.log(typeof arguments);\n",
 			reason: "it does not compile as a script (",
 		},
-		{
-			name: "crust.external",
-			source: 'console.log("external");\n',
-			crust: { external: ["left-out"] },
-			dependencies: { "left-out": "1.0.0" },
-			reason: "crust.external splits the bundle into chunk files",
-		},
-		{
-			name: "a split bundle",
-			source: 'console.log((await import("./big.ts")).big.length);\n',
-			files: { "big.ts": `export const big = ${JSON.stringify("x".repeat(70 * 1024))};\n` },
-			reason: "crust.lazy splits the bundle into 1 chunk file(s)",
-		},
 	])(
 		"ships the plain bundle for $name, with the reason",
 		{ timeout: 60_000 },
-		async ({ source, files, crust, dependencies, reason }) => {
-			const lines = await buildProject(
-				{ "cli.ts": source, ...files },
-				{ bytecode: true, validate: false, crust, dependencies },
-			);
+		async ({ source, reason }) => {
+			const lines = await buildProject({ "cli.ts": source }, { bytecode: true, validate: false });
 			expect(lines).toEqual([expect.stringContaining(`Bytecode: off for pre: ${reason}`)]);
 			expect(readdirSync(bin).filter((name) => name.startsWith("_pre."))).toEqual([]);
 			expect(readFileSync(join(bin, "pre.js"), "utf8")).toMatch(
