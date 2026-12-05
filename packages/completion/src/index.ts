@@ -14,6 +14,7 @@ import type {
 
 import { COMPLETE_COMMAND, completerAt } from "./complete.ts";
 import type { Completer } from "./complete.ts";
+import type { renderBash } from "./templates/bash.ts";
 import { textOutput } from "./text-output.ts";
 
 export type { Completer } from "./complete.ts";
@@ -163,12 +164,28 @@ export interface CompletionExtension {
 	readonly id: string;
 }
 
+// Each exported renderer loads only its own shell's template, so a CLI that renders one shell
+// bundles one template.
+async function renderShellCompletion(
+	template: Promise<typeof renderBash>,
+	root: CommandSnapshot,
+	options: CompletionRenderOptions = {},
+): Promise<string> {
+	const [{ prepareRender }, render] = await Promise.all([import("./prepare.ts"), template]);
+	const { spec, binName, version, command } = prepareRender(root, options);
+	return render(spec, binName, version, command);
+}
+
 /** Render a bash completion script from a prepared root Command Snapshot. */
 export async function renderBashCompletion(
 	root: CommandSnapshot,
 	options?: CompletionRenderOptions,
 ): Promise<string> {
-	return (await loadRenderer()).renderCompletionScript("bash", root, options);
+	return renderShellCompletion(
+		import("./templates/bash.ts").then((module) => module.renderBash),
+		root,
+		options,
+	);
 }
 
 /** Render a zsh completion script from a prepared root Command Snapshot. */
@@ -176,7 +193,11 @@ export async function renderZshCompletion(
 	root: CommandSnapshot,
 	options?: CompletionRenderOptions,
 ): Promise<string> {
-	return (await loadRenderer()).renderCompletionScript("zsh", root, options);
+	return renderShellCompletion(
+		import("./templates/zsh.ts").then((module) => module.renderZsh),
+		root,
+		options,
+	);
 }
 
 /** Render a fish completion script from a prepared root Command Snapshot. */
@@ -184,7 +205,11 @@ export async function renderFishCompletion(
 	root: CommandSnapshot,
 	options?: CompletionRenderOptions,
 ): Promise<string> {
-	return (await loadRenderer()).renderCompletionScript("fish", root, options);
+	return renderShellCompletion(
+		import("./templates/fish.ts").then((module) => module.renderFish),
+		root,
+		options,
+	);
 }
 
 /** Render a PowerShell completion script from a prepared root Command Snapshot. */
@@ -192,7 +217,11 @@ export async function renderPowerShellCompletion(
 	root: CommandSnapshot,
 	options?: CompletionRenderOptions,
 ): Promise<string> {
-	return (await loadRenderer()).renderCompletionScript("powershell", root, options);
+	return renderShellCompletion(
+		import("./templates/powershell.ts").then((module) => module.renderPowerShell),
+		root,
+		options,
+	);
 }
 
 function validateCompleteArg({
@@ -317,39 +346,41 @@ const completionFactory: ExtensionFactory<
 					}),
 		);
 
-		return extension
-			.add(completionCommand, completeCommand)
-			.sections((snapshot) => {
-				// The line a user adds for each shell, as kubectl's and cobra's completion help print it.
-				const run = `${snapshot.meta.name} ${subcommandName}`;
-				return [
-					{
-						command: [subcommandName],
-						title: "Setup",
-						// Lines to copy: only help prints a body line by line.
-						only: ["crust:help"],
-						body: [
-							"# bash, in ~/.bashrc",
-							`source <(${run} bash)`,
-							"# zsh, in ~/.zshrc after compinit",
-							`source <(${run} zsh)`,
-							// fish reads config.fish for `fish -c` too; only an interactive shell completes.
-							"# fish, in ~/.config/fish/config.fish",
-							`status --is-interactive; and ${run} fish | source`,
-							"# PowerShell, in $PROFILE",
-							`${run} powershell | Out-String | Invoke-Expression`,
-						].join("\n"),
-					},
-				];
-			})
-			.build(async ({ snapshot }) =>
-				(await loadRenderer())
-					.renderCompletionFiles(snapshot, options, SUPPORTED_SHELLS)
-					.map((file) => ({
-						...file,
-						path: `completions/${file.path}`,
-					})),
-			);
+		const withCommands = extension.add(completionCommand, completeCommand).sections((snapshot) => {
+			// The line a user adds for each shell, as kubectl's and cobra's completion help print it.
+			const run = `${snapshot.meta.name} ${subcommandName}`;
+			return [
+				{
+					command: [subcommandName],
+					title: "Setup",
+					// Lines to copy: only help prints a body line by line.
+					only: ["crust:help"],
+					body: [
+						"# bash, in ~/.bashrc",
+						`source <(${run} bash)`,
+						"# zsh, in ~/.zshrc after compinit",
+						`source <(${run} zsh)`,
+						// fish reads config.fish for `fish -c` too; only an interactive shell completes.
+						"# fish, in ~/.config/fish/config.fish",
+						`status --is-interactive; and ${run} fish | source`,
+						"# PowerShell, in $PROFILE",
+						`${run} powershell | Out-String | Invoke-Expression`,
+					].join("\n"),
+				},
+			];
+		});
+		// `crust build` runs build hooks from source; literal property access lets a Crust-built
+		// bundle fold this and drop the hook.
+		return process.env.CRUST_INTERNAL_BUILD === "1"
+			? withCommands
+			: withCommands.build(async ({ snapshot }) =>
+					(await loadRenderer())
+						.renderCompletionFiles(snapshot, options, SUPPORTED_SHELLS)
+						.map((file) => ({
+							...file,
+							path: `completions/${file.path}`,
+						})),
+				);
 	});
 
 /**

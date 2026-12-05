@@ -1150,31 +1150,32 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 				],
 			}),
 		owns: (...args: ReadonlyArray<string | OwnedKeysConfig>) => {
-			if (process.env.CRUST_INTERNAL_BUILD === "1") {
-				return sealed;
-			}
-			const [first] = args;
-			if (typeof first === "object" && first !== null) {
+			// Inside the `if`, not after an early return: only then does a built CLI drop this code.
+			if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+				const [first] = args;
+				if (typeof first === "object" && first !== null) {
+					return next({
+						owns: {
+							args: [...state.owns.args, ...parseOwnedSurface(state.id, first.args)],
+							flags: [...state.owns.flags, ...parseOwnedSurface(state.id, first.flags)],
+							commands: [...state.owns.commands, ...parseOwnedSurface(state.id, first.commands)],
+						},
+					});
+				}
+				const keys = args.filter((key): key is string => typeof key === "string");
+				for (const key of keys) {
+					assertOwnedKeyName(state.id, key);
+				}
+				const added = keys.map((key) => ({ key, shared: false }));
 				return next({
 					owns: {
-						args: [...state.owns.args, ...parseOwnedSurface(state.id, first.args)],
-						flags: [...state.owns.flags, ...parseOwnedSurface(state.id, first.flags)],
-						commands: [...state.owns.commands, ...parseOwnedSurface(state.id, first.commands)],
+						args: [...state.owns.args, ...added],
+						flags: [...state.owns.flags, ...added],
+						commands: [...state.owns.commands, ...added],
 					},
 				});
 			}
-			const keys = args.filter((key): key is string => typeof key === "string");
-			for (const key of keys) {
-				assertOwnedKeyName(state.id, key);
-			}
-			const added = keys.map((key) => ({ key, shared: false }));
-			return next({
-				owns: {
-					args: [...state.owns.args, ...added],
-					flags: [...state.owns.flags, ...added],
-					commands: [...state.owns.commands, ...added],
-				},
-			});
+			return sealed;
 		},
 		add: (...definitions: ReadonlyArray<AnyCommandDefinition>) =>
 			next({ commands: [...state.commands, ...definitions] }),
