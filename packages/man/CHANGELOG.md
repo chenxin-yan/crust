@@ -1,5 +1,12 @@
 # @crustjs/man
 
+## 0.8.0
+
+### Patch Changes
+
+- Updated dependencies [[`7aae764`](https://github.com/chenxin-yan/crust/commit/7aae764e3128247d040805d8fcd91373fc7ff49f), [`9598b12`](https://github.com/chenxin-yan/crust/commit/9598b123474edda00f32556ecb1df1e8a4784a54)]:
+  - @crustjs/core@0.8.0
+
 ## 0.7.0
 
 ### Minor Changes

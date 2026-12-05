@@ -1,5 +1,21 @@
 # @crustjs/mcp
 
+## 0.3.1
+
+### Patch Changes
+
+- [#789](https://github.com/chenxin-yan/crust/pull/789) [`9598b12`](https://github.com/chenxin-yan/crust/commit/9598b123474edda00f32556ecb1df1e8a4784a54) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Tighten Extension-owned definition keys and add inline Standard Schema validation for `prompts()`:
+  
+  - **`@crustjs/core`:**
+    - `.owns({ args?, flags?, commands? })` scopes owned definition keys per surface, detects conflicting owners across Extensions (`duplicate-owner`) unless both opt into `shared: true`, and supports per-key validators (`invalid-owned-key`) that run from source and in `crust build` (stripped from built artifacts).
+    - New `ValueFlagExtras` augmentation interface for keys valid only on value-taking flags (`boolean`, `count`, and `exclusive` flags reject them at compile time).
+    - `ExtensionContext.bindText(input, { validate: true })` validates Standard Schemas on the supplied arguments and flags before committing them.
+  - **`@crustjs/prompts`:** `prompts()` now validates Standard Schemas inline during `input()` prompts so users can fix invalid answers immediately, and rejects `prompt` on unsupported definitions (`count`, `exclusive` groups/members, repeatable/variadic lists without `choices`) during definition checks.
+  - **`@crustjs/completion`:** `complete` now augments `ValueFlagExtras` (rejected on `boolean`, `count`, and `exclusive` flags at compile time) and validates definitions via `.owns()`.
+  - **`@crustjs/config` & `@crustjs/mcp`:** scope `config` to flags (`shared: true`) and `mcp` to commands.
+- Updated dependencies [[`7aae764`](https://github.com/chenxin-yan/crust/commit/7aae764e3128247d040805d8fcd91373fc7ff49f), [`9598b12`](https://github.com/chenxin-yan/crust/commit/9598b123474edda00f32556ecb1df1e8a4784a54)]:
+  - @crustjs/core@0.8.0
+
 ## 0.3.0
 
 ### Minor Changes
