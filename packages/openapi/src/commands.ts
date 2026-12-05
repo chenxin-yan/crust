@@ -13,6 +13,7 @@ import type {
 	NoKeys,
 	UseSource,
 } from "@crustjs/core";
+import { isPlainObject } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import type { StandardJSONSchema, StandardSchema, StandardTyped } from "@crustjs/utils/schema";
 
@@ -26,7 +27,7 @@ import type { CommandPlan, PlannedInput } from "./lint.ts";
 import { kebab } from "./names.ts";
 import { commandExtras } from "./overrides.ts";
 import type { OperationOverride } from "./overrides.ts";
-import { buildRequest, isPlainObject, readOperationResponse } from "./request.ts";
+import { buildRequest, readOperationResponse } from "./request.ts";
 import type { OperationRequest, ParamTables } from "./request.ts";
 
 /**

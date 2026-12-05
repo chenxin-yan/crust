@@ -1,5 +1,5 @@
 import { CrustError } from "@crustjs/core";
-import { jsonErrorDetails, parseJsonText } from "@crustjs/utils/json";
+import { isPlainObject, jsonErrorDetails, parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 
 import type { ApiClient } from "./client.ts";
@@ -76,16 +76,6 @@ export function encode(value: string | number | boolean): string {
 
 function invalid(op: Operation, message: string): CrustError {
 	return new CrustError("VALIDATION", `${op.id}: ${message}`);
-}
-
-/** An object literal or `Object.create(null)`: not an array, a class instance or a function. */
-// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the guard checks only the prototype; a plain object's own values are whatever the caller put there.
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
-	if (typeof value !== "object" || value === null) {
-		return false;
-	}
-	const prototype: unknown = Object.getPrototypeOf(value);
-	return prototype === Object.prototype || prototype === null;
 }
 
 type Scalar = string | number | boolean;

@@ -4,8 +4,8 @@ import {
 	buildCommandDocumentation,
 	INSTALLED_COMMAND_NAME_RULE,
 	isInstalledCommandName,
+	walkCommandDocumentation,
 } from "@crustjs/core/tooling";
-import type { CommandDocumentation } from "@crustjs/core/tooling";
 
 import { MAN } from "./id.ts";
 import { manPageName, renderCommandPage } from "./mdoc.ts";
@@ -27,7 +27,9 @@ export const man: ExtensionFactory<[options?: ManOptions]> = /* @__PURE__ */ def
 		: extension.build(async ({ snapshot }) => {
 				const section = options.section ?? 1;
 				const pages: Array<BuildFile> = [];
-				const visit = (command: CommandDocumentation, parent?: CommandDocumentation) => {
+				for (const { command, parent } of walkCommandDocumentation(
+					buildCommandDocumentation(snapshot),
+				)) {
 					const name = manPageName(command);
 					const where = parent ? ` (command "${command.path.slice(1).join(" ")}")` : "";
 					// The page is installed as `man <name>`, and the name is a filename segment.
@@ -40,11 +42,7 @@ export const man: ExtensionFactory<[options?: ManOptions]> = /* @__PURE__ */ def
 						path: `man/${name}.${section}`,
 						content: renderCommandPage(command, parent, section),
 					});
-					for (const child of command.children) {
-						visit(child, command);
-					}
-				};
-				visit(buildCommandDocumentation(snapshot));
+				}
 				return pages;
 			});
 });

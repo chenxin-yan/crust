@@ -9,6 +9,7 @@ import {
 	formatDefault,
 	formatDescription,
 	listedChildren,
+	markdownCodeSpan,
 	sharedInheritedFlags,
 } from "./documentation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
@@ -21,34 +22,53 @@ describe("formatDescription", () => {
 	it("formats descriptions, defaults, and choices", () => {
 		expect(formatDefault(["json", "text"])).toBe("json, text");
 		expect(formatDefault("json")).toBe('"json"');
-		expect(formatDescription("Output", ["json", "text"], ["pretty", "compact"])).toBe(
-			"Output [default: json, text] [choices: pretty, compact]",
-		);
-		expect(formatDescription(undefined, Number.POSITIVE_INFINITY, undefined)).toBe(
-			"[default: Infinity]",
-		);
-		expect(formatDescription("Tags", [], undefined)).toBe("Tags");
-		expect(formatDescription("Output", "json", undefined, (text) => `<${text}>`)).toBe(
-			'Output <[default: "json"]>',
-		);
+		expect(
+			formatDescription({
+				description: "Output",
+				default: ["json", "text"],
+				choices: ["pretty", "compact"],
+			}),
+		).toBe("Output [default: json, text] [choices: pretty, compact]");
+		expect(formatDescription({ default: Number.POSITIVE_INFINITY })).toBe("[default: Infinity]");
+		expect(formatDescription({ description: "Tags", default: [] })).toBe("Tags");
+		expect(
+			formatDescription({ description: "Output", default: "json" }, (text) => `<${text}>`),
+		).toBe('Output <[default: "json"]>');
 	});
 
 	it("renders the env variable name directly after the description", () => {
-		expect(formatDescription("Token", undefined, undefined, undefined, "APP_TOKEN")).toBe(
+		expect(formatDescription({ description: "Token", env: "APP_TOKEN" })).toBe(
 			"Token [env: APP_TOKEN]",
 		);
-		expect(formatDescription("Mode", "dev", ["dev", "prod"], (t) => `<${t}>`, "APP_MODE")).toBe(
-			'Mode <[env: APP_MODE]> <[default: "dev"]> <[choices: dev, prod]>',
-		);
-		expect(formatDescription(undefined, undefined, undefined, undefined, "APP_TOKEN")).toBe(
-			"[env: APP_TOKEN]",
-		);
+		expect(
+			formatDescription(
+				{ description: "Mode", default: "dev", choices: ["dev", "prod"], env: "APP_MODE" },
+				(t) => `<${t}>`,
+			),
+		).toBe('Mode <[env: APP_MODE]> <[default: "dev"]> <[choices: dev, prod]>');
+		expect(formatDescription({ env: "APP_TOKEN" })).toBe("[env: APP_TOKEN]");
 	});
 
 	it("puts the deprecation first among the annotations", () => {
-		expect(formatDescription("Old", "x", undefined, undefined, "OLD", "Use --new.")).toBe(
-			'Old [deprecated: Use --new.] [env: OLD] [default: "x"]',
-		);
+		expect(
+			formatDescription({ description: "Old", default: "x", env: "OLD", deprecated: "Use --new." }),
+		).toBe('Old [deprecated: Use --new.] [env: OLD] [default: "x"]');
+	});
+});
+
+describe("markdownCodeSpan", () => {
+	it("fences text with one backtick more than its longest run of them", () => {
+		expect(markdownCodeSpan("--out")).toBe("`--out`");
+		expect(markdownCodeSpan("a`b")).toBe("``a`b``");
+		expect(markdownCodeSpan("c``d")).toBe("```c``d```");
+	});
+
+	it("pads text that CommonMark would otherwise misread at its ends", () => {
+		expect(markdownCodeSpan("`a")).toBe("`` `a ``");
+		expect(markdownCodeSpan("a`")).toBe("`` a` ``");
+		expect(markdownCodeSpan(" a ")).toBe("`  a  `");
+		expect(markdownCodeSpan(" a")).toBe("` a`");
+		expect(markdownCodeSpan(" ")).toBe("` `");
 	});
 });
 
@@ -399,9 +419,7 @@ describe("buildCommandDocumentation", () => {
 		);
 		expect(model.args[0]?.default).toBeNull();
 		expect(model.flags[0]?.default).toBeNull();
-		expect(formatDescription(undefined, model.flags[0]?.default, undefined)).toBe(
-			"[default: null]",
-		);
+		expect(formatDescription({ default: model.flags[0]?.default })).toBe("[default: null]");
 	});
 });
 

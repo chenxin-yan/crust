@@ -690,7 +690,7 @@ export function defineConfig<
 					...Object.entries(settings)
 						.filter(([, def]) => !def.hidden)
 						.map(([key, def]) =>
-							`${key.padEnd(width)}  ${formatDescription(def.description, def.default, def.choices, undefined, def.env)}${only(key)}`.trimEnd(),
+							`${key.padEnd(width)}  ${formatDescription({ description: def.description, default: def.default, choices: def.choices, env: def.env })}${only(key)}`.trimEnd(),
 						),
 				].join("\n"),
 			},

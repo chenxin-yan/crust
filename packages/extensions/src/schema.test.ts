@@ -1,4 +1,4 @@
-import { Crust, CrustError, defineCommand, defineContext } from "@crustjs/core";
+import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -216,6 +216,45 @@ describe("schema", () => {
 				"- `[path...]` (string): Command path, e.g. `remote add`; omit for the root command",
 				"",
 			].join("\n"),
+		);
+	});
+
+	it("--llms labels a count flag as given more than once, as a multiple one", async () => {
+		const app = new Crust("tool").flags({
+			verbose: { type: "count", short: "v" },
+			tag: { type: "string", multiple: true },
+		});
+
+		const index = await renderCommandIndex(await app.snapshot());
+
+		expect(index).toContain("- `-v`, `--verbose` (count, multiple)\n- `--tag` (string, multiple)");
+	});
+
+	it("--llms reads no env or deprecated annotation from an Extension's argument field", async () => {
+		const owned = { env: { hint: "local" }, deprecated: "x" };
+		const app = new Crust("tool")
+			.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
+			.args({ name: "file", type: "string", description: "The file", ...(owned as object) });
+
+		const index = await renderCommandIndex(await app.snapshot());
+
+		expect(index).toMatch(/- `\[file\]` \(string\): The file$/m);
+	});
+
+	it("--llms writes a name holding backticks as a code span that keeps them", async () => {
+		const app = new Crust("tool").add(
+			defineCommand("a`b", (cmd) =>
+				cmd
+					.args({ name: "x`y", type: "string" })
+					.flags({ "f``g": { type: "string" } })
+					.action(() => {}),
+			),
+		);
+
+		const index = await renderCommandIndex(await app.snapshot());
+
+		expect(index).toContain(
+			"## ``tool a`b [x`y] [options]``\n\nArguments:\n\n- ``[x`y]`` (string)\n\nFlags:\n\n- ```--f``g``` (string)",
 		);
 	});
 

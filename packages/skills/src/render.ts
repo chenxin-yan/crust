@@ -7,6 +7,9 @@ import { posix } from "node:path";
 import {
 	buildCommandDocumentation,
 	formatDescription,
+	isRepeatable,
+	markdownCodeSpan,
+	markdownFlagSpellings,
 	sectionsFor,
 	sharedInheritedFlags,
 } from "@crustjs/core/tooling";
@@ -279,7 +282,7 @@ function renderSkillMd(
 
 	// When-to-use guidance for agents
 	lines.push(
-		`You should use this skill when you need accurate help with \`${meta.name}\` commands, including command selection, syntax, arguments, flags, defaults, and subcommands.`,
+		`You should use this skill when you need accurate help with ${markdownCodeSpan(meta.name)} commands, including command selection, syntax, arguments, flags, defaults, and subcommands.`,
 		"",
 
 		// Agent workflow for navigating command documentation
@@ -347,7 +350,9 @@ function renderCommandReferenceTable(allNodes: Array<CommandDocumentation>): Arr
 		const filePath = commandFilePath(node);
 		const type = commandType(node);
 		const description = escapeTableCell(node.description || "-");
-		lines.push(`| \`${invocation}\` | ${type} | ${description} | [${filePath}](${filePath}) |`);
+		lines.push(
+			`| ${markdownCodeSpan(invocation)} | ${type} | ${description} | [${filePath}](${filePath}) |`,
+		);
 	}
 
 	return lines;
@@ -394,7 +399,7 @@ function renderCommand(
 // ────────────────────────────────────────────────────────────────────────────
 
 function renderCommandHeading(node: CommandDocumentation): Array<string> {
-	const lines = [`# \`${commandInvocation(node)}\``, ""];
+	const lines = [`# ${markdownCodeSpan(commandInvocation(node))}`, ""];
 
 	if (node.description) {
 		lines.push(node.description, "");
@@ -404,7 +409,7 @@ function renderCommandHeading(node: CommandDocumentation): Array<string> {
 	}
 	// As typed, unlike the names above: an alias names no file.
 	if (node.aliases.length > 0) {
-		lines.push(`Aliases: ${node.aliases.map((alias) => `\`${alias}\``).join(", ")}`, "");
+		lines.push(`Aliases: ${node.aliases.map(markdownCodeSpan).join(", ")}`, "");
 	}
 
 	return lines;
@@ -478,16 +483,9 @@ function renderSubcommandLinks(node: CommandDocumentation, filePath: string): Ar
 	for (const child of sortedChildren(node)) {
 		const childPath = commandFilePath(child);
 		const childRelative = relativePath(filePath, childPath);
-		const text = formatDescription(
-			child.description,
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			child.deprecated,
-		);
+		const text = formatDescription(child);
 		const desc = text ? ` - ${text}` : "";
-		lines.push(`- [\`${normalizeName(child.name)}\`](${childRelative})${desc}`);
+		lines.push(`- [${markdownCodeSpan(normalizeName(child.name))}](${childRelative})${desc}`);
 	}
 
 	lines.push("");
@@ -509,7 +507,9 @@ function renderArgsTable(args: ReadonlyArray<DocumentationArg>): Array<string> {
 		const name = `${arg.variadic === "afterDoubleDash" ? "-- " : ""}${arg.name}${arg.variadic ? "..." : ""}`;
 		const required = arg.required ? "Yes" : "No";
 		const desc = escapeTableCell(formatFieldDescription(arg));
-		lines.push(`| \`${name}\` | ${displayType(arg.type)} | ${required} | ${desc} |`);
+		lines.push(
+			`| ${escapeTableCell(markdownCodeSpan(name))} | ${displayType(arg.type)} | ${required} | ${desc} |`,
+		);
 	}
 
 	return lines;
@@ -528,14 +528,7 @@ function renderFlagsTable(flags: ReadonlyArray<DocumentationFlag>): Array<string
 
 /** One flag's row: everything the skill says about it. */
 function flagRow(flag: DocumentationFlag): string {
-	// A declared value name says more than the type the next column gives.
-	const value =
-		flag.valueName === undefined || flag.valueName === flag.type ? "" : ` <${flag.valueName}>`;
-	const name = escapeTableCell(
-		flag.spellings
-			.map((spelling, index, all) => `\`${spelling}${index === all.length - 1 ? value : ""}\``)
-			.join(", "),
-	);
+	const name = escapeTableCell(markdownFlagSpellings(flag));
 	const required = flag.required ? "Yes" : "No";
 	const desc = escapeTableCell(formatFieldDescription(flag));
 	return `| ${name} | ${displayType(flag.type)} | ${required} | ${desc} |`;
@@ -545,18 +538,21 @@ function formatFieldDescription(field: DocumentationArg | DocumentationFlag): st
 	const flag = "multiple" in field ? field : undefined;
 	const description = [
 		field.description,
-		flag?.multiple || field.type === "count" ? "Can be specified multiple times" : "",
+		flag && isRepeatable(flag) ? "Can be specified multiple times" : "",
 	]
 		.filter(Boolean)
 		.join(". ");
+	// Not `field` itself: an Extension's argument field may share a name formatDescription reads.
 	return (
 		formatDescription(
-			description,
-			field.default,
-			field.choices,
-			(annotation) => `\`${annotation}\``,
-			flag?.env,
-			flag?.deprecated,
+			{
+				description,
+				default: field.default,
+				choices: field.choices,
+				env: flag?.env,
+				deprecated: flag?.deprecated,
+			},
+			markdownCodeSpan,
 		) || "-"
 	);
 }
@@ -575,7 +571,7 @@ function renderNavigation(
 
 	if (parent) {
 		const parentRelative = relativePath(filePath, commandFilePath(parent));
-		lines.push(`Parent: [\`${commandInvocation(parent)}\`](${parentRelative})`, "");
+		lines.push(`Parent: [${markdownCodeSpan(commandInvocation(parent))}](${parentRelative})`, "");
 	}
 
 	// Link to SKILL.md

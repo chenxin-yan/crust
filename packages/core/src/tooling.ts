@@ -24,8 +24,12 @@ export {
 	buildCommandDocumentation,
 	formatDefault,
 	formatDescription,
+	isRepeatable,
 	listedChildren,
+	markdownCodeSpan,
+	markdownFlagSpellings,
 	sharedInheritedFlags,
+	walkCommandDocumentation,
 } from "./command/documentation.ts";
 export type {
 	CommandDocumentation,

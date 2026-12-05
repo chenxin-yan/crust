@@ -18,17 +18,22 @@ export function formatDefault(value: DeclaredDefault): string {
 }
 
 /**
- * Format a definition's description and optional deprecation/env/default/choice annotations.
- * `env` is the variable *names* only, joined with commas; renderers never see their values.
+ * Format a documented command, argument or flag's description and its deprecation/env/default/choice
+ * annotations, each passed through `formatAnnotation`. `env` is the variable *names* only, joined
+ * with commas; renderers never see their values. Pass an argument's `description`, `default` and
+ * `choices`, not the argument: an Extension's own argument field may be named `env` or `deprecated`.
  */
 export function formatDescription(
-	description: string | undefined,
-	defaultValue: DeclaredDefault,
-	choices: ReadonlyArray<string> | undefined,
+	documented: {
+		readonly description?: string | undefined;
+		readonly default?: DeclaredDefault;
+		readonly choices?: ReadonlyArray<string> | undefined;
+		readonly env?: FlagEnv | undefined;
+		readonly deprecated?: string | undefined;
+	},
 	formatAnnotation: (annotation: string) => string = (annotation) => annotation,
-	env?: FlagEnv,
-	deprecated?: string,
 ): string {
+	const { description, default: defaultValue, choices, env, deprecated } = documented;
 	const parts = description ? [description] : [];
 	if (deprecated !== undefined) {
 		parts.push(formatAnnotation(`[deprecated: ${deprecated}]`));
@@ -44,6 +49,37 @@ export function formatDescription(
 		parts.push(formatAnnotation(`[choices: ${choices.join(", ")}]`));
 	}
 	return parts.join(" ");
+}
+
+/** Whether `flag` can be given more than once: a `multiple` flag, or a `count` flag, which counts its occurrences. */
+export function isRepeatable(flag: DocumentationFlag): boolean {
+	return flag.multiple || flag.type === "count";
+}
+
+/**
+ * `text` as a Markdown code span, for a name that may hold backticks: fenced by one backtick more
+ * than its longest run of them, and padded with a space on each side, which CommonMark strips, when
+ * `text` starts or ends with a backtick or with spaces on both ends it would lose.
+ */
+export function markdownCodeSpan(text: string): string {
+	const fence = "`".repeat(Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length)) + 1);
+	const pad = /^`|`$|^ .*[^ ].* $/s.test(text) ? " " : "";
+	return fence + pad + text + pad + fence;
+}
+
+/**
+ * A flag's spellings for Markdown, each a code span: `` `-o`, `--output <file>` ``. The value name
+ * goes on the last spelling, and only when declared unlike the type, which a Markdown renderer
+ * gives beside the spellings.
+ */
+export function markdownFlagSpellings(flag: DocumentationFlag): string {
+	const value =
+		flag.valueName === undefined || flag.valueName === flag.type ? "" : ` <${flag.valueName}>`;
+	return flag.spellings
+		.map((spelling, index, all) =>
+			markdownCodeSpan(index === all.length - 1 ? spelling + value : spelling),
+		)
+		.join(", ");
 }
 
 /**
@@ -356,6 +392,31 @@ export function buildCommandDocumentation(
 	path: ReadonlyArray<string> = [command.meta.name],
 ): CommandDocumentation {
 	return documentCommand(command, path, undefined);
+}
+
+type WalkedCommandDocumentation = {
+	readonly command: CommandDocumentation;
+	readonly parent: CommandDocumentation | undefined;
+};
+
+/**
+ * `root` and every command documented under it, each with its parent (`undefined` for `root`),
+ * depth first in listing order: a command, then its children's subtrees. Lazy: a command's
+ * children are documented when the walk reaches them.
+ */
+export function walkCommandDocumentation(
+	root: CommandDocumentation,
+): Generator<WalkedCommandDocumentation> {
+	function* walk(
+		command: CommandDocumentation,
+		parent: CommandDocumentation | undefined,
+	): Generator<WalkedCommandDocumentation> {
+		yield { command, parent };
+		for (const child of command.children) {
+			yield* walk(child, command);
+		}
+	}
+	return walk(root, undefined);
 }
 
 /**

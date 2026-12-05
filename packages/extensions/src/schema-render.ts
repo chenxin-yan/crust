@@ -3,10 +3,14 @@ import {
 	buildCommandDocumentation,
 	commandInputSchema,
 	formatDescription,
+	isRepeatable,
+	markdownCodeSpan,
+	markdownFlagSpellings,
 	sectionsFor,
 	sharedInheritedFlags,
+	walkCommandDocumentation,
 } from "@crustjs/core/tooling";
-import type { CommandDocumentation, DocumentationFlag } from "@crustjs/core/tooling";
+import type { DocumentationFlag } from "@crustjs/core/tooling";
 
 import { resolveCommand } from "./resolve-command.ts";
 import type { CommandSchema } from "./schema.ts";
@@ -37,22 +41,10 @@ function item(token: string, label: string, description: string): string {
 }
 
 function flagItem(flag: DocumentationFlag): string {
-	// A declared value name says more than the type the label already gives.
-	const value =
-		flag.valueName === undefined || flag.valueName === flag.type ? "" : ` <${flag.valueName}>`;
 	return item(
-		flag.spellings
-			.map((spelling, index, all) => `\`${spelling}${index === all.length - 1 ? value : ""}\``)
-			.join(", "),
-		valueLabel(flag.type, flag.multiple, flag.required),
-		formatDescription(
-			flag.description,
-			flag.default,
-			flag.choices,
-			undefined,
-			flag.env,
-			flag.deprecated,
-		),
+		markdownFlagSpellings(flag),
+		valueLabel(flag.type, isRepeatable(flag), flag.required),
+		formatDescription(flag),
 	);
 }
 
@@ -62,14 +54,10 @@ function flagItem(flag: DocumentationFlag): string {
  * command inherits, documented alike in each, is listed once, before the commands.
  */
 export function renderCommandIndex(root: CommandSnapshot, consumer: string): string {
-	const commands: Array<CommandDocumentation> = [];
-	const collect = (doc: CommandDocumentation) => {
-		commands.push(doc);
-		for (const child of doc.children) {
-			collect(child);
-		}
-	};
-	collect(buildCommandDocumentation(root));
+	const commands = Array.from(
+		walkCommandDocumentation(buildCommandDocumentation(root)),
+		({ command }) => command,
+	);
 	const globals = sharedInheritedFlags(commands);
 	const shared = new Set(globals.map((flag) => flag.name));
 	const lines = [`# ${root.meta.name}`];
@@ -77,15 +65,8 @@ export function renderCommandIndex(root: CommandSnapshot, consumer: string): str
 		lines.push("", "Global flags, accepted by every command below:", "", ...globals.map(flagItem));
 	}
 	for (const doc of commands) {
-		lines.push("", `## \`${doc.usage}\``);
-		const description = formatDescription(
-			doc.description,
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			doc.deprecated,
-		);
+		lines.push("", `## ${markdownCodeSpan(doc.usage)}`);
+		const description = formatDescription(doc);
 		if (description) {
 			lines.push("", description);
 		}
@@ -97,9 +78,14 @@ export function renderCommandIndex(root: CommandSnapshot, consumer: string): str
 			for (const arg of doc.args) {
 				lines.push(
 					item(
-						`\`${arg.token}\``,
+						markdownCodeSpan(arg.token),
 						valueLabel(arg.type, false, false),
-						formatDescription(arg.description, arg.default, arg.choices),
+						// Not `arg` itself: an Extension's argument field may share a name formatDescription reads.
+						formatDescription({
+							description: arg.description,
+							default: arg.default,
+							choices: arg.choices,
+						}),
 					),
 				);
 			}
