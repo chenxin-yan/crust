@@ -266,7 +266,7 @@ describe("execScriptBuild for Bun", () => {
 	}
 
 	const report = (extra = "") =>
-		`console.log(JSON.stringify({ bun: typeof Bun === "undefined" ? null : Bun.version, fromFile: process.env.PUBLIC_FROM_FILE ?? null, pinned: process.env.PUBLIC_PINNED ?? null, secret: process.env.BUILD_SECRET ?? null, marker: process.env.CRUST_INTERNAL_BUILD ?? null${extra} }));\n`;
+		`console.log(JSON.stringify({ bun: typeof Bun === "undefined" ? null : Bun.version, fromFile: process.env.PUBLIC_FROM_FILE ?? null, pinned: process.env.PUBLIC_PINNED ?? null, secret: process.env.BUILD_SECRET ?? null, marker: typeof __CRUST_BUILT__ !== "undefined"${extra} }));\n`;
 
 	it("bundles Bun-targeted ESM behind a bun shebang with PUBLIC_* values and the build marker", async () => {
 		const directory = await project();
@@ -292,7 +292,7 @@ describe("execScriptBuild for Bun", () => {
 			fromFile: "public",
 			pinned: "pinned-runner",
 			secret: null,
-			marker: "1",
+			marker: true,
 		});
 	});
 
@@ -323,7 +323,7 @@ describe("execScriptBuild for Bun", () => {
 			fromFile: "public",
 			pinned: "pinned-runner",
 			secret: null,
-			marker: "1",
+			marker: true,
 			greeting: "from plugin",
 		});
 		expect((await readdir(directory)).filter((name) => name.startsWith(".crust-build-"))).toEqual(

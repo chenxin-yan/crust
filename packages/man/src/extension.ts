@@ -19,10 +19,10 @@ export interface ManOptions {
 export const man: ExtensionFactory<[options?: ManOptions]> = /* @__PURE__ */ defineExtension(
 	MAN,
 ).factory((extension, options = {}) => {
-	// `crust build` runs build hooks from source; literal property access lets a Crust-built
+	// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built
 	// bundle fold this and drop the page renderer. A conditional, not an early return, which a
 	// bundler does not follow.
-	return process.env.CRUST_INTERNAL_BUILD === "1"
+	return typeof __CRUST_BUILT__ !== "undefined"
 		? extension
 		: extension.build(async ({ snapshot }) => {
 				const section = options.section ?? 1;

@@ -281,8 +281,8 @@ describe("host artifact acceptance", () => {
 		if (process.platform !== "win32") {
 			expect(statSync(bundlePath).mode & 0o111).not.toBe(0);
 		}
-		// The marker is inlined as a literal, not read from the environment.
-		expect(bundle).not.toContain("process.env.CRUST_INTERNAL_BUILD");
+		// The marker is folded at build time, not looked up when the CLI runs.
+		expect(bundle).not.toContain("__CRUST_BUILT__");
 		// Definition checks ran when the build took its snapshot and are compiled out of the bundle.
 		for (const message of [
 			"collides with existing flag",

@@ -272,7 +272,7 @@ const completionFactory: ExtensionFactory<
 > = /* @__PURE__ */ defineExtension("crust:completion")
 	.owns(
 		// A conditional the bundler folds, so a Crust-built bundle drops the checks it never runs.
-		process.env.CRUST_INTERNAL_BUILD === "1"
+		typeof __CRUST_BUILT__ !== "undefined"
 			? {}
 			: { args: { complete: validateCompleteArg }, flags: { complete: validateCompleteFlag } },
 	)
@@ -369,9 +369,9 @@ const completionFactory: ExtensionFactory<
 				},
 			];
 		});
-		// `crust build` runs build hooks from source; literal property access lets a Crust-built
+		// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built
 		// bundle fold this and drop the hook.
-		return process.env.CRUST_INTERNAL_BUILD === "1"
+		return typeof __CRUST_BUILT__ !== "undefined"
 			? withCommands
 			: withCommands.build(async ({ snapshot }) =>
 					(await loadRenderer())

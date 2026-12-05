@@ -40,13 +40,14 @@ export function resolveBunPluginSource(specifier: string, cwd: string): string {
 }
 
 /**
- * Marks every Bun/Node bundle crust produces so `artifactPath` (core)
- * can tell a staged bundle from source at runtime. Not a `PUBLIC_*` variable:
- * it is internal to crust, never user-set.
+ * Marks every Bun/Node bundle crust produces so the bundler drops code that runs only from
+ * source or only during `crust build` (`typeof __CRUST_BUILT__ === "undefined"`), and
+ * `artifactPath` can tell a staged bundle from source at runtime. A global, not an environment
+ * variable, so no environment can set it; tests assign `globalThis.__CRUST_BUILT__` to run as a
+ * built CLI.
  */
-const CRUST_BUILD_DEFINE = { "process.env.CRUST_INTERNAL_BUILD": '"1"' } as const;
-// The value keeps its quotes so bun inlines a string literal, not a number.
-const CRUST_BUILD_DEFINE_ARG = 'process.env.CRUST_INTERNAL_BUILD="1"';
+const CRUST_BUILD_DEFINE = { __CRUST_BUILT__: "true" } as const;
+const CRUST_BUILD_DEFINE_ARG = "__CRUST_BUILT__=true";
 
 type BunPluginDriverBuild = {
 	entrypoints: [string];

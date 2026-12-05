@@ -307,7 +307,7 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		// The bundle defines the build marker, so only starts of the built CLI append a line.
 		const source =
 			`import { appendFileSync } from "node:fs";\n` +
-			`if (process.env.CRUST_INTERNAL_BUILD === "1") appendFileSync(${JSON.stringify(starts)}, process.argv.slice(2).join(" ") + "\\n");\n` +
+			`if (typeof __CRUST_BUILT__ !== "undefined") appendFileSync(${JSON.stringify(starts)}, process.argv.slice(2).join(" ") + "\\n");\n` +
 			// Read at the top level, so root --help reads it too, not only greet's (deferred) definition.
 			`const preName = process.env.PRE_NAME ?? "anon";\n` +
 			entry("preName");

@@ -83,7 +83,7 @@ export function normalizeSection(
 ): CommandSection {
 	const { title, body, only, except } = section;
 	if (
-		process.env.CRUST_INTERNAL_BUILD !== "1" &&
+		typeof __CRUST_BUILT__ === "undefined" &&
 		(!title.trim() || /[\r\n]/.test(title) || !body.trim())
 	) {
 		throw invalidSections(owner);
@@ -93,7 +93,7 @@ export function normalizeSection(
 			typeof consumer === "string" ? consumer : consumer.id,
 		);
 		// An Extension's id is non-empty and trimmed, so any other id here matches no consumer.
-		if (process.env.CRUST_INTERNAL_BUILD !== "1" && ids.some((id) => !id || id !== id.trim())) {
+		if (typeof __CRUST_BUILT__ === "undefined" && ids.some((id) => !id || id !== id.trim())) {
 			throw invalidSections(owner);
 		}
 		return Object.freeze(ids);

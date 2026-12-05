@@ -1038,7 +1038,7 @@ describe("build", () => {
 	it("stages a root-only Bun runtime package that runs under Bun", async () => {
 		writeProject(
 			{ name: "bun-pkg", crust: { artifact: "package" }, engines: { bun: ">=99" } },
-			"console.log(JSON.stringify({ bun: process.versions.bun ?? null, marker: process.env.CRUST_INTERNAL_BUILD ?? null }));\n",
+			'console.log(JSON.stringify({ bun: process.versions.bun ?? null, marker: typeof __CRUST_BUILT__ !== "undefined" }));\n',
 		);
 		const logged: Array<string> = [];
 		await build({ cwd: tmpDir, validate: false, onLog: (line) => logged.push(line) });
@@ -1056,7 +1056,7 @@ describe("build", () => {
 		const run = execFileSync(bunPath, [bundlePath], { encoding: "utf8", timeout: 10_000 });
 		expect(JSON.parse(run)).toEqual({
 			bun: execFileSync(bunPath, ["--version"], { encoding: "utf8", timeout: 10_000 }).trim(),
-			marker: "1",
+			marker: true,
 		});
 	}, 30_000);
 

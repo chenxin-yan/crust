@@ -24,7 +24,7 @@ function contributionTarget(
 		const next = Object.hasOwn(target.subCommands, segment)
 			? target.subCommands[segment]
 			: undefined;
-		if (process.env.CRUST_INTERNAL_BUILD !== "1" && !next) {
+		if (typeof __CRUST_BUILT__ === "undefined" && !next) {
 			throw new CrustError(
 				"DEFINITION",
 				`Extension "${extension.id}" section target "${command.join(" ")}" is not a canonical command path`,

@@ -437,7 +437,7 @@ function startsWithRecipe(
 function createCommandDefinition(name: string, args: CommandArgs): CommandDefinition {
 	const [config, recipe]: readonly [CommandConfig & { readonly version?: unknown }, CommandRecipe] =
 		startsWithRecipe(args) ? [{}, args[0]] : args;
-	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+	if (typeof __CRUST_BUILT__ === "undefined") {
 		checkChildCommandName(name, config.aliases);
 	}
 
@@ -463,7 +463,7 @@ function createCommandDefinition(name: string, args: CommandArgs): CommandDefini
 		return Object.freeze({
 			name: defName,
 			as: <const NewName extends string>(newName: NewName) => {
-				if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+				if (typeof __CRUST_BUILT__ === "undefined") {
 					checkChildCommandName(newName);
 				}
 				return named(newName, renamedMeta);
@@ -622,7 +622,7 @@ export class Crust<
 
 	constructor(name: string, ...metadata: [meta?: RootCommandMeta | undefined]) {
 		const meta: RootCommandMeta = metadata[0] ?? {};
-		if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+		if (typeof __CRUST_BUILT__ === "undefined") {
 			checkCommandName(name);
 		}
 		this.node = createCommandNode(name);
@@ -1160,7 +1160,7 @@ export class Crust<
 				parent,
 			};
 		}
-		if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+		if (typeof __CRUST_BUILT__ === "undefined") {
 			checkSiblingNames(parent, head, definitions);
 		}
 		return this.clone({ addedChildren: head });
@@ -1366,7 +1366,7 @@ export class Crust<
 		child.node.contexts = parent.contexts.map((context) => ({ ...context }));
 
 		const configured = internal.recipe(child);
-		if (process.env.CRUST_INTERNAL_BUILD !== "1" && configured.lineage !== child.lineage) {
+		if (typeof __CRUST_BUILT__ === "undefined" && configured.lineage !== child.lineage) {
 			const owner = extensionId
 				? `Extension "${extensionId}" command "${name}"`
 				: `Command "${name}"`;

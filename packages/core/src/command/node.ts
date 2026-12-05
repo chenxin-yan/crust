@@ -163,7 +163,7 @@ export function registerFlag(
 ): void {
 	def = normalizeFlag(name, def);
 
-	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+	if (typeof __CRUST_BUILT__ === "undefined") {
 		// A group's name is no spelling, so effective flag names are checked too.
 		const existingName = flagSpellings(name, def)
 			.map((spelling) =>

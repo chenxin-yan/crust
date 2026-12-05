@@ -12,7 +12,6 @@ let originalArgv1: string | undefined;
 beforeEach(async () => {
 	tmpDir = await mkdtemp(join(tmpdir(), "crust-artifacts-"));
 	originalArgv1 = process.argv[1];
-	vi.stubEnv("CRUST_INTERNAL_BUILD", undefined);
 	vi.stubEnv(BUILD_OUT_DIR_ENV, undefined);
 });
 
@@ -23,6 +22,7 @@ afterEach(async () => {
 		process.argv[1] = originalArgv1;
 	}
 	vi.unstubAllEnvs();
+	vi.unstubAllGlobals();
 	await rm(tmpDir, { recursive: true, force: true });
 });
 
@@ -92,7 +92,7 @@ describe("artifactPath", () => {
 	it("detects a Windows Bun compiled binary even when the crust build marker is set", () => {
 		// Windows standalone Bun mounts the embedded entry at B:/~BUN/, not /$bunfs/.
 		process.argv[1] = join(tmpDir, "elsewhere", "cli.ts");
-		vi.stubEnv("CRUST_INTERNAL_BUILD", "1");
+		vi.stubGlobal("__CRUST_BUILT__", true);
 		const result = withExecPath(join(tmpDir, "bin", "cli.exe"), () =>
 			withBunMain("B:/~BUN/root/cli.exe", () => artifactPath("skills")),
 		);
@@ -101,7 +101,7 @@ describe("artifactPath", () => {
 
 	it("resolves next to the executable inside a Node SEA over build-only markers", () => {
 		process.argv[1] = join(tmpDir, "bin", "cli");
-		vi.stubEnv("CRUST_INTERNAL_BUILD", "1");
+		vi.stubGlobal("__CRUST_BUILT__", true);
 		vi.stubEnv(BUILD_OUT_DIR_ENV, join(tmpDir, ".crust", "artifacts"));
 		const result = withExecPath(join(tmpDir, "bin", "cli"), () =>
 			withNodeSea(() => artifactPath("skills")),
@@ -112,7 +112,7 @@ describe("artifactPath", () => {
 	it("resolves next to the bundle's bin/ in a Crust-built bundle, ignoring build-only env", async () => {
 		await writeFile(join(tmpDir, "package.json"), "{}");
 		process.argv[1] = join(tmpDir, "src", "cli.ts");
-		vi.stubEnv("CRUST_INTERNAL_BUILD", "1");
+		vi.stubGlobal("__CRUST_BUILT__", true);
 		vi.stubEnv(BUILD_OUT_DIR_ENV, join(tmpDir, "stale-build-output"));
 		// `<artifacts.ts dir>/../skills`, as `<bundle>/bin/cli.js` resolves `<bundle>/skills`.
 		expect(artifactPath("skills")).toBe(resolve(import.meta.dirname, "..", "skills"));
@@ -226,7 +226,7 @@ describe("isSourceRun", () => {
 	it("is false in Crust-built bundles and compiled executables", () => {
 		expect(withNodeSea(isSourceRun)).toBe(false);
 		expect(withBunMain("/$bunfs/root/cli", isSourceRun)).toBe(false);
-		process.env.CRUST_INTERNAL_BUILD = "1";
+		vi.stubGlobal("__CRUST_BUILT__", true);
 		expect(isSourceRun()).toBe(false);
 	});
 });
