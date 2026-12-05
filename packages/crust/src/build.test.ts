@@ -166,18 +166,18 @@ describe("planBuild", () => {
 		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ precompute: false });
 	});
 
+	it("plans lazy command modules unless crust.lazy is false", () => {
+		writePackageJson({ crust: { runtime: "bun", artifact: "binary" } });
+		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ lazy: true });
+		writePackageJson({ crust: { runtime: "bun", artifact: "binary", lazy: false } });
+		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ lazy: false });
+	});
+
 	it("plans a Node code cache unless crust.codeCache is false", () => {
 		writePackageJson({ crust: { runtime: "node", artifact: "package" } });
 		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ codeCache: true });
 		writePackageJson({ crust: { runtime: "node", artifact: "package", codeCache: false } });
 		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ codeCache: false });
-	});
-
-	it("plans lazy loading unless crust.lazy is false", () => {
-		writePackageJson({ crust: { runtime: "bun", artifact: "binary" } });
-		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ lazy: true });
-		writePackageJson({ crust: { runtime: "bun", artifact: "binary", lazy: false } });
-		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ lazy: false });
 	});
 
 	it("plans node standalone binaries over Node's own target table", () => {
@@ -636,14 +636,14 @@ describe("readCrustConfig", () => {
 				`package.json crust.precompute must be true or false, got ${JSON.stringify(precompute)}.`,
 			);
 		}
-		for (const codeCache of ["false", 0, null, []]) {
-			expect(() => readCrustConfig({ crust: { codeCache } })).toThrow(
-				`package.json crust.codeCache must be true or false, got ${JSON.stringify(codeCache)}.`,
-			);
-		}
 		for (const lazy of ["false", 0, null, []]) {
 			expect(() => readCrustConfig({ crust: { lazy } })).toThrow(
 				`package.json crust.lazy must be true or false, got ${JSON.stringify(lazy)}.`,
+			);
+		}
+		for (const codeCache of ["false", 0, null, []]) {
+			expect(() => readCrustConfig({ crust: { codeCache } })).toThrow(
+				`package.json crust.codeCache must be true or false, got ${JSON.stringify(codeCache)}.`,
 			);
 		}
 		for (const external of ["typescript", ["typescript", 1], { typescript: true }]) {
@@ -901,8 +901,14 @@ describe("build", () => {
 				],
 				[
 					{ external: ["fake-native"] },
-					"console.log(true, true);\n",
-					"off for node-cli: crust.external splits the bundle into chunk files",
+					// The import makes the entry ESM: Bun bundles one with only require() as CommonJS.
+					'import { EOL } from "node:os";\nconst native = require("fake-native");\nconsole.log(EOL === "\\n", native.ok);\n',
+					"on for node-cli",
+				],
+				[
+					{ external: ["fake-native"] },
+					'import native from "fake-native";\nconsole.log(true, native.ok);\n',
+					"off for node-cli: it imports fake-native statically",
 				],
 			] as const;
 			for (const [crust, entry, line] of cases) {
@@ -913,6 +919,15 @@ describe("build", () => {
 						crust: { runtime: "node", artifact: "package", ...crust },
 					},
 					entry,
+				);
+				mkdirSync(join(tmpDir, "node_modules", "fake-native"), { recursive: true });
+				writeFileSync(
+					join(tmpDir, "node_modules", "fake-native", "package.json"),
+					'{ "name": "fake-native", "version": "1.0.0" }',
+				);
+				writeFileSync(
+					join(tmpDir, "node_modules", "fake-native", "index.js"),
+					"module.exports = { ok: true };\n",
 				);
 				const logged: Array<string> = [];
 				await build({ cwd: tmpDir, validate: false, onLog: (text) => logged.push(text) });

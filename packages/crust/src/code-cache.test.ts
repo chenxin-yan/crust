@@ -32,8 +32,8 @@ describe("toScriptBody", () => {
 		expect(toScriptBody('import{readFileSync as r}from"node:fs";r(".");')).toEqual({
 			reason: "it imports node:fs statically",
 		});
-		expect(toScriptBody('import"./_chunk-abc.js";')).toEqual({
-			reason: "it imports ./_chunk-abc.js statically",
+		expect(toScriptBody('import e from"fake-native";e();')).toEqual({
+			reason: "it imports fake-native statically",
 		});
 		expect(toScriptBody("var a=1;export{a};")).toEqual({ reason: "its entry has exports" });
 		// Bun's require helper reads node:module through process.getBuiltinModule instead.
