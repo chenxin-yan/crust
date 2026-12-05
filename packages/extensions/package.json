@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/extensions",
-	"version": "0.7.0",
+	"version": "0.8.0",
 	"description": "Official Crust Extensions for help, version, typo hints, color, and updates",
 	"type": "module",
 	"sideEffects": false,
