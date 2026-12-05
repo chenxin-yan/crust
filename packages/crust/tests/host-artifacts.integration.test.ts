@@ -19,8 +19,9 @@ import { captureExecute } from "@crustjs/testing";
 import { which } from "@crustjs/utils/process";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import type { ArtifactKind } from "../src/artifact-kinds.ts";
 import { buildCommand } from "../src/commands/build.ts";
-import type { ArtifactKind, DistributionManifest } from "../src/distribute.ts";
+import type { DistributionManifest } from "../src/distribute.ts";
 import type { BuildRuntime } from "../src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
 import { hostTarget } from "./helpers.ts";

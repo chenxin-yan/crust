@@ -75,6 +75,11 @@
 					"items": {
 						"type": "string"
 					}
+				},
+				"lazy": {
+					"description": "Load code the CLI reaches only through import() when a command first runs it, not at start-up. Default true. Applies to Bun binaries, which embed each import() as its own chunk; in a lazily imported module, import.meta.url and import.meta.path then name that chunk instead of the executable (import.meta.dir is unchanged). false builds one inlined bundle.",
+					"type": "boolean",
+					"default": true
 				}
 			}
 		}

@@ -32,10 +32,11 @@ const bunVersion = spawnSync(which("bun")!, ["--version"], {
 	timeout: 10_000,
 }).stdout.trim();
 
-/** Settings for building in `cwd`: unminified, without env files, plugins, or externals unless overridden. */
+/** Settings for building in `cwd`: unminified, lazy, without env files, plugins, or externals unless overridden. */
 const settings = (cwd: string, overrides: Partial<BundleSettings> = {}): BundleSettings => ({
 	cwd,
 	minify: false,
+	lazy: true,
 	envFiles: [],
 	bunPlugins: [],
 	external: [],
@@ -148,6 +149,76 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild with crust.bunPlugi
 		).rejects.toThrow(/Build failed for .*out[\s\S]*plugin exploded/);
 		expect(await leftoverDrivers(directory)).toEqual([]);
 		await expect(access(outfile)).rejects.toThrow("ENOENT");
+	});
+});
+
+describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild", () => {
+	const tempDirs: Array<string> = [];
+
+	afterEach(async () => {
+		await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
+	});
+
+	// Unsplit, Bun inlines the module and gives it the executable's URL; a chunk has its own.
+	// shared.ts, imported by both, goes to a chunk loaded at start-up, which is not counted.
+	it.each([
+		{ lazy: true, bunPlugins: [], expected: "chunk" },
+		{ lazy: true, bunPlugins: ["./plugin.ts"], expected: "chunk" },
+		{ lazy: false, bunPlugins: [], expected: "inlined" },
+		{ lazy: false, bunPlugins: ["./plugin.ts"], expected: "inlined" },
+	])(
+		"compiles an import()ed module into a chunk only when lazy (lazy: $lazy, bunPlugins: $bunPlugins)",
+		async ({ lazy, bunPlugins, expected }) => {
+			const directory = await mkdtemp(join(tmpdir(), "crust-bun-split-test-"));
+			tempDirs.push(directory);
+			await writeFile(
+				join(directory, "cli.ts"),
+				'import { name } from "./shared.ts";\nconst lazy = await import("./lazy.ts");\nconsole.log(lazy.url === import.meta.url ? "inlined" : "chunk", name === lazy.name);\n',
+			);
+			await writeFile(
+				join(directory, "lazy.ts"),
+				'export { name } from "./shared.ts";\nexport const url = import.meta.url;\n',
+			);
+			await writeFile(join(directory, "shared.ts"), 'export const name = "shared";\n');
+			await writeFile(
+				join(directory, "plugin.ts"),
+				'export default { name: "noop", setup() {} };\n',
+			);
+			const outfile = join(directory, "out");
+			const chunks = await execBuild(
+				join(directory, "cli.ts"),
+				outfile,
+				hostTarget(BUN_TARGETS)!,
+				settings(directory, { lazy, bunPlugins, bytecode: true }),
+			);
+			expect(chunks).toBe(lazy ? 1 : 0);
+			const result = spawnSync(outfile, [], { encoding: "utf8", timeout: 30_000 });
+			expect(result.stdout).toBe(`${expected} true\n`);
+			// The metafile that counted the chunks is not left beside the executable.
+			expect((await readdir(directory)).toSorted()).toEqual([
+				"cli.ts",
+				"lazy.ts",
+				"out",
+				"plugin.ts",
+				"shared.ts",
+			]);
+		},
+	);
+
+	it("names the lazy opt-out when a split compile fails", async () => {
+		const directory = await mkdtemp(join(tmpdir(), "crust-bun-split-test-"));
+		tempDirs.push(directory);
+		await writeFile(join(directory, "cli.ts"), 'await import("./missing.ts");\n');
+		await expect(
+			execBuild(
+				join(directory, "cli.ts"),
+				join(directory, "out"),
+				hostTarget(BUN_TARGETS)!,
+				settings(directory),
+			),
+		).rejects.toThrow(
+			/missing\.ts[\s\S]*\n {2}If splitting import\(\)ed code into chunks caused this, set package\.json "crust": \{ "lazy": false \} to build without it\.$/,
+		);
 	});
 });
 
