@@ -2,10 +2,6 @@
 // Agent path resolution and detection
 // ────────────────────────────────────────────────────────────────────────────
 
-import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-
 import { AGENT_IDS, AGENTS } from "./agents.generated.ts";
 import { sharedSkillsDir } from "./link.ts";
 
@@ -63,10 +59,11 @@ const AGENT_ROWS: Readonly<
 function globalSkillsDir(agent: AgentTarget): string | undefined {
 	const [, , dir, overrideVariable, overrideDir = ""] = AGENT_ROWS[agent];
 	const override = overrideVariable && process.env[overrideVariable]?.trim();
+	const { join, resolve } = process.getBuiltinModule("node:path");
 	if (override) {
 		return resolve(override, overrideDir);
 	}
-	return dir === null ? undefined : join(homedir(), dir);
+	return dir === null ? undefined : join(process.getBuiltinModule("node:os").homedir(), dir);
 }
 
 /** Returns agents that use the canonical `.agents/skills` layout. */
@@ -109,7 +106,8 @@ export function getScopeAgents(scope: Scope): Array<AgentTarget> {
 export function readsSharedFolder(agent: AgentTarget, scope: Scope): boolean {
 	return (
 		isAgentAvailable(agent, scope) &&
-		dirname(resolveAgentPath(agent, scope, "_")) === sharedSkillsDir(scope)
+		process.getBuiltinModule("node:path").dirname(resolveAgentPath(agent, scope, "_")) ===
+			sharedSkillsDir(scope)
 	);
 }
 
@@ -121,6 +119,7 @@ export function readsSharedFolder(agent: AgentTarget, scope: Scope): boolean {
  * @internal
  */
 export function agentDetectionFolder(skillsDir: string, home: string): string | undefined {
+	const { dirname, join } = process.getBuiltinModule("node:path");
 	const folder = dirname(skillsDir);
 	return folder === home || folder === join(home, ".agents") ? undefined : folder;
 }
@@ -131,7 +130,8 @@ export function agentDetectionFolder(skillsDir: string, home: string): string | 
  * Universal agents are not detected: they read the shared folder, which is always linked.
  */
 export async function detectInstalledAgents(): Promise<Array<AgentTarget>> {
-	const home = homedir();
+	const home = process.getBuiltinModule("node:os").homedir();
+	const { existsSync } = process.getBuiltinModule("node:fs");
 	return getAdditionalAgents().filter((agent) => {
 		const skillsDir = globalSkillsDir(agent);
 		const folder = skillsDir === undefined ? undefined : agentDetectionFolder(skillsDir, home);
@@ -145,6 +145,7 @@ export async function detectInstalledAgents(): Promise<Array<AgentTarget>> {
  * @internal
  */
 export function resolveAgentPath(agent: AgentTarget, scope: Scope, name: string): string {
+	const { join } = process.getBuiltinModule("node:path");
 	if (scope === "project") {
 		return join(process.cwd(), AGENTS[agent][1], name);
 	}

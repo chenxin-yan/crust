@@ -641,6 +641,20 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		expect(captured).toEqual({ stdout: "", stderr: "", exitCode: 0 });
 	});
 
+	it("reads no SKILL.md before ordinary commands until a shared link is broken", async () => {
+		const source = await writeSource("demo");
+		await writeFile(join(source, "demo", "SKILL.md"), "---\nname: demo\n---\n");
+		const run = () => asInstalled(() => withCwd(tempRoot, () => captureExecute(createApp(), [])));
+
+		expect(await run()).toEqual({ stdout: "", stderr: "", exitCode: 0 });
+
+		await mkdir(dirname(target()), { recursive: true });
+		await symlink(join(tempRoot, "missing", "skills", "demo"), target());
+		const repairing = await run();
+		expect(repairing.exitCode).toBe(0);
+		expect(repairing.stderr).toContain("Skipping skill link repair");
+	});
+
 	it("reports unreadable packaged skills without claiming the directory is unavailable", async () => {
 		const source = await writeSource("demo");
 		await writeFile(join(source, "demo", "SKILL.md"), "---\nname: demo\n---\n");

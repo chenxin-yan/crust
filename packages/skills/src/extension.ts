@@ -1,6 +1,3 @@
-import { existsSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
-
 import { CrustError, defineCommand, defineExtension } from "@crustjs/core";
 import type {
 	AnyCommandDefinition,
@@ -123,7 +120,7 @@ function linkLabels(
 	return [...Map.groupBy(entries, (entry) => entry.outputDir)].map(([outputDir, group]) => ({
 		outputDir,
 		label:
-			dirname(outputDir) === sharedSkillsDir(scope)
+			process.getBuiltinModule("node:path").dirname(outputDir) === sharedSkillsDir(scope)
 				? SHARED_LABEL
 				: group.flatMap((entry) => (entry.agent ? [agentLabel(entry.agent)] : [])).join(", "),
 	}));
@@ -153,7 +150,10 @@ async function repairInstalledSkill(
 		return;
 	}
 	// Agent links point at the shared link, so they cannot be repaired past a conflict there.
-	if (conflicts.has(join(sharedSkillsDir(effectiveScope), packagedSkill.name))) {
+	const sharedDir = process
+		.getBuiltinModule("node:path")
+		.join(sharedSkillsDir(effectiveScope), packagedSkill.name);
+	if (conflicts.has(sharedDir)) {
 		return;
 	}
 
@@ -193,13 +193,49 @@ async function repairBrokenSharedLink(packagedSkill: PackagedSkill, scope: Scope
 		sourceDir: packagedSkill.sourceDir,
 		scope,
 	});
-	if (shared.status !== "dangling" || existsSync(shared.outputDir)) {
+	if (
+		shared.status !== "dangling" ||
+		process.getBuiltinModule("node:fs").existsSync(shared.outputDir)
+	) {
 		return;
 	}
 	await installSkill({ sourceDir: packagedSkill.sourceDir, agents: [], scope });
 }
 
+/**
+ * Whether some packaged skill's shared link is a link whose target is gone, the only state
+ * {@link repairBrokenSharedLink} acts on. It lists the packaged directory's names and reads no
+ * `SKILL.md`, so ordinary commands with healthy or absent links stay cheap. A failed read answers
+ * `true`, so the full check reports it.
+ */
+function hasBrokenSharedLink(scopes: ReadonlyArray<Scope>): boolean {
+	const { existsSync, lstatSync, readdirSync } = process.getBuiltinModule("node:fs");
+	const { join } = process.getBuiltinModule("node:path");
+	try {
+		const names = readdirSync(artifactPath(SKILLS_ARTIFACT), { withFileTypes: true }).flatMap(
+			(entry) => (entry.isDirectory() ? [entry.name] : []),
+		);
+		return scopes.some((scope) =>
+			names.some((name) => {
+				const link = join(sharedSkillsDir(scope), name);
+				return (
+					lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() === true && !existsSync(link)
+				);
+			}),
+		);
+	} catch {
+		return true;
+	}
+}
+
 async function autoRepairSkills(options: SkillOptions, io: SkillIO): Promise<void> {
+	const configuredScopes: Array<Scope> = options.defaultScope
+		? [options.defaultScope]
+		: ["project", "global"];
+	const scopes = [...new Set(configuredScopes.map(resolveEffectiveScope))];
+	if (!hasBrokenSharedLink(scopes)) {
+		return;
+	}
 	let skills: ReadonlyArray<PackagedSkill>;
 	try {
 		skills = loadPackagedSkills();
@@ -215,10 +251,6 @@ async function autoRepairSkills(options: SkillOptions, io: SkillIO): Promise<voi
 		}
 		return;
 	}
-	const configuredScopes: Array<Scope> = options.defaultScope
-		? [options.defaultScope]
-		: ["project", "global"];
-	const scopes = [...new Set(configuredScopes.map(resolveEffectiveScope))];
 	for (const packagedSkill of skills) {
 		for (const scope of scopes) {
 			try {
@@ -247,7 +279,9 @@ function formatSkillDocumentation(
 				// Relativizing across unrelated roots yields ../ chains that still spell
 				// out the absolute path; keep the absolute form when outside the cwd.
 				const sourcePath = isWithin(process.cwd(), packagedSkill.sourceDir)
-					? relative(process.cwd(), packagedSkill.sourceDir) || "."
+					? process
+							.getBuiltinModule("node:path")
+							.relative(process.cwd(), packagedSkill.sourceDir) || "."
 					: packagedSkill.sourceDir;
 				return `${packagedSkill.name} — ${packagedSkill.description}\n  Source: ${sourcePath}`;
 			})
@@ -258,8 +292,7 @@ function formatSkillDocumentation(
 		if (error instanceof SkillSourceUnavailableError) {
 			return `${error.message} Then run \`${appName} ${commandName}\` to link packaged skills into an agent directory.`;
 		}
-		// No warn here: the preRun repair hook already surfaces the underlying
-		// message once per invocation, and the explicit skill command fails loudly.
+		// No warn here: the explicit skill command fails loudly.
 		return `Packaged skills could not be read. Run \`${appName} ${commandName}\` for details.`;
 	}
 }
@@ -272,6 +305,8 @@ function plannedSkills(
 	options: SkillOptions,
 	snapshot: CommandSnapshot,
 ): ReadonlyArray<PackagedSkill> {
+	const { realpathSync, statSync } = process.getBuiltinModule("node:fs");
+	const { join } = process.getBuiltinModule("node:path");
 	const skills = new Map<string, string>();
 	for (const extra of options.extras ?? []) {
 		const dir = resolvePathLike(extra);
@@ -304,6 +339,7 @@ async function buildSkills(
 		description: options.description,
 		extras: options.extras,
 	});
+	const { join } = process.getBuiltinModule("node:path");
 	return files.map((file) => ({ path: join(SKILLS_ARTIFACT, file.path), content: file.content }));
 }
 
@@ -548,7 +584,9 @@ async function installSkills(opts: {
 			// Every skill links into the same per-agent skills root; hint that root.
 			const rootHint = (agent: AgentTarget) => {
 				const outputDir = statuses[0]?.[1].get(agent)?.outputDir;
-				return outputDir ? dirname(outputDir) : "path unavailable";
+				return outputDir
+					? process.getBuiltinModule("node:path").dirname(outputDir)
+					: "path unavailable";
 			};
 			const { multiselect } = await import("@crustjs/prompts");
 			selected = await multiselect({

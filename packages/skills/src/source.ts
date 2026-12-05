@@ -1,6 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
 import type { Dirent } from "node:fs";
-import { join } from "node:path";
 
 import { artifactPath } from "@crustjs/utils/artifacts";
 import { isErrnoException } from "@crustjs/utils/error";
@@ -25,9 +23,10 @@ export interface PackagedSkill {
 export function readSkillFrontmatter(
 	sourceDir: string,
 ): Pick<PackagedSkill, "name" | "description"> {
+	const { join } = process.getBuiltinModule("node:path");
 	let content: string;
 	try {
-		content = readFileSync(join(sourceDir, SKILL_MD), "utf8");
+		content = process.getBuiltinModule("node:fs").readFileSync(join(sourceDir, SKILL_MD), "utf8");
 	} catch (error) {
 		// ENOENT: the directory is not a skill; anything else (EACCES, EISDIR) is unexpected.
 		if (!isErrnoException(error) || error.code !== "ENOENT") {
@@ -46,6 +45,8 @@ export function readSkillFrontmatter(
 export function loadPackagedSkills(
 	path: string = artifactPath(SKILLS_ARTIFACT),
 ): ReadonlyArray<PackagedSkill> {
+	const { existsSync, readdirSync } = process.getBuiltinModule("node:fs");
+	const { join } = process.getBuiltinModule("node:path");
 	const root = resolvePathLike(path);
 	let entries: Array<Dirent>;
 	try {
@@ -85,5 +86,8 @@ export function loadPackagedSkills(
 			`Packaged skills at "${root}" do not contain any skill directories. Run \`crust build\` first.`,
 		);
 	}
-	return skills.toSorted((a, b) => a.name.localeCompare(b.name));
+	// Names `crust build` accepts are lowercase ASCII and unique, so localeCompare would load ICU
+	// collation (tens of millions of instructions on Node) for the same order. A custom root's other
+	// names sort by code unit (`Beta` before `alpha`); `isValidSkillName` rejects them at install.
+	return skills.toSorted((a, b) => (a.name < b.name ? -1 : 1));
 }
