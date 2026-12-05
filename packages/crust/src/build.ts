@@ -29,6 +29,7 @@ import type { ArtifactKind } from "./artifact-kinds.ts";
 import { mergeEntryArtifacts } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
 import { execBuild, execScriptBuild } from "./bundle.ts";
+import { installCodeCacheLauncher } from "./code-cache.ts";
 import {
 	assertTargetsBuildableWithoutBun,
 	processOutput,
@@ -111,6 +112,7 @@ export const CRUST_CONFIG_KEYS = [
 	"include",
 	"external",
 	"precompute",
+	"codeCache",
 ] as const;
 
 /** The `crust` block of the user's package.json, shape-validated. */
@@ -122,6 +124,7 @@ type CrustConfig = {
 	include?: Array<string>;
 	external?: Array<string>;
 	precompute?: boolean;
+	codeCache?: boolean;
 };
 
 function isBuildRuntime(value: JsonValue): value is BuildRuntime {
@@ -216,6 +219,14 @@ export function readCrustConfig(pkg: JsonObject): CrustConfig {
 			);
 		}
 		config.precompute = crust.precompute;
+	}
+	if (crust.codeCache !== undefined) {
+		if (typeof crust.codeCache !== "boolean") {
+			throw new Error(
+				`package.json crust.codeCache must be true or false, got ${JSON.stringify(crust.codeCache)}.`,
+			);
+		}
+		config.codeCache = crust.codeCache;
 	}
 	return config;
 }
@@ -506,6 +517,8 @@ type CommonBuildPlan = DistributeBuildPlan & {
 	bytecode: boolean;
 	/** Ship `--help` and `--version` output rendered by the build (`crust.precompute`). */
 	precompute: boolean;
+	/** Run a Node package bundle with a V8 code cache (`crust.codeCache`). */
+	codeCache: boolean;
 };
 
 /**
@@ -592,6 +605,7 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 		minify: options.minify ?? true,
 		bytecode: bunBinary && (options.bytecode ?? true),
 		precompute: config.precompute ?? true,
+		codeCache: config.codeCache ?? true,
 	};
 
 	if (artifact === "package") {
@@ -678,10 +692,15 @@ async function precomputeSetup(
 	return { argvs: commandArgvs, terminal, scratch };
 }
 
+const codeCacheLine = (command: string, reason: string | undefined) =>
+	`    ${dim("Code cache:")} ${reason === undefined ? `on for ${command}` : `off for ${command}: ${reason}`}`;
+
 /**
  * Bundles a runtime package entry to `outfile`; with precomputation, the bundle imports a check
  * first and its `--help` and `--version` outputs are written beside it ({@link precomputeOutputs}).
- * Whenever precomputation is off the bundle is built as without it, and the line says why.
+ * Whenever precomputation is off the bundle is built as without it, and the line says why. A Node
+ * bundle that can run as a script gets a code cache launcher ({@link installCodeCacheLauncher});
+ * any other is built as without it, and its line says why.
  */
 async function buildPackageBundle(
 	target: "bun" | "node",
@@ -693,6 +712,38 @@ async function buildPackageBundle(
 	io: LineIO,
 ): Promise<void> {
 	const command = basename(outfile, ".js");
+	let codeCacheOff = !plan.codeCache ? "crust.codeCache is false" : undefined;
+	const codeCache = target === "node" && codeCacheOff === undefined;
+	const scriptPath = join(dirname(outfile), `_${basename(outfile)}`);
+	/**
+	 * Builds the bundle with `entryPrefix` first: in the launcher when the bundle runs with a code
+	 * cache, so precomputed output never reads the bundle; in the bundle otherwise.
+	 */
+	const bundle = async (entryPrefix?: string): Promise<void> => {
+		if (codeCache) {
+			try {
+				await execScriptBuild(target, entry, outfile, plan, runner, undefined, true);
+				codeCacheOff = await installCodeCacheLauncher(outfile, (launcherEntry) =>
+					execScriptBuild(
+						"node",
+						launcherEntry,
+						outfile,
+						{ ...plan, bunPlugins: [], external: [] },
+						runner,
+						entryPrefix,
+					),
+				);
+			} catch {
+				// The build below reports the entry's own errors.
+				codeCacheOff = "the entry does not build with import.meta replaced";
+				rmSync(scriptPath, { force: true });
+			}
+			if (codeCacheOff === undefined) {
+				return;
+			}
+		}
+		await execScriptBuild(target, entry, outfile, plan, runner, entryPrefix);
+	};
 	const precomputed = async (): Promise<number | string> => {
 		const setup = await precomputeSetup(command, entry, plan, runner, argvs);
 		if (typeof setup === "string") {
@@ -717,14 +768,7 @@ async function buildPackageBundle(
 		const sidecar = precomputedSidecarName(command);
 		writeFileSync(check, precomputedCheckSource(setup.terminal, { sidecar }));
 		try {
-			await execScriptBuild(
-				target,
-				entry,
-				outfile,
-				plan,
-				runner,
-				`import ${JSON.stringify(check)};`,
-			);
+			await bundle(`import ${JSON.stringify(check)};`);
 		} catch {
 			// The build without the check below reports the entry's own errors.
 			return "the entry does not build with the check";
@@ -749,9 +793,12 @@ async function buildPackageBundle(
 	};
 	const result = await precomputed();
 	if (typeof result === "string") {
-		await execScriptBuild(target, entry, outfile, plan, runner);
+		await bundle();
 	}
 	io.stdout(precomputeLine(command, result));
+	if (target === "node") {
+		io.stdout(codeCacheLine(command, codeCacheOff));
+	}
 }
 
 /**
