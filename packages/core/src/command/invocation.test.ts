@@ -15,7 +15,7 @@ import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { AnyCrust, CommandDefinition } from "./crust.ts";
-import { SNAPSHOT_PATH_ENV } from "./invocation.ts";
+import { SNAPSHOT_PATH_ENV } from "./execute-invocation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
 describe("Invocation pipeline internal seam — snapshot protocol", () => {

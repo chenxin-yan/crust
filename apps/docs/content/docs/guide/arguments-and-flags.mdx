@@ -133,7 +133,7 @@ alpine: sh -c echo $HOME --rm
 
 To fall back to plugins or scripts for words that name no subcommand, give the root action a `"passthrough"` argument; see [Unknown commands](/docs/guide/commands#unknown-commands).
 
-{/* TODO: remove once https://github.com/oven-sh/bun/issues/13984 ships; see the matching TODO in packages/core/src/command/invocation.ts. */}
+{/* TODO: remove once https://github.com/oven-sh/bun/issues/13984 ships; see the matching TODO in packages/core/src/command/execute-invocation.ts. */}
 
 <Callout type="warn">
   Bun currently drops a leading `--` when it runs a script

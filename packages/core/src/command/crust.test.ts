@@ -12,12 +12,8 @@ import type { ExtensionBuilder, ExtensionContext, ExtensionDefaults } from "../a
 import { CrustError } from "../errors.ts";
 import type { ArgsDef, FlagsDef, ParsedFlagValue, RunInputPayload } from "../types.ts";
 import { Crust, defineCommand } from "./crust.ts";
-import type {
-	AnyCrust,
-	CommandDefinition,
-	CommandDefinitionBuilder,
-	CommandGroupBuilder,
-} from "./crust.ts";
+import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "./crust.ts";
+import type { CommandGroupBuilder } from "./group.ts";
 import { unknownCommand } from "./router.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
