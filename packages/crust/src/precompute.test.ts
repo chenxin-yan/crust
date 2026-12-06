@@ -292,6 +292,11 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 			reason: `it reads ${name} from the environment`,
 			source: entry(`process.env.${name} === "dumb" ? "plain" : "rich"`),
 		})),
+		// Read in an exit listener the app adds after the recorder's, then in beforeExit, which comes first.
+		...["exit", "beforeExit"].map((event) => ({
+			reason: "it reads CUSTOM_FOOTER from the environment",
+			source: `process.on("${event}", () => process.getBuiltinModule("node:fs").writeSync(1, process.env.CUSTOM_FOOTER ?? "default"));\n${entry('"anon"')}`,
+		})),
 		{
 			reason: "`greet --help` prints differently in another directory, environment or platform",
 			source: entry('process.platform === "darwin" ? "mac" : "other"'),
@@ -324,6 +329,20 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		},
 		60_000,
 	);
+
+	it("stays on for a read that never runs: a finally after process.exit() in a listener", async () => {
+		// Neither Node nor Bun returns from process.exit(), so neither the passes nor a run read it.
+		expect(
+			await buildProject(
+				`process.on("beforeExit", () => { try { process.exit(); } finally { process.getBuiltinModule("node:fs").writeSync(1, process.env.CUSTOM_FOOTER ?? "default"); } });\n${entry('"anon"')}`,
+			),
+		).toEqual(["Precomputed: 3 output(s) of --help and --version for pre"]);
+		for (const argv of ARGVS) {
+			expect(run(argv, { CUSTOM_FOOTER: "custom" })).toEqual(
+				run(argv, { CUSTOM_FOOTER: "custom", FORCE_COLOR: "0" }),
+			);
+		}
+	}, 60_000);
 
 	it("stays off with crust.external", async () => {
 		// Its imports, here a package that prints a banner, run before the check would print.

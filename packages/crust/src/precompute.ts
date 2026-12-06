@@ -119,18 +119,25 @@ ${
 }
 
 /**
- * Preloaded into every pass. Records each environment key the process reads and writes them to
- * `CRUST_INTERNAL_PRECOMPUTE_RECORD` on exit (`*` when it lists the environment). `process.env`
- * becomes a recording Proxy; unset keys are also caught on the environment object's prototype,
- * which is the only way to see Bun's aliases (`Bun.env`, `import.meta.env`). With `fake`, the
- * process also reports another POSIX platform and architecture.
+ * Preloaded into every pass. Appends each environment key the process reads to
+ * `CRUST_INTERNAL_PRECOMPUTE_RECORD` as it is first read, one JSON string per line (`*` when it
+ * lists the environment), so a read in an exit listener the app adds after this one counts too;
+ * its own exit listener appends `true`, which tells the build the pass reached its exit.
+ * `process.env` becomes a recording Proxy; unset keys are also caught on the environment object's
+ * prototype, which is the only way to see Bun's aliases (`Bun.env`, `import.meta.env`). With
+ * `fake`, the process also reports another POSIX platform and architecture.
  */
 function recorderSource(fake: { platform: string; arch: string } | undefined): string {
 	return `const fs = process.getBuiltinModule("node:fs");
 const recordPath = process.env.CRUST_INTERNAL_PRECOMPUTE_RECORD;
 delete process.env.CRUST_INTERNAL_PRECOMPUTE_RECORD;
 const seen = new Set();
-const record = (key) => { if (typeof key === "string") seen.add(key); };
+const record = (key) => {
+	if (typeof key === "string" && !seen.has(key)) {
+		seen.add(key);
+		fs.appendFileSync(recordPath, JSON.stringify(key) + "\\n");
+	}
+};
 const env = process.env;
 Object.setPrototypeOf(env, new Proxy(Object.getPrototypeOf(env) ?? Object.prototype, {
 	get(target, key, receiver) { record(key); return Reflect.get(target, key, receiver); },
@@ -140,7 +147,7 @@ process.env = new Proxy(env, {
 	get(target, key) { record(key); return Reflect.get(target, key); },
 	has(target, key) { record(key); return Reflect.has(target, key); },
 	getOwnPropertyDescriptor(target, key) { record(key); return Reflect.getOwnPropertyDescriptor(target, key); },
-	ownKeys(target) { seen.add("*"); return Reflect.ownKeys(target); },
+	ownKeys(target) { record("*"); return Reflect.ownKeys(target); },
 });
 ${
 	fake === undefined
@@ -153,7 +160,7 @@ os.arch = () => ${JSON.stringify(fake.arch)};
 os.machine = () => ${JSON.stringify(fake.arch === "arm64" ? "aarch64" : "x86_64")};
 os.type = () => ${JSON.stringify(fake.platform === "darwin" ? "Darwin" : "Linux")};
 `
-}process.on("exit", () => fs.writeFileSync(recordPath, JSON.stringify([...seen])));
+}process.on("exit", () => fs.appendFileSync(recordPath, "true\\n"));
 `;
 }
 
@@ -306,13 +313,16 @@ export async function precomputeOutputs(
 			if (result === undefined || !existsSync(recordPath)) {
 				return undefined;
 			}
-			const keys = parseJsonText(readFileSync(recordPath, "utf8"));
-			for (const key of Array.isArray(keys) ? keys : []) {
-				if (typeof key === "string") {
-					read.add(key);
+			let exited = false;
+			for (const line of readFileSync(recordPath, "utf8").split("\n")) {
+				const entry = line === "" ? undefined : parseJsonText(line);
+				if (typeof entry === "string") {
+					read.add(entry);
+				} else if (entry === true) {
+					exited = true;
 				}
 			}
-			return result;
+			return exited ? result : undefined;
 		};
 		const outputs = new Map<string, string>();
 		/** Runs `batch` in both passes; the reason precomputation is off, or undefined. */
