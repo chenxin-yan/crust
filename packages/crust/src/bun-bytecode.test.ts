@@ -116,6 +116,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		options: {
 			bytecode?: boolean;
 			validate?: boolean;
+			minify?: boolean;
 			crust?: Record<string, unknown> | undefined;
 			dependencies?: Record<string, string> | undefined;
 			/** Installed ES module packages: each name's `index.js`. */
@@ -157,6 +158,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			typecheck: false,
 			bytecode: options.bytecode,
 			validate: options.validate,
+			minify: options.minify,
 			onLog: (line) => logged.push(line),
 		});
 		return logged.flatMap((line) =>
@@ -335,6 +337,26 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			rmSync(importer, { force: true });
 		}
 	}, 120_000);
+
+	it("reads import.meta from the launcher through a bundle's binding of the same name, on every Bun", async () => {
+		const files = {
+			"cli.ts":
+				'function read(__crustImportMeta) { const m = import.meta; return m.url; }\nconsole.log(String(read(1)).endsWith("/bin/pre.js"));\n',
+		};
+		for (const minify of [false, true]) {
+			expect(await buildProject(files, { bytecode: true, validate: false, minify })).toEqual([
+				"Bytecode: on for pre",
+			]);
+			for (const runtime of runtimeBuns()) {
+				expect({ minify, ...run(bin, [], runtime) }).toEqual({
+					minify,
+					stdout: "true\n",
+					stderr: "",
+					status: 0,
+				});
+			}
+		}
+	}, 60_000);
 
 	it("gives each launcher a program imports at once its own import.meta in the ESM form", async () => {
 		// The app waits when PRE_SLOW names its directory, so the other launchers run meanwhile.

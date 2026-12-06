@@ -6,7 +6,6 @@ import { runProcess } from "@crustjs/utils/process";
 
 import { runBuildProcess } from "./bundle.ts";
 import {
-	CODE_CACHE_IMPORT_META,
 	compileAsFunctionBody,
 	readImportMetaFromLauncher,
 	scriptErrorReason,
@@ -22,7 +21,6 @@ const IDENTITY_TIMEOUT_MS = 30_000;
  * instructions per run (Bun 1.4.4, 61.76 against 60.13).
  */
 const LAUNCHER_META = 'globalThis[Symbol.for("crust.importMeta")]';
-const META = CODE_CACHE_IMPORT_META;
 
 /**
  * Gives a Bun package bundle a bytecode build, behind a launcher at `outfile` that runs it only on
@@ -96,7 +94,7 @@ export async function installBytecodeLauncher(
 		const wrapper = join(workDir, "wrapper.js");
 		await writeFile(
 			wrapper,
-			`"use strict";\nmodule.exports = async function (${META}) {\n${body}\n};\n`,
+			`"use strict";\nmodule.exports = async function (${read.name}) {\n${body}\n};\n`,
 		);
 		const outdir = join(workDir, "out");
 		const metafile = join(workDir, "meta.json");
@@ -152,7 +150,7 @@ export async function installBytecodeLauncher(
 		const notLaunched = `${esmName} runs only through its launcher: run or import ${basename(outfile)} instead`;
 		await writeFile(
 			join(binDir, esmName),
-			`// @bun\nconst ${META}=${LAUNCHER_META}?.get(import.meta.url);if(${META}===undefined)throw new Error(${JSON.stringify(notLaunched)});${LAUNCHER_META}.delete(import.meta.url);${body}`,
+			`// @bun\nconst ${read.name}=${LAUNCHER_META}?.get(import.meta.url);if(${read.name}===undefined)throw new Error(${JSON.stringify(notLaunched)});${LAUNCHER_META}.delete(import.meta.url);${body}`,
 		);
 		const launcherEntry = join(workDir, "launcher.js");
 		await writeFile(launcherEntry, launcherSource(identity.stdout, bytecodeName, esmName));

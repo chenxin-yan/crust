@@ -1085,6 +1085,38 @@ describe("build", () => {
 		60_000,
 	);
 
+	// A binding of the bundle named like the launcher's import.meta must not hide it.
+	it.skipIf(process.platform === "win32" || which("node") === null)(
+		"reads import.meta from the launcher through a bundle's binding of the same name",
+		async () => {
+			for (const minify of [false, true]) {
+				writeProject(
+					{ name: "node-cli", crust: { runtime: "node", artifact: "package" } },
+					'function read(__crustImportMeta) { const m = import.meta; return m.url; }\nconsole.log(String(read(1)).endsWith("/bin/node-cli.js"));\n',
+				);
+				const logged: Array<string> = [];
+				await build({ cwd: tmpDir, validate: false, minify, onLog: (text) => logged.push(text) });
+				expect(logged.map((text) => text.trim())).toContain("Code cache: on for node-cli");
+				const { stdout, stderr, status } = spawnSync(
+					which("node")!,
+					[join(stageDir, "root", "bin", "node-cli.js")],
+					{
+						encoding: "utf8",
+						env: { PATH: process.env.PATH, XDG_CACHE_HOME: join(tmpDir, "cache") },
+						timeout: 20_000,
+					},
+				);
+				expect({ minify, stdout, stderr, status }).toEqual({
+					minify,
+					stdout: "true\n",
+					stderr: "",
+					status: 0,
+				});
+			}
+		},
+		60_000,
+	);
+
 	// POSIX only: it expects "\n" line ends and sets XDG_CACHE_HOME, which Windows does not read.
 	it.skipIf(process.platform === "win32" || which("node") === null || which("bun") === null)(
 		"runs a Node package's code cache launcher under Bun, without a cache",

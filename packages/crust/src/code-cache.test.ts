@@ -57,6 +57,14 @@ describe("toScriptBody", () => {
 		).toEqual({
 			body: '"use strict";(async function(__crustImportMeta){\nconst m=__crustImportMeta;f(__crustImportMeta?.env,{...__crustImportMeta?.env},typeof __crustImportMeta,__crustImportMeta["main"],m.url,"import.meta",`import.meta ${__crustImportMeta.dirname}`);//import.meta\n\n})',
 		});
+		// A name the bundle contains, here a parameter that would hide the launcher's, is not used.
+		expect(
+			toScriptBody(
+				"function read(__crustImportMeta){const m=import.meta;return m.url}console.log(read(1),__crustImportMeta1);",
+			),
+		).toEqual({
+			body: '"use strict";(async function(__crustImportMeta2){\nfunction read(__crustImportMeta){const m=__crustImportMeta2;return m.url}console.log(read(1),__crustImportMeta1);\n})',
+		});
 		expect(toScriptBody("console.log(import.meta.url;")).toMatchObject({
 			reason: expect.stringMatching(/^acorn cannot parse it \(.+\)$/),
 		});
@@ -127,7 +135,7 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 	};
 
 	const BUNDLE =
-		"const f = () => process.argv[2];\nawait 0;\nconsole.log(f(), this, __crustImportMeta.filename === process.argv[1], __crustImportMeta.url.endsWith('/cli.js'));\nprocess.exitCode = 3;\n";
+		"const f = () => process.argv[2];\nawait 0;\nconsole.log(f(), this, import.meta.filename === process.argv[1], import.meta.url.endsWith('/cli.js'));\nprocess.exitCode = 3;\n";
 	const OUTPUT = { status: 3, stdout: "a undefined true true\n", stderr: "" };
 
 	it("leaves a header on the first run, writes the cache on the second and reads it after", async () => {

@@ -9,12 +9,11 @@ import type { AnyNode, Program } from "acorn";
 import { isNode } from "./lazy-commands.ts";
 import { NODE_BUILTIN_MODULES } from "./node-builtins.ts";
 
-/** The parameter that stands for the launcher's `import.meta` in a bundle run as a function body. */
-export const CODE_CACHE_IMPORT_META = "__crustImportMeta";
-
 /**
  * `code`, a one-file bundle as Bun wrote it, with every `import.meta` in it (not a string or a
- * comment that mentions it) read from the launcher's, or why not.
+ * comment that mentions it) read from the launcher's, or why not. The function the bundle runs in
+ * takes the launcher's `import.meta` as `name`, `__crustImportMeta` with the first number that
+ * makes it a name the bundle does not contain anywhere, so no binding of the bundle hides it.
  *
  * Each read keeps the value it has in the plain bundle, which is the same output of Bun:
  * - Bun has already resolved what it resolves per module (it folds an imported module's
@@ -25,9 +24,15 @@ export const CODE_CACHE_IMPORT_META = "__crustImportMeta";
  *   `filename`, `dirname`, `resolve`, `main`, and Bun's `dir`, `path`, `file`, `require` and
  *   `env`.
  */
-export function readImportMetaFromLauncher(code: string): { code: string } | { reason: string } {
+export function readImportMetaFromLauncher(
+	code: string,
+): { code: string; name: string } | { reason: string } {
+	let name = "__crustImportMeta";
+	for (let suffix = 1; code.includes(name); suffix++) {
+		name = `__crustImportMeta${suffix}`;
+	}
 	if (!code.includes("import.meta")) {
-		return { code };
+		return { code, name };
 	}
 	let program: Program;
 	try {
@@ -53,9 +58,9 @@ export function readImportMetaFromLauncher(code: string): { code: string } | { r
 	visit(program);
 	let rewritten = code;
 	for (const meta of metas.toSorted((a, b) => b.start - a.start)) {
-		rewritten = `${rewritten.slice(0, meta.start)}${CODE_CACHE_IMPORT_META}${rewritten.slice(meta.end)}`;
+		rewritten = `${rewritten.slice(0, meta.start)}${name}${rewritten.slice(meta.end)}`;
 	}
-	return { code: rewritten };
+	return { code: rewritten, name };
 }
 
 /**
@@ -71,10 +76,6 @@ export const NODE_BUILTIN_FILTER = `^(?:${[...NODE_BUILTIN_MODULES]
 			: [name.startsWith("node:") ? RegExp.escape(name) : `(?:node:)?${RegExp.escape(name)}`],
 	)
 	.join("|")})$`;
-
-// A function, not an arrow, so top-level `this` stays undefined as in a module. Async, so a
-// top-level await still works. On the first line, so every line of the bundle keeps its number.
-const SCRIPT_PREFIX = `"use strict";(async function(${CODE_CACHE_IMPORT_META}){\n`;
 
 /**
  * The bundle (without its shebang) as the body of a function a `vm.Script` returns, or why it
@@ -102,7 +103,9 @@ export function toScriptBody(output: string): { body: string } | { reason: strin
 		(_, name: string | undefined) =>
 			`const{createRequire:${name ?? "createRequire"}}=process.getBuiltinModule("node:module");`,
 	);
-	const body = `${SCRIPT_PREFIX}${code}\n})`;
+	// A function, not an arrow, so top-level `this` stays undefined as in a module. Async, so a
+	// top-level await still works. On the first line, so every line of the bundle keeps its number.
+	const body = `"use strict";(async function(${read.name}){\n${code}\n})`;
 	try {
 		void new Script(body);
 		compileAsFunctionBody(code);
