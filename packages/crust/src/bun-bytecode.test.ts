@@ -434,10 +434,10 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		expect(run(bin, [])).toEqual({ stdout: `${70 * 1024}\n`, stderr: "", status: 0 });
 	}, 60_000);
 
-	it("loads a crust.external package at run time as the plain bundle does, on any Bun", async () => {
+	it("loads a crust.external package at run time with import() and require() as the plain bundle does, on any Bun", async () => {
 		const files = {
 			"cli.ts":
-				'const loaded = await import("side").then(() => true, () => false);\nconsole.log(JSON.stringify({ loaded, initialized: globalThis.initialized ?? false }));\n',
+				'let required = false;\ntry {\n\trequired = require("side").id;\n} catch {}\nconst loaded = await import("side").then(() => true, () => false);\nconsole.log(JSON.stringify({ required, loaded, initialized: globalThis.initialized ?? false }));\n',
 		};
 		const options = {
 			validate: false,
@@ -465,12 +465,16 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 				"globalThis.initialized = true;\nexport const id = 6;\n",
 			);
 			for (const runtime of runtimeBuns()) {
-				expect(run(plainDir!, [], runtime).stdout).toBe('{"loaded":true,"initialized":true}\n');
+				expect(run(plainDir!, [], runtime).stdout).toBe(
+					'{"required":6,"loaded":true,"initialized":true}\n',
+				);
 				expect(run(bytecodeDir!, [], runtime)).toEqual(run(plainDir!, [], runtime));
 			}
 			rmSync(join(installed, "node_modules", "side"), { recursive: true });
 			for (const runtime of runtimeBuns()) {
-				expect(run(plainDir!, [], runtime).stdout).toBe('{"loaded":false,"initialized":false}\n');
+				expect(run(plainDir!, [], runtime).stdout).toBe(
+					'{"required":false,"loaded":false,"initialized":false}\n',
+				);
 				expect(run(bytecodeDir!, [], runtime)).toEqual(run(plainDir!, [], runtime));
 			}
 		} finally {
