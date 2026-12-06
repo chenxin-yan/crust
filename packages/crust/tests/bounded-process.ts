@@ -24,12 +24,12 @@ type RunningProcess = { stop: (reason: string) => void; closed: Promise<unknown>
 
 const running = new Set<RunningProcess>();
 
-/** runProcess (same Windows command-shim handling and result, plus the exit signal) with a kill deadline. */
+/** runProcess (same Windows command-shim handling and result) with a kill deadline. */
 export async function runBoundedProcess(
 	command: string,
 	args: ReadonlyArray<string>,
 	options: BoundedProcessOptions,
-): Promise<RunProcessResult & { signal: NodeJS.Signals | null }> {
+): Promise<RunProcessResult> {
 	const windowsShimCommand = getWindowsShimCommand(command, args, undefined);
 	const child = spawn(windowsShimCommand?.command ?? command, windowsShimCommand?.args ?? args, {
 		cwd: options.cwd,

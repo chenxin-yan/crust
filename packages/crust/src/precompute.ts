@@ -13,6 +13,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import type { CommandSnapshot } from "@crustjs/core/tooling";
 import { parseJsonText } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
+import type { RunProcessResult } from "@crustjs/utils/process";
 
 import type { BuildRunner } from "./compilers.ts";
 
@@ -305,7 +306,7 @@ export async function precomputeOutputs(
 				env[runtime.preloadFlag === "--preload" ? "BUN_OPTIONS" : "NODE_OPTIONS"] =
 					`${runtime.preloadFlag} ${pass.recorder}`;
 			}
-			let result: PassOutput;
+			let result: RunProcessResult;
 			try {
 				// Collected, so stdin is the null device: the one stdin the shipped check accepts.
 				result = await runProcess(command, args, {
@@ -329,7 +330,7 @@ export async function precomputeOutputs(
 			return exited
 				? result
 				: {
-						failure: `it ended (exit status ${result.exitCode ?? "none: a signal"}) before its exit event${result.stderr === "" ? "" : `: ${result.stderr.trim().split("\n").at(-1)}`}`,
+						failure: `it ended (${result.signal ?? `exit status ${result.exitCode}`}) before its exit event${result.stderr === "" ? "" : `: ${result.stderr.trim().split("\n").at(-1)}`}`,
 					};
 		};
 		const outputs = new Map<string, string>();
