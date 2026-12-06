@@ -76,7 +76,7 @@ Choose it when something other than the CLI owns the links into agent directorie
 
 - It takes the `extras`, `name`, `description`, and `generated` options of [`skills()`](#enable-discovery-and-installation), with the same meaning.
 - The files are the ones `skills()` writes, [artifacts](/docs/modules/crust#extension-artifacts) owned by `crust:skills` and shipped beside the CLI. The generated skill documents the application's commands, so it has no `skills` command to list.
-- `skillFiles` has the id of `skills`: `only: [skillFiles]` limits a [command section](#command-sections) to the skills renderer. Register one of the two, since a later registration of an id replaces the earlier one.
+- `skillFiles` has the id of `skills`: `only: [skillFiles]` limits a [command section](#command-sections) to the skills renderer. Register one of the two: the later registration replaces the earlier one whole, so `skills()` after `skillFiles()` ignores the options given to `skillFiles()`, and `skillFiles()` after `skills()` removes the command, link repair, and help section.
 
 ## Link lifecycle and ownership
 

@@ -741,24 +741,20 @@ const AGENT_FLAG_DESCRIPTION =
 	"Agent to link besides the shared .agents/skills folder, repeatable; ids are listed at https://crustjs.com/docs/modules/skills#supported-agents";
 const SKILL_FLAG_DESCRIPTION = "Packaged skill name, repeatable";
 
-const SCOPE_FLAG = {
-	scope: {
-		type: "string",
-		choices: ["project", "global"],
-		description: SCOPE_FLAG_DESCRIPTION,
-	},
+const SCOPE = {
+	type: "string",
+	choices: ["project", "global"],
+	description: SCOPE_FLAG_DESCRIPTION,
 } as const;
+const SKILL = { type: "string", multiple: true, description: SKILL_FLAG_DESCRIPTION } as const;
 
-const SKILL_FLAG = {
-	skill: {
-		type: "string",
-		multiple: true,
-		description: SKILL_FLAG_DESCRIPTION,
-	},
-} as const;
+const SCOPE_FLAG = { scope: SCOPE } as const;
+const SKILL_FLAG = { skill: SKILL } as const;
 
+// No spread or member access at module level: a bundler keeps either, and with them these
+// definitions, in a CLI that imports only `skillFiles` from the built package.
 const INSTALL_FLAGS = {
-	...SCOPE_FLAG,
+	scope: SCOPE,
 	all: {
 		type: "boolean",
 		description: INSTALL_ALL_DESCRIPTION,
@@ -768,7 +764,7 @@ const INSTALL_FLAGS = {
 		multiple: true,
 		description: AGENT_FLAG_DESCRIPTION,
 	},
-	...SKILL_FLAG,
+	skill: SKILL,
 } as const;
 
 type SkillActionContext = SkillIO & {

@@ -6,15 +6,18 @@ import { fileURLToPath } from "node:url";
 
 import { expect, it } from "vite-plus/test";
 
-/** The bundle `crust build` makes of a CLI extended with `extension`, an expression over the package's exports. */
-function crustBuiltBundle(extension: string): string {
+/**
+ * The bundle `crust build` makes of a CLI extended with `extension`, an expression over the
+ * package's exports, imported from `module`.
+ */
+function crustBuiltBundle(extension: string, module = "./index.ts"): string {
 	const dir = mkdtempSync(join(tmpdir(), "crust-skills-build-hook-"));
 	try {
 		const entry = join(dir, "cli.ts");
 		writeFileSync(
 			entry,
 			`import { Crust } from ${JSON.stringify(fileURLToPath(import.meta.resolve("@crustjs/core")))};
-import { skills, skillFiles } from ${JSON.stringify(fileURLToPath(new URL("./index.ts", import.meta.url)))};
+import { skills, skillFiles } from ${JSON.stringify(fileURLToPath(new URL(module, import.meta.url)))};
 await new Crust("demo").extend(${extension}).action(() => {}).execute();
 `,
 		);
@@ -52,11 +55,14 @@ it("leaves the skill renderer out of a Crust-built bundle", () => {
 });
 
 it("leaves the renderer, the command and link repair out of a Crust-built skillFiles() bundle", () => {
-	const bundle = crustBuiltBundle("skillFiles()");
+	// The built package is one file, where a bundler keeps what module-level code touches; from
+	// source it would drop the whole command module and prove nothing.
+	const bundle = crustBuiltBundle("skillFiles()", "../dist/index.js");
 
 	expect(bundle).not.toContain(RENDERER);
 	expect(bundle).not.toContain(LINK_REPAIR);
-	// The install command's agent prompt and the agent catalogue.
+	// The install command's agent prompt, its flags, and the agent catalogue.
 	expect(bundle).not.toContain("Select agents to link");
+	expect(bundle).not.toContain("Packaged skill name");
 	expect(bundle).not.toContain("claude-code");
 });
