@@ -3,7 +3,6 @@ import { SourceMap } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 
 import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
-import { runProcess } from "@crustjs/utils/process";
 import { parse } from "acorn";
 import type { AnyNode, Program } from "acorn";
 
@@ -14,10 +13,10 @@ import {
 	compileAsFunctionBody,
 	scriptErrorReason,
 } from "./code-cache.ts";
+import { evaluateWithRunner } from "./compilers.ts";
 import type { BuildRunner } from "./compilers.ts";
 import { isNode } from "./lazy-commands.ts";
 
-const IDENTITY_TIMEOUT_MS = 30_000;
 /**
  * Where each launcher leaves its `import.meta` for the ESM form, which has its own: a `Map` under
  * the form's URL, which the form reads and deletes at its first statement. Not a function the form
@@ -81,12 +80,12 @@ export async function installBytecodeLauncher(
 	let installed = false;
 	try {
 		// In the directory the bytecode build runs in, where a version manager picks the same Bun.
-		const identity = await runProcess(
-			runner.command,
-			["-e", 'process.stdout.write(Bun.version + "+" + Bun.revision)'],
-			{ env: runner.env, cwd: workDir, timeout: IDENTITY_TIMEOUT_MS },
-		).catch(() => undefined);
-		if (identity?.exitCode !== 0 || !/^\d+\.\d+\.\d+\S*\+[0-9a-f]+$/.test(identity.stdout)) {
+		const identity = (
+			await evaluateWithRunner(runner, 'Bun.version + "+" + Bun.revision', { cwd: workDir }).catch(
+				() => undefined,
+			)
+		)?.value;
+		if (identity === undefined || !/^\d+\.\d+\.\d+\S*\+[0-9a-f]+$/.test(identity)) {
 			return `could not read the version of the Bun that compiles it (${runner.command})`;
 		}
 		const bundlePath = join(workDir, basename(outfile));
@@ -177,7 +176,7 @@ export async function installBytecodeLauncher(
 			`// @bun\nconst ${META}=${LAUNCHER_META}?.get(import.meta.url);if(${META}===undefined)throw new Error(${JSON.stringify(notLaunched)});${LAUNCHER_META}.delete(import.meta.url);const ${META_URL}=${META}.url;${body}`,
 		);
 		const launcherEntry = join(workDir, "launcher.js");
-		await writeFile(launcherEntry, launcherSource(identity.stdout, bytecodeName, esmName));
+		await writeFile(launcherEntry, launcherSource(identity, bytecodeName, esmName));
 		await buildLauncher(launcherEntry);
 		installed = true;
 		return undefined;
