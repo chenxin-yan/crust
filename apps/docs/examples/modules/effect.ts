@@ -91,4 +91,24 @@ const program = tryCrust(() => {
 }).pipe(Effect.catchTag("CrustParseError", (error) => Effect.succeed(error.details?.flag)));
 //#endregion
 
-export { program };
+//#region schemas
+import { standardSchema } from "@crustjs/effect";
+import { Schema } from "effect";
+
+const Status = Schema.Struct({ port: Schema.Finite, state: Schema.Literals(["up", "down"]) });
+
+new Crust("status")
+	.output(standardSchema(Status))
+	.flags({ port: { type: "string", schema: standardSchema(Schema.FiniteFromString) } })
+	.action(({ flags }) => ({ port: flags.port, state: "up" }));
+//#endregion
+
+//#region error-code
+import { Data } from "effect";
+
+class Unreachable extends Data.TaggedError("Unreachable")<{ readonly message: string }> {
+	readonly code = "UNREACHABLE";
+}
+//#endregion
+
+export { program, Unreachable };

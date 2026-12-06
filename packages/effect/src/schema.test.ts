@@ -1,0 +1,64 @@
+import { Crust } from "@crustjs/core";
+import { Schema } from "effect";
+import { describe, expect, it } from "vite-plus/test";
+
+import { standardSchema } from "./schema.ts";
+
+const Status = Schema.Struct({ id: Schema.Finite, state: Schema.Literals(["up", "down"]) });
+
+describe("standardSchema", () => {
+	it("publishes a command's output as JSON Schema and fails a result that does not match with OUTPUT", async () => {
+		// SAFETY: simulates an action whose value does not match its type, such as an unchecked API response.
+		const broken = { id: 1, state: "sideways" } as unknown as typeof Status.Type;
+		const app = new Crust("cli")
+			.output(standardSchema(Status))
+			.flags({ broken: { type: "boolean" } })
+			.action(({ flags }) => (flags.broken ? broken : { id: 1, state: "up" as const }));
+
+		expect((await app.snapshot()).outputSchema).toMatchObject({
+			type: "object",
+			properties: { id: { type: "number" }, state: { enum: ["up", "down"] } },
+			required: ["id", "state"],
+		});
+		expect(await app.run([])).toMatchObject({
+			status: "completed",
+			result: { id: 1, state: "up" },
+		});
+		expect(await app.run([], { flags: { broken: true } })).toMatchObject({
+			status: "failed",
+			error: { code: "OUTPUT", details: { issues: [{ path: "state" }] } },
+		});
+	});
+
+	it("validates an argument and a flag and publishes the JSON Schema of what each accepts", async () => {
+		const app = new Crust("cli")
+			.args({ name: "level", schema: standardSchema(Schema.Literals(["low", "high"])) })
+			.flags({ port: { type: "string", schema: standardSchema(Schema.FiniteFromString) } })
+			.action(({ args, flags }) => ({ level: args.level, port: flags.port }));
+
+		const snapshot = await app.snapshot();
+		expect(snapshot.args[0]?.inputSchema).toMatchObject({ enum: ["low", "high"] });
+		expect(snapshot.flags.port?.inputSchema).toMatchObject({ type: "string" });
+		expect(await app.run([], { args: { level: "high" }, flags: { port: "8080" } })).toMatchObject({
+			status: "completed",
+			result: { level: "high", port: 8080 },
+		});
+		expect(await app.run([], { args: { level: "high" }, flags: { port: "eighty" } })).toMatchObject(
+			{
+				status: "failed",
+				error: { code: "VALIDATION", details: { issues: [{ path: "flags.port" }] } },
+			},
+		);
+	});
+
+	it("passes its options to the validator", async () => {
+		const loose = standardSchema(Status);
+		const strict = standardSchema(Status, { parseOptions: { onExcessProperty: "error" } });
+		const value = { id: 1, state: "up", extra: true };
+
+		expect(await loose["~standard"].validate(value)).toEqual({ value: { id: 1, state: "up" } });
+		expect(await strict["~standard"].validate(value)).toMatchObject({
+			issues: [{ path: ["extra"] }],
+		});
+	});
+});

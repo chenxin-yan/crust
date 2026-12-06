@@ -33,6 +33,7 @@ Each `handler()` invocation runs one Effect program, provided with every `layer(
 | Layer-backed Context             | `.provide(db())`, `.use(db)`, `ctx.db` | `yield* Db`: services are provided automatically       |
 | Plain Context inside a program   | `defineContext("config").setup(…)`     | `yield* service(config)`                               |
 | Throwing Crust code in a program | prompts, `CrustError`, `AbortError`    | `tryCrust(() => …)`: tagged failure or interruption    |
+| Effect schema                    | `.output(…)`, `schema: …`              | `standardSchema(S)`: validation and JSON Schema        |
 
 ### Error outcomes
 
@@ -49,6 +50,12 @@ The program and Layer builds run with the invocation's `signal`, so caller cance
 - A `Data.TaggedError` without a `message` field has an empty message, so it prints its tag (`Error: NotFound`, `{"message":"NotFound"}` under `--json`). Declare a `message` field to say what went wrong.
 - Interruption always becomes an `AbortError`, even when the caller aborted with a custom reason such as a `TimeoutError`.
 - Layer finalizers still run; uninterruptible acquisition must settle before cleanup finishes.
+
+[`--json`](/docs/modules/extensions/json#behavior) and [MCP](/docs/modules/mcp#results) report an error's `code`, never its `_tag`. A tagged error that belongs to the CLI's machine-readable contract declares one:
+
+<include lang="ts">../../../examples/modules/effect.ts#error-code</include>
+
+`--json` then prints `{"code":"UNREACHABLE","message":"…"}` and MCP `UNREACHABLE: …`. Without a `code`, `--json` prints only the message and MCP labels the error with its `name`, which `Data.TaggedError` sets to the tag. A code is an identifier-like string: a letter, then up to 63 letters, digits, `_`, `.`, or `-`. Crust does not derive it from the tag: a code is a published contract, and renaming the class would change it.
 
 ## `layer(name, layer)`
 
@@ -116,6 +123,18 @@ To recover, for example in a configuration diagnostic, catch `CrustEnvError`:
 Tests can bypass environment reads and validation with the same factory's `.of()`:
 
 <include lang="ts">../../../examples/modules/effect-env.ts#env-testing</include>
+
+## Schemas
+
+<include lang="ts">../../../examples/modules/effect.ts#schemas</include>
+
+`standardSchema(schema, options?)` makes an Effect schema one that Crust can both validate with and describe, for [`.output()`](/docs/api/crust#outputschema) or the [`schema`](/docs/guide/values-and-validation#schema-backed-definitions) of an argument or a flag. It returns the same schema with both Standard interfaces: `Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(schema, options))`, where `options` are those of `Schema.toStandardSchemaV1`.
+
+- Validation decodes. The action returns the schema's `Encoded` type, or the schema receives the raw argument or flag value, and the command gets its `Type`.
+- `Schema.toStandardSchemaV1(S)` alone validates but has no JSON Schema, and nothing reports that: the command's skill page, [`schema`](/docs/modules/extensions/schema) output, and MCP tool lack it.
+- `Schema.toStandardJSONSchemaV1(S)` alone is a declaration for `.output()`: it types the result and publishes its JSON Schema, and nothing is validated at run time. `S` must not transform, so `Encoded` and `Type` are the same.
+- `Schema.Number` accepts `NaN` and `Infinity`, and its JSON Schema says so. `Schema.Finite` is a plain JSON number.
+- A schema whose decoding requires a service is a compile error.
 
 ## Tagged errors
 

@@ -17,3 +17,4 @@ export {
 	service,
 } from "./handler.ts";
 export { layer, type LayerValue } from "./layer.ts";
+export { standardSchema } from "./schema.ts";
