@@ -657,7 +657,10 @@ export function defineConfig<
 			// Converted here, so an error names the file; core converts the same words again.
 			const file = await fromFiles(key, def, read);
 			if (file === undefined) {
-				hints[flagName] = await inFiles(key);
+				// Core names a hint only for a required flag.
+				if (flag.required) {
+					hints[flagName] = await inFiles(key);
+				}
 				continue;
 			}
 			// In the shape of the flag that takes it, which a command may make differ from the setting.
@@ -820,7 +823,7 @@ export function defineConfig<
 				const variables = [def.env ?? []].flat().map((variable) => `$${variable}`);
 				throw new CrustError(
 					"VALIDATION",
-					`Missing setting "${key}" of ${name}: set ${[...variables, await inFiles(key)].join(" or ")}.`,
+					`Missing setting "${key}" of ${name}: set ${[...variables, await inFiles(key)].join(" or ")}`,
 				);
 			}
 			return value;

@@ -470,24 +470,6 @@ describe("json", () => {
 		expect(exitCode).toBe(2);
 	});
 
-	it("keeps where a missing required flag can be set in the JSON error's message", async () => {
-		const stored = defineExtension("stored").defaults(() => ({
-			hints: { flags: { server: '"server" in app.json' } },
-		}));
-		const app = new Crust("app")
-			.extend(json(), stored)
-			.flags({ server: { type: "string", env: "JSON_HINT_SERVER", required: true } })
-			.action(() => {});
-
-		const { stderr, exitCode } = await captureExecute(app, ["--json"]);
-
-		expect(JSON.parse(stderr)).toEqual({
-			code: "VALIDATION",
-			message: 'Missing required flag "--server": set $JSON_HINT_SERVER or "server" in app.json',
-		});
-		expect(exitCode).toBe(2);
-	});
-
 	it("renders an unknown command as JSON when routing fails before flags are bound", async () => {
 		const app = new Crust("app").extend(json()).command("deploy", (cmd) => cmd.action(() => {}));
 

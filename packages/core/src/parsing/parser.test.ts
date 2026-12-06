@@ -8,6 +8,7 @@ import type { ExtensionDefaults } from "../api/extension.ts";
 import { Crust } from "../command/crust.ts";
 import { createCommandNode } from "../command/node.ts";
 import { CrustError } from "../errors.ts";
+import type { FlagsDef } from "../types.ts";
 import { parseArgs, parseFlagValues, parseStructured, validateParsed } from "./parser.ts";
 
 /** Surface a deferred value error the way the invocation's terminal step does. */
@@ -950,6 +951,53 @@ describe("parseArgs \u2014 env fallback", () => {
 		expect(missing(["api", "--token", "t", "--region", "eu"], stored, profile)).toBe(
 			'Missing required flag "--name"',
 		);
+	});
+
+	it("names no place for a required list given empty, a prototype member's name, or a hidden member", () => {
+		const missing = (
+			flags: FlagsDef,
+			argv: Array<string>,
+			env: Record<string, string>,
+			hints: NonNullable<ExtensionDefaults["hints"]>,
+		) => {
+			const cmd = makeNode({ meta: "test", flags });
+			try {
+				validateParsed(cmd, parseArgs(cmd, argv, env), [hints]);
+			} catch (error) {
+				return (error as Error).message;
+			}
+			return undefined;
+		};
+		const tags = {
+			tags: { type: "string", multiple: true, delimiter: ",", env: "APP_TAGS", required: true },
+		} as const;
+		const stored = { flags: { tags: "a place" } };
+		// The empty list was given, so the variable and the stored value do not apply.
+		expect(missing(tags, ["--tags", ""], { APP_TAGS: "a" }, stored)).toBe(
+			'Missing required flag "--tags"',
+		);
+		expect(missing(tags, [], {}, stored)).toBe(
+			'Missing required flag "--tags": set $APP_TAGS or a place',
+		);
+		// `{}` has a `constructor` on its prototype, which is no hint.
+		expect(
+			missing({ constructor: { type: "string", required: true } } as const, [], {}, { flags: {} }),
+		).toBe('Missing required flag "--constructor"');
+		const scope = (hidden: boolean) =>
+			({
+				scope: {
+					type: "exclusive",
+					required: true,
+					flags: {
+						"org-id": { type: "string", env: "APP_ORG" },
+						all: { type: "boolean", env: "APP_ALL", hidden },
+					},
+				},
+			}) as const;
+		expect(missing(scope(false), [], {}, {})).toBe(
+			'Missing one of the required flags "--org-id", "--all": set $APP_ORG or $APP_ALL',
+		);
+		expect(missing(scope(true), [], {}, {})).toBe('Missing required flag "--org-id": set $APP_ORG');
 	});
 
 	it("runs env values through the same coercion, choices, and parse path as argv", () => {

@@ -542,7 +542,7 @@ type MissingHints = ReadonlyArray<NonNullable<ExtensionDefaults["hints"]>>;
  * first, then every hook's hints for `name`. Empty when the value can be set nowhere else.
  */
 function settableIn(
-	variables: FlagDef["env"],
+	variables: string | ReadonlyArray<string> | undefined,
 	hints: MissingHints | undefined,
 	kind: "args" | "flags",
 	name: string,
@@ -566,18 +566,24 @@ function validateRequiredFlags<F extends FlagsDef>(
 	flagsDef: F,
 	resolvedFlags: RawParsedFlags<F>,
 	hints?: MissingHints,
+	sources?: Readonly<Record<string, ValueSource>>,
 ): void {
 	for (const [name, def] of flagEntries(flagsDef)) {
 		if (def.required === true && def.default === undefined) {
 			const value = resolvedFlags[name];
 			if (value === undefined || (def.multiple && Array.isArray(value) && value.length === 0)) {
 				const names = def.flags ? listedMembers(def.flags) : [name];
+				// A group is satisfied through a member's variable; hidden members stay unnamed.
+				const variables = def.flags
+					? Object.values(def.flags).flatMap((member) => (member.hidden ? [] : (member.env ?? [])))
+					: def.env;
 				throw new CrustError(
 					"VALIDATION",
 					(names.length === 1
 						? `Missing required flag "--${names[0]}"`
 						: `Missing one of the required flags ${quoteFlags(names)}`) +
-						settableIn(def.env, hints, "flags", name),
+						// A supplied empty list: neither the variable nor a stored value applies to it.
+						(sources?.[name] === undefined ? settableIn(variables, hints, "flags", name) : ""),
 				);
 			}
 		}
@@ -1588,7 +1594,7 @@ export function validateParsed<A extends ArgsDef = ArgsDef, F extends FlagsDef =
 
 	validateRequiredArgs(command.args, parsed.args, hints);
 	if (flagsMayDeclare(command.effectiveFlags, "required")) {
-		validateRequiredFlags(command.effectiveFlags, parsed.flags, hints);
+		validateRequiredFlags(command.effectiveFlags, parsed.flags, hints, parsed.sources.flags);
 	}
 	if (flagsMayDeclare(command.effectiveFlags, "requires")) {
 		validateRequires(command.effectiveFlags, parsed.flags, parsed.sources.flags);

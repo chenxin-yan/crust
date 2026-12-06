@@ -375,8 +375,9 @@ export interface ExtensionDefaults {
 	 * a list, each worded to follow "set", such as `"region" in acme.config.json`. Core names them
 	 * only in the error for a required argument or flag that is still missing at validation, after
 	 * the flag's `env` variables: `Missing required flag "--region": set $ACME_REGION or "region"
-	 * in acme.config.json`. Every Extension's hints for a name are kept, in `.extend()` order. A
-	 * hint binds nothing and leaves `ctx.sources` as it is.
+	 * in acme.config.json`. Every Extension's hints for a name are kept, in `.extend()` order, and
+	 * an exclusive group is keyed by its own name. A hint binds nothing and leaves `ctx.sources`
+	 * as it is.
 	 */
 	readonly hints?:
 		| {

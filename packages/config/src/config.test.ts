@@ -545,7 +545,7 @@ describe("get, list and set", () => {
 			user: { org: { type: "string", env: "ACME_ORG", required: true } },
 		});
 		await expect(config.get("org")).rejects.toThrow(
-			`Missing setting "org" of acme: set $ACME_ORG or "org" in ${userFile()}.`,
+			`Missing setting "org" of acme: set $ACME_ORG or "org" in ${userFile()}`,
 		);
 	});
 
@@ -585,7 +585,7 @@ describe("get, list and set", () => {
 				exitCode: 2,
 			});
 			await expect(config.get(key)).rejects.toThrow(
-				`Missing setting "${key}" of acme: set ${where}.`,
+				`Missing setting "${key}" of acme: set ${where}`,
 			);
 		}
 	});
