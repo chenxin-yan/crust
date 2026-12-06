@@ -16,11 +16,16 @@ import {
 
 const io = { stdout: () => {}, stderr: () => {} };
 
-const ok: RunProcessResult = { exitCode: 0, stdout: "", stderr: "" };
+const ok: RunProcessResult = { exitCode: 0, signal: null, stdout: "", stderr: "" };
 
 /** Real `npm view <spec> version --json` shapes (npm 11): exists => quoted version, exit 0. */
 function viewExists(spec: string): RunProcessResult {
-	return { exitCode: 0, stdout: `"${spec.slice(spec.lastIndexOf("@") + 1)}"\n`, stderr: "" };
+	return {
+		exitCode: 0,
+		signal: null,
+		stdout: `"${spec.slice(spec.lastIndexOf("@") + 1)}"\n`,
+		stderr: "",
+	};
 }
 
 function viewError(code: string, spec: string): RunProcessResult {
@@ -29,6 +34,7 @@ function viewError(code: string, spec: string): RunProcessResult {
 		code === "E404" ? `No match found for version ${version}` : `${code} while fetching ${spec}`;
 	return {
 		exitCode: 1,
+		signal: null,
 		stdout: `{\n  "error": {\n    "code": "${code}",\n    "summary": "${summary}",\n    "detail": "..."\n  }\n}\n`,
 		stderr: `npm error code ${code}`,
 	};
@@ -523,6 +529,7 @@ describe("publish manifest validation", () => {
 				? viewError("E404", args[1]!)
 				: {
 						exitCode: 0,
+						signal: null,
 						stdout: isTTY ? "" : "registry stdout\n",
 						stderr: isTTY ? "" : "registry stderr\r\n",
 					},
@@ -606,7 +613,7 @@ describe("publish manifest validation", () => {
 	it.each([
 		["E401", (spec: string) => viewError("E401", spec)],
 		["FETCH_ERROR", (spec: string) => viewError("FETCH_ERROR", spec)],
-		["garbage", () => ({ exitCode: 1, stdout: "not json\n", stderr: "" })],
+		["garbage", () => ({ exitCode: 1, signal: null, stdout: "not json\n", stderr: "" })],
 		["empty success", () => ok],
 		[
 			"rejected spawn",
@@ -618,6 +625,7 @@ describe("publish manifest validation", () => {
 			"non-string error fields",
 			() => ({
 				exitCode: 1,
+				signal: null,
 				stdout: '{ "error": { "code": 1e400, "summary": { "reason": "down" } } }\n',
 				stderr: "",
 			}),
@@ -701,7 +709,7 @@ describe("publish manifest validation", () => {
 	it("stops at a failed publish and says what to rerun", async () => {
 		const failing = mockNpm({
 			publish: (dir) =>
-				dir.endsWith("darwin-arm64") ? { exitCode: 1, stdout: "", stderr: "" } : ok,
+				dir.endsWith("darwin-arm64") ? { exitCode: 1, signal: null, stdout: "", stderr: "" } : ok,
 		});
 		await expect(
 			publishStagedPackages(manifest, { stageDir: tmpDir, runNpm: failing }, io),
