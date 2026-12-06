@@ -33,6 +33,8 @@ export type RunProcessOptions = {
 
 export type RunProcessResult = {
 	exitCode: number | null;
+	/** The signal that ended the child, when `exitCode` is null. */
+	signal: NodeJS.Signals | null;
 	stdout: string;
 	stderr: string;
 };
@@ -286,7 +288,7 @@ export async function runProcess(
 			stopped,
 		]);
 		options.signal?.throwIfAborted();
-		return { exitCode, stdout, stderr };
+		return { exitCode, signal: proc.signalCode, stdout, stderr };
 	} finally {
 		clearTimeout(timer);
 		clearTimeout(forceKillTimer);
