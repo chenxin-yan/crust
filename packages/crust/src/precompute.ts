@@ -15,6 +15,7 @@ import { parseJsonText } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
 
+import { evaluateWithRunner } from "./compilers.ts";
 import type { BuildRunner } from "./compilers.ts";
 
 const PASS_TIMEOUT_MS = 30_000;
@@ -415,18 +416,14 @@ export async function resolveTerminalModule(
 	entryPath: string,
 	runner: BuildRunner,
 ): Promise<string | undefined> {
-	const result = await runProcess(
-		runner.command,
-		[
-			// Without it Bun falls back to its global install cache: another Core than the entry's.
-			"--no-install",
-			"-e",
-			'const { dirname } = require("node:path"); process.stdout.write(Bun.resolveSync("@crustjs/utils/terminal", dirname(Bun.resolveSync("@crustjs/core", process.env.CRUST_INTERNAL_ENTRY_DIR))));',
-		],
+	const result = await evaluateWithRunner(
+		runner,
+		'Bun.resolveSync("@crustjs/utils/terminal", require("node:path").dirname(Bun.resolveSync("@crustjs/core", process.env.CRUST_INTERNAL_ENTRY_DIR)))',
 		{
 			env: { ...runner.env, CRUST_INTERNAL_ENTRY_DIR: dirname(entryPath) },
-			timeout: PASS_TIMEOUT_MS,
+			// Without it Bun falls back to its global install cache: another Core than the entry's.
+			flags: ["--no-install"],
 		},
 	).catch(() => undefined);
-	return result?.exitCode === 0 && result.stdout !== "" ? result.stdout : undefined;
+	return result?.value || undefined;
 }
