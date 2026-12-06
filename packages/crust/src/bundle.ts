@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import { chmod, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
-import { builtinModules } from "node:module";
 import { isAbsolute, join, posix, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -9,9 +8,15 @@ import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 
 import { CODE_CACHE_DEFINE, NODE_BUILTIN_FILTER } from "./code-cache.ts";
-import { bunCompileTarget, processOutput, resolveBunBuildRunner } from "./compilers.ts";
+import {
+	bunCompileTarget,
+	processOutput,
+	readBunBuiltinModules,
+	resolveBunBuildRunner,
+} from "./compilers.ts";
 import type { BuildRunner } from "./compilers.ts";
 import { commandModuleSource } from "./lazy-commands.ts";
+import { NODE_BUILTIN_MODULES } from "./node-builtins.ts";
 import type { BunTarget } from "./targets.ts";
 
 export function toBunEnvFileArgs(envFiles: ReadonlyArray<string>): Array<string> {
@@ -637,17 +642,15 @@ export function createBunCompileArgs(
 	];
 }
 
-// Bun 1.4.5 lists its own modules among Node's.
-const NODE_BARE_BUILTINS = new Set(
-	builtinModules.filter((name) => !name.includes(":") && !["bun", "undici", "ws"].includes(name)),
-);
-
-/** Whether the target runtime provides `specifier`: a Node built-in, and for Bun also `bun` and a `bun:` module. */
-function isRuntimeBuiltin(specifier: string, target: "bun" | "node"): boolean {
+/**
+ * Whether a runtime whose built-in modules are `builtins` provides `specifier`: a listed name, or
+ * `node:` and a listed Node name (Bun lists `ws`, but has no `node:ws`).
+ */
+function isRuntimeBuiltin(specifier: string, builtins: ReadonlySet<string>): boolean {
+	const name = specifier.startsWith("node:") ? specifier.slice("node:".length) : undefined;
 	return (
-		specifier.startsWith("node:") ||
-		NODE_BARE_BUILTINS.has(specifier) ||
-		(target === "bun" && (specifier === "bun" || specifier.startsWith("bun:")))
+		builtins.has(specifier) ||
+		(name !== undefined && builtins.has(name) && NODE_BUILTIN_MODULES.has(name))
 	);
 }
 
@@ -731,7 +734,8 @@ function parseStartupImportsReport(value: JsonValue): StartupImportsReport {
  * A static import the one-file bundle carries that running from source does not load at start-up,
  * and a module that imports it, from the bundle's Bun metafile. A one-file bundle loads every
  * static import at start-up, those of a module the entry reaches only through `import()` or
- * `require()` included. So each must be a built-in of the target runtime or an import that a split
+ * `require()` included. So each must be a built-in of the target runtime (one of `builtinModules`,
+ * read only when a module imports something statically) or an import that a split
  * build of the same entry emits in the chunks the entry loads statically. Bun emits only the
  * imports it keeps, not one used only as a type or one of code it drops, and there a `require()`d
  * module is an entry of its own, so those chunks import what the entry loads at start-up from
@@ -740,27 +744,30 @@ function parseStartupImportsReport(value: JsonValue): StartupImportsReport {
  */
 async function importHoistedToStartup(
 	meta: JsonValue,
-	target: "bun" | "node",
+	builtinModules: () => Promise<ReadonlySet<string>>,
 	cwd: string,
 	splitBuild: (required: Array<string>) => Promise<JsonValue>,
 ): Promise<{ module: string; specifier: string } | undefined> {
 	const modules = metafileModules(meta, cwd);
-	const foreign = (specifier: string) => !isRuntimeBuiltin(specifier, target);
+	const staticImports = [...modules.values()].flatMap((module) =>
+		module.imports.flatMap((edge) =>
+			edge.external && edge.kind === "import-statement" ? [edge.path] : [],
+		),
+	);
+	if (staticImports.length === 0) {
+		return undefined;
+	}
+	const builtins = await builtinModules();
+	const foreign = (specifier: string) => !isRuntimeBuiltin(specifier, builtins);
+	if (!staticImports.some(foreign)) {
+		return undefined;
+	}
 	const importsStatically = (path: string, specifier: string) =>
 		modules
 			.get(path)
 			?.imports.some(
 				(edge) => edge.external && edge.kind === "import-statement" && edge.path === specifier,
 			) === true;
-	if (
-		![...modules.values()].some((module) =>
-			module.imports.some(
-				(edge) => edge.external && edge.kind === "import-statement" && foreign(edge.path),
-			),
-		)
-	) {
-		return undefined;
-	}
 	// Only an ES module has static imports. A plugin's virtual module is no file an entry can name.
 	const required = new Set(
 		[...modules.values()].flatMap((module) =>
@@ -941,7 +948,7 @@ export async function execScriptBuild(
 		}
 		const hoisted = await importHoistedToStartup(
 			parseJsonText(await readFile(metafile, "utf8")),
-			target,
+			async () => (target === "node" ? NODE_BUILTIN_MODULES : readBunBuiltinModules(runner, cwd)),
 			cwd,
 			async (required) => {
 				await runBunPluginDriver(
