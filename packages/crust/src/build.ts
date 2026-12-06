@@ -739,6 +739,12 @@ const codeCacheLine = (command: string, reason: string | undefined) =>
 const bytecodeLine = (command: string, reason: string | undefined) =>
 	`    ${dim("Bytecode:")} ${reason === undefined ? `on for ${command}` : `off for ${command}: ${reason}`}`;
 
+/** The first line of what made a build step fail: the compiler's, after `runBuildProcess`'s header. */
+const failureLine = (error: unknown): string =>
+	(error instanceof Error ? error.message : String(error))
+		.replace(/^Build failed for [^\n]*:\n/, "")
+		.split("\n")[0] ?? "";
+
 /**
  * Bundles a runtime package entry to `outfile`; with precomputation, the bundle imports a check
  * first and its `--help` and `--version` outputs are written beside it ({@link precomputeOutputs}).
@@ -781,10 +787,9 @@ async function buildPackageBundle(
 						entryPrefix,
 					);
 				});
-			} catch {
+			} catch (error) {
 				// The build below reports the entry's own errors.
-				codeCacheOff =
-					"the entry does not build with built-ins read through process.getBuiltinModule";
+				codeCacheOff = `its code cache build failed (${failureLine(error)})`;
 				rmSync(scriptPath, { force: true });
 			}
 			if (codeCacheOff === undefined) {
@@ -812,7 +817,7 @@ async function buildPackageBundle(
 				);
 			} catch (error) {
 				// The build below reports the entry's own errors.
-				bytecodeOff = `its bytecode build failed (${(error instanceof Error ? error.message : String(error)).split("\n")[0]})`;
+				bytecodeOff = `its bytecode build failed (${failureLine(error)})`;
 			}
 			if (bytecodeOff === undefined) {
 				return;

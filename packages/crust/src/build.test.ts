@@ -911,6 +911,12 @@ describe("build", () => {
 					'import native from "fake-native";\nconsole.log(true, native.ok);\n',
 					"off for node-cli: it imports fake-native statically",
 				],
+				[
+					// A plugin that fails only where the code cache build answers built-ins; the plain build passes.
+					{ bunPlugins: ["./no-builtins.ts"] },
+					'import { EOL } from "node:os";\nconsole.log(EOL === "\\n", true);\n',
+					"off for node-cli: its code cache build failed (error: no built-ins here)",
+				],
 			] as const;
 			for (const [crust, entry, line] of cases) {
 				writeProject(
@@ -929,6 +935,10 @@ describe("build", () => {
 				writeFileSync(
 					join(tmpDir, "node_modules", "fake-native", "index.js"),
 					"module.exports = { ok: true };\n",
+				);
+				writeFileSync(
+					join(tmpDir, "no-builtins.ts"),
+					'export default { name: "no-builtins", setup(build) { build.onLoad({ filter: /.*/, namespace: "crust-node-builtin" }, () => { throw new Error("no built-ins here"); }); } };\n',
 				);
 				const logged: Array<string> = [];
 				await build({ cwd: tmpDir, validate: false, onLog: (text) => logged.push(text) });
