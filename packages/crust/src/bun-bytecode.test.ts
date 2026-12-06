@@ -131,6 +131,15 @@ const ARGVS = [
 	["greet", "--nope"],
 ];
 
+const installPackage = (nodeModules: string, name: string, index: string) => {
+	mkdirSync(join(nodeModules, name), { recursive: true });
+	writeFileSync(
+		join(nodeModules, name, "package.json"),
+		JSON.stringify({ name, version: "1.0.0", type: "module", main: "index.js" }),
+	);
+	writeFileSync(join(nodeModules, name, "index.js"), index);
+};
+
 describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bun package", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-bytecode-"));
 	const bin = join(tmpDir, ".crust", "root", "bin");
@@ -146,6 +155,8 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			validate?: boolean;
 			crust?: Record<string, unknown> | undefined;
 			dependencies?: Record<string, string> | undefined;
+			/** Installed ES module packages: each name's `index.js`. */
+			packages?: Record<string, string> | undefined;
 		} = {},
 	) => {
 		rmSync(tmpDir, { recursive: true, force: true });
@@ -153,6 +164,9 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		mkdirSync(join(tmpDir, "node_modules", "@crustjs"), { recursive: true });
 		for (const name of ["@crustjs/core", "@crustjs/extensions"]) {
 			symlinkSync(packageDir(name), join(tmpDir, "node_modules", name), "dir");
+		}
+		for (const [name, index] of Object.entries(options.packages ?? {})) {
+			installPackage(join(tmpDir, "node_modules"), name, index);
 		}
 		writeFileSync(
 			join(tmpDir, "package.json"),
@@ -411,6 +425,50 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		expect(lines).toEqual(["Bytecode: on for pre"]);
 		expect(readdirSync(bin).toSorted()).toEqual([...shipped, "pre.js"]);
 		expect(run(bin, [])).toEqual({ stdout: `${70 * 1024}\n`, stderr: "", status: 0 });
+	}, 60_000);
+
+	it("loads a crust.external package at run time as the plain bundle does, on any Bun", async () => {
+		const files = {
+			"cli.ts":
+				'const loaded = await import("side").then(() => true, () => false);\nconsole.log(JSON.stringify({ loaded, initialized: globalThis.initialized ?? false }));\n',
+		};
+		const options = {
+			validate: false,
+			crust: { external: ["side"], bunPlugins: [] },
+			dependencies: { side: "1.0.0" },
+			packages: { side: "export const id = 5;\n" },
+		};
+		// Both forms installed side by side, so the same node_modules serves both.
+		const installed = `${tmpDir}-installed`;
+		const [plainDir, bytecodeDir] = ["plain", "bytecode"].map((form) =>
+			join(installed, form, "bin"),
+		);
+		rmSync(installed, { recursive: true, force: true });
+		try {
+			await buildProject(files, options);
+			cpSync(bin, plainDir!, { recursive: true });
+			expect(await buildProject(files, { ...options, bytecode: true })).toContain(
+				"Bytecode: on for pre",
+			);
+			cpSync(bin, bytecodeDir!, { recursive: true });
+			// The installed package changes after staging, then goes.
+			installPackage(
+				join(installed, "node_modules"),
+				"side",
+				"globalThis.initialized = true;\nexport const id = 6;\n",
+			);
+			for (const runtime of runtimeBuns()) {
+				expect(run(plainDir!, [], runtime).stdout).toBe('{"loaded":true,"initialized":true}\n');
+				expect(run(bytecodeDir!, [], runtime)).toEqual(run(plainDir!, [], runtime));
+			}
+			rmSync(join(installed, "node_modules", "side"), { recursive: true });
+			for (const runtime of runtimeBuns()) {
+				expect(run(plainDir!, [], runtime).stdout).toBe('{"loaded":false,"initialized":false}\n');
+				expect(run(bytecodeDir!, [], runtime)).toEqual(run(plainDir!, [], runtime));
+			}
+		} finally {
+			rmSync(installed, { recursive: true, force: true });
+		}
 	}, 60_000);
 
 	it.for([
