@@ -555,6 +555,73 @@ describe("execScriptBuild with crust.external", () => {
 		},
 	);
 
+	// The building Bun lists what Bun provides; Node's are those Node 24.0.0 lists.
+	it.each([
+		{ target: "bun", specifier: "node:sea" },
+		{ target: "node", specifier: "node:ffi" },
+		{ target: "node", specifier: "node:nope" },
+		{ target: "node", specifier: "_stream_readable" },
+	] as const)(
+		"refuses a $target bundle that would load $specifier, which the runtime lacks, at start-up",
+		async ({ target, specifier }) => {
+			const directory = await project();
+			await writeFile(
+				join(directory, "cli.ts"),
+				'console.log(process.argv[2] ? await (await import("./adapter.ts")).open() : "default");\n',
+			);
+			await writeFile(
+				join(directory, "adapter.ts"),
+				`import * as adapter from "${specifier}";\nexport const open = async () => typeof adapter;\n`,
+			);
+			const source = spawnSync(which(target)!, [join(directory, "cli.ts")], {
+				encoding: "utf8",
+				timeout: 10_000,
+			});
+			expect(source).toMatchObject({ status: 0, stdout: "default\n" });
+			await expect(
+				execScriptBuild(
+					target,
+					join(directory, "cli.ts"),
+					join(directory, "out", "cli.js"),
+					settings(directory),
+				),
+			).rejects.toThrow(`adapter.ts imports ${specifier} with a static import`);
+		},
+	);
+
+	it.each([
+		{ target: "bun", specifier: "ws" },
+		{ target: "bun", specifier: "undici" },
+		{ target: "bun", specifier: "bun:jsc" },
+		{ target: "node", specifier: "node:sea" },
+		{ target: "node", specifier: "node:test" },
+	] as const)(
+		"builds a $target bundle that loads $specifier, which the runtime provides, at start-up",
+		async ({ target, specifier }) => {
+			const directory = await project();
+			await writeFile(
+				join(directory, "cli.ts"),
+				'console.log(process.argv[2] ? await (await import("./adapter.ts")).open() : "default");\n',
+			);
+			await writeFile(
+				join(directory, "adapter.ts"),
+				`import * as adapter from "${specifier}";\nexport const open = async () => typeof adapter;\n`,
+			);
+			const outfile = join(directory, "out", "cli.js");
+			await execScriptBuild(target, join(directory, "cli.ts"), outfile, settings(directory));
+			for (const [argv, stdout] of [
+				[[], "default\n"],
+				[["lazy"], "object\n"],
+			] as const) {
+				const run = spawnSync(which(target)!, [outfile, ...argv], {
+					encoding: "utf8",
+					timeout: 10_000,
+				});
+				expect(run).toMatchObject({ status: 0, stdout });
+			}
+		},
+	);
+
 	// An import()ed module and the entry share shared.ts, which reads what setup.ts sets.
 	// A split bundle ran shared.ts in a chunk before the entry's setup.ts.
 	it.each(["node", "bun"] as const)(
