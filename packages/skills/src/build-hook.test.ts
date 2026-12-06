@@ -6,16 +6,16 @@ import { fileURLToPath } from "node:url";
 
 import { expect, it } from "vite-plus/test";
 
-// `crust build` runs build hooks from source; a CLI it bundles should not carry the skill renderer.
-it("leaves the skill renderer out of a Crust-built bundle", () => {
+/** The bundle `crust build` makes of a CLI extended with `extension`, an expression over the package's exports. */
+function crustBuiltBundle(extension: string): string {
 	const dir = mkdtempSync(join(tmpdir(), "crust-skills-build-hook-"));
 	try {
 		const entry = join(dir, "cli.ts");
 		writeFileSync(
 			entry,
 			`import { Crust } from ${JSON.stringify(fileURLToPath(import.meta.resolve("@crustjs/core")))};
-import { skills } from ${JSON.stringify(fileURLToPath(new URL("./index.ts", import.meta.url)))};
-await new Crust("demo").extend(skills({})).action(() => {}).execute();
+import { skills, skillFiles } from ${JSON.stringify(fileURLToPath(new URL("./index.ts", import.meta.url)))};
+await new Crust("demo").extend(${extension}).action(() => {}).execute();
 `,
 		);
 		const outfile = join(dir, "cli.js");
@@ -34,11 +34,29 @@ await new Crust("demo").extend(skills({})).action(() => {}).execute();
 			{ encoding: "utf8", timeout: 30_000 },
 		);
 		expect(result.status, result.stderr || result.error?.message).toBe(0);
-
-		const bundle = readFileSync(outfile, "utf8");
-		expect(bundle).toContain("Skipping skill link repair");
-		expect(bundle).not.toContain("How to Use This Skill");
+		return readFileSync(outfile, "utf8");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+}
+
+const RENDERER = "How to Use This Skill";
+const LINK_REPAIR = "Skipping skill link repair";
+
+// `crust build` runs build hooks from source; a CLI it bundles should not carry the skill renderer.
+it("leaves the skill renderer out of a Crust-built bundle", () => {
+	const bundle = crustBuiltBundle("skills({})");
+
+	expect(bundle).toContain(LINK_REPAIR);
+	expect(bundle).not.toContain(RENDERER);
+});
+
+it("leaves the renderer, the command and link repair out of a Crust-built skillFiles() bundle", () => {
+	const bundle = crustBuiltBundle("skillFiles()");
+
+	expect(bundle).not.toContain(RENDERER);
+	expect(bundle).not.toContain(LINK_REPAIR);
+	// The install command's agent prompt and the agent catalogue.
+	expect(bundle).not.toContain("Select agents to link");
+	expect(bundle).not.toContain("claude-code");
 });

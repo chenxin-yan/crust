@@ -125,3 +125,6 @@ export interface SkillOptions {
 	 */
 	command?: string | undefined;
 }
+
+/** Options for `skillFiles()`: the {@link SkillOptions} that decide which skills `crust build` writes. */
+export type SkillFilesOptions = Pick<SkillOptions, "extras" | "name" | "description" | "generated">;

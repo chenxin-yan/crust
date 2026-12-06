@@ -204,7 +204,7 @@ Crust doesn't detect agents or add a global `--no-input`: prompts and [`confirma
 
 ## Skills
 
-[`@crustjs/skills`](/docs/modules/skills) renders an agent skill from your commands at build time, with output schemas, and adds a `skills` command that installs it into agents' skill directories. Its flags answer every prompt, so an agent or a set-up script can install it: `my-cli skills install --agent claude-code --skill my-cli --scope project`.
+[`@crustjs/skills`](/docs/modules/skills) renders an agent skill from your commands at build time, with output schemas, and adds a `skills` command that installs it into agents' skill directories. Its flags answer every prompt, so an agent or a set-up script can install it: `my-cli skills install --agent claude-code --skill my-cli --scope project`. When a package manager owns those links, [`skillFiles()`](/docs/modules/skills#ship-skill-files-only) builds the skill and adds no command.
 
 ## The `api` command
 

@@ -66,6 +66,18 @@ Each flag answers its prompt, and whatever is left is asked: `--skill <name>` (r
 
 <auto-type-table path="../../../../../packages/skills/src/types.ts" name="SkillOptions" />
 
+## Ship skill files only
+
+<include lang="ts">../../../examples/modules/skills.ts#files</include>
+
+`skillFiles()` adds the build hook of `skills()` and nothing else: `crust build` writes the generated skill and authored `extras` under `skills/`, and the CLI gets no `skills` command, no link repair before commands, and no `Agent skills` section. A bundle that `crust build` produces carries none of the Extension's code.
+
+Choose it when something other than the CLI owns the links into agent directories, such as a package manager that links `skills/<name>` from the files it installed (Nix with Home Manager, for example). With `skills()`, the CLI would offer to write links there and would repair them before commands.
+
+- It takes the `extras`, `name`, `description`, and `generated` options of [`skills()`](#enable-discovery-and-installation), with the same meaning.
+- The files are the ones `skills()` writes, [artifacts](/docs/modules/crust#extension-artifacts) owned by `crust:skills` and shipped beside the CLI. The generated skill documents the application's commands, so it has no `skills` command to list.
+- `skillFiles` has the id of `skills`: `only: [skillFiles]` limits a [command section](#command-sections) to the skills renderer. Register one of the two, since a later registration of an id replaces the earlier one.
+
 ## Link lifecycle and ownership
 
 ```text
