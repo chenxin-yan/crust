@@ -1,4 +1,4 @@
-import { isJsonObject } from "@crustjs/utils/json";
+import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { runProcess, which } from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
@@ -171,6 +171,34 @@ export async function readCompilerVersion(
 		);
 	}
 	return version;
+}
+
+/**
+ * The modules the building Bun provides: the `builtinModules` of `runner`, run in `cwd` as for
+ * {@link readCompilerVersion}.
+ */
+export async function readBunBuiltinModules(
+	runner: BuildRunner,
+	cwd: string,
+): Promise<ReadonlySet<string>> {
+	const result = await runProcess(
+		runner.command,
+		["-e", 'process.stdout.write(JSON.stringify(require("node:module").builtinModules))'],
+		{ env: runner.env, cwd, stdio: "collect", timeout: COMPILER_VERSION_TIMEOUT_MS },
+	);
+	let names: JsonValue = null;
+	try {
+		names = parseJsonText(result.stdout);
+	} catch {
+		// Not JSON (a preload that prints, say): reported below with the output.
+	}
+	if (result.exitCode !== 0 || !isStringArray(names)) {
+		const output = processOutput(result);
+		throw new Error(
+			`Could not read the built-in modules of ${runner.command} (exit ${result.exitCode})${output ? `:\n${output}` : "."}`,
+		);
+	}
+	return new Set(names);
 }
 
 export function isVersionRange(value: JsonValue): value is string {
