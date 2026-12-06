@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { which } from "@crustjs/utils/process";
 import { afterAll, describe, expect, it, vi } from "vite-plus/test";
@@ -321,6 +321,69 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			rmSync(importer, { force: true });
 		}
 	}, 120_000);
+
+	it("gives each launcher a program imports at once its own import.meta in the ESM form", async () => {
+		// The app waits when PRE_SLOW names its directory, so the other launchers run meanwhile.
+		const files = {
+			"cli.ts":
+				"if (process.env.PRE_SLOW === import.meta.dir) await new Promise((resolve) => setTimeout(resolve, 200));\nconsole.log(import.meta.url);\n",
+		};
+		expect(await buildProject(files, { bytecode: true, validate: false })).toEqual([
+			"Bytecode: on for pre",
+		]);
+		const launcher = readFileSync(join(bin, "pre.js"), "utf8");
+		const identity = /"\d+\.\d+\.\d+[^"+]*\+[0-9a-f]+"/;
+		expect(launcher).toMatch(identity);
+		writeFileSync(join(bin, "pre.js"), launcher.replace(identity, '"0.0.0+0"'));
+		// Two packages; the second's path has a space and a %, and is also reached through a bin link.
+		const [a, b] = [`${tmpDir}-a`, `${tmpDir}-b %25`].map((dir) => join(dir, "bin"));
+		const link = join(`${tmpDir}-a`, "node_modules", ".bin", "pre");
+		const importer = join(`${tmpDir}-a`, "importer.mjs");
+		const url = (path: string) => pathToFileURL(join(path, "pre.js")).href;
+		try {
+			for (const dir of [a!, b!]) {
+				rmSync(dirname(dir), { recursive: true, force: true });
+				cpSync(bin, dir, { recursive: true });
+			}
+			mkdirSync(dirname(link), { recursive: true });
+			symlinkSync(join(b!, "pre.js"), link);
+			writeFileSync(
+				importer,
+				'await Promise.all(process.argv.slice(2).map((specifier) => import(specifier)));\nconsole.log(`left ${globalThis[Symbol.for("crust.importMeta")]?.size ?? 0}`);\n',
+			);
+			const imported = (specifiers: Array<string>, slow?: string) => {
+				const { stdout, stderr, status } = spawnSync(bun!, [importer, ...specifiers], {
+					encoding: "utf8",
+					env: { PATH: process.env.PATH, ...(slow === undefined ? {} : { PRE_SLOW: slow }) },
+					timeout: 10_000,
+				});
+				return { lines: stdout.trim().split("\n").toSorted(), stderr, status };
+			};
+			const both = { lines: [url(a!), url(b!), "left 0"].toSorted(), stderr: "", status: 0 };
+			expect(imported([url(a!), url(b!)])).toEqual(both);
+			expect(imported([url(a!), url(b!)], a)).toEqual(both);
+			expect(imported([url(a!), pathToFileURL(link).href], b)).toEqual(both);
+			// The same package four times: once per instance of its launcher, as the plain bundle runs.
+			const specifiers = ["./bin/pre.js?1", "./bin/pre.js?2", "./bin/pre.js", url(a!)];
+			expect(imported(specifiers)).toEqual({
+				lines: [`${url(a!)}?1`, `${url(a!)}?2`, url(a!), "left 0"].toSorted(),
+				stderr: "",
+				status: 0,
+			});
+			const direct = spawnSync(bun!, [join(a!, "_pre.esm.js")], {
+				encoding: "utf8",
+				timeout: 10_000,
+			});
+			expect(direct.status).toBe(1);
+			expect(direct.stderr).toContain(
+				"_pre.esm.js runs only through its launcher: run or import pre.js instead",
+			);
+		} finally {
+			for (const dir of [a!, b!]) {
+				rmSync(dirname(dir), { recursive: true, force: true });
+			}
+		}
+	}, 60_000);
 
 	// Neither crust.external nor a large import()ed module changes the bundle's shape: it is one file.
 	it("runs one bundle file with crust.external set and 70 KiB it import()s from bytecode", async () => {
