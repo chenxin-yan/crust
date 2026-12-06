@@ -386,6 +386,22 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			expect(imported([url(a!), url(b!)])).toEqual(both);
 			expect(imported([url(a!), url(b!)], a)).toEqual(both);
 			expect(imported([url(a!), pathToFileURL(link).href], b)).toEqual(both);
+			// Static imports of both from one module, on every Bun.
+			const staticImporter = join(`${tmpDir}-a`, "static.mjs");
+			writeFileSync(
+				staticImporter,
+				`import ${JSON.stringify(url(a!))};\nimport ${JSON.stringify(url(b!))};\nconsole.log(\`left \${globalThis[Symbol.for("crust.importMeta")]?.size ?? 0}\`);\n`,
+			);
+			for (const runtime of runtimeBuns()) {
+				for (const slow of [undefined, a!, b!]) {
+					const { stdout, stderr, status } = spawnSync(runtime, [staticImporter], {
+						encoding: "utf8",
+						env: { PATH: process.env.PATH, ...(slow === undefined ? {} : { PRE_SLOW: slow }) },
+						timeout: 10_000,
+					});
+					expect({ lines: stdout.trim().split("\n").toSorted(), stderr, status }).toEqual(both);
+				}
+			}
 			// The same package four times: once per instance of its launcher, as the plain bundle runs.
 			const specifiers = ["./bin/pre.js?1", "./bin/pre.js?2", "./bin/pre.js", url(a!)];
 			expect(imported(specifiers)).toEqual({
