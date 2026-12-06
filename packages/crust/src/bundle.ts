@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { chmod, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { chmod, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { builtinModules } from "node:module";
+import { isAbsolute, join, posix, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
@@ -80,6 +81,11 @@ type BunPluginDriverOptions = {
 	lazyVerify?:
 		| { candidates: string; modules: Record<string, Record<string, string>>; report: string }
 		| undefined;
+	/**
+	 * Split the build, with each module in `required` its own entry, and write to `report` the
+	 * static imports of `outfile` and of each chunk ({@link StartupImportsReport}) instead of a bundle.
+	 */
+	startupImports?: { required: Array<string>; report: string } | undefined;
 };
 
 /** Each definition of a command module a stub stands in for: its export names, command name and metadata. */
@@ -299,10 +305,29 @@ if (options.nodeBuiltins) {
 }
 const DEFINE = ${JSON.stringify(CRUST_BUILD_DEFINE)};
 ${options.lazyCandidates !== undefined || options.lazyVerify !== undefined || options.lazyCommands !== undefined ? LAZY_COMMANDS_DRIVER : ""}
-const result = await Bun.build({ ...options.build, define: { ...DEFINE, ...options.build.define }, plugins, throw: false, metafile: options.metafile !== undefined });
+if (options.startupImports) {
+	// First, so no plugin resolves a require() into its requirer's chunk; each such module is an entry.
+	// A lazy command module's real module stays: the entry imports it statically from source.
+	plugins.unshift({ name: "crust-require-boundary", setup(build) {
+		build.onResolve({ filter: /.*/ }, ({ path, kind }) => (kind === "require-call" && !path.startsWith("crust-lazy-real:") ? { path, external: true } : undefined));
+	} });
+	options.build.entrypoints.push(...options.startupImports.required);
+	options.build.splitting = true;
+}
+const result = await Bun.build({ ...options.build, define: { ...DEFINE, ...options.build.define }, plugins, throw: false, metafile: options.metafile !== undefined || options.startupImports !== undefined });
 if (!result.success) {
 	for (const log of result.logs) console.error(log);
 	process.exit(1);
+}
+if (options.startupImports) {
+	const meta = typeof result.metafile === "string" ? JSON.parse(result.metafile) : result.metafile;
+	// The transpiler rejects the hashbang Bun keeps from the entry.
+	const scan = (code) => new Bun.Transpiler({ loader: "js" }).scanImports(code.replace(/^#![^\\n]*/, "")).filter(({ kind }) => kind === "import-statement").map(({ path }) => path);
+	await Bun.write(options.startupImports.report, JSON.stringify({
+		bundle: scan(await Bun.file(options.outfile).text()),
+		chunks: await Promise.all(result.outputs.map(async (output) => ({ path: output.path, entryPoint: meta.outputs[output.path].entryPoint, inputs: Object.keys(meta.outputs[output.path].inputs), imports: scan(await output.text()), requires: meta.outputs[output.path].imports.filter(({ kind }) => kind === "require-call").map(({ path }) => path) }))),
+	}));
+	process.exit(0);
 }
 if (options.metafile) {
 	// A JSON string by Bun's types; an object in Bun 1.4.0 to 1.4.5.
@@ -348,6 +373,7 @@ async function runBunPluginDriver(
 	entryPrefix?: BunPluginDriverOptions["entryPrefix"],
 	nodeBuiltins?: string,
 	lazy?: Pick<BunPluginDriverOptions, "lazyCandidates" | "lazyVerify">,
+	startupImports?: BunPluginDriverOptions["startupImports"],
 ): Promise<void> {
 	const driverPath = join(cwd, `.crust-build-${randomBytes(6).toString("hex")}.ts`);
 	await writeFile(
@@ -365,6 +391,7 @@ async function runBunPluginDriver(
 			nodeBuiltins,
 			lazyCommands,
 			...lazy,
+			startupImports,
 		}),
 	);
 	try {
@@ -612,77 +639,200 @@ export function createBunCompileArgs(
 	];
 }
 
+// Bun 1.4.5 lists its own modules among Node's.
+const NODE_BARE_BUILTINS = new Set(
+	builtinModules.filter((name) => !name.includes(":") && !["bun", "undici", "ws"].includes(name)),
+);
+
+/** Whether the target runtime provides `specifier`: a Node built-in, and for Bun also `bun` and a `bun:` module. */
+function isRuntimeBuiltin(specifier: string, target: "bun" | "node"): boolean {
+	return (
+		specifier.startsWith("node:") ||
+		NODE_BARE_BUILTINS.has(specifier) ||
+		(target === "bun" && (specifier === "bun" || specifier.startsWith("bun:")))
+	);
+}
+
+type MetafileModule = {
+	name: string;
+	format: string | undefined;
+	/** A bundled module's path is absolute; an external's is the specifier. */
+	imports: Array<{ path: string; kind: string; external: boolean }>;
+};
+
 /**
- * A module the entry reaches only through `import()` or `require()` that statically imports an
- * `external` package no module the entry reaches through static imports imports, from a Bun
- * metafile. A one-file bundle hoists every static import to its top, so that package would load
- * at start-up instead of on use, and a missing optional dependency would fail every command.
- * Paths are resolved against `cwd`: Bun 1.3 writes the imports' paths absolute, its keys relative.
+ * Each input module of a Bun metafile by absolute path. Paths are resolved against `cwd`: Bun 1.3
+ * writes the imports' paths absolute, its keys relative.
  */
-function externalHoistedToStartup(
-	meta: JsonValue,
-	external: ReadonlyArray<string>,
-	cwd: string,
-): { module: string; specifier: string } | undefined {
+function metafileModules(meta: JsonValue, cwd: string): Map<string, MetafileModule> {
 	const inputs = isJsonObject(meta) && isJsonObject(meta.inputs) ? meta.inputs : {};
-	const outputs = isJsonObject(meta) && isJsonObject(meta.outputs) ? meta.outputs : {};
-	const modules = new Map<
-		string,
-		{ name: string; imports: Array<{ path: string; kind: string; external: boolean }> }
-	>();
+	const modules = new Map<string, MetafileModule>();
 	for (const [name, input] of Object.entries(inputs)) {
 		const edges: ReadonlyArray<JsonValue> =
 			isJsonObject(input) && Array.isArray(input.imports) ? input.imports : [];
 		modules.set(resolve(cwd, name), {
 			name,
+			format: isJsonObject(input) && typeof input.format === "string" ? input.format : undefined,
 			imports: edges.flatMap((edge) =>
 				isJsonObject(edge) && typeof edge.path === "string" && typeof edge.kind === "string"
-					? [{ path: edge.path, kind: edge.kind, external: edge.external === true }]
+					? [
+							{
+								path: edge.external === true ? edge.path : resolve(cwd, edge.path),
+								kind: edge.kind,
+								external: edge.external === true,
+							},
+						]
 					: [],
 			),
 		});
 	}
-	const entries = Object.values(outputs).flatMap((output) =>
-		isJsonObject(output) && typeof output.entryPoint === "string"
-			? [resolve(cwd, output.entryPoint)]
-			: [],
+	return modules;
+}
+
+/** The static imports Bun emitted in a one-file bundle and in each chunk of a split build of the same entry. */
+type StartupImportsReport = {
+	bundle: Array<string>;
+	chunks: Array<{
+		path: string;
+		entryPoint: string | undefined;
+		inputs: Array<string>;
+		imports: Array<string>;
+		/**
+		 * Chunks it `require()`s, relative to the build's root: on the Bun target, a lazy command
+		 * module's real module, through an `import.meta.require` the import scan does not see.
+		 */
+		requires: Array<string>;
+	}>;
+};
+
+function parseStartupImportsReport(value: JsonValue): StartupImportsReport {
+	const chunks: ReadonlyArray<JsonValue> =
+		isJsonObject(value) && Array.isArray(value.chunks) ? value.chunks : [];
+	return {
+		bundle: isJsonObject(value) && isStringArray(value.bundle) ? value.bundle : [],
+		chunks: chunks.flatMap((chunk) =>
+			isJsonObject(chunk) &&
+			typeof chunk.path === "string" &&
+			isStringArray(chunk.inputs) &&
+			isStringArray(chunk.imports)
+				? [
+						{
+							path: posix.normalize(chunk.path.replaceAll("\\", "/")),
+							entryPoint: typeof chunk.entryPoint === "string" ? chunk.entryPoint : undefined,
+							inputs: chunk.inputs,
+							imports: chunk.imports,
+							requires: isStringArray(chunk.requires) ? chunk.requires : [],
+						},
+					]
+				: [],
+		),
+	};
+}
+
+/**
+ * A static import the one-file bundle carries that running from source does not load at start-up,
+ * and a module that imports it, from the bundle's Bun metafile. A one-file bundle loads every
+ * static import at start-up, those of a module the entry reaches only through `import()` or
+ * `require()` included. So each must be a built-in of the target runtime or an import that a split
+ * build of the same entry emits in the chunks the entry loads statically. Bun emits only the
+ * imports it keeps, not one used only as a type or one of code it drops, and there a `require()`d
+ * module is an entry of its own, so those chunks import what the entry loads at start-up from
+ * source. `splitBuild` runs that build ({@link BunPluginDriverOptions.startupImports}); it runs
+ * only when a module imports something else statically.
+ */
+async function importHoistedToStartup(
+	meta: JsonValue,
+	target: "bun" | "node",
+	cwd: string,
+	splitBuild: (required: Array<string>) => Promise<JsonValue>,
+): Promise<{ module: string; specifier: string } | undefined> {
+	const modules = metafileModules(meta, cwd);
+	const foreign = (specifier: string) => !isRuntimeBuiltin(specifier, target);
+	const importsStatically = (path: string, specifier: string) =>
+		modules
+			.get(path)
+			?.imports.some(
+				(edge) => edge.external && edge.kind === "import-statement" && edge.path === specifier,
+			) === true;
+	if (
+		![...modules.values()].some((module) =>
+			module.imports.some(
+				(edge) => edge.external && edge.kind === "import-statement" && foreign(edge.path),
+			),
+		)
+	) {
+		return undefined;
+	}
+	// Only an ES module has static imports. A plugin's virtual module is no file an entry can name.
+	const required = new Set(
+		[...modules.values()].flatMap((module) =>
+			module.imports.flatMap((edge) =>
+				!edge.external && edge.kind === "require-call" && modules.get(edge.path)?.format === "esm"
+					? [edge.path]
+					: [],
+			),
+		),
 	);
-	const reach = (staticOnly: boolean): Set<string> => {
-		const reached = new Set(entries);
-		for (const path of reached) {
-			for (const edge of modules.get(path)?.imports ?? []) {
-				// A lazy command module's stand-in reaches the real module through require(); the
-				// entry imports that module statically from source (LAZY_COMMANDS_DRIVER).
-				const eager =
-					edge.kind === "import-statement" ||
-					(edge.kind === "require-call" && edge.path.startsWith("crust-lazy-real:"));
-				if (!edge.external && (!staticOnly || eager)) {
-					reached.add(resolve(cwd, edge.path));
-				}
+	const files = await Promise.all(
+		[...required].map(async (path) =>
+			(await stat(path).catch(() => undefined))?.isFile() === true ? [path] : [],
+		),
+	);
+	const report = parseStartupImportsReport(await splitBuild(files.flat()));
+	const outputs = isJsonObject(meta) && isJsonObject(meta.outputs) ? meta.outputs : {};
+	const entryPoints = Object.values(outputs).flatMap((output) =>
+		isJsonObject(output) && typeof output.entryPoint === "string" ? [output.entryPoint] : [],
+	);
+	const chunks = new Map(report.chunks.map((chunk) => [chunk.path, chunk]));
+	const chunkImported = (from: string, specifier: string) =>
+		specifier.startsWith(".") ? chunks.get(posix.join(posix.dirname(from), specifier)) : undefined;
+	const startup = new Set(
+		report.chunks.filter(
+			(chunk) => chunk.entryPoint !== undefined && entryPoints.includes(chunk.entryPoint),
+		),
+	);
+	for (const chunk of startup) {
+		for (const specifier of chunk.imports) {
+			const imported = chunkImported(chunk.path, specifier);
+			if (imported !== undefined) {
+				startup.add(imported);
 			}
 		}
-		return reached;
-	};
-	const isPackage = (specifier: string) =>
-		external.some((name) => specifier === name || specifier.startsWith(`${name}/`));
-	const staticImports = (path: string) =>
-		(modules.get(path)?.imports ?? []).filter(
-			(edge) => edge.external && edge.kind === "import-statement" && isPackage(edge.path),
-		);
-	const eager = reach(true);
-	const atStartup = new Set(
-		[...eager].flatMap((path) => staticImports(path).map((edge) => edge.path)),
-	);
-	for (const path of reach(false)) {
-		if (eager.has(path)) {
-			continue;
-		}
-		const hoisted = staticImports(path).find((edge) => !atStartup.has(edge.path));
-		if (hoisted !== undefined) {
-			return { module: modules.get(path)?.name ?? path, specifier: hoisted.path };
+		// A lazy command module's real module, which the entry imports statically from source.
+		for (const path of chunk.requires) {
+			const required = chunks.get(posix.normalize(path));
+			if (required !== undefined) {
+				startup.add(required);
+			}
 		}
 	}
-	return undefined;
+	const loadedAtStartup = new Set(
+		[...startup].flatMap((chunk) =>
+			chunk.imports.filter((specifier) => chunkImported(chunk.path, specifier) === undefined),
+		),
+	);
+	const specifier = report.bundle.find((name) => foreign(name) && !loadedAtStartup.has(name));
+	if (specifier === undefined) {
+		return undefined;
+	}
+	// Bun lists an import it erases too, so a module of a chunk that emits it comes first.
+	const startupModules = new Set(
+		[...startup].flatMap((chunk) => chunk.inputs.map((name) => resolve(cwd, name))),
+	);
+	const deferred = [
+		...report.chunks
+			.filter((chunk) => !startup.has(chunk) && chunk.imports.includes(specifier))
+			.flatMap((chunk) => chunk.inputs.map((name) => resolve(cwd, name))),
+		...modules.keys(),
+	].filter((path) => !startupModules.has(path));
+	const module =
+		deferred.find((path) => importsStatically(path, specifier)) ??
+		[...modules.keys()].find((path) => importsStatically(path, specifier));
+	return {
+		module:
+			(module === undefined ? undefined : modules.get(module)?.name) ?? entryPoints.join(", "),
+		specifier,
+	};
 }
 
 /** Runs one compiler step; returns its output, which a successful step may still print (warnings). */
@@ -734,8 +884,27 @@ export async function execScriptBuild(
 	// TODO: Bun documents the shebang as replacing only the default target. Drop the blanking and
 	// the `// @bun` check below once https://github.com/oven-sh/bun/issues/48810 is fixed.
 	const stripShebang = await bunShebangPaths(target, entryPath);
-	// Read back to find externals the one file would load at start-up; never staged.
-	const metafile = external.length > 0 ? `${outfilePath}.metafile.json` : undefined;
+	// Read back to find imports the one file would load at start-up; never staged.
+	const metafile = `${outfilePath}.metafile.json`;
+	const startupImports = `${outfilePath}.startup-imports.json`;
+	const build: BunPluginDriverBuild = {
+		entrypoints: [entryPath],
+		minify,
+		env: "PUBLIC_*",
+		target,
+		format: "esm",
+		external,
+	};
+	if (codeCacheScript) {
+		build.define = CODE_CACHE_DEFINE;
+	}
+	if (inlineSourceMap) {
+		build.sourcemap = "inline";
+	}
+	const prefix =
+		entryPrefix === undefined
+			? undefined
+			: { paths: [entryPath, await realpath(entryPath)], code: entryPrefix };
 	try {
 		if (
 			settings.bunPlugins.length > 0 ||
@@ -745,20 +914,6 @@ export async function execScriptBuild(
 			inlineSourceMap ||
 			settings.lazyCommands !== undefined
 		) {
-			const build: BunPluginDriverBuild = {
-				entrypoints: [entryPath],
-				minify,
-				env: "PUBLIC_*",
-				target,
-				format: "esm",
-				external,
-			};
-			if (codeCacheScript) {
-				build.define = CODE_CACHE_DEFINE;
-			}
-			if (inlineSourceMap) {
-				build.sourcemap = "inline";
-			}
 			await runBunPluginDriver(
 				build,
 				outfilePath,
@@ -766,9 +921,7 @@ export async function execScriptBuild(
 				runner,
 				stripShebang,
 				metafile,
-				entryPrefix === undefined
-					? undefined
-					: { paths: [entryPath, await realpath(entryPath)], code: entryPrefix },
+				prefix,
 				codeCacheScript ? NODE_BUILTIN_FILTER : undefined,
 			);
 		} else {
@@ -785,7 +938,7 @@ export async function execScriptBuild(
 					"--format",
 					"esm",
 					...external.flatMap((name) => ["--external", name]),
-					...(metafile !== undefined ? [`--metafile=${metafile}`] : []),
+					`--metafile=${metafile}`,
 					"--outfile",
 					outfilePath,
 					...(minify ? ["--minify"] : []),
@@ -795,22 +948,33 @@ export async function execScriptBuild(
 				cwd,
 			);
 		}
-		if (metafile !== undefined) {
-			const hoisted = externalHoistedToStartup(
-				parseJsonText(await readFile(metafile, "utf8")),
-				external,
-				cwd,
-			);
-			if (hoisted !== undefined) {
-				throw new Error(
-					`Build failed for ${outfilePath}: ${hoisted.module} imports the crust.external package ${hoisted.specifier} with a static import, and the entry reaches ${hoisted.module} only through import() or require(). The bundle is one file, which would load ${hoisted.specifier} at start-up for every command.\n  In ${hoisted.module}, load it where it is used with await import(${JSON.stringify(hoisted.specifier)}), which behaves the same from source.`,
+		const hoisted = await importHoistedToStartup(
+			parseJsonText(await readFile(metafile, "utf8")),
+			target,
+			cwd,
+			async (required) => {
+				await runBunPluginDriver(
+					build,
+					outfilePath,
+					settings,
+					runner,
+					stripShebang,
+					undefined,
+					prefix,
+					codeCacheScript ? NODE_BUILTIN_FILTER : undefined,
+					undefined,
+					{ required, report: startupImports },
 				);
-			}
+				return parseJsonText(await readFile(startupImports, "utf8"));
+			},
+		);
+		if (hoisted !== undefined) {
+			throw new Error(
+				`Build failed for ${outfilePath}: ${hoisted.module} imports ${hoisted.specifier} with a static import, and the entry reaches ${hoisted.module} only through import() or require(). The bundle is one file, which would load ${hoisted.specifier} at start-up for every command.\n  In ${hoisted.module}, load it where it is used with await import(${JSON.stringify(hoisted.specifier)}), which behaves the same from source.`,
+			);
 		}
 	} finally {
-		if (metafile !== undefined) {
-			await rm(metafile, { force: true });
-		}
+		await Promise.all([metafile, startupImports].map((path) => rm(path, { force: true })));
 	}
 
 	if (inlineSourceMap) {
