@@ -239,7 +239,7 @@ async function autoRepairSkills(options: SkillOptions, io: SkillIO): Promise<voi
 		skills = loadPackagedSkills();
 	} catch (error) {
 		// A missing or invalid packaged asset must not prevent unrelated CLI commands
-		// from running; the explicit skill command surfaces the same failure loudly.
+		// from running; the explicit skill commands surface the same failure loudly.
 		if (!(error instanceof SkillSourceUnavailableError)) {
 			io.stderr(
 				yellow(
@@ -255,7 +255,7 @@ async function autoRepairSkills(options: SkillOptions, io: SkillIO): Promise<voi
 				await repairBrokenSharedLink(packagedSkill, scope);
 			} catch (error) {
 				// A failed repair (including a conflict that appeared since the check) must not abort the user's
-				// unrelated command; the explicit skill command surfaces them loudly.
+				// unrelated command; the explicit skill commands surface them loudly.
 				io.stderr(
 					yellow(
 						`Skipping skill link repair [${packagedSkill.name}]: ${error instanceof Error ? error.message : String(error)}`,
@@ -296,10 +296,10 @@ function formatSkillDocumentation(
 		// A missing or invalid packaged asset degrades the advertisement instead of
 		// failing help, matching the auto-update hook's recovery behavior.
 		if (error instanceof SkillSourceUnavailableError) {
-			return `${error.message} Then run \`${appName} ${commandName}\` to link packaged skills into an agent directory.`;
+			return `${error.message} Then run \`${appName} ${commandName} install\` to link packaged skills into an agent directory.`;
 		}
-		// No warn here: the explicit skill command fails loudly.
-		return `Packaged skills could not be read. Run \`${appName} ${commandName}\` for details.`;
+		// No warn here: the explicit skill commands fail loudly.
+		return `Packaged skills could not be read. Run \`${appName} ${commandName} install\` for details.`;
 	}
 }
 
@@ -369,7 +369,7 @@ export type SkillCommandDefinition<Command extends string = typeof DEFAULT_SKILL
 		readonly [],
 		CommandShape<
 			[],
-			SkillInstallFlags,
+			NoKeys,
 			{
 				install: CommandShape<[], SkillInstallFlags, NoKeys, void, NoKeys>;
 				uninstall: CommandShape<
@@ -792,10 +792,9 @@ function buildSkillCommand(commandName: string, options: SkillOptions) {
 	};
 	return defineCommand(
 		commandName,
-		{ description: "Manage agent skill installations (shorthand for `install`)" },
+		{ description: "Manage agent skill installations" },
 		(command) =>
 			command
-				.flags(INSTALL_FLAGS)
 				.add(
 					defineCommand(
 						"install",
@@ -836,7 +835,6 @@ function buildSkillCommand(commandName: string, options: SkillOptions) {
 							}
 						}),
 					),
-				)
-				.action(install),
+				),
 	);
 }

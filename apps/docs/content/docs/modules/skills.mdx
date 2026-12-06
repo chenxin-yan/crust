@@ -36,7 +36,7 @@ Use `writeSkillsFromSnapshot()` when a prepared Command Snapshot is available. O
 
 <include lang="ts">../../../examples/modules/skills.ts#extension</include>
 
-The Extension registers `my-cli skills` with `install`, `uninstall`, and `repair` subcommands; bare `my-cli skills` is shorthand for `skills install`.
+The Extension registers `my-cli skills` with `install`, `uninstall`, and `repair` subcommands. Bare `my-cli skills` links nothing: like [any command group](/docs/guide/commands#how-a-command-line-is-routed), it prints its help when [`help()`](/docs/modules/extensions/help) is registered, and otherwise fails with `Missing command. Available: install, uninstall, repair` and exit code `2`.
 
 - A custom `command` name replaces the default command. Pass it as a string literal so `app.run()` keeps type-checking command paths and flags; a `command` typed as `string` leaves the command tree unchecked.
 - A command name that collides with an app command fails with a `DEFINITION` error when the app prepares.
@@ -50,7 +50,6 @@ The section's source paths are resolved when help is printed, relative to the wo
 my-cli skills install
 my-cli skills install --all --scope project
 my-cli skills install --agent claude-code --skill my-cli --scope project
-my-cli skills            # shorthand for `skills install`
 my-cli skills uninstall
 my-cli skills uninstall --skill my-cli --scope global
 my-cli skills repair

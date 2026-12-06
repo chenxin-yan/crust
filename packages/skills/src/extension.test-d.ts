@@ -20,7 +20,10 @@ function _typecheckDefaultNameKeepsHostTreeClosed() {
 	const app = host().extend(skills({}));
 
 	void app.run(["deploy"], { flags: { force: true } });
-	void app.run(["skills"], { flags: { scope: "project", all: true } });
+	void app.run(["skills"]);
+	void app.run(["skills", "install"], { flags: { scope: "project", all: true } });
+	// @ts-expect-error -- the group itself takes no flags: `install` is the command that installs
+	void app.run(["skills"], { flags: { all: true } });
 	void app.run(["skills", "uninstall"], { flags: { all: true } });
 	void app.run(["skills", "install"], { flags: { agent: ["claude-code"], skill: ["demo"] } });
 	void app.run(["skills", "uninstall"], { flags: { skill: ["demo"] } });
@@ -32,7 +35,7 @@ function _typecheckDefaultNameKeepsHostTreeClosed() {
 	// @ts-expect-error -- unknown flags on host commands stay rejected
 	void app.run(["deploy"], { flags: { forse: true } });
 	// @ts-expect-error -- the contributed command keeps its scope choices
-	void app.run(["skills"], { flags: { scope: "user" } });
+	void app.run(["skills", "install"], { flags: { scope: "user" } });
 	// @ts-expect-error -- `repair` declares no `--all`
 	void app.run(["skills", "repair"], { flags: { all: true } });
 }
