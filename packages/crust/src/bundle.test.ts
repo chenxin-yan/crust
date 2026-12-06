@@ -477,10 +477,10 @@ describe("execScriptBuild with crust.external", () => {
 					settings(directory, { bunPlugins, external }),
 				);
 			await expect(build(["fake-esm"])).rejects.toThrow(
-				/^Build failed for .*cli\.js: lazy\.ts imports the crust\.external package fake-esm with a static import, and the entry reaches lazy\.ts only through import\(\) or require\(\)\. The bundle is one file, which would load fake-esm at start-up for every command\.\n {2}In lazy\.ts, load it where it is used with await import\("fake-esm"\), which behaves the same from source\.$/,
+				/^Build failed for .*cli\.js: lazy\.ts imports fake-esm with a static import, and the entry reaches lazy\.ts only through import\(\) or require\(\)\. The bundle is one file, which would load fake-esm at start-up for every command\.\n {2}In lazy\.ts, load it where it is used with await import\("fake-esm"\), which behaves the same from source\.$/,
 			);
 			await expect(build(["fake-cjs"])).rejects.toThrow(
-				"required.ts imports the crust.external package fake-cjs with a static import",
+				"required.ts imports fake-cjs with a static import",
 			);
 			// A static import from the entry loads it at start-up from source too.
 			await writeFile(
@@ -490,7 +490,70 @@ describe("execScriptBuild with crust.external", () => {
 			await build(["fake-esm"]);
 			expect(await readdir(join(directory, "out"))).toEqual(["cli.js"]);
 		});
+
+		it(`counts an import Bun erases as no import, built by ${path}`, async () => {
+			const directory = await project();
+			const outfile = join(directory, "out", "cli.js");
+			const build = () =>
+				execScriptBuild(
+					"node",
+					join(directory, "cli.ts"),
+					outfile,
+					settings(directory, { bunPlugins, external: ["fake-esm"] }),
+				);
+			// The entry's import of a type does not load fake-esm at start-up.
+			await writeFile(
+				join(directory, "cli.ts"),
+				'import { Options } from "fake-esm";\nconst options: Options = {};\nconsole.log(process.argv[2] ? (await import("./lazy.ts")).greeting : options);\n',
+			);
+			await writeFile(join(directory, "lazy.ts"), 'export { greeting } from "fake-esm";\n');
+			await expect(build()).rejects.toThrow("lazy.ts imports fake-esm with a static import");
+			// Nor does a lazily loaded module's.
+			await writeFile(
+				join(directory, "cli.ts"),
+				'console.log(process.argv[2] ? (await import("./lazy.ts")).greeting : "default");\n',
+			);
+			await writeFile(
+				join(directory, "lazy.ts"),
+				'import { Options } from "fake-esm";\nexport const greeting: Options = "lazy";\n',
+			);
+			await build();
+			expect(await readFile(outfile, "utf8")).not.toContain("fake-esm");
+		});
 	}
+
+	// A Node entry that loads a Bun-only adapter on Bun alone.
+	it.skipIf(which("node") === null)(
+		"refuses a module only an import()ed module imports that the target runtime lacks",
+		async () => {
+			const directory = await project();
+			await writeFile(
+				join(directory, "cli.ts"),
+				'#!/usr/bin/env node\nif (process.versions.bun) console.log(await (await import("./adapter.ts")).open());\nelse console.log("node");\n',
+			);
+			await writeFile(
+				join(directory, "adapter.ts"),
+				'import { Database } from "bun:sqlite";\nexport const open = async () => typeof Database;\n',
+			);
+			const outfile = join(directory, "out", "cli.js");
+			const build = (target: "bun" | "node") =>
+				execScriptBuild(target, join(directory, "cli.ts"), outfile, settings(directory));
+			await expect(build("node")).rejects.toThrow(
+				'adapter.ts imports bun:sqlite with a static import, and the entry reaches adapter.ts only through import() or require(). The bundle is one file, which would load bun:sqlite at start-up for every command.\n  In adapter.ts, load it where it is used with await import("bun:sqlite")',
+			);
+			// Bun provides it.
+			await build("bun");
+			await writeFile(
+				join(directory, "adapter.ts"),
+				'export const open = async () => typeof (await import("bun:sqlite")).Database;\n',
+			);
+			await build("node");
+			const run = (runtime: string) =>
+				spawnSync(runtime, [outfile], { encoding: "utf8", timeout: 10_000 });
+			expect(run(which("node")!)).toMatchObject({ status: 0, stdout: "node\n", stderr: "" });
+			expect(run(which("bun")!)).toMatchObject({ status: 0, stdout: "function\n", stderr: "" });
+		},
+	);
 
 	// An import()ed module and the entry share shared.ts, which reads what setup.ts sets.
 	// A split bundle ran shared.ts in a chunk before the entry's setup.ts.
