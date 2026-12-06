@@ -949,12 +949,16 @@ describe("build", () => {
 				).toBe("true true\n");
 			}
 
-			// A built-in the running Node lacks fails as its importer starts, not when the bundle links.
+			// A built-in not every supported Node provides keeps the plain bundle, which fails as it links.
 			writeProject(
 				{ name: "node-cli", crust: { runtime: "node", artifact: "package" } },
 				'console.log("before");\nimport missing from "node:crust-missing";\nconsole.log(missing);\n',
 			);
-			await build({ cwd: tmpDir, validate: false });
+			const missingLog: Array<string> = [];
+			await build({ cwd: tmpDir, validate: false, onLog: (text) => missingLog.push(text) });
+			expect(missingLog.join("")).toContain(
+				"off for node-cli: it imports node:crust-missing statically",
+			);
 			const missing = spawnSync(which("node")!, [join(stageDir, "root", "bin", "node-cli.js")], {
 				encoding: "utf8",
 				env: {
