@@ -18,6 +18,8 @@ import { which } from "@crustjs/utils/process";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { build } from "./build.ts";
+import { resolveBunBuildRunner } from "./compilers.ts";
+import { resolveTerminalModule } from "./precompute.ts";
 import { BUN_TARGETS, NODE_TARGETS, hostTarget } from "./targets.ts";
 import type { BunTarget } from "./targets.ts";
 
@@ -180,6 +182,27 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 			expect(run(["greet"]).stdout).toBe("anon\n");
 		},
 	);
+
+	it("finds the check's terminal module past a bunfig.toml preload that prints", async () => {
+		await buildProject(entry('"anon"'));
+		const runner = resolveBunBuildRunner();
+		const cli = join(tmpDir, "src", "cli.ts");
+		const terminal = await resolveTerminalModule(cli, runner);
+		expect(terminal).toMatch(/terminal/);
+		writeFileSync(join(tmpDir, "bunfig.toml"), 'preload = ["./init.ts"]\n');
+		writeFileSync(
+			join(tmpDir, "init.ts"),
+			'console.log("init");\nprocess.on("exit", () => console.log("exit"));\n',
+		);
+		// Bun reads bunfig.toml from its working directory: the project's, under `crust build`.
+		const cwd = process.cwd();
+		process.chdir(tmpDir);
+		try {
+			expect(await resolveTerminalModule(cli, runner)).toBe(terminal);
+		} finally {
+			process.chdir(cwd);
+		}
+	}, 60_000);
 
 	it("prints precomputed output only when the bundle is the program, not imported by one", async () => {
 		expect(await buildProject(entry('"anon"'))).toEqual([
