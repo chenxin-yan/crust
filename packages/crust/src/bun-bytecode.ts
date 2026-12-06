@@ -18,8 +18,14 @@ import type { BuildRunner } from "./compilers.ts";
 import { isNode } from "./lazy-commands.ts";
 
 const IDENTITY_TIMEOUT_MS = 30_000;
-/** Where the launcher leaves its `import.meta` for the ESM form, which has its own. */
-const IMPORT_META_GLOBAL = 'globalThis[Symbol.for("crust.importMeta")]';
+/**
+ * Where each launcher leaves its `import.meta` for the ESM form, which has its own: a `Map` under
+ * the form's URL, which the form reads and deletes at its first statement. Not a function the form
+ * exports, as the bytecode form does: JSC parses a function's body when it parses the module and
+ * again when the function first runs, which cost the ESM form of a 30-command CLI 1.6 M
+ * instructions per run (Bun 1.4.4, 61.76 against 60.13).
+ */
+const LAUNCHER_META = 'globalThis[Symbol.for("crust.importMeta")]';
 const META = CODE_CACHE_IMPORT_META;
 const META_URL = CODE_CACHE_DEFINE["import.meta.url"];
 /** The inline source map Bun appends to a bundle, after its debug ID. */
@@ -43,7 +49,8 @@ const INLINE_SOURCE_MAP =
  *   `arguments`. Bun has already resolved `this`, `require`, `module` and `__dirname`.
  * - `_<name>.bytecode.js` exports that function, and `_<name>.bytecode.js.jsc` is its bytecode.
  *   Nothing may edit either afterwards: the bytecode is valid for that text only.
- * - `_<name>.esm.js` is the same body at module top level, reading the launcher's `import.meta`.
+ * - `_<name>.esm.js` is the same body at module top level, reading the launcher's `import.meta`
+ *   ({@link LAUNCHER_META}); imported other than by its launcher, it throws.
  * - `buildLauncher` bundles the launcher source at the path it is given to `outfile`, so a
  *   precomputed-output check imported first runs before the launcher reads either form.
  *
@@ -160,9 +167,10 @@ export async function installBytecodeLauncher(
 		for (const name of outputs) {
 			await rename(join(outdir, name), join(binDir, name));
 		}
+		const notLaunched = `${esmName} runs only through its launcher: run or import ${basename(outfile)} instead`;
 		await writeFile(
 			join(binDir, esmName),
-			`// @bun\nconst ${META}=${IMPORT_META_GLOBAL},${META_URL}=${META}.url;${body}`,
+			`// @bun\nconst ${META}=${LAUNCHER_META}?.get(import.meta.url);if(${META}===undefined)throw new Error(${JSON.stringify(notLaunched)});${LAUNCHER_META}.delete(import.meta.url);const ${META_URL}=${META}.url;${body}`,
 		);
 		const launcherEntry = join(workDir, "launcher.js");
 		await writeFile(launcherEntry, launcherSource(identity.stdout, bytecodeName, esmName));
@@ -279,8 +287,11 @@ if (\`\${Bun.version}+\${Bun.revision}\` === ${JSON.stringify(identity)}) {
 if (typeof run === "function") {
 	await run(meta, meta.url);
 } else {
-	${IMPORT_META_GLOBAL} = meta;
-	await import(new URL(${JSON.stringify(`./${esmName}`)}, meta.url).href);
+	// With the launcher's query, so each instance of it imports its own instance of the form; relative,
+	// since Bun drops the query of a file URL it imports.
+	const form = ${JSON.stringify(`./${esmName}`)} + new URL(meta.url).search;
+	(${LAUNCHER_META} ??= new Map()).set(new URL(form, meta.url).href, meta);
+	await import(form);
 }
 `;
 }
