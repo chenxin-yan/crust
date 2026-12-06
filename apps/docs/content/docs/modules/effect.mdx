@@ -55,7 +55,7 @@ The program and Layer builds run with the invocation's `signal`, so caller cance
 
 <include lang="ts">../../../examples/modules/effect.ts#error-code</include>
 
-`--json` then prints `{"code":"UNREACHABLE","message":"…"}` and MCP `UNREACHABLE: …`. Without a `code`, `--json` prints only the message and MCP labels the error with its `name`, which `Data.TaggedError` sets to the tag. A code is an identifier-like string: a letter, then up to 63 letters, digits, `_`, `.`, or `-`. Crust does not derive it from the tag: a code is a published contract, and renaming the tag would change it.
+`--json` then prints `{"code":"UNREACHABLE","message":"…"}` and MCP `UNREACHABLE: …`. Without a `code`, `--json` prints only the message and MCP labels the error with its `name`, which `Data.TaggedError` sets to the tag. A code is an identifier-like string: a letter, then up to 63 letters, digits, `_`, `.`, or `-`. Crust does not derive a code from the tag: a code is a published contract, and a derived one would change whenever the tag is renamed.
 
 ## `layer(name, layer)`
 
