@@ -1053,6 +1053,8 @@ describe("build", () => {
 					runtimes.set(realpathSync(path), path);
 				}
 			}
+			// Bun alone would check none of the Node runs this test is for.
+			expect(runtimes.size).toBeGreaterThan(1);
 			try {
 				const run = (root: string, runtime: string, imported: boolean) => {
 					const bin = join(root, "bin", "node-cli.js");
