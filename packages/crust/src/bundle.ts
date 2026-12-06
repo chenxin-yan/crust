@@ -799,9 +799,9 @@ async function importHoistedToStartup(
 		}
 		// A lazy command module's real module, which the entry imports statically from source.
 		for (const path of chunk.requires) {
-			const required = chunks.get(posix.normalize(path));
-			if (required !== undefined) {
-				startup.add(required);
+			const realModule = chunks.get(posix.normalize(path));
+			if (realModule !== undefined) {
+				startup.add(realModule);
 			}
 		}
 	}
