@@ -307,8 +307,7 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		},
 		// A pass that ends before its exit event, as one killed by a signal, says so.
 		{
-			reason:
-				"`--help` did not finish: it ended (exit status none: a signal) before its exit event",
+			reason: "`--help` did not finish: it ended (SIGKILL) before its exit event",
 			source: `if (process.argv.includes("--help")) process.kill(process.pid, "SIGKILL");\n${entry('"anon"')}`,
 		},
 		{
