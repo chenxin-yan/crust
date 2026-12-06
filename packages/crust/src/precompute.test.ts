@@ -1,8 +1,10 @@
 import { spawnSync } from "node:child_process";
 import {
+	closeSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	openSync,
 	readFileSync,
 	rmSync,
 	symlinkSync,
@@ -122,6 +124,36 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 		rmSync(sidecar);
 		expect(run(["--version"])).toEqual(run(["--version"], { FORCE_COLOR: "0" }));
 		expect(run(["--version"]).stdout).toBe("pre v1.2.3\n");
+	}, 60_000);
+
+	it("prints precomputed output only when stdin is the null device, as in the build", async () => {
+		// Help that reads its default from stdin, as a CLI reading configuration would, and says
+		// whether the passes gave it the null device.
+		const source = `import { fstatSync, readFileSync, statSync } from "node:fs";\n${entry('readFileSync(0, "utf8").trim() || (fstatSync(0).rdev === statSync("/dev/null").rdev ? "anon" : "not-null")')}`;
+		expect(await buildProject(source)).toEqual([
+			"Precomputed: 3 output(s) of --help and --version for pre",
+		]);
+		const outputs = JSON.parse(readFileSync(sidecar, "utf8"));
+		expect(outputs["greet\0--help"]).toContain("anon");
+		writeFileSync(sidecar, JSON.stringify({ ...outputs, "greet\0--help": "sidecar\n" }));
+		const help = (stdin: "ignore" | "pipe" | number, input?: string) =>
+			spawnSync(node!, [join(bin, "pre.js"), "greet", "--help"], {
+				encoding: "utf8",
+				env: { PATH: process.env.PATH },
+				stdio: [stdin, "pipe", "pipe"],
+				input,
+				timeout: 10_000,
+			}).stdout;
+		expect(help("ignore")).toBe("sidecar\n");
+		expect(help("pipe", "piped")).toContain("piped");
+		const config = join(tmpDir, "config.txt");
+		writeFileSync(config, "from-file");
+		const fd = openSync(config, "r");
+		try {
+			expect(help(fd)).toContain("from-file");
+		} finally {
+			closeSync(fd);
+		}
 	}, 60_000);
 
 	it("keeps the check of a Node package with sideEffects false", async () => {

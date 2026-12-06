@@ -52,8 +52,9 @@ export function precomputedSidecarName(command: string): string {
  * Source of the module the build imports first in the entry, so it runs before any of the app.
  * It prints a precomputed output and exits only under the conditions the build rendered it in:
  * argv is exactly a rendered one, not Windows (Core writes through `process.stdout` there),
- * `FORCE_COLOR` unset, none of stdin, stdout and stderr a terminal (the passes ran with none),
- * and for a package bundle, the bundle is the program (`process.argv[1]`, through any link).
+ * `FORCE_COLOR` unset, neither stdout nor stderr a terminal, stdin the null device (the passes
+ * ran so; a pipe, a file or a terminal may carry input the app reads), and for a package bundle,
+ * the bundle is the program (`process.argv[1]`, through any link).
  * Anything else, or a missing or unreadable `outputs` file, returns and the app runs.
  * `outputs` is read only when argv ends in `--help` or `--version`, so a run never parses the
  * text. The write is Core's own (`writeProcessOutput`): a closed reader exits 141 as Core does.
@@ -79,7 +80,13 @@ ${"embedded" in outputs ? `import embeddedOutputs from ${JSON.stringify(outputs.
 	const last = argv.at(-1);
 	// A function, so a run compiles none of it: inline, the unused code cost Bun 0.6 M instructions per run.
 	const print = () => {
-		if (process.platform === "win32" || process.env.FORCE_COLOR !== undefined || isTerminal(1) || isTerminal(2) || isTerminal(0)) return;
+		if (process.platform === "win32" || process.env.FORCE_COLOR !== undefined || isTerminal(1) || isTerminal(2)) return;
+		try {
+			const input = ${fs}.fstatSync(0);
+			if (!input.isCharacterDevice() || input.rdev !== ${fs}.statSync("/dev/null").rdev) return;
+		} catch {
+			return;
+		}
 ${
 	"sidecar" in outputs
 		? `		// Only as the program: a program importing the bundle keeps its own argv and its run.
@@ -195,9 +202,9 @@ export function bunPrecomputeRuntime(runner: BuildRunner): PrecomputeRuntime {
  * the reason precomputation is off. `bundle` is the built CLI (no outputs file beside it yet,
  * so the check falls through), inside `packageDir`, the package it ships in.
  *
- * Each argv runs as its own process, with stdin, stdout and stderr no terminal, twice: as the
- * build runs (cwd, environment without `FORCE_COLOR`), and from a copy of the package at
- * another path with the CLI under another file name, in an empty directory, with only `HOME`,
+ * Each argv runs as its own process, with stdin the null device and stdout and stderr pipes,
+ * twice: as the build runs (cwd, environment without `FORCE_COLOR`), and from a copy of the
+ * package at another path with the CLI under another file name, in an empty directory, with only `HOME`,
  * `TMPDIR`, `TZ` and `LC_ALL` (each different) set, and another POSIX platform and
  * architecture reported. Off when a pass reads an environment key outside
  * {@link PRECOMPUTE_ENV_ALLOWLIST} or lists the environment, when the two passes differ in any
@@ -290,6 +297,7 @@ export async function precomputeOutputs(
 				env[runtime.preloadFlag === "--preload" ? "BUN_OPTIONS" : "NODE_OPTIONS"] =
 					`${runtime.preloadFlag} ${pass.recorder}`;
 			}
+			// Collected, so stdin is the null device: the one stdin the shipped check accepts.
 			const result = await runProcess(command, args, {
 				env,
 				cwd: pass.cwd,
