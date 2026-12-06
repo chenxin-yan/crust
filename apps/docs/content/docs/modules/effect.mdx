@@ -55,7 +55,7 @@ The program and Layer builds run with the invocation's `signal`, so caller cance
 
 <include lang="ts">../../../examples/modules/effect.ts#error-code</include>
 
-`--json` then prints `{"code":"UNREACHABLE","message":"…"}` and MCP `UNREACHABLE: …`. Without a `code`, `--json` prints only the message and MCP labels the error with its `name`, which `Data.TaggedError` sets to the tag. A code is an identifier-like string: a letter, then up to 63 letters, digits, `_`, `.`, or `-`. Crust does not derive it from the tag: a code is a published contract, and renaming the class would change it.
+`--json` then prints `{"code":"UNREACHABLE","message":"…"}` and MCP `UNREACHABLE: …`. Without a `code`, `--json` prints only the message and MCP labels the error with its `name`, which `Data.TaggedError` sets to the tag. A code is an identifier-like string: a letter, then up to 63 letters, digits, `_`, `.`, or `-`. Crust does not derive it from the tag: a code is a published contract, and renaming the tag would change it.
 
 ## `layer(name, layer)`
 
@@ -128,12 +128,13 @@ Tests can bypass environment reads and validation with the same factory's `.of()
 
 <include lang="ts">../../../examples/modules/effect.ts#schemas</include>
 
-`standardSchema(schema, options?)` makes an Effect schema one that Crust can both validate with and describe, for [`.output()`](/docs/api/crust#outputschema) or the [`schema`](/docs/guide/values-and-validation#schema-backed-definitions) of an argument or a flag. It returns the same schema with both Standard interfaces: `Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(schema, options))`, where `options` are those of `Schema.toStandardSchemaV1`.
+`standardSchema(schema, options?)` makes an Effect schema one that Crust can both validate with and describe, for [`.output()`](/docs/api/crust#outputschema) or the [`schema`](/docs/guide/values-and-validation#schema-backed-definitions) of an argument or a flag. It returns a copy of the schema with both Standard interfaces, so call it last (a later `.annotate()` drops them): `Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(schema, options))`, where `options` are those of `Schema.toStandardSchemaV1`.
 
 - Validation decodes. The action returns the schema's `Encoded` type, or the schema receives the raw argument or flag value, and the command gets its `Type`.
 - `Schema.toStandardSchemaV1(S)` alone validates but has no JSON Schema, and nothing reports that: the command's skill page, [`schema`](/docs/modules/extensions/schema) output, and MCP tool lack it.
 - `Schema.toStandardJSONSchemaV1(S)` alone is a declaration for `.output()`: it types the result and publishes its JSON Schema, and nothing is validated at run time. `S` must not transform, so `Encoded` and `Type` are the same.
-- `Schema.Number` accepts `NaN` and `Infinity`, and its JSON Schema says so. `Schema.Finite` is a plain JSON number.
+- For `.output()`, keep the schema's `Type` plain JSON data. The published JSON Schema describes Effect's JSON encoding of `Type` (a `Date` as a string, `NaN` as `"NaN"`, an `Option` as `{ _tag }`), while Crust returns the decoded value, which `--json` and MCP reject when it is not JSON data. Use `Schema.Finite`, not `Schema.Number`.
+- A schema with an `identifier` annotation, as `Schema.Class` gives, publishes a root `$ref`. The Command Snapshot and `schema` carry it; the MCP tool leaves the output schema out.
 - A schema whose decoding requires a service is a compile error.
 
 ## Tagged errors
