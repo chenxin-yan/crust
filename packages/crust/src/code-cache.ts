@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
-import { builtinModules } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { Script } from "node:vm";
+
+import { NODE_BUILTIN_MODULES } from "./node-builtins.ts";
 
 /** The parameter that stands for the launcher's `import.meta` in a bundle run as a function body. */
 export const CODE_CACHE_IMPORT_META = "__crustImportMeta";
@@ -25,17 +26,18 @@ export const CODE_CACHE_DEFINE = {
 	"import.meta.path": `${CODE_CACHE_IMPORT_META}.path`,
 } as const;
 
-// Bun's own modules, which Node lacks (Bun 1.4.5 lists them in builtinModules). `module` stays an
-// import: Bun places its createRequire helper, which imports it, ahead of a module the plugin
-// answers, so the helper would read it before it is defined; such a bundle falls back.
-const UNANSWERED_BUILTINS = new Set(["bun", "undici", "ws", "module"]);
 /**
- * Specifiers a code cache script reads through `process.getBuiltinModule`: `node:` names except
- * `node:module`, and bare built-in names (a `bun:` name has a colon).
+ * Specifiers a code cache script reads through `process.getBuiltinModule`: Node's built-ins
+ * ({@link NODE_BUILTIN_MODULES}), bare or with `node:`, except `module`. It stays an import: Bun
+ * places its createRequire helper, which imports it, ahead of a module the plugin answers, so the
+ * helper would read it before it is defined; such a bundle falls back.
  */
-export const NODE_BUILTIN_FILTER = `^(?:node:(?!module$).+|${builtinModules
-	.filter((name) => !name.includes(":") && !UNANSWERED_BUILTINS.has(name))
-	.map((name) => RegExp.escape(name))
+export const NODE_BUILTIN_FILTER = `^(?:${[...NODE_BUILTIN_MODULES]
+	.flatMap((name) =>
+		name === "module"
+			? []
+			: [name.startsWith("node:") ? RegExp.escape(name) : `(?:node:)?${RegExp.escape(name)}`],
+	)
 	.join("|")})$`;
 
 // A function, not an arrow, so top-level `this` stays undefined as in a module. Async, so a
