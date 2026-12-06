@@ -1651,6 +1651,17 @@ describe("Extension named hooks", () => {
 			expect(await app(hinting).run([])).toMatchObject({
 				error: { message: 'Missing required argument "<target>": set a profile' },
 			});
+			// An empty list that was given is not filled by a stored value, so no place is named.
+			const files: AnyCrust = new Crust("cli")
+				.args({ name: "files", type: "string", variadic: true, required: true })
+				.extend(supplying("stored", { hints: { args: { files: "a profile" } } }))
+				.action(() => {});
+			expect(await files.run([])).toMatchObject({
+				error: { message: 'Missing required argument "<files>": set a profile' },
+			});
+			expect(await files.run([], { args: { files: [] } })).toMatchObject({
+				error: { message: 'Missing required argument "<files>"' },
+			});
 			// A hint is not a value: a later hook that supplies it leaves nothing missing.
 			const later = supplying("later", { args: { target: "prod" }, flags: { server: "s" } });
 			expect(await app(hinting, later).run([])).toMatchObject({

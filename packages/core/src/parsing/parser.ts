@@ -639,6 +639,7 @@ function validateRequiredArgs<A extends ArgsDef>(
 	argsDef: A,
 	resolvedArgs: RawParsedArgs<A>,
 	hints?: MissingHints,
+	sources?: Readonly<Record<string, ValueSource>>,
 ): void {
 	for (const def of argsDef) {
 		if (def.required !== true || def.default !== undefined) {
@@ -654,7 +655,8 @@ function validateRequiredArgs<A extends ArgsDef>(
 		if (missing) {
 			throw new CrustError(
 				"VALIDATION",
-				`Missing required argument "<${def.name}>"${hint}${settableIn(undefined, hints, "args", def.name)}`,
+				// A supplied empty list: a stored value does not apply to an argument that was given.
+				`Missing required argument "<${def.name}>"${hint}${sources?.[def.name] === undefined ? settableIn(undefined, hints, "args", def.name) : ""}`,
 			);
 		}
 	}
@@ -1592,7 +1594,7 @@ export function validateParsed<A extends ArgsDef = ArgsDef, F extends FlagsDef =
 		);
 	}
 
-	validateRequiredArgs(command.args, parsed.args, hints);
+	validateRequiredArgs(command.args, parsed.args, hints, parsed.sources.args);
 	if (flagsMayDeclare(command.effectiveFlags, "required")) {
 		validateRequiredFlags(command.effectiveFlags, parsed.flags, hints, parsed.sources.flags);
 	}

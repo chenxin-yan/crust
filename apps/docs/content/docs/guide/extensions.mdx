@@ -234,6 +234,8 @@ defineExtension("acme:profile").defaults(async () => ({
 }));
 ```
 
+A required `--region` flag declared with `env: "ACME_REGION"` then fails with both:
+
 ```sh
 $ acme deploy
 Error: Missing required flag "--region": set $ACME_REGION or "region" in ~/.acme/profile.json
