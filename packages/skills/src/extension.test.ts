@@ -715,7 +715,9 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 
 		const output = await renderHelp(await createApp().snapshot());
 		expect(output).toContain("Agent skills:");
-		expect(output).toContain("Packaged skills could not be read.");
+		expect(output).toContain(
+			"Packaged skills could not be read. Run `demo skills install` for details.",
+		);
 		expect(output).not.toContain("Packaged skills not found");
 	});
 
