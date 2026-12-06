@@ -174,25 +174,70 @@ export async function readCompilerVersion(
 }
 
 /**
- * The modules the building Bun provides: the `builtinModules` of `runner`, run in `cwd` as for
- * {@link readCompilerVersion}.
+ * The value of `expression`, as a string, evaluated by `runner` with `-e` after `flags`; `value`
+ * is undefined unless the process exits 0 having written it. The value goes to a file of its own,
+ * not to stdout, where a project's `bunfig.toml` preload may print.
  */
-export async function readBunBuiltinModules(
+export async function evaluateWithRunner(
+	runner: BuildRunner,
+	expression: string,
+	options: {
+		cwd?: string | undefined;
+		env?: NodeJS.ProcessEnv;
+		flags?: ReadonlyArray<string>;
+	} = {},
+): Promise<RunProcessResult & { value: string | undefined }> {
+	const { mkdtemp, readFile, rm } = process.getBuiltinModule("node:fs/promises");
+	const { join } = process.getBuiltinModule("node:path");
+	const dir = await mkdtemp(join(process.getBuiltinModule("node:os").tmpdir(), "crust-evaluate-"));
+	const file = join(dir, "value");
+	try {
+		const result = await runProcess(
+			runner.command,
+			[
+				...(options.flags ?? []),
+				"-e",
+				`require("node:fs").writeFileSync(process.env.CRUST_INTERNAL_VALUE_FILE, String(${expression}))`,
+			],
+			{
+				env: { ...(options.env ?? runner.env), CRUST_INTERNAL_VALUE_FILE: file },
+				cwd: options.cwd,
+				stdio: "collect",
+				timeout: COMPILER_VERSION_TIMEOUT_MS,
+			},
+		);
+		const value =
+			result.exitCode === 0 ? await readFile(file, "utf8").catch(() => undefined) : undefined;
+		return { ...result, value };
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+}
+
+/**
+ * Those of `specifiers` that the building Bun, run in `cwd` as for {@link readCompilerVersion},
+ * loads as built-in modules. Bun lists fewer than it loads (no `node:test`), and two of its
+ * answers differ for some names (`isBuiltin("node:ws")` though no `node:ws` loads;
+ * `Bun.resolveSync` accepts `bun:wrap`, `process.getBuiltinModule` does not): a name counts only
+ * when `process.getBuiltinModule` returns it and `Bun.resolveSync` names no file.
+ */
+export async function readBunBuiltins(
 	runner: BuildRunner,
 	cwd: string,
+	specifiers: ReadonlyArray<string>,
 ): Promise<ReadonlySet<string>> {
-	const result = await runProcess(
-		runner.command,
-		["-e", 'process.stdout.write(JSON.stringify(require("node:module").builtinModules))'],
-		{ env: runner.env, cwd, stdio: "collect", timeout: COMPILER_VERSION_TIMEOUT_MS },
+	const result = await evaluateWithRunner(
+		runner,
+		`JSON.stringify(JSON.parse(process.env.CRUST_INTERNAL_SPECIFIERS).filter((name) => { try { return process.getBuiltinModule(name) !== undefined && !require("node:path").isAbsolute(Bun.resolveSync(name, process.cwd())); } catch { return false; } }))`,
+		{ cwd, env: { ...runner.env, CRUST_INTERNAL_SPECIFIERS: JSON.stringify(specifiers) } },
 	);
 	let names: JsonValue = null;
 	try {
-		names = parseJsonText(result.stdout);
+		names = parseJsonText(result.value ?? "");
 	} catch {
-		// Not JSON (a preload that prints, say): reported below with the output.
+		// Reported below with the output.
 	}
-	if (result.exitCode !== 0 || !isStringArray(names)) {
+	if (!isStringArray(names)) {
 		const output = processOutput(result);
 		throw new Error(
 			`Could not read the built-in modules of ${runner.command} (exit ${result.exitCode})${output ? `:\n${output}` : "."}`,
