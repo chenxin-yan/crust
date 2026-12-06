@@ -48,7 +48,9 @@ const INLINE_SOURCE_MAP =
  *   inside a function: `import` and `export` declarations, `import.meta`, and a top-level
  *   `arguments`. Bun has already resolved `this`, `require`, `module` and `__dirname`.
  * - `_<name>.bytecode.js` exports that function, and `_<name>.bytecode.js.jsc` is its bytecode.
- *   Nothing may edit either afterwards: the bytecode is valid for that text only.
+ *   Nothing may edit either afterwards: the bytecode is valid for that text only. Its build marks
+ *   every import external, so an `import()` the bundle left for run time (a `crust.external`
+ *   package, a built-in) stays one, resolved from `bin/` as the plain bundle's is.
  * - `_<name>.esm.js` is the same body at module top level, reading the launcher's `import.meta`
  *   ({@link LAUNCHER_META}); imported other than by its launcher, it throws.
  * - `buildLauncher` bundles the launcher source at the path it is given to `outfile`, so a
@@ -135,6 +137,8 @@ export async function installBytecodeLauncher(
 					"--entry-naming",
 					bytecodeName,
 					`--metafile=${metafile}`,
+					// Whatever the bundle still imports is loaded at run time, as the plain bundle loads it.
+					"--external=*",
 					...(minify ? ["--minify"] : []),
 					wrapper,
 				],
