@@ -291,7 +291,7 @@ export async function precomputeOutputs(
 			argv: ReadonlyArray<string>,
 			pass: (typeof passes)[number],
 			recordPath: string,
-		): Promise<PassOutput | undefined> => {
+		): Promise<PassOutput | { failure: string }> => {
 			const env: NodeJS.ProcessEnv = {
 				...pass.env,
 				CRUST_INTERNAL_PRECOMPUTE_RECORD: recordPath,
@@ -304,17 +304,20 @@ export async function precomputeOutputs(
 				env[runtime.preloadFlag === "--preload" ? "BUN_OPTIONS" : "NODE_OPTIONS"] =
 					`${runtime.preloadFlag} ${pass.recorder}`;
 			}
-			// Collected, so stdin is the null device: the one stdin the shipped check accepts.
-			const result = await runProcess(command, args, {
-				env,
-				cwd: pass.cwd,
-				timeout: PASS_TIMEOUT_MS,
-			}).catch(() => undefined);
-			if (result === undefined || !existsSync(recordPath)) {
-				return undefined;
+			let result: PassOutput;
+			try {
+				// Collected, so stdin is the null device: the one stdin the shipped check accepts.
+				result = await runProcess(command, args, {
+					env,
+					cwd: pass.cwd,
+					timeout: PASS_TIMEOUT_MS,
+				});
+			} catch (error) {
+				return { failure: error instanceof Error ? error.message : String(error) };
 			}
 			let exited = false;
-			for (const line of readFileSync(recordPath, "utf8").split("\n")) {
+			const record = existsSync(recordPath) ? readFileSync(recordPath, "utf8") : "";
+			for (const line of record.split("\n")) {
 				const entry = line === "" ? undefined : parseJsonText(line);
 				if (typeof entry === "string") {
 					read.add(entry);
@@ -322,7 +325,11 @@ export async function precomputeOutputs(
 					exited = true;
 				}
 			}
-			return exited ? result : undefined;
+			return exited
+				? result
+				: {
+						failure: `it ended (exit status ${result.exitCode ?? "none: a signal"}) before its exit event${result.stderr === "" ? "" : `: ${result.stderr.trim().split("\n").at(-1)}`}`,
+					};
 		};
 		const outputs = new Map<string, string>();
 		/** Runs `batch` in both passes; the reason precomputation is off, or undefined. */
@@ -346,8 +353,16 @@ export async function precomputeOutputs(
 			}
 			for (const [index, argv] of batch.entries()) {
 				const [built, isolated] = runs.slice(2 * index, 2 * index + 2);
-				if (built === undefined || isolated === undefined) {
-					return `\`${argv.join(" ")}\` did not finish`;
+				if (
+					built === undefined ||
+					isolated === undefined ||
+					"failure" in built ||
+					"failure" in isolated
+				) {
+					const [failure] = [built, isolated].flatMap((run) =>
+						run !== undefined && "failure" in run ? [run.failure] : [],
+					);
+					return `\`${argv.join(" ")}\` did not finish${failure === undefined ? "" : `: ${failure}`}`;
 				}
 				if (
 					built.stdout !== isolated.stdout ||

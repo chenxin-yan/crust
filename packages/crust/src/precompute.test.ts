@@ -305,6 +305,12 @@ describe.skipIf(node === null || process.platform === "win32")("precomputed outp
 			reason: "`greet --help` prints differently in another directory, environment or platform",
 			source: entry("process.cwd()"),
 		},
+		// A pass that ends before its exit event, as one killed by a signal, says so.
+		{
+			reason:
+				"`--help` did not finish: it ended (exit status none: a signal) before its exit event",
+			source: `if (process.argv.includes("--help")) process.kill(process.pid, "SIGKILL");\n${entry('"anon"')}`,
+		},
 		{
 			reason: "no --help or --version exits 0 with only standard output",
 			source: entry('"anon"', ""),
