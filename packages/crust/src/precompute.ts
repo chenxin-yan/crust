@@ -120,18 +120,25 @@ ${
 }
 
 /**
- * Preloaded into every pass. Records each environment key the process reads and writes them to
- * `CRUST_INTERNAL_PRECOMPUTE_RECORD` on exit (`*` when it lists the environment). `process.env`
- * becomes a recording Proxy; unset keys are also caught on the environment object's prototype,
- * which is the only way to see Bun's aliases (`Bun.env`, `import.meta.env`). With `fake`, the
- * process also reports another POSIX platform and architecture.
+ * Preloaded into every pass. Appends each environment key the process reads to
+ * `CRUST_INTERNAL_PRECOMPUTE_RECORD` as it is first read, one JSON string per line (`*` when it
+ * lists the environment), so a read in an exit listener the app adds after this one counts too;
+ * its own exit listener appends `true`, which tells the build the pass reached its exit.
+ * `process.env` becomes a recording Proxy; unset keys are also caught on the environment object's
+ * prototype, which is the only way to see Bun's aliases (`Bun.env`, `import.meta.env`). With
+ * `fake`, the process also reports another POSIX platform and architecture.
  */
 function recorderSource(fake: { platform: string; arch: string } | undefined): string {
 	return `const fs = process.getBuiltinModule("node:fs");
 const recordPath = process.env.CRUST_INTERNAL_PRECOMPUTE_RECORD;
 delete process.env.CRUST_INTERNAL_PRECOMPUTE_RECORD;
 const seen = new Set();
-const record = (key) => { if (typeof key === "string") seen.add(key); };
+const record = (key) => {
+	if (typeof key === "string" && !seen.has(key)) {
+		seen.add(key);
+		fs.appendFileSync(recordPath, JSON.stringify(key) + "\\n");
+	}
+};
 const env = process.env;
 Object.setPrototypeOf(env, new Proxy(Object.getPrototypeOf(env) ?? Object.prototype, {
 	get(target, key, receiver) { record(key); return Reflect.get(target, key, receiver); },
@@ -141,7 +148,7 @@ process.env = new Proxy(env, {
 	get(target, key) { record(key); return Reflect.get(target, key); },
 	has(target, key) { record(key); return Reflect.has(target, key); },
 	getOwnPropertyDescriptor(target, key) { record(key); return Reflect.getOwnPropertyDescriptor(target, key); },
-	ownKeys(target) { seen.add("*"); return Reflect.ownKeys(target); },
+	ownKeys(target) { record("*"); return Reflect.ownKeys(target); },
 });
 ${
 	fake === undefined
@@ -154,7 +161,7 @@ os.arch = () => ${JSON.stringify(fake.arch)};
 os.machine = () => ${JSON.stringify(fake.arch === "arm64" ? "aarch64" : "x86_64")};
 os.type = () => ${JSON.stringify(fake.platform === "darwin" ? "Darwin" : "Linux")};
 `
-}process.on("exit", () => fs.writeFileSync(recordPath, JSON.stringify([...seen])));
+}process.on("exit", () => fs.appendFileSync(recordPath, "true\\n"));
 `;
 }
 
@@ -285,7 +292,7 @@ export async function precomputeOutputs(
 			argv: ReadonlyArray<string>,
 			pass: (typeof passes)[number],
 			recordPath: string,
-		): Promise<PassOutput | undefined> => {
+		): Promise<PassOutput | { failure: string }> => {
 			const env: NodeJS.ProcessEnv = {
 				...pass.env,
 				CRUST_INTERNAL_PRECOMPUTE_RECORD: recordPath,
@@ -298,22 +305,32 @@ export async function precomputeOutputs(
 				env[runtime.preloadFlag === "--preload" ? "BUN_OPTIONS" : "NODE_OPTIONS"] =
 					`${runtime.preloadFlag} ${pass.recorder}`;
 			}
-			// Collected, so stdin is the null device: the one stdin the shipped check accepts.
-			const result = await runProcess(command, args, {
-				env,
-				cwd: pass.cwd,
-				timeout: PASS_TIMEOUT_MS,
-			}).catch(() => undefined);
-			if (result === undefined || !existsSync(recordPath)) {
-				return undefined;
+			let result: PassOutput;
+			try {
+				// Collected, so stdin is the null device: the one stdin the shipped check accepts.
+				result = await runProcess(command, args, {
+					env,
+					cwd: pass.cwd,
+					timeout: PASS_TIMEOUT_MS,
+				});
+			} catch (error) {
+				return { failure: error instanceof Error ? error.message : String(error) };
 			}
-			const keys = parseJsonText(readFileSync(recordPath, "utf8"));
-			for (const key of Array.isArray(keys) ? keys : []) {
-				if (typeof key === "string") {
-					read.add(key);
+			let exited = false;
+			const record = existsSync(recordPath) ? readFileSync(recordPath, "utf8") : "";
+			for (const line of record.split("\n")) {
+				const entry = line === "" ? undefined : parseJsonText(line);
+				if (typeof entry === "string") {
+					read.add(entry);
+				} else if (entry === true) {
+					exited = true;
 				}
 			}
-			return result;
+			return exited
+				? result
+				: {
+						failure: `it ended (exit status ${result.exitCode ?? "none: a signal"}) before its exit event${result.stderr === "" ? "" : `: ${result.stderr.trim().split("\n").at(-1)}`}`,
+					};
 		};
 		const outputs = new Map<string, string>();
 		/** Runs `batch` in both passes; the reason precomputation is off, or undefined. */
@@ -337,8 +354,16 @@ export async function precomputeOutputs(
 			}
 			for (const [index, argv] of batch.entries()) {
 				const [built, isolated] = runs.slice(2 * index, 2 * index + 2);
-				if (built === undefined || isolated === undefined) {
-					return `\`${argv.join(" ")}\` did not finish`;
+				if (
+					built === undefined ||
+					isolated === undefined ||
+					"failure" in built ||
+					"failure" in isolated
+				) {
+					const [failure] = [built, isolated].flatMap((run) =>
+						run !== undefined && "failure" in run ? [run.failure] : [],
+					);
+					return `\`${argv.join(" ")}\` did not finish${failure === undefined ? "" : `: ${failure}`}`;
 				}
 				if (
 					built.stdout !== isolated.stdout ||
