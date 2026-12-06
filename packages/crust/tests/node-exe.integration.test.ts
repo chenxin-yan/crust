@@ -11,11 +11,13 @@ import {
 	realpathSync,
 	renameSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { Crust } from "@crustjs/core";
@@ -27,7 +29,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/
 
 import { buildCommand } from "../src/commands/build.ts";
 import type { DistributionManifest } from "../src/distribute.ts";
-import { nodeExeTarget } from "../src/node-exe.ts";
+import {
+	nodeExeTarget,
+	provisionNodeExeTargets,
+	resolveNodeBinaryCompiler,
+} from "../src/node-exe.ts";
 import { hostTarget, NODE_TARGETS } from "../src/targets.ts";
 import type { TargetInfo } from "../src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
@@ -325,6 +331,44 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 			expect(readFileSync(join(stageDir, "kept.txt"), "utf8")).toBe("kept\n");
 			expect(readFileSync(join(stageDir, "manifest.json"), "utf8")).toBe(manifest);
 			rmSync(join(stageDir, "kept.txt"));
+		}, 180_000);
+
+		it("gives Crust builds that provision one target at once the whole Node binary", async () => {
+			// A cold tsdown cache; the second build starts while the first unpacks the host target's Node.
+			const cache = mkdtempSync(join(root, "tsdown-cache-"));
+			const env = { XDG_CACHE_HOME: cache, LOCALAPPDATA: cache, HOME: cache };
+			const saved = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+			Object.assign(process.env, env);
+			let compiler: Awaited<ReturnType<typeof resolveNodeBinaryCompiler>>;
+			let cachedNode: string;
+			try {
+				// The runner keeps this environment, so both provisionings use the cold cache.
+				compiler = await withPathPrefix(seaNodeDir!, () =>
+					resolveNodeBinaryCompiler(packageJson, project),
+				);
+				cachedNode = getCachedBinaryPath(nodeExeTarget(host!, nodeVersion));
+			} finally {
+				for (const [key, value] of Object.entries(saved)) {
+					if (value === undefined) {
+						delete process.env[key];
+					} else {
+						process.env[key] = value;
+					}
+				}
+			}
+			// A lock a killed build left behind is taken over, not waited for.
+			mkdirSync(dirname(cachedNode), { recursive: true });
+			const deadPid = spawnSync(process.execPath, ["-e", ""], { timeout: 10_000 }).pid;
+			writeFileSync(`${cachedNode}.crust-lock`, JSON.stringify({ pid: deadPid, host: hostname() }));
+			const first = provisionNodeExeTargets([host!], project, compiler);
+			// A failed first provisioning ends the wait with its error.
+			while (!existsSync(cachedNode)) {
+				await Promise.race([sleep(10), first]);
+			}
+			const second = await provisionNodeExeTargets([host!], project, compiler);
+			const sizeWhenSecondReturned = statSync(cachedNode).size;
+			expect(second).toEqual(await first);
+			expect(sizeWhenSecondReturned).toBe(statSync(cachedNode).size);
 		}, 180_000);
 
 		it("requires Bun, which bundles every command, before staging even without validation", async () => {
