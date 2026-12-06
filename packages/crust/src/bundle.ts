@@ -11,7 +11,7 @@ import { NODE_BUILTIN_FILTER } from "./code-cache.ts";
 import {
 	bunCompileTarget,
 	processOutput,
-	readBunBuiltinModules,
+	readBunBuiltins,
 	resolveBunBuildRunner,
 } from "./compilers.ts";
 import type { BuildRunner } from "./compilers.ts";
@@ -643,15 +643,11 @@ export function createBunCompileArgs(
 	];
 }
 
-/**
- * Whether a runtime whose built-in modules are `builtins` provides `specifier`: a listed name, or
- * `node:` and a listed Node name (Bun lists `ws`, but has no `node:ws`).
- */
-function isRuntimeBuiltin(specifier: string, builtins: ReadonlySet<string>): boolean {
-	const name = specifier.startsWith("node:") ? specifier.slice("node:".length) : undefined;
+/** Whether every supported Node.js provides `specifier`: a listed name, or `node:` and one. */
+function isNodeBuiltin(specifier: string): boolean {
 	return (
-		builtins.has(specifier) ||
-		(name !== undefined && builtins.has(name) && NODE_BUILTIN_MODULES.has(name))
+		NODE_BUILTIN_MODULES.has(specifier) ||
+		(specifier.startsWith("node:") && NODE_BUILTIN_MODULES.has(specifier.slice("node:".length)))
 	);
 }
 
@@ -735,8 +731,8 @@ function parseStartupImportsReport(value: JsonValue): StartupImportsReport {
  * A static import the one-file bundle carries that running from source does not load at start-up,
  * and a module that imports it, from the bundle's Bun metafile. A one-file bundle loads every
  * static import at start-up, those of a module the entry reaches only through `import()` or
- * `require()` included. So each must be a built-in of the target runtime (one of `builtinModules`,
- * read only when a module imports something statically) or an import that a split
+ * `require()` included. So each must be a built-in of the target runtime (`builtins` returns those
+ * of the specifiers it is given, asked only when a module imports something statically) or an import that a split
  * build of the same entry emits in the chunks the entry loads statically. Bun emits only the
  * imports it keeps, not one used only as a type or one of code it drops, and there a `require()`d
  * module is an entry of its own, so those chunks import what the entry loads at start-up from
@@ -745,7 +741,7 @@ function parseStartupImportsReport(value: JsonValue): StartupImportsReport {
  */
 async function importHoistedToStartup(
 	meta: JsonValue,
-	builtinModules: () => Promise<ReadonlySet<string>>,
+	builtins: (specifiers: ReadonlyArray<string>) => Promise<ReadonlySet<string>>,
 	cwd: string,
 	splitBuild: (required: Array<string>) => Promise<JsonValue>,
 ): Promise<{ module: string; specifier: string } | undefined> {
@@ -758,8 +754,8 @@ async function importHoistedToStartup(
 	if (staticImports.length === 0) {
 		return undefined;
 	}
-	const builtins = await builtinModules();
-	const foreign = (specifier: string) => !isRuntimeBuiltin(specifier, builtins);
+	const provided = await builtins([...new Set(staticImports)]);
+	const foreign = (specifier: string) => !provided.has(specifier);
 	if (!staticImports.some(foreign)) {
 		return undefined;
 	}
@@ -945,7 +941,10 @@ export async function execScriptBuild(
 		}
 		const hoisted = await importHoistedToStartup(
 			parseJsonText(await readFile(metafile, "utf8")),
-			async () => (target === "node" ? NODE_BUILTIN_MODULES : readBunBuiltinModules(runner, cwd)),
+			async (specifiers) =>
+				target === "node"
+					? new Set(specifiers.filter(isNodeBuiltin))
+					: readBunBuiltins(runner, cwd, specifiers),
 			cwd,
 			async (required) => {
 				await runBunPluginDriver(

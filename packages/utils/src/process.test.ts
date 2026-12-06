@@ -120,7 +120,7 @@ describe("runProcess", () => {
 			},
 		);
 
-		expect(result).toEqual({ exitCode: 7, stdout: cwd, stderr: "forwarded" });
+		expect(result).toEqual({ exitCode: 7, signal: null, stdout: cwd, stderr: "forwarded" });
 	});
 
 	it("can ignore stdout while collecting stderr", async () => {
@@ -130,7 +130,7 @@ describe("runProcess", () => {
 			{ stdio: "collect", stdout: "ignore" },
 		);
 
-		expect(result).toEqual({ exitCode: 0, stdout: "", stderr: "collected" });
+		expect(result).toEqual({ exitCode: 0, signal: null, stdout: "", stderr: "collected" });
 	});
 
 	it("terminates the child and rejects with the reason when its signal aborts", async () => {

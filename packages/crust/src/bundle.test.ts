@@ -555,9 +555,11 @@ describe("execScriptBuild with crust.external", () => {
 		},
 	);
 
-	// The building Bun lists what Bun provides; Node's are those Node 24.0.0 lists.
+	// Bun's are those the building Bun loads as built-ins; Node's are those Node 24.0.0 lists.
 	it.each([
 		{ target: "bun", specifier: "node:sea" },
+		// Bun's isBuiltin says yes; no such module loads.
+		{ target: "bun", specifier: "node:ws" },
 		{ target: "node", specifier: "node:ffi" },
 		{ target: "node", specifier: "node:nope" },
 		{ target: "node", specifier: "_stream_readable" },
@@ -593,6 +595,8 @@ describe("execScriptBuild with crust.external", () => {
 		{ target: "bun", specifier: "ws" },
 		{ target: "bun", specifier: "undici" },
 		{ target: "bun", specifier: "bun:jsc" },
+		// Bun loads it but leaves it out of builtinModules.
+		{ target: "bun", specifier: "node:test" },
 		{ target: "node", specifier: "node:sea" },
 		{ target: "node", specifier: "node:test" },
 	] as const)(
@@ -621,6 +625,31 @@ describe("execScriptBuild with crust.external", () => {
 			}
 		},
 	);
+
+	it("asks the building Bun for its built-ins past a bunfig.toml preload that prints", async () => {
+		const directory = await project();
+		await writeFile(join(directory, "bunfig.toml"), 'preload = ["./init.ts"]\n');
+		await writeFile(
+			join(directory, "init.ts"),
+			'console.log("init");\nprocess.on("exit", () => console.log("exit"));\n',
+		);
+		await writeFile(
+			join(directory, "cli.ts"),
+			'console.log(process.argv[2] ? await (await import("./adapter.ts")).open() : "default");\n',
+		);
+		await writeFile(
+			join(directory, "adapter.ts"),
+			'import * as fs from "node:fs";\nexport const open = async () => typeof fs;\n',
+		);
+		const outfile = join(directory, "out", "cli.js");
+		await execScriptBuild("bun", join(directory, "cli.ts"), outfile, settings(directory));
+		const run = spawnSync(which("bun")!, [outfile, "lazy"], {
+			cwd: tmpdir(),
+			encoding: "utf8",
+			timeout: 10_000,
+		});
+		expect(run).toMatchObject({ status: 0, stdout: "object\n" });
+	});
 
 	// An import()ed module and the entry share shared.ts, which reads what setup.ts sets.
 	// A split bundle ran shared.ts in a chunk before the entry's setup.ts.
