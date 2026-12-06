@@ -2,6 +2,7 @@ import { parseJsonValue } from "@crustjs/utils/json";
 import { tryCoerceBoolean } from "@crustjs/utils/primitive";
 import { isUrl } from "@crustjs/utils/url";
 
+import type { ExtensionDefaults } from "../api/extension.ts";
 import type { CommandNode } from "../command/node.ts";
 import { CrustError } from "../errors.ts";
 import type {
@@ -533,6 +534,30 @@ function resolveFlags<F extends FlagsDef, V>(
 	return resolved as RawParsedFlags<F>;
 }
 
+/** What each `defaults` hook returned as {@link ExtensionDefaults.hints}, in hook order. */
+type MissingHints = ReadonlyArray<NonNullable<ExtensionDefaults["hints"]>>;
+
+/**
+ * The end of a missing-value message: `: set $TOKEN or "token" in app.json`, the variables
+ * first, then every hook's hints for `name`. Empty when the value can be set nowhere else.
+ */
+function settableIn(
+	variables: FlagDef["env"],
+	hints: MissingHints | undefined,
+	kind: "args" | "flags",
+	name: string,
+): string {
+	const places = [
+		...[variables ?? []].flat().map((variable) => `$${variable}`),
+		...(hints ?? []).flatMap((hint) => {
+			const named = hint[kind];
+			// hasOwn: a flag named `constructor` must not read Object.prototype as its hint.
+			return named && Object.hasOwn(named, name) ? (named[name] ?? []) : [];
+		}),
+	];
+	return places.length > 0 ? `: set ${places.join(" or ")}` : "";
+}
+
 /**
  * Validate required flags against already-resolved flag values. A required list given an
  * empty one, as `--tags ""` or `[]` gives it, is missing.
@@ -540,6 +565,7 @@ function resolveFlags<F extends FlagsDef, V>(
 function validateRequiredFlags<F extends FlagsDef>(
 	flagsDef: F,
 	resolvedFlags: RawParsedFlags<F>,
+	hints?: MissingHints,
 ): void {
 	for (const [name, def] of flagEntries(flagsDef)) {
 		if (def.required === true && def.default === undefined) {
@@ -548,9 +574,10 @@ function validateRequiredFlags<F extends FlagsDef>(
 				const names = def.flags ? listedMembers(def.flags) : [name];
 				throw new CrustError(
 					"VALIDATION",
-					names.length === 1
+					(names.length === 1
 						? `Missing required flag "--${names[0]}"`
-						: `Missing one of the required flags ${quoteFlags(names)}`,
+						: `Missing one of the required flags ${quoteFlags(names)}`) +
+						settableIn(def.env, hints, "flags", name),
 				);
 			}
 		}
@@ -602,7 +629,11 @@ function validateRequires(
 /**
  * Validate required args against already-resolved argument values.
  */
-function validateRequiredArgs<A extends ArgsDef>(argsDef: A, resolvedArgs: RawParsedArgs<A>): void {
+function validateRequiredArgs<A extends ArgsDef>(
+	argsDef: A,
+	resolvedArgs: RawParsedArgs<A>,
+	hints?: MissingHints,
+): void {
 	for (const def of argsDef) {
 		if (def.required !== true || def.default !== undefined) {
 			continue;
@@ -615,7 +646,10 @@ function validateRequiredArgs<A extends ArgsDef>(argsDef: A, resolvedArgs: RawPa
 		// It reads nothing before `--`, so say where its value goes.
 		const hint = def.variadic === "afterDoubleDash" ? ' (pass it after "--")' : "";
 		if (missing) {
-			throw new CrustError("VALIDATION", `Missing required argument "<${def.name}>"${hint}`);
+			throw new CrustError(
+				"VALIDATION",
+				`Missing required argument "<${def.name}>"${hint}${settableIn(undefined, hints, "args", def.name)}`,
+			);
 		}
 	}
 }
@@ -1532,12 +1566,14 @@ export function mergeConvertedInput(
  *
  * @param command - The command whose definitions drive the validation
  * @param parsed - The parse result from {@link parseArgs}
+ * @param hints - Where `defaults` hooks said a value they could not supply may be set
  * @throws {CrustError} The first deferred value error (`PARSE`), or `VALIDATION` on
  *   unexpected positionals or missing required args or flags
  */
 export function validateParsed<A extends ArgsDef = ArgsDef, F extends FlagsDef = FlagsDef>(
 	command: CommandNode & { args: A; effectiveFlags: F },
 	parsed: ArgvParseResult<A, F>,
+	hints?: MissingHints,
 ): void {
 	const [valueError] = parsed.valueErrors?.values() ?? [];
 	if (valueError) {
@@ -1550,9 +1586,9 @@ export function validateParsed<A extends ArgsDef = ArgsDef, F extends FlagsDef =
 		);
 	}
 
-	validateRequiredArgs(command.args, parsed.args);
+	validateRequiredArgs(command.args, parsed.args, hints);
 	if (flagsMayDeclare(command.effectiveFlags, "required")) {
-		validateRequiredFlags(command.effectiveFlags, parsed.flags);
+		validateRequiredFlags(command.effectiveFlags, parsed.flags, hints);
 	}
 	if (flagsMayDeclare(command.effectiveFlags, "requires")) {
 		validateRequires(command.effectiveFlags, parsed.flags, parsed.sources.flags);

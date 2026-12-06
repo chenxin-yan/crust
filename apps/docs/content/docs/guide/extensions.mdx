@@ -226,6 +226,21 @@ defineExtension("acme:last-used").defaults(async () => ({
 
 `.defaults()` runs only when the action will run, after `setup` and before `preRun`. Crust applies only keys the command declares that have no explicit, environment, `run()`, or `setup`-bound value yet, converting them like `bindText`. See [`ExtensionHooks`](/docs/api/types#extensionhooks) for the full rules.
 
+For a name the hook has no value for, `hints` says where one may be set, each place worded to follow "set":
+
+```ts
+defineExtension("acme:profile").defaults(async () => ({
+  hints: { flags: { region: '"region" in ~/.acme/profile.json' } },
+}));
+```
+
+```sh
+$ acme deploy
+Error: Missing required flag "--region": set $ACME_REGION or "region" in ~/.acme/profile.json
+```
+
+Crust names hints only in the error for a required argument or flag that is still missing at validation, after the flag's `env` variables, and the same under `execute()`, `--json`, and `run()`. A hint binds nothing: a later Extension, or a prompt, may still supply the value.
+
 ### Renderers
 
 Core decides when output happens; one Extension can decide how. `.renderer(select)` returns a [`Renderer`](/docs/api/types#renderer) for the invocation, or `undefined` to keep the default:

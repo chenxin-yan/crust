@@ -625,7 +625,14 @@ export function defineConfig<
 		return queued(() => saveNow(values, projectPath));
 	};
 
-	/** The files' values for the config flags the run left out, as the words core converts. */
+	/** Where a file may set `key`, project file first as it wins: `"region" in acme.config.json or <user file>`. */
+	const inFiles = async (key: string) =>
+		`"${key}" in ${[...(inProject(key) ? [projectName] : []), ...(inUser(key) ? [await userPath()] : [])].join(" or ")}`;
+
+	/**
+	 * The files' values for the config flags the run left out, as the words core converts, and for
+	 * each flag no file gave, where a file may set it.
+	 */
 	const fromFilesFor = async (ctx: ExtensionContext) => {
 		const wanted = Object.entries(ctx.command.flags).flatMap(([flagName, flag]) => {
 			const source = ctx.sources.flags[flagName];
@@ -645,10 +652,12 @@ export function defineConfig<
 		}
 		const read = await readFiles((line) => ctx.stderr(line));
 		const flags: Record<string, string | Array<string>> = {};
+		const hints: Record<string, string> = {};
 		for (const { flagName, flag, key, def } of wanted) {
 			// Converted here, so an error names the file; core converts the same words again.
 			const file = await fromFiles(key, def, read);
 			if (file === undefined) {
+				hints[flagName] = await inFiles(key);
 				continue;
 			}
 			// In the shape of the flag that takes it, which a command may make differ from the setting.
@@ -662,7 +671,7 @@ export function defineConfig<
 				flags[flagName] = word;
 			}
 		}
-		return { flags };
+		return { flags, hints: { flags: hints } };
 	};
 
 	const where = [
@@ -811,7 +820,7 @@ export function defineConfig<
 				const variables = [def.env ?? []].flat().map((variable) => `$${variable}`);
 				throw new CrustError(
 					"VALIDATION",
-					`Missing setting "${key}" of ${name}: set ${[...variables, `"${key}" in ${inUser(key) ? await userPath() : projectName}`].join(" or ")}.`,
+					`Missing setting "${key}" of ${name}: set ${[...variables, await inFiles(key)].join(" or ")}.`,
 				);
 			}
 			return value;

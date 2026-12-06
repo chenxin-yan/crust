@@ -4,6 +4,7 @@ import type { StandardSchema } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeNode, unwrap } from "../../tests/helpers.ts";
+import type { ExtensionDefaults } from "../api/extension.ts";
 import { Crust } from "../command/crust.ts";
 import { createCommandNode } from "../command/node.ts";
 import { CrustError } from "../errors.ts";
@@ -903,6 +904,51 @@ describe("parseArgs \u2014 env fallback", () => {
 		expect(() => validateParsed(cmd, parsed)).not.toThrow();
 		expect(() => validateParsed(cmd, parseArgs(cmd, [], {}))).toThrow(
 			'Missing required flag "--token"',
+		);
+	});
+
+	it("says where a missing required value can be set: its variables, then the hints", () => {
+		const cmd = makeNode({
+			meta: "test",
+			args: [{ name: "service", type: "string", required: true }],
+			flags: {
+				token: { type: "string", env: "APP_TOKEN", required: true },
+				region: { type: "string", env: ["APP_REGION", "REGION"], required: true },
+				name: { type: "string", required: true },
+			},
+		});
+		const missing = (
+			argv: Array<string>,
+			...hints: Array<NonNullable<ExtensionDefaults["hints"]>>
+		) => {
+			try {
+				validateParsed(cmd, parseArgs(cmd, argv, {}), hints);
+			} catch (error) {
+				return (error as Error).message;
+			}
+			return undefined;
+		};
+		expect(missing(["api"])).toBe('Missing required flag "--token": set $APP_TOKEN');
+		expect(missing(["api", "--token", "t"])).toBe(
+			'Missing required flag "--region": set $APP_REGION or $REGION',
+		);
+		expect(missing(["api", "--token", "t", "--region", "eu"])).toBe(
+			'Missing required flag "--name"',
+		);
+		// Every hook's hints, in order.
+		const stored = { flags: { token: '"token" in app.json' } };
+		const profile = {
+			args: { service: "the profile" },
+			flags: { token: ["a profile", "a keychain"] },
+		};
+		expect(missing(["api"], stored, profile)).toBe(
+			'Missing required flag "--token": set $APP_TOKEN or "token" in app.json or a profile or a keychain',
+		);
+		expect(missing([], stored, profile)).toBe(
+			'Missing required argument "<service>": set the profile',
+		);
+		expect(missing(["api", "--token", "t", "--region", "eu"], stored, profile)).toBe(
+			'Missing required flag "--name"',
 		);
 	});
 

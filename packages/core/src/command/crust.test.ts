@@ -1627,6 +1627,37 @@ describe("Extension named hooks", () => {
 			expect(await defaultsApp(input, stored).app.run([])).toMatchObject(expected);
 			expect(await defaultsApp(stored, input).app.run([])).toMatchObject(expected);
 		});
+
+		it("names its hints in the error for a required value that is still missing", async () => {
+			const hinting = supplying("stored", {
+				hints: { args: { target: "a profile" }, flags: { server: '"server" in cli.json' } },
+			});
+			// Erased: typed `run()` refuses to compile without the required argument a hook may supply.
+			const app = (...extensions: Array<ReturnType<typeof supplying>>): AnyCrust =>
+				new Crust("cli")
+					.flags({ server: { type: "string", env: "HINTS_SERVER", required: true } })
+					.args({ name: "target", type: "string", required: true })
+					.extend(...extensions)
+					.action(({ args, flags }) => `${args.target} ${flags.server}`);
+			const message = 'Missing required flag "--server": set $HINTS_SERVER or "server" in cli.json';
+			const stderr: Array<string> = [];
+			const io = { stdout: lineSink([]), stderr: lineSink(stderr) };
+			expect(await app(hinting).execute({ argv: ["prod"], io })).toBe(2);
+			expect(stderr).toEqual([`Error: ${message}`]);
+			expect(await app(hinting).run([], { args: { target: "prod" } })).toMatchObject({
+				status: "failed",
+				error: { code: "VALIDATION", message },
+			});
+			expect(await app(hinting).run([])).toMatchObject({
+				error: { message: 'Missing required argument "<target>": set a profile' },
+			});
+			// A hint is not a value: a later hook that supplies it leaves nothing missing.
+			const later = supplying("later", { args: { target: "prod" }, flags: { server: "s" } });
+			expect(await app(hinting, later).run([])).toMatchObject({
+				status: "completed",
+				result: "prod s",
+			});
+		});
 	});
 
 	describe("sources", () => {

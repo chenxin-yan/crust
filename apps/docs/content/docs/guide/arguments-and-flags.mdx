@@ -287,7 +287,7 @@ publishing to github tags=undefined
 
 `env: "VARIABLE"` reads a flag from that variable when argv omits it. Variables are read when the command runs, not when the flag is defined.
 
-- **Precedence:** argv, then env, then `default`. An environment value satisfies `required`.
+- **Precedence:** argv, then env, then `default`. An environment value satisfies `required`, and the error for a missing required flag names its variables: `Missing required flag "--token": set $PUBLISH_TOKEN`.
 - **Validation:** environment text goes through the same `type` conversion, `choices`, `parse`, and schemas as argv.
 - **Lists:** `env: ["PUBLISH_REGISTRY", "npm_config_registry"]` reads the first variable that is set.
 - **Booleans:** `true`, `1`, `yes`, and `on` are true; `false`, `0`, `no`, and `off` are false, in any letter case. Any other value fails, naming the variable. An empty variable counts as unset. A positional boolean argument reads the same words.

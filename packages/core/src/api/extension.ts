@@ -360,6 +360,8 @@ type DefaultValue =
 	| ReadonlyArray<string | number | boolean>
 	| undefined;
 
+type DefaultHint = string | ReadonlyArray<string> | undefined;
+
 /**
  * What {@link ExtensionHooks.defaults} returns: values by argument and flag name, as text typed on
  * the command line. A number or boolean is taken as its text, a list is for a variadic argument or
@@ -368,6 +370,20 @@ type DefaultValue =
 export interface ExtensionDefaults {
 	readonly args?: Readonly<Record<string, DefaultValue>> | undefined;
 	readonly flags?: Readonly<Record<string, DefaultValue>> | undefined;
+	/**
+	 * Where a value this hook could not supply may be set, by argument and flag name: one place or
+	 * a list, each worded to follow "set", such as `"region" in acme.config.json`. Core names them
+	 * only in the error for a required argument or flag that is still missing at validation, after
+	 * the flag's `env` variables: `Missing required flag "--region": set $ACME_REGION or "region"
+	 * in acme.config.json`. Every Extension's hints for a name are kept, in `.extend()` order. A
+	 * hint binds nothing and leaves `ctx.sources` as it is.
+	 */
+	readonly hints?:
+		| {
+				readonly args?: Readonly<Record<string, DefaultHint>> | undefined;
+				readonly flags?: Readonly<Record<string, DefaultHint>> | undefined;
+		  }
+		| undefined;
 }
 
 /** What {@link ExtensionContext.parseCommandArgv} returns: the values the Command Action would receive. */

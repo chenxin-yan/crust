@@ -549,6 +549,47 @@ describe("get, list and set", () => {
 		);
 	});
 
+	it("a missing required setting names its variables, then each file that may hold it", async () => {
+		const config = defineConfig({
+			name: "acme",
+			user: {
+				org: { type: "string", env: "ACME_ORG", required: true },
+				token: { type: "string", required: true },
+			},
+			project: {
+				service: { type: "string", env: "ACME_SERVICE", required: true },
+				entry: { type: "string", required: true },
+			},
+			both: {
+				zone: { type: "string", env: ["ACME_ZONE", "ZONE"], required: true },
+				tier: { type: "string", required: true },
+			},
+		});
+		const both = `acme.config.json or ${userFile()}`;
+		for (const [key, where] of [
+			["org", `$ACME_ORG or "org" in ${userFile()}`],
+			["token", `"token" in ${userFile()}`],
+			["service", '$ACME_SERVICE or "service" in acme.config.json'],
+			["entry", '"entry" in acme.config.json'],
+			["zone", `$ACME_ZONE or $ZONE or "zone" in ${both}`],
+			["tier", `"tier" in ${both}`],
+		] as const) {
+			// Under another flag name: the hint names the setting, as a file holds it.
+			const app = new Crust("acme")
+				.extend(config.extension)
+				.flags({ value: config.flag(key) })
+				.action(() => {});
+			expect(await captureExecute(app, [])).toEqual({
+				stdout: "",
+				stderr: `Error: Missing required flag "--value": set ${where}\n`,
+				exitCode: 2,
+			});
+			await expect(config.get(key)).rejects.toThrow(
+				`Missing setting "${key}" of acme: set ${where}.`,
+			);
+		}
+	});
+
 	it("list() gives every setting with its value and source", async () => {
 		write(userFile(), { replicas: 2 });
 		write(projectFile(), { tags: "a" });
