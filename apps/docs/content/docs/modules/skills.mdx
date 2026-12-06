@@ -70,7 +70,7 @@ Each flag answers its prompt, and whatever is left is asked: `--skill <name>` (r
 
 <include lang="ts">../../../examples/modules/skills.ts#files</include>
 
-`skillFiles()` adds the build hook of `skills()` and nothing else: `crust build` writes the generated skill and authored `extras` under `skills/`, and the CLI gets no `skills` command, no link repair before commands, and no `Agent skills` section. A bundle that `crust build` produces carries none of the Extension's code.
+`skillFiles()` adds the build hook of `skills()` and nothing else: `crust build` writes the generated skill and authored `extras` under `skills/`, and the CLI gets no `skills` command, no link repair before commands, and no `Agent skills` section. A bundle that `crust build` produces carries neither the renderer nor the code that manages links.
 
 Choose it when something other than the CLI owns the links into agent directories, such as a package manager that links `skills/<name>` from the files it installed (Nix with Home Manager, for example). With `skills()`, the CLI would offer to write links there and would repair them before commands.
 

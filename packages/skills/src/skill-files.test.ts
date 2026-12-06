@@ -60,7 +60,7 @@ it.each<[string, () => SkillFilesOptions]>([
 
 	// The generated skill documents the application's commands, and only `skills()` adds one.
 	const withoutSkillsCommand = [...fromSkills].flatMap(([path, content]) =>
-		path.includes(join("commands", "skills"))
+		path.includes("commands/skills")
 			? []
 			: [
 					[
@@ -83,7 +83,7 @@ it("adds no command and no help section, and is the skills renderer to command s
 	expect(Object.keys(snapshot.subCommands)).toEqual(["deploy"]);
 	expect(await renderHelp(snapshot)).not.toContain("Agent skills");
 	expect(skillFiles.id).toBe(skills.id);
-	expect(
-		(await buildArtifacts(app)).get(join("skills", "demo", "commands", "deploy.md")),
-	).toContain("## Agent procedure\nRun preview first.");
+	expect((await buildArtifacts(app)).get("skills/demo/commands/deploy.md")).toContain(
+		"## Agent procedure\nRun preview first.",
+	);
 });
