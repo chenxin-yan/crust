@@ -553,7 +553,7 @@ export async function runInvocation(
 				return await dispatch(
 					input,
 					prepared,
-					createInvocationOutput(resolvedIO),
+					createInvocationOutput(resolvedIO, prepared.renderer !== undefined),
 					signal,
 					stream,
 					options?.provide,

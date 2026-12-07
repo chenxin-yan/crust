@@ -20,13 +20,13 @@ import {
 } from "../parsing/parser.ts";
 import type { ArgvParseResult } from "../parsing/parser.ts";
 import { applyOutputSchema, applySchemas, validateBoundSchemas } from "../parsing/schema.ts";
-import { flagEntries } from "../parsing/spellings.ts";
+import { flagEntries, flagsMayDeclare } from "../parsing/spellings.ts";
 import type { Awaitable, ExecuteOptions, OutputStream, RunInputPayload } from "../types.ts";
 import { createContextResolver } from "./context-resolver.ts";
 import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
 import type { BoundHandler, PreparedInvocation } from "./invocation.ts";
 import type { InvocationOutput } from "./io.ts";
-import { commandPathOf } from "./node.ts";
+import { commandPathOf, hasChildren } from "./node.ts";
 import type { CommandNode } from "./node.ts";
 import { commandNotFound, missingCommand, resolveCommand, snapshotPaths } from "./router.ts";
 import type { CommandRoute } from "./router.ts";
@@ -179,6 +179,9 @@ function warnDeprecated(route: CommandRoute, parsed: ArgvParseResult, stderr: Ou
 			);
 		}
 	}
+	if (!flagsMayDeclare(route.command.effectiveFlags, "deprecated")) {
+		return;
+	}
 	for (const [name, def] of flagEntries(route.command.effectiveFlags)) {
 		if (parsed.sources.flags[name] !== "argv") {
 			continue;
@@ -242,10 +245,6 @@ async function dispatchIn(
 	| { status: "handled"; by: string; exitCode: 0 }
 > {
 	const { rootNode, extensions } = prepared;
-	// Nothing to wait for without a selector: action-side output stays immediate and in order.
-	if (!prepared.renderer) {
-		output.choose(undefined);
-	}
 
 	// Routing and syntax parsing — failures flow directly to the caller. Value errors
 	// wait in `parsed.valueErrors` for `terminal()`, so a `--help` handler still wins.
@@ -471,7 +470,7 @@ async function dispatchIn(
 				output.choose(await prepared.renderer.select(extensionContext()));
 			}
 			const handler = selectHandler(prepared.handlers, parsed, resolvedNode === rootNode);
-			const isGroup = Object.keys(resolvedNode.subCommands).length > 0;
+			const isGroup = hasChildren(resolvedNode.subCommands);
 			if (handler) {
 				await handler.run(extensionContext());
 				outcome = { status: "handled", by: handler.by };

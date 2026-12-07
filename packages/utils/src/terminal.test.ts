@@ -76,6 +76,47 @@ describe("ambient terminal IO", () => {
 		expect(errors).toEqual(["first line", "second"]);
 	});
 
+	it("makes the bridge stream when its output is first read, and keeps it", () => {
+		const getBuiltinModule = vi.spyOn(process, "getBuiltinModule");
+		try {
+			const io = { stdout: () => {}, stderr: () => {} };
+			withAmbientTerminalIO(io, () => {
+				expect(getAmbientTerminalIO()).toBe(io);
+				expect(getBuiltinModule).not.toHaveBeenCalledWith("node:stream");
+				const output = getTerminalIO()?.output;
+				expect(getBuiltinModule).toHaveBeenCalledWith("node:stream");
+				expect(getTerminalIO()?.output).toBe(output);
+				expect(getAmbientTerminalIO()).toBe(io);
+			});
+		} finally {
+			getBuiltinModule.mockRestore();
+		}
+	});
+
+	it("replaces an enclosing bridge, read or not, and keeps explicit output", () => {
+		const outer = { stdout: () => {}, stderr: () => {} };
+		const inner = { stdout: () => {}, stderr: () => {} };
+		withAmbientTerminalIO(outer, () => {
+			withAmbientTerminalIO(inner, () => {
+				expect(getAmbientTerminalIO()).toBe(inner);
+			});
+			const bridge = getTerminalIO()?.output;
+			withTerminalIO({ input: process.stdin }, () => {
+				withAmbientTerminalIO(inner, () => {
+					expect(getAmbientTerminalIO()).toBe(inner);
+					expect(getTerminalIO()?.output).not.toBe(bridge);
+				});
+			});
+		});
+		const explicit = { write: (_text: string) => {} };
+		withTerminalIO({ output: explicit }, () => {
+			withAmbientTerminalIO(inner, () => {
+				expect(getTerminalIO()?.output).toBe(explicit);
+				expect(getAmbientTerminalIO()).toBeUndefined();
+			});
+		});
+	});
+
 	it("merges nested input and output scopes", () => {
 		const input = process.stdin;
 		const output = { write: (_text: string) => {} };

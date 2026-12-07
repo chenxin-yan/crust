@@ -104,7 +104,31 @@ const preparedFlagEntries = new WeakMap<FlagsDef, ReadonlyArray<readonly [string
 
 /** Keep the entries of a prepared command's flags, which Core built and froze, for {@link flagEntries}. */
 export function rememberFlagEntries(flags: FlagsDef): void {
-	preparedFlagEntries.set(flags, Object.freeze(Object.entries(flags)));
+	const entries = Object.freeze(Object.entries(flags));
+	preparedFlagEntries.set(flags, entries);
+	preparedFlagChecks.set(flags, {
+		deprecated: entries.some(
+			([, def]) =>
+				def.deprecated !== undefined ||
+				Object.values(def.flags ?? {}).some((member) => member.deprecated !== undefined),
+		),
+		required: entries.some(([, def]) => def.required === true),
+		requires: entries.some(([, def]) => def.requires !== undefined),
+	});
+}
+
+/** Which declarations of a prepared command's flags each run checks: a plain command skips the walks. */
+const preparedFlagChecks = new WeakMap<
+	FlagsDef,
+	Readonly<Record<"deprecated" | "required" | "requires", boolean>>
+>();
+
+/** Whether a flag of `flags`, or a group's member for `deprecated`, may declare `key`: always for a record Core did not prepare. */
+export function flagsMayDeclare(
+	flags: FlagsDef,
+	key: "deprecated" | "required" | "requires",
+): boolean {
+	return preparedFlagChecks.get(flags)?.[key] ?? true;
 }
 
 /**

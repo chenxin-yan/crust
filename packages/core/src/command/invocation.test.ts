@@ -1406,6 +1406,38 @@ describe("deprecation warnings", () => {
 		expect(await warnings(["--all"])).toEqual([]);
 	});
 
+	it("warns for a deprecated group member when no other flag is deprecated", async () => {
+		const stderr: Array<string> = [];
+		const members = new Crust("app")
+			.flags({
+				scope: {
+					type: "exclusive",
+					flags: { old: { type: "boolean", deprecated: "Use --all." }, all: { type: "boolean" } },
+				},
+			})
+			.action(() => {});
+		expect(await members.execute({ argv: ["--old"], io: { stderr: lineSink(stderr) } })).toBe(0);
+		expect(stderr).toEqual(['Warning: flag "--old" is deprecated. Use --all.']);
+	});
+
+	it("checks required and requires flags of a prepared command, each declared alone", async () => {
+		const failure = async (app: AnyCrust, argv: Array<string>) => {
+			const stderr: Array<string> = [];
+			expect(await app.execute({ argv, io: { stderr: lineSink(stderr) } })).toBe(2);
+			return stderr;
+		};
+		const required = new Crust("app")
+			.flags({ all: { type: "boolean", required: true } })
+			.action(() => {});
+		expect(await failure(required, [])).toEqual(['Error: Missing required flag "--all"']);
+		const requires = new Crust("app")
+			.flags({ jq: { type: "string", requires: ["json"] }, json: { type: "boolean" } })
+			.action(() => {});
+		expect(await failure(requires, ["--jq", "."])).toEqual([
+			'Error: Flag "--jq" requires "--json"',
+		]);
+	});
+
 	it("stays silent for values from the environment or typed input", async () => {
 		vi.stubEnv("KMEM", "1g");
 		try {
