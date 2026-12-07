@@ -91,8 +91,47 @@ export const droppableBuildMarker = defineRule({
 	},
 });
 
+const PROCESS_STREAMS = new Set(["stdin", "stdout", "stderr"]);
+
+/**
+ * `process.stdin`, `process.stdout` and `process.stderr` are created on first read, which costs
+ * start-up time; `isTerminal(fd)` answers from the descriptor.
+ */
+export const noProcessIsTty = defineRule({
+	meta: {
+		type: "problem",
+		docs: { description: "Check a terminal through `isTerminal(fd)`, not a process stream." },
+	},
+	create(context) {
+		return {
+			MemberExpression(node) {
+				const stream = node.object;
+				if (
+					node.property.type === "Identifier" &&
+					!node.computed &&
+					node.property.name === "isTTY" &&
+					stream.type === "MemberExpression" &&
+					stream.object.type === "Identifier" &&
+					stream.object.name === "process" &&
+					stream.property.type === "Identifier" &&
+					!stream.computed &&
+					PROCESS_STREAMS.has(stream.property.name)
+				) {
+					context.report({
+						node,
+						message: `Check the terminal with \`isTerminal(fd)\` from \`@crustjs/utils/terminal\`: reading \`process.${stream.property.name}\` creates the stream, which costs start-up time.`,
+					});
+				}
+			},
+		};
+	},
+});
+
 /** Performance conventions for the source of the packages a built CLI ships. */
 export default definePlugin({
 	meta: { name: "crust-perf" },
-	rules: { "droppable-build-marker": droppableBuildMarker },
+	rules: {
+		"droppable-build-marker": droppableBuildMarker,
+		"no-process-is-tty": noProcessIsTty,
+	},
 });

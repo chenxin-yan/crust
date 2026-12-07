@@ -104,6 +104,7 @@ export default defineConfig({
 						},
 					],
 					"crust-perf/droppable-build-marker": "error",
+					"crust-perf/no-process-is-tty": "error",
 				},
 			},
 			{
@@ -118,6 +119,7 @@ export default defineConfig({
 				rules: {
 					"eslint/no-restricted-imports": "off",
 					"crust-perf/droppable-build-marker": "off",
+					"crust-perf/no-process-is-tty": "off",
 				},
 			},
 			{
@@ -145,6 +147,7 @@ export default defineConfig({
 					// Tests and the fixtures they spawn run outside a built CLI.
 					"eslint/no-restricted-imports": "off",
 					"crust-perf/droppable-build-marker": "off",
+					"crust-perf/no-process-is-tty": "off",
 				},
 			},
 			{
