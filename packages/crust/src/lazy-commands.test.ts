@@ -192,6 +192,11 @@ describe("commandModuleSource", () => {
 			saving("const saved = `${[{ toString: () => process.cwd() }]}`;"),
 		],
 		["a template substitution that is defineCommand", saving("const saved = `${defineCommand}`;")],
+		["an object with a getter", saving("const saved = { get where() { return process.cwd(); } };")],
+		[
+			"an object with a setter",
+			saving("const saved = { set where(value) { process.chdir(value); } };"),
+		],
 		["a template substitution that is the const itself", saving("const saved = `${saved}`;")],
 	])("keeps a module with %s eager", (_, js) => {
 		expect(commandModuleSource(js).reason).toBe(RUNS("saved"));
