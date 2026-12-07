@@ -63,6 +63,10 @@ const namesNoBinding = (parent: AnyNode | undefined, key: string): boolean => {
  *   it, each with such arguments.
  * - No `import.meta`, and no read of `require`, `module`, `exports`, `__dirname` or
  *   `__filename`: those differ in the module a stub loads.
+ * - A name a top-level initializer reads as the module loads is the module's own, a function or a
+ *   `const` in it: an import or a global may have another value by the time a stub loads the
+ *   module (`export let` reassigned before `execute()`). A name inside a function body is not read
+ *   at load.
  * - Each exported `const` is initialized by a `defineCommand()` call chain, not a name: a name
  *   (`export const run = shared`) holds a definition the module does not own, imported or local.
  * - The binding of an exported `const` is read nowhere but its declarator and export specifiers,
@@ -369,6 +373,54 @@ export function commandModuleSource(js: string): CommandModuleSource {
 				exports: {},
 				exportsDefinition,
 				reason: `the name or metadata of ${local} reads ${read}, which a stub would copy from the build machine`,
+			};
+		}
+	}
+	// A name a top-level initializer reads as the module loads must be the module's own (a function
+	// or a `const` in it): an import or a global may have another value by the time a stand-in
+	// loads the module, such as an `export let` the entry reassigns before `execute()`.
+	const ownNames = new Set(["undefined", ...declared.keys(), ...defineCommandNames]);
+	for (const node of program.body) {
+		const declaration = node.type === "ExportNamedDeclaration" ? node.declaration : node;
+		if (declaration?.type === "FunctionDeclaration") {
+			ownNames.add(declaration.id.name);
+		}
+	}
+	// Walks what `pure` accepts, which is what runs at load: never into a function's body.
+	const foreignName = (node: AnyNode | null | undefined): string | undefined => {
+		switch (node?.type) {
+			case "Identifier":
+				return ownNames.has(node.name) ? undefined : node.name;
+			case "TemplateLiteral":
+				return node.expressions.map(foreignName).find(Boolean);
+			case "ArrayExpression":
+				return node.elements.map(foreignName).find(Boolean);
+			case "ObjectExpression":
+				return node.properties
+					.flatMap((property) =>
+						property.type === "Property"
+							? [
+									property.computed ? foreignName(property.key) : undefined,
+									foreignName(property.value),
+								]
+							: [],
+					)
+					.find(Boolean);
+			case "CallExpression":
+				return [node.callee, ...node.arguments].map(foreignName).find(Boolean);
+			case "MemberExpression":
+				return foreignName(node.object);
+			default:
+				return undefined;
+		}
+	};
+	for (const [name, initializer] of initializers) {
+		const foreign = foreignName(initializer);
+		if (foreign !== undefined) {
+			return {
+				exports: {},
+				exportsDefinition,
+				reason: `the initializer of const ${name} reads ${foreign} as the module loads, which is not declared in it and may change before the command first runs`,
 			};
 		}
 	}
