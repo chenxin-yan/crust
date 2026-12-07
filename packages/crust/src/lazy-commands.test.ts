@@ -191,6 +191,8 @@ describe("commandModuleSource", () => {
 			"a template substitution that is an array",
 			saving("const saved = `${[{ toString: () => process.cwd() }]}`;"),
 		],
+		["a template substitution that is defineCommand", saving("const saved = `${defineCommand}`;")],
+		["a template substitution that is the const itself", saving("const saved = `${saved}`;")],
 	])("keeps a module with %s eager", (_, js) => {
 		expect(commandModuleSource(js).reason).toBe(RUNS("saved"));
 	});
