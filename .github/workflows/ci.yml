@@ -74,6 +74,20 @@ jobs:
           echo "DBUS_SESSION_BUS_ADDRESS=$address" >> "$GITHUB_ENV"
           echo -n ci | DBUS_SESSION_BUS_ADDRESS=$address gnome-keyring-daemon --unlock --components=secrets --daemonize
 
+      # Compiling crust for another platform downloads that platform's Bun, and Bun does not retry
+      # a dropped download. Only Linux compiles every target; the other hosts download nothing.
+      - name: Read the Bun version
+        if: runner.os == 'Linux'
+        id: bun
+        run: echo "version=$(bun --version)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Bun's cross-compile downloads
+        if: runner.os == 'Linux'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache/bun-*-v${{ steps.bun.outputs.version }}
+          key: bun-targets-${{ runner.os }}-${{ runner.arch }}-${{ steps.bun.outputs.version }}
+
       - name: Build and test
         run: pnpm test ${{ matrix.tags }}
 
