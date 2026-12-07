@@ -171,6 +171,43 @@ describe("commandModuleSource", () => {
 		expect(commandModuleSource(js).reason).toBe(reason);
 	});
 
+	// Converting an object to text calls its toString, which is code that runs as the module loads.
+	const RUNS = (name: string) =>
+		`runs code as it loads: the initializer of const ${name} is not plain data, a function or a defineCommand() call`;
+	it.each([
+		[
+			"a template substitution that is an object",
+			saving("const saved = `${{ toString: () => process.cwd() }}`;"),
+		],
+		[
+			"a template substitution that names an object",
+			saving("const where = { toString: () => process.cwd() };\nconst saved = `in ${where}`;"),
+		],
+		[
+			"a computed key that is an object",
+			saving("const saved = { [{ toString: () => process.cwd() }]: 1 };"),
+		],
+		[
+			"a template substitution that is an array",
+			saving("const saved = `${[{ toString: () => process.cwd() }]}`;"),
+		],
+	])("keeps a module with %s eager", (_, js) => {
+		expect(commandModuleSource(js).reason).toBe(RUNS("saved"));
+	});
+
+	it.each([
+		[
+			"a template of literals and its own text const",
+			saving('const who = "world";\nconst saved = `hello ${who} ${1} ${`x`}`;'),
+		],
+		[
+			"a computed key that is its own text const",
+			saving('const key = "k";\nconst saved = { [key]: 1 };'),
+		],
+	])("lets a module with %s be lazy", (_, js) => {
+		expect(commandModuleSource(js)).toEqual({ exports: { show: "show" }, exportsDefinition: true });
+	});
+
 	it.each([
 		["its own function", saving("function own() {}\nconst saved = own;")],
 		["an earlier const of its own", saving('const first = "a";\nconst saved = { first };')],
