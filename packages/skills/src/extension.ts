@@ -749,47 +749,7 @@ const SCOPE = {
 } as const;
 const SKILL = { type: "string", multiple: true, description: SKILL_FLAG_DESCRIPTION } as const;
 
-const SCOPE_FLAG = { scope: SCOPE } as const;
-const SKILL_FLAG = { skill: SKILL } as const;
-
-// No spread or member access at module level: a bundler keeps either, and with them these
-// definitions, in a CLI that imports only `skillFiles` from the built package.
-const INSTALL_FLAGS = {
-	scope: SCOPE,
-	all: {
-		type: "boolean",
-		description: INSTALL_ALL_DESCRIPTION,
-	},
-	agent: {
-		type: "string",
-		multiple: true,
-		description: AGENT_FLAG_DESCRIPTION,
-	},
-	skill: SKILL,
-} as const;
-
-type SkillActionContext = SkillIO & {
-	flags: {
-		scope?: Scope | undefined;
-		all?: boolean | undefined;
-		agent?: ReadonlyArray<string> | undefined;
-		skill?: ReadonlyArray<string> | undefined;
-	};
-};
-
 function buildSkillCommand(commandName: string, options: SkillOptions) {
-	const install = async (context: SkillActionContext) => {
-		const { all: installAll = false, agent: agentFlag, skill: skillFlag } = context.flags;
-		if (installAll && (agentFlag || skillFlag)) {
-			throw new CrustError("PARSE", "--all cannot be combined with --agent or --skill.", {
-				flag: "all",
-			});
-		}
-		const agents = agentFlag && parseAgentFlag(agentFlag);
-		const skills = skillFlag && checkSkillFlag(skillFlag);
-		const scope = await resolveScope(context.flags.scope, options, installAll);
-		await installSkills({ scope, installAll, agents, skills, io: context });
-	};
 	return defineCommand(
 		commandName,
 		{ description: "Manage agent skill installations" },
@@ -802,16 +762,43 @@ function buildSkillCommand(commandName: string, options: SkillOptions) {
 							description:
 								"Link packaged skills into agent directories; never removes existing links",
 						},
-						(sub) => sub.flags(INSTALL_FLAGS).action(install),
+						(sub) =>
+							sub
+								.flags({
+									scope: SCOPE,
+									all: { type: "boolean", description: INSTALL_ALL_DESCRIPTION },
+									agent: { type: "string", multiple: true, description: AGENT_FLAG_DESCRIPTION },
+									skill: SKILL,
+								})
+								.action(async (context) => {
+									const {
+										all: installAll = false,
+										agent: agentFlag,
+										skill: skillFlag,
+									} = context.flags;
+									if (installAll && (agentFlag || skillFlag)) {
+										throw new CrustError(
+											"PARSE",
+											"--all cannot be combined with --agent or --skill.",
+											{
+												flag: "all",
+											},
+										);
+									}
+									const agents = agentFlag && parseAgentFlag(agentFlag);
+									const skills = skillFlag && checkSkillFlag(skillFlag);
+									const scope = await resolveScope(context.flags.scope, options, installAll);
+									await installSkills({ scope, installAll, agents, skills, io: context });
+								}),
 					),
 				)
 				.add(
 					defineCommand("uninstall", { description: "Remove installed skill links" }, (sub) =>
 						sub
 							.flags({
-								...SCOPE_FLAG,
+								scope: SCOPE,
 								all: { type: "boolean", description: UNINSTALL_ALL_DESCRIPTION },
-								...SKILL_FLAG,
+								skill: SKILL,
 							})
 							.action(async (context) => {
 								const { all: removeAll = false, skill: skillFlag } = context.flags;
@@ -828,7 +815,7 @@ function buildSkillCommand(commandName: string, options: SkillOptions) {
 				)
 				.add(
 					defineCommand("repair", { description: "Repair installed skill links" }, (sub) =>
-						sub.flags(SCOPE_FLAG).action(async (context) => {
+						sub.flags({ scope: SCOPE }).action(async (context) => {
 							const scope = await resolveScope(context.flags.scope, options);
 							for (const packagedSkill of loadPackagedSkills()) {
 								await repairInstalledSkill(packagedSkill, scope, context);
