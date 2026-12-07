@@ -52,8 +52,7 @@ const INLINE_SOURCE_MAP =
  *   package, a built-in) stays one, resolved from `bin/` as the plain bundle's is.
  * - `_<name>.esm.js` is the same body at module top level, reading the launcher's `import.meta`
  *   ({@link LAUNCHER_META}); imported other than by its launcher, it throws.
- * - `buildLauncher` bundles the launcher source at the path it is given to `outfile`, so a
- *   precomputed-output check imported first runs before the launcher reads either form.
+ * - `buildLauncher` bundles the launcher source at the path it is given to `outfile`.
  *
  * The launcher passes its own `import.meta` to either form, so `url`, `dir` and the entry's
  * `main` are the bundle's own. It loads the bytecode build only when `Bun.version` and
