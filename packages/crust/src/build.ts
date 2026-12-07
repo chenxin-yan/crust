@@ -25,6 +25,7 @@ import { ARTIFACT_KINDS } from "./artifact-kinds.ts";
 import type { ArtifactKind } from "./artifact-kinds.ts";
 import { mergeEntryArtifacts } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
+import { installBytecodeLauncher } from "./bun-bytecode.ts";
 import { discoverLazyCommands, execBuild, execScriptBuild } from "./bundle.ts";
 import type { BundleSettings } from "./bundle.ts";
 import { installCodeCacheLauncher } from "./code-cache.ts";
@@ -456,9 +457,9 @@ export type BuildOptions = {
 	/** Minify the output. Default: true. */
 	minify?: boolean | undefined;
 	/**
-	 * Precompile Bun standalone executables to bytecode for faster startup. Default:
-	 * true for bun binaries; an explicit `true` is rejected for other runtimes and for
-	 * runtime packages, whose consumer runtime may not read Bun bytecode.
+	 * Precompile Bun output to bytecode for faster startup. Default: true for bun binaries, false
+	 * for bun runtime packages, whose bytecode runs only on the Bun build that compiled it (any
+	 * other Bun runs the plain bundle shipped beside it); an explicit `true` is rejected for Node.
 	 */
 	bytecode?: boolean | undefined;
 	/** Materialize Command Snapshots and run Extension build hooks before compiling. Default: true. */
@@ -556,12 +557,9 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 			'package.json crust.targets is not supported for runtime packages (artifact package).\n  A runtime package is one portable JavaScript bundle; remove crust.targets or set "artifact": "binary".',
 		);
 	}
-	const bunBinary = runtime === "bun" && artifact === "binary";
-	if (options.bytecode && !bunBinary) {
+	if (options.bytecode && runtime !== "bun") {
 		throw new Error(
-			artifact === "package"
-				? "--bytecode is not supported for runtime packages (artifact package).\n  Bun bytecode only runs on the exact Bun version that built it, so it is embedded in bun binaries only; drop the flag."
-				: `--bytecode is not supported with the ${runtime} runtime.\n  Bytecode is Bun's JavaScriptCore format; Node binaries cannot use it. Drop the flag.`,
+			`--bytecode is not supported with the ${runtime} runtime.\n  Bytecode is Bun's JavaScriptCore format; Node cannot use it. Drop the flag.`,
 		);
 	}
 	if (runtime === "node" && artifact === "binary" && bunPlugins.length > 0) {
@@ -585,7 +583,7 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 		stageDir,
 		validate: options.validate ?? true,
 		minify: options.minify ?? true,
-		bytecode: bunBinary && (options.bytecode ?? true),
+		bytecode: runtime === "bun" && (options.bytecode ?? artifact === "binary"),
 		lazy: config.lazy ?? true,
 		codeCache: config.codeCache ?? true,
 	};
@@ -650,10 +648,14 @@ async function withLazyCommands<S extends BundleSettings & { lazy: boolean; vali
 const codeCacheLine = (command: string, reason: string | undefined) =>
 	`    ${dim("Code cache:")} ${reason === undefined ? `on for ${command}` : `off for ${command}: ${reason}`}`;
 
+const bytecodeLine = (command: string, reason: string | undefined) =>
+	`    ${dim("Bytecode:")} ${reason === undefined ? `on for ${command}` : `off for ${command}: ${reason}`}`;
+
 /**
  * Bundles a runtime package entry to `outfile`. A Node bundle that can run as a script gets a code
- * cache launcher ({@link installCodeCacheLauncher}); any other is built as without it, and its
- * line says why.
+ * cache launcher ({@link installCodeCacheLauncher}), and with `--bytecode` a Bun bundle that can
+ * run in a function gets a bytecode launcher ({@link installBytecodeLauncher}); any other is built
+ * as without it, and its line says why.
  */
 async function buildPackageBundle(
 	target: "bun" | "node",
@@ -666,6 +668,8 @@ async function buildPackageBundle(
 	const command = basename(outfile, ".js");
 	const settings = await withLazyCommands(target, entry, plan, runner, io);
 	let codeCacheOff = !plan.codeCache ? "crust.codeCache is false" : undefined;
+	const bytecode = target === "bun" && plan.bytecode;
+	let bytecodeOff: string | undefined;
 	if (target === "node" && codeCacheOff === undefined) {
 		try {
 			await execScriptBuild(target, entry, outfile, settings, runner, true);
@@ -684,11 +688,40 @@ async function buildPackageBundle(
 			rmSync(join(dirname(outfile), `_${basename(outfile)}`), { force: true });
 		}
 	}
-	if (target === "bun" || codeCacheOff !== undefined) {
+	if (bytecode) {
+		try {
+			bytecodeOff = await installBytecodeLauncher(
+				outfile,
+				entry,
+				settings.cwd,
+				plan.minify,
+				runner,
+				(bundlePath) => execScriptBuild(target, entry, bundlePath, settings, runner, true, true),
+				async (launcherEntry) => {
+					await execScriptBuild(
+						target,
+						launcherEntry,
+						outfile,
+						{ ...plan, bunPlugins: [], external: [] },
+						runner,
+					);
+				},
+			);
+		} catch (error) {
+			// The build below reports the entry's own errors.
+			bytecodeOff = `its bytecode build failed (${(error instanceof Error ? error.message : String(error)).split("\n")[0]})`;
+		}
+	}
+	const launched =
+		target === "node" ? codeCacheOff === undefined : bytecode && bytecodeOff === undefined;
+	if (!launched) {
 		await execScriptBuild(target, entry, outfile, settings, runner);
 	}
 	if (target === "node") {
 		io.stdout(codeCacheLine(command, codeCacheOff));
+	}
+	if (bytecode) {
+		io.stdout(bytecodeLine(command, bytecodeOff));
 	}
 }
 

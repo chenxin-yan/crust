@@ -61,6 +61,7 @@ type BunPluginDriverBuild = {
 			external: ReadonlyArray<string>;
 			/** Merged over the define every crust build gets. */
 			define?: Readonly<Record<string, string>>;
+			sourcemap?: "inline";
 	  }
 );
 
@@ -831,8 +832,10 @@ export async function runBuildProcess(
  * Bundle a runtime package entry as ESM behind `#!/usr/bin/env <target>`: for
  * Node, or Bun-targeted so the installed bin launches with Bun rather than Node.
  * `codeCacheScript` builds a code cache launcher's bundle:
- * `import.meta`'s members the launcher shares read a parameter ({@link CODE_CACHE_DEFINE}) and Node built-ins are read
- * through `process.getBuiltinModule` ({@link NODE_BUILTIN_FILTER}).
+ * `import.meta`'s members the launcher shares read a parameter ({@link CODE_CACHE_DEFINE}) and
+ * Node built-ins are read through `process.getBuiltinModule` ({@link NODE_BUILTIN_FILTER}).
+ * `inlineSourceMap` appends Bun's source map to the bundle, with sources relative to
+ * `settings.cwd`, and leaves the bundle as Bun wrote it, without the shebang crust gives a bin.
  */
 export async function execScriptBuild(
 	target: "bun" | "node",
@@ -841,6 +844,7 @@ export async function execScriptBuild(
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
 	codeCacheScript = false,
+	inlineSourceMap = false,
 ): Promise<void> {
 	const { cwd, minify, envFiles, external } = settings;
 	// Bun bundles an entry starting `#!/usr/bin/env bun` as Bun code even for `--target node`
@@ -866,11 +870,15 @@ export async function execScriptBuild(
 	if (codeCacheScript) {
 		build.define = CODE_CACHE_DEFINE;
 	}
+	if (inlineSourceMap) {
+		build.sourcemap = "inline";
+	}
 	try {
 		if (
 			settings.bunPlugins.length > 0 ||
 			stripShebang !== undefined ||
 			codeCacheScript ||
+			inlineSourceMap ||
 			settings.lazyCommands !== undefined
 		) {
 			await runBunPluginDriver(
@@ -937,6 +945,10 @@ export async function execScriptBuild(
 		await Promise.all([metafile, startupImports].map((path) => rm(path, { force: true })));
 	}
 
+	if (inlineSourceMap) {
+		// Left as Bun wrote it, which is what its source map describes.
+		return;
+	}
 	const output = (await readFile(outfilePath, "utf8")).replace(/^#![^\n]*(?:\n|$)/, "");
 	if (target === "node" && output.startsWith("// @bun")) {
 		// Only a crust.bunPlugins onLoad that returns the entry itself gets here: it runs instead of the blanking one.

@@ -143,7 +143,7 @@ describe("planBuild", () => {
 		});
 	});
 
-	it("precompiles bytecode only for bun binaries, by default", () => {
+	it("precompiles bytecode by default only for bun binaries, and for bun packages on request", () => {
 		writePackageJson({ crust: { runtime: "bun", artifact: "binary" } });
 		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ bytecode: true });
 		expect(planBuild({ bytecode: false }, tmpDir)).toMatchObject({ bytecode: false });
@@ -155,6 +155,8 @@ describe("planBuild", () => {
 			writePackageJson({ crust });
 			expect(planBuild(baseFlags, tmpDir)).toMatchObject({ bytecode: false });
 		}
+		writePackageJson({ crust: { runtime: "bun", artifact: "package" } });
+		expect(planBuild({ bytecode: true }, tmpDir)).toMatchObject({ bytecode: true });
 	});
 
 	it("plans lazy command modules unless crust.lazy is false", () => {
@@ -331,10 +333,10 @@ describe("planBuild", () => {
 			error: "--target cannot be used with runtime packages (artifact package)",
 		},
 		{
-			name: "bytecode for runtime packages",
-			crust: { runtime: "bun", artifact: "package" },
+			name: "bytecode for Node packages",
+			crust: { runtime: "node", artifact: "package" },
 			flags: { bytecode: true },
-			error: "--bytecode is not supported for runtime packages (artifact package)",
+			error: "--bytecode is not supported with the node runtime",
 		},
 		{
 			name: "bytecode for Node binaries",
