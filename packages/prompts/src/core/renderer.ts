@@ -2,8 +2,6 @@
 // Renderer — Core terminal rendering engine for @crustjs/prompts
 // ────────────────────────────────────────────────────────────────────────────
 
-import { emitKeypressEvents } from "node:readline";
-
 import { stringWidth } from "@crustjs/style";
 import { getTerminalIO, getTerminalSignal, isCI, isTerminal } from "@crustjs/utils/terminal";
 import type { TerminalIO, TerminalInput, TerminalOutput } from "@crustjs/utils/terminal";
@@ -145,7 +143,7 @@ const ESC = "\u001B[";
 const HIDE_CURSOR = `${ESC}?25l`;
 const SHOW_CURSOR = `${ESC}?25h`;
 
-const graphemes = new Intl.Segmenter();
+let graphemes: Intl.Segmenter | undefined;
 
 const cancelled = () => new DOMException("Prompt was cancelled.", "AbortError");
 
@@ -187,6 +185,7 @@ function physicalLineCount(content: string, columns: number): number {
 		let column = 0;
 		// Where the current row's text starts: measuring from there keeps a long line linear.
 		let start = 0;
+		graphemes ??= new Intl.Segmenter();
 		for (const { segment, index } of graphemes.segment(line)) {
 			// The growth of the row's measured width, so the bytes of an escape sequence add nothing.
 			const width = stringWidth(line.slice(start, index + segment.length)) - column;
@@ -514,7 +513,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 
 		// ── Initialize ──────────────────────────────────────────────────
 		try {
-			emitKeypressEvents(stdin);
+			process.getBuiltinModule("node:readline").emitKeypressEvents(stdin);
 			if (stdin.setRawMode) {
 				stdin.setRawMode(true);
 				rawModeEnabled = true;
