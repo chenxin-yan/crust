@@ -1,3 +1,5 @@
+import { isPlainObject } from "@crustjs/utils/json";
+
 import { contextNameOf, contextSources } from "../api/context-keys.ts";
 import type { ContextRuntime } from "../api/context-keys.ts";
 import type { AnyContextFactory, AnyContextInstance, ContextValue } from "../api/context.ts";
@@ -399,16 +401,8 @@ function installContextFlags(node: CommandNode, factories: ReadonlyArray<AnyCont
 	}
 }
 
-// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- a nested default or choice can be any plain object of arbitrary values, read here by key; `Object.entries` would allocate a pair per key and runs up to twice as slow under Bun on this preparation path.
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-	if (typeof value !== "object" || value === null) {
-		return false;
-	}
-	const proto: unknown = Object.getPrototypeOf(value);
-	return proto === Object.prototype || proto === null;
-}
-
 // Frozen flag definitions compare structurally; functions and class instances by identity.
+// A nested default or choice is read by key: `Object.entries` would allocate a pair per key and runs up to twice as slow under Bun on this preparation path.
 function sameDefinition(a: unknown, b: unknown): boolean {
 	// `Object.is` as well: a `NaN` default is the same definition as itself.
 	if (a === b || Object.is(a, b)) {

@@ -76,6 +76,16 @@ export function isStringArray(value: unknown): value is Array<string> {
 	return true;
 }
 
+/** An object literal or `Object.create(null)`: not an array, a class instance or a function. */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the guard checks only the prototype; a plain object's own values are whatever the caller put there, and callers read them by key.
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+	if (typeof value !== "object" || value === null) {
+		return false;
+	}
+	const prototype: unknown = Object.getPrototypeOf(value);
+	return prototype === Object.prototype || prototype === null;
+}
+
 function isJsonPrimitive(value: unknown): value is string | number | boolean | null {
 	return (
 		value === null ||
@@ -109,6 +119,34 @@ function keyPath(path: string, key: string): string {
  */
 export function parseJsonValue(value: unknown): JsonValue {
 	return copyJsonValue(value, new Map(), "");
+}
+
+/** What {@link stringifyJsonValue} returns. */
+interface JsonValueText {
+	/** The detached copy `text` was written from. */
+	readonly value: JsonValue;
+	readonly text: string;
+}
+
+/**
+ * JSON text for `value`, indented by `space` as `JSON.stringify` indents, and the detached copy
+ * it was written from. The value is copied with {@link parseJsonValue} first and throws what it
+ * throws; a `-0` anywhere throws `TypeError("-0 does not survive JSON")`, since `JSON.stringify`
+ * would write it as `0`.
+ */
+export function stringifyJsonValue(value: unknown, space?: number): JsonValueText {
+	const copy = parseJsonValue(value);
+	const text = JSON.stringify(
+		copy,
+		(_key, item: unknown) => {
+			if (Object.is(item, -0)) {
+				throw new TypeError("-0 does not survive JSON");
+			}
+			return item;
+		},
+		space,
+	);
+	return { value: copy, text };
 }
 
 /**

@@ -94,7 +94,7 @@ function walkFlag(def: DocumentationFlag, node: CommandDocumentation): Completio
 	if (description !== undefined) {
 		common.description = description;
 	}
-	if (def.multiple || def.type === "count") {
+	if (def.repeatable) {
 		common.multiple = true;
 	}
 

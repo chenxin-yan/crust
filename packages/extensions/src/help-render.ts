@@ -5,7 +5,7 @@ import {
 	listedChildren,
 	sectionsFor,
 } from "@crustjs/core/tooling";
-import type { CommandDocumentation, DocumentationFlag, UsageSegment } from "@crustjs/core/tooling";
+import type { DocumentationFlag, UsageSegment } from "@crustjs/core/tooling";
 import { createPlainStyle, padEnd, stringWidth } from "@crustjs/style";
 import type { PlainStyle } from "@crustjs/style";
 
@@ -147,22 +147,8 @@ function formatCommandLabel(paint: PlainStyle, meta: CommandSnapshot["meta"]): s
 function formatFlagLabel(paint: PlainStyle, flag: DocumentationFlag): string {
 	const value = flag.valueName === undefined ? "" : ` <${flag.valueName}>`;
 	// clap marks a count flag as repeatable the same way.
-	const repeats = flag.multiple || flag.type === "count" ? "..." : "";
+	const repeats = flag.repeatable ? "..." : "";
 	return paint.cyan(flag.spellings.join(", ") + value + repeats);
-}
-
-function formatCommandDescription(
-	paint: PlainStyle,
-	command: Pick<CommandDocumentation, "description" | "deprecated">,
-): string {
-	return formatDescription(
-		command.description,
-		undefined,
-		undefined,
-		paint.dim,
-		undefined,
-		command.deprecated,
-	);
 }
 
 export function renderHelpText(
@@ -179,7 +165,7 @@ export function renderHelpText(
 	// running its recipe.
 	const children = listedChildren(command);
 	const heading = model.path.join(" ");
-	const description = formatCommandDescription(paint, model);
+	const description = formatDescription(model, paint.dim);
 	const lines = [
 		description ? `${paint.bold(heading)} - ${paint.dim(description)}` : paint.bold(heading),
 		"",
@@ -208,7 +194,11 @@ export function renderHelpText(
 					[
 						childHeading ?? ungrouped,
 						formatCommandLabel(paint, meta),
-						formatCommandDescription(paint, meta),
+						// Not `meta` itself: an Extension's `meta` field may share a name formatDescription reads.
+						formatDescription(
+							{ description: meta.description, deprecated: meta.deprecated },
+							paint.dim,
+						),
 					] as const,
 			),
 			columns,
@@ -221,7 +211,11 @@ export function renderHelpText(
 					[
 						"Arguments",
 						formatArgText(paint, arg.token, arg.required),
-						formatDescription(arg.description, arg.default, arg.choices, paint.dim),
+						// Not `arg` itself: an Extension's argument field may share a name formatDescription reads.
+						formatDescription(
+							{ description: arg.description, default: arg.default, choices: arg.choices },
+							paint.dim,
+						),
 					] as const,
 			),
 			columns,
@@ -234,17 +228,7 @@ export function renderHelpText(
 					[
 						flag.inherited ? "Global options" : (flag.heading ?? "Options"),
 						formatFlagLabel(paint, flag),
-						[
-							formatDescription(
-								flag.description,
-								flag.default,
-								flag.choices,
-								paint.dim,
-								flag.env,
-								flag.deprecated,
-							),
-							flag.required && paint.dim("[required]"),
-						]
+						[formatDescription(flag, paint.dim), flag.required && paint.dim("[required]")]
 							.filter(Boolean)
 							.join(" "),
 					] as const,

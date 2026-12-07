@@ -18,17 +18,22 @@ export function formatDefault(value: DeclaredDefault): string {
 }
 
 /**
- * Format a definition's description and optional deprecation/env/default/choice annotations.
- * `env` is the variable *names* only, joined with commas; renderers never see their values.
+ * Format a documented command, argument or flag's description and its deprecation/env/default/choice
+ * annotations, each passed through `formatAnnotation`. `env` is the variable *names* only, joined
+ * with commas; renderers never see their values. Pass an argument's `description`, `default` and
+ * `choices`, not the argument: an Extension's own argument field may be named `env` or `deprecated`.
  */
 export function formatDescription(
-	description: string | undefined,
-	defaultValue: DeclaredDefault,
-	choices: ReadonlyArray<string> | undefined,
+	documented: {
+		readonly description?: string | undefined;
+		readonly default?: DeclaredDefault;
+		readonly choices?: ReadonlyArray<string> | undefined;
+		readonly env?: FlagEnv | undefined;
+		readonly deprecated?: string | undefined;
+	},
 	formatAnnotation: (annotation: string) => string = (annotation) => annotation,
-	env?: FlagEnv,
-	deprecated?: string,
 ): string {
+	const { description, default: defaultValue, choices, env, deprecated } = documented;
 	const parts = description ? [description] : [];
 	if (deprecated !== undefined) {
 		parts.push(formatAnnotation(`[deprecated: ${deprecated}]`));
@@ -91,6 +96,7 @@ export interface DocumentationArg {
  *   type: "string",
  *   required: false,
  *   multiple: false,
+ *   repeatable: false,
  * }
  * ```
  */
@@ -119,6 +125,11 @@ export interface DocumentationFlag {
 	readonly required: boolean;
 	/** `true` when the flag can repeat and collects values into an array. */
 	readonly multiple: boolean;
+	/**
+	 * `true` when the flag can be given more than once: a `multiple` flag, or a `count` flag, which
+	 * counts its occurrences. Read this, not `multiple`, to document repetition.
+	 */
+	readonly repeatable: boolean;
 	/**
 	 * The value's name to document, `"bytes"` in `--memory <bytes>`: the flag's `valueName`,
 	 * else its type; absent for a flag that takes no value (`boolean`, `count`).
@@ -292,6 +303,7 @@ function documentationFlags(
 			description: def.description,
 			required: def.required === true,
 			multiple: def.multiple === true,
+			repeatable: def.multiple === true || def.type === "count",
 			valueName:
 				def.type === "boolean" || def.type === "count" ? undefined : (def.valueName ?? def.type),
 			choices: def.choices ?? schemaChoices(def, def.multiple),
@@ -356,6 +368,31 @@ export function buildCommandDocumentation(
 	path: ReadonlyArray<string> = [command.meta.name],
 ): CommandDocumentation {
 	return documentCommand(command, path, undefined);
+}
+
+type WalkedCommandDocumentation = {
+	readonly command: CommandDocumentation;
+	readonly parent: CommandDocumentation | undefined;
+};
+
+/**
+ * `root` and every command documented under it, each with its parent (`undefined` for `root`),
+ * depth first in listing order: a command, then its children's subtrees. Lazy: a command's
+ * children are documented when the walk reaches them.
+ */
+export function walkCommandDocumentation(
+	root: CommandDocumentation,
+): Generator<WalkedCommandDocumentation> {
+	function* walk(
+		command: CommandDocumentation,
+		parent: CommandDocumentation | undefined,
+	): Generator<WalkedCommandDocumentation> {
+		yield { command, parent };
+		for (const child of command.children) {
+			yield* walk(child, command);
+		}
+	}
+	return walk(root, undefined);
 }
 
 /**

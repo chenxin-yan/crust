@@ -26,6 +26,7 @@ export {
 	formatDescription,
 	listedChildren,
 	sharedInheritedFlags,
+	walkCommandDocumentation,
 } from "./command/documentation.ts";
 export type {
 	CommandDocumentation,
