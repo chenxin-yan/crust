@@ -5,6 +5,7 @@
 - Unit tests: co-located (`src/foo.test.ts` beside `src/foo.ts`)
 - Compile-only type tests: co-located `src/foo.test-d.ts`; enforced by `pnpm run check:types` (tsc), not collected by `vp test`.
 - Integration/smoke tests: package-local `packages/<pkg>/tests/`
+- Budgets (what a package costs a built CLI): state one as a contract from `packages/crust/tests/perf-budget.ts`, `bundleBudget` (text a minified bundle must not or must contain), `startupBudget` (packages and built-ins a built CLI loads for a command line) or `importBudget` (what a module imports at startup), in `tests/bundle.test.ts` or `tests/startup.test.ts`; `packages/tui/tests/bundle.test.ts` is the smallest.
 
 ## Performance
 
