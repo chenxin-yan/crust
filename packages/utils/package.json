@@ -31,6 +31,10 @@
 			"types": "./dist/json.d.ts",
 			"import": "./dist/json.js"
 		},
+		"./markdown": {
+			"types": "./dist/markdown.d.ts",
+			"import": "./dist/markdown.js"
+		},
 		"./package-manager": {
 			"types": "./dist/package-manager.d.ts",
 			"import": "./dist/package-manager.js"

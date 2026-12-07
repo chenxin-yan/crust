@@ -1,5 +1,5 @@
 import type { CommandSnapshot, ValueType } from "@crustjs/core";
-import { buildCommandDocumentation, isRepeatable } from "@crustjs/core/tooling";
+import { buildCommandDocumentation } from "@crustjs/core/tooling";
 import type {
 	CommandDocumentation,
 	DocumentationArg,
@@ -94,7 +94,7 @@ function walkFlag(def: DocumentationFlag, node: CommandDocumentation): Completio
 	if (description !== undefined) {
 		common.description = description;
 	}
-	if (isRepeatable(def)) {
+	if (def.repeatable) {
 		common.multiple = true;
 	}
 

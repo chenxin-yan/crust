@@ -2,7 +2,6 @@ import type { CommandSnapshot } from "@crustjs/core";
 import {
 	buildCommandDocumentation,
 	formatDescription,
-	isRepeatable,
 	listedChildren,
 	sectionsFor,
 } from "@crustjs/core/tooling";
@@ -148,7 +147,7 @@ function formatCommandLabel(paint: PlainStyle, meta: CommandSnapshot["meta"]): s
 function formatFlagLabel(paint: PlainStyle, flag: DocumentationFlag): string {
 	const value = flag.valueName === undefined ? "" : ` <${flag.valueName}>`;
 	// clap marks a count flag as repeatable the same way.
-	const repeats = isRepeatable(flag) ? "..." : "";
+	const repeats = flag.repeatable ? "..." : "";
 	return paint.cyan(flag.spellings.join(", ") + value + repeats);
 }
 
