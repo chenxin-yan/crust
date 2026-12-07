@@ -254,8 +254,6 @@ type NodeExeBuildScriptOptions = {
 	minify: boolean;
 	target: NodeExeTarget;
 	useCodeCache: boolean;
-	/** Node single-executable assets: key to file, read with `node:sea`'s `getAsset`. */
-	assets: Record<string, string>;
 };
 
 /**
@@ -287,7 +285,7 @@ await build({
 	// Bun leaves only Node built-ins as imports; fail on anything else, which
 	// an executable shipping no node_modules could not resolve.
 	deps: { alwaysBundle: () => true, onlyBundle: false, onlyImport: [] },
-	exe: { outDir: options.exeDir, fileName: "app", targets: [options.target], seaConfig: { useCodeCache: options.useCodeCache, assets: options.assets } },
+	exe: { outDir: options.exeDir, fileName: "app", targets: [options.target], seaConfig: { useCodeCache: options.useCodeCache } },
 });
 `;
 }
@@ -319,7 +317,6 @@ export async function execNodeBinaryBuild(
 	compiler: NodeBinaryCompiler,
 	onWarning: (message: string) => void = () => {},
 	useCodeCache = false,
-	assets: Record<string, string> = {},
 ): Promise<void> {
 	const { cwd, minify } = settings;
 	const workDir = await mkdtemp(join(tmpdir(), "crust-node-exe-"));
@@ -337,7 +334,6 @@ export async function execNodeBinaryBuild(
 				minify,
 				target: nodeExeTarget(target, compiler.version),
 				useCodeCache,
-				assets,
 			}),
 		);
 		const output = await runBuildProcess(compiler.runner, [scriptPath], outfilePath, cwd);

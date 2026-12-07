@@ -69,8 +69,6 @@ type BunPluginDriverOptions = {
 	outfile: string;
 	/** Module paths whose leading shebang line is blanked on load. */
 	stripShebang?: Array<string> | undefined;
-	/** Code put at the start of these modules' first line of code on load, keeping line numbers. */
-	entryPrefix?: { paths: Array<string>; code: string } | undefined;
 	/** Where to write Bun's metafile, for builds that read it back. */
 	metafile?: string | undefined;
 	/** Specifier pattern of the Node built-ins a code cache script reads through `process.getBuiltinModule`. */
@@ -109,17 +107,10 @@ for (const { specifier, source } of options.plugins) {
 	}
 	plugins.push(plugin);
 }
-if (options.stripShebang || options.entryPrefix) {
-	const strip = options.stripShebang ?? [];
-	const prefixed = options.entryPrefix?.paths ?? [];
+if (options.stripShebang) {
 	// Last, so a project plugin's onLoad for the entry still wins. The emptied line keeps line numbers.
-	plugins.push({ name: "crust-entry", setup(build) {
-		build.onLoad({ filter: new RegExp(\`^(?:\${[...strip, ...prefixed].map(RegExp.escape).join("|")})$\`) }, async ({ path, loader }) => {
-			let contents = await Bun.file(path).text();
-			if (strip.includes(path)) contents = contents.replace(/^#![^\\n]*/, "");
-			if (prefixed.includes(path)) contents = contents.replace(/^(?:#![^\\n]*\\n)?/, (line) => line + options.entryPrefix.code);
-			return { contents, loader };
-		});
+	plugins.push({ name: "crust-strip-shebang", setup(build) {
+		build.onLoad({ filter: new RegExp(\`^(?:\${options.stripShebang.map(RegExp.escape).join("|")})$\`) }, async ({ path, loader }) => ({ contents: (await Bun.file(path).text()).replace(/^#![^\\n]*/, ""), loader }));
 	} });
 }
 if (options.nodeBuiltins) {
@@ -192,7 +183,6 @@ async function runBunPluginDriver(
 	runner: BuildRunner,
 	stripShebang?: Array<string>,
 	metafile?: string,
-	entryPrefix?: BunPluginDriverOptions["entryPrefix"],
 	nodeBuiltins?: string,
 	startupImports?: BunPluginDriverOptions["startupImports"],
 ): Promise<void> {
@@ -208,7 +198,6 @@ async function runBunPluginDriver(
 			outfile: outfilePath,
 			stripShebang,
 			metafile,
-			entryPrefix,
 			nodeBuiltins,
 			startupImports,
 		}),
@@ -234,7 +223,6 @@ async function runBunPluginDriver(
  * @param outfilePath - Absolute path to the output binary
  * @param target - Bun compile target
  * @param runner - The selected Bun compiler (`resolveBinaryCompiler`)
- * @param entryPrefix - Code put before the entry's own, on its first line (see `execScriptBuild`)
  * @throws {Error} If the build fails
  */
 export async function execBuild(
@@ -243,10 +231,9 @@ export async function execBuild(
 	target: BunTarget,
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
-	entryPrefix?: string,
 ): Promise<void> {
 	const compileTarget = bunCompileTarget(target, runner);
-	if (settings.bunPlugins.length > 0 || entryPrefix !== undefined) {
+	if (settings.bunPlugins.length > 0) {
 		const build: BunPluginDriverBuild = {
 			entrypoints: [entryPath],
 			minify: settings.minify,
@@ -263,17 +250,7 @@ export async function execBuild(
 			build.bytecode = true;
 			build.format = "esm";
 		}
-		await runBunPluginDriver(
-			build,
-			outfilePath,
-			settings,
-			runner,
-			undefined,
-			undefined,
-			entryPrefix === undefined
-				? undefined
-				: { paths: [entryPath, await realpath(entryPath)], code: entryPrefix },
-		);
+		await runBunPluginDriver(build, outfilePath, settings, runner);
 		return;
 	}
 	const args = createBunCompileArgs(
@@ -520,8 +497,7 @@ export async function runBuildProcess(
 /**
  * Bundle a runtime package entry as ESM behind `#!/usr/bin/env <target>`: for
  * Node, or Bun-targeted so the installed bin launches with Bun rather than Node.
- * `entryPrefix` is code put before the entry's own, on its first line, such as an
- * `import` that must run before the app. `codeCacheScript` builds a code cache launcher's bundle:
+ * `codeCacheScript` builds a code cache launcher's bundle:
  * `import.meta`'s members the launcher shares read a parameter ({@link CODE_CACHE_DEFINE}) and Node built-ins are read
  * through `process.getBuiltinModule` ({@link NODE_BUILTIN_FILTER}).
  */
@@ -531,7 +507,6 @@ export async function execScriptBuild(
 	outfilePath: string,
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
-	entryPrefix?: string,
 	codeCacheScript = false,
 ): Promise<void> {
 	const { cwd, minify, envFiles, external } = settings;
@@ -561,17 +536,8 @@ export async function execScriptBuild(
 	if (codeCacheScript) {
 		build.define = CODE_CACHE_DEFINE;
 	}
-	const prefix =
-		entryPrefix === undefined
-			? undefined
-			: { paths: [entryPath, await realpath(entryPath)], code: entryPrefix };
 	try {
-		if (
-			settings.bunPlugins.length > 0 ||
-			stripShebang !== undefined ||
-			entryPrefix !== undefined ||
-			codeCacheScript
-		) {
+		if (settings.bunPlugins.length > 0 || stripShebang !== undefined || codeCacheScript) {
 			await runBunPluginDriver(
 				build,
 				outfilePath,
@@ -579,7 +545,6 @@ export async function execScriptBuild(
 				runner,
 				stripShebang,
 				metafile,
-				prefix,
 				codeCacheScript ? NODE_BUILTIN_FILTER : undefined,
 			);
 		} else {
@@ -621,7 +586,6 @@ export async function execScriptBuild(
 					runner,
 					stripShebang,
 					undefined,
-					prefix,
 					codeCacheScript ? NODE_BUILTIN_FILTER : undefined,
 					{ required, report: startupImports },
 				);
