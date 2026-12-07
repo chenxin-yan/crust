@@ -739,10 +739,10 @@ const codeCacheLine = (command: string, reason: string | undefined) =>
 const bytecodeLine = (command: string, reason: string | undefined) =>
 	`    ${dim("Bytecode:")} ${reason === undefined ? `on for ${command}` : `off for ${command}: ${reason}`}`;
 
-/** The first line of what made a build step fail: the compiler's, after `runBuildProcess`'s header. */
+/** The first line of what made a build step fail, without the `Build failed for <path>:` header it follows on the next line (the compiler's output) or on the same one. */
 const failureLine = (error: unknown): string =>
 	(error instanceof Error ? error.message : String(error))
-		.replace(/^Build failed for [^\n]*:\n/, "")
+		.replace(/^Build failed for [^\n]*?:(?:\n| )/, "")
 		.split("\n")[0] ?? "";
 
 /**
