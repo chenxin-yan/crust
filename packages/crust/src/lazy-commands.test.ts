@@ -416,22 +416,38 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		]);
 	}, 60_000);
 
-	it("imports a command module with the build's process.env constants set", async () => {
+	// The dependency exits without the constant, and `Bun` names what the build's own driver calls.
+	it("imports command modules with the build's constants, which stay out of the driver", async () => {
 		const dir = project("constants", {
-			"label.ts": "export const label = process.env.APP_LABEL!.toUpperCase();\n",
-			"hello.ts": command(
-				"hello",
-				'import { label } from "./label.ts";\nconst other = () => label;\n',
-			),
-			"cli.ts": 'import { hello } from "./hello.ts";\nconsole.log(hello.name);\n',
+			"package.json": JSON.stringify({
+				name: "lazyapp",
+				version: "0.1.0",
+				bin: { lazyapp: "cli.ts" },
+				crust: {
+					runtime: "node",
+					artifact: "package",
+					define: { __RELEASE__: "stable", Bun: null },
+				},
+			}),
+			"release.ts":
+				'if (typeof __RELEASE__ === "undefined") process.exit(1);\nexport const release = __RELEASE__;\n',
+			"hello.ts":
+				'import { defineCommand } from "@crustjs/core";\nimport { release } from "./release.ts";\nexport const hello = defineCommand("hello", { description: "Run hello" }, (c) => c.action(({ stdout }) => stdout(release)));\n',
+			"cli.ts":
+				'import { Crust } from "@crustjs/core";\nimport { hello } from "./hello.ts";\nawait new Crust("lazyapp", { description: "Lazy" }).add(hello).execute();\n',
 		});
-		// A constant that names what the driver itself calls stays out of the driver.
-		const { modules, kept } = await discoverLazyCommands("node", join(dir, "cli.ts"), {
-			...settings(dir),
-			define: { "process.env.APP_LABEL": '"stable"', Bun: "null" },
+		const logged: Array<string> = [];
+		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
+		expect(
+			logged.flatMap((text) => (/Kept eager:|Lazy commands:/.test(text) ? [text.trim()] : [])),
+		).toEqual(["Lazy commands: 1 module(s) loaded on use: hello.ts"]);
+		expect(readdirSync(dir).filter((name) => name.startsWith(".crust-"))).toEqual([]);
+		const result = spawnSync(node!, [join(dir, ".crust", "root", "bin", "lazyapp.js"), "hello"], {
+			encoding: "utf8",
+			timeout: 10_000,
+			env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
 		});
-		expect(kept).toEqual([]);
-		expect(Object.keys(modules)).toEqual([join(dir, "hello.ts")]);
+		expect(result.stdout).toBe("stable\n");
 	}, 60_000);
 
 	it("keeps a .js module holding JSX eager, with a line, instead of failing the build", async () => {
