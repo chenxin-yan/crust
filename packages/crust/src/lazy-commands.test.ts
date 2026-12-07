@@ -148,6 +148,32 @@ describe("commandModuleSource", () => {
 		expect(commandModuleSource(js).reason).toBe(reason);
 	});
 
+	// What a top-level const reads as the module loads must be the module's own: from source the
+	// value is taken at start-up, behind a stand-in when the command first runs.
+	const READS = (name: string, foreign: string) =>
+		`the initializer of const ${name} reads ${foreign} as the module loads, which is not declared in it and may change before the command first runs`;
+	const saving = (declaration: string) =>
+		`${core}import { value } from "./state.ts";\n${declaration}\nexport const show = defineCommand("show", {}, (c) => c.action(({ stdout }) => stdout(String(saved))));\n`;
+	it.each([
+		["an import", saving("const saved = value;"), READS("saved", "value")],
+		[
+			"an import inside an object",
+			saving("const saved = { now: [value] };"),
+			READS("saved", "value"),
+		],
+		["a global", saving("const saved = process;"), READS("saved", "process")],
+	])("keeps a module whose top-level const reads %s eager", (_, js, reason) => {
+		expect(commandModuleSource(js).reason).toBe(reason);
+	});
+
+	it.each([
+		["its own function", saving("function own() {}\nconst saved = own;")],
+		["an earlier const of its own", saving('const first = "a";\nconst saved = { first };')],
+		["an import only inside a function", saving("const saved = () => value;")],
+	])("lets a module whose top-level const reads %s be lazy", (_, js) => {
+		expect(commandModuleSource(js)).toEqual({ exports: { show: "show" }, exportsDefinition: true });
+	});
+
 	// A stub copies a command's name and metadata at build time: they must be the same on every machine.
 	const metadata = (args: string) =>
 		`${core}export const deploy = defineCommand(${args}, (c) => c.action(() => 1));\n`;
