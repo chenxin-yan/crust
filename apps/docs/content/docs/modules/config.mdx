@@ -175,7 +175,7 @@ $ acme config unset org
 Removed org from /home/me/.config/acme/config.json
 ```
 
-- `set` converts the text as the setting's environment variable would and saves the value, or the text for a `parse` setting.
+- `set` converts the text as the setting's environment variable would and saves the value, or the text for a `parse` setting (its texts, as a list, for a `multiple` one). Text that converts to no value, such as `""` for a boolean or only delimiters, is refused: `unset` removes a setting.
 - `--project`, on `set` and `unset` when the config has both files, writes the project file, and refuses a `user` setting. Without it, a `project` setting is refused with a message naming the flag. A config with one file saves in it and has no such flag.
 - `list` shows the `both` settings first, then `user`, then `project`.
 - `get` prints nothing for a setting with no value, and a list one item per line.

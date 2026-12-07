@@ -25,6 +25,8 @@ const closeFailures = vi.hoisted(() => new Map<string, string>());
 const rmFailures = vi.hoisted(() => new Map<string, number>());
 // Paths whose `readFile` fails with `EACCES`.
 const unreadable = vi.hoisted(() => new Set<string>());
+// How many of the next `readFile` calls on the keyed path fail with `EBUSY`.
+const readFailures = vi.hoisted(() => new Map<string, number>());
 vi.mock("node:fs/promises", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:fs/promises")>();
 	const lstat: typeof actual.lstat = (async (path: string, options?: never) => {
@@ -55,6 +57,11 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 	const readFile = (async (path: string, options?: never) => {
 		if (unreadable.has(path)) {
 			throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+		}
+		const failures = readFailures.get(path) ?? 0;
+		if (failures > 0) {
+			readFailures.set(path, failures - 1);
+			throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
 		}
 		return actual.readFile(path, options);
 	}) as typeof actual.readFile;
@@ -117,6 +124,7 @@ afterEach(async () => {
 	closeFailures.clear();
 	rmFailures.clear();
 	unreadable.clear();
+	readFailures.clear();
 	await rm(dir, { recursive: true, force: true });
 });
 
@@ -232,6 +240,16 @@ describe("withLock", () => {
 		},
 	);
 
+	it("rejects a relative path with PATH", async () => {
+		const fn = vi.fn(async () => {});
+
+		await expect(withLock("doc.json", fn)).rejects.toMatchObject({
+			code: "PATH",
+			details: { path: "doc.json" },
+		});
+		expect(fn).not.toHaveBeenCalled();
+	});
+
 	it("takes over the lock of an owner whose process is gone", async () => {
 		await writeRecord(lockPath, { pid: MISSING_PID });
 
@@ -322,6 +340,18 @@ describe("withLock", () => {
 			unreadable.add(`/proc/${process.pid}/stat`);
 
 			expect(await lockError()).toMatchObject({ code: "LOCK", details: { verdict: "unknown" } });
+		});
+
+		it("reads this process's identity once, not for every lock", async () => {
+			await withLock(path, async () => {});
+			const fs = process.getBuiltinModule("node:fs/promises");
+			const readFile = vi.spyOn(fs, "readFile");
+			const readlink = vi.spyOn(fs, "readlink");
+
+			await withLock(path, async () => {});
+
+			expect(readFile.mock.calls.map(([file]) => file)).toEqual([lockPath]);
+			expect(readlink).not.toHaveBeenCalled();
 		});
 
 		it("takes over a lock whose pid now belongs to another process", async () => {
@@ -501,6 +531,26 @@ describe("withLock", () => {
 			rmFailures.set(lockPath, 3);
 
 			await expect(withLock(path, async () => "done")).rejects.toMatchObject({
+				code: "IO",
+				details: { path: lockPath, operation: "delete" },
+				cause: { code: "EBUSY" },
+			});
+		});
+
+		it("removes it after a refused read of its record", async () => {
+			await withLock(path, async () => {
+				readFailures.set(lockPath, 1);
+			});
+
+			expect(existsSync(lockPath)).toBe(false);
+		});
+
+		it("fails with IO when its record cannot be read", async () => {
+			await expect(
+				withLock(path, async () => {
+					readFailures.set(lockPath, 3);
+				}),
+			).rejects.toMatchObject({
 				code: "IO",
 				details: { path: lockPath, operation: "delete" },
 				cause: { code: "EBUSY" },

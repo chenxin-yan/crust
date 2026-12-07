@@ -737,6 +737,65 @@ describe("command: true", () => {
 		});
 	});
 
+	it("refuses a text that converts to no value, and keeps the saved one", async () => {
+		const config = defineConfig({
+			name: "acme",
+			user: {
+				verbose: { type: "boolean" },
+				tags: { type: "string", multiple: true, delimiter: "," },
+			},
+			command: true,
+		});
+		const app = new Crust("acme").extend(config.extension);
+		write(userFile(), { verbose: true, tags: ["a"] });
+		for (const [key, text] of [
+			["verbose", ""],
+			["tags", ",,"],
+		]) {
+			expect(await captureExecute(app, ["config", "set", key!, text!])).toMatchObject({
+				exitCode: 2,
+				stderr: `Error: No value for "${key}" in "${text}"; to remove it, run config unset ${key}\n`,
+			});
+		}
+		expect(JSON.parse(readFileSync(userFile(), "utf8"))).toEqual({ verbose: true, tags: ["a"] });
+	});
+
+	it("points a text with no value under --project at unset --project", async () => {
+		write(userFile(), { tags: ["user"] });
+		write(projectFile(), { tags: ["project"] });
+		const refused = await run(["set", "--project", "tags", ",,"]);
+		expect(refused).toMatchObject({
+			exitCode: 2,
+			stderr: 'Error: No value for "tags" in ",,"; to remove it, run config unset --project tags\n',
+		});
+		// The command named in the hint removes the project's value, not the user's.
+		expect(await run(["unset", "--project", "tags"])).toMatchObject({ exitCode: 0 });
+		expect(JSON.parse(readFileSync(projectFile(), "utf8"))).toEqual({});
+		expect(JSON.parse(readFileSync(userFile(), "utf8"))).toEqual({ tags: ["user"] });
+	});
+
+	it("saves a list of texts for a multiple setting with parse, as its schema states", async () => {
+		const config = defineConfig({
+			name: "acme",
+			user: {
+				hosts: {
+					type: "string",
+					multiple: true,
+					delimiter: ",",
+					parse: (raw: string) => raw.toUpperCase(),
+				},
+			},
+			command: true,
+		});
+		const app = new Crust("acme").extend(config.extension);
+		expect((await captureExecute(app, ["config", "set", "hosts", "a,,b"])).exitCode).toBe(0);
+		expect(JSON.parse(readFileSync(userFile(), "utf8"))).toEqual({ hosts: ["a", "b"] });
+		expect(config.jsonSchema().properties).toMatchObject({
+			hosts: { type: "array", items: { type: "string" } },
+		});
+		expect(await config.get("hosts")).toEqual(["A", "B"]);
+	});
+
 	it("writes the project file with --project, and only the settings it may set", async () => {
 		expect(await run(["set", "--project", "region", "eu"])).toMatchObject({ exitCode: 0 });
 		expect(JSON.parse(readFileSync(join(root, "repo", "sub", "acme.config.json"), "utf8"))).toEqual(

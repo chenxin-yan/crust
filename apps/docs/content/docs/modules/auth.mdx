@@ -20,7 +20,7 @@ npm install @crustjs/auth
 
 <auto-type-table path="../../../../../packages/auth/src/types.ts" name="CreateAuthOptions" />
 
-- `app` is your CLI's name: non-empty, without `/` or `\`. The login is stored in `credentials.json` in its state directory, as [Storing tokens](#storing-tokens) describes. The device-login message shows `name`, which defaults to `app`.
+- `app` is your CLI's name: non-empty, without `/` or `\`, and not `.` or `..`. The login is stored in `credentials.json` in its state directory, as [Storing tokens](#storing-tokens) describes. The device-login message shows `name`, which defaults to `app`.
 - `apiOrigins` are the only origins the stored login's token is sent to. Declare them in code, never from the environment.
 - `env` names a variable, such as `ACME_TOKEN`, whose value `token()` returns, trimmed, instead of the stored login when it is not blank, so CI and agents need no login. It is never stored, refreshed, or revoked, and not checked against `apiOrigins`.
 - `issuer`, `clientId`, `clientSecret`, `redirectPath`, and `allowInsecureLoopback` follow the rules of [Servers](#servers); `hosts` and `ports` those of [Browser login](#browser-login).

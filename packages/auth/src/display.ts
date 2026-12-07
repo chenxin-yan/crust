@@ -1,46 +1,4 @@
-/** Query parameters whose values {@link redactUrl} replaces. */
-const SECRET_PARAMS = new Set([
-	"code",
-	"state",
-	"access_token",
-	"refresh_token",
-	"id_token",
-	"client_secret",
-	"code_verifier",
-	"device_code",
-	"token",
-	"assertion",
-]);
-
-const REDACTED = "[REDACTED]";
 const MAX_DISPLAY_LENGTH = 200;
-
-/**
- * Returns `url` with the values of credential-bearing query parameters (`code`, `state`,
- * tokens, secrets, `device_code`, `assertion`) replaced by `[REDACTED]`, matched after
- * decoding. A password in the authority and any fragment are redacted too. A string that
- * is not an absolute URL is returned as `[REDACTED]`.
- */
-export function redactUrl(url: string): string {
-	let parsed: URL;
-	try {
-		parsed = new URL(url);
-	} catch {
-		return REDACTED;
-	}
-	if (parsed.password) {
-		parsed.password = "REDACTED";
-	}
-	const query = [...parsed.searchParams]
-		.map(
-			([name, value]) =>
-				`${encodeURIComponent(name)}=${SECRET_PARAMS.has(name) ? REDACTED : encodeURIComponent(value)}`,
-		)
-		.join("&");
-	parsed.search = "";
-	parsed.hash = "";
-	return `${parsed.href}${query ? `?${query}` : ""}${url.includes("#") ? `#${REDACTED}` : ""}`;
-}
 
 // ESC sequences (CSI, OSC/DCS/APC/PM/SOS strings, two-byte escapes) and the 8-bit C1 CSI.
 const ESCAPE_SEQUENCE =

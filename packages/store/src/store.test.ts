@@ -1350,6 +1350,25 @@ describe("unknown persisted keys", () => {
 		expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({ name: "Ada L." });
 	});
 
+	it("are not written from the state given to a mutation with pruneUnknown: true", async () => {
+		const filePath = join(tempDir, "config.json");
+		const older = createStore({
+			dirPath: tempDir,
+			name: "config",
+			fields: OLDER_FIELDS,
+			pruneUnknown: true,
+		});
+		// A caller past the types, such as JavaScript or a spread of a wider object.
+		const extra = { theme: "solarized" } as {};
+
+		await older.write({ name: "Ada", ...extra });
+		expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({ name: "Ada" });
+		await older.patch({ name: "Ada L.", ...extra });
+		expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({ name: "Ada L." });
+		await older.update((current) => ({ ...current, ...extra }));
+		expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({ name: "Ada L." });
+	});
+
 	it("do not stop write() from replacing a corrupt file", async () => {
 		const filePath = join(tempDir, "config.json");
 		await writeFile(filePath, "{oops");
