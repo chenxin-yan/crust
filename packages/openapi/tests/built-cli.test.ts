@@ -107,7 +107,12 @@ describe.skipIf(!which("bun"))("a URL spec in a built CLI", () => {
 		async (_, target, runtime) => {
 			const installed = join(root, `${target}-bundle`);
 			const entry = bundle(join(installed, "bin", "cli.js"), `--target=${target}`);
-			expect(readFileSync(entry, "utf8")).not.toContain("built-cli-marker");
+			const text = readFileSync(entry, "utf8");
+			expect(text).not.toContain("built-cli-marker");
+			// The build hook's spec slicing and the source-only JSONC reader are left out too.
+			for (const name of ["specDataFiles", "missingCommands", "parseJsonc"]) {
+				expect(text).not.toContain(name);
+			}
 
 			// Without its index the CLI has no generated commands, and every invocation says why. One
 			// that is a usage error without them (`--help` here has no `help()`) still exits 2.

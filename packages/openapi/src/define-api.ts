@@ -652,15 +652,14 @@ function apiExtension(
 				throw base.indexFailure;
 			}
 			// A built CLI's commands were checked when it was built.
-			if (!isSourceRun()) {
-				return;
-			}
-			for (const [chain, { generated }] of base.readCommands) {
-				if (chain === state) {
-					continue;
-				}
-				if (generated.some((definition) => ctx.commandPathOf(definition) !== undefined)) {
-					throw mismatch("the app holds generated commands of another chain of this API");
+			if (process.env.CRUST_INTERNAL_BUILD !== "1" && isSourceRun()) {
+				for (const [chain, { generated }] of base.readCommands) {
+					if (chain === state) {
+						continue;
+					}
+					if (generated.some((definition) => ctx.commandPathOf(definition) !== undefined)) {
+						throw mismatch("the app holds generated commands of another chain of this API");
+					}
 				}
 			}
 		})
@@ -723,55 +722,60 @@ function apiExtension(
 			}
 			return () => ctx.stderr(`Error: ${failure.message}`);
 		});
-	return extension.build(async ({ snapshot }) => {
-		// The app has this handle's generated commands only if it read its `commands`, the one way to
-		// get them; one that never did uses `api` alone, whatever commands of its own it has.
-		const holds = base.readCommands.has(state);
-		// Before any file: for an app that holds the commands, one that needs a decision fails the build.
-		const problem = holds ? problems() : undefined;
-		if (problem !== undefined) {
-			throw new Error(problem);
-		}
-		if (!base.isUrl) {
-			return [];
-		}
-		// `id` names one directory; `artifactPath` alone would accept `a/b`.
-		if (/[\\/]/.test(id)) {
-			throw new Error(`\`id\` must be a single directory name, got ${JSON.stringify(id)}.`);
-		}
-		// Fails for an `id` the built CLI could not look up, by the lookup's own rule.
-		artifactPath(id);
-		const document = base.document();
-		const text = JSON.stringify(document);
-		const files = new Map([[BUILT_SPEC_FILE, text]]);
-		const plans = holds ? built() : [];
-		// Where the app mounts this handle's commands, or `undefined` when it does not.
-		const missing = holds ? missingCommands(snapshot, plans) : undefined;
-		// The index claims the app's commands: those of this handle's plan, or none of any.
-		if (missing !== undefined && missing.length > 0) {
-			throw mismatch(
-				`the app's generated commands are not this handle's: missing or different ${missing.map((path) => `"${path}"`).join(", ")}`,
-			);
-		}
-		// This handle's commands are not in the app, or it generates none: another handle's may be.
-		if (missing === undefined || plans.length === 0) {
-			for (const [chain, other] of base.readCommands) {
-				if (chain === state) {
-					continue;
-				}
-				const otherPlans = other.built();
-				if (otherPlans.length > 0 && missingCommands(snapshot, otherPlans) !== undefined) {
-					throw mismatch("the app's generated commands are those of another handle of this API");
+	// `crust build` runs build hooks from source; literal property access lets a Crust-built bundle
+	// fold this and drop the spec slicing.
+	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+		return extension.build(async ({ snapshot }) => {
+			// The app has this handle's generated commands only if it read its `commands`, the one way to
+			// get them; one that never did uses `api` alone, whatever commands of its own it has.
+			const holds = base.readCommands.has(state);
+			// Before any file: for an app that holds the commands, one that needs a decision fails the build.
+			const problem = holds ? problems() : undefined;
+			if (problem !== undefined) {
+				throw new Error(problem);
+			}
+			if (!base.isUrl) {
+				return [];
+			}
+			// `id` names one directory; `artifactPath` alone would accept `a/b`.
+			if (/[\\/]/.test(id)) {
+				throw new Error(`\`id\` must be a single directory name, got ${JSON.stringify(id)}.`);
+			}
+			// Fails for an `id` the built CLI could not look up, by the lookup's own rule.
+			artifactPath(id);
+			const document = base.document();
+			const text = JSON.stringify(document);
+			const files = new Map([[BUILT_SPEC_FILE, text]]);
+			const plans = holds ? built() : [];
+			// Where the app mounts this handle's commands, or `undefined` when it does not.
+			const missing = holds ? missingCommands(snapshot, plans) : undefined;
+			// The index claims the app's commands: those of this handle's plan, or none of any.
+			if (missing !== undefined && missing.length > 0) {
+				throw mismatch(
+					`the app's generated commands are not this handle's: missing or different ${missing.map((path) => `"${path}"`).join(", ")}`,
+				);
+			}
+			// This handle's commands are not in the app, or it generates none: another handle's may be.
+			if (missing === undefined || plans.length === 0) {
+				for (const [chain, other] of base.readCommands) {
+					if (chain === state) {
+						continue;
+					}
+					const otherPlans = other.built();
+					if (otherPlans.length > 0 && missingCommands(snapshot, otherPlans) !== undefined) {
+						throw mismatch("the app's generated commands are those of another handle of this API");
+					}
 				}
 			}
-		}
-		if (missing !== undefined) {
-			for (const [path, content] of specDataFiles(document, text, plans, state.added)) {
-				files.set(path, content);
+			if (missing !== undefined) {
+				for (const [path, content] of specDataFiles(document, text, plans, state.added)) {
+					files.set(path, content);
+				}
 			}
-		}
-		return [...files].map(([path, content]) => ({ path: `${id}/${path}`, content }));
-	});
+			return [...files].map(([path, content]) => ({ path: `${id}/${path}`, content }));
+		});
+	}
+	return extension;
 }
 
 /** A planned command and the spec its schemas resolve in. */

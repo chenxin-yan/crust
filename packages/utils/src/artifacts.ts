@@ -55,7 +55,8 @@ function isCrustBundle(): boolean {
  * bundle. Artifacts then come from a checkout's last build, not from an installed CLI.
  */
 export function isSourceRun(): boolean {
-	return !isCompiledExecutable() && !isCrustBundle();
+	// The bundle check first: a Crust-built bundle answers it without probing for an executable.
+	return !isCrustBundle() && !isCompiledExecutable();
 }
 
 // Every segment must name something, which also rejects absolute paths and escapes.

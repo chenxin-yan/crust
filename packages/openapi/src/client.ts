@@ -154,6 +154,10 @@ const isReplayable = (body: RequestInit["body"]): boolean =>
  * it as it was when `fetch()` was called.
  */
 function snapshot(body: RequestInit["body"]): RequestInit["body"] {
+	// Immutable, and most bodies: answered before the checks below load `node:util`.
+	if (body === null || body === undefined || typeof body === "string") {
+		return body;
+	}
 	// oxlint-disable-next-line @nkzw/no-instanceof -- Snapshotting needs the runtime's `URLSearchParams`, for which Node and Bun expose no portable non-throwing brand predicate.
 	if (body instanceof URLSearchParams) {
 		return new URLSearchParams(body);
