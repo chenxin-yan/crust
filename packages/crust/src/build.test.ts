@@ -157,13 +157,6 @@ describe("planBuild", () => {
 		}
 	});
 
-	it("plans precomputed output unless crust.precompute is false", () => {
-		writePackageJson({ crust: { runtime: "node", artifact: "package" } });
-		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ precompute: true });
-		writePackageJson({ crust: { runtime: "node", artifact: "package", precompute: false } });
-		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ precompute: false });
-	});
-
 	it("plans lazy command modules unless crust.lazy is false", () => {
 		writePackageJson({ crust: { runtime: "bun", artifact: "binary" } });
 		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ lazy: true });
@@ -597,7 +590,7 @@ describe("resolveBinEntries", () => {
 });
 
 describe("readCrustConfig", () => {
-	it("accepts the nine documented keys and nothing else", () => {
+	it("accepts the eight documented keys and nothing else", () => {
 		expect(readCrustConfig({ name: "x" })).toEqual({});
 		expect(
 			readCrustConfig({
@@ -609,7 +602,6 @@ describe("readCrustConfig", () => {
 					include: ["t"],
 					external: ["typescript"],
 					lazy: false,
-					precompute: false,
 					codeCache: false,
 				},
 			}),
@@ -621,17 +613,11 @@ describe("readCrustConfig", () => {
 			include: ["t"],
 			external: ["typescript"],
 			lazy: false,
-			precompute: false,
 			codeCache: false,
 		});
 		for (const key of ["bunPlugin", "entry", "target", "externals"]) {
 			expect(() => readCrustConfig({ crust: { [key]: [] } })).toThrow(
-				`Unknown package.json crust key "${key}". Allowed keys: runtime, artifact, targets, bunPlugins, include, external, lazy, precompute, codeCache`,
-			);
-		}
-		for (const precompute of ["false", 0, null, []]) {
-			expect(() => readCrustConfig({ crust: { precompute } })).toThrow(
-				`package.json crust.precompute must be true or false, got ${JSON.stringify(precompute)}.`,
+				`Unknown package.json crust key "${key}". Allowed keys: runtime, artifact, targets, bunPlugins, include, external, lazy, codeCache`,
 			);
 		}
 		for (const lazy of ["false", 0, null, []]) {
@@ -679,7 +665,6 @@ describe("readCrustConfig", () => {
 		expect(crust.properties.runtime.enum).toEqual([...BUILD_RUNTIMES]);
 		expect(crust.properties.artifact.enum).toEqual([...ARTIFACT_KINDS]);
 		expect(crust.properties.lazy.type).toBe("boolean");
-		expect(crust.properties.precompute.type).toBe("boolean");
 		expect(crust.properties.codeCache.type).toBe("boolean");
 		expect(crust.properties.targets.items.enum).toEqual([
 			...BUN_TARGETS.targets,
