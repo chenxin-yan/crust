@@ -7,6 +7,7 @@ import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json"
 import type { JsonValue } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 
+import { CODE_CACHE_DEFINE, NODE_BUILTIN_FILTER } from "./code-cache.ts";
 import {
 	bunCompileTarget,
 	processOutput,
@@ -57,6 +58,8 @@ type BunPluginDriverBuild = {
 			target: "bun" | "node";
 			format: "esm";
 			external: ReadonlyArray<string>;
+			/** Merged over the define every crust build gets. */
+			define?: Readonly<Record<string, string>>;
 	  }
 );
 
@@ -68,6 +71,8 @@ type BunPluginDriverOptions = {
 	stripShebang?: Array<string> | undefined;
 	/** Where to write Bun's metafile, for builds that read it back. */
 	metafile?: string | undefined;
+	/** Specifier pattern of the Node built-ins a code cache script reads through `process.getBuiltinModule`. */
+	nodeBuiltins?: string | undefined;
 	/**
 	 * Split the build, with each module in `required` its own entry, and write to `report` the
 	 * static imports of `outfile` and of each chunk ({@link StartupImportsReport}) instead of a bundle.
@@ -108,6 +113,14 @@ if (options.stripShebang) {
 		build.onLoad({ filter: new RegExp(\`^(?:\${options.stripShebang.map(RegExp.escape).join("|")})$\`) }, async ({ path, loader }) => ({ contents: (await Bun.file(path).text()).replace(/^#![^\\n]*/, ""), loader }));
 	} });
 }
+if (options.nodeBuiltins) {
+	// Last, so a project plugin's onResolve still wins. CommonJS, so a default, named or namespace
+	// import reads the module object at use; a built-in this Node lacks throws when its importer runs.
+	plugins.push({ name: "crust-node-builtins", setup(build) {
+		build.onResolve({ filter: new RegExp(options.nodeBuiltins) }, ({ path }) => ({ path, namespace: "crust-node-builtin" }));
+		build.onLoad({ filter: /.*/, namespace: "crust-node-builtin" }, ({ path }) => ({ loader: "js", contents: \`module.exports = process.getBuiltinModule(\${JSON.stringify(path)}) ?? (() => { throw Object.assign(new Error(\${JSON.stringify(\`No such built-in module: \${path}\`)}), { code: "ERR_UNKNOWN_BUILTIN_MODULE" }); })();\` }));
+	} });
+}
 if (options.startupImports) {
 	// First, so no plugin resolves a require() into its requirer's chunk; each such module is an entry.
 	plugins.unshift({ name: "crust-require-boundary", setup(build) {
@@ -116,7 +129,7 @@ if (options.startupImports) {
 	options.build.entrypoints.push(...options.startupImports.required);
 	options.build.splitting = true;
 }
-const result = await Bun.build({ ...options.build, define: ${JSON.stringify(CRUST_BUILD_DEFINE)}, plugins, throw: false, metafile: options.metafile !== undefined || options.startupImports !== undefined });
+const result = await Bun.build({ ...options.build, define: { ...${JSON.stringify(CRUST_BUILD_DEFINE)}, ...options.build.define }, plugins, throw: false, metafile: options.metafile !== undefined || options.startupImports !== undefined });
 if (!result.success) {
 	for (const log of result.logs) console.error(log);
 	process.exit(1);
@@ -170,6 +183,7 @@ async function runBunPluginDriver(
 	runner: BuildRunner,
 	stripShebang?: Array<string>,
 	metafile?: string,
+	nodeBuiltins?: string,
 	startupImports?: BunPluginDriverOptions["startupImports"],
 ): Promise<void> {
 	const driverPath = join(cwd, `.crust-build-${randomBytes(6).toString("hex")}.ts`);
@@ -184,6 +198,7 @@ async function runBunPluginDriver(
 			outfile: outfilePath,
 			stripShebang,
 			metafile,
+			nodeBuiltins,
 			startupImports,
 		}),
 	);
@@ -482,6 +497,9 @@ export async function runBuildProcess(
 /**
  * Bundle a runtime package entry as ESM behind `#!/usr/bin/env <target>`: for
  * Node, or Bun-targeted so the installed bin launches with Bun rather than Node.
+ * `codeCacheScript` builds a code cache launcher's bundle:
+ * `import.meta`'s members the launcher shares read a parameter ({@link CODE_CACHE_DEFINE}) and Node built-ins are read
+ * through `process.getBuiltinModule` ({@link NODE_BUILTIN_FILTER}).
  */
 export async function execScriptBuild(
 	target: "bun" | "node",
@@ -489,6 +507,7 @@ export async function execScriptBuild(
 	outfilePath: string,
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
+	codeCacheScript = false,
 ): Promise<void> {
 	const { cwd, minify, envFiles, external } = settings;
 	// Bun bundles an entry starting `#!/usr/bin/env bun` as Bun code even for `--target node`
@@ -514,9 +533,20 @@ export async function execScriptBuild(
 		format: "esm",
 		external,
 	};
+	if (codeCacheScript) {
+		build.define = CODE_CACHE_DEFINE;
+	}
 	try {
-		if (settings.bunPlugins.length > 0 || stripShebang !== undefined) {
-			await runBunPluginDriver(build, outfilePath, settings, runner, stripShebang, metafile);
+		if (settings.bunPlugins.length > 0 || stripShebang !== undefined || codeCacheScript) {
+			await runBunPluginDriver(
+				build,
+				outfilePath,
+				settings,
+				runner,
+				stripShebang,
+				metafile,
+				codeCacheScript ? NODE_BUILTIN_FILTER : undefined,
+			);
 		} else {
 			await runBuildProcess(
 				runner,
@@ -549,10 +579,16 @@ export async function execScriptBuild(
 					: readBunBuiltins(runner, cwd, specifiers),
 			cwd,
 			async (required) => {
-				await runBunPluginDriver(build, outfilePath, settings, runner, stripShebang, undefined, {
-					required,
-					report: startupImports,
-				});
+				await runBunPluginDriver(
+					build,
+					outfilePath,
+					settings,
+					runner,
+					stripShebang,
+					undefined,
+					codeCacheScript ? NODE_BUILTIN_FILTER : undefined,
+					{ required, report: startupImports },
+				);
 				return parseJsonText(await readFile(startupImports, "utf8"));
 			},
 		);

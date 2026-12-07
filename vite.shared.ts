@@ -73,6 +73,13 @@ export const libraryTasks = {
 } satisfies RunTasks;
 
 /**
+ * Environment of the tests that build and run Crust CLIs. A Node package runs with a V8 code cache
+ * in the user's cache directory; `NODE_DISABLE_COMPILE_CACHE` keeps those runs out of it. A test
+ * that starts a CLI with an environment of its own passes this variable on.
+ */
+export const testEnv = { NODE_DISABLE_COMPILE_CACHE: "1" };
+
+/**
  * Test tags, declared by every project so a tagged file runs from the root (`pnpm test`) and
  * from its package alike. A file opts in with a `@module-tag` comment, a suite with `tags`.
  */

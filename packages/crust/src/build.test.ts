@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
 	cpSync,
 	existsSync,
@@ -155,6 +155,13 @@ describe("planBuild", () => {
 			writePackageJson({ crust });
 			expect(planBuild(baseFlags, tmpDir)).toMatchObject({ bytecode: false });
 		}
+	});
+
+	it("plans a Node code cache unless crust.codeCache is false", () => {
+		writePackageJson({ crust: { runtime: "node", artifact: "package" } });
+		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ codeCache: true });
+		writePackageJson({ crust: { runtime: "node", artifact: "package", codeCache: false } });
+		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ codeCache: false });
 	});
 
 	it("plans node standalone binaries over Node's own target table", () => {
@@ -576,7 +583,7 @@ describe("resolveBinEntries", () => {
 });
 
 describe("readCrustConfig", () => {
-	it("accepts the six documented keys and nothing else", () => {
+	it("accepts the seven documented keys and nothing else", () => {
 		expect(readCrustConfig({ name: "x" })).toEqual({});
 		expect(
 			readCrustConfig({
@@ -587,6 +594,7 @@ describe("readCrustConfig", () => {
 					bunPlugins: ["./p.ts"],
 					include: ["t"],
 					external: ["typescript"],
+					codeCache: false,
 				},
 			}),
 		).toEqual({
@@ -596,10 +604,16 @@ describe("readCrustConfig", () => {
 			bunPlugins: ["./p.ts"],
 			include: ["t"],
 			external: ["typescript"],
+			codeCache: false,
 		});
 		for (const key of ["bunPlugin", "entry", "target", "externals"]) {
 			expect(() => readCrustConfig({ crust: { [key]: [] } })).toThrow(
-				`Unknown package.json crust key "${key}". Allowed keys: runtime, artifact, targets, bunPlugins, include, external`,
+				`Unknown package.json crust key "${key}". Allowed keys: runtime, artifact, targets, bunPlugins, include, external, codeCache`,
+			);
+		}
+		for (const codeCache of ["false", 0, null, []]) {
+			expect(() => readCrustConfig({ crust: { codeCache } })).toThrow(
+				`package.json crust.codeCache must be true or false, got ${JSON.stringify(codeCache)}.`,
 			);
 		}
 		for (const external of ["typescript", ["typescript", 1], { typescript: true }]) {
@@ -636,6 +650,7 @@ describe("readCrustConfig", () => {
 		expect(Object.keys(crust.properties)).toEqual([...CRUST_CONFIG_KEYS]);
 		expect(crust.properties.runtime.enum).toEqual([...BUILD_RUNTIMES]);
 		expect(crust.properties.artifact.enum).toEqual([...ARTIFACT_KINDS]);
+		expect(crust.properties.codeCache.type).toBe("boolean");
 		expect(crust.properties.targets.items.enum).toEqual([
 			...BUN_TARGETS.targets,
 			...NODE_TARGETS.targets,
@@ -781,7 +796,8 @@ describe("build", () => {
 
 		writeFileSync(join(tmpDir, "src", "cli.ts"), 'import "missing-package-for-crust-test";\n');
 		await expect(build({ cwd: tmpDir, validate: false })).rejects.toThrow("Build failed for");
-		expect(readFileSync(bundlePath, "utf8")).toContain("first");
+		// The code cache launcher runs the bundle from beside it.
+		expect(readFileSync(join(stageDir, "root", "bin", "_node-cli.js"), "utf8")).toContain("first");
 		expect(existsSync(join(stageDir, "manifest.json"))).toBe(true);
 		expect(existsSync(join(tmpDir, ".crust.lock"))).toBe(false);
 	}, 30_000);
@@ -794,7 +810,7 @@ describe("build", () => {
 		await build({ cwd: tmpDir, validate: false });
 		writeFileSync(join(tmpDir, "src", "cli.ts"), 'console.log("second");\n');
 		const lockDir = join(realpathSync(tmpDir), ".crust.lock");
-		const bundlePath = join(stageDir, "root", "bin", "node-cli.js");
+		const bundlePath = join(stageDir, "root", "bin", "_node-cli.js");
 
 		failRenameFrom.add(join(lockDir, "stage"));
 		try {
@@ -813,12 +829,171 @@ describe("build", () => {
 				`nor restore the previous build, which is kept in ${join(lockDir, "previous")}.`,
 			);
 			expect(
-				readFileSync(join(lockDir, "previous", "root", "bin", "node-cli.js"), "utf8"),
+				readFileSync(join(lockDir, "previous", "root", "bin", "_node-cli.js"), "utf8"),
 			).toContain("first");
 		} finally {
 			failRenameFrom.clear();
 		}
 	}, 30_000);
+
+	// POSIX only: its import() case expects "\n" line ends.
+	it.skipIf(process.platform === "win32" || which("node") === null)(
+		"runs a Node package through the code cache launcher unless its bundle cannot be a script",
+		async () => {
+			const cases = [
+				[
+					{},
+					"console.log(import.meta.url.endsWith('/bin/node-cli.js'), import.meta.main);\n",
+					"on for node-cli",
+				],
+				[
+					{ codeCache: false },
+					"console.log(true, true);\n",
+					"off for node-cli: crust.codeCache is false",
+				],
+				[
+					{},
+					'import os, { EOL } from "node:os";\nimport * as path from "path";\nconsole.log(EOL === os.EOL, typeof path.join === "function");\n',
+					"on for node-cli",
+				],
+				[
+					{},
+					// Bun inlines an import() it can resolve; one of a computed specifier stays.
+					'const name = ["node", "os"].join(":");\nconst { EOL } = await import(name);\nconsole.log(true, EOL === "\\n");\n',
+					"off for node-cli: it calls import()",
+				],
+				[
+					{},
+					"export const value = true;\nconsole.log(value, true);\n",
+					"off for node-cli: its entry has exports",
+				],
+				[
+					{ external: ["fake-native"] },
+					// The import makes the entry ESM: Bun bundles one with only require() as CommonJS.
+					'import { EOL } from "node:os";\nconst native = require("fake-native");\nconsole.log(EOL === "\\n", native.ok);\n',
+					"on for node-cli",
+				],
+				[
+					{ external: ["fake-native"] },
+					'import native from "fake-native";\nconsole.log(true, native.ok);\n',
+					"off for node-cli: it imports fake-native statically",
+				],
+			] as const;
+			for (const [crust, entry, line] of cases) {
+				writeProject(
+					{
+						name: "node-cli",
+						dependencies: { "fake-native": "^1.0.0" },
+						crust: { runtime: "node", artifact: "package", ...crust },
+					},
+					entry,
+				);
+				mkdirSync(join(tmpDir, "node_modules", "fake-native"), { recursive: true });
+				writeFileSync(
+					join(tmpDir, "node_modules", "fake-native", "package.json"),
+					'{ "name": "fake-native", "version": "1.0.0" }',
+				);
+				writeFileSync(
+					join(tmpDir, "node_modules", "fake-native", "index.js"),
+					"module.exports = { ok: true };\n",
+				);
+				const logged: Array<string> = [];
+				await build({ cwd: tmpDir, validate: false, onLog: (text) => logged.push(text) });
+				expect(
+					logged.flatMap((text) => (text.includes("Code cache:") ? [text.trim()] : [])),
+				).toEqual([`Code cache: ${line}`]);
+				const bin = join(stageDir, "root", "bin", "node-cli.js");
+				expect(existsSync(join(stageDir, "root", "bin", "_node-cli.js"))).toBe(
+					line.startsWith("on"),
+				);
+				expect(
+					execFileSync(which("node")!, [bin], {
+						encoding: "utf8",
+						env: {
+							PATH: process.env.PATH,
+							NODE_DISABLE_COMPILE_CACHE: process.env.NODE_DISABLE_COMPILE_CACHE,
+						},
+					}),
+				).toBe("true true\n");
+			}
+
+			// A built-in not every supported Node provides keeps the plain bundle, which fails as it links.
+			writeProject(
+				{ name: "node-cli", crust: { runtime: "node", artifact: "package" } },
+				'console.log("before");\nimport missing from "node:crust-missing";\nconsole.log(missing);\n',
+			);
+			const missingLog: Array<string> = [];
+			await build({ cwd: tmpDir, validate: false, onLog: (text) => missingLog.push(text) });
+			expect(missingLog.join("")).toContain(
+				"off for node-cli: it imports node:crust-missing statically",
+			);
+			const missing = spawnSync(which("node")!, [join(stageDir, "root", "bin", "node-cli.js")], {
+				encoding: "utf8",
+				env: {
+					PATH: process.env.PATH,
+					NODE_DISABLE_COMPILE_CACHE: process.env.NODE_DISABLE_COMPILE_CACHE,
+				},
+			});
+			expect(missing.status).toBe(1);
+			expect(missing.stdout).toBe("");
+			expect(missing.stderr).toContain("No such built-in module: node:crust-missing");
+
+			// Each module's import.meta.main is its own, as in the plain bundle: only the entry is main.
+			writeProject(
+				{ name: "node-cli", crust: { runtime: "node", artifact: "package" } },
+				'import { helperMain } from "./helper.ts";\nif (import.meta.main) console.log("entry main");\nconsole.log(import.meta.main, helperMain);\n',
+			);
+			writeFileSync(
+				join(tmpDir, "src", "helper.ts"),
+				'if (import.meta.main) console.log("helper main");\nexport const helperMain = import.meta.main;\n',
+			);
+			const mainLogged: Array<string> = [];
+			await build({ cwd: tmpDir, validate: false, onLog: (text) => mainLogged.push(text) });
+			expect(mainLogged.map((text) => text.trim())).toContain("Code cache: on for node-cli");
+			expect(
+				execFileSync(which("node")!, [join(stageDir, "root", "bin", "node-cli.js")], {
+					encoding: "utf8",
+					env: {
+						PATH: process.env.PATH,
+						NODE_DISABLE_COMPILE_CACHE: process.env.NODE_DISABLE_COMPILE_CACHE,
+					},
+				}),
+			).toBe("entry main\ntrue false\n");
+		},
+		60_000,
+	);
+
+	// POSIX only: it expects "\n" line ends and sets XDG_CACHE_HOME, which Windows does not read.
+	it.skipIf(process.platform === "win32" || which("node") === null || which("bun") === null)(
+		"runs a Node package's code cache launcher under Bun, without a cache",
+		async () => {
+			writeProject(
+				{ name: "node-cli", crust: { runtime: "node", artifact: "package" } },
+				'import { EOL } from "node:os";\nimport * as path from "node:path";\nawait 0;\nconsole.log(path.basename(import.meta.url), path.basename(import.meta.filename), import.meta.main, EOL === "\\n");\nprocess.exitCode = 3;\n',
+			);
+			await build({ cwd: tmpDir, validate: false });
+			const bin = join(stageDir, "root", "bin", "node-cli.js");
+			expect(existsSync(join(stageDir, "root", "bin", "_node-cli.js"))).toBe(true);
+			const cache = join(tmpDir, "cache");
+			const run = (runtime: string) =>
+				spawnSync(runtime, [bin], {
+					encoding: "utf8",
+					env: { PATH: process.env.PATH, XDG_CACHE_HOME: cache },
+					timeout: 20_000,
+				});
+			const expected = {
+				status: 3,
+				stdout: "node-cli.js node-cli.js true true\n",
+				stderr: "",
+			};
+			expect(run(which("bun")!)).toMatchObject(expected);
+			expect(run(which("bun")!)).toMatchObject(expected);
+			expect(existsSync(cache)).toBe(false);
+			expect(run(which("node")!)).toMatchObject(expected);
+			expect(existsSync(cache)).toBe(true);
+		},
+		60_000,
+	);
 
 	it("warns when an entry's shebang names another runtime than crust.runtime", async () => {
 		const build1 = async (shebang: string) => {

@@ -75,6 +75,11 @@
 					"items": {
 						"type": "string"
 					}
+				},
+				"codeCache": {
+					"description": "Run a Node runtime package's bundle as a vm.Script with a V8 code cache kept in the user's cache directory, so runs after the first two skip compiling it. Default true. The build turns it off for a command, and says why, when the bundle cannot run as a script (an import() Bun leaves in place, a static import of a crust.external package, an export from the entry). Other forms do not use it: a Node single executable embeds its own code cache when its build can, and its build line says so.",
+					"type": "boolean",
+					"default": true
 				}
 			}
 		}
