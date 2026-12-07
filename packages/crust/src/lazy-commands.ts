@@ -119,18 +119,26 @@ export function commandModuleSource(js: string): CommandModuleSource {
 	);
 	// A value that becomes text without running code: a template substitution or a computed key
 	// converts its value, which calls an object's `toString` or `Symbol.toPrimitive`.
-	const primitive = (node: AnyNode | null | undefined): boolean => {
+	const primitive = (
+		node: AnyNode | null | undefined,
+		seen: ReadonlySet<string> = new Set(),
+	): boolean => {
 		switch (node?.type) {
 			case "Literal":
 				return !("regex" in node && node.regex);
 			case "TemplateLiteral":
-				return node.expressions.every(primitive);
+				return node.expressions.every((expression) => primitive(expression, seen));
 			case "Identifier":
-				// One of this module's consts must itself be such a value. Any other name is an import
-				// or a global, which the check of names read at load refuses with its own reason.
-				return initializers.has(node.name)
-					? primitive(initializers.get(node.name))
-					: !ownFunctions.has(node.name);
+				// One of this module's consts must itself be such a value, and not through itself.
+				if (initializers.has(node.name)) {
+					return (
+						!seen.has(node.name) &&
+						primitive(initializers.get(node.name), new Set([...seen, node.name]))
+					);
+				}
+				// Any other name is an import or a global, which the check of names read at load
+				// refuses with its own reason; `defineCommand` passes that check, and is a function.
+				return !ownFunctions.has(node.name) && !defineCommandNames.has(node.name);
 			default:
 				return false;
 		}
@@ -143,7 +151,7 @@ export function commandModuleSource(js: string): CommandModuleSource {
 			case "FunctionExpression":
 				return true;
 			case "TemplateLiteral":
-				return node.expressions.every(primitive);
+				return node.expressions.every((expression) => primitive(expression));
 			case "ArrayExpression":
 				return node.elements.every(
 					(element) => element === null || (element.type !== "SpreadElement" && pure(element)),
