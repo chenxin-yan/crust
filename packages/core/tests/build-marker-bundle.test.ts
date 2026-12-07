@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { bundleBudget } from "../../crust/tests/perf-budget.ts";
 import { ensureDist } from "./helpers.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -39,32 +39,7 @@ await new Crust("extension-cli")
 	.execute();
 `;
 
-let fixtureDir: string;
-
-beforeAll(() => {
-	ensureDist();
-	fixtureDir = mkdtempSync(join(tmpdir(), "crust-build-marker-"));
-	writeFileSync(join(fixtureDir, "entry.ts"), ENTRY_SOURCE);
-	writeFileSync(join(fixtureDir, "context-entry.ts"), CONTEXT_ENTRY_SOURCE);
-	writeFileSync(join(fixtureDir, "extension-entry.ts"), EXTENSION_ENTRY_SOURCE);
-});
-
-afterAll(() => rmSync(fixtureDir, { recursive: true, force: true }));
-
-/** Bundles the entry with Bun's bundler (`bun build`, the CLI over `Bun.build`). */
-function bundle(name: string, define: Record<string, string> = {}, entry = "entry.ts"): string {
-	const path = join(fixtureDir, `${name}.js`);
-	const defines = Object.entries(define).map(([key, value]) => `--define=${key}=${value}`);
-	const result = spawnSync(
-		"bun",
-		["build", join(fixtureDir, entry), "--target=bun", "--minify", ...defines, "--outfile", path],
-		{ encoding: "utf8", timeout: 30_000 },
-	);
-	if (result.status !== 0) {
-		throw new Error(`bundle failed:\n${result.stderr}`);
-	}
-	return path;
-}
+beforeAll(ensureDist);
 
 function runWithSnapshotEnv(bundlePath: string, snapshotPath: string) {
 	const result = spawnSync("bun", [bundlePath], {
@@ -77,15 +52,17 @@ function runWithSnapshotEnv(bundlePath: string, snapshotPath: string) {
 
 describe("finished Bun/Node bundle with the build marker", () => {
 	it("compiles out the snapshot protocol and dispatches the action", () => {
-		const bundlePath = bundle("marked", { __CRUST_BUILT__: "true" });
-		const text = readFileSync(bundlePath, "utf8");
-		expect(text).not.toContain("CRUST_INTERNAL_SNAPSHOT_PATH");
-		expect(text).not.toContain("build-report.json");
-		// A definition check TypeScript also makes.
-		expect(text).not.toContain("omit the key instead");
+		const { path } = bundleBudget({
+			name: "marked",
+			source: ENTRY_SOURCE,
+			target: "bun",
+			define: { __CRUST_BUILT__: "true" },
+			// The last is a definition check TypeScript also makes.
+			absent: ["CRUST_INTERNAL_SNAPSHOT_PATH", "build-report.json", "omit the key instead"],
+		});
 
-		const snapshotPath = join(fixtureDir, "marked-snapshot.json");
-		const { stdout, stderr, exitCode } = runWithSnapshotEnv(bundlePath, snapshotPath);
+		const snapshotPath = join(dirname(path), "marked-snapshot.json");
+		const { stdout, stderr, exitCode } = runWithSnapshotEnv(path, snapshotPath);
 		expect(stderr).toBe("");
 		expect(exitCode).toBe(0);
 		expect(stdout).toContain("action ran");
@@ -93,22 +70,23 @@ describe("finished Bun/Node bundle with the build marker", () => {
 	});
 
 	it("compiles out the Extension builder's definition checks", () => {
-		const bundlePath = bundle(
-			"marked-extension",
-			{ __CRUST_BUILT__: "true" },
-			"extension-entry.ts",
-		);
-		// The keys `.owns()` refuses because a snapshot sets them itself.
-		expect(readFileSync(bundlePath, "utf8")).not.toContain('"inherited","toJSON"');
-		const result = spawnSync("bun", [bundlePath], { encoding: "utf8", timeout: 30_000 });
+		const { path } = bundleBudget({
+			name: "marked-extension",
+			source: EXTENSION_ENTRY_SOURCE,
+			target: "bun",
+			define: { __CRUST_BUILT__: "true" },
+			// The keys `.owns()` refuses because a snapshot sets them itself.
+			absent: ['"inherited","toJSON"'],
+		});
+		const result = spawnSync("bun", [path], { encoding: "utf8", timeout: 30_000 });
 		expect(result.stderr).toBe("");
 		expect(result.stdout).toBe("action ran\n");
 	});
 
 	it("keeps the snapshot protocol when bundled without the marker", () => {
-		const bundlePath = bundle("unmarked");
-		const snapshotPath = join(fixtureDir, "unmarked-snapshot.json");
-		const { stdout, stderr, exitCode } = runWithSnapshotEnv(bundlePath, snapshotPath);
+		const { path } = bundleBudget({ name: "unmarked", source: ENTRY_SOURCE, target: "bun" });
+		const snapshotPath = join(dirname(path), "unmarked-snapshot.json");
+		const { stdout, stderr, exitCode } = runWithSnapshotEnv(path, snapshotPath);
 		expect(stderr).toBe("");
 		expect(exitCode).toBe(0);
 		expect(stdout).not.toContain("action ran");
@@ -128,15 +106,22 @@ describe("bundle of a program and what Core does with Contexts", () => {
 	];
 
 	it("leaves it out when the program defines no Context", () => {
-		const text = readFileSync(bundle("no-context"), "utf8");
-		expect(CONTEXT_TEXTS.filter((marker) => text.includes(marker))).toEqual([]);
+		bundleBudget({
+			name: "no-context",
+			source: ENTRY_SOURCE,
+			target: "bun",
+			absent: CONTEXT_TEXTS,
+		});
 	});
 
 	it("keeps it, and it resolves, when the program defines a Context", () => {
-		const bundlePath = bundle("context", {}, "context-entry.ts");
-		const text = readFileSync(bundlePath, "utf8");
-		expect(CONTEXT_TEXTS.filter((marker) => text.includes(marker))).toEqual(CONTEXT_TEXTS);
-		const result = spawnSync("bun", [bundlePath, "greet"], { encoding: "utf8", timeout: 30_000 });
+		const { path } = bundleBudget({
+			name: "context",
+			source: CONTEXT_ENTRY_SOURCE,
+			target: "bun",
+			present: CONTEXT_TEXTS,
+		});
+		const result = spawnSync("bun", [path, "greet"], { encoding: "utf8", timeout: 30_000 });
 		expect(result.stderr).toBe("");
 		expect(result.stdout).toBe("from a Context\n");
 	});
