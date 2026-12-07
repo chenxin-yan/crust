@@ -121,7 +121,7 @@ function detectDepth(
  * ```
  */
 export function resolveColorDepth(mode: ColorMode, overrides?: CapabilityOverrides): ColorDepth {
-	if (mode === "never") {
+	if (!resolveColorCapability(mode, overrides)) {
 		return "none";
 	}
 
@@ -130,41 +130,48 @@ export function resolveColorDepth(mode: ColorMode, overrides?: CapabilityOverrid
 	}
 
 	// auto mode
-	const colorTerm = read(overrides, "colorTerm", process.env.COLORTERM);
-	const term = read(overrides, "term", process.env.TERM);
+	const forceColor = readForceColor(overrides);
+	if (forceColor === "1") {
+		return "16";
+	}
+	if (forceColor === "2") {
+		return "256";
+	}
+	if (forceColor === "3") {
+		return "truecolor";
+	}
+	return detectDepth(
+		read(overrides, "colorTerm", process.env.COLORTERM),
+		read(overrides, "term", process.env.TERM),
+	);
+}
+
+/**
+ * Resolve whether colors should be emitted: whether {@link resolveColorDepth} is not `"none"`.
+ * Code that only turns colors on or off calls this, so a bundle of it leaves out depth detection.
+ *
+ * @internal Not part of the public surface of `@crustjs/style`.
+ */
+export function resolveColorCapability(mode: ColorMode, overrides?: CapabilityOverrides): boolean {
+	if (mode !== "auto") {
+		return mode === "always";
+	}
 
 	const forceColor = readForceColor(overrides);
 	if (forceColor !== undefined) {
-		if (forceColorDisables(forceColor)) {
-			return "none";
-		}
-		if (forceColor === "1") {
-			return "16";
-		}
-		if (forceColor === "2") {
-			return "256";
-		}
-		if (forceColor === "3") {
-			return "truecolor";
-		}
-		return detectDepth(colorTerm, term);
+		return !forceColorDisables(forceColor);
 	}
 
-	const isTTY = readTTY(overrides);
-	if (!isTTY) {
-		return "none";
+	if (!readTTY(overrides)) {
+		return false;
 	}
 
 	const noColor = read(overrides, "noColor", process.env.NO_COLOR);
 	if (noColor !== undefined && noColor !== "") {
-		return "none";
+		return false;
 	}
 
-	if (isDumbTerm(term)) {
-		return "none";
-	}
-
-	return detectDepth(colorTerm, term);
+	return !isDumbTerm(read(overrides, "term", process.env.TERM));
 }
 
 /**

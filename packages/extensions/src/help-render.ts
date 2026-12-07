@@ -1,5 +1,10 @@
 import type { CommandSnapshot } from "@crustjs/core";
-import { buildCommandDocumentation, formatDescription, sectionsFor } from "@crustjs/core/tooling";
+import {
+	buildCommandDocumentation,
+	formatDescription,
+	listedChildren,
+	sectionsFor,
+} from "@crustjs/core/tooling";
 import type { CommandDocumentation, DocumentationFlag, UsageSegment } from "@crustjs/core/tooling";
 import { createPlainStyle, padEnd, stringWidth } from "@crustjs/style";
 import type { PlainStyle } from "@crustjs/style";
@@ -134,9 +139,9 @@ function formatRows(
 	return sections;
 }
 
-function formatCommandLabel(paint: PlainStyle, command: CommandDocumentation): string {
-	const name = paint.green(command.name);
-	return command.aliases.length === 0 ? name : `${name} (${command.aliases.join(", ")})`;
+function formatCommandLabel(paint: PlainStyle, meta: CommandSnapshot["meta"]): string {
+	const name = paint.green(meta.name);
+	return !meta.aliases?.length ? name : `${name} (${meta.aliases.join(", ")})`;
 }
 
 function formatFlagLabel(paint: PlainStyle, flag: DocumentationFlag): string {
@@ -146,7 +151,10 @@ function formatFlagLabel(paint: PlainStyle, flag: DocumentationFlag): string {
 	return paint.cyan(flag.spellings.join(", ") + value + repeats);
 }
 
-function formatCommandDescription(paint: PlainStyle, command: CommandDocumentation): string {
+function formatCommandDescription(
+	paint: PlainStyle,
+	command: Pick<CommandDocumentation, "description" | "deprecated">,
+): string {
 	return formatDescription(
 		command.description,
 		undefined,
@@ -166,32 +174,10 @@ export function renderHelpText(
 ): string {
 	// Styled for the stream help goes to: `undefined` reads `process.stdout`.
 	const paint = createPlainStyle(isTTY === undefined ? undefined : { overrides: { isTTY } });
-	// Help lists children by static metadata only; reading anything else from a
-	// child would build it, running its recipe.
-	const model = buildCommandDocumentation(
-		{
-			...command,
-			subCommands: Object.fromEntries(
-				Object.entries(command.subCommands).map(([name, { meta }]) => [
-					name,
-					{
-						meta: {
-							name: meta.name,
-							description: meta.description,
-							aliases: meta.aliases,
-							hidden: meta.hidden,
-							deprecated: meta.deprecated,
-						},
-						hasAction: false,
-						args: [],
-						flags: {},
-						subCommands: {},
-					},
-				]),
-			),
-		},
-		path,
-	);
+	const model = buildCommandDocumentation(command, path);
+	// Listed from static metadata, not `model.children`: documenting a child would build it,
+	// running its recipe.
+	const children = listedChildren(command);
 	const heading = model.path.join(" ");
 	const description = formatCommandDescription(paint, model);
 	const lines = [
@@ -210,19 +196,19 @@ export function renderHelpText(
 	if (model.aliases.length > 0) {
 		lines.push("", paint.bold(paint.cyan("Aliases:")), `  ${model.aliases.join(", ")}`);
 	}
-	const ungrouped = model.children.some((child) => child.heading !== undefined)
+	const ungrouped = children.some((child) => child.heading !== undefined)
 		? "Additional commands"
 		: "Commands";
 	for (const section of [
 		...formatRows(
 			paint,
 			COMMAND_COLUMN_WIDTH,
-			model.children.map(
-				(child) =>
+			children.map(
+				({ meta, heading: childHeading }) =>
 					[
-						child.heading ?? ungrouped,
-						formatCommandLabel(paint, child),
-						formatCommandDescription(paint, child),
+						childHeading ?? ungrouped,
+						formatCommandLabel(paint, meta),
+						formatCommandDescription(paint, meta),
 					] as const,
 			),
 			columns,
