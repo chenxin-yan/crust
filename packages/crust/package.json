@@ -54,6 +54,7 @@
 	},
 	"scripts": {
 		"build": "vp run build:task",
+		"stage": "vp run stage:task",
 		"release": "bun src/cli.ts publish",
 		"dev": "bun src/cli.ts",
 		"start": "bun .crust/root/bin/crust.js",

@@ -119,6 +119,8 @@ jobs:
       - name: Build and pack packages
         run: |
           pnpm exec vp run --no-cache --fail-if-no-match --filter './packages/*' build:task
+          # crust and create-crust publish their staged .crust/; build:task above built what staging reads.
+          pnpm exec vp run --no-cache --ignore-depends-on --fail-if-no-match --filter './packages/*' stage:task
           pnpm run packages:pack "$RUNNER_TEMP/release-pack"
 
       - name: Upload release tarballs
@@ -203,9 +205,6 @@ jobs:
     if: needs.version.outputs.prNumber != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # The report skips CLI packages, so crust's binaries are never measured.
-    env:
-      CRUST_HOST_TARGET_ONLY: "1"
     permissions:
       contents: read
       pull-requests: write
