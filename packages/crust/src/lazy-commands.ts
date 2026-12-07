@@ -58,9 +58,11 @@ const namesNoBinding = (parent: AnyNode | undefined, key: string): boolean => {
  *   `FunctionDeclaration`, and `ExportNamedDeclaration` of such a `const` or of specifiers
  *   without `source`.
  * - A top-level `const` initializer runs nothing by its shape: literals, identifiers, arrow and
- *   function expressions, object and array literals and template literals of these, and a
- *   `defineCommand()` call (imported from `@crustjs/core`) with any chain of method calls after
- *   it, each with such arguments.
+ *   function expressions, object and array literals of these, and a `defineCommand()` call
+ *   (imported from `@crustjs/core`) with any chain of method calls after it, each with such
+ *   arguments. A template literal's substitutions and a computed key hold only what becomes text
+ *   without running code (literals, templates of them, and `const`s of those): converting an
+ *   object would call its `toString`.
  * - No `import.meta`, and no read of `require`, `module`, `exports`, `__dirname` or
  *   `__filename`: those differ in the module a stub loads.
  * - A name a top-level initializer reads as the module loads is the module's own, a function or a
@@ -109,6 +111,30 @@ export function commandModuleSource(js: string): CommandModuleSource {
 		node?.type === "CallExpression" &&
 		((node.callee.type === "Identifier" && defineCommandNames.has(node.callee.name)) ||
 			(node.callee.type === "MemberExpression" && definesCommand(node.callee.object)));
+	const ownFunctions = new Set(
+		program.body.flatMap((node) => {
+			const declaration = node.type === "ExportNamedDeclaration" ? node.declaration : node;
+			return declaration?.type === "FunctionDeclaration" ? [declaration.id.name] : [];
+		}),
+	);
+	// A value that becomes text without running code: a template substitution or a computed key
+	// converts its value, which calls an object's `toString` or `Symbol.toPrimitive`.
+	const primitive = (node: AnyNode | null | undefined): boolean => {
+		switch (node?.type) {
+			case "Literal":
+				return !("regex" in node && node.regex);
+			case "TemplateLiteral":
+				return node.expressions.every(primitive);
+			case "Identifier":
+				// One of this module's consts must itself be such a value. Any other name is an import
+				// or a global, which the check of names read at load refuses with its own reason.
+				return initializers.has(node.name)
+					? primitive(initializers.get(node.name))
+					: !ownFunctions.has(node.name);
+			default:
+				return false;
+		}
+	};
 	const pure = (node: AnyNode | null): boolean => {
 		switch (node?.type) {
 			case "Literal":
@@ -117,7 +143,7 @@ export function commandModuleSource(js: string): CommandModuleSource {
 			case "FunctionExpression":
 				return true;
 			case "TemplateLiteral":
-				return node.expressions.every(pure);
+				return node.expressions.every(primitive);
 			case "ArrayExpression":
 				return node.elements.every(
 					(element) => element === null || (element.type !== "SpreadElement" && pure(element)),
@@ -126,7 +152,7 @@ export function commandModuleSource(js: string): CommandModuleSource {
 				return node.properties.every(
 					(property) =>
 						property.type === "Property" &&
-						(!property.computed || pure(property.key)) &&
+						(!property.computed || primitive(property.key)) &&
 						pure(property.value),
 				);
 			case "CallExpression": {
@@ -383,14 +409,9 @@ export function commandModuleSource(js: string): CommandModuleSource {
 	const ownNames = new Set([
 		...["undefined", "NaN", "Infinity"].filter((name) => !imported.has(name)),
 		...declared.keys(),
+		...ownFunctions,
 		...defineCommandNames,
 	]);
-	for (const node of program.body) {
-		const declaration = node.type === "ExportNamedDeclaration" ? node.declaration : node;
-		if (declaration?.type === "FunctionDeclaration") {
-			ownNames.add(declaration.id.name);
-		}
-	}
 	// Walks what `pure` accepts, which is what runs at load: never into a function's body.
 	const foreignName = (node: AnyNode | null | undefined): string | undefined => {
 		switch (node?.type) {
