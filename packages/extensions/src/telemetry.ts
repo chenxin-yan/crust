@@ -11,6 +11,7 @@ import type {
 	NoKeys,
 } from "@crustjs/core";
 import type { StandardJSONSchema } from "@crustjs/utils/schema";
+import { isCI } from "@crustjs/utils/terminal";
 
 /** One usage event. It never carries argument or flag values. */
 export interface TelemetryEvent {
@@ -254,8 +255,6 @@ const telemetryFactory: ExtensionFactory<
 			}
 			const started = startedAt.get(ctx);
 			const durationMs = started === undefined ? 0 : Math.round(endedAt - started);
-			// Loaded only when sending, keeping it out of every CLI's startup.
-			const { isCI } = await import("@crustjs/utils/terminal");
 			const event: TelemetryEvent = {
 				command: ctx.commandPath,
 				outcome: outcome.status,

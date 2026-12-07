@@ -36,14 +36,23 @@ function stem(word: string): string {
 	return word;
 }
 
+// The `\p{…}` patterns are built on first use: V8 checks a regex literal's property escapes
+// when it parses the script, about 4.6 M instructions on every Node start.
+let lowerToUpper: RegExp | undefined;
+let upperToWord: RegExp | undefined;
+let alphanumericRun: RegExp | undefined;
+
 /** Lowercased words; camelCase and any non-alphanumeric character split words. */
 function words(text: string): Array<string> {
+	lowerToUpper ??= new RegExp(String.raw`(\p{Ll}|\p{N})(\p{Lu})`, "gu");
+	upperToWord ??= new RegExp(String.raw`(\p{Lu})(\p{Lu}\p{Ll})`, "gu");
+	alphanumericRun ??= new RegExp(String.raw`[\p{L}\p{N}]+`, "gu");
 	return (
 		text
-			.replaceAll(/(\p{Ll}|\p{N})(\p{Lu})/gu, "$1 $2")
-			.replaceAll(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2")
+			.replaceAll(lowerToUpper, "$1 $2")
+			.replaceAll(upperToWord, "$1 $2")
 			.toLowerCase()
-			.match(/[\p{L}\p{N}]+/gu) ?? []
+			.match(alphanumericRun) ?? []
 	);
 }
 
