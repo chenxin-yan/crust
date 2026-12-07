@@ -1,6 +1,3 @@
-import { lstat } from "node:fs/promises";
-import { connect } from "node:net";
-
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 
@@ -94,7 +91,7 @@ export async function sessionBusAddress(): Promise<string | undefined> {
 	}
 	const path = `${runtimeDir}/bus`;
 	try {
-		const found = await lstat(path);
+		const found = await process.getBuiltinModule("node:fs/promises").lstat(path);
 		if (!found.isSocket() || found.uid !== process.getuid?.()) {
 			return undefined;
 		}
@@ -210,7 +207,7 @@ function helloCall(): Buffer {
  */
 function socketAnswers(path: string, timeoutMs: number): Promise<boolean> {
 	return new Promise((resolve) => {
-		const socket = connect(path);
+		const socket = process.getBuiltinModule("node:net").connect(path);
 		let received = Buffer.alloc(0);
 		let authenticated = false;
 		const done = (answers: boolean) => {

@@ -327,15 +327,22 @@ describe("credentials file", () => {
 		expect(mode(w.file)).toBe(posix ? 0o600 : 0o666);
 	});
 
+	// 50 serialized file writes exceed the default 5 s on Windows CI; kept above the lock's own 30 s.
 	it("keeps every credential when 50 logins write the file at once", async () => {
 		const w = world({ lockTimeout: 30_000 });
 		const sources = Array.from({ length: 50 }, (_, index) =>
 			w.source({ identity: { ...w.identity, profile: `p${index}` } }),
 		);
+		const rename = vi.spyOn(process.getBuiltinModule("node:fs/promises"), "rename");
 		await Promise.all(sources.map((source) => login(source)));
 		const records = w.document().records;
 		expect(sources.every((source) => records[source.key]?.secret.accessToken === "AT1")).toBe(true);
-	});
+		// One write creates the file and one commits each login; a retried rename keeps its temp file.
+		const writes = new Set(
+			rename.mock.calls.filter(([, to]) => to === w.file).map(([from]) => from),
+		);
+		expect(writes.size).toBe(51);
+	}, 60_000);
 
 	it("prints a committed credential and its access token as redacted", async () => {
 		const w = world();
