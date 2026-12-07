@@ -20,12 +20,12 @@ export default defineConfig({
 		entry: ["src/index.ts"],
 		// The published packages only optionally depend on the Node binary backend
 		// (tsdown, resolved at build time, never imported); the binaries inline
-		// everything else, so the library bundles the workspace packages' code.
+		// everything else, so the library bundles the workspace packages' code and acorn.
 		// Declarations stay external, so the re-exported `BuildReport` is
 		// `@crustjs/core`'s own type rather than a bundled copy. package.json
 		// declares core as the peer that resolves those types.
 		deps: {
-			alwaysBundle: [/^@crustjs\//],
+			alwaysBundle: [/^@crustjs\//, /^acorn$/],
 			// An empty list, not omitted: tsdown falls back to the JS list otherwise.
 			dts: { alwaysBundle: [] },
 		},

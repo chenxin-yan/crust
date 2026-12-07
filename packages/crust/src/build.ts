@@ -10,7 +10,7 @@ import {
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import type { BuildReport } from "@crustjs/core";
 import { INSTALLED_COMMAND_NAME_RULE, isInstalledCommandName } from "@crustjs/core/tooling";
@@ -25,7 +25,8 @@ import { ARTIFACT_KINDS } from "./artifact-kinds.ts";
 import type { ArtifactKind } from "./artifact-kinds.ts";
 import { mergeEntryArtifacts } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
-import { execBuild, execScriptBuild } from "./bundle.ts";
+import { discoverLazyCommands, execBuild, execScriptBuild } from "./bundle.ts";
+import type { BundleSettings } from "./bundle.ts";
 import { installCodeCacheLauncher } from "./code-cache.ts";
 import {
 	assertTargetsBuildableWithoutBun,
@@ -92,6 +93,7 @@ export const CRUST_CONFIG_KEYS = [
 	"bunPlugins",
 	"include",
 	"external",
+	"lazy",
 	"codeCache",
 ] as const;
 
@@ -103,6 +105,7 @@ type CrustConfig = {
 	bunPlugins?: Array<string>;
 	include?: Array<string>;
 	external?: Array<string>;
+	lazy?: boolean;
 	codeCache?: boolean;
 };
 
@@ -190,6 +193,14 @@ export function readCrustConfig(pkg: JsonObject): CrustConfig {
 			);
 		}
 		config.external = external;
+	}
+	if (crust.lazy !== undefined) {
+		if (typeof crust.lazy !== "boolean") {
+			throw new Error(
+				`package.json crust.lazy must be true or false, got ${JSON.stringify(crust.lazy)}.`,
+			);
+		}
+		config.lazy = crust.lazy;
 	}
 	if (crust.codeCache !== undefined) {
 		if (typeof crust.codeCache !== "boolean") {
@@ -486,6 +497,8 @@ type CommonBuildPlan = DistributeBuildPlan & {
 	bunPlugins: Array<string>;
 	minify: boolean;
 	bytecode: boolean;
+	/** Load command modules on first use (`crust.lazy`). */
+	lazy: boolean;
 	/** Run a Node package bundle with a V8 code cache (`crust.codeCache`). */
 	codeCache: boolean;
 };
@@ -573,6 +586,7 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 		validate: options.validate ?? true,
 		minify: options.minify ?? true,
 		bytecode: bunBinary && (options.bytecode ?? true),
+		lazy: config.lazy ?? true,
 		codeCache: config.codeCache ?? true,
 	};
 
@@ -604,6 +618,35 @@ type SelectedCompilers = {
 	stage: (reports: Record<string, BuildReport> | undefined) => Promise<Array<BuildArtifact>>;
 };
 
+/**
+ * `settings` with the command modules of `entry` that load on first use (`crust.lazy`), after
+ * printing them and each command module kept eager; without any when lazy loading is off or
+ * `--no-validate` promises not to import the project's modules.
+ */
+async function withLazyCommands<S extends BundleSettings & { lazy: boolean; validate: boolean }>(
+	target: "bun" | "node",
+	entry: string,
+	settings: S,
+	runner: BuildRunner,
+	io: LineIO,
+): Promise<S> {
+	if (!settings.lazy || !settings.validate) {
+		return settings;
+	}
+	const { modules, kept } = await discoverLazyCommands(target, entry, settings, runner);
+	for (const reason of kept) {
+		io.stdout(`    ${dim("Kept eager:")} ${reason}`);
+	}
+	const files = Object.keys(modules).map((file) => relative(settings.cwd, file));
+	if (files.length === 0) {
+		return settings;
+	}
+	io.stdout(
+		`    ${dim("Lazy commands:")} ${files.length} module(s) loaded on use: ${files.join(", ")}`,
+	);
+	return { ...settings, lazyCommands: modules };
+}
+
 const codeCacheLine = (command: string, reason: string | undefined) =>
 	`    ${dim("Code cache:")} ${reason === undefined ? `on for ${command}` : `off for ${command}: ${reason}`}`;
 
@@ -621,19 +664,20 @@ async function buildPackageBundle(
 	io: LineIO,
 ): Promise<void> {
 	const command = basename(outfile, ".js");
+	const settings = await withLazyCommands(target, entry, plan, runner, io);
 	let codeCacheOff = !plan.codeCache ? "crust.codeCache is false" : undefined;
 	if (target === "node" && codeCacheOff === undefined) {
 		try {
-			await execScriptBuild(target, entry, outfile, plan, runner, true);
-			codeCacheOff = await installCodeCacheLauncher(outfile, (launcherEntry) =>
-				execScriptBuild(
+			await execScriptBuild(target, entry, outfile, settings, runner, true);
+			codeCacheOff = await installCodeCacheLauncher(outfile, async (launcherEntry) => {
+				await execScriptBuild(
 					"node",
 					launcherEntry,
 					outfile,
 					{ ...plan, bunPlugins: [], external: [] },
 					runner,
-				),
-			);
+				);
+			});
 		} catch {
 			// The build below reports the entry's own errors.
 			codeCacheOff = "the entry does not build with import.meta replaced";
@@ -641,7 +685,7 @@ async function buildPackageBundle(
 		}
 	}
 	if (target === "bun" || codeCacheOff !== undefined) {
-		await execScriptBuild(target, entry, outfile, plan, runner);
+		await execScriptBuild(target, entry, outfile, settings, runner);
 	}
 	if (target === "node") {
 		io.stdout(codeCacheLine(command, codeCacheOff));
@@ -702,13 +746,15 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 						let bundle = bundles.get(entry);
 						if (bundle === undefined) {
 							bundle = join(bundleDir, `${bundles.size}.mjs`);
-							await execScriptBuild(
+							const entryPath = resolve(plan.cwd, entry);
+							const settings = await withLazyCommands(
 								"node",
-								resolve(plan.cwd, entry),
-								bundle,
+								entryPath,
 								{ ...plan, bunPlugins: [], external: [] },
 								bunRunner,
+								io,
 							);
+							await execScriptBuild("node", entryPath, bundle, settings, bunRunner);
 							bundles.set(entry, bundle);
 						}
 						await execNodeBinaryBuild(
@@ -733,11 +779,19 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 	const compiler: BuildCompiler = await resolveBinaryCompiler(plan.userPackageJson, plan.cwd);
 	printCompiler(compiler);
 	assertTargetsBuildableWithoutBun(plan.targets, compiler.runner);
+	const entrySettings = new Map<string, Promise<BundleSettings>>();
 	const distribution: Distribution<BunTarget> = {
 		table: BUN_TARGETS,
 		targets: plan.targets,
 		embeddedRuntimeVersion: compiler.version,
-		execute: (entry, outfile, target) => execBuild(entry, outfile, target, plan, compiler.runner),
+		execute: async (entry, outfile, target) => {
+			let settings = entrySettings.get(entry);
+			if (settings === undefined) {
+				settings = withLazyCommands("bun", entry, plan, compiler.runner, io);
+				entrySettings.set(entry, settings);
+			}
+			await execBuild(entry, outfile, target, await settings, compiler.runner);
+		},
 	};
 	return {
 		snapshotRunner: compiler.runner,
