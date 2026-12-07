@@ -1,38 +1,15 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { expect, it } from "vite-plus/test";
 
+import { bundleBudget } from "../../crust/tests/perf-budget.ts";
+
 /** A minified bundle, as `crust build` makes it, of a CLI that extends `extensions`. */
-function bundle(dir: string, extensions: string): string {
-	const entry = join(dir, `${extensions}.ts`);
-	writeFileSync(
-		entry,
-		`import { Crust } from ${JSON.stringify(fileURLToPath(import.meta.resolve("@crustjs/core")))};
+function cli(extensions: string): string {
+	return `import { Crust } from ${JSON.stringify(fileURLToPath(import.meta.resolve("@crustjs/core")))};
 import { ${extensions} } from ${JSON.stringify(fileURLToPath(new URL("./index.ts", import.meta.url)))};
 await new Crust("demo").extend(${extensions}()).action(() => {}).execute();
-`,
-	);
-	const outfile = join(dir, `${extensions}.js`);
-	const result = spawnSync(
-		"bun",
-		[
-			"build",
-			"--minify",
-			"--target=bun",
-			"--define",
-			"__CRUST_BUILT__=true",
-			entry,
-			"--outfile",
-			outfile,
-		],
-		{ encoding: "utf8", timeout: 30_000 },
-	);
-	expect(result.status, result.stderr || result.error?.message).toBe(0);
-	return readFileSync(outfile, "utf8");
+`;
 }
 
 // The word pattern of @crustjs/utils/search, which minification keeps as written.
@@ -40,16 +17,23 @@ const RANKING = String.raw`[\p{L}\p{N}]+`;
 const RENDERER = "No command matches";
 
 it("bundles the search ranking only into a CLI that extends search()", () => {
-	const dir = mkdtempSync(join(tmpdir(), "crust-extensions-search-bundle-"));
-	try {
-		const withHelp = bundle(dir, "help");
-		expect(withHelp).not.toContain(RANKING);
-		expect(withHelp).not.toContain(RENDERER);
+	const define = { __CRUST_BUILT__: "true" };
+	bundleBudget({
+		name: "help()",
+		source: cli("help"),
+		target: "bun",
+		define,
+		absent: [RANKING, RENDERER],
+	});
 
-		const withSearch = bundle(dir, "search");
-		expect(withSearch.split(RANKING)).toHaveLength(2);
-		expect(withSearch.split(RENDERER)).toHaveLength(2);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+	const withSearch = bundleBudget({
+		name: "search()",
+		source: cli("search"),
+		target: "bun",
+		define,
+		present: [RANKING, RENDERER],
+	}).text;
+	// Once each: bundled one time.
+	expect(withSearch.split(RANKING)).toHaveLength(2);
+	expect(withSearch.split(RENDERER)).toHaveLength(2);
 }, 60_000);
