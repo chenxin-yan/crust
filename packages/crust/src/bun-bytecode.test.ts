@@ -221,7 +221,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		rmSync(dirname(plainDir), { recursive: true, force: true });
 		cpSync(bin, plainDir, { recursive: true });
 		try {
-			expect(readdirSync(plainDir).toSorted()).toEqual(["pre.js", "pre.precomputed.json"]);
+			expect(readdirSync(plainDir).toSorted()).toEqual(["pre.js"]);
 			const plain = runAll(plainDir);
 			expect(plain[6]!.stdout).toBe(
 				'{"strict":true,"virtual":42,"helperMain":false,"url":true,"dir":true,"marker":"1"}\n',
@@ -232,23 +232,15 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 				"Kept eager: all command modules: crust.bunPlugins is set, and the build reads command names and metadata without them",
 				"Bytecode: on for pre",
 			]);
-			expect(readdirSync(bin).toSorted()).toEqual([...shipped, "pre.js", "pre.precomputed.json"]);
+			expect(readdirSync(bin).toSorted()).toEqual([...shipped, "pre.js"]);
 			expect(readFileSync(join(bin, "_pre.bytecode.js"), "utf8")).toMatch(
 				/^\/\/ @bun @bytecode @bun-cjs\n/,
 			);
 			expect(runAll(bin)).toEqual(plain);
 			expect(run(bin, ["where"]).stdout).toBe("_pre.bytecode.js\n");
 
-			// The precomputed-output check runs before the launcher loads either form.
 			const launcher = readFileSync(join(bin, "pre.js"), "utf8");
 			const forms = shipped.map((name) => [name, readFileSync(join(bin, name))] as const);
-			for (const [name] of forms) {
-				rmSync(join(bin, name));
-			}
-			expect(run(bin, ["--help"])).toEqual(plain[1]);
-			for (const [name, code] of forms) {
-				writeFileSync(join(bin, name), code);
-			}
 
 			// A damaged or missing .jsc file: Bun parses the bytecode build's source instead.
 			const jsc = join(bin, "_pre.bytecode.js.jsc");

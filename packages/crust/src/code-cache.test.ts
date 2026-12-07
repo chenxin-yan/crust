@@ -217,14 +217,12 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		expect(inspect().size).toBeLessThan(warm.size);
 	});
 
-	it("never reads or writes the cache for --help or --version, under Bun or with NODE_DISABLE_COMPILE_CACHE", async () => {
+	it("never reads or writes the cache under Bun or with NODE_DISABLE_COMPILE_CACHE", async () => {
 		const { cacheDir, run } = await install("console.log(process.argv.slice(2).join(' '));\n");
-		expect(run(["--help"])).toMatchObject({ status: 0, stdout: "--help\n" });
-		expect(run(["x", "--version"])).toMatchObject({ status: 0, stdout: "x --version\n" });
 		expect(run(["a"], { NODE_DISABLE_COMPILE_CACHE: "" })).toMatchObject({ stdout: "a\n" });
 		expect(run(["a"], { NODE_DISABLE_COMPILE_CACHE: "1" })).toMatchObject({ stdout: "a\n" });
 		expect(existsSync(cacheDir)).toBe(false);
-		expect(run(["a"])).toMatchObject({ stdout: "a\n" });
+		expect(run(["--help"])).toMatchObject({ stdout: "--help\n" });
 		expect(existsSync(cacheDir)).toBe(true);
 	});
 
