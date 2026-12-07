@@ -4,6 +4,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
@@ -12,7 +13,7 @@ import {
 } from "node:fs";
 import type { PathLike } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -895,6 +896,12 @@ describe("build", () => {
 					'import native from "fake-native";\nconsole.log(true, native.ok);\n',
 					"off for node-cli: it imports fake-native statically",
 				],
+				[
+					// A plugin that fails only where the code cache build answers built-ins; the plain build passes.
+					{ bunPlugins: ["./no-builtins.ts"] },
+					'import { EOL } from "node:os";\nconsole.log(EOL === "\\n", true);\n',
+					"off for node-cli: its code cache build failed (error: no built-ins here)",
+				],
 			] as const;
 			for (const [crust, entry, line] of cases) {
 				writeProject(
@@ -913,6 +920,10 @@ describe("build", () => {
 				writeFileSync(
 					join(tmpDir, "node_modules", "fake-native", "index.js"),
 					"module.exports = { ok: true };\n",
+				);
+				writeFileSync(
+					join(tmpDir, "no-builtins.ts"),
+					'export default { name: "no-builtins", setup(build) { build.onLoad({ filter: /.*/, namespace: "crust-node-builtin" }, () => { throw new Error("no built-ins here"); }); } };\n',
 				);
 				const logged: Array<string> = [];
 				await build({ cwd: tmpDir, validate: false, onLog: (text) => logged.push(text) });
@@ -976,6 +987,129 @@ describe("build", () => {
 					},
 				}),
 			).toBe("entry main\ntrue false\n");
+		},
+		60_000,
+	);
+
+	// POSIX only: it sets XDG_CACHE_HOME, which Windows does not read.
+	it.skipIf(process.platform === "win32" || which("node") === null || which("bun") === null)(
+		"reads every import.meta left in a Node package bundle from the launcher, as the plain bundle does",
+		async () => {
+			const reads = '[import.meta.main, import.meta["main"], import.meta?.main]';
+			const pkg = (codeCache: boolean) => ({
+				name: "node-cli",
+				crust: { runtime: "node", artifact: "package", codeCache },
+			});
+			writeProject(
+				pkg(false),
+				`import { helper } from "./helper.ts";\nif (import.meta.main) console.log("entry main");\nconst m = import.meta;\nconsole.log(JSON.stringify({ entry: ${reads}, helper, env: typeof import.meta?.env, url: m.url.endsWith("/bin/node-cli.js"), meta: typeof import.meta }));\n`,
+			);
+			writeFileSync(
+				join(tmpDir, "src", "helper.ts"),
+				`export const helper = ${reads};\nif (import.meta.main) console.log("helper main");\n`,
+			);
+			// Another program that imports the bin, which is then not the main module.
+			writeFileSync(join(tmpDir, "importer.mjs"), "await import(process.argv[2]);\n");
+			await build({ cwd: tmpDir, validate: false });
+			const plainRoot = `${tmpDir}-plain`;
+			rmSync(plainRoot, { recursive: true, force: true });
+			cpSync(join(stageDir, "root"), plainRoot, { recursive: true });
+			writeFileSync(
+				join(tmpDir, "package.json"),
+				JSON.stringify({ version: "0.1.0", ...pkg(true) }),
+			);
+			const logged: Array<string> = [];
+			await build({ cwd: tmpDir, validate: false, onLog: (text) => logged.push(text) });
+			expect(logged.map((text) => text.trim())).toContain("Code cache: on for node-cli");
+			// Node from 24.0.0, which has no import.meta.main, in mise's directory, run by path.
+			const installs = join(homedir(), ".local", "share", "mise", "installs", "node");
+			const runtimes = new Map<string, string>();
+			for (const path of [
+				which("node")!,
+				...(existsSync(installs) ? readdirSync(installs) : []).map((name) =>
+					join(installs, name, "bin", "node"),
+				),
+				which("bun")!,
+			]) {
+				const version = existsSync(path)
+					? spawnSync(path, ["--version"], { encoding: "utf8", timeout: 10_000 }).stdout
+					: "";
+				if (/^v(?:2[4-9]|[3-9]\d)\./.test(version) || path === which("bun")) {
+					runtimes.set(realpathSync(path), path);
+				}
+			}
+			// Bun alone would check none of the Node runs this test is for.
+			expect(runtimes.size).toBeGreaterThan(1);
+			try {
+				const run = (root: string, runtime: string, imported: boolean) => {
+					const bin = join(root, "bin", "node-cli.js");
+					const { stdout, stderr, status } = spawnSync(
+						runtime,
+						imported ? [join(tmpDir, "importer.mjs"), bin] : [bin],
+						{
+							encoding: "utf8",
+							env: { PATH: process.env.PATH, XDG_CACHE_HOME: join(tmpDir, "cache") },
+							timeout: 20_000,
+						},
+					);
+					return { stdout, stderr, status };
+				};
+				const plain = run(plainRoot, which("node")!, false);
+				// Bun folds the helper's import.meta.main and import.meta["main"] to false, not its
+				// import.meta?.main.
+				expect(plain.stdout.split("\n")[0]).toBe("entry main");
+				expect(JSON.parse(plain.stdout.split("\n")[1]!)).toMatchObject({
+					entry: [true, true, true],
+					helper: [false, false, expect.any(Boolean)],
+					url: true,
+					meta: "object",
+				});
+				for (const runtime of runtimes.values()) {
+					rmSync(join(tmpDir, "cache"), { recursive: true, force: true });
+					// Without a cache, writing it, and reading it.
+					for (let i = 0; i < 3; i++) {
+						for (const imported of [false, true]) {
+							expect(run(join(stageDir, "root"), runtime, imported)).toEqual(
+								run(plainRoot, runtime, imported),
+							);
+						}
+					}
+				}
+			} finally {
+				rmSync(plainRoot, { recursive: true, force: true });
+			}
+		},
+		60_000,
+	);
+
+	// A binding of the bundle named like the launcher's import.meta must not hide it.
+	it.skipIf(process.platform === "win32" || which("node") === null)(
+		"reads import.meta from the launcher through a bundle's binding of the same name",
+		async () => {
+			for (const minify of [false, true]) {
+				writeProject(
+					{ name: "node-cli", crust: { runtime: "node", artifact: "package" } },
+					'function read(__crustImportMeta) { const m = import.meta; return m.url; }\nconsole.log(String(read(1)).endsWith("/bin/node-cli.js"));\n',
+				);
+				const logged: Array<string> = [];
+				await build({ cwd: tmpDir, validate: false, minify, onLog: (text) => logged.push(text) });
+				expect(logged.map((text) => text.trim())).toContain("Code cache: on for node-cli");
+				const { stdout, stderr, status } = spawnSync(
+					which("node")!,
+					[join(stageDir, "root", "bin", "node-cli.js")],
+					{
+						encoding: "utf8",
+						env: { PATH: process.env.PATH, XDG_CACHE_HOME: join(tmpDir, "cache") },
+						timeout: 20_000,
+					},
+				);
+				expect({ minify, stdout, stderr, status }).toEqual({
+					minify,
+					stdout: "true\n",
+					stderr: "",
+					status: 0,
+				});
+			}
 		},
 		60_000,
 	);

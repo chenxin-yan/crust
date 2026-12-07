@@ -651,6 +651,12 @@ const codeCacheLine = (command: string, reason: string | undefined) =>
 const bytecodeLine = (command: string, reason: string | undefined) =>
 	`    ${dim("Bytecode:")} ${reason === undefined ? `on for ${command}` : `off for ${command}: ${reason}`}`;
 
+/** The first line of what made a build step fail, without the `Build failed for <path>:` header it follows on the next line (the compiler's output) or on the same one. */
+const failureLine = (error: unknown): string =>
+	(error instanceof Error ? error.message : String(error))
+		.replace(/^Build failed for [^\n]*?:(?:\n| )/, "")
+		.split("\n")[0] ?? "";
+
 /**
  * Bundles a runtime package entry to `outfile`. A Node bundle that can run as a script gets a code
  * cache launcher ({@link installCodeCacheLauncher}), and with `--bytecode` a Bun bundle that can
@@ -682,9 +688,9 @@ async function buildPackageBundle(
 					runner,
 				);
 			});
-		} catch {
+		} catch (error) {
 			// The build below reports the entry's own errors.
-			codeCacheOff = "the entry does not build with import.meta replaced";
+			codeCacheOff = `its code cache build failed (${failureLine(error)})`;
 			rmSync(join(dirname(outfile), `_${basename(outfile)}`), { force: true });
 		}
 	}
@@ -692,11 +698,9 @@ async function buildPackageBundle(
 		try {
 			bytecodeOff = await installBytecodeLauncher(
 				outfile,
-				entry,
-				settings.cwd,
 				plan.minify,
 				runner,
-				(bundlePath) => execScriptBuild(target, entry, bundlePath, settings, runner, true, true),
+				(bundlePath) => execScriptBuild(target, entry, bundlePath, settings, runner, true),
 				async (launcherEntry) => {
 					await execScriptBuild(
 						target,
@@ -709,7 +713,7 @@ async function buildPackageBundle(
 			);
 		} catch (error) {
 			// The build below reports the entry's own errors.
-			bytecodeOff = `its bytecode build failed (${(error instanceof Error ? error.message : String(error)).split("\n")[0]})`;
+			bytecodeOff = `its bytecode build failed (${failureLine(error)})`;
 		}
 	}
 	const launched =
