@@ -7,9 +7,6 @@ import { posix } from "node:path";
 import {
 	buildCommandDocumentation,
 	formatDescription,
-	isRepeatable,
-	markdownCodeSpan,
-	markdownFlagSpellings,
 	sectionsFor,
 	sharedInheritedFlags,
 } from "@crustjs/core/tooling";
@@ -19,6 +16,7 @@ import type {
 	DocumentationArg,
 	DocumentationFlag,
 } from "@crustjs/core/tooling";
+import { markdownCodeSpan, markdownFlagSpellings } from "@crustjs/utils/markdown";
 import type { BaseValueType } from "@crustjs/utils/primitive";
 
 import { SKILL_MD } from "./bundle.ts";
@@ -536,10 +534,7 @@ function flagRow(flag: DocumentationFlag): string {
 
 function formatFieldDescription(field: DocumentationArg | DocumentationFlag): string {
 	const flag = "multiple" in field ? field : undefined;
-	const description = [
-		field.description,
-		flag && isRepeatable(flag) ? "Can be specified multiple times" : "",
-	]
+	const description = [field.description, flag?.repeatable ? "Can be specified multiple times" : ""]
 		.filter(Boolean)
 		.join(". ");
 	// Not `field` itself: an Extension's argument field may share a name formatDescription reads.
