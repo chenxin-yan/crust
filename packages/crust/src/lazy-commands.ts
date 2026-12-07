@@ -379,7 +379,12 @@ export function commandModuleSource(js: string): CommandModuleSource {
 	// A name a top-level initializer reads as the module loads must be the module's own (a function
 	// or a `const` in it): an import or a global may have another value by the time a stand-in
 	// loads the module, such as an `export let` the entry reassigns before `execute()`.
-	const ownNames = new Set(["undefined", ...declared.keys(), ...defineCommandNames]);
+	// The globals no code can reassign, unless an import takes the name.
+	const ownNames = new Set([
+		...["undefined", "NaN", "Infinity"].filter((name) => !imported.has(name)),
+		...declared.keys(),
+		...defineCommandNames,
+	]);
 	for (const node of program.body) {
 		const declaration = node.type === "ExportNamedDeclaration" ? node.declaration : node;
 		if (declaration?.type === "FunctionDeclaration") {
