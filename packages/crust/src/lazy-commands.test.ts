@@ -450,6 +450,29 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		expect(result.stdout).toBe("stable\n");
 	}, 60_000);
 
+	// The entry's setup module has not run when the build imports a command module by itself.
+	it.each([
+		{ ending: 'console.error("not ready");\n\tprocess.exit(1);', said: " (not ready)" },
+		{ ending: "process.exit(0);", said: "" },
+	])(
+		"keeps every command module eager when one ends the process as the build imports it ($ending)",
+		async ({ ending, said }) => {
+			const dir = project(`exits-${said.length}`, {
+				"setup.ts": "globalThis.ready = true;\n",
+				"guard.ts": `if (!globalThis.ready) {\n\t${ending}\n}\nexport const ok = true;\n`,
+				"hello.ts": command("hello", 'import { ok } from "./guard.ts";\nconst other = () => ok;\n'),
+				"cli.ts":
+					'import "./setup.ts";\nimport { hello } from "./hello.ts";\nconsole.log(hello.name);\n',
+			});
+			expect(await discoverLazyCommands("node", join(dir, "cli.ts"), settings(dir))).toEqual({
+				modules: {},
+				kept: [`all command modules: one ended the process as the build imported it${said}`],
+			});
+			expect(readdirSync(dir).filter((name) => name.startsWith(".crust-"))).toEqual([]);
+		},
+		60_000,
+	);
+
 	it("keeps a .js module holding JSX eager, with a line, instead of failing the build", async () => {
 		const dir = project("jsx", {
 			"tsconfig.json": JSON.stringify({ compilerOptions: { jsx: "react", jsxFactory: "h" } }),
