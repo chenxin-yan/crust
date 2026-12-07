@@ -37,6 +37,8 @@ function expectTexts(
 
 export type BundleBudget = {
 	name: string;
+	/** The program to bundle, as source text. */
+	source: string;
 	target: "node" | "bun";
 	/** `--define` values: `{ __CRUST_BUILT__: "true" }` bundles as `crust build` does. */
 	define?: Record<string, string>;
@@ -46,7 +48,7 @@ export type BundleBudget = {
 	absent?: ReadonlyArray<string>;
 	/** Text the bundle must contain. */
 	present?: ReadonlyArray<string>;
-} & ({ entry: string } | { source: string });
+};
 
 /**
  * Bundles a program minified with `bun build` and checks its text. Call it inside a test: the
@@ -55,12 +57,8 @@ export type BundleBudget = {
 export function bundleBudget(budget: BundleBudget): { path: string; text: string } {
 	const dir = mkdtempSync(join(tmpdir(), "crust-bundle-budget-"));
 	onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-	let entry = join(dir, "entry.ts");
-	if ("source" in budget) {
-		writeFileSync(entry, budget.source);
-	} else {
-		entry = budget.entry;
-	}
+	const entry = join(dir, "entry.ts");
+	writeFileSync(entry, budget.source);
 	const path = join(dir, "out.js");
 	bun([
 		"build",
