@@ -26,11 +26,11 @@ describe.skipIf(!hasBun)("a built CLI", () => {
 	});
 
 	it("loads no built-in of auth for a command that never signs in", () => {
-		expect(acme.run(["ping"], { doesNotLoad: AUTH_BUILTINS }).stdout).toBe("pong\n");
+		expect(acme.expectRun(["ping"], { doesNotLoad: AUTH_BUILTINS }).stdout).toBe("pong\n");
 	});
 
 	it("loads them when a command asks for a token", () => {
-		const { stdout } = acme.run(["token"], { loads: ["node:crypto", "node:path"] });
+		const { stdout } = acme.expectRun(["token"], { loads: ["node:crypto", "node:path"] });
 		expect(stdout).toContain("LoginRequiredError");
 	});
 });

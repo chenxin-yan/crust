@@ -109,11 +109,14 @@ export type StartupRun = {
 };
 
 /**
- * Builds the CLI for Node as `crust build` does, once for the calling `describe`. `run` starts it
+ * Builds the CLI for Node as `crust build` does, once for the calling `describe`. `expectRun` starts it
  * on Node in an empty home, checks it exits 0 and what it loads, and returns the result.
  */
 export function startupBudget(budget: StartupBudget): {
-	run: (args: ReadonlyArray<string>, expected?: StartupRun) => { stdout: string; stderr: string };
+	expectRun: (
+		args: ReadonlyArray<string>,
+		expected?: StartupRun,
+	) => { stdout: string; stderr: string };
 } {
 	let built = "";
 	let home = "";
@@ -137,7 +140,7 @@ export function startupBudget(budget: StartupBudget): {
 		rmSync(home, { recursive: true, force: true });
 	});
 	return {
-		run(args, expected = {}) {
+		expectRun(args, expected = {}) {
 			const result = spawnSync(
 				process.execPath,
 				["--import", pathToFileURL(join(built, "hooks.mjs")).href, join(built, "cli.mjs"), ...args],
