@@ -301,20 +301,21 @@ function _typecheckRejectsSubstitutedRunShapes() {
 	type Narrow = Shape & { result: 123 };
 	type Extra = Shape & { flags: { extra: { type: "string" } } };
 
+	// An explicit `State` stands in for the receiver an inferred call reads it from.
+	type State = (typeof app)["_state"];
+
 	// @ts-expect-error -- the action does not return the substituted result type
-	void app.run<Path, Fake>(["build"], { flags: { count: 1 } });
+	void app.run<Path, State, Fake>(["build"], { flags: { count: 1 } });
 	// @ts-expect-error -- an explicit shape cannot remove required flags
-	void app.run<Path, Empty>(["build"], {});
+	void app.run<Path, State, Empty>(["build"], {});
 	// @ts-expect-error -- a subtype cannot narrow the action result
-	void app.run<Path, Narrow>(["build"], { flags: { count: 1 } });
+	void app.run<Path, State, Narrow>(["build"], { flags: { count: 1 } });
 	// @ts-expect-error -- a subtype cannot add undeclared flags
-	void app.run<Path, Extra>(["build"], { flags: { count: 1, extra: "value" } });
+	void app.run<Path, State, Extra>(["build"], { flags: { count: 1, extra: "value" } });
 
 	const inferred = app.run(["build"], { flags: { count: 1 } });
-	const pathOnly = app.run<Path>(["build"], { flags: { count: 1 } });
-	const explicit = app.run<Path, Shape>(["build"], { flags: { count: 1 } });
+	const explicit = app.run<Path, State, Shape>(["build"], { flags: { count: 1 } });
 	type _inferred = Expect<Equal<Awaited<typeof inferred>, RunOutcome<number>>>;
-	type _pathOnly = Expect<Equal<Awaited<typeof pathOnly>, RunOutcome<number>>>;
 	type _explicit = Expect<Equal<Awaited<typeof explicit>, RunOutcome<number>>>;
 }
 
@@ -342,7 +343,9 @@ function _typecheckBindsValidPathsOnLargeAppsWithoutTS2590() {
 	// @ts-expect-error -- unknown subcommand under a valid prefix
 	void app.run(["group", "nope"], { flags: { mode: "fast" } });
 
-	type PathAt<Path extends ReadonlyArray<string>> = Parameters<typeof app.at<Path>>[0];
+	type PathAt<Path extends ReadonlyArray<string>> = Parameters<
+		typeof app.at<Path, (typeof app)["_state"]>
+	>[0];
 	type _nested = Expect<
 		Equal<PathAt<readonly ["group", ""]>, readonly ["group"] | readonly ["group", "add"]>
 	>;
@@ -355,7 +358,9 @@ function _typecheckSuggestsContinuationsInTreesDeeperThanTheDepthCap() {
 	// @ts-expect-error -- a typo below the cap is still rejected
 	void app.at(["root", "next", "nope"]);
 
-	type PathAt<Path extends ReadonlyArray<string>> = Parameters<typeof app.at<Path>>[0];
+	type PathAt<Path extends ReadonlyArray<string>> = Parameters<
+		typeof app.at<Path, (typeof app)["_state"]>
+	>[0];
 	type SeventeenDeep = readonly [...FifteenDeep, "next", "next"];
 	type _deepValid = Expect<Equal<PathAt<SeventeenDeep>, SeventeenDeep>>;
 	type Continuations = PathAt<readonly ["root", "next", "nope"]>;
@@ -496,8 +501,6 @@ function _typecheckKeepsRequiredInputIndependentOfInference(
 	void run();
 	// @ts-expect-error -- explicit undefined through an extracted handle function
 	void run(undefined);
-	// Explicit path type arguments still accept valid input.
-	void app.run<readonly []>([], { flags: { mode: "safe" } });
 	void run({ flags: { mode: "safe" } });
 
 	const optional = new Crust("opt").flags({ minify: { type: "boolean" } }).action(() => {});
@@ -505,7 +508,6 @@ function _typecheckKeepsRequiredInputIndependentOfInference(
 	void optional.run([], undefined);
 	void optional.run([], undefined, { stdout: () => {} });
 	void optional.run([], maybeOptional);
-	void optional.run<readonly []>([]);
 	void optional.at([]).run(undefined);
 	void optional.at([]).run(maybeOptional);
 }

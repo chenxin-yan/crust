@@ -52,16 +52,16 @@ function _zeroYieldsStillReportEvents() {
 	const app = new Crust("cli").action(async function* () {
 		return "ok";
 	});
-	type _events = Expect<
-		Equal<Completed<ReturnType<typeof app.run<[]>>>["events"], ReadonlyArray<never>>
-	>;
+	const outcome = app.run([]);
+	type _events = Expect<Equal<Completed<typeof outcome>["events"], ReadonlyArray<never>>>;
 }
 
 function _normalActionsHaveNoEvents() {
 	const app = new Crust("cli").action(() => 1);
-	type _outcome = Expect<Equal<Awaited<ReturnType<typeof app.run<[]>>>, RunOutcome<number>>>;
+	const outcome = app.run([]);
+	type _outcome = Expect<Equal<Awaited<typeof outcome>, RunOutcome<number>>>;
 	type _noEvents = Expect<
-		Equal<"events" extends keyof Completed<ReturnType<typeof app.run<[]>>> ? true : false, false>
+		Equal<"events" extends keyof Completed<typeof outcome> ? true : false, false>
 	>;
 }
 
@@ -71,20 +71,19 @@ function _aPromiseOfAGeneratorIsTheResult() {
 		return "end";
 	}
 	const app = new Crust("cli").action(async () => count());
+	const outcome = app.run([]);
 	type _result = Expect<
-		Equal<
-			Completed<ReturnType<typeof app.run<[]>>>["result"],
-			AsyncGenerator<number, string, unknown>
-		>
+		Equal<Completed<typeof outcome>["result"], AsyncGenerator<number, string, unknown>>
 	>;
 	type _noEvents = Expect<
-		Equal<"events" extends keyof Completed<ReturnType<typeof app.run<[]>>> ? true : false, false>
+		Equal<"events" extends keyof Completed<typeof outcome> ? true : false, false>
 	>;
 	const forwarded = new Crust("cli").action(async function* () {
 		return yield* count();
 	});
+	const forwardedOutcome = forwarded.run([]);
 	type _forwarded = Expect<
-		Equal<Completed<ReturnType<typeof forwarded.run<[]>>>["events"], ReadonlyArray<number>>
+		Equal<Completed<typeof forwardedOutcome>["events"], ReadonlyArray<number>>
 	>;
 }
 
@@ -95,11 +94,10 @@ function _aGeneratorOnOneBranchStreamsOnThatBranch() {
 	}
 	const streaming = Math.random() > 0.5;
 	const app = new Crust("cli").action(() => (streaming ? count() : "skipped"));
-	type _result = Expect<
-		Equal<Completed<ReturnType<typeof app.run<[]>>>["result"], number | "skipped">
-	>;
+	const outcome = app.run([]);
+	type _result = Expect<Equal<Completed<typeof outcome>["result"], number | "skipped">>;
 	type _events = Expect<
-		Equal<Completed<ReturnType<typeof app.run<[]>>>["events"], ReadonlyArray<string> | undefined>
+		Equal<Completed<typeof outcome>["events"], ReadonlyArray<string> | undefined>
 	>;
 	void app.run([], {}, { onEvent: (event) => void (event satisfies string) });
 	void app.output(z.union([z.number(), z.string()]));
@@ -114,9 +112,8 @@ function _subcommandsAndHandlesKeepEvents() {
 		}),
 	);
 	const app = new Crust("cli").add(watch);
-	type _run = Expect<
-		Equal<Completed<ReturnType<typeof app.run<["watch"]>>>["events"], ReadonlyArray<number>>
-	>;
+	const watchOutcome = app.run(["watch"]);
+	type _run = Expect<Equal<Completed<typeof watchOutcome>["events"], ReadonlyArray<number>>>;
 	const handle = app.at(["watch"]);
 	type _handle = Expect<
 		Equal<Completed<ReturnType<typeof handle.run>>["events"], ReadonlyArray<number>>
@@ -133,9 +130,8 @@ function _subcommandsAndHandlesKeepEvents() {
 				yield "line";
 			}),
 		);
-	type _inherited = Expect<
-		Equal<Completed<ReturnType<typeof withFlags.run<["tail"]>>>["events"], ReadonlyArray<string>>
-	>;
+	const tailOutcome = withFlags.run(["tail"]);
+	type _inherited = Expect<Equal<Completed<typeof tailOutcome>["events"], ReadonlyArray<string>>>;
 }
 
 function _annotatedDefinitionsKeepTheirEvents() {
@@ -159,9 +155,8 @@ function _annotatedDefinitionsKeepTheirEvents() {
 		}),
 	);
 	const app = new Crust("cli").add(exact);
-	type _exact = Expect<
-		Equal<Completed<ReturnType<typeof app.run<["watch"]>>>["events"], ReadonlyArray<number>>
-	>;
+	const watchOutcome = app.run(["watch"]);
+	type _exact = Expect<Equal<Completed<typeof watchOutcome>["events"], ReadonlyArray<number>>>;
 	void open;
 }
 
@@ -171,10 +166,9 @@ function _outputChecksTheGeneratorReturn() {
 		yield "progress";
 		return { id: 1 };
 	});
-	type _result = Expect<Equal<Completed<ReturnType<typeof app.run<[]>>>["result"], { id: number }>>;
-	type _events = Expect<
-		Equal<Completed<ReturnType<typeof app.run<[]>>>["events"], ReadonlyArray<string>>
-	>;
+	const outcome = app.run([]);
+	type _result = Expect<Equal<Completed<typeof outcome>["result"], { id: number }>>;
+	type _events = Expect<Equal<Completed<typeof outcome>["events"], ReadonlyArray<string>>>;
 	async function* progress() {
 		yield "progress";
 		return { id: 1 };

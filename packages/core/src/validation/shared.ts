@@ -140,8 +140,9 @@ export type IsAny<T> = 0 extends 1 & T ? true : false;
 /** Finite literal domains have required record keys; infinite templates and branded strings do not.
  * Distribute first so a finite union member cannot hide an open member's index signature.
  */
+// `{ [K in N]: true }` rather than `Record<N, true>`: one alias instantiation fewer per name.
 export type IsClosedName<N extends string> = false extends (
-	N extends unknown ? (NoKeys extends Record<N, true> ? false : true) : never
+	N extends unknown ? (NoKeys extends { [K in N]: true } ? false : true) : never
 )
 	? false
 	: true;

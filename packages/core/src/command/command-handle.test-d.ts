@@ -56,7 +56,9 @@ function _typecheckPartialPathsResolveToTheirValidContinuations() {
 	);
 	const app = new Crust("git").add(defineCommand("status", (c) => c)).add(remote);
 
-	type PathAt<Path extends ReadonlyArray<string>> = Parameters<typeof app.at<Path>>[0];
+	type PathAt<Path extends ReadonlyArray<string>> = Parameters<
+		typeof app.at<Path, (typeof app)["_state"]>
+	>[0];
 	type All = readonly [] | readonly ["status"] | readonly ["remote"] | readonly ["remote", "add"];
 	type _root = Expect<Equal<PathAt<readonly [""]>, All>>;
 	type _nested = Expect<
@@ -67,7 +69,9 @@ function _typecheckPartialPathsResolveToTheirValidContinuations() {
 	type _valid = Expect<Equal<PathAt<readonly ["remote", "add"]>, readonly ["remote", "add"]>>;
 	// Signature help before any argument is typed falls back to the constraint.
 	type _uninferred = Expect<Equal<PathAt<ReadonlyArray<string>>, All>>;
-	type _run = Expect<
-		Equal<Parameters<typeof app.run<readonly ["status", ""]>>[0], readonly ["status"]>
-	>;
+	// Four type arguments select the overload with input alone; `State` stands in for the receiver.
+	type RunPathAt<Path extends ReadonlyArray<string>> = Parameters<
+		typeof app.run<Path, (typeof app)["_state"], never, never>
+	>[0];
+	type _run = Expect<Equal<RunPathAt<readonly ["status", ""]>, readonly ["status"]>>;
 }
