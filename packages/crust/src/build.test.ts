@@ -34,6 +34,7 @@ import {
 const corePath = fileURLToPath(import.meta.resolve("@crustjs/core"));
 
 import schema from "../schema/package.json";
+import { ARTIFACT_KINDS } from "./artifact-kinds.ts";
 import {
 	build as buildProject,
 	CRUST_CONFIG_KEYS,
@@ -43,7 +44,6 @@ import {
 } from "./build.ts";
 import type { BuildOptions } from "./build.ts";
 import { buildCommand } from "./commands/build.ts";
-import { ARTIFACT_KINDS } from "./distribute.ts";
 import type { DistributionManifest } from "./distribute.ts";
 import { BUILD_RUNTIMES, BUN_TARGETS, hostTarget, NODE_TARGETS } from "./targets.ts";
 

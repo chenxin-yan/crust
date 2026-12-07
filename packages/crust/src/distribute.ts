@@ -7,20 +7,13 @@ import { isJsonObject } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 
+import type { ArtifactKind } from "./artifact-kinds.ts";
 import { collectArtifacts, collectIncludeDirs } from "./artifacts.ts";
 import { binaryFilename, generateLauncher, LAUNCHER_NODE_RANGE } from "./launcher.ts";
 import type { BuildRuntime, TargetInfo, TargetTable } from "./targets.ts";
 
 /** Project-relative directory that `crust build` owns: replaced per build, read by `crust publish`. */
 export const CRUST_DIR = ".crust";
-
-/**
- * What one build distributes: a runtime `package` (a root-only JavaScript
- * bundle that needs the runtime installed) or standalone `binary` executables
- * in platform packages behind a Node launcher.
- */
-export const ARTIFACT_KINDS = ["package", "binary"] as const;
-export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
 
 const MAX_PACKAGE_NAME_LENGTH = 214;
 const METADATA_KEYS = [
