@@ -22,7 +22,6 @@ export type {
 } from "./command/command-input.ts";
 export {
 	buildCommandDocumentation,
-	formatDefault,
 	formatDescription,
 	listedChildren,
 	sharedInheritedFlags,
@@ -35,7 +34,6 @@ export type {
 	UsageSegment,
 } from "./command/documentation.ts";
 export type { CommandSnapshot } from "./command/snapshot.ts";
-export { INSTALLED_COMMAND_NAME_RULE, isInstalledCommandName } from "./installed-command-name.ts";
 export { checkNumber, parseFlagValues } from "./parsing/parser.ts";
 export { standardJsonSchema } from "./parsing/schema.ts";
 export type { FlagEnvironment } from "./parsing/parser.ts";

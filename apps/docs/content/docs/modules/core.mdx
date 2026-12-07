@@ -77,12 +77,11 @@ A documented flag's `repeatable` is `true` when the flag can be given more than 
 | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | `BUILD_OUT_DIR_ENV` / `SNAPSHOT_PATH_ENV`                                          | Environment variable names for the first-party subprocess protocol   |
 | `buildCommandDocumentation()`                                                      | Builds a renderer-ready documentation tree from a Command Snapshot   |
-| `formatDefault()` / `formatDescription()`                                          | Formats defaults, and descriptions with their annotations            |
+| `formatDescription()`                                                              | Formats a description with its annotations                           |
 | `walkCommandDocumentation()`                                                       | Every command in a documentation tree with its parent, depth first   |
 | `sharedInheritedFlags()`                                                           | The flags two or more given commands all inherit with one definition |
 | `listedChildren()`                                                                 | A command's listed children with their `meta` and group heading      |
 | `isListed()` / `sectionsFor()` / `visibleSectionsFor()`                            | Filters commands and sections for an Extension or its id             |
-| `isInstalledCommandName()` / `INSTALLED_COMMAND_NAME_RULE`                         | Checks and describes the installed command name rule                 |
 | `CommandDocumentation` / `DocumentationArg` / `DocumentationFlag` / `UsageSegment` | Documentation model types                                            |
 | `CommandSnapshot`                                                                  | Same type as the root export, for tooling-only imports               |
 | `parseFlagValues()` / `FlagEnvironment`                                            | Resolves flags from their `env` bindings without argv                |
@@ -98,10 +97,6 @@ The [tooling entry point](https://github.com/chenxin-yan/crust/blob/main/package
   `crust build` sets `SNAPSHOT_PATH_ENV` and `BUILD_OUT_DIR_ENV` when it runs a source entry to
   prepare its snapshot. Do not set them in your CLI.
 </Callout>
-
-### Installed command names
-
-An installed command name uses letters, digits, `.`, `_`, and `-`, and starts with a letter or digit. Use it to check a name before installing a command under it.
 
 ### Flag values without argv
 

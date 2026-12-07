@@ -1,8 +1,11 @@
 import { Crust, artifactPath } from "@crustjs/core";
-import { INSTALLED_COMMAND_NAME_RULE, isInstalledCommandName } from "@crustjs/core/tooling";
 import type { PackageManager } from "@crustjs/create";
 import type { BuildOptions } from "@crustjs/crust";
 import { didYouMean, help, nextSteps, version } from "@crustjs/extensions";
+import {
+	INSTALLED_COMMAND_NAME_RULE,
+	isInstalledCommandName,
+} from "@crustjs/utils/installed-command-name";
 import type { JsonObject } from "@crustjs/utils/json";
 import { resolveUserPath } from "@crustjs/utils/path";
 import { shellQuote } from "@crustjs/utils/process";

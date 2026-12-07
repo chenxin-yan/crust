@@ -79,7 +79,7 @@ The renderers take a root Command Snapshot and an optional `{ version }` overrid
 - **Version required.** Scripts embed a version from the `version` option or root metadata. Without a string `version` option, `.extend(completion())` is a type error unless the root declares `version`, like [`version()`](/docs/modules/extensions/version). Untyped callers that supply neither get a `DEFINITION` error when a script is rendered.
 - **`<shell>`** accepts `bash`, `zsh`, `fish`, or `powershell`; anything else fails as an invalid value.
 - **`command`** renames the contributed command and the regenerate hint in script headers; the standalone renderers always name `completion`. Pass a string literal so `app.run()` keeps type-checking command paths and flags: a `command` typed as `string` leaves the command tree unchecked.
-- **Executable name.** Every script completes the root command name, which [`crust build` requires to match the installed command](/docs/modules/crust#commands-and-entries-bin), so it must follow the [installed command name rule](/docs/modules/core#installed-command-names).
+- **Executable name.** Every script completes the root command name, which [`crust build` requires to match the installed command](/docs/modules/crust#commands-and-entries-bin), so it must follow the command name rule given there.
 
 ## Value candidates
 

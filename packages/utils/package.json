@@ -27,6 +27,10 @@
 			"types": "./dist/error.d.ts",
 			"import": "./dist/error.js"
 		},
+		"./installed-command-name": {
+			"types": "./dist/installed-command-name.d.ts",
+			"import": "./dist/installed-command-name.js"
+		},
 		"./json": {
 			"types": "./dist/json.d.ts",
 			"import": "./dist/json.js"

@@ -27,7 +27,10 @@
  *    interpolate them safely.
  */
 
-import { INSTALLED_COMMAND_NAME_RULE, isInstalledCommandName } from "@crustjs/core/tooling";
+import {
+	INSTALLED_COMMAND_NAME_RULE,
+	isInstalledCommandName,
+} from "@crustjs/utils/installed-command-name";
 
 /**
  * The choice values the scripts hold as written: `us-east-1`, `1.0`, `text/plain`, `node@20`.
