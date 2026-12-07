@@ -19,5 +19,7 @@
 		"noFallthroughCasesInSwitch": true,
 		"noUncheckedIndexedAccess": true,
 		"noImplicitOverride": true
-	}
+	},
+	// Inherited by every package that sets only `include`.
+	"files": ["./build-constant.d.ts"]
 }

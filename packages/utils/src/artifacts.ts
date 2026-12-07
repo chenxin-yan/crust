@@ -41,12 +41,11 @@ export function isCompiledExecutable(): boolean {
 
 /**
  * True inside a Bun/Node bundle produced by `crust build`. `crust build` defines
- * `process.env.CRUST_INTERNAL_BUILD` as a literal in every Bun/Node bundle so a staged
- * bundle can be told apart from source; it is kept as a literal property access so the
- * bundler can replace it.
+ * `__CRUST_BUILT__` in every Bun/Node bundle so a staged bundle can be told apart from source;
+ * it is tested with `typeof` so the bundler can replace it.
  */
 function isCrustBundle(): boolean {
-	return process.env.CRUST_INTERNAL_BUILD === "1";
+	return typeof __CRUST_BUILT__ !== "undefined";
 }
 
 /**

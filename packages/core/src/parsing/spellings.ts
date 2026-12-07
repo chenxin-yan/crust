@@ -148,7 +148,7 @@ export function flagRecordEntries(
 	record: FlagsInput,
 ): ReadonlyArray<readonly [name: string, def: FlagDef]> {
 	// A `Record`-typed literal can hold `{ __proto__: def }`, which sets the prototype instead of adding a key.
-	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+	if (typeof __CRUST_BUILT__ === "undefined") {
 		const proto: unknown = Object.getPrototypeOf(record);
 		if (proto !== Object.prototype && proto !== null) {
 			throw new CrustError(
@@ -162,7 +162,7 @@ export function flagRecordEntries(
 	for (const [name, def] of Object.entries(record)) {
 		if (def !== undefined) {
 			entries.push([name, def]);
-		} else if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+		} else if (typeof __CRUST_BUILT__ === "undefined") {
 			// An optional key can hold `undefined` at run time; a definition must not.
 			throw new CrustError("DEFINITION", `Flag "${name}" is undefined; omit the key instead`, {
 				subject: "flag",
@@ -183,7 +183,7 @@ export function toFlagsRecord(
 	for (const [name, flag] of entries) {
 		flags[name] = normalizeFlag(name, flag);
 	}
-	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+	if (typeof __CRUST_BUILT__ === "undefined") {
 		checkSpellingCollisions(entries, initial);
 	}
 	return flags;
@@ -250,7 +250,7 @@ export function ownDefinition<const D extends FlagDef>(def: D): D {
 
 // `name` is undefined for a name-less `defineFlag(def)`; attachment re-normalizes under its key.
 export function normalizeFlag<const D extends FlagDef>(name: string | undefined, def: D): D {
-	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+	if (typeof __CRUST_BUILT__ === "undefined") {
 		checkFlagStrings(name, def);
 	}
 	return ownDefinition(def);
@@ -304,7 +304,7 @@ function checkFlagStrings(name: string | undefined, def: FlagDef): void {
 }
 
 export function normalizeArg<const D extends ArgDef>(def: D): D {
-	if (process.env.CRUST_INTERNAL_BUILD !== "1" && def.name === "") {
+	if (typeof __CRUST_BUILT__ === "undefined" && def.name === "") {
 		throw new CrustError("DEFINITION", "Argument names must be non-empty", {
 			subject: "argument",
 			name: def.name,

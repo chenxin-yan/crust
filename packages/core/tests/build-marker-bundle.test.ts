@@ -8,8 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { ensureDist } from "./helpers.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
-// Build marker bundle — `crust build` defines `process.env.CRUST_INTERNAL_BUILD`
-// as `"1"` in finished Bun/Node bundles. The snapshot subprocess protocol
+// Build marker bundle — `crust build` defines `__CRUST_BUILT__` as `true` in
+// finished Bun/Node bundles. The snapshot subprocess protocol
 // serves source entries only, so a finished bundle must compile it out and
 // dispatch normally even when the protocol env var is set.
 // ────────────────────────────────────────────────────────────────────────────
@@ -77,7 +77,7 @@ function runWithSnapshotEnv(bundlePath: string, snapshotPath: string) {
 
 describe("finished Bun/Node bundle with the build marker", () => {
 	it("compiles out the snapshot protocol and dispatches the action", () => {
-		const bundlePath = bundle("marked", { "process.env.CRUST_INTERNAL_BUILD": '"1"' });
+		const bundlePath = bundle("marked", { __CRUST_BUILT__: "true" });
 		const text = readFileSync(bundlePath, "utf8");
 		expect(text).not.toContain("CRUST_INTERNAL_SNAPSHOT_PATH");
 		expect(text).not.toContain("build-report.json");
@@ -95,7 +95,7 @@ describe("finished Bun/Node bundle with the build marker", () => {
 	it("compiles out the Extension builder's definition checks", () => {
 		const bundlePath = bundle(
 			"marked-extension",
-			{ "process.env.CRUST_INTERNAL_BUILD": '"1"' },
+			{ __CRUST_BUILT__: "true" },
 			"extension-entry.ts",
 		);
 		// The keys `.owns()` refuses because a snapshot sets them itself.

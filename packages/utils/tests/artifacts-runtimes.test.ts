@@ -59,7 +59,7 @@ describe.skipIf(!canBuildSea)("artifactPath in a Node single executable applicat
 			platform: "node",
 			dts: false,
 			logLevel: "silent",
-			define: { "process.env.CRUST_INTERNAL_BUILD": '"1"' },
+			define: { __CRUST_BUILT__: "true" },
 		});
 		const binDir = join(root, "release", "bin");
 		mkdirSync(binDir, { recursive: true });

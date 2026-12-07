@@ -26,7 +26,7 @@ await new Crust("demo").extend(skills({})).action(() => {}).execute();
 				"--minify",
 				"--target=bun",
 				"--define",
-				'process.env.CRUST_INTERNAL_BUILD="1"',
+				"__CRUST_BUILT__=true",
 				entry,
 				"--outfile",
 				outfile,

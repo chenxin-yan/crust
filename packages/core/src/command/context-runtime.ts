@@ -544,7 +544,7 @@ function applyNodeContextSections(
 	if (!effective.some((instance) => instance.sections.length > 0)) {
 		return;
 	}
-	if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+	if (typeof __CRUST_BUILT__ === "undefined") {
 		checkContextSectionTitles(node, path, effective);
 	}
 	node.meta.sections = [
@@ -715,7 +715,7 @@ export const contextRuntime: ContextRuntime = {
 	checkProvidedFlags(node, inheritedDemands, demands, hookContexts) {
 		// A definition check. Tested here as well as at the call: this object refers to the
 		// method either way, and only an empty one lets a build drop the check.
-		if (process.env.CRUST_INTERNAL_BUILD !== "1") {
+		if (typeof __CRUST_BUILT__ === "undefined") {
 			checkProvidedContextFlags(node, [
 				...inheritedDemands,
 				...demandedFactories(demands),

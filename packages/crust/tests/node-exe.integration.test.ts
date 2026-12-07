@@ -472,7 +472,6 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 				const snapshotPath = join(root, "snapshot.json");
 				const protocol = await runWithoutNode(greetBinary, ["ada"], {
 					CRUST_INTERNAL_SNAPSHOT_PATH: snapshotPath,
-					CRUST_INTERNAL_BUILD: "0",
 					CRUST_INTERNAL_BUILD_OUT_DIR: join(root, "hooks"),
 				});
 				expect(protocol.exitCode, protocol.stderr).toBe(0);

@@ -32,8 +32,8 @@ function parseJsonc(text: string): JsonValue {
  * copy `crust build` wrote to the artifact directory `id`.
  */
 export function readSpec(url: URL, id: string): SpecDocument {
-	// `crust build` defines this literal in a built CLI, which then drops the JSONC reader.
-	return process.env.CRUST_INTERNAL_BUILD !== "1" && isSourceRun()
+	// `crust build` defines `__CRUST_BUILT__` in a built CLI, which then drops the JSONC reader.
+	return typeof __CRUST_BUILT__ === "undefined" && isSourceRun()
 		? readObject(process.getBuiltinModule("node:url").fileURLToPath(url), parseJsonc)
 		: readBuiltFile(id, BUILT_SPEC_FILE);
 }

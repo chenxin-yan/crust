@@ -102,7 +102,7 @@ import { helperMain } from "./helper.ts";
 await Promise.resolve();
 const strict = (function () { return this === undefined; })();
 const where = defineCommand("where", { description: "Where" }, (c) => c.action(({ stdout }) => stdout(/_pre\\.\\w+\\.js/.exec(new Error().stack ?? "")?.[0] ?? "pre.js")));
-const facts = defineCommand("facts", { description: "Facts" }, (c) => c.action(({ stdout }) => stdout(JSON.stringify({ strict, virtual, helperMain, url: import.meta.url.endsWith("/bin/pre.js"), dir: import.meta.dir.endsWith("/bin"), marker: process.env.CRUST_INTERNAL_BUILD ?? null }))));
+const facts = defineCommand("facts", { description: "Facts" }, (c) => c.action(({ stdout }) => stdout(JSON.stringify({ strict, virtual, helperMain, url: import.meta.url.endsWith("/bin/pre.js"), dir: import.meta.dir.endsWith("/bin"), marker: typeof __CRUST_BUILT__ !== "undefined" }))));
 const fail = defineCommand("fail", { description: "Fail" }, (c) => c.action(() => { throw new Error("failed on purpose"); }));
 await new Crust("pre", { description: "Bytecode test" }).extend(help(), version("1.2.3")).add(greet).add(where).add(facts).add(fail).execute();
 `;
@@ -224,7 +224,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			expect(readdirSync(plainDir).toSorted()).toEqual(["pre.js"]);
 			const plain = runAll(plainDir);
 			expect(plain[6]!.stdout).toBe(
-				'{"strict":true,"virtual":42,"helperMain":false,"url":true,"dir":true,"marker":"1"}\n',
+				'{"strict":true,"virtual":42,"helperMain":false,"url":true,"dir":true,"marker":true}\n',
 			);
 			expect(plain[7]!.stderr).toContain("failed on purpose");
 

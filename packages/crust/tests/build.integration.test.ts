@@ -318,7 +318,7 @@ await new Crust("marker-cli").action(() => console.log(JSON.stringify({
   marker: "__MARKER__",
   publicValue: process.env.PUBLIC_MESSAGE,
   secretValue: process.env.SECRET_TOKEN ?? null,
-  crustBuild: process.env.CRUST_INTERNAL_BUILD,
+  crustBuild: typeof __CRUST_BUILT__ !== "undefined",
 }))).execute();
 `,
 		);
@@ -362,7 +362,7 @@ await new Crust("marker-cli").action(() => console.log(JSON.stringify({
 			publicValue: "hello-from-build",
 			secretValue: null,
 			// Inlined by the driver's `define`, not read from the (empty) environment.
-			crustBuild: "1",
+			crustBuild: true,
 		});
 	}, 30_000);
 });

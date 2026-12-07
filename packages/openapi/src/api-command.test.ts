@@ -490,7 +490,7 @@ describe("the spec", () => {
 	});
 
 	it("fails in a built CLI whose data directory is missing, naming it and the fix", async () => {
-		vi.stubEnv("CRUST_INTERNAL_BUILD", "1");
+		vi.stubGlobal("__CRUST_BUILT__", true);
 		try {
 			const dir = artifactPath("acme-not-built");
 			const { stderr, exitCode } = await captureExecute(
@@ -503,7 +503,7 @@ describe("the spec", () => {
 				exitCode: 1,
 			});
 		} finally {
-			vi.unstubAllEnvs();
+			vi.unstubAllGlobals();
 		}
 	});
 

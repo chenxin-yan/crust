@@ -184,7 +184,7 @@ async function ask(
 export const prompts: ExtensionFactory = /* @__PURE__ */ defineExtension("crust:prompts")
 	.owns(
 		// A conditional the bundler folds, so a Crust-built bundle drops the checks it never runs.
-		process.env.CRUST_INTERNAL_BUILD === "1"
+		typeof __CRUST_BUILT__ !== "undefined"
 			? {}
 			: { args: { prompt: validatePromptArg }, flags: { prompt: validatePromptFlag } },
 	)
