@@ -3,14 +3,12 @@ import {
 	buildCommandDocumentation,
 	commandInputSchema,
 	formatDescription,
-	isRepeatable,
-	markdownCodeSpan,
-	markdownFlagSpellings,
 	sectionsFor,
 	sharedInheritedFlags,
 	walkCommandDocumentation,
 } from "@crustjs/core/tooling";
 import type { DocumentationFlag } from "@crustjs/core/tooling";
+import { markdownCodeSpan, markdownFlagSpellings } from "@crustjs/utils/markdown";
 
 import { resolveCommand } from "./resolve-command.ts";
 import type { CommandSchema } from "./schema.ts";
@@ -43,7 +41,7 @@ function item(token: string, label: string, description: string): string {
 function flagItem(flag: DocumentationFlag): string {
 	return item(
 		markdownFlagSpellings(flag),
-		valueLabel(flag.type, isRepeatable(flag), flag.required),
+		valueLabel(flag.type, flag.repeatable, flag.required),
 		formatDescription(flag),
 	);
 }
