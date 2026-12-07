@@ -442,14 +442,15 @@ function effectiveBody(
 // A list is only ever the last argument: one before another is a `positional-order` problem.
 function argDef(spec: SpecDocument, { name, target }: PlannedInput): ArgDef {
 	const param = target.in === "param" ? target.param : undefined;
-	const { type, multiple } = flagValue(spec, param?.schema);
-	return {
+	const { type, multiple, choices } = flagValue(spec, param?.schema);
+	const fields = {
 		name,
-		type,
-		...(multiple && { variadic: true }),
-		...(param?.required && { required: true }),
+		...(multiple && { variadic: true as const }),
+		...(param?.required && { required: true as const }),
 		...(param?.description !== undefined && { description: param.description }),
 	};
+	// A string enum restricts the argument as it does a flag; only a string argument takes choices.
+	return type === "string" ? { type, ...fields, ...(choices && { choices }) } : { type, ...fields };
 }
 
 function flagDef(spec: SpecDocument, { target }: PlannedInput, plan: CommandPlan): FlagDef {

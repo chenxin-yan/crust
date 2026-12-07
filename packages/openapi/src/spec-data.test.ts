@@ -14,6 +14,7 @@ import type { GeneratedDefinition } from "./commands.ts";
 import { defineApi } from "./define-api.ts";
 import type { Api, DefineApiOptions } from "./define-api.ts";
 import { operations } from "./operations.ts";
+import { onlyOperations } from "./spec-data.ts";
 
 declare module "@crustjs/core" {
 	interface CommandExtras {
@@ -915,5 +916,23 @@ describe("spec data files", () => {
 		);
 		expect(suggested.exitCode).toBe(2);
 		expect(suggested.stderr).not.toContain("api:");
+	});
+});
+
+describe("onlyOperations", () => {
+	it("leaves out the other operations of a path item behind a $ref", () => {
+		const op = (operationId: string) => ({ operationId, responses: ok() });
+		const spec = {
+			openapi: "3.1.0",
+			paths: {
+				"/users": { $ref: "#/components/pathItems/Users" },
+				"/teams": { get: op("listTeams") },
+			},
+			components: { pathItems: { Users: { get: op("listUsers"), post: op("createUser") } } },
+		};
+
+		expect(
+			operations(onlyOperations(spec, new Set(["listUsers"]))).operations.map(({ id }) => id),
+		).toEqual(["listUsers"]);
 	});
 });

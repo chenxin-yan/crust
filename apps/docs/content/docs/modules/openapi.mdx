@@ -206,7 +206,7 @@ $ my-cli api /users/42 --json
 {"id":42,"name":"Ada"}                                     # stdout
 $ my-cli api /users/9 --json
 {"message":"not found"}                                    # stderr: the response body
-{"message":"GET /users/9: HTTP 404 Not Found","details":{"status":404}}   # stderr
+{"code":"API_RESPONSE","message":"GET /users/9: HTTP 404 Not Found","details":{"status":404}}   # stderr
 ```
 
 | Command                 | Result on stdout                                                                                                                                                                |
@@ -413,7 +413,7 @@ It resolves to:
 | Any other 2xx with another media type, even one whose empty body is only known after reading it                                 | The `Response` itself, unread. For a download or a stream, `fetch()` is usually more direct                                                                                            |
 | Non-2xx                                                                                                                         | Rejects with an `ApiResponseError` whose `status` holds the code, such as `GET /users/9: HTTP 404 Not Found`; its message leaves out the query                                         |
 
-Every `ApiResponseError` also holds the response's `headers`, such as `Retry-After`.
+Every `ApiResponseError` also holds the response's `headers`, such as `Retry-After`, and has the `code` `API_RESPONSE`, which [`--json`](#json-output) and MCP print.
 
 Before sending, `call()` fails with a `VALIDATION` [`CrustError`](/docs/api/errors) for missing required inputs, unknown parameters or unexpected bodies, unsafe path segments, invalid header values, non-JSON-serializable bodies, or inputs it cannot serialize (non-JSON bodies, unsupported parameter styles, `content` parameters, or required cookies—use `fetch()` for those). Unknown or duplicate `operationId`s fail with an error, and request/transport failures reject as in [`fetch()`](#fetchpath-init). `call()` does not paginate; use `fetch()` in a loop or `api <path> --paginate`.
 

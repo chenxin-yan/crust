@@ -1669,6 +1669,33 @@ describe("generated command bindings, positionals and confirmation", () => {
 		expect(calls[0]?.url).toBe("https://api.example.com/v1/1?tag=a&tag=b");
 	});
 
+	it("restricts path and positional arguments to a string enum, as flags are", async () => {
+		const calls = stubFetch(() => Response.json({}));
+		const enumOf = (values: Array<string>) => ({ type: "string", enum: values });
+		const acme = appFor({
+			"/items/{status}": {
+				get: {
+					operationId: "probe",
+					parameters: [
+						{ ...pathParam("status"), schema: enumOf(["active", "archived"]) },
+						{ name: "format", in: "query", required: true, schema: enumOf(["short", "full"]) },
+					],
+				},
+			},
+		}).acme.override({ probe: { positional: ["status", "format"] } });
+		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+
+		expect(at(await app.snapshot(), "probe").args).toMatchObject([
+			{ name: "status", choices: ["active", "archived"] },
+			{ name: "format", choices: ["short", "full"] },
+		]);
+		expect(await captureExecute(app, ["probe", "bogus", "short"])).toMatchObject({ exitCode: 2 });
+		expect(await captureExecute(app, ["probe", "active", "bogus"])).toMatchObject({ exitCode: 2 });
+		expect(calls).toEqual([]);
+		expect((await captureExecute(app, ["probe", "active", "full"])).exitCode).toBe(0);
+		expect(calls[0]?.url).toBe("https://api.example.com/v1/items/active?format=full");
+	});
+
 	it.each([
 		["resolves to nothing", () => undefined, true],
 		["resolves to true", () => true, true],

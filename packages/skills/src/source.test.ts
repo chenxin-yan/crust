@@ -40,6 +40,7 @@ describe("packaged skill sources", () => {
 		const root = join(tempRoot, "missing", "skills");
 		const load = () => loadPackagedSkills(root);
 		expect(load).toThrow(SkillSourceUnavailableError);
+		expect(load).toThrow(expect.objectContaining({ code: "SKILL_SOURCE_UNAVAILABLE" }));
 		expect(load).toThrow(`Packaged skills not found at "${root}". Run \`crust build\` first.`);
 		expect(() => loadPackagedSkills("")).toThrow("Path cannot be empty");
 	});

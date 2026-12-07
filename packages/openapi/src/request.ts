@@ -25,6 +25,8 @@ export interface OperationRequest {
  */
 export class ApiResponseError extends Error {
 	override name = "ApiResponseError";
+	/** Printed by `json()` and MCP, so an agent can tell this failure from others without reading the message. */
+	readonly code = "API_RESPONSE";
 
 	/** The HTTP status code. */
 	readonly status: number;

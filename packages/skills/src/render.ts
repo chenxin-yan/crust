@@ -399,6 +399,13 @@ function renderCommandHeading(node: CommandDocumentation): Array<string> {
 	if (node.description) {
 		lines.push(node.description, "");
 	}
+	if (node.deprecated !== undefined) {
+		lines.push(`Deprecated: ${node.deprecated}`, "");
+	}
+	// As typed, unlike the names above: an alias names no file.
+	if (node.aliases.length > 0) {
+		lines.push(`Aliases: ${node.aliases.map((alias) => `\`${alias}\``).join(", ")}`, "");
+	}
 
 	return lines;
 }
