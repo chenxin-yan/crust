@@ -514,25 +514,117 @@ export interface FileLockOptions {
 	readonly signal?: AbortSignal | undefined;
 }
 
-function isProcessAlive(pid: number): boolean {
+/** Whether a process with `pid` exists; `unknown` when the probe fails for another reason. */
+export function probeProcess(pid: number): "exists" | "gone" | "unknown" {
 	try {
 		process.kill(pid, 0);
-		return true;
+		return "exists";
 	} catch (error: unknown) {
+		if (!isErrnoException(error)) {
+			return "unknown";
+		}
+		if (error.code === "ESRCH") {
+			return "gone";
+		}
 		// EPERM: the process exists but belongs to another user.
-		return isErrnoException(error) && error.code === "EPERM";
+		return error.code === "EPERM" ? "exists" : "unknown";
 	}
 }
 
-/** The pid a lock file names, or `undefined` when it has none: missing, not yet written, or another host's. */
-async function readLockPid(lockPath: string): Promise<number | undefined> {
+// On Windows a create or delete that races another process's delete of the same file fails with
+// an access error. TODO: Bun reports the delete's EPERM as EFAULT; drop EFAULT here once
+// https://github.com/oven-sh/bun/issues/48811 is fixed.
+export const isWindowsContention = (err: unknown): boolean =>
+	isWindows() && isErrnoException(err) && (err.code === "EFAULT" || BUSY_CODES.has(err.code ?? ""));
+
+/**
+ * Creates the lock file `path` exclusively (`wx`) with `mode` and writes `content` to it.
+ *
+ * @returns `false` when the file already exists.
+ * @throws The error of the create; or, after removing the file this call created, of writing or
+ *   closing it. With `onWriteError`, a failed write goes to it instead and the lock is kept.
+ */
+export async function createLockFile(
+	path: string,
+	content: string,
+	mode: number | undefined,
+	onWriteError?: (error: unknown) => void,
+): Promise<boolean> {
+	const { open, rm } = process.getBuiltinModule("node:fs/promises");
+	let handle;
 	try {
-		const fs = process.getBuiltinModule("node:fs/promises");
-		// A lock is a file of its own: a link or a device at the path, as a cloned folder can hold, is not read.
-		if (!(await fs.lstat(lockPath)).isFile()) {
-			return undefined;
+		handle = await open(path, "wx", mode);
+	} catch (error: unknown) {
+		if (isErrnoException(error) && error.code === "EEXIST") {
+			return false;
 		}
-		const owner = parseJsonText(await fs.readFile(lockPath, "utf8"));
+		throw error;
+	}
+	try {
+		try {
+			await handle.writeFile(content);
+		} catch (error: unknown) {
+			if (onWriteError === undefined) {
+				throw error;
+			}
+			onWriteError(error);
+		}
+		await handle.close();
+	} catch (error: unknown) {
+		await handle.close().catch(() => {});
+		// This call created the file: a lock left behind would block every waiter, and an empty one
+		// cannot be told from another process's.
+		await rm(path, { force: true }).catch(() => {});
+		throw error;
+	}
+	return true;
+}
+
+/**
+ * Removes the lock file `path` if `isOwn` resolves `true` for it. A refused read or delete is tried
+ * again, three tries in all, each checking the owner first: a lock left behind blocks every waiter.
+ *
+ * @throws The last error when every try is refused.
+ */
+export async function releaseLockFile(
+	path: string,
+	isOwn: (path: string) => Promise<boolean>,
+): Promise<void> {
+	const { rm } = process.getBuiltinModule("node:fs/promises");
+	let error: unknown;
+	for (let attempt = 0; attempt < 3; attempt++) {
+		try {
+			if (!(await isOwn(path))) {
+				return;
+			}
+			await rm(path, { force: true });
+			return;
+		} catch (error_: unknown) {
+			if (isErrnoException(error_) && error_.code === "ENOENT") {
+				return;
+			}
+			error = error_;
+		}
+		await process.getBuiltinModule("node:timers/promises").setTimeout(10);
+	}
+	throw error;
+}
+
+/**
+ * The pid a lock file names, or `undefined` when it has none: not a regular file, not yet written,
+ * or another host's.
+ *
+ * @throws The error of reading the file.
+ */
+async function lockPid(lockPath: string): Promise<number | undefined> {
+	const fs = process.getBuiltinModule("node:fs/promises");
+	// A lock is a file of its own: a link or a device at the path, as a cloned folder can hold, is not read.
+	if (!(await fs.lstat(lockPath)).isFile()) {
+		return undefined;
+	}
+	const text = await fs.readFile(lockPath, "utf8");
+	try {
+		const owner = parseJsonText(text);
 		// A pid only identifies a process on the host that wrote it.
 		return isJsonObject(owner) &&
 			owner.host === process.getBuiltinModule("node:os").hostname() &&
@@ -544,12 +636,20 @@ async function readLockPid(lockPath: string): Promise<number | undefined> {
 	}
 }
 
+/** {@link lockPid}, `undefined` when the file cannot be read either. */
+const readLockPid = (lockPath: string): Promise<number | undefined> =>
+	lockPid(lockPath).catch(() => undefined);
+
 /** Whether the lock was left behind: its process is gone, or it is older than {@link STALE_LOCK_MS}. */
 async function isStaleLock(lockPath: string): Promise<boolean> {
 	const pid = await readLockPid(lockPath);
 	// The owner may have released the lock and exited since that read, and the path may now hold
 	// a successor's lock: only a lock that still names the dead process was left behind.
-	if (pid !== undefined && !isProcessAlive(pid) && (await readLockPid(lockPath)) === pid) {
+	if (
+		pid !== undefined &&
+		probeProcess(pid) !== "exists" &&
+		(await readLockPid(lockPath)) === pid
+	) {
 		return true;
 	}
 	return process
@@ -591,7 +691,7 @@ export async function withFileLock<T>(
 	if (!process.getBuiltinModule("node:path").isAbsolute(filePath)) {
 		throw new CrustStoreError("PATH", "filePath must be an absolute path", { path: filePath });
 	}
-	const { open, rm } = process.getBuiltinModule("node:fs/promises");
+	const { rm } = process.getBuiltinModule("node:fs/promises");
 	const lockPath = `${filePath}.lock`;
 	const lockError = (err: unknown) =>
 		new CrustStoreError(
@@ -608,14 +708,10 @@ export async function withFileLock<T>(
 	} catch (error: unknown) {
 		throw lockError(error);
 	}
-	// On Windows a create or delete that races another process's delete of the same file
-	// fails with an access error. That is contention, until it outlasts a stale lock.
-	// TODO: Bun reports the delete's EPERM as EFAULT; drop EFAULT here once
-	// https://github.com/oven-sh/bun/issues/48811 is fixed.
+	// Windows contention lasts until it outlasts a stale lock.
 	let refusedSince: number | undefined;
 	const isContention = (err: unknown): boolean => {
-		const code = isWindows() && isErrnoException(err) ? (err.code ?? "") : "";
-		if (code !== "EFAULT" && !BUSY_CODES.has(code)) {
+		if (!isWindowsContention(err)) {
 			return false;
 		}
 		refusedSince ??= Date.now();
@@ -626,20 +722,14 @@ export async function withFileLock<T>(
 	for (let delay = 1; ; delay = Math.min(delay * 2, MAX_RETRY_DELAY_MS)) {
 		options.signal?.throwIfAborted();
 		try {
-			const handle = await open(lockPath, "wx");
-			try {
-				// Creating the file took the lock; one without an owner is only recovered by age.
-				await handle.writeFile(owner).catch(() => {
+			// Creating the file took the lock; one without an owner is only recovered by age.
+			if (
+				await createLockFile(lockPath, owner, undefined, () => {
 					named = false;
-				});
-				await handle.close();
-			} catch (error: unknown) {
-				// The lock is ours but unusable: release it, so it never stalls the next mutation.
-				await handle.close().catch(() => {});
-				await rm(lockPath, { force: true }).catch(() => {});
-				throw error;
+				})
+			) {
+				break;
 			}
-			break;
 		} catch (error: unknown) {
 			if (isErrnoException(error) && error.code === "ENOENT") {
 				// No directory means no store file: nothing to delete, nothing to guard.
@@ -649,8 +739,7 @@ export async function withFileLock<T>(
 				await ensureDirectory(filePath, options.directoryMode);
 				continue;
 			}
-			const held = isErrnoException(error) && error.code === "EEXIST";
-			if (!held && !isContention(error)) {
+			if (!isContention(error)) {
 				throw lockError(error);
 			}
 		}
@@ -672,21 +761,13 @@ export async function withFileLock<T>(
 	try {
 		return await fn();
 	} finally {
-		// After a takeover the path may hold another process's lock: remove only our own. A refused
-		// delete is tried again, since a lock left behind stalls this process's next mutation
-		// for 10 seconds; each try checks the owner first.
-		for (let attempt = 0; attempt < 3; attempt++) {
-			if (named && (await readLockPid(lockPath)) !== process.pid) {
-				break;
-			}
-			const done = await rm(lockPath, { force: true }).then(
-				() => true,
-				() => !named,
-			);
-			if (done) {
-				break;
-			}
-			await process.getBuiltinModule("node:timers/promises").setTimeout(10);
-		}
+		// After a takeover the path may hold another process's lock: remove only our own. A lock
+		// left behind stalls this process's next mutation for 10 seconds. An unnamed one is removed
+		// once, unchecked: a later try could remove a successor's lock.
+		await (
+			named
+				? releaseLockFile(lockPath, async (path) => (await lockPid(path)) === process.pid)
+				: rm(lockPath, { force: true })
+		).catch(() => {});
 	}
 }
