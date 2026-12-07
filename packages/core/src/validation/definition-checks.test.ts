@@ -5,8 +5,9 @@ import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { ExtensionFlagDef } from "../api/extension.ts";
 import { defineArg, defineFlag } from "../api/flags.ts";
+import type { CommandRecipeResult } from "../command/crust-types.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
-import type { CommandDefinitionBuilder, CommandRecipeResult } from "../command/crust.ts";
+import type { CommandDefinitionBuilder } from "../command/crust.ts";
 import { CrustError } from "../errors.ts";
 import type { DefinitionErrorReason } from "../errors.ts";
 

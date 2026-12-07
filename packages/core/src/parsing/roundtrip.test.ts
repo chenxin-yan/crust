@@ -3,7 +3,7 @@ import { inspect, isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeNode } from "../../tests/helpers.ts";
-import { resolveTypedPath } from "../command/invocation.ts";
+import { resolveTypedPath } from "../command/dispatch.ts";
 import type { CommandNode } from "../command/node.ts";
 import { resolveCommand } from "../command/router.ts";
 import type { CommandRoute } from "../command/router.ts";
