@@ -7,7 +7,7 @@ import {
 	rmSync,
 	statSync,
 } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -94,7 +94,7 @@ export const CRUST_CONFIG_KEYS = [
 ] as const;
 
 /** The `crust` block of the user's package.json, shape-validated. */
-export type CrustConfig = {
+type CrustConfig = {
 	runtime?: BuildRuntime;
 	artifact?: ArtifactKind;
 	targets?: Array<string>;
@@ -217,7 +217,6 @@ const rejectCrustPackage = (quoted: string, detail: string): never => {
 function validateExternal(
 	external: ReadonlyArray<string>,
 	pkg: JsonObject,
-	runtime: BuildRuntime,
 	configuredArtifact: ArtifactKind | undefined,
 ): void {
 	if (external.length === 0) {
@@ -296,7 +295,7 @@ function printBuildReport(command: string, report: BuildReport, stdout: LineIO["
 	}
 }
 
-export function resolveEnvFilePaths(
+function resolveEnvFilePaths(
 	cwd: string,
 	envFiles: ReadonlyArray<string> | undefined,
 ): Array<string> {
@@ -482,7 +481,7 @@ type CommonBuildPlan = DistributeBuildPlan & {
  * The publishable `.crust/` tree: a root-only runtime package, or a root
  * launcher package plus one platform package per binary target.
  */
-export type BuildPlan = CommonBuildPlan &
+type BuildPlan = CommonBuildPlan &
 	(
 		| { runtime: "bun"; artifact: "binary"; targets: Array<BunTarget> }
 		| { runtime: "node"; artifact: "binary"; targets: Array<NodeTarget> }
@@ -544,7 +543,7 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 			"package.json crust.bunPlugins is not supported for node standalone binaries.\n  Remove crust.bunPlugins, or use artifact package or the bun runtime.",
 		);
 	}
-	validateExternal(external, userPackageJson, runtime, config.artifact);
+	validateExternal(external, userPackageJson, config.artifact);
 
 	const stageDir = resolve(cwd, CRUST_DIR);
 	const common = {
@@ -630,25 +629,46 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 		io.stdout(`${dim("Code cache:")} ${formatCodeCache(useCodeCache)}`);
 		// Bun bundles every command before tsdown, even without Command Snapshots.
 		const bunRunner = resolveBunBuildRunner();
-		const distribution: Distribution<NodeTarget> = {
-			table: NODE_TARGETS,
-			targets: plan.targets,
-			embeddedRuntimeVersion: compiler.version,
-			execute: (entry, outfile, target) =>
-				execNodeBinaryBuild(
-					entry,
-					outfile,
-					target,
-					plan,
-					compiler,
-					bunRunner,
-					io.stderr,
-					useCodeCache[target] === true,
-				),
-		};
 		return {
 			snapshotRunner: bunRunner,
-			stage: (reports) => runDistributeBuild(plan, distribution, io, reports),
+			stage: async (reports) => {
+				// The Bun bundle does not depend on the target: build it once per command.
+				const bundleDir = await mkdtemp(join(tmpdir(), "crust-node-bundle-"));
+				const bundles = new Map<string, string>();
+				const distribution: Distribution<NodeTarget> = {
+					table: NODE_TARGETS,
+					targets: plan.targets,
+					embeddedRuntimeVersion: compiler.version,
+					execute: async (entry, outfile, target) => {
+						let bundle = bundles.get(entry);
+						if (bundle === undefined) {
+							bundle = join(bundleDir, `${bundles.size}.mjs`);
+							await execScriptBuild(
+								"node",
+								resolve(plan.cwd, entry),
+								bundle,
+								{ ...plan, bunPlugins: [], external: [] },
+								bunRunner,
+							);
+							bundles.set(entry, bundle);
+						}
+						await execNodeBinaryBuild(
+							bundle,
+							outfile,
+							target,
+							plan,
+							compiler,
+							io.stderr,
+							useCodeCache[target] === true,
+						);
+					},
+				};
+				try {
+					return await runDistributeBuild(plan, distribution, io, reports);
+				} finally {
+					await rm(bundleDir, { recursive: true, force: true });
+				}
+			},
 		};
 	}
 	const compiler: BuildCompiler = await resolveBinaryCompiler(plan.userPackageJson, plan.cwd);
