@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 
 import { afterAll, beforeAll, expect, onTestFinished } from "vite-plus/test";
 
-export const hasBun = spawnSync("bun", ["--version"]).status === 0;
+export const hasBun: boolean = spawnSync("bun", ["--version"]).status === 0;
 
 function bun(args: ReadonlyArray<string>, env?: NodeJS.ProcessEnv): string {
 	const result = spawnSync("bun", args, { encoding: "utf8", env, timeout: 60_000 });
