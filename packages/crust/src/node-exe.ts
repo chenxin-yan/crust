@@ -378,7 +378,7 @@ const { resolveNodeBinary, getCachedBinaryPath } = await import(pathToFileURL(ex
 
 // @tsdown/exe unpacks straight into the cached path, so a build that provisions the same target
 // meanwhile gets a partial Node; this lock orders Crust builds only.
-// TODO: remove the lock once https://github.com/rolldown/tsdown/issues/NNNN is fixed.
+// TODO: remove the lock once https://github.com/rolldown/tsdown/issues/1164 is fixed.
 // A lock is dead when its owner, on this host, is gone, or when it was not refreshed for 30 s.
 const isDead = (lock) => {
 	try {
