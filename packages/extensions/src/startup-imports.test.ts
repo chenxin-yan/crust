@@ -7,7 +7,7 @@ import { Crust, defineCommand } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { importBudget, importGraph } from "../../crust/tests/perf-budget.ts";
+import { importGraph } from "../../crust/tests/perf-budget.ts";
 import { help } from "./help.ts";
 import { schema } from "./schema.ts";
 import { search } from "./search.ts";
@@ -58,15 +58,21 @@ describe("startup import graph", () => {
 		const lazyEntries = dynamicImports().filter((specifier) => isAbsolute(specifier));
 		expect(lazyEntries.length).toBeGreaterThan(0);
 		for (const lazy of lazyEntries) {
-			importBudget({
-				name: relative(srcDir, lazy),
-				entry: lazy,
-				// A lazy module that imports a startup module forces the bundler to split
-				// that module into a shared chunk, which every CLI then loads at startup.
-				// A static `node:*` import evaluates every lazy getter on the built-in;
-				// `process.getBuiltinModule()` at the call site skips that.
-				deny: [...[...root].filter((file) => isAbsolute(file)), "node:"],
-			});
+			const reached = [...graph.reach(lazy, "startup")];
+			// A lazy module that imports a startup module forces the bundler to split
+			// that module into a shared chunk, which every CLI then loads at startup.
+			expect(
+				reached.flatMap((file) =>
+					isAbsolute(file) && root.has(file) ? [relative(srcDir, file)] : [],
+				),
+				relative(srcDir, lazy),
+			).toEqual([]);
+			// A static `node:*` import evaluates every lazy getter on the built-in;
+			// `process.getBuiltinModule()` at the call site skips that.
+			expect(
+				reached.filter((specifier) => specifier.startsWith("node:")),
+				relative(srcDir, lazy),
+			).toEqual([]);
 		}
 	});
 });
