@@ -7,8 +7,6 @@ import { posix } from "node:path";
 import {
 	buildCommandDocumentation,
 	formatDescription,
-	markdownCodeSpan,
-	markdownFlagSpellings,
 	sectionsFor,
 	sharedInheritedFlags,
 } from "@crustjs/core/tooling";
@@ -18,6 +16,7 @@ import type {
 	DocumentationArg,
 	DocumentationFlag,
 } from "@crustjs/core/tooling";
+import { markdownCodeSpan, markdownFlagSpellings } from "@crustjs/utils/markdown";
 import type { BaseValueType } from "@crustjs/utils/primitive";
 
 import { SKILL_MD } from "./bundle.ts";

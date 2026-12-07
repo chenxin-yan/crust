@@ -3,13 +3,12 @@ import {
 	buildCommandDocumentation,
 	commandInputSchema,
 	formatDescription,
-	markdownCodeSpan,
-	markdownFlagSpellings,
 	sectionsFor,
 	sharedInheritedFlags,
 	walkCommandDocumentation,
 } from "@crustjs/core/tooling";
 import type { DocumentationFlag } from "@crustjs/core/tooling";
+import { markdownCodeSpan, markdownFlagSpellings } from "@crustjs/utils/markdown";
 
 import { resolveCommand } from "./resolve-command.ts";
 import type { CommandSchema } from "./schema.ts";

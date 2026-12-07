@@ -25,8 +25,6 @@ export {
 	formatDefault,
 	formatDescription,
 	listedChildren,
-	markdownCodeSpan,
-	markdownFlagSpellings,
 	sharedInheritedFlags,
 	walkCommandDocumentation,
 } from "./command/documentation.ts";
