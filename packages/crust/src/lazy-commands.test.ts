@@ -162,6 +162,11 @@ describe("commandModuleSource", () => {
 			READS("saved", "value"),
 		],
 		["a global", saving("const saved = process;"), READS("saved", "process")],
+		[
+			"an import named undefined",
+			`${core}import { value as undefined } from "./state.ts";\nconst saved = undefined;\nexport const show = defineCommand("show", {}, (c) => c.action(({ stdout }) => stdout(String(saved))));\n`,
+			READS("saved", "undefined"),
+		],
 	])("keeps a module whose top-level const reads %s eager", (_, js, reason) => {
 		expect(commandModuleSource(js).reason).toBe(reason);
 	});
@@ -170,6 +175,7 @@ describe("commandModuleSource", () => {
 		["its own function", saving("function own() {}\nconst saved = own;")],
 		["an earlier const of its own", saving('const first = "a";\nconst saved = { first };')],
 		["an import only inside a function", saving("const saved = () => value;")],
+		["undefined, NaN and Infinity", saving("const saved = [undefined, NaN, Infinity];")],
 	])("lets a module whose top-level const reads %s be lazy", (_, js) => {
 		expect(commandModuleSource(js)).toEqual({ exports: { show: "show" }, exportsDefinition: true });
 	});
