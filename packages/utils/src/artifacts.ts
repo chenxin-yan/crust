@@ -40,22 +40,14 @@ export function isCompiledExecutable(): boolean {
 }
 
 /**
- * True inside a Bun/Node bundle produced by `crust build`. `crust build` defines
- * `__CRUST_BUILT__` in every Bun/Node bundle so a staged bundle can be told apart from source;
- * it is tested with `typeof` so the bundler can replace it.
- */
-function isCrustBundle(): boolean {
-	return typeof __CRUST_BUILT__ !== "undefined";
-}
-
-/**
  * True when the CLI runs from source (`bun run`, `node`), including the entry
  * `crust build` runs to prepare its snapshot: neither a compiled executable nor a Crust-built
  * bundle. Artifacts then come from a checkout's last build, not from an installed CLI.
  */
 export function isSourceRun(): boolean {
 	// The bundle check first: a Crust-built bundle answers it without probing for an executable.
-	return !isCrustBundle() && !isCompiledExecutable();
+	// `crust build` defines `__CRUST_BUILT__` in every Bun/Node bundle, so the ternary folds.
+	return typeof __CRUST_BUILT__ === "undefined" ? !isCompiledExecutable() : false;
 }
 
 // Every segment must name something, which also rejects absolute paths and escapes.
@@ -93,17 +85,22 @@ export function artifactPath(path: string): string {
 		);
 	}
 
-	const { dirname, join, relative, resolve, sep } = process.getBuiltinModule("node:path");
+	const { dirname, join, resolve } = process.getBuiltinModule("node:path");
 	if (isCompiledExecutable()) {
 		return join(dirname(process.execPath), ...segments);
 	}
 
-	if (isCrustBundle()) {
-		// import.meta.dirname is the `bin/` of the bundle or one of its chunks, and Node
-		// realpaths it, unlike process.argv[1] through a node_modules/.bin symlink.
-		return resolve(import.meta.dirname, "..", ...segments);
+	// Tested by the `if` itself, so a Crust-built bundle drops the source branch.
+	if (typeof __CRUST_BUILT__ === "undefined") {
+		return sourceArtifactPath(path, segments);
 	}
+	// import.meta.dirname is the `bin/` of the bundle or one of its chunks, and Node
+	// realpaths it, unlike process.argv[1] through a node_modules/.bin symlink.
+	return resolve(import.meta.dirname, "..", ...segments);
+}
 
+function sourceArtifactPath(path: string, segments: ReadonlyArray<string>): string {
+	const { join, relative, resolve, sep } = process.getBuiltinModule("node:path");
 	const entrypoint = process.argv[1];
 	let sourceEntrypoint = entrypoint;
 	if (entrypoint) {

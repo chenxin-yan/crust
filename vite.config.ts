@@ -46,6 +46,10 @@ export default defineConfig({
 				name: "vite-plus",
 				specifier: "vite-plus/oxlint-plugin",
 			},
+			{
+				name: "crust-perf",
+				specifier: "./scripts/oxlint-crust-perf.ts",
+			},
 		],
 		categories: {
 			correctness: "error",
@@ -99,6 +103,7 @@ export default defineConfig({
 							],
 						},
 					],
+					"crust-perf/droppable-build-marker": "error",
 				},
 			},
 			{
@@ -112,6 +117,7 @@ export default defineConfig({
 				],
 				rules: {
 					"eslint/no-restricted-imports": "off",
+					"crust-perf/droppable-build-marker": "off",
 				},
 			},
 			{
@@ -138,6 +144,7 @@ export default defineConfig({
 					"vitest/require-mock-type-parameters": "off",
 					// Tests and the fixtures they spawn run outside a built CLI.
 					"eslint/no-restricted-imports": "off",
+					"crust-perf/droppable-build-marker": "off",
 				},
 			},
 			{
