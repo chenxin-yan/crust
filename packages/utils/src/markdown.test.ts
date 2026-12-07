@@ -1,0 +1,19 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { markdownCodeSpan } from "./markdown.ts";
+
+describe("markdownCodeSpan", () => {
+	it("fences text with one backtick more than its longest run of them", () => {
+		expect(markdownCodeSpan("--out")).toBe("`--out`");
+		expect(markdownCodeSpan("a`b")).toBe("``a`b``");
+		expect(markdownCodeSpan("c``d")).toBe("```c``d```");
+	});
+
+	it("pads text that CommonMark would otherwise misread at its ends", () => {
+		expect(markdownCodeSpan("`a")).toBe("`` `a ``");
+		expect(markdownCodeSpan("a`")).toBe("`` a` ``");
+		expect(markdownCodeSpan(" a ")).toBe("`  a  `");
+		expect(markdownCodeSpan(" a")).toBe("` a`");
+		expect(markdownCodeSpan(" ")).toBe("` `");
+	});
+});

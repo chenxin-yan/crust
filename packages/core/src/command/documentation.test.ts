@@ -9,7 +9,6 @@ import {
 	formatDefault,
 	formatDescription,
 	listedChildren,
-	markdownCodeSpan,
 	sharedInheritedFlags,
 } from "./documentation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
@@ -53,22 +52,6 @@ describe("formatDescription", () => {
 		expect(
 			formatDescription({ description: "Old", default: "x", env: "OLD", deprecated: "Use --new." }),
 		).toBe('Old [deprecated: Use --new.] [env: OLD] [default: "x"]');
-	});
-});
-
-describe("markdownCodeSpan", () => {
-	it("fences text with one backtick more than its longest run of them", () => {
-		expect(markdownCodeSpan("--out")).toBe("`--out`");
-		expect(markdownCodeSpan("a`b")).toBe("``a`b``");
-		expect(markdownCodeSpan("c``d")).toBe("```c``d```");
-	});
-
-	it("pads text that CommonMark would otherwise misread at its ends", () => {
-		expect(markdownCodeSpan("`a")).toBe("`` `a ``");
-		expect(markdownCodeSpan("a`")).toBe("`` a` ``");
-		expect(markdownCodeSpan(" a ")).toBe("`  a  `");
-		expect(markdownCodeSpan(" a")).toBe("` a`");
-		expect(markdownCodeSpan(" ")).toBe("` `");
 	});
 });
 
@@ -232,6 +215,23 @@ describe("buildCommandDocumentation", () => {
 		expect(model.flags[1]).toMatchObject({ negatable: false, spellings: ["--help"] });
 		// Accepted, but help does not offer it.
 		expect(model.flags[2]).toMatchObject({ negatable: true, spellings: ["--trace"] });
+	});
+
+	it("marks a count flag and a multiple flag repeatable, and a plain flag not", async () => {
+		const model = await docs(
+			new Crust("app")
+				.flags({
+					verbose: { type: "count" },
+					tag: { type: "string", multiple: true },
+					out: { type: "string" },
+				})
+				.action(() => {}),
+		);
+		expect(model.flags.map((flag) => [flag.name, flag.multiple, flag.repeatable])).toEqual([
+			["verbose", false, true],
+			["tag", true, true],
+			["out", false, false],
+		]);
 	});
 
 	it("leaves hidden flags out, and marks deprecated flags and commands", async () => {
