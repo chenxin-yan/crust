@@ -27,7 +27,12 @@ function themeFromStyle(s: Pick<PlainStyle, "bold" | "green" | "magenta" | "red"
  * Default theme; its TTY check reads `process.stdout`. Spinners fill unset
  * theme slots with these styles detected from their own sink instead.
  */
-export const defaultTheme: ProgressTheme = themeFromStyle({ bold, green, magenta, red });
+export const defaultTheme: ProgressTheme = /* @__PURE__ */ themeFromStyle({
+	bold,
+	green,
+	magenta,
+	red,
+});
 
 /**
  * {@link defaultTheme} with color support detected from `sink` rather than stdout, so a spinner

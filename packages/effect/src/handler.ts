@@ -20,7 +20,7 @@ const HandlerInputBase: Context.ServiceClass<
 	HandlerInput,
 	"@crustjs/effect/HandlerInput",
 	ActionInput
-> = Context.Service<HandlerInput, ActionInput>()("@crustjs/effect/HandlerInput");
+> = /* @__PURE__ */ Context.Service<HandlerInput, ActionInput>()("@crustjs/effect/HandlerInput");
 
 /** The invocation input, provided to every {@link handler} program so {@link service} can pull plain Contexts. */
 export class HandlerInput extends HandlerInputBase {}

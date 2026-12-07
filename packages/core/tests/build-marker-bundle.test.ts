@@ -31,6 +31,14 @@ await new Crust("context-cli")
 	.execute();
 `;
 
+// A program that defines an Extension, whose builder has definition checks of its own.
+const EXTENSION_ENTRY_SOURCE = `import { Crust, defineExtension } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+await new Crust("extension-cli")
+	.extend(defineExtension("tagger").owns("tag"))
+	.action(({ stdout }) => stdout("action ran"))
+	.execute();
+`;
+
 let fixtureDir: string;
 
 beforeAll(() => {
@@ -38,6 +46,7 @@ beforeAll(() => {
 	fixtureDir = mkdtempSync(join(tmpdir(), "crust-build-marker-"));
 	writeFileSync(join(fixtureDir, "entry.ts"), ENTRY_SOURCE);
 	writeFileSync(join(fixtureDir, "context-entry.ts"), CONTEXT_ENTRY_SOURCE);
+	writeFileSync(join(fixtureDir, "extension-entry.ts"), EXTENSION_ENTRY_SOURCE);
 });
 
 afterAll(() => rmSync(fixtureDir, { recursive: true, force: true }));
@@ -72,6 +81,8 @@ describe("finished Bun/Node bundle with the build marker", () => {
 		const text = readFileSync(bundlePath, "utf8");
 		expect(text).not.toContain("CRUST_INTERNAL_SNAPSHOT_PATH");
 		expect(text).not.toContain("build-report.json");
+		// A definition check TypeScript also makes.
+		expect(text).not.toContain("omit the key instead");
 
 		const snapshotPath = join(fixtureDir, "marked-snapshot.json");
 		const { stdout, stderr, exitCode } = runWithSnapshotEnv(bundlePath, snapshotPath);
@@ -79,6 +90,19 @@ describe("finished Bun/Node bundle with the build marker", () => {
 		expect(exitCode).toBe(0);
 		expect(stdout).toContain("action ran");
 		expect(existsSync(snapshotPath)).toBe(false);
+	});
+
+	it("compiles out the Extension builder's definition checks", () => {
+		const bundlePath = bundle(
+			"marked-extension",
+			{ "process.env.CRUST_INTERNAL_BUILD": '"1"' },
+			"extension-entry.ts",
+		);
+		// The keys `.owns()` refuses because a snapshot sets them itself.
+		expect(readFileSync(bundlePath, "utf8")).not.toContain('"inherited","toJSON"');
+		const result = spawnSync("bun", [bundlePath], { encoding: "utf8", timeout: 30_000 });
+		expect(result.stderr).toBe("");
+		expect(result.stdout).toBe("action ran\n");
 	});
 
 	it("keeps the snapshot protocol when bundled without the marker", () => {
