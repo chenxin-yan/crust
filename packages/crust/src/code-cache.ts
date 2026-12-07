@@ -91,8 +91,7 @@ export function toScriptBody(output: string): { body: string } | { reason: strin
  * Turns the Node package bundle at `outfile` into a launcher and the bundle it runs, `_<name>.js`
  * beside it, when the bundle can be a script body ({@link toScriptBody}); otherwise leaves the
  * bundle as it is and returns the reason. `buildLauncher` bundles the launcher source at the
- * path it is given to `outfile`, so a precomputed-output check imported first runs before the
- * launcher reads the bundle.
+ * path it is given to `outfile`.
  */
 export async function installCodeCacheLauncher(
 	outfile: string,
@@ -146,17 +145,14 @@ export async function installCodeCacheLauncher(
  *   uses its own cache whatever its age, and reading it does not touch it, which would cost every
  *   run a write, so a cache in use is removed only by another install's writing run once it is 30
  *   days old, and then written again.
- * - Never: under Bun, with `NODE_DISABLE_COMPILE_CACHE` set (Node's own switch, any value), or
- *   for an argv ending in `--help` or `--version`, which the precomputed-output check (bundled
- *   into the launcher ahead of this code) answers when it can. Any failure runs the bundle
- *   without a cache.
+ * - Never: under Bun or with `NODE_DISABLE_COMPILE_CACHE` set (Node's own switch, any value).
+ *   Any failure runs the bundle without a cache.
  */
 function codeCacheLauncherSource(command: string, bundleName: string, buildKey: string): string {
 	return `const fs = process.getBuiltinModule("node:fs");
 const path = process.getBuiltinModule("node:path");
 const filename = path.join(import.meta.dirname, ${JSON.stringify(bundleName)});
-const last = process.argv.at(-1);
-const useCache = last !== "--help" && last !== "--version" && process.versions.bun === undefined && process.env.NODE_DISABLE_COMPILE_CACHE === undefined;
+const useCache = process.versions.bun === undefined && process.env.NODE_DISABLE_COMPILE_CACHE === undefined;
 const before = useCache ? fs.statSync(filename) : undefined;
 // By path, which Node reads faster than through a descriptor.
 const source = fs.readFileSync(filename, "utf8");

@@ -461,7 +461,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 					name: "lazyapp",
 					version: "0.1.0",
 					bin: { lazyapp: "cli.ts" },
-					crust: { runtime: "node", artifact: "package", lazy, precompute: false },
+					crust: { runtime: "node", artifact: "package", lazy },
 				}),
 				"hello.ts": command("hello"),
 				"cli.ts":
@@ -521,7 +521,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 				name: "nameapp",
 				version: "0.1.0",
 				bin: { nameapp: "cli.ts" },
-				crust: { runtime: "node", artifact: "package", precompute: false },
+				crust: { runtime: "node", artifact: "package" },
 			}),
 			"config.ts": 'export const NAME = process.env.APP_DEPLOY_NAME ?? "deploy";\n',
 			"named.ts":
@@ -556,7 +556,6 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 				crust: {
 					runtime: "node",
 					artifact: "package",
-					precompute: false,
 					bunPlugins: ["./plugin.ts"],
 				},
 			}),
