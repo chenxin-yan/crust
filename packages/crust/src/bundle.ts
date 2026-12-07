@@ -451,11 +451,12 @@ async function runBunPluginDriver(
 	try {
 		// The runtime loads env files before the script runs, so `env: "PUBLIC_*"`
 		// inlines the same values as the CLI path's --env-file/--env flags.
-		// The constants too: lazy command discovery imports command modules from source in this
-		// process, as the Command Snapshot's entry run does.
+		// No `--define` for this Bun: it would replace the constants in the driver's own code too.
+		// Lazy command discovery imports command modules here with only the `process.env.NAME`
+		// constants, as variables.
 		await runBuildProcess(
 			runner,
-			[...toBunEnvFileArgs(envFiles), ...toBunDefineArgs(define), driverPath],
+			[...toBunEnvFileArgs(envFiles), driverPath],
 			outfilePath,
 			cwd,
 			define,

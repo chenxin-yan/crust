@@ -333,6 +333,43 @@ await new Crust("release-cli", { version: release })
 			channel: "stable",
 		});
 	}, 60_000);
+
+	// The launcher finds the bundle beside it with its own `import.meta.dirname`.
+	it.skipIf(which("node") === null)(
+		"keeps define constants out of the launcher crust generates",
+		async () => {
+			process.cwd = () => tmpDir;
+			writeFileSync(
+				join(tmpDir, "src", "dir-cli.ts"),
+				`import { Crust } from ${JSON.stringify(corePath)};
+await new Crust("dir-cli").action(() => console.log(import.meta.dirname)).execute();
+`,
+			);
+			writePackageJson(tmpDir, {
+				...basePackageJson,
+				bin: { "dir-cli": "src/dir-cli.ts" },
+				crust: {
+					runtime: "node",
+					artifact: "package",
+					define: { "import.meta.dirname": "/app/assets" },
+				},
+			});
+			const built = await captureExecute(new Crust("test").add(buildCommand), [
+				"build",
+				"--no-typecheck",
+			]);
+			expect(built.exitCode, built.stderr).toBe(0);
+			expect(built.stdout).toContain("on for dir-cli");
+			const run = await runBoundedProcess(
+				which("node")!,
+				[join(tmpDir, ".crust", "root", "bin", "dir-cli.js")],
+				{ cwd: tmpDir, env: {}, timeout: 10_000 },
+			);
+			expect(run.stderr).toBe("");
+			expect(run.stdout).toBe("/app/assets\n");
+		},
+		60_000,
+	);
 });
 
 // ────────────────────────────────────────────────────────────────────────────

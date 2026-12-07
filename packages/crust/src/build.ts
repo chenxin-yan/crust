@@ -790,7 +790,8 @@ async function buildPackageBundle(
 					"node",
 					launcherEntry,
 					outfile,
-					{ ...plan, bunPlugins: [], external: [] },
+					// Crust's own code: a project constant must not replace what the launcher reads.
+					{ ...plan, bunPlugins: [], external: [], define: {} },
 					runner,
 				);
 			});
@@ -812,7 +813,7 @@ async function buildPackageBundle(
 						target,
 						launcherEntry,
 						outfile,
-						{ ...plan, bunPlugins: [], external: [] },
+						{ ...plan, bunPlugins: [], external: [], define: {} },
 						runner,
 					);
 				},

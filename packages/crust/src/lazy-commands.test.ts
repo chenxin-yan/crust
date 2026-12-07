@@ -416,18 +416,19 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		]);
 	}, 60_000);
 
-	it("imports a command module with the build's constants, as the Command Snapshot pass does", async () => {
+	it("imports a command module with the build's process.env constants set", async () => {
 		const dir = project("constants", {
-			"label.ts": "export const label = __LABEL__;\n",
+			"label.ts": "export const label = process.env.APP_LABEL!.toUpperCase();\n",
 			"hello.ts": command(
 				"hello",
 				'import { label } from "./label.ts";\nconst other = () => label;\n',
 			),
 			"cli.ts": 'import { hello } from "./hello.ts";\nconsole.log(hello.name);\n',
 		});
+		// A constant that names what the driver itself calls stays out of the driver.
 		const { modules, kept } = await discoverLazyCommands("node", join(dir, "cli.ts"), {
 			...settings(dir),
-			define: { __LABEL__: '"stable"' },
+			define: { "process.env.APP_LABEL": '"stable"', Bun: "null" },
 		});
 		expect(kept).toEqual([]);
 		expect(Object.keys(modules)).toEqual([join(dir, "hello.ts")]);
