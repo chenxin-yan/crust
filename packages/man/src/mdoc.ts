@@ -1,9 +1,4 @@
-import {
-	buildCommandDocumentation,
-	formatDescription,
-	isRepeatable,
-	sectionsFor,
-} from "@crustjs/core/tooling";
+import { buildCommandDocumentation, formatDescription, sectionsFor } from "@crustjs/core/tooling";
 import type {
 	CommandSnapshot,
 	CommandDocumentation,
@@ -41,7 +36,7 @@ function flagMacro(spelling: string): string {
 	return spelling.startsWith("--") ? `Fl Fl ${spelling.slice(2)}` : `Fl ${spelling.slice(1)}`;
 }
 function repeats(flag: DocumentationFlag): string {
-	return isRepeatable(flag) ? " ..." : "";
+	return flag.repeatable ? " ..." : "";
 }
 function flagMacros(flag: DocumentationFlag): string {
 	const value = flag.valueName === undefined ? "" : ` Ar ${macroArgument(flag.valueName)}`;

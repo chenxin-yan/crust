@@ -24,7 +24,6 @@ export {
 	buildCommandDocumentation,
 	formatDefault,
 	formatDescription,
-	isRepeatable,
 	listedChildren,
 	markdownCodeSpan,
 	markdownFlagSpellings,

@@ -7,7 +7,6 @@ import { posix } from "node:path";
 import {
 	buildCommandDocumentation,
 	formatDescription,
-	isRepeatable,
 	markdownCodeSpan,
 	markdownFlagSpellings,
 	sectionsFor,
@@ -536,10 +535,7 @@ function flagRow(flag: DocumentationFlag): string {
 
 function formatFieldDescription(field: DocumentationArg | DocumentationFlag): string {
 	const flag = "multiple" in field ? field : undefined;
-	const description = [
-		field.description,
-		flag && isRepeatable(flag) ? "Can be specified multiple times" : "",
-	]
+	const description = [field.description, flag?.repeatable ? "Can be specified multiple times" : ""]
 		.filter(Boolean)
 		.join(". ");
 	// Not `field` itself: an Extension's argument field may share a name formatDescription reads.

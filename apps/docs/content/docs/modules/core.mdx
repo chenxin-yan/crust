@@ -71,12 +71,13 @@ An entry's `children` are documented the first time they are read, and documenti
 
 `formatDescription()` takes a documentation entry or flag, or an object with any of their `description`, `default`, `choices`, `env` and `deprecated`, and an optional function that styles each annotation: `formatDescription(flag, dim)`. For an argument, pass its `description`, `default` and `choices`, not the argument: an Extension's own argument field may be named `env` or `deprecated`.
 
+A documented flag's `repeatable` is `true` when the flag can be given more than once: a `multiple` flag, or a `count` flag, which counts its occurrences. A renderer that marks repetition reads `repeatable`, not `multiple`.
+
 | Export                                                                             | Role                                                                 |
 | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | `BUILD_OUT_DIR_ENV` / `SNAPSHOT_PATH_ENV`                                          | Environment variable names for the first-party subprocess protocol   |
 | `buildCommandDocumentation()`                                                      | Builds a renderer-ready documentation tree from a Command Snapshot   |
 | `formatDefault()` / `formatDescription()`                                          | Formats defaults, and descriptions with their annotations            |
-| `isRepeatable()`                                                                   | Whether a documented flag can repeat: `multiple` or `count`          |
 | `markdownCodeSpan()`                                                               | Text as a Markdown code span that keeps the backticks in it          |
 | `markdownFlagSpellings()`                                                          | A documented flag's spellings as Markdown code spans                 |
 | `walkCommandDocumentation()`                                                       | Every command in a documentation tree with its parent, depth first   |

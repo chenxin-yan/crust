@@ -51,11 +51,6 @@ export function formatDescription(
 	return parts.join(" ");
 }
 
-/** Whether `flag` can be given more than once: a `multiple` flag, or a `count` flag, which counts its occurrences. */
-export function isRepeatable(flag: DocumentationFlag): boolean {
-	return flag.multiple || flag.type === "count";
-}
-
 /**
  * `text` as a Markdown code span, for a name that may hold backticks: fenced by one backtick more
  * than its longest run of them, and padded with a space on each side, which CommonMark strips, when
@@ -127,6 +122,7 @@ export interface DocumentationArg {
  *   type: "string",
  *   required: false,
  *   multiple: false,
+ *   repeatable: false,
  * }
  * ```
  */
@@ -155,6 +151,11 @@ export interface DocumentationFlag {
 	readonly required: boolean;
 	/** `true` when the flag can repeat and collects values into an array. */
 	readonly multiple: boolean;
+	/**
+	 * `true` when the flag can be given more than once: a `multiple` flag, or a `count` flag, which
+	 * counts its occurrences. Read this, not `multiple`, to document repetition.
+	 */
+	readonly repeatable: boolean;
 	/**
 	 * The value's name to document, `"bytes"` in `--memory <bytes>`: the flag's `valueName`,
 	 * else its type; absent for a flag that takes no value (`boolean`, `count`).
@@ -328,6 +329,7 @@ function documentationFlags(
 			description: def.description,
 			required: def.required === true,
 			multiple: def.multiple === true,
+			repeatable: def.multiple === true || def.type === "count",
 			valueName:
 				def.type === "boolean" || def.type === "count" ? undefined : (def.valueName ?? def.type),
 			choices: def.choices ?? schemaChoices(def, def.multiple),

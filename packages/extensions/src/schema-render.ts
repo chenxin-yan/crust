@@ -3,7 +3,6 @@ import {
 	buildCommandDocumentation,
 	commandInputSchema,
 	formatDescription,
-	isRepeatable,
 	markdownCodeSpan,
 	markdownFlagSpellings,
 	sectionsFor,
@@ -43,7 +42,7 @@ function item(token: string, label: string, description: string): string {
 function flagItem(flag: DocumentationFlag): string {
 	return item(
 		markdownFlagSpellings(flag),
-		valueLabel(flag.type, isRepeatable(flag), flag.required),
+		valueLabel(flag.type, flag.repeatable, flag.required),
 		formatDescription(flag),
 	);
 }

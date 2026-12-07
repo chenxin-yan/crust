@@ -234,6 +234,23 @@ describe("buildCommandDocumentation", () => {
 		expect(model.flags[2]).toMatchObject({ negatable: true, spellings: ["--trace"] });
 	});
 
+	it("marks a count flag and a multiple flag repeatable, and a plain flag not", async () => {
+		const model = await docs(
+			new Crust("app")
+				.flags({
+					verbose: { type: "count" },
+					tag: { type: "string", multiple: true },
+					out: { type: "string" },
+				})
+				.action(() => {}),
+		);
+		expect(model.flags.map((flag) => [flag.name, flag.multiple, flag.repeatable])).toEqual([
+			["verbose", false, true],
+			["tag", true, true],
+			["out", false, false],
+		]);
+	});
+
 	it("leaves hidden flags out, and marks deprecated flags and commands", async () => {
 		const model = await docs(
 			new Crust("app")
