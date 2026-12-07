@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vite-
 
 import { spinner, withTerminalIO } from "./spinner.ts";
 import type { TerminalOutput } from "./spinner.ts";
-import { createFakeSink } from "./test-helpers.ts";
+import { createFakeSink, stubTerminalFds } from "./test-helpers.ts";
 
 // Keep frames plain; the default theme follows the sink's TTY state (see "default theme color").
 beforeAll(() => vi.stubEnv("FORCE_COLOR", "0"));
@@ -251,7 +251,7 @@ describe("spinner — process output", () => {
 		() => {
 			const { sink, writes } = createFakeSink(true);
 			const lines: Array<string> = [];
-			vi.spyOn(process.getBuiltinModule("node:tty"), "isatty").mockReturnValue(true);
+			stubTerminalFds(() => true);
 			vi.spyOn(process.getBuiltinModule("node:fs"), "writeSync").mockImplementation(((
 				_fd: number,
 				buffer: Uint8Array,
@@ -289,7 +289,7 @@ describe("spinner — process output", () => {
 describe("spinner — sink resolution", () => {
 	it("writes the default sink through Core's stderr writer and reads its TTY state from fd 2", () => {
 		const output: Array<string> = [];
-		vi.spyOn(process.getBuiltinModule("node:tty"), "isatty").mockImplementation((fd) => fd === 2);
+		stubTerminalFds((fd) => fd === 2);
 		// The shared writer targets fd 2, or `process.stderr` on Windows.
 		if (process.platform === "win32") {
 			vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {

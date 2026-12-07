@@ -3,7 +3,7 @@ import { Terminal } from "@xterm/headless";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { progressGroup } from "./progress-group.ts";
-import { createFakeSink } from "./test-helpers.ts";
+import { createFakeSink, stubTerminalFds } from "./test-helpers.ts";
 
 beforeAll(() => vi.stubEnv("FORCE_COLOR", "0"));
 afterAll(() => vi.unstubAllEnvs());
@@ -165,7 +165,7 @@ describe("progressGroup on a terminal", () => {
 		"moves its rows below a line written through Crust's process output",
 		async () => {
 			const { terminal, group, screen } = setup();
-			vi.spyOn(process.getBuiltinModule("node:tty"), "isatty").mockReturnValue(true);
+			stubTerminalFds(() => true);
 			vi.spyOn(process.getBuiltinModule("node:fs"), "writeSync").mockImplementation(((
 				_fd: number,
 				buffer: Uint8Array,

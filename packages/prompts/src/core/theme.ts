@@ -40,7 +40,8 @@ export const defaultTheme: PromptTheme = themeFromStyle({ bold, cyan, dim, green
 
 /** {@link defaultTheme} with color support detected from `output` rather than stdout. */
 export function defaultThemeFor(output: { readonly isTTY?: boolean | undefined }): PromptTheme {
-	// Same TTY state as stdout: the late-bound default already decides, without building a style.
+	// Same TTY state as the default theme's styles read (the stream, not descriptor 1, which in a
+	// worker thread can be a terminal while the stream is not): they already decide, without a new style.
 	if ((output.isTTY ?? false) === (process.stdout?.isTTY ?? false)) {
 		return defaultTheme;
 	}

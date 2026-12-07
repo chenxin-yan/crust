@@ -34,15 +34,14 @@ export async function resolveShortCircuit<Input, Answer>(
 		};
 	}
 
-	const promptIO = resolvePromptIO(io);
-	if (!canPrompt(promptIO) && options.default !== undefined) {
+	if (options.default !== undefined && !canPrompt(io)) {
 		return {
 			shortCircuited: true,
 			value: parse ? await parse(options.default, "default") : options.default,
 		};
 	}
 
-	return { shortCircuited: false, promptIO };
+	return { shortCircuited: false, promptIO: resolvePromptIO(io) };
 }
 
 /**
