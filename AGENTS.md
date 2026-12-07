@@ -20,6 +20,12 @@ A bundler drops an unused import and keeps every method, and every branch behind
 
 Inside Core, reach optional code through the value that needs it, as `contextRuntimeIn()` reaches the Context runtime a Context carries, so that a program without such a value has no reference to the code.
 
+Builder methods infer state from the receiver; return types get no wrapper aliases.
+
+Import statically from modules split for tree-shaking; `import()` only a dependency with side effects, or code to load when an action runs, not when its command is described.
+
+Lint (`no-restricted-imports`, `crust-perf/*`) enforces lazy built-ins, the build marker and `isTerminal()`.
+
 ## Paths
 
 A relative path resolves against the place it was written. Resolve it once at the public boundary, pass absolute paths inward, and state the base in the option's JSDoc. Helpers, with the details in their JSDoc: `@crustjs/utils/path`.
