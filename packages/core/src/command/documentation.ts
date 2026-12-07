@@ -277,7 +277,7 @@ function documentationFlags(
 			name,
 			spellings: Object.freeze([
 				...(def.short ? [`-${def.short}`] : []),
-				...long.flatMap((spelling) => (spelling.length === 1 ? [`-${spelling}`] : [])),
+				...long.flatMap((spelling) => (Array.from(spelling).length === 1 ? [`-${spelling}`] : [])),
 				...long.map((spelling) => `--${spelling}`),
 				...(def.negatable && def.default === true
 					? long.map((spelling) => `--no-${spelling}`)

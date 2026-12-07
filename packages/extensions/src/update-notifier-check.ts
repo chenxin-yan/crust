@@ -2,7 +2,8 @@
 // @crustjs/extensions — Update notifier check (loaded only when a check runs)
 // ────────────────────────────────────────────────────────────────────────────
 
-import { bold, cyan, dim, green, padEnd, stringWidth, yellow } from "@crustjs/style";
+import type { OutputStream } from "@crustjs/core";
+import { createPlainStyle, padEnd, stringWidth } from "@crustjs/style";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { packageManagerFromUserAgent } from "@crustjs/utils/package-manager";
 
@@ -24,7 +25,7 @@ export interface UpdateCheck {
 	readonly updateCommand: UpdateNotifierOptions["updateCommand"];
 	readonly updateDocsUrl: string | undefined;
 	readonly cache: UpdateNotifierOptions["cache"];
-	readonly stderr: (text: string) => void;
+	readonly stderr: OutputStream;
 	/** The invocation's signal: Ctrl+C or SIGTERM during the check ends it at once. */
 	readonly signal?: AbortSignal | undefined;
 }
@@ -262,16 +263,19 @@ function detectPackageManagerFromExecPath(
 	}
 
 	const executable = process.getBuiltinModule("node:path").basename(execPath).toLowerCase();
-	if (executable === "bun" || executable.startsWith("bun-")) {
+	// `bun`, `bun.exe`, `pnpm.cjs`, `pnpm.cmd`, `yarn.js`, `yarn-4.5.0.cjs`, `npm-cli.js`.
+	const isNamed = (name: string) =>
+		executable === name || executable.startsWith(`${name}-`) || executable.startsWith(`${name}.`);
+	if (isNamed("bun")) {
 		return "bun";
 	}
-	if (executable === "pnpm" || executable.startsWith("pnpm-")) {
+	if (isNamed("pnpm")) {
 		return "pnpm";
 	}
-	if (executable === "yarn" || executable.startsWith("yarn-")) {
+	if (isNamed("yarn")) {
 		return "yarn";
 	}
-	if (executable === "npm" || executable.startsWith("npm-")) {
+	if (isNamed("npm")) {
 		return "npm";
 	}
 	return null;
@@ -433,9 +437,12 @@ function emitUpdateNotice(
 	latestVersion: string,
 	updateCommand: string | undefined,
 	updateDocsUrl: string | undefined,
-	stderr: (text: string) => void,
+	stderr: OutputStream,
 ): void {
 	const PADDING = 3;
+	const { bold, cyan, dim, green, yellow } = createPlainStyle({
+		overrides: { isTTY: stderr.isTTY },
+	});
 
 	const contentLines = [
 		`Update available  ${dim(currentVersion)} ${yellow("→")} ${bold(green(latestVersion))}`,
