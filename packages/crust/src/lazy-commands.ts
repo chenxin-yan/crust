@@ -58,9 +58,9 @@ const namesNoBinding = (parent: AnyNode | undefined, key: string): boolean => {
  *   `FunctionDeclaration`, and `ExportNamedDeclaration` of such a `const` or of specifiers
  *   without `source`.
  * - A top-level `const` initializer runs nothing by its shape: literals, identifiers, arrow and
- *   function expressions, object and array literals of these, and a `defineCommand()` call
- *   (imported from `@crustjs/core`) with any chain of method calls after it, each with such
- *   arguments. A template literal's substitutions and a computed key hold only what becomes text
+ *   function expressions, object (without getters or setters) and array literals of these, and a
+ *   `defineCommand()` call (imported from `@crustjs/core`) with any chain of method calls after
+ *   it, each with such arguments. A template literal's substitutions and a computed key hold only what becomes text
  *   without running code (literals, templates of them, and `const`s of those): converting an
  *   object would call its `toString`.
  * - No `import.meta`, and no read of `require`, `module`, `exports`, `__dirname` or
@@ -160,6 +160,8 @@ export function commandModuleSource(js: string): CommandModuleSource {
 				return node.properties.every(
 					(property) =>
 						property.type === "Property" &&
+						// A getter or setter runs when whoever receives the object reads or copies it.
+						property.kind === "init" &&
 						(!property.computed || primitive(property.key)) &&
 						pure(property.value),
 				);
