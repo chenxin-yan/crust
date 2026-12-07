@@ -346,7 +346,7 @@ deploying to acme
 $ deploy --all --org-id acme
 Error: Flags "--all" and "--org-id" cannot be used together
 $ deploy
-Error: Missing one of the required flags "--org-id", "--all"
+Error: Missing one of the required flags "--org-id", "--all": set $DEPLOY_ORG_ID
 $ DEPLOY_ORG_ID=acme deploy --all
 deploying to every org
 ```

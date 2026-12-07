@@ -951,6 +951,13 @@ describe("parseArgs \u2014 env fallback", () => {
 		expect(missing(["api", "--token", "t", "--region", "eu"], stored, profile)).toBe(
 			'Missing required flag "--name"',
 		);
+		// Blank hints are dropped instead of leaving a trailing `: set ` or ` or `.
+		expect(
+			missing(["api", "--token", "t", "--region", "eu"], { flags: { name: ["", "   "] } }),
+		).toBe('Missing required flag "--name"');
+		expect(missing(["api"], { flags: { token: ["", '"token" in app.json', "  "] } })).toBe(
+			'Missing required flag "--token": set $APP_TOKEN or "token" in app.json',
+		);
 	});
 
 	it("names no place for a required list given empty, a prototype member's name, or a hidden member", () => {
@@ -1554,7 +1561,27 @@ describe("parseFlagValues", () => {
 		});
 		await expect(
 			parseFlagValues({ key: { type: "string", required: true, env: "KEY" } }, {}),
-		).rejects.toMatchObject({ code: "VALIDATION" });
+		).rejects.toMatchObject({
+			code: "VALIDATION",
+			message: 'Missing required flag "--key": set $KEY',
+		});
+		// A set variable whose `parse` drops it to undefined already came from `$KEY`.
+		await expect(
+			parseFlagValues(
+				{
+					key: {
+						type: "string",
+						required: true,
+						env: "KEY",
+						parse: (raw: string) => (raw.trim() === "" ? undefined : raw),
+					},
+				},
+				{ KEY: "   " },
+			),
+		).rejects.toMatchObject({
+			code: "VALIDATION",
+			message: 'Missing required flag "--key"',
+		});
 	});
 
 	it("checks requires against the variables given", async () => {

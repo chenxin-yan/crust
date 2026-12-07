@@ -554,7 +554,7 @@ function settableIn(
 			// hasOwn: a flag named `constructor` must not read Object.prototype as its hint.
 			return named && Object.hasOwn(named, name) ? (named[name] ?? []) : [];
 		}),
-	];
+	].filter((place) => place.trim() !== "");
 	return places.length > 0 ? `: set ${places.join(" or ")}` : "";
 }
 
@@ -1274,14 +1274,11 @@ export async function parseFlagValues<const F extends FlagsDef>(
 	}
 	const input = applyEnvAndDelimiter(flags, {}, env);
 	const resolved = resolveFlags(flags, input, coerceFlagValue);
-	validateRequiredFlags(flags, resolved);
-	validateRequires(
-		flags,
-		resolved,
-		valueSources(Object.entries(flags), (name) =>
-			Object.hasOwn(input, name) && input[name] !== undefined ? "env" : undefined,
-		),
+	const sources = valueSources(Object.entries(flags), (name) =>
+		Object.hasOwn(input, name) && input[name] !== undefined ? "env" : undefined,
 	);
+	validateRequiredFlags(flags, resolved, undefined, sources);
+	validateRequires(flags, resolved, sources);
 	const validated = await applySchemas(
 		{ args: [], effectiveFlags: flags },
 		{ args: {}, flags: resolved },

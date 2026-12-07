@@ -652,13 +652,14 @@ export function defineConfig<
 		}
 		const read = await readFiles((line) => ctx.stderr(line));
 		const flags: Record<string, string | Array<string>> = {};
-		const hints: Record<string, string> = {};
+		let hints: Record<string, string> | undefined;
 		for (const { flagName, flag, key, def } of wanted) {
 			// Converted here, so an error names the file; core converts the same words again.
 			const file = await fromFiles(key, def, read);
 			if (file === undefined) {
 				// Core names a hint only for a required flag.
 				if (flag.required) {
+					hints ??= {};
 					hints[flagName] = await inFiles(key);
 				}
 				continue;
@@ -674,7 +675,7 @@ export function defineConfig<
 				flags[flagName] = word;
 			}
 		}
-		return { flags, hints: { flags: hints } };
+		return hints ? { flags, hints: { flags: hints } } : { flags };
 	};
 
 	const where = [
