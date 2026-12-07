@@ -2,10 +2,6 @@
 // Editor — Edit text in the user's $VISUAL or $EDITOR for @crustjs/prompts
 // ────────────────────────────────────────────────────────────────────────────
 
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-
 import { runProcess } from "@crustjs/utils/process";
 
 import type { TerminalIO } from "../core/renderer.ts";
@@ -60,11 +56,15 @@ export async function editor(options: EditorOptions = {}, io?: TerminalIO): Prom
 		throw new Error("editor() needs $VISUAL or $EDITOR to name an editor.");
 	}
 	const filename = options.filename ?? "edit.txt";
+	const { basename, join } = process.getBuiltinModule("node:path");
 	if (basename(filename) !== filename || filename === "." || filename === "..") {
 		throw new Error(`editor() filename must be a file name, not a path: ${filename}`);
 	}
 
-	const directory = await mkdtemp(join(tmpdir(), "crust-editor-"));
+	const { mkdtemp, readFile, rm, writeFile } = process.getBuiltinModule("node:fs/promises");
+	const directory = await mkdtemp(
+		join(process.getBuiltinModule("node:os").tmpdir(), "crust-editor-"),
+	);
 	try {
 		const file = join(directory, filename);
 		await writeFile(file, options.initial ?? "");

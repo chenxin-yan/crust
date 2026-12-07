@@ -83,6 +83,38 @@ export default defineConfig({
 		],
 		overrides: [
 			{
+				// The source a built CLI ships: a value import of a built-in loads it at start-up.
+				files: ["packages/*/src/**"],
+				rules: {
+					"eslint/no-restricted-imports": [
+						"error",
+						{
+							patterns: [
+								{
+									group: ["node:*", "node:*/*"],
+									allowTypeImports: true,
+									message:
+										'Read the built-in in the function that uses it, as `process.getBuiltinModule("node:fs")`, so a CLI loads it only when that code runs.',
+								},
+							],
+						},
+					],
+				},
+			},
+			{
+				// The build tool, the scaffolders and the test helpers run outside a built CLI.
+				files: [
+					"packages/crust/**",
+					"packages/create/**",
+					"packages/create-crust/**",
+					"packages/testing/**",
+					"packages/prompts/src/testing.ts",
+				],
+				rules: {
+					"eslint/no-restricted-imports": "off",
+				},
+			},
+			{
 				files: [
 					"**/*.test.ts",
 					"**/*.test-d.ts",
@@ -104,6 +136,8 @@ export default defineConfig({
 					"typescript/no-unsafe-assignment": "off",
 					// `vi.fn(implementation)` takes its types from the implementation; bare `vi.fn()` only records calls.
 					"vitest/require-mock-type-parameters": "off",
+					// Tests and the fixtures they spawn run outside a built CLI.
+					"eslint/no-restricted-imports": "off",
 				},
 			},
 			{

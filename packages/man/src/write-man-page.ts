@@ -1,6 +1,3 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-
 import { renderManPageMdoc } from "./mdoc.ts";
 import type { RenderManPageMdocOptions } from "./mdoc.ts";
 
@@ -14,6 +11,8 @@ export interface WriteManPageOptions extends RenderManPageMdocOptions {
 
 /** Render an mdoc(7) manual page from a Command Snapshot and write it to `outfile`. */
 export async function writeManPage(options: WriteManPageOptions): Promise<void> {
+	const { mkdir, writeFile } = process.getBuiltinModule("node:fs/promises");
+	const { dirname, resolve } = process.getBuiltinModule("node:path");
 	const mdoc = renderManPageMdoc(options);
 	const outfile = resolve(options.outfile);
 	await mkdir(dirname(outfile), { recursive: true });

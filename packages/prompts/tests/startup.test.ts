@@ -8,10 +8,11 @@ import { expect, it } from "vite-plus/test";
 
 // A CLI that imports a prompt loads this package on every command, prompting or not. On Node
 // one `Intl.Segmenter` costs about 90 M instructions and `node:readline` about 4 M (Bun: 12 M and
-// 18 M): both wait until a prompt needs them.
+// 18 M): both wait until a prompt needs them. `editor()` reads `node:fs/promises` and `node:os`
+// when it runs.
 const entry = resolve(import.meta.dirname, "../dist/index.js");
 
-it("importing the package creates no Intl.Segmenter and loads no node:readline (node)", () => {
+it("importing the package creates no Intl.Segmenter and loads no node:readline, node:fs/promises or node:os (node)", () => {
 	const { stdout, stderr, status } = spawnSync(
 		"node",
 		[
@@ -26,14 +27,16 @@ Intl.Segmenter = class extends Segmenter {
 	}
 };
 await import(${JSON.stringify(pathToFileURL(entry).href)});
-const readline = process.moduleLoadList.includes("NativeModule readline");
-console.log(JSON.stringify({ segmenters, readline }));
+const loaded = ["readline", "fs/promises", "os"].filter((name) =>
+	process.moduleLoadList.includes(\`NativeModule \${name}\`),
+);
+console.log(JSON.stringify({ segmenters, loaded }));
 `,
 		],
 		{ encoding: "utf8", timeout: 5000 },
 	);
 	expect(stderr).toBe("");
-	expect(JSON.parse(stdout)).toEqual({ segmenters: 0, readline: false });
+	expect(JSON.parse(stdout)).toEqual({ segmenters: 0, loaded: [] });
 	expect(status).toBe(0);
 });
 
