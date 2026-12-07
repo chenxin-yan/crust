@@ -336,6 +336,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		cwd,
 		minify: false,
 		envFiles: [],
+		define: {},
 		bunPlugins: [],
 		external: [],
 	});
@@ -413,6 +414,23 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"self.ts: refers to its own export self besides declaring and exporting it",
 			'side.ts: has a side-effect-only import of "./polyfill.ts"',
 		]);
+	}, 60_000);
+
+	it("imports a command module with the build's constants, as the Command Snapshot pass does", async () => {
+		const dir = project("constants", {
+			"label.ts": "export const label = __LABEL__;\n",
+			"hello.ts": command(
+				"hello",
+				'import { label } from "./label.ts";\nconst other = () => label;\n',
+			),
+			"cli.ts": 'import { hello } from "./hello.ts";\nconsole.log(hello.name);\n',
+		});
+		const { modules, kept } = await discoverLazyCommands("node", join(dir, "cli.ts"), {
+			...settings(dir),
+			define: { __LABEL__: '"stable"' },
+		});
+		expect(kept).toEqual([]);
+		expect(Object.keys(modules)).toEqual([join(dir, "hello.ts")]);
 	}, 60_000);
 
 	it("keeps a .js module holding JSX eager, with a line, instead of failing the build", async () => {

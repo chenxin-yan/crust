@@ -24,6 +24,56 @@ export function toBunEnvFileArgs(envFiles: ReadonlyArray<string>): Array<string>
 }
 
 /**
+ * One `--define KEY=VALUE` per constant, for `bun build` and for the Bun that runs an
+ * entry. Values are JSON literals (see {@link BundleSettings.define}).
+ */
+export function toBunDefineArgs(define: Readonly<Record<string, string>>): Array<string> {
+	return Object.entries(define).flatMap(([key, value]) => ["--define", `${key}=${value}`]);
+}
+
+/**
+ * `baseEnv` overlaid with the string constants of `process.env.NAME` keys, for every Bun this
+ * build runs. Bun replaces a constant only in a module it compiles: one it loads as built
+ * (`// @bun`, what `bun build --target=bun` emits) reads the variable while its Command
+ * Snapshot is prepared, and an env file's `$NAME` expands from it in both steps.
+ *
+ * On Windows (`win32`), drops any differently-cased host entry for the same variable so the
+ * child process cannot read the stale host value; preserves `BUN_BE_BUN=1` when `baseEnv`
+ * runs a standalone `crust` binary as Bun.
+ */
+export function withDefineEnvironment(
+	baseEnv: Readonly<NodeJS.ProcessEnv>,
+	define: Readonly<Record<string, string>>,
+	platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+	const preserveBunBeBun = baseEnv.BUN_BE_BUN === "1";
+	const env = { ...baseEnv };
+	for (const [key, literal] of Object.entries(define)) {
+		const name = /^process\.env\.([^.]+)$/.exec(key)?.[1];
+		const value = name === undefined ? undefined : parseJsonText(literal);
+		if (name === undefined || typeof value !== "string") {
+			continue;
+		}
+		if (
+			preserveBunBeBun &&
+			(platform === "win32" ? name.toLowerCase() === "bun_be_bun" : name === "BUN_BE_BUN")
+		) {
+			continue;
+		}
+		if (platform === "win32") {
+			const lower = name.toLowerCase();
+			for (const existing of Object.keys(env)) {
+				if (existing !== name && existing.toLowerCase() === lower) {
+					delete env[existing];
+				}
+			}
+		}
+		env[name] = value;
+	}
+	return env;
+}
+
+/**
  * Module source the generated driver imports for a `crust.bunPlugins` specifier.
  *
  * Paths become file URLs resolved against the project; bare specifiers are
@@ -40,10 +90,10 @@ export function resolveBunPluginSource(specifier: string, cwd: string): string {
  * source or only during `crust build` (`typeof __CRUST_BUILT__ === "undefined"`), and
  * `artifactPath` can tell a staged bundle from source at runtime. A global, not an environment
  * variable, so no environment can set it; tests assign `globalThis.__CRUST_BUILT__` to run as a
- * built CLI.
+ * built CLI. Spread after the project's `define`, which cannot name it, and never passed to the
+ * Command Snapshot's entry run.
  */
 const CRUST_BUILD_DEFINE = { __CRUST_BUILT__: "true" } as const;
-const CRUST_BUILD_DEFINE_ARG = "__CRUST_BUILT__=true";
 
 type BunPluginDriverBuild = {
 	entrypoints: [string];
@@ -68,6 +118,8 @@ type BunPluginDriverBuild = {
 type BunPluginDriverOptions = {
 	plugins: Array<{ specifier: string; source: string }>;
 	build: BunPluginDriverBuild;
+	/** The project's constants ({@link BundleSettings.define}). */
+	define: Readonly<Record<string, string>>;
 	outfile: string;
 	/** Module paths whose leading shebang line is blanked on load. */
 	stripShebang?: Array<string> | undefined;
@@ -298,7 +350,7 @@ if (options.nodeBuiltins) {
 		build.onLoad({ filter: /.*/, namespace: "crust-node-builtin" }, ({ path }) => ({ loader: "js", contents: \`module.exports = process.getBuiltinModule(\${JSON.stringify(path)}) ?? (() => { throw Object.assign(new Error(\${JSON.stringify(\`No such built-in module: \${path}\`)}), { code: "ERR_UNKNOWN_BUILTIN_MODULE" }); })();\` }));
 	} });
 }
-const DEFINE = ${JSON.stringify(CRUST_BUILD_DEFINE)};
+const DEFINE = { ...options.define, ...${JSON.stringify(CRUST_BUILD_DEFINE)} };
 ${options.lazyCandidates !== undefined || options.lazyVerify !== undefined || options.lazyCommands !== undefined ? LAZY_COMMANDS_DRIVER : ""}
 if (options.startupImports) {
 	// First, so no plugin resolves a require() into its requirer's chunk; each such module is an entry.
@@ -343,8 +395,16 @@ if (!options.build.compile) {
 export type BundleSettings = {
 	cwd: string;
 	minify: boolean;
-	/** Env files whose `PUBLIC_*` values are inlined. */
+	/**
+	 * Env files whose `PUBLIC_*` values are inlined, as those of the build's own
+	 * environment are, which wins over the files. An unset variable stays a run-time read.
+	 */
 	envFiles: ReadonlyArray<string>;
+	/**
+	 * Build-time constants: each key is the expression to replace, each value the JSON
+	 * literal that replaces it (Bun's `define`). Inlined whatever the environment holds.
+	 */
+	define: Readonly<Record<string, string>>;
 	/**
 	 * Precompile Bun standalone executables to bytecode (`--bytecode`). Bun embeds
 	 * it with its own runtime, so it always matches; Node cannot read it.
@@ -361,7 +421,7 @@ export type BundleSettings = {
 async function runBunPluginDriver(
 	build: BunPluginDriverBuild,
 	outfilePath: string,
-	{ cwd, envFiles, bunPlugins, lazyCommands }: BundleSettings,
+	{ cwd, envFiles, define, bunPlugins, lazyCommands }: BundleSettings,
 	runner: BuildRunner,
 	stripShebang?: Array<string>,
 	metafile?: string,
@@ -378,6 +438,7 @@ async function runBunPluginDriver(
 				source: resolveBunPluginSource(specifier, cwd),
 			})),
 			build,
+			define,
 			outfile: outfilePath,
 			stripShebang,
 			metafile,
@@ -390,7 +451,15 @@ async function runBunPluginDriver(
 	try {
 		// The runtime loads env files before the script runs, so `env: "PUBLIC_*"`
 		// inlines the same values as the CLI path's --env-file/--env flags.
-		await runBuildProcess(runner, [...toBunEnvFileArgs(envFiles), driverPath], outfilePath, cwd);
+		// The constants too: lazy command discovery imports command modules from source in this
+		// process, as the Command Snapshot's entry run does.
+		await runBuildProcess(
+			runner,
+			[...toBunEnvFileArgs(envFiles), ...toBunDefineArgs(define), driverPath],
+			outfilePath,
+			cwd,
+			define,
+		);
 	} finally {
 		await rm(driverPath, { force: true });
 	}
@@ -581,8 +650,9 @@ export async function execBuild(
 		compileTarget,
 		settings.envFiles,
 		settings.bytecode,
+		settings.define,
 	);
-	await runBuildProcess(runner, args, outfilePath, settings.cwd);
+	await runBuildProcess(runner, args, outfilePath, settings.cwd, settings.define);
 }
 
 export function createBunCompileArgs(
@@ -592,6 +662,7 @@ export function createBunCompileArgs(
 	target: string,
 	envFiles: ReadonlyArray<string> = [],
 	bytecode = false,
+	define: Readonly<Record<string, string>> = {},
 ): Array<string> {
 	return [
 		"build",
@@ -602,8 +673,7 @@ export function createBunCompileArgs(
 		"--no-compile-autoload-bunfig",
 		...toBunEnvFileArgs(envFiles),
 		"--env=PUBLIC_*",
-		"--define",
-		CRUST_BUILD_DEFINE_ARG,
+		...toBunDefineArgs({ ...define, ...CRUST_BUILD_DEFINE }),
 		"--outfile",
 		outfilePath,
 		...(minify ? ["--minify"] : []),
@@ -815,9 +885,10 @@ export async function runBuildProcess(
 	args: ReadonlyArray<string>,
 	outfilePath: string,
 	cwd: string,
+	define: Readonly<Record<string, string>> = {},
 ): Promise<string> {
 	const result = await runProcess(runner.command, args, {
-		env: runner.env,
+		env: withDefineEnvironment(runner.env, define),
 		cwd,
 		stdio: "collect",
 	});
@@ -842,7 +913,7 @@ export async function execScriptBuild(
 	runner: BuildRunner = resolveBunBuildRunner(),
 	codeCacheScript = false,
 ): Promise<void> {
-	const { cwd, minify, envFiles, external } = settings;
+	const { cwd, minify, envFiles, define, external } = settings;
 	// Bun bundles an entry starting `#!/usr/bin/env bun` as Bun code even for `--target node`
 	// (bundle_v2.rs target_from_hashbang, Bun 1.4.4); any other bun shebang is blanked too,
 	// harmlessly, since the output gets its own. The output is marked `// @bun` and
@@ -886,8 +957,7 @@ export async function execScriptBuild(
 					"build",
 					...toBunEnvFileArgs(envFiles),
 					"--env=PUBLIC_*",
-					"--define",
-					CRUST_BUILD_DEFINE_ARG,
+					...toBunDefineArgs({ ...define, ...CRUST_BUILD_DEFINE }),
 					"--target",
 					target,
 					"--format",
@@ -901,6 +971,7 @@ export async function execScriptBuild(
 				],
 				outfilePath,
 				cwd,
+				define,
 			);
 		}
 		const hoisted = await importHoistedToStartup(

@@ -96,7 +96,11 @@ export const CRUST_CONFIG_KEYS = [
 	"external",
 	"lazy",
 	"codeCache",
+	"define",
 ] as const;
+
+/** A build-time constant's value: a JSON scalar. */
+type DefineValue = string | number | boolean | null;
 
 /** The `crust` block of the user's package.json, shape-validated. */
 type CrustConfig = {
@@ -108,7 +112,21 @@ type CrustConfig = {
 	external?: Array<string>;
 	lazy?: boolean;
 	codeCache?: boolean;
+	define?: Record<string, DefineValue>;
 };
+
+function isDefineValue(value: unknown): value is DefineValue {
+	return (
+		value === null ||
+		typeof value === "string" ||
+		typeof value === "boolean" ||
+		(typeof value === "number" && Number.isFinite(value))
+	);
+}
+
+function isDefine(value: JsonValue): value is JsonObject & Record<string, DefineValue> {
+	return isJsonObject(value) && Object.values(value).every(isDefineValue);
+}
 
 function isBuildRuntime(value: JsonValue): value is BuildRuntime {
 	return typeof value === "string" && BUILD_RUNTIMES.some((runtime) => runtime === value);
@@ -211,7 +229,78 @@ export function readCrustConfig(pkg: JsonObject): CrustConfig {
 		}
 		config.codeCache = crust.codeCache;
 	}
+	if (crust.define !== undefined) {
+		if (!isDefine(crust.define)) {
+			throw new Error(
+				'package.json crust.define must be an object whose keys are expressions to replace and whose values are strings, numbers, booleans, or null, e.g. { "process.env.APP_RELEASE": "1.2.3" }.',
+			);
+		}
+		config.define = crust.define;
+	}
 	return config;
+}
+
+// Bun's rule for a define key: identifiers joined by dots. `bun build` fails on any other
+// key, but the Bun that runs an entry for its Command Snapshot only reports it and goes on.
+const DEFINE_KEY =
+	/^[\p{ID_Start}$_][\p{ID_Continue}$]*(?:\.[\p{ID_Start}$_][\p{ID_Continue}$]*)*$/u;
+
+/**
+ * `option` (the `define` build option or `--define`) over package.json `crust.define`, per
+ * key, with each constant serialized to the JSON literal Bun replaces its key with.
+ */
+function resolveDefine(
+	option: BuildOptions["define"],
+	config: CrustConfig,
+): Record<string, string> {
+	return Object.fromEntries(
+		Object.entries({ ...config.define, ...option }).map(([key, value]) => {
+			const quoted = JSON.stringify(key);
+			if (!DEFINE_KEY.test(key)) {
+				throw new Error(
+					`Invalid define key ${quoted}.\n  A key is the expression to replace: an identifier or a dotted path, such as process.env.APP_RELEASE.`,
+				);
+			}
+			// A constant for `process` or `process.env` replaces every environment read, crust's
+			// own included; the `Bun.build` driver's object literal takes `__proto__` as a prototype.
+			if (key === "process" || key === "process.env" || key === "__proto__") {
+				throw new Error(
+					`define key ${quoted} is reserved.\n  Define a path below process.env, such as process.env.APP_RELEASE.`,
+				);
+			}
+			if (key === "__CRUST_BUILT__" || key.startsWith("process.env.CRUST_INTERNAL_")) {
+				throw new Error(
+					`define key ${quoted} is reserved: crust build sets __CRUST_BUILT__ and process.env.CRUST_INTERNAL_* itself.`,
+				);
+			}
+			// With the variable set, `--env=PUBLIC_*` wins in the bundles while the define wins
+			// in the entry run, so the Command Snapshot and the bundle could disagree.
+			if (key.startsWith("process.env.PUBLIC_")) {
+				throw new Error(
+					`define key ${quoted} names a PUBLIC_* variable, which bundles embed from the build environment and env files ahead of a define.\n  Set ${key.slice("process.env.".length)} for the build instead, or define a name without the PUBLIC_ prefix.`,
+				);
+			}
+			if (!isDefineValue(value)) {
+				throw new Error(
+					`Invalid define value for ${quoted}: a constant is a string, finite number, boolean, or null.`,
+				);
+			}
+			// A module Bun loads as built reads the variable, which holds only a string without null bytes.
+			if (key.startsWith("process.env.")) {
+				if (typeof value !== "string") {
+					throw new Error(
+						`Invalid define value for ${quoted}: a process.env constant is a string, as a variable is.`,
+					);
+				}
+				if (value.includes("\0")) {
+					throw new Error(
+						`Invalid define value for ${quoted}: a process.env constant cannot contain a null byte.`,
+					);
+				}
+			}
+			return [key, JSON.stringify(value)];
+		}),
+	);
 }
 
 function hasDependency(pkg: JsonObject, name: string): boolean {
@@ -452,8 +541,21 @@ export type BuildOptions = {
 	 * string is checked at build time.
 	 */
 	targets?: ReadonlyArray<BunTarget | NodeTarget | (string & {})> | undefined;
-	/** Env files inlining `PUBLIC_*` build-time constants, resolved against `cwd`. */
+	/**
+	 * Env files, resolved against `cwd`, that the entry runs with while its Command Snapshot
+	 * is prepared and whose `PUBLIC_*` values are inlined into the output. `PUBLIC_*`
+	 * variables of the build's own environment are inlined too and win over the files; one
+	 * that is set nowhere stays a run-time read.
+	 */
 	envFiles?: ReadonlyArray<string> | undefined;
+	/**
+	 * Build-time constants: each key is an expression to replace, such as
+	 * `process.env.APP_RELEASE`, and each value the constant that replaces it, both in the
+	 * output and in the entry while its Command Snapshot is prepared. Merged over
+	 * package.json `crust.define`, per key. `process.env.PUBLIC_*` and
+	 * `process.env.CRUST_INTERNAL_*` keys and `__CRUST_BUILT__` are rejected.
+	 */
+	define?: Readonly<Record<string, string | number | boolean | null>> | undefined;
 	/** Minify the output. Default: true. */
 	minify?: boolean | undefined;
 	/**
@@ -495,6 +597,8 @@ export type BuildResult = {
 type CommonBuildPlan = DistributeBuildPlan & {
 	runtimeSource: RuntimeSource;
 	envFiles: Array<string>;
+	/** Constants as Bun `define` values: see {@link resolveDefine}. */
+	define: Record<string, string>;
 	bunPlugins: Array<string>;
 	minify: boolean;
 	bytecode: boolean;
@@ -542,6 +646,7 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 	const entries = resolveBinEntries(cwd, userPackageJson);
 	validatePackageIdentity(userPackageJson, "package.json");
 	const envFiles = resolveEnvFilePaths(cwd, options.envFiles);
+	const define = resolveDefine(options.define, config);
 	const bunPlugins = config.bunPlugins ?? [];
 	const external = config.external ?? [];
 
@@ -576,6 +681,7 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 		runtimeSource,
 		entries,
 		envFiles,
+		define,
 		bunPlugins,
 		include: config.include ?? [],
 		external: artifact === "package" ? external : [],
@@ -857,6 +963,7 @@ async function prepareEntries(
 				entryPath,
 				entryOutDir,
 				plan.envFiles,
+				plan.define,
 				io,
 				plan.cwd,
 				runner,
@@ -950,9 +1057,9 @@ async function typecheckProject(
  * `bin` entry, each the command's bundle (artifact `package`) or a Node
  * launcher (artifact `binary`), plus for binaries one platform package per
  * target holding one executable per command. Command names and source entries
- * come from `bin`; the runtime, artifact, Bun plugins, extra directories, and
- * external dependencies from package.json `crust`. The project's own
- * `tsc --noEmit` runs first unless `typecheck` is false. The type check,
+ * come from `bin`; the runtime, artifact, Bun plugins, extra directories,
+ * external dependencies, and `define` constants from package.json `crust`. The
+ * project's own `tsc --noEmit` runs first unless `typecheck` is false. The type check,
  * bundling, and Command Snapshots run in bun subprocesses (bun on PATH, or the
  * running Bun executable), so this works under Node as well when Bun is installed; Node
  * binaries need a node on PATH that Crust's tsdown can build executables with.

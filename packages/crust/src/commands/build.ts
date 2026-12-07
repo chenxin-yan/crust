@@ -17,6 +17,7 @@ import { ARTIFACT_KINDS } from "../artifact-kinds.ts";
  * crust build --no-typecheck                   # Skip the project's tsc --noEmit
  * crust build -- --runExternalCode             # Pass arguments to that tsc
  * crust build --env-file .env.production       # Inline PUBLIC_* constants from a file
+ * crust build --define process.env.APP_RELEASE=1.2.3  # Replace an expression with a constant
  * ```
  */
 export const buildCommand = defineCommand(
@@ -41,7 +42,26 @@ export const buildCommand = defineCommand(
 				"env-file": {
 					type: "path",
 					multiple: true,
-					description: "Explicit env file(s) used for build-time constants; repeatable",
+					description:
+						"Env file(s) for build preparation, whose PUBLIC_* values are inlined; repeatable",
+				},
+				define: {
+					type: "string",
+					multiple: true,
+					valueName: "KEY=VALUE",
+					description:
+						"Build-time constant: the expression KEY becomes the string VALUE, such as process.env.APP_RELEASE=1.2.3; repeatable. Overrides package.json crust.define per key",
+					// Split on the first `=`: the rest, `=` included, is the value.
+					parse: (raw): [key: string, value: string] => {
+						const separator = raw.indexOf("=");
+						// An empty key is left to the key check: here core would append its own `=` hint.
+						if (separator < 0) {
+							throw new Error(
+								`expected KEY=VALUE, such as process.env.APP_RELEASE=1.2.3, not ${JSON.stringify(raw)}`,
+							);
+						}
+						return [raw.slice(0, separator), raw.slice(separator + 1)];
+					},
 				},
 				validate: {
 					type: "boolean",
@@ -81,6 +101,7 @@ export const buildCommand = defineCommand(
 					artifact: flags.artifact,
 					targets: flags.target,
 					envFiles: flags["env-file"],
+					define: Object.fromEntries(flags.define ?? []),
 					minify: flags.minify,
 					bytecode: flags.bytecode,
 					validate: flags.validate,

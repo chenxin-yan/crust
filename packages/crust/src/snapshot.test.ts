@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { which } from "@crustjs/utils/process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { isRunning, reapBoundedProcesses, runBoundedProcess } from "../tests/bounded-process.ts";
@@ -33,7 +34,7 @@ describe("buildEntrypoint", () => {
 		tempDirs.push(directory);
 		const entry = join(directory, "cli.ts");
 		await writeFile(entry, typeof source === "string" ? source : source(directory));
-		const result = await buildEntrypoint(entry, join(directory, "dist"), [], io, directory);
+		const result = await buildEntrypoint(entry, join(directory, "dist"), [], {}, io, directory);
 		return { directory, ...result };
 	}
 
@@ -51,6 +52,38 @@ describe("buildEntrypoint", () => {
 		expect(snapshot.hasAction).toBe(true);
 		expect(build).toEqual({ extensions: [] });
 		await expect(access(trailingMarker(directory))).rejects.toThrow("ENOENT");
+	});
+
+	it("replaces define constants in the entry, over its environment, without the bundle marker", async () => {
+		const directory = await mkdtemp(join(tmpdir(), "crust-entry-test-"));
+		tempDirs.push(directory);
+		const entry = join(directory, "cli.ts");
+		// Bun loads a `// @bun` module as built, without replacing constants in it.
+		await writeFile(
+			join(directory, "built.js"),
+			'// @bun\nexport const built = process.env.APP_RELEASE ?? "dev";\n',
+		);
+		await writeFile(
+			entry,
+			`import { Crust } from ${JSON.stringify(coreUrl)};\n` +
+				`import { built } from "./built.js";\n` +
+				`const app = new Crust("fixture", { version: process.env.APP_RELEASE ?? "dev", description: \`marker \${typeof __CRUST_BUILT__} built \${built}\` }).action(() => {});\n` +
+				`await app.execute();\n`,
+		);
+		const { snapshot } = await buildEntrypoint(
+			entry,
+			join(directory, "dist"),
+			[],
+			{ "process.env.APP_RELEASE": '"1.2.3"' },
+			io,
+			directory,
+			{ command: which("bun")!, env: { ...process.env, APP_RELEASE: "from-environment" } },
+		);
+
+		expect(snapshot.meta).toMatchObject({
+			version: "1.2.3",
+			description: "marker undefined built 1.2.3",
+		});
 	});
 
 	it("runs Extension build hooks and returns their artifact report", async () => {
@@ -178,7 +211,16 @@ describe("buildEntrypoint", () => {
 
 			let outerTimer: NodeJS.Timeout | undefined;
 			const outcome = await Promise.race([
-				buildEntrypoint(entry, join(directory, "dist"), [], io, directory, undefined, 2000).then(
+				buildEntrypoint(
+					entry,
+					join(directory, "dist"),
+					[],
+					{},
+					io,
+					directory,
+					undefined,
+					2000,
+				).then(
 					() => new Error("resolved"),
 					(error: unknown) => error as Error,
 				),
@@ -250,7 +292,7 @@ describe("buildEntrypoint", () => {
 					body,
 			);
 
-			await settle(buildEntrypoint(entry, join(directory, "dist"), [], io, directory));
+			await settle(buildEntrypoint(entry, join(directory, "dist"), [], {}, io, directory));
 			// SAFETY: the entry writes its worker's PID as a JSON array.
 			const recorded = JSON.parse(await readFile(pidFile, "utf8")) as Array<number>;
 			pids.push(...recorded);
@@ -313,7 +355,7 @@ describe("buildEntrypoint", () => {
 					`const mode = ${JSON.stringify(mode)};\n` +
 					`if (mode === "listener") process.on("SIGINT", () => console.log("host listener"));\n` +
 					`const io = { stdout: () => {}, stderr: () => {} };\n` +
-					`const prepared = ${JSON.stringify(projects)}.map((project) => buildEntrypoint(join(project, "cli.ts"), join(project, "dist"), [], io, project, undefined, 60_000));\n` +
+					`const prepared = ${JSON.stringify(projects)}.map((project) => buildEntrypoint(join(project, "cli.ts"), join(project, "dist"), [], {}, io, project, undefined, 60_000));\n` +
 					`const poll = setInterval(() => {\n` +
 					`  if (!${JSON.stringify(pidFiles)}.every((pidFile) => existsSync(pidFile))) return;\n` +
 					`  clearInterval(poll);\n` +

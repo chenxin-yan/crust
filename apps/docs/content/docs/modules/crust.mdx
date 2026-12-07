@@ -37,16 +37,17 @@ crust build --artifact binary --target bun-linux-x64
 
 ### `crust build` options
 
-| Option                          | Type                | Default             | Description                                                                                                                                                                                                                                       |
-| ------------------------------- | ------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--artifact`                    | `package`, `binary` | none                | Artifact kind: a runtime package or standalone binaries. Overrides `crust.artifact`, ignoring `crust.targets` for a package and `crust.external` for binaries; one of them is required                                                            |
-| `-t, --target`                  | string, repeatable  | none                | Canonical compiler target(s) for binaries. Omit to stage `crust.targets`, or this machine's target. Rejected for runtime packages                                                                                                                 |
-| `--env-file`                    | path, repeatable    | none                | Env file(s) whose [`PUBLIC_*` values](/docs/guide/build-and-distribution#environment-variables) are inlined; relative to the working directory                                                                                                    |
-| `--validate`, `--no-validate`   | boolean             | `true`              | Materialize command definitions and run the [definition checks](/docs/api/crust#definition-checks) before compiling; built artifacts leave those checks out. `--no-validate` also skips Extension build hooks                                     |
-| `--typecheck`, `--no-typecheck` | boolean             | `true`              | Run the project's own `tsc --noEmit` on its root `tsconfig.json` before anything else is built; type errors, a missing `typescript`, or a missing root `tsconfig.json` fail the build                                                             |
-| `-- <tsc-args>...`              | strings             | none                | Arguments for that `tsc`, after `--`: `crust build -- --runExternalCode`. Rejected with `--no-typecheck`                                                                                                                                          |
-| `--minify`, `--no-minify`       | boolean             | `true`              | Minify the output                                                                                                                                                                                                                                 |
-| `--bytecode`, `--no-bytecode`   | boolean             | on for Bun binaries | Precompile Bun binaries to [bytecode](/docs/guide/build-and-distribution#bun-binary-startup) for faster startup; opt-in for [Bun runtime packages](/docs/guide/build-and-distribution#bun-package-bytecode). `--bytecode` is rejected for Node.js |
+| Option                          | Type                    | Default             | Description                                                                                                                                                                                                                                       |
+| ------------------------------- | ----------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--artifact`                    | `package`, `binary`     | none                | Artifact kind: a runtime package or standalone binaries. Overrides `crust.artifact`, ignoring `crust.targets` for a package and `crust.external` for binaries; one of them is required                                                            |
+| `-t, --target`                  | string, repeatable      | none                | Canonical compiler target(s) for binaries. Omit to stage `crust.targets`, or this machine's target. Rejected for runtime packages                                                                                                                 |
+| `--env-file`                    | path, repeatable        | none                | Env file(s) loaded for build preparation, whose [`PUBLIC_*` values](/docs/guide/build-and-distribution#environment-variables) are embedded in the output, as those set in the build's own environment are; relative to the working directory      |
+| `--define`                      | `KEY=VALUE`, repeatable | none                | [Build-time constant](/docs/guide/build-and-distribution#build-time-constants): the expression `KEY` becomes the string `VALUE` in the output and in build preparation. Overrides `crust.define` per key                                          |
+| `--validate`, `--no-validate`   | boolean                 | `true`              | Materialize command definitions and run the [definition checks](/docs/api/crust#definition-checks) before compiling; built artifacts leave those checks out. `--no-validate` also skips Extension build hooks                                     |
+| `--typecheck`, `--no-typecheck` | boolean                 | `true`              | Run the project's own `tsc --noEmit` on its root `tsconfig.json` before anything else is built; type errors, a missing `typescript`, or a missing root `tsconfig.json` fail the build                                                             |
+| `-- <tsc-args>...`              | strings                 | none                | Arguments for that `tsc`, after `--`: `crust build -- --runExternalCode`. Rejected with `--no-typecheck`                                                                                                                                          |
+| `--minify`, `--no-minify`       | boolean                 | `true`              | Minify the output                                                                                                                                                                                                                                 |
+| `--bytecode`, `--no-bytecode`   | boolean                 | on for Bun binaries | Precompile Bun binaries to [bytecode](/docs/guide/build-and-distribution#bun-binary-startup) for faster startup; opt-in for [Bun runtime packages](/docs/guide/build-and-distribution#bun-package-bytecode). `--bytecode` is rejected for Node.js |
 
 Command names, entry files, runtime, default targets, Bun bundler plugins, extra directories, and external dependencies are not flags: they come from [`bin`](#commands-and-entries-bin) and the [`crust` block](#packagejson-configuration) in `package.json`.
 
@@ -211,7 +212,8 @@ Each `bin` key is an installed command name and each value is the TypeScript ent
     "artifact": "binary",
     "targets": ["bun-linux-x64", "bun-linux-arm64", "bun-darwin-arm64"],
     "bunPlugins": ["@opentui/solid/bun-plugin", "./build/plugin.ts"],
-    "include": ["templates"]
+    "include": ["templates"],
+    "define": { "process.env.APP_CHANNEL": "stable" }
   }
 }
 ```
@@ -228,6 +230,7 @@ Each `bin` key is an installed command name and each value is the TypeScript ent
 | `crust.external`   | Packages a Node or Bun runtime package leaves out of its bundles and ships as `dependencies` of the staged root package, with their `dependencies` ranges, in this order. See [Keep dependencies external](/docs/guide/build-and-distribution#keep-dependencies-external). Rejected with `"artifact": "binary"`; ignored when `--artifact binary` is passed.   |
 | `crust.lazy`       | `true` (default) or `false`. Load each command module when one of its commands first runs, not at startup, in every form; each command stays one bundle file. `false` bundles every module eagerly. See [Commands loaded on use](/docs/guide/build-and-distribution#commands-loaded-on-use).                                                                   |
 | `crust.codeCache`  | `true` (default) or `false`. A Node runtime package runs each bundle from a launcher with a V8 code cache in the user's cache directory; the build ships the plain bundle, and says why, when the bundle cannot run as a script. See [Node.js package startup](/docs/guide/build-and-distribution#nodejs-package-startup).                                     |
+| `crust.define`     | [Build-time constants](/docs/guide/build-and-distribution#build-time-constants): each key is an expression to replace, such as `process.env.APP_RELEASE`, and each value the string, number, boolean, or `null` that replaces it in the output and in build preparation. `--define` overrides a key.                                                           |
 
 `crust.include` rules:
 
@@ -241,6 +244,13 @@ Each `bin` key is an installed command name and each value is the TypeScript ent
 - Its range must be publishable, by the same rules as [peer ranges](#staged-packagejson-files).
 - `@crustjs/*` packages, and npm aliases of them such as `npm:@crustjs/utils@0.2.2`, cannot be external: an external Crust package would load a second copy of Core.
 - An empty list does nothing.
+
+`crust.define` rules, checked before anything is staged, for `--define` and the `define` build option too:
+
+- A key is an identifier or a dotted path of identifiers, such as `process.env.APP_RELEASE`, `import.meta.env.MODE`, or `__DEV__`.
+- `process.env.PUBLIC_*` keys are rejected: the bundler embeds a set `PUBLIC_*` variable ahead of a constant, so the output could differ from build preparation. `process.env.CRUST_INTERNAL_*` keys are reserved, as are `__CRUST_BUILT__`, `process`, `process.env`, and `__proto__`.
+- A `process.env.NAME` key takes a string, as a variable is; other keys also take numbers, booleans, and `null`.
+- A value is a string, number, boolean, or `null`, and replaces the key as that literal. Expressions are not evaluated: `"1 + 1"` is the string `1 + 1`.
 
 ### Editor completion
 

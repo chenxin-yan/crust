@@ -484,6 +484,79 @@ describe("planBuild", () => {
 			expect(() => planBuild(binary, tmpDir)).toThrow(`Unknown target "${name}"`);
 		}
 	});
+
+	it("merges the define option over crust.define per key, as JSON literals", () => {
+		expect(planBuild(binary, tmpDir).define).toEqual({});
+		writePackageJson({
+			crust: {
+				define: {
+					"process.env.APP_RELEASE": "dev",
+					"process.env.APP_CHANNEL": "stable",
+					"import.meta.env.COUNT": 3,
+					__DEBUG__: false,
+					$none: null,
+				},
+			},
+		});
+		expect(
+			planBuild(
+				{ ...binary, define: { "process.env.APP_RELEASE": '1.2.3 "rc"', ünï: "1" } },
+				tmpDir,
+			).define,
+		).toEqual({
+			"process.env.APP_RELEASE": String.raw`"1.2.3 \"rc\""`,
+			"process.env.APP_CHANNEL": '"stable"',
+			"import.meta.env.COUNT": "3",
+			__DEBUG__: "false",
+			$none: "null",
+			ünï: '"1"',
+		});
+	});
+
+	it("rejects define keys Bun would ignore or that crust and PUBLIC_* inlining own", () => {
+		for (const key of ["", "my key", "process.env.A-B", "a=b", "1a", "process..env", "a."]) {
+			const error = `Invalid define key ${JSON.stringify(key)}.\n  A key is the expression to replace: an identifier or a dotted path, such as process.env.APP_RELEASE.`;
+			expect(() => planBuild({ ...binary, define: { [key]: "x" } }, tmpDir)).toThrow(error);
+			writePackageJson({ crust: { define: { [key]: "x" } } });
+			expect(() => planBuild(binary, tmpDir)).toThrow(error);
+			writePackageJson({});
+		}
+		for (const value of [3, true, null]) {
+			expect(() =>
+				planBuild({ ...binary, define: { "process.env.APP_RETRIES": value } }, tmpDir),
+			).toThrow(
+				'Invalid define value for "process.env.APP_RETRIES": a process.env constant is a string, as a variable is.',
+			);
+		}
+		expect(() =>
+			planBuild({ ...binary, define: { "process.env.APP_RELEASE": "1.0\0bad" } }, tmpDir),
+		).toThrow(
+			'Invalid define value for "process.env.APP_RELEASE": a process.env constant cannot contain a null byte.',
+		);
+		for (const key of ["process", "process.env", "__proto__"]) {
+			expect(() => planBuild({ ...binary, define: { [key]: "x" } }, tmpDir)).toThrow(
+				`define key "${key}" is reserved.\n  Define a path below process.env, such as process.env.APP_RELEASE.`,
+			);
+		}
+		for (const key of ["__CRUST_BUILT__", "process.env.CRUST_INTERNAL_SNAPSHOT_PATH"]) {
+			expect(() => planBuild({ ...binary, define: { [key]: "0" } }, tmpDir)).toThrow(
+				`define key "${key}" is reserved: crust build sets __CRUST_BUILT__ and process.env.CRUST_INTERNAL_* itself.`,
+			);
+		}
+		expect(() =>
+			planBuild({ ...binary, define: { "process.env.PUBLIC_RELEASE": "1.2.3" } }, tmpDir),
+		).toThrow(
+			'define key "process.env.PUBLIC_RELEASE" names a PUBLIC_* variable, which bundles embed from the build environment and env files ahead of a define.\n  Set PUBLIC_RELEASE for the build instead, or define a name without the PUBLIC_ prefix.',
+		);
+		for (const value of [undefined, Number.NaN, ["1"], { a: 1 }]) {
+			expect(() =>
+				// @ts-expect-error constants are JSON scalars
+				planBuild({ ...binary, define: { "process.env.APP_RELEASE": value } }, tmpDir),
+			).toThrow(
+				'Invalid define value for "process.env.APP_RELEASE": a constant is a string, finite number, boolean, or null.',
+			);
+		}
+	});
 });
 
 describe("resolveBinEntries", () => {
@@ -593,7 +666,7 @@ describe("resolveBinEntries", () => {
 });
 
 describe("readCrustConfig", () => {
-	it("accepts the eight documented keys and nothing else", () => {
+	it("accepts the nine documented keys and nothing else", () => {
 		expect(readCrustConfig({ name: "x" })).toEqual({});
 		expect(
 			readCrustConfig({
@@ -606,6 +679,7 @@ describe("readCrustConfig", () => {
 					external: ["typescript"],
 					lazy: false,
 					codeCache: false,
+					define: { "process.env.APP_RELEASE": "1.2.3", count: 3, debug: false, none: null },
 				},
 			}),
 		).toEqual({
@@ -617,10 +691,11 @@ describe("readCrustConfig", () => {
 			external: ["typescript"],
 			lazy: false,
 			codeCache: false,
+			define: { "process.env.APP_RELEASE": "1.2.3", count: 3, debug: false, none: null },
 		});
-		for (const key of ["bunPlugin", "entry", "target", "externals"]) {
+		for (const key of ["bunPlugin", "entry", "target", "externals", "defines"]) {
 			expect(() => readCrustConfig({ crust: { [key]: [] } })).toThrow(
-				`Unknown package.json crust key "${key}". Allowed keys: runtime, artifact, targets, bunPlugins, include, external, lazy, codeCache`,
+				`Unknown package.json crust key "${key}". Allowed keys: runtime, artifact, targets, bunPlugins, include, external, lazy, codeCache, define`,
 			);
 		}
 		for (const lazy of ["false", 0, null, []]) {
@@ -631,6 +706,11 @@ describe("readCrustConfig", () => {
 		for (const codeCache of ["false", 0, null, []]) {
 			expect(() => readCrustConfig({ crust: { codeCache } })).toThrow(
 				`package.json crust.codeCache must be true or false, got ${JSON.stringify(codeCache)}.`,
+			);
+		}
+		for (const define of ["process.env.X=1", ["process.env.X"], { a: ["1"] }, { a: { b: 1 } }]) {
+			expect(() => readCrustConfig({ crust: { define } })).toThrow(
+				'package.json crust.define must be an object whose keys are expressions to replace and whose values are strings, numbers, booleans, or null, e.g. { "process.env.APP_RELEASE": "1.2.3" }.',
 			);
 		}
 		for (const external of ["typescript", ["typescript", 1], { typescript: true }]) {
@@ -1503,6 +1583,20 @@ describe("build type check", () => {
 });
 
 describe("buildCommand", () => {
+	it("rejects a --define without = before building", async () => {
+		const result = await captureExecute(new Crust("test").add(buildCommand), [
+			"build",
+			"--define",
+			"process.env.APP_CHANNEL=a=b",
+			"--define",
+			"process.env.APP_RELEASE",
+		]);
+		expect(result.exitCode).toBe(2);
+		expect(result.stderr).toContain(
+			'Failed to parse --define element [1]: expected KEY=VALUE, such as process.env.APP_RELEASE=1.2.3, not "process.env.APP_RELEASE"',
+		);
+	});
+
 	it("rejects invalid identity before staging, even with --no-validate", async () => {
 		const tmpDir = mkdtempSync(join(tmpdir(), "crust-identity-guard-"));
 		mkdirSync(join(tmpDir, ".crust"));

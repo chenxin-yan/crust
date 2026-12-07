@@ -35,6 +35,10 @@ const runtimePackage: BuildOptions = { artifact: "package" };
 // Known targets are completion hints; computed strings stay accepted and are checked at build time.
 declare const computedTargets: Array<string>;
 const dynamicTargets: BuildOptions = { targets: computedTargets };
+// Constants are JSON scalars, used as that literal.
+const constants: BuildOptions = {
+	define: { "process.env.APP_RELEASE": "1.2.3", __DEV__: false, retries: 3, proxy: null },
+};
 const withStream: BuildOptions = { onLog: (_line, stream) => stream satisfies "stdout" | "stderr" };
 const artifact: BuildArtifact = { kind: "launcher", path: "/x/.crust/root/bin/x.js", command: "x" };
 const result: Promise<BuildResult> = build(options);
@@ -45,10 +49,13 @@ report.extensions[0]?.files satisfies ReadonlyArray<string> | undefined;
 void build({ target: ["bun-linux-x64"] });
 // @ts-expect-error artifact is "package" or "binary"
 void build({ artifact: "standalone" });
+// @ts-expect-error a constant is a scalar, not a list
+void build({ define: { regions: ["eu"] } });
 // @ts-expect-error an executable always names its target
 const executable: BuildArtifact = { kind: "executable", path: "", command: "x" };
 
 void release;
+void constants;
 void withStream;
 void runtimePackage;
 void dynamicTargets;

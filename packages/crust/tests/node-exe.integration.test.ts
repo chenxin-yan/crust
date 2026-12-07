@@ -182,6 +182,7 @@ if (import.meta.main) await new Crust("greet", { description: "Greets from a Nod
 			sea: process.getBuiltinModule("node:sea")?.isSea() ?? false,
 			origin: process.env.PUBLIC_ORIGIN ?? null,
 			region: process.env.PUBLIC_REGION ?? null,
+			release: process.env.GREET_RELEASE ?? "dev",
 			secret: process.env.SECRET_TOKEN ?? null,
 			helper,
 			cjs: [cjs.dirnameType(), cjs.sep],
@@ -207,7 +208,14 @@ if (require.main === module) {
 
 	process.env.PUBLIC_REGION = "environment";
 	try {
-		hostBuild = await crustBuild(["--env-file", ".env.build", "--env-file", ".env.local"]);
+		hostBuild = await crustBuild([
+			"--env-file",
+			".env.build",
+			"--env-file",
+			".env.local",
+			"--define",
+			"process.env.GREET_RELEASE=1.2.3",
+		]);
 	} finally {
 		delete process.env.PUBLIC_REGION;
 	}
@@ -428,6 +436,8 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 					sea: true,
 					origin: "https://later.example",
 					region: "environment",
+					// A --define constant, through the Bun bundle and tsdown's rebundle.
+					release: "1.2.3",
 					secret: null,
 					helper: "imported",
 					cjs: ["string", process.platform === "win32" ? "\\" : "/"],

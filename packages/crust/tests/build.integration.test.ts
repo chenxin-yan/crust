@@ -276,6 +276,63 @@ await app.execute();
 			});
 		},
 	);
+
+	it("gives the Command Snapshot and the bundle the same define constants", async () => {
+		process.cwd = () => tmpDir;
+		writeFileSync(
+			join(tmpDir, "src", "release-cli.ts"),
+			`import { Crust, defineExtension } from ${JSON.stringify(corePath)};
+const release = process.env.APP_RELEASE ?? "dev";
+const channel = process.env.APP_CHANNEL ?? "dev";
+const record = defineExtension("record").build(({ snapshot }) => [
+  { path: "release.json", content: JSON.stringify({ version: snapshot.meta.version, channel }) },
+]);
+await new Crust("release-cli", { version: release })
+  .extend(record)
+  .action(() => console.log(JSON.stringify({ version: release, channel })))
+  .execute();
+`,
+		);
+		writePackageJson(tmpDir, {
+			...basePackageJson,
+			bin: { "release-cli": "src/release-cli.ts" },
+			crust: {
+				artifact: "package",
+				define: {
+					"process.env.APP_RELEASE": "from-package-json",
+					"process.env.APP_CHANNEL": "stable",
+				},
+			},
+		});
+		const build = async (...argv: Array<string>) => {
+			const { exitCode, stderr } = await captureExecute(new Crust("test").add(buildCommand), [
+				"build",
+				"--no-typecheck",
+				...argv,
+			]);
+			expect(exitCode, stderr).toBe(0);
+			// A run-time variable of the same name cannot change a constant.
+			const run = await runBoundedProcess(
+				which("bun")!,
+				[join(tmpDir, ".crust", "root", "bin", "release-cli.js")],
+				{ cwd: tmpDir, env: { APP_RELEASE: "run-time", APP_CHANNEL: "run-time" }, timeout: 10_000 },
+			);
+			expect(run.exitCode, run.stderr).toBe(0);
+			return JSON.parse(run.stdout.trim()) as JsonValue;
+		};
+
+		// The command line wins per key, its value everything after the first "="; the build
+		// hook saw the same constants as the bundle.
+		const bundled = await build("--define", "process.env.APP_RELEASE=1.2.3+sha=abc");
+		expect(bundled).toEqual({ version: "1.2.3+sha=abc", channel: "stable" });
+		expect(readJson(join(tmpDir, ".crust", "artifacts", "release.json"))).toEqual(bundled);
+
+		// Without the snapshot the constants still reach the bundle.
+		expect(await build("--no-validate", "--define", "process.env.APP_RELEASE=2.0.0")).toEqual({
+			version: "2.0.0",
+			channel: "stable",
+		});
+	}, 60_000);
 });
 
 // ────────────────────────────────────────────────────────────────────────────

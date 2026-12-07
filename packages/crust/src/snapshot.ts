@@ -16,7 +16,7 @@ import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { bindToProcessLifetime, killProcessTree } from "@crustjs/utils/process";
 
-import { toBunEnvFileArgs } from "./bundle.ts";
+import { toBunDefineArgs, toBunEnvFileArgs, withDefineEnvironment } from "./bundle.ts";
 import { resolveBunBuildRunner } from "./compilers.ts";
 import type { BuildRunner } from "./compilers.ts";
 import type { LineIO } from "./distribute.ts";
@@ -61,6 +61,11 @@ function isCommandSnapshot(value: JsonValue): value is JsonObject & CommandSnaps
  * as `BUN_BE_BUN=1`, so arbitrary `.ts` entries run without a separate `bun`
  * install.
  *
+ * `define` constants are replaced as the entry and the modules it imports load
+ * (`bun --define`), over the environment, as in the bundles, and a string constant of a
+ * `process.env.NAME` key is also set as that variable ({@link withDefineEnvironment}). The bundles'
+ * `__CRUST_BUILT__` marker stays undefined: the entry runs from source.
+ *
  * After `timeoutMs`, the entry's POSIX process group or live Windows process
  * tree is killed and preparation fails, even if a descendant still holds stderr.
  * On POSIX, SIGINT, SIGTERM, SIGHUP, SIGQUIT or a synchronous exit of this
@@ -71,6 +76,7 @@ export async function buildEntrypoint(
 	entryPath: string,
 	outDir: string,
 	envFiles: ReadonlyArray<string>,
+	define: Readonly<Record<string, string>>,
 	io: LineIO,
 	cwd: string,
 	runner: BuildRunner = resolveBunBuildRunner(),
@@ -83,9 +89,10 @@ export async function buildEntrypoint(
 
 	try {
 		const detached = process.platform !== "win32";
-		const proc = spawn(runner.command, [...toBunEnvFileArgs(envFiles), absoluteEntry], {
+		const args = [...toBunEnvFileArgs(envFiles), ...toBunDefineArgs(define), absoluteEntry];
+		const proc = spawn(runner.command, args, {
 			env: {
-				...runner.env,
+				...withDefineEnvironment(runner.env, define),
 				[SNAPSHOT_PATH_ENV]: snapshotPath,
 				[BUILD_OUT_DIR_ENV]: resolve(outDir),
 			},

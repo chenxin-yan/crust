@@ -280,7 +280,7 @@ await build({
 	minify: options.minify,
 	logLevel: "warn",
 	report: false,
-	// Bun already inlined the PUBLIC_* constants; inline nothing from this environment.
+	// Bun already inlined the define and PUBLIC_* constants; inline nothing from this environment.
 	envPrefix: [],
 	// Bun leaves only Node built-ins as imports; fail on anything else, which
 	// an executable shipping no node_modules could not resolve.
@@ -293,7 +293,7 @@ await build({
 /**
  * Build one command's Bun bundle into a Node standalone executable. The
  * bundle is the command's entry bundled for Node exactly as a Node runtime
- * package (`execScriptBuild` with target `"node"`: `PUBLIC_*` constants
+ * package (`execScriptBuild` with target `"node"`: `define` constants, `PUBLIC_*` constants
  * from `envFiles` and the environment, each module's own `import.meta.main`
  * and `require.main === module`, CommonJS and ESM inputs); it does not depend
  * on the target, so callers bundle each command once. tsdown's executable
