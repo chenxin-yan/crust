@@ -85,10 +85,6 @@ Each call returns a builder of a new type, so register a dynamic list in one cal
 ```ts
 const names = ["build", "deploy"];
 const app = new Crust("cli").add(...names.map((name) => defineCommand(name, (command) => command)));
-
-// Compile error: the result of .add() is not the type of `looped`.
-// let looped = new Crust("cli");
-// for (const name of names) looped = looped.add(defineCommand(name, (command) => command));
 ```
 
 `.flags()`, `.args()`, `.add()`, `.command()`, [`.run()`](#runpath-input-options), and [`.at()`](#atpath) infer their type arguments from the builder they are called on. Passing explicit type arguments, such as `.add<readonly [typeof deploy]>(deploy)` or `app.run<["deploy"]>(…)`, is a compile error (`FIX_EXPLICIT_TYPE_ARGUMENTS`). To name the outcome type of a path, write `ShapeRunOutcome<CommandShapeAt<(typeof app)["_types"]["shape"], ["deploy"]>>` instead of `Awaited<ReturnType<typeof app.run<["deploy"]>>>` (see [typed invocation types](/docs/api/types#typed-invocation)).
