@@ -388,9 +388,6 @@ importers:
       '@crustjs/core':
         specifier: workspace:*
         version: link:../core
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       '@crustjs/openapi':
         specifier: workspace:*
         version: link:../openapi
@@ -416,9 +413,6 @@ importers:
       '@crustjs/extensions':
         specifier: workspace:*
         version: link:../extensions
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       '@crustjs/testing':
         specifier: workspace:*
         version: link:../testing
@@ -444,9 +438,6 @@ importers:
       '@crustjs/extensions':
         specifier: workspace:*
         version: link:../extensions
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       '@crustjs/openapi':
         specifier: workspace:*
         version: link:../openapi
@@ -469,9 +460,6 @@ importers:
         specifier: '>=5.9.0'
         version: 7.0.2
     devDependencies:
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
@@ -488,9 +476,6 @@ importers:
         specifier: '>=5.9.0'
         version: 7.0.2
     devDependencies:
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
@@ -519,9 +504,6 @@ importers:
       '@crustjs/extensions':
         specifier: workspace:*
         version: link:../extensions
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
@@ -550,9 +532,6 @@ importers:
       '@crustjs/completion':
         specifier: workspace:*
         version: link:../completion
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       '@crustjs/man':
         specifier: workspace:*
         version: link:../man
@@ -593,9 +572,6 @@ importers:
       '@crustjs/env':
         specifier: workspace:*
         version: link:../env
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       '@crustjs/testing':
         specifier: workspace:*
         version: link:../testing
@@ -615,9 +591,6 @@ importers:
       '@crustjs/core':
         specifier: workspace:*
         version: link:../core
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
@@ -643,17 +616,12 @@ importers:
       '@crustjs/core':
         specifier: workspace:*
         version: link:../core
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       '@crustjs/testing':
         specifier: workspace:*
         version: link:../testing
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
-
-  packages/internal-config: {}
 
   packages/man:
     dependencies:
@@ -670,9 +638,6 @@ importers:
       '@crustjs/extensions':
         specifier: workspace:*
         version: link:../extensions
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
@@ -698,9 +663,6 @@ importers:
       '@crustjs/extensions':
         specifier: workspace:*
         version: link:../extensions
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       '@modelcontextprotocol/client':
         specifier: ^2.4.0
         version: 2.4.0
@@ -723,9 +685,6 @@ importers:
       '@crustjs/extensions':
         specifier: workspace:*
         version: link:../extensions
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       '@crustjs/mcp':
         specifier: workspace:*
         version: link:../mcp
@@ -754,9 +713,6 @@ importers:
         specifier: '>=5.9.0'
         version: 7.0.2
     devDependencies:
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       '@xterm/headless':
         specifier: ^6.0.0
         version: 6.0.0
@@ -779,9 +735,6 @@ importers:
       '@crustjs/core':
         specifier: workspace:*
         version: link:../core
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
@@ -813,9 +766,6 @@ importers:
       '@crustjs/extensions':
         specifier: workspace:*
         version: link:../extensions
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       '@crustjs/testing':
         specifier: workspace:*
         version: link:../testing
@@ -835,9 +785,6 @@ importers:
         specifier: '>=5.9.0'
         version: 7.0.2
     devDependencies:
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
@@ -851,9 +798,6 @@ importers:
         specifier: '>=5.9.0'
         version: 7.0.2
     devDependencies:
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
@@ -867,9 +811,6 @@ importers:
       '@crustjs/core':
         specifier: workspace:*
         version: link:../core
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       '@crustjs/prompts':
         specifier: workspace:*
         version: link:../prompts
@@ -886,9 +827,6 @@ importers:
         specifier: '>=5.9.0'
         version: 7.0.2
     devDependencies:
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       '@opentui/core':
         specifier: ^0.9.15
         version: 0.9.15(typescript@7.0.2)(web-tree-sitter@0.25.10)
@@ -898,9 +836,6 @@ importers:
 
   packages/utils:
     devDependencies:
-      '@crustjs/internal-config':
-        specifier: workspace:*
-        version: link:../internal-config
       '@standard-schema/spec':
         specifier: ^1.1.0
         version: 1.1.0

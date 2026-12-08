@@ -1,5 +1,5 @@
 {
-	"extends": "@crustjs/internal-config/tsconfig.base.json",
+	"extends": "../internal-config/tsconfig.base.json",
 	"compilerOptions": {
 		"declaration": false,
 		"isolatedDeclarations": false

@@ -54,7 +54,6 @@
 		"@crustjs/openapi": "workspace:*",
 		"@crustjs/prompts": "workspace:*",
 		"@crustjs/testing": "workspace:*",
-		"@crustjs/internal-config": "workspace:*",
 		"vite-plus": "catalog:"
 	},
 	"peerDependencies": {

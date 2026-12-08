@@ -46,7 +46,6 @@
 	},
 	"devDependencies": {
 		"@crustjs/core": "workspace:*",
-		"@crustjs/internal-config": "workspace:*",
 		"vite-plus": "catalog:"
 	},
 	"peerDependencies": {
