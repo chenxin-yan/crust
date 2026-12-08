@@ -78,6 +78,7 @@ export const MAX_FILE_BYTES: number = 16 * 1024 * 1024;
 export async function readJson(
 	filePath: string,
 	format?: StoreFormat,
+	options?: { readonly rejectDanglingSymlink?: boolean | undefined },
 ): Promise<StoreFileObject | undefined> {
 	const parse = format?.parse ?? JSON.parse;
 	const notRegular = () =>
@@ -108,9 +109,24 @@ export async function readJson(
 			fs.open(filePath, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0)),
 		);
 	} catch (error: unknown) {
-		// File not found is a normal case — nothing persisted yet
+		// File not found is a normal case — nothing persisted yet. When checking document presence,
+		// lstat() separates a missing path from a dangling symlink (which also fails open() with ENOENT).
 		if (isErrnoException(error) && error.code === "ENOENT") {
-			return undefined;
+			if (options?.rejectDanglingSymlink !== true) {
+				return undefined;
+			}
+			try {
+				await fs.lstat(filePath);
+				throw notRegular();
+			} catch (lstatError: unknown) {
+				if (lstatError instanceof CrustStoreError) {
+					throw lstatError;
+				}
+				if (isErrnoException(lstatError) && lstatError.code === "ENOENT") {
+					return undefined;
+				}
+				throw readError(lstatError);
+			}
 		}
 		if (isErrnoException(error) && error.code === "EISDIR") {
 			throw notRegular();
