@@ -20,9 +20,9 @@ export interface RenderHelpOptions {
 	/** Terminal width that descriptions wrap to; they do not wrap when absent. */
 	readonly columns?: number | undefined;
 	/**
-	 * The stream the help is written to, such as `process.stderr` or an invocation's `stdout`: the
-	 * text is styled for it, and plain when its `isTTY` is not `true`. `process.stdout` decides
-	 * when absent.
+	 * The stream the help is written to, such as `process.stderr` or an invocation's `stdout`: its
+	 * `isTTY` decides whether the text goes to a terminal, in place of `process.stdout`'s, and only
+	 * `true` counts. The color environment variables, such as `FORCE_COLOR`, still apply.
 	 */
 	readonly output?: { readonly isTTY?: boolean | undefined } | undefined;
 }

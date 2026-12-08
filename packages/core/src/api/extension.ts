@@ -211,7 +211,8 @@ export interface ExtensionContext<
 	 * name; a name without a value is absent. `argv` covers aliases, `--no-<name>`, and
 	 * `--tags ""`. It reads live:
 	 * after {@link ExtensionContext.bindInput}, supplied keys report `bound`. In `onError` after a
-	 * routing or argv-syntax failure, `args` is empty and `flags` names what argv gave.
+	 * routing or argv-syntax failure, `args` is empty and `flags` names each flag argv gave
+	 * whose value converts.
 	 *
 	 * @example `{ args: { target: "argv" }, flags: { trace: "env", port: "default" } }`
 	 */

@@ -44,9 +44,22 @@ interface ResolvedInput {
 	parsed: ArgvParseResult;
 }
 
+/**
+ * The errors routing or reading argv threw: the fallback `onError` context recovers flags for
+ * these alone, since a later failure before dispatch has a context can carry the same code.
+ */
+export const argvFailures: WeakSet<object> = /* @__PURE__ */ new WeakSet();
+
 function resolveArgvInput(root: CommandNode, argv: ReadonlyArray<string>): ResolvedInput {
-	const route = resolveCommand(root, argv, true);
-	return { argv, route, parsed: parseArgs(route.command, route.argv) };
+	try {
+		const route = resolveCommand(root, argv, true);
+		return { argv, route, parsed: parseArgs(route.command, route.argv) };
+	} catch (error) {
+		if (error instanceof CrustError) {
+			argvFailures.add(error);
+		}
+		throw error;
+	}
 }
 
 /** Resolve a typed path, rejecting any element the router cannot consume as a command. */

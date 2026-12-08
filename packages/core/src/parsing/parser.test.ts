@@ -1785,6 +1785,10 @@ describe("recoverArgvFlags", () => {
 				flags: { verbose: true },
 				sources: { verbose: "argv" },
 			});
+			expect(recovered(["--bogus", "-v"])).toEqual({
+				flags: { verbose: true },
+				sources: { verbose: "argv" },
+			});
 		} finally {
 			vi.unstubAllEnvs();
 		}

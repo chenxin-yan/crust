@@ -81,7 +81,8 @@ export async function executeInvocation(
 	// TODO: Bun drops a leading `--` from process.argv when running a script, so `bun cli.ts -- --x`
 	// arrives as `--x` (https://github.com/oven-sh/bun/issues/13984). Crust cannot recover it here;
 	// guide/arguments-and-flags.mdx documents the `-- --` workaround. Drop that callout once fixed.
-	const argv = options?.argv ?? process.argv.slice(2);
+	// Copied now: dispatch reads it, and an `onError` fallback reads it again after awaits.
+	const argv = options?.argv ? [...options.argv] : process.argv.slice(2);
 	const stdoutSink = options?.io?.stdout ?? processOutput(1);
 	const stderr = outputStream(options?.io?.stderr ?? processOutput(2));
 	// One controller per invocation so SIGINT, SIGTERM and a caller signal share `ctx.signal`.

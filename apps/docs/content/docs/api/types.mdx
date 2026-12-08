@@ -427,7 +427,7 @@ Dynamic or conditional records do not claim typed ownership of hook values. An o
 
 ### `ValueSource`
 
-`"argv" | "run" | "env" | "bound" | "default"`: where an argument's or flag's current value came from, as reported live by [`ExtensionContext.sources`](#extensioncontext) (keyed by argument name and canonical flag name; absent when no source gave a value). In `onError` after a routing or argv syntax failure, `args` is empty and `flags` reports `argv` for each flag the command line gave.
+`"argv" | "run" | "env" | "bound" | "default"`: where an argument's or flag's current value came from, as reported live by [`ExtensionContext.sources`](#extensioncontext) (keyed by argument name and canonical flag name; absent when no source gave a value). In `onError` after a routing or argv syntax failure, `args` is empty and `flags` reports `argv` for each flag the command line gave whose value converts.
 
 | Source    | Meaning                                                                              |
 | --------- | ------------------------------------------------------------------------------------ |

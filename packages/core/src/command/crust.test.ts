@@ -3070,20 +3070,54 @@ describe("Extension onError hooks", () => {
 		});
 
 		it("reads them before the first hook runs, from the argv the hooks see", async () => {
-			const argv = ["--bogus"];
+			const argv = ["--level", "warn", "--bogus"];
+			const parseLevel = vi.fn((text: string) => text.toUpperCase());
 			const seen: Array<unknown> = [];
-			const first = defineExtension("first").onError(() => void argv.push("--trace"));
+			const first = defineExtension("first").onError(() => {
+				// Before anything reads `flags`: recovery has already converted `--level`.
+				seen.push(parseLevel.mock.calls.length);
+				argv.push("--trace");
+			});
 			const second = defineExtension("second")
-				.flags({ trace: { type: "boolean" } })
+				.flags({ trace: { type: "boolean" }, level: { type: "string", parse: parseLevel } })
 				.onError((_error, ctx) => void seen.push([ctx.argv, { ...ctx.flags }]));
 			await new Crust("cli")
 				.extend(first, second)
 				.action(() => {})
 				.execute({ argv, io: quiet });
-			expect(seen).toEqual([[["--bogus"], {}]]);
+			expect(seen).toEqual([1, [["--level", "warn", "--bogus"], { level: "WARN" }]]);
 		});
 
-		it("gives none for a failure that is not about argv", async () => {
+		it("reads the argv execute() was given, whatever the caller does to its array later", async () => {
+			const { seen, observer } = onErrorObserver();
+			const argv = ["--bogus"];
+			const done = new Crust("cli")
+				.extend(observer)
+				.action(() => {})
+				.execute({ argv, io: quiet });
+			argv.push("--trace");
+			await done;
+			expect(seen).toEqual([{ command: "cli", path: ["cli"], flags: {} }]);
+		});
+
+		it("reads past a hole in argv", async () => {
+			const seen: Array<unknown> = [];
+			const observer = defineExtension("observer")
+				.flags({ trace: { type: "boolean" } })
+				.onError((error, ctx) => void seen.push([messageOf(error), { ...ctx.flags }]));
+			const argv = ["--bogus"];
+			argv[2] = "--trace";
+			await new Crust("cli")
+				.extend(observer)
+				.action(() => {})
+				.execute({ argv, io: quiet });
+			expect(seen).toEqual([['Unknown flag "--bogus"', { trace: true }]]);
+		});
+
+		it.each([
+			["an Error", new Error("closed")],
+			["a PARSE error", new CrustError("PARSE", "closed")],
+		])("gives none for a failure that is not about argv, %s included", async (_, thrown) => {
 			const { seen, observer } = onErrorObserver();
 			const app = new Crust("cli")
 				.extend(observer)
@@ -3097,7 +3131,7 @@ describe("Extension onError hooks", () => {
 					stderr: {
 						write() {
 							if (writes++ === 0) {
-								throw new Error("closed");
+								throw thrown;
 							}
 						},
 					},

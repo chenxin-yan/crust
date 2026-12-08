@@ -5,7 +5,7 @@ import type { CaughtError } from "../errors.ts";
 import { recoverArgvFlags, sourceRecord } from "../parsing/parser.ts";
 import type { Awaitable } from "../types.ts";
 import type { AnyCommandDefinition } from "./crust.ts";
-import { parseCommandArgv, lazySnapshots } from "./dispatch.ts";
+import { argvFailures, parseCommandArgv, lazySnapshots } from "./dispatch.ts";
 import type { PreparedInvocation } from "./invocation.ts";
 import type { InvocationOutput } from "./io.ts";
 import { commandPathOf } from "./node.ts";
@@ -229,7 +229,7 @@ function noopBindText(
 /** The context onError hooks see for a failure before dispatch built one. */
 function unavailableExtensionContext(
 	error: CaughtError,
-	callerArgv: ReadonlyArray<string>,
+	argv: ReadonlyArray<string>,
 	prepared: PreparedInvocation,
 	output: InvocationOutput,
 	signal: AbortSignal,
@@ -239,8 +239,6 @@ function unavailableExtensionContext(
 		contextRuntimeIn(
 			prepared.extensions.flatMap((extension) => extension.use),
 		)?.unavailableContext() ?? emptyContextBag();
-	// One copy for `argv`, the route and the flags below, so they agree whatever the caller does to its array.
-	const argv = [...callerArgv];
 	// Routing is pure, so redoing it recovers the command whose argv failed to parse; a word
 	// that names no subcommand ends it at the last command it matched.
 	let route: CommandRoute | undefined;
@@ -249,10 +247,13 @@ function unavailableExtensionContext(
 	} catch {
 		// A command on the route cannot be built: the root stands in.
 	}
-	// What the command line still gave, read now: before any hook runs, and only when routing
-	// or reading argv is what failed. Nothing else throws these codes before dispatch has a context.
+	// What the command line still gave, read now, before any hook runs, and only when routing or
+	// reading argv is what failed.
 	const given =
-		route && error instanceof CrustError && (error.is("PARSE") || error.is("COMMAND_NOT_FOUND"))
+		route &&
+		error instanceof CrustError &&
+		(error.is("PARSE") || error.is("COMMAND_NOT_FOUND")) &&
+		argvFailures.has(error)
 			? recoverArgvFlags(route.command, route.argv)
 			: undefined;
 	const snapshots = lazySnapshots(

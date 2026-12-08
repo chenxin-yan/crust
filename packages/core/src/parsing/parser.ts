@@ -911,6 +911,10 @@ function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>, lenient
 	for (let word = words.next(); !word.done; word = refused ?? words.next()) {
 		refused = undefined;
 		const [index, arg] = word.value;
+		// A hole in a sparse argv: a strict read stops at the bad token before one, a lenient read reads on.
+		if (lenient && arg === undefined) {
+			continue;
+		}
 		// POSIX guideline 10: every token after the first `--` is an operand
 		// (https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap12.html#tag_12_02).
 		if (arg === "--") {

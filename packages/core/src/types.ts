@@ -582,7 +582,9 @@ type StringFlagFields<Default, ParseOutput> = {
 	/**
 	 * Custom synchronous parser for the raw argv string. For multi-value
 	 * flags it runs once per occurrence. The return type becomes the flag's
-	 * inferred runtime value type.
+	 * inferred runtime value type. When the command line fails to parse, the
+	 * flags given to `onError` hooks may convert a supplied value again, so do not
+	 * rely on it for a once-only side effect.
 	 */
 	parse?: ((raw: string) => ParseOutput) | undefined;
 	negatable?: never;
