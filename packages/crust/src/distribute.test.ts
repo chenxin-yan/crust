@@ -599,6 +599,35 @@ describe("runDistributeBuild", () => {
 		await expect(stage(["skills/sub"], true)).rejects.toThrow('overlaps "skills"');
 	});
 
+	it("rejects a crust.include symlink into the previous or the new build output", async () => {
+		// The previous release, which the build replaces once the new stage is complete.
+		mkdirSync(join(tmpDir, ".crust", "root", "bin"), { recursive: true });
+		writeFileSync(join(tmpDir, ".crust", "root", "bin", "old.js"), "previous release\n");
+		mkdirSync(join(tmpDir, "linked-dir"));
+		symlinkSync(join(tmpDir, ".crust"), join(tmpDir, "linked-dir", "previous"), "dir");
+		mkdirSync(join(tmpDir, "linked-file"));
+		symlinkSync(
+			join(tmpDir, ".crust", "root", "bin", "old.js"),
+			join(tmpDir, "linked-file", "old.js"),
+			"file",
+		);
+		mkdirSync(join(tmpDir, "linked-stage"));
+		symlinkSync(join(tmpDir, ".crust.lock"), join(tmpDir, "linked-stage", "lock"), "dir");
+		const stageDir = join(tmpDir, ".crust.lock", "stage");
+		mkdirSync(stageDir, { recursive: true });
+		for (const include of ["linked-dir", "linked-file", "linked-stage"]) {
+			const plan = createPlan(
+				tmpDir,
+				{ name: "include-cli", version: "0.1.0" },
+				{ stageDir, include: [include] },
+			);
+			await expect(runDistributeBuild(plan, bunDistribution(), io)).rejects.toThrow(
+				`package.json crust.include entry ${JSON.stringify(include)} overlaps the build output directory`,
+			);
+		}
+		expect(existsSync(join(stageDir, "root"))).toBe(false);
+	});
+
 	it("rejects crust.include files that npm leaves out of published packages", async () => {
 		const base = join(tmpDir, "templates", "base");
 		mkdirSync(base, { recursive: true });

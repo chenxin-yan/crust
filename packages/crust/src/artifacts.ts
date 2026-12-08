@@ -40,7 +40,7 @@ export function collectIncludeDirs(
 		// The lexical check above passes a symlink to anywhere, and the staged copy
 		// dereferences every symlink it meets, so the directory and everything
 		// reachable inside it must really live inside the project too.
-		assertResolvesInsideProject(cwd, entry, dir);
+		assertResolvesInsideProject(cwd, entry, dir, outputDirs);
 		// The build replaces its output, and copying a directory into itself fails midway.
 		const output = outputDirs.find(
 			(outputDir) => isWithin(outputDir, dir) || isWithin(dir, outputDir),
@@ -88,11 +88,20 @@ const NPM_DROPPED_NAME = /^\.(?:gitignore|npmignore|npmrc)$/i;
 
 /**
  * Walks `dir` the way the dereferencing copy will (through symlinked
- * directories) and rejects any path whose real location leaves the project,
- * and any {@link NPM_DROPPED_NAME} name.
+ * directories) and rejects any path whose real location leaves the project
+ * or lies in one of `outputDirs`, and any {@link NPM_DROPPED_NAME} name.
  */
-function assertResolvesInsideProject(cwd: string, entry: string, dir: string): void {
+function assertResolvesInsideProject(
+	cwd: string,
+	entry: string,
+	dir: string,
+	outputDirs: ReadonlyArray<string>,
+): void {
 	const realCwd = realpathSync(cwd);
+	// An output that does not exist yet (a first build) is where it will be in the real project.
+	const realOutputDirs = outputDirs.map((outputDir) =>
+		existsSync(outputDir) ? realpathSync(outputDir) : join(realCwd, relative(cwd, outputDir)),
+	);
 	const seen = new Set<string>();
 	const npmDropped: Array<string> = [];
 	const walk = (path: string): void => {
@@ -100,6 +109,12 @@ function assertResolvesInsideProject(cwd: string, entry: string, dir: string): v
 		if (!isWithin(realCwd, real)) {
 			throw new Error(
 				`package.json crust.include entry ${JSON.stringify(entry)} resolves outside the project root: ${relative(cwd, path)} -> ${real}`,
+			);
+		}
+		const output = realOutputDirs.find((outputDir) => isWithin(outputDir, real));
+		if (output !== undefined) {
+			throw new Error(
+				`package.json crust.include entry ${JSON.stringify(entry)} overlaps the build output directory ${output}, which crust build replaces: ${relative(cwd, path)} -> ${real}`,
 			);
 		}
 		if (NPM_DROPPED_NAME.test(basename(path))) {
