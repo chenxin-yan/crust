@@ -415,6 +415,17 @@ describe("scaffold", () => {
 			},
 		);
 
+		it.each(["abrot", null])(
+			"refuses conflict %s from an untyped caller and keeps the existing file",
+			async (conflict) => {
+				writeFileSync(join(destDir, "file.txt"), "keep");
+
+				// @ts-expect-error an invalid conflict policy from an untyped caller
+				await expect(scaffoldCopyDir({ conflict })).rejects.toThrow("conflict must be");
+				expect(readOutputFile("file.txt")).toBe("keep");
+			},
+		);
+
 		it("'overwrite' onto the copied directory itself keeps every file's bytes", async () => {
 			const result = await scaffold({
 				copy: copyDir,

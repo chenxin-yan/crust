@@ -160,6 +160,7 @@ function assertDestinationWritable(
  * @throws When the directory to copy cannot be resolved, does not exist, or is not a directory.
  * @throws When there is nothing to write: the directory to copy is empty and `write` has no
  *   entries.
+ * @throws When `conflict` is not `"abort"`, `"overwrite"`, or `"replace"`.
  * @throws When `dest` is empty, a `write` key is absolute or leaves the destination, or a `write`
  *   value is not a string.
  * @throws When a planned file is inside `.git`, two planned files differ only in letter case, or
@@ -193,6 +194,12 @@ function assertDestinationWritable(
  */
 export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult> {
 	const { copy, dest, write = {}, conflict = "abort", dryRun = false } = options;
+	// The type alone does not stop an untyped caller, and any other value would act as "overwrite".
+	if (conflict !== "abort" && conflict !== "overwrite" && conflict !== "replace") {
+		throw new Error(
+			`conflict must be "abort", "overwrite", or "replace", got ${JSON.stringify(conflict)}.`,
+		);
+	}
 	const destDir = resolvePathLike(dest);
 	const copyDir = copy === undefined ? undefined : resolvePathLike(copy);
 

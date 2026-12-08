@@ -74,7 +74,7 @@ See [Locating the directory to copy](#locating-the-directory-to-copy) for how `c
 | `"overwrite"`       | Replaces conflicting files and leaves unrelated destination files alone |
 | `"replace"`         | Deletes everything but `.git`, then writes                              |
 
-A destination holding only `.git` counts as empty, so `git init` before scaffolding needs no `conflict`. `"overwrite"` writes a conflicting file in place, so it must be a regular file with a single link: a hard-linked file, a FIFO, or a device throws.
+A destination holding only `.git` counts as empty, so `git init` before scaffolding needs no `conflict`. Any other `conflict` value throws. `"overwrite"` writes a conflicting file in place, so it must be a regular file with a single link: a hard-linked file, a FIFO, or a device throws.
 
 All validation runs before anything is deleted or written, including under `dryRun: true`: source readability, path containment inside `dest` and outside `.git`, case-insensitive path collisions, conflict rules (`"replace"` also rejects overlapping `copy`/`dest` paths and filesystem roots), and destination symlinks (`dest` itself may be a symlink, and symlinks inside `dest` are followed, while symlinks resolving outside `dest`, to missing targets, or into `.git` throw).
 
