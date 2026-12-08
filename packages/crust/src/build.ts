@@ -10,7 +10,7 @@ import {
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import type { BuildReport } from "@crustjs/core";
 import { INSTALLED_COMMAND_NAME_RULE, isInstalledCommandName } from "@crustjs/core/tooling";
@@ -25,9 +25,16 @@ import { ARTIFACT_KINDS } from "./artifact-kinds.ts";
 import type { ArtifactKind } from "./artifact-kinds.ts";
 import { mergeEntryArtifacts } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
+import { commandTreeLines, formatDuration, keptAllReason, stepLine } from "./build-output.ts";
 import { installBytecodeLauncher } from "./bun-bytecode.ts";
-import { DEFINE_ENV_KEY, discoverLazyCommands, execBuild, execScriptBuild } from "./bundle.ts";
-import type { BundleSettings } from "./bundle.ts";
+import {
+	DEFINE_ENV_KEY,
+	discoverLazyCommands,
+	execBuild,
+	execScriptBuild,
+	findLazyCandidates,
+} from "./bundle.ts";
+import type { BundleSettings, LazyCommandModules } from "./bundle.ts";
 import { installCodeCacheLauncher } from "./code-cache.ts";
 import {
 	assertTargetsBuildableWithoutBun,
@@ -395,22 +402,9 @@ function resolveBuildRuntime(pkg: JsonObject, config: CrustConfig): ResolvedRunt
 const fileCount = (files: ReadonlyArray<string>) =>
 	`${files.length} ${files.length === 1 ? "file" : "files"}`;
 
-function printBuildReport(command: string, report: BuildReport, stdout: LineIO["stdout"]): void {
-	if (report.extensions.length === 0) {
-		return;
-	}
-	stdout(`Preparing Command Snapshot for ${command}...`);
-	const idWidth = Math.max(...report.extensions.map(({ id }) => id.length));
-	const countWidth = Math.max(...report.extensions.map(({ files }) => fileCount(files).length));
-	for (const { id, files } of report.extensions) {
-		const listed = files.slice(0, 3);
-		const paths = [...listed, ...(files.length > 3 ? [`+${files.length - 3} more`] : [])].join(
-			", ",
-		);
-		stdout(
-			`  ${id.padEnd(idWidth)}  ${fileCount(files).padEnd(countWidth)}${paths ? `  ${paths}` : ""}`,
-		);
-	}
+/** What a Command Snapshot step says: the command, then each Extension that wrote files. */
+function snapshotText(command: string, report: BuildReport): string {
+	return `${command}${dim(report.extensions.map(({ id, files }) => ` · ${id} ${fileCount(files)}`).join(""))}`;
 }
 
 function resolveEnvFilePaths(
@@ -721,47 +715,36 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 	};
 }
 
+/** How a build finds the command modules of an entry that load on first use (`crust.lazy`). */
+type LazyDiscovery = { target: "bun" | "node"; settings: BundleSettings; runner: BuildRunner };
+
 type SelectedCompilers = {
 	/** Bun runner for Command Snapshots. */
 	snapshotRunner: BuildRunner;
-	/** Stages the distribution with the compilers selected here. */
-	stage: (reports: Record<string, BuildReport> | undefined) => Promise<Array<BuildArtifact>>;
+	/** The compiler a binary embeds, as its step line names it; a runtime package embeds none. */
+	compiler?: string;
+	lazy: LazyDiscovery;
+	/** Stages the distribution with the compilers selected here; `lazyCommands` is keyed by entry path. */
+	stage: (
+		reports: Record<string, BuildReport> | undefined,
+		lazyCommands: ReadonlyMap<string, LazyCommandModules>,
+	) => Promise<Array<BuildArtifact>>;
 };
 
-/**
- * `settings` with the command modules of `entry` that load on first use (`crust.lazy`), after
- * printing them and each command module kept eager; without any when lazy loading is off or
- * `--no-validate` promises not to import the project's modules.
- */
-async function withLazyCommands<S extends BundleSettings & { lazy: boolean; validate: boolean }>(
-	target: "bun" | "node",
-	entry: string,
+/** `settings` with the command modules that load on first use, when the entry has any. */
+const withLazyCommands = <S extends BundleSettings>(
 	settings: S,
-	runner: BuildRunner,
-	io: LineIO,
-): Promise<S> {
-	if (!settings.lazy || !settings.validate) {
-		return settings;
-	}
-	const { modules, kept } = await discoverLazyCommands(target, entry, settings, runner);
-	for (const reason of kept) {
-		io.stdout(`    ${dim("Kept eager:")} ${reason}`);
-	}
-	const files = Object.keys(modules).map((file) => relative(settings.cwd, file));
-	if (files.length === 0) {
-		return settings;
-	}
-	io.stdout(
-		`    ${dim("Lazy commands:")} ${files.length} module(s) loaded on use: ${files.join(", ")}`,
-	);
-	return { ...settings, lazyCommands: modules };
-}
+	modules: LazyCommandModules | undefined,
+): S =>
+	modules && Object.keys(modules).length > 0 ? { ...settings, lazyCommands: modules } : settings;
 
-const codeCacheLine = (command: string, reason: string | undefined) =>
-	`    ${dim("Code cache:")} ${reason === undefined ? `on for ${command}` : `off for ${command}: ${reason}`}`;
+/** What a bundle's line says of its launcher: on, or off and why. */
+const onOrOff = (name: string, off: string | undefined) =>
+	off === undefined ? `${name} on` : `${name} off: ${off}`;
 
-const bytecodeLine = (command: string, reason: string | undefined) =>
-	`    ${dim("Bytecode:")} ${reason === undefined ? `on for ${command}` : `off for ${command}: ${reason}`}`;
+/** A binary's compiler as its step line names it. */
+const compilerName = (compiler: BuildCompiler) =>
+	`${compiler.runtime} ${compiler.version} ${dim(`(${compiler.runner.command})`)}`;
 
 /** The first line of what made a build step fail, without the `Build failed for <path>:` header it follows on the next line (the compiler's output) or on the same one. */
 const failureLine = (error: unknown): string =>
@@ -773,7 +756,7 @@ const failureLine = (error: unknown): string =>
  * Bundles a runtime package entry to `outfile`. A Node bundle that can run as a script gets a code
  * cache launcher ({@link installCodeCacheLauncher}), and with `--bytecode` a Bun bundle that can
  * run in a function gets a bytecode launcher ({@link installBytecodeLauncher}); any other is built
- * as without it, and its line says why.
+ * as without it. Returns what the bundle's line says of it: `code cache on`, or off and why.
  */
 async function buildPackageBundle(
 	target: "bun" | "node",
@@ -781,10 +764,9 @@ async function buildPackageBundle(
 	outfile: string,
 	plan: BuildPlan,
 	runner: BuildRunner,
-	io: LineIO,
-): Promise<void> {
-	const command = basename(outfile, ".js");
-	const settings = await withLazyCommands(target, entry, plan, runner, io);
+	lazyCommands: LazyCommandModules | undefined,
+): Promise<string | undefined> {
+	const settings = withLazyCommands(plan, lazyCommands);
 	let codeCacheOff = !plan.codeCache ? "crust.codeCache is false" : undefined;
 	const bytecode = target === "bun" && plan.bytecode;
 	let bytecodeOff: string | undefined;
@@ -835,11 +817,9 @@ async function buildPackageBundle(
 		await execScriptBuild(target, entry, outfile, settings, runner);
 	}
 	if (target === "node") {
-		io.stdout(codeCacheLine(command, codeCacheOff));
+		return onOrOff("code cache", codeCacheOff);
 	}
-	if (bytecode) {
-		io.stdout(bytecodeLine(command, bytecodeOff));
-	}
+	return bytecode ? onOrOff("bytecode", bytecodeOff) : undefined;
 }
 
 /**
@@ -857,12 +837,13 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 		const target = plan.runtime === "bun" ? "bun" : "node";
 		return {
 			snapshotRunner: runner,
-			stage: (reports) =>
+			lazy: { target, settings: plan, runner },
+			stage: (reports, lazyCommands) =>
 				runDistributeBuild(
 					plan,
 					{
 						execute: (entry, outfile) =>
-							buildPackageBundle(target, entry, outfile, plan, runner, io),
+							buildPackageBundle(target, entry, outfile, plan, runner, lazyCommands.get(entry)),
 					},
 					io,
 					reports,
@@ -870,21 +851,18 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 		};
 	}
 
-	const printCompiler = (compiler: BuildCompiler) =>
-		io.stdout(
-			`${dim("Compiler:")} ${compiler.runtime} ${compiler.version} ${dim(`(${compiler.runner.command})`)}`,
-		);
 	if (plan.runtime === "node") {
 		const compiler = await resolveNodeBinaryCompiler(plan.userPackageJson, plan.cwd);
-		printCompiler(compiler);
 		// Downloads and unpacks each target's Node now, so a missing tar/xz/unzip keeps the stage.
 		const useCodeCache = await provisionNodeExeTargets(plan.targets, plan.cwd, compiler);
-		io.stdout(`${dim("Code cache:")} ${formatCodeCache(useCodeCache)}`);
 		// Bun bundles every command before tsdown, even without Command Snapshots.
 		const bunRunner = resolveBunBuildRunner();
+		const bundleSettings = { ...plan, bunPlugins: [], external: [] };
 		return {
 			snapshotRunner: bunRunner,
-			stage: async (reports) => {
+			compiler: `${compilerName(compiler)}${dim(` · code cache ${formatCodeCache(useCodeCache)}`)}`,
+			lazy: { target: "node", settings: bundleSettings, runner: bunRunner },
+			stage: async (reports, lazyCommands) => {
 				// The Bun bundle does not depend on the target: build it once per command.
 				const bundleDir = await mkdtemp(join(tmpdir(), "crust-node-bundle-"));
 				const bundles = new Map<string, string>();
@@ -896,15 +874,13 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 						let bundle = bundles.get(entry);
 						if (bundle === undefined) {
 							bundle = join(bundleDir, `${bundles.size}.mjs`);
-							const entryPath = resolve(plan.cwd, entry);
-							const settings = await withLazyCommands(
+							await execScriptBuild(
 								"node",
-								entryPath,
-								{ ...plan, bunPlugins: [], external: [] },
+								resolve(plan.cwd, entry),
+								bundle,
+								withLazyCommands(bundleSettings, lazyCommands.get(entry)),
 								bunRunner,
-								io,
 							);
-							await execScriptBuild("node", entryPath, bundle, settings, bunRunner);
 							bundles.set(entry, bundle);
 						}
 						await execNodeBinaryBuild(
@@ -927,53 +903,81 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 		};
 	}
 	const compiler: BuildCompiler = await resolveBinaryCompiler(plan.userPackageJson, plan.cwd);
-	printCompiler(compiler);
 	assertTargetsBuildableWithoutBun(plan.targets, compiler.runner);
-	const entrySettings = new Map<string, Promise<BundleSettings>>();
-	const distribution: Distribution<BunTarget> = {
-		table: BUN_TARGETS,
-		targets: plan.targets,
-		embeddedRuntimeVersion: compiler.version,
-		execute: async (entry, outfile, target) => {
-			let settings = entrySettings.get(entry);
-			if (settings === undefined) {
-				settings = withLazyCommands("bun", entry, plan, compiler.runner, io);
-				entrySettings.set(entry, settings);
-			}
-			await execBuild(entry, outfile, target, await settings, compiler.runner);
-		},
-	};
 	return {
 		snapshotRunner: compiler.runner,
-		stage: (reports) => runDistributeBuild(plan, distribution, io, reports),
+		compiler: `${compilerName(compiler)}${plan.bytecode ? dim(" · bytecode") : ""}`,
+		lazy: { target: "bun", settings: plan, runner: compiler.runner },
+		stage: (reports, lazyCommands) =>
+			runDistributeBuild(
+				plan,
+				{
+					table: BUN_TARGETS,
+					targets: plan.targets,
+					embeddedRuntimeVersion: compiler.version,
+					execute: (entry, outfile, target) =>
+						execBuild(
+							entry,
+							outfile,
+							target,
+							withLazyCommands(plan, lazyCommands.get(entry)),
+							compiler.runner,
+						),
+				},
+				io,
+				reports,
+			),
 	};
 }
+
+/** What preparing the entries leaves for staging and for the lines after it. */
+type PreparedEntries = {
+	reports: Record<string, BuildReport>;
+	/** By entry path: the command modules that load on first use. */
+	lazyCommands: Map<string, LazyCommandModules>;
+	/** Each command tree, printed once the outputs are. */
+	trees: Array<Array<string>>;
+};
 
 /**
  * Prepares every entry's Command Snapshot and checks that its root command is
  * named after the bin key, then merges the Extension build hook output into
  * `plan.outDir`. Each entry's hooks write into their own temporary directory;
- * the merge fails on any path two entries both write. Returns each command's
- * Build Report.
+ * the merge fails on any path two entries both write. With `crust.lazy`, also finds
+ * each entry's command modules that load on first use: the modules are listed before the
+ * entry runs, so its Core can say which one defines each command.
  */
 async function prepareEntries(
 	plan: BuildPlan,
 	io: LineIO,
-	runner: BuildRunner,
-): Promise<Record<string, BuildReport>> {
+	{ snapshotRunner, lazy }: SelectedCompilers,
+): Promise<PreparedEntries> {
 	const owners = new Map<string, ArtifactOwner>();
-	const reports: Record<string, BuildReport> = {};
+	const prepared: PreparedEntries = { reports: {}, lazyCommands: new Map(), trees: [] };
 	for (const { command, entryPath } of plan.entries) {
 		const entryOutDir = await mkdtemp(join(tmpdir(), "crust-artifacts-"));
 		try {
-			const { snapshot, build: report } = await buildEntrypoint(
+			const absoluteEntry = resolve(plan.cwd, entryPath);
+			let started = performance.now();
+			const candidates = plan.lazy
+				? await findLazyCandidates(lazy.target, absoluteEntry, lazy.settings, lazy.runner)
+				: undefined;
+			const listed = performance.now() - started;
+			started = performance.now();
+			const {
+				snapshot,
+				build: report,
+				sources,
+			} = await buildEntrypoint(
 				entryPath,
 				entryOutDir,
 				plan.envFiles,
 				plan.define,
 				io,
 				plan.cwd,
-				runner,
+				snapshotRunner,
+				undefined,
+				candidates?.loaded,
 			);
 			if (snapshot.meta.name !== command) {
 				throw new Error(
@@ -981,14 +985,62 @@ async function prepareEntries(
 						"  The installed command, help, man pages, and skills use the root command name, so new Crust(name) must match the bin key; rename one of them.",
 				);
 			}
-			printBuildReport(command, report, io.stdout);
+			io.stdout(
+				stepLine(
+					"Snapshot",
+					snapshotText(command, report),
+					formatDuration(performance.now() - started),
+				),
+			);
 			mergeEntryArtifacts(entryOutDir, plan.outDir, command, owners);
-			reports[command] = report;
+			prepared.reports[command] = report;
+			if (!plan.lazy) {
+				continue;
+			}
+			started = performance.now();
+			const { modules, kept } = await discoverLazyCommands(
+				lazy.target,
+				absoluteEntry,
+				lazy.settings,
+				lazy.runner,
+				candidates,
+			);
+			const took = formatDuration(listed + performance.now() - started);
+			prepared.lazyCommands.set(entryPath, modules);
+			const lazyFiles = Object.keys(modules);
+			const all = keptAllReason(kept);
+			if (all !== undefined) {
+				io.stdout(
+					stepLine(
+						"Commands",
+						`all command modules kept eager${dim(` · ${all}`)}`,
+						took,
+						yellow("!"),
+					),
+				);
+				continue;
+			}
+			const total = lazyFiles.length + kept.length;
+			io.stdout(
+				stepLine(
+					"Commands",
+					total === 0
+						? "no command modules"
+						: `${lazyFiles.length} of ${total} command ${total === 1 ? "module" : "modules"} lazy`,
+					took,
+				),
+			);
+			// A Core that reports no sources cannot say which commands the lazy modules define.
+			if (sources.length > 0 || lazyFiles.length === 0) {
+				prepared.trees.push(
+					commandTreeLines(snapshot, sources, new Set(lazyFiles), kept, plan.cwd),
+				);
+			}
 		} finally {
 			rmSync(entryOutDir, { recursive: true, force: true });
 		}
 	}
-	return reports;
+	return prepared;
 }
 
 const lines = (text: string) => (text.trim() ? text.trimEnd().split(/\r?\n/) : []);
@@ -1002,7 +1054,7 @@ async function typecheckProject(
 	cwd: string,
 	io: LineIO,
 	extra: ReadonlyArray<string>,
-): Promise<void> {
+): Promise<string> {
 	const skip = "pass --no-typecheck to build without type checking";
 	if (!existsSync(join(cwd, "tsconfig.json"))) {
 		throw new Error(
@@ -1030,7 +1082,6 @@ async function typecheckProject(
 	// The version is only logged, so a manifest without one still type-checks.
 	const version =
 		isJsonObject(manifest) && typeof manifest.version === "string" ? ` ${manifest.version}` : "";
-	io.stdout(`${dim("Type check:")} typescript${version} ${dim(`(tsc ${args.join(" ")})`)}`);
 	// bin/tsc is a JavaScript launcher (TypeScript 7's starts its native compiler).
 	const runner = resolveBunBuildRunner();
 	const result = await runProcess(runner.command, [tsc, ...args], {
@@ -1052,6 +1103,7 @@ async function typecheckProject(
 	for (const line of lines(result.stdout)) {
 		io.stdout(line);
 	}
+	return `typescript${version} ${dim(`(tsc ${args.join(" ")})`)}`;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -1117,8 +1169,24 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 			stdout: (line) => onLog(staged(line), "stdout"),
 			stderr: (line) => onLog(staged(line), "stderr"),
 		};
-		io.stdout(`${dim("Runtime:")} ${plan.runtime} ${dim(`(${plan.runtimeSource})`)}`);
-		io.stdout(`${dim("Artifact:")} ${plan.artifact}`);
+		const startedAt = performance.now();
+		const { name, version } = plan.userPackageJson;
+		// Where the runtime came from, unless package.json sets it.
+		const runtimeFrom = {
+			"from package.json": "",
+			"inferred from @types/node": " (runtime inferred from @types/node)",
+			default: " (default runtime)",
+		}[plan.runtimeSource];
+		const facts = [
+			`${plan.runtime} ${plan.artifact}${runtimeFrom}`,
+			...(plan.artifact === "binary"
+				? [`${plan.targets.length} ${plan.targets.length === 1 ? "target" : "targets"}`]
+				: []),
+		];
+		io.stdout(
+			`${bold("crust build")}  ${[name, version].filter((part) => typeof part === "string").join(" ")} ${dim(facts.map((fact) => `· ${fact}`).join(" "))}`,
+		);
+		io.stdout("");
 		for (const { entryPath } of plan.entries) {
 			// The build writes its own shebang; the entry's still decides what a linked command starts.
 			const named = /^#![^\n]*\b(bun|node)\b/.exec(readFileSync(entryPath, "utf8"))?.[1];
@@ -1130,18 +1198,25 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 		}
 		const tscArgs = options.tscArgs ?? [];
 		if (options.typecheck ?? true) {
-			await typecheckProject(cwd, io, tscArgs);
+			const started = performance.now();
+			const checked = await typecheckProject(cwd, io, tscArgs);
+			io.stdout(stepLine("Type check", checked, formatDuration(performance.now() - started)));
 		} else if (tscArgs.length > 0) {
 			throw new Error(
 				`Arguments for tsc were given (${tscArgs.join(" ")}), but --no-typecheck skips the type check.\n  Drop --no-typecheck, or drop the arguments after --.`,
 			);
 		}
+		const selecting = performance.now();
 		const compilers = await selectCompilers(plan, io);
+		if (compilers.compiler !== undefined) {
+			io.stdout(
+				stepLine("Compiler", compilers.compiler, formatDuration(performance.now() - selecting)),
+			);
+		}
 		// validate: false skips the snapshots (and so the name check and hooks), not the bin validation above.
-		const reports = plan.validate
-			? await prepareEntries(plan, io, compilers.snapshotRunner)
-			: undefined;
-		const artifacts = await compilers.stage(reports);
+		const prepared = plan.validate ? await prepareEntries(plan, io, compilers) : undefined;
+		const reports = prepared?.reports;
+		const artifacts = await compilers.stage(reports, prepared?.lazyCommands ?? new Map());
 		// The previous stage is moved aside, not deleted, so a failed swap can put it back.
 		const previous = join(lockDir, "previous");
 		const hadStage = existsSync(stageDir);
@@ -1170,13 +1245,18 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 		const packageDirs = artifacts
 			.filter(({ kind }) => kind === "package-json")
 			.map(({ path }) => dirname(path));
-		io.stdout(
-			`\n${green("✓")} Staged ${bold(`${packageDirs.length}`)} npm package(s) successfully:`,
-		);
-		for (const dir of packageDirs) {
-			io.stdout(`  ${dir}`);
+		for (const tree of prepared?.trees ?? []) {
+			if (tree.length > 0) {
+				io.stdout("");
+				for (const line of tree) {
+					io.stdout(line);
+				}
+			}
 		}
-		io.stdout(`\n${dim("Manifest:")} ${join(stageDir, "manifest.json")}`);
+		io.stdout("");
+		io.stdout(
+			`${green("✓")} Staged ${packageDirs.length} ${packageDirs.length === 1 ? "package" : "packages"} in ${CRUST_DIR}/ ${dim(`(${packageDirs.map((dir) => basename(dir)).join(", ")}) · ${formatDuration(performance.now() - startedAt)}`)}`,
+		);
 		const result: BuildResult = {
 			stageDir,
 			artifacts: artifacts.map((artifact) => ({ ...artifact, path: staged(artifact.path) })),

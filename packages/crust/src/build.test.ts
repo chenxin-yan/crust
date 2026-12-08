@@ -899,7 +899,9 @@ describe("build", () => {
 		const bundlePath = join(stageDir, "root", "bin", "node-cli.js");
 		expect(result.artifacts.map(({ path }) => path)).toContain(bundlePath);
 		expect(logged.some((line) => line.includes(".crust.lock"))).toBe(false);
-		expect(logged).toContain(`  ${join(stageDir, "root")}`);
+		expect(logged.some((line) => line.includes(join(".crust", "root", "bin", "node-cli.js")))).toBe(
+			true,
+		);
 
 		writeFileSync(join(tmpDir, "src", "cli.ts"), 'import "missing-package-for-crust-test";\n');
 		await expect(build({ cwd: tmpDir, validate: false })).rejects.toThrow("Build failed for");
@@ -951,45 +953,41 @@ describe("build", () => {
 				[
 					{},
 					"console.log(import.meta.url.endsWith('/bin/node-cli.js'), import.meta.main);\n",
-					"on for node-cli",
+					"on",
 				],
-				[
-					{ codeCache: false },
-					"console.log(true, true);\n",
-					"off for node-cli: crust.codeCache is false",
-				],
+				[{ codeCache: false }, "console.log(true, true);\n", "off: crust.codeCache is false"],
 				[
 					{},
 					'import os, { EOL } from "node:os";\nimport * as path from "path";\nconsole.log(EOL === os.EOL, typeof path.join === "function");\n',
-					"on for node-cli",
+					"on",
 				],
 				[
 					{},
 					// Bun inlines an import() it can resolve; one of a computed specifier stays.
 					'const name = ["node", "os"].join(":");\nconst { EOL } = await import(name);\nconsole.log(true, EOL === "\\n");\n',
-					"off for node-cli: it calls import()",
+					"off: it calls import()",
 				],
 				[
 					{},
 					"export const value = true;\nconsole.log(value, true);\n",
-					"off for node-cli: its entry has exports",
+					"off: its entry has exports",
 				],
 				[
 					{ external: ["fake-native"] },
 					// The import makes the entry ESM: Bun bundles one with only require() as CommonJS.
 					'import { EOL } from "node:os";\nconst native = require("fake-native");\nconsole.log(EOL === "\\n", native.ok);\n',
-					"on for node-cli",
+					"on",
 				],
 				[
 					{ external: ["fake-native"] },
 					'import native from "fake-native";\nconsole.log(true, native.ok);\n',
-					"off for node-cli: it imports fake-native statically",
+					"off: it imports fake-native statically",
 				],
 				[
 					// A plugin that fails only where the code cache build answers built-ins; the plain build passes.
 					{ bunPlugins: ["./no-builtins.ts"] },
 					'import { EOL } from "node:os";\nconsole.log(EOL === "\\n", true);\n',
-					"off for node-cli: its code cache build failed (error: no built-ins here)",
+					"off: its code cache build failed (error: no built-ins here)",
 				],
 			] as const;
 			for (const [crust, entry, line] of cases) {
@@ -1017,8 +1015,11 @@ describe("build", () => {
 				const logged: Array<string> = [];
 				await build({ cwd: tmpDir, validate: false, onLog: (text) => logged.push(text) });
 				expect(
-					logged.flatMap((text) => (text.includes("Code cache:") ? [text.trim()] : [])),
-				).toEqual([`Code cache: ${line}`]);
+					logged.flatMap((text) => {
+						const said = /· code cache (.*?)\s+\d+(?:\.\d)? (?:B|kB|MB) {2}/.exec(text)?.[1];
+						return said === undefined ? [] : [said];
+					}),
+				).toEqual([line]);
 				const bin = join(stageDir, "root", "bin", "node-cli.js");
 				expect(existsSync(join(stageDir, "root", "bin", "_node-cli.js"))).toBe(
 					line.startsWith("on"),
@@ -1041,9 +1042,7 @@ describe("build", () => {
 			);
 			const missingLog: Array<string> = [];
 			await build({ cwd: tmpDir, validate: false, onLog: (text) => missingLog.push(text) });
-			expect(missingLog.join("")).toContain(
-				"off for node-cli: it imports node:crust-missing statically",
-			);
+			expect(missingLog.join("")).toContain("off: it imports node:crust-missing statically");
 			const missing = spawnSync(which("node")!, [join(stageDir, "root", "bin", "node-cli.js")], {
 				encoding: "utf8",
 				env: {
@@ -1066,7 +1065,7 @@ describe("build", () => {
 			);
 			const mainLogged: Array<string> = [];
 			await build({ cwd: tmpDir, validate: false, onLog: (text) => mainLogged.push(text) });
-			expect(mainLogged.map((text) => text.trim())).toContain("Code cache: on for node-cli");
+			expect(mainLogged.some((text) => text.includes("· code cache on"))).toBe(true);
 			expect(
 				execFileSync(which("node")!, [join(stageDir, "root", "bin", "node-cli.js")], {
 					encoding: "utf8",
@@ -1109,7 +1108,7 @@ describe("build", () => {
 			);
 			const logged: Array<string> = [];
 			await build({ cwd: tmpDir, validate: false, onLog: (text) => logged.push(text) });
-			expect(logged.map((text) => text.trim())).toContain("Code cache: on for node-cli");
+			expect(logged.some((text) => text.includes("· code cache on"))).toBe(true);
 			// Node from 24.0.0, which has no import.meta.main, in mise's directory, run by path.
 			const installs = join(homedir(), ".local", "share", "mise", "installs", "node");
 			const runtimes = new Map<string, string>();
@@ -1182,7 +1181,7 @@ describe("build", () => {
 				);
 				const logged: Array<string> = [];
 				await build({ cwd: tmpDir, validate: false, minify, onLog: (text) => logged.push(text) });
-				expect(logged.map((text) => text.trim())).toContain("Code cache: on for node-cli");
+				expect(logged.some((text) => text.includes("· code cache on"))).toBe(true);
 				const { stdout, stderr, status } = spawnSync(
 					which("node")!,
 					[join(stageDir, "root", "bin", "node-cli.js")],
@@ -1276,8 +1275,8 @@ describe("build", () => {
 			engines: { bun: ">=99" },
 			bin: { "bun-pkg": "bin/bun-pkg.js" },
 		});
-		expect(logged).toContain("Artifact: package");
-		expect(logged.some((line) => line.includes("Compiler:"))).toBe(false);
+		expect(logged[0]).toContain("· bun package");
+		expect(logged.some((line) => line.includes("Compiler"))).toBe(false);
 
 		const bunPath = which("bun")!;
 		const run = execFileSync(bunPath, [bundlePath], { encoding: "utf8", timeout: 10_000 });
@@ -1419,7 +1418,11 @@ describe("build", () => {
 					validate: false,
 					onLog: (line) => logged.push(line),
 				});
-				expect(logged).toContain(`Compiler: bun ${bunVersion} (${join(shimDir, "bun")})`);
+				expect(
+					logged.some((line) =>
+						line.startsWith(`✓ Compiler     bun ${bunVersion} (${join(shimDir, "bun")})`),
+					),
+				).toBe(true);
 				const calls = readFileSync(log, "utf8").trim().split("\n");
 				expect(calls).toEqual([`${project} --version`, `${project} build`]);
 				expect(readManifest(join(stageDir, "manifest.json")).embeddedRuntimeVersion).toBe(
@@ -1483,7 +1486,11 @@ describe("build type check", () => {
 	it("runs the project's tsc before building and keeps the previous stage on errors", async () => {
 		const logged: Array<string> = [];
 		await buildProject({ cwd: tmpDir, validate: false, onLog: (line) => logged.push(line) });
-		expect(logged).toContain(`Type check: typescript ${typescriptVersion} (tsc --noEmit)`);
+		expect(
+			logged.some((line) =>
+				line.startsWith(`✓ Type check   typescript ${typescriptVersion} (tsc --noEmit)`),
+			),
+		).toBe(true);
 		expect(readFileSync(bundlePath, "utf8")).toContain("first");
 
 		writeEntry('export const count: number = "second";\n');
@@ -1530,7 +1537,9 @@ describe("build type check", () => {
 			writeFileSync(join(fakeTypescript, "tsc.js"), "process.exit(0);\n");
 			const logged: Array<string> = [];
 			await buildProject({ cwd: project, validate: false, onLog: (line) => logged.push(line) });
-			expect(logged).toContain("Type check: typescript (tsc --noEmit)");
+			expect(
+				logged.some((line) => line.startsWith("✓ Type check   typescript (tsc --noEmit)")),
+			).toBe(true);
 		} finally {
 			rmSync(project, { recursive: true, force: true });
 		}
@@ -1547,7 +1556,7 @@ describe("build type check", () => {
 			expect(checked.stderr).toContain("error TS2322");
 			const unchecked = await captureExecute(app, ["build", "--no-validate", "--no-typecheck"]);
 			expect(unchecked.exitCode, unchecked.stderr).toBe(0);
-			expect(unchecked.stdout).not.toContain("Type check:");
+			expect(unchecked.stdout).not.toContain("Type check");
 		} finally {
 			process.cwd = originalCwd;
 		}
@@ -1673,9 +1682,7 @@ describe("buildCommand", () => {
 
 				expect(result.exitCode, result.stderr).toBe(0);
 				expect(result.stdout).toContain(
-					"Preparing Command Snapshot for artifact-cli...\n" +
-						"  artifact         4 files  artifact.txt, second.txt, third.txt, +1 more\n" +
-						"  empty-extension  0 files",
+					"✓ Snapshot     artifact-cli · artifact 4 files · empty-extension 0 files",
 				);
 				expect(result.stdout).not.toContain("not reported");
 				expect(readFileSync(join(tmpDir, ".crust", "artifacts", "artifact.txt"), "utf8")).toBe(

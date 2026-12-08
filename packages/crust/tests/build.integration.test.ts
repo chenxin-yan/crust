@@ -103,7 +103,7 @@ console.log("hello from crust build test");
 			"manifest.json",
 			"root",
 		]);
-		expect(stdout).toContain("Staging");
+		expect(stdout).toContain("✓ Compile");
 		expect(stdout).toContain("Staged");
 	});
 
@@ -138,8 +138,8 @@ await new Crust("${name}").extend(hook).action(({ stdout }) => stdout("running $
 				["build", "--no-typecheck"],
 			);
 			expect(exitCode, stderr).toBe(0);
-			expect(stdout).toContain("Preparing Command Snapshot for greet...");
-			expect(stdout).toContain("Preparing Command Snapshot for admin-tool...");
+			expect(stdout).toContain("✓ Snapshot     greet");
+			expect(stdout).toContain("✓ Snapshot     admin-tool");
 
 			const alias = BUN_TARGETS.info[host].alias;
 			expect(readdirSync(join(projectDir, ".crust", "root", "bin")).toSorted()).toEqual([
@@ -359,7 +359,7 @@ await new Crust("dir-cli").action(() => console.log(import.meta.dirname)).execut
 				"--no-typecheck",
 			]);
 			expect(built.exitCode, built.stderr).toBe(0);
-			expect(built.stdout).toContain("on for dir-cli");
+			expect(built.stdout).toContain("· code cache on");
 			const run = await runBoundedProcess(
 				which("node")!,
 				[join(tmpDir, ".crust", "root", "bin", "dir-cli.js")],

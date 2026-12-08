@@ -123,8 +123,7 @@ await new Crust("bun-admin").action(({ stdout, exitCode }) => {
 				"--no-typecheck",
 			]);
 			expect(result.exitCode, result.stderr).toBe(0);
-			expect(result.stdout).toContain("Runtime: bun (default)");
-			expect(result.stdout).toContain("Artifact: package");
+			expect(result.stdout).toContain("· bun package (default runtime)");
 		} finally {
 			process.cwd = originalCwd;
 		}

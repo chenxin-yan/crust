@@ -315,7 +315,7 @@ writeFileSync(resultPath, JSON.stringify({ ...result, logged }));
 		});
 		expect(existsSync(join(app, ".crust", "root", "man", "installed-app.1"))).toBe(true);
 		expect(result.logged.map(([line]) => line).join("\n")).toContain(
-			"Preparing Command Snapshot for installed-app...",
+			"✓ Snapshot     installed-app",
 		);
 		expect(result.logged.every(([, stream]) => stream === "stdout")).toBe(true);
 

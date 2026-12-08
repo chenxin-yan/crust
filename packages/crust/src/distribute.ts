@@ -1,14 +1,23 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import {
+	copyFileSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 
 import type { BuildReport } from "@crustjs/core";
-import { bold, cyan, dim } from "@crustjs/style";
+import { dim, padEnd, padStart } from "@crustjs/style";
 import { isJsonObject } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 
 import type { ArtifactKind } from "./artifact-kinds.ts";
 import { collectArtifacts, collectIncludeDirs } from "./artifacts.ts";
+import { formatDuration, formatSize, stepLine } from "./build-output.ts";
 import { binaryFilename, generateLauncher, LAUNCHER_NODE_RANGE } from "./launcher.ts";
 import type { BuildRuntime, TargetInfo, TargetTable } from "./targets.ts";
 
@@ -635,7 +644,8 @@ export type Distribution<T extends string> =
 	  }
 	| {
 			table?: undefined;
-			execute: (entryPath: string, outfilePath: string) => Promise<void>;
+			/** Resolves to what the bundle's line adds, such as `code cache on`. */
+			execute: (entryPath: string, outfilePath: string) => Promise<string | void>;
 	  };
 
 /**
@@ -685,12 +695,6 @@ export async function runDistributeBuild<T extends string>(
 				resolveDistributionTarget(table, plan.stageDir, metadata.rootPackageName, target),
 			)
 		: [];
-
-	io.stdout(
-		table
-			? `Staging ${bold(`${distributionTargets.length}`)} distribution target(s) in ${dim(plan.stageDir)}...`
-			: `Staging a root-only npm package in ${dim(plan.stageDir)}...`,
-	);
 
 	const artifactOutDir = plan.validate ? plan.outDir : undefined;
 	const artifacts = collectArtifacts(artifactOutDir);
@@ -756,6 +760,18 @@ export async function runDistributeBuild<T extends string>(
 	}
 
 	const rootBinDir = join(rootDir, "bin");
+	// As the path will be once the stage replaces .crust/, from the project.
+	const shown = (path: string) => join(CRUST_DIR, relative(plan.stageDir, path));
+	const binaryPath = (target: (typeof distributionTargets)[number], command: string) =>
+		join(target.packageDir, "bin", binaryFilename(command, target));
+	// Every binary's line ends at one column: the widest alias and path are known before the first.
+	const aliasWidth = Math.max(0, ...distributionTargets.map((target) => target.targetAlias.length));
+	const pathWidth = Math.max(
+		0,
+		...distributionTargets.flatMap((target) =>
+			plan.entries.map(({ command }) => shown(binaryPath(target, command)).length),
+		),
+	);
 	if (table) {
 		for (const { command } of plan.entries) {
 			const launcherPath = join(rootBinDir, `${command}.js`);
@@ -766,13 +782,16 @@ export async function runDistributeBuild<T extends string>(
 		}
 		for (const targetPackage of distributionTargets) {
 			for (const { command, entryPath } of plan.entries) {
-				const outfilePath = join(
-					targetPackage.packageDir,
-					"bin",
-					binaryFilename(command, targetPackage),
-				);
-				io.stdout(`  ${cyan("→")} ${bold(targetPackage.targetAlias)}: ${dim(outfilePath)}`);
+				const outfilePath = binaryPath(targetPackage, command);
+				const started = performance.now();
 				await distribution.execute(entryPath, outfilePath, targetPackage.target);
+				io.stdout(
+					stepLine(
+						"Compile",
+						`${padEnd(targetPackage.targetAlias, aliasWidth)}  ${padEnd(shown(outfilePath), pathWidth)}`,
+						`${padStart(formatSize(statSync(outfilePath).size), 8)}  ${padStart(formatDuration(performance.now() - started), 6)}`,
+					),
+				);
 				produced.push({
 					kind: "executable",
 					path: outfilePath,
@@ -784,8 +803,19 @@ export async function runDistributeBuild<T extends string>(
 	} else {
 		for (const { command, entryPath } of plan.entries) {
 			const rootBinPath = join(rootBinDir, `${command}.js`);
-			io.stdout(`  ${cyan("→")} ${bold("root")}: ${dim(rootBinPath)}`);
-			await distribution.execute(entryPath, rootBinPath);
+			const started = performance.now();
+			const said = await distribution.execute(entryPath, rootBinPath);
+			// A launcher's bundle sits beside it as `_<command>…`, so the command weighs both.
+			const bytes = readdirSync(rootBinDir)
+				.filter((file) => file === `${command}.js` || file.startsWith(`_${command}.`))
+				.reduce((sum, file) => sum + statSync(join(rootBinDir, file)).size, 0);
+			io.stdout(
+				stepLine(
+					"Bundle",
+					`${shown(rootBinPath)}${said ? dim(` · ${said}`) : ""}`,
+					`${formatSize(bytes)}  ${formatDuration(performance.now() - started)}`,
+				),
+			);
 			produced.push({ kind: "bundle", path: rootBinPath, command });
 		}
 	}

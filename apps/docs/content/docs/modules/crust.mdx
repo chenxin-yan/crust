@@ -23,13 +23,17 @@ These are requirements of the build machine, not of users running your binaries:
 
 ```sh
 crust build --artifact binary --target bun-linux-x64
-# Runtime: bun (default)
-# Artifact: binary
-# Type check: typescript 7.0.2 (tsc --noEmit)
-# Compiler: bun 1.4.2 (/usr/local/bin/bun)
-# Staging 1 distribution target(s) in .../.crust...
-#   → linux-x64: .../.crust/linux-x64/bin/my-cli-bun-linux-x64
-# ✓ Staged 2 npm package(s) successfully: (excerpt)
+# crust build  my-cli 1.0.0 · bun binary (default runtime) · 1 target
+#
+# ✓ Type check   typescript 7.0.2 (tsc --noEmit)                          134 ms
+# ✓ Compiler     bun 1.4.2 (/usr/local/bin/bun) · bytecode                  8 ms
+# ✓ Snapshot     my-cli                                                    65 ms
+# ✓ Commands     2 of 2 command modules lazy                              155 ms
+# ✓ Compile      linux-x64  .crust/linux-x64/bin/my-cli-bun-linux-x64  111.2 MB  300 ms
+#
+# (the command tree: see "Commands loaded on use")
+#
+# ✓ Staged 2 packages in .crust/ (root, linux-x64) · 0.7 s
 ```
 
 - [`crust build`](/docs/guide/build-and-distribution#build) type-checks and validates your CLI and stages runtime packages or standalone binaries, with npm packaging metadata, in `.crust/`.

@@ -1,9 +1,11 @@
 import { BUILD_OUT_DIR_ENV } from "@crustjs/utils/artifacts";
 
 import type { BuildReport } from "../api/extension.ts";
+import type { AnyCommandDefinition } from "./crust.ts";
 import { applyExtensionSections } from "./extensions-install.ts";
 import type { MaterializeCommandDefinition } from "./extensions-install.ts";
 import { buildExtensionTree } from "./invocation.ts";
+import { childEntriesOf, commandDefinitionInternal } from "./node.ts";
 import type { CommandNode } from "./node.ts";
 import { snapshotCommand } from "./snapshot.ts";
 
@@ -27,6 +29,71 @@ function normalizeArtifactPath(path: string): string {
 		throw new Error(`Artifact path "${path}" must name a file inside outDir.`);
 	}
 	return normalized;
+}
+
+const isDefinition = (value: unknown): value is AnyCommandDefinition =>
+	typeof value === "object" && value !== null && commandDefinitionInternal in value;
+
+/**
+ * For a build that lists the project modules the entry has loaded (`command-files.json` beside the
+ * snapshot), writes which of them defines each command, as `command-sources.json`: a command is
+ * matched to an export by identity, so same-named commands stay apart, and an `.as()` copy by the
+ * recipe it shares with its definition. Best effort: without this file the build prints no
+ * command tree.
+ */
+async function writeCommandSources(root: CommandNode, dir: string): Promise<void> {
+	const { readFile, writeFile } = process.getBuiltinModule("node:fs/promises");
+	const { join } = process.getBuiltinModule("node:path");
+	const { pathToFileURL } = process.getBuiltinModule("node:url");
+	let files: unknown;
+	try {
+		files = JSON.parse(await readFile(join(dir, "command-files.json"), "utf8"));
+	} catch {
+		return;
+	}
+	const byDefinition = new Map<unknown, string>();
+	// `undefined` once two files export definitions of one recipe: it names neither.
+	const byRecipe = new Map<unknown, string | undefined>();
+	for (const file of Array.isArray(files) ? files : []) {
+		if (typeof file !== "string") {
+			continue;
+		}
+		let exported: unknown;
+		try {
+			// The entry imported it, so this runs nothing again.
+			exported = await import(pathToFileURL(file).href);
+		} catch {
+			continue;
+		}
+		const values: Array<unknown> = Object.values(exported ?? {});
+		for (const value of values) {
+			if (!isDefinition(value)) {
+				continue;
+			}
+			byDefinition.set(value, file);
+			const { recipe } = value[commandDefinitionInternal];
+			byRecipe.set(
+				recipe,
+				byRecipe.has(recipe) && byRecipe.get(recipe) !== file ? undefined : file,
+			);
+		}
+	}
+	const sources: Array<{ path: Array<string>; file: string }> = [];
+	const walk = (node: CommandNode, path: Array<string>): void => {
+		for (const entry of childEntriesOf(node)) {
+			const at = [...path, entry.name];
+			const file =
+				entry.definition &&
+				(byDefinition.get(entry.definition) ??
+					byRecipe.get(entry.definition[commandDefinitionInternal].recipe));
+			if (file !== undefined) {
+				sources.push({ path: at, file });
+			}
+			walk(entry.resolve(), at);
+		}
+	};
+	walk(root, []);
+	await writeFile(join(dir, "command-sources.json"), JSON.stringify(sources));
 }
 
 /** Write the Command Snapshot and, when a build output directory is set, Extension artifacts and the Build Report. */
@@ -106,4 +173,5 @@ export async function writeSnapshotProtocol(
 		);
 	}
 	await writeFile(snapshotPath, json);
+	await writeCommandSources(rootNode, dirname(snapshotPath));
 }

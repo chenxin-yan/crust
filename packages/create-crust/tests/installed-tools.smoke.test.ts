@@ -355,7 +355,7 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 				120_000,
 				nodeOnly,
 			);
-			expect(embedded.stdout).toContain(`Compiler: bun ${bunVersion} (${binary})`);
+			expect(embedded.stdout).toContain(`✓ Compiler     bun ${bunVersion} (${binary})`);
 			expect(readJson(join(project, ".crust/manifest.json"))).toMatchObject({
 				runtime: "bun",
 				artifact: "binary",
@@ -371,7 +371,7 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 				120_000,
 				nodeOnly,
 			);
-			expect(runtimePackage.stdout).toContain("Artifact: package");
+			expect(runtimePackage.stdout).toContain("· bun package");
 			const packaged = readJson(join(project, ".crust/manifest.json"));
 			expect(packaged).toMatchObject({ runtime: "bun", artifact: "package", packages: [] });
 			expect(packaged).not.toHaveProperty("embeddedRuntimeVersion");
@@ -403,7 +403,7 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 				seaPath,
 			);
 			expect(nodeBinary.stdout).toContain(
-				`Compiler: node ${seaVersion} (${join(seaNode, "node")})`,
+				`✓ Compiler     node ${seaVersion} (${join(seaNode, "node")})`,
 			);
 			const nodeManifest = readJson(join(project, ".crust/manifest.json"));
 			expect(nodeManifest).toMatchObject({
