@@ -1131,7 +1131,7 @@ async function typecheckProject(
  * project's own `tsc --noEmit` runs first unless `typecheck` is false. The type check,
  * bundling, and Command Snapshots run in bun subprocesses (bun on PATH, or the
  * running Bun executable), so this works under Node as well when Bun is installed; Node
- * binaries need a node on PATH that Crust's tsdown can build executables with.
+ * binaries need a node on PATH that the project's tsdown can build executables with.
  *
  * Throws on any failure, leaving the previous `.crust/` stage untouched: the
  * tree is staged in `.crust.lock/stage` and replaces `.crust/` only once the

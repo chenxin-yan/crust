@@ -224,6 +224,11 @@ describe("create-crust CLI", () => {
 			},
 		});
 		expect("engines" in pkg).toBe(runtime === "node");
+		// Only a Node binary needs the backend Crust builds it with, at the versions Crust pins.
+		const { tsdown, "@tsdown/exe": tsdownExe } = crustPackage.peerDependencies;
+		expect([pkg.devDependencies.tsdown, pkg.devDependencies["@tsdown/exe"]]).toEqual(
+			runtime === "node" && artifact === "binary" ? [tsdown, tsdownExe] : [undefined, undefined],
+		);
 		// A binary release ships exactly crust.targets: every target of the runtime until trimmed.
 		const table = runtime === "bun" ? BUN_TARGETS : NODE_TARGETS;
 		expect(pkg.crust).toEqual({

@@ -14,7 +14,7 @@ These are requirements of the build machine, not of users running your binaries:
 
 - The `crust` command runs on Node: it is a Node launcher for a standalone executable with Bun embedded, so no separate Bun install is needed.
 - Exception: on arm64 hosts, building the host's own Bun binary target needs `bun` on `PATH` (other targets can be built without it via `--target`).
-- [Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries) need the optional dependencies `tsdown` and `@tsdown/exe`, plus `node` on `PATH`. Other builds never load them, so an install that skipped them still builds everything else.
+- [Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries) need `tsdown` and `@tsdown/exe` in the project, plus `node` on `PATH`. Both are optional peer dependencies pinned to exact versions, which package managers do not install on their own; other builds never load them.
 - The [`build()`](#programmatic-api) library needs `bun` on `PATH` unless the script runs under Bun.
 - `@crustjs/core` is a peer dependency, so `BuildReport` is the same type your Extensions see.
 - `typescript` (5.9 or later) is a peer dependency: `crust build` type-checks the project with the project's own `tsc --noEmit` and fails without it, or without a `tsconfig.json` in the project root, unless you pass `--no-typecheck`.

@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { which } from "@crustjs/utils/process";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -11,9 +11,7 @@ import { resolveNodeBuildRunner } from "./compilers.ts";
 import type { BuildCompiler } from "./compilers.ts";
 import {
 	assertNodeExeBackendSupports,
-	crustInstallPath,
 	formatCodeCache,
-	NODE_EXE_BACKEND_PACKAGES,
 	nodeExeTarget,
 	resolveNodeExeBackend,
 } from "./node-exe.ts";
@@ -67,20 +65,9 @@ describe("formatCodeCache", () => {
 	});
 });
 
-describe("crustInstallPath", () => {
-	it("resolves from the executable inside a compiled crust and from the module otherwise", () => {
-		const exe = resolve("/pkg/node_modules/@crustjs/crust-linux-x64/bin/crust-bun-linux-x64");
-		expect(crustInstallPath("file:///$bunfs/root/crust", exe)).toBe(exe);
-		expect(crustInstallPath("file:///B:/~BUN/root/crust.exe", exe)).toBe(exe);
-		const library = pathToFileURL(resolve("/pkg/node_modules/@crustjs/crust/dist/index.js"));
-		expect(crustInstallPath(library.href, exe)).toBe(
-			resolve("/pkg/node_modules/@crustjs/crust/dist/index.js"),
-		);
-	});
-});
-
 describe("Node binary compiler", () => {
 	const nodePath = which("node");
+	const pins = crustPackage.peerDependencies;
 	const backend = { version: "0.23.8", engines: "^22.18.0 || ^24.11.0 || >=26.0.0" };
 	const nodeCompiler = (version: string): BuildCompiler => ({
 		runtime: "node",
@@ -114,18 +101,20 @@ describe("Node binary compiler", () => {
 	});
 
 	it.skipIf(nodePath === null)(
-		"reads both requirements from the tsdown installed with crust, under the selected node",
+		"reads both requirements from the project's tsdown, under the selected node",
 		async () => {
+			// This package is such a project: it installs the backend it pins.
+			const project = resolve(import.meta.dirname, "..");
 			const compiler = { ...nodeCompiler("24.21.0"), runner: resolveNodeBuildRunner() };
-			await expect(resolveNodeExeBackend(compiler, process.cwd())).rejects.toThrow(
+			await expect(resolveNodeExeBackend(compiler, project)).rejects.toThrow(
 				`Node 24.21.0 (${nodePath}) cannot build standalone executables: tsdown 0.23.8's executable builder requires Node 25.7.0 or later.`,
 			);
 			await expect(
-				resolveNodeExeBackend({ ...compiler, version: "25.9.0" }, process.cwd()),
+				resolveNodeExeBackend({ ...compiler, version: "25.9.0" }, project),
 			).rejects.toThrow('its package requires Node "^22.18.0 || ^24.11.0 || >=26.0.0"');
 			const backendInstalled = await resolveNodeExeBackend(
 				{ ...compiler, version: "26.10.0" },
-				process.cwd(),
+				project,
 			);
 			expect(backendInstalled).toMatchObject({ ...backend, seaMinVersion: "25.7.0" });
 			expect(await realpath(backendInstalled.packageJsonPath)).toBe(
@@ -134,29 +123,25 @@ describe("Node binary compiler", () => {
 		},
 	);
 
-	it("never resolves the backend from outside crust's installation, even through NODE_PATH", async () => {
-		const elsewhere = await mkdtemp(join(tmpdir(), "crust-no-backend-"));
+	it("never resolves the backend from outside the project, even through NODE_PATH", async () => {
+		const project = await mkdtemp(join(tmpdir(), "crust-no-backend-"));
 		// Where the repository's tsdown really lives; Node's require would fall back to it.
 		vi.stubEnv(
 			"NODE_PATH",
 			resolve(fileURLToPath(import.meta.resolve("tsdown/package.json")), "..", ".."),
 		);
 		try {
-			const installPath = join(elsewhere, "bin", "crust");
-			await expect(
-				resolveNodeExeBackend(nodeCompiler("26.10.0"), process.cwd(), installPath),
-			).rejects.toThrow(
-				`tsdown, which builds node standalone binaries, is not installed with crust (${installPath}).\n  @crustjs/crust ships tsdown and @tsdown/exe as optional dependencies, which package managers skip when optional dependencies are disabled or the installing node does not satisfy tsdown's engines.\n  Reinstall @crustjs/crust with optional dependencies enabled`,
+			await expect(resolveNodeExeBackend(nodeCompiler("26.10.0"), project)).rejects.toThrow(
+				`tsdown, which builds node standalone binaries, is not installed in ${project}.\n  tsdown and @tsdown/exe are optional peer dependencies of @crustjs/crust, which only node standalone binaries need.\n  Install both as devDependencies: tsdown@${pins.tsdown} @tsdown/exe@${pins["@tsdown/exe"]}.`,
 			);
 		} finally {
-			await rm(elsewhere, { recursive: true, force: true });
+			await rm(project, { recursive: true, force: true });
 		}
 	});
 
 	it.skipIf(nodePath === null)(
-		"uses only crust's pinned backend, never a consumer's, across npm and pnpm layouts",
+		"uses only the pinned backend, found from the project, across npm and pnpm layouts",
 		async () => {
-			const pins = crustPackage.optionalDependencies;
 			const dir = await realpath(await mkdtemp(join(tmpdir(), "crust-backend-layouts-")));
 			// A loadable stand-in for a tsdown or @tsdown/exe package at `version`.
 			const fakePackage = async (at: string, name: string, version: string) => {
@@ -173,60 +158,53 @@ describe("Node binary compiler", () => {
 				);
 				await writeFile(join(at, "internal.js"), 'export const NODE_SEA_MIN_VERSION = "25.7.0";\n');
 			};
-			const backendAt = async (modules: string, versions: Record<string, string> = pins) => {
-				for (const name of NODE_EXE_BACKEND_PACKAGES) {
-					await fakePackage(join(modules, name), name, versions[name]!);
-				}
-			};
 			const compiler = { ...nodeCompiler("26.10.0"), runner: resolveNodeBuildRunner() };
-			const resolveFrom = (installPath: string) =>
-				resolveNodeExeBackend(compiler, process.cwd(), installPath);
-			const consumer = { tsdown: "0.22.0", "@tsdown/exe": "0.22.0" };
+			const resolveFrom = (project: string) => resolveNodeExeBackend(compiler, project);
 			try {
-				// npm, crust's optional backend omitted: only the project's own tsdown is reachable.
-				const npm = join(dir, "npm", "node_modules");
-				const npmCrust = join(npm, "@crustjs", "crust-linux-x64", "bin", "crust");
-				await backendAt(npm, consumer);
-				await expect(resolveFrom(npmCrust)).rejects.toThrow(
-					`tsdown 0.22.0 (${join(npm, "tsdown", "package.json")}) is not the tsdown ${pins.tsdown} that crust builds node standalone binaries with.\n  @crustjs/crust ships tsdown and @tsdown/exe as optional dependencies`,
+				// npm: both packages belong in the project's node_modules, at the versions crust pins.
+				const npm = join(dir, "npm");
+				const npmModules = join(npm, "node_modules");
+				await fakePackage(join(npmModules, "tsdown"), "tsdown", "0.22.0");
+				await expect(resolveFrom(npm)).rejects.toThrow(
+					`@tsdown/exe is not installed beside tsdown (${join(npmModules, "tsdown", "package.json")}).`,
 				);
-				// npm nests crust's copy under a conflicting project tsdown.
-				await backendAt(join(npm, "@crustjs", "crust-linux-x64", "node_modules"));
-				await expect(resolveFrom(npmCrust)).resolves.toHaveProperty(
-					"packageJsonPath",
-					join(npm, "@crustjs", "crust-linux-x64", "node_modules", "tsdown", "package.json"),
+				await fakePackage(join(npmModules, "@tsdown", "exe"), "@tsdown/exe", "0.22.0");
+				await expect(resolveFrom(npm)).rejects.toThrow(
+					`tsdown 0.22.0 (${join(npmModules, "tsdown", "package.json")}) is not the tsdown ${pins.tsdown} that crust builds node standalone binaries with.\n  tsdown and @tsdown/exe are optional peer dependencies`,
 				);
-				// npm hoists crust's copy to the project's node_modules.
-				const hoisted = join(dir, "npm-hoisted", "node_modules");
-				await backendAt(hoisted);
-				await expect(
-					resolveFrom(join(hoisted, "@crustjs", "crust", "dist", "index.js")),
-				).resolves.toHaveProperty("packageJsonPath", join(hoisted, "tsdown", "package.json"));
+				await fakePackage(join(npmModules, "tsdown"), "tsdown", pins.tsdown);
+				await expect(resolveFrom(npm)).rejects.toThrow(
+					`@tsdown/exe 0.22.0 (${join(npmModules, "@tsdown", "exe", "package.json")}) is not the @tsdown/exe ${pins["@tsdown/exe"]} that crust builds node standalone binaries with.`,
+				);
+				await fakePackage(join(npmModules, "@tsdown", "exe"), "@tsdown/exe", pins["@tsdown/exe"]);
+				// A workspace package finds the backend its workspace root hoists.
+				const workspacePackage = join(npm, "packages", "cli");
+				await mkdir(workspacePackage, { recursive: true });
+				await expect(resolveFrom(workspacePackage)).resolves.toMatchObject({
+					packageJsonPath: join(npmModules, "tsdown", "package.json"),
+					version: pins.tsdown,
+				});
 
-				// pnpm: crust's tsdown is a symlink beside it, @tsdown/exe beside tsdown's real directory;
-				// a project tsdown is hoisted into .pnpm/node_modules and the project's node_modules.
-				const pnpm = join(dir, "pnpm", "node_modules");
-				const store = join(pnpm, ".pnpm");
-				const crustModules = join(store, "@crustjs+crust@0.4.1", "node_modules");
-				const pnpmCrust = join(crustModules, "@crustjs", "crust", "dist", "index.js");
-				await backendAt(join(store, "node_modules"), consumer);
-				await backendAt(pnpm, consumer);
-				await mkdir(dirname(pnpmCrust), { recursive: true });
-				await expect(resolveFrom(pnpmCrust)).rejects.toThrow("is not the tsdown");
+				// pnpm: the project's tsdown is a symlink into the store, where @tsdown/exe sits beside
+				// tsdown's real directory; another version hoisted into .pnpm/node_modules never wins.
+				const pnpm = join(dir, "pnpm");
+				const store = join(pnpm, "node_modules", ".pnpm");
 				const tsdownModules = join(store, `tsdown@${pins.tsdown}`, "node_modules");
 				await fakePackage(join(tsdownModules, "tsdown"), "tsdown", pins.tsdown);
-				await symlink(join(tsdownModules, "tsdown"), join(crustModules, "tsdown"), "junction");
-				// @tsdown/exe resolves from tsdown's real directory, here to the project's copy.
-				await expect(resolveFrom(pnpmCrust)).rejects.toThrow(
-					`@tsdown/exe 0.22.0 (${join(store, "node_modules", "@tsdown", "exe", "package.json")}) is not the @tsdown/exe ${pins["@tsdown/exe"]} that crust builds node standalone binaries with.`,
+				await fakePackage(join(store, "node_modules", "@tsdown", "exe"), "@tsdown/exe", "0.22.0");
+				await symlink(
+					join(tsdownModules, "tsdown"),
+					join(pnpm, "node_modules", "tsdown"),
+					"junction",
 				);
+				await expect(resolveFrom(pnpm)).rejects.toThrow("is not the @tsdown/exe");
 				await fakePackage(
 					join(tsdownModules, "@tsdown", "exe"),
 					"@tsdown/exe",
 					pins["@tsdown/exe"],
 				);
-				await expect(resolveFrom(pnpmCrust)).resolves.toMatchObject({
-					packageJsonPath: join(crustModules, "tsdown", "package.json"),
+				await expect(resolveFrom(pnpm)).resolves.toMatchObject({
+					packageJsonPath: join(pnpm, "node_modules", "tsdown", "package.json"),
 					version: pins.tsdown,
 				});
 			} finally {

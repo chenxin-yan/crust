@@ -562,6 +562,9 @@ importers:
       '@crustjs/utils':
         specifier: workspace:*
         version: link:../utils
+      '@tsdown/exe':
+        specifier: 0.23.8
+        version: 0.23.8(tsdown@0.23.8)
       '@types/semver':
         specifier: ^7.8.0
         version: 7.8.0
@@ -571,16 +574,12 @@ importers:
       semver:
         specifier: ^7.8.6
         version: 7.8.6
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
-    optionalDependencies:
-      '@tsdown/exe':
-        specifier: 0.23.8
-        version: 0.23.8(tsdown@0.23.8)
       tsdown:
         specifier: 0.23.8
         version: 0.23.8(@arethetypeswrong/core@0.18.5)(@tsdown/exe@0.23.8)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
 
   packages/effect:
     dependencies:
@@ -6015,8 +6014,7 @@ snapshots:
 
   '@oxc-project/runtime@0.161.0': {}
 
-  '@oxc-project/types@0.160.0':
-    optional: true
+  '@oxc-project/types@0.160.0': {}
 
   '@oxc-project/types@0.161.0': {}
 
@@ -6159,7 +6157,6 @@ snapshots:
   '@quansync/fs@1.1.0':
     dependencies:
       quansync: 1.0.0
-    optional: true
 
   '@radix-ui/react-accordion@1.3.3(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
@@ -6930,7 +6927,6 @@ snapshots:
       tinyexec: 1.5.1
       tsdown: 0.23.8(@arethetypeswrong/core@0.18.5)(@tsdown/exe@0.23.8)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)
       verkit: 0.5.0
-    optional: true
 
   '@tsrs/darwin-arm64@7.1.0-beta.tsrs7':
     optional: true
@@ -7468,8 +7464,7 @@ snapshots:
     dependencies:
       character-entities: 2.0.2
 
-  defu@6.1.7:
-    optional: true
+  defu@6.1.7: {}
 
   delayed-stream@1.0.0: {}
 
@@ -7491,8 +7486,7 @@ snapshots:
 
   dotenv@16.3.1: {}
 
-  dts-resolver@3.0.0:
-    optional: true
+  dts-resolver@3.0.0: {}
 
   dunder-proto@1.0.1:
     dependencies:
@@ -7506,8 +7500,7 @@ snapshots:
 
   emoji-regex@10.6.0: {}
 
-  empathic@2.1.0:
-    optional: true
+  empathic@2.1.0: {}
 
   enhanced-resolve@5.27.2:
     dependencies:
@@ -7854,7 +7847,6 @@ snapshots:
   get-tsconfig@5.0.0-beta.6:
     dependencies:
       resolve-pkg-maps: 1.0.0
-    optional: true
 
   github-slugger@2.0.0: {}
 
@@ -7949,8 +7941,7 @@ snapshots:
       property-information: 7.2.0
       space-separated-tokens: 2.0.2
 
-  hookable@6.1.2:
-    optional: true
+  hookable@6.1.2: {}
 
   html-void-elements@3.0.0: {}
 
@@ -7962,8 +7953,7 @@ snapshots:
 
   import-meta-resolve@4.2.0: {}
 
-  import-without-cache@0.4.1:
-    optional: true
+  import-without-cache@0.4.1: {}
 
   inline-style-parser@0.2.9: {}
 
@@ -8699,8 +8689,7 @@ snapshots:
       picocolors: 1.1.1
       sade: 1.8.1
 
-  quansync@1.0.0:
-    optional: true
+  quansync@1.0.0: {}
 
   react-dom@19.3.1(react@19.3.1):
     dependencies:
@@ -8839,8 +8828,7 @@ snapshots:
 
   reselect@5.3.0: {}
 
-  resolve-pkg-maps@1.0.0:
-    optional: true
+  resolve-pkg-maps@1.0.0: {}
 
   rolldown-plugin-dts@0.30.4(rolldown@1.3.4)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2):
     dependencies:
@@ -8855,7 +8843,6 @@ snapshots:
     transitivePeerDependencies:
       - '@yuku-toolchain/wasm'
       - oxc-resolver
-    optional: true
 
   rolldown@1.3.4:
     dependencies:
@@ -8878,7 +8865,6 @@ snapshots:
       '@rolldown/binding-wasm32-wasi': 1.3.4
       '@rolldown/binding-win32-arm64-msvc': 1.3.4
       '@rolldown/binding-win32-x64-msvc': 1.3.4
-    optional: true
 
   sade@1.8.1:
     dependencies:
@@ -9020,8 +9006,7 @@ snapshots:
 
   tinypool@2.2.0: {}
 
-  tinyps@0.5.2:
-    optional: true
+  tinyps@0.5.2: {}
 
   tinyrainbow@3.2.1: {}
 
@@ -9061,7 +9046,6 @@ snapshots:
       - oxc-resolver
       - tsrs
       - vue-tsc
-    optional: true
 
   tslib@2.9.1: {}
 
@@ -9131,7 +9115,6 @@ snapshots:
     dependencies:
       '@quansync/fs': 1.1.0
       quansync: 1.0.0
-    optional: true
 
   undici-types@5.26.5: {}
 
@@ -9225,8 +9208,7 @@ snapshots:
 
   validate-npm-package-name@5.0.1: {}
 
-  verkit@0.5.0:
-    optional: true
+  verkit@0.5.0: {}
 
   vfile-message@4.0.4:
     dependencies:
@@ -9427,7 +9409,6 @@ snapshots:
       '@yuku-toolchain/linux-x64': 0.30.0
       '@yuku-toolchain/win32-arm64': 0.30.0
       '@yuku-toolchain/win32-x64': 0.30.0
-    optional: true
 
   zbsearch@4.0.4: {}
 

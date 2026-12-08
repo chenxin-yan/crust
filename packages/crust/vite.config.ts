@@ -16,16 +16,15 @@ const onlyTarget = process.env.CRUST_HOST_TARGET_ONLY === "1" ? hostTarget(BUN_T
 
 // The programmatic `build()` library. The `crust` executable itself is staged
 // by `crust build` (`build:task` below), which ships this `dist/` via
-// `crust.include` and carries `exports` into the generated root package;
-// scripts/stage-node-exe-dependencies.ts then adds the Node binary backend.
+// `crust.include` and carries `exports` into the generated root package.
 export default defineConfig({
 	test: { tags: testTags, env: testEnv },
 	pack: {
 		...pack,
 		entry: ["src/index.ts"],
-		// The published packages only optionally depend on the Node binary backend
-		// (tsdown, resolved at build time, never imported); the binaries inline
-		// everything else, so the library bundles the workspace packages' code and acorn.
+		// The Node binary backend is the project's own (tsdown, an optional peer
+		// found at build time, never imported); the binaries inline everything
+		// else, so the library bundles the workspace packages' code and acorn.
 		// Declarations stay external, so the re-exported `BuildReport` is
 		// `@crustjs/core`'s own type rather than a bundled copy. package.json
 		// declares core as the peer that resolves those types.
@@ -49,7 +48,7 @@ export default defineConfig({
 				cache: { ...libraryTasks["build:task"].cache, output: ["dist/**"] },
 			},
 			"build:task": {
-				command: `bun src/cli.ts build${onlyTarget ? ` --target ${onlyTarget}` : ""} && bun scripts/stage-node-exe-dependencies.ts`,
+				command: `bun src/cli.ts build${onlyTarget ? ` --target ${onlyTarget}` : ""}`,
 				dependsOn: ["pack:task", upstreamBuild],
 				cache: {
 					env: ["CI", "CRUST_HOST_TARGET_ONLY"],
