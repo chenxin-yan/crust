@@ -39,10 +39,11 @@ function _exclusiveValue() {
 				case "project-id":
 					flags.scope.value.toFixed();
 					break;
-				case "all":
+				case "all": {
 					// @ts-expect-error a boolean member has no value
-					void flags.scope.value;
+					const _value = flags.scope.value;
 					break;
+				}
 			}
 		});
 }

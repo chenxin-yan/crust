@@ -69,9 +69,6 @@ export default defineConfig({
 			],
 
 			"import/no-cycle": "error",
-			// `void value;` marks a binding as used, runs a constructor for its throw, and gives a type test's
-			// `@ts-expect-error` an expression to sit on.
-			"typescript/no-meaningless-void-operator": "off",
 			"vite-plus/prefer-vite-plus-imports": "error",
 
 			// Vitest takes a failure message as the second argument.
@@ -139,8 +136,6 @@ export default defineConfig({
 					"typescript/no-unsafe-call": "off",
 					"typescript/no-unsafe-member-access": "off",
 					"typescript/no-unsafe-return": "off",
-					// Tests stand in for a stream or a builder with an object its constructor did not make.
-					"typescript/no-unsafe-class-instance-assignment": "off",
 					// Fixtures write an optional field inline in the literal they hand to the code under test.
 					"quality/no-conditional-empty-object-spread": "off",
 					// Helpers write arbitrary or malformed objects as input, and stubs ignore the options they receive.

@@ -49,8 +49,7 @@ void (async () => {
 			]
 		>
 	>;
-	const region: "us" | "eu" = await config.get("region");
-	void region;
+	const _region: "us" | "eu" = await config.get("region");
 	// @ts-expect-error -- not a setting
 	await config.get("regoin");
 	const entries: Array<ConfigEntry<{ region: { type: "string"; choices: ["us", "eu"] } }>> = [];

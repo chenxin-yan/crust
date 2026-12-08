@@ -494,14 +494,16 @@ describe("Crust .extend()", () => {
 		});
 		const extension = defineExtension("deduplicated")
 			.provide(resource())
-			.preRun(() => void preRuns++)
+			.preRun(() => {
+				preRuns++;
+			})
 			.sections(() => {
 				sections++;
 				return [];
 			});
-		const base = new Crust("test")
-			.extend(extension)
-			.action(async ({ ctx }) => void (await ctx.resource));
+		const base = new Crust("test").extend(extension).action(async ({ ctx }) => {
+			await ctx.resource;
+		});
 		// Duplicate ids are runtime-only; the cast bypasses the duplicate Context brand.
 		const app = base.extend(extension as never);
 
@@ -1765,7 +1767,11 @@ describe("Extension named hooks", () => {
 					.args({ name: "files", type: "string", variadic: true })
 					.extend(
 						defineExtension("recorder")
-							.setup((ctx) => void (bind && ctx.bindInput(empty)))
+							.setup((ctx) => {
+								if (bind) {
+									ctx.bindInput(empty);
+								}
+							})
 							.preRun((ctx) => void seen.push(ctx.sources)),
 					)
 					.action(({ args, flags }) => void received.push({ args, flags }));
@@ -2225,7 +2231,9 @@ describe("Extension setup, flag handlers, and noAction", () => {
 		const app = new Crust("cli")
 			.provide(resource())
 			.extend(extension("a"), extension("b"))
-			.action(async ({ ctx }) => void (await ctx.resource));
+			.action(async ({ ctx }) => {
+				await ctx.resource;
+			});
 
 		await unwrap(app.run([]));
 		expect(seen).toEqual([
@@ -2339,7 +2347,9 @@ describe("Extension renderer", () => {
 		const early = defineExtension("early")
 			.provide(logger())
 			.use(logger)
-			.setup(async ({ ctx }) => void (await ctx.logger));
+			.setup(async ({ ctx }) => {
+				await ctx.logger;
+			});
 		let configured = false;
 		const seen: Array<boolean> = [];
 		const render = defineExtension("render")
@@ -2506,7 +2516,9 @@ describe("Extension renderer", () => {
 		const early = defineExtension("early")
 			.provide(logger())
 			.use(logger)
-			.setup(async ({ ctx }) => void (await ctx.logger));
+			.setup(async ({ ctx }) => {
+				await ctx.logger;
+			});
 		const render = defineExtension("render").renderer(() => tagging(lines));
 		const app = new Crust("cli").extend(render, early).action(() => {});
 
@@ -2551,7 +2563,9 @@ describe("Extension renderer", () => {
 		const render = defineExtension("render")
 			.provide(logger())
 			.use(logger)
-			.setup(async ({ ctx }) => void (await ctx.logger))
+			.setup(async ({ ctx }) => {
+				await ctx.logger;
+			})
 			.renderer(async () => {
 				await new Promise((resolve) => {
 					setTimeout(resolve, 0);

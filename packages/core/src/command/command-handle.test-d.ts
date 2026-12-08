@@ -42,9 +42,9 @@ function _typecheckBindsTheSelectedCommandShapeIntoAPathFreeTypedInvoker() {
 	// @ts-expect-error -- unknown command path
 	void app.at(["remote", "missing"]);
 	// @ts-expect-error -- handles do not narrow further
-	void remoteAdd.at;
+	const _at = remoteAdd.at;
 	// @ts-expect-error -- at() requires an app builder, not a command definition
-	void add.at;
+	const _addAt = add.at;
 
 	void result;
 }

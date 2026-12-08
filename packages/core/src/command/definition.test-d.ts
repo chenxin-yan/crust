@@ -135,7 +135,7 @@ function _typecheckInlineChildContextFlags() {
 			defineCommand("reusable", (c) =>
 				c.action(({ flags }) => {
 					// @ts-expect-error -- a reusable command parses only the Context flags it uses
-					void flags.home;
+					const _home = flags.home;
 				}),
 			),
 		);
@@ -178,6 +178,7 @@ function _recipeResultIsTheRecipeBuilder(runtimeFields: { node: CommandNode; lin
 	defineCommand("child", () => new Crust("other"));
 	const db = defineContext("db").setup(() => "db");
 	// @ts-expect-error -- the runtime fields alone carry no shape or dependency evidence
+	// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- the lookalike is the input this check rejects
 	defineCommand("child", () => runtimeFields);
 	// @ts-expect-error -- inline commands too
 	new Crust("app").command("child", () => new Crust("other"));

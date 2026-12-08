@@ -35,16 +35,15 @@ describe("typed programmatic invocation", () => {
 			CommandShapeAt<(typeof app)["_types"]["shape"], readonly ["inspect"]>
 		>;
 		type LocalInput = RunInput<CommandShapeAt<(typeof app)["_types"]["shape"], readonly ["local"]>>;
-		const rootFlags: RootInput = { flags: { trace: true, version: true } };
-		const commandFlags: InspectInput = { flags: { trace: true } };
-		const localFlags: LocalInput = { flags: { trace: true } };
-		const rootOnlyOnChild: LocalInput = {
+		const _rootFlags: RootInput = { flags: { trace: true, version: true } };
+		const _commandFlags: InspectInput = { flags: { trace: true } };
+		const _localFlags: LocalInput = { flags: { trace: true } };
+		const _rootOnlyOnChild: LocalInput = {
 			flags: {
 				// @ts-expect-error -- recursive:false Extension flags stay on the root input
 				version: true,
 			},
 		};
-		void [rootFlags, commandFlags, localFlags, rootOnlyOnChild];
 
 		const pending = app.run(["scan"], { flags: { trace: true } });
 		type _result = Expect<Equal<typeof pending, Promise<RunOutcome<{ kind: "extension" }>>>>;

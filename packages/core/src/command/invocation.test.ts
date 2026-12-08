@@ -380,7 +380,7 @@ describe("Invocation pipeline — snapshot projection", () => {
 			defineCommand("group", (c) =>
 				c.add(defineCommand("leaf", (leaf) => leaf.action(() => {}))).action((ctx) => {
 					const command = ctx.command;
-					void command.subCommands.leaf;
+					const _leaf = command.subCommands.leaf;
 					return ctx.rootCommand.subCommands.group === command && ctx.command === command;
 				}),
 			),
@@ -401,7 +401,7 @@ describe("Invocation pipeline — snapshot projection", () => {
 					const root = ctx.rootCommand;
 					const command = ctx.command;
 					const nested = root.subCommands.group;
-					void command.subCommands.leaf;
+					const _subCommandsLeaf = command.subCommands.leaf;
 					if (first) {
 						first = false;
 						started.resolve();

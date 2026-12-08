@@ -22,4 +22,5 @@ function unextended() {
 	// @ts-expect-error `now` uses `time`, which this app does not extend
 	return new Crust("my-cli").add(now);
 }
-void unextended;
+
+export { unextended };

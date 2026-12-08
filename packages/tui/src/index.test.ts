@@ -36,6 +36,7 @@ describe("runTui", () => {
 				},
 				{
 					stdin: asReadStream(stdin),
+					// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.WriteStream needs a terminal's file descriptor; runTui rejects here before a renderer writes to it
 					stdout: stdout as NodeJS.WriteStream,
 				},
 			),
@@ -131,6 +132,7 @@ describe("runTui", () => {
 				},
 				{
 					stdin: asReadStream(stdin),
+					// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.WriteStream needs a terminal's file descriptor; runTui rejects here before a renderer writes to it
 					stdout: stdout as NodeJS.WriteStream,
 					signal: AbortSignal.abort(new Error("cancelled")),
 				},

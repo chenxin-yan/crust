@@ -35,16 +35,16 @@ function _onEventReceivesTheYieldedValues() {
 		}),
 	);
 	const app = new Crust("cli").add(sync);
-	const onEvent = (event: { file: string }) => void event.file;
+	const onEvent = (event: { file: string }) => event.file;
 	void app.run(["sync"], {}, { onEvent });
-	void app.run(["sync"], { flags: { dry: true } }, { onEvent: (event) => void event.file });
+	void app.run(["sync"], { flags: { dry: true } }, { onEvent: (event) => event.file });
 	void app.at(["sync"]).run({}, { onEvent });
 	// A callback written for any event still fits.
-	void app.run(["sync"], {}, { onEvent: (event: unknown) => void event });
+	void app.run(["sync"], {}, { onEvent: (event: unknown) => event });
 	// @ts-expect-error -- the event is `{ file: string }`
-	void app.run(["sync"], {}, { onEvent: (event) => void event.path });
+	void app.run(["sync"], {}, { onEvent: (event) => event.path });
 	// @ts-expect-error -- the event is `{ file: string }`
-	void app.at(["sync"]).run({}, { onEvent: (event: { path: string }) => void event });
+	void app.at(["sync"]).run({}, { onEvent: (event: { path: string }) => event });
 }
 
 function _zeroYieldsStillReportEvents() {
@@ -99,7 +99,7 @@ function _aGeneratorOnOneBranchStreamsOnThatBranch() {
 	type _events = Expect<
 		Equal<Completed<typeof outcome>["events"], ReadonlyArray<string> | undefined>
 	>;
-	void app.run([], {}, { onEvent: (event) => void (event satisfies string) });
+	void app.run([], {}, { onEvent: (event) => event satisfies string });
 	void app.output(z.union([z.number(), z.string()]));
 	// @ts-expect-error the other branch completes with a string
 	void app.output(z.number());
@@ -136,7 +136,7 @@ function _subcommandsAndHandlesKeepEvents() {
 
 function _annotatedDefinitionsKeepTheirEvents() {
 	// Annotations that leave Events open (as published Extensions write them) still match.
-	const open: CommandDefinition<
+	const _open: CommandDefinition<
 		"watch",
 		readonly [],
 		CommandShape<[], {}, {}, void, {}>
@@ -157,7 +157,6 @@ function _annotatedDefinitionsKeepTheirEvents() {
 	const app = new Crust("cli").add(exact);
 	const watchOutcome = app.run(["watch"]);
 	type _exact = Expect<Equal<Completed<typeof watchOutcome>["events"], ReadonlyArray<number>>>;
-	void open;
 }
 
 function _outputChecksTheGeneratorReturn() {

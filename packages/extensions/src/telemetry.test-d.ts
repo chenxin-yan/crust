@@ -15,12 +15,11 @@ function _telemetryOptions() {
 			env: "APP_TELEMETRY",
 			enabled: "opt-out",
 			send: async (event, { signal }) => {
-				const aborted: boolean = signal.aborted;
-				const command: ReadonlyArray<string> = event.command;
-				const outcome: "completed" | "failed" | "handled" = event.outcome;
-				const numbers: number = event.durationMs;
-				const ci: boolean = event.ci;
-				void [aborted, command, outcome, numbers, ci];
+				const _aborted: boolean = signal.aborted;
+				const _command: ReadonlyArray<string> = event.command;
+				const _outcome: "completed" | "failed" | "handled" = event.outcome;
+				const _numbers: number = event.durationMs;
+				const _ci: boolean = event.ci;
 			},
 		}),
 	);
@@ -50,11 +49,10 @@ async function _telemetryDefaultCommand() {
 	void app.run(["deploy"], { flags: { force: true } });
 	const outcome = await app.run(["telemetry"]);
 	if (outcome.status === "completed") {
-		const sending: boolean = outcome.result.sending;
-		const decidedBy: "do-not-track" | "env" | "saved" | "default" = outcome.result.decidedBy;
-		const saved: "on" | "off" | "unreadable" | undefined = outcome.result.saved;
-		const fallback: "on" | "off" = outcome.result.default;
-		void [sending, decidedBy, saved, fallback];
+		const _sending: boolean = outcome.result.sending;
+		const _decidedBy: "do-not-track" | "env" | "saved" | "default" = outcome.result.decidedBy;
+		const _saved: "on" | "off" | "unreadable" | undefined = outcome.result.saved;
+		const _fallback: "on" | "off" = outcome.result.default;
 	}
 	for (const run of [
 		await app.run(["telemetry", "status"]),
@@ -62,7 +60,7 @@ async function _telemetryDefaultCommand() {
 		await app.run(["telemetry", "disable"]),
 	]) {
 		if (run.status === "completed") {
-			void (run.result.sending satisfies boolean);
+			const _resultSending: boolean = run.result.sending;
 		}
 	}
 	// @ts-expect-error -- unknown command paths stay rejected after extend()

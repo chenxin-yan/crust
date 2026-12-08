@@ -96,7 +96,9 @@ describe("json", () => {
 			const early = defineExtension("early")
 				.provide(logger())
 				.use(logger)
-				.setup(async ({ ctx }) => void (await ctx.logger));
+				.setup(async ({ ctx }) => {
+					await ctx.logger;
+				});
 			const base = new Crust("app");
 			const app = (
 				order === "json first" ? base.extend(json(), early) : base.extend(early, json())

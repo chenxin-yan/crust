@@ -91,7 +91,7 @@ function _typecheckAcceptsGenericAndPolymorphicThisReceivers() {
 	type _flags = Expect<
 		Equal<keyof ReturnType<typeof withEverything<Crust>>["_types"]["flags"], "verbose">
 	>;
-	class CustomApp extends Crust {
+	class _CustomApp extends Crust {
 		verbose() {
 			return this.flags({ verbose: { type: "boolean" } });
 		}
@@ -102,7 +102,6 @@ function _typecheckAcceptsGenericAndPolymorphicThisReceivers() {
 			return this.add(child).command("inline", (command) => command);
 		}
 	}
-	void CustomApp;
 }
 
 // a union receiver cannot drop one branch's Extension Context demands
@@ -203,7 +202,7 @@ function _typecheckTypesPulledCapabilitiesAndLocalValuesInActions() {
 								// A used Context's flags are action-visible
 								type _flag = Expect<Equal<typeof flags.verbose, boolean | undefined>>;
 								// @ts-expect-error -- root-local flags do not propagate
-								void flags.rootOnly;
+								const _rootOnly = flags.rootOnly;
 							}),
 					),
 				),
@@ -237,7 +236,7 @@ function _typecheckExtensionOwnedHookFlags() {
 			type _endpoint = Expect<Equal<typeof ctx.flags.endpoint, string | undefined>>;
 			type _tags = Expect<Equal<typeof ctx.flags.tags, Array<string> | undefined>>;
 			// @ts-expect-error A flag the Extension neither owns nor reaches through a Context is untyped.
-			void ctx.flags.commandFlag;
+			const _commandFlag = ctx.flags.commandFlag;
 		});
 }
 
@@ -272,7 +271,7 @@ function _typecheckInlineChildrenSeeRecursiveExtensionFlags() {
 			leaf.action(({ flags }) => {
 				type _trace = Expect<Equal<typeof flags.trace, boolean>>;
 				// @ts-expect-error -- a root-only flag does not reach children
-				void flags.root;
+				const _root = flags.root;
 			}),
 		),
 	);

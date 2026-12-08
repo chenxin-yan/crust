@@ -423,7 +423,9 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 					command.use(acme.client).action(async ({ ctx }) => void (await ctx.api).fetch("/me")),
 				),
 				defineCommand("base", (command) =>
-					command.use(acme.client).action(async ({ ctx }) => void (await ctx.api).baseUrl),
+					command.use(acme.client).action(async ({ ctx }) => {
+						const _baseUrl = (await ctx.api).baseUrl;
+					}),
 				),
 				defineCommand("hello", (command) => command.action(() => {})),
 			);

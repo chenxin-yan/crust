@@ -302,7 +302,7 @@ function _typecheckProvidesUsesAndExtendsSixtyContextsInOneCall() {
 		.action(async ({ ctx }) => {
 			type _last = Expect<Equal<Awaited<typeof ctx.p59>, number>>;
 			// @ts-expect-error -- only the sixty provided Contexts are on `ctx`
-			void ctx.p60;
+			const _p60 = ctx.p60;
 		})
 		// 46+ Contexts reaching a command `.use()` in one call must not hit TS2589
 		.add(
@@ -373,7 +373,7 @@ function _typecheckProvidesUsesAndExtendsSixtyContextsInOneCall() {
 					.action(async ({ ctx }) => {
 						type _last = Expect<Equal<Awaited<typeof ctx.p59>, number>>;
 						// @ts-expect-error -- only the sixty used Contexts are on `ctx`
-						void ctx.p60;
+						const _ctxP60 = ctx.p60;
 					}),
 			),
 		);
@@ -381,7 +381,7 @@ function _typecheckProvidesUsesAndExtendsSixtyContextsInOneCall() {
 	new Crust("wide").extend(wideExtension).action(async ({ ctx }) => {
 		type _last = Expect<Equal<Awaited<typeof ctx.p59>, number>>;
 		// @ts-expect-error -- only the sixty Extension-provided Contexts are on `ctx`
-		void ctx.p60;
+		const _ctxP2 = ctx.p60;
 	});
 }
 
@@ -697,7 +697,7 @@ function _typecheckExtendsSixtyExtensionsInOneCall() {
 		type _middleFlag = Expect<Equal<typeof flags.f30, boolean | undefined>>;
 		type _lastFlag = Expect<Equal<typeof flags.f59, boolean | undefined>>;
 		// @ts-expect-error -- only the sixty Extension-provided Contexts are on `ctx`
-		void ctx.p60;
+		const _ctxP3 = ctx.p60;
 	});
 	type Tree = (typeof app)["_types"]["tree"];
 	type _commands = Expect<Equal<"ec0" | "ec30" | "ec59" extends keyof Tree ? true : false, true>>;

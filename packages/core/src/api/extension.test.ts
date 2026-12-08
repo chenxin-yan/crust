@@ -335,7 +335,7 @@ describe("Extension Context declarations", () => {
 			.preRun(({ ctx }) => {
 				keys = Object.keys(ctx);
 				// @ts-expect-error Provided Contexts are not consumed by the Extension's hooks.
-				void ctx.metrics;
+				const _metrics = ctx.metrics;
 			});
 		const seen: Array<string> = [];
 		await unwrap(

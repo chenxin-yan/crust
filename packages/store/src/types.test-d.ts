@@ -107,23 +107,21 @@ type Expect<T extends true> = T;
 
 		const dateSchema = {} as StandardSchema<unknown, { createdAt: Date }>;
 		const invalidFields = { payload: { schema: dateSchema } } as const satisfies FieldsDef;
-		const invalidOptions: CreateStoreOptions<typeof invalidFields> = {
+		const _invalidOptions: CreateStoreOptions<typeof invalidFields> = {
 			dirPath: "/tmp",
 			name: "non-json",
 			// @ts-expect-error -- schema outputs remain recursively constrained to JSON data
 			fields: invalidFields,
 		};
-		void invalidOptions;
 
 		// A widened FieldsDef is checked member by member: its schema member outputs `unknown`.
 		const widened: FieldsDef = { theme: { type: "string" } };
-		const widenedOptions: CreateStoreOptions<FieldsDef> = {
+		const _widenedOptions: CreateStoreOptions<FieldsDef> = {
 			dirPath: "/tmp",
 			name: "widened",
 			// @ts-expect-error -- a widened field may be a schema whose output is not JSON data
 			fields: widened,
 		};
-		void widenedOptions;
 
 		// The rejection names the problem instead of collapsing to `never`.
 		type _Brand = Expect<

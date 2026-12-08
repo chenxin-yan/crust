@@ -5,7 +5,7 @@ function _bareExportsDoNotChain() {
 	// @ts-expect-error Bare exports are plain functions; chain on `style` instead.
 	bold.red("text");
 	// @ts-expect-error Bare exports carry no ANSI pair.
-	void bold.open;
+	const _open = bold.open;
 	style.bold.red("text");
 }
 

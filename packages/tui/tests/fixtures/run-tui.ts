@@ -52,7 +52,7 @@ function createTtyConfig(
 		stdin,
 		config: {
 			stdin: asReadStream(stdin),
-			// SAFETY: the Writable carries the isTTY/columns/rows fields OpenTUI reads from a tty.WriteStream.
+			// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.WriteStream needs a terminal's file descriptor; the Writable carries the isTTY/columns/rows fields OpenTUI reads from one
 			stdout: stdout as NodeJS.WriteStream,
 			width: 80,
 			height: 24,

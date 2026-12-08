@@ -8,8 +8,7 @@ function _typecheckPropertySchemaHoldsAnyJsonSchemaType() {
 	if (property.type === "object" || property.type === "null" || property.type === "integer") {
 		return;
 	}
-	const types: ReadonlyArray<string> | undefined =
+	const _types: ReadonlyArray<string> | undefined =
 		typeof property.type === "string" ? [property.type] : property.type;
-	const values: ReadonlyArray<unknown> | undefined = property.enum;
-	void [types, values];
+	const _values: ReadonlyArray<unknown> | undefined = property.enum;
 }

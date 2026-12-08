@@ -116,14 +116,13 @@ describe("command definitions", () => {
 
 		expect(calls).toEqual(["database:true"]);
 
-		const missingDep = () => {
+		const _missingDep = () => {
 			// @ts-expect-error -- variadic .use() declares every factory as a dependency; "db" is not provided
 			new Crust("cli").provide(logging()).add(status);
 		};
-		void missingDep;
 
 		// .use() is type-only, so calls that contribute no types are compile errors:
-		const rejectedForms = () => {
+		const _rejectedForms = () => {
 			const widened = [db, logging];
 			defineCommand("w", (command) =>
 				// @ts-expect-error -- widened spreads lose the factory tuple and would declare nothing
@@ -134,7 +133,6 @@ describe("command definitions", () => {
 				command.use().action(() => {}),
 			);
 		};
-		void rejectedForms;
 	});
 
 	it("rejects a recipe-provided Context flag colliding with a used Context's flag", async () => {
@@ -427,11 +425,11 @@ describe("command definitions", () => {
 					const afterKeys = [...configured];
 					// Listing reads static metadata only; a child's body builds it.
 					for (const child of Object.values(context.rootCommand.subCommands)) {
-						void child.meta.name;
+						const _name = child.meta.name;
 					}
 					const afterWalk = [...configured];
 					for (const child of Object.values(context.rootCommand.subCommands)) {
-						void child.flags;
+						const _flags = child.flags;
 					}
 					return {
 						before,

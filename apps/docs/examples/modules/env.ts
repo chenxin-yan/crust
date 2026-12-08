@@ -35,4 +35,4 @@ if (outcome.status === "failed" && outcome.error instanceof CrustError && outcom
 }
 //#endregion
 
-void testEnv;
+export { testEnv };

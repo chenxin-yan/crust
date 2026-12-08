@@ -14,8 +14,7 @@ function _rawRequiredVariadic() {
 	const parsed = parseArgs(command, []);
 	if (parsed.args.files) {
 		// @ts-expect-error -- syntax parsing has not established requiredness
-		const first: string = parsed.args.files[0];
-		void first;
+		const _first: string = parsed.args.files[0];
 	}
 }
 

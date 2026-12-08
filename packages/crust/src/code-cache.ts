@@ -107,7 +107,8 @@ export function toScriptBody(output: string): { body: string } | { reason: strin
 	// top-level await still works. On the first line, so every line of the bundle keeps its number.
 	const body = `"use strict";(async function(${read.name}){\n${code}\n})`;
 	try {
-		void new Script(body);
+		// oxlint-disable-next-line eslint/no-new -- node:vm compiles only through this constructor, which throws on code V8 cannot parse
+		new Script(body);
 		compileAsFunctionBody(code);
 	} catch (error) {
 		return { reason: scriptErrorReason(code, error) };
@@ -123,7 +124,8 @@ export function toScriptBody(output: string): { body: string } | { reason: strin
  * it).
  */
 export function compileAsFunctionBody(code: string): void {
-	void new Script(`"use strict";(class{static f=async()=>{\n${code}\n}})`);
+	// oxlint-disable-next-line eslint/no-new -- node:vm compiles only through this constructor, which throws on code V8 cannot parse
+	new Script(`"use strict";(class{static f=async()=>{\n${code}\n}})`);
 }
 
 /**

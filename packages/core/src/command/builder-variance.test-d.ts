@@ -8,11 +8,9 @@ function _typecheckBuilderIsInvariantInItsState() {
 	const strict = plain.flags({ token: { type: "string", required: true } });
 
 	// @ts-expect-error -- the added required flag would be dropped from run() input
-	const widened: typeof plain = strict;
+	const _widened: typeof plain = strict;
 	// @ts-expect-error -- the required flag is missing
-	const narrowed: typeof strict = plain;
-	void widened;
-	void narrowed;
+	const _narrowed: typeof strict = plain;
 }
 
 // rejects run() and at() on a builder union, whose less restrictive branch would drop required input

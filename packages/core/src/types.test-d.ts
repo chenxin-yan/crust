@@ -179,18 +179,15 @@ type _publicArgs = Expect<
 {
 	// ExecuteOptions.argv accepts readonly arrays such as `as const` fixtures
 	const argv = ["build", "--watch"] as const;
-	const options: ExecuteOptions = { argv };
-	void options;
+	const _options: ExecuteOptions = { argv };
 }
 
 {
 	// An OutputSink receives bytes too, so a string-only writer is rejected; a Node.js stream fits.
 	const lines: Array<string> = [];
-	const textOnly: ExecuteOptions = {
+	const _textOnly: ExecuteOptions = {
 		// @ts-expect-error -- `stdout.write(bytes)` would hand it a Uint8Array
 		io: { stdout: { write: (line: string) => lines.push(line) } },
 	};
-	const stream: ExecuteOptions = { io: { stdout: process.stdout, stderr: process.stderr } };
-	void textOnly;
-	void stream;
+	const _stream: ExecuteOptions = { io: { stdout: process.stdout, stderr: process.stderr } };
 }
