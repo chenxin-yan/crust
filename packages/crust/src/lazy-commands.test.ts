@@ -359,7 +359,9 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"db.ts": group("db", '.command("ping", {}, (p) => p.action(({ stdout }) => stdout("pong")))'),
 			"db-list.ts": list("db"),
 			"user.ts": group("user"),
-			"user-list.ts": list("user", "const started = Date.now();\n"),
+			"user-list.ts": list("user", 'console.error("[load] user-list");\n'),
+			"group.ts":
+				'import { defineCommand } from "@crustjs/core";\nexport const group = defineCommand("group", { description: "Group" }, (c) => c.command("info", {}, (i) => i.action(({ stdout }) => stdout("info"))));\n',
 			"hello.ts": command("hello"),
 			"barrel.ts": 'export { hello } from "./hello.ts";\n',
 			"required.ts": command("required"),
@@ -369,7 +371,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"node_modules/fake-ext/index.js":
 				'import { defineCommand, defineExtension } from "@crustjs/core";\nexport const fake = defineExtension("fake:ext").add(defineCommand("extra", {}, (c) => c.command("more", {}, (m) => m.action(() => {}))));\n',
 			"cli.ts":
-				'import { Crust } from "@crustjs/core";\nimport { db } from "./db.ts";\nimport { user } from "./user.ts";\nimport { hello } from "./barrel.ts";\nimport { back } from "./back.ts";\nimport { fake } from "fake-ext";\nconst { required } = require("./required.ts");\nexport const label = "entry";\nawait new Crust("treeapp", { description: "Tree" }).add(db, user, hello, hello.as("hi"), required, back).command("inline", {}, (c) => c.action(() => {})).extend(fake).execute();\n',
+				'import { Crust } from "@crustjs/core";\nimport { db } from "./db.ts";\nimport { user } from "./user.ts";\nimport { hello } from "./barrel.ts";\nimport { back } from "./back.ts";\nimport { fake } from "fake-ext";\nimport { group } from "./group.ts";\nimport { defineExtension } from "@crustjs/core";\nconst { required } = require("./required.ts");\nexport const label = "entry";\nawait new Crust("treeapp", { description: "Tree" }).add(db, user, hello, hello.as("hi"), required, back).command("inline", {}, (c) => c.action(() => { require("./user-list.ts"); })).extend(fake, defineExtension("local:ext").add(group)).execute();\n',
 		});
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
@@ -379,7 +381,8 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			// Made in the recipe of db, so it loads when db does.
 			"│ └ ○ ping",
 			"├ ○ user  user.ts",
-			// Not a stand-in itself, but only the lazy user.ts imports it.
+			// Not a stand-in itself, but only the lazy user.ts imports it: the require() in an
+			// action of the entry does not load it at startup.
 			"│ └ ○ list  user-list.ts",
 			"├ ○ hello  hello.ts",
 			"├ ○ hi  hello.ts",
@@ -387,23 +390,62 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"├ ● back  back.ts",
 			"├ ● inline",
 			// Defined in a dependency: what it loads, and when, is the Extension's to decide.
-			"└ · extra  fake:ext",
-			"  └ · more",
+			"├ · extra  fake:ext",
+			"│ └ · more",
+			// Added by an Extension of the project: its file is known, and its .command() child follows it.
+			"└ ○ group  group.ts",
+			"  └ ○ info",
 			"Kept eager",
 			"  back.ts  imports the entry",
-			"  user-list.ts  runs code as it loads (const started)",
+			"  user-list.ts  has a top-level expression statement",
 		]);
-		const run = (...argv: Array<string>) =>
-			spawnSync(node!, [join(dir, ".crust", "root", "bin", "treeapp.js"), ...argv], {
-				encoding: "utf8",
-				timeout: 10_000,
-				env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
-			}).stdout;
+		const run = (...argv: Array<string>) => {
+			const { stdout, stderr } = spawnSync(
+				node!,
+				[join(dir, ".crust", "root", "bin", "treeapp.js"), ...argv],
+				{
+					encoding: "utf8",
+					timeout: 10_000,
+					env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
+				},
+			);
+			return stdout + stderr;
+		};
 		expect(
-			[["db", "list"], ["db", "ping"], ["user", "list"], ["hi"], ["required"], ["back"]].map(
+			[["db", "list"], ["db", "ping"], ["hi"], ["required"], ["back"], ["group", "info"]].map(
 				(argv) => run(...argv),
 			),
-		).toEqual(["db\n", "pong\n", "user\n", "hello\n", "required\n", "back\n"]);
+		).toEqual(["db\n", "pong\n", "hello\n", "required\n", "back\n", "info\n"]);
+		// As the tree said: user-list.ts loads with user, not at startup.
+		expect(run("user", "list")).toBe("user\n[load] user-list\n");
+	}, 60_000);
+
+	// The entry runs in Bun, so it defines `hello` in on-bun.ts; the Node target bundles on-node.ts.
+	it("leaves a command unchecked when Bun defines it in a file the target does not load", async () => {
+		const hello = (platform: string) =>
+			`import { defineCommand } from "@crustjs/core";\nexport const hello = defineCommand("hello", { description: "Run hello" }, (c) => c.action(({ stdout }) => stdout("${platform}")));\n`;
+		const dir = project("conditional-command", {
+			"package.json": JSON.stringify({
+				name: "condapp",
+				version: "0.1.0",
+				bin: { condapp: "cli.ts" },
+				imports: { "#hello": { bun: "./on-bun.ts", default: "./on-node.ts" } },
+				crust: { runtime: "node", artifact: "package" },
+			}),
+			"on-bun.ts": hello("bun"),
+			"on-node.ts": hello("node"),
+			"cli.ts":
+				'import { Crust } from "@crustjs/core";\nimport { hello } from "#hello";\nawait new Crust("condapp", { description: "Cond" }).add(hello).execute();\n',
+		});
+		const logged: Array<string> = [];
+		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
+		expect(lazyLines(logged)).toEqual(["─ · hello"]);
+		const result = spawnSync(node!, [join(dir, ".crust", "root", "bin", "condapp.js"), "hello"], {
+			encoding: "utf8",
+			timeout: 10_000,
+			env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
+		});
+		expect(result.stdout).toBe("node\n");
 	}, 60_000);
 
 	// The build's graph is the target's; the entry runs in Bun, which may resolve another file.

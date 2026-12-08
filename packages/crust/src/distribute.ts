@@ -636,8 +636,7 @@ export type Distribution<T extends string> =
 	  }
 	| {
 			table?: undefined;
-			/** Resolves to what the bundle's line adds, such as `code cache on`. */
-			execute: (entryPath: string, outfilePath: string) => Promise<string | void>;
+			execute: (entryPath: string, outfilePath: string) => Promise<BundleOutput | void>;
 	  };
 
 /**
@@ -653,6 +652,12 @@ export type BuildArtifact =
 	| { kind: "bundle"; path: string; command: string };
 
 /** Where `crust build` and `crust publish` report progress, one line at a time. */
+/**
+ * What a runtime package's `execute` reports of a command: what its line adds, such as
+ * `code cache on`, and the files beside its launcher that belong to it.
+ */
+export type BundleOutput = { said?: string; beside?: ReadonlyArray<string> };
+
 export interface LineIO {
 	readonly stdout: (line: string) => void;
 	readonly stderr: (line: string) => void;
@@ -796,18 +801,11 @@ export async function runDistributeBuild<T extends string>(
 		for (const { command, entryPath } of plan.entries) {
 			const rootBinPath = join(rootBinDir, `${command}.js`);
 			const started = performance.now();
-			const said = await distribution.execute(entryPath, rootBinPath);
-			// A launcher's bundle sits beside it, so the command weighs both. Named in full: a prefix
-			// would count `_app.dev.js` for `app` too.
-			const bytes = [
-				`${command}.js`,
-				`_${command}.js`,
-				`_${command}.bytecode.js`,
-				`_${command}.bytecode.js.jsc`,
-				`_${command}.esm.js`,
-			].reduce(
-				(sum, file) =>
-					sum + (statSync(join(rootBinDir, file), { throwIfNoEntry: false })?.size ?? 0),
+			const output = await distribution.execute(entryPath, rootBinPath);
+			const said = output?.said;
+			// A launcher's bundle sits beside it, so the command weighs both.
+			const bytes = [`${command}.js`, ...(output?.beside ?? [])].reduce(
+				(sum, file) => sum + statSync(join(rootBinDir, file)).size,
 				0,
 			);
 			io.stdout(

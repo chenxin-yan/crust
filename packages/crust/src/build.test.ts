@@ -1267,11 +1267,12 @@ describe("build", () => {
 		writeProject(
 			{
 				name: "node-cli",
-				bin: { "app.dev": "src/cli.ts", app: "src/app.ts" },
+				bin: { "app.dev": "src/cli.ts", "app.esm": "src/esm.ts", app: "src/app.ts" },
 				crust: { runtime: "node", artifact: "package" },
 			},
 			`console.log("${"dev ".repeat(2000)}");\n`,
 		);
+		writeFileSync(join(tmpDir, "src", "esm.ts"), `console.log("${"esm ".repeat(900)}");\n`);
 		writeFileSync(join(tmpDir, "src", "app.ts"), 'console.log("app");\n');
 		const logged: Array<string> = [];
 		await build({ cwd: tmpDir, validate: false, onLog: (text) => logged.push(text) });
@@ -1282,7 +1283,7 @@ describe("build", () => {
 			);
 		expect(
 			logged.flatMap((text) => /^✓ Bundle .*?(\S+ k?B) {2}\S+ m?s$/.exec(text)?.[1] ?? []),
-		).toEqual([size("app.dev"), size("app")]);
+		).toEqual([size("app.dev"), size("app.esm"), size("app")]);
 		expect(size("app")).not.toBe(size("app.dev"));
 	});
 

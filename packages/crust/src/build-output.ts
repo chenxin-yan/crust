@@ -52,14 +52,12 @@ export function keptAllReason(kept: ReadonlyArray<string>): string | undefined {
 	return kept.map(keptEntry).find((entry) => entry.file === undefined)?.reason;
 }
 
-/** When a command's code loads: on use, at startup, or as its Extension decides, which the build does not check. */
-type Load = "lazy" | "eager" | "extension";
+/** When a command's code loads: on use, at startup, or in a way the build did not work out. */
+type Load = "lazy" | "eager" | "unchecked";
 
-const MARK: Record<Load, string> = {
-	lazy: green("○"),
-	eager: yellow("●"),
-	extension: dim("·"),
-};
+// Styled as each tree is printed: whether to colour may change after this module loads.
+const mark = (load: Load): string =>
+	({ lazy: green("○"), eager: yellow("●"), unchecked: dim("·") })[load];
 
 type TreeRow = { lead: string; load: Load; name: string; note: string };
 
@@ -69,16 +67,21 @@ type TreeRow = { lead: string; load: Load; name: string; note: string };
  * Extension that added it. Below it, the legend and why each command module stayed eager (`kept`,
  * as `discoverLazyCommands` returns it). `took` is what working it out took, shown on its heading.
  *
- * A command loads on use when its module is one of `loads.lazy`, and at startup when its module
- * is one of `loads.startup`. One an Extension added from outside the project is marked as that:
- * the Extension loads at startup, but what its commands load, and when, is its own business. Any
- * other loads with its parent: a command made with `.command()` has no module, and a module the
- * bundler's graph does not hold was loaded by whatever defined the parent.
+ * A command's mark comes from the file `defineCommand()` was called in for it:
+ * - lazy when that file is one of `loads.lazy`, or one of `loads.onUse`, which only a lazy
+ *   module's imports reach;
+ * - eager when it is one of `loads.startup`;
+ * - not checked when the build's graph does not place it: the entry ran in Bun, which may
+ *   resolve another file than the target's, and a `require()` may sit in code that never runs.
+ *
+ * A command without a project file is not checked where an Extension added it, since what the
+ * Extension's commands load is its own business, and otherwise takes its parent's mark: a
+ * `.command()` child is made in its parent's recipe.
  */
 export function commandTreeLines(
 	root: CommandSnapshot,
 	sources: ReadonlyArray<CommandSource>,
-	loads: { lazy: ReadonlySet<string>; startup: ReadonlySet<string> },
+	loads: { lazy: ReadonlySet<string>; startup: ReadonlySet<string>; onUse: ReadonlySet<string> },
 	kept: ReadonlyArray<string>,
 	cwd: string,
 	took = "",
@@ -103,14 +106,19 @@ export function commandTreeLines(
 				!/[\\/]node_modules[\\/]/.test(defined)
 					? defined
 					: undefined;
+			const placed =
+				file === undefined
+					? undefined
+					: loads.lazy.has(file) || loads.onUse.has(file)
+						? "lazy"
+						: loads.startup.has(file)
+							? "eager"
+							: "unchecked";
 			const load: Load =
-				file !== undefined && loads.lazy.has(file)
-					? "lazy"
-					: file !== undefined && loads.startup.has(file)
-						? "eager"
-						: file === undefined && child.extension !== undefined
-							? "extension"
-							: parent;
+				placed ??
+				(child.extension !== undefined && child.extension !== node.extension
+					? "unchecked"
+					: parent);
 			const top = path.length === 0;
 			// The first row opens the tree, as the last closes it.
 			const branch = top && index === 0 ? (last ? "─" : "┌") : last ? "└" : "├";
@@ -119,12 +127,15 @@ export function commandTreeLines(
 				load,
 				name,
 				// An Extension's id once, on the command it added, not on each command below it.
+				// A file the build could not place may not be the one the target loads, so it is not named.
 				note:
 					file === undefined
 						? child.extension !== undefined && child.extension !== node.extension
 							? child.extension
 							: ""
-						: relative(cwd, file),
+						: placed === "unchecked"
+							? ""
+							: relative(cwd, file),
 			});
 			walk(child, at, `${indent}${last ? " " : "│"} `, load);
 		}
@@ -138,13 +149,13 @@ export function commandTreeLines(
 	const lines = [withTail(`${bold("Commands")} ${dim(`· ${root.meta.name}`)}`, took)];
 	for (const { lead, load, name, note } of rows) {
 		const pad = " ".repeat(nameWidth - stringWidth(lead) - stringWidth(name) + 2);
-		lines.push(`${dim(lead)}${MARK[load]} ${name}${note ? `${pad}${dim(note)}` : ""}`);
+		lines.push(`${dim(lead)}${mark(load)} ${name}${note ? `${pad}${dim(note)}` : ""}`);
 	}
 	lines.push(
 		"",
-		`${MARK.lazy} lazy ${dim("(loaded on use)")}   ${MARK.eager} eager ${dim("(loaded at startup)")}${
-			rows.some((row) => row.load === "extension")
-				? `   ${MARK.extension} ${dim("from an Extension")}`
+		`${mark("lazy")} lazy ${dim("(loaded on use)")}   ${mark("eager")} eager ${dim("(loaded at startup)")}${
+			rows.some((row) => row.load === "unchecked")
+				? `   ${mark("unchecked")} ${dim("not checked")}`
 				: ""
 		}`,
 	);

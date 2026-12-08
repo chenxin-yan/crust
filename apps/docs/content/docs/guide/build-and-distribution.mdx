@@ -162,7 +162,7 @@ Commands · my-cli
   ├ · uninstall
   └ · repair
 
-○ lazy (loaded on use)   ● eager (loaded at startup)   · from an Extension
+○ lazy (loaded on use)   ● eager (loaded at startup)   · not checked
 
 Kept eager
   src/commands/logs.ts  runs code as it loads (const started)
@@ -170,8 +170,8 @@ Kept eager
 
 - Each row is a command, with the project file its `defineCommand()` call is in, or the Extension that added it. A command and its subcommand load separately when each has its own module: `my-cli db migrate` loads `db.ts` and `db/migrate.ts`, not `db/seed.ts`.
 - A command made with `.command()` has no module of its own and loads with its parent.
-- A command an Extension adds from a dependency is marked `·`. The Extension itself loads at startup; what its commands load, and when, is the Extension's to decide, and the build does not check it.
-- `Kept eager` lists each command module that does not qualify, with the rule above it breaks. Such a module loads with whatever imports it, so below a lazy command it still stays out of startup and its row shows `○`.
+- `·` marks a command the build did not check. One an Extension adds from a dependency is named with the Extension's id: the Extension itself loads at startup, and what its commands load is the Extension's to decide. One whose file the build cannot place is left without a file: your entry runs in Bun, which may pick another file than the target does through a `package.json` `imports` condition, and a module reached only by `require()` may never load.
+- `Kept eager` lists each command module that does not qualify, with the rule above it breaks. Such a module loads with whatever imports it, so when only lazy modules import it, it still stays out of startup and its row shows `○`.
 - When one reason keeps every command module eager, a `! Commands` line says it and the tree is left out. `crust.lazy: false` and `--no-validate` skip the check, so they print neither.
 
 ### Node.js package startup

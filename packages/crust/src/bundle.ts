@@ -195,8 +195,12 @@ if (options.lazyCandidates) {
 	}
 	const inputs = typeof graph.metafile === "string" ? JSON.parse(graph.metafile).inputs : graph.metafile.inputs;
 	const imports = {};
+	// A require() may sit in a function that never runs: only an import statement loads its module with its importer.
+	const statics = {};
 	for (const [path, input] of Object.entries(inputs)) {
-		imports[resolve(path)] = input.imports.filter((edge) => !edge.external && (edge.kind === "import-statement" || edge.kind === "require-call")).map((edge) => resolve(edge.path));
+		const edges = input.imports.filter((edge) => !edge.external && (edge.kind === "import-statement" || edge.kind === "require-call"));
+		imports[resolve(path)] = edges.map((edge) => resolve(edge.path));
+		statics[resolve(path)] = edges.filter((edge) => edge.kind === "import-statement").map((edge) => resolve(edge.path));
 	}
 	const reaches = (from, to) => {
 		const seen = new Set([from]);
@@ -228,7 +232,7 @@ if (options.lazyCandidates) {
 			: undefined;
 		candidates.push({ file, js, reason });
 	}
-	await Bun.write(options.lazyCandidates, JSON.stringify({ imports, candidates }));
+	await Bun.write(options.lazyCandidates, JSON.stringify({ imports, statics, candidates }));
 	process.exit(0);
 }
 if (options.lazyVerify) {
@@ -530,8 +534,10 @@ async function readLazyReport(
 /**
  * Finds the command modules of `entryPath` a build answers with stubs that load them on first use
  * (`crust.lazy`), and why each other command module stays eager (`kept`, `<file>: <reason>`).
- * `startup` are the project modules a bundle loads as it starts: those the entry reaches through
- * imports without passing through one of `modules`.
+ * `startup` are the modules a bundle loads as it starts: those the entry reaches through `import`
+ * statements without passing through one of `modules`. `onUse` are the others that only
+ * `import` statements of `modules` reach, so each loads with the first of them that does. A
+ * module reached only by `require()` is in neither: the call may sit in code that never runs.
  *
  * With `crust.bunPlugins` every command module stays eager, with one line: the import run reads a
  * command's name and metadata by importing its module, which no bundler plugin reaches, and a
@@ -556,10 +562,16 @@ export async function discoverLazyCommands(
 	entryPath: string,
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
-): Promise<{ modules: LazyCommandModules; kept: Array<string>; startup: Array<string> }> {
+): Promise<{
+	modules: LazyCommandModules;
+	kept: Array<string>;
+	startup: Array<string>;
+	onUse: Array<string>;
+}> {
 	if (settings.bunPlugins.length > 0) {
 		return {
 			startup: [],
+			onUse: [],
 			modules: {},
 			kept: ["all command modules: crust.bunPlugins is set"],
 		};
@@ -658,18 +670,28 @@ export async function discoverLazyCommands(
 				modules = checked.modules;
 			}
 		}
-		const imports = isJsonObject(found) && isJsonObject(found.imports) ? found.imports : {};
-		const startup = new Set([resolve(entryPath)]);
-		for (const file of startup) {
-			const imported = imports[file];
-			for (const next of isStringArray(imported) ? imported : []) {
-				// A lazy module is a stand-in until its command runs, so what only it imports waits too.
-				if (!Object.hasOwn(modules, next)) {
-					startup.add(next);
+		const statics = isJsonObject(found) && isJsonObject(found.statics) ? found.statics : {};
+		// What `from` loads with it. A lazy module is a stand-in until its command runs, so what
+		// only it imports waits too.
+		const loadedWith = (from: ReadonlyArray<string>): Set<string> => {
+			const reached = new Set(from);
+			for (const file of reached) {
+				const imported = statics[file];
+				for (const next of isStringArray(imported) ? imported : []) {
+					if (!Object.hasOwn(modules, next)) {
+						reached.add(next);
+					}
 				}
 			}
-		}
-		return { modules, kept: kept.toSorted(), startup: [...startup] };
+			return reached;
+		};
+		const startup = loadedWith([resolve(entryPath)]);
+		return {
+			modules,
+			kept: kept.toSorted(),
+			startup: [...startup],
+			onUse: [...loadedWith(Object.keys(modules))].filter((file) => !startup.has(file)),
+		};
 	} finally {
 		await rm(candidatesPath, { force: true });
 		await rm(reportPath, { force: true });

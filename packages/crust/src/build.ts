@@ -46,6 +46,7 @@ import {
 import type {
 	BinEntry,
 	BuildArtifact,
+	BundleOutput,
 	DistributeBuildPlan,
 	Distribution,
 	LineIO,
@@ -732,9 +733,20 @@ const withLazyCommands = <S extends BundleSettings>(
 ): S =>
 	modules && Object.keys(modules).length > 0 ? { ...settings, lazyCommands: modules } : settings;
 
-/** What a bundle's line says of its launcher: on, or off and why. */
-const onOrOff = (name: string, off: string | undefined) =>
-	off === undefined ? `${name} on` : `${name} off: ${off}`;
+/**
+ * What a bundle's line says of its launcher, on or off and why, and the files the launcher runs
+ * from beside `outfile` when it is on.
+ */
+const launcherOf = (
+	name: string,
+	off: string | undefined,
+	outfile: string,
+	suffixes: ReadonlyArray<string>,
+): BundleOutput => ({
+	said: off === undefined ? `${name} on` : `${name} off: ${off}`,
+	beside:
+		off === undefined ? suffixes.map((suffix) => `_${basename(outfile, ".js")}${suffix}`) : [],
+});
 
 /** A binary's compiler as its step line names it. */
 const compilerName = (compiler: BuildCompiler) =>
@@ -750,7 +762,7 @@ const failureLine = (error: unknown): string =>
  * Bundles a runtime package entry to `outfile`. A Node bundle that can run as a script gets a code
  * cache launcher ({@link installCodeCacheLauncher}), and with `--bytecode` a Bun bundle that can
  * run in a function gets a bytecode launcher ({@link installBytecodeLauncher}); any other is built
- * as without it. Returns what the bundle's line says of it: `code cache on`, or off and why.
+ * as without it. Returns what the bundle's line says of the launcher and its files.
  */
 async function buildPackageBundle(
 	target: "bun" | "node",
@@ -759,7 +771,7 @@ async function buildPackageBundle(
 	plan: BuildPlan,
 	runner: BuildRunner,
 	lazyCommands: LazyCommandModules | undefined,
-): Promise<string | undefined> {
+): Promise<BundleOutput | undefined> {
 	const settings = withLazyCommands(plan, lazyCommands);
 	let codeCacheOff = !plan.codeCache ? "crust.codeCache is false" : undefined;
 	const bytecode = target === "bun" && plan.bytecode;
@@ -811,9 +823,11 @@ async function buildPackageBundle(
 		await execScriptBuild(target, entry, outfile, settings, runner);
 	}
 	if (target === "node") {
-		return onOrOff("code cache", codeCacheOff);
+		return launcherOf("code cache", codeCacheOff, outfile, [".js"]);
 	}
-	return bytecode ? onOrOff("bytecode", bytecodeOff) : undefined;
+	return bytecode
+		? launcherOf("bytecode", bytecodeOff, outfile, [".bytecode.js", ".bytecode.js.jsc", ".esm.js"])
+		: undefined;
 }
 
 /**
@@ -983,7 +997,7 @@ async function prepareEntries(
 				continue;
 			}
 			started = performance.now();
-			const { modules, kept, startup } = await discoverLazyCommands(
+			const { modules, kept, startup, onUse } = await discoverLazyCommands(
 				lazy.target,
 				resolve(plan.cwd, entryPath),
 				lazy.settings,
@@ -1012,7 +1026,7 @@ async function prepareEntries(
 					commandTreeLines(
 						snapshot,
 						sources,
-						{ lazy: new Set(lazyFiles), startup: new Set(startup) },
+						{ lazy: new Set(lazyFiles), startup: new Set(startup), onUse: new Set(onUse) },
 						kept,
 						plan.cwd,
 						took,
