@@ -29,6 +29,13 @@ const search = searchOf({
 	logs: { names: ["logs", "tail"], descriptions: ["Stream output"] },
 });
 
+// Every item matches `customer`, in a detail if not in its name.
+const byCustomer = (name: string, description: string) => ({
+	names: [name],
+	descriptions: [description],
+	details: ["customer"],
+});
+
 describe("createSearchIndex", () => {
 	it("ranks name words over description and detail words", () => {
 		expect(search("rotate api key")).toEqual(["keys rotate", "keys list", "keys"]);
@@ -73,12 +80,6 @@ describe("createSearchIndex", () => {
 	});
 
 	it("weighs a word in a short field above the same word in a long one", () => {
-		// Every item matches `customer`, in a detail if not in its name.
-		const byCustomer = (name: string, description: string) => ({
-			names: [name],
-			descriptions: [description],
-			details: ["customer"],
-		});
 		const stripe = searchOf({
 			"post-customers": { names: ["post-customers"], descriptions: ["Create a customer"] },
 			cards: byCustomer("post-customers-customer-cards", "Create a card"),
@@ -116,8 +117,8 @@ describe("createSearchIndex", () => {
 			descriptions: [text(3 + (at % 6))],
 			details: [text(at % 3)],
 		}));
-		const search = createSearchIndex(items, (item) => item);
-		const index = (query: string, limit: number) => search(query, limit).map(({ at }) => at);
+		const searchItems = createSearchIndex(items, (item) => item);
+		const index = (query: string, limit: number) => searchItems(query, limit).map(({ at }) => at);
 		expect(index(`${vocabulary.join(" ")} purged caches rot`, 20)).toEqual([
 			71, 83, 215, 99, 210, 26, 287, 275, 298, 137, 35, 293, 97, 11, 220, 165, 233, 184, 107, 1,
 		]);
@@ -128,7 +129,7 @@ describe("createSearchIndex", () => {
 
 	it("averages field sizes over the entries it indexed", () => {
 		const entries = [{ names: ["x y"] }, { names: ["x"] }];
-		const search = createSearchIndex(entries, (entry) => {
+		const searchEntries = createSearchIndex(entries, (entry) => {
 			const item = { names: entry.names, descriptions: [], details: [] };
 			// The source array changes while the last entry is projected.
 			if (entry === entries[1]) {
@@ -136,7 +137,7 @@ describe("createSearchIndex", () => {
 			}
 			return item;
 		});
-		expect(search("x", 2).map(({ names }) => names[0])).toEqual(["x", "x y"]);
+		expect(searchEntries("x", 2).map(({ names }) => names[0])).toEqual(["x", "x y"]);
 	});
 
 	it("breaks ties in item order and stops at the limit", () => {

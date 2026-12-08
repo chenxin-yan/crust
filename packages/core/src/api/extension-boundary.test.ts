@@ -111,6 +111,11 @@ it("opaque synchronous parser payloads retain identity without then or prototype
 	expect(outcome.result.value).toBe(value);
 });
 
+const commandCollision = (name: string) => ({
+	code: "DEFINITION",
+	details: { subject: "command", name, reason: "command-collision" },
+});
+
 it("rejects dynamically named Extension commands that collide with another root command at preparation", async () => {
 	let configured = 0;
 	// A factory with a caller-chosen name, like `skills({ command })`.
@@ -125,10 +130,6 @@ it("rejects dynamically named Extension commands that collide with another root 
 		configured++;
 		return c.action(() => "app");
 	});
-	const collision = (name: string) => ({
-		code: "DEFINITION",
-		details: { subject: "command", name, reason: "command-collision" },
-	});
 	// Structural so differently shaped apps share one check; `run()` takes any path here.
 	type Prepared = {
 		snapshot(): Promise<CommandSnapshot>;
@@ -136,10 +137,10 @@ it("rejects dynamically named Extension commands that collide with another root 
 		execute(options: ExecuteOptions): Promise<number>;
 	};
 	const expectCollision = async (app: Prepared, name: string) => {
-		await expect(app.snapshot()).rejects.toThrow(expect.objectContaining(collision(name)));
+		await expect(app.snapshot()).rejects.toThrow(expect.objectContaining(commandCollision(name)));
 		expect(await app.run(["deploy"])).toMatchObject({
 			status: "failed",
-			error: expect.objectContaining(collision(name)),
+			error: expect.objectContaining(commandCollision(name)),
 		});
 		const stderr: Array<string> = [];
 		const originalExitCode = process.exitCode;
@@ -370,7 +371,7 @@ it("checked inputs validate open provider flags only where they are parsed", asy
 		.setup(() => 1);
 	const providers = [owner()];
 	const child = defineCommand("child", (c) =>
-		c.add(defineCommand("leaf", (c) => c.action(() => "leaf"))),
+		c.add(defineCommand("leaf", (leaf) => leaf.action(() => "leaf"))),
 	);
 	const inherited = new Crust("app").provide(...providers).add(child);
 	await expect(unwrap(inherited.run([], {}))).rejects.toThrow("Missing required flag");

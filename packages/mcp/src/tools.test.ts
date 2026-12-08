@@ -24,6 +24,16 @@ function jsonSchemaOutput(jsonSchema: JsonObject) {
 	};
 }
 
+const metadataOnly = (command: CommandSnapshot): CommandSnapshot =>
+	new Proxy(command, {
+		get(target, key) {
+			if (key !== "meta") {
+				throw new Error(`read ${String(key)} of ${target.meta.name}`);
+			}
+			return target.meta;
+		},
+	});
+
 describe("toolsFromSnapshot", () => {
 	it("names tools by canonical path, skipping hidden, actionless, and mcp: false commands", async () => {
 		const app = new Crust("fixture", { description: "Fixture app" })
@@ -112,15 +122,6 @@ describe("toolsFromSnapshot", () => {
 			.add(defineCommand("secret", { hidden: true }, (c) => c.action(noop)))
 			.add(defineCommand("local", { mcp: false }, (c) => c.action(noop)))
 			.snapshot();
-		const metadataOnly = (command: CommandSnapshot): CommandSnapshot =>
-			new Proxy(command, {
-				get(target, key) {
-					if (key !== "meta") {
-						throw new Error(`read ${String(key)} of ${target.meta.name}`);
-					}
-					return target.meta;
-				},
-			});
 		const { secret, local, ...rest } = snapshot.subCommands;
 		const guarded = {
 			...snapshot,

@@ -202,6 +202,12 @@ function bagOf(bag: RuntimeBag): RuntimeBag {
 
 const apiKey = defineFlag({ type: "string", short: "k", aliases: ["token"] });
 
+const sectionCollision = (command: string, name: string) => ({
+	code: "DEFINITION",
+	message: `Context "${name}" section "Environment" duplicates a section on command "${command}"`,
+	details: { subject: "context", name, reason: "duplicate-section" },
+});
+
 describe("Context-owned sections", () => {
 	const envSection = { title: "Environment", body: "APP_TOKEN  API token" };
 	const sectioned = (name = "env") => {
@@ -308,33 +314,28 @@ describe("Context-owned sections", () => {
 	it("rejects titles colliding with static or other Context sections at preparation", async () => {
 		const { factory: env } = sectioned();
 		const { factory: other } = sectioned("other");
-		const collision = (command: string, name: string) => ({
-			code: "DEFINITION",
-			message: `Context "${name}" section "Environment" duplicates a section on command "${command}"`,
-			details: { subject: "context", name, reason: "duplicate-section" },
-		});
 
 		// Recorded at .provide(); the check runs where sections merge, at preparation.
 		const staticRoot = new Crust("cli", { sections: [envSection] }).provide(env());
 		await expect(staticRoot.snapshot()).rejects.toThrow(
-			expect.objectContaining(collision("cli", "env")),
+			expect.objectContaining(sectionCollision("cli", "env")),
 		);
 		const outcome = await staticRoot.action(() => {}).run([]);
 		expect(outcome).toMatchObject({
 			status: "failed",
-			error: expect.objectContaining(collision("cli", "env")),
+			error: expect.objectContaining(sectionCollision("cli", "env")),
 		});
 
 		const staticChild = new Crust("cli").add(
 			defineCommand("db", { sections: [envSection] }, (db) => db.provide(env())),
 		);
 		await expect(staticChild.snapshot()).rejects.toThrow(
-			expect.objectContaining(collision("cli db", "env")),
+			expect.objectContaining(sectionCollision("cli db", "env")),
 		);
 
 		const twoContexts = new Crust("cli").provide(env(), other());
 		await expect(twoContexts.snapshot()).rejects.toThrow(
-			expect.objectContaining(collision("cli", "other")),
+			expect.objectContaining(sectionCollision("cli", "other")),
 		);
 
 		// A parent's Context sections stay on the parent, so a child may reuse the title.
@@ -396,6 +397,8 @@ describe("Context-owned sections", () => {
 		).rejects.toThrow(expect.objectContaining({ code: "DEFINITION" }));
 	});
 });
+
+const discard = () => {};
 
 describe("Context-owned flags", () => {
 	it("installs a propagating cloned flag and exposes its validated value to setup", async () => {
@@ -472,8 +475,7 @@ describe("Context-owned flags", () => {
 				};
 			});
 		const messages: Array<string> = [];
-		const stdout = () => {};
-		const stderr = (chunk: string | Uint8Array) => messages.push(String(chunk));
+		const recordMessage = (chunk: string | Uint8Array) => messages.push(String(chunk));
 		const app = new Crust("cli").provide(logging()).action(async ({ ctx, stdout, stderr }) => {
 			const log = await ctx.logging;
 			expect(setupStdout).toBe(stdout);
@@ -481,7 +483,9 @@ describe("Context-owned flags", () => {
 			log.debug("debug");
 		});
 
-		await unwrap(app.run([], { flags: { verbose: true } }, { stdout, stderr }));
+		await unwrap(
+			app.run([], { flags: { verbose: true } }, { stdout: discard, stderr: recordMessage }),
+		);
 		expect(messages).toEqual(["debug\n"]);
 	});
 
@@ -523,9 +527,9 @@ describe("Context-owned flags", () => {
 	});
 });
 
-describe("Context-owned flags at use sites", () => {
-	const flagsOf = (snapshot: { readonly flags: object }) => Object.keys(snapshot.flags);
+const flagsOf = (snapshot: { readonly flags: object }) => Object.keys(snapshot.flags);
 
+describe("Context-owned flags at use sites", () => {
 	it("parses them on the provider, inline children, and reusable commands that use the Context", async () => {
 		const seen: Array<string> = [];
 		const auth = defineContext("auth")
@@ -1505,16 +1509,16 @@ describe("lazy Context bags", () => {
 	});
 });
 
-describe("Context disposal", () => {
-	function disposableContext<const Name extends string>(name: Name, log: Array<string>) {
-		return defineContext(name).setup(() => ({
-			name,
-			async [Symbol.asyncDispose]() {
-				log.push(`dispose:${name}`);
-			},
-		}));
-	}
+function disposableContext<const Name extends string>(name: Name, log: Array<string>) {
+	return defineContext(name).setup(() => ({
+		name,
+		async [Symbol.asyncDispose]() {
+			log.push(`dispose:${name}`);
+		},
+	}));
+}
 
+describe("Context disposal", () => {
 	it("keeps values live through postRun and disposes afterwards", async () => {
 		const events: Array<string> = [];
 		const resource = defineContext("resource").setup(() => ({

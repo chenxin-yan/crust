@@ -26,7 +26,7 @@ const object = (properties: JsonObject) => ({ type: "object", properties });
 /** The input names of the operation `a` as planned. */
 const inputs = (input: LintInput) =>
 	planCommands(input)
-		.commands.find(({ op }) => op.id === "a")
+		.commands.find((command) => command.op.id === "a")
 		?.inputs.map(({ name }) => name);
 
 type Fixture = {
@@ -332,6 +332,10 @@ const fixtures: Record<Diagnostic["code"], Fixture> = {
 	},
 };
 
+const listName = () => ({ name: "list" });
+
+const outerRef = (name: string) => ({ $ref: `#/components/schemas/${name}`, description: "Outer" });
+
 describe("lint", () => {
 	it.each(Object.entries(fixtures))("reports %s", (code, { input, expected }) => {
 		expect(lint(input).filter((diagnostic) => diagnostic.code === code)).toMatchObject(
@@ -392,12 +396,15 @@ describe("lint", () => {
 			"/a": { get: op("listA", { tags: ["t"] }) },
 			"/b": { get: op("listB", { tags: ["t"] }) },
 		});
-		const each = () => ({ name: "list" });
 		expect(
-			lint({ spec: two, each }).map(({ code, operationId }) => `${code} ${operationId}`),
+			lint({ spec: two, each: listName }).map(({ code, operationId }) => `${code} ${operationId}`),
 		).toEqual(["command-collision listB"]);
-		expect(lint({ spec: two, each, override: { listB: { name: "list-b" } } })).toEqual([]);
-		expect(lint({ spec: two, each, override: { listB: { name: undefined } } })).toHaveLength(1);
+		expect(lint({ spec: two, each: listName, override: { listB: { name: "list-b" } } })).toEqual(
+			[],
+		);
+		expect(
+			lint({ spec: two, each: listName, override: { listB: { name: undefined } } }),
+		).toHaveLength(1);
 	});
 
 	it("uses flagName, positional and bind to rename, place and hide inputs", () => {
@@ -511,15 +518,14 @@ describe("lint", () => {
 					{ schemas },
 				),
 			}).map(({ code }) => code);
-		const ref = (name: string) => ({ $ref: `#/components/schemas/${name}`, description: "Outer" });
 		const unsupported = ["unsupported-param-style"];
 		expect(param(schemas.Objects)).toEqual(unsupported);
-		expect(param(ref("Objects"))).toEqual(unsupported);
+		expect(param(outerRef("Objects"))).toEqual(unsupported);
 		expect(param(schemas.Object)).toEqual(unsupported);
-		expect(param(ref("Alias"))).toEqual(unsupported);
+		expect(param(outerRef("Alias"))).toEqual(unsupported);
 		expect(param(schemas.Strings)).toEqual([]);
-		expect(param(ref("Strings"))).toEqual([]);
-		expect(param(ref("StringsAlias"))).toEqual([]);
+		expect(param(outerRef("Strings"))).toEqual([]);
+		expect(param(outerRef("StringsAlias"))).toEqual([]);
 
 		// A list of strings is a flag; a list of objects is not.
 		const field = (names: JsonValue) =>
@@ -530,14 +536,14 @@ describe("lint", () => {
 				),
 			});
 		expect(field(schemas.Strings)).toEqual(["request-body", "names"]);
-		expect(field(ref("Strings"))).toEqual(["request-body", "names"]);
-		expect(field(ref("StringsAlias"))).toEqual(["request-body", "names"]);
-		expect(field(ref("Objects"))).toEqual(["request-body"]);
+		expect(field(outerRef("Strings"))).toEqual(["request-body", "names"]);
+		expect(field(outerRef("StringsAlias"))).toEqual(["request-body", "names"]);
+		expect(field(outerRef("Objects"))).toEqual(["request-body"]);
 
 		// A cycle through `allOf` ends at the search's depth bound, as an untyped (string) parameter.
 		const cyclic = { Loop: { allOf: [{ $ref: "#/components/schemas/Loop", description: "x" }] } };
 		Object.assign(schemas, cyclic);
-		expect(param(ref("Loop"))).toEqual([]);
+		expect(param(outerRef("Loop"))).toEqual([]);
 	});
 
 	it("offers a body field named __proto__ an input like any other", () => {

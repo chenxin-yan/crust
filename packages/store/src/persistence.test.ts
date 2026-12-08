@@ -60,12 +60,12 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 		return actual.rename(from, to);
 	});
 	// Unprivileged tests cannot give a file another owner, so the owner copy is observed here.
-	const chown = vi.fn(actual.chown);
-	const chmod: typeof actual.chmod = async (path, mode) => {
+	const observedChown = vi.fn(actual.chown);
+	const tracedChmod: typeof actual.chmod = async (path, mode) => {
 		fsTrace.push(`chmod ${String(path)}`);
 		return actual.chmod(path, mode);
 	};
-	const rm: typeof actual.rm = async (path, options) => {
+	const tracedRm: typeof actual.rm = async (path, options) => {
 		fsTrace.push(`rm ${String(path)}`);
 		const code = rmFailures.shift();
 		if (code !== undefined) {
@@ -84,27 +84,27 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 		const sync = handle.sync.bind(handle);
 		handle.sync = async () => {
 			fsTrace.push(`sync ${path}`);
-			const code = syncFailures.get(path);
+			const syncCode = syncFailures.get(path);
 			syncFailures.delete(path);
-			if (code !== undefined) {
-				throw Object.assign(new Error(code), { code });
+			if (syncCode !== undefined) {
+				throw Object.assign(new Error(syncCode), { code: syncCode });
 			}
 			return sync();
 		};
 		const close = handle.close.bind(handle);
 		handle.close = async () => {
 			await close();
-			const code = closeFailures.get(path);
+			const closeCode = closeFailures.get(path);
 			closeFailures.delete(path);
-			if (code !== undefined) {
-				throw Object.assign(new Error(code), { code });
+			if (closeCode !== undefined) {
+				throw Object.assign(new Error(closeCode), { code: closeCode });
 			}
 		};
 		const override = handleOverrides.get(path);
 		if (override?.size !== undefined) {
-			const stat = handle.stat.bind(handle);
+			const statHandle = handle.stat.bind(handle);
 			const size = override.size;
-			handle.stat = (async () => Object.assign(await stat(), { size })) as typeof handle.stat;
+			handle.stat = (async () => Object.assign(await statHandle(), { size })) as typeof handle.stat;
 		}
 		const read = override?.read;
 		if (read !== undefined) {
@@ -115,7 +115,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 		}
 		return handle;
 	});
-	const readFile = (async (path: string, options?: never) => {
+	const busyReadFile = (async (path: string, options?: never) => {
 		const failures = readFailures.get(path) ?? 0;
 		if (failures > 0) {
 			readFailures.set(path, failures - 1);
@@ -123,7 +123,14 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 		}
 		return actual.readFile(path, options);
 	}) as typeof actual.readFile;
-	const mocked = { rename, chown, chmod, rm, open, readFile };
+	const mocked = {
+		rename,
+		chown: observedChown,
+		chmod: tracedChmod,
+		rm: tracedRm,
+		open,
+		readFile: busyReadFile,
+	};
 	const fs = { ...actual, ...mocked };
 	// The store loads built-ins with process.getBuiltinModule, which vi.mock does not reach.
 	const getBuiltinModule = process.getBuiltinModule.bind(process);
@@ -585,7 +592,7 @@ describe("withFileLock", () => {
 		await mkdir(tempDir, { recursive: true });
 		const filePath = join(tempDir, "config.json");
 		const os = process.getBuiltinModule("node:os");
-		const hostname = vi.spyOn(os, "hostname").mockImplementation(() => {
+		const hostnameSpy = vi.spyOn(os, "hostname").mockImplementation(() => {
 			throw new Error("no host name");
 		});
 		const fn = vi.fn(async () => {});
@@ -598,7 +605,7 @@ describe("withFileLock", () => {
 			expect(fn).not.toHaveBeenCalled();
 			expect(existsSync(`${filePath}.lock`)).toBe(false);
 		} finally {
-			hostname.mockRestore();
+			hostnameSpy.mockRestore();
 			await rm(tempDir, { recursive: true, force: true });
 		}
 	});

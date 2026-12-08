@@ -27,6 +27,10 @@ afterEach(() => {
 // Tests: git-init step
 // ────────────────────────────────────────────────────────────────────────────
 
+function git(...args: Array<string>) {
+	return spawnSync("git", args, { cwd: tempDir, timeout: 10_000, encoding: "utf8" });
+}
+
 describe("runSteps", () => {
 	describe("git-init step", () => {
 		it("creates an initial commit when commit message is provided", async () => {
@@ -69,10 +73,6 @@ describe("runSteps", () => {
 				}
 				writeFileSync(join(tempDir, "README.md"), "# Test Project\n");
 			});
-
-			function git(...args: Array<string>) {
-				return spawnSync("git", args, { cwd: tempDir, timeout: 10_000, encoding: "utf8" });
-			}
 
 			it("commits with a fallback identity without persisting it", async () => {
 				await runSteps([{ type: "git-init", commit: "Initial commit" }], tempDir);

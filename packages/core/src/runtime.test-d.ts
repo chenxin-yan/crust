@@ -185,16 +185,16 @@ function _largeFlagBatch(defs: FlagBatch) {
 	});
 }
 
-function _contextBoundaries(name: string, flags: FlagsDef) {
+function _contextBoundaries(name: string, openFlags: FlagsDef) {
 	defineContext(name).setup(() => 1);
 	defineContext("auth")
-		.flags(flags)
+		.flags(openFlags)
 		.setup(() => 1);
 	const _auth = defineContext(name)
 		.flags({ token: { type: "string" } })
 		.setup(({ flags }) => flags.token);
 	const _checked = defineContext("auth")
-		.flags(flags)
+		.flags(openFlags)
 		.setup(() => 1);
 }
 
@@ -444,7 +444,7 @@ function _openInheritedFlags(recursive: boolean) {
 		.setup(() => 1);
 	const providers = [owner()];
 	const child = defineCommand("child", (c) =>
-		c.add(defineCommand("leaf", (c) => c.action(() => 1))),
+		c.add(defineCommand("leaf", (leaf) => leaf.action(() => 1))),
 	);
 	const inherited = new Crust("app").provide(...providers).add(child);
 	void inherited.run(["child"]);

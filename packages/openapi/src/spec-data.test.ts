@@ -214,6 +214,35 @@ function written(files: ReadonlyMap<string, string>, file: string): JsonObject {
 	return jsonObject(parseJsonText(text), `openapi/${file}`);
 }
 
+const tiered = () => chained().override({ status: { tier: "gold" }, listUsers: { tier: "free" } });
+
+const taggedOp = (operationId: string, tag: string) => ({
+	operationId,
+	tags: [tag],
+	summary: operationId,
+	responses: ok(),
+});
+const queryParam = (name: string) => ({ name, in: "query", schema: { type: "string" } });
+
+const withSchemas = () =>
+	defineApi({ spec: specUrl, baseUrl: "https://api.acme.test", paginate: () => undefined })
+		.each((op) =>
+			op.id === "status" ? { outputSchema: { $ref: "#/components/schemas/Unused" } } : undefined,
+		)
+		.override({
+			listRecords: {
+				unwrap: (body) => body,
+				outputSchema: { type: "array", items: { $ref: "#/components/schemas/Item" } },
+			},
+		});
+
+const collidingGroups = () =>
+	defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" }).override({
+		listUsers: { group: "users" },
+		getUser: { group: "Users" },
+		getZone: { group: "con" },
+	});
+
 describe("spec data files", () => {
 	it("are not written for an app that never reads the commands, also with its own command named like one", async () => {
 		const acme = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
@@ -302,7 +331,7 @@ describe("spec data files", () => {
 	});
 
 	it("copy no target for a JSON Pointer to an array's length into a slice", async () => {
-		const ok = {
+		const lengthResponse = {
 			description: "OK",
 			content: { "application/json": { schema: { $ref: "#/x-list/length" } } },
 		};
@@ -310,7 +339,7 @@ describe("spec data files", () => {
 			specUrl,
 			JSON.stringify({
 				openapi: "3.1.0",
-				paths: { "/a": { get: { operationId: "a", responses: { "200": ok } } } },
+				paths: { "/a": { get: { operationId: "a", responses: { "200": lengthResponse } } } },
 				"x-list": [1, 2],
 			}),
 		);
@@ -336,9 +365,7 @@ describe("spec data files", () => {
 
 	it("carry an override's package keys onto the command, from source and in a built CLI", async () => {
 		const tiers = defineExtension("tiers").owns("tier");
-		const keyed = () =>
-			chained().override({ status: { tier: "gold" }, listUsers: { tier: "free" } });
-		const appWith = () => appOf(keyed()).extend(tiers);
+		const appWith = () => appOf(tiered()).extend(tiers);
 		const tierOf = async (app: ReturnType<typeof appWith>) => {
 			const { subCommands } = await app.snapshot();
 			return [
@@ -358,44 +385,37 @@ describe("spec data files", () => {
 	});
 
 	it("give a built CLI the operations path items with a $ref resolve to, also those their own methods override", async () => {
-		const op = (operationId: string, tag: string) => ({
-			operationId,
-			tags: [tag],
-			summary: operationId,
-			responses: ok(),
-		});
-		const query = (name: string) => ({ name, in: "query", schema: { type: "string" } });
 		writeFileSync(
 			specUrl,
 			JSON.stringify({
 				openapi: "3.1.0",
 				paths: {
-					"/actual": { get: op("fetchItem", "g") },
+					"/actual": { get: taggedOp("fetchItem", "g") },
 					// Its own GET and parameters win over Base's; Base's POST shows through.
 					"/shadow": {
 						$ref: "#/components/pathItems/Base",
-						parameters: [query("s")],
-						get: op("otherItem", "other"),
+						parameters: [queryParam("s")],
+						get: taggedOp("otherItem", "other"),
 					},
 					// Two paths through one item, each overriding another method; `twice` shows
 					// through both and `both` is also an operation of its own: all four are left out.
-					"/x": { $ref: "#/components/pathItems/Shared", get: op("xGet", "g") },
-					"/y": { $ref: "#/components/pathItems/Shared", post: op("yPost", "other") },
-					"/direct": { put: op("both", "h") },
+					"/x": { $ref: "#/components/pathItems/Shared", get: taggedOp("xGet", "g") },
+					"/y": { $ref: "#/components/pathItems/Shared", post: taggedOp("yPost", "other") },
+					"/direct": { put: taggedOp("both", "h") },
 				},
 				components: {
 					pathItems: {
 						Base: {
-							parameters: [query("b")],
-							get: op("fetchItem", "g"),
-							post: op("createItem", "g"),
+							parameters: [queryParam("b")],
+							get: taggedOp("fetchItem", "g"),
+							post: taggedOp("createItem", "g"),
 						},
 						Shared: {
-							parameters: [query("t")],
-							get: op("sharedGet", "h"),
-							post: op("sharedPost", "h"),
-							delete: op("twice", "h"),
-							put: op("both", "h"),
+							parameters: [queryParam("t")],
+							get: taggedOp("sharedGet", "h"),
+							post: taggedOp("sharedPost", "h"),
+							delete: taggedOp("twice", "h"),
+							put: taggedOp("both", "h"),
 						},
 					},
 				},
@@ -431,19 +451,6 @@ describe("spec data files", () => {
 	});
 
 	it("give a built CLI the output schemas of the chain, also one that $refs what no operation does", async () => {
-		const withSchemas = () =>
-			defineApi({ spec: specUrl, baseUrl: "https://api.acme.test", paginate: () => undefined })
-				.each((op) =>
-					op.id === "status"
-						? { outputSchema: { $ref: "#/components/schemas/Unused" } }
-						: undefined,
-				)
-				.override({
-					listRecords: {
-						unwrap: (body) => body,
-						outputSchema: { type: "array", items: { $ref: "#/components/schemas/Item" } },
-					},
-				});
 		const source = await appOf(withSchemas()).snapshot();
 		await ship(appOf(withSchemas()));
 		const builtSnapshot = await appOf(withSchemas()).snapshot();
@@ -695,14 +702,8 @@ describe("spec data files", () => {
 	});
 
 	it("name group files so no Windows device name or names that differ only in case collide", async () => {
-		const named = () =>
-			defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" }).override({
-				listUsers: { group: "users" },
-				getUser: { group: "Users" },
-				getZone: { group: "con" },
-			});
-		const files = await ship(appOf(named()));
-		const app = appOf(named());
+		const files = await ship(appOf(collidingGroups()));
+		const app = appOf(collidingGroups());
 
 		expect([...files.keys()].filter((path) => path.includes("/groups/")).toSorted()).toEqual([
 			"openapi/groups/g-con.json",
@@ -932,20 +933,23 @@ describe("spec data files", () => {
 	});
 });
 
+const bareOp = (operationId: string) => ({ operationId, responses: ok() });
+
 describe("onlyOperations", () => {
 	it("leaves out the other operations of a path item behind a $ref", () => {
-		const op = (operationId: string) => ({ operationId, responses: ok() });
-		const spec = {
+		const behindRef = {
 			openapi: "3.1.0",
 			paths: {
 				"/users": { $ref: "#/components/pathItems/Users" },
-				"/teams": { get: op("listTeams") },
+				"/teams": { get: bareOp("listTeams") },
 			},
-			components: { pathItems: { Users: { get: op("listUsers"), post: op("createUser") } } },
+			components: {
+				pathItems: { Users: { get: bareOp("listUsers"), post: bareOp("createUser") } },
+			},
 		};
 
 		expect(
-			operations(onlyOperations(spec, new Set(["listUsers"]))).operations.map(({ id }) => id),
+			operations(onlyOperations(behindRef, new Set(["listUsers"]))).operations.map(({ id }) => id),
 		).toEqual(["listUsers"]);
 	});
 });

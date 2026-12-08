@@ -245,13 +245,13 @@ describe("multiselect — no message", () => {
 // Non-TTY behavior
 // ────────────────────────────────────────────────────────────────────────────
 
-describe("multiselect — non-TTY", () => {
-	function nonTTY<T>(options: MultiselectOptions<T>): Promise<Array<T>> {
-		// No explicit type arg: pins that generic pass-through wrappers still
-		// resolve to the generic overload and return Promise<T[]>.
-		return multiselect(options, nonTTYIO());
-	}
+function nonTTY<T>(options: MultiselectOptions<T>): Promise<Array<T>> {
+	// No explicit type arg: pins that generic pass-through wrappers still
+	// resolve to the generic overload and return Promise<T[]>.
+	return multiselect(options, nonTTYIO());
+}
 
+describe("multiselect — non-TTY", () => {
 	it("returns default values in non-TTY environment", async () => {
 		const result = await nonTTY({
 			message: "Select",

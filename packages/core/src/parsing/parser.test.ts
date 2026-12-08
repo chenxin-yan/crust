@@ -805,6 +805,8 @@ describe("parseArgs — choices enforcement", () => {
 // the runtime check is the single home for the widened/dynamic path.
 // ───────────────────────────────────────────────────────────────────────────
 
+const timesTen = (raw: string) => Number(raw) * 10;
+
 describe("parseArgs \u2014 default coercion symmetry", () => {
 	it("runs coercePath per element on a multi `type: path` flag default", () => {
 		const cmd = makeNode({
@@ -839,10 +841,9 @@ describe("parseArgs \u2014 default coercion symmetry", () => {
 
 	it("parses the default of a non-string definition that carries `parse`, as it parses the flag given", () => {
 		// From JavaScript: the types allow `parse` on string definitions only.
-		const parse = (raw: string) => Number(raw) * 10;
 		const cmd = makeNode({
 			meta: "test",
-			flags: { n: { type: "number", default: 2, parse } as never },
+			flags: { n: { type: "number", default: 2, parse: timesTen } as never },
 		});
 		expect(parseArgs(cmd, []).flags.n).toBe(20);
 		expect(parseArgs(cmd, ["--n", "2"]).flags.n).toBe(20);
@@ -863,6 +864,33 @@ describe("parseArgs \u2014 default coercion symmetry", () => {
 // ────────────────────────────────────────────────────────────────────────────
 // Environment fallback (`env`) and occurrence splitting (`delimiter`)
 // ────────────────────────────────────────────────────────────────────────────
+
+const missingMessage = (
+	flags: FlagsDef,
+	argv: Array<string>,
+	env: Record<string, string>,
+	hints: NonNullable<ExtensionDefaults["hints"]>,
+) => {
+	const cmd = makeNode({ meta: "test", flags });
+	try {
+		validateParsed(cmd, parseArgs(cmd, argv, env), [hints]);
+	} catch (error) {
+		return (error as Error).message;
+	}
+	return undefined;
+};
+
+const scopeGroup = (hidden: boolean) =>
+	({
+		scope: {
+			type: "exclusive",
+			required: true,
+			flags: {
+				"org-id": { type: "string", env: "APP_ORG" },
+				all: { type: "boolean", env: "APP_ALL", hidden },
+			},
+		},
+	}) as const;
 
 describe("parseArgs \u2014 env fallback", () => {
 	it("leaves an optional flag undefined when neither argv nor env supplies it", () => {
@@ -963,50 +991,30 @@ describe("parseArgs \u2014 env fallback", () => {
 	});
 
 	it("names no place for a required list given empty, a prototype member's name, or a hidden member", () => {
-		const missing = (
-			flags: FlagsDef,
-			argv: Array<string>,
-			env: Record<string, string>,
-			hints: NonNullable<ExtensionDefaults["hints"]>,
-		) => {
-			const cmd = makeNode({ meta: "test", flags });
-			try {
-				validateParsed(cmd, parseArgs(cmd, argv, env), [hints]);
-			} catch (error) {
-				return (error as Error).message;
-			}
-			return undefined;
-		};
 		const tags = {
 			tags: { type: "string", multiple: true, delimiter: ",", env: "APP_TAGS", required: true },
 		} as const;
 		const stored = { flags: { tags: "use a place" } };
 		// The empty list was given, so the variable and the stored value do not apply.
-		expect(missing(tags, ["--tags", ""], { APP_TAGS: "a" }, stored)).toBe(
+		expect(missingMessage(tags, ["--tags", ""], { APP_TAGS: "a" }, stored)).toBe(
 			'Missing required flag "--tags"',
 		);
-		expect(missing(tags, [], {}, stored)).toBe(
+		expect(missingMessage(tags, [], {}, stored)).toBe(
 			'Missing required flag "--tags". You can also:\n  - set environment variable APP_TAGS\n  - use a place',
 		);
 		// `{}` has a `constructor` on its prototype, which is no hint.
 		expect(
-			missing({ constructor: { type: "string", required: true } } as const, [], {}, { flags: {} }),
+			missingMessage(
+				{ constructor: { type: "string", required: true } } as const,
+				[],
+				{},
+				{ flags: {} },
+			),
 		).toBe('Missing required flag "--constructor"');
-		const scope = (hidden: boolean) =>
-			({
-				scope: {
-					type: "exclusive",
-					required: true,
-					flags: {
-						"org-id": { type: "string", env: "APP_ORG" },
-						all: { type: "boolean", env: "APP_ALL", hidden },
-					},
-				},
-			}) as const;
-		expect(missing(scope(false), [], {}, {})).toBe(
+		expect(missingMessage(scopeGroup(false), [], {}, {})).toBe(
 			'Missing one of the required flags "--org-id", "--all". You can also set environment variable APP_ORG or APP_ALL',
 		);
-		expect(missing(scope(true), [], {}, {})).toBe(
+		expect(missingMessage(scopeGroup(true), [], {}, {})).toBe(
 			'Missing required flag "--org-id". You can also set environment variable APP_ORG',
 		);
 	});

@@ -314,6 +314,14 @@ describe("renderFish · punctuation shorts and complete functions", () => {
 const fishAvailable = await isFishAvailable();
 const describeIfFish = fishAvailable ? describe : describe.skip;
 
+const slot = (name: string, choices: Array<string>): CompletionCommand["args"][number] => ({
+	name,
+	type: "string",
+	required: true,
+	variadic: false,
+	choices,
+});
+
 describeIfFish("renderFish · subprocess completion", () => {
 	let scriptPath: string;
 	let tmpDir: string;
@@ -363,36 +371,29 @@ describeIfFish("renderFish · subprocess completion", () => {
 			type: "string",
 			takesValue: true,
 		};
-		const slot = (name: string, choices: Array<string>): CompletionCommand["args"][number] => ({
-			name,
-			type: "string",
-			required: true,
-			variadic: false,
-			choices,
-		});
 		const specWith = (
-			quiet: CompletionCommand["flags"][number],
+			quietFlag: CompletionCommand["flags"][number],
 			valueFlag = profile,
 		): CompletionCommand => ({
 			name: "vcli",
-			flags: [valueFlag, quiet],
+			flags: [valueFlag, quietFlag],
 			args: [],
 			subCommands: [
 				{
 					name: "deploy",
 					aliases: ["dep"],
-					flags: [valueFlag, quiet, region],
+					flags: [valueFlag, quietFlag, region],
 					args: [],
 					subCommands: [
 						{
 							name: "prod",
-							flags: [valueFlag, quiet, region],
+							flags: [valueFlag, quietFlag, region],
 							args: [slot("first", ["alpha", "beta"]), slot("second", ["gamma", "delta"])],
 							subCommands: [],
 						},
 						{
 							name: "local",
-							flags: [valueFlag, quiet],
+							flags: [valueFlag, quietFlag],
 							args: [slot("target", ["here"])],
 							subCommands: [],
 						},
@@ -400,7 +401,7 @@ describeIfFish("renderFish · subprocess completion", () => {
 							name: "shadow",
 							flags: [
 								valueFlag,
-								quiet,
+								quietFlag,
 								{ name: "region", spellings: ["--region"], type: "boolean", takesValue: false },
 							],
 							args: [slot("target", ["there"])],
@@ -494,19 +495,20 @@ describe('renderFish · "passthrough"', () => {
 	});
 });
 
+const choice = (
+	name: string,
+	choices: Array<string>,
+	variadic: CompletionCommand["args"][number]["variadic"] = false,
+): CompletionCommand["args"][number] => ({
+	name,
+	type: "string",
+	required: false,
+	variadic,
+	choices,
+});
+
 describeIfFish("renderFish · afterDoubleDash", () => {
 	it("offers it only after `--`, the other arguments only before, and no flags after", async () => {
-		const choice = (
-			name: string,
-			choices: Array<string>,
-			variadic: CompletionCommand["args"][number]["variadic"] = false,
-		): CompletionCommand["args"][number] => ({
-			name,
-			type: "string",
-			required: false,
-			variadic,
-			choices,
-		});
 		const watch: CompletionCommand["flags"][number] = {
 			name: "watch",
 			spellings: ["--watch"],

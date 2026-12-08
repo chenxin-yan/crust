@@ -114,12 +114,12 @@ describe("editor", () => {
 	// A subprocess, so the editor's stdout is the test's to read.
 	it("sends the editor's output to stderr, so stdout holds only what the app prints", () => {
 		const editorModule = JSON.stringify(pathToFileURL(join(import.meta.dirname, "editor.ts")).href);
-		const script = `
+		const appScript = `
 			import { editor } from ${editorModule};
 			const terminal = { isTTY: true };
 			process.stdout.write(await editor({ initial: "x" }, { input: terminal, output: terminal }));
 		`;
-		const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+		const run = spawnSync(process.execPath, ["--input-type=module", "-e", appScript], {
 			env: { ...process.env, EDITOR_MODE: "print" },
 			encoding: "utf8",
 			timeout: 10_000,

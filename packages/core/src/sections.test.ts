@@ -45,10 +45,10 @@ describe("sectionsFor", () => {
 	});
 });
 
+const section = <const T extends string>(title: T) => ({ title, body: `${title} body` }) as const;
+
 describe("visibleSectionsFor", () => {
 	it("collects audience-visible sections in canonical path order and skips hidden trees", async () => {
-		const section = <const T extends string>(title: T) =>
-			({ title, body: `${title} body` }) as const;
 		const app = new Crust("demo", {
 			sections: [section("Root"), { ...section("Agents"), only: [agentDocs] }],
 		})

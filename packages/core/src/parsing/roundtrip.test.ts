@@ -343,6 +343,8 @@ interface RoundTripReport {
 	readonly rejected: number;
 }
 
+const isCustom = (def: ArgDef | FlagDef) => def.parse !== undefined || def.schema !== undefined;
+
 /**
  * Generate `runs` cases from the command's own definitions and bind each twice. Author `parse`
  * and schema callbacks run as validators and may reject the generated raw string; matching
@@ -356,7 +358,6 @@ async function roundTrip(
 ): Promise<RoundTripReport> {
 	// Resolves the path first, so an unknown path throws COMMAND_NOT_FOUND.
 	const { command } = resolveTypedPath(root, path);
-	const isCustom = (def: ArgDef | FlagDef) => def.parse !== undefined || def.schema !== undefined;
 	const allowRejection =
 		command.args.some(isCustom) || Object.values(command.effectiveFlags).some(isCustom);
 	const reserved = new Set(

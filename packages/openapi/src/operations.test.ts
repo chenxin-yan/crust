@@ -199,6 +199,62 @@ function deepFreeze<T>(value: T): T {
 	return value;
 }
 
+/** A spec whose parameter, body, body fields and response are `nullable`, at `version`. */
+const nullableSpec = (version: string) => ({
+	openapi: version,
+	paths: {
+		"/pets": {
+			put: {
+				operationId: "putPet",
+				parameters: [{ name: "q", in: "query", schema: { type: "string", nullable: true } }],
+				requestBody: {
+					content: {
+						"application/vnd.api+json": {
+							schema: {
+								type: "object",
+								nullable: true,
+								properties: {
+									age: { type: ["integer"], nullable: true },
+									any: { nullable: true },
+								},
+							},
+						},
+					},
+				},
+				responses: {
+					"200": {
+						content: { "application/json": { schema: { type: "string", nullable: false } } },
+					},
+				},
+			},
+		},
+	},
+});
+
+/** A spec whose body has an `allOf` beside a `$ref` to the schema `base`. */
+const siblingAllOfSpec = (base: JsonValue) => ({
+	openapi: "3.1.0",
+	paths: {
+		"/t": {
+			post: {
+				operationId: "t",
+				requestBody: {
+					content: {
+						"application/json": {
+							schema: {
+								$ref: "#/components/schemas/Base",
+								type: "object",
+								allOf: [{ properties: { name: { type: "string" } }, required: ["name"] }],
+							},
+						},
+					},
+				},
+			},
+		},
+	},
+	components: { schemas: { Base: base } },
+});
+
 describe("operations", () => {
 	it("derives the conformance fixture in paths order, then method order", () => {
 		const result = operations(deepFreeze(structuredClone(conformance)));
@@ -215,37 +271,7 @@ describe("operations", () => {
 	});
 
 	it("turns 3.0 nullable into a type union on parameters, bodies, body fields and responses", () => {
-		const spec = (version: string) => ({
-			openapi: version,
-			paths: {
-				"/pets": {
-					put: {
-						operationId: "putPet",
-						parameters: [{ name: "q", in: "query", schema: { type: "string", nullable: true } }],
-						requestBody: {
-							content: {
-								"application/vnd.api+json": {
-									schema: {
-										type: "object",
-										nullable: true,
-										properties: {
-											age: { type: ["integer"], nullable: true },
-											any: { nullable: true },
-										},
-									},
-								},
-							},
-						},
-						responses: {
-							"200": {
-								content: { "application/json": { schema: { type: "string", nullable: false } } },
-							},
-						},
-					},
-				},
-			},
-		});
-		const [pet] = operations(spec("3.0.3")).operations;
+		const [pet] = operations(nullableSpec("3.0.3")).operations;
 		expect(pet?.params[0]?.schema).toEqual({ type: ["string", "null"] });
 		expect(pet?.body).toEqual({
 			required: false,
@@ -257,7 +283,7 @@ describe("operations", () => {
 		});
 		expect(pet?.responses[0]?.schema).toEqual({ type: "string" });
 
-		const [pet31] = operations(spec("3.1.0")).operations;
+		const [pet31] = operations(nullableSpec("3.1.0")).operations;
 		expect(pet31?.params[0]?.schema).toEqual({ type: "string", nullable: true });
 	});
 
@@ -333,38 +359,16 @@ describe("operations", () => {
 	});
 
 	it("keeps a 3.1 sibling allOf beside a $ref, whatever the target", () => {
-		const body = (base: JsonValue) => ({
-			openapi: "3.1.0",
-			paths: {
-				"/t": {
-					post: {
-						operationId: "t",
-						requestBody: {
-							content: {
-								"application/json": {
-									schema: {
-										$ref: "#/components/schemas/Base",
-										type: "object",
-										allOf: [{ properties: { name: { type: "string" } }, required: ["name"] }],
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-			components: { schemas: { Base: base } },
-		});
 		const member = { properties: { name: { type: "string" } }, required: ["name"] };
-		expect(operations(body({ type: "object" })).operations[0]?.body?.schema).toEqual({
+		expect(operations(siblingAllOfSpec({ type: "object" })).operations[0]?.body?.schema).toEqual({
 			type: "object",
 			allOf: [{ type: "object" }, member],
 		});
-		expect(operations(body(true)).operations[0]?.body?.schema).toEqual({
+		expect(operations(siblingAllOfSpec(true)).operations[0]?.body?.schema).toEqual({
 			type: "object",
 			allOf: [true, member],
 		});
-		expect(operations(body(false)).operations[0]?.body?.schema).toEqual({
+		expect(operations(siblingAllOfSpec(false)).operations[0]?.body?.schema).toEqual({
 			type: "object",
 			allOf: [false, member],
 		});

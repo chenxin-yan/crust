@@ -179,6 +179,9 @@ describe("completion renderers", () => {
 	});
 });
 
+/** A complete function that offers nothing. */
+const complete = () => [];
+
 describe("complete", () => {
 	const regions = ["us-east", "us-west", "eu-central"];
 	const app = new Crust("mycli", { version: "1.0.0" }).extend(completion()).add(
@@ -277,7 +280,6 @@ describe("complete", () => {
 	});
 
 	it("rejects complete on unsupported flag types and commands during definition checks", async () => {
-		const complete = () => [];
 		const onBoolean = new Crust("mycli", { version: "1.0.0" })
 			.extend(completion())
 			.flags({ quiet: { type: "boolean", complete } as never });

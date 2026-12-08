@@ -103,9 +103,6 @@ export default defineConfig({
 					"typescript/no-unsafe-assignment": "off",
 					// `vi.fn(implementation)` takes its types from the implementation; bare `vi.fn()` only records calls.
 					"vitest/require-mock-type-parameters": "off",
-					"eslint/no-shadow": "off",
-					// A helper declared in a `describe` or test stays beside the tests that use it.
-					"unicorn/consistent-function-scoping": "off",
 					// Fixtures index a result or an argument they have just checked or control.
 					"typescript/no-non-null-assertion": "off",
 					// Tests assert on a value after narrowing it by hand: a caught error's class, a parsed fixture, a deliberately wrong input.
@@ -145,6 +142,8 @@ export default defineConfig({
 					"typescript/no-unsafe-call": "off",
 					"typescript/no-unsafe-member-access": "off",
 					"typescript/no-unsafe-return": "off",
+					// A probe is declared inside the check that uses it, so two checks can reuse a name.
+					"unicorn/consistent-function-scoping": "off",
 				},
 			},
 			{

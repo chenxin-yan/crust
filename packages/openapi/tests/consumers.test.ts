@@ -93,6 +93,18 @@ afterEach(async () => {
 	}
 });
 
+const connect = async (include?: ReadonlyArray<ReadonlyArray<string>>) => {
+	const server = await createMcpServer(app, include === undefined ? {} : { include });
+	const client = new Client({ name: "test-client", version: "0.0.0" });
+	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+	await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+	cleanups.push(async () => {
+		await client.close();
+		await server.close();
+	});
+	return client;
+};
+
 describe("generated commands in their consumers", () => {
 	it("schema() prints the standalone body and output schemas", async () => {
 		const { stdout } = await captureExecute(app, ["schema", "users", "create-user"]);
@@ -190,17 +202,6 @@ describe("generated commands in their consumers", () => {
 		vi.stubGlobal("fetch", () => {
 			throw new Error("fetch called");
 		});
-		const connect = async (include?: ReadonlyArray<ReadonlyArray<string>>) => {
-			const server = await createMcpServer(app, include === undefined ? {} : { include });
-			const client = new Client({ name: "test-client", version: "0.0.0" });
-			const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-			await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-			cleanups.push(async () => {
-				await client.close();
-				await server.close();
-			});
-			return client;
-		};
 
 		const hidden = await (await connect()).listTools();
 		const client = await connect([["api", "preview"]]);

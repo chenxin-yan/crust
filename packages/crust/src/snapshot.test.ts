@@ -13,6 +13,9 @@ import { buildEntrypoint } from "./snapshot.ts";
 const coreUrl = import.meta.resolve("@crustjs/core");
 const io = { stdout: () => {}, stderr: () => {} };
 
+/** The file an entry writes when the code after `execute()` runs. */
+const trailingMarker = (directory: string) => join(directory, "trailing-code-ran");
+
 describe("buildEntrypoint", () => {
 	const tempDirs: Array<string> = [];
 	const lifetimeEvents = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "exit"] as const;
@@ -42,13 +45,12 @@ describe("buildEntrypoint", () => {
 	}
 
 	it("returns the entry snapshot and exits before trailing code", async () => {
-		const trailingMarker = (directory: string) => join(directory, "trailing-code-ran");
 		const { directory, snapshot, build } = await prepare(
-			(directory) =>
+			(project) =>
 				`import { Crust } from ${JSON.stringify(coreUrl)};\n` +
 				`const app = new Crust("fixture", { description: "Fixture CLI" }).action(() => {});\n` +
 				`await app.execute();\n` +
-				`await Bun.write(${JSON.stringify(trailingMarker(directory))}, "ran");\n`,
+				`await Bun.write(${JSON.stringify(trailingMarker(project))}, "ran");\n`,
 		);
 
 		expect(snapshot.meta).toMatchObject({ name: "fixture", description: "Fixture CLI" });
@@ -227,8 +229,8 @@ describe("buildEntrypoint", () => {
 					() => new Error("resolved"),
 					(error: unknown) => error as Error,
 				),
-				new Promise<Error>((resolve) => {
-					outerTimer = setTimeout(() => resolve(new Error("still pending")), 10_000);
+				new Promise<Error>((settle) => {
+					outerTimer = setTimeout(() => settle(new Error("still pending")), 10_000);
 				}),
 			]).finally(() => clearTimeout(outerTimer));
 			// SAFETY: the fixture writes a JSON array of its hung PIDs.

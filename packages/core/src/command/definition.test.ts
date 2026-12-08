@@ -9,6 +9,18 @@ import { CrustError } from "../errors.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { CommandDefinitionBuilder } from "./crust.ts";
 
+// Explicit reads: a deep matcher would walk, and build, every sibling's body.
+const parentOfNotFound = (error: unknown) => {
+	if (!(error instanceof CrustError) || !error.is("COMMAND_NOT_FOUND")) {
+		throw error;
+	}
+	expect(error.details.input).toBe("typo");
+	expect(error.details.available).toEqual(["good", "bad"]);
+	return error.details.parentCommand;
+};
+
+const namedCommand = (name: string) => defineCommand(name, (c) => c.action(() => name));
+
 describe("command definitions", () => {
 	it("stays inert until first use and materializes once per addition", async () => {
 		let configured = 0;
@@ -235,28 +247,19 @@ describe("command definitions", () => {
 			}),
 			defineCommand("hidden", { hidden: true }, (command) => command),
 		);
-		// Explicit reads: a deep matcher would walk, and build, every sibling's body.
-		const notFound = (error: unknown) => {
-			if (!(error instanceof CrustError) || !error.is("COMMAND_NOT_FOUND")) {
-				throw error;
-			}
-			expect(error.details.input).toBe("typo");
-			expect(error.details.available).toEqual(["good", "bad"]);
-			return error.details.parentCommand;
-		};
 
 		const outcome = await app.run(["typo"] as never);
 		if (outcome.status !== "failed") {
 			throw new Error("expected a failure");
 		}
-		const parentCommand = notFound(outcome.error);
+		const parentCommand = parentOfNotFound(outcome.error);
 		let thrown: unknown;
 		try {
 			app.at(["typo"] as never);
 		} catch (error) {
 			thrown = error;
 		}
-		notFound(thrown);
+		parentOfNotFound(thrown);
 		expect(configured).toEqual([]);
 		// Nor does printing the error: the snapshot is not among its details' own keys.
 		expect(JSON.stringify(outcome.error)).not.toContain("subCommands");
@@ -443,17 +446,16 @@ describe("command definitions", () => {
 	});
 
 	it("keeps chained .add() branches from a shared builder independent", async () => {
-		const command = (name: string) => defineCommand(name, (c) => c.action(() => name));
-		const base = new Crust("cli").add(command("a"));
-		const left = base.add(command("b"));
+		const base = new Crust("cli").add(namedCommand("a"));
+		const left = base.add(namedCommand("b"));
 		// `left` took over base's sibling index; `right` must not inherit "b" from it.
-		const right = base.add(command("c")).add(command("b"));
+		const right = base.add(namedCommand("c")).add(namedCommand("b"));
 
 		expect(Object.keys((await left.snapshot()).subCommands)).toEqual(["a", "b"]);
 		expect(Object.keys((await right.snapshot()).subCommands)).toEqual(["a", "c", "b"]);
 		expect(Object.keys((await base.snapshot()).subCommands)).toEqual(["a"]);
-		expect(() => left.add(command("b"))).toThrow('Command name "b" is already registered');
-		expect(() => right.add(command("c"))).toThrow('Command name "c" is already registered');
+		expect(() => left.add(namedCommand("b"))).toThrow('Command name "b" is already registered');
+		expect(() => right.add(namedCommand("c"))).toThrow('Command name "c" is already registered');
 		expect(await unwrap(right.run(["c"]))).toMatchObject({ status: "completed", result: "c" });
 	});
 

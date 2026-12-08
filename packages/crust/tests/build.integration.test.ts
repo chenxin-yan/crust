@@ -94,6 +94,16 @@ console.log("hello from crust build test");
 		expect(stdout).toContain("Staged");
 	});
 
+	/** An entry for the command `name`, whose build hook writes a skill and a man page of that name. */
+	const hookEntry = (name: string) =>
+		`import { Crust, defineExtension } from ${JSON.stringify(corePath)};
+const hook = defineExtension("hook").build(() => [
+  { path: "skills/${name}/SKILL.md", content: "${name}" },
+  { path: "man/${name}.1", content: "${name}" },
+]);
+await new Crust("${name}").extend(hook).action(({ stdout }) => stdout("running ${name}")).execute();
+`;
+
 	it.skipIf(hostTarget() === null || which("node") === null)(
 		"builds two bin entries into their own launchers and binaries with merged artifacts",
 		async () => {
@@ -102,16 +112,8 @@ console.log("hello from crust build test");
 			mkdirSync(join(projectDir, "src"), { recursive: true });
 			// Names differ from the package name and the source filenames. Each entry's
 			// `skills/` and `man/` directories merge into the shared artifact tree.
-			const entry = (name: string) =>
-				`import { Crust, defineExtension } from ${JSON.stringify(corePath)};
-const hook = defineExtension("hook").build(() => [
-  { path: "skills/${name}/SKILL.md", content: "${name}" },
-  { path: "man/${name}.1", content: "${name}" },
-]);
-await new Crust("${name}").extend(hook).action(({ stdout }) => stdout("running ${name}")).execute();
-`;
-			writeFileSync(join(projectDir, "src", "first.ts"), entry("greet"));
-			writeFileSync(join(projectDir, "src", "second.ts"), entry("admin-tool"));
+			writeFileSync(join(projectDir, "src", "first.ts"), hookEntry("greet"));
+			writeFileSync(join(projectDir, "src", "second.ts"), hookEntry("admin-tool"));
 			writePackageJson(projectDir, {
 				name: "@scope/suite",
 				version: "0.1.0",

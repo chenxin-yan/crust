@@ -16,6 +16,7 @@ const TOKEN = { access_token: "AT", token_type: "Bearer", expires_in: 3600 };
 const pending = () => json({ error: "authorization_pending" }, 400);
 const slowDown = () => json({ error: "slow_down" }, 400);
 const success = () => json(TOKEN);
+const offline = () => Promise.reject(new TypeError("fetch failed"));
 
 beforeEach(() => {
 	vi.useFakeTimers({ now: 0 });
@@ -109,7 +110,6 @@ describe("startDeviceFlow", () => {
 	);
 
 	it("doubles the wait after network failures", async () => {
-		const offline = () => Promise.reject(new TypeError("fetch failed"));
 		const { start, pollTimes } = await deviceSetup(DEVICE, [offline, offline, offline, success]);
 		const flow = await start();
 		const tokens = await settle(flow.poll(), 80_000);

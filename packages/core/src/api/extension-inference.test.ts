@@ -27,10 +27,10 @@ it("false-capable scope can omit defaulted flags from both descendant hooks", as
 });
 
 it("uncertain flag collections may be empty or leave the name to another extension", async () => {
-	const flags: Record<string, { type: "number"; default: number }> = {};
+	const uncertainFlags: Record<string, { type: "number"; default: number }> = {};
 	const seen: Array<unknown> = [];
 	const observer = defineExtension("observer")
-		.flags(flags)
+		.flags(uncertainFlags)
 		.setup(({ flags }) => {
 			seen.push(flags.port);
 		});

@@ -222,13 +222,13 @@ describe("select — no message", () => {
 // Non-TTY behavior
 // ────────────────────────────────────────────────────────────────────────────
 
-describe("select — non-TTY", () => {
-	function nonTTY<T>(options: SelectOptions<T>): Promise<T> {
-		// No explicit type arg: pins that generic pass-through wrappers still
-		// resolve to the generic overload and return Promise<T>.
-		return select(options, nonTTYIO());
-	}
+function nonTTY<T>(options: SelectOptions<T>): Promise<T> {
+	// No explicit type arg: pins that generic pass-through wrappers still
+	// resolve to the generic overload and return Promise<T>.
+	return select(options, nonTTYIO());
+}
 
+describe("select — non-TTY", () => {
 	it("returns default value in non-TTY environment", async () => {
 		const result = await nonTTY({
 			message: "Pick",

@@ -60,6 +60,13 @@ function bunDistribution(
 
 const rootOnlyDistribution: Distribution<never> = { execute: fakeExecutor };
 
+const failAdminLinux = async (entryPath: string, outfilePath: string, target: BunTarget) => {
+	if (target === "bun-linux-x64" && entryPath.endsWith("admin.ts")) {
+		throw new Error("compile failed");
+	}
+	await fakeExecutor(entryPath, outfilePath);
+};
+
 describe("runDistributeBuild", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-distribute-"));
 
@@ -406,12 +413,6 @@ describe("runDistributeBuild", () => {
 				],
 			},
 		);
-		const failAdminLinux = async (entryPath: string, outfilePath: string, target: BunTarget) => {
-			if (target === "bun-linux-x64" && entryPath.endsWith("admin.ts")) {
-				throw new Error("compile failed");
-			}
-			await fakeExecutor(entryPath, outfilePath);
-		};
 		await expect(
 			runDistributeBuild(
 				plan,
@@ -626,7 +627,7 @@ describe("runDistributeBuild", () => {
 
 		const error = await runDistributeBuild(plan, bunDistribution(undefined, execute), io).then(
 			() => undefined,
-			(error: unknown) => error,
+			(error_: unknown) => error_,
 		);
 		expect(error).toBeInstanceOf(Error);
 		const listed = (error as Error).message

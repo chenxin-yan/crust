@@ -359,8 +359,8 @@ describe("api --list and --spec on malformed documents", () => {
 	it("reads paths that are not an object as none", async () => {
 		for (const paths of [["/a"], "/a", 1, null]) {
 			// As any object: a spec's own type says `paths` is an object.
-			const spec: JsonObject = { paths };
-			const app = buildApp({ spec });
+			const malformed: JsonObject = { paths };
+			const app = buildApp({ spec: malformed });
 
 			expect((await captureExecute(app, ["api", "--list"])).stdout).toBe("");
 			expect(await captureExecute(app, ["api", "--spec", "/a"])).toMatchObject({
@@ -537,6 +537,22 @@ describe("the spec", () => {
 		});
 	});
 });
+
+/** A module that sends `method` with `api -X` and prints the method `fetch()` was given. */
+const methodScript = (method: string) => `
+	import { Crust } from "@crustjs/core";
+	import { defineApi } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "define-api.ts")).href)};
+	globalThis.fetch = async (url, init) => new Response(init.method);
+	const app = new Crust("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
+	process.exitCode = await app.execute({ argv: ["api", "/x", "-X", ${JSON.stringify(method)}] });
+`;
+
+const sendOnBun = (method: string) =>
+	spawnSync("bun", ["-e", methodScript(method)], {
+		cwd: join(import.meta.dirname, ".."),
+		encoding: "utf8",
+		timeout: 10_000,
+	});
 
 describe("api <path>", () => {
 	it("GETs the path below the base URL with auth and prints the body", async () => {
@@ -764,26 +780,12 @@ describe("api <path>", () => {
 
 	// Bun's fetch() sends a method it does not know as GET.
 	it("rejects on Bun a method its fetch() would send as GET, and sends one it knows", () => {
-		const script = (method: string) => `
-			import { Crust } from "@crustjs/core";
-			import { defineApi } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "define-api.ts")).href)};
-			globalThis.fetch = async (url, init) => new Response(init.method);
-			const app = new Crust("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
-			process.exitCode = await app.execute({ argv: ["api", "/x", "-X", ${JSON.stringify(method)}] });
-		`;
-		const run = (method: string) =>
-			spawnSync("bun", ["-e", script(method)], {
-				cwd: join(import.meta.dirname, ".."),
-				encoding: "utf8",
-				timeout: 10_000,
-			});
-
-		expect(run("FOO")).toMatchObject({
+		expect(sendOnBun("FOO")).toMatchObject({
 			stdout: "",
 			stderr: "Error: -X FOO: this runtime's fetch() would send it as GET.\n",
 			status: 2,
 		});
-		expect(run("purge")).toMatchObject({ stdout: "PURGE", stderr: "", status: 0 });
+		expect(sendOnBun("purge")).toMatchObject({ stdout: "PURGE", stderr: "", status: 0 });
 	});
 
 	// Tests run on Node; spawn each runtime so stdout is the process's own.
@@ -1226,6 +1228,28 @@ describe("api <path>", () => {
 	);
 });
 
+// Through a shell pipe, as `printf … | cli` gives stdin; spawnSync's `input` is a socket.
+const previewBodyFile = (file: string) =>
+	spawnSync("sh", ["-c", 'printf stdin-sentinel | "$NODE" --input-type=module -e "$SCRIPT"'], {
+		cwd: join(import.meta.dirname, ".."),
+		encoding: "utf8",
+		timeout: 10_000,
+		env: {
+			...process.env,
+			NODE: process.execPath,
+			SCRIPT: `
+import { Crust } from "@crustjs/core";
+import { defineApi } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "define-api.ts")).href)};
+const app = new Crust("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
+process.exitCode = await app.execute({ argv: ["api", "preview", "/x", "--body", ${JSON.stringify(`@${file}`)}] });
+`,
+		},
+	});
+
+/** `api preview` with `argv`, on the app of `options`. */
+const runPreview = (argv: ReadonlyArray<string>, options: BuildOptions = {}) =>
+	captureExecute(buildApp(options), ["api", "preview", ...argv]);
+
 describe("api preview <path>", () => {
 	it("prints the request api <path> would send, credential headers redacted, and sends nothing", async () => {
 		const calls = stubFetch();
@@ -1272,17 +1296,15 @@ describe("api preview <path>", () => {
 	});
 
 	it("shows a body that is not JSON as text, and no body as none", async () => {
-		const preview = async (...argv: Array<string>) =>
-			JSON.parse((await captureExecute(buildApp(), ["api", "preview", ...argv])).stdout) as unknown;
+		const text = await runPreview(["/users", "--body", "a=1", "-H", "Content-Type: text/plain"]);
+		const none = await runPreview(["/users"]);
 
-		expect(
-			await preview("/users", "--body", "a=1", "-H", "Content-Type: text/plain"),
-		).toMatchObject({
+		expect(JSON.parse(text.stdout)).toMatchObject({
 			method: "POST",
 			bodyKind: "bytes",
 			body: "a=1",
 		});
-		expect(await preview("/users")).toEqual({
+		expect(JSON.parse(none.stdout)).toEqual({
 			method: "GET",
 			url: "https://api.example.com/v1/users",
 			headers: {},
@@ -1292,13 +1314,10 @@ describe("api preview <path>", () => {
 	});
 
 	it("refuses to read stdin or take a second path", async () => {
-		const preview = async (...argv: Array<string>) =>
-			(await captureExecute(buildApp(), ["api", "preview", ...argv])).stderr;
-
-		expect(await preview("/users", "--body", "-")).toBe(
+		expect((await runPreview(["/users", "--body", "-"])).stderr).toBe(
 			"Error: api preview: --body - would read stdin; pass the body inline or as @file\n",
 		);
-		expect(await preview("/users", "/teams")).toBe(
+		expect((await runPreview(["/users", "/teams"])).stderr).toBe(
 			'Error: api preview: "/users /teams" is neither one request path nor a generated command\n',
 		);
 	});
@@ -1310,30 +1329,9 @@ describe("api preview <path>", () => {
 			const dir = mkdtempSync(join(tmpdir(), "crust-openapi-preview-"));
 			const fifo = join(dir, "fifo");
 			expect(spawnSync("mkfifo", [fifo]).status).toBe(0);
-			// Through a shell pipe, as `printf … | cli` gives stdin; spawnSync's `input` is a socket.
-			const preview = (file: string) =>
-				spawnSync(
-					"sh",
-					["-c", 'printf stdin-sentinel | "$NODE" --input-type=module -e "$SCRIPT"'],
-					{
-						cwd: join(import.meta.dirname, ".."),
-						encoding: "utf8",
-						timeout: 10_000,
-						env: {
-							...process.env,
-							NODE: process.execPath,
-							SCRIPT: `
-			import { Crust } from "@crustjs/core";
-			import { defineApi } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "define-api.ts")).href)};
-			const app = new Crust("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
-			process.exitCode = await app.execute({ argv: ["api", "preview", "/x", "--body", ${JSON.stringify(`@${file}`)}] });
-		`,
-						},
-					},
-				);
 
 			for (const file of ["/dev/stdin", fifo]) {
-				expect(preview(file)).toMatchObject({
+				expect(previewBodyFile(file)).toMatchObject({
 					stdout: "",
 					stderr: `Error: api preview: --body @${file} is not a regular file; pass the body inline or as a file\n`,
 					status: 2,
@@ -1344,15 +1342,14 @@ describe("api preview <path>", () => {
 
 	it("previews the first request of --paginate, which needs pagination as api <path> does", async () => {
 		const paginate = vi.fn(() => undefined);
-		const preview = async (options: BuildOptions) =>
-			captureExecute(buildApp(options), ["api", "preview", "/users", "--paginate"]);
+		const paginated = ["/users", "--paginate"];
 
-		expect(JSON.parse((await preview({ paginate })).stdout)).toMatchObject({
+		expect(JSON.parse((await runPreview(paginated, { paginate })).stdout)).toMatchObject({
 			method: "GET",
 			url: "https://api.example.com/v1/users",
 		});
 		expect(paginate).not.toHaveBeenCalled();
-		expect((await preview({})).stderr).toBe(
+		expect((await runPreview(paginated)).stderr).toBe(
 			"Error: --paginate: this CLI does not configure pagination\n",
 		);
 	});
@@ -1375,9 +1372,9 @@ describe("api preview <path>", () => {
 	});
 });
 
-describe("api with json()", () => {
-	const jsonApp = (options: BuildOptions = {}) => buildApp(options).extend(json());
+const jsonApp = (options: BuildOptions = {}) => buildApp(options).extend(json());
 
+describe("api with json()", () => {
 	it("prints the response body as the JSON result on stdout", async () => {
 		stubFetch(({ url }) =>
 			url.endsWith("/text")

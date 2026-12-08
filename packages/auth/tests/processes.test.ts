@@ -33,6 +33,8 @@ afterEach(() => {
 	}
 });
 
+const gate = () => Promise.withResolvers<void>();
+
 /**
  * A loopback authorization server and API. The token endpoint answers after `delayMs`, or
  * once `release()` is called while it is held (`hold()`); `/api/me` answers 401 to `AT1`.
@@ -51,11 +53,9 @@ async function authorizationServer(
 	let tokenGate: Promise<void> | undefined;
 	let apiGate: Promise<void> | undefined;
 	const server: Server = createServer((request, response) => {
+		const send = (body: unknown, status = 200) =>
+			response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 		void (async () => {
-			const send = (body: unknown, status = 200) =>
-				response
-					.writeHead(status, { "content-type": "application/json" })
-					.end(JSON.stringify(body));
 			if (request.url === "/token") {
 				let body = "";
 				for await (const chunk of request) {
@@ -84,7 +84,6 @@ async function authorizationServer(
 		server.closeAllConnections();
 		server.close();
 	});
-	const gate = () => Promise.withResolvers<void>();
 	return {
 		issuer,
 		posts: () => refreshTokens.length,

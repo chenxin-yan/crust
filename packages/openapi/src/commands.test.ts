@@ -771,12 +771,12 @@ describe("a missing required value", () => {
 	});
 });
 
-describe("generated --paginate", () => {
-	const paginate = async (response: Response) => {
-		const next = response.headers.get("x-next");
-		return next === null ? undefined : { path: next };
-	};
+const paginate = async (response: Response) => {
+	const next = response.headers.get("x-next");
+	return next === null ? undefined : { path: next };
+};
 
+describe("generated --paginate", () => {
 	it("joins every page's list into one result, with the api command's loop guard", async () => {
 		const calls = stubFetch(({ url }) =>
 			url.endsWith("page=2")
@@ -875,34 +875,34 @@ describe("generated --paginate", () => {
 	});
 });
 
-describe("api preview", () => {
-	/** An app whose generated commands fail the test if they authenticate, confirm, bind or send. */
-	function guardedApp() {
-		const sent = stubFetch(() => {
-			throw new Error("fetch called");
+/** An app whose generated commands fail the test if they authenticate, confirm, bind or send. */
+function guardedApp() {
+	const sent = stubFetch(() => {
+		throw new Error("fetch called");
+	});
+	const credentials = vi.fn(async () => ({ id: "me" }));
+	const account = defineContext("account").setup(credentials);
+	const onConfirm = vi.fn();
+	const bind = vi.fn(async () => "acc_1");
+	const acme = buildApi({
+		auth: () => {
+			throw new Error("auth called");
+		},
+	})
+		.use(account)
+		.onConfirm(onConfirm)
+		.override({
+			deleteUser: { confirm: "Delete the user?" },
+			createUser: { bind: { role: bind } },
 		});
-		const credentials = vi.fn(async () => ({ id: "me" }));
-		const account = defineContext("account").setup(credentials);
-		const onConfirm = vi.fn();
-		const bind = vi.fn(async () => "acc_1");
-		const acme = buildApi({
-			auth: () => {
-				throw new Error("auth called");
-			},
-		})
-			.use(account)
-			.onConfirm(onConfirm)
-			.override({
-				deleteUser: { confirm: "Delete the user?" },
-				createUser: { bind: { role: bind } },
-			});
-		const app = new Crust("acme")
-			.extend(json(), acme.extension)
-			.provide(account())
-			.add(...acme.commands);
-		return { app, sent, untouched: [credentials, onConfirm, bind] };
-	}
+	const app = new Crust("acme")
+		.extend(json(), acme.extension)
+		.provide(account())
+		.add(...acme.commands);
+	return { app, sent, untouched: [credentials, onConfirm, bind] };
+}
 
+describe("api preview", () => {
 	it("prints the request a generated command would send, and touches nothing", async () => {
 		const { app, sent, untouched } = guardedApp();
 
@@ -1067,15 +1067,16 @@ describe("api preview", () => {
 	});
 });
 
+const requiredQuery = (name: string, description: string) => ({
+	name,
+	in: "query",
+	required: true,
+	schema: { type: "string" },
+	description,
+});
+
 describe("generated commands of the same shape at several mounts", () => {
 	// Two operations whose commands have one shape: `users list` and `other users list`.
-	const query = (name: string, description: string) => ({
-		name,
-		in: "query",
-		required: true,
-		schema: { type: "string" },
-		description,
-	});
 	const twins = {
 		openapi: "3.1.0",
 		paths: Object.fromEntries(
@@ -1085,7 +1086,10 @@ describe("generated commands of the same shape at several mounts", () => {
 					get: {
 						operationId: path,
 						summary: "List",
-						parameters: [query("q", `Search the ${path}`), query("page", "The page")],
+						parameters: [
+							requiredQuery("q", `Search the ${path}`),
+							requiredQuery("page", "The page"),
+						],
 						responses: { "200": { description: "OK" } },
 					},
 				},
@@ -1429,21 +1433,34 @@ describe("generated command inputs", () => {
 	});
 });
 
-describe("generated output schemas", () => {
-	const responses = (extra: JsonObject) => ({ ...ok, ...extra });
+const okAnd = (extra: JsonObject) => ({ ...ok, ...extra });
 
+const jsonResponses = (schema: JsonValue) => ({
+	"200": { description: "OK", content: { "application/json": { schema } } },
+});
+
+const allOfRefResponses = (name: string) => ({
+	"200": {
+		description: "OK",
+		content: {
+			"application/json": { schema: { allOf: [{ $ref: `#/components/schemas/${name}` }] } },
+		},
+	},
+});
+
+describe("generated output schemas", () => {
 	it("advertises the response schema only when every 2xx response is that JSON", async () => {
 		const { app } = appFor({
 			"/text": {
 				get: {
 					operationId: "text",
-					responses: responses({ "201": { description: "x", content: { "text/plain": {} } } }),
+					responses: okAnd({ "201": { description: "x", content: { "text/plain": {} } } }),
 				},
 			},
 			"/empty": {
-				get: { operationId: "empty", responses: responses({ "204": { description: "x" } }) },
+				get: { operationId: "empty", responses: okAnd({ "204": { description: "x" } }) },
 			},
-			"/same": { get: { operationId: "same", responses: responses({ "201": ok["200"] }) } },
+			"/same": { get: { operationId: "same", responses: okAnd({ "201": ok["200"] }) } },
 		});
 		const snapshot = await app.snapshot();
 
@@ -1467,15 +1484,12 @@ describe("generated output schemas", () => {
 	});
 
 	it("advertises a joined --paginate result without the page's own list limits, and offers no joining for a tuple", async () => {
-		const list = (schema: JsonValue) => ({
-			"200": { description: "OK", content: { "application/json": { schema } } },
-		});
 		const { app } = appFor(
 			{
 				"/bounded": {
 					get: {
 						operationId: "bounded",
-						responses: list({
+						responses: jsonResponses({
 							type: "array",
 							maxItems: 1,
 							uniqueItems: true,
@@ -1486,7 +1500,7 @@ describe("generated output schemas", () => {
 				"/tuple": {
 					get: {
 						operationId: "tuple",
-						responses: list({ type: "array", prefixItems: [{ type: "number" }] }),
+						responses: jsonResponses({ type: "array", prefixItems: [{ type: "number" }] }),
 					},
 				},
 			},
@@ -1502,21 +1516,17 @@ describe("generated output schemas", () => {
 	});
 
 	it("drops the list limits and finds a tuple through an allOf reference", async () => {
-		const ref = (name: string) => ({
-			"200": {
-				description: "OK",
-				content: {
-					"application/json": { schema: { allOf: [{ $ref: `#/components/schemas/${name}` }] } },
-				},
-			},
-		});
 		const acme = buildApi({
 			paginate: () => undefined,
 			spec: {
 				openapi: "3.1.0",
 				paths: {
-					"/page": { get: { operationId: "page", summary: "Page", responses: ref("Page") } },
-					"/tuple": { get: { operationId: "tuple", summary: "Tuple", responses: ref("Tuple") } },
+					"/page": {
+						get: { operationId: "page", summary: "Page", responses: allOfRefResponses("Page") },
+					},
+					"/tuple": {
+						get: { operationId: "tuple", summary: "Tuple", responses: allOfRefResponses("Tuple") },
+					},
 				},
 				components: {
 					schemas: {
@@ -1537,6 +1547,8 @@ describe("generated output schemas", () => {
 		expect(Object.keys(at(snapshot, "tuple").flags)).not.toContain("paginate");
 	});
 });
+
+const enumOf = (values: Array<string>) => ({ type: "string", enum: values });
 
 describe("generated command bindings, positionals and confirmation", () => {
 	const shared = ["path", "query", "header"].map((location) => ({
@@ -1579,8 +1591,8 @@ describe("generated command bindings, positionals and confirmation", () => {
 				},
 			},
 		});
-		const shared = acme.each(() => ({ bind: { accountId } }));
-		const app = new Crust("acme").extend(shared.extension).add(...shared.commands);
+		const bound = acme.each(() => ({ bind: { accountId } }));
+		const app = new Crust("acme").extend(bound.extension).add(...bound.commands);
 
 		expect((await captureExecute(app, ["status"])).exitCode).toBe(0);
 		expect(accountId).not.toHaveBeenCalled();
@@ -1672,7 +1684,6 @@ describe("generated command bindings, positionals and confirmation", () => {
 
 	it("restricts path and positional arguments to a string enum, as flags are", async () => {
 		const calls = stubFetch(() => Response.json({}));
-		const enumOf = (values: Array<string>) => ({ type: "string", enum: values });
 		const acme = appFor({
 			"/items/{status}": {
 				get: {

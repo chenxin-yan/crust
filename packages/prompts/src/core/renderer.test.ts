@@ -113,6 +113,14 @@ describe("canPrompt", () => {
 // runPrompt
 // ────────────────────────────────────────────────────────────────────────────
 
+function stubColorEnvironment(stdoutIsTTY: boolean): void {
+	vi.stubEnv("FORCE_COLOR", undefined);
+	vi.stubEnv("NO_COLOR", undefined);
+	vi.stubEnv("COLORTERM", undefined);
+	vi.stubEnv("TERM", undefined);
+	Object.defineProperty(process.stdout, "isTTY", { value: stdoutIsTTY, configurable: true });
+}
+
 describe("runPrompt — default theme color", () => {
 	const originalIsTTY = process.stdout.isTTY;
 
@@ -121,14 +129,6 @@ describe("runPrompt — default theme color", () => {
 		vi.restoreAllMocks();
 		vi.unstubAllEnvs();
 	});
-
-	function stubColorEnvironment(stdoutIsTTY: boolean): void {
-		vi.stubEnv("FORCE_COLOR", undefined);
-		vi.stubEnv("NO_COLOR", undefined);
-		vi.stubEnv("COLORTERM", undefined);
-		vi.stubEnv("TERM", undefined);
-		Object.defineProperty(process.stdout, "isTTY", { value: stdoutIsTTY, configurable: true });
-	}
 
 	it("colors the default theme on a TTY output when stdout is piped", async () => {
 		stubColorEnvironment(false);

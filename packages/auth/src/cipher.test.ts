@@ -5,6 +5,12 @@ import { importKey, seal, unseal } from "./cipher.ts";
 const keyBytes = () => crypto.getRandomValues(new Uint8Array(32));
 const aad = ["1", "acme", "default#h", "https://as.example", "cli", "default", "https://a", "g1"];
 
+const flip = (value: string) => {
+	const bytes = Buffer.from(value, "base64url");
+	bytes[0]! ^= 1;
+	return bytes.toString("base64url");
+};
+
 describe("AES-256-GCM secrets", () => {
 	it("round-trips a secret under its AAD with a non-extractable key", async () => {
 		const key = await importKey(keyBytes());
@@ -49,11 +55,6 @@ describe("AES-256-GCM secrets", () => {
 	it("refuses a flipped ciphertext or IV byte", async () => {
 		const key = await importKey(keyBytes());
 		const sealed = await seal(key, "AT", aad);
-		const flip = (value: string) => {
-			const bytes = Buffer.from(value, "base64url");
-			bytes[0]! ^= 1;
-			return bytes.toString("base64url");
-		};
 		await expect(
 			unseal(key, { ...sealed, ciphertext: flip(sealed.ciphertext) }, aad),
 		).rejects.toThrow(DOMException);

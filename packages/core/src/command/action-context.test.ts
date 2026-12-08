@@ -19,8 +19,8 @@ it("keeps safe pre-action shadowing, compatible bound replacement, and descendan
 			c
 				.action(async ({ ctx }) => (await ctx.db).toUpperCase())
 				.add(
-					defineCommand("leaf", (c) =>
-						c.provide(numeric()).action(async ({ ctx }) => (await ctx.db).toFixed()),
+					defineCommand("leaf", (leaf) =>
+						leaf.provide(numeric()).action(async ({ ctx }) => (await ctx.db).toFixed()),
 					),
 				),
 		);
@@ -47,36 +47,36 @@ it("replaces the action on the new builder without mutating the prior action", a
 	expect(calls).toEqual(["old", "new"]);
 });
 
-describe("runCommand", () => {
-	const app = () =>
-		new Crust("cli")
-			.command("deploy", (c) =>
-				c
-					.args({ name: "target", type: "string", required: true })
-					.flags({ replicas: { type: "number", default: 1 } })
-					.action(({ args, flags, stdout }) => {
-						stdout(`deploying ${args.target}`);
-						return { target: args.target, replicas: flags.replicas };
+const runCommandApp = () =>
+	new Crust("cli")
+		.command("deploy", (c) =>
+			c
+				.args({ name: "target", type: "string", required: true })
+				.flags({ replicas: { type: "number", default: 1 } })
+				.action(({ args, flags, stdout }) => {
+					stdout(`deploying ${args.target}`);
+					return { target: args.target, replicas: flags.replicas };
+				}),
+		)
+		.command("fail", (c) => c.action(() => Promise.reject(new Error("broken"))))
+		.command("wait", (c) =>
+			c.action(
+				({ signal }) =>
+					new Promise((resolve, reject) => {
+						const abort = () => reject(signal.reason);
+						if (signal.aborted) {
+							abort();
+						}
+						signal.addEventListener("abort", abort);
+						setTimeout(() => resolve("done"), 20);
 					}),
-			)
-			.command("fail", (c) => c.action(() => Promise.reject(new Error("broken"))))
-			.command("wait", (c) =>
-				c.action(
-					({ signal }) =>
-						new Promise((resolve, reject) => {
-							const abort = () => reject(signal.reason);
-							if (signal.aborted) {
-								abort();
-							}
-							signal.addEventListener("abort", abort);
-							setTimeout(() => resolve("done"), 20);
-						}),
-				),
-			);
+			),
+		);
 
+describe("runCommand", () => {
 	it("runs a command of the same application as app.run() does, capturing its output", async () => {
 		const parentOut: Array<string> = [];
-		const outcome = await app()
+		const outcome = await runCommandApp()
 			.action(({ runCommand }) => runCommand(["deploy"], { args: { target: "api" } }))
 			.run([], {}, { stdout: (chunk) => void parentOut.push(String(chunk)) });
 		expect(outcome).toMatchObject({
@@ -105,7 +105,7 @@ describe("runCommand", () => {
 	});
 
 	it("resolves to a failed outcome without failing the caller", async () => {
-		const outcome = await app()
+		const outcome = await runCommandApp()
 			.action(async ({ runCommand }) => [
 				await runCommand(["fail"]),
 				await runCommand(["deploy"]),
@@ -127,7 +127,7 @@ describe("runCommand", () => {
 		const outcomes: Array<unknown> = [];
 		const run = (own?: AbortSignal) => {
 			const controller = new AbortController();
-			return app()
+			return runCommandApp()
 				.action(async ({ runCommand }) => {
 					const pending = runCommand(["wait"], {}, own && { signal: own });
 					await new Promise((resolve) => {

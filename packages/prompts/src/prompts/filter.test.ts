@@ -205,13 +205,13 @@ describe("filter — no message", () => {
 // Non-TTY behavior
 // ────────────────────────────────────────────────────────────────────────────
 
-describe("filter — non-TTY", () => {
-	function nonTTY<T>(options: FilterOptions<T>): Promise<T> {
-		// No explicit type arg: pins that generic pass-through wrappers still
-		// resolve to the generic overload and return Promise<T>.
-		return filter(options, nonTTYIO());
-	}
+function nonTTY<T>(options: FilterOptions<T>): Promise<T> {
+	// No explicit type arg: pins that generic pass-through wrappers still
+	// resolve to the generic overload and return Promise<T>.
+	return filter(options, nonTTYIO());
+}
 
+describe("filter — non-TTY", () => {
 	it("returns default value in non-TTY environment", async () => {
 		const result = await nonTTY({
 			message: "Search",

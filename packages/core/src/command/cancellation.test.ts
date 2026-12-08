@@ -27,6 +27,42 @@ const failingConnection = () => ({
 	},
 });
 
+/** Cancel a run whose connection fails to close, under a renderer with or without `cleanup`. */
+async function cancelUnderRenderer(withCleanup: boolean) {
+	const { ready, action } = awaitingSignal();
+	const controller = new AbortController();
+	const rendered: Array<unknown> = [];
+	const cleanups: Array<unknown> = [];
+	const stderr: Array<string> = [];
+	const exitCode = new Crust("cli")
+		.extend(
+			defineExtension("render").renderer((ctx) => ({
+				text: ctx.stdout.write,
+				diag: ctx.stderr.write,
+				error: (error) => rendered.push(error),
+				...(withCleanup && { cleanup: (error: unknown) => cleanups.push(error) }),
+			})),
+		)
+		.action(async (ctx) => {
+			// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
+			await using _connection = failingConnection();
+			return await action(ctx);
+		})
+		.execute({
+			argv: [],
+			io: { stdout: { write() {} }, stderr: lineSink(stderr) },
+			signal: controller.signal,
+		});
+
+	await ready;
+	controller.abort(new DOMException("Caller cancelled.", "AbortError"));
+
+	return { exitCode: await exitCode, rendered, cleanups, stderr };
+}
+
+// Guard listener: without it Core would re-raise SIGINT into the test runner.
+const sigintGuard = () => {};
+
 describe("invocation cancellation signal", () => {
 	let originalExitCode: number | string | null | undefined;
 
@@ -248,39 +284,6 @@ describe("invocation cancellation signal", () => {
 		expect(stderr).toEqual(["Error: connection close failed"]);
 	});
 
-	/** Cancel a run whose connection fails to close, under a renderer with or without `cleanup`. */
-	async function cancelUnderRenderer(withCleanup: boolean) {
-		const { ready, action } = awaitingSignal();
-		const controller = new AbortController();
-		const rendered: Array<unknown> = [];
-		const cleanups: Array<unknown> = [];
-		const stderr: Array<string> = [];
-		const exitCode = new Crust("cli")
-			.extend(
-				defineExtension("render").renderer((ctx) => ({
-					text: ctx.stdout.write,
-					diag: ctx.stderr.write,
-					error: (error) => rendered.push(error),
-					...(withCleanup && { cleanup: (error: unknown) => cleanups.push(error) }),
-				})),
-			)
-			.action(async (ctx) => {
-				// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
-				await using _connection = failingConnection();
-				return await action(ctx);
-			})
-			.execute({
-				argv: [],
-				io: { stdout: { write() {} }, stderr: lineSink(stderr) },
-				signal: controller.signal,
-			});
-
-		await ready;
-		controller.abort(new DOMException("Caller cancelled.", "AbortError"));
-
-		return { exitCode: await exitCode, rendered, cleanups, stderr };
-	}
-
 	it("renders a cancellation's cleanup failure through a renderer with cleanup, never its error", async () => {
 		const { exitCode, rendered, cleanups, stderr } = await cancelUnderRenderer(true);
 
@@ -423,10 +426,8 @@ describe("invocation cancellation signal", () => {
 	it("treats a SIGINT within 50 ms of the first as the same Ctrl-C relayed by a parent", async () => {
 		vi.useFakeTimers({ toFake: ["performance"] });
 		onTestFinished(() => void vi.useRealTimers());
-		// Guard listener: without it Core would re-raise SIGINT into the test runner.
-		const guard = () => {};
-		process.on("SIGINT", guard);
-		onTestFinished(() => void process.removeListener("SIGINT", guard));
+		process.on("SIGINT", sigintGuard);
+		onTestFinished(() => void process.removeListener("SIGINT", sigintGuard));
 		const before = process.listenerCount("SIGINT");
 		const { ready, action } = awaitingSignal();
 		const released = Promise.withResolvers<void>();
@@ -449,7 +450,7 @@ describe("invocation cancellation signal", () => {
 		vi.advanceTimersByTime(50);
 		core("SIGINT");
 		expect(process.listenerCount("SIGINT")).toBe(before);
-		expect(process.listeners("SIGINT")).toContain(guard);
+		expect(process.listeners("SIGINT")).toContain(sigintGuard);
 		released.resolve();
 		expect(await exitCode).toBe(130);
 	});

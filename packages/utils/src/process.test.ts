@@ -104,6 +104,14 @@ function isRunning(pid: number): boolean {
 	}
 }
 
+/** A timed child's script: it holds a descendant on its pipes and records both PIDs in `pidFile`. */
+const pipeHoldingChild = (pidFile: string) => `const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const descendant = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });
+fs.writeFileSync(${JSON.stringify(`${pidFile}.tmp`)}, JSON.stringify([process.pid, descendant.pid]));
+fs.renameSync(${JSON.stringify(`${pidFile}.tmp`)}, ${JSON.stringify(pidFile)});
+setInterval(() => {}, 1000);`;
+
 describe("runProcess", () => {
 	it("collects output and forwards cwd and env", async () => {
 		const cwd = tmpdir();
@@ -247,30 +255,23 @@ ${exitParent ? "process.exit(0);" : "setTimeout(() => {}, 20000);"}`;
 		expect(listenerCounts()).toEqual(before);
 	}, 15_000);
 
-	describe.skipIf(process.platform === "win32")("parent lifetime", () => {
-		/**
-		 * Runs a Node host whose timed children (each with a pipe-holding descendant) are alive
-		 * when the host interrupts itself as `mode` describes; `concurrent` runs two and sends SIGINT.
-		 */
-		function runInterruptedHost(mode: "SIGTERM" | "exit" | "listener" | "concurrent") {
-			const dir = mkdtempSync(join(tmpdir(), "run-process-lifetime-"));
-			const pidFiles = (mode === "concurrent" ? ["first", "second"] : ["only"]).map((name) =>
-				join(dir, `${name}.json`),
-			);
-			const child = (pidFile: string) => `const { spawn } = require("node:child_process");
-const fs = require("node:fs");
-const descendant = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });
-fs.writeFileSync(${JSON.stringify(`${pidFile}.tmp`)}, JSON.stringify([process.pid, descendant.pid]));
-fs.renameSync(${JSON.stringify(`${pidFile}.tmp`)}, ${JSON.stringify(pidFile)});
-setInterval(() => {}, 1000);`;
-			const host = join(dir, "host.mjs");
-			writeFileSync(
-				host,
-				`import { existsSync } from "node:fs";
+	/**
+	 * Runs a Node host whose timed children (each with a pipe-holding descendant) are alive
+	 * when the host interrupts itself as `mode` describes; `concurrent` runs two and sends SIGINT.
+	 */
+	function runInterruptedHost(mode: "SIGTERM" | "exit" | "listener" | "concurrent") {
+		const dir = mkdtempSync(join(tmpdir(), "run-process-lifetime-"));
+		const pidFiles = (mode === "concurrent" ? ["first", "second"] : ["only"]).map((name) =>
+			join(dir, `${name}.json`),
+		);
+		const host = join(dir, "host.mjs");
+		writeFileSync(
+			host,
+			`import { existsSync } from "node:fs";
 import { runProcess } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "process.ts")).href)};
 const mode = ${JSON.stringify(mode)};
 if (mode === "listener") process.on("SIGINT", () => console.log("host listener"));
-const runs = ${JSON.stringify(pidFiles.map(child))}.map((script) => runProcess(process.execPath, ["-e", script], { timeout: 60000 }));
+const runs = ${JSON.stringify(pidFiles.map(pipeHoldingChild))}.map((script) => runProcess(process.execPath, ["-e", script], { timeout: 60000 }));
 const poll = setInterval(() => {
   if (!${JSON.stringify(pidFiles)}.every((pidFile) => existsSync(pidFile))) return;
   clearInterval(poll);
@@ -282,21 +283,22 @@ for (const run of runs) {
 }
 process.exit(0);
 `,
-			);
-			const pids: Array<number> = [];
-			try {
-				const result = spawnSync(process.execPath, [host], { encoding: "utf8", timeout: 10_000 });
-				for (const pidFile of pidFiles) {
-					if (existsSync(pidFile)) {
-						pids.push(...(JSON.parse(readFileSync(pidFile, "utf8")) as Array<number>));
-					}
+		);
+		const pids: Array<number> = [];
+		try {
+			const result = spawnSync(process.execPath, [host], { encoding: "utf8", timeout: 10_000 });
+			for (const pidFile of pidFiles) {
+				if (existsSync(pidFile)) {
+					pids.push(...(JSON.parse(readFileSync(pidFile, "utf8")) as Array<number>));
 				}
-				return { result, pids };
-			} finally {
-				rmSync(dir, { recursive: true, force: true });
 			}
+			return { result, pids };
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
 		}
+	}
 
+	describe.skipIf(process.platform === "win32")("parent lifetime", () => {
 		const leftovers: Array<number> = [];
 
 		afterEach(() => {
@@ -406,6 +408,11 @@ console.log("alive");`,
 	);
 });
 
+const executable = (path: string) => {
+	writeFileSync(path, "#!/bin/sh\n");
+	chmodSync(path, 0o755);
+};
+
 describe("which", () => {
 	describe("PATH scan", () => {
 		let dir: string;
@@ -429,10 +436,6 @@ describe("which", () => {
 		});
 
 		it.skipIf(process.platform === "win32")("selects the same executable as the PATH scan", () => {
-			const executable = (path: string) => {
-				writeFileSync(path, "#!/bin/sh\n");
-				chmodSync(path, 0o755);
-			};
 			const [a, b] = [join(dir, "a"), join(dir, "b")];
 			mkdirSync(a);
 			mkdirSync(b);
@@ -486,20 +489,20 @@ describe("which", () => {
 	});
 });
 
+type FakeChild = EventEmitter & { unref: ReturnType<typeof vi.fn> };
+
+function fakeLauncher(event: "spawn" | "error"): FakeChild {
+	const fake = Object.assign(new EventEmitter(), { unref: vi.fn() });
+	queueMicrotask(() =>
+		event === "spawn"
+			? fake.emit("spawn")
+			: fake.emit("error", Object.assign(new Error("spawn xdg-open ENOENT"), { code: "ENOENT" })),
+	);
+	return fake;
+}
+
 describe("openUrl", () => {
 	const childProcess = process.getBuiltinModule("node:child_process");
-	type FakeChild = EventEmitter & { unref: ReturnType<typeof vi.fn> };
-
-	function fakeLauncher(event: "spawn" | "error"): FakeChild {
-		const fake = Object.assign(new EventEmitter(), { unref: vi.fn() });
-		queueMicrotask(() =>
-			event === "spawn"
-				? fake.emit("spawn")
-				: fake.emit("error", Object.assign(new Error("spawn xdg-open ENOENT"), { code: "ENOENT" })),
-		);
-		return fake;
-	}
-
 	afterEach(() => {
 		vi.restoreAllMocks();
 	});

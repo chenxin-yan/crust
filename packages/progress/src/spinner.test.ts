@@ -40,9 +40,11 @@ function sigintKills(handler: ((signal: "SIGINT") => void) | undefined) {
 	return kills;
 }
 
+/** A host's own SIGINT listener, whose presence leaves the signal to the host. */
+const hostListener = () => {};
+
 describe("spinner — terminal sink", () => {
 	it("restores the cursor and re-raises SIGINT", () => {
-		const { sink, writes } = createFakeSink(true);
 		const handler = startForSigint(spinner({ message: "Working", sink }));
 
 		expect(handler).toBeDefined();
@@ -52,8 +54,6 @@ describe("spinner — terminal sink", () => {
 	});
 
 	it("leaves SIGINT to a host that keeps its own listener and still prints the final line", () => {
-		const { sink, writes } = createFakeSink(true);
-		const hostListener = () => {};
 		process.on("SIGINT", hostListener);
 		const handle = spinner({ message: "Working", sink });
 		let kills: Array<string | number | undefined>;
@@ -71,9 +71,7 @@ describe("spinner — terminal sink", () => {
 	});
 
 	it("stops with ✗ a turn after SIGINT when the host's listener leaves it running", async () => {
-		const { sink, writes } = createFakeSink(true);
 		// A host that cleans up without aborting the spinner's signal: the frame must not spin on.
-		const hostListener = () => {};
 		process.on("SIGINT", hostListener);
 		const handle = spinner({ message: "Working", sink });
 		const handler = startForSigint(handle);
@@ -93,7 +91,6 @@ describe("spinner — terminal sink", () => {
 	});
 
 	it("stops with ✗ when its signal aborts while it runs", async () => {
-		const { sink, writes } = createFakeSink(true);
 		const controller = new AbortController();
 		const handle = spinner({ message: "Working", sigint: false, sink, signal: controller.signal });
 		handle.start();
@@ -107,7 +104,7 @@ describe("spinner — terminal sink", () => {
 	});
 
 	it("keeps the final line a stop() in the abort's own turn renders", async () => {
-		const { sink, writes } = createFakeSink(false);
+		({ sink, writes } = createFakeSink(false));
 		const controller = new AbortController();
 		const handle = spinner({ message: "Working", sink, signal: controller.signal });
 		handle.start();
@@ -122,7 +119,7 @@ describe("spinner — terminal sink", () => {
 	});
 
 	it("follows the ambient signal and ignores one that aborted before it started", async () => {
-		const { sink, writes } = createFakeSink(false);
+		({ sink, writes } = createFakeSink(false));
 		const controller = new AbortController();
 		const handle = withTerminalIO({ signal: controller.signal }, () =>
 			spinner({ message: "Working", sink }),
@@ -144,7 +141,7 @@ describe("spinner — terminal sink", () => {
 	});
 
 	it("finalizes once", () => {
-		const { sink, writes } = createFakeSink(false);
+		({ sink, writes } = createFakeSink(false));
 		const handle = spinner({ message: "Working", sink });
 
 		handle.start();
@@ -156,7 +153,6 @@ describe("spinner — terminal sink", () => {
 	});
 
 	it("leaves SIGINT to the application when disabled", () => {
-		const { sink } = createFakeSink(true);
 		const previousHandlers = process.listeners("SIGINT");
 		const handle = spinner({ message: "Working", sigint: false, sink });
 
@@ -166,7 +162,6 @@ describe("spinner — terminal sink", () => {
 	});
 
 	it("restores the cursor on process exit and removes the exit listener on stop", () => {
-		const { sink, writes } = createFakeSink(true);
 		const previousHandlers = new Set(process.listeners("exit"));
 		const handle = spinner({ message: "Working", sigint: false, sink });
 		handle.start();
@@ -182,7 +177,7 @@ describe("spinner — terminal sink", () => {
 	});
 
 	it("cuts a message wider than the terminal to one row and prints it whole when done", () => {
-		const { sink, writes } = createFakeSink(true, 10);
+		({ sink, writes } = createFakeSink(true, 10));
 		// "⠋ " leaves 7 of the 9 usable columns: 6 characters and "…".
 		const handle = spinner({ message: "abcdefghijklmnop", sigint: false, sink });
 		handle.start();
@@ -199,7 +194,7 @@ describe("spinner — terminal sink", () => {
 	});
 
 	it("cuts a wide character that would cross the edge whole", () => {
-		const { sink, writes } = createFakeSink(true, 10);
+		({ sink, writes } = createFakeSink(true, 10));
 		const handle = spinner({ message: "aaaaa界", sigint: false, sink });
 		handle.start();
 		handle.updateMessage("aaaaaa界");
@@ -210,7 +205,7 @@ describe("spinner — terminal sink", () => {
 	});
 
 	it("does not count text a carriage return rewinds over toward the row width", () => {
-		const { sink, writes } = createFakeSink(true, 10);
+		({ sink, writes } = createFakeSink(true, 10));
 		// "abcdef" and "ghijkl" overwrite each other within the 7 columns left.
 		const handle = spinner({ message: "abcdef\rghijkl", sigint: false, sink });
 		handle.start();
@@ -220,7 +215,7 @@ describe("spinner — terminal sink", () => {
 	});
 
 	it("counts a tab as the most columns it can advance toward the row width", () => {
-		const { sink, writes } = createFakeSink(true, 10);
+		({ sink, writes } = createFakeSink(true, 10));
 		const handle = spinner({ message: "a\tb", sigint: false, sink });
 		handle.start();
 		handle.stop();
@@ -229,7 +224,7 @@ describe("spinner — terminal sink", () => {
 	});
 
 	it("keeps the styles a cut frame opened closed", () => {
-		const { sink, writes } = createFakeSink(true, 10);
+		({ sink, writes } = createFakeSink(true, 10));
 		const handle = spinner({
 			message: "Building",
 			spinner: { frames: ["ABCDEFGHIJ"], interval: 60_000 },
@@ -248,7 +243,6 @@ describe("spinner — process output", () => {
 	it.skipIf(process.platform === "win32")(
 		"erases its frame before a Crust output line and redraws it below until stopped",
 		() => {
-			const { sink, writes } = createFakeSink(true);
 			const lines: Array<string> = [];
 			stubTerminalFds(() => true);
 			vi.spyOn(process.getBuiltinModule("node:fs"), "writeSync").mockImplementation(((
@@ -337,7 +331,7 @@ describe("spinner — sink resolution", () => {
 	});
 
 	it("a handle created inside the scope keeps its sink when stopped outside", () => {
-		const { sink, writes } = createFakeSink(false);
+		({ sink, writes } = createFakeSink(false));
 
 		const handle = withTerminalIO({ output: sink }, () => spinner({ message: "Escaped" }));
 		handle.start();
@@ -365,7 +359,6 @@ describe("spinner — default theme color", () => {
 	}
 
 	it("styles a TTY sink when stdout is piped", () => {
-		const { sink, writes } = createFakeSink(true);
 		withStdoutTTY(false, () => {
 			const handle = spinner({ message: "Colored", sigint: false, sink });
 			handle.start();
@@ -376,7 +369,7 @@ describe("spinner — default theme color", () => {
 	});
 
 	it("keeps a redirected sink plain when stdout is a TTY", () => {
-		const { sink, writes } = createFakeSink(false);
+		({ sink, writes } = createFakeSink(false));
 		withStdoutTTY(true, () => {
 			const handle = spinner({ message: "Plain", sink });
 			handle.start();
@@ -502,9 +495,36 @@ describe("spinner — message updates", () => {
 	});
 });
 
+/** Stop a spinner whose sink records into `writes` and throws on the cursor restore. */
+function stopWithFailingRestore(theme?: { success: () => never }) {
+	const previousHandlers = process.listeners("SIGINT");
+	const failingRestore: TerminalOutput = {
+		isTTY: true,
+		write: (text) => {
+			sink.write(text);
+			if (text === "\u001B[?25h") {
+				throw new Error("restore boom");
+			}
+			return true;
+		},
+	};
+	const handle = spinner({ message: "Working", sink: failingRestore, theme });
+	handle.start();
+	const caught = (() => {
+		try {
+			handle.stop();
+		} catch (error) {
+			return { error };
+		}
+		return undefined;
+	})();
+	expect(writes.at(-1)).toBe("\u001B[?25h");
+	expect(process.listeners("SIGINT")).toEqual(previousHandlers);
+	return { caught, themeWrites: writes.filter((text) => text.includes("✓")) };
+}
+
 describe("spinner — cleanup", () => {
 	it("restores the cursor and removes the exit listener when the first frame throws", () => {
-		const { sink, writes } = createFakeSink(true);
 		const previousExit = process.listeners("exit");
 		const previousSigint = process.listeners("SIGINT");
 		const themeError = new Error("theme boom");
@@ -548,36 +568,8 @@ describe("spinner — cleanup", () => {
 		expect(writes.join("")).toBe(outputAfterError);
 	});
 
-	function stopWithFailingRestore(theme?: { success: () => never }) {
-		const previousHandlers = process.listeners("SIGINT");
-		const { sink: recording, writes } = createFakeSink(true);
-		const failingRestore: TerminalOutput = {
-			isTTY: true,
-			write: (text) => {
-				recording.write(text);
-				if (text === "\u001B[?25h") {
-					throw new Error("restore boom");
-				}
-				return true;
-			},
-		};
-		const handle = spinner({ message: "Working", sink: failingRestore, theme });
-		handle.start();
-		const caught = (() => {
-			try {
-				handle.stop();
-			} catch (error) {
-				return { error };
-			}
-			return undefined;
-		})();
-		expect(writes.at(-1)).toBe("\u001B[?25h");
-		expect(process.listeners("SIGINT")).toEqual(previousHandlers);
-		return { caught, writes, themeWrites: writes.filter((text) => text.includes("✓")) };
-	}
-
 	it("keeps the final-render error when cursor restoration also throws", async () => {
-		const { caught, writes } = stopWithFailingRestore({
+		const { caught } = stopWithFailingRestore({
 			success: () => {
 				// Arbitrary thrown values, including undefined, must survive.
 				throw undefined;
@@ -591,7 +583,7 @@ describe("spinner — cleanup", () => {
 	});
 
 	it("propagates a cursor restoration failure after a successful final line", async () => {
-		const { caught, writes, themeWrites } = stopWithFailingRestore();
+		const { caught, themeWrites } = stopWithFailingRestore();
 
 		expect(caught?.error).toBeInstanceOf(Error);
 		expect(caught?.error).toHaveProperty("message", "restore boom");

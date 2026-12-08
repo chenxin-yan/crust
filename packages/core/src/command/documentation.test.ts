@@ -56,6 +56,11 @@ describe("formatDescription", () => {
 	});
 });
 
+const listedOrHiddenLeaf = (name: string, hidden?: true) =>
+	defineCommand(name, hidden ? { hidden } : {}, (command) => command.action(() => {}));
+
+const leaf = (name: string) => defineCommand(name, (c) => c.action(() => {}));
+
 describe("buildCommandDocumentation", () => {
 	it("builds usage and arg tokens", async () => {
 		const model = await docs(
@@ -150,11 +155,13 @@ describe("buildCommandDocumentation", () => {
 	});
 
 	it("adds <command> to the usage only when a child is listed", async () => {
-		const leaf = (name: string, hidden?: true) =>
-			defineCommand(name, hidden ? { hidden } : {}, (command) => command.action(() => {}));
-		const onlyHidden = await docs(new Crust("app").add(leaf("a", true), leaf("b", true)));
+		const onlyHidden = await docs(
+			new Crust("app").add(listedOrHiddenLeaf("a", true), listedOrHiddenLeaf("b", true)),
+		);
 		expect(onlyHidden.usage).toBe("app");
-		const listedAfterHidden = await docs(new Crust("app").add(leaf("a", true), leaf("b")));
+		const listedAfterHidden = await docs(
+			new Crust("app").add(listedOrHiddenLeaf("a", true), listedOrHiddenLeaf("b")),
+		);
 		expect(listedAfterHidden.usage).toBe("app <command>");
 	});
 
@@ -316,7 +323,6 @@ describe("buildCommandDocumentation", () => {
 	});
 
 	it("lists .group() commands in code order, then the ungrouped ones", async () => {
-		const leaf = (name: string) => defineCommand(name, (c) => c.action(() => {}));
 		const model = await docs(
 			new Crust("app")
 				.add(leaf("misc"))
@@ -424,32 +430,32 @@ describe("buildCommandDocumentation", () => {
 	});
 });
 
-describe("listedChildren", () => {
-	/** A child whose every field but `meta` throws when read. */
-	function metaOnly(name: string, hidden?: true): CommandSnapshot {
-		const unread = (): never => {
-			throw new Error(`read more than the meta of ${name}`);
-		};
-		return {
-			meta: hidden ? { name, hidden } : { name },
-			get hasAction() {
-				return unread();
-			},
-			get args() {
-				return unread();
-			},
-			get flags() {
-				return unread();
-			},
-			get groups() {
-				return unread();
-			},
-			get subCommands() {
-				return unread();
-			},
-		};
-	}
+/** A child whose every field but `meta` throws when read. */
+function metaOnly(name: string, hidden?: true): CommandSnapshot {
+	const unread = (): never => {
+		throw new Error(`read more than the meta of ${name}`);
+	};
+	return {
+		meta: hidden ? { name, hidden } : { name },
+		get hasAction() {
+			return unread();
+		},
+		get args() {
+			return unread();
+		},
+		get flags() {
+			return unread();
+		},
+		get groups() {
+			return unread();
+		},
+		get subCommands() {
+			return unread();
+		},
+	};
+}
 
+describe("listedChildren", () => {
 	it("lists by .group() heading in code order, then the ungrouped ones, reading only each child's meta", () => {
 		const subCommands = {
 			misc: metaOnly("misc"),
@@ -517,11 +523,16 @@ describe("buildCommandDocumentation children", () => {
 	});
 });
 
+const flagNames = (flags: ReturnType<typeof sharedInheritedFlags>) =>
+	flags.map((flag) => flag.name);
+
+const sharedFlagNames = async (app: AnyCrust) =>
+	flagNames(sharedInheritedFlags((await docs(app)).children));
+
 describe("sharedInheritedFlags", () => {
 	const verbose = defineExtension("verbose").flags({
 		verbose: { type: "boolean", recursive: true },
 	});
-	const names = (flags: ReturnType<typeof sharedInheritedFlags>) => flags.map((flag) => flag.name);
 
 	it("returns the flags every command inherits, and its own flags never", async () => {
 		const root = await docs(
@@ -531,7 +542,7 @@ describe("sharedInheritedFlags", () => {
 				.command("test", (test) => test.flags({ watch: { type: "boolean" } }).action(() => {})),
 		);
 
-		expect(names(sharedInheritedFlags(root.children))).toEqual(["verbose"]);
+		expect(flagNames(sharedInheritedFlags(root.children))).toEqual(["verbose"]);
 	});
 
 	it("shares nothing among fewer than two commands", async () => {
@@ -574,15 +585,14 @@ describe("sharedInheritedFlags", () => {
 				)
 				.action(() => {}),
 		);
-		const shared = async (app: AnyCrust) => names(sharedInheritedFlags((await docs(app)).children));
 
 		// The same group under another name is one definition.
-		expect(await shared(new Crust("app").add(strict, strict.as("again")))).toEqual([
+		expect(await sharedFlagNames(new Crust("app").add(strict, strict.as("again")))).toEqual([
 			"org-id",
 			"all",
 		]);
 		// One required and one optional; one with a member the other lacks.
-		expect(await shared(new Crust("app").add(strict, loose))).toEqual([]);
-		expect(await shared(new Crust("app").add(strict, narrow))).toEqual([]);
+		expect(await sharedFlagNames(new Crust("app").add(strict, loose))).toEqual([]);
+		expect(await sharedFlagNames(new Crust("app").add(strict, narrow))).toEqual([]);
 	});
 });

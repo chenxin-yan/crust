@@ -21,6 +21,10 @@ import { discoverLazyCommands, execScriptBuild } from "./bundle.ts";
 import type { BundleSettings } from "./bundle.ts";
 import { commandModuleSource } from "./lazy-commands.ts";
 
+const READS = (name: string, foreign: string) =>
+	`const ${name} reads ${foreign} as the module loads`;
+const RUNS = (name: string) => `runs code as it loads (const ${name})`;
+
 describe("commandModuleSource", () => {
 	const core = 'import { defineCommand } from "@crustjs/core";\n';
 	const deploy = (recipeBody: string) =>
@@ -161,8 +165,6 @@ describe("commandModuleSource", () => {
 
 	// What a top-level const reads as the module loads must be the module's own: from source the
 	// value is taken at start-up, behind a stand-in when the command first runs.
-	const READS = (name: string, foreign: string) =>
-		`const ${name} reads ${foreign} as the module loads`;
 	const saving = (declaration: string) =>
 		`${core}import { value } from "./state.ts";\n${declaration}\nexport const show = defineCommand("show", {}, (c) => c.action(({ stdout }) => stdout(String(saved))));\n`;
 	it.each([
@@ -183,7 +185,6 @@ describe("commandModuleSource", () => {
 	});
 
 	// Converting an object to text calls its toString, which is code that runs as the module loads.
-	const RUNS = (name: string) => `runs code as it loads (const ${name})`;
 	it.each([
 		[
 			"a template substitution that is an object",
@@ -345,17 +346,48 @@ const lazyLines = (logged: ReadonlyArray<string>) =>
 			: [];
 	});
 
+const settings = (cwd: string): BundleSettings => ({
+	cwd,
+	minify: false,
+	envFiles: [],
+	define: {},
+	bunPlugins: [],
+	external: [],
+});
+
+/** A module that defines and exports the command `name`, which prints its name. */
+const command = (name: string, body = "") =>
+	`import { defineCommand } from "@crustjs/core";\n${body}export const ${name} = defineCommand("${name}", { description: "Run ${name}" }, (c) => c.action(({ stdout }) => stdout("${name}")));\n`;
+
+/** A module that exports a `list` command, which prints `group`. */
+const listModule = (group: string, body = "") =>
+	`import { defineCommand } from "@crustjs/core";\n${body}export const list = defineCommand("list", { description: "List ${group}" }, (c) => c.action(({ stdout }) => stdout("${group}")));\n`;
+
+/** A module that exports the command `name`, parent of the `list` in `<name>-list.ts`. */
+const groupModule = (name: string, more = "") =>
+	`import { defineCommand } from "@crustjs/core";\nimport { list } from "./${name}-list.ts";\nexport const ${name} = defineCommand("${name}", { description: "Manage ${name}" }, (c) => c.add(list)${more});\n`;
+
+/** A module that exports a `hello` command, which prints `platform`. */
+const helloModule = (platform: string) =>
+	`import { defineCommand } from "@crustjs/core";\nexport const hello = defineCommand("hello", { description: "Run hello" }, (c) => c.action(({ stdout }) => stdout("${platform}")));\n`;
+
+/** What the `resolved` command of a Node bundle prints. */
+const resolvedOutput = (bundle: string) =>
+	spawnSync(node!, [bundle, "resolved"], { encoding: "utf8", timeout: 10_000 }).stdout;
+
+/** Runs a Node bundle without colour. */
+const runBundle = (bundle: string, args: Array<string>, env: Record<string, string> = {}) => {
+	const result = spawnSync(node!, [bundle, ...args], {
+		encoding: "utf8",
+		timeout: 10_000,
+		env: { ...process.env, ...env, NO_COLOR: "1" },
+	});
+	return { stdout: result.stdout, stderr: result.stderr, status: result.status };
+};
+
 describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-lazy-commands-"));
 	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
-	const settings = (cwd: string): BundleSettings => ({
-		cwd,
-		minify: false,
-		envFiles: [],
-		define: {},
-		bunPlugins: [],
-		external: [],
-	});
 	const project = (name: string, files: Record<string, string>): string => {
 		const dir = join(tmpDir, name);
 		mkdirSync(join(dir, "node_modules", "@crustjs"), { recursive: true });
@@ -366,17 +398,11 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		}
 		return dir;
 	};
-	const command = (name: string, body = "") =>
-		`import { defineCommand } from "@crustjs/core";\n${body}export const ${name} = defineCommand("${name}", { description: "Run ${name}" }, (c) => c.action(({ stdout }) => stdout("${name}")));\n`;
 
 	// Two commands named `list`, an `.as()` copy through a barrel, a `require()`d module, a module
 	// that imports the entry, `.command()` children, and an Extension's command: a name alone would not say which module
 	// defines which, and asking a module for its exports would wait on the entry for ever.
 	it("prints each command with the module that defines it and whether it loads on use", async () => {
-		const list = (group: string, body = "") =>
-			`import { defineCommand } from "@crustjs/core";\n${body}export const list = defineCommand("list", { description: "List ${group}" }, (c) => c.action(({ stdout }) => stdout("${group}")));\n`;
-		const group = (name: string, more = "") =>
-			`import { defineCommand } from "@crustjs/core";\nimport { list } from "./${name}-list.ts";\nexport const ${name} = defineCommand("${name}", { description: "Manage ${name}" }, (c) => c.add(list)${more});\n`;
 		const dir = project("tree", {
 			"package.json": JSON.stringify({
 				name: "treeapp",
@@ -384,16 +410,19 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 				bin: { treeapp: "cli.ts" },
 				crust: { runtime: "node", artifact: "package" },
 			}),
-			"db.ts": group("db", '.command("ping", {}, (p) => p.action(({ stdout }) => stdout("pong")))'),
-			"db-list.ts": list("db"),
-			"user.ts": group("user"),
-			"user-list.ts": list("user", 'console.error("[load] user-list");\n'),
-			"admin.ts": group("admin"),
-			"team.ts": group("team"),
-			"team-list.ts": list("team", 'console.error("[load] team-list");\n'),
+			"db.ts": groupModule(
+				"db",
+				'.command("ping", {}, (p) => p.action(({ stdout }) => stdout("pong")))',
+			),
+			"db-list.ts": listModule("db"),
+			"user.ts": groupModule("user"),
+			"user-list.ts": listModule("user", 'console.error("[load] user-list");\n'),
+			"admin.ts": groupModule("admin"),
+			"team.ts": groupModule("team"),
+			"team-list.ts": listModule("team", 'console.error("[load] team-list");\n'),
 			// In the project, though its name starts with two dots.
 			"..dots.ts": command("dots"),
-			"admin-list.ts": list("admin", 'console.error("[load] admin-list");\n'),
+			"admin-list.ts": listModule("admin", 'console.error("[load] admin-list");\n'),
 			"group.ts":
 				'import { defineCommand } from "@crustjs/core";\nexport const group = defineCommand("group", { description: "Group" }, (c) => c.command("info", {}, (i) => i.action(({ stdout }) => stdout("info"))));\n',
 			"hello.ts": command("hello"),
@@ -471,8 +500,6 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 
 	// The entry runs in Bun, so it defines `hello` in on-bun.ts; the Node target bundles on-node.ts.
 	it("leaves a command unchecked when Bun defines it in a file the target does not load", async () => {
-		const hello = (platform: string) =>
-			`import { defineCommand } from "@crustjs/core";\nexport const hello = defineCommand("hello", { description: "Run hello" }, (c) => c.action(({ stdout }) => stdout("${platform}")));\n`;
 		const dir = project("conditional-command", {
 			"package.json": JSON.stringify({
 				name: "condapp",
@@ -481,8 +508,8 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 				imports: { "#hello": { bun: "./on-bun.ts", default: "./on-node.ts" } },
 				crust: { runtime: "node", artifact: "package" },
 			}),
-			"on-bun.ts": hello("bun"),
-			"on-node.ts": hello("node"),
+			"on-bun.ts": helloModule("bun"),
+			"on-node.ts": helloModule("node"),
 			"cli.ts":
 				'import { Crust } from "@crustjs/core";\nimport { hello } from "#hello";\nawait new Crust("condapp", { description: "Cond" }).add(hello).execute();\n',
 		});
@@ -737,10 +764,8 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			lazyCommands: modules,
 		});
 		await execScriptBuild("node", join(dir, "cli.ts"), eagerBundle, settings(dir));
-		const run = (bundle: string) =>
-			spawnSync(node!, [bundle, "resolved"], { encoding: "utf8", timeout: 10_000 }).stdout;
-		expect(run(lazyBundle)).toBe("alias base internal sibling 1.2.3\n");
-		expect(run(lazyBundle)).toBe(run(eagerBundle));
+		expect(resolvedOutput(lazyBundle)).toBe("alias base internal sibling 1.2.3\n");
+		expect(resolvedOutput(lazyBundle)).toBe(resolvedOutput(eagerBundle));
 	}, 60_000);
 
 	it.each([
@@ -972,8 +997,8 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 				lazyCommands: modules,
 			});
 			expect(readdirSync(join(dir, "out"))).toEqual(["cli.js"]);
-			const run = (command: string) =>
-				spawnSync(target === "bun" ? bun! : node!, [outfile, command], {
+			const run = (name: string) =>
+				spawnSync(target === "bun" ? bun! : node!, [outfile, name], {
 					encoding: "utf8",
 					timeout: 10_000,
 					env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
@@ -1014,14 +1039,6 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			lazyCommands: modules,
 		});
 		await execScriptBuild("node", join(dir, "cli.ts"), eagerBundle, settings(dir));
-		const run = (bundle: string, args: Array<string>, env: Record<string, string> = {}) => {
-			const result = spawnSync(node!, [bundle, ...args], {
-				encoding: "utf8",
-				timeout: 10_000,
-				env: { ...process.env, ...env, NO_COLOR: "1" },
-			});
-			return { stdout: result.stdout, stderr: result.stderr, status: result.status };
-		};
 		for (const args of [
 			["deploy", "x"],
 			["ship", "x"],
@@ -1031,30 +1048,30 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			["deploy", "--help"],
 			["nope"],
 		]) {
-			expect(run(lazyBundle, args)).toEqual(run(eagerBundle, args));
+			expect(runBundle(lazyBundle, args)).toEqual(runBundle(eagerBundle, args));
 		}
 		// The tree, the app, a second importer and the definition's second export name hold the same stub; the command module (and the
 		// heavy module it imports) loads only when a command needs it.
-		expect(JSON.parse(run(lazyBundle, ["check"]).stdout)).toEqual({
+		expect(JSON.parse(runBundle(lazyBundle, ["check"]).stdout)).toEqual({
 			same: true,
 			alias: true,
 			app: true,
 			loaded: [],
 		});
-		expect(JSON.parse(run(eagerBundle, ["check"]).stdout)).toEqual({
+		expect(JSON.parse(runBundle(eagerBundle, ["check"]).stdout)).toEqual({
 			same: true,
 			alias: true,
 			app: true,
 			loaded: ["heavy"],
 		});
-		expect(run(lazyBundle, ["at"]).stdout).toBe('group deploy ["heavy"]\n');
+		expect(runBundle(lazyBundle, ["at"]).stdout).toBe('group deploy ["heavy"]\n');
 		// A module that throws as it loads now throws when its command is routed to.
 		const boom = { LAZY_BOOM: "1" };
-		expect(run(lazyBundle, ["deploy", "x"], boom)).toMatchObject({ status: 1 });
-		expect(run(lazyBundle, ["deploy", "x"], boom).stderr).toContain("boom at load");
-		expect(run(lazyBundle, ["group", "--help"], boom)).toEqual(
-			run(eagerBundle, ["group", "--help"]),
+		expect(runBundle(lazyBundle, ["deploy", "x"], boom)).toMatchObject({ status: 1 });
+		expect(runBundle(lazyBundle, ["deploy", "x"], boom).stderr).toContain("boom at load");
+		expect(runBundle(lazyBundle, ["group", "--help"], boom)).toEqual(
+			runBundle(eagerBundle, ["group", "--help"]),
 		);
-		expect(run(eagerBundle, ["group", "--help"], boom).stderr).toContain("boom at load");
+		expect(runBundle(eagerBundle, ["group", "--help"], boom).stderr).toContain("boom at load");
 	}, 60_000);
 });

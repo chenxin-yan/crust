@@ -192,6 +192,15 @@ describe("sizes", () => {
 	});
 });
 
+/** An installed package's manifest for the fake npm's `FAKE_NPM_TREE`. */
+function installedManifest(name: string, unpacked: number, dependencies?: Record<string, string>) {
+	const fields: Manifest = { name, exports: {}, "x-unpacked": unpacked };
+	if (dependencies) {
+		fields.dependencies = dependencies;
+	}
+	return fields;
+}
+
 describe("sizes-published", () => {
 	it("only treats npm E404 responses as unpublished", async () => {
 		const notFound = await run(["sizes-published", fixtureRoot], "E404");
@@ -206,24 +215,20 @@ describe("sizes-published", () => {
 	});
 
 	it("counts a nested and a hoisted copy of one dependency as separate installed bytes", async () => {
-		const manifest = (name: string, unpacked: number, dependencies?: Record<string, string>) => {
-			const fields: Manifest = { name, exports: {}, "x-unpacked": unpacked };
-			if (dependencies) {
-				fields.dependencies = dependencies;
-			}
-			return fields;
-		};
 		// package -> b, d@1 (hoisted); b -> d@2 (nested under b). All four are installed.
 		const result = await run(["sizes-published", fixtureRoot], undefined, {
-			"node_modules/@fixture/package/package.json": manifest("@fixture/package", 100, {
+			"node_modules/@fixture/package/package.json": installedManifest("@fixture/package", 100, {
 				"@fixture/b": "^1.0.0",
 				"@fixture/d": "^1.0.0",
 			}),
-			"node_modules/@fixture/b/package.json": manifest("@fixture/b", 10, {
+			"node_modules/@fixture/b/package.json": installedManifest("@fixture/b", 10, {
 				"@fixture/d": "^2.0.0",
 			}),
-			"node_modules/@fixture/b/node_modules/@fixture/d/package.json": manifest("@fixture/d", 2),
-			"node_modules/@fixture/d/package.json": manifest("@fixture/d", 1),
+			"node_modules/@fixture/b/node_modules/@fixture/d/package.json": installedManifest(
+				"@fixture/d",
+				2,
+			),
+			"node_modules/@fixture/d/package.json": installedManifest("@fixture/d", 1),
 		});
 		expect(result.stderr).toBe("");
 		expect(entry(parseJsonText(result.stdout), "@fixture/package").footprint).toBe(113);
