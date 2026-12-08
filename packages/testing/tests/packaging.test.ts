@@ -23,12 +23,7 @@ const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 function packageDir(name: string, from: string): string {
 	return dirname(createRequire(import.meta.url).resolve(`${name}/package.json`, { paths: [from] }));
 }
-// @types/node is only reachable through @types/bun → bun-types in pnpm's
-// isolated store, which keeps it beside its undici-types dependency.
-const nodeTypes = packageDir(
-	"@types/node",
-	packageDir("bun-types", packageDir("@types/bun", repoRoot)),
-);
+const nodeTypes = packageDir("@types/node", repoRoot);
 
 const ROOT_CONSUMER = `import { Crust } from "@crustjs/core";
 import { captureExecute, type CapturedExecute } from "@crustjs/testing";

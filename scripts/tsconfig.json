@@ -3,7 +3,8 @@
 	"compilerOptions": {
 		"declaration": false,
 		"isolatedDeclarations": false,
-		"allowJs": true
+		"allowJs": true,
+		"types": ["bun"]
 	},
 	"include": [".", "../vite.config.ts", "../vite.shared.ts", "../packages/*/vite.config.ts"]
 }

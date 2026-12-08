@@ -215,6 +215,9 @@ importers:
       '@types/bun':
         specifier: ^1.4.5
         version: 1.4.5
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
       knip:
         specifier: ^6.53.0
         version: 6.53.0(@clack/prompts@1.9.0)

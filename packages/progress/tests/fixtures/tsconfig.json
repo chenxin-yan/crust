@@ -1,0 +1,7 @@
+{
+	"extends": "../../../internal-config/tsconfig.base.json",
+	"compilerOptions": {
+		"types": ["bun"]
+	},
+	"files": ["run-in-terminal.ts"]
+}

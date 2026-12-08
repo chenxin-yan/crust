@@ -80,7 +80,7 @@ function stubFetch(
 			method: init.method ?? "GET",
 			headers: Object.fromEntries(new Headers(init.headers)),
 			body:
-				init.body === undefined
+				init.body === null || init.body === undefined
 					? undefined
 					: typeof init.body === "string"
 						? init.body

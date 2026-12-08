@@ -23,6 +23,7 @@ type SeaProcess = {
  */
 export function isCompiledExecutable(): boolean {
 	// SAFETY: the global is optional and every access below is optional-chained.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node's types declare no `Bun` global; this describes the optional one Bun provides.
 	const { Bun } = globalThis as StandaloneGlobals;
 	// Bun serves the embedded entry from a virtual filesystem (`/$bunfs/` on POSIX,
 	// `B:/~BUN/` on Windows), which leaves no real source path to walk from.

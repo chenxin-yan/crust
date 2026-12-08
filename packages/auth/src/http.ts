@@ -82,7 +82,7 @@ export async function requestJson(
 		const response = await fetchImpl(url, {
 			method: init.method,
 			headers: { accept: "application/json", ...init.headers },
-			body: init.body,
+			body: init.body ?? null,
 			redirect: "manual",
 			signal: link.signal,
 		});

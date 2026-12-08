@@ -31,6 +31,7 @@ interface BunSecrets {
 const ENTRY = "credentials-key";
 
 async function load(): Promise<KeyringBackend | undefined> {
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node's types declare no `Bun` global; this describes the optional one Bun provides.
 	const secrets = (globalThis as { Bun?: { secrets?: BunSecrets } }).Bun?.secrets;
 	if (secrets) {
 		return {

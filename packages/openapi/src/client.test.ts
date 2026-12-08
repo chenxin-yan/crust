@@ -352,7 +352,7 @@ describe("api client auth headers and bodies", () => {
 			await withApi(
 				() => ({}),
 				async (api) => {
-					await api.fetch("/me", { method: "POST", body });
+					await api.fetch("/me", { method: "POST", body: body ?? null });
 				},
 			);
 			expect(getBuiltinModule).not.toHaveBeenCalledWith("node:util");

@@ -82,6 +82,7 @@ if (mode === "login") {
 	}
 } else if (mode === "delete") {
 	const bun = (
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node's types declare no `Bun` global; this describes the optional one Bun provides.
 		globalThis as {
 			Bun?: { secrets?: { delete(options: { service: string; name: string }): Promise<boolean> } };
 		}

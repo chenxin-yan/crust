@@ -37,6 +37,7 @@ function withBunMain<T>(value: string, run: () => T): T {
 	try {
 		return run();
 	} finally {
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node's types declare no `Bun` global; this describes the optional one Bun provides.
 		delete (globalThis as { Bun?: unknown }).Bun;
 	}
 }

@@ -99,6 +99,10 @@ function stringWidthJs(input: string): number {
 	return width;
 }
 
+interface BunStringWidth {
+	stringWidth(value: string, options?: { countAnsiEscapeCodes?: boolean }): number;
+}
+
 /** Measure terminal columns, ignoring ANSI escapes. */
 export function stringWidth(input: string): number {
 	// Prefer Bun's native stringWidth when the Bun global is present; fall back
@@ -109,12 +113,7 @@ export function stringWidth(input: string): number {
 	// conditions ("bun" vs "default"), not runtime guards — guards always ship
 	// the fallback in the bundle.
 	// SAFETY: this only describes the optional Bun global; optional access preserves portability.
-	const bun = (
-		globalThis as {
-			Bun?: {
-				stringWidth(value: string, options?: { countAnsiEscapeCodes?: boolean }): number;
-			};
-		}
-	).Bun;
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node's types declare no `Bun` global; this describes the optional one Bun provides.
+	const bun = (globalThis as { Bun?: BunStringWidth }).Bun;
 	return bun?.stringWidth(input, { countAnsiEscapeCodes: false }) ?? stringWidthJs(input);
 }

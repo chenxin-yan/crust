@@ -269,7 +269,7 @@ export function apiClientContext(
 			url,
 			init: {
 				...init,
-				body: snapshot(init.body),
+				body: snapshot(init.body) ?? null,
 				headers: new Headers(init.headers),
 				signal: init.signal ?? input.signal,
 			},
@@ -288,7 +288,7 @@ export function apiClientContext(
 				throw new TypeError(`Cannot request ${target.href}: only http: and https: URLs`);
 			}
 			const headers = new Headers(from.init.headers);
-			let { method = "GET", body } = from.init;
+			let { method = "GET", body = null } = from.init;
 			if (status !== undefined) {
 				if (from.redirects === MAX_REDIRECTS) {
 					throw new TypeError(`fetch ${from.url.href}: too many redirects`);
