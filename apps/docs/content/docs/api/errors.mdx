@@ -163,7 +163,7 @@ When `onError` runs:
 
 - Extension `setup`, flag handler, `noAction`, `defaults`, and `preRun` failures, and validation, Context setup, action, and `.output()` failures: before `postRun`, while Contexts are live.
 - `postRun` and disposal failures: after cleanup, when Context pulls reject.
-- Routing and argv syntax failures: with empty `args` and `flags` and no Contexts. `command` is the routed command when routing succeeded, and the root otherwise.
+- Routing and argv syntax failures: with no Contexts, empty `args`, and in `flags` each flag the command line gave whose value converts, with source `argv`; no environment value or default applies. A malformed token gives nothing, and flags end at `--` or the first passthrough word. `command` is the routed command, or after an unknown command the last command routing matched.
 
 Argv syntax failures are unknown flags, missing option values, a value given to a boolean or count flag, and negating a flag that is not negatable. An invalid argv or environment value (conversion, `min`/`max`, `choices`, `parse`) is also `PARSE`, but surfaces during validation: after flag handlers and `preRun`, with live Contexts, so a `--help` handler still runs first. See [error handling](/docs/guide/error-handling) for worked examples.
 

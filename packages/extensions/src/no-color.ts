@@ -1,5 +1,5 @@
 import { CrustError, defineExtension } from "@crustjs/core";
-import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
+import type { ExtensionContext, ExtensionFactory, NoKeys, ParsedFlagValue } from "@crustjs/core";
 
 // A constant, not `noColor.id`: code that only renders must not keep the Extension's definition in a bundle.
 const NO_COLOR = "crust:no-color";
@@ -65,25 +65,23 @@ function applyColorFlag(flagValue: boolean): () => void {
 }
 
 /**
- * Run `render` under the `--color` or `--no-color` typed before `--`, for output printed after a
- * failure that ended the run before `noColor()`'s setup applied the flag. The last one typed wins.
+ * Run `render` under the `--color` or `--no-color` the command line gave, for output printed after
+ * a failure that ended the run before `noColor()`'s setup applied the flag. The last one typed wins.
  */
 export async function withTypedColorFlag<T>(
 	context: ExtensionContext,
 	render: () => Promise<T>,
 ): Promise<T> {
-	if (context.command.flags.color?.extension !== NO_COLOR) {
+	const flags: Readonly<Record<string, ParsedFlagValue>> = context.flags;
+	const flagValue = flags.color;
+	if (
+		context.command.flags.color?.extension !== NO_COLOR ||
+		typeof flagValue !== "boolean" ||
+		context.sources.flags.color !== "argv"
+	) {
 		return render();
 	}
-	const end = context.argv.indexOf("--");
-	// shortcut: a `--color` or `--no-color` meant for a passthrough argument counts too, since the hook cannot see where passthrough starts; upgrade if Core reports that boundary.
-	const words = end === -1 ? context.argv : context.argv.slice(0, end);
-	const on = words.lastIndexOf("--color");
-	const off = words.lastIndexOf("--no-color");
-	if (on === off) {
-		return render();
-	}
-	const restore = applyColorFlag(on > off);
+	const restore = applyColorFlag(flagValue);
 	try {
 		return await render();
 	} finally {

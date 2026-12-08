@@ -3,6 +3,7 @@ import { captureExecute } from "@crustjs/testing";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { didYouMean } from "./did-you-mean.ts";
+import { renderHelp } from "./help.ts";
 import { jsonInput } from "./json-input.ts";
 import { json } from "./json.ts";
 import { noColor } from "./no-color.ts";
@@ -97,9 +98,9 @@ describe("didYouMean", () => {
 		expect(stderr).not.toContain('Did you mean "issue"?');
 	});
 
-	it("renders canonical suggestion and help to stdout in help mode", async () => {
+	it("renders canonical suggestion and help to stdout with a help renderer", async () => {
 		const app = new Crust("app")
-			.extend(didYouMean({ mode: "help" }))
+			.extend(didYouMean({ help: renderHelp }))
 			.add(defineCommand("issue", { aliases: ["issues"] }, (cmd) => cmd.action(() => {})));
 
 		const { stdout, stderr, exitCode } = await captureExecute(app, ["issuee"]);
@@ -111,10 +112,10 @@ describe("didYouMean", () => {
 		expect(exitCode).toBe(2);
 	});
 
-	it("renders help without color for a typed --no-color in help mode", async () => {
+	it("renders help without color for a typed --no-color with a help renderer", async () => {
 		const app = new Crust("app")
 			.extend(noColor())
-			.extend(didYouMean({ mode: "help" }))
+			.extend(didYouMean({ help: renderHelp }))
 			.add(defineCommand("issue", (cmd) => cmd.action(() => {})));
 
 		const { stdout, exitCode } = await captureExecute(app, ["issuee", "--no-color"], {
@@ -255,7 +256,7 @@ describe("didYouMean", () => {
 	describe.each([
 		["before", [didYouMean(), json()]],
 		["after", [json(), didYouMean()]],
-		["before, in help mode,", [didYouMean({ mode: "help" }), json()]],
+		["before, with a help renderer,", [didYouMean({ help: renderHelp }), json()]],
 	] as const)("an unknown command under --json, listed %s json()", (_, extensions) => {
 		const app = () =>
 			new Crust("app")
@@ -303,6 +304,22 @@ describe("didYouMean", () => {
 
 			expect(`${stdout}${stderr}`).toContain('Unknown command "delpoy". Did you mean "deploy"?');
 		});
+	});
+
+	it("prints JSON for an unknown nested command under a root that takes passthrough words", async () => {
+		const app = new Crust("app")
+			.extend(didYouMean(), json())
+			.args({ name: "words", type: "string", variadic: "passthrough" })
+			.command("math", (m) => m.add(defineCommand("add", (c) => c.action(() => {}))))
+			.action(() => {});
+
+		const { stderr, exitCode } = await captureExecute(app, ["math", "ad", "--json"]);
+
+		expect(JSON.parse(stderr)).toMatchObject({
+			code: "COMMAND_NOT_FOUND",
+			message: 'Unknown command "ad". Did you mean "add"?',
+		});
+		expect(exitCode).toBe(2);
 	});
 
 	it("suggests once when an application throws the same error again", async () => {

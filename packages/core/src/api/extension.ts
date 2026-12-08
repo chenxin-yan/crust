@@ -140,7 +140,7 @@ export interface ExtensionContext<
 	 */
 	readonly rootCommand: RootCommandSnapshot<MetaKeys>;
 	/**
-	 * Snapshot of the resolved command (the root when routing failed).
+	 * Snapshot of the resolved command (after an unknown command, the last command routing matched).
 	 *
 	 * @example
 	 * ```ts
@@ -210,8 +210,8 @@ export interface ExtensionContext<
 	 * Where each current value came from, keyed by declared argument name and canonical flag
 	 * name; a name without a value is absent. `argv` covers aliases, `--no-<name>`, and
 	 * `--tags ""`. It reads live:
-	 * after {@link ExtensionContext.bindInput}, supplied keys report `bound`. Empty in `onError`
-	 * after a routing or argv-syntax failure.
+	 * after {@link ExtensionContext.bindInput}, supplied keys report `bound`. In `onError` after a
+	 * routing or argv-syntax failure, `args` is empty and `flags` names what argv gave.
 	 *
 	 * @example `{ args: { target: "argv" }, flags: { trace: "env", port: "default" } }`
 	 */
@@ -572,7 +572,8 @@ export interface ExtensionHooks<
 	 * returned function throws.
 	 *
 	 * Every flag is optional here: routing or syntax-parse failures render with a fallback
-	 * context whose `flags` are empty.
+	 * context whose `flags` hold only those the command line gave whose values convert; no
+	 * environment value or default applies there.
 	 */
 	readonly onError?:
 		| ((

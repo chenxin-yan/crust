@@ -37,3 +37,16 @@ it("bundles the search ranking only into a CLI that extends search()", () => {
 	expect(withSearch.split(RANKING)).toHaveLength(2);
 	expect(withSearch.split(RENDERER)).toHaveLength(2);
 }, 60_000);
+
+// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
+it("bundles the help renderer only into a CLI that extends help()", () => {
+	const define = { __CRUST_BUILT__: "true" };
+	bundleBudget({ name: "help()", source: cli("help"), target: "bun", define, present: ["Usage:"] });
+	bundleBudget({
+		name: "didYouMean()",
+		source: cli("didYouMean"),
+		target: "bun",
+		define,
+		absent: ["Usage:"],
+	});
+}, 60_000);

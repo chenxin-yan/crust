@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 
-import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
+import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { parseJsonText } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -630,6 +630,71 @@ describe("help", () => {
 		const unknownCommand = await captureExecute(app, ["deplyo", "--help"]);
 		expect(unknownCommand.stdout).toBe("");
 		expect(unknownCommand.exitCode).toBe(2);
+	});
+
+	it("reads -h as Core's parser does after a mistyped flag", async () => {
+		const app = new Crust("app")
+			.extend(help())
+			.command("deploy", { description: "Deploy" }, (cmd) =>
+				cmd.flags({ verbose: { type: "boolean", short: "v" } }).action(() => {}),
+			)
+			.command("exec", { description: "Exec" }, (cmd) =>
+				cmd.args({ name: "words", type: "string", variadic: "passthrough" }).action(() => {}),
+			);
+
+		// A cluster of declared shorts gives each of them.
+		const cluster = await captureExecute(app, ["deploy", "--forc", "-vh"]);
+		expect(cluster.stdout).toContain("app deploy - Deploy");
+		expect(cluster.exitCode).toBe(2);
+		// One undeclared short makes the whole cluster malformed, its `h` included.
+		const invalid = await captureExecute(app, ["deploy", "-xh"]);
+		expect(invalid).toEqual({ stdout: "", stderr: 'Error: Unknown flag "-x"\n', exitCode: 2 });
+		// After the first passthrough word, `--help` belongs to the wrapped command.
+		const passthrough = await captureExecute(app, ["exec", "--bogus", "tool", "--help"]);
+		expect(passthrough).toEqual({
+			stdout: "",
+			stderr: 'Error: Unknown flag "--bogus"\n',
+			exitCode: 2,
+		});
+	});
+
+	it("leaves a PARSE error an action throws alone when `help` was bound, not typed", async () => {
+		const binder = defineExtension("binder").setup((ctx) => {
+			ctx.bindInput({ flags: { help: true } });
+		});
+		const app = new Crust("app").extend(help(), binder).action(() => {
+			throw new CrustError("PARSE", "bad input");
+		});
+
+		expect(await captureExecute(app, [])).toEqual({
+			stdout: "",
+			stderr: "Error: bad input\n",
+			exitCode: 2,
+		});
+	});
+
+	it("styles standalone help for process.stdout, and for a given stream instead", async () => {
+		vi.stubEnv("FORCE_COLOR", undefined);
+		vi.stubEnv("NO_COLOR", undefined);
+		vi.stubEnv("TERM", "xterm");
+		const stdoutIsTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+		Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: true });
+		try {
+			const snapshot = await new Crust("app").action(() => {}).snapshot();
+			expect(await renderHelp(snapshot)).toContain("\u001b[1mapp\u001b[22m");
+			expect(await renderHelp(snapshot, undefined, { columns: 50 })).toContain("\u001b[1m");
+			// A redirected Node.js stream reports no `isTTY` at all.
+			expect(await renderHelp(snapshot, undefined, { output: {} })).not.toContain("\u001b[");
+			expect(await renderHelp(snapshot, undefined, { output: { isTTY: true } })).toContain(
+				"\u001b[1m",
+			);
+		} finally {
+			if (stdoutIsTTY) {
+				Object.defineProperty(process.stdout, "isTTY", stdoutIsTTY);
+			} else {
+				Reflect.deleteProperty(process.stdout, "isTTY");
+			}
+		}
 	});
 
 	it("help that wins over a mistyped flag follows a typed --no-color or --color", async () => {

@@ -136,8 +136,9 @@ export function suggestCommand(error: CrustError<"COMMAND_NOT_FOUND">): void {
 export async function reportUnknownCommand(
 	error: CrustError<"COMMAND_NOT_FOUND">,
 	context: ExtensionContext,
-	mode: "error" | "help",
-	renderHelp: (command: CommandSnapshot, path: ReadonlyArray<string>) => Promise<string>,
+	renderHelp:
+		| ((command: CommandSnapshot, path: ReadonlyArray<string>) => Promise<string>)
+		| undefined,
 ): Promise<void> {
 	const details = error.details;
 	const suggestion = findSuggestion(
@@ -150,7 +151,7 @@ export async function reportUnknownCommand(
 		message += ` Did you mean "${suggestion}"?`;
 	}
 
-	if (mode === "help") {
+	if (renderHelp) {
 		context.stdout(message);
 		context.stdout("");
 		context.stdout(await renderHelp(details.parentCommand, details.commandPath));

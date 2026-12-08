@@ -427,7 +427,7 @@ Dynamic or conditional records do not claim typed ownership of hook values. An o
 
 ### `ValueSource`
 
-`"argv" | "run" | "env" | "bound" | "default"`: where an argument's or flag's current value came from, as reported live by [`ExtensionContext.sources`](#extensioncontext) (keyed by argument name and canonical flag name; absent when no source gave a value, and empty in `onError` after a routing or argv syntax failure).
+`"argv" | "run" | "env" | "bound" | "default"`: where an argument's or flag's current value came from, as reported live by [`ExtensionContext.sources`](#extensioncontext) (keyed by argument name and canonical flag name; absent when no source gave a value). In `onError` after a routing or argv syntax failure, `args` is empty and `flags` reports `argv` for each flag the command line gave.
 
 | Source    | Meaning                                                                              |
 | --------- | ------------------------------------------------------------------------------------ |
@@ -473,7 +473,7 @@ Hints from every Extension are kept, in `.extend()` order. They supply no value 
 
 <auto-type-table path="../../../../../packages/core/src/api/extension.ts" name="Renderer" />
 
-Returned by an Extension's [`.renderer()`](/docs/guide/extensions#renderers) selector. Extension `ctx.stdout` and `ctx.stderr` bypass it; action and Context output written before the selector resolves is buffered and passed through the chosen renderer. Routing and argv syntax failures render by default, omitted optional methods fall back to Core's defaults, and exit codes do not change.
+Returned by an Extension's [`.renderer()`](/docs/guide/extensions#renderers) selector. Extension `ctx.stdout` and `ctx.stderr` bypass it; action and Context output written before the selector resolves is buffered and passed through the chosen renderer. Routing and argv syntax failures are printed by an `onError` hook's function or by Core's default, never by the renderer's `error`; omitted optional methods fall back to Core's defaults, and exit codes do not change.
 
 ### `ExtensionHandleOptions`
 

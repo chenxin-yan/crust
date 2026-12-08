@@ -1845,10 +1845,14 @@ describe("Extension named hooks", () => {
 			expect(received).toEqual([empty, empty]);
 		});
 
-		it("is empty in the routing-failure onError context", async () => {
+		it("names what argv gave in the onError context after an argv syntax failure", async () => {
 			const { app, seen } = recordingApp();
-			await app.execute({ argv: ["--nope"], io: { stderr: { write() {} } } });
-			expect(seen).toEqual([{ args: {}, flags: {} }]);
+			await app.execute({
+				argv: ["-V", "--nope", "--port", "8080"],
+				io: { stderr: { write() {} } },
+			});
+			// Neither the default of `name` nor an environment value: only what argv gave.
+			expect(seen).toEqual([{ args: {}, flags: { verbose: "argv", port: "argv" } }]);
 			expect(seen[0]?.flags.constructor).toBeUndefined();
 		});
 
@@ -2810,6 +2814,21 @@ const failingApp = () =>
 		throw new Error("boom");
 	});
 
+/** An Extension that records what its `onError` hook saw. */
+function onErrorObserver() {
+	const seen: Array<{ command: string; path: ReadonlyArray<string>; flags: object }> = [];
+	const observer = defineExtension("observer")
+		.flags({ trace: { type: "boolean" }, tag: { type: "string", multiple: true } })
+		.onError((_error, ctx) => {
+			seen.push({
+				command: ctx.command.meta.name,
+				path: ctx.commandPath,
+				flags: { ...ctx.flags },
+			});
+		});
+	return { seen, observer };
+}
+
 describe("Extension onError hooks", () => {
 	let originalExitCode: number | string | null | undefined;
 	let stderrChunks: Array<string>;
@@ -2980,7 +2999,7 @@ describe("Extension onError hooks", () => {
 		expect(process.exitCode).toBe(1);
 	});
 
-	it("sees the routed command when its argv fails to parse, and the root when routing fails", async () => {
+	it("sees the routed command when its argv fails to parse, and the last one matched when routing fails", async () => {
 		const seen: Array<{ name: string; path: ReadonlyArray<string>; error: string }> = [];
 		const observer = defineExtension("observer").onError((error, ctx) => {
 			seen.push({
@@ -3010,6 +3029,82 @@ describe("Extension onError hooks", () => {
 				error: 'Unknown flag "--force"; flags of subcommand "leaf" go after its name',
 			},
 		]);
+	});
+
+	describe("flags after routing or argv syntax fails", () => {
+		const quiet = { stderr: { write() {} } };
+		it("gives the flags on either side of a bad token and resolves no default", async () => {
+			const { seen, observer } = onErrorObserver();
+			const parseDefault = vi.fn((text: string) => {
+				throw new Error(`unreadable ${text}`);
+			});
+			const app = new Crust("cli")
+				.extend(observer)
+				.flags({ level: { type: "string", default: "info", parse: parseDefault } })
+				.args({ name: "file", type: "string", default: "x", parse: parseDefault })
+				.action(() => {});
+
+			await app.execute({ argv: ["--trace", "--bogus", "--tag", "a"], io: quiet });
+			expect(seen).toEqual([{ command: "cli", path: ["cli"], flags: { trace: true, tag: ["a"] } }]);
+			expect(parseDefault).not.toHaveBeenCalled();
+		});
+
+		it("keeps earlier occurrences when a later one has no value", async () => {
+			const { seen, observer } = onErrorObserver();
+			const app = new Crust("cli").extend(observer).action(() => {});
+
+			await app.execute({ argv: ["--tag", "first", "--tag", "--trace"], io: quiet });
+			expect(seen[0]?.flags).toEqual({ tag: ["first"], trace: true });
+		});
+
+		it("reads them as the last command routing matched does, under a passthrough root too", async () => {
+			const { seen, observer } = onErrorObserver();
+			const app = new Crust("cli")
+				.extend(observer)
+				.args({ name: "words", type: "string", variadic: "passthrough" })
+				.command("math", (math) => math.command("add", (add) => add.action(() => {})))
+				.action(() => {});
+
+			await app.execute({ argv: ["math", "ad", "--trace"], io: quiet });
+			expect(seen).toEqual([{ command: "math", path: ["cli", "math"], flags: { trace: true } }]);
+		});
+
+		it("reads them before the first hook runs, from the argv the hooks see", async () => {
+			const argv = ["--bogus"];
+			const seen: Array<unknown> = [];
+			const first = defineExtension("first").onError(() => void argv.push("--trace"));
+			const second = defineExtension("second")
+				.flags({ trace: { type: "boolean" } })
+				.onError((_error, ctx) => void seen.push([ctx.argv, { ...ctx.flags }]));
+			await new Crust("cli")
+				.extend(first, second)
+				.action(() => {})
+				.execute({ argv, io: quiet });
+			expect(seen).toEqual([[["--bogus"], {}]]);
+		});
+
+		it("gives none for a failure that is not about argv", async () => {
+			const { seen, observer } = onErrorObserver();
+			const app = new Crust("cli")
+				.extend(observer)
+				.flags({ old: { type: "boolean", deprecated: "Use --new." } })
+				.action(() => {});
+			let writes = 0;
+			// The deprecation warning is written after argv parsed and before dispatch has a context.
+			await app.execute({
+				argv: ["--old", "--trace"],
+				io: {
+					stderr: {
+						write() {
+							if (writes++ === 0) {
+								throw new Error("closed");
+							}
+						},
+					},
+				},
+			});
+			expect(seen).toEqual([{ command: "cli", path: ["cli"], flags: {} }]);
+		});
 	});
 
 	it("falls through to Core's default renderer and never runs for run()", async () => {

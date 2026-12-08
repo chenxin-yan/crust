@@ -26,26 +26,30 @@ Error: Unknown flag "--forse". Did you mean "--force"?
 - Candidates are visible command names and their aliases; the suggestion always prints the canonical name.
 - A candidate matches a non-empty word when it starts with the typed text or is within two edits. Prefix matches rank first, then fewer edits, then alphabetically.
 
-Without a match, the message has no `Did you mean` part. Under [`--json`](/docs/modules/extensions/json), the suggestion is added to the error's message instead and `json()` prints the error, whatever the `.extend()` order and `mode`.
+Without a match, the message has no `Did you mean` part. Under [`--json`](/docs/modules/extensions/json), the suggestion is added to the error's message instead and `json()` prints the error, whatever the `.extend()` order and whether `help` is given.
 
 It also suggests a flag for an unknown flag (`PARSE` with `details.reason === "unknown-flag"`):
 
 - Candidates are visible long spellings the command accepts: flag names, aliases of two or more characters, members of an [exclusive group](/docs/guide/arguments-and-flags#one-of-several-flags), and `no-<name>` for a negatable flag (also matched through `no-<alias>`), using the same matching rules.
 - One-character flags such as `-x` are not suggested for.
-- The suggestion is added to the error's message and renders as usual (or as JSON under [`--json`](/docs/modules/extensions/json), whatever the `.extend()` order). `mode` does not apply to flags.
+- The suggestion is added to the error's message and renders as usual (or as JSON under [`--json`](/docs/modules/extensions/json), whatever the `.extend()` order). `help` does not apply to flags.
 
 ## API
 
 ```ts
-new Crust("my-cli").extend(didYouMean({ mode: "help" }));
+import { didYouMean, renderHelp } from "@crustjs/extensions";
+
+new Crust("my-cli").extend(didYouMean({ help: renderHelp }));
 ```
+
+With `help`, the message and the help of the command the unknown word was given to go to stdout; without it, the message and the visible commands go to stderr. The help renderer is bundled only when it is passed.
 
 <auto-type-table
   path="../../../../../../packages/extensions/src/did-you-mean.ts"
   name="DidYouMeanOptions"
 />
 
-The exit code stays 2 in both modes, and for a flag suggestion.
+The exit code stays 2 either way, and for a flag suggestion.
 
 ## Limitations
 
