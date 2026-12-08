@@ -23,6 +23,11 @@ function resolverFor(
 	);
 }
 
+const nextTimer = () =>
+	new Promise((resolve) => {
+		setTimeout(resolve, 0);
+	});
+
 describe("createContextResolver", () => {
 	it("pre-handles early bag rejections so enumeration cannot crash the process", async () => {
 		const token = defineFlag({ type: "string" });
@@ -113,10 +118,6 @@ describe("createContextResolver", () => {
 			freshSetups++;
 			return "fresh";
 		});
-		const flush = () =>
-			new Promise((resolve) => {
-				setTimeout(resolve, 0);
-			});
 
 		{
 			await using disposal = new AsyncDisposableStack();
@@ -130,7 +131,7 @@ describe("createContextResolver", () => {
 
 			// `late` is pulled only after settle() started waiting on `slow`.
 			gate.resolve();
-			await flush();
+			await nextTimer();
 			expect(settled).toBe(false);
 			lateGate.resolve();
 			await draining;

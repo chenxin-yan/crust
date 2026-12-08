@@ -943,6 +943,8 @@ describe("the stored login", () => {
 	});
 });
 
+const flight = () => [...refreshFlights.values()][0];
+
 describe("storage", () => {
 	it("encrypts the login under a key in the OS keyring by default; status() reads the key, never writes it", async () => {
 		const keyring = fakeKeyring("napi-keyring");
@@ -1003,8 +1005,8 @@ describe("storage", () => {
 
 	it("without a keyring, a shared refresh tells every call still waiting for it, not one that left", async () => {
 		let issued = 0;
-		const { auth, app, issuer, fetch } = await signedIn((issuer) => ({
-			[`${issuer}/token`]: () => {
+		const { auth, app, issuer, fetch } = await signedIn((serverIssuer) => ({
+			[`${serverIssuer}/token`]: () => {
 				issued += 1;
 				return json({ ...TOKEN, access_token: `AT${issued}`, expires_in: issued === 1 ? 1 : 3600 });
 			},
@@ -1018,7 +1020,6 @@ describe("storage", () => {
 			fetch,
 		});
 		const lock = await holdLock((fn) => credentialStoreInternals(store).lockIdentity(key, fn));
-		const flight = () => [...refreshFlights.values()][0];
 		const joined: Array<AuthWarning> = [];
 		const left: Array<AuthWarning> = [];
 		const leaving = new AbortController();
@@ -1055,7 +1056,6 @@ describe("storage", () => {
 				return json({ ...TOKEN, access_token: `AT${issued}`, expires_in: issued === 1 ? 1 : 3600 });
 			},
 		}));
-		const flight = () => [...refreshFlights.values()][0];
 		const warnings: Array<AuthWarning> = [];
 		// The first call starts the refresh without a callback; the second joins once its request is sent.
 		const starter = auth.token();
@@ -1071,8 +1071,8 @@ describe("storage", () => {
 
 	it("without a keyring, a throwing onWarning fails only its own call of a shared refresh", async () => {
 		let issued = 0;
-		const { auth, app, issuer, fetch, tokenRequests } = await signedIn((issuer) => ({
-			[`${issuer}/token`]: () => {
+		const { auth, app, issuer, fetch, tokenRequests } = await signedIn((serverIssuer) => ({
+			[`${serverIssuer}/token`]: () => {
 				issued += 1;
 				return json({ ...TOKEN, access_token: `AT${issued}`, expires_in: issued === 1 ? 1 : 3600 });
 			},
@@ -1086,7 +1086,6 @@ describe("storage", () => {
 			fetch,
 		});
 		const lock = await holdLock((fn) => credentialStoreInternals(store).lockIdentity(key, fn));
-		const flight = () => [...refreshFlights.values()][0];
 		const broken = new Error("broken output");
 		const warnings: Array<AuthWarning> = [];
 		const thrower = auth.token({

@@ -34,6 +34,27 @@ function recorder() {
 	return vi.fn<TelemetryOptions["send"]>(async () => {});
 }
 
+const deployApp = (send: TelemetryOptions["send"]) =>
+	new Crust("acme").extend(telemetry({ env: ENV, enabled: "opt-out", send })).add(
+		defineCommand("deploy", (cmd) =>
+			cmd
+				.args({ name: "target", type: "string", required: true })
+				.flags({ replicas: { type: "number", description: "Replicas" } })
+				.action(() => {}),
+		),
+	);
+
+async function sent(enabled: TelemetryOptions["enabled"]): Promise<boolean> {
+	const send = recorder();
+	await new Crust("acme")
+		.extend(telemetry({ env: ENV, enabled, send }))
+		.action(() => {})
+		.run([]);
+	return send.mock.calls.length === 1;
+}
+
+const errorWithCode = (code: string) => Object.assign(new Error(code), { code });
+
 describe("telemetry", () => {
 	// Every test gets its own config directory (XDG_CONFIG_HOME on Linux and macOS, APPDATA on
 	// Windows), so no saved setting leaks in from the machine or another test.
@@ -161,16 +182,6 @@ describe("telemetry", () => {
 			expect(send.mock.calls.map(([event]) => event.outcome)).toEqual(["failed", "completed"]);
 		});
 
-		const deployApp = (send: TelemetryOptions["send"]) =>
-			new Crust("acme").extend(telemetry({ env: ENV, enabled: "opt-out", send })).add(
-				defineCommand("deploy", (cmd) =>
-					cmd
-						.args({ name: "target", type: "string", required: true })
-						.flags({ replicas: { type: "number", description: "Replicas" } })
-						.action(() => {}),
-				),
-			);
-
 		it.each([
 			["an unknown command", ["nope"], 'Error: Unknown command "nope".'],
 			["an unknown flag", ["deploy", "prod", "--nope"], 'Error: Unknown flag "--nope"'],
@@ -209,15 +220,6 @@ describe("telemetry", () => {
 	});
 
 	describe("switches", () => {
-		async function sent(enabled: TelemetryOptions["enabled"]): Promise<boolean> {
-			const send = recorder();
-			await new Crust("acme")
-				.extend(telemetry({ env: ENV, enabled, send }))
-				.action(() => {})
-				.run([]);
-			return send.mock.calls.length === 1;
-		}
-
 		it.each([
 			[undefined, false, true],
 			["", false, true],
@@ -446,35 +448,35 @@ describe("telemetry", () => {
 		);
 	});
 
-	describe("the telemetry command", () => {
-		const app = (send = recorder()) =>
-			new Crust("acme")
-				.extend(telemetry({ env: ENV, enabled: "opt-out", send, command: "analytics" }), json())
-				.add(deploy);
+	const analyticsApp = (send = recorder()) =>
+		new Crust("acme")
+			.extend(telemetry({ env: ENV, enabled: "opt-out", send, command: "analytics" }), json())
+			.add(deploy);
 
+	describe("the telemetry command", () => {
 		it("shows, saves, and reports the state under its configured name", async () => {
-			expect(await captureExecute(app(), ["analytics"])).toEqual({
+			expect(await captureExecute(analyticsApp(), ["analytics"])).toEqual({
 				stdout: "Telemetry is on (the default). Turn it off with: acme analytics disable\n",
 				stderr: "",
 				exitCode: 0,
 			});
-			expect((await captureExecute(app(), ["analytics", "disable"])).stdout).toBe(
+			expect((await captureExecute(analyticsApp(), ["analytics", "disable"])).stdout).toBe(
 				"Saved telemetry preference: off.\n",
 			);
 			expect(JSON.parse(readFileSync(savedFile(), "utf8"))).toEqual({ telemetry: "off" });
-			expect((await captureExecute(app(), ["analytics", "status"])).stdout).toBe(
+			expect((await captureExecute(analyticsApp(), ["analytics", "status"])).stdout).toBe(
 				"Telemetry is off (saved preference). Turn it on with: acme analytics enable\n",
 			);
-			expect((await captureExecute(app(), ["analytics", "--json"])).stdout).toBe(
+			expect((await captureExecute(analyticsApp(), ["analytics", "--json"])).stdout).toBe(
 				'{"sending":false,"decidedBy":"saved","saved":"off","default":"on"}\n',
 			);
-			expect((await captureExecute(app(), ["analytics", "enable"])).stdout).toBe(
+			expect((await captureExecute(analyticsApp(), ["analytics", "enable"])).stdout).toBe(
 				"Saved telemetry preference: on.\n",
 			);
-			expect((await captureExecute(app(), ["analytics", "enable", "--json"])).stdout).toBe(
+			expect((await captureExecute(analyticsApp(), ["analytics", "enable", "--json"])).stdout).toBe(
 				'{"sending":true,"decidedBy":"saved","saved":"on","default":"on"}\n',
 			);
-			expect((await captureExecute(app(), ["analytics"])).stdout).toBe(
+			expect((await captureExecute(analyticsApp(), ["analytics"])).stdout).toBe(
 				"Telemetry is on (saved preference). Turn it off with: acme analytics disable\n",
 			);
 		});
@@ -491,36 +493,36 @@ describe("telemetry", () => {
 		it("separates the saved preference from a variable that decides this run, never printing its value", async () => {
 			const sentinel = "sentinel-5be1";
 			vi.stubEnv(ENV, sentinel);
-			const outputs = [await captureExecute(app(), ["analytics"])];
+			const outputs = [await captureExecute(analyticsApp(), ["analytics"])];
 			expect(outputs[0]!.stdout).toBe(
 				"Telemetry is on for this run because ACME_TELEMETRY is set.\n",
 			);
-			outputs.push(await captureExecute(app(), ["analytics", "disable"]));
+			outputs.push(await captureExecute(analyticsApp(), ["analytics", "disable"]));
 			expect(outputs[1]!.stdout).toBe(
 				"Saved telemetry preference: off.\nTelemetry stays on for this run because ACME_TELEMETRY is set.\n",
 			);
 			expect(JSON.parse(readFileSync(savedFile(), "utf8"))).toEqual({ telemetry: "off" });
-			outputs.push(await captureExecute(app(), ["analytics"]));
+			outputs.push(await captureExecute(analyticsApp(), ["analytics"]));
 			expect(outputs[2]!.stdout).toBe(
 				"Telemetry is on for this run because ACME_TELEMETRY is set.\nThe saved preference is off.\n",
 			);
 			vi.stubEnv(ENV, "0");
-			outputs.push(await captureExecute(app(), ["analytics"]));
+			outputs.push(await captureExecute(analyticsApp(), ["analytics"]));
 			expect(outputs[3]!.stdout).toBe(
 				"Telemetry is off for this run because ACME_TELEMETRY is set.\nThe saved preference is off.\n",
 			);
 			vi.stubEnv(ENV, sentinel);
 
 			vi.stubEnv("DO_NOT_TRACK", "1");
-			outputs.push(await captureExecute(app(), ["analytics"]));
+			outputs.push(await captureExecute(analyticsApp(), ["analytics"]));
 			expect(outputs[4]!.stdout).toBe(
 				"Telemetry is off because DO_NOT_TRACK is set.\nThe saved preference is off.\n",
 			);
-			outputs.push(await captureExecute(app(), ["analytics", "enable", "--json"]));
+			outputs.push(await captureExecute(analyticsApp(), ["analytics", "enable", "--json"]));
 			expect(outputs[5]!.stdout).toBe(
 				'{"sending":false,"decidedBy":"do-not-track","saved":"on","default":"on"}\n',
 			);
-			outputs.push(await captureExecute(app(), ["analytics", "enable"]));
+			outputs.push(await captureExecute(analyticsApp(), ["analytics", "enable"]));
 			expect(outputs[6]!.stdout).toBe(
 				"Saved telemetry preference: on.\nTelemetry stays off for this run because DO_NOT_TRACK is set.\n",
 			);
@@ -531,7 +533,7 @@ describe("telemetry", () => {
 			writeSaved('{"telemetry":"off"}');
 			vi.stubEnv(ENV, "1");
 			const send = recorder();
-			await captureExecute(app(send), ["deploy"]);
+			await captureExecute(analyticsApp(send), ["deploy"]);
 			expect(send).toHaveBeenCalledTimes(1);
 			expect(readFileSync(savedFile(), "utf8")).toBe('{"telemetry":"off"}');
 		});
@@ -539,7 +541,7 @@ describe("telemetry", () => {
 		it.skipIf(process.platform === "win32")(
 			"creates a private file and directory, and leaves an existing directory's mode alone",
 			async () => {
-				await captureExecute(app(), ["analytics", "disable"]);
+				await captureExecute(analyticsApp(), ["analytics", "disable"]);
 				expect(statSync(dirname(savedFile())).mode & 0o777).toBe(0o700);
 				expect(statSync(savedFile()).mode & 0o777).toBe(0o600);
 
@@ -547,7 +549,7 @@ describe("telemetry", () => {
 				mkdirSync(dirname(savedFile()));
 				// Set after creation: mkdir's mode is cut by the umask.
 				chmodSync(dirname(savedFile()), 0o755);
-				await captureExecute(app(), ["analytics", "enable"]);
+				await captureExecute(analyticsApp(), ["analytics", "enable"]);
 				expect(statSync(dirname(savedFile())).mode & 0o777).toBe(0o755);
 				expect(statSync(savedFile()).mode & 0o777).toBe(0o600);
 			},
@@ -560,7 +562,7 @@ describe("telemetry", () => {
 				["disable", "0", "off"],
 				["enable", "1", "on"],
 			] as const) {
-				const result = await captureExecute(app(), ["analytics", verb]);
+				const result = await captureExecute(analyticsApp(), ["analytics", verb]);
 				expect(result.exitCode, verb).toBe(1);
 				expect(result.stdout, verb).toBe("");
 				expect(result.stderr, verb).toContain(
@@ -583,10 +585,10 @@ describe("telemetry", () => {
 				mkdirSync(dirname(savedFile()), { recursive: true });
 				symlinkSync(join(configHome, "gone.json"), savedFile());
 				const send = recorder();
-				expect((await captureExecute(app(send), ["analytics", "--json"])).stdout).toBe(
+				expect((await captureExecute(analyticsApp(send), ["analytics", "--json"])).stdout).toBe(
 					'{"sending":false,"decidedBy":"saved","saved":"unreadable","default":"on"}\n',
 				);
-				await captureExecute(app(send), ["deploy"]);
+				await captureExecute(analyticsApp(send), ["deploy"]);
 				expect(send).not.toHaveBeenCalled();
 			},
 		);
@@ -594,12 +596,11 @@ describe("telemetry", () => {
 		it("reads the file as unreadable when it cannot tell whether an entry exists", async () => {
 			// readFile says the file is gone, and looking the entry up fails for another reason.
 			const fs = process.getBuiltinModule("node:fs/promises");
-			const failure = (code: string) => Object.assign(new Error(code), { code });
-			vi.spyOn(fs, "readFile").mockRejectedValue(failure("ENOENT"));
-			vi.spyOn(fs, "lstat").mockRejectedValue(failure("EIO"));
+			vi.spyOn(fs, "readFile").mockRejectedValue(errorWithCode("ENOENT"));
+			vi.spyOn(fs, "lstat").mockRejectedValue(errorWithCode("EIO"));
 			try {
 				expect(await readSavedSetting(savedFile())).toBe("unreadable");
-				vi.mocked(fs.lstat).mockRejectedValue(failure("ENOENT"));
+				vi.mocked(fs.lstat).mockRejectedValue(errorWithCode("ENOENT"));
 				expect(await readSavedSetting(savedFile())).toBeUndefined();
 			} finally {
 				vi.mocked(fs.readFile).mockRestore();
@@ -610,9 +611,9 @@ describe("telemetry", () => {
 		it("removes its temporary file when the rename fails", async () => {
 			// A directory in the file's place: the temporary file is written, then cannot replace it.
 			mkdirSync(savedFile(), { recursive: true });
-			expect((await captureExecute(app(), ["analytics", "disable"])).exitCode).toBe(1);
+			expect((await captureExecute(analyticsApp(), ["analytics", "disable"])).exitCode).toBe(1);
 			expect(readdirSync(dirname(savedFile()))).toEqual(["telemetry.json"]);
-			expect((await captureExecute(app(), ["analytics", "--json"])).stdout).toBe(
+			expect((await captureExecute(analyticsApp(), ["analytics", "--json"])).stdout).toBe(
 				'{"sending":false,"decidedBy":"saved","saved":"unreadable","default":"on"}\n',
 			);
 		});

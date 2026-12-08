@@ -161,9 +161,9 @@ describe("defineExtension", () => {
 
 	it("snapshots contribution arrays and validates flags at the offending call", () => {
 		const commands = [defineCommand("child", (command) => command)];
-		const extension = defineExtension(HELP).add(...commands);
+		const withCommands = defineExtension(HELP).add(...commands);
 		commands.length = 0;
-		expect(definingOf(extension).commands).toHaveLength(1);
+		expect(definingOf(withCommands).commands).toHaveLength(1);
 		const factory = defineExtension(HELP).factory((extension, short: string) =>
 			extension.flags({ verbose: { type: "boolean", short } }),
 		);

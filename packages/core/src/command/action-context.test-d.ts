@@ -37,8 +37,8 @@ root.command("transitions", (c) =>
 		.args({ name: "input", type: "string" })
 		.flags({ verbose: { type: "boolean" } })
 		.add(
-			defineCommand("nested", (c) =>
-				c.provide(numeric()).action(async ({ ctx }) => (await ctx.db).toFixed()),
+			defineCommand("nested", (nested) =>
+				nested.provide(numeric()).action(async ({ ctx }) => (await ctx.db).toFixed()),
 			),
 		)
 		// @ts-expect-error Adding descendants must not erase this command's action requirement.

@@ -61,19 +61,19 @@ function cellContent(cell: Cell | undefined): CellContent {
 	return { text: child && "value" in child ? child.value : undefined };
 }
 
-describe("remarkPackageTable", () => {
-	const packageTable = (group: string): Content => ({
-		type: "mdxJsxFlowElement",
-		name: "PackageTable",
-		attributes: [{ type: "mdxJsxAttribute", name: "group", value: group }],
-		children: [],
-	});
-	const expand = (children: Array<Content>) => {
-		const tree: MdastRoot = { type: "root", children };
-		remarkPackageTable()(tree, new VFile({ path: "index.mdx" }));
-		return tree.children;
-	};
+const packageTable = (group: string): Content => ({
+	type: "mdxJsxFlowElement",
+	name: "PackageTable",
+	attributes: [{ type: "mdxJsxAttribute", name: "group", value: group }],
+	children: [],
+});
+const expand = (children: Array<Content>) => {
+	const tree: MdastRoot = { type: "root", children };
+	remarkPackageTable()(tree, new VFile({ path: "index.mdx" }));
+	return tree.children;
+};
 
+describe("remarkPackageTable", () => {
 	it("renders the overview groups in sidebar order with package.json descriptions", () => {
 		const overview = readFileSync(`${modulesDir}index.mdx`, "utf8");
 		const groups = [...overview.matchAll(/^<PackageTable group="([^"]+)" \/>$/gm)].map(
@@ -148,9 +148,10 @@ describe("remarkPackageTable", () => {
 	});
 });
 
+const validate = (path: string, data: unknown) =>
+	packagePageSchema({ path })["~standard"].validate(data);
+
 describe("module page frontmatter", () => {
-	const validate = (path: string, data: unknown) =>
-		packagePageSchema({ path })["~standard"].validate(data);
 	const pages = globSync(["*.mdx", "*/index.mdx"], { cwd: modulesDir });
 
 	it.each(pages)("%s shows its package.json description", async (page) => {

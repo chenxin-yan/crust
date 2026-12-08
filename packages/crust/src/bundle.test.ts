@@ -61,6 +61,10 @@ describe("resolveBunPluginSource", () => {
 	});
 });
 
+async function leftoverDrivers(directory: string): Promise<Array<string>> {
+	return (await readdir(directory)).filter((name) => name.startsWith(".crust-build-"));
+}
+
 describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild with crust.bunPlugins", () => {
 	const tempDirs: Array<string> = [];
 
@@ -74,10 +78,6 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild with crust.bunPlugi
 		await writeFile(join(directory, "cli.ts"), 'console.log("hello");\n');
 		await writeFile(join(directory, "plugin.ts"), pluginSource);
 		return directory;
-	}
-
-	async function leftoverDrivers(directory: string): Promise<Array<string>> {
-		return (await readdir(directory)).filter((name) => name.startsWith(".crust-build-"));
 	}
 
 	it("names the project directory, not the deleted driver, when a plugin cannot be imported", async () => {
@@ -153,18 +153,33 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild with crust.bunPlugi
 	});
 });
 
+// PUBLIC_PINNED exists only in the pinned runner's environment, so its
+// inlined value proves the bundle was built by that runner.
+const pinnedRunner = () => ({
+	command: which("bun")!,
+	env: { ...process.env, PUBLIC_PINNED: "pinned-runner" },
+});
+
+function runBundle(outfile: string): Record<string, string | null> {
+	const run = spawnSync(which("bun")!, [outfile], {
+		env: { PATH: process.env.PATH },
+		encoding: "utf8",
+		timeout: 10_000,
+	});
+	expect(run.stderr).toBe("");
+	expect(run.status).toBe(0);
+	return JSON.parse(run.stdout) as Record<string, string | null>;
+}
+
+/** An entry that prints what it sees of the build: the runtime, PUBLIC_* values and the marker. */
+const report = (extra = "") =>
+	`console.log(JSON.stringify({ bun: typeof Bun === "undefined" ? null : Bun.version, fromFile: process.env.PUBLIC_FROM_FILE ?? null, pinned: process.env.PUBLIC_PINNED ?? null, secret: process.env.BUILD_SECRET ?? null, marker: typeof __CRUST_BUILT__ !== "undefined"${extra} }));\n`;
+
 describe("execScriptBuild for Bun", () => {
 	const tempDirs: Array<string> = [];
 
 	afterEach(async () => {
 		await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
-	});
-
-	// PUBLIC_PINNED exists only in the pinned runner's environment, so its
-	// inlined value proves the bundle was built by that runner.
-	const pinnedRunner = () => ({
-		command: which("bun")!,
-		env: { ...process.env, PUBLIC_PINNED: "pinned-runner" },
 	});
 
 	async function project(): Promise<string> {
@@ -184,20 +199,6 @@ describe("execScriptBuild for Bun", () => {
 		);
 		return directory;
 	}
-
-	function runBundle(outfile: string): Record<string, string | null> {
-		const run = spawnSync(which("bun")!, [outfile], {
-			env: { PATH: process.env.PATH },
-			encoding: "utf8",
-			timeout: 10_000,
-		});
-		expect(run.stderr).toBe("");
-		expect(run.status).toBe(0);
-		return JSON.parse(run.stdout) as Record<string, string | null>;
-	}
-
-	const report = (extra = "") =>
-		`console.log(JSON.stringify({ bun: typeof Bun === "undefined" ? null : Bun.version, fromFile: process.env.PUBLIC_FROM_FILE ?? null, pinned: process.env.PUBLIC_PINNED ?? null, secret: process.env.BUILD_SECRET ?? null, marker: typeof __CRUST_BUILT__ !== "undefined"${extra} }));\n`;
 
 	it("bundles Bun-targeted ESM behind a bun shebang with PUBLIC_* values and the build marker", async () => {
 		const directory = await project();
@@ -784,13 +785,14 @@ describe("define", () => {
 	});
 });
 
+const compileArgs = (bytecode?: boolean) =>
+	createBunCompileArgs("/cli.ts", "/out", false, "bun-linux-x64", [], bytecode);
+
 describe("createBunCompileArgs", () => {
 	it("adds ESM bytecode only when asked", () => {
-		const args = (bytecode?: boolean) =>
-			createBunCompileArgs("/cli.ts", "/out", false, "bun-linux-x64", [], bytecode);
 		// ESM: bytecode otherwise defaults to CommonJS, which rejects top-level await.
-		expect(args(true)).toEqual(expect.arrayContaining(["--bytecode", "--format=esm"]));
-		expect(args()).not.toContain("--bytecode");
-		expect(args(false)).not.toContain("--bytecode");
+		expect(compileArgs(true)).toEqual(expect.arrayContaining(["--bytecode", "--format=esm"]));
+		expect(compileArgs()).not.toContain("--bytecode");
+		expect(compileArgs(false)).not.toContain("--bytecode");
 	});
 });

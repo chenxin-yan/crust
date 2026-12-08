@@ -20,6 +20,11 @@ function loggingRenderer(log: Array<string>, overrides: Partial<Renderer> = {}) 
 	}));
 }
 
+async function* countThenEnd() {
+	yield 1;
+	return "end";
+}
+
 describe("async generator actions", () => {
 	it("delivers each event live to the renderer, then the caller, and returns the result", async () => {
 		const log: Array<string> = [];
@@ -98,11 +103,7 @@ describe("async generator actions", () => {
 	});
 
 	it("streams a generator a non-async action returns, as its type says", async () => {
-		async function* count() {
-			yield 1;
-			return "end";
-		}
-		const app = new Crust("cli").action(() => count());
+		const app = new Crust("cli").action(() => countThenEnd());
 
 		const outcome = await app.run([]);
 

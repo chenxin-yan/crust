@@ -117,9 +117,9 @@ describe("parseJsonText", () => {
 	});
 });
 
-describe("errorCode", () => {
-	const coded = (code: unknown) => Object.assign(new Error("failed"), { code });
+const coded = (code: unknown) => Object.assign(new Error("failed"), { code });
 
+describe("errorCode", () => {
 	it.each([
 		"E",
 		"ENOENT",

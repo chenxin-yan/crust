@@ -146,9 +146,13 @@ describe("defineApi() options", () => {
 	});
 });
 
+const build = (handle: Pick<ReturnType<typeof defineApi>, "extension" | "commands">) =>
+	runBuildHooks(new Crust("acme").extend(handle.extension).add(...handle.commands));
+
+const apiOnly = (handle: Pick<ReturnType<typeof defineApi>, "extension">) =>
+	runBuildHooks(new Crust("acme").extend(handle.extension));
+
 describe("crust build checks the handle", () => {
-	const build = (handle: Pick<ReturnType<typeof defineApi>, "extension" | "commands">) =>
-		runBuildHooks(new Crust("acme").extend(handle.extension).add(...handle.commands));
 	const clash = {
 		openapi: "3.1.0",
 		paths: {
@@ -204,7 +208,7 @@ describe("crust build checks the handle", () => {
 	});
 
 	it("checks nothing for an app that never takes the commands, also with its own command at a generated path", async () => {
-		const spec = {
+		const accountSpec = {
 			openapi: "3.1.0",
 			paths: {
 				"/health": {
@@ -223,7 +227,7 @@ describe("crust build checks the handle", () => {
 				},
 			},
 		};
-		const acme = defineApi({ spec, baseUrl: "https://api.example.com" }).override({
+		const acme = defineApi({ spec: accountSpec, baseUrl: "https://api.example.com" }).override({
 			deleteAccount: { confirm: "Delete?" },
 		});
 		const health = defineCommand("health", (command) => command.action(() => {}));
@@ -303,8 +307,6 @@ describe("crust build checks the handle", () => {
 	it("checks nothing for an app that holds none of the handle's generated commands, as for `api` alone", async () => {
 		const file = join(mkdtempSync(join(tmpdir(), "crust-openapi-api-only-")), "acme.openapi.json");
 		writeFileSync(file, JSON.stringify(clash));
-		const apiOnly = (handle: Pick<ReturnType<typeof defineApi>, "extension">) =>
-			runBuildHooks(new Crust("acme").extend(handle.extension));
 		const unhandled = defineApi({ spec: clash, baseUrl: "https://api.example.com" }).override({
 			"users-list-users": { name: "list-b" },
 			listUsers: { confirm: "Sure?" },
@@ -341,6 +343,25 @@ describe("crust build checks the handle", () => {
 	});
 });
 
+/** The `authorization` header of each request sent. */
+function stubFetch() {
+	const sent: Array<string | null> = [];
+	vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
+		sent.push(new Headers(init.headers).get("authorization"));
+		return init.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json({});
+	});
+	return sent;
+}
+
+/** The `--profile` flag's Context, which `auth` reads; `setup` counts its set-ups. */
+function profileContext() {
+	const setup = vi.fn(({ flags }: { flags: { profile?: string | undefined } }) => flags.profile);
+	const profile = defineContext("profile")
+		.flags({ profile: { type: "string", description: "Account to use" } })
+		.setup(setup);
+	return { profile, setup };
+}
+
 describe(".auth() reads the Contexts .use()d before it", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
@@ -371,25 +392,6 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 		},
 	};
 	const baseUrl = "https://api.example.com";
-
-	/** The `authorization` header of each request sent. */
-	function stubFetch() {
-		const sent: Array<string | null> = [];
-		vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
-			sent.push(new Headers(init.headers).get("authorization"));
-			return init.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json({});
-		});
-		return sent;
-	}
-
-	/** The `--profile` flag's Context, which `auth` reads; `setup` counts its set-ups. */
-	function profileContext() {
-		const setup = vi.fn(({ flags }: { flags: { profile?: string | undefined } }) => flags.profile);
-		const profile = defineContext("profile")
-			.flags({ profile: { type: "string", description: "Account to use" } })
-			.setup(setup);
-		return { profile, setup };
-	}
 
 	/**
 	 * The documented app: `auth` reads `--profile`; `confirm` comes after `.auth()`, for

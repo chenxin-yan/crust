@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { man } from "./extension.ts";
 import { renderManPageMdoc } from "./mdoc.ts";
 
+const leaf = (name: string) => defineCommand(name, (cmd) => cmd.action(() => {}));
+
 describe("renderManPageMdoc", () => {
 	it("renders a subcommand's page with its own sections, linked to its parent and children", async () => {
 		const app = new Crust("demo").add(
@@ -142,7 +144,6 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("renders .group() headings as subsections and examples as an EXAMPLES section", async () => {
-		const leaf = (name: string) => defineCommand(name, (cmd) => cmd.action(() => {}));
 		const root = await new Crust("demo", { examples: ["demo deploy prod"] })
 			.add(leaf("misc"))
 			.group("Core", (g) => g.add(leaf("deploy")))
@@ -314,7 +315,6 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("lists subcommands, flags and related pages by name, whatever their definition order", async () => {
-		const leaf = (name: string) => defineCommand(name, (cmd) => cmd.action(() => {}));
 		const root = await new Crust("demo")
 			.flags({ zulu: { type: "boolean" }, alpha: { type: "boolean" }, mike: { type: "boolean" } })
 			.add(leaf("zulu"), leaf("alpha"), leaf("mike"))

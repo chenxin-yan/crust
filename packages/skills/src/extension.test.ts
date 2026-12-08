@@ -138,6 +138,29 @@ function executeWithPrompts(argv: Array<string>) {
 	return { harness, run };
 }
 
+/** Build hook output, keyed by artifact path with text content. */
+async function buildArtifacts(app: AnyCrust): Promise<Map<string, string>> {
+	const { files, error } = await runBuildHooks(app);
+	if (error !== undefined) {
+		throw new Error(error);
+	}
+	return files;
+}
+
+/** Blocks until the named prompt is on screen; earlier prompts drain buffered keys. */
+async function waitForPrompt(harness: ReturnType<typeof createPromptIO>, message: string) {
+	while (!harness.screen().includes(message)) {
+		await new Promise((wake) => {
+			setTimeout(wake, 10);
+		});
+	}
+}
+
+/** Runs `demo <argv>` from `tempRoot` without a terminal, so any prompt fails the run. */
+function executeWithoutPrompts(argv: Array<string>) {
+	return withCwd(tempRoot, () => captureExecute(createApp(), argv));
+}
+
 describe("skills extension packaged directory", () => {
 	it("registers skills as the command", async () => {
 		const snapshot = await createApp().snapshot();
@@ -180,15 +203,6 @@ describe("skills extension packaged directory", () => {
 		expect(output).toContain("Run `crust build` first.");
 		expect(output).toContain("Then run `demo agents install`");
 	});
-
-	/** Build hook output, keyed by artifact path with text content. */
-	async function buildArtifacts(app: AnyCrust): Promise<Map<string, string>> {
-		const { files, error } = await runBuildHooks(app);
-		if (error !== undefined) {
-			throw new Error(error);
-		}
-		return files;
-	}
 
 	it("omits the generated skill when generated is false", async () => {
 		const authored = join(tempRoot, "authored", "guide");
@@ -362,15 +376,6 @@ describe("skills extension packaged directory", () => {
 		expect(bare.stderr).toContain("Missing command. Available: install, uninstall, repair");
 		await expect(lstat(target())).rejects.toThrow("ENOENT");
 	});
-
-	/** Blocks until the named prompt is on screen; earlier prompts drain buffered keys. */
-	async function waitForPrompt(harness: ReturnType<typeof createPromptIO>, message: string) {
-		while (!harness.screen().includes(message)) {
-			await new Promise((resolve) => {
-				setTimeout(resolve, 10);
-			});
-		}
-	}
 
 	it("links the shared folder without an agent prompt when no agent needs its own link", async () => {
 		await writeSource("demo");
@@ -731,8 +736,8 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		const { harness, run } = executeWithPrompts(["skills", "install"]);
 		// The message holds a temp path, so join the rows the fake terminal wrapped it onto.
 		while (!harness.screen().replaceAll("\n", "").includes("Overwrite?")) {
-			await new Promise((resolve) => {
-				setTimeout(resolve, 10);
+			await new Promise((wake) => {
+				setTimeout(wake, 10);
 			});
 		}
 		harness.keys("y", "enter");
@@ -754,8 +759,8 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		// The message holds a temp path, so join the rows the fake terminal wrapped it onto.
 		const screen = () => harness.screen().replaceAll("\n", "");
 		while (!screen().includes("Overwrite?")) {
-			await new Promise((resolve) => {
-				setTimeout(resolve, 10);
+			await new Promise((wake) => {
+				setTimeout(wake, 10);
 			});
 		}
 		expect(screen()).toContain(`"${kiro}" is not owned`);
@@ -765,8 +770,8 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		await writeFile(join(target(), "user-data.txt"), "keep\n");
 		harness.keys("y", "enter");
 		while (!screen().includes(`"${target()}" is not owned`)) {
-			await new Promise((resolve) => {
-				setTimeout(resolve, 10);
+			await new Promise((wake) => {
+				setTimeout(wake, 10);
 			});
 		}
 		harness.keys("n", "enter");
@@ -792,11 +797,6 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		);
 		expect((await lstat(target())).isSymbolicLink()).toBe(true);
 	});
-
-	/** Runs `demo <argv>` from `tempRoot` without a terminal, so any prompt fails the run. */
-	function executeWithoutPrompts(argv: Array<string>) {
-		return withCwd(tempRoot, () => captureExecute(createApp(), argv));
-	}
 
 	it("installs the --skill and --agent selection without prompting", async () => {
 		const source = await writeSource("demo");

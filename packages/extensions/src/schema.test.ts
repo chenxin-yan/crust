@@ -16,8 +16,8 @@ const deployResult = {
 	required: ["id"],
 };
 
-/** A Standard Schema whose `jsonSchema.output` returns `json`, or throws when `json` is an Error. */
-function outputSchema(json: JsonObject | Error) {
+/** A Standard Schema whose `jsonSchema.output` returns `output`, or throws when `output` is an Error. */
+function outputSchema(output: JsonObject | Error) {
 	return {
 		"~standard": {
 			version: 1,
@@ -26,10 +26,10 @@ function outputSchema(json: JsonObject | Error) {
 			jsonSchema: {
 				input: () => ({}),
 				output: () => {
-					if (json instanceof Error) {
-						throw json;
+					if (output instanceof Error) {
+						throw output;
 					}
-					return json;
+					return output;
 				},
 			},
 		},

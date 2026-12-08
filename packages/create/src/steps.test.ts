@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runSteps } from "./steps.ts";
 
+const activeTimers = () => process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+
 describe("runSteps", () => {
 	afterEach(() => vi.unstubAllEnvs());
 
@@ -29,15 +31,14 @@ describe("runSteps", () => {
 	it("leaves no timer behind once the editor exits", async () => {
 		const cwd = mkdtempSync(join(tmpdir(), "crust-create-steps-"));
 		vi.stubEnv("EDITOR", "crust-missing-editor");
-		const timers = () => process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
-		const before = timers();
+		const before = activeTimers();
 		try {
 			await runSteps([{ type: "open-editor" }], cwd, { stderr: () => {} });
 		} finally {
 			rmSync(cwd, { recursive: true, force: true });
 		}
 		// A pending timer would hold the process open after the scaffolder is done.
-		expect(timers()).toBe(before);
+		expect(activeTimers()).toBe(before);
 	});
 
 	// The step's shell command is POSIX `sleep`; the abort path itself is platform-neutral.

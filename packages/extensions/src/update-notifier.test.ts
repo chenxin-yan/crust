@@ -155,6 +155,10 @@ describe("fetchLatestVersion", () => {
 	});
 });
 
+const throwOffline = () => {
+	throw new Error("offline");
+};
+
 describe("lookUpLatestVersion", () => {
 	it("returns the version the lookup resolves to", async () => {
 		expect(await lookUpLatestVersion(async () => "2.0.0", 5000)).toBe("2.0.0");
@@ -211,10 +215,7 @@ describe("lookUpLatestVersion", () => {
 	});
 
 	it("leaves no pending rejection after a sync throw", async () => {
-		const lookup = () => {
-			throw new Error("offline");
-		};
-		expect(await lookUpLatestVersion(lookup, 10)).toBeNull();
+		expect(await lookUpLatestVersion(throwOffline, 10)).toBeNull();
 		// The timeout fires after the call returned; an unhandled rejection fails the run.
 		await new Promise((resolve) => {
 			setTimeout(resolve, 30);
@@ -394,20 +395,21 @@ describe("updateNotifier post-run hook", () => {
 
 	// ── Suppression ───────────────────────────────────────────────────────
 
+	/** Runs the notifier with a newer version published and reports what it did. */
+	async function runWithUpdateAvailable() {
+		const fetchFn = mockRegistryResponse("2.0.0");
+		const read = vi.fn(async () => undefined);
+
+		await runNotifier({ cache: { adapter: { read, write: async () => {} } } });
+
+		return {
+			fetches: fetchFn.mock.calls.length,
+			cacheReads: read.mock.calls.length,
+			output: getOutput(),
+		};
+	}
+
 	describe("suppression", () => {
-		/** Runs the notifier with a newer version published and reports what it did. */
-		async function runWithUpdateAvailable() {
-			const fetchFn = mockRegistryResponse("2.0.0");
-			const read = vi.fn(async () => undefined);
-
-			await runNotifier({ cache: { adapter: { read, write: async () => {} } } });
-
-			return {
-				fetches: fetchFn.mock.calls.length,
-				cacheReads: read.mock.calls.length,
-				output: getOutput(),
-			};
-		}
 		const skipped = { fetches: 0, cacheReads: 0, output: "" };
 
 		it.each(["true"])("skips the check when CI=%s", async (ci) => {

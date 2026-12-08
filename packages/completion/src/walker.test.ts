@@ -157,9 +157,11 @@ describe("walkCommand — url/path/json valueCompletion", () => {
 	});
 });
 
+/** A complete function that offers nothing. */
+const complete = () => [];
+
 describe("walkCommand — complete and punctuation shorts", () => {
 	it("gives a definition with a complete function the address __complete reads", async () => {
-		const complete = () => [];
 		const app = new Crust("mycli", { version: "1.0.0" })
 			.extend(completion())
 			.flags({ quiet: { type: "boolean" } })

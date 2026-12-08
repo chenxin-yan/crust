@@ -296,18 +296,18 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 	});
 });
 
-describe("Invocation pipeline — snapshot projection", () => {
-	function rootObserver() {
-		const roots: Array<CommandSnapshot> = [];
-		const observer = defineExtension("observer")
-			.preRun((ctx) => void roots.push(ctx.rootCommand))
-			.onError((_error, ctx) => {
-				roots.push(ctx.rootCommand);
-				return () => {};
-			});
-		return { observer, roots };
-	}
+function rootObserver() {
+	const roots: Array<CommandSnapshot> = [];
+	const observer = defineExtension("observer")
+		.preRun((ctx) => void roots.push(ctx.rootCommand))
+		.onError((_error, ctx) => {
+			roots.push(ctx.rootCommand);
+			return () => {};
+		});
+	return { observer, roots };
+}
 
+describe("Invocation pipeline — snapshot projection", () => {
 	it("keeps one rootCommand per invocation, including fallback failure rendering", async () => {
 		const { observer, roots } = rootObserver();
 		const seen: Array<CommandSnapshot> = [];
@@ -483,6 +483,23 @@ describe("Invocation pipeline — snapshot projection", () => {
 	});
 });
 
+function lookup(definitions: ReadonlyArray<AnyCommandDefinition>) {
+	const found: Array<unknown> = [];
+	const observer = defineExtension("observer")
+		.postRun((ctx) => {
+			for (const definition of definitions) {
+				found.push(ctx.commandPathOf(definition));
+			}
+		})
+		.onError((_error, ctx) => {
+			for (const definition of definitions) {
+				found.push(ctx.commandPathOf(definition));
+			}
+			return () => {};
+		});
+	return { found, observer };
+}
+
 describe("Invocation pipeline — commandPathOf", () => {
 	const migrate = defineCommand("migrate", (c) => c.action(() => {}));
 	const db = defineCommand("db", { aliases: ["d"] }, (c) => c.add(migrate).action(() => {}));
@@ -490,23 +507,6 @@ describe("Invocation pipeline — commandPathOf", () => {
 	const doctor = defineCommand("doctor", (c) => c.action(() => {}));
 	const unmounted = defineCommand("unmounted", (c) => c.action(() => {}));
 	const tools = defineExtension("tools").add(doctor);
-
-	function lookup(definitions: ReadonlyArray<AnyCommandDefinition>) {
-		const found: Array<unknown> = [];
-		const observer = defineExtension("observer")
-			.postRun((ctx) => {
-				for (const definition of definitions) {
-					found.push(ctx.commandPathOf(definition));
-				}
-			})
-			.onError((_error, ctx) => {
-				for (const definition of definitions) {
-					found.push(ctx.commandPathOf(definition));
-				}
-				return () => {};
-			});
-		return { found, observer };
-	}
 
 	it("finds the canonical path of an added, nested, or Extension-contributed definition", async () => {
 		const renamed = status.as("state");
@@ -559,45 +559,50 @@ describe("Invocation pipeline — commandPathOf", () => {
 	});
 });
 
+function setUp() {
+	const ran: Array<string> = [];
+	const trace = defineExtension("trace")
+		.flags({ trace: { type: "boolean" } })
+		.setup(() => void ran.push("setup"))
+		.preRun((ctx) => void ran.push(`preRun ${ctx.commandPath.join(" ")}`));
+	const remove = defineCommand("delete", (c) =>
+		c
+			.args({ name: "id", type: "string", required: true })
+			.flags({
+				region: { type: "string", env: "REGION", default: "us" },
+				tag: { type: "string", multiple: true, parse: (raw) => raw.toUpperCase() },
+				force: { type: "boolean" },
+			})
+			.action(() => void ran.push("delete action")),
+	);
+	const users = defineCommand("users", { aliases: ["u"] }, (c) => {
+		ran.push("users recipe");
+		return c.add(remove);
+	});
+	const teams = defineCommand("teams", (c) => {
+		ran.push("teams recipe");
+		return c.action(() => {});
+	});
+	const parsed: Array<unknown> = [];
+	const preview = (path: ReadonlyArray<string>, argv: ReadonlyArray<string>) =>
+		defineExtension("preview").preRun(async (ctx) => {
+			parsed.push(await ctx.parseCommandArgv(path, argv));
+		});
+	const app = (path: ReadonlyArray<string>, argv: ReadonlyArray<string>) =>
+		new Crust("app")
+			.extend(trace, preview(path, argv))
+			.add(users, teams)
+			.command("preview", (c) => c.action(() => void ran.push("preview action")));
+	return { ran, parsed, app };
+}
+
+const failures = async (path: ReadonlyArray<string>, argv: ReadonlyArray<string>) => {
+	const outcome = await setUp().app(path, argv).run(["preview"]);
+	return outcome.status === "failed" ? outcome.error : outcome;
+};
+
 describe("Invocation pipeline — parseCommandArgv", () => {
 	afterEach(() => vi.unstubAllEnvs());
-
-	function setUp() {
-		const ran: Array<string> = [];
-		const trace = defineExtension("trace")
-			.flags({ trace: { type: "boolean" } })
-			.setup(() => void ran.push("setup"))
-			.preRun((ctx) => void ran.push(`preRun ${ctx.commandPath.join(" ")}`));
-		const remove = defineCommand("delete", (c) =>
-			c
-				.args({ name: "id", type: "string", required: true })
-				.flags({
-					region: { type: "string", env: "REGION", default: "us" },
-					tag: { type: "string", multiple: true, parse: (raw) => raw.toUpperCase() },
-					force: { type: "boolean" },
-				})
-				.action(() => void ran.push("delete action")),
-		);
-		const users = defineCommand("users", { aliases: ["u"] }, (c) => {
-			ran.push("users recipe");
-			return c.add(remove);
-		});
-		const teams = defineCommand("teams", (c) => {
-			ran.push("teams recipe");
-			return c.action(() => {});
-		});
-		const parsed: Array<unknown> = [];
-		const preview = (path: ReadonlyArray<string>, argv: ReadonlyArray<string>) =>
-			defineExtension("preview").preRun(async (ctx) => {
-				parsed.push(await ctx.parseCommandArgv(path, argv));
-			});
-		const app = (path: ReadonlyArray<string>, argv: ReadonlyArray<string>) =>
-			new Crust("app")
-				.extend(trace, preview(path, argv))
-				.add(users, teams)
-				.command("preview", (c) => c.action(() => void ran.push("preview action")));
-		return { ran, parsed, app };
-	}
 
 	it("parses, checks and transforms argv for the command at a path without running it", async () => {
 		const { ran, parsed, app } = setUp();
@@ -653,11 +658,6 @@ describe("Invocation pipeline — parseCommandArgv", () => {
 	});
 
 	it("fails as the command's own invocation would", async () => {
-		const failures = async (path: ReadonlyArray<string>, argv: ReadonlyArray<string>) => {
-			const outcome = await setUp().app(path, argv).run(["preview"]);
-			return outcome.status === "failed" ? outcome.error : outcome;
-		};
-
 		expect(await failures(["app", "users", "delete"], [])).toMatchObject({
 			code: "VALIDATION",
 			message: expect.stringContaining("<id>"),
@@ -674,6 +674,22 @@ describe("Invocation pipeline — parseCommandArgv", () => {
 	});
 });
 
+async function executeCapturing(app: AnyCrust, argv: Array<string>) {
+	const stdout: Array<string> = [];
+	const stderr: Array<string> = [];
+	const exitCode = await app.execute({
+		argv,
+		io: { stdout: lineSink(stdout), stderr: lineSink(stderr) },
+	});
+	return { exitCode, processExitCode: process.exitCode, stdout, stderr };
+}
+
+const failingWithExitCode = (error: unknown) =>
+	new Crust("app").action(({ exitCode }) => {
+		exitCode(3);
+		throw error;
+	});
+
 describe("Invocation pipeline — exit status", () => {
 	let originalExitCode: typeof process.exitCode;
 	beforeEach(() => {
@@ -683,16 +699,6 @@ describe("Invocation pipeline — exit status", () => {
 		process.exitCode = originalExitCode ?? 0;
 	});
 
-	async function execute(app: AnyCrust, argv: Array<string>) {
-		const stdout: Array<string> = [];
-		const stderr: Array<string> = [];
-		const exitCode = await app.execute({
-			argv,
-			io: { stdout: lineSink(stdout), stderr: lineSink(stderr) },
-		});
-		return { exitCode, processExitCode: process.exitCode, stdout, stderr };
-	}
-
 	it("ends with the last exitCode(n) the action set, and the action carries on", async () => {
 		const app = new Crust("app").action(({ exitCode, stdout }) => {
 			exitCode(3);
@@ -700,7 +706,7 @@ describe("Invocation pipeline — exit status", () => {
 			stdout("after");
 			return "done";
 		});
-		expect(await execute(app, [])).toEqual({
+		expect(await executeCapturing(app, [])).toEqual({
 			exitCode: 4,
 			processExitCode: 4,
 			stdout: ["after"],
@@ -711,7 +717,7 @@ describe("Invocation pipeline — exit status", () => {
 
 	it("fails when the action calls exitCode(n) with a non-integer", async () => {
 		const app = new Crust("app").action(({ exitCode }) => exitCode(1.5));
-		expect(await execute(app, [])).toMatchObject({
+		expect(await executeCapturing(app, [])).toMatchObject({
 			exitCode: 1,
 			processExitCode: 1,
 			stderr: ["Error: exitCode(1.5): not an integer."],
@@ -720,29 +726,30 @@ describe("Invocation pipeline — exit status", () => {
 	});
 
 	it("ends with a thrown value's non-zero integer exitCode, else 1, whatever exitCode(n) set", async () => {
-		const failing = (error: unknown) =>
-			new Crust("app").action(({ exitCode }) => {
-				exitCode(3);
-				throw error;
-			});
 		const child = Object.assign(new Error("child failed"), { exitCode: 137 });
-		expect(await execute(failing(child), [])).toMatchObject({
+		expect(await executeCapturing(failingWithExitCode(child), [])).toMatchObject({
 			exitCode: 137,
 			processExitCode: 137,
 			stderr: ["Error: child failed"],
 		});
-		expect(await failing(child).run([])).toMatchObject({ status: "failed", exitCode: 137 });
-		expect((await execute(failing(new Error("plain")), [])).exitCode).toBe(1);
-		expect((await execute(failing({ exitCode: 1.5 }), [])).exitCode).toBe(1);
-		expect((await execute(failing({ exitCode: "2" }), [])).exitCode).toBe(1);
-		expect((await execute(failing({ exitCode: 0 }), [])).exitCode).toBe(1);
-		expect((await execute(failing({ exitCode: 1e21 }), [])).exitCode).toBe(1);
+		expect(await failingWithExitCode(child).run([])).toMatchObject({
+			status: "failed",
+			exitCode: 137,
+		});
+		expect((await executeCapturing(failingWithExitCode(new Error("plain")), [])).exitCode).toBe(1);
+		expect((await executeCapturing(failingWithExitCode({ exitCode: 1.5 }), [])).exitCode).toBe(1);
+		expect((await executeCapturing(failingWithExitCode({ exitCode: "2" }), [])).exitCode).toBe(1);
+		expect((await executeCapturing(failingWithExitCode({ exitCode: 0 }), [])).exitCode).toBe(1);
+		expect((await executeCapturing(failingWithExitCode({ exitCode: 1e21 }), [])).exitCode).toBe(1);
 		// A shell keeps only the low byte: 256 would read as success.
-		expect((await execute(failing({ exitCode: 256 }), [])).exitCode).toBe(1);
+		expect((await executeCapturing(failingWithExitCode({ exitCode: 256 }), [])).exitCode).toBe(1);
 		const revoked = Proxy.revocable({}, {});
 		revoked.revoke();
-		expect((await execute(failing(revoked.proxy), [])).exitCode).toBe(1);
-		expect(await failing(revoked.proxy).run([])).toMatchObject({ status: "failed", exitCode: 1 });
+		expect((await executeCapturing(failingWithExitCode(revoked.proxy), [])).exitCode).toBe(1);
+		expect(await failingWithExitCode(revoked.proxy).run([])).toMatchObject({
+			status: "failed",
+			exitCode: 1,
+		});
 		// An Extension that fails to apply goes through the same rule.
 		const broken = new Crust("app")
 			.extend(
@@ -751,7 +758,10 @@ describe("Invocation pipeline — exit status", () => {
 				}),
 			)
 			.action(() => {});
-		expect(await execute(broken, [])).toMatchObject({ exitCode: 137, processExitCode: 137 });
+		expect(await executeCapturing(broken, [])).toMatchObject({
+			exitCode: 137,
+			processExitCode: 137,
+		});
 	});
 
 	it("ends with 2 for PARSE, VALIDATION, and COMMAND_NOT_FOUND errors", async () => {
@@ -761,9 +771,9 @@ describe("Invocation pipeline — exit status", () => {
 		const leaf = new Crust("leaf")
 			.flags({ mode: { type: "string", required: true } })
 			.action(() => {});
-		expect((await execute(leaf, ["--nope"])).exitCode).toBe(2);
-		expect((await execute(leaf, [])).exitCode).toBe(2);
-		expect((await execute(app, ["nope"])).exitCode).toBe(2);
+		expect((await executeCapturing(leaf, ["--nope"])).exitCode).toBe(2);
+		expect((await executeCapturing(leaf, [])).exitCode).toBe(2);
+		expect((await executeCapturing(app, ["nope"])).exitCode).toBe(2);
 		expect(process.exitCode).toBe(2);
 		const erased: AnyCrust = leaf;
 		expect(await erased.run([])).toMatchObject({ status: "failed", exitCode: 2 });
@@ -781,11 +791,11 @@ describe("Invocation pipeline — exit status", () => {
 		const passing = new Crust("app").extend(hooks).action(() => {
 			process.exitCode = 7;
 		});
-		expect(await execute(passing, [])).toMatchObject({ exitCode: 0, processExitCode: 0 });
+		expect(await executeCapturing(passing, [])).toMatchObject({ exitCode: 0, processExitCode: 0 });
 		const failing = new Crust("app").extend(hooks).action(() => {
 			throw new Error("failed");
 		});
-		expect(await execute(failing, [])).toMatchObject({ exitCode: 1, processExitCode: 1 });
+		expect(await executeCapturing(failing, [])).toMatchObject({ exitCode: 1, processExitCode: 1 });
 		const rewriting = new Crust("app")
 			.extend(
 				defineExtension("rewrite").onError((error) => {
@@ -795,7 +805,10 @@ describe("Invocation pipeline — exit status", () => {
 			.action(() => {
 				throw Object.assign(new Error("failed"), { exitCode: 3 });
 			});
-		expect(await execute(rewriting, [])).toMatchObject({ exitCode: 3, processExitCode: 3 });
+		expect(await executeCapturing(rewriting, [])).toMatchObject({
+			exitCode: 3,
+			processExitCode: 3,
+		});
 		const rewritingAfterRun = new Crust("app")
 			.extend(
 				defineExtension("rewrite").postRun((_context, outcome) => {
@@ -807,10 +820,35 @@ describe("Invocation pipeline — exit status", () => {
 			.action(() => {
 				throw Object.assign(new Error("failed"), { exitCode: 3 });
 			});
-		expect(await execute(rewritingAfterRun, [])).toMatchObject({ exitCode: 3 });
+		expect(await executeCapturing(rewritingAfterRun, [])).toMatchObject({ exitCode: 3 });
 		expect(await rewritingAfterRun.run([])).toMatchObject({ status: "failed", exitCode: 3 });
 	});
 });
+
+/** What the process stdout writer throws once the reader is gone. */
+const stdoutClosed = () =>
+	Object.assign(new DOMException("Standard output was closed.", "AbortError"), {
+		cause: "SIGPIPE",
+	});
+
+async function executeWithFailingStdout(app: AnyCrust, failure: () => Error) {
+	const stderr: Array<string> = [];
+	const exitCode = await app.execute({
+		argv: [],
+		io: {
+			stdout: {
+				write() {
+					throw failure();
+				},
+			},
+			stderr: lineSink(stderr),
+		},
+	});
+	return { exitCode, stderr };
+}
+
+const diskFull = () =>
+	Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
 
 describe("Invocation pipeline — output failures", () => {
 	let originalExitCode: typeof process.exitCode;
@@ -821,28 +859,6 @@ describe("Invocation pipeline — output failures", () => {
 		process.exitCode = originalExitCode ?? 0;
 	});
 
-	/** What the process stdout writer throws once the reader is gone. */
-	const stdoutClosed = () =>
-		Object.assign(new DOMException("Standard output was closed.", "AbortError"), {
-			cause: "SIGPIPE",
-		});
-
-	async function execute(app: AnyCrust, failure: () => Error) {
-		const stderr: Array<string> = [];
-		const exitCode = await app.execute({
-			argv: [],
-			io: {
-				stdout: {
-					write() {
-						throw failure();
-					},
-				},
-				stderr: lineSink(stderr),
-			},
-		});
-		return { exitCode, stderr };
-	}
-
 	it("cancels the invocation silently with 141 when stdout's reader is gone", async () => {
 		const seen: Array<unknown> = [];
 		const throwing = new Crust("app").action(({ stdout, signal }) => {
@@ -852,7 +868,10 @@ describe("Invocation pipeline — output failures", () => {
 				seen.push(signal.reason);
 			}
 		});
-		expect(await execute(throwing, stdoutClosed)).toEqual({ exitCode: 141, stderr: [] });
+		expect(await executeWithFailingStdout(throwing, stdoutClosed)).toEqual({
+			exitCode: 141,
+			stderr: [],
+		});
 		expect(seen).toEqual([expect.objectContaining({ name: "AbortError", cause: "SIGPIPE" })]);
 
 		// Whatever the action did after the throw.
@@ -863,7 +882,10 @@ describe("Invocation pipeline — output failures", () => {
 				// Ignored on purpose: the exit code below must not depend on it.
 			}
 		});
-		expect(await execute(ignoring, stdoutClosed)).toEqual({ exitCode: 141, stderr: [] });
+		expect(await executeWithFailingStdout(ignoring, stdoutClosed)).toEqual({
+			exitCode: 141,
+			stderr: [],
+		});
 
 		const raw = new Crust("app").action(({ stdout, signal }) => {
 			try {
@@ -872,7 +894,10 @@ describe("Invocation pipeline — output failures", () => {
 				seen.push(signal.reason);
 			}
 		});
-		expect(await execute(raw, stdoutClosed)).toEqual({ exitCode: 141, stderr: [] });
+		expect(await executeWithFailingStdout(raw, stdoutClosed)).toEqual({
+			exitCode: 141,
+			stderr: [],
+		});
 		expect(seen[1]).toMatchObject({ name: "AbortError", cause: "SIGPIPE" });
 
 		// A writer that bypasses stdout(), such as raw bytes to the process's stdout.
@@ -891,7 +916,7 @@ describe("Invocation pipeline — output failures", () => {
 		const direct = new Crust("app").extend(leaky).action(() => {
 			throw stdoutClosed();
 		});
-		expect(await execute(direct, stdoutClosed)).toEqual({
+		expect(await executeWithFailingStdout(direct, stdoutClosed)).toEqual({
 			exitCode: 141,
 			stderr: ["Cleanup failed: close failed"],
 		});
@@ -908,7 +933,7 @@ describe("Invocation pipeline — output failures", () => {
 			};
 			throw stdoutClosed();
 		});
-		expect(await execute(disposing, stdoutClosed)).toEqual({
+		expect(await executeWithFailingStdout(disposing, stdoutClosed)).toEqual({
 			exitCode: 141,
 			stderr: ["Error: own close failed", "Cleanup failed: close failed"],
 		});
@@ -924,15 +949,26 @@ describe("Invocation pipeline — output failures", () => {
 				aborted = signal.aborted;
 			}
 		});
-		const full = () =>
-			Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
-		expect(await execute(app, full)).toEqual({
+		expect(await executeWithFailingStdout(app, diskFull)).toEqual({
 			exitCode: 1,
 			stderr: ["Error: ENOSPC: no space left on device, write"],
 		});
 		expect(aborted).toBe(false);
 	});
 });
+
+async function* reusesItsBuffer() {
+	const buffer = Buffer.from("a");
+	yield buffer;
+	buffer[0] = 0x62;
+	yield buffer;
+}
+
+// A generator queues `return()` behind the pull that never settles.
+async function* neverSettles() {
+	await new Promise(() => {});
+	yield "never";
+}
 
 describe("Invocation pipeline — streams", () => {
 	let originalExitCode: typeof process.exitCode;
@@ -1078,12 +1114,6 @@ describe("Invocation pipeline — streams", () => {
 		});
 		expect({ first, pulls }).toEqual({ first: ["one"], pulls: 1 });
 
-		async function* reusesItsBuffer() {
-			const buffer = Buffer.from("a");
-			yield buffer;
-			buffer[0] = 0x62;
-			yield buffer;
-		}
 		const lines: Array<string> = [];
 		const read = new Crust("app").action(async ({ stdin, stdout }) => {
 			const chunks: Array<string> = [];
@@ -1197,8 +1227,8 @@ describe("Invocation pipeline — streams", () => {
 
 	it("stops reading stdin with the invocation's cancellation", async () => {
 		const controller = new AbortController();
-		const stdin = new PassThrough();
-		stdin.write("first");
+		const source = new PassThrough();
+		source.write("first");
 		const read: Array<string> = [];
 		const app = new Crust("app").action(async ({ stdin }) => {
 			for await (const chunk of stdin.stream()) {
@@ -1208,7 +1238,7 @@ describe("Invocation pipeline — streams", () => {
 		});
 		const exitCode = await app.execute({
 			argv: [],
-			io: { stdin, stdout: { write() {} }, stderr: { write() {} } },
+			io: { stdin: source, stdout: { write() {} }, stderr: { write() {} } },
 			signal: controller.signal,
 		});
 		expect(exitCode).toBe(130);
@@ -1217,11 +1247,6 @@ describe("Invocation pipeline — streams", () => {
 
 	it("cancels a read of an injected iterable whose pull never settles", async () => {
 		const controller = new AbortController();
-		// A generator queues `return()` behind the pull that never settles.
-		async function* neverSettles() {
-			await new Promise(() => {});
-			yield "never";
-		}
 		const app = new Crust("app").action(async ({ stdin }) => {
 			const text = stdin.text();
 			controller.abort();
@@ -1396,6 +1421,12 @@ describe("Invocation pipeline — per-invocation state", () => {
 	});
 });
 
+const usageErrorOf = async (cli: AnyCrust, argv: Array<string>) => {
+	const stderr: Array<string> = [];
+	expect(await cli.execute({ argv, io: { stderr: lineSink(stderr) } })).toBe(2);
+	return stderr;
+};
+
 describe("deprecation warnings", () => {
 	const app = new Crust("app")
 		.flags({
@@ -1442,19 +1473,14 @@ describe("deprecation warnings", () => {
 	});
 
 	it("checks required and requires flags of a prepared command, each declared alone", async () => {
-		const failure = async (app: AnyCrust, argv: Array<string>) => {
-			const stderr: Array<string> = [];
-			expect(await app.execute({ argv, io: { stderr: lineSink(stderr) } })).toBe(2);
-			return stderr;
-		};
 		const required = new Crust("app")
 			.flags({ all: { type: "boolean", required: true } })
 			.action(() => {});
-		expect(await failure(required, [])).toEqual(['Error: Missing required flag "--all"']);
+		expect(await usageErrorOf(required, [])).toEqual(['Error: Missing required flag "--all"']);
 		const requires = new Crust("app")
 			.flags({ jq: { type: "string", requires: ["json"] }, json: { type: "boolean" } })
 			.action(() => {});
-		expect(await failure(requires, ["--jq", "."])).toEqual([
+		expect(await usageErrorOf(requires, ["--jq", "."])).toEqual([
 			'Error: Flag "--jq" requires "--json"',
 		]);
 	});

@@ -85,8 +85,9 @@ describe.each([false, true])("spinner resize (reflowCursorLine: %s)", (reflowCur
 	});
 });
 
+const frames = (...list: Array<string>) => ({ frames: list, interval: 60_000 });
+
 describe("spinner frame wider than the row", () => {
-	const frames = (...list: Array<string>) => ({ frames: list, interval: 60_000 });
 	it.each<
 		[
 			string,
@@ -192,7 +193,7 @@ describe("spinner frame wider than the row", () => {
 
 			const rows = Array.from(
 				{ length: terminal.rows },
-				(_, index) => terminal.buffer.active.getLine(index)?.translateToString(true) ?? "",
+				(_row, index) => terminal.buffer.active.getLine(index)?.translateToString(true) ?? "",
 			);
 			expect(rows.filter(Boolean)).toEqual([frame]);
 		} finally {

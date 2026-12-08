@@ -260,8 +260,8 @@ function _fluentInference() {
 	type _args = Expect<Equal<Parameters<typeof logging>, [_label: string]>>;
 	// @ts-expect-error The factory keeps its argument types.
 	logging(123);
-	const extension = logging("docs");
-	const app = new Crust("app", { version: "1" }).extend(extension);
+	const docsLogging = logging("docs");
+	const app = new Crust("app", { version: "1" }).extend(docsLogging);
 	void app.run(["docs"], { flags: { verbose: true } });
 	app.action(async ({ ctx }) => {
 		const _value: { info: () => void } = await ctx.logger;

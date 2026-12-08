@@ -239,6 +239,13 @@ ${helper}
 		return out;
 	}
 
+	// The root's `_arguments -C` call is stubbed to set `state`/`line` as
+	// compsys would after routing; leaf `_arguments` calls still print.
+	const routed = async (word: string) =>
+		specsFor(
+			`_arguments() { if [[ $1 == -C ]]; then state=args; line=(${shQuoteForZsh(word)}); else [[ $1 == -S ]] && shift; print -rl -- "$@"; fi; }; _clash`,
+		);
+
 	it("foo-bar, foo_bar and foo.bar each keep their own flag specs", async () => {
 		expect(await specsFor("_clash__foo_2dbar")).toBe("--first[]\n");
 		expect(await specsFor("_clash__foo_5fbar")).toBe("--second[]\n");
@@ -246,12 +253,6 @@ ${helper}
 	});
 
 	it("the root dispatcher routes `foo-bar` and `foo_bar` to different helpers", async () => {
-		// The root's `_arguments -C` call is stubbed to set `state`/`line` as
-		// compsys would after routing; leaf `_arguments` calls still print.
-		const routed = async (word: string) =>
-			specsFor(
-				`_arguments() { if [[ $1 == -C ]]; then state=args; line=(${shQuoteForZsh(word)}); else [[ $1 == -S ]] && shift; print -rl -- "$@"; fi; }; _clash`,
-			);
 		expect(await routed("foo-bar")).toBe("--first[]\n");
 		expect(await routed("foo_bar")).toBe("--second[]\n");
 	});

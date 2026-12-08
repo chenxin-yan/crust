@@ -83,7 +83,7 @@ type _optionalMultiple = Expect<
 
 function _contextual(
 	recursive: boolean,
-	flags: Record<string, Port>,
+	openFlags: Record<string, Port>,
 	toggle: Toggle & { multiple?: true },
 ) {
 	const optional: { port?: Port } = {};
@@ -114,7 +114,7 @@ function _contextual(
 			const _value: number = flags.port;
 		});
 	defineExtension("collection")
-		.flags(flags)
+		.flags(openFlags)
 		.preRun(({ flags }) => {
 			// @ts-expect-error A dynamic record permits other extensions to supply another value type.
 			const _value: number | undefined = flags.port;

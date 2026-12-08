@@ -78,6 +78,9 @@ describe("toScriptBody", () => {
 	});
 });
 
+/** The moment `age` days ago. */
+const days = (age: number) => new Date(Date.now() - age * 24 * 60 * 60 * 1000);
+
 describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => {
 	const root = mkdtempSync(join(tmpdir(), "crust-code-cache-"));
 	afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -280,7 +283,6 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 
 	it("removes files not modified for 30 days, only on a run that writes a cache", async () => {
 		const { cacheDir, run } = await install(BUNDLE);
-		const days = (count: number) => new Date(Date.now() - count * 24 * 60 * 60 * 1000);
 		const backdate = (name: string, age: number, directory = false) => {
 			const path = join(cacheDir, name);
 			if (directory) {

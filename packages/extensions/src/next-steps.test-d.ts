@@ -35,7 +35,7 @@ function _nextStepsTypesInputFromTheDefinition() {
 			// @ts-expect-error not even input the original definition takes.
 			next.add(erased, { args: { env: "prod" } });
 
-			const bare = defineCommand("bare", (cmd) => cmd.action(() => {}));
+			const bare = defineCommand("bare", (c) => c.action(() => {}));
 			next.add(bare);
 			next.add(bare, {});
 			next.add(bare, undefined, "Run it");

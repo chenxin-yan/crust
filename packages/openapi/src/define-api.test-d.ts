@@ -606,8 +606,8 @@ function _typecheckAuthChain() {
 	defineApi({ spec, baseUrl })
 		.use(profile)
 		.auth(
-			bearerAuth(async ({ ctx, signal, baseUrl }) =>
-				login.profile(await ctx.profile).token({ signal, baseUrl }),
+			bearerAuth(async ({ ctx, signal, baseUrl: url }) =>
+				login.profile(await ctx.profile).token({ signal, baseUrl: url }),
 			),
 		);
 	const simple = defineApi({ spec, baseUrl }).auth(bearerAuth(login.token));

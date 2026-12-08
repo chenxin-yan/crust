@@ -104,11 +104,11 @@ describe("confirm — no message", () => {
 // Non-TTY behavior
 // ────────────────────────────────────────────────────────────────────────────
 
-describe("confirm — non-TTY", () => {
-	function nonTTY(options: ConfirmOptions): Promise<boolean> {
-		return confirm(options, nonTTYIO());
-	}
+function nonTTY(options: ConfirmOptions): Promise<boolean> {
+	return confirm(options, nonTTYIO());
+}
 
+describe("confirm — non-TTY", () => {
 	it("returns explicit default value in non-TTY environment", async () => {
 		const result = await nonTTY({
 			message: "Continue?",

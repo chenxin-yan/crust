@@ -57,6 +57,18 @@ async function buildSimpleSnapshot(): Promise<CommandSnapshot> {
 	return await snapshotFixture(cmd);
 }
 
+/** Standard Schema whose output converts to `jsonSchema`. */
+function jsonSchemaOutput(jsonSchema: JsonObject) {
+	return {
+		"~standard": {
+			version: 1 as const,
+			vendor: "test",
+			validate: (value: unknown) => ({ value }),
+			jsonSchema: { input: () => jsonSchema, output: () => jsonSchema },
+		},
+	};
+}
+
 describe("renderSkill", () => {
 	// ────────────────────────────────────────────────────────────────────────
 	// SKILL.md content
@@ -472,18 +484,6 @@ describe("renderSkill", () => {
 	// ────────────────────────────────────────────────────────────────────────
 
 	describe("agent metadata", () => {
-		/** Standard Schema whose output converts to `jsonSchema`. */
-		function jsonSchemaOutput(jsonSchema: JsonObject) {
-			return {
-				"~standard": {
-					version: 1 as const,
-					vendor: "test",
-					validate: (value: unknown) => ({ value }),
-					jsonSchema: { input: () => jsonSchema, output: () => jsonSchema },
-				},
-			};
-		}
-
 		it("documents the output JSON Schema of commands with .output()", async () => {
 			const user = { type: "object", properties: { id: { type: "number" } }, required: ["id"] };
 			const app = new Crust("app")

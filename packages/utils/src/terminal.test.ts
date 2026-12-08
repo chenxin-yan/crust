@@ -179,29 +179,29 @@ getBuiltinModule("node:fs").writeSync(1, JSON.stringify({ answer, loaded }));
 	}
 });
 
+/** Capture fd writes, with `ttys` reporting as terminals. */
+function captureWrites(ttys: ReadonlyArray<number>): Array<string> {
+	const written: Array<string> = [];
+	// A failed `fstat` leaves the answer to `isatty`.
+	vi.spyOn(process.getBuiltinModule("node:fs"), "fstatSync").mockImplementation(() => {
+		throw new Error("EPERM");
+	});
+	vi.spyOn(process.getBuiltinModule("node:tty"), "isatty").mockImplementation((fd) =>
+		ttys.includes(fd),
+	);
+	vi.spyOn(process.getBuiltinModule("node:fs"), "writeSync").mockImplementation(((
+		fd: number,
+		buffer: Uint8Array,
+		offset?: number,
+	) => {
+		written.push(`${fd}:${Buffer.from(buffer.subarray(offset)).toString("utf8")}`);
+		return buffer.length - (offset ?? 0);
+	}) as typeof import("node:fs").writeSync);
+	return written;
+}
+
 describe("writeProcessOutput", () => {
 	afterEach(() => vi.restoreAllMocks());
-
-	/** Capture fd writes, with `ttys` reporting as terminals. */
-	function captureWrites(ttys: ReadonlyArray<number>): Array<string> {
-		const written: Array<string> = [];
-		// A failed `fstat` leaves the answer to `isatty`.
-		vi.spyOn(process.getBuiltinModule("node:fs"), "fstatSync").mockImplementation(() => {
-			throw new Error("EPERM");
-		});
-		vi.spyOn(process.getBuiltinModule("node:tty"), "isatty").mockImplementation((fd) =>
-			ttys.includes(fd),
-		);
-		vi.spyOn(process.getBuiltinModule("node:fs"), "writeSync").mockImplementation(((
-			fd: number,
-			buffer: Uint8Array,
-			offset?: number,
-		) => {
-			written.push(`${fd}:${Buffer.from(buffer.subarray(offset)).toString("utf8")}`);
-			return buffer.length - (offset ?? 0);
-		}) as typeof import("node:fs").writeSync);
-		return written;
-	}
 
 	it.skipIf(process.platform === "win32")(
 		"erases a live frame before a line to a terminal and redraws it after",

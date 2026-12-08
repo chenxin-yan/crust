@@ -202,8 +202,8 @@ describe("flags take the files' values", () => {
 
 	it("leaves --help working whatever the files hold", async () => {
 		write(userFile(), "{ broken");
-		const help = await captureExecute(acme().app, ["deploy", "--help"]);
-		expect(help.exitCode, help.stderr).toBe(0);
+		const helped = await captureExecute(acme().app, ["deploy", "--help"]);
+		expect(helped.exitCode, helped.stderr).toBe(0);
 		const run = await captureExecute(acme().app, ["deploy"]);
 		expect(run).toMatchObject({
 			exitCode: 2,
@@ -336,18 +336,18 @@ describe("the project file", () => {
 	});
 });
 
-describe("a setting only the project file may hold", () => {
-	const tool = () => {
-		const config = defineConfig({
-			name: "acme",
-			user: { pager: { type: "string" } },
-			project: { entry: { type: "string" } },
-			both: { region: { type: "string" } },
-			command: true,
-		});
-		return { config, app: new Crust("acme").extend(config.extension) };
-	};
+const tool = () => {
+	const config = defineConfig({
+		name: "acme",
+		user: { pager: { type: "string" } },
+		project: { entry: { type: "string" } },
+		both: { region: { type: "string" } },
+		command: true,
+	});
+	return { config, app: new Crust("acme").extend(config.extension) };
+};
 
+describe("a setting only the project file may hold", () => {
 	it("is read from the project file, and ignored in the user's file with a warning", async () => {
 		const { config } = tool();
 		write(userFile(), { entry: "from-user.ts", region: "eu" });
@@ -520,6 +520,11 @@ describe("files", () => {
 			.catch((error: unknown) => error);
 		expect(String(failure)).toBe(`CrustError: ${shown.replace("<path>", userFile())}`);
 	});
+});
+
+const notASetting = (key: string) => ({
+	code: "VALIDATION",
+	message: `"${key}" is not a setting of acme; the settings are: region, replicas, tags, timeout, pager, psFormat`,
 });
 
 /** Three `set()` calls started together on an owner-only user file. */
@@ -711,16 +716,14 @@ describe("get, list and set", () => {
 
 	it("get() and set() refuse a key that names no setting, saving nothing", async () => {
 		const { config } = acme();
-		const refused = (key: string) => ({
-			code: "VALIDATION",
-			message: `"${key}" is not a setting of acme; the settings are: region, replicas, tags, timeout, pager, psFormat`,
-		});
 		// @ts-expect-error -- a key no setting has, as JavaScript or a widened type may pass
-		await expect(config.set({ region: "eu", nope: "x" })).rejects.toMatchObject(refused("nope"));
+		await expect(config.set({ region: "eu", nope: "x" })).rejects.toMatchObject(
+			notASetting("nope"),
+		);
 		// @ts-expect-error -- removing one is refused the same way
-		await expect(config.set({ nope: undefined })).rejects.toMatchObject(refused("nope"));
+		await expect(config.set({ nope: undefined })).rejects.toMatchObject(notASetting("nope"));
 		// @ts-expect-error -- an inherited member is no setting either
-		await expect(config.get("constructor")).rejects.toMatchObject(refused("constructor"));
+		await expect(config.get("constructor")).rejects.toMatchObject(notASetting("constructor"));
 		expect(existsSync(userFile())).toBe(false);
 	});
 
@@ -787,23 +790,26 @@ describe("get, list and set", () => {
 	});
 });
 
-describe("command: true", () => {
-	const run = (argv: ReadonlyArray<string>) => captureExecute(acme().app, ["config", ...argv]);
+const configCommand = (argv: ReadonlyArray<string>) =>
+	captureExecute(acme().app, ["config", ...argv]);
 
+describe("command: true", () => {
 	it("sets, gets and unsets a setting, converted as its text", async () => {
-		expect(await run(["set", "replicas", "3"])).toMatchObject({
+		expect(await configCommand(["set", "replicas", "3"])).toMatchObject({
 			exitCode: 0,
 			stdout: `Saved replicas in ${userFile()}\n`,
 		});
-		expect(await run(["set", "timeout", "45"])).toMatchObject({ exitCode: 0 });
+		expect(await configCommand(["set", "timeout", "45"])).toMatchObject({ exitCode: 0 });
 		expect(JSON.parse(readFileSync(userFile(), "utf8"))).toEqual({ replicas: 3, timeout: "45" });
-		expect((await run(["get", "replicas"])).stdout).toBe("3\n");
-		expect((await run(["unset", "replicas"])).stdout).toBe(`Removed replicas from ${userFile()}\n`);
-		expect((await run(["get", "replicas"])).stdout).toBe("");
+		expect((await configCommand(["get", "replicas"])).stdout).toBe("3\n");
+		expect((await configCommand(["unset", "replicas"])).stdout).toBe(
+			`Removed replicas from ${userFile()}\n`,
+		);
+		expect((await configCommand(["get", "replicas"])).stdout).toBe("");
 	});
 
 	it("refuses a value that does not convert", async () => {
-		expect(await run(["set", "region", "mars"])).toMatchObject({
+		expect(await configCommand(["set", "region", "mars"])).toMatchObject({
 			exitCode: 2,
 			stderr: 'Error: Invalid value for "region". Expected one of: us, eu\n',
 		});
@@ -835,13 +841,13 @@ describe("command: true", () => {
 	it("points a text with no value under --project at unset --project", async () => {
 		write(userFile(), { tags: ["user"] });
 		write(projectFile(), { tags: ["project"] });
-		const refused = await run(["set", "--project", "tags", ",,"]);
+		const refused = await configCommand(["set", "--project", "tags", ",,"]);
 		expect(refused).toMatchObject({
 			exitCode: 2,
 			stderr: 'Error: No value for "tags" in ",,"; to remove it, run config unset --project tags\n',
 		});
 		// The command named in the hint removes the project's value, not the user's.
-		expect(await run(["unset", "--project", "tags"])).toMatchObject({ exitCode: 0 });
+		expect(await configCommand(["unset", "--project", "tags"])).toMatchObject({ exitCode: 0 });
 		expect(JSON.parse(readFileSync(projectFile(), "utf8"))).toEqual({});
 		expect(JSON.parse(readFileSync(userFile(), "utf8"))).toEqual({ tags: ["user"] });
 	});
@@ -869,11 +875,13 @@ describe("command: true", () => {
 	});
 
 	it("writes the project file with --project, and only the settings it may set", async () => {
-		expect(await run(["set", "--project", "region", "eu"])).toMatchObject({ exitCode: 0 });
+		expect(await configCommand(["set", "--project", "region", "eu"])).toMatchObject({
+			exitCode: 0,
+		});
 		expect(JSON.parse(readFileSync(join(root, "repo", "sub", "acme.config.json"), "utf8"))).toEqual(
 			{ region: "eu" },
 		);
-		expect(await run(["set", "--project", "pager", "less"])).toMatchObject({
+		expect(await configCommand(["set", "--project", "pager", "less"])).toMatchObject({
 			exitCode: 2,
 			stderr:
 				'Error: acme.config.json cannot set "pager"; it may set only: region, replicas, tags\n',
@@ -882,7 +890,7 @@ describe("command: true", () => {
 
 	it("lists every setting, its value and its source", async () => {
 		write(userFile(), { replicas: 2 });
-		expect((await run(["list"])).stdout).toBe(
+		expect((await configCommand(["list"])).stdout).toBe(
 			[
 				"region    us     default",
 				`replicas  2      ${userFile()}`,

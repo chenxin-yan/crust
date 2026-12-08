@@ -39,7 +39,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 			duringLstat.get(path)?.();
 		}
 	}) as typeof actual.lstat;
-	const chmod: typeof actual.chmod = async (path, mode) => {
+	const tracedChmod: typeof actual.chmod = async (path, mode) => {
 		fsTrace.push(`chmod ${String(path)}`);
 		return actual.chmod(path, mode);
 	};
@@ -47,7 +47,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 		fsTrace.push(`rename ${String(to)}`);
 		return actual.rename(from, to);
 	};
-	const rm: typeof actual.rm = async (path, options) => {
+	const tracedRm: typeof actual.rm = async (path, options) => {
 		fsTrace.push(`rm ${String(path)}`);
 		const failures = rmFailures.get(String(path)) ?? 0;
 		if (failures > 0) {
@@ -97,7 +97,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 		};
 		return handle;
 	};
-	const mocked = { lstat, chmod, rename, rm, readFile, open };
+	const mocked = { lstat, chmod: tracedChmod, rename, rm: tracedRm, readFile, open };
 	const fs = { ...actual, ...mocked };
 	// The store loads built-ins with process.getBuiltinModule, which vi.mock does not reach.
 	const getBuiltinModule = process.getBuiltinModule.bind(process);
@@ -184,6 +184,11 @@ async function lockError(options: { signal?: AbortSignal; timeout?: number } = {
 	expect(fn).not.toHaveBeenCalled();
 	return error;
 }
+
+const jumpPastDeadline = () => {
+	const now = performance.now() + 3_600_000;
+	vi.spyOn(performance, "now").mockReturnValue(now);
+};
 
 describe("withLock", () => {
 	it("holds `<path>.lock` with the owner's record while `fn` runs and removes it after", async () => {
@@ -460,11 +465,6 @@ describe("withLock", () => {
 	});
 
 	describe("past its deadline", () => {
-		const jumpPastDeadline = () => {
-			const now = performance.now() + 3_600_000;
-			vi.spyOn(performance, "now").mockReturnValue(now);
-		};
-
 		it("starts no recovery once the deadline passed while judging a dead owner", async () => {
 			const lock = await writeRecord(lockPath, { pid: MISSING_PID });
 			const kill = process.kill.bind(process);
@@ -757,21 +757,21 @@ describe("withLock", () => {
 // A strict store's fs operations, in order
 // ────────────────────────────────────────────────────────────────────────────
 
+const strictStore = () =>
+	createStore({
+		dirPath: dir,
+		name: "doc",
+		fields: { n: { type: "number", default: 0 } },
+		strict: true,
+	});
+
+/** The traced calls on this test's directory, with paths relative to it. */
+const trace = () =>
+	fsTrace
+		.filter((entry) => entry.includes(dir))
+		.map((entry) => entry.replace(`${dir}${sep}`, "").replace(dir, "."));
+
 describe("a strict store", () => {
-	const strictStore = () =>
-		createStore({
-			dirPath: dir,
-			name: "doc",
-			fields: { n: { type: "number", default: 0 } },
-			strict: true,
-		});
-
-	/** The traced calls on this test's directory, with paths relative to it. */
-	const trace = () =>
-		fsTrace
-			.filter((entry) => entry.includes(dir))
-			.map((entry) => entry.replace(`${dir}${sep}`, "").replace(dir, "."));
-
 	beforeEach(() => {
 		fsTrace.length = 0;
 	});

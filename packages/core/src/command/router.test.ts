@@ -77,18 +77,18 @@ describe("resolveCommand", () => {
 // resolveCommand — alias resolution
 // ──────────────────────────────────────────────────────────────────────────────
 
-describe("resolveCommand — aliases", () => {
-	function makeChild(name: string, aliases?: ReadonlyArray<string>): CommandNode {
-		const node = createCommandNode(name);
-		if (aliases) {
-			node.meta.aliases = aliases;
-		}
-		node.run = () => {
-			/* noop */
-		};
-		return node;
+function makeChild(name: string, aliases?: ReadonlyArray<string>): CommandNode {
+	const node = createCommandNode(name);
+	if (aliases) {
+		node.meta.aliases = aliases;
 	}
+	node.run = () => {
+		/* noop */
+	};
+	return node;
+}
 
+describe("resolveCommand — aliases", () => {
 	it("reports COMMAND_NOT_FOUND for inherited Object.prototype keys in argv", () => {
 		const issue = makeChild("issue", ["i"]);
 		const root = createCommandNode("app");
@@ -126,22 +126,43 @@ describe("resolveCommand — aliases", () => {
 // Known-flag skipping — Context-owned flags before a subcommand
 // ────────────────────────────────────────────────────────────────────────────
 
-describe("resolveCommand — known-flag skipping", () => {
-	function makeContextOwnedRoot(): CommandNode {
-		// Context-owned flags reach descendants that use the Context (or inline
-		// children); the fixture mirrors that so routing's forwardability gate passes.
-		const owned: FlagsDef = {
-			"api-key": { type: "string", short: "k", aliases: ["token"] },
-		};
-		const service = makeNode({ meta: "service", flags: owned, run: () => {} });
-		const deploy = makeNode({ meta: "deploy", flags: owned, subCommands: { service } });
-		return makeNode({
-			meta: "app",
-			flags: owned,
-			subCommands: { deploy },
-		});
-	}
+function makeContextOwnedRoot(): CommandNode {
+	// Context-owned flags reach descendants that use the Context (or inline
+	// children); the fixture mirrors that so routing's forwardability gate passes.
+	const owned: FlagsDef = {
+		"api-key": { type: "string", short: "k", aliases: ["token"] },
+	};
+	const service = makeNode({ meta: "service", flags: owned, run: () => {} });
+	const deploy = makeNode({ meta: "deploy", flags: owned, subCommands: { service } });
+	return makeNode({
+		meta: "app",
+		flags: owned,
+		subCommands: { deploy },
+	});
+}
 
+function makeRoot(): CommandNode {
+	// Propagating flags exist on the child too — routing only forwards
+	// flags the resolved command can actually parse.
+	const shared: FlagsDef = {
+		quiet: { type: "boolean", short: "q", description: "quiet" },
+		config: { type: "string", short: "c", aliases: ["conf"], description: "config file" },
+	};
+	const translate = makeNode({
+		meta: "translate",
+		flags: shared,
+		run() {
+			/* noop */
+		},
+	});
+	return makeNode({
+		meta: "app",
+		flags: shared,
+		subCommands: { translate },
+	});
+}
+
+describe("resolveCommand — known-flag skipping", () => {
 	it.each([
 		["separate value", ["--api-key", "secret", "deploy"]],
 		["equals form", ["--api-key=secret", "deploy"]],
@@ -151,27 +172,6 @@ describe("resolveCommand — known-flag skipping", () => {
 		expect(result.commandPath).toEqual(["app", "deploy"]);
 		expect(result.argv).toEqual(argv.slice(0, -1));
 	});
-
-	function makeRoot(): CommandNode {
-		// Propagating flags exist on the child too — routing only forwards
-		// flags the resolved command can actually parse.
-		const shared: FlagsDef = {
-			quiet: { type: "boolean", short: "q", description: "quiet" },
-			config: { type: "string", short: "c", aliases: ["conf"], description: "config file" },
-		};
-		const translate = makeNode({
-			meta: "translate",
-			flags: shared,
-			run() {
-				/* noop */
-			},
-		});
-		return makeNode({
-			meta: "app",
-			flags: shared,
-			subCommands: { translate },
-		});
-	}
 
 	it("consumes a value that shadows a subcommand name", () => {
 		// "--config translate" means config=translate, not the subcommand
@@ -316,11 +316,11 @@ describe("resolveCommand — known-flag skipping", () => {
 	});
 });
 
-describe("resolveCommand — words that name no subcommand", () => {
-	const child = () => makeNode({ meta: "status", run() {} });
+const statusChild = () => makeNode({ meta: "status", run() {} });
 
+describe("resolveCommand — words that name no subcommand", () => {
 	it("is an unknown command when the command declares no arguments", () => {
-		const root = makeNode({ meta: "app", subCommands: { status: child() }, run() {} });
+		const root = makeNode({ meta: "app", subCommands: { status: statusChild() }, run() {} });
 		expect(() => resolveCommand(root, ["stauts"])).toThrow(
 			expect.objectContaining({
 				code: "COMMAND_NOT_FOUND",
@@ -333,7 +333,7 @@ describe("resolveCommand — words that name no subcommand", () => {
 		const root = makeNode({
 			meta: "app",
 			args: [{ name: "file", type: "string" }],
-			subCommands: { status: child() },
+			subCommands: { status: statusChild() },
 			run() {},
 		});
 		const result = resolveCommand(root, ["stauts"]);

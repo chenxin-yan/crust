@@ -9,13 +9,13 @@ import { nonTTYIO, tick } from "./test-helpers.ts";
 // Non-TTY behavior
 // ────────────────────────────────────────────────────────────────────────────
 
-describe("multifilter — non-TTY", () => {
-	function nonTTY<T>(options: MultifilterOptions<T>): Promise<Array<T>> {
-		// No explicit type arg: pins that generic pass-through wrappers still
-		// resolve to the generic overload and return Promise<T[]>.
-		return multifilter(options, nonTTYIO());
-	}
+function nonTTY<T>(options: MultifilterOptions<T>): Promise<Array<T>> {
+	// No explicit type arg: pins that generic pass-through wrappers still
+	// resolve to the generic overload and return Promise<T[]>.
+	return multifilter(options, nonTTYIO());
+}
 
+describe("multifilter — non-TTY", () => {
 	it("returns default array in non-TTY environment", async () => {
 		const result = await nonTTY({
 			message: "Search",

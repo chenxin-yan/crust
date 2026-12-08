@@ -79,6 +79,8 @@ const recovery: NextStepsOptions = {
 			: undefined,
 };
 
+const startOver = () => [{ command: "rm -rf 'my app'", description: "Start over" }];
+
 describe("nextSteps", () => {
 	it("prints the steps the action added on stderr after it completes", async () => {
 		expect(await captureExecute(appWith(), ["deploy", "prod"])).toEqual({
@@ -100,8 +102,7 @@ describe("nextSteps", () => {
 					next.add(logs);
 				}),
 		);
-		const onError = () => [{ command: "rm -rf 'my app'", description: "Start over" }];
-		const app = new Crust("app").extend(nextSteps({ onError })).add(create, logs);
+		const app = new Crust("app").extend(nextSteps({ onError: startOver })).add(create, logs);
 
 		expect(await captureExecute(app, ["create", "my-app"])).toEqual({
 			stdout: "",
@@ -274,25 +275,25 @@ describe("nextSteps", () => {
 
 	it("skips an invalid step with a note on stderr and never fails the invocation", async () => {
 		const unadded = defineCommand("nope", (cmd) => cmd.action(() => {}));
-		const status = defineCommand("status", (cmd) =>
+		const positionalStatus = defineCommand("status", (cmd) =>
 			cmd
 				.args({ name: "env", type: "string" }, { name: "region", type: "string" })
 				.action(() => {}),
 		);
 		const app = new Crust("app")
 			.extend(nextSteps())
-			.add(status)
+			.add(positionalStatus)
 			.command("suggest", (cmd) =>
 				cmd.use(nextSteps).action(async ({ ctx }) => {
 					const next = await ctx.nextSteps;
 					next.add(unadded);
 					// @ts-expect-error -- runtime regression for input the types reject.
-					next.add(status, { flags: { verbose: true } });
+					next.add(positionalStatus, { flags: { verbose: true } });
 					// @ts-expect-error -- runtime regression for input the types reject.
-					next.add(status, { args: { region: "eu" } });
+					next.add(positionalStatus, { args: { region: "eu" } });
 					// @ts-expect-error -- runtime regression for input the types reject.
-					next.add(status, { args: { stage: "eu" } });
-					next.add(status, { args: { env: "prod" } }, "Check prod");
+					next.add(positionalStatus, { args: { stage: "eu" } });
+					next.add(positionalStatus, { args: { env: "prod" } }, "Check prod");
 				}),
 			);
 

@@ -13,7 +13,7 @@ const stripAnsi = stripVTControlCharacters;
 
 /** A Standard Schema for a string token: one of `values`, or `fallback` when missing; required without one. */
 function stringSchema(values?: ReadonlyArray<string>, fallback?: string) {
-	const json = () => ({ type: "string", ...(values && { enum: values }), default: fallback });
+	const jsonSchema = () => ({ type: "string", ...(values && { enum: values }), default: fallback });
 	return {
 		"~standard": {
 			version: 1 as const,
@@ -22,7 +22,7 @@ function stringSchema(values?: ReadonlyArray<string>, fallback?: string) {
 				value === undefined && fallback === undefined
 					? { issues: [{ message: "Required" }] }
 					: { value: value ?? fallback },
-			jsonSchema: { input: json, output: json },
+			jsonSchema: { input: jsonSchema, output: jsonSchema },
 		},
 	};
 }
@@ -44,6 +44,9 @@ function lateSkillExtension() {
 		),
 	);
 }
+
+const leaf = (name: string) =>
+	defineCommand(name, { description: `The ${name} command` }, (cmd) => cmd.action(() => {}));
 
 describe("help", () => {
 	it("renderHelp honors only and except audiences", async () => {
@@ -489,8 +492,6 @@ describe("help", () => {
 	});
 
 	it("renderHelp lists .group() headings in code order, then Additional commands, Options, and Global options", async () => {
-		const leaf = (name: string) =>
-			defineCommand(name, { description: `The ${name} command` }, (cmd) => cmd.action(() => {}));
 		const app = new Crust("app")
 			.extend(help())
 			.add(leaf("misc"))

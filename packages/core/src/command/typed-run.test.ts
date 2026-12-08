@@ -235,33 +235,33 @@ describe("typed programmatic invocation", () => {
 	});
 });
 
-describe('variadic: "afterDoubleDash" arguments', () => {
-	function taskRunner() {
-		const received: Array<unknown> = [];
-		const binder = defineExtension("dd-binder")
-			.flags({ bind: { type: "boolean" } })
-			.preRun((ctx) => {
-				if (ctx.flags.bind) {
-					ctx.bindInput({ args: { extra: ["--bound"] } });
-				}
-			});
-		const app = new Crust("mono").extend(binder).add(
-			defineCommand("run", (command) =>
-				command
-					.args(
-						{ name: "task", type: "string", required: true },
-						{ name: "pkgs", type: "string", variadic: true },
-						{ name: "extra", type: "string", variadic: "afterDoubleDash" },
-					)
-					.action(({ args }) => {
-						type _extra = Expect<Equal<typeof args.extra, Array<string>>>;
-						received.push(args);
-					}),
-			),
-		);
-		return { app, received };
-	}
+function taskRunner() {
+	const received: Array<unknown> = [];
+	const binder = defineExtension("dd-binder")
+		.flags({ bind: { type: "boolean" } })
+		.preRun((ctx) => {
+			if (ctx.flags.bind) {
+				ctx.bindInput({ args: { extra: ["--bound"] } });
+			}
+		});
+	const app = new Crust("mono").extend(binder).add(
+		defineCommand("run", (command) =>
+			command
+				.args(
+					{ name: "task", type: "string", required: true },
+					{ name: "pkgs", type: "string", variadic: true },
+					{ name: "extra", type: "string", variadic: "afterDoubleDash" },
+				)
+				.action(({ args }) => {
+					type _extra = Expect<Equal<typeof args.extra, Array<string>>>;
+					received.push(args);
+				}),
+		),
+	);
+	return { app, received };
+}
 
+describe('variadic: "afterDoubleDash" arguments', () => {
 	it("splits `run <task> [pkgs...] -- <extra...>` on argv", async () => {
 		const { app, received } = taskRunner();
 		const stderr: Array<string> = [];

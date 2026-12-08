@@ -349,13 +349,13 @@ describe("input — schema short-circuit", () => {
 	});
 });
 
-describe("input — validate short-circuit", () => {
-	const required = (value: string) => {
-		if (!value) {
-			throw new Error("Name is required");
-		}
-	};
+const required = (value: string) => {
+	if (!value) {
+		throw new Error("Name is required");
+	}
+};
 
+describe("input — validate short-circuit", () => {
 	it("returns `initial` that passes `validate`", async () => {
 		expect(await input({ message: "Name?", initial: "crust", validate: required })).toBe("crust");
 	});

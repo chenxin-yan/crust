@@ -106,7 +106,7 @@ describe("version", () => {
 		const app = new Crust("app")
 			.extend(
 				version("1.2.3", {
-					format: (version, context) => `${context.rootCommand.meta.name}/${version}`,
+					format: (shown, context) => `${context.rootCommand.meta.name}/${shown}`,
 				}),
 			)
 			.action(() => {});

@@ -199,14 +199,15 @@ type PackageManifest = {
 	scripts?: Record<string, string>;
 };
 
+const writeJson = (path: string, manifest: PackageManifest) => {
+	mkdirSync(join(path, ".."), { recursive: true });
+	writeFileSync(path, JSON.stringify(manifest));
+};
+
 describe("repository release pack", () => {
 	it("packs public pnpm workspace packages in dependency order with lifecycle LICENSE files", async () => {
 		const workspace = join(root, "workspace");
 		const pack = join(root, "pack");
-		const writeJson = (path: string, manifest: PackageManifest) => {
-			mkdirSync(join(path, ".."), { recursive: true });
-			writeFileSync(path, JSON.stringify(manifest));
-		};
 		mkdirSync(join(workspace, "scripts"), { recursive: true });
 		copyFileSync(script, join(workspace, "scripts", "publish-packages.mjs"));
 		mkdirSync(join(workspace, "packages", "crust", "src"), { recursive: true });

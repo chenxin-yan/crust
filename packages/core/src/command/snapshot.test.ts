@@ -52,19 +52,23 @@ function buildTree() {
 	return root;
 }
 
+const snapshotWithFlags = (flags: FlagsDef) =>
+	new Crust("cli")
+		.flags(flags)
+		.command("ls", (cmd) => cmd.action(() => {}))
+		.snapshot();
+
 describe("snapshotCommand", () => {
 	it("gives its records no prototype, so a name like `constructor` reads nothing inherited", async () => {
-		const app = (flags: FlagsDef) =>
-			new Crust("cli")
-				.flags(flags)
-				.command("ls", (cmd) => cmd.action(() => {}))
-				.snapshot();
 		const group = { type: "exclusive", flags: { quiet: { type: "boolean" } } } as const;
 		const snapshots = [
 			snapshotCommand(buildTree()),
-			await app({ level: group }),
+			await snapshotWithFlags({ level: group }),
 			// A mutable default keeps the projection local to the invocation.
-			await app({ level: group, home: { type: "url", default: new URL("https://a.example/") } }),
+			await snapshotWithFlags({
+				level: group,
+				home: { type: "url", default: new URL("https://a.example/") },
+			}),
 		];
 		// A `string` key reads the record; a literal one reads what TypeScript knows of `Object.prototype`.
 		const inherited: string = "toString";
@@ -276,10 +280,11 @@ describe("snapshotCommand", () => {
 	});
 });
 
+const complete = () => ["a", "b"];
+
 describe("keys packages add", () => {
 	// A package's `ArgExtras`/`FlagExtras`/`CommandExtras` augmentation types these keys; core's
 	// own sources have none, so the casts stand in for it. `tests/owned-keys.test.ts` checks the types.
-	const complete = () => ["a", "b"];
 	const flag = {
 		type: "string" as const,
 		...({ complete } as ValueFlagExtras),
@@ -571,9 +576,9 @@ describe("command metadata sections", () => {
 				]),
 			)
 			.add(
-				defineCommand("good", (command) => {
+				defineCommand("good", (c) => {
 					configured.push("good");
-					return command.action(({ command }) => command.meta.sections);
+					return c.action(({ command }) => command.meta.sections);
 				}),
 				defineCommand("bad", () => {
 					configured.push("bad");

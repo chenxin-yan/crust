@@ -379,13 +379,14 @@ describe("store.read", () => {
 // the file a store reads
 // ────────────────────────────────────────────────────────────────────────────
 
+const blobStore = () =>
+	createStore({ dirPath: tempDir, name: "config", fields: { blob: { type: "string" } } });
+/** A `blob` whose file, as the store writes it, is `bytes` long. */
+const blobOf = (bytes: number) =>
+	"x".repeat(bytes - `${JSON.stringify({ blob: "" }, null, "\t")}\n`.length);
+
 describe("the store file", () => {
 	const MiB16 = 16 * 1024 * 1024;
-	const blobStore = () =>
-		createStore({ dirPath: tempDir, name: "config", fields: { blob: { type: "string" } } });
-	/** A `blob` whose file, as the store writes it, is `bytes` long. */
-	const blobOf = (bytes: number) =>
-		"x".repeat(bytes - `${JSON.stringify({ blob: "" }, null, "\t")}\n`.length);
 
 	it("reads and writes a file of exactly 16 MiB", async () => {
 		const store = blobStore();
@@ -661,10 +662,10 @@ describe("format", () => {
 	});
 });
 
-describe("raw fields", () => {
-	const rawStore = () =>
-		createStore({ dirPath: tempDir, name: "config", fields: { extra: { raw: true } } });
+const rawStore = () =>
+	createStore({ dirPath: tempDir, name: "config", fields: { extra: { raw: true } } });
 
+describe("raw fields", () => {
 	it("reads the value as the file holds it, with no default or check", async () => {
 		expect(await rawStore().read()).toEqual({ extra: undefined });
 		await writeFile(join(tempDir, "config.json"), JSON.stringify({ extra: { a: [1, "x"] } }));

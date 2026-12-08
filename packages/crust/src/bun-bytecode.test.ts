@@ -113,6 +113,22 @@ const installPackage = (nodeModules: string, name: string, index: string) => {
 	writeFileSync(join(nodeModules, name, "index.js"), index);
 };
 
+/** Runs the `pre.js` launcher in `dir`. */
+const run = (dir: string, args: ReadonlyArray<string>, command = bun!) => {
+	const { stdout, stderr, status } = spawnSync(command, [join(dir, "pre.js"), ...args], {
+		encoding: "utf8",
+		env: { PATH: process.env.PATH },
+		stdio: ["ignore", "pipe", "pipe"],
+		timeout: 10_000,
+	});
+	return { stdout, stderr, status };
+};
+
+const runAll = (dir: string) => ARGVS.map((argv) => run(dir, argv));
+
+/** The file URL of the `pre.js` launcher in `dir`. */
+const launcherUrl = (dir: string) => pathToFileURL(join(dir, "pre.js")).href;
+
 describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bun package", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-bytecode-"));
 	const bin = join(tmpDir, ".crust", "root", "bin");
@@ -182,16 +198,6 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			return said === undefined ? [] : [said];
 		});
 	};
-	const run = (dir: string, args: ReadonlyArray<string>, command = bun!) => {
-		const { stdout, stderr, status } = spawnSync(command, [join(dir, "pre.js"), ...args], {
-			encoding: "utf8",
-			env: { PATH: process.env.PATH },
-			stdio: ["ignore", "pipe", "pipe"],
-			timeout: 10_000,
-		});
-		return { stdout, stderr, status };
-	};
-	const runAll = (dir: string) => ARGVS.map((argv) => run(dir, argv));
 
 	it("ships bytecode only on request and prints what the plain bundle prints, on any Bun", async () => {
 		const files = { "cli.ts": APP, "greet.ts": GREET, "helper.ts": HELPER };
@@ -385,7 +391,6 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		const [a, b] = [`${tmpDir}-a`, `${tmpDir}-b %25`].map((dir) => join(dir, "bin"));
 		const link = join(`${tmpDir}-a`, "node_modules", ".bin", "pre");
 		const importer = join(`${tmpDir}-a`, "importer.mjs");
-		const url = (path: string) => pathToFileURL(join(path, "pre.js")).href;
 		try {
 			for (const dir of [a!, b!]) {
 				rmSync(dirname(dir), { recursive: true, force: true });
@@ -405,15 +410,19 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 				});
 				return { lines: stdout.trim().split("\n").toSorted(), stderr, status };
 			};
-			const both = { lines: [url(a!), url(b!), "left 0"].toSorted(), stderr: "", status: 0 };
-			expect(imported([url(a!), url(b!)])).toEqual(both);
-			expect(imported([url(a!), url(b!)], a)).toEqual(both);
-			expect(imported([url(a!), pathToFileURL(link).href], b)).toEqual(both);
+			const both = {
+				lines: [launcherUrl(a!), launcherUrl(b!), "left 0"].toSorted(),
+				stderr: "",
+				status: 0,
+			};
+			expect(imported([launcherUrl(a!), launcherUrl(b!)])).toEqual(both);
+			expect(imported([launcherUrl(a!), launcherUrl(b!)], a)).toEqual(both);
+			expect(imported([launcherUrl(a!), pathToFileURL(link).href], b)).toEqual(both);
 			// Static imports of both from one module, on every Bun.
 			const staticImporter = join(`${tmpDir}-a`, "static.mjs");
 			writeFileSync(
 				staticImporter,
-				`import ${JSON.stringify(url(a!))};\nimport ${JSON.stringify(url(b!))};\nconsole.log(\`left \${globalThis[Symbol.for("crust.importMeta")]?.size ?? 0}\`);\n`,
+				`import ${JSON.stringify(launcherUrl(a!))};\nimport ${JSON.stringify(launcherUrl(b!))};\nconsole.log(\`left \${globalThis[Symbol.for("crust.importMeta")]?.size ?? 0}\`);\n`,
 			);
 			for (const runtime of runtimeBuns()) {
 				for (const slow of [undefined, a!, b!]) {
@@ -426,9 +435,14 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 				}
 			}
 			// The same package four times: once per instance of its launcher, as the plain bundle runs.
-			const specifiers = ["./bin/pre.js?1", "./bin/pre.js?2", "./bin/pre.js", url(a!)];
+			const specifiers = ["./bin/pre.js?1", "./bin/pre.js?2", "./bin/pre.js", launcherUrl(a!)];
 			expect(imported(specifiers)).toEqual({
-				lines: [`${url(a!)}?1`, `${url(a!)}?2`, url(a!), "left 0"].toSorted(),
+				lines: [
+					`${launcherUrl(a!)}?1`,
+					`${launcherUrl(a!)}?2`,
+					launcherUrl(a!),
+					"left 0",
+				].toSorted(),
 				stderr: "",
 				status: 0,
 			});

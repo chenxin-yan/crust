@@ -328,7 +328,7 @@ describe("handler with layer", () => {
 
 	it("releases a Context pulled while a layer acquires before the layer itself", async () => {
 		const log: Array<string> = [];
-		let pullPlain = (): void => {};
+		let pullPlain: (() => void) | undefined;
 		const plain = defineContext("plain").setup(({ defer }) => {
 			defer(() => {
 				log.push("release plain");
@@ -342,7 +342,7 @@ describe("handler with layer", () => {
 				Effect.acquireRelease(
 					Effect.sync(() => {
 						log.push("acquire db");
-						pullPlain();
+						pullPlain?.();
 						return { query: (sql: string) => sql };
 					}),
 					() =>

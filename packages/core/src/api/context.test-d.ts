@@ -358,11 +358,11 @@ function _typecheckChecksLiteralContextSections() {
 
 // .use(extension) types the flags of the provided Contexts' setup dependencies, value or factory
 function _typecheckTypesTransitiveFlagsOfExtensionUseSources() {
-	const config = defineContext("config")
+	const regionConfig = defineContext("config")
 		.flags({ region: { type: "string", required: true } })
 		.setup(({ flags }) => flags.region);
 	const api = defineContext("api")
-		.use(config)
+		.use(regionConfig)
 		.setup(async ({ ctx }) => `api:${await ctx.config}`);
 	const value = defineExtension("api").provide(api());
 	const factory = value.factory((extension) => extension);
@@ -376,7 +376,7 @@ function _typecheckTypesTransitiveFlagsOfExtensionUseSources() {
 			type _Region = Expect<Equal<typeof flags.region, string>>;
 		}),
 	);
-	const app = new Crust("cli").provide(config()).extend(factory()).add(byValue, byFactory);
+	const app = new Crust("cli").provide(regionConfig()).extend(factory()).add(byValue, byFactory);
 	void app.run(["value"], { flags: { region: "eu" } });
 	void app.run(["factory"], { flags: { region: "eu" } });
 }
@@ -384,11 +384,11 @@ function _typecheckTypesTransitiveFlagsOfExtensionUseSources() {
 // types Context-owned flags only on commands that parse them
 function _typecheckTypesContextFlagsAtUseSites() {
 	const region = defineFlag({ type: "string" });
-	const config = defineContext("config")
+	const flaggedConfig = defineContext("config")
 		.flags({ region })
 		.setup(() => 1);
 	const api = defineContext("api")
-		.use(config)
+		.use(flaggedConfig)
 		.flags({ "api-key": apiKey })
 		.setup(() => 1);
 	const deploy = defineCommand("deploy", (command) =>
@@ -399,7 +399,7 @@ function _typecheckTypesContextFlagsAtUseSites() {
 	);
 	const status = defineCommand("status", (command) => command);
 	const app = new Crust("cli")
-		.provide(config(), api())
+		.provide(flaggedConfig(), api())
 		.add(deploy, status)
 		.command("inline", (command) => command);
 	void app.run(["deploy"], { flags: { region: "eu", "api-key": "k" } });
@@ -436,7 +436,7 @@ function _typecheckTypesContextFlagsAtUseSites() {
 	// @ts-expect-error -- the reusable status below the inline group does not use confirm
 	void early.run(["group", "status"], { flags: { yes: true } });
 	const inherited = new Crust("cli")
-		.provide(config(), api())
+		.provide(flaggedConfig(), api())
 		.command("group", (command) => command.add(status));
 	void inherited.run(["group"], { flags: { "api-key": "k" } });
 	// @ts-expect-error -- inline inheritance stops at the reusable status
@@ -448,7 +448,7 @@ function _typecheckTypesContextFlagsAtUseSites() {
 		.flags({ offline: { type: "boolean", required: true } })
 		.setup(() => 1);
 	const usesApi = defineCommand("uses", (command) => command.use(api));
-	const swapped = new Crust("cli").provide(config(), offlineApi()).add(usesApi);
+	const swapped = new Crust("cli").provide(flaggedConfig(), offlineApi()).add(usesApi);
 	void swapped.run(["uses"], { flags: { "api-key": "k" } });
 	// @ts-expect-error -- "offline" is not a declared flag of the used Context
 	void swapped.run(["uses"], { flags: { "api-key": "k", offline: true } });
@@ -523,7 +523,7 @@ function _typecheckTypesContextFlagsAtUseSites() {
 	);
 
 	// A command may provide a flag-owning Context it uses.
-	defineCommand("local", (command) => command.use(config).provide(config()));
+	defineCommand("local", (command) => command.use(flaggedConfig).provide(flaggedConfig()));
 }
 
 // demands the union of branch deps from a conditionally-returned recipe
