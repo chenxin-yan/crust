@@ -414,7 +414,8 @@ export interface StoreOptions<F extends FieldsDef, L extends StoreLock | undefin
 	 *
 	 * @default false
 	 */
-	pruneUnknown?: ByLock<L, boolean, never> | undefined;
+	// By each part of `L`, so options that may hold a lock may set it.
+	pruneUnknown?: (L extends undefined ? never : boolean) | undefined;
 
 	/**
 	 * Persistence visibility for store writes.

@@ -400,6 +400,9 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 	void createStore(typed).patch({ note: "x" });
 	const untyped: CreateStoreOptions<typeof fields> = { dirPath: "/tmp", name: "plain", fields };
 	void createStore(untyped).write({ mode: "on", tags: [], note: undefined });
+	// either of them, chosen at run time, makes a store with what both have
+	const chosen = createStore(Math.random() < 0.5 ? typed : untyped);
+	type _Chosen = Expect<Equal<typeof chosen, Store<Config>>>;
 
 	// a lock that may be absent gives only what every store has
 	const maybe: StoreLock | undefined = undefined;
