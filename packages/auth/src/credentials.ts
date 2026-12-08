@@ -1,4 +1,5 @@
-import { createStore, CrustStoreError, stateDir, strictLock, withLock } from "@crustjs/store";
+import { CrustStoreError, lockedFile, stateDir, strictLock, withLock } from "@crustjs/store";
+import type { StoreFileObject } from "@crustjs/store";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
@@ -18,8 +19,8 @@ import { fileKeys } from "./keyring.ts";
 import type { RecordedKey, WriteKey } from "./keyring.ts";
 import type { CredentialStore, CredentialStoreOptions, CredentialStoreStatus } from "./types.ts";
 
-// The credentials file: one strict `@crustjs/store` document, changed only
-// through synchronous `store.update()` updaters and deleted only by `store.reset()`. Records are
+// The credentials file: one strict `@crustjs/store` locked file, changed only
+// through synchronous `file.patch()` callbacks and deleted only by `file.remove()`. Records are
 // validated here, one key at a time, and written by an explicit serializer. Only a record's
 // tokens are encrypted: its lifecycle fields stay readable without the keyring's key.
 
@@ -87,25 +88,15 @@ export interface CredentialsDocument {
 	currentProfile: JsonValue | undefined;
 }
 
-// Raw: the document is validated here, not by the store.
-const FIELDS = {
-	version: { raw: true },
-	storeId: { raw: true },
-	encryption: { raw: true },
-	records: { raw: true },
-	currentProfile: { raw: true },
-} as const;
+/** The keys of the file this module owns; any other key is kept as it is. */
+type RawDocument = Record<
+	"version" | "storeId" | "encryption" | "records" | "currentProfile",
+	JsonValue | undefined
+>;
 
-function createDocumentStore(dirPath: string, name: string, lockTimeout: number | undefined) {
-	return createStore({ dirPath, name, fields: FIELDS, lock: strictLock({ timeout: lockTimeout }) });
-}
-
-type DocumentStore = ReturnType<typeof createDocumentStore>;
-type RawDocument = { [Field in keyof typeof FIELDS]: JsonValue | undefined };
-
-/** The fields the store returned, typed as what they are. */
-const rawDocument = (stored: Awaited<ReturnType<DocumentStore["read"]>>): RawDocument =>
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- This store has no custom format, so a field's value is JSON.parse output, or undefined for a missing field.
+/** The file's object, typed as what it holds; no file holds none of the keys. */
+const rawDocument = (stored: StoreFileObject = {}): RawDocument =>
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The file has no custom format, so a key's value is JSON.parse output, or undefined for a missing key.
 	stored as RawDocument;
 
 /** What token sources need of a {@link CredentialStore}; kept off the public object. */
@@ -548,12 +539,16 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 	const { join } = process.getBuiltinModule("node:path");
 	const name = options.name ?? "credentials";
 	const dir = stateDir(options.app);
-	const store = createDocumentStore(dir, name, options.lockTimeout);
-	const path = join(dir, `${name}.json`);
+	const file = lockedFile({
+		dirPath: dir,
+		name,
+		lock: strictLock({ timeout: options.lockTimeout }),
+	});
+	const path = file.filePath;
 
 	const read = async () => {
 		try {
-			return parseDocument(rawDocument(await store.read()), path);
+			return parseDocument(rawDocument(await file.read()), path);
 		} catch (error) {
 			return throwStorageError(error, path, undefined);
 		}
@@ -561,35 +556,36 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 
 	const update: CredentialStoreInternals["update"] = async (change, signal) => {
 		throwIfAborted(signal);
-		// Set when `change` returns the document it was given: `stop` leaves the store's updater
-		// without a write.
-		let unchanged: { document: CredentialsDocument; stop: Error } | undefined;
+		// What `change` settled on, whether or not it was written.
+		let result: CredentialsDocument | undefined;
 		try {
-			const written = await store.update(
+			await file.patch(
 				(stored) => {
 					const raw = rawDocument(stored);
 					const document = parseDocument(raw, path);
 					const next = change(document);
 					if (document !== undefined && next === document) {
-						unchanged = { document, stop: new Error("The document is unchanged") };
-						throw unchanged.stop;
+						result = document;
+						return undefined;
 					}
 					// A file without the credentials fields keeps `currentProfile` as one of its own keys.
-					return serializeDocument(
+					const serialized = serializeDocument(
 						document === undefined && next.currentProfile === undefined
 							? { ...next, currentProfile: raw.currentProfile }
 							: next,
 					);
+					result = checkDocument(serialized, path);
+					return serialized;
 				},
 				{ signal },
 			);
-			return checkDocument(rawDocument(written), path);
 		} catch (error) {
-			if (unchanged !== undefined && error === unchanged.stop) {
-				return unchanged.document;
-			}
 			return throwStorageError(error, path, signal);
 		}
+		if (result === undefined) {
+			throw new TypeError("The credentials update did not run");
+		}
+		return result;
 	};
 
 	const lockIdentity: CredentialStoreInternals["lockIdentity"] = async (key, fn, signal) => {
@@ -675,7 +671,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 			throwIfAborted(signal);
 			if (key === undefined) {
 				try {
-					await store.reset({ signal });
+					await file.remove({ signal });
 				} catch (error) {
 					throwStorageError(error, path, signal);
 				}

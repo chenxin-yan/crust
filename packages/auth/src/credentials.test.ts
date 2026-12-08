@@ -31,6 +31,7 @@ import {
 	loginTokens,
 	rawRecord,
 	rejection,
+	tempApp,
 	tokenWorld,
 } from "../tests/helpers.ts";
 import { credentialStore, credentialStoreInternals } from "./credentials.ts";
@@ -63,6 +64,18 @@ function world(options: Parameters<typeof tokenWorld>[0] = {}) {
 const mode = (path: string) => statSync(path).mode & 0o777;
 
 describe("credentials file", () => {
+	it.each(["../x", "a/b", "", "x.json"])(
+		"refuses the file name %j when the store is created, and creates nothing",
+		(name) => {
+			const temp = tempApp();
+			roots.push(temp.root);
+			expect(() => credentialStore({ app: temp.app, name })).toThrow(
+				expect.objectContaining({ code: "PATH" }),
+			);
+			expect(readdirSync(temp.root)).toEqual([]);
+		},
+	);
+
 	it.skipIf(!posix)("writes a 0600 file in a 0700 directory, also with umask 000", async () => {
 		const w = world();
 		const umask = process.umask(0);
