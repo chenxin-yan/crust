@@ -551,7 +551,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 	const file = lockedFile({
 		dirPath: dir,
 		name,
-		lock: strictLock({ timeout: options.lockTimeout }),
+		lock: strictLock({ timeoutMs: options.lockTimeoutMs }),
 	});
 	const path = file.filePath;
 
@@ -599,7 +599,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 		try {
 			return await withLock(pathModule.join(dir, `${name}.${hashOf(key)}`), fn, {
 				signal,
-				timeout: options.lockTimeout,
+				timeoutMs: options.lockTimeoutMs,
 			});
 		} catch (error) {
 			return throwStorageError(error, path, signal);
@@ -611,7 +611,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 		try {
 			await withLock(pathModule.join(dir, "key-init"), fn, {
 				signal,
-				timeout: options.lockTimeout,
+				timeoutMs: options.lockTimeoutMs,
 			});
 		} catch (error) {
 			throwStorageError(error, path, signal);

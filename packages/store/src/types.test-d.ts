@@ -267,7 +267,7 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 		dirPath: "/tmp",
 		name: "n",
 		fields,
-		lock: strictLock({ timeout: 1000 }),
+		lock: strictLock({ timeoutMs: 1000 }),
 	});
 	const signal = new AbortController().signal;
 
@@ -293,7 +293,7 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 	void createStore({ dirPath: "/tmp", name: "n", fields, lock: fileLock(), pruneUnknown: true });
 
 	// withLock returns what its callback resolves to
-	const locked = withLock("/tmp/key", async () => 1, { signal, timeout: 1000 });
+	const locked = withLock("/tmp/key", async () => 1, { signal, timeoutMs: 1000 });
 	type _Locked = Expect<Equal<typeof locked, Promise<number>>>;
 	const _options: LockOptions = {};
 }

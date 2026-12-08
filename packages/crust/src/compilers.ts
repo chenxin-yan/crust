@@ -158,7 +158,7 @@ export async function readCompilerVersion(
 		env: runner.env,
 		cwd,
 		stdio: "collect",
-		timeout: COMPILER_VERSION_TIMEOUT_MS,
+		timeoutMs: COMPILER_VERSION_TIMEOUT_MS,
 	});
 	const stdout = result.stdout.trim();
 	const version = result.exitCode === 0 ? validVersion(stdout) : null;
@@ -203,7 +203,7 @@ export async function evaluateWithRunner(
 				env: { ...(options.env ?? runner.env), CRUST_INTERNAL_VALUE_FILE: file },
 				cwd: options.cwd,
 				stdio: "collect",
-				timeout: COMPILER_VERSION_TIMEOUT_MS,
+				timeoutMs: COMPILER_VERSION_TIMEOUT_MS,
 			},
 		);
 		const value =

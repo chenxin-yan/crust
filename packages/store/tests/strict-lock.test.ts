@@ -73,7 +73,7 @@ const store = createStore({
 	dirPath,
 	name: "notes",
 	fields: { notes: { type: "string", array: true, default: [] } },
-	lock: strictLock({ timeout: Number(timeout) }),
+	lock: strictLock({ timeoutMs: Number(timeout) }),
 });
 await store.update((current) => ({ notes: [...current.notes, id] }));
 `;
@@ -144,7 +144,7 @@ const notesStore = (timeout: number) =>
 		dirPath,
 		name: "notes",
 		fields: { notes: { type: "string", array: true, default: [] } },
-		lock: strictLock({ timeout }),
+		lock: strictLock({ timeoutMs: timeout }),
 	});
 const notes = () => readNotes(join(dirPath, "notes.json"));
 

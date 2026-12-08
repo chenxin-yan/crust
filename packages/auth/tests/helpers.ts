@@ -407,7 +407,7 @@ export function tokenWorld(
 		routes?: Record<string, Handler>;
 		metadata?: Metadata;
 		identity?: Partial<CredentialIdentity>;
-		lockTimeout?: number;
+		lockTimeoutMs?: number;
 		keyring?: CredentialStoreOptions["keyring"];
 	} = {},
 ): TokenWorld {
@@ -421,7 +421,7 @@ export function tokenWorld(
 	const config = defineServers({ servers: [{ issuer, clientId: "cli" }] });
 	const store = credentialStore({
 		app: temp.app,
-		lockTimeout: options.lockTimeout ?? 5000,
+		lockTimeoutMs: options.lockTimeoutMs ?? 5000,
 		keyring: options.keyring,
 	});
 	const identity: CredentialIdentity = {

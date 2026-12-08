@@ -56,7 +56,7 @@ function world(options: Parameters<typeof tokenWorld>[0] = {}) {
 
 /** Another store of the same file with its own options: another process, or a restart. */
 const reopen = (w: ReturnType<typeof world>, keyring?: CredentialStoreOptions["keyring"]) =>
-	credentialStore({ app: w.app, lockTimeout: 5000, keyring });
+	credentialStore({ app: w.app, lockTimeoutMs: 5000, keyring });
 
 const gate = () => {
 	const { promise, resolve } = Promise.withResolvers<void>();
