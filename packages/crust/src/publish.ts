@@ -74,6 +74,8 @@ function assertPublishManifest(value: JsonValue): asserts value is PublishManife
 		!isNonemptyStringArray(value.root.bins) ||
 		!isNonemptyStringArray(value.publishOrder) ||
 		!Array.isArray(value.packages) ||
+		// A binary build stages platform packages, a runtime package none.
+		(value.artifact === "package") !== (value.packages.length === 0) ||
 		// Array.from, so a hole is checked as a missing package rather than skipped.
 		!Array.from(value.packages).every(
 			(pkg: JsonValue) =>
@@ -88,7 +90,7 @@ function assertPublishManifest(value: JsonValue): asserts value is PublishManife
 		)
 	) {
 		throw new Error(
-			"Invalid manifest.json: expected string identity and directory fields, root.bins and publishOrder arrays, and package os/cpu/bins metadata. Run `crust build` again.",
+			"Invalid manifest.json: expected string identity and directory fields, root.bins and publishOrder arrays, package os/cpu/bins metadata, and platform packages exactly for a binary artifact. Run `crust build` again.",
 		);
 	}
 }

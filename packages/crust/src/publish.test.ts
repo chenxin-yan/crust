@@ -459,6 +459,9 @@ describe("publish manifest validation", () => {
 			{ ...manifest, packages: [null] },
 			{ ...manifest, publishOrder: "root" },
 			{ ...manifest, packages: [{ ...manifest.packages[0], bins: [] }] },
+			// Build stages platform packages exactly for binaries; either mismatch skips release checks.
+			{ ...manifest, artifact: "package" },
+			{ ...manifest, packages: [], publishOrder: ["root"] },
 		];
 		for (const invalid of invalidManifests) {
 			writeFileSync(join(tmpDir, "manifest.json"), JSON.stringify(invalid));
