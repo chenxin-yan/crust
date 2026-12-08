@@ -535,9 +535,10 @@ async function readLazyReport(
  * Finds the command modules of `entryPath` a build answers with stubs that load them on first use
  * (`crust.lazy`), and why each other command module stays eager (`kept`, `<file>: <reason>`).
  * `startup` are the modules a bundle loads as it starts: those the entry reaches through `import`
- * statements without passing through one of `modules`. `onUse` are the others that only
- * `import` statements of `modules` reach, so each loads with the first of them that does. A
- * module reached only by `require()` is in neither: the call may sit in code that never runs.
+ * statements without passing through one of `modules`. `onUse` are the modules that `import`
+ * statements of `modules` reach and nothing loaded at startup can, so each loads with the first
+ * of them that does. A module a `require()` may load at startup is in neither: the call may run
+ * at once or sit in code that never runs.
  *
  * With `crust.bunPlugins` every command module stays eager, with one line: the import run reads a
  * command's name and metadata by importing its module, which no bundler plugin reaches, and a
@@ -670,13 +671,13 @@ export async function discoverLazyCommands(
 				modules = checked.modules;
 			}
 		}
-		const statics = isJsonObject(found) && isJsonObject(found.statics) ? found.statics : {};
-		// What `from` loads with it. A lazy module is a stand-in until its command runs, so what
-		// only it imports waits too.
-		const loadedWith = (from: ReadonlyArray<string>): Set<string> => {
+		const graphs = isJsonObject(found) ? found : {};
+		// What `from` reaches over `edges`. A lazy module is a stand-in until its command runs, so
+		// what only it imports waits too.
+		const reach = (from: ReadonlyArray<string>, edges: JsonValue | undefined): Set<string> => {
 			const reached = new Set(from);
 			for (const file of reached) {
-				const imported = statics[file];
+				const imported = isJsonObject(edges) ? edges[file] : undefined;
 				for (const next of isStringArray(imported) ? imported : []) {
 					if (!Object.hasOwn(modules, next)) {
 						reached.add(next);
@@ -685,12 +686,16 @@ export async function discoverLazyCommands(
 			}
 			return reached;
 		};
-		const startup = loadedWith([resolve(entryPath)]);
+		const entry = [resolve(entryPath)];
+		// With require() calls too: whether each runs at startup is not known.
+		const maybeAtStartup = reach(entry, graphs.imports);
 		return {
 			modules,
 			kept: kept.toSorted(),
-			startup: [...startup],
-			onUse: [...loadedWith(Object.keys(modules))].filter((file) => !startup.has(file)),
+			startup: [...reach(entry, graphs.statics)],
+			onUse: [...reach(Object.keys(modules), graphs.statics)].filter(
+				(file) => !maybeAtStartup.has(file),
+			),
 		};
 	} finally {
 		await rm(candidatesPath, { force: true });

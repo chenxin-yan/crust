@@ -360,6 +360,8 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"db-list.ts": list("db"),
 			"user.ts": group("user"),
 			"user-list.ts": list("user", 'console.error("[load] user-list");\n'),
+			"admin.ts": group("admin"),
+			"admin-list.ts": list("admin", 'console.error("[load] admin-list");\n'),
 			"group.ts":
 				'import { defineCommand } from "@crustjs/core";\nexport const group = defineCommand("group", { description: "Group" }, (c) => c.command("info", {}, (i) => i.action(({ stdout }) => stdout("info"))));\n',
 			"hello.ts": command("hello"),
@@ -371,7 +373,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"node_modules/fake-ext/index.js":
 				'import { defineCommand, defineExtension } from "@crustjs/core";\nexport const fake = defineExtension("fake:ext").add(defineCommand("extra", {}, (c) => c.command("more", {}, (m) => m.action(() => {}))));\n',
 			"cli.ts":
-				'import { Crust } from "@crustjs/core";\nimport { db } from "./db.ts";\nimport { user } from "./user.ts";\nimport { hello } from "./barrel.ts";\nimport { back } from "./back.ts";\nimport { fake } from "fake-ext";\nimport { group } from "./group.ts";\nimport { defineExtension } from "@crustjs/core";\nconst { required } = require("./required.ts");\nexport const label = "entry";\nawait new Crust("treeapp", { description: "Tree" }).add(db, user, hello, hello.as("hi"), required, back).command("inline", {}, (c) => c.action(() => { require("./user-list.ts"); })).extend(fake, defineExtension("local:ext").add(group)).execute();\n',
+				'import { Crust } from "@crustjs/core";\nimport { db } from "./db.ts";\nimport { user } from "./user.ts";\nimport { admin } from "./admin.ts";\nimport { hello } from "./barrel.ts";\nimport { back } from "./back.ts";\nimport { fake } from "fake-ext";\nimport { group } from "./group.ts";\nimport { defineExtension } from "@crustjs/core";\nconst { required } = require("./required.ts");\nrequire("./admin-list.ts");\nexport const label = "entry";\nawait new Crust("treeapp", { description: "Tree" }).add(db, user, admin, hello, hello.as("hi"), required, back).command("inline", {}, (c) => c.action(() => { require("./user-list.ts"); })).extend(fake, defineExtension("local:ext").add(group)).execute();\n',
 		});
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
@@ -381,9 +383,11 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			// Made in the recipe of db, so it loads when db does.
 			"│ └ ○ ping",
 			"├ ○ user  user.ts",
-			// Not a stand-in itself, but only the lazy user.ts imports it: the require() in an
-			// action of the entry does not load it at startup.
-			"│ └ ○ list  user-list.ts",
+			// Neither is a stand-in, and besides its lazy group the entry reaches each by require():
+			// user-list.ts in an action, admin-list.ts as it loads. The build cannot tell which runs.
+			"│ └ · list",
+			"├ ○ admin  admin.ts",
+			"│ └ · list",
 			"├ ○ hello  hello.ts",
 			"├ ○ hi  hello.ts",
 			"├ ○ required  required.ts",
@@ -396,6 +400,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"└ ○ group  group.ts",
 			"  └ ○ info",
 			"Kept eager",
+			"  admin-list.ts  has a top-level expression statement",
 			"  back.ts  imports the entry",
 			"  user-list.ts  has a top-level expression statement",
 		]);
@@ -415,9 +420,14 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			[["db", "list"], ["db", "ping"], ["hi"], ["required"], ["back"], ["group", "info"]].map(
 				(argv) => run(...argv),
 			),
-		).toEqual(["db\n", "pong\n", "hello\n", "required\n", "back\n", "info\n"]);
-		// As the tree said: user-list.ts loads with user, not at startup.
-		expect(run("user", "list")).toBe("user\n[load] user-list\n");
+		).toEqual(
+			["db\n", "pong\n", "hello\n", "required\n", "back\n", "info\n"].map(
+				// The entry's top-level require() loads admin-list.ts on every run.
+				(printed) => `${printed}[load] admin-list\n`,
+			),
+		);
+		// The require() in an action never ran: user-list.ts loads with user.
+		expect(run("user", "list")).toBe("user\n[load] admin-list\n[load] user-list\n");
 	}, 60_000);
 
 	// The entry runs in Bun, so it defines `hello` in on-bun.ts; the Node target bundles on-node.ts.
@@ -538,6 +548,22 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"self.ts: refers to its own export self",
 			'side.ts: has a side-effect-only import of "./polyfill.ts"',
 		]);
+	}, 60_000);
+
+	it("says what the check found on a line when a CLI has no subcommands to list", async () => {
+		const dir = project("rootonly", {
+			"package.json": JSON.stringify({
+				name: "rootonly",
+				version: "0.1.0",
+				bin: { rootonly: "cli.ts" },
+				crust: { runtime: "node", artifact: "package" },
+			}),
+			"cli.ts":
+				'import { Crust } from "@crustjs/core";\nawait new Crust("rootonly", { description: "Root" }).action(() => {}).execute();\n',
+		});
+		const logged: Array<string> = [];
+		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
+		expect(lazyLines(logged)).toEqual(["✓ Commands  no command modules"]);
 	}, 60_000);
 
 	// The dependency exits without the constant, and `Bun` names what the build's own driver calls.

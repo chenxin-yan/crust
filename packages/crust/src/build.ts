@@ -1019,20 +1019,33 @@ async function prepareEntries(
 				);
 				continue;
 			}
-			// Otherwise the command tree says it, per command.
-			// A Core that records no sources cannot say which commands the lazy modules define.
-			if (sources.length > 0 || lazyFiles.length === 0) {
-				prepared.trees.push(
-					commandTreeLines(
-						snapshot,
-						sources,
-						{ lazy: new Set(lazyFiles), startup: new Set(startup), onUse: new Set(onUse) },
-						kept,
-						plan.cwd,
-						took,
-					),
-				);
+			// The command tree says the rest, per command. A Core that records no sources cannot say
+			// which commands the lazy modules define, and a CLI without subcommands has no rows.
+			const tree =
+				sources.length > 0 || lazyFiles.length === 0
+					? commandTreeLines(
+							snapshot,
+							sources,
+							{ lazy: new Set(lazyFiles), startup: new Set(startup), onUse: new Set(onUse) },
+							kept,
+							plan.cwd,
+							took,
+						)
+					: [];
+			if (tree.length > 0) {
+				prepared.trees.push(tree);
+				continue;
 			}
+			const total = lazyFiles.length + kept.length;
+			io.stdout(
+				stepLine(
+					"Commands",
+					total === 0
+						? "no command modules"
+						: `${lazyFiles.length} of ${total} command ${total === 1 ? "module" : "modules"} lazy`,
+					took,
+				),
+			);
 		} finally {
 			rmSync(entryOutDir, { recursive: true, force: true });
 		}
