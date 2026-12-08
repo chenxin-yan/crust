@@ -25,19 +25,22 @@ function contributionTarget(
 		const next = Object.hasOwn(target.subCommands, segment)
 			? target.subCommands[segment]
 			: undefined;
-		if (typeof __CRUST_BUILT__ === "undefined" && !next) {
-			throw new CrustError(
-				"DEFINITION",
-				`Extension "${extension.id}" section target "${command.join(" ")}" is not a canonical command path`,
-				{
-					subject: "extension",
-					name: extension.id,
-					reason: "invalid-section-path",
-				},
-			);
+		if (!next) {
+			// A built CLI drops the explanation, not the stop: nothing may be recorded for a path
+			// that names no command.
+			throw typeof __CRUST_BUILT__ === "undefined"
+				? new CrustError(
+						"DEFINITION",
+						`Extension "${extension.id}" section target "${command.join(" ")}" is not a canonical command path`,
+						{
+							subject: "extension",
+							name: extension.id,
+							reason: "invalid-section-path",
+						},
+					)
+				: new TypeError("Unknown section target");
 		}
-		// oxlint-disable-next-line typescript/no-non-null-assertion -- Source and validated builds reject an unresolved segment above; shipped code deliberately trusts the authored canonical path and compiles out that check.
-		target = next!;
+		target = next;
 	}
 	return target;
 }

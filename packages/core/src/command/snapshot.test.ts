@@ -395,16 +395,18 @@ describe("command metadata sections", () => {
 			expect(calls).toBe(2);
 
 			// A read that fails leaves nothing behind, so the next one starts clean.
-			let readable = false;
+			let attempt = 0;
 			const flaky = defineExtension("flaky").sections(() => {
-				if (!readable) {
+				attempt += 1;
+				if (attempt === 1) {
 					throw new Error("not readable yet");
 				}
-				return [{ command: [], title: "Late", body: "Body" }];
+				// A built CLI does not explain a path it cannot resolve, but must still stop at it.
+				return [{ command: attempt === 2 ? ["missing"] : [], title: "Late", body: "Body" }];
 			});
 			const retried = new Crust("cli").extend(docs, flaky).action(() => {});
 			await expect(retried.snapshot()).rejects.toThrow("not readable yet");
-			readable = true;
+			await expect(retried.snapshot()).rejects.toThrow("section target");
 			expect((await retried.snapshot()).meta.sections).toEqual([
 				{ title: "Notes", body: "Body" },
 				{ title: "Late", body: "Body" },
