@@ -15,6 +15,9 @@ function settingStore(file: string) {
 		dirPath: dirname(file) + sep,
 		name: basename(file, ".json"),
 		access: "private",
+		// Older versions ignore a key they do not know and reject a value they do not know. So a
+		// later format that narrows what "on" allows must change this value, never add a key:
+		// only then does an older CLI stop sending.
 		fields: { telemetry: { type: "string", choices: ["on", "off"], required: true } },
 	});
 }
