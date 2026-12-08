@@ -11,6 +11,9 @@ const typeScriptGenerator = createGenerator({
 	tsconfigPath: "tsconfig.json",
 });
 
+// TODO: move to fumadocs-mdx 16 once https://github.com/fuma-nama/fumadocs/issues/4028 is fixed.
+// 16.0.0 parses the JSON manifests behind `PACKAGES` as TypeScript while it collects this
+// collection, which fails the build. The migration is ready on the branch `build/fumadocs-mdx-16`.
 export const docs = defineDocs({
 	dir: "content/docs",
 	docs: {
