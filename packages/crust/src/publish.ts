@@ -268,7 +268,7 @@ function assertPayload(packagePath: string, dir: string, file: string): void {
 	const path = join(packagePath, file);
 	if (
 		lstatSync(path, { throwIfNoEntry: false })?.isFile() !== true ||
-		lstatSync(dirname(path)).isDirectory() !== true
+		!lstatSync(dirname(path)).isDirectory()
 	) {
 		throw new Error(
 			`Staged package ${dir} is missing ${file}, a regular file inside the package.\n  Run \`crust build\` again.`,
