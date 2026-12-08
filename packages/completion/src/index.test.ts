@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { Crust, defineCommand } from "@crustjs/core";
 import { help, json } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
 import { defined } from "../tests/helpers.ts";
@@ -170,6 +170,32 @@ describe("completion", () => {
 
 			expect((await stat(join(tmpDir, "_mycli"))).mode & 0o777).toBe(0o600);
 		});
+
+		// POSIX-only: Windows has no permission bits for a mode to keep.
+		it.skipIf(process.platform === "win32")(
+			"never opens the replacement with wider permissions than the file it replaces",
+			async () => {
+				const names = ["mycli", "_mycli", "mycli.fish", "mycli.ps1"];
+				for (const name of names) {
+					await writeFile(join(tmpDir, name), "old", { mode: 0o600 });
+				}
+				const fsPromises = process.getBuiltinModule("node:fs/promises");
+				const open = fsPromises.open;
+				const openedModes: Array<number> = [];
+				const spy = vi.spyOn(fsPromises, "open").mockImplementation(async (...args) => {
+					const handle = await open(...args);
+					openedModes.push((await handle.stat()).mode & 0o777);
+					return handle;
+				});
+				try {
+					await buildCli().execute({ argv: ["completion", "zsh", "--output-dir", tmpDir] });
+				} finally {
+					spy.mockRestore();
+				}
+
+				expect(openedModes).toEqual(names.map(() => 0o600));
+			},
+		);
 
 		// POSIX-only: the full path exceeds Windows' 260-character MAX_PATH.
 		it.skipIf(process.platform === "win32")(

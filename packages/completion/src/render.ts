@@ -1,4 +1,5 @@
 import type { BuildArtifacts, CommandSnapshot } from "@crustjs/core";
+import { isErrnoException } from "@crustjs/utils/error";
 
 import type { CompletionOptions, CompletionShell } from "./index.ts";
 import { prepareRender } from "./prepare.ts";
@@ -66,13 +67,21 @@ export async function writeCompletionFiles(
 		// A new file renamed over the entry replaces a link there instead of writing to its target.
 		// Its name stays short whatever the entry's, so it fits the filename length limit too.
 		const tempPath = join(outputDir, `.${crypto.randomUUID()}.tmp`);
-		const handle = await open(tempPath, "wx");
+		// The file it replaces keeps its permissions, as one written in place would. Created with
+		// them, the new file is never open to more readers than the old one, even before the chmod.
+		const existing = await lstat(path).catch((error: unknown) => {
+			if (isErrnoException(error) && error.code === "ENOENT") {
+				return undefined;
+			}
+			throw error;
+		});
+		const mode = existing?.isFile() ? existing.mode & 0o777 : undefined;
+		const handle = await open(tempPath, "wx", mode);
 		try {
 			try {
-				// The file it replaces keeps its permissions, as one written in place would.
-				const existing = await lstat(path).catch(() => undefined);
-				if (existing?.isFile()) {
-					await handle.chmod(existing.mode & 0o777);
+				if (mode !== undefined) {
+					// Undoes the umask, which `open` applies.
+					await handle.chmod(mode);
 				}
 				await handle.writeFile(file.content);
 			} finally {
