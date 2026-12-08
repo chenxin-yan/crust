@@ -6,6 +6,8 @@ import type { JsonCompatible } from "@crustjs/utils/json";
 import type { BaseValueType, ResolvePrimitive } from "@crustjs/utils/primitive";
 import type { InferOutput, StandardSchema } from "@crustjs/utils/schema";
 
+import type { CrustStoreError } from "./errors.ts";
+
 // ────────────────────────────────────────────────────────────────────────────
 // Primitive type vocabulary
 // ────────────────────────────────────────────────────────────────────────────
@@ -161,15 +163,19 @@ interface RawFieldDef {
  * } satisfies FieldsDef;
  * ```
  */
-export type FieldDef =
+/** Core field definition (primitive or primitive array, without `schema` or `raw`). */
+export type CoreFieldDef =
 	| StringFieldDef
 	| NumberFieldDef
 	| BooleanFieldDef
 	| StringArrayFieldDef
 	| NumberArrayFieldDef
-	| BooleanArrayFieldDef
-	| SchemaFieldDef
-	| RawFieldDef;
+	| BooleanArrayFieldDef;
+
+/** Record mapping field names to core field definitions. */
+export type CoreFieldsDef = Record<string, CoreFieldDef>;
+
+export type FieldDef = CoreFieldDef | SchemaFieldDef | RawFieldDef;
 
 /** Record mapping field names to their definitions. */
 export type FieldsDef = Record<string, FieldDef>;
@@ -460,6 +466,46 @@ export type StoreUpdater<TConfig> = (current: TConfig) => NoInfer<TConfig>;
 // ────────────────────────────────────────────────────────────────────────────
 
 /**
+ * Result of {@link Store.readDocument} or {@link DocumentStore.readDocument},
+ * distinguishing a missing file from a present-but-invalid document.
+ */
+export type StoreDocument<TConfig> =
+	| { readonly status: "missing" }
+	| { readonly status: "valid"; readonly config: TConfig }
+	| { readonly status: "invalid"; readonly error: CrustStoreError; readonly reason: string };
+
+/**
+ * Options for {@link createDocumentStore}.
+ */
+export interface DocumentStoreOptions<F extends CoreFieldsDef> {
+	/** Absolute directory path where the store JSON file is persisted. */
+	dirPath: string;
+	/** Store name used as the JSON filename in the directory (without `.json`). */
+	name: string;
+	/** Core field definitions. */
+	fields: F;
+	/** Persistence visibility for store writes. */
+	access?: StoreAccess | undefined;
+}
+
+/**
+ * A lightweight single-document store returned by {@link createDocumentStore},
+ * without cross-process locking or Standard Schema support.
+ */
+export interface DocumentStore<TConfig> {
+	/** Resolved absolute path to the store JSON file. */
+	readonly path: string;
+	/** Reads the persisted config, applying field defaults for missing keys. */
+	read(): Promise<TConfig>;
+	/** Reads and strictly validates the persisted document, reporting missing, valid, or invalid. */
+	readDocument(): Promise<StoreDocument<TConfig>>;
+	/** Atomically persists the full config object. */
+	write(config: NoInfer<TConfig>): Promise<TConfig>;
+	/** Removes the persisted config file. */
+	reset(): Promise<void>;
+}
+
+/**
  * A typed async config store returned by {@link createStore}.
  *
  * Provides `read`, `write`, `update`, `patch`, and `reset` operations for a
@@ -505,6 +551,13 @@ export interface Store<TConfig> {
 	 * @throws {CrustStoreError} `IO` on filesystem read failures.
 	 */
 	read(): Promise<TConfig>;
+
+	/**
+	 * Reads and strictly validates the persisted document, reporting whether the file is
+	 * missing, valid, or present-but-invalid (including `{}` when fields are missing,
+	 * unknown or extra keys, non-object JSON such as `null`, malformed JSON, or a dangling link).
+	 */
+	readDocument(): Promise<StoreDocument<TConfig>>;
 
 	/**
 	 * Atomically persists the full config object.
