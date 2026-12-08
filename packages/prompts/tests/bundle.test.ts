@@ -6,6 +6,7 @@ import { bundleBudget } from "../../crust/tests/perf-budget.ts";
 
 // The shipped artifact: the default theme decides color for the prompt's output stream, which must not
 // pull in @crustjs/style's chain engine (shared prototype getters, CSS colour names).
+// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 it("bundles a prompt without @crustjs/style's chain engine", () => {
 	bundleBudget({
 		name: "input",

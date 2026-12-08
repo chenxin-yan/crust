@@ -22,6 +22,7 @@ describe.skipIf(!hasBun)("a built CLI", () => {
 
 	// The fixture's settings are all `both`, so no file can warn of one, and a run keeps no state.
 	// Config gets AsyncLocalStorage from node:async_hooks only to enter a run's state.
+	// oxlint-disable-next-line vitest/expect-expect -- `expectRun` asserts.
 	it("loads no node:async_hooks, so enters no run state, for a config that cannot warn", () => {
 		for (const command of ["ping", "show"]) {
 			acme.expectRun([command], { doesNotLoad: ["node:async_hooks"] });

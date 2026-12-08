@@ -42,6 +42,7 @@ console.log(JSON.stringify({ segmenters, loaded }));
 
 // The default theme is built from `@crustjs/style` at the top level; a bundle that never draws a
 // prompt drops it.
+// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 it("bundles canPrompt without the default theme", () => {
 	bundleBudget({
 		name: "canPrompt",

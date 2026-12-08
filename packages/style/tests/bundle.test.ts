@@ -8,6 +8,7 @@ import { bundleBudget } from "../../crust/tests/perf-budget.ts";
 const styleEntry = resolve(import.meta.dirname, "../dist/index.js");
 
 describe("bare colour exports", () => {
+	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 	it("bundle without the chain engine or CSS colour names", () => {
 		bundleBudget({
 			name: "bold, cyan, dim",
@@ -26,6 +27,7 @@ describe("bare colour exports", () => {
 });
 
 describe("createPlainStyle", () => {
+	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 	it("bundles without the chain engine or CSS colour names", () => {
 		bundleBudget({
 			name: "createPlainStyle",

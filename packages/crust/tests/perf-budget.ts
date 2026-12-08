@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import type { JsonValue } from "@crustjs/utils/json";
 import { afterAll, beforeAll, expect, onTestFinished } from "vite-plus/test";
 
 export const hasBun: boolean = spawnSync("bun", ["--version"], { timeout: 30_000 }).status === 0;
@@ -51,11 +53,13 @@ export type BundleBudget = {
 	present?: ReadonlyArray<string>;
 };
 
+export type Bundle = { path: string; text: string };
+
 /**
  * Bundles a program minified with `bun build` and checks its text. Call it inside a test: the
  * returned bundle is deleted when the test ends.
  */
-export function bundleBudget(budget: BundleBudget): { path: string; text: string } {
+export function bundleBudget(budget: BundleBudget): Bundle {
 	const dir = mkdtempSync(join(tmpdir(), "crust-bundle-budget-"));
 	onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
 	const entry = join(dir, "entry.ts");
@@ -111,16 +115,18 @@ export type StartupRun = {
 	doesNotLoad?: ReadonlyArray<string>;
 };
 
-/**
- * Builds the CLI for Node as `crust build` does, once for the calling `describe`. `expectRun` starts it
- * on Node in an empty home, checks it exits 0 and what it loads, and returns the result.
- */
-export function startupBudget(budget: StartupBudget): {
+export type StartupCli = {
 	expectRun: (
 		args: ReadonlyArray<string>,
 		expected?: StartupRun,
 	) => { stdout: string; stderr: string };
-} {
+};
+
+/**
+ * Builds the CLI for Node as `crust build` does, once for the calling `describe`. `expectRun` starts it
+ * on Node in an empty home, checks it exits 0 and what it loads, and returns the result.
+ */
+export function startupBudget(budget: StartupBudget): StartupCli {
 	let built = "";
 	let home = "";
 	beforeAll(() => {
@@ -209,15 +215,29 @@ export type ImportGraph = {
 	reach: (from: string, through: "startup" | "use") => Set<string>;
 };
 
+/** The import edges the scan printed for one module. */
+function importEdges(value: JsonValue | undefined): ReadonlyArray<{ kind: string; path: string }> {
+	// `Array.isArray` alone narrows a readonly array to `any[]`.
+	const edges: ReadonlyArray<JsonValue> | undefined = Array.isArray(value) ? value : undefined;
+	if (edges === undefined) {
+		throw new Error(`Expected a module's imports, not ${JSON.stringify(value)}`);
+	}
+	return edges.map((edge) => {
+		if (!isJsonObject(edge) || typeof edge.kind !== "string" || typeof edge.path !== "string") {
+			throw new Error(`Expected an import edge, not ${JSON.stringify(edge)}`);
+		}
+		return { kind: edge.kind, path: edge.path };
+	});
+}
+
 /** The import graph of `entry`, following relative imports; packages and built-ins are leaves. */
 export function importGraph(entry: string): ImportGraph {
-	const modules = new Map<string, ReadonlyArray<{ kind: string; path: string }>>(
-		Object.entries(
-			JSON.parse(bun(["--eval", SCAN_IMPORTS], { ...process.env, ENTRY: entry })) as Record<
-				string,
-				ReadonlyArray<{ kind: string; path: string }>
-			>,
-		),
+	const scanned = parseJsonText(bun(["--eval", SCAN_IMPORTS], { ...process.env, ENTRY: entry }));
+	if (!isJsonObject(scanned)) {
+		throw new Error(`Expected the scanned modules, not ${JSON.stringify(scanned)}`);
+	}
+	const modules = new Map(
+		Object.entries(scanned).map(([file, edges]) => [file, importEdges(edges)] as const),
 	);
 	return {
 		modules,

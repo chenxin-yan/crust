@@ -6,6 +6,7 @@ import { bundleBudget } from "../../crust/tests/perf-budget.ts";
 
 // The shipped artifact: `json()` users import NonInteractiveError only to match it, which must not
 // pull in OpenTUI (about 180 KB gzip; its package does not declare itself free of side effects).
+// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 it("bundles NonInteractiveError without @opentui/core", () => {
 	bundleBudget({
 		name: "NonInteractiveError",

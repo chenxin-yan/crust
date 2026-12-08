@@ -105,6 +105,7 @@ describe("bundle of a program and what Core does with Contexts", () => {
 		"No provider for Context",
 	];
 
+	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 	it("leaves it out when the program defines no Context", () => {
 		bundleBudget({
 			name: "no-context",
