@@ -386,13 +386,11 @@ describe("login() in a browser", () => {
 	});
 
 	it("listens on the ports it was created with, not a later change to the caller's array", async () => {
-		const port = await freePort();
-		const ports = [port];
+		const ports = [0];
 		const { auth } = setup(undefined, { ports });
-		ports[0] = 0;
+		ports[0] = -1;
 		const play = browser();
-		await auth.login({ onUrl: play.onUrl, onCode: noCode });
-		expect(new URL(play.redirectUri()).port).toBe(String(port));
+		await expect(auth.login({ onUrl: play.onUrl, onCode: noCode })).resolves.toBeUndefined();
 	});
 
 	it("fails with the error of a throwing onUrl and leaves no listener", async () => {

@@ -241,11 +241,13 @@ describe("createAuthorizationSession", () => {
 		[{ hosts: [] }],
 		[{ hosts: ["127.0.0.1", "127.0.0.1"] }],
 		[{ hosts: Array(1) }],
+		[{ hosts: { length: 2 ** 32 } }],
 		[{ ports: [70_000] }],
 		[{ ports: [-1] }],
 		[{ ports: [1.5] }],
 		[{ ports: [] }],
 		[{ ports: Array(1) }],
+		[{ ports: { length: 2 ** 32 } }],
 		[{ scope: "" }],
 	])("refuses %j before listening", async (options) => {
 		const { server } = await setupServer();
