@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 
 import { bold, cyan, dim, green } from "@crustjs/style";
@@ -12,6 +12,7 @@ import type { ArtifactKind } from "./artifact-kinds.ts";
 import { readCrustConfig } from "./build.ts";
 import { validatePackageIdentity } from "./distribute.ts";
 import type { LineIO } from "./distribute.ts";
+import { binaryFilename } from "./launcher.ts";
 import { BUN_TARGETS, NODE_TARGETS, resolveTargets } from "./targets.ts";
 import type { TargetTable } from "./targets.ts";
 
@@ -257,6 +258,19 @@ function readStagedPackageJson(stageDir: string, dir: string): PublishPackageJso
 	return value;
 }
 
+/** npm packs a link as a link, so a command's file must be a regular file inside its package. */
+function assertPayload(packagePath: string, dir: string, file: string): void {
+	const path = join(packagePath, file);
+	if (
+		lstatSync(path, { throwIfNoEntry: false })?.isFile() !== true ||
+		!isWithin(packagePath, realpathSync(path))
+	) {
+		throw new Error(
+			`Staged package ${dir} is missing ${file}, a regular file inside the package.\n  Run \`crust build\` again.`,
+		);
+	}
+}
+
 function assertUniqueDirs(dirs: Array<string>): void {
 	const seen = new Set<string>();
 
@@ -336,6 +350,7 @@ export function validatePublishManifest(
 		if (rootPackageJson.bin?.[command] !== `bin/${command}.js`) {
 			throw new Error(`Root staged package is missing correct bin metadata for ${command}.`);
 		}
+		assertPayload(rootPlace.path, manifest.root.dir, `bin/${command}.js`);
 	}
 
 	if (Object.keys(rootPackageJson.bin ?? {}).length !== commands.length) {
@@ -383,8 +398,18 @@ export function validatePublishManifest(
 			throw new Error(`Staged package ${pkg.dir} is missing correct libc metadata.`);
 		}
 
+		const table: TargetTable<string> = manifest.runtime === "node" ? NODE_TARGETS : BUN_TARGETS;
+		const target = table.targets.find((name) => table.info[name]?.alias === pkg.target);
+		const os = target === undefined ? undefined : table.info[target]?.os;
+		if (target === undefined || os === undefined) {
+			throw new Error(
+				`Staged package ${pkg.dir} has an unknown ${table.runtime} target: ${pkg.target}.`,
+			);
+		}
 		for (const command of commands) {
-			if (pkg.bins[command] === undefined) {
+			// The file the launcher starts, not merely some file.
+			const file = `bin/${binaryFilename(command, { target, os })}`;
+			if (pkg.bins[command] !== file) {
 				throw new Error(
 					`Staged package ${pkg.dir} is missing correct bin metadata for ${command}.`,
 				);
@@ -393,6 +418,9 @@ export function validatePublishManifest(
 
 		if (Object.keys(pkg.bins).length !== commands.length) {
 			throw new Error(`Staged package ${pkg.dir} commands do not match manifest.json root.bins.`);
+		}
+		for (const file of Object.values(pkg.bins)) {
+			assertPayload(path, pkg.dir, file);
 		}
 
 		// A `bin` of the root's name in an optional package npm skips makes npm 10 drop the command.

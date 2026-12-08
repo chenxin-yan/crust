@@ -74,9 +74,15 @@ function writeStageFixture(tmpDir: string, manifest: DistributionManifest) {
 		);
 	}
 	writeFileSync(join(tmpDir, "root", "package.json"), JSON.stringify(rootPackage, null, 2));
+	for (const command of manifest.root.bins) {
+		writeFileSync(join(tmpDir, "root", "bin", `${command}.js`), "// launcher\n");
+	}
 
 	for (const pkg of manifest.packages) {
 		mkdirSync(join(tmpDir, pkg.dir, "bin"), { recursive: true });
+		for (const file of Object.values(pkg.bins)) {
+			writeFileSync(join(tmpDir, pkg.dir, file), "binary");
+		}
 		const platformPackage: JsonObject = {
 			name: pkg.name,
 			version: manifest.version,
@@ -507,6 +513,41 @@ describe("publish manifest validation", () => {
 		const extra = structuredClone(manifest);
 		defined(extra.packages[0], "a first platform package").bins.extra = "bin/extra";
 		expect(() => validatePublishManifest(tmpDir, extra)).toThrow(/command/);
+	});
+
+	it("rejects a stage without each command's file before contacting npm", async () => {
+		const missing = [
+			join("root", "bin", "demo-admin.js"),
+			join("linux-x64", "bin", "demo-bun-linux-x64"),
+			join("darwin-arm64", "bin", "demo-admin-bun-darwin-arm64"),
+		];
+		for (const file of missing) {
+			writeStageFixture(tmpDir, manifest);
+			rmSync(join(tmpDir, file));
+			const runNpm = mockNpm();
+			await expect(
+				publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io),
+			).rejects.toThrow(/is missing bin\//);
+			expect(runNpm).not.toHaveBeenCalled();
+		}
+
+		// A link is packed as a link, not as the file it names.
+		writeStageFixture(tmpDir, manifest);
+		const linked = join(tmpDir, "linux-x64", "bin", "demo-bun-linux-x64");
+		rmSync(linked);
+		symlinkSync(join(tmpDir, "darwin-arm64", "bin", "demo-bun-darwin-arm64"), linked, "file");
+		expect(() => validatePublishManifest(tmpDir, manifest)).toThrow(
+			"Staged package linux-x64 is missing bin/demo-bun-linux-x64, a regular file inside the package.",
+		);
+
+		// Another file than the one the launcher starts.
+		writeStageFixture(tmpDir, manifest);
+		const renamed = structuredClone(manifest);
+		defined(renamed.packages[0], "a first platform package").bins.demo =
+			"bin/demo-admin-bun-linux-x64";
+		expect(() => validatePublishManifest(tmpDir, renamed)).toThrow(
+			"Staged package linux-x64 is missing correct bin metadata for demo.",
+		);
 	});
 
 	it("rejects missing staged directories", () => {

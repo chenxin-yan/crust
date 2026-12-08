@@ -4,7 +4,10 @@ import type { DistributionTarget } from "./distribute.ts";
 export const LAUNCHER_NODE_RANGE = ">=24";
 
 /** Platform binary filename: `<command>-<target>`, `.exe` on Windows. */
-export function binaryFilename(command: string, target: DistributionTarget): string {
+export function binaryFilename(
+	command: string,
+	target: Pick<DistributionTarget, "target" | "os">,
+): string {
 	return `${command}-${target.target}${target.os === "win32" ? ".exe" : ""}`;
 }
 
