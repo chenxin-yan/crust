@@ -352,14 +352,20 @@ export async function writeJson(
 
 	await ensureDirectory(filePath, options.directoryMode);
 
-	// Like write-file-atomic and atomically: the replacement keeps the replaced file's owner
-	// (e.g. under sudo) and mode (e.g. a user's `chmod 600`).
-	const existing = isWindows() ? undefined : await stat(filePath).catch(() => undefined);
-	const fileMode = isWindows()
-		? undefined
-		: (options.fileMode ?? (existing === undefined ? undefined : existing.mode & 0o7777));
-
 	try {
+		// Like write-file-atomic and atomically: the replacement keeps the replaced file's owner
+		// (e.g. under sudo) and mode (e.g. a user's `chmod 600`). Only a missing file has neither.
+		const existing = isWindows()
+			? undefined
+			: await stat(filePath).catch((error: unknown) => {
+					if (isErrnoException(error) && error.code === "ENOENT") {
+						return undefined;
+					}
+					throw error;
+				});
+		const fileMode = isWindows()
+			? undefined
+			: (options.fileMode ?? (existing === undefined ? undefined : existing.mode & 0o7777));
 		const handle = await open(tempPath, "wx", fileMode);
 		try {
 			await handle.writeFile(json, "utf8");

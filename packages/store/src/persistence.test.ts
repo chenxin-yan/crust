@@ -61,6 +61,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 	});
 	// Unprivileged tests cannot give a file another owner, so the owner copy is observed here.
 	const observedChown = vi.fn(actual.chown);
+	const observedStat = vi.fn(actual.stat);
 	const tracedChmod: typeof actual.chmod = async (path, mode) => {
 		fsTrace.push(`chmod ${String(path)}`);
 		return actual.chmod(path, mode);
@@ -128,6 +129,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 	const mocked = {
 		rename,
 		chown: observedChown,
+		stat: observedStat,
 		chmod: tracedChmod,
 		rm: tracedRm,
 		open,
@@ -361,6 +363,26 @@ describe("writeJson", () => {
 			await writeJson(filePath, JSON.stringify({ data: 2 }));
 
 			expect(chown).toHaveBeenCalledWith(expect.stringMatching(/\.tmp$/), uid, gid);
+		});
+
+		// Not knowing the mode is not knowing the file is new: the replacement would get the default.
+		it("rejects with IO, leaving the file as it was, when the file's mode cannot be read", async () => {
+			await writeJson(filePath, JSON.stringify({ data: 1 }), { fileMode: 0o600 });
+			vi.mocked(stat).mockRejectedValueOnce(Object.assign(new Error("EIO"), { code: "EIO" }));
+			const previous = process.umask(0o022);
+			try {
+				await expect(writeJson(filePath, JSON.stringify({ data: 2 }))).rejects.toMatchObject({
+					code: "IO",
+					details: { path: filePath, operation: "write" },
+					cause: { code: "EIO" },
+				});
+			} finally {
+				process.umask(previous);
+			}
+
+			expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({ data: 1 });
+			expect((await stat(filePath)).mode & 0o7777).toBe(0o600);
+			expect(await readdir(tempDir)).toEqual(["config.json"]);
 		});
 
 		it("ignores a refused owner copy when not running as root", async () => {
