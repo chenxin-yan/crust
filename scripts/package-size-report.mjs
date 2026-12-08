@@ -56,7 +56,7 @@ import { gzipSync } from "node:zlib";
  * @property {number} [footprint]
  */
 
-/** @typedef {{ name: string; file: string; define?: Record<string, string> }} ConsumerFixture */
+/** @typedef {{ name: string; file: string; define?: Record<string, string>; requiresExport?: string }} ConsumerFixture */
 
 const [mode, ...args] = process.argv.slice(2);
 
@@ -84,7 +84,9 @@ const consumerFixtures = {
 		{ name: "help-only", file: "extensions-help-only.mjs" },
 		{ name: "help-version", file: "extensions-help-version.mjs", define: finishedBuildDefine },
 	],
-	"@crustjs/store": [{ name: "document-store", file: "store-document.mjs" }],
+	"@crustjs/store": [
+		{ name: "document-store", file: "store-document.mjs", requiresExport: "createDocumentStore" },
+	],
 	"@crustjs/style": [{ name: "string-width", file: "style-string-width.mjs" }],
 };
 
@@ -176,7 +178,16 @@ async function bundleEntries(pkgDir, pkg) {
 async function bundleConsumers(consumerRoot, pkg) {
 	/** @type {Record<string, number>} */
 	const consumers = {};
-	for (const { name, file, define } of consumerFixtures[pkg.name] ?? []) {
+	for (const { name, file, define, requiresExport } of consumerFixtures[pkg.name] ?? []) {
+		if (requiresExport) {
+			const pkgDistEntry = join(consumerRoot, "node_modules", pkg.name, "dist", "index.js");
+			if (
+				!existsSync(pkgDistEntry) ||
+				!readFileSync(pkgDistEntry, "utf8").includes(requiresExport)
+			) {
+				continue;
+			}
+		}
 		const entry = join(consumerRoot, file);
 		copyFileSync(join(fixturesDir, file), entry);
 		consumers[name] = await gzippedBundle(
