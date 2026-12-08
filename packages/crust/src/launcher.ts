@@ -86,12 +86,23 @@ const candidates = [
 \t// In place: the .crust/ tree crust build staged, before any install.
 \tresolve(dir, "..", "..", target.targetAlias, "bin", target.binaryFilename),
 ];
-const binPath = candidates.find((candidate) => existsSync(candidate));
+let binPath = candidates.find((candidate) => existsSync(candidate));
+// Hoisted higher: npm places the platform package at the top when another version of this
+// package holds the name there and this one is nested under the package that needs it.
+if (!binPath) {
+\ttry {
+\t\tbinPath = process
+\t\t\t.getBuiltinModule("node:module")
+\t\t\t.createRequire(import.meta.url)
+\t\t\t.resolve(target.packageName + "/bin/" + target.binaryFilename);
+\t} catch {}
+}
 
 if (!binPath) {
 \tconsole.error("[" + NAME + "] Missing platform package for " + platformKey);
 \tconsole.error("[" + NAME + "] Tried:");
 \tfor (const candidate of candidates) console.error("  " + candidate);
+\tconsole.error("  " + target.packageName + " in each node_modules above " + dir);
 \tconsole.error(
 \t\t"[" + NAME + "] Reinstall dependencies on this platform and ensure optional dependencies are enabled.",
 \t);
