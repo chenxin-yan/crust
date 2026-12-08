@@ -147,6 +147,21 @@ let graphemes: Intl.Segmenter | undefined;
 
 const cancelled = () => new DOMException("Prompt was cancelled.", "AbortError");
 
+/** Run every step even when an earlier one throws, then throw the first failure. */
+function runEach(steps: Array<() => void>): void {
+	let failure: { error: unknown } | undefined;
+	for (const step of steps) {
+		try {
+			step();
+		} catch (error) {
+			failure ??= { error };
+		}
+	}
+	if (failure) {
+		throw failure.error;
+	}
+}
+
 /** A terminal stream, which emits `"resize"` when `columns` changes, so a live frame can redraw at the new width. */
 interface ResizableOutput extends TerminalOutput {
 	on(event: "resize", listener: () => void): void;
@@ -336,12 +351,20 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 
 			stdin.removeListener("keypress", onKeypress);
 
-			if (rawModeEnabled) {
-				stdin.setRawMode?.(false);
-			}
+			runEach([
+				() => rawModeEnabled && stdin.setRawMode?.(false),
+				() => stdin.pause(),
+				() => output.write(SHOW_CURSOR),
+			]);
+		}
 
-			stdin.pause();
-			output.write(SHOW_CURSOR);
+		function fail(error: unknown): void {
+			try {
+				cleanup();
+			} catch {
+				// A restoration failure does not replace the error that ended the prompt.
+			}
+			reject(error);
 		}
 
 		// ── Render helper ───────────────────────────────────────────────
@@ -399,8 +422,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 				try {
 					renderFrame(render(state, theme));
 				} catch (error) {
-					cleanup();
-					reject(error);
+					fail(error);
 				}
 			}, 0);
 		}
@@ -412,17 +434,18 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			}
 		}
 
+		// The first drawing or restoration failure replaces `reason`.
 		function cancel(reason: unknown): void {
 			flushRender();
 			try {
-				if (renderCancelled) {
-					renderFrame(renderCancelled(state, theme));
-				}
+				runEach([
+					() => renderCancelled && renderFrame(renderCancelled(state, theme)),
+					() => output.write("\n"),
+					cleanup,
+				]);
 			} catch (error) {
 				reason = error;
 			}
-			output.write("\n");
-			cleanup();
 			reject(reason);
 		}
 
@@ -507,8 +530,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 				}
 			} catch (error) {
 				flushRender();
-				cleanup();
-				reject(error);
+				fail(error);
 			}
 		}
 
@@ -536,8 +558,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 				onKeypress(ch, key);
 			}
 		} catch (error) {
-			cleanup();
-			reject(error);
+			fail(error);
 		}
 	});
 }

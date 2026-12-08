@@ -606,4 +606,54 @@ describe("runPrompt", () => {
 		harness.keys("return");
 		await promise;
 	});
+
+	it("rejects with a newline write failure on Ctrl+C and releases the streams", async () => {
+		const harness = createPromptIO();
+		const epipe = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+		let broken = true;
+		const output = {
+			isTTY: true,
+			columns: 80,
+			write: (text: string) => {
+				if (broken && text === "\n") {
+					throw epipe;
+				}
+			},
+		};
+		const io = { input: harness.io.input, output };
+		const promise = runPrompt(submitOnKey, io);
+		harness.keys("ctrl+c");
+
+		await expect(promise).rejects.toBe(epipe);
+		expect(harness.io.input.isRaw).toBe(false);
+		broken = false;
+		const reuse = runPrompt(submitOnKey, io);
+		harness.keys("return");
+		expect(await reuse).toBe("done");
+	});
+
+	it("pauses the input and shows the cursor when disabling raw mode throws on Ctrl+C", async () => {
+		const harness = createPromptIO();
+		const recorded = recordingOutput();
+		const input = harness.io.input;
+		const failure = new Error("setRawMode failed");
+		const setRawMode = input.setRawMode?.bind(input);
+		input.setRawMode = (mode) => {
+			if (!mode) {
+				throw failure;
+			}
+			setRawMode?.(mode);
+		};
+		const io = { input, output: recorded.output };
+		const promise = runPrompt(submitOnKey, io);
+		harness.keys("ctrl+c");
+
+		await expect(promise).rejects.toBe(failure);
+		expect(input.isPaused()).toBe(true);
+		expect(recorded.raw.endsWith("\u001B[?25h")).toBe(true);
+		input.setRawMode = setRawMode;
+		const reuse = runPrompt(submitOnKey, io);
+		harness.keys("return");
+		expect(await reuse).toBe("done");
+	});
 });
