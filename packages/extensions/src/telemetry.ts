@@ -13,6 +13,8 @@ import type {
 import type { StandardJSONSchema } from "@crustjs/utils/schema";
 import { isCI } from "@crustjs/utils/terminal";
 
+import type { SavedSetting, TelemetryStatus } from "./telemetry-setting.ts";
+
 /** One usage event. It never carries argument or flag values. */
 export interface TelemetryEvent {
 	/** Canonical names from the application root through the command that ran, e.g. `["acme", "deploy"]`. */
@@ -51,20 +53,6 @@ export interface TelemetryOptions {
 	 */
 	send: (event: TelemetryEvent, options: { readonly signal: AbortSignal }) => Promise<void>;
 }
-
-/** What the `telemetry` command prints under `--json` and returns as its result. */
-export interface TelemetryStatus {
-	/** Whether an invocation settling now, with this environment, would send its event. */
-	readonly sending: boolean;
-	/** The first setting that decides: `DO_NOT_TRACK`, the app's variable, the saved choice, or `enabled`. */
-	readonly decidedBy: "do-not-track" | "env" | "saved" | "default";
-	/** The saved choice; `"unreadable"` when the file cannot be read, absent when nothing is saved. */
-	readonly saved?: SavedSetting;
-	/** `"on"` under `"opt-out"`, `"off"` under `"opt-in"`. */
-	readonly default: "on" | "off";
-}
-
-export type SavedSetting = "on" | "off" | "unreadable";
 
 const STATUS_JSON_SCHEMA = {
 	type: "object",

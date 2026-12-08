@@ -1,6 +1,7 @@
 import { completion } from "@crustjs/completion";
 import { Crust } from "@crustjs/core";
-import { didYouMean, help, json, updateNotifier, version } from "@crustjs/extensions";
+import { didYouMean, help, json, version } from "@crustjs/extensions";
+import { updateNotifier } from "@crustjs/extensions/update-notifier";
 import { man } from "@crustjs/man";
 import { skills } from "@crustjs/skills";
 

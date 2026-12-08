@@ -56,7 +56,7 @@ import { gzipSync } from "node:zlib";
  * @property {number} [footprint]
  */
 
-/** @typedef {{ name: string; file: string; define?: Record<string, string> }} ConsumerFixture */
+/** @typedef {{ name: string; file: string | ((pkg: PackageManifest) => string); define?: Record<string, string> }} ConsumerFixture */
 
 const [mode, ...args] = process.argv.slice(2);
 
@@ -84,7 +84,13 @@ const consumerFixtures = {
 	"@crustjs/extensions": [
 		{ name: "help-only", file: "extensions-help-only.mjs" },
 		{ name: "help-version", file: "extensions-help-version.mjs", define: finishedBuildDefine },
-		{ name: "telemetry", file: "extensions-telemetry.mjs" },
+		{
+			name: "telemetry",
+			// The import path a measured tree serves: its own subpath, or the root before it.
+			// TODO: remove extensions-telemetry-root.mjs once no measured base or release predates `@crustjs/extensions/telemetry`.
+			file: (pkg) =>
+				pkg.exports?.["./telemetry"] ? "extensions-telemetry.mjs" : "extensions-telemetry-root.mjs",
+		},
 	],
 	"@crustjs/store": [{ name: "one-field", file: "store-one-field.mjs" }],
 	"@crustjs/style": [{ name: "string-width", file: "style-string-width.mjs" }],
@@ -178,7 +184,9 @@ async function bundleEntries(pkgDir, pkg) {
 async function bundleConsumers(consumerRoot, pkg) {
 	/** @type {Record<string, number>} */
 	const consumers = {};
-	for (const { name, file, define } of consumerFixtures[pkg.name] ?? []) {
+	for (const fixture of consumerFixtures[pkg.name] ?? []) {
+		const { name, define } = fixture;
+		const file = typeof fixture.file === "function" ? fixture.file(pkg) : fixture.file;
 		const entry = join(consumerRoot, file);
 		copyFileSync(join(fixturesDir, file), entry);
 		consumers[name] = await gzippedBundle(

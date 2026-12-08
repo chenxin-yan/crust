@@ -76,6 +76,7 @@
 		"@crustjs/completion": "workspace:*",
 		"@crustjs/man": "workspace:*",
 		"@crustjs/skills": "workspace:*",
+		"@crustjs/store": "workspace:*",
 		"@crustjs/testing": "workspace:*",
 		"@crustjs/utils": "workspace:*",
 		"@tsdown/exe": "0.23.8",

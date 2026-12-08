@@ -3,7 +3,7 @@ import { setTimeout } from "node:timers/promises";
 import { createAuth } from "@crustjs/auth";
 import { Crust, defineCommand, defineContext } from "@crustjs/core";
 import type { ContextMap } from "@crustjs/core";
-import { confirmation } from "@crustjs/extensions";
+import { confirmation } from "@crustjs/extensions/confirmation";
 import { bearerAuth, defineApi } from "@crustjs/openapi";
 import type { ApiClient, Specs } from "@crustjs/openapi";
 

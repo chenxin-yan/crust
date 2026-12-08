@@ -1,6 +1,7 @@
 //#region deploy
 import { defineCommand } from "@crustjs/core";
-import { confirmation, nextSteps } from "@crustjs/extensions";
+import { nextSteps } from "@crustjs/extensions";
+import { confirmation } from "@crustjs/extensions/confirmation";
 import { z } from "zod";
 
 const deploy = defineCommand("deploy", { description: "Deploy a release" }, (cmd) =>

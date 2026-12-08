@@ -1,7 +1,8 @@
 import { Crust, defineCommand, defineContext } from "@crustjs/core";
 import type { AnyCrust, CommandSnapshot } from "@crustjs/core";
 import { commandInputSchema } from "@crustjs/core/tooling";
-import { confirmation, help, json, jsonInput } from "@crustjs/extensions";
+import { help, json, jsonInput } from "@crustjs/extensions";
+import { confirmation } from "@crustjs/extensions/confirmation";
 import { captureExecute } from "@crustjs/testing";
 import { runInteractive } from "@crustjs/testing/interactive";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";

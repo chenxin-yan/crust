@@ -48,6 +48,15 @@ describe("startup import graph", () => {
 		);
 	});
 
+	it("never reaches the optional peers @crustjs/prompts and @crustjs/store", () => {
+		expect(
+			[...graph.reach(entry, "use")].filter(
+				(specifier) =>
+					specifier.startsWith("@crustjs/prompts") || specifier.startsWith("@crustjs/store"),
+			),
+		).toEqual([]);
+	});
+
 	it("imports what @crustjs/core loads statically, never through import()", () => {
 		// A split build (`crust.external`) makes every import() target its own chunk, so one
 		// that Core also loads splits Core's modules into chunks that every command then loads.

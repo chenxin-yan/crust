@@ -2,7 +2,7 @@ import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { Crust, defineCommand } from "@crustjs/core";
-import { telemetry } from "@crustjs/extensions";
+import { telemetry } from "@crustjs/extensions/telemetry";
 import { stateDir } from "@crustjs/store";
 
 const queue = join(stateDir("acme"), "telemetry.ndjson");
