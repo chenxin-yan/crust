@@ -459,7 +459,15 @@ See [invocation order](/docs/api/crust#invocation-order) for the full lifecycle 
 
 What a [`defaults`](#extensionhooks) hook returns: values by argument name (`args`) and canonical flag name (`flags`), as the text typed on the command line.
 
-`hints` takes the same two records, each name mapped to one place or a list of places where its value may be set. They appear only in the `VALIDATION` error for a required argument or flag that is still missing, after the flag's `env` variables and joined by "or": `Missing required flag "--region": set $ACME_REGION or "region" in acme.config.json`. Hints from every Extension are kept, in `.extend()` order; they bind nothing and leave `ctx.sources` unchanged. A command without an action runs no `defaults` hook, so its error names only the variables.
+`hints` maps the same names to other ways to provide a value the hook could not supply: one lowercase step or a list, such as `set "region" in acme.config.json` or `run "acme login"`. Crust shows them only in the `VALIDATION` error for a required argument or flag that is still missing, after a step for the flag's `env` variables. One step follows `You can also`; two or more are listed one per line:
+
+```text
+Missing required flag "--region". You can also:
+  - set environment variable ACME_REGION
+  - set "region" in acme.config.json
+```
+
+Hints from every Extension are kept, in `.extend()` order. They supply no value and leave `ctx.sources` unchanged. A command without an action runs no `defaults` hook, so its error lists only the variables.
 
 ### `Renderer`
 

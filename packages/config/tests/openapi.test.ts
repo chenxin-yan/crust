@@ -106,7 +106,9 @@ it("a generated command fails a missing setting before any request", async () =>
 	const urls = requests();
 	const { exitCode, stderr } = await captureExecute(app, ["zones", "list-zones"], withoutAccount());
 	expect(exitCode).toBe(2);
-	expect(stderr).toContain('Missing setting "account" of acme: set $ACME_ACCOUNT or "account" in');
+	expect(stderr).toContain(
+		'Missing setting "account" of acme. You can:\n  - set environment variable ACME_ACCOUNT\n  - set "account" in',
+	);
 	expect(urls).toEqual([]);
 });
 

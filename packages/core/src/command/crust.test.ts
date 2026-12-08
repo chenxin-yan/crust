@@ -1630,7 +1630,10 @@ describe("Extension named hooks", () => {
 
 		it("names its hints in the error for a required value that is still missing", async () => {
 			const hinting = supplying("stored", {
-				hints: { args: { target: "a profile" }, flags: { server: '"server" in cli.json' } },
+				hints: {
+					args: { target: "choose a profile" },
+					flags: { server: 'set "server" in cli.json' },
+				},
 			});
 			// Erased: typed `run()` refuses to compile without the required argument a hook may supply.
 			const app = (...extensions: Array<ReturnType<typeof supplying>>): AnyCrust =>
@@ -1639,25 +1642,26 @@ describe("Extension named hooks", () => {
 					.args({ name: "target", type: "string", required: true })
 					.extend(...extensions)
 					.action(({ args, flags }) => `${args.target} ${flags.server}`);
-			const message = 'Missing required flag "--server": set $HINTS_SERVER or "server" in cli.json';
+			const message =
+				'Missing required flag "--server". You can also:\n  - set environment variable HINTS_SERVER\n  - set "server" in cli.json';
 			const stderr: Array<string> = [];
 			const io = { stdout: lineSink([]), stderr: lineSink(stderr) };
 			expect(await app(hinting).execute({ argv: ["prod"], io })).toBe(2);
-			expect(stderr).toEqual([`Error: ${message}`]);
+			expect(stderr.join("\n")).toBe(`Error: ${message}`);
 			expect(await app(hinting).run([], { args: { target: "prod" } })).toMatchObject({
 				status: "failed",
 				error: { code: "VALIDATION", message },
 			});
 			expect(await app(hinting).run([])).toMatchObject({
-				error: { message: 'Missing required argument "<target>": set a profile' },
+				error: { message: 'Missing required argument "<target>". You can also choose a profile' },
 			});
 			// An empty list that was given is not filled by a stored value, so no place is named.
 			const files: AnyCrust = new Crust("cli")
 				.args({ name: "files", type: "string", variadic: true, required: true })
-				.extend(supplying("stored", { hints: { args: { files: "a profile" } } }))
+				.extend(supplying("stored", { hints: { args: { files: "choose a profile" } } }))
 				.action(() => {});
 			expect(await files.run([])).toMatchObject({
-				error: { message: 'Missing required argument "<files>": set a profile' },
+				error: { message: 'Missing required argument "<files>". You can also choose a profile' },
 			});
 			expect(await files.run([], { args: { files: [] } })).toMatchObject({
 				error: { message: 'Missing required argument "<files>"' },

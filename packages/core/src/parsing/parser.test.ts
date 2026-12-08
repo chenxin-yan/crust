@@ -929,34 +929,36 @@ describe("parseArgs \u2014 env fallback", () => {
 			}
 			return undefined;
 		};
-		expect(missing(["api"])).toBe('Missing required flag "--token": set $APP_TOKEN');
+		expect(missing(["api"])).toBe(
+			'Missing required flag "--token". You can also set environment variable APP_TOKEN',
+		);
 		expect(missing(["api", "--token", "t"])).toBe(
-			'Missing required flag "--region": set $APP_REGION or $REGION',
+			'Missing required flag "--region". You can also set environment variable APP_REGION or REGION',
 		);
 		expect(missing(["api", "--token", "t", "--region", "eu"])).toBe(
 			'Missing required flag "--name"',
 		);
 		// Every hook's hints, in order.
-		const stored = { flags: { token: '"token" in app.json' } };
+		const stored = { flags: { token: 'set "token" in app.json' } };
 		const profile = {
-			args: { service: "the profile" },
-			flags: { token: ["a profile", "a keychain"] },
+			args: { service: "choose a profile" },
+			flags: { token: ["use a profile", 'run "app login"'] },
 		};
 		expect(missing(["api"], stored, profile)).toBe(
-			'Missing required flag "--token": set $APP_TOKEN or "token" in app.json or a profile or a keychain',
+			'Missing required flag "--token". You can also:\n  - set environment variable APP_TOKEN\n  - set "token" in app.json\n  - use a profile\n  - run "app login"',
 		);
 		expect(missing([], stored, profile)).toBe(
-			'Missing required argument "<service>": set the profile',
+			'Missing required argument "<service>". You can also choose a profile',
 		);
 		expect(missing(["api", "--token", "t", "--region", "eu"], stored, profile)).toBe(
 			'Missing required flag "--name"',
 		);
-		// Blank hints are dropped instead of leaving a trailing `: set ` or ` or `.
+		// Blank hints are dropped instead of leaving an empty step.
 		expect(
 			missing(["api", "--token", "t", "--region", "eu"], { flags: { name: ["", "   "] } }),
 		).toBe('Missing required flag "--name"');
-		expect(missing(["api"], { flags: { token: ["", '"token" in app.json', "  "] } })).toBe(
-			'Missing required flag "--token": set $APP_TOKEN or "token" in app.json',
+		expect(missing(["api"], { flags: { token: ["", 'set "token" in app.json', "  "] } })).toBe(
+			'Missing required flag "--token". You can also:\n  - set environment variable APP_TOKEN\n  - set "token" in app.json',
 		);
 	});
 
@@ -978,13 +980,13 @@ describe("parseArgs \u2014 env fallback", () => {
 		const tags = {
 			tags: { type: "string", multiple: true, delimiter: ",", env: "APP_TAGS", required: true },
 		} as const;
-		const stored = { flags: { tags: "a place" } };
+		const stored = { flags: { tags: "use a place" } };
 		// The empty list was given, so the variable and the stored value do not apply.
 		expect(missing(tags, ["--tags", ""], { APP_TAGS: "a" }, stored)).toBe(
 			'Missing required flag "--tags"',
 		);
 		expect(missing(tags, [], {}, stored)).toBe(
-			'Missing required flag "--tags": set $APP_TAGS or a place',
+			'Missing required flag "--tags". You can also:\n  - set environment variable APP_TAGS\n  - use a place',
 		);
 		// `{}` has a `constructor` on its prototype, which is no hint.
 		expect(
@@ -1002,9 +1004,11 @@ describe("parseArgs \u2014 env fallback", () => {
 				},
 			}) as const;
 		expect(missing(scope(false), [], {}, {})).toBe(
-			'Missing one of the required flags "--org-id", "--all": set $APP_ORG or $APP_ALL',
+			'Missing one of the required flags "--org-id", "--all". You can also set environment variable APP_ORG or APP_ALL',
 		);
-		expect(missing(scope(true), [], {}, {})).toBe('Missing required flag "--org-id": set $APP_ORG');
+		expect(missing(scope(true), [], {}, {})).toBe(
+			'Missing required flag "--org-id". You can also set environment variable APP_ORG',
+		);
 	});
 
 	it("runs env values through the same coercion, choices, and parse path as argv", () => {
@@ -1563,7 +1567,7 @@ describe("parseFlagValues", () => {
 			parseFlagValues({ key: { type: "string", required: true, env: "KEY" } }, {}),
 		).rejects.toMatchObject({
 			code: "VALIDATION",
-			message: 'Missing required flag "--key": set $KEY',
+			message: 'Missing required flag "--key". You can also set environment variable KEY',
 		});
 		// A set variable whose `parse` drops it to undefined already came from `$KEY`.
 		await expect(

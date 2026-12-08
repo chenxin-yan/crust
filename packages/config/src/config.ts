@@ -625,9 +625,11 @@ export function defineConfig<
 		return queued(() => saveNow(values, projectPath));
 	};
 
-	/** Where a file may set `key`, project file first as it wins: `"region" in acme.config.json or <user file>`. */
+	/** Where a file may set `key`, one place per file, project file first as it wins: `set "region" in acme.config.json`. */
 	const inFiles = async (key: string) =>
-		`"${key}" in ${[...(inProject(key) ? [projectName] : []), ...(inUser(key) ? [await userPath()] : [])].join(" or ")}`;
+		[...(inProject(key) ? [projectName] : []), ...(inUser(key) ? [await userPath()] : [])].map(
+			(file) => `set "${key}" in ${file}`,
+		);
 
 	/**
 	 * The files' values for the config flags the run left out, as the words core converts, and for
@@ -652,7 +654,7 @@ export function defineConfig<
 		}
 		const read = await readFiles((line) => ctx.stderr(line));
 		const flags: Record<string, string | Array<string>> = {};
-		let hints: Record<string, string> | undefined;
+		let hints: Record<string, ReadonlyArray<string>> | undefined;
 		for (const { flagName, flag, key, def } of wanted) {
 			// Converted here, so an error names the file; core converts the same words again.
 			const file = await fromFiles(key, def, read);
@@ -821,10 +823,19 @@ export function defineConfig<
 			const def = settingOf(key);
 			const { value } = await resolve(key, def, filesOnce(toStderr));
 			if (value === undefined && def.required) {
-				const variables = [def.env ?? []].flat().map((variable) => `$${variable}`);
+				const variables = [def.env ?? []].flat();
+				const places = [
+					...(variables.length > 0 ? [`set environment variable ${variables.join(" or ")}`] : []),
+					...(await inFiles(key)),
+				];
+				// As a flag's error lists them, without "also": a setting has no command line to come first.
 				throw new CrustError(
 					"VALIDATION",
-					`Missing setting "${key}" of ${name}: set ${[...variables, await inFiles(key)].join(" or ")}`,
+					`Missing setting "${key}" of ${name}. You can${
+						places.length === 1
+							? ` ${places[0]}`
+							: `:\n${places.map((place) => `  - ${place}`).join("\n")}`
+					}`,
 				);
 			}
 			return value;

@@ -226,22 +226,24 @@ defineExtension("acme:last-used").defaults(async () => ({
 
 `.defaults()` runs only when the action will run, after `setup` and before `preRun`. Crust applies only keys the command declares that have no explicit, environment, `run()`, or `setup`-bound value yet, converting them like `bindText`. See [`ExtensionHooks`](/docs/api/types#extensionhooks) for the full rules.
 
-For a name the hook has no value for, `hints` says where one may be set, each place worded to follow "set":
+When the hook has no value for a name, `hints` can tell the user other ways to provide one: one lowercase step or a list.
 
 ```ts
 defineExtension("acme:profile").defaults(async () => ({
-  hints: { flags: { region: '"region" in ~/.acme/profile.json' } },
+  hints: { flags: { region: 'set "region" in ~/.acme/profile.json' } },
 }));
 ```
 
-A required `--region` flag declared with `env: "ACME_REGION"` then fails with both:
+A required `--region` flag declared with `env: "ACME_REGION"` then fails with both steps:
 
 ```sh
 $ acme deploy
-Error: Missing required flag "--region": set $ACME_REGION or "region" in ~/.acme/profile.json
+Error: Missing required flag "--region". You can also:
+  - set environment variable ACME_REGION
+  - set "region" in ~/.acme/profile.json
 ```
 
-Crust names hints only in the error for a required argument or flag that is still missing at validation, after the flag's `env` variables, and the same under `execute()`, `--json`, and `run()`. A hint binds nothing: a later Extension, or a prompt, may still supply the value.
+Crust shows hints only when a required argument or flag is still missing at validation, after a step for the flag's `env` variables, with the same message under `execute()`, `--json`, and `run()`. A hint supplies no value, so a later Extension or a prompt can still fill it.
 
 ### Renderers
 

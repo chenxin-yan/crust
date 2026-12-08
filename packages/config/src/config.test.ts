@@ -545,11 +545,11 @@ describe("get, list and set", () => {
 			user: { org: { type: "string", env: "ACME_ORG", required: true } },
 		});
 		await expect(config.get("org")).rejects.toThrow(
-			`Missing setting "org" of acme: set $ACME_ORG or "org" in ${userFile()}`,
+			`Missing setting "org" of acme. You can:\n  - set environment variable ACME_ORG\n  - set "org" in ${userFile()}`,
 		);
 	});
 
-	it("a missing required setting names its variables, then each file that may hold it", async () => {
+	it("a missing required setting lists its variables, then each file that may hold it", async () => {
 		const config = defineConfig({
 			name: "acme",
 			user: {
@@ -565,15 +565,26 @@ describe("get, list and set", () => {
 				tier: { type: "string", required: true },
 			},
 		});
-		const both = `acme.config.json or ${userFile()}`;
-		for (const [key, where] of [
-			["org", `$ACME_ORG or "org" in ${userFile()}`],
-			["token", `"token" in ${userFile()}`],
-			["service", '$ACME_SERVICE or "service" in acme.config.json'],
-			["entry", '"entry" in acme.config.json'],
-			["zone", `$ACME_ZONE or $ZONE or "zone" in ${both}`],
-			["tier", `"tier" in ${both}`],
+		const user = userFile();
+		for (const [key, places] of [
+			["org", ["set environment variable ACME_ORG", `set "org" in ${user}`]],
+			["token", [`set "token" in ${user}`]],
+			["service", ["set environment variable ACME_SERVICE", 'set "service" in acme.config.json']],
+			["entry", ['set "entry" in acme.config.json']],
+			[
+				"zone",
+				[
+					"set environment variable ACME_ZONE or ZONE",
+					'set "zone" in acme.config.json',
+					`set "zone" in ${user}`,
+				],
+			],
+			["tier", ['set "tier" in acme.config.json', `set "tier" in ${user}`]],
 		] as const) {
+			const listed = (lead: string) =>
+				places.length === 1
+					? `${lead} ${places[0]}`
+					: `${lead}:\n${places.map((place) => `  - ${place}`).join("\n")}`;
 			// Under another flag name: the hint names the setting, as a file holds it.
 			const app = new Crust("acme")
 				.extend(config.extension)
@@ -581,11 +592,11 @@ describe("get, list and set", () => {
 				.action(() => {});
 			expect(await captureExecute(app, [])).toEqual({
 				stdout: "",
-				stderr: `Error: Missing required flag "--value": set ${where}\n`,
+				stderr: `Error: Missing required flag "--value". ${listed("You can also")}\n`,
 				exitCode: 2,
 			});
 			await expect(config.get(key)).rejects.toThrow(
-				`Missing setting "${key}" of acme: set ${where}`,
+				`Missing setting "${key}" of acme. ${listed("You can")}`,
 			);
 		}
 	});

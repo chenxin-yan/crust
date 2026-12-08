@@ -371,13 +371,19 @@ export interface ExtensionDefaults {
 	readonly args?: Readonly<Record<string, DefaultValue>> | undefined;
 	readonly flags?: Readonly<Record<string, DefaultValue>> | undefined;
 	/**
-	 * Where a value this hook could not supply may be set, by argument and flag name: one place or
-	 * a list, each worded to follow "set", such as `"region" in acme.config.json`. Core names them
-	 * only in the error for a required argument or flag that is still missing at validation, after
-	 * the flag's `env` variables: `Missing required flag "--region": set $ACME_REGION or "region"
-	 * in acme.config.json`. Every Extension's hints for a name are kept, in `.extend()` order, and
-	 * an exclusive group is keyed by its own name. A hint binds nothing and leaves `ctx.sources`
-	 * as it is.
+	 * Other ways to provide a value this hook could not supply, by argument and flag name: one
+	 * lowercase phrase or a list, each a step on its own, such as `set "region" in acme.config.json`
+	 * or `run "acme login"`. Core shows them only when a required argument or flag is still missing
+	 * at validation, after a step for the flag's `env` variables:
+	 *
+	 * ```text
+	 * Missing required flag "--region". You can also:
+	 *   - set environment variable ACME_REGION
+	 *   - set "region" in acme.config.json
+	 * ```
+	 *
+	 * Hints from every Extension are kept, in `.extend()` order; key an exclusive group by its own
+	 * name. A hint supplies no value and leaves `ctx.sources` unchanged.
 	 */
 	readonly hints?:
 		| {

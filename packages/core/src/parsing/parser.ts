@@ -538,8 +538,9 @@ function resolveFlags<F extends FlagsDef, V>(
 type MissingHints = ReadonlyArray<NonNullable<ExtensionDefaults["hints"]>>;
 
 /**
- * The end of a missing-value message: `: set $TOKEN or "token" in app.json`, the variables
- * first, then every hook's hints for `name`. Empty when the value can be set nowhere else.
+ * The end of a missing-value message: where else the value may be set, after the command line.
+ * The flag's variables come first as one place, then every hook's hints for `name`. One place
+ * follows `. You can also `; more are listed one per line. Empty when there is no other place.
  */
 function settableIn(
 	variables: string | ReadonlyArray<string> | undefined,
@@ -547,15 +548,19 @@ function settableIn(
 	kind: "args" | "flags",
 	name: string,
 ): string {
+	const listed = [variables ?? []].flat();
 	const places = [
-		...[variables ?? []].flat().map((variable) => `$${variable}`),
+		...(listed.length > 0 ? [`set environment variable ${listed.join(" or ")}`] : []),
 		...(hints ?? []).flatMap((hint) => {
 			const named = hint[kind];
 			// hasOwn: a flag named `constructor` must not read Object.prototype as its hint.
 			return named && Object.hasOwn(named, name) ? (named[name] ?? []) : [];
 		}),
 	].filter((place) => place.trim() !== "");
-	return places.length > 0 ? `: set ${places.join(" or ")}` : "";
+	if (places.length < 2) {
+		return places.length === 1 ? `. You can also ${places[0]}` : "";
+	}
+	return `. You can also:\n${places.map((place) => `  - ${place}`).join("\n")}`;
 }
 
 /**
