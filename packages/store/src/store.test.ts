@@ -11,6 +11,7 @@ import {
 	mkdir,
 	readdir,
 	readFile,
+	rename,
 	rm,
 	stat,
 	symlink,
@@ -1905,30 +1906,66 @@ describe("strict", () => {
 			}
 			expect(await readFile(file, "utf8")).toBe(JSON.stringify({ theme: "restored" }));
 			expect((await stat(file)).mode & 0o777).toBe(0o644);
+
+			// Removing the file reads none of it: a full reset still clears an exposed file.
+			await strictStore().reset();
+			expect(existsSync(file)).toBe(false);
+		},
+	);
+
+	// The file read is the one checked: a restore after the path was inspected is not trusted.
+	it.skipIf(process.platform === "win32")(
+		"refuses a non-private file that replaces the inspected one before the read",
+		async () => {
+			await strictStore().write({ theme: "dark", verbose: true });
+			const file = join(dirPath, "auth.json");
+			const restored = join(dirPath, "restored.json");
+			await writeFile(restored, JSON.stringify({ theme: "restored" }));
+			await chmod(restored, 0o644);
+			const fs = process.getBuiltinModule("node:fs/promises");
+			const actualLstat = fs.lstat;
+			const lstatSpy = vi.spyOn(fs, "lstat").mockImplementation(async (path) => {
+				const stats = await actualLstat(path);
+				if (String(path) === file && existsSync(restored)) {
+					await rename(restored, file);
+				}
+				return stats;
+			});
+			try {
+				await expect(strictStore().read()).rejects.toMatchObject({
+					code: "PATH",
+					details: { path: file, reason: "file" },
+				});
+			} finally {
+				lstatSpy.mockRestore();
+			}
 		},
 	);
 
 	it.skipIf(process.platform === "win32")("refuses a file owned by another user", async () => {
 		await strictStore().write({ theme: "dark", verbose: true });
 		const uid = process.getuid?.() ?? 0;
-		// The directory check runs first and must pass: only the file's lstat answers another owner.
+		// The directory check runs first and must pass: only the opened file answers another owner.
 		const file = join(dirPath, "auth.json");
 		const fs = process.getBuiltinModule("node:fs/promises");
-		const actualLstat = fs.lstat;
-		const lstatSpy = vi
-			.spyOn(fs, "lstat")
-			.mockImplementation(async (path) =>
-				String(path) === file
-					? Object.assign(await actualLstat(path), { uid: uid + 1 })
-					: actualLstat(path),
-			);
+		const actualOpen = fs.open;
+		const openSpy = vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+			const handle = await actualOpen(...args);
+			if (String(args[0]) === file) {
+				const statHandle = handle.stat.bind(handle);
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- FileHandle.stat is overloaded on `bigint`; the double answers the one call the store makes, without options
+				handle.stat = (async () =>
+					Object.assign(await statHandle(), { uid: uid + 1 })) as typeof handle.stat;
+			}
+			return handle;
+		});
 		try {
 			await expect(strictStore().read()).rejects.toMatchObject({
 				code: "PATH",
 				details: { path: file, reason: "file" },
 			});
 		} finally {
-			lstatSpy.mockRestore();
+			openSpy.mockRestore();
 		}
 	});
 

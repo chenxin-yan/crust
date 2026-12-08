@@ -75,15 +75,18 @@ function notRegularFile(filePath: string): CrustStoreError {
  *
  * @param filePath - Absolute path to the store file.
  * @param format - The store's format; JSON without one.
+ * @param requirePrivate - On POSIX, refuse a file another user owns or that group or other users
+ *   have any permission on. Checked on the opened file, so it is the file that is read.
  * @returns The parsed object, or `undefined` if the file does not exist.
  * @throws {CrustStoreError} `PATH` if the path is not a regular file (a directory, FIFO or device),
- *   or the file is larger than the limit.
+ *   the file is larger than the limit, or, with `requirePrivate`, it is not private.
  * @throws {CrustStoreError} `PARSE` if the file is malformed or its root is not an object.
  * @throws {CrustStoreError} `IO` on filesystem read failures other than ENOENT.
  */
 export async function readJson(
 	filePath: string,
 	format?: StoreFormat,
+	requirePrivate = false,
 ): Promise<StoreFileObject | undefined> {
 	const parse = format?.parse ?? JSON.parse;
 	const notRegular = () => notRegularFile(filePath);
@@ -129,6 +132,18 @@ export async function readJson(
 		}
 		if (stats.size > MAX_FILE_BYTES) {
 			throw tooLarge();
+		}
+		// A write would narrow it to 0600, but until then others could read it or change it in place.
+		if (
+			requirePrivate &&
+			!isWindows() &&
+			(stats.uid !== process.getuid?.() || (stats.mode & 0o077) !== 0)
+		) {
+			throw new CrustStoreError(
+				"PATH",
+				`Refusing store file that another user owns or that group or other users can access: ${filePath}. A strict store keeps its file private; if it is yours, remove the others' permissions (for example with chmod 600), otherwise delete it.`,
+				{ path: filePath, reason: "file" },
+			);
 		}
 		// Read to the end rather than trusting the size: the file may grow while it is read. One buffer,
 		// grown only when full, and never more than one byte past the limit is asked for.
@@ -262,33 +277,19 @@ export async function ensureDirectory(filePath: string, mode: number | undefined
 
 /**
  * Refuses a store file that is a symbolic link (on Windows, whatever `lstat` reports as one),
- * so nothing is read or written through it. On POSIX, also refuses a regular file that belongs to
- * another user or that group or other users have any permission on. A missing file passes.
+ * so nothing is read or written through it. A missing file passes.
  *
- * @throws {CrustStoreError} `PATH` when the file is a symbolic link, or not private.
+ * @throws {CrustStoreError} `PATH` when the file is a symbolic link.
  */
-export async function refuseUnsafeFile(
+export async function refuseSymlink(
 	filePath: string,
 	operation: IOErrorDetails["operation"],
 ): Promise<void> {
-	const stats = await entryStats(filePath, operation);
-	if (stats?.isSymbolicLink() === true) {
+	if ((await entryStats(filePath, operation))?.isSymbolicLink() === true) {
 		throw new CrustStoreError(
 			"PATH",
 			`Refusing store file that is a symbolic link: ${filePath}. A strict store never reads or writes through a link; remove the link yourself.`,
 			{ path: filePath, reason: "symlink" },
-		);
-	}
-	// The next write would narrow it to 0600, but others could read it, or change it in place, until then.
-	if (
-		stats?.isFile() === true &&
-		!isWindows() &&
-		(stats.uid !== process.getuid?.() || (stats.mode & 0o077) !== 0)
-	) {
-		throw new CrustStoreError(
-			"PATH",
-			`Refusing store file that another user owns or that group or other users can access: ${filePath}. A strict store keeps its file private; if it is yours, remove the others' permissions (for example with chmod 600), otherwise delete it.`,
-			{ path: filePath, reason: "file" },
 		);
 	}
 }

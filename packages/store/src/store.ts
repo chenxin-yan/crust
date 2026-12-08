@@ -486,7 +486,7 @@ export function createStore<const F extends FieldsDef, L extends StoreLock | und
 	}
 
 	function readPersisted(): Promise<StoreFileObject | undefined> {
-		return readJson(filePath, format);
+		return readJson(filePath, format, lock?.private === true);
 	}
 
 	/** The declared fields of a persisted object, with defaults and core coercion applied. */
