@@ -1,5 +1,5 @@
 import { select } from "./select.ts";
-import type { Equal, Expect } from "./test-helpers.ts";
+import type { Equal, Expect } from "./type-equality.test-d.ts";
 
 // Compile-time regression checks; intentionally never invoked.
 async function _selectTypeInferenceTests() {

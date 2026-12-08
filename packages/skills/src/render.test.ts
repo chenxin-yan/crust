@@ -1,6 +1,7 @@
 import type { ArgDef, CommandSnapshot } from "@crustjs/core";
 import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 import { confirmation, json, schema } from "@crustjs/extensions";
+import type { JsonObject } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeCommand, snapshotFixture } from "../tests/fixtures.ts";
@@ -472,7 +473,7 @@ describe("renderSkill", () => {
 
 	describe("agent metadata", () => {
 		/** Standard Schema whose output converts to `jsonSchema`. */
-		function jsonSchemaOutput(jsonSchema: Record<string, unknown>) {
+		function jsonSchemaOutput(jsonSchema: JsonObject) {
 			return {
 				"~standard": {
 					version: 1 as const,
@@ -716,6 +717,7 @@ describe("renderSkill", () => {
 			const owned = { env: { hint: "local" }, deprecated: "x" };
 			const app = new Crust("app")
 				.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
+				// oxlint-disable-next-line quality/no-known-value-widening -- `.args()` rejects a field no Extension declares in its types; the cast hides the two this Extension owns only at runtime.
 				.args({ name: "file", type: "string", description: "The file", ...(owned as object) })
 				.action(() => {});
 			const files = renderSkill(await app.snapshot(), baseMeta);

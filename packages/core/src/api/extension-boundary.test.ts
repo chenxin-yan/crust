@@ -4,6 +4,8 @@ import { lineSink, unwrap } from "../../tests/helpers.ts";
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import type { AnyCrust } from "../command/crust.ts";
+import type { CommandSnapshot } from "../command/snapshot.ts";
+import type { RunOutcome } from "../command/typed-run.ts";
 import type { ExecuteOptions } from "../types.ts";
 import { defineContext } from "./context.ts";
 import type { AnyContextInstance } from "./context.ts";
@@ -103,9 +105,10 @@ it("opaque synchronous parser payloads retain identity without then or prototype
 		.action(({ flags }) => ({ value: flags.value }));
 	const outcome = await app.run([], { flags: { value: "input" } });
 	expect(outcome.status).toBe("completed");
-	if (outcome.status === "completed") {
-		expect(outcome.result.value).toBe(value);
+	if (outcome.status !== "completed") {
+		throw new Error(`Expected a completed run, got ${outcome.status}`);
 	}
+	expect(outcome.result.value).toBe(value);
 });
 
 it("rejects dynamically named Extension commands that collide with another root command at preparation", async () => {
@@ -129,8 +132,8 @@ it("rejects dynamically named Extension commands that collide with another root 
 		});
 	// Structural so differently shaped apps share one check; `run()` takes any path here.
 	type Prepared = {
-		snapshot(): Promise<unknown>;
-		run(path: ReadonlyArray<string>): Promise<unknown>;
+		snapshot(): Promise<CommandSnapshot>;
+		run(path: ReadonlyArray<string>): Promise<RunOutcome<string>>;
 		execute(options: ExecuteOptions): Promise<number>;
 	};
 	const expectCollision = async (app: Prepared, name: string) => {
@@ -264,7 +267,8 @@ it("checks Extension flag relations before trusted reuse, including each factory
 		.flags({ other: { type: "boolean", short: "t" } })
 		.setup(() => 2);
 	// Widened names opt out of the static relation, leaving the consuming check.
-	const flags: Record<string, { type: "boolean" }> = { token: { type: "boolean" } };
+	const flags: Record<string, { type: "boolean" }> = {};
+	flags.token = { type: "boolean" };
 	const provided = [owner()];
 	expect(() =>
 		defineExtension("direct")
@@ -378,7 +382,7 @@ it("checked inputs validate open provider flags only where they are parsed", asy
 			.provide(...providers)
 			.run(["child", "leaf"]),
 	).toMatchObject({ status: "completed", result: "leaf" });
-	for (const recursive of [true, false]) {
+	const appsWith = (recursive: boolean) => {
 		const ext = defineExtension("recursive").flags({
 			token: {
 				type: "string",
@@ -386,21 +390,16 @@ it("checked inputs validate open provider flags only where they are parsed", asy
 				recursive,
 			},
 		});
-		for (const app of [
-			new Crust("app").add(child).extend(ext),
-			new Crust("app").extend(ext).add(child),
-		]) {
-			if (recursive) {
-				await expect(unwrap(app.run(["child", "leaf"], {}))).rejects.toThrow(
-					"Missing required flag",
-				);
-			} else {
-				expect(await app.run(["child", "leaf"], {})).toMatchObject({
-					status: "completed",
-					result: "leaf",
-				});
-			}
-		}
+		return [new Crust("app").add(child).extend(ext), new Crust("app").extend(ext).add(child)];
+	};
+	for (const app of appsWith(true)) {
+		await expect(unwrap(app.run(["child", "leaf"], {}))).rejects.toThrow("Missing required flag");
+	}
+	for (const app of appsWith(false)) {
+		expect(await app.run(["child", "leaf"], {})).toMatchObject({
+			status: "completed",
+			result: "leaf",
+		});
 	}
 });
 

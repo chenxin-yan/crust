@@ -1,6 +1,7 @@
 import { existsSync, rmSync } from "node:fs";
 
 import { withLock } from "@crustjs/store";
+import { isJsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -30,6 +31,7 @@ import {
 	StaleCommitError,
 } from "./errors.ts";
 import { createTokenSource, refreshFlights, tokenSource } from "./token-source.ts";
+import type { Credential } from "./types.ts";
 
 const roots: Array<string> = [];
 
@@ -67,12 +69,12 @@ describe("refresh", () => {
 		await login(source);
 		const first = await source.get();
 		expect(first.value).toBe("AT2");
-		expect(record(w, source.key).secret).toEqual({ accessToken: "AT2", refreshToken: "RT2" });
+		expect(w.secret(source.key)).toEqual({ accessToken: "AT2", refreshToken: "RT2" });
 
 		next = 3;
 		const second = await w.source({ skewMs: 120_000 }).get();
 		expect(second.value).toBe("AT3");
-		expect(record(w, source.key).secret).toEqual({ accessToken: "AT3", refreshToken: "RT2" });
+		expect(w.secret(source.key)).toEqual({ accessToken: "AT3", refreshToken: "RT2" });
 		expect(w.tokenRequests().map((request) => request.body.get("refresh_token"))).toEqual([
 			"RT1",
 			"RT2",
@@ -84,13 +86,13 @@ describe("refresh", () => {
 		const source = w.source();
 		await login(source);
 		const internals = credentialStoreInternals(w.store);
-		const update = internals.update;
+		const update = internals.update.bind(internals);
 		vi.spyOn(internals, "update")
 			.mockImplementationOnce(update)
 			.mockRejectedValueOnce(new Error("disk full"));
 		await expect(source.get()).rejects.toBeInstanceOf(RefreshOutcomeUnknownError);
-		expect(record(w, source.key).refreshInProgress).toBeDefined();
-		expect(record(w, source.key).secret.refreshToken).toBe("RT1");
+		expect(w.record(source.key).refreshInProgress).toBeDefined();
+		expect(w.secret(source.key).refreshToken).toBe("RT1");
 		await expect(w.source().get()).rejects.toBeInstanceOf(RefreshOutcomeUnknownError);
 		expect(w.tokenRequests()).toHaveLength(1);
 	});
@@ -134,7 +136,7 @@ describe("refresh", () => {
 			await login(a);
 			const first = a.get();
 			await vi.waitFor(() => expect(w.tokenRequests()).toHaveLength(1));
-			expect(record(w, a.key).refreshInProgress).toBeDefined();
+			expect(w.record(a.key).refreshInProgress).toBeDefined();
 			// Another process has no share in this process's single-flight slot.
 			if (otherProcess) {
 				refreshFlights.clear();
@@ -190,7 +192,10 @@ describe("refresh", () => {
 		// Another process logs in again while this one waits.
 		await internals.update((document) => {
 			const current = document!;
-			const raw = current.records[source.key] as Record<string, unknown>;
+			const raw = current.records[source.key];
+			if (!isJsonObject(raw)) {
+				throw new Error("The file has no record of the login");
+			}
 			return {
 				...current,
 				records: {
@@ -216,8 +221,8 @@ describe("refresh", () => {
 		const error = await source.get().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(LoginRequiredError);
 		expect((error as LoginRequiredError).reason).toBe("invalid-grant");
-		expect(record(w, source.key).refreshInProgress).toBeUndefined();
-		expect(record(w, source.key).secret.refreshToken).toBe("RT1");
+		expect(w.record(source.key).refreshInProgress).toBeUndefined();
+		expect(w.secret(source.key).refreshToken).toBe("RT1");
 	});
 
 	it.each([
@@ -245,8 +250,8 @@ describe("refresh", () => {
 			const source = w.source();
 			await login(source);
 			await expect(source.get()).rejects.toBeInstanceOf(RefreshOutcomeUnknownError);
-			expect(record(w, source.key).refreshInProgress).toMatchObject({
-				generation: record(w, source.key).generation,
+			expect(w.record(source.key).refreshInProgress).toMatchObject({
+				generation: w.record(source.key).generation,
 			});
 			// A restarted process, too.
 			await expect(w.source().get()).rejects.toBeInstanceOf(RefreshOutcomeUnknownError);
@@ -260,7 +265,7 @@ describe("refresh", () => {
 		const source = w.source();
 		await login(source);
 		await expect(source.get()).rejects.toBeInstanceOf(OAuthError);
-		expect(record(w, source.key).refreshInProgress).toBeUndefined();
+		expect(w.record(source.key).refreshInProgress).toBeUndefined();
 		await expect(source.get()).rejects.toBeInstanceOf(OAuthError);
 		expect(w.tokenRequests()).toHaveLength(2);
 	});
@@ -274,7 +279,7 @@ describe("refresh", () => {
 		await vi.waitFor(() => expect(w.tokenRequests()).toHaveLength(1));
 		await vi.advanceTimersByTimeAsync(30_000);
 		expect(await pending).toBeInstanceOf(RefreshOutcomeUnknownError);
-		expect(record(w, source.key).refreshInProgress).toBeDefined();
+		expect(w.record(source.key).refreshInProgress).toBeDefined();
 	});
 
 	it("a DNS failure of the runtime's own fetch proves nothing was sent: the mark is cleared", async () => {
@@ -294,7 +299,7 @@ describe("refresh", () => {
 		});
 		await login(source);
 		await expect(source.get()).rejects.toBeInstanceOf(RefreshFailedError);
-		expect(record(w, source.key).refreshInProgress).toBeUndefined();
+		expect(w.record(source.key).refreshInProgress).toBeUndefined();
 	});
 
 	it("refreshes within the skew, and dates the new expiry from the request start", async () => {
@@ -312,7 +317,7 @@ describe("refresh", () => {
 		vi.setSystemTime(1_000_000 + 10_001);
 		const started = Date.now();
 		await expect(source.get()).resolves.toMatchObject({ value: "AT2" });
-		expect(record(w, source.key).expiresAt).toBe(started + 60_000);
+		expect(w.record(source.key).expiresAt).toBe(started + 60_000);
 	});
 
 	it("sends no scope, resends the resource, and keeps the granted scope", async () => {
@@ -403,17 +408,17 @@ describe("refresh", () => {
 		const marks: Array<unknown> = [];
 		const w = world({
 			token: () => {
-				marks.push(record(w, key).refreshInProgress);
+				marks.push(w.record(key).refreshInProgress);
 				return tokenResponse("AT2");
 			},
 		});
 		const source = w.source();
 		const { key } = source;
 		await login(source);
-		const before = record(w, key).generation;
+		const before = w.record(key).generation;
 		await source.get();
 		expect(marks).toEqual([{ generation: before, since: expect.any(String) }]);
-		expect(record(w, key).refreshInProgress).toBeUndefined();
+		expect(w.record(key).refreshInProgress).toBeUndefined();
 	});
 
 	it("sends nothing when the mark write fails", async () => {
@@ -423,12 +428,12 @@ describe("refresh", () => {
 		vi.spyOn(credentialStoreInternals(w.store), "update").mockRejectedValueOnce(new Error("EIO"));
 		await expect(source.get()).rejects.toBeInstanceOf(RefreshFailedError);
 		expect(w.tokenRequests()).toHaveLength(0);
-		expect(record(w, source.key).refreshInProgress).toBeUndefined();
+		expect(w.record(source.key).refreshInProgress).toBeUndefined();
 	});
 
 	it("a reset during the refresh discards its tokens, even after another login", async () => {
 		// oxlint-disable-next-line prefer-const -- the token stub below reads it before the test assigns it.
-		let afterReset: (() => Promise<unknown>) | undefined;
+		let afterReset: (() => Promise<Credential>) | undefined;
 		const w = world({
 			token: async () => {
 				await w.store.resetCredentials();
@@ -454,7 +459,7 @@ describe("refresh", () => {
 		await login(source);
 		await expect(source.get()).rejects.toBeInstanceOf(RefreshOutcomeUnknownError);
 		await login(source, { expiresAt: undefined });
-		expect(record(w, source.key).refreshInProgress).toBeUndefined();
+		expect(w.record(source.key).refreshInProgress).toBeUndefined();
 		await expect(source.get()).resolves.toMatchObject({ value: "AT1" });
 
 		await login(source);
@@ -520,7 +525,7 @@ describe("logout", () => {
 				"https://revoke.example/revoke": (request) => {
 					order.push(`revoke ${request.body.get("token_type_hint")}`);
 					if (request.body.get("token_type_hint") === "refresh_token") {
-						order.push(`tombstoned ${record(w, key).tombstone === true}`);
+						order.push(`tombstoned ${w.record(key).tombstone === true}`);
 					}
 					return new Response(null, { status: 200 });
 				},
@@ -546,7 +551,7 @@ describe("logout", () => {
 		const w = world();
 		const source = w.source();
 		await expect(source.logout()).resolves.toEqual({ local: "absent", remote: "skipped" });
-		expect(record(w, source.key).tombstone).toBe(true);
+		expect(w.record(source.key).tombstone).toBe(true);
 		await expect(source.logout()).resolves.toEqual({ local: "absent", remote: "skipped" });
 		expect(w.requests).toHaveLength(0);
 	});
@@ -577,7 +582,7 @@ describe("logout", () => {
 		await expect(moved.get()).rejects.toMatchObject({ reason: "origin" });
 		await expect(moved.logout()).resolves.toEqual({ local: "deleted", remote: "skipped" });
 		expect(w.requests).toHaveLength(0);
-		expect(record(w, moved.key).tombstone).toBe(true);
+		expect(w.record(moved.key).tombstone).toBe(true);
 	});
 
 	it("reports a failed revocation apart from the local logout", async () => {
@@ -690,7 +695,7 @@ describe("logout", () => {
 		await reached.wait;
 		await vi.advanceTimersByTimeAsync(10_000);
 		await expect(result).resolves.toEqual({ local: "deleted", remote: "unknown" });
-		expect(record(w, source.key).tombstone).toBe(true);
+		expect(w.record(source.key).tombstone).toBe(true);
 	});
 });
 
@@ -916,7 +921,7 @@ describe("cancellation", () => {
 			setTimeout(resolve, 50);
 		});
 		expect(w.tokenRequests()).toHaveLength(0);
-		expect(record(w, source.key).refreshInProgress).toBeUndefined();
+		expect(w.record(source.key).refreshInProgress).toBeUndefined();
 	});
 
 	it("one waiter's abort detaches only that waiter; once sent, the refresh commits even if every waiter left", async () => {
@@ -953,8 +958,8 @@ describe("cancellation", () => {
 		controller.abort();
 		await expect(only).rejects.toBeInstanceOf(AbortError);
 		again.open();
-		await vi.waitFor(() => expect(record(all, lone.key).secret.refreshToken).toBe("RT2"));
-		expect(record(all, lone.key).refreshInProgress).toBeUndefined();
+		await vi.waitFor(() => expect(all.secret(lone.key).refreshToken).toBe("RT2"));
+		expect(all.record(lone.key).refreshInProgress).toBeUndefined();
 	});
 
 	it("rejects a pre-aborted signal before any I/O", async () => {

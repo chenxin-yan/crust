@@ -8,7 +8,7 @@
 // - `delete <app>`: deletes the app's keyring entry.
 import { keyrings } from "../../src/keyring.ts";
 import { createTokenSource, credentialStore, defineServers } from "../../src/oauth.ts";
-import type { AuthWarning, KeyringOptions } from "../../src/types.ts";
+import type { AuthWarning, CredentialStoreStatus, KeyringOptions } from "../../src/types.ts";
 
 const [mode, app, deadlineMs] = process.argv.slice(2) as [string, string, string | undefined];
 if (deadlineMs !== undefined) {keyrings.deadlineMs = Number(deadlineMs);}
@@ -39,8 +39,18 @@ async function login(keyring: KeyringOptions) {
 	return store;
 }
 
+/** What one step prints, beside its time. */
+interface Step {
+	started?: string;
+	status?: CredentialStoreStatus;
+	warnings?: Array<AuthWarning>;
+	value?: string;
+	outcome?: string;
+	deleted?: boolean;
+}
+
 const started = performance.now();
-const report = (fields: object) =>
+const report = (fields: Step) =>
 	console.log(JSON.stringify({ ...fields, ms: Math.round(performance.now() - started) }));
 
 // Printed before any keyring call, so a run that prints nothing more is known to be stuck in one.
@@ -69,8 +79,11 @@ if (mode === "login") {
 		report({ outcome: `${code}:${reason}` });
 	}
 } else if (mode === "delete") {
-	const bun = (globalThis as { Bun?: { secrets?: { delete(options: object): Promise<boolean> } } })
-		.Bun;
+	const bun = (
+		globalThis as {
+			Bun?: { secrets?: { delete(options: { service: string; name: string }): Promise<boolean> } };
+		}
+	).Bun;
 	if (bun?.secrets) {
 		await bun.secrets.delete({ service: app, name: "credentials-key" });
 	} else {

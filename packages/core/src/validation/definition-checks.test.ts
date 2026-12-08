@@ -7,9 +7,9 @@ import type { ExtensionFlagDef } from "../api/extension.ts";
 import { defineArg, defineFlag } from "../api/flags.ts";
 import type { CommandRecipeResult } from "../command/crust-types.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
-import type { CommandDefinitionBuilder } from "../command/crust.ts";
 import { CrustError } from "../errors.ts";
 import type { DefinitionErrorReason } from "../errors.ts";
+import type { CommandExtras, FlagExtras } from "../types.ts";
 
 // Each definition rule has one check. TypeScript owns rules about types and structure; the
 // definition checks own string contents and the assembled tree. The checks run from source
@@ -17,8 +17,11 @@ import type { DefinitionErrorReason } from "../errors.ts";
 // bundles so they compile out. A rule here compiles without a `@ts-expect-error`, and a rule
 // TypeScript owns has no runtime check.
 
+/** Builds a definition, or the snapshot that checks its assembled tree. */
+type Define = () => object | Promise<object>;
+
 /** The `DEFINITION` reason a definition throws or rejects with, if any. */
-async function definitionReason(define: () => unknown): Promise<string | undefined> {
+async function definitionReason(define: Define): Promise<string | undefined> {
 	try {
 		await define();
 	} catch (error) {
@@ -31,17 +34,17 @@ async function definitionReason(define: () => unknown): Promise<string | undefin
 }
 
 const ext = (id: string) => defineExtension(id);
-const action = <B extends CommandDefinitionBuilder<any, any>>(command: B) =>
+const action = <Built>(command: { action(run: () => void): Built }): Built =>
 	command.action(() => {});
 
 let captured: CommandRecipeResult | undefined;
 const dynamicFlags: Record<string, ExtensionFlagDef> = {};
 // A package's augmentation types the key whether or not its Extension is installed; the casts
 // stand in for it.
-const hinted = { type: "string", hint: "x" } as { type: "string" };
+const hinted = { type: "string" as const, ...({ hint: "x" } as FlagExtras) };
 const owner = ext("owner").owns(...(["hint"] as Array<never>));
 
-const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, () => unknown]> = [
+const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 	["empty-spelling", () => new Crust("cli").flags({ "": { type: "string" } })],
 	["empty-spelling", () => defineFlag({ type: "string", short: "" })],
 	["integer-like-name", () => new Crust("cli").flags({ "1": { type: "string" } })],
@@ -256,7 +259,7 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, () => unknown
 	],
 	[
 		"unowned-key",
-		() => new Crust("cli").command("deploy", { hint: "x" } as object, action).snapshot(),
+		() => new Crust("cli").command("deploy", { hint: "x" } as CommandExtras, action).snapshot(),
 	],
 	// An own `__proto__` key stays a key on the root, as on any other command.
 	["unowned-key", () => new Crust("cli", JSON.parse('{"__proto__":{}}')).snapshot()],
@@ -399,7 +402,7 @@ describe("definition checks", () => {
 				plain: hinted,
 				scope: { type: "exclusive", flags: { member: hinted } },
 			})
-			.command("deploy", { hint: "x" } as object, action);
+			.command("deploy", { hint: "x" } as CommandExtras, action);
 		await expect(app.snapshot()).resolves.toBeDefined();
 		expect(calls).toEqual(["a:plain:", "b:plain:", "a:member:scope", "b:member:scope"]);
 	});
@@ -419,7 +422,7 @@ it("accepts a key an installed Extension owns", async () => {
 	const app = new Crust("cli")
 		.flags({ a: hinted })
 		.args({ name: "b", ...hinted })
-		.command("deploy", { hint: "x" } as object, action)
+		.command("deploy", { hint: "x" } as CommandExtras, action)
 		.extend(owner);
 	await expect(app.snapshot()).resolves.toBeDefined();
 });

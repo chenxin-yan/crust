@@ -32,6 +32,18 @@ function stubTerminalFds() {
 	vi.spyOn(process.getBuiltinModule("node:tty"), "isatty").mockReturnValue(true);
 }
 
+/** A prompt harness whose streams are typed as the process terminal's, to stand in for it. */
+function processTerminal() {
+	const harness = createPromptIO();
+	return {
+		harness,
+		// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.ReadStream needs a terminal's file descriptor; the prompt harness stands in for it
+		stdin: harness.io.input as typeof process.stdin,
+		// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.WriteStream needs a terminal's file descriptor; the prompt harness stands in for it
+		stderr: harness.io.output as typeof process.stderr,
+	};
+}
+
 /** Runs `app drop` on a fake TTY and presses `keys` once the prompt shows. */
 async function answer(...keys: Array<Key>) {
 	const harness = createPromptIO();
@@ -86,9 +98,8 @@ describe("confirmation", () => {
 		vi.stubEnv("CI", "true");
 		stubTerminalFds();
 		// A terminal on stdin that would answer yes, so only the CI check can refuse to ask.
-		const harness = createPromptIO();
-		// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.ReadStream needs a terminal's file descriptor; the prompt harness stands in for it
-		vi.spyOn(process, "stdin", "get").mockReturnValue(harness.io.input as typeof process.stdin);
+		const { harness, stdin } = processTerminal();
+		vi.spyOn(process, "stdin", "get").mockReturnValue(stdin);
 		harness.keys("y", "enter");
 		try {
 			// An injected output keeps `captureExecute`'s bridge from replacing the terminal.
@@ -107,12 +118,9 @@ describe("confirmation", () => {
 	it.each(["0"])("prompts on the process terminal when CI=%j", async (ci) => {
 		vi.stubEnv("CI", ci);
 		stubTerminalFds();
-		const harness = createPromptIO();
-		// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.ReadStream needs a terminal's file descriptor; the prompt harness stands in for it
-		vi.spyOn(process, "stdin", "get").mockReturnValue(harness.io.input as typeof process.stdin);
-		vi.spyOn(process, "stderr", "get").mockReturnValue(
-			harness.io.output as unknown as typeof process.stderr,
-		);
+		const { harness, stdin, stderr } = processTerminal();
+		vi.spyOn(process, "stdin", "get").mockReturnValue(stdin);
+		vi.spyOn(process, "stderr", "get").mockReturnValue(stderr);
 		try {
 			const confirmed = promptConfirmation("Drop the database?");
 			while (!harness.screen().includes("Drop the database?")) {

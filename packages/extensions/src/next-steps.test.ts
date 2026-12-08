@@ -744,7 +744,8 @@ describe("nextSteps", () => {
 		const lines = stderr.split("\n").slice(1, -1);
 		expect(lines).toEqual(["  app target", "  app target x"]);
 		await replay(app, lines);
-		const omitted: unknown = {};
+		// Two literals side by side are normalized to a union that `{}` does not fit.
+		const omitted = {};
 		expect(seen).toEqual([omitted, { constructor: "x" }]);
 	});
 

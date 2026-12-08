@@ -197,3 +197,28 @@ function _recipeResultIsTheRecipeBuilder(runtimeFields: { node: CommandNode; lin
 	// @ts-expect-error -- and group commands
 	new Crust("app").group("G", (g) => g.command("child", disguise));
 }
+
+// variadic .use() declares every factory, and rejects calls that contribute no types
+function _typecheckVariadicUseDeclaresEveryFactory() {
+	const logging = defineContext("logging").setup(() => ({ verbose: true }));
+	const db = defineContext("db").setup(() => "database");
+	const status = defineCommand("status", (command) =>
+		command.use(db, logging).action(async ({ ctx }) => {
+			await ctx.db;
+		}),
+	);
+	new Crust("cli").provide(logging(), db()).add(status);
+	// @ts-expect-error -- variadic .use() declares every factory as a dependency; "db" is not provided
+	new Crust("cli").provide(logging()).add(status);
+
+	// .use() is type-only, so calls that contribute no types are compile errors:
+	const widened = [db, logging];
+	defineCommand("w", (command) =>
+		// @ts-expect-error -- widened spreads lose the factory tuple and would declare nothing
+		command.use(...widened).action(() => {}),
+	);
+	defineCommand("e", (command) =>
+		// @ts-expect-error -- empty .use() would be a silent no-op
+		command.use().action(() => {}),
+	);
+}

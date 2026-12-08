@@ -21,30 +21,39 @@ it("binds prototype-named canonical flags and aliases identically through both f
 	}
 });
 
+const required = { name: "__proto__", type: "string", required: true } as const;
+const defaulted = { name: "__proto__", type: "string", default: "fallback" } as const;
+const variadic = { name: "__proto__", type: "string", variadic: true } as const;
+
+/** Binds a supplied `__proto__` positional through both front doors, then omits it on the same command. */
+function bindThenOmit(definition: typeof required | typeof defaulted | typeof variadic) {
+	const command = makeNode({ meta: "cli", args: [definition] });
+	const value = "variadic" in definition ? ["value"] : "value";
+	for (const parsed of [
+		parseArgs(command, ["value"]),
+		parseStructured(command, { args: { ["__proto__"]: value } }),
+	]) {
+		expect(Object.hasOwn(parsed.args, "__proto__")).toBe(true);
+		expect(Object.getPrototypeOf(parsed.args)).toBe(Object.prototype);
+		expect(parsed.args.__proto__).toEqual(value);
+	}
+	const omitted = [parseArgs(command, []), parseStructured(command, {})];
+	for (const parsed of omitted) {
+		expect(Object.hasOwn(parsed.args, "__proto__")).toBe(true);
+	}
+	return { command, omitted };
+}
+
 it("creates ordinary own positional properties for __proto__ in every binding branch", () => {
-	for (const definition of [
-		{ name: "__proto__", type: "string", required: true },
-		{ name: "__proto__", type: "string", default: "fallback" },
-		{ name: "__proto__", type: "string", variadic: true },
-	] as const) {
-		const command = makeNode({ meta: "cli", args: [definition] });
-		const value = "variadic" in definition ? ["value"] : "value";
-		for (const parsed of [
-			parseArgs(command, ["value"]),
-			parseStructured(command, { args: { ["__proto__"]: value } }),
-		]) {
-			expect(Object.hasOwn(parsed.args, "__proto__")).toBe(true);
-			expect(Object.getPrototypeOf(parsed.args)).toBe(Object.prototype);
-			expect(parsed.args.__proto__).toEqual(value);
-		}
-		for (const omitted of [parseArgs(command, []), parseStructured(command, {})]) {
-			expect(Object.hasOwn(omitted.args, "__proto__")).toBe(true);
-			if ("required" in definition) {
-				expect(() => validateParsed(command, omitted)).toThrow("Missing required");
-			} else {
-				expect(omitted.args.__proto__).toEqual("default" in definition ? "fallback" : []);
-			}
-		}
+	const requiring = bindThenOmit(required);
+	for (const omitted of requiring.omitted) {
+		expect(() => validateParsed(requiring.command, omitted)).toThrow("Missing required");
+	}
+	for (const omitted of bindThenOmit(defaulted).omitted) {
+		expect(omitted.args.__proto__).toEqual("fallback");
+	}
+	for (const omitted of bindThenOmit(variadic).omitted) {
+		expect(omitted.args.__proto__).toEqual([]);
 	}
 });
 

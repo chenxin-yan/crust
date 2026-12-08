@@ -13,14 +13,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { lineSink } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
+import type { FlagExtras } from "../types.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { AnyCrust, CommandDefinition } from "./crust.ts";
 import { SNAPSHOT_PATH_ENV } from "./execute-invocation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
 describe("Invocation pipeline internal seam — snapshot protocol", () => {
-	const originalExit = process.exit;
-	let exitCalls: Array<number | undefined>;
+	let exitCalls: Array<number | string | null | undefined>;
 	let errorCalls: Array<string>;
 	const io = {
 		stderr: { write: (chunk: string | Uint8Array) => lineSink(errorCalls).write(chunk) },
@@ -31,14 +31,14 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 		exitCalls = [];
 		errorCalls = [];
 		tempDirs = [];
-		process.exit = (code?: number) => {
+		vi.spyOn(process, "exit").mockImplementation((code) => {
 			exitCalls.push(code);
 			throw new Error(`process.exit(${code ?? "undefined"}) was called during snapshot`);
-		};
+		});
 	});
 
 	afterEach(async () => {
-		process.exit = originalExit;
+		vi.restoreAllMocks();
 		vi.unstubAllEnvs();
 		await Promise.all(tempDirs.map((path) => rm(path, { recursive: true, force: true })));
 	});
@@ -103,7 +103,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 		await stubBuildEnv();
 		const app = new Crust("build-subprocess")
 			.extend(defineExtension("owner").owns(...(["quota"] as Array<never>)))
-			.flags({ limit: { type: "number", quota: 1n } as { type: "number" } })
+			.flags({ limit: { type: "number", ...({ quota: 1n } as FlagExtras) } })
 			.action(() => {});
 
 		await expect(app.execute({ argv: [], io })).rejects.toThrow("process.exit(1) was called");
@@ -400,7 +400,7 @@ describe("Invocation pipeline — snapshot projection", () => {
 			defineCommand("group", (c) =>
 				c.add(defineCommand("leaf", (leaf) => leaf.action(() => {}))).action((ctx) => {
 					const command = ctx.command;
-					const _leaf = command.subCommands.leaf;
+					expect(command.subCommands.leaf).toBeDefined();
 					return ctx.rootCommand.subCommands.group === command && ctx.command === command;
 				}),
 			),
@@ -421,7 +421,7 @@ describe("Invocation pipeline — snapshot projection", () => {
 					const root = ctx.rootCommand;
 					const command = ctx.command;
 					const nested = root.subCommands.group;
-					const _subCommandsLeaf = command.subCommands.leaf;
+					expect(command.subCommands.leaf).toBeDefined();
 					if (first) {
 						first = false;
 						started.resolve();
@@ -827,7 +827,7 @@ describe("Invocation pipeline — output failures", () => {
 			cause: "SIGPIPE",
 		});
 
-	async function execute(app: AnyCrust, failure: () => unknown) {
+	async function execute(app: AnyCrust, failure: () => Error) {
 		const stderr: Array<string> = [];
 		const exitCode = await app.execute({
 			argv: [],
@@ -899,6 +899,7 @@ describe("Invocation pipeline — output failures", () => {
 		// The action's own `await using` fails while that cancellation unwinds.
 		postRunCause = undefined;
 		const disposing = new Crust("app").extend(leaky).action(async () => {
+			// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
 			await using _resource = {
 				async [Symbol.asyncDispose]() {
 					throw new Error("own close failed");
@@ -1343,20 +1344,19 @@ describe("Invocation pipeline — per-invocation state", () => {
 
 	it("keeps a stream's write, isTTY and columns off its own keys, and read-only", async () => {
 		const copies: Array<object> = [];
-		let assigned: unknown;
+		const thrown: Array<unknown> = [];
 		const app = new Crust("app").action(({ stdout }) => {
 			copies.push(Object.assign({}, stdout));
 			try {
 				Object.assign(stdout, { write() {} });
-				assigned = "assigned";
 			} catch (error) {
-				assigned = error;
+				thrown.push(error);
 			}
 		});
 		await app.execute({ argv: [], io });
 		expect(copies).toEqual([{}]);
 		expect(Object.getOwnPropertySymbols(copies[0])).toEqual([]);
-		expect(assigned).toBeInstanceOf(TypeError);
+		expect(thrown).toEqual([expect.any(TypeError)]);
 	});
 
 	it("shares no stream and no empty Context bag between invocations", async () => {

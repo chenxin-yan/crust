@@ -10,6 +10,7 @@ import type { ArgsDef, CommandMeta, FlagsDef, OutputSink } from "../src/types.ts
 
 export type Expect<T extends true> = T;
 export type Equal<A, B> =
+	// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the type-equality idiom compares two generic signatures, each with its own probe `T`
 	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
 export type Repeat<

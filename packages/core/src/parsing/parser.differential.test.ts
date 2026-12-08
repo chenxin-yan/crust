@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { makeNode } from "../../tests/helpers.ts";
 import { CrustError } from "../errors.ts";
-import type { FlagDef, FlagsDef } from "../types.ts";
+import type { CommandValues, FlagDef, FlagsDef } from "../types.ts";
 import { parseArgs } from "./parser.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -29,10 +29,13 @@ import { parseArgs } from "./parser.ts";
 
 type Outcome =
 	| {
-			flags: Record<string, unknown>;
+			flags: CommandValues;
 			positionals: ReadonlyArray<string>;
 	  }
 	| { error: string; details: unknown };
+
+/** What the oracle holds for one flag: unset, a value, or each occurrence of a `multiple` flag. */
+type OracleValue = boolean | string | undefined | Array<boolean | string | undefined>;
 
 interface Spelling {
 	canonical: string;
@@ -54,16 +57,18 @@ function spellingTable(flags: FlagsDef): Map<string, Spelling> {
 }
 
 function crustOutcome(flags: FlagsDef, argv: Array<string>): Outcome {
+	let failure: unknown;
 	try {
 		const parsed = parseArgs(makeNode({ meta: "t", flags }), argv, {});
 		return { flags: parsed.flags, positionals: parsed.excessArgs };
 	} catch (error) {
-		if (!(error instanceof CrustError)) {
-			throw error;
-		}
-		expect(error.code).toBe("PARSE");
-		return { error: error.message, details: error.details };
+		failure = error;
 	}
+	if (!(failure instanceof CrustError)) {
+		throw failure;
+	}
+	expect(failure.code).toBe("PARSE");
+	return { error: failure.message, details: failure.details };
 }
 
 function negatable(def: FlagDef): boolean {
@@ -77,11 +82,14 @@ function oracleOutcome(flags: FlagsDef, argv: Array<string>): Outcome {
 		if (short) {
 			continue;
 		}
-		options[spelling] = {
+		const option: ParseArgsOptionDescriptor = {
 			type: def.type === "boolean" ? "boolean" : "string",
 			multiple: def.multiple === true,
-			...(spelling === canonical && def.short ? { short: def.short } : {}),
 		};
+		if (spelling === canonical && def.short) {
+			option.short = def.short;
+		}
+		options[spelling] = option;
 	}
 	const config = { options, allowPositionals: true, allowNegative: true, tokens: true } as const;
 
@@ -125,7 +133,7 @@ function oracleOutcome(flags: FlagsDef, argv: Array<string>): Outcome {
 		}
 
 		const { tokens } = nodeParseArgs({ ...config, args: argv, strict: true });
-		const values: Record<string, unknown> = Object.fromEntries(
+		const values: Record<string, OracleValue> = Object.fromEntries(
 			Object.keys(flags).map((name) => [name, undefined]),
 		);
 		const positionals: Array<string> = [];
@@ -205,6 +213,11 @@ const SHORTS = ["a", "b", "c", "d"];
 const ALIASES = ["al", "be", "r"];
 const VALUES = ["v", "", "-", "-x", "--y", "--", "=", "a=b", "-a"];
 
+interface SharedFields {
+	short?: string;
+	aliases?: Array<string>;
+}
+
 function generateFlags(random: () => number): FlagsDef {
 	const pick = <T>(items: Array<T>) => items.splice(Math.floor(random() * items.length), 1)[0]!;
 	const names = [...NAMES];
@@ -212,20 +225,24 @@ function generateFlags(random: () => number): FlagsDef {
 	const aliases = [...ALIASES];
 	const flags: FlagsDef = {};
 	for (let count = 1 + Math.floor(random() * names.length); count > 0; count--) {
-		const shared = {
-			...(random() < 0.6 ? { short: pick(shorts) } : {}),
-			...(aliases.length > 0 && random() < 0.4 ? { aliases: [pick(aliases)] } : {}),
-		};
+		// Every `random()` call keeps its place, so the seed generates the same specs.
+		const shared: SharedFields = {};
+		if (random() < 0.6) {
+			shared.short = pick(shorts);
+		}
+		if (aliases.length > 0 && random() < 0.4) {
+			shared.aliases = [pick(aliases)];
+		}
 		const multiple = random() < 0.3 ? { multiple: true as const } : {};
-		flags[pick(names)] =
-			random() < 0.5
-				? {
-						type: "boolean",
-						...shared,
-						...multiple,
-						...(random() < 0.3 ? {} : { negatable: true as const }),
-					}
-				: { type: "string", ...shared, ...multiple };
+		const name = pick(names);
+		if (random() < 0.5) {
+			flags[name] =
+				random() < 0.3
+					? { type: "boolean", ...shared, ...multiple }
+					: { type: "boolean", ...shared, ...multiple, negatable: true };
+		} else {
+			flags[name] = { type: "string", ...shared, ...multiple };
+		}
 	}
 	return flags;
 }

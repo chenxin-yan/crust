@@ -27,16 +27,15 @@ function startForSigint(handle: { start(): void }) {
 
 /** Call `handler` with `process.kill` stubbed, since a real re-raise would end the test run; returns the signals sent. */
 function sigintKills(handler: ((signal: "SIGINT") => void) | undefined) {
-	const realKill = process.kill;
 	const kills: Array<string | number | undefined> = [];
-	process.kill = (_pid: number, signal?: string | number) => {
+	const kill = vi.spyOn(process, "kill").mockImplementation((_pid, signal) => {
 		kills.push(signal);
 		return true;
-	};
+	});
 	try {
 		handler?.("SIGINT");
 	} finally {
-		process.kill = realKill;
+		kill.mockRestore();
 	}
 	return kills;
 }
@@ -423,18 +422,15 @@ describe("spinner — task error", () => {
 	it("re-throws the original error object", async () => {
 		const originalError = new TypeError("type mismatch");
 
-		try {
-			await spinner({
+		await expect(
+			spinner({
 				sink,
 				message: "Failing...",
 				task: async () => {
 					throw originalError;
 				},
-			});
-			expect.unreachable();
-		} catch (error) {
-			expect(error).toBe(originalError);
-		}
+			}),
+		).rejects.toBe(originalError);
 	});
 });
 

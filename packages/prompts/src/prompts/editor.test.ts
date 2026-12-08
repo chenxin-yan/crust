@@ -31,7 +31,7 @@ const fakeEditor = `"${process.execPath}" "${script}"`;
 const seenFile = join(fixture, "seen.txt");
 
 /** The fake editor's PID, the file it was given, and the text it held when the editor started. */
-function seen(): { pid: number; file: string; text: string } {
+function seen() {
 	const [pid = "", file = "", ...text] = readFileSync(seenFile, "utf8").split("\n");
 	return { pid: Number(pid), file, text: text.join("\n") };
 }

@@ -588,6 +588,7 @@ describe("generated commands", () => {
 	it("returns the text body of a response from another Fetch implementation", async () => {
 		const acme = buildApi({
 			fetch: async () =>
+				// oxlint-disable-next-line quality/no-chained-type-assertions -- the test passes a response that is not this runtime's `Response`, as another Fetch implementation returns; a class that is not one reaches the type only through `unknown`.
 				new ForeignResponse(
 					new Response("all good\n", { headers: { "content-type": "text/plain" } }),
 				) as unknown as Response,
@@ -1429,7 +1430,7 @@ describe("generated command inputs", () => {
 });
 
 describe("generated output schemas", () => {
-	const responses = (extra: Record<string, unknown>) => ({ ...ok, ...extra });
+	const responses = (extra: JsonObject) => ({ ...ok, ...extra });
 
 	it("advertises the response schema only when every 2xx response is that JSON", async () => {
 		const { app } = appFor({
@@ -1699,7 +1700,6 @@ describe("generated command bindings, positionals and confirmation", () => {
 	it.each([
 		["resolves to nothing", () => undefined, true],
 		["resolves to true", () => true, true],
-		["resolves to false", () => false, false],
 		[
 			"throws",
 			() => {
@@ -1707,7 +1707,7 @@ describe("generated command bindings, positionals and confirmation", () => {
 			},
 			false,
 		],
-	])("sends the request when the confirmation handler %s: %s", async (outcome, handler, sent) => {
+	])("sends the request when the confirmation handler %s: %s", async (_, handler, sent) => {
 		const calls = stubFetch(() => new Response(null, { status: 204 }));
 		const acme = appFor({
 			"/{id}": { delete: { operationId: "probe", parameters: [pathParam("id")] } },
@@ -1720,9 +1720,22 @@ describe("generated command bindings, positionals and confirmation", () => {
 
 		expect(calls).toHaveLength(sent ? 1 : 0);
 		expect(result.exitCode).toBe(sent ? 0 : 1);
-		if (outcome === "resolves to false") {
-			expect(result.stderr).toBe("Error: probe: not confirmed: Delete it? Nothing was sent.\n");
-		}
+	});
+
+	it("sends nothing when the confirmation handler resolves to false, and says so", async () => {
+		const calls = stubFetch(() => new Response(null, { status: 204 }));
+		const acme = appFor({
+			"/{id}": { delete: { operationId: "probe", parameters: [pathParam("id")] } },
+		})
+			.acme.onConfirm(() => false)
+			.override({ probe: { confirm: "Delete it?" } });
+		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+
+		const result = await captureExecute(app, ["probe", "1"]);
+
+		expect(calls).toHaveLength(0);
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr).toBe("Error: probe: not confirmed: Delete it? Nothing was sent.\n");
 	});
 
 	it("checks the whole request before asking to confirm it", async () => {

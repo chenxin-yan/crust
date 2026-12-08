@@ -1,6 +1,7 @@
 // A URL spec in the four artifact types `crust build` makes: the bundle leaves the spec out, and
 // each artifact reads the data files the build hook wrote to its data directory: the index and the
 // root commands' file for the generated commands, the spec for `api --list`.
+import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -78,13 +79,16 @@ describe.skipIf(!which("bun"))("a URL spec in a built CLI", () => {
 	beforeAll(async () => {
 		root = mkdtempSync(join(tmpdir(), "crust-openapi-built-"));
 		const { files, error } = await runBuildHooks(app);
-		expect(error).toBeUndefined();
+		if (error !== undefined) {
+			throw new Error(`The build hooks failed: ${error}`);
+		}
+		// Checked before any test ships them: `shipData` writes each path as given.
+		assert.deepEqual(
+			[...files.keys()].toSorted(),
+			["openapi/index.json", "openapi/root.json", "openapi/spec.json"],
+			"the build hooks' data files",
+		);
 		data = files;
-		expect([...files.keys()].toSorted()).toEqual([
-			"openapi/index.json",
-			"openapi/root.json",
-			"openapi/spec.json",
-		]);
 		server = createServer((request, response) => {
 			response.setHeader("content-type", "application/json");
 			response.end(request.url === "/users" ? '[{"id":"1"}]' : "null");

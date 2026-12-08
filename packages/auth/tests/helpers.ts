@@ -6,6 +6,8 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { expect, vi } from "vite-plus/test";
 
 import { defineServers } from "../src/config.ts";
@@ -55,20 +57,23 @@ export function json(body: unknown, status = 200, headers: Record<string, string
 	});
 }
 
+export interface FakeFetch {
+	fetch: Fetch;
+	requests: Array<RecordedRequest>;
+}
+
 /**
  * A fetch that answers from `routes`, keyed by origin + path (the query is kept in the
  * recorded URL). Unrouted URLs answer 404. A pending handler rejects on the request's signal.
  */
-export function fakeFetch(routes: Record<string, Handler>): {
-	fetch: Fetch;
-	requests: Array<RecordedRequest>;
-} {
+export function fakeFetch(routes: Record<string, Handler>): FakeFetch {
 	const requests: Array<RecordedRequest> = [];
 	const fetchImpl: Fetch = (url, init) => {
 		const recorded: RecordedRequest = {
 			url,
 			method: init.method ?? "GET",
 			headers: new Headers(init.headers),
+			// oxlint-disable-next-line @nkzw/no-instanceof -- `RequestInit.body` is the `BodyInit` union, and Node and Bun expose no brand predicate for `URLSearchParams`.
 			body: new URLSearchParams(init.body instanceof URLSearchParams ? init.body : ""),
 		};
 		requests.push(recorded);
@@ -90,11 +95,13 @@ export function fakeFetch(routes: Record<string, Handler>): {
 	return { fetch: fetchImpl, requests };
 }
 
+/** Authorization server metadata fields; `undefined` leaves a field out of the JSON. */
+export interface Metadata {
+	[field: string]: JsonValue | undefined;
+}
+
 /** RFC 8414 metadata for `issuer`, endpoints on the issuer's origin. */
-export function metadataFor(
-	issuer: string,
-	overrides: Record<string, unknown> = {},
-): Record<string, unknown> {
+export function metadataFor(issuer: string, overrides: Metadata = {}): Metadata {
 	const origin = new URL(issuer).origin;
 	return {
 		issuer,
@@ -118,7 +125,7 @@ export function wellKnown(issuer: string): string {
  */
 export async function setupServer(
 	options: {
-		metadata?: Record<string, unknown>;
+		metadata?: Metadata;
 		routes?: Record<string, Handler>;
 		server?: Partial<AuthServerOptions>;
 		others?: Array<AuthServerOptions>;
@@ -242,11 +249,18 @@ export function restoreTerminal(): void {
 	});
 }
 
+export interface TempApp {
+	app: string;
+	root: string;
+	/** Where `credentials.json` goes. */
+	dir: string;
+}
+
 /**
  * A fresh app whose state directory is under a new temporary directory: the state variable
- * is stubbed, so restore it with `vi.unstubAllEnvs()`. `dir` is where `credentials.json` goes.
+ * is stubbed, so restore it with `vi.unstubAllEnvs()`.
  */
-export function tempApp(): { app: string; root: string; dir: string } {
+export function tempApp(): TempApp {
 	counter += 1;
 	const root = mkdtempSync(join(tmpdir(), "crust-auth-"));
 	const app = `app-${counter}`;
@@ -263,13 +277,17 @@ export const tokenResponse = (
 	accessToken: string,
 	refreshToken?: string,
 	expiresIn = 3600,
-): Response =>
-	json({
+): Response => {
+	const body: JsonObject = {
 		access_token: accessToken,
 		token_type: "Bearer",
 		expires_in: expiresIn,
-		...(refreshToken === undefined ? {} : { refresh_token: refreshToken }),
-	});
+	};
+	if (refreshToken !== undefined) {
+		body.refresh_token = refreshToken;
+	}
+	return json(body);
+};
 
 /** A token set as a login returns it, expired unless `expiresAt` says otherwise. */
 export function loginTokens(fields: Partial<TokenSet> = {}): TokenSet {
@@ -283,11 +301,32 @@ export function loginTokens(fields: Partial<TokenSet> = {}): TokenSet {
 	};
 }
 
-export interface TokenWorld {
-	app: string;
-	root: string;
-	/** The state directory. */
-	dir: string;
+/** `credentials.json` as stored, typed where the tests read into it. */
+export interface CredentialsFile extends JsonObject {
+	storeId: string;
+	encryption: { kind: string; keyId?: string; keyring?: string };
+	/** Raw records by credential key. */
+	records: JsonObject;
+}
+
+const isOptionalString = (value: JsonValue | undefined) =>
+	value === undefined || typeof value === "string";
+
+function isCredentialsFile(value: JsonValue): value is CredentialsFile {
+	if (!isJsonObject(value) || !isJsonObject(value.encryption)) {
+		return false;
+	}
+	const { kind, keyId, keyring } = value.encryption;
+	return (
+		typeof value.storeId === "string" &&
+		typeof kind === "string" &&
+		isOptionalString(keyId) &&
+		isOptionalString(keyring) &&
+		isJsonObject(value.records)
+	);
+}
+
+export interface TokenWorld extends TempApp {
 	issuer: string;
 	config: AuthConfig;
 	store: CredentialStore;
@@ -300,11 +339,11 @@ export interface TokenWorld {
 	/** `credentials.json`. */
 	file: string;
 	/** `credentials.json`, parsed. */
-	document(): {
-		storeId: string;
-		encryption: { kind: string; keyId?: string; keyring?: string };
-		records: Record<string, any>;
-	};
+	document(): CredentialsFile;
+	/** The record of `key` in `credentials.json`; throws when the file has none. */
+	record(key: string): JsonObject;
+	/** The stored tokens of the record of `key`; throws when it holds none, as a tombstone does. */
+	secret(key: string): JsonObject;
 }
 
 /**
@@ -315,7 +354,7 @@ export function tokenWorld(
 	options: {
 		token?: Handler;
 		routes?: Record<string, Handler>;
-		metadata?: Record<string, unknown>;
+		metadata?: Metadata;
 		identity?: Partial<CredentialIdentity>;
 		lockTimeout?: number;
 		keyring?: CredentialStoreOptions["keyring"];
@@ -345,7 +384,28 @@ export function tokenWorld(
 	const tokenRequests = () =>
 		fake.requests.filter((recorded) => recorded.url === `${issuer}/token`);
 	const file = join(temp.dir, "credentials.json");
-	const document = () => JSON.parse(readFileSync(file, "utf8"));
+	const document = () => {
+		const text = readFileSync(file, "utf8");
+		const parsed = parseJsonText(text);
+		if (!isCredentialsFile(parsed)) {
+			throw new Error(`${file} is not a credentials document: ${text}`);
+		}
+		return parsed;
+	};
+	const record = (key: string) => {
+		const stored = document().records[key];
+		if (!isJsonObject(stored)) {
+			throw new Error(`Expected a record of ${key} in ${file}`);
+		}
+		return stored;
+	};
+	const secret = (key: string) => {
+		const stored = record(key).secret;
+		if (!isJsonObject(stored)) {
+			throw new Error(`Expected the record of ${key} to hold a secret`);
+		}
+		return stored;
+	};
 	return {
 		...temp,
 		...fake,
@@ -357,6 +417,8 @@ export function tokenWorld(
 		tokenRequests,
 		file,
 		document,
+		record,
+		secret,
 	};
 }
 
@@ -470,12 +532,14 @@ export function fakeTimersFrom(
  * Settles a device login: once {@link fakeTimersFrom} switched timers, a second of fake time
  * per event loop turn; the login file's I/O runs on real time meanwhile.
  */
-export async function settle<T>(promise: Promise<T>): Promise<unknown> {
+export async function settle<T>(promise: Promise<T>): Promise<T | Error> {
 	const state = { done: false };
-	const result = promise.then(
-		(value) => value,
-		(error: unknown) => error,
-	);
+	const result = promise.catch((error: unknown) => {
+		if (error instanceof Error) {
+			return error;
+		}
+		throw error;
+	});
 	void result.finally(() => {
 		state.done = true;
 	});

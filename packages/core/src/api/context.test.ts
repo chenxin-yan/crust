@@ -193,9 +193,11 @@ describe("Crust .provide()", () => {
 	});
 });
 
-/** A hook's Context bag as the runtime has it: the types hide flag-dependent Contexts before validation. */
-function bagOf(bag: object): Readonly<Record<string, Promise<unknown>>> {
-	return bag as Readonly<Record<string, Promise<unknown>>>;
+type RuntimeBag = Readonly<Record<string, Promise<unknown>>>;
+
+/** A Context bag as the runtime has it: the types hide the Contexts a callback has not declared or cannot read yet. */
+function bagOf(bag: RuntimeBag): RuntimeBag {
+	return bag;
 }
 
 const apiKey = defineFlag({ type: "string", short: "k", aliases: ["token"] });
@@ -1084,7 +1086,7 @@ describe("Context-owned flags at use sites", () => {
 			.setup(() => "auth");
 		const status = defineCommand("status", (command) =>
 			// Untyped access: TypeScript only exposes `ctx.auth` after `.use(auth)`.
-			command.action(async ({ ctx }) => await (ctx as unknown as { auth: Promise<string> }).auth),
+			command.action(async ({ ctx }) => await bagOf(ctx).auth),
 		);
 		const outcome = await new Crust("cli").provide(auth()).add(status).run(["status"]);
 
@@ -1651,9 +1653,7 @@ describe("Context disposal", () => {
 		await new Promise((resolve) => {
 			setTimeout(resolve, 0);
 		});
-		if (rejection !== undefined) {
-			expect(rejection).toMatchObject({ details: { reason: "context-during-disposal" } });
-		}
+		expect(rejection).toMatchObject({ details: { reason: "context-during-disposal" } });
 		expect(created).toBe(closed);
 	});
 
@@ -2048,7 +2048,7 @@ describe("inline .command()", () => {
 					const identity = await ctx.auth;
 					type _Auth = Expect<Equal<typeof identity, { user: string }>>;
 					// @ts-expect-error -- undeclared Contexts are absent from the inline bag
-					const _missing = ctx.missing;
+					expect(ctx.missing).toBeUndefined();
 					return `${identity.user}${args.suffix ?? ""}`;
 				}),
 		);
@@ -2066,7 +2066,7 @@ describe("inline .command()", () => {
 						const value = await ctx.db;
 						type _Db = Expect<Equal<typeof value, string>>;
 						// @ts-expect-error -- only Contexts declared up the recipe are visible
-						const _ctxMissing = ctx.missing;
+						expect(ctx.missing).toBeUndefined();
 						return value;
 					}),
 				),
@@ -2087,7 +2087,7 @@ describe("inline .command()", () => {
 			.command("early", (cmd) =>
 				cmd.action(({ ctx }) => {
 					// @ts-expect-error -- .provide() is positional; a later Context never reaches an earlier .command()
-					const _logger = ctx.logger;
+					expect(ctx.logger).toBeUndefined();
 					// Runtime matches the types: the earlier child path never inherits
 					// the later Context, so its bag has no such member.
 					return "logger" in ctx;
@@ -2114,21 +2114,6 @@ describe("inline .command()", () => {
 		// Supplying both branches' demands composes cleanly.
 		new Crust("cli").provide(a(), b()).add(either);
 
-		const _invalidCompositions = () => {
-			// @ts-expect-error -- neither branch's demand is provided
-			new Crust("cli").add(either);
-			new Crust("cli").command("either", (cmd) =>
-				// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
-				choose
-					? cmd.use(a).action(async ({ ctx }) => {
-							await ctx.a;
-						})
-					: cmd.use(b).action(async ({ ctx }) => {
-							await ctx.b;
-						}),
-			);
-		};
-
 		// Consumption rejects the selected missing demand on first use without running its action.
 		const app = new Crust("cli")
 			.provide(a())
@@ -2152,11 +2137,10 @@ describe("inline .command()", () => {
 describe("checked Context definitions", () => {
 	it("snapshots mutable flag definitions per .flags() call without starting setup", () => {
 		let setups = 0;
-		const flags: Record<string, { type: "string"; aliases: Array<string> }> = {
-			token: { type: "string", aliases: ["t"] },
-		};
+		const flags: Record<string, { type: "string"; aliases: Array<string> }> = {};
+		flags.token = { type: "string", aliases: ["t"] };
 		const base = defineContext("auth").flags(flags);
-		flags.token!.aliases.push("mutated");
+		flags.token.aliases.push("mutated");
 		const other = { type: "string" as const, aliases: ["t"] };
 		flags.other = other;
 		// A later call collides with spellings an earlier call snapshotted.

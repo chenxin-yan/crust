@@ -15,6 +15,14 @@ const anything: StandardSchema = {
 	"~standard": { version: 1, vendor: "crust-test", validate: (value) => ({ value }) },
 };
 
+/** A schema as untyped code can hand it over: `.output()` rejects these `validate` values at compile time. */
+function malformedSchema(validate: unknown): StandardSchema {
+	return { "~standard": { version: 1, vendor: "crust-test", validate } } as StandardSchema;
+}
+
+// SAFETY: simulates an action whose runtime value escapes its declared type.
+const notANumber: number = "1" as never;
+
 describe(".output()", () => {
 	it("returns the result unvalidated and publishes the JSON Schema of a declaration", async () => {
 		const jsonSchema = { type: "object" };
@@ -71,10 +79,7 @@ describe(".output()", () => {
 	});
 
 	it("fails with a TypeError for a validate that is present but not a function", async () => {
-		// SAFETY: simulates a malformed schema from untyped code; `.output()` rejects it at compile time.
-		const malformed = {
-			"~standard": { version: 1, vendor: "crust-test", validate: false },
-		} as unknown as StandardSchema;
+		const malformed = malformedSchema(false);
 
 		const outcome = await new Crust("cli")
 			.output(malformed)
@@ -86,14 +91,7 @@ describe(".output()", () => {
 	});
 
 	it("fails with a TypeError for a validate that is an object with a call method", async () => {
-		// SAFETY: simulates a malformed schema from untyped code; `.output()` rejects it at compile time.
-		const malformed = {
-			"~standard": {
-				version: 1,
-				vendor: "crust-test",
-				validate: { call: () => ({ value: 7 }) },
-			},
-		} as unknown as StandardSchema;
+		const malformed = malformedSchema({ call: () => ({ value: 7 }) });
 
 		const outcome = await new Crust("cli")
 			.output(malformed)
@@ -105,10 +103,7 @@ describe(".output()", () => {
 	});
 
 	it("calls a validate that returns neither value nor issues", async () => {
-		// SAFETY: simulates a malformed schema from untyped code; `.output()` rejects it at compile time.
-		const malformed = {
-			"~standard": { version: 1, vendor: "crust-test", validate: () => ({}) },
-		} as unknown as StandardSchema;
+		const malformed = malformedSchema(() => ({}));
 
 		const outcome = await new Crust("cli")
 			.output(malformed)
@@ -153,7 +148,7 @@ describe(".output()", () => {
 
 	it("fails with OUTPUT when the schema rejects the result", async () => {
 		// SAFETY: simulates an action whose runtime value escapes its declared type.
-		const app = new Crust("cli").output(user).action(() => ({ id: "1" }) as unknown as { id: 1 });
+		const app = new Crust("cli").output(user).action(() => ({ id: "1" }) as never);
 
 		const outcome = await app.run([]);
 
@@ -170,8 +165,7 @@ describe(".output()", () => {
 	});
 
 	it("reports a rejected root value without a path", async () => {
-		// SAFETY: simulates an action whose runtime value escapes its declared type.
-		const app = new Crust("cli").output(z.number()).action(() => "1" as unknown as number);
+		const app = new Crust("cli").output(z.number()).action(() => notANumber);
 
 		const outcome = await app.run([]);
 
@@ -186,8 +180,7 @@ describe(".output()", () => {
 	});
 
 	it("exits 1 and renders the OUTPUT error under execute()", async () => {
-		// SAFETY: simulates an action whose runtime value escapes its declared type.
-		const app = new Crust("cli").output(z.number()).action(() => "1" as unknown as number);
+		const app = new Crust("cli").output(z.number()).action(() => notANumber);
 
 		const result = await executeCrust(app, []);
 
@@ -203,7 +196,7 @@ describe(".output()", () => {
 		const app = new Crust("cli")
 			.extend(extension)
 			.command("ok", (cmd) => cmd.output(user).action(() => ({ id: 1 })))
-			.command("bad", (cmd) => cmd.output(z.number()).action(() => "1" as unknown as number));
+			.command("bad", (cmd) => cmd.output(z.number()).action(() => notANumber));
 
 		await app.run(["ok"]);
 		await app.run(["bad"]);
@@ -232,7 +225,7 @@ describe(".output()", () => {
 		const handled = await new Crust("cli")
 			.extend(stop)
 			.output(z.number())
-			.action(() => "1" as unknown as number)
+			.action(() => notANumber)
 			.run([], { flags: { stop: true } });
 		const actionless = await new Crust("cli").extend(fallback).output(z.number()).run([]);
 

@@ -9,10 +9,12 @@ import { schema } from "@crustjs/extensions";
 import { createMcpServer, mcp } from "@crustjs/mcp";
 import { writeSkills } from "@crustjs/skills";
 import { captureExecute } from "@crustjs/testing";
+import { parseJsonText } from "@crustjs/utils/json";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defineApi } from "../src/index.ts";
+import { jsonObject } from "./helpers.ts";
 
 const acme = defineApi({
 	spec: {
@@ -94,13 +96,12 @@ afterEach(async () => {
 describe("generated commands in their consumers", () => {
 	it("schema() prints the standalone body and output schemas", async () => {
 		const { stdout } = await captureExecute(app, ["schema", "users", "create-user"]);
-		const printed = JSON.parse(stdout) as {
-			input: { properties: Record<string, unknown> };
-			output: unknown;
-		};
+		const printed = jsonObject(parseJsonText(stdout), "the printed schemas");
+		const { properties } = jsonObject(printed.input, "the input schema");
+		const inputs = jsonObject(properties, "the input schema's properties");
 
-		expect(printed.input.properties["request-body"]).toEqual(body);
-		expect(printed.input.properties.name).toEqual({ type: "string" });
+		expect(inputs["request-body"]).toEqual(body);
+		expect(inputs.name).toEqual({ type: "string" });
 		expect(printed.output).toEqual(user);
 	});
 

@@ -14,6 +14,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defineServers } from "../src/config.ts";
@@ -37,7 +38,7 @@ afterEach(() => {
  */
 async function authorizationServer(
 	delayMs: number,
-	tokenBody: () => unknown = () => ({
+	tokenBody: () => JsonObject = () => ({
 		access_token: "AT2",
 		refresh_token: "RT2",
 		token_type: "Bearer",
@@ -61,7 +62,7 @@ async function authorizationServer(
 				}
 				refreshTokens.push(new URLSearchParams(body).get("refresh_token") ?? "");
 				await tokenGate;
-				const answer = tokenBody() as { error?: string };
+				const answer = tokenBody();
 				setTimeout(() => send(answer, answer.error ? 400 : 200), delayMs);
 			} else if (request.url === "/api/me") {
 				apiSeen.push(request.headers.authorization ?? null);
@@ -107,14 +108,18 @@ async function authorizationServer(
 const until = (check: () => boolean) =>
 	vi.waitFor(() => expect(check()).toBe(true), { timeout: 30_000, interval: 20 });
 
-/** Fails with what `process_` printed unless it is still running after `ms`, as one waiting for a lock is. */
-async function expectWaiting(process_: ChildProcess, printed: Promise<string>, ms: number) {
+const STILL_WAITING = "(still waiting for the lock)";
+
+/** What `spawned` printed when it exited within `ms`; {@link STILL_WAITING} when it still runs, as one waiting for a lock does. */
+async function printedWithin(
+	spawned: ChildProcess,
+	printed: Promise<string>,
+	ms: number,
+): Promise<string> {
 	await new Promise((resolve) => {
 		setTimeout(resolve, ms);
 	});
-	if (process_.exitCode !== null || process_.signalCode !== null) {
-		expect(await printed).toBe("(still waiting for the lock)");
-	}
+	return spawned.exitCode !== null || spawned.signalCode !== null ? printed : STILL_WAITING;
 }
 
 /** A credentials file with a login for `issuer` (expired unless `expiresAt`), and its token source. */
@@ -139,14 +144,14 @@ async function loggedIn(issuer: string, expiresAt?: number) {
 }
 
 function child(runtime: string, args: Array<string>, root: string): ChildProcess {
-	const process_ = spawn(runtime, [script, ...args], {
+	const spawned = spawn(runtime, [script, ...args], {
 		env: { ...process.env, XDG_STATE_HOME: root, LOCALAPPDATA: root },
 		stdio: ["ignore", "pipe", "pipe"],
 	});
-	const timer = setTimeout(() => process_.kill("SIGKILL"), 60_000);
-	process_.once("exit", () => clearTimeout(timer));
-	cleanup.push(() => process_.kill("SIGKILL"));
-	return process_;
+	const timer = setTimeout(() => spawned.kill("SIGKILL"), 60_000);
+	spawned.once("exit", () => clearTimeout(timer));
+	cleanup.push(() => spawned.kill("SIGKILL"));
+	return spawned;
 }
 
 /** `credentials.json` of the app `acme`, wherever the platform keeps its state directory. */
@@ -156,13 +161,13 @@ const credentialsFile = () => credentialStore({ app: "acme" }).path;
 const keyWrites = (keyring: string) =>
 	readFileSync(`${keyring}.writes`, "utf8").trim().split("\n").length;
 
-async function output(process_: ChildProcess): Promise<string> {
+async function output(spawned: ChildProcess): Promise<string> {
 	let text = "";
 	let errors = "";
-	process_.stdout!.on("data", (chunk: Buffer) => (text += chunk));
-	process_.stderr!.on("data", (chunk: Buffer) => (errors += chunk));
-	if (process_.exitCode === null && process_.signalCode === null) {
-		await once(process_, "exit");
+	spawned.stdout!.on("data", (chunk: Buffer) => (text += chunk));
+	spawned.stderr!.on("data", (chunk: Buffer) => (errors += chunk));
+	if (spawned.exitCode === null && spawned.signalCode === null) {
+		await once(spawned, "exit");
 	}
 	return text.trim() || errors.trim();
 }
@@ -188,7 +193,7 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		await until(() => as.posts() === 1);
 		const b = child(runtime, ["refresh", as.issuer], root);
 		const outputB = output(b);
-		await expectWaiting(b, outputB, 1000);
+		expect(await printedWithin(b, outputB, 1000)).toBe(STILL_WAITING);
 		release();
 		expect(await Promise.all([outputA, outputB])).toEqual(["AT2", "AT2"]);
 		expect(as.posts()).toBe(1);
@@ -203,7 +208,7 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		await until(() => as.posts() === 1);
 		const b = child(runtime, ["refresh", as.issuer], root);
 		const outputB = output(b);
-		await expectWaiting(b, outputB, 1000);
+		expect(await printedWithin(b, outputB, 1000)).toBe(STILL_WAITING);
 		release();
 		// A cleared its mark on proof of no rotation, so B's turn is "the next call", which retries.
 		expect(await Promise.all([outputA, outputB])).toEqual(["login-required", "login-required"]);
@@ -235,7 +240,7 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		const outputA = output(a);
 		await until(() => as.posts() === 1);
 		releaseApi();
-		await expectWaiting(b, outputB, 1000);
+		expect(await printedWithin(b, outputB, 1000)).toBe(STILL_WAITING);
 		expect(as.apiSeen).toEqual(["Bearer AT1"]);
 		releaseTokens();
 		expect(await Promise.all([outputA, outputB])).toEqual(["AT2", "200"]);

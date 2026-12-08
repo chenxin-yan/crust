@@ -9,6 +9,7 @@ type StandardInput = Parameters<StandardSchema["~standard"]["validate"]>[0];
 import { defineExtension } from "../api/extension.ts";
 import { Crust } from "../command/crust.ts";
 import { CrustError } from "../errors.ts";
+import type { CommandValues } from "../types.ts";
 
 /** Minimal hand-rolled Standard Schema (no vendor dependency). */
 function schema<Input, Output>(
@@ -166,8 +167,11 @@ describe("Standard Schema on flag definitions", () => {
 
 describe("Standard Schema on json flags", () => {
 	const user = z.object({ name: z.string(), role: z.enum(["admin", "member"]).optional() });
+	interface Received {
+		body?: z.output<typeof user> | undefined;
+	}
 	function bodyApp() {
-		const received: { body?: z.output<typeof user> | undefined } = {};
+		const received: Received = {};
 		const app = new Crust("cli")
 			.flags({ body: { type: "json", schema: user.optional() } })
 			.action(({ flags }) => {
@@ -242,7 +246,8 @@ describe("schema interaction with Extensions", () => {
 		let actionSaw: unknown;
 
 		const probe = defineExtension("probe").preRun((ctx) => {
-			preRunSaw = (ctx.flags as Record<string, unknown>).port;
+			const parsed: CommandValues = ctx.flags;
+			preRunSaw = parsed.port;
 		});
 
 		const app = new Crust("cli")

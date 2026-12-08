@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { styleMethodNames } from "./ansi-codes.ts";
 import type { StyleMethodName } from "./ansi-codes.ts";
 import { style } from "./create-style.ts";
+// oxlint-disable-next-line import/no-namespace -- the module is the subject: each style method is looked up on it by name
 import * as runtimeExports from "./runtime-exports.ts";
 import type { PlainStyleFn } from "./types.ts";
 

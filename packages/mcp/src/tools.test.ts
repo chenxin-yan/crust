@@ -2,6 +2,7 @@ import { completion } from "@crustjs/completion";
 import { Crust, defineCommand } from "@crustjs/core";
 import type { CommandSnapshot } from "@crustjs/core";
 import { confirmation, help, json, jsonInput, schema } from "@crustjs/extensions";
+import type { JsonObject } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
 import { mcp } from "./extension.ts";
@@ -14,7 +15,7 @@ const passthrough = {
 };
 
 /** Standard Schema whose output converts to `jsonSchema`. */
-function jsonSchemaOutput(jsonSchema: Record<string, unknown>) {
+function jsonSchemaOutput(jsonSchema: JsonObject) {
 	return {
 		"~standard": {
 			...passthrough["~standard"],

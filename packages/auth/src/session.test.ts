@@ -80,6 +80,23 @@ function waitFor(
 	return { onCallback, result };
 }
 
+const SECURITY_HEADERS = {
+	"referrer-policy": "no-referrer",
+	"cache-control": "no-store",
+	"x-content-type-options": "nosniff",
+	"content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+	connection: "close",
+};
+
+/** The response to a good callback of a session that renders `page`. */
+async function callbackResponse(page: (() => string) | undefined) {
+	const session = await open();
+	const { result } = waitFor(session, { page });
+	const response = await rawRequest(session.redirectUri, good(session));
+	await result;
+	return response;
+}
+
 describe("createAuthorizationSession", () => {
 	it("builds a code request with S256 PKCE and state", async () => {
 		const session = await open();
@@ -225,6 +242,7 @@ describe("createAuthorizationSession", () => {
 	});
 
 	it("falls back to [::1] only when 127.0.0.1 cannot bind", async () => {
+		// oxlint-disable-next-line typescript/unbound-method -- The stand-in below replaces the prototype's method and applies this one to the server it is called on.
 		const original = Server.prototype.listen;
 		vi.spyOn(Server.prototype, "listen").mockImplementation(function (
 			this: Server,
@@ -535,24 +553,17 @@ describe("createAuthorizationSession", () => {
 		expect(session.server.issuer).toBe(session.issuer);
 	});
 
-	it("sets the security headers on default and custom pages", async () => {
-		for (const page of [undefined, () => "<p>custom</p>"]) {
-			const session = await open();
-			const { result } = waitFor(session, { page });
-			const response = await rawRequest(session.redirectUri, good(session));
-			expect(response.headers).toMatchObject({
-				"referrer-policy": "no-referrer",
-				"cache-control": "no-store",
-				"x-content-type-options": "nosniff",
-				"content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
-				connection: "close",
-			});
-			expect(response.body).not.toMatch(/https?:\/\//);
-			if (page) {
-				expect(response.body).toBe("<p>custom</p>");
-			}
-			await result;
-		}
+	it("sets the security headers on the default page", async () => {
+		const response = await callbackResponse(undefined);
+		expect(response.headers).toMatchObject(SECURITY_HEADERS);
+		expect(response.body).not.toMatch(/https?:\/\//);
+	});
+
+	it("sets the security headers on a custom page", async () => {
+		const response = await callbackResponse(() => "<p>custom</p>");
+		expect(response.headers).toMatchObject(SECURITY_HEADERS);
+		expect(response.body).not.toMatch(/https?:\/\//);
+		expect(response.body).toBe("<p>custom</p>");
 	});
 
 	it("never renders server text and gives a custom page only the outcome and code", async () => {

@@ -27,7 +27,7 @@ vi.mock("@crustjs/store", async (importOriginal) => {
 const srcDir = import.meta.dirname;
 
 /** Value (non-type) static import specifiers and dynamic import() specifiers of one module. */
-function importsOf(file: string): { static: Array<string>; dynamic: Array<string> } {
+function importsOf(file: string) {
 	const source = readFileSync(file, "utf8");
 	const statics: Array<string> = [];
 	for (const match of source.matchAll(
@@ -52,7 +52,7 @@ function importsOf(file: string): { static: Array<string>; dynamic: Array<string
 }
 
 /** Every module reachable from `entry` through static imports, plus external specifiers. */
-function staticGraph(entry: string): { modules: Set<string>; external: Set<string> } {
+function staticGraph(entry: string) {
 	const modules = new Set<string>();
 	const external = new Set<string>();
 	const visit = (file: string) => {

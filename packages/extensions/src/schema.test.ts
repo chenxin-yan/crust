@@ -1,5 +1,6 @@
 import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
+import type { JsonObject } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
 import { confirmation } from "./confirmation.ts";
@@ -15,7 +16,7 @@ const deployResult = {
 };
 
 /** A Standard Schema whose `jsonSchema.output` returns `json`, or throws when `json` is an Error. */
-function outputSchema(json: Record<string, unknown> | Error) {
+function outputSchema(json: JsonObject | Error) {
 	return {
 		"~standard": {
 			version: 1,
@@ -234,6 +235,7 @@ describe("schema", () => {
 		const owned = { env: { hint: "local" }, deprecated: "x" };
 		const app = new Crust("tool")
 			.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
+			// oxlint-disable-next-line quality/no-known-value-widening -- the types reject `env` and `deprecated` on an argument; the cast hands them over as the keys an Extension owns
 			.args({ name: "file", type: "string", description: "The file", ...(owned as object) });
 
 		const index = await renderCommandIndex(await app.snapshot());

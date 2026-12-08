@@ -551,7 +551,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			),
 			located: `import { defineCommand } from "@crustjs/core";\nexport const located = defineCommand("located", {}, (c) => c.action(({ stdout }) => stdout(import.meta.url)));\n`,
 		};
-		const files: Record<string, string> = {
+		const dir = project("reasons", {
 			"polyfill.ts": "globalThis.polyfilled = true;\n",
 			"tla.ts": "export const value = await Promise.resolve(1);\n",
 			"cli.ts":
@@ -561,11 +561,10 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 					)
 					.join("") +
 				`export const ran = true;\nconsole.log([${Object.keys(modules).join(", ")}].length);\n`,
-		};
-		for (const [name, source] of Object.entries(modules)) {
-			files[`${name}.ts`] = source;
-		}
-		const dir = project("reasons", files);
+			...Object.fromEntries(
+				Object.entries(modules).map(([name, source]) => [`${name}.ts`, source]),
+			),
+		});
 		const { modules: lazy, kept } = await discoverLazyCommands(
 			"node",
 			join(dir, "cli.ts"),

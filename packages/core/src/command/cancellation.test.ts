@@ -228,6 +228,7 @@ describe("invocation cancellation signal", () => {
 				}),
 			)
 			.action(async (ctx) => {
+				// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
 				await using _connection = failingConnection();
 				return await action(ctx);
 			})
@@ -247,49 +248,55 @@ describe("invocation cancellation signal", () => {
 		expect(stderr).toEqual(["Error: connection close failed"]);
 	});
 
-	it.each([
-		["with cleanup", true],
-		["without cleanup", false],
-	])(
-		"renders a cancellation's cleanup failure through a renderer %s, never its error",
-		async (_, withCleanup) => {
-			const { ready, action } = awaitingSignal();
-			const controller = new AbortController();
-			const rendered: Array<unknown> = [];
-			const cleanups: Array<unknown> = [];
-			const stderr: Array<string> = [];
-			const exitCode = new Crust("cli")
-				.extend(
-					defineExtension("render").renderer((ctx) => ({
-						text: ctx.stdout.write,
-						diag: ctx.stderr.write,
-						error: (error) => rendered.push(error),
-						...(withCleanup && { cleanup: (error: unknown) => cleanups.push(error) }),
-					})),
-				)
-				.action(async (ctx) => {
-					await using _connection = failingConnection();
-					return await action(ctx);
-				})
-				.execute({
-					argv: [],
-					io: { stdout: { write() {} }, stderr: lineSink(stderr) },
-					signal: controller.signal,
-				});
+	/** Cancel a run whose connection fails to close, under a renderer with or without `cleanup`. */
+	async function cancelUnderRenderer(withCleanup: boolean) {
+		const { ready, action } = awaitingSignal();
+		const controller = new AbortController();
+		const rendered: Array<unknown> = [];
+		const cleanups: Array<unknown> = [];
+		const stderr: Array<string> = [];
+		const exitCode = new Crust("cli")
+			.extend(
+				defineExtension("render").renderer((ctx) => ({
+					text: ctx.stdout.write,
+					diag: ctx.stderr.write,
+					error: (error) => rendered.push(error),
+					...(withCleanup && { cleanup: (error: unknown) => cleanups.push(error) }),
+				})),
+			)
+			.action(async (ctx) => {
+				// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
+				await using _connection = failingConnection();
+				return await action(ctx);
+			})
+			.execute({
+				argv: [],
+				io: { stdout: { write() {} }, stderr: lineSink(stderr) },
+				signal: controller.signal,
+			});
 
-			await ready;
-			controller.abort(new DOMException("Caller cancelled.", "AbortError"));
+		await ready;
+		controller.abort(new DOMException("Caller cancelled.", "AbortError"));
 
-			expect(await exitCode).toBe(130);
-			expect(rendered).toEqual([]);
-			if (withCleanup) {
-				expect(cleanups).toEqual([expect.objectContaining({ message: "connection close failed" })]);
-				expect(stderr).toEqual([]);
-			} else {
-				expect(stderr).toEqual(["Error: connection close failed"]);
-			}
-		},
-	);
+		return { exitCode: await exitCode, rendered, cleanups, stderr };
+	}
+
+	it("renders a cancellation's cleanup failure through a renderer with cleanup, never its error", async () => {
+		const { exitCode, rendered, cleanups, stderr } = await cancelUnderRenderer(true);
+
+		expect(exitCode).toBe(130);
+		expect(rendered).toEqual([]);
+		expect(cleanups).toEqual([expect.objectContaining({ message: "connection close failed" })]);
+		expect(stderr).toEqual([]);
+	});
+
+	it("renders a cancellation's cleanup failure through a renderer without cleanup, never its error", async () => {
+		const { exitCode, rendered, stderr } = await cancelUnderRenderer(false);
+
+		expect(exitCode).toBe(130);
+		expect(rendered).toEqual([]);
+		expect(stderr).toEqual(["Error: connection close failed"]);
+	});
 
 	it("execute() keeps exit code 130 when an onError hook rendering a postRun AbortError resets process.exitCode", async () => {
 		const exitCode = await new Crust("cli")
@@ -313,6 +320,7 @@ describe("invocation cancellation signal", () => {
 		const stderr: Array<string> = [];
 		const exitCode = await new Crust("cli")
 			.action(async () => {
+				// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
 				await using _connection = failingConnection();
 				throw new Error("query failed");
 			})

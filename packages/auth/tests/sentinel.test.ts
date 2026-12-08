@@ -124,7 +124,7 @@ afterEach(() => {
 const echoAll = () => [...secrets].join(" ");
 
 /** Responses a hostile server sends, each echoing every secret it has seen. */
-const hostile: Record<string, () => Response> = {
+const hostile = {
 	"error_description and error_uri": () =>
 		json(
 			{
@@ -159,7 +159,7 @@ const hostile: Record<string, () => Response> = {
 				},
 			}),
 		),
-};
+} satisfies Record<string, () => Response>;
 
 function world(token: () => Response) {
 	const issuer = uniqueIssuer();
@@ -290,41 +290,40 @@ async function clientLogins(token: () => Response) {
 	await auth.status().then(record, record);
 }
 
-function expectNoSecretInSinks() {
+/** Each secret a diagnostic sink holds, with the start of that sink. */
+function leaks(): Array<string> {
 	expect(sinks.length).toBeGreaterThan(0);
-	for (const secret of secrets) {
-		for (const sink of sinks) {
-			if (sink.includes(secret)) {
-				throw new Error(`A diagnostic sink leaked ${secret.slice(0, 12)}…: ${sink.slice(0, 200)}`);
-			}
-		}
-	}
+	return [...secrets].flatMap((secret) =>
+		sinks.flatMap((sink) =>
+			sink.includes(secret) ? [`${secret.slice(0, 12)}…: ${sink.slice(0, 200)}`] : [],
+		),
+	);
 }
 
 describe("secret sentinel gate", () => {
 	it("a successful browser login leaks nothing", async () => {
 		await browserLogin(success);
 		expect(secrets.size).toBeGreaterThan(Object.keys(STATIC).length);
-		expectNoSecretInSinks();
+		expect(leaks()).toEqual([]);
 	});
 
 	it("a successful device login leaks nothing", async () => {
 		await deviceLogin(success);
-		expectNoSecretInSinks();
+		expect(leaks()).toEqual([]);
 	});
 
 	it("successful logins through the client leak nothing", async () => {
 		await clientLogins(success);
-		expectNoSecretInSinks();
+		expect(leaks()).toEqual([]);
 	});
 
-	it.each(Object.keys(hostile))(
+	it.each(Object.entries(hostile))(
 		"a server echoing secrets through %s leaks nothing",
-		async (name) => {
-			await browserLogin(hostile[name]!);
-			await deviceLogin(hostile[name]!);
-			await clientLogins(hostile[name]!);
-			expectNoSecretInSinks();
+		async (_name, respond) => {
+			await browserLogin(respond);
+			await deviceLogin(respond);
+			await clientLogins(respond);
+			expect(leaks()).toEqual([]);
 		},
 	);
 
@@ -335,7 +334,7 @@ describe("secret sentinel gate", () => {
 			error_uri: `https://x.example/${echoAll()}`,
 			state,
 		}));
-		expectNoSecretInSinks();
+		expect(leaks()).toEqual([]);
 	});
 });
 
@@ -441,13 +440,13 @@ describe("secret sentinel gate: stored credentials", () => {
 		record(await auth.logout());
 		record(await auth.profiles.list());
 		sinks.push(readFileSync(w.file, "utf8"));
-		expectNoSecretInSinks();
+		expect(leaks()).toEqual([]);
 	});
 
 	it("profiles, their errors and status leak nothing", async () => {
 		const { w } = await storedLogin(refreshed);
 		await recordProfiles(w);
-		expectNoSecretInSinks();
+		expect(leaks()).toEqual([]);
 	});
 
 	it("a refresh, the client's tokens and a logout leak nothing", async () => {
@@ -458,16 +457,16 @@ describe("secret sentinel gate: stored credentials", () => {
 		vi.stubEnv("ACME_TOKEN", STATIC.envToken);
 		record(await auth.token());
 		record(await source.logout());
-		expectNoSecretInSinks();
+		expect(leaks()).toEqual([]);
 	});
 
-	it.each(Object.keys(hostile))(
+	it.each(Object.entries(hostile))(
 		"a server echoing secrets through %s leaks nothing from a refresh or logout",
-		async (name) => {
-			const { source } = await storedLogin(hostile[name]!);
+		async (_name, respond) => {
+			const { source } = await storedLogin(respond);
 			await source.get().then(record, record);
 			await source.logout().then(record, record);
-			expectNoSecretInSinks();
+			expect(leaks()).toEqual([]);
 		},
 	);
 
@@ -508,7 +507,7 @@ describe("secret sentinel gate: stored credentials", () => {
 			record(outcome);
 			sinks.push(outcome.stdout, outcome.stderr);
 			expect(api.mock.calls.length).toBe(stored === STATIC.accessToken ? 1 : 0);
-			expectNoSecretInSinks();
+			expect(leaks()).toEqual([]);
 		},
 	);
 
@@ -541,7 +540,7 @@ describe("secret sentinel gate: stored credentials", () => {
 		writeFileSync(w.file, `{"version":1,"records":{"x":"${STATIC.refreshToken}`);
 		await source.get().then(record, record);
 		await source.logout().then(record, record);
-		expectNoSecretInSinks();
+		expect(leaks()).toEqual([]);
 	});
 });
 
@@ -601,7 +600,7 @@ describe("secret sentinel gate: the keyring", () => {
 		roots.push(plain.root);
 		record(await login(plain.source(), { accessToken: STATIC.accessToken }));
 		record(await plain.store.status());
-		expectNoSecretInSinks();
+		expect(leaks()).toEqual([]);
 	});
 
 	it("profiles over an encrypted file leak neither a token nor the key", async () => {
@@ -611,7 +610,7 @@ describe("secret sentinel gate: the keyring", () => {
 		await login(w.source(), { accessToken: STATIC.accessToken, refreshToken: STATIC.refreshToken });
 		secrets.add(keyring.entries.get(`${w.app}\0credentials-key`)!).add(keyring.entry(w.app)!.key);
 		await recordProfiles(w);
-		expectNoSecretInSinks();
+		expect(leaks()).toEqual([]);
 	});
 
 	it("a client login stored under the keyring leaks neither a token nor the key", async () => {
@@ -621,6 +620,6 @@ describe("secret sentinel gate: the keyring", () => {
 			secrets.add(value).add(keyring.entry(name.split("\0")[0]!)!.key);
 		}
 		expect(keyring.writes()).toBe(1);
-		expectNoSecretInSinks();
+		expect(leaks()).toEqual([]);
 	});
 });

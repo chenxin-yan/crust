@@ -17,14 +17,14 @@ import { join, relative, resolve } from "node:path";
 import { Crust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { which } from "@crustjs/utils/process";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import type { ArtifactKind } from "../src/artifact-kinds.ts";
 import { buildCommand } from "../src/commands/build.ts";
-import type { DistributionManifest } from "../src/distribute.ts";
+import { readPublishManifest } from "../src/publish.ts";
 import type { BuildRuntime } from "../src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
-import { hostTarget } from "./helpers.ts";
+import { hostTarget, readJsonObject } from "./helpers.ts";
 
 // Shared by every mode: dispatch (required arg + flag), a bare-specifier
 // dependency that exists only in the source project, and a shipped asset.
@@ -53,7 +53,6 @@ await new Crust("greet", { version: "0.1.0" })
 	.execute();
 `;
 
-const originalCwd = process.cwd;
 // Created in beforeAll, not at collection, so a filtered-out run creates nothing.
 // Real path: macOS tmpdir is a symlink; Windows may report an 8.3 short name.
 let root = "";
@@ -62,10 +61,6 @@ let elsewhere = "";
 let coreVersion = "";
 /** Packed tarballs: `@crustjs/core`, `@crustjs/utils`, and `fixture-punctuation`. */
 const tarballs: Record<string, string> = {};
-
-function readJson<T>(path: string): T {
-	return JSON.parse(readFileSync(path, "utf8")) as T;
-}
 
 function requireTool(name: string): string {
 	const path = which(name);
@@ -143,7 +138,7 @@ async function buildProject(
 			dependencies: { "@crustjs/core": `^${coreVersion}`, "fixture-punctuation": "^1.0.0" },
 		}),
 	);
-	process.cwd = () => project;
+	const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
 	let result: Awaited<ReturnType<typeof captureExecute>>;
 	try {
 		result = await captureExecute(new Crust("test").add(buildCommand), [
@@ -152,22 +147,29 @@ async function buildProject(
 			...argv,
 		]);
 	} finally {
-		process.cwd = originalCwd;
+		cwd.mockRestore();
 	}
 	expect(result.exitCode, result.stderr).toBe(0);
-	const manifest = readJson<DistributionManifest>(join(project, ".crust", "manifest.json"));
+	const manifest = readPublishManifest(join(project, ".crust"));
 	return { project, stdout: result.stdout, manifest };
 }
 
 /** Packs every staged package, installs them into a fresh consumer with npm, and deletes the project. */
-async function installStaged(mode: string, project: string, manifest: DistributionManifest) {
+async function installStaged(
+	mode: string,
+	project: string,
+	manifest: ReturnType<typeof readPublishManifest>,
+) {
 	const packs = join(root, mode, "packs");
 	const consumer = join(root, mode, "consumer");
 	mkdirSync(consumer);
 	const dependencies: Record<string, string> = {};
 	for (const dir of ["root", ...manifest.packages.map((pkg) => pkg.dir)]) {
 		const staged = join(project, ".crust", dir);
-		const { name } = readJson<{ name: string }>(join(staged, "package.json"));
+		const { name } = readJsonObject(join(staged, "package.json"));
+		if (typeof name !== "string") {
+			throw new Error(`${staged} names no package`);
+		}
 		dependencies[name] = fileSpec(consumer, await npmPack(staged, packs));
 	}
 	await npmInstall(consumer, dependencies);
@@ -218,7 +220,11 @@ describe("host artifact acceptance", () => {
 			// Fail, not skip: CI must build the workspace dists before this suite.
 			statSync(join(dir, "dist"));
 			if (name === "core") {
-				coreVersion = readJson<{ version: string }>(join(dir, "package.json")).version;
+				const { version } = readJsonObject(join(dir, "package.json"));
+				if (typeof version !== "string") {
+					throw new Error(`${dir} has no version`);
+				}
+				coreVersion = version;
 			}
 			// pnpm rewrites workspace ranges as on publish.
 			const packed = await run(
@@ -245,7 +251,6 @@ describe("host artifact acceptance", () => {
 
 	afterAll(async () => {
 		await reapBoundedProcesses();
-		process.cwd = originalCwd;
 		if (root) {
 			rmSync(root, { recursive: true, force: true });
 		}
@@ -268,7 +273,7 @@ describe("host artifact acceptance", () => {
 		});
 		expect(manifest).not.toHaveProperty("embeddedRuntimeVersion");
 		const stagedRoot = join(project, ".crust", "root");
-		const stagedPackageJson = readJson<object>(join(stagedRoot, "package.json"));
+		const stagedPackageJson = readJsonObject(join(stagedRoot, "package.json"));
 		expect(stagedPackageJson).toMatchObject({
 			bin: { greet: "bin/greet.js" },
 			files: ["bin", "assets"],
@@ -277,9 +282,8 @@ describe("host artifact acceptance", () => {
 		const bundlePath = join(stagedRoot, "bin", "greet.js");
 		const bundle = readFileSync(bundlePath, "utf8");
 		expect(bundle.startsWith("#!/usr/bin/env node\n")).toBe(true);
-		if (process.platform !== "win32") {
-			expect(statSync(bundlePath).mode & 0o111).not.toBe(0);
-		}
+		// Windows records no execute permission.
+		expect((statSync(bundlePath).mode & 0o111) !== 0).toBe(process.platform !== "win32");
 		// The marker is folded at build time, not looked up when the CLI runs.
 		expect(bundle).not.toContain("__CRUST_BUILT__");
 		// Definition checks ran when the build took its snapshot and are compiled out of the bundle.
@@ -356,7 +360,7 @@ describe("host artifact acceptance", () => {
 		const consumer = await installStaged("bun-binary", project, manifest);
 		const platformDir = join(consumer, "node_modules", platform!.name);
 		// The platform package provides no command: only the root's launcher is on PATH.
-		expect(readJson<object>(join(platformDir, "package.json"))).not.toHaveProperty("bin");
+		expect(readJsonObject(join(platformDir, "package.json"))).not.toHaveProperty("bin");
 		const platformBin = platform!.bins.greet!;
 		expect(platformBin).toBe(`bin/greet-${target}${process.platform === "win32" ? ".exe" : ""}`);
 		const binary = join(platformDir, platformBin);

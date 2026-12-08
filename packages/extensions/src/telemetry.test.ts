@@ -424,6 +424,8 @@ describe("telemetry", () => {
 					writeSaved(file);
 				}
 				const saved = file === SAVED_ON ? "on" : file === SAVED_OFF ? "off" : "unreadable";
+				// `toEqual` reads an undefined property as an absent one.
+				const expectedSaved = file === undefined ? undefined : saved;
 				for (const [enabled, [sending, decidedBy]] of [
 					["opt-in", optIn],
 					["opt-out", optOut],
@@ -434,7 +436,7 @@ describe("telemetry", () => {
 					expect(status.status === "completed" && status.result, `${enabled} status`).toEqual({
 						sending,
 						decidedBy,
-						...(file === undefined ? {} : { saved }),
+						saved: expectedSaved,
 						default: enabled === "opt-out" ? "on" : "off",
 					});
 					expect((await app.run(["deploy"])).status).toBe("completed");

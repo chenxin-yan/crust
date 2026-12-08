@@ -1,6 +1,6 @@
 import { Crust, defineCommand } from "@crustjs/core";
 import { json } from "@crustjs/extensions";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
 	currentLaunch,
@@ -87,13 +87,16 @@ describe("mcp", () => {
 
 describe("currentLaunch", () => {
 	it("launches a Node single executable application directly", () => {
-		const original = process.getBuiltinModule;
-		process.getBuiltinModule = (id: string) =>
-			id === "node:sea" ? { isSea: () => true } : original(id);
+		const original = process.getBuiltinModule.bind(process);
+		const getBuiltinModule = vi
+			.spyOn(process, "getBuiltinModule")
+			.mockImplementation((id: string) =>
+				id === "node:sea" ? { isSea: () => true } : original(id),
+			);
 		try {
 			expect(currentLaunch()).toEqual({ command: process.execPath, args: ["mcp"] });
 		} finally {
-			process.getBuiltinModule = original;
+			getBuiltinModule.mockRestore();
 		}
 	});
 });

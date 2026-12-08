@@ -155,7 +155,7 @@ describe("scaffold", () => {
 			expect(readOutputFile(join("src", "index.ts"))).toBe("export {};\n");
 		});
 
-		it("wins over the copied file at the same path and keeps its mode", async () => {
+		it("wins over the copied file at the same path", async () => {
 			addFileToCopy("bin/run.sh", "old");
 			chmodSync(join(copyDir, "bin", "run.sh"), 0o755);
 			addFileToCopy("keep.txt", "kept");
@@ -165,10 +165,21 @@ describe("scaffold", () => {
 			expect(result.files).toEqual([join("bin", "run.sh"), "keep.txt"]);
 			expect(readOutputFile(join("bin", "run.sh"))).toBe("new");
 			expect(readOutputFile("keep.txt")).toBe("kept");
-			if (process.platform !== "win32") {
-				expect(mode(join(destDir, "bin", "run.sh"))).toBe(0o755);
-			}
 		});
+
+		it.skipIf(process.platform === "win32")(
+			"keeps the mode of the copied file it wins over",
+			async () => {
+				addFileToCopy("bin/run.sh", "old");
+				chmodSync(join(copyDir, "bin", "run.sh"), 0o755);
+				addFileToCopy("keep.txt", "kept");
+
+				await scaffoldCopyDir({ write: { "bin/run.sh": "new" } });
+
+				expect(readOutputFile(join("bin", "run.sh"))).toBe("new");
+				expect(mode(join(destDir, "bin", "run.sh"))).toBe(0o755);
+			},
+		);
 
 		it("writes keys as given: the _ rename applies to copied files only", async () => {
 			addFileToCopy("_gitignore", "copied");

@@ -9,6 +9,8 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
 import { CrustStoreError } from "@crustjs/store";
+import { isJsonObject } from "@crustjs/utils/json";
+import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -31,7 +33,7 @@ import {
 	uniqueIssuer,
 	wellKnown,
 } from "../tests/helpers.ts";
-import type { RawResponse } from "../tests/helpers.ts";
+import type { Metadata, RawResponse } from "../tests/helpers.ts";
 import { defineServers } from "./config.ts";
 import { credentialStore, credentialStoreInternals } from "./credentials.ts";
 import { deviceCodeMessage } from "./display.ts";
@@ -57,7 +59,7 @@ import type {
 } from "./index.ts";
 import { createTokenSource, refreshFlights } from "./token-source.ts";
 
-const openBrowser = vi.hoisted(() => vi.fn(async (_url: string, _options?: object) => true));
+const openBrowser = vi.hoisted(() => vi.fn(async (_url: string) => true));
 vi.mock("./browser.ts", () => ({ openBrowser }));
 
 /**
@@ -143,7 +145,7 @@ function setup(
 		ports?: Array<number>;
 		resource?: string | Array<string>;
 		env?: string;
-		metadata?: Record<string, unknown>;
+		metadata?: Metadata;
 		strict?: boolean;
 	} = {},
 ) {
@@ -171,9 +173,15 @@ function setup(
 	return { issuer, auth, ...temp, ...fake, tokenRequests };
 }
 
+/** What {@link browser} was shown, and the callback page it then asked for. */
+interface Seen {
+	prompt?: BrowserLoginPrompt;
+	page?: Promise<RawResponse>;
+}
+
 /** An `onUrl` that plays the browser: it sends the callback for the URL it is given. */
 function browser() {
-	const seen: { prompt?: BrowserLoginPrompt; page?: Promise<RawResponse> } = {};
+	const seen: Seen = {};
 	const onUrl = (prompt: BrowserLoginPrompt) => {
 		seen.prompt = prompt;
 		const url = new URL(prompt.url);
@@ -216,10 +224,16 @@ const noUrl = () => {
 	throw new Error("unexpected browser login");
 };
 
-async function rejection(promise: Promise<unknown>): Promise<unknown> {
+/** The error `promise` rejects with; `undefined` when it resolves. */
+async function rejection(promise: Promise<unknown>): Promise<Error | undefined> {
 	return promise.then(
 		() => undefined,
-		(error: unknown) => error,
+		(error: unknown) => {
+			if (error instanceof Error) {
+				return error;
+			}
+			throw error;
+		},
 	);
 }
 
@@ -236,7 +250,7 @@ describe("createAuth", () => {
 		const auth = createAuth(base);
 		expect(Object.isFrozen(auth)).toBe(true);
 		expect(fetch).not.toHaveBeenCalled();
-		const reason = (options: object) =>
+		const reason = (options: JsonObject) =>
 			configReason(Promise.resolve().then(() => createAuth({ ...base, ...options })));
 		expect(await reason({ app: "" })).toBe("invalid-option");
 		expect(await reason({ app: "  " })).toBe("invalid-option");
@@ -1432,17 +1446,21 @@ describe("profiles", () => {
 		const { auth, signIn, app, dir } = profiled();
 		await signIn(auth.profile("personal"));
 		const internals = credentialStoreInternals(credentialStore({ app }));
-		const copy = (name: string, value: (raw: unknown) => unknown) =>
+		const copy = (name: string, value: (raw: JsonObject) => JsonObject) =>
 			internals.update((document) => {
-				const key = Object.keys(document!.records).find((k) => k.startsWith("personal#"))!;
+				const entry = Object.entries(document!.records).find(([k]) => k.startsWith("personal#"));
+				if (!entry || !isJsonObject(entry[1])) {
+					throw new Error("The fixture has no personal login");
+				}
+				const [key, raw] = entry;
 				const target = key.replace("personal#", `${name}#`);
 				return {
 					...document!,
-					records: { ...document!.records, [target]: value(document!.records[key]) as never },
+					records: { ...document!.records, [target]: value(raw) },
 				};
 			});
 		await copy("work", (raw) => raw);
-		await copy("broken", (raw) => ({ ...(raw as object), secret: { accessToken: 7 } }));
+		await copy("broken", (raw) => ({ ...raw, secret: { accessToken: 7 } }));
 		const file = join(dir, "credentials.json");
 		const before = readFileSync(file, "utf8");
 		expect(await rejection(auth.profiles.use("work"))).toBeInstanceOf(CredentialMismatchError);
@@ -1790,7 +1808,8 @@ describe("profiles", () => {
 	it("refuse a bad name where it is received, without echoing it", async () => {
 		const { auth } = profiled({ profilesEnv: "ACME_PROFILE" });
 		const long = "a".repeat(65);
-		for (const name of ["", ".work", "-work", "a/b", "a b", "wörk", "a#b", long]) {
+		/** The messages of the errors a bad `name` gets: as an argument, and from the variable. */
+		const refusals = async (name: string) => {
 			let error: unknown;
 			try {
 				auth.profile(name);
@@ -1803,10 +1822,13 @@ describe("profiles", () => {
 			const fromEnv = await rejection(auth.token());
 			expect(fromEnv).toMatchObject({ reason: "invalid-option" });
 			expect((fromEnv as Error).message).toContain("ACME_PROFILE");
-			for (const message of [(error as Error).message, (fromEnv as Error).message]) {
-				if (name.length > 1) {
-					expect(message).not.toContain(name);
-				}
+			return [(error as Error).message, (fromEnv as Error).message];
+		};
+		// Every message contains the empty name, so only its refusal is checked.
+		await refusals("");
+		for (const name of [".work", "-work", "a/b", "a b", "wörk", "a#b", long]) {
+			for (const message of await refusals(name)) {
+				expect(message).not.toContain(name);
 			}
 		}
 		vi.stubEnv("ACME_PROFILE", "");

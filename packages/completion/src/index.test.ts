@@ -294,9 +294,10 @@ describe("complete", () => {
 			details: { subject: "flag", name: "verbose", reason: "invalid-owned-key" },
 		});
 
-		const onCommand = new Crust("mycli", { version: "1.0.0", ...({ complete } as object) }).extend(
-			completion(),
-		);
+		// The types reject `complete` on a command even from a variable, so it is added after the type is fixed, as a JavaScript caller would pass it.
+		const meta = { version: "1.0.0" };
+		Object.assign(meta, { complete });
+		const onCommand = new Crust("mycli", meta).extend(completion());
 		await expect(onCommand.snapshot()).rejects.toMatchObject({
 			code: "DEFINITION",
 			details: { subject: "command", name: "mycli", reason: "unowned-key" },

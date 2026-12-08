@@ -325,7 +325,7 @@ describe("async generator actions", () => {
 		const bad = new Crust("cli").output(z.number()).action(async function* () {
 			yield "progress";
 			// SAFETY: simulates a return value that escapes its declared type.
-			return "1" as unknown as number;
+			return "1" as never;
 		});
 
 		expect(await app.run([])).toMatchObject({

@@ -119,15 +119,13 @@ function createConsumer(label: string, source: string, packages: ReadonlyArray<s
 	return dir;
 }
 
-function expectClean(file: string, args: Array<string>, cwd: string, expectedStdout: string): void {
+function run(file: string, args: Array<string>, cwd: string) {
 	const result = spawnSync(file, args, { cwd, timeout: 60_000 });
-	expect(result.stderr.toString()).toBe("");
-	if (expectedStdout === "") {
-		expect(result.stdout.toString()).toBe("");
-	} else {
-		expect(result.stdout.toString()).toContain(expectedStdout);
-	}
-	expect(result.status).toBe(0);
+	return {
+		stderr: result.stderr.toString(),
+		stdout: result.stdout.toString(),
+		status: result.status,
+	};
 }
 
 beforeAll(() => {
@@ -155,8 +153,12 @@ afterAll(() => {
 describe("packed @crustjs/testing", () => {
 	it("root entry runs and typechecks with only @crustjs/core installed", () => {
 		const dir = createConsumer("root", ROOT_CONSUMER, ["utils", "core", "testing"]);
-		expectClean("bun", ["consumer.ts"], dir, "packed-root-ok");
-		expectClean(tscBin, ["-p", "."], dir, "");
+		expect(run("bun", ["consumer.ts"], dir)).toEqual({
+			stderr: "",
+			stdout: expect.stringContaining("packed-root-ok"),
+			status: 0,
+		});
+		expect(run(tscBin, ["-p", "."], dir)).toEqual({ stderr: "", stdout: "", status: 0 });
 	});
 
 	it("interactive entry runs and typechecks with core and prompts but no progress", () => {
@@ -167,7 +169,11 @@ describe("packed @crustjs/testing", () => {
 			"prompts",
 			"testing",
 		]);
-		expectClean("bun", ["consumer.ts"], dir, "packed-interactive-ok");
-		expectClean(tscBin, ["-p", "."], dir, "");
+		expect(run("bun", ["consumer.ts"], dir)).toEqual({
+			stderr: "",
+			stdout: expect.stringContaining("packed-interactive-ok"),
+			status: 0,
+		});
+		expect(run(tscBin, ["-p", "."], dir)).toEqual({ stderr: "", stdout: "", status: 0 });
 	});
 });

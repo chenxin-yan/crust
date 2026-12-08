@@ -12,7 +12,13 @@ import { expect, it } from "vite-plus/test";
 import { database } from "../examples/guide/contexts-setup";
 import { debug } from "../examples/guide/error-handling";
 import { audited, list } from "../examples/guide/extensions-provider-flags";
-import * as terminalIO from "../examples/guide/terminal-io";
+import {
+	lines as linesExample,
+	list as listExample,
+	log as logExample,
+	status as statusExample,
+	upper as upperExample,
+} from "../examples/guide/terminal-io";
 import { app as completeExample } from "../examples/modules/completion-complete";
 import { app as extensionsExample } from "../examples/modules/extensions/index";
 
@@ -61,13 +67,9 @@ it("the audited confirmation example reads its Context only after a completed ru
 });
 
 it("the terminal I/O examples write bytes, answer for the terminal, and read stdin", async () => {
-	expect((await captureExecute(terminalIO.list, ["-0"], { raw: true })).stdout).toBe(
-		"a.txt\0b.txt\0",
-	);
-	expect((await captureExecute(terminalIO.status, [])).stdout).toBe(
-		"api\trunning\nworker\tstopped\n",
-	);
-	expect((await captureExecute(terminalIO.status, [], { isTTY: true, columns: 40 })).stdout).toBe(
+	expect((await captureExecute(listExample, ["-0"], { raw: true })).stdout).toBe("a.txt\0b.txt\0");
+	expect((await captureExecute(statusExample, [])).stdout).toBe("api\trunning\nworker\tstopped\n");
+	expect((await captureExecute(statusExample, [], { isTTY: true, columns: 40 })).stdout).toBe(
 		[
 			"NAME".padEnd(20) + "STATE",
 			"api".padEnd(20) + "running",
@@ -75,20 +77,18 @@ it("the terminal I/O examples write bytes, answer for the terminal, and read std
 			"",
 		].join("\n"),
 	);
-	expect(await captureExecute(terminalIO.lines, [], { stdin: "a\nb\n" })).toMatchObject({
+	expect(await captureExecute(linesExample, [], { stdin: "a\nb\n" })).toMatchObject({
 		stdout: "2\n",
 		exitCode: 0,
 	});
-	expect(await captureExecute(terminalIO.lines, ["-"], { isTTY: true })).toMatchObject({
+	expect(await captureExecute(linesExample, ["-"], { isTTY: true })).toMatchObject({
 		stderr: "Error: Pass a file, or pipe text to stdin.\n",
 		exitCode: 2,
 	});
-	expect((await captureExecute(terminalIO.upper, [], { stdin: "shout" })).stdout).toBe("SHOUT");
+	expect((await captureExecute(upperExample, [], { stdin: "shout" })).stdout).toBe("SHOUT");
 	const truncated = Uint8Array.of(0x63, 0x61, 0x66, 0xc3);
-	expect((await captureExecute(terminalIO.upper, [], { stdin: truncated })).stdout).toBe(
-		"CAF\uFFFD",
-	);
-	expect((await captureExecute(terminalIO.log, [])).stdout).toMatch(/^line 1\n[^]*line 500\n$/);
+	expect((await captureExecute(upperExample, [], { stdin: truncated })).stdout).toBe("CAF\uFFFD");
+	expect((await captureExecute(logExample, [])).stdout).toMatch(/^line 1\n[^]*line 500\n$/);
 });
 
 it("completion example prints the branches that start with the typed word", async () => {

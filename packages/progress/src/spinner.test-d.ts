@@ -1,6 +1,9 @@
 import { spinner } from "./spinner.ts";
 import type { SpinnerHandle } from "./spinner.ts";
-import type { Equal, Expect } from "./test-helpers.ts";
+
+type Equal<A, B> =
+	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+type Expect<T extends true> = T;
 
 // Compile-time regression checks; intentionally never invoked.
 function _spinnerReturnTypeTests() {

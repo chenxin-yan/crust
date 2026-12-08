@@ -14,6 +14,8 @@ import { pathToFileURL } from "node:url";
 
 import { withTerminalIO } from "@crustjs/prompts";
 import { createPromptIO } from "@crustjs/prompts/testing";
+import { parseJsonText } from "@crustjs/utils/json";
+import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import corePackage from "../../core/package.json";
@@ -25,6 +27,7 @@ import testingPackage from "../../testing/package.json";
 import type { RunProcessResult } from "../../utils/src/process.ts";
 import packageJson from "../package.json";
 import { app } from "../src/index.ts";
+import { jsonObject, readJsonObject } from "./helpers.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const builtCliPath = join(packageRoot, ".crust", "root", "bin", "create-crust.js");
@@ -60,6 +63,50 @@ afterEach(async () => {
 	}
 });
 
+// Checks what the scaffolder interpolates, not the template's static content.
+const expectManifest = (text: string, runtime: string, artifact: string) => {
+	const name = "my-cli";
+	const pkg = jsonObject(parseJsonText(text));
+	expect(text).toBe(`${JSON.stringify(pkg, null, "\t")}\n`);
+	expect(pkg).toMatchObject({
+		name,
+		// `crust publish` publishes `.crust/`; refuse a stray `npm publish` of the build input.
+		private: true,
+		bin: { [name]: "src/cli.ts" },
+		scripts: {
+			dev: { bun: "bun run src/cli.ts", node: "node src/cli.ts" }[runtime],
+			build: "crust build",
+			release: "crust build && crust publish",
+			// A binary's Node launcher runs the binary built for this machine.
+			start: `${artifact === "binary" ? "node" : runtime} .crust/root/bin/${name}.js`,
+			test: { bun: "bun test", node: 'node --test "src/**/*.test.ts"' }[runtime],
+		},
+		dependencies: {
+			"@crustjs/core": `^${corePackage.version}`,
+			"@crustjs/extensions": `^${extensionsPackage.version}`,
+		},
+		devDependencies: {
+			"@crustjs/crust": `^${crustPackage.version}`,
+			"@crustjs/testing": `^${testingPackage.version}`,
+			[`@types/${runtime}`]: expect.any(String),
+		},
+	});
+	expect("engines" in pkg).toBe(runtime === "node");
+	// Only a Node binary needs the backend Crust builds it with, at the versions Crust pins.
+	const { tsdown, "@tsdown/exe": tsdownExe } = crustPackage.devDependencies;
+	const devDependencies = jsonObject(pkg, "devDependencies");
+	expect([devDependencies.tsdown, devDependencies["@tsdown/exe"]]).toEqual(
+		runtime === "node" && artifact === "binary" ? [tsdown, tsdownExe] : [undefined, undefined],
+	);
+	// A binary release ships exactly crust.targets: every target of the runtime until trimmed.
+	const table = runtime === "bun" ? BUN_TARGETS : NODE_TARGETS;
+	const crust: JsonObject = { runtime, artifact };
+	if (artifact === "binary") {
+		crust.targets = [...table.targets];
+	}
+	expect(pkg.crust).toEqual(crust);
+};
+
 describe("create-crust CLI", () => {
 	beforeAll(() => {
 		if (!existsSync(builtCliPath)) {
@@ -91,17 +138,17 @@ describe("create-crust CLI", () => {
 			expect(result.stderr).toContain("Next steps:\n  cd ");
 			expect(result.stderr).toContain("npm run dev");
 			expectManifest(readFileSync(join(projectDir, "package.json"), "utf8"), runtime, artifact);
-			const tsconfig = JSON.parse(readFileSync(join(projectDir, "tsconfig.json"), "utf8"));
-			expect(tsconfig.compilerOptions.lib).toEqual(["ESNext"]);
-			expect(tsconfig.compilerOptions.types).toEqual([runtime]);
+			const tsconfig = readJsonObject(join(projectDir, "tsconfig.json"));
+			expect(jsonObject(tsconfig, "compilerOptions").lib).toEqual(["ESNext"]);
+			expect(jsonObject(tsconfig, "compilerOptions").types).toEqual([runtime]);
 			const cli = readFileSync(join(projectDir, "src", "cli.ts"), "utf8");
 			// `bin` points at the source, so the linked command needs the runtime's shebang.
 			expect(cli.startsWith(`#!/usr/bin/env ${runtime}\n`)).toBe(true);
 			expect(cli).toContain("await app.execute();");
-			const app = readFileSync(join(projectDir, "src", "app.ts"), "utf8");
-			expect(app).toContain('export const app = new Crust("my-cli"');
-			expect(app).toContain("version: pkg.version");
-			expect(app).toContain('import pkg from "../package.json" with { type: "json" };');
+			const appSource = readFileSync(join(projectDir, "src", "app.ts"), "utf8");
+			expect(appSource).toContain('export const app = new Crust("my-cli"');
+			expect(appSource).toContain("version: pkg.version");
+			expect(appSource).toContain('import pkg from "../package.json" with { type: "json" };');
 			const test = readFileSync(join(projectDir, "src", "app.test.ts"), "utf8");
 			expect(test).toContain("captureExecute(app,");
 			const gitignore = readFileSync(join(projectDir, ".gitignore"), "utf8");
@@ -111,9 +158,7 @@ describe("create-crust CLI", () => {
 			expect(readme).toContain("# my-cli");
 			expect(readme).toContain("npm run dev");
 			expect(readme).toContain("npm run release");
-			if (runtime === "node") {
-				expect(readme).not.toContain("bun run");
-			}
+			expect(readme).not.toContain("bun run");
 			expect(existsSync(join(projectDir, "node_modules"))).toBe(false);
 			expect(existsSync(join(projectDir, ".git"))).toBe(false);
 		},
@@ -189,54 +234,11 @@ describe("create-crust CLI", () => {
 			expect(result.exitCode).toBe(0);
 			expect(result.stdout).toContain("Created my-cli!");
 			expect(existsSync(join(projectDir, "src", "cli.ts"))).toBe(true);
-			const pkg = JSON.parse(readFileSync(join(projectDir, "package.json"), "utf8"));
-			expect(pkg.scripts.dev).toBe("bun run src/cli.ts");
+			const pkg = readJsonObject(join(projectDir, "package.json"));
+			expect(jsonObject(pkg, "scripts").dev).toBe("bun run src/cli.ts");
 		},
 		30_000,
 	);
-
-	// Checks what the scaffolder interpolates, not the template's static content.
-	const expectManifest = (text: string, runtime: string, artifact: string) => {
-		const name = "my-cli";
-		const pkg = JSON.parse(text);
-		expect(text).toBe(`${JSON.stringify(pkg, null, "\t")}\n`);
-		expect(pkg).toMatchObject({
-			name,
-			// `crust publish` publishes `.crust/`; refuse a stray `npm publish` of the build input.
-			private: true,
-			bin: { [name]: "src/cli.ts" },
-			scripts: {
-				dev: { bun: "bun run src/cli.ts", node: "node src/cli.ts" }[runtime],
-				build: "crust build",
-				release: "crust build && crust publish",
-				// A binary's Node launcher runs the binary built for this machine.
-				start: `${artifact === "binary" ? "node" : runtime} .crust/root/bin/${name}.js`,
-				test: { bun: "bun test", node: 'node --test "src/**/*.test.ts"' }[runtime],
-			},
-			dependencies: {
-				"@crustjs/core": `^${corePackage.version}`,
-				"@crustjs/extensions": `^${extensionsPackage.version}`,
-			},
-			devDependencies: {
-				"@crustjs/crust": `^${crustPackage.version}`,
-				"@crustjs/testing": `^${testingPackage.version}`,
-				[`@types/${runtime}`]: expect.any(String),
-			},
-		});
-		expect("engines" in pkg).toBe(runtime === "node");
-		// Only a Node binary needs the backend Crust builds it with, at the versions Crust pins.
-		const { tsdown, "@tsdown/exe": tsdownExe } = crustPackage.devDependencies;
-		expect([pkg.devDependencies.tsdown, pkg.devDependencies["@tsdown/exe"]]).toEqual(
-			runtime === "node" && artifact === "binary" ? [tsdown, tsdownExe] : [undefined, undefined],
-		);
-		// A binary release ships exactly crust.targets: every target of the runtime until trimmed.
-		const table = runtime === "bun" ? BUN_TARGETS : NODE_TARGETS;
-		expect(pkg.crust).toEqual({
-			runtime,
-			artifact,
-			...(artifact === "binary" ? { targets: [...table.targets] } : {}),
-		});
-	};
 
 	for (const runtime of ["bun", "node"]) {
 		it.each(["package", "binary"])(
@@ -400,7 +402,7 @@ describe("create-crust CLI", () => {
 		expect(result.exitCode).toBe(0);
 		expect(result.stderr).not.toContain("Error:");
 		expect(existsSync(join(tempRoot, "src", "cli.ts"))).toBe(true);
-		const pkg = JSON.parse(readFileSync(join(tempRoot, "package.json"), "utf8"));
+		const pkg = readJsonObject(join(tempRoot, "package.json"));
 		expect(pkg.name).toBe(basename(tempRoot));
 	}, 30_000);
 

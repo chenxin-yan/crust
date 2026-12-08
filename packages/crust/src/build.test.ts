@@ -32,11 +32,18 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import type { MockInstance } from "vite-plus/test";
 
 const corePath = fileURLToPath(import.meta.resolve("@crustjs/core"));
 
 import schema from "../schema/package.json";
-import { linkNodeExeBackend } from "../tests/helpers.ts";
+import {
+	defined,
+	linkNodeExeBackend,
+	packageVersion,
+	readJsonObject,
+	requireTool,
+} from "../tests/helpers.ts";
 import { ARTIFACT_KINDS } from "./artifact-kinds.ts";
 import { formatSize } from "./build-output.ts";
 import {
@@ -49,7 +56,6 @@ import {
 import type { BuildOptions } from "./build.ts";
 import { DEFINE_ENV_KEY } from "./bundle.ts";
 import { buildCommand } from "./commands/build.ts";
-import type { DistributionManifest } from "./distribute.ts";
 import { BUILD_RUNTIMES, BUN_TARGETS, hostTarget, NODE_TARGETS } from "./targets.ts";
 
 const host = hostTarget(BUN_TARGETS);
@@ -77,10 +83,6 @@ vi.mock("node:fs", async (importOriginal) => {
 afterEach(() => {
 	vi.unstubAllEnvs();
 });
-
-function readManifest(path: string): DistributionManifest {
-	return JSON.parse(readFileSync(path, "utf8")) as DistributionManifest;
-}
 
 describe("planBuild", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-build-plan-"));
@@ -768,9 +770,16 @@ describe("readCrustConfig", () => {
 	});
 });
 
+// These fixtures have no tsconfig.json; "build type check" below covers the type check.
+const build = (options: BuildOptions) => buildProject({ typecheck: false, ...options });
+
+/** A Node package project, with or without a V8 code cache. */
+const codeCachePackage = (codeCache: boolean) => ({
+	name: "node-cli",
+	crust: { runtime: "node", artifact: "package", codeCache },
+});
+
 describe("build", () => {
-	// These fixtures have no tsconfig.json; "build type check" below covers the type check.
-	const build = (options: BuildOptions) => buildProject({ typecheck: false, ...options });
 	// `$&` in the project path checks that reported paths keep it literally.
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-build-api-$&-"));
 	const stageDir = join(tmpDir, ".crust");
@@ -857,7 +866,7 @@ describe("build", () => {
 		});
 		expect(readFileSync(bundlePath, "utf8")).toMatch(/^#!\/usr\/bin\/env node\n/);
 		expect(existsSync(join(stageDir, "stale.txt"))).toBe(false);
-		const manifest = readManifest(join(stageDir, "manifest.json"));
+		const manifest = readJsonObject(join(stageDir, "manifest.json"));
 		expect(manifest).toMatchObject({ runtime: "node", artifact: "package" });
 		expect(manifest).not.toHaveProperty("build");
 		expect(manifest).not.toHaveProperty("embeddedRuntimeVersion");
@@ -1028,7 +1037,7 @@ describe("build", () => {
 					line.startsWith("on"),
 				);
 				expect(
-					execFileSync(which("node")!, [bin], {
+					execFileSync(requireTool("node"), [bin], {
 						encoding: "utf8",
 						env: {
 							PATH: process.env.PATH,
@@ -1046,13 +1055,17 @@ describe("build", () => {
 			const missingLog: Array<string> = [];
 			await build({ cwd: tmpDir, validate: false, onLog: (text) => missingLog.push(text) });
 			expect(missingLog.join("")).toContain("off: it imports node:crust-missing statically");
-			const missing = spawnSync(which("node")!, [join(stageDir, "root", "bin", "node-cli.js")], {
-				encoding: "utf8",
-				env: {
-					PATH: process.env.PATH,
-					NODE_DISABLE_COMPILE_CACHE: process.env.NODE_DISABLE_COMPILE_CACHE,
+			const missing = spawnSync(
+				requireTool("node"),
+				[join(stageDir, "root", "bin", "node-cli.js")],
+				{
+					encoding: "utf8",
+					env: {
+						PATH: process.env.PATH,
+						NODE_DISABLE_COMPILE_CACHE: process.env.NODE_DISABLE_COMPILE_CACHE,
+					},
 				},
-			});
+			);
 			expect(missing.status).toBe(1);
 			expect(missing.stdout).toBe("");
 			expect(missing.stderr).toContain("No such built-in module: node:crust-missing");
@@ -1070,7 +1083,7 @@ describe("build", () => {
 			await build({ cwd: tmpDir, validate: false, onLog: (text) => mainLogged.push(text) });
 			expect(mainLogged.some((text) => text.includes("· code cache on"))).toBe(true);
 			expect(
-				execFileSync(which("node")!, [join(stageDir, "root", "bin", "node-cli.js")], {
+				execFileSync(requireTool("node"), [join(stageDir, "root", "bin", "node-cli.js")], {
 					encoding: "utf8",
 					env: {
 						PATH: process.env.PATH,
@@ -1087,12 +1100,8 @@ describe("build", () => {
 		"reads every import.meta left in a Node package bundle from the launcher, as the plain bundle does",
 		async () => {
 			const reads = '[import.meta.main, import.meta["main"], import.meta?.main]';
-			const pkg = (codeCache: boolean) => ({
-				name: "node-cli",
-				crust: { runtime: "node", artifact: "package", codeCache },
-			});
 			writeProject(
-				pkg(false),
+				codeCachePackage(false),
 				`import { helper } from "./helper.ts";\nif (import.meta.main) console.log("entry main");\nconst m = import.meta;\nconsole.log(JSON.stringify({ entry: ${reads}, helper, env: typeof import.meta?.env, url: m.url.endsWith("/bin/node-cli.js"), meta: typeof import.meta }));\n`,
 			);
 			writeFileSync(
@@ -1107,7 +1116,7 @@ describe("build", () => {
 			cpSync(join(stageDir, "root"), plainRoot, { recursive: true });
 			writeFileSync(
 				join(tmpDir, "package.json"),
-				JSON.stringify({ version: "0.1.0", ...pkg(true) }),
+				JSON.stringify({ version: "0.1.0", ...codeCachePackage(true) }),
 			);
 			const logged: Array<string> = [];
 			await build({ cwd: tmpDir, validate: false, onLog: (text) => logged.push(text) });
@@ -1116,11 +1125,11 @@ describe("build", () => {
 			const installs = join(homedir(), ".local", "share", "mise", "installs", "node");
 			const runtimes = new Map<string, string>();
 			for (const path of [
-				which("node")!,
+				requireTool("node"),
 				...(existsSync(installs) ? readdirSync(installs) : []).map((name) =>
 					join(installs, name, "bin", "node"),
 				),
-				which("bun")!,
+				requireTool("bun"),
 			]) {
 				const version = existsSync(path)
 					? spawnSync(path, ["--version"], { encoding: "utf8", timeout: 10_000 }).stdout
@@ -1145,11 +1154,13 @@ describe("build", () => {
 					);
 					return { stdout, stderr, status };
 				};
-				const plain = run(plainRoot, which("node")!, false);
+				const plain = run(plainRoot, requireTool("node"), false);
 				// Bun folds the helper's import.meta.main and import.meta["main"] to false, not its
 				// import.meta?.main.
 				expect(plain.stdout.split("\n")[0]).toBe("entry main");
-				expect(JSON.parse(plain.stdout.split("\n")[1]!)).toMatchObject({
+				expect(
+					JSON.parse(defined(plain.stdout.split("\n")[1], "a second line of output")),
+				).toMatchObject({
 					entry: [true, true, true],
 					helper: [false, false, expect.any(Boolean)],
 					url: true,
@@ -1186,7 +1197,7 @@ describe("build", () => {
 				await build({ cwd: tmpDir, validate: false, minify, onLog: (text) => logged.push(text) });
 				expect(logged.some((text) => text.includes("· code cache on"))).toBe(true);
 				const { stdout, stderr, status } = spawnSync(
-					which("node")!,
+					requireTool("node"),
 					[join(stageDir, "root", "bin", "node-cli.js")],
 					{
 						encoding: "utf8",
@@ -1228,36 +1239,37 @@ describe("build", () => {
 				stdout: "node-cli.js node-cli.js true true\n",
 				stderr: "",
 			};
-			expect(run(which("bun")!)).toMatchObject(expected);
-			expect(run(which("bun")!)).toMatchObject(expected);
+			expect(run(requireTool("bun"))).toMatchObject(expected);
+			expect(run(requireTool("bun"))).toMatchObject(expected);
 			expect(existsSync(cache)).toBe(false);
-			expect(run(which("node")!)).toMatchObject(expected);
+			expect(run(requireTool("node"))).toMatchObject(expected);
 			expect(existsSync(cache)).toBe(true);
 		},
 		60_000,
 	);
 
-	it("warns when an entry's shebang names another runtime than crust.runtime", async () => {
-		const build1 = async (shebang: string) => {
-			writeProject(
-				{ name: "mixed", crust: { runtime: "node", artifact: "package" } },
-				`${shebang}\nconsole.log("hi");\n`,
-			);
-			const warnings: Array<string> = [];
-			await build({
-				cwd: tmpDir,
-				validate: false,
-				onLog: (line, stream) => {
-					if (stream === "stderr") {
-						warnings.push(line);
-					}
-				},
-			});
-			return warnings;
-		};
+	/** The warnings of a Node package build whose entry starts with `shebang`. */
+	const shebangWarnings = async (shebang: string) => {
+		writeProject(
+			{ name: "mixed", crust: { runtime: "node", artifact: "package" } },
+			`${shebang}\nconsole.log("hi");\n`,
+		);
+		const warnings: Array<string> = [];
+		await build({
+			cwd: tmpDir,
+			validate: false,
+			onLog: (line, stream) => {
+				if (stream === "stderr") {
+					warnings.push(line);
+				}
+			},
+		});
+		return warnings;
+	};
 
-		expect(await build1("#!/usr/bin/env node")).toEqual([]);
-		const [warning, ...rest] = await build1("#!/usr/bin/env bun");
+	it("warns when an entry's shebang names another runtime than crust.runtime", async () => {
+		expect(await shebangWarnings("#!/usr/bin/env node")).toEqual([]);
+		const [warning, ...rest] = await shebangWarnings("#!/usr/bin/env bun");
 		expect(rest).toEqual([]);
 		expect(warning).toContain(
 			'starts with a bun shebang but crust.runtime is "node". The build targets node; a linked command (npm link) still starts bun.',
@@ -1305,7 +1317,7 @@ describe("build", () => {
 		expect(logged[0]).toContain("· bun package");
 		expect(logged.some((line) => line.includes("Compiler"))).toBe(false);
 
-		const bunPath = which("bun")!;
+		const bunPath = requireTool("bun");
 		const run = execFileSync(bunPath, [bundlePath], { encoding: "utf8", timeout: 10_000 });
 		expect(JSON.parse(run)).toEqual({
 			bun: execFileSync(bunPath, ["--version"], { encoding: "utf8", timeout: 10_000 }).trim(),
@@ -1317,7 +1329,7 @@ describe("build", () => {
 		writeProject({ name: "engine-cli", engines: { bun: "0.0.1" } }, 'console.log("hi");\n');
 		mkdirSync(stageDir);
 		writeFileSync(join(stageDir, "kept.txt"), "kept\n");
-		const bunPath = which("bun")!;
+		const bunPath = requireTool("bun");
 		await expect(
 			build({ cwd: tmpDir, artifact: "binary", targets: ["bun-linux-x64"], validate: false }),
 		).rejects.toThrow(`(${bunPath}) does not satisfy package.json engines.bun "0.0.1"`);
@@ -1334,15 +1346,13 @@ describe("build", () => {
 		mkdirSync(stageDir);
 		writeFileSync(join(stageDir, "kept.txt"), "kept\n");
 		vi.stubEnv("PATH", "");
-		for (const artifact of ["binary", "package"] as const) {
-			await expect(
-				build({
-					cwd: tmpDir,
-					artifact,
-					...(artifact === "binary" ? { targets: ["bun-linux-x64"] } : {}),
-					validate: false,
-				}),
-			).rejects.toThrow("bun was not found on PATH");
+		for (const options of [
+			{ artifact: "binary", targets: ["bun-linux-x64"] },
+			{ artifact: "package" },
+		] satisfies Array<BuildOptions>) {
+			await expect(build({ cwd: tmpDir, ...options, validate: false })).rejects.toThrow(
+				"bun was not found on PATH",
+			);
 		}
 		expect(existsSync(join(stageDir, "kept.txt"))).toBe(true);
 		expect(existsSync(join(stageDir, "manifest.json"))).toBe(false);
@@ -1352,8 +1362,8 @@ describe("build", () => {
 	it.skipIf(process.platform === "win32")(
 		"selects and validates the node binary compiler and tsdown's requirements before staging",
 		async () => {
-			const nodePath = which("node")!;
-			const bunDir = dirname(which("bun")!);
+			const nodePath = requireTool("node");
+			const bunDir = dirname(requireTool("bun"));
 			const nodeBinary = {
 				cwd: tmpDir,
 				artifact: "binary",
@@ -1361,10 +1371,11 @@ describe("build", () => {
 				validate: false,
 			} as const;
 			const project = (engines?: Record<string, string>) => {
-				writeProject(
-					{ name: "node-exe-cli", crust: { runtime: "node" }, ...(engines ? { engines } : {}) },
-					'console.log("hi");\n',
-				);
+				const pkg: JsonObject = { name: "node-exe-cli", crust: { runtime: "node" } };
+				if (engines) {
+					pkg.engines = engines;
+				}
+				writeProject(pkg, 'console.log("hi");\n');
 				mkdirSync(stageDir);
 				writeFileSync(join(stageDir, "kept.txt"), "kept\n");
 			};
@@ -1422,7 +1433,7 @@ describe("build", () => {
 	it.skipIf(host === null || process.platform === "win32")(
 		"reads the compiler version in the project directory, like compilation",
 		async () => {
-			const bunPath = which("bun")!;
+			const bunPath = requireTool("bun");
 			const bunVersion = execFileSync(bunPath, ["--version"], {
 				encoding: "utf8",
 				timeout: 10_000,
@@ -1459,10 +1470,13 @@ describe("build", () => {
 				).toBe(true);
 				const calls = readFileSync(log, "utf8").trim().split("\n");
 				expect(calls).toEqual([`${project} --version`, `${project} build`]);
-				expect(readManifest(join(stageDir, "manifest.json")).embeddedRuntimeVersion).toBe(
+				expect(readJsonObject(join(stageDir, "manifest.json")).embeddedRuntimeVersion).toBe(
 					bunVersion,
 				);
-				const executable = result.artifacts.find((artifact) => artifact.kind === "executable")!;
+				const executable = defined(
+					result.artifacts.find((artifact) => artifact.kind === "executable"),
+					"an executable artifact",
+				);
 				const embedded = execFileSync(executable.path, [], { encoding: "utf8", timeout: 10_000 });
 				expect(embedded.trim()).toBe(bunVersion);
 			} finally {
@@ -1478,8 +1492,7 @@ describe("build type check", () => {
 	const stageDir = join(tmpDir, ".crust");
 	const bundlePath = join(stageDir, "root", "bin", "typed-cli.js");
 	const typescriptDir = dirname(createRequire(import.meta.url).resolve("typescript/package.json"));
-	const typescriptVersion = JSON.parse(readFileSync(join(typescriptDir, "package.json"), "utf8"))
-		.version as string;
+	const typescriptVersion = packageVersion(typescriptDir);
 	const writeEntry = (entry: string) => writeFileSync(join(tmpDir, "src", "cli.ts"), entry);
 
 	beforeEach(() => {
@@ -1581,8 +1594,7 @@ describe("build type check", () => {
 
 	it("maps --no-typecheck onto typecheck: false", async () => {
 		writeEntry('export const count: number = "second";\n');
-		const originalCwd = process.cwd;
-		process.cwd = () => tmpDir;
+		const cwd = vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 		try {
 			const app = new Crust("test").add(buildCommand);
 			const checked = await captureExecute(app, ["build", "--no-validate"]);
@@ -1592,14 +1604,13 @@ describe("build type check", () => {
 			expect(unchecked.exitCode, unchecked.stderr).toBe(0);
 			expect(unchecked.stdout).not.toContain("Type check");
 		} finally {
-			process.cwd = originalCwd;
+			cwd.mockRestore();
 		}
 	}, 60_000);
 
 	it("passes the words after -- to tsc", async () => {
 		writeEntry("export function echo(value) {\n\treturn value;\n}\n");
-		const originalCwd = process.cwd;
-		process.cwd = () => tmpDir;
+		const cwd = vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 		try {
 			const app = new Crust("test").add(buildCommand);
 			const strict = await captureExecute(app, ["build", "--no-validate"]);
@@ -1629,10 +1640,20 @@ describe("build type check", () => {
 			expect(skipped.exitCode).toBe(1);
 			expect(skipped.stderr).toContain("--no-typecheck");
 		} finally {
-			process.cwd = originalCwd;
+			cwd.mockRestore();
 		}
 	}, 60_000);
 });
+
+/** Runs `crust build` for binaries, without the type check, in `process.cwd()`. */
+const buildBinary = (argv: Array<string>) =>
+	captureExecute(new Crust("test").add(buildCommand), [
+		"build",
+		"--artifact",
+		"binary",
+		"--no-typecheck",
+		...argv,
+	]);
 
 describe("buildCommand", () => {
 	it("rejects a --define without = before building", async () => {
@@ -1654,8 +1675,7 @@ describe("buildCommand", () => {
 		mkdirSync(join(tmpDir, ".crust"));
 		writeFileSync(join(tmpDir, ".crust", "previous.txt"), "kept");
 		writeFileSync(join(tmpDir, "cli.ts"), "export {};");
-		const originalCwd = process.cwd;
-		process.cwd = () => tmpDir;
+		const cwd = vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 		try {
 			for (const identity of [
 				{ name: 42, version: "1" },
@@ -1680,7 +1700,7 @@ describe("buildCommand", () => {
 				expect(readFileSync(join(tmpDir, ".crust", "previous.txt"), "utf8")).toBe("kept");
 			}
 		} finally {
-			process.cwd = originalCwd;
+			cwd.mockRestore();
 			rmSync(tmpDir, { recursive: true, force: true });
 		}
 	});
@@ -1688,7 +1708,6 @@ describe("buildCommand", () => {
 	it.skipIf(host === null)(
 		"writes Extension build artifacts to .crust/artifacts",
 		async () => {
-			const originalCwd = process.cwd;
 			const tmpDir = mkdtempSync(join(tmpdir(), "crust-artifacts-"));
 			rmSync(tmpDir, { recursive: true, force: true });
 			mkdirSync(join(tmpDir, "src"), { recursive: true });
@@ -1704,7 +1723,7 @@ describe("buildCommand", () => {
 					`await new Crust("artifact-cli").extend(artifact, empty).action(() => {}).execute();\n`,
 			);
 
-			process.cwd = () => tmpDir;
+			const cwd = vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 
 			try {
 				const result = await captureExecute(new Crust("test").add(buildCommand), [
@@ -1723,7 +1742,7 @@ describe("buildCommand", () => {
 					"built",
 				);
 				// The manifest records the same report the summary printed, per bin.
-				expect(readManifest(join(tmpDir, ".crust", "manifest.json")).build).toEqual({
+				expect(readJsonObject(join(tmpDir, ".crust", "manifest.json")).build).toEqual({
 					"artifact-cli": {
 						extensions: [
 							{
@@ -1734,9 +1753,18 @@ describe("buildCommand", () => {
 						],
 					},
 				});
-				expect(existsSync(join(tmpDir, ".crust", BUN_TARGETS.info[host!].alias, "bin"))).toBe(true);
+				expect(
+					existsSync(
+						join(
+							tmpDir,
+							".crust",
+							BUN_TARGETS.info[defined(host, "a Bun target for this host")].alias,
+							"bin",
+						),
+					),
+				).toBe(true);
 			} finally {
-				process.cwd = originalCwd;
+				cwd.mockRestore();
 				rmSync(tmpDir, { recursive: true, force: true });
 			}
 		},
@@ -1745,7 +1773,7 @@ describe("buildCommand", () => {
 
 	describe.skipIf(host === null)("validated multi-entry builds", () => {
 		const tmpDir = mkdtempSync(join(tmpdir(), "crust-multi-entry-"));
-		const originalCwd = process.cwd;
+		let cwd: MockInstance<typeof process.cwd>;
 		/** An entry whose one Extension build hook returns `files`. */
 		const writeEntry = (file: string, name: string, files: Record<string, string>) =>
 			writeFileSync(
@@ -1754,14 +1782,6 @@ describe("buildCommand", () => {
 					`const hook = defineExtension("hook").build(() => Object.entries(${JSON.stringify(files)}).map(([path, content]) => ({ path, content })));\n` +
 					`await new Crust(${JSON.stringify(name)}).extend(hook).action(() => {}).execute();\n`,
 			);
-		const build = (argv: Array<string>) =>
-			captureExecute(new Crust("test").add(buildCommand), [
-				"build",
-				"--artifact",
-				"binary",
-				"--no-typecheck",
-				...argv,
-			]);
 
 		beforeAll(() => {
 			mkdirSync(join(tmpDir, "src"), { recursive: true });
@@ -1773,17 +1793,17 @@ describe("buildCommand", () => {
 					bin: { greet: "src/greet.ts", admin: "src/admin.ts" },
 				}),
 			);
-			process.cwd = () => tmpDir;
+			cwd = vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 		});
 		afterAll(() => {
-			process.cwd = originalCwd;
+			cwd.mockRestore();
 			rmSync(tmpDir, { recursive: true, force: true });
 		});
 
 		it("fails when a root command is not named after its bin key, unless --no-validate", async () => {
 			writeEntry("greet.ts", "greet", {});
 			writeEntry("admin.ts", "greet", {});
-			const result = await build([]);
+			const result = await buildBinary([]);
 			expect(result.exitCode).toBe(1);
 			expect(result.stderr).toContain(
 				`package.json bin "admin" builds ${join(tmpDir, "src", "admin.ts")}, whose root command is named "greet".`,
@@ -1792,9 +1812,9 @@ describe("buildCommand", () => {
 
 			// --no-validate skips the snapshots, and with them this check and the hooks;
 			// the manifest then carries no `build` rather than claiming hooks ran.
-			const unchecked = await build(["--no-validate"]);
+			const unchecked = await buildBinary(["--no-validate"]);
 			expect(unchecked.exitCode, unchecked.stderr).toBe(0);
-			expect(readManifest(join(tmpDir, ".crust", "manifest.json"))).not.toHaveProperty("build");
+			expect(readJsonObject(join(tmpDir, ".crust", "manifest.json"))).not.toHaveProperty("build");
 			expect(existsSync(join(tmpDir, ".crust", "artifacts"))).toBe(false);
 
 			// The command returns what build() does: what --json prints and typed run() gives.
@@ -1808,12 +1828,12 @@ describe("buildCommand", () => {
 		it("rejects case-insensitive cross-entry output before completing the manifest", async () => {
 			writeEntry("greet.ts", "greet", { "shared/Config.json": "first" });
 			writeEntry("admin.ts", "admin", { "shared/config.json": "second" });
-			const result = await build([]);
+			const result = await buildBinary([]);
 			expect(result.exitCode).toBe(1);
 			expect(result.stderr).toContain('both bin "greet" and "admin"');
 			// The failed build keeps the previous stage, from the --no-validate build above.
 			expect(existsSync(join(tmpDir, ".crust", "artifacts"))).toBe(false);
-			expect(readManifest(join(tmpDir, ".crust", "manifest.json"))).not.toHaveProperty("build");
+			expect(readJsonObject(join(tmpDir, ".crust", "manifest.json"))).not.toHaveProperty("build");
 			expect(existsSync(join(tmpDir, ".crust.lock"))).toBe(false);
 		});
 	});

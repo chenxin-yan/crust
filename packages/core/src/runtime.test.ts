@@ -27,10 +27,11 @@ describe("runtime structured invocation", () => {
 		const config = { nested: [true, null, 3] };
 		const result = await app.run([], { flags: { endpoint, config } });
 		expect(result).toMatchObject({ status: "completed", result: { endpoint, config } });
-		if (result.status === "completed") {
-			expect(result.result.endpoint).toBe(endpoint);
-			expect(result.result.config).toBe(config);
+		if (result.status !== "completed") {
+			throw new Error(`Expected a completed run, got ${result.status}`);
 		}
+		expect(result.result.endpoint).toBe(endpoint);
+		expect(result.result.config).toBe(config);
 		await expect(
 			unwrap(
 				// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.

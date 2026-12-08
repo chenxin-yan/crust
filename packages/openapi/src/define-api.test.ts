@@ -7,6 +7,7 @@ import { Crust, defineCommand, defineContext } from "@crustjs/core";
 import type { CommandSnapshot } from "@crustjs/core";
 import { confirmation } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
+import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
@@ -246,7 +247,7 @@ describe("crust build checks the handle", () => {
 			in: "query",
 			schema: { type: "string" },
 		}));
-		const upload = (extra: Record<string, unknown> = {}) => ({
+		const upload = (extra: JsonObject = {}) => ({
 			openapi: "3.1.0",
 			paths: {
 				"/upload": {
@@ -424,7 +425,7 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 				),
 				defineCommand("base", (command) =>
 					command.use(acme.client).action(async ({ ctx }) => {
-						const _baseUrl = (await ctx.api).baseUrl;
+						expect((await ctx.api).baseUrl).toBe(baseUrl);
 					}),
 				),
 				defineCommand("hello", (command) => command.action(() => {})),

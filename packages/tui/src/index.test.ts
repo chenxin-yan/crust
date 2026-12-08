@@ -5,11 +5,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { TuiObservation, TuiScenario } from "../tests/fixtures/run-tui.ts";
+import { asReadStream } from "../tests/helpers.ts";
 import { NonInteractiveError, runTui } from "./index.ts";
-
-function asReadStream(stream: PassThrough): NodeJS.ReadStream {
-	return stream as unknown as NodeJS.ReadStream;
-}
 
 const fixture = fileURLToPath(new URL("../tests/fixtures/run-tui.ts", import.meta.url));
 

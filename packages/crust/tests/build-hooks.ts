@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import type { AnyCrust, BuildReport } from "@crustjs/core";
 import { BUILD_OUT_DIR_ENV, SNAPSHOT_PATH_ENV } from "@crustjs/core/tooling";
+import { vi } from "vite-plus/test";
 
 /**
  * Run an application's Extension build hooks in-process through Core's build
@@ -15,7 +16,6 @@ export async function runBuildHooks(
 ): Promise<{ readonly files: Map<string, string>; readonly error?: string }> {
 	const dir = await mkdtemp(join(tmpdir(), "crust-build-hooks-"));
 	const outDir = join(dir, "out");
-	const originalExit = process.exit;
 	const originalEnv = [SNAPSHOT_PATH_ENV, BUILD_OUT_DIR_ENV].map(
 		(key) => [key, process.env[key]] as const,
 	);
@@ -24,9 +24,9 @@ export async function runBuildHooks(
 	process.env[SNAPSHOT_PATH_ENV] = join(dir, "snapshot.json");
 	process.env[BUILD_OUT_DIR_ENV] = outDir;
 	// The build boundary ends the process; stop it at the exit call instead.
-	process.exit = () => {
+	const exit = vi.spyOn(process, "exit").mockImplementation(() => {
 		throw exited;
-	};
+	});
 	try {
 		try {
 			await app.execute({
@@ -54,7 +54,7 @@ export async function runBuildHooks(
 		}
 		return { files };
 	} finally {
-		process.exit = originalExit;
+		exit.mockRestore();
 		for (const [key, value] of originalEnv) {
 			if (value === undefined) {
 				delete process.env[key];

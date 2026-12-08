@@ -8,6 +8,8 @@ import { chmod, mkdir, readdir, rm, stat, symlink } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { withLock } from "./lock.ts";
@@ -69,9 +71,11 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 		const path = String(args[0]);
 		const handle = await actual.open(...args);
 		fsTrace.push(`open ${path} ${String(args[1] ?? "r")}`);
-		const { close, sync, writeFile } = handle;
+		const close = handle.close.bind(handle);
+		const sync = handle.sync.bind(handle);
+		const writeFile = handle.writeFile.bind(handle);
 		handle.close = async () => {
-			await close.apply(handle);
+			await close();
 			const code = closeFailures.get(path);
 			closeFailures.delete(path);
 			if (code !== undefined) {
@@ -80,7 +84,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 		};
 		handle.writeFile = (...writeArgs) => {
 			fsTrace.push(`write ${path}`);
-			return writeFile.apply(handle, writeArgs);
+			return writeFile(...writeArgs);
 		};
 		handle.sync = async () => {
 			fsTrace.push(`sync ${path}`);
@@ -89,7 +93,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 			if (code !== undefined) {
 				throw Object.assign(new Error(code), { code });
 			}
-			return sync.apply(handle);
+			return sync();
 		};
 		return handle;
 	};
@@ -129,12 +133,18 @@ afterEach(async () => {
 });
 
 /** The record this process writes for a lock it holds right now. */
-async function ownRecord(): Promise<Record<string, unknown>> {
-	return withLock(path, async () => JSON.parse(readFileSync(lockPath, "utf8")));
+async function ownRecord(): Promise<JsonObject> {
+	return withLock(path, async () => {
+		const record = parseJsonText(readFileSync(lockPath, "utf8"));
+		if (!isJsonObject(record)) {
+			throw new Error(`Expected a lock record at ${lockPath}`);
+		}
+		return record;
+	});
 }
 
 /** A lock record of this process with `changes` applied, written at `file`. Takes the lock to learn the record. */
-async function writeRecord(file: string, changes: Record<string, unknown>): Promise<string> {
+async function writeRecord(file: string, changes: JsonObject): Promise<string> {
 	const record = JSON.stringify({ ...(await ownRecord()), ownerId: randomUUID(), ...changes });
 	writeFileSync(file, record);
 	return record;
@@ -175,6 +185,13 @@ async function lockError(options: { signal?: AbortSignal; timeout?: number } = {
 describe("withLock", () => {
 	it("holds `<path>.lock` with the owner's record while `fn` runs and removes it after", async () => {
 		const record = await ownRecord();
+		const linuxIdentity = {
+			machineId: expect.any(String),
+			bootId: expect.any(String),
+			pidNamespace: expect.stringMatching(/^pid:\[\d+\]$/),
+			startTime: expect.stringMatching(/^\d+$/),
+		};
+		const noIdentity = { machineId: null, bootId: null, pidNamespace: null, startTime: null };
 
 		expect(record).toEqual({
 			ownerId: expect.any(String),
@@ -182,10 +199,7 @@ describe("withLock", () => {
 			host: hostname(),
 			platform: process.platform,
 			createdAt: expect.any(String),
-			machineId: process.platform === "linux" ? expect.any(String) : null,
-			bootId: process.platform === "linux" ? expect.any(String) : null,
-			pidNamespace: process.platform === "linux" ? expect.stringMatching(/^pid:\[\d+\]$/) : null,
-			startTime: process.platform === "linux" ? expect.stringMatching(/^\d+$/) : null,
+			...(process.platform === "linux" ? linuxIdentity : noIdentity),
 		});
 		expect(await readdir(dir)).toEqual([]);
 	});
@@ -470,8 +484,10 @@ describe("withLock", () => {
 			const recover = await writeRecord(`${lockPath}.recover`, { pid: MISSING_PID });
 			const lock = await writeRecord(lockPath, { pid: MISSING_PID });
 			const kill = process.kill.bind(process);
+			let jumped = false;
 			vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
-				if (pid === MISSING_PID && !vi.isMockFunction(performance.now)) {
+				if (pid === MISSING_PID && !jumped) {
+					jumped = true;
 					jumpPastDeadline();
 				}
 				return kill(pid, signal);

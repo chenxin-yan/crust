@@ -21,6 +21,7 @@ import {
 	uniqueIssuer,
 	wellKnown,
 } from "../tests/helpers.ts";
+import type { Metadata } from "../tests/helpers.ts";
 import { defineServers } from "./config.ts";
 import { discover } from "./discovery.ts";
 import {
@@ -38,7 +39,7 @@ afterEach(() => {
 
 const hasOpenssl = spawnSync("openssl", ["version"], { timeout: 10_000 }).status === 0;
 
-async function discoverWith(metadata: Record<string, unknown>, issuer = uniqueIssuer()) {
+async function discoverWith(metadata: Metadata, issuer = uniqueIssuer()) {
 	const fake = fakeFetch({
 		[wellKnown(issuer)]: () => json({ ...metadataFor(issuer), ...metadata }),
 	});
@@ -221,7 +222,7 @@ describe("discover", () => {
 
 	it("keeps every endpoint on the dev origin", async () => {
 		const issuer = `http://127.0.0.1:${40_000 + (process.pid % 1000)}`;
-		const routes = (metadata: Record<string, unknown>) =>
+		const routes = (metadata: Metadata) =>
 			fakeFetch({
 				[`${issuer}/.well-known/oauth-authorization-server`]: () =>
 					json(metadataFor(issuer, metadata)),

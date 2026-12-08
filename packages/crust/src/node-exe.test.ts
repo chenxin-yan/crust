@@ -65,15 +65,31 @@ describe("formatCodeCache", () => {
 	});
 });
 
+const nodeCompiler = (version: string): BuildCompiler => ({
+	runtime: "node",
+	runner: { command: "/opt/node/bin/node", env: {} },
+	version,
+});
+
 describe("Node binary compiler", () => {
 	const nodePath = which("node");
 	const pins = crustPackage.devDependencies;
 	const backend = { version: "0.23.8", engines: "^22.18.0 || ^24.11.0 || >=26.0.0" };
-	const nodeCompiler = (version: string): BuildCompiler => ({
-		runtime: "node",
-		runner: { command: "/opt/node/bin/node", env: {} },
-		version,
-	});
+	// A loadable stand-in for a tsdown or @tsdown/exe package at `version`.
+	const fakePackage = async (at: string, name: string, version: string) => {
+		await mkdir(at, { recursive: true });
+		await writeFile(
+			join(at, "package.json"),
+			JSON.stringify({
+				name,
+				version,
+				type: "module",
+				engines: { node: backend.engines },
+				exports: { "./package.json": "./package.json", "./internal": "./internal.js" },
+			}),
+		);
+		await writeFile(join(at, "internal.js"), 'export const NODE_SEA_MIN_VERSION = "25.7.0";\n');
+	};
 
 	it("tells tsdown's package engines apart from its executable minimum", () => {
 		expect(() =>
@@ -143,21 +159,6 @@ describe("Node binary compiler", () => {
 		"uses only the pinned backend, found from the project, across npm and pnpm layouts",
 		async () => {
 			const dir = await realpath(await mkdtemp(join(tmpdir(), "crust-backend-layouts-")));
-			// A loadable stand-in for a tsdown or @tsdown/exe package at `version`.
-			const fakePackage = async (at: string, name: string, version: string) => {
-				await mkdir(at, { recursive: true });
-				await writeFile(
-					join(at, "package.json"),
-					JSON.stringify({
-						name,
-						version,
-						type: "module",
-						engines: { node: backend.engines },
-						exports: { "./package.json": "./package.json", "./internal": "./internal.js" },
-					}),
-				);
-				await writeFile(join(at, "internal.js"), 'export const NODE_SEA_MIN_VERSION = "25.7.0";\n');
-			};
 			const compiler = { ...nodeCompiler("26.10.0"), runner: resolveNodeBuildRunner() };
 			const resolveFrom = (project: string) => resolveNodeExeBackend(compiler, project);
 			try {

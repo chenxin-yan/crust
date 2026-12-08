@@ -1,12 +1,4 @@
-import {
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,17 +7,14 @@ import { Crust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import type { JsonValue } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { buildCommand } from "../src/commands/build.ts";
+import { readPublishManifest } from "../src/publish.ts";
 import { BUN_TARGETS } from "../src/targets.ts";
 import type { BunTarget } from "../src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
-import { hostTarget } from "./helpers.ts";
-
-function readJson<T>(path: string): T {
-	return JSON.parse(readFileSync(path, "utf8")) as T;
-}
+import { hostTarget, readJsonObject } from "./helpers.ts";
 
 /** Staged platform binary for a Bun target: `.crust/<alias>/bin/<command>-<target>`. */
 function stagedBunBinary(projectDir: string, command: string, target: BunTarget): string {
@@ -53,7 +42,6 @@ afterEach(reapBoundedProcesses);
 describe("crust build integration — staged targets", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-build-integration-"));
 	const corePath = fileURLToPath(import.meta.resolve("@crustjs/core"));
-	const originalCwd = process.cwd;
 	const basePackageJson = {
 		name: "test-build-cli",
 		version: "0.1.0",
@@ -76,17 +64,16 @@ console.log("hello from crust build test");
 
 	afterEach(async () => {
 		await reapBoundedProcesses();
-		process.cwd = originalCwd;
+		vi.restoreAllMocks();
 		writePackageJson(tmpDir, basePackageJson);
 	});
 
 	afterAll(() => {
-		process.cwd = originalCwd;
 		rmSync(tmpDir, { recursive: true, force: true });
 	});
 
 	it("stages a standalone executable for a single explicit target", async () => {
-		process.cwd = () => tmpDir;
+		vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 
 		const { stdout, exitCode } = await captureExecute(new Crust("test").add(buildCommand), [
 			"build",
@@ -131,7 +118,7 @@ await new Crust("${name}").extend(hook).action(({ stdout }) => stdout("running $
 				bin: { greet: "src/first.ts", "admin-tool": "./src/second.ts" },
 				crust: { artifact: "binary" },
 			});
-			process.cwd = () => projectDir;
+			vi.spyOn(process, "cwd").mockReturnValue(projectDir);
 
 			const { exitCode, stderr, stdout } = await captureExecute(
 				new Crust("test").add(buildCommand),
@@ -154,23 +141,16 @@ await new Crust("${name}").extend(hook).action(({ stdout }) => stdout("running $
 				"admin-tool.1",
 				"greet.1",
 			]);
-			expect(
-				readJson<{ bin: Record<string, string>; files: Array<string>; man: Array<string> }>(
-					join(projectDir, ".crust", "root", "package.json"),
-				),
-			).toMatchObject({
+			expect(readJsonObject(join(projectDir, ".crust", "root", "package.json"))).toMatchObject({
 				bin: { greet: "bin/greet.js", "admin-tool": "bin/admin-tool.js" },
 				files: ["bin", "man", "skills"],
 				man: ["./man/admin-tool.1", "./man/greet.1"],
 			});
 			// The platform package provides no command of its own; the manifest says where its binaries are.
-			expect(
-				readJson<object>(join(projectDir, ".crust", alias, "package.json")),
-			).not.toHaveProperty("bin");
-			const staged = readJson<{
-				root: { bins: Array<string> };
-				packages: Array<{ bins: Record<string, string> }>;
-			}>(join(projectDir, ".crust", "manifest.json"));
+			expect(readJsonObject(join(projectDir, ".crust", alias, "package.json"))).not.toHaveProperty(
+				"bin",
+			);
+			const staged = readPublishManifest(join(projectDir, ".crust"));
 			expect(staged.packages[0]!.bins).toEqual({
 				greet: `bin/greet-${host}${host.includes("windows") ? ".exe" : ""}`,
 				"admin-tool": `bin/admin-tool-${host}${host.includes("windows") ? ".exe" : ""}`,
@@ -200,7 +180,7 @@ await new Crust("${name}").extend(hook).action(({ stdout }) => stdout("running $
 	it.skipIf(hostTarget() === null)(
 		"fails on a definition error the CLI raises from source",
 		async () => {
-			process.cwd = () => tmpDir;
+			vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 			writeFileSync(
 				join(tmpDir, "src", "collision-cli.ts"),
 				`import { Crust } from ${JSON.stringify(corePath)};
@@ -231,7 +211,7 @@ await new Crust("collision-cli")
 		"applies --env-file to validation and embeds PUBLIC_ constants only",
 		async () => {
 			const host = hostTarget()!;
-			process.cwd = () => tmpDir;
+			vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 			writeFileSync(
 				join(tmpDir, "src", "env-cli.ts"),
 				`#!/usr/bin/env bun
@@ -278,7 +258,7 @@ await app.execute();
 	);
 
 	it("gives the Command Snapshot and the bundle the same define constants", async () => {
-		process.cwd = () => tmpDir;
+		vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 		writeFileSync(
 			join(tmpDir, "src", "release-cli.ts"),
 			`import { Crust, defineExtension } from ${JSON.stringify(corePath)};
@@ -325,7 +305,7 @@ await new Crust("release-cli", { version: release })
 		// hook saw the same constants as the bundle.
 		const bundled = await build("--define", "process.env.APP_RELEASE=1.2.3+sha=abc");
 		expect(bundled).toEqual({ version: "1.2.3+sha=abc", channel: "stable" });
-		expect(readJson(join(tmpDir, ".crust", "artifacts", "release.json"))).toEqual(bundled);
+		expect(readJsonObject(join(tmpDir, ".crust", "artifacts", "release.json"))).toEqual(bundled);
 
 		// Without the snapshot the constants still reach the bundle.
 		expect(await build("--no-validate", "--define", "process.env.APP_RELEASE=2.0.0")).toEqual({
@@ -338,7 +318,7 @@ await new Crust("release-cli", { version: release })
 	it.skipIf(which("node") === null)(
 		"keeps define constants out of the launcher crust generates",
 		async () => {
-			process.cwd = () => tmpDir;
+			vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 			writeFileSync(
 				join(tmpDir, "src", "dir-cli.ts"),
 				`import { Crust } from ${JSON.stringify(corePath)};
@@ -379,7 +359,6 @@ await new Crust("dir-cli").action(() => console.log(import.meta.dirname)).execut
 describe.skipIf(hostTarget() === null)("crust build integration — crust.bunPlugins", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-build-plugin-"));
 	const corePath = fileURLToPath(import.meta.resolve("@crustjs/core"));
-	const originalCwd = process.cwd;
 	const packageJson = {
 		name: "marker-cli",
 		version: "0.1.0",
@@ -421,11 +400,11 @@ await new Crust("marker-cli").action(() => console.log(JSON.stringify({
 			"PUBLIC_MESSAGE=hello-from-build\nSECRET_TOKEN=super-secret\n",
 		);
 		writePackageJson(tmpDir, packageJson);
-		process.cwd = () => tmpDir;
+		vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 	});
 
 	afterAll(() => {
-		process.cwd = originalCwd;
+		vi.restoreAllMocks();
 		rmSync(tmpDir, { recursive: true, force: true });
 	});
 
@@ -471,7 +450,6 @@ describe.skipIf(hostTarget() === null)(
 		const tmpDir = mkdtempSync(join(tmpdir(), "crust-build-autoload-"));
 		const crustPackageDir = resolve(import.meta.dirname, "..");
 		const corePath = fileURLToPath(import.meta.resolve("@crustjs/core"));
-		const originalCwd = process.cwd;
 		// A cwd whose bunfig preload cannot resolve: Bun standalones that autoload
 		// bunfig.toml die here with `preload not found` before any user code runs.
 		const preloadCwd = join(tmpDir, "unresolvable-preload");
@@ -489,7 +467,7 @@ describe.skipIf(hostTarget() === null)(
 			if (existsSync(crustBinary)) {
 				return;
 			}
-			process.cwd = () => crustPackageDir;
+			const cwd = vi.spyOn(process, "cwd").mockReturnValue(crustPackageDir);
 			try {
 				const { exitCode, stderr } = await captureExecute(new Crust("test").add(buildCommand), [
 					"build",
@@ -501,12 +479,12 @@ describe.skipIf(hostTarget() === null)(
 					throw new Error(stderr);
 				}
 			} finally {
-				process.cwd = originalCwd;
+				cwd.mockRestore();
 			}
 		});
 
 		afterAll(() => {
-			process.cwd = originalCwd;
+			vi.restoreAllMocks();
 			rmSync(tmpDir, { recursive: true, force: true });
 		});
 
@@ -522,13 +500,13 @@ describe.skipIf(hostTarget() === null)(
 				version: "0.1.0",
 				crust: { artifact: "binary" },
 			});
-			process.cwd = () => projectDir;
+			const cwd = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
 			const { exitCode, stderr } = await captureExecute(new Crust("test").add(buildCommand), [
 				"build",
 				"--no-validate",
 				"--no-typecheck",
 			]);
-			process.cwd = originalCwd;
+			cwd.mockRestore();
 			if (exitCode !== 0) {
 				throw new Error(stderr);
 			}

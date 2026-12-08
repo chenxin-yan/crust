@@ -250,7 +250,7 @@ describe("input — schema validation", () => {
 			"~standard": {
 				version: 1 as const,
 				vendor: "test",
-				validate: <Value>(value: Value) => {
+				validate: (value: unknown) => {
 					if (value === "ok") {
 						return { value: "ok" };
 					}
@@ -287,7 +287,7 @@ describe("input — schema validation", () => {
 			"~standard": {
 				version: 1 as const,
 				vendor: "test",
-				validate: <Value>(_value: Value) => ({
+				validate: (_value: unknown) => ({
 					value: "ok",
 					issues: [] as const,
 				}),

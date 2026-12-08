@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { lineSink, unwrap } from "../../tests/helpers.ts";
 import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "../index.ts";
-import type { Extension } from "../index.ts";
 import { definingOf } from "./context.ts";
 
 describe("defineExtension", () => {
@@ -243,12 +242,6 @@ describe("defineExtension", () => {
 				seen.push("post");
 				type _flag = Expect<Equal<typeof flags.verbose, boolean | undefined>>;
 			});
-		const _broad: Extension<
-			{ logger: { info: () => void } },
-			readonly [typeof provided],
-			{ readonly verbose: { readonly type: "boolean" } },
-			readonly [typeof command]
-		> = logging;
 		expect(definingOf(logging).commands).toEqual([command]);
 		await unwrap(new Crust("app").extend(logging).run(["docs"]));
 		expect(seen).toEqual(["post"]);
@@ -335,7 +328,7 @@ describe("Extension Context declarations", () => {
 			.preRun(({ ctx }) => {
 				keys = Object.keys(ctx);
 				// @ts-expect-error Provided Contexts are not consumed by the Extension's hooks.
-				const _metrics = ctx.metrics;
+				expect(ctx.metrics).toBeUndefined();
 			});
 		const seen: Array<string> = [];
 		await unwrap(

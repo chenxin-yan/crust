@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { inspect } from "node:util";
 
 import { withLock } from "@crustjs/store";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -335,8 +336,15 @@ describe("credentials file", () => {
 		);
 		const rename = vi.spyOn(process.getBuiltinModule("node:fs/promises"), "rename");
 		await Promise.all(sources.map((source) => login(source)));
-		const records = w.document().records;
-		expect(sources.every((source) => records[source.key]?.secret.accessToken === "AT1")).toBe(true);
+		const { records } = w.document();
+		expect(
+			sources.every(({ key }) => {
+				const stored = records[key];
+				return (
+					isJsonObject(stored) && isJsonObject(stored.secret) && stored.secret.accessToken === "AT1"
+				);
+			}),
+		).toBe(true);
 		// One write creates the file and one commits each login; a retried rename keeps its temp file.
 		const writes = new Set(
 			rename.mock.calls.filter(([, to]) => to === w.file).map(([from]) => from),
@@ -383,13 +391,17 @@ describe("identity lock", () => {
 		// This process's own lock record: as the primary lock with a pid that is gone (a dead
 		// owner), and as the .recover file of a live recoverer.
 		let path = "";
-		let own: Record<string, unknown> = {};
+		let own: JsonObject = {};
 		await credentialStoreInternals(w.store).lockIdentity(source.key, async () => {
 			path = join(
 				w.dir,
 				readdirSync(w.dir).find((name) => name.endsWith(".lock"))!,
 			);
-			own = JSON.parse(readFileSync(path, "utf8"));
+			const lock = parseJsonText(readFileSync(path, "utf8"));
+			if (!isJsonObject(lock)) {
+				throw new Error(`The lock file holds no record: ${path}`);
+			}
+			own = lock;
 		});
 		const gone = spawnSync(process.execPath, ["-e", ""]).pid;
 		writeFileSync(path, JSON.stringify({ ...own, ownerId: "dead", pid: gone }));

@@ -523,14 +523,19 @@ describe("withFileLock", () => {
 			code: "PATH",
 			message: "filePath must be an absolute path",
 		});
-		// A drive path is absolute only on Windows; elsewhere it names a file in the working directory.
-		if (process.platform !== "win32") {
-			await expect(withFileLock("C:/state.json", fn, { operation: "write" })).rejects.toMatchObject(
-				{ code: "PATH" },
-			);
-		}
 		expect(fn).not.toHaveBeenCalled();
 	});
+
+	// A drive path is absolute only on Windows; elsewhere it names a file in the working directory.
+	it.skipIf(process.platform === "win32")(
+		"refuses a drive path before locking anything",
+		async () => {
+			const fn = vi.fn(async () => "ran");
+			const refused = withFileLock("C:/state.json", fn, { operation: "write" });
+			await expect(refused).rejects.toMatchObject({ code: "PATH" });
+			expect(fn).not.toHaveBeenCalled();
+		},
+	);
 
 	// A lock left behind would stall this process's next mutation until it looks stale.
 	it("removes its lock when the first delete is refused", async () => {

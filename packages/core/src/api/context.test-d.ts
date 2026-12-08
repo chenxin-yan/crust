@@ -526,6 +526,31 @@ function _typecheckTypesContextFlagsAtUseSites() {
 	defineCommand("local", (command) => command.use(config).provide(config()));
 }
 
+// demands the union of branch deps from a conditionally-returned recipe
+function _typecheckDemandsTheUnionOfBranchDepsFromAConditionalRecipe(choose: boolean) {
+	const a = defineContext("a").setup(() => "a-value");
+	const b = defineContext("b").setup(() => "b-value");
+	const either = defineCommand("either", (cmd) =>
+		choose
+			? cmd.use(a).action(async ({ ctx }) => await ctx.a)
+			: cmd.use(b).action(async ({ ctx }) => await ctx.b),
+	);
+
+	new Crust("cli").provide(a(), b()).add(either);
+	// @ts-expect-error -- neither branch's demand is provided
+	new Crust("cli").add(either);
+	new Crust("cli").command("either", (cmd) =>
+		// @ts-expect-error -- an inline recipe is checked against the call site, which provides neither branch's demand
+		choose
+			? cmd.use(a).action(async ({ ctx }) => {
+					await ctx.a;
+				})
+			: cmd.use(b).action(async ({ ctx }) => {
+					await ctx.b;
+				}),
+	);
+}
+
 // an `.of()` value stands in for the real instance and demands no dependencies
 function _typecheckOfValueStandsInForTheRealInstance() {
 	const engine = defineContext("engine")

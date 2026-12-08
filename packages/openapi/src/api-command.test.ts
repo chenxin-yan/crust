@@ -356,7 +356,7 @@ describe("api --list and --spec on malformed documents", () => {
 	it("reads paths that are not an object as none", async () => {
 		for (const paths of [["/a"], "/a", 1, null]) {
 			// As any object: a spec's own type says `paths` is an object.
-			const spec: Record<string, unknown> = { paths };
+			const spec: JsonObject = { paths };
 			const app = buildApp({ spec });
 
 			expect((await captureExecute(app, ["api", "--list"])).stdout).toBe("");
@@ -469,8 +469,7 @@ describe("the spec", () => {
 	it.each([
 		["missing", undefined, "ENOENT"],
 		["not JSON", "{ paths: {} }", "JSON"],
-		["not an object", "[]", undefined],
-	])("fails naming the file when it is %s", async (_, text, reason) => {
+	])("fails naming the file and the reason when it is %s", async (_, text, reason) => {
 		const file =
 			text === undefined ? join(tmpdir(), "crust-openapi-missing.openapi.jsonc") : writeSpec(text);
 		const { stdout, stderr, exitCode } = await captureExecute(
@@ -479,14 +478,19 @@ describe("the spec", () => {
 		);
 
 		expect({ stdout, exitCode }).toEqual({ stdout: "", exitCode: 1 });
-		expect(stderr).toMatch(
-			reason === undefined
-				? `Error: api: the OpenAPI document "${file}" is not a JSON object`
-				: `Error: api: cannot read the OpenAPI document "${file}" (`,
+		expect(stderr).toMatch(`Error: api: cannot read the OpenAPI document "${file}" (`);
+		expect(stderr).toContain(reason);
+	});
+
+	it("fails naming the file when it is not an object", async () => {
+		const file = writeSpec("[]");
+		const { stdout, stderr, exitCode } = await captureExecute(
+			buildApp({ spec: pathToFileURL(file) }),
+			["api", "--list"],
 		);
-		if (reason !== undefined) {
-			expect(stderr).toContain(reason);
-		}
+
+		expect({ stdout, exitCode }).toEqual({ stdout: "", exitCode: 1 });
+		expect(stderr).toMatch(`Error: api: the OpenAPI document "${file}" is not a JSON object`);
 	});
 
 	it("fails in a built CLI whose data directory is missing, naming it and the fix", async () => {

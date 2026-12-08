@@ -19,6 +19,7 @@ import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import type { BuildOptions } from "@crustjs/crust";
+import { isJsonObject } from "@crustjs/utils/json";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { BUN_TARGETS, hostTarget, NODE_TARGETS } from "../../crust/src/targets.ts";
@@ -26,6 +27,7 @@ import { reapBoundedProcesses, runBoundedProcess } from "../../crust/tests/bound
 import { floorRuntime, seaNodeBinDir, workspaceClosure } from "../../crust/tests/helpers.ts";
 import { which } from "../../utils/src/process.ts";
 import type { RunProcessResult } from "../../utils/src/process.ts";
+import { defined, jsonObject, jsonString, readJsonObject } from "./helpers.ts";
 
 type Runtime = "bun" | "node";
 type Artifact = NonNullable<BuildOptions["artifact"]>;
@@ -67,7 +69,7 @@ function run(
 	cwd: string,
 	env?: Record<string, string>,
 ): Promise<RunProcessResult> {
-	return runBoundedProcess(command[0]!, command.slice(1), {
+	return runBoundedProcess(defined(command[0], "a command to run"), command.slice(1), {
 		cwd,
 		env: {
 			...process.env,
@@ -109,7 +111,7 @@ function assertSuccess(
 function crustBuildArgv(projectDir: string, runtime: Runtime, artifact: Artifact): Array<string> {
 	const crustCli = join(projectDir, "node_modules", "@crustjs", "crust", "src", "cli.ts");
 	if (artifact === "package") {
-		return [which("bun")!, crustCli, "build"];
+		return [defined(which("bun"), "bun on PATH"), crustCli, "build"];
 	}
 	// The scaffold lists every target; this machine's alone avoids cross-compile
 	// downloads (flaky on Windows CI for Linux Bun artifacts).
@@ -117,14 +119,13 @@ function crustBuildArgv(projectDir: string, runtime: Runtime, artifact: Artifact
 	if (!target) {
 		throw new Error(`No ${runtime} target matches this machine.`);
 	}
-	return [which("bun")!, crustCli, "build", "--target", target];
+	return [defined(which("bun"), "bun on PATH"), crustCli, "build", "--target", target];
 }
 
 async function packLocalDependencyPackages(): Promise<Record<string, string>> {
 	mkdirSync(localPackageDir, { recursive: true });
-	const specs: Record<string, string> = {
-		"@crustjs/crust": `file:${linkedCrustDir.replaceAll("\\", "/")}`,
-	};
+	const specs: Record<string, string> = {};
+	specs["@crustjs/crust"] = `file:${linkedCrustDir.replaceAll("\\", "/")}`;
 
 	for (const pkg of packedPackages) {
 		const packageDir = pkg.dir;
@@ -159,14 +160,18 @@ async function packLocalDependencyPackages(): Promise<Record<string, string>> {
 
 function linkLocalDependencyPackages(projectDir: string, specs: Record<string, string>): void {
 	const packageJsonPath = join(projectDir, "package.json");
-	const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8"));
+	const packageJson = readJsonObject(packageJsonPath);
 
 	packageJson.devDependencies ??= {};
+	const devDependencies = jsonObject(packageJson, "devDependencies");
+	const dependencies = isJsonObject(packageJson.dependencies)
+		? packageJson.dependencies
+		: undefined;
 	for (const [name, spec] of Object.entries(specs)) {
-		if (packageJson.dependencies?.[name] !== undefined) {
-			packageJson.dependencies[name] = spec;
+		if (dependencies?.[name] !== undefined) {
+			dependencies[name] = spec;
 		} else {
-			packageJson.devDependencies[name] = spec;
+			devDependencies[name] = spec;
 		}
 	}
 
@@ -188,8 +193,8 @@ function addSecondEntry(projectDir: string, name: string): string {
 		`${cli.slice(0, cli.indexOf("\n") + 1)}${app.replace(`new Crust(${JSON.stringify(name)}`, `new Crust(${JSON.stringify(command)}`)}\nawait app.execute();\n`,
 	);
 	const packageJsonPath = join(projectDir, "package.json");
-	const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8"));
-	packageJson.bin[command] = "src/admin.ts";
+	const packageJson = readJsonObject(packageJsonPath);
+	jsonObject(packageJson, "bin")[command] = "src/admin.ts";
 	writeFileSync(packageJsonPath, `${JSON.stringify(packageJson, null, "\t")}\n`);
 	return command;
 }
@@ -228,7 +233,7 @@ async function linkAndRunCommands(
 	const registerCommand = npmArgv(["link", ...linkFlags]);
 	const register = await run(registerCommand, packageDir, npmEnv);
 	assertSuccess(`${label} npm link (register)`, registerCommand, packageDir, register);
-	const { name } = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"));
+	const name = jsonString(readJsonObject(join(packageDir, "package.json")), "name");
 	const linkCommand = npmArgv(["link", name, ...linkFlags]);
 	const link = await run(linkCommand, consumerDir, npmEnv);
 	assertSuccess(`${label} npm link ${name}`, linkCommand, consumerDir, link);
@@ -251,7 +256,7 @@ async function linkAndRunCommands(
 async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void> {
 	const sampleDir = join(smokeRoot, `smoke-${runtime}-${artifact}`);
 	const scaffoldCommand = [
-		which("bun")!,
+		defined(which("bun"), "bun on PATH"),
 		builtCliPath,
 		sampleDir,
 		"--runtime",
@@ -295,8 +300,8 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 	// The local utils tarball, not the unrelated registry 0.0.x shape (which has no
 	// dist/ subpath files), must satisfy core's runtime dependency.
 	const installedUtilsDir = join(sampleDir, "node_modules", "@crustjs", "utils");
-	expect(JSON.parse(readFileSync(join(installedUtilsDir, "package.json"), "utf8")).version).toBe(
-		JSON.parse(readFileSync(join(repoRoot, "packages", "utils", "package.json"), "utf8")).version,
+	expect(readJsonObject(join(installedUtilsDir, "package.json")).version).toBe(
+		readJsonObject(join(repoRoot, "packages", "utils", "package.json")).version,
 	);
 	expect(existsSync(join(installedUtilsDir, "dist", "terminal.js"))).toBe(true);
 	expect(existsSync(join(sampleDir, "package-lock.json"))).toBe(true);
@@ -317,20 +322,16 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 	// Bun compile can fail extracting toolchains across volumes (oven-sh/bun#28327).
 	const buildTmpDir = join(sampleDir, ".smoke-tmp");
 	const buildBunCache = join(sampleDir, ".smoke-bun-cache");
+	const buildEnv: Record<string, string> = {};
 	if (process.platform === "win32") {
 		mkdirSync(buildTmpDir, { recursive: true });
 		mkdirSync(buildBunCache, { recursive: true });
+		buildEnv.TEMP = buildTmpDir;
+		buildEnv.TMP = buildTmpDir;
+		buildEnv.BUN_INSTALL_CACHE_DIR = buildBunCache;
 	}
-	const buildExtraEnv: Record<string, string> | undefined =
-		process.platform === "win32"
-			? {
-					TEMP: buildTmpDir,
-					TMP: buildTmpDir,
-					BUN_INSTALL_CACHE_DIR: buildBunCache,
-				}
-			: undefined;
 
-	const build = await run(buildCommand, sampleDir, { ...buildExtraEnv, ...seaEnv });
+	const build = await run(buildCommand, sampleDir, { ...buildEnv, ...seaEnv });
 	assertSuccess("generated project build", buildCommand, sampleDir, build);
 	expect(build.stdout).toContain("✓ Type check   typescript");
 
@@ -338,16 +339,22 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 	for (const command of commands) {
 		expect(existsSync(join(crustDir, "root", "bin", `${command}.js`))).toBe(true);
 	}
-	const manifest = JSON.parse(readFileSync(join(crustDir, "manifest.json"), "utf8"));
+	const manifest = readJsonObject(join(crustDir, "manifest.json"));
 	expect(manifest).toMatchObject({ runtime, artifact });
-	expect(manifest.root.bins).toEqual(commands);
+	expect(jsonObject(manifest, "root").bins).toEqual(commands);
 	if (artifact === "binary") {
 		// One `--target` stages exactly one platform package, holding every command's binary.
 		expect(manifest.packages).toHaveLength(1);
-		expect(Object.keys(manifest.packages[0].bins)).toEqual(commands);
+		expect(Object.keys(jsonObject(manifest, "packages", 0, "bins"))).toEqual(commands);
 		for (const command of commands) {
 			expect(
-				existsSync(join(crustDir, manifest.packages[0].dir, manifest.packages[0].bins[command])),
+				existsSync(
+					join(
+						crustDir,
+						jsonString(manifest, "packages", 0, "dir"),
+						jsonString(manifest, "packages", 0, "bins", command),
+					),
+				),
 			).toBe(true);
 		}
 	} else {

@@ -7,6 +7,7 @@ import { KeyEvent } from '@opentui/core';
 import type { CliRenderer, CliRendererConfig, ParsedKey } from '@opentui/core';
 
 import { runTui } from "../../src/index.ts";
+import { asReadStream } from "../helpers.ts";
 
 class TtyInput extends PassThrough {
 	readonly isTTY = true;
@@ -16,11 +17,6 @@ class TtyInput extends PassThrough {
 		this.isRaw = mode;
 		return this;
 	}
-}
-
-function asReadStream(stream: PassThrough): NodeJS.ReadStream {
-	// SAFETY: TtyInput implements the tty.ReadStream surface OpenTUI uses (isTTY, setRawMode, data events).
-	return stream as unknown as NodeJS.ReadStream;
 }
 
 function key(overrides: Partial<ParsedKey> & Pick<ParsedKey, "name">): KeyEvent {

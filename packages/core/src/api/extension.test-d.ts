@@ -2,6 +2,8 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import type { AnyCrust, RootCommandMeta } from "../command/crust.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
+// The public entry's export, so that dropping it there fails the first check below.
+import type { Extension as PublicExtension } from "../index.ts";
 import type { CommandSection } from "../types.ts";
 import { defineContext } from "./context.ts";
 import type { AnyContextFactory } from "./context.ts";
@@ -14,6 +16,27 @@ import type {
 	ExtensionFactory,
 	Renderer,
 } from "./extension.ts";
+
+// infers flags, dependencies, providers, and commands through the chain
+function _infersFlagsDependenciesProvidersAndCommandsThroughTheChain() {
+	const logger = defineContext("logger").setup(() => ({ info: () => {} }));
+	const provided = logger();
+	const command = defineCommand("docs", (cmd) => cmd.action(() => "docs"));
+	const logging = defineExtension("acme:help")
+		.use(logger)
+		.provide(provided)
+		.add(command)
+		.flags({ verbose: { type: "boolean" } })
+		.postRun(async ({ ctx }) => {
+			(await ctx.logger).info();
+		});
+	const _broad: PublicExtension<
+		{ logger: { info: () => void } },
+		readonly [typeof provided],
+		{ readonly verbose: { readonly type: "boolean" } },
+		readonly [typeof command]
+	> = logging;
+}
 
 function _metadataRequirements() {
 	const ID = "test:metadata";

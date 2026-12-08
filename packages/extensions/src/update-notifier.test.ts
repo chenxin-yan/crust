@@ -395,20 +395,24 @@ describe("updateNotifier post-run hook", () => {
 	// ── Suppression ───────────────────────────────────────────────────────
 
 	describe("suppression", () => {
-		async function expectSkipped(): Promise<void> {
+		/** Runs the notifier with a newer version published and reports what it did. */
+		async function runWithUpdateAvailable() {
 			const fetchFn = mockRegistryResponse("2.0.0");
 			const read = vi.fn(async () => undefined);
 
 			await runNotifier({ cache: { adapter: { read, write: async () => {} } } });
 
-			expect(fetchFn).not.toHaveBeenCalled();
-			expect(read).not.toHaveBeenCalled();
-			expect(getOutput()).toBe("");
+			return {
+				fetches: fetchFn.mock.calls.length,
+				cacheReads: read.mock.calls.length,
+				output: getOutput(),
+			};
 		}
+		const skipped = { fetches: 0, cacheReads: 0, output: "" };
 
 		it.each(["true"])("skips the check when CI=%s", async (ci) => {
 			vi.stubEnv("CI", ci);
-			await expectSkipped();
+			expect(await runWithUpdateAvailable()).toEqual(skipped);
 		});
 
 		it.each(["0"])("treats CI=%j as unset", async (ci) => {
@@ -422,12 +426,12 @@ describe("updateNotifier post-run hook", () => {
 
 		it.each(["1", "0", "false"])("skips the check when NO_UPDATE_NOTIFIER=%s", async (value) => {
 			vi.stubEnv("NO_UPDATE_NOTIFIER", value);
-			await expectSkipped();
+			expect(await runWithUpdateAvailable()).toEqual(skipped);
 		});
 
 		it("skips the check when stderr is not a TTY", async () => {
 			stderrIsTTY = false;
-			await expectSkipped();
+			expect(await runWithUpdateAvailable()).toEqual(skipped);
 		});
 
 		it("reads the root version without building sibling commands", async () => {
