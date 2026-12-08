@@ -1360,14 +1360,17 @@ describe("Extension named hooks", () => {
 			expect(await fromText.execute([])).toEqual({ exitCode: 0, stderr: "" });
 			expect(fromText.received).toEqual(fromArgv.received);
 			const { homedir } = process.getBuiltinModule("node:os");
-			const { join, resolve } = process.getBuiltinModule("node:path");
+			const pathModule = process.getBuiltinModule("node:path");
 			expect(fromText.received).toEqual([
 				{
-					args: { count: 3, files: [resolve("a.txt"), join(homedir(), "b.txt")] },
+					args: {
+						count: 3,
+						files: [pathModule.resolve("a.txt"), pathModule.join(homedir(), "b.txt")],
+					},
 					flags: {
 						port: 8080,
 						origin: new URL("https://x.dev/a"),
-						out: resolve("dist"),
+						out: pathModule.resolve("dist"),
 						size: 10 * 1024 * 1024,
 						mode: "safe",
 						force: true,

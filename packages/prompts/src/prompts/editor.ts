@@ -56,17 +56,17 @@ export async function editor(options: EditorOptions = {}, io?: TerminalIO): Prom
 		throw new Error("editor() needs $VISUAL or $EDITOR to name an editor.");
 	}
 	const filename = options.filename ?? "edit.txt";
-	const { basename, join } = process.getBuiltinModule("node:path");
-	if (basename(filename) !== filename || filename === "." || filename === "..") {
+	const pathModule = process.getBuiltinModule("node:path");
+	if (pathModule.basename(filename) !== filename || filename === "." || filename === "..") {
 		throw new Error(`editor() filename must be a file name, not a path: ${filename}`);
 	}
 
 	const { mkdtemp, readFile, rm, writeFile } = process.getBuiltinModule("node:fs/promises");
 	const directory = await mkdtemp(
-		join(process.getBuiltinModule("node:os").tmpdir(), "crust-editor-"),
+		pathModule.join(process.getBuiltinModule("node:os").tmpdir(), "crust-editor-"),
 	);
 	try {
-		const file = join(directory, filename);
+		const file = pathModule.join(directory, filename);
 		await writeFile(file, options.initial ?? "");
 		// The path reaches the editor through the environment, so the shell never parses it
 		// (cmd.exe expands `%NAME%` even inside quotes). `exec` lets an abort signal the editor

@@ -362,10 +362,10 @@ function fileError(error: unknown, path: string, action: "read" | "save"): Error
 
 /** The nearest `file` from the working directory up, a link to nothing included. */
 function nearest(file: string): string | undefined {
-	const { dirname, join } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	const { lstatSync } = process.getBuiltinModule("node:fs");
-	for (let dir = process.cwd(); ; dir = dirname(dir)) {
-		const path = join(dir, file);
+	for (let dir = process.cwd(); ; dir = pathModule.dirname(dir)) {
+		const path = pathModule.join(dir, file);
 		try {
 			if (lstatSync(path, { throwIfNoEntry: false }) !== undefined) {
 				return path;
@@ -373,7 +373,7 @@ function nearest(file: string): string | undefined {
 		} catch {
 			// A folder that cannot be searched holds no project file the user can read: go on upward.
 		}
-		if (dirname(dir) === dir) {
+		if (pathModule.dirname(dir) === dir) {
 			return undefined;
 		}
 	}
@@ -482,10 +482,10 @@ export function defineConfig<
 	/** The config file at `path`, which the store reads, locks and replaces. */
 	const fileAt = async (path: string) => {
 		const { fileLock, lockedFile } = await import("@crustjs/store");
-		const { basename, dirname } = process.getBuiltinModule("node:path");
+		const pathModule = process.getBuiltinModule("node:path");
 		return lockedFile({
-			dirPath: dirname(path),
-			name: basename(path, `.${fileExtension}`),
+			dirPath: pathModule.dirname(path),
+			name: pathModule.basename(path, `.${fileExtension}`),
 			format,
 			lock: fileLock(),
 		});

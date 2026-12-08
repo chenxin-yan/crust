@@ -186,9 +186,11 @@ export async function evaluateWithRunner(
 	} = {},
 ): Promise<RunProcessResult & { value: string | undefined }> {
 	const { mkdtemp, readFile, rm } = process.getBuiltinModule("node:fs/promises");
-	const { join } = process.getBuiltinModule("node:path");
-	const dir = await mkdtemp(join(process.getBuiltinModule("node:os").tmpdir(), "crust-evaluate-"));
-	const file = join(dir, "value");
+	const pathModule = process.getBuiltinModule("node:path");
+	const dir = await mkdtemp(
+		pathModule.join(process.getBuiltinModule("node:os").tmpdir(), "crust-evaluate-"),
+	);
+	const file = pathModule.join(dir, "value");
 	try {
 		const result = await runProcess(
 			runner.command,

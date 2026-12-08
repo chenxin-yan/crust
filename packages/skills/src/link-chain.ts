@@ -31,7 +31,7 @@ async function identityOf(path: string, follow: boolean): Promise<string | undef
  * stops at a missing entry.
  */
 async function visitedEntries(path: string, followFinal: boolean): Promise<Set<string>> {
-	const { dirname, join, parse, resolve } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	const { lstat, readlink } = process.getBuiltinModule("node:fs/promises");
 	const visited = new Set<string>();
 	let links = 0;
@@ -41,8 +41,8 @@ async function visitedEntries(path: string, followFinal: boolean): Promise<Set<s
 		target: string,
 		followLast: boolean,
 	): Promise<string | undefined> => {
-		const { root } = parse(target);
-		let current = root === "" ? from : resolve(root);
+		const { root } = pathModule.parse(target);
+		let current = root === "" ? from : pathModule.resolve(root);
 		// A backslash separates components only on Windows; elsewhere it is part of a file name.
 		const names = target.slice(root.length).split(process.platform === "win32" ? /[\\/]/ : "/");
 		for (const [index, name] of names.entries()) {
@@ -51,10 +51,10 @@ async function visitedEntries(path: string, followFinal: boolean): Promise<Set<s
 			}
 			// `current` holds no links, so its parent is the real one.
 			if (name === "..") {
-				current = dirname(current);
+				current = pathModule.dirname(current);
 				continue;
 			}
-			const entry = join(current, name);
+			const entry = pathModule.join(current, name);
 			let stats: BigIntStats;
 			try {
 				stats = await lstat(entry, { bigint: true });

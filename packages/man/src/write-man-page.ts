@@ -12,9 +12,9 @@ export interface WriteManPageOptions extends RenderManPageMdocOptions {
 /** Render an mdoc(7) manual page from a Command Snapshot and write it to `outfile`. */
 export async function writeManPage(options: WriteManPageOptions): Promise<void> {
 	const { mkdir, writeFile } = process.getBuiltinModule("node:fs/promises");
-	const { dirname, resolve } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	const mdoc = renderManPageMdoc(options);
-	const outfile = resolve(options.outfile);
-	await mkdir(dirname(outfile), { recursive: true });
+	const outfile = pathModule.resolve(options.outfile);
+	await mkdir(pathModule.dirname(outfile), { recursive: true });
 	await writeFile(outfile, mdoc);
 }

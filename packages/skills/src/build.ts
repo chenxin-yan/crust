@@ -46,9 +46,9 @@ async function writeSkillSource(
 	snapshot: CommandSnapshot | undefined,
 	options: Omit<WriteSkillsOptions, "app">,
 ): Promise<ReadonlyArray<string>> {
-	const { basename, dirname, join, resolve } = process.getBuiltinModule("node:path");
-	const outDir = resolve(options.outDir);
-	if (basename(outDir) !== "skills") {
+	const pathModule = process.getBuiltinModule("node:path");
+	const outDir = pathModule.resolve(options.outDir);
+	if (pathModule.basename(outDir) !== "skills") {
 		throw new Error(`Skill source outDir "${outDir}" must be named "skills".`);
 	}
 	const extras = (options.extras ?? []).map((sourceDir) => resolvePathLike(sourceDir));
@@ -69,9 +69,13 @@ async function writeSkillSource(
 			throw overlap(extra);
 		}
 	}
-	const cwd = resolve(".");
+	const cwd = pathModule.resolve(".");
 	// outDir is replaced wholesale below; refuse targets that would delete the caller's project.
-	if (outDir === dirname(outDir) || isWithin(outDir, cwd) || (await resolvesThrough(cwd, outDir))) {
+	if (
+		outDir === pathModule.dirname(outDir) ||
+		isWithin(outDir, cwd) ||
+		(await resolvesThrough(cwd, outDir))
+	) {
 		throw new Error(
 			`Refusing to replace "${outDir}": outDir must be a dedicated directory, not the filesystem root, the working directory, or an ancestor of it.`,
 		);
@@ -81,8 +85,8 @@ async function writeSkillSource(
 	const { mkdir, rm, writeFile } = process.getBuiltinModule("node:fs/promises");
 	await rm(outDir, { recursive: true, force: true });
 	for (const file of files) {
-		const filePath = join(outDir, file.path);
-		await mkdir(dirname(filePath), { recursive: true });
+		const filePath = pathModule.join(outDir, file.path);
+		await mkdir(pathModule.dirname(filePath), { recursive: true });
 		await writeFile(filePath, file.content);
 	}
 	return files.map((file) => file.path);
@@ -126,9 +130,9 @@ export async function renderSkills(
 		}
 	}
 
-	const { join } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	return [...skills].flatMap(([name, files]) =>
-		files.map((file) => ({ path: join(name, file.path), content: file.content })),
+		files.map((file) => ({ path: pathModule.join(name, file.path), content: file.content })),
 	);
 }
 

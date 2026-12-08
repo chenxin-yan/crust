@@ -620,8 +620,8 @@ describe("generated commands", () => {
 
 	it("returns the text body of a response from another Fetch implementation", async () => {
 		const acme = buildApi({
-			// @ts-expect-error -- the test passes a response that is not this runtime's `Response`, as another Fetch implementation returns.
 			fetch: async () =>
+				// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- the test passes a response that is not this runtime's `Response`, as another Fetch implementation returns.
 				new ForeignResponse(
 					new Response("all good\n", { headers: { "content-type": "text/plain" } }),
 				),

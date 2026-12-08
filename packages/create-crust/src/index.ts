@@ -212,7 +212,7 @@ export const app = new Crust("create-crust", {
 			await import("@crustjs/create");
 		const { spinner } = await import("@crustjs/progress");
 		const { existsSync, readdirSync } = process.getBuiltinModule("node:fs");
-		const { basename, dirname, isAbsolute, relative } = process.getBuiltinModule("node:path");
+		const pathModule = process.getBuiltinModule("node:path");
 
 		// ── Collect all prompts before any file operations ──────────────
 		// This ensures a mid-prompt Ctrl+C won't leave partially scaffolded files.
@@ -227,7 +227,7 @@ export const app = new Crust("create-crust", {
 				}),
 			);
 		const isCwd = resolvedDir === process.cwd();
-		const name = basename(resolvedDir);
+		const name = pathModule.basename(resolvedDir);
 		validateProjectName(name);
 
 		// Ask before writing into an existing destination. The cwd always exists,
@@ -302,8 +302,8 @@ export const app = new Crust("create-crust", {
 		// in a directory scaffold has not created yet, so probe the nearest
 		// existing ancestor (resolvedDir itself for "." or overwrite).
 		let gitCheckDir = resolvedDir;
-		while (!existsSync(gitCheckDir) && dirname(gitCheckDir) !== gitCheckDir) {
-			gitCheckDir = dirname(gitCheckDir);
+		while (!existsSync(gitCheckDir) && pathModule.dirname(gitCheckDir) !== gitCheckDir) {
+			gitCheckDir = pathModule.dirname(gitCheckDir);
 		}
 		const alreadyInRepo = isInGitRepo(gitCheckDir);
 		const initGit = alreadyInRepo
@@ -347,8 +347,8 @@ export const app = new Crust("create-crust", {
 		stdout(`\nCreated ${name}!`);
 		const steps = await ctx.nextSteps;
 		if (!isCwd) {
-			const fromCwd = relative(process.cwd(), resolvedDir);
-			const outsideCwd = isAbsolute(fromCwd) || fromCwd.startsWith("..");
+			const fromCwd = pathModule.relative(process.cwd(), resolvedDir);
+			const outsideCwd = pathModule.isAbsolute(fromCwd) || fromCwd.startsWith("..");
 			const target = outsideCwd ? resolvedDir : `./${fromCwd}`;
 			// cmd.exe has no single quotes; a Windows path cannot contain a double quote.
 			const word = process.platform === "win32" ? `"${target}"` : shellQuote(target);

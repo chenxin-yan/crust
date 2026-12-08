@@ -151,13 +151,13 @@ async function collectBundleEntries(
 	visitedDirs: Set<string>,
 ): Promise<Array<CollectedFile>> {
 	const { readdir, realpath, stat } = process.getBuiltinModule("node:fs/promises");
-	const { join } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	// readdir order is filesystem-dependent; sort so reported artifact paths are stable across hosts.
 	const entries = (await readdir(dir)).toSorted();
 	const collected: Array<CollectedFile> = [];
 
 	for (const name of entries) {
-		const absPath = join(dir, name);
+		const absPath = pathModule.join(dir, name);
 		const relPath = relPrefix === "" ? name : `${relPrefix}/${name}`;
 
 		const realPath = await realpath(absPath);

@@ -1,6 +1,8 @@
 // AES-256-GCM through Web Crypto: a non-extractable key, a fresh 96-bit IV per encryption and
 // a 128-bit tag. The AAD binds a ciphertext to the record it was written for.
 
+import type { webcrypto } from "node:crypto";
+
 /** An encrypted secret as stored: base64url IV, and ciphertext with its tag. */
 export interface SealedSecret {
 	readonly iv: string;
@@ -13,11 +15,11 @@ const encoder = new TextEncoder();
 const aadOf = (fields: ReadonlyArray<string>) => encoder.encode(JSON.stringify(fields));
 
 /** Imports 32 key bytes as a non-extractable AES-GCM key. */
-export const importKey = (bytes: Uint8Array<ArrayBuffer>): Promise<CryptoKey> =>
+export const importKey = (bytes: Uint8Array<ArrayBuffer>): Promise<webcrypto.CryptoKey> =>
 	crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]);
 
 export async function seal(
-	key: CryptoKey,
+	key: webcrypto.CryptoKey,
 	plaintext: string,
 	aad: ReadonlyArray<string>,
 ): Promise<SealedSecret> {
@@ -35,7 +37,7 @@ export async function seal(
 
 /** The plaintext of `sealed`; rejects when the key, AAD, IV or ciphertext differ. */
 export async function unseal(
-	key: CryptoKey,
+	key: webcrypto.CryptoKey,
 	sealed: SealedSecret,
 	aad: ReadonlyArray<string>,
 ): Promise<string> {

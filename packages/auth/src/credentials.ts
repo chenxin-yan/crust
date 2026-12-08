@@ -545,7 +545,7 @@ export function checkKeyring(keyring: CredentialStoreOptions["keyring"]): void {
 export function credentialStore(options: CredentialStoreOptions): CredentialStore {
 	const { keyring } = options;
 	checkKeyring(keyring);
-	const { join } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	const name = options.name ?? "credentials";
 	const dir = stateDir(options.app);
 	const file = lockedFile({
@@ -597,7 +597,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 	const lockIdentity: CredentialStoreInternals["lockIdentity"] = async (key, fn, signal) => {
 		throwIfAborted(signal);
 		try {
-			return await withLock(join(dir, `${name}.${hashOf(key)}`), fn, {
+			return await withLock(pathModule.join(dir, `${name}.${hashOf(key)}`), fn, {
 				signal,
 				timeout: options.lockTimeout,
 			});
@@ -609,7 +609,10 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 	// App-wide: every credentials file of the app shares the keyring's one key.
 	const keys = fileKeys(options.app, keyring, async (fn, signal) => {
 		try {
-			await withLock(join(dir, "key-init"), fn, { signal, timeout: options.lockTimeout });
+			await withLock(pathModule.join(dir, "key-init"), fn, {
+				signal,
+				timeout: options.lockTimeout,
+			});
 		} catch (error) {
 			throwStorageError(error, path, signal);
 		}

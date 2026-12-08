@@ -1,3 +1,5 @@
+import type { webcrypto } from "node:crypto";
+
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 
@@ -256,7 +258,7 @@ export const keyrings: Keyrings = { load, deadlineMs: 5000 };
 /** A validated file key, and the backend that holds it. */
 interface FileKey {
 	readonly keyId: string;
-	readonly key: CryptoKey;
+	readonly key: webcrypto.CryptoKey;
 	readonly keyring: KeyringKind;
 }
 
