@@ -45,6 +45,12 @@ export interface WriteJsonOptions {
 	 * sets bits that a common umask would clear (e.g. `0o755` under `umask 0o027`).
 	 */
 	directoryMode?: number | undefined;
+
+	/**
+	 * Whether the replacement gets the replaced file's owner on POSIX, as far as the process may
+	 * give it. `true` by default; a strict store passes `false`, since its file is always its own.
+	 */
+	keepOwner?: boolean | undefined;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -389,7 +395,7 @@ export async function writeJson(
 			await handle.close();
 		}
 		// Before the chmod: chown clears setuid/setgid bits.
-		if (existing !== undefined) {
+		if (existing !== undefined && options.keepOwner !== false) {
 			await chown(tempPath, existing.uid, existing.gid).catch((error: unknown) => {
 				if (!isChownErrorOk(error)) {
 					throw error;

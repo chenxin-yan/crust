@@ -1969,6 +1969,41 @@ describe("strict", () => {
 		}
 	});
 
+	// A file restored with another user's owner: a privileged write must not give its own data to them.
+	it.skipIf(process.platform === "win32")(
+		"keeps the replacement its own when a pruning write replaces another user's file",
+		async () => {
+			await strictStore().write({ theme: "dark", verbose: true });
+			const file = join(dirPath, "auth.json");
+			const uid = process.getuid?.() ?? 0;
+			const fs = process.getBuiltinModule("node:fs/promises");
+			const actualStat = fs.stat;
+			const statSpy = vi
+				.spyOn(fs, "stat")
+				.mockImplementation(async (path) =>
+					String(path) === file
+						? Object.assign(await actualStat(path), { uid: uid + 1 })
+						: actualStat(path),
+				);
+			// Succeeds as it would for root, so a copied owner would stick.
+			const chownSpy = vi.spyOn(fs, "chown").mockResolvedValue(undefined);
+			try {
+				await createStore({
+					dirPath,
+					name: "auth",
+					fields: BASIC_FIELDS,
+					lock: strictLock(),
+					pruneUnknown: true,
+				}).write({ theme: "light", verbose: false });
+				expect(chownSpy).not.toHaveBeenCalled();
+			} finally {
+				statSpy.mockRestore();
+				chownSpy.mockRestore();
+			}
+			expect(await strictStore().read()).toEqual({ theme: "light", verbose: false });
+		},
+	);
+
 	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
 		"reports a read, not a write, when the directory cannot be inspected",
 		async () => {

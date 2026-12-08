@@ -149,7 +149,7 @@ const auth = createStore({
 });
 ```
 
-On Unix, `access: "private"` writes the file with mode `0600` and a parent directory the store creates with `0700`; an existing directory keeps its permissions. Pass `{ file, directory }` for custom bits. With the default `access`, a new file gets the umask default and an existing file keeps its mode, so a user's `chmod 600` survives writes, and the store tries to keep its owner (only root can give a file to another user). A write that cannot inspect the existing file's owner and mode rejects with `IO` and leaves the file as it was. For credentials, use a [strict lock](#strict-lock), which also checks an existing directory and file.
+On Unix, `access: "private"` writes the file with mode `0600` and a parent directory the store creates with `0700`; an existing directory keeps its permissions. Pass `{ file, directory }` for custom bits. With the default `access`, a new file gets the umask default and an existing file keeps its mode, so a user's `chmod 600` survives writes, and the store tries to keep its owner (only root can give a file to another user). A store with a strict lock never does: the file it writes is always the current user's. A write that cannot inspect the existing file's owner and mode rejects with `IO` and leaves the file as it was. For credentials, use a [strict lock](#strict-lock), which also checks an existing directory and file.
 
 Windows uses inherited ACLs, so the bits are not enforced there, and a strict lock checks no owner or permissions of the directory or the file. On Windows, a secret file is only as private as the ACLs of the per-user directory it is in, such as `%LOCALAPPDATA%`; do not rely on it like a `0600` file on Unix, and encrypt secrets that need more.
 
