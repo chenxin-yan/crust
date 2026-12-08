@@ -24,8 +24,8 @@ describe("resolveColorDepth", () => {
 	it("does not read process.stdout when isTTY is overridden", () => {
 		const stdout = vi.spyOn(process, "stdout", "get");
 		try {
-			expect(resolveColorDepth("auto", { isTTY: true })).toBe("16");
-			expect(resolveColorDepth("auto", { isTTY: undefined })).toBe("none");
+			expect(resolveColorDepth({ output: { isTTY: true } })).toBe("16");
+			expect(resolveColorDepth({ output: { isTTY: undefined } })).toBe("none");
 			expect(stdout).not.toHaveBeenCalled();
 		} finally {
 			stdout.mockRestore();
@@ -33,24 +33,23 @@ describe("resolveColorDepth", () => {
 	});
 
 	it('`never` mode → "none"', () => {
-		expect(resolveColorDepth("never")).toBe("none");
+		expect(resolveColorDepth({ mode: "never" })).toBe("none");
 		expect(
-			resolveColorDepth("never", {
-				isTTY: true,
-				noColor: undefined,
-				colorTerm: "truecolor",
+			resolveColorDepth({
+				mode: "never",
+				output: { isTTY: true },
+				overrides: { noColor: undefined, colorTerm: "truecolor" },
 			}),
 		).toBe("none");
 	});
 
 	it('`always` mode → "truecolor"', () => {
-		expect(resolveColorDepth("always")).toBe("truecolor");
+		expect(resolveColorDepth({ mode: "always" })).toBe("truecolor");
 		expect(
-			resolveColorDepth("always", {
-				isTTY: false,
-				noColor: "1",
-				colorTerm: undefined,
-				term: undefined,
+			resolveColorDepth({
+				mode: "always",
+				output: { isTTY: false },
+				overrides: { noColor: "1", colorTerm: undefined, term: undefined },
 			}),
 		).toBe("truecolor");
 	});
@@ -58,7 +57,7 @@ describe("resolveColorDepth", () => {
 	describe("`auto` mode", () => {
 		it("falls back to the environment for each omitted override", () => {
 			vi.stubEnv("COLORTERM", "truecolor");
-			expect(resolveColorDepth("auto", { isTTY: true })).toBe("truecolor");
+			expect(resolveColorDepth({ output: { isTTY: true } })).toBe("truecolor");
 		});
 
 		it.each([
@@ -75,43 +74,80 @@ describe("resolveColorDepth", () => {
 			],
 			["TERM=xterm-TRUECOLOR (case-insensitive)", "truecolor", { term: "xterm-TRUECOLOR" }],
 		])("TTY + %s → %j", (_label, depth, overrides) => {
-			expect(resolveColorDepth("auto", { isTTY: true, ...overrides })).toBe(depth);
+			expect(resolveColorDepth({ output: { isTTY: true }, overrides: { ...overrides } })).toBe(
+				depth,
+			);
 		});
 
 		it("TERM=dumb wins over COLORTERM=truecolor and disables modifiers too", () => {
-			const dumb = { isTTY: true, colorTerm: "truecolor", term: "dumb" };
-			expect(resolveColorDepth("auto", dumb)).toBe("none");
-			expect(resolveModifierCapability("auto", dumb)).toBe(false);
-			expect(resolveModifierCapability("auto", { ...dumb, forceColor: "1" })).toBe(true);
+			const dumb = { colorTerm: "truecolor", term: "dumb" };
+			expect(resolveColorDepth({ output: { isTTY: true }, overrides: { ...dumb } })).toBe("none");
+			expect(resolveModifierCapability({ output: { isTTY: true }, overrides: { ...dumb } })).toBe(
+				false,
+			);
+			expect(
+				resolveModifierCapability({
+					output: { isTTY: true },
+					overrides: { ...dumb, forceColor: "1" },
+				}),
+			).toBe(true);
 		});
 	});
 
 	describe("auto mode — FORCE_COLOR", () => {
 		it("numeric levels map like chalk: 1→16, 2→256, 3→truecolor", () => {
-			expect(resolveColorDepth("auto", { isTTY: false, forceColor: "1" })).toBe("16");
-			expect(resolveColorDepth("auto", { isTTY: false, forceColor: "2" })).toBe("256");
-			expect(resolveColorDepth("auto", { isTTY: false, forceColor: "3" })).toBe("truecolor");
+			expect(resolveColorDepth({ output: { isTTY: false }, overrides: { forceColor: "1" } })).toBe(
+				"16",
+			);
+			expect(resolveColorDepth({ output: { isTTY: false }, overrides: { forceColor: "2" } })).toBe(
+				"256",
+			);
+			expect(resolveColorDepth({ output: { isTTY: false }, overrides: { forceColor: "3" } })).toBe(
+				"truecolor",
+			);
 		});
 
 		it('"0" and "false" force off — even on a truecolor TTY', () => {
-			const tty = { isTTY: true, colorTerm: "truecolor" };
-			expect(resolveColorDepth("auto", { ...tty, forceColor: "0" })).toBe("none");
-			expect(resolveColorDepth("auto", { ...tty, forceColor: "false" })).toBe("none");
+			const tty = { colorTerm: "truecolor" };
+			expect(
+				resolveColorDepth({ output: { isTTY: true }, overrides: { ...tty, forceColor: "0" } }),
+			).toBe("none");
+			expect(
+				resolveColorDepth({ output: { isTTY: true }, overrides: { ...tty, forceColor: "false" } }),
+			).toBe("none");
 		});
 
 		it('empty string / "true" force on at the COLORTERM/TERM-detected depth', () => {
-			expect(resolveColorDepth("auto", { isTTY: false, forceColor: "" })).toBe("16");
+			expect(resolveColorDepth({ output: { isTTY: false }, overrides: { forceColor: "" } })).toBe(
+				"16",
+			);
 			expect(
-				resolveColorDepth("auto", { isTTY: false, forceColor: "true", colorTerm: "truecolor" }),
+				resolveColorDepth({
+					output: { isTTY: false },
+					overrides: { forceColor: "true", colorTerm: "truecolor" },
+				}),
 			).toBe("truecolor");
 			expect(
-				resolveColorDepth("auto", { isTTY: false, forceColor: "", term: "xterm-256color" }),
+				resolveColorDepth({
+					output: { isTTY: false },
+					overrides: { forceColor: "", term: "xterm-256color" },
+				}),
 			).toBe("256");
 		});
 
 		it("force-on beats TERM=dumb — forced depth detection never returns none", () => {
-			expect(resolveColorDepth("auto", { isTTY: false, forceColor: "1", term: "dumb" })).toBe("16");
-			expect(resolveColorDepth("auto", { isTTY: false, forceColor: "", term: "dumb" })).toBe("16");
+			expect(
+				resolveColorDepth({
+					output: { isTTY: false },
+					overrides: { forceColor: "1", term: "dumb" },
+				}),
+			).toBe("16");
+			expect(
+				resolveColorDepth({
+					output: { isTTY: false },
+					overrides: { forceColor: "", term: "dumb" },
+				}),
+			).toBe("16");
 		});
 	});
 });
@@ -123,11 +159,14 @@ describe("resolveColorCapability", () => {
 				for (const forceColor of [undefined, "", "0", "false", "1", "3", "true"]) {
 					for (const noColor of [undefined, "", "1"]) {
 						for (const term of [undefined, "dumb", "xterm-256color"]) {
-							const overrides = { isTTY, forceColor, noColor, term, colorTerm: undefined };
-							expect(
-								resolveColorCapability(mode, overrides),
-								JSON.stringify({ mode, ...overrides }),
-							).toBe(resolveColorDepth(mode, overrides) !== "none");
+							const options = {
+								mode,
+								output: { isTTY },
+								overrides: { forceColor, noColor, term, colorTerm: undefined },
+							};
+							expect(resolveColorCapability(options), JSON.stringify(options)).toBe(
+								resolveColorDepth(options) !== "none",
+							);
 						}
 					}
 				}

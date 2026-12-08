@@ -8,12 +8,15 @@ import type { StyleOptions } from "./types.ts";
 const options: ReadonlyArray<readonly [label: string, options: StyleOptions]> = [
 	["always", { mode: "always" }],
 	["never", { mode: "never" }],
-	["auto, TTY", { overrides: { isTTY: true, term: "xterm-256color" } }],
-	["auto, non-TTY", { overrides: { isTTY: false } }],
-	["auto, TTY with NO_COLOR", { overrides: { isTTY: true, noColor: "1" } }],
-	["auto, TTY with TERM=dumb", { overrides: { isTTY: true, term: "dumb" } }],
-	["auto, non-TTY with FORCE_COLOR=1", { overrides: { isTTY: false, forceColor: "1" } }],
-	["auto, TTY with FORCE_COLOR=0", { overrides: { isTTY: true, forceColor: "0" } }],
+	["auto, TTY", { output: { isTTY: true }, overrides: { term: "xterm-256color" } }],
+	["auto, non-TTY", { output: { isTTY: false } }],
+	["auto, TTY with NO_COLOR", { output: { isTTY: true }, overrides: { noColor: "1" } }],
+	["auto, TTY with TERM=dumb", { output: { isTTY: true }, overrides: { term: "dumb" } }],
+	[
+		"auto, non-TTY with FORCE_COLOR=1",
+		{ output: { isTTY: false }, overrides: { forceColor: "1" } },
+	],
+	["auto, TTY with FORCE_COLOR=0", { output: { isTTY: true }, overrides: { forceColor: "0" } }],
 ];
 
 describe("createPlainStyle", () => {

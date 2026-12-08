@@ -697,6 +697,39 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		expect(await readFile(join(installed, "manual.md"), "utf8")).toBe("keep\n");
 	});
 
+	it("colours the conflict warning for the stderr it is written to, not for process.stdout", async () => {
+		await writeSource("demo");
+		const installed = target();
+		await mkdir(installed, { recursive: true });
+		await writeFile(join(installed, "manual.md"), "keep\n");
+		vi.stubEnv("FORCE_COLOR", undefined);
+		vi.stubEnv("NO_COLOR", undefined);
+		vi.stubEnv("TERM", "xterm");
+		const argv = ["skills", "repair", "--scope", "project"];
+		const stdoutIsTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+		const warning = `Skill conflict [demo]: "${installed}" is not owned by this skill. Skipping link repair.`;
+		try {
+			// A redirected stderr stays plain while the process's stdout is a terminal.
+			Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: true });
+			const redirected = await withCwd(tempRoot, () =>
+				captureExecute(createApp(), argv, { raw: true }),
+			);
+			expect(redirected.stderr).toBe(`${warning}\n`);
+			// A terminal stderr is yellow while the process's stdout is piped.
+			Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: false });
+			const terminal = await withCwd(tempRoot, () =>
+				captureExecute(createApp(), argv, { raw: true, isTTY: true }),
+			);
+			expect(terminal.stderr).toBe(`\u001b[33m${warning}\u001b[39m\n`);
+		} finally {
+			if (stdoutIsTTY) {
+				Object.defineProperty(process.stdout, "isTTY", stdoutIsTTY);
+			} else {
+				Reflect.deleteProperty(process.stdout, "isTTY");
+			}
+		}
+	});
+
 	it("quietly skips preRun repair for an empty packaged source", async () => {
 		await mkdir(join(packageRoot, ".crust", "root", "skills"), { recursive: true });
 

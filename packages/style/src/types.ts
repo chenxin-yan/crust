@@ -72,18 +72,12 @@ export type ColorMode = "auto" | "always" | "never";
 export type ColorDepth = "truecolor" | "256" | "16" | "none";
 
 /**
- * Capability inputs that replace runtime checks field by field.
+ * Environment inputs that replace `process.env` reads field by field.
  *
- * Each key present replaces its `process.stdout.isTTY` or `process.env` read;
- * omitted keys still read the real value. Use it to decide color for another
- * output stream, or to simulate terminal environments in tests.
+ * Each key present replaces its `process.env` read; omitted keys still read the real
+ * value. Use it to simulate terminal environments in tests.
  */
 export interface CapabilityOverrides {
-	/**
-	 * Override `process.stdout.isTTY`, e.g. with the TTY state of the stream you write to.
-	 * `undefined`, as a Node.js stream that is no terminal reports it, means no terminal.
-	 */
-	readonly isTTY?: boolean | undefined;
 	/** Override `process.env.NO_COLOR`. Non-empty values disable color. */
 	readonly noColor?: string | undefined;
 	/**
@@ -113,7 +107,13 @@ export interface StyleOptions {
 	 * @default "auto"
 	 */
 	readonly mode?: ColorMode | undefined;
-	/** Per-field capability inputs: each key present replaces its `process.stdout.isTTY` or `process.env` read, and omitted keys still read the real value. */
+	/**
+	 * The stream the styled text is written to, such as `process.stderr` or an invocation's
+	 * `stderr`: in `"auto"` mode it decides instead of `process.stdout`, and is a terminal only
+	 * when its `isTTY` is `true` (a Node.js stream that is no terminal reports `undefined`).
+	 */
+	readonly output?: { readonly isTTY?: boolean | undefined } | undefined;
+	/** Per-field environment inputs: each key present replaces its `process.env` read, and omitted keys still read the real value. */
 	readonly overrides?: CapabilityOverrides | undefined;
 }
 

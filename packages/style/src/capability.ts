@@ -2,7 +2,7 @@
 // Capability — Terminal color support detection
 // ────────────────────────────────────────────────────────────────────────────
 
-import type { CapabilityOverrides, ColorDepth, ColorMode } from "./types.ts";
+import type { CapabilityOverrides, ColorDepth, StyleOptions } from "./types.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Internal helpers
@@ -16,12 +16,11 @@ function read<Key extends keyof CapabilityOverrides>(
 	return overrides !== undefined && key in overrides ? overrides[key] : environment;
 }
 
-// An override answers without touching `process.stdout`, which creating costs startup time.
-function readTTY(overrides: CapabilityOverrides | undefined): boolean {
-	const isTTY =
-		// oxlint-disable-next-line crust/no-process-is-tty -- the read `overrides.isTTY` documents replacing; style depends on no package.
-		overrides !== undefined && "isTTY" in overrides ? overrides.isTTY : process.stdout?.isTTY;
-	return isTTY ?? false;
+// A given output answers without touching `process.stdout`, which creating costs startup time.
+function readTTY(options: StyleOptions | undefined): boolean {
+	const output = options?.output;
+	// oxlint-disable-next-line crust/no-process-is-tty -- the read `output` replaces; style depends on no package.
+	return (output ? output.isTTY : process.stdout?.isTTY) ?? false;
 }
 
 function readForceColor(overrides: CapabilityOverrides | undefined): string | undefined {
@@ -100,31 +99,29 @@ function detectDepth(
  * Detection follows the ecosystem `FORCE_COLOR` / `NO_COLOR` / `COLORTERM`
  * / `TERM` conventions; no bespoke environment variables are introduced.
  *
- * @param mode - The color emission mode.
- * @param overrides - Optional capability inputs, such as another stream's TTY state or fixed test values.
+ * @param options - The mode, the stream written to, and fixed environment values.
  * @returns The resolved {@link ColorDepth} tier.
  *
  * @example
  * ```ts
- * resolveColorDepth("always"); // "truecolor"
- * resolveColorDepth("never"); // "none"
- * resolveColorDepth("auto", {
- *   isTTY: true,
- *   noColor: undefined,
- *   colorTerm: "truecolor",
+ * resolveColorDepth({ mode: "always" }); // "truecolor"
+ * resolveColorDepth({ mode: "never" }); // "none"
+ * resolveColorDepth({
+ *   output: { isTTY: true },
+ *   overrides: { noColor: undefined, colorTerm: "truecolor" },
  * }); // "truecolor"
- * resolveColorDepth("auto", {
- *   isTTY: true,
- *   noColor: undefined,
- *   colorTerm: undefined,
- *   term: "xterm-256color",
+ * resolveColorDepth({
+ *   output: { isTTY: true },
+ *   overrides: { noColor: undefined, colorTerm: undefined, term: "xterm-256color" },
  * }); // "256"
  * ```
  */
-export function resolveColorDepth(mode: ColorMode, overrides?: CapabilityOverrides): ColorDepth {
-	if (!resolveColorCapability(mode, overrides)) {
+export function resolveColorDepth(options?: StyleOptions): ColorDepth {
+	if (!resolveColorCapability(options)) {
 		return "none";
 	}
+	const mode = options?.mode ?? "auto";
+	const overrides = options?.overrides;
 
 	if (mode === "always") {
 		return "truecolor";
@@ -153,7 +150,9 @@ export function resolveColorDepth(mode: ColorMode, overrides?: CapabilityOverrid
  *
  * @internal Not part of the public surface of `@crustjs/style`.
  */
-export function resolveColorCapability(mode: ColorMode, overrides?: CapabilityOverrides): boolean {
+export function resolveColorCapability(options?: StyleOptions): boolean {
+	const mode = options?.mode ?? "auto";
+	const overrides = options?.overrides;
 	if (mode !== "auto") {
 		return mode === "always";
 	}
@@ -163,7 +162,7 @@ export function resolveColorCapability(mode: ColorMode, overrides?: CapabilityOv
 		return !forceColorDisables(forceColor);
 	}
 
-	if (!readTTY(overrides)) {
+	if (!readTTY(options)) {
 		return false;
 	}
 
@@ -187,10 +186,9 @@ export function resolveColorCapability(mode: ColorMode, overrides?: CapabilityOv
  * @internal Exported only for use by {@link createStyle}; not part of the
  * public surface of `@crustjs/style`.
  */
-export function resolveModifierCapability(
-	mode: ColorMode,
-	overrides?: CapabilityOverrides,
-): boolean {
+export function resolveModifierCapability(options?: StyleOptions): boolean {
+	const mode = options?.mode ?? "auto";
+	const overrides = options?.overrides;
 	if (mode === "always") {
 		return true;
 	}
@@ -204,5 +202,5 @@ export function resolveModifierCapability(
 		return !forceColorDisables(forceColor);
 	}
 
-	return readTTY(overrides) && !isDumbTerm(read(overrides, "term", process.env.TERM));
+	return readTTY(options) && !isDumbTerm(read(overrides, "term", process.env.TERM));
 }

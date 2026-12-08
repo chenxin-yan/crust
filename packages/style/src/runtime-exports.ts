@@ -13,8 +13,8 @@ import type { PlainStyleFn, StyleInstance } from "./types.ts";
 // split per property; runtime-exports.test.ts checks each against `style`.
 // Resolved per call, like the default `style` instance. Separate resolvers keep
 // a modifier-only import from bundling color-depth detection.
-const modifiersEnabled = () => resolveModifierCapability("auto");
-const colorsEnabled = () => resolveColorCapability("auto");
+const modifiersEnabled = () => resolveModifierCapability();
+const colorsEnabled = () => resolveColorCapability();
 
 function modifier(open: number, close: number): PlainStyleFn {
 	return plainStyleFn({ open: `\u001b[${open}m`, close: `\u001b[${close}m` }, modifiersEnabled);

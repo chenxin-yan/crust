@@ -40,5 +40,5 @@ export const defaultTheme: ProgressTheme = /* @__PURE__ */ themeFromStyle({
  */
 export function defaultThemeFor(sink: { readonly isTTY?: boolean | undefined }): ProgressTheme {
 	// Env is snapshotted once per spinner here; changing it mid-render is not a real use case.
-	return themeFromStyle(createPlainStyle({ overrides: { isTTY: sink.isTTY } }));
+	return themeFromStyle(createPlainStyle({ output: sink }));
 }

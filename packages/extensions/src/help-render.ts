@@ -159,7 +159,7 @@ export function renderHelpText(
 	isTTY: boolean | undefined,
 ): string {
 	// Styled for the stream help goes to: `undefined` reads `process.stdout`.
-	const paint = createPlainStyle(isTTY === undefined ? undefined : { overrides: { isTTY } });
+	const paint = createPlainStyle(isTTY === undefined ? undefined : { output: { isTTY } });
 	const model = buildCommandDocumentation(command, path);
 	// Listed from static metadata, not `model.children`: documenting a child would build it,
 	// running its recipe.
