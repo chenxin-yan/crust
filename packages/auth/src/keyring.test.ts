@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { withLock } from "@crustjs/store";
 import { isJsonObject } from "@crustjs/utils/json";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
 	defined,
@@ -36,11 +36,6 @@ import type { AuthWarning, CredentialStoreOptions } from "./types.ts";
 const roots: Array<string> = [];
 const deadlineMs = keyrings.deadlineMs;
 
-beforeEach(() => {
-	// Past-the-deadline cases wait for the deadline: keep it short.
-	keyrings.deadlineMs = 200;
-});
-
 afterEach(() => {
 	keyrings.deadlineMs = deadlineMs;
 	vi.restoreAllMocks();
@@ -66,6 +61,15 @@ const reopen = (w: ReturnType<typeof world>, keyring?: CredentialStoreOptions["k
 const gate = () => {
 	const { promise, resolve } = Promise.withResolvers<void>();
 	return { wait: promise, open: () => resolve() };
+};
+
+/**
+ * For a case that waits for the keyring deadline to pass. The other cases keep the real deadline:
+ * under a short one, a machine that stalls mid-call expires it, and the store then treats a
+ * working keyring as absent.
+ */
+const expireKeyringCallsSoon = () => {
+	keyrings.deadlineMs = 200;
 };
 
 describe("keyring backends", () => {
@@ -182,8 +186,13 @@ describe("the file key", () => {
 			login(a, { accessToken: "AT_A", expiresAt: undefined }),
 			login(b, { accessToken: "AT_B", expiresAt: undefined }),
 		];
-		await vi.waitFor(() => expect(keyring.writes()).toBe(1));
-		held.open();
+		try {
+			await vi.waitFor(() => expect(keyring.writes()).toBe(1));
+		} finally {
+			// A login left waiting on the gate would outlive this test and write into the next one's keyring.
+			held.open();
+			await Promise.allSettled(logins);
+		}
 		await Promise.all(logins);
 		expect(keyring.writes()).toBe(1);
 		expect(w.document().encryption.keyId).toBe(keyring.entry(w.app).keyId);
@@ -192,6 +201,7 @@ describe("the file key", () => {
 	});
 
 	it("a key write past the deadline fails that login as unavailable; the next creator waits for it and reuses the key", async () => {
+		expireKeyringCallsSoon();
 		const keyring = fakeKeyring();
 		const held = gate();
 		keyring.state.writeGate = held.wait;
@@ -228,6 +238,7 @@ describe("the file key", () => {
 	});
 
 	it("is read by every backend call within the deadline: a hung read counts as no keyring", async () => {
+		expireKeyringCallsSoon();
 		const keyring = fakeKeyring();
 		keyring.state.get = "hang";
 		const warnings: Array<AuthWarning> = [];
@@ -303,6 +314,7 @@ describe("a key that can't be used", () => {
 	it.each(["error", "hang"] as const)(
 		"an unreadable key (read %s) fails reads and refreshes with CredentialKeyError, writing nothing",
 		async (failure) => {
+			expireKeyringCallsSoon();
 			const keyring = fakeKeyring();
 			const w = world();
 			await login(w.source());
@@ -592,6 +604,7 @@ describe("encryption on the next write", () => {
 	);
 
 	it("a key failure before the mark sends nothing and leaves no mark", async () => {
+		expireKeyringCallsSoon();
 		const keyring = fakeKeyring();
 		const w = world();
 		await login(w.source({ store: reopen(w) }));
