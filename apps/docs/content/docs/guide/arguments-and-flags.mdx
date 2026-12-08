@@ -358,7 +358,7 @@ deploying to every org
 - **Sources:** compared level by level. The first of the command line and the environment where any member has a value decides, so `--all` above wins over `DEPLOY_ORG_ID`; two members' variables both set is an error naming both. A boolean member's variable set to a false word counts as unset, and one set to a word that is not a boolean is reported as itself, not as a conflict. Members take no `default`, `required`, `negatable`, `multiple`, or `requires`.
 - **Names:** member names share the command's flag namespace with the group's key and every other flag; a collision throws a `DEFINITION` error when the CLI runs from source or in `crust build`. The key itself is no command-line spelling.
 
-`requires` lists flags of the same record that a flag needs: above, `--jq` without `--json` is a usage error. A required flag counts as given from the command line, the environment, or typed input, but not from its `default`, and a boolean's `false` doesn't count. Requiring an exclusive group needs any one of its members. TypeScript checks that each name is a flag of the record.
+`requires` lists flags of the same record that a flag needs: above, `--jq` without `--json` is a usage error. A required flag counts as given from the command line, the environment, or typed input, but not from its `default`, and a boolean's `false` or a repeatable flag's empty list (`--tags ""`) doesn't count. Requiring an exclusive group needs any one of its members. TypeScript checks that each name is a flag of the record.
 
 ### Hidden and deprecated flags
 

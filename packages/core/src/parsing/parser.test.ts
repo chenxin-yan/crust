@@ -408,6 +408,8 @@ describe("validateParsed — requires", () => {
 			scope: { type: "exclusive", flags: { all: { type: "boolean" }, mine: { type: "boolean" } } },
 			payload: { type: "json", requires: ["json"] },
 			filter: { type: "string", requires: ["payload"] },
+			label: { type: "string", requires: ["tags"] },
+			tags: { type: "string", multiple: true, delimiter: "," },
 		},
 	});
 
@@ -435,6 +437,12 @@ describe("validateParsed — requires", () => {
 			'Flag "--payload" requires "--json"',
 		);
 		parseAndValidate(cmd, ["--filter", "x", "--payload", "false", "--json"], {});
+		// An empty list is not given, as for `required`; a json flag's `[]` stays a value.
+		expect(() => parseAndValidate(cmd, ["--label", "x", "--tags", ""], {})).toThrow(
+			'Flag "--label" requires "--tags"',
+		);
+		parseAndValidate(cmd, ["--label", "x", "--tags", "a"], {});
+		parseAndValidate(cmd, ["--filter", "x", "--payload", "[]", "--json"], {});
 	});
 });
 

@@ -611,7 +611,7 @@ function quoteFlags(names: ReadonlyArray<string>): string {
 
 /**
  * Check each given flag's `requires`. A flag counts as given with a value from any source
- * but its default, other than a boolean's `false`.
+ * but its default, other than a boolean's `false` and a repeatable flag's empty list.
  */
 function validateRequires(
 	flagsDef: FlagsDef,
@@ -621,8 +621,11 @@ function validateRequires(
 	const given = (name: string) => {
 		const source = sources[name];
 		const value = flags[name];
-		const unsetBoolean = flagsDef[name]?.type === "boolean" && value === false;
-		return source !== undefined && source !== "default" && value !== undefined && !unsetBoolean;
+		const def = flagsDef[name];
+		const unset =
+			(def?.type === "boolean" && value === false) ||
+			(def?.multiple === true && Array.isArray(value) && value.length === 0);
+		return source !== undefined && source !== "default" && value !== undefined && !unset;
 	};
 	for (const [name, def] of flagEntries(flagsDef)) {
 		if (!def.requires || !given(name)) {
