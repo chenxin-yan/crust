@@ -2,13 +2,21 @@
 // @crustjs/extensions — Telemetry's saved preference (loaded only when it is read or the command runs)
 // ────────────────────────────────────────────────────────────────────────────
 
-// Only `configDir` from the store: its object store cannot tell a missing file from one that lacks
-// the key, and either must not be read as "nothing saved".
-import { configDir } from "@crustjs/store";
-import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import { configDir, createDocumentStore } from "@crustjs/store";
 
 import type { SavedSetting, TelemetryStatus } from "./telemetry.ts";
+
+function openSettingStore(file: string) {
+	const { dirname } = process.getBuiltinModule("node:path");
+	return createDocumentStore({
+		dirPath: dirname(file),
+		name: "telemetry",
+		access: "private",
+		fields: {
+			telemetry: { type: "string", choices: ["on", "off"] },
+		},
+	});
+}
 
 /** The preference file, or why its directory could not be resolved. */
 export function settingFile(appName: string): string | Error {
@@ -29,36 +37,18 @@ export async function readSavedSetting(file: string | Error): Promise<SavedSetti
 	if (file instanceof Error) {
 		return "unreadable";
 	}
-	const fs = process.getBuiltinModule("node:fs/promises");
-	let text: string;
 	try {
-		text = await fs.readFile(file, "utf8");
-	} catch (error) {
-		if (!isErrnoException(error) || error.code !== "ENOENT") {
-			return "unreadable";
+		const doc = await openSettingStore(file).readDocument();
+		if (doc.status === "missing") {
+			return undefined;
 		}
-		// A link whose target is missing also reads as ENOENT, and it is an entry, not an absent file.
-		// Only lstat's own ENOENT proves there is none.
-		try {
-			await fs.lstat(file);
-			return "unreadable";
-		} catch (error_) {
-			return isErrnoException(error_) && error_.code === "ENOENT" ? undefined : "unreadable";
+		if (doc.status === "valid") {
+			return doc.config.telemetry;
 		}
-	}
-	try {
-		const document = parseJsonText(text);
-		if (isJsonObject(document)) {
-			const keys = Object.keys(document);
-			const value = document.telemetry;
-			if (keys.length === 1 && keys[0] === "telemetry" && (value === "on" || value === "off")) {
-				return value;
-			}
-		}
+		return "unreadable";
 	} catch {
-		// Not JSON.
+		return "unreadable";
 	}
-	return "unreadable";
 }
 
 /**
@@ -81,21 +71,9 @@ export async function writeSavedSetting(
 			{ cause: file },
 		);
 	}
-	const fs = process.getBuiltinModule("node:fs/promises");
-	const { dirname } = process.getBuiltinModule("node:path");
-	const temp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
 	try {
-		await fs.mkdir(dirname(file), { recursive: true, mode: 0o700 });
-		const handle = await fs.open(temp, "wx", 0o600);
-		try {
-			await handle.writeFile(`${JSON.stringify({ telemetry: setting })}\n`);
-			await handle.sync();
-		} finally {
-			await handle.close();
-		}
-		await fs.rename(temp, file);
+		await openSettingStore(file).write({ telemetry: setting });
 	} catch (error) {
-		await fs.rm(temp, { force: true }).catch(() => {});
 		const reason = error instanceof Error ? error.message : String(error);
 		throw new Error(`Could not save the telemetry preference to ${file}: ${reason}\n${instead}`, {
 			cause: error,
