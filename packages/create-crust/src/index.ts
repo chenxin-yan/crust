@@ -83,7 +83,7 @@ function projectFiles(
 	const devDependencies: JsonObject = {
 		"@crustjs/crust": `^${crustPkg.version}`,
 		"@crustjs/testing": `^${testingPkg.version}`,
-		// That runtime's types, so code that type-checks runs on every version `engines` allows.
+		// The runtime's types for the oldest major `engines` allows, not for whichever is newest.
 		[`@types/${runtime}`]: corePkg.engines[runtime].replace(">=", "^"),
 		typescript: "^7.0.2",
 	};

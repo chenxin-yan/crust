@@ -68,7 +68,7 @@ const quickStartTsconfigs = Array.from(
 	readFileSync(
 		resolve(packageRoot, "../../apps/docs/content/docs/quick-start.mdx"),
 		"utf8",
-	).matchAll(/```json title="tsconfig\.json"\n(.*?)```/gs),
+	).matchAll(/```json title="tsconfig\.json"\r?\n(.*?)```/gs),
 	([, text = ""]) => jsonObject(parseJsonText(text)),
 );
 
