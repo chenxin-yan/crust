@@ -704,25 +704,50 @@ describe("format", () => {
 		).toThrow(expect.objectContaining({ code: "PATH" }));
 	});
 
+	const lockNamed = (name: string, extension: string) => () =>
+		createStore({
+			dirPath: tempDir,
+			name,
+			fields: {},
+			format: { ...lines, extension },
+			lock: fileLock(),
+		});
+
 	// Another store's lock (`notes.json.lock`): a writer removes an old one, and a strict lock
-	// waits on a `.recover` file. Windows drops trailing dots and spaces from a file name.
+	// waits on a `.recover` file.
 	it.each([
 		["notes", "json.lock"],
 		["notes", "json.LOCK"],
 		["notes", "json.lock.recover"],
-		["notes", "json.lock. "],
 		["notes.conf", "lock"],
 	])("refuses the name %j with the extension %j, a lock file's name", (name, extension) => {
-		expect(() =>
-			createStore({
-				dirPath: tempDir,
-				name,
-				fields: {},
-				format: { ...lines, extension },
-				lock: fileLock(),
-			}),
-		).toThrow(expect.objectContaining({ code: "PATH" }));
+		expect(lockNamed(name, extension)).toThrow(expect.objectContaining({ code: "PATH" }));
 	});
+
+	// Windows drops trailing dots and spaces from a file name, and `:` names a stream of the file.
+	it.each([
+		["notes", "json.lock. "],
+		["notes", "json.lock:$DATA"],
+		["notes", "json.lock::$DATA"],
+	])(
+		"refuses on Windows the name %j with the extension %j, a lock file's name",
+		(name, extension) => {
+			const platform = process.platform;
+			Object.defineProperty(process, "platform", { value: "win32" });
+			try {
+				expect(lockNamed(name, extension)).toThrow(expect.objectContaining({ code: "PATH" }));
+			} finally {
+				Object.defineProperty(process, "platform", { value: platform });
+			}
+		},
+	);
+
+	it.skipIf(process.platform === "win32")(
+		"accepts a name with a trailing dot or space after .lock where it is a file of its own",
+		() => {
+			expect(lockNamed("notes", "json.lock. ")).not.toThrow();
+		},
+	);
 });
 
 const rawStore = () =>
