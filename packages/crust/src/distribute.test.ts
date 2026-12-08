@@ -1055,8 +1055,18 @@ function caseInsensitive(dir: string): boolean {
 describe("validatePackageIdentity", () => {
 	// The rules of validate-npm-package-name for a new package, which npm applies on publish.
 	it("accepts the names npm accepts for a new package", () => {
-		for (const name of ["my-cli", "my.cli", "my_cli", "1up", "@acme/tool", "@acme/_tool", "@a.b/c"]) {
-			expect(() => validatePackageIdentity({ name, version: "1.0.0" }, "package.json")).not.toThrow();
+		for (const name of [
+			"my-cli",
+			"my.cli",
+			"my_cli",
+			"1up",
+			"@acme/tool",
+			"@acme/_tool",
+			"@a.b/c",
+		]) {
+			expect(() =>
+				validatePackageIdentity({ name, version: "1.0.0" }, "package.json"),
+			).not.toThrow();
 		}
 	});
 
