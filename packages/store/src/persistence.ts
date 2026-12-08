@@ -58,6 +58,12 @@ export interface WriteJsonOptions {
  */
 export const MAX_FILE_BYTES: number = 16 * 1024 * 1024;
 
+function notRegularFile(filePath: string): CrustStoreError {
+	return new CrustStoreError("PATH", `Store file is not a regular file: ${filePath}`, {
+		path: filePath,
+	});
+}
+
 /**
  * Reads and parses a store file from disk, as JSON or with `format`.
  *
@@ -80,10 +86,7 @@ export async function readJson(
 	format?: StoreFormat,
 ): Promise<StoreFileObject | undefined> {
 	const parse = format?.parse ?? JSON.parse;
-	const notRegular = () =>
-		new CrustStoreError("PATH", `Store file is not a regular file: ${filePath}`, {
-			path: filePath,
-		});
+	const notRegular = () => notRegularFile(filePath);
 	// PATH, not PARSE: the file was not read, so nothing says it is corrupt and may be replaced.
 	const tooLarge = () =>
 		new CrustStoreError("PATH", `Store file is larger than 16 MiB: ${filePath}`, {
@@ -267,25 +270,41 @@ export async function refuseSymlink(
 	filePath: string,
 	operation: IOErrorDetails["operation"],
 ): Promise<void> {
-	let stats;
+	if ((await entryStats(filePath, operation))?.isSymbolicLink() === true) {
+		throw new CrustStoreError(
+			"PATH",
+			`Refusing store file that is a symbolic link: ${filePath}. A strict store never reads or writes through a link; remove the link yourself.`,
+			{ path: filePath, reason: "symlink" },
+		);
+	}
+}
+
+/**
+ * Refuses a link at a path {@link readJson} reported as no file: `open()` reports a link to
+ * nothing as ENOENT too, and that is an entry, not an absent file. Anything else found there was
+ * created after the read, which saw no file.
+ *
+ * @throws {CrustStoreError} `PATH` when the entry is a symbolic link.
+ */
+export async function refuseDanglingLink(filePath: string): Promise<void> {
+	if ((await entryStats(filePath, "read"))?.isSymbolicLink() === true) {
+		throw notRegularFile(filePath);
+	}
+}
+
+/** What is at `filePath` itself, not what a link there points to; `undefined` when nothing is. */
+async function entryStats(filePath: string, operation: IOErrorDetails["operation"]) {
 	try {
-		stats = await process.getBuiltinModule("node:fs/promises").lstat(filePath);
+		return await process.getBuiltinModule("node:fs/promises").lstat(filePath);
 	} catch (error: unknown) {
 		if (isErrnoException(error) && error.code === "ENOENT") {
-			return;
+			return undefined;
 		}
 		throw new CrustStoreError(
 			"IO",
 			`Failed to inspect store file: ${filePath}`,
 			{ path: filePath, operation },
 			error,
-		);
-	}
-	if (stats.isSymbolicLink()) {
-		throw new CrustStoreError(
-			"PATH",
-			`Refusing store file that is a symbolic link: ${filePath}. A strict store never reads or writes through a link; remove the link yourself.`,
-			{ path: filePath, reason: "symlink" },
 		);
 	}
 }
@@ -663,7 +682,7 @@ async function isStaleLock(lockPath: string): Promise<boolean> {
 
 /**
  * Runs `fn` while holding `<filePath>.lock`, an advisory lock shared by every
- * process that uses this function on the same file. A store that is not `strict` holds it
+ * process that uses this function on the same file. A store with a `fileLock` holds it
  * around each mutation of its file. It does not reenter: `fn` must not take it again.
  *
  * The lock file is created exclusively (`wx`) and holds the owner's pid and host.
@@ -674,7 +693,7 @@ async function isStaleLock(lockPath: string): Promise<boolean> {
  * shortcut: checking a lock and removing it are two steps, so two waiters that find the
  * same abandoned lock at the same instant can both take it, and a mutation running past
  * 10 seconds loses its lock; either costs lost updates, never a corrupt file. A store that
- * cannot accept that sets `strict`, which locks with `withLock` instead.
+ * cannot accept that takes a `strictLock`, which locks with `withLock` instead.
  *
  * `filePath` must be absolute, like a store's `dirPath`: a relative one would follow the working
  * directory while the call waits.

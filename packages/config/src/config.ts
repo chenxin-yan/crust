@@ -478,7 +478,7 @@ export function defineConfig<
 	const fields = Object.fromEntries(keys.map((key) => [key, RAW_VALUE]));
 	/** The store of the config file at `path`: it reads, locks and replaces the file. */
 	const storeAt = async (path: string) => {
-		const { createStore } = await import("@crustjs/store");
+		const { createStore, fileLock } = await import("@crustjs/store");
 		const { basename, dirname, sep } = process.getBuiltinModule("node:path");
 		return createStore({
 			// With the separator: the store takes a `dirPath` ending in `.json` for a file's path, and a
@@ -487,6 +487,7 @@ export function defineConfig<
 			name: basename(path, `.${fileExtension}`),
 			fields,
 			format,
+			lock: fileLock(),
 		});
 	};
 	/** The settings the file at `path` holds; a missing file holds none. */

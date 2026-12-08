@@ -34,20 +34,22 @@ createStore({
 });
 `;
 
-it("accepts optional schema properties under exactOptionalPropertyTypes", () => {
-	mkdirSync(join(fixtureDir, "node_modules/@crustjs"), { recursive: true });
-	symlinkSync(storePkg, join(fixtureDir, "node_modules/@crustjs/store"));
-	symlinkSync(zodPkg, join(fixtureDir, "node_modules/zod"));
-	writeFileSync(join(fixtureDir, "consumer.ts"), CONSUMER_SOURCE);
+/** Compiles `source` as a consumer of the built package would, with `options` over strict. */
+function compileConsumer(name: string, source: string, options: Record<string, boolean>) {
+	const dir = join(fixtureDir, name);
+	mkdirSync(join(dir, "node_modules/@crustjs"), { recursive: true });
+	symlinkSync(storePkg, join(dir, "node_modules/@crustjs/store"));
+	symlinkSync(zodPkg, join(dir, "node_modules/zod"));
+	writeFileSync(join(dir, "consumer.ts"), source);
 	writeFileSync(
-		join(fixtureDir, "tsconfig.json"),
+		join(dir, "tsconfig.json"),
 		JSON.stringify({
 			compilerOptions: {
 				module: "esnext",
 				moduleResolution: "bundler",
 				target: "esnext",
 				strict: true,
-				exactOptionalPropertyTypes: true,
+				...options,
 				noEmit: true,
 				skipLibCheck: true,
 				types: [],
@@ -55,8 +57,35 @@ it("accepts optional schema properties under exactOptionalPropertyTypes", () => 
 			include: ["consumer.ts"],
 		}),
 	);
+	const result = spawnSync(tscBin, ["-p", "."], { cwd: dir, timeout: 60_000 });
+	return { output: result.stdout.toString() + result.stderr.toString(), status: result.status };
+}
 
-	const result = spawnSync(tscBin, ["-p", "."], { cwd: fixtureDir, timeout: 60_000 });
-	expect(result.stdout.toString() + result.stderr.toString()).toBe("");
-	expect(result.status).toBe(0);
+it("accepts optional schema properties under exactOptionalPropertyTypes", () => {
+	expect(compileConsumer("exact", CONSUMER_SOURCE, { exactOptionalPropertyTypes: true })).toEqual({
+		output: "",
+		status: 0,
+	});
+});
+
+// Without strictNullChecks every type admits `undefined`, so "no lock" cannot be read off
+// `undefined extends L`: the store must still be typed by the lock it was given.
+const LOOSE_NULLS_SOURCE = `import { createStore, fileLock } from "@crustjs/store";
+
+const fields = { n: { type: "number", default: 0 } } as const;
+
+const plain = createStore({ dirPath: "/tmp", name: "plain", fields });
+void plain.write({ n: 1 });
+// @ts-expect-error -- patch needs a lock
+void plain.patch({ n: 1 });
+
+const locked = createStore({ dirPath: "/tmp", name: "locked", fields, lock: fileLock() });
+void locked.patch({ n: 1 });
+`;
+
+it("types a store by its lock for a consumer without strictNullChecks", () => {
+	expect(compileConsumer("loose", LOOSE_NULLS_SOURCE, { strictNullChecks: false })).toEqual({
+		output: "",
+		status: 0,
+	});
 });

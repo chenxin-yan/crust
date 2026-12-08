@@ -319,7 +319,7 @@ A file that is not valid JSON, has an invalid structure, or comes from a newer v
 
 ### Locks
 
-Credentials files use [`@crustjs/store`'s strict locks](/docs/modules/store#strict-stores) around every write, refresh, login, logout, and reset so concurrent processes never lose updates. If a lock cannot be acquired within `lockTimeout` (40 seconds by default), the call fails with:
+Credentials files use [`@crustjs/store`'s strict locks](/docs/modules/store#strict-lock) around every write, refresh, login, logout, and reset so concurrent processes never lose updates. If a lock cannot be acquired within `lockTimeout` (40 seconds by default), the call fails with:
 
 - `LockTimeoutError`: the owning process is still running. Try again when it finishes.
 - `LockRecoveryRequiredError`: the owner cannot be verified from this host (for example, another machine or container). Both errors carry `path`, `owner`, and `manualStep`.

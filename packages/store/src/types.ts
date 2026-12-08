@@ -6,6 +6,9 @@ import type { JsonCompatible } from "@crustjs/utils/json";
 import type { BaseValueType, ResolvePrimitive } from "@crustjs/utils/primitive";
 import type { InferOutput, StandardSchema } from "@crustjs/utils/schema";
 
+import type { CrustStoreError } from "./errors.ts";
+import type { StoreLock } from "./store-lock.ts";
+
 // ────────────────────────────────────────────────────────────────────────────
 // Primitive type vocabulary
 // ────────────────────────────────────────────────────────────────────────────
@@ -125,6 +128,7 @@ interface SchemaFieldDef {
 	type?: BaseValueType;
 	array?: true;
 	default?: never;
+	required?: never;
 	validate?: never;
 	choices?: never;
 }
@@ -140,6 +144,7 @@ interface RawFieldDef {
 	type?: never;
 	array?: never;
 	default?: never;
+	required?: never;
 	validate?: never;
 	choices?: never;
 }
@@ -147,9 +152,9 @@ interface RawFieldDef {
 /**
  * Defines a single field in a store's config schema.
  *
- * Core definitions are discriminated by `type` and `array`. Schema-backed
- * definitions use a `schema` key and cannot mix schema semantics with
- * `default` or `validate`. A raw definition, `{ raw: true }`, keeps the value as
+ * Core definitions are discriminated by `type` and `array`; one without `default` is optional
+ * unless it is `required`. Schema-backed definitions use a `schema` key and cannot mix schema
+ * semantics with `default`, `required` or `validate`. A raw definition, `{ raw: true }`, keeps the value as
  * the file holds it and takes no other key.
  *
  * @example
@@ -162,14 +167,27 @@ interface RawFieldDef {
  * ```
  */
 export type FieldDef =
-	| StringFieldDef
-	| NumberFieldDef
-	| BooleanFieldDef
-	| StringArrayFieldDef
-	| NumberArrayFieldDef
-	| BooleanArrayFieldDef
+	| OptionalOrRequired<StringFieldDef>
+	| OptionalOrRequired<NumberFieldDef>
+	| OptionalOrRequired<BooleanFieldDef>
+	| OptionalOrRequired<StringArrayFieldDef>
+	| OptionalOrRequired<NumberArrayFieldDef>
+	| OptionalOrRequired<BooleanArrayFieldDef>
 	| SchemaFieldDef
 	| RawFieldDef;
+
+/** A core definition as it is written: `required`, or free to take a `default`, never both. */
+type OptionalOrRequired<D> =
+	| (D & { required?: undefined })
+	| (D & {
+			/**
+			 * The file must hold the field: a file without it is invalid, and so is leaving it out
+			 * of a mutation. Its type has no `undefined`. Not with `default`, which already supplies
+			 * a value.
+			 */
+			required: true;
+			default?: never;
+	  });
 
 /** Record mapping field names to their definitions. */
 export type FieldsDef = Record<string, FieldDef>;
@@ -204,9 +222,9 @@ export type StoreFileObject = { readonly [key: string]: unknown };
  *
  * - **raw** → `unknown`: the value as the file's format parsed it
  * - **schema** → the schema's exact output type
- * - **array** → `primitive[]` (or `primitive[] | undefined` if no default)
- * - **has default** → `primitive` (guaranteed present)
- * - **no default** → `primitive | undefined` (optional)
+ * - **array** → `primitive[]` (or `primitive[] | undefined` if neither defaulted nor required)
+ * - **has default, or required** → `primitive` (guaranteed present)
+ * - **neither** → `primitive | undefined` (optional)
  */
 type InferFieldValue<F extends FieldDef> = F extends { raw: true }
 	? unknown
@@ -214,10 +232,10 @@ type InferFieldValue<F extends FieldDef> = F extends { raw: true }
 		? InferOutput<S>
 		: F extends { type: ValueType }
 			? F extends { array: true }
-				? F extends { default: ReadonlyArray<ResolvePrimitive<F["type"]>> }
+				? F extends { default: ReadonlyArray<ResolvePrimitive<F["type"]>> } | { required: true }
 					? Array<FieldItem<F>>
 					: Array<FieldItem<F>> | undefined
-				: F extends { default: ResolvePrimitive<F["type"]> }
+				: F extends { default: ResolvePrimitive<F["type"]> } | { required: true }
 					? FieldItem<F>
 					: FieldItem<F> | undefined
 			: never;
@@ -308,6 +326,7 @@ export interface StoreFormat {
  * Options for {@link createStore}.
  *
  * @typeParam F - The field definitions record (inferred via `const` generic).
+ * @typeParam L - The lock, when one is passed (inferred from `lock`).
  *
  * @example
  * ```ts
@@ -322,7 +341,22 @@ export interface StoreFormat {
  * });
  * ```
  */
-export interface CreateStoreOptions<F extends FieldsDef> {
+export type CreateStoreOptions<
+	F extends FieldsDef,
+	L extends StoreLock | undefined = undefined,
+> = StoreOptions<F, L> & ByLock<L, { lock: L }, unknown>;
+
+/**
+ * `Locked` when `L` is surely a lock; `Unlocked` when it is `undefined`, or a lock that may be
+ * absent. It asks whether a part of `L` is `undefined`, not whether `undefined` fits `L`: without
+ * `strictNullChecks` that is true of every type.
+ */
+export type ByLock<L, Locked, Unlocked> = [L extends undefined ? true : never] extends [never]
+	? Locked
+	: Unlocked;
+
+/** The options of {@link createStore}, each documented; {@link CreateStoreOptions} adds that `lock` is required of a store typed as locked. */
+export interface StoreOptions<F extends FieldsDef, L extends StoreLock | undefined = undefined> {
 	/**
 	 * Absolute directory path where the store JSON file is persisted.
 	 *
@@ -350,23 +384,38 @@ export interface CreateStoreOptions<F extends FieldsDef> {
 	 * Field definitions that declare the store's config schema.
 	 *
 	 * Each key maps to a {@link FieldDef}: either a core definition or a
-	 * schema-backed definition. Core fields without `default` are optional;
-	 * schema fields use the schema's exact output type.
+	 * schema-backed definition. Core fields without `default` are optional unless
+	 * `required`; schema fields use the schema's exact output type.
 	 */
 	fields: F & JsonCompatibleFields<F>;
 
 	/**
-	 * What mutations do with persisted keys not present in `fields`.
+	 * What lets several processes change parts of the file: {@link fileLock} or
+	 * {@link strictLock}, imported and passed here. With one, the store gains `update` and
+	 * `patch`, its mutations run one at a time and hold the lock, and they keep the keys the
+	 * file holds that `fields` does not declare.
+	 *
+	 * Without one, the store only replaces the whole file: `write` and `reset` are atomic and
+	 * need no lock, the last writer wins, and a write keeps no undeclared key.
+	 *
+	 * @default none
+	 */
+	lock?: L;
+
+	/**
+	 * What the mutations of a store with a `lock` do with persisted keys not present in `fields`.
 	 *
 	 * `read()` returns only the declared fields either way. When `false` (the
 	 * default), `write`, `update`, and `patch` keep unknown keys in the file, so
 	 * an older app version or another tool sharing the file never deletes
 	 * fields it does not know. Set to `true` to drop them on the next mutation,
-	 * and to write only declared keys of the state a mutation is given.
+	 * and to write only declared keys of the state a mutation is given. A store
+	 * without a `lock` always writes only its declared keys, so it takes no `pruneUnknown`.
 	 *
 	 * @default false
 	 */
-	pruneUnknown?: boolean | undefined;
+	// By each part of `L`, so options that may hold a lock may set it.
+	pruneUnknown?: (L extends undefined ? never : boolean) | undefined;
 
 	/**
 	 * Persistence visibility for store writes.
@@ -386,45 +435,21 @@ export interface CreateStoreOptions<F extends FieldsDef> {
 	 * regardless of `umask`. Directory bits apply only when a write creates the
 	 * directory; pre-existing directories are left untouched.
 	 *
+	 * A store with a {@link strictLock} is always private: any other `access` is a
+	 * `DEFINITION` error.
+	 *
 	 * @default "default"
 	 * @example "private"
 	 * @example { file: 0o600, directory: 0o700 }
 	 */
 	access?: StoreAccess | undefined;
-
-	/**
-	 * For a file that must not lose an update and must stay private, such as credentials.
-	 *
-	 * - Mutations lock with `withLock`: a lock is never taken from a process that may still
-	 *   run, so a waiter fails with `LOCK` after `lockTimeout` instead.
-	 * - A store file that is a symbolic link is refused with `PATH` by every operation, on every
-	 *   platform.
-	 * - On POSIX, an existing directory must be owned by the current user and not writable by
-	 *   group or other users; otherwise reads and mutations fail with `PATH`, before any file is
-	 *   read or created.
-	 * - Implies `access: "private"`; any other `access` is a `DEFINITION` error.
-	 *
-	 * Every process that opens the file must set it: a default store still takes a lock over
-	 * after 10 seconds.
-	 *
-	 * @default false
-	 */
-	strict?: boolean | undefined;
-
-	/**
-	 * Milliseconds a strict store's mutation waits for the lock before failing with `LOCK`.
-	 * Ignored unless `strict` is set.
-	 *
-	 * @default 40000
-	 */
-	lockTimeout?: number | undefined;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
 // StoreMutationOptions — Per-call mutation options
 // ────────────────────────────────────────────────────────────────────────────
 
-/** Options for {@link Store.write}, {@link Store.update}, {@link Store.patch}, and {@link Store.reset}. */
+/** Options for the mutations of a {@link LockedStore}. */
 export interface StoreMutationOptions {
 	/**
 	 * Stops a mutation that is still waiting, behind earlier mutations of the same file or for
@@ -443,7 +468,7 @@ export interface StoreMutationOptions {
  * and schema output, and returns an updated config. Invalid current state
  * rejects before this callback runs; use `write` or `patch` to initialize or repair it.
  *
- * Used by {@link Store.update}, which also validates the result before persistence.
+ * Used by {@link LockedStore.update}, which also validates the result before persistence.
  *
  * @example
  * ```ts
@@ -460,13 +485,21 @@ export type StoreUpdater<TConfig> = (current: TConfig) => NoInfer<TConfig>;
 // ────────────────────────────────────────────────────────────────────────────
 
 /**
+ * What {@link Store.safeRead} found: no file, a valid one with its config, or a file that could
+ * not be read as one with the error that says why.
+ */
+export type StoreReadResult<TConfig> =
+	| { readonly status: "missing" }
+	| { readonly status: "valid"; readonly config: TConfig }
+	| { readonly status: "invalid"; readonly error: CrustStoreError };
+
+/**
  * A typed async config store returned by {@link createStore}.
  *
- * Provides `read`, `write`, `update`, `patch`, and `reset` operations for a
- * single typed config object persisted as JSON on the local filesystem.
- * `write`, `update`, `patch`, and `reset` on the same file run one at a time in
- * call order, across store instances in one process, and hold an advisory lock
- * file (`<name>.json.lock`) across processes.
+ * Provides `read`, `safeRead`, `write`, and `reset` for a single typed config object persisted
+ * on the local filesystem. `write` and `reset` replace or remove the whole file atomically, so
+ * they need no lock: of two writers, the last wins. Pass a `lock` to {@link createStore} for a
+ * {@link LockedStore}, which changes parts of the file.
  *
  * @typeParam TConfig - The inferred config shape from field definitions.
  *
@@ -483,18 +516,20 @@ export type StoreUpdater<TConfig> = (current: TConfig) => NoInfer<TConfig>;
  *
  * const config = await store.read();
  * await store.write({ theme: "dark", verbose: true });
- * await store.update((c) => ({ ...c, theme: "dark" }));
- * await store.patch({ theme: "dark" });
  * await store.reset();
  * ```
  */
 export interface Store<TConfig> {
+	/** Absolute path of the store's file, resolved from `dirPath` and `name`. */
+	readonly filePath: string;
+
 	/**
 	 * Reads the persisted config, applying field defaults for missing keys and
 	 * returning successful schema output (including transforms) without writing.
 	 *
-	 * Always returns a value — fields with defaults are guaranteed present,
-	 * fields without defaults may be `undefined`.
+	 * Fields with defaults are guaranteed present; fields that are neither defaulted nor
+	 * `required` may be `undefined`. No file reads as the defaults, which a store with a
+	 * `required` field rejects with `VALIDATION`: use {@link Store.safeRead} to tell the two apart.
 	 *
 	 * When fields have `validate` functions, the merged config is validated
 	 * after defaults are applied. Invalid persisted config fails loudly.
@@ -507,7 +542,69 @@ export interface Store<TConfig> {
 	read(): Promise<TConfig>;
 
 	/**
-	 * Atomically persists the full config object.
+	 * {@link Store.read}, reporting what it found instead of throwing for it:
+	 *
+	 * - `missing`: nothing is at the path.
+	 * - `valid`: there is a file and `read()` accepts it; `config` is what `read()` returns.
+	 * - `invalid`: there is a file and `read()` rejects it, or the path cannot be read (a link to
+	 *   nothing, a directory, no permission); `error` is the `CrustStoreError` that says why.
+	 *
+	 * @throws What is not a `CrustStoreError`, as `read()` does.
+	 */
+	safeRead(): Promise<StoreReadResult<TConfig>>;
+
+	/**
+	 * Atomically replaces the file with the full config object, written with only its declared keys.
+	 *
+	 * When fields have `validate` functions, the config is validated before
+	 * persistence.
+	 *
+	 * @param config - The complete config to persist.
+	 * @returns The persisted config, including schema transformations.
+	 * @throws {CrustStoreError} `VALIDATION` if field validation fails.
+	 * @throws {CrustStoreError} `IO` on filesystem write failures.
+	 */
+	write(config: NoInfer<TConfig>): Promise<TConfig>;
+
+	/**
+	 * Removes the persisted config file, returning the store to
+	 * defaults-on-read behavior. On POSIX the directory is flushed before it resolves, so the
+	 * reset survives a power loss.
+	 *
+	 * @throws {CrustStoreError} `IO` on filesystem deletion failures.
+	 */
+	reset(): Promise<void>;
+}
+
+/**
+ * The store {@link createStore} returns when it is given a `lock`: a {@link Store} that also
+ * changes parts of the file with `update` and `patch`.
+ *
+ * `write`, `update`, `patch`, and `reset` on the same file run one at a time in
+ * call order, across store instances in one process, and hold the lock across processes.
+ *
+ * @typeParam TConfig - The inferred config shape from field definitions.
+ *
+ * @example
+ * ```ts
+ * const store = createStore({
+ *   dirPath: configDir("my-cli"),
+ *   name: "config",
+ *   fields: {
+ *     theme: { type: "string", default: "light" },
+ *     verbose: { type: "boolean", default: false },
+ *   },
+ *   lock: fileLock(),
+ * });
+ *
+ * await store.update((c) => ({ ...c, theme: "dark" }));
+ * await store.patch({ verbose: true });
+ * ```
+ */
+export interface LockedStore<TConfig> extends Store<TConfig> {
+	/**
+	 * Atomically persists the full config object, keeping the keys the file holds that `fields`
+	 * does not declare unless the store has `pruneUnknown`.
 	 *
 	 * When fields have `validate` functions, the config is validated before
 	 * persistence.
@@ -542,11 +639,11 @@ export interface Store<TConfig> {
 	 * Applies a partial update to the current config and persists.
 	 *
 	 * Only the provided keys are updated; everything else is preserved.
-	 * Unlike {@link Store.update}, the current config has core defaults and coercion
+	 * Unlike {@link LockedStore.update}, the current config has core defaults and coercion
 	 * applied but has not undergone full field validation, allowing repairs. The
 	 * merged result is validated before persistence. Explicit `undefined` is rejected
-	 * for defaulted core fields; optional core fields and schema-owned optionality
-	 * remain supported. Like {@link Store.update}, the read-modify-write is
+	 * for defaulted and `required` core fields; optional core fields and schema-owned optionality
+	 * remain supported. Like {@link LockedStore.update}, the read-modify-write is
 	 * serialized and locked.
 	 *
 	 * @param partial - A partial subset of the config to merge in.

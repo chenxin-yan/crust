@@ -2,7 +2,6 @@
 // @crustjs/store — createStore factory and async object-store API
 // ────────────────────────────────────────────────────────────────────────────
 
-import { isErrnoException } from "@crustjs/utils/error";
 import { parseJsonText } from "@crustjs/utils/json";
 import { tryCoerceNumber } from "@crustjs/utils/primitive";
 import { normalizeStandardIssues } from "@crustjs/utils/schema";
@@ -10,27 +9,28 @@ import type { StandardSchema } from "@crustjs/utils/schema";
 
 import { CrustStoreError } from "./errors.ts";
 import type { ValidationErrorDetails } from "./errors.ts";
-import { checkDirectory, checkLockTimeout, withOperationLock } from "./lock.ts";
-import { applyFieldDefaults, inFileOrder, setDocumentValue, withUnknownKeys } from "./merge.ts";
+import { applyFieldDefaults, setDocumentValue } from "./merge.ts";
 import { resolveStorePath } from "./path.ts";
 import {
 	deleteJson,
 	MAX_FILE_BYTES,
 	readJson,
-	refuseSymlink,
-	withFileLock,
+	refuseDanglingLink,
 	writeJson,
 } from "./persistence.ts";
 import type { WriteJsonOptions } from "./persistence.ts";
+import { storeLock } from "./store-lock.ts";
+import type { StoreCore, StoreLock } from "./store-lock.ts";
 import type {
+	ByLock,
 	CreateStoreOptions,
 	FieldDef,
 	FieldsDef,
 	InferStoreConfig,
+	LockedStore,
 	Store,
 	StoreFileObject,
-	StoreMutationOptions,
-	StoreUpdater,
+	StoreReadResult,
 	StoreValidatorIssue,
 	ValueType,
 } from "./types.ts";
@@ -73,9 +73,9 @@ function isFieldValueResult(
  * reconfigure the store.
  */
 function copyDefinition(def: FieldDef): FieldDef {
-	const { schema, raw, type, array, default: fallback, validate, choices } = def;
+	const { schema, raw, type, array, default: fallback, required, validate, choices } = def;
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Each property is the caller's definition's own answer, read once; TypeScript cannot rebuild a `FieldDef` union member from properties read one by one, and a mix the store rejects must reach that check unchanged.
-	return { schema, raw, type, array, default: fallback, validate, choices } as FieldDef;
+	return { schema, raw, type, array, default: fallback, required, validate, choices } as FieldDef;
 }
 
 function matchesDeclaredType(def: { type: ValueType; array?: true }, value: unknown): boolean {
@@ -189,68 +189,36 @@ function jsonInstabilityIssues(document: StoreFileObject): Array<StoreValidatorI
 	return issues;
 }
 
-/** Tail of each store file's mutation queue, shared by every store instance in the process. */
-const mutationQueues = new Map<string, Promise<unknown>>();
-
-/**
- * Runs `task` after every mutation already queued for `filePath` settles, in call order.
- * An abort while queued rejects at once with `signal.reason`, and `task` never runs.
- */
-function enqueue<T>(
-	filePath: string,
-	task: () => Promise<T>,
-	signal: AbortSignal | undefined,
-): Promise<T> {
-	let started = false;
-	const run = (mutationQueues.get(filePath) ?? Promise.resolve()).then(() => {
-		started = true;
-		signal?.throwIfAborted();
-		return task();
-	});
-	const tail = run.catch(() => {});
-	mutationQueues.set(filePath, tail);
-	// The cleanup returns a boolean, so the detached chain never resolves with the caller's config.
-	void tail.then(() => mutationQueues.get(filePath) === tail && mutationQueues.delete(filePath));
-	if (signal === undefined) {
-		return run;
-	}
-	return new Promise<T>((resolve, reject) => {
-		const onAbort = () => {
-			if (!started) {
-				reject(signal.reason);
-			}
-		};
-		if (signal.aborted) {
-			onAbort();
-		}
-		signal.addEventListener("abort", onAbort, { once: true });
-		run.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-	});
-}
-
 // ────────────────────────────────────────────────────────────────────────────
 // createStore — Public factory
 // ────────────────────────────────────────────────────────────────────────────
+
+/** `instanceof` alone narrows to `CrustStoreError<any>`. */
+const isStoreError = (error: unknown): error is CrustStoreError => error instanceof CrustStoreError;
 
 /**
  * Creates a typed async config store backed by a local JSON file.
  *
  * The store resolves its file path once at creation time from `dirPath` and
- * `name`. Core field definitions infer from `type` and `default`;
+ * `name`. Core field definitions infer from `type`, `default` and `required`;
  * schema-backed fields use the Standard Schema's exact output type.
  *
+ * Without a `lock` the store replaces the whole file: it has `read`, `safeRead`, `write` and
+ * `reset`. With {@link fileLock} or {@link strictLock} it also changes parts of the file, with
+ * `update` and `patch`.
+ *
  * @typeParam F - Field definitions record (inferred via `const` generic).
+ * @typeParam L - The lock, when one is passed (inferred from `lock`).
  * @param options - Store configuration options.
- * @returns A {@link Store} instance with `read`, `write`, `update`, `patch`, and `reset` methods.
+ * @returns A {@link Store}, or a {@link LockedStore} when `lock` is passed.
  * @throws {CrustStoreError} `PATH` if `dirPath` or `name` is invalid.
- * @throws {CrustStoreError} `DEFINITION` if a field mixes `schema` with `default` or `validate`,
- *   a field's `default` is outside its `choices`,
- *   `strict` is combined with a non-private `access`, or a strict store's `lockTimeout` is not a
- *   finite number of at least 0.
+ * @throws {CrustStoreError} `DEFINITION` if a field mixes `schema` with `default`, `required` or
+ *   `validate`, or `required` with `default`, a field's `default` is outside its `choices`, a
+ *   strict lock is combined with a non-private `access`, or `lock` is not a lock of this package.
  *
  * @example
  * ```ts
- * import { createStore, configDir } from "@crustjs/store";
+ * import { createStore, configDir, fileLock } from "@crustjs/store";
  *
  * const store = createStore({
  *   dirPath: configDir("my-cli"),
@@ -260,6 +228,7 @@ function enqueue<T>(
  *     verbose: { type: "boolean", default: false },
  *     token: { type: "string" },
  *   },
+ *   lock: fileLock(),
  * });
  *
  * const config = await store.read();
@@ -271,10 +240,19 @@ function enqueue<T>(
  * await store.reset();
  * ```
  */
-export function createStore<const F extends FieldsDef>(
-	options: CreateStoreOptions<F>,
-): Store<InferStoreConfig<F>> {
-	const { dirPath, name, pruneUnknown, access, strict, lockTimeout, format } = options;
+export function createStore<const F extends FieldsDef, L extends StoreLock | undefined = undefined>(
+	options: CreateStoreOptions<F, L>,
+): ByLock<L, LockedStore<InferStoreConfig<F>>, Store<InferStoreConfig<F>>> {
+	const { dirPath, name, access, format } = options;
+	const lock = options.lock?.[storeLock];
+	// Never left without the lock it was asked to take: a value this copy of the package cannot
+	// read, such as a lock from another copy, would otherwise make a store that takes none.
+	if (options.lock !== undefined && lock === undefined) {
+		throw new CrustStoreError(
+			"DEFINITION",
+			'"lock" must be a fileLock() or strictLock() from the same copy of @crustjs/store as createStore',
+		);
+	}
 	// A copy of each definition, so the validators below stay with the definitions they were made
 	// for: changing the caller's `fields` afterwards does not reconfigure the store.
 	const fields: FieldsDef = Object.fromEntries(
@@ -285,7 +263,15 @@ export function createStore<const F extends FieldsDef>(
 
 	for (const [key, def] of Object.entries(fields)) {
 		if (def.raw === true) {
-			for (const option of ["schema", "type", "array", "default", "validate", "choices"] as const) {
+			for (const option of [
+				"schema",
+				"type",
+				"array",
+				"default",
+				"required",
+				"validate",
+				"choices",
+			] as const) {
 				if (def[option] !== undefined) {
 					throw new CrustStoreError(
 						"DEFINITION",
@@ -296,7 +282,7 @@ export function createStore<const F extends FieldsDef>(
 			continue;
 		}
 		if (def.schema !== undefined) {
-			for (const option of ["default", "validate"] as const) {
+			for (const option of ["default", "required", "validate"] as const) {
 				if (def[option] !== undefined) {
 					throw new CrustStoreError(
 						"DEFINITION",
@@ -307,6 +293,12 @@ export function createStore<const F extends FieldsDef>(
 			validators.set(key, makeSchemaValidator(def.schema));
 			continue;
 		}
+		if (def.default !== undefined && def.required === true) {
+			throw new CrustStoreError(
+				"DEFINITION",
+				`field "${key}" mixes "required" with "default" — a default already supplies the value`,
+			);
+		}
 		if (def.default !== undefined && outsideChoices(def, def.default) !== undefined) {
 			throw new CrustStoreError("DEFINITION", `field "${key}" has a default outside its choices`);
 		}
@@ -316,24 +308,19 @@ export function createStore<const F extends FieldsDef>(
 		}
 	}
 
-	// A strict store creates its directory (0700) and file (0600) with private bits only. An existing
-	// directory is accepted unless group or others can write to it, it is a symbolic link, or another
-	// user owns it (checkDirectory).
-	if (strict === true && access !== undefined && access !== "private") {
+	// A strict lock's store creates its directory (0700) and file (0600) with private bits only.
+	if (lock?.private === true && access !== undefined && access !== "private") {
 		throw new CrustStoreError(
 			"DEFINITION",
-			`a strict store is always private: "strict" cannot be combined with access ${JSON.stringify(access)}`,
+			`a store with a strict lock is always private: it cannot be combined with access ${JSON.stringify(access)}`,
 		);
-	}
-	if (strict === true) {
-		checkLockTimeout("lockTimeout", lockTimeout);
 	}
 
 	const filePath = resolveStorePath(dirPath, name, format?.extension);
 
 	// Permission bits forwarded to every write (default → platform behavior).
 	const writeOptions: WriteJsonOptions =
-		access === "private" || strict === true
+		access === "private" || lock?.private === true
 			? { fileMode: 0o600, directoryMode: 0o700 }
 			: access === undefined || access === "default"
 				? {}
@@ -399,7 +386,7 @@ export function createStore<const F extends FieldsDef>(
 			const value = Object.hasOwn(mutableState, key) ? mutableState[key] : undefined;
 
 			if (value === undefined && def.schema === undefined) {
-				if (def.default !== undefined) {
+				if (def.default !== undefined || def.required === true) {
 					issues.push({ message: expectedTypeMessage(def), path: key });
 				}
 				continue;
@@ -507,56 +494,43 @@ export function createStore<const F extends FieldsDef>(
 		return normalizeStateTypes(applyFieldDefaults(persisted, fields));
 	}
 
-	/** Locked across processes; the caller serializes it within the process with enqueue. */
-	function runLocked<T>(
-		operation: "write" | "delete",
-		task: () => Promise<T>,
-		signal: AbortSignal | undefined,
-	): Promise<T> {
-		if (strict !== true) {
-			const { directoryMode } = writeOptions;
-			return withFileLock(filePath, task, { operation, directoryMode, signal });
-		}
-		const checkedTask = async () => {
-			await refuseSymlink(filePath, operation);
-			return task();
-		};
-		return withOperationLock(operation, filePath, checkedTask, {
-			signal,
-			timeout: lockTimeout,
-		});
-	}
-
-	/** A write, serialized within the process, then locked across processes. */
-	function mutate<T>(task: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-		return enqueue(filePath, () => runLocked("write", task, signal), signal);
-	}
-
 	async function read(): Promise<Config> {
-		if (strict === true) {
-			// A file in a directory others can write to may have been planted by them.
-			await checkDirectory(filePath, "read");
-			await refuseSymlink(filePath, "read");
-		}
+		await lock?.beforeRead?.(filePath);
 		return (await runFieldValidators(toDocument(await readPersisted()), "read")).config;
+	}
+
+	async function safeRead(): Promise<StoreReadResult<Config>> {
+		try {
+			await lock?.beforeRead?.(filePath);
+			const persisted = await readPersisted();
+			if (persisted === undefined) {
+				await refuseDanglingLink(filePath);
+				return { status: "missing" };
+			}
+			const { config } = await runFieldValidators(toDocument(persisted), "read");
+			return { status: "valid", config };
+		} catch (error) {
+			if (isStoreError(error)) {
+				return { status: "invalid", error };
+			}
+			throw error;
+		}
 	}
 
 	async function persist(
 		config: Readonly<Partial<Config>>,
 		operation: Exclude<ValidationErrorDetails["operation"], "read">,
-		persisted: StoreFileObject | undefined,
+		prune: boolean,
+		arrange?: (normalized: StoreFileObject) => StoreFileObject,
 	): Promise<Config> {
-		// A caller past the types may pass undeclared keys; with pruneUnknown they are not written.
+		// A caller past the types may pass undeclared keys; pruned, they are not written.
 		const normalized = normalizeStateTypes(
-			pruneUnknown === true
+			prune
 				? Object.fromEntries(Object.entries(config).filter(([key]) => Object.hasOwn(fields, key)))
 				: config,
 		);
 		const { config: validated } = await runFieldValidators(normalized, operation);
-		const output = inFileOrder(
-			pruneUnknown === true ? normalized : withUnknownKeys(normalized, persisted, fields),
-			persisted,
-		);
+		const output = arrange === undefined ? normalized : arrange(normalized);
 		const json =
 			format === undefined
 				? `${JSON.stringify(output, null, "\t")}\n`
@@ -577,65 +551,30 @@ export function createStore<const F extends FieldsDef>(
 		return validated;
 	}
 
-	function write(config: Config, { signal }: StoreMutationOptions = {}): Promise<Config> {
-		return mutate(async () => {
-			// write() replaces a corrupt file, which leaves no unknown keys to keep.
-			const persisted =
-				pruneUnknown === true
-					? undefined
-					: await readPersisted().catch((error: unknown) => {
-							if (error instanceof CrustStoreError && error.is("PARSE")) {
-								return undefined;
-							}
-							throw error;
-						});
-			return persist(config, "write", persisted);
-		}, signal);
-	}
-
-	function update(
-		updater: StoreUpdater<Config>,
-		{ signal }: StoreMutationOptions = {},
-	): Promise<Config> {
-		return mutate(async () => {
-			const persisted = await readPersisted();
-			const { config: current } = await runFieldValidators(toDocument(persisted), "read");
-			return persist(updater(current), "update", persisted);
-		}, signal);
-	}
-
-	function patch(partial: Partial<Config>, { signal }: StoreMutationOptions = {}): Promise<Config> {
-		return mutate(async () => {
-			const persisted = await readPersisted();
-			return persist({ ...toDocument(persisted), ...partial }, "patch", persisted);
-		}, signal);
-	}
-
-	function reset({ signal }: StoreMutationOptions = {}): Promise<void> {
-		return enqueue(
+	if (lock === undefined) {
+		// The whole file, replaced or removed in one step: of two writers, the last wins.
+		const store: Store<Config> = {
 			filePath,
-			async () => {
-				// No directory means no store file: the reset is complete, and none is created. It does
-				// not run the delete, which would be unlocked once another process creates the store.
-				// lstat, so a dangling link at the directory path still meets the directory checks.
-				if (strict === true) {
-					const dir = process.getBuiltinModule("node:path").dirname(filePath);
-					const missing = await process
-						.getBuiltinModule("node:fs/promises")
-						.lstat(dir)
-						.then(
-							() => false,
-							(error: unknown) => isErrnoException(error) && error.code === "ENOENT",
-						);
-					if (missing) {
-						return;
-					}
-				}
-				return runLocked("delete", () => deleteJson(filePath), signal);
-			},
-			signal,
-		);
+			read,
+			safeRead,
+			write: (config) => persist(config, "write", true),
+			reset: () => deleteJson(filePath),
+		};
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Without a lock, `L` is `undefined` and the return type is `Store`; TypeScript does not resolve the conditional type from the runtime check.
+		return store as ReturnType<typeof createStore<F, L>>;
 	}
 
-	return { read, write, update, patch, reset };
+	const core: StoreCore<Config> = {
+		filePath,
+		fields,
+		pruneUnknown: options.pruneUnknown === true,
+		directoryMode: writeOptions.directoryMode,
+		readPersisted,
+		toDocument,
+		validate: runFieldValidators,
+		persist,
+	};
+	// A LockedStore is a Store too, so it fits the return type whichever way `L` resolves.
+	const store: LockedStore<Config> = { filePath, read, safeRead, ...lock.mutations(core) };
+	return store;
 }

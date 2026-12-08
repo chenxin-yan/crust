@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 
 import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { createStore } from "../src/index.ts";
+import { createStore, strictLock } from "../src/index.ts";
 import { readNotes } from "./helpers.ts";
 
 // A strict store never takes a lock from a process that may still run: these tests suspend or
@@ -68,13 +68,12 @@ fs.open = async (path, flags, ...rest) => {
 	return handle;
 };
 syncBuiltinESMExports();
-const { createStore } = await import(${JSON.stringify(storeEntry)});
+const { createStore, strictLock } = await import(${JSON.stringify(storeEntry)});
 const store = createStore({
 	dirPath,
 	name: "notes",
 	fields: { notes: { type: "string", array: true, default: [] } },
-	strict: true,
-	lockTimeout: Number(timeout),
+	lock: strictLock({ timeout: Number(timeout) }),
 });
 await store.update((current) => ({ notes: [...current.notes, id] }));
 `;
@@ -145,8 +144,7 @@ const notesStore = (timeout: number) =>
 		dirPath,
 		name: "notes",
 		fields: { notes: { type: "string", array: true, default: [] } },
-		strict: true,
-		lockTimeout: timeout,
+		lock: strictLock({ timeout }),
 	});
 const notes = () => readNotes(join(dirPath, "notes.json"));
 

@@ -26,6 +26,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { z } from "zod";
 
 import { CrustStoreError } from "./errors.ts";
+import { fileLock, strictLock } from "./locked-store.ts";
+import type { StoreLock } from "./store-lock.ts";
 import { createStore } from "./store.ts";
 import type { FieldsDef, StoreFileObject } from "./types.ts";
 
@@ -76,6 +78,7 @@ describe("createStore", () => {
 				name: "auth",
 				fields: BASIC_FIELDS,
 				access: "private",
+				lock: fileLock(),
 			});
 
 			const previous = process.umask(0o000);
@@ -96,7 +99,7 @@ describe("createStore", () => {
 		const fields = {
 			name: { type: "string", validate: (value: string) => void seen.push(value) },
 		} as const;
-		const store = createStore({ dirPath: tempDir, name: "config", fields });
+		const store = createStore({ dirPath: tempDir, name: "config", fields, lock: fileLock() });
 		// Replacing the caller's definition afterwards does not reconfigure the store.
 		Object.assign(fields, { name: { type: "number" } });
 		expect(await store.write({ name: "a" })).toEqual({ name: "a" });
@@ -116,6 +119,7 @@ describe("createStore", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields: { region: new Region() },
+			lock: fileLock(),
 		});
 
 		await expect(store.write({ region: "bad" })).rejects.toMatchObject({ code: "VALIDATION" });
@@ -141,6 +145,7 @@ describe("store.read", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields: BASIC_FIELDS,
+			lock: fileLock(),
 		});
 
 		await expect(store.read()).rejects.toMatchObject({ name: "CrustStoreError", code: "PARSE" });
@@ -154,6 +159,7 @@ describe("store.read", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields: VALIDATED_FIELDS,
+			lock: fileLock(),
 		});
 
 		await expect(store.read()).rejects.toMatchObject({
@@ -177,6 +183,7 @@ describe("store.read", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields,
+			lock: fileLock(),
 		});
 
 		// Should not throw — token is undefined, validation is skipped
@@ -199,6 +206,7 @@ describe("store.read", () => {
 				enabled: { type: "boolean", default: false },
 				ports: { type: "number", array: true, default: [] },
 			},
+			lock: fileLock(),
 		});
 
 		expect(await store.read()).toEqual({ retries: 42, enabled: true, ports: [3000, 8080] });
@@ -215,6 +223,7 @@ describe("store.read", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields: { on: { type: "boolean" }, all: { type: "boolean", array: true } },
+			lock: fileLock(),
 		});
 
 		expect(await store.read()).toEqual({ on: value, all: [value] });
@@ -228,6 +237,7 @@ describe("store.read", () => {
 				dirPath: tempDir,
 				name: "config",
 				fields: { on: { type: "boolean" }, all: { type: "boolean", array: true } },
+				lock: fileLock(),
 			});
 
 			const issues = [
@@ -251,6 +261,7 @@ describe("store.read", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields: { port: { type: "number" } },
+			lock: fileLock(),
 		});
 
 		await expect(store.read()).rejects.toMatchObject({
@@ -273,6 +284,7 @@ describe("store.read", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields: { tags: { type: "string", array: true } },
+			lock: fileLock(),
 		});
 
 		await expect(store.read()).rejects.toMatchObject({
@@ -291,6 +303,7 @@ describe("store.read", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields: { port: { type: "number" } },
+			lock: fileLock(),
 		});
 
 		const error = await store.read().catch((error_: unknown) => error_);
@@ -313,6 +326,7 @@ describe("store.read", () => {
 				region: { type: "string", choices: ["us", "eu"] },
 				tags: { type: "string", array: true, choices: ["a", "b"] },
 			},
+			lock: fileLock(),
 		});
 
 		await expect(store.read()).rejects.toMatchObject({
@@ -336,6 +350,7 @@ describe("store.read", () => {
 				dirPath: tempDir,
 				name: "config",
 				fields: { region: { type: "string", choices: ["us"], default: "eu" } },
+				lock: fileLock(),
 			}),
 		).toThrow(expect.objectContaining({ code: "DEFINITION" }));
 	});
@@ -354,6 +369,7 @@ describe("store.read", () => {
 					},
 				},
 			},
+			lock: fileLock(),
 		});
 
 		await expect(store.write({ regions: ["us"] })).rejects.toMatchObject({
@@ -370,6 +386,7 @@ describe("store.read", () => {
 			fields: {
 				region: { type: "string", choices: ["us", "eu"], validate: () => ({ value: "mars" }) },
 			},
+			lock: fileLock(),
 		});
 
 		await expect(store.write({ region: "us" })).rejects.toMatchObject({
@@ -384,7 +401,12 @@ describe("store.read", () => {
 // ────────────────────────────────────────────────────────────────────────────
 
 const blobStore = () =>
-	createStore({ dirPath: tempDir, name: "config", fields: { blob: { type: "string" } } });
+	createStore({
+		dirPath: tempDir,
+		name: "config",
+		fields: { blob: { type: "string" } },
+		lock: fileLock(),
+	});
 /** A `blob` whose file, as the store writes it, is `bytes` long. */
 const blobOf = (bytes: number) =>
 	"x".repeat(bytes - `${JSON.stringify({ blob: "" }, null, "\t")}\n`.length);
@@ -520,6 +542,7 @@ describe("format", () => {
 			name: "state",
 			fields: { region: { type: "string" }, runs: { type: "number", default: 0 } },
 			format: lines,
+			lock: fileLock(),
 		});
 
 	it("reads and writes <name>.<extension> through the format's parse and stringify", async () => {
@@ -556,6 +579,7 @@ describe("format", () => {
 			name: "state",
 			fields: {},
 			format: { ...lines, parse: () => ["a"] },
+			lock: fileLock(),
 		});
 		await expect(list.read()).rejects.toMatchObject({
 			code: "PARSE",
@@ -571,6 +595,7 @@ describe("format", () => {
 			name: "state",
 			fields: { region: { type: "string" } },
 			format: { ...lines, parse: async () => [] },
+			lock: fileLock(),
 		});
 		const notAnObject = { code: "PARSE", message: `Expected an object in store file: ${path}` };
 
@@ -587,6 +612,7 @@ describe("format", () => {
 			name: "state",
 			fields: { region: { type: "string" } },
 			format: { ...lines, parse: async (text: string) => lines.parse(text) },
+			lock: fileLock(),
 		});
 
 		await expect(store.read()).rejects.toMatchObject({
@@ -604,6 +630,7 @@ describe("format", () => {
 			name: "state",
 			fields: {},
 			format: { extension: "cfg", parse: JSON.parse, stringify: JSON.stringify },
+			lock: fileLock(),
 		});
 		await writeFile(path, "{ nonsense");
 		await expect(json.read()).rejects.toMatchObject({
@@ -630,6 +657,7 @@ describe("format", () => {
 					return "region = us\n";
 				},
 			},
+			lock: fileLock(),
 		});
 		await writeFile(join(tempDir, "state.conf"), "region = eu\n");
 		await store.patch({ region: "us" });
@@ -643,6 +671,7 @@ describe("format", () => {
 			name: "state",
 			fields: { when: { raw: true } },
 			format: { ...lines, parse: () => ({ when }) },
+			lock: fileLock(),
 		});
 		await writeFile(join(tempDir, "state.conf"), "when = then\n");
 		expect((await store.read()).when).toBe(when);
@@ -656,6 +685,7 @@ describe("format", () => {
 			name: "state",
 			fields: { region: { type: "string" } },
 			format: { ...lines, parse: () => undefined },
+			lock: fileLock(),
 		});
 		await expect(store.read()).rejects.toMatchObject({ code: "PARSE" });
 		await expect(store.patch({ region: "us" })).rejects.toMatchObject({ code: "PARSE" });
@@ -664,13 +694,24 @@ describe("format", () => {
 
 	it.each(["", ".conf", "a/b", String.raw`a\b`])("refuses the extension %j", (extension) => {
 		expect(() =>
-			createStore({ dirPath: tempDir, name: "state", fields: {}, format: { ...lines, extension } }),
+			createStore({
+				dirPath: tempDir,
+				name: "state",
+				fields: {},
+				format: { ...lines, extension },
+				lock: fileLock(),
+			}),
 		).toThrow(expect.objectContaining({ code: "PATH" }));
 	});
 });
 
 const rawStore = () =>
-	createStore({ dirPath: tempDir, name: "config", fields: { extra: { raw: true } } });
+	createStore({
+		dirPath: tempDir,
+		name: "config",
+		fields: { extra: { raw: true } },
+		lock: fileLock(),
+	});
 
 describe("raw fields", () => {
 	it("reads the value as the file holds it, with no default or check", async () => {
@@ -703,8 +744,10 @@ describe("raw fields", () => {
 	])("refuses a raw field with %s", (option, def) => {
 		const fields: FieldsDef = {};
 		Object.assign(fields, { extra: def });
-		// @ts-expect-error -- a widened FieldsDef may hold a schema whose output is not JSON data
-		expect(() => createStore({ dirPath: tempDir, name: "config", fields })).toThrow(
+		expect(() =>
+			// @ts-expect-error -- a widened FieldsDef may hold a schema whose output is not JSON data
+			createStore({ dirPath: tempDir, name: "config", fields, lock: fileLock() }),
+		).toThrow(
 			expect.objectContaining({
 				code: "DEFINITION",
 				message: `field "extra" mixes "raw" with "${option}" — a raw field keeps the value as the file holds it`,
@@ -719,7 +762,12 @@ describe("raw fields", () => {
 
 describe("store.write", () => {
 	it("should produce tab-indented JSON ending in a newline", async () => {
-		const store = createStore({ dirPath: tempDir, name: "config", fields: BASIC_FIELDS });
+		const store = createStore({
+			dirPath: tempDir,
+			name: "config",
+			fields: BASIC_FIELDS,
+			lock: fileLock(),
+		});
 		await store.write({ theme: "dark", verbose: true });
 
 		const raw = await readFile(join(tempDir, "config.json"), "utf8");
@@ -729,7 +777,12 @@ describe("store.write", () => {
 	it("keeps the file's key order, with new keys after it", async () => {
 		const filePath = join(tempDir, "config.json");
 		await writeFile(filePath, JSON.stringify({ verbose: true, other: 1, theme: "dark" }));
-		const store = createStore({ dirPath: tempDir, name: "config", fields: BASIC_FIELDS });
+		const store = createStore({
+			dirPath: tempDir,
+			name: "config",
+			fields: BASIC_FIELDS,
+			lock: fileLock(),
+		});
 		const keys = async () => {
 			const document = parseJsonText(await readFile(filePath, "utf8"));
 			if (!isJsonObject(document)) {
@@ -754,6 +807,7 @@ describe("store.write", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields: VALIDATED_FIELDS,
+			lock: fileLock(),
 		});
 
 		await expect(store.write({ port: 99_999, host: "localhost" })).rejects.toMatchObject({
@@ -785,6 +839,7 @@ describe("store.write", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields,
+			lock: fileLock(),
 		});
 
 		const malformedConfig: { port: number } = JSON.parse('{"port":"8080"}');
@@ -811,6 +866,7 @@ describe("store.update", () => {
 				count: { schema: z.coerce.number() },
 				payload: { schema: z.object({ name: z.string().default("anonymous") }) },
 			},
+			lock: fileLock(),
 		});
 		const expected = { count: 42, payload: { name: "anonymous" } };
 		expect(await store.read()).toEqual(expected);
@@ -827,6 +883,7 @@ describe("store.update", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields: { token: { schema: z.string() }, count: { type: "number", default: 0 } },
+			lock: fileLock(),
 		});
 		let calls = 0;
 		const update = () =>
@@ -855,8 +912,13 @@ describe("store.update", () => {
 				},
 			},
 		};
-		// @ts-expect-error -- a widened FieldsDef may hold a schema whose output is not JSON data
-		const store = createStore<FieldsDef>({ dirPath: tempDir, name: "config", fields });
+		const store = createStore<FieldsDef, StoreLock>({
+			dirPath: tempDir,
+			name: "config",
+			// @ts-expect-error -- a widened FieldsDef may hold a schema whose output is not JSON data
+			fields,
+			lock: fileLock(),
+		});
 		await expect(
 			store.update(() => {
 				throw new Error("the updater ran");
@@ -879,6 +941,7 @@ describe("store.patch", () => {
 				token: { type: "string" },
 				optional: { schema: z.string().optional() },
 			},
+			lock: fileLock(),
 		});
 		// @ts-expect-error -- runtime regression for input the types reject.
 		await expect(store.patch({ enabled: undefined })).rejects.toMatchObject({
@@ -901,6 +964,7 @@ describe("store.patch", () => {
 			dirPath: tempDir,
 			name: "required",
 			fields: { token: { schema: z.string() } },
+			lock: fileLock(),
 		});
 		// @ts-expect-error -- runtime regression for input the types reject.
 		await expect(required.patch({ token: undefined })).rejects.toMatchObject({
@@ -916,6 +980,7 @@ describe("store.patch", () => {
 				theme: { schema: z.enum(["light", "dark"]).default("light") },
 				verbose: { type: "boolean", default: false },
 			},
+			lock: fileLock(),
 		});
 
 		await expect(store.patch({ verbose: true })).resolves.toEqual({
@@ -935,6 +1000,7 @@ describe("store lifecycle", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields: BASIC_FIELDS,
+			lock: fileLock(),
 		});
 
 		expect(await store.read()).toEqual({ theme: "light", verbose: false });
@@ -985,6 +1051,7 @@ describe("field validation", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields,
+			lock: fileLock(),
 		});
 
 		await expect(store.write({ port: 0, host: "" })).rejects.toMatchObject({
@@ -999,6 +1066,7 @@ describe("field validation", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields: { amount: { type: "number", default: 0 } },
+			lock: fileLock(),
 		});
 
 		await expect(store.write({ amount: Number.NaN })).rejects.toMatchObject({
@@ -1035,6 +1103,7 @@ describe("schema transform persistence", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields: { count: { schema: z.string().default("123").transform(Number) } },
+			lock: fileLock(),
 		});
 
 		await expect(store.read()).resolves.toEqual({ count: 123 });
@@ -1053,6 +1122,7 @@ describe("schema transform persistence", () => {
 					name: "config",
 					// @ts-expect-error -- a widened FieldsDef may hold a schema whose output is not JSON data
 					fields: malformedFields,
+					lock: fileLock(),
 				}),
 			).toThrow(expect.objectContaining({ name: "CrustStoreError", code: "DEFINITION" }));
 		}
@@ -1063,7 +1133,7 @@ describe("schema transform persistence", () => {
 			name: { schema: z.string().transform((s) => s.trim()) },
 		} as const satisfies FieldsDef;
 
-		const store = createStore({ dirPath: tempDir, name: "config", fields });
+		const store = createStore({ dirPath: tempDir, name: "config", fields, lock: fileLock() });
 
 		const persisted = await store.write({ name: "  hi  " });
 
@@ -1083,7 +1153,7 @@ describe("schema transform persistence", () => {
 			name: { schema: z.string().transform((s) => s.trim()) },
 		} as const satisfies FieldsDef;
 
-		const store = createStore({ dirPath: tempDir, name: "config", fields });
+		const store = createStore({ dirPath: tempDir, name: "config", fields, lock: fileLock() });
 
 		const result = await store.read();
 		expect(result.name).toBe("hi");
@@ -1101,7 +1171,7 @@ describe("schema transform persistence", () => {
 			x: { schema: z.string().transform((s) => s.length) },
 		} as const satisfies FieldsDef;
 
-		const store = createStore({ dirPath: tempDir, name: "config", fields });
+		const store = createStore({ dirPath: tempDir, name: "config", fields, lock: fileLock() });
 
 		const malformedConfig: { x: number } = JSON.parse('{"x":"hello"}');
 		await expect(store.write(malformedConfig)).rejects.toMatchObject({
@@ -1127,7 +1197,7 @@ describe("schema transform persistence", () => {
 			tags: { schema: z.array(z.string().transform((s) => s.trim())) },
 		} as const satisfies FieldsDef;
 
-		const store = createStore({ dirPath: tempDir, name: "config", fields });
+		const store = createStore({ dirPath: tempDir, name: "config", fields, lock: fileLock() });
 
 		await store.write({ tags: ["  a  ", "b "] });
 
@@ -1144,6 +1214,7 @@ describe("JSON serialization stability", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields: { amount: { schema: z.custom<number>(() => true) } },
+			lock: fileLock(),
 		});
 
 		await expect(store.write({ amount: Number.NaN })).rejects.toMatchObject({
@@ -1161,6 +1232,7 @@ describe("JSON serialization stability", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields: { payload: { schema: z.custom<Recursive>(() => true).optional() } },
+			lock: fileLock(),
 		});
 		const cyclic: Recursive = JSON.parse("{}");
 		cyclic.self = cyclic;
@@ -1187,6 +1259,7 @@ describe("core validator transform type enforcement", () => {
 			name: "config",
 			// JSON.parse hides the wrong-typed output — a JS caller can return any JSON value.
 			fields: { name: { type: "string", validate: () => ({ value: JSON.parse("1") }) } },
+			lock: fileLock(),
 		});
 
 		await expect(store.write({ name: "hi" })).rejects.toMatchObject({
@@ -1206,6 +1279,7 @@ describe("core validator transform type enforcement", () => {
 			dirPath: tempDir,
 			name: "config",
 			fields: { name: { type: "string", validate: (value) => ({ value: value.trim() }) } },
+			lock: fileLock(),
 		});
 		expect(await store.read()).toEqual({ name: "  hi  " });
 		const patched = await store.patch({});
@@ -1224,7 +1298,12 @@ describe("Object.prototype key names", () => {
 	it("patch preserves unknown prototype-named keys on disk by default", async () => {
 		const filePath = join(tempDir, "config.json");
 		await writeFile(filePath, PROTO_KEYS_JSON);
-		const store = createStore({ dirPath: tempDir, name: "config", fields: BASIC_FIELDS });
+		const store = createStore({
+			dirPath: tempDir,
+			name: "config",
+			fields: BASIC_FIELDS,
+			lock: fileLock(),
+		});
 
 		const patched = await store.patch({ theme: "dark" });
 
@@ -1252,6 +1331,7 @@ describe("Object.prototype key names", () => {
 					toString: { type: "number", default: 1 },
 					["__proto__"]: { type: "boolean", default: false },
 				},
+				lock: fileLock(),
 			});
 
 			const initial = await store.read();
@@ -1290,7 +1370,13 @@ describe("Object.prototype key names", () => {
 						[name, def],
 						["token", { type: "string" }],
 					] as const);
-					const store = createStore({ dirPath: tempDir, name: "config", pruneUnknown, fields });
+					const store = createStore({
+						dirPath: tempDir,
+						name: "config",
+						pruneUnknown,
+						fields,
+						lock: fileLock(),
+					});
 					const expectMissing = (document: Awaited<ReturnType<typeof store.read>>) => {
 						expect(Object.getPrototypeOf(document)).toBe(Object.prototype);
 						expect(Object.entries(document)).toEqual([[name, undefined]]);
@@ -1329,8 +1415,18 @@ describe("unknown persisted keys", () => {
 
 	it("survive every mutation by default while read() returns only declared fields", async () => {
 		const filePath = join(tempDir, "config.json");
-		const newer = createStore({ dirPath: tempDir, name: "config", fields: NEWER_FIELDS });
-		const older = createStore({ dirPath: tempDir, name: "config", fields: OLDER_FIELDS });
+		const newer = createStore({
+			dirPath: tempDir,
+			name: "config",
+			fields: NEWER_FIELDS,
+			lock: fileLock(),
+		});
+		const older = createStore({
+			dirPath: tempDir,
+			name: "config",
+			fields: OLDER_FIELDS,
+			lock: fileLock(),
+		});
 		await newer.write({ name: "Ada", theme: "solarized" });
 
 		expect(await older.read()).toEqual({ name: "Ada" });
@@ -1355,6 +1451,7 @@ describe("unknown persisted keys", () => {
 			name: "config",
 			fields: OLDER_FIELDS,
 			pruneUnknown: true,
+			lock: fileLock(),
 		});
 
 		expect(await older.read()).toEqual({ name: "Ada" });
@@ -1373,6 +1470,7 @@ describe("unknown persisted keys", () => {
 			name: "config",
 			fields: OLDER_FIELDS,
 			pruneUnknown: true,
+			lock: fileLock(),
 		});
 		// A caller past the types, such as JavaScript or a spread of a wider object.
 		const extra = { theme: "solarized" };
@@ -1388,7 +1486,12 @@ describe("unknown persisted keys", () => {
 	it("do not stop write() from replacing a corrupt file", async () => {
 		const filePath = join(tempDir, "config.json");
 		await writeFile(filePath, "{oops");
-		const store = createStore({ dirPath: tempDir, name: "config", fields: OLDER_FIELDS });
+		const store = createStore({
+			dirPath: tempDir,
+			name: "config",
+			fields: OLDER_FIELDS,
+			lock: fileLock(),
+		});
 
 		await expect(store.patch({ name: "x" })).rejects.toMatchObject({
 			code: "PARSE",
@@ -1405,7 +1508,8 @@ describe("unknown persisted keys", () => {
 
 describe("concurrent mutations", () => {
 	const COUNTER_FIELDS = { n: { type: "number", default: 0 } } as const satisfies FieldsDef;
-	const counter = () => createStore({ dirPath: tempDir, name: "counter", fields: COUNTER_FIELDS });
+	const counter = () =>
+		createStore({ dirPath: tempDir, name: "counter", fields: COUNTER_FIELDS, lock: fileLock() });
 
 	it("keeps every overlapping update and patch, across store instances", async () => {
 		const a = counter();
@@ -1545,6 +1649,7 @@ describe("concurrent mutations", () => {
 					validate: () => writeFileSync(lockPath, other),
 				},
 			},
+			lock: fileLock(),
 		});
 
 		await store.patch({ n: 1 });
@@ -1554,7 +1659,12 @@ describe("concurrent mutations", () => {
 
 	it("does not create a missing directory to reset", async () => {
 		const dirPath = join(tempDir, "missing");
-		await createStore({ dirPath, name: "counter", fields: COUNTER_FIELDS }).reset();
+		await createStore({
+			dirPath,
+			name: "counter",
+			fields: COUNTER_FIELDS,
+			lock: fileLock(),
+		}).reset();
 		expect(existsSync(dirPath)).toBe(false);
 	});
 });
@@ -1575,11 +1685,12 @@ describe("mutation signal", () => {
 			const inside = new Promise<void>((resolve) => {
 				entered = resolve;
 			});
-			const store = createStore({ dirPath, name: "counter", fields: COUNTER_FIELDS, strict });
+			const lock = () => (strict ? strictLock() : fileLock());
+			const store = createStore({ dirPath, name: "counter", fields: COUNTER_FIELDS, lock: lock() });
 			const blocker = createStore({
 				dirPath,
 				name: "counter",
-				strict,
+				lock: lock(),
 				fields: {
 					n: {
 						type: "number",
@@ -1618,7 +1729,12 @@ describe("mutation signal", () => {
 		setTimeout(() => controller.abort(reason), 50);
 
 		await expect(
-			createStore({ dirPath: tempDir, name: "counter", fields: COUNTER_FIELDS }).reset({
+			createStore({
+				dirPath: tempDir,
+				name: "counter",
+				fields: COUNTER_FIELDS,
+				lock: fileLock(),
+			}).reset({
 				signal: controller.signal,
 			}),
 		).rejects.toBe(reason);
@@ -1637,7 +1753,7 @@ describe("strict", () => {
 		dirPath = join(tempDir, "private");
 	});
 	const strictStore = () =>
-		createStore({ dirPath, name: "auth", fields: BASIC_FIELDS, strict: true });
+		createStore({ dirPath, name: "auth", fields: BASIC_FIELDS, lock: strictLock() });
 
 	it("cannot be combined with a non-private access", () => {
 		expect(() =>
@@ -1645,21 +1761,27 @@ describe("strict", () => {
 				dirPath,
 				name: "auth",
 				fields: BASIC_FIELDS,
-				strict: true,
+				lock: strictLock(),
 				access: { file: 0o640 },
 			}),
 		).toThrow(expect.objectContaining({ code: "DEFINITION" }));
 		expect(() =>
-			createStore({ dirPath, name: "auth", fields: BASIC_FIELDS, strict: true, access: "private" }),
+			createStore({
+				dirPath,
+				name: "auth",
+				fields: BASIC_FIELDS,
+				lock: strictLock(),
+				access: "private",
+			}),
 		).not.toThrow();
 	});
 
 	it.each([Number.NaN, Number.POSITIVE_INFINITY, -1])(
-		"rejects a lockTimeout of %s with DEFINITION",
-		(lockTimeout) => {
-			expect(() =>
-				createStore({ dirPath, name: "auth", fields: BASIC_FIELDS, strict: true, lockTimeout }),
-			).toThrow(expect.objectContaining({ code: "DEFINITION" }));
+		"rejects a timeout of %s with DEFINITION",
+		(timeout) => {
+			expect(() => strictLock({ timeout })).toThrow(
+				expect.objectContaining({ code: "DEFINITION" }),
+			);
 		},
 	);
 
@@ -1686,7 +1808,7 @@ describe("strict", () => {
 				dirPath: tempDir,
 				name: "auth",
 				fields: BASIC_FIELDS,
-				strict: true,
+				lock: strictLock(),
 			});
 
 			await expect(store.write({ theme: "dark", verbose: true })).rejects.toMatchObject({
@@ -1707,7 +1829,7 @@ describe("strict", () => {
 				dirPath: tempDir,
 				name: "auth",
 				fields: BASIC_FIELDS,
-				strict: true,
+				lock: strictLock(),
 			});
 
 			await expect(store.read()).rejects.toMatchObject({
@@ -1727,7 +1849,7 @@ describe("strict", () => {
 				dirPath: join(locked, "store"),
 				name: "auth",
 				fields: BASIC_FIELDS,
-				strict: true,
+				lock: strictLock(),
 			});
 			try {
 				await expect(store.read()).rejects.toMatchObject({
@@ -1750,7 +1872,7 @@ describe("strict", () => {
 				dirPath: join(locked, "store"),
 				name: "auth",
 				fields: BASIC_FIELDS,
-				strict: true,
+				lock: strictLock(),
 			});
 			try {
 				await expect(store.reset()).rejects.toMatchObject({
@@ -1852,4 +1974,245 @@ describe("strict", () => {
 		});
 		expect(await readdir(target)).toEqual([]);
 	});
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// A store without a lock
+// ────────────────────────────────────────────────────────────────────────────
+
+const configFile = () => join(tempDir, "config.json");
+const prefsFile = () => join(tempDir, "prefs.json");
+const plain = () => createStore({ dirPath: tempDir, name: "config", fields: BASIC_FIELDS });
+
+describe("a store without a lock", () => {
+	it("has only the operations that replace or read the whole file", () => {
+		const store = plain();
+		expect(store.filePath).toBe(configFile());
+		expect(Object.keys(store).toSorted()).toEqual([
+			"filePath",
+			"read",
+			"reset",
+			"safeRead",
+			"write",
+		]);
+	});
+
+	it("refuses a lock it cannot read, so a store asked to lock is never left without one", () => {
+		// What a lock from another copy of the package looks like: its code is under another symbol.
+		const foreign = { [Symbol("crust.storeLock")]: fileLock() };
+		for (const lock of [foreign, {}, true]) {
+			expect(() =>
+				// @ts-expect-error -- not a lock of this package
+				createStore({ dirPath: tempDir, name: "config", fields: BASIC_FIELDS, lock }),
+			).toThrow(expect.objectContaining({ code: "DEFINITION" }));
+		}
+	});
+
+	it("replaces the file with its declared keys, taking no lock", async () => {
+		await writeFile(configFile(), JSON.stringify({ other: 1, theme: "light", verbose: false }));
+		// A lock another process holds does not delay a write that needs none.
+		await writeFile(`${configFile()}.lock`, JSON.stringify({ pid: process.pid, host: hostname() }));
+
+		expect(await plain().write({ theme: "dark", verbose: true })).toEqual({
+			theme: "dark",
+			verbose: true,
+		});
+
+		expect(JSON.parse(await readFile(configFile(), "utf8"))).toEqual({
+			theme: "dark",
+			verbose: true,
+		});
+		expect((await readdir(tempDir)).toSorted()).toEqual(["config.json", "config.json.lock"]);
+	});
+
+	it("reads only its declared fields, and resets to the defaults", async () => {
+		await writeFile(configFile(), JSON.stringify({ theme: "dark", other: 1 }));
+		expect(await plain().read()).toEqual({ theme: "dark", verbose: false });
+
+		await plain().reset();
+		expect(existsSync(configFile())).toBe(false);
+		expect(await plain().read()).toEqual({ theme: "light", verbose: false });
+		await expect(plain().reset()).resolves.toBeUndefined();
+	});
+
+	it("rejects an invalid write and keeps the file it would replace", async () => {
+		await plain().write({ theme: "dark", verbose: true });
+		await expect(
+			// @ts-expect-error -- a value past the types
+			plain().write({ theme: 1, verbose: true }),
+		).rejects.toMatchObject({ code: "VALIDATION", details: { operation: "write" } });
+		expect(await plain().read()).toEqual({ theme: "dark", verbose: true });
+	});
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// Required fields
+// ────────────────────────────────────────────────────────────────────────────
+
+describe("required fields", () => {
+	const FIELDS = {
+		mode: { type: "string", choices: ["on", "off"], required: true },
+		note: { type: "string" },
+	} as const satisfies FieldsDef;
+	const prefs = () => createStore({ dirPath: tempDir, name: "prefs", fields: FIELDS });
+
+	it("rejects a file without the field, and no file at all", async () => {
+		const missing = { code: "VALIDATION", details: { issues: [{ path: "mode" }] } };
+		await expect(prefs().read()).rejects.toMatchObject(missing);
+		await writeFile(prefsFile(), "{}");
+		await expect(prefs().read()).rejects.toMatchObject(missing);
+		await writeFile(prefsFile(), JSON.stringify({ note: "x" }));
+		await expect(prefs().read()).rejects.toMatchObject(missing);
+
+		await writeFile(prefsFile(), JSON.stringify({ mode: "on" }));
+		expect(await prefs().read()).toEqual({ mode: "on" });
+	});
+
+	it("rejects a mutation that leaves the field out", async () => {
+		await prefs().write({ mode: "on", note: undefined });
+		const locked = createStore({
+			dirPath: tempDir,
+			name: "prefs",
+			fields: FIELDS,
+			lock: fileLock(),
+		});
+
+		// @ts-expect-error -- a required field cannot be left undefined
+		await expect(prefs().write({ note: "x" })).rejects.toMatchObject({ code: "VALIDATION" });
+		// @ts-expect-error -- a required field cannot be set to undefined
+		await expect(locked.patch({ mode: undefined })).rejects.toMatchObject({ code: "VALIDATION" });
+		expect(await locked.patch({ note: "x" })).toEqual({ mode: "on", note: "x" });
+	});
+
+	it("cannot be combined with a default", () => {
+		const fields: FieldsDef = {};
+		Object.assign(fields, { mode: { type: "string", default: "on", required: true } });
+		// @ts-expect-error -- a widened FieldsDef may hold a schema whose output is not JSON data
+		expect(() => createStore({ dirPath: tempDir, name: "prefs", fields })).toThrow(
+			expect.objectContaining({
+				code: "DEFINITION",
+				message: `field "mode" mixes "required" with "default" — a default already supplies the value`,
+			}),
+		);
+	});
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// store.safeRead
+// ────────────────────────────────────────────────────────────────────────────
+
+describe("store.safeRead", () => {
+	const FIELDS = {
+		mode: { type: "string", choices: ["on", "off"], required: true },
+		level: { type: "number", default: 1 },
+	} as const satisfies FieldsDef;
+	const stores = {
+		"without a lock": () => createStore({ dirPath: tempDir, name: "prefs", fields: FIELDS }),
+		"with a lock": () =>
+			createStore({ dirPath: tempDir, name: "prefs", fields: FIELDS, lock: fileLock() }),
+	};
+
+	describe.each(Object.entries(stores))("%s", (_name, prefs) => {
+		it("reports no file as missing, and what read() returns as valid", async () => {
+			expect(await prefs().safeRead()).toEqual({ status: "missing" });
+
+			// An undeclared key, text in a number field and a missing default are all read() accepts.
+			await writeFile(prefsFile(), JSON.stringify({ mode: "off", level: "2", extra: 1 }));
+			expect(await prefs().safeRead()).toEqual({
+				status: "valid",
+				config: await prefs().read(),
+			});
+			await writeFile(prefsFile(), JSON.stringify({ mode: "on" }));
+			expect(await prefs().safeRead()).toEqual({
+				status: "valid",
+				config: { mode: "on", level: 1 },
+			});
+		});
+
+		it.each([
+			["a file without a required field", "{}", "VALIDATION"],
+			["a misspelled key", JSON.stringify({ mod: "on" }), "VALIDATION"],
+			["a value outside the choices", JSON.stringify({ mode: "maybe" }), "VALIDATION"],
+			["a root that is not an object", "null", "PARSE"],
+			["malformed JSON", "{not-json", "PARSE"],
+		])("reports %s as invalid, with the error read() throws", async (_case, text, code) => {
+			await writeFile(prefsFile(), text);
+			const result = await prefs().safeRead();
+			expect(result).toMatchObject({ status: "invalid", error: { code } });
+			await expect(prefs().read()).rejects.toMatchObject({ code });
+		});
+
+		it("reports a path that is not a file as invalid", async () => {
+			await mkdir(prefsFile());
+			expect(await prefs().safeRead()).toMatchObject({
+				status: "invalid",
+				error: { code: "PATH" },
+			});
+		});
+
+		// Creating a symbolic link needs a privilege on Windows.
+		it.skipIf(process.platform === "win32")(
+			"reports a link to nothing as invalid, not as missing",
+			async () => {
+				await symlink(join(tempDir, "gone.json"), prefsFile());
+				expect(await prefs().safeRead()).toMatchObject({
+					status: "invalid",
+					error: { code: "PATH" },
+				});
+			},
+		);
+	});
+
+	it("reports a file created after it found none as missing, not as invalid", async () => {
+		// The open saw no file; by the time the entry is looked up, a writer has created one.
+		await writeFile(prefsFile(), JSON.stringify({ mode: "on" }));
+		const fs = process.getBuiltinModule("node:fs/promises");
+		const open = vi
+			.spyOn(fs, "open")
+			.mockRejectedValue(Object.assign(new Error("gone"), { code: "ENOENT" }));
+		try {
+			expect(await stores["without a lock"]().safeRead()).toEqual({ status: "missing" });
+		} finally {
+			open.mockRestore();
+		}
+	});
+
+	it("reports a file that cannot be read as invalid", async () => {
+		const failure = new Error("the disk failed");
+		const fs = process.getBuiltinModule("node:fs/promises");
+		const open = vi.spyOn(fs, "open").mockRejectedValue(failure);
+		try {
+			expect(await stores["without a lock"]().safeRead()).toMatchObject({
+				status: "invalid",
+				error: { code: "IO", cause: failure },
+			});
+		} finally {
+			open.mockRestore();
+		}
+	});
+
+	it.skipIf(process.platform === "win32")(
+		"reports what a strict lock refuses as invalid",
+		async () => {
+			const dirPath = join(tempDir, "private");
+			const store = createStore({
+				dirPath,
+				name: "auth",
+				fields: BASIC_FIELDS,
+				lock: strictLock(),
+			});
+			await store.write({ theme: "dark", verbose: true });
+			expect(await store.safeRead()).toEqual({
+				status: "valid",
+				config: { theme: "dark", verbose: true },
+			});
+
+			await rm(join(dirPath, "auth.json"));
+			await symlink(join(tempDir, "elsewhere.json"), join(dirPath, "auth.json"));
+			expect(await store.safeRead()).toMatchObject({
+				status: "invalid",
+				error: { code: "PATH", details: { reason: "symlink" } },
+			});
+		},
+	);
 });

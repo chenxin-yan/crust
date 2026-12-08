@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 
 import { afterAll, expect, it } from "vite-plus/test";
 
-import { createStore } from "../src/index.ts";
+import { createStore, fileLock } from "../src/index.ts";
 import { readNotes } from "./helpers.ts";
 
 // Store mutations hold an advisory lock file across processes: parallel CLI
@@ -21,18 +21,19 @@ const workDir = mkdtempSync(join(tmpdir(), "crust-store-processes-"));
 
 afterAll(() => rmSync(workDir, { recursive: true, force: true }));
 
-const CHILD_SOURCE = `import { createStore } from ${JSON.stringify(storeEntry)};
+const CHILD_SOURCE = `import { createStore, fileLock } from ${JSON.stringify(storeEntry)};
 const [dirPath, id] = process.argv.slice(2);
 const store = createStore({
 	dirPath,
 	name: "notes",
 	fields: { notes: { type: "string", array: true, default: [] } },
+	lock: fileLock(),
 });
 await store.update((current) => ({ notes: [...current.notes, id] }));
 `;
 
 // Prints "locked" from inside a mutation that then never finishes.
-const HOLDER_SOURCE = `import { createStore } from ${JSON.stringify(storeEntry)};
+const HOLDER_SOURCE = `import { createStore, fileLock } from ${JSON.stringify(storeEntry)};
 const store = createStore({
 	dirPath: process.argv[2],
 	name: "held",
@@ -46,6 +47,7 @@ const store = createStore({
 			},
 		},
 	},
+	lock: fileLock(),
 });
 await store.patch({ n: 1 });
 `;
@@ -94,6 +96,7 @@ it(
 			dirPath: workDir,
 			name: "held",
 			fields: { n: { type: "number", default: 0 } },
+			lock: fileLock(),
 		});
 		const start = Date.now();
 		expect(await store.patch({ n: 2 })).toEqual({ n: 2 });

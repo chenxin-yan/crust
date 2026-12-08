@@ -5,8 +5,17 @@ import { z } from "zod";
 
 import { withLock } from "./lock.ts";
 import type { LockOptions } from "./lock.ts";
+import { fileLock, strictLock } from "./locked-store.ts";
+import type { StoreLock } from "./store-lock.ts";
 import { createStore } from "./store.ts";
-import type { CreateStoreOptions, FieldsDef, InferStoreConfig } from "./types.ts";
+import type {
+	CreateStoreOptions,
+	FieldsDef,
+	InferStoreConfig,
+	LockedStore,
+	Store,
+	StoreReadResult,
+} from "./types.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Type-level helpers
@@ -247,7 +256,7 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Strict stores, mutation options, and withLock
+// Locked stores, mutation options, and withLock
 // ────────────────────────────────────────────────────────────────────────────
 
 {
@@ -256,8 +265,7 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 		dirPath: "/tmp",
 		name: "n",
 		fields,
-		strict: true,
-		lockTimeout: 1000,
+		lock: strictLock({ timeout: 1000 }),
 	});
 	const signal = new AbortController().signal;
 
@@ -269,8 +277,18 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 	void store.reset();
 	// @ts-expect-error -- read() is never locked, so it takes no signal
 	void store.read({ signal });
-	// @ts-expect-error -- strict is a boolean switch
-	createStore({ dirPath: "/tmp", name: "n", fields, strict: "yes" });
+	// @ts-expect-error -- a lock is a value to import, not a switch
+	createStore({ dirPath: "/tmp", name: "n", fields, lock: true });
+	// @ts-expect-error -- a strict lock's only option is its timeout
+	strictLock({ signal });
+
+	// a store with either lock is a LockedStore, and a Store wherever one is asked for
+	type Config = InferStoreConfig<typeof fields>;
+	type _Strict = Expect<Equal<typeof store, LockedStore<Config>>>;
+	const file = createStore({ dirPath: "/tmp", name: "n", fields, lock: fileLock() });
+	type _File = Expect<Equal<typeof file, LockedStore<Config>>>;
+	const _asStore: Store<Config> = file;
+	void createStore({ dirPath: "/tmp", name: "n", fields, lock: fileLock(), pruneUnknown: true });
 
 	// withLock returns what its callback resolves to
 	const locked = withLock("/tmp/key", async () => 1, { signal, timeout: 1000 });
@@ -291,6 +309,7 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 			mode: { type: "string", choices: ["a", "b"], default: "a" },
 			tags: { type: "string", array: true, choices: ["x", "y"] },
 		},
+		lock: fileLock(),
 	});
 	type Config = Awaited<ReturnType<typeof store.read>>;
 	type _Region = Expect<Equal<Config["region"], "us" | "eu" | undefined>>;
@@ -304,7 +323,12 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 
 {
 	// A raw field reads as `unknown` and takes any value or `undefined` in a mutation.
-	const store = createStore({ dirPath: "/tmp", name: "raw", fields: { extra: { raw: true } } });
+	const store = createStore({
+		dirPath: "/tmp",
+		name: "raw",
+		fields: { extra: { raw: true } },
+		lock: fileLock(),
+	});
 	type Config = Awaited<ReturnType<typeof store.read>>;
 	type _Extra = Expect<Equal<Config["extra"], unknown>>;
 	void store.patch({ extra: { nested: [1, "two"] } });
@@ -320,4 +344,84 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 	const _withDefault: FieldsDef = { extra: { raw: true, default: "x" } };
 	// @ts-expect-error -- raw with a validator
 	const _withValidate: FieldsDef = { extra: { raw: true, validate: () => {} } };
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// A store without a lock, required fields, and safeRead
+// ────────────────────────────────────────────────────────────────────────────
+
+{
+	const fields = {
+		mode: { type: "string", choices: ["on", "off"], required: true },
+		tags: { type: "string", array: true, required: true },
+		note: { type: "string" },
+	} as const satisfies FieldsDef;
+	const store = createStore({ dirPath: "/tmp", name: "plain", fields });
+	type Config = InferStoreConfig<typeof fields>;
+	type _Plain = Expect<Equal<typeof store, Store<Config>>>;
+
+	// a required field is never undefined, read or written
+	type _Mode = Expect<Equal<Config["mode"], "on" | "off">>;
+	type _Tags = Expect<Equal<Config["tags"], Array<string>>>;
+	type _Note = Expect<Equal<Config["note"], string | undefined>>;
+	void store.write({ mode: "on", tags: [], note: undefined });
+	// @ts-expect-error -- a required field cannot be left undefined
+	void store.write({ mode: undefined, tags: [], note: undefined });
+
+	// safeRead reports what read() would return
+	type _Safe = Expect<Equal<Awaited<ReturnType<typeof store.safeRead>>, StoreReadResult<Config>>>;
+
+	// changing part of the file takes a lock
+	// @ts-expect-error -- update needs a lock
+	void store.update((current) => current);
+	// @ts-expect-error -- patch needs a lock
+	void store.patch({ note: "x" });
+	// @ts-expect-error -- nothing waits without a lock, so there is no signal to stop it
+	void store.write({ mode: "on", tags: [], note: undefined }, { signal: AbortSignal.abort() });
+	// @ts-expect-error -- a store without a lock keeps no unknown keys to prune
+	createStore({ dirPath: "/tmp", name: "plain", fields, pruneUnknown: true });
+
+	// a store typed as locked must be given its lock
+	// @ts-expect-error -- typed for a lock, given none
+	createStore<typeof fields, StoreLock>({ dirPath: "/tmp", name: "plain", fields });
+	// @ts-expect-error -- options typed for a lock must hold one
+	const _lockless: CreateStoreOptions<typeof fields, StoreLock> = {
+		dirPath: "/tmp",
+		name: "plain",
+		fields,
+	};
+	// and options typed for a lock that hold one make a locked store
+	const typed: CreateStoreOptions<typeof fields, StoreLock> = {
+		dirPath: "/tmp",
+		name: "plain",
+		fields,
+		lock: fileLock(),
+	};
+	void createStore(typed).patch({ note: "x" });
+	const untyped: CreateStoreOptions<typeof fields> = { dirPath: "/tmp", name: "plain", fields };
+	void createStore(untyped).write({ mode: "on", tags: [], note: undefined });
+	// either of them, chosen at run time, makes a store with what both have
+	const chosen = createStore(Math.random() < 0.5 ? typed : untyped);
+	type _Chosen = Expect<Equal<typeof chosen, Store<Config>>>;
+
+	// a lock that may be absent gives only what every store has
+	const maybe: StoreLock | undefined = undefined;
+	const either = createStore({ dirPath: "/tmp", name: "plain", fields, lock: maybe });
+	type _Either = Expect<Equal<typeof either, Store<Config>>>;
+
+	// @ts-expect-error -- a default already supplies the value of a required field
+	const _both: FieldsDef = { mode: { type: "string", required: true, default: "on" } };
+	const _bothArray: FieldsDef = {
+		// @ts-expect-error -- as for an array field
+		tags: { type: "string", array: true, required: true, default: [] },
+	};
+	// a validator is still typed by its field, required or not
+	const _validated: FieldsDef = {
+		port: { type: "number", required: true, validate: (value) => void value.toFixed() },
+		tags: { type: "string", array: true, validate: (value) => void value.join() },
+	};
+	// @ts-expect-error -- a schema owns its own optionality
+	const _schemaRequired: FieldsDef = { port: { schema: schemaOf<number>(), required: true } };
+	// @ts-expect-error -- a raw field takes no other key
+	const _rawRequired: FieldsDef = { extra: { raw: true, required: true } };
 }
