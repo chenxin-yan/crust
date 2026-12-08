@@ -67,7 +67,7 @@ export interface ApiClient<Operations = unknown, AuthDeps extends ContextMap = N
 	 * with the `auth` headers the request does not set itself, and the invocation's signal
 	 * unless `init.signal` is given. Redirects are followed here
 	 * (up to 20 per request, http: and https: only); one to another origin than the base URL's
-	 * continues without `Authorization`, `Cookie`, `Proxy-Authorization`, `X-Api-Key`, or any header named like an `auth` header.
+	 * continues without `Authorization`, `Cookie`, `Proxy-Authorization`, or any header named like an `auth` header.
 	 * With `auth: false` (e.g. a public operation), neither the request nor its redirects
 	 * call `auth` or carry its headers.
 	 */
@@ -185,12 +185,15 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 20;
 // Request-body headers the Fetch standard drops when a redirect turns the request into a GET.
 const BODY_HEADERS = ["content-encoding", "content-language", "content-location", "content-type"];
-/** Credential headers: never sent to another origin, and redacted by `api preview`. */
+/**
+ * The headers `fetch()` itself drops on a redirect to another origin, restated because the client
+ * follows redirects and next pages itself. Never sent to another origin, and redacted by
+ * `api preview`. No other name is guessed: a header carries a credential when `.auth()` returns it.
+ */
 export const CREDENTIAL_HEADERS: ReadonlyArray<string> = [
 	"authorization",
 	"cookie",
 	"proxy-authorization",
-	"x-api-key",
 ];
 
 /**

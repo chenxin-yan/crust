@@ -1254,10 +1254,12 @@ describe("api preview <path>", () => {
 			"active=false",
 			"--body",
 			'{"name":"ada"}',
-			...["Authorization", "Proxy-Authorization", "Cookie", "X-Api-Key"].flatMap((name) => [
+			...["Authorization", "Proxy-Authorization", "Cookie"].flatMap((name) => [
 				"-H",
 				`${name}: ${sentinel}`,
 			]),
+			"-H",
+			"X-Api-Key: shown",
 			"-H",
 			"X-Trace: 1",
 		]);
@@ -1272,7 +1274,8 @@ describe("api preview <path>", () => {
 				"content-type": "application/json",
 				cookie: "<redacted>",
 				"proxy-authorization": "<redacted>",
-				"x-api-key": "<redacted>",
+				// No name is guessed to hold a credential: only fetch's own three are redacted.
+				"x-api-key": "shown",
 				"x-trace": "1",
 			},
 			bodyKind: "json",
@@ -1762,7 +1765,7 @@ describe("the api client", () => {
 		});
 	});
 
-	it("drops a caller's X-Api-Key on a redirect to another origin, without auth", async () => {
+	it("drops from a caller's own headers, on a redirect to another origin, only what fetch drops", async () => {
 		const calls = stubFetch(({ url }) =>
 			url.startsWith("https://api.example.com/")
 				? new Response(null, { status: 302, headers: { location: "https://other.example.com/" } })
@@ -1771,12 +1774,27 @@ describe("the api client", () => {
 		const app = new Crust("tool").extend(
 			defineApi({ spec, baseUrl: "https://api.example.com/v1/" }).extension,
 		);
-		const { exitCode } = await captureExecute(app, ["api", "/away", "-H", "X-Api-Key: mine"]);
+		const { exitCode } = await captureExecute(app, [
+			"api",
+			"/away",
+			...["Authorization: a", "Cookie: c", "Proxy-Authorization: p", "X-Api-Key: mine"].flatMap(
+				(header) => ["-H", header],
+			),
+		]);
 
 		expect(exitCode).toBe(0);
-		expect(calls.map(({ url, headers }) => [url, headers["x-api-key"]])).toEqual([
-			["https://api.example.com/v1/away", "mine"],
-			["https://other.example.com/", undefined],
+		expect(
+			calls.map(({ url, headers }) => [
+				url,
+				headers.authorization,
+				headers.cookie,
+				headers["proxy-authorization"],
+				headers["x-api-key"],
+			]),
+		).toEqual([
+			["https://api.example.com/v1/away", "a", "c", "p", "mine"],
+			// A header of the caller's own goes on, as with `fetch()`; `.auth()` names one a credential.
+			["https://other.example.com/", undefined, undefined, undefined, "mine"],
 		]);
 	});
 });

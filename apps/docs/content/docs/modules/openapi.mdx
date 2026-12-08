@@ -156,7 +156,7 @@ Requests must stay on the base URL's origin (scheme, host, and port, after URL n
 
 - An absolute URL to another origin, including tricks such as `https://api.example.com@evil.example`, fails with a `PARSE` [`CrustError`](/docs/api/errors) naming the URL and the allowed origin, before any request.
 - `..` segments may leave the base URL's path: the boundary is the origin, not the path prefix.
-- Only redirects and `--paginate` pages may leave the origin. They must be `http:` or `https:` URLs, and are sent there without `Authorization`, `Cookie`, `Proxy-Authorization`, `X-Api-Key`, or any header named like an `auth` header, including values set with `-H`.
+- Only redirects and `--paginate` pages may leave the origin. They must be `http:` or `https:` URLs, and are sent there without `Authorization`, `Cookie`, `Proxy-Authorization` (the headers `fetch()` itself drops), or any header named like an `auth` header, including values set with `-H`. No other name is guessed to hold a credential: return a header such as `X-Api-Key` from [`.auth()`](#authfn) and it never leaves the origin; one given only with `-H` goes where the redirect leads, as with `fetch()`.
 
 ### Preview a request
 
@@ -176,7 +176,7 @@ $ my-cli api preview /users/42 -X DELETE            # a request path, with the f
 
 - The result is `{ method, url, headers, bodyKind, body, bound? }`: the absolute URL with its query; the headers by lower-case name; `bodyKind` `"json"` with the parsed body, `"bytes"` with any other body as text, or `"none"` with `body: null`. It is the same request the command would build, from the same plan, with the same `VALIDATION` errors, so a preview cannot disagree with what is sent.
 - Nothing runs that could have an effect: no `.auth()` call, no Context set up (so no credential or keyring read), no [`.onConfirm()`](#confirmation) handler, no [`bind`](#overrides) function, no request. A bound parameter or body field stays the placeholder `{name}`, and its name is listed in `bound`. Headers the client adds, such as the `auth` ones, are not shown.
-- `Authorization`, `Proxy-Authorization`, `Cookie` and `X-Api-Key` headers given with `-H` show as `<redacted>`. Query parameters and body fields are shown as given.
+- `Authorization`, `Proxy-Authorization` and `Cookie` headers given with `-H` show as `<redacted>`. Other headers, query parameters and body fields are shown as given.
 - The generated command's arguments and flags are parsed with its own definitions, environment fallbacks and defaults. No hook runs, so values other Extensions bind during set-up are not applied: `--input` from [`jsonInput()`](/docs/modules/extensions/json-input) is left out, and the preview fails as the command would without it. A [`@crustjs/config`](/docs/modules/config) setting reaches a request only through a `bind`, so its parameter stays the placeholder too.
 - A target starting with `/` previews `api <path>` with its request flags (`-X`, `-H`, `-F`, `--body`, `--paginate`). Its `--body` is inline only: `--body @file` and `--body -` are refused, so a caller allowed to preview, such as an MCP client, cannot read files on the host or stdin. Any other target previews a generated command path (including aliases), with the command's own arguments and flags after `--`. `--paginate` previews the first page without calling `paginate`, and fails when no pagination is configured.
 - It declares an [output schema](/docs/api/crust#outputschema), so `--json` prints only the preview. See [Which to use](#which-to-use) for exposing `api preview` as an MCP tool.
