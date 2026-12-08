@@ -11,9 +11,9 @@ function exits(statement: ESTree.Statement): boolean {
 /**
  * `crust build` defines `__CRUST_BUILT__`; Bun's bundler folds `typeof __CRUST_BUILT__ === "undefined"`
  * and drops the branch it decides only where the test is the condition of an `if` or a conditional,
- * alone or in a chain it folds whole (`false && x`, `true || x`). Through a variable, a function, or
- * the code after an early return, the guarded code stays in the bundle (after an early return, when
- * the bundle is not minified).
+ * alone or first in a chain it folds whole (`false && x`, `true || x`). Through a variable, a
+ * function, or the code after an early return, the guarded code stays in the bundle (after an early
+ * return, when the bundle is not minified); an operand before the test in its chain still runs.
  */
 export const droppableBuildMarker = defineRule({
 	meta: {
@@ -50,6 +50,14 @@ export const droppableBuildMarker = defineRule({
 					condition.parent.type === "LogicalExpression" &&
 					condition.parent.operator === (built ? "||" : "&&")
 				) {
+					if (condition.parent.left !== condition) {
+						context.report({
+							node: test,
+							message:
+								"Put the build-marker test first in its `&&` or `||` chain: a build still evaluates the operands before it.",
+						});
+						return;
+					}
 					condition = condition.parent;
 				}
 				const branch = condition.parent;
@@ -69,7 +77,7 @@ export const droppableBuildMarker = defineRule({
 				context.report({
 					node: test,
 					message:
-						"Make the build-marker test the condition of an `if` or a `?:`, alone, in an `&&` chain (`===`) or in an `||` chain (`!==`): a bundler drops a branch only there, not through a variable, a function or a return.",
+						"Make the build-marker test the condition of an `if` or a `?:`, alone, first in an `&&` chain (`===`) or first in an `||` chain (`!==`): a bundler drops a branch only there, not through a variable, a function or a return.",
 				});
 			},
 			MemberExpression(node) {
@@ -93,6 +101,24 @@ export const droppableBuildMarker = defineRule({
 
 const PROCESS_STREAMS = new Set(["stdin", "stdout", "stderr"]);
 
+/** The process stream `node` reads, directly or as an operand of `??`, `||`, `&&` or `?:`. */
+function processStream(node: ESTree.Node): string | undefined {
+	if (node.type === "LogicalExpression") {
+		return processStream(node.left) ?? processStream(node.right);
+	}
+	if (node.type === "ConditionalExpression") {
+		return processStream(node.consequent) ?? processStream(node.alternate);
+	}
+	return node.type === "MemberExpression" &&
+		node.object.type === "Identifier" &&
+		node.object.name === "process" &&
+		node.property.type === "Identifier" &&
+		!node.computed &&
+		PROCESS_STREAMS.has(node.property.name)
+		? node.property.name
+		: undefined;
+}
+
 /**
  * `process.stdin`, `process.stdout` and `process.stderr` are created on first read, which costs
  * start-up time; `isTerminal(fd)` answers from the descriptor.
@@ -105,21 +131,18 @@ export const noProcessIsTty = defineRule({
 	create(context) {
 		return {
 			MemberExpression(node) {
-				const stream = node.object;
 				if (
-					node.property.type === "Identifier" &&
-					!node.computed &&
-					node.property.name === "isTTY" &&
-					stream.type === "MemberExpression" &&
-					stream.object.type === "Identifier" &&
-					stream.object.name === "process" &&
-					stream.property.type === "Identifier" &&
-					!stream.computed &&
-					PROCESS_STREAMS.has(stream.property.name)
+					node.property.type !== "Identifier" ||
+					node.computed ||
+					node.property.name !== "isTTY"
 				) {
+					return;
+				}
+				const stream = processStream(node.object);
+				if (stream !== undefined) {
 					context.report({
 						node,
-						message: `Check the terminal with \`isTerminal(fd)\` from \`@crustjs/utils/terminal\`: reading \`process.${stream.property.name}\` creates the stream, which costs start-up time.`,
+						message: `Check the terminal with \`isTerminal(fd)\` from \`@crustjs/utils/terminal\`: reading \`process.${stream}\` creates the stream, which costs start-up time.`,
 					});
 				}
 			},

@@ -14,7 +14,6 @@ tester.run("droppable-build-marker", droppableBuildMarker, {
 		'const checks = typeof __CRUST_BUILT__ !== "undefined" ? {} : { check };',
 		'function hook(extension) { return typeof __CRUST_BUILT__ !== "undefined" ? extension : extension.build(render); }',
 		'if (typeof __CRUST_BUILT__ === "undefined" && renderer) { check(); }',
-		'if (renderer && (typeof __CRUST_BUILT__ === "undefined" && other)) { check(); }',
 		'if (typeof __CRUST_BUILT__ !== "undefined" || cached) { run(); } else { check(); }',
 		'const value = typeof __CRUST_BUILT__ === "undefined" && renderer ? check() : run();',
 		// An early return that the source takes leaves the code after it, which a build runs.
@@ -50,6 +49,16 @@ tester.run("droppable-build-marker", droppableBuildMarker, {
 			name: "a chain that keeps the source branch",
 			code: 'if (typeof __CRUST_BUILT__ !== "undefined" && cached) { run(); } else { check(); }',
 			errors: [{ message: /condition of an `if`/ }],
+		},
+		{
+			name: "an operand before the test, which a build still evaluates",
+			code: 'if (hasSourceConfig() && typeof __CRUST_BUILT__ === "undefined") { check(); }',
+			errors: [{ message: /first in its/ }],
+		},
+		{
+			name: "a chain nested after another operand",
+			code: 'if (renderer && (typeof __CRUST_BUILT__ === "undefined" && other)) { check(); }',
+			errors: [{ message: /first in its/ }],
 		},
 		{
 			name: "a logical expression as a statement",
@@ -99,6 +108,11 @@ tester.run("no-process-is-tty", noProcessIsTty, {
 		{
 			code: "const interactive = process.stdin.isTTY && process.stderr.isTTY;",
 			errors: 2,
+		},
+		{
+			name: "a process stream as the fallback of a stream the code holds",
+			code: "if (!(config.stdin ?? process.stdin).isTTY) { refuse(); }",
+			errors: [{ message: /reading `process.stdin`/ }],
 		},
 	],
 });
