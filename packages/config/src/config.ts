@@ -13,7 +13,7 @@ import type {
 import { formatDescription, parseValue } from "@crustjs/core/tooling";
 import type { LocalValueBrand } from "@crustjs/core/tooling";
 // Types only: the store loads when a command first reads the files, never at start-up.
-import type { InferStoreConfig, StoreFormat } from "@crustjs/store";
+import type { StoreFileObject, StoreFormat } from "@crustjs/store";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
 declare const settingKey: unique symbol;
@@ -219,7 +219,7 @@ type ProjectFlag = {
 };
 
 /** A file's settings as its format parsed them: core converts a setting's value, not the store. */
-type FileValues = InferStoreConfig<Record<string, typeof RAW_VALUE>>;
+type FileValues = StoreFileObject;
 /** A file as read: the settings it may hold, and its values or why it could not be read. */
 type ConfigFile = {
 	readonly may: (key: string) => boolean;
@@ -324,9 +324,6 @@ async function resolve(
 	const { value } = await parseValue(optional, undefined, `"${key}"`);
 	return { value, source: value === undefined ? { kind: "unset" } : { kind: "default" } };
 }
-
-/** A store field that holds whatever the file holds: core converts a setting's value. */
-const RAW_VALUE = { raw: true } as const;
 
 /** A store's failure as the config file's: the store's own message names a "store file". */
 function fileError(error: unknown, path: string, action: "read" | "save"): Error {
@@ -482,27 +479,32 @@ export function defineConfig<
 		process
 			.getBuiltinModule("node:path")
 			.join((await import("@crustjs/store")).configDir(name), userName);
-	const fields = Object.fromEntries(keys.map((key) => [key, RAW_VALUE]));
-	/** The store of the config file at `path`: it reads, locks and replaces the file. */
-	const storeAt = async (path: string) => {
-		const { createStore, fileLock } = await import("@crustjs/store");
+	/** The config file at `path`, which the store reads, locks and replaces. */
+	const fileAt = async (path: string) => {
+		const { fileLock, lockedFile } = await import("@crustjs/store");
 		const { basename, dirname, sep } = process.getBuiltinModule("node:path");
-		return createStore({
+		return lockedFile({
 			// With the separator: the store takes a `dirPath` ending in `.json` for a file's path, and a
 			// project's folder may be named so.
 			dirPath: dirname(path) + sep,
 			name: basename(path, `.${fileExtension}`),
-			fields,
 			format,
 			lock: fileLock(),
 		});
 	};
 	/** The settings the file at `path` holds; a missing file holds none. */
 	const readValues = async (path: string): Promise<FileValues> => {
-		const values = await (await storeAt(path)).read().catch((error: unknown) => {
+		const held = await (await fileAt(path)).read().catch((error: unknown) => {
 			throw fileError(error, path, "read");
 		});
-		return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
+		// Own keys only: a setting may be named like an inherited member, such as `constructor`.
+		return Object.fromEntries(
+			keys.flatMap((key) =>
+				held !== undefined && Object.hasOwn(held, key) && held[key] !== undefined
+					? [[key, held[key]]]
+					: [],
+			),
+		);
 	};
 
 	// What a run has warned of: it reads the files more than once (for its flags, then for a
@@ -620,9 +622,12 @@ export function defineConfig<
 		// The store keeps the file's other keys, holds its lock, so another config or process saving
 		// at the same time keeps its key, and replaces the file in one step.
 		const saved = path;
-		await (await storeAt(saved)).patch(values).catch((error: unknown) => {
-			throw fileError(error, saved, "save");
-		});
+		const file = await fileAt(saved);
+		await file
+			.patch(() => values)
+			.catch((error: unknown) => {
+				throw fileError(error, saved, "save");
+			});
 		return saved;
 	};
 	// One save of this config at a time, in call order; the lock alone would let a later call go first.
