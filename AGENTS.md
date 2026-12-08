@@ -10,7 +10,13 @@
 
 Performance targets the shipped artifact (after `crust build` bundling or compilation); unbundled dev-mode startup is not an optimization goal.
 
-A bundler drops an unused import and keeps every method. A new optional capability ships as an import (an Extension, a Context, or a helper function), so only the CLIs that import it carry it. A member of `Crust`, or of the context an action or a hook receives, is carried by every CLI: add one only when every CLI needs it.
+Shape an API for the person using it; bundle size decides between shapes that serve them equally.
+
+A bundler drops an unused import and keeps every method, and every branch behind an option. What a CLI carries:
+
+- An import (an Extension, a Context, a helper function): only when the CLI imports it.
+- A member of `Crust`, or of the context an action or a hook receives: always. Add one only when every CLI needs it.
+- Code behind an option of something it imports: always, whatever the option's value.
 
 Inside Core, reach optional code through the value that needs it, as `contextRuntimeIn()` reaches the Context runtime a Context carries, so that a program without such a value has no reference to the code.
 
