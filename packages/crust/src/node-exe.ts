@@ -9,7 +9,6 @@ import { runProcess } from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
 import { normalize as validVersion, satisfies } from "verkit";
 
-import { devDependencies } from "../package.json" with { type: "json" };
 import { runBuildProcess } from "./bundle.ts";
 import type { BundleSettings } from "./bundle.ts";
 import {
@@ -20,6 +19,7 @@ import {
 	resolveNodeBuildRunner,
 } from "./compilers.ts";
 import type { BuildCompiler, BuildRunner } from "./compilers.ts";
+import { NODE_BINARY_BACKEND } from "./metadata.ts";
 import { NODE_TARGETS } from "./targets.ts";
 import type { NodeTarget } from "./targets.ts";
 
@@ -115,7 +115,7 @@ export function assertNodeExeBackendSupports(
 
 /**
  * Finds the project's tsdown and @tsdown/exe from the project directory `cwd`,
- * at the versions Crust's package.json `devDependencies` pin (the ones Crust
+ * at the versions `NODE_BINARY_BACKEND` pins (the ones Crust
  * is tested with), and validates the selected Node against tsdown's
  * requirements, loading the executable builder's minimum under that Node.
  *
@@ -129,7 +129,7 @@ export async function resolveNodeExeBackend(
 ): Promise<NodeExeBackend> {
 	const install =
 		"  crust builds node standalone binaries with the project's own tsdown and @tsdown/exe, at the exact versions it is tested with.\n" +
-		`  Install both as devDependencies: tsdown@${devDependencies.tsdown} @tsdown/exe@${devDependencies["@tsdown/exe"]}.`;
+		`  Install both as devDependencies: tsdown@${NODE_BINARY_BACKEND.tsdown} @tsdown/exe@${NODE_BINARY_BACKEND["@tsdown/exe"]}.`;
 	const packageJsonPath = findInstalledPackageJson(cwd, "tsdown");
 	if (packageJsonPath === null) {
 		throw new Error(
@@ -153,7 +153,7 @@ export async function resolveNodeExeBackend(
 		// Read @tsdown/exe only after tsdown passes, so a mismatched tsdown reports the guidance first.
 		const installed = name === "tsdown" ? tsdownPackage : readPackage(path);
 		const version = isVersionedPackageJson(installed) ? installed.version : "without a version";
-		const pinned = devDependencies[name];
+		const pinned = NODE_BINARY_BACKEND[name];
 		if (!satisfies(version, pinned)) {
 			throw new Error(
 				`${name} ${version} (${path}) is not the ${name} ${pinned} that crust builds node standalone binaries with.\n${install}`,

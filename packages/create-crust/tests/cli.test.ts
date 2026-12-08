@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { BUN_TARGET_NAMES, NODE_TARGET_NAMES } from "@crustjs/crust/metadata";
 import { withTerminalIO } from "@crustjs/prompts";
 import { createPromptIO } from "@crustjs/testing/interactive";
 import { parseJsonText } from "@crustjs/utils/json";
@@ -20,7 +21,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import corePackage from "../../core/package.json";
 import crustPackage from "../../crust/package.json";
-import { BUN_TARGETS, NODE_TARGETS } from "../../crust/src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "../../crust/tests/bounded-process.ts";
 import extensionsPackage from "../../extensions/package.json";
 import testingPackage from "../../testing/package.json";
@@ -108,10 +108,10 @@ const expectManifest = (text: string, runtime: string, artifact: string) => {
 		runtime === "node" && artifact === "binary" ? [tsdown, tsdownExe] : [undefined, undefined],
 	);
 	// A binary release ships exactly crust.targets: every target of the runtime until trimmed.
-	const table = runtime === "bun" ? BUN_TARGETS : NODE_TARGETS;
+	const targets = runtime === "bun" ? BUN_TARGET_NAMES : NODE_TARGET_NAMES;
 	const crust: JsonObject = { runtime, artifact };
 	if (artifact === "binary") {
-		crust.targets = [...table.targets];
+		crust.targets = [...targets];
 	}
 	expect(pkg.crust).toEqual(crust);
 };

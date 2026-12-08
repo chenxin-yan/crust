@@ -34,7 +34,8 @@
 		"./tooling": {
 			"types": "./dist/tooling.d.ts",
 			"import": "./dist/tooling.js"
-		}
+		},
+		"./package.json": "./package.json"
 	},
 	"publishConfig": {
 		"access": "public"

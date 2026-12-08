@@ -21,7 +21,7 @@ export default defineConfig({
 	test: { tags: testTags, env: testEnv },
 	pack: {
 		...pack,
-		entry: ["src/index.ts"],
+		entry: ["src/index.ts", "src/metadata.ts"],
 		// The Node binary backend is the project's own (tsdown, found in the
 		// project at build time, never imported); the binaries inline everything
 		// else, so the library bundles the workspace packages' code and acorn.

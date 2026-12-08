@@ -18,7 +18,7 @@ export type TargetTable<T extends string> = {
 	info: Record<T, TargetInfo>;
 };
 
-const BUN_TARGET_NAMES = [
+export const BUN_TARGET_NAMES = [
 	"bun-linux-x64",
 	"bun-linux-arm64",
 	"bun-linux-x64-musl",
@@ -93,7 +93,7 @@ export const BUN_TARGETS = {
 // Node's own release platform names (`node-v26.10.0-win-x64`), which tsdown's
 // executable builder accepts as `{ platform, arch }`. It has no libc variant:
 // the official Linux builds link glibc, so musl hosts have no Node target.
-const NODE_TARGET_NAMES = [
+export const NODE_TARGET_NAMES = [
 	"linux-x64",
 	"linux-arm64",
 	"darwin-x64",

@@ -33,7 +33,8 @@
 		"./interactive": {
 			"types": "./dist/interactive.d.ts",
 			"import": "./dist/interactive.js"
-		}
+		},
+		"./package.json": "./package.json"
 	},
 	"publishConfig": {
 		"access": "public"

@@ -1,7 +1,12 @@
 import { Crust, artifactPath } from "@crustjs/core";
+// The package.json imports are default imports: `bin` points at the source, which Node runs as
+// it is, and Node gives a JSON module no named exports. The build embeds each file whole.
+import corePkg from "@crustjs/core/package.json" with { type: "json" };
 import type { PackageManager } from "@crustjs/create";
 import type { BuildOptions } from "@crustjs/crust";
+import { BUN_TARGET_NAMES, NODE_BINARY_BACKEND, NODE_TARGET_NAMES } from "@crustjs/crust/metadata";
 import { didYouMean, help, nextSteps, version } from "@crustjs/extensions";
+import testingPkg from "@crustjs/testing/package.json" with { type: "json" };
 import {
 	INSTALLED_COMMAND_NAME_RULE,
 	isInstalledCommandName,
@@ -10,13 +15,6 @@ import type { JsonObject } from "@crustjs/utils/json";
 import { resolveUserPath } from "@crustjs/utils/path";
 import { shellQuote } from "@crustjs/utils/process";
 
-// Default imports: `bin` points at the source, which Node runs as it is, and Node gives a JSON
-// module no named exports. The build embeds each file whole (about 6 kB in all).
-import corePkg from "../../core/package.json" with { type: "json" };
-import crustPkg from "../../crust/package.json" with { type: "json" };
-import { BUN_TARGETS, NODE_TARGETS } from "../../crust/src/targets.ts";
-import extensionsPkg from "../../extensions/package.json" with { type: "json" };
-import testingPkg from "../../testing/package.json" with { type: "json" };
 import pkg from "../package.json" with { type: "json" };
 
 type Runtime = "bun" | "node";
@@ -38,9 +36,10 @@ function json(value: unknown): string {
 }
 
 /**
- * The files `templates/base` cannot hold as they are. The bundle inlines the sibling
- * package.json and target table imports, so scaffolded projects pin the Crust versions
- * and release targets from the build that produced create-crust.
+ * The files `templates/base` cannot hold as they are. The bundle inlines the package.json and
+ * `@crustjs/crust/metadata` imports, so scaffolded projects pin the Crust versions and release
+ * targets from the build that produced create-crust. Core, Extensions, Crust and create-crust
+ * are released together at one version.
  */
 function projectFiles(
 	name: string,
@@ -51,7 +50,7 @@ function projectFiles(
 	const crust: JsonObject = { runtime, artifact };
 	if (artifact === "binary") {
 		// A binary release ships exactly crust.targets; users trim the list to their platforms.
-		crust.targets = [...{ bun: BUN_TARGETS, node: NODE_TARGETS }[runtime].targets];
+		crust.targets = [...{ bun: BUN_TARGET_NAMES, node: NODE_TARGET_NAMES }[runtime]];
 	}
 	const manifest: JsonObject = {
 		$schema: "./node_modules/@crustjs/crust/schema/package.json",
@@ -77,11 +76,11 @@ function projectFiles(
 	// The oldest runtime Crust supports, which `crust build` also holds its compiler to.
 	manifest.engines = { [runtime]: corePkg.engines[runtime] };
 	manifest.dependencies = {
-		"@crustjs/core": `^${corePkg.version}`,
-		"@crustjs/extensions": `^${extensionsPkg.version}`,
+		"@crustjs/core": `^${pkg.version}`,
+		"@crustjs/extensions": `^${pkg.version}`,
 	};
 	const devDependencies: JsonObject = {
-		"@crustjs/crust": `^${crustPkg.version}`,
+		"@crustjs/crust": `^${pkg.version}`,
 		"@crustjs/testing": `^${testingPkg.version}`,
 		// The runtime's types for the oldest major `engines` allows, not for whichever is newest.
 		[`@types/${runtime}`]: corePkg.engines[runtime].replace(">=", "^"),
@@ -89,8 +88,8 @@ function projectFiles(
 	};
 	if (runtime === "node" && artifact === "binary") {
 		// Crust builds Node binaries with the project's own tsdown, at the versions it pins.
-		devDependencies["@tsdown/exe"] = crustPkg.devDependencies["@tsdown/exe"];
-		devDependencies.tsdown = crustPkg.devDependencies.tsdown;
+		devDependencies["@tsdown/exe"] = NODE_BINARY_BACKEND["@tsdown/exe"];
+		devDependencies.tsdown = NODE_BINARY_BACKEND.tsdown;
 	}
 	manifest.devDependencies = devDependencies;
 	const tsconfig = {
