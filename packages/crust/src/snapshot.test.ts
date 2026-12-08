@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -23,9 +24,11 @@ describe("buildEntrypoint", () => {
 	});
 
 	afterEach(async () => {
-		// Normal, failed and timed-out preparations all remove their lifetime listeners.
-		expect(listenerCounts()).toEqual(listenersBefore);
+		// Counted before the cleanup, which gives a late removal time to happen.
+		const listenersAfter = listenerCounts();
 		await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
+		// Normal, failed and timed-out preparations all remove their lifetime listeners.
+		assert.deepStrictEqual(listenersAfter, listenersBefore);
 	});
 
 	/** Prepares `source` (given the project directory) as cli.ts of a fresh project that builds into dist/. */

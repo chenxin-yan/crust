@@ -30,7 +30,7 @@ describe("tagged errors", () => {
 	const parentCommand = { meta: { name: "cli" }, args: [], flags: {}, subCommands: {} };
 	const cases: Array<{
 		error: CrustTaggedError["cause"];
-		class: abstract new (...args: Array<never>) => unknown;
+		class: abstract new (...args: Array<never>) => CrustTaggedError;
 		tag: CrustTaggedError["_tag"];
 	}> = [
 		{

@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { defineExtension } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
-import type { FlagsDef, NoKeys } from "../types.ts";
+import type { ArgExtras, CommandExtras, FlagExtras, FlagsDef, ValueFlagExtras } from "../types.ts";
 import { commandInputSchema } from "./command-input.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import { createCommandNode, registerFlag } from "./node.ts";
@@ -65,10 +65,12 @@ describe("snapshotCommand", () => {
 			// A mutable default keeps the projection local to the invocation.
 			await app({ level: group, home: { type: "url", default: new URL("https://a.example/") } }),
 		];
+		// A `string` key reads the record; a literal one reads what TypeScript knows of `Object.prototype`.
+		const inherited: string = "toString";
 		for (const snapshot of snapshots) {
 			expect(snapshot.subCommands.constructor).toBeUndefined();
 			expect(snapshot.flags.constructor).toBeUndefined();
-			expect(Object.values(snapshot.subCommands)[0]?.flags.toString).toBeUndefined();
+			expect(Object.values(snapshot.subCommands)[0]?.flags[inherited]).toBeUndefined();
 		}
 		expect(snapshots[1]!.flags.level?.flags?.constructor).toBeUndefined();
 	});
@@ -161,12 +163,12 @@ describe("snapshotCommand", () => {
 				},
 				endpoint: { type: "url", default: new URL("https://a.example") },
 			})
-			.action(({ command }) => {
-				const _name = command.meta.name;
-			});
+			.action(({ command }) => command.meta.name);
 
-		await app.run([], { flags: { tag: "real" } });
-
+		expect(await app.run([], { flags: { tag: "real" } })).toMatchObject({
+			status: "completed",
+			result: "cli",
+		});
 		expect(seen).toEqual(["real"]);
 	});
 
@@ -278,17 +280,21 @@ describe("keys packages add", () => {
 	// A package's `ArgExtras`/`FlagExtras`/`CommandExtras` augmentation types these keys; core's
 	// own sources have none, so the casts stand in for it. `tests/owned-keys.test.ts` checks the types.
 	const complete = () => ["a", "b"];
-	const flag = { type: "string", complete, choices: ["a", "b"] } as { type: "string" };
+	const flag = {
+		type: "string" as const,
+		...({ complete } as ValueFlagExtras),
+		choices: ["a", "b"],
+	};
 
 	it("passes them through to the snapshot unchanged, and never copies the keys core reads", () => {
 		const root = createCommandNode("cli");
 		root.meta = { name: "cli", mcp: { readOnly: true } } as typeof root.meta;
-		root.args = [{ name: "file", type: "string", complete } as { name: string; type: "string" }];
+		root.args = [{ name: "file", type: "string", ...({ complete } as ArgExtras) }];
 		registerFlag(root, "mode", flag, "local");
 		registerFlag(
 			root,
 			"scope",
-			{ type: "exclusive", flags: { org: flag }, complete } as { type: "exclusive"; flags: NoKeys },
+			{ type: "exclusive", flags: { org: flag }, ...({ complete } as FlagExtras) },
 			"local",
 		);
 		const snapshot = snapshotCommand(root);
@@ -305,11 +311,11 @@ describe("keys packages add", () => {
 	});
 
 	it("passes them through on lazily projected children and Extension commands", async () => {
-		const command = defineCommand("deploy", { mcp: false } as object, (c) =>
+		const command = defineCommand("deploy", { mcp: false } as CommandExtras, (c) =>
 			c.flags({ mode: flag }).action(() => {}),
 		);
 		const tool = defineExtension("tool").add(
-			defineCommand("serve", { mcp: false } as object, (c) => c.action(() => {})),
+			defineCommand("serve", { mcp: false } as CommandExtras, (c) => c.action(() => {})),
 		);
 		const seen: Array<unknown> = [];
 		const app = new Crust("cli")
@@ -340,7 +346,7 @@ describe("keys packages add", () => {
 		const owned = { env, aliases: "abc", negatable: false, deprecated: "x" };
 		const app = new Crust("cli")
 			.extend(defineExtension("owner").owns(...(Object.keys(owned) as Array<never>)))
-			.args({ name: "file", type: "string", required: true, ...(owned as object) })
+			.args({ name: "file", type: "string", required: true, ...(owned as ArgExtras) })
 			.action(() => {});
 		const snapshot = await app.snapshot();
 		expect(snapshot.args[0]).toEqual({ name: "file", type: "string", required: true, ...owned });

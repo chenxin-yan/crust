@@ -470,7 +470,6 @@ function _typecheckKeepsRequiredInputIndependentOfInference(
 		.flags({ mode: { type: "string", required: true } })
 		.action(({ flags }) => flags.mode);
 	const handle = app.at([]);
-	const run = handle.run;
 
 	// @ts-expect-error -- omitted required input
 	void app.run([]);
@@ -486,11 +485,14 @@ function _typecheckKeepsRequiredInputIndependentOfInference(
 	void handle.run(undefined);
 	// @ts-expect-error -- possibly undefined through a handle
 	void handle.run(maybeInput);
-	// @ts-expect-error -- omitted through an extracted handle function
-	void run();
-	// @ts-expect-error -- explicit undefined through an extracted handle function
-	void run(undefined);
-	void run({ flags: { mode: "safe" } });
+	// Takes `run` as a parameter: binding it would supply the receiver that an extracted function goes without.
+	function _extracted(run: typeof handle.run) {
+		// @ts-expect-error -- omitted through an extracted handle function
+		void run();
+		// @ts-expect-error -- explicit undefined through an extracted handle function
+		void run(undefined);
+		void run({ flags: { mode: "safe" } });
+	}
 
 	const optional = new Crust("opt").flags({ minify: { type: "boolean" } }).action(() => {});
 	void optional.run([]);
@@ -499,4 +501,32 @@ function _typecheckKeepsRequiredInputIndependentOfInference(
 	void optional.run([], maybeOptional);
 	void optional.at([]).run(undefined);
 	void optional.at([]).run(maybeOptional);
+}
+
+// types Extension flags on the root input, and only the recursive ones on a command's
+function _typecheckTypesExtensionFlagsOnRootAndCommandInput() {
+	const tools = defineExtension("tools")
+		.flags({ trace: { type: "boolean" }, version: { type: "boolean", recursive: false } })
+		.add(
+			defineCommand("inspect", { aliases: ["scan"] }, (command) =>
+				command.action(() => ({ kind: "extension" as const })),
+			),
+		);
+	const local = defineCommand("local", (command) => command.action(() => {}));
+	const app = new Crust("cli").extend(tools).add(local);
+
+	type RootInput = RunInput<(typeof app)["_types"]["shape"]>;
+	type InspectInput = RunInput<
+		CommandShapeAt<(typeof app)["_types"]["shape"], readonly ["inspect"]>
+	>;
+	type LocalInput = RunInput<CommandShapeAt<(typeof app)["_types"]["shape"], readonly ["local"]>>;
+	const _rootFlags: RootInput = { flags: { trace: true, version: true } };
+	const _commandFlags: InspectInput = { flags: { trace: true } };
+	const _localFlags: LocalInput = { flags: { trace: true } };
+	const _rootOnlyOnChild: LocalInput = {
+		flags: {
+			// @ts-expect-error -- recursive:false Extension flags stay on the root input
+			version: true,
+		},
+	};
 }

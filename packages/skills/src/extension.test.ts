@@ -79,17 +79,20 @@ async function writeSource(name: string, content = name, description = name): Pr
  */
 async function asInstalled<T>(run: () => Promise<T>): Promise<T> {
 	const execPath = Object.getOwnPropertyDescriptor(process, "execPath")!;
-	const getBuiltinModule = process.getBuiltinModule;
+	const getBuiltinModule = process.getBuiltinModule.bind(process);
 	Object.defineProperty(process, "execPath", {
 		...execPath,
 		value: join(packageRoot, ".crust", "root", "demo"),
 	});
-	process.getBuiltinModule = (id: string) =>
-		id === "node:sea" ? { isSea: () => true } : getBuiltinModule(id);
+	const sea = vi
+		.spyOn(process, "getBuiltinModule")
+		.mockImplementation((id: string) =>
+			id === "node:sea" ? { isSea: () => true } : getBuiltinModule(id),
+		);
 	try {
 		return await run();
 	} finally {
-		process.getBuiltinModule = getBuiltinModule;
+		sea.mockRestore();
 		Object.defineProperty(process, "execPath", execPath);
 	}
 }

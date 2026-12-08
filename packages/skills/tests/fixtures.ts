@@ -20,13 +20,11 @@ export function stubAgentOverridesUnset(): void {
 }
 
 export async function withCwd<T>(dir: string, run: () => Promise<T>): Promise<T> {
-	// Preserve the original method for restoration; it is never called unbound.
-	const cwd = process.cwd;
-	process.cwd = () => dir;
+	const cwd = vi.spyOn(process, "cwd").mockReturnValue(dir);
 	try {
 		return await run();
 	} finally {
-		process.cwd = cwd;
+		cwd.mockRestore();
 	}
 }
 

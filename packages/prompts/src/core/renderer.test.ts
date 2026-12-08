@@ -69,7 +69,8 @@ function stubProcessStreams(isTTY: boolean): void {
 	const { io } = createPromptIO({ isTTY });
 	// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.ReadStream needs a terminal's file descriptor; the prompt harness stands in for it
 	vi.spyOn(process, "stdin", "get").mockReturnValue(io.input as typeof process.stdin);
-	vi.spyOn(process, "stderr", "get").mockReturnValue(io.output as unknown as typeof process.stderr);
+	// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.WriteStream needs a terminal's file descriptor; the prompt harness stands in for it
+	vi.spyOn(process, "stderr", "get").mockReturnValue(io.output as typeof process.stderr);
 }
 
 describe("canPrompt", () => {

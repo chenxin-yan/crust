@@ -115,24 +115,6 @@ describe("command definitions", () => {
 		await unwrap(app.run(["status"]));
 
 		expect(calls).toEqual(["database:true"]);
-
-		const _missingDep = () => {
-			// @ts-expect-error -- variadic .use() declares every factory as a dependency; "db" is not provided
-			new Crust("cli").provide(logging()).add(status);
-		};
-
-		// .use() is type-only, so calls that contribute no types are compile errors:
-		const _rejectedForms = () => {
-			const widened = [db, logging];
-			defineCommand("w", (command) =>
-				// @ts-expect-error -- widened spreads lose the factory tuple and would declare nothing
-				command.use(...widened).action(() => {}),
-			);
-			defineCommand("e", (command) =>
-				// @ts-expect-error -- empty .use() would be a silent no-op
-				command.use().action(() => {}),
-			);
-		};
 	});
 
 	it("rejects a recipe-provided Context flag colliding with a used Context's flag", async () => {
@@ -424,20 +406,20 @@ describe("command definitions", () => {
 					const listed = Object.keys(context.rootCommand.subCommands);
 					const afterKeys = [...configured];
 					// Listing reads static metadata only; a child's body builds it.
-					for (const child of Object.values(context.rootCommand.subCommands)) {
-						const _name = child.meta.name;
-					}
+					const names = Object.values(context.rootCommand.subCommands).map(
+						(child) => child.meta.name,
+					);
 					const afterWalk = [...configured];
-					for (const child of Object.values(context.rootCommand.subCommands)) {
-						const _flags = child.flags;
-					}
+					const flags = Object.values(context.rootCommand.subCommands).map((child) => child.flags);
 					return {
 						before,
 						same,
 						afterRead,
 						listed,
 						afterKeys,
+						names,
 						afterWalk,
+						flags,
 						afterBodies: [...configured],
 					};
 				});
@@ -452,7 +434,9 @@ describe("command definitions", () => {
 				afterRead: ["b"],
 				listed: ["a", "b", "c"],
 				afterKeys: ["b"],
+				names: ["a", "b", "c"],
 				afterWalk: ["b"],
+				flags: [{}, {}, {}],
 				afterBodies: ["b", "a", "c"],
 			},
 		});

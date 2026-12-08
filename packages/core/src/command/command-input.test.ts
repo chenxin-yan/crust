@@ -1,3 +1,4 @@
+import type { JsonObject } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
@@ -14,7 +15,7 @@ const passthrough = {
 };
 
 /** Standard Schema whose input converts to `jsonSchema`. */
-function withInputJsonSchema(jsonSchema: Record<string, unknown>) {
+function withInputJsonSchema(jsonSchema: JsonObject) {
 	return {
 		"~standard": {
 			...passthrough["~standard"],
@@ -618,11 +619,14 @@ describe("parseCommandInput", () => {
 });
 
 describe("snapshot reads", () => {
-	const snapshot = (fields: object): never =>
+	interface SnapshotFields {
+		readonly args: ReadonlyArray<object>;
+		readonly flags?: object;
+	}
+	const snapshot = (fields: SnapshotFields): never =>
 		({
 			meta: { name: "cli" },
 			hasAction: true,
-			args: [],
 			flags: {},
 			subCommands: {},
 			...fields,

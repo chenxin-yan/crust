@@ -212,6 +212,7 @@ describe("renderManPageMdoc", () => {
 		const owned = { env: { hint: "local" }, deprecated: "x" };
 		const app = new Crust("x")
 			.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
+			// oxlint-disable-next-line quality/no-known-value-widening -- the types reject `env` and `deprecated` on an argument; the cast hands them over as the keys an Extension owns
 			.args({ name: "file", type: "string", description: "The file", ...(owned as object) })
 			.action(() => {});
 

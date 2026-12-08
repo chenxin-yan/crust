@@ -1,8 +1,14 @@
-import type { Writable } from "node:stream";
-
 import { describe, expect, it } from "vite-plus/test";
 
+import type { TerminalOutput } from "./core/renderer.ts";
 import { createPromptIO, encodeKey } from "./testing.ts";
+
+/** A terminal stream emits `resize`; `TerminalOutput` types only what prompts write through. */
+function emitsResize(
+	output: TerminalOutput,
+): output is TerminalOutput & { on(event: "resize", listener: () => void): void } {
+	return "on" in output && typeof output.on === "function";
+}
 
 describe("encodeKey", () => {
 	it("throws on unsupported key names instead of typing them", () => {
@@ -16,8 +22,11 @@ describe("createPromptIO screen", () => {
 	it("wraps later writes at the size resize() sets and emits resize", () => {
 		const harness = createPromptIO();
 		let resized = 0;
-		// SAFETY: the fake output is a Node.js Writable; TerminalIO types only what prompts use.
-		(harness.io.output as unknown as Writable).on("resize", () => resized++);
+		const { output } = harness.io;
+		if (!emitsResize(output)) {
+			throw new Error("Expected the harness output to emit events");
+		}
+		output.on("resize", () => resized++);
 		harness.resize(10, 5);
 		harness.io.output.write("a".repeat(15));
 

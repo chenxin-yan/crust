@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { defineCommand, defineContext, defineExtension } from "../index.ts";
+import type { ArgExtras } from "../types.ts";
 import { Crust } from "./crust.ts";
 import type { AnyCrust } from "./crust.ts";
 import {
@@ -403,7 +404,7 @@ describe("buildCommandDocumentation", () => {
 					name: "labels",
 					variadic: true,
 					schema: z.array(z.enum(["bug", "docs"])),
-					...({ negatable: false } as object),
+					...({ negatable: false } as ArgExtras),
 				})
 				.action(() => {}),
 		);

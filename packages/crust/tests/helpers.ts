@@ -2,6 +2,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
 import satisfies from "semver/functions/satisfies.js";
 
@@ -9,6 +11,76 @@ import { BUN_TARGETS, hostTarget as resolveHostTarget } from "../src/targets.ts"
 
 export function hostTarget() {
 	return resolveHostTarget(BUN_TARGETS);
+}
+
+/** The Bun target of this machine, or an error on a host Bun does not build for. */
+export function requireHostTarget() {
+	return defined(hostTarget(), "a Bun target for this host");
+}
+
+/** The value, or an error that names what was missing. */
+export function defined<T>(value: T | null | undefined, what: string): T {
+	if (value === null || value === undefined) {
+		throw new Error(`Expected ${what}`);
+	}
+	return value;
+}
+
+/** The path of `name` on PATH, or an error that names the missing tool. */
+export function requireTool(name: string): string {
+	return defined(which(name), `${name} on PATH`);
+}
+
+/** The last line a command printed, such as the tarball `npm pack` names. */
+export function lastLine(stdout: string): string {
+	const line = stdout.trim().split("\n").at(-1);
+	if (!line) {
+		throw new Error("Expected a line of output");
+	}
+	return line;
+}
+
+/** The object `text` is as JSON, such as what a fixture printed. */
+export function parseJsonObject(text: string): JsonObject {
+	const value = parseJsonText(text);
+	if (!isJsonObject(value)) {
+		throw new Error(`Expected a JSON object, not ${text}`);
+	}
+	return value;
+}
+
+/** The object a JSON file holds, such as a staged `package.json`. */
+export function readJsonObject(path: string): JsonObject {
+	return parseJsonObject(readFileSync(path, "utf8"));
+}
+
+/** The PIDs a fixture recorded as a JSON array. */
+export function parsePids(text: string): ReadonlyArray<number> {
+	const pids = parseJsonText(text);
+	if (!isJsonArray(pids) || !pids.every((pid) => typeof pid === "number")) {
+		throw new Error(`Expected a JSON array of PIDs, not ${text}`);
+	}
+	return pids;
+}
+
+/** The `version` of the package in `dir`. */
+export function packageVersion(dir: string): string {
+	const { version } = readJsonObject(join(dir, "package.json"));
+	if (typeof version !== "string") {
+		throw new Error(`${dir} has no package version`);
+	}
+	return version;
+}
+
+/** The object at `key` of a JSON object; an absent field is an empty one. */
+function objectField(value: JsonObject, key: string): JsonObject {
+	const field = value[key];
+	return isJsonObject(field) ? field : {};
+}
+
+/** Narrow a JSON value to an array; `Array.isArray` narrows a readonly array to `any[]`. */
+export function isJsonArray(value: JsonValue | undefined): value is ReadonlyArray<JsonValue> {
+	return Array.isArray(value);
 }
 
 /**
@@ -24,6 +96,11 @@ export function seaNodeBinDir(): string | null {
 	}
 	const version = spawnSync(node, ["--version"], { encoding: "utf8", timeout: 10_000 }).stdout;
 	return satisfies(version.trim(), ">=26.0.0") ? dirname(node) : null;
+}
+
+/** {@link seaNodeBinDir}, or an error where no node on PATH qualifies. */
+export function requireSeaNodeBinDir(): string {
+	return defined(seaNodeBinDir(), "a node on PATH that builds standalone binaries");
 }
 
 /**
@@ -46,11 +123,11 @@ export function linkNodeExeBackend(project: string): void {
  * `mise` tag, so they skip where mise is missing outside CI.
  */
 export function floorRuntime(runtime: "node" | "bun"): string {
-	const engines = JSON.parse(
-		readFileSync(join(import.meta.dirname, "..", "..", "core", "package.json"), "utf8"),
-	).engines as Record<string, string>;
-	const range = engines[runtime];
-	if (!range?.startsWith(">=")) {
+	const range = objectField(
+		readJsonObject(join(import.meta.dirname, "..", "..", "core", "package.json")),
+		"engines",
+	)[runtime];
+	if (typeof range !== "string" || !range.startsWith(">=")) {
 		throw new Error(`core's engines.${runtime} is not a ">=" range`);
 	}
 	const version = [...range.slice(2).split("."), "0", "0"].slice(0, 3).join(".");
@@ -77,11 +154,18 @@ export function workspaceClosure(
 	const workspace = new Map<string, { dir: string; needs: Array<string> }>();
 	for (const entry of readdirSync(packagesDir)) {
 		const dir = join(packagesDir, entry);
-		const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-		const peers = Object.keys(pkg.peerDependencies ?? {}).filter(
-			(peer) => !pkg.peerDependenciesMeta?.[peer]?.optional,
+		const pkg = readJsonObject(join(dir, "package.json"));
+		if (typeof pkg.name !== "string") {
+			throw new Error(`${dir} names no package`);
+		}
+		const optional = objectField(pkg, "peerDependenciesMeta");
+		const peers = Object.keys(objectField(pkg, "peerDependencies")).filter(
+			(peer) => !objectField(optional, peer).optional,
 		);
-		workspace.set(pkg.name, { dir, needs: [...Object.keys(pkg.dependencies ?? {}), ...peers] });
+		workspace.set(pkg.name, {
+			dir,
+			needs: [...Object.keys(objectField(pkg, "dependencies")), ...peers],
+		});
 	}
 	const closure = new Map<string, string>();
 	const pending = [...names];

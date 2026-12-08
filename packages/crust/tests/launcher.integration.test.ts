@@ -108,8 +108,10 @@ function stageLauncher(binarySource = `#!${process.execPath}\n${CHILD_SOURCE}`):
 		packageDir: join(dir, info.alias),
 		os: info.os,
 		cpu: info.cpu,
-		...(info.libc ? { libc: info.libc } : {}),
 	};
+	if (info.libc) {
+		target.libc = info.libc;
+	}
 	mkdirSync(join(dir, "root", "bin"), { recursive: true });
 	mkdirSync(join(dir, info.alias, "bin"), { recursive: true });
 	const launcherPath = join(dir, "root", "bin", "app.js");
@@ -338,8 +340,10 @@ describe.skipIf(process.platform === "win32")("generated npm launcher platform p
 			packageDir: join(dir, info.alias),
 			os: info.os,
 			cpu: info.cpu,
-			...(info.libc ? { libc: info.libc } : {}),
 		};
+		if (info.libc) {
+			target.libc = info.libc;
+		}
 		// npm nests a dependency when another version holds the hoisted place.
 		const rootPackage = join(dir, "node_modules", "app");
 		const binaryIn = (nodeModules: string, name: string) => {

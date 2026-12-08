@@ -73,7 +73,9 @@ describe.skipIf(!hasBun)("a built CLI", () => {
 			],
 			{ encoding: "utf8", timeout: 60_000 },
 		);
-		expect(result.status, result.stderr).toBe(0);
+		if (result.status !== 0) {
+			throw new Error(`bun build exited with ${result.status}: ${result.stderr}`);
+		}
 	});
 
 	afterAll(() => {

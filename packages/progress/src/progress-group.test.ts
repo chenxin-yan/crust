@@ -309,19 +309,16 @@ describe("progressGroup on a terminal", () => {
 		const a = group.add({ total: 1, message: "a" });
 		const b = group.add({ total: 1, message: "b" });
 		// Run the deferred stop here so its rethrow does not reach the runner as an uncaught error.
-		let deferred: (() => void) | undefined;
-		const setImmediate = vi.spyOn(globalThis, "setImmediate").mockImplementation(((
-			callback: () => void,
-		) => {
-			deferred = callback;
-		}) as unknown as typeof globalThis.setImmediate);
+		vi.useFakeTimers({ toFake: ["setImmediate"] });
+		try {
+			a.start();
+			b.start();
+			controller.abort();
 
-		a.start();
-		b.start();
-		controller.abort();
-		setImmediate.mockRestore();
-
-		expect(() => deferred?.()).toThrow(themeError);
+			expect(() => vi.advanceTimersToNextTimer()).toThrow(themeError);
+		} finally {
+			vi.useRealTimers();
+		}
 		expect(writes.some((text) => text.includes("✗ b (0/1)"))).toBe(true);
 		expect(writes.at(-1)).toBe("\u001B[?25h");
 	});

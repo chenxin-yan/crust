@@ -44,7 +44,9 @@ describe("call() typed by the inspex content mapper", () => {
 		project = mkdtempSync(join(tmpdir(), "crust-openapi-typed-"));
 		cpSync(fixture, project, { recursive: true });
 		const install = run(npm, ["install", "--no-audit", "--no-fund", "--ignore-scripts"]);
-		expect(install.status, install.stderr).toBe(0);
+		if (install.status !== 0) {
+			throw new Error(`npm install exited with ${install.status}: ${install.stderr}`);
+		}
 		// The workspace packages as installed: their built declarations.
 		mkdirSync(join(project, "node_modules", "@crustjs"));
 		for (const name of ["core", "openapi"]) {

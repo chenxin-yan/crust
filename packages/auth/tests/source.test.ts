@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
+// oxlint-disable-next-line import/no-namespace -- The module object is the subject: a test lists every name it exports.
 import * as api from "../src/oauth.ts";
 
 const srcDir = join(import.meta.dirname, "..", "src");

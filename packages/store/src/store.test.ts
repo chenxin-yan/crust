@@ -1270,10 +1270,10 @@ describe("Object.prototype key names", () => {
 			for (const pruneUnknown of [true, false]) {
 				it(`materializes missing optional ${kind} field "${name}" as own undefined (pruneUnknown: ${pruneUnknown})`, async () => {
 					const filePath = join(tempDir, "config.json");
-					const fields: Record<string, typeof def | { readonly type: "string" }> = {
-						[name]: def,
-						token: { type: "string" },
-					};
+					const fields = Object.fromEntries([
+						[name, def],
+						["token", { type: "string" }],
+					] as const);
 					const store = createStore({ dirPath: tempDir, name: "config", pruneUnknown, fields });
 					const expectMissing = (document: Awaited<ReturnType<typeof store.read>>) => {
 						expect(Object.getPrototypeOf(document)).toBe(Object.prototype);
@@ -1359,7 +1359,7 @@ describe("unknown persisted keys", () => {
 			pruneUnknown: true,
 		});
 		// A caller past the types, such as JavaScript or a spread of a wider object.
-		const extra = { theme: "solarized" } as object;
+		const extra = { theme: "solarized" };
 
 		await older.write({ name: "Ada", ...extra });
 		expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({ name: "Ada" });
@@ -1802,7 +1802,7 @@ describe("strict", () => {
 			["update", (store) => store.update((current) => current)],
 			["patch", (store) => store.patch({ verbose: true })],
 			["reset", (store) => store.reset()],
-		] satisfies Array<[string, (store: ReturnType<typeof strictStore>) => Promise<unknown>]>)(
+		] satisfies Array<[string, (store: ReturnType<typeof strictStore>) => Promise<object | void>]>)(
 			"is refused by %s, which leaves the link and its target alone",
 			async (_operation, run) => {
 				await expect(run(strictStore())).rejects.toMatchObject({

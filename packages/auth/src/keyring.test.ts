@@ -67,8 +67,8 @@ const gate = () => {
 describe("keyring backends", () => {
 	it("on Bun uses Bun.secrets and asks it to keep the key on this computer (persist: local)", async () => {
 		const secrets = {
-			get: vi.fn(async (_options: object) => null),
-			set: vi.fn(async (_options: object) => {}),
+			get: vi.fn(async () => null),
+			set: vi.fn(async () => {}),
 		};
 		vi.stubGlobal("Bun", { secrets });
 		const backend = await keyrings.load();
@@ -115,7 +115,7 @@ describe("keyring backends", () => {
 		await login(w.source());
 		await login(w.source({ identity: { ...w.identity, profile: "work" } }));
 		expect(w.document().encryption).toEqual({ kind: "plaintext" });
-		expect(w.document().records[w.source().key].secret.accessToken).toBe("AT1");
+		expect(w.secret(w.source().key).accessToken).toBe("AT1");
 		expect(warnings).toEqual([{ code: "plaintext-storage" }]);
 		await expect(w.store.status()).resolves.toEqual({
 			kind: "file",
@@ -250,9 +250,8 @@ describe("encrypted records", () => {
 		});
 		const text = readFileSync(w.file, "utf8");
 		expect(text).not.toContain("SENTINEL");
-		const stored = w.document().records[source.key];
-		expect(Object.keys(stored.secret).toSorted()).toEqual(["ciphertext", "iv"]);
-		expect(stored).toMatchObject({
+		expect(Object.keys(w.secret(source.key)).toSorted()).toEqual(["ciphertext", "iv"]);
+		expect(w.record(source.key)).toMatchObject({
 			scope: "read",
 			tokenType: "Bearer",
 			identity: { profile: "default" },
@@ -392,7 +391,7 @@ describe("a key that can't be used", () => {
 			keyring: "bun-secrets",
 		});
 		expect(w.document().records[work.key]).toMatchObject({ tombstone: true });
-		expect(w.document().records[plain.key].secret.accessToken).toBe("AT_PLAIN");
+		expect(w.secret(plain.key).accessToken).toBe("AT_PLAIN");
 		await expect(w.source({ store }).get()).resolves.toMatchObject({ value: "AT_NEW" });
 	});
 
@@ -530,8 +529,8 @@ describe("encryption on the next write", () => {
 		await login(a, { accessToken: "AT_A", expiresAt: undefined });
 		const keyId = keyring.entry(w.app)!.keyId;
 		expect(w.document().encryption).toEqual({ kind: "aes-256-gcm", keyId, keyring: "bun-secrets" });
-		expect(w.document().records[a.key].secret).toHaveProperty("ciphertext");
-		expect(w.document().records[b.key].secret.accessToken).toBe("SENTINEL_B1");
+		expect(w.secret(a.key)).toHaveProperty("ciphertext");
+		expect(w.secret(b.key).accessToken).toBe("SENTINEL_B1");
 		await expect(w.store.status()).resolves.toEqual({
 			kind: "bun-secrets",
 			encryption: "aes-256-gcm",
@@ -560,7 +559,7 @@ describe("encryption on the next write", () => {
 			const gates = [gate(), gate()];
 			let calls = 0;
 			// Both encrypt under the same key before either commits.
-			vi.spyOn(crypto.subtle, "encrypt").mockImplementation(async (...args) => {
+			const encrypting = vi.spyOn(crypto.subtle, "encrypt").mockImplementation(async (...args) => {
 				await gates[calls++]!.wait;
 				return encrypt(...args);
 			});
@@ -575,7 +574,7 @@ describe("encryption on the next write", () => {
 			await vi.waitFor(() => expect(w.document().encryption.kind).toBe("aes-256-gcm"));
 			late!.open();
 			await Promise.all(logins);
-			vi.mocked(crypto.subtle.encrypt).mockRestore();
+			encrypting.mockRestore();
 			expect(keyring.writes()).toBe(1);
 			await expect(a.get()).resolves.toMatchObject({ value: "AT_A" });
 			await expect(b.get()).resolves.toMatchObject({ value: "AT_B" });
@@ -589,7 +588,7 @@ describe("encryption on the next write", () => {
 		keyring.state.writeGate = new Promise<void>(() => {});
 		await expect(w.source().get()).rejects.toMatchObject({ reason: "unavailable" });
 		expect(w.tokenRequests()).toHaveLength(0);
-		expect(w.document().records[w.source().key].refreshInProgress).toBeUndefined();
+		expect(w.record(w.source().key).refreshInProgress).toBeUndefined();
 	});
 
 	it("an encryption failure after the request returns no token and keeps the mark, also for a restart", async () => {
@@ -601,7 +600,7 @@ describe("encryption on the next write", () => {
 		const error = await source.get().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(RefreshOutcomeUnknownError);
 		expect(String((error as Error).cause)).not.toContain("SENTINEL");
-		expect(w.document().records[source.key].refreshInProgress).toBeDefined();
+		expect(w.record(source.key).refreshInProgress).toBeDefined();
 		await expect(source.get()).rejects.toBeInstanceOf(RefreshOutcomeUnknownError);
 		await expect(w.source({ store: reopen(w, {}) }).get()).rejects.toBeInstanceOf(
 			RefreshOutcomeUnknownError,
@@ -626,9 +625,8 @@ describe("encryption on the next write", () => {
 		await login(w.source({ identity: { ...w.identity, profile: "other" } }));
 		held.open();
 		expect(await refreshing).toBeInstanceOf(OAuthError);
-		const stored = w.document().records[source.key];
-		expect(stored.refreshInProgress).toBeUndefined();
-		expect(stored.secret.accessToken).toBe("AT_OLD");
+		expect(w.record(source.key).refreshInProgress).toBeUndefined();
+		expect(w.secret(source.key).accessToken).toBe("AT_OLD");
 	});
 
 	it("a refresh that prepared plaintext writes nothing once the file has a key, and keeps its mark", async () => {
@@ -648,8 +646,8 @@ describe("encryption on the next write", () => {
 		await login(w.source({ identity: { ...w.identity, profile: "other" } }));
 		held.open();
 		expect(await refreshing).toMatchObject({ code: "login-required", reason: "store-changed" });
-		expect(w.document().records[source.key].refreshInProgress).toBeDefined();
-		expect(w.document().records[source.key].secret.accessToken).toBe("AT1");
+		expect(w.record(source.key).refreshInProgress).toBeDefined();
+		expect(w.secret(source.key).accessToken).toBe("AT1");
 		await expect(source.get()).rejects.toBeInstanceOf(RefreshOutcomeUnknownError);
 		await expect(w.source({ store: reopen(w) }).get()).rejects.toBeInstanceOf(
 			RefreshOutcomeUnknownError,
@@ -664,7 +662,7 @@ describe("encryption on the next write", () => {
 		const source = w.source({ store: plain });
 		await login(source);
 		const internals = credentialStoreInternals(plain);
-		const update = internals.update;
+		const update = internals.update.bind(internals);
 		// Another process sets the file's key between this refresh's key choice and its mark.
 		vi.spyOn(internals, "update").mockImplementationOnce(async (change, signal) => {
 			await login(w.source({ identity: { ...w.identity, profile: "other" } }));
@@ -672,7 +670,7 @@ describe("encryption on the next write", () => {
 		});
 		await expect(source.get()).rejects.toBeInstanceOf(RefreshFailedError);
 		expect(w.tokenRequests()).toHaveLength(0);
-		expect(w.document().records[source.key].refreshInProgress).toBeUndefined();
+		expect(w.record(source.key).refreshInProgress).toBeUndefined();
 	});
 
 	it("a login's commit lands next to another credential's logout and refresh made while it encrypted", async () => {
@@ -686,12 +684,14 @@ describe("encryption on the next write", () => {
 		const ticket = await a.beginLogin();
 		const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
 		const held = gate();
-		vi.spyOn(crypto.subtle, "encrypt").mockImplementationOnce(async (...args) => {
-			await held.wait;
-			return encrypt(...args);
-		});
+		const encrypting = vi
+			.spyOn(crypto.subtle, "encrypt")
+			.mockImplementationOnce(async (...args) => {
+				await held.wait;
+				return encrypt(...args);
+			});
 		const committing = ticket.commit(loginTokens({ accessToken: "AT_A", expiresAt: undefined }));
-		await vi.waitFor(() => expect(crypto.subtle.encrypt).toHaveBeenCalled());
+		await vi.waitFor(() => expect(encrypting).toHaveBeenCalled());
 		await c.logout();
 		await expect(
 			w.source({ identity: { ...w.identity, profile: "b" }, store: reopen(w, {}) }).get(),
@@ -711,12 +711,14 @@ describe("encryption on the next write", () => {
 		const ticket = await a.beginLogin();
 		const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
 		const held = gate();
-		vi.spyOn(crypto.subtle, "encrypt").mockImplementationOnce(async (...args) => {
-			await held.wait;
-			return encrypt(...args);
-		});
+		const encrypting = vi
+			.spyOn(crypto.subtle, "encrypt")
+			.mockImplementationOnce(async (...args) => {
+				await held.wait;
+				return encrypt(...args);
+			});
 		const committing = ticket.commit(loginTokens()).catch((error: unknown) => error);
-		await vi.waitFor(() => expect(crypto.subtle.encrypt).toHaveBeenCalled());
+		await vi.waitFor(() => expect(encrypting).toHaveBeenCalled());
 		keyring.entries.clear();
 		await login(w.source({ store: reopen(w, {}), identity: { ...w.identity, profile: "b" } }));
 		held.open();
@@ -832,7 +834,7 @@ describe("cancellation", () => {
 		await vi.waitFor(() => expect(refreshFlights.size).toBe(0), { timeout: 10_000 });
 		expect(keyring.writes()).toBe(0);
 		expect(w.tokenRequests()).toHaveLength(0);
-		expect(w.document().records[w.source().key].refreshInProgress).toBeUndefined();
+		expect(w.record(w.source().key).refreshInProgress).toBeUndefined();
 	});
 
 	it("an abort during the keyring read of get() or status() rejects at once", async () => {

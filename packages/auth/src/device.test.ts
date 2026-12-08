@@ -1,3 +1,4 @@
+import type { JsonValue } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { json, setupServer, uniqueIssuer } from "../tests/helpers.ts";
@@ -24,9 +25,14 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+/** A device authorization response as a test writes it; `undefined` leaves a field out. */
+interface DeviceResponse {
+	[field: string]: JsonValue | undefined;
+}
+
 /** A device flow whose token endpoint answers from `script`, one entry per poll. */
 async function deviceSetup(
-	device: Record<string, unknown>,
+	device: DeviceResponse,
 	script: Array<() => Response | Promise<Response>> = [],
 	options: Parameters<typeof setupServer>[0] = {},
 ) {
@@ -54,8 +60,13 @@ async function deviceSetup(
 	};
 }
 
-async function settle<T>(promise: Promise<T>, ms: number): Promise<unknown> {
-	const result = promise.catch((error: unknown) => error);
+async function settle<T>(promise: Promise<T>, ms: number): Promise<T | Error> {
+	const result = promise.catch((error: unknown) => {
+		if (error instanceof Error) {
+			return error;
+		}
+		throw error;
+	});
 	await vi.advanceTimersByTimeAsync(ms);
 	return result;
 }
@@ -287,8 +298,10 @@ describe("startDeviceFlow", () => {
 			device_code: "SENTINEL_DEVICE",
 			client_id: "cli",
 		});
-		const start_ = requests.find((request) => request.url === server.deviceAuthorizationEndpoint)!;
-		expect(Object.fromEntries(start_.body)).toEqual({ client_id: "cli" });
+		const authorization = requests.find(
+			(request) => request.url === server.deviceAuthorizationEndpoint,
+		)!;
+		expect(Object.fromEntries(authorization.body)).toEqual({ client_id: "cli" });
 	});
 
 	it("sends each resource on the device request and on every poll", async () => {

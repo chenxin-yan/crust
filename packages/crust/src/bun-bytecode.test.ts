@@ -15,12 +15,22 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import type { JsonObject } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
 import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { build } from "./build.ts";
 
 const bun = which("bun");
+
+/** PATH alone, plus `PRE_SLOW` naming the launcher directory whose app is to wait. */
+function launcherEnv(slow: string | undefined): NodeJS.ProcessEnv {
+	const env: NodeJS.ProcessEnv = { PATH: process.env.PATH };
+	if (slow !== undefined) {
+		env.PRE_SLOW = slow;
+	}
+	return env;
+}
 
 /**
  * The Bun on PATH, which builds, and each other Bun from core's floor (1.4.0) installed in mise's
@@ -117,7 +127,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			bytecode?: boolean;
 			validate?: boolean;
 			minify?: boolean;
-			crust?: Record<string, unknown> | undefined;
+			crust?: JsonObject | undefined;
 			dependencies?: Record<string, string> | undefined;
 			/** Installed ES module packages: each name's `index.js`. */
 			packages?: Record<string, string> | undefined;
@@ -390,7 +400,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			const imported = (specifiers: Array<string>, slow?: string) => {
 				const { stdout, stderr, status } = spawnSync(bun!, [importer, ...specifiers], {
 					encoding: "utf8",
-					env: { PATH: process.env.PATH, ...(slow === undefined ? {} : { PRE_SLOW: slow }) },
+					env: launcherEnv(slow),
 					timeout: 10_000,
 				});
 				return { lines: stdout.trim().split("\n").toSorted(), stderr, status };
@@ -409,7 +419,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 				for (const slow of [undefined, a!, b!]) {
 					const { stdout, stderr, status } = spawnSync(runtime, [staticImporter], {
 						encoding: "utf8",
-						env: { PATH: process.env.PATH, ...(slow === undefined ? {} : { PRE_SLOW: slow }) },
+						env: launcherEnv(slow),
 						timeout: 10_000,
 					});
 					expect({ lines: stdout.trim().split("\n").toSorted(), stderr, status }).toEqual(both);

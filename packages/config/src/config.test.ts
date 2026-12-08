@@ -17,8 +17,10 @@ import { Crust, defineCommand, defineExtension } from "@crustjs/core";
 import type { NoKeys } from "@crustjs/core";
 import { help, jsonInput } from "@crustjs/extensions";
 import { prompts } from "@crustjs/prompts/extension";
+import type { StoreFileObject } from "@crustjs/store";
 import { captureExecute, withEnv } from "@crustjs/testing";
 import { runInteractive } from "@crustjs/testing/interactive";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defineConfig } from "./config.ts";
@@ -98,7 +100,11 @@ async function deploy(argv: ReadonlyArray<string> = [], env: Record<string, stri
 		env: { ...process.env, ...env },
 	});
 	expect(exitCode, stderr).toBe(0);
-	return { flags: JSON.parse(stdout) as Record<string, unknown>, stderr };
+	const flags = parseJsonText(stdout);
+	if (!isJsonObject(flags)) {
+		throw new Error(`Expected deploy to print its flags as a JSON object: ${stdout}`);
+	}
+	return { flags, stderr };
 }
 
 describe("flags take the files' values", () => {
@@ -459,7 +465,7 @@ describe("files", () => {
 					.filter((line) => line.includes("="))
 					.map((line) => line.split("=").map((part) => part.trim())),
 			),
-		stringify: (values: Record<string, unknown>) =>
+		stringify: (values: StoreFileObject) =>
 			Object.entries(values)
 				.map(([key, value]) => `${key}=${String(value)}\n`)
 				.join(""),
@@ -500,9 +506,9 @@ describe("files", () => {
 	])("shows a format's %s failure on save without its message", async (code, fields, shown) => {
 		const format = {
 			extension: "json",
-			parse: (text: string): unknown => JSON.parse(text),
+			parse: parseJsonText,
 			// A format's own error may repeat the values it was given.
-			stringify: (values: Record<string, unknown>): string => {
+			stringify: (values: StoreFileObject): string => {
 				throw Object.assign(new Error(`SECRET ${JSON.stringify(values)}`), { code, ...fields });
 			},
 		};
@@ -512,6 +518,18 @@ describe("files", () => {
 		expect(String(failure)).toBe(`CrustError: ${shown.replace("<path>", userFile())}`);
 	});
 });
+
+/** Three `set()` calls started together on an owner-only user file. */
+async function setThreeAtOnce() {
+	write(userFile(), {});
+	chmodSync(userFile(), 0o600);
+	const { config } = acme();
+	await Promise.all([
+		config.set({ region: "eu" }),
+		config.set({ pager: "less" }),
+		config.set({ replicas: 2 }),
+	]);
+}
 
 describe("get, list and set", () => {
 	it("get() reads a setting from its variable, the files or its default", async () => {
@@ -624,24 +642,22 @@ describe("get, list and set", () => {
 		expect(JSON.parse(readFileSync(userFile(), "utf8"))).toEqual({ other: true, region: "eu" });
 	});
 
-	it("set() saves one call at a time, each keeping the others' keys and the file's mode", async () => {
-		write(userFile(), {});
-		chmodSync(userFile(), 0o600);
-		const { config } = acme();
-		await Promise.all([
-			config.set({ region: "eu" }),
-			config.set({ pager: "less" }),
-			config.set({ replicas: 2 }),
-		]);
+	it("set() saves one call at a time, each keeping the others' keys", async () => {
+		await setThreeAtOnce();
 		expect(JSON.parse(readFileSync(userFile(), "utf8"))).toEqual({
 			region: "eu",
 			pager: "less",
 			replicas: 2,
 		});
-		if (process.platform !== "win32") {
-			expect(statSync(userFile()).mode & 0o777).toBe(0o600);
-		}
 	});
+
+	it.skipIf(process.platform === "win32")(
+		"set() saves one call at a time, each keeping the file's mode",
+		async () => {
+			await setThreeAtOnce();
+			expect(statSync(userFile()).mode & 0o777).toBe(0o600);
+		},
+	);
 
 	it("set() saves in call order, and saves the values it checked", async () => {
 		const { config } = acme();

@@ -13,7 +13,7 @@ class DeployError extends Error {
 	readonly region = "us-east-1";
 }
 
-function appReturning(result: () => unknown) {
+function appReturning<Result>(result: () => Result) {
 	return new Crust("app").extend(json()).action(({ stdout }) => {
 		stdout("working");
 		return result();
@@ -26,7 +26,7 @@ const anything: StandardSchema = {
 };
 
 /** An app whose action prints for humans with `stdout()` and declares `.output()`. */
-function outputAppReturning(result: () => unknown) {
+function outputAppReturning<Result>(result: () => Result) {
 	return new Crust("app")
 		.extend(json())
 		.output(anything)
@@ -350,7 +350,7 @@ describe("json", () => {
 		["a BigInt", () => 1n],
 		["-0", () => -0],
 	])("fails with one error JSON line when the result is %s", async (_label, result) => {
-		const app = appReturning(result);
+		const app = appReturning<bigint | number>(result);
 
 		const { stdout, stderr, exitCode } = await captureExecute(app, ["--json"]);
 

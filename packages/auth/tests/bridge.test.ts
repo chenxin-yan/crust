@@ -55,7 +55,7 @@ function stubApi(respond: (call: ApiCall) => Response | Promise<Response>): Arra
  */
 async function withApi(
 	w: TokenWorld,
-	use: (api: ApiClient) => Promise<unknown>,
+	use: (api: ApiClient) => Promise<void>,
 	options: { baseUrl?: string; envToken?: string; signal?: AbortSignal } = {},
 ) {
 	vi.stubEnv("ACME_TOKEN", options.envToken ?? "");
@@ -86,28 +86,36 @@ async function withApi(
 
 const unauthorized = () => new Response("expired", { status: 401 });
 
+const getMe = async (api: ApiClient) => {
+	await api.fetch("/me");
+};
+
 describe("bearer tokens for the API", () => {
+	it.each(["https://api.example.com/v1", "https://api.example.com:443/v1"])(
+		"sends the token to %s, whose origin is the login's",
+		async (baseUrl) => {
+			const w = world();
+			await login(w.source(), { expiresAt: undefined });
+			const calls = stubApi(() => new Response("{}"));
+			await withApi(w, getMe, { baseUrl });
+			expect(calls.map((call) => call.authorization)).toEqual(["Bearer AT1"]);
+			expect(w.requests).toEqual([]);
+		},
+	);
+
 	it.each([
-		["https://api.example.com/v1", true],
-		["https://api.example.com:443/v1", true],
-		["https://eu.api.example.com/v1", false],
-		["https://api.example.com.evil.example/v1", false],
-		["https://api.example.com@evil.example/v1", false],
-		["http://api.example.com/v1", false],
-		["https://api.example.com:8443/v1", false],
-		["https://api.example.com./v1", false],
-	])("sends the token to %s only when its origin is the login's (%s)", async (baseUrl, allowed) => {
+		"https://eu.api.example.com/v1",
+		"https://api.example.com.evil.example/v1",
+		"https://api.example.com@evil.example/v1",
+		"http://api.example.com/v1",
+		"https://api.example.com:8443/v1",
+		"https://api.example.com./v1",
+	])("sends nothing to %s, whose origin is not the login's", async (baseUrl) => {
 		const w = world();
 		await login(w.source(), { expiresAt: undefined });
 		const calls = stubApi(() => new Response("{}"));
-		const result = withApi(w, (api) => api.fetch("/me"), { baseUrl });
-		if (allowed) {
-			await result;
-			expect(calls.map((call) => call.authorization)).toEqual(["Bearer AT1"]);
-		} else {
-			await expect(result).rejects.toBeInstanceOf(CredentialMismatchError);
-			expect(calls).toEqual([]);
-		}
+		await expect(withApi(w, getMe, { baseUrl })).rejects.toBeInstanceOf(CredentialMismatchError);
+		expect(calls).toEqual([]);
 		expect(w.requests).toEqual([]);
 	});
 
@@ -119,7 +127,9 @@ describe("bearer tokens for the API", () => {
 				? new Response(null, { status: 302, headers: { location: "https://files.example/x" } })
 				: new Response("{}"),
 		);
-		await withApi(w, (api) => api.fetch("/download"));
+		await withApi(w, async (api) => {
+			await api.fetch("/download");
+		});
 		expect(calls).toEqual([
 			{ url: "https://api.example.com/v1/download", authorization: "Bearer SENTINEL_AT_1" },
 			{ url: "https://files.example/x", authorization: null },
@@ -204,7 +214,7 @@ describe("bearer tokens for the API", () => {
 		});
 		await login(w.source(), { expiresAt: undefined });
 		const calls = stubApi(unauthorized);
-		const error = await withApi(w, (api) => api.fetch("/me"), {
+		const error = await withApi(w, getMe, {
 			signal: controller.signal,
 		}).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(AbortError);
@@ -234,6 +244,6 @@ describe("bearer tokens for the API", () => {
 		});
 		expect(w.requests).toEqual([]);
 		expect(calls).toEqual([{ url: "https://api.example.com/v1/status", authorization: null }]);
-		await expect(withApi(w, (api) => api.fetch("/me"))).rejects.toBeInstanceOf(LoginRequiredError);
+		await expect(withApi(w, getMe)).rejects.toBeInstanceOf(LoginRequiredError);
 	});
 });

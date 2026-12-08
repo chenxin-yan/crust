@@ -110,7 +110,15 @@ const config = defineServers({
 		{ issuer: `${issuer}/moved`, clientId: "cli", allowInsecureLoopback: true, redirectPath: "/m/callback" },
 	],
 });
-const report: Record<string, unknown> = {};
+/** One section per flow, each printed as it is. */
+interface Report {
+	loopback?: unknown;
+	close?: unknown;
+	idle?: unknown;
+	redirect?: unknown;
+	device?: unknown;
+}
+const report: Report = {};
 
 async function refused(port: number): Promise<boolean> {
 	const socket = connect(port, "127.0.0.1");

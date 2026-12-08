@@ -52,9 +52,10 @@ describe("captured run outcomes", () => {
 				stdout: "partial\n",
 				stderr: "",
 			});
-			if (result.status === "failed") {
-				expect(result.error).toBe(error);
+			if (result.status !== "failed") {
+				throw new Error(`Expected a failed run, got ${result.status}`);
 			}
+			expect(result.error).toBe(error);
 		},
 	);
 	it("records before forwarding a throwing sink", async () => {

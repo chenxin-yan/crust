@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
+import type { JsonObject } from "@crustjs/utils/json";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
@@ -25,9 +26,12 @@ beforeAll(async () => {
 	compiled = join(tempDir, "demo");
 	const build = spawnSync("bun", ["build", "--compile", fixture, "--outfile", compiled], {
 		stdio: ["ignore", "ignore", "pipe"],
+		encoding: "utf8",
 		timeout: 60_000,
 	});
-	expect(build.status).toBe(0);
+	if (build.status !== 0) {
+		throw new Error(`bun build --compile exited with ${build.status}: ${build.stderr}`);
+	}
 }, 60_000);
 
 afterAll(async () => {
@@ -128,7 +132,7 @@ describe("stdio serving through execute()", () => {
 			killSignal: "SIGKILL",
 		});
 		const replies = createInterface({ input: child.stdout });
-		const request = async (id: number, method: string, params: object) => {
+		const request = async (id: number, method: string, params: JsonObject) => {
 			child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
 			const [reply] = await once(replies, "line");
 			return JSON.parse(reply);

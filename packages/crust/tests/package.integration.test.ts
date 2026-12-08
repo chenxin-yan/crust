@@ -1,22 +1,17 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { Crust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
+import type { JsonObject } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
-import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { buildCommand } from "../src/commands/build.ts";
-import type { DistributionManifest } from "../src/distribute.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
-
-const originalCwd = process.cwd;
-
-function readJson<T>(path: string): T {
-	return JSON.parse(readFileSync(path, "utf8")) as T;
-}
+import { lastLine, readJsonObject, requireTool } from "./helpers.ts";
 
 afterEach(reapBoundedProcesses);
 
@@ -25,27 +20,38 @@ afterEach(reapBoundedProcesses);
 // after the source project is gone.
 // Also runs on the macOS and Windows CI jobs.
 const everyHost = { tags: ["windows", "macos"] };
+
+// Windows shims: npm writes `<command>.cmd`, Bun writes `<command>.exe`.
+const bin = (dir: string, command: string) => {
+	const base = join(dir, "node_modules", ".bin", command);
+	if (process.platform !== "win32") {
+		return base;
+	}
+	return existsSync(`${base}.exe`) ? `${base}.exe` : `${base}.cmd`;
+};
+
 describe.skipIf(!which("bun") || !which("npm"))("Bun runtime package", everyHost, () => {
-	// Created by the test, not at collection: a -t filter that skips it also skips afterAll.
+	// Created by the setup, not at collection: a -t filter that skips it also skips afterAll.
 	const root = join(tmpdir(), `crust-bun-package-${randomBytes(6).toString("hex")}`);
 	const project = join(root, "project");
+	const npmConsumer = join(root, "npm-consumer");
+	const bunConsumer = join(root, "bun-consumer");
+	const elsewhere = join(root, "elsewhere");
 	const coreDist = resolve(import.meta.dirname, "../../core/dist/index.js");
 	const extensionsDist = resolve(import.meta.dirname, "../../extensions/dist/index.js");
-	// Windows shims: npm writes `<command>.cmd`, Bun writes `<command>.exe`.
-	const bin = (dir: string, command: string) => {
-		const base = join(dir, "node_modules", ".bin", command);
-		if (process.platform !== "win32") {
-			return base;
-		}
-		return existsSync(`${base}.exe`) ? `${base}.exe` : `${base}.cmd`;
-	};
+
+	let buildOutput: string;
+	// Read while the project exists, before anything but the build has run.
+	let manifest: JsonObject;
+	let stagedPackageJson: JsonObject;
+	let stagedNodeModules: boolean;
 
 	afterAll(async () => {
 		await reapBoundedProcesses();
 		rmSync(root, { recursive: true, force: true });
 	});
 
-	it("installs with npm and bun, runs every command under Bun, and ships assets", async () => {
+	beforeAll(async () => {
 		mkdirSync(join(project, "src"), { recursive: true });
 		mkdirSync(join(project, "assets"), { recursive: true });
 		writeFileSync(join(project, "assets", "greeting.txt"), "hello from assets\n");
@@ -114,7 +120,7 @@ await new Crust("bun-admin").action(({ stdout, exitCode }) => {
 		);
 
 		const app = new Crust("test").add(buildCommand);
-		process.cwd = () => project;
+		const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
 		try {
 			const result = await captureExecute(app, [
 				"build",
@@ -122,43 +128,31 @@ await new Crust("bun-admin").action(({ stdout, exitCode }) => {
 				"package",
 				"--no-typecheck",
 			]);
-			expect(result.exitCode, result.stderr).toBe(0);
-			expect(result.stdout).toContain("· bun package (default runtime)");
+			if (result.exitCode !== 0) {
+				throw new Error(result.stderr);
+			}
+			buildOutput = result.stdout;
 		} finally {
-			process.cwd = originalCwd;
+			cwd.mockRestore();
 		}
 		const staged = join(project, ".crust");
-		const manifest = readJson<DistributionManifest>(join(staged, "manifest.json"));
-		expect(manifest).toMatchObject({
-			runtime: "bun",
-			artifact: "package",
-			root: { name: "@scope/bun-package", bins: ["bun-greet", "bun-admin"] },
-			packages: [],
-			publishOrder: ["root"],
-		});
-		expect(manifest).not.toHaveProperty("embeddedRuntimeVersion");
-		const stagedPackageJson = readJson<object>(join(staged, "root", "package.json"));
-		expect(stagedPackageJson).toMatchObject({
-			bin: { "bun-greet": "bin/bun-greet.js", "bun-admin": "bin/bun-admin.js" },
-			files: ["bin", "man", "assets"],
-			engines: { bun: ">=1.0.0" },
-		});
-		expect(stagedPackageJson).not.toHaveProperty("dependencies");
-		expect(existsSync(join(staged, "root", "node_modules"))).toBe(false);
+		manifest = readJsonObject(join(staged, "manifest.json"));
+		stagedPackageJson = readJsonObject(join(staged, "root", "package.json"));
+		stagedNodeModules = existsSync(join(staged, "root", "node_modules"));
 
 		const packDir = join(root, "packs");
 		mkdirSync(packDir);
-		const npm = which("npm")!;
+		const npm = requireTool("npm");
 		const packed = await runBoundedProcess(npm, ["pack", join(staged, "root")], {
 			cwd: packDir,
 			timeout: 25_000,
 		});
-		expect(packed.exitCode, packed.stderr).toBe(0);
+		if (packed.exitCode !== 0) {
+			throw new Error(packed.stderr);
+		}
 		// Relative with forward slashes: both npm and Bun accept it on every OS.
-		const tarball = `../packs/${packed.stdout.trim().split("\n").at(-1)!}`;
+		const tarball = `../packs/${lastLine(packed.stdout)}`;
 
-		const npmConsumer = join(root, "npm-consumer");
-		const bunConsumer = join(root, "bun-consumer");
 		for (const consumer of [npmConsumer, bunConsumer]) {
 			mkdirSync(consumer);
 			writeFileSync(
@@ -174,19 +168,42 @@ await new Crust("bun-admin").action(({ stdout, exitCode }) => {
 			cwd: npmConsumer,
 			timeout: 60_000,
 		});
-		expect(npmInstall.exitCode, npmInstall.stderr).toBe(0);
-		const bunInstall = await runBoundedProcess(which("bun")!, ["install"], {
+		if (npmInstall.exitCode !== 0) {
+			throw new Error(npmInstall.stderr);
+		}
+		const bunInstall = await runBoundedProcess(requireTool("bun"), ["install"], {
 			cwd: bunConsumer,
 			timeout: 60_000,
 		});
-		expect(bunInstall.exitCode, bunInstall.stderr).toBe(0);
+		if (bunInstall.exitCode !== 0) {
+			throw new Error(bunInstall.stderr);
+		}
 
 		// Neither the source project nor its build output is needed any more.
 		rmSync(project, { recursive: true, force: true });
-		const elsewhere = join(root, "elsewhere");
 		mkdirSync(elsewhere);
+	}, 120_000);
+
+	it("installs with npm and bun, runs every command under Bun, and ships assets", async () => {
+		expect(buildOutput).toContain("· bun package (default runtime)");
+		expect(manifest).toMatchObject({
+			runtime: "bun",
+			artifact: "package",
+			root: { name: "@scope/bun-package", bins: ["bun-greet", "bun-admin"] },
+			packages: [],
+			publishOrder: ["root"],
+		});
+		expect(manifest).not.toHaveProperty("embeddedRuntimeVersion");
+		expect(stagedPackageJson).toMatchObject({
+			bin: { "bun-greet": "bin/bun-greet.js", "bun-admin": "bin/bun-admin.js" },
+			files: ["bin", "man", "assets"],
+			engines: { bun: ">=1.0.0" },
+		});
+		expect(stagedPackageJson).not.toHaveProperty("dependencies");
+		expect(stagedNodeModules).toBe(false);
+
 		const bunVersion = (
-			await runBoundedProcess(which("bun")!, ["--version"], { timeout: 10_000 })
+			await runBoundedProcess(requireTool("bun"), ["--version"], { timeout: 10_000 })
 		).stdout.trim();
 
 		for (const consumer of [npmConsumer, bunConsumer]) {
@@ -241,7 +258,7 @@ await new Crust("bun-admin").action(({ stdout, exitCode }) => {
 		expect(existsSync(join(root, "hooks"))).toBe(false);
 
 		// Native Bun package execution resolves the installed bin, still under Bun.
-		const bunRun = await runBoundedProcess(which("bun")!, ["run", "bun-greet", "bun"], {
+		const bunRun = await runBoundedProcess(requireTool("bun"), ["run", "bun-greet", "bun"], {
 			cwd: bunConsumer,
 			timeout: 25_000,
 		});
@@ -250,9 +267,12 @@ await new Crust("bun-admin").action(({ stdout, exitCode }) => {
 			greeting: "hello bun!",
 			bun: bunVersion,
 		});
+	}, 120_000);
 
-		// A runtime package needs the consumer's Bun: without bun on PATH it cannot start.
-		if (process.platform !== "win32") {
+	// Windows starts no file by its shebang.
+	it.skipIf(process.platform === "win32")(
+		"leaves the installed command needing the consumer's Bun on PATH",
+		async () => {
 			const withoutBun = await runBoundedProcess(bin(npmConsumer, "bun-greet"), ["world"], {
 				cwd: elsewhere,
 				env: { PATH: "/nonexistent" },
@@ -260,6 +280,7 @@ await new Crust("bun-admin").action(({ stdout, exitCode }) => {
 			});
 			expect(withoutBun.exitCode).not.toBe(0);
 			expect(withoutBun.stdout).not.toContain("hello");
-		}
-	}, 120_000);
+		},
+		30_000,
+	);
 });

@@ -9,7 +9,7 @@ const Status = Schema.Struct({ id: Schema.Finite, state: Schema.Literals(["up", 
 describe("standardSchema", () => {
 	it("publishes a command's output as JSON Schema and fails a result that does not match with OUTPUT", async () => {
 		// SAFETY: simulates an action whose value does not match its type, such as an unchecked API response.
-		const broken = { id: 1, state: "sideways" } as unknown as typeof Status.Type;
+		const broken: typeof Status.Type = { id: 1, state: "sideways" as never };
 		const app = new Crust("cli")
 			.output(standardSchema(Status))
 			.flags({ broken: { type: "boolean" } })

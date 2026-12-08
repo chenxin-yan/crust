@@ -73,24 +73,6 @@ export default defineConfig({
 
 			// Vitest takes a failure message as the second argument.
 			"vitest/valid-expect": ["error", { maxArgs: 2 }],
-			// `expectTypeOf` is Vitest's; the other three are test helpers that assert on their own.
-			"vitest/expect-expect": [
-				"error",
-				{
-					assertFunctionNames: [
-						"expect",
-						"expectTypeOf",
-						"expectClean",
-						"expectNoSecretInSinks",
-						"expectSkipped",
-					],
-				},
-			],
-			// `beforeAll` asserts that a fixture built; `afterEach` checks that nothing leaked.
-			"vitest/no-standalone-expect": [
-				"error",
-				{ additionalTestBlockFunctions: ["beforeAll", "afterEach"] },
-			],
 		},
 		ignorePatterns: [
 			...cloudflare.ignorePatterns,
@@ -112,33 +94,12 @@ export default defineConfig({
 					"**/test-helpers.ts",
 				],
 				rules: {
+					// The preset turns these off in `*.test.ts`; tests keep them.
+					"typescript/unbound-method": "error",
 					// Vitest types its asymmetric matchers (`expect.any(Number)`) as `any` so that an expected value can hold them.
 					"typescript/no-unsafe-assignment": "off",
 					// `vi.fn(implementation)` takes its types from the implementation; bare `vi.fn()` only records calls.
 					"vitest/require-mock-type-parameters": "off",
-					// Tests name the values they never read with a leading `_`, as `no-unused-vars` expects.
-					"eslint/no-underscore-dangle": "off",
-					// Tests spy on a module, enumerate its exports, or check its type surface through the namespace.
-					"import/no-namespace": "off",
-					"typescript/unbound-method": "off",
-					// Tests hand the API wrongly typed values on purpose.
-					"quality/no-chained-type-assertions": "off",
-					// Fixtures write an optional field inline in the literal they hand to the code under test.
-					"quality/no-conditional-empty-object-spread": "off",
-					// Helpers write arbitrary or malformed objects as input, and stubs ignore the options they receive.
-					"quality/no-object-parameters": "off",
-					// Tests annotate or cast a value wider than its literal: to check what the API accepts or infers, or to fill it later.
-					"quality/no-known-value-widening": "off",
-					// Type tests are built from the type-equality idiom and from generic probes whose parameter appears once.
-					"typescript/no-unnecessary-type-parameters": "off",
-					// Tests check that a platform value such as a `Response` came back as itself.
-					"@nkzw/no-instanceof": "off",
-					// Type tests declare providers and helpers that return `unknown` to check how the API treats it.
-					"quality/no-unknown-returns": "off",
-					// Fixtures build untyped reports and custom formats; type tests spell the loose shapes the API accepts.
-					"quality/no-unsafe-dictionary-type": "off",
-					// Host-dependent integration tests and assertions on a narrowed union branch on purpose.
-					"vitest/no-conditional-expect": "off",
 					// Tests call through expected type errors on purpose and read JSON fixtures untyped.
 					"typescript/no-explicit-any": "off",
 					"typescript/no-unsafe-argument": "off",
@@ -159,6 +120,8 @@ export default defineConfig({
 				rules: {
 					// `importOriginal<typeof import("...")>()` is how `vi.mock` types the real module.
 					"typescript/consistent-type-imports": ["error", { disallowTypeAnnotations: false }],
+					// `_tag` is Effect's discriminant and `__complete` the completion command's name.
+					"eslint/no-underscore-dangle": ["error", { allow: ["_tag", "__complete"] }],
 				},
 			},
 			{
@@ -171,6 +134,14 @@ export default defineConfig({
 					"eslint/no-underscore-dangle": "off",
 					// Builder type state is written as `{}`; empty interfaces stay banned.
 					"typescript/no-empty-object-type": ["error", { allowObjectTypes: "always" }],
+					// Built from the type-equality idiom and from generic probes whose parameter appears once.
+					"typescript/no-unnecessary-type-parameters": "off",
+					// Providers and helpers return `unknown` to check how the API treats it.
+					"quality/no-unknown-returns": "off",
+					// The loose shapes the API accepts are spelled out.
+					"quality/no-unsafe-dictionary-type": "off",
+					// A value is annotated wider than its literal to check what the API accepts or infers.
+					"quality/no-known-value-widening": "off",
 				},
 			},
 			{

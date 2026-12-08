@@ -106,16 +106,18 @@ afterEach(reapBoundedProcesses);
 afterAll(() => rmSync(testRoot, { recursive: true, force: true }));
 
 function run(cmd: Array<string>, errorCode?: string, tree?: Record<string, Manifest>) {
-	return runBoundedProcess("bun", [reportScript, ...cmd], {
-		env: {
-			...process.env,
-			PATH: `${fakeBin}:${process.env.PATH}`,
-			NPM_ARGS_FILE: installArgs,
-			...(errorCode ? { FAKE_NPM_ERROR: errorCode } : {}),
-			...(tree ? { FAKE_NPM_TREE: JSON.stringify(tree) } : {}),
-		},
-		timeout: 4000,
-	});
+	const env: NodeJS.ProcessEnv = {
+		...process.env,
+		PATH: `${fakeBin}:${process.env.PATH}`,
+		NPM_ARGS_FILE: installArgs,
+	};
+	if (errorCode) {
+		env.FAKE_NPM_ERROR = errorCode;
+	}
+	if (tree) {
+		env.FAKE_NPM_TREE = JSON.stringify(tree);
+	}
+	return runBoundedProcess("bun", [reportScript, ...cmd], { env, timeout: 4000 });
 }
 
 async function runJson(cmd: Array<string>) {
@@ -184,12 +186,13 @@ describe("sizes-published", () => {
 	});
 
 	it("counts a nested and a hoisted copy of one dependency as separate installed bytes", async () => {
-		const manifest = (name: string, unpacked: number, dependencies?: Record<string, string>) => ({
-			name,
-			exports: {},
-			"x-unpacked": unpacked,
-			...(dependencies ? { dependencies } : {}),
-		});
+		const manifest = (name: string, unpacked: number, dependencies?: Record<string, string>) => {
+			const fields: Manifest = { name, exports: {}, "x-unpacked": unpacked };
+			if (dependencies) {
+				fields.dependencies = dependencies;
+			}
+			return fields;
+		};
 		// package -> b, d@1 (hoisted); b -> d@2 (nested under b). All four are installed.
 		const result = await run(["sizes-published", fixtureRoot], undefined, {
 			"node_modules/@fixture/package/package.json": manifest("@fixture/package", 100, {

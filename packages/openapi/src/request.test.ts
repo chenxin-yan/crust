@@ -121,6 +121,10 @@ const spec = {
 const byId = new Map(operations(spec).operations.map((op) => [op.id, op]));
 const op = (id: string): Operation => byId.get(id)!;
 
+interface Cycle {
+	self?: Cycle;
+}
+
 /** `buildRequest()`'s result as plain data. */
 function request(id: string, input?: Parameters<typeof buildRequest>[1]) {
 	const { path, init } = buildRequest(op(id), input);
@@ -128,13 +132,25 @@ function request(id: string, input?: Parameters<typeof buildRequest>[1]) {
 }
 
 /** The error `buildRequest()` throws. */
-function failure(id: string, input?: Parameters<typeof buildRequest>[1]): unknown {
+function failure(id: string, input?: Parameters<typeof buildRequest>[1]): Error {
 	try {
 		buildRequest(op(id), input);
 	} catch (error) {
+		if (!(error instanceof Error)) {
+			throw error;
+		}
 		return error;
 	}
 	throw new Error("buildRequest did not throw");
+}
+
+/** The `Response` that `call()` returned unread. */
+function unread(value: unknown): Response {
+	// oxlint-disable-next-line @nkzw/no-instanceof -- `call()` returns the runtime's own `Response`, and `instanceof` is the only check that narrows `unknown` to it.
+	if (!(value instanceof Response)) {
+		throw new Error("Expected call() to return a Response");
+	}
+	return value;
 }
 
 describe("buildRequest", () => {
@@ -240,7 +256,7 @@ describe("buildRequest", () => {
 			code: "VALIDATION",
 			message: 'getPost: the header parameter "X-Trace" has characters HTTP does not allow',
 		});
-		expect((error as Error).cause).toBeUndefined();
+		expect(error.cause).toBeUndefined();
 		expect(JSON.stringify(error, Object.getOwnPropertyNames(error))).not.toContain("SECRET");
 	});
 
@@ -255,7 +271,7 @@ describe("buildRequest", () => {
 		[
 			"a cycle",
 			(() => {
-				const cycle: Record<string, unknown> = {};
+				const cycle: Cycle = {};
 				cycle.self = cycle;
 				return cycle;
 			})(),
@@ -269,7 +285,7 @@ describe("buildRequest", () => {
 			code: "VALIDATION",
 			message: "createUser: the request body cannot be sent as JSON",
 		});
-		expect((error as Error).cause).toBeUndefined();
+		expect(error.cause).toBeUndefined();
 	});
 
 	it("asks for JSON when the operation declares a JSON 2xx response, unless the input sets Accept", () => {
@@ -411,8 +427,8 @@ describe("call()", () => {
 		const result = await withClient(
 			() => new Response("a,b\n", { headers: { "content-type": "text/csv" } }),
 			async (api) => {
-				const response = await api.call("status");
-				return response instanceof Response ? [response.bodyUsed, await response.text()] : response;
+				const response = unread(await api.call("status"));
+				return [response.bodyUsed, await response.text()];
 			},
 		);
 
@@ -422,10 +438,7 @@ describe("call()", () => {
 	it("still returns the Response, sending no Accept, for an operation that declares no JSON", async () => {
 		const result = await withClient(
 			() => new Response("a,b\n", { headers: { "content-type": "text/csv" } }),
-			async (api) => {
-				const response = await api.call("export");
-				return response instanceof Response ? await response.text() : response;
-			},
+			async (api) => unread(await api.call("export")).text(),
 		);
 
 		expect(result).toBe("a,b\n");
@@ -461,10 +474,7 @@ describe("call()", () => {
 	it("returns the Response for a declared non-JSON status of an operation that also declares JSON", async () => {
 		const result = await withClient(
 			() => new Response("queued", { status: 202, headers: { "content-type": "text/plain" } }),
-			async (api) => {
-				const response = await api.call("getFeed");
-				return response instanceof Response ? await response.text() : response;
-			},
+			async (api) => unread(await api.call("getFeed")).text(),
 		);
 
 		expect(result).toBe("queued");

@@ -10,6 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { MODULE_PACKAGES, packagePageSchema, remarkPackageTable } from "../package-pages";
 import type { MdastRoot } from "../package-pages";
+// oxlint-disable-next-line import/no-namespace -- fumadocs-mdx `dynamic` takes the config module itself and enumerates its exports.
 import * as sourceConfig from "../source.config";
 import { PACKAGES } from "../src/lib/packages";
 
@@ -45,8 +46,13 @@ it("every published package with a module page is in PACKAGES under its director
 type Content = MdastRoot["children"][number];
 type Cell = Extract<Content, { type: "table" }>["children"][number]["children"][number];
 
+interface CellContent {
+	text?: string;
+	url?: string;
+}
+
 /** A cell's first child: its text, or a link's URL and the text of the link's first child. */
-function cellContent(cell: Cell | undefined): { text?: string; url?: string } {
+function cellContent(cell: Cell | undefined): CellContent {
 	const [child] = cell?.children ?? [];
 	if (child?.type === "link") {
 		const [label] = child.children;

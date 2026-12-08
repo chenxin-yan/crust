@@ -515,6 +515,8 @@ describe("prompts()", () => {
 	});
 
 	it("rejects prompt on unsupported argument, flag, and command definitions", async () => {
+		// Not a literal, so the compiler lets the key through, as it does for a JavaScript caller.
+		const unownedMeta = { prompt: "Nope" };
 		const cases = [
 			[
 				"count flag",
@@ -559,7 +561,7 @@ describe("prompts()", () => {
 			],
 			[
 				"command metadata",
-				() => new Crust("acme", { prompt: "Nope" } as object).extend(prompts()),
+				() => new Crust("acme", unownedMeta).extend(prompts()),
 				{ subject: "command", name: "acme", reason: "unowned-key" },
 			],
 		] as const;

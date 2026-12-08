@@ -1289,35 +1289,44 @@ describe("parseArgs \u2014 delimiter", () => {
 	});
 });
 
+/** Check what a prototype-named arg or flag reads when omitted and when supplied; `checkOmitted` gets each omitted result's validation. */
+function parsePrototypeNamed(
+	name: string,
+	kind: "args" | "flags",
+	required: boolean,
+	checkOmitted: (validate: () => void) => void,
+) {
+	const def = {
+		type: "string",
+		required: required || undefined,
+		default: required ? undefined : "fallback",
+	} as const;
+	const command = makeNode({
+		meta: "test",
+		...(kind === "args" ? { args: [{ name, ...def }] } : { flags: { [name]: def } }),
+	});
+	for (const input of [{}, { [kind]: {} }]) {
+		const result = parseStructured(command, input);
+		expect(result[kind][name]).toBe(def.default);
+		checkOmitted(() => validateParsed(command, result));
+	}
+	const supplied = parseStructured(command, { [kind]: { [name]: "own" } });
+	expect(supplied[kind][name]).toBe("own");
+	expect(() => validateParsed(command, supplied)).not.toThrow();
+}
+
 describe("parseStructured", () => {
 	it("treats inherited prototype names as omitted while accepting own values", () => {
 		for (const name of ["constructor", "toString"]) {
-			for (const required of [false, true]) {
-				const def = {
-					type: "string",
-					required: required || undefined,
-					default: required ? undefined : "fallback",
-				} as const;
-				for (const kind of ["args", "flags"] as const) {
-					const command = makeNode({
-						meta: "test",
-						...(kind === "args" ? { args: [{ name, ...def }] } : { flags: { [name]: def } }),
-					});
-					for (const input of [{}, { [kind]: {} }]) {
-						const result = parseStructured(command, input);
-						expect(result[kind][name]).toBe(def.default);
-						if (required) {
-							expect(() => validateParsed(command, result)).toThrow(
-								kind === "args"
-									? `Missing required argument "<${name}>"`
-									: `Missing required flag "--${name}"`,
-							);
-						}
-					}
-					const supplied = parseStructured(command, { [kind]: { [name]: "own" } });
-					expect(supplied[kind][name]).toBe("own");
-					expect(() => validateParsed(command, supplied)).not.toThrow();
-				}
+			for (const kind of ["args", "flags"] as const) {
+				parsePrototypeNamed(name, kind, false, () => undefined);
+				parsePrototypeNamed(name, kind, true, (validate) =>
+					expect(validate).toThrow(
+						kind === "args"
+							? `Missing required argument "<${name}>"`
+							: `Missing required flag "--${name}"`,
+					),
+				);
 			}
 		}
 	});
@@ -1542,7 +1551,7 @@ describe("parseFlagValues", () => {
 	});
 
 	it("reads a caller's record again on every call", async () => {
-		let current: { type: "string"; default: string } = { type: "string", default: "first" };
+		let current = { type: "string" as const, default: "first" };
 		const flags = Object.freeze({
 			get value() {
 				return current;

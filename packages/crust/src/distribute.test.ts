@@ -15,13 +15,10 @@ import type { BuildReport } from "@crustjs/core";
 import type { JsonValue } from "@crustjs/utils/json";
 import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { readJsonObject } from "../tests/helpers.ts";
 import { runDistributeBuild } from "./distribute.ts";
-import type {
-	DistributeBuildPlan,
-	Distribution,
-	DistributionManifest,
-	IdentifiedPackageJson,
-} from "./distribute.ts";
+import type { DistributeBuildPlan, Distribution, IdentifiedPackageJson } from "./distribute.ts";
+import { readPublishManifest } from "./publish.ts";
 import { BUN_TARGETS, NODE_TARGETS } from "./targets.ts";
 import type { BunTarget, NodeTarget } from "./targets.ts";
 
@@ -63,10 +60,6 @@ function bunDistribution(
 
 const rootOnlyDistribution: Distribution<never> = { execute: fakeExecutor };
 
-function readJson<T>(path: string): T {
-	return JSON.parse(readFileSync(path, "utf8")) as T;
-}
-
 describe("runDistributeBuild", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-distribute-"));
 
@@ -105,7 +98,7 @@ describe("runDistributeBuild", () => {
 			io,
 		);
 
-		const manifest = readJson<DistributionManifest>(join(plan.stageDir, "manifest.json"));
+		const manifest = readJsonObject(join(plan.stageDir, "manifest.json"));
 		expect(manifest).toMatchObject({
 			runtime: "bun",
 			artifact: "binary",
@@ -138,12 +131,7 @@ describe("runDistributeBuild", () => {
 
 		// glibc and musl packages share os/cpu; `libc` is what lets npm skip the wrong one.
 		const platformPackage = (dir: string) =>
-			readJson<{
-				os: Array<string>;
-				cpu: Array<string>;
-				libc?: Array<string>;
-				publishConfig?: Record<string, string>;
-			}>(join(plan.stageDir, dir, "package.json"));
+			readJsonObject(join(plan.stageDir, dir, "package.json"));
 		expect(platformPackage("linux-x64")).toMatchObject({
 			os: ["linux"],
 			cpu: ["x64"],
@@ -164,12 +152,7 @@ describe("runDistributeBuild", () => {
 		expect(platformPackage("linux-x64")).not.toHaveProperty("$schema");
 		expect(platformPackage("linux-x64")).not.toHaveProperty("crust");
 
-		const rootPackage = readJson<{
-			files: Array<string>;
-			bin: Record<string, string>;
-			optionalDependencies: Record<string, string>;
-			publishConfig?: Record<string, string>;
-		}>(join(plan.stageDir, "root", "package.json"));
+		const rootPackage = readJsonObject(join(plan.stageDir, "root", "package.json"));
 		expect(rootPackage.publishConfig).toEqual({ access: "public" });
 		expect(rootPackage).not.toHaveProperty("$schema");
 		expect(rootPackage).not.toHaveProperty("crust");
@@ -245,11 +228,7 @@ describe("runDistributeBuild", () => {
 				"bun-windows-x64",
 			],
 		]);
-		expect(
-			readJson<{ bin: Record<string, string>; optionalDependencies: Record<string, string> }>(
-				join(plan.stageDir, "root", "package.json"),
-			),
-		).toMatchObject({
+		expect(readJsonObject(join(plan.stageDir, "root", "package.json"))).toMatchObject({
 			bin: { greet: "bin/greet.js", admin: "bin/admin.js" },
 			// One platform package per target, never per command.
 			optionalDependencies: {
@@ -258,14 +237,12 @@ describe("runDistributeBuild", () => {
 			},
 		});
 		expect(
-			readJson<DistributionManifest>(join(plan.stageDir, "manifest.json")).packages.find(
-				(pkg) => pkg.dir === "windows-x64",
-			)?.bins,
+			readPublishManifest(plan.stageDir).packages.find((pkg) => pkg.dir === "windows-x64")?.bins,
 		).toEqual({ greet: "bin/greet-bun-windows-x64.exe", admin: "bin/admin-bun-windows-x64.exe" });
 		expect(readFileSync(join(plan.stageDir, "root", "bin", "admin.js"), "utf8")).toContain(
 			'"binaryFilename": "admin-bun-linux-x64"',
 		);
-		expect(readJson<DistributionManifest>(join(plan.stageDir, "manifest.json"))).toMatchObject({
+		expect(readJsonObject(join(plan.stageDir, "manifest.json"))).toMatchObject({
 			root: { bins: ["greet", "admin"] },
 			packages: [
 				expect.objectContaining({
@@ -288,9 +265,7 @@ describe("runDistributeBuild", () => {
 		expect(readFileSync(join(nodePlan.stageDir, "root", "bin", "admin.js"), "utf8")).toBe(
 			"fake binary\n",
 		);
-		const rootOnlyManifest = readJson<DistributionManifest>(
-			join(nodePlan.stageDir, "manifest.json"),
-		);
+		const rootOnlyManifest = readJsonObject(join(nodePlan.stageDir, "manifest.json"));
 		expect(rootOnlyManifest).toMatchObject({
 			runtime: "bun",
 			artifact: "package",
@@ -328,13 +303,7 @@ describe("runDistributeBuild", () => {
 		const rootBin = join(plan.stageDir, "root", "bin", "node-cli.js");
 		expect(outputs).toEqual([rootBin]);
 		expect(readFileSync(rootBin, "utf8")).toBe("fake binary\n");
-		const rootPackage = readJson<{
-			name: string;
-			files: Array<string>;
-			bin: Record<string, string>;
-			optionalDependencies?: Record<string, string>;
-			dependencies?: Record<string, string>;
-		}>(join(plan.stageDir, "root", "package.json"));
+		const rootPackage = readJsonObject(join(plan.stageDir, "root", "package.json"));
 		expect(rootPackage).toMatchObject({
 			name: "@scope/node-cli",
 			version: "0.3.0",
@@ -344,11 +313,10 @@ describe("runDistributeBuild", () => {
 		});
 		expect(rootPackage).not.toHaveProperty("optionalDependencies");
 		expect(rootPackage).not.toHaveProperty("dependencies");
-		expect(
-			readJson<{ packages: Array<unknown>; publishOrder: Array<string> }>(
-				join(plan.stageDir, "manifest.json"),
-			),
-		).toMatchObject({ packages: [], publishOrder: ["root"] });
+		expect(readJsonObject(join(plan.stageDir, "manifest.json"))).toMatchObject({
+			packages: [],
+			publishOrder: ["root"],
+		});
 		expect(readFileSync(join(plan.stageDir, "root", "LICENSE"), "utf8")).toBe("test license\n");
 	});
 
@@ -388,9 +356,7 @@ describe("runDistributeBuild", () => {
 
 		await runDistributeBuild(plan, rootOnlyDistribution, io);
 
-		const { dependencies } = readJson<{ dependencies?: Record<string, string> }>(
-			join(plan.stageDir, "root", "package.json"),
-		);
+		const { dependencies } = readJsonObject(join(plan.stageDir, "root", "package.json"));
 		expect(dependencies).toEqual({
 			typescript: "7.0.2",
 			"better-sqlite3": "^12.0.0",
@@ -469,15 +435,11 @@ describe("runDistributeBuild", () => {
 		} satisfies Record<string, BuildReport>;
 
 		await runDistributeBuild({ ...plan, validate: true }, bunDistribution(), io, build);
-		expect(readJson<DistributionManifest>(join(plan.stageDir, "manifest.json")).build).toEqual(
-			build,
-		);
+		expect(readJsonObject(join(plan.stageDir, "manifest.json")).build).toEqual(build);
 
 		// --no-validate: hooks skipped, so the manifest must not claim they ran.
 		await runDistributeBuild(plan, bunDistribution(), io, undefined);
-		expect(readJson<DistributionManifest>(join(plan.stageDir, "manifest.json"))).not.toHaveProperty(
-			"build",
-		);
+		expect(readJsonObject(join(plan.stageDir, "manifest.json"))).not.toHaveProperty("build");
 	});
 
 	it("stages Extension artifact directories into root and platform packages without wiping them", async () => {
@@ -493,9 +455,7 @@ describe("runDistributeBuild", () => {
 
 		await runDistributeBuild(plan, bunDistribution(), io);
 
-		const rootPackage = readJson<{ files: Array<string>; man: Array<string> }>(
-			join(plan.stageDir, "root", "package.json"),
-		);
+		const rootPackage = readJsonObject(join(plan.stageDir, "root", "package.json"));
 		expect(rootPackage.files).toEqual(["bin", "man", "skills"]);
 		expect(rootPackage.man).toEqual(["./man/x.1"]);
 		expect(readFileSync(join(plan.stageDir, "root", "man", "x.1"), "utf8")).toBe(".Dd generated\n");
@@ -560,9 +520,12 @@ describe("runDistributeBuild", () => {
 
 		const bunPlan = createPlan(tmpDir, packageJson, { validate: true, include });
 		await runDistributeBuild(bunPlan, bunDistribution(), io);
-		expect(
-			readJson<{ files: Array<string> }>(join(bunPlan.stageDir, "root", "package.json")).files,
-		).toEqual(["bin", "skills", "templates", "assets"]);
+		expect(readJsonObject(join(bunPlan.stageDir, "root", "package.json")).files).toEqual([
+			"bin",
+			"skills",
+			"templates",
+			"assets",
+		]);
 		expect(
 			readFileSync(join(bunPlan.stageDir, "root", "templates", "base", "README.md"), "utf8"),
 		).toBe("template\n");
@@ -576,9 +539,11 @@ describe("runDistributeBuild", () => {
 			include,
 		});
 		await runDistributeBuild(nodePlan, rootOnlyDistribution, io);
-		expect(
-			readJson<{ files: Array<string> }>(join(nodePlan.stageDir, "root", "package.json")).files,
-		).toEqual(["bin", "templates", "assets"]);
+		expect(readJsonObject(join(nodePlan.stageDir, "root", "package.json")).files).toEqual([
+			"bin",
+			"templates",
+			"assets",
+		]);
 		expect(existsSync(join(nodePlan.stageDir, "root", "assets", "logo.txt"))).toBe(true);
 		expect(existsSync(join(nodePlan.stageDir, "darwin-arm64"))).toBe(false);
 	});
@@ -802,25 +767,22 @@ describe("runDistributeBuild", () => {
 		const stage = (exports: JsonValue | undefined, include = ["dist"]) => {
 			// The build command stages into an empty directory; do the same so no earlier copy lingers.
 			rmSync(stageDir, { recursive: true, force: true });
+			const packageJson: IdentifiedPackageJson = {
+				name: "lib-cli",
+				version: "0.1.0",
+				type: "module",
+			};
+			if (exports !== undefined) {
+				packageJson.exports = exports;
+			}
 			return runDistributeBuild(
-				createPlan(
-					tmpDir,
-					{
-						name: "lib-cli",
-						version: "0.1.0",
-						type: "module",
-						...(exports === undefined ? {} : { exports }),
-					},
-					{ include },
-				),
+				createPlan(tmpDir, packageJson, { include }),
 				bunDistribution(),
 				io,
 			);
 		};
-		const rootPackage = () =>
-			readJson<Record<string, JsonValue>>(join(stageDir, "root", "package.json"));
-		const platformPackage = () =>
-			readJson<Record<string, JsonValue>>(join(stageDir, "darwin-arm64", "package.json"));
+		const rootPackage = () => readJsonObject(join(stageDir, "root", "package.json"));
+		const platformPackage = () => readJsonObject(join(stageDir, "darwin-arm64", "package.json"));
 
 		// Without exports the staged manifests are exactly what they were before.
 		await stage(undefined);
@@ -881,10 +843,8 @@ describe("runDistributeBuild", () => {
 				io,
 			);
 		};
-		const rootPackage = () =>
-			readJson<Record<string, JsonValue>>(join(stageDir, "root", "package.json"));
-		const platformPackage = () =>
-			readJson<Record<string, JsonValue>>(join(stageDir, "darwin-arm64", "package.json"));
+		const rootPackage = () => readJsonObject(join(stageDir, "root", "package.json"));
+		const platformPackage = () => readJsonObject(join(stageDir, "darwin-arm64", "package.json"));
 
 		await stage({
 			peerDependencies: { "@crustjs/core": "^0.3.5" },
@@ -959,8 +919,7 @@ describe("runDistributeBuild", () => {
 				io,
 			);
 		};
-		const staged = (dir: string) =>
-			readJson<Record<string, JsonValue>>(join(stageDir, dir, "package.json"));
+		const staged = (dir: string) => readJsonObject(join(stageDir, dir, "package.json"));
 
 		// engines.node constrained the builder Node that every binary embeds; users need only the
 		// launcher's Node, which needs execve.

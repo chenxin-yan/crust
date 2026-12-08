@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { Crust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { which } from "@crustjs/utils/process";
-import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
+import { afterAll, afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { buildCommand } from "../src/commands/build.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
@@ -42,8 +42,7 @@ console.log(args.join(" ") || "resolver-ok");
 	);
 
 	const app = new Crust("test").add(buildCommand);
-	const originalCwd = process.cwd;
-	process.cwd = () => sampleDir;
+	const cwd = vi.spyOn(process, "cwd").mockReturnValue(sampleDir);
 	try {
 		const result = await captureExecute(app, [
 			"build",
@@ -58,7 +57,7 @@ console.log(args.join(" ") || "resolver-ok");
 			throw new Error(result.stderr);
 		}
 	} finally {
-		process.cwd = originalCwd;
+		cwd.mockRestore();
 	}
 }
 

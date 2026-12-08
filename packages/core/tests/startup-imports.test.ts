@@ -17,7 +17,7 @@ import { ensureDist } from "./helpers.ts";
 const dist = resolve(import.meta.dirname, "../dist");
 
 /** Every file reachable from `entry` through static imports, plus external specifiers. */
-function staticGraph(entry: string): { files: Array<string>; external: Array<string> } {
+function staticGraph(entry: string) {
 	const files: Array<string> = [];
 	const external: Array<string> = [];
 	const visit = (file: string) => {

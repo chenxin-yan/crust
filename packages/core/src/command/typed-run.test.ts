@@ -5,7 +5,7 @@ import { lineSink, unwrap } from "../../tests/helpers.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { Extension } from "../api/extension.ts";
 import { Crust, defineCommand } from "./crust.ts";
-import type { CommandShapeAt, RunInput, RunOutcome } from "./typed-run.ts";
+import type { RunOutcome } from "./typed-run.ts";
 
 // A command whose type is not statically known may be an async generator action.
 type OpenEvents = ReadonlyArray<unknown> | undefined;
@@ -29,21 +29,6 @@ describe("typed programmatic invocation", () => {
 			);
 		const local = defineCommand("local", (command) => command.action(() => {}));
 		const app = new Crust("cli").extend(tools).add(local);
-
-		type RootInput = RunInput<(typeof app)["_types"]["shape"]>;
-		type InspectInput = RunInput<
-			CommandShapeAt<(typeof app)["_types"]["shape"], readonly ["inspect"]>
-		>;
-		type LocalInput = RunInput<CommandShapeAt<(typeof app)["_types"]["shape"], readonly ["local"]>>;
-		const _rootFlags: RootInput = { flags: { trace: true, version: true } };
-		const _commandFlags: InspectInput = { flags: { trace: true } };
-		const _localFlags: LocalInput = { flags: { trace: true } };
-		const _rootOnlyOnChild: LocalInput = {
-			flags: {
-				// @ts-expect-error -- recursive:false Extension flags stay on the root input
-				version: true,
-			},
-		};
 
 		const pending = app.run(["scan"], { flags: { trace: true } });
 		type _result = Expect<Equal<typeof pending, Promise<RunOutcome<{ kind: "extension" }>>>>;

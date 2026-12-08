@@ -215,9 +215,8 @@ describe("execScriptBuild for Bun", () => {
 		expect(output.startsWith("#!/usr/bin/env bun\n// @bun\n")).toBe(true);
 		expect(output).not.toContain("#!/usr/bin/env node");
 		expect(output).not.toContain('"secret"');
-		if (process.platform !== "win32") {
-			expect((await stat(outfile)).mode & 0o111).toBe(0o111);
-		}
+		// Windows records no execute permission.
+		expect((await stat(outfile)).mode & 0o111).toBe(process.platform === "win32" ? 0 : 0o111);
 		expect(runBundle(outfile)).toEqual({
 			bun: bunVersion,
 			fromFile: "public",

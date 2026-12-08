@@ -22,13 +22,12 @@ import { fileURLToPath } from "node:url";
 
 import { Crust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
-import type { JsonValue } from "@crustjs/utils/json";
+import type { JsonObject } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
 import { getCachedBinaryPath } from "@tsdown/exe";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { buildCommand } from "../src/commands/build.ts";
-import type { DistributionManifest } from "../src/distribute.ts";
 import {
 	nodeExeTarget,
 	provisionNodeExeTargets,
@@ -37,7 +36,16 @@ import {
 import { hostTarget, NODE_TARGETS } from "../src/targets.ts";
 import type { TargetInfo } from "../src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
-import { linkNodeExeBackend, seaNodeBinDir, withPathPrefix } from "./helpers.ts";
+import {
+	defined,
+	lastLine,
+	linkNodeExeBackend,
+	readJsonObject,
+	requireSeaNodeBinDir,
+	requireTool,
+	seaNodeBinDir,
+	withPathPrefix,
+} from "./helpers.ts";
 
 // Public `crust build` of Node standalone binaries with the selected external
 // Node (see seaNodeBinDir) -> npm pack -> install -> execute: direct binaries
@@ -58,6 +66,8 @@ const packDir = join(root, "packs");
 const consumer = join(root, "consumer");
 const elsewhere = join(root, "elsewhere");
 const emptyBin = join(root, "empty-bin");
+/** The root package's command as npm installs it in the consumer. */
+const launcher = join(consumer, "node_modules", "@scope", "node-exe", "bin", "greet.js");
 const packageJson = {
 	name: "@scope/node-exe",
 	version: "0.1.0",
@@ -73,45 +83,48 @@ let hostBuild: Awaited<ReturnType<typeof crustBuild>>;
 let rootTarball: string;
 let platformTarball: string;
 
+/** This machine's Node target; the suite is skipped without one. */
+function hostNodeTarget() {
+	return defined(host, "a Node target for this host");
+}
+
 function writeFile(path: string, content: string): void {
 	mkdirSync(dirname(path), { recursive: true });
 	writeFileSync(path, content);
 }
 
-function readJson<T>(path: string): T {
-	return JSON.parse(readFileSync(path, "utf8")) as T;
-}
-
 /** `crust build` in the project with the selected Node first on PATH. */
 async function crustBuild(argv: Array<string>) {
-	const originalCwd = process.cwd;
-	process.cwd = () => project;
+	const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
 	try {
-		return await withPathPrefix(seaNodeDir!, () =>
+		return await withPathPrefix(requireSeaNodeBinDir(), () =>
 			captureExecute(new Crust("test").add(buildCommand), ["build", "--no-typecheck", ...argv]),
 		);
 	} finally {
-		process.cwd = originalCwd;
+		cwd.mockRestore();
 	}
 }
 
 /** A consumer dependency spec: relative with forward slashes, which npm accepts on every OS. */
 async function pack(dir: string): Promise<string> {
 	// Each command embeds Node; allow time to compress both runtimes on slower CI runners.
-	const packed = await runBoundedProcess(npm!, ["pack", dir], { cwd: packDir, timeout: 120_000 });
+	const packed = await runBoundedProcess(requireTool("npm"), ["pack", dir], {
+		cwd: packDir,
+		timeout: 120_000,
+	});
 	expect(packed.exitCode, packed.stderr).toBe(0);
-	return `file:../packs/${packed.stdout.trim().split("\n").at(-1)!}`;
+	return `file:../packs/${lastLine(packed.stdout)}`;
 }
 
 /** Runs a file with nothing, not even Node, on PATH. */
 function runWithoutNode(path: string, args: Array<string>, env: NodeJS.ProcessEnv = {}) {
+	const bare: NodeJS.ProcessEnv = { PATH: emptyBin };
+	if (process.platform === "win32") {
+		bare.SystemRoot = process.env.SystemRoot;
+	}
 	return runBoundedProcess(path, args, {
 		cwd: elsewhere,
-		env: {
-			PATH: emptyBin,
-			...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {}),
-			...env,
-		},
+		env: { ...bare, ...env },
 		timeout: 20_000,
 	});
 }
@@ -220,7 +233,9 @@ if (require.main === module) {
 	} finally {
 		delete process.env.PUBLIC_REGION;
 	}
-	expect(hostBuild.exitCode, hostBuild.stderr).toBe(0);
+	if (hostBuild.exitCode !== 0) {
+		throw new Error(hostBuild.stderr);
+	}
 	const alias = NODE_TARGETS.info[host].alias;
 	rootTarball = await pack(join(stageDir, "root"));
 	platformTarball = await pack(join(stageDir, alias));
@@ -237,50 +252,47 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 	"Node standalone binary",
 	() => {
 		it("stages every command for the host with the selected Node's version", () => {
-			const nodePath = join(seaNodeDir!, `node${exe}`);
+			const nodePath = join(requireSeaNodeBinDir(), `node${exe}`);
 			expect(hostBuild.stdout).toContain("· node binary");
 			const compilerLine = `✓ Compiler     node ${nodeVersion} (${nodePath})`;
-			if (process.platform === "win32") {
-				// PATH lookup can preserve PATHEXT's uppercase .EXE spelling.
-				expect(hostBuild.stdout.toLowerCase()).toContain(compilerLine.toLowerCase());
-			} else {
-				expect(hostBuild.stdout).toContain(compilerLine);
-			}
-			const { alias, os, cpu, libc }: TargetInfo = NODE_TARGETS.info[host!];
+			// On Windows, PATH lookup can preserve PATHEXT's uppercase .EXE spelling.
+			const [printed, expected] =
+				process.platform === "win32"
+					? [hostBuild.stdout.toLowerCase(), compilerLine.toLowerCase()]
+					: [hostBuild.stdout, compilerLine];
+			expect(printed).toContain(expected);
+			const { alias, os, cpu, libc }: TargetInfo = NODE_TARGETS.info[hostNodeTarget()];
 			const bins = { greet: `bin/greet-${host}${exe}`, admin: `bin/admin-${host}${exe}` };
-			const manifest = readJson<DistributionManifest>(join(stageDir, "manifest.json"));
+			const platform: JsonObject = {
+				target: alias,
+				name: `@scope/node-exe-${alias}`,
+				os,
+				cpu,
+				bins,
+			};
+			if (libc) {
+				platform.libc = libc;
+			}
+			const manifest = readJsonObject(join(stageDir, "manifest.json"));
 			expect(manifest).toMatchObject({
 				runtime: "node",
 				artifact: "binary",
 				embeddedRuntimeVersion: nodeVersion,
 				root: { name: "@scope/node-exe", bins: ["greet", "admin"] },
-				packages: [
-					{
-						target: alias,
-						name: `@scope/node-exe-${alias}`,
-						os,
-						cpu,
-						...(libc ? { libc } : {}),
-						bins,
-					},
-				],
+				packages: [platform],
 				publishOrder: [alias, "root"],
 			});
 			// Command Snapshots ran for both commands (under Bun) before tsdown built them.
 			expect(Object.keys(manifest.build ?? {})).toEqual(["greet", "admin"]);
 
-			const rootPackage = readJson<Record<string, JsonValue>>(
-				join(stageDir, "root", "package.json"),
-			);
+			const rootPackage = readJsonObject(join(stageDir, "root", "package.json"));
 			expect(rootPackage).toMatchObject({
 				bin: { greet: "bin/greet.js", admin: "bin/admin.js" },
 				optionalDependencies: { [`@scope/node-exe-${alias}`]: "0.1.0" },
 			});
 			// Dependencies are bundled, and engines.node constrained the builder, not the users:
 			// only the root's launcher needs a Node, one with execve.
-			const platformPackage = readJson<Record<string, JsonValue>>(
-				join(stageDir, alias, "package.json"),
-			);
+			const platformPackage = readJsonObject(join(stageDir, alias, "package.json"));
 			for (const staged of [rootPackage, platformPackage]) {
 				expect(staged).not.toHaveProperty("dependencies");
 			}
@@ -298,8 +310,9 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 			// elsewhere no tar at all, only the selected node.
 			const cache = mkdtempSync(join(root, "tsdown-cache-"));
 			const tools = mkdtempSync(join(root, "tools-"));
+			const missingTool = process.platform === "linux" ? "xz" : "tar";
 			if (process.platform === "linux") {
-				symlinkSync(realpathSync(which("tar")!), join(tools, "tar"));
+				symlinkSync(realpathSync(requireTool("tar")), join(tools, "tar"));
 			}
 			writeFileSync(join(stageDir, "kept.txt"), "kept\n");
 			const manifest = readFileSync(join(stageDir, "manifest.json"), "utf8");
@@ -310,9 +323,8 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 				HOME: cache,
 			};
 			const saved = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
-			const originalCwd = process.cwd;
 			Object.assign(process.env, env);
-			process.cwd = () => project;
+			const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
 			let result: Awaited<ReturnType<typeof crustBuild>>;
 			try {
 				result = await captureExecute(new Crust("test").add(buildCommand), [
@@ -321,7 +333,7 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 					"--no-typecheck",
 				]);
 			} finally {
-				process.cwd = originalCwd;
+				cwd.mockRestore();
 				for (const [key, value] of Object.entries(saved)) {
 					if (value === undefined) {
 						delete process.env[key];
@@ -333,9 +345,7 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 			expect(result.exitCode).toBe(1);
 			expect(result.stderr).toContain(`Could not provision the Node ${nodeVersion} binary`);
 			expect(result.stderr).toContain(`${host}: Failed to extract Node.js archive with \`tar\``);
-			if (process.platform === "linux") {
-				expect(result.stderr).toContain("xz");
-			}
+			expect(result.stderr).toContain(missingTool);
 			expect(readFileSync(join(stageDir, "kept.txt"), "utf8")).toBe("kept\n");
 			expect(readFileSync(join(stageDir, "manifest.json"), "utf8")).toBe(manifest);
 			rmSync(join(stageDir, "kept.txt"));
@@ -351,10 +361,10 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 			let cachedNode: string;
 			try {
 				// The runner keeps this environment, so both provisionings use the cold cache.
-				compiler = await withPathPrefix(seaNodeDir!, () =>
+				compiler = await withPathPrefix(requireSeaNodeBinDir(), () =>
 					resolveNodeBinaryCompiler(packageJson, project),
 				);
-				cachedNode = getCachedBinaryPath(nodeExeTarget(host!, nodeVersion));
+				cachedNode = getCachedBinaryPath(nodeExeTarget(hostNodeTarget(), nodeVersion));
 			} finally {
 				for (const [key, value] of Object.entries(saved)) {
 					if (value === undefined) {
@@ -368,12 +378,12 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 			mkdirSync(dirname(cachedNode), { recursive: true });
 			const deadPid = spawnSync(process.execPath, ["-e", ""], { timeout: 10_000 }).pid;
 			writeFileSync(`${cachedNode}.crust-lock`, JSON.stringify({ pid: deadPid, host: hostname() }));
-			const first = provisionNodeExeTargets([host!], project, compiler);
+			const first = provisionNodeExeTargets([hostNodeTarget()], project, compiler);
 			// A failed first provisioning ends the wait with its error.
 			while (!existsSync(cachedNode)) {
 				await Promise.race([sleep(10), first]);
 			}
-			const second = await provisionNodeExeTargets([host!], project, compiler);
+			const second = await provisionNodeExeTargets([hostNodeTarget()], project, compiler);
 			const sizeWhenSecondReturned = statSync(cachedNode).size;
 			expect(second).toEqual(await first);
 			expect(sizeWhenSecondReturned).toBe(statSync(cachedNode).size);
@@ -382,10 +392,9 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 		it("requires Bun, which bundles every command, before staging even without validation", async () => {
 			const manifest = readFileSync(join(stageDir, "manifest.json"), "utf8");
 			const path = process.env.PATH;
-			const originalCwd = process.cwd;
 			// The host target's Node is cached by now, so only Bun is missing.
-			process.env.PATH = seaNodeDir!;
-			process.cwd = () => project;
+			process.env.PATH = requireSeaNodeBinDir();
+			const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
 			let result: Awaited<ReturnType<typeof crustBuild>>;
 			try {
 				result = await captureExecute(new Crust("test").add(buildCommand), [
@@ -394,7 +403,7 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 					"--no-typecheck",
 				]);
 			} finally {
-				process.cwd = originalCwd;
+				cwd.mockRestore();
 				process.env.PATH = path;
 			}
 			expect(result.exitCode).toBe(1);
@@ -402,10 +411,10 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 			expect(readFileSync(join(stageDir, "manifest.json"), "utf8")).toBe(manifest);
 		}, 120_000);
 
-		it.skipIf(consumerNode === null)(
-			"installs with strict engines and runs each command without Node or the project",
-			async () => {
-				const alias = NODE_TARGETS.info[host!].alias;
+		// Last, because its setup moves the project's node_modules away from the builds above.
+		describe.skipIf(consumerNode === null)("installed from its tarballs", () => {
+			beforeAll(async () => {
+				const alias = NODE_TARGETS.info[hostNodeTarget()].alias;
 				writeFile(
 					join(consumer, "package.json"),
 					JSON.stringify({
@@ -419,14 +428,19 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 				);
 				// The consumer's npm and Node, not the builder's: no package demands the embedded version.
 				const install = await runBoundedProcess(
-					npm!,
+					requireTool("npm"),
 					["install", "--engine-strict", "--no-audit", "--no-fund"],
 					{ cwd: consumer, timeout: 60_000 },
 				);
-				expect(install.exitCode, install.stderr).toBe(0);
+				if (install.exitCode !== 0) {
+					throw new Error(install.stderr);
+				}
 				// Nothing may resolve from the build machine any more.
 				renameSync(join(project, "node_modules"), join(project, "node_modules.moved"));
+			}, 90_000);
 
+			it("installs with strict engines and runs each command without Node or the project", async () => {
+				const alias = NODE_TARGETS.info[hostNodeTarget()].alias;
 				const platformDir = join(consumer, "node_modules", "@scope", `node-exe-${alias}`);
 				const greetBinary = join(platformDir, "bin", `greet-${host}${exe}`);
 				const expected = {
@@ -453,13 +467,17 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 				// NODE_OPTIONS, writes a code cache V8 accepts; any other gets none
 				// rather than a rejected one. Ask the Node for its execPath, as the
 				// build does: on PATH it may be a version-manager shim.
-				const builderNode = spawnSync(join(seaNodeDir!, `node${exe}`), ["-p", "process.execPath"], {
-					encoding: "utf8",
-					timeout: 10_000,
-				}).stdout.trim();
+				const builderNode = spawnSync(
+					join(requireSeaNodeBinDir(), `node${exe}`),
+					["-p", "process.execPath"],
+					{
+						encoding: "utf8",
+						timeout: 10_000,
+					},
+				).stdout.trim();
 				const embedsBuilder =
 					!process.env.NODE_OPTIONS &&
-					readFileSync(getCachedBinaryPath(nodeExeTarget(host!, nodeVersion))).equals(
+					readFileSync(getCachedBinaryPath(nodeExeTarget(hostNodeTarget(), nodeVersion))).equals(
 						readFileSync(builderNode),
 					);
 				const traced = await runWithoutNode(greetBinary, ["ada"], { NODE_DEBUG_NATIVE: "SEA" });
@@ -495,21 +513,28 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 				expect(existsSync(join(root, "hooks"))).toBe(false);
 
 				// The npm launcher runs on the consumer's Node and hands off to the embedded one.
-				const launcher = join(consumer, "node_modules", "@scope", "node-exe", "bin", "greet.js");
-				const launched = await runBoundedProcess(consumerNode!, [launcher, "ada", "--shout"], {
-					cwd: elsewhere,
-					timeout: 20_000,
-				});
+				const launched = await runBoundedProcess(
+					requireTool("node"),
+					[launcher, "ada", "--shout"],
+					{
+						cwd: elsewhere,
+						timeout: 20_000,
+					},
+				);
 				expect(launched.exitCode, launched.stderr).toBe(0);
 				expect(JSON.parse(launched.stdout)).toEqual(expected);
-				// ...so the launcher itself is not Node-free.
-				if (process.platform !== "win32") {
+			}, 120_000);
+
+			// Windows starts no file by its shebang.
+			it.skipIf(process.platform === "win32")(
+				"leaves the npm launcher needing a Node on PATH",
+				async () => {
 					const withoutNode = await runWithoutNode(realpathSync(launcher), ["ada"]);
 					expect(withoutNode.exitCode).not.toBe(0);
 					expect(withoutNode.stdout).not.toContain("hello");
-				}
-			},
-			120_000,
-		);
+				},
+				30_000,
+			);
+		});
 	},
 );

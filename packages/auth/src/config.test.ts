@@ -1,5 +1,6 @@
 import { inspect } from "node:util";
 
+import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defineServers } from "./config.ts";
@@ -9,7 +10,7 @@ afterEach(() => {
 	vi.unstubAllEnvs();
 });
 
-function reason(run: () => unknown): string | undefined {
+function reason(run: () => void): string | undefined {
 	try {
 		run();
 	} catch (error) {
@@ -21,7 +22,7 @@ function reason(run: () => unknown): string | undefined {
 	return undefined;
 }
 
-const server = (issuer: string, more: Record<string, unknown> = {}) => ({
+const server = (issuer: string, more: JsonObject = {}) => ({
 	issuer,
 	clientId: "cli",
 	...more,

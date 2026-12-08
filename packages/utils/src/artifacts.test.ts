@@ -52,13 +52,14 @@ function withExecPath<T>(value: string, run: () => T): T {
 
 // Reports a Node single executable application; the real one is in tests/artifacts-runtimes.test.ts.
 function withNodeSea<T>(run: () => T): T {
-	const original = process.getBuiltinModule;
-	process.getBuiltinModule = (id: string) =>
-		id === "node:sea" ? { isSea: () => true } : original(id);
+	const original = process.getBuiltinModule.bind(process);
+	const getBuiltinModule = vi
+		.spyOn(process, "getBuiltinModule")
+		.mockImplementation((id) => (id === "node:sea" ? { isSea: () => true } : original(id)));
 	try {
 		return run();
 	} finally {
-		process.getBuiltinModule = original;
+		getBuiltinModule.mockRestore();
 	}
 }
 

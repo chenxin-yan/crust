@@ -10,7 +10,14 @@ import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { ExtensionBuilder, ExtensionContext, ExtensionDefaults } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
-import type { ArgsDef, FlagsDef, NoKeys, ParsedFlagValue, RunInputPayload } from "../types.ts";
+import type {
+	ArgsDef,
+	CommandValues,
+	FlagsDef,
+	NoKeys,
+	ParsedFlagValue,
+	RunInputPayload,
+} from "../types.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "./crust.ts";
 import type { CommandGroupBuilder } from "./group.ts";
@@ -1794,17 +1801,20 @@ describe("Extension named hooks", () => {
 
 		it("reads undefined for an unset name Object.prototype has, before and after bindInput", async () => {
 			const seen: Array<unknown> = [];
+			// A `string` key reads the record; a literal one reads what TypeScript knows of `Object.prototype`.
+			const flagName: string = "constructor";
+			const argName: string = "toString";
 			const app = new Crust("cli")
 				.flags({ constructor: { type: "string" }, host: { type: "string" } })
 				.args({ name: "toString", type: "string" })
 				.extend(
 					defineExtension("recorder")
 						.setup((ctx) => {
-							seen.push(ctx.sources.flags.constructor, ctx.sources.args.toString);
+							seen.push(ctx.sources.flags[flagName], ctx.sources.args[argName]);
 							ctx.bindInput({ flags: { host: "example.com" } });
 						})
 						.preRun(
-							(ctx) => void seen.push(ctx.sources.flags.constructor, ctx.sources.args.toString),
+							(ctx) => void seen.push(ctx.sources.flags[flagName], ctx.sources.args[argName]),
 						),
 				)
 				.action(() => {});
@@ -1819,7 +1829,8 @@ describe("Extension named hooks", () => {
 		const gate = defineExtension("gate")
 			.flags({ stop: { type: "boolean" } })
 			.handle("stop", (ctx) => {
-				seenPort = (ctx.flags as Record<string, unknown>).port;
+				const parsed: CommandValues = ctx.flags;
+				seenPort = parsed.port;
 			})
 			.postRun((_ctx, outcome) => {
 				outcomeBy = outcome.status === "handled" ? outcome.by : "";
@@ -1855,7 +1866,10 @@ describe("Extension named hooks", () => {
 			const port = { type: "number", default: 3000, env: "PORT" } as const;
 			const gate = defineExtension("gate")
 				.flags({ stop: { type: "boolean", recursive: true } })
-				.preRun((ctx) => void seen.push((ctx.flags as Record<string, unknown>).port))
+				.preRun((ctx) => {
+					const parsed: CommandValues = ctx.flags;
+					seen.push(parsed.port);
+				})
 				.handle("stop", () => {})
 				.onError((error) => void errors.push(error));
 			const app = new Crust("cli")
@@ -3579,22 +3593,30 @@ describe("value errors never echo the raw value", () => {
 		return { app, execute };
 	}
 
-	/** The sentinel is absent from every message, `details`, and cause in the chain. */
-	function expectNoEcho(error: unknown): void {
-		expect(error).toBeInstanceOf(CrustError);
+	/** Every text the chain can print: each message, each `details`, and a cause that is not an `Error`. */
+	function printedForms(error: unknown): Array<string> {
+		const forms: Array<string> = [];
 		for (let current = error; current !== undefined;) {
 			if (!(current instanceof Error)) {
 				// A `toString` holding the sentinel shows only in `String()`, its fields only in `inspect`.
 				// oxlint-disable-next-line typescript/no-base-to-string -- the default conversion is one way a cause is printed, so it is checked too.
-				expect(String(current)).not.toContain(SECRET);
-				expect(inspect(current)).not.toContain(SECRET);
+				forms.push(String(current), inspect(current));
 				break;
 			}
-			expect(current.message).not.toContain(SECRET);
+			forms.push(current.message);
 			if (current instanceof CrustError) {
-				expect(JSON.stringify(current.details ?? {})).not.toContain(SECRET);
+				forms.push(JSON.stringify(current.details ?? {}));
 			}
 			current = current.cause;
+		}
+		return forms;
+	}
+
+	/** The sentinel is absent from every message, `details`, and cause in the chain. */
+	function expectNoEcho(error: unknown): void {
+		expect(error).toBeInstanceOf(CrustError);
+		for (const form of printedForms(error)) {
+			expect(form).not.toContain(SECRET);
 		}
 	}
 
@@ -3699,8 +3721,16 @@ describe("definition checks on config-built definitions", () => {
 	const asDynamic = (value: unknown): DynamicDefs => value as DynamicDefs;
 	// A record alone: the argument members of `DynamicDefs` would read as flags named `schema` or `choices`.
 	const asDynamicFlags = (value: unknown): FlagsDef => asDynamic(value)[0]!;
+	interface NamedFlagFixture {
+		readonly name: string;
+		readonly type: string;
+		readonly short?: string;
+		readonly multiple?: boolean;
+		readonly env?: string | ReadonlyArray<string>;
+		readonly delimiter?: string;
+	}
 	// SAFETY: as above; each fixture keeps its name beside the definition, as config-built input would.
-	const asFlags = (defs: ReadonlyArray<Record<string, unknown>>): FlagsDef =>
+	const asFlags = (defs: ReadonlyArray<NamedFlagFixture>): FlagsDef =>
 		Object.fromEntries(defs.map(({ name, ...def }) => [name, def])) as FlagsDef;
 
 	it("accepts a short `=`, which `-=` still addresses", async () => {
@@ -3738,7 +3768,8 @@ describe("definition checks on config-built definitions", () => {
 				expect(() => add(input), `${reason} ${String(name)}`).toThrow(
 					expect.objectContaining({
 						code: "DEFINITION",
-						details: { subject: "flag", ...(name === undefined ? {} : { name }), reason },
+						details:
+							name === undefined ? { subject: "flag", reason } : { subject: "flag", name, reason },
 					}),
 				);
 			}
@@ -3758,7 +3789,7 @@ describe("definition checks on config-built definitions", () => {
 	});
 
 	it("rejects empty env names and delimiters from dynamic defs", () => {
-		const cases: Array<[Record<string, ParsedFlagValue>, string]> = [
+		const cases: Array<[NamedFlagFixture, string]> = [
 			[{ name: "token", type: "string", env: "" }, "empty-env"],
 			[{ name: "token", type: "string", env: ["TOKEN", ""] }, "empty-env"],
 			[
@@ -3803,10 +3834,7 @@ describe("definition checks on config-built definitions", () => {
 
 describe("defineCommand from untyped callers", () => {
 	// The call is dispatched on whether the second argument is a function, as JavaScript sees it.
-	const untyped = defineCommand as unknown as (
-		name: string,
-		...rest: Array<unknown>
-	) => CommandDefinition;
+	const untyped = defineCommand as (name: string, ...rest: Array<unknown>) => CommandDefinition;
 
 	it("runs the second argument when it is a recipe, ignoring a third", async () => {
 		const ran: Array<string> = [];

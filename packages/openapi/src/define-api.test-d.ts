@@ -267,7 +267,7 @@ function _typecheckAddTakesWholeDefinitions() {
 	// @ts-expect-error -- an erased definition hides the Contexts it uses (`region`)
 	const api = defineApi({ spec, baseUrl }).add("", erased);
 	new Crust("acme").extend(api.extension).add(...api.commands);
-	const { as: _rename, ...partial } = purge;
+	const partial: Omit<typeof purge, "as"> = purge;
 	// @ts-expect-error -- a definition without `.as()`, which `commands` would claim it has
 	const other = defineApi({ spec: { openapi: "3.1.0", paths: {} }, baseUrl }).add("", partial);
 	other.commands[0]?.as("renamed");
@@ -424,7 +424,7 @@ declare const login: {
 	profile(name: string | undefined): {
 		token(options: { signal: AbortSignal; baseUrl: string }): Promise<{ value: string }>;
 	};
-	token(options: { signal: AbortSignal; baseUrl: string }): Promise<{ value: string }>;
+	token: (options: { signal: AbortSignal; baseUrl: string }) => Promise<{ value: string }>;
 };
 
 function _typecheckAuthChain() {

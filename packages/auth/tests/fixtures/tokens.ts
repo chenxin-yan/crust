@@ -303,27 +303,31 @@ if (mode === "refresh") {
 		.catch((error: unknown) => (error as { code?: string }).code);
 	const document = await credentialStoreInternals(store).read();
 	const record = document?.records[source.key] as { refreshInProgress?: unknown } | undefined;
-	const report: Record<string, unknown> = {
-		api,
-		refused,
-		markCleared: record?.refreshInProgress === undefined,
-	};
-	if (refused !== "refresh-failed") {
-		report.diagnostic = {
-			ms: Date.now() - started,
-			tokenPostsAfterClose: tokenPosts - postsBefore,
-			fetchStatuses,
-			fetchErrors: fetchErrors.map((error) => {
-				const { name, message, code, cause } = error as Error & { code?: unknown };
-				const inner = cause as (Error & { code?: unknown }) | undefined;
-				return {
-					name,
-					code,
-					message,
-					cause: inner && { name: inner.name, code: inner.code, message: inner.message },
+	// An undefined diagnostic is left out of the JSON.
+	const diagnostic =
+		refused === "refresh-failed"
+			? undefined
+			: {
+					ms: Date.now() - started,
+					tokenPostsAfterClose: tokenPosts - postsBefore,
+					fetchStatuses,
+					fetchErrors: fetchErrors.map((error) => {
+						const { name, message, code, cause } = error as Error & { code?: unknown };
+						const inner = cause as (Error & { code?: unknown }) | undefined;
+						return {
+							name,
+							code,
+							message,
+							cause: inner && { name: inner.name, code: inner.code, message: inner.message },
+						};
+					}),
 				};
-			}),
-		};
-	}
-	console.log(JSON.stringify(report));
+	console.log(
+		JSON.stringify({
+			api,
+			refused,
+			markCleared: record?.refreshInProgress === undefined,
+			diagnostic,
+		}),
+	);
 }

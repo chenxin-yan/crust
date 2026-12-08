@@ -6,6 +6,7 @@ import { completion } from "@crustjs/completion";
 import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 import type { AnyCrust, RunOutcome } from "@crustjs/core";
 import { json, nextSteps } from "@crustjs/extensions";
+import type { JsonObject } from "@crustjs/utils/json";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -20,7 +21,8 @@ afterEach(async () => {
 	}
 });
 
-async function connect(app: AnyCrust, options: McpServerOptions = {}) {
+/** A client connected to `app`'s server, and the server's end of the transport. */
+async function connectPair(app: AnyCrust, options: McpServerOptions = {}) {
 	const server = await createMcpServer(app, options);
 	const client = new Client({ name: "test-client", version: "0.0.0" });
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -29,7 +31,11 @@ async function connect(app: AnyCrust, options: McpServerOptions = {}) {
 		await client.close();
 		await server.close();
 	});
-	return client;
+	return { client, serverTransport };
+}
+
+async function connect(app: AnyCrust, options: McpServerOptions = {}) {
+	return (await connectPair(app, options)).client;
 }
 
 const contributed = defineExtension("test:contrib").add(
@@ -604,25 +610,19 @@ describe("createMcpServer", () => {
 				}),
 			),
 		);
-		const client = await connect(app);
-		const { send } = InMemoryTransport.prototype;
+		const { client, serverTransport } = await connectPair(app);
+		const send = serverTransport.send.bind(serverTransport);
 		let failed = 0;
-		const failing = vi
-			.spyOn(InMemoryTransport.prototype, "send")
-			.mockImplementation(async function (this: InMemoryTransport, message, options) {
-				if (!("method" in message) || message.method !== "notifications/progress") {
-					return send.call(this, message, options);
-				}
-				failed++;
-				throw new Error("transport gone");
-			});
-		try {
-			const result = await client.callTool({ name: "sync" }, { onprogress: () => {} });
-			expect(failed).toBe(1);
-			expect(result.structuredContent).toEqual({ synced: 1 });
-		} finally {
-			failing.mockRestore();
-		}
+		vi.spyOn(serverTransport, "send").mockImplementation(async (message, options) => {
+			if (!("method" in message) || message.method !== "notifications/progress") {
+				return send(message, options);
+			}
+			failed++;
+			throw new Error("transport gone");
+		});
+		const result = await client.callTool({ name: "sync" }, { onprogress: () => {} });
+		expect(failed).toBe(1);
+		expect(result.structuredContent).toEqual({ synced: 1 });
 	});
 });
 
@@ -645,7 +645,7 @@ describe('discovery: "progressive"', () => {
 
 	it("searches the tool manifest, best first, up to the limit", async () => {
 		const client = await connect(fixture, progressive);
-		const search = async (args: Record<string, unknown>) =>
+		const search = async (args: JsonObject) =>
 			(await client.callTool({ name: "search_tools", arguments: args })).structuredContent;
 		expect(await search({ query: "echo the input" })).toEqual({
 			result: [{ name: "echo", description: "Echo input" }],
@@ -737,8 +737,7 @@ describe('discovery: "progressive"', () => {
 
 	it("rejects unknown tools and malformed requests at the protocol level", async () => {
 		const client = await connect(fixture, progressive);
-		const call = (name: string, args: Record<string, unknown>) =>
-			client.callTool({ name, arguments: args });
+		const call = (name: string, args: JsonObject) => client.callTool({ name, arguments: args });
 		await expect(call("call_tool", { name: "secret" })).rejects.toThrow("Tool secret not found");
 		await expect(call("call_tool", { name: "extra" })).rejects.toThrow("Tool extra not found");
 		await expect(call("get_tool_details", { name: "secret" })).rejects.toThrow(
@@ -764,7 +763,7 @@ describe("serveStdio", () => {
 });
 
 /** Standard Schema whose output converts to `jsonSchema`. */
-function jsonSchemaOutput(jsonSchema: Record<string, unknown>) {
+function jsonSchemaOutput(jsonSchema: JsonObject) {
 	return {
 		"~standard": {
 			version: 1 as const,

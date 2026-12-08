@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { JsonObject } from "@crustjs/utils/json";
+// oxlint-disable-next-line import/no-namespace -- `vi.spyOn` replaces `which` and `runProcess` on the module object.
 import * as processUtils from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -55,45 +57,31 @@ function publishCalls(runNpm: ReturnType<typeof mockNpm>): Array<string> {
 
 function writeStageFixture(tmpDir: string, manifest: DistributionManifest) {
 	mkdirSync(join(tmpDir, "root", "bin"), { recursive: true });
-	writeFileSync(
-		join(tmpDir, "root", "package.json"),
-		JSON.stringify(
-			{
-				name: manifest.root.name,
-				version: manifest.version,
-				bin: Object.fromEntries(
-					manifest.root.bins.map((command) => [command, `bin/${command}.js`]),
-				),
-				// Mirrors distribute.ts: a root-only package has no optionalDependencies field at all.
-				...(manifest.packages.length > 0
-					? {
-							optionalDependencies: Object.fromEntries(
-								manifest.packages.map((pkg) => [pkg.name, manifest.version]),
-							),
-						}
-					: {}),
-			},
-			null,
-			2,
-		),
-	);
+	const rootPackage: JsonObject = {
+		name: manifest.root.name,
+		version: manifest.version,
+		bin: Object.fromEntries(manifest.root.bins.map((command) => [command, `bin/${command}.js`])),
+	};
+	// Mirrors distribute.ts: a root-only package has no optionalDependencies field at all.
+	if (manifest.packages.length > 0) {
+		rootPackage.optionalDependencies = Object.fromEntries(
+			manifest.packages.map((pkg) => [pkg.name, manifest.version]),
+		);
+	}
+	writeFileSync(join(tmpDir, "root", "package.json"), JSON.stringify(rootPackage, null, 2));
 
 	for (const pkg of manifest.packages) {
 		mkdirSync(join(tmpDir, pkg.dir, "bin"), { recursive: true });
-		writeFileSync(
-			join(tmpDir, pkg.dir, "package.json"),
-			JSON.stringify(
-				{
-					name: pkg.name,
-					version: manifest.version,
-					os: [pkg.os],
-					cpu: [pkg.cpu],
-					...(pkg.libc ? { libc: [pkg.libc] } : {}),
-				},
-				null,
-				2,
-			),
-		);
+		const platformPackage: JsonObject = {
+			name: pkg.name,
+			version: manifest.version,
+			os: [pkg.os],
+			cpu: [pkg.cpu],
+		};
+		if (pkg.libc) {
+			platformPackage.libc = [pkg.libc];
+		}
+		writeFileSync(join(tmpDir, pkg.dir, "package.json"), JSON.stringify(platformPackage, null, 2));
 	}
 
 	writeFileSync(join(tmpDir, "manifest.json"), JSON.stringify(manifest, null, 2));
@@ -163,7 +151,7 @@ describe("publish manifest validation", () => {
 	it("rejects a stage whose name or version no longer matches the project package.json", () => {
 		const projectDir = join(tmpDir, "project");
 		mkdirSync(projectDir);
-		const writeProject = (pkg: object) =>
+		const writeProject = (pkg: JsonObject) =>
 			writeFileSync(join(projectDir, "package.json"), JSON.stringify(pkg));
 
 		const targets = ["bun-darwin-arm64", "bun-linux-x64"];
@@ -203,7 +191,7 @@ describe("publish manifest validation", () => {
 	it("requires crust.targets for binaries and every listed target staged", () => {
 		const projectDir = join(tmpDir, "project");
 		mkdirSync(projectDir);
-		const writeProject = (crust?: object) =>
+		const writeProject = (crust?: JsonObject) =>
 			writeFileSync(
 				join(projectDir, "package.json"),
 				JSON.stringify({ name: "@scope/demo", version: "1.2.3", crust }),
@@ -483,23 +471,28 @@ describe("publish manifest validation", () => {
 		);
 	});
 
-	it("warns when Unix binaries are published from Windows, which records no execute permission", async () => {
+	/** A dry run of the publish; returns the double that received its stderr lines. */
+	const dryRunStderr = async () => {
 		const stderr = vi.fn((_text: string) => {});
-		const publish = () =>
-			publishStagedPackages(
-				manifest,
-				{ stageDir: tmpDir, dryRun: true, runNpm: mockNpm() },
-				{ stdout: () => {}, stderr },
-			);
-		await publish();
-		if (process.platform !== "win32") {
-			expect(stderr).not.toHaveBeenCalled();
-		}
+		await publishStagedPackages(
+			manifest,
+			{ stageDir: tmpDir, dryRun: true, runNpm: mockNpm() },
+			{ stdout: () => {}, stderr },
+		);
+		return stderr;
+	};
 
+	it.skipIf(process.platform === "win32")(
+		"publishes Unix binaries from a Unix host without a warning",
+		async () => {
+			expect(await dryRunStderr()).not.toHaveBeenCalled();
+		},
+	);
+
+	it("warns when Unix binaries are published from Windows, which records no execute permission", async () => {
 		const platform = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
 		try {
-			stderr.mockClear();
-			await publish();
+			const stderr = await dryRunStderr();
 			expect(stderr).toHaveBeenCalledWith(
 				expect.stringContaining("carry no execute permission: linux-x64, darwin-arm64"),
 			);
@@ -552,15 +545,13 @@ describe("publish manifest validation", () => {
 					{ cwd: join(tmpDir, dir), stdio: isTTY ? "stderr" : "collect" },
 				]),
 			);
+			// Collected output is relayed once per package; with the terminal, npm printed it itself.
 			// npm's own lines only: on Windows the publish also warns about the Unix targets.
-			const registryStderr = stderr.mock.calls.filter(([line]) => line === "registry stderr");
-			if (isTTY) {
-				expect(stdout).not.toHaveBeenCalledWith("registry stdout");
-				expect(registryStderr).toEqual([]);
-			} else {
-				expect(stdout).toHaveBeenCalledWith("registry stdout");
-				expect(registryStderr).toHaveLength(manifest.publishOrder.length);
-			}
+			const relayed = isTTY ? [] : manifest.publishOrder.map(() => ["registry stdout"]);
+			expect(stdout.mock.calls.filter(([line]) => line === "registry stdout")).toEqual(relayed);
+			expect(stderr.mock.calls.filter(([line]) => line === "registry stderr")).toHaveLength(
+				relayed.length,
+			);
 		} finally {
 			which.mockRestore();
 			runProcess.mockRestore();
