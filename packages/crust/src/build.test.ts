@@ -665,6 +665,24 @@ describe("resolveBinEntries", () => {
 		expect(entries({ name: "x", bin: { one: "src/cli.ts", two: "src/admin.ts" } })).toHaveLength(2);
 	});
 
+	it("rejects an entry in .crust/, which a successful build replaces", () => {
+		const staged = join(tmpDir, ".crust", "source", "tool.ts");
+		mkdirSync(dirname(staged), { recursive: true });
+		writeFileSync(staged, "export {};\n");
+		symlinkSync(join(tmpDir, ".crust", "source"), join(tmpDir, "staged-link"), "dir");
+		try {
+			for (const source of [".crust/source/tool.ts", "staged-link/tool.ts"]) {
+				expect(() => entries({ name: "x", bin: { cli: source } })).toThrow(
+					`package.json bin "cli" entry ${JSON.stringify(source)} is inside the build output ${join(tmpDir, ".crust")}`,
+				);
+			}
+			expect(readFileSync(staged, "utf8")).toBe("export {};\n");
+		} finally {
+			rmSync(join(tmpDir, ".crust"), { recursive: true, force: true });
+			rmSync(join(tmpDir, "staged-link"), { force: true });
+		}
+	});
+
 	it("requires each entry to be a file", () => {
 		expect(() => entries({ name: "x", bin: { cli: "src" } })).toThrow(
 			`package.json bin "cli" entry "src" is not a file: ${join(tmpDir, "src")}`,

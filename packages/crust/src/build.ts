@@ -488,6 +488,8 @@ export function resolveBinEntries(cwd: string, pkg: JsonObject): Array<BinEntry>
 		);
 	}
 
+	const outputDir = resolve(cwd, CRUST_DIR);
+	const realOutputDir = join(realpathSync(cwd), CRUST_DIR);
 	const commandByLowerName = new Map<string, string>();
 	const commandByRealPath = new Map<string, string>();
 	return declared.map(([command, source]) => {
@@ -510,6 +512,12 @@ export function resolveBinEntries(cwd: string, pkg: JsonObject): Array<BinEntry>
 		}
 		const entryPath = resolveEntryPath(cwd, command, source);
 		const realPath = realpathSync(entryPath);
+		// A successful build deletes the previous .crust/, and with it this entry.
+		if (isWithin(outputDir, entryPath) || isWithin(realOutputDir, realPath)) {
+			throw new Error(
+				`package.json bin ${JSON.stringify(command)} entry ${JSON.stringify(source)} is inside the build output ${outputDir}, which crust build replaces.\n  Keep source entries outside ${CRUST_DIR}/.`,
+			);
+		}
 		const other = commandByRealPath.get(realPath);
 		if (other !== undefined) {
 			throw new Error(
