@@ -157,8 +157,8 @@ export const mcp: ExtensionFactory<
 										}),
 							),
 						)
-						.action(async ({ rootCommand, runCommand }) => {
-							await serveFromSnapshot(rootCommand, runCommand, options);
+						.action(async ({ rootCommand, runCommand, signal }) => {
+							await serveFromSnapshot(rootCommand, runCommand, options, signal);
 						}),
 			),
 		),

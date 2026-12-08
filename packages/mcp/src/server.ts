@@ -359,18 +359,27 @@ export async function serveStdio(app: AnyCrust, options: McpServerOptions = {}):
 	await serveFromSnapshot(await app.snapshot(), runOf(app), options);
 }
 
-/** {@link serveStdio} for the tree `snapshot` describes, running each call through `run`: what `mcp` runs. */
+/**
+ * {@link serveStdio} for the tree `snapshot` describes, running each call through `run`: what `mcp` runs.
+ * An abort of `signal` closes the server, as a client hang-up does.
+ */
 export async function serveFromSnapshot(
 	snapshot: CommandSnapshot,
 	run: RunCommand,
 	options: McpServerOptions,
+	signal?: AbortSignal,
 ): Promise<void> {
 	const createServer = await serverFactory(snapshot, run, options);
 	const { StdioServerTransport, serveStdio: serve } =
 		await import("@modelcontextprotocol/server/stdio");
 	const transport = new StdioServerTransport();
 	// The SDK builds a server for the protocol the client opens with, and none before its first message.
-	serve(createServer, { transport });
+	const handle = serve(createServer, { transport });
+	const close = () => void handle.close();
+	signal?.addEventListener("abort", close, { once: true });
+	if (signal?.aborted) {
+		close();
+	}
 	await new Promise<void>((resolve) => {
 		// So only the transport sees every hang-up.
 		const teardown = transport.onclose;
@@ -380,4 +389,5 @@ export async function serveFromSnapshot(
 			resolve();
 		};
 	});
+	signal?.removeEventListener("abort", close);
 }
