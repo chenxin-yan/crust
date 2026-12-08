@@ -1,9 +1,9 @@
 import { bold, magenta } from "@crustjs/style";
+import { renderPrompt } from "@crustjs/testing/interactive";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createPrompts } from "./create-prompts.ts";
 import { tick } from "./prompts/test-helpers.ts";
-import { renderPrompt } from "./testing.ts";
 
 describe("createPrompts", () => {
 	it("resolves instance theme over defaults", () => {

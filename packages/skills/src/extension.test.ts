@@ -15,8 +15,8 @@ import { Crust, defineExtension } from "@crustjs/core";
 import type { AnyCrust } from "@crustjs/core";
 import { help, renderHelp } from "@crustjs/extensions";
 import { withTerminalIO } from "@crustjs/prompts";
-import { createPromptIO } from "@crustjs/prompts/testing";
 import { captureExecute } from "@crustjs/testing";
+import { createPromptIO } from "@crustjs/testing/interactive";
 import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 

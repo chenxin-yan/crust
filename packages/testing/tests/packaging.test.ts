@@ -10,9 +10,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 // Packed-package isolation — a consumer that installs only the peers each
 // entry point declares must be able to import it at runtime and typecheck it
 // with `skipLibCheck: false`:
-//   `.`              needs @crustjs/core only (no prompts, no progress)
-//   `./interactive`  needs @crustjs/core + @crustjs/prompts (no progress)
-// plus those peers' own runtime deps (@crustjs/utils, @crustjs/style).
+//   `.`              needs @crustjs/core only
+//   `./interactive`  needs @crustjs/core only (no prompts)
+// plus the runtime deps of this package and that peer (@crustjs/utils, @crustjs/style).
 // Real `pnpm pack` tarballs are extracted into a temp dir outside the
 // workspace so workspace symlinks cannot mask a missing peer.
 // ────────────────────────────────────────────────────────────────────────────
@@ -39,20 +39,21 @@ console.log("packed-root-ok");
 `;
 
 const INTERACTIVE_CONSUMER = `import { Crust } from "@crustjs/core";
-import { input } from "@crustjs/prompts";
-import { type InteractiveRun, runInteractive } from "@crustjs/testing/interactive";
+import {
+	encodeKey,
+	type InteractiveRun,
+	runInteractive,
+	type Key,
+} from "@crustjs/testing/interactive";
 
 const run: InteractiveRun = runInteractive(
-	new Crust("packed").action(async ({ stderr }) => {
-		stderr(\`Hello, \${await input({ message: "Name?" })}!\`);
-	}),
+	new Crust("packed").action(({ stderr }) => stderr("Hello, Ada!")),
 	[],
 );
-await run.waitFor(/Name\\?/);
-run.type("Ada");
-run.keys("return");
+await run.waitFor(/Hello, Ada!/);
 await run.done;
-if (!run.screen().includes("Hello, Ada!")) throw new Error(run.screen());
+const enter: Key = "return";
+if (encodeKey(enter) !== "\\r") throw new Error("encodeKey");
 console.log("packed-interactive-ok");
 `;
 
@@ -144,7 +145,7 @@ beforeAll(() => {
 	}
 	workRoot = mkdtempSync(join(tmpdir(), "crust-testing-packed-"));
 	mkdirSync(join(workRoot, "packs"));
-	for (const name of ["utils", "core", "style", "prompts", "testing"]) {
+	for (const name of ["utils", "core", "style", "testing"]) {
 		pack(name);
 	}
 });
@@ -155,7 +156,7 @@ afterAll(() => {
 
 describe("packed @crustjs/testing", () => {
 	it("root entry runs and typechecks with only @crustjs/core installed", () => {
-		const dir = createConsumer("root", ROOT_CONSUMER, ["utils", "core", "testing"]);
+		const dir = createConsumer("root", ROOT_CONSUMER, ["utils", "core", "style", "testing"]);
 		expect(run("bun", ["consumer.ts"], dir)).toEqual({
 			stderr: "",
 			stdout: expect.stringContaining("packed-root-ok"),
@@ -164,12 +165,11 @@ describe("packed @crustjs/testing", () => {
 		expect(run(tscBin, ["-p", "."], dir)).toEqual({ stderr: "", stdout: "", status: 0 });
 	});
 
-	it("interactive entry runs and typechecks with core and prompts but no progress", () => {
+	it("interactive entry runs and typechecks with core but no prompts", () => {
 		const dir = createConsumer("interactive", INTERACTIVE_CONSUMER, [
 			"utils",
 			"core",
 			"style",
-			"prompts",
 			"testing",
 		]);
 		expect(run("bun", ["consumer.ts"], dir)).toEqual({

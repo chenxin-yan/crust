@@ -1,6 +1,6 @@
+import { renderPrompt } from "@crustjs/testing/interactive";
 import { describe, expect, it } from "vite-plus/test";
 
-import { renderPrompt } from "../testing.ts";
 import { select } from "./select.ts";
 import type { SelectOptions } from "./select.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";

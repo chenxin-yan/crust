@@ -5,10 +5,10 @@ import { basename, dirname, join, relative } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
+import { createPromptIO } from "@crustjs/testing/interactive";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { NonInteractiveError } from "../core/renderer.ts";
-import { createPromptIO } from "../testing.ts";
 import { editor } from "./editor.ts";
 import { nonTTYIO } from "./test-helpers.ts";
 

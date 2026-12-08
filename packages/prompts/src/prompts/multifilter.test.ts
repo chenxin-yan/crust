@@ -1,6 +1,6 @@
+import { renderPrompt } from "@crustjs/testing/interactive";
 import { describe, expect, it } from "vite-plus/test";
 
-import { renderPrompt } from "../testing.ts";
 import { multifilter } from "./multifilter.ts";
 import type { MultifilterOptions } from "./multifilter.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";

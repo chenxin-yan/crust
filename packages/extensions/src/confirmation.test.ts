@@ -3,9 +3,9 @@ import { setTimeout } from "node:timers/promises";
 import { Crust, CrustError, defineCommand } from "@crustjs/core";
 import { commandInputSchema } from "@crustjs/core/tooling";
 import { withTerminalIO } from "@crustjs/prompts";
-import { createPromptIO } from "@crustjs/prompts/testing";
-import type { Key } from "@crustjs/prompts/testing";
 import { captureExecute } from "@crustjs/testing";
+import { createPromptIO } from "@crustjs/testing/interactive";
+import type { Key } from "@crustjs/testing/interactive";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defined } from "../tests/helpers.ts";

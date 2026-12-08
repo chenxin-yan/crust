@@ -507,6 +507,9 @@ importers:
       '@crustjs/extensions':
         specifier: workspace:*
         version: link:../extensions
+      '@crustjs/testing':
+        specifier: workspace:*
+        version: link:../testing
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
@@ -744,6 +747,12 @@ importers:
         specifier: '>=5.9.0'
         version: 7.0.2
     devDependencies:
+      '@crustjs/core':
+        specifier: workspace:*
+        version: link:../core
+      '@crustjs/testing':
+        specifier: workspace:*
+        version: link:../testing
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
@@ -813,6 +822,12 @@ importers:
 
   packages/testing:
     dependencies:
+      '@crustjs/style':
+        specifier: workspace:^
+        version: link:../style
+      '@crustjs/utils':
+        specifier: workspace:^
+        version: link:../utils
       typescript:
         specifier: '>=5.9.0'
         version: 7.0.2
@@ -820,12 +835,6 @@ importers:
       '@crustjs/core':
         specifier: workspace:*
         version: link:../core
-      '@crustjs/prompts':
-        specifier: workspace:*
-        version: link:../prompts
-      '@crustjs/style':
-        specifier: workspace:*
-        version: link:../style
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)

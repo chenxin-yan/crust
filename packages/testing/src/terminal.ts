@@ -2,8 +2,7 @@ import { PassThrough, Writable } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
 
 import { stringWidth } from "@crustjs/style";
-
-import type { TerminalInput, TerminalIO, TerminalOutput } from "./core/renderer.ts";
+import type { TerminalInput, TerminalIO, TerminalOutput } from "@crustjs/utils/terminal";
 
 const namedKeys = {
 	return: "\r",

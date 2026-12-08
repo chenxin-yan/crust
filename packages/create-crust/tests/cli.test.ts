@@ -13,7 +13,7 @@ import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { withTerminalIO } from "@crustjs/prompts";
-import { createPromptIO } from "@crustjs/prompts/testing";
+import { createPromptIO } from "@crustjs/testing/interactive";
 import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";

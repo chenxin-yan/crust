@@ -1,8 +1,8 @@
 // `prompts()` from `@crustjs/extensions/prompts`, driven through `execute()`.
 import { Crust, defineExtension } from "@crustjs/core";
 import { withTerminalIO } from "@crustjs/prompts";
-import { createPromptIO } from "@crustjs/prompts/testing";
 import { captureExecute } from "@crustjs/testing";
+import { createPromptIO } from "@crustjs/testing/interactive";
 import { runInteractive } from "@crustjs/testing/interactive";
 import { describe, expect, it } from "vite-plus/test";
 

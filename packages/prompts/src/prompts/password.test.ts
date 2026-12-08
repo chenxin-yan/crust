@@ -1,10 +1,10 @@
 import { Writable } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
 
+import { createPromptIO, renderPrompt } from "@crustjs/testing/interactive";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { createPromptIO, renderPrompt } from "../testing.ts";
 import { password } from "./password.ts";
 import { tick } from "./test-helpers.ts";
 

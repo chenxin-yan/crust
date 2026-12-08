@@ -54,6 +54,7 @@
 	"devDependencies": {
 		"@crustjs/crust": "workspace:*",
 		"@crustjs/extensions": "workspace:*",
+		"@crustjs/testing": "workspace:*",
 		"vite-plus": "catalog:"
 	},
 	"engines": {
