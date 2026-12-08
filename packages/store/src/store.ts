@@ -4,12 +4,25 @@
 
 import { isErrnoException } from "@crustjs/utils/error";
 import { parseJsonText } from "@crustjs/utils/json";
-import { tryCoerceNumber } from "@crustjs/utils/primitive";
 import { normalizeStandardIssues } from "@crustjs/utils/schema";
 import type { StandardSchema } from "@crustjs/utils/schema";
 
 import { CrustStoreError } from "./errors.ts";
 import type { ValidationErrorDetails } from "./errors.ts";
+import {
+	collectDocumentKeyIssues,
+	copyDefinition,
+	expectedTypeMessage,
+	invalidDocument,
+	isFieldValueResult,
+	isStoreError,
+	makeValidationError,
+	matchesDeclaredType,
+	normalizeStateTypes,
+	outsideChoices,
+	resolveWriteOptions,
+} from "./fields.ts";
+import type { FieldValidator } from "./fields.ts";
 import { checkDirectory, checkLockTimeout, withOperationLock } from "./lock.ts";
 import { applyFieldDefaults, inFileOrder, setDocumentValue, withUnknownKeys } from "./merge.ts";
 import { resolveStorePath } from "./path.ts";
@@ -24,22 +37,18 @@ import {
 import type { WriteJsonOptions } from "./persistence.ts";
 import type {
 	CreateStoreOptions,
-	FieldDef,
 	FieldsDef,
 	InferStoreConfig,
 	Store,
+	StoreDocument,
 	StoreFileObject,
 	StoreMutationOptions,
 	StoreUpdater,
 	StoreValidatorIssue,
-	ValueType,
 } from "./types.ts";
 
 const isDeepStrictEqual = (a: unknown, b: unknown): boolean =>
 	process.getBuiltinModule("node:util").isDeepStrictEqual(a, b);
-
-type FieldValidationResult = void | { value: unknown };
-type FieldValidator = (value: unknown) => FieldValidationResult | Promise<FieldValidationResult>;
 
 function makeSchemaValidator(schema: StandardSchema<unknown, unknown>): FieldValidator {
 	return async (value) => {
@@ -53,78 +62,6 @@ function makeSchemaValidator(schema: StandardSchema<unknown, unknown>): FieldVal
 		}
 		return { value: result.value };
 	};
-}
-
-/** Narrow a field validator return to the exact transform-result shape. */
-function isFieldValueResult(
-	result: Awaited<ReturnType<FieldValidator>>,
-): result is { value: unknown } {
-	return (
-		typeof result === "object" &&
-		result !== null &&
-		Object.hasOwn(result, "value") &&
-		Object.keys(result).length === 1
-	);
-}
-
-/**
- * A copy of `def` with every property the store reads, its own or one its prototype answers for,
- * each read once and in this order: changing the caller's definition afterwards does not
- * reconfigure the store.
- */
-function copyDefinition(def: FieldDef): FieldDef {
-	const { schema, raw, type, array, default: fallback, validate, choices } = def;
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Each property is the caller's definition's own answer, read once; TypeScript cannot rebuild a `FieldDef` union member from properties read one by one, and a mix the store rejects must reach that check unchanged.
-	return { schema, raw, type, array, default: fallback, validate, choices } as FieldDef;
-}
-
-function matchesDeclaredType(def: { type: ValueType; array?: true }, value: unknown): boolean {
-	const matches = (item: unknown) => {
-		return typeof item === def.type && (def.type !== "number" || Number.isFinite(item));
-	};
-	return def.array === true ? Array.isArray(value) && value.every(matches) : matches(value);
-}
-
-function expectedTypeMessage(def: { type: ValueType; array?: true }): string {
-	return `Expected ${def.type}${def.array === true ? "[]" : ""}`;
-}
-
-/** The message for a value outside `choices`; never quotes the value, which may be a secret. */
-function outsideChoices(
-	def: { array?: true; choices?: ReadonlyArray<string> | undefined },
-	value: unknown,
-): string | undefined {
-	const { choices } = def;
-	if (choices === undefined) {
-		return undefined;
-	}
-	const items = def.array === true && Array.isArray(value) ? value : [value];
-	if (items.every((item) => typeof item === "string" && choices.includes(item))) {
-		return undefined;
-	}
-	return `Expected one of: ${choices.join(", ")}`;
-}
-
-const BOOLEAN_TEXT: ReadonlyMap<string, boolean> = new Map([
-	["true", true],
-	["1", true],
-	["false", false],
-	["0", false],
-]);
-
-/** The text in a number or boolean field as its value; any other text stays a string. */
-function coerceText(text: string, type: ValueType): string | number | boolean {
-	if (type === "number") {
-		return tryCoerceNumber(text) ?? text;
-	}
-
-	// Only the four spellings that say true or false: any other text stays a string, so the type check
-	// rejects it, as a non-numeric string fails a number field. A typo must not read as false.
-	if (type === "boolean") {
-		return BOOLEAN_TEXT.get(text) ?? text;
-	}
-
-	return text;
 }
 
 /**
@@ -332,53 +269,7 @@ export function createStore<const F extends FieldsDef>(
 	const filePath = resolveStorePath(dirPath, name, format?.extension);
 
 	// Permission bits forwarded to every write (default → platform behavior).
-	const writeOptions: WriteJsonOptions =
-		access === "private" || strict === true
-			? { fileMode: 0o600, directoryMode: 0o700 }
-			: access === undefined || access === "default"
-				? {}
-				: { fileMode: access.file, directoryMode: access.directory };
-
-	function normalizeStateTypes(state: StoreFileObject): StoreFileObject {
-		const normalized = { ...state };
-
-		for (const [key, def] of Object.entries(fields)) {
-			if (!Object.hasOwn(normalized, key)) {
-				// A missing field named like an inherited member (`constructor`, `toString`,
-				// `__proto__`) would expose that member; store it as own `undefined` instead.
-				if (key in normalized) {
-					setDocumentValue(normalized, key, undefined);
-				}
-				continue;
-			}
-			if (def.schema !== undefined || def.raw === true) {
-				continue;
-			}
-
-			const value = normalized[key];
-			if (value === undefined) {
-				continue;
-			}
-
-			if (def.array === true && Array.isArray(value)) {
-				const items: ReadonlyArray<unknown> = value;
-				setDocumentValue(
-					normalized,
-					key,
-					items.map((item) => (typeof item === "string" ? coerceText(item, def.type) : item)),
-				);
-				continue;
-			}
-
-			setDocumentValue(
-				normalized,
-				key,
-				typeof value === "string" ? coerceText(value, def.type) : value,
-			);
-		}
-
-		return normalized;
-	}
+	const writeOptions: WriteJsonOptions = resolveWriteOptions(access, strict);
 
 	/**
 	 * Checks `mutableState` against every field definition, applying the transforms the operation
@@ -388,8 +279,9 @@ export function createStore<const F extends FieldsDef>(
 	async function runFieldValidators(
 		mutableState: StoreFileObject,
 		operation: ValidationErrorDetails["operation"],
+		extraIssues: ReadonlyArray<StoreValidatorIssue> = [],
 	): Promise<{ readonly config: Config }> {
-		const issues: Array<StoreValidatorIssue> = [];
+		const issues: Array<StoreValidatorIssue> = [...extraIssues];
 
 		for (const [key, def] of Object.entries(fields)) {
 			// A raw field keeps what the file holds; a mutation's JSON check still applies to it.
@@ -485,26 +377,23 @@ export function createStore<const F extends FieldsDef>(
 		}
 
 		if (issues.length > 0) {
-			const lines = issues.map((i) => `  - ${i.path}: ${i.message}`);
-			const message = `Store validation failed (${operation}) in ${filePath}\n${lines.join("\n")}`;
-
-			throw new CrustStoreError("VALIDATION", message, {
-				path: filePath,
-				operation,
-				issues,
-			});
+			throw makeValidationError(filePath, operation, issues);
 		}
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The declared fields were normalized and checked using their definitions; optional fields may be absent, and schema fields use the schema's successful output. TypeScript cannot infer that mapped config from the runtime loop.
 		return { config: mutableState as Config };
 	}
 
-	function readPersisted(): Promise<StoreFileObject | undefined> {
-		return readJson(filePath, format);
+	function readPersisted(rejectDanglingSymlink?: boolean): Promise<StoreFileObject | undefined> {
+		return readJson(
+			filePath,
+			format,
+			rejectDanglingSymlink ? { rejectDanglingSymlink } : undefined,
+		);
 	}
 
 	/** The declared fields of a persisted object, with defaults and core coercion applied. */
 	function toDocument(persisted: StoreFileObject | undefined): StoreFileObject {
-		return normalizeStateTypes(applyFieldDefaults(persisted, fields));
+		return normalizeStateTypes(applyFieldDefaults(persisted, fields), fields);
 	}
 
 	/** Locked across processes; the caller serializes it within the process with enqueue. */
@@ -541,6 +430,36 @@ export function createStore<const F extends FieldsDef>(
 		return (await runFieldValidators(toDocument(await readPersisted()), "read")).config;
 	}
 
+	async function readDocument(): Promise<StoreDocument<Config>> {
+		let persisted: StoreFileObject | undefined;
+		try {
+			if (strict === true) {
+				await checkDirectory(filePath, "read");
+				await refuseSymlink(filePath, "read");
+			}
+			persisted = await readPersisted(true);
+		} catch (error) {
+			if (isStoreError(error)) {
+				return invalidDocument(error);
+			}
+			throw error;
+		}
+		if (persisted === undefined) {
+			return { status: "missing" };
+		}
+		const keyIssues = collectDocumentKeyIssues(persisted, fields);
+		const normalized = normalizeStateTypes(persisted, fields);
+		try {
+			const { config } = await runFieldValidators(normalized, "read", keyIssues);
+			return { status: "valid", config };
+		} catch (error) {
+			if (isStoreError(error)) {
+				return invalidDocument(error);
+			}
+			throw error;
+		}
+	}
+
 	async function persist(
 		config: Readonly<Partial<Config>>,
 		operation: Exclude<ValidationErrorDetails["operation"], "read">,
@@ -551,6 +470,7 @@ export function createStore<const F extends FieldsDef>(
 			pruneUnknown === true
 				? Object.fromEntries(Object.entries(config).filter(([key]) => Object.hasOwn(fields, key)))
 				: config,
+			fields,
 		);
 		const { config: validated } = await runFieldValidators(normalized, operation);
 		const output = inFileOrder(
@@ -637,5 +557,5 @@ export function createStore<const F extends FieldsDef>(
 		);
 	}
 
-	return { read, write, update, patch, reset };
+	return { read, readDocument, write, update, patch, reset };
 }
