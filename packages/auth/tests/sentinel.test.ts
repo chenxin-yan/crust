@@ -23,6 +23,7 @@ import { createAuthorizationSession } from "../src/session.ts";
 import { createTokenClient } from "../src/token-client.ts";
 import {
 	callbackPath,
+	defined,
 	fakeFetch,
 	fakeKeyring,
 	fakeTimersFrom,
@@ -260,10 +261,16 @@ async function clientLogins(token: () => Response) {
 			onUrl: (prompt) => {
 				record(prompt);
 				const url = new URL(prompt.url);
-				const redirectUri = url.searchParams.get("redirect_uri")!;
+				const redirectUri = defined(
+					url.searchParams.get("redirect_uri"),
+					"a redirect_uri parameter",
+				);
 				page = rawRequest(
 					redirectUri,
-					callbackPath(redirectUri, { code: STATIC.code, state: url.searchParams.get("state")! }),
+					callbackPath(redirectUri, {
+						code: STATIC.code,
+						state: defined(url.searchParams.get("state"), "a state parameter"),
+					}),
 				);
 			},
 			onCode: () => {
@@ -271,7 +278,7 @@ async function clientLogins(token: () => Response) {
 			},
 		})
 		.then(record, record);
-	const response = await page!;
+	const response = await defined(page, "a callback page request");
 	sinks.push(response.body, JSON.stringify(response.headers));
 
 	await settle(
@@ -516,7 +523,10 @@ describe("secret sentinel gate: stored credentials", () => {
 		let lockPath = "";
 		// A lock left by a process on another platform: never taken over, reported with its owner.
 		await credentialStoreInternals(w.store).lockIdentity(source.key, async () => {
-			const lockFile = readdirSync(w.dir).find((file) => file.endsWith(".lock"))!;
+			const lockFile = defined(
+				readdirSync(w.dir).find((file) => file.endsWith(".lock")),
+				"a lock file",
+			);
 			lockPath = join(w.dir, lockFile);
 		});
 		writeFileSync(
@@ -559,8 +569,8 @@ describe("secret sentinel gate: the keyring", () => {
 		record(
 			await login(source, { accessToken: STATIC.accessToken, refreshToken: STATIC.refreshToken }),
 		);
-		const value = keyring.entries.get(`${w.app}\0credentials-key`)!;
-		const { keyId, key } = keyring.entry(w.app)!;
+		const value = defined(keyring.entries.get(`${w.app}\0credentials-key`), "a keyring value");
+		const { keyId, key } = keyring.entry(w.app);
 		secrets.add(value).add(key);
 		record(await source.get());
 		record(await w.store.status());
@@ -608,7 +618,9 @@ describe("secret sentinel gate: the keyring", () => {
 		const w = tokenWorld({ keyring: {} });
 		roots.push(w.root);
 		await login(w.source(), { accessToken: STATIC.accessToken, refreshToken: STATIC.refreshToken });
-		secrets.add(keyring.entries.get(`${w.app}\0credentials-key`)!).add(keyring.entry(w.app)!.key);
+		secrets
+			.add(defined(keyring.entries.get(`${w.app}\0credentials-key`), "a keyring value"))
+			.add(keyring.entry(w.app).key);
 		await recordProfiles(w);
 		expect(leaks()).toEqual([]);
 	});
@@ -617,7 +629,7 @@ describe("secret sentinel gate: the keyring", () => {
 		const keyring = fakeKeyring();
 		await clientLogins(success);
 		for (const [name, value] of keyring.entries) {
-			secrets.add(value).add(keyring.entry(name.split("\0")[0]!)!.key);
+			secrets.add(value).add(keyring.entry(defined(name.split("\0")[0], "an app name")).key);
 		}
 		expect(keyring.writes()).toBe(1);
 		expect(leaks()).toEqual([]);

@@ -2,15 +2,18 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { withLock } from "@crustjs/store";
+import { isJsonObject } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+	defined,
 	fakeKeyring,
 	holdLock,
 	json,
 	login,
 	loginTokens,
 	noKeyring,
+	rawRecord,
 	tokenResponse,
 	tokenWorld,
 } from "../tests/helpers.ts";
@@ -71,10 +74,10 @@ describe("keyring backends", () => {
 			set: vi.fn(async () => {}),
 		};
 		vi.stubGlobal("Bun", { secrets });
-		const backend = await keyrings.load();
-		expect(backend?.kind).toBe("bun-secrets");
-		await expect(backend!.get("acme", "credentials-key")).resolves.toBeUndefined();
-		await backend!.set("acme", "credentials-key", "value");
+		const backend = defined(await keyrings.load(), "a keyring backend");
+		expect(backend.kind).toBe("bun-secrets");
+		await expect(backend.get("acme", "credentials-key")).resolves.toBeUndefined();
+		await backend.set("acme", "credentials-key", "value");
 		expect(secrets.get).toHaveBeenCalledWith({ service: "acme", name: "credentials-key" });
 		expect(secrets.set).toHaveBeenCalledWith({
 			service: "acme",
@@ -95,10 +98,10 @@ describe("keyring backends", () => {
 				setPassword = async () => {};
 			},
 		}));
-		const backend = await keyrings.load();
-		expect(backend?.kind).toBe("napi-keyring");
-		await expect(backend!.get("acme", "credentials-key")).resolves.toBeUndefined();
-		await backend!.set("acme", "credentials-key", "value");
+		const backend = defined(await keyrings.load(), "a keyring backend");
+		expect(backend.kind).toBe("napi-keyring");
+		await expect(backend.get("acme", "credentials-key")).resolves.toBeUndefined();
+		await backend.set("acme", "credentials-key", "value");
 		expect(created).toEqual([
 			["acme", "credentials-key", { linux: { store: "secret-service" } }],
 			["acme", "credentials-key", { linux: { store: "secret-service" } }],
@@ -145,7 +148,7 @@ describe("the file key", () => {
 		const source = w.source();
 		await login(source);
 		expect(keyring.writes()).toBe(1);
-		const entry = keyring.entry(w.app)!;
+		const entry = keyring.entry(w.app);
 		expect(Buffer.from(entry.key, "base64url")).toHaveLength(32);
 		expect(w.document().encryption).toEqual({
 			kind: "aes-256-gcm",
@@ -182,7 +185,7 @@ describe("the file key", () => {
 		held.open();
 		await Promise.all(logins);
 		expect(keyring.writes()).toBe(1);
-		expect(w.document().encryption.keyId).toBe(keyring.entry(w.app)!.keyId);
+		expect(w.document().encryption.keyId).toBe(keyring.entry(w.app).keyId);
 		await expect(a.get()).resolves.toMatchObject({ value: "AT_A" });
 		await expect(b.get()).resolves.toMatchObject({ value: "AT_B" });
 	});
@@ -210,7 +213,7 @@ describe("the file key", () => {
 		held.open();
 		await second;
 		expect(keyring.writes()).toBe(1);
-		expect(w.document().encryption.keyId).toBe(keyring.entry(w.app)!.keyId);
+		expect(w.document().encryption.keyId).toBe(keyring.entry(w.app).keyId);
 	});
 
 	it("a store that saw no key re-reads under the lock and reuses the key another created", async () => {
@@ -271,19 +274,22 @@ describe("encrypted records", () => {
 		await login(source, { accessToken: "AT_DEFAULT", expiresAt: undefined });
 		await login(work, { accessToken: "AT_WORK", expiresAt: undefined });
 		await credentialStoreInternals(w.store).update((document) => {
-			const records = { ...document!.records };
-			type Sealed = { secret: { iv: string; ciphertext: string } };
-			const own = records[work.key] as Sealed;
-			const other = records[source.key] as Sealed;
-			const bytes = Buffer.from(own.secret.ciphertext, "base64url");
-			bytes[0]! ^= 1;
-			records[work.key] =
+			const current = defined(document, "a credentials document");
+			const own = rawRecord(current, work.key);
+			const other = rawRecord(current, source.key);
+			const { secret } = own;
+			if (!isJsonObject(secret) || typeof secret.ciphertext !== "string") {
+				throw new Error("The work login is not encrypted");
+			}
+			const bytes = Buffer.from(secret.ciphertext, "base64url");
+			bytes.writeUInt8(bytes.readUInt8(0) ^ 1, 0);
+			const changed =
 				change === "move"
-					? { ...own, secret: other.secret }
+					? { ...own, secret: defined(other.secret, "the other login's secret") }
 					: change === "flip"
-						? { ...own, secret: { ...own.secret, ciphertext: bytes.toString("base64url") } }
+						? { ...own, secret: { ...secret, ciphertext: bytes.toString("base64url") } }
 						: { ...own, generation: "g-other" };
-			return { ...document!, records };
+			return { ...current, records: { ...current.records, [work.key]: changed } };
 		});
 		const error = await work.get().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CredentialStoreCorruptError);
@@ -349,7 +355,7 @@ describe("a key that can't be used", () => {
 		expect(keyring.writes()).toBe(2);
 		const document = w.document();
 		expect(document.encryption.keyId).not.toBe(oldKeyId);
-		expect(document.encryption.keyId).toBe(keyring.entry(w.app)!.keyId);
+		expect(document.encryption.keyId).toBe(keyring.entry(w.app).keyId);
 		expect(document.records[work.key]).toMatchObject({ tombstone: true });
 		await expect(w.source({ store }).get()).resolves.toMatchObject({ value: "AT_NEW" });
 		await expect(
@@ -527,7 +533,7 @@ describe("encryption on the next write", () => {
 
 		const a = w.source({ identity: { ...w.identity, profile: "a" } });
 		await login(a, { accessToken: "AT_A", expiresAt: undefined });
-		const keyId = keyring.entry(w.app)!.keyId;
+		const keyId = keyring.entry(w.app).keyId;
 		expect(w.document().encryption).toEqual({ kind: "aes-256-gcm", keyId, keyring: "bun-secrets" });
 		expect(w.secret(a.key)).toHaveProperty("ciphertext");
 		expect(w.secret(b.key).accessToken).toBe("SENTINEL_B1");
@@ -556,11 +562,13 @@ describe("encryption on the next write", () => {
 			const a = w.source({ identity: { ...w.identity, profile: "a" } });
 			const b = w.source({ identity: { ...w.identity, profile: "b" }, store: reopen(w, {}) });
 			const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
-			const gates = [gate(), gate()];
+			const first = gate();
+			const second = gate();
+			const gates = [first, second];
 			let calls = 0;
 			// Both encrypt under the same key before either commits.
 			const encrypting = vi.spyOn(crypto.subtle, "encrypt").mockImplementation(async (...args) => {
-				await gates[calls++]!.wait;
+				await defined(gates[calls++], "a gate for each encryption").wait;
 				return encrypt(...args);
 			});
 			const logins = [
@@ -569,10 +577,10 @@ describe("encryption on the next write", () => {
 			];
 			await vi.waitFor(() => expect(calls).toBe(2));
 			expect(w.document().encryption).toEqual({ kind: "plaintext" });
-			const [early, late] = order === "first" ? gates : gates.toReversed();
-			early!.open();
+			const [early, late] = order === "first" ? [first, second] : [second, first];
+			early.open();
 			await vi.waitFor(() => expect(w.document().encryption.kind).toBe("aes-256-gcm"));
-			late!.open();
+			late.open();
 			await Promise.all(logins);
 			encrypting.mockRestore();
 			expect(keyring.writes()).toBe(1);
@@ -867,7 +875,7 @@ describe("the other runtime's keyring", () => {
 			expiresAt: undefined,
 		});
 		await login(w.source(), { expiresAt: undefined });
-		const keyId = bun.entry(w.app)!.keyId;
+		const keyId = bun.entry(w.app).keyId;
 		expect(w.document().encryption).toEqual({ kind: "aes-256-gcm", keyId, keyring: "bun-secrets" });
 		const before = readFileSync(w.file, "utf8");
 		// The same app under Node: @napi-rs/keyring addresses another native entry.
@@ -897,7 +905,7 @@ describe("the other runtime's keyring", () => {
 		expect(committed.discarded).toBe(1);
 		expect(w.document().encryption).toEqual({
 			kind: "aes-256-gcm",
-			keyId: node.entry(w.app)!.keyId,
+			keyId: node.entry(w.app).keyId,
 			keyring: "napi-keyring",
 		});
 		await expect(w.source({ store }).get()).resolves.toMatchObject({ value: "AT_NODE" });

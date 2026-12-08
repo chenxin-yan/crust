@@ -13,7 +13,7 @@ import { AbortError } from "../src/errors.ts";
 import { createAuthorizationSession } from "../src/session.ts";
 import { createTokenClient } from "../src/token-client.ts";
 import type { AuthorizationSession, AuthServerOptions } from "../src/types.ts";
-import { fakeFetch, json, rawRequest, uniqueIssuer, wellKnown } from "./helpers.ts";
+import { defined, fakeFetch, json, rawRequest, uniqueIssuer, wellKnown } from "./helpers.ts";
 import type { RecordedRequest } from "./helpers.ts";
 
 const sessions: Array<AuthorizationSession> = [];
@@ -54,11 +54,13 @@ function world() {
 	/** The browser: H authenticates the user and redirects to its registered path, without iss. */
 	const browse = async (session: AuthorizationSession) => {
 		const url = new URL(session.url);
-		const redirect = new URL(url.searchParams.get("redirect_uri")!);
+		const redirect = new URL(
+			defined(url.searchParams.get("redirect_uri"), "a redirect_uri parameter"),
+		);
 		redirect.pathname = registeredPath;
 		redirect.search = new URLSearchParams({
 			code: "HONEST_CODE",
-			state: url.searchParams.get("state")!,
+			state: defined(url.searchParams.get("state"), "a state parameter"),
 		}).toString();
 		return rawRequest(session.redirectUri, `${redirect.pathname}${redirect.search}`);
 	};

@@ -3,6 +3,7 @@ import { inspect } from "node:util";
 import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { defineServers } from "./config.ts";
 import { OAuthConfigError } from "./errors.ts";
 
@@ -94,9 +95,8 @@ describe("defineServers", () => {
 		expect(reason(() => defineServers({ servers: [server("http://127.0.0.1:9000")] }))).toBe(
 			"invalid-url",
 		);
-		expect(
-			defineServers({ servers: [server("https://as.example")] }).servers[0]!.allowInsecureLoopback,
-		).toBe(false);
+		const [only] = defineServers({ servers: [server("https://as.example")] }).servers;
+		expect(defined(only, "a server").allowInsecureLoopback).toBe(false);
 	});
 
 	it("refuses a second entry for the same issuer", () => {

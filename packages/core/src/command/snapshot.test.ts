@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { throughJson } from "../../tests/helpers.ts";
+import { defined, throughJson } from "../../tests/helpers.ts";
 import { defineExtension } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { ArgExtras, CommandExtras, FlagExtras, FlagsDef, ValueFlagExtras } from "../types.ts";
@@ -77,7 +77,9 @@ describe("snapshotCommand", () => {
 			expect(snapshot.flags.constructor).toBeUndefined();
 			expect(Object.values(snapshot.subCommands)[0]?.flags[inherited]).toBeUndefined();
 		}
-		expect(snapshots[1]!.flags.level?.flags?.constructor).toBeUndefined();
+		expect(
+			defined(snapshots[1], "a second snapshot").flags.level?.flags?.constructor,
+		).toBeUndefined();
 	});
 
 	it("projects the input JSON Schema of schema-backed args and flags, not the schema", async () => {
@@ -330,7 +332,7 @@ describe("keys packages add", () => {
 				defineExtension("owner")
 					.owns(...(["mcp", "complete"] as Array<never>))
 					.postRun(({ rootCommand }) => {
-						const deploy = rootCommand.subCommands.deploy!;
+						const deploy = defined(rootCommand.subCommands.deploy, "the deploy command");
 						seen.push(
 							(deploy.meta as { mcp?: unknown }).mcp,
 							(deploy.flags.mode as { complete?: unknown }).complete,
@@ -368,7 +370,10 @@ describe("keys packages add", () => {
 		root.args = [{ name: "file", type: "string", ...extra }];
 		registerFlag(root, "mode", { type: "string", ...extra }, "local");
 		const snapshot = snapshotCommand(root);
-		for (const def of [snapshot.args[0]!, snapshot.flags.mode!]) {
+		for (const def of [
+			defined(snapshot.args[0], "a first argument"),
+			defined(snapshot.flags.mode, "the mode flag"),
+		]) {
 			expect(Object.getPrototypeOf(def)).toBe(Object.prototype);
 			expect(Object.hasOwn(def, "__proto__")).toBe(true);
 			expect("injected" in def).toBe(false);

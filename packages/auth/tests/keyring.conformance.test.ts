@@ -17,6 +17,8 @@ import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { defined } from "./helpers.ts";
+
 const script = join(import.meta.dirname, "fixtures", "keyring.ts");
 
 /** One step the fixture printed: its fields, and the milliseconds since the fixture started. */
@@ -199,8 +201,9 @@ describe.each([
 			expect(lines[0]).toMatchObject({ started: "read" });
 			const result = lines.find((line) => "value" in line);
 			expect(result, `no result before the kill; printed: ${JSON.stringify(lines)}`).toBeDefined();
-			expect(["CONFORMANCE_AT", "credential-key:unreadable"]).toContain(result!.value);
-			expect(result!.ms).toBeLessThan(5000);
+			const { value, ms } = defined(result, "a result line");
+			expect(["CONFORMANCE_AT", "credential-key:unreadable"]).toContain(value);
+			expect(ms).toBeLessThan(5000);
 			expect(readFileSync(join(root, app, "credentials.json"), "utf8")).toBe(file);
 			// The writer's key is still there and still the file's: nothing replaced it.
 			expect(run(writer, "read", app, root).value).toBe("CONFORMANCE_AT");

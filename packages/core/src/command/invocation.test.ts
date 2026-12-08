@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 import { BUILD_OUT_DIR_ENV } from "@crustjs/utils/artifacts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { lineSink } from "../../tests/helpers.ts";
+import { defined, lineSink } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { FlagExtras } from "../types.ts";
@@ -334,8 +334,8 @@ describe("Invocation pipeline — snapshot projection", () => {
 		expect(roots).toHaveLength(2);
 		// The action and the preRun hook see one projection, whose child is the routed command.
 		expect(seen[0]).toBe(roots[0]);
-		expect(roots[0]!.subCommands.sub).toBe(seen[1]);
-		expect(roots[1]!.subCommands.sub?.meta.name).toBe("sub");
+		expect(defined(roots[0], "a first root snapshot").subCommands.sub).toBe(seen[1]);
+		expect(defined(roots[1], "a second root snapshot").subCommands.sub?.meta.name).toBe("sub");
 	});
 
 	it("reads child metadata without building the child; reading its body builds it", async () => {
@@ -346,7 +346,7 @@ describe("Invocation pipeline — snapshot projection", () => {
 				return c.flags({ [`${name}-flag`]: { type: "boolean" } }).action(() => {});
 			});
 		const app = new Crust("app").add(command("a"), command("b")).action(({ rootCommand }) => {
-			const b = rootCommand.subCommands.b!;
+			const b = defined(rootCommand.subCommands.b, "the b command");
 			const before = [...built];
 			const meta = { name: b.meta.name, description: b.meta.description };
 			const afterMeta = [...built];
@@ -1330,7 +1330,7 @@ console.log("alive");`,
 			try {
 				const result = spawnSync(
 					"sh",
-					["-c", `trap "" ${trapName}; exec "$0" "$1"`, bunPath!, probe],
+					["-c", `trap "" ${trapName}; exec "$0" "$1"`, defined(bunPath, "bun on PATH"), probe],
 					{
 						encoding: "utf8",
 						timeout: 10_000,

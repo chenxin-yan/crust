@@ -1,6 +1,7 @@
 import { Crust, CrustError, defineCommand } from "@crustjs/core";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import type { ApiClient } from "./client.ts";
 import { defineApi } from "./define-api.ts";
 import { operations } from "./operations.ts";
@@ -119,7 +120,7 @@ const spec = {
 };
 
 const byId = new Map(operations(spec).operations.map((op) => [op.id, op]));
-const op = (id: string): Operation => byId.get(id)!;
+const op = (id: string): Operation => defined(byId.get(id), `an operation "${id}"`);
 
 interface Cycle {
 	self?: Cycle;

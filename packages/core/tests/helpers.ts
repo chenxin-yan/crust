@@ -11,6 +11,14 @@ import { createCommandNode, registerFlag } from "../src/command/node.ts";
 import type { RunOutcome } from "../src/command/typed-run.ts";
 import type { ArgsDef, CommandMeta, FlagsDef, OutputSink } from "../src/types.ts";
 
+/** The value, or an error that names what was missing. */
+export function defined<T>(value: T | null | undefined, what: string): T {
+	if (value === null || value === undefined) {
+		throw new Error(`Expected ${what}`);
+	}
+	return value;
+}
+
 /** Parse JSON text that holds an object. */
 export function parseJsonObject(text: string): JsonObject {
 	const parsed = parseJsonText(text);

@@ -10,6 +10,7 @@ import type { JsonObject } from "@crustjs/utils/json";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { mcp } from "./extension.ts";
 import { createMcpServer, serveStdio, toolResultFromOutcome } from "./server.ts";
 import type { McpServerOptions } from "./server.ts";
@@ -309,7 +310,7 @@ describe("createMcpServer", () => {
 		const session = defineContext("session")
 			.flags({ id: { type: "number", required: true } })
 			.setup(({ flags, defer }) => {
-				const call = calls[flags.id]!;
+				const call = defined(calls[flags.id], `a call ${flags.id}`);
 				defer(() => call.disposed.resolve());
 				return call;
 			});
@@ -338,13 +339,13 @@ describe("createMcpServer", () => {
 		expect(await first).toMatchObject([
 			{ status: "rejected", reason: { message: expect.stringContaining("cancelled by test") } },
 		]);
-		expect(firstSignal!.aborted).toBe(true);
-		expect(secondSignal!.aborted).toBe(false);
-		await calls[0]!.disposed.promise;
+		expect(defined(firstSignal, "the first call's signal").aborted).toBe(true);
+		expect(defined(secondSignal, "the second call's signal").aborted).toBe(false);
+		await defined(calls[0], "the first call").disposed.promise;
 		await client.close();
 		expect(await second).toMatchObject([{ status: "rejected", reason: expect.any(Error) }]);
-		expect(secondSignal!.aborted).toBe(true);
-		await calls[1]!.disposed.promise;
+		expect(defined(secondSignal, "the second call's signal").aborted).toBe(true);
+		await defined(calls[1], "the second call").disposed.promise;
 	});
 
 	it("binds prototype-named args and flags as own properties", async () => {
@@ -364,12 +365,13 @@ describe("createMcpServer", () => {
 		);
 		const client = await connect(app);
 		const { tools } = await client.listTools();
-		expect(Object.keys(tools[0]!.inputSchema.properties!)).toEqual([
+		const { inputSchema } = defined(tools[0], "the probe tool");
+		expect(Object.keys(defined(inputSchema.properties, "the tool's input properties"))).toEqual([
 			"hasOwnProperty",
 			"constructor",
 			"toString",
 		]);
-		expect(tools[0]!.inputSchema.required).toEqual(["hasOwnProperty"]);
+		expect(inputSchema.required).toEqual(["hasOwnProperty"]);
 		const result = await client.callTool({
 			name: "probe",
 			arguments: { hasOwnProperty: "p", constructor: "c", toString: 7 },
@@ -474,7 +476,7 @@ describe("createMcpServer", () => {
 			structuredContent: { id: 1 },
 		};
 		const [tool] = (await client.listTools()).tools;
-		expect(Object.keys(tool!.inputSchema.properties ?? {})).toEqual([]);
+		expect(Object.keys(defined(tool, "a tool").inputSchema.properties ?? {})).toEqual([]);
 		expect(await client.callTool({ name: "users" })).toEqual(expected);
 		expect(await client.callTool({ name: "users", arguments: { json: true } })).toEqual({
 			content: [

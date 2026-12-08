@@ -6,11 +6,13 @@ import { join, resolve } from "node:path";
 import { which } from "@crustjs/utils/process";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { defined } from "./helpers.ts";
+
 // The saved setting outlives the process that saved it: `disable` in one run stops events in the next.
 
 const fixture = resolve(import.meta.dirname, "telemetry-setting-fixture.ts");
 const runtimes = [
-	["bun", which("bun")!],
+	["bun", which("bun")],
 	["node", process.execPath],
 ] as const;
 
@@ -29,7 +31,8 @@ describe.each(runtimes)("telemetry's saved setting under %s", (_name, runtime) =
 
 	function run(argv: ReadonlyArray<string>, env: NodeJS.ProcessEnv = {}): Promise<Run> {
 		return new Promise((resolvePromise, reject) => {
-			const child = spawn(runtime, [fixture, ...argv], {
+			// Only the Bun lookup can be empty, and then only its tests fail.
+			const child = spawn(defined(runtime, "bun on PATH"), [fixture, ...argv], {
 				env: {
 					...process.env,
 					CI: undefined,

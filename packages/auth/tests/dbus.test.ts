@@ -160,7 +160,7 @@ describe.runIf(process.platform === "linux")("the session bus probe", () => {
 		await bus(path, "auth-only");
 		vi.stubEnv("DBUS_SESSION_BUS_ADDRESS", `unix:path=${path}`);
 		await expect(busAnswers(`unix:path=${path}`)).resolves.toBe(false);
-		const backend = (await keyrings.load())!;
+		const backend = defined(await keyrings.load(), "a keyring backend");
 		await expect(backend.get("acme", "credentials-key")).rejects.toThrow(
 			"The D-Bus session bus does not answer",
 		);
@@ -254,7 +254,7 @@ describe.runIf(process.platform === "linux")("the session bus probe", () => {
 		await bus(join(dir, "bus"));
 		vi.stubEnv("DBUS_SESSION_BUS_ADDRESS", undefined);
 		vi.stubEnv("XDG_RUNTIME_DIR", dir);
-		const backend = (await keyrings.load())!;
+		const backend = defined(await keyrings.load(), "a keyring backend");
 		await expect(backend.get("acme", "credentials-key")).rejects.toThrow(
 			"The D-Bus session bus does not answer",
 		);
@@ -270,7 +270,7 @@ describe.runIf(process.platform === "linux")("the session bus probe", () => {
 		}));
 		const path = join(tempDir(), "bus");
 		vi.stubEnv("DBUS_SESSION_BUS_ADDRESS", `unix:path=${path}`);
-		const backend = (await keyrings.load())!;
+		const backend = defined(await keyrings.load(), "a keyring backend");
 		expect(backend.kind).toBe("napi-keyring");
 		await expect(backend.get("acme", "credentials-key")).rejects.toThrow(
 			"The D-Bus session bus does not answer",

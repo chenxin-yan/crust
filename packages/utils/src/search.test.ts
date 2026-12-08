@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { commandSearchItem, createSearchIndex } from "./search.ts";
 import type { SearchItem } from "./search.ts";
 
@@ -109,7 +110,11 @@ describe("createSearchIndex", () => {
 				" ",
 			);
 		let seed = 1;
-		const word = () => vocabulary[(seed = (seed * 48_271) % 2_147_483_647) % vocabulary.length]!;
+		const word = () =>
+			defined(
+				vocabulary[(seed = (seed * 48_271) % 2_147_483_647) % vocabulary.length],
+				"a vocabulary word",
+			);
 		const text = (count: number) => Array.from({ length: count }, word).join(" ");
 		const items = Array.from({ length: 300 }, (_, at) => ({
 			at,

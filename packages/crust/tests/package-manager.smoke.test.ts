@@ -12,7 +12,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { buildCommand } from "../src/commands/build.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
-import { hostTarget } from "./helpers.ts";
+import { defined, hostTarget, lastLine } from "./helpers.ts";
 
 const testRoot = mkdtempSync(join(tmpdir(), "crust-smoke-"));
 const sampleDir = join(testRoot, "sample");
@@ -65,7 +65,7 @@ async function packStageDir(dir: string): Promise<string> {
 	mkdirSync(packDir, { recursive: true });
 	const packed = await runBoundedProcess("npm", ["pack", dir], { cwd: packDir, timeout: 25_000 });
 	expect(packed.exitCode, packed.stderr).toBe(0);
-	return join(packDir, packed.stdout.trim().split("\n").at(-1)!);
+	return join(packDir, lastLine(packed.stdout));
 }
 
 afterEach(reapBoundedProcesses);
@@ -87,7 +87,7 @@ describe.each(["bun", "npm", "pnpm"] as const)("package manager smoke (%s)", (pa
 			root: { name: string };
 			packages: Array<{ name: string; dir: string }>;
 		};
-		const platformPackage = manifest.packages[0]!;
+		const platformPackage = defined(manifest.packages[0], "a staged platform package");
 		const rootTarball = await packStageDir(resolve(stageDir, "root"));
 		const platformTarball = await packStageDir(resolve(stageDir, platformPackage.dir));
 

@@ -16,7 +16,6 @@ import { join, relative, resolve } from "node:path";
 
 import { Crust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
-import { which } from "@crustjs/utils/process";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import type { ArtifactKind } from "../src/artifact-kinds.ts";
@@ -24,7 +23,14 @@ import { buildCommand } from "../src/commands/build.ts";
 import { readPublishManifest } from "../src/publish.ts";
 import type { BuildRuntime } from "../src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
-import { hostTarget, packageVersion, readJsonObject } from "./helpers.ts";
+import {
+	defined,
+	hostTarget,
+	lastLine,
+	packageVersion,
+	readJsonObject,
+	requireTool,
+} from "./helpers.ts";
 
 // Shared by every mode: dispatch (required arg + flag), a bare-specifier
 // dependency that exists only in the source project, and a shipped asset.
@@ -62,14 +68,6 @@ let coreVersion = "";
 /** Packed tarballs: `@crustjs/core`, `@crustjs/utils`, and `fixture-punctuation`. */
 const tarballs: Record<string, string> = {};
 
-function requireTool(name: string): string {
-	const path = which(name);
-	if (!path) {
-		throw new Error(`${name} is required for host artifact acceptance.`);
-	}
-	return path;
-}
-
 async function run(command: string, args: ReadonlyArray<string>, cwd: string, timeout = 60_000) {
 	const result = await runBoundedProcess(command, args, { cwd, timeout });
 	expect(result.exitCode, `${command} ${args.join(" ")}\n${result.stderr}`).toBe(0);
@@ -88,7 +86,7 @@ async function npmPack(dir: string, destination: string): Promise<string> {
 		["pack", dir, "--pack-destination", destination],
 		dir,
 	);
-	return join(destination, packed.stdout.trim().split("\n").at(-1)!);
+	return join(destination, lastLine(packed.stdout));
 }
 
 async function npmInstall(dir: string, dependencies: Record<string, string>): Promise<void> {
@@ -200,7 +198,8 @@ async function expectUnknownFlag(command: string, args: ReadonlyArray<string>) {
 
 async function toolVersion(command: string, pattern: RegExp): Promise<string> {
 	const { stdout } = await run(requireTool(command), ["--version"], root, 10_000);
-	return pattern.exec(stdout)![1]!;
+	const match = defined(pattern.exec(stdout), `a version in what ${command} --version printed`);
+	return defined(match[1], `a version group in ${pattern}`);
 }
 
 afterEach(reapBoundedProcesses);
@@ -228,7 +227,7 @@ describe("host artifact acceptance", () => {
 				["pack", "--ignore-scripts", "--pack-destination", libPacks],
 				dir,
 			);
-			tarballs[`@crustjs/${name}`] = resolve(libPacks, packed.stdout.trim().split("\n").at(-1)!);
+			tarballs[`@crustjs/${name}`] = resolve(libPacks, lastLine(packed.stdout));
 		}
 		const dependency = join(root, "fixture-punctuation");
 		mkdirSync(dependency);
@@ -333,12 +332,12 @@ describe("host artifact acceptance", () => {
 			[],
 		);
 		expect(stdout).toContain("· bun binary");
-		const [platform] = manifest.packages;
+		const platform = defined(manifest.packages[0], "a staged platform package");
 		expect(manifest).toMatchObject({
 			runtime: "bun",
 			artifact: "binary",
 			embeddedRuntimeVersion: runtimeVersion,
-			publishOrder: [platform!.dir, "root"],
+			publishOrder: [platform.dir, "root"],
 		});
 		expect(manifest.packages).toHaveLength(1);
 		const expected = {
@@ -354,10 +353,10 @@ describe("host artifact acceptance", () => {
 		);
 
 		const consumer = await installStaged("bun-binary", project, manifest);
-		const platformDir = join(consumer, "node_modules", platform!.name);
+		const platformDir = join(consumer, "node_modules", platform.name);
 		// The platform package provides no command: only the root's launcher is on PATH.
 		expect(readJsonObject(join(platformDir, "package.json"))).not.toHaveProperty("bin");
-		const platformBin = platform!.bins.greet!;
+		const platformBin = defined(platform.bins.greet, "the platform package's greet binary");
 		expect(platformBin).toBe(`bin/greet-${target}${process.platform === "win32" ? ".exe" : ""}`);
 		const binary = join(platformDir, platformBin);
 		const launcher = join(

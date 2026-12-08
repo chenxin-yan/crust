@@ -11,7 +11,7 @@ import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
-import { jsonObject } from "../tests/helpers.ts";
+import { defined, jsonObject } from "../tests/helpers.ts";
 import type { GeneratedDefinition } from "./commands.ts";
 import { defineApi } from "./define-api.ts";
 import type { Api, DefineApiOptions } from "./define-api.ts";
@@ -203,6 +203,11 @@ async function ship(app: Parameters<typeof runBuildHooks>[0] = appOf(chained()))
 		writeFileSync(join(built.dir, path), content);
 	}
 	return files;
+}
+
+/** The directory `ship()` wrote the data files to. */
+function builtDir() {
+	return defined(built.dir, "a built CLI's directory, which ship() sets");
 }
 
 /** The JSON object the build wrote to `openapi/<file>`. */
@@ -456,11 +461,13 @@ describe("spec data files", () => {
 		const builtSnapshot = await appOf(withSchemas()).snapshot();
 
 		expect(builtSnapshot).toEqual(source);
-		expect(builtSnapshot.subCommands.dns!.subCommands["list-records"]).toMatchObject({
+		expect(
+			defined(builtSnapshot.subCommands.dns, "the dns group").subCommands["list-records"],
+		).toMatchObject({
 			outputSchema: { type: "array", items: { type: "string" } },
 			flags: { paginate: expect.anything() },
 		});
-		expect(builtSnapshot.subCommands.status!.outputSchema).toEqual({
+		expect(defined(builtSnapshot.subCommands.status, "the status command").outputSchema).toEqual({
 			type: "string",
 			description: "Never reached",
 		});
@@ -503,7 +510,7 @@ describe("spec data files", () => {
 	it("are read in a built CLI as it needs them: the index at start, a group's file when it runs", async () => {
 		await ship();
 		for (const file of ["root.json", "groups/g-dns.json", "spec.json"]) {
-			rmSync(join(built.dir!, "openapi", file));
+			rmSync(join(builtDir(), "openapi", file));
 		}
 		const app = appOf(chained());
 
@@ -515,7 +522,7 @@ describe("spec data files", () => {
 		});
 		expect(await captureExecute(app, ["dns", "records", "list", "z1"])).toEqual({
 			stdout: "",
-			stderr: `Error: api: the OpenAPI data was not found at "${join(built.dir!, "openapi", "groups", "g-dns.json")}". Run \`crust build\` first, and ship its "openapi" directory with the CLI.\n`,
+			stderr: `Error: api: the OpenAPI data was not found at "${join(builtDir(), "openapi", "groups", "g-dns.json")}". Run \`crust build\` first, and ship its "openapi" directory with the CLI.\n`,
 			exitCode: 1,
 		});
 	});
@@ -550,7 +557,7 @@ describe("spec data files", () => {
 	it("give api preview the plan of a built CLI's command from its group's file only", async () => {
 		await ship();
 		for (const file of ["root.json", "groups/g-dns.json", "spec.json"]) {
-			rmSync(join(built.dir!, "openapi", file));
+			rmSync(join(builtDir(), "openapi", file));
 		}
 		const app = appOf(chained());
 
@@ -576,8 +583,8 @@ describe("spec data files", () => {
 		const read = vi.spyOn(fs, "readFileSync");
 		const reads = () =>
 			read.mock.calls.flatMap(([file]) =>
-				typeof file === "string" && file.startsWith(built.dir!)
-					? [file.slice(join(built.dir!, "openapi").length + 1)]
+				typeof file === "string" && file.startsWith(builtDir())
+					? [file.slice(join(builtDir(), "openapi").length + 1)]
 					: [],
 			);
 		try {
@@ -605,7 +612,7 @@ describe("spec data files", () => {
 	it("fail a command whose file lacks its operation, as one from another build does", async () => {
 		await ship();
 		writeFileSync(
-			join(built.dir!, "openapi", "groups", "g-dns.json"),
+			join(builtDir(), "openapi", "groups", "g-dns.json"),
 			JSON.stringify({ openapi: "3.1.0", paths: {} }),
 		);
 
@@ -691,7 +698,9 @@ describe("spec data files", () => {
 		const files = await ship(appOf(named()));
 		const groupFiles = [...files.keys()].filter((path) => path.includes("/groups/"));
 
-		expect(groupFiles.every((path) => path.split("/").at(-1)!.length <= 100)).toBe(true);
+		expect(
+			groupFiles.every((path) => defined(path.split("/").at(-1), "a file name").length <= 100),
+		).toBe(true);
 		expect(new Set(groupFiles).size).toBe(4);
 		expect(await captureExecute(appOf(named()), [long, "list-users"])).toMatchObject({
 			exitCode: 0,
@@ -746,7 +755,13 @@ describe("spec data files", () => {
 		}
 		// Only the root command `status` of this handle's.
 		expect(
-			(await runBuildHooks(new Crust("acme").extend(acme.extension).add(acme.commands[0]!))).error,
+			(
+				await runBuildHooks(
+					new Crust("acme")
+						.extend(acme.extension)
+						.add(defined(acme.commands[0], "the handle's first command")),
+				)
+			).error,
 		).toContain('missing or different "users list-users", "users create-user"');
 		// With this handle's commands read, a handle that differs only in a package key, either way.
 		expect(acme.commands).toHaveLength(3);

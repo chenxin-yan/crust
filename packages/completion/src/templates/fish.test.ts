@@ -7,6 +7,7 @@ import { which } from "@crustjs/utils/process";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { reapBoundedProcesses, runBoundedProcess } from "../../../crust/tests/bounded-process.ts";
+import { defined } from "../../tests/helpers.ts";
 import type { CompletionCommand } from "../spec.ts";
 import { walkCommand } from "../walker.ts";
 import { renderFish } from "./fish.ts";
@@ -614,7 +615,7 @@ async function fishComplete(scriptPath: string, line: string): Promise<Array<str
 	return stdout
 		.split("\n")
 		.filter((candidate) => candidate !== "")
-		.map((candidate) => candidate.split("\t")[0]!);
+		.map((candidate) => defined(candidate.split("\t")[0], "a candidate before its description"));
 }
 
 function shQuoteForFish(value: string): string {

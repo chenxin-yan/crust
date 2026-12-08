@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { BUILD_OUT_DIR_ENV, isSourceRun, artifactPath } from "./artifacts.ts";
 
 let tmpDir: string;
@@ -41,7 +42,10 @@ function withBunMain<T>(value: string, run: () => T): T {
 }
 
 function withExecPath<T>(value: string, run: () => T): T {
-	const descriptor = Object.getOwnPropertyDescriptor(process, "execPath")!;
+	const descriptor = defined(
+		Object.getOwnPropertyDescriptor(process, "execPath"),
+		"an execPath property on process",
+	);
 	Object.defineProperty(process, "execPath", { ...descriptor, value });
 	try {
 		return run();

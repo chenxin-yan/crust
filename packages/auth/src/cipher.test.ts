@@ -7,7 +7,7 @@ const aad = ["1", "acme", "default#h", "https://as.example", "cli", "default", "
 
 const flip = (value: string) => {
 	const bytes = Buffer.from(value, "base64url");
-	bytes[0]! ^= 1;
+	bytes.writeUInt8(bytes.readUInt8(0) ^ 1, 0);
 	return bytes.toString("base64url");
 };
 

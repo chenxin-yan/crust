@@ -19,6 +19,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { installCodeCacheLauncher, toScriptBody } from "./code-cache.ts";
 
 describe("toScriptBody", () => {
@@ -122,9 +123,11 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 			expect(names.length).toBeLessThanOrEqual(1);
 			return names[0] === undefined ? undefined : join(cacheDir, names[0]);
 		};
+		/** The cache file the run before wrote. */
+		const cachePath = () => defined(cacheFile(), `a cache file in ${cacheDir}`);
 		/** The header and whether the file holds two identical, non-empty copies of a payload. */
 		const inspect = () => {
-			const data = readFileSync(cacheFile()!);
+			const data = readFileSync(cachePath());
 			const end = data.indexOf(10) + 1;
 			const half = (data.length - end) / 2;
 			return {
@@ -134,7 +137,7 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 				size: data.length,
 			};
 		};
-		return { dir, bin, cacheDir, run, cacheFile, inspect };
+		return { dir, bin, cacheDir, run, cacheFile, cachePath, inspect };
 	};
 
 	const BUNDLE =
@@ -142,14 +145,14 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 	const OUTPUT = { status: 3, stdout: "a undefined true true\n", stderr: "" };
 
 	it("leaves a header on the first run, writes the cache on the second and reads it after", async () => {
-		const { bin, cacheDir, run, cacheFile, inspect } = await install(BUNDLE);
+		const { bin, cacheDir, run, cacheFile, cachePath, inspect } = await install(BUNDLE);
 		expect(readFileSync(bin, "utf8")).toMatch(/^#!\/usr\/bin\/env node\n/);
 		expect(readFileSync(join(bin, "..", "_cli.js"), "utf8")).toContain("await 0;");
 
 		expect(run()).toMatchObject(OUTPUT);
 		expect(statSync(cacheDir).mode & 0o777).toBe(0o700);
 		expect(cacheFile()).toMatch(/[/\\]cli-[0-9a-f]+$/);
-		expect(statSync(cacheFile()!).mode & 0o777).toBe(0o600);
+		expect(statSync(cachePath()).mode & 0o777).toBe(0o600);
 		const header = inspect();
 		expect(header.header).toMatch(
 			new RegExp(
@@ -161,9 +164,9 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		expect(run()).toMatchObject(OUTPUT);
 		const written = inspect();
 		expect(written).toMatchObject({ header: header.header, twin: true });
-		const { mtimeMs } = statSync(cacheFile()!);
+		const { mtimeMs } = statSync(cachePath());
 		expect(run()).toMatchObject(OUTPUT);
-		expect(statSync(cacheFile()!).mtimeMs).toBe(mtimeMs);
+		expect(statSync(cachePath()).mtimeMs).toBe(mtimeMs);
 		expect(readdirSync(cacheDir)).toHaveLength(1);
 
 		// Stack traces name the bundle by path, at its line in the bin it replaced.
@@ -173,7 +176,7 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 	});
 
 	it("runs without the cache and rewrites it when either copy or the file is damaged", async () => {
-		const { cacheFile, inspect, run } = await install(BUNDLE);
+		const { cachePath, inspect, run } = await install(BUNDLE);
 		run();
 		run();
 		const { end, size } = inspect();
@@ -183,27 +186,27 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 			end + half + offset,
 		]);
 		for (const offset of offsets) {
-			const data = readFileSync(cacheFile()!);
-			data[offset]! ^= 0xff;
-			writeFileSync(cacheFile()!, data);
+			const data = readFileSync(cachePath());
+			data.writeUInt8(data.readUInt8(offset) ^ 0xff, offset);
+			writeFileSync(cachePath(), data);
 			expect(run()).toMatchObject(OUTPUT);
 			expect(inspect()).toMatchObject({ twin: true, size });
 		}
 		for (const length of [size - 1, size - half, end + 1]) {
-			writeFileSync(cacheFile()!, readFileSync(cacheFile()!).subarray(0, length));
+			writeFileSync(cachePath(), readFileSync(cachePath()).subarray(0, length));
 			expect(run()).toMatchObject(OUTPUT);
 			expect(inspect()).toMatchObject({ twin: true, size });
 		}
 		// A damaged header reads as another build's: the next run leaves a fresh header.
-		const data = readFileSync(cacheFile()!);
-		data[3]! ^= 0xff;
-		writeFileSync(cacheFile()!, data);
+		const data = readFileSync(cachePath());
+		data.writeUInt8(data.readUInt8(3) ^ 0xff, 3);
+		writeFileSync(cachePath(), data);
 		expect(run()).toMatchObject(OUTPUT);
 		expect(inspect().size).toBe(end);
 	});
 
 	it("discards a cache from another build, Node version or architecture, or with other V8 flags", async () => {
-		const { bin, cacheFile, inspect, run } = await install(BUNDLE);
+		const { bin, cachePath, inspect, run } = await install(BUNDLE);
 		run();
 		run();
 		const warm = inspect();
@@ -214,9 +217,9 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		] as const) {
 			const parts = warm.header.split(" ");
 			parts[field] = value;
-			const data = readFileSync(cacheFile()!);
+			const data = readFileSync(cachePath());
 			writeFileSync(
-				cacheFile()!,
+				cachePath(),
 				Buffer.concat([Buffer.from(parts.join(" "), "latin1"), data.subarray(warm.end)]),
 			);
 			expect(run()).toMatchObject(OUTPUT);
@@ -224,9 +227,9 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 			run();
 		}
 		// V8 rejects a cache made with other flags; the run rewrites it.
-		const before = readFileSync(cacheFile()!);
+		const before = readFileSync(cachePath());
 		expect(run(["a"], {}, ["--no-opt"])).toMatchObject(OUTPUT);
-		expect(readFileSync(cacheFile()!).equals(before)).toBe(false);
+		expect(readFileSync(cachePath()).equals(before)).toBe(false);
 		expect(inspect().twin).toBe(true);
 
 		// The bundle changed in place, even at the same length.
@@ -302,7 +305,10 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		// The run that leaves the header removes nothing.
 		expect(run()).toMatchObject(OUTPUT);
 		expect(names()).toHaveLength(5);
-		const own = names().find((name) => name.startsWith("cli-"))!;
+		const own = defined(
+			names().find((name) => name.startsWith("cli-")),
+			"this bundle's cache file",
+		);
 		const header = statSync(join(cacheDir, own)).size;
 		// The run that writes the cache removes the old files.
 		expect(run()).toMatchObject(OUTPUT);
@@ -315,7 +321,7 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 	});
 
 	it("keeps a whole cache when runs start together or a writer dies before its rename", async () => {
-		const { cacheDir, cacheFile, inspect, run } = await install(BUNDLE);
+		const { cacheDir, cachePath, inspect, run } = await install(BUNDLE);
 		run();
 		const header = inspect();
 		const runs = await Promise.all(
@@ -340,15 +346,15 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		expect(readdirSync(cacheDir)).toHaveLength(1);
 
 		// Killed after writing its temporary file: the named file is untouched.
-		const before = readFileSync(cacheFile()!);
-		writeFileSync(cacheFile()!, before.subarray(0, header.end));
+		const before = readFileSync(cachePath());
+		writeFileSync(cachePath(), before.subarray(0, header.end));
 		const dies = join(cacheDir, "..", "dies.mjs");
 		writeFileSync(
 			dies,
 			'import fs from "node:fs";\nfs.fsyncSync = () => process.kill(process.pid, "SIGKILL");\n',
 		);
 		expect(run(["a"], {}, ["--import", dies]).signal).toBe("SIGKILL");
-		expect(readFileSync(cacheFile()!).length).toBe(header.end);
+		expect(readFileSync(cachePath()).length).toBe(header.end);
 		expect(readdirSync(cacheDir).filter((name) => name.endsWith(".tmp"))).toHaveLength(1);
 		expect(run()).toMatchObject(OUTPUT);
 		expect(inspect().twin).toBe(true);

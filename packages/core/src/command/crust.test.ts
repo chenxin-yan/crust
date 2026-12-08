@@ -5,7 +5,7 @@ import { getAmbientTerminalIO } from "@crustjs/utils/terminal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { lineSink, unwrap } from "../../tests/helpers.ts";
+import { defined, lineSink, unwrap } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { ExtensionBuilder, ExtensionContext, ExtensionDefaults } from "../api/extension.ts";
@@ -471,11 +471,13 @@ describe("Crust .group()", () => {
 		const leaf = defineCommand("leaf", (c) => c.action(() => {}));
 		let saved: CommandGroupBuilder<BuilderState> | undefined;
 		new Crust("other").group("Other", (g) => (saved = g.add(leaf)));
-		const fromOtherApp = saved!;
+		const fromOtherApp = defined(saved, "the group builder a block saved");
 		expect(() => new Crust("cli").group("G", () => fromOtherApp)).toThrow(foreign);
 
 		expect(() =>
-			new Crust("cli").group("Sibling", (g) => (saved = g.add(leaf))).group("G", () => saved!),
+			new Crust("cli")
+				.group("Sibling", (g) => (saved = g.add(leaf)))
+				.group("G", () => defined(saved, "the group builder a block saved")),
 		).toThrow(foreign);
 
 		expect(() => new Crust("cli").group("G", (g) => new Proxy(g.add(leaf), {}))).toThrow(foreign);
@@ -3152,7 +3154,7 @@ describe("Crust .execute()", () => {
 				.command("secret", { hidden: true }, (secret) => secret.action(() => {}))
 				.action(({ args, command }) => {
 					declined.push(unknownCommand(command, args.name));
-					throw declined[0]!;
+					throw defined(declined[0], "the declined error");
 				}),
 		);
 		expect(await app.run(["tools"], { args: { name: "lnt" } })).toMatchObject({
@@ -3170,9 +3172,9 @@ describe("Crust .execute()", () => {
 			},
 		});
 		// The snapshot is for a renderer to read, not to print, and a rebuilt error still has it.
-		const [error] = declined;
-		expect(Object.keys(error!.details)).toEqual(["input", "available", "commandPath"]);
-		const again = new CrustError("COMMAND_NOT_FOUND", "Unknown command.", error!.details);
+		const error = defined(declined[0], "the declined error");
+		expect(Object.keys(error.details)).toEqual(["input", "available", "commandPath"]);
+		const again = new CrustError("COMMAND_NOT_FOUND", "Unknown command.", error.details);
 		expect(again.details.parentCommand.meta.name).toBe("tools");
 	});
 
@@ -3736,7 +3738,8 @@ describe("definition checks on config-built definitions", () => {
 	// SAFETY: adversarial fixtures deliberately model definitions received from untyped JavaScript.
 	const asDynamic = (value: unknown): DynamicDefs => value as DynamicDefs;
 	// A record alone: the argument members of `DynamicDefs` would read as flags named `schema` or `choices`.
-	const asDynamicFlags = (value: unknown): FlagsDef => asDynamic(value)[0]!;
+	const asDynamicFlags = (value: unknown): FlagsDef =>
+		defined(asDynamic(value)[0], "a flags record");
 	interface NamedFlagFixture {
 		readonly name: string;
 		readonly type: string;
@@ -3790,7 +3793,9 @@ describe("definition checks on config-built definitions", () => {
 				);
 			}
 		}
-		expect(() => attach[0]!([{ __proto__: { type: "string" } }])).toThrow(/`__proto__` key/);
+		expect(() =>
+			defined(attach[0], "a first way to attach flags")([{ __proto__: { type: "string" } }]),
+		).toThrow(/`__proto__` key/);
 		// Not array indexes: they keep insertion order.
 		for (const name of ["01", "2fa", "1.5"]) {
 			expect(() =>

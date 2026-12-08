@@ -12,6 +12,7 @@ import { expect, vi } from "vite-plus/test";
 
 import { defineServers } from "../src/config.ts";
 import { credentialStore } from "../src/credentials.ts";
+import type { CredentialsDocument } from "../src/credentials.ts";
 import { discover } from "../src/discovery.ts";
 import { OAuthConfigError } from "../src/errors.ts";
 import type { Fetch } from "../src/http.ts";
@@ -344,6 +345,15 @@ export function readCredentialsFile(file: string): CredentialsFile {
 	return parsed;
 }
 
+/** The raw record of `key` in a document the store read; throws when there is none. */
+export function rawRecord(document: CredentialsDocument | undefined, key: string): JsonObject {
+	const raw = defined(document, "a credentials document").records[key];
+	if (!isJsonObject(raw)) {
+		throw new Error(`Expected a record of ${key}`);
+	}
+	return raw;
+}
+
 export interface TokenWorld extends TempApp {
 	issuer: string;
 	config: AuthConfig;
@@ -468,8 +478,8 @@ export interface FakeKeyring {
 		writeGate: Promise<void> | undefined;
 	};
 	writes(): number;
-	/** The stored entry of `app`, parsed. */
-	entry(app: string): KeyringEntry | undefined;
+	/** The stored entry of `app`, parsed; throws when there is none. */
+	entry(app: string): KeyringEntry;
 }
 
 /**
@@ -511,10 +521,8 @@ export function fakeKeyring(kind: KeyringKind = "bun-secrets"): FakeKeyring {
 		calls,
 		state,
 		writes: () => calls.filter((call) => call.op === "set").length,
-		entry: (app) => {
-			const value = entries.get(`${app}\0credentials-key`);
-			return value === undefined ? undefined : keyringEntry(value);
-		},
+		entry: (app) =>
+			keyringEntry(defined(entries.get(`${app}\0credentials-key`), `a keyring entry of ${app}`)),
 	};
 }
 

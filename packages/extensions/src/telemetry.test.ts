@@ -14,8 +14,10 @@ import { dirname, join } from "node:path";
 
 import { Crust, defineCommand } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
+import type { CapturedExecute } from "@crustjs/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { help } from "./help.ts";
 import { json } from "./json.ts";
 import { readSavedSetting } from "./telemetry-setting.ts";
@@ -96,7 +98,7 @@ describe("telemetry", () => {
 				},
 				{ signal: expect.any(AbortSignal) },
 			);
-			const event = send.mock.calls[0]![0];
+			const [event] = defined(send.mock.calls[0], "a sent event");
 			expect(Number.isInteger(event.durationMs)).toBe(true);
 			expect(event.durationMs).toBeGreaterThanOrEqual(0);
 		});
@@ -113,7 +115,8 @@ describe("telemetry", () => {
 				);
 
 			await app.run([]);
-			expect(send.mock.calls[0]![0].durationMs).toBeGreaterThanOrEqual(45);
+			const [event] = defined(send.mock.calls[0], "a sent event");
+			expect(event.durationMs).toBeGreaterThanOrEqual(45);
 		});
 
 		it("ends the duration when postRun starts, before the saved setting is read", async () => {
@@ -129,7 +132,8 @@ describe("telemetry", () => {
 				.action(() => {})
 				.run([]);
 			expect(readSavedSetting).toHaveBeenCalled();
-			expect(send.mock.calls[0]![0].durationMs).toBeLessThan(150);
+			const [event] = defined(send.mock.calls[0], "a sent event");
+			expect(event.durationMs).toBeLessThan(150);
 		});
 
 		it("reports a failed action as failed and keeps the failure", async () => {
@@ -215,7 +219,8 @@ describe("telemetry", () => {
 				.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
 				.action(() => {})
 				.run([]);
-			expect(send.mock.calls[0]![0].ci).toBe(true);
+			const [event] = defined(send.mock.calls[0], "a sent event");
+			expect(event.ci).toBe(true);
 		});
 	});
 
@@ -493,37 +498,34 @@ describe("telemetry", () => {
 		it("separates the saved preference from a variable that decides this run, never printing its value", async () => {
 			const sentinel = "sentinel-5be1";
 			vi.stubEnv(ENV, sentinel);
-			const outputs = [await captureExecute(analyticsApp(), ["analytics"])];
-			expect(outputs[0]!.stdout).toBe(
-				"Telemetry is on for this run because ACME_TELEMETRY is set.\n",
-			);
-			outputs.push(await captureExecute(analyticsApp(), ["analytics", "disable"]));
-			expect(outputs[1]!.stdout).toBe(
+			const outputs: Array<CapturedExecute> = [];
+			const shown = async (...argv: Array<string>) => {
+				const output = await captureExecute(analyticsApp(), ["analytics", ...argv]);
+				outputs.push(output);
+				return output.stdout;
+			};
+			expect(await shown()).toBe("Telemetry is on for this run because ACME_TELEMETRY is set.\n");
+			expect(await shown("disable")).toBe(
 				"Saved telemetry preference: off.\nTelemetry stays on for this run because ACME_TELEMETRY is set.\n",
 			);
 			expect(JSON.parse(readFileSync(savedFile(), "utf8"))).toEqual({ telemetry: "off" });
-			outputs.push(await captureExecute(analyticsApp(), ["analytics"]));
-			expect(outputs[2]!.stdout).toBe(
+			expect(await shown()).toBe(
 				"Telemetry is on for this run because ACME_TELEMETRY is set.\nThe saved preference is off.\n",
 			);
 			vi.stubEnv(ENV, "0");
-			outputs.push(await captureExecute(analyticsApp(), ["analytics"]));
-			expect(outputs[3]!.stdout).toBe(
+			expect(await shown()).toBe(
 				"Telemetry is off for this run because ACME_TELEMETRY is set.\nThe saved preference is off.\n",
 			);
 			vi.stubEnv(ENV, sentinel);
 
 			vi.stubEnv("DO_NOT_TRACK", "1");
-			outputs.push(await captureExecute(analyticsApp(), ["analytics"]));
-			expect(outputs[4]!.stdout).toBe(
+			expect(await shown()).toBe(
 				"Telemetry is off because DO_NOT_TRACK is set.\nThe saved preference is off.\n",
 			);
-			outputs.push(await captureExecute(analyticsApp(), ["analytics", "enable", "--json"]));
-			expect(outputs[5]!.stdout).toBe(
+			expect(await shown("enable", "--json")).toBe(
 				'{"sending":false,"decidedBy":"do-not-track","saved":"on","default":"on"}\n',
 			);
-			outputs.push(await captureExecute(analyticsApp(), ["analytics", "enable"]));
-			expect(outputs[6]!.stdout).toBe(
+			expect(await shown("enable")).toBe(
 				"Saved telemetry preference: on.\nTelemetry stays off for this run because DO_NOT_TRACK is set.\n",
 			);
 			expect(JSON.stringify(outputs)).not.toContain(sentinel);

@@ -4,13 +4,15 @@ import { resolve } from "node:path";
 import { which } from "@crustjs/utils/process";
 import { describe, expect, it } from "vite-plus/test";
 
+import { defined } from "./helpers.ts";
+
 // Promise.race only stops the wait for `send`; the process still lives until its work ends.
 // These runs prove the 1 s deadline reaches that work through `send`'s signal, after a
 // completed command and after Ctrl-C, where Core re-raises the signal once the event loop drains.
 
 const fixture = resolve(import.meta.dirname, "telemetry-send-fixture.ts");
 const runtimes = [
-	["bun", which("bun")!],
+	["bun", which("bun")],
 	["node", process.execPath],
 ] as const;
 
@@ -22,9 +24,10 @@ interface Exit {
 	readonly ms: number;
 }
 
-function runFixture(runtime: string, interrupt: boolean): Promise<Exit> {
+function runFixture(runtime: string | null, interrupt: boolean): Promise<Exit> {
 	return new Promise((resolvePromise, reject) => {
-		const child = spawn(runtime, [fixture], {
+		// Only the Bun lookup can be empty, and then only its tests fail.
+		const child = spawn(defined(runtime, "bun on PATH"), [fixture], {
 			env: {
 				...process.env,
 				CI: undefined,

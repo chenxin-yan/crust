@@ -8,7 +8,7 @@ import { text } from "node:stream/consumers";
 import { which } from "@crustjs/utils/process";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { ensureDist } from "./helpers.ts";
+import { defined, ensureDist } from "./helpers.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Default IO through a pipe — a payload larger than the 64 KiB pipe buffer must
@@ -22,7 +22,12 @@ import { ensureDist } from "./helpers.ts";
 const corePkg = resolve(import.meta.dirname, "..");
 const LINE_LENGTH = 300_000;
 // Tests run on Node; spawn Bun as a subject too.
-const bun = which("bun")!;
+const bunPath = which("bun");
+
+/** The executable for a runtime under test. A host without Bun fails the tests that launch it and still runs the Node ones. */
+function executable(runtime: string): string {
+	return runtime === "bun" ? defined(bunPath, "bun on PATH") : runtime;
+}
 
 beforeAll(ensureDist);
 
@@ -52,7 +57,7 @@ const EARLY_CLOSE_SOURCE = `${importCore("dist/index.js")}await new Crust("pipe-
 
 /** Closes the parent's end of `closed` after its first chunk, drains the other stream. */
 async function runWithEarlyClose(runtime: string, closed: "stdout" | "stderr") {
-	const proc = spawn(runtime, ["--input-type=module", "--eval", EARLY_CLOSE_SOURCE], {
+	const proc = spawn(executable(runtime), ["--input-type=module", "--eval", EARLY_CLOSE_SOURCE], {
 		stdio: ["ignore", "pipe", "pipe"],
 		timeout: 5000,
 	});
@@ -64,7 +69,7 @@ async function runWithEarlyClose(runtime: string, closed: "stdout" | "stderr") {
 	return { exitCode, other };
 }
 
-const runtimes = [bun, ...(which("node") ? ["node"] : [])];
+const runtimes = ["bun", ...(which("node") ? ["node"] : [])];
 
 // The fd writer and its guarantees apply outside Windows; Windows keeps the stream writer.
 const fdWriter = process.platform !== "win32";
@@ -73,7 +78,7 @@ const fdWriter = process.platform !== "win32";
 const PIPELINE_DEADLINE = "setTimeout(() => process.exit(9), 4_000).unref();\n";
 
 const run = (runtime: string, source: string) =>
-	spawnSync(runtime, ["--input-type=module", "--eval", source], {
+	spawnSync(executable(runtime), ["--input-type=module", "--eval", source], {
 		encoding: "utf8",
 		timeout: 5000,
 	});
@@ -83,7 +88,7 @@ describe("default IO", () => {
 		"keeps a large write ordered before a later console.log after stdout is probed (bun)",
 		() => {
 			const { stdout, status } = run(
-				bun,
+				"bun",
 				`${importCore("src/index.ts")}void process.stdout.isTTY;
 await new Crust("pipe-cli")
 	.action(({ stdout }) => {
@@ -138,7 +143,7 @@ writeSync(1, JSON.stringify(touched));
 			stdout,
 			stderr,
 			status: exitCode,
-		} = spawnSync(bun, ["--input-type=module", "--eval", LARGE_SOURCE], {
+		} = spawnSync(executable("bun"), ["--input-type=module", "--eval", LARGE_SOURCE], {
 			encoding: "utf8",
 			timeout: 5000,
 		});
@@ -198,7 +203,7 @@ await new Crust("pipe-cli")
 					[
 						"-c",
 						'"$0" --input-type=module --eval "$1" | head -1; echo "${PIPESTATUS[*]}"',
-						runtime,
+						executable(runtime),
 						source,
 					],
 					{ encoding: "utf8", timeout: 5000 },
@@ -235,7 +240,7 @@ await new Crust("pipe-cli")
 					[
 						"-c",
 						'"$0" --input-type=module --eval "$1" | true; echo "${PIPESTATUS[*]}"',
-						runtime,
+						executable(runtime),
 						source,
 					],
 					{ encoding: "utf8", timeout: 5000 },
@@ -270,7 +275,7 @@ process.exitCode = 0;
 					[
 						"-c",
 						'"$0" --input-type=module --eval "$1" | true; echo "${PIPESTATUS[*]}"',
-						runtime,
+						executable(runtime),
 						source,
 					],
 					{ encoding: "utf8", timeout: 5000 },
@@ -292,7 +297,7 @@ process.exitCode = 0;
 	.execute({ argv: [] });
 `;
 			const { stdout, stderr, status } = spawnSync(
-				runtime,
+				executable(runtime),
 				["--input-type=module", "--eval", source],
 				{ input: "a\0b\0", encoding: "utf8", timeout: 5000 },
 			);
@@ -313,7 +318,7 @@ process.exitCode = 0;
 	})
 	.execute({ argv: [] });
 `;
-			const proc = spawn(runtime, ["--input-type=module", "--eval", source], {
+			const proc = spawn(executable(runtime), ["--input-type=module", "--eval", source], {
 				stdio: ["pipe", "pipe", "inherit"],
 				timeout: 5000,
 			});
@@ -346,7 +351,7 @@ process.exitCode = 0;
 	.execute({ argv: [] });
 `;
 				// stdin stays open: the read ends only by cancellation.
-				const proc = spawn(runtime, ["--input-type=module", "--eval", source], {
+				const proc = spawn(executable(runtime), ["--input-type=module", "--eval", source], {
 					stdio: ["pipe", "ignore", "pipe"],
 					timeout: 5000,
 				});
@@ -367,7 +372,7 @@ process.exitCode = 0;
 				const full = openSync("/dev/full", "w");
 				try {
 					const { stderr, status } = spawnSync(
-						runtime,
+						executable(runtime),
 						["--input-type=module", "--eval", EARLY_CLOSE_SOURCE],
 						{ stdio: ["ignore", full, "pipe"], encoding: "utf8", timeout: 5000 },
 					);

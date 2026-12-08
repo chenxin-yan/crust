@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { executeCrust, lineSink } from "../../tests/helpers.ts";
+import { defined, executeCrust, lineSink } from "../../tests/helpers.ts";
 import { Crust, defineExtension } from "../index.ts";
 import type { InvocationOutcome, Renderer } from "../index.ts";
 
@@ -59,7 +59,8 @@ describe("async generator actions", () => {
 		// Events are never printed; only stdout() writes are.
 		expect(outcome.stdout).toBe("human\n");
 		expect(outcomes).toEqual([{ status: "completed", result: "done", events: [1, 2] }]);
-		expect(Object.isFrozen(outcomes[0]!.status === "completed" && outcomes[0]!.events)).toBe(true);
+		const first = defined(outcomes[0], "a first outcome");
+		expect(Object.isFrozen(first.status === "completed" && first.events)).toBe(true);
 	});
 
 	it("marks a generator that yields nothing with empty events, and a normal action with none", async () => {

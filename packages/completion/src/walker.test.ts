@@ -2,6 +2,7 @@ import { Crust, defineCommand } from "@crustjs/core";
 import type { AnyCrust } from "@crustjs/core";
 import { describe, expect, it } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { completion } from "./index.ts";
 import { walkCommand } from "./walker.ts";
 
@@ -178,7 +179,10 @@ describe("walkCommand — complete and punctuation shorts", () => {
 				),
 			);
 		const spec = await walk(app);
-		const deploy = spec.subCommands.find((command) => command.name === "deploy")!;
+		const deploy = defined(
+			spec.subCommands.find((command) => command.name === "deploy"),
+			"the deploy command",
+		);
 		expect(deploy.args[0]?.complete).toBe("mycli deploy service");
 		// The complete function replaces the choices, so a space in them does not stop the walk.
 		expect(deploy.args[0]?.choices).toBeUndefined();

@@ -9,7 +9,14 @@ import type { Socket } from "node:net";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { callbackPath, configReason, isClosed, rawRequest, setupServer } from "../tests/helpers.ts";
+import {
+	callbackPath,
+	configReason,
+	defined,
+	isClosed,
+	rawRequest,
+	setupServer,
+} from "../tests/helpers.ts";
 import { AbortError, IssuerMismatchError, OAuthError, TimeoutError } from "./errors.ts";
 // A consumer's `renderCallbackPage` takes this type from the package root.
 import type { CallbackPageView } from "./index.ts";
@@ -41,6 +48,9 @@ vi.mock("./loopback.ts", async (importOriginal) => {
 
 const { listenLoopback } = await import("./loopback.ts");
 const { createAuthorizationSession, sessionInternals } = await import("./session.ts");
+
+/** The listener the last session bound. */
+const lastListener = () => defined(loopback.last, "a loopback listener");
 
 const sessions: Array<AuthorizationSession> = [];
 
@@ -225,7 +235,7 @@ describe("createAuthorizationSession", () => {
 		const first = await open();
 		const second = await open();
 		expect(first.redirectUri).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/callback$/);
-		expect(loopback.last!.server.address()).toMatchObject({ address: "127.0.0.1" });
+		expect(lastListener().server.address()).toMatchObject({ address: "127.0.0.1" });
 		expect(new URL(first.redirectUri).port).not.toBe(new URL(second.redirectUri).port);
 		expect(first.redirectUri).not.toContain("localhost");
 	});
@@ -238,7 +248,9 @@ describe("createAuthorizationSession", () => {
 		expect(new URL(next.redirectUri).port).not.toBe(String(port));
 		const listen = vi.spyOn(Server.prototype, "listen");
 		await open();
-		expect(JSON.stringify(listen.mock.calls[0]![0])).not.toContain("reusePort");
+		expect(JSON.stringify(defined(listen.mock.calls[0], "a call to listen")[0])).not.toContain(
+			"reusePort",
+		);
 	});
 
 	it("falls back to [::1] only when 127.0.0.1 cannot bind", async () => {
@@ -259,7 +271,7 @@ describe("createAuthorizationSession", () => {
 		});
 		const session = await open({ hosts: ["127.0.0.1", "::1"] });
 		expect(session.redirectUri).toMatch(/^http:\/\/\[::1\]:\d+\/callback$/);
-		expect(loopback.last!.server.address()).toMatchObject({ address: "::1" });
+		expect(lastListener().server.address()).toMatchObject({ address: "::1" });
 		const { onCallback, result } = waitFor(session);
 		expect((await rawRequest(session.redirectUri, good(session))).status).toBe(200);
 		expect(await result).toEqual({ value: "CODE" });
@@ -407,7 +419,7 @@ describe("createAuthorizationSession", () => {
 			const session = await open({ hosts: [host], ports: [0] });
 			expect(session.redirectUri).toBe(`http://${literal}:80/callback`);
 			const { onCallback, result } = waitFor(session);
-			const actual = `http://${literal}:${loopback.last!.port}/callback`;
+			const actual = `http://${literal}:${lastListener().port}/callback`;
 			expect((await rawRequest(actual, good(session), { host: literal })).status).toBe(200);
 			expect(await result).toEqual({ value: "CODE" });
 			expect(onCallback).toHaveBeenCalledTimes(1);
@@ -516,7 +528,7 @@ describe("createAuthorizationSession", () => {
 		});
 		loopback.pathOverride = "/callback";
 		expect(await configReason(createAuthorizationSession(server))).toBe("mix-up-unprotected");
-		expect(loopback.last!.server.listening).toBe(false);
+		expect(lastListener().server.listening).toBe(false);
 	});
 
 	it("serves only the declared per-issuer path", async () => {
@@ -725,7 +737,7 @@ describe("createAuthorizationSession", () => {
 				(value) => ({ value }),
 				(error: unknown) => ({ error }),
 			);
-			const accepted = once(loopback.last!.server, "connection");
+			const accepted = once(lastListener().server, "connection");
 			const browser = connect(Number(new URL(session.redirectUri).port), "127.0.0.1");
 			browser.on("error", () => {});
 			await once(browser, "connect");
@@ -752,7 +764,7 @@ describe("createAuthorizationSession", () => {
 		const waiting = session
 			.wait(onCallback, { timeoutMs: 60_000 })
 			.catch((error: unknown) => error);
-		const accepted = once(loopback.last!.server, "connection");
+		const accepted = once(lastListener().server, "connection");
 		const browser = connect(Number(new URL(session.redirectUri).port), "127.0.0.1");
 		browser.on("error", () => {});
 		await once(browser, "connect");
@@ -774,7 +786,7 @@ describe("createAuthorizationSession", () => {
 		async (stop) => {
 			const session = await open();
 			// The listener's own handler runs first, so the callback is queued once this fires.
-			const queued = once(loopback.last!.server, "request");
+			const queued = once(lastListener().server, "request");
 			const browser = rawRequest(session.redirectUri, good(session)).catch(
 				(error: unknown) => error,
 			);

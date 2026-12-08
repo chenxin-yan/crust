@@ -19,6 +19,7 @@ import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { isErrnoException } from "./error.ts";
 import {
 	getWindowsShimCommand,
@@ -364,6 +365,7 @@ process.exit(0);
 	it.skipIf(!bunPath)(
 		"keeps an inherited SIGHUP ignore after a timed call on Bun",
 		() => {
+			const bun = defined(bunPath, "the path of the bun executable");
 			const dir = mkdtempSync(join(tmpdir(), "run-process-ignored-"));
 			const probe = join(dir, "probe.ts");
 			writeFileSync(
@@ -375,7 +377,7 @@ await new Promise((resolve) => setTimeout(resolve, 200));
 console.log("alive");`,
 			);
 			try {
-				const result = spawnSync("sh", ["-c", 'trap "" HUP; exec "$0" "$1"', bunPath!, probe], {
+				const result = spawnSync("sh", ["-c", 'trap "" HUP; exec "$0" "$1"', bun, probe], {
 					encoding: "utf8",
 					timeout: 10_000,
 				});
@@ -528,7 +530,7 @@ describe("openUrl", () => {
 		const url = `https://example.com/a?b=1&calc.exe&c="; touch /tmp/pwn; "`;
 		expect(await openUrl(url)).toBe(true);
 		expect(await openUrl("http://example.com/")).toBe(true);
-		const [command, args, options] = spawn.mock.calls[0]!;
+		const [command, args, options] = defined(spawn.mock.calls[0], "a first spawn call");
 		expect(args).toContain(new URL(url).href);
 		expect(args).toHaveLength(command === "rundll32" ? 2 : 1);
 		expect(options).toMatchObject({ shell: false, detached: true });
@@ -540,7 +542,7 @@ describe("openUrl", () => {
 			.spyOn(childProcess, "spawn")
 			.mockImplementation(() => fakeLauncher("spawn") as never);
 		expect(await openUrl(" https://example.com/")).toBe(true);
-		expect(spawn.mock.calls[0]![1]).toContain("https://example.com/");
+		expect(defined(spawn.mock.calls[0], "a first spawn call")[1]).toContain("https://example.com/");
 	});
 
 	it("resolves false when the launcher is missing or cannot spawn, and detaches when it starts", async () => {

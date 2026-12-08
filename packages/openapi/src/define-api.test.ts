@@ -11,6 +11,7 @@ import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
+import { defined } from "../tests/helpers.ts";
 import { bearerAuth } from "./bearer-auth.ts";
 import { defineApi } from "./define-api.ts";
 
@@ -500,7 +501,12 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 	it("puts the flags of the Contexts auth reads on the commands that use the client, and those .use()d after it on the generated commands only", async () => {
 		const { app } = profileApp();
 		const flagsOf = async (...path: Array<string>) =>
-			Object.keys(path.reduce((node, name) => node.subCommands[name]!, await app.snapshot()).flags);
+			Object.keys(
+				path.reduce(
+					(node, name) => defined(node.subCommands[name], `a subcommand "${name}"`),
+					await app.snapshot(),
+				).flags,
+			);
 
 		expect(await flagsOf("zones", "delete-zones")).toEqual(
 			expect.arrayContaining(["profile", "yes"]),

@@ -19,6 +19,7 @@ import type { JsonObject } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
 import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 
+import { defined, requireTool } from "../tests/helpers.ts";
 import { build } from "./build.ts";
 
 const bun = which("bun");
@@ -42,7 +43,7 @@ const runtimeBuns = (): Array<string> => {
 		? readdirSync(installs).map((name) => join(installs, name, "bin", "bun"))
 		: [];
 	const found = new Map<string, string>();
-	for (const path of [bun!, ...installed]) {
+	for (const path of [requireTool("bun"), ...installed]) {
 		if (!existsSync(path) || found.has(realpathSync(path))) {
 			continue;
 		}
@@ -114,7 +115,7 @@ const installPackage = (nodeModules: string, name: string, index: string) => {
 };
 
 /** Runs the `pre.js` launcher in `dir`. */
-const run = (dir: string, args: ReadonlyArray<string>, command = bun!) => {
+const run = (dir: string, args: ReadonlyArray<string>, command = requireTool("bun")) => {
 	const { stdout, stderr, status } = spawnSync(command, [join(dir, "pre.js"), ...args], {
 		encoding: "utf8",
 		env: { PATH: process.env.PATH },
@@ -211,10 +212,10 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		try {
 			expect(readdirSync(plainDir).toSorted()).toEqual(["pre.js"]);
 			const plain = runAll(plainDir);
-			expect(plain[6]!.stdout).toBe(
+			expect(defined(plain[6], "the run of facts").stdout).toBe(
 				'{"strict":true,"virtual":42,"helperMain":false,"url":true,"dir":true,"marker":true}\n',
 			);
-			expect(plain[7]!.stderr).toContain("failed on purpose");
+			expect(defined(plain[7], "the run of fail").stderr).toContain("failed on purpose");
 
 			expect(await buildProject(files, { bytecode: true })).toEqual([
 				"! Commands  all command modules kept eager · crust.bunPlugins is set",
@@ -228,23 +229,24 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			expect(run(bin, ["where"]).stdout).toBe("_pre.bytecode.js\n");
 
 			const launcher = readFileSync(join(bin, "pre.js"), "utf8");
-			const forms = shipped.map((name) => [name, readFileSync(join(bin, name))] as const);
+			const bytecodeSource = readFileSync(join(bin, "_pre.bytecode.js"));
 
 			// A damaged or missing .jsc file: Bun parses the bytecode build's source instead.
 			const jsc = join(bin, "_pre.bytecode.js.jsc");
-			writeFileSync(jsc, forms[1]![1].subarray(0, 1000));
+			const bytecode = readFileSync(jsc);
+			writeFileSync(jsc, bytecode.subarray(0, 1000));
 			expect(runAll(bin)).toEqual(plain);
-			writeFileSync(jsc, Buffer.alloc(forms[1]![1].length, 0xa5));
+			writeFileSync(jsc, Buffer.alloc(bytecode.length, 0xa5));
 			expect(runAll(bin)).toEqual(plain);
 			rmSync(jsc);
 			expect(runAll(bin)).toEqual(plain);
-			writeFileSync(jsc, forms[1]![1]);
+			writeFileSync(jsc, bytecode);
 
 			// A bytecode build that does not load runs the ESM form.
 			rmSync(join(bin, "_pre.bytecode.js"));
 			expect(run(bin, ["where"]).stdout).toBe("_pre.esm.js\n");
 			expect(runAll(bin)).toEqual(plain);
-			writeFileSync(join(bin, "_pre.bytecode.js"), forms[0]![1]);
+			writeFileSync(join(bin, "_pre.bytecode.js"), bytecodeSource);
 
 			// Any other Bun runs the ESM form.
 			const identity = /"\d+\.\d+\.\d+[^"+]*\+[0-9a-f]+"/;
@@ -321,7 +323,9 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			// Bun folds the dependency's import.meta.main and import.meta["main"] to false, not its
 			// import.meta?.main.
 			expect(plain.stdout.split("\n")[0]).toBe("entry ran as main");
-			expect(JSON.parse(plain.stdout.split("\n")[1]!)).toMatchObject({
+			expect(
+				JSON.parse(defined(plain.stdout.split("\n")[1], "a second line of output")),
+			).toMatchObject({
 				entry: [true, true, true],
 				dep: [false, false, expect.any(Boolean)],
 				env: "object",
@@ -388,44 +392,49 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		expect(launcher).toMatch(identity);
 		writeFileSync(join(bin, "pre.js"), launcher.replace(identity, '"0.0.0+0"'));
 		// Two packages; the second's path has a space and a %, and is also reached through a bin link.
-		const [a, b] = [`${tmpDir}-a`, `${tmpDir}-b %25`].map((dir) => join(dir, "bin"));
+		const a = join(`${tmpDir}-a`, "bin");
+		const b = join(`${tmpDir}-b %25`, "bin");
 		const link = join(`${tmpDir}-a`, "node_modules", ".bin", "pre");
 		const importer = join(`${tmpDir}-a`, "importer.mjs");
 		try {
-			for (const dir of [a!, b!]) {
+			for (const dir of [a, b]) {
 				rmSync(dirname(dir), { recursive: true, force: true });
 				cpSync(bin, dir, { recursive: true });
 			}
 			mkdirSync(dirname(link), { recursive: true });
-			symlinkSync(join(b!, "pre.js"), link);
+			symlinkSync(join(b, "pre.js"), link);
 			writeFileSync(
 				importer,
 				'await Promise.all(process.argv.slice(2).map((specifier) => import(specifier)));\nconsole.log(`left ${globalThis[Symbol.for("crust.importMeta")]?.size ?? 0}`);\n',
 			);
 			const imported = (specifiers: Array<string>, slow?: string) => {
-				const { stdout, stderr, status } = spawnSync(bun!, [importer, ...specifiers], {
-					encoding: "utf8",
-					env: launcherEnv(slow),
-					timeout: 10_000,
-				});
+				const { stdout, stderr, status } = spawnSync(
+					requireTool("bun"),
+					[importer, ...specifiers],
+					{
+						encoding: "utf8",
+						env: launcherEnv(slow),
+						timeout: 10_000,
+					},
+				);
 				return { lines: stdout.trim().split("\n").toSorted(), stderr, status };
 			};
 			const both = {
-				lines: [launcherUrl(a!), launcherUrl(b!), "left 0"].toSorted(),
+				lines: [launcherUrl(a), launcherUrl(b), "left 0"].toSorted(),
 				stderr: "",
 				status: 0,
 			};
-			expect(imported([launcherUrl(a!), launcherUrl(b!)])).toEqual(both);
-			expect(imported([launcherUrl(a!), launcherUrl(b!)], a)).toEqual(both);
-			expect(imported([launcherUrl(a!), pathToFileURL(link).href], b)).toEqual(both);
+			expect(imported([launcherUrl(a), launcherUrl(b)])).toEqual(both);
+			expect(imported([launcherUrl(a), launcherUrl(b)], a)).toEqual(both);
+			expect(imported([launcherUrl(a), pathToFileURL(link).href], b)).toEqual(both);
 			// Static imports of both from one module, on every Bun.
 			const staticImporter = join(`${tmpDir}-a`, "static.mjs");
 			writeFileSync(
 				staticImporter,
-				`import ${JSON.stringify(launcherUrl(a!))};\nimport ${JSON.stringify(launcherUrl(b!))};\nconsole.log(\`left \${globalThis[Symbol.for("crust.importMeta")]?.size ?? 0}\`);\n`,
+				`import ${JSON.stringify(launcherUrl(a))};\nimport ${JSON.stringify(launcherUrl(b))};\nconsole.log(\`left \${globalThis[Symbol.for("crust.importMeta")]?.size ?? 0}\`);\n`,
 			);
 			for (const runtime of runtimeBuns()) {
-				for (const slow of [undefined, a!, b!]) {
+				for (const slow of [undefined, a, b]) {
 					const { stdout, stderr, status } = spawnSync(runtime, [staticImporter], {
 						encoding: "utf8",
 						env: launcherEnv(slow),
@@ -435,18 +444,13 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 				}
 			}
 			// The same package four times: once per instance of its launcher, as the plain bundle runs.
-			const specifiers = ["./bin/pre.js?1", "./bin/pre.js?2", "./bin/pre.js", launcherUrl(a!)];
+			const specifiers = ["./bin/pre.js?1", "./bin/pre.js?2", "./bin/pre.js", launcherUrl(a)];
 			expect(imported(specifiers)).toEqual({
-				lines: [
-					`${launcherUrl(a!)}?1`,
-					`${launcherUrl(a!)}?2`,
-					launcherUrl(a!),
-					"left 0",
-				].toSorted(),
+				lines: [`${launcherUrl(a)}?1`, `${launcherUrl(a)}?2`, launcherUrl(a), "left 0"].toSorted(),
 				stderr: "",
 				status: 0,
 			});
-			const direct = spawnSync(bun!, [join(a!, "_pre.esm.js")], {
+			const direct = spawnSync(requireTool("bun"), [join(a, "_pre.esm.js")], {
 				encoding: "utf8",
 				timeout: 10_000,
 			});
@@ -455,7 +459,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 				"_pre.esm.js runs only through its launcher: run or import pre.js instead",
 			);
 		} finally {
-			for (const dir of [a!, b!]) {
+			for (const dir of [a, b]) {
 				rmSync(dirname(dir), { recursive: true, force: true });
 			}
 		}
@@ -493,15 +497,14 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		};
 		// Both forms installed side by side, so the same node_modules serves both.
 		const installed = `${tmpDir}-installed`;
-		const [plainDir, bytecodeDir] = ["plain", "bytecode"].map((form) =>
-			join(installed, form, "bin"),
-		);
+		const plainDir = join(installed, "plain", "bin");
+		const bytecodeDir = join(installed, "bytecode", "bin");
 		rmSync(installed, { recursive: true, force: true });
 		try {
 			await buildProject(files, options);
-			cpSync(bin, plainDir!, { recursive: true });
+			cpSync(bin, plainDir, { recursive: true });
 			expect(await buildProject(files, { ...options, bytecode: true })).toContain("bytecode on");
-			cpSync(bin, bytecodeDir!, { recursive: true });
+			cpSync(bin, bytecodeDir, { recursive: true });
 			// The installed package changes after staging, then goes.
 			installPackage(
 				join(installed, "node_modules"),
@@ -509,17 +512,17 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 				"globalThis.initialized = true;\nexport const id = 6;\n",
 			);
 			for (const runtime of runtimeBuns()) {
-				expect(run(plainDir!, [], runtime).stdout).toBe(
+				expect(run(plainDir, [], runtime).stdout).toBe(
 					'{"required":6,"loaded":true,"initialized":true}\n',
 				);
-				expect(run(bytecodeDir!, [], runtime)).toEqual(run(plainDir!, [], runtime));
+				expect(run(bytecodeDir, [], runtime)).toEqual(run(plainDir, [], runtime));
 			}
 			rmSync(join(installed, "node_modules", "side"), { recursive: true });
 			for (const runtime of runtimeBuns()) {
-				expect(run(plainDir!, [], runtime).stdout).toBe(
+				expect(run(plainDir, [], runtime).stdout).toBe(
 					'{"required":false,"loaded":false,"initialized":false}\n',
 				);
-				expect(run(bytecodeDir!, [], runtime)).toEqual(run(plainDir!, [], runtime));
+				expect(run(bytecodeDir, [], runtime)).toEqual(run(plainDir, [], runtime));
 			}
 		} finally {
 			rmSync(installed, { recursive: true, force: true });

@@ -68,6 +68,14 @@ if (keyringFile) {
 	});
 }
 
+/** The issuer argument, which every mode but `runtime` takes. */
+function requiredIssuer(): string {
+	if (issuerArg === undefined) {
+		throw new Error(`The mode ${mode} needs an issuer`);
+	}
+	return issuerArg;
+}
+
 function sourceFor(issuer: string) {
 	const config = defineServers({
 		servers: [{ issuer, clientId: "cli", allowInsecureLoopback: true }],
@@ -133,21 +141,21 @@ function sendJson(response: ServerResponse, status: number, body: unknown) {
 }
 
 if (mode === "refresh") {
-	const { source } = sourceFor(issuerArg!);
+	const { source } = sourceFor(requiredIssuer());
 	try {
 		console.log((await source.get()).value);
 	} catch (error) {
 		console.log((error as { code?: string }).code ?? String(error));
 	}
 } else if (mode === "force") {
-	const { source } = sourceFor(issuerArg!);
+	const { source } = sourceFor(requiredIssuer());
 	try {
 		console.log((await source.forceRefresh()).value);
 	} catch (error) {
 		console.log((error as { code?: string }).code ?? String(error));
 	}
 } else if (mode === "api") {
-	const { source } = sourceFor(issuerArg!);
+	const { source } = sourceFor(requiredIssuer());
 	const acme = defineApi({
 		spec: { openapi: "3.1.0", paths: {} },
 		baseUrl: `${issuerArg}/api`,
@@ -170,7 +178,7 @@ if (mode === "refresh") {
 				: outcome.status,
 	);
 } else if (mode === "login" || mode === "login-hang") {
-	const { store, source } = sourceFor(issuerArg!);
+	const { store, source } = sourceFor(requiredIssuer());
 	if (mode === "login-hang") {
 		credentialStoreInternals(store).update = async () => {
 			console.log("writing");
@@ -192,7 +200,7 @@ if (mode === "refresh") {
 		console.log((error as { code?: string }).code ?? String(error));
 	}
 } else if (mode === "read") {
-	const { source } = sourceFor(issuerArg!);
+	const { source } = sourceFor(requiredIssuer());
 	try {
 		console.log((await source.get()).value);
 	} catch (error) {
@@ -202,9 +210,9 @@ if (mode === "refresh") {
 } else if (mode === "use") {
 	const auth = createAuth({
 		app,
-		issuer: issuerArg!,
+		issuer: requiredIssuer(),
 		clientId: "cli",
-		apiOrigins: [issuerArg!],
+		apiOrigins: [requiredIssuer()],
 		allowInsecureLoopback: true,
 		profiles: {},
 	});
@@ -215,7 +223,7 @@ if (mode === "refresh") {
 		console.log((error as { code?: string }).code ?? String(error));
 	}
 } else if (mode === "hold") {
-	const { store, source } = sourceFor(issuerArg!);
+	const { store, source } = sourceFor(requiredIssuer());
 	await credentialStoreInternals(store).lockIdentity(source.key, async () => {
 		console.log("locked");
 		await new Promise(() => {});

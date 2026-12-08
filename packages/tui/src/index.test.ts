@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { TuiObservation, TuiScenario } from "../tests/fixtures/run-tui.ts";
-import { asReadStream } from "../tests/helpers.ts";
+import { asReadStream, defined } from "../tests/helpers.ts";
 import { NonInteractiveError, runTui } from "./index.ts";
 
 const fixture = fileURLToPath(new URL("../tests/fixtures/run-tui.ts", import.meta.url));
@@ -17,7 +17,7 @@ function observe(scenario: TuiScenario): TuiObservation {
 	const observation = result.stdout.match(/^OBSERVATION (.+)$/m)?.[1];
 	expect(observation, result.stdout).toBeDefined();
 	// SAFETY: the fixture prints exactly one serialized TuiObservation.
-	return JSON.parse(observation!) as TuiObservation;
+	return JSON.parse(defined(observation, "an OBSERVATION line")) as TuiObservation;
 }
 
 describe("runTui", () => {

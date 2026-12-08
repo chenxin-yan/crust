@@ -3,6 +3,7 @@ import { captureExecute } from "@crustjs/testing";
 import { Cause, Context, Data, Effect, Exit, Layer } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { CrustDefinitionError } from "./errors.ts";
 import { handler, service } from "./handler.ts";
 import { layer } from "./layer.ts";
@@ -433,7 +434,8 @@ describe("handler under execute()", () => {
 			}
 			expect(stderr).toEqual([]);
 			expect(exits).toHaveLength(1);
-			expect(Exit.isFailure(exits[0]!) && Cause.hasInterruptsOnly(exits[0].cause)).toBe(true);
+			const exit = defined(exits[0], "an exit");
+			expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
 		},
 	);
 
@@ -466,7 +468,8 @@ describe("handler under execute()", () => {
 			const result = await outcome;
 			expect(result.status === "failed" && (result.error as Error).name).toBe("AbortError");
 			expect(exits).toHaveLength(1);
-			expect(Exit.isFailure(exits[0]!) && Cause.hasInterruptsOnly(exits[0].cause)).toBe(true);
+			const exit = defined(exits[0], "an exit");
+			expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
 		},
 	);
 });

@@ -8,6 +8,7 @@ import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
+import { defined } from "../tests/helpers.ts";
 import type { ApiAuth } from "./client.ts";
 import { defineApi } from "./define-api.ts";
 import type { DefineApiOptions } from "./define-api.ts";
@@ -237,7 +238,10 @@ function buildApi({
 
 /** The snapshot of the command at `path` below `root`. */
 function at(root: CommandSnapshot, ...path: Array<string>): CommandSnapshot {
-	return path.reduce((node, name) => node.subCommands[name]!, root);
+	return path.reduce(
+		(node, name) => defined(node.subCommands[name], `a subcommand "${name}"`),
+		root,
+	);
 }
 
 /** Each generated command of a snapshot: its path, arguments, flags, and whether it advertises an output schema. */
@@ -417,7 +421,11 @@ describe("generated commands", () => {
 		expect(
 			await captureExecute(things, ["edit-thing", "1", "--request-body", '{"mode":"auto"}']),
 		).toMatchObject({ exitCode: 0 });
-		expect(JSON.parse(calls[0]!.body!)).toEqual({ mode: "auto" });
+		expect(
+			JSON.parse(defined(defined(calls[0], "the first request").body, "the first request's body")),
+		).toEqual({
+			mode: "auto",
+		});
 	});
 
 	it("types integer path parameters and lists of integers as integers", async () => {
@@ -498,10 +506,22 @@ describe("generated commands", () => {
 
 		expect(created.exitCode).toBe(0);
 		expect(calls[0]).toMatchObject({ method: "POST", url: "https://api.example.com/v1/users" });
-		expect(JSON.parse(calls[0]!.body!)).toEqual({ name: "Ada", age: 36, profile: { bio: "hi" } });
+		expect(
+			JSON.parse(defined(defined(calls[0], "the first request").body, "the first request's body")),
+		).toEqual({
+			name: "Ada",
+			age: 36,
+			profile: { bio: "hi" },
+		});
 		expect(calls[0]?.headers["content-type"]).toBe("application/json");
 		expect(fromBody.exitCode).toBe(0);
-		expect(JSON.parse(calls[1]!.body!)).toEqual({ name: "Bo" });
+		expect(
+			JSON.parse(
+				defined(defined(calls[1], "the second request").body, "the second request's body"),
+			),
+		).toEqual({
+			name: "Bo",
+		});
 		expect(missing).toMatchObject({ exitCode: 2 });
 		expect(missing.stderr).toContain('missing the body field "name" (--name)');
 		expect(notObject.stderr).toContain("flags.request-body: must be a JSON object");

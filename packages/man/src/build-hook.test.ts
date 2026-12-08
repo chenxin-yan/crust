@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 
 import { expect, it } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
+
 // `crust build` runs build hooks from source; a CLI it bundles should not carry the page renderer.
 it("leaves the page renderer out of a Crust-built bundle", () => {
 	const dir = mkdtempSync(join(tmpdir(), "crust-man-build-hook-"));
@@ -33,7 +35,8 @@ await new Crust("demo").extend(man()).action(({ stdout }) => stdout("ran")).exec
 			readFileSync(path, "utf8").includes(".Sh NAME"),
 		);
 		expect({ fromSource, built }).toEqual({ fromSource: true, built: false });
-		expect(spawnSync("bun", [bundles[1]!], { encoding: "utf8", timeout: 30_000 }).stdout).toBe(
+		const builtBundle = defined(bundles[1], "the bundle built with __CRUST_BUILT__");
+		expect(spawnSync("bun", [builtBundle], { encoding: "utf8", timeout: 30_000 }).stdout).toBe(
 			"ran\n",
 		);
 	} finally {

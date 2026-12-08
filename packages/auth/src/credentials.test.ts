@@ -23,7 +23,7 @@ import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { holdLock, login, loginTokens, tokenWorld } from "../tests/helpers.ts";
+import { defined, holdLock, login, loginTokens, rawRecord, tokenWorld } from "../tests/helpers.ts";
 import { credentialStore, credentialStoreInternals } from "./credentials.ts";
 import {
 	AbortError,
@@ -197,13 +197,16 @@ describe("credentials file", () => {
 		await login(work, { expiresAt: undefined });
 		const ticket = await work.beginLogin();
 		const internals = credentialStoreInternals(w.store);
-		await internals.update((document) => ({
-			...document!,
-			records: {
-				...document!.records,
-				[work.key]: { ...(document!.records[work.key] as object), secret: { accessToken: 7 } },
-			},
-		}));
+		await internals.update((document) => {
+			const current = defined(document, "a credentials document");
+			return {
+				...current,
+				records: {
+					...current.records,
+					[work.key]: { ...rawRecord(current, work.key), secret: { accessToken: 7 } },
+				},
+			};
+		});
 		await expect(work.get()).rejects.toMatchObject({
 			code: "credential-store-corrupt",
 			key: work.key,
@@ -242,13 +245,16 @@ describe("credentials file", () => {
 		const secret: JsonObject = {};
 		Object.assign(secret, { accessToken: undefined });
 		await expect(
-			internals.update((document) => ({
-				...document!,
-				records: {
-					...document!.records,
-					[source.key]: { ...(document!.records[source.key] as object), secret },
-				},
-			})),
+			internals.update((document) => {
+				const current = defined(document, "a credentials document");
+				return {
+					...current,
+					records: {
+						...current.records,
+						[source.key]: { ...rawRecord(current, source.key), secret },
+					},
+				};
+			}),
 		).rejects.toBeInstanceOf(CredentialStoreCorruptError);
 		expect(readFileSync(w.file, "utf8")).toBe(before);
 		await expect(source.get()).resolves.toMatchObject({ value: "AT1" });
@@ -395,7 +401,10 @@ describe("identity lock", () => {
 		await credentialStoreInternals(w.store).lockIdentity(source.key, async () => {
 			path = join(
 				w.dir,
-				readdirSync(w.dir).find((name) => name.endsWith(".lock"))!,
+				defined(
+					readdirSync(w.dir).find((name) => name.endsWith(".lock")),
+					"a lock file",
+				),
 			);
 			const lock = parseJsonText(readFileSync(path, "utf8"));
 			if (!isJsonObject(lock)) {
@@ -422,7 +431,10 @@ describe("identity lock", () => {
 		await internals.lockIdentity(source.key, async () => {
 			path = join(
 				w.dir,
-				readdirSync(w.dir).find((name) => name.endsWith(".lock"))!,
+				defined(
+					readdirSync(w.dir).find((name) => name.endsWith(".lock")),
+					"a lock file",
+				),
 			);
 		});
 		const foreign = JSON.stringify({

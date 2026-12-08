@@ -8,6 +8,7 @@ import * as processUtils from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import type { DistributionManifest } from "./distribute.ts";
 import {
 	assertStageMatchesProject,
@@ -45,7 +46,11 @@ type NpmHandlers = {
 function mockNpm(handlers: NpmHandlers = {}) {
 	return vi.fn(async (dir: string, args: Array<string>): Promise<RunProcessResult> => {
 		if (args[0] === "view") {
-			return (handlers.view ?? ((spec) => viewError("E404", spec)))(args[1]!, dir, args);
+			return (handlers.view ?? ((spec) => viewError("E404", spec)))(
+				defined(args[1], "the package spec npm view was given"),
+				dir,
+				args,
+			);
 		}
 		return (handlers.publish ?? (() => ok))(dir, args);
 	});
@@ -280,7 +285,7 @@ describe("publish manifest validation", () => {
 			writeStageFixture(stage, manifest);
 			symlinkSync(join(stage, "root"), join(stage, "alias"), "dir");
 			const invalid = structuredClone(manifest);
-			invalid.packages[1]!.dir = alias;
+			defined(invalid.packages[1], "a second platform package").dir = alias;
 			invalid.publishOrder[1] = alias;
 			const runNpm = mockNpm();
 			await expect(publishStagedPackages(invalid, { stageDir: stage, runNpm }, io)).rejects.toThrow(
@@ -293,7 +298,11 @@ describe("publish manifest validation", () => {
 
 	it("rejects duplicate platform package names before any publisher runs", async () => {
 		const invalid = structuredClone(manifest);
-		invalid.packages[1]!.name = invalid.packages[0]!.name;
+		const [first, second] = invalid.packages;
+		defined(second, "a second platform package").name = defined(
+			first,
+			"a first platform package",
+		).name;
 		writeStageFixture(tmpDir, invalid);
 		const runNpm = mockNpm();
 		await expect(publishStagedPackages(invalid, { stageDir: tmpDir, runNpm }, io)).rejects.toThrow(
@@ -430,7 +439,9 @@ describe("publish manifest validation", () => {
 		const partial: DistributionManifest = {
 			...manifest,
 			packages: manifest.packages.map((pkg) =>
-				pkg.dir === "linux-x64" ? { ...pkg, bins: { demo: pkg.bins.demo! } } : pkg,
+				pkg.dir === "linux-x64"
+					? { ...pkg, bins: { demo: defined(pkg.bins.demo, "the demo binary of linux-x64") } }
+					: pkg,
 			),
 		};
 		expect(() => validatePublishManifest(tmpDir, partial)).toThrow(
@@ -460,7 +471,7 @@ describe("publish manifest validation", () => {
 
 	it("rejects extra commands in a platform package's manifest entry", () => {
 		const extra = structuredClone(manifest);
-		extra.packages[0]!.bins.extra = "bin/extra";
+		defined(extra.packages[0], "a first platform package").bins.extra = "bin/extra";
 		expect(() => validatePublishManifest(tmpDir, extra)).toThrow(/command/);
 	});
 
@@ -513,7 +524,7 @@ describe("publish manifest validation", () => {
 		const which = vi.spyOn(processUtils, "which").mockReturnValue(npm);
 		const runProcess = vi.spyOn(processUtils, "runProcess").mockImplementation(async (_npm, args) =>
 			args?.[0] === "view"
-				? viewError("E404", args[1]!)
+				? viewError("E404", defined(args[1], "the package spec npm view was given"))
 				: {
 						exitCode: 0,
 						stdout: isTTY ? "" : "registry stdout\n",
@@ -631,7 +642,9 @@ describe("publish manifest validation", () => {
 		// npm strips build metadata on publish, so the registry (and `npm view`) answer `"1.2.3"`.
 		const runNpm = mockNpm({ view: () => viewExists("x@1.2.3") });
 		await publishStagedPackages(built, { stageDir: tmpDir, runNpm }, io);
-		expect(runNpm.mock.calls[0]![1][1]).toBe("@scope/demo-linux-x64@v1.2.3+build.7");
+		expect(defined(runNpm.mock.calls[0], "a first npm call")[1][1]).toBe(
+			"@scope/demo-linux-x64@v1.2.3+build.7",
+		);
 		expect(publishCalls(runNpm)).toEqual([]);
 	});
 
@@ -665,10 +678,13 @@ describe("publish manifest validation", () => {
 			}
 			const runNpm = mockNpm();
 			await publishStagedPackages(manifest, { stageDir: tmpDir, runNpm, registry: cli }, io);
-			const [, viewArgs] = runNpm.mock.calls[0]!;
+			const [, viewArgs] = defined(runNpm.mock.calls[0], "a first npm call");
 			expect(viewArgs.slice(4)).toEqual(expected);
 			// npm publish reads publishConfig itself; only the CLI override is forwarded.
-			const [, publishArgs] = runNpm.mock.calls.find(([, args]) => args[0] === "publish")!;
+			const [, publishArgs] = defined(
+				runNpm.mock.calls.find(([, args]) => args[0] === "publish"),
+				"an npm publish call",
+			);
 			expect(publishArgs).toEqual(cli ? ["publish", "--registry", cli] : ["publish"]);
 		},
 	);

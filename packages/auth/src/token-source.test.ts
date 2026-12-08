@@ -1,16 +1,17 @@
 import { existsSync, rmSync } from "node:fs";
 
 import { withLock } from "@crustjs/store";
-import { isJsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+	defined,
 	fakeFetch,
 	holdLock,
 	json,
 	login,
 	loginTokens,
 	metadataFor,
+	rawRecord,
 	tokenResponse,
 	tokenWorld,
 	uniqueIssuer,
@@ -18,6 +19,7 @@ import {
 } from "../tests/helpers.ts";
 import { defineServers } from "./config.ts";
 import { credentialStore, credentialStoreInternals } from "./credentials.ts";
+import type { CredentialsDocument } from "./credentials.ts";
 import { discover } from "./discovery.ts";
 import {
 	AbortError,
@@ -58,6 +60,16 @@ function gate() {
 }
 
 const record = (w: ReturnType<typeof world>, key: string) => w.document().records[key];
+
+/** `document` with the record of `key` replaced by a tombstone of `epoch`, as a logout leaves it. */
+function tombstoned(
+	document: CredentialsDocument | undefined,
+	key: string,
+	epoch: string,
+): CredentialsDocument {
+	const current = defined(document, "a credentials document");
+	return { ...current, records: { ...current.records, [key]: { epoch, tombstone: true } } };
+}
 
 describe("refresh", () => {
 	it("persists the rotated refresh token before returning, and keeps the old one when none comes", async () => {
@@ -191,11 +203,8 @@ describe("refresh", () => {
 		const pending = source.get();
 		// Another process logs in again while this one waits.
 		await internals.update((document) => {
-			const current = document!;
-			const raw = current.records[source.key];
-			if (!isJsonObject(raw)) {
-				throw new Error("The file has no record of the login");
-			}
+			const current = defined(document, "a credentials document");
+			const raw = rawRecord(current, source.key);
 			return {
 				...current,
 				records: {
@@ -328,9 +337,9 @@ describe("refresh", () => {
 			resource: ["urn:example:api", "https://api.example.com/v2"],
 		});
 		await source.get();
-		const [request] = w.tokenRequests();
-		expect(request!.body.has("scope")).toBe(false);
-		expect(request!.body.getAll("resource")).toEqual([
+		const request = defined(w.tokenRequests()[0], "a token request");
+		expect(request.body.has("scope")).toBe(false);
+		expect(request.body.getAll("resource")).toEqual([
 			"urn:example:api",
 			"https://api.example.com/v2",
 		]);
@@ -505,7 +514,10 @@ describe("logout", () => {
 		const internals = credentialStoreInternals(w.store);
 		const server = work.key.slice("work#".length);
 		const choices = { [server]: "work", other: "work" };
-		await internals.update((document) => ({ ...document!, currentProfile: choices }));
+		await internals.update((document) => ({
+			...defined(document, "a credentials document"),
+			currentProfile: choices,
+		}));
 		await profiled("default").logout();
 		await w.source({ identity: { ...w.identity, profile: "work" } }).logout();
 		expect(w.document()).toMatchObject({ currentProfile: choices });
@@ -536,7 +548,10 @@ describe("logout", () => {
 		await login(source);
 		await expect(source.logout()).resolves.toEqual({ local: "deleted", remote: "revoked" });
 		expect(order).toEqual(["revoke refresh_token", "tombstoned true", "revoke access_token"]);
-		const revoke = w.requests.find((request) => request.url.startsWith("https://revoke.example"))!;
+		const revoke = defined(
+			w.requests.find((request) => request.url.startsWith("https://revoke.example")),
+			"a revocation request",
+		);
 		expect(revoke.method).toBe("POST");
 		expect(new URL(revoke.url).search).toBe("?tenant=a");
 		expect(Object.fromEntries(revoke.body)).toEqual({
@@ -789,10 +804,7 @@ describe("login tickets", () => {
 		const internals = credentialStoreInternals(w.store);
 		const ticket = await source.beginLogin();
 		// Another process logs in and out while this login runs.
-		await internals.update((document) => ({
-			...document!,
-			records: { ...document!.records, [source.key]: { epoch: "other", tombstone: true } },
-		}));
+		await internals.update((document) => tombstoned(document, source.key, "other"));
 		await expect(ticket.commit(loginTokens())).rejects.toBeInstanceOf(StaleCommitError);
 		await expect(source.get()).rejects.toMatchObject({ reason: "missing" });
 	});
@@ -879,10 +891,7 @@ describe("lock-ordered lifecycle", () => {
 		const internals = credentialStoreInternals(w.store);
 		const lock = await holdLock((fn) => internals.lockIdentity(source.key, fn));
 		const queued = source.get();
-		await internals.update((document) => ({
-			...document!,
-			records: { ...document!.records, [source.key]: { epoch: "logged-out", tombstone: true } },
-		}));
+		await internals.update((document) => tombstoned(document, source.key, "logged-out"));
 		await lock.release();
 		await expect(queued).rejects.toBeInstanceOf(LoginRequiredError);
 		expect(w.tokenRequests()).toHaveLength(1);

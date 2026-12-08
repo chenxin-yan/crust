@@ -7,6 +7,7 @@ import { Crust, defineCommand } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { help } from "./help.ts";
 import { schema } from "./schema.ts";
 import { search } from "./search.ts";
@@ -45,9 +46,11 @@ function importsOf(file: string) {
 		if (names?.filter(Boolean).every((name) => name.startsWith("type "))) {
 			continue;
 		}
-		statics.push(specifier!);
+		statics.push(defined(specifier, "an import specifier"));
 	}
-	const dynamic = [...source.matchAll(/import\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]!);
+	const dynamic = [...source.matchAll(/import\(\s*["']([^"']+)["']\s*\)/g)].map((m) =>
+		defined(m[1], "an import() specifier"),
+	);
 	return { static: statics, dynamic };
 }
 

@@ -1,7 +1,7 @@
 import type { JsonValue } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { json, setupServer, uniqueIssuer } from "../tests/helpers.ts";
+import { defined, json, setupServer, uniqueIssuer } from "../tests/helpers.ts";
 import { startDeviceFlow } from "./device.ts";
 import { AbortError, OAuthConfigError, OAuthError } from "./errors.ts";
 
@@ -290,7 +290,10 @@ describe("startDeviceFlow", () => {
 		const { start, requests, server } = await deviceSetup(DEVICE, [success]);
 		const flow = await start();
 		await settle(flow.poll(), 6000);
-		const poll = requests.find((request) => request.url === server.tokenEndpoint)!;
+		const poll = defined(
+			requests.find((request) => request.url === server.tokenEndpoint),
+			"a poll request",
+		);
 		expect(poll.method).toBe("POST");
 		expect(poll.headers.get("content-type")).toBe("application/x-www-form-urlencoded");
 		expect(Object.fromEntries(poll.body)).toEqual({
@@ -298,9 +301,10 @@ describe("startDeviceFlow", () => {
 			device_code: "SENTINEL_DEVICE",
 			client_id: "cli",
 		});
-		const authorization = requests.find(
-			(request) => request.url === server.deviceAuthorizationEndpoint,
-		)!;
+		const authorization = defined(
+			requests.find((request) => request.url === server.deviceAuthorizationEndpoint),
+			"a device authorization request",
+		);
 		expect(Object.fromEntries(authorization.body)).toEqual({ client_id: "cli" });
 	});
 

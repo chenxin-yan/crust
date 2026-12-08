@@ -18,6 +18,7 @@ import { pathToFileURL } from "node:url";
 import { which } from "@crustjs/utils/process";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { defined, requireTool } from "../tests/helpers.ts";
 import {
 	createBunCompileArgs,
 	execBuild,
@@ -28,7 +29,7 @@ import {
 import type { BundleSettings } from "./bundle.ts";
 import { BUN_TARGETS, hostTarget } from "./targets.ts";
 
-const bunVersion = spawnSync(which("bun")!, ["--version"], {
+const bunVersion = spawnSync(requireTool("bun"), ["--version"], {
 	encoding: "utf8",
 	timeout: 10_000,
 }).stdout.trim();
@@ -85,7 +86,7 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild with crust.bunPlugi
 		const error = await execBuild(
 			join(directory, "cli.ts"),
 			join(directory, "out"),
-			hostTarget(BUN_TARGETS)!,
+			defined(hostTarget(BUN_TARGETS), "a Bun target for this host"),
 			settings(directory, { bunPlugins: ["./missing.ts"] }),
 		).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(Error);
@@ -126,7 +127,7 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild with crust.bunPlugi
 			execBuild(
 				join(directory, "cli.ts"),
 				join(directory, "out"),
-				hostTarget(BUN_TARGETS)!,
+				defined(hostTarget(BUN_TARGETS), "a Bun target for this host"),
 				settings(directory, { bunPlugins: ["./plugin.ts"] }),
 			),
 		).rejects.toThrow(
@@ -144,7 +145,7 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild with crust.bunPlugi
 			execBuild(
 				join(directory, "cli.ts"),
 				outfile,
-				hostTarget(BUN_TARGETS)!,
+				defined(hostTarget(BUN_TARGETS), "a Bun target for this host"),
 				settings(directory, { bunPlugins: ["./plugin.ts"] }),
 			),
 		).rejects.toThrow(/Build failed for .*out[\s\S]*plugin exploded/);
@@ -156,12 +157,12 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild with crust.bunPlugi
 // PUBLIC_PINNED exists only in the pinned runner's environment, so its
 // inlined value proves the bundle was built by that runner.
 const pinnedRunner = () => ({
-	command: which("bun")!,
+	command: requireTool("bun"),
 	env: { ...process.env, PUBLIC_PINNED: "pinned-runner" },
 });
 
 function runBundle(outfile: string): Record<string, string | null> {
-	const run = spawnSync(which("bun")!, [outfile], {
+	const run = spawnSync(requireTool("bun"), [outfile], {
 		env: { PATH: process.env.PATH },
 		encoding: "utf8",
 		timeout: 10_000,
@@ -450,7 +451,7 @@ describe("execScriptBuild with crust.external", () => {
 				);
 				expect(await readdir(join(installed, "bin"))).toEqual(["cli.js"]);
 				const run = (command?: string) =>
-					spawnSync(which("node")!, [outfile, ...(command ? [command] : [])], {
+					spawnSync(requireTool("node"), [outfile, ...(command ? [command] : [])], {
 						env: { PATH: process.env.PATH },
 						encoding: "utf8",
 						timeout: 10_000,
@@ -552,8 +553,12 @@ describe("execScriptBuild with crust.external", () => {
 			await build("node");
 			const run = (runtime: string) =>
 				spawnSync(runtime, [outfile], { encoding: "utf8", timeout: 10_000 });
-			expect(run(which("node")!)).toMatchObject({ status: 0, stdout: "node\n", stderr: "" });
-			expect(run(which("bun")!)).toMatchObject({ status: 0, stdout: "function\n", stderr: "" });
+			expect(run(requireTool("node"))).toMatchObject({ status: 0, stdout: "node\n", stderr: "" });
+			expect(run(requireTool("bun"))).toMatchObject({
+				status: 0,
+				stdout: "function\n",
+				stderr: "",
+			});
 		},
 	);
 
@@ -577,7 +582,7 @@ describe("execScriptBuild with crust.external", () => {
 				join(directory, "adapter.ts"),
 				`import * as adapter from "${specifier}";\nexport const open = async () => typeof adapter;\n`,
 			);
-			const source = spawnSync(which(target)!, [join(directory, "cli.ts")], {
+			const source = spawnSync(requireTool(target), [join(directory, "cli.ts")], {
 				encoding: "utf8",
 				timeout: 10_000,
 			});
@@ -619,7 +624,7 @@ describe("execScriptBuild with crust.external", () => {
 				[[], "default\n"],
 				[["lazy"], "object\n"],
 			] as const) {
-				const run = spawnSync(which(target)!, [outfile, ...argv], {
+				const run = spawnSync(requireTool(target), [outfile, ...argv], {
 					encoding: "utf8",
 					timeout: 10_000,
 				});
@@ -645,7 +650,7 @@ describe("execScriptBuild with crust.external", () => {
 		);
 		const outfile = join(directory, "out", "cli.js");
 		await execScriptBuild("bun", join(directory, "cli.ts"), outfile, settings(directory));
-		const run = spawnSync(which("bun")!, [outfile, "lazy"], {
+		const run = spawnSync(requireTool("bun"), [outfile, "lazy"], {
 			cwd: tmpdir(),
 			encoding: "utf8",
 			timeout: 10_000,
@@ -728,11 +733,17 @@ describe("define", () => {
 						},
 					});
 					const runner = {
-						command: which("bun")!,
+						command: requireTool("bun"),
 						env: { ...process.env, APP_RELEASE: "from-environment" },
 					};
 					if (kind === "binary") {
-						await execBuild(entry, outfile, host!, built, runner);
+						await execBuild(
+							entry,
+							outfile,
+							defined(host, "a Bun target for this host"),
+							built,
+							runner,
+						);
 					} else {
 						await execScriptBuild(kind, entry, outfile, built, runner);
 					}

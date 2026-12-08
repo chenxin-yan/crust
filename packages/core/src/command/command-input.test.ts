@@ -2,7 +2,7 @@ import type { JsonObject } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { parseJsonObject } from "../../tests/helpers.ts";
+import { defined, parseJsonObject } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
@@ -46,7 +46,10 @@ const send = defineCommand("send", (c) =>
 );
 
 async function sendSnapshot() {
-	return (await new Crust("cli").add(send).snapshot()).subCommands.send!;
+	return defined(
+		(await new Crust("cli").add(send).snapshot()).subCommands.send,
+		"the send command",
+	);
 }
 
 const presentation = "presentation";
@@ -63,7 +66,7 @@ async function extendedSnapshot() {
 				.provide(yesContext()),
 		)
 		.add(defineCommand("go", (c) => c.use(yesContext).action(noop)));
-	return (await app.snapshot()).subCommands.go!;
+	return defined((await app.snapshot()).subCommands.go, "the go command");
 }
 
 describe("commandInputSchema", () => {
@@ -154,7 +157,10 @@ describe("commandInputSchema", () => {
 					.action(noop),
 			),
 		);
-		const schema = commandInputSchema((await app.snapshot()).subCommands.check!, ["check"]);
+		const schema = commandInputSchema(
+			defined((await app.snapshot()).subCommands.check, "the check command"),
+			["check"],
+		);
 		expect(schema.properties).toMatchObject({
 			id: { type: "string" },
 			mode: { type: "string" },
@@ -299,7 +305,10 @@ describe("commandInputSchema", () => {
 					.action(noop),
 			),
 		);
-		const { properties } = commandInputSchema((await app.snapshot()).subCommands.probe!, ["probe"]);
+		const { properties } = commandInputSchema(
+			defined((await app.snapshot()).subCommands.probe, "the probe command"),
+			["probe"],
+		);
 		expect(Object.hasOwn(properties, "__proto__")).toBe(true);
 		expect(Object.getPrototypeOf(properties)).toBeNull();
 		expect(properties["constructor"]).toEqual({ type: "string" });
@@ -325,7 +334,10 @@ describe("commandInputSchema", () => {
 					.action(noop),
 			),
 		);
-		const schema = commandInputSchema((await app.snapshot()).subCommands.login!, ["login"]);
+		const schema = commandInputSchema(
+			defined((await app.snapshot()).subCommands.login, "the login command"),
+			["login"],
+		);
 		expect(schema.properties.token).toEqual({
 			type: "string",
 			description: "Token (falls back to $TOKEN)",
@@ -349,7 +361,10 @@ describe("commandInputSchema", () => {
 					.action(noop),
 			),
 		);
-		const { properties } = commandInputSchema((await app.snapshot()).subCommands.scale!, ["scale"]);
+		const { properties } = commandInputSchema(
+			defined((await app.snapshot()).subCommands.scale, "the scale command"),
+			["scale"],
+		);
 		expect(properties).toEqual({
 			replicas: { type: "integer", minimum: 1 },
 			ratio: { type: "number", minimum: 0, maximum: 1 },
@@ -368,7 +383,10 @@ describe("commandInputSchema", () => {
 					.action(noop),
 			),
 		);
-		const { properties } = commandInputSchema((await app.snapshot()).subCommands.go!, ["go"]);
+		const { properties } = commandInputSchema(
+			defined((await app.snapshot()).subCommands.go, "the go command"),
+			["go"],
+		);
 		expect(properties).toEqual({ a: { type: "number" }, b: { type: "integer", maximum: 3 } });
 	});
 
@@ -485,13 +503,15 @@ describe("commandInputSchema", () => {
 			)
 			.flags({ raw: { type: "string" } })
 			.snapshot();
-		expect(() => commandInputSchema(snapshot.subCommands.x!, ["x"])).toThrow(
+		expect(() =>
+			commandInputSchema(defined(snapshot.subCommands.x, "the x command"), ["x"]),
+		).toThrow(
 			'Command "x" declares "name" more than once across args and flags; command input is one flat object',
 		);
 		// A hidden flag is unpublished but still input.
-		expect(() => commandInputSchema(snapshot.subCommands.y!, ["y"])).toThrow(
-			'Command "y" declares "out" more than once across args and flags',
-		);
+		expect(() =>
+			commandInputSchema(defined(snapshot.subCommands.y, "the y command"), ["y"]),
+		).toThrow('Command "y" declares "out" more than once across args and flags');
 		// `raw` is an ordinary name.
 		expect(commandInputSchema(snapshot, []).properties).toEqual({ raw: { type: "string" } });
 	});
@@ -569,7 +589,7 @@ describe("parseCommandInput", () => {
 					c.args({ name: "input", type: "string", required: true }).action(noop),
 				),
 			);
-		const echo = (await app.snapshot()).subCommands.echo!;
+		const echo = defined((await app.snapshot()).subCommands.echo, "the echo command");
 		expect(commandInputSchema(echo, ["echo"]).required).toEqual(["input"]);
 		expect(parseCommandInput(echo, { input: "hello" })).toEqual({
 			args: { input: "hello" },
@@ -586,9 +606,10 @@ describe("parseCommandInput", () => {
 			snapshot,
 			parseJsonObject('{"__proto__":"p","constructor":"c"}'),
 		);
-		expect(Object.hasOwn(input.args!, "__proto__")).toBe(true);
-		expect(input.args!["__proto__"]).toBe("p");
-		expect(input.flags!["constructor"]).toBe("c");
+		const args = defined(input.args, "bound args");
+		expect(Object.hasOwn(args, "__proto__")).toBe(true);
+		expect(args["__proto__"]).toBe("p");
+		expect(defined(input.flags, "bound flags")["constructor"]).toBe("c");
 	});
 
 	it.each([

@@ -6,7 +6,7 @@ import { inspect } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { json, setupServer, uniqueIssuer } from "../tests/helpers.ts";
+import { defined, json, setupServer, uniqueIssuer } from "../tests/helpers.ts";
 import { TOKEN_ENDPOINT_PARAMS } from "./endpoint.ts";
 import {
 	AbortError,
@@ -63,25 +63,25 @@ describe("createTokenClient", () => {
 		const { session, client, tokenRequests } = await tokenSetup(() => json(bearer));
 		const tokens = await client.exchangeCode(session, "CODE");
 		expect(tokens.accessToken).toBe("AT");
-		const [request] = tokenRequests();
-		expect(request!.method).toBe("POST");
-		expect(request!.headers.get("content-type")).toBe("application/x-www-form-urlencoded");
-		expect([...request!.body.keys()].toSorted()).toEqual([
+		const request = defined(tokenRequests()[0], "a token request");
+		expect(request.method).toBe("POST");
+		expect(request.headers.get("content-type")).toBe("application/x-www-form-urlencoded");
+		expect([...request.body.keys()].toSorted()).toEqual([
 			"client_id",
 			"code",
 			"code_verifier",
 			"grant_type",
 			"redirect_uri",
 		]);
-		expect(request!.body.get("grant_type")).toBe("authorization_code");
-		expect(request!.body.get("code")).toBe("CODE");
+		expect(request.body.get("grant_type")).toBe("authorization_code");
+		expect(request.body.get("code")).toBe("CODE");
 		const url = new URL(session.url);
 		// Byte-identical redirect_uri in both requests, on the listener's port.
-		expect(request!.body.get("redirect_uri")).toBe(url.searchParams.get("redirect_uri"));
-		expect(request!.body.get("redirect_uri")).toBe(session.redirectUri);
-		expect(await pkceChallenge(request!.body.get("code_verifier")!)).toBe(
-			url.searchParams.get("code_challenge"),
-		);
+		expect(request.body.get("redirect_uri")).toBe(url.searchParams.get("redirect_uri"));
+		expect(request.body.get("redirect_uri")).toBe(session.redirectUri);
+		expect(
+			await pkceChallenge(defined(request.body.get("code_verifier"), "a code_verifier parameter")),
+		).toBe(url.searchParams.get("code_challenge"));
 	});
 
 	it("sends one exchange per session and never retries", async () => {
@@ -101,7 +101,7 @@ describe("createTokenClient", () => {
 			routes: { "https://tokens.example/token": () => json(bearer) },
 		});
 		await client.exchangeCode(session, "SECRET_CODE");
-		const request = requests.at(-1)!;
+		const request = defined(requests.at(-1), "a token request");
 		expect(request.url).toBe(server.tokenEndpoint);
 		expect(new URL(request.url).search).toBe("?tenant=t");
 		expect(request.url).not.toContain("SECRET_CODE");
@@ -313,7 +313,7 @@ describe("createTokenClient", () => {
 		await createTokenClient(session.server, { fetch: init })
 			.refresh("RT")
 			.catch(() => {});
-		expect(init.mock.calls[0]![1].redirect).toBe("manual");
+		expect(defined(init.mock.calls[0], "a call to fetch")[1].redirect).toBe("manual");
 	});
 
 	it("uses HTTP Basic with form-encoded credentials for a configured secret", async () => {
@@ -321,12 +321,12 @@ describe("createTokenClient", () => {
 			server: { clientId: "a b:c", clientSecret: "p/w+d" },
 		});
 		await client.exchangeCode(session, "C");
-		const [request] = tokenRequests();
-		const header = request!.headers.get("authorization")!;
+		const request = defined(tokenRequests()[0], "a token request");
+		const header = defined(request.headers.get("authorization"), "an authorization header");
 		expect(header.startsWith("Basic ")).toBe(true);
 		expect(Buffer.from(header.slice(6), "base64").toString()).toBe("a+b%3Ac:p%2Fw%2Bd");
-		expect(request!.body.has("client_secret")).toBe(false);
-		expect(request!.body.has("client_id")).toBe(false);
+		expect(request.body.has("client_secret")).toBe(false);
+		expect(request.body.has("client_id")).toBe(false);
 	});
 
 	it("wraps a transport or stream failure in NetworkError without its cause", async () => {
@@ -360,10 +360,10 @@ describe("createTokenClient", () => {
 	it("sends only client_id for a public client", async () => {
 		const { session, client, tokenRequests } = await tokenSetup(() => json(bearer));
 		await client.exchangeCode(session, "C");
-		const [request] = tokenRequests();
-		expect(request!.headers.has("authorization")).toBe(false);
-		expect(request!.body.get("client_id")).toBe("cli");
-		expect(request!.body.has("client_secret")).toBe(false);
+		const request = defined(tokenRequests()[0], "a token request");
+		expect(request.headers.has("authorization")).toBe(false);
+		expect(request.body.get("client_id")).toBe("cli");
+		expect(request.body.has("client_secret")).toBe(false);
 	});
 
 	it("refuses a session from another server or not from createAuthorizationSession", async () => {
@@ -394,17 +394,18 @@ describe("createTokenClient", () => {
 		const refreshed = await client.refresh("RT1", { scope: "read", resource: "urn:a" });
 		expect(refreshed.refreshToken).toBe("RT");
 		await client.revoke("RT", { tokenTypeHint: "refresh_token" });
-		const [refresh, revoke] = calls;
-		expect(Object.fromEntries(refresh!.init.body as URLSearchParams)).toEqual({
+		const refresh = defined(calls[0], "a refresh request");
+		const revoke = defined(calls[1], "a revocation request");
+		expect(Object.fromEntries(refresh.init.body as URLSearchParams)).toEqual({
 			grant_type: "refresh_token",
 			refresh_token: "RT1",
 			scope: "read",
 			resource: "urn:a",
 			client_id: "cli",
 		});
-		expect(revoke!.url).toBe("https://revoke.example/r?tenant=t");
-		expect(revoke!.init.method).toBe("POST");
-		expect(Object.fromEntries(revoke!.init.body as URLSearchParams)).toEqual({
+		expect(revoke.url).toBe("https://revoke.example/r?tenant=t");
+		expect(revoke.init.method).toBe("POST");
+		expect(Object.fromEntries(revoke.init.body as URLSearchParams)).toEqual({
 			token: "RT",
 			token_type_hint: "refresh_token",
 			client_id: "cli",

@@ -5,6 +5,7 @@ import { isJsonObject, jsonErrorDetails, parseJsonText } from "@crustjs/utils/js
 import type { StandardSchema } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { help } from "./help.ts";
 import { json } from "./json.ts";
 
@@ -367,7 +368,9 @@ describe("json", () => {
 		const lines = stderr.split("\n").slice(0, -1);
 		expect(lines).toHaveLength(2);
 		expect(lines[0]).toBe("working");
-		expect(messageOf(lines[1]!)).toMatch(/^--json: the command result is not JSON data/);
+		expect(messageOf(defined(lines[1], "a second stderr line"))).toMatch(
+			/^--json: the command result is not JSON data/,
+		);
 
 		const ran = await app.run([], { flags: { json: true } });
 		expect(ran).toMatchObject({ status: "failed", stdout: "", stderr: "working\n" });
@@ -381,7 +384,7 @@ describe("json", () => {
 
 		const { stderr } = await captureExecute(app, ["--json"]);
 
-		expect(messageOf(stderr.split("\n")[1]!)).toBe(
+		expect(messageOf(defined(stderr.split("\n")[1], "a second stderr line"))).toBe(
 			"--json: the command result is not JSON data (items[1].createdAt: Not a plain object).",
 		);
 	});
@@ -619,7 +622,9 @@ describe("json", () => {
 			expect({ stdout, exitCode }).toEqual({ stdout: "", exitCode: 1 });
 			const lines = stderr.split("\n").slice(0, -1);
 			expect(lines.slice(0, 2)).toEqual(["table row 1", "table row 2"]);
-			expect(messageOf(lines[2]!)).toMatch(/^--json: the command result is not JSON data/);
+			expect(messageOf(defined(lines[2], "a third stderr line"))).toMatch(
+				/^--json: the command result is not JSON data/,
+			);
 		});
 
 		it("keeps stderr() lines live while stdout() text is held", async () => {
@@ -889,7 +894,7 @@ describe("json", () => {
 				const lines = stdout.split("\n").slice(0, -1);
 				expect(lines).toHaveLength(2);
 				expect(lines[0]).toBe('{"type":"event","data":1}');
-				expect(JSON.parse(lines[1]!)).toMatchObject({
+				expect(JSON.parse(defined(lines[1], "a second stdout line"))).toMatchObject({
 					type: "error",
 					error: { message: expect.stringMatching(/^--json: an event is not JSON data/) },
 				});
@@ -908,7 +913,7 @@ describe("json", () => {
 			expect(exitCode).toBe(1);
 			const lines = stdout.split("\n").slice(0, -1);
 			expect(lines).toHaveLength(2);
-			expect(JSON.parse(lines[1]!)).toMatchObject({
+			expect(JSON.parse(defined(lines[1], "a second stdout line"))).toMatchObject({
 				type: "error",
 				error: { message: expect.stringMatching(/^--json: the command result is not JSON data/) },
 			});

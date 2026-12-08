@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { unwrap } from "../../tests/helpers.ts";
+import { defined, unwrap } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { ExtensionFlagDef } from "../api/extension.ts";
@@ -244,7 +244,9 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 		() =>
 			new Crust("cli")
 				.add(defineCommand("first", (c) => (captured = c)))
-				.add(defineCommand("second", () => captured!))
+				.add(
+					defineCommand("second", () => defined(captured, "the builder the first recipe captured")),
+				)
 				.snapshot(),
 	],
 	["unowned-key", () => new Crust("cli").flags({ a: hinted }).snapshot()],

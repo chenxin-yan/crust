@@ -99,12 +99,11 @@ export default defineConfig({
 					"typescript/no-explicit-any": "error",
 					"typescript/no-unsafe-argument": "error",
 					"typescript/no-unsafe-member-access": "error",
+					"typescript/no-non-null-assertion": "error",
 					// Vitest types its asymmetric matchers (`expect.any(Number)`) as `any` so that an expected value can hold them.
 					"typescript/no-unsafe-assignment": "off",
 					// `vi.fn(implementation)` takes its types from the implementation; bare `vi.fn()` only records calls.
 					"vitest/require-mock-type-parameters": "off",
-					// Fixtures index a result or an argument they have just checked or control.
-					"typescript/no-non-null-assertion": "off",
 					// Tests assert on a value after narrowing it by hand: a caught error's class, a parsed fixture, a deliberately wrong input.
 					"typescript/no-unsafe-type-assertion": "off",
 				},

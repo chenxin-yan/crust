@@ -5,13 +5,16 @@ import { which } from "@crustjs/utils/process";
 import { Terminal } from "@xterm/headless";
 import { describe, expect, it } from "vite-plus/test";
 
+import { defined } from "../src/test-helpers.ts";
+
 // The spinner animates on stderr while the task logs to stdout, both on one PTY.
 // Tests run on Node, which has no PTY, so a Bun fixture records the bytes and
 // xterm replays them into a screen.
-const bun = which("bun")!;
+const bunPath = which("bun");
 const fixtures = join(import.meta.dirname, "fixtures");
 
 async function screenAfter(columns: number, message: string): Promise<string> {
+	const bun = defined(bunPath, "bun on PATH");
 	const run = spawnSync(
 		bun,
 		[

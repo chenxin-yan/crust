@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { reapBoundedProcesses, runBoundedProcess } from "../../crust/tests/bounded-process.ts";
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
 import { man } from "../../man/src/index.ts";
-import { stubAgentOverridesUnset, withCwd } from "../tests/fixtures.ts";
+import { defined, stubAgentOverridesUnset, withCwd } from "../tests/fixtures.ts";
 import { skills } from "./extension.ts";
 import { installSkill } from "./install.ts";
 
@@ -78,7 +78,10 @@ async function writeSource(name: string, content = name, description = name): Pr
  * directory `writeSource` fills, since only an installed CLI repairs links before commands.
  */
 async function asInstalled<T>(run: () => Promise<T>): Promise<T> {
-	const execPath = Object.getOwnPropertyDescriptor(process, "execPath")!;
+	const execPath = defined(
+		Object.getOwnPropertyDescriptor(process, "execPath"),
+		"a property descriptor for process.execPath",
+	);
 	const getBuiltinModule = process.getBuiltinModule.bind(process);
 	Object.defineProperty(process, "execPath", {
 		...execPath,
@@ -529,7 +532,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		expect(exitCode, stderr).toBe(0);
 		const resultLine = stdout.match(/^RESULT (.+)$/m)?.[1];
 		expect(resultLine, stdout).toBeDefined();
-		const result = JSON.parse(resultLine!) as {
+		const result = JSON.parse(defined(resultLine, "a RESULT line in the output")) as {
 			repairErrors: Array<string>;
 			installErrors: Array<string>;
 			traeCnTarget: string;
