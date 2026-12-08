@@ -2,9 +2,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, expect, it } from "vite-plus/test";
+import { afterAll, describe, expect, it } from "vite-plus/test";
 
-import { importBudget } from "./perf-budget.ts";
+import { hasBun, importBudget, startupBudget } from "./perf-budget.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "crust-perf-budget-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -27,4 +27,26 @@ export const describe = (stats: Stats, entry: Dirent, name: Name) => join(name, 
 		deny: ["node:fs", join(dir, "types.ts")],
 	});
 	expect(startup).toContain("node:path");
+});
+
+it("a module the entry imports statically is not loaded on use", () => {
+	const eager = join(dir, "eager.ts");
+	writeFileSync(eager, "export const eager = 1;\n");
+	writeFileSync(join(dir, "static.ts"), 'import "./eager.ts";\n');
+	expect(() =>
+		importBudget({ name: "static import", entry: join(dir, "static.ts"), onUse: [eager] }),
+	).toThrow("does not reach only through import()");
+});
+
+describe.skipIf(!hasBun)("startupBudget", () => {
+	const entry = join(dir, "cli.ts");
+	writeFileSync(entry, 'process.getBuiltinModule("async_hooks");\n');
+	const cli = startupBudget({ name: "built-in names", entry });
+
+	it("counts a built-in read without its node: prefix", () => {
+		expect(() => cli.expectRun([], { doesNotLoad: ["node:async_hooks"] })).toThrow(
+			"loads modules it must not",
+		);
+		cli.expectRun([], { loads: ["node:async_hooks"] });
+	});
 });

@@ -3,13 +3,14 @@
 // states a budget as a contract; `name` heads every failure message.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterAll, beforeAll, expect, onTestFinished } from "vite-plus/test";
 
-export const hasBun: boolean = spawnSync("bun", ["--version"]).status === 0;
+export const hasBun: boolean = spawnSync("bun", ["--version"], { timeout: 30_000 }).status === 0;
 
 function bun(args: ReadonlyArray<string>, env?: NodeJS.ProcessEnv): string {
 	const result = spawnSync("bun", args, { encoding: "utf8", env, timeout: 60_000 });
@@ -90,6 +91,10 @@ process.getBuiltinModule = (id) => {
 };
 `;
 
+/** A built-in under its `node:` name, so `async_hooks` and `node:async_hooks` are one module. */
+const moduleName = (name: string) =>
+	isBuiltin(name) && !name.startsWith("node:") ? `node:${name}` : name;
+
 export type StartupBudget = {
 	name: string;
 	/** The CLI's source; built beside it, so the externals resolve from the package's node_modules. */
@@ -147,6 +152,8 @@ export function startupBudget(budget: StartupBudget): {
 					encoding: "utf8",
 					env: {
 						...process.env,
+						HOME: home,
+						USERPROFILE: home,
 						XDG_CONFIG_HOME: home,
 						XDG_STATE_HOME: home,
 						APPDATA: home,
@@ -161,13 +168,13 @@ export function startupBudget(budget: StartupBudget): {
 			}
 			const where = `startup budget "${budget.name}" for \`${args.join(" ")}\``;
 			expect(result.status, `${where} exited with ${result.status}:\n${result.stderr}`).toBe(0);
-			const loaded = new Set(result.stderr.match(/(?<=^loaded )\S+$/gmu));
+			const loaded = new Set(result.stderr.match(/(?<=^loaded )\S+$/gmu)?.map(moduleName));
 			expect(
-				(expected.doesNotLoad ?? []).filter((name) => loaded.has(name)),
+				(expected.doesNotLoad ?? []).filter((name) => loaded.has(moduleName(name))),
 				`${where} loads modules it must not`,
 			).toEqual([]);
 			expect(
-				(expected.loads ?? []).filter((name) => !loaded.has(name)),
+				(expected.loads ?? []).filter((name) => !loaded.has(moduleName(name))),
 				`${where} does not load modules it must`,
 			).toEqual([]);
 			return result;
@@ -235,7 +242,7 @@ export type ImportBudget = {
 	allow?: ReadonlyArray<string>;
 	/** Modules (absolute paths) or prefixes of packages and built-ins the entry must not import at startup. */
 	deny?: ReadonlyArray<string>;
-	/** Modules the entry must reach through import(), so loaded only on use. */
+	/** Modules the entry must reach through import() and not import at startup, so loaded only on use. */
 	onUse?: ReadonlyArray<string>;
 	/** Text no module the entry imports at startup may contain. */
 	absent?: ReadonlyArray<string>;
@@ -260,8 +267,8 @@ export function importBudget(budget: ImportBudget): ImportGraph & { startup: Set
 	).toEqual([]);
 	const onUse = graph.reach(budget.entry, "use");
 	expect(
-		(budget.onUse ?? []).filter((path) => !onUse.has(path)),
-		`${where} does not reach through import() modules it must`,
+		(budget.onUse ?? []).filter((path) => !onUse.has(path) || startup.has(path)),
+		`${where} does not reach only through import() modules it must`,
 	).toEqual([]);
 	for (const path of budget.absent ? startup : []) {
 		if (isAbsolute(path)) {
