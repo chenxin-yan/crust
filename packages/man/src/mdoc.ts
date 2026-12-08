@@ -134,7 +134,7 @@ export function renderCommandPage(
 		`.Dt ${dtTitle(name)} ${section}`,
 		".Os",
 		".Sh NAME",
-		`.Nm ${name}`,
+		`.Nm ${macroArgument(name)}`,
 		`.Nd ${ndArgument(description)}`,
 		".Sh SYNOPSIS",
 		".Bd -literal",
@@ -156,7 +156,7 @@ export function renderCommandPage(
 				`.Bl -tag -width ${Math.max(8, ...children.map((child) => commandLabel(child).length))}n`,
 			);
 			for (const child of children.toSorted(byName)) {
-				lines.push(`.It Nm ${commandLabel(child)}`);
+				lines.push(`.It Nm ${macroArgument(commandLabel(child))}`);
 				const body = formatDescription({
 					description: child.description?.trim(),
 					deprecated: child.deprecated,
@@ -194,7 +194,7 @@ export function renderCommandPage(
 		lines.push(".Sh ARGUMENTS", ".Bl -tag -width 12n");
 		for (const arg of command.args) {
 			const separator = arg.variadic === "afterDoubleDash" ? String.raw`Fl \- ` : "";
-			lines.push(`.It ${separator}Ar ${arg.name}${arg.variadic ? " ..." : ""}`);
+			lines.push(`.It ${separator}Ar ${macroArgument(arg.name)}${arg.variadic ? " ..." : ""}`);
 			// Not `arg` itself: an Extension's argument field may share a name formatDescription reads.
 			const body = formatDescription({
 				description: arg.description,
@@ -224,7 +224,7 @@ export function renderCommandPage(
 			".Sh SEE ALSO",
 			...related.map(
 				(page, index) =>
-					`.Xr ${manPageName(page)} ${section}${index < related.length - 1 ? " ," : ""}`,
+					`.Xr ${macroArgument(manPageName(page))} ${section}${index < related.length - 1 ? " ," : ""}`,
 			),
 		);
 	}
