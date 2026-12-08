@@ -43,7 +43,8 @@ async function visitedEntries(path: string, followFinal: boolean): Promise<Set<s
 	): Promise<string | undefined> => {
 		const { root } = parse(target);
 		let current = root === "" ? from : resolve(root);
-		const names = target.slice(root.length).split(/[\\/]/);
+		// A backslash separates components only on Windows; elsewhere it is part of a file name.
+		const names = target.slice(root.length).split(process.platform === "win32" ? /[\\/]/ : "/");
 		for (const [index, name] of names.entries()) {
 			if (name === "" || name === ".") {
 				continue;

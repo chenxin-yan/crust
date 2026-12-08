@@ -45,3 +45,14 @@ it("gives up on a link cycle instead of recursing forever", async () => {
 		"Too many symbolic links",
 	);
 });
+
+it.skipIf(process.platform === "win32")(
+	"keeps a backslash in a POSIX file name, where it is not a separator",
+	async () => {
+		const dir = join(tempRoot, String.raw`work\copy`);
+		await mkdir(join(dir, "skills"), { recursive: true });
+
+		await expect(resolvesThrough(join(dir, "skills"), dir)).resolves.toBe(true);
+		await expect(removalReaches(dir, join(dir, "skills"))).resolves.toBe(true);
+	},
+);
