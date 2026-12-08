@@ -38,7 +38,8 @@ export interface LockedFile {
 	 * One read, decide and replace, after the file's earlier mutations in the process and holding
 	 * its lock. `change` gets the file's object, `undefined` when there is no file, and returns the
 	 * keys to set, where `undefined` removes a key, or `undefined` to write nothing. It must not
-	 * be async. The file's other keys and their order are kept.
+	 * be async, and must not change `current` or anything in it: the file's other keys are written
+	 * back from it, as they are, in their order.
 	 *
 	 * @throws {CrustStoreError} `VALIDATION` when `change` returns anything but a plain object or
 	 *   `undefined`, a value that does not survive a JSON round trip, or a file over 16 MiB.
@@ -91,14 +92,18 @@ export function lockedFile(options: LockedFileOptions): LockedFile {
 						return;
 					}
 					if (!isPlainObject(changed)) {
+						// Refused, not awaited: a promise's own rejection would otherwise go unhandled.
+						void Promise.resolve(changed).catch(() => {});
 						throw validationError(filePath, "patch", [
 							{ path: "", message: "the change must be an object of keys, or undefined" },
 						]);
 					}
-					const next = { ...current, ...changed };
+					// Each value read once, so the values checked are the values written.
+					const set: StoreFileObject = { ...changed };
+					const next = { ...current, ...set };
 					// JSON reads back what it wrote only for JSON values. Another format's own values,
 					// such as a date, are its to write: only the keys being set are checked.
-					const issues = jsonInstabilityIssues(format === undefined ? next : changed);
+					const issues = jsonInstabilityIssues(format === undefined ? next : set);
 					if (issues.length > 0) {
 						throw validationError(filePath, "patch", issues);
 					}

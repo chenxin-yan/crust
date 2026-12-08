@@ -2,10 +2,12 @@
  * @module-tag windows
  * @module-tag macos
  */
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -65,6 +67,55 @@ describe("lockedFile", () => {
 		// @ts-expect-error -- what a JavaScript caller, or an async callback, may return
 		await expect(file.patch(change)).rejects.toMatchObject({ code: "VALIDATION" });
 		expect(await text()).toBe('{ "a": 1 }');
+	});
+
+	// Node ends a process on an unhandled rejection: the callback's own failure must not be one.
+	it("refuses a change that is a rejecting promise without leaving its rejection unhandled", () => {
+		const entry = pathToFileURL(join(import.meta.dirname, "index.ts")).href;
+		const script = `import { writeFileSync, readFileSync } from "node:fs";
+import { fileLock, lockedFile } from ${JSON.stringify(entry)};
+const file = lockedFile({ dirPath: ${JSON.stringify(tempDir)}, name: "doc", lock: fileLock() });
+writeFileSync(file.filePath, '{ "a": 1 }');
+const code = await file.patch(async () => { throw new Error("failed"); }).then(() => "none", (error) => error.code);
+await new Promise((resolve) => setTimeout(resolve, 50));
+console.log(code, readFileSync(file.filePath, "utf8"));`;
+		const result = spawnSync(
+			process.execPath,
+			["--unhandled-rejections=strict", "--input-type=module", "-e", script],
+			{ encoding: "utf8", timeout: 30_000 },
+		);
+		expect({ status: result.status, stdout: result.stdout, stderr: result.stderr }).toEqual({
+			status: 0,
+			stdout: 'VALIDATION { "a": 1 }\n',
+			stderr: "",
+		});
+	});
+
+	it("writes the values of the keys it checked, reading each of the change's keys once", async () => {
+		let written: unknown;
+		const file = lockedFile({
+			dirPath: tempDir,
+			name: "doc",
+			lock: fileLock(),
+			format: {
+				extension: "conf",
+				parse: JSON.parse,
+				stringify: (document) => {
+					written = document;
+					return JSON.stringify(document);
+				},
+			},
+		});
+		let reads = 0;
+		const change = {
+			get n() {
+				reads += 1;
+				return reads === 1 ? Number.NaN : 1;
+			},
+		};
+		await expect(file.patch(() => change)).rejects.toMatchObject({ code: "VALIDATION" });
+		expect(written).toBeUndefined();
+		expect(reads).toBe(1);
 	});
 
 	it.each([
@@ -129,21 +180,72 @@ describe("lockedFile", () => {
 		await expect(file.read()).rejects.toMatchObject({ code: "PARSE" });
 	});
 
-	it("queues with itself and with a store with a lock on the same file", async () => {
-		const file = open();
-		const store = createStore({
-			dirPath: tempDir,
-			name: "doc",
-			fields: { n: { type: "number" } },
-			lock: fileLock(),
-		});
-		await Promise.all([
-			file.patch(() => ({ a: 1 })),
-			store.patch({ n: 2 }),
-			file.patch(() => ({ b: 3 })),
-		]);
-		expect(await file.read()).toEqual({ a: 1, n: 2, b: 3 });
-	});
+	// A store's mutation held in its validator keeps the file's queue, and its lock, taken.
+	it.each([false, true])(
+		"queues in call order with a store on the same file, and an abort while queued rejects at once (strict: %s)",
+		async (isStrict) => {
+			const dirPath = join(tempDir, "private");
+			const lock = () => (isStrict ? strictLock() : fileLock());
+			let release!: () => void;
+			let entered!: () => void;
+			const inside = new Promise<void>((resolve) => {
+				entered = resolve;
+			});
+			const blocker = createStore({
+				dirPath,
+				name: "doc",
+				lock: lock(),
+				fields: {
+					n: {
+						type: "number",
+						validate: () =>
+							new Promise<void>((resolve) => {
+								release = resolve;
+								entered();
+							}),
+					},
+				},
+			});
+			const store = createStore({
+				dirPath,
+				name: "doc",
+				fields: { n: { type: "number" } },
+				lock: lock(),
+			});
+			const file = lockedFile({ dirPath, name: "doc", lock: lock() });
+			const seen: Array<string> = [];
+			const holding = blocker.patch({ n: 1 });
+			await inside;
+
+			const first = file.patch((current) => {
+				seen.push(`first saw ${String(current?.n)}`);
+				return { n: 10 };
+			});
+			const second = store.patch({ n: 2 });
+			const third = file.patch((current) => {
+				seen.push(`third saw ${String(current?.n)}`);
+				return undefined;
+			});
+			const reason = new Error("stop");
+			const controller = new AbortController();
+			const aborted = file.patch(
+				() => {
+					seen.push("aborted ran");
+					return { n: 99 };
+				},
+				{ signal: controller.signal },
+			);
+			controller.abort(reason);
+			await expect(aborted).rejects.toBe(reason);
+			await expect(file.remove({ signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+			expect(seen).toEqual([]);
+
+			release();
+			await Promise.all([holding, first, second, third]);
+			expect(seen).toEqual(["first saw 1", "third saw 2"]);
+			expect(await file.read()).toEqual({ n: 2 });
+		},
+	);
 
 	it("remove deletes the file, and with no directory is done without creating one", async () => {
 		const file = open();
@@ -155,33 +257,21 @@ describe("lockedFile", () => {
 		expect(existsSync(join(tempDir, "none"))).toBe(false);
 	});
 
-	it("an abort while queued rejects and changes nothing", async () => {
-		const file = open();
-		await file.patch(() => ({ a: 1 }));
-		const controller = new AbortController();
-		controller.abort(new Error("stop"));
-		await expect(file.remove({ signal: controller.signal })).rejects.toThrow("stop");
-		await expect(file.patch(() => ({ a: 2 }), { signal: controller.signal })).rejects.toThrow(
-			"stop",
-		);
-		expect(await file.read()).toEqual({ a: 1 });
-	});
-
 	it.each([
-		["a relative dirPath", { dirPath: "state", name: "doc" }],
-		["a name with a separator", { dirPath: "/tmp/x", name: "../doc" }],
-		["an empty name", { dirPath: "/tmp/x", name: " " }],
+		["a relative dirPath", { dirPath: "state", name: "doc" }, "state"],
+		["a name with a separator", { name: "../doc" }, "../doc"],
+		["an empty name", { name: " " }, " "],
 		[
 			"an extension of a lock file",
 			{
-				dirPath: "/tmp/x",
 				name: "doc",
 				format: { extension: "json.lock", parse: JSON.parse, stringify: JSON.stringify },
 			},
+			"doc.json.lock",
 		],
-	])("refuses %s with PATH", (_name, options) => {
-		expect(() => lockedFile({ ...options, lock: fileLock() })).toThrow(
-			expect.objectContaining({ code: "PATH" }),
+	])("refuses %s with PATH", (_name, options, path) => {
+		expect(() => lockedFile({ dirPath: tempDir, ...options, lock: fileLock() })).toThrow(
+			expect.objectContaining({ code: "PATH", details: { path } }),
 		);
 	});
 
@@ -228,7 +318,9 @@ describe("lockedFile", () => {
 			await created.patch(() => ({ a: 1 }));
 			expect((await stat(created.filePath)).mode & 0o777).toBe(0o600);
 			expect((await stat(join(tempDir, "new"))).mode & 0o777).toBe(0o700);
-			await mkdir(join(tempDir, "old"), { mode: 0o755 });
+			await mkdir(join(tempDir, "old"));
+			// Not through mkdir's mode, which the umask narrows.
+			await chmod(join(tempDir, "old"), 0o755);
 			const existing = strict(join(tempDir, "old"));
 			await existing.patch(() => ({ a: 1 }));
 			expect((await stat(existing.filePath)).mode & 0o777).toBe(0o600);
@@ -250,7 +342,8 @@ describe("lockedFile", () => {
 			const dir = join(tempDir, "s");
 			await mkdir(dir, { mode: 0o700 });
 			const file = strict(dir);
-			await writeFile(file.filePath, '{ "a": 1 }', { mode: 0o644 });
+			await writeFile(file.filePath, '{ "a": 1 }');
+			await chmod(file.filePath, 0o644);
 			const refused = { code: "PATH", details: { reason: "file" } };
 			await expect(file.read()).rejects.toMatchObject(refused);
 			await expect(file.patch(() => ({ a: 2 }))).rejects.toMatchObject(refused);
