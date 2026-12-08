@@ -351,7 +351,7 @@ Environment:
   Set DEPLOY_TOKEN before running.
 ```
 
-The callback runs when the app prepares. Its snapshot includes Extension commands and flags, but not Extension-contributed sections. See [`ExtensionSectionContribution`](/docs/api/types#extensionsectioncontribution) for validation and audience rules.
+From source the callback runs when the app prepares, on every run, so a mistake in a section shows at once. A CLI that `crust build` produced runs it once, when a command's documentation is first read (`--help`, `ctx.rootCommand`, `app.snapshot()`), so a callback that reads files costs an ordinary command nothing. Its snapshot includes Extension commands and flags, but not Extension-contributed sections. See [`ExtensionSectionContribution`](/docs/api/types#extensionsectioncontribution) for validation and audience rules.
 
 ## Build hooks
 

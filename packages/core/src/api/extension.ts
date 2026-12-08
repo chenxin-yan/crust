@@ -1031,7 +1031,11 @@ export interface ExtensionBuilder<
 		hook: ExtensionHook<"onError", Use, OF, MetaKeys>,
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
 
-	/** Contribute documentation sections computed from the prepared root snapshot. */
+	/**
+	 * Contribute documentation sections computed from the prepared root snapshot. The callback
+	 * runs at preparation from source, and in a built CLI once, when a command's documentation is
+	 * first read.
+	 */
 	sections(
 		contribute: (
 			snapshot: RootCommandSnapshot<MetaKeys>,

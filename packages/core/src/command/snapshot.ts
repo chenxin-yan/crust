@@ -718,6 +718,9 @@ function projectNode(
 	subCommands: Readonly<Record<string, CommandSnapshot>>,
 	authored = false,
 ): CommandSnapshot {
+	if (!authored) {
+		node.applySections?.();
+	}
 	const contributed = authored ? undefined : contributedSections.get(node);
 	const sections = contributed
 		? [...(node.meta.sections ?? []), ...contributed]
