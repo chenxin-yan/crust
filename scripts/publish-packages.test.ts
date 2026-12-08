@@ -28,7 +28,7 @@ const names = ["@fixture/library", "@fixture/platform-a", "@fixture/platform-b",
 
 function writeArchive(
 	file: string,
-	manifest: { name: string; version: string; publishConfig?: { tag: string } },
+	manifest: { name: string; version: string; tag?: string; publishConfig?: { tag: string } },
 ) {
 	const source = mkdtempSync(join(root, "archive-"));
 	mkdirSync(join(source, "package"));
@@ -201,21 +201,29 @@ describe("repository release upload", () => {
 		expect(JSON.parse(readFileSync(join(root, "registry.json"), "utf8"))).toEqual(names);
 	});
 
-	it.each(["next", "latest"])(
-		"refuses an ambient npm tag of %s before any registry request",
-		async (tag) => {
-			for (const flags of [[], ["--dry-run"]]) {
-				const result = await run({ npm_config_tag: tag }, flags);
-				expect(result.exitCode).not.toBe(0);
-				expect(result.stderr).toContain("npm's default tag");
-			}
-			expect(calls().map((args) => args[0])).toEqual(["config", "config"]);
-		},
-	);
+	it.each([
+		["next", {}],
+		["latest", {}],
+		// npm's JSON listing has no `tag = ` line to find.
+		["next", { npm_config_json: "true" }],
+	])("refuses an ambient npm tag of %s (%o) before any registry request", async (tag, output) => {
+		for (const flags of [[], ["--dry-run"]]) {
+			const result = await run({ npm_config_tag: tag, ...output }, flags);
+			expect(result.exitCode).not.toBe(0);
+			expect(result.stderr).toContain("npm's default tag");
+		}
+		expect(calls().map((args) => args[0])).toEqual(["config", "config"]);
+	});
+
+	it("accepts npm's long config listing, which prints the default tag", async () => {
+		const result = await run({ npm_config_long: "true" }, ["--dry-run"]);
+		expect(result.exitCode, result.stderr).toBe(0);
+	});
 
 	it.each([
 		["another package", { name: "@fixture/other", version: "1.0.0" }, "does not contain"],
 		["another version", { name: "@fixture/cli", version: "2.0.0" }, "does not contain"],
+		["a tag", { name: "@fixture/cli", version: "1.0.0", tag: "next" }, "npm's default tag"],
 		[
 			"a publishConfig tag",
 			{ name: "@fixture/cli", version: "1.0.0", publishConfig: { tag: "latest" } },

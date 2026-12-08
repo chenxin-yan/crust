@@ -273,9 +273,10 @@ async function readInventory(directory) {
 		if (packed?.name !== pkg.name || packed?.version !== pkg.version) {
 			throw new Error(`${pkg.file} does not contain ${pkg.name}@${pkg.version}.`);
 		}
-		if (packed.publishConfig?.tag !== undefined) {
+		// npm publishes under a manifest's own tag field before its configured tag.
+		if (packed.tag !== undefined || packed.publishConfig?.tag !== undefined) {
 			throw new Error(
-				`${pkg.name} sets publishConfig.tag; releases publish with npm's default tag.`,
+				`${pkg.name} sets tag or publishConfig.tag; releases publish with npm's default tag.`,
 			);
 		}
 	}
@@ -286,7 +287,8 @@ async function readInventory(directory) {
 // published version; any setting, even latest, lifts that refusal.
 async function assertDefaultNpmTag() {
 	// `npm config ls` lists every non-default setting, overridden ones prefixed with "; ".
-	const { stdout } = await runCommand(["npm", "config", "ls"]);
+	// Ambient json or long settings would change that listing.
+	const { stdout } = await runCommand(["npm", "config", "ls", "--json=false", "--long=false"]);
 	if (/^(?:; )?tag = /m.test(stdout)) {
 		throw new Error("Unset npm's tag setting: releases publish with npm's default tag.");
 	}
