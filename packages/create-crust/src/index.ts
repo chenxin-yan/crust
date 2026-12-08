@@ -71,9 +71,8 @@ function projectFiles(
 			"check:types": "tsc --noEmit",
 		},
 	};
-	if (runtime === "node") {
-		manifest.engines = { node: ">=24" };
-	}
+	// The oldest runtime Crust supports, which `crust build` also holds its compiler to.
+	manifest.engines = { [runtime]: corePkg.engines[runtime] };
 	manifest.dependencies = {
 		"@crustjs/core": `^${corePkg.version}`,
 		"@crustjs/extensions": `^${extensionsPkg.version}`,
@@ -81,7 +80,8 @@ function projectFiles(
 	const devDependencies: JsonObject = {
 		"@crustjs/crust": `^${crustPkg.version}`,
 		"@crustjs/testing": `^${testingPkg.version}`,
-		...(runtime === "bun" ? { "@types/bun": "latest" } : { "@types/node": "^24" }),
+		// That runtime's types, so code that type-checks runs on every version `engines` allows.
+		[`@types/${runtime}`]: corePkg.engines[runtime].replace(">=", "^"),
 		typescript: "^7.0.2",
 	};
 	if (runtime === "node" && artifact === "binary") {
@@ -95,9 +95,12 @@ function projectFiles(
 			lib: ["ESNext"],
 			types: [runtime],
 			target: "ESNext",
-			module: "Preserve",
+			// Node runs the source as written, with the types stripped: tsc has to resolve imports and
+			// reject syntax as Node does. Bun resolves like a bundler and compiles any TypeScript.
+			...(runtime === "node"
+				? { module: "NodeNext", moduleResolution: "NodeNext", erasableSyntaxOnly: true }
+				: { module: "Preserve", moduleResolution: "bundler" }),
 			moduleDetection: "force",
-			moduleResolution: "bundler",
 			allowImportingTsExtensions: true,
 			verbatimModuleSyntax: true,
 			noEmit: true,
