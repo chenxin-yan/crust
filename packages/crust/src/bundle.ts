@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { chmod, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { isAbsolute, join, posix, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -308,6 +309,12 @@ import { isDeepStrictEqual } from "node:util";
 const K = Symbol.for("crust.commandDefinition");
 const kept = [];
 const modules = {};
+// Without the properties set to undefined, which JSON leaves out and Core reads as absent.
+const set = (value) =>
+	Array.isArray(value) ? value.map(set)
+	: typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype
+		? Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [key, set(item)]))
+	: value;
 for (const [file, exported] of Object.entries(options.modules)) {
 	const reason = await (async () => {
 		let ns;
@@ -328,7 +335,7 @@ for (const [file, exported] of Object.entries(options.modules)) {
 			if (same) same.exportNames.push(exportName);
 			else stubs.push({ exportNames: [exportName], name: internal.name, meta: internal.meta });
 		}
-		if (!isDeepStrictEqual(JSON.parse(JSON.stringify(stubs)), stubs)) return "its command metadata is not plain data";
+		if (!isDeepStrictEqual(JSON.parse(JSON.stringify(stubs)), set(stubs))) return "its command metadata is not plain data";
 		modules[file] = stubs;
 		return undefined;
 	})();
@@ -579,10 +586,12 @@ export async function discoverLazyCommands(
 			kept: ["all command modules: crust.bunPlugins is set"],
 		};
 	}
-	const id = randomBytes(6).toString("hex");
-	const candidatesPath = join(settings.cwd, `.crust-lazy-${id}.json`);
-	const reportPath = join(settings.cwd, `.crust-lazy-${id}.report.json`);
-	const importPath = join(settings.cwd, `.crust-lazy-${id}.import.mjs`);
+	// Out of the project: a build that is killed cannot clean up after itself. The script imports
+	// command modules by absolute path, so where it is makes no difference to what they resolve.
+	const scratch = await mkdtemp(join(tmpdir(), "crust-lazy-"));
+	const candidatesPath = join(scratch, "candidates.json");
+	const reportPath = join(scratch, "report.json");
+	const importPath = join(scratch, "import.mjs");
 	const build: BunPluginDriverBuild = {
 		entrypoints: [entryPath],
 		minify: settings.minify,
@@ -700,9 +709,7 @@ export async function discoverLazyCommands(
 			),
 		};
 	} finally {
-		await rm(candidatesPath, { force: true });
-		await rm(reportPath, { force: true });
-		await rm(importPath, { force: true });
+		await rm(scratch, { recursive: true, force: true });
 	}
 }
 
@@ -977,9 +984,13 @@ async function importHoistedToStartup(
 	const module =
 		deferred.find((path) => importsStatically(path, specifier)) ??
 		[...modules.keys()].find((path) => importsStatically(path, specifier));
+	const name = module === undefined ? undefined : modules.get(module)?.name;
+	// A lazy command module's real module is listed under the stand-in plugin's namespace and by
+	// its absolute path: the message names the file as it names any other.
+	const real =
+		name === undefined ? undefined : /^crust-lazy-real:(.*)\?crust-lazy-real$/.exec(name);
 	return {
-		module:
-			(module === undefined ? undefined : modules.get(module)?.name) ?? entryPoints.join(", "),
+		module: real?.[1] ? relative(cwd, real[1]) : (name ?? entryPoints.join(", ")),
 		specifier,
 	};
 }

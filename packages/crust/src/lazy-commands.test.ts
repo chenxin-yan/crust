@@ -4,6 +4,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
+	readFileSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -44,6 +45,10 @@ describe("commandModuleSource", () => {
 		["optional chaining", 'const f = (o) => o?.a?.(1) ?? o?.["b"];\n'],
 		["an arrow that calls things", "const run = () => open().then((db) => db.close());\n"],
 		[
+			"a signed number and a negated literal",
+			"const RETRIES = -1;\nconst OFF = !1;\nconst T = `${-2}`;\n",
+		],
+		[
 			"plain data",
 			'const config = { name: "x", list: [1, "two", null, { deep: true }], tag: `v${1}` };\n',
 		],
@@ -53,6 +58,28 @@ describe("commandModuleSource", () => {
 			exports: { deploy: "deploy" },
 			exportsDefinition: true,
 		});
+	});
+
+	it("lets a module that calls defineCommand() on Core's namespace be lazy", () => {
+		expect(
+			commandModuleSource(
+				'import * as crust from "@crustjs/core";\nexport const more = crust.defineCommand("more", { description: "More" }, (c) => c).as("extra");\n',
+			),
+		).toEqual({ exports: { more: "more" }, exportsDefinition: true });
+	});
+
+	// Core's namespace is not a value to read as text, and its other members are not defineCommand.
+	it.each([
+		[
+			"converts Core's namespace",
+			"const t = `${crust}`;",
+			"const t reads crust as the module loads",
+		],
+		["calls another member of it", "const t = crust.other();", "runs code as it loads (const t)"],
+	])("keeps a module that %s eager", (_, body, reason) => {
+		expect(
+			commandModuleSource(`import * as crust from "@crustjs/core";\n${body}\n${deploy("1")}`),
+		).toMatchObject({ exports: {}, reason });
 	});
 
 	it.each([
@@ -217,6 +244,7 @@ describe("commandModuleSource", () => {
 			`const ALIASES = ["ship"];\nconst EXAMPLE = { text: "deploy now" };\n${metadata('"deploy", { description: `d`, aliases: ALIASES, examples: [EXAMPLE] }')}`,
 		],
 		["undefined", metadata('"deploy", { description: undefined }')],
+		["a signed number", metadata('"deploy", { description: "d", priority: -1 }')],
 		[
 			"a recipe in a local const",
 			`${core}const run = (c) => c;\nexport const deploy = defineCommand("deploy", run);\n`,
@@ -504,7 +532,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			self: `import { defineCommand } from "@crustjs/core";\nexport const self = defineCommand("self", {}, (c) => c.action(({ stdout }) => stdout(self.name)));\n`,
 			helper: `${command("helper")}export function format() {\n}\n`,
 			fallback: `import { defineCommand } from "@crustjs/core";\nexport default defineCommand("fallback", {}, (c) => c);\n`,
-			dated: `import { defineCommand } from "@crustjs/core";\nexport const dated = defineCommand("dated", { description: "d", when: undefined }, (c) => c);\n`,
+			dated: `import { defineCommand } from "@crustjs/core";\nexport const dated = defineCommand("dated", { description: "d", when: [undefined] }, (c) => c);\n`,
 			side: command("side", 'import "./polyfill.ts";\n'),
 			effect: command("effect", "globalThis.effect = 1;\n"),
 			backed: command("backed", 'import { ran } from "./cli.ts";\nconst other = () => ran;\n'),
@@ -849,6 +877,75 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			},
 		);
 		expect(result.stdout).toBe("hi\n");
+	}, 60_000);
+
+	// The source check allows both; the import check must agree, or a module stays eager unsaid.
+	it("loads on use a module with undefined metadata or a namespace import of Core", async () => {
+		const dir = project("forms", {
+			"unset.ts":
+				'import { defineCommand } from "@crustjs/core";\nexport const unset = defineCommand("unset", { description: undefined, aliases: ["u"] }, (c) => c.action(() => {}));\n',
+			"spaced.ts":
+				'import * as core from "@crustjs/core";\nexport const spaced = core.defineCommand("spaced", { description: "Spaced" }, (c) => c.action(() => {})).as("wide");\n',
+			"cli.ts":
+				'import { Crust } from "@crustjs/core";\nimport { unset } from "./unset.ts";\nimport { spaced } from "./spaced.ts";\nawait new Crust("forms", {}).add(unset, spaced).execute();\n',
+		});
+		const { modules, kept } = await discoverLazyCommands(
+			"node",
+			join(dir, "cli.ts"),
+			settings(dir),
+		);
+		expect(kept).toEqual([]);
+		expect(modules).toEqual({
+			[join(dir, "spaced.ts")]: [
+				{ exportNames: ["spaced"], name: "wide", meta: { description: "Spaced" } },
+			],
+			[join(dir, "unset.ts")]: [
+				{ exportNames: ["unset"], name: "unset", meta: { aliases: ["u"] } },
+			],
+		});
+	}, 60_000);
+
+	// A build that is killed cannot clean up, so what it can keep out of the project it does.
+	it("keeps its reports and import script out of the project", async () => {
+		const dir = project("tempfiles", {
+			"seen.ts":
+				'import { readdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nwriteFileSync(join(import.meta.dirname, "seen.json"), JSON.stringify(readdirSync(import.meta.dirname).sort()));\nexport const seen = true;\n',
+			"hello.ts": command(
+				"hello",
+				'import { seen } from "./seen.ts";\nconst other = () => seen;\n',
+			),
+			"cli.ts":
+				'import { Crust } from "@crustjs/core";\nimport { hello } from "./hello.ts";\nawait new Crust("tmp", {}).add(hello).execute();\n',
+		});
+		const { modules } = await discoverLazyCommands("node", join(dir, "cli.ts"), settings(dir));
+		expect(Object.keys(modules)).toEqual([join(dir, "hello.ts")]);
+		// What the project held while the import run loaded hello.ts.
+		const during: unknown = JSON.parse(readFileSync(join(dir, "seen.json"), "utf8"));
+		expect(during).toEqual(["cli.ts", "hello.ts", "node_modules", "seen.ts"]);
+	}, 60_000);
+
+	// The real module of a stand-in is listed under the stand-in plugin's own namespace.
+	it("names a lazy command module by its file when it cannot keep a static import", async () => {
+		const dir = project("external-required", {
+			"node_modules/fake-ext/package.json":
+				'{ "name": "fake-ext", "version": "1.0.0", "type": "module", "main": "index.js" }',
+			"node_modules/fake-ext/index.js": 'export const value = "ext";\n',
+			"big.ts":
+				'import { defineCommand } from "@crustjs/core";\nimport { value } from "fake-ext";\nexport const big = defineCommand("big", {}, (c) => c.action(({ stdout }) => stdout(value)));\n',
+			"cli.ts":
+				'import { Crust } from "@crustjs/core";\nawait new Crust("ext", {}).command("go", {}, (c) => c.action(() => void require("./big.ts"))).execute();\n',
+		});
+		const lazySettings = { ...settings(dir), external: ["fake-ext"] };
+		const { modules } = await discoverLazyCommands("node", join(dir, "cli.ts"), lazySettings);
+		expect(Object.keys(modules)).toEqual([join(dir, "big.ts")]);
+		await expect(
+			execScriptBuild("node", join(dir, "cli.ts"), join(dir, "out", "cli.js"), {
+				...lazySettings,
+				lazyCommands: modules,
+			}),
+		).rejects.toThrow(
+			"big.ts imports fake-ext with a static import, and the entry reaches big.ts only through import() or require().",
+		);
 	}, 60_000);
 
 	// From source the entry imports big.ts statically, so fake-ext loads at start-up; the one-file

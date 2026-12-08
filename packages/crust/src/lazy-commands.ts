@@ -50,6 +50,13 @@ const namesNoBinding = (parent: AnyNode | undefined, key: string): boolean => {
 	}
 };
 
+// `-1`, `+1`, `!0` or `~1`: a literal with a sign, which is as much a literal as one without.
+const signed = (node: AnyNode | null | undefined): boolean =>
+	node?.type === "UnaryExpression" &&
+	["-", "+", "!", "~"].includes(node.operator) &&
+	node.argument.type === "Literal" &&
+	!("regex" in node.argument && node.argument.regex);
+
 /**
  * Whether the source of a command module, as `Bun.Transpiler` prints it (types stripped), allows
  * a stub to stand in for it, judged on its syntax tree:
@@ -57,9 +64,9 @@ const namesNoBinding = (parent: AnyNode | undefined, key: string): boolean => {
  * - Top-level statements: `ImportDeclaration` with a specifier, `const` `VariableDeclaration`,
  *   `FunctionDeclaration`, and `ExportNamedDeclaration` of such a `const` or of specifiers
  *   without `source`.
- * - A top-level `const` initializer runs nothing by its shape: literals, identifiers, arrow and
+ * - A top-level `const` initializer runs nothing by its shape: literals (with a sign: `-1`, `!0`), identifiers, arrow and
  *   function expressions, object (without getters or setters) and array literals of these, and a
- *   `defineCommand()` call (imported from `@crustjs/core`) with any chain of method calls after
+ *   `defineCommand()` call (imported from `@crustjs/core`, by name or on its namespace) with any chain of method calls after
  *   it, each with such arguments. A template literal's substitutions and a computed key hold only what becomes text
  *   without running code (literals, templates of them, and `const`s of those): converting an
  *   object would call its `toString`.
@@ -94,9 +101,13 @@ export function commandModuleSource(js: string): CommandModuleSource {
 		};
 	}
 	const defineCommandNames = new Set<string>();
+	const coreNamespaces = new Set<string>();
 	for (const node of program.body) {
 		if (node.type === "ImportDeclaration" && node.source.value === "@crustjs/core") {
 			for (const specifier of node.specifiers) {
+				if (specifier.type === "ImportNamespaceSpecifier") {
+					coreNamespaces.add(specifier.local.name);
+				}
 				if (
 					specifier.type === "ImportSpecifier" &&
 					specifier.imported.type === "Identifier" &&
@@ -107,9 +118,20 @@ export function commandModuleSource(js: string): CommandModuleSource {
 			}
 		}
 	}
+	// `defineCommand`, or `core.defineCommand` on a namespace import: Core's own function either way.
+	const namesDefineCommand = (callee: AnyNode): boolean =>
+		callee.type === "Identifier"
+			? defineCommandNames.has(callee.name)
+			: callee.type === "MemberExpression" &&
+				!callee.computed &&
+				!callee.optional &&
+				callee.object.type === "Identifier" &&
+				coreNamespaces.has(callee.object.name) &&
+				callee.property.type === "Identifier" &&
+				callee.property.name === "defineCommand";
 	const definesCommand = (node: AnyNode | null | undefined): boolean =>
 		node?.type === "CallExpression" &&
-		((node.callee.type === "Identifier" && defineCommandNames.has(node.callee.name)) ||
+		(namesDefineCommand(node.callee) ||
 			(node.callee.type === "MemberExpression" && definesCommand(node.callee.object)));
 	const ownFunctions = new Set(
 		program.body.flatMap((node) => {
@@ -126,6 +148,8 @@ export function commandModuleSource(js: string): CommandModuleSource {
 		switch (node?.type) {
 			case "Literal":
 				return !("regex" in node && node.regex);
+			case "UnaryExpression":
+				return signed(node);
 			case "TemplateLiteral":
 				return node.expressions.every((expression) => primitive(expression, seen));
 			case "Identifier":
@@ -150,6 +174,8 @@ export function commandModuleSource(js: string): CommandModuleSource {
 			case "ArrowFunctionExpression":
 			case "FunctionExpression":
 				return true;
+			case "UnaryExpression":
+				return signed(node);
 			case "TemplateLiteral":
 				return node.expressions.every((expression) => primitive(expression));
 			case "ArrayExpression":
@@ -168,7 +194,7 @@ export function commandModuleSource(js: string): CommandModuleSource {
 			case "CallExpression": {
 				const callee = node.callee;
 				const chained =
-					(callee.type === "Identifier" && defineCommandNames.has(callee.name)) ||
+					namesDefineCommand(callee) ||
 					(callee.type === "MemberExpression" &&
 						!callee.computed &&
 						!callee.optional &&
@@ -353,6 +379,10 @@ export function commandModuleSource(js: string): CommandModuleSource {
 		switch (node.type) {
 			case "Literal":
 				return "regex" in node || "bigint" in node ? `the literal ${node.raw}` : undefined;
+			case "UnaryExpression":
+				return signed(node)
+					? variable(node.argument, seen)
+					: js.slice(node.start, node.end).split("\n")[0];
 			case "TemplateLiteral":
 				return node.expressions.map((expression) => variable(expression, seen)).find(Boolean);
 			case "ArrayExpression":
@@ -397,7 +427,7 @@ export function commandModuleSource(js: string): CommandModuleSource {
 			return undefined;
 		}
 		const [name, metadata] = node.arguments;
-		return node.callee.type === "MemberExpression"
+		return node.callee.type === "MemberExpression" && !namesDefineCommand(node.callee)
 			? (node.arguments.map((argument) => variable(argument, seen)).find(Boolean) ??
 					definitionReads(node.callee.object, seen))
 			: (variable(name, seen) ?? (recipe(metadata) ? undefined : variable(metadata, seen)));
@@ -443,7 +473,9 @@ export function commandModuleSource(js: string): CommandModuleSource {
 					)
 					.find(Boolean);
 			case "CallExpression":
-				return [node.callee, ...node.arguments].map(foreignName).find(Boolean);
+				return [...(namesDefineCommand(node.callee) ? [] : [node.callee]), ...node.arguments]
+					.map(foreignName)
+					.find(Boolean);
 			case "MemberExpression":
 				return foreignName(node.object);
 			default:
