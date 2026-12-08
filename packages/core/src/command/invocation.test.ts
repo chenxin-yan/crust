@@ -53,6 +53,26 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 		return { path, outDir };
 	}
 
+	// Vitest runs this under Node, whose stack is formatted when it is read, not when it is captured.
+	it("writes which file defines each command beside the snapshot", async () => {
+		const { path } = await stubBuildEnv();
+		vi.stubEnv(BUILD_OUT_DIR_ENV, undefined);
+		const here = defineCommand("here", (command) => command.action(() => {}));
+		const app = new Crust("sources")
+			.add(here, here.as("copy"))
+			.command("inline", (command) => command.action(() => {}));
+
+		await expect(app.execute({ argv: [], io })).rejects.toThrow("process.exit(0) was called");
+
+		const sources: unknown = JSON.parse(
+			await readFile(join(dirname(path), "command-sources.json"), "utf8"),
+		);
+		expect(sources).toEqual([
+			{ path: ["here"], file: expect.stringMatching(/invocation\.test\.ts$/) },
+			{ path: ["copy"], file: expect.stringMatching(/invocation\.test\.ts$/) },
+		]);
+	});
+
 	it("writes a snapshot, exits zero, and skips dispatch", async () => {
 		const { path } = await stubBuildEnv();
 		// No build output directory: the protocol still writes the snapshot.

@@ -445,11 +445,12 @@ function definingFile(): string | undefined {
 	try {
 		Error.prepareStackTrace = (_error, sites) => sites[0]?.getFileName();
 		Error.captureStackTrace(holder, defineCommand);
+		// Read before the formatter is put back: Node formats a stack when it is first read.
+		// A frame without a file, such as one in eval, leaves nothing to name.
+		return holder.stack || undefined;
 	} finally {
 		Error.prepareStackTrace = prepare;
 	}
-	// A frame without a file, such as one in eval, leaves nothing to name.
-	return holder.stack || undefined;
 }
 
 /** What `defineCommand()` and `.command()` take after the name: a recipe, or a config and a recipe. */
