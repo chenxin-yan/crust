@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { Crust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
+import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -300,7 +301,7 @@ await new Crust("release-cli", { version: release })
 				{ cwd: tmpDir, env: { APP_RELEASE: "run-time", APP_CHANNEL: "run-time" }, timeout: 10_000 },
 			);
 			expect(run.exitCode, run.stderr).toBe(0);
-			return JSON.parse(run.stdout.trim()) as JsonValue;
+			return parseJsonText(run.stdout.trim());
 		};
 
 		// The command line wins per key, its value everything after the first "="; the build

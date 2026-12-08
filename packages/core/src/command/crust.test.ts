@@ -5,13 +5,17 @@ import { getAmbientTerminalIO } from "@crustjs/utils/terminal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { defined, lineSink, unwrap } from "../../tests/helpers.ts";
+import { bagOf, defined, lineSink, messageOf, unwrap } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
-import type { ExtensionBuilder, ExtensionContext, ExtensionDefaults } from "../api/extension.ts";
+import type {
+	AnyExtension,
+	ExtensionBuilder,
+	ExtensionContext,
+	ExtensionDefaults,
+} from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type {
-	ArgsDef,
 	CommandValues,
 	FlagsDef,
 	NoKeys,
@@ -49,15 +53,22 @@ function captureDefaultIO(fds: { 1?: () => Array<string>; 2?: () => Array<string
 	}
 	const fs = process.getBuiltinModule("node:fs");
 	const writeSync = fs.writeSync;
-	const capture = (fd: number, buffer: Uint8Array, offset?: number) => {
+	// Vitest types the mock by the string overload of `writeSync`; Core calls the other one, bytes at an offset.
+	vi.spyOn(fs, "writeSync").mockImplementation((fd, buffer: string | Uint8Array, offset) => {
 		const lines = (fd === 1 || fd === 2) && fds[fd]?.();
 		if (!lines) {
-			return writeSync(fd, buffer, offset);
+			// One call per overload: the third argument is a file position for a string and an offset for bytes.
+			return typeof buffer === "string"
+				? writeSync(fd, buffer, offset)
+				: writeSync(fd, buffer, offset);
 		}
-		lines.push(Buffer.from(buffer.subarray(offset)).toString("utf8").replace(/\n$/, ""));
-		return buffer.length - (offset ?? 0);
-	};
-	vi.spyOn(fs, "writeSync").mockImplementation(capture as typeof writeSync);
+		if (typeof buffer === "string") {
+			throw new TypeError(`Expected bytes on descriptor ${fd}, got text`);
+		}
+		const start = offset ?? 0;
+		lines.push(Buffer.from(buffer.subarray(start)).toString("utf8").replace(/\n$/, ""));
+		return buffer.length - start;
+	});
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -488,6 +499,15 @@ describe("Crust .group()", () => {
 // .extend() — Runtime tests
 // ────────────────────────────────────────────────────────────────────────────
 
+/**
+ * An Extension the types reject where it is registered: it provides a Context that an earlier
+ * registration already provides. Core settles the repeat when the app is prepared.
+ */
+function unchecked(extension: AnyExtension): never {
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- passes the rejected Extension through, to reach what Core does with it at run time
+	return extension as never;
+}
+
 describe("Crust .extend()", () => {
 	it("deduplicates the same Extension object before hooks and Context setup", async () => {
 		let preRuns = 0;
@@ -514,8 +534,8 @@ describe("Crust .extend()", () => {
 		const base = new Crust("test").extend(extension).action(async ({ ctx }) => {
 			await ctx.resource;
 		});
-		// Duplicate ids are runtime-only; the cast bypasses the duplicate Context brand.
-		const app = base.extend(extension as never);
+		// Duplicate ids are runtime-only.
+		const app = base.extend(unchecked(extension));
 
 		await app.snapshot();
 		await unwrap(app.run([]));
@@ -573,18 +593,17 @@ describe("Crust .extend()", () => {
 	});
 
 	it("moves re-registered Extension providers to the last registration", async () => {
-		let value: string | undefined;
+		let value: unknown;
 		const fromA = defineContext("sharedProvider").setup(() => "A");
 		const fromB = defineContext("sharedProvider").setup(() => "B");
 		const a = defineExtension("provider-a").provide(fromA());
 		const b = defineExtension("provider-b").provide(fromB());
 		const app = new Crust("test")
 			.extend(a)
-			.extend(b as never)
-			.extend(a as never)
+			.extend(unchecked(b))
+			.extend(unchecked(a))
 			.action(async ({ ctx }) => {
-				const bag = ctx as { sharedProvider: Promise<string> };
-				value = await bag.sharedProvider;
+				value = await bagOf(ctx).sharedProvider;
 			});
 
 		await unwrap(app.run([]));
@@ -592,18 +611,18 @@ describe("Crust .extend()", () => {
 	});
 
 	it("replaces an inherited Extension provider on existing descendants", async () => {
-		let value: string | undefined;
+		let value: unknown;
 		const original = defineContext("resource").setup(() => "original");
 		const replacement = defineContext("resource").setup(() => "replacement");
 		const child = defineCommand("child", (command) =>
 			command.action(async ({ ctx }) => {
-				value = await (ctx as { resource: Promise<string> }).resource;
+				value = await bagOf(ctx).resource;
 			}),
 		);
 		const app = new Crust("test")
 			.extend(defineExtension("original-provider").provide(original()))
 			.add(child)
-			.extend(defineExtension("replacement-provider").provide(replacement()) as never);
+			.extend(unchecked(defineExtension("replacement-provider").provide(replacement())));
 
 		await unwrap(app.run(["child"]));
 		expect(value).toBe("replacement");
@@ -633,17 +652,11 @@ describe("Crust .extend()", () => {
 		const child = defineCommand("child", (command) =>
 			command.flags({ mode: { type: "string" } }).action(() => "ran"),
 		);
-		const addedBefore = new Crust("test")
-			.add(child)
-			.extend(first as never)
-			.extend(defineExtension(id) as never);
+		const addedBefore = new Crust("test").add(child).extend(first).extend(defineExtension(id));
 		const replaced = [
-			extended.extend(defineExtension(id) as never),
+			extended.extend(defineExtension(id)),
 			addedBefore,
-			new Crust("test")
-				.extend(first)
-				.add(child as never)
-				.extend(defineExtension(id) as never),
+			new Crust("test").extend(first).add(child).extend(defineExtension(id)),
 		];
 		for (const candidate of replaced) {
 			await expect(candidate.snapshot()).resolves.toBeDefined();
@@ -689,7 +702,7 @@ describe("Crust .extend()", () => {
 		// TypeScript rejects a command added before `.extend()` that demands either value,
 		// so this one reads it untyped.
 		const before = defineCommand("before", (command) =>
-			command.action(async ({ ctx }) => await (ctx as { value: Promise<unknown> }).value),
+			command.action(async ({ ctx }) => await bagOf(ctx).value),
 		);
 		const app = new Crust("test")
 			.provide(...providers)
@@ -763,7 +776,10 @@ describe("Extension application at prepare time", () => {
 				),
 			)
 			.onError((error) => {
-				errors.push((error as CrustError).code);
+				if (!(error instanceof CrustError)) {
+					throw error;
+				}
+				errors.push(error.code);
 				return () => {};
 			});
 		const verbose = defineExtension("verbose").flags({
@@ -2204,13 +2220,15 @@ describe("Extension setup, flag handlers, and noAction", () => {
 			.command("group", (command) => command)
 			.action(() => void seen.push("action"));
 
-		expect(await app.run([], {} as never)).toMatchObject({ status: "failed" });
+		// The types require the `file` argument and take no `stop` alone; the erased app takes any input.
+		const erased: AnyCrust = app;
+		expect(await erased.run([], {})).toMatchObject({ status: "failed" });
 		expect(seen).toEqual(["gate setup", "fallback setup", "preRun"]);
 		seen.length = 0;
 		await unwrap(app.run([], { args: { file: "x" } }));
 		expect(seen).toEqual(["gate setup", "fallback setup", "preRun", "action"]);
 		seen.length = 0;
-		expect(await app.run([], { flags: { stop: true } } as never)).toMatchObject({
+		expect(await erased.run([], { flags: { stop: true } })).toMatchObject({
 			status: "handled",
 			by: "gate",
 		});
@@ -2302,7 +2320,7 @@ function tagging(lines: Array<string>) {
 		text: (chunk: string | Uint8Array) => void lines.push(`text:${String(chunk).trimEnd()}`),
 		diag: (chunk: string | Uint8Array) => void lines.push(`diag:${String(chunk).trimEnd()}`),
 		result: (value: unknown) => void lines.push(`result:${JSON.stringify(value)}`),
-		error: (error: unknown) => void lines.push(`error:${(error as Error).message}`),
+		error: (error: unknown) => void lines.push(`error:${messageOf(error)}`),
 	};
 }
 
@@ -2481,10 +2499,10 @@ describe("Extension renderer", () => {
 					throw new Error("formatter failed");
 				},
 			}))
-			.onError((error) => void seen.push(`onError:${(error as Error).message}`))
+			.onError((error) => void seen.push(`onError:${messageOf(error)}`))
 			.postRun((_ctx, outcome) => {
 				if (outcome.status === "failed") {
-					seen.push(`postRun:${(outcome.error as Error).message}`);
+					seen.push(`postRun:${messageOf(outcome.error)}`);
 				}
 			});
 
@@ -2618,7 +2636,7 @@ describe("Extension renderer", () => {
 			if (!claim) {
 				return undefined;
 			}
-			return () => ctx.stderr(`claimed:${(error as Error).message}`);
+			return () => ctx.stderr(`claimed:${messageOf(error)}`);
 		});
 		const render = defineExtension("render").renderer(() => tagging(lines));
 		const app = new Crust("cli").extend(presenter, render).action(() => {
@@ -2684,7 +2702,7 @@ describe("Extension renderer", () => {
 		});
 
 		// Two failing cleanups reach Core as one SuppressedError; the renderer gets each failure.
-		cleanup = (error) => void lines.push(`cleanup:${(error as Error).message}`);
+		cleanup = (error) => void lines.push(`cleanup:${messageOf(error)}`);
 		expect(await executeTagged(app, [], lines)).toBe(1);
 		expect(lines).toEqual(["error:boom", "cleanup:db close failed", "cleanup:cache close failed"]);
 
@@ -2815,12 +2833,12 @@ describe("Extension onError hooks", () => {
 			order.push("presenter");
 			return () => {
 				order.push("presenter prints");
-				ctx.stderr(`pretty: ${(error as Error).message}`);
+				ctx.stderr(`pretty: ${messageOf(error)}`);
 			};
 		});
 		const later = defineExtension("later").onError((error, ctx) => {
 			order.push("later");
-			return () => ctx.stderr(`later: ${(error as Error).message}`);
+			return () => ctx.stderr(`later: ${messageOf(error)}`);
 		});
 
 		await failingApp().extend(first, presenter, later).execute({ argv: [] });
@@ -2938,7 +2956,7 @@ describe("Extension onError hooks", () => {
 			seen.push({
 				name: ctx.command.meta.name,
 				path: ctx.commandPath,
-				error: (error as Error).message,
+				error: messageOf(error),
 			});
 		});
 		const app = new Crust("cli")
@@ -3083,7 +3101,7 @@ describe("Crust .execute()", () => {
 
 		expect(process.exitCode).toBe(130);
 		expect(seen).toHaveLength(1);
-		expect((seen[0] as Error).name).toBe("AbortError");
+		expect(seen[0]).toMatchObject({ name: "AbortError" });
 		expect(stderrChunks.join("\n")).toContain("Operation cancelled");
 	});
 
@@ -3317,7 +3335,10 @@ describe("Crust .execute()", () => {
 			if (outcome.status !== "failed") {
 				return;
 			}
-			const escaping = outcome.error as { name: string; error: unknown; suppressed: unknown };
+			const escaping = outcome.error;
+			if (!(escaping instanceof Error && "suppressed" in escaping && "error" in escaping)) {
+				throw escaping;
+			}
 			expect(escaping.name).toBe("SuppressedError");
 			expect(escaping.suppressed).toBe(actionError);
 			expect(escaping.error).toBe(cleanupError);
@@ -3537,6 +3558,7 @@ describe("Crust .execute()", () => {
 							if (key !== "length") {
 								memberReads++;
 							}
+							// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a `get` trap is handed any key, and forwarding the read indexes the array with it
 							const member: unknown = target[key as keyof typeof target];
 							return member;
 						},
@@ -3734,12 +3756,11 @@ const invalidName = (name: string) => ({
 });
 
 describe("definition checks on config-built definitions", () => {
-	type DynamicDefs = Array<FlagsDef> & ArgsDef;
-	// SAFETY: adversarial fixtures deliberately model definitions received from untyped JavaScript.
-	const asDynamic = (value: unknown): DynamicDefs => value as DynamicDefs;
-	// A record alone: the argument members of `DynamicDefs` would read as flags named `schema` or `choices`.
-	const asDynamicFlags = (value: unknown): FlagsDef =>
-		defined(asDynamic(value)[0], "a flags record");
+	/** One flags record, as `.flags()` takes it. */
+	type DynamicFlags = readonly [object];
+	const asDynamicFlags = ([record]: DynamicFlags): FlagsDef =>
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the adversarial fixtures model a flags record received from untyped JavaScript, which nothing has checked
+		record as FlagsDef;
 	interface NamedFlagFixture {
 		readonly name: string;
 		readonly type: string;
@@ -3748,8 +3769,9 @@ describe("definition checks on config-built definitions", () => {
 		readonly env?: string | ReadonlyArray<string>;
 		readonly delimiter?: string;
 	}
-	// SAFETY: as above; each fixture keeps its name beside the definition, as config-built input would.
+	// Each fixture keeps its name beside the definition, as config-built input would.
 	const asFlags = (defs: ReadonlyArray<NamedFlagFixture>): FlagsDef =>
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above: unchecked definitions, some malformed on purpose
 		Object.fromEntries(defs.map(({ name, ...def }) => [name, def])) as FlagsDef;
 
 	it("accepts a short `=`, which `-=` still addresses", async () => {
@@ -3765,11 +3787,11 @@ describe("definition checks on config-built definitions", () => {
 
 	it("rejects malformed .flags() records on commands, Contexts, and Extensions", () => {
 		const attach = [
-			(input: unknown) => new Crust("cli").flags(asDynamicFlags(input)),
-			(input: unknown) => defineContext("cfg").flags(asDynamicFlags(input)),
-			(input: unknown) => defineExtension("cfg-ext").flags(asDynamicFlags(input)),
+			(input: DynamicFlags) => new Crust("cli").flags(asDynamicFlags(input)),
+			(input: DynamicFlags) => defineContext("cfg").flags(asDynamicFlags(input)),
+			(input: DynamicFlags) => defineExtension("cfg-ext").flags(asDynamicFlags(input)),
 		];
-		const cases: Array<[unknown, string, string | undefined]> = [
+		const cases: Array<[DynamicFlags, string, string | undefined]> = [
 			// A literal `__proto__` key sets the record's prototype instead of naming a flag.
 			[[{ __proto__: { type: "string" } }], "invalid-flags", undefined],
 			[[{ ["__proto__"]: { type: "string" } }], "reserved-spelling", "__proto__"],
@@ -3856,6 +3878,7 @@ describe("definition checks on config-built definitions", () => {
 
 describe("defineCommand from untyped callers", () => {
 	// The call is dispatched on whether the second argument is a function, as JavaScript sees it.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the signature untyped JavaScript sees: any arguments after the name, which the overloads reject
 	const untyped = defineCommand as (name: string, ...rest: Array<unknown>) => CommandDefinition;
 
 	it("runs the second argument when it is a recipe, ignoring a third", async () => {

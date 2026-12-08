@@ -3,8 +3,10 @@ import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 import { remarkNpm } from "fumadocs-core/mdx-plugins";
+import { VFile } from "vfile";
 import { expect, it, vi } from "vite-plus/test";
 
+import type { MdastRoot } from "../package-pages";
 import docsConfig from "../source.config";
 
 // HAST is checked by twoslash.test.ts; these tests only need the route's static configuration.
@@ -37,7 +39,7 @@ const { absoluteUrl } = await import("../src/lib/seo");
 
 it("sitemap lists each Fumadocs page once, including the docs index", async () => {
 	expect(source.getPage([])?.url).toBe("/docs");
-	// This route declares a context-free GET, not a handler factory.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TanStack types `handlers` as a map or a factory of handlers that take a request context; this route declares a map whose GET takes none.
 	const handlers = sitemap.options.server?.handlers as { GET: () => Promise<Response> };
 	const response = await handlers.GET();
 	const xml = await response.text();
@@ -82,6 +84,11 @@ it("every landing snippet the page renders exists on disk", async () => {
 	}
 });
 
+type JsxElement = Extract<MdastRoot["children"][number], { type: "mdxJsxFlowElement" }>;
+
+const attribute = (node: JsxElement, name: string) =>
+	node.attributes.find((entry) => entry.type === "mdxJsxAttribute" && entry.name === name)?.value;
+
 it("landing scaffold tabs match the Quick Start `npm` fence and share its group", async () => {
 	const quickStart = await readFile(
 		new URL("../content/docs/quick-start.mdx", import.meta.url),
@@ -89,40 +96,39 @@ it("landing scaffold tabs match the Quick Start `npm` fence and share its group"
 	);
 	const scaffoldLine = /```npm\n(.*)\n/.exec(quickStart)?.[1];
 	expect(scaffoldLine).toBe(SCAFFOLD_COMMANDS.npm);
-
-	// The mdast subtree, typed only as far as this test reads it.
-	interface Node {
-		type: string;
-		lang?: string;
-		name?: string;
-		value?: string;
-		attributes?: Array<{ type: string; name: string; value: unknown }>;
-		children?: Array<Node>;
+	if (scaffoldLine === undefined) {
+		throw new Error("Expected an `npm` fence in the Quick Start");
 	}
-	const tree: Node = {
+
+	const tree: MdastRoot = {
 		type: "root",
 		children: [{ type: "code", lang: "npm", value: scaffoldLine }],
 	};
 	// Same transform and options the docs build applies to that fence.
 	const remarkNpmOptions = { persist: { id: "package-manager" } };
 	expect(docsConfig.mdxOptions).toMatchObject({ remarkNpmOptions });
-	await remarkNpm(remarkNpmOptions)(tree as never, {} as never, () => {});
-	const attribute = (node: Node, name: string) =>
-		node.attributes?.find((entry) => entry.type === "mdxJsxAttribute" && entry.name === name)
-			?.value;
-	const tabs = tree.children?.[0];
-	expect(tabs?.name).toBe("CodeBlockTabs");
+	await remarkNpm(remarkNpmOptions)(tree, new VFile(), () => {});
+	const [tabs] = tree.children;
+	if (tabs?.type !== "mdxJsxFlowElement") {
+		throw new Error(`Expected the fence to become a JSX element, got ${tabs?.type}`);
+	}
+	expect(tabs.name).toBe("CodeBlockTabs");
 	const landingSource = await readFile(new URL("../src/routes/index.tsx", import.meta.url), "utf8");
 	const landingGroup = /const PACKAGE_MANAGER_GROUP_ID = "([^"]+)"/.exec(landingSource)?.[1];
 	expect(landingGroup).toBeDefined();
 	expect(landingSource).toMatch(/<Tabs\s[^>]*groupId=\{PACKAGE_MANAGER_GROUP_ID\}/);
-	expect(tabs && attribute(tabs, "groupId")).toBe(landingGroup);
+	expect(attribute(tabs, "groupId")).toBe(landingGroup);
 	const commands = Object.fromEntries(
-		(tabs?.children ?? []).flatMap((child) =>
-			child.name === "CodeBlockTab"
-				? [[attribute(child, "value"), child.children?.[0]?.value]]
-				: [],
-		),
+		tabs.children.flatMap((child) => {
+			if (!("name" in child) || child.name !== "CodeBlockTab") {
+				return [];
+			}
+			const [code] = child.children;
+			if (child.type !== "mdxJsxFlowElement" || code?.type !== "code") {
+				throw new Error(`Expected a tab to hold a code block, got ${child.type} > ${code?.type}`);
+			}
+			return [[attribute(child, "value"), code.value]];
+		}),
 	);
 	expect(commands).toEqual(SCAFFOLD_COMMANDS);
 });

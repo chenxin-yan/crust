@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
 import { Terminal } from "@xterm/headless";
 import { describe, expect, it } from "vite-plus/test";
@@ -31,10 +32,11 @@ async function screenAfter(columns: number, message: string): Promise<string> {
 			`PTY fixture failed (status ${run.status}, signal ${run.signal}):\n${run.stderr}`,
 		);
 	}
-	const { exitCode, output } = JSON.parse(run.stdout) as {
-		exitCode: number | null;
-		output: string;
-	};
+	const recording = parseJsonText(run.stdout);
+	if (!isJsonObject(recording) || typeof recording.output !== "string") {
+		throw new Error(`PTY fixture printed no recording:\n${run.stdout}`);
+	}
+	const { exitCode, output } = recording;
 	expect(exitCode).toBe(0);
 
 	const terminal = new Terminal({ cols: columns, rows: 20, allowProposedApi: true });

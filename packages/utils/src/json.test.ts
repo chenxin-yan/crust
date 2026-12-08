@@ -19,7 +19,10 @@ describe("parseJsonValue", () => {
 		const copy = parseJsonValue(value);
 
 		expect(copy).toEqual({ prompt: "enabled", nested: [{ b: 1 }] });
-		expect(Object.keys(copy as object)).toEqual(["prompt", "nested"]);
+		if (!isJsonObject(copy)) {
+			throw new Error("Expected the copy to be an object");
+		}
+		expect(Object.keys(copy)).toEqual(["prompt", "nested"]);
 		expect(JSON.stringify(copy)).toBe(JSON.stringify(value));
 	});
 

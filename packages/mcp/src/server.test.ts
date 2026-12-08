@@ -726,7 +726,7 @@ describe('discovery: "progressive"', () => {
 			),
 		);
 		const direct = await connect(app);
-		// SAFETY: a client that ignores the schema; the SDK's types forbid null.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test passes null arguments, as a client that ignores the schema does; the SDK's types forbid null.
 		await expect(direct.callTool({ name: "probe", arguments: null as never })).rejects.toThrow(
 			"Invalid tools/call request",
 		);

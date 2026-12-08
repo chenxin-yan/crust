@@ -21,6 +21,7 @@ import type { StoreFileObject } from "@crustjs/store";
 import { captureExecute, withEnv } from "@crustjs/testing";
 import { runInteractive } from "@crustjs/testing/interactive";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defineConfig } from "./config.ts";
@@ -423,7 +424,7 @@ describe("a setting only the project file may hold", () => {
 		const { config, app } = tool();
 		await config.set({ entry: "src/main.ts" }, { project: true });
 		expect(await config.get("entry")).toBe("src/main.ts");
-		// SAFETY: the compile error is covered in config.test-d.ts; this is the same rule at run time.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a project-only setting, which the types reject (config.test-d.ts covers the compile error), to check the same rule at run time
 		await expect(config.set({ entry: "x" } as never)).rejects.toThrow(
 			'config.json cannot set "entry"; it may set only: region, pager',
 		);
@@ -940,6 +941,14 @@ it("runs as if started in another folder with a -C Extension, wherever it is lis
 	expect(stdout).toBe("7\n");
 });
 
+/** The `properties` of a config file's JSON Schema. */
+function schemaProperties(schema: JsonObject): JsonObject {
+	if (!isJsonObject(schema.properties)) {
+		throw new Error("Expected the JSON Schema to hold properties");
+	}
+	return schema.properties;
+}
+
 it("describes a JSON file in its JSON Schema", () => {
 	const { config } = acme();
 	expect(config.jsonSchema()).toMatchObject({
@@ -952,7 +961,7 @@ it("describes a JSON file in its JSON Schema", () => {
 		additionalProperties: false,
 	});
 	// The project file's schema holds the settings that file may hold.
-	expect(Object.keys(config.jsonSchema({ project: true }).properties as object)).toEqual([
+	expect(Object.keys(schemaProperties(config.jsonSchema({ project: true })))).toEqual([
 		"$schema",
 		"region",
 		"replicas",
@@ -964,7 +973,7 @@ it("describes the settings the config was defined with, whatever its groups beco
 	const user: Record<"theme", { type: "string" }> = { theme: { type: "string" } };
 	const config = defineConfig({ name: "acme", user });
 	Reflect.deleteProperty(user, "theme");
-	expect(Object.keys(config.jsonSchema().properties as object)).toEqual(["$schema", "theme"]);
+	expect(Object.keys(schemaProperties(config.jsonSchema()))).toEqual(["$schema", "theme"]);
 });
 
 it("copies a list default into the JSON Schema item by item", () => {
@@ -977,9 +986,16 @@ it("copies a list default into the JSON Schema item by item", () => {
 			sparse: { type: "string", multiple: true, default: Array<string>(1) },
 		},
 	});
-	const { wrapped, sparse } = config.jsonSchema().properties as Record<string, { default: object }>;
-	expect(wrapped?.default).toEqual(["a"]);
-	expect(Object.hasOwn(sparse?.default ?? {}, 0)).toBe(true);
+	const { wrapped, sparse } = schemaProperties(config.jsonSchema());
+	if (!isJsonObject(wrapped) || !isJsonObject(sparse)) {
+		throw new Error("Expected a schema for each list setting");
+	}
+	expect(wrapped.default).toEqual(["a"]);
+	const sparseDefault = sparse.default;
+	if (typeof sparseDefault !== "object" || sparseDefault === null) {
+		throw new Error("Expected a list default for sparse");
+	}
+	expect(Object.hasOwn(sparseDefault, 0)).toBe(true);
 });
 
 it("states in the JSON Schema the bound it checked", () => {

@@ -2,6 +2,7 @@
  * @module-tag windows
  */
 import { spawnSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import {
 	chmodSync,
@@ -21,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { defined } from "../tests/helpers.ts";
 import { isErrnoException } from "./error.ts";
+import { parseJsonText } from "./json.ts";
 import {
 	getWindowsShimCommand,
 	openUrl,
@@ -103,6 +105,15 @@ function isRunning(pid: number): boolean {
 	} catch (error) {
 		return !isErrnoException(error) || (error.code !== "ESRCH" && error.code !== "ENOENT");
 	}
+}
+
+/** The PIDs a fixture process wrote to `file` as a JSON array. */
+function readPids(file: string): ReadonlyArray<number> {
+	const pids = parseJsonText(readFileSync(file, "utf8"));
+	if (!Array.isArray(pids) || !pids.every((pid) => typeof pid === "number")) {
+		throw new Error(`Expected an array of PIDs in ${file}`);
+	}
+	return pids;
 }
 
 /** A timed child's script: it holds a descendant on its pipes and records both PIDs in `pidFile`. */
@@ -209,12 +220,12 @@ ${exitParent ? "process.exit(0);" : "setTimeout(() => {}, 20000);"}`;
 					await expect(
 						runProcess(process.execPath, ["-e", script], { timeout: 2000 }),
 					).rejects.toThrow(/ did not exit within 2000 ms and was killed\.$/);
-					const pids = JSON.parse(readFileSync(pidsFile, "utf8")) as Array<number>;
+					const pids = readPids(pidsFile);
 					expect(pids).toHaveLength(2);
 					await vi.waitFor(() => expect(pids.filter(isRunning)).toEqual([]));
 				} finally {
 					try {
-						const pids = JSON.parse(readFileSync(pidsFile, "utf8")) as Array<number>;
+						const pids = readPids(pidsFile);
 						for (const pid of pids) {
 							if (isRunning(pid)) {
 								try {
@@ -290,7 +301,7 @@ process.exit(0);
 			const result = spawnSync(process.execPath, [host], { encoding: "utf8", timeout: 10_000 });
 			for (const pidFile of pidFiles) {
 				if (existsSync(pidFile)) {
-					pids.push(...(JSON.parse(readFileSync(pidFile, "utf8")) as Array<number>));
+					pids.push(...readPids(pidFile));
 				}
 			}
 			return { result, pids };
@@ -491,16 +502,18 @@ describe("which", () => {
 	});
 });
 
-type FakeChild = EventEmitter & { unref: ReturnType<typeof vi.fn> };
-
-function fakeLauncher(event: "spawn" | "error"): FakeChild {
-	const fake = Object.assign(new EventEmitter(), { unref: vi.fn() });
+/** A launcher's child process that emits `event` once spawned, and the `unref` it was given. */
+function fakeLauncher(event: "spawn" | "error") {
+	const unref = vi.fn();
+	const fake = new EventEmitter();
+	Object.assign(fake, { unref });
 	queueMicrotask(() =>
 		event === "spawn"
 			? fake.emit("spawn")
 			: fake.emit("error", Object.assign(new Error("spawn xdg-open ENOENT"), { code: "ENOENT" })),
 	);
-	return fake;
+	// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment, typescript/no-unsafe-type-assertion -- a ChildProcess needs a spawned process; openUrl only listens for "spawn"/"error" and calls unref()
+	return { child: fake as ChildProcess, unref };
 }
 
 describe("openUrl", () => {
@@ -523,10 +536,9 @@ describe("openUrl", () => {
 	});
 
 	it("passes an http or https URL as one argv element with no shell", async () => {
-		// SAFETY: openUrl only listens for "spawn"/"error" and calls unref().
 		const spawn = vi
 			.spyOn(childProcess, "spawn")
-			.mockImplementation(() => fakeLauncher("spawn") as never);
+			.mockImplementation(() => fakeLauncher("spawn").child);
 		const url = `https://example.com/a?b=1&calc.exe&c="; touch /tmp/pwn; "`;
 		expect(await openUrl(url)).toBe(true);
 		expect(await openUrl("http://example.com/")).toBe(true);
@@ -537,20 +549,19 @@ describe("openUrl", () => {
 	});
 
 	it("passes the launcher the URL it checked, not the string as given", async () => {
-		// SAFETY: openUrl only listens for "spawn"/"error" and calls unref().
 		const spawn = vi
 			.spyOn(childProcess, "spawn")
-			.mockImplementation(() => fakeLauncher("spawn") as never);
+			.mockImplementation(() => fakeLauncher("spawn").child);
 		expect(await openUrl(" https://example.com/")).toBe(true);
 		expect(defined(spawn.mock.calls[0], "a first spawn call")[1]).toContain("https://example.com/");
 	});
 
 	it("resolves false when the launcher is missing or cannot spawn, and detaches when it starts", async () => {
 		const spawn = vi.spyOn(childProcess, "spawn");
-		spawn.mockImplementation(() => fakeLauncher("error") as never);
+		spawn.mockImplementation(() => fakeLauncher("error").child);
 		expect(await openUrl("https://example.com/")).toBe(false);
 		const started = fakeLauncher("spawn");
-		spawn.mockImplementation(() => started as never);
+		spawn.mockImplementation(() => started.child);
 		expect(await openUrl("https://example.com/")).toBe(true);
 		expect(started.unref).toHaveBeenCalled();
 		spawn.mockImplementation(() => {

@@ -7,6 +7,7 @@ import { Server } from "node:http";
 import { connect } from "node:net";
 import type { Socket } from "node:net";
 
+import { isPlainObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -90,6 +91,28 @@ function waitFor(
 	return { onCallback, result };
 }
 
+/** The error a wait ended with; throws when it gave a value instead. */
+async function failureOf(result: ReturnType<typeof waitFor>["result"]): Promise<Error> {
+	const outcome = await result;
+	if (!("error" in outcome) || !(outcome.error instanceof Error)) {
+		throw new Error("Expected the wait to fail with an error", { cause: outcome });
+	}
+	return outcome.error;
+}
+
+/** The next connection the last session's listener accepts. */
+async function nextConnection(): Promise<Socket> {
+	const { server } = lastListener();
+	let accepted: Socket | undefined;
+	server.once("connection", (socket) => {
+		accepted = socket;
+	});
+	// `events.once` rejects on an `error` event, which a bare listener would wait through. It
+	// resolves untyped, so the listener above reads the socket.
+	await once(server, "connection");
+	return defined(accepted, "a connection");
+}
+
 const SECURITY_HEADERS = {
 	"referrer-policy": "no-referrer",
 	"cache-control": "no-store",
@@ -142,7 +165,7 @@ describe("createAuthorizationSession", () => {
 		[{ a: 1 }, "invalid-option"],
 	])("refuses extra %j without binding", async (extra, expected) => {
 		const { server } = await setupServer();
-		// SAFETY: untyped extra values on purpose.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Untyped extra values on purpose: the runtime check is under test.
 		expect(await configReason(createAuthorizationSession(server, { extra: extra as never }))).toBe(
 			expected,
 		);
@@ -204,8 +227,8 @@ describe("createAuthorizationSession", () => {
 		"refuses the resource %j",
 		async (resource) => {
 			const { server } = await setupServer();
-			// SAFETY: untyped resource values on purpose.
 			expect(
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Untyped resource values on purpose: the runtime check is under test.
 				await configReason(createAuthorizationSession(server, { resource: resource as never })),
 			).toBe("invalid-option");
 		},
@@ -224,7 +247,7 @@ describe("createAuthorizationSession", () => {
 		[{ scope: "" }],
 	])("refuses %j before listening", async (options) => {
 		const { server } = await setupServer();
-		// SAFETY: untyped options on purpose.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Untyped options on purpose: the runtime check is under test.
 		expect(await configReason(createAuthorizationSession(server, options as never))).toBe(
 			"invalid-option",
 		);
@@ -256,18 +279,15 @@ describe("createAuthorizationSession", () => {
 	it("falls back to [::1] only when 127.0.0.1 cannot bind", async () => {
 		// oxlint-disable-next-line typescript/unbound-method -- The stand-in below replaces the prototype's method and applies this one to the server it is called on.
 		const original = Server.prototype.listen;
-		vi.spyOn(Server.prototype, "listen").mockImplementation(function (
-			this: Server,
-			...args: Array<unknown>
-		) {
-			const [options] = args as [{ host?: string }];
-			if (options?.host === "127.0.0.1") {
+		vi.spyOn(Server.prototype, "listen").mockImplementation(function (this: Server, ...args) {
+			const options: unknown = args[0];
+			if (isPlainObject(options) && options.host === "127.0.0.1") {
 				process.nextTick(() =>
 					this.emit("error", Object.assign(new Error("unavailable"), { code: "EADDRNOTAVAIL" })),
 				);
 				return this;
 			}
-			return (original as (...a: Array<unknown>) => Server).apply(this, args);
+			return original.apply(this, args);
 		});
 		const session = await open({ hosts: ["127.0.0.1", "::1"] });
 		expect(session.redirectUri).toMatch(/^http:\/\/\[::1\]:\d+\/callback$/);
@@ -434,9 +454,9 @@ describe("createAuthorizationSession", () => {
 			callbackPath(session.redirectUri, { error: "access_denied", state: session.state }),
 		);
 		expect(response.status).toBe(400);
-		const { error } = (await result) as { error: OAuthError };
+		const error = await failureOf(result);
 		expect(error).toBeInstanceOf(OAuthError);
-		expect(error.code).toBe("access_denied");
+		expect(error).toMatchObject({ code: "access_denied" });
 		expect(onCallback).not.toHaveBeenCalled();
 	});
 
@@ -451,9 +471,9 @@ describe("createAuthorizationSession", () => {
 				iss: "https://evil.example",
 			}),
 		);
-		const { error } = (await result) as { error: IssuerMismatchError };
+		const error = await failureOf(result);
 		expect(error).toBeInstanceOf(IssuerMismatchError);
-		expect(error.reason).toBe("mismatch");
+		expect(error).toMatchObject({ reason: "mismatch" });
 		expect(onCallback).not.toHaveBeenCalled();
 	});
 
@@ -461,9 +481,7 @@ describe("createAuthorizationSession", () => {
 		const session = await open();
 		const mismatch = waitFor(session);
 		await rawRequest(session.redirectUri, good(session, { iss: "https://evil.example" }));
-		expect(((await mismatch.result) as { error: unknown }).error).toBeInstanceOf(
-			IssuerMismatchError,
-		);
+		expect(await failureOf(mismatch.result)).toBeInstanceOf(IssuerMismatchError);
 		expect(mismatch.onCallback).not.toHaveBeenCalled();
 		const matching = await open();
 		const accepted = waitFor(matching);
@@ -479,9 +497,9 @@ describe("createAuthorizationSession", () => {
 		expect(session.server.issPolicy).toBe("required");
 		const { onCallback, result } = waitFor(session);
 		await rawRequest(session.redirectUri, good(session));
-		const { error } = (await result) as { error: IssuerMismatchError };
+		const error = await failureOf(result);
 		expect(error).toBeInstanceOf(IssuerMismatchError);
-		expect(error.reason).toBe("missing");
+		expect(error).toMatchObject({ reason: "missing" });
 		expect(onCallback).not.toHaveBeenCalled();
 	});
 
@@ -494,9 +512,7 @@ describe("createAuthorizationSession", () => {
 		const other = await open();
 		const mismatch = waitFor(other);
 		await rawRequest(other.redirectUri, good(other, { iss: `${other.issuer}/` }));
-		expect(((await mismatch.result) as { error: unknown }).error).toBeInstanceOf(
-			IssuerMismatchError,
-		);
+		expect(await failureOf(mismatch.result)).toBeInstanceOf(IssuerMismatchError);
 	});
 
 	it("accepts a missing iss for one pinned issuer", async () => {
@@ -626,8 +642,7 @@ describe("createAuthorizationSession", () => {
 			callbackPath(session.redirectUri, { error: "access_denied", state: session.state }),
 		);
 		expect(response.body).toContain("Sign-in failed");
-		const { error } = (await result) as { error: OAuthError };
-		expect(error.code).toBe("access_denied");
+		expect(await failureOf(result)).toMatchObject({ code: "access_denied" });
 		expect(await isClosed(session.redirectUri)).toBe(true);
 	});
 
@@ -737,7 +752,7 @@ describe("createAuthorizationSession", () => {
 				(value) => ({ value }),
 				(error: unknown) => ({ error }),
 			);
-			const accepted = once(lastListener().server, "connection");
+			const accepted = nextConnection();
 			const browser = connect(Number(new URL(session.redirectUri).port), "127.0.0.1");
 			browser.on("error", () => {});
 			await once(browser, "connect");
@@ -746,7 +761,7 @@ describe("createAuthorizationSession", () => {
 			);
 			await vi.waitFor(() => expect(onCallback).toHaveBeenCalled());
 			// The user closes the tab: the server sees the connection end before the page is ready.
-			const [socket] = (await accepted) as [Socket];
+			const socket = await accepted;
 			const serverClosed = once(socket, "close");
 			browser.destroy();
 			await serverClosed;
@@ -764,7 +779,7 @@ describe("createAuthorizationSession", () => {
 		const waiting = session
 			.wait(onCallback, { timeoutMs: 60_000 })
 			.catch((error: unknown) => error);
-		const accepted = once(lastListener().server, "connection");
+		const accepted = nextConnection();
 		const browser = connect(Number(new URL(session.redirectUri).port), "127.0.0.1");
 		browser.on("error", () => {});
 		await once(browser, "connect");
@@ -772,7 +787,7 @@ describe("createAuthorizationSession", () => {
 			`GET ${good(session)} HTTP/1.1\r\nHost: ${new URL(session.redirectUri).host}\r\n\r\n`,
 		);
 		await vi.waitFor(() => expect(onCallback).toHaveBeenCalled());
-		const [socket] = (await accepted) as [Socket];
+		const socket = await accepted;
 		const serverClosed = once(socket, "close");
 		browser.destroy();
 		await serverClosed;
@@ -909,7 +924,7 @@ describe("createAuthorizationSession", () => {
 			session.redirectUri,
 			callbackPath(session.redirectUri, { error: "invalid_request", state: session.state }),
 		);
-		expect(((await result) as { error: OAuthError }).error.code).toBe("invalid_request");
+		expect(await failureOf(result)).toMatchObject({ code: "invalid_request" });
 		expect(listenLoopback).toHaveBeenCalledTimes(1);
 		await expect(session.wait(async () => "x")).rejects.toMatchObject({ reason: "already-used" });
 	});

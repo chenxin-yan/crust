@@ -3,7 +3,6 @@ import { once } from "node:events";
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -17,7 +16,7 @@ import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
-import { jsonObject } from "../tests/helpers.ts";
+import { jsonObject, portOf } from "../tests/helpers.ts";
 import { fetchNextPage } from "./client.ts";
 import type { ApiAuth } from "./client.ts";
 import { defineApi } from "./define-api.ts";
@@ -111,14 +110,18 @@ function buildApp(options: BuildOptions = {}) {
 async function listen(handler: RequestListener) {
 	const server = createServer(handler).listen(0, "127.0.0.1");
 	await once(server, "listening");
-	const { port } = server.address() as AddressInfo;
 	return {
-		url: `http://127.0.0.1:${port}`,
+		url: `http://127.0.0.1:${portOf(server)}`,
 		close: () => {
 			server.closeAllConnections();
 			server.close();
 		},
 	};
+}
+
+/** The JSON object of a page, as a `paginate` function reads it. */
+async function pageOf(response: Response) {
+	return jsonObject(parseJsonText(await response.text()), "the page");
 }
 
 afterEach(() => {
@@ -416,6 +419,7 @@ describe("the spec", () => {
 	])("is a DEFINITION error as %s: specs are pinned, never fetched", (_, value) => {
 		let error: unknown;
 		try {
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test passes a `spec` that is neither a file: URL nor a plain object, which the option's type rejects.
 			defineApi({ spec: value as never, baseUrl: "https://api.example.com" });
 		} catch (error_) {
 			error = error_;
@@ -884,8 +888,14 @@ describe("api <path>", () => {
 		);
 		const app = buildApp({
 			paginate: async (response) => {
-				const { next } = (await response.json()) as { next?: string };
-				return next === undefined ? undefined : { path: next };
+				const { next } = await pageOf(response);
+				if (next === undefined) {
+					return undefined;
+				}
+				if (typeof next !== "string") {
+					throw new Error("Expected the page's next to be a string");
+				}
+				return { path: next };
 			},
 		});
 		const { stdout, exitCode } = await captureExecute(app, ["api", "/users", "--paginate"]);
@@ -943,7 +953,7 @@ describe("api <path>", () => {
 		const calls = stubFetch(({ body }) => new Response(body ?? "{}"));
 		const app = buildApp({
 			paginate: async (response) => {
-				const { cursor } = (await response.json()) as { cursor?: number };
+				const { cursor } = await pageOf(response);
 				return cursor === 1
 					? { path: "/search", init: { method: "POST", body: '{"cursor":2}' } }
 					: undefined;
@@ -981,7 +991,7 @@ describe("api <path>", () => {
 		const app = buildApp({
 			auth: () => ({ "X-Api-Key": "auth-key" }),
 			paginate: async (response) =>
-				((await response.json()) as { page: number }).page === 1
+				(await pageOf(response)).page === 1
 					? { path: "https://evil.example.com/page2" }
 					: undefined,
 		});
@@ -1121,9 +1131,12 @@ describe("api <path>", () => {
 			expect(outcome.status).toBe("failed");
 			const error = outcome.status === "failed" ? outcome.error : undefined;
 			expect(error).toBeInstanceOf(CrustError);
-			expect((error as CrustError).cause).toBeUndefined();
-			expect((error as CrustError).details).toEqual({ flag: "header" });
-			expect(JSON.stringify((error as CrustError).toJSON())).not.toContain("s3cr3t");
+			if (!(error instanceof CrustError)) {
+				throw error;
+			}
+			expect(error.cause).toBeUndefined();
+			expect(error.details).toEqual({ flag: "header" });
+			expect(JSON.stringify(error.toJSON())).not.toContain("s3cr3t");
 		},
 	);
 
@@ -1388,8 +1401,8 @@ describe("api with json()", () => {
 			["/users", '[{"name":"ada","lng":0}]\n'],
 			["/text", '"plain\\n"\n'],
 			["/empty", ""],
-		]) {
-			expect(await captureExecute(jsonApp(), ["api", path as string, "--json"])).toEqual({
+		] as const) {
+			expect(await captureExecute(jsonApp(), ["api", path, "--json"])).toEqual({
 				stdout,
 				stderr: "",
 				exitCode: 0,

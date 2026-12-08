@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { defined, unwrap } from "../../tests/helpers.ts";
+import { bagOf, defined, unwrap } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import type { AnyCrust } from "../command/crust.ts";
 import type { RunOutcome } from "../command/typed-run.ts";
@@ -192,13 +192,6 @@ describe("Crust .provide()", () => {
 		expect(await app.run(["status"])).toMatchObject({ status: "completed", result: false });
 	});
 });
-
-type RuntimeBag = Readonly<Record<string, Promise<unknown>>>;
-
-/** A Context bag as the runtime has it: the types hide the Contexts a callback has not declared or cannot read yet. */
-function bagOf(bag: RuntimeBag): RuntimeBag {
-	return bag;
-}
 
 const apiKey = defineFlag({ type: "string", short: "k", aliases: ["token"] });
 
@@ -1237,6 +1230,7 @@ describe("Context setup dependencies", () => {
 			.setup(async ({ ctx }) => await ctx.config);
 		// The `.of()` value needs nothing, so preparing the app demands no config; the read fails.
 		const app = new Crust("cli")
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- provides `report` without the `config` its setup reads, which the types reject, to reach the run-time check
 			.provide(db.of("fake"), report() as never)
 			.action(async ({ ctx }) => await (ctx as Record<string, Promise<unknown>>).report);
 

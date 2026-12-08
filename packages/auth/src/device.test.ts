@@ -104,7 +104,7 @@ describe("startDeviceFlow", () => {
 			const flow = await start();
 			const error = await settle(flow.poll(), 20_000);
 			expect(error).toBeInstanceOf(OAuthError);
-			expect((error as OAuthError).code).toBe(code === "foo" ? "unknown" : code);
+			expect(error).toMatchObject({ code: code === "foo" ? "unknown" : code });
 			expect(pollTimes).toHaveLength(1);
 		},
 	);
@@ -143,7 +143,7 @@ describe("startDeviceFlow", () => {
 		await vi.advanceTimersByTimeAsync(1);
 		const error = await result;
 		expect(error).toBeInstanceOf(OAuthError);
-		expect((error as OAuthError).code).toBe("expired_token");
+		expect(error).toMatchObject({ code: "expired_token" });
 		expect(pollTimes).toHaveLength(2);
 	});
 
@@ -329,7 +329,7 @@ describe("startDeviceFlow", () => {
 		});
 		const error = await listed.start().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(OAuthConfigError);
-		expect((error as OAuthConfigError).reason).toBe("unsupported");
+		expect(error).toMatchObject({ reason: "unsupported" });
 		const missing = await deviceSetup(DEVICE, [], {
 			metadata: { device_authorization_endpoint: undefined },
 		});

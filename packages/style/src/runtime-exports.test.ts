@@ -19,14 +19,22 @@ afterEach(() => {
 	});
 });
 
-const environments = [
+const colorVariables = ["NO_COLOR", "FORCE_COLOR", "COLORTERM", "TERM"] as const;
+
+interface Environment {
+	readonly name: string;
+	readonly isTTY: boolean;
+	readonly env: { readonly [Variable in (typeof colorVariables)[number]]?: string };
+}
+
+const environments: ReadonlyArray<Environment> = [
 	{ name: "TTY", isTTY: true, env: {} },
 	{ name: "TTY with NO_COLOR", isTTY: true, env: { NO_COLOR: "1" } },
 	{ name: "TTY with TERM=dumb", isTTY: true, env: { TERM: "dumb" } },
 	{ name: "non-TTY", isTTY: false, env: {} },
 	{ name: "non-TTY with FORCE_COLOR=1", isTTY: false, env: { FORCE_COLOR: "1" } },
 	{ name: "TTY with FORCE_COLOR=0", isTTY: true, env: { FORCE_COLOR: "0" } },
-] as const;
+];
 
 describe("runtime exports", () => {
 	it("exports plain functions that do not chain", () => {
@@ -41,8 +49,8 @@ describe("runtime exports", () => {
 	});
 
 	it.each(environments)("matches the default style instance ($name)", ({ isTTY, env }) => {
-		for (const key of ["NO_COLOR", "FORCE_COLOR", "COLORTERM", "TERM"] as const) {
-			vi.stubEnv(key, env[key as keyof typeof env]);
+		for (const key of colorVariables) {
+			vi.stubEnv(key, env[key]);
 		}
 		Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: isTTY });
 

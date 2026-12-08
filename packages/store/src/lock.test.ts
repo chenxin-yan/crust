@@ -31,14 +31,14 @@ const unreadable = vi.hoisted(() => new Set<string>());
 const readFailures = vi.hoisted(() => new Map<string, number>());
 vi.mock("node:fs/promises", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:fs/promises")>();
-	const lstat: typeof actual.lstat = (async (path: string, options?: never) => {
+	const lstat = async (path: string, options?: never) => {
 		fsTrace.push(`lstat ${path}`);
 		try {
 			return await actual.lstat(path, options);
 		} finally {
 			duringLstat.get(path)?.();
 		}
-	}) as typeof actual.lstat;
+	};
 	const tracedChmod: typeof actual.chmod = async (path, mode) => {
 		fsTrace.push(`chmod ${String(path)}`);
 		return actual.chmod(path, mode);
@@ -56,7 +56,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 		}
 		return actual.rm(path, options);
 	};
-	const readFile = (async (path: string, options?: never) => {
+	const readFile = async (path: string, options?: never) => {
 		if (unreadable.has(path)) {
 			throw Object.assign(new Error("EACCES"), { code: "EACCES" });
 		}
@@ -66,7 +66,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 			throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
 		}
 		return actual.readFile(path, options);
-	}) as typeof actual.readFile;
+	};
 	const open = async (...args: Parameters<typeof actual.open>) => {
 		const path = String(args[0]);
 		const handle = await actual.open(...args);

@@ -6,6 +6,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { isErrnoException } from "@crustjs/utils/error";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { expect, vi } from "vite-plus/test";
@@ -33,6 +34,8 @@ import type {
 	TokenSourceOptions,
 } from "../src/types.ts";
 
+export { portOf } from "./fixtures/shared.ts";
+
 let counter = 0;
 
 /** The value, or an error that names what was missing. */
@@ -47,6 +50,27 @@ export function defined<T>(value: T | null | undefined, what: string): T {
 export function uniqueIssuer(path = ""): string {
 	counter += 1;
 	return `https://as-${counter}-${process.pid}.example${path}`;
+}
+
+/** The error `promise` rejects with; throws when it resolves, or rejects with something else. */
+export async function rejection(promise: Promise<unknown>): Promise<Error> {
+	return promise.then(
+		() => {
+			throw new Error("Expected a rejection");
+		},
+		(error: unknown) => {
+			if (error instanceof Error) {
+				return error;
+			}
+			throw error;
+		},
+	);
+}
+
+/** The form a request posts; empty when its body is not a form. */
+export function formBody(init: RequestInit): URLSearchParams {
+	// oxlint-disable-next-line @nkzw/no-instanceof -- `RequestInit.body` is the `BodyInit` union, and Node and Bun expose no brand predicate for `URLSearchParams`.
+	return new URLSearchParams(init.body instanceof URLSearchParams ? init.body : "");
 }
 
 export interface RecordedRequest {
@@ -82,8 +106,7 @@ export function fakeFetch(routes: Record<string, Handler>): FakeFetch {
 			url,
 			method: init.method ?? "GET",
 			headers: new Headers(init.headers),
-			// oxlint-disable-next-line @nkzw/no-instanceof -- `RequestInit.body` is the `BodyInit` union, and Node and Bun expose no brand predicate for `URLSearchParams`.
-			body: new URLSearchParams(init.body instanceof URLSearchParams ? init.body : ""),
+			body: formBody(init),
 		};
 		requests.push(recorded);
 		const { origin, pathname } = new URL(url);
@@ -204,7 +227,7 @@ export async function isClosed(redirectUri: string): Promise<boolean> {
 		try {
 			await rawRequest(redirectUri, "/");
 		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === "ECONNREFUSED") {
+			if (isErrnoException(error) && error.code === "ECONNREFUSED") {
 				return true;
 			}
 		}
@@ -217,12 +240,12 @@ export async function isClosed(redirectUri: string): Promise<boolean> {
 
 /** The reason of the {@link OAuthConfigError} `promise` rejects with. */
 export async function configReason(promise: Promise<unknown>): Promise<string> {
-	const error = await promise.then(
-		() => undefined,
-		(error_: unknown) => error_,
-	);
+	const error = await rejection(promise);
 	expect(error).toBeInstanceOf(OAuthConfigError);
-	return (error as OAuthConfigError).reason;
+	if (!(error instanceof OAuthConfigError)) {
+		throw error;
+	}
+	return error.reason;
 }
 
 // detectLoginMode() reads the environment and the standard streams; tests set both.

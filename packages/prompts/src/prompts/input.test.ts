@@ -205,6 +205,7 @@ describe("input — no message", () => {
 
 describe("input — schema validation", () => {
 	it("rejects combining schema with a function validator", async () => {
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the overloads forbid `schema` together with `validate`; the cast passes both to reach the runtime check
 		await expect(input({ schema: z.string(), validate: () => {} } as never)).rejects.toThrow(
 			'input() cannot combine "schema" with "validate"',
 		);

@@ -6,7 +6,7 @@ import { inspect } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { defined, json, setupServer, uniqueIssuer } from "../tests/helpers.ts";
+import { defined, formBody, json, rejection, setupServer, uniqueIssuer } from "../tests/helpers.ts";
 import { TOKEN_ENDPOINT_PARAMS } from "./endpoint.ts";
 import {
 	AbortError,
@@ -88,7 +88,7 @@ describe("createTokenClient", () => {
 		const { session, client, tokenRequests } = await tokenSetup(() => json({}, 500));
 		const error = await client.exchangeCode(session, "CODE").catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(HttpError);
-		expect((error as HttpError).status).toBe(500);
+		expect(error).toMatchObject({ status: 500 });
 		await expect(client.exchangeCode(session, "CODE")).rejects.toMatchObject({
 			reason: "already-used",
 		});
@@ -137,7 +137,7 @@ describe("createTokenClient", () => {
 		const { session, client } = await tokenSetup(() => json(body));
 		const error = await client.exchangeCode(session, "C").catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(OAuthError);
-		expect((error as OAuthError).code).toBe("invalid_response");
+		expect(error).toMatchObject({ code: "invalid_response" });
 	});
 
 	it("drops id_token and unknown fields; a missing expires_in stays unknown", async () => {
@@ -202,7 +202,7 @@ describe("createTokenClient", () => {
 			.exchangeCode(empty.session, "C")
 			.catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(HttpError);
-		expect((error as HttpError).status).toBe(400);
+		expect(error).toMatchObject({ status: 400 });
 	});
 
 	it("maps errors to allowlisted codes and never echoes the body", async () => {
@@ -211,7 +211,7 @@ describe("createTokenClient", () => {
 			.exchangeCode(html.session, "C")
 			.catch((error_: unknown) => error_);
 		expect(gateway).toBeInstanceOf(HttpError);
-		expect((gateway as HttpError).status).toBe(502);
+		expect(gateway).toMatchObject({ status: 502 });
 		expect(String(gateway)).not.toContain("SENTINEL");
 
 		const grant = await tokenSetup(() =>
@@ -232,12 +232,9 @@ describe("createTokenClient", () => {
 				400,
 			),
 		);
-		const unknown = await hostile.client
-			.exchangeCode(hostile.session, "C")
-			.catch((error_: unknown) => error_);
-		expect(unknown).toBeInstanceOf(OAuthError);
-		expect((unknown as OAuthError).code).toBe("unknown");
-		const error = unknown as Error;
+		const error = await rejection(hostile.client.exchangeCode(hostile.session, "C"));
+		expect(error).toBeInstanceOf(OAuthError);
+		expect(error).toMatchObject({ code: "unknown" });
 		for (const printed of [
 			error.message,
 			error.stack,
@@ -347,12 +344,12 @@ describe("createTokenClient", () => {
 		];
 		for (const failure of failures) {
 			const { server } = await setupServer();
-			const error = await createTokenClient(server, { fetch: async () => failure() })
-				.refresh("SENTINEL_RT")
-				.catch((error_: unknown) => error_);
+			const error = await rejection(
+				createTokenClient(server, { fetch: async () => failure() }).refresh("SENTINEL_RT"),
+			);
 			expect(error).toBeInstanceOf(NetworkError);
-			expect((error as NetworkError).code).toBe("network");
-			expect((error as Error).cause).toBeUndefined();
+			expect(error).toMatchObject({ code: "network" });
+			expect(error.cause).toBeUndefined();
 			expect(inspect(error, { depth: 10, showHidden: true })).not.toContain("SENTINEL");
 		}
 	});
@@ -396,7 +393,7 @@ describe("createTokenClient", () => {
 		await client.revoke("RT", { tokenTypeHint: "refresh_token" });
 		const refresh = defined(calls[0], "a refresh request");
 		const revoke = defined(calls[1], "a revocation request");
-		expect(Object.fromEntries(refresh.init.body as URLSearchParams)).toEqual({
+		expect(Object.fromEntries(formBody(refresh.init))).toEqual({
 			grant_type: "refresh_token",
 			refresh_token: "RT1",
 			scope: "read",
@@ -405,7 +402,7 @@ describe("createTokenClient", () => {
 		});
 		expect(revoke.url).toBe("https://revoke.example/r?tenant=t");
 		expect(revoke.init.method).toBe("POST");
-		expect(Object.fromEntries(revoke.init.body as URLSearchParams)).toEqual({
+		expect(Object.fromEntries(formBody(revoke.init))).toEqual({
 			token: "RT",
 			token_type_hint: "refresh_token",
 			client_id: "cli",

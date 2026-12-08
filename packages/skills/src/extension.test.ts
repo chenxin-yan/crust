@@ -17,6 +17,7 @@ import { help, renderHelp } from "@crustjs/extensions";
 import { withTerminalIO } from "@crustjs/prompts";
 import { createPromptIO } from "@crustjs/prompts/testing";
 import { captureExecute } from "@crustjs/testing";
+import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { reapBoundedProcesses, runBoundedProcess } from "../../crust/tests/bounded-process.ts";
@@ -532,16 +533,18 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		expect(exitCode, stderr).toBe(0);
 		const resultLine = stdout.match(/^RESULT (.+)$/m)?.[1];
 		expect(resultLine, stdout).toBeDefined();
-		const result = JSON.parse(defined(resultLine, "a RESULT line in the output")) as {
-			repairErrors: Array<string>;
-			installErrors: Array<string>;
-			traeCnTarget: string;
-			sharedTarget: string;
-		};
+		const result = parseJsonText(defined(resultLine, "a RESULT line in the output"));
+		if (!isJsonObject(result)) {
+			throw new Error(`Expected the RESULT line to hold a JSON object, got ${resultLine}`);
+		}
+		const { installErrors } = result;
+		if (!isStringArray(installErrors)) {
+			throw new Error(`Expected installErrors to be an array of strings in ${resultLine}`);
+		}
 		// Project and global scope are one scope at home: the broken shared link is repaired once, as a global link.
 		expect(result.repairErrors).toEqual([]);
 		expect(result.sharedTarget).toBe(join(source, "demo"));
-		expect(result.installErrors.filter((text) => text.includes("Skipped"))).toEqual([
+		expect(installErrors.filter((text) => text.includes("Skipped"))).toEqual([
 			expect.stringContaining("Skipped Trae [demo]"),
 		]);
 		expect(result.traeCnTarget).toBe(shared);

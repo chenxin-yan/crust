@@ -21,9 +21,9 @@ import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { connect } from 'node:net';
-import type { AddressInfo } from 'node:net';
 
 import { Crust, defineCommand } from "@crustjs/core";
+import { isJsonObject } from "@crustjs/utils/json";
 import { bearerAuth, defineApi } from '@crustjs/openapi';
 import type { BearerCredential } from '@crustjs/openapi';
 
@@ -32,6 +32,7 @@ import { credentialStoreInternals } from "../../src/credentials.ts";
 import { keyrings } from "../../src/keyring.ts";
 import { createTokenSource, credentialStore, defineServers } from "../../src/oauth.ts";
 import type { AccessToken, TokenSource } from "../../src/types.ts";
+import { codeOf, portOf, reasonOf } from "./shared.ts";
 
 const [
 	mode,
@@ -103,7 +104,7 @@ async function listen(handler: (request: IncomingMessage, response: ServerRespon
 		handler(request, response);
 	}).listen(0, "127.0.0.1");
 	await once(server, "listening");
-	const { port } = server.address() as AddressInfo;
+	const port = portOf(server);
 	return { server, port, origin: `http://127.0.0.1:${port}` };
 }
 
@@ -116,7 +117,7 @@ async function shutDown(server: ReturnType<typeof createServer>, port: number) {
 		await once(socket, "connect");
 		throw new Error(`port ${port} still accepts connections after close`);
 	} catch (error) {
-		if ((error as { code?: string }).code !== "ECONNREFUSED") {throw error;}
+		if (codeOf(error) !== "ECONNREFUSED") {throw error;}
 	} finally {
 		socket.destroy();
 	}
@@ -136,6 +137,13 @@ function bearer(source: TokenSource) {
 	});
 }
 
+/** What a thrown value says about itself, for the diagnostic of the `runtime` mode. */
+function described(error: unknown) {
+	return error instanceof Error
+		? { name: error.name, code: "code" in error ? error.code : undefined, message: error.message }
+		: { message: String(error) };
+}
+
 function sendJson(response: ServerResponse, status: number, body: unknown) {
 	response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 }
@@ -145,14 +153,14 @@ if (mode === "refresh") {
 	try {
 		console.log((await source.get()).value);
 	} catch (error) {
-		console.log((error as { code?: string }).code ?? String(error));
+		console.log(codeOf(error) ?? String(error));
 	}
 } else if (mode === "force") {
 	const { source } = sourceFor(requiredIssuer());
 	try {
 		console.log((await source.forceRefresh()).value);
 	} catch (error) {
-		console.log((error as { code?: string }).code ?? String(error));
+		console.log(codeOf(error) ?? String(error));
 	}
 } else if (mode === "api") {
 	const { source } = sourceFor(requiredIssuer());
@@ -174,7 +182,7 @@ if (mode === "refresh") {
 		outcome.status === "completed"
 			? outcome.result
 			: outcome.status === "failed"
-				? ((outcome.error as { code?: string }).code ?? String(outcome.error))
+				? (codeOf(outcome.error) ?? String(outcome.error))
 				: outcome.status,
 	);
 } else if (mode === "login" || mode === "login-hang") {
@@ -197,15 +205,15 @@ if (mode === "refresh") {
 		});
 		console.log("ok");
 	} catch (error) {
-		console.log((error as { code?: string }).code ?? String(error));
+		console.log(codeOf(error) ?? String(error));
 	}
 } else if (mode === "read") {
 	const { source } = sourceFor(requiredIssuer());
 	try {
 		console.log((await source.get()).value);
 	} catch (error) {
-		const { code, reason } = error as { code?: string; reason?: string };
-		console.log(code === undefined ? String(error) : `${code}:${reason}`);
+		const code = codeOf(error);
+		console.log(code === undefined ? String(error) : `${code}:${reasonOf(error)}`);
 	}
 } else if (mode === "use") {
 	const auth = createAuth({
@@ -220,7 +228,7 @@ if (mode === "refresh") {
 		await auth.profiles.use(profile);
 		console.log("ok");
 	} catch (error) {
-		console.log((error as { code?: string }).code ?? String(error));
+		console.log(codeOf(error) ?? String(error));
 	}
 } else if (mode === "hold") {
 	const { store, source } = sourceFor(requiredIssuer());
@@ -306,11 +314,9 @@ if (mode === "refresh") {
 		},
 		runtimeFetch,
 	);
-	const refused = await source
-		.get()
-		.catch((error: unknown) => (error as { code?: string }).code);
+	const refused = await source.get().catch(codeOf);
 	const document = await credentialStoreInternals(store).read();
-	const record = document?.records[source.key] as { refreshInProgress?: unknown } | undefined;
+	const record = document?.records[source.key];
 	// An undefined diagnostic is left out of the JSON.
 	const diagnostic =
 		refused === "refresh-failed"
@@ -319,22 +325,19 @@ if (mode === "refresh") {
 					ms: Date.now() - started,
 					tokenPostsAfterClose: tokenPosts - postsBefore,
 					fetchStatuses,
-					fetchErrors: fetchErrors.map((error) => {
-						const { name, message, code, cause } = error as Error & { code?: unknown };
-						const inner = cause as (Error & { code?: unknown }) | undefined;
-						return {
-							name,
-							code,
-							message,
-							cause: inner && { name: inner.name, code: inner.code, message: inner.message },
-						};
-					}),
+					fetchErrors: fetchErrors.map((error) => ({
+						...described(error),
+						cause:
+							error instanceof Error && error.cause !== undefined
+								? described(error.cause)
+								: undefined,
+					})),
 				};
 	console.log(
 		JSON.stringify({
 			api,
 			refused,
-			markCleared: record?.refreshInProgress === undefined,
+			markCleared: !isJsonObject(record) || record.refreshInProgress === undefined,
 			diagnostic,
 		}),
 	);

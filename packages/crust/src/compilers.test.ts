@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { which } from "@crustjs/utils/process";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { requireTool } from "../tests/helpers.ts";
+import { parseJsonObject, requireTool } from "../tests/helpers.ts";
 import {
 	assertCompilerSatisfiesEngines,
 	assertTargetsBuildableWithoutBun,
@@ -35,7 +35,7 @@ console.log(JSON.stringify({ command: runner.command, execPath: process.execPath
 		);
 		expect(probe.stderr).toBe("");
 		expect(probe.status).toBe(0);
-		const fallback = JSON.parse(probe.stdout) as Record<string, string>;
+		const fallback = parseJsonObject(probe.stdout);
 		expect(fallback.command).toBe(fallback.execPath);
 		expect(fallback.bunBeBun).toBe("1");
 	});

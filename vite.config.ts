@@ -104,8 +104,6 @@ export default defineConfig({
 					"typescript/no-unsafe-assignment": "off",
 					// `vi.fn(implementation)` takes its types from the implementation; bare `vi.fn()` only records calls.
 					"vitest/require-mock-type-parameters": "off",
-					// Tests assert on a value after narrowing it by hand: a caught error's class, a parsed fixture, a deliberately wrong input.
-					"typescript/no-unsafe-type-assertion": "off",
 				},
 			},
 			{

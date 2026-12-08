@@ -104,10 +104,12 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 		if (override?.size !== undefined) {
 			const statHandle = handle.stat.bind(handle);
 			const size = override.size;
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- FileHandle.stat is overloaded on `bigint`; the double answers the one call the store makes, without options
 			handle.stat = (async () => Object.assign(await statHandle(), { size })) as typeof handle.stat;
 		}
 		const read = override?.read;
 		if (read !== undefined) {
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- FileHandle.read is overloaded on its arguments; the double answers the one call the store makes, with a buffer, offset and length
 			handle.read = (async (buffer: Buffer, offset: number, length: number) => ({
 				bytesRead: read(buffer, offset, length),
 				buffer,
@@ -115,14 +117,14 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 		}
 		return handle;
 	});
-	const busyReadFile = (async (path: string, options?: never) => {
+	const busyReadFile = async (path: string, options?: never) => {
 		const failures = readFailures.get(path) ?? 0;
 		if (failures > 0) {
 			readFailures.set(path, failures - 1);
 			throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
 		}
 		return actual.readFile(path, options);
-	}) as typeof actual.readFile;
+	};
 	const mocked = {
 		rename,
 		chown: observedChown,

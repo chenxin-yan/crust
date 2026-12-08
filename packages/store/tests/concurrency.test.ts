@@ -3,7 +3,7 @@
  */
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -11,6 +11,7 @@ import { pathToFileURL } from "node:url";
 import { afterAll, expect, it } from "vite-plus/test";
 
 import { createStore } from "../src/index.ts";
+import { readNotes } from "./helpers.ts";
 
 // Store mutations hold an advisory lock file across processes: parallel CLI
 // invocations (`for i in …; do cli add & done`) must not lose updates.
@@ -74,10 +75,7 @@ it("keeps every update from 21 parallel processes", { timeout: 90_000 }, async (
 
 	await Promise.all(ids.map((id) => runChild(script, id)));
 
-	const { notes } = JSON.parse(readFileSync(join(workDir, "notes.json"), "utf8")) as {
-		notes: Array<string>;
-	};
-	expect(notes.toSorted()).toEqual(ids.toSorted());
+	expect(readNotes(join(workDir, "notes.json")).toSorted()).toEqual(ids.toSorted());
 });
 
 it(

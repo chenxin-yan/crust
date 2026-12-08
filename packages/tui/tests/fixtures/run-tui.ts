@@ -7,7 +7,7 @@ import { KeyEvent } from '@opentui/core';
 import type { CliRenderer, CliRendererConfig, ParsedKey } from '@opentui/core';
 
 import { runTui } from "../../src/index.ts";
-import { asReadStream } from "../helpers.ts";
+import { asReadStream, asWriteStream } from "../helpers.ts";
 
 class TtyInput extends PassThrough {
 	readonly isTTY = true;
@@ -48,8 +48,7 @@ function createTtyConfig(
 		stdin,
 		config: {
 			stdin: asReadStream(stdin),
-			// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.WriteStream needs a terminal's file descriptor; the Writable carries the isTTY/columns/rows fields OpenTUI reads from one
-			stdout: stdout as NodeJS.WriteStream,
+			stdout: asWriteStream(stdout),
 			width: 80,
 			height: 24,
 			bufferedOutput: "memory",
@@ -77,8 +76,11 @@ async function settle(result: Promise<void>, mountFailure?: Error): Promise<TuiO
 	try {
 		return { status: "resolved", valueType: typeof (await result) };
 	} catch (error) {
-		// SAFETY: every scenario rejects with an Error (the mount failure, AbortError or NonInteractiveError).
-		const { name, message } = error as Error;
+		// Every scenario rejects with an Error (the mount failure, AbortError or NonInteractiveError).
+		if (!(error instanceof Error)) {
+			throw error;
+		}
+		const { name, message } = error;
 		return { status: "rejected", name, message, isMountFailure: error === mountFailure };
 	}
 }
@@ -260,6 +262,12 @@ const scenarios = {
 	},
 } satisfies Record<TuiScenario, () => Promise<TuiObservation>>;
 
-// SAFETY: src/index.test.ts passes a TuiScenario; any other value fails on the undefined call.
-const scenario = process.argv[2] as TuiScenario;
+function isScenario(name: string | undefined): name is TuiScenario {
+	return name !== undefined && Object.hasOwn(scenarios, name);
+}
+
+const scenario = process.argv[2];
+if (!isScenario(scenario)) {
+	throw new Error(`Unknown scenario: ${scenario}`);
+}
 console.log(`OBSERVATION ${JSON.stringify(await scenarios[scenario]())}`);

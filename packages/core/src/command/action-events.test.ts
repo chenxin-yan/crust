@@ -326,7 +326,7 @@ describe("async generator actions", () => {
 		});
 		const bad = new Crust("cli").output(z.number()).action(async function* () {
 			yield "progress";
-			// SAFETY: simulates a return value that escapes its declared type.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- returns a string where `.output()` declares a number, as a value that escapes its type does
 			return "1" as never;
 		});
 

@@ -4,11 +4,52 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import type { TuiObservation, TuiScenario } from "../tests/fixtures/run-tui.ts";
-import { asReadStream, defined } from "../tests/helpers.ts";
+import type { TuiObservation, TuiOutcome, TuiScenario } from "../tests/fixtures/run-tui.ts";
+import { asReadStream, asWriteStream, defined } from "../tests/helpers.ts";
 import { NonInteractiveError, runTui } from "./index.ts";
 
 const fixture = fileURLToPath(new URL("../tests/fixtures/run-tui.ts", import.meta.url));
+
+function isOutcome(value: unknown): value is TuiOutcome {
+	if (typeof value !== "object" || value === null || !("status" in value)) {
+		return false;
+	}
+	if (value.status === "resolved") {
+		return "valueType" in value && typeof value.valueType === "string";
+	}
+	return (
+		value.status === "rejected" &&
+		"name" in value &&
+		typeof value.name === "string" &&
+		"message" in value &&
+		typeof value.message === "string" &&
+		"isMountFailure" in value &&
+		typeof value.isMountFailure === "boolean"
+	);
+}
+
+/** The `typeof` of each field a scenario may print; JSON leaves out the ones it did not observe. */
+const observationFields = new Map<string, string>(
+	Object.entries({
+		outcome: "object",
+		rendererDestroyed: "boolean",
+		manualTeardownReached: "boolean",
+		keypressListenersBefore: "number",
+		stdinDataListeners: "number",
+		closedOnSettle: "boolean",
+		mounts: "number",
+	} satisfies Record<keyof TuiObservation, string>),
+);
+
+function isObservation(value: unknown): value is TuiObservation {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		"outcome" in value &&
+		isOutcome(value.outcome) &&
+		Object.entries(value).every(([key, field]) => typeof field === observationFields.get(key))
+	);
+}
 
 /** @crustjs/tui supports Bun only (see engines), so the scenario runs on Bun, not the Node test runner. */
 function observe(scenario: TuiScenario): TuiObservation {
@@ -16,8 +57,11 @@ function observe(scenario: TuiScenario): TuiObservation {
 	expect(result.status, result.stderr).toBe(0);
 	const observation = result.stdout.match(/^OBSERVATION (.+)$/m)?.[1];
 	expect(observation, result.stdout).toBeDefined();
-	// SAFETY: the fixture prints exactly one serialized TuiObservation.
-	return JSON.parse(defined(observation, "an OBSERVATION line")) as TuiObservation;
+	const observed: unknown = JSON.parse(defined(observation, "an OBSERVATION line"));
+	if (!isObservation(observed)) {
+		throw new Error(`Expected a TuiObservation, got ${observation}`);
+	}
+	return observed;
 }
 
 describe("runTui", () => {
@@ -33,8 +77,7 @@ describe("runTui", () => {
 				},
 				{
 					stdin: asReadStream(stdin),
-					// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.WriteStream needs a terminal's file descriptor; runTui rejects here before a renderer writes to it
-					stdout: stdout as NodeJS.WriteStream,
+					stdout: asWriteStream(stdout),
 				},
 			),
 		).rejects.toBeInstanceOf(NonInteractiveError);
@@ -129,8 +172,7 @@ describe("runTui", () => {
 				},
 				{
 					stdin: asReadStream(stdin),
-					// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.WriteStream needs a terminal's file descriptor; runTui rejects here before a renderer writes to it
-					stdout: stdout as NodeJS.WriteStream,
+					stdout: asWriteStream(stdout),
 					signal: AbortSignal.abort(new Error("cancelled")),
 				},
 			),

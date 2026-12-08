@@ -8,6 +8,7 @@ import { defineExtension } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import { commandInputFields, commandInputSchema, parseCommandInput } from "./command-input.ts";
 import { Crust, defineCommand } from "./crust.ts";
+import type { ArgSnapshot, CommandSnapshot } from "./snapshot.ts";
 
 const noop = () => {};
 /** Minimal hand-rolled Standard Schema; the snapshot never sees it. */
@@ -643,24 +644,21 @@ describe("parseCommandInput", () => {
 	});
 });
 
-describe("snapshot reads", () => {
-	interface SnapshotFields {
-		readonly args: ReadonlyArray<object>;
-		readonly flags?: object;
-	}
-	const snapshot = (fields: SnapshotFields): never =>
-		({
-			meta: { name: "cli" },
-			hasAction: true,
-			flags: {},
-			subCommands: {},
-			...fields,
-		}) as never;
+const snapshotWith = (
+	fields: Pick<CommandSnapshot, "args"> & Partial<Pick<CommandSnapshot, "flags">>,
+): CommandSnapshot => ({
+	meta: { name: "cli" },
+	hasAction: true,
+	flags: {},
+	subCommands: {},
+	...fields,
+});
 
+describe("snapshot reads", () => {
 	// The bound published is the one checked for finiteness.
 	it("publishes the numeric bound it checked", () => {
 		let reads = 0;
-		const arg = {
+		const arg: ArgSnapshot = {
 			name: "count",
 			type: "number",
 			get min() {
@@ -668,14 +666,14 @@ describe("snapshot reads", () => {
 				return reads === 1 ? 1 : Number.POSITIVE_INFINITY;
 			},
 		};
-		const { properties } = commandInputSchema(snapshot({ args: [arg] }), []);
+		const { properties } = commandInputSchema(snapshotWith({ args: [arg] }), []);
 		expect(properties["count"]).toEqual({ type: "number", minimum: 1 });
 	});
 
 	// The published type is read before the bounds, as the branch that entered it was.
 	it("reads the published type before the bounds", () => {
 		let boundsRead = false;
-		const arg = {
+		const arg: ArgSnapshot = {
 			name: "count",
 			get type() {
 				return boundsRead ? "integer" : "number";
@@ -685,16 +683,22 @@ describe("snapshot reads", () => {
 				return 0;
 			},
 		};
-		const { properties } = commandInputSchema(snapshot({ args: [arg] }), []);
+		const { properties } = commandInputSchema(snapshotWith({ args: [arg] }), []);
 		expect(properties["count"]).toMatchObject({ type: "number", minimum: 0 });
 	});
 
 	// A positional input never looks up the same-named flag.
 	it("binds an argument's input without a same-named group's URL handling", () => {
-		const flags = { target: { type: "exclusive", flags: { host: { type: "url" } } } };
+		const flags: CommandSnapshot["flags"] = {
+			target: {
+				type: "exclusive",
+				negatable: false,
+				flags: { host: { type: "url", negatable: false } },
+			},
+		};
 		const value = { flag: "host", value: "https://a.example/" };
 		expect(
-			parseCommandInput(snapshot({ args: [{ name: "target", type: "string" }], flags }), {
+			parseCommandInput(snapshotWith({ args: [{ name: "target", type: "string" }], flags }), {
 				target: value,
 			}),
 		).toEqual({ args: { target: value }, flags: {} });

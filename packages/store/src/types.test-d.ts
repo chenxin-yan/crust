@@ -16,6 +16,9 @@ type Equal<A, B> =
 	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Expect<T extends true> = T;
 
+/** A schema of the given output: only its type is read. */
+declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
+
 // ────────────────────────────────────────────────────────────────────────────
 // InferStoreConfig
 // ────────────────────────────────────────────────────────────────────────────
@@ -97,7 +100,7 @@ type Expect<T extends true> = T;
 			name: string;
 			nested: { enabled: boolean };
 		}
-		const schema = {} as StandardSchema<unknown, Payload>;
+		const schema = schemaOf<Payload>();
 		const fields = { payload: { schema } } as const satisfies FieldsDef;
 		const _options: CreateStoreOptions<typeof fields> = {
 			dirPath: "/tmp",
@@ -105,7 +108,7 @@ type Expect<T extends true> = T;
 			fields,
 		};
 
-		const dateSchema = {} as StandardSchema<unknown, { createdAt: Date }>;
+		const dateSchema = schemaOf<{ createdAt: Date }>();
 		const invalidFields = { payload: { schema: dateSchema } } as const satisfies FieldsDef;
 		const _invalidOptions: CreateStoreOptions<typeof invalidFields> = {
 			dirPath: "/tmp",
@@ -308,7 +311,7 @@ type Expect<T extends true> = T;
 	void store.patch({ extra: undefined });
 
 	// A raw field takes no other key.
-	const schema = {} as StandardSchema<unknown, string>;
+	const schema = schemaOf<string>();
 	// @ts-expect-error -- raw with a core type
 	const _withType: FieldsDef = { extra: { raw: true, type: "string" } };
 	// @ts-expect-error -- raw with a schema

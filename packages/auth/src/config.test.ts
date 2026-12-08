@@ -191,7 +191,7 @@ describe("defineServers", () => {
 		[{ servers: [server("https://as.example", { allowInsecureLoopback: "true" })] }],
 		[undefined],
 	])("validates untyped options at runtime: %j", (options) => {
-		// SAFETY: untyped input on purpose; the runtime checks are under test.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Untyped input on purpose: the runtime checks are under test.
 		expect(reason(() => defineServers(options as never))).toBe("invalid-option");
 	});
 

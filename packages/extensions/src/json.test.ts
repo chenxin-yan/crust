@@ -313,6 +313,7 @@ describe("json", () => {
 	it("reads the details with one get, so a Proxy's get trap can supply them", async () => {
 		const error = new Proxy(new Error("quota"), {
 			get: (target, key) =>
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a get trap forwards whatever key was asked for, which no type names
 				key === jsonErrorDetails ? { limit: 3 } : target[key as keyof typeof target],
 		});
 		const app = appReturning(() => {
@@ -374,9 +375,10 @@ describe("json", () => {
 
 		const ran = await app.run([], { flags: { json: true } });
 		expect(ran).toMatchObject({ status: "failed", stdout: "", stderr: "working\n" });
-		expect(ran.status === "failed" && (ran.error as Error).message).toMatch(
-			/^--json: the command result is not JSON data/,
-		);
+		if (ran.status !== "failed" || !(ran.error instanceof Error)) {
+			throw new Error(`Expected a failure with an Error, got ${ran.status}`);
+		}
+		expect(ran.error.message).toMatch(/^--json: the command result is not JSON data/);
 	});
 
 	it("names where a value that is not JSON data sits", async () => {

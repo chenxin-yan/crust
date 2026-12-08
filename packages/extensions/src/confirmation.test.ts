@@ -38,9 +38,9 @@ function processTerminal() {
 	const harness = createPromptIO();
 	return {
 		harness,
-		// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.ReadStream needs a terminal's file descriptor; the prompt harness stands in for it
+		// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment, typescript/no-unsafe-type-assertion -- a tty.ReadStream needs a terminal's file descriptor; the prompt harness stands in for it
 		stdin: harness.io.input as typeof process.stdin,
-		// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.WriteStream needs a terminal's file descriptor; the prompt harness stands in for it
+		// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment, typescript/no-unsafe-type-assertion -- a tty.WriteStream needs a terminal's file descriptor; the prompt harness stands in for it
 		stderr: harness.io.output as typeof process.stderr,
 	};
 }

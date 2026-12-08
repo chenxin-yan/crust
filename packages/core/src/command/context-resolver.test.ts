@@ -7,7 +7,22 @@ import type { InvocationIO } from "../types.ts";
 import { createContextResolver } from "./context-resolver.ts";
 import type { ErasedContextBag } from "./context-resolver.ts";
 
-/** A resolver with silent IO and a signal that never aborts. */
+// No Context setup in these tests reads or writes the streams, so each method throws.
+const unused = (): never => {
+	throw new Error("These tests use no IO");
+};
+const unusedOutput = Object.assign(() => unused(), {
+	write: unused,
+	isTTY: false,
+	columns: undefined,
+});
+const unusedIO: InvocationIO = {
+	stdin: { isTTY: false, text: unused, stream: unused },
+	stdout: unusedOutput,
+	stderr: unusedOutput,
+};
+
+/** A resolver with IO that must stay unused and a signal that never aborts. */
 function resolverFor(
 	contexts: Parameters<typeof createContextResolver>[0],
 	disposal: AsyncDisposableStack,
@@ -16,8 +31,7 @@ function resolverFor(
 	return createContextResolver(
 		contexts,
 		flagContexts,
-		// SAFETY: no Context setup in these tests reads or writes the streams.
-		{} as InvocationIO,
+		unusedIO,
 		disposal,
 		new AbortController().signal,
 	);

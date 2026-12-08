@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { StandardSchema } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeNode, unwrap } from "../../tests/helpers.ts";
+import { makeNode, messageOf, unwrap } from "../../tests/helpers.ts";
 import type { ExtensionDefaults } from "../api/extension.ts";
 import { Crust } from "../command/crust.ts";
 import { createCommandNode } from "../command/node.ts";
@@ -826,7 +826,7 @@ describe("parseArgs \u2014 default coercion symmetry", () => {
 			flags: {
 				value: {
 					type: "string",
-					// SAFETY: Deliberately simulates runtime configuration that violates the static default contract.
+					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a number where the types take a string default, as runtime configuration can supply
 					default: 42 as never,
 					parse: (raw) => {
 						received = raw;
@@ -840,9 +840,9 @@ describe("parseArgs \u2014 default coercion symmetry", () => {
 	});
 
 	it("parses the default of a non-string definition that carries `parse`, as it parses the flag given", () => {
-		// From JavaScript: the types allow `parse` on string definitions only.
 		const cmd = makeNode({
 			meta: "test",
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `parse` on a number definition, as JavaScript can write it: the types allow it on string definitions only
 			flags: { n: { type: "number", default: 2, parse: timesTen } as never },
 		});
 		expect(parseArgs(cmd, []).flags.n).toBe(20);
@@ -875,7 +875,7 @@ const missingMessage = (
 	try {
 		validateParsed(cmd, parseArgs(cmd, argv, env), [hints]);
 	} catch (error) {
-		return (error as Error).message;
+		return messageOf(error);
 	}
 	return undefined;
 };
@@ -953,7 +953,7 @@ describe("parseArgs \u2014 env fallback", () => {
 			try {
 				validateParsed(cmd, parseArgs(cmd, argv, {}), hints);
 			} catch (error) {
-				return (error as Error).message;
+				return messageOf(error);
 			}
 			return undefined;
 		};

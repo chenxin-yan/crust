@@ -1,7 +1,7 @@
 /**
  * @module-tag network
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -11,6 +11,7 @@ import { which } from "@crustjs/utils/process";
 import { afterAll, afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { buildCommand } from "../src/commands/build.ts";
+import { readPublishManifest } from "../src/publish.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
 import { defined, hostTarget, lastLine } from "./helpers.ts";
 
@@ -83,10 +84,7 @@ describe.each(["bun", "npm", "pnpm"] as const)("package manager smoke (%s)", (pa
 		}
 
 		await stageSampleCli();
-		const manifest = JSON.parse(readFileSync(join(stageDir, "manifest.json"), "utf8")) as {
-			root: { name: string };
-			packages: Array<{ name: string; dir: string }>;
-		};
+		const manifest = readPublishManifest(stageDir);
 		const platformPackage = defined(manifest.packages[0], "a staged platform package");
 		const rootTarball = await packStageDir(resolve(stageDir, "root"));
 		const platformTarball = await packStageDir(resolve(stageDir, platformPackage.dir));

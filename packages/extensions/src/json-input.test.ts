@@ -53,6 +53,9 @@ async function failure(payload: string) {
 	if (outcome.status !== "failed") {
 		throw new Error(`expected a failure, got ${outcome.status}`);
 	}
+	if (!(outcome.error instanceof CrustError)) {
+		throw new Error("expected a CrustError", { cause: outcome.error });
+	}
 	return outcome.error;
 }
 
@@ -206,7 +209,7 @@ describe("jsonInput", () => {
 
 		expect(error).toBeInstanceOf(CrustError);
 		expect(error).toMatchObject({ code: "PARSE" });
-		expect((error as CrustError).message).toMatch(message);
+		expect(error.message).toMatch(message);
 	});
 
 	it("names a malformed @file without quoting its JSON or attaching the parse error", async () => {
@@ -218,7 +221,7 @@ describe("jsonInput", () => {
 		const error = await failure(`@${file}`);
 
 		expect(error).toMatchObject({ code: "PARSE", message: `--input: invalid JSON in "${file}".` });
-		expect((error as Error).cause).toBeUndefined();
+		expect(error.cause).toBeUndefined();
 	});
 
 	it("reports unknown keys and mistyped values as the structured binder does", async () => {

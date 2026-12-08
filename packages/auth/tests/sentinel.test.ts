@@ -102,9 +102,9 @@ beforeEach(() => {
 	}
 	for (const stream of [process.stdout, process.stderr]) {
 		const write = stream.write.bind(stream);
-		vi.spyOn(stream, "write").mockImplementation((chunk: unknown, ...rest: Array<unknown>) => {
-			sinks.push(String(chunk));
-			return (write as (...args: Array<unknown>) => boolean)(chunk, ...rest);
+		vi.spyOn(stream, "write").mockImplementation((...args) => {
+			sinks.push(String(args[0]));
+			return write(...args);
 		});
 	}
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { defined, throughJson } from "../../tests/helpers.ts";
+import { defined, extraKeys, throughJson } from "../../tests/helpers.ts";
 import { defineExtension } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { ArgExtras, CommandExtras, FlagExtras, FlagsDef, ValueFlagExtras } from "../types.ts";
@@ -187,7 +187,7 @@ describe("snapshotCommand", () => {
 		// Round-trips through structuredClone (throws on functions)
 		const clone = structuredClone(snapshot);
 		expect(clone.args[0]?.name).toBe("file");
-		expect("parse" in (clone.args[0] as object)).toBe(false);
+		expect("parse" in defined(clone.args[0], "a first argument")).toBe(false);
 	});
 
 	it("owns frozen env names and the delimiter without exposing environment values", () => {
@@ -330,12 +330,13 @@ describe("keys packages add", () => {
 				tool,
 				// Owns the keys, so the definition check passes.
 				defineExtension("owner")
-					.owns(...(["mcp", "complete"] as Array<never>))
+					.owns(...extraKeys("mcp", "complete"))
 					.postRun(({ rootCommand }) => {
-						const deploy = defined(rootCommand.subCommands.deploy, "the deploy command");
+						const { meta, flags } = defined(rootCommand.subCommands.deploy, "the deploy command");
+						const mode = defined(flags.mode, "the mode flag");
 						seen.push(
-							(deploy.meta as { mcp?: unknown }).mcp,
-							(deploy.flags.mode as { complete?: unknown }).complete,
+							"mcp" in meta ? meta.mcp : undefined,
+							"complete" in mode ? mode.complete : undefined,
 						);
 					}),
 			)
@@ -352,7 +353,7 @@ describe("keys packages add", () => {
 		const env = { hint: "local" };
 		const owned = { env, aliases: "abc", negatable: false, deprecated: "x" };
 		const app = new Crust("cli")
-			.extend(defineExtension("owner").owns(...(Object.keys(owned) as Array<never>)))
+			.extend(defineExtension("owner").owns(...extraKeys(...Object.keys(owned))))
 			.args({ name: "file", type: "string", required: true, ...(owned as ArgExtras) })
 			.action(() => {});
 		const snapshot = await app.snapshot();

@@ -187,7 +187,10 @@ describe.runIf(process.platform === "linux")("the session bus probe", () => {
 			},
 		);
 		cleanup.push(() => daemon.kill("SIGKILL"));
-		const [address] = (await once(daemon.stdout, "data")) as [Buffer];
+		const [address]: Array<unknown> = await once(daemon.stdout, "data");
+		if (!Buffer.isBuffer(address)) {
+			throw new Error("Expected the daemon to print bytes", { cause: address });
+		}
 		await expect(busAnswers(address.toString().trim())).resolves.toBe(true);
 	});
 

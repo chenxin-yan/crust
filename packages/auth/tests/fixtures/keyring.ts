@@ -9,8 +9,14 @@
 import { keyrings } from "../../src/keyring.ts";
 import { createTokenSource, credentialStore, defineServers } from "../../src/oauth.ts";
 import type { AuthWarning, CredentialStoreStatus, KeyringOptions } from "../../src/types.ts";
+import { codeOf, reasonOf } from "./shared.ts";
 
-const [mode, app, deadlineMs] = process.argv.slice(2) as [string, string, string | undefined];
+const [mode, appArg, deadlineMs] = process.argv.slice(2);
+if (mode === undefined || appArg === undefined) {
+	throw new Error("usage: keyring.ts <mode> <app> [deadline ms]");
+}
+// A const of its own: the functions below are hoisted above the check that narrows `appArg`.
+const app = appArg;
 if (deadlineMs !== undefined) {keyrings.deadlineMs = Number(deadlineMs);}
 const issuer = "https://as.example";
 const warnings: Array<AuthWarning> = [];
@@ -63,10 +69,7 @@ if (mode === "login") {
 	const { store, source } = sourceFor({});
 	const value = await source.get().then(
 		(token) => token.value,
-		(error: unknown) => {
-			const { code, reason } = error as { code?: string; reason?: string };
-			return `${code}:${reason}`;
-		},
+		(error: unknown) => `${codeOf(error)}:${reasonOf(error)}`,
 	);
 	report({ value });
 	report({ status: await store.status() });
@@ -75,8 +78,7 @@ if (mode === "login") {
 		await login({ strict: true });
 		report({ outcome: "ok" });
 	} catch (error) {
-		const { code, reason } = error as { code?: string; reason?: string };
-		report({ outcome: `${code}:${reason}` });
+		report({ outcome: `${codeOf(error)}:${reasonOf(error)}` });
 	}
 } else if (mode === "delete") {
 	const bun = (

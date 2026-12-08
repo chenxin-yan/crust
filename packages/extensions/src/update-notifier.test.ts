@@ -6,8 +6,10 @@ import { pathToFileURL } from "node:url";
 
 import { Crust, defineCommand } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import {
 	createStoreCacheAdapter,
 	fetchLatestVersion,
@@ -245,6 +247,15 @@ describe("lookUpLatestVersion", () => {
 // ────────────────────────────────────────────────────────────────────────────
 // updateNotifier — post-run integration tests
 // ────────────────────────────────────────────────────────────────────────────
+
+/** The state object the built-in cache saved at `file`. */
+async function readState(file: string) {
+	const state = parseJsonText(await readFile(file, "utf8"));
+	if (!isJsonObject(state)) {
+		throw new Error(`Expected a state object in ${file}`);
+	}
+	return state;
+}
 
 describe("updateNotifier post-run hook", () => {
 	const originalFetch = globalThis.fetch;
@@ -684,7 +695,7 @@ describe("updateNotifier post-run hook", () => {
 		});
 
 		it("persists and deduplicates with the built-in cache by default", async () => {
-			const stateHome = process.env.XDG_STATE_HOME as string;
+			const stateHome = defined(process.env.XDG_STATE_HOME, "XDG_STATE_HOME");
 			const fetchFn = mockRegistryResponse("2.0.0");
 
 			await runNotifier({ cache: undefined });
@@ -695,16 +706,14 @@ describe("updateNotifier post-run hook", () => {
 
 			expect(fetchFn).toHaveBeenCalledTimes(1);
 			expect(getOutput()).toBe("");
-			const persisted = JSON.parse(
-				await readFile(join(stateHome, pkgName, "update-notifier.json"), "utf8"),
-			) as UpdateNotifierState;
+			const persisted = await readState(join(stateHome, pkgName, "update-notifier.json"));
 			expect(persisted.latestVersion).toBe("2.0.0");
 			expect(persisted.lastNotifiedVersion).toBe("2.0.0");
 		});
 
 		it("sanitizes scoped package names for the built-in state directory", async () => {
 			const scopedName = "@crust-test/scoped";
-			const stateHome = process.env.XDG_STATE_HOME as string;
+			const stateHome = defined(process.env.XDG_STATE_HOME, "XDG_STATE_HOME");
 			mockRegistryResponse("2.0.0");
 
 			await runNotifier({ packageName: scopedName, cache: undefined });
@@ -712,14 +721,12 @@ describe("updateNotifier post-run hook", () => {
 			// A raw scoped name would make stateDir() throw and silently kill the notifier
 			expect(getOutput()).toContain("Update available");
 			const sanitized = encodeURIComponent(scopedName);
-			const persisted = JSON.parse(
-				await readFile(join(stateHome, sanitized, "update-notifier.json"), "utf8"),
-			) as UpdateNotifierState;
+			const persisted = await readState(join(stateHome, sanitized, "update-notifier.json"));
 			expect(persisted.latestVersion).toBe("2.0.0");
 		});
 
 		it("treats a corrupt built-in cache file as empty and repairs it", async () => {
-			const stateHome = process.env.XDG_STATE_HOME as string;
+			const stateHome = defined(process.env.XDG_STATE_HOME, "XDG_STATE_HOME");
 			await mkdir(join(stateHome, pkgName), { recursive: true });
 			const cacheFile = join(stateHome, pkgName, "update-notifier.json");
 			await writeFile(cacheFile, "not json");
@@ -728,7 +735,7 @@ describe("updateNotifier post-run hook", () => {
 			await runNotifier({ cache: undefined });
 
 			expect(getOutput()).toContain("Update available");
-			const persisted = JSON.parse(await readFile(cacheFile, "utf8")) as UpdateNotifierState;
+			const persisted = await readState(cacheFile);
 			expect(persisted.latestVersion).toBe("2.0.0");
 		});
 

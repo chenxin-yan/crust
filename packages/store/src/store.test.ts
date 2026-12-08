@@ -235,6 +235,7 @@ describe("store.read", () => {
 				{ message: "Expected boolean[]", path: "all" },
 			];
 			await expect(store.read()).rejects.toMatchObject({ details: { issues } });
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- text where the fields are boolean, which the types reject, to check a write refuses what a read does
 			await expect(store.write({ on: text, all: [text] } as never)).rejects.toMatchObject({
 				code: "VALIDATION",
 				details: { issues },
@@ -294,7 +295,10 @@ describe("store.read", () => {
 
 		const error = await store.read().catch((error_: unknown) => error_);
 		expect(error).toMatchObject({ code: "VALIDATION", details: { path: filePath } });
-		expect((error as Error).message).toContain(filePath);
+		if (!(error instanceof Error)) {
+			throw new Error("Expected read() to reject with an Error");
+		}
+		expect(error.message).toContain(filePath);
 	});
 
 	it("rejects a value outside choices, for a scalar and for each array item", async () => {
@@ -406,8 +410,11 @@ describe("the store file", () => {
 			code: "VALIDATION",
 			details: { path: filePath, operation: "patch" },
 		});
-		expect((error as Error).message).toContain(filePath);
-		expect((error as Error).message).toContain("16 MiB");
+		if (!(error instanceof Error)) {
+			throw new Error("Expected patch() to reject with an Error");
+		}
+		expect(error.message).toContain(filePath);
+		expect(error.message).toContain("16 MiB");
 		expect(await store.read()).toEqual({ blob: "old" });
 		expect(await readdir(tempDir)).toEqual(["config.json"]);
 	});

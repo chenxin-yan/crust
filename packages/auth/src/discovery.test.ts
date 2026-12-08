@@ -6,7 +6,6 @@ import { spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:https";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,6 +16,7 @@ import {
 	fakeFetch,
 	json,
 	metadataFor,
+	portOf,
 	setupServer,
 	uniqueIssuer,
 	wellKnown,
@@ -74,7 +74,7 @@ describe("discover", () => {
 		tls.listen(0, "127.0.0.1");
 		await once(tls, "listening");
 		try {
-			const issuer = `https://127.0.0.1:${(tls.address() as AddressInfo).port}`;
+			const issuer = `https://127.0.0.1:${portOf(tls)}`;
 			const config = defineServers({ servers: [{ issuer, clientId: "cli" }] });
 			const error = await discover(config, issuer).catch((error_: unknown) => error_);
 			// The TLS handshake fails, so no request reaches the server.
@@ -110,7 +110,7 @@ describe("discover", () => {
 			(error_: unknown) => error_,
 		);
 		expect(error).toBeInstanceOf(IssuerMismatchError);
-		expect((error as IssuerMismatchError).reason).toBe("mismatch");
+		expect(error).toMatchObject({ reason: "mismatch" });
 	});
 
 	it("inserts the well-known segment before the path, then falls back on 404 only", async () => {
@@ -266,7 +266,7 @@ describe("discover", () => {
 			(error_: unknown) => error_,
 		);
 		expect(error).toBeInstanceOf(HttpError);
-		expect((error as HttpError).status).toBe(307);
+		expect(error).toMatchObject({ status: 307 });
 		expect(fake.requests.map((request) => request.url)).toEqual([wellKnown(issuer)]);
 	});
 
@@ -389,7 +389,7 @@ describe("discover", () => {
 			servers: [{ issuer: "https://as.example", clientId: "cli" }],
 			allowCustomIssuers: false,
 		};
-		// SAFETY: a hand-made config on purpose.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A hand-made config where one from `defineServers` belongs: the refusal is under test.
 		expect(await configReason(discover(forged as never, "https://as.example"))).toBe(
 			"invalid-option",
 		);

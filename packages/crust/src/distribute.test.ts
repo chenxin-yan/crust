@@ -630,13 +630,16 @@ describe("runDistributeBuild", () => {
 			(error_: unknown) => error_,
 		);
 		expect(error).toBeInstanceOf(Error);
-		const listed = (error as Error).message
+		if (!(error instanceof Error)) {
+			throw error;
+		}
+		const listed = error.message
 			.split("\n")
 			.filter((line) => line.startsWith("  templates"))
 			.map((line) => line.trim().replaceAll("\\", "/"))
 			.toSorted();
 		expect(listed).toEqual(dropped.map((name) => `templates/base/${name}`).toSorted());
-		expect((error as Error).message).toContain("_gitignore");
+		expect(error.message).toContain("_gitignore");
 		expect(compiled).toEqual([]);
 
 		for (const name of dropped) {

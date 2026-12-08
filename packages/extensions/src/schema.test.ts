@@ -2,6 +2,7 @@ import { Crust, CrustError, defineCommand, defineContext, defineExtension } from
 import { captureExecute } from "@crustjs/testing";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
+import type { StandardJSONSchema } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { confirmation } from "./confirmation.ts";
@@ -16,13 +17,12 @@ const deployResult = {
 	required: ["id"],
 };
 
-/** A Standard Schema whose `jsonSchema.output` returns `output`, or throws when `output` is an Error. */
-function outputSchema(output: JsonObject | Error) {
+/** A declared output whose `jsonSchema.output` returns `output`, or throws when `output` is an Error. */
+function outputSchema(output: JsonObject | Error): StandardJSONSchema<{ id: string }> {
 	return {
 		"~standard": {
 			version: 1,
 			vendor: "test",
-			validate: (value: unknown) => ({ value: value as { id: string } }),
 			jsonSchema: {
 				input: () => ({}),
 				output: () => {
@@ -33,7 +33,7 @@ function outputSchema(output: JsonObject | Error) {
 				},
 			},
 		},
-	} as const;
+	};
 }
 
 function buildCli() {
@@ -242,10 +242,13 @@ describe("schema", () => {
 
 	it("--llms reads no env or deprecated annotation from an Extension's argument field", async () => {
 		const owned = { env: { hint: "local" }, deprecated: "x" };
+		// The types reject `env` and `deprecated` on an argument, so they are added after its type is fixed, as the keys an Extension owns.
+		const arg = { name: "file", type: "string" as const, description: "The file" };
+		Object.assign(arg, owned);
 		const app = new Crust("tool")
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `env` and `deprecated` are keys no package adds to arguments; owning them lets the argument below carry them
 			.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
-			// oxlint-disable-next-line quality/no-known-value-widening -- the types reject `env` and `deprecated` on an argument; the cast hands them over as the keys an Extension owns
-			.args({ name: "file", type: "string", description: "The file", ...(owned as object) });
+			.args(arg);
 
 		const index = await renderCommandIndex(await app.snapshot());
 

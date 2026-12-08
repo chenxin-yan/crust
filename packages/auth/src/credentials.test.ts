@@ -19,11 +19,20 @@ import { join } from "node:path";
 import { inspect } from "node:util";
 
 import { withLock } from "@crustjs/store";
+import { isErrnoException } from "@crustjs/utils/error";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { defined, holdLock, login, loginTokens, rawRecord, tokenWorld } from "../tests/helpers.ts";
+import {
+	defined,
+	holdLock,
+	login,
+	loginTokens,
+	rawRecord,
+	rejection,
+	tokenWorld,
+} from "../tests/helpers.ts";
 import { credentialStore, credentialStoreInternals } from "./credentials.ts";
 import {
 	AbortError,
@@ -116,7 +125,7 @@ describe("credentials file", () => {
 			symlinkSync(target, w.file, "file");
 		} catch (error) {
 			// Windows without the symlink privilege: nothing to refuse.
-			if ((error as NodeJS.ErrnoException).code === "EPERM") {
+			if (isErrnoException(error) && error.code === "EPERM") {
 				return;
 			}
 			throw error;
@@ -147,9 +156,9 @@ describe("credentials file", () => {
 			() => w.store.resetCredentials({ key: source.key }),
 		];
 		for (const call of calls) {
-			const error = await call().catch((error_: unknown) => error_);
+			const error = await rejection(call());
 			expect(error).toBeInstanceOf(CredentialStoreCorruptError);
-			expect((error as Error).cause).toBeUndefined();
+			expect(error.cause).toBeUndefined();
 			expect(inspect(error, { showHidden: true, depth: 10 })).not.toContain("SENTINEL");
 		}
 		// A failed beginLogin released its guard: after a reset, a login works.
@@ -164,12 +173,9 @@ describe("credentials file", () => {
 		const w = world();
 		mkdirSync(w.dir, { recursive: true, mode: 0o700 });
 		writeFileSync(w.file, JSON.stringify({ version: 99, records: {} }), { mode: 0o600 });
-		const error = await w
-			.source()
-			.get()
-			.catch((error_: unknown) => error_);
+		const error = await rejection(w.source().get());
 		expect(error).toBeInstanceOf(CredentialStoreCorruptError);
-		expect((error as Error).message).toContain("newer version");
+		expect(error.message).toContain("newer version");
 		await expect(login(w.source())).rejects.toBeInstanceOf(CredentialStoreCorruptError);
 		expect(parseJsonText(readFileSync(w.file, "utf8"))).toHaveProperty("version", 99);
 	});
@@ -383,10 +389,12 @@ describe("identity lock", () => {
 		const error = await source.get().catch((error_: unknown) => error_);
 		await held.release();
 		expect(error).toBeInstanceOf(LockTimeoutError);
-		const timeout = error as LockTimeoutError;
-		expect(timeout.path).toMatch(/credentials\.[\w-]+\.lock$/);
-		expect(timeout.owner).toMatchObject({ pid: process.pid, platform: process.platform });
-		expect(timeout.manualStep).toContain("Stop every process");
+		if (!(error instanceof LockTimeoutError)) {
+			throw error;
+		}
+		expect(error.path).toMatch(/credentials\.[\w-]+\.lock$/);
+		expect(error.owner).toMatchObject({ pid: process.pid, platform: process.platform });
+		expect(error.manualStep).toContain("Stop every process");
 		expect(w.tokenRequests()).toHaveLength(0);
 	});
 

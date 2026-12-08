@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { fuzzyFilter, fuzzyMatch, highlightMatches } from "./fuzzy.ts";
-import type { PromptTheme } from "./types.ts";
+import { defaultTheme } from "./theme.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // fuzzyMatch
@@ -60,7 +60,7 @@ describe("fuzzyMatch", () => {
 		expect(fuzzyMatch("s", "İstanbul").indices).toEqual([1]);
 		expect(fuzzyMatch("ist", "İstanbul").indices).toEqual([0, 1, 2]);
 		expect(fuzzyMatch("İs", "İstanbul").indices).toEqual([0, 1]);
-		const theme = { filterMatch: (text: string) => `[${text}]` } as PromptTheme;
+		const theme = { ...defaultTheme, filterMatch: (text: string) => `[${text}]` };
 		expect(highlightMatches("İstanbul", fuzzyMatch("s", "İstanbul").indices, theme)).toBe(
 			"İ[s]tanbul",
 		);

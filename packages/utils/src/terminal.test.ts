@@ -37,6 +37,13 @@ describe("isCI", () => {
 	});
 });
 
+/** The module loaded once more, as a bundle that inlines it a second time holds it. */
+async function importCopy(copy: string): Promise<typeof import("./terminal.ts")> {
+	const url = new URL(`./terminal.ts?copy=${copy}`, import.meta.url);
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the query string is what loads a second copy, and TypeScript types an import by a computed specifier as `any`
+	return (await import(url.href)) as typeof import("./terminal.ts");
+}
+
 describe("ambient terminal IO", () => {
 	it("is absent outside a scope and available across async boundaries", async () => {
 		const io = {
@@ -53,12 +60,8 @@ describe("ambient terminal IO", () => {
 	});
 
 	it("shares ambient callback lookup across bundled module copies", async () => {
-		const first = (await import(
-			new URL("./terminal.ts?copy=first", import.meta.url).href
-		)) as typeof import("./terminal.ts");
-		const second = (await import(
-			new URL("./terminal.ts?copy=second", import.meta.url).href
-		)) as typeof import("./terminal.ts");
+		const first = await importCopy("first");
+		const second = await importCopy("second");
 		const io = { stdout: (_text: string) => {}, stderr: (_text: string) => {} };
 
 		first.withAmbientTerminalIO(io, () => {
@@ -179,6 +182,28 @@ getBuiltinModule("node:fs").writeSync(1, JSON.stringify({ answer, loaded }));
 	}
 });
 
+/**
+ * Hand `write` the bytes of each `fs.writeSync` call, which is how the shared process writer
+ * reaches a descriptor. With `only`, a call to any other descriptor goes to the real `writeSync`.
+ */
+function stubWriteSync(write: (fd: number, bytes: Buffer) => void, only?: number): void {
+	const fs = process.getBuiltinModule("node:fs");
+	const writeSync = fs.writeSync;
+	// Vitest types the mock by the string overload of `writeSync`; the shared writer passes bytes.
+	vi.spyOn(fs, "writeSync").mockImplementation((fd, data: string | Uint8Array, offset) => {
+		if (only !== undefined && fd !== only) {
+			// One call per overload: the third argument is a file position for a string and an offset for bytes.
+			return typeof data === "string" ? writeSync(fd, data, offset) : writeSync(fd, data, offset);
+		}
+		if (typeof data === "string") {
+			throw new TypeError("Expected the bytes the shared process writer passes, not a string");
+		}
+		const bytes = Buffer.from(data.subarray(offset ?? 0));
+		write(fd, bytes);
+		return bytes.length;
+	});
+}
+
 /** Capture fd writes, with `ttys` reporting as terminals. */
 function captureWrites(ttys: ReadonlyArray<number>): Array<string> {
 	const written: Array<string> = [];
@@ -189,14 +214,7 @@ function captureWrites(ttys: ReadonlyArray<number>): Array<string> {
 	vi.spyOn(process.getBuiltinModule("node:tty"), "isatty").mockImplementation((fd) =>
 		ttys.includes(fd),
 	);
-	vi.spyOn(process.getBuiltinModule("node:fs"), "writeSync").mockImplementation(((
-		fd: number,
-		buffer: Uint8Array,
-		offset?: number,
-	) => {
-		written.push(`${fd}:${Buffer.from(buffer.subarray(offset)).toString("utf8")}`);
-		return buffer.length - (offset ?? 0);
-	}) as typeof import("node:fs").writeSync);
+	stubWriteSync((fd, bytes) => written.push(`${fd}:${bytes.toString("utf8")}`));
 	return written;
 }
 
@@ -242,25 +260,15 @@ describe("writeProcessOutput", () => {
 	it.skipIf(process.platform === "win32")(
 		"drops only the failed write after a transient error such as ENOSPC",
 		() => {
-			const fs = process.getBuiltinModule("node:fs");
-			const writeSync = fs.writeSync;
 			const written: Array<string> = [];
 			let failNext = true;
-			vi.spyOn(fs, "writeSync").mockImplementation(((
-				fd: number,
-				buffer: Uint8Array,
-				offset?: number,
-			) => {
-				if (fd !== 2) {
-					return writeSync(fd, buffer, offset);
-				}
+			stubWriteSync((_fd, bytes) => {
 				if (failNext) {
 					failNext = false;
 					throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
 				}
-				written.push(Buffer.from(buffer.subarray(offset)).toString("utf8"));
-				return buffer.length - (offset ?? 0);
-			}) as typeof writeSync);
+				written.push(bytes.toString("utf8"));
+			}, 2);
 
 			writeProcessOutput(2, "lost\n");
 			writeProcessOutput(2, "kept\n");
