@@ -44,6 +44,7 @@ import {
 	resolveBinEntries,
 } from "./build.ts";
 import type { BuildOptions } from "./build.ts";
+import { DEFINE_ENV_KEY } from "./bundle.ts";
 import { buildCommand } from "./commands/build.ts";
 import type { DistributionManifest } from "./distribute.ts";
 import { BUILD_RUNTIMES, BUN_TARGETS, hostTarget, NODE_TARGETS } from "./targets.ts";
@@ -493,6 +494,7 @@ describe("planBuild", () => {
 					"process.env.APP_RELEASE": "dev",
 					"process.env.APP_CHANNEL": "stable",
 					"import.meta.env.COUNT": 3,
+					"process.env.CONFIG.retries": 2,
 					__DEBUG__: false,
 					$none: null,
 				},
@@ -507,6 +509,7 @@ describe("planBuild", () => {
 			"process.env.APP_RELEASE": String.raw`"1.2.3 \"rc\""`,
 			"process.env.APP_CHANNEL": '"stable"',
 			"import.meta.env.COUNT": "3",
+			"process.env.CONFIG.retries": "2",
 			__DEBUG__: "false",
 			$none: "null",
 			ünï: '"1"',
@@ -538,6 +541,11 @@ describe("planBuild", () => {
 				`define key "${key}" is reserved.\n  Define a path below process.env, such as process.env.APP_RELEASE.`,
 			);
 		}
+		expect(() =>
+			planBuild({ ...binary, define: { "process.env.__proto__": "x" } }, tmpDir),
+		).toThrow(
+			'define key "process.env.__proto__" is reserved: crust build cannot set a variable named __proto__.',
+		);
 		for (const key of ["__CRUST_BUILT__", "process.env.CRUST_INTERNAL_SNAPSHOT_PATH"]) {
 			expect(() => planBuild({ ...binary, define: { [key]: "0" } }, tmpDir)).toThrow(
 				`define key "${key}" is reserved: crust build sets __CRUST_BUILT__ and process.env.CRUST_INTERNAL_* itself.`,
@@ -749,6 +757,7 @@ describe("readCrustConfig", () => {
 		expect(crust.properties.artifact.enum).toEqual([...ARTIFACT_KINDS]);
 		expect(crust.properties.lazy.type).toBe("boolean");
 		expect(crust.properties.codeCache.type).toBe("boolean");
+		expect(Object.keys(crust.properties.define.patternProperties)).toEqual([DEFINE_ENV_KEY.source]);
 		expect(crust.properties.targets.items.enum).toEqual([
 			...BUN_TARGETS.targets,
 			...NODE_TARGETS.targets,

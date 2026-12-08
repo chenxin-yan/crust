@@ -87,8 +87,13 @@
 					"default": true
 				},
 				"define": {
-					"description": "Build-time constants. Each key is an expression to replace, an identifier or a dotted path such as process.env.APP_RELEASE; each value is the constant that replaces it in the built output and in the entry while `crust build` prepares its Command Snapshot, whatever the environment holds. `--define KEY=VALUE` overrides a key. process.env.PUBLIC_* and process.env.CRUST_INTERNAL_* keys and __CRUST_BUILT__ are rejected.",
+					"description": "Build-time constants. Each key is an expression to replace, an identifier or a dotted path such as process.env.APP_RELEASE; each value is the constant that replaces it in the built output and in the entry while `crust build` prepares its Command Snapshot, whatever the environment holds. `--define KEY=VALUE` overrides a key. A process.env.NAME value is a string, since the build also sets it as that variable. process.env.PUBLIC_* and process.env.CRUST_INTERNAL_* keys and __CRUST_BUILT__ are rejected.",
 					"type": "object",
+					"patternProperties": {
+						"^process\\.env\\.([^.]+)$": {
+							"type": "string"
+						}
+					},
 					"additionalProperties": {
 						"type": [
 							"string",

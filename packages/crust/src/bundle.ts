@@ -32,6 +32,12 @@ export function toBunDefineArgs(define: Readonly<Record<string, string>>): Array
 }
 
 /**
+ * A define key that is also set as an environment variable, NAME in the first group: exactly
+ * `process.env.NAME`. A deeper path, such as `process.env.CONFIG.retries`, is an ordinary constant.
+ */
+export const DEFINE_ENV_KEY = /^process\.env\.([^.]+)$/;
+
+/**
  * `baseEnv` overlaid with the string constants of `process.env.NAME` keys, for every Bun this
  * build runs. Bun replaces a constant only in a module it compiles: one it loads as built
  * (`// @bun`, what `bun build --target=bun` emits) reads the variable while its Command
@@ -49,7 +55,7 @@ export function withDefineEnvironment(
 	const preserveBunBeBun = baseEnv.BUN_BE_BUN === "1";
 	const env = { ...baseEnv };
 	for (const [key, literal] of Object.entries(define)) {
-		const name = /^process\.env\.([^.]+)$/.exec(key)?.[1];
+		const name = DEFINE_ENV_KEY.exec(key)?.[1];
 		const value = name === undefined ? undefined : parseJsonText(literal);
 		if (name === undefined || typeof value !== "string") {
 			continue;
@@ -284,8 +290,9 @@ if (options.lazyCommands && Object.keys(options.lazyCommands).length > 0) plugin
  * The body of the script that imports command modules for {@link discoverLazyCommands}, in a Bun
  * that gets the project's constants as the Command Snapshot's entry run does, which the driver's
  * Bun must not. It reads each module's command names and metadata and writes `{ modules, kept }`.
- * Two things keep a constant out of the script itself: its first line is `// @bun`, so Bun loads
- * it without replacing anything, and it calls what it imports, never a global a constant can name.
+ * Its first line is `// @bun`, so Bun loads it without replacing a constant in it; the globals it
+ * calls, such as `Object` and `Symbol`, rely on that. It names neither `Bun` nor `process`, and
+ * takes `exit` from `node:process`.
  */
 const LAZY_IMPORT_SCRIPT = String.raw`
 import { writeFile } from "node:fs/promises";

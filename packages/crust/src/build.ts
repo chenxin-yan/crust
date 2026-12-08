@@ -26,7 +26,7 @@ import type { ArtifactKind } from "./artifact-kinds.ts";
 import { mergeEntryArtifacts } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
 import { installBytecodeLauncher } from "./bun-bytecode.ts";
-import { discoverLazyCommands, execBuild, execScriptBuild } from "./bundle.ts";
+import { DEFINE_ENV_KEY, discoverLazyCommands, execBuild, execScriptBuild } from "./bundle.ts";
 import type { BundleSettings } from "./bundle.ts";
 import { installCodeCacheLauncher } from "./code-cache.ts";
 import {
@@ -268,6 +268,12 @@ function resolveDefine(
 					`define key ${quoted} is reserved.\n  Define a path below process.env, such as process.env.APP_RELEASE.`,
 				);
 			}
+			// An object property named __proto__ is its prototype, so the variable could not be set.
+			if (key === "process.env.__proto__") {
+				throw new Error(
+					`define key ${quoted} is reserved: crust build cannot set a variable named __proto__.`,
+				);
+			}
 			if (key === "__CRUST_BUILT__" || key.startsWith("process.env.CRUST_INTERNAL_")) {
 				throw new Error(
 					`define key ${quoted} is reserved: crust build sets __CRUST_BUILT__ and process.env.CRUST_INTERNAL_* itself.`,
@@ -286,7 +292,7 @@ function resolveDefine(
 				);
 			}
 			// A module Bun loads as built reads the variable, which holds only a string without null bytes.
-			if (key.startsWith("process.env.")) {
+			if (DEFINE_ENV_KEY.test(key)) {
 				if (typeof value !== "string") {
 					throw new Error(
 						`Invalid define value for ${quoted}: a process.env constant is a string, as a variable is.`,

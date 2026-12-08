@@ -743,7 +743,7 @@ describe("define", () => {
 						encoding: "utf8",
 						timeout: 10_000,
 					});
-					expect(run.stderr).toBe("");
+					expect(run).toMatchObject({ status: 0, stderr: "" });
 					expect(JSON.parse(run.stdout)).toEqual({
 						release: "1.2.3",
 						label: "v1.2.3",
