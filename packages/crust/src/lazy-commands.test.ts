@@ -371,7 +371,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"node_modules/fake-ext/package.json":
 				'{ "name": "fake-ext", "version": "1.0.0", "type": "module", "main": "index.js" }',
 			"node_modules/fake-ext/index.js":
-				'import { defineCommand, defineExtension } from "@crustjs/core";\nexport const fake = defineExtension("fake:ext").add(defineCommand("extra", {}, (c) => c.command("more", {}, (m) => m.action(() => {}))));\n',
+				'import { defineCommand, defineExtension } from "@crustjs/core";\nexport const fake = defineExtension("fake:ext").add(defineCommand("extra", {}, (c) => c.command("more", {}, (m) => m.action(() => {})))).add(defineCommand("__internal", { hidden: true }, (c) => c.action(() => {})));\n',
 			"cli.ts":
 				'import { Crust } from "@crustjs/core";\nimport { db } from "./db.ts";\nimport { user } from "./user.ts";\nimport { admin } from "./admin.ts";\nimport { hello } from "./barrel.ts";\nimport { back } from "./back.ts";\nimport { fake } from "fake-ext";\nimport { group } from "./group.ts";\nimport { defineExtension } from "@crustjs/core";\nconst { required } = require("./required.ts");\nrequire("./admin-list.ts");\nexport const label = "entry";\nawait new Crust("treeapp", { description: "Tree" }).add(db, user, admin, hello, hello.as("hi"), required, back).command("inline", {}, (c) => c.action(() => { require("./user-list.ts"); })).extend(fake, defineExtension("local:ext").add(group)).execute();\n',
 		});

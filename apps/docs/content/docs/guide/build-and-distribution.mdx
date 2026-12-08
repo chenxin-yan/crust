@@ -168,7 +168,7 @@ Kept eager
   src/commands/logs.ts  runs code as it loads (const started)
 ```
 
-- Each row is a command, with the project file its `defineCommand()` call is in, or the Extension that added it. A command and its subcommand load separately when each has its own module: `my-cli db migrate` loads `db.ts` and `db/migrate.ts`, not `db/seed.ts`.
+- Each row is a command that help lists, with the project file its `defineCommand()` call is in, or the Extension that added it. A `hidden` command has no row. A command and its subcommand load separately when each has its own module: `my-cli db migrate` loads `db.ts` and `db/migrate.ts`, not `db/seed.ts`.
 - A command made with `.command()` has no module of its own and loads with its parent.
 - `·` marks a command the build did not check. One an Extension adds from a dependency is named with the Extension's id: the Extension itself loads at startup, and what its commands load is the Extension's to decide. One whose file the build cannot place is left without a file: your entry runs in Bun, which may pick another file than the target does through a `package.json` `imports` condition, and a `require()` of a module may run at startup or never, so a module one can reach from startup code is not called lazy even when a lazy module imports it too.
 - `Kept eager` lists each command module that does not qualify, with the rule above it breaks. Such a module loads with whatever imports it, so when only lazy modules import it, it still stays out of startup and its row shows `○`.

@@ -94,7 +94,8 @@ export function commandTreeLines(
 		indent: string,
 		parent: Load,
 	): void => {
-		const children = Object.entries(node.subCommands);
+		// A hidden command is left out, as help leaves it out: `__complete` is not the author's to read.
+		const children = Object.entries(node.subCommands).filter(([, child]) => !child.meta.hidden);
 		for (const [index, [name, child]] of children.entries()) {
 			const last = index === children.length - 1;
 			const at = [...path, name];
