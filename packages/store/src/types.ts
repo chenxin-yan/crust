@@ -341,10 +341,22 @@ export interface StoreFormat {
  * });
  * ```
  */
-export interface CreateStoreOptions<
+export type CreateStoreOptions<
 	F extends FieldsDef,
 	L extends StoreLock | undefined = undefined,
-> {
+> = StoreOptions<F, L> & ByLock<L, { lock: L }, unknown>;
+
+/**
+ * `Locked` when `L` is surely a lock; `Unlocked` when it is `undefined`, or a lock that may be
+ * absent. It asks whether a part of `L` is `undefined`, not whether `undefined` fits `L`: without
+ * `strictNullChecks` that is true of every type.
+ */
+export type ByLock<L, Locked, Unlocked> = [L extends undefined ? true : never] extends [never]
+	? Locked
+	: Unlocked;
+
+/** The options of {@link createStore}, each documented; {@link CreateStoreOptions} adds that `lock` is required of a store typed as locked. */
+export interface StoreOptions<F extends FieldsDef, L extends StoreLock | undefined = undefined> {
 	/**
 	 * Absolute directory path where the store JSON file is persisted.
 	 *
@@ -402,7 +414,7 @@ export interface CreateStoreOptions<
 	 *
 	 * @default false
 	 */
-	pruneUnknown?: (L extends StoreLock ? boolean : never) | undefined;
+	pruneUnknown?: ByLock<L, boolean, never> | undefined;
 
 	/**
 	 * Persistence visibility for store writes.

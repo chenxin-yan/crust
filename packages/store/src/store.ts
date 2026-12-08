@@ -22,6 +22,7 @@ import type { WriteJsonOptions } from "./persistence.ts";
 import { storeLock } from "./store-lock.ts";
 import type { StoreCore, StoreLock } from "./store-lock.ts";
 import type {
+	ByLock,
 	CreateStoreOptions,
 	FieldDef,
 	FieldsDef,
@@ -240,10 +241,8 @@ const isStoreError = (error: unknown): error is CrustStoreError => error instanc
  * ```
  */
 export function createStore<const F extends FieldsDef, L extends StoreLock | undefined = undefined>(
-	// `lock` is optional in the options, and required of a caller whose types say the store is
-	// locked: explicit type arguments must not promise `update` and `patch` without one.
-	options: CreateStoreOptions<F, L> & ([L] extends [StoreLock] ? { lock: L } : unknown),
-): [L] extends [StoreLock] ? LockedStore<InferStoreConfig<F>> : Store<InferStoreConfig<F>> {
+	options: CreateStoreOptions<F, L>,
+): ByLock<L, LockedStore<InferStoreConfig<F>>, Store<InferStoreConfig<F>>> {
 	const { dirPath, name, access, format } = options;
 	const lock = options.lock?.[storeLock];
 	// Never left without the lock it was asked to take: a value this copy of the package cannot

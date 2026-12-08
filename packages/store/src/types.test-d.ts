@@ -384,13 +384,22 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 	// a store typed as locked must be given its lock
 	// @ts-expect-error -- typed for a lock, given none
 	createStore<typeof fields, StoreLock>({ dirPath: "/tmp", name: "plain", fields });
-	const lockless: CreateStoreOptions<typeof fields, StoreLock> = {
+	// @ts-expect-error -- options typed for a lock must hold one
+	const _lockless: CreateStoreOptions<typeof fields, StoreLock> = {
 		dirPath: "/tmp",
 		name: "plain",
 		fields,
 	};
-	// @ts-expect-error -- options typed for a lock that hold none
-	createStore(lockless);
+	// and options typed for a lock that hold one make a locked store
+	const typed: CreateStoreOptions<typeof fields, StoreLock> = {
+		dirPath: "/tmp",
+		name: "plain",
+		fields,
+		lock: fileLock(),
+	};
+	void createStore(typed).patch({ note: "x" });
+	const untyped: CreateStoreOptions<typeof fields> = { dirPath: "/tmp", name: "plain", fields };
+	void createStore(untyped).write({ mode: "on", tags: [], note: undefined });
 
 	// a lock that may be absent gives only what every store has
 	const maybe: StoreLock | undefined = undefined;
