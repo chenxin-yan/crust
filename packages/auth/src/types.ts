@@ -88,7 +88,10 @@ export interface AuthServer {
 /** Options of `discover()`. */
 export interface DiscoverOptions {
 	signal?: AbortSignal | undefined;
-	/** Use this client id instead of the declared one. Required for a custom issuer. */
+	/**
+	 * Use this client id instead of the declared one, as a public client: the declared
+	 * `clientSecret` is sent only with the declared id. Required for a custom issuer.
+	 */
 	clientId?: string | undefined;
 	fetch?: Fetch | undefined;
 }
