@@ -32,7 +32,7 @@ export type ColorInput = ColorString | readonly [r: number, g: number, b: number
  * Color emission mode for a style instance.
  *
  * - `"auto"` — Read the environment on resolution: colors are emitted
- *   when stdout is a TTY, `TERM` is not `dumb`, and `NO_COLOR` is not
+ *   when the selected output (`process.stdout` when omitted) is a TTY, `TERM` is not `dumb`, and `NO_COLOR` is not
  *   set (or is empty); non-color modifiers (bold, italic, etc.) follow
  *   TTY and `TERM=dumb` only and are **not** affected by `NO_COLOR`. `FORCE_COLOR`, when set, decides
  *   unconditionally for both (the all-ANSI switch).

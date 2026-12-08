@@ -32,6 +32,13 @@ describe("resolveColorDepth", () => {
 		}
 	});
 
+	it("counts an output as a terminal only when its isTTY is true", () => {
+		// What a JavaScript caller can pass despite the type.
+		const notBoolean = "false" as unknown as boolean;
+		expect(resolveModifierCapability({ output: { isTTY: notBoolean } })).toBe(false);
+		expect(resolveColorDepth({ output: { isTTY: notBoolean } })).toBe("none");
+	});
+
 	it('`never` mode → "none"', () => {
 		expect(resolveColorDepth({ mode: "never" })).toBe("none");
 		expect(

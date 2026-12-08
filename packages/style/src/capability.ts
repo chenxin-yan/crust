@@ -20,7 +20,7 @@ function read<Key extends keyof CapabilityOverrides>(
 function readTTY(options: StyleOptions | undefined): boolean {
 	const output = options?.output;
 	// oxlint-disable-next-line crust/no-process-is-tty -- the read `output` replaces; style depends on no package.
-	return (output ? output.isTTY : process.stdout?.isTTY) ?? false;
+	return (output ? output.isTTY : process.stdout?.isTTY) === true;
 }
 
 function readForceColor(overrides: CapabilityOverrides | undefined): string | undefined {
@@ -177,7 +177,7 @@ export function resolveColorCapability(options?: StyleOptions): boolean {
 /**
  * Resolve whether non-color ANSI modifiers should be emitted.
  *
- * In `"auto"` mode, modifiers are enabled when stdout is a TTY and `TERM`
+ * In `"auto"` mode, modifiers are enabled when the selected output (`process.stdout` when omitted) is a TTY and `TERM`
  * is not `dumb`, but are **not** affected by `NO_COLOR` (which only
  * controls color output).
  * `FORCE_COLOR`, when set, decides unconditionally — it is the all-ANSI
