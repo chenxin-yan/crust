@@ -1,4 +1,5 @@
 import { CrustError } from "../errors.ts";
+import type { DefinitionErrorDetails } from "../errors.ts";
 import type { ArgDef, FlagDef, FlagsDef } from "../types.ts";
 import type { FlagsInput } from "../validation/flags.brands.ts";
 
@@ -294,10 +295,18 @@ function checkFlagStrings(name: string | undefined, def: FlagDef): void {
 			reason: "empty-env",
 		});
 	}
+	checkDelimiter(def, label, { subject: "flag", ...named });
+}
+
+/** A `delimiter` must split: an empty one would cut the text into its characters. */
+export function checkDelimiter(
+	def: FlagDef,
+	label: string,
+	details: DefinitionErrorDetails = {},
+): void {
 	if (def.delimiter === "") {
 		throw new CrustError("DEFINITION", `${label} delimiter must be non-empty`, {
-			subject: "flag",
-			...named,
+			...details,
 			reason: "empty-delimiter",
 		});
 	}

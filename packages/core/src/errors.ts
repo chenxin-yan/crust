@@ -26,7 +26,7 @@ export interface CommandNotFoundErrorDetails {
 
 /** Aggregated Standard Schema validation failures; required-value failures carry no details. */
 export interface ValidationErrorDetails {
-	/** Issues normalized under `args.<name>` or `flags.<name>`. */
+	/** Issues normalized under `args.<name>` or `flags.<name>`; from `parseValue()`, relative to the value. */
 	issues: ReadonlyArray<{ readonly message: string; readonly path: string }>;
 }
 

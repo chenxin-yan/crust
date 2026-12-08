@@ -1,5 +1,6 @@
 import { parseJsonValue } from "@crustjs/utils/json";
 import { tryCoerceBoolean } from "@crustjs/utils/primitive";
+import type { ValidationIssue } from "@crustjs/utils/schema";
 import { isUrl } from "@crustjs/utils/url";
 
 import type { ExtensionDefaults } from "../api/extension.ts";
@@ -10,7 +11,7 @@ import type {
 	ArgsDef,
 	FlagDef,
 	FlagsDef,
-	InferFlags,
+	InferFlagValue,
 	ParseResult,
 	ParsedArgValue,
 	ParsedFlagValue,
@@ -20,9 +21,10 @@ import type {
 	RunInputValue,
 	ValueSource,
 } from "../types.ts";
+import type { LocalValueBrand, UnknownKeysBrand } from "../validation/shared.ts";
 import { coerceJson, coercePath, coerceUrl } from "./coercers.ts";
-import { applySchemas } from "./schema.ts";
-import { flagEntries, flagsMayDeclare, flagTakesValue, normalizeFlag } from "./spellings.ts";
+import { runSchema } from "./schema.ts";
+import { checkDelimiter, flagEntries, flagsMayDeclare, flagTakesValue } from "./spellings.ts";
 import type { FlagSpelling } from "./spellings.ts";
 
 /** Environment variables consulted by `FlagDef.env`; `parseArgs` defaults to `process.env`. */
@@ -1248,38 +1250,71 @@ export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = Flag
 }
 
 /**
- * Resolve flags from their `env` bindings alone, as {@link parseArgs} does for an
- * empty argv: `delimiter` splitting, `choices`, `parse`, built-in coercion,
- * defaults, requiredness, `requires`, then Standard Schemas. Flags without `env` resolve
- * to their defaults.
+ * Convert one declared value from its text, as the text of a flag's `env` variable is converted,
+ * with the caller's words for it in errors.
  *
- * @param flags - Flag definitions keyed by result name; each `env` names its variables
- * @param env - Raw variable text; only own properties are read
- * @throws {CrustError} `DEFINITION`, outside built artifacts, for a definition `defineFlag`
- *   rejects (e.g. a `__proto__` key); `PARSE` or `VALIDATION` on the first
- *   coercion or requiredness failure, or `VALIDATION` aggregating schema issues. Core's own
- *   messages name the variable, never its value; schema issue messages are the validator's.
+ * A `multiple` definition's `delimiter` splits the text, dropping empty segments; each text then
+ * goes through `choices`, and `parse` or built-in coercion. Text that holds no value (none, an
+ * empty boolean, or one that splits into no occurrences) takes the `default`. Then `required`,
+ * then the definition's Standard Schema, which receives what a flag's would: the text (an array
+ * of them for `multiple`), a boolean for `type: "boolean"`, parsed JSON for `type: "json"`, or
+ * `undefined`.
+ *
+ * A `path` text or default resolves against the working directory, `~` expanded, whatever file
+ * `subject` names. Only the keys above are read: the caller chooses the text, so `env`,
+ * `requires` and a flag's spellings are not.
+ *
+ * @param text - The text to convert, or `undefined` for none
+ * @param subject - What an error calls the value, such as `"region" in acme.config.json`
+ * @returns The value in a record: a `parse` result that has a `then` is not awaited
+ * @throws {CrustError} `DEFINITION`, outside built artifacts, for an empty `delimiter`; `PARSE`
+ *   for text that does not convert; `VALIDATION` for a missing required value or the schema's
+ *   issues. Built-in conversion messages name `subject` and never repeat the text. A `parse`
+ *   function's message and cause, and a schema's issue messages, are passed on as written and
+ *   may repeat it.
  */
-export async function parseFlagValues<const F extends FlagsDef>(
-	flags: F,
-	env: FlagEnvironment,
-): Promise<InferFlags<F>> {
-	// defineFlag's checks, run for the throw: a `__proto__` key would swap the result record's prototype.
-	for (const [name, def] of Object.entries(flags)) {
-		normalizeFlag(name, def);
+export async function parseValue<const D extends Exclude<FlagDef, { type: "count" | "exclusive" }>>(
+	def: D & LocalValueBrand<D> & UnknownKeysBrand<D, FlagDef>,
+	text: string | undefined,
+	subject: string,
+): Promise<{ value: InferFlagValue<D> }> {
+	if (typeof __CRUST_BUILT__ === "undefined") {
+		checkDelimiter(def, subject);
 	}
-	const input = applyEnvAndDelimiter(flags, {}, env);
-	const resolved = resolveFlags(flags, input, coerceFlagValue);
-	const sources = valueSources(Object.entries(flags), (name) =>
-		Object.hasOwn(input, name) && input[name] !== undefined ? "env" : undefined,
-	);
-	validateRequiredFlags(flags, resolved, undefined, sources);
-	validateRequires(flags, resolved, sources);
-	const validated = await applySchemas(
-		{ args: [], effectiveFlags: flags },
-		{ args: {}, flags: resolved },
-	);
-	return validated.flags;
+	// What a flag's variable holds, as `envVariable` and `envFlagValue` read it: an empty boolean
+	// is unset, and so is text that splits into no occurrences.
+	const occurrences =
+		text === undefined || (text === "" && def.type === "boolean")
+			? []
+			: def.multiple
+				? splitOccurrences([text], def.delimiter)
+				: [text];
+	const coerce = (raw: string, index?: number) =>
+		// A boolean's schema receives the boolean, which `coerceToken` leaves as text.
+		def.type === "boolean" ? coerceBoolean(raw, subject) : coerceToken(def, raw, subject, index);
+	const [first] = occurrences;
+	let value: unknown =
+		first === undefined
+			? resolveDefault(def, subject)
+			: def.multiple
+				? occurrences.map((raw, index) => coerce(raw, index))
+				: coerce(first);
+	if (value === undefined && def.required === true && def.default === undefined) {
+		throw new CrustError("VALIDATION", `Missing required ${subject}`);
+	}
+	if (def.schema !== undefined) {
+		const issues: Array<ValidationIssue> = [];
+		const result = await runSchema(def.schema, value, [], issues);
+		if (!result.ok) {
+			const lines = issues.map(
+				(issue) => `  - ${issue.path === "" ? "" : `${issue.path}: `}${issue.message}`,
+			);
+			throw new CrustError("VALIDATION", `Invalid ${subject}:\n${lines.join("\n")}`, { issues });
+		}
+		value = result.value;
+	}
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The steps above are the ones InferFlagValue describes; TypeScript cannot relate them to the erased definition.
+	return { value: value as InferFlagValue<D> };
 }
 
 /** Only named records can supply a later positional while omitting an earlier one. */

@@ -61,8 +61,7 @@ function acme(options: Pick<ConfigOptions<NoKeys, NoKeys, NoKeys>, "files" | "fo
 		name: "acme",
 		both: {
 			region: { type: "string", choices: ["us", "eu"], default: "us", env: "ACME_REGION" },
-			// "value" is the name a file's text is converted under: an alias of it must still work.
-			replicas: { type: "integer", min: 1, aliases: ["value"] },
+			replicas: { type: "integer", min: 1 },
 			tags: { type: "string", multiple: true, delimiter: "," },
 		},
 		user: {
@@ -583,6 +582,36 @@ describe("get, list and set", () => {
 				{ key: "tags", value: ["d"], source: { kind: "default" } },
 			]);
 		});
+	});
+
+	it("names the setting, and leaves the parser's own words, when a default does not parse", async () => {
+		const config = defineConfig({
+			name: "acme",
+			user: {
+				when: {
+					type: "string",
+					default: "soon",
+					parse: (text) => {
+						throw new Error(`--value (from $CRUST_CONFIG_TEXT) is not a date: ${text}`);
+					},
+				},
+			},
+		});
+		await expect(config.get("when")).rejects.toThrow(
+			'Failed to parse "when": --value (from $CRUST_CONFIG_TEXT) is not a date: soon',
+		);
+		write(userFile(), { when: "later" });
+		await expect(config.get("when")).rejects.toThrow(
+			`Failed to parse "when" in ${userFile()}: --value (from $CRUST_CONFIG_TEXT) is not a date: later`,
+		);
+	});
+
+	it("reads a setting whose alias no flag could have, when no command takes it as a flag", async () => {
+		const config = defineConfig({
+			name: "acme",
+			user: { x: { type: "string", aliases: ["no-x"], default: "d" } },
+		});
+		expect(await config.get("x")).toBe("d");
 	});
 
 	it("get() throws for a required setting that nothing gives", async () => {

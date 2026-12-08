@@ -4,7 +4,7 @@
 // Crust.snapshot() is the supported in-process Command Snapshot API. The
 // package root is for invocation-time authoring; this subpath owns build- and
 // render-time helpers, the lockstep first-party subprocess protocol, the
-// flag value pipeline for first-party packages that bind values without argv,
+// conversion of one declared value for first-party packages that take values without argv,
 // and the mapping between a command and its flat JSON input.
 // ────────────────────────────────────────────────────────────────────────────
 
@@ -34,9 +34,8 @@ export type {
 	UsageSegment,
 } from "./command/documentation.ts";
 export type { CommandSnapshot } from "./command/snapshot.ts";
-export { checkNumber, parseFlagValues } from "./parsing/parser.ts";
+export { checkNumber, parseValue } from "./parsing/parser.ts";
 export { standardJsonSchema } from "./parsing/schema.ts";
-export type { FlagEnvironment } from "./parsing/parser.ts";
 export { isListed, sectionsFor, visibleSectionsFor } from "./sections.ts";
 export type { RunInputPayload, RunInputValue } from "./types.ts";
 export type { LocalValueBrand, UnknownKeysBrand } from "./validation/shared.ts";

@@ -9,7 +9,7 @@ import { Crust } from "../command/crust.ts";
 import { createCommandNode } from "../command/node.ts";
 import { CrustError } from "../errors.ts";
 import type { FlagsDef } from "../types.ts";
-import { parseArgs, parseFlagValues, parseStructured, validateParsed } from "./parser.ts";
+import { parseArgs, parseStructured, parseValue, validateParsed } from "./parser.ts";
 
 /** Surface a deferred value error the way the invocation's terminal step does. */
 function parseAndValidate(...[command, argv, env]: Parameters<typeof parseArgs>): void {
@@ -1551,115 +1551,194 @@ describe("parseStructured", () => {
 	});
 });
 
-describe("parseFlagValues", () => {
-	it("runs env text through choices, parse, coercion, delimiter, and defaults", async () => {
-		const flags = {
-			port: { type: "number", env: "PORT" },
-			level: { type: "string", choices: ["info", "debug"], env: "LEVEL" },
-			upper: { type: "string", parse: (raw: string) => raw.toUpperCase(), env: "UP" },
-			tags: { type: "string", multiple: true, env: "TAGS", delimiter: "," },
-			on: { type: "boolean", env: "ON" },
-			fallback: { type: "number", default: 7, env: "UNSET" },
-		} as const;
-		const env = { PORT: "8080", LEVEL: "debug", UP: "abc", TAGS: "a,,b", ON: "1" };
-		await expect(parseFlagValues(flags, env)).resolves.toEqual({
-			port: 8080,
-			level: "debug",
-			upper: "ABC",
-			tags: ["a", "b"],
-			on: true,
-			fallback: 7,
+describe("parseValue", () => {
+	it("runs text through delimiter, choices, parse, coercion, and defaults", async () => {
+		await expect(parseValue({ type: "number" }, "8080", "PORT")).resolves.toEqual({ value: 8080 });
+		await expect(
+			parseValue({ type: "string", choices: ["info", "debug"] }, "debug", "LEVEL"),
+		).resolves.toEqual({ value: "debug" });
+		await expect(
+			parseValue({ type: "string", parse: (raw: string) => raw.toUpperCase() }, "abc", "UP"),
+		).resolves.toEqual({ value: "ABC" });
+		await expect(
+			parseValue({ type: "string", multiple: true, delimiter: "," }, "a,,b", "TAGS"),
+		).resolves.toEqual({ value: ["a", "b"] });
+		await expect(parseValue({ type: "boolean" }, "Yes", "ON")).resolves.toEqual({ value: true });
+		await expect(parseValue({ type: "number", default: 7 }, undefined, "N")).resolves.toEqual({
+			value: 7,
 		});
 	});
 
-	it("reads a caller's record again on every call", async () => {
-		let current = { type: "string" as const, default: "first" };
-		const flags = Object.freeze({
-			get value() {
-				return current;
+	it("resolves a path text or default against the working directory", async () => {
+		await expect(parseValue({ type: "path" }, "out", '"dir" in /etc/acme.json')).resolves.toEqual({
+			value: resolve("out"),
+		});
+		await expect(parseValue({ type: "path", default: "dist" }, undefined, "OUT")).resolves.toEqual({
+			value: resolve("dist"),
+		});
+	});
+
+	it("takes the default for text that holds no value", async () => {
+		await expect(parseValue({ type: "boolean", default: true }, "", "ON")).resolves.toEqual({
+			value: true,
+		});
+		await expect(
+			parseValue({ type: "string", multiple: true, delimiter: ",", default: ["x"] }, ",,", "TAGS"),
+		).resolves.toEqual({ value: ["x"] });
+		// An empty text is a value for every other type.
+		await expect(parseValue({ type: "string", default: "anon" }, "", "NAME")).resolves.toEqual({
+			value: "",
+		});
+	});
+
+	it("reads text as a flag's variable is read", async () => {
+		const defs = [
+			{ type: "boolean" },
+			{ type: "boolean", default: true },
+			{ type: "boolean", multiple: true, delimiter: "," },
+			{ type: "string", default: "d" },
+			{ type: "string", multiple: true, default: ["d"] },
+			{ type: "string", multiple: true, delimiter: ",", default: ["d"] },
+			{ type: "number", multiple: true, delimiter: ":" },
+			{ type: "integer", min: 1 },
+			{ type: "json" },
+		] as const;
+		for (const def of defs) {
+			for (const text of [undefined, "", ",", ",,a,", "1", "on,off", "x:2", '{"k":1}']) {
+				const node = makeNode({ meta: "test", flags: { value: { ...def, env: "V" } } });
+				const parsed = parseArgs(node, [], text === undefined ? {} : { V: text });
+				const [error] = parsed.valueErrors?.values() ?? [];
+				const [converted] = await Promise.allSettled([parseValue(def, text, "V")]);
+				expect(
+					converted.status === "fulfilled" ? converted.value : messageOf(converted.reason),
+					`${JSON.stringify(def)} given ${JSON.stringify(text)}`,
+				).toEqual(
+					error === undefined
+						? { value: parsed.flags.value }
+						: error.message.replace("--value (from $V)", "V"),
+				);
+			}
+		}
+	});
+
+	it("returns a parsed value that has a then without reading it", async () => {
+		const payload = new Proxy(
+			{
+				// oxlint-disable-next-line unicorn/no-thenable -- hostile payload fixture proves the value is not awaited.
+				get then() {
+					throw new Error("unnecessary then inspection");
+				},
 			},
-		});
-		await expect(parseFlagValues(flags, {})).resolves.toEqual({ value: "first" });
-		current = { type: "string", default: "second" };
-		await expect(parseFlagValues(flags, {})).resolves.toEqual({ value: "second" });
+			{
+				getPrototypeOf() {
+					throw new Error("unnecessary Promise inspection");
+				},
+			},
+		);
+		const { value } = await parseValue({ type: "string", parse: () => payload }, "x", "KEY");
+		expect(value).toBe(payload);
 	});
 
-	it("rejects coercion and requiredness failures", async () => {
+	it("names the subject in built-in errors, and passes a parse message on as written", async () => {
+		await expect(parseValue({ type: "number", default: 1 }, "", "$PORT")).rejects.toMatchObject({
+			code: "PARSE",
+			message: "Expected a number for $PORT.",
+		});
 		await expect(
-			parseFlagValues({ port: { type: "number", env: "PORT" } }, { PORT: "x" }),
-		).rejects.toMatchObject({ code: "PARSE" });
-		await expect(
-			parseFlagValues({ port: { type: "number", default: 1, env: "PORT" } }, { PORT: "" }),
+			parseValue({ type: "string", choices: ["us", "eu"] }, "mars", '"region" in acme.json'),
 		).rejects.toMatchObject({
 			code: "PARSE",
-			message: "Expected a number for --port (from $PORT).",
+			message: 'Invalid value for "region" in acme.json. Expected one of: us, eu',
 		});
-		await expect(
-			parseFlagValues({ key: { type: "string", required: true, env: "KEY" } }, {}),
-		).rejects.toMatchObject({
-			code: "VALIDATION",
-			message: 'Missing required flag "--key". You can also set environment variable KEY',
+		await expect(parseValue({ type: "boolean" }, "maybe", "CI")).rejects.toMatchObject({
+			message: "Expected a boolean (true, false, 1, 0, yes, no, on, off) for CI.",
 		});
-		// A set variable whose `parse` drops it to undefined already came from `$KEY`.
+		const cause = new Error("no b");
 		await expect(
-			parseFlagValues(
+			parseValue(
 				{
-					key: {
-						type: "string",
-						required: true,
-						env: "KEY",
-						parse: (raw: string) => (raw.trim() === "" ? undefined : raw),
+					type: "string",
+					multiple: true,
+					delimiter: ",",
+					parse: (raw: string) => {
+						if (raw === "b") {
+							throw cause;
+						}
+						return raw;
 					},
 				},
-				{ KEY: "   " },
+				"a,b",
+				"LIST",
 			),
+		).rejects.toMatchObject({ message: "Failed to parse LIST element [1]: no b", cause });
+	});
+
+	it("rejects a missing required value, as when parse drops it to undefined", async () => {
+		const missing = { code: "VALIDATION", message: "Missing required KEY" };
+		await expect(
+			parseValue({ type: "string", required: true }, undefined, "KEY"),
+		).rejects.toMatchObject(missing);
+		await expect(
+			parseValue({ type: "string", multiple: true, delimiter: ",", required: true }, ",", "KEY"),
+		).rejects.toMatchObject(missing);
+		await expect(
+			parseValue(
+				{
+					type: "string",
+					required: true,
+					parse: (raw: string) => (raw.trim() === "" ? undefined : raw),
+				},
+				"   ",
+				"KEY",
+			),
+		).rejects.toMatchObject(missing);
+	});
+
+	it("rejects an empty delimiter and reads no flag spelling", async () => {
+		await expect(
+			parseValue({ type: "string", multiple: true, delimiter: "" }, "x", "TAGS"),
 		).rejects.toMatchObject({
-			code: "VALIDATION",
-			message: 'Missing required flag "--key"',
-		});
-	});
-
-	it("checks requires against the variables given", async () => {
-		const flags = {
-			query: { type: "string", env: "QUERY", requires: ["json"] },
-			json: { type: "boolean", env: "JSON" },
-		} as const;
-		await expect(parseFlagValues(flags, { QUERY: "x" })).rejects.toMatchObject({
-			code: "VALIDATION",
-			message: 'Flag "--query" requires "--json"',
-		});
-		await expect(parseFlagValues(flags, { QUERY: "x", JSON: "1" })).resolves.toEqual({
-			query: "x",
-			json: true,
-		});
-	});
-
-	it("rejects a definition core normalization rejects, such as a __proto__ key", async () => {
-		const reserved = Object.defineProperty({}, "__proto__", {
-			value: { type: "string", env: "X" },
-			enumerable: true,
-		});
-		await expect(parseFlagValues(reserved, { X: "x" })).rejects.toMatchObject({
 			code: "DEFINITION",
-			details: { reason: "reserved-spelling" },
+			message: "TAGS delimiter must be non-empty",
+			details: { reason: "empty-delimiter" },
 		});
+		// `no-x` is no spelling a flag may have; a value has none.
+		await expect(
+			parseValue({ type: "string", aliases: ["no-x"], short: "xx", env: "" }, "v", "KEY"),
+		).resolves.toEqual({ value: "v" });
 	});
 
-	it("awaits async schemas and ignores inherited variables", async () => {
-		const upper: StandardSchema<string | undefined, string> = {
+	it("awaits the schema, which receives what a flag's schema would", async () => {
+		const seen: Array<unknown> = [];
+		const schema: StandardSchema<unknown, string> = {
 			"~standard": {
 				version: 1,
 				vendor: "crust-test",
-				validate: async (value) => ({ value: String(value).toUpperCase() }),
+				validate: async (value) => {
+					seen.push(value);
+					return value === "bad"
+						? { issues: [{ message: "no" }, { message: "deep", path: ["a", 0] }] }
+						: { value: JSON.stringify(value) ?? "none" };
+				},
 			},
 		};
-		const flags = {
-			name: { type: "string", schema: upper, env: "NAME" },
-			inherited: { type: "string", env: "constructor" },
-		} as const;
-		await expect(parseFlagValues(flags, { NAME: "crust" })).resolves.toEqual({
-			name: "CRUST",
-			inherited: undefined,
+		await expect(parseValue({ type: "string", schema }, "crust", "NAME")).resolves.toEqual({
+			value: '"crust"',
+		});
+		await parseValue({ type: "string", multiple: true, delimiter: ",", schema }, "a,b", "L");
+		await parseValue({ type: "boolean", schema }, "on", "NAME");
+		await parseValue({ type: "json", schema }, '{"k":[1]}', "NAME");
+		await parseValue({ type: "string", schema }, undefined, "NAME");
+		expect(seen).toEqual(["crust", ["a", "b"], true, { k: [1] }, undefined]);
+		await expect(parseValue({ type: "string", schema }, "bad", "NAME")).rejects.toMatchObject({
+			code: "VALIDATION",
+			message: "Invalid NAME:\n  - no\n  - a[0]: deep",
+			details: {
+				issues: [
+					{ message: "no", path: "" },
+					{ message: "deep", path: "a[0]" },
+				],
+			},
 		});
 	});
 });
