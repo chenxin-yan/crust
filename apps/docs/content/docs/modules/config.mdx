@@ -102,7 +102,7 @@ Put in `both` or `project` only what is safe for a repository to choose. Keep in
 ## The files
 
 - The user's file is `config.json` in `configDir(name)`. The project file is `<name>.config.json`, the first one found in the working directory, then in each parent up to the root. A link counts as found even when it points to nothing, so such a link holds no values, and a save in it is refused rather than made in a parent's file.
-- `files: { user, project }` changes the names, written without their extension: `files: { user: "settings", project: "acme" }` reads `settings.json` and `acme.json`.
+- `files: { user, project }` changes the names, written without their extension: `files: { user: "settings", project: "acme" }` reads `settings.json` and `acme.json`. Each name is one file name: `defineConfig()` throws a `DEFINITION` `CrustError` for an empty name or one with `/` or `\`, the default project name `<name>.config` included.
 - A missing file holds no values, and reading creates nothing. A value that converts to nothing, an empty list or empty text, is no value either: the next file, then the default, applies. Keys that are not settings, such as `"$schema"`, are ignored.
 - The files are read and saved through [`@crustjs/store`](/docs/modules/store), loaded when a command first needs a file: a regular file of at most 16 MiB, replaced in one step under the store's lock.
 

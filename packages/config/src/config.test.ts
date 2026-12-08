@@ -1006,6 +1006,20 @@ it("keeps a user-only setting out of the project file, whatever its groups becom
 	});
 });
 
+it.each([
+	["files.user", { user: { pager: { type: "string" } }, files: { user: "../other/settings" } }],
+	[
+		"files.project",
+		{ project: { title: { type: "string" } }, files: { project: String.raw`a\b` } },
+	],
+	["files.project", { name: "@acme/cli", project: { title: { type: "string" } } }],
+	["files.user", { user: { pager: { type: "string" } }, files: { user: "" } }],
+] as const)("refuses a %s that is not one file name", (option, options) => {
+	expect(() => defineConfig({ name: "acme", ...options })).toThrow(
+		expect.objectContaining({ code: "DEFINITION", message: expect.stringContaining(option) }),
+	);
+});
+
 it("copies a list default into the JSON Schema item by item", () => {
 	const config = defineConfig({
 		name: "acme",

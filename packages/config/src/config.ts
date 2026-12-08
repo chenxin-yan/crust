@@ -443,8 +443,10 @@ export function defineConfig<
 	// `config list` and help show them in this order.
 	const settings = { ...groups.both, ...groups.user, ...groups.project };
 	const fileExtension = format?.extension ?? "json";
-	const userName = `${options.files?.user ?? "config"}.${fileExtension}`;
-	const projectName = `${options.files?.project ?? `${name}.config`}.${fileExtension}`;
+	const userStem = options.files?.user ?? "config";
+	const projectStem = options.files?.project ?? `${name}.config`;
+	const userName = `${userStem}.${fileExtension}`;
+	const projectName = `${projectStem}.${fileExtension}`;
 	const keys = Object.keys(settings);
 	/** A setting's definition, by own key only: a key may name an inherited member such as `constructor`. */
 	const findSetting = (key: string): ConfigSetting | undefined =>
@@ -469,6 +471,18 @@ export function defineConfig<
 	// A file exists only when a group names it.
 	const hasUser = userKeys.length > 0;
 	const hasProject = projectKeys.length > 0;
+	// A name, not a path: a separator would read and save another app's file.
+	for (const [option, stem, used] of [
+		["files.user", userStem, hasUser],
+		["files.project", projectStem, hasProject],
+	] as const) {
+		if (used && (stem === "" || /[/\\]/.test(stem))) {
+			throw new CrustError(
+				"DEFINITION",
+				`${option} of ${name} must be one file name, without "/" or "\\": "${stem}"`,
+			);
+		}
+	}
 	// A flag's `config` is `<name>:<key>`, so two configs with a same-named setting stay apart.
 	const prefix = `${name}:`;
 	// The store loads when a command first reads the files, never at start-up.
