@@ -1,4 +1,4 @@
-// Commands in their own file. They import only core, never `@crustjs/prompts/extension`:
+// Commands in their own file. They import only core, never `@crustjs/extensions/prompts`:
 // the `prompt` key is known in every file of a project that imports the entry once. The exports
 // are annotated for `isolatedDeclarations`; the definitions stay typed inside.
 import { defineCommand } from "@crustjs/core";

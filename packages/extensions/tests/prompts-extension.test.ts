@@ -1,15 +1,13 @@
-// `prompts()` from `@crustjs/prompts/extension`, driven through `execute()`. It lives here, not in
-// `@crustjs/prompts`: `@crustjs/testing` and `jsonInput()` depend on prompts, so prompts cannot
-// depend on them for its own tests.
+// `prompts()` from `@crustjs/extensions/prompts`, driven through `execute()`.
 import { Crust, defineExtension } from "@crustjs/core";
 import { withTerminalIO } from "@crustjs/prompts";
-import { prompts } from "@crustjs/prompts/extension";
 import { createPromptIO } from "@crustjs/prompts/testing";
 import { captureExecute } from "@crustjs/testing";
 import { runInteractive } from "@crustjs/testing/interactive";
 import { describe, expect, it } from "vite-plus/test";
 
 import { jsonInput } from "../src/json-input.ts";
+import { prompts } from "../src/prompts.ts";
 import { db, deploy } from "./prompts-extension-fixture.ts";
 
 const app = new Crust("acme")

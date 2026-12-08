@@ -1,0 +1,40 @@
+---
+title: Prompts
+description: Ask on a terminal for the arguments and flags a command was not given.
+---
+
+## Usage
+
+<include lang="ts" meta='title="cli.ts"'>
+  ../../../../examples/modules/extensions/prompts.ts
+</include>
+
+```text
+$ my-cli deploy
+✓ Service api
+✓ Region eu
+✓ Replicas 3
+✓ Canary release? No
+api → eu, 3 replicas, canary: false
+```
+
+`prompts()` asks on a terminal for each argument and flag that has a `prompt` question and no value, before the action runs. The question's kind comes from the definition:
+
+| Definition                                    | Question                                                                                                                               |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `type: "boolean"`                             | Yes or no, [`confirm()`](/docs/modules/prompts#confirmoptions-io)                                                                      |
+| `choices`                                     | One of them, [`select()`](/docs/modules/prompts#selectoptions-io)                                                                      |
+| `choices` with `multiple: true` or `variadic` | Several of them, [`multiselect()`](/docs/modules/prompts#multiselectoptions-io)                                                        |
+| Anything else                                 | Text, [`input()`](/docs/modules/prompts#inputoptions-io), converted as the same word on the command line: its `type` or custom `parse` |
+
+- **When it asks**: Only under `execute()` when [`canPrompt()`](/docs/modules/prompts#non-interactive-environments) is true (never under typed `run()`, MCP, pipes, or a real CI terminal, where normal missing-value errors apply), and only after every Extension's [`preRun`](/docs/guide/extensions#hooks) check passes. Values from argv, env, or another Extension (such as [`--input`](/docs/modules/extensions/json-input) or [`.defaults()`](/docs/guide/extensions#supply-stored-values)) are skipped; values with only a `default` are still prompted with the default preselected. For boolean flags, set [`negatable: true`](/docs/guide/arguments-and-flags#aliases-and-negation) so `--no-<flag>` sets `false` and skips the prompt.
+- **Empty answers and validation**: Required text prompts without `default: ""` reject empty input inline (`A value is required`), and required list prompts reject empty picks; an optional text prompt without a default stays unset, while an empty pick on an optional list binds `[]` (even if it has a default). Invalid text shows the parser's own error—or the field's Standard Schema error—inline so the user can fix it without restarting; that includes an empty answer a schema refuses. A pick or a yes/no answer is not asked again: one its schema refuses fails the command with that `VALIDATION` error.
+
+```text
+┃ Replicas
+  three│
+  Expected a number for --replicas.
+```
+
+- **Unsupported definitions and gaps**: Setting `prompt` on a `count` flag, an `exclusive` group (or its members), or a repeatable/variadic list without `choices` fails definition checks with a `DEFINITION` error (`invalid-owned-key`) from source and in `crust build`. Positionals after an omitted positional are not prompted (a list taken after `--` still is). There is no masked prompt key—use [`password()`](/docs/modules/prompts#passwordoptions-io) in the action, `env`, or stdin for secrets.
+- **Definition key ownership**: Importing `@crustjs/extensions/prompts` adds the `prompt` key project-wide; using it without `prompts()` in `.extend()` fails with a `DEFINITION` error (`unowned-key`), from source and in `crust build`. See [Own a definition key](/docs/guide/extensions#own-a-definition-key).

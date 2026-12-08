@@ -1,5 +1,5 @@
 // ────────────────────────────────────────────────────────────────────────────
-// @crustjs/prompts/extension — asks for missing values declared with `prompt`
+// @crustjs/extensions/prompts — asks for missing values declared with `prompt`
 // ────────────────────────────────────────────────────────────────────────────
 
 import { CrustError, defineExtension } from "@crustjs/core";
@@ -11,25 +11,20 @@ import type {
 	FlagSnapshot,
 	OwnedKeyCheckContext,
 } from "@crustjs/core";
-
-import { canPrompt } from "./core/renderer.ts";
-import { confirm } from "./prompts/confirm.ts";
-import { input } from "./prompts/input.ts";
-import { multiselect } from "./prompts/multiselect.ts";
-import { select } from "./prompts/select.ts";
+import { canPrompt, confirm, input, multiselect, select } from "@crustjs/prompts";
 
 declare module "@crustjs/core" {
 	interface ArgExtras {
 		/**
 		 * The question `prompts()` asks on a terminal when the argument has no value, or only its
-		 * default. Read only by `prompts()` from `@crustjs/prompts/extension`.
+		 * default. Read only by `prompts()` from `@crustjs/extensions/prompts`.
 		 */
 		prompt?: string | undefined;
 	}
 	interface FlagExtras {
 		/**
 		 * The question `prompts()` asks on a terminal when the flag has no value, or only its
-		 * default. Read only by `prompts()` from `@crustjs/prompts/extension`.
+		 * default. Read only by `prompts()` from `@crustjs/extensions/prompts`.
 		 */
 		prompt?: string | undefined;
 	}

@@ -31,6 +31,10 @@
 		".": {
 			"types": "./dist/index.d.ts",
 			"import": "./dist/index.js"
+		},
+		"./prompts": {
+			"types": "./dist/prompts.d.ts",
+			"import": "./dist/prompts.js"
 		}
 	},
 	"publishConfig": {
