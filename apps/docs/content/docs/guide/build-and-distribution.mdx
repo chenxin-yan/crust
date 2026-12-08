@@ -170,8 +170,9 @@ Kept eager
   src/commands/logs.ts  runs code as it loads (const started)
 ```
 
-- Each row is a command, with the project module that defines it or the Extension that added it. A command and its subcommand load separately when each has its own module: `my-cli db migrate` loads `db.ts` and `db/migrate.ts`, not `db/seed.ts`.
-- `Kept eager` lists each command module that does not qualify, with the rule above it breaks.
+- Each row is a command, with the project file its `defineCommand()` call is in, or the Extension that added it. A command and its subcommand load separately when each has its own module: `my-cli db migrate` loads `db.ts` and `db/migrate.ts`, not `db/seed.ts`.
+- A command without a module of its own loads with its parent: one made with `.command()`, or one an Extension adds, which the root holds and so loads at startup.
+- `Kept eager` lists each command module that does not qualify, with the rule above it breaks. Such a module loads with whatever imports it, so below a lazy command it still stays out of startup and its row shows `○`.
 - The tree is left out when one reason keeps every command module eager, and with `crust.lazy: false` or `--no-validate`, which skip the check.
 
 ### Node.js package startup

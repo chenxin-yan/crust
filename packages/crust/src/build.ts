@@ -27,13 +27,7 @@ import { mergeEntryArtifacts } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
 import { commandTreeLines, formatDuration, keptAllReason, stepLine } from "./build-output.ts";
 import { installBytecodeLauncher } from "./bun-bytecode.ts";
-import {
-	DEFINE_ENV_KEY,
-	discoverLazyCommands,
-	execBuild,
-	execScriptBuild,
-	findLazyCandidates,
-} from "./bundle.ts";
+import { DEFINE_ENV_KEY, discoverLazyCommands, execBuild, execScriptBuild } from "./bundle.ts";
 import type { BundleSettings, LazyCommandModules } from "./bundle.ts";
 import { installCodeCacheLauncher } from "./code-cache.ts";
 import {
@@ -944,8 +938,7 @@ type PreparedEntries = {
  * named after the bin key, then merges the Extension build hook output into
  * `plan.outDir`. Each entry's hooks write into their own temporary directory;
  * the merge fails on any path two entries both write. With `crust.lazy`, also finds
- * each entry's command modules that load on first use: the modules are listed before the
- * entry runs, so its Core can say which one defines each command.
+ * each entry's command modules that load on first use.
  */
 async function prepareEntries(
 	plan: BuildPlan,
@@ -957,13 +950,7 @@ async function prepareEntries(
 	for (const { command, entryPath } of plan.entries) {
 		const entryOutDir = await mkdtemp(join(tmpdir(), "crust-artifacts-"));
 		try {
-			const absoluteEntry = resolve(plan.cwd, entryPath);
 			let started = performance.now();
-			const candidates = plan.lazy
-				? await findLazyCandidates(lazy.target, absoluteEntry, lazy.settings, lazy.runner)
-				: undefined;
-			const listed = performance.now() - started;
-			started = performance.now();
 			const {
 				snapshot,
 				build: report,
@@ -976,8 +963,6 @@ async function prepareEntries(
 				io,
 				plan.cwd,
 				snapshotRunner,
-				undefined,
-				candidates?.loaded,
 			);
 			if (snapshot.meta.name !== command) {
 				throw new Error(
@@ -998,14 +983,13 @@ async function prepareEntries(
 				continue;
 			}
 			started = performance.now();
-			const { modules, kept } = await discoverLazyCommands(
+			const { modules, kept, startup } = await discoverLazyCommands(
 				lazy.target,
-				absoluteEntry,
+				resolve(plan.cwd, entryPath),
 				lazy.settings,
 				lazy.runner,
-				candidates,
 			);
-			const took = formatDuration(listed + performance.now() - started);
+			const took = formatDuration(performance.now() - started);
 			prepared.lazyCommands.set(entryPath, modules);
 			const lazyFiles = Object.keys(modules);
 			const all = keptAllReason(kept);
@@ -1030,10 +1014,16 @@ async function prepareEntries(
 					took,
 				),
 			);
-			// A Core that reports no sources cannot say which commands the lazy modules define.
+			// A Core that records no sources cannot say which commands the lazy modules define.
 			if (sources.length > 0 || lazyFiles.length === 0) {
 				prepared.trees.push(
-					commandTreeLines(snapshot, sources, new Set(lazyFiles), kept, plan.cwd),
+					commandTreeLines(
+						snapshot,
+						sources,
+						{ lazy: new Set(lazyFiles), startup: new Set(startup) },
+						kept,
+						plan.cwd,
+					),
 				);
 			}
 		} finally {

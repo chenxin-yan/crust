@@ -30,7 +30,7 @@ Kept eager
 ✓ Staged 3 packages in .crust/ (root, linux-x64, darwin-arm64) · 1.2 s
 ```
 
-- Every command is listed with the module that defines it, or the Extension that added it, and whether that module loads on use. Commands with the same name in different groups are told apart.
+- Every command is listed with the file that defines it, or the Extension that added it, and whether it loads on use or at startup. Commands with the same name in different groups are told apart.
 - Which command modules load on use is decided and printed once per bin, not under the first target.
 - Outputs are shown by their path from the project, with their size and build time. A runtime package's line says `code cache on` or `bytecode on`, or that it is off and why.
 - Several reasons a command module stays eager are shorter, such as `runs code as it loads (const started)`; the build guide explains each rule.

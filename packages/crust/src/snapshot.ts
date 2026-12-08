@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { lstatSync, realpathSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, resolve, win32 } from "node:path";
 import { text } from "node:stream/consumers";
+import { fileURLToPath } from "node:url";
 
 import type { BuildReport } from "@crustjs/core";
 import { BUILD_OUT_DIR_ENV, SNAPSHOT_PATH_ENV } from "@crustjs/core/tooling";
@@ -49,10 +50,10 @@ function isCommandSnapshot(value: JsonValue): value is JsonObject & CommandSnaps
 	);
 }
 
-/** The command at `path` below the root, and the project module that defines it. */
+/** The command at `path` below the root, and the file `defineCommand()` was called in for it. */
 export type CommandSource = { path: Array<string>; file: string };
 
-/** What the entry's Core wrote for `commandFiles`; none from a Core that predates it. */
+/** What the entry's Core recorded; none from a Core that predates it. */
 async function readCommandSources(snapshotDir: string): Promise<Array<CommandSource>> {
 	let parsed: JsonValue;
 	try {
@@ -63,7 +64,13 @@ async function readCommandSources(snapshotDir: string): Promise<Array<CommandSou
 	const listed: ReadonlyArray<JsonValue> = Array.isArray(parsed) ? parsed : [];
 	return listed.flatMap((source) =>
 		isJsonObject(source) && isStringArray(source.path) && typeof source.file === "string"
-			? [{ path: source.path, file: source.file }]
+			? [
+					{
+						path: source.path,
+						// A stack names a file by path under Bun and by URL under Node.
+						file: source.file.startsWith("file://") ? fileURLToPath(source.file) : source.file,
+					},
+				]
 			: [],
 	);
 }
@@ -91,8 +98,7 @@ async function readCommandSources(snapshotDir: string): Promise<Array<CommandSou
  * process also kills the entry's group, and whatever remains of the group is
  * killed once preparation settles.
  *
- * `commandFiles` are the project modules the entry loads through `import` statements; the
- * entry's Core reports which of them defines each command (`sources`).
+ * `sources` is which file defines each command, as the entry's Core recorded it.
  */
 export async function buildEntrypoint(
 	entryPath: string,
@@ -103,7 +109,6 @@ export async function buildEntrypoint(
 	cwd: string,
 	runner: BuildRunner = resolveBunBuildRunner(),
 	timeoutMs = SNAPSHOT_TIMEOUT_MS,
-	commandFiles: ReadonlyArray<string> = [],
 ): Promise<{ snapshot: CommandSnapshot; build: BuildReport; sources: Array<CommandSource> }> {
 	const absoluteEntry = resolve(entryPath);
 	const snapshotDir = await mkdtemp(join(tmpdir(), "crust-snapshot-"));
@@ -111,9 +116,6 @@ export async function buildEntrypoint(
 	const buildReportPath = join(snapshotDir, "build-report.json");
 
 	try {
-		if (commandFiles.length > 0) {
-			await writeFile(join(snapshotDir, "command-files.json"), JSON.stringify(commandFiles));
-		}
 		const detached = process.platform !== "win32";
 		const args = [...toBunEnvFileArgs(envFiles), ...toBunDefineArgs(define), absoluteEntry];
 		const proc = spawn(runner.command, args, {

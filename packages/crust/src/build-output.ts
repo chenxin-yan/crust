@@ -52,31 +52,54 @@ type TreeRow = { lead: string; lazy: boolean; name: string; note: string };
 
 /**
  * The command tree of one bin, as `next build` prints routes: one row per command with whether
- * its module loads on use (`lazyFiles`) or at startup, and the project module that defines it
- * (`sources`) or the Extension that added it. Below it, the legend and why each command module
- * stayed eager (`kept`, as `discoverLazyCommands` returns it).
+ * it loads on use or at startup, and the project module that defines it (`sources`) or the
+ * Extension that added it. Below it, the legend and why each command module stayed eager (`kept`,
+ * as `discoverLazyCommands` returns it).
+ *
+ * A command loads on use when its module is one of `loads.lazy`, and at startup when its module
+ * is one of `loads.startup`. Any other loads with its parent: a command made with `.command()` or
+ * added by an Extension has no project module, and a module the bundler's graph does not hold was
+ * loaded by whatever defined the parent.
  */
 export function commandTreeLines(
 	root: CommandSnapshot,
 	sources: ReadonlyArray<CommandSource>,
-	lazyFiles: ReadonlySet<string>,
+	loads: { lazy: ReadonlySet<string>; startup: ReadonlySet<string> },
 	kept: ReadonlyArray<string>,
 	cwd: string,
 ): Array<string> {
 	const fileOf = new Map(sources.map(({ path, file }) => [path.join("\0"), file]));
 	const rows: Array<TreeRow> = [];
-	const walk = (node: CommandSnapshot, path: ReadonlyArray<string>, indent: string): void => {
+	const walk = (
+		node: CommandSnapshot,
+		path: ReadonlyArray<string>,
+		indent: string,
+		parentLazy: boolean,
+	): void => {
 		const children = Object.entries(node.subCommands);
 		for (const [index, [name, child]] of children.entries()) {
 			const last = index === children.length - 1;
 			const at = [...path, name];
-			const file = fileOf.get(at.join("\0"));
+			// Only a project module is worth naming: a dependency's file is the Extension's business.
+			const defined = fileOf.get(at.join("\0"));
+			const file =
+				defined !== undefined &&
+				!relative(cwd, defined).startsWith("..") &&
+				!/[\\/]node_modules[\\/]/.test(defined)
+					? defined
+					: undefined;
+			const lazy =
+				file !== undefined && loads.lazy.has(file)
+					? true
+					: file !== undefined && loads.startup.has(file)
+						? false
+						: parentLazy;
 			const top = path.length === 0;
 			// The first row opens the tree, as the last closes it.
 			const branch = top && index === 0 ? (last ? "─" : "┌") : last ? "└" : "├";
 			rows.push({
 				lead: `${indent}${branch} `,
-				lazy: file !== undefined && lazyFiles.has(file),
+				lazy,
 				name,
 				// An Extension's id once, on the command it added, not on each command below it.
 				note:
@@ -86,10 +109,11 @@ export function commandTreeLines(
 							: ""
 						: relative(cwd, file),
 			});
-			walk(child, at, `${indent}${last ? " " : "│"} `);
+			walk(child, at, `${indent}${last ? " " : "│"} `, lazy);
 		}
 	};
-	walk(root, [], "");
+	// The root is the entry, which loads at startup.
+	walk(root, [], "", false);
 	if (rows.length === 0) {
 		return [];
 	}

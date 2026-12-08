@@ -195,18 +195,14 @@ if (options.lazyCandidates) {
 	}
 	const inputs = typeof graph.metafile === "string" ? JSON.parse(graph.metafile).inputs : graph.metafile.inputs;
 	const imports = {};
-	// A require() may sit in a branch that never runs; only an import statement has loaded its module once the entry has run.
-	const statics = {};
 	for (const [path, input] of Object.entries(inputs)) {
-		const edges = input.imports.filter((edge) => !edge.external && (edge.kind === "import-statement" || edge.kind === "require-call"));
-		imports[resolve(path)] = edges.map((edge) => resolve(edge.path));
-		statics[resolve(path)] = edges.filter((edge) => edge.kind === "import-statement").map((edge) => resolve(edge.path));
+		imports[resolve(path)] = input.imports.filter((edge) => !edge.external && (edge.kind === "import-statement" || edge.kind === "require-call")).map((edge) => resolve(edge.path));
 	}
-	const reaches = (from, to, graph = imports) => {
+	const reaches = (from, to) => {
 		const seen = new Set([from]);
 		for (const file of seen) {
 			if (file === to) return true;
-			for (const next of graph[file] ?? []) seen.add(next);
+			for (const next of imports[file] ?? []) seen.add(next);
 		}
 		return false;
 	};
@@ -232,8 +228,7 @@ if (options.lazyCandidates) {
 			: undefined;
 		candidates.push({ file, js, reason });
 	}
-	const loaded = Object.keys(imports).filter((file) => file !== entry && project(file) && reaches(entry, file, statics));
-	await Bun.write(options.lazyCandidates, JSON.stringify({ imports, candidates, loaded }));
+	await Bun.write(options.lazyCandidates, JSON.stringify({ imports, candidates }));
 	process.exit(0);
 }
 if (options.lazyVerify) {
@@ -532,80 +527,11 @@ async function readLazyReport(
 	return { modules, kept: report.kept };
 }
 
-/** The driver runs of {@link discoverLazyCommands}, and the path of the report each one writes. */
-async function lazyDriver(
-	target: "bun" | "node",
-	entryPath: string,
-	settings: BundleSettings,
-	runner: BuildRunner,
-) {
-	const build: BunPluginDriverBuild = {
-		entrypoints: [entryPath],
-		minify: settings.minify,
-		env: "PUBLIC_*",
-		target,
-		format: "esm",
-		external: settings.external,
-	};
-	const driverSettings = { ...settings, lazyCommands: undefined };
-	const stripShebang = await bunShebangPaths(target, entryPath);
-	return {
-		reportPath: join(settings.cwd, `.crust-lazy-${randomBytes(6).toString("hex")}.json`),
-		run: (outfile: string, lazy: Pick<BunPluginDriverOptions, "lazyCandidates" | "lazyVerify">) =>
-			runBunPluginDriver(
-				build,
-				outfile,
-				driverSettings,
-				runner,
-				stripShebang,
-				undefined,
-				undefined,
-				lazy,
-			),
-	};
-}
-
-/** What the first run of {@link discoverLazyCommands} found. */
-export type LazyCandidates = {
-	/** Its report as written: the entry's import graph and each candidate module. */
-	report: string;
-	/**
-	 * The project modules the entry loads through `import` statements alone, so each is in memory
-	 * once the entry has run: the Command Snapshot's entry run reads from them which file defines
-	 * each command.
-	 */
-	loaded: Array<string>;
-};
-
-/**
- * The first run of {@link discoverLazyCommands}, which runs none of the project's code, for a
- * build that needs its result before the Command Snapshot's entry run. `undefined` with
- * `crust.bunPlugins`, where no module is a candidate.
- */
-export async function findLazyCandidates(
-	target: "bun" | "node",
-	entryPath: string,
-	settings: BundleSettings,
-	runner: BuildRunner = resolveBunBuildRunner(),
-): Promise<LazyCandidates | undefined> {
-	if (settings.bunPlugins.length > 0) {
-		return undefined;
-	}
-	const { reportPath, run } = await lazyDriver(target, entryPath, settings, runner);
-	try {
-		await run(reportPath, { lazyCandidates: reportPath });
-		const report = await readFile(reportPath, "utf8");
-		const found = parseJsonText(report);
-		const loaded = isJsonObject(found) ? found.loaded : undefined;
-		return { report, loaded: isStringArray(loaded) ? loaded : [] };
-	} finally {
-		await rm(reportPath, { force: true });
-	}
-}
-
 /**
  * Finds the command modules of `entryPath` a build answers with stubs that load them on first use
  * (`crust.lazy`), and why each other command module stays eager (`kept`, `<file>: <reason>`).
+ * `startup` are the project modules a bundle loads as it starts: those the entry reaches through
+ * imports without passing through one of `modules`.
  *
  * With `crust.bunPlugins` every command module stays eager, with one line: the import run reads a
  * command's name and metadata by importing its module, which no bundler plugin reaches, and a
@@ -624,28 +550,51 @@ export async function findLazyCandidates(
  * so without the constants in its own code, keeps those that bundle to the same code when loaded
  * on use as when imported, and drops each a bundle cannot `require()` because it reaches a
  * top-level await.
- *
- * `candidates` is the first run's result when the build already has it ({@link findLazyCandidates}).
  */
 export async function discoverLazyCommands(
 	target: "bun" | "node",
 	entryPath: string,
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
-	candidates?: LazyCandidates,
-): Promise<{ modules: LazyCommandModules; kept: Array<string> }> {
-	const first = candidates ?? (await findLazyCandidates(target, entryPath, settings, runner));
-	if (first === undefined) {
+): Promise<{ modules: LazyCommandModules; kept: Array<string>; startup: Array<string> }> {
+	if (settings.bunPlugins.length > 0) {
 		return {
+			startup: [],
 			modules: {},
 			kept: ["all command modules: crust.bunPlugins is set"],
 		};
 	}
-	const { reportPath: candidatesPath, run } = await lazyDriver(target, entryPath, settings, runner);
-	const reportPath = candidatesPath.replace(/\.json$/, ".report.json");
-	const importPath = candidatesPath.replace(/\.json$/, ".import.mjs");
+	const id = randomBytes(6).toString("hex");
+	const candidatesPath = join(settings.cwd, `.crust-lazy-${id}.json`);
+	const reportPath = join(settings.cwd, `.crust-lazy-${id}.report.json`);
+	const importPath = join(settings.cwd, `.crust-lazy-${id}.import.mjs`);
+	const build: BunPluginDriverBuild = {
+		entrypoints: [entryPath],
+		minify: settings.minify,
+		env: "PUBLIC_*",
+		target,
+		format: "esm",
+		external: settings.external,
+	};
+	const driverSettings = { ...settings, lazyCommands: undefined };
+	const stripShebang = await bunShebangPaths(target, entryPath);
+	const run = (
+		outfile: string,
+		lazy: Pick<BunPluginDriverOptions, "lazyCandidates" | "lazyVerify">,
+	) =>
+		runBunPluginDriver(
+			build,
+			outfile,
+			driverSettings,
+			runner,
+			stripShebang,
+			undefined,
+			undefined,
+			lazy,
+		);
 	try {
-		const found = parseJsonText(first.report);
+		await run(candidatesPath, { lazyCandidates: candidatesPath });
+		const found = parseJsonText(await readFile(candidatesPath, "utf8"));
 		const kept: Array<string> = [];
 		const verify: Record<string, Record<string, string>> = {};
 		for (const candidate of jsonArray(isJsonObject(found) ? found.candidates : undefined)) {
@@ -701,7 +650,6 @@ export async function discoverLazyCommands(
 			}
 			kept.push(...imported.kept);
 			if (Object.keys(imported.modules).length > 0) {
-				await writeFile(candidatesPath, first.report);
 				await run(reportPath, {
 					lazyVerify: { candidates: candidatesPath, modules: imported.modules, report: reportPath },
 				});
@@ -710,7 +658,18 @@ export async function discoverLazyCommands(
 				modules = checked.modules;
 			}
 		}
-		return { modules, kept: kept.toSorted() };
+		const imports = isJsonObject(found) && isJsonObject(found.imports) ? found.imports : {};
+		const startup = new Set([resolve(entryPath)]);
+		for (const file of startup) {
+			const imported = imports[file];
+			for (const next of isStringArray(imported) ? imported : []) {
+				// A lazy module is a stand-in until its command runs, so what only it imports waits too.
+				if (!Object.hasOwn(modules, next)) {
+					startup.add(next);
+				}
+			}
+		}
+		return { modules, kept: kept.toSorted(), startup: [...startup] };
 	} finally {
 		await rm(candidatesPath, { force: true });
 		await rm(reportPath, { force: true });

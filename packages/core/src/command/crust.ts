@@ -89,7 +89,7 @@ import type {
 	MissingRootMetaBrand,
 } from "./crust-types.ts";
 import { resolveTypedPath } from "./dispatch.ts";
-import { executeInvocation } from "./execute-invocation.ts";
+import { executeInvocation, SNAPSHOT_PATH_ENV } from "./execute-invocation.ts";
 import { groupHandle } from "./group.ts";
 import type { GroupBuilder, CommandGroupBuilder, FlagGroupBuilder, GroupHandles } from "./group.ts";
 import { prepareInvocation, runInvocation } from "./invocation.ts";
@@ -210,6 +210,8 @@ interface CommandDefinitionInternal {
 	readonly meta: Omit<CommandMeta, "name">;
 	/** Defined with `.command()`: it sees the parent's Contexts in `ctx`, so it parses their flags too. */
 	readonly inline?: true;
+	/** The file `defineCommand()` was called in, known only while `crust build` prepares a Command Snapshot. */
+	readonly source?: string;
 }
 
 type CommandInputShape<S extends CommandShape> = {
@@ -419,7 +421,35 @@ export function defineCommand<
 ): CommandDefinition<Name, AliasesOf<C>, ShapeOfBuilder<Builder>, DepsOfBuilder<Builder>>;
 
 export function defineCommand(name: string, ...args: CommandArgs): CommandDefinition {
-	return createCommandDefinition(name, args);
+	// Read here, with this call still on the stack, and only from source: a bundler folds the
+	// conditional, so a built CLI reads no stack.
+	return createCommandDefinition(
+		name,
+		args,
+		typeof __CRUST_BUILT__ === "undefined" ? definingFile() : undefined,
+	);
+}
+
+/**
+ * The file that called `defineCommand()`, for the command tree `crust build` prints. Read from
+ * the stack, so only while a Command Snapshot is prepared; a module is not asked for its exports,
+ * which would run it, or wait on an entry that is still loading.
+ */
+function definingFile(): string | undefined {
+	if (!process.env[SNAPSHOT_PATH_ENV]) {
+		return undefined;
+	}
+	// oxlint-disable-next-line typescript/unbound-method -- kept only to put it back, never called here
+	const prepare = Error.prepareStackTrace;
+	const holder = { stack: "" };
+	try {
+		Error.prepareStackTrace = (_error, sites) => sites[0]?.getFileName();
+		Error.captureStackTrace(holder, defineCommand);
+	} finally {
+		Error.prepareStackTrace = prepare;
+	}
+	// A frame without a file, such as one in eval, leaves nothing to name.
+	return holder.stack || undefined;
 }
 
 /** What `defineCommand()` and `.command()` take after the name: a recipe, or a config and a recipe. */
@@ -435,7 +465,11 @@ function startsWithRecipe(
 
 // Dispatched on whether the second argument is a function, which is what an untyped caller's
 // call means: a recipe there runs and any third argument is ignored.
-function createCommandDefinition(name: string, args: CommandArgs): CommandDefinition {
+function createCommandDefinition(
+	name: string,
+	args: CommandArgs,
+	source?: string,
+): CommandDefinition {
 	const [config, recipe]: readonly [CommandConfig & { readonly version?: unknown }, CommandRecipe] =
 		startsWithRecipe(args) ? [{}, args[0]] : args;
 	if (typeof __CRUST_BUILT__ === "undefined") {
@@ -450,11 +484,10 @@ function createCommandDefinition(name: string, args: CommandArgs): CommandDefini
 	if (sections) {
 		meta.sections = validateCommandSections(name, sections);
 	}
-	const internal: CommandDefinitionInternal = {
-		name,
-		recipe,
-		meta,
-	};
+	const internal: CommandDefinitionInternal =
+		typeof __CRUST_BUILT__ === "undefined" && source !== undefined
+			? { name, recipe, meta, source }
+			: { name, recipe, meta };
 	const { aliases: _aliases, ...renamedMeta } = meta;
 	// Aliases are a type-only phantom here; the overloads restate the configured ones.
 	const named = <const DefName extends string>(

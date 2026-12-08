@@ -8,6 +8,7 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
@@ -36,6 +37,7 @@ const corePath = fileURLToPath(import.meta.resolve("@crustjs/core"));
 
 import schema from "../schema/package.json";
 import { ARTIFACT_KINDS } from "./artifact-kinds.ts";
+import { formatSize } from "./build-output.ts";
 import {
 	build as buildProject,
 	CRUST_CONFIG_KEYS,
@@ -1260,6 +1262,29 @@ describe("build", () => {
 			'starts with a bun shebang but crust.runtime is "node". The build targets node; a linked command (npm link) still starts bun.',
 		);
 	}, 60_000);
+
+	it("reports each command's own files as its size when one bin name starts another", async () => {
+		writeProject(
+			{
+				name: "node-cli",
+				bin: { "app.dev": "src/cli.ts", app: "src/app.ts" },
+				crust: { runtime: "node", artifact: "package" },
+			},
+			`console.log("${"dev ".repeat(2000)}");\n`,
+		);
+		writeFileSync(join(tmpDir, "src", "app.ts"), 'console.log("app");\n');
+		const logged: Array<string> = [];
+		await build({ cwd: tmpDir, validate: false, onLog: (text) => logged.push(text) });
+		const bin = join(stageDir, "root", "bin");
+		const size = (command: string) =>
+			formatSize(
+				statSync(join(bin, `${command}.js`)).size + statSync(join(bin, `_${command}.js`)).size,
+			);
+		expect(
+			logged.flatMap((text) => /^✓ Bundle .*?(\S+ k?B) {2}\S+ m?s$/.exec(text)?.[1] ?? []),
+		).toEqual([size("app.dev"), size("app")]);
+		expect(size("app")).not.toBe(size("app.dev"));
+	});
 
 	it("stages a root-only Bun runtime package that runs under Bun", async () => {
 		writeProject(

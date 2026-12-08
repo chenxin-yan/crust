@@ -1,12 +1,4 @@
-import {
-	copyFileSync,
-	cpSync,
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	statSync,
-	writeFileSync,
-} from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 import type { BuildReport } from "@crustjs/core";
@@ -805,10 +797,19 @@ export async function runDistributeBuild<T extends string>(
 			const rootBinPath = join(rootBinDir, `${command}.js`);
 			const started = performance.now();
 			const said = await distribution.execute(entryPath, rootBinPath);
-			// A launcher's bundle sits beside it as `_<command>…`, so the command weighs both.
-			const bytes = readdirSync(rootBinDir)
-				.filter((file) => file === `${command}.js` || file.startsWith(`_${command}.`))
-				.reduce((sum, file) => sum + statSync(join(rootBinDir, file)).size, 0);
+			// A launcher's bundle sits beside it, so the command weighs both. Named in full: a prefix
+			// would count `_app.dev.js` for `app` too.
+			const bytes = [
+				`${command}.js`,
+				`_${command}.js`,
+				`_${command}.bytecode.js`,
+				`_${command}.bytecode.js.jsc`,
+				`_${command}.esm.js`,
+			].reduce(
+				(sum, file) =>
+					sum + (statSync(join(rootBinDir, file), { throwIfNoEntry: false })?.size ?? 0),
+				0,
+			);
 			io.stdout(
 				stepLine(
 					"Bundle",

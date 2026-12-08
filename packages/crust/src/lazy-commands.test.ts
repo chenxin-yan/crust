@@ -341,12 +341,14 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 	const command = (name: string, body = "") =>
 		`import { defineCommand } from "@crustjs/core";\n${body}export const ${name} = defineCommand("${name}", { description: "Run ${name}" }, (c) => c.action(({ stdout }) => stdout("${name}")));\n`;
 
-	// Two commands named `list`, and an `.as()` copy: a name alone would not say which module defines which.
+	// Two commands named `list`, an `.as()` copy through a barrel, a `require()`d module, a module
+	// that imports the entry, and `.command()` children: a name alone would not say which module
+	// defines which, and asking a module for its exports would wait on the entry for ever.
 	it("prints each command with the module that defines it and whether it loads on use", async () => {
 		const list = (group: string, body = "") =>
 			`import { defineCommand } from "@crustjs/core";\n${body}export const list = defineCommand("list", { description: "List ${group}" }, (c) => c.action(({ stdout }) => stdout("${group}")));\n`;
-		const group = (name: string) =>
-			`import { defineCommand } from "@crustjs/core";\nimport { list } from "./${name}-list.ts";\nexport const ${name} = defineCommand("${name}", { description: "Manage ${name}" }, (c) => c.add(list));\n`;
+		const group = (name: string, more = "") =>
+			`import { defineCommand } from "@crustjs/core";\nimport { list } from "./${name}-list.ts";\nexport const ${name} = defineCommand("${name}", { description: "Manage ${name}" }, (c) => c.add(list)${more});\n`;
 		const dir = project("tree", {
 			"package.json": JSON.stringify({
 				name: "treeapp",
@@ -354,26 +356,35 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 				bin: { treeapp: "cli.ts" },
 				crust: { runtime: "node", artifact: "package" },
 			}),
-			"db.ts": group("db"),
+			"db.ts": group("db", '.command("ping", {}, (p) => p.action(({ stdout }) => stdout("pong")))'),
 			"db-list.ts": list("db"),
 			"user.ts": group("user"),
 			"user-list.ts": list("user", "const started = Date.now();\n"),
 			"hello.ts": command("hello"),
+			"barrel.ts": 'export { hello } from "./hello.ts";\n',
+			"required.ts": command("required"),
+			"back.ts": command("back", 'import { label } from "./cli.ts";\nconst other = () => label;\n'),
 			"cli.ts":
-				'import { Crust } from "@crustjs/core";\nimport { db } from "./db.ts";\nimport { user } from "./user.ts";\nimport { hello } from "./hello.ts";\nawait new Crust("treeapp", { description: "Tree" }).add(db, user, hello, hello.as("hi")).command("inline", {}, (c) => c.action(() => {})).execute();\n',
+				'import { Crust } from "@crustjs/core";\nimport { db } from "./db.ts";\nimport { user } from "./user.ts";\nimport { hello } from "./barrel.ts";\nimport { back } from "./back.ts";\nconst { required } = require("./required.ts");\nexport const label = "entry";\nawait new Crust("treeapp", { description: "Tree" }).add(db, user, hello, hello.as("hi"), required, back).command("inline", {}, (c) => c.action(() => {})).execute();\n',
 		});
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
 		expect(lazyLines(logged)).toEqual([
-			"✓ Commands  4 of 5 command modules lazy",
+			"✓ Commands  5 of 7 command modules lazy",
 			"┌ ○ db  db.ts",
-			"│ └ ○ list  db-list.ts",
+			"│ ├ ○ list  db-list.ts",
+			// Made in the recipe of db, so it loads when db does.
+			"│ └ ○ ping",
 			"├ ○ user  user.ts",
-			"│ └ ● list  user-list.ts",
+			// Not a stand-in itself, but only the lazy user.ts imports it.
+			"│ └ ○ list  user-list.ts",
 			"├ ○ hello  hello.ts",
 			"├ ○ hi  hello.ts",
+			"├ ○ required  required.ts",
+			"├ ● back  back.ts",
 			"└ ● inline",
 			"Kept eager",
+			"  back.ts  imports the entry",
 			"  user-list.ts  runs code as it loads (const started)",
 		]);
 		const run = (...argv: Array<string>) =>
@@ -382,11 +393,43 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 				timeout: 10_000,
 				env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
 			}).stdout;
-		expect([run("db", "list"), run("user", "list"), run("hi")]).toEqual([
-			"db\n",
-			"user\n",
-			"hello\n",
+		expect(
+			[["db", "list"], ["db", "ping"], ["user", "list"], ["hi"], ["required"], ["back"]].map(
+				(argv) => run(...argv),
+			),
+		).toEqual(["db\n", "pong\n", "user\n", "hello\n", "required\n", "back\n"]);
+	}, 60_000);
+
+	// The build's graph is the target's; the entry runs in Bun, which may resolve another file.
+	it("builds a command module whose import the package.json imports field resolves per runtime", async () => {
+		const dir = project("conditional", {
+			"package.json": JSON.stringify({
+				name: "condapp",
+				version: "0.1.0",
+				bin: { condapp: "cli.ts" },
+				imports: { "#platform": { bun: "./on-bun.ts", default: "./on-node.ts" } },
+				crust: { runtime: "node", artifact: "package" },
+			}),
+			"on-bun.ts": 'export const platform = "bun";\n',
+			"on-node.ts":
+				'if (process.versions.bun !== undefined) {\n\tprocess.exit(7);\n}\nexport const platform = "node";\n',
+			"hello.ts":
+				'import { defineCommand } from "@crustjs/core";\nimport { platform } from "#platform";\nexport const hello = defineCommand("hello", { description: "Run hello" }, (c) => c.action(({ stdout }) => stdout(platform)));\n',
+			"cli.ts":
+				'import { Crust } from "@crustjs/core";\nimport { hello } from "./hello.ts";\nawait new Crust("condapp", { description: "Cond" }).add(hello).execute();\n',
+		});
+		const logged: Array<string> = [];
+		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
+		expect(lazyLines(logged)).toEqual([
+			"✓ Commands  1 of 1 command module lazy",
+			"─ ○ hello  hello.ts",
 		]);
+		const result = spawnSync(node!, [join(dir, ".crust", "root", "bin", "condapp.js"), "hello"], {
+			encoding: "utf8",
+			timeout: 10_000,
+			env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
+		});
+		expect(result.stdout).toBe("node\n");
 	}, 60_000);
 
 	it("keeps each command module that does not qualify eager, with its reason", async () => {
@@ -506,7 +549,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 				"cli.ts":
 					'import "./setup.ts";\nimport { hello } from "./hello.ts";\nconsole.log(hello.name);\n',
 			});
-			expect(await discoverLazyCommands("node", join(dir, "cli.ts"), settings(dir))).toEqual({
+			expect(await discoverLazyCommands("node", join(dir, "cli.ts"), settings(dir))).toMatchObject({
 				modules: {},
 				kept: [`all command modules: the run that imports them ended before reporting${said}`],
 			});
