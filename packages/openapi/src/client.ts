@@ -67,7 +67,7 @@ export interface ApiClient<Operations = unknown, AuthDeps extends ContextMap = N
 	 * with the `auth` headers the request does not set itself, and the invocation's signal
 	 * unless `init.signal` is given. Redirects are followed here
 	 * (up to 20 per request, http: and https: only); one to another origin than the base URL's
-	 * continues without `Authorization`, `Cookie`, `Proxy-Authorization`, or any header named like an `auth` header.
+	 * continues without `Authorization`, `Cookie`, `Proxy-Authorization`, `X-Api-Key`, or any header named like an `auth` header.
 	 * With `auth: false` (e.g. a public operation), neither the request nor its redirects
 	 * call `auth` or carry its headers.
 	 */

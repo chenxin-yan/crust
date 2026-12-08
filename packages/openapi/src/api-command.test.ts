@@ -1301,10 +1301,7 @@ describe("api preview <path>", () => {
 	});
 
 	it("refuses to read stdin or a file, or take a second path", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "crust-openapi-preview-"));
-		const file = join(dir, "body.json");
-		writeFileSync(file, '{"secret":"file-sentinel"}');
-		for (const body of ["-", `@${file}`]) {
+		for (const body of ["-", "@body.json"]) {
 			expect(await runPreview(["/users", "--body", body])).toMatchObject({
 				stdout: "",
 				stderr: "Error: api preview: --body reads no file or stdin; pass the body inline\n",
@@ -1771,12 +1768,10 @@ describe("the api client", () => {
 				? new Response(null, { status: 302, headers: { location: "https://other.example.com/" } })
 				: new Response("{}"),
 		);
-		const { exitCode } = await captureExecute(buildApp({ auth: undefined }), [
-			"api",
-			"/away",
-			"-H",
-			"X-Api-Key: mine",
-		]);
+		const app = new Crust("tool").extend(
+			defineApi({ spec, baseUrl: "https://api.example.com/v1/" }).extension,
+		);
+		const { exitCode } = await captureExecute(app, ["api", "/away", "-H", "X-Api-Key: mine"]);
 
 		expect(exitCode).toBe(0);
 		expect(calls.map(({ url, headers }) => [url, headers["x-api-key"]])).toEqual([
