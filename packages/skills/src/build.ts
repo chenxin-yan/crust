@@ -1,4 +1,5 @@
 import type { CommandSnapshot } from "@crustjs/core";
+import { isErrnoException } from "@crustjs/utils/error";
 import { isWithin, resolvePathLike } from "@crustjs/utils/path";
 
 import { loadBundleFiles, requireSkillFrontmatter } from "./bundle.ts";
@@ -50,10 +51,13 @@ async function writeSkillSource(
 	if (basename(outDir) !== "skills") {
 		throw new Error(`Skill source outDir "${outDir}" must be named "skills".`);
 	}
+	// A linked parent can make outDir another spelling of a guarded path; rm removes the
+	// outDir entry itself, so only its parent is resolved through links.
+	const realOutDir = join(await realPathOf(dirname(outDir)), basename(outDir));
 	for (const sourceDir of options.extras ?? []) {
 		const resolved = resolvePathLike(sourceDir);
 		// outDir is replaced wholesale below; an extra nested inside it would be destroyed.
-		if (isWithin(outDir, resolved)) {
+		if (isWithin(outDir, resolved) || isWithin(realOutDir, await realPathOf(resolved))) {
 			throw new Error(
 				`Extra skill directory "${resolved}" is inside outDir "${outDir}", which is replaced on every build. Move authored skills outside the build output.`,
 			);
@@ -62,7 +66,11 @@ async function writeSkillSource(
 	const files = await renderSkills(snapshot, options);
 	const cwd = resolve(".");
 	// outDir is replaced wholesale below; refuse targets that would delete the caller's project.
-	if (outDir === dirname(outDir) || isWithin(outDir, cwd)) {
+	if (
+		outDir === dirname(outDir) ||
+		isWithin(outDir, cwd) ||
+		isWithin(realOutDir, await realPathOf(cwd))
+	) {
 		throw new Error(
 			`Refusing to replace "${outDir}": outDir must be a dedicated directory, not the filesystem root, the working directory, or an ancestor of it.`,
 		);
@@ -77,6 +85,19 @@ async function writeSkillSource(
 		await writeFile(filePath, file.content);
 	}
 	return files.map((file) => file.path);
+}
+
+/** `path` with symlinks resolved; a missing tail is kept as written, so a fresh outDir resolves. */
+async function realPathOf(path: string): Promise<string> {
+	const { basename, dirname, join } = process.getBuiltinModule("node:path");
+	try {
+		return await process.getBuiltinModule("node:fs/promises").realpath(path);
+	} catch (error) {
+		if (!isErrnoException(error) || error.code !== "ENOENT" || dirname(path) === path) {
+			throw error;
+		}
+		return join(await realPathOf(dirname(path)), basename(path));
+	}
 }
 
 /**

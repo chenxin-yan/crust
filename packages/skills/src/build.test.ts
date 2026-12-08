@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Crust, defineCommand } from "@crustjs/core";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { withCwd } from "../tests/fixtures.ts";
 import { renderSkills, writeSkills } from "./build.ts";
 import { SkillSourceConflictError } from "./errors.ts";
 
@@ -165,6 +166,35 @@ describe("writeSkills", () => {
 		});
 		await expect(result).rejects.toThrow("is inside outDir");
 		expect(await readdir(join(outDir, "nested"))).toEqual(["SKILL.md"]);
+	});
+
+	it("rejects an extra skill directory inside outDir through a linked parent", async () => {
+		const real = join(tempRoot, "real");
+		const nested = join(real, "skills", "nested");
+		await mkdir(nested, { recursive: true });
+		await writeFile(join(nested, "SKILL.md"), "---\nname: nested\ndescription: Nested\n---\n");
+		await symlink(real, join(tempRoot, "alias"));
+
+		const result = writeSkills({
+			app: createApp(),
+			outDir: join(tempRoot, "alias", "skills"),
+			extras: [nested],
+		});
+		await expect(result).rejects.toThrow("is inside outDir");
+		expect(await readdir(nested)).toEqual(["SKILL.md"]);
+	});
+
+	it("refuses an outDir that reaches the working directory through a linked parent", async () => {
+		const project = join(tempRoot, "work", "skills");
+		await mkdir(project, { recursive: true });
+		await writeFile(join(project, "precious.txt"), "keep");
+		await symlink(join(tempRoot, "work"), join(tempRoot, "alias"));
+
+		const result = withCwd(project, () =>
+			writeSkills({ app: createApp(), outDir: join(tempRoot, "alias", "skills") }),
+		);
+		await expect(result).rejects.toThrow("Refusing to replace");
+		expect(await readFile(join(project, "precious.txt"), "utf8")).toBe("keep");
 	});
 
 	it("requires a generated skill description", async () => {
