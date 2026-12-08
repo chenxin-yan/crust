@@ -140,4 +140,83 @@ describe("readDocument() and createDocumentStore()", () => {
 			expect(await store.readDocument()).toEqual({ status: "missing" });
 		},
 	);
+
+	it("createDocumentStore strips UTF-8 BOM on readDocument", async () => {
+		const store = createStores().documentStore;
+		writeFileSync(store.path, `\uFEFF${JSON.stringify({ telemetry: "on" })}`);
+		expect(await store.readDocument()).toEqual({
+			status: "valid",
+			config: { telemetry: "on" },
+		});
+	});
+
+	it("createDocumentStore.write rejects missing/undefined fields, extra keys, unstable transforms, and sparse arrays", async () => {
+		const store = createStores().documentStore;
+		await store.write({ telemetry: "on" });
+
+		await expect(store.write({ telemetry: undefined })).rejects.toMatchObject({
+			code: "VALIDATION",
+		});
+		// @ts-expect-error -- Runtime check for callers passing an extra key past TypeScript.
+		await expect(store.write({ telemetry: "off", extra: 1 })).rejects.toMatchObject({
+			code: "VALIDATION",
+		});
+		expect(await store.readDocument()).toEqual({
+			status: "valid",
+			config: { telemetry: "on" },
+		});
+
+		const trimStore = createDocumentStore({
+			dirPath: tempDir,
+			name: "trim",
+			fields: {
+				label: {
+					type: "string",
+					validate(value) {
+						const trimmed = value.trim();
+						if (trimmed.length === 0) {
+							throw new Error("label must not be empty");
+						}
+						return { value: trimmed };
+					},
+				},
+			},
+		});
+		await expect(trimStore.write({ label: "   " })).rejects.toMatchObject({
+			code: "VALIDATION",
+		});
+		await expect(trimStore.write({ label: "  ok  " })).resolves.toEqual({ label: "ok" });
+
+		const doubleStore = createDocumentStore({
+			dirPath: tempDir,
+			name: "double",
+			fields: {
+				count: {
+					type: "number",
+					validate(value) {
+						if (value > 100) {
+							throw new Error("count must be <= 100");
+						}
+						return { value: value * 2 };
+					},
+				},
+			},
+		});
+		await expect(doubleStore.write({ count: 60 })).rejects.toMatchObject({
+			code: "VALIDATION",
+		});
+
+		const arrayStore = createDocumentStore({
+			dirPath: tempDir,
+			name: "sparse",
+			fields: {
+				nums: { type: "number", array: true },
+			},
+		});
+		const sparse: Array<number> = [];
+		sparse.length = 2;
+		await expect(arrayStore.write({ nums: sparse })).rejects.toMatchObject({
+			code: "VALIDATION",
+		});
+	});
 });
