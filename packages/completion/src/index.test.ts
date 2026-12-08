@@ -1,4 +1,14 @@
-import { link, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+	link,
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	rm,
+	stat,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -149,6 +159,31 @@ describe("completion", () => {
 					"mycli.fish",
 					"mycli.ps1",
 				]);
+			},
+		);
+
+		// POSIX-only: Windows has no permission bits for a mode to keep.
+		it.skipIf(process.platform === "win32")("keeps a replaced file's permissions", async () => {
+			await writeFile(join(tmpDir, "_mycli"), "old", { mode: 0o600 });
+
+			await buildCli().execute({ argv: ["completion", "zsh", "--output-dir", tmpDir] });
+
+			expect((await stat(join(tmpDir, "_mycli"))).mode & 0o777).toBe(0o600);
+		});
+
+		// POSIX-only: the full path exceeds Windows' 260-character MAX_PATH.
+		it.skipIf(process.platform === "win32")(
+			"writes the files of a name as long as a filename allows",
+			async () => {
+				// The longest file, `<name>.fish`, is 225 bytes, under the usual 255-byte limit.
+				const name = "a".repeat(220);
+				const app = new Crust(name, { version: "1.0.0" }).extend(completion()).action(() => {});
+
+				await app.execute({ argv: ["completion", "bash", "--output-dir", tmpDir] });
+
+				expect((await readdir(tmpDir)).toSorted()).toEqual(
+					[name, `_${name}`, `${name}.fish`, `${name}.ps1`].toSorted(),
+				);
 			},
 		);
 	});

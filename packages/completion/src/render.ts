@@ -57,17 +57,23 @@ export async function writeCompletionFiles(
 	options: CompletionOptions,
 	shells: ReadonlyArray<CompletionShell>,
 ): Promise<void> {
-	const { mkdir, open, rename, rm } = process.getBuiltinModule("node:fs/promises");
+	const { lstat, mkdir, open, rename, rm } = process.getBuiltinModule("node:fs/promises");
 	const { join } = process.getBuiltinModule("node:path");
 	const files = renderCompletionFiles(root, options, shells);
 	await mkdir(outputDir, { recursive: true });
 	for (const file of files) {
 		const path = join(outputDir, file.path);
 		// A new file renamed over the entry replaces a link there instead of writing to its target.
-		const tempPath = `${path}.${crypto.randomUUID()}.tmp`;
+		// Its name stays short whatever the entry's, so it fits the filename length limit too.
+		const tempPath = join(outputDir, `.${crypto.randomUUID()}.tmp`);
 		const handle = await open(tempPath, "wx");
 		try {
 			try {
+				// The file it replaces keeps its permissions, as one written in place would.
+				const existing = await lstat(path).catch(() => undefined);
+				if (existing?.isFile()) {
+					await handle.chmod(existing.mode & 0o777);
+				}
 				await handle.writeFile(file.content);
 			} finally {
 				await handle.close();
