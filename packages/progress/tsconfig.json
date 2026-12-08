@@ -1,6 +1,6 @@
 {
 	"extends": "../internal-config/tsconfig.base.json",
 	"include": ["src", "tests"],
-	// Drives Bun's PTY; tests/fixtures/tsconfig.json checks it with Bun's types.
+	// Drives Bun's PTY: scripts/tsconfig.json type-checks it with Bun's types, and tests/fixtures/tsconfig.json lints it.
 	"exclude": ["tests/fixtures/run-in-terminal.ts"]
 }
