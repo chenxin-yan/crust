@@ -163,7 +163,7 @@ export type LazyCommandModules = Readonly<Record<string, ReadonlyArray<LazyComma
  * lazy initializer. Core runs a recipe only when the command is routed to or a tool walks it.
  */
 const LAZY_COMMANDS_DRIVER = String.raw`
-const { dirname, relative, resolve } = await import("node:path");
+const { dirname, isAbsolute, relative, resolve, sep } = await import("node:path");
 const LAZY_REAL = "?crust-lazy-real";
 const loaderOf = (file) => /\.[cm]?tsx?$/.test(file) ? (file.endsWith("x") ? "tsx" : "ts") : file.endsWith("x") ? "jsx" : "js";
 const stubSource = (file, stubs) =>
@@ -211,7 +211,9 @@ if (options.lazyCandidates) {
 		return false;
 	};
 	const entry = resolve(options.build.entrypoints[0]);
-	const project = (file) => !named(file).startsWith("..") && !/[\\/]node_modules[\\/]/.test(file) && /\.[cm]?[jt]sx?$/.test(file);
+	// Below the project: not "..", "../x" or, on another Windows drive, an absolute path. "..x.ts" is.
+	const inside = (path) => path !== ".." && !path.startsWith(".." + sep) && !isAbsolute(path);
+	const project = (file) => inside(named(file)) && !/[\\/]node_modules[\\/]/.test(file) && /\.[cm]?[jt]sx?$/.test(file);
 	const candidates = [];
 	for (const file of Object.keys(imports).filter((file) => file !== entry && project(file) && reaches(entry, file)).sort()) {
 		let js;

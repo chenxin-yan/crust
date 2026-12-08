@@ -2,6 +2,7 @@ import { relative } from "node:path";
 
 import type { CommandSnapshot } from "@crustjs/core/tooling";
 import { bold, dim, green, padEnd, stringWidth, yellow } from "@crustjs/style";
+import { isWithin } from "@crustjs/utils/path";
 
 import type { CommandSource } from "./snapshot.ts";
 
@@ -38,13 +39,23 @@ function withTail(head: string, tail: string): string {
 	return tail ? `${head}${" ".repeat(Math.max(2, gap))}${dim(tail)}` : head;
 }
 
-/** `file: reason` of a kept-eager line, or the reason alone when it names every command module. */
-function keptEntry(line: string): { file?: string; reason: string } {
-	const at = line.indexOf(": ");
-	const subject = at < 0 ? "" : line.slice(0, at);
-	return subject === "" || subject === "all command modules"
+const ALL = "all command modules: ";
+
+/**
+ * `file: reason` of a kept-eager line, or the reason alone when it names every command module.
+ * The file ends at its extension: a path may hold `": "` itself.
+ * shortcut: a directory named like `old.ts: x` ends the file early; carry the file and the reason
+ * as two fields from discovery if such a path turns up.
+ */
+export function keptEntry(line: string): { file?: string; reason: string } {
+	// A line about every module is read first: its reason may name a file too.
+	const all = line.startsWith(ALL);
+	const at = all
+		? ALL.length - 2
+		: (/^.*?\.[cm]?[jt]sx?(?=: )/.exec(line)?.[0].length ?? line.indexOf(": "));
+	return all || at <= 0
 		? { reason: at < 0 ? line : line.slice(at + 2) }
-		: { file: subject, reason: line.slice(at + 2) };
+		: { file: line.slice(0, at), reason: line.slice(at + 2) };
 }
 
 /** The one reason that kept every command module eager, when there is one. */
@@ -69,7 +80,7 @@ type TreeRow = { lead: string; load: Load; name: string; note: string };
  *
  * A command's mark comes from the file `defineCommand()` was called in for it:
  * - lazy when that file is one of `loads.lazy`, or one of `loads.onUse`, which only a lazy
- *   module's imports reach;
+ *   module's imports reach: its row says so, since it loads with that module, not on its own use;
  * - eager when it is one of `loads.startup`;
  * - not checked when the build's graph does not place it: the entry ran in Bun, which may
  *   resolve another file than the target's, and a `require()` may sit in code that never runs.
@@ -102,15 +113,15 @@ export function commandTreeLines(
 			// Only a project module is worth naming: a dependency's file is the Extension's business.
 			const defined = fileOf.get(at.join("\0"));
 			const file =
-				defined !== undefined &&
-				!relative(cwd, defined).startsWith("..") &&
-				!/[\\/]node_modules[\\/]/.test(defined)
+				defined !== undefined && isWithin(cwd, defined) && !/[\\/]node_modules[\\/]/.test(defined)
 					? defined
 					: undefined;
+			// Not a stand-in itself: it loads with the lazy module that imports it.
+			const withImporter = file !== undefined && !loads.lazy.has(file) && loads.onUse.has(file);
 			const placed =
 				file === undefined
 					? undefined
-					: loads.lazy.has(file) || loads.onUse.has(file)
+					: loads.lazy.has(file) || withImporter
 						? "lazy"
 						: loads.startup.has(file)
 							? "eager"
@@ -136,7 +147,7 @@ export function commandTreeLines(
 							: ""
 						: placed === "unchecked"
 							? ""
-							: relative(cwd, file),
+							: `${relative(cwd, file)}${withImporter ? " · loads with its importer" : ""}`,
 			});
 			walk(child, at, `${indent}${last ? " " : "│"} `, load);
 		}

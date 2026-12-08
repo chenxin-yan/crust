@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatDuration, formatSize, keptAllReason, stepLine } from "./build-output.ts";
+import { formatDuration, formatSize, keptAllReason, keptEntry, stepLine } from "./build-output.ts";
 
 describe("build output", () => {
 	it("formats durations and sizes in the unit a reader compares them in", () => {
@@ -31,6 +31,21 @@ describe("build output", () => {
 			`✓ Compile      ${"x".repeat(80)}  1.2 s`,
 		);
 		expect(stepLine("Commands", "all kept eager", "", "!")).toBe("! Commands     all kept eager");
+	});
+
+	it("splits a kept-eager line after the file, whatever its path holds", () => {
+		expect(keptEntry("src/a: b.ts: has a default export")).toEqual({
+			file: "src/a: b.ts",
+			reason: "has a default export",
+		});
+		// What a module printed may name a file too; the line is still about every module.
+		expect(keptEntry("all command modules: the run ended (guard.ts: not ready)")).toEqual({
+			reason: "the run ended (guard.ts: not ready)",
+		});
+		expect(keptEntry("view.jsx: its source could not be transpiled (x: y)")).toEqual({
+			file: "view.jsx",
+			reason: "its source could not be transpiled (x: y)",
+		});
 	});
 
 	it("tells the reason that covers every command module from one module's", () => {

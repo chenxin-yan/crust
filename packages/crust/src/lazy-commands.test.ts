@@ -361,6 +361,10 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"user.ts": group("user"),
 			"user-list.ts": list("user", 'console.error("[load] user-list");\n'),
 			"admin.ts": group("admin"),
+			"team.ts": group("team"),
+			"team-list.ts": list("team", 'console.error("[load] team-list");\n'),
+			// In the project, though its name starts with two dots.
+			"..dots.ts": command("dots"),
 			"admin-list.ts": list("admin", 'console.error("[load] admin-list");\n'),
 			"group.ts":
 				'import { defineCommand } from "@crustjs/core";\nexport const group = defineCommand("group", { description: "Group" }, (c) => c.command("info", {}, (i) => i.action(({ stdout }) => stdout("info"))));\n',
@@ -373,7 +377,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"node_modules/fake-ext/index.js":
 				'import { defineCommand, defineExtension } from "@crustjs/core";\nexport const fake = defineExtension("fake:ext").add(defineCommand("extra", {}, (c) => c.command("more", {}, (m) => m.action(() => {})))).add(defineCommand("__internal", { hidden: true }, (c) => c.action(() => {})));\n',
 			"cli.ts":
-				'import { Crust } from "@crustjs/core";\nimport { db } from "./db.ts";\nimport { user } from "./user.ts";\nimport { admin } from "./admin.ts";\nimport { hello } from "./barrel.ts";\nimport { back } from "./back.ts";\nimport { fake } from "fake-ext";\nimport { group } from "./group.ts";\nimport { defineExtension } from "@crustjs/core";\nconst { required } = require("./required.ts");\nrequire("./admin-list.ts");\nexport const label = "entry";\nawait new Crust("treeapp", { description: "Tree" }).add(db, user, admin, hello, hello.as("hi"), required, back).command("inline", {}, (c) => c.action(() => { require("./user-list.ts"); })).extend(fake, defineExtension("local:ext").add(group)).execute();\n',
+				'import { Crust } from "@crustjs/core";\nimport { db } from "./db.ts";\nimport { user } from "./user.ts";\nimport { admin } from "./admin.ts";\nimport { team } from "./team.ts";\nimport { dots } from "./..dots.ts";\nimport { hello } from "./barrel.ts";\nimport { back } from "./back.ts";\nimport { fake } from "fake-ext";\nimport { group } from "./group.ts";\nimport { defineExtension } from "@crustjs/core";\nconst { required } = require("./required.ts");\nrequire("./admin-list.ts");\nexport const label = "entry";\nawait new Crust("treeapp", { description: "Tree" }).add(db, user, admin, team, dots, hello, hello.as("hi"), required, back).command("inline", {}, (c) => c.action(() => { require("./user-list.ts"); })).extend(fake, defineExtension("local:ext").add(group)).execute();\n',
 		});
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
@@ -388,6 +392,10 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"│ └ · list",
 			"├ ○ admin  admin.ts",
 			"│ └ · list",
+			"├ ○ team  team.ts",
+			// Not a stand-in, and only the lazy team.ts imports it: out of startup, in with team.
+			"│ └ ○ list  team-list.ts · loads with its importer",
+			"├ ○ dots  ..dots.ts",
 			"├ ○ hello  hello.ts",
 			"├ ○ hi  hello.ts",
 			"├ ○ required  required.ts",
@@ -402,6 +410,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"Kept eager",
 			"  admin-list.ts  has a top-level expression statement",
 			"  back.ts  imports the entry",
+			"  team-list.ts  has a top-level expression statement",
 			"  user-list.ts  has a top-level expression statement",
 		]);
 		const run = (...argv: Array<string>) => {
@@ -428,6 +437,8 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		);
 		// The require() in an action never ran: user-list.ts loads with user.
 		expect(run("user", "list")).toBe("user\n[load] admin-list\n[load] user-list\n");
+		// As its row says: team-list.ts loads with team, even for team's own help.
+		expect(run("team")).toContain("[load] team-list\n");
 	}, 60_000);
 
 	// The entry runs in Bun, so it defines `hello` in on-bun.ts; the Node target bundles on-node.ts.
