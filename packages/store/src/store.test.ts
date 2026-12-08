@@ -703,6 +703,26 @@ describe("format", () => {
 			}),
 		).toThrow(expect.objectContaining({ code: "PATH" }));
 	});
+
+	// Another store's lock (`notes.json.lock`): a writer removes an old one, and a strict lock
+	// waits on a `.recover` file. Windows drops trailing dots and spaces from a file name.
+	it.each([
+		["notes", "json.lock"],
+		["notes", "json.LOCK"],
+		["notes", "json.lock.recover"],
+		["notes", "json.lock. "],
+		["notes.conf", "lock"],
+	])("refuses the name %j with the extension %j, a lock file's name", (name, extension) => {
+		expect(() =>
+			createStore({
+				dirPath: tempDir,
+				name,
+				fields: {},
+				format: { ...lines, extension },
+				lock: fileLock(),
+			}),
+		).toThrow(expect.objectContaining({ code: "PATH" }));
+	});
 });
 
 const rawStore = () =>

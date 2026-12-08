@@ -121,7 +121,7 @@ const store = createStore({
 });
 ```
 
-- `extension` names the file, without its dot. It cannot hold a path separator or start with a dot.
+- `extension` names the file, without its dot. It cannot hold a path separator or start with a dot. A file name that ends in `.lock` or `.lock.recover`, in any case, is rejected with `PATH`: it is the [lock](#locks) of another store, which a writer of that store may remove. Before you upgrade, move a file kept at such a name; the check cannot tell old data at a lock path from a lock.
 - `parse` must return an object: a file it throws on, or returns anything else for, rejects with `PARSE` and is left as it is. Its values need not be JSON; the store checks only the fields it declares. `stringify` receives a `StoreFileObject`: the fields that are set, and the [unknown keys](#unknown-keys) the store keeps, as `parse` returned them.
 - The [lock](#locks), the atomic replace, the 16 MiB limit and validation are the same as for JSON. A field converts text as it does for a JSON string, so a format that holds only text, such as INI, works: `"3"` in a number field reads as `3`.
 - Saving rewrites the file through `stringify`: comments and formatting in it are lost.

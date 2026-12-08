@@ -315,7 +315,8 @@ export function cacheDir(appName: string, env?: PlatformEnv): string {
  *
  * Validates `dirPath` (must be absolute, not end in `.json`), `name`
  * (no path separators, no `.json` suffix) and `extension` (a format's: no path
- * separators, no leading dot), then joins them as `<dirPath>/<name>.<extension>`.
+ * separators, no leading dot), then joins them as `<dirPath>/<name>.<extension>`. A file name
+ * ending in `.lock` or `.lock.recover` is refused: it is another store's lock file.
  *
  * @param dirPath - Absolute directory path.
  * @param name - Store name used as the filename.
@@ -333,5 +334,14 @@ export function resolveStorePath(dirPath: string, name: string, extension = "jso
 			{ path: extension },
 		);
 	}
-	return process.getBuiltinModule("node:path").join(dirPath, `${name}.${extension}`);
+	const fileName = `${name}.${extension}`;
+	// A writer removes an old lock whatever it holds. Windows ignores case and trailing dots and spaces.
+	if (/\.lock(?:\.recover)?[. ]*$/i.test(fileName)) {
+		throw new CrustStoreError(
+			"PATH",
+			'a store file name must not end in ".lock" or ".lock.recover": that is another store\'s lock file',
+			{ path: fileName },
+		);
+	}
+	return process.getBuiltinModule("node:path").join(dirPath, fileName);
 }

@@ -310,7 +310,10 @@ export type StoreAccess = "default" | "private" | StorePermissionBits;
  * `{ extension: "toml", parse, stringify }`.
  */
 export interface StoreFormat {
-	/** The file's extension, without the dot: `name: "config"` with `"toml"` is `config.toml`. */
+	/**
+	 * The file's extension, without the dot: `name: "config"` with `"toml"` is `config.toml`. A file
+	 * name ending in `.lock` or `.lock.recover` is refused: it is another store's lock file.
+	 */
 	readonly extension: string;
 	/** Reads the file's text into an object of fields. */
 	// oxlint-disable-next-line quality/no-unknown-returns -- A format's parse is the caller's own parser and may return any value; the store narrows the root and each declared field where it reads them.
