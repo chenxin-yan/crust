@@ -4,13 +4,14 @@
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { Crust, defineCommand } from "@crustjs/core";
 import { stateDir } from "@crustjs/store";
 import { captureExecute } from "@crustjs/testing";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import { isWithin } from "@crustjs/utils/path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -276,10 +277,15 @@ describe("updateNotifier post-run hook", () => {
 		// Default-on built-in cache writes to stateDir(); sandbox it per test so
 		// suites that don't care about caching never touch the real user state dir.
 		// stateDir() reads XDG_STATE_HOME on Linux and macOS, LOCALAPPDATA on Windows.
-		const stateHome = await mkdtemp(join(tmpdir(), "crust-update-notifier-state-"));
+		const stateHome = await mkdtemp(resolvePath(tmpdir(), "crust-update-notifier-state-"));
 		tempDirs.push(stateHome);
 		vi.stubEnv("XDG_STATE_HOME", stateHome);
 		vi.stubEnv("LOCALAPPDATA", stateHome);
+		// resolvePath(): stateDir() ignores a relative variable, as from a relative TMPDIR, and
+		// falls back to the real home directory.
+		if (!isWithin(stateHome, stateDir(pkgName))) {
+			throw new Error(`stateDir() is outside the test's state directory ${stateHome}`);
+		}
 		// The check runs only in an interactive, non-CI terminal; the runner may be neither.
 		vi.stubEnv("CI", undefined);
 		vi.stubEnv("NO_UPDATE_NOTIFIER", undefined);
@@ -305,7 +311,7 @@ describe("updateNotifier post-run hook", () => {
 	 */
 	async function makeUnusableStateHome(label: string): Promise<string> {
 		const stateHomeFile = join(
-			await mkdtemp(join(tmpdir(), `crust-update-notifier-${label}-`)),
+			await mkdtemp(resolvePath(tmpdir(), `crust-update-notifier-${label}-`)),
 			"not-a-directory",
 		);
 		tempDirs.push(join(stateHomeFile, ".."));
