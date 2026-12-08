@@ -1,7 +1,7 @@
 // Compiled with `exactOptionalPropertyTypes` (on in the shared tsconfig), as a consumer would:
 // optional inputs commonly filled from optional flags accept an explicit `undefined`.
 import { Crust, defineCommand } from "@crustjs/core";
-import { confirm, createPrompts, input, multiselect, password, select } from "@crustjs/prompts";
+import { confirm, input, multiselect, password, select } from "@crustjs/prompts";
 
 import { help } from "../src/help.ts";
 import { nextSteps } from "../src/next-steps.ts";
@@ -39,7 +39,7 @@ async function _promptsAcceptUndefined() {
 		max: maybeCount,
 		required: maybeYes,
 	});
-	createPrompts({ theme: undefined });
+	await confirm({ message: "Go?", theme: undefined });
 }
 
 async function _runInputAcceptsUndefined() {

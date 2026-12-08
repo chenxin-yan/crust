@@ -76,6 +76,19 @@ describe("confirm — rendering", () => {
 		await prompt.answer;
 		expect(prompt.screen()).toBe("✓ Continue? No");
 	});
+
+	it("draws a partial theme's slot and keeps the default for the rest", async () => {
+		const prompt = renderPrompt(confirm, {
+			message: "Continue?",
+			theme: { prefix: () => "[CALL]" },
+		});
+
+		await tick();
+		expect(prompt.screen()).toContain("[CALL]");
+		expect(prompt.screen()).toContain("Continue?");
+		prompt.keys("return");
+		await prompt.answer;
+	});
 });
 
 // ────────────────────────────────────────────────────────────────────────────
