@@ -1021,18 +1021,18 @@ it.each([
 	);
 });
 
-it("refuses a file name that is not one file name for a file no group uses", async () => {
+it("refuses a file name that is not one file name for a file no group uses", () => {
 	const sibling = join(root, "xdg", "other", "settings.json");
 	write(sibling, { pager: "less" });
 	const before = readFileSync(sibling, "utf8");
-	const saveNothing = async () =>
+	expect(() =>
 		defineConfig({
 			name: "acme",
 			project: { title: { type: "string" } },
 			files: { user: "../other/settings" },
 			// @ts-expect-error -- JavaScript may save in the user's file of a config without user settings
-		}).set({});
-	await expect(saveNothing()).rejects.toMatchObject({ code: "DEFINITION" });
+		}).set({}),
+	).toThrow(expect.objectContaining({ code: "DEFINITION" }));
 	expect(readFileSync(sibling, "utf8")).toBe(before);
 });
 
