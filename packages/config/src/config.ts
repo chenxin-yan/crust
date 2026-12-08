@@ -497,13 +497,13 @@ export function defineConfig<
 		const held = await (await fileAt(path)).read().catch((error: unknown) => {
 			throw fileError(error, path, "read");
 		});
-		// Own keys only: a setting may be named like an inherited member, such as `constructor`.
+		// Own keys only: a setting may be named like an inherited member, such as `constructor`. Each
+		// read once, as a format's object may compute it.
 		return Object.fromEntries(
-			keys.flatMap((key) =>
-				held !== undefined && Object.hasOwn(held, key) && held[key] !== undefined
-					? [[key, held[key]]]
-					: [],
-			),
+			keys.flatMap((key) => {
+				const value = held !== undefined && Object.hasOwn(held, key) ? held[key] : undefined;
+				return value === undefined ? [] : [[key, value]];
+			}),
 		);
 	};
 
