@@ -23,6 +23,7 @@ export interface InstallSkillOptions {
 	/**
 	 * Replace entries this skill does not own: `true` for any, or a list of exact paths to replace
 	 * only those; a conflict elsewhere still throws. Re-pointing an owned link needs no `force`.
+	 * An entry that is or contains `sourceDir` is never replaced: installation throws instead.
 	 * @default false
 	 */
 	force?: boolean | ReadonlyArray<string> | undefined;

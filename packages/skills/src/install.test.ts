@@ -109,6 +109,21 @@ describe("symlink-only skill installation", () => {
 		expect((await lstat(outputDir())).isSymbolicLink()).toBe(true);
 	});
 
+	it("refuses to force-replace an agent folder that holds the skill source", async () => {
+		// OpenClaw's project folder is `skills/<name>`, the source's own layout.
+		const sourceDir = join(tempRoot, "skills", "demo");
+		await mkdir(sourceDir, { recursive: true });
+		await writeFile(join(sourceDir, "SKILL.md"), "---\nname: demo\ndescription: Demo skill\n---\n");
+
+		await expect(
+			withCwd(tempRoot, () =>
+				installSkill({ sourceDir, agents: ["openclaw"], scope: "project", force: true }),
+			),
+		).rejects.toThrow(`Refusing to replace "${sourceDir}"`);
+		expect((await lstat(sourceDir)).isDirectory()).toBe(true);
+		expect(await readFile(join(sourceDir, "SKILL.md"), "utf8")).toContain("name: demo");
+	});
+
 	it("writes nothing when an agent has no directory at the requested scope", async () => {
 		const sourceDir = await createSource();
 		const home = join(tempRoot, "home");

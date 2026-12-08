@@ -101,7 +101,7 @@ Before each Command Action, an installed CLI checks only the shared link of each
 
 When another installed copy holds the link—for example after an upgrade that keeps the old version installed—run `skills repair` from the copy you want to re-point the shared link and any owned agent links that no longer lead to it.
 
-A link is Crust-owned when its textual target ends in `skills/<name>`; shared and agent links both do. Real directories and foreign links conflict unless low-level installation gets `force: true`, or `force` listing their exact paths; `skills install` asks about each such path separately.
+A link is Crust-owned when its textual target ends in `skills/<name>`; shared and agent links both do. Real directories and foreign links conflict unless low-level installation gets `force: true`, or `force` listing their exact paths; `skills install` asks about each such path separately. `force` never replaces an entry that is or contains the `sourceDir` being installed, such as OpenClaw's project folder `skills/<name>` when the source is that folder: installation throws instead.
 
 ## Supported agents
 

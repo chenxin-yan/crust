@@ -1,5 +1,5 @@
 import { isErrnoException } from "@crustjs/utils/error";
-import { resolvePathLike } from "@crustjs/utils/path";
+import { isWithin, resolvePathLike } from "@crustjs/utils/path";
 
 import { detectInstalledAgents, getScopeAgents, resolveAgentPath } from "./agents.ts";
 import type { AgentTarget, Scope } from "./agents.ts";
@@ -147,6 +147,17 @@ async function linkEntry(opts: {
 	}
 	if (inspection.status === "owned" && inspection.resolves && inspection.correct) {
 		return "up-to-date";
+	}
+	if (inspection.status === "conflict") {
+		// rm removes the entry itself, so resolve links above it but not the entry.
+		const { basename, dirname, join } = process.getBuiltinModule("node:path");
+		const { realpath } = process.getBuiltinModule("node:fs/promises");
+		const removed = join(await realpath(dirname(outputDir)), basename(outputDir));
+		if (isWithin(outputDir, sourceDir) || isWithin(removed, await realpath(sourceDir))) {
+			throw new Error(
+				`Refusing to replace "${outputDir}": it holds the skill source "${sourceDir}" being installed.`,
+			);
+		}
 	}
 	if (inspection.status !== "absent") {
 		await process
