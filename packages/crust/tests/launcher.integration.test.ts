@@ -404,6 +404,28 @@ describe.skipIf(process.platform === "win32")("generated npm launcher platform p
 		expect(stdout.trim()).toBe("hoisted");
 	});
 
+	it("does not start a platform package from Node's global folders", () => {
+		const dir = mkdtempSync(join(tmpdir(), "crust-launcher-test-"));
+		tmpDir = dir;
+		const target = hostDistributionTarget(dir);
+		// require.resolve also searches $HOME/.node_modules, which no install put there.
+		const home = join(dir, "home");
+		writeBinary(join(home, ".node_modules", target.packageName), target, "global");
+		const rootPackage = join(dir, "project", "node_modules", "app");
+		mkdirSync(join(rootPackage, "bin"), { recursive: true });
+		const launcherPath = join(rootPackage, "bin", "app.js");
+		writeFileSync(launcherPath, generateLauncher("app", [target]));
+
+		const { stdout, stderr, status } = spawnSync(process.execPath, [launcherPath], {
+			encoding: "utf8",
+			env: { ...process.env, HOME: home, USERPROFILE: home, NODE_PATH: "" },
+			timeout: TIMEOUT,
+		});
+		expect(stdout).toBe("");
+		expect(stderr).toContain("[app] Missing platform package");
+		expect(status).toBe(1);
+	});
+
 	it("starts the staged platform package before one installed above the stage", () => {
 		const dir = mkdtempSync(join(tmpdir(), "crust-launcher-test-"));
 		tmpDir = dir;

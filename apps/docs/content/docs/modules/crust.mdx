@@ -181,7 +181,7 @@ Each platform package contains `bin/<command>-<target>` (`.exe` on Windows) per 
 The root package's launcher selects the platform package for the host:
 
 - It supports only the targets included in the build.
-- It checks the root package's own `node_modules` first, then looks beside the root package, then in the staged `.crust/` tree, then in each `node_modules` further up, as Node.js resolves a package. A nested platform package takes precedence over a hoisted copy, which may belong to another version.
+- It checks the root package's own `node_modules` first, then looks beside the root package, then in the staged `.crust/` tree, then in each `node_modules` directory further up. It never looks in Node.js's global folders, such as `~/.node_modules`. A nested platform package takes precedence over a hoisted copy, which may belong to another version.
 - On POSIX, it replaces itself with the binary via `process.execve` (requiring Node.js `>=24`, declared in the root's `engines.node` unless a library root sets its own), so signals and exit status belong to the binary. Run the platform binary directly if inherited signal ignores (such as under `nohup`) must be preserved.
 - On Windows, it spawns the binary, forwards termination signals, and exits with the binary's exit status or signal.
 

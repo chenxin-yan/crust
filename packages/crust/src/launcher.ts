@@ -88,14 +88,12 @@ const candidates = [
 ];
 let binPath = candidates.find((candidate) => existsSync(candidate));
 // Hoisted higher: npm places the platform package at the top when another version of this
-// package holds the name there and this one is nested under the package that needs it.
-if (!binPath) {
-\ttry {
-\t\tbinPath = process
-\t\t\t.getBuiltinModule("node:module")
-\t\t\t.createRequire(import.meta.url)
-\t\t\t.resolve(target.packageName + "/bin/" + target.binaryFilename);
-\t} catch {}
+// package holds the name there and this one is nested under the package that needs it. Only
+// node_modules above this package: Node's global folders hold nothing an install put there.
+for (let up = resolve(dir, ".."); !binPath; up = resolve(up, "..")) {
+\tconst candidate = resolve(up, "node_modules", target.packageName, "bin", target.binaryFilename);
+\tif (existsSync(candidate)) binPath = candidate;
+\tif (up === resolve(up, "..")) break;
 }
 
 if (!binPath) {
