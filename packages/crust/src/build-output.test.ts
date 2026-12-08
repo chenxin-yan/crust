@@ -38,6 +38,10 @@ describe("build output", () => {
 			file: "src/a: b.ts",
 			reason: "has a default export",
 		});
+		// What a module printed may name a file too; the line is still about every module.
+		expect(keptEntry("all command modules: the run ended (guard.ts: not ready)")).toEqual({
+			reason: "the run ended (guard.ts: not ready)",
+		});
 		expect(keptEntry("view.jsx: its source could not be transpiled (x: y)")).toEqual({
 			file: "view.jsx",
 			reason: "its source could not be transpiled (x: y)",

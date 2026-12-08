@@ -39,16 +39,23 @@ function withTail(head: string, tail: string): string {
 	return tail ? `${head}${" ".repeat(Math.max(2, gap))}${dim(tail)}` : head;
 }
 
+const ALL = "all command modules: ";
+
 /**
  * `file: reason` of a kept-eager line, or the reason alone when it names every command module.
  * The file ends at its extension: a path may hold `": "` itself.
+ * shortcut: a directory named like `old.ts: x` ends the file early; carry the file and the reason
+ * as two fields from discovery if such a path turns up.
  */
 export function keptEntry(line: string): { file?: string; reason: string } {
-	const at = /^.*?\.[cm]?[jt]sx?(?=: )/.exec(line)?.[0].length ?? line.indexOf(": ");
-	const subject = at < 0 ? "" : line.slice(0, at);
-	return subject === "" || subject === "all command modules"
+	// A line about every module is read first: its reason may name a file too.
+	const all = line.startsWith(ALL);
+	const at = all
+		? ALL.length - 2
+		: (/^.*?\.[cm]?[jt]sx?(?=: )/.exec(line)?.[0].length ?? line.indexOf(": "));
+	return all || at <= 0
 		? { reason: at < 0 ? line : line.slice(at + 2) }
-		: { file: subject, reason: line.slice(at + 2) };
+		: { file: line.slice(0, at), reason: line.slice(at + 2) };
 }
 
 /** The one reason that kept every command module eager, when there is one. */
