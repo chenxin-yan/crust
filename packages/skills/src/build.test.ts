@@ -211,6 +211,21 @@ describe("writeSkills", () => {
 		expect((await lstat(entry)).isSymbolicLink()).toBe(true);
 	});
 
+	it("rejects an extra that resolves through a link inside outDir", async () => {
+		const authored = await createBundle("guide", "Guide");
+		const outDir = join(tempRoot, "out", "skills");
+		await mkdir(outDir, { recursive: true });
+		await symlink(authored, join(outDir, "mid"));
+		// The extra and its final target are both outside outDir; only the middle link is inside.
+		const extra = join(tempRoot, "links", "guide");
+		await mkdir(join(tempRoot, "links"));
+		await symlink(join("..", "out", "skills", "mid"), extra);
+
+		const result = writeSkills({ app: createApp(), outDir, extras: [extra] });
+		await expect(result).rejects.toThrow("overlap");
+		expect(await readFile(join(extra, "SKILL.md"), "utf8")).toContain("name: guide");
+	});
+
 	it("refuses an outDir that reaches the working directory through a linked parent", async () => {
 		const project = join(tempRoot, "work", "skills");
 		await mkdir(project, { recursive: true });

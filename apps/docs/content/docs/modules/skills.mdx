@@ -18,7 +18,7 @@ npm install @crustjs/skills
 
 `writeSkills()` generates one skill directory from `app` (a `SKILL.md` plus one file per command under `commands/`) and copies any authored `extras`. When there is more than one runnable command, a flag they all inherit with the same definition, such as `--help` or `--json`, is documented once, under "Global Flags" in `SKILL.md`, and each command's file links there.
 
-- `outDir` must be a dedicated directory named `skills`: it is replaced on every call. The returned paths are relative to it. An `outDir` that is the working directory or an ancestor of it, or that contains an `extras` directory or lies inside one, is rejected, also when it reaches one through a symlinked parent or the `extras` entry is a symlink.
+- `outDir` must be a dedicated directory named `skills`: it is replaced on every call. The returned paths are relative to it. An `outDir` is rejected when replacing it would remove the working directory or an `extras` directory, or a symlink either path resolves through, or when it lies inside an `extras` directory. Symlinks anywhere in these paths are followed for the check.
 - Relative `outDir` and `extras` paths resolve against the working directory.
 - An authored skill with the generated skill's name replaces the generated one.
 - An authored `SKILL.md` must give `name` and `description` as one-line plain or quoted YAML values; block scalars (`|`, `>-`) are rejected.
@@ -101,7 +101,7 @@ Before each Command Action, an installed CLI checks only the shared link of each
 
 When another installed copy holds the link—for example after an upgrade that keeps the old version installed—run `skills repair` from the copy you want to re-point the shared link and any owned agent links that no longer lead to it.
 
-A link is Crust-owned when its textual target ends in `skills/<name>`; shared and agent links both do. Real directories and foreign links conflict unless low-level installation gets `force: true`, or `force` listing their exact paths; `skills install` asks about each such path separately. `force` never replaces an entry that is, contains, or lies inside the `sourceDir` being installed, compared both through symlinks and as written, such as OpenClaw's project folder `skills/<name>` when the source is that folder: installation throws instead.
+A link is Crust-owned when its textual target ends in `skills/<name>`; shared and agent links both do. Real directories and foreign links conflict unless low-level installation gets `force: true`, or `force` listing their exact paths; `skills install` asks about each such path separately. `force` never replaces an entry that lies inside the `sourceDir` being installed, or whose removal would remove the source or a symlink its path resolves through, such as OpenClaw's project folder `skills/<name>` when the source is that folder: installation throws instead.
 
 ## Supported agents
 

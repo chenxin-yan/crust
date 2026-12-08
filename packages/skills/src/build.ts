@@ -1,9 +1,9 @@
 import type { CommandSnapshot } from "@crustjs/core";
-import { isErrnoException } from "@crustjs/utils/error";
 import { isWithin, resolvePathLike } from "@crustjs/utils/path";
 
 import { loadBundleFiles, requireSkillFrontmatter } from "./bundle.ts";
 import { SkillSourceConflictError } from "./errors.ts";
+import { removalReaches, resolvesThrough } from "./link-chain.ts";
 import { renderSkill } from "./render.ts";
 import { isValidSkillName } from "./skill-name.ts";
 import type { RenderedFile, SkillMeta } from "./types.ts";
@@ -51,18 +51,11 @@ async function writeSkillSource(
 	if (basename(outDir) !== "skills") {
 		throw new Error(`Skill source outDir "${outDir}" must be named "skills".`);
 	}
-	// A linked parent can make outDir another spelling of a guarded path.
-	const realOutDir = await realEntryOf(outDir);
 	for (const sourceDir of options.extras ?? []) {
 		const resolved = resolvePathLike(sourceDir);
 		// outDir is replaced wholesale below: an extra inside it would be destroyed, and one around
-		// it would read the previous output as authored files. A linked extra is compared both as
-		// its own entry, which rm would unlink, and as the directory it leads to.
-		if (
-			overlaps(outDir, resolved) ||
-			overlaps(realOutDir, await realEntryOf(resolved)) ||
-			overlaps(realOutDir, await realPathOf(resolved))
-		) {
+		// it would read the previous output as authored files.
+		if (isWithin(outDir, resolved) || (await removalReaches(outDir, resolved))) {
 			throw new Error(
 				`Extra skill directory "${resolved}" and outDir "${outDir}" overlap, and outDir is replaced on every build. Keep authored skills outside the build output.`,
 			);
@@ -71,11 +64,7 @@ async function writeSkillSource(
 	const files = await renderSkills(snapshot, options);
 	const cwd = resolve(".");
 	// outDir is replaced wholesale below; refuse targets that would delete the caller's project.
-	if (
-		outDir === dirname(outDir) ||
-		isWithin(outDir, cwd) ||
-		isWithin(realOutDir, await realPathOf(cwd))
-	) {
+	if (outDir === dirname(outDir) || isWithin(outDir, cwd) || (await resolvesThrough(cwd, outDir))) {
 		throw new Error(
 			`Refusing to replace "${outDir}": outDir must be a dedicated directory, not the filesystem root, the working directory, or an ancestor of it.`,
 		);
@@ -90,30 +79,6 @@ async function writeSkillSource(
 		await writeFile(filePath, file.content);
 	}
 	return files.map((file) => file.path);
-}
-
-/** Whether either path is or lies inside the other. */
-function overlaps(a: string, b: string): boolean {
-	return isWithin(a, b) || isWithin(b, a);
-}
-
-/** `path` with its parent resolved through symlinks but not the entry itself, which rm removes rather than follows. */
-async function realEntryOf(path: string): Promise<string> {
-	const { basename, dirname, join } = process.getBuiltinModule("node:path");
-	return join(await realPathOf(dirname(path)), basename(path));
-}
-
-/** `path` with symlinks resolved; a missing tail is kept as written, so a fresh outDir resolves. */
-async function realPathOf(path: string): Promise<string> {
-	const { basename, dirname, join } = process.getBuiltinModule("node:path");
-	try {
-		return await process.getBuiltinModule("node:fs/promises").realpath(path);
-	} catch (error) {
-		if (!isErrnoException(error) || error.code !== "ENOENT" || dirname(path) === path) {
-			throw error;
-		}
-		return join(await realPathOf(dirname(path)), basename(path));
-	}
 }
 
 /**

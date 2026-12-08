@@ -1,9 +1,10 @@
 import { isErrnoException } from "@crustjs/utils/error";
-import { isWithin, resolvePathLike } from "@crustjs/utils/path";
+import { resolvePathLike } from "@crustjs/utils/path";
 
 import { detectInstalledAgents, getScopeAgents, resolveAgentPath } from "./agents.ts";
 import type { AgentTarget, Scope } from "./agents.ts";
 import { SkillConflictError } from "./errors.ts";
+import { removalReaches } from "./link-chain.ts";
 import {
 	isOwnedSkillLink,
 	resolveEffectiveScope,
@@ -66,11 +67,6 @@ async function isSamePath(a: string, b: string): Promise<boolean> {
 		}
 		return false;
 	}
-}
-
-/** Whether either path is or lies inside the other. */
-function overlaps(a: string, b: string): boolean {
-	return isWithin(a, b) || isWithin(b, a);
 }
 
 type LinkInspection =
@@ -154,22 +150,14 @@ async function linkEntry(opts: {
 		return "up-to-date";
 	}
 	if (inspection.status !== "absent") {
-		// rm removes the entry itself, so resolve links above it but not the entry. The source is
-		// compared both as its own entry and as the directory it leads to.
-		const { basename, dirname, join } = process.getBuiltinModule("node:path");
-		const { realpath, rm } = process.getBuiltinModule("node:fs/promises");
-		const entryOf = async (path: string) => join(await realpath(dirname(path)), basename(path));
-		const removed = await entryOf(outputDir);
-		if (
-			overlaps(outputDir, sourceDir) ||
-			overlaps(removed, await entryOf(sourceDir)) ||
-			overlaps(removed, await realpath(sourceDir))
-		) {
+		if (await removalReaches(outputDir, sourceDir)) {
 			throw new Error(
 				`Refusing to replace "${outputDir}": it overlaps the skill source "${sourceDir}" being installed.`,
 			);
 		}
-		await rm(outputDir, { recursive: true, force: true });
+		await process
+			.getBuiltinModule("node:fs/promises")
+			.rm(outputDir, { recursive: true, force: true });
 	}
 	await createSkillLink(skillLinkTarget(opts.target, outputDir, scope), outputDir);
 	return inspection.status === "absent" ? "installed" : "repaired";
