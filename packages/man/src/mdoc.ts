@@ -19,8 +19,8 @@ function byName(a: { readonly name: string }, b: { readonly name: string }): num
 	return a.name.localeCompare(b.name);
 }
 function macroArgument(text: string): string {
-	// Backslashes would otherwise start roff escape sequences (`\e` prints a literal one).
-	return text.replaceAll("\\", String.raw`\e`);
+	// A line break would end the macro line; backslashes would start roff escape sequences (`\e` prints a literal one).
+	return text.replaceAll(/[\r\n]+/g, " ").replaceAll("\\", String.raw`\e`);
 }
 function shTitle(title: string): string {
 	return macroArgument(title.toUpperCase());
@@ -33,7 +33,9 @@ function ndArgument(text: string): string {
 	return escapeMdocBodyLine(text.replaceAll(/\s+/g, " ").trim());
 }
 function flagMacro(spelling: string): string {
-	return spelling.startsWith("--") ? `Fl Fl ${spelling.slice(2)}` : `Fl ${spelling.slice(1)}`;
+	return spelling.startsWith("--")
+		? `Fl Fl ${macroArgument(spelling.slice(2))}`
+		: `Fl ${macroArgument(spelling.slice(1))}`;
 }
 function repeats(flag: DocumentationFlag): string {
 	return flag.repeatable ? " ..." : "";
@@ -128,7 +130,7 @@ export function renderCommandPage(
 	const name = manPageName(command);
 	const description = command.description?.trim() || "No description provided.";
 	const lines = [
-		`.Dd ${resolveDdLine(date)}`,
+		`.Dd ${macroArgument(resolveDdLine(date))}`,
 		`.Dt ${dtTitle(name)} ${section}`,
 		".Os",
 		".Sh NAME",

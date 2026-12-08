@@ -296,6 +296,23 @@ describe("renderManPageMdoc", () => {
 		expect(mdoc).not.toMatch(/(^|[^\\])\\[fn]/);
 	});
 
+	it("keeps author text in a macro argument on its line, with backslashes escaped", async () => {
+		const root = await new Crust("x")
+			.group("Main\n.Sh COMMANDS", (g) => g.add(leaf("deploy")))
+			.group("Main\r\n.Sh FLAGS", (g) =>
+				g.flags({ out: { type: "string", short: "\\", valueName: "file\n.Sh VALUE" } }),
+			)
+			.action(() => {})
+			.snapshot();
+		const mdoc = renderManPageMdoc({ root, date: "May 1, 2026\n.Sh DATE" });
+
+		expect(mdoc).toContain(".Dd May 1, 2026 .Sh DATE\n");
+		expect(mdoc).toContain(".Ss Main .Sh COMMANDS\n");
+		expect(mdoc).toContain(".Ss Main .Sh FLAGS\n");
+		expect(mdoc).toContain(String.raw`.It Fl \e , Fl Fl out Ar file .Sh VALUE` + "\n");
+		expect(mdoc).not.toMatch(/^\.Sh (COMMANDS|FLAGS|VALUE|DATE)$/m);
+	});
+
 	it("uses explicit date for .Dd", async () => {
 		const app = new Crust("x").action(() => {});
 		const root = await app.snapshot();
