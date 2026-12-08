@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { bold, cyan, dim, green } from "@crustjs/style";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
@@ -21,7 +21,13 @@ type PublishManifest = {
 	version: string;
 	runtime: "bun" | "node";
 	artifact: ArtifactKind;
-	root: { name: string; dir: string; bins: Array<string> };
+	root: {
+		name: string;
+		dir: string;
+		bins: Array<string>;
+		/** By command, the files in `bin/` its runtime package launcher runs from. */
+		beside?: Record<string, Array<string>>;
+	};
 	packages: Array<{
 		/** Platform alias, such as `linux-x64`. */
 		target: string;
@@ -72,6 +78,11 @@ function assertPublishManifest(value: JsonValue): asserts value is PublishManife
 		!isNonemptyString(value.root.name) ||
 		!isNonemptyString(value.root.dir) ||
 		!isNonemptyStringArray(value.root.bins) ||
+		(value.root.beside !== undefined &&
+			!(
+				isJsonObject(value.root.beside) &&
+				Object.values(value.root.beside).every(isNonemptyStringArray)
+			)) ||
 		!isNonemptyStringArray(value.publishOrder) ||
 		!Array.isArray(value.packages) ||
 		// A binary build stages platform packages, a runtime package none.
@@ -356,6 +367,20 @@ export function validatePublishManifest(
 			throw new Error(`Root staged package is missing correct bin metadata for ${command}.`);
 		}
 		assertPayload(rootPlace.path, manifest.root.dir, `bin/${command}.js`);
+	}
+	// A runtime package launcher runs its bundle from these, so the launcher alone runs nothing.
+	for (const [command, files] of Object.entries(manifest.root.beside ?? {})) {
+		if (
+			!commands.includes(command) ||
+			files.some((file) => basename(file) !== file || file === "..")
+		) {
+			throw new Error(
+				`manifest.json root.beside must name files in bin/ for commands in root.bins: ${command}.`,
+			);
+		}
+		for (const file of files) {
+			assertPayload(rootPlace.path, manifest.root.dir, `bin/${file}`);
+		}
 	}
 
 	if (Object.keys(rootPackageJson.bin ?? {}).length !== commands.length) {

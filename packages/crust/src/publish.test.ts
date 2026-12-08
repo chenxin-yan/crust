@@ -91,6 +91,9 @@ function writeStageFixture(tmpDir: string, manifest: DistributionManifest) {
 	for (const command of manifest.root.bins) {
 		writeFileSync(join(tmpDir, "root", "bin", `${command}.js`), "// launcher\n");
 	}
+	for (const file of Object.values(manifest.root.beside ?? {}).flat()) {
+		writeFileSync(join(tmpDir, "root", "bin", file), "// bundle\n");
+	}
 
 	for (const pkg of manifest.packages) {
 		mkdirSync(join(tmpDir, pkg.dir, "bin"), { recursive: true });
@@ -341,6 +344,45 @@ describe("publish manifest validation", () => {
 			cwd.mockRestore();
 			which.mockRestore();
 			runProcess.mockRestore();
+		}
+	});
+
+	it("rejects a runtime package stage without the files its launchers run from", async () => {
+		const nodeDir = join(tmpDir, "node");
+		// A code cache launcher reads its bundle from `_<command>.js` beside it.
+		const nodeManifest: DistributionManifest = {
+			version: "1.2.3",
+			runtime: "node",
+			artifact: "package",
+			root: {
+				name: "@scope/node-demo",
+				dir: "root",
+				bins: ["node-demo"],
+				beside: { "node-demo": ["_node-demo.js"] },
+			},
+			packages: [],
+			publishOrder: ["root"],
+		};
+		writeStageFixture(nodeDir, nodeManifest);
+		expect(() => validatePublishManifest(nodeDir, readPublishManifest(nodeDir))).not.toThrow();
+
+		rmSync(join(nodeDir, "root", "bin", "_node-demo.js"));
+		const runNpm = mockNpm();
+		await expect(
+			publishStagedPackages(readPublishManifest(nodeDir), { stageDir: nodeDir, runNpm }, io),
+		).rejects.toThrow(
+			"Staged package root is missing bin/_node-demo.js, a regular file inside the package.",
+		);
+		expect(runNpm).not.toHaveBeenCalled();
+
+		// Only names in bin/, of the package's own commands.
+		for (const beside of [{ "node-demo": ["../package.json"] }, { other: ["_other.js"] }]) {
+			expect(() =>
+				validatePublishManifest(nodeDir, {
+					...nodeManifest,
+					root: { ...nodeManifest.root, beside },
+				}),
+			).toThrow("manifest.json root.beside");
 		}
 	});
 

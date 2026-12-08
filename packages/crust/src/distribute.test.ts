@@ -282,6 +282,27 @@ describe("runDistributeBuild", () => {
 		});
 		// A runtime package embeds no runtime, so no compiler version is recorded as one.
 		expect(rootOnlyManifest).not.toHaveProperty("embeddedRuntimeVersion");
+		expect(rootOnlyManifest).not.toHaveProperty("root.beside");
+
+		// The files a launcher runs from are recorded, for `crust publish` to check.
+		const launcherPlan = { ...plan, stageDir: join(tmpDir, ".launcher-stage") };
+		await runDistributeBuild(
+			launcherPlan,
+			{
+				execute: async (entryPath, outfilePath) => {
+					await fakeExecutor(entryPath, outfilePath);
+					if (!outfilePath.endsWith("greet.js")) {
+						return undefined;
+					}
+					writeFileSync(join(outfilePath, "..", "_greet.js"), "bundle\n");
+					return { said: "code cache on", beside: ["_greet.js"] };
+				},
+			},
+			io,
+		);
+		expect(readJsonObject(join(launcherPlan.stageDir, "manifest.json"))).toMatchObject({
+			root: { bins: ["greet", "admin"], beside: { greet: ["_greet.js"] } },
+		});
 	});
 
 	it("stages a root-only package whose bin is the executor output", async () => {

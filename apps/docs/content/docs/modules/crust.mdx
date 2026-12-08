@@ -73,7 +73,7 @@ crust publish --dry-run
 `crust publish` reads `.crust/manifest.json` and verifies that it exists and matches `package.json` (`name`, `version`, `crust.artifact` when it is set, and, for binaries, the exact set of targets in `crust.targets`), failing if the stage is missing, stale, or incomplete. Binaries require `crust.targets` to be set. Publishing uses `npm` on `PATH`, which supports [trusted publishing](https://docs.npmjs.com/trusted-publishers) from CI.
 
 - For each staged package, it checks `name@version` with `npm view` and runs `npm publish` only if that version is missing. Existing versions are skipped and never re-tagged, so rerunning after a failure resumes. `--dry-run` stays offline.
-- Before anything publishes, it verifies the manifest, that package names are unique, that every package directory resolves inside the staging root, and that each command's launcher or bundle and each platform binary is a regular file inside its package.
+- Before anything publishes, it verifies the manifest, that package names are unique, that every package directory resolves inside the staging root, and that each command's launcher or bundle, the files a runtime package's launcher runs from (its code cache or bytecode build), and each platform binary are regular files inside their package.
 - When stdin is a TTY, npm keeps the terminal so browser or OTP authentication can complete, and what it prints goes to stderr: stdout carries only `crust publish`'s own lines, and nothing with `--json`.
 - npm reads `publishConfig.access` from each staged `package.json`, copied from your project. Scoped public packages need `"publishConfig": { "access": "public" }`. See [Publishing from CI](/docs/guide/build-and-distribution#publishing-from-ci) for credentials.
 
@@ -122,12 +122,12 @@ crust publish --dry-run
 
 `crust build` stages its output in `.crust/` (see [Build](/docs/guide/build-and-distribution#build) for the tree):
 
-| Path            | Contents                                                                                |
-| --------------- | --------------------------------------------------------------------------------------- |
-| `manifest.json` | Package paths, publish order, `runtime`, `artifact`, and Extension build hook output    |
-| `root/`         | The root npm package: the npm launcher for binaries, or the bundle for runtime packages |
-| `<platform>/`   | One package per selected target (binaries only), with the executables in `bin/`         |
-| `artifacts/`    | Files from [Extension build hooks](#extension-artifacts)                                |
+| Path            | Contents                                                                                                                |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `manifest.json` | Package paths, publish order, `runtime`, `artifact`, the files each launcher runs from, and Extension build hook output |
+| `root/`         | The root npm package: the npm launcher for binaries, or the bundle for runtime packages                                 |
+| `<platform>/`   | One package per selected target (binaries only), with the executables in `bin/`                                         |
+| `artifacts/`    | Files from [Extension build hooks](#extension-artifacts)                                                                |
 
 - npm is optional: distribute `<platform>/bin/` with its adjacent data for [direct installation](/docs/guide/build-and-distribution#custom-distribution). The executable embeds its runtime; only the npm launcher needs Node.js.
 - Runtime packages use `root/` only and need the user's installed runtime.
