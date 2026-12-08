@@ -559,7 +559,7 @@ describe("prompts()", () => {
 			],
 			[
 				"command metadata",
-				() => new Crust("acme", { prompt: "Nope" } as {}).extend(prompts()),
+				() => new Crust("acme", { prompt: "Nope" } as object).extend(prompts()),
 				{ subject: "command", name: "acme", reason: "unowned-key" },
 			],
 		] as const;

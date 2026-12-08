@@ -12,16 +12,20 @@ async function _release(): Promise<void> {
 		artifact: "binary", // overrides crust.artifact; "package" stages a runtime package instead
 		targets: ["bun-linux-x64", "bun-darwin-arm64"], // overrides crust.targets; omit for config, then this machine's target
 		envFiles: [".env.production"],
+		// oxlint-disable-next-line eslint/no-console -- the docs example prints, and this file is compiled, never run
 		onLog: (line) => console.log(line), // silent without it
 	});
 
+	// oxlint-disable-next-line eslint/no-console -- the docs example prints, and this file is compiled, never run
 	console.log(result.stageDir); // <cwd>/.crust
 	for (const artifact of result.artifacts) {
 		if (artifact.kind === "executable") {
+			// oxlint-disable-next-line eslint/no-console -- the docs example prints, and this file is compiled, never run
 			console.log(`${artifact.command} for ${artifact.target}: ${artifact.path}`);
 		}
 	}
 	for (const [command, report] of Object.entries(result.reports ?? {})) {
+		// oxlint-disable-next-line eslint/no-console -- the docs example prints, and this file is compiled, never run
 		console.log(
 			command,
 			report.extensions.map((extension) => extension.id),

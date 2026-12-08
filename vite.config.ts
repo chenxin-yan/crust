@@ -112,42 +112,23 @@ export default defineConfig({
 					"**/test-helpers.ts",
 				],
 				rules: {
-					// Fixtures are CLI programs whose output the tests read; a few tests stub or print to the console.
-					"eslint/no-console": "off",
-					"eslint/no-new": "off",
-					"eslint/no-shadow": "off",
-					// Type tests name the values and functions they never read with a leading `_`, as `no-unused-vars` expects.
+					// Vitest types its asymmetric matchers (`expect.any(Number)`) as `any` so that an expected value can hold them.
+					"typescript/no-unsafe-assignment": "off",
+					// `vi.fn(implementation)` takes its types from the implementation; bare `vi.fn()` only records calls.
+					"vitest/require-mock-type-parameters": "off",
+					// Tests name the values they never read with a leading `_`, as `no-unused-vars` expects.
 					"eslint/no-underscore-dangle": "off",
 					// Tests spy on a module, enumerate its exports, or check its type surface through the namespace.
 					"import/no-namespace": "off",
-					// `importOriginal<typeof import("...")>()` is how `vi.mock` types the real module.
-					"typescript/consistent-type-imports": ["error", { disallowTypeAnnotations: false }],
 					"typescript/unbound-method": "off",
-					// Type tests assert on `{}` results deliberately.
-					"typescript/no-generated-empty-object-type": "off",
-					// Tests write builder type state as `{}` and cast values to `{}` to hide their keys; empty interfaces stay banned.
-					"typescript/no-empty-object-type": ["error", { allowObjectTypes: "always" }],
-					// Tests hand the API wrongly typed values and call through expected type errors on purpose,
-					// read JSON fixtures untyped, and return Vitest's `any` asymmetric matchers.
+					// Tests hand the API wrongly typed values on purpose.
 					"quality/no-chained-type-assertions": "off",
-					"typescript/no-explicit-any": "off",
-					"typescript/no-unsafe-argument": "off",
-					"typescript/no-unsafe-assignment": "off",
-					"typescript/no-unsafe-call": "off",
-					"typescript/no-unsafe-member-access": "off",
-					"typescript/no-unsafe-return": "off",
 					// Fixtures write an optional field inline in the literal they hand to the code under test.
 					"quality/no-conditional-empty-object-spread": "off",
 					// Helpers write arbitrary or malformed objects as input, and stubs ignore the options they receive.
 					"quality/no-object-parameters": "off",
 					// Tests annotate or cast a value wider than its literal: to check what the API accepts or infers, or to fill it later.
 					"quality/no-known-value-widening": "off",
-					// A helper declared in a `describe` or test stays beside the tests that use it.
-					"unicorn/consistent-function-scoping": "off",
-					// Tests assert on a value after narrowing it by hand: a caught error's class, a parsed fixture, a deliberately wrong input.
-					"typescript/no-unsafe-type-assertion": "off",
-					// Fixtures and type tests index a result or an argument they have just checked or control.
-					"typescript/no-non-null-assertion": "off",
 					// Type tests are built from the type-equality idiom and from generic probes whose parameter appears once.
 					"typescript/no-unnecessary-type-parameters": "off",
 					// Tests check that a platform value such as a `Response` came back as itself.
@@ -158,8 +139,45 @@ export default defineConfig({
 					"quality/no-unsafe-dictionary-type": "off",
 					// Host-dependent integration tests and assertions on a narrowed union branch on purpose.
 					"vitest/no-conditional-expect": "off",
-					// `vi.fn(implementation)` takes its types from the implementation; bare `vi.fn()` only records calls.
-					"vitest/require-mock-type-parameters": "off",
+					// Tests call through expected type errors on purpose and read JSON fixtures untyped.
+					"typescript/no-explicit-any": "off",
+					"typescript/no-unsafe-argument": "off",
+					"typescript/no-unsafe-call": "off",
+					"typescript/no-unsafe-member-access": "off",
+					"typescript/no-unsafe-return": "off",
+					"eslint/no-shadow": "off",
+					// A helper declared in a `describe` or test stays beside the tests that use it.
+					"unicorn/consistent-function-scoping": "off",
+					// Fixtures index a result or an argument they have just checked or control.
+					"typescript/no-non-null-assertion": "off",
+					// Tests assert on a value after narrowing it by hand: a caught error's class, a parsed fixture, a deliberately wrong input.
+					"typescript/no-unsafe-type-assertion": "off",
+				},
+			},
+			{
+				files: ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"],
+				rules: {
+					// `importOriginal<typeof import("...")>()` is how `vi.mock` types the real module.
+					"typescript/consistent-type-imports": ["error", { disallowTypeAnnotations: false }],
+				},
+			},
+			{
+				// Compile-only type tests: tsc checks them and nothing runs them.
+				files: ["**/*.test-d.ts"],
+				rules: {
+					// A constructor call is the whole check, often under `@ts-expect-error`.
+					"eslint/no-new": "off",
+					// The values and functions never read are named with a leading `_`, as `no-unused-vars` expects.
+					"eslint/no-underscore-dangle": "off",
+					// Builder type state is written as `{}`; empty interfaces stay banned.
+					"typescript/no-empty-object-type": ["error", { allowObjectTypes: "always" }],
+				},
+			},
+			{
+				// Fixtures are CLI programs whose output the tests read.
+				files: ["**/tests/fixtures/**"],
+				rules: {
+					"eslint/no-console": "off",
 				},
 			},
 			{

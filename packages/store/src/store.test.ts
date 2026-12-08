@@ -1359,7 +1359,7 @@ describe("unknown persisted keys", () => {
 			pruneUnknown: true,
 		});
 		// A caller past the types, such as JavaScript or a spread of a wider object.
-		const extra = { theme: "solarized" } as {};
+		const extra = { theme: "solarized" } as object;
 
 		await older.write({ name: "Ada", ...extra });
 		expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({ name: "Ada" });

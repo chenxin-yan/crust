@@ -682,6 +682,7 @@ function _conditionalExportedFlags() {
 	const _partial: InputFlags<Flags> = { a: "value" };
 	// @ts-expect-error -- exported run inputs must not turn disjoint keys into empty proof
 	const _input: RunInput<CommandShape<[], Flags, {}, void>> = {};
+	// oxlint-disable-next-line typescript/no-generated-empty-object-type -- an empty flags definition takes an empty input
 	const _empty: InputFlags<{}> = {};
 	const _optional: InputFlags<{ a: { type: "string" } }> = {};
 	const _required: InputFlags<{ a: { type: "string"; required: true } }> = { a: "value" };

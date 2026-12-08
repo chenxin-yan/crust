@@ -254,7 +254,10 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, () => unknown
 				.extend(ext("other").owns(...(["other"] as Array<never>)))
 				.snapshot(),
 	],
-	["unowned-key", () => new Crust("cli").command("deploy", { hint: "x" } as {}, action).snapshot()],
+	[
+		"unowned-key",
+		() => new Crust("cli").command("deploy", { hint: "x" } as object, action).snapshot(),
+	],
 	// An own `__proto__` key stays a key on the root, as on any other command.
 	["unowned-key", () => new Crust("cli", JSON.parse('{"__proto__":{}}')).snapshot()],
 	[
@@ -396,7 +399,7 @@ describe("definition checks", () => {
 				plain: hinted,
 				scope: { type: "exclusive", flags: { member: hinted } },
 			})
-			.command("deploy", { hint: "x" } as {}, action);
+			.command("deploy", { hint: "x" } as object, action);
 		await expect(app.snapshot()).resolves.toBeDefined();
 		expect(calls).toEqual(["a:plain:", "b:plain:", "a:member:scope", "b:member:scope"]);
 	});
@@ -416,7 +419,7 @@ it("accepts a key an installed Extension owns", async () => {
 	const app = new Crust("cli")
 		.flags({ a: hinted })
 		.args({ name: "b", ...hinted })
-		.command("deploy", { hint: "x" } as {}, action)
+		.command("deploy", { hint: "x" } as object, action)
 		.extend(owner);
 	await expect(app.snapshot()).resolves.toBeDefined();
 });
