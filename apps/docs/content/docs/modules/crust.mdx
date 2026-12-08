@@ -112,9 +112,10 @@ crust publish --dry-run
 <Callout type="warn">
   Concurrent builds and publishes of the same project directory reject via a `.crust.lock` directory
   beside `.crust/`: `crust publish` holds it from reading the stage to its last npm call, so no
-  build replaces `.crust/` mid-publish. If a build is interrupted, remove `.crust.lock` once no
-  build or publish is running (moving `.crust.lock/previous` back to `.crust/` first if `.crust/` is
-  missing). The lock does not guard other readers, so consume staged artifacts before rebuilding.
+  build replaces `.crust/` mid-publish. If a build or publish is interrupted, remove `.crust.lock`
+  once no build or publish is running (moving `.crust.lock/previous` back to `.crust/` first if
+  `.crust/` is missing). The lock does not guard other readers, so consume staged artifacts before
+  rebuilding.
 </Callout>
 
 ## Build output

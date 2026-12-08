@@ -1152,7 +1152,7 @@ export function lockProject(project: string): string {
 				? `\n  It holds the previous build: move ${previous} back to ${stageDir} first.`
 				: "";
 		throw new Error(
-			`crust build or crust publish is already using ${project}, or an interrupted build left its lock.\n` +
+			`crust build or crust publish is already using ${project}, or an interrupted build or publish left its lock.\n` +
 				`  Remove ${lockDir} only after confirming no build or publish is running.${restore}`,
 			{ cause: error },
 		);
@@ -1177,7 +1177,7 @@ export function lockProject(project: string): string {
  * tree is staged in `.crust.lock/stage` and replaces `.crust/` only once the
  * build succeeds. Overlapping calls for the same real project directory, and a
  * `crust publish` of it, are rejected across processes before staging. An interrupted process may leave
- * `.crust.lock`; remove it only when no build is running, after moving
+ * `.crust.lock`; remove it only when no build or publish is running, after moving
  * `.crust.lock/previous` back to `.crust/` if `.crust/` is missing.
  */
 export async function build(options: BuildOptions = {}): Promise<BuildResult> {

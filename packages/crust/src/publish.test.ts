@@ -324,7 +324,7 @@ describe("publish manifest validation", () => {
 			expect(competing).toEqual(
 				manifest.publishOrder.map(
 					() =>
-						`crust build or crust publish is already using ${realpathSync(projectDir)}, or an interrupted build left its lock.`,
+						`crust build or crust publish is already using ${realpathSync(projectDir)}, or an interrupted build or publish left its lock.`,
 				),
 			);
 			expect(existsSync(lockDir)).toBe(false);
