@@ -35,7 +35,7 @@ import {
 	uninstallSkill,
 } from "./install.ts";
 import { resolveEffectiveScope, sharedSkillsDir } from "./link.ts";
-import { buildSkillFiles } from "./skill-files.ts";
+import { buildSkillFiles, withResolvedExtras } from "./skill-files.ts";
 import {
 	SKILLS_ARTIFACT,
 	SkillSourceUnavailableError,
@@ -419,6 +419,7 @@ const skillFactory: ExtensionFactory<
 	readonly [SkillCommandDefinition<string>]
 > = /* @__PURE__ */ defineExtension(SKILLS).factory((extension, options) => {
 	const commandName = options.command ?? DEFAULT_SKILL_COMMAND_NAME;
+	const authored = typeof __CRUST_BUILT__ !== "undefined" ? options : withResolvedExtras(options);
 	const runtime = extension.add(buildSkillCommand(commandName, options)).preRun(async (context) => {
 		if (context.commandPath[1] === commandName || options.autoUpdate === false) {
 			return;
@@ -453,11 +454,11 @@ const skillFactory: ExtensionFactory<
 				.sections((snapshot) =>
 					section(snapshot.meta.name, () =>
 						process.env[BUILD_OUT_DIR_ENV]
-							? plannedSkills(options, snapshot)
+							? plannedSkills(authored, snapshot)
 							: loadPackagedSkills(),
 					),
 				)
-				.build((context) => buildSkillFiles(options, context));
+				.build((context) => buildSkillFiles(authored, context));
 });
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.command ?? "skills"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.

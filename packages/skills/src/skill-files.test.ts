@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Crust, defineCommand } from "@crustjs/core";
 import type { AnyCrust } from "@crustjs/core";
 import { renderHelp } from "@crustjs/extensions";
-import { afterEach, beforeEach, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
 import { skills } from "./extension.ts";
@@ -75,6 +75,21 @@ it.each<[string, () => SkillFilesOptions]>([
 	expect([...files]).toEqual(withoutSkillsCommand);
 	expect(files.size).toBeGreaterThan(0);
 });
+
+it.each([
+	["skillFiles()", skillFiles],
+	["skills()", skills],
+])(
+	"%s resolves relative extras against the working directory it is called in",
+	async (_, factory) => {
+		const cwd = vi.spyOn(process, "cwd").mockReturnValue(join(authored, ".."));
+		const extension = factory({ generated: false, extras: ["guide"] });
+		cwd.mockRestore();
+
+		const files = await buildArtifacts(host().extend(extension));
+		expect(files.get("skills/guide/content.md")).toBe("authored\n");
+	},
+);
 
 it("adds no command and no help section, and is the skills renderer to command sections", async () => {
 	const app = host().extend(skillFiles());

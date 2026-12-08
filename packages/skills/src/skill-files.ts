@@ -1,10 +1,22 @@
 import { defineExtension } from "@crustjs/core";
 import type { BuildArtifacts, ExtensionBuildContext, ExtensionFactory } from "@crustjs/core";
+import { resolvePathLike } from "@crustjs/utils/path";
 
 import { renderSkills } from "./build.ts";
 import { SKILLS } from "./id.ts";
 import { SKILLS_ARTIFACT } from "./source.ts";
 import type { SkillFilesOptions } from "./types.ts";
+
+/**
+ * `options` with its `extras` resolved against the working directory, for `skills()` and
+ * `skillFiles()` to call as they are called. A built CLI never reads `extras`, so each calls it
+ * behind the same `__CRUST_BUILT__` test as its build hook, and a bundle drops it.
+ */
+export function withResolvedExtras<O extends SkillFilesOptions>(options: O): O {
+	return options.extras === undefined
+		? options
+		: { ...options, extras: options.extras.map((extra) => resolvePathLike(extra)) };
+}
 
 /** The build hook of `skills()` and `skillFiles()`: the generated skill and authored `extras` under `skills/`. */
 export async function buildSkillFiles(
@@ -33,7 +45,8 @@ export const skillFiles: ExtensionFactory<[options?: SkillFilesOptions]> =
 		// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built
 		// bundle fold this and drop the skill renderer. A conditional, not an early return, which a
 		// bundler does not follow.
+		const authored = typeof __CRUST_BUILT__ !== "undefined" ? options : withResolvedExtras(options);
 		return typeof __CRUST_BUILT__ !== "undefined"
 			? extension
-			: extension.build((context) => buildSkillFiles(options, context));
+			: extension.build((context) => buildSkillFiles(authored, context));
 	});

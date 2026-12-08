@@ -95,7 +95,8 @@ export interface SkillStatusResult {
 export interface SkillOptions {
 	/**
 	 * Hand-authored skill directories built alongside the generated skill. A relative path resolves
-	 * against the working directory, which is the project root during `crust build`.
+	 * against the working directory when `skills()` or `skillFiles()` is called: the project root
+	 * during `crust build`.
 	 */
 	extras?: ReadonlyArray<string | URL> | undefined;
 	/** Generated command skill name. Defaults to the root command name. */
