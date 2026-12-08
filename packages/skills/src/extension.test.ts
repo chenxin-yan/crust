@@ -697,7 +697,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		expect(await readFile(join(installed, "manual.md"), "utf8")).toBe("keep\n");
 	});
 
-	it("colours the conflict warning for the stderr it is written to, not for process.stdout", async () => {
+	it("colours the conflict warning for the stderr it is written to, not for either stdout", async () => {
 		await writeSource("demo");
 		const installed = target();
 		await mkdir(installed, { recursive: true });
@@ -705,22 +705,26 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		vi.stubEnv("FORCE_COLOR", undefined);
 		vi.stubEnv("NO_COLOR", undefined);
 		vi.stubEnv("TERM", "xterm");
-		const argv = ["skills", "repair", "--scope", "project"];
 		const stdoutIsTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
 		const warning = `Skill conflict [demo]: "${installed}" is not owned by this skill. Skipping link repair.`;
+		// The process's and the invocation's stdout both answer the opposite of the invocation's stderr.
+		const repairStderr = async (stderrIsTTY: boolean) => {
+			Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: !stderrIsTTY });
+			const stderr: Array<string> = [];
+			await withCwd(tempRoot, () =>
+				createApp().execute({
+					argv: ["skills", "repair", "--scope", "project"],
+					io: {
+						stdout: { write: () => {}, isTTY: !stderrIsTTY },
+						stderr: { write: (chunk) => void stderr.push(String(chunk)), isTTY: stderrIsTTY },
+					},
+				}),
+			);
+			return stderr.join("");
+		};
 		try {
-			// A redirected stderr stays plain while the process's stdout is a terminal.
-			Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: true });
-			const redirected = await withCwd(tempRoot, () =>
-				captureExecute(createApp(), argv, { raw: true }),
-			);
-			expect(redirected.stderr).toBe(`${warning}\n`);
-			// A terminal stderr is yellow while the process's stdout is piped.
-			Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: false });
-			const terminal = await withCwd(tempRoot, () =>
-				captureExecute(createApp(), argv, { raw: true, isTTY: true }),
-			);
-			expect(terminal.stderr).toBe(`\u001b[33m${warning}\u001b[39m\n`);
+			expect(await repairStderr(false)).toBe(`${warning}\n`);
+			expect(await repairStderr(true)).toBe(`\u001b[33m${warning}\u001b[39m\n`);
 		} finally {
 			if (stdoutIsTTY) {
 				Object.defineProperty(process.stdout, "isTTY", stdoutIsTTY);
