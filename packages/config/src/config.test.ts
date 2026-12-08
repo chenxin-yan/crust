@@ -770,6 +770,23 @@ describe("get, list and set", () => {
 		},
 	);
 
+	it.skipIf(process.platform === "win32")(
+		"set(values, { project: true }) refuses a dangling linked project file, not saving the parent's",
+		async () => {
+			write(projectFile(), { replicas: 2 });
+			const parent = readFileSync(projectFile(), "utf8");
+			const link = join(root, "repo", "sub", "acme.config.json");
+			symlinkSync(join(root, "missing.json"), link);
+			// Read as the save finds it: the link is the nearest project file.
+			expect(await acme().config.get("replicas")).toBeUndefined();
+			await expect(acme().config.set({ region: "eu" }, { project: true })).rejects.toThrow(
+				`${link} is a symbolic link; replace it with a file to save in it`,
+			);
+			expect(lstatSync(link).isSymbolicLink()).toBe(true);
+			expect(readFileSync(projectFile(), "utf8")).toBe(parent);
+		},
+	);
+
 	it("set(values, { project: true }) writes the nearest project file, or one here", async () => {
 		const { config } = acme();
 		await config.set({ replicas: 2 }, { project: true });

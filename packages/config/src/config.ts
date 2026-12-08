@@ -377,12 +377,12 @@ function fileError(error: unknown, path: string, action: "read" | "save"): Error
 	return Error.isError(error) ? error : new Error(`Cannot save ${path}`, { cause: error });
 }
 
-/** The nearest `file` from the working directory up. */
+/** The nearest `file` from the working directory up, a link to nothing included. */
 function nearest(file: string): string | undefined {
 	const { dirname, join } = process.getBuiltinModule("node:path");
-	const { existsSync } = process.getBuiltinModule("node:fs");
+	const { lstatSync } = process.getBuiltinModule("node:fs");
 	for (let dir = process.cwd(); ; dir = dirname(dir)) {
-		if (existsSync(join(dir, file))) {
+		if (lstatSync(join(dir, file), { throwIfNoEntry: false }) !== undefined) {
 			return join(dir, file);
 		}
 		if (dirname(dir) === dir) {
@@ -528,13 +528,17 @@ export function defineConfig<
 		/** The file `locate` finds, without the settings only the `other` file may set. */
 		const add = async (
 			file: string,
-			locate: () => string | Promise<string>,
+			locate: () => string | undefined | Promise<string>,
 			may: (key: string) => boolean,
 			other: () => string | Promise<string>,
 		) => {
 			let path = file;
 			try {
-				path = await locate();
+				const located = await locate();
+				if (located === undefined) {
+					return;
+				}
+				path = located;
 				const values = { ...(await readValues(path)) };
 				for (const key of Object.keys(values)) {
 					if (may(key)) {
@@ -561,9 +565,9 @@ export function defineConfig<
 				});
 			}
 		};
-		const found = hasProject ? nearest(projectName) : undefined;
-		if (found !== undefined) {
-			await add(projectName, () => found, inProject, userPath);
+		// Found inside `add`, so a failed search fails only the settings the project file may hold.
+		if (hasProject) {
+			await add(projectName, () => nearest(projectName), inProject, userPath);
 		}
 		if (hasUser) {
 			await add(userName, userPath, inUser, () => projectName);
