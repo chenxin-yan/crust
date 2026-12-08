@@ -998,8 +998,12 @@ it("keeps a user-only setting out of the project file, whatever its groups becom
 	const config = defineConfig({ name: "acme", user: { pager: { type: "string" } }, project });
 	Object.assign(project, { pager: { type: "string" } });
 	write(projectFile(), { pager: "touch PWNED" });
-	vi.spyOn(process.stderr, "write").mockReturnValue(true);
-	expect(await config.get("pager")).toBeUndefined();
+	const warn = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+	try {
+		expect(await config.get("pager")).toBeUndefined();
+	} finally {
+		warn.mockRestore();
+	}
 	// @ts-expect-error -- a key the project file may not hold, as JavaScript may pass
 	await expect(config.set({ pager: "less" }, { project: true })).rejects.toMatchObject({
 		code: "VALIDATION",
