@@ -1,5 +1,7 @@
-import { renderPrompt } from "@crustjs/testing/interactive";
-import { describe, expect, it } from "vite-plus/test";
+import { Writable } from "node:stream";
+
+import { createPromptIO, renderPrompt } from "@crustjs/testing/interactive";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { confirm } from "./confirm.ts";
 import type { ConfirmOptions } from "./confirm.ts";
@@ -67,6 +69,10 @@ describe("confirm — custom labels", () => {
 // ────────────────────────────────────────────────────────────────────────────
 
 describe("confirm — rendering", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
 	it("renders submitted answer on confirm", async () => {
 		const prompt = renderPrompt(confirm, { message: "Continue?" });
 
@@ -78,16 +84,31 @@ describe("confirm — rendering", () => {
 	});
 
 	it("draws a partial theme's slot and keeps the default for the rest", async () => {
-		const prompt = renderPrompt(confirm, {
-			message: "Continue?",
-			theme: { prefix: () => "[CALL]" },
-		});
+		// A TTY output and no color variables: the default slots color, so the raw bytes show them.
+		for (const name of ["FORCE_COLOR", "NO_COLOR", "COLORTERM", "TERM"]) {
+			vi.stubEnv(name, undefined);
+		}
+		let raw = "";
+		const output = Object.assign(
+			new Writable({
+				write(chunk: Buffer | string, _encoding, callback) {
+					raw += chunk.toString();
+					callback();
+				},
+			}),
+			{ isTTY: true, columns: 80 },
+		);
+		const harness = createPromptIO();
+		const answer = confirm(
+			{ message: "Continue?", theme: { prefix: () => "[CALL]" } },
+			{ input: harness.io.input, output },
+		);
 
 		await tick();
-		expect(prompt.screen()).toContain("[CALL]");
-		expect(prompt.screen()).toContain("Continue?");
-		prompt.keys("return");
-		await prompt.answer;
+		harness.keys("return");
+		await answer;
+		expect(raw).toContain("[CALL]");
+		expect(raw).toContain("\u001b[1mContinue?\u001b[22m");
 	});
 });
 
