@@ -27,7 +27,8 @@ jobs:
     if: github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # The report skips CLI packages, so crust's binaries are never measured.
+    # Only for a base that predates `stage:task`: its `build:pkgs` compiles crust's binaries,
+    # which the report never measures.
     env:
       CRUST_HOST_TARGET_ONLY: "1"
     outputs:

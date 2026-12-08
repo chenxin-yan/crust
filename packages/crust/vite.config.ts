@@ -10,12 +10,12 @@ import {
 } from "../../vite.shared.ts";
 import { BUN_TARGETS, hostTarget } from "./src/targets.ts";
 
-// CI jobs that never run a compiled crust of another platform set CRUST_HOST_TARGET_ONLY=1:
+// CI jobs that stage crust and never run it for another platform set CRUST_HOST_TARGET_ONLY=1:
 // staging this machine's target alone skips seven cross-target downloads and compiles.
 const onlyTarget = process.env.CRUST_HOST_TARGET_ONLY === "1" ? hostTarget(BUN_TARGETS) : null;
 
 // The programmatic `build()` library. The `crust` executable itself is staged
-// by `crust build` (`build:task` below), which ships this `dist/` via
+// by `crust build` (`stage:task` below), which ships this `dist/` via
 // `crust.include` and carries `exports` into the generated root package.
 export default defineConfig({
 	test: { tags: testTags, env: testEnv },
@@ -43,18 +43,19 @@ export default defineConfig({
 	run: {
 		tasks: {
 			...libraryTasks,
-			"pack:task": {
-				...libraryTasks["build:task"],
-				cache: { ...libraryTasks["build:task"].cache, output: ["dist/**"] },
-			},
-			"build:task": {
+			"stage:task": {
 				command: `bun src/cli.ts build${onlyTarget ? ` --target ${onlyTarget}` : ""}`,
-				dependsOn: ["pack:task", upstreamBuild],
+				dependsOn: ["build:task", upstreamBuild],
 				cache: {
 					env: ["CI", "CRUST_HOST_TARGET_ONLY"],
 					input: [...runtimeInput, "dist/**", "!.crust/**"],
 					output: [".crust/**"],
 				},
+			},
+			// build.integration.test.ts runs the staged host binary.
+			"test:task": {
+				...libraryTasks["test:task"],
+				dependsOn: ["stage:task", upstreamBuild],
 			},
 		},
 	},

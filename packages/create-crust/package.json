@@ -38,8 +38,8 @@
 		"create-crust": "src/cli.ts"
 	},
 	"scripts": {
-		"build": "vp run build:task",
-		"dev": "pnpm run build && bun src/cli.ts",
+		"stage": "vp run stage:task",
+		"dev": "pnpm run stage && bun src/cli.ts",
 		"release": "crust publish",
 		"check:types": "vp run check:types:task",
 		"test": "vp run test:task"

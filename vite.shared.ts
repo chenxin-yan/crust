@@ -54,7 +54,10 @@ export const toolingTasks = {
 	},
 } satisfies RunTasks;
 
-/** Library packages build `dist` (and `.crust` for Crust-built CLIs); their tests also need their own build. */
+/**
+ * Library packages build `dist`; their tests also need their own build. A Crust-built CLI
+ * (`packages/crust`, `packages/create-crust`) stages `.crust` in a `stage:task` of its own.
+ */
 export const libraryTasks = {
 	...toolingTasks,
 	"build:task": {
@@ -63,7 +66,7 @@ export const libraryTasks = {
 		cache: {
 			env: ["CI"],
 			input: [...runtimeInput, "!dist/**", "!.crust/**"],
-			output: ["dist/**", ".crust/**"],
+			output: ["dist/**"],
 		},
 	},
 	"test:task": {

@@ -27,10 +27,10 @@ pnpm install
 Run these commands from the repository root:
 
 ```sh
-pnpm run build         # Build all packages and the docs site
+pnpm run build         # Build all packages and the docs site, and stage the crust and create-crust CLIs
 pnpm run check         # Build packages, lint, and check formatting
 pnpm run check:types   # Type-check workspaces, scripts, and build configuration
-pnpm run test          # Build packages, then run every test (packages, scripts, docs)
+pnpm run test          # Build packages, stage the two CLIs, then run every test (packages, scripts, docs)
 pnpm run dev:docs      # Start the docs site
 ```
 
@@ -40,7 +40,7 @@ Use `pnpm run check` for the package prebuild followed by `vp check`; bare `vp c
 
 A lint rule of our own is one file in `lint/rules/` with its `RuleTester` test beside it, added to the plugin in [`lint/index.ts`](lint/index.ts). The root [`vite.config.ts`](vite.config.ts) is the only place that turns it on, in the `overrides` entry for the files it applies to. The rule's JSDoc and its report message are its documentation.
 
-The build, test, and type-check commands are defined once as `build:task`, `test:task`, and `check:types:task` in [`vite.shared.ts`](vite.shared.ts); a package with a different command overrides it in its own `vite.config.ts`. Each workspace's `build`, `test`, and `check:types` scripts run `vp run <name>:task`, so running a script inside a package also builds its upstream packages. Arguments after the script name reach the underlying command. Run one workspace's tasks with a filter or from its directory:
+The build, test, and type-check commands are defined once as `build:task`, `test:task`, and `check:types:task` in [`vite.shared.ts`](vite.shared.ts); a package with a different command overrides it in its own `vite.config.ts`. `build:task` builds a package's library; `packages/crust` and `packages/create-crust` also have a `stage:task`, which runs `crust build` to stage the CLI in `.crust/` (`packages/create-crust` has no library, so no `build:task`). A workspace's `build`, `stage`, `test`, and `check:types` scripts, where it has them, run `vp run <name>:task`, so running a script inside a package also builds its upstream packages. Arguments after the script name reach the underlying command. Run one workspace's tasks with a filter or from its directory:
 
 ```sh
 pnpm exec vp run --filter ./scripts check:types:task
