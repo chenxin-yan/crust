@@ -63,22 +63,31 @@ function world(options: Parameters<typeof tokenWorld>[0] = {}) {
 const mode = (path: string) => statSync(path).mode & 0o777;
 
 describe("credentials file", () => {
+	it.skipIf(!posix)("writes a 0600 file in a 0700 directory, also with umask 000", async () => {
+		const w = world();
+		mkdirSync(w.dir, { recursive: true, mode: 0o700 });
+		chmodSync(w.dir, 0o700);
+		const umask = process.umask(0);
+		try {
+			await login(w.source());
+		} finally {
+			process.umask(umask);
+		}
+		expect(mode(w.file)).toBe(0o600);
+		expect(mode(w.dir)).toBe(0o700);
+		expect(readdirSync(w.dir).filter((name) => !name.endsWith(".json"))).toEqual([]);
+	});
+
 	it.skipIf(!posix)(
-		"writes a 0600 file in a 0700 directory, also over a 0644 file and with umask 000",
+		"refuses a credentials file other users can read, leaving it as it was",
 		async () => {
 			const w = world();
 			mkdirSync(w.dir, { recursive: true, mode: 0o700 });
-			chmodSync(w.dir, 0o700);
-			writeFileSync(w.file, "{}", { mode: 0o644 });
-			const umask = process.umask(0);
-			try {
-				await login(w.source());
-			} finally {
-				process.umask(umask);
-			}
-			expect(mode(w.file)).toBe(0o600);
-			expect(mode(w.dir)).toBe(0o700);
-			expect(readdirSync(w.dir).filter((name) => !name.endsWith(".json"))).toEqual([]);
+			writeFileSync(w.file, "{}");
+			chmodSync(w.file, 0o644);
+			await expect(login(w.source())).rejects.toBeInstanceOf(UnsafeStorageError);
+			expect(mode(w.file)).toBe(0o644);
+			expect(readFileSync(w.file, "utf8")).toBe("{}");
 		},
 	);
 
