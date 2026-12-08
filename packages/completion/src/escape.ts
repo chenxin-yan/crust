@@ -91,7 +91,7 @@ export function assertSafeBinName(binName: string): string {
 		);
 	}
 	// The root name is also emitted into shell scripts, so it must stay shell-safe even if
-	// Core's installed-name rule widens.
+	// the installed-name rule widens.
 	return assertSafeIdentifier(binName, "root command name");
 }
 
