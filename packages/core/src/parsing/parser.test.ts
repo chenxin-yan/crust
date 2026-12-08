@@ -1480,7 +1480,7 @@ describe("parseStructured", () => {
 		).rejects.toThrow("occurrence array");
 	});
 
-	it("keeps scalar JSON arrays intact", () => {
+	it("keeps scalar JSON arrays intact, as checked copies", () => {
 		const command = makeNode({
 			meta: "test",
 			args: [{ name: "data", type: "json" }],
@@ -1490,6 +1490,8 @@ describe("parseStructured", () => {
 		const result = parseStructured(command, { args: { data }, flags: { data } });
 		expect(result.args.data).toEqual(data);
 		expect(result.flags.data).toEqual(data);
+		expect(result.args.data).not.toBe(data);
+		expect(result.flags.data).not.toBe(data);
 		expect(result.excessArgs).toEqual([]);
 	});
 

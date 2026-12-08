@@ -239,7 +239,7 @@ type GreetInput = RunInput<CommandShapeAt<(typeof app)["_types"]["shape"], reado
 
 `Crust._types` is a type-only view of an application's inferred flags, arguments, Contexts, tree, shape, and root metadata (`rootMeta`); it has no runtime value. `AnyCrust` has no authoring methods; use it for inspection, `execute()`, and genuinely dynamic `run()` calls.
 
-JSON inputs accept JSON primitives, structurally JSON-compatible objects, and arrays; `Date`, `bigint`, and functions are excluded. At runtime, with or without a schema, a value that is not JSON data, such as `NaN`, a cycle, or a `URL` nested in an object, is a `PARSE` error, and the action receives a copy. `url` inputs accept `URL`. A `multiple` flag or variadic argument takes any array, readonly ones included, and a required one at least one value. A `choices` list built at runtime, such as `readonly Template[]`, types its input as the list's element type. A command alias known only at runtime is no typed path: use the command's name.
+JSON inputs accept JSON primitives, structurally JSON-compatible objects, and arrays; `Date`, `bigint`, and functions are excluded. At runtime, with or without a schema, a value that is not JSON data, such as `NaN`, a cycle, or a `URL` nested in an object, is a `PARSE` error. Supplied JSON is copied when it is bound: hooks see the copy, and so does the action unless a schema transforms it. `url` inputs accept `URL`. A `multiple` flag or variadic argument takes any array, readonly ones included, and a required one at least one value. A `choices` list built at runtime, such as `readonly Template[]`, types its input as the list's element type. A command alias known only at runtime is no typed path: use the command's name.
 
 ### `RunOutcome<Result, Events>`
 

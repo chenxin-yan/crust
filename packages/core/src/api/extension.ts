@@ -188,19 +188,20 @@ export interface ExtensionContext<
 	) => Promise<ParsedCommandArgv>;
 	/**
 	 * Bound positional values for the resolved command, before validation: parsed from
-	 * argv tokens for `execute()`, taken as-is from the structured input for typed `run()`
-	 * (URL values keep their identity; JSON values arrive as checked copies). An argument
-	 * whose argv value is invalid is `undefined`, as for {@link ExtensionContext.flags}.
+	 * argv tokens for `execute()`, taken from the structured input for typed `run()` (URL
+	 * values keep their identity; JSON values are checked copies, made once when bound). An
+	 * argument whose argv value is invalid is `undefined`, as for {@link ExtensionContext.flags}.
 	 *
 	 * @example `{ target: "api" }`
 	 */
 	readonly args: Readonly<Record<string, ParsedArgValue>>;
 	/**
 	 * Bound flags of the resolved command, before validation; parsed from argv tokens for
-	 * `execute()`, taken as-is from the structured input for typed `run()`. Typed are the flags
-	 * the Extension owns and those of the Contexts its hooks `.use()`, each of which may be
-	 * `undefined`: a flag whose argv or environment value failed conversion, `choices`, or `parse`
-	 * is `undefined` (not its default), and the error surfaces at validation.
+	 * `execute()`, taken from the structured input for typed `run()` as for
+	 * {@link ExtensionContext.args}. Typed are the flags the Extension owns and those of the
+	 * Contexts its hooks `.use()`, each of which may be `undefined`: a flag whose argv or
+	 * environment value failed conversion, `choices`, or `parse` is `undefined` (not its
+	 * default), and the error surfaces at validation.
 	 *
 	 * @example `{ trace: true }`
 	 */
