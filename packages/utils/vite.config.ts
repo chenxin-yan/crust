@@ -9,6 +9,7 @@ export default defineConfig({
 		entry: [
 			"src/artifacts.ts",
 			"src/error.ts",
+			"src/installed-command-name.ts",
 			"src/json.ts",
 			"src/markdown.ts",
 			"src/package-manager.ts",

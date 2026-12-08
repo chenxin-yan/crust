@@ -1,11 +1,10 @@
 import { defineExtension } from "@crustjs/core";
 import type { BuildFile, ExtensionFactory } from "@crustjs/core";
+import { buildCommandDocumentation, walkCommandDocumentation } from "@crustjs/core/tooling";
 import {
-	buildCommandDocumentation,
 	INSTALLED_COMMAND_NAME_RULE,
 	isInstalledCommandName,
-	walkCommandDocumentation,
-} from "@crustjs/core/tooling";
+} from "@crustjs/utils/installed-command-name";
 
 import { MAN } from "./id.ts";
 import { manPageName, renderCommandPage } from "./mdoc.ts";
