@@ -343,8 +343,10 @@ async function dispatchIn(
 		}));
 	onExtensionContext?.(extensionContext);
 
+	// Set only once a `defaults` hook returns hints.
+	let hints: Array<NonNullable<ExtensionDefaults["hints"]>> | undefined;
 	const validate = async () => {
-		validateParsed(resolvedNode, bound);
+		validateParsed(resolvedNode, bound, hints);
 
 		// Standard Schemas on arg/flag definitions own value validation and
 		// transformation; actions and flag-owning Contexts receive schema outputs.
@@ -500,6 +502,9 @@ async function dispatchIn(
 						const defaults = await extension.hooks.defaults(extensionContext());
 						if (!defaults) {
 							continue;
+						}
+						if (defaults.hints) {
+							(hints ??= []).push(defaults.hints);
 						}
 						const unset = unsetDefaults(resolvedNode, bound, defaults);
 						bound = bindStructuredInput(resolvedNode, bound, { flags: unset.flags }, true);

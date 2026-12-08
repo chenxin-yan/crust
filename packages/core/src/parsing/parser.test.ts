@@ -4,9 +4,11 @@ import type { StandardSchema } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeNode, unwrap } from "../../tests/helpers.ts";
+import type { ExtensionDefaults } from "../api/extension.ts";
 import { Crust } from "../command/crust.ts";
 import { createCommandNode } from "../command/node.ts";
 import { CrustError } from "../errors.ts";
+import type { FlagsDef } from "../types.ts";
 import { parseArgs, parseFlagValues, parseStructured, validateParsed } from "./parser.ts";
 
 /** Surface a deferred value error the way the invocation's terminal step does. */
@@ -906,6 +908,109 @@ describe("parseArgs \u2014 env fallback", () => {
 		);
 	});
 
+	it("says where a missing required value can be set: its variables, then the hints", () => {
+		const cmd = makeNode({
+			meta: "test",
+			args: [{ name: "service", type: "string", required: true }],
+			flags: {
+				token: { type: "string", env: "APP_TOKEN", required: true },
+				region: { type: "string", env: ["APP_REGION", "REGION"], required: true },
+				name: { type: "string", required: true },
+			},
+		});
+		const missing = (
+			argv: Array<string>,
+			...hints: Array<NonNullable<ExtensionDefaults["hints"]>>
+		) => {
+			try {
+				validateParsed(cmd, parseArgs(cmd, argv, {}), hints);
+			} catch (error) {
+				return (error as Error).message;
+			}
+			return undefined;
+		};
+		expect(missing(["api"])).toBe(
+			'Missing required flag "--token". You can also set environment variable APP_TOKEN',
+		);
+		expect(missing(["api", "--token", "t"])).toBe(
+			'Missing required flag "--region". You can also set environment variable APP_REGION or REGION',
+		);
+		expect(missing(["api", "--token", "t", "--region", "eu"])).toBe(
+			'Missing required flag "--name"',
+		);
+		// Every hook's hints, in order.
+		const stored = { flags: { token: 'set "token" in app.json' } };
+		const profile = {
+			args: { service: "choose a profile" },
+			flags: { token: ["use a profile", 'run "app login"'] },
+		};
+		expect(missing(["api"], stored, profile)).toBe(
+			'Missing required flag "--token". You can also:\n  - set environment variable APP_TOKEN\n  - set "token" in app.json\n  - use a profile\n  - run "app login"',
+		);
+		expect(missing([], stored, profile)).toBe(
+			'Missing required argument "<service>". You can also choose a profile',
+		);
+		expect(missing(["api", "--token", "t", "--region", "eu"], stored, profile)).toBe(
+			'Missing required flag "--name"',
+		);
+		// Blank hints are dropped instead of leaving an empty step.
+		expect(
+			missing(["api", "--token", "t", "--region", "eu"], { flags: { name: ["", "   "] } }),
+		).toBe('Missing required flag "--name"');
+		expect(missing(["api"], { flags: { token: ["", 'set "token" in app.json', "  "] } })).toBe(
+			'Missing required flag "--token". You can also:\n  - set environment variable APP_TOKEN\n  - set "token" in app.json',
+		);
+	});
+
+	it("names no place for a required list given empty, a prototype member's name, or a hidden member", () => {
+		const missing = (
+			flags: FlagsDef,
+			argv: Array<string>,
+			env: Record<string, string>,
+			hints: NonNullable<ExtensionDefaults["hints"]>,
+		) => {
+			const cmd = makeNode({ meta: "test", flags });
+			try {
+				validateParsed(cmd, parseArgs(cmd, argv, env), [hints]);
+			} catch (error) {
+				return (error as Error).message;
+			}
+			return undefined;
+		};
+		const tags = {
+			tags: { type: "string", multiple: true, delimiter: ",", env: "APP_TAGS", required: true },
+		} as const;
+		const stored = { flags: { tags: "use a place" } };
+		// The empty list was given, so the variable and the stored value do not apply.
+		expect(missing(tags, ["--tags", ""], { APP_TAGS: "a" }, stored)).toBe(
+			'Missing required flag "--tags"',
+		);
+		expect(missing(tags, [], {}, stored)).toBe(
+			'Missing required flag "--tags". You can also:\n  - set environment variable APP_TAGS\n  - use a place',
+		);
+		// `{}` has a `constructor` on its prototype, which is no hint.
+		expect(
+			missing({ constructor: { type: "string", required: true } } as const, [], {}, { flags: {} }),
+		).toBe('Missing required flag "--constructor"');
+		const scope = (hidden: boolean) =>
+			({
+				scope: {
+					type: "exclusive",
+					required: true,
+					flags: {
+						"org-id": { type: "string", env: "APP_ORG" },
+						all: { type: "boolean", env: "APP_ALL", hidden },
+					},
+				},
+			}) as const;
+		expect(missing(scope(false), [], {}, {})).toBe(
+			'Missing one of the required flags "--org-id", "--all". You can also set environment variable APP_ORG or APP_ALL',
+		);
+		expect(missing(scope(true), [], {}, {})).toBe(
+			'Missing required flag "--org-id". You can also set environment variable APP_ORG',
+		);
+	});
+
 	it("runs env values through the same coercion, choices, and parse path as argv", () => {
 		const cmd = makeNode({
 			meta: "test",
@@ -1460,7 +1565,27 @@ describe("parseFlagValues", () => {
 		});
 		await expect(
 			parseFlagValues({ key: { type: "string", required: true, env: "KEY" } }, {}),
-		).rejects.toMatchObject({ code: "VALIDATION" });
+		).rejects.toMatchObject({
+			code: "VALIDATION",
+			message: 'Missing required flag "--key". You can also set environment variable KEY',
+		});
+		// A set variable whose `parse` drops it to undefined already came from `$KEY`.
+		await expect(
+			parseFlagValues(
+				{
+					key: {
+						type: "string",
+						required: true,
+						env: "KEY",
+						parse: (raw: string) => (raw.trim() === "" ? undefined : raw),
+					},
+				},
+				{ KEY: "   " },
+			),
+		).rejects.toMatchObject({
+			code: "VALIDATION",
+			message: 'Missing required flag "--key"',
+		});
 	});
 
 	it("checks requires against the variables given", async () => {

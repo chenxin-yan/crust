@@ -625,7 +625,16 @@ export function defineConfig<
 		return queued(() => saveNow(values, projectPath));
 	};
 
-	/** The files' values for the config flags the run left out, as the words core converts. */
+	/** Where a file may set `key`, one place per file, project file first as it wins: `set "region" in acme.config.json`. */
+	const inFiles = async (key: string) =>
+		[...(inProject(key) ? [projectName] : []), ...(inUser(key) ? [await userPath()] : [])].map(
+			(file) => `set "${key}" in ${file}`,
+		);
+
+	/**
+	 * The files' values for the config flags the run left out, as the words core converts, and for
+	 * each flag no file gave, where a file may set it.
+	 */
 	const fromFilesFor = async (ctx: ExtensionContext) => {
 		const wanted = Object.entries(ctx.command.flags).flatMap(([flagName, flag]) => {
 			const source = ctx.sources.flags[flagName];
@@ -645,10 +654,16 @@ export function defineConfig<
 		}
 		const read = await readFiles((line) => ctx.stderr(line));
 		const flags: Record<string, string | Array<string>> = {};
+		let hints: Record<string, ReadonlyArray<string>> | undefined;
 		for (const { flagName, flag, key, def } of wanted) {
 			// Converted here, so an error names the file; core converts the same words again.
 			const file = await fromFiles(key, def, read);
 			if (file === undefined) {
+				// Core names a hint only for a required flag.
+				if (flag.required) {
+					hints ??= {};
+					hints[flagName] = await inFiles(key);
+				}
 				continue;
 			}
 			// In the shape of the flag that takes it, which a command may make differ from the setting.
@@ -662,7 +677,7 @@ export function defineConfig<
 				flags[flagName] = word;
 			}
 		}
-		return { flags };
+		return hints ? { flags, hints: { flags: hints } } : { flags };
 	};
 
 	const where = [
@@ -808,10 +823,19 @@ export function defineConfig<
 			const def = settingOf(key);
 			const { value } = await resolve(key, def, filesOnce(toStderr));
 			if (value === undefined && def.required) {
-				const variables = [def.env ?? []].flat().map((variable) => `$${variable}`);
+				const variables = [def.env ?? []].flat();
+				const places = [
+					...(variables.length > 0 ? [`set environment variable ${variables.join(" or ")}`] : []),
+					...(await inFiles(key)),
+				];
+				// As a flag's error lists them, without "also": a setting has no command line to come first.
 				throw new CrustError(
 					"VALIDATION",
-					`Missing setting "${key}" of ${name}: set ${[...variables, `"${key}" in ${inUser(key) ? await userPath() : projectName}`].join(" or ")}.`,
+					`Missing setting "${key}" of ${name}. You can${
+						places.length === 1
+							? ` ${places[0]}`
+							: `:\n${places.map((place) => `  - ${place}`).join("\n")}`
+					}`,
 				);
 			}
 			return value;
