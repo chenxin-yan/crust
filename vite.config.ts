@@ -46,6 +46,7 @@ export default defineConfig({
 				name: "vite-plus",
 				specifier: "vite-plus/oxlint-plugin",
 			},
+			"./lint/index.ts",
 		],
 		categories: {
 			correctness: "error",
@@ -83,6 +84,42 @@ export default defineConfig({
 		],
 		overrides: [
 			{
+				// The source a built CLI ships: a value import of a built-in loads it at start-up.
+				files: ["packages/*/src/**"],
+				rules: {
+					"eslint/no-restricted-imports": [
+						"error",
+						{
+							patterns: [
+								{
+									group: ["node:*", "node:*/*"],
+									allowTypeImports: true,
+									message:
+										'Read the built-in in the function that uses it, as `process.getBuiltinModule("node:fs")`, so a CLI loads it only when that code runs.',
+								},
+							],
+						},
+					],
+					"crust/droppable-build-marker": "error",
+					"crust/no-process-is-tty": "error",
+				},
+			},
+			{
+				// The build tool, the scaffolders and the test helpers run outside a built CLI.
+				files: [
+					"packages/crust/**",
+					"packages/create/**",
+					"packages/create-crust/**",
+					"packages/testing/**",
+					"packages/prompts/src/testing.ts",
+				],
+				rules: {
+					"eslint/no-restricted-imports": "off",
+					"crust/droppable-build-marker": "off",
+					"crust/no-process-is-tty": "off",
+				},
+			},
+			{
 				files: [
 					"**/*.test.ts",
 					"**/*.test-d.ts",
@@ -104,6 +141,10 @@ export default defineConfig({
 					"typescript/no-unsafe-assignment": "off",
 					// `vi.fn(implementation)` takes its types from the implementation; bare `vi.fn()` only records calls.
 					"vitest/require-mock-type-parameters": "off",
+					// Tests and the fixtures they spawn run outside a built CLI.
+					"eslint/no-restricted-imports": "off",
+					"crust/droppable-build-marker": "off",
+					"crust/no-process-is-tty": "off",
 				},
 			},
 			{
@@ -177,7 +218,7 @@ export default defineConfig({
 	},
 	// `pnpm test` runs every project from here.
 	test: {
-		projects: ["packages/*", "scripts", "apps/docs"],
+		projects: ["packages/*", "lint", "scripts", "apps/docs"],
 		tags: testTags,
 	},
 });

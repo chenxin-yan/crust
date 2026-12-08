@@ -22,6 +22,7 @@ pnpm install
 - `packages/` — published packages
 - `apps/docs/` — documentation site
 - `scripts/` — private workspace for repository automation and its tests
+- `lint/` — private workspace for this repository's own lint rules (the `crust` plugin) and their tests
 
 Run these commands from the repository root:
 
@@ -36,6 +37,8 @@ pnpm run dev:docs      # Start the docs site
 Tasks run through Vite Task (`vp run`), which builds upstream packages first. Package builds, type checks, and the combined `vp check` lint/format task are cached. The docs build and dev server are uncached.
 
 Use `pnpm run check` for the package prebuild followed by `vp check`; bare `vp check` runs the built-in command without that prerequisite. `pnpm run check:fix` applies formatting and lint fixes without caching the fix step. Keep `pnpm run check:types` separate: type-aware lint rules do not replace workspace compiler checks or docs source generation.
+
+A lint rule of our own is one file in `lint/rules/` with its `RuleTester` test beside it, added to the plugin in [`lint/index.ts`](lint/index.ts). The root [`vite.config.ts`](vite.config.ts) is the only place that turns it on, in the `overrides` entry for the files it applies to. The rule's JSDoc and its report message are its documentation.
 
 The build, test, and type-check commands are defined once as `build:task`, `test:task`, and `check:types:task` in [`vite.shared.ts`](vite.shared.ts); a package with a different command overrides it in its own `vite.config.ts`. Each workspace's `build`, `test`, and `check:types` scripts run `vp run <name>:task`, so running a script inside a package also builds its upstream packages. Arguments after the script name reach the underlying command. Run one workspace's tasks with a filter or from its directory:
 

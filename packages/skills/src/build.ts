@@ -1,6 +1,3 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
-
 import type { CommandSnapshot } from "@crustjs/core";
 import { isWithin, resolvePathLike } from "@crustjs/utils/path";
 
@@ -48,6 +45,7 @@ async function writeSkillSource(
 	snapshot: CommandSnapshot | undefined,
 	options: Omit<WriteSkillsOptions, "app">,
 ): Promise<ReadonlyArray<string>> {
+	const { basename, dirname, join, resolve } = process.getBuiltinModule("node:path");
 	const outDir = resolve(options.outDir);
 	if (basename(outDir) !== "skills") {
 		throw new Error(`Skill source outDir "${outDir}" must be named "skills".`);
@@ -71,6 +69,7 @@ async function writeSkillSource(
 	}
 	// Replacing the tree (rather than writing into it) means a stale symlink at
 	// `skills/<name>` is unlinked, not followed into whatever it points at.
+	const { mkdir, rm, writeFile } = process.getBuiltinModule("node:fs/promises");
 	await rm(outDir, { recursive: true, force: true });
 	for (const file of files) {
 		const filePath = join(outDir, file.path);
@@ -118,6 +117,7 @@ export async function renderSkills(
 		}
 	}
 
+	const { join } = process.getBuiltinModule("node:path");
 	return [...skills].flatMap(([name, files]) =>
 		files.map((file) => ({ path: join(name, file.path), content: file.content })),
 	);

@@ -234,6 +234,7 @@ export function canPrompt(io?: TerminalIO): boolean {
 	}
 	// A worker thread shares the terminal's descriptors, but its own stdin and stderr, which the
 	// prompt would use, are not terminals. A prompt that runs creates these streams anyway.
+	// oxlint-disable-next-line crust/no-process-is-tty -- read only once the descriptors are terminals.
 	if (!((input || process.stdin.isTTY) && (output || process.stderr.isTTY))) {
 		return false;
 	}

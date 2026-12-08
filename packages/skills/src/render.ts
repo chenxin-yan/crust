@@ -2,8 +2,6 @@
 // Markdown renderers — produce distributable skill files from Core command documentation
 // ────────────────────────────────────────────────────────────────────────────
 
-import { posix } from "node:path";
-
 import {
 	buildCommandDocumentation,
 	formatDescription,
@@ -234,6 +232,7 @@ function displayType(
  * Both paths are relative to the skill root (e.g. "commands/remote/add.md").
  */
 function relativePath(from: string, to: string): string {
+	const { posix } = process.getBuiltinModule("node:path");
 	return posix.relative(posix.dirname(from), to);
 }
 
