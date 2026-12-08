@@ -105,13 +105,17 @@ function run(env: Record<string, string> = {}, flags: Array<string> = []) {
 	return runBoundedProcess("bun", [script, "--publish-dir", artifacts, ...flags], {
 		cwd: root,
 		env: {
-			...process.env,
+			// npm reads npm_config_* case-insensitively; only the test's own settings may apply.
+			...Object.fromEntries(
+				Object.entries(process.env).filter(([key]) => !/^npm_config_/i.test(key)),
+			),
 			PATH: `${join(root, "bin")}:${process.env.PATH}`,
 			REGISTRY: join(root, "registry.json"),
 			CALLS: join(root, "calls.jsonl"),
 			REAL_PATH: process.env.PATH,
 			// No developer npmrc may set the tag under test.
 			npm_config_userconfig: join(root, "npmrc"),
+			npm_config_globalconfig: join(root, "global-npmrc"),
 			...env,
 		},
 		timeout: 4000,
