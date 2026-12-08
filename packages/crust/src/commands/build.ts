@@ -96,7 +96,8 @@ export const buildCommand = defineCommand(
 			})
 			.action(async ({ args, flags, stdout, stderr }) => {
 				const { build } = await import("../build.ts");
-				await build({
+				// What `--json` prints: where the stage is and what it holds.
+				return await build({
 					cwd: process.cwd(),
 					artifact: flags.artifact,
 					targets: flags.target,

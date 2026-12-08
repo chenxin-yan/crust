@@ -2,11 +2,13 @@ import { Crust, artifactPath } from "@crustjs/core";
 import { INSTALLED_COMMAND_NAME_RULE, isInstalledCommandName } from "@crustjs/core/tooling";
 import type { PackageManager } from "@crustjs/create";
 import type { BuildOptions } from "@crustjs/crust";
-import { help, version } from "@crustjs/extensions";
+import { didYouMean, help, nextSteps, version } from "@crustjs/extensions";
 import type { JsonObject } from "@crustjs/utils/json";
 import { resolveUserPath } from "@crustjs/utils/path";
 import { shellQuote } from "@crustjs/utils/process";
 
+// Default imports: `bin` points at the source, which Node runs as it is, and Node gives a JSON
+// module no named exports. The build embeds each file whole (about 6 kB in all).
 import corePkg from "../../core/package.json" with { type: "json" };
 import crustPkg from "../../crust/package.json" with { type: "json" };
 import { BUN_TARGETS, NODE_TARGETS } from "../../crust/src/targets.ts";
@@ -158,7 +160,7 @@ export const app = new Crust("create-crust", {
 	description: pkg.description,
 	version: pkg.version,
 })
-	.extend(version(), help())
+	.extend(version(), didYouMean(), nextSteps(), help())
 	.flags({
 		runtime: {
 			type: "string",
@@ -192,7 +194,7 @@ export const app = new Crust("create-crust", {
 		type: "path",
 		description: "Project directory to scaffold into",
 	})
-	.action(async ({ args, flags, stdout, stderr }) => {
+	.action(async ({ args, ctx, flags, stdout, stderr }) => {
 		// Loaded here, not at the top, so --help and --version do not load them.
 		const { canPrompt, confirm, input, select } = await import("@crustjs/prompts");
 		const { detectPackageManager, isInGitRepo, runSteps, scaffold } =
@@ -331,19 +333,19 @@ export const app = new Crust("create-crust", {
 			});
 		}
 
-		stdout(`\nCreated ${name}!\n`);
-		stdout("Next steps:");
+		stdout(`\nCreated ${name}!`);
+		const steps = await ctx.nextSteps;
 		if (!isCwd) {
 			const fromCwd = relative(process.cwd(), resolvedDir);
 			const outsideCwd = isAbsolute(fromCwd) || fromCwd.startsWith("..");
 			const target = outsideCwd ? resolvedDir : `./${fromCwd}`;
 			// cmd.exe has no single quotes; a Windows path cannot contain a double quote.
 			const word = process.platform === "win32" ? `"${target}"` : shellQuote(target);
-			stdout(`  cd ${word}`);
+			steps.add(`cd ${word}`);
 		}
 		if (!installDeps) {
-			stdout(`  ${packageManager} install`);
+			steps.add(`${packageManager} install`);
 		}
-		stdout(`  ${packageManager} run dev`);
-		stdout(`  ${packageManager} run build`);
+		steps.add(`${packageManager} run dev`);
+		steps.add(`${packageManager} run build`);
 	});

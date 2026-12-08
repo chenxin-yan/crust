@@ -88,7 +88,8 @@ describe("create-crust CLI", () => {
 			expect(result.exitCode).toBe(0);
 			expect(result.stderr).not.toContain("Error:");
 			expect(result.stdout).toContain("Created my-cli!");
-			expect(result.stdout).toContain("npm run dev");
+			expect(result.stderr).toContain("Next steps:\n  cd ");
+			expect(result.stderr).toContain("npm run dev");
 			expectManifest(readFileSync(join(projectDir, "package.json"), "utf8"), runtime, artifact);
 			const tsconfig = JSON.parse(readFileSync(join(projectDir, "tsconfig.json"), "utf8"));
 			expect(tsconfig.compilerOptions.lib).toEqual(["ESNext"]);
@@ -134,7 +135,7 @@ describe("create-crust CLI", () => {
 		]);
 
 		expect(result.exitCode).toBe(0);
-		expect(result.stdout).toContain("  pnpm install\n  pnpm run dev");
+		expect(result.stderr).toContain("  pnpm install\n  pnpm run dev");
 		expect(readFileSync(join(projectDir, "README.md"), "utf8")).toContain("pnpm run dev");
 	});
 
@@ -153,7 +154,7 @@ describe("create-crust CLI", () => {
 			);
 
 			expect(result.exitCode, result.stderr).toBe(0);
-			expect(result.stdout).toContain(`  ${pm} install\n  ${pm} run dev`);
+			expect(result.stderr).toContain(`  ${pm} install\n  ${pm} run dev`);
 			expect(readFileSync(join(projectDir, "README.md"), "utf8")).toContain(`${pm} run test`);
 			expect(readFileSync(join(projectDir, "src", "app.ts"), "utf8")).toContain(
 				'new Crust("other-cli"',
@@ -434,7 +435,7 @@ describe("create-crust CLI", () => {
 			);
 
 			expect(result.exitCode, result.stderr).toBe(0);
-			expect(result.stdout).toContain(`  cd ${cdTarget}\n`);
+			expect(result.stderr).toContain(`  cd ${cdTarget}\n`);
 		},
 		30_000,
 	);

@@ -544,9 +544,18 @@ importers:
       '@arethetypeswrong/core':
         specifier: ^0.18.5
         version: 0.18.5
+      '@crustjs/completion':
+        specifier: workspace:*
+        version: link:../completion
       '@crustjs/internal-config':
         specifier: workspace:*
         version: link:../internal-config
+      '@crustjs/man':
+        specifier: workspace:*
+        version: link:../man
+      '@crustjs/skills':
+        specifier: workspace:*
+        version: link:../skills
       '@crustjs/testing':
         specifier: workspace:*
         version: link:../testing

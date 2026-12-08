@@ -37,6 +37,8 @@ crust build --artifact binary --target bun-linux-x64
 
 - [`crust build`](/docs/guide/build-and-distribution#build) type-checks and validates your CLI and stages runtime packages or standalone binaries, with npm packaging metadata, in `.crust/`.
 - [`crust publish`](/docs/guide/build-and-distribution#publish-with-crust-publish) publishes the staged npm packages. Release downloads, Homebrew, and other [custom channels](/docs/guide/build-and-distribution#custom-distribution) use the built binaries directly.
+- `crust completion <shell>` prints a [tab-completion script](/docs/modules/completion#quick-shell-setup), and `crust skills install` links the [skill](/docs/modules/skills) that teaches a coding agent these commands. The package also ships man pages.
+- `--json` on any command prints its result as [one line of JSON](/docs/modules/extensions/json#behavior) on stdout and sends progress to stderr. `crust build --json` prints `{ "stageDir", "artifacts", "reports" }`, the value [`build()`](#programmatic-api) resolves to.
 
 ### `crust build` options
 
