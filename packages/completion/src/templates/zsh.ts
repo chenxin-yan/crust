@@ -317,10 +317,12 @@ export function renderZsh(
 		// `compdef`, it also calls the function — but if the user `source`s the
 		// file by hand (the inline `eval` install), nothing has called the
 		// entry function yet. Guard with `compdef` so the autoload path doesn't
-		// double-invoke. Pattern adapted from yargs.
+		// double-invoke. Pattern adapted from yargs. The autoloaded function is
+		// named after the file, `_<bin>`, which differs from `_<ident>` when the
+		// name holds `-` or `.`.
 		// `binName` is validated, so the bare form is safe; we still single-
 		// quote it for readability and as defence-in-depth.
-		`if [ "$funcstack[1]" = "_${ident}" ]; then`,
+		`if [ "$funcstack[1]" = "_${binName}" ]; then`,
 		`\t_${ident} "$@"`,
 		"else",
 		`\tcompdef _${ident} ${bashSingleQuote(binName)}`,

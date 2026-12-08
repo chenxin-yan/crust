@@ -1,6 +1,6 @@
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { Crust, defineCommand } from "@crustjs/core";
 import { which } from "@crustjs/utils/process";
@@ -337,12 +337,17 @@ async function zshComplete(
 	scriptPath: string,
 	line: string,
 	pathDir?: string,
+	load: "source" | "autoload" = "source",
 ): Promise<Array<string>> {
 	const path = pathDir === undefined ? "" : `PATH=${shQuoteForZsh(pathDir)}:$PATH; `;
+	const setup =
+		load === "source"
+			? `compinit -u -D; source ${shQuoteForZsh(scriptPath)}`
+			: `fpath=(${shQuoteForZsh(dirname(scriptPath))} $fpath); compinit -u -D`;
 	const driver = `
 zmodload zsh/zpty || exit 1
 zpty -b z zsh -f -i
-zpty -w z ${shQuoteForZsh(`${path}PS1=''; autoload -Uz compinit; compinit -u -D; source ${shQuoteForZsh(scriptPath)}`)}
+zpty -w z ${shQuoteForZsh(`${path}PS1=''; autoload -Uz compinit; ${setup}`)}
 zpty -w z 'complete_print() { print >/dev/tty; compadd() { local -a m; builtin compadd -O m "$@"; (( $#m )) && print -rl -- \${(@)m/#/CAND:} >/dev/tty; builtin compadd "$@"; }; _main_complete; unfunction compadd; print -r -- END$((1+1)) >/dev/tty; }; zle -C complete-print complete-word complete_print; bindkey "^X" complete-print'
 zpty -w -n z ${shQuoteForZsh(line)}$'\\x18'
 local all='' chunk
@@ -364,6 +369,26 @@ print -rl -- \${(u)\${\${(M)\${(f)all//$'\\r'/}:#CAND:*}#CAND:}}
 		.filter((candidate) => candidate !== "")
 		.toSorted();
 }
+
+/** compinit autoloads `_<bin>` from `$fpath`; its first call must complete, not only register. */
+describeIfZsh("renderZsh · autoloaded from $fpath", () => {
+	let tmpDir: string;
+	let scriptPath: string;
+
+	beforeAll(async () => {
+		tmpDir = await mkdtemp(join(tmpdir(), "zsh-autoload-"));
+		scriptPath = join(tmpDir, "_my-cli");
+		await writeFile(scriptPath, renderZsh(fixture, "my-cli", "1.0.0"), "utf8");
+	});
+
+	afterAll(async () => {
+		await rm(tmpDir, { recursive: true, force: true });
+	});
+
+	it("completes on the first Tab for a name holding `-`", async () => {
+		expect(await zshComplete(scriptPath, "my-cli bu", undefined, "autoload")).toEqual(["build"]);
+	});
+});
 
 /** Standard compsys sets `glob` and `nullglob`; a repeatable flag's specs must reach `_arguments` intact. */
 describeIfZsh("renderZsh · repeatable flag with two spellings", () => {
