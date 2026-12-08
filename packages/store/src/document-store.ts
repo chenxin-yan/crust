@@ -8,11 +8,14 @@ import {
 	copyCoreDefinition,
 	expectedTypeMessage,
 	invalidDocument,
+	isDeepStrictEqual,
 	isFieldValueResult,
 	isStoreError,
+	jsonInstabilityIssues,
 	makeValidationError,
 	normalizeStateTypes,
 	outsideChoices,
+	readUnstableTransformMessage,
 	resolveWriteOptions,
 } from "./fields.ts";
 import type { FieldValidator } from "./fields.ts";
@@ -122,8 +125,19 @@ export function createDocumentStore<const F extends CoreFieldsDef>(
 				if (!matchesOrReport(def, transformed, key, issues)) {
 					continue;
 				}
-				setDocumentValue(mutableState, key, transformed);
+				if (!isDeepStrictEqual(transformed, value)) {
+					const unstable = await readUnstableTransformMessage(validator, transformed);
+					if (unstable !== undefined) {
+						issues.push({ message: unstable, path: key });
+						continue;
+					}
+					setDocumentValue(mutableState, key, transformed);
+				}
 			}
+		}
+
+		if (operation === "write") {
+			issues.push(...jsonInstabilityIssues(mutableState));
 		}
 
 		if (issues.length > 0) {
@@ -166,8 +180,9 @@ export function createDocumentStore<const F extends CoreFieldsDef>(
 	}
 
 	async function write(config: Config): Promise<Config> {
+		const keyIssues = collectDocumentKeyIssues(config, fields);
 		const normalized = normalizeStateTypes(config, fields);
-		const validated = await validateCoreFields(normalized, "write");
+		const validated = await validateCoreFields(normalized, "write", keyIssues);
 		const json = `${JSON.stringify(validated, null, "\t")}\n`;
 		if (Buffer.byteLength(json) > MAX_FILE_BYTES) {
 			const issue = { message: "the file would be larger than 16 MiB", path: "" };
