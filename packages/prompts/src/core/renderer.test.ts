@@ -607,6 +607,56 @@ describe("runPrompt", () => {
 		await promise;
 	});
 
+	it("rejects and releases the output when the input is destroyed while the prompt waits", async () => {
+		const harness = createPromptIO();
+		const promise = runPrompt({ ...submitOnKey, renderCancelled: () => "✗ cancelled" }, harness.io);
+		await tick();
+		harness.io.input.destroy();
+
+		await expect(promise).rejects.toMatchObject({ name: "AbortError" });
+		expect(harness.screen()).toBe("✗ cancelled");
+		const next = createPromptIO();
+		const reuse = runPrompt(submitOnKey, { input: next.io.input, output: harness.io.output });
+		next.keys("return");
+		expect(await reuse).toBe("done");
+	});
+
+	it("rejects with the input's error", async () => {
+		const harness = createPromptIO();
+		const promise = runPrompt(submitOnKey, harness.io);
+		const error = new Error("EIO");
+		harness.io.input.destroy(error);
+
+		await expect(promise).rejects.toBe(error);
+		expect(harness.io.input.listenerCount("error")).toBe(0);
+	});
+
+	it("rejects at once on an input that already ended", async () => {
+		const harness = createPromptIO();
+		harness.io.input.push(null);
+		harness.io.input.resume();
+		await tick();
+		expect(harness.io.input.readableEnded).toBe(true);
+
+		await expect(runPrompt(submitOnKey, harness.io)).rejects.toMatchObject({ name: "AbortError" });
+	});
+
+	it("submits a Return in the input's final chunk, and hands the keys after it to the next prompt", async () => {
+		const harness = createPromptIO();
+		const line: PromptConfig<string, string> = {
+			render: (value) => `? ${value}`,
+			handleKey: async (key, value) => (key.name === "return" ? submit(value) : value + key.char),
+			initialState: "",
+		};
+
+		const first = runPrompt(line, harness.io);
+		harness.type("one\rtwo\r");
+		harness.io.input.push(null);
+		expect(await first).toBe("one");
+		expect(await runPrompt(line, harness.io)).toBe("two");
+		await expect(runPrompt(line, harness.io)).rejects.toMatchObject({ name: "AbortError" });
+	});
+
 	it("rejects with a newline write failure on Ctrl+C and releases the streams", async () => {
 		const harness = createPromptIO();
 		const epipe = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });

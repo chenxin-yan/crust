@@ -290,7 +290,8 @@ function isSubmit<S, T>(result: HandleKeyResult<S, T>): result is SubmitResult<T
  * @param io - Optional input/output streams and cancellation signal, resolved per field.
  * @returns Promise resolving to the user's submitted value
  * @throws {NonInteractiveError} when {@link canPrompt} is `false`
- * @throws `DOMException` named `AbortError` on Ctrl+C or Ctrl+D
+ * @throws `DOMException` named `AbortError` on Ctrl+C or Ctrl+D, or when the input ends or closes
+ * @throws the input's error when it fails
  * @throws `signal.reason` when the signal is or becomes aborted
  *
  * @example
@@ -350,6 +351,9 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			activeOutputs.delete(output);
 
 			stdin.removeListener("keypress", onKeypress);
+			stdin.removeListener("end", onInputEnd);
+			stdin.removeListener("close", onInputEnd);
+			stdin.removeListener("error", cancelAfterKeys);
 
 			runEach([
 				() => rawModeEnabled && stdin.setRawMode?.(false),
@@ -398,7 +402,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 		// ── Keypress handler ────────────────────────────────────────────
 		// Serialize keypress processing to prevent race conditions when
 		// multiple events arrive rapidly (e.g., pasting text).
-		let processing: Promise<void> = Promise.resolve();
+		let processing: Promise<unknown> = Promise.resolve();
 
 		// Debounce rendering: when multiple keypresses arrive in the same
 		// event-loop tick (e.g., pasting text), we defer rendering with
@@ -452,6 +456,16 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 		// The process may end by the signal right after, skipping "exit" listeners.
 		function onAbort(): void {
 			cancel(signal?.reason);
+		}
+
+		// No more keys will come: cancel as Ctrl+D would, or with the stream's error. `destroy()` emits only "close".
+		function onInputEnd(): void {
+			cancelAfterKeys(stdin.errored ?? cancelled());
+		}
+
+		// After the keys already decoded, so a Return in the input's final chunk still submits.
+		function cancelAfterKeys(reason: unknown): void {
+			processing = processing.then(() => !isCleanedUp && cancel(reason));
 		}
 
 		// Decoded but not yet handled, in order; what is left at submit goes to `typedAhead`.
@@ -549,6 +563,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			renderFrame(render(state, theme));
 
 			stdin.on("keypress", onKeypress);
+			stdin.once("end", onInputEnd).once("close", onInputEnd).once("error", cancelAfterKeys);
 			signal?.addEventListener("abort", onAbort, { once: true });
 			resizable?.on("resize", onResize);
 
@@ -556,6 +571,10 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			typedAhead.delete(stdin);
 			for (const [ch, key] of ahead) {
 				onKeypress(ch, key);
+			}
+			// An input that already ended or closed emits neither event again.
+			if (stdin.readableEnded || stdin.destroyed) {
+				onInputEnd();
 			}
 		} catch (error) {
 			fail(error);
