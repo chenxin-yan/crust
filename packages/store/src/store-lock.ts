@@ -63,6 +63,18 @@ interface StoreLockRuntime {
 	readonly beforeRead: ((filePath: string) => Promise<void>) | undefined;
 	/** Runs on the file every read opens: a strict lock's private-file check. */
 	readonly checkFile: StoreFileCheck | undefined;
+	/**
+	 * Runs `task`, a write of `filePath`, after the file's earlier mutations in the process and
+	 * holding its lock. `directoryMode` is for a directory that taking the lock creates.
+	 */
+	readonly write: <T>(
+		filePath: string,
+		directoryMode: number | undefined,
+		task: () => Promise<T>,
+		signal: AbortSignal | undefined,
+	) => Promise<T>;
+	/** Removes the file at `filePath`, queued and locked as a write; no file is not an error. */
+	readonly remove: (filePath: string, signal: AbortSignal | undefined) => Promise<void>;
 	/** The store's mutations, each queued within the process and holding the lock. */
 	readonly mutations: <Config>(core: StoreCore<Config>) => LockedMutations<Config>;
 }

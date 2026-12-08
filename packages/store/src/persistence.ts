@@ -461,6 +461,39 @@ export async function writeJson(
 }
 
 /**
+ * Replaces the store file with `document` as text: JSON, or what `format` writes. Refused when the
+ * text is larger than {@link MAX_FILE_BYTES}, so a mutation never leaves a file the next read
+ * rejects.
+ *
+ * @throws {CrustStoreError} `VALIDATION` when the text is too large; `IO` as {@link writeJson}.
+ * @throws What `format.stringify` throws.
+ */
+export async function writeDocument(
+	filePath: string,
+	document: StoreFileObject,
+	operation: "write" | "update" | "patch",
+	format: StoreFormat | undefined,
+	options: WriteJsonOptions,
+): Promise<void> {
+	const text =
+		format === undefined
+			? `${JSON.stringify(document, null, "\t")}\n`
+			: // An unset field is not in the file: a format need not skip `undefined` as JSON does.
+				format.stringify(
+					Object.fromEntries(Object.entries(document).filter(([, value]) => value !== undefined)),
+				);
+	if (Buffer.byteLength(text) > MAX_FILE_BYTES) {
+		const issue = { message: "the file would be larger than 16 MiB", path: "" };
+		throw new CrustStoreError(
+			"VALIDATION",
+			`Store validation failed (${operation}) in ${filePath}: ${issue.message}`,
+			{ path: filePath, operation, issues: [issue] },
+		);
+	}
+	await writeJson(filePath, text, options);
+}
+
+/**
  * Flushes the directory that holds `filePath`, so a completed rename, delete, or `mkdir` of
  * `filePath` survives a power loss. POSIX only: Windows cannot open a directory for flushing.
  * A missing directory has nothing to flush.

@@ -11,13 +11,7 @@ import { CrustStoreError } from "./errors.ts";
 import type { ValidationErrorDetails } from "./errors.ts";
 import { applyFieldDefaults, setDocumentValue } from "./merge.ts";
 import { resolveStorePath } from "./path.ts";
-import {
-	deleteJson,
-	MAX_FILE_BYTES,
-	readJson,
-	refuseDanglingLink,
-	writeJson,
-} from "./persistence.ts";
+import { deleteJson, readJson, refuseDanglingLink, writeDocument } from "./persistence.ts";
 import type { WriteJsonOptions } from "./persistence.ts";
 import { storeLock } from "./store-lock.ts";
 import type { StoreCore, StoreLock } from "./store-lock.ts";
@@ -165,7 +159,7 @@ async function readUnstableTransformMessage(
  * value JSON serialization would alter (NaN/Infinity → null, -0 → 0,
  * array holes → null, dropped undefined object properties) is rejected.
  */
-function jsonInstabilityIssues(document: StoreFileObject): Array<StoreValidatorIssue> {
+export function jsonInstabilityIssues(document: StoreFileObject): Array<StoreValidatorIssue> {
 	const issues: Array<StoreValidatorIssue> = [];
 	for (const [key, value] of Object.entries(document)) {
 		// Required fields are type-checked separately; optional undefined can be omitted.
@@ -187,6 +181,17 @@ function jsonInstabilityIssues(document: StoreFileObject): Array<StoreValidatorI
 		});
 	}
 	return issues;
+}
+
+/** The `VALIDATION` error of `operation` on the file at `filePath`, naming every issue. */
+export function validationError(
+	filePath: string,
+	operation: ValidationErrorDetails["operation"],
+	issues: Array<StoreValidatorIssue>,
+): CrustStoreError<"VALIDATION"> {
+	const lines = issues.map((i) => `  - ${i.path}: ${i.message}`);
+	const message = `Store validation failed (${operation}) in ${filePath}\n${lines.join("\n")}`;
+	return new CrustStoreError("VALIDATION", message, { path: filePath, operation, issues });
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -472,14 +477,7 @@ export function createStore<const F extends FieldsDef, L extends StoreLock | und
 		}
 
 		if (issues.length > 0) {
-			const lines = issues.map((i) => `  - ${i.path}: ${i.message}`);
-			const message = `Store validation failed (${operation}) in ${filePath}\n${lines.join("\n")}`;
-
-			throw new CrustStoreError("VALIDATION", message, {
-				path: filePath,
-				operation,
-				issues,
-			});
+			throw validationError(filePath, operation, issues);
 		}
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The declared fields were normalized and checked using their definitions; optional fields may be absent, and schema fields use the schema's successful output. TypeScript cannot infer that mapped config from the runtime loop.
 		return { config: mutableState as Config };
@@ -531,23 +529,7 @@ export function createStore<const F extends FieldsDef, L extends StoreLock | und
 		);
 		const { config: validated } = await runFieldValidators(normalized, operation);
 		const output = arrange === undefined ? normalized : arrange(normalized);
-		const json =
-			format === undefined
-				? `${JSON.stringify(output, null, "\t")}\n`
-				: // An unset field is not in the file: a format need not skip `undefined` as JSON does.
-					format.stringify(
-						Object.fromEntries(Object.entries(output).filter(([, value]) => value !== undefined)),
-					);
-		// Refused here, so a mutation never leaves a file the next read() rejects.
-		if (Buffer.byteLength(json) > MAX_FILE_BYTES) {
-			const issue = { message: "the file would be larger than 16 MiB", path: "" };
-			throw new CrustStoreError(
-				"VALIDATION",
-				`Store validation failed (${operation}) in ${filePath}: ${issue.message}`,
-				{ path: filePath, operation, issues: [issue] },
-			);
-		}
-		await writeJson(filePath, json, writeOptions);
+		await writeDocument(filePath, output, operation, format, writeOptions);
 		return validated;
 	}
 
