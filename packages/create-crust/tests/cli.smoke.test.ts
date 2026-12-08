@@ -413,7 +413,9 @@ describe("create-crust smoke test", () => {
 		floorNodeDir = dirname(floorRuntime("node"));
 
 		if (!existsSync(builtCliPath)) {
-			throw new Error(`Built CLI not found at ${builtCliPath}. Run the package build first.`);
+			throw new Error(
+				`Built CLI not found at ${builtCliPath}. Stage the CLI before tests (e.g. pnpm run stage in this package or pnpm run test).`,
+			);
 		}
 
 		commandDeadline = Date.now() + 9000;
