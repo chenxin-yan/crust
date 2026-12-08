@@ -15,9 +15,10 @@ const { port } = await parseFlagValues({ port: { type: "number", env: "PORT" } }
 const { value: port } = await parseValue({ type: "number" }, process.env.PORT, "$PORT");
 ```
 
-`parseValue()` reads no `env`, checks no `requires` and takes no `count` or `exclusive` definition: choose the variable and pass its text. Built-in conversion messages do not repeat the text, but a `parse` function's message and cause and a schema's issue messages are passed on as written.
+`parseValue()` reads no `env`, checks no `requires` and takes no `count` or `exclusive` definition: choose the variable and pass its text. Built-in conversion messages do not repeat the text, but a `parse` function's message and cause, a schema's issue messages and paths, and an error a schema throws are passed on as written.
 
-- **`@crustjs/env`:** no change in behavior; it now needs the `@crustjs/core` of this release.
+- **`@crustjs/env`:** it now needs the `@crustjs/core` of this release. A variable whose schema fails with an empty `issues` list is now reported invalid. Before, its text was returned unvalidated.
 - **`@crustjs/config`:**
+  - A setting no command takes as a flag is no longer checked for flag spellings: a `short` longer than one character no longer makes reading it throw `DEFINITION`.
   - The error for a setting's `default` that its own `parse` refuses names the setting (`Failed to parse "when": …`) instead of `--value`.
   - The message a setting's `parse` throws is shown as written. Before, text in it that matched Core's own wording was replaced.

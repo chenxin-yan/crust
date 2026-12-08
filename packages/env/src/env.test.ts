@@ -146,6 +146,16 @@ describe("defineEnv", () => {
 		expect(value.KEY).toBe(payload);
 	});
 
+	it("reports a variable whose schema fails with no issues as invalid", async () => {
+		const error = await failure(
+			{ MODE: { type: "string", schema: schema(() => ({ issues: [] })) } },
+			{ source: { MODE: "x" } },
+		);
+		expect(error.details.issues).toEqual([
+			{ name: "MODE", expected: "value accepted by schema", received: "invalid" },
+		]);
+	});
+
 	it("reports required and zero-occurrence variables as missing", async () => {
 		const error = await failure(
 			{

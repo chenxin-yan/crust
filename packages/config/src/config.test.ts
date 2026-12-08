@@ -606,10 +606,10 @@ describe("get, list and set", () => {
 		);
 	});
 
-	it("reads a setting whose alias no flag could have, when no command takes it as a flag", async () => {
+	it("reads a setting whose spellings no flag could have, when no command takes it as a flag", async () => {
 		const config = defineConfig({
 			name: "acme",
-			user: { x: { type: "string", aliases: ["no-x"], default: "d" } },
+			user: { x: { type: "string", aliases: ["no-x"], short: "xx", default: "d" } },
 		});
 		expect(await config.get("x")).toBe("d");
 	});

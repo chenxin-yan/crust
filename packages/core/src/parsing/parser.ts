@@ -1268,10 +1268,10 @@ export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = Flag
  * @param subject - What an error calls the value, such as `"region" in acme.config.json`
  * @returns The value in a record: a `parse` result that has a `then` is not awaited
  * @throws {CrustError} `DEFINITION`, outside built artifacts, for an empty `delimiter`; `PARSE`
- *   for text that does not convert; `VALIDATION` for a missing required value or the schema's
- *   issues. Built-in conversion messages name `subject` and never repeat the text. A `parse`
- *   function's message and cause, and a schema's issue messages, are passed on as written and
- *   may repeat it.
+ *   for text that does not convert; `VALIDATION` for a missing required value or a failed schema
+ *   result. Built-in conversion messages name `subject` and never repeat the text. A `parse`
+ *   function's message and cause, a schema's issue messages and paths, and an error the schema
+ *   throws are passed on as written and may repeat it.
  */
 export async function parseValue<const D extends Exclude<FlagDef, { type: "count" | "exclusive" }>>(
 	def: D & LocalValueBrand<D> & UnknownKeysBrand<D, FlagDef>,
