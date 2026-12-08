@@ -166,16 +166,21 @@ export function toolEntriesFromSnapshot(
 	snapshot: CommandSnapshot,
 	options: McpToolsOptions,
 ): Array<ToolEntry> {
-	// Walk the whole tree, not the pruned one below: a path under a hidden or `mcp: false` parent is valid.
-	const known = new Set<string>();
-	const collect = (command: CommandSnapshot, path: ReadonlyArray<string>) => {
-		known.add(pathKey(path));
-		for (const [name, sub] of Object.entries(command.subCommands)) {
-			collect(sub, [...path, name]);
+	// Each path is followed on the whole tree, not the pruned one below: one under a hidden or
+	// `mcp: false` parent is valid. Only the commands on it are read: reading past a command's
+	// metadata loads its module in a built CLI, which no hidden or `mcp: false` command needs.
+	const known = (path: ReadonlyArray<string>): boolean => {
+		let command = snapshot;
+		for (const name of path) {
+			const sub = Object.hasOwn(command.subCommands, name) ? command.subCommands[name] : undefined;
+			if (sub === undefined) {
+				return false;
+			}
+			command = sub;
 		}
+		return true;
 	};
-	collect(snapshot, []);
-	const unknown = (options.include ?? []).filter((path) => !known.has(pathKey(path)));
+	const unknown = (options.include ?? []).filter((path) => !known(path));
 	if (unknown.length > 0) {
 		throw new Error(
 			`Unknown MCP include paths ${unknown.map((path) => `"${formatPath(path)}"`).join(", ")}; include takes canonical command paths`,
