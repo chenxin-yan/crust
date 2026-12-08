@@ -86,8 +86,8 @@ function projectFiles(
 	};
 	if (runtime === "node" && artifact === "binary") {
 		// Crust builds Node binaries with the project's own tsdown, at the versions it pins.
-		devDependencies["@tsdown/exe"] = crustPkg.peerDependencies["@tsdown/exe"];
-		devDependencies.tsdown = crustPkg.peerDependencies.tsdown;
+		devDependencies["@tsdown/exe"] = crustPkg.devDependencies["@tsdown/exe"];
+		devDependencies.tsdown = crustPkg.devDependencies.tsdown;
 	}
 	manifest.devDependencies = devDependencies;
 	const tsconfig = {

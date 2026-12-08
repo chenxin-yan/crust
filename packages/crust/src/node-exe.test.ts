@@ -67,7 +67,7 @@ describe("formatCodeCache", () => {
 
 describe("Node binary compiler", () => {
 	const nodePath = which("node");
-	const pins = crustPackage.peerDependencies;
+	const pins = crustPackage.devDependencies;
 	const backend = { version: "0.23.8", engines: "^22.18.0 || ^24.11.0 || >=26.0.0" };
 	const nodeCompiler = (version: string): BuildCompiler => ({
 		runtime: "node",
@@ -132,7 +132,7 @@ describe("Node binary compiler", () => {
 		);
 		try {
 			await expect(resolveNodeExeBackend(nodeCompiler("26.10.0"), project)).rejects.toThrow(
-				`tsdown, which builds node standalone binaries, is not installed in ${project}.\n  tsdown and @tsdown/exe are optional peer dependencies of @crustjs/crust, which only node standalone binaries need.\n  Install both as devDependencies: tsdown@${pins.tsdown} @tsdown/exe@${pins["@tsdown/exe"]}.`,
+				`tsdown, which builds node standalone binaries, is not installed in ${project}.\n  crust builds node standalone binaries with the project's own tsdown and @tsdown/exe, at the exact versions it is tested with.\n  Install both as devDependencies: tsdown@${pins.tsdown} @tsdown/exe@${pins["@tsdown/exe"]}.`,
 			);
 		} finally {
 			await rm(project, { recursive: true, force: true });
@@ -170,7 +170,7 @@ describe("Node binary compiler", () => {
 				);
 				await fakePackage(join(npmModules, "@tsdown", "exe"), "@tsdown/exe", "0.22.0");
 				await expect(resolveFrom(npm)).rejects.toThrow(
-					`tsdown 0.22.0 (${join(npmModules, "tsdown", "package.json")}) is not the tsdown ${pins.tsdown} that crust builds node standalone binaries with.\n  tsdown and @tsdown/exe are optional peer dependencies`,
+					`tsdown 0.22.0 (${join(npmModules, "tsdown", "package.json")}) is not the tsdown ${pins.tsdown} that crust builds node standalone binaries with.\n  crust builds node standalone binaries with the project's own tsdown and @tsdown/exe`,
 				);
 				await fakePackage(join(npmModules, "tsdown"), "tsdown", pins.tsdown);
 				await expect(resolveFrom(npm)).rejects.toThrow(

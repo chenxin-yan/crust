@@ -175,15 +175,19 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 					manifest.packages.map((pkg: { name: string }) => [pkg.name, stagedRoot.version]),
 				),
 			);
-			// The Node binary backend is an optional peer: a project installs it only for Node binaries.
-			const { peerDependencies, peerDependenciesMeta } = readJson(
-				join(repoRoot, "packages/crust/package.json"),
-			);
+			// The Node binary backend is the project's to install: a staged manifest that named
+			// tsdown, even as an optional peer, would constrain or break installs that never use it.
+			for (const dir of [
+				manifest.root.dir,
+				...manifest.packages.map((pkg: { dir: string }) => pkg.dir),
+			]) {
+				expect(readFileSync(join(stage, dir, "package.json"), "utf8")).not.toContain("tsdown");
+			}
+			const { devDependencies } = readJson(join(repoRoot, "packages/crust/package.json"));
 			const backend = {
-				tsdown: peerDependencies.tsdown,
-				"@tsdown/exe": peerDependencies["@tsdown/exe"],
+				tsdown: devDependencies.tsdown,
+				"@tsdown/exe": devDependencies["@tsdown/exe"],
 			};
-			expect(stagedRoot).toMatchObject({ peerDependencies, peerDependenciesMeta });
 			expect(stagedRoot).not.toHaveProperty("dependencies");
 			const host = manifest.packages.find((pkg: { target: string }) => pkg.target === target);
 			if (!host) {

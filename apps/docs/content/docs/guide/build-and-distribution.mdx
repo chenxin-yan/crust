@@ -213,7 +213,7 @@ Users always install the root package. A platform package holds the binary its l
 
 Crust builds Node.js binaries with [tsdown's executable support](https://tsdown.dev/options/exe) (Node.js single executable applications), using the project's own `tsdown` and `@tsdown/exe`.
 
-Both are optional peer dependencies of `@crustjs/crust`, so package managers install them only for projects that list them. `create-crust` adds them to a Node.js binary project. Anywhere else, install both as devDependencies at the exact versions `@crustjs/crust` pins: without them, or with other versions, the build stops before staging and prints the versions to install.
+Installing `@crustjs/crust` does not install them. `create-crust` adds both to a Node.js binary project. Anywhere else, install both as devDependencies at the exact versions this `@crustjs/crust` is tested with: without them, or with other versions, the build stops before staging and prints the versions to install.
 
 - **Build machine:** needs a qualifying `node` on `PATH` (Node.js 26+ with tsdown 0.23, matching `engines.node`) and `bun` for initial bundling. Cross-platform targets download and cache the matching official Node.js archive. See [install requirements](/docs/modules/crust#install).
 - **Your users:** running the executable needs no Node.js. Every non-builtin dependency must be bundleable: native addons, computed imports, `crust.bunPlugins`, and `crust.external` are not supported.

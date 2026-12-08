@@ -68,17 +68,7 @@
 	},
 	"peerDependencies": {
 		"@crustjs/core": "^0.7.0",
-		"@tsdown/exe": "0.23.8",
-		"tsdown": "0.23.8",
 		"typescript": ">=5.9.0"
-	},
-	"peerDependenciesMeta": {
-		"@tsdown/exe": {
-			"optional": true
-		},
-		"tsdown": {
-			"optional": true
-		}
 	},
 	"devDependencies": {
 		"@arethetypeswrong/core": "^0.18.5",

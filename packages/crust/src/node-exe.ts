@@ -10,7 +10,7 @@ import type { RunProcessResult } from "@crustjs/utils/process";
 import satisfies from "semver/functions/satisfies.js";
 import validVersion from "semver/functions/valid.js";
 
-import { peerDependencies } from "../package.json" with { type: "json" };
+import { devDependencies } from "../package.json" with { type: "json" };
 import { runBuildProcess } from "./bundle.ts";
 import type { BundleSettings } from "./bundle.ts";
 import {
@@ -116,17 +116,21 @@ export function assertNodeExeBackendSupports(
 
 /**
  * Finds the project's tsdown and @tsdown/exe from the project directory `cwd`,
- * at the versions Crust's package.json `peerDependencies` pin, and validates
- * the selected Node against tsdown's requirements, loading the executable
- * builder's minimum under that Node.
+ * at the versions Crust's package.json `devDependencies` pin (the ones Crust
+ * is tested with), and validates the selected Node against tsdown's
+ * requirements, loading the executable builder's minimum under that Node.
+ *
+ * Crust does not declare them as peers: npm would refuse to install Crust
+ * beside a project's own tsdown of another version, and npm before 11.6
+ * crashes on any manifest that references tsdown.
  */
 export async function resolveNodeExeBackend(
 	compiler: BuildCompiler,
 	cwd: string,
 ): Promise<NodeExeBackend> {
 	const install =
-		"  tsdown and @tsdown/exe are optional peer dependencies of @crustjs/crust, which only node standalone binaries need.\n" +
-		`  Install both as devDependencies: tsdown@${peerDependencies.tsdown} @tsdown/exe@${peerDependencies["@tsdown/exe"]}.`;
+		"  crust builds node standalone binaries with the project's own tsdown and @tsdown/exe, at the exact versions it is tested with.\n" +
+		`  Install both as devDependencies: tsdown@${devDependencies.tsdown} @tsdown/exe@${devDependencies["@tsdown/exe"]}.`;
 	const packageJsonPath = findInstalledPackageJson(cwd, "tsdown");
 	if (packageJsonPath === null) {
 		throw new Error(
@@ -150,7 +154,7 @@ export async function resolveNodeExeBackend(
 		// Read @tsdown/exe only after tsdown passes, so a mismatched tsdown reports the guidance first.
 		const installed = name === "tsdown" ? tsdownPackage : readPackage(path);
 		const version = isVersionedPackageJson(installed) ? installed.version : "without a version";
-		const pinned = peerDependencies[name];
+		const pinned = devDependencies[name];
 		if (!satisfies(version, pinned)) {
 			throw new Error(
 				`${name} ${version} (${path}) is not the ${name} ${pinned} that crust builds node standalone binaries with.\n${install}`,

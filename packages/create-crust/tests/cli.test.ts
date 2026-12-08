@@ -225,7 +225,7 @@ describe("create-crust CLI", () => {
 		});
 		expect("engines" in pkg).toBe(runtime === "node");
 		// Only a Node binary needs the backend Crust builds it with, at the versions Crust pins.
-		const { tsdown, "@tsdown/exe": tsdownExe } = crustPackage.peerDependencies;
+		const { tsdown, "@tsdown/exe": tsdownExe } = crustPackage.devDependencies;
 		expect([pkg.devDependencies.tsdown, pkg.devDependencies["@tsdown/exe"]]).toEqual(
 			runtime === "node" && artifact === "binary" ? [tsdown, tsdownExe] : [undefined, undefined],
 		);
