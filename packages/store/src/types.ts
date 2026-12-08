@@ -2,8 +2,7 @@
 // @crustjs/store — Public type contracts
 // ────────────────────────────────────────────────────────────────────────────
 
-import type { JsonCompatible } from "@crustjs/utils/json";
-import type { BaseValueType, ResolvePrimitive } from "@crustjs/utils/primitive";
+import type { BaseValueType, JsonCompatible } from "@crustjs/utils/json";
 import type { InferOutput, StandardSchema } from "@crustjs/utils/schema";
 
 import type { CrustStoreError } from "./errors.ts";
@@ -238,6 +237,15 @@ type InferFieldValue<F extends FieldDef> = F extends { raw: true }
 				: F extends { default: ResolvePrimitive<F["type"]> } | { required: true }
 					? FieldItem<F>
 					: FieldItem<F> | undefined
+			: never;
+
+/** Resolves a primitive type literal to its corresponding TypeScript type. */
+type ResolvePrimitive<T extends BaseValueType> = T extends "string"
+	? string
+	: T extends "number"
+		? number
+		: T extends "boolean"
+			? boolean
 			: never;
 
 /** A core field's value, or one item of an array field: its `choices` union when declared. */

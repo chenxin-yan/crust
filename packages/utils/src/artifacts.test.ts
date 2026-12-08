@@ -121,6 +121,15 @@ describe("artifactPath", () => {
 		}
 	});
 
+	it("resolves .crust/root under argv[1] itself when it is a package directory (`node .`)", async () => {
+		await writeFile(join(tmpDir, "package.json"), "{}");
+		const cli = join(tmpDir, "cli");
+		await mkdir(cli);
+		await writeFile(join(cli, "package.json"), "{}");
+		process.argv[1] = cli;
+		expect(artifactPath("skills")).toBe(join(cli, ".crust", "root", "skills"));
+	});
+
 	it("resolves source-linked artifacts from the real entrypoint's package, not the consumer", async () => {
 		const source = join(tmpDir, "source");
 		const consumer = join(tmpDir, "consumer");

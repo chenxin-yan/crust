@@ -14,8 +14,8 @@ import type {
 	DocumentationArg,
 	DocumentationFlag,
 } from "@crustjs/core/tooling";
+import type { BaseValueType } from "@crustjs/utils/json";
 import { markdownCodeSpan, markdownFlagSpellings } from "@crustjs/utils/markdown";
-import type { BaseValueType } from "@crustjs/utils/primitive";
 
 import { SKILL_MD } from "./bundle.ts";
 import { SKILLS } from "./id.ts";

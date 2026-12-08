@@ -1,5 +1,4 @@
 import { parseJsonValue } from "@crustjs/utils/json";
-import { tryCoerceBoolean } from "@crustjs/utils/primitive";
 import type { ValidationIssue } from "@crustjs/utils/schema";
 import { isUrl } from "@crustjs/utils/url";
 
@@ -91,8 +90,17 @@ export interface ArgvParseResult<
 const DECIMAL = /^-?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
 const INTEGER = /^-?\d+$/;
 
-/** The text a positional or environment boolean must be, for its error message. */
-const BOOLEAN_WORDS = "true, false, 1, 0, yes, no, on, off";
+/** Boolean text of a positional or an environment variable, in the order its error lists it. */
+const BOOLEAN_TEXT: ReadonlyMap<string, boolean> = /* @__PURE__ */ new Map([
+	["true", true],
+	["false", false],
+	["1", true],
+	["0", false],
+	["yes", true],
+	["no", false],
+	["on", true],
+	["off", false],
+]);
 
 /**
  * Check a number for a `number` or `integer` definition or snapshot: finite (for `integer`, an
@@ -139,9 +147,12 @@ export function checkNumber(
  * Coerce a string value to the definition's type.
  */
 function coerceBoolean(value: string, label: string): boolean {
-	const bool = tryCoerceBoolean(value);
+	const bool = BOOLEAN_TEXT.get(value.toLowerCase());
 	if (bool === undefined) {
-		throw new CrustError("PARSE", `Expected a boolean (${BOOLEAN_WORDS}) for ${label}.`);
+		throw new CrustError(
+			"PARSE",
+			`Expected a boolean (${[...BOOLEAN_TEXT.keys()].join(", ")}) for ${label}.`,
+		);
 	}
 	return bool;
 }

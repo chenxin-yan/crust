@@ -1,5 +1,4 @@
 import { isJsonObject, parseJsonText } from "./json.ts";
-import { findNearestPackageRoot } from "./source.ts";
 
 /**
  * Set by `crust build` while it prepares the Command Snapshot: the absolute
@@ -150,4 +149,22 @@ function sourceArtifactPath(path: string, segments: ReadonlyArray<string>): stri
 		return pathModule.join(buildOutDir, ...segments);
 	}
 	return pathModule.join(packageRoot, ".crust", "root", ...segments);
+}
+
+/** The nearest directory at or above `start`, a real path, that holds a `package.json`. */
+function findNearestPackageRoot(start: string): string | null {
+	const { existsSync } = process.getBuiltinModule("node:fs");
+	const pathModule = process.getBuiltinModule("node:path");
+	let current = start;
+	while (true) {
+		// A file entry has no `package.json` under it, so the walk moves on to its directory.
+		if (existsSync(pathModule.join(current, "package.json"))) {
+			return current;
+		}
+		const parent = pathModule.dirname(current);
+		if (parent === current) {
+			return null;
+		}
+		current = parent;
+	}
 }
