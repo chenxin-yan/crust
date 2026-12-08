@@ -110,10 +110,11 @@ crust publish --dry-run
 - `BuildReport` is `@crustjs/core`'s type, re-exported.
 
 <Callout type="warn">
-  Concurrent builds of the same project directory reject via a `.crust.lock` directory beside
-  `.crust/`. If a build is interrupted, remove `.crust.lock` once no build is running (moving
-  `.crust.lock/previous` back to `.crust/` first if `.crust/` is missing). The lock does not guard
-  readers or publishing, so consume staged artifacts before rebuilding.
+  Concurrent builds and publishes of the same project directory reject via a `.crust.lock` directory
+  beside `.crust/`: `crust publish` holds it from reading the stage to its last npm call, so no
+  build replaces `.crust/` mid-publish. If a build is interrupted, remove `.crust.lock` once no
+  build or publish is running (moving `.crust.lock/previous` back to `.crust/` first if `.crust/` is
+  missing). The lock does not guard other readers, so consume staged artifacts before rebuilding.
 </Callout>
 
 ## Build output

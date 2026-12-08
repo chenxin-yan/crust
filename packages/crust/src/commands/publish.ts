@@ -22,23 +22,31 @@ export const publishCommand = defineCommand(
 			})
 			.action(async ({ flags, stdout, stderr }) => {
 				// Loaded on use, so `crust --help` does not load the publish code.
+				const { lockProject } = await import("../build.ts");
 				const { CRUST_DIR } = await import("../distribute.ts");
 				const { assertStageMatchesProject, publishStagedPackages, readPublishManifest } =
 					await import("../publish.ts");
+				const { realpathSync, rmSync } = process.getBuiltinModule("node:fs");
 				const cwd = process.cwd();
-				const stageDir = process.getBuiltinModule("node:path").resolve(cwd, CRUST_DIR);
-				const manifest = readPublishManifest(stageDir);
-				assertStageMatchesProject(cwd, manifest);
+				// Held through the last npm call, so no build replaces .crust/ between two uploads.
+				const lockDir = lockProject(realpathSync(cwd));
+				try {
+					const stageDir = process.getBuiltinModule("node:path").resolve(cwd, CRUST_DIR);
+					const manifest = readPublishManifest(stageDir);
+					assertStageMatchesProject(cwd, manifest);
 
-				await publishStagedPackages(
-					manifest,
-					{
-						stageDir,
-						tag: flags.tag,
-						registry: flags.registry,
-						dryRun: flags["dry-run"],
-					},
-					{ stdout, stderr },
-				);
+					await publishStagedPackages(
+						manifest,
+						{
+							stageDir,
+							tag: flags.tag,
+							registry: flags.registry,
+							dryRun: flags["dry-run"],
+						},
+						{ stdout, stderr },
+					);
+				} finally {
+					rmSync(lockDir, { recursive: true, force: true });
+				}
 			}),
 );

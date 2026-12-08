@@ -824,7 +824,7 @@ describe("build", () => {
 		expect(results[0]?.status).toBe("fulfilled");
 		expect(results[1]).toMatchObject({
 			status: "rejected",
-			reason: expect.objectContaining({ message: expect.stringContaining("already building") }),
+			reason: expect.objectContaining({ message: expect.stringContaining("is already using") }),
 		});
 		await expect(
 			build({
@@ -850,7 +850,7 @@ describe("build", () => {
 		mkdirSync(stageDir);
 		writeFileSync(join(stageDir, "kept.txt"), "previous stage");
 		await expect(build({ cwd: tmpDir, validate: false })).rejects.toThrow(
-			"only after confirming no build is running",
+			"only after confirming no build or publish is running",
 		);
 		expect(existsSync(lock)).toBe(true);
 		expect(readFileSync(join(stageDir, "kept.txt"), "utf8")).toBe("previous stage");

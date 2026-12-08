@@ -1,7 +1,18 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { Crust } from "@crustjs/core";
+import { captureExecute } from "@crustjs/testing";
 import type { JsonObject } from "@crustjs/utils/json";
 // oxlint-disable-next-line import/no-namespace -- `vi.spyOn` replaces `which` and `runProcess` on the module object.
 import * as processUtils from "@crustjs/utils/process";
@@ -9,6 +20,8 @@ import type { RunProcessResult } from "@crustjs/utils/process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defined } from "../tests/helpers.ts";
+import { build } from "./build.ts";
+import { publishCommand } from "./commands/publish.ts";
 import type { DistributionManifest } from "./distribute.ts";
 import {
 	assertStageMatchesProject,
@@ -274,6 +287,60 @@ describe("publish manifest validation", () => {
 			'holds a binary build, but package.json crust.artifact is "package".',
 		);
 		expect(() => assertStageMatchesProject(projectDir, packageStage)).not.toThrow();
+	});
+
+	it("holds the build lock from reading the stage to the last npm call", async () => {
+		const projectDir = join(tmpDir, "project");
+		writeStageFixture(join(projectDir, ".crust"), manifest);
+		writeFileSync(
+			join(projectDir, "package.json"),
+			JSON.stringify({
+				name: "@scope/demo",
+				version: "1.2.3",
+				crust: { targets: ["bun-linux-x64", "bun-darwin-arm64"] },
+			}),
+		);
+		const lockDir = join(projectDir, ".crust.lock");
+		const competing: Array<string> = [];
+		const which = vi.spyOn(processUtils, "which").mockReturnValue("npm");
+		const runProcess = vi
+			.spyOn(processUtils, "runProcess")
+			.mockImplementation(async (_npm, args) => {
+				if (args?.[0] === "view") {
+					return viewError("E404", defined(args[1], "the package spec npm view was given"));
+				}
+				// A build that finished here would replace .crust/ between two uploads.
+				await build({ cwd: projectDir, typecheck: false }).catch((error: unknown) => {
+					competing.push((error instanceof Error ? error.message : "").split("\n")[0] ?? "");
+				});
+				return ok;
+			});
+		const cwd = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
+		const app = new Crust("test").add(publishCommand);
+		try {
+			const result = await captureExecute(app, ["publish"]);
+			expect(result.exitCode, result.stderr).toBe(0);
+			expect(competing).toEqual(
+				manifest.publishOrder.map(
+					() =>
+						`crust build or crust publish is already using ${realpathSync(projectDir)}, or an interrupted build left its lock.`,
+				),
+			);
+			expect(existsSync(lockDir)).toBe(false);
+
+			// A lock another process holds stops the publish before npm runs, and stays.
+			runProcess.mockClear();
+			mkdirSync(lockDir);
+			const locked = await captureExecute(app, ["publish"]);
+			expect(locked.exitCode).toBe(1);
+			expect(locked.stderr).toContain("is already using");
+			expect(runProcess).not.toHaveBeenCalled();
+			expect(existsSync(lockDir)).toBe(true);
+		} finally {
+			cwd.mockRestore();
+			which.mockRestore();
+			runProcess.mockRestore();
+		}
 	});
 
 	it("validates a root-only Node manifest and publishes just the root", async () => {
