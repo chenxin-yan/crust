@@ -11,27 +11,27 @@ declare const maybeCount: number | undefined;
 declare const maybeYes: boolean | undefined;
 
 async function _promptsAcceptUndefined() {
-	const name: string = await input({
+	const _name: string = await input({
 		message: "Name?",
 		initial: fromFlag,
 		default: fromFlag,
 		placeholder: fromFlag,
 		validate: (value) => void value.trim(),
 	});
-	const secret: string = await password({ message: "Secret?", initial: fromFlag, mask: fromFlag });
-	const yes: boolean = await confirm({
+	const _secret: string = await password({ message: "Secret?", initial: fromFlag, mask: fromFlag });
+	const _yes: boolean = await confirm({
 		message: "Continue?",
 		initial: maybeYes,
 		default: maybeYes,
 	});
-	const pick: "a" | "b" = await select({
+	const _pick: "a" | "b" = await select({
 		message: "Pick",
 		choices: ["a", "b"],
 		initial: fromFlag === "a" ? "a" : undefined,
 		maxVisible: maybeCount,
 	});
 	await select({ message: "Pick", choices: [{ label: "One", value: 1, hint: fromFlag }] });
-	const many: Array<"a" | "b"> = await multiselect({
+	const _many: Array<"a" | "b"> = await multiselect({
 		message: "Pick",
 		choices: ["a", "b"],
 		initial: fromFlag === "a" ? ["a"] : undefined,
@@ -40,7 +40,6 @@ async function _promptsAcceptUndefined() {
 		required: maybeYes,
 	});
 	createPrompts({ theme: undefined });
-	void [name, secret, yes, pick, many];
 }
 
 async function _runInputAcceptsUndefined() {

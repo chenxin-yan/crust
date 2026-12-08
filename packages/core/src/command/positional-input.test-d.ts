@@ -12,13 +12,13 @@ function _positionalPrefixes() {
 	);
 	type Args = InputArgs<(typeof app)["_types"]["args"]>;
 	type Input = RunInput<(typeof app)["_types"]["shape"]>;
-	const empty: Args = {};
-	const first: Args = { source: "in" };
+	const _empty: Args = {};
+	const _first: Args = { source: "in" };
 	const full: Args = { source: "in", destination: { ok: true } };
 	// @ts-expect-error -- defaults do not fill a structural positional gap
-	const gap: Args = { destination: { ok: true } };
+	const _gap: Args = { destination: { ok: true } };
 	// @ts-expect-error -- exported run input preserves the prefix relation
-	const inputGap: Input = { args: { destination: { ok: true } } };
+	const _inputGap: Input = { args: { destination: { ok: true } } };
 	void app.run([]);
 	void app.run([], { args: full });
 	// @ts-expect-error -- direct inferred input cannot skip a defaulted position
@@ -33,11 +33,10 @@ function _positionalPrefixes() {
 	void app.run([], { args: { source: "in", destination: payload } });
 	// @ts-expect-error -- JSON compatibility cannot recombine prefix branches
 	void app.run([], { args: { destination: payload } });
-	function generic<T extends Payload>(value: T) {
+	function _generic<T extends Payload>(value: T) {
 		// @ts-expect-error -- generic JSON data does not prove the missing prefix
 		void app.run([], { args: { destination: value } });
 	}
-	void [empty, first, full, gap, inputGap, generic];
 }
 
 function _requiredTrailingPosition() {
@@ -88,9 +87,8 @@ function _requiredVariadic() {
 		variadic: true;
 		schema: StandardSchema<Array<string> | undefined, Array<string>>;
 	};
-	const schemaInput: InputArgs<readonly [SchemaArg]> = {};
+	const _schemaInput: InputArgs<readonly [SchemaArg]> = {};
 	type _schemaOutput = Expect<Equal<InferArgValue<SchemaArg>, Array<string>>>;
-	void schemaInput;
 }
 
 function _requiredJsonVariadic() {
@@ -118,8 +116,7 @@ function _requiredJsonVariadic() {
 	// @ts-expect-error -- a JSON-compatible object is not an occurrence array
 	void app.run([], { args: { items: payload } });
 	// @ts-expect-error -- exported inputs enforce the same nonempty contract
-	const input: InputArgs<(typeof app)["_types"]["args"]> = { items: [] };
-	void input;
+	const _input: InputArgs<(typeof app)["_types"]["args"]> = { items: [] };
 }
 
 function _afterDoubleDash() {
@@ -130,13 +127,12 @@ function _afterDoubleDash() {
 	);
 	type Args = InputArgs<(typeof app)["_types"]["args"]>;
 	// argv gives it after `--`, so it does not need the arguments before it
-	const alone: Args = { extra: ["--watch"] };
-	const after: Args = { task: "build", extra: ["--watch"] };
-	const full: Args = { task: "build", pkgs: ["core"], extra: [] };
+	const _alone: Args = { extra: ["--watch"] };
+	const _after: Args = { task: "build", extra: ["--watch"] };
+	const _full: Args = { task: "build", pkgs: ["core"], extra: [] };
 	// @ts-expect-error -- the arguments before it still form a prefix
-	const gap: Args = { pkgs: ["core"], extra: [] };
+	const _gap: Args = { pkgs: ["core"], extra: [] };
 	type _value = Expect<Equal<InferArgValue<(typeof app)["_types"]["args"][2]>, Array<string>>>;
-	void [alone, after, full, gap];
 
 	const required = new Crust("exec").args(
 		{ name: "pod", type: "string" },
@@ -155,9 +151,8 @@ function _passthrough() {
 		{ name: "command", type: "string", variadic: "passthrough" },
 	);
 	type Args = InputArgs<(typeof app)["_types"]["args"]>;
-	const full: Args = { image: "alpine", command: ["ls", "-la"] };
+	const _full: Args = { image: "alpine", command: ["ls", "-la"] };
 	// @ts-expect-error -- argv fills the arguments before it first, so they form a prefix
-	const gap: Args = { command: ["ls"] };
+	const _gap: Args = { command: ["ls"] };
 	type _value = Expect<Equal<InferArgValue<(typeof app)["_types"]["args"][1]>, Array<string>>>;
-	void [full, gap];
 }

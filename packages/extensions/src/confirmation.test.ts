@@ -87,6 +87,7 @@ describe("confirmation", () => {
 		stubTerminalFds();
 		// A terminal on stdin that would answer yes, so only the CI check can refuse to ask.
 		const harness = createPromptIO();
+		// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.ReadStream needs a terminal's file descriptor; the prompt harness stands in for it
 		vi.spyOn(process, "stdin", "get").mockReturnValue(harness.io.input as typeof process.stdin);
 		harness.keys("y", "enter");
 		try {
@@ -107,6 +108,7 @@ describe("confirmation", () => {
 		vi.stubEnv("CI", ci);
 		stubTerminalFds();
 		const harness = createPromptIO();
+		// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a tty.ReadStream needs a terminal's file descriptor; the prompt harness stands in for it
 		vi.spyOn(process, "stdin", "get").mockReturnValue(harness.io.input as typeof process.stdin);
 		vi.spyOn(process, "stderr", "get").mockReturnValue(
 			harness.io.output as unknown as typeof process.stderr,

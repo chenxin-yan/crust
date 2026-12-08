@@ -33,7 +33,7 @@ function _typecheckChecksDependencyGraphsAtEveryCompositionBoundary() {
 		.use(config)
 		.setup(async ({ ctx }) => {
 			// @ts-expect-error -- setup bags expose only declared Contexts
-			void ctx.logger;
+			const _logger = ctx.logger;
 			return { url: (await ctx.config).url };
 		});
 	const fake = db.of({ url: "fake" });
@@ -42,16 +42,18 @@ function _typecheckChecksDependencyGraphsAtEveryCompositionBoundary() {
 
 	const command = defineCommand("run", (builder) =>
 		builder.use(db).action(async ({ ctx }) => {
-			void (await ctx.db);
+			await ctx.db;
 			// @ts-expect-error -- action bags expose only declared Contexts
-			void ctx.logger;
+			const _ctxLogger = ctx.logger;
 		}),
 	);
 	new Crust("cli").provide(config(), db()).add(command);
 
 	const extension = defineExtension("typed-deps")
 		.use(db)
-		.preRun(async ({ ctx }) => void (await ctx.db));
+		.preRun(async ({ ctx }) => {
+			await ctx.db;
+		});
 	new Crust("cli").provide(config(), db()).extend(extension);
 
 	const widened: AnyContextFactory = config;
@@ -66,7 +68,7 @@ function _typecheckChecksDependencyGraphsAtEveryCompositionBoundary() {
 	widened.of({ url: "postgres://" });
 	new Crust("cli").provide(config.of({ url: "postgres://" }));
 
-	const invalidCompositions = () => {
+	const _invalidCompositions = () => {
 		// @ts-expect-error -- db's transitive dependency closure is unsatisfied
 		new Crust("cli").provide(db());
 		// @ts-expect-error -- command dependencies are checked by .add()
@@ -82,7 +84,6 @@ function _typecheckChecksDependencyGraphsAtEveryCompositionBoundary() {
 		// @ts-expect-error -- Extension-contributed command deps are checked by .extend()
 		new Crust("cli").extend(badCommand);
 	};
-	void invalidCompositions;
 }
 
 // brands inline .use() demands that the call site does not provide
@@ -92,21 +93,24 @@ function _typecheckBrandsInlineUseDemandsThatTheCallSiteDoesNotProvide() {
 		.setup(async ({ ctx }) => await ctx.config);
 
 	// Satisfied demand (including db's transitive closure) composes cleanly.
-	new Crust("cli")
-		.provide(config(), db())
-		.command("query", (cmd) => cmd.use(db).action(async ({ ctx }) => void (await ctx.db)));
+	new Crust("cli").provide(config(), db()).command("query", (cmd) =>
+		cmd.use(db).action(async ({ ctx }) => {
+			await ctx.db;
+		}),
+	);
 	// A provided `.of()` value needs nothing, so db's config dependency is not demanded.
-	new Crust("cli")
-		.provide(db.of({ url: "fake" }))
-		.command("query", (cmd) => cmd.use(db).action(async ({ ctx }) => void (await ctx.db)));
+	new Crust("cli").provide(db.of({ url: "fake" })).command("query", (cmd) =>
+		cmd.use(db).action(async ({ ctx }) => {
+			await ctx.db;
+		}),
+	);
 
-	const invalidCompositions = () => {
+	const _invalidCompositions = () => {
 		// @ts-expect-error -- inline .use(db) demand is unmet at the call site
 		new Crust("cli").command("query", (cmd) => cmd.use(db).action(() => {}));
 		// @ts-expect-error -- .use() takes factories; instances belong to .provide()
 		new Crust("cli").provide(config(), db()).command("query", (cmd) => cmd.use(db()));
 	};
-	void invalidCompositions;
 }
 
 // a callback reads only the Contexts its .use() names, which are what it demands
@@ -119,9 +123,9 @@ function _typecheckCallbacksReadOnlyTheContextsTheirUseNames() {
 
 	const readsDb = defineCommand("read", (cmd) =>
 		cmd.use(db).action(async ({ ctx }) => {
-			void (await ctx.db);
+			await ctx.db;
 			// @ts-expect-error -- config is db's dependency, not named by this .use()
-			void ctx.config;
+			const _config = ctx.config;
 		}),
 	);
 	// Only db is demanded, so another factory's config does not stand in for the read above.
@@ -138,9 +142,9 @@ function _typecheckCallbacksReadOnlyTheContextsTheirUseNames() {
 	defineExtension("reads-db")
 		.use(db)
 		.preRun(async ({ ctx }) => {
-			void (await ctx.db);
+			await ctx.db;
 			// @ts-expect-error -- a hook reads what its Extension's .use() names, too
-			void ctx.config;
+			const _ctxConfig = ctx.config;
 		});
 	defineExtension("reads-both")
 		.use(db, config)
@@ -149,11 +153,10 @@ function _typecheckCallbacksReadOnlyTheContextsTheirUseNames() {
 			type _Config = Expect<Equal<Awaited<typeof ctx.config>, { url: string }>>;
 		});
 
-	const invalidCompositions = () => {
+	const _invalidCompositions = () => {
 		// @ts-expect-error -- naming config demands it: another factory's config does not fit
 		new Crust("cli").provide(db.of("fake"), textConfig()).add(readsBoth);
 	};
-	void invalidCompositions;
 }
 
 // .use() takes an Extension or its factory for the Contexts it provides
@@ -175,13 +178,13 @@ function _typecheckUseTakesAnExtensionForTheContextsItProvides() {
 	);
 
 	new Crust("cli").provide(config()).extend(greeting()).add(viaFactory, viaInstance);
-	new Crust("cli")
-		.extend(greeting())
-		.command("inline", (cmd) =>
-			cmd.use(greeting).action(async ({ ctx }) => void (await ctx.greeter)),
-		);
+	new Crust("cli").extend(greeting()).command("inline", (cmd) =>
+		cmd.use(greeting).action(async ({ ctx }) => {
+			await ctx.greeter;
+		}),
+	);
 
-	const invalidCompositions = () => {
+	const _invalidCompositions = () => {
 		// @ts-expect-error -- the Extension providing greeter is not extended at .add()
 		new Crust("cli").add(viaFactory);
 		// @ts-expect-error -- the Extension providing greeter is not extended at the inline call site
@@ -189,7 +192,6 @@ function _typecheckUseTakesAnExtensionForTheContextsItProvides() {
 		// @ts-expect-error -- an Extension's own Contexts do not satisfy the command's other demands
 		new Crust("cli").extend(greeting()).add(viaInstance);
 	};
-	void invalidCompositions;
 }
 
 // keeps .use() brand parity for defineCommand at .add() and .extend()
@@ -198,7 +200,9 @@ function _typecheckKeepsUseBrandParityForDefineCommandAtAddAndExtend() {
 		.use(config)
 		.setup(async ({ ctx }) => await ctx.config);
 	const query = defineCommand("query", (cmd) =>
-		cmd.use(db).action(async ({ ctx }) => void (await ctx.db)),
+		cmd.use(db).action(async ({ ctx }) => {
+			await ctx.db;
+		}),
 	);
 	const carrier = defineExtension("carrier").add(query);
 
@@ -225,7 +229,7 @@ function _typecheckInfersOptionsCtxFlagsAndValueTogether() {
 			type _Config = Expect<Equal<Awaited<typeof ctx.config>, { url: string }>>;
 			type _Logger = Expect<Equal<Awaited<typeof ctx.logger>, { level: number }>>;
 			// @ts-expect-error -- setup bags expose only chained .use() Contexts
-			void ctx.cache;
+			const _cache = ctx.cache;
 			return { url: (await ctx.config).url, schema: options.schema, pool: flags.pool };
 		});
 	type _Options = Expect<Equal<Parameters<typeof db>, [options: { schema: string }]>>;
@@ -234,13 +238,12 @@ function _typecheckInfersOptionsCtxFlagsAndValueTogether() {
 	>;
 	const app = new Crust("cli").provide(config(), logger(), db({ schema: "public" }));
 	type _OwnedFlags = Expect<Equal<keyof (typeof app)["_types"]["flags"], "api-key" | "pool">>;
-	const invalid = () => {
+	const _invalid = () => {
 		// @ts-expect-error -- db's transitive closure includes every chained .use() factory
 		new Crust("cli").provide(config(), db({ schema: "public" }));
 		// @ts-expect-error -- options are typed by the annotated setup parameter
 		db({ schema: 1 });
 	};
-	void invalid;
 }
 
 // infers factory options from the optional second setup parameter
@@ -269,7 +272,7 @@ function _typecheckInfersFactoryOptionsFromTheSecondSetupParameter() {
 	union();
 	union("x");
 
-	const invalid = () => {
+	const _invalid = () => {
 		// @ts-expect-error -- required options must be passed
 		required();
 		// @ts-expect-error -- no-option factories take no options
@@ -277,11 +280,9 @@ function _typecheckInfersFactoryOptionsFromTheSecondSetupParameter() {
 		// @ts-expect-error -- a Context factory takes at most one options value
 		defineContext("pair").setup((_input, first: string, second: number) => first + second);
 	};
-	void invalid;
 
-	const widened: AnyContextFactory = required;
-	const exact: ContextFactory<"required", { url: string }, { url: string }> = required;
-	void [widened, exact];
+	const _widened: AnyContextFactory = required;
+	const _exact: ContextFactory<"required", { url: string }, { url: string }> = required;
 }
 
 // keeps fluent builders immutable and checks owned flags across chained calls
@@ -290,14 +291,14 @@ function _typecheckKeepsBuildersImmutableAndChecksChainedFlags() {
 	const withRegion = base.flags({ region: { type: "string" } });
 	const withTrace = base.flags({ trace: { type: "boolean" } });
 	withRegion.setup(({ flags }) => {
-		void flags.region;
+		const _region = flags.region;
 		// @ts-expect-error -- sibling branch flags never leak
-		void flags.trace;
+		const _trace = flags.trace;
 	});
 	withTrace.setup(({ flags }) => {
-		void flags.trace;
+		const _flagsTrace = flags.trace;
 		// @ts-expect-error -- sibling branch flags never leak
-		void flags.region;
+		const _flagsRegion = flags.region;
 	});
 }
 
@@ -534,10 +535,9 @@ function _typecheckOfValueStandsInForTheRealInstance() {
 		new Crust("cli").provide(config()).provide(instance);
 	make(engine());
 	make(engine.of({ url: "fake" }));
-	const real: ReturnType<typeof engine.of> = engine.of({ url: "fake" });
+	const _real: ReturnType<typeof engine.of> = engine.of({ url: "fake" });
 	// @ts-expect-error -- a real instance needs config, which an `.of()` slot does not promise
 	const _reverse: ReturnType<typeof engine.of> = engine();
-	void real;
 
 	const list = defineCommand("list", (cmd) =>
 		cmd.use(engine).action(async ({ ctx }) => (await ctx.engine).url),

@@ -47,7 +47,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup runtimes
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun node pnpm
 
@@ -75,7 +75,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup runtimes
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun node pnpm
           cache: false
@@ -107,7 +107,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup runtimes
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun node pnpm
           cache: false
@@ -148,7 +148,7 @@ jobs:
       # npm >=11.5.1 uses OIDC; every root/platform package needs its own trusted
       # publisher for release.yml and a one-time initial publication on npmjs.com.
       - name: Setup runtimes
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun node
           cache: false
@@ -180,7 +180,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup runtimes
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun node pnpm
           cache: false
@@ -217,7 +217,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup runtimes
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun node pnpm
 
@@ -265,7 +265,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup runtimes
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun node pnpm
 

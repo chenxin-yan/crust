@@ -200,7 +200,7 @@ function _typecheckRegisteredSpecById() {
 				// @ts-expect-error -- a query value of the wrong type
 				await api.call("listUsers", { query: { role: "owner" } });
 				// @ts-expect-error -- not a field of the result
-				void user.nickname;
+				const _nickname = user.nickname;
 				// The untyped escape hatch stays.
 				await api.fetch("/users");
 			}),
@@ -342,10 +342,9 @@ function _typecheckSpecShapes() {
 }
 
 function _typecheckSpecType(document: OpenApiSpec) {
-	void document.paths?.["/users"];
+	const _users = document.paths?.["/users"];
 	// @ts-expect-error -- `paths` is an object
-	const typo: OpenApiSpec = { paths: "users" };
-	void typo;
+	const _typo: OpenApiSpec = { paths: "users" };
 }
 
 const account = defineContext("account").setup(() => ({ id: "acc_1" }));
@@ -399,8 +398,10 @@ function _typecheckChainContexts() {
 	// An added command's Contexts are not the generated commands': `.use()` them for a callback.
 	defineApi({ spec, baseUrl })
 		.add("users", purge)
-		// @ts-expect-error -- `region` is only used by the added `purge`
-		.onConfirm(async (ctx) => void (await ctx.region));
+		.onConfirm(async (ctx) => {
+			// @ts-expect-error -- `region` is only used by the added `purge`
+			await ctx.region;
+		});
 	defineApi({ spec, baseUrl })
 		.add("users", purge)
 		// @ts-expect-error -- `region` is only used by the added `purge`
@@ -434,7 +435,7 @@ function _typecheckAuthChain() {
 			type _Profile = Expect<Equal<Awaited<typeof ctx.profile>, string | undefined>>;
 			type _Account = Expect<Equal<Awaited<typeof ctx.account>, { id: string }>>;
 			// @ts-expect-error -- nor the client itself
-			void ctx.api;
+			const _api = ctx.api;
 			return { authorization: `Bearer ${await ctx.profile}` };
 		});
 	const session = defineContext("session")
@@ -444,7 +445,7 @@ function _typecheckAuthChain() {
 		.use(session)
 		.auth(async ({ ctx }) => {
 			// @ts-expect-error -- not the Contexts their setups use
-			void ctx.account;
+			const _account = ctx.account;
 			return { authorization: `Bearer ${await ctx.session}` };
 		});
 	const whoami = defineCommand("whoami", (command) =>
@@ -480,7 +481,9 @@ function _typecheckAuthChain() {
 		.add(whoami)
 		.add(
 			defineCommand("me", (command) =>
-				command.use(acme.client, profile).action(async ({ ctx }) => void (await ctx.profile)),
+				command.use(acme.client, profile).action(async ({ ctx }) => {
+					await ctx.profile;
+				}),
 			),
 		);
 
@@ -510,7 +513,9 @@ function _typecheckAuthChain() {
 		.add(...plain.add("users", whoami).commands);
 	// The reverse: the client of a handle before `.auth()`, in an app that extends one after it.
 	const before = defineCommand("before", (command) =>
-		command.use(plain.client).action(async ({ ctx }) => void (await ctx.api)),
+		command.use(plain.client).action(async ({ ctx }) => {
+			await ctx.api;
+		}),
 	);
 	new Crust("acme")
 		.provide(profile(), account(), region())
@@ -566,7 +571,9 @@ function _typecheckAuthChain() {
 	// The factories of a named array `.use()`d before `.auth()` count too.
 	const head = defineContext("head").setup(() => 1);
 	const more = [profile];
-	const spread = plain.use(head, ...more).auth(async ({ ctx }) => void (await ctx.profile));
+	const spread = plain.use(head, ...more).auth(async ({ ctx }) => {
+		await ctx.profile;
+	});
 	new Crust("acme").provide(head(), profile()).extend(spread.extension);
 	new Crust("acme")
 		.provide(head())
@@ -580,14 +587,20 @@ function _typecheckAuthChain() {
 	// Only Context factories: an Extension's Contexts are not readable in `auth`.
 	defineApi({ spec, baseUrl })
 		.use(confirmation)
-		// @ts-expect-error -- `confirm` comes from an Extension
-		.auth(async ({ ctx }) => void (await ctx.confirm));
+		.auth(async ({ ctx }) => {
+			// @ts-expect-error -- `confirm` comes from an Extension
+			await ctx.confirm;
+		});
 	// Each `.auth()` reads the `.use()`s before it, not those after it.
 	defineApi({ spec, baseUrl })
-		// @ts-expect-error -- `profile` is `.use()`d after this `.auth()`
-		.auth(async ({ ctx }) => void (await ctx.profile))
+		.auth(async ({ ctx }) => {
+			// @ts-expect-error -- `profile` is `.use()`d after this `.auth()`
+			await ctx.profile;
+		})
 		.use(profile)
-		.auth(async ({ ctx }) => void (await ctx.profile));
+		.auth(async ({ ctx }) => {
+			await ctx.profile;
+		});
 
 	// `bearerAuth()`'s resolver reads them too; the plain case needs no `.use()` nor `.provide()`.
 	defineApi({ spec, baseUrl })
@@ -642,15 +655,3 @@ function _typecheckUntypedNames() {
 		})
 		.override({ anything: { flagName: { any: "x" }, positional: ["id"], bind: { x: () => "1" } } });
 }
-
-void [
-	_typecheckAuthChain,
-	_typecheckChainContexts,
-	_typecheckTypedNames,
-	_typecheckUntypedNames,
-	_typecheckRegisteredSpecById,
-	_typecheckSecondRegisteredSpecById,
-	_typecheckUntyped,
-	_typecheckRegistrySelection,
-	_typecheckSpecIsAUrlOrAnObject,
-];

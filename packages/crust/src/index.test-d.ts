@@ -6,7 +6,7 @@
 import type { BuildArtifact, BuildOptions, BuildReport, BuildResult } from "./index.ts";
 import { build } from "./index.ts";
 
-async function release(): Promise<void> {
+async function _release(): Promise<void> {
 	const result = await build({
 		cwd: process.cwd(), // default; package.json bin and crust are read from here
 		artifact: "binary", // overrides crust.artifact; "package" stages a runtime package instead
@@ -31,16 +31,22 @@ async function release(): Promise<void> {
 
 // Every option is optional in the type (crust.artifact may supply the artifact); the callback may take the stream too.
 const options: BuildOptions = {};
-const runtimePackage: BuildOptions = { artifact: "package" };
+const _runtimePackage: BuildOptions = { artifact: "package" };
 // Known targets are completion hints; computed strings stay accepted and are checked at build time.
 declare const computedTargets: Array<string>;
-const dynamicTargets: BuildOptions = { targets: computedTargets };
+const _dynamicTargets: BuildOptions = { targets: computedTargets };
 // Constants are JSON scalars, used as that literal.
-const constants: BuildOptions = {
+const _constants: BuildOptions = {
 	define: { "process.env.APP_RELEASE": "1.2.3", __DEV__: false, retries: 3, proxy: null },
 };
-const withStream: BuildOptions = { onLog: (_line, stream) => stream satisfies "stdout" | "stderr" };
-const artifact: BuildArtifact = { kind: "launcher", path: "/x/.crust/root/bin/x.js", command: "x" };
+const _withStream: BuildOptions = {
+	onLog: (_line, stream) => stream satisfies "stdout" | "stderr",
+};
+const _artifact: BuildArtifact = {
+	kind: "launcher",
+	path: "/x/.crust/root/bin/x.js",
+	command: "x",
+};
 const result: Promise<BuildResult> = build(options);
 declare const report: BuildReport;
 report.extensions[0]?.files satisfies ReadonlyArray<string> | undefined;
@@ -52,13 +58,6 @@ void build({ artifact: "standalone" });
 // @ts-expect-error a constant is a scalar, not a list
 void build({ define: { regions: ["eu"] } });
 // @ts-expect-error an executable always names its target
-const executable: BuildArtifact = { kind: "executable", path: "", command: "x" };
+const _executable: BuildArtifact = { kind: "executable", path: "", command: "x" };
 
-void release;
-void constants;
-void withStream;
-void runtimePackage;
-void dynamicTargets;
-void artifact;
 void result;
-void executable;

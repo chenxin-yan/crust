@@ -5,9 +5,9 @@ packages:
 
 catalog:
   # The docs examples type-check against @crustjs/effect, so both must resolve one copy.
-  effect: 4.1.7
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
-  vite-plus: 1.8.0
+  effect: 4.2.1
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
+  vite-plus: 1.9.0
 
 overrides:
   # Vite plugins resolve the same Vite+ core that `vp build`/`vp test` run on.

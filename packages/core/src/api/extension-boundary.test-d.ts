@@ -17,8 +17,7 @@ function _extensionBoundary(broad: Extension) {
 	const empty = defineExtension(id);
 	const nested = new Crust("app").extend(
 		defineExtension(id).build(({ snapshot }) => {
-			const name: string = snapshot.meta.name;
-			void name;
+			const _name: string = snapshot.meta.name;
 			return [];
 		}),
 		defineExtension("second"),
@@ -30,8 +29,7 @@ function _extensionBoundary(broad: Extension) {
 			.flags({ trace: { type: "boolean" } })
 			.add(defineCommand("child", (command) => command.action(() => 42)))
 			.preRun(({ flags }) => {
-				const trace: boolean | undefined = flags.trace;
-				void trace;
+				const _trace: boolean | undefined = flags.trace;
 			}),
 	);
 	const result = contributed.run(["child"], { flags: { trace: true } });
@@ -41,11 +39,10 @@ function _extensionBoundary(broad: Extension) {
 	new Crust("app").extend(broad);
 	const choice = Math.random() ? empty : defineExtension(id).flags({ trace: { type: "boolean" } });
 	new Crust("app").extend(choice);
-	function generic<E extends Extension>(extension: E) {
+	function _generic<E extends Extension>(extension: E) {
 		// @ts-expect-error Unresolved generic contributions cannot use the trusted path.
 		new Crust("app").extend(extension);
 	}
-	void generic;
 	new Crust("app").extend();
 }
 
@@ -67,29 +64,28 @@ function _holderErasure() {
 	const db = defineContext("db").setup(() => 1);
 	const command = defineCommand("demand", (c) => c.use(db));
 	// @ts-expect-error A typed holder cannot erase privately retained demands.
-	const erasedCommand: CommandDefinition<"demand", readonly [], CommandShape<[], {}>> = command;
+	const _erasedCommand: CommandDefinition<"demand", readonly [], CommandShape<[], {}>> = command;
 	const extension = defineExtension(id).use(db);
 	// @ts-expect-error An empty Extension holder cannot erase demands.
-	const erasedExtension: Extension<{}, [], {}, []> = extension;
+	const _erasedExtension: Extension<{}, [], {}, []> = extension;
 	const instance = defineContext("owned")
 		.flags({ token: { type: "string" } })
 		.setup(() => 1)();
 	// @ts-expect-error An empty Context holder cannot erase owned flag state.
-	const erasedContext: ContextInstance<"owned", number, {}, {}> = instance;
+	const _erasedContext: ContextInstance<"owned", number, {}, {}> = instance;
 	const app = new Crust("app").flags({ token: { type: "string", required: true } });
 	// @ts-expect-error Fresh-root defaults cannot be a holder for a nonempty root.
-	const erasedRoot: Crust = app;
-	void [erasedCommand, erasedExtension, erasedContext, erasedRoot];
+	const _erasedRoot: Crust = app;
 }
 
 function _completedHolder() {
 	const db = defineContext("db").setup(() => "value");
 	const root = new Crust("app").provide(db());
 	// @ts-expect-error A root holder cannot erase provided Context expectations.
-	const empty: Crust = root;
+	const _empty: Crust = root;
 	const broad: AnyCrust = root;
 	// @ts-expect-error Completed-application holders cannot regenerate empty-root proof.
-	const regained: Crust = broad;
+	const _regained: Crust = broad;
 	// @ts-expect-error Completed holders are not an authoring escape hatch.
 	broad.provide(db());
 	void broad.execute();
@@ -100,10 +96,8 @@ function _completedHolder() {
 		return builder;
 	}
 	identity(root).action(async ({ ctx }) => {
-		const value: string = await ctx.db;
-		void value;
+		const _value: string = await ctx.db;
 	});
-	void [empty, regained];
 }
 
 function _spreadExtensionsOpenResults() {
@@ -258,12 +252,11 @@ function _hookDemandProofCannotBeErased() {
 	const text = defineContext("db").setup(() => "db");
 	const extension = defineExtension(id).use(text);
 	// @ts-expect-error Keeping aggregate demands cannot erase separately retained hook demands.
-	const erased: Extension<{ db: string }, [], {}, [], never, {}> = extension;
+	const _erased: Extension<{ db: string }, [], {}, [], never, {}> = extension;
 	const root = new Crust("app").provide(text()).extend(extension);
 	const empty = new Crust("app").provide(text());
 	// @ts-expect-error Application holders cannot erase retained hook obligations.
-	const holder: typeof empty = root;
-	void [erased, holder];
+	const _holder: typeof empty = root;
 }
 
 function _commandLocalDemandValues() {

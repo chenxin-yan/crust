@@ -1110,14 +1110,18 @@ describe("Context setup dependencies", () => {
 		await unwrap(
 			new Crust("cli")
 				.provide(remote(), cache(false))
-				.action(async ({ ctx }) => void (await ctx.cache))
+				.action(async ({ ctx }) => {
+					await ctx.cache;
+				})
 				.run([]),
 		);
 		expect(setups).toBe(0);
 		await unwrap(
 			new Crust("cli")
 				.provide(remote(), cache(true))
-				.action(async ({ ctx }) => void (await ctx.cache))
+				.action(async ({ ctx }) => {
+					await ctx.cache;
+				})
 				.run([]),
 		);
 		expect(setups).toBe(1);
@@ -1223,7 +1227,9 @@ describe("Context dependency runtime boundaries", () => {
 		const child = defineCommand("child", (builder) => builder.action(() => {}));
 		const observer = defineExtension("observer")
 			.use(logger)
-			.preRun(async ({ ctx }) => void (await ctx.logger));
+			.preRun(async ({ ctx }) => {
+				await ctx.logger;
+			});
 		// .provide() is positional (flag scoping): the child added before it never
 		// inherits logger, so the hook's pull on that path fails loud lazily even
 		// though .extend() typechecked against the root's final Ctx.
@@ -1284,7 +1290,9 @@ describe("Context dependency runtime boundaries", () => {
 		const b = defineContext("b")
 			.use(aFactory)
 			.setup(async ({ ctx }) => await ctx.a);
-		const app = new Crust("cli").provide(a(), b()).action(async ({ ctx }) => void (await ctx.a));
+		const app = new Crust("cli").provide(a(), b()).action(async ({ ctx }) => {
+			await ctx.a;
+		});
 
 		await expect(unwrap(app.run([]))).rejects.toMatchObject({
 			details: { reason: "context-cycle" },
@@ -1313,7 +1321,9 @@ describe("lazy Context bags", () => {
 			});
 		const observer = defineExtension("degraded-observer")
 			.use(wrapper)
-			.preRun(async ({ ctx }) => void (await bagOf(ctx).wrapper!));
+			.preRun(async ({ ctx }) => {
+				await bagOf(ctx).wrapper!;
+			});
 		await unwrap(
 			new Crust("cli")
 				.provide(gate(), wrapper())
@@ -1352,7 +1362,9 @@ describe("lazy Context bags", () => {
 			.setup(async ({ ctx }) => await ctx.auth);
 		const extension = defineExtension("consumer")
 			.use(service)
-			.preRun(async (ctx) => void (await bagOf(ctx.ctx).service!));
+			.preRun(async (ctx) => {
+				await bagOf(ctx.ctx).service!;
+			});
 		const app = new Crust("cli")
 			.provide(auth(), service())
 			.extend(extension)
@@ -1381,7 +1393,9 @@ describe("lazy Context bags", () => {
 			});
 		const extension = defineExtension("consumer")
 			.use(service)
-			.preRun(async (ctx) => void (await bagOf(ctx.ctx).service!.catch(() => undefined)));
+			.preRun(async (ctx) => {
+				await bagOf(ctx.ctx).service!.catch(() => undefined);
+			});
 		const app = new Crust("cli")
 			.provide(auth(), service())
 			.extend(extension)
@@ -1467,7 +1481,9 @@ describe("lazy Context bags", () => {
 			.use(auth)
 			.flags({ stop: { type: "boolean" } })
 			.handle("stop", () => {})
-			.postRun(async (ctx) => void (await ctx.ctx.auth));
+			.postRun(async (ctx) => {
+				await ctx.ctx.auth;
+			});
 		const app = new Crust("cli")
 			.provide(auth())
 			.extend(extension)
@@ -2004,7 +2020,9 @@ describe("Context setup defer()", () => {
 			});
 		const extension = defineExtension("consumer")
 			.use(service)
-			.preRun(async (ctx) => void (await bagOf(ctx.ctx).service!.catch(() => undefined)));
+			.preRun(async (ctx) => {
+				await bagOf(ctx.ctx).service!.catch(() => undefined);
+			});
 		await unwrap(
 			new Crust("cli")
 				.provide(auth(), service())
@@ -2030,7 +2048,7 @@ describe("inline .command()", () => {
 					const identity = await ctx.auth;
 					type _Auth = Expect<Equal<typeof identity, { user: string }>>;
 					// @ts-expect-error -- undeclared Contexts are absent from the inline bag
-					void ctx.missing;
+					const _missing = ctx.missing;
 					return `${identity.user}${args.suffix ?? ""}`;
 				}),
 		);
@@ -2048,7 +2066,7 @@ describe("inline .command()", () => {
 						const value = await ctx.db;
 						type _Db = Expect<Equal<typeof value, string>>;
 						// @ts-expect-error -- only Contexts declared up the recipe are visible
-						void ctx.missing;
+						const _ctxMissing = ctx.missing;
 						return value;
 					}),
 				),
@@ -2069,7 +2087,7 @@ describe("inline .command()", () => {
 			.command("early", (cmd) =>
 				cmd.action(({ ctx }) => {
 					// @ts-expect-error -- .provide() is positional; a later Context never reaches an earlier .command()
-					void ctx.logger;
+					const _logger = ctx.logger;
 					// Runtime matches the types: the earlier child path never inherits
 					// the later Context, so its bag has no such member.
 					return "logger" in ctx;
@@ -2096,17 +2114,20 @@ describe("inline .command()", () => {
 		// Supplying both branches' demands composes cleanly.
 		new Crust("cli").provide(a(), b()).add(either);
 
-		const invalidCompositions = () => {
+		const _invalidCompositions = () => {
 			// @ts-expect-error -- neither branch's demand is provided
 			new Crust("cli").add(either);
 			new Crust("cli").command("either", (cmd) =>
 				// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
 				choose
-					? cmd.use(a).action(async ({ ctx }) => void (await ctx.a))
-					: cmd.use(b).action(async ({ ctx }) => void (await ctx.b)),
+					? cmd.use(a).action(async ({ ctx }) => {
+							await ctx.a;
+						})
+					: cmd.use(b).action(async ({ ctx }) => {
+							await ctx.b;
+						}),
 			);
 		};
-		void invalidCompositions;
 
 		// Consumption rejects the selected missing demand on first use without running its action.
 		const app = new Crust("cli")

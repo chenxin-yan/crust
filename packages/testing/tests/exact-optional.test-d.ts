@@ -23,5 +23,3 @@ async function _capturesAnApp() {
 	await captureExecute(app, ["deploy"], { columns: 120 });
 	return code;
 }
-
-void _capturesAnApp;

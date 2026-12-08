@@ -162,7 +162,7 @@ describe("snapshotCommand", () => {
 				endpoint: { type: "url", default: new URL("https://a.example") },
 			})
 			.action(({ command }) => {
-				void command.meta.name;
+				const _name = command.meta.name;
 			});
 
 		await app.run([], { flags: { tag: "real" } });

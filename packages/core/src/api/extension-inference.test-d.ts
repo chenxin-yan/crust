@@ -111,21 +111,18 @@ function _contextual(
 		.flags({ port: { type: "number", default: 123, recursive } })
 		.preRun(({ flags }) => {
 			// @ts-expect-error A false-capable scope may omit this flag on descendants.
-			const value: number = flags.port;
-			void value;
+			const _value: number = flags.port;
 		});
 	defineExtension("collection")
 		.flags(flags)
 		.preRun(({ flags }) => {
 			// @ts-expect-error A dynamic record permits other extensions to supply another value type.
-			const value: number | undefined = flags.port;
-			void value;
+			const _value: number | undefined = flags.port;
 		});
 	defineExtension("multiple")
 		.flags({ toggle })
 		.preRun(({ flags }) => {
 			// @ts-expect-error Optional multiplicity permits an array before schema validation.
-			const value: boolean | undefined = flags.toggle;
-			void value;
+			const _value: boolean | undefined = flags.toggle;
 		});
 }

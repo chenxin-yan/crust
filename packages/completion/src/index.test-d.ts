@@ -25,7 +25,7 @@ function _typecheckCompleteKey() {
 				const service: string | undefined = args.service;
 				const region: string | undefined = flags.region;
 				// @ts-expect-error -- the key never reaches the action's flags
-				void flags.complete;
+				const _complete = flags.complete;
 				return [service, region];
 			}),
 	);

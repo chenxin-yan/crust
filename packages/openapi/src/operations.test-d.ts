@@ -15,4 +15,3 @@ function _typecheckOperations() {
 		schema.type = "string";
 	}
 }
-void _typecheckOperations;

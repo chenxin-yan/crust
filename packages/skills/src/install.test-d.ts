@@ -9,4 +9,3 @@ function _typecheckAcceptsReadonlyAgents() {
 	void uninstallSkill({ name: "demo", agents });
 	void getSkillStatus({ name: "demo", sourceDir: "skills/demo", agents });
 }
-void _typecheckAcceptsReadonlyAgents;

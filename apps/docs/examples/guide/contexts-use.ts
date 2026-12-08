@@ -32,5 +32,5 @@ function unprovided() {
 	// @ts-expect-error `tools` forwards the `api` demand of `health`, and nothing provides it
 	return new Crust("app").add(tools);
 }
-void unprovided;
-void misordered;
+
+export { misordered, unprovided };

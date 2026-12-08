@@ -19,5 +19,3 @@ async function _typecheckKeysAndDone() {
 	const result: CapturedExecute = await run.done;
 	return result;
 }
-
-void _typecheckKeysAndDone;

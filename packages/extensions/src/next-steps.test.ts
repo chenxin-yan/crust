@@ -167,7 +167,11 @@ describe("nextSteps", () => {
 			.provide(broken())
 			.extend(nextSteps({ onError: () => [{ command: doctor }] }))
 			.add(doctor)
-			.command("run", (cmd) => cmd.use(broken).action(async ({ ctx }) => void (await ctx.broken)));
+			.command("run", (cmd) =>
+				cmd.use(broken).action(async ({ ctx }) => {
+					await ctx.broken;
+				}),
+			);
 
 		expect(await captureExecute(app, ["run"])).toEqual({
 			stdout: "",

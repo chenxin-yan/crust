@@ -27,8 +27,6 @@ async function _typecheckWithEnvKeepsTypedRun() {
 	return same;
 }
 
-void _typecheckWithEnvKeepsTypedRun;
-
 // `provide` takes any Context instance: one the root provides, or one a command provides itself.
 async function _typecheckProvideTakesAnyContext() {
 	const clock = defineContext("clock").setup(() => "real");
@@ -47,5 +45,3 @@ async function _typecheckProvideTakesAnyContext() {
 	// @ts-expect-error -- only a Context instance replaces one
 	runInteractive(app, [], { provide: ["clock"] });
 }
-
-void _typecheckProvideTakesAnyContext;

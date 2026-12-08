@@ -195,16 +195,16 @@ function _typecheckPreservesCommandAliasesAndPreParseInputTypes() {
 		readonly ["release-now", "deploy"]
 	>;
 	type DeployInput = RunInput<DeployShape>;
-	const valid: DeployInput = {
+	const _valid: DeployInput = {
 		args: { target: "prod", port: "8080" },
 		flags: { mode: "prod", retries: "2", version: false, verbose: 2, replicas: 3 },
 	};
 	// Defaulted flags/args remain optional in pre-parse input, even when
 	// declared `required: true` — the default satisfies requiredness at parse time.
-	const withoutDefault: DeployInput = { args: { target: "prod" }, flags: { mode: "dev" } };
+	const _withoutDefault: DeployInput = { args: { target: "prod" }, flags: { mode: "dev" } };
 
 	// @ts-expect-error -- required positional argument is missing
-	const missingArg: DeployInput = { flags: { mode: "dev" } };
+	const _missingArg: DeployInput = { flags: { mode: "dev" } };
 	// A required flag with an `env` binding is optional: its variable may supply it.
 	const login = new Crust("login")
 		.flags({
@@ -212,22 +212,22 @@ function _typecheckPreservesCommandAliasesAndPreParseInputTypes() {
 			scope: { type: "string", required: true },
 		})
 		.action(() => {});
-	const envOptional: RunInput<(typeof login)["_types"]["shape"]> = { flags: { scope: "repo" } };
+	const _envOptional: RunInput<(typeof login)["_types"]["shape"]> = { flags: { scope: "repo" } };
 	// @ts-expect-error -- a required flag without an `env` binding stays required
-	const missingScope: RunInput<(typeof login)["_types"]["shape"]> = { flags: { token: "t" } };
-	const unknownArg: DeployInput = {
+	const _missingScope: RunInput<(typeof login)["_types"]["shape"]> = { flags: { token: "t" } };
+	const _unknownArg: DeployInput = {
 		// @ts-expect-error -- unknown argument name
 		args: { target: "prod", host: "localhost" },
 		flags: { mode: "dev" },
 	};
 	// @ts-expect-error -- choices remain a literal union
-	const invalidChoice: DeployInput = { args: { target: "prod" }, flags: { mode: "staging" } };
-	const invalidCount: DeployInput = {
+	const _invalidChoice: DeployInput = { args: { target: "prod" }, flags: { mode: "staging" } };
+	const _invalidCount: DeployInput = {
 		args: { target: "prod" },
 		// @ts-expect-error -- a count is given as a number
 		flags: { mode: "dev", verbose: true },
 	};
-	function typecheckRunInput() {
+	function _typecheckRunInput() {
 		// @ts-expect-error -- the structural JSON overload does not bypass required arguments
 		void app.run(["release-now", "deploy"] as const, { flags: { mode: "dev" } });
 		void app.run(["release-now", "deploy"], {
@@ -236,17 +236,6 @@ function _typecheckPreservesCommandAliasesAndPreParseInputTypes() {
 			flags: { mode: "staging" },
 		});
 	}
-	void [
-		valid,
-		withoutDefault,
-		missingArg,
-		envOptional,
-		missingScope,
-		unknownArg,
-		invalidChoice,
-		invalidCount,
-	];
-	void typecheckRunInput;
 }
 
 // widens paths past the 15-level depth cap instead of failing the checker
@@ -331,7 +320,7 @@ function _typecheckBindsValidPathsOnLargeAppsWithoutTS2590() {
 			result: void;
 		};
 	};
-	const app = {} as Crust<{}, [], {}, LargeTree>;
+	const app: Crust<{}, [], {}, LargeTree> = new Crust("app");
 
 	const handle = app.at(["command-071"]);
 	type _handleResult = Expect<Equal<Awaited<ReturnType<typeof handle.run>>, RunOutcome<"leaf">>>;
@@ -353,7 +342,7 @@ function _typecheckBindsValidPathsOnLargeAppsWithoutTS2590() {
 
 // suggests continuations under an invalid segment of a tree deeper than the depth cap
 function _typecheckSuggestsContinuationsInTreesDeeperThanTheDepthCap() {
-	const app = {} as Crust<{}, [], {}, { root: Nest<30> }>;
+	const app: Crust<{}, [], {}, { root: Nest<30> }> = new Crust("app");
 
 	// @ts-expect-error -- a typo below the cap is still rejected
 	void app.at(["root", "next", "nope"]);

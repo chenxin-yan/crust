@@ -252,7 +252,6 @@ function _fluentInference() {
 	);
 	type _ordinaryArgs = Expect<Equal<Parameters<typeof ordinary>, [label: string]>>;
 	const optional = defineExtension(ID).factory((extension, options: { a?: 1 } = {}) => {
-		void options;
 		return extension;
 	});
 	type _optionalArgs = Expect<
@@ -300,9 +299,9 @@ function _positionalCallbacks() {
 	defineExtension(ID)
 		.preRun(({ ctx, flags }) => {
 			// @ts-expect-error Callbacks do not see Contexts declared after them.
-			void ctx.logger;
+			const _ctxLogger = ctx.logger;
 			// @ts-expect-error Nor flags declared after them.
-			void flags.trace;
+			const _flagsTrace = flags.trace;
 		})
 		.use(logger)
 		.flags({ trace: { type: "boolean" } })
@@ -365,7 +364,7 @@ function _handleCallbacks() {
 function _postRunOutcome() {
 	defineExtension("test:outcome").postRun((_ctx, outcome) => {
 		// @ts-expect-error The result exists only once the outcome is narrowed to completed.
-		void outcome.result;
+		const _result = outcome.result;
 	});
 }
 
@@ -378,7 +377,7 @@ function _rendererSelector() {
 		type _json = Expect<Equal<typeof ctx.flags.json, boolean | undefined>>;
 		type _logger = Expect<Equal<typeof ctx.ctx.logger, Promise<string>>>;
 		// @ts-expect-error The selector runs after setups, so it cannot register cleanup.
-		void ctx.defer;
+		const _defer = ctx.defer;
 		return ctx.flags.json === true
 			? { text() {}, diag() {}, result(_value: unknown) {} }
 			: undefined;
@@ -428,20 +427,20 @@ function _hookFlagsAreTheOwnedAndUsedContextFlags() {
 			type _level = Expect<Equal<typeof flags.level, "info" | "warn" | undefined>>;
 			type _trace = Expect<Equal<typeof flags.trace, boolean>>;
 			// @ts-expect-error -- a typo is no flag
-			void flags.levle;
+			const _levle = flags.levle;
 			// A Context that owns flags rejects before validation, so pre-validation hooks lack it.
 			// @ts-expect-error -- settings owns flags
-			void ctx.settings;
+			const _settings = ctx.settings;
 			const _plain: string = await ctx.plain;
 		})
 		.handle("trace", (ctx) => {
 			// @ts-expect-error -- handlers run before validation too
-			void ctx.ctx.settings;
+			const _ctxSettings = ctx.ctx.settings;
 		})
 		.defaults(async ({ flags, ctx }) => {
 			type _level = Expect<Equal<typeof flags.level, "info" | "warn" | undefined>>;
 			// @ts-expect-error -- defaults run before validation too
-			void ctx.settings;
+			const _ctxSettings2 = ctx.settings;
 			const _plain: string = await ctx.plain;
 			return { flags: { level: "warn", trace: true, tags: ["a", 1] }, args: { name: undefined } };
 		})
@@ -460,13 +459,13 @@ function _replacingAnExtensionIdRecomputesItsFlags() {
 		.extend(replacement)
 		.action(({ flags }) => {
 			// @ts-expect-error -- the replacement does not contribute format
-			void flags.format;
+			const _flagsFormat = flags.format;
 			type _color = Expect<Equal<typeof flags.color, boolean | undefined>>;
 		})
 		.command("child", (c) =>
 			c.action(({ flags }) => {
 				// @ts-expect-error -- nor does it reach children
-				void flags.format;
+				const _flagsFormat2 = flags.format;
 			}),
 		);
 	new Crust("x")
@@ -488,7 +487,9 @@ function _replacingAnExtensionIdRecomputesItsFlags() {
 		.setup(({ flags }) => flags.level);
 	const usesSettings = defineExtension(id)
 		.use(settings)
-		.postRun(async ({ ctx }) => void (await ctx.settings));
+		.postRun(async ({ ctx }) => {
+			await ctx.settings;
+		});
 	new Crust("x")
 		.provide(settings())
 		.extend(usesSettings)
@@ -505,7 +506,7 @@ function _replacingAnExtensionIdRecomputesItsFlags() {
 		.extend(replacement)
 		.action(({ flags }) => {
 			// @ts-expect-error -- the replacement does not contribute format
-			void flags.format;
+			const _flagsFormat3 = flags.format;
 		});
 }
 

@@ -735,7 +735,7 @@ describe("spec data files", () => {
 			(await runBuildHooks(new Crust("acme").extend(acme.extension).add(acme.commands[0]!))).error,
 		).toContain('missing or different "users list-users", "users create-user"');
 		// With this handle's commands read, a handle that differs only in a package key, either way.
-		void acme.commands;
+		const _commands = acme.commands;
 		const keyed = acme.override({ status: { tier: "gold" } });
 		const tiers = defineExtension("tiers").owns("tier");
 		for (const [extension, commands] of [

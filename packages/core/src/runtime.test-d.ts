@@ -56,7 +56,7 @@ function _widenedArgumentName(name: string) {
 }
 
 function _checkedCommandNames(name: string) {
-	const plain: string = name;
+	const _plain: string = name;
 	new Crust(name);
 	defineCommand(name, (command) => command);
 	defineCommand(name, { aliases: ["alternate"] }, (command) => command);
@@ -70,7 +70,6 @@ function _checkedCommandNames(name: string) {
 	void app.run([]);
 	// @ts-expect-error -- independent known flags retain value types
 	void app.run([], { args: { file: "input" }, flags: { verbose: "true" } });
-	void plain;
 }
 
 function _genericCommandName<Name extends string>(name: Name) {
@@ -180,10 +179,9 @@ type FlagBatch = {
 
 function _largeFlagBatch(defs: FlagBatch) {
 	new Crust("cli").flags(defs).action(({ flags }) => {
-		const last: boolean | undefined = flags["flag-99"];
+		const _last: boolean | undefined = flags["flag-99"];
 		// @ts-expect-error -- a large fixed batch remains closed
-		void flags["flag-100"];
-		void last;
+		const _flag100 = flags["flag-100"];
 	});
 }
 
@@ -192,13 +190,12 @@ function _contextBoundaries(name: string, flags: FlagsDef) {
 	defineContext("auth")
 		.flags(flags)
 		.setup(() => 1);
-	const auth = defineContext(name)
+	const _auth = defineContext(name)
 		.flags({ token: { type: "string" } })
 		.setup(({ flags }) => flags.token);
-	const checked = defineContext("auth")
+	const _checked = defineContext("auth")
 		.flags(flags)
 		.setup(() => 1);
-	void [auth, checked];
 }
 
 function _providedContextCollections(instances: ReadonlyArray<ContextInstance>) {
@@ -246,10 +243,9 @@ function _contextProofCannotBeForged() {
 	new Crust("cli")
 		.provide({ ...instance, setup: () => "fake", ownedFlags: { fake: { type: "boolean" } } })
 		.action(async ({ ctx, flags }) => {
-			const value: number = await ctx.real;
+			const _value: number = await ctx.real;
 			// @ts-expect-error -- overridden public fields do not manufacture owned flags
-			void flags.fake;
-			void value;
+			const _fake = flags.fake;
 		});
 }
 
@@ -264,8 +260,7 @@ function _uncertainContextIdentity(name: "a" | "b") {
 	const factory = defineContext(name).setup(() => 1);
 	new Crust("cli").provide(factory()).action(async ({ ctx }) => {
 		// @ts-expect-error -- one dynamic provider does not promise every alternative name
-		const value: number = await ctx.a;
-		void value;
+		const _value: number = await ctx.a;
 	});
 }
 
@@ -391,9 +386,8 @@ function _optionalParserOutput(parse: ((raw: string) => number) | undefined) {
 	const definition = defineFlag({ type: "string", parse });
 	new Crust("app").flags({ value: definition }).action(({ flags }) => {
 		// @ts-expect-error -- absent parser yields string, present parser yields number
-		const wrong: string | undefined = flags.value;
-		const correct: string | number | undefined = flags.value;
-		void [wrong, correct];
+		const _wrong: string | undefined = flags.value;
+		const _correct: string | number | undefined = flags.value;
 	});
 }
 function _conditionalRequiredArg(required: true | undefined) {
@@ -552,12 +546,10 @@ function _conditionalArgumentTuples(condition: boolean) {
 	void app.run([], { args: { a: "ok" } });
 	type Input = RunInput<CommandShape<typeof definitions>>;
 	// @ts-expect-error -- exported input types must not collapse disjoint required keys to empty
-	const input: Input = {};
-	void input;
+	const _input: Input = {};
 	type Args = InputArgs<typeof definitions>;
 	// @ts-expect-error -- the public positional input contract retains conditional uncertainty
-	const args: Args = {};
-	void args;
+	const _args: Args = {};
 	void app.run([], { args: condition ? { a: "ok" } : { b: "ok" } });
 	const tree = new Crust("app")
 		.flags({ root: { type: "string", required: true } })
@@ -646,12 +638,10 @@ function _templateSpellingEntryPoints(
 	const inline = new Crust("app").command(name, (c) => c);
 	void inline.run(["mode-other"]);
 	type Flags = InputFlags<Record<`mode-${string}`, { type: "string"; required: true }>>;
-	const flags: Flags = {};
-	void flags;
+	const _flags: Flags = {};
 	type Args = InputArgs<readonly [{ name: `${number}`; type: "string"; required: true }]>;
 	// @ts-expect-error -- exported positional inputs also need finite identities
-	const args: Args = {};
-	void args;
+	const _args: Args = {};
 }
 
 function _uncertainPositionalKind(type: "string" | "number", condition: boolean) {
@@ -672,11 +662,10 @@ function _uncertainPositionalKind(type: "string" | "number", condition: boolean)
 	);
 	// @ts-expect-error -- definition unions cannot distribute into permissive value unions
 	void new Crust("app").args(conditional).run([], { args: { value: 42 } });
-	const input: InputArgs<readonly [{ name: "value"; type: typeof type; required: true }]> = {
+	const _input: InputArgs<readonly [{ name: "value"; type: typeof type; required: true }]> = {
 		// @ts-expect-error -- exported inputs retain discriminator uncertainty
 		value: 42,
 	};
-	void input;
 	void new Crust("optional").args({ name: "value", type }).run([]);
 	void new Crust("stable")
 		.args({ name: "value", type: "number", required: true })
@@ -688,15 +677,14 @@ function _conditionalExportedFlags() {
 		| { a: { type: "string"; required: true } }
 		| { b: { type: "string"; required: true } };
 	// @ts-expect-error -- no actual branch has an empty required flag record
-	const flags: InputFlags<Flags> = {};
+	const _flags: InputFlags<Flags> = {};
 	// @ts-expect-error -- a conditional record cannot certify either supplied branch
-	const partial: InputFlags<Flags> = { a: "value" };
+	const _partial: InputFlags<Flags> = { a: "value" };
 	// @ts-expect-error -- exported run inputs must not turn disjoint keys into empty proof
-	const input: RunInput<CommandShape<[], Flags, {}, void>> = {};
-	const empty: InputFlags<{}> = {};
-	const optional: InputFlags<{ a: { type: "string" } }> = {};
-	const required: InputFlags<{ a: { type: "string"; required: true } }> = { a: "value" };
-	void [flags, partial, input, empty, optional, required];
+	const _input: RunInput<CommandShape<[], Flags, {}, void>> = {};
+	const _empty: InputFlags<{}> = {};
+	const _optional: InputFlags<{ a: { type: "string" } }> = {};
+	const _required: InputFlags<{ a: { type: "string"; required: true } }> = { a: "value" };
 }
 
 function _conditionalDefinitionKinds() {
@@ -704,10 +692,9 @@ function _conditionalDefinitionKinds() {
 		| { name: "value"; type: "string"; required: true }
 		| { name: "value"; type: "number"; required: true };
 	// @ts-expect-error -- a definition union cannot distribute before input-kind proof
-	const args: InputArgs<readonly [Definition]> = { value: 42 };
+	const _args: InputArgs<readonly [Definition]> = { value: 42 };
 	// @ts-expect-error -- the same uncertainty applies within one known flag key
-	const flags: InputFlags<{ value: Definition }> = { value: 42 };
-	void [args, flags];
+	const _flags: InputFlags<{ value: Definition }> = { value: 42 };
 }
 
 function _conditionalLocalHelperProof(condition: boolean) {
@@ -774,63 +761,49 @@ function _conditionalExportedDefinitionProof() {
 		| { type: "string"; choices: readonly ["a"]; required: true }
 		| { type: "string"; choices: readonly ["b"]; required: true };
 	// @ts-expect-error Same-kind alternatives do not prove membership in the actual choices.
-	const flags: InputFlags<{ mode: Choice }> = { mode: "a" };
+	const _flags: InputFlags<{ mode: Choice }> = { mode: "a" };
 	// @ts-expect-error Exported arguments preserve the same membership obligation.
-	const args: InputArgs<readonly [Choice & { name: "mode" }]> = { mode: "a" };
+	const _args: InputArgs<readonly [Choice & { name: "mode" }]> = { mode: "a" };
 	type Required = { type: "string"; required: true } | { type: "string" };
 	// @ts-expect-error One alternative requires supplied input.
-	const missing: InputFlags<{ mode: Required }> = {};
+	const _missing: InputFlags<{ mode: Required }> = {};
 	// @ts-expect-error Optional metadata must not turn a possibly-required key into an optional never field.
-	const optionalMetadata: InputFlags<{
+	const _optionalMetadata: InputFlags<{
 		mode: { type: "string"; required?: true } | { type: "string" };
 	}> = {};
 	// @ts-expect-error A possibly absent default cannot discharge the required branch.
-	const absentDefault: InputFlags<{
+	const _absentDefault: InputFlags<{
 		mode: { type: "string"; required: true; default?: string } | { type: "string" };
 	}> = {};
 	type Boolean = { type: "boolean"; negatable: true } | { type: "boolean" };
 	// @ts-expect-error Same-kind definition alternatives prove no supplied value.
-	const toggle: InputFlags<{ toggle: Boolean }> = { toggle: false };
-	const omitted: InputFlags<{ toggle: Boolean; stable: { type: "number" } }> = { stable: 1 };
+	const _toggle: InputFlags<{ toggle: Boolean }> = { toggle: false };
+	const _omitted: InputFlags<{ toggle: Boolean; stable: { type: "number" } }> = { stable: 1 };
 	type Defaulted = { type: "string"; required: true; default: string } | { type: "string" };
-	const defaults: InputFlags<{ mode: Defaulted }> = {};
-	const defaultArgs: InputArgs<readonly [Defaulted & { name: "mode" }]> = {};
-	const allDefaults: InputFlags<{
+	const _defaults: InputFlags<{ mode: Defaulted }> = {};
+	const _defaultArgs: InputArgs<readonly [Defaulted & { name: "mode" }]> = {};
+	const _allDefaults: InputFlags<{
 		mode:
 			| { type: "string"; required: true; default: "a" }
 			| { type: "string"; required: true; default: "b" };
 	}> = {};
-	const optionalArgs: InputArgs<
+	const _optionalArgs: InputArgs<
 		readonly [
 			| { name: "mode"; type: "string"; choices: readonly ["a"] }
 			| { name: "mode"; type: "string"; choices: readonly ["b"] },
 		]
 	> = {};
-	void [
-		flags,
-		args,
-		missing,
-		optionalMetadata,
-		absentDefault,
-		toggle,
-		omitted,
-		defaults,
-		defaultArgs,
-		allDefaults,
-		optionalArgs,
-	];
 }
 
 function _conditionalOccurrenceDoesNotWrapMissingProof() {
 	type Flag = { type: "string"; multiple: true } | { type: "string" };
 	// @ts-expect-error Empty arrays are not accepted by the scalar alternative.
-	const flag: InputFlags<{ value: Flag }> = { value: [] };
+	const _flag: InputFlags<{ value: Flag }> = { value: [] };
 	type Arg = { name: "value"; type: "string"; variadic: true } | { name: "value"; type: "string" };
 	// @ts-expect-error Occurrence wrapping cannot turn missing value proof into never[].
-	const arg: InputArgs<readonly [Arg]> = { value: [] };
-	const omittedFlag: InputFlags<{ value: Flag; stable: { type: "boolean" } }> = { stable: true };
-	const omittedArg: InputArgs<readonly [Arg]> = {};
-	void [flag, arg, omittedFlag, omittedArg];
+	const _arg: InputArgs<readonly [Arg]> = { value: [] };
+	const _omittedFlag: InputFlags<{ value: Flag; stable: { type: "boolean" } }> = { stable: true };
+	const _omittedArg: InputArgs<readonly [Arg]> = {};
 }
 
 function _conditionalHelperReadonlyCollections(condition: boolean) {
@@ -866,12 +839,11 @@ function _conditionalHelperReadonlyCollections(condition: boolean) {
 function _openProviderNamespace() {
 	// The `ExtensionFactory` JSDoc's open provider form is writable from the package entry.
 	const logger = defineContext("logger").setup(() => "logger");
-	const optionalLogger: ExtensionFactory<
+	const _optionalLogger: ExtensionFactory<
 		[enabled: boolean],
 		{},
 		ReadonlyArray<AnyContextInstance>
 	> = defineExtension("test:open-providers").factory((extension, enabled: boolean) =>
 		enabled ? extension.provide(logger()) : extension,
 	);
-	void optionalLogger;
 }
