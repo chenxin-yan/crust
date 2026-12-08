@@ -230,10 +230,44 @@ describe("publish manifest validation", () => {
 		// A runtime package has no targets to check.
 		writeProject();
 		expect(() =>
-			assertStageMatchesProject(projectDir, { ...nodeManifest, packages: [] }),
+			assertStageMatchesProject(projectDir, {
+				...nodeManifest,
+				artifact: "package",
+				packages: [],
+			}),
 		).not.toThrow();
 		writeProject({ targets: ["all"] });
 		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow('Unknown target "all"');
+	});
+
+	it("rejects a stage of another artifact than package.json crust.artifact", () => {
+		const projectDir = join(tmpDir, "project");
+		mkdirSync(projectDir);
+		const targets = ["bun-darwin-arm64", "bun-linux-x64"];
+		const packageStage: DistributionManifest = {
+			...manifest,
+			artifact: "package",
+			packages: [],
+			publishOrder: ["root"],
+		};
+		const writeProject = (crust: JsonObject) =>
+			writeFileSync(
+				join(projectDir, "package.json"),
+				JSON.stringify({ name: "@scope/demo", version: "1.2.3", crust }),
+			);
+
+		// Staged with `--artifact package` before the project switched to binaries.
+		writeProject({ artifact: "binary", targets });
+		expect(() => assertStageMatchesProject(projectDir, packageStage)).toThrow(
+			'Stage is stale: .crust/ holds a package build, but package.json crust.artifact is "binary".\n  Run `crust build`, which stages the artifact in crust.artifact.',
+		);
+		expect(() => assertStageMatchesProject(projectDir, manifest)).not.toThrow();
+
+		writeProject({ artifact: "package" });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			'holds a binary build, but package.json crust.artifact is "package".',
+		);
+		expect(() => assertStageMatchesProject(projectDir, packageStage)).not.toThrow();
 	});
 
 	it("validates a root-only Node manifest and publishes just the root", async () => {

@@ -8,6 +8,7 @@ import { isWithin } from "@crustjs/utils/path";
 import { runProcess, which } from "@crustjs/utils/process";
 import type { RunProcessOptions, RunProcessResult } from "@crustjs/utils/process";
 
+import type { ArtifactKind } from "./artifact-kinds.ts";
 import { readCrustConfig } from "./build.ts";
 import { validatePackageIdentity } from "./distribute.ts";
 import type { LineIO } from "./distribute.ts";
@@ -18,6 +19,7 @@ import type { TargetTable } from "./targets.ts";
 type PublishManifest = {
 	version: string;
 	runtime: "bun" | "node";
+	artifact: ArtifactKind;
 	root: { name: string; dir: string; bins: Array<string> };
 	packages: Array<{
 		/** Platform alias, such as `linux-x64`. */
@@ -64,6 +66,7 @@ function assertPublishManifest(value: JsonValue): asserts value is PublishManife
 		!isJsonObject(value) ||
 		!isNonemptyString(value.version) ||
 		(value.runtime !== "bun" && value.runtime !== "node") ||
+		(value.artifact !== "package" && value.artifact !== "binary") ||
 		!isJsonObject(value.root) ||
 		!isNonemptyString(value.root.name) ||
 		!isNonemptyString(value.root.dir) ||
@@ -149,11 +152,11 @@ export function readPublishManifest(stageDir: string): PublishManifest {
 }
 
 /**
- * Rejects a stage built before the project's name or version changed, which
- * would publish the old release, and binaries that are not a release: a
- * binary release ships exactly the targets in package.json `crust.targets`,
- * which it requires, while `crust build` stages only this machine's target
- * without it and `--target` stages the ones it names.
+ * Rejects a stage built before the project's name, version, or package.json
+ * `crust.artifact` changed, which would publish the old release, and binaries
+ * that are not a release: a binary release ships exactly the targets in
+ * package.json `crust.targets`, which it requires, while `crust build` stages
+ * only this machine's target without it and `--target` stages the ones it names.
  */
 export function assertStageMatchesProject(projectDir: string, manifest: PublishManifest): void {
 	const packageJsonPath = join(projectDir, "package.json");
@@ -173,10 +176,20 @@ export function assertStageMatchesProject(projectDir: string, manifest: PublishM
 			`Stage is stale: .crust/ holds ${manifest.root.name}@${manifest.version}, but package.json is ${jsonText(name)}@${jsonText(version)}.\n  Run \`crust build\` before \`crust publish\`.`,
 		);
 	}
-	if (manifest.packages.length === 0 || !isJsonObject(project)) {
+	if (!isJsonObject(project)) {
 		return;
 	}
-	const configured = readCrustConfig(project).targets;
+	const config = readCrustConfig(project);
+	// Staged with `--artifact`, or before crust.artifact changed.
+	if (config.artifact !== undefined && config.artifact !== manifest.artifact) {
+		throw new Error(
+			`Stage is stale: .crust/ holds a ${manifest.artifact} build, but package.json crust.artifact is "${config.artifact}".\n  Run \`crust build\`, which stages the artifact in crust.artifact.`,
+		);
+	}
+	if (manifest.artifact === "package") {
+		return;
+	}
+	const configured = config.targets;
 	const staged = new Set(manifest.packages.map((pkg) => pkg.target));
 	if (manifest.runtime === "node") {
 		assertStagedTargets(NODE_TARGETS, configured, staged);
