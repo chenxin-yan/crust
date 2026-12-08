@@ -48,7 +48,16 @@ export function keptAllReason(kept: ReadonlyArray<string>): string | undefined {
 	return kept.map(keptEntry).find((entry) => entry.file === undefined)?.reason;
 }
 
-type TreeRow = { lead: string; lazy: boolean; name: string; note: string };
+/** When a command's code loads: on use, at startup, or as its Extension decides, which the build does not check. */
+type Load = "lazy" | "eager" | "extension";
+
+const MARK: Record<Load, string> = {
+	lazy: green("○"),
+	eager: yellow("●"),
+	extension: dim("·"),
+};
+
+type TreeRow = { lead: string; load: Load; name: string; note: string };
 
 /**
  * The command tree of one bin, as `next build` prints routes: one row per command with whether
@@ -57,9 +66,10 @@ type TreeRow = { lead: string; lazy: boolean; name: string; note: string };
  * as `discoverLazyCommands` returns it).
  *
  * A command loads on use when its module is one of `loads.lazy`, and at startup when its module
- * is one of `loads.startup`. Any other loads with its parent: a command made with `.command()` or
- * added by an Extension has no project module, and a module the bundler's graph does not hold was
- * loaded by whatever defined the parent.
+ * is one of `loads.startup`. One an Extension added from outside the project is marked as that:
+ * the Extension loads at startup, but what its commands load, and when, is its own business. Any
+ * other loads with its parent: a command made with `.command()` has no module, and a module the
+ * bundler's graph does not hold was loaded by whatever defined the parent.
  */
 export function commandTreeLines(
 	root: CommandSnapshot,
@@ -74,7 +84,7 @@ export function commandTreeLines(
 		node: CommandSnapshot,
 		path: ReadonlyArray<string>,
 		indent: string,
-		parentLazy: boolean,
+		parent: Load,
 	): void => {
 		const children = Object.entries(node.subCommands);
 		for (const [index, [name, child]] of children.entries()) {
@@ -88,18 +98,20 @@ export function commandTreeLines(
 				!/[\\/]node_modules[\\/]/.test(defined)
 					? defined
 					: undefined;
-			const lazy =
+			const load: Load =
 				file !== undefined && loads.lazy.has(file)
-					? true
+					? "lazy"
 					: file !== undefined && loads.startup.has(file)
-						? false
-						: parentLazy;
+						? "eager"
+						: file === undefined && child.extension !== undefined
+							? "extension"
+							: parent;
 			const top = path.length === 0;
 			// The first row opens the tree, as the last closes it.
 			const branch = top && index === 0 ? (last ? "─" : "┌") : last ? "└" : "├";
 			rows.push({
 				lead: `${indent}${branch} `,
-				lazy,
+				load,
 				name,
 				// An Extension's id once, on the command it added, not on each command below it.
 				note:
@@ -109,25 +121,27 @@ export function commandTreeLines(
 							: ""
 						: relative(cwd, file),
 			});
-			walk(child, at, `${indent}${last ? " " : "│"} `, lazy);
+			walk(child, at, `${indent}${last ? " " : "│"} `, load);
 		}
 	};
 	// The root is the entry, which loads at startup.
-	walk(root, [], "", false);
+	walk(root, [], "", "eager");
 	if (rows.length === 0) {
 		return [];
 	}
 	const nameWidth = Math.max(...rows.map((row) => stringWidth(row.lead) + stringWidth(row.name)));
 	const lines = [`${bold("Commands")} ${dim(`· ${root.meta.name}`)}`];
-	for (const { lead, lazy, name, note } of rows) {
+	for (const { lead, load, name, note } of rows) {
 		const pad = " ".repeat(nameWidth - stringWidth(lead) - stringWidth(name) + 2);
-		lines.push(
-			`${dim(lead)}${lazy ? green("○") : yellow("●")} ${name}${note ? `${pad}${dim(note)}` : ""}`,
-		);
+		lines.push(`${dim(lead)}${MARK[load]} ${name}${note ? `${pad}${dim(note)}` : ""}`);
 	}
 	lines.push(
 		"",
-		`${green("○")} lazy ${dim("(loaded on use)")}   ${yellow("●")} eager ${dim("(loaded at startup)")}`,
+		`${MARK.lazy} lazy ${dim("(loaded on use)")}   ${MARK.eager} eager ${dim("(loaded at startup)")}${
+			rows.some((row) => row.load === "extension")
+				? `   ${MARK.extension} ${dim("from an Extension")}`
+				: ""
+		}`,
 	);
 	const entries = kept.flatMap((line) => {
 		const { file, reason } = keptEntry(line);

@@ -20,9 +20,9 @@ Commands · my-cli
 ├ ● logs         src/commands/logs.ts
 ├ ○ db           src/commands/db.ts
 │ └ ○ migrate    src/commands/db/migrate.ts
-└ ● skills       crust:skills
+└ · skills       crust:skills
 
-○ lazy (loaded on use)   ● eager (loaded at startup)
+○ lazy (loaded on use)   ● eager (loaded at startup)   · from an Extension
 
 Kept eager
   src/commands/logs.ts  runs code as it loads (const started)
@@ -30,7 +30,7 @@ Kept eager
 ✓ Staged 3 packages in .crust/ (root, linux-x64, darwin-arm64) · 1.2 s
 ```
 
-- Every command is listed with the file that defines it, or the Extension that added it, and whether it loads on use or at startup. Commands with the same name in different groups are told apart.
+- Every command is listed with the file that defines it and whether it loads on use or at startup. A command an Extension adds is marked as that, with the Extension's id: the build does not check what it loads. Commands with the same name in different groups are told apart.
 - Which command modules load on use is decided and printed once per bin, not under the first target.
 - Outputs are shown by their path from the project, with their size and build time. A runtime package's line says `code cache on` or `bytecode on`, or that it is off and why.
 - Several reasons a command module stays eager are shorter, such as `runs code as it loads (const started)`; the build guide explains each rule.

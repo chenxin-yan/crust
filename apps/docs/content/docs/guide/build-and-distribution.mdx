@@ -143,7 +143,7 @@ A module is loaded on use only when the build can show that this changes nothing
 - it compiles to the same code when loaded on use: the build loads it through a bundler plugin, which your `tsconfig.json` options such as `jsxFactory`, `jsxImportSource` or `experimentalDecorators` do not reach, so a module they change stays as it is;
 - your project sets no `crust.bunPlugins`: the build reads command names and metadata by importing your modules, which no bundler plugin reaches, so with plugins every command module stays as it is, and the build's `Commands` line says `all command modules kept eager · crust.bunPlugins is set`.
 
-Any other command module is bundled as before, and the build says why under `Kept eager`. A command an Extension adds, or one your entry defines inline with `.command()`, belongs to no command module and is always eager. The build imports each candidate module by itself, in one run, to read its commands. If that run ends before it reports, for example because a module calls `process.exit()` as it loads when your entry's set-up code has not run, every command module is bundled as before and the build's `Commands` line says so.
+Any other command module is bundled as before, and the build says why under `Kept eager`. A command your entry defines inline with `.command()` belongs to no command module and is always eager, and one an Extension adds is outside this check. The build imports each candidate module by itself, in one run, to read its commands. If that run ends before it reports, for example because a module calls `process.exit()` as it loads when your entry's set-up code has not run, every command module is bundled as before and the build's `Commands` line says so.
 
 What changes for a module loaded on use: its definitions, and the top-level code of the modules it imports, run when its command first runs instead of at startup, or not at all. A [`crust.external`](#keep-dependencies-external) package it imports statically is the exception: the bundle imports it at its top, so it still loads at startup, as it does from source. A module that throws as it loads fails only its own commands, when they run; its parent's `--help` still works. Command metadata is read when the build runs, as the Command Snapshot is. One effect the build cannot see: a dependency that a lazy module imports may do something as it loads, such as registering a global or a polyfill, that other commands relied on without importing it themselves. That now happens only when the lazy module's command runs. Set `"crust": { "lazy": false }` to bundle every module eagerly. `--no-validate` also builds without lazy command modules, because finding them imports your modules.
 
@@ -159,19 +159,20 @@ Commands · my-cli
 ├ ○ db           src/commands/db.ts
 │ ├ ○ migrate    src/commands/db/migrate.ts
 │ └ ○ seed       src/commands/db/seed.ts
-└ ● skills       crust:skills
-  ├ ● install
-  ├ ● uninstall
-  └ ● repair
+└ · skills       crust:skills
+  ├ · install
+  ├ · uninstall
+  └ · repair
 
-○ lazy (loaded on use)   ● eager (loaded at startup)
+○ lazy (loaded on use)   ● eager (loaded at startup)   · from an Extension
 
 Kept eager
   src/commands/logs.ts  runs code as it loads (const started)
 ```
 
 - Each row is a command, with the project file its `defineCommand()` call is in, or the Extension that added it. A command and its subcommand load separately when each has its own module: `my-cli db migrate` loads `db.ts` and `db/migrate.ts`, not `db/seed.ts`.
-- A command without a module of its own loads with its parent: one made with `.command()`, or one an Extension adds, which the root holds and so loads at startup.
+- A command made with `.command()` has no module of its own and loads with its parent.
+- A command an Extension adds from a dependency is marked `·`. The Extension itself loads at startup; what its commands load, and when, is the Extension's to decide, and the build does not check it.
 - `Kept eager` lists each command module that does not qualify, with the rule above it breaks. Such a module loads with whatever imports it, so below a lazy command it still stays out of startup and its row shows `○`.
 - The tree is left out when one reason keeps every command module eager, and with `crust.lazy: false` or `--no-validate`, which skip the check.
 

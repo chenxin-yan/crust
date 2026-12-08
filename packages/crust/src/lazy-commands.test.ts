@@ -312,7 +312,7 @@ const node = which("node");
 const lazyLines = (logged: ReadonlyArray<string>) =>
 	logged.flatMap((text) => {
 		const line = text.replace(/\s+\d+(?:\.\d)? m?s$/, "");
-		return /^[✓!] Commands |^[│ ]*[┌├└─] [○●] |^Kept eager$|^ {2}\S/.test(line)
+		return /^[✓!] Commands |^[│ ]*[┌├└─] [○●·] |^Kept eager$|^ {2}\S/.test(line)
 			? [line.replaceAll(/(?<=\S) {2,}/g, "  ")]
 			: [];
 	});
@@ -342,7 +342,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		`import { defineCommand } from "@crustjs/core";\n${body}export const ${name} = defineCommand("${name}", { description: "Run ${name}" }, (c) => c.action(({ stdout }) => stdout("${name}")));\n`;
 
 	// Two commands named `list`, an `.as()` copy through a barrel, a `require()`d module, a module
-	// that imports the entry, and `.command()` children: a name alone would not say which module
+	// that imports the entry, `.command()` children, and an Extension's command: a name alone would not say which module
 	// defines which, and asking a module for its exports would wait on the entry for ever.
 	it("prints each command with the module that defines it and whether it loads on use", async () => {
 		const list = (group: string, body = "") =>
@@ -364,8 +364,12 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"barrel.ts": 'export { hello } from "./hello.ts";\n',
 			"required.ts": command("required"),
 			"back.ts": command("back", 'import { label } from "./cli.ts";\nconst other = () => label;\n'),
+			"node_modules/fake-ext/package.json":
+				'{ "name": "fake-ext", "version": "1.0.0", "type": "module", "main": "index.js" }',
+			"node_modules/fake-ext/index.js":
+				'import { defineCommand, defineExtension } from "@crustjs/core";\nexport const fake = defineExtension("fake:ext").add(defineCommand("extra", {}, (c) => c.command("more", {}, (m) => m.action(() => {}))));\n',
 			"cli.ts":
-				'import { Crust } from "@crustjs/core";\nimport { db } from "./db.ts";\nimport { user } from "./user.ts";\nimport { hello } from "./barrel.ts";\nimport { back } from "./back.ts";\nconst { required } = require("./required.ts");\nexport const label = "entry";\nawait new Crust("treeapp", { description: "Tree" }).add(db, user, hello, hello.as("hi"), required, back).command("inline", {}, (c) => c.action(() => {})).execute();\n',
+				'import { Crust } from "@crustjs/core";\nimport { db } from "./db.ts";\nimport { user } from "./user.ts";\nimport { hello } from "./barrel.ts";\nimport { back } from "./back.ts";\nimport { fake } from "fake-ext";\nconst { required } = require("./required.ts");\nexport const label = "entry";\nawait new Crust("treeapp", { description: "Tree" }).add(db, user, hello, hello.as("hi"), required, back).command("inline", {}, (c) => c.action(() => {})).extend(fake).execute();\n',
 		});
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
@@ -382,7 +386,10 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"├ ○ hi  hello.ts",
 			"├ ○ required  required.ts",
 			"├ ● back  back.ts",
-			"└ ● inline",
+			"├ ● inline",
+			// Defined in a dependency: what it loads, and when, is the Extension's to decide.
+			"└ · extra  fake:ext",
+			"  └ · more",
 			"Kept eager",
 			"  back.ts  imports the entry",
 			"  user-list.ts  runs code as it loads (const started)",
