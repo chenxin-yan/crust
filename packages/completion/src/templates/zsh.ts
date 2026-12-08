@@ -313,19 +313,17 @@ export function renderZsh(
 	lines.push(
 		...helpers,
 
-		// Bootstrap line. When zsh's autoload machinery sources the file via
-		// `compdef`, it also calls the function — but if the user `source`s the
-		// file by hand (the inline `eval` install), nothing has called the
-		// entry function yet. Guard with `compdef` so the autoload path doesn't
-		// double-invoke. Pattern adapted from yargs. The autoloaded function is
-		// named after the file, `_<bin>`, which differs from `_<ident>` when the
-		// name holds `-` or `.`.
+		// Bootstrap lines. Register the entry function, so later requests call it
+		// directly rather than this file's autoloaded `_<bin>` (named after the
+		// file, so it differs from `_<ident>` when the name holds `-` or `.`).
+		// When zsh's autoload machinery runs the file for a request, also answer
+		// that request; a file the user `source`s by hand (the inline `eval`
+		// install) only registers. Pattern adapted from yargs.
 		// `binName` is validated, so the bare form is safe; we still single-
 		// quote it for readability and as defence-in-depth.
+		`compdef _${ident} ${bashSingleQuote(binName)}`,
 		`if [ "$funcstack[1]" = "_${binName}" ]; then`,
 		`\t_${ident} "$@"`,
-		"else",
-		`\tcompdef _${ident} ${bashSingleQuote(binName)}`,
 		"fi",
 	);
 
