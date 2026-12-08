@@ -84,6 +84,7 @@ const consumerFixtures = {
 		{ name: "help-only", file: "extensions-help-only.mjs" },
 		{ name: "help-version", file: "extensions-help-version.mjs", define: finishedBuildDefine },
 	],
+	"@crustjs/store": [{ name: "document-store", file: "store-document.mjs" }],
 	"@crustjs/style": [{ name: "string-width", file: "style-string-width.mjs" }],
 };
 
