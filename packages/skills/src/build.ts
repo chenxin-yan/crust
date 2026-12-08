@@ -53,16 +53,15 @@ async function writeSkillSource(
 	}
 	// A linked parent can make outDir another spelling of a guarded path.
 	const realOutDir = await realEntryOf(outDir);
-	const overlap = (a: string, b: string) => isWithin(a, b) || isWithin(b, a);
 	for (const sourceDir of options.extras ?? []) {
 		const resolved = resolvePathLike(sourceDir);
 		// outDir is replaced wholesale below: an extra inside it would be destroyed, and one around
 		// it would read the previous output as authored files. A linked extra is compared both as
 		// its own entry, which rm would unlink, and as the directory it leads to.
 		if (
-			overlap(outDir, resolved) ||
-			overlap(realOutDir, await realEntryOf(resolved)) ||
-			overlap(realOutDir, await realPathOf(resolved))
+			overlaps(outDir, resolved) ||
+			overlaps(realOutDir, await realEntryOf(resolved)) ||
+			overlaps(realOutDir, await realPathOf(resolved))
 		) {
 			throw new Error(
 				`Extra skill directory "${resolved}" and outDir "${outDir}" overlap, and outDir is replaced on every build. Keep authored skills outside the build output.`,
@@ -91,6 +90,11 @@ async function writeSkillSource(
 		await writeFile(filePath, file.content);
 	}
 	return files.map((file) => file.path);
+}
+
+/** Whether either path is or lies inside the other. */
+function overlaps(a: string, b: string): boolean {
+	return isWithin(a, b) || isWithin(b, a);
 }
 
 /** `path` with its parent resolved through symlinks but not the entry itself, which rm removes rather than follows. */

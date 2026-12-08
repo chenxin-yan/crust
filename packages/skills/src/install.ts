@@ -68,6 +68,11 @@ async function isSamePath(a: string, b: string): Promise<boolean> {
 	}
 }
 
+/** Whether either path is or lies inside the other. */
+function overlaps(a: string, b: string): boolean {
+	return isWithin(a, b) || isWithin(b, a);
+}
+
 type LinkInspection =
 	| { readonly status: "absent" }
 	| { readonly status: "conflict" }
@@ -154,12 +159,11 @@ async function linkEntry(opts: {
 		const { basename, dirname, join } = process.getBuiltinModule("node:path");
 		const { realpath, rm } = process.getBuiltinModule("node:fs/promises");
 		const entryOf = async (path: string) => join(await realpath(dirname(path)), basename(path));
-		const overlap = (a: string, b: string) => isWithin(a, b) || isWithin(b, a);
 		const removed = await entryOf(outputDir);
 		if (
-			overlap(outputDir, sourceDir) ||
-			overlap(removed, await entryOf(sourceDir)) ||
-			overlap(removed, await realpath(sourceDir))
+			overlaps(outputDir, sourceDir) ||
+			overlaps(removed, await entryOf(sourceDir)) ||
+			overlaps(removed, await realpath(sourceDir))
 		) {
 			throw new Error(
 				`Refusing to replace "${outputDir}": it overlaps the skill source "${sourceDir}" being installed.`,
