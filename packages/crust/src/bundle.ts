@@ -309,12 +309,10 @@ import { isDeepStrictEqual } from "node:util";
 const K = Symbol.for("crust.commandDefinition");
 const kept = [];
 const modules = {};
-// Without the properties set to undefined, which JSON leaves out and Core reads as absent.
-const set = (value) =>
-	Array.isArray(value) ? value.map(set)
-	: typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype
-		? Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [key, set(item)]))
-	: value;
+// A stub without the metadata keys set to undefined, which JSON leaves out and Core reads as
+// absent. Only those: inside a key's value an Extension may tell the two apart, as when it spreads
+// the value over its defaults.
+const set = (stub) => ({ ...stub, meta: Object.fromEntries(Object.entries(stub.meta).filter(([, value]) => value !== undefined)) });
 for (const [file, exported] of Object.entries(options.modules)) {
 	const reason = await (async () => {
 		let ns;
@@ -335,7 +333,7 @@ for (const [file, exported] of Object.entries(options.modules)) {
 			if (same) same.exportNames.push(exportName);
 			else stubs.push({ exportNames: [exportName], name: internal.name, meta: internal.meta });
 		}
-		if (!isDeepStrictEqual(JSON.parse(JSON.stringify(stubs)), set(stubs))) return "its command metadata is not plain data";
+		if (!isDeepStrictEqual(JSON.parse(JSON.stringify(stubs)), stubs.map(set))) return "its command metadata is not plain data";
 		modules[file] = stubs;
 		return undefined;
 	})();

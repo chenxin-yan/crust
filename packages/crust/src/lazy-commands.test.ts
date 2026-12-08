@@ -532,7 +532,8 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			self: `import { defineCommand } from "@crustjs/core";\nexport const self = defineCommand("self", {}, (c) => c.action(({ stdout }) => stdout(self.name)));\n`,
 			helper: `${command("helper")}export function format() {\n}\n`,
 			fallback: `import { defineCommand } from "@crustjs/core";\nexport default defineCommand("fallback", {}, (c) => c);\n`,
-			dated: `import { defineCommand } from "@crustjs/core";\nexport const dated = defineCommand("dated", { description: "d", when: [undefined] }, (c) => c);\n`,
+			// An Extension may spread its own key over defaults, where a property set to undefined counts.
+			dated: `import { defineCommand } from "@crustjs/core";\nexport const dated = defineCommand("dated", { description: "d", when: { at: undefined } }, (c) => c);\n`,
 			side: command("side", 'import "./polyfill.ts";\n'),
 			effect: command("effect", "globalThis.effect = 1;\n"),
 			backed: command("backed", 'import { ran } from "./cli.ts";\nconst other = () => ran;\n'),
