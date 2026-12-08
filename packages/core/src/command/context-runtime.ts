@@ -247,7 +247,11 @@ function createFullContextResolver(
 				);
 			}
 			origin.waitingOn.add(name);
-			return entry.promise.finally(() => origin.waitingOn.delete(name));
+			// Return the handled original: a derived `.finally()` promise would reject unhandled when
+			// a setup reads the getter (a spread) without awaiting it.
+			const stopWaiting = () => origin.waitingOn.delete(name);
+			void entry.promise.then(stopWaiting, stopWaiting);
+			return entry.promise;
 		}
 		return entry.promise;
 	};
