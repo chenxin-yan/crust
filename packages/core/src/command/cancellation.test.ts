@@ -1,7 +1,7 @@
 import { getTerminalSignal } from "@crustjs/utils/terminal";
 import { describe, expect, it, beforeEach, afterEach, onTestFinished, vi } from "vite-plus/test";
 
-import { lineSink } from "../../tests/helpers.ts";
+import { defined, lineSink } from "../../tests/helpers.ts";
 import { Crust, defineContext, defineExtension } from "../index.ts";
 
 const quiet = { stdout: { write() {} }, stderr: { write() {} } };
@@ -144,7 +144,7 @@ describe("invocation cancellation signal", () => {
 		expect(process.listenerCount("SIGTERM")).toBe(before + 1);
 		controller.abort(new DOMException("Caller cancelled.", "AbortError"));
 		// Invoke Core's listener directly: emitting a real SIGTERM would reach the test runner.
-		process.listeners("SIGTERM").at(-1)!("SIGTERM");
+		defined(process.listeners("SIGTERM").at(-1), "a SIGTERM listener")("SIGTERM");
 		released.resolve();
 
 		expect(await exitCode).toBe(130);
@@ -196,7 +196,7 @@ describe("invocation cancellation signal", () => {
 
 			await ready;
 			// Invoke Core's listener directly: emitting a real signal would reach the test runner.
-			process.listeners(name).at(-1)!(name);
+			defined(process.listeners(name).at(-1), `a ${name} listener`)(name);
 
 			expect(await exitCode).toBe(code);
 			expect(process.exitCode).toBe(code);
@@ -242,7 +242,7 @@ describe("invocation cancellation signal", () => {
 
 			await ready;
 			// Invoke Core's listener directly: emitting a real signal would reach the test runner.
-			process.listeners(name).at(-1)!(name);
+			defined(process.listeners(name).at(-1), `a ${name} listener`)(name);
 
 			expect(await exitCode).toBe(code);
 			expect(process.exitCode).toBe(code);
@@ -360,7 +360,7 @@ describe("invocation cancellation signal", () => {
 			await ready;
 			expect(process.listenerCount(name)).toBe(before + 1);
 			// Invoke Core's listener directly: emitting a real signal would reach the test runner.
-			process.listeners(name).at(-1)!(name);
+			defined(process.listeners(name).at(-1), `a ${name} listener`)(name);
 			cleanedUp.resolve();
 
 			expect(await exitCode).toBe(code);
@@ -398,7 +398,7 @@ describe("invocation cancellation signal", () => {
 
 			await started.promise;
 			// Invoke Core's listener directly: emitting a real signal would reach the test runner.
-			process.listeners(name).at(-1)!(name);
+			defined(process.listeners(name).at(-1), `a ${name} listener`)(name);
 			released.resolve();
 
 			expect(await exitCode).toBe(code);
@@ -440,7 +440,7 @@ describe("invocation cancellation signal", () => {
 		});
 		const exitCode = app.execute({ argv: [], io: quiet });
 		await ready;
-		const core = process.listeners("SIGINT").at(-1)!;
+		const core = defined(process.listeners("SIGINT").at(-1), "a SIGINT listener");
 		core("SIGINT");
 		// `npm run` relays the terminal's SIGINT: the same press arrives again immediately.
 		vi.advanceTimersByTime(1);
@@ -485,7 +485,7 @@ describe("invocation cancellation signal", () => {
 		await app.execute({ argv: [], io: quiet });
 		expect(seen).toHaveLength(4);
 		for (const signal of seen) {
-			expect(signal).toBe(seen[0]!);
+			expect(signal).toBe(defined(seen[0], "a first signal"));
 		}
 
 		seen.length = 0;

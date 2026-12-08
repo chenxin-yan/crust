@@ -6,6 +6,7 @@ import { Crust, defineCommand } from "@crustjs/core";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { reapBoundedProcesses, runBoundedProcess } from "../../../crust/tests/bounded-process.ts";
+import { defined } from "../../tests/helpers.ts";
 import type { CompletionCommand } from "../spec.ts";
 import { walkCommand } from "../walker.ts";
 import { renderBash } from "./bash.ts";
@@ -29,7 +30,9 @@ async function runBashCompletion(
 	cwd?: string,
 	pathDir?: string,
 	line = words.reduce((l, w, i) =>
-		/^[=:]$/.test(w) || /^[=:]$/.test(words[i - 1]!) ? l + w : `${l} ${w}`,
+		/^[=:]$/.test(w) || /^[=:]$/.test(defined(words[i - 1], "a word before this one"))
+			? l + w
+			: `${l} ${w}`,
 	),
 ): Promise<Array<string>> {
 	const compWordsLines = words.map((w, i) => `COMP_WORDS[${i}]=${shQuote(w)}`).join("\n");

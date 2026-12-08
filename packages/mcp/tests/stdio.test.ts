@@ -12,7 +12,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import type { McpLaunch } from "../src/index.ts";
-import { jsonObject } from "./helpers.ts";
+import { defined, jsonObject } from "./helpers.ts";
 
 const fixture = new URL("./fixtures/cli.ts", import.meta.url).pathname;
 // Source mode runs the fixture on Bun, so its config names Bun's own executable.
@@ -76,10 +76,12 @@ async function roundTrip(launch: McpLaunch, protocolVersion: typeof LEGACY | typ
 		// Commands added after mcp() are served; `mcp`, `mcp config` and `login` (`mcp: false`)
 		// never become tools, and jsonInput()'s `--input` is no tool input.
 		expect(tools.map((tool) => tool.name)).toEqual(["greet", "whoami", "slurp"]);
-		expect(tools[1]!.annotations).toEqual({ readOnlyHint: true });
-		expect(Object.keys(tools[0]!.inputSchema.properties ?? {})).toEqual(["name", "shout"]);
+		const greetTool = defined(tools[0], "the greet tool");
+		const whoamiTool = defined(tools[1], "the whoami tool");
+		expect(whoamiTool.annotations).toEqual({ readOnlyHint: true });
+		expect(Object.keys(greetTool.inputSchema.properties ?? {})).toEqual(["name", "shout"]);
 		// The env-backed flag is optional: the server's environment supplies it.
-		expect(tools[1]!.inputSchema.required).toBeUndefined();
+		expect(whoamiTool.inputSchema.required).toBeUndefined();
 		const greet = { name: "greet", arguments: { name: "world", shout: true } };
 		expect((await client.callTool(greet)).structuredContent).toEqual({
 			greeting: "HELLO WORLD",

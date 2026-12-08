@@ -3,7 +3,7 @@ import type { StandardJSONSchema, StandardSchema, StandardTyped } from "@crustjs
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { executeCrust, throughJson } from "../../tests/helpers.ts";
+import { defined, executeCrust, throughJson } from "../../tests/helpers.ts";
 import { Crust, CrustError, declareOutput, defineExtension } from "../index.ts";
 import type { InvocationOutcome } from "../index.ts";
 import { standardJsonSchema } from "../tooling.ts";
@@ -263,7 +263,9 @@ describe("CommandSnapshot.outputSchema", () => {
 			required: ["id", "role"],
 			additionalProperties: false,
 		});
-		expect(snapshot.subCommands.count!.outputSchema).toMatchObject({ type: "number" });
+		expect(defined(snapshot.subCommands.count, "the count command").outputSchema).toMatchObject({
+			type: "number",
+		});
 		expect(throughJson(snapshot).outputSchema).toEqual(snapshot.outputSchema);
 	});
 
@@ -280,7 +282,10 @@ describe("CommandSnapshot.outputSchema", () => {
 		const app = new Crust("cli")
 			.output(z.number())
 			.action(({ command, rootCommand }) => {
-				seen.push(command.outputSchema, rootCommand.subCommands.count!.outputSchema);
+				seen.push(
+					command.outputSchema,
+					defined(rootCommand.subCommands.count, "the count command").outputSchema,
+				);
 				return 1;
 			})
 			.command("count", (cmd) => cmd.output(z.string()).action(() => "1"));
@@ -301,8 +306,10 @@ describe("CommandSnapshot.outputSchema", () => {
 		const snapshot = await app.snapshot();
 
 		expect("outputSchema" in snapshot).toBe(false);
-		expect(snapshot.subCommands.opaque!.outputSchema).toBeUndefined();
-		expect(snapshot.subCommands.transformed!.outputSchema).toBeUndefined();
+		expect(defined(snapshot.subCommands.opaque, "the opaque command").outputSchema).toBeUndefined();
+		expect(
+			defined(snapshot.subCommands.transformed, "the transformed command").outputSchema,
+		).toBeUndefined();
 	});
 });
 
@@ -317,7 +324,7 @@ describe("CommandSnapshot.output", () => {
 
 		expect(snapshot.output).toBe(true);
 		expect("outputSchema" in snapshot).toBe(false);
-		expect("output" in snapshot.subCommands.plain!).toBe(false);
+		expect("output" in defined(snapshot.subCommands.plain, "the plain command")).toBe(false);
 		expect(throughJson(snapshot).output).toBe(true);
 	});
 
@@ -328,8 +335,8 @@ describe("CommandSnapshot.output", () => {
 			.action(({ command, rootCommand }) => {
 				seen.push(
 					command.output,
-					rootCommand.subCommands.count!.output,
-					rootCommand.subCommands.plain!.output,
+					defined(rootCommand.subCommands.count, "the count command").output,
+					defined(rootCommand.subCommands.plain, "the plain command").output,
 				);
 				return 1;
 			})

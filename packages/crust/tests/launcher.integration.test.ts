@@ -23,7 +23,7 @@ import { binaryFilename, generateLauncher } from "../src/launcher.ts";
 import { BUN_TARGETS } from "../src/targets.ts";
 import type { TargetInfo } from "../src/targets.ts";
 import { isRunning } from "./bounded-process.ts";
-import { hostTarget } from "./helpers.ts";
+import { defined, hostTarget } from "./helpers.ts";
 
 function hostInterpreterNamesLibc(): boolean {
 	try {
@@ -136,7 +136,7 @@ async function runSignaled(
 	terminal = false,
 ) {
 	const launcherArgs = [stageLauncher(), mode];
-	const logPath = join(tmpDir!, "child.log");
+	const logPath = join(defined(tmpDir, "the directory stageLauncher made"), "child.log");
 	const [command, args] = terminal
 		? ["python3", ["-c", PTY_HOST, process.execPath, ...launcherArgs]]
 		: [process.execPath, launcherArgs];
@@ -149,7 +149,7 @@ async function runSignaled(
 	const exited = once(launcher, "exit") as Promise<[number | null, NodeJS.Signals | null]>;
 	const timer = setTimeout(() => {
 		try {
-			process.kill(-launcher.pid!, "SIGKILL");
+			process.kill(-defined(launcher.pid, "the launcher's PID"), "SIGKILL");
 		} catch {
 			// The group already exited.
 		}
@@ -177,7 +177,9 @@ describe.skipIf(process.platform === "win32")("generated npm launcher signals", 
 	it(
 		"forwards SIGTERM sent to the launcher PID and exits with the child's code",
 		async () => {
-			const result = await runSignaled("trap", ({ pid }) => process.kill(pid!, "SIGTERM"));
+			const result = await runSignaled("trap", ({ pid }) =>
+				process.kill(defined(pid, "the launcher's PID"), "SIGTERM"),
+			);
 			expect(result).toEqual({ exitCode: 3, signal: null, log: ["got SIGTERM", "cleanup done"] });
 		},
 		TIMEOUT * 2,
@@ -186,7 +188,9 @@ describe.skipIf(process.platform === "win32")("generated npm launcher signals", 
 	it(
 		"forwards SIGINT sent to the launcher PID when no terminal is attached",
 		async () => {
-			const result = await runSignaled("trap", ({ pid }) => process.kill(pid!, "SIGINT"));
+			const result = await runSignaled("trap", ({ pid }) =>
+				process.kill(defined(pid, "the launcher's PID"), "SIGINT"),
+			);
 			expect(result).toEqual({ exitCode: 3, signal: null, log: ["got SIGINT", "cleanup done"] });
 		},
 		TIMEOUT * 2,
@@ -195,7 +199,11 @@ describe.skipIf(process.platform === "win32")("generated npm launcher signals", 
 	it.skipIf(!hasPty)(
 		"leaves terminal Ctrl-C to the child and waits for its cleanup",
 		async () => {
-			const result = await runSignaled("trap", ({ stdin }) => stdin!.write("\u0003"), true);
+			const result = await runSignaled(
+				"trap",
+				({ stdin }) => defined(stdin, "the launcher's stdin").write("\u0003"),
+				true,
+			);
 			// Exactly one SIGINT: a forwarded duplicate would force-quit a Crust CLI.
 			expect(result).toEqual({ exitCode: 3, signal: null, log: ["got SIGINT", "cleanup done"] });
 		},
@@ -207,8 +215,10 @@ describe.skipIf(process.platform === "win32")("generated npm launcher signals", 
 		async () => {
 			let samePid = false;
 			const result = await runSignaled("plain", (launcher) => {
-				samePid = readLog(join(tmpDir!, "child.log"))[0] === `ready ${launcher.pid}`;
-				process.kill(launcher.pid!, "SIGTERM");
+				samePid =
+					readLog(join(defined(tmpDir, "the directory stageLauncher made"), "child.log"))[0] ===
+					`ready ${launcher.pid}`;
+				process.kill(defined(launcher.pid, "the launcher's PID"), "SIGTERM");
 			});
 			expect(samePid).toBe(true);
 			expect(result).toEqual({ exitCode: null, signal: "SIGTERM", log: [] });
@@ -219,7 +229,9 @@ describe.skipIf(process.platform === "win32")("generated npm launcher signals", 
 	it(
 		"delivers a SIGINT sent to the whole process group once when no terminal is attached",
 		async () => {
-			const result = await runSignaled("trap", ({ pid }) => process.kill(-pid!, "SIGINT"));
+			const result = await runSignaled("trap", ({ pid }) =>
+				process.kill(-defined(pid, "the launcher's PID"), "SIGINT"),
+			);
 			expect(result).toEqual({ exitCode: 3, signal: null, log: ["got SIGINT", "cleanup done"] });
 		},
 		TIMEOUT * 2,
@@ -235,7 +247,7 @@ describe.skipIf(process.platform === "win32")("generated npm launcher signals", 
 					const launcher = spawnSync("pgrep", ["-P", String(host)], { encoding: "utf8" });
 					process.kill(Number(launcher.stdout.trim()), "SIGINT");
 					// PTY_HOST waits for one stdin byte before it reaps the launcher.
-					stdin!.end();
+					defined(stdin, "the launcher's stdin").end();
 				},
 				true,
 			);
@@ -253,7 +265,7 @@ flags = [fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_NONBLOCK for fd in (0, 1, 2)]
 open(os.environ["LAUNCHER_TEST_LOG"], "a").write("nonblocking " + ",".join("1" if f else "0" for f in flags) + "\\n")
 `,
 		);
-		const logPath = join(tmpDir!, "child.log");
+		const logPath = join(defined(tmpDir, "the directory stageLauncher made"), "child.log");
 		const result = spawnSync(process.execPath, [launcher], {
 			env: { ...process.env, LAUNCHER_TEST_LOG: logPath },
 			stdio: "pipe",
@@ -268,7 +280,7 @@ open(os.environ["LAUNCHER_TEST_LOG"], "a").write("nonblocking " + ",".join("1" i
 			`#!${process.execPath}\nconsole.log(JSON.stringify(process.env));`,
 		);
 		const env = {
-			PATH: process.env.PATH!,
+			PATH: defined(process.env.PATH, "PATH in the environment"),
 			LAUNCHER_TEST_VALUE: "value with spaces=kept",
 			LAUNCHER_TEST_EMPTY: "",
 		};

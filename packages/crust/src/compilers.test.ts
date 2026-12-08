@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { which } from "@crustjs/utils/process";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { requireTool } from "../tests/helpers.ts";
 import {
 	assertCompilerSatisfiesEngines,
 	assertTargetsBuildableWithoutBun,
@@ -18,7 +19,7 @@ afterEach(() => {
 
 describe("resolveBunBuildRunner", () => {
 	it("prefers bun on PATH and falls back to this executable as bun", () => {
-		const bun = which("bun")!;
+		const bun = requireTool("bun");
 		expect(resolveBunBuildRunner().command).toBe(bun);
 		// Only a Bun process can stand in for bun, so observe the fallback inside real Bun with no PATH.
 		const helpers = JSON.stringify(new URL("./compilers.ts", import.meta.url).href);

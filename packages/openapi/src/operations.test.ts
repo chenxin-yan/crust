@@ -2,7 +2,7 @@ import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
-import { jsonObject } from "../tests/helpers.ts";
+import { defined, jsonObject } from "../tests/helpers.ts";
 import { operations } from "./operations.ts";
 import type { Operation } from "./operations.ts";
 
@@ -413,7 +413,11 @@ describe("operations", () => {
 			"the spec",
 		);
 		const [p] = operations(spec).operations;
-		const { properties } = p!.body!.schema as { properties: object };
+		const { properties: own } = jsonObject(
+			defined(defined(p, "the operation").body, "the operation's body").schema,
+			"the body schema",
+		);
+		const properties = jsonObject(own, "the body schema's properties");
 		expect(Object.keys(properties)).toEqual(["__proto__", "name"]);
 		expect(Object.getOwnPropertyDescriptor(properties, "__proto__")?.value).toEqual({
 			type: "string",

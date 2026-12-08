@@ -5,6 +5,7 @@ import { which } from "@crustjs/utils/process";
 import { describe, expect, it } from "vite-plus/test";
 
 import { argvErrors } from "./argv-errors-fixture.ts";
+import { defined } from "./helpers.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Argv errors are runtime-independent — the tokenizer is Crust's own, so Bun
@@ -13,7 +14,7 @@ import { argvErrors } from "./argv-errors-fixture.ts";
 // ────────────────────────────────────────────────────────────────────────────
 
 const fixture = resolve(import.meta.dirname, "argv-errors-fixture.ts");
-const bun = which("bun")!;
+const bunPath = which("bun");
 
 describe("argv errors across runtimes", () => {
 	it("match between Bun and Node", async () => {
@@ -22,7 +23,7 @@ describe("argv errors across runtimes", () => {
 		expect(node[1]).toContain('Unknown flag "-z"');
 
 		const result = spawnSync(
-			bun,
+			defined(bunPath, "bun on PATH"),
 			[
 				"--input-type=module",
 				"--eval",

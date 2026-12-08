@@ -8,6 +8,7 @@ import type { Key } from "@crustjs/prompts/testing";
 import { captureExecute } from "@crustjs/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { promptConfirmation } from "./confirmation-prompt.ts";
 import { ConfirmationRequiredError, confirmation } from "./confirmation.ts";
 import { help } from "./help.ts";
@@ -161,7 +162,10 @@ describe("confirmation", () => {
 		expect((await captureExecute(scoped, ["list", "--help"])).stdout).not.toContain("--yes");
 		const snapshot = await scoped.snapshot();
 		const inputKeys = (path: "drop" | "list") =>
-			Object.keys(commandInputSchema(snapshot.subCommands[path]!, [path]).properties);
+			Object.keys(
+				commandInputSchema(defined(snapshot.subCommands[path], `the ${path} command`), [path])
+					.properties,
+			);
 		expect(inputKeys("drop")).toContain("yes");
 		expect(inputKeys("list")).not.toContain("yes");
 		expect(await captureExecute(scoped, ["list", "--input", '{"yes":true}'])).toEqual({

@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { ensureDist } from "./helpers.ts";
+import { defined, ensureDist } from "./helpers.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Startup imports — built-ins stay external even in a bundled app, and a static
@@ -29,7 +29,7 @@ function staticGraph(entry: string) {
 		for (const match of source.matchAll(
 			/^(?:import|export)\s[^"'\n]*?\bfrom\s*["']([^"']+)["']|^import\s*["']([^"']+)["']/gm,
 		)) {
-			const specifier = (match[1] ?? match[2])!;
+			const specifier = defined(match[1] ?? match[2], "an import specifier");
 			if (specifier.startsWith(".")) {
 				visit(resolve(dirname(file), specifier));
 			} else {

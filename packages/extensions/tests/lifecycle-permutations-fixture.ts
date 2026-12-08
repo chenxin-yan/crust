@@ -4,10 +4,13 @@ import { Crust, defineCommand, defineExtension } from "@crustjs/core";
 import { writeProcessOutput } from "@crustjs/utils/terminal";
 
 import { didYouMean, help, noColor, version } from "../src/index.ts";
+import { defined } from "./helpers.ts";
 
 // One argv case per process; every `.extend()` order runs in turn, separated by
 // markers on both streams, so the parent compares them byte for byte.
-const argv: Array<string> = JSON.parse(process.argv[2]!);
+const argv: Array<string> = JSON.parse(
+	defined(process.argv[2], "the argv case as the first argument"),
+);
 
 const preview = defineExtension("acme:preview")
 	.flags({ preview: { type: "boolean", description: "Show the plan" } })

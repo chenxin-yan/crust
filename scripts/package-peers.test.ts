@@ -26,7 +26,11 @@ it("every package declares the same TypeScript peer, optional except in @crustjs
 		];
 	});
 	expect(peers.length).toBeGreaterThan(0);
-	const range = peers[0]!.range;
+	const [first] = peers;
+	if (first === undefined) {
+		throw new Error("Expected a package that declares a TypeScript peer");
+	}
+	const range = first.range;
 	expect(peers).toEqual(
 		peers.map(({ name }) => ({
 			name,

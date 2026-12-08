@@ -25,6 +25,7 @@ import {
 	json,
 	metadataFor,
 	noKeyring,
+	defined,
 	rawRequest,
 	readCredentialsFile,
 	restoreTerminal,
@@ -52,6 +53,7 @@ import {
 // The client surface comes from the package root, as a consumer imports it.
 import { createAuth } from "./index.ts";
 import type {
+	AuthToken,
 	AuthWarning,
 	BrowserLoginPrompt,
 	DeviceLoginPrompt,
@@ -83,6 +85,14 @@ function recordFileReads(): Array<string> {
 		return open(path, flags, ...rest);
 	});
 	return reads;
+}
+
+/** `token` refreshed by its own `refresh`, called as a method of the token. */
+function refreshed(token: AuthToken): Promise<AuthToken> {
+	if (token.refresh === undefined) {
+		throw new Error("Expected a refresh function");
+	}
+	return token.refresh({});
 }
 
 const DEVICE = {
@@ -186,19 +196,27 @@ function browser() {
 	const onUrl = (prompt: BrowserLoginPrompt) => {
 		seen.prompt = prompt;
 		const url = new URL(prompt.url);
-		const redirectUri = url.searchParams.get("redirect_uri")!;
+		const redirectUri = defined(url.searchParams.get("redirect_uri"), "a redirect_uri parameter");
 		// Not awaited: the page is answered once login() waits for the callback.
 		seen.page = rawRequest(
 			redirectUri,
-			callbackPath(redirectUri, { code: "CODE", state: url.searchParams.get("state")! }),
+			callbackPath(redirectUri, {
+				code: "CODE",
+				state: defined(url.searchParams.get("state"), "a state parameter"),
+			}),
 		);
 		// A login that fails before the exchange drops this connection.
 		seen.page.catch(() => {});
 	};
+	/** The prompt `onUrl` was given; throws before the login showed one. */
+	const prompt = () => defined(seen.prompt, "a browser prompt");
 	return {
 		onUrl,
-		seen,
-		redirectUri: () => new URL(seen.prompt!.url).searchParams.get("redirect_uri")!,
+		prompt,
+		/** The callback page `onUrl` asked for. */
+		page: () => defined(seen.page, "a callback page request"),
+		redirectUri: () =>
+			defined(new URL(prompt().url).searchParams.get("redirect_uri"), "a redirect_uri parameter"),
 	};
 }
 
@@ -308,12 +326,12 @@ describe("login() in a browser", () => {
 		const play = browser();
 		expect(await login({ onUrl: play.onUrl, onCode: noCode })).toBeUndefined();
 		expect(await auth.token()).toMatchObject({ value: "AT", source: "login" });
-		expect((await play.seen.page!).status).toBe(200);
-		const url = new URL(play.seen.prompt!.url);
+		expect((await play.page()).status).toBe(200);
+		const url = new URL(play.prompt().url);
 		expect(url.searchParams.get("scope")).toBe("read");
 		const exchange = requests.filter((request) => request.body.get("grant_type"));
 		expect(exchange).toHaveLength(1);
-		expect(exchange[0]!.body.get("code")).toBe("CODE");
+		expect(defined(exchange[0], "a code exchange").body.get("code")).toBe("CODE");
 		expect(await isClosed(play.redirectUri())).toBe(true);
 	});
 
@@ -335,7 +353,7 @@ describe("login() in a browser", () => {
 			onCode: noCode,
 		});
 		expect(openBrowser).toHaveBeenCalledTimes(1);
-		expect(openBrowser.mock.calls[0]![0]).toBe(play.seen.prompt!.url);
+		expect(defined(openBrowser.mock.calls[0], "a call to openBrowser")[0]).toBe(play.prompt().url);
 	});
 
 	it("open() reports whether a browser was launched", async () => {
@@ -358,7 +376,7 @@ describe("login() in a browser", () => {
 		const { auth, requests } = setup(undefined, { resource });
 		const play = browser();
 		await auth.login({ onUrl: play.onUrl, onCode: noCode });
-		expect(new URL(play.seen.prompt!.url).searchParams.getAll("resource")).toEqual(resource);
+		expect(new URL(play.prompt().url).searchParams.getAll("resource")).toEqual(resource);
 		const exchange = requests.filter((request) => request.body.get("grant_type"));
 		expect(exchange.map((request) => request.body.getAll("resource"))).toEqual([resource]);
 	});
@@ -373,9 +391,9 @@ describe("login() in a browser", () => {
 			onCode: noCode,
 			page: ({ outcome }) => `<p>${outcome} at Acme</p>`,
 		});
-		expect(new URL(play.seen.prompt!.url).searchParams.get("scope")).toBe("write");
+		expect(new URL(play.prompt().url).searchParams.get("scope")).toBe("write");
 		expect(new URL(play.redirectUri()).port).toBe(String(port));
-		expect((await play.seen.page!).body).toBe("<p>success at Acme</p>");
+		expect((await play.page()).body).toBe("<p>success at Acme</p>");
 	});
 
 	it("fails with the error of a throwing onUrl and leaves no listener", async () => {
@@ -385,7 +403,10 @@ describe("login() in a browser", () => {
 		const error = await rejection(
 			auth.login({
 				onUrl: async ({ url }) => {
-					redirectUri = new URL(url).searchParams.get("redirect_uri")!;
+					redirectUri = defined(
+						new URL(url).searchParams.get("redirect_uri"),
+						"a redirect_uri parameter",
+					);
 					throw thrown;
 				},
 				onCode: noCode,
@@ -407,7 +428,10 @@ describe("login() in a browser", () => {
 		const login = auth.login({
 			signal: controller.signal,
 			onUrl: ({ url }) => {
-				redirectUri = new URL(url).searchParams.get("redirect_uri")!;
+				redirectUri = defined(
+					new URL(url).searchParams.get("redirect_uri"),
+					"a redirect_uri parameter",
+				);
 				queueMicrotask(() => controller.abort());
 				// A prompt the user never answers.
 				return new Promise<void>((_resolve, reject) => {
@@ -480,7 +504,10 @@ describe("login() in a browser", () => {
 		const login = auth.login({
 			signal: controller.signal,
 			onUrl: ({ url }) => {
-				redirectUri = new URL(url).searchParams.get("redirect_uri")!;
+				redirectUri = defined(
+					new URL(url).searchParams.get("redirect_uri"),
+					"a redirect_uri parameter",
+				);
 				setTimeout(() => controller.abort(), 20);
 			},
 			onCode: noCode,
@@ -707,7 +734,7 @@ describe("the stored login", () => {
 		expect(first).toMatchObject({ value: "AT2", source: "login" });
 		expect(tokenRequests()).toHaveLength(2);
 		expect(JSON.stringify(first)).not.toContain("AT2");
-		expect((await first.refresh!({})).value).toBe("AT3");
+		expect((await refreshed(first)).value).toBe("AT3");
 		expect(await rejection(token({ baseUrl: "https://evil.example" }))).toBeInstanceOf(
 			CredentialMismatchError,
 		);
@@ -738,7 +765,9 @@ describe("the stored login", () => {
 			"authorization_code",
 			"refresh_token",
 		]);
-		expect(tokenRequests()[1]!.body.getAll("resource")).toEqual(resource);
+		expect(defined(tokenRequests()[1], "a second token request").body.getAll("resource")).toEqual(
+			resource,
+		);
 	});
 
 	it("token() without baseUrl serves the user-info address on the issuer; with it, the origin check refuses", async () => {
@@ -825,7 +854,7 @@ describe("the stored login", () => {
 				onCode: noCode,
 			}),
 		);
-		await lock!.release();
+		await defined(lock, "the held lock").release();
 		expect(error).toBeInstanceOf(AbortError);
 		expect(world.tokenRequests()).toHaveLength(1);
 		expect(await world.auth.status()).toEqual({ source: "none", storage: noLogins });
@@ -959,7 +988,7 @@ describe("storage", () => {
 		const text = readFileSync(join(dir, "credentials.json"), "utf8");
 		expect(readCredentialsFile(join(dir, "credentials.json")).encryption).toEqual({
 			kind: "aes-256-gcm",
-			keyId: keyring.entry(app)!.keyId,
+			keyId: keyring.entry(app).keyId,
 			keyring: "napi-keyring",
 		});
 		expect(text).not.toMatch(/"AT"|"RT"/);
@@ -996,7 +1025,7 @@ describe("storage", () => {
 		const token = await auth.token({ onWarning: (warning) => warnings.push(warning) });
 		expect(token.value).toBe("AT2");
 		expect(warnings).toEqual([{ code: "plaintext-storage" }]);
-		expect((await token.refresh!({})).value).toBe("AT3");
+		expect((await refreshed(token)).value).toBe("AT3");
 		expect(warnings).toEqual([{ code: "plaintext-storage" }, { code: "plaintext-storage" }]);
 		// A token that needs no refresh writes nothing, so nothing is reported.
 		await auth.token({ onWarning: (warning) => warnings.push(warning) });
@@ -1360,7 +1389,10 @@ describe("profiles", () => {
 		expect(await rejection(profiledAuth.status())).toBeInstanceOf(CredentialStoreCorruptError);
 		const internals = credentialStoreInternals(credentialStore({ app }));
 		for (const currentProfile of [[], { server: "../work" }, { server: 7 }]) {
-			await internals.update((document) => ({ ...document!, currentProfile }));
+			await internals.update((document) => ({
+				...defined(document, "a credentials document"),
+				currentProfile,
+			}));
 			expect(await rejection(profiledAuth.token())).toBeInstanceOf(CredentialStoreCorruptError);
 			expect(await rejection(profiledAuth.profiles.list())).toBeInstanceOf(
 				CredentialStoreCorruptError,
@@ -1439,13 +1471,14 @@ describe("profiles", () => {
 		const internals = credentialStoreInternals(store);
 		// The work login copied to the key of "moved": its identity does not match the key.
 		await internals.update((document) => {
-			const entry = Object.entries(document!.records).find(([name]) => name.startsWith("work#"));
+			const current = defined(document, "a credentials document");
+			const entry = Object.entries(current.records).find(([name]) => name.startsWith("work#"));
 			if (!entry) {
 				throw new Error("The fixture has no work login");
 			}
 			const [key, record] = entry;
 			const moved = key.replace("work#", "moved#");
-			return { ...document!, records: { ...document!.records, [moved]: record } };
+			return { ...current, records: { ...current.records, [moved]: record } };
 		});
 		expect(await auth.profiles.list()).toEqual([{ name: "work", current: true }]);
 	});
@@ -1456,16 +1489,14 @@ describe("profiles", () => {
 		const internals = credentialStoreInternals(credentialStore({ app }));
 		const copy = (name: string, value: (raw: JsonObject) => JsonObject) =>
 			internals.update((document) => {
-				const entry = Object.entries(document!.records).find(([k]) => k.startsWith("personal#"));
+				const current = defined(document, "a credentials document");
+				const entry = Object.entries(current.records).find(([k]) => k.startsWith("personal#"));
 				if (!entry || !isJsonObject(entry[1])) {
 					throw new Error("The fixture has no personal login");
 				}
 				const [key, raw] = entry;
 				const target = key.replace("personal#", `${name}#`);
-				return {
-					...document!,
-					records: { ...document!.records, [target]: value(raw) },
-				};
+				return { ...current, records: { ...current.records, [target]: value(raw) } };
 			});
 		await copy("work", (raw) => raw);
 		await copy("broken", (raw) => ({ ...raw, secret: { accessToken: 7 } }));
@@ -1541,7 +1572,7 @@ describe("profiles", () => {
 		const { token } = work;
 		const workToken = await token();
 		expect(workToken.value).toBe("AT2");
-		expect((await workToken.refresh!({})).value).toBe("AT3");
+		expect((await refreshed(workToken)).value).toBe("AT3");
 		expect((await auth.token()).value).toBe("AT1");
 		expect(tokenRequests().map((request) => request.body.get("grant_type"))).toEqual([
 			"authorization_code",
@@ -1661,7 +1692,7 @@ describe("profiles", () => {
 		await signIn(auth.profile("work"));
 		const internals = credentialStoreInternals(credentialStore({ app }));
 		await internals.update((stored) => ({
-			...stored!,
+			...defined(stored, "a credentials document"),
 			currentProfile: JSON.parse('{"__proto__":"other"}'),
 		}));
 		await auth.profiles.use("work");
@@ -1677,9 +1708,7 @@ describe("profiles", () => {
 		const personal = auth.profile("personal");
 		await signIn(personal);
 		await auth.profiles.use("work");
-		await (
-			await personal.token()
-		).refresh!({});
+		await refreshed(await personal.token());
 		await personal.logout();
 		expect((await auth.status()).profile).toEqual({ name: "work", via: "current" });
 		await auth.profile("work").logout();

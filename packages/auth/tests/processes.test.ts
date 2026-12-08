@@ -5,7 +5,7 @@
 // Token sources in separate Node and Bun processes over one credentials file, with real
 // lock files and a real authorization server on the loopback.
 import { spawn, spawnSync } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
+import type { ChildProcessByStdio } from "node:child_process";
 import { once } from "node:events";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -13,6 +13,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Readable } from "node:stream";
 
 import { isJsonObject } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
@@ -21,7 +22,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { defineServers } from "../src/config.ts";
 import { credentialStore } from "../src/credentials.ts";
 import { createTokenSource } from "../src/token-source.ts";
-import { keyringEntry, loginTokens, readCredentialsFile } from "./helpers.ts";
+import { defined, keyringEntry, loginTokens, readCredentialsFile } from "./helpers.ts";
 
 const script = join(import.meta.dirname, "fixtures", "tokens.ts");
 const cleanup: Array<() => void> = [];
@@ -108,11 +109,14 @@ async function authorizationServer(
 const until = (check: () => boolean) =>
 	vi.waitFor(() => expect(check()).toBe(true), { timeout: 30_000, interval: 20 });
 
+/** A fixture process: no stdin, and both outputs piped. */
+type Spawned = ChildProcessByStdio<null, Readable, Readable>;
+
 const STILL_WAITING = "(still waiting for the lock)";
 
 /** What `spawned` printed when it exited within `ms`; {@link STILL_WAITING} when it still runs, as one waiting for a lock does. */
 async function printedWithin(
-	spawned: ChildProcess,
+	spawned: Spawned,
 	printed: Promise<string>,
 	ms: number,
 ): Promise<string> {
@@ -143,7 +147,7 @@ async function loggedIn(issuer: string, expiresAt?: number) {
 	return { root, source };
 }
 
-function child(runtime: string, args: Array<string>, root: string): ChildProcess {
+function child(runtime: string, args: Array<string>, root: string): Spawned {
 	const spawned = spawn(runtime, [script, ...args], {
 		env: { ...process.env, XDG_STATE_HOME: root, LOCALAPPDATA: root },
 		stdio: ["ignore", "pipe", "pipe"],
@@ -161,11 +165,11 @@ const credentialsFile = () => credentialStore({ app: "acme" }).path;
 const keyWrites = (keyring: string) =>
 	readFileSync(`${keyring}.writes`, "utf8").trim().split("\n").length;
 
-async function output(spawned: ChildProcess): Promise<string> {
+async function output(spawned: Spawned): Promise<string> {
 	let text = "";
 	let errors = "";
-	spawned.stdout!.on("data", (chunk: Buffer) => (text += chunk));
-	spawned.stderr!.on("data", (chunk: Buffer) => (errors += chunk));
+	spawned.stdout.on("data", (chunk: Buffer) => (text += chunk));
+	spawned.stderr.on("data", (chunk: Buffer) => (errors += chunk));
 	if (spawned.exitCode === null && spawned.signalCode === null) {
 		await once(spawned, "exit");
 	}
@@ -253,7 +257,7 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		const { root, source } = await loggedIn(as.issuer);
 		const holder = child(runtime, ["hold", as.issuer], root);
 		await new Promise<void>((resolve) => {
-			holder.stdout!.once("data", () => resolve());
+			holder.stdout.once("data", () => resolve());
 		});
 		holder.kill("SIGKILL");
 		await once(holder, "exit");
@@ -265,10 +269,10 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		const as = await authorizationServer(0);
 		const { root } = await loggedIn(as.issuer);
 		const keyring = join(root, "keyring");
-		const [a, b] = ["a", "b"].map((profile) =>
+		const logins = ["a", "b"].map((profile) =>
 			child(runtime, ["login", as.issuer, "acme", profile, keyring, "300"], root),
 		);
-		expect(await Promise.all([output(a!), output(b!)])).toEqual(["ok", "ok"]);
+		expect(await Promise.all(logins.map(output))).toEqual(["ok", "ok"]);
 		expect(keyWrites(keyring)).toBe(1);
 		const document = readCredentialsFile(credentialsFile());
 		expect(document.encryption).toEqual({
@@ -279,7 +283,9 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		// The default profile logged in before the keyring and stayed plaintext; its expired
 		// login's refresh encrypts it.
 		const plain = Object.entries(document.records).find(([key]) => key.startsWith("default#"));
-		expect(plain![1]).toMatchObject({ secret: { accessToken: "AT1" } });
+		expect(defined(plain, "a record of the default profile")[1]).toMatchObject({
+			secret: { accessToken: "AT1" },
+		});
 		const readers = ["a", "b", "default"].map((profile) =>
 			child(runtime, ["read", as.issuer, "acme", profile, keyring], root),
 		);
@@ -312,7 +318,7 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		const before = readFileSync(file, "utf8");
 		const killed = child(runtime, ["login-hang", as.issuer, "acme", "a", keyring], root);
 		await new Promise<void>((resolve) => {
-			killed.stdout!.once("data", () => resolve());
+			killed.stdout.once("data", () => resolve());
 		});
 		killed.kill("SIGKILL");
 		await once(killed, "exit");
@@ -351,16 +357,16 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		await until(() => existsSync(`${keyring}.late`));
 		killed.kill("SIGKILL");
 		await once(killed, "exit");
-		const run = async (args: Array<string>) =>
-			output(child(runtime, [args[0]!, as.issuer, "acme", "b", keyring, ...args.slice(1)], root));
+		const run = async (mode: string) =>
+			output(child(runtime, [mode, as.issuer, "acme", "b", keyring], root));
 		// The next process takes over the dead creator's lock and creates its own key.
-		expect(await run(["login"])).toBe("ok");
-		expect(await run(["read"])).toBe("AT_b");
+		expect(await run("login")).toBe("ok");
+		expect(await run("read")).toBe("AT_b");
 		// The killed creator's write lands after all.
 		copyFileSync(`${keyring}.late`, keyring);
-		expect(await run(["read"])).toBe("login-required:key-mismatch");
-		expect(await run(["login"])).toBe("ok");
-		expect(await run(["read"])).toBe("AT_b");
+		expect(await run("read")).toBe("login-required:key-mismatch");
+		expect(await run("login")).toBe("ok");
+		expect(await run("read")).toBe("AT_b");
 		expect(keyWrites(keyring)).toBe(2);
 	}, 90_000);
 

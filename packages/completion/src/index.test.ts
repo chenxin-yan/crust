@@ -8,6 +8,7 @@ import { captureExecute } from "@crustjs/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
+import { defined } from "../tests/helpers.ts";
 import {
 	completion,
 	renderBashCompletion,
@@ -66,7 +67,11 @@ describe("completion", () => {
 			].join("\n"),
 		);
 		// A man page and generated skills reflow a body, which would run the lines together.
-		const [section] = (await app.snapshot()).subCommands["shell-completion"]!.meta.sections ?? [];
+		const command = defined(
+			(await app.snapshot()).subCommands["shell-completion"],
+			"the shell-completion command",
+		);
+		const [section] = command.meta.sections ?? [];
 		expect(section?.only).toEqual(["crust:help"]);
 	});
 

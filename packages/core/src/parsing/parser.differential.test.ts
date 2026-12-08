@@ -3,7 +3,7 @@ import type { ParseArgsOptionDescriptor } from "node:util";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeNode } from "../../tests/helpers.ts";
+import { defined, makeNode } from "../../tests/helpers.ts";
 import { CrustError } from "../errors.ts";
 import type { CommandValues, FlagDef, FlagsDef } from "../types.ts";
 import { parseArgs } from "./parser.ts";
@@ -115,7 +115,10 @@ function oracleOutcome(flags: FlagsDef, argv: Array<string>): Outcome {
 				nodeParseArgs({ ...config, args: argv.slice(0, token.index), strict: true });
 				return {
 					error: `Flag "${previous.rawName}" does not take a value.`,
-					details: { flag: spellings.get(previous.name)!.canonical, reason: "unexpected-value" },
+					details: {
+						flag: defined(spellings.get(previous.name), `the spelling ${previous.name}`).canonical,
+						reason: "unexpected-value",
+					},
 				};
 			}
 			if (!token.rawName.startsWith("--no-")) {
@@ -144,7 +147,7 @@ function oracleOutcome(flags: FlagsDef, argv: Array<string>): Outcome {
 			if (token.kind === "positional") {
 				positionals.push(token.value);
 			} else {
-				const { canonical, def } = spellings.get(token.name)!;
+				const { canonical, def } = defined(spellings.get(token.name), `the spelling ${token.name}`);
 				const value = def.type === "boolean" ? !token.rawName.startsWith("--no-") : token.value;
 				const existing = values[canonical];
 				values[canonical] = def.multiple
@@ -172,9 +175,9 @@ function oracleOutcome(flags: FlagsDef, argv: Array<string>): Outcome {
 			throw error;
 		}
 		const [, spelling = "", problem] = invalid;
-		const flag = spellings.get(spelling)!.canonical;
+		const { canonical: flag, def } = defined(spellings.get(spelling), `the spelling ${spelling}`);
 		if (problem === "does not take an argument") {
-			const hint = negatable(spellings.get(spelling)!.def)
+			const hint = negatable(def)
 				? `write --${flag} or --no-${flag}`
 				: `write --${flag}, or leave it out`;
 			return {
@@ -219,7 +222,8 @@ interface SharedFields {
 }
 
 function generateFlags(random: () => number): FlagsDef {
-	const pick = <T>(items: Array<T>) => items.splice(Math.floor(random() * items.length), 1)[0]!;
+	const pick = <T>(items: Array<T>) =>
+		defined(items.splice(Math.floor(random() * items.length), 1)[0], "an item to pick");
 	const names = [...NAMES];
 	const shorts = [...SHORTS];
 	const aliases = [...ALIASES];
@@ -248,7 +252,8 @@ function generateFlags(random: () => number): FlagsDef {
 }
 
 function generateArgv(random: () => number, flags: FlagsDef): Array<string> {
-	const pick = <T>(items: ReadonlyArray<T>) => items[Math.floor(random() * items.length)]!;
+	const pick = <T>(items: ReadonlyArray<T>) =>
+		defined(items[Math.floor(random() * items.length)], "an item to pick");
 	const longs = [...Object.keys(flags), ...Object.values(flags).flatMap((d) => d.aliases ?? [])];
 	// Shorts include long spellings of one character, unknown `z`, and a stray `=`.
 	const shorts = [...longs.filter((s) => s.length === 1), ...SHORTS, "z", "="];

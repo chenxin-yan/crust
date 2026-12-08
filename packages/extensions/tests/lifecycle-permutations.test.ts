@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 import { which } from "@crustjs/utils/process";
 import { describe, expect, it } from "vite-plus/test";
 
+import { defined } from "./helpers.ts";
+
 // Every `.extend()` order of {noColor, help, version, didYouMean, a flag handler, a setup,
 // a preRun gate, a postRun wrap} must produce the same bytes and exit code. Not every
 // permutation: the fixture runs each rotation of the list and its reverse (every relative
@@ -12,7 +14,7 @@ import { describe, expect, it } from "vite-plus/test";
 // (stdout and stderr then share the PTY).
 
 const fixture = resolve(import.meta.dirname, "lifecycle-permutations-fixture.ts");
-const bun = which("bun")!;
+const bunPath = which("bun");
 // util-linux `script` syntax; BSD/macOS `script` takes different arguments.
 const script = process.platform === "linux" ? which("script") : undefined;
 
@@ -30,7 +32,10 @@ function splitRuns(stream: string): Array<Run> {
 		if (previous) {
 			runs.push({ order: previous.order, output: stream.slice(previous.start, match.index) });
 		}
-		previous = { order: match[1]!, start: match.index + match[0].length };
+		previous = {
+			order: defined(match[1], "an order in the marker"),
+			start: match.index + match[0].length,
+		};
 	}
 	if (previous) {
 		runs.push({ order: previous.order, output: stream.slice(previous.start) });
@@ -58,7 +63,7 @@ function summarize(outputs: Map<string, Array<string>>) {
 }
 
 function runPiped(argv: ReadonlyArray<string>) {
-	const result = spawnSync(bun, [fixture, JSON.stringify(argv)], {
+	const result = spawnSync(defined(bunPath, "bun on PATH"), [fixture, JSON.stringify(argv)], {
 		encoding: "utf8",
 		timeout: 120_000,
 		maxBuffer: 256 * 1024 * 1024,
@@ -69,10 +74,10 @@ function runPiped(argv: ReadonlyArray<string>) {
 }
 
 function runTty(argv: ReadonlyArray<string>) {
-	const command = [bun, fixture, JSON.stringify(argv)]
+	const command = [defined(bunPath, "bun on PATH"), fixture, JSON.stringify(argv)]
 		.map((part) => `'${part.replaceAll("'", String.raw`'\''`)}'`)
 		.join(" ");
-	const result = spawnSync(script!, ["-qec", command, "/dev/null"], {
+	const result = spawnSync(defined(script, "script on PATH"), ["-qec", command, "/dev/null"], {
 		encoding: "utf8",
 		timeout: 120_000,
 		maxBuffer: 256 * 1024 * 1024,
@@ -84,7 +89,8 @@ function runTty(argv: ReadonlyArray<string>) {
 }
 
 /** The fixture's order count: a rotation and its reverse per extension in a run's order. */
-const orderCount = (runs: ReadonlyArray<Run>) => 2 * runs[0]!.order.split(",").length;
+const orderCount = (runs: ReadonlyArray<Run>) =>
+	2 * defined(runs[0], "a run").order.split(",").length;
 const oneOutput = (count: number) => [
 	{ output: expect.any(String), count, example: expect.any(String) },
 ];
@@ -116,7 +122,7 @@ describe("Extension lifecycle is independent of .extend() order", () => {
 			const [stdout, stderr] = runPiped(argv);
 			expect(summarize(distinct(stdout))).toEqual(oneOutput(orderCount(stdout)));
 			expect(summarize(distinct(stderr))).toEqual(oneOutput(orderCount(stderr)));
-			expect(stderr[0]!.output.includes("[gate] checked")).toBe(gate);
+			expect(defined(stderr[0], "a stderr run").output.includes("[gate] checked")).toBe(gate);
 		},
 		120_000,
 	);

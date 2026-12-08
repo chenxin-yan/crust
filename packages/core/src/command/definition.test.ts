@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { unwrap } from "../../tests/helpers.ts";
+import { defined, unwrap } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { defineFlag } from "../api/flags.ts";
@@ -266,7 +266,7 @@ describe("command definitions", () => {
 		expect(configured).toEqual([]);
 
 		// Child metadata is static, so reading it does not run the recipe; the body does.
-		const good = parentCommand.subCommands.good!;
+		const good = defined(parentCommand.subCommands.good, "the good command");
 		expect(good.meta).toMatchObject({ name: "good", description: "Good", aliases: ["g"] });
 		expect(configured).toEqual([]);
 		expect(Object.keys(good.flags)).toEqual(["force"]);

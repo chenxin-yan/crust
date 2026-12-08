@@ -5,6 +5,7 @@ import { confirmation, help, json, jsonInput, schema } from "@crustjs/extensions
 import type { JsonObject } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { mcp } from "./extension.ts";
 import { toolsFromSnapshot } from "./tools.ts";
 
@@ -125,7 +126,11 @@ describe("toolsFromSnapshot", () => {
 		const { secret, local, ...rest } = snapshot.subCommands;
 		const guarded = {
 			...snapshot,
-			subCommands: { ...rest, secret: metadataOnly(secret!), local: metadataOnly(local!) },
+			subCommands: {
+				...rest,
+				secret: metadataOnly(defined(secret, "the secret command")),
+				local: metadataOnly(defined(local, "the local command")),
+			},
 		};
 		expect(toolsFromSnapshot(guarded).map((tool) => tool.name)).toEqual(["deploy"]);
 		expect(toolsFromSnapshot(guarded, { include: [["deploy"]] })).toHaveLength(1);
@@ -142,7 +147,9 @@ describe("toolsFromSnapshot", () => {
 		const snapshot = await app.snapshot();
 		const tools = toolsFromSnapshot(snapshot);
 		expect(tools.map((tool) => tool.name)).toEqual(["work"]);
-		expect(Object.keys(tools[0]!.inputSchema.properties)).toEqual(["fast"]);
+		expect(Object.keys(defined(tools[0], "the work tool").inputSchema.properties)).toEqual([
+			"fast",
+		]);
 		expect(
 			toolsFromSnapshot(snapshot, { include: [["schema"], ["mcp"], ["mcp", "config"]] }).map(
 				(tool) => tool.name,

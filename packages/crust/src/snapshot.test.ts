@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { which } from "@crustjs/utils/process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { isRunning, reapBoundedProcesses, runBoundedProcess } from "../tests/bounded-process.ts";
+import { defined, requireTool } from "../tests/helpers.ts";
 import { buildEntrypoint } from "./snapshot.ts";
 
 const coreUrl = import.meta.resolve("@crustjs/core");
@@ -82,7 +82,7 @@ describe("buildEntrypoint", () => {
 			{ "process.env.APP_RELEASE": '"1.2.3"' },
 			io,
 			directory,
-			{ command: which("bun")!, env: { ...process.env, APP_RELEASE: "from-environment" } },
+			{ command: requireTool("bun"), env: { ...process.env, APP_RELEASE: "from-environment" } },
 		);
 
 		expect(snapshot.meta).toMatchObject({
@@ -340,7 +340,7 @@ describe("buildEntrypoint", () => {
 			);
 			const pidFiles = projects.map((project) => join(project, "pids.json"));
 			for (const [index, project] of projects.entries()) {
-				const pidFile = pidFiles[index]!;
+				const pidFile = defined(pidFiles[index], "a pid file for each project");
 				await mkdir(project);
 				await writeFile(
 					join(project, "cli.ts"),

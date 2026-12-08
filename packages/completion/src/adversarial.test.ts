@@ -6,6 +6,7 @@ import { Crust, defineCommand } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { describe, expect, it } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { completion } from "./index.ts";
 import type { CompletionCommand } from "./spec.ts";
 import { renderFish } from "./templates/fish.ts";
@@ -28,7 +29,7 @@ describe("walker · validation", () => {
 			.add(defineCommand("ok", (c) => c.action(() => {})))
 			.action(() => {});
 		const snapshot = await cli.snapshot();
-		const ok = snapshot.subCommands.ok!;
+		const ok = defined(snapshot.subCommands.ok, "the ok command");
 		// Core rejects this name; the walker still guards snapshots that come from elsewhere.
 		const model = {
 			...snapshot,

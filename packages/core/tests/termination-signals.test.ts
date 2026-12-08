@@ -4,11 +4,12 @@ import { join, resolve } from "node:path";
 import { which } from "@crustjs/utils/process";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { ensureDist } from "./helpers.ts";
+import { defined, ensureDist } from "./helpers.ts";
 
 // Real signals end the process on their default action, so they are sent inside a child.
 const corePkg = resolve(import.meta.dirname, "..");
-const runtimes = [which("bun")!, ...(which("node") ? ["node"] : [])];
+const bunPath = which("bun");
+const runtimes = ["bun", ...(which("node") ? ["node"] : [])];
 
 beforeAll(ensureDist);
 
@@ -71,7 +72,9 @@ function probe(
 		AFTER?: string;
 	},
 ) {
-	return spawnSync(runtime, ["--input-type=module", "--eval", PROBE], {
+	// Looked up here, not at import: a host without Bun fails the Bun cases and still runs the Node ones.
+	const executable = runtime === "bun" ? defined(bunPath, "bun on PATH") : runtime;
+	return spawnSync(executable, ["--input-type=module", "--eval", PROBE], {
 		encoding: "utf8",
 		env: { ...process.env, ...env },
 		timeout: 10_000,

@@ -4,6 +4,7 @@ import { runInNewContext } from "node:vm";
 import { Crust, defineCommand } from "@crustjs/core";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { bearerAuth } from "./bearer-auth.ts";
 import { fetchNextPage } from "./client.ts";
 import type { ApiAuth, ApiClient, AuthAttempt } from "./client.ts";
@@ -61,11 +62,12 @@ async function withApi(auth: ApiAuth, use: (api: ApiClient) => Promise<void>) {
 
 /** An attempt with token `value` that refreshes to the next token once per call of `retry`. */
 function attempts(values: Array<string>, retries: Array<string> = []): AuthAttempt {
-	const [value, ...rest] = values;
+	const [first, ...rest] = values;
+	const value = defined(first, "a token for the attempt");
 	return {
 		headers: { authorization: `Bearer ${value}` },
 		retry: async () => {
-			retries.push(value!);
+			retries.push(value);
 			return rest.length > 0 ? attempts(rest, retries) : undefined;
 		},
 	};
@@ -92,7 +94,9 @@ describe("api client auth retry", () => {
 		await withApi(auth, async (api) => {
 			await api.fetch("/me");
 		});
-		expect(auth.mock.calls[0]![1]).toEqual({ baseUrl: "https://api.example.com/v1" });
+		expect(defined(auth.mock.calls[0], "a call of auth")[1]).toEqual({
+			baseUrl: "https://api.example.com/v1",
+		});
 	});
 
 	it("retries a 401 once with the attempt retry returns, from the first hop, and keeps it for later requests and pages", async () => {
@@ -186,7 +190,7 @@ describe("api client auth retry", () => {
 					headers: { authorization: "Bearer AT1" },
 					retry: async (response) => {
 						// Holds a reader, so the stream stays locked.
-						response.body!.getReader();
+						defined(response.body, "the 401 response's body").getReader();
 						locked();
 						throw failure;
 					},
@@ -383,8 +387,9 @@ describe("bearerAuth", () => {
 			expect((await api.fetch("/me")).status).toBe(200);
 		});
 		expect(calls.map((call) => call.authorization)).toEqual(["Bearer AT1", "Bearer AT2"]);
-		expect(resolve.mock.calls[0]![0].baseUrl).toBe("https://api.example.com/v1");
-		expect(resolve.mock.calls[0]![0].signal).toBeInstanceOf(AbortSignal);
+		const [options] = defined(resolve.mock.calls[0], "a call of resolve");
+		expect(options.baseUrl).toBe("https://api.example.com/v1");
+		expect(options.signal).toBeInstanceOf(AbortSignal);
 	});
 
 	it("does not retry a credential without refresh", async () => {

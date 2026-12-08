@@ -14,7 +14,7 @@ import { readPublishManifest } from "../src/publish.ts";
 import { BUN_TARGETS } from "../src/targets.ts";
 import type { BunTarget } from "../src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
-import { hostTarget, readJsonObject } from "./helpers.ts";
+import { defined, hostTarget, readJsonObject, requireHostTarget, requireTool } from "./helpers.ts";
 
 /** Staged platform binary for a Bun target: `.crust/<alias>/bin/<command>-<target>`. */
 function stagedBunBinary(projectDir: string, command: string, target: BunTarget): string {
@@ -107,7 +107,7 @@ await new Crust("${name}").extend(hook).action(({ stdout }) => stdout("running $
 	it.skipIf(hostTarget() === null || which("node") === null)(
 		"builds two bin entries into their own launchers and binaries with merged artifacts",
 		async () => {
-			const host = hostTarget()!;
+			const host = requireHostTarget();
 			const projectDir = join(tmpDir, "two-entries");
 			mkdirSync(join(projectDir, "src"), { recursive: true });
 			// Names differ from the package name and the source filenames. Each entry's
@@ -153,7 +153,7 @@ await new Crust("${name}").extend(hook).action(({ stdout }) => stdout("running $
 				"bin",
 			);
 			const staged = readPublishManifest(join(projectDir, ".crust"));
-			expect(staged.packages[0]!.bins).toEqual({
+			expect(defined(staged.packages[0], "a staged platform package").bins).toEqual({
 				greet: `bin/greet-${host}${host.includes("windows") ? ".exe" : ""}`,
 				"admin-tool": `bin/admin-tool-${host}${host.includes("windows") ? ".exe" : ""}`,
 			});
@@ -167,7 +167,7 @@ await new Crust("${name}").extend(hook).action(({ stdout }) => stdout("running $
 				expect(binary.exitCode, binary.stderr).toBe(0);
 				expect(binary.stdout.trim()).toBe(`running ${command}`);
 				const launcher = await runBoundedProcess(
-					which("node")!,
+					requireTool("node"),
 					[join(projectDir, ".crust", "root", "bin", `${command}.js`)],
 					{ cwd: projectDir, timeout: 50_000 },
 				);
@@ -212,7 +212,7 @@ await new Crust("collision-cli")
 	it.skipIf(hostTarget() === null)(
 		"applies --env-file to validation and embeds PUBLIC_ constants only",
 		async () => {
-			const host = hostTarget()!;
+			const host = requireHostTarget();
 			vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 			writeFileSync(
 				join(tmpDir, "src", "env-cli.ts"),
@@ -295,7 +295,7 @@ await new Crust("release-cli", { version: release })
 			expect(exitCode, stderr).toBe(0);
 			// A run-time variable of the same name cannot change a constant.
 			const run = await runBoundedProcess(
-				which("bun")!,
+				requireTool("bun"),
 				[join(tmpDir, ".crust", "root", "bin", "release-cli.js")],
 				{ cwd: tmpDir, env: { APP_RELEASE: "run-time", APP_CHANNEL: "run-time" }, timeout: 10_000 },
 			);
@@ -343,7 +343,7 @@ await new Crust("dir-cli").action(() => console.log(import.meta.dirname)).execut
 			expect(built.exitCode, built.stderr).toBe(0);
 			expect(built.stdout).toContain("· code cache on");
 			const run = await runBoundedProcess(
-				which("node")!,
+				requireTool("node"),
 				[join(tmpDir, ".crust", "root", "bin", "dir-cli.js")],
 				{ cwd: tmpDir, env: {}, timeout: 10_000 },
 			);
@@ -425,7 +425,7 @@ await new Crust("marker-cli").action(() => console.log(JSON.stringify({
 		expect(existsSync(join(tmpDir, ".env.build"))).toBe(true);
 		expect(readdirSync(tmpDir).filter((name) => name.startsWith(".crust-build-"))).toEqual([]);
 
-		const outPath = stagedBunBinary(tmpDir, "marker-cli", hostTarget()!);
+		const outPath = stagedBunBinary(tmpDir, "marker-cli", requireHostTarget());
 		const run = await runBoundedProcess(outPath, [], {
 			cwd: join(tmpDir, ".crust"),
 			env: {},
@@ -457,7 +457,7 @@ describe.skipIf(hostTarget() === null)(
 		const preloadCwd = join(tmpDir, "unresolvable-preload");
 		// Crust's own staged host binary, in the crust package's .crust/, which its build
 		// task also owns and the installed-tool smoke packs.
-		const crustBinary = stagedBunBinary(crustPackageDir, "crust", hostTarget()!);
+		const crustBinary = stagedBunBinary(crustPackageDir, "crust", requireHostTarget());
 
 		beforeAll(async () => {
 			mkdirSync(preloadCwd, { recursive: true });
@@ -474,7 +474,7 @@ describe.skipIf(hostTarget() === null)(
 				const { exitCode, stderr } = await captureExecute(new Crust("test").add(buildCommand), [
 					"build",
 					"--target",
-					hostTarget()!,
+					requireHostTarget(),
 					"--no-validate",
 				]);
 				if (exitCode !== 0) {
@@ -513,7 +513,7 @@ describe.skipIf(hostTarget() === null)(
 				throw new Error(stderr);
 			}
 
-			const outPath = stagedBunBinary(projectDir, "env-cli", hostTarget()!);
+			const outPath = stagedBunBinary(projectDir, "env-cli", requireHostTarget());
 			const run = await runBoundedProcess(outPath, [], {
 				cwd: preloadCwd,
 				env: {},
@@ -552,7 +552,9 @@ await new Crust("preload-cli").action(() => {}).execute();
 			);
 			expect(stderr).toBe("");
 			expect(exitCode).toBe(0);
-			expect(existsSync(stagedBunBinary(projectDir, "preload-cli", hostTarget()!))).toBe(true);
+			expect(existsSync(stagedBunBinary(projectDir, "preload-cli", requireHostTarget()))).toBe(
+				true,
+			);
 		});
 	},
 );

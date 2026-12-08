@@ -5,6 +5,7 @@ import { captureExecute } from "@crustjs/testing";
 import { parseJsonText } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { help, renderHelp } from "./help.ts";
 import { json } from "./json.ts";
 import { noColor } from "./no-color.ts";
@@ -459,7 +460,8 @@ describe("help", () => {
 				),
 			)
 			.snapshot();
-		const plain = stripAnsi(await renderHelp(snapshot.subCommands.install!, ["app", "install"]));
+		const install = defined(snapshot.subCommands.install, "the install command");
+		const plain = stripAnsi(await renderHelp(install, ["app", "install"]));
 		expect(plain).toContain(
 			[
 				"Usage:",

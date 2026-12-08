@@ -829,8 +829,8 @@ describe("command: true", () => {
 		for (const [key, text] of [
 			["verbose", ""],
 			["tags", ",,"],
-		]) {
-			expect(await captureExecute(app, ["config", "set", key!, text!])).toMatchObject({
+		] as const) {
+			expect(await captureExecute(app, ["config", "set", key, text])).toMatchObject({
 				exitCode: 2,
 				stderr: `Error: No value for "${key}" in "${text}"; to remove it, run config unset ${key}\n`,
 			});

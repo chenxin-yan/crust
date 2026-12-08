@@ -10,6 +10,14 @@ import { vi } from "vite-plus/test";
 
 import { AGENTS } from "../src/agents.generated.ts";
 
+/** The value, or an error that names what was missing. */
+export function defined<T>(value: T | null | undefined, what: string): T {
+	if (value === null || value === undefined) {
+		throw new Error(`Expected ${what}`);
+	}
+	return value;
+}
+
 /** Unsets every variable that relocates an agent's global directory, so the host's do not leak in. */
 export function stubAgentOverridesUnset(): void {
 	for (const row of Object.values(AGENTS)) {

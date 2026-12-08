@@ -2,7 +2,7 @@ import { inspect, isDeepStrictEqual } from "node:util";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeNode } from "../../tests/helpers.ts";
+import { defined, makeNode } from "../../tests/helpers.ts";
 import { resolveTypedPath } from "../command/dispatch.ts";
 import type { CommandNode } from "../command/node.ts";
 import { resolveCommand } from "../command/router.ts";
@@ -145,7 +145,7 @@ function int(random: Random, max: number): number {
 
 function pick<T>(random: Random, pool: ReadonlyArray<T>): T {
 	// SAFETY: pools are non-empty literals or choices checked by the argument/flag generators.
-	return pool[int(random, pool.length)]!;
+	return defined(pool[int(random, pool.length)], "an item in the pool");
 }
 
 const STRINGS = [
@@ -259,7 +259,9 @@ function generateArgs(random: Random, defs: ReadonlyArray<ArgDef>) {
 		if (count === 0) {
 			continue;
 		}
-		args[def.name] = def.variadic ? items.map((item) => item.value) : items[0]!.value;
+		args[def.name] = def.variadic
+			? items.map((item) => item.value)
+			: defined(items[0], "a first item").value;
 		tokens.push(...items.map((item) => item.token));
 	}
 	return { args, tokens };
@@ -306,7 +308,9 @@ function generateFlags(random: Random, defs: Readonly<Record<string, FlagDef>>) 
 		if (count === 0) {
 			continue;
 		}
-		flags[name] = def.multiple ? items.map((item) => item.value) : items[0]!.value;
+		flags[name] = def.multiple
+			? items.map((item) => item.value)
+			: defined(items[0], "a first item").value;
 		tokens.push(...items.map((item) => item.token));
 	}
 	return { flags, tokens };

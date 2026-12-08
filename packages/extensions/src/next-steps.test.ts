@@ -3,6 +3,7 @@ import type { AnyCrust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { describe, expect, it } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { help } from "./help.ts";
 import { nextSteps } from "./next-steps.ts";
 import type { NextStepsOptions } from "./next-steps.ts";
@@ -14,7 +15,7 @@ function shellWords(line: string): Array<string> {
 	const words: Array<string> = [];
 	let word: string | undefined;
 	for (let i = 0; i < line.length; i++) {
-		const char = line[i]!;
+		const char = defined(line[i], "a character");
 		if (char === " ") {
 			if (word !== undefined) {
 				words.push(word);

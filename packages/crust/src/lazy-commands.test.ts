@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { which } from "@crustjs/utils/process";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
+import { requireTool } from "../tests/helpers.ts";
 import { build } from "./build.ts";
 import { discoverLazyCommands, execScriptBuild } from "./bundle.ts";
 import type { BundleSettings } from "./bundle.ts";
@@ -373,11 +374,12 @@ const helloModule = (platform: string) =>
 
 /** What the `resolved` command of a Node bundle prints. */
 const resolvedOutput = (bundle: string) =>
-	spawnSync(node!, [bundle, "resolved"], { encoding: "utf8", timeout: 10_000 }).stdout;
+	spawnSync(requireTool("node"), [bundle, "resolved"], { encoding: "utf8", timeout: 10_000 })
+		.stdout;
 
 /** Runs a Node bundle without colour. */
 const runBundle = (bundle: string, args: Array<string>, env: Record<string, string> = {}) => {
-	const result = spawnSync(node!, [bundle, ...args], {
+	const result = spawnSync(requireTool("node"), [bundle, ...args], {
 		encoding: "utf8",
 		timeout: 10_000,
 		env: { ...process.env, ...env, NO_COLOR: "1" },
@@ -472,7 +474,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		]);
 		const run = (...argv: Array<string>) => {
 			const { stdout, stderr } = spawnSync(
-				node!,
+				requireTool("node"),
 				[join(dir, ".crust", "root", "bin", "treeapp.js"), ...argv],
 				{
 					encoding: "utf8",
@@ -516,11 +518,15 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
 		expect(lazyLines(logged)).toEqual(["─ · hello"]);
-		const result = spawnSync(node!, [join(dir, ".crust", "root", "bin", "condapp.js"), "hello"], {
-			encoding: "utf8",
-			timeout: 10_000,
-			env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
-		});
+		const result = spawnSync(
+			requireTool("node"),
+			[join(dir, ".crust", "root", "bin", "condapp.js"), "hello"],
+			{
+				encoding: "utf8",
+				timeout: 10_000,
+				env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
+			},
+		);
 		expect(result.stdout).toBe("node\n");
 	}, 60_000);
 
@@ -545,11 +551,15 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
 		expect(lazyLines(logged)).toEqual(["─ ○ hello  hello.ts"]);
-		const result = spawnSync(node!, [join(dir, ".crust", "root", "bin", "condapp.js"), "hello"], {
-			encoding: "utf8",
-			timeout: 10_000,
-			env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
-		});
+		const result = spawnSync(
+			requireTool("node"),
+			[join(dir, ".crust", "root", "bin", "condapp.js"), "hello"],
+			{
+				encoding: "utf8",
+				timeout: 10_000,
+				env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
+			},
+		);
 		expect(result.stdout).toBe("node\n");
 	}, 60_000);
 
@@ -656,11 +666,15 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
 		expect(lazyLines(logged)).toEqual(["─ ○ hello  hello.ts"]);
 		expect(readdirSync(dir).filter((name) => name.startsWith(".crust-"))).toEqual([]);
-		const result = spawnSync(node!, [join(dir, ".crust", "root", "bin", "lazyapp.js"), "hello"], {
-			encoding: "utf8",
-			timeout: 10_000,
-			env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
-		});
+		const result = spawnSync(
+			requireTool("node"),
+			[join(dir, ".crust", "root", "bin", "lazyapp.js"), "hello"],
+			{
+				encoding: "utf8",
+				timeout: 10_000,
+				env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
+			},
+		);
 		expect(result.stdout).toBe("stable\n");
 	}, 60_000);
 
@@ -790,7 +804,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			await build({ cwd: dir, typecheck: false, validate, onLog: (text) => logged.push(text) });
 			expect(lazyLines(logged)).toEqual(line ? ["─ ○ hello  hello.ts"] : []);
 			const bin = join(dir, ".crust", "root", "bin");
-			const result = spawnSync(node!, [join(bin, "lazyapp.js"), "hello"], {
+			const result = spawnSync(requireTool("node"), [join(bin, "lazyapp.js"), "hello"], {
 				encoding: "utf8",
 				timeout: 10_000,
 				env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
@@ -851,11 +865,15 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"Kept eager",
 			"  named.ts  the name or metadata of named reads the import NAME",
 		]);
-		const result = spawnSync(node!, [join(dir, ".crust", "root", "bin", "nameapp.js"), "ship"], {
-			encoding: "utf8",
-			timeout: 10_000,
-			env: { ...process.env, APP_DEPLOY_NAME: "ship", NODE_DISABLE_COMPILE_CACHE: "1" },
-		});
+		const result = spawnSync(
+			requireTool("node"),
+			[join(dir, ".crust", "root", "bin", "nameapp.js"), "ship"],
+			{
+				encoding: "utf8",
+				timeout: 10_000,
+				env: { ...process.env, APP_DEPLOY_NAME: "ship", NODE_DISABLE_COMPILE_CACHE: "1" },
+			},
+		);
 		expect(result.stdout).toBe("ran ship\n");
 	}, 60_000);
 
@@ -893,7 +911,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"! Commands  all command modules kept eager · crust.bunPlugins is set",
 		]);
 		const result = spawnSync(
-			node!,
+			requireTool("node"),
 			[join(dir, ".crust", "root", "bin", "pluginapp.js"), "rewritten"],
 			{
 				encoding: "utf8",
@@ -998,7 +1016,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			});
 			expect(readdirSync(join(dir, "out"))).toEqual(["cli.js"]);
 			const run = (name: string) =>
-				spawnSync(target === "bun" ? bun! : node!, [outfile, name], {
+				spawnSync(target === "bun" ? requireTool("bun") : requireTool("node"), [outfile, name], {
 					encoding: "utf8",
 					timeout: 10_000,
 					env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
