@@ -124,6 +124,37 @@ describe("symlink-only skill installation", () => {
 		expect(await readFile(join(sourceDir, "SKILL.md"), "utf8")).toContain("name: demo");
 	});
 
+	it("refuses to force-replace a linked source entry named through a linked parent", async () => {
+		const project = join(tempRoot, "project");
+		const bundle = join(tempRoot, "bundles", "live");
+		await mkdir(bundle, { recursive: true });
+		await writeFile(join(bundle, "SKILL.md"), "---\nname: demo\ndescription: Demo skill\n---\n");
+		await mkdir(join(project, "skills"), { recursive: true });
+		// A foreign link at OpenClaw's project folder, reached as the source through `alias`.
+		await symlink(bundle, join(project, "skills", "demo"));
+		await symlink(project, join(tempRoot, "alias"));
+		const sourceDir = join(tempRoot, "alias", "skills", "demo");
+
+		await expect(
+			withCwd(project, () =>
+				installSkill({ sourceDir, agents: ["openclaw"], scope: "project", force: true }),
+			),
+		).rejects.toThrow("Refusing to replace");
+		expect(await readFile(join(sourceDir, "SKILL.md"), "utf8")).toContain("name: demo");
+	});
+
+	it("refuses to force-replace an agent folder inside the skill source", async () => {
+		const sourceDir = await createSource();
+		await mkdir(join(sourceDir, "commands", "demo"));
+		await writeFile(join(sourceDir, "commands", "demo", "keep.md"), "keep");
+		// `.claude/skills/demo` then names `commands/demo` inside the source.
+		await mkdir(join(tempRoot, ".claude"));
+		await symlink(join(sourceDir, "commands"), join(tempRoot, ".claude", "skills"));
+
+		await expect(projectInstall(sourceDir, true)).rejects.toThrow("Refusing to replace");
+		expect(await readFile(join(sourceDir, "commands", "demo", "keep.md"), "utf8")).toBe("keep");
+	});
+
 	it("writes nothing when an agent has no directory at the requested scope", async () => {
 		const sourceDir = await createSource();
 		const home = join(tempRoot, "home");

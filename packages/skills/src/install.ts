@@ -148,21 +148,24 @@ async function linkEntry(opts: {
 	if (inspection.status === "owned" && inspection.resolves && inspection.correct) {
 		return "up-to-date";
 	}
-	if (inspection.status === "conflict") {
-		// rm removes the entry itself, so resolve links above it but not the entry.
+	if (inspection.status !== "absent") {
+		// rm removes the entry itself, so resolve links above it but not the entry. The source is
+		// compared both as its own entry and as the directory it leads to.
 		const { basename, dirname, join } = process.getBuiltinModule("node:path");
-		const { realpath } = process.getBuiltinModule("node:fs/promises");
-		const removed = join(await realpath(dirname(outputDir)), basename(outputDir));
-		if (isWithin(outputDir, sourceDir) || isWithin(removed, await realpath(sourceDir))) {
+		const { realpath, rm } = process.getBuiltinModule("node:fs/promises");
+		const entryOf = async (path: string) => join(await realpath(dirname(path)), basename(path));
+		const overlap = (a: string, b: string) => isWithin(a, b) || isWithin(b, a);
+		const removed = await entryOf(outputDir);
+		if (
+			overlap(outputDir, sourceDir) ||
+			overlap(removed, await entryOf(sourceDir)) ||
+			overlap(removed, await realpath(sourceDir))
+		) {
 			throw new Error(
-				`Refusing to replace "${outputDir}": it holds the skill source "${sourceDir}" being installed.`,
+				`Refusing to replace "${outputDir}": it overlaps the skill source "${sourceDir}" being installed.`,
 			);
 		}
-	}
-	if (inspection.status !== "absent") {
-		await process
-			.getBuiltinModule("node:fs/promises")
-			.rm(outputDir, { recursive: true, force: true });
+		await rm(outputDir, { recursive: true, force: true });
 	}
 	await createSkillLink(skillLinkTarget(opts.target, outputDir, scope), outputDir);
 	return inspection.status === "absent" ? "installed" : "repaired";
