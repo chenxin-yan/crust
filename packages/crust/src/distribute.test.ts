@@ -9,7 +9,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import type { BuildReport } from "@crustjs/core";
 import type { JsonValue } from "@crustjs/utils/json";
@@ -628,6 +628,39 @@ describe("runDistributeBuild", () => {
 		expect(existsSync(join(stageDir, "root"))).toBe(false);
 	});
 
+	it("rejects a crust.include symlink to the lock on a first build, before the stage exists", async () => {
+		// What build has made by then without --validate: the lock, and no .crust/ or stage yet.
+		mkdirSync(join(tmpDir, ".crust.lock"));
+		mkdirSync(join(tmpDir, "assets"));
+		symlinkSync(join("..", ".crust.lock"), join(tmpDir, "assets", "link"), "dir");
+		const stageDir = join(tmpDir, ".crust.lock", "stage");
+		const plan = createPlan(
+			tmpDir,
+			{ name: "include-cli", version: "0.1.0" },
+			{ stageDir, include: ["assets"] },
+		);
+		await expect(runDistributeBuild(plan, bunDistribution(), io)).rejects.toThrow(
+			'package.json crust.include entry "assets" overlaps the build output directory',
+		);
+	});
+
+	it.skipIf(!caseInsensitive(tmpdir()))(
+		"rejects a crust.include symlink to another spelling of .crust/",
+		async () => {
+			mkdirSync(join(tmpDir, ".crust", "root"), { recursive: true });
+			mkdirSync(join(tmpDir, "assets"));
+			symlinkSync(join("..", ".CRUST"), join(tmpDir, "assets", "previous"), "dir");
+			const plan = createPlan(
+				tmpDir,
+				{ name: "include-cli", version: "0.1.0" },
+				{ stageDir: join(tmpDir, ".crust.lock", "stage"), include: ["assets"] },
+			);
+			await expect(runDistributeBuild(plan, bunDistribution(), io)).rejects.toThrow(
+				'package.json crust.include entry "assets" overlaps the build output directory',
+			);
+		},
+	);
+
 	it("rejects crust.include files that npm leaves out of published packages", async () => {
 		const base = join(tmpDir, "templates", "base");
 		mkdirSync(base, { recursive: true });
@@ -1008,3 +1041,13 @@ describe("runDistributeBuild", () => {
 		expect(staged("linux-x64")).not.toHaveProperty("engines");
 	});
 });
+
+/** Whether `dir`'s volume ignores letter case, as macOS and Windows volumes usually do. */
+function caseInsensitive(dir: string): boolean {
+	const probe = mkdtempSync(join(dir, "crust-case-"));
+	try {
+		return existsSync(join(dir, basename(probe).toUpperCase()));
+	} finally {
+		rmSync(probe, { recursive: true });
+	}
+}

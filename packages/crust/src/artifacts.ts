@@ -133,7 +133,8 @@ const NPM_DROPPED_NAME = /^\.(?:gitignore|npmignore|npmrc)$/i;
 /**
  * Walks `dir` the way the dereferencing copy will (through symlinked
  * directories) and rejects any path whose real location leaves the project
- * or lies in one of `outputDirs`, and any {@link NPM_DROPPED_NAME} name.
+ * or that resolves through one of `outputDirs` or a directory between it and
+ * the project, and any {@link NPM_DROPPED_NAME} name.
  */
 function assertResolvesInsideProject(
 	cwd: string,
@@ -142,10 +143,18 @@ function assertResolvesInsideProject(
 	outputDirs: ReadonlyArray<string>,
 ): void {
 	const realCwd = realpathSync(cwd);
-	// An output that does not exist yet (a first build) is where it will be in the real project.
-	const realOutputDirs = outputDirs.map((outputDir) =>
-		existsSync(outputDir) ? realpathSync(outputDir) : join(realCwd, relative(cwd, outputDir)),
-	);
+	// A link to `.crust.lock` before its stage exists would copy the stage into itself.
+	const protectedDirs = outputDirs.flatMap((outputDir) => {
+		const dirs: Array<string> = [];
+		for (
+			let path = outputDir;
+			path !== cwd && path !== realCwd && (isWithin(cwd, path) || isWithin(realCwd, path));
+			path = dirname(path)
+		) {
+			dirs.push(path);
+		}
+		return dirs;
+	});
 	const seen = new Set<string>();
 	const npmDropped: Array<string> = [];
 	const walk = (path: string): void => {
@@ -155,7 +164,7 @@ function assertResolvesInsideProject(
 				`package.json crust.include entry ${JSON.stringify(entry)} resolves outside the project root: ${relative(cwd, path)} -> ${real}`,
 			);
 		}
-		const output = realOutputDirs.find((outputDir) => isWithin(outputDir, real));
+		const output = protectedDirs.find((outputDir) => resolvesThrough(path, outputDir));
 		if (output !== undefined) {
 			throw new Error(
 				`package.json crust.include entry ${JSON.stringify(entry)} overlaps the build output directory ${output}, which crust build replaces: ${relative(cwd, path)} -> ${real}`,
