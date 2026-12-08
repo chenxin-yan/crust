@@ -366,7 +366,7 @@ export function buildExtensionTree(
 	const ownedKeys =
 		typeof __CRUST_BUILT__ === "undefined" ? collectOwnedKeys(extensions) : undefined;
 	let pendingSections: (() => void) | undefined;
-	// Stays pending when it throws, so every read of the documentation reports the mistake.
+	// Stays pending when it throws, so the next read of the documentation tries again.
 	const applySections = (): void => {
 		if (pendingSections) {
 			pendingSections();

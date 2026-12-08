@@ -393,6 +393,22 @@ describe("command metadata sections", () => {
 			expect((await built.snapshot()).meta.sections).toEqual([{ title: "Notes", body: "Body" }]);
 			// Once for the application, however often its documentation is read.
 			expect(calls).toBe(2);
+
+			// A read that fails leaves nothing behind, so the next one starts clean.
+			let readable = false;
+			const flaky = defineExtension("flaky").sections(() => {
+				if (!readable) {
+					throw new Error("not readable yet");
+				}
+				return [{ command: [], title: "Late", body: "Body" }];
+			});
+			const retried = new Crust("cli").extend(docs, flaky).action(() => {});
+			await expect(retried.snapshot()).rejects.toThrow("not readable yet");
+			readable = true;
+			expect((await retried.snapshot()).meta.sections).toEqual([
+				{ title: "Notes", body: "Body" },
+				{ title: "Late", body: "Body" },
+			]);
 		} finally {
 			vi.unstubAllGlobals();
 		}

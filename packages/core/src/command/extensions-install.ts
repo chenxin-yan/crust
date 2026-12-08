@@ -3,6 +3,7 @@ import type { ExtensionData } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import { normalizeSection } from "../sections.ts";
 import type { SectionOwner } from "../sections.ts";
+import type { CommandSection } from "../types.ts";
 import type { AnyCommandDefinition } from "./crust.ts";
 import type { CommandNode } from "./node.ts";
 import { contributeSection, createSnapshotProjector } from "./snapshot.ts";
@@ -54,15 +55,23 @@ export function applyExtensionSections(
 		return;
 	}
 	const authored = createSnapshotProjector(root, true)(root);
+	// Recorded only once every callback has returned: a built CLI retries a read that failed, and
+	// must not find the sections of the callbacks that had succeeded already there.
+	const staged: Array<[CommandNode, CommandSection]> = [];
 	for (const extension of extensions) {
 		if (!extension.sections) {
 			continue;
 		}
 		const owner: SectionOwner = { subject: "extension", name: extension.id };
 		for (const contribution of extension.sections(authored)) {
-			const section = normalizeSection(contribution, owner);
-			contributeSection(contributionTarget(root, contribution.command, extension), section);
+			staged.push([
+				contributionTarget(root, contribution.command, extension),
+				normalizeSection(contribution, owner),
+			]);
 		}
+	}
+	for (const [target, section] of staged) {
+		contributeSection(target, section);
 	}
 }
 
