@@ -13,7 +13,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { Crust, defineExtension } from "@crustjs/core";
 import type { AnyCrust } from "@crustjs/core";
-import { renderHelp } from "@crustjs/extensions";
+import { help, renderHelp } from "@crustjs/extensions";
 import { withTerminalIO } from "@crustjs/prompts";
 import { createPromptIO } from "@crustjs/prompts/testing";
 import { captureExecute } from "@crustjs/testing";
@@ -140,7 +140,7 @@ describe("skills extension packaged directory", () => {
 		const snapshot = await createApp().snapshot();
 
 		expect(Object.keys(snapshot.subCommands)).toEqual(["skills"]);
-		expect(await renderHelp(snapshot)).toContain("Then run `demo skills`");
+		expect(await renderHelp(snapshot)).toContain("Then run `demo skills install`");
 	});
 
 	it("registers a custom command name in place of skills", async () => {
@@ -175,7 +175,7 @@ describe("skills extension packaged directory", () => {
 			`Packaged skills not found at "${join(packageRoot, ".crust", "root", "skills")}".`,
 		);
 		expect(output).toContain("Run `crust build` first.");
-		expect(output).toContain("Then run `demo agents`");
+		expect(output).toContain("Then run `demo agents install`");
 	});
 
 	/** Build hook output, keyed by artifact path with text content. */
@@ -314,14 +314,50 @@ describe("skills extension packaged directory", () => {
 		},
 	);
 
-	it.each(["skills", "skills install"])("installs every packaged skill via %s", async (command) => {
+	it("installs every packaged skill via skills install", async () => {
 		await writeSource("demo");
 		await writeSource("guide");
-		await withCwd(tempRoot, () => createApp().execute({ argv: [...command.split(" "), "--all"] }));
+		await withCwd(tempRoot, () => createApp().execute({ argv: ["skills", "install", "--all"] }));
 
 		expect((await lstat(target("demo"))).isSymbolicLink()).toBe(true);
 		expect((await lstat(target("guide"))).isSymbolicLink()).toBe(true);
 		expect(await readFile(join(target("demo"), "content.md"), "utf8")).toBe("demo\n");
+	});
+
+	// Without a terminal the prompts answer with their defaults, so a bare group that installed
+	// would write links for an agent that ran it to look around.
+	it("writes no link for bare skills, which shows the group's help", async () => {
+		await writeSource("demo");
+		const app = new Crust("demo", { description: "Demo" })
+			.extend(help(), skills({}))
+			.action(() => {});
+
+		const bare = await withCwd(tempRoot, () => captureExecute(app, ["skills"]));
+
+		expect(bare.exitCode).toBe(0);
+		expect(bare.stdout).toContain("demo skills <command>");
+		expect(bare.stdout).toContain("install");
+		await expect(lstat(target())).rejects.toThrow("ENOENT");
+		await expect(lstat(join(tempRoot, "home", ".agents", "skills", "demo"))).rejects.toThrow(
+			"ENOENT",
+		);
+
+		const installed = await withCwd(tempRoot, () =>
+			captureExecute(app, ["skills", "install", "--scope", "project"]),
+		);
+
+		expect(installed.exitCode).toBe(0);
+		expect((await lstat(target())).isSymbolicLink()).toBe(true);
+	});
+
+	it("names the subcommands for bare skills in an app without help()", async () => {
+		await writeSource("demo");
+
+		const bare = await withCwd(tempRoot, () => captureExecute(createApp(), ["skills"]));
+
+		expect(bare.exitCode).toBe(2);
+		expect(bare.stderr).toContain("Missing command. Available: install, uninstall, repair");
+		await expect(lstat(target())).rejects.toThrow("ENOENT");
 	});
 
 	/** Blocks until the named prompt is on screen; earlier prompts drain buffered keys. */
@@ -337,7 +373,7 @@ describe("skills extension packaged directory", () => {
 		await writeSource("demo");
 		await writeSource("guide");
 
-		const { harness, run } = executeWithPrompts(["skills"]);
+		const { harness, run } = executeWithPrompts(["skills", "install"]);
 		await waitForPrompt(harness, "Select skills to install");
 		// Nothing is installed, so both skills start selected; drop "guide".
 		harness.keys("down", "space", "enter");
@@ -355,7 +391,7 @@ describe("skills extension packaged directory", () => {
 			installSkill({ sourceDir: join(source, "guide"), agents: [], scope: "project" }),
 		);
 
-		const { harness, run } = executeWithPrompts(["skills"]);
+		const { harness, run } = executeWithPrompts(["skills", "install"]);
 		await waitForPrompt(harness, "Select skills to install");
 		// Only the installed "guide" starts selected; swap it for "demo".
 		harness.keys("space", "down", "space", "enter");
@@ -389,7 +425,7 @@ describe("skills extension packaged directory", () => {
 	it("uninstalls selected skills and leaves the rest linked", async () => {
 		const source = await writeSource("demo");
 		await writeSource("guide");
-		await withCwd(tempRoot, () => createApp().execute({ argv: ["skills", "--all"] }));
+		await withCwd(tempRoot, () => createApp().execute({ argv: ["skills", "install", "--all"] }));
 
 		const harness = createPromptIO();
 		const run = withCwd(tempRoot, () =>
@@ -464,7 +500,7 @@ await new Crust("demo")
   .extend(skills({ autoUpdate: false }))
   .action(() => {})
   .execute({
-    argv: ["skills", "--all", "--scope", "project"],
+    argv: ["skills", "install", "--all", "--scope", "project"],
     io: { stderr: { write: (chunk) => installErrors.push(String(chunk).trimEnd()) } },
   });
 
@@ -561,7 +597,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		);
 		expect(repaired.stdout).toContain("No repairs needed [demo] (project).");
 		const reinstalled = await withCwd(tempRoot, () =>
-			captureExecute(createApp(), ["skills", "--agent", "claude-code"]),
+			captureExecute(createApp(), ["skills", "install", "--agent", "claude-code"]),
 		);
 		expect(reinstalled.stdout).toContain("No changes [demo].");
 		expect(await readlink(installed)).toBe(join("..", "..", ".agents", "skills", "demo"));
@@ -679,7 +715,9 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 
 		const output = await renderHelp(await createApp().snapshot());
 		expect(output).toContain("Agent skills:");
-		expect(output).toContain("Packaged skills could not be read.");
+		expect(output).toContain(
+			"Packaged skills could not be read. Run `demo skills install` for details.",
+		);
 		expect(output).not.toContain("Packaged skills not found");
 	});
 
@@ -689,7 +727,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		await writeFile(join(target(), "manual.md"), "unowned\n");
 
 		// No agent needs its own link, so the overwrite confirm is the only prompt.
-		const { harness, run } = executeWithPrompts(["skills"]);
+		const { harness, run } = executeWithPrompts(["skills", "install"]);
 		// The message holds a temp path, so join the rows the fake terminal wrapped it onto.
 		while (!harness.screen().replaceAll("\n", "").includes("Overwrite?")) {
 			await new Promise((resolve) => {
@@ -709,7 +747,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		const kiro = join(tempRoot, ".kiro", "skills", "demo");
 		await mkdir(kiro, { recursive: true });
 
-		const { harness, run } = executeWithPrompts(["skills"]);
+		const { harness, run } = executeWithPrompts(["skills", "install"]);
 		await waitForPrompt(harness, "Select agents to link");
 		harness.keys("space", "enter");
 		// The message holds a temp path, so join the rows the fake terminal wrapped it onto.
@@ -745,7 +783,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		await mkdir(join(tempRoot, ".claude", "skills", "demo"), { recursive: true });
 
 		const captured = await withCwd(tempRoot, () =>
-			captureExecute(createApp(), ["skills", "--all"]),
+			captureExecute(createApp(), ["skills", "install", "--all"]),
 		);
 		expect(captured.stderr).toContain("Skipped Claude Code [demo]");
 		expect(await readlink(join(tempRoot, ".kiro", "skills", "demo"))).toBe(
@@ -790,7 +828,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		await writeSource("guide");
 		await mkdir(join(tempRoot, "home", ".claude"));
 
-		const { harness, run } = executeWithPrompts(["skills", "--skill", "guide"]);
+		const { harness, run } = executeWithPrompts(["skills", "install", "--skill", "guide"]);
 		await waitForPrompt(harness, "Select agents to link");
 		harness.keys("space", "enter");
 		await run;
@@ -805,7 +843,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		await writeSource("guide");
 		await mkdir(join(tempRoot, "home", ".kiro"));
 
-		const { harness, run } = executeWithPrompts(["skills", "--agent", "claude-code"]);
+		const { harness, run } = executeWithPrompts(["skills", "install", "--agent", "claude-code"]);
 		await waitForPrompt(harness, "Select skills to install");
 		// Both start selected; drop "guide".
 		harness.keys("down", "space", "enter");
@@ -821,7 +859,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		await writeSource("demo");
 		await mkdir(target(), { recursive: true });
 
-		const captured = await executeWithoutPrompts(["skills", "--agent", "claude-code"]);
+		const captured = await executeWithoutPrompts(["skills", "install", "--agent", "claude-code"]);
 
 		expect(captured.exitCode).toBe(0);
 		expect(captured.stderr).toContain(
@@ -833,7 +871,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 
 	it.each([
 		[
-			["skills", "--all", "--agent", "universal"],
+			["skills", "install", "--all", "--agent", "universal"],
 			"--all cannot be combined with --agent or --skill.",
 		],
 		[
@@ -842,11 +880,11 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		],
 		[["skills", "uninstall", "--all", "--skill", "demo"], "--all cannot be combined with --skill."],
 		[
-			["skills", "--agent", "nope"],
+			["skills", "install", "--agent", "nope"],
 			'Unknown agent "nope" for --agent. Agent ids are listed at https://crustjs.com/docs/modules/skills#supported-agents.',
 		],
 		[
-			["skills", "--skill", "nope"],
+			["skills", "install", "--skill", "nope"],
 			'Unknown skill "nope" for --skill. Packaged skills: demo, guide.',
 		],
 		[
@@ -854,7 +892,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 			'Unknown skill "nope" for --skill. Packaged skills: demo, guide.',
 		],
 		[
-			["skills", "--agent", "eve", "--scope", "global"],
+			["skills", "install", "--agent", "eve", "--scope", "global"],
 			'Agent "eve" (Eve) has no global skills directory; use --scope project.',
 		],
 	])("rejects %j as a usage error", async (argv, message) => {
@@ -871,7 +909,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 	it("uninstalls the --skill selection without prompting", async () => {
 		const source = await writeSource("demo");
 		await writeSource("guide");
-		await executeWithoutPrompts(["skills", "--all"]);
+		await executeWithoutPrompts(["skills", "install", "--all"]);
 
 		const captured = await executeWithoutPrompts(["skills", "uninstall", "--skill", "demo"]);
 

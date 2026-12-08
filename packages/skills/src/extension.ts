@@ -239,7 +239,7 @@ async function autoRepairSkills(options: SkillOptions, io: SkillIO): Promise<voi
 		skills = loadPackagedSkills();
 	} catch (error) {
 		// A missing or invalid packaged asset must not prevent unrelated CLI commands
-		// from running; the explicit skill command surfaces the same failure loudly.
+		// from running; the explicit skill commands surface the same failure loudly.
 		if (!(error instanceof SkillSourceUnavailableError)) {
 			io.stderr(
 				yellow(
@@ -255,7 +255,7 @@ async function autoRepairSkills(options: SkillOptions, io: SkillIO): Promise<voi
 				await repairBrokenSharedLink(packagedSkill, scope);
 			} catch (error) {
 				// A failed repair (including a conflict that appeared since the check) must not abort the user's
-				// unrelated command; the explicit skill command surfaces them loudly.
+				// unrelated command; the explicit skill commands surface them loudly.
 				io.stderr(
 					yellow(
 						`Skipping skill link repair [${packagedSkill.name}]: ${error instanceof Error ? error.message : String(error)}`,
@@ -296,10 +296,10 @@ function formatSkillDocumentation(
 		// A missing or invalid packaged asset degrades the advertisement instead of
 		// failing help, matching the auto-update hook's recovery behavior.
 		if (error instanceof SkillSourceUnavailableError) {
-			return `${error.message} Then run \`${appName} ${commandName}\` to link packaged skills into an agent directory.`;
+			return `${error.message} Then run \`${appName} ${commandName} install\` to link packaged skills into an agent directory.`;
 		}
-		// No warn here: the explicit skill command fails loudly.
-		return `Packaged skills could not be read. Run \`${appName} ${commandName}\` for details.`;
+		// No warn here: the explicit skill commands fail loudly.
+		return `Packaged skills could not be read. Run \`${appName} ${commandName} install\` for details.`;
 	}
 }
 
@@ -369,7 +369,7 @@ export type SkillCommandDefinition<Command extends string = typeof DEFAULT_SKILL
 		readonly [],
 		CommandShape<
 			[],
-			SkillInstallFlags,
+			NoKeys,
 			{
 				install: CommandShape<[], SkillInstallFlags, NoKeys, void, NoKeys>;
 				uninstall: CommandShape<
@@ -749,53 +749,12 @@ const SCOPE = {
 } as const;
 const SKILL = { type: "string", multiple: true, description: SKILL_FLAG_DESCRIPTION } as const;
 
-const SCOPE_FLAG = { scope: SCOPE } as const;
-const SKILL_FLAG = { skill: SKILL } as const;
-
-// No spread or member access at module level: a bundler keeps either, and with them these
-// definitions, in a CLI that imports only `skillFiles` from the built package.
-const INSTALL_FLAGS = {
-	scope: SCOPE,
-	all: {
-		type: "boolean",
-		description: INSTALL_ALL_DESCRIPTION,
-	},
-	agent: {
-		type: "string",
-		multiple: true,
-		description: AGENT_FLAG_DESCRIPTION,
-	},
-	skill: SKILL,
-} as const;
-
-type SkillActionContext = SkillIO & {
-	flags: {
-		scope?: Scope | undefined;
-		all?: boolean | undefined;
-		agent?: ReadonlyArray<string> | undefined;
-		skill?: ReadonlyArray<string> | undefined;
-	};
-};
-
 function buildSkillCommand(commandName: string, options: SkillOptions) {
-	const install = async (context: SkillActionContext) => {
-		const { all: installAll = false, agent: agentFlag, skill: skillFlag } = context.flags;
-		if (installAll && (agentFlag || skillFlag)) {
-			throw new CrustError("PARSE", "--all cannot be combined with --agent or --skill.", {
-				flag: "all",
-			});
-		}
-		const agents = agentFlag && parseAgentFlag(agentFlag);
-		const skills = skillFlag && checkSkillFlag(skillFlag);
-		const scope = await resolveScope(context.flags.scope, options, installAll);
-		await installSkills({ scope, installAll, agents, skills, io: context });
-	};
 	return defineCommand(
 		commandName,
-		{ description: "Manage agent skill installations (shorthand for `install`)" },
+		{ description: "Manage agent skill installations" },
 		(command) =>
 			command
-				.flags(INSTALL_FLAGS)
 				.add(
 					defineCommand(
 						"install",
@@ -803,16 +762,43 @@ function buildSkillCommand(commandName: string, options: SkillOptions) {
 							description:
 								"Link packaged skills into agent directories; never removes existing links",
 						},
-						(sub) => sub.flags(INSTALL_FLAGS).action(install),
+						(sub) =>
+							sub
+								.flags({
+									scope: SCOPE,
+									all: { type: "boolean", description: INSTALL_ALL_DESCRIPTION },
+									agent: { type: "string", multiple: true, description: AGENT_FLAG_DESCRIPTION },
+									skill: SKILL,
+								})
+								.action(async (context) => {
+									const {
+										all: installAll = false,
+										agent: agentFlag,
+										skill: skillFlag,
+									} = context.flags;
+									if (installAll && (agentFlag || skillFlag)) {
+										throw new CrustError(
+											"PARSE",
+											"--all cannot be combined with --agent or --skill.",
+											{
+												flag: "all",
+											},
+										);
+									}
+									const agents = agentFlag && parseAgentFlag(agentFlag);
+									const skills = skillFlag && checkSkillFlag(skillFlag);
+									const scope = await resolveScope(context.flags.scope, options, installAll);
+									await installSkills({ scope, installAll, agents, skills, io: context });
+								}),
 					),
 				)
 				.add(
 					defineCommand("uninstall", { description: "Remove installed skill links" }, (sub) =>
 						sub
 							.flags({
-								...SCOPE_FLAG,
+								scope: SCOPE,
 								all: { type: "boolean", description: UNINSTALL_ALL_DESCRIPTION },
-								...SKILL_FLAG,
+								skill: SKILL,
 							})
 							.action(async (context) => {
 								const { all: removeAll = false, skill: skillFlag } = context.flags;
@@ -829,14 +815,13 @@ function buildSkillCommand(commandName: string, options: SkillOptions) {
 				)
 				.add(
 					defineCommand("repair", { description: "Repair installed skill links" }, (sub) =>
-						sub.flags(SCOPE_FLAG).action(async (context) => {
+						sub.flags({ scope: SCOPE }).action(async (context) => {
 							const scope = await resolveScope(context.flags.scope, options);
 							for (const packagedSkill of loadPackagedSkills()) {
 								await repairInstalledSkill(packagedSkill, scope, context);
 							}
 						}),
 					),
-				)
-				.action(install),
+				),
 	);
 }
