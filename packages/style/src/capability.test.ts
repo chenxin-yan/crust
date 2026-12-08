@@ -33,10 +33,10 @@ describe("resolveColorDepth", () => {
 	});
 
 	it("counts an output as a terminal only when its isTTY is true", () => {
-		// What a JavaScript caller can pass despite the type.
-		const notBoolean = "false" as unknown as boolean;
-		expect(resolveModifierCapability({ output: { isTTY: notBoolean } })).toBe(false);
-		expect(resolveColorDepth({ output: { isTTY: notBoolean } })).toBe("none");
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A string where `isTTY` takes a boolean, as a JavaScript caller can pass: the runtime check is under test.
+		const output = { isTTY: "false" } as never;
+		expect(resolveModifierCapability({ output })).toBe(false);
+		expect(resolveColorDepth({ output })).toBe("none");
 	});
 
 	it('`never` mode → "none"', () => {

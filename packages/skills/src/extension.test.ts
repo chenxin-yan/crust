@@ -118,6 +118,25 @@ async function linkTarget(path: string): Promise<string> {
 
 const stderrIsTTY = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
 
+/**
+ * `skills repair` from `tempRoot`, returning its stderr; the process's and the invocation's stdout
+ * both answer the opposite of the invocation's stderr.
+ */
+async function repairStderr(terminal: boolean): Promise<string> {
+	Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: !terminal });
+	const stderr: Array<string> = [];
+	await withCwd(tempRoot, () =>
+		createApp().execute({
+			argv: ["skills", "repair", "--scope", "project"],
+			io: {
+				stdout: { write: () => {}, isTTY: !terminal },
+				stderr: { write: (chunk) => void stderr.push(String(chunk)), isTTY: terminal },
+			},
+		}),
+	);
+	return stderr.join("");
+}
+
 /** Runs with an interactive, non-CI stderr, where a CLI may print most; the runner may be neither. */
 async function onTerminal<T>(run: () => Promise<T>): Promise<T> {
 	vi.stubEnv("CI", undefined);
@@ -707,21 +726,6 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		vi.stubEnv("TERM", "xterm");
 		const stdoutIsTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
 		const warning = `Skill conflict [demo]: "${installed}" is not owned by this skill. Skipping link repair.`;
-		// The process's and the invocation's stdout both answer the opposite of the invocation's stderr.
-		const repairStderr = async (stderrIsTTY: boolean) => {
-			Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: !stderrIsTTY });
-			const stderr: Array<string> = [];
-			await withCwd(tempRoot, () =>
-				createApp().execute({
-					argv: ["skills", "repair", "--scope", "project"],
-					io: {
-						stdout: { write: () => {}, isTTY: !stderrIsTTY },
-						stderr: { write: (chunk) => void stderr.push(String(chunk)), isTTY: stderrIsTTY },
-					},
-				}),
-			);
-			return stderr.join("");
-		};
 		try {
 			expect(await repairStderr(false)).toBe(`${warning}\n`);
 			expect(await repairStderr(true)).toBe(`\u001b[33m${warning}\u001b[39m\n`);
