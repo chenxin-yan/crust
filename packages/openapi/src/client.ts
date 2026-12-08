@@ -185,6 +185,13 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 20;
 // Request-body headers the Fetch standard drops when a redirect turns the request into a GET.
 const BODY_HEADERS = ["content-encoding", "content-language", "content-location", "content-type"];
+/** Credential headers: never sent to another origin, and redacted by `api preview`. */
+export const CREDENTIAL_HEADERS: ReadonlyArray<string> = [
+	"authorization",
+	"cookie",
+	"proxy-authorization",
+	"x-api-key",
+];
 
 /**
  * `response` reporting `redirected`, as `fetch()` does after following a redirect, on its clones
@@ -230,8 +237,8 @@ export function apiClientContext(
 	const builder = defineContext("api").use(...use);
 	return builder.setup(async (input) => {
 		const origin = new URL(options.baseUrl).origin;
-		// The headers the Fetch standard strips on a cross-origin redirect, plus every auth header name once `auth` ran.
-		const credentialHeaders = ["authorization", "cookie", "proxy-authorization"];
+		// `CREDENTIAL_HEADERS`, plus every auth header name once `auth` ran.
+		const credentialHeaders = [...CREDENTIAL_HEADERS];
 		let authState: Promise<AuthState> | undefined;
 		function toAuthState(result: Awaited<ReturnType<ApiAuth>>) {
 			const attempt: AuthAttempt | undefined = isAuthAttempt(result)

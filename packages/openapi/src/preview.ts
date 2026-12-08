@@ -7,7 +7,7 @@ import type { StandardJSONSchema } from "@crustjs/utils/schema";
 
 import { passThroughRequest, requestFlags } from "./api-command.ts";
 import type { ApiRequestFlags } from "./api-command.ts";
-import { baseOriginUrl } from "./client.ts";
+import { baseOriginUrl, CREDENTIAL_HEADERS } from "./client.ts";
 import { isJsonMediaType } from "./operations.ts";
 import { encode } from "./request.ts";
 import type { OperationRequest } from "./request.ts";
@@ -37,7 +37,7 @@ export interface GeneratedPreview {
 	readonly bound: ReadonlyArray<string>;
 }
 
-const REDACTED_HEADERS = new Set(["authorization", "proxy-authorization", "cookie", "x-api-key"]);
+const REDACTED_HEADERS = new Set(CREDENTIAL_HEADERS);
 
 /** The largest `--body @file` a preview reads. */
 const MAX_BODY_BYTES = 16 * 1024 * 1024;

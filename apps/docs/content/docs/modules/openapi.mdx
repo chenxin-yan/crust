@@ -156,7 +156,7 @@ Requests must stay on the base URL's origin (scheme, host, and port, after URL n
 
 - An absolute URL to another origin, including tricks such as `https://api.example.com@evil.example`, fails with a `PARSE` [`CrustError`](/docs/api/errors) naming the URL and the allowed origin, before any request.
 - `..` segments may leave the base URL's path: the boundary is the origin, not the path prefix.
-- Only redirects and `--paginate` pages may leave the origin. They must be `http:` or `https:` URLs, and are sent there without `Authorization`, `Cookie`, `Proxy-Authorization`, or any header named like an `auth` header, including values set with `-H`.
+- Only redirects and `--paginate` pages may leave the origin. They must be `http:` or `https:` URLs, and are sent there without `Authorization`, `Cookie`, `Proxy-Authorization`, `X-Api-Key`, or any header named like an `auth` header, including values set with `-H`.
 
 ### Preview a request
 

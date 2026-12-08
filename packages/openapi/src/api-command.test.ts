@@ -1802,4 +1802,24 @@ describe("the api client", () => {
 			[`${apiHost} /v1/result`]: { method: "GET", key: "secret" },
 		});
 	});
+
+	it("drops a caller's X-Api-Key on a redirect to another origin, without auth", async () => {
+		const calls = stubFetch(({ url }) =>
+			url.startsWith("https://api.example.com/")
+				? new Response(null, { status: 302, headers: { location: "https://other.example.com/" } })
+				: new Response("{}"),
+		);
+		const { exitCode } = await captureExecute(buildApp({ auth: undefined }), [
+			"api",
+			"/away",
+			"-H",
+			"X-Api-Key: mine",
+		]);
+
+		expect(exitCode).toBe(0);
+		expect(calls.map(({ url, headers }) => [url, headers["x-api-key"]])).toEqual([
+			["https://api.example.com/v1/away", "mine"],
+			["https://other.example.com/", undefined],
+		]);
+	});
 });
