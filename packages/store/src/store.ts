@@ -3,7 +3,6 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import { isErrnoException } from "@crustjs/utils/error";
-import { parseJsonText } from "@crustjs/utils/json";
 import { normalizeStandardIssues } from "@crustjs/utils/schema";
 import type { StandardSchema } from "@crustjs/utils/schema";
 
@@ -14,12 +13,15 @@ import {
 	copyDefinition,
 	expectedTypeMessage,
 	invalidDocument,
+	isDeepStrictEqual,
 	isFieldValueResult,
 	isStoreError,
+	jsonInstabilityIssues,
 	makeValidationError,
 	matchesDeclaredType,
 	normalizeStateTypes,
 	outsideChoices,
+	readUnstableTransformMessage,
 	resolveWriteOptions,
 } from "./fields.ts";
 import type { FieldValidator } from "./fields.ts";
@@ -47,9 +49,6 @@ import type {
 	StoreValidatorIssue,
 } from "./types.ts";
 
-const isDeepStrictEqual = (a: unknown, b: unknown): boolean =>
-	process.getBuiltinModule("node:util").isDeepStrictEqual(a, b);
-
 function makeSchemaValidator(schema: StandardSchema<unknown, unknown>): FieldValidator {
 	return async (value) => {
 		const result = await schema["~standard"].validate(value);
@@ -62,68 +61,6 @@ function makeSchemaValidator(schema: StandardSchema<unknown, unknown>): FieldVal
 		}
 		return { value: result.value };
 	};
-}
-
-/**
- * Re-validates a changed transform output once. This catches cross-type
- * transforms like `z.string().transform(Number)` whose output would fail the
- * schema on the next read.
- *
- * @returns The issue message when the next read would see a different value.
- */
-async function readUnstableTransformMessage(
-	validator: FieldValidator,
-	transformed: unknown,
-): Promise<string | undefined> {
-	let recheck: Awaited<ReturnType<FieldValidator>>;
-	try {
-		recheck = await validator(transformed);
-	} catch (error) {
-		const message = error instanceof Error ? error.message : "re-validation failed";
-		return `read-unstable transform: ${message}`;
-	}
-
-	// Recheck must accept the transformed value: either `void`
-	// (validation-only contract) or `{ value }` that is
-	// structurally stable under another round of the same
-	// transform. Anything else means the next read would see a
-	// different value than the one we'd persist now.
-	if (
-		recheck !== undefined &&
-		(!isFieldValueResult(recheck) || !isDeepStrictEqual(recheck.value, transformed))
-	) {
-		return "read-unstable transform: output would be transformed again on re-read";
-	}
-	return undefined;
-}
-
-/**
- * Mutations promise to return exactly what the next read() sees, so any
- * value JSON serialization would alter (NaN/Infinity → null, -0 → 0,
- * array holes → null, dropped undefined object properties) is rejected.
- */
-function jsonInstabilityIssues(document: StoreFileObject): Array<StoreValidatorIssue> {
-	const issues: Array<StoreValidatorIssue> = [];
-	for (const [key, value] of Object.entries(document)) {
-		// Required fields are type-checked separately; optional undefined can be omitted.
-		if (value === undefined) {
-			continue;
-		}
-		try {
-			// What JSON keeps of the value, which a structured clone would not show.
-			if (isDeepStrictEqual(parseJsonText(JSON.stringify(value)), value)) {
-				continue;
-			}
-		} catch {
-			// Cycles and other serialization failures use the same typed error path.
-		}
-		issues.push({
-			message:
-				"value does not survive JSON serialization (cycles, NaN, Infinity, -0, sparse arrays, or undefined properties)",
-			path: key,
-		});
-	}
-	return issues;
 }
 
 /** Tail of each store file's mutation queue, shared by every store instance in the process. */
