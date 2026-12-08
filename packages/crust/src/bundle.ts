@@ -542,7 +542,9 @@ async function readLazyReport(
  * `defineCommand()` result is not a command module and stays eager without a line. The second
  * ({@link LAZY_IMPORT_SCRIPT}) imports only the command modules that passed, as the Command
  * Snapshot pass imports them, with its env files and constants, and keeps those whose exports are
- * all command definitions, none `inline`, with JSON metadata. The third, of the driver again and
+ * all command definitions, none `inline`, with JSON metadata; when that run ends without its
+ * report, as when a module ends the process as it loads, every command module stays eager, with
+ * one line. The third, of the driver again and
  * so without the constants in its own code, keeps those that bundle to the same code when loaded
  * on use as when imported, and drops each a bundle cannot `require()` because it reaches a
  * top-level await.
@@ -623,15 +625,28 @@ export async function discoverLazyCommands(
 				importPath,
 				`// @bun\nconst options = ${JSON.stringify({ cwd: settings.cwd, modules: verify, report: reportPath })};${LAZY_IMPORT_SCRIPT}`,
 			);
-			// Run as the Command Snapshot's entry is: its env files, constants and variables.
-			await runBuildProcess(
-				runner,
-				[...toBunEnvFileArgs(settings.envFiles), ...toBunDefineArgs(settings.define), importPath],
-				reportPath,
-				settings.cwd,
-				settings.define,
-			);
-			const imported = await readLazyReport(reportPath, entryPath);
+			let imported: Awaited<ReturnType<typeof readLazyReport>> = { modules: {}, kept: [] };
+			let output = "";
+			try {
+				// Run as the Command Snapshot's entry is: its env files, constants and variables.
+				output = await runBuildProcess(
+					runner,
+					[...toBunEnvFileArgs(settings.envFiles), ...toBunDefineArgs(settings.define), importPath],
+					reportPath,
+					settings.cwd,
+					settings.define,
+				);
+				imported = await readLazyReport(reportPath, entryPath);
+			} catch (error) {
+				// A module that ends the process as it loads leaves no report, whatever its exit code:
+				// by itself it lacks what the entry set up first. The eager build needs no import.
+				// What the run printed: returned for exit code 0, after the error's first line otherwise.
+				const failure = error instanceof Error ? error.message : String(error);
+				const said = (output || failure.split("\n").slice(1).join("\n")).trim().split(/\r?\n/)[0];
+				kept.push(
+					`all command modules: the run that imports them ended before reporting${said ? ` (${said})` : ""}`,
+				);
+			}
 			kept.push(...imported.kept);
 			if (Object.keys(imported.modules).length > 0) {
 				await run(reportPath, {
