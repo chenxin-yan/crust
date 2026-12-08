@@ -732,6 +732,7 @@ export async function execBuild(
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
 ): Promise<void> {
+	// TODO: one file, as in execScriptBuild, until https://github.com/oven-sh/bun/issues/50184 is fixed.
 	const compileTarget = bunCompileTarget(target, runner);
 	if (settings.bunPlugins.length > 0 || settings.lazyCommands !== undefined) {
 		const build: BunPluginDriverBuild = {
@@ -1037,6 +1038,9 @@ export async function execScriptBuild(
 	// TODO: Bun documents the shebang as replacing only the default target. Drop the blanking and
 	// the `// @bun` check below once https://github.com/oven-sh/bun/issues/48810 is fixed.
 	const stripShebang = await bunShebangPaths(target, entryPath);
+	// TODO: the bundle is one file because Bun's `--splitting` runs a module that chunks share
+	// before modules that precede it in import order. Split again, with no configuration key,
+	// once https://github.com/oven-sh/bun/issues/50184 is fixed.
 	// Read back to find imports the one file would load at start-up; never staged.
 	const metafile = `${outfilePath}.metafile.json`;
 	const startupImports = `${outfilePath}.startup-imports.json`;
