@@ -2,7 +2,7 @@
 // @crustjs/store — What a lock value carries for the store it is passed to
 // ────────────────────────────────────────────────────────────────────────────
 
-import type { ValidationErrorDetails } from "./errors.ts";
+import type { StoreValidationErrorDetails } from "./errors.ts";
 import type { StoreFileCheck } from "./persistence.ts";
 import type { FieldsDef, LockedStore, StoreFileObject } from "./types.ts";
 
@@ -35,7 +35,7 @@ export interface StoreCore<Config> {
 	/** Checks `state` against the field definitions; wrapped, as a field may be named `then`. */
 	validate(
 		state: StoreFileObject,
-		operation: ValidationErrorDetails["operation"],
+		operation: StoreValidationErrorDetails["operation"],
 	): Promise<{ readonly config: Config }>;
 	/**
 	 * Validates `config` and replaces the file with it. With `prune`, only declared keys are
@@ -43,7 +43,7 @@ export interface StoreCore<Config> {
 	 */
 	persist(
 		config: Readonly<Partial<Config>>,
-		operation: Exclude<ValidationErrorDetails["operation"], "read">,
+		operation: Exclude<StoreValidationErrorDetails["operation"], "read">,
 		prune: boolean,
 		arrange?: (normalized: StoreFileObject) => StoreFileObject,
 	): Promise<Config>;

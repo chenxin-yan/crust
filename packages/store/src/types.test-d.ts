@@ -3,6 +3,7 @@
 import type { StandardSchema } from "@crustjs/utils/schema";
 import { z } from "zod";
 
+import type { CrustStoreError, FieldType, StoreValidationErrorDetails } from "./index.ts";
 import { withLock } from "./lock.ts";
 import type { LockOptions } from "./lock.ts";
 import { lockedFile } from "./locked-file.ts";
@@ -442,4 +443,15 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 	});
 	type _Patched = Expect<Equal<typeof patched, Promise<void>>>;
 	type _Read = Expect<Equal<ReturnType<typeof file.read>, Promise<StoreFileObject | undefined>>>;
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Exported type names
+// ────────────────────────────────────────────────────────────────────────────
+
+{
+	type _FieldType = Expect<Equal<FieldType, "string" | "number" | "boolean">>;
+	type _ValidationDetails = Expect<
+		Equal<StoreValidationErrorDetails, CrustStoreError<"VALIDATION">["details"]>
+	>;
 }

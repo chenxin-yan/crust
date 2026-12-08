@@ -13,7 +13,7 @@ import type { StoreLock } from "./store-lock.ts";
 // ────────────────────────────────────────────────────────────────────────────
 
 /** Supported type literals for store fields. */
-export type ValueType = BaseValueType;
+export type FieldType = BaseValueType;
 
 // ────────────────────────────────────────────────────────────────────────────
 // FieldDef — Store field definition (discriminated by `type` × `array`)
@@ -229,7 +229,7 @@ type InferFieldValue<F extends FieldDef> = F extends { raw: true }
 	? unknown
 	: F extends { schema: infer S extends StandardSchema }
 		? InferOutput<S>
-		: F extends { type: ValueType }
+		: F extends { type: FieldType }
 			? F extends { array: true }
 				? F extends { default: ReadonlyArray<ResolvePrimitive<F["type"]>> } | { required: true }
 					? Array<FieldItem<F>>
@@ -249,7 +249,7 @@ type ResolvePrimitive<T extends BaseValueType> = T extends "string"
 			: never;
 
 /** A core field's value, or one item of an array field: its `choices` union when declared. */
-type FieldItem<F extends { type: ValueType }> = F extends {
+type FieldItem<F extends { type: FieldType }> = F extends {
 	choices: ReadonlyArray<infer C extends string>;
 }
 	? C
