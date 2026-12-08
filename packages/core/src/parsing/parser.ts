@@ -496,7 +496,9 @@ function envMemberValue(
 		}
 		return [{ flag, def, value, label: `"--${flag}" (from $${found[0]})` }];
 	});
-	const [first, second] = given;
+	// A malformed boolean may mean false, so it is its own error rather than a conflict.
+	const invalid = given.find(({ value }) => value.kind === "invalid");
+	const [first, second] = invalid ? [invalid] : given;
 	if (first && second) {
 		return { kind: "invalid", error: exclusiveConflict(first.label, second.label) };
 	}

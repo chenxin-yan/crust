@@ -341,6 +341,10 @@ describe("parseArgs — exclusive groups", () => {
 		expect(() => parseAndValidate(cmd, [], { PROJECT_ID: "x" })).toThrow(
 			"Expected an integer for --project-id (from $PROJECT_ID).",
 		);
+		// A malformed boolean may mean false, so it is reported itself, not as a conflict.
+		expect(() => parseAndValidate(cmd, [], { ALL: "maybe", ORG_ID: "acme" })).toThrow(
+			"Expected a boolean (true, false, 1, 0, yes, no, on, off) for --all (from $ALL).",
+		);
 	});
 
 	it("takes typed input in the shape the action receives", () => {
