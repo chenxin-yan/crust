@@ -7,6 +7,7 @@
 import {
 	existsSync,
 	mkdirSync,
+	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
@@ -31,7 +32,8 @@ type Artifact = NonNullable<BuildOptions["artifact"]>;
 
 const builtCliPath = resolve(import.meta.dirname, "..", ".crust", "root", "bin", "create-crust.js");
 const repoRoot = resolve(import.meta.dirname, "..", "..", "..");
-const smokeRoot = join(process.env.RUNNER_TEMP ?? tmpdir(), "create-crust-smoke");
+// A directory of this run's own: two runs on one machine would otherwise write over each other.
+const smokeRoot = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "create-crust-smoke-"));
 const localPackageDir = join(smokeRoot, "local-packages");
 
 // The scaffolded project's runtime dependencies, packed from their local builds.
@@ -402,8 +404,6 @@ describe("create-crust smoke test", () => {
 	// The hook's timeout covers mise downloading the floor Node on first use.
 	beforeAll(async () => {
 		floorNodeDir = dirname(floorRuntime("node"));
-		rmSync(smokeRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-		mkdirSync(smokeRoot, { recursive: true });
 
 		if (!existsSync(builtCliPath)) {
 			throw new Error(`Built CLI not found at ${builtCliPath}. Run the package build first.`);
