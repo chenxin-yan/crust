@@ -159,6 +159,24 @@ describe("command definitions", () => {
 		await expect(new Crust("cli").provide(db()).add(free).snapshot()).resolves.toBeDefined();
 	});
 
+	it("names the exclusive group of a member a later flag collides with", () => {
+		const scope = {
+			type: "exclusive",
+			flags: { all: { type: "boolean", short: "a" } },
+		} as const;
+		expect(() => new Crust("cli").flags({ scope }).flags({ all: { type: "boolean" } })).toThrow(
+			'Flag "all" collides with existing flag "all" of exclusive group "scope" on command "cli"',
+		);
+		const modes = defineContext("modes")
+			.flags({ scope })
+			.setup(() => ({}));
+		expect(() =>
+			new Crust("cli").provide(modes()).flags({ any: { type: "boolean", short: "a" } }),
+		).toThrow(
+			'Flag "any" collides with existing flag "all" of exclusive group "scope" of Context "modes" on command "cli"',
+		);
+	});
+
 	it.each(["first", "existing"])(
 		"checks a batch duplicate of %s before any recipe runs and stops registration",
 		async (name: string) => {
