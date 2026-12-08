@@ -24,6 +24,62 @@ export function toBunEnvFileArgs(envFiles: ReadonlyArray<string>): Array<string>
 }
 
 /**
+ * One `--define KEY=VALUE` per constant, for `bun build` and for the Bun that runs an
+ * entry. Values are JSON literals (see {@link BundleSettings.define}).
+ */
+export function toBunDefineArgs(define: Readonly<Record<string, string>>): Array<string> {
+	return Object.entries(define).flatMap(([key, value]) => ["--define", `${key}=${value}`]);
+}
+
+/**
+ * A define key that is also set as an environment variable, NAME in the first group: exactly
+ * `process.env.NAME`. A deeper path, such as `process.env.CONFIG.retries`, is an ordinary constant.
+ */
+export const DEFINE_ENV_KEY = /^process\.env\.([^.]+)$/;
+
+/**
+ * `baseEnv` overlaid with the string constants of `process.env.NAME` keys, for every Bun this
+ * build runs. Bun replaces a constant only in a module it compiles: one it loads as built
+ * (`// @bun`, what `bun build --target=bun` emits) reads the variable while its Command
+ * Snapshot is prepared, and an env file's `$NAME` expands from it in both steps.
+ *
+ * On Windows (`win32`), drops any differently-cased host entry for the same variable so the
+ * child process cannot read the stale host value; preserves `BUN_BE_BUN=1` when `baseEnv`
+ * runs a standalone `crust` binary as Bun.
+ */
+export function withDefineEnvironment(
+	baseEnv: Readonly<NodeJS.ProcessEnv>,
+	define: Readonly<Record<string, string>>,
+	platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+	const preserveBunBeBun = baseEnv.BUN_BE_BUN === "1";
+	const env = { ...baseEnv };
+	for (const [key, literal] of Object.entries(define)) {
+		const name = DEFINE_ENV_KEY.exec(key)?.[1];
+		const value = name === undefined ? undefined : parseJsonText(literal);
+		if (name === undefined || typeof value !== "string") {
+			continue;
+		}
+		if (
+			preserveBunBeBun &&
+			(platform === "win32" ? name.toLowerCase() === "bun_be_bun" : name === "BUN_BE_BUN")
+		) {
+			continue;
+		}
+		if (platform === "win32") {
+			const lower = name.toLowerCase();
+			for (const existing of Object.keys(env)) {
+				if (existing !== name && existing.toLowerCase() === lower) {
+					delete env[existing];
+				}
+			}
+		}
+		env[name] = value;
+	}
+	return env;
+}
+
+/**
  * Module source the generated driver imports for a `crust.bunPlugins` specifier.
  *
  * Paths become file URLs resolved against the project; bare specifiers are
@@ -40,10 +96,10 @@ export function resolveBunPluginSource(specifier: string, cwd: string): string {
  * source or only during `crust build` (`typeof __CRUST_BUILT__ === "undefined"`), and
  * `artifactPath` can tell a staged bundle from source at runtime. A global, not an environment
  * variable, so no environment can set it; tests assign `globalThis.__CRUST_BUILT__` to run as a
- * built CLI.
+ * built CLI. Spread after the project's `define`, which cannot name it, and never passed to the
+ * Command Snapshot's entry run.
  */
 const CRUST_BUILD_DEFINE = { __CRUST_BUILT__: "true" } as const;
-const CRUST_BUILD_DEFINE_ARG = "__CRUST_BUILT__=true";
 
 type BunPluginDriverBuild = {
 	entrypoints: [string];
@@ -68,6 +124,8 @@ type BunPluginDriverBuild = {
 type BunPluginDriverOptions = {
 	plugins: Array<{ specifier: string; source: string }>;
 	build: BunPluginDriverBuild;
+	/** The project's constants ({@link BundleSettings.define}). */
+	define: Readonly<Record<string, string>>;
 	outfile: string;
 	/** Module paths whose leading shebang line is blanked on load. */
 	stripShebang?: Array<string> | undefined;
@@ -79,10 +137,8 @@ type BunPluginDriverOptions = {
 	lazyCommands?: LazyCommandModules | undefined;
 	/** Write the entry's import graph and each candidate command module's transpiled source here instead of building. */
 	lazyCandidates?: string | undefined;
-	/** Import these modules (path to export name to local), probe them with stubs and write `{ modules, kept }` to `report` instead of building. */
-	lazyVerify?:
-		| { candidates: string; modules: Record<string, Record<string, string>>; report: string }
-		| undefined;
+	/** Probe these modules, which {@link createLazyImportScript} read, with stubs and write `{ modules, kept }` to `report` instead of building. */
+	lazyVerify?: { candidates: string; modules: LazyCommandModules; report: string } | undefined;
 	/**
 	 * Split the build, with each module in `required` its own entry, and write to `report` the
 	 * static imports of `outfile` and of each chunk ({@link StartupImportsReport}) instead of a bundle.
@@ -109,7 +165,6 @@ export type LazyCommandModules = Readonly<Record<string, ReadonlyArray<LazyComma
 const LAZY_COMMANDS_DRIVER = String.raw`
 const { dirname, relative, resolve } = await import("node:path");
 const LAZY_REAL = "?crust-lazy-real";
-const K = Symbol.for("crust.commandDefinition");
 const loaderOf = (file) => /\.[cm]?tsx?$/.test(file) ? (file.endsWith("x") ? "tsx" : "ts") : file.endsWith("x") ? "jsx" : "js";
 const stubSource = (file, stubs) =>
 	'import { defineCommand } from "@crustjs/core";\n' +
@@ -187,33 +242,7 @@ if (options.lazyVerify) {
 		return false;
 	};
 	const kept = [];
-	const modules = {};
-	for (const [file, exported] of Object.entries(options.lazyVerify.modules)) {
-		const reason = await (async () => {
-			let ns;
-			try { ns = await import(file); } catch (error) {
-				return "could not be imported at build time (" + (error instanceof Error ? error.message : String(error)).split("\n")[0] + ")";
-			}
-			const names = Object.keys(ns).sort();
-			if (names.join() !== Object.keys(exported).sort().join()) return "its exports differ from its source's";
-			const stubs = [];
-			for (const exportName of names) {
-				const value = ns[exportName];
-				const internal = typeof value === "object" && value !== null ? value[K] : undefined;
-				if (internal === undefined) return "exports " + exportName + ", which is not a command definition";
-				if (internal.inline) return "exports " + exportName + ", an inline command";
-				if (internal.name !== value.name) return "exports " + exportName + ", whose name differs from its definition's";
-				// One stub per definition, exported under each of its names, so the names stay one object.
-				const same = stubs.find((stub) => ns[stub.exportNames[0]] === value);
-				if (same) same.exportNames.push(exportName);
-				else stubs.push({ exportNames: [exportName], name: internal.name, meta: internal.meta });
-			}
-			if (!Bun.deepEquals(JSON.parse(JSON.stringify(stubs)), stubs, true)) return "its command metadata is not plain data";
-			modules[file] = stubs;
-			return undefined;
-		})();
-		if (reason !== undefined) kept.push(named(file) + ": " + reason);
-	}
+	const modules = { ...options.lazyVerify.modules };
 	// tsconfig.json's transpile options, such as jsxFactory or experimentalDecorators, do not reach
 	// the contents an onLoad returns: keep a module only where it bundles to the same code both ways.
 	const { mkdtemp, rm } = await import("node:fs/promises");
@@ -258,6 +287,52 @@ if (options.lazyCommands && Object.keys(options.lazyCommands).length > 0) plugin
 `;
 
 /**
+ * The body of the script that imports command modules for {@link discoverLazyCommands}, in a Bun
+ * that gets the project's constants as the Command Snapshot's entry run does, which the driver's
+ * Bun must not. It reads each module's command names and metadata and writes `{ modules, kept }`.
+ * Its first line is `// @bun`, so Bun loads it without replacing a constant in it; the globals it
+ * calls, such as `Object` and `Symbol`, rely on that. It names neither `Bun` nor `process`, and
+ * takes `exit` from `node:process`.
+ */
+const LAZY_IMPORT_SCRIPT = String.raw`
+import { writeFile } from "node:fs/promises";
+import { relative } from "node:path";
+import { exit } from "node:process";
+import { isDeepStrictEqual } from "node:util";
+const K = Symbol.for("crust.commandDefinition");
+const kept = [];
+const modules = {};
+for (const [file, exported] of Object.entries(options.modules)) {
+	const reason = await (async () => {
+		let ns;
+		try { ns = await import(file); } catch (error) {
+			return "could not be imported at build time (" + (error instanceof Error ? error.message : String(error)).split("\n")[0] + ")";
+		}
+		const names = Object.keys(ns).sort();
+		if (names.join() !== Object.keys(exported).sort().join()) return "its exports differ from its source's";
+		const stubs = [];
+		for (const exportName of names) {
+			const value = ns[exportName];
+			const internal = typeof value === "object" && value !== null ? value[K] : undefined;
+			if (internal === undefined) return "exports " + exportName + ", which is not a command definition";
+			if (internal.inline) return "exports " + exportName + ", an inline command";
+			if (internal.name !== value.name) return "exports " + exportName + ", whose name differs from its definition's";
+			// One stub per definition, exported under each of its names, so the names stay one object.
+			const same = stubs.find((stub) => ns[stub.exportNames[0]] === value);
+			if (same) same.exportNames.push(exportName);
+			else stubs.push({ exportNames: [exportName], name: internal.name, meta: internal.meta });
+		}
+		if (!isDeepStrictEqual(JSON.parse(JSON.stringify(stubs)), stubs)) return "its command metadata is not plain data";
+		modules[file] = stubs;
+		return undefined;
+	})();
+	if (reason !== undefined) kept.push(relative(options.cwd, file) + ": " + reason);
+}
+await writeFile(options.report, JSON.stringify({ modules, kept }));
+exit(0);
+`;
+
+/**
  * Script that runs `Bun.build` with the project's bundler plugins.
  *
  * `bun build` has no plugin flag, so plugins are loaded by a generated script
@@ -298,7 +373,7 @@ if (options.nodeBuiltins) {
 		build.onLoad({ filter: /.*/, namespace: "crust-node-builtin" }, ({ path }) => ({ loader: "js", contents: \`module.exports = process.getBuiltinModule(\${JSON.stringify(path)}) ?? (() => { throw Object.assign(new Error(\${JSON.stringify(\`No such built-in module: \${path}\`)}), { code: "ERR_UNKNOWN_BUILTIN_MODULE" }); })();\` }));
 	} });
 }
-const DEFINE = ${JSON.stringify(CRUST_BUILD_DEFINE)};
+const DEFINE = { ...options.define, ...${JSON.stringify(CRUST_BUILD_DEFINE)} };
 ${options.lazyCandidates !== undefined || options.lazyVerify !== undefined || options.lazyCommands !== undefined ? LAZY_COMMANDS_DRIVER : ""}
 if (options.startupImports) {
 	// First, so no plugin resolves a require() into its requirer's chunk; each such module is an entry.
@@ -343,8 +418,16 @@ if (!options.build.compile) {
 export type BundleSettings = {
 	cwd: string;
 	minify: boolean;
-	/** Env files whose `PUBLIC_*` values are inlined. */
+	/**
+	 * Env files whose `PUBLIC_*` values are inlined, as those of the build's own
+	 * environment are, which wins over the files. An unset variable stays a run-time read.
+	 */
 	envFiles: ReadonlyArray<string>;
+	/**
+	 * Build-time constants: each key is the expression to replace, each value the JSON
+	 * literal that replaces it (Bun's `define`). Inlined whatever the environment holds.
+	 */
+	define: Readonly<Record<string, string>>;
 	/**
 	 * Precompile Bun standalone executables to bytecode (`--bytecode`). Bun embeds
 	 * it with its own runtime, so it always matches; Node cannot read it.
@@ -361,7 +444,7 @@ export type BundleSettings = {
 async function runBunPluginDriver(
 	build: BunPluginDriverBuild,
 	outfilePath: string,
-	{ cwd, envFiles, bunPlugins, lazyCommands }: BundleSettings,
+	{ cwd, envFiles, define, bunPlugins, lazyCommands }: BundleSettings,
 	runner: BuildRunner,
 	stripShebang?: Array<string>,
 	metafile?: string,
@@ -378,6 +461,7 @@ async function runBunPluginDriver(
 				source: resolveBunPluginSource(specifier, cwd),
 			})),
 			build,
+			define,
 			outfile: outfilePath,
 			stripShebang,
 			metafile,
@@ -390,7 +474,14 @@ async function runBunPluginDriver(
 	try {
 		// The runtime loads env files before the script runs, so `env: "PUBLIC_*"`
 		// inlines the same values as the CLI path's --env-file/--env flags.
-		await runBuildProcess(runner, [...toBunEnvFileArgs(envFiles), driverPath], outfilePath, cwd);
+		// No `--define` for this Bun: it would replace the constants in the driver's own code too.
+		await runBuildProcess(
+			runner,
+			[...toBunEnvFileArgs(envFiles), driverPath],
+			outfilePath,
+			cwd,
+			define,
+		);
 	} finally {
 		await rm(driverPath, { force: true });
 	}
@@ -410,23 +501,51 @@ async function bunShebangPaths(
 const jsonArray = (value: JsonValue | undefined): ReadonlyArray<JsonValue> =>
 	typeof value === "object" && value !== null && !isJsonObject(value) ? value : [];
 
+/** The `{ modules, kept }` a run of {@link discoverLazyCommands} wrote to `reportPath`. */
+async function readLazyReport(
+	reportPath: string,
+	entryPath: string,
+): Promise<{ modules: Record<string, Array<LazyCommandStub>>; kept: Array<string> }> {
+	const report = parseJsonText(await readFile(reportPath, "utf8"));
+	if (!isJsonObject(report) || !isJsonObject(report.modules) || !isStringArray(report.kept)) {
+		throw new Error(`Lazy command discovery for ${entryPath} wrote no report.`);
+	}
+	const modules: Record<string, Array<LazyCommandStub>> = {};
+	for (const [file, stubs] of Object.entries(report.modules)) {
+		modules[file] = [];
+		for (const stub of jsonArray(stubs)) {
+			if (
+				isJsonObject(stub) &&
+				isStringArray(stub.exportNames) &&
+				typeof stub.name === "string" &&
+				isJsonObject(stub.meta)
+			) {
+				modules[file].push({ exportNames: stub.exportNames, name: stub.name, meta: stub.meta });
+			}
+		}
+	}
+	return { modules, kept: report.kept };
+}
+
 /**
  * Finds the command modules of `entryPath` a build answers with stubs that load them on first use
  * (`crust.lazy`), and why each other command module stays eager (`kept`, `<file>: <reason>`).
  *
- * With `crust.bunPlugins` every command module stays eager, with one line: the second run reads a
+ * With `crust.bunPlugins` every command module stays eager, with one line: the import run reads a
  * command's name and metadata by importing its module, which no bundler plugin reaches, and a
  * plugin may supply or change any module that feeds them.
  *
- * Two Bun driver runs. The first takes the bundler's static graph and, for each project module
- * the entry imports statically, its source as `Bun.Transpiler` prints it, or why it cannot be
- * lazy: its source cannot be transpiled, it imports the entry, or it is in an import cycle. This
+ * Three Bun runs. The first, of the driver, takes the bundler's static graph and, for each project
+ * module the entry imports statically, its source as `Bun.Transpiler` prints it, or why it cannot
+ * be lazy: its source cannot be transpiled, it imports the entry, or it is in an import cycle. This
  * process judges each source ({@link commandModuleSource}); a module that exports no
- * `defineCommand()` result is not a command module and stays eager without a line. The second run
- * imports only the command modules that passed, as the Command Snapshot pass imports them, keeps
- * those whose exports are all command definitions, none `inline`, with JSON metadata, that bundle
- * to the same code when loaded on use as when imported, and drops each a bundle cannot `require()`
- * because it reaches a top-level await.
+ * `defineCommand()` result is not a command module and stays eager without a line. The second
+ * ({@link LAZY_IMPORT_SCRIPT}) imports only the command modules that passed, as the Command
+ * Snapshot pass imports them, with its env files and constants, and keeps those whose exports are
+ * all command definitions, none `inline`, with JSON metadata. The third, of the driver again and
+ * so without the constants in its own code, keeps those that bundle to the same code when loaded
+ * on use as when imported, and drops each a bundle cannot `require()` because it reaches a
+ * top-level await.
  */
 export async function discoverLazyCommands(
 	target: "bun" | "node",
@@ -445,6 +564,7 @@ export async function discoverLazyCommands(
 	const id = randomBytes(6).toString("hex");
 	const candidatesPath = join(settings.cwd, `.crust-lazy-${id}.json`);
 	const reportPath = join(settings.cwd, `.crust-lazy-${id}.report.json`);
+	const importPath = join(settings.cwd, `.crust-lazy-${id}.import.mjs`);
 	const build: BunPluginDriverBuild = {
 		entrypoints: [entryPath],
 		minify: settings.minify,
@@ -497,38 +617,36 @@ export async function discoverLazyCommands(
 				kept.push(`${relative(settings.cwd, candidate.file)}: ${reason}`);
 			}
 		}
-		const modules: Record<string, Array<LazyCommandStub>> = {};
+		let modules: LazyCommandModules = {};
 		if (Object.keys(verify).length > 0) {
-			await run(reportPath, {
-				lazyVerify: { candidates: candidatesPath, modules: verify, report: reportPath },
-			});
-			const report = parseJsonText(await readFile(reportPath, "utf8"));
-			if (!isJsonObject(report) || !isJsonObject(report.modules) || !isStringArray(report.kept)) {
-				throw new Error(`Lazy command discovery for ${entryPath} wrote no report.`);
-			}
-			kept.push(...report.kept);
-			for (const [file, stubs] of Object.entries(report.modules)) {
-				modules[file] = [];
-				for (const stub of jsonArray(stubs)) {
-					if (
-						isJsonObject(stub) &&
-						isStringArray(stub.exportNames) &&
-						typeof stub.name === "string" &&
-						isJsonObject(stub.meta)
-					) {
-						modules[file].push({
-							exportNames: stub.exportNames,
-							name: stub.name,
-							meta: stub.meta,
-						});
-					}
-				}
+			await writeFile(
+				importPath,
+				`// @bun\nconst options = ${JSON.stringify({ cwd: settings.cwd, modules: verify, report: reportPath })};${LAZY_IMPORT_SCRIPT}`,
+			);
+			// Run as the Command Snapshot's entry is: its env files, constants and variables.
+			await runBuildProcess(
+				runner,
+				[...toBunEnvFileArgs(settings.envFiles), ...toBunDefineArgs(settings.define), importPath],
+				reportPath,
+				settings.cwd,
+				settings.define,
+			);
+			const imported = await readLazyReport(reportPath, entryPath);
+			kept.push(...imported.kept);
+			if (Object.keys(imported.modules).length > 0) {
+				await run(reportPath, {
+					lazyVerify: { candidates: candidatesPath, modules: imported.modules, report: reportPath },
+				});
+				const checked = await readLazyReport(reportPath, entryPath);
+				kept.push(...checked.kept);
+				modules = checked.modules;
 			}
 		}
 		return { modules, kept: kept.toSorted() };
 	} finally {
 		await rm(candidatesPath, { force: true });
 		await rm(reportPath, { force: true });
+		await rm(importPath, { force: true });
 	}
 }
 
@@ -581,8 +699,9 @@ export async function execBuild(
 		compileTarget,
 		settings.envFiles,
 		settings.bytecode,
+		settings.define,
 	);
-	await runBuildProcess(runner, args, outfilePath, settings.cwd);
+	await runBuildProcess(runner, args, outfilePath, settings.cwd, settings.define);
 }
 
 export function createBunCompileArgs(
@@ -592,6 +711,7 @@ export function createBunCompileArgs(
 	target: string,
 	envFiles: ReadonlyArray<string> = [],
 	bytecode = false,
+	define: Readonly<Record<string, string>> = {},
 ): Array<string> {
 	return [
 		"build",
@@ -602,8 +722,7 @@ export function createBunCompileArgs(
 		"--no-compile-autoload-bunfig",
 		...toBunEnvFileArgs(envFiles),
 		"--env=PUBLIC_*",
-		"--define",
-		CRUST_BUILD_DEFINE_ARG,
+		...toBunDefineArgs({ ...define, ...CRUST_BUILD_DEFINE }),
 		"--outfile",
 		outfilePath,
 		...(minify ? ["--minify"] : []),
@@ -815,9 +934,10 @@ export async function runBuildProcess(
 	args: ReadonlyArray<string>,
 	outfilePath: string,
 	cwd: string,
+	define: Readonly<Record<string, string>> = {},
 ): Promise<string> {
 	const result = await runProcess(runner.command, args, {
-		env: runner.env,
+		env: withDefineEnvironment(runner.env, define),
 		cwd,
 		stdio: "collect",
 	});
@@ -842,7 +962,7 @@ export async function execScriptBuild(
 	runner: BuildRunner = resolveBunBuildRunner(),
 	codeCacheScript = false,
 ): Promise<void> {
-	const { cwd, minify, envFiles, external } = settings;
+	const { cwd, minify, envFiles, define, external } = settings;
 	// Bun bundles an entry starting `#!/usr/bin/env bun` as Bun code even for `--target node`
 	// (bundle_v2.rs target_from_hashbang, Bun 1.4.4); any other bun shebang is blanked too,
 	// harmlessly, since the output gets its own. The output is marked `// @bun` and
@@ -886,8 +1006,7 @@ export async function execScriptBuild(
 					"build",
 					...toBunEnvFileArgs(envFiles),
 					"--env=PUBLIC_*",
-					"--define",
-					CRUST_BUILD_DEFINE_ARG,
+					...toBunDefineArgs({ ...define, ...CRUST_BUILD_DEFINE }),
 					"--target",
 					target,
 					"--format",
@@ -901,6 +1020,7 @@ export async function execScriptBuild(
 				],
 				outfilePath,
 				cwd,
+				define,
 			);
 		}
 		const hoisted = await importHoistedToStartup(

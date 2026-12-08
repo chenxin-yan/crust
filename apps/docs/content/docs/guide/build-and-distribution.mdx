@@ -367,11 +367,51 @@ API_TOKEN=your-token node .crust/root/bin/my-cli.js
 # Deploying
 ```
 
+`crust build` embeds every `PUBLIC_*` variable that is set when it runs:
+
+- **Sources:** the build's own environment and the env files. The environment wins over the files, and a later file over an earlier one. Bun loads `.env` from the working directory into that environment, so its values win over `--env-file` too.
+- **Unset variables:** a `PUBLIC_*` variable set in neither is not embedded. The output reads it when it runs, like any other variable. For a value the output must always carry, use a [build-time constant](#build-time-constants).
+- **Other variables:** never embedded. Build preparation still runs your entry with the env files loaded.
+
 <Callout type="warn">
-  Only `PUBLIC_*` variables are embedded from env files; anyone with the output can read them.
+  Every `PUBLIC_*` variable set at build time is embedded, whether it comes from an env file or from
+  the environment `crust build` runs in. Anyone with the output can read them.
 </Callout>
 
 Bun executables also load `.env` from their working directory at startup, but not that directory's `bunfig.toml`.
+
+### Build-time constants
+
+`define` replaces an expression with a constant in everything one build produces: the bundles or binaries, and your entry while [build preparation](/docs/modules/crust#extension-artifacts) runs it. What preparation generates, such as skills and man pages, therefore agrees with what the built CLI prints. This entry has one release identity:
+
+<include lang="ts" meta='title="src/cli.ts"'>
+  ../../../examples/guide/build-define.ts
+</include>
+
+```sh
+npm run build -- --define process.env.APP_RELEASE=1.2.3
+node .crust/root/bin/my-cli.js --version
+# my-cli v1.2.3
+grep version .crust/root/skills/my-cli/SKILL.md
+#   version: "1.2.3"
+```
+
+Without the constant, the same build writes `version: "dev"` into the skill while the built CLI reads `APP_RELEASE` each time it runs, so the two can disagree.
+
+- **The key** is the expression to replace: an identifier or a dotted path. Read it in that dotted form. A destructured `const { APP_RELEASE } = process.env` is never replaced, and Bun replaces `process.env["APP_RELEASE"]` in preparation and minified output but not in `--no-minify` output.
+- **Write the read as `process.env.NAME ?? "fallback"`.** From source it is an ordinary environment read, so `bun src/cli.ts` and the type check work without declaring anything.
+- **The value** after `--define KEY=` is always a string, including any further `=`. `crust.define` in `package.json` and the [`define` build option](/docs/modules/crust#programmatic-api) also take numbers, booleans, and `null`, for a key that is not a `process.env.NAME`: that one is a string, as a variable is. The flag and the option override `crust.define` per key.
+- **A constant is fixed.** Unlike a `PUBLIC_*` variable, it is replaced whether or not a variable of that name is set at build time, and no environment variable changes it when the CLI runs.
+- **Reach:** every module that is bundled, and every module Bun compiles while your entry is prepared and while the build imports command modules to decide which [load on use](#commands-loaded-on-use). A module Bun loads as already built, whose first line is `// @bun`, is not compiled then: it sees a `process.env.NAME` constant only because the build also sets that variable for the Bun it runs, and no other constant. An env file's `$NAME` expands to the same value. A [`crust.external`](#keep-dependencies-external) package is not bundled, so the installed copy keeps its own reads, and so does a module that imports `process` from `node:process`: only the global is replaced. `--no-validate` skips preparation; the output still gets the constants.
+- **Rejected keys:** `process.env.PUBLIC_*`, because the bundler embeds a set `PUBLIC_*` variable ahead of a constant of the same name, so the output and preparation could disagree; set the variable for the build instead. `process.env.CRUST_INTERNAL_*` and `__CRUST_BUILT__` are reserved for Crust.
+
+```json title="package.json (partial)"
+{
+  "crust": { "define": { "process.env.APP_CHANNEL": "stable" } }
+}
+```
+
+Like `PUBLIC_*` values, constants are readable by anyone with the output.
 
 ### Add Bun bundler plugins
 

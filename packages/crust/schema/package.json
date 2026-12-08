@@ -85,6 +85,23 @@
 					"description": "Run a Node runtime package's bundle as a vm.Script with a V8 code cache kept in the user's cache directory, so runs after the first two skip compiling it. Default true. The build turns it off for a command, and says why, when the bundle cannot run as a script (an import() Bun leaves in place, a static import of a crust.external package, an export from the entry). Other forms do not use it: a Node single executable embeds its own code cache when its build can, and its build line says so.",
 					"type": "boolean",
 					"default": true
+				},
+				"define": {
+					"description": "Build-time constants. Each key is an expression to replace, an identifier or a dotted path such as process.env.APP_RELEASE; each value is the constant that replaces it in the built output and in the entry while `crust build` prepares its Command Snapshot, whatever the environment holds. `--define KEY=VALUE` overrides a key. A process.env.NAME value is a string, since the build also sets it as that variable. process.env.PUBLIC_* and process.env.CRUST_INTERNAL_* keys and __CRUST_BUILT__ are rejected.",
+					"type": "object",
+					"patternProperties": {
+						"^process\\.env\\.([^.]+)$": {
+							"type": "string"
+						}
+					},
+					"additionalProperties": {
+						"type": [
+							"string",
+							"number",
+							"boolean",
+							"null"
+						]
+					}
 				}
 			}
 		}

@@ -336,6 +336,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		cwd,
 		minify: false,
 		envFiles: [],
+		define: {},
 		bunPlugins: [],
 		external: [],
 	});
@@ -413,6 +414,40 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"self.ts: refers to its own export self besides declaring and exporting it",
 			'side.ts: has a side-effect-only import of "./polyfill.ts"',
 		]);
+	}, 60_000);
+
+	// The dependency exits without the constant, and `Bun` names what the build's own driver calls.
+	it("imports command modules with the build's constants, which stay out of the driver", async () => {
+		const dir = project("constants", {
+			"package.json": JSON.stringify({
+				name: "lazyapp",
+				version: "0.1.0",
+				bin: { lazyapp: "cli.ts" },
+				crust: {
+					runtime: "node",
+					artifact: "package",
+					define: { __RELEASE__: "stable", Bun: null },
+				},
+			}),
+			"release.ts":
+				'if (typeof __RELEASE__ === "undefined") process.exit(1);\nexport const release = __RELEASE__;\n',
+			"hello.ts":
+				'import { defineCommand } from "@crustjs/core";\nimport { release } from "./release.ts";\nexport const hello = defineCommand("hello", { description: "Run hello" }, (c) => c.action(({ stdout }) => stdout(release)));\n',
+			"cli.ts":
+				'import { Crust } from "@crustjs/core";\nimport { hello } from "./hello.ts";\nawait new Crust("lazyapp", { description: "Lazy" }).add(hello).execute();\n',
+		});
+		const logged: Array<string> = [];
+		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
+		expect(
+			logged.flatMap((text) => (/Kept eager:|Lazy commands:/.test(text) ? [text.trim()] : [])),
+		).toEqual(["Lazy commands: 1 module(s) loaded on use: hello.ts"]);
+		expect(readdirSync(dir).filter((name) => name.startsWith(".crust-"))).toEqual([]);
+		const result = spawnSync(node!, [join(dir, ".crust", "root", "bin", "lazyapp.js"), "hello"], {
+			encoding: "utf8",
+			timeout: 10_000,
+			env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
+		});
+		expect(result.stdout).toBe("stable\n");
 	}, 60_000);
 
 	it("keeps a .js module holding JSX eager, with a line, instead of failing the build", async () => {

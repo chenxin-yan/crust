@@ -23,6 +23,7 @@ import {
 	execBuild,
 	execScriptBuild,
 	resolveBunPluginSource,
+	withDefineEnvironment,
 } from "./bundle.ts";
 import type { BundleSettings } from "./bundle.ts";
 import { BUN_TARGETS, hostTarget } from "./targets.ts";
@@ -32,11 +33,12 @@ const bunVersion = spawnSync(which("bun")!, ["--version"], {
 	timeout: 10_000,
 }).stdout.trim();
 
-/** Settings for building in `cwd`: unminified, without env files, plugins, or externals unless overridden. */
+/** Settings for building in `cwd`: unminified, without env files, constants, plugins, or externals unless overridden. */
 const settings = (cwd: string, overrides: Partial<BundleSettings> = {}): BundleSettings => ({
 	cwd,
 	minify: false,
 	envFiles: [],
+	define: {},
 	bunPlugins: [],
 	external: [],
 	...overrides,
@@ -684,6 +686,103 @@ describe("execScriptBuild with crust.external", () => {
 			}
 		},
 	);
+});
+
+describe("define", () => {
+	const tempDirs: Array<string> = [];
+
+	afterEach(async () => {
+		await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
+	});
+
+	const host = hostTarget(BUN_TARGETS);
+	const runtimes = { bun: which("bun"), node: which("node"), binary: null };
+	for (const bunPlugins of [[], ["./plugin.ts"]]) {
+		const path = bunPlugins.length > 0 ? "the Bun.build driver" : "bun build";
+		for (const kind of ["bun", "node", "binary"] as const) {
+			it.skipIf(kind === "binary" ? host === null : runtimes[kind] === null)(
+				`inlines constants beside the build marker in a ${kind} bundle built by ${path}`,
+				async () => {
+					const directory = await mkdtemp(join(tmpdir(), "crust-define-test-"));
+					tempDirs.push(directory);
+					await writeFile(
+						join(directory, "plugin.ts"),
+						'export default { name: "noop", setup() {} };\n',
+					);
+					const entry = join(directory, "cli.ts");
+					await writeFile(
+						entry,
+						'declare const __DEBUG__: boolean;\ndeclare const $none: null;\nconsole.log(JSON.stringify({ release: process.env.APP_RELEASE ?? "dev", label: process.env.PUBLIC_LABEL ?? null, count: import.meta.env.COUNT, debug: __DEBUG__, none: $none, unset: process.env.APP_UNSET ?? "fallback", marker: typeof __CRUST_BUILT__ !== "undefined" }));\n',
+					);
+					// An env file's `$NAME` expands from the constant over the build environment, as it does while the entry is prepared.
+					await writeFile(join(directory, "build.env"), "PUBLIC_LABEL=v$APP_RELEASE\n");
+					const outfile = join(directory, "out", kind === "binary" ? "cli" : "cli.js");
+					const built = settings(directory, {
+						bunPlugins,
+						envFiles: [join(directory, "build.env")],
+						define: {
+							"process.env.APP_RELEASE": '"1.2.3"',
+							"import.meta.env.COUNT": "3",
+							__DEBUG__: "false",
+							$none: "null",
+						},
+					});
+					const runner = {
+						command: which("bun")!,
+						env: { ...process.env, APP_RELEASE: "from-environment" },
+					};
+					if (kind === "binary") {
+						await execBuild(entry, outfile, host!, built, runner);
+					} else {
+						await execScriptBuild(kind, entry, outfile, built, runner);
+					}
+
+					// The run-time environment cannot change a constant.
+					const run = spawnSync(runtimes[kind] ?? outfile, kind === "binary" ? [] : [outfile], {
+						env: { PATH: process.env.PATH, APP_RELEASE: "run-time" },
+						encoding: "utf8",
+						timeout: 10_000,
+					});
+					expect(run).toMatchObject({ status: 0, stderr: "" });
+					expect(JSON.parse(run.stdout)).toEqual({
+						release: "1.2.3",
+						label: "v1.2.3",
+						count: 3,
+						debug: false,
+						none: null,
+						unset: "fallback",
+						marker: true,
+					});
+				},
+				30_000,
+			);
+		}
+	}
+
+	it("folds Windows variable names case-insensitively and preserves BUN_BE_BUN=1", () => {
+		expect(
+			withDefineEnvironment(
+				{ app_release: "old", KEEP: "1" },
+				{ "process.env.APP_RELEASE": '"1.2.3"', __DEBUG__: "false" },
+				"win32",
+			),
+		).toEqual({ KEEP: "1", APP_RELEASE: "1.2.3" });
+
+		expect(
+			withDefineEnvironment(
+				{ app_release: "old", KEEP: "1" },
+				{ "process.env.APP_RELEASE": '"1.2.3"' },
+				"linux",
+			),
+		).toEqual({ app_release: "old", KEEP: "1", APP_RELEASE: "1.2.3" });
+
+		expect(
+			withDefineEnvironment({ BUN_BE_BUN: "1" }, { "process.env.BUN_BE_BUN": '"0"' }, "linux"),
+		).toEqual({ BUN_BE_BUN: "1" });
+		expect(
+			withDefineEnvironment({ BUN_BE_BUN: "1" }, { "process.env.bun_be_bun": '"0"' }, "win32"),
+		).toEqual({ BUN_BE_BUN: "1" });
+	});
 });
 
 describe("createBunCompileArgs", () => {

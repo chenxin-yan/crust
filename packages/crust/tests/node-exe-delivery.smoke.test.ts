@@ -78,7 +78,7 @@ import { execNodeBinaryBuild, resolveNodeBinaryCompiler } from ${JSON.stringify(
 import { hostTarget, NODE_TARGETS } from ${JSON.stringify(join(src, "targets.ts"))};
 const [project, outfile] = process.argv.slice(2);
 const compiler = await resolveNodeBinaryCompiler({}, project);
-const settings = { cwd: project, minify: true, envFiles: [], bunPlugins: [], external: [] };
+const settings = { cwd: project, minify: true, envFiles: [], define: {}, bunPlugins: [], external: [] };
 const bundle = outfile + ".mjs";
 await execScriptBuild("node", join(project, "src", "cli.ts"), bundle, settings, resolveBunBuildRunner());
 await execNodeBinaryBuild(bundle, outfile, hostTarget(NODE_TARGETS), settings, compiler);
