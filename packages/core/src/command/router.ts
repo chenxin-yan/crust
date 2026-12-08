@@ -169,13 +169,11 @@ function subcommandKnowing(
 		path.push(child.canonicalName);
 		node = child.node;
 		// `--force=1` on a boolean `--force` is still a flag this subcommand knows.
-		if (
-			!(
-				match instanceof CrustError &&
-				match.is("PARSE") &&
-				match.details?.reason === "unknown-flag"
-			)
-		) {
+		if (!(
+			match instanceof CrustError &&
+			match.is("PARSE") &&
+			match.details?.reason === "unknown-flag"
+		)) {
 			return path;
 		}
 	}
