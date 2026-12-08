@@ -1788,6 +1788,13 @@ describe("buildCommand", () => {
 			expect(unchecked.exitCode, unchecked.stderr).toBe(0);
 			expect(readManifest(join(tmpDir, ".crust", "manifest.json"))).not.toHaveProperty("build");
 			expect(existsSync(join(tmpDir, ".crust", "artifacts"))).toBe(false);
+
+			// The command returns what build() does: what --json prints and typed run() gives.
+			expect(
+				await new Crust("test")
+					.add(buildCommand)
+					.run(["build"], { flags: { artifact: "binary", typecheck: false, validate: false } }),
+			).toMatchObject({ status: "completed", result: { stageDir: join(tmpDir, ".crust") } });
 		}, 60_000);
 
 		it("rejects case-insensitive cross-entry output before completing the manifest", async () => {

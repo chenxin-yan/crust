@@ -76,7 +76,10 @@
 	},
 	"devDependencies": {
 		"@arethetypeswrong/core": "^0.18.5",
+		"@crustjs/completion": "workspace:*",
 		"@crustjs/internal-config": "workspace:*",
+		"@crustjs/man": "workspace:*",
+		"@crustjs/skills": "workspace:*",
 		"@crustjs/testing": "workspace:*",
 		"@crustjs/utils": "workspace:*",
 		"@types/semver": "^7.8.0",

@@ -594,8 +594,9 @@ export async function publishStagedPackages(
 		try {
 			result = await runNpm(pkg.path, command.slice(1), {
 				// npm needs the terminal for interactive browser/OTP authentication; the
-				// version lookup above always collects because its stdout is parsed.
-				stdio: process.stdin.isTTY ? "inherit" : "collect",
+				// version lookup above always collects because its stdout is parsed. What npm
+				// prints goes to stderr: stdout is this command's, and under --json holds only JSON.
+				stdio: process.stdin.isTTY ? "stderr" : "collect",
 			});
 		} catch (error) {
 			throw failure(
