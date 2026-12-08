@@ -59,11 +59,6 @@ function valueAction(ident: string, value: CompletionFlag | CompletionArg): stri
 	return " ";
 }
 
-/** A brace-alternation member: quoted when it holds characters the shell would read. */
-function braceMember(name: string): string {
-	return /^[A-Za-z0-9_.=-]+$/.test(name) ? name : bashSingleQuote(name);
-}
-
 function flagSpecs(ident: string, flag: CompletionFlag): Array<string> {
 	const desc = flag.description ?? "";
 	const descPart = `[${zshArgsDescription(desc)}]`;
@@ -84,56 +79,26 @@ function flagSpecs(ident: string, flag: CompletionFlag): Array<string> {
 			? `${zshOptionName(spelling)}=`
 			: zshOptionName(spelling);
 
-	const specs: Array<string> = [];
-
-	const [single, ...others] = spellings;
-	if (single !== undefined && others.length === 0) {
-		// Single long form — simplest spec.
-		specs.push(bashSingleQuote(`${repeat}${optionName(single)}${descPart}${valueSuffix}`));
-	} else {
-		// Multiple spellings — emit a mutex group. The standard zsh idiom
-		// (per `man zshcompsys`) is:
-		//   `(-h --help)'{-h,--help}'[desc]`
-		// with the mutex names listed in parentheses and the brace
-		// alternation expanding to one option per spelling. We
-		// single-quote-wrap each piece so flag names with `-` survive
-		// shell tokenisation cleanly.
-		const mutex = spellings.map(zshOptionName).join(" ");
-		const altGroup = spellings.map((spelling) => braceMember(optionName(spelling))).join(",");
-		// Repeat marker in the brace alternation: `*{-h,--help}` ensures
-		// each member of the alternation can repeat. The mutex prefix
-		// `(...)` is only meaningful for non-repeatable specs.
-		const headPrefix = flag.multiple === true ? "" : `(${mutex})`;
-		const repeatBrace = flag.multiple === true ? "*" : "";
-		// The spec is built without an outer wrapper so we can wrap the
-		// whole thing in zsh single quotes after the brace alternation.
-		// Example: '(--help -h)'{-h,--help}'[desc]' — three single-quoted
-		// fragments concatenated, each quoted by bashSingleQuote.
-		const fragments = [
-			bashSingleQuote(headPrefix),
-			`${repeatBrace}{${altGroup}}`,
-			bashSingleQuote(`${descPart}${valueSuffix}`),
-		];
-		specs.push(fragments.join(""));
-	}
+	// One fully quoted spec per spelling: a brace alternation outside quotes
+	// would leave `*` and `[…]` to filename generation, which compsys runs
+	// with `nullglob`. A non-repeatable flag with several spellings lists
+	// them all as its mutex group (`(-h --help)-h[desc]`), per `man zshcompsys`.
+	const mutex =
+		flag.multiple !== true && spellings.length > 1
+			? `(${spellings.map(zshOptionName).join(" ")})`
+			: "";
+	const specs = spellings.map((spelling) =>
+		bashSingleQuote(`${mutex}${repeat}${optionName(spelling)}${descPart}${valueSuffix}`),
+	);
 
 	// `--no-<name>` for boolean toggles (matches the parser's
 	// negation-acceptance contract). Emitted as a separate spec so it
 	// shows up alongside `--<name>` in the menu.
 	if (negNames.length > 0) {
 		const negDesc = `[${zshArgsDescription(`disable: ${desc}`.trim())}]`;
-		if (negNames.length === 1) {
-			specs.push(bashSingleQuote(`${repeat}${negNames[0]}${negDesc}`));
-		} else {
-			const negMutex = negNames.join(" ");
-			const negAlt = negNames.join(",");
-			const headPrefix = flag.multiple === true ? "" : `(${negMutex})`;
-			const repeatBrace = flag.multiple === true ? "*" : "";
-			specs.push(
-				[bashSingleQuote(headPrefix), `${repeatBrace}{${negAlt}}`, bashSingleQuote(negDesc)].join(
-					"",
-				),
-			);
+		const negMutex = flag.multiple !== true && negNames.length > 1 ? `(${negNames.join(" ")})` : "";
+		for (const negName of negNames) {
+			specs.push(bashSingleQuote(`${negMutex}${repeat}${negName}${negDesc}`));
 		}
 	}
 

@@ -31,11 +31,10 @@ describe("renderZsh", () => {
 		expect(script).toContain(":env:(dev staging prod)");
 	});
 
-	it("emits a mutex group {-h,--help} for flags with a short alias", () => {
+	it("emits one spec per spelling, sharing a mutex group, for flags with a short alias", () => {
 		const script = renderZsh(fixture, "mycli", "1.0.0");
-		// Short + long form for `--help`. Spec format is
-		// `'(-h --help)'{-h,--help}'[desc]'` — single-quote delimited.
-		expect(script).toContain("'(-h --help)'{-h,--help}");
+		expect(script).toContain("'(-h --help)-h[]'");
+		expect(script).toContain("'(-h --help)--help[]'");
 	});
 
 	it("aliases are dispatched to the same child helper", () => {
@@ -288,6 +287,14 @@ describeIfZsh("renderZsh · descriptions reach _arguments unchanged", () => {
 					takesValue: false,
 					description: "Don't prompt",
 				},
+				{
+					name: "verbose",
+					spellings: ["-v", "--verbose"],
+					type: "boolean",
+					takesValue: false,
+					multiple: true,
+					description: "More",
+				},
 			],
 			args: [],
 			subCommands: [],
@@ -311,6 +318,8 @@ _quote
 				"(-y --yes)-y[Don't prompt]",
 				"(-y --yes)--yes[Don't prompt]",
 				String.raw`--no-yes[disable\: Don't prompt]`,
+				"*-v[More]",
+				"*--verbose[More]",
 				"",
 			].join("\n"),
 		);
@@ -355,6 +364,29 @@ print -rl -- \${(u)\${\${(M)\${(f)all//$'\\r'/}:#CAND:*}#CAND:}}
 		.filter((candidate) => candidate !== "")
 		.toSorted();
 }
+
+/** Standard compsys sets `glob` and `nullglob`; a repeatable flag's specs must reach `_arguments` intact. */
+describeIfZsh("renderZsh · repeatable flag with two spellings", () => {
+	let tmpDir: string;
+	let scriptPath: string;
+
+	beforeAll(async () => {
+		const app = new Crust("mycli").flags({
+			verbose: { type: "boolean", short: "v", multiple: true },
+		});
+		tmpDir = await mkdtemp(join(tmpdir(), "zsh-repeat-"));
+		scriptPath = join(tmpDir, "_mycli");
+		await writeFile(scriptPath, renderZsh(walkCommand(await app.snapshot()), "mycli", "1.0.0"));
+	});
+
+	afterAll(async () => {
+		await rm(tmpDir, { recursive: true, force: true });
+	});
+
+	it("offers both spellings", async () => {
+		expect(await zshComplete(scriptPath, "mycli -")).toEqual(["--verbose", "-v"]);
+	});
+});
 
 /** Core accepts a one-character alias with one dash (`-P`); completion reads that from the doc model. */
 describeIfZsh("renderZsh · one-character alias spellings", () => {
