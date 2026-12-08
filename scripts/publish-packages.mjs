@@ -259,8 +259,23 @@ async function readInventory(directory) {
 		if (packed?.name !== pkg.name || packed?.version !== pkg.version) {
 			throw new Error(`${pkg.file} does not contain ${pkg.name}@${pkg.version}.`);
 		}
+		if (packed.publishConfig?.tag !== undefined) {
+			throw new Error(
+				`${pkg.name} sets publishConfig.tag; releases publish with npm's default tag.`,
+			);
+		}
 	}
 	return packages;
+}
+
+// Only while no config sets tag does npm refuse to move latest below a higher
+// published version; any setting, even latest, lifts that refusal.
+async function assertDefaultNpmTag() {
+	// `npm config ls` lists every non-default setting, overridden ones prefixed with "; ".
+	const { stdout } = await runCommand(["npm", "config", "ls"]);
+	if (/^(?:; )?tag = /m.test(stdout)) {
+		throw new Error("Unset npm's tag setting: releases publish with npm's default tag.");
+	}
 }
 
 /** @param {string} name */
@@ -280,6 +295,7 @@ function registryArgs(name) {
  */
 async function publishPackages(directory, dryRun) {
 	const packages = await readInventory(directory);
+	await assertDefaultNpmTag();
 	/** @type {PackageEntry[]} */
 	const missing = [];
 	for (const pkg of packages) {
@@ -314,6 +330,8 @@ async function publishPackages(directory, dryRun) {
 			"publish",
 			join(directory, pkg.file),
 			"--ignore-scripts",
+			// An ambient dry-run setting would skip the upload and still exit 0.
+			"--dry-run=false",
 			"--access",
 			"public",
 			...registryArgs(pkg.name),

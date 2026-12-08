@@ -26,7 +26,10 @@ let artifacts: string;
 let script: string;
 const names = ["@fixture/library", "@fixture/platform-a", "@fixture/platform-b", "@fixture/cli"];
 
-function writeArchive(file: string, manifest: { name: string; version: string }) {
+function writeArchive(
+	file: string,
+	manifest: { name: string; version: string; publishConfig?: { tag: string } },
+) {
 	const source = mkdtempSync(join(root, "archive-"));
 	mkdirSync(join(source, "package"));
 	writeFileSync(join(source, "package", "package.json"), JSON.stringify(manifest));
@@ -57,7 +60,13 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 appendFileSync(process.env.CALLS, JSON.stringify(args) + "\\n");
 const published = JSON.parse(readFileSync(process.env.REGISTRY, "utf8"));
-if (args[0] === "view") {
+if (args[0] === "config") {
+	// Real npm reports the ambient configuration.
+	const real = Bun.spawnSync([Bun.which("npm", { PATH: process.env.REAL_PATH }), ...args]);
+	process.stdout.write(real.stdout);
+	process.stderr.write(real.stderr);
+	process.exit(real.exitCode);
+} else if (args[0] === "view") {
 	if (process.env.VIEW_ERROR) {
 		console.log(JSON.stringify({ error: { code: process.env.VIEW_ERROR } }));
 		process.exit(1);
@@ -70,6 +79,8 @@ if (args[0] === "view") {
 		process.exit(1);
 	}
 } else if (args[0] === "publish") {
+	// As npm does, an ambient dry-run setting skips the upload and exits 0.
+	if (process.env.npm_config_dry_run === "true" && !args.includes("--dry-run=false")) process.exit(0);
 	const name = JSON.parse(Bun.spawnSync(["tar", "-xzOf", args[1], "package/package.json"]).stdout.toString()).name;
 	if (name === process.env.FAIL_PACKAGE) {
 		console.error("Upload failed: " + name);
@@ -98,6 +109,9 @@ function run(env: Record<string, string> = {}, flags: Array<string> = []) {
 			PATH: `${join(root, "bin")}:${process.env.PATH}`,
 			REGISTRY: join(root, "registry.json"),
 			CALLS: join(root, "calls.jsonl"),
+			REAL_PATH: process.env.PATH,
+			// No developer npmrc may set the tag under test.
+			npm_config_userconfig: join(root, "npmrc"),
 			...env,
 		},
 		timeout: 4000,
@@ -124,6 +138,7 @@ describe("repository release upload", () => {
 		expect(first.exitCode).not.toBe(0);
 		expect(first.stderr).toContain("Upload failed: @fixture/platform-b");
 		expect(calls().map((args) => args[0])).toEqual([
+			"config",
 			"view",
 			"view",
 			"view",
@@ -153,31 +168,59 @@ describe("repository release upload", () => {
 
 		writeFileSync(join(root, "calls.jsonl"), "");
 		expect((await run()).exitCode).toBe(0);
-		expect(calls().map((args) => args[0])).toEqual(["view", "view", "view", "view"]);
+		expect(calls().map((args) => args[0])).toEqual(["config", "view", "view", "view", "view"]);
 	});
 
 	it("aborts before upload when preflight returns E401", async () => {
 		const result = await run({ VIEW_ERROR: "E401" });
 		expect(result.exitCode).not.toBe(0);
 		expect(result.stderr).toContain("Could not check @fixture/library@1.0.0");
-		expect(calls().map((args) => args[0])).toEqual(["view"]);
+		expect(calls().map((args) => args[0])).toEqual(["config", "view"]);
 	});
 
 	it("rejects ambiguous successful preflight output", async () => {
 		const result = await run({ EMPTY_VIEW: "1" });
 		expect(result.exitCode).not.toBe(0);
 		expect(result.stderr).toContain("Inconclusive npm lookup");
-		expect(calls().map((args) => args[0])).toEqual(["view"]);
+		expect(calls().map((args) => args[0])).toEqual(["config", "view"]);
 	});
 
 	it("preflights a dry run without uploading", async () => {
 		expect((await run({}, ["--dry-run"])).exitCode).toBe(0);
-		expect(calls().map((args) => args[0])).toEqual(["view", "view", "view", "view"]);
+		expect(calls().map((args) => args[0])).toEqual(["config", "view", "view", "view", "view"]);
 	});
+
+	it("publishes for real under an ambient npm dry-run setting", async () => {
+		const result = await run({ npm_config_dry_run: "true" });
+		expect(result.exitCode, result.stderr).toBe(0);
+		for (const upload of calls().filter((args) => args[0] === "publish")) {
+			expect(upload).toContain("--dry-run=false");
+			// An explicit --tag, even latest, would lift npm's refusal to move latest backwards.
+			expect(upload.some((arg) => arg.startsWith("--tag"))).toBe(false);
+		}
+		expect(JSON.parse(readFileSync(join(root, "registry.json"), "utf8"))).toEqual(names);
+	});
+
+	it.each(["next", "latest"])(
+		"refuses an ambient npm tag of %s before any registry request",
+		async (tag) => {
+			for (const flags of [[], ["--dry-run"]]) {
+				const result = await run({ npm_config_tag: tag }, flags);
+				expect(result.exitCode).not.toBe(0);
+				expect(result.stderr).toContain("npm's default tag");
+			}
+			expect(calls().map((args) => args[0])).toEqual(["config", "config"]);
+		},
+	);
 
 	it.each([
 		["another package", { name: "@fixture/other", version: "1.0.0" }, "does not contain"],
 		["another version", { name: "@fixture/cli", version: "2.0.0" }, "does not contain"],
+		[
+			"a publishConfig tag",
+			{ name: "@fixture/cli", version: "1.0.0", publishConfig: { tag: "latest" } },
+			"npm's default tag",
+		],
 	])("rejects a tarball packing %s before any registry request", async (_, manifest, message) => {
 		writeArchive(join(artifacts, "3.tgz"), manifest);
 		for (const flags of [[], ["--dry-run"]]) {
