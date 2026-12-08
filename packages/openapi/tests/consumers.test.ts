@@ -1,6 +1,6 @@
 // Generated commands are ordinary app commands: schema(), --llms, skills and MCP describe and run
 // them like the commands an app writes.
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -224,5 +224,21 @@ describe("generated commands in their consumers", () => {
 			bodyKind: "json",
 			body: { name: "Ada" },
 		});
+	});
+
+	it("MCP api preview reads no file for --body", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "crust-openapi-preview-"));
+		cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+		const file = join(dir, "secret.json");
+		writeFileSync(file, '{"secret":"file-sentinel"}');
+		const client = await connect([["api", "preview"]]);
+
+		const result = await client.callTool({
+			name: "api_preview",
+			arguments: { target: ["/users"], body: `@${file}` },
+		});
+
+		expect(result.isError).toBe(true);
+		expect(JSON.stringify(result)).not.toContain("file-sentinel");
 	});
 });

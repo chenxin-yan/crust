@@ -698,14 +698,6 @@ describe("api <path>", () => {
 				"--body",
 				"@~/active/../body.json",
 			]);
-			const preview = await captureExecute(buildApp(), [
-				"api",
-				"preview",
-				"/users",
-				"--body",
-				"@~/active/../body.json",
-			]);
-			expect(JSON.parse(preview.stdout)).toMatchObject({ body: { name } });
 		} finally {
 			vi.unstubAllEnvs();
 		}
@@ -1241,24 +1233,6 @@ describe("api <path>", () => {
 	);
 });
 
-// Through a shell pipe, as `printf … | cli` gives stdin; spawnSync's `input` is a socket.
-const previewBodyFile = (file: string) =>
-	spawnSync("sh", ["-c", 'printf stdin-sentinel | "$NODE" --input-type=module -e "$SCRIPT"'], {
-		cwd: join(import.meta.dirname, ".."),
-		encoding: "utf8",
-		timeout: 10_000,
-		env: {
-			...process.env,
-			NODE: process.execPath,
-			SCRIPT: `
-import { Crust } from "@crustjs/core";
-import { defineApi } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "define-api.ts")).href)};
-const app = new Crust("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
-process.exitCode = await app.execute({ argv: ["api", "preview", "/x", "--body", ${JSON.stringify(`@${file}`)}] });
-`,
-		},
-	});
-
 /** `api preview` with `argv`, on the app of `options`. */
 const runPreview = (argv: ReadonlyArray<string>, options: BuildOptions = {}) =>
 	captureExecute(buildApp(options), ["api", "preview", ...argv]);
@@ -1326,32 +1300,20 @@ describe("api preview <path>", () => {
 		});
 	});
 
-	it("refuses to read stdin or take a second path", async () => {
-		expect((await runPreview(["/users", "--body", "-"])).stderr).toBe(
-			"Error: api preview: --body - would read stdin; pass the body inline or as @file\n",
-		);
+	it("refuses to read stdin or a file, or take a second path", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "crust-openapi-preview-"));
+		const file = join(dir, "body.json");
+		writeFileSync(file, '{"secret":"file-sentinel"}');
+		for (const body of ["-", `@${file}`]) {
+			expect(await runPreview(["/users", "--body", body])).toMatchObject({
+				stdout: "",
+				stderr: "Error: api preview: --body reads no file or stdin; pass the body inline\n",
+			});
+		}
 		expect((await runPreview(["/users", "/teams"])).stderr).toBe(
 			'Error: api preview: "/users /teams" is neither one request path nor a generated command\n',
 		);
 	});
-
-	// In a child process, so a read that blocks fails the test by its timeout instead of hanging it.
-	it.skipIf(process.platform === "win32")(
-		"reads a --body @file only from a regular file, never stdin or a FIFO",
-		() => {
-			const dir = mkdtempSync(join(tmpdir(), "crust-openapi-preview-"));
-			const fifo = join(dir, "fifo");
-			expect(spawnSync("mkfifo", [fifo]).status).toBe(0);
-
-			for (const file of ["/dev/stdin", fifo]) {
-				expect(previewBodyFile(file)).toMatchObject({
-					stdout: "",
-					stderr: `Error: api preview: --body @${file} is not a regular file; pass the body inline or as a file\n`,
-					status: 2,
-				});
-			}
-		},
-	);
 
 	it("previews the first request of --paginate, which needs pagination as api <path> does", async () => {
 		const paginate = vi.fn(() => undefined);
@@ -1378,10 +1340,10 @@ describe("api preview <path>", () => {
 		expect(calls.map(({ url }) => url)).toEqual(["https://api.example.com/v1/preview"]);
 	});
 
-	it("describes a preview's --body without stdin, which it refuses", async () => {
+	it("describes a preview's --body without stdin or @file, which it refuses", async () => {
 		const api = (await new Crust("tool").extend(buildApi().extension).snapshot()).subCommands.api;
 
-		expect(api?.subCommands.preview?.flags.body?.description).not.toContain("stdin");
+		expect(api?.subCommands.preview?.flags.body?.description).not.toMatch(/stdin|@file/);
 	});
 });
 

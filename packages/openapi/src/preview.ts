@@ -39,9 +39,6 @@ export interface GeneratedPreview {
 
 const REDACTED_HEADERS = new Set(CREDENTIAL_HEADERS);
 
-/** The largest `--body @file` a preview reads. */
-const MAX_BODY_BYTES = 16 * 1024 * 1024;
-
 /** `api <path>`'s `--paginate`, which a preview takes to show the first page's request. */
 const paginateFlag = {
 	paginate: {
@@ -50,8 +47,8 @@ const paginateFlag = {
 	},
 } as const;
 
-// A preview never reads stdin, so its help does not offer `-`.
-const bodyFlag = { type: "string", description: "Request body: inline or @file" } as const;
+// A preview reads no file or stdin, so its help offers neither `@file` nor `-`.
+const bodyFlag = { type: "string", description: "Request body, inline" } as const;
 type PreviewFlags = Omit<ApiRequestFlags, "body"> & {
 	readonly body: typeof bodyFlag;
 } & typeof paginateFlag;
@@ -172,53 +169,18 @@ export function createPreviewCommand({
 }
 
 /**
- * `--body` for a preview: inline text, or the text of a regular file, opened without blocking and
- * at most {@link MAX_BODY_BYTES}. Never stdin, which would take what an MCP client or a pipe sends
- * next: neither `-` nor a file such as `/dev/stdin` or a FIFO.
+ * `--body` for a preview: inline text only. A file or stdin is read only when the request is sent,
+ * so a caller allowed to preview, such as an MCP client, cannot read the host's files with it.
  */
 async function previewBody(value: string): Promise<string> {
-	if (value === "-") {
+	if (value === "-" || value.startsWith("@")) {
 		throw new CrustError(
 			"PARSE",
-			"api preview: --body - would read stdin; pass the body inline or as @file",
+			"api preview: --body reads no file or stdin; pass the body inline",
 			{ flag: "body" },
 		);
 	}
-	if (!value.startsWith("@")) {
-		return value;
-	}
-	const file = (await import("@crustjs/utils/path")).expandHome(value.slice(1));
-	const fs = process.getBuiltinModule("node:fs");
-	let fd: number;
-	try {
-		// Non-blocking, so opening a FIFO without a writer returns at once; Windows has no such flag.
-		fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
-	} catch (error) {
-		const reason = error instanceof Error ? ` (${error.message})` : "";
-		throw new CrustError("PARSE", `--body: cannot read "${file}"${reason}`, {
-			flag: "body",
-		}).withCause(error);
-	}
-	try {
-		const stats = fs.fstatSync(fd);
-		if (!stats.isFile()) {
-			throw new CrustError(
-				"PARSE",
-				`api preview: --body @${file} is not a regular file; pass the body inline or as a file`,
-				{ flag: "body" },
-			);
-		}
-		if (stats.size > MAX_BODY_BYTES) {
-			throw new CrustError(
-				"PARSE",
-				`api preview: --body @${file} is larger than ${MAX_BODY_BYTES} bytes`,
-				{ flag: "body" },
-			);
-		}
-		return fs.readFileSync(fd, "utf8");
-	} finally {
-		fs.closeSync(fd);
-	}
+	return value;
 }
 
 /** The preview of a request, with credential headers redacted. */
