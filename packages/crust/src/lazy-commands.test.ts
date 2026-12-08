@@ -563,7 +563,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		});
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
-		expect(lazyLines(logged)).toEqual(["✓ Commands  no command modules"]);
+		expect(lazyLines(logged)).toEqual(["✓ Commands  no lazy command modules"]);
 	}, 60_000);
 
 	// The dependency exits without the constant, and `Bun` names what the build's own driver calls.

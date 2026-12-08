@@ -1036,13 +1036,13 @@ async function prepareEntries(
 				prepared.trees.push(tree);
 				continue;
 			}
-			const total = lazyFiles.length + kept.length;
+			// Only the lazy ones are counted: `kept` also holds files that could not be read as modules.
 			io.stdout(
 				stepLine(
 					"Commands",
-					total === 0
-						? "no command modules"
-						: `${lazyFiles.length} of ${total} command ${total === 1 ? "module" : "modules"} lazy`,
+					lazyFiles.length === 0
+						? "no lazy command modules"
+						: `${lazyFiles.length} lazy command ${lazyFiles.length === 1 ? "module" : "modules"}`,
 					took,
 				),
 			);
