@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 
-import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { beforeAll, describe, it } from "vite-plus/test";
 
-import { defined, ensureDist } from "./helpers.ts";
+import { importBudget } from "../../crust/tests/perf-budget.ts";
+import { ensureDist } from "./helpers.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Startup imports — built-ins stay external even in a bundled app, and a static
@@ -14,47 +14,19 @@ import { defined, ensureDist } from "./helpers.ts";
 // Crust packages.
 // ────────────────────────────────────────────────────────────────────────────
 
-const dist = resolve(import.meta.dirname, "../dist");
-
-/** Every file reachable from `entry` through static imports, plus external specifiers. */
-function staticGraph(entry: string) {
-	const files: Array<string> = [];
-	const external: Array<string> = [];
-	const visit = (file: string) => {
-		if (files.includes(file)) {
-			return;
-		}
-		files.push(file);
-		const source = readFileSync(file, "utf8");
-		for (const match of source.matchAll(
-			/^(?:import|export)\s[^"'\n]*?\bfrom\s*["']([^"']+)["']|^import\s*["']([^"']+)["']/gm,
-		)) {
-			const specifier = defined(match[1] ?? match[2], "an import specifier");
-			if (specifier.startsWith(".")) {
-				visit(resolve(dirname(file), specifier));
-			} else {
-				external.push(specifier);
-			}
-		}
-	};
-	visit(entry);
-	return { files, external };
-}
+const entry = resolve(import.meta.dirname, "../dist/index.js");
 
 beforeAll(ensureDist);
 
 describe("@crustjs/core startup imports", () => {
+	// oxlint-disable-next-line vitest/expect-expect -- `importBudget` asserts.
 	it("imports no Node built-in and no package other than @crustjs/utils", () => {
-		const graph = staticGraph(resolve(dist, "index.js"));
-		expect(graph.files.length).toBeGreaterThan(1);
-		expect(graph.external.filter((specifier) => !specifier.startsWith("@crustjs/utils/"))).toEqual(
-			[],
-		);
+		importBudget({ name: "@crustjs/core", entry, allow: ["@crustjs/utils/"] });
 	});
 
 	// Loading `node:util` costs milliseconds on Bun; argv tokenizing is Crust's own.
+	// oxlint-disable-next-line vitest/expect-expect -- `importBudget` asserts.
 	it("never loads node:util", () => {
-		const { files } = staticGraph(resolve(dist, "index.js"));
-		expect(files.filter((file) => readFileSync(file, "utf8").includes('"node:util"'))).toEqual([]);
+		importBudget({ name: "@crustjs/core", entry, absent: ['"node:util"'] });
 	});
 });
