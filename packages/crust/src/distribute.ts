@@ -17,6 +17,11 @@ import type { BuildRuntime, TargetInfo, TargetTable } from "./targets.ts";
 export const CRUST_DIR = ".crust";
 
 const MAX_PACKAGE_NAME_LENGTH = 214;
+/**
+ * What npm accepts as a new package's name: lowercase URL-safe characters, an optional
+ * `@scope/`, and no leading `.` or `_`. Platform package names are derived from it.
+ */
+const NPM_PACKAGE_NAME = /^(?:@[a-z0-9-][a-z0-9-._]*\/)?[a-z0-9-][a-z0-9-._]*$/;
 const METADATA_KEYS = [
 	"description",
 	"license",
@@ -143,8 +148,10 @@ export function validatePackageIdentity(
 	if (!isJsonObject(value)) {
 		throw new Error(`${source} must contain a JSON object.`);
 	}
-	if (typeof value.name !== "string" || value.name.trim() === "") {
-		throw new Error(`${source} name field must be a non-empty string.`);
+	if (typeof value.name !== "string" || !NPM_PACKAGE_NAME.test(value.name)) {
+		throw new Error(
+			`${source} name field must be an npm package name, such as "my-cli" or "@scope/my-cli", not ${JSON.stringify(value.name)}.`,
+		);
 	}
 	if (typeof value.version !== "string" || value.version.trim() === "") {
 		throw new Error(`${source} version field must be a non-empty string.`);

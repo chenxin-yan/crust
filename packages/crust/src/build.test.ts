@@ -1677,12 +1677,16 @@ describe("buildCommand", () => {
 		writeFileSync(join(tmpDir, "cli.ts"), "export {};");
 		const cwd = vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 		try {
-			for (const identity of [
-				{ name: 42, version: "1" },
-				{ name: "tool", version: {} },
-				{ name: "tool", version: " " },
-				{ name: "", version: "1" },
-			]) {
+			for (const [identity, message] of [
+				[{ name: 42, version: "1" }, "name field must be an npm package name"],
+				[{ name: "tool", version: {} }, "non-empty string"],
+				[{ name: "tool", version: " " }, "non-empty string"],
+				[{ name: "", version: "1" }, "name field must be an npm package name"],
+				// A scope without a name would stage `@acme/undefined-linux-x64`.
+				[{ name: "@acme", version: "1" }, "name field must be an npm package name"],
+				[{ name: "../../evil", version: "1" }, "name field must be an npm package name"],
+				[{ name: "Tool", version: "1" }, "name field must be an npm package name"],
+			] as const) {
 				writeFileSync(
 					join(tmpDir, "package.json"),
 					JSON.stringify({
@@ -1696,7 +1700,7 @@ describe("buildCommand", () => {
 					"--no-validate",
 				]);
 				expect(result.exitCode).toBe(1);
-				expect(result.stderr).toContain("non-empty string");
+				expect(result.stderr).toContain(message);
 				expect(readFileSync(join(tmpDir, ".crust", "previous.txt"), "utf8")).toBe("kept");
 			}
 		} finally {

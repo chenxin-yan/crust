@@ -130,7 +130,7 @@ crust publish --dry-run
 - npm is optional: distribute `<platform>/bin/` with its adjacent data for [direct installation](/docs/guide/build-and-distribution#custom-distribution). The executable embeds its runtime; only the npm launcher needs Node.js.
 - Runtime packages use `root/` only and need the user's installed runtime.
 - Binary builds record `embeddedRuntimeVersion` in `manifest.json`: the compiler version embedded in every platform binary. See [Binary runtime version](/docs/guide/build-and-distribution#binary-runtime-version).
-- The build checks that `package.json` has a non-empty `name` and `version` before staging, even with `--no-validate`.
+- The build checks that `package.json` has a `name` npm accepts for a new package (lowercase, optionally `@scope/name`) and a non-empty `version` before staging, even with `--no-validate`.
 - A Node runtime package's `root/bin/<command>.js` is a launcher that runs `_<command>.js` beside it with a V8 code cache, unless the build line says the code cache is off. See [Node.js package startup](/docs/guide/build-and-distribution#nodejs-package-startup).
 - A Bun runtime package built with `--bytecode` has a launcher in `root/bin/<command>.js` and, beside it, `_<command>.bytecode.js`, `_<command>.bytecode.js.jsc` and `_<command>.esm.js`, unless the build line says bytecode is off. See [Bun package bytecode](/docs/guide/build-and-distribution#bun-package-bytecode).
 
