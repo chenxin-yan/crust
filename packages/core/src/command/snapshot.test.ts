@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { defineExtension } from "../api/extension.ts";
@@ -366,6 +366,56 @@ describe("keys packages add", () => {
 });
 
 describe("command metadata sections", () => {
+	// A built CLI pays for a section only when its documentation is read; from source a mistake in
+	// one still shows on any run.
+	it("evaluates Extension sections on every source run, and in a built CLI when they are first read", async () => {
+		let calls = 0;
+		const read: Array<unknown> = [];
+		const docs = defineExtension("docs")
+			.flags({ docs: { type: "boolean" } })
+			.handle("docs", (ctx) => void read.push(ctx.rootCommand.meta.sections))
+			.sections(() => {
+				calls += 1;
+				return [{ command: [], title: "Notes", body: "Body" }];
+			});
+		const app = () => new Crust("cli").extend(docs).action(() => {});
+		await app().run([]);
+		expect(calls).toBe(1);
+
+		vi.stubGlobal("__CRUST_BUILT__", true);
+		try {
+			const built = app();
+			await built.run([]);
+			await built.run([]);
+			expect(calls).toBe(1);
+			await built.run([], { flags: { docs: true } });
+			expect(read).toEqual([[{ title: "Notes", body: "Body" }]]);
+			expect((await built.snapshot()).meta.sections).toEqual([{ title: "Notes", body: "Body" }]);
+			// Once for the application, however often its documentation is read.
+			expect(calls).toBe(2);
+
+			// A read that fails leaves nothing behind, so the next one starts clean.
+			let attempt = 0;
+			const flaky = defineExtension("flaky").sections(() => {
+				attempt += 1;
+				if (attempt === 1) {
+					throw new Error("not readable yet");
+				}
+				// A built CLI does not explain a path it cannot resolve, but must still stop at it.
+				return [{ command: attempt === 2 ? ["missing"] : [], title: "Late", body: "Body" }];
+			});
+			const retried = new Crust("cli").extend(docs, flaky).action(() => {});
+			await expect(retried.snapshot()).rejects.toThrow("not readable yet");
+			await expect(retried.snapshot()).rejects.toThrow("section target");
+			expect((await retried.snapshot()).meta.sections).toEqual([
+				{ title: "Notes", body: "Body" },
+				{ title: "Late", body: "Body" },
+			]);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("appends targeted Extension sections after authored sections in registration order", async () => {
 		const first = defineExtension("first").sections((snapshot) => {
 			expect(snapshot.meta.sections).toEqual([{ title: "Root guide", body: "Root body" }]);

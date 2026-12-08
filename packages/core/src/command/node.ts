@@ -67,6 +67,11 @@ export interface CommandNode {
 	rootOnlyFlags?: ReadonlySet<string> | undefined;
 	/** Prepared nodes only: the Extension that contributed this command or its top-level ancestor. */
 	extension?: string | undefined;
+	/**
+	 * Prepared nodes only: adds the Extensions' sections to the tree, if a built CLI left that
+	 * for the first read of a command's documentation. One function for the whole tree.
+	 */
+	applySections?: (() => void) | undefined;
 	/** Cached canonical/short/alias table for the effective flags. */
 	flagSpellings: Map<string, FlagSpelling>;
 	/** Positional argument definitions */

@@ -522,7 +522,7 @@ After an [async generator action](/docs/guide/commands#stream-events), `complete
   name="ExtensionSectionContribution"
 />
 
-One entry returned by `.sections(snapshot)`: a section plus the canonical `command` path it targets, relative to the root (`[]` is the root). Contributions append to the target's `meta.sections` in Extension registration order. The callback receives a snapshot without Extension-contributed sections. Blank or multi-line titles, blank bodies, and unknown command paths fail preparation with a `DEFINITION` error from the [definition checks](/docs/api/crust#definition-checks).
+One entry returned by `.sections(snapshot)`: a section plus the canonical `command` path it targets, relative to the root (`[]` is the root). Contributions append to the target's `meta.sections` in Extension registration order. The callback receives a snapshot without Extension-contributed sections. Blank or multi-line titles, blank bodies, and unknown command paths fail preparation with a `DEFINITION` error from the [definition checks](/docs/api/crust#definition-checks). The callback runs at preparation from source, and in a built CLI when a command's documentation is first read.
 
 ### `ExtensionBuildContext`
 

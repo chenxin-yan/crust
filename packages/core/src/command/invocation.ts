@@ -65,6 +65,8 @@ export interface PreparedInvocation {
 	};
 	/** Run a command of the same application as `app.run()` does: the action's `runCommand`. */
 	runCommand: CrustCommandContext["runCommand"];
+	/** Leaves `apply` for the first read of a command's documentation in the tree. */
+	deferSections: (apply: () => void) => void;
 }
 
 function freezeNode(node: CommandNode): void {
@@ -363,6 +365,14 @@ export function buildExtensionTree(
 
 	const ownedKeys =
 		typeof __CRUST_BUILT__ === "undefined" ? collectOwnedKeys(extensions) : undefined;
+	let pendingSections: (() => void) | undefined;
+	// Stays pending when it throws, so the next read of the documentation tries again.
+	const applySections = (): void => {
+		if (pendingSections) {
+			pendingSections();
+			pendingSections = undefined;
+		}
+	};
 	const prepare = (
 		source: CommandNode,
 		path: string,
@@ -440,6 +450,7 @@ export function buildExtensionTree(
 				? new Set(extensionFlags.filter(({ recursive }) => !recursive).map(({ name }) => name))
 				: undefined,
 			extension: contributor,
+			applySections,
 		};
 		for (const { name, def, recursive } of extensionFlags) {
 			if (isRoot || recursive) {
@@ -485,6 +496,9 @@ export function buildExtensionTree(
 		...(renderer && { renderer }),
 		runCommand: (path, input = {}, options) =>
 			runInvocation(node, { path, input }, options, materializeCommandDefinition),
+		deferSections: (apply) => {
+			pendingSections = apply;
+		},
 	};
 }
 
@@ -499,7 +513,15 @@ export function prepareInvocation(
 	}
 
 	const prepared = buildExtensionTree(node, materializeCommandDefinition);
-	applyExtensionSections(prepared.rootNode, prepared.extensions);
+	const apply = (): void => applyExtensionSections(prepared.rootNode, prepared.extensions);
+	// A section is documentation, and a callback may read files to write it: a built CLI
+	// evaluates them when a command's documentation is first read. From source they run now,
+	// so a mistake in one shows on any run.
+	if (typeof __CRUST_BUILT__ === "undefined") {
+		apply();
+	} else {
+		prepared.deferSections(apply);
+	}
 	preparedInvocations.set(node, prepared);
 	return prepared;
 }
