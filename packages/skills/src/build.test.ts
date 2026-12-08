@@ -164,7 +164,7 @@ describe("writeSkills", () => {
 			version: "1.0.0",
 			extras: [join(outDir, "nested")],
 		});
-		await expect(result).rejects.toThrow("is inside outDir");
+		await expect(result).rejects.toThrow("overlap");
 		expect(await readdir(join(outDir, "nested"))).toEqual(["SKILL.md"]);
 	});
 
@@ -180,8 +180,35 @@ describe("writeSkills", () => {
 			outDir: join(tempRoot, "alias", "skills"),
 			extras: [nested],
 		});
-		await expect(result).rejects.toThrow("is inside outDir");
+		await expect(result).rejects.toThrow("overlap");
 		expect(await readdir(nested)).toEqual(["SKILL.md"]);
+	});
+
+	it("rejects an outDir inside an extra skill directory", async () => {
+		const authored = await createBundle("guide", "Guide");
+		const outDir = join(authored, "skills");
+		await mkdir(outDir);
+		await writeFile(join(outDir, "notes.md"), "keep");
+
+		const result = writeSkills({ app: createApp(), outDir, extras: [authored] });
+		await expect(result).rejects.toThrow("overlap");
+		expect(await readFile(join(outDir, "notes.md"), "utf8")).toBe("keep");
+	});
+
+	it("rejects a linked extra whose own entry is inside outDir through a linked parent", async () => {
+		const authored = await createBundle("guide", "Guide");
+		const entry = join(tempRoot, "work", "skills", "authored");
+		await mkdir(join(tempRoot, "work", "skills"), { recursive: true });
+		await symlink(authored, entry);
+		await symlink(join(tempRoot, "work"), join(tempRoot, "alias"));
+
+		const result = writeSkills({
+			app: createApp(),
+			outDir: join(tempRoot, "alias", "skills"),
+			extras: [entry],
+		});
+		await expect(result).rejects.toThrow("overlap");
+		expect((await lstat(entry)).isSymbolicLink()).toBe(true);
 	});
 
 	it("refuses an outDir that reaches the working directory through a linked parent", async () => {
