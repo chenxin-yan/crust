@@ -1,3 +1,6 @@
+/**
+ * @module-tag windows
+ */
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -5,11 +8,11 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { Crust, defineCommand } from "@crustjs/core";
+import { stateDir } from "@crustjs/store";
 import { captureExecute } from "@crustjs/testing";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { defined } from "../tests/helpers.ts";
 import {
 	createStoreCacheAdapter,
 	fetchLatestVersion,
@@ -272,9 +275,11 @@ describe("updateNotifier post-run hook", () => {
 
 		// Default-on built-in cache writes to stateDir(); sandbox it per test so
 		// suites that don't care about caching never touch the real user state dir.
+		// stateDir() reads XDG_STATE_HOME on Linux and macOS, LOCALAPPDATA on Windows.
 		const stateHome = await mkdtemp(join(tmpdir(), "crust-update-notifier-state-"));
 		tempDirs.push(stateHome);
 		vi.stubEnv("XDG_STATE_HOME", stateHome);
+		vi.stubEnv("LOCALAPPDATA", stateHome);
 		// The check runs only in an interactive, non-CI terminal; the runner may be neither.
 		vi.stubEnv("CI", undefined);
 		vi.stubEnv("NO_UPDATE_NOTIFIER", undefined);
@@ -295,7 +300,7 @@ describe("updateNotifier post-run hook", () => {
 	}
 
 	/**
-	 * Points XDG_STATE_HOME at a plain file so any built-in cache read/write
+	 * Points the state directory's variables at a plain file so any built-in cache read/write
 	 * fails loudly; returns the file path to assert it stays untouched.
 	 */
 	async function makeUnusableStateHome(label: string): Promise<string> {
@@ -306,6 +311,7 @@ describe("updateNotifier post-run hook", () => {
 		tempDirs.push(join(stateHomeFile, ".."));
 		await writeFile(stateHomeFile, "unchanged");
 		vi.stubEnv("XDG_STATE_HOME", stateHomeFile);
+		vi.stubEnv("LOCALAPPDATA", stateHomeFile);
 		return stateHomeFile;
 	}
 
@@ -695,7 +701,6 @@ describe("updateNotifier post-run hook", () => {
 		});
 
 		it("persists and deduplicates with the built-in cache by default", async () => {
-			const stateHome = defined(process.env.XDG_STATE_HOME, "XDG_STATE_HOME");
 			const fetchFn = mockRegistryResponse("2.0.0");
 
 			await runNotifier({ cache: undefined });
@@ -706,14 +711,13 @@ describe("updateNotifier post-run hook", () => {
 
 			expect(fetchFn).toHaveBeenCalledTimes(1);
 			expect(getOutput()).toBe("");
-			const persisted = await readState(join(stateHome, pkgName, "update-notifier.json"));
+			const persisted = await readState(join(stateDir(pkgName), "update-notifier.json"));
 			expect(persisted.latestVersion).toBe("2.0.0");
 			expect(persisted.lastNotifiedVersion).toBe("2.0.0");
 		});
 
 		it("sanitizes scoped package names for the built-in state directory", async () => {
 			const scopedName = "@crust-test/scoped";
-			const stateHome = defined(process.env.XDG_STATE_HOME, "XDG_STATE_HOME");
 			mockRegistryResponse("2.0.0");
 
 			await runNotifier({ packageName: scopedName, cache: undefined });
@@ -721,14 +725,13 @@ describe("updateNotifier post-run hook", () => {
 			// A raw scoped name would make stateDir() throw and silently kill the notifier
 			expect(getOutput()).toContain("Update available");
 			const sanitized = encodeURIComponent(scopedName);
-			const persisted = await readState(join(stateHome, sanitized, "update-notifier.json"));
+			const persisted = await readState(join(stateDir(sanitized), "update-notifier.json"));
 			expect(persisted.latestVersion).toBe("2.0.0");
 		});
 
 		it("treats a corrupt built-in cache file as empty and repairs it", async () => {
-			const stateHome = defined(process.env.XDG_STATE_HOME, "XDG_STATE_HOME");
-			await mkdir(join(stateHome, pkgName), { recursive: true });
-			const cacheFile = join(stateHome, pkgName, "update-notifier.json");
+			await mkdir(stateDir(pkgName), { recursive: true });
+			const cacheFile = join(stateDir(pkgName), "update-notifier.json");
 			await writeFile(cacheFile, "not json");
 			mockRegistryResponse("2.0.0");
 
