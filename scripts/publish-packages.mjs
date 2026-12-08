@@ -241,9 +241,23 @@ async function readInventory(directory) {
 		throw new Error("Duplicate package or tarball in release inventory.");
 	}
 	for (const pkg of packages) {
+		const file = join(directory, pkg.file);
 		// Basename-only paths plus lstat reject traversal, directories and symlinks.
-		if (!(await lstat(join(directory, pkg.file))).isFile()) {
+		if (!(await lstat(file)).isFile()) {
 			throw new Error(`Release artifact must be a regular file: ${pkg.file}`);
+		}
+		// npm publishes the identity packed in the archive, so it must be the inventory's.
+		// Read to stdout, never extracted; a duplicate entry fails to parse.
+		const { stdout } = await runCommand(["tar", "-xzOf", file, "package/package.json"]);
+		/** @type {any} */
+		let packed;
+		try {
+			packed = JSON.parse(stdout);
+		} catch {
+			// Reported as a mismatch below.
+		}
+		if (packed?.name !== pkg.name || packed?.version !== pkg.version) {
+			throw new Error(`${pkg.file} does not contain ${pkg.name}@${pkg.version}.`);
 		}
 	}
 	return packages;

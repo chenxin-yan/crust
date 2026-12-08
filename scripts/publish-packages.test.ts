@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
 	chmodSync,
 	copyFileSync,
@@ -25,6 +26,13 @@ let artifacts: string;
 let script: string;
 const names = ["@fixture/library", "@fixture/platform-a", "@fixture/platform-b", "@fixture/cli"];
 
+function writeArchive(file: string, manifest: { name: string; version: string }) {
+	const source = mkdtempSync(join(root, "archive-"));
+	mkdirSync(join(source, "package"));
+	writeFileSync(join(source, "package", "package.json"), JSON.stringify(manifest));
+	execFileSync("tar", ["-czf", file, "-C", source, "package"]);
+}
+
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), "crust-publisher-test-"));
 	artifacts = join(root, "artifacts");
@@ -37,7 +45,7 @@ beforeEach(() => {
 	writeFileSync(join(root, "calls.jsonl"), "");
 	const packages = names.map((name, index) => {
 		const file = `${index}.tgz`;
-		writeFileSync(join(artifacts, file), name);
+		writeArchive(join(artifacts, file), { name, version: "1.0.0" });
 		return { name, version: "1.0.0", file };
 	});
 	writeFileSync(join(artifacts, "packages.json"), JSON.stringify(packages));
@@ -62,7 +70,7 @@ if (args[0] === "view") {
 		process.exit(1);
 	}
 } else if (args[0] === "publish") {
-	const name = readFileSync(args[1], "utf8");
+	const name = JSON.parse(Bun.spawnSync(["tar", "-xzOf", args[1], "package/package.json"]).stdout.toString()).name;
 	if (name === process.env.FAIL_PACKAGE) {
 		console.error("Upload failed: " + name);
 		process.exit(1);
@@ -165,6 +173,29 @@ describe("repository release upload", () => {
 	it("preflights a dry run without uploading", async () => {
 		expect((await run({}, ["--dry-run"])).exitCode).toBe(0);
 		expect(calls().map((args) => args[0])).toEqual(["view", "view", "view", "view"]);
+	});
+
+	it.each([
+		["another package", { name: "@fixture/other", version: "1.0.0" }, "does not contain"],
+		["another version", { name: "@fixture/cli", version: "2.0.0" }, "does not contain"],
+	])("rejects a tarball packing %s before any registry request", async (_, manifest, message) => {
+		writeArchive(join(artifacts, "3.tgz"), manifest);
+		for (const flags of [[], ["--dry-run"]]) {
+			const result = await run({}, flags);
+			expect(result.exitCode).not.toBe(0);
+			expect(result.stderr).toContain(message);
+		}
+		expect(calls()).toEqual([]);
+	});
+
+	it("rejects an unreadable tarball before any registry request", async () => {
+		writeFileSync(join(artifacts, "3.tgz"), "@fixture/cli");
+		for (const flags of [[], ["--dry-run"]]) {
+			const result = await run({}, flags);
+			expect(result.exitCode).not.toBe(0);
+			expect(result.stderr).toContain("3.tgz");
+		}
+		expect(calls()).toEqual([]);
 	});
 
 	it("validates every artifact before any registry request", async () => {
