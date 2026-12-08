@@ -2,6 +2,7 @@
 // @crustjs/store — Shared core field normalization and validation helpers
 // ────────────────────────────────────────────────────────────────────────────
 
+import { parseJsonText } from "@crustjs/utils/json";
 import { tryCoerceNumber } from "@crustjs/utils/primitive";
 
 import { CrustStoreError } from "./errors.ts";
@@ -37,6 +38,62 @@ export type FieldValidationResult = void | { value: unknown };
 export type FieldValidator = (
 	value: unknown,
 ) => FieldValidationResult | Promise<FieldValidationResult>;
+
+export function isDeepStrictEqual(a: unknown, b: unknown): boolean {
+	return process.getBuiltinModule("node:util").isDeepStrictEqual(a, b);
+}
+
+/**
+ * Re-validates a changed transform output once so a transform whose output
+ * would fail on the next `read()` is rejected before persisting.
+ */
+export async function readUnstableTransformMessage(
+	validator: FieldValidator,
+	transformed: unknown,
+): Promise<string | undefined> {
+	let recheck: Awaited<ReturnType<FieldValidator>>;
+	try {
+		recheck = await validator(transformed);
+	} catch (error) {
+		const message = error instanceof Error ? error.message : "re-validation failed";
+		return `read-unstable transform: ${message}`;
+	}
+
+	if (
+		recheck !== undefined &&
+		(!isFieldValueResult(recheck) || !isDeepStrictEqual(recheck.value, transformed))
+	) {
+		return "read-unstable transform: output would be transformed again on re-read";
+	}
+	return undefined;
+}
+
+/**
+ * Mutations promise to return exactly what the next read() sees, so any
+ * value JSON serialization would alter (NaN/Infinity -> null, -0 -> 0,
+ * array holes -> null, dropped undefined object properties) is rejected.
+ */
+export function jsonInstabilityIssues(document: StoreFileObject): Array<StoreValidatorIssue> {
+	const issues: Array<StoreValidatorIssue> = [];
+	for (const [key, value] of Object.entries(document)) {
+		if (value === undefined) {
+			continue;
+		}
+		try {
+			if (isDeepStrictEqual(parseJsonText(JSON.stringify(value)), value)) {
+				continue;
+			}
+		} catch {
+			// Cycles and other serialization failures use the same typed error path.
+		}
+		issues.push({
+			message:
+				"value does not survive JSON serialization (cycles, NaN, Infinity, -0, sparse arrays, or undefined properties)",
+			path: key,
+		});
+	}
+	return issues;
+}
 
 /** Narrow a field validator return to the exact transform-result shape. */
 export function isFieldValueResult(
