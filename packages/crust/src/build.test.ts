@@ -670,16 +670,25 @@ describe("resolveBinEntries", () => {
 		mkdirSync(dirname(staged), { recursive: true });
 		writeFileSync(staged, "export {};\n");
 		symlinkSync(join(tmpDir, ".crust", "source"), join(tmpDir, "staged-link"), "dir");
+		// The source survives the swap, but the link it is reached through does not.
+		symlinkSync(join("..", "src", "cli.ts"), join(tmpDir, ".crust", "relay.ts"), "file");
+		symlinkSync(join(".crust", "relay.ts"), join(tmpDir, "relayed.ts"), "file");
+		// On a case-insensitive volume, another spelling of the same directory.
+		const sources = [".crust/source/tool.ts", "staged-link/tool.ts", "relayed.ts"];
+		if (existsSync(join(tmpDir, ".CRUST"))) {
+			sources.push(".CRUST/source/tool.ts");
+		}
 		try {
-			for (const source of [".crust/source/tool.ts", "staged-link/tool.ts"]) {
+			for (const source of sources) {
 				expect(() => entries({ name: "x", bin: { cli: source } })).toThrow(
-					`package.json bin "cli" entry ${JSON.stringify(source)} is inside the build output ${join(tmpDir, ".crust")}`,
+					`package.json bin "cli" entry ${JSON.stringify(source)} is in or reached through the build output ${join(tmpDir, ".crust")}`,
 				);
 			}
 			expect(readFileSync(staged, "utf8")).toBe("export {};\n");
 		} finally {
 			rmSync(join(tmpDir, ".crust"), { recursive: true, force: true });
 			rmSync(join(tmpDir, "staged-link"), { force: true });
+			rmSync(join(tmpDir, "relayed.ts"), { force: true });
 		}
 	});
 

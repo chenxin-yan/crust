@@ -26,7 +26,7 @@ import { runProcess } from "@crustjs/utils/process";
 
 import { ARTIFACT_KINDS } from "./artifact-kinds.ts";
 import type { ArtifactKind } from "./artifact-kinds.ts";
-import { mergeEntryArtifacts } from "./artifacts.ts";
+import { mergeEntryArtifacts, resolvesThrough } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
 import { commandTreeLines, formatDuration, keptAllReason, stepLine } from "./build-output.ts";
 import { installBytecodeLauncher } from "./bun-bytecode.ts";
@@ -489,7 +489,6 @@ export function resolveBinEntries(cwd: string, pkg: JsonObject): Array<BinEntry>
 	}
 
 	const outputDir = resolve(cwd, CRUST_DIR);
-	const realOutputDir = join(realpathSync(cwd), CRUST_DIR);
 	const commandByLowerName = new Map<string, string>();
 	const commandByRealPath = new Map<string, string>();
 	return declared.map(([command, source]) => {
@@ -512,10 +511,10 @@ export function resolveBinEntries(cwd: string, pkg: JsonObject): Array<BinEntry>
 		}
 		const entryPath = resolveEntryPath(cwd, command, source);
 		const realPath = realpathSync(entryPath);
-		// A successful build deletes the previous .crust/, and with it this entry.
-		if (isWithin(outputDir, entryPath) || isWithin(realOutputDir, realPath)) {
+		// A successful build deletes the previous .crust/, and with it this entry or a link to it.
+		if (resolvesThrough(entryPath, outputDir)) {
 			throw new Error(
-				`package.json bin ${JSON.stringify(command)} entry ${JSON.stringify(source)} is inside the build output ${outputDir}, which crust build replaces.\n  Keep source entries outside ${CRUST_DIR}/.`,
+				`package.json bin ${JSON.stringify(command)} entry ${JSON.stringify(source)} is in or reached through the build output ${outputDir}, which crust build replaces.\n  Keep source entries outside ${CRUST_DIR}/.`,
 			);
 		}
 		const other = commandByRealPath.get(realPath);

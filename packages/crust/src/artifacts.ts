@@ -5,12 +5,56 @@ import {
 	mkdirSync,
 	readFileSync,
 	readdirSync,
+	readlinkSync,
 	realpathSync,
 	statSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
 import { isWithin } from "@crustjs/utils/path";
+
+/**
+ * Whether resolving the existing `path` passes through `dir`, following each link on the way
+ * as the filesystem does. Entries are compared by identity, so `.CRUST` on a case-insensitive
+ * volume is `.crust`, and a link that `dir` holds counts even when its target lies elsewhere.
+ */
+export function resolvesThrough(path: string, dir: string): boolean {
+	const target = lstatSync(dir, { bigint: true, throwIfNoEntry: false });
+	// An inode of 0 identifies nothing (some Windows filesystems report it for every file).
+	if (target === undefined || target.ino === 0n) {
+		return false;
+	}
+	const separator = process.platform === "win32" ? /[\\/]/ : /\//;
+	const pending = [path];
+	let current = "";
+	while (pending.length > 0) {
+		const part = pending.shift() ?? "";
+		const { root } = parse(part);
+		if (root !== "" || separator.test(part)) {
+			current = root === "" ? current : root;
+			pending.unshift(...part.slice(root.length).split(separator));
+			continue;
+		}
+		if (part === "" || part === ".") {
+			continue;
+		}
+		if (part === "..") {
+			current = dirname(current);
+			continue;
+		}
+		const next = join(current, part);
+		const stat = lstatSync(next, { bigint: true });
+		if (stat.dev === target.dev && stat.ino === target.ino) {
+			return true;
+		}
+		if (stat.isSymbolicLink()) {
+			pending.unshift(readlinkSync(next));
+		} else {
+			current = next;
+		}
+	}
+	return false;
+}
 
 /**
  * `crust.include` directories normalized to cwd-relative POSIX names. They are
