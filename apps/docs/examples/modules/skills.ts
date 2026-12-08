@@ -11,6 +11,16 @@ export const app = new Crust("my-cli", { description: "Manage deployments", vers
 	.extend(skills({}));
 //#endregion
 
+//#region files
+import { Crust as FilesCrust } from "@crustjs/core";
+import { skillFiles } from "@crustjs/skills";
+
+export const filesApp = new FilesCrust("my-cli", {
+	description: "Manage deployments",
+	version: "1.2.3",
+}).extend(skillFiles({ extras: ["skills/deploy-guide"] }));
+//#endregion
+
 //#region write
 import { Crust as WriteCrust, defineCommand as defineWriteCommand } from "@crustjs/core";
 import { skills as writeSkillsExtension, writeSkills } from "@crustjs/skills";

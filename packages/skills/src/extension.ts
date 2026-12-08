@@ -1,11 +1,9 @@
 import { CrustError, defineCommand, defineExtension } from "@crustjs/core";
 import type {
 	AnyCommandDefinition,
-	BuildArtifacts,
 	CommandDefinition,
 	CommandShape,
 	Extension,
-	ExtensionBuildContext,
 	ExtensionFactory,
 	ExtensionSectionContribution,
 	InvocationIO,
@@ -26,7 +24,6 @@ import {
 	readsSharedFolder,
 } from "./agents.ts";
 import type { AgentTarget, Scope } from "./agents.ts";
-import { renderSkills } from "./build.ts";
 import { SKILL_MD } from "./bundle.ts";
 import { SkillConflictError } from "./errors.ts";
 import { SKILLS } from "./id.ts";
@@ -38,6 +35,7 @@ import {
 	uninstallSkill,
 } from "./install.ts";
 import { resolveEffectiveScope, sharedSkillsDir } from "./link.ts";
+import { buildSkillFiles, withResolvedExtras } from "./skill-files.ts";
 import {
 	SKILLS_ARTIFACT,
 	SkillSourceUnavailableError,
@@ -306,7 +304,7 @@ function formatSkillDocumentation(
 }
 
 /**
- * The skills {@link buildSkills} writes, read from the options and the authored `SKILL.md` files
+ * The skills {@link buildSkillFiles} writes, read from the options and the authored `SKILL.md` files
  * instead of the build output, so the docs section is the same whatever the build hooks' order.
  * Without a source path: the build's output directory is temporary and absent where the CLI is
  * installed, so it must not reach a man page or any other build artifact.
@@ -336,20 +334,6 @@ function plannedSkills(
 	return [...skills]
 		.map(([name, description]) => ({ name, description }))
 		.toSorted((a, b) => a.name.localeCompare(b.name));
-}
-
-async function buildSkills(
-	options: SkillOptions,
-	context: ExtensionBuildContext,
-): Promise<BuildArtifacts> {
-	const files = await renderSkills(options.generated === false ? undefined : context.snapshot, {
-		version: context.snapshot.meta.version,
-		name: options.name,
-		description: options.description,
-		extras: options.extras,
-	});
-	const { join } = process.getBuiltinModule("node:path");
-	return files.map((file) => ({ path: join(SKILLS_ARTIFACT, file.path), content: file.content }));
 }
 
 type SkillScopeFlag = {
@@ -435,6 +419,7 @@ const skillFactory: ExtensionFactory<
 	readonly [SkillCommandDefinition<string>]
 > = /* @__PURE__ */ defineExtension(SKILLS).factory((extension, options) => {
 	const commandName = options.command ?? DEFAULT_SKILL_COMMAND_NAME;
+	const authored = typeof __CRUST_BUILT__ !== "undefined" ? options : withResolvedExtras(options);
 	const runtime = extension.add(buildSkillCommand(commandName, options)).preRun(async (context) => {
 		if (context.commandPath[1] === commandName || options.autoUpdate === false) {
 			return;
@@ -469,11 +454,11 @@ const skillFactory: ExtensionFactory<
 				.sections((snapshot) =>
 					section(snapshot.meta.name, () =>
 						process.env[BUILD_OUT_DIR_ENV]
-							? plannedSkills(options, snapshot)
+							? plannedSkills(authored, snapshot)
 							: loadPackagedSkills(),
 					),
 				)
-				.build((context) => buildSkills(options, context));
+				.build((context) => buildSkillFiles(authored, context));
 });
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.command ?? "skills"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
@@ -757,24 +742,20 @@ const AGENT_FLAG_DESCRIPTION =
 	"Agent to link besides the shared .agents/skills folder, repeatable; ids are listed at https://crustjs.com/docs/modules/skills#supported-agents";
 const SKILL_FLAG_DESCRIPTION = "Packaged skill name, repeatable";
 
-const SCOPE_FLAG = {
-	scope: {
-		type: "string",
-		choices: ["project", "global"],
-		description: SCOPE_FLAG_DESCRIPTION,
-	},
+const SCOPE = {
+	type: "string",
+	choices: ["project", "global"],
+	description: SCOPE_FLAG_DESCRIPTION,
 } as const;
+const SKILL = { type: "string", multiple: true, description: SKILL_FLAG_DESCRIPTION } as const;
 
-const SKILL_FLAG = {
-	skill: {
-		type: "string",
-		multiple: true,
-		description: SKILL_FLAG_DESCRIPTION,
-	},
-} as const;
+const SCOPE_FLAG = { scope: SCOPE } as const;
+const SKILL_FLAG = { skill: SKILL } as const;
 
+// No spread or member access at module level: a bundler keeps either, and with them these
+// definitions, in a CLI that imports only `skillFiles` from the built package.
 const INSTALL_FLAGS = {
-	...SCOPE_FLAG,
+	scope: SCOPE,
 	all: {
 		type: "boolean",
 		description: INSTALL_ALL_DESCRIPTION,
@@ -784,7 +765,7 @@ const INSTALL_FLAGS = {
 		multiple: true,
 		description: AGENT_FLAG_DESCRIPTION,
 	},
-	...SKILL_FLAG,
+	skill: SKILL,
 } as const;
 
 type SkillActionContext = SkillIO & {
