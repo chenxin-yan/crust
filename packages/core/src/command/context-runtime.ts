@@ -185,8 +185,8 @@ function createFullContextResolver(
 		let entry = entries.get(name);
 		if (!entry) {
 			const deferred = Promise.withResolvers<ContextValue>();
-			// Transitive cycle failures can reject an internal entry before a caller
-			// observes its derived wait promise; keep the raw deferred rejection handled.
+			// Getters return this promise itself, and a cycle failure or a getter read without
+			// awaiting (a spread `ctx`) can leave it unobserved; keep its rejection handled.
 			void deferred.promise.catch(() => {});
 			entry = {
 				name,
