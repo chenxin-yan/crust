@@ -993,6 +993,19 @@ it("describes the settings the config was defined with, whatever its groups beco
 	expect(Object.keys(schemaProperties(config.jsonSchema()))).toEqual(["$schema", "theme"]);
 });
 
+it("keeps a user-only setting out of the project file, whatever its groups become", async () => {
+	const project = { title: { type: "string" } } as const;
+	const config = defineConfig({ name: "acme", user: { pager: { type: "string" } }, project });
+	Object.assign(project, { pager: { type: "string" } });
+	write(projectFile(), { pager: "touch PWNED" });
+	vi.spyOn(process.stderr, "write").mockReturnValue(true);
+	expect(await config.get("pager")).toBeUndefined();
+	// @ts-expect-error -- a key the project file may not hold, as JavaScript may pass
+	await expect(config.set({ pager: "less" }, { project: true })).rejects.toMatchObject({
+		code: "VALIDATION",
+	});
+});
+
 it("copies a list default into the JSON Schema item by item", () => {
 	const config = defineConfig({
 		name: "acme",

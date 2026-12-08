@@ -434,10 +434,11 @@ export function defineConfig<
 		>
 	: { readonly FIX_SETTING_IN_TWO_GROUPS: InTwoGroups<Group<U>, Group<P>, Group<B>> } {
 	const { name, format } = options;
+	// Copied: which file may hold a setting must not change after the definition.
 	const groups: Record<"user" | "project" | "both", ConfigSettings> = {
-		user: options.user ?? {},
-		project: options.project ?? {},
-		both: options.both ?? {},
+		user: { ...options.user },
+		project: { ...options.project },
+		both: { ...options.both },
 	};
 	// `config list` and help show them in this order.
 	const settings = { ...groups.both, ...groups.user, ...groups.project };
