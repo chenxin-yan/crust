@@ -1,4 +1,5 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 
 import type { BuildReport } from "@crustjs/core";
@@ -18,10 +19,26 @@ export const CRUST_DIR = ".crust";
 
 const MAX_PACKAGE_NAME_LENGTH = 214;
 /**
- * What npm accepts as a new package's name: lowercase URL-safe characters, an optional
- * `@scope/`, and no leading `.` or `_`. Platform package names are derived from it.
+ * Whether npm accepts `name` for a new package: validate-npm-package-name's rules (npm 11),
+ * which leave no warning. Platform package names are derived from it.
  */
-const NPM_PACKAGE_NAME = /^(?:@[a-z0-9-][a-z0-9-._]*\/)?[a-z0-9-][a-z0-9-._]*$/;
+function isNewNpmPackageName(name: string): boolean {
+	const [, scope, pkg = ""] = /^(?:@([^/]+?)\/)?([^/]+?)$/.exec(name) ?? [];
+	return (
+		pkg !== "" &&
+		name.length <= MAX_PACKAGE_NAME_LENGTH &&
+		!/^[._-]/.test(name) &&
+		!pkg.startsWith(".") &&
+		name.trim() === name &&
+		name.toLowerCase() === name &&
+		name !== "node_modules" &&
+		name !== "favicon.ico" &&
+		!isBuiltin(name) &&
+		!/[~'!()*]/.test(pkg) &&
+		encodeURIComponent(pkg) === pkg &&
+		(scope === undefined || encodeURIComponent(scope) === scope)
+	);
+}
 const METADATA_KEYS = [
 	"description",
 	"license",
@@ -148,7 +165,7 @@ export function validatePackageIdentity(
 	if (!isJsonObject(value)) {
 		throw new Error(`${source} must contain a JSON object.`);
 	}
-	if (typeof value.name !== "string" || !NPM_PACKAGE_NAME.test(value.name)) {
+	if (typeof value.name !== "string" || !isNewNpmPackageName(value.name)) {
 		throw new Error(
 			`${source} name field must be an npm package name, such as "my-cli" or "@scope/my-cli", not ${JSON.stringify(value.name)}.`,
 		);

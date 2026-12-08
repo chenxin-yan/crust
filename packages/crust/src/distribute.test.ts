@@ -16,7 +16,7 @@ import type { JsonValue } from "@crustjs/utils/json";
 import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { readJsonObject } from "../tests/helpers.ts";
-import { runDistributeBuild } from "./distribute.ts";
+import { runDistributeBuild, validatePackageIdentity } from "./distribute.ts";
 import type { DistributeBuildPlan, Distribution, IdentifiedPackageJson } from "./distribute.ts";
 import { readPublishManifest } from "./publish.ts";
 import { BUN_TARGETS, NODE_TARGETS } from "./targets.ts";
@@ -1051,3 +1051,38 @@ function caseInsensitive(dir: string): boolean {
 		rmSync(probe, { recursive: true });
 	}
 }
+
+describe("validatePackageIdentity", () => {
+	// The rules of validate-npm-package-name for a new package, which npm applies on publish.
+	it("accepts the names npm accepts for a new package", () => {
+		for (const name of ["my-cli", "my.cli", "my_cli", "1up", "@acme/tool", "@acme/_tool", "@a.b/c"]) {
+			expect(() => validatePackageIdentity({ name, version: "1.0.0" }, "package.json")).not.toThrow();
+		}
+	});
+
+	it("rejects the names npm refuses for a new package", () => {
+		for (const name of [
+			"",
+			"@acme",
+			"@acme/",
+			"@acme/.tool",
+			"../../evil",
+			"a/b",
+			".tool",
+			"_tool",
+			"-tool",
+			" tool",
+			"Tool",
+			"my~cli",
+			"my cli",
+			"node_modules",
+			"favicon.ico",
+			"http",
+			"x".repeat(215),
+		]) {
+			expect(() => validatePackageIdentity({ name, version: "1.0.0" }, "package.json")).toThrow(
+				"package.json name field must be an npm package name",
+			);
+		}
+	});
+});
