@@ -5,13 +5,14 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, resolve, win32 } from "node:path";
 import { text } from "node:stream/consumers";
+import { fileURLToPath } from "node:url";
 
 import type { BuildReport } from "@crustjs/core";
 import { BUILD_OUT_DIR_ENV, SNAPSHOT_PATH_ENV } from "@crustjs/core/tooling";
 import type { CommandSnapshot } from "@crustjs/core/tooling";
 import { yellow } from "@crustjs/style";
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { bindToProcessLifetime, killProcessTree } from "@crustjs/utils/process";
@@ -49,6 +50,31 @@ function isCommandSnapshot(value: JsonValue): value is JsonObject & CommandSnaps
 	);
 }
 
+/** The command at `path` below the root, and the file `defineCommand()` was called in for it. */
+export type CommandSource = { path: Array<string>; file: string };
+
+/** What the entry's Core recorded; none from a Core that predates it. */
+async function readCommandSources(snapshotDir: string): Promise<Array<CommandSource>> {
+	let parsed: JsonValue;
+	try {
+		parsed = parseJsonText(await readFile(join(snapshotDir, "command-sources.json"), "utf8"));
+	} catch {
+		return [];
+	}
+	const listed: ReadonlyArray<JsonValue> = Array.isArray(parsed) ? parsed : [];
+	return listed.flatMap((source) =>
+		isJsonObject(source) && isStringArray(source.path) && typeof source.file === "string"
+			? [
+					{
+						path: source.path,
+						// A stack names a file by path under Bun and by URL under Node.
+						file: source.file.startsWith("file://") ? fileURLToPath(source.file) : source.file,
+					},
+				]
+			: [],
+	);
+}
+
 /**
  * Prepare a CLI entry's Command Snapshot in the user's project context.
  *
@@ -71,6 +97,8 @@ function isCommandSnapshot(value: JsonValue): value is JsonObject & CommandSnaps
  * On POSIX, SIGINT, SIGTERM, SIGHUP, SIGQUIT or a synchronous exit of this
  * process also kills the entry's group, and whatever remains of the group is
  * killed once preparation settles.
+ *
+ * `sources` is which file defines each command, as the entry's Core recorded it.
  */
 export async function buildEntrypoint(
 	entryPath: string,
@@ -81,7 +109,7 @@ export async function buildEntrypoint(
 	cwd: string,
 	runner: BuildRunner = resolveBunBuildRunner(),
 	timeoutMs = SNAPSHOT_TIMEOUT_MS,
-): Promise<{ snapshot: CommandSnapshot; build: BuildReport }> {
+): Promise<{ snapshot: CommandSnapshot; build: BuildReport; sources: Array<CommandSource> }> {
 	const absoluteEntry = resolve(entryPath);
 	const snapshotDir = await mkdtemp(join(tmpdir(), "crust-snapshot-"));
 	const snapshotPath = join(snapshotDir, "command.json");
@@ -240,7 +268,7 @@ export async function buildEntrypoint(
 					}
 				}
 			}
-			return { snapshot, build };
+			return { snapshot, build, sources: await readCommandSources(snapshotDir) };
 		} catch (error) {
 			throw new Error(
 				`Entry produced an invalid Build Report.\n  Ensure ${absoluteEntry} uses a compatible @crustjs/core version; upgrade Core, @crustjs/crust, and build-hook Extensions together.`,

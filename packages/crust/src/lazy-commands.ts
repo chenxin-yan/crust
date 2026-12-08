@@ -209,7 +209,7 @@ export function commandModuleSource(js: string): CommandModuleSource {
 				exportsDefinition ||= definesCommand(declarator.init);
 			}
 			if (!pure(declarator.init ?? null)) {
-				return `runs code as it loads: the initializer of const ${name} is not plain data, a function or a defineCommand() call`;
+				return `runs code as it loads (const ${name})`;
 			}
 		}
 		return undefined;
@@ -294,7 +294,7 @@ export function commandModuleSource(js: string): CommandModuleSource {
 		return {
 			exports: {},
 			exportsDefinition,
-			reason: `reads ${ambient}, which differs in the module a stub loads`,
+			reason: `reads ${ambient}`,
 		};
 	}
 	for (const local of new Set(Object.values(exported))) {
@@ -318,7 +318,7 @@ export function commandModuleSource(js: string): CommandModuleSource {
 			return {
 				exports: {},
 				exportsDefinition,
-				reason: `refers to its own export ${local} besides declaring and exporting it`,
+				reason: `refers to its own export ${local}`,
 			};
 		}
 	}
@@ -408,7 +408,7 @@ export function commandModuleSource(js: string): CommandModuleSource {
 			return {
 				exports: {},
 				exportsDefinition,
-				reason: `the name or metadata of ${local} reads ${read}, which a stub would copy from the build machine`,
+				reason: `the name or metadata of ${local} reads ${read}`,
 			};
 		}
 	}
@@ -456,7 +456,7 @@ export function commandModuleSource(js: string): CommandModuleSource {
 			return {
 				exports: {},
 				exportsDefinition,
-				reason: `the initializer of const ${name} reads ${foreign} as the module loads, which is not declared in it and may change before the command first runs`,
+				reason: `const ${name} reads ${foreign} as the module loads`,
 			};
 		}
 	}

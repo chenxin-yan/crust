@@ -259,8 +259,7 @@ describe("host artifact acceptance", () => {
 			["--env-file", ".env.build"],
 			{ ".env.build": "PUBLIC_MESSAGE=hello-from-build\nSECRET_MESSAGE=private\n" },
 		);
-		expect(stdout).toContain("Runtime: node (from package.json)");
-		expect(stdout).toContain("Artifact: package");
+		expect(stdout).toContain("· node package");
 		expect(manifest).toMatchObject({
 			runtime: "node",
 			artifact: "package",
@@ -333,8 +332,7 @@ describe("host artifact acceptance", () => {
 			{ runtime: "bun", artifact: "binary" },
 			[],
 		);
-		expect(stdout).toContain("Runtime: bun");
-		expect(stdout).toContain("Artifact: binary");
+		expect(stdout).toContain("· bun binary");
 		const [platform] = manifest.packages;
 		expect(manifest).toMatchObject({
 			runtime: "bun",

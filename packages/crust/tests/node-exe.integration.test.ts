@@ -237,9 +237,8 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 	() => {
 		it("stages every command for the host with the selected Node's version", () => {
 			const nodePath = join(seaNodeDir!, `node${exe}`);
-			expect(hostBuild.stdout).toContain("Runtime: node (from package.json)");
-			expect(hostBuild.stdout).toContain("Artifact: binary");
-			const compilerLine = `Compiler: node ${nodeVersion} (${nodePath})`;
+			expect(hostBuild.stdout).toContain("· node binary");
+			const compilerLine = `✓ Compiler     node ${nodeVersion} (${nodePath})`;
 			if (process.platform === "win32") {
 				// PATH lookup can preserve PATHEXT's uppercase .EXE spelling.
 				expect(hostBuild.stdout.toLowerCase()).toContain(compilerLine.toLowerCase());
@@ -466,7 +465,9 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 				expect(traced.exitCode, traced.stderr).toBe(0);
 				expect(traced.stderr).not.toContain("rejected");
 				expect(traced.stderr.includes("SEA module code cache accepted")).toBe(embedsBuilder);
-				expect(hostBuild.stdout).toContain(embedsBuilder ? "Code cache: on" : "Code cache: off (");
+				expect(hostBuild.stdout).toContain(
+					embedsBuilder ? "· code cache on" : "· code cache off (",
+				);
 
 				const help = await runWithoutNode(greetBinary, ["--help"]);
 				expect(help.exitCode, help.stderr).toBe(0);

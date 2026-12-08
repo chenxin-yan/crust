@@ -4,6 +4,7 @@ import type { BuildReport } from "../api/extension.ts";
 import { applyExtensionSections } from "./extensions-install.ts";
 import type { MaterializeCommandDefinition } from "./extensions-install.ts";
 import { buildExtensionTree } from "./invocation.ts";
+import { childEntriesOf, commandDefinitionInternal } from "./node.ts";
 import type { CommandNode } from "./node.ts";
 import { snapshotCommand } from "./snapshot.ts";
 
@@ -27,6 +28,29 @@ function normalizeArtifactPath(path: string): string {
 		throw new Error(`Artifact path "${path}" must name a file inside outDir.`);
 	}
 	return normalized;
+}
+
+/**
+ * Writes which file defines each command, as `defineCommand()` recorded it, beside the snapshot
+ * (`command-sources.json`): the build prints its command tree from it. A command made with
+ * `.command()` has no file of its own.
+ */
+async function writeCommandSources(root: CommandNode, dir: string): Promise<void> {
+	const { writeFile } = process.getBuiltinModule("node:fs/promises");
+	const { join } = process.getBuiltinModule("node:path");
+	const sources: Array<{ path: Array<string>; file: string }> = [];
+	const walk = (node: CommandNode, path: Array<string>): void => {
+		for (const entry of childEntriesOf(node)) {
+			const at = [...path, entry.name];
+			const file = entry.definition?.[commandDefinitionInternal].source;
+			if (file !== undefined) {
+				sources.push({ path: at, file });
+			}
+			walk(entry.resolve(), at);
+		}
+	};
+	walk(root, []);
+	await writeFile(join(dir, "command-sources.json"), JSON.stringify(sources));
 }
 
 /** Write the Command Snapshot and, when a build output directory is set, Extension artifacts and the Build Report. */
@@ -106,4 +130,5 @@ export async function writeSnapshotProtocol(
 		);
 	}
 	await writeFile(snapshotPath, json);
+	await writeCommandSources(rootNode, dirname(snapshotPath));
 }

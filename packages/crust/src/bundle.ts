@@ -195,8 +195,12 @@ if (options.lazyCandidates) {
 	}
 	const inputs = typeof graph.metafile === "string" ? JSON.parse(graph.metafile).inputs : graph.metafile.inputs;
 	const imports = {};
+	// A require() may sit in a function that never runs: only an import statement loads its module with its importer.
+	const statics = {};
 	for (const [path, input] of Object.entries(inputs)) {
-		imports[resolve(path)] = input.imports.filter((edge) => !edge.external && (edge.kind === "import-statement" || edge.kind === "require-call")).map((edge) => resolve(edge.path));
+		const edges = input.imports.filter((edge) => !edge.external && (edge.kind === "import-statement" || edge.kind === "require-call"));
+		imports[resolve(path)] = edges.map((edge) => resolve(edge.path));
+		statics[resolve(path)] = edges.filter((edge) => edge.kind === "import-statement").map((edge) => resolve(edge.path));
 	}
 	const reaches = (from, to) => {
 		const seen = new Set([from]);
@@ -228,7 +232,7 @@ if (options.lazyCandidates) {
 			: undefined;
 		candidates.push({ file, js, reason });
 	}
-	await Bun.write(options.lazyCandidates, JSON.stringify({ imports, candidates }));
+	await Bun.write(options.lazyCandidates, JSON.stringify({ imports, statics, candidates }));
 	process.exit(0);
 }
 if (options.lazyVerify) {
@@ -255,7 +259,7 @@ if (options.lazyVerify) {
 			const code = result.success ? await Promise.all(["0.js", "1.js"].map((name) => result.outputs.find((output) => output.path.endsWith(name)).text())) : [];
 			const reason =
 				!result.success ? "could not be bundled to load on use (" + String(result.logs[0]).split("\n")[0] + ")"
-				: code[0] !== code[1] ? "bundles to other code when loaded on use, which tsconfig.json options such as jsxFactory or experimentalDecorators do not reach"
+				: code[0] !== code[1] ? "bundles to other code when loaded on use (a tsconfig.json option such as jsxFactory)"
 				: undefined;
 			if (reason !== undefined) {
 				kept.push(named(file) + ": " + reason);
@@ -530,6 +534,11 @@ async function readLazyReport(
 /**
  * Finds the command modules of `entryPath` a build answers with stubs that load them on first use
  * (`crust.lazy`), and why each other command module stays eager (`kept`, `<file>: <reason>`).
+ * `startup` are the modules a bundle loads as it starts: those the entry reaches through `import`
+ * statements without passing through one of `modules`. `onUse` are the modules that `import`
+ * statements of `modules` reach and nothing loaded at startup can, so each loads with the first
+ * of them that does. A module a `require()` may load at startup is in neither: the call may run
+ * at once or sit in code that never runs.
  *
  * With `crust.bunPlugins` every command module stays eager, with one line: the import run reads a
  * command's name and metadata by importing its module, which no bundler plugin reaches, and a
@@ -554,13 +563,18 @@ export async function discoverLazyCommands(
 	entryPath: string,
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
-): Promise<{ modules: LazyCommandModules; kept: Array<string> }> {
+): Promise<{
+	modules: LazyCommandModules;
+	kept: Array<string>;
+	startup: Array<string>;
+	onUse: Array<string>;
+}> {
 	if (settings.bunPlugins.length > 0) {
 		return {
+			startup: [],
+			onUse: [],
 			modules: {},
-			kept: [
-				"all command modules: crust.bunPlugins is set, and the build reads command names and metadata without them",
-			],
+			kept: ["all command modules: crust.bunPlugins is set"],
 		};
 	}
 	const id = randomBytes(6).toString("hex");
@@ -657,7 +671,32 @@ export async function discoverLazyCommands(
 				modules = checked.modules;
 			}
 		}
-		return { modules, kept: kept.toSorted() };
+		const graphs = isJsonObject(found) ? found : {};
+		// What `from` reaches over `edges`. A lazy module is a stand-in until its command runs, so
+		// what only it imports waits too.
+		const reach = (from: ReadonlyArray<string>, edges: JsonValue | undefined): Set<string> => {
+			const reached = new Set(from);
+			for (const file of reached) {
+				const imported = isJsonObject(edges) ? edges[file] : undefined;
+				for (const next of isStringArray(imported) ? imported : []) {
+					if (!Object.hasOwn(modules, next)) {
+						reached.add(next);
+					}
+				}
+			}
+			return reached;
+		};
+		const entry = [resolve(entryPath)];
+		// With require() calls too: whether each runs at startup is not known.
+		const maybeAtStartup = reach(entry, graphs.imports);
+		return {
+			modules,
+			kept: kept.toSorted(),
+			startup: [...reach(entry, graphs.statics)],
+			onUse: [...reach(Object.keys(modules), graphs.statics)].filter(
+				(file) => !maybeAtStartup.has(file),
+			),
+		};
 	} finally {
 		await rm(candidatesPath, { force: true });
 		await rm(reportPath, { force: true });

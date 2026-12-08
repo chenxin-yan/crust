@@ -110,7 +110,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 
 	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
 
-	/** Builds the project with `files` in `src/`; returns the build's Bytecode, Lazy and Kept eager lines. */
+	/** Builds the project with `files` in `src/`; returns the build's command rows, its Commands line when one reason keeps every module eager, and what its Bundle line says of bytecode. */
 	const buildProject = async (
 		files: Record<string, string>,
 		options: {
@@ -161,9 +161,16 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			minify: options.minify,
 			onLog: (line) => logged.push(line),
 		});
-		return logged.flatMap((line) =>
-			/Bytecode:|Lazy commands:|Kept eager:/.test(line) ? [line.trim()] : [],
-		);
+		return logged.flatMap((text) => {
+			const line = text
+				.replace(/\s+\d+(?:\.\d)? (?:B|kB|MB) {2}\d+(?:\.\d)? m?s$/, "")
+				.replace(/\s+\d+(?:\.\d)? m?s$/, "");
+			if (/^! Commands |^[│ ]*[┌├└─] [○●·] /.test(line)) {
+				return [line.replaceAll(/ {2,}/g, "  ")];
+			}
+			const said = /^✓ Bundle .* · (bytecode .*)$/.exec(line)?.[1];
+			return said === undefined ? [] : [said];
+		});
 	};
 	const run = (dir: string, args: ReadonlyArray<string>, command = bun!) => {
 		const { stdout, stderr, status } = spawnSync(command, [join(dir, "pre.js"), ...args], {
@@ -179,7 +186,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 	it("ships bytecode only on request and prints what the plain bundle prints, on any Bun", async () => {
 		const files = { "cli.ts": APP, "greet.ts": GREET, "helper.ts": HELPER };
 		expect(await buildProject(files)).toEqual([
-			"Kept eager: all command modules: crust.bunPlugins is set, and the build reads command names and metadata without them",
+			"! Commands  all command modules kept eager · crust.bunPlugins is set",
 		]);
 		// Also a bin/ directory, so the bundle's import.meta reads the same.
 		const plainDir = join(`${tmpDir}-plain`, "bin");
@@ -194,8 +201,8 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			expect(plain[7]!.stderr).toContain("failed on purpose");
 
 			expect(await buildProject(files, { bytecode: true })).toEqual([
-				"Kept eager: all command modules: crust.bunPlugins is set, and the build reads command names and metadata without them",
-				"Bytecode: on for pre",
+				"! Commands  all command modules kept eager · crust.bunPlugins is set",
+				"bytecode on",
 			]);
 			expect(readdirSync(bin).toSorted()).toEqual([...shipped, "pre.js"]);
 			expect(readFileSync(join(bin, "_pre.bytecode.js"), "utf8")).toMatch(
@@ -238,8 +245,11 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		// Without bundler plugins, which keep every command module eager.
 		const files = { "cli.ts": APP, "greet.ts": GREET, "helper.ts": HELPER };
 		expect(await buildProject(files, { bytecode: true, crust: { bunPlugins: [] } })).toEqual([
-			"Lazy commands: 1 module(s) loaded on use: src/greet.ts",
-			"Bytecode: on for pre",
+			"bytecode on",
+			"┌ ○ greet  src/greet.ts",
+			"├ ● where  src/cli.ts",
+			"├ ● facts  src/cli.ts",
+			"└ ● fail  src/cli.ts",
 		]);
 		expect(run(bin, ["greet", "--name", "x"])).toEqual({ stdout: "x\n", stderr: "", status: 0 });
 		expect(run(bin, ["where"]).stdout).toBe("_pre.bytecode.js\n");
@@ -260,7 +270,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			const where =
 				'console.log(/_pre\\.\\w+\\.js/.exec(new Error().stack ?? "")?.[0] ?? "pre.js");\n';
 			expect(await buildProject({ "cli.ts": where }, { bytecode: true, validate: false })).toEqual([
-				"Bytecode: on for pre",
+				"bytecode on",
 			]);
 		} finally {
 			vi.unstubAllEnvs();
@@ -305,7 +315,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 				require: "function",
 			});
 			expect(await buildProject(files, { bytecode: true, validate: false })).toEqual([
-				"Bytecode: on for pre",
+				"bytecode on",
 			]);
 			const buns = runtimeBuns();
 			for (const runtime of buns) {
@@ -337,7 +347,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		};
 		for (const minify of [false, true]) {
 			expect(await buildProject(files, { bytecode: true, validate: false, minify })).toEqual([
-				"Bytecode: on for pre",
+				"bytecode on",
 			]);
 			for (const runtime of runtimeBuns()) {
 				expect({ minify, ...run(bin, [], runtime) }).toEqual({
@@ -356,9 +366,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			"cli.ts":
 				"if (process.env.PRE_SLOW === import.meta.dir) await new Promise((resolve) => setTimeout(resolve, 200));\nconsole.log(import.meta.url);\n",
 		};
-		expect(await buildProject(files, { bytecode: true, validate: false })).toEqual([
-			"Bytecode: on for pre",
-		]);
+		expect(await buildProject(files, { bytecode: true, validate: false })).toEqual(["bytecode on"]);
 		const launcher = readFileSync(join(bin, "pre.js"), "utf8");
 		const identity = /"\d+\.\d+\.\d+[^"+]*\+[0-9a-f]+"/;
 		expect(launcher).toMatch(identity);
@@ -443,7 +451,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 				dependencies: { "left-out": "1.0.0" },
 			},
 		);
-		expect(lines).toEqual(["Bytecode: on for pre"]);
+		expect(lines).toEqual(["bytecode on"]);
 		expect(readdirSync(bin).toSorted()).toEqual([...shipped, "pre.js"]);
 		expect(run(bin, [])).toEqual({ stdout: `${70 * 1024}\n`, stderr: "", status: 0 });
 	}, 60_000);
@@ -468,9 +476,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		try {
 			await buildProject(files, options);
 			cpSync(bin, plainDir!, { recursive: true });
-			expect(await buildProject(files, { ...options, bytecode: true })).toContain(
-				"Bytecode: on for pre",
-			);
+			expect(await buildProject(files, { ...options, bytecode: true })).toContain("bytecode on");
 			cpSync(bin, bytecodeDir!, { recursive: true });
 			// The installed package changes after staging, then goes.
 			installPackage(
@@ -517,7 +523,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		{ timeout: 60_000 },
 		async ({ source, reason }) => {
 			const lines = await buildProject({ "cli.ts": source }, { bytecode: true, validate: false });
-			expect(lines).toEqual([expect.stringContaining(`Bytecode: off for pre: ${reason}`)]);
+			expect(lines).toEqual([expect.stringContaining(`bytecode off: ${reason}`)]);
 			expect(readdirSync(bin).filter((name) => name.startsWith("_pre."))).toEqual([]);
 			expect(readFileSync(join(bin, "pre.js"), "utf8")).toMatch(
 				/^#!\/usr\/bin\/env bun\n\/\/ @bun\n/,
