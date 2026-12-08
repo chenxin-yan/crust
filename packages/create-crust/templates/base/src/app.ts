@@ -4,7 +4,7 @@ import { help, version } from "@crustjs/extensions";
 import pkg from "../package.json" with { type: "json" };
 
 export const app = new Crust("my-cli", {
-	description: "A CLI built with Crust",
+	description: pkg.description,
 	version: pkg.version,
 })
 	.extend(version(), help())

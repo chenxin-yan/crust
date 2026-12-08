@@ -63,6 +63,15 @@ afterEach(async () => {
 	}
 });
 
+// Each `tsconfig.json` the Quick Start's manual setup shows: one for Bun, one for Node.js.
+const quickStartTsconfigs = Array.from(
+	readFileSync(
+		resolve(packageRoot, "../../apps/docs/content/docs/quick-start.mdx"),
+		"utf8",
+	).matchAll(/```json title="tsconfig\.json"\n(.*?)```/gs),
+	([, text = ""]) => jsonObject(parseJsonText(text)),
+);
+
 // Checks what the scaffolder interpolates, not the template's static content.
 const expectManifest = (text: string, runtime: string, artifact: string) => {
 	const name = "my-cli";
@@ -88,10 +97,10 @@ const expectManifest = (text: string, runtime: string, artifact: string) => {
 		devDependencies: {
 			"@crustjs/crust": `^${crustPackage.version}`,
 			"@crustjs/testing": `^${testingPackage.version}`,
-			[`@types/${runtime}`]: expect.any(String),
+			[`@types/${runtime}`]: { bun: "^1.4.0", node: "^24" }[runtime],
 		},
+		engines: { [runtime]: { bun: ">=1.4.0", node: ">=24" }[runtime] },
 	});
-	expect("engines" in pkg).toBe(runtime === "node");
 	// Only a Node binary needs the backend Crust builds it with, at the versions Crust pins.
 	const { tsdown, "@tsdown/exe": tsdownExe } = crustPackage.devDependencies;
 	const devDependencies = jsonObject(pkg, "devDependencies");
@@ -139,14 +148,25 @@ describe("create-crust CLI", () => {
 			expect(result.stderr).toContain("npm run dev");
 			expectManifest(readFileSync(join(projectDir, "package.json"), "utf8"), runtime, artifact);
 			const tsconfig = readJsonObject(join(projectDir, "tsconfig.json"));
-			expect(jsonObject(tsconfig, "compilerOptions").lib).toEqual(["ESNext"]);
-			expect(jsonObject(tsconfig, "compilerOptions").types).toEqual([runtime]);
+			const compilerOptions = jsonObject(tsconfig, "compilerOptions");
+			expect(compilerOptions.types).toEqual([runtime]);
+			// Node runs the source with its types stripped; tsc resolves and rejects as Node does.
+			expect([compilerOptions.moduleResolution, compilerOptions.erasableSyntaxOnly]).toEqual(
+				runtime === "node" ? ["NodeNext", true] : ["bundler", undefined],
+			);
+			// The Quick Start's manual setup shows the same project; the scaffold may add stricter options.
+			const manual = quickStartTsconfigs.find(
+				(shown) => JSON.stringify(jsonObject(shown, "compilerOptions").types) === `["${runtime}"]`,
+			);
+			expect(manual, `the Quick Start shows no tsconfig.json for ${runtime}`).toBeDefined();
+			expect(tsconfig).toMatchObject(manual ?? {});
 			const cli = readFileSync(join(projectDir, "src", "cli.ts"), "utf8");
 			// `bin` points at the source, so the linked command needs the runtime's shebang.
 			expect(cli.startsWith(`#!/usr/bin/env ${runtime}\n`)).toBe(true);
 			expect(cli).toContain("await app.execute();");
 			const appSource = readFileSync(join(projectDir, "src", "app.ts"), "utf8");
 			expect(appSource).toContain('export const app = new Crust("my-cli"');
+			expect(appSource).toContain("description: pkg.description");
 			expect(appSource).toContain("version: pkg.version");
 			expect(appSource).toContain('import pkg from "../package.json" with { type: "json" };');
 			const test = readFileSync(join(projectDir, "src", "app.test.ts"), "utf8");
