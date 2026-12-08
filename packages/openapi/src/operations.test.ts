@@ -1,6 +1,8 @@
+import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
+import { jsonObject } from "../tests/helpers.ts";
 import { operations } from "./operations.ts";
 import type { Operation } from "./operations.ts";
 
@@ -395,14 +397,17 @@ describe("operations", () => {
 	});
 
 	it("lists a body property named __proto__ as an own property", () => {
-		const spec = JSON.parse(`{
+		const spec = jsonObject(
+			parseJsonText(`{
 			"openapi": "3.1.0",
 			"paths": { "/p": { "post": { "operationId": "p", "requestBody": { "content": {
 				"application/json": { "schema": { "type": "object", "properties": {
 					"__proto__": { "type": "string" }, "name": { "type": "string" }
 				} } }
 			} } } } }
-		}`);
+		}`),
+			"the spec",
+		);
 		const [p] = operations(spec).operations;
 		const { properties } = p!.body!.schema as { properties: object };
 		expect(Object.keys(properties)).toEqual(["__proto__", "name"]);

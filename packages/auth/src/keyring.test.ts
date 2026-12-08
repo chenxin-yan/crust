@@ -928,7 +928,7 @@ describe("the other runtime's keyring", () => {
 		fakeKeyring();
 		const w = world();
 		await login(w.source());
-		const raw = JSON.parse(readFileSync(w.file, "utf8"));
+		const raw = w.document();
 		delete raw.encryption.keyring;
 		writeFileSync(w.file, JSON.stringify(raw));
 		await expect(w.source({ store: reopen(w, {}) }).get()).rejects.toBeInstanceOf(
@@ -940,7 +940,7 @@ describe("the other runtime's keyring", () => {
 		fakeKeyring();
 		const w = world();
 		await login(w.source());
-		const raw = JSON.parse(readFileSync(w.file, "utf8"));
+		const raw = w.document();
 		raw.encryption.keyring = "rot13";
 		writeFileSync(w.file, JSON.stringify(raw));
 		await expect(w.source({ store: reopen(w, {}) }).get()).rejects.toBeInstanceOf(

@@ -81,9 +81,10 @@ describe("password — secrecy", () => {
 		let transcript = "";
 		const output = Object.assign(
 			new Writable({
-				write(chunk, _encoding, callback) {
-					transcript += chunk.toString();
-					harness.io.output.write(chunk);
+				write(chunk: Buffer | string, _encoding, callback) {
+					const text = chunk.toString();
+					transcript += text;
+					harness.io.output.write(text);
 					callback();
 				},
 			}),

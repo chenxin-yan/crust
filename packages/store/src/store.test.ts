@@ -21,6 +21,7 @@ import {
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -493,10 +494,11 @@ describe("format", () => {
 					.split("\n")
 					.filter((line) => line !== "")
 					.map((line) => {
-						if (!line.includes(" = ")) {
+						const at = line.indexOf(" = ");
+						if (at === -1) {
 							throw new Error(`not a setting: ${line}`);
 						}
-						return line.split(" = ");
+						return [line.slice(0, at), line.slice(at + 3)] as const;
 					}),
 			),
 		stringify: (document: StoreFileObject) =>
@@ -720,7 +722,13 @@ describe("store.write", () => {
 		const filePath = join(tempDir, "config.json");
 		await writeFile(filePath, JSON.stringify({ verbose: true, other: 1, theme: "dark" }));
 		const store = createStore({ dirPath: tempDir, name: "config", fields: BASIC_FIELDS });
-		const keys = async () => Object.keys(JSON.parse(await readFile(filePath, "utf8")));
+		const keys = async () => {
+			const document = parseJsonText(await readFile(filePath, "utf8"));
+			if (!isJsonObject(document)) {
+				throw new Error(`Expected a JSON object in ${filePath}`);
+			}
+			return Object.keys(document);
+		};
 
 		await store.patch({ theme: "light" });
 		expect(await keys()).toEqual(["verbose", "other", "theme"]);

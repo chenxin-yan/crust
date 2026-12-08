@@ -171,7 +171,7 @@ describe("credentials file", () => {
 		expect(error).toBeInstanceOf(CredentialStoreCorruptError);
 		expect((error as Error).message).toContain("newer version");
 		await expect(login(w.source())).rejects.toBeInstanceOf(CredentialStoreCorruptError);
-		expect(JSON.parse(readFileSync(w.file, "utf8")).version).toBe(99);
+		expect(parseJsonText(readFileSync(w.file, "utf8"))).toHaveProperty("version", 99);
 	});
 
 	it("a reset waiting for the lock is cancellable and leaves the file", async () => {

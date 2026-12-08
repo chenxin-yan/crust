@@ -1,12 +1,21 @@
 import { Crust, CrustError, defineContext, defineExtension } from "@crustjs/core";
 import type { AnyCrust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
-import { jsonErrorDetails } from "@crustjs/utils/json";
+import { isJsonObject, jsonErrorDetails, parseJsonText } from "@crustjs/utils/json";
 import type { StandardSchema } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { help } from "./help.ts";
 import { json } from "./json.ts";
+
+/** The `message` of an error JSON line. */
+function messageOf(line: string) {
+	const error = parseJsonText(line);
+	if (!isJsonObject(error) || typeof error.message !== "string") {
+		throw new Error(`Expected an error JSON line: ${line}`);
+	}
+	return error.message;
+}
 
 class DeployError extends Error {
 	override name = "DeployError";
@@ -195,9 +204,8 @@ describe("json", () => {
 
 		expect(stdout).toBe("");
 		expect(exitCode).toBe(2);
-		const error = JSON.parse(stderr);
-		expect(error).toMatchObject({ code: "VALIDATION" });
-		expect(error.message).toContain("target");
+		expect(parseJsonText(stderr)).toMatchObject({ code: "VALIDATION" });
+		expect(messageOf(stderr)).toContain("target");
 	});
 
 	it("renders any other Error as only its message, never reading other fields", async () => {
@@ -359,7 +367,7 @@ describe("json", () => {
 		const lines = stderr.split("\n").slice(0, -1);
 		expect(lines).toHaveLength(2);
 		expect(lines[0]).toBe("working");
-		expect(JSON.parse(lines[1]!).message).toMatch(/^--json: the command result is not JSON data/);
+		expect(messageOf(lines[1]!)).toMatch(/^--json: the command result is not JSON data/);
 
 		const ran = await app.run([], { flags: { json: true } });
 		expect(ran).toMatchObject({ status: "failed", stdout: "", stderr: "working\n" });
@@ -373,7 +381,7 @@ describe("json", () => {
 
 		const { stderr } = await captureExecute(app, ["--json"]);
 
-		expect(JSON.parse(stderr.split("\n")[1]!).message).toBe(
+		expect(messageOf(stderr.split("\n")[1]!)).toBe(
 			"--json: the command result is not JSON data (items[1].createdAt: Not a plain object).",
 		);
 	});
@@ -395,7 +403,7 @@ describe("json", () => {
 
 			expect(stdout).toBe("");
 			expect(exitCode).toBe(1);
-			expect(JSON.parse(stderr).message).toMatch(/^--json: the command result is not JSON data/);
+			expect(messageOf(stderr)).toMatch(/^--json: the command result is not JSON data/);
 		},
 	);
 
@@ -611,7 +619,7 @@ describe("json", () => {
 			expect({ stdout, exitCode }).toEqual({ stdout: "", exitCode: 1 });
 			const lines = stderr.split("\n").slice(0, -1);
 			expect(lines.slice(0, 2)).toEqual(["table row 1", "table row 2"]);
-			expect(JSON.parse(lines[2]!).message).toMatch(/^--json: the command result is not JSON data/);
+			expect(messageOf(lines[2]!)).toMatch(/^--json: the command result is not JSON data/);
 		});
 
 		it("keeps stderr() lines live while stdout() text is held", async () => {

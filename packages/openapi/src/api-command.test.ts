@@ -12,10 +12,12 @@ import { Crust, CrustError, defineCommand } from "@crustjs/core";
 import { json } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
 import { artifactPath } from "@crustjs/utils/artifacts";
+import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
+import { jsonObject } from "../tests/helpers.ts";
 import { fetchNextPage } from "./client.ts";
 import type { ApiAuth } from "./client.ts";
 import { defineApi } from "./define-api.ts";
@@ -223,16 +225,17 @@ describe("api --list and --spec", () => {
 		expect(exitCode).toBe(0);
 		// Inlining every use would print 2^40 copies of S0.
 		expect(stdout.length).toBeLessThan(20_000);
-		const { $refs, ...operation } = JSON.parse(stdout);
+		const { $refs, ...operation } = jsonObject(parseJsonText(stdout), "the printed operation");
 		expect(operation).toEqual({
 			method: "GET",
 			path: "/d",
 			operationId: "d",
 			schema: { $ref: `#/components/schemas/S${depth}` },
 		});
-		expect(Object.keys($refs)).toHaveLength(depth + 1);
-		expect($refs["#/components/schemas/S1"]).toEqual(schemas.S1);
-		expect($refs["#/components/schemas/S0"]).toEqual(schemas.S0);
+		const refs = jsonObject($refs, "the printed $refs");
+		expect(Object.keys(refs)).toHaveLength(depth + 1);
+		expect(refs["#/components/schemas/S1"]).toEqual(schemas.S1);
+		expect(refs["#/components/schemas/S0"]).toEqual(schemas.S0);
 	});
 
 	it("prints an operation's method, path, and the path item's parameters, which the operation's override by name and in", async () => {
@@ -1029,7 +1032,7 @@ describe("api <path>", () => {
 			stdout
 				.split("\n")
 				.slice(0, -1)
-				.map((line) => JSON.parse(line)),
+				.map((line) => parseJsonText(line)),
 		).toEqual(["first\nsecond", ""]);
 	});
 

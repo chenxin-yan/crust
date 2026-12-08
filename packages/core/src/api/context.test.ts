@@ -308,26 +308,34 @@ describe("Context-owned sections", () => {
 	it("rejects titles colliding with static or other Context sections at preparation", async () => {
 		const { factory: env } = sectioned();
 		const { factory: other } = sectioned("other");
-		const collision = (command: string, name: string) =>
-			expect.objectContaining({
-				code: "DEFINITION",
-				message: `Context "${name}" section "Environment" duplicates a section on command "${command}"`,
-				details: { subject: "context", name, reason: "duplicate-section" },
-			});
+		const collision = (command: string, name: string) => ({
+			code: "DEFINITION",
+			message: `Context "${name}" section "Environment" duplicates a section on command "${command}"`,
+			details: { subject: "context", name, reason: "duplicate-section" },
+		});
 
 		// Recorded at .provide(); the check runs where sections merge, at preparation.
 		const staticRoot = new Crust("cli", { sections: [envSection] }).provide(env());
-		await expect(staticRoot.snapshot()).rejects.toThrow(collision("cli", "env"));
+		await expect(staticRoot.snapshot()).rejects.toThrow(
+			expect.objectContaining(collision("cli", "env")),
+		);
 		const outcome = await staticRoot.action(() => {}).run([]);
-		expect(outcome).toMatchObject({ status: "failed", error: collision("cli", "env") });
+		expect(outcome).toMatchObject({
+			status: "failed",
+			error: expect.objectContaining(collision("cli", "env")),
+		});
 
 		const staticChild = new Crust("cli").add(
 			defineCommand("db", { sections: [envSection] }, (db) => db.provide(env())),
 		);
-		await expect(staticChild.snapshot()).rejects.toThrow(collision("cli db", "env"));
+		await expect(staticChild.snapshot()).rejects.toThrow(
+			expect.objectContaining(collision("cli db", "env")),
+		);
 
 		const twoContexts = new Crust("cli").provide(env(), other());
-		await expect(twoContexts.snapshot()).rejects.toThrow(collision("cli", "other"));
+		await expect(twoContexts.snapshot()).rejects.toThrow(
+			expect.objectContaining(collision("cli", "other")),
+		);
 
 		// A parent's Context sections stay on the parent, so a child may reuse the title.
 		const nested = new Crust("cli")

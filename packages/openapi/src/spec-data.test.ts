@@ -6,10 +6,12 @@ import { pathToFileURL } from "node:url";
 import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 import { didYouMean, help } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
-import type { JsonValue } from "@crustjs/utils/json";
+import { parseJsonText } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
+import { jsonObject } from "../tests/helpers.ts";
 import type { GeneratedDefinition } from "./commands.ts";
 import { defineApi } from "./define-api.ts";
 import type { Api, DefineApiOptions } from "./define-api.ts";
@@ -203,6 +205,15 @@ async function ship(app: Parameters<typeof runBuildHooks>[0] = appOf(chained()))
 	return files;
 }
 
+/** The JSON object the build wrote to `openapi/<file>`. */
+function written(files: ReadonlyMap<string, string>, file: string): JsonObject {
+	const text = files.get(`openapi/${file}`);
+	if (text === undefined) {
+		throw new Error(`Expected the build to write openapi/${file}`);
+	}
+	return jsonObject(parseJsonText(text), `openapi/${file}`);
+}
+
 describe("spec data files", () => {
 	it("are not written for an app that never reads the commands, also with its own command named like one", async () => {
 		const acme = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
@@ -237,7 +248,7 @@ describe("spec data files", () => {
 			"openapi/root.json",
 			"openapi/spec.json",
 		]);
-		expect(JSON.parse(files.files.get("openapi/index.json")!)).toEqual({
+		expect(written(files.files, "index.json")).toEqual({
 			version: 1,
 			commands: [
 				{
@@ -269,7 +280,7 @@ describe("spec data files", () => {
 	it("give each group the operations it holds and every $ref target they reach, at the same pointer", async () => {
 		const { files } = await runBuildHooks(appOf(chained()));
 		const whole = operations(spec).operations;
-		const slice = (file: string) => JSON.parse(files.get(`openapi/${file}`)!);
+		const slice = (file: string) => written(files, file);
 
 		for (const [file, ids] of [
 			["groups/g-users.json", ["listUsers", "getUser", "getZone"]],
@@ -284,7 +295,9 @@ describe("spec data files", () => {
 			);
 		}
 		expect(slice("groups/g-dns.json").paths).not.toHaveProperty("/status");
-		expect(slice("groups/g-users.json").components.schemas).not.toHaveProperty("Unused");
+		expect(
+			jsonObject(slice("groups/g-users.json").components, "the slice's components").schemas,
+		).not.toHaveProperty("Unused");
 		expect(slice("root.json")).not.toHaveProperty("components");
 	});
 
@@ -306,7 +319,7 @@ describe("spec data files", () => {
 
 		expect(error).toBeUndefined();
 		// The containers on the way are created before the last key is found missing, as for any.
-		expect(JSON.parse(files.get("openapi/root.json")!)["x-list"]).toEqual([]);
+		expect(written(files, "root.json")["x-list"]).toEqual([]);
 	});
 
 	it("give a built CLI the commands of the source run and `api --list`", async () => {
@@ -336,7 +349,7 @@ describe("spec data files", () => {
 
 		expect(await tierOf(appWith())).toEqual(["gold", "free"]);
 		const files = await ship(appWith());
-		expect(JSON.parse(files.get("openapi/index.json")!).commands[0].meta).toEqual({
+		expect(written(files, "index.json")).toHaveProperty("commands.0.meta", {
 			tier: "gold",
 			description: "The status",
 			hidden: true,
@@ -615,8 +628,8 @@ describe("spec data files", () => {
 		const files = await ship(appOf(plain()));
 
 		expect([...files.keys()].toSorted()).toEqual(["openapi/index.json", "openapi/spec.json"]);
-		expect(JSON.parse(files.get("openapi/index.json")!).groups).toEqual(
-			["a", "b", "c"].map((name) => expect.objectContaining({ name, file: "spec.json" })),
+		expect(written(files, "index.json").groups).toMatchObject(
+			["a", "b", "c"].map((name) => ({ name, file: "spec.json" })),
 		);
 		expect(await captureExecute(appOf(plain()), ["b", "get-b"])).toMatchObject({
 			stdout: "[]\n",
@@ -697,7 +710,7 @@ describe("spec data files", () => {
 			"openapi/groups/g-users.2.json",
 			"openapi/groups/g-users.json",
 		]);
-		expect(JSON.parse(files.get("openapi/index.json")!).groups).toContainEqual(
+		expect(written(files, "index.json").groups).toContainEqual(
 			expect.objectContaining({ name: "Users", file: "groups/g-users.json" }),
 		);
 		expect(await captureExecute(app, ["users", "list-users"])).toMatchObject({ exitCode: 0 });

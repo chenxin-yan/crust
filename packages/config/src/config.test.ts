@@ -463,7 +463,10 @@ describe("files", () => {
 				text
 					.split("\n")
 					.filter((line) => line.includes("="))
-					.map((line) => line.split("=").map((part) => part.trim())),
+					.map((line) => {
+						const at = line.indexOf("=");
+						return [line.slice(0, at).trim(), line.slice(at + 1).trim()] as const;
+					}),
 			),
 		stringify: (values: StoreFileObject) =>
 			Object.entries(values)

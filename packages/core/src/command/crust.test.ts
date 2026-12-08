@@ -18,6 +18,7 @@ import type {
 	ParsedFlagValue,
 	RunInputPayload,
 } from "../types.ts";
+import type { BuilderState } from "./crust-types.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "./crust.ts";
 import type { CommandGroupBuilder } from "./group.ts";
@@ -468,7 +469,7 @@ describe("Crust .group()", () => {
 			details: { subject: "command", name: "cli", reason: "foreign-group-handle" },
 		});
 		const leaf = defineCommand("leaf", (c) => c.action(() => {}));
-		let saved: CommandGroupBuilder<any> | undefined;
+		let saved: CommandGroupBuilder<BuilderState> | undefined;
 		new Crust("other").group("Other", (g) => (saved = g.add(leaf)));
 		const fromOtherApp = saved!;
 		expect(() => new Crust("cli").group("G", () => fromOtherApp)).toThrow(foreign);
@@ -3526,7 +3527,8 @@ describe("Crust .execute()", () => {
 							if (key !== "length") {
 								memberReads++;
 							}
-							return target[key as keyof typeof target];
+							const member: unknown = target[key as keyof typeof target];
+							return member;
 						},
 					});
 				}
@@ -3814,21 +3816,26 @@ describe("definition checks on config-built definitions", () => {
 	});
 
 	it("rejects child command names that are not one argv token, including .as() renames", () => {
-		const invalidName = (name: string) =>
-			expect.objectContaining({
-				code: "DEFINITION",
-				details: { subject: "command", name, reason: "invalid-name" },
-			});
+		const invalidName = (name: string) => ({
+			code: "DEFINITION",
+			details: { subject: "command", name, reason: "invalid-name" },
+		});
 		const dynamicName: string = "-x";
-		expect(() => defineCommand(dynamicName, (cmd) => cmd)).toThrow(invalidName("-x"));
-		expect(() => new Crust("cli").command(dynamicName, (cmd) => cmd)).toThrow(invalidName("-x"));
+		expect(() => defineCommand(dynamicName, (cmd) => cmd)).toThrow(
+			expect.objectContaining(invalidName("-x")),
+		);
+		expect(() => new Crust("cli").command(dynamicName, (cmd) => cmd)).toThrow(
+			expect.objectContaining(invalidName("-x")),
+		);
 		const deploy = defineCommand("deploy", (cmd) => cmd);
 		const dashedRename: string = "--deploy";
-		expect(() => deploy.as(dashedRename)).toThrow(invalidName("--deploy"));
+		expect(() => deploy.as(dashedRename)).toThrow(expect.objectContaining(invalidName("--deploy")));
 		const spacedName: string = "my cmd";
-		expect(() => defineCommand(spacedName, (cmd) => cmd)).toThrow(invalidName("my cmd"));
+		expect(() => defineCommand(spacedName, (cmd) => cmd)).toThrow(
+			expect.objectContaining(invalidName("my cmd")),
+		);
 		const tabbedRename: string = "de\tploy";
-		expect(() => deploy.as(tabbedRename)).toThrow(invalidName("de\tploy"));
+		expect(() => deploy.as(tabbedRename)).toThrow(expect.objectContaining(invalidName("de\tploy")));
 	});
 });
 

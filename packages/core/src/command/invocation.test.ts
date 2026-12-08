@@ -15,7 +15,7 @@ import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { FlagExtras } from "../types.ts";
 import { Crust, defineCommand } from "./crust.ts";
-import type { AnyCrust, CommandDefinition } from "./crust.ts";
+import type { AnyCommandDefinition, AnyCrust } from "./crust.ts";
 import { SNAPSHOT_PATH_ENV } from "./execute-invocation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
@@ -491,7 +491,7 @@ describe("Invocation pipeline — commandPathOf", () => {
 	const unmounted = defineCommand("unmounted", (c) => c.action(() => {}));
 	const tools = defineExtension("tools").add(doctor);
 
-	function lookup(definitions: ReadonlyArray<CommandDefinition<any, any, any, any>>) {
+	function lookup(definitions: ReadonlyArray<AnyCommandDefinition>) {
 		const found: Array<unknown> = [];
 		const observer = defineExtension("observer")
 			.postRun((ctx) => {
@@ -885,7 +885,8 @@ describe("Invocation pipeline — output failures", () => {
 				}),
 			)
 			.postRun(({ signal }) => {
-				postRunCause = signal.reason?.cause;
+				const reason: unknown = signal.reason;
+				postRunCause = reason instanceof Error ? reason.cause : undefined;
 			});
 		const direct = new Crust("app").extend(leaky).action(() => {
 			throw stdoutClosed();

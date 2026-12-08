@@ -5,6 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
 // Real sockets and real timers on each runtime, in a subprocess with a hard deadline.
@@ -16,7 +17,10 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		expect(run.error).toBeUndefined();
 		expect(run.stderr).toBe("");
 		expect(run.status).toBe(0);
-		const report = JSON.parse(run.stdout);
+		const report = parseJsonText(run.stdout);
+		if (!isJsonObject(report) || !isJsonObject(report.idle)) {
+			throw new Error(`The fixture printed no report: ${run.stdout}`);
+		}
 		expect(report.loopback).toEqual({
 			status: 200,
 			connection: "close",

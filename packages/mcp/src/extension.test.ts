@@ -1,7 +1,9 @@
 import { Crust, defineCommand } from "@crustjs/core";
 import { json } from "@crustjs/extensions";
+import { parseJsonText } from "@crustjs/utils/json";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { jsonObject } from "../tests/helpers.ts";
 import {
 	currentLaunch,
 	MCP_CLIENTS,
@@ -43,7 +45,9 @@ describe("mcp", () => {
 		expect(claude.stderr).toEqual([expect.stringMatching(/^Or run: claude mcp add demo -- /)]);
 
 		const vscode = await capture(["mcp", "config", "--client", "vscode"]);
-		expect(Object.keys(JSON.parse(vscode.stdout.join("")))).toEqual(["servers"]);
+		expect(
+			Object.keys(jsonObject(parseJsonText(vscode.stdout.join("")), "the VS Code config")),
+		).toEqual(["servers"]);
 		expect(vscode.stderr).toEqual([]);
 	});
 
@@ -59,7 +63,11 @@ describe("mcp", () => {
 			},
 		});
 		expect(exitCode).toBe(0);
-		expect(JSON.parse(JSON.parse(stdout))).toHaveProperty("servers.demo.type", "stdio");
+		const printed = parseJsonText(stdout);
+		if (typeof printed !== "string") {
+			throw new Error("Expected --json to print one JSON string");
+		}
+		expect(parseJsonText(printed)).toHaveProperty("servers.demo.type", "stdio");
 		expect(stderr).toBe("");
 	});
 

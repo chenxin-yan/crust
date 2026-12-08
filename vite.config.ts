@@ -96,16 +96,13 @@ export default defineConfig({
 				rules: {
 					// The preset turns these off in `*.test.ts`; tests keep them.
 					"typescript/unbound-method": "error",
+					"typescript/no-explicit-any": "error",
+					"typescript/no-unsafe-argument": "error",
+					"typescript/no-unsafe-member-access": "error",
 					// Vitest types its asymmetric matchers (`expect.any(Number)`) as `any` so that an expected value can hold them.
 					"typescript/no-unsafe-assignment": "off",
 					// `vi.fn(implementation)` takes its types from the implementation; bare `vi.fn()` only records calls.
 					"vitest/require-mock-type-parameters": "off",
-					// Tests call through expected type errors on purpose and read JSON fixtures untyped.
-					"typescript/no-explicit-any": "off",
-					"typescript/no-unsafe-argument": "off",
-					"typescript/no-unsafe-call": "off",
-					"typescript/no-unsafe-member-access": "off",
-					"typescript/no-unsafe-return": "off",
 					"eslint/no-shadow": "off",
 					// A helper declared in a `describe` or test stays beside the tests that use it.
 					"unicorn/consistent-function-scoping": "off",
@@ -142,6 +139,12 @@ export default defineConfig({
 					"quality/no-unsafe-dictionary-type": "off",
 					// A value is annotated wider than its literal to check what the API accepts or infers.
 					"quality/no-known-value-widening": "off",
+					// `any` is an input: the checks state how the API's types treat it, and an expected type error leaves an error-typed value to call, read, pass and return.
+					"typescript/no-explicit-any": "off",
+					"typescript/no-unsafe-argument": "off",
+					"typescript/no-unsafe-call": "off",
+					"typescript/no-unsafe-member-access": "off",
+					"typescript/no-unsafe-return": "off",
 				},
 			},
 			{

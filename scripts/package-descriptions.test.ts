@@ -30,7 +30,9 @@ it.each(published)("$name README tagline is its package.json description", (pkg)
 it("root README package table lists the public packages with their descriptions", () => {
 	const readme = readFileSync(join(repoRoot, "README.md"), "utf8");
 	const rows = [...readme.matchAll(/^\| \[`([^`]+)`\]\([^)]+\) +\| (.+?) +\|/gm)];
-	const listed = Object.fromEntries(rows.map(([, name, description]) => [name, description]));
+	const listed: Record<string, string | undefined> = Object.fromEntries(
+		rows.map(([, name, description]) => [name, description]),
+	);
 	const expected = Object.fromEntries(
 		published
 			.filter((pkg) => !UNLISTED_IN_ROOT_README.has(pkg.name))

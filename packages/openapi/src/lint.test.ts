@@ -334,8 +334,8 @@ const fixtures: Record<Diagnostic["code"], Fixture> = {
 
 describe("lint", () => {
 	it.each(Object.entries(fixtures))("reports %s", (code, { input, expected }) => {
-		expect(lint(input).filter((diagnostic) => diagnostic.code === code)).toEqual(
-			expected.map((fields) => expect.objectContaining({ fix: expect.any(String), ...fields })),
+		expect(lint(input).filter((diagnostic) => diagnostic.code === code)).toMatchObject(
+			expected.map((fields) => ({ fix: expect.any(String), ...fields })),
 		);
 	});
 
