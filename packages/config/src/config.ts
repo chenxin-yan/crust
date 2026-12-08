@@ -471,12 +471,13 @@ export function defineConfig<
 	// A file exists only when a group names it.
 	const hasUser = userKeys.length > 0;
 	const hasProject = projectKeys.length > 0;
-	// A name, not a path: a separator would read and save another app's file.
-	for (const [option, stem, used] of [
-		["files.user", userStem, hasUser],
-		["files.project", projectStem, hasProject],
+	// A name, not a path: a separator would read and save another app's file. Checked for a file no
+	// group uses too, as JavaScript may still call `set()` for it.
+	for (const [option, stem] of [
+		["files.user", userStem],
+		["files.project", projectStem],
 	] as const) {
-		if (used && (stem === "" || /[/\\]/.test(stem))) {
+		if (stem === "" || /[/\\]/.test(stem)) {
 			throw new CrustError(
 				"DEFINITION",
 				`${option} of ${name} must be one file name, without "/" or "\\": "${stem}"`,
