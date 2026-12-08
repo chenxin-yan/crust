@@ -52,27 +52,23 @@ function enqueue<T>(
 	});
 }
 
-/** Runs `task` holding a store file's lock across processes. */
-type RunLocked = <T>(
-	operation: "write" | "delete",
-	task: () => Promise<T>,
-	signal: AbortSignal | undefined,
-) => Promise<T>;
+/** Runs `task`, a write, holding a store file's lock across processes. */
+type RunLocked = <T>(task: () => Promise<T>, signal: AbortSignal | undefined) => Promise<T>;
 
 /**
  * The mutations of a store with a lock: each waits for the earlier ones on its file, then holds
- * the lock `runLocked` takes. `skipReset` reports a reset that has nothing to remove.
+ * the lock `runLocked` takes. `reset` removes the file under that lock, or finds nothing to remove.
  */
 function lockedMutations<Config>(
 	core: StoreCore<Config>,
 	runLocked: RunLocked,
-	skipReset?: () => Promise<boolean>,
+	reset: (signal: AbortSignal | undefined) => Promise<void>,
 ): LockedMutations<Config> {
 	const { filePath, fields, pruneUnknown } = core;
 
 	/** A write, serialized within the process, then locked across processes. */
 	function mutate<T>(task: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-		return enqueue(filePath, () => runLocked("write", task, signal), signal);
+		return enqueue(filePath, () => runLocked(task, signal), signal);
 	}
 
 	/** Replaces the file with `config`, keeping the order and the unknown keys of `persisted`. */
@@ -118,16 +114,7 @@ function lockedMutations<Config>(
 			}, signal);
 		},
 		reset({ signal }: StoreMutationOptions = {}) {
-			return enqueue(
-				filePath,
-				async () => {
-					if ((await skipReset?.()) === true) {
-						return;
-					}
-					return runLocked("delete", () => deleteJson(filePath), signal);
-				},
-				signal,
-			);
+			return enqueue(filePath, () => reset(signal), signal);
 		},
 	};
 }
@@ -145,12 +132,20 @@ export function fileLock(): StoreLock {
 			private: false,
 			beforeRead: undefined,
 			mutations: (core) =>
-				lockedMutations(core, (operation, task, signal) =>
-					withFileLock(core.filePath, task, {
-						operation,
-						directoryMode: core.directoryMode,
-						signal,
-					}),
+				lockedMutations(
+					core,
+					(task, signal) =>
+						withFileLock(core.filePath, task, {
+							operation: "write",
+							directoryMode: core.directoryMode,
+							signal,
+						}),
+					(signal) =>
+						withFileLock(core.filePath, () => deleteJson(core.filePath), {
+							operation: "delete",
+							directoryMode: core.directoryMode,
+							signal,
+						}),
 				),
 		},
 	};
@@ -187,32 +182,42 @@ export function strictLock({ timeout }: Pick<LockOptions, "timeout"> = {}): Stor
 				await checkDirectory(filePath, "read");
 				await refuseUnsafeFile(filePath, "read");
 			},
-			mutations: (core) =>
-				lockedMutations(
+			mutations: (core) => {
+				const runLocked = <T>(
+					operation: "write" | "delete",
+					task: () => Promise<T>,
+					signal: AbortSignal | undefined,
+				) =>
+					withOperationLock(
+						operation,
+						core.filePath,
+						async () => {
+							await refuseUnsafeFile(core.filePath, operation);
+							return task();
+						},
+						{ signal, timeout },
+					);
+				return lockedMutations(
 					core,
-					(operation, task, signal) =>
-						withOperationLock(
-							operation,
-							core.filePath,
-							async () => {
-								await refuseUnsafeFile(core.filePath, operation);
-								return task();
-							},
-							{ signal, timeout },
-						),
-					// No directory means no store file: the reset is complete, and none is created. It
-					// does not run the delete, which would be unlocked once another process creates the
-					// store. lstat, so a dangling link at the directory path still meets the directory
-					// checks.
-					() =>
-						process
+					(task, signal) => runLocked("write", task, signal),
+					async (signal) => {
+						// No directory means no store file: the reset is complete, and none is created. It
+						// does not run the delete, which would be unlocked once another process creates the
+						// store. lstat, so a dangling link at the directory path still meets the directory
+						// checks.
+						const missing = await process
 							.getBuiltinModule("node:fs/promises")
 							.lstat(process.getBuiltinModule("node:path").dirname(core.filePath))
 							.then(
 								() => false,
 								(error: unknown) => isErrnoException(error) && error.code === "ENOENT",
-							),
-				),
+							);
+						if (!missing) {
+							await runLocked("delete", () => deleteJson(core.filePath), signal);
+						}
+					},
+				);
+			},
 		},
 	};
 }

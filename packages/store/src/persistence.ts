@@ -545,7 +545,10 @@ const STALE_LOCK_MS = 10_000;
 
 /** Options for {@link withFileLock}. */
 export interface FileLockOptions {
-	/** `"write"` creates a missing parent directory to hold the lock; `"delete"` runs unlocked instead. */
+	/**
+	 * `"write"` creates a missing parent directory to hold the lock; `"delete"` finds no file to
+	 * delete there and returns without running `fn`.
+	 */
 	readonly operation: "write" | "delete";
 	/** Applied when acquiring the lock creates the parent directory, as in {@link writeJson}. */
 	readonly directoryMode?: number | undefined;
@@ -724,8 +727,18 @@ async function isStaleLock(lockPath: string): Promise<boolean> {
 export async function withFileLock<T>(
 	filePath: string,
 	fn: () => Promise<T>,
+	options: FileLockOptions & { readonly operation: "write" },
+): Promise<T>;
+export async function withFileLock(
+	filePath: string,
+	fn: () => Promise<void>,
+	options: FileLockOptions & { readonly operation: "delete" },
+): Promise<void>;
+export async function withFileLock<T>(
+	filePath: string,
+	fn: () => Promise<T>,
 	options: FileLockOptions,
-): Promise<T> {
+): Promise<T | undefined> {
 	// The host's rule, since the path is opened here: `C:/state.json` is relative outside Windows.
 	if (!process.getBuiltinModule("node:path").isAbsolute(filePath)) {
 		throw new CrustStoreError("PATH", "filePath must be an absolute path", { path: filePath });
@@ -771,9 +784,10 @@ export async function withFileLock<T>(
 			}
 		} catch (error: unknown) {
 			if (isErrnoException(error) && error.code === "ENOENT") {
-				// No directory means no store file: nothing to delete, nothing to guard.
+				// No directory means no store file: the delete is complete. Running `fn` now would run it
+				// unlocked, after another process may have created the store.
 				if (options.operation === "delete") {
-					return await fn();
+					return undefined;
 				}
 				await ensureDirectory(filePath, options.directoryMode);
 				continue;

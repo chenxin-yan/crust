@@ -611,6 +611,27 @@ describe("withFileLock", () => {
 		}
 	});
 
+	// A missing directory at the lock's open says the reset is complete then, not that a delete may
+	// run unlocked later: another process may have created the store since.
+	it("does not run a delete when the lock's directory was missing", async () => {
+		const tempDir = createTempDir();
+		await mkdir(tempDir, { recursive: true });
+		const filePath = join(tempDir, "config.json");
+		await writeFile(filePath, "{}");
+		openFailures.set(`${filePath}.lock`, ["ENOENT"]);
+		const fn = vi.fn(() => deleteJson(filePath));
+		try {
+			await withFileLock(filePath, fn, { operation: "delete" });
+
+			expect(fn).not.toHaveBeenCalled();
+			expect(await readFile(filePath, "utf8")).toBe("{}");
+			expect(existsSync(`${filePath}.lock`)).toBe(false);
+		} finally {
+			openFailures.clear();
+			await rm(tempDir, { recursive: true, force: true });
+		}
+	});
+
 	it("takes no lock when the host name cannot be read", async () => {
 		const tempDir = createTempDir();
 		await mkdir(tempDir, { recursive: true });
