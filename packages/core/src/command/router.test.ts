@@ -70,6 +70,18 @@ describe("resolveCommand", () => {
 				}),
 			);
 		});
+
+		it("reports an empty argv token as an unknown command", () => {
+			const root = createRootWithSubcommands(); // no run()
+
+			expect(() => resolveCommand(root, [""])).toThrow(
+				expect.objectContaining({
+					code: "COMMAND_NOT_FOUND",
+					message: expect.stringContaining('Unknown command ""'),
+					details: expect.objectContaining({ input: "" }),
+				}),
+			);
+		});
 	});
 });
 

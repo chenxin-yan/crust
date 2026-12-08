@@ -240,7 +240,7 @@ export function resolveCommand(
 
 		const candidate = routedArgv[0];
 
-		if (!candidate) {
+		if (candidate === undefined) {
 			break;
 		}
 
