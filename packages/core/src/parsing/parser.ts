@@ -976,22 +976,6 @@ function validateStructuredValue(def: ArgDef | FlagDef, value: RunInputValue, la
 	let valid: boolean;
 	if (type === "url") {
 		valid = isUrl(value);
-	} else if (type === "json") {
-		// The dynamic payload permits URLs nested in occurrence arrays; JSON records stay typed.
-		const pending: Array<RunInputValue> = [value];
-		const seen = new Set<object>();
-		valid = true;
-		while (pending.length > 0) {
-			const item = pending.pop();
-			if (isUrl(item)) {
-				valid = false;
-				break;
-			}
-			if (isOccurrenceArray(item) && !seen.has(item)) {
-				seen.add(item);
-				pending.push(...item);
-			}
-		}
 	} else if (type === "count") {
 		valid = Number.isSafeInteger(value) && Number(value) >= 0;
 	} else {
@@ -1013,8 +997,9 @@ function coerceStructuredValue(
 	label: string,
 	index?: number,
 ): ParsedArgValue {
-	// A broad schema input (`unknown`) type-checks any value; the schema must still get JSON data.
-	if (def.schema && def.type === "json") {
+	// Typed input admits values JSON cannot carry (`NaN`, a cycle, a nested `URL`); the action
+	// and the schema get a checked copy.
+	if (def.type === "json") {
 		try {
 			return parseJsonValue(value);
 		} catch {

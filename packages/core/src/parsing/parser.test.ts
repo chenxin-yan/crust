@@ -1476,8 +1476,8 @@ describe("parseStructured", () => {
 		});
 		const data = [1, 2];
 		const result = parseStructured(command, { args: { data }, flags: { data } });
-		expect(result.args.data).toBe(data);
-		expect(result.flags.data).toBe(data);
+		expect(result.args.data).toEqual(data);
+		expect(result.flags.data).toEqual(data);
 		expect(result.excessArgs).toEqual([]);
 	});
 

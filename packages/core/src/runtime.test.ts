@@ -19,7 +19,7 @@ describe("runtime structured invocation", () => {
 		);
 	});
 
-	it("preserves URL and JSON identity and rejects wrong value kinds", async () => {
+	it("preserves URL identity, copies JSON, and rejects wrong value kinds", async () => {
 		const app = new Crust("values")
 			.flags({ endpoint: { type: "url" }, config: { type: "json" } })
 			.action(({ flags }) => flags);
@@ -31,7 +31,8 @@ describe("runtime structured invocation", () => {
 			throw new Error(`Expected a completed run, got ${result.status}`);
 		}
 		expect(result.result.endpoint).toBe(endpoint);
-		expect(result.result.config).toBe(config);
+		expect(result.result.config).toEqual(config);
+		expect(result.result.config).not.toBe(config);
 		await expect(
 			unwrap(
 				// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
@@ -42,6 +43,16 @@ describe("runtime structured invocation", () => {
 		await expect(unwrap(app.run([], { flags: { config: [endpoint] } }))).rejects.toThrow(
 			"Expected a JSON value for --config.",
 		);
+		// Without a schema, as with one, JSON data excludes NaN and nested class instances.
+		await expect(unwrap(app.run([], { flags: { config: Number.NaN } }))).rejects.toThrow(
+			"Expected a JSON value for --config.",
+		);
+		await expect(
+			unwrap(
+				// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
+				app.run([], { flags: { config: { nested: endpoint } } }),
+			),
+		).rejects.toThrow("Expected a JSON value for --config.");
 	});
 
 	it("validates required values and schemas before a noAction hook", async () => {

@@ -189,8 +189,8 @@ export interface ExtensionContext<
 	/**
 	 * Bound positional values for the resolved command, before validation: parsed from
 	 * argv tokens for `execute()`, taken as-is from the structured input for typed `run()`
-	 * (URL/JSON values keep their identity). An argument whose argv value is invalid is
-	 * `undefined`, as for {@link ExtensionContext.flags}.
+	 * (URL values keep their identity; JSON values arrive as checked copies). An argument
+	 * whose argv value is invalid is `undefined`, as for {@link ExtensionContext.flags}.
 	 *
 	 * @example `{ target: "api" }`
 	 */
