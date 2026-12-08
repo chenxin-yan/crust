@@ -51,7 +51,7 @@ function isCtrlC(event: KeyEvent): boolean {
  */
 export async function runTui(mount: TuiMount, options: RunTuiConfig = {}): Promise<void> {
 	const { signal, ...config } = options;
-	// oxlint-disable-next-line crust-perf/no-process-is-tty -- the renderer started below reads these streams.
+	// oxlint-disable-next-line crust/no-process-is-tty -- the renderer started below reads these streams.
 	if (!(config.stdin ?? process.stdin).isTTY || !(config.stdout ?? process.stdout).isTTY) {
 		throw new NonInteractiveError();
 	}

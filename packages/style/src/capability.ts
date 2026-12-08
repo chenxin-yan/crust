@@ -19,7 +19,7 @@ function read<Key extends keyof CapabilityOverrides>(
 // An override answers without touching `process.stdout`, which creating costs startup time.
 function readTTY(overrides: CapabilityOverrides | undefined): boolean {
 	const isTTY =
-		// oxlint-disable-next-line crust-perf/no-process-is-tty -- the read `overrides.isTTY` documents replacing; style depends on no package.
+		// oxlint-disable-next-line crust/no-process-is-tty -- the read `overrides.isTTY` documents replacing; style depends on no package.
 		overrides !== undefined && "isTTY" in overrides ? overrides.isTTY : process.stdout?.isTTY;
 	return isTTY ?? false;
 }

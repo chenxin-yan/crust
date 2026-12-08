@@ -48,7 +48,7 @@ export const defaultTheme: PromptTheme = /* @__PURE__ */ themeFromStyle({
 export function defaultThemeFor(output: { readonly isTTY?: boolean | undefined }): PromptTheme {
 	// Same TTY state as the default theme's styles read (the stream, not descriptor 1, which in a
 	// worker thread can be a terminal while the stream is not): they already decide, without a new style.
-	// oxlint-disable-next-line crust-perf/no-process-is-tty -- the stream the default theme's styles read.
+	// oxlint-disable-next-line crust/no-process-is-tty -- the stream the default theme's styles read.
 	if ((output.isTTY ?? false) === (process.stdout?.isTTY ?? false)) {
 		return defaultTheme;
 	}

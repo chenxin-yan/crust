@@ -24,7 +24,7 @@ Builder methods infer state from the receiver; return types get no wrapper alias
 
 Import statically from modules split for tree-shaking; `import()` only a dependency with side effects, or code to load when an action runs, not when its command is described.
 
-Lint (`no-restricted-imports`, `crust-perf/*`) enforces lazy built-ins, the build marker and `isTerminal()`.
+Lint (`no-restricted-imports`, `crust/*` in `lint/`) enforces lazy built-ins, the build marker and `isTerminal()`.
 
 ## Paths
 

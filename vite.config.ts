@@ -46,10 +46,7 @@ export default defineConfig({
 				name: "vite-plus",
 				specifier: "vite-plus/oxlint-plugin",
 			},
-			{
-				name: "crust-perf",
-				specifier: "./scripts/oxlint-crust-perf.ts",
-			},
+			"./lint/index.ts",
 		],
 		categories: {
 			correctness: "error",
@@ -103,8 +100,8 @@ export default defineConfig({
 							],
 						},
 					],
-					"crust-perf/droppable-build-marker": "error",
-					"crust-perf/no-process-is-tty": "error",
+					"crust/droppable-build-marker": "error",
+					"crust/no-process-is-tty": "error",
 				},
 			},
 			{
@@ -118,8 +115,8 @@ export default defineConfig({
 				],
 				rules: {
 					"eslint/no-restricted-imports": "off",
-					"crust-perf/droppable-build-marker": "off",
-					"crust-perf/no-process-is-tty": "off",
+					"crust/droppable-build-marker": "off",
+					"crust/no-process-is-tty": "off",
 				},
 			},
 			{
@@ -146,8 +143,8 @@ export default defineConfig({
 					"vitest/require-mock-type-parameters": "off",
 					// Tests and the fixtures they spawn run outside a built CLI.
 					"eslint/no-restricted-imports": "off",
-					"crust-perf/droppable-build-marker": "off",
-					"crust-perf/no-process-is-tty": "off",
+					"crust/droppable-build-marker": "off",
+					"crust/no-process-is-tty": "off",
 				},
 			},
 			{
@@ -221,7 +218,7 @@ export default defineConfig({
 	},
 	// `pnpm test` runs every project from here.
 	test: {
-		projects: ["packages/*", "scripts", "apps/docs"],
+		projects: ["packages/*", "lint", "scripts", "apps/docs"],
 		tags: testTags,
 	},
 });
