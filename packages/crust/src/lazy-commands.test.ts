@@ -453,7 +453,8 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 	// The entry's setup module has not run when the build imports a command module by itself.
 	it.each([
 		{ ending: 'console.error("not ready");\n\tprocess.exit(1);', said: " (not ready)" },
-		{ ending: "process.exit(0);", said: "" },
+		{ ending: 'console.log("skipping");\n\tprocess.exit(0);', said: " (skipping)" },
+		{ ending: "process.exit(3);", said: "" },
 	])(
 		"keeps every command module eager when one ends the process as the build imports it ($ending)",
 		async ({ ending, said }) => {
@@ -466,7 +467,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			});
 			expect(await discoverLazyCommands("node", join(dir, "cli.ts"), settings(dir))).toEqual({
 				modules: {},
-				kept: [`all command modules: one ended the process as the build imported it${said}`],
+				kept: [`all command modules: the run that imports them ended before reporting${said}`],
 			});
 			expect(readdirSync(dir).filter((name) => name.startsWith(".crust-"))).toEqual([]);
 		},
