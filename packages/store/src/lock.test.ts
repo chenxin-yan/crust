@@ -317,10 +317,17 @@ describe("withLock", () => {
 		const successor = JSON.stringify({ ...(await ownRecord()), ownerId: randomUUID() });
 		await writeRecord(lockPath, { pid: MISSING_PID });
 		const kill = process.kill.bind(process);
+		// The deadline passes once the waiter has probed the successor, not after a real 300 ms:
+		// on a slow machine the recovery alone outlasts that, and the waiter then times out
+		// before any attempt has read the successor's record (verdict `unknown`).
+		const start = performance.now();
+		let probedSuccessor = false;
+		vi.spyOn(performance, "now").mockImplementation(() => (probedSuccessor ? start + 1000 : start));
 		vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
 			if (pid === MISSING_PID && !existsSync(`${lockPath}.recover`)) {
 				writeFileSync(lockPath, successor);
 			}
+			probedSuccessor ||= pid === process.pid;
 			return kill(pid, signal);
 		});
 
