@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { defineExtension } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
-import type { FlagsDef } from "../types.ts";
+import type { FlagsDef, NoKeys } from "../types.ts";
 import { commandInputSchema } from "./command-input.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import { createCommandNode, registerFlag } from "./node.ts";
@@ -288,7 +288,7 @@ describe("keys packages add", () => {
 		registerFlag(
 			root,
 			"scope",
-			{ type: "exclusive", flags: { org: flag }, complete } as { type: "exclusive"; flags: {} },
+			{ type: "exclusive", flags: { org: flag }, complete } as { type: "exclusive"; flags: NoKeys },
 			"local",
 		);
 		const snapshot = snapshotCommand(root);
@@ -305,11 +305,11 @@ describe("keys packages add", () => {
 	});
 
 	it("passes them through on lazily projected children and Extension commands", async () => {
-		const command = defineCommand("deploy", { mcp: false } as {}, (c) =>
+		const command = defineCommand("deploy", { mcp: false } as object, (c) =>
 			c.flags({ mode: flag }).action(() => {}),
 		);
 		const tool = defineExtension("tool").add(
-			defineCommand("serve", { mcp: false } as {}, (c) => c.action(() => {})),
+			defineCommand("serve", { mcp: false } as object, (c) => c.action(() => {})),
 		);
 		const seen: Array<unknown> = [];
 		const app = new Crust("cli")

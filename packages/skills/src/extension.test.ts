@@ -666,17 +666,15 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		const installed = target();
 		await mkdir(installed, { recursive: true });
 		await writeFile(join(installed, "manual.md"), "keep\n");
-		const originalWarn = console.warn;
-		const ambientWarnings: Array<unknown> = [];
-		console.warn = (...args) => ambientWarnings.push(...args);
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		try {
 			const captured = await asInstalled(() =>
 				withCwd(tempRoot, () => captureExecute(createApp(), [])),
 			);
 			expect(captured).toEqual({ stdout: "", stderr: "", exitCode: 0 });
-			expect(ambientWarnings).toEqual([]);
+			expect(warn).not.toHaveBeenCalled();
 		} finally {
-			console.warn = originalWarn;
+			warn.mockRestore();
 		}
 		const repaired = await withCwd(tempRoot, () =>
 			captureExecute(createApp(), ["skills", "repair", "--scope", "project"]),

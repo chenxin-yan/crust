@@ -33,6 +33,7 @@ type _publicArgs = Expect<
 
 {
 	// resolves a widened non-tuple ArgsDef to {} (not a string-indexed record)
+	// oxlint-disable-next-line typescript/no-generated-empty-object-type -- `{}` is the result under test
 	type Result = InferArgs<ArgsDef>;
 	type _check = Expect<Equal<Result, {}>>;
 }

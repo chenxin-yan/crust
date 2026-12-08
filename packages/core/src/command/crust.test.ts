@@ -10,7 +10,7 @@ import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { ExtensionBuilder, ExtensionContext, ExtensionDefaults } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
-import type { ArgsDef, FlagsDef, ParsedFlagValue, RunInputPayload } from "../types.ts";
+import type { ArgsDef, FlagsDef, NoKeys, ParsedFlagValue, RunInputPayload } from "../types.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "./crust.ts";
 import type { CommandGroupBuilder } from "./group.ts";
@@ -185,7 +185,7 @@ describe("Crust .flags() records", () => {
 	it.each([false, true])(
 		"preserves conditional definitions across calls (present: %s)",
 		async (present) => {
-			const definitions: {} | { port: { type: "number"; default: number } } = present
+			const definitions: NoKeys | { port: { type: "number"; default: number } } = present
 				? { port: { type: "number", default: 3 } }
 				: {};
 			const extension = defineExtension("conditional")

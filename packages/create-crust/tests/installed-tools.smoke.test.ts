@@ -482,7 +482,9 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 						}
 					}
 				}
-				console.error(`Installed-tool smoke failed; fixture and command logs retained at ${root}`);
+				process.stderr.write(
+					`Installed-tool smoke failed; fixture and command logs retained at ${root}\n`,
+				);
 			}
 		}
 	}, 300_000);

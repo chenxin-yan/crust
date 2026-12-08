@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { Crust, defineCommand, defineExtension } from "@crustjs/core";
+import type { NoKeys } from "@crustjs/core";
 import { help, jsonInput } from "@crustjs/extensions";
 import { prompts } from "@crustjs/prompts/extension";
 import { captureExecute, withEnv } from "@crustjs/testing";
@@ -51,7 +52,7 @@ function write(path: string, content: unknown) {
 	writeFileSync(path, typeof content === "string" ? content : JSON.stringify(content));
 }
 
-function acme(options: Pick<ConfigOptions<{}, {}, {}>, "files" | "format"> = {}) {
+function acme(options: Pick<ConfigOptions<NoKeys, NoKeys, NoKeys>, "files" | "format"> = {}) {
 	const config = defineConfig({
 		name: "acme",
 		both: {

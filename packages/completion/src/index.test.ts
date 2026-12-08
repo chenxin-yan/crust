@@ -294,7 +294,7 @@ describe("complete", () => {
 			details: { subject: "flag", name: "verbose", reason: "invalid-owned-key" },
 		});
 
-		const onCommand = new Crust("mycli", { version: "1.0.0", ...({ complete } as {}) }).extend(
+		const onCommand = new Crust("mycli", { version: "1.0.0", ...({ complete } as object) }).extend(
 			completion(),
 		);
 		await expect(onCommand.snapshot()).rejects.toMatchObject({

@@ -390,7 +390,7 @@ describe("handler under execute()", () => {
 	});
 
 	it("names a message-less tagged error by its tag", async () => {
-		class NotFound extends Data.TaggedError("NotFound")<{}> {}
+		class NotFound extends Data.TaggedError("NotFound") {}
 		const app = new Crust("cli").action(handler(() => Effect.fail(new NotFound())));
 
 		const captured = await captureExecute(app, []);
