@@ -5,7 +5,6 @@
 import { AGENT_IDS, AGENTS } from "./agents.generated.ts";
 import { sharedSkillsDir } from "./link.ts";
 
-export type AgentClass = "universal" | "additional";
 export type Scope = "global" | "project";
 
 /** An agent id from the `skills` package's registry, snapshotted in `agents.generated.ts`. */
@@ -29,7 +28,7 @@ export function agentLabel(agent: AgentTarget): string {
 	return AGENTS[agent][0];
 }
 
-function agentClass(agent: AgentTarget): AgentClass {
+function agentClass(agent: AgentTarget) {
 	const [, projectDir, globalDir] = AGENTS[agent];
 	return projectDir === UNIVERSAL_SKILLS_DIR && globalDir === UNIVERSAL_SKILLS_DIR
 		? "universal"
