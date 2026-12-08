@@ -4,14 +4,12 @@ import { fileURLToPath } from "node:url";
 
 import { frontmatter } from "fumadocs-core/content/md/frontmatter";
 import { pageSchema } from "fumadocs-core/source/schema";
-import { dynamic } from "fumadocs-mdx/runtime/dynamic";
 import { VFile } from "vfile";
 import { describe, expect, it } from "vite-plus/test";
 
-import { MODULE_PACKAGES, packagePageSchema, remarkPackageTable } from "../package-pages";
+import { MODULE_PACKAGES, remarkPackageTable } from "../package-pages";
 import type { MdastRoot } from "../package-pages";
-// oxlint-disable-next-line import/no-namespace -- fumadocs-mdx `dynamic` takes the config module itself and enumerates its exports.
-import * as sourceConfig from "../source.config";
+import { docs, packagePageSchema } from "../src/lib/collections";
 import { PACKAGES } from "../src/lib/packages";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
@@ -117,20 +115,10 @@ describe("remarkPackageTable", () => {
 	});
 
 	it("keeps every package row in processed Markdown and search records", async () => {
-		const create = await dynamic(sourceConfig, {
-			environment: "dynamic",
-			root: "",
-			configPath: "source.config.ts",
-			outDir: ".source",
-		});
-		const [page] = (
-			await create.docs("docs", "content/docs", {}, [
-				{
-					info: { path: "modules/index.mdx", fullPath: `${modulesDir}index.mdx` },
-					data: { title: "Overview" },
-				},
-			])
-		).docs;
+		const page = docs.getPage("modules/index.mdx");
+		if (!page) {
+			throw new Error("modules/index.mdx is not in the docs collection");
+		}
 		const processed = await page.getText("processed");
 		const { structuredData } = await page.load();
 

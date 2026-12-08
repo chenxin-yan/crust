@@ -1,6 +1,5 @@
 import { markdownTable, replaceSource } from "fumadocs-core/mdx-plugins/stringifier";
 import { tableRowToStructuredData } from "fumadocs-core/search";
-import { pageSchema } from "fumadocs-core/source/schema";
 
 import changesetConfig from "../../.changeset/config.json" with { type: "json" };
 import modulesMeta from "./content/docs/modules/meta.json" with { type: "json" };
@@ -38,29 +37,6 @@ export const MODULE_PACKAGES = modulesMeta.pages.filter(isPackageSlug).map((slug
 	description: PACKAGES[slug].description,
 	group: packageGroup(PACKAGES[slug]),
 }));
-
-// `modules/<slug>.mdx` or `modules/<slug>/index.mdx`; the slug is only a package page if PACKAGES has it.
-const MODULE_PAGE = /\/modules\/([^/]+?)(?:\/index)?\.mdx$/;
-
-/** Package pages take their description from package.json; a frontmatter copy is rejected so it cannot drift. */
-export function packagePageSchema({ path }: { path: string }) {
-	const slug = MODULE_PAGE.exec(path)?.[1];
-	const description =
-		slug !== undefined && isPackageSlug(slug) ? PACKAGES[slug].description : undefined;
-	return pageSchema.transform((frontmatter, ctx) => {
-		if (description === undefined) {
-			return frontmatter;
-		}
-		if (frontmatter.description !== undefined) {
-			ctx.addIssue({
-				code: "custom",
-				path: ["description"],
-				message: "package pages take their description from package.json",
-			});
-		}
-		return { ...frontmatter, description };
-	});
-}
 
 type SourceFile = Parameters<typeof replaceSource>[0];
 type SourceNode = Parameters<typeof replaceSource>[1];
