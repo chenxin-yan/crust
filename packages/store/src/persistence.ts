@@ -82,7 +82,8 @@ function notRegularFile(filePath: string): CrustStoreError {
  * @param filePath - Absolute path to the store file.
  * @param format - The store's format; JSON without one.
  * @param requirePrivate - On POSIX, refuse a file another user owns or that group or other users
- *   have any permission on. Checked on the opened file, so it is the file that is read.
+ *   have any permission on. Checked on the opened file, so it is the file that is read; when
+ *   the file cannot be opened, its metadata still decides that it is not private.
  * @returns The parsed object, or `undefined` if the file does not exist.
  * @throws {CrustStoreError} `PATH` if the path is not a regular file (a directory, FIFO or device),
  *   the file is larger than the limit, or, with `requirePrivate`, it is not private.
@@ -111,6 +112,17 @@ export async function readJson(
 			},
 			err,
 		);
+	// A write would narrow it to 0600, but until then others could read it or change it in place.
+	const notPrivate = (stats: { uid: number; mode: number }) =>
+		requirePrivate &&
+		!isWindows() &&
+		(stats.uid !== process.getuid?.() || (stats.mode & 0o077) !== 0)
+			? new CrustStoreError(
+					"PATH",
+					`Refusing store file that another user owns or that group or other users can access: ${filePath}. A strict store keeps its file private; if it is yours, remove the others' permissions (for example with chmod 600), otherwise delete it.`,
+					{ path: filePath, reason: "file" },
+				)
+			: undefined;
 
 	const fs = process.getBuiltinModule("node:fs/promises");
 	let handle: FileHandle;
@@ -127,6 +139,14 @@ export async function readJson(
 		if (isErrnoException(error) && error.code === "EISDIR") {
 			throw notRegular();
 		}
+		// Another user's 0600 file cannot be opened: its metadata says it is unsafe, not unreadable.
+		if (isErrnoException(error) && (error.code === "EACCES" || error.code === "EPERM")) {
+			const stats = await fs.stat(filePath).catch(() => undefined);
+			const unsafe = stats === undefined ? undefined : notPrivate(stats);
+			if (unsafe !== undefined) {
+				throw unsafe;
+			}
+		}
 		throw readError(error);
 	}
 
@@ -139,17 +159,9 @@ export async function readJson(
 		if (stats.size > MAX_FILE_BYTES) {
 			throw tooLarge();
 		}
-		// A write would narrow it to 0600, but until then others could read it or change it in place.
-		if (
-			requirePrivate &&
-			!isWindows() &&
-			(stats.uid !== process.getuid?.() || (stats.mode & 0o077) !== 0)
-		) {
-			throw new CrustStoreError(
-				"PATH",
-				`Refusing store file that another user owns or that group or other users can access: ${filePath}. A strict store keeps its file private; if it is yours, remove the others' permissions (for example with chmod 600), otherwise delete it.`,
-				{ path: filePath, reason: "file" },
-			);
+		const unsafe = notPrivate(stats);
+		if (unsafe !== undefined) {
+			throw unsafe;
 		}
 		// Read to the end rather than trusting the size: the file may grow while it is read. One buffer,
 		// grown only when full, and never more than one byte past the limit is asked for.
