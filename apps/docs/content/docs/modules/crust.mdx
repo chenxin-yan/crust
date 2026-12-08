@@ -74,7 +74,7 @@ crust publish --dry-run
 
 - For each staged package, it checks `name@version` with `npm view` and runs `npm publish` only if that version is missing. Existing versions are skipped and never re-tagged, so rerunning after a failure resumes. `--dry-run` stays offline.
 - Before anything publishes, it verifies the manifest, that package names are unique, and that every package directory resolves inside the staging root.
-- When stdin is a TTY, npm inherits the terminal so browser or OTP authentication can complete.
+- When stdin is a TTY, npm keeps the terminal so browser or OTP authentication can complete, and what it prints goes to stderr: stdout carries only `crust publish`'s own lines, and nothing with `--json`.
 - npm reads `publishConfig.access` from each staged `package.json`, copied from your project. Scoped public packages need `"publishConfig": { "access": "public" }`. See [Publishing from CI](/docs/guide/build-and-distribution#publishing-from-ci) for credentials.
 
 <Callout type="warn">

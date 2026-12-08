@@ -536,7 +536,8 @@ describe("publish manifest validation", () => {
 				{ stageDir: tmpDir, tag: "bootstrap" },
 				{ stdout, stderr },
 			);
-			// The lookup always collects (its stdout is parsed); only publish inherits the TTY.
+			// The lookup always collects (its stdout is parsed). Only publish keeps the terminal, and
+			// its stdout goes to stderr: stdout is the command's, and under --json holds only JSON.
 			expect(runProcess.mock.calls.filter(([, args]) => args?.[0] === "view")).toEqual(
 				manifest.publishOrder.map((dir) => [
 					npm,
@@ -548,7 +549,7 @@ describe("publish manifest validation", () => {
 				manifest.publishOrder.map((dir) => [
 					npm,
 					["publish", "--tag", "bootstrap"],
-					{ cwd: join(tmpDir, dir), stdio: isTTY ? "inherit" : "collect" },
+					{ cwd: join(tmpDir, dir), stdio: isTTY ? "stderr" : "collect" },
 				]),
 			);
 			// npm's own lines only: on Windows the publish also warns about the Unix targets.
