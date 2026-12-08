@@ -10,11 +10,12 @@ import { canPrompt, NonInteractiveError, resolvePromptIO } from "../core/rendere
 /** Options for the {@link editor} prompt. */
 export interface EditorOptions {
 	/**
-	 * Text the file starts with.
+	 * Text the file starts with. Unlike `initial` on the other prompts it answers nothing: the
+	 * editor still opens, and still needs a terminal.
 	 *
 	 * @default ""
 	 */
-	readonly initial?: string | undefined;
+	readonly content?: string | undefined;
 	/**
 	 * Name of the temporary file, such as `"message.md"`; editors choose syntax highlighting
 	 * from its extension. A file name, not a path.
@@ -25,7 +26,7 @@ export interface EditorOptions {
 }
 
 /**
- * Open the user's editor, `$VISUAL`, else `$EDITOR`, on a temporary file holding `initial`,
+ * Open the user's editor, `$VISUAL`, else `$EDITOR`, on a temporary file holding `content`,
  * and resolve with the file's text once the editor exits. The shell runs the variable, as Git
  * does, so it may carry arguments (`code --wait`); on POSIX the shell `exec`s it, so it must be
  * one command. The file is removed afterwards.
@@ -42,7 +43,7 @@ export interface EditorOptions {
  *
  * @example
  * ```ts
- * const body = await editor({ initial: "# Title\n", filename: "issue.md" });
+ * const body = await editor({ content: "# Title\n", filename: "issue.md" });
  * ```
  */
 export async function editor(options: EditorOptions = {}, io?: TerminalIO): Promise<string> {
@@ -67,7 +68,7 @@ export async function editor(options: EditorOptions = {}, io?: TerminalIO): Prom
 	);
 	try {
 		const file = pathModule.join(directory, filename);
-		await writeFile(file, options.initial ?? "");
+		await writeFile(file, options.content ?? "");
 		// The path reaches the editor through the environment, so the shell never parses it
 		// (cmd.exe expands `%NAME%` even inside quotes). `exec` lets an abort signal the editor
 		// itself; a waiting shell would die and leave the editor on the terminal.
