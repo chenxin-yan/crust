@@ -52,7 +52,7 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 		if (seaNodeDir === null) {
 			throw new Error("The node on PATH must be >=26 for the Node binary build.");
 		}
-		// A Node that runs crust but is outside tsdown's engines: the floor, 24.0.0.
+		// The oldest Node that runs crust: the floor, 24.0.0.
 		const legacyNode = floorRuntime("node");
 		const base = realpathSync(process.env.RUNNER_TEMP ?? tmpdir());
 		if (isWithin(repoRoot, base)) {
@@ -170,13 +170,24 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 					"Build crust with `crust build` first, which stages every target in its crust.targets; a one-target stage is insufficient.",
 				);
 			}
-			// Platform packages plus the Node binary backend, both optional.
-			expect(stagedRoot.optionalDependencies).toEqual({
-				...Object.fromEntries(
+			expect(stagedRoot.optionalDependencies).toEqual(
+				Object.fromEntries(
 					manifest.packages.map((pkg: { name: string }) => [pkg.name, stagedRoot.version]),
 				),
-				...readJson(join(repoRoot, "packages/crust/package.json")).optionalDependencies,
-			});
+			);
+			// The Node binary backend is the project's to install: a staged manifest that named
+			// tsdown, even as an optional peer, would constrain or break installs that never use it.
+			for (const dir of [
+				manifest.root.dir,
+				...manifest.packages.map((pkg: { dir: string }) => pkg.dir),
+			]) {
+				expect(readFileSync(join(stage, dir, "package.json"), "utf8")).not.toContain("tsdown");
+			}
+			const { devDependencies } = readJson(join(repoRoot, "packages/crust/package.json"));
+			const backend = {
+				tsdown: devDependencies.tsdown,
+				"@tsdown/exe": devDependencies["@tsdown/exe"],
+			};
 			expect(stagedRoot).not.toHaveProperty("dependencies");
 			const host = manifest.packages.find((pkg: { target: string }) => pkg.target === target);
 			if (!host) {
@@ -380,9 +391,9 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 			expect(underBun.stdout.trim()).toBe("Hello, Ada!");
 			await run([launcher, "Ada"], project, 127, 30_000, nodeOnly);
 
-			// Node standalone binaries: the installed crust runs the tsdown it was
-			// installed with under the Node on PATH, here the only tool besides tar and
-			// xz (which unpack the cached Node download); no global tsdown or NODE_PATH.
+			// Node standalone binaries: the installed crust runs the project's own tsdown
+			// under the Node on PATH, here the only tool besides tar and xz (which unpack
+			// the cached Node download); no global tsdown or NODE_PATH.
 			const seaNode = join(root, "sea-node");
 			mkdirSync(seaNode);
 			symlinkSync(realpathSync(join(seaNodeDir, "node")), join(seaNode, "node"));
@@ -394,7 +405,26 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 				.trim()
 				.replace(/^v/, "");
 			pkg.crust = { ...pkg.crust, runtime: "node", artifact: "binary" };
+			Object.assign(pkg.devDependencies, backend);
 			writeFileSync(join(project, "package.json"), `${JSON.stringify(pkg, null, "\t")}\n`);
+			await install(project);
+			// Fixture-only red/green probe: without the project's tsdown the build says what to
+			// install before it replaces the stage.
+			const tsdown = join(project, "node_modules/tsdown");
+			writeFileSync(join(project, ".crust/kept.txt"), "kept\n");
+			renameSync(tsdown, `${tsdown}.hidden`);
+			try {
+				const red = await run([crust, "build", "--target", target], project, 1, 60_000, seaPath);
+				expect(red.stderr).toContain(
+					"tsdown, which builds node standalone binaries, is not installed in",
+				);
+				expect(red.stderr).toContain(
+					`Install both as devDependencies: tsdown@${backend.tsdown} @tsdown/exe@${backend["@tsdown/exe"]}.`,
+				);
+			} finally {
+				renameSync(`${tsdown}.hidden`, tsdown);
+			}
+			expect(readFileSync(join(project, ".crust/kept.txt"), "utf8")).toBe("kept\n");
 			const nodeBinary = await run(
 				[crust, "build", "--target", target],
 				project,
@@ -419,41 +449,14 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 			const standalone = await run([nodeExecutable, "Ada"], root, 0, 30_000, emptyPath);
 			expect(standalone.stdout.trim()).toBe("Hello, Ada!");
 
-			// An engine-strict install under a Node outside tsdown's engines skips the
-			// optional backend instead of failing; every other build still works, and
-			// a Node binary build reports the missing backend before staging.
+			// The installed crust, and the launcher it builds, run on the oldest supported Node.
 			const legacy = join(root, "legacy-node");
 			mkdirSync(legacy);
 			symlinkSync(realpathSync(legacyNode), join(legacy, "node"));
 			const legacyPath = [legacy, env.PATH].join(delimiter);
-			rmSync(join(project, "node_modules"), { recursive: true });
-			rmSync(join(project, "package-lock.json"));
 			pkg.crust = { ...pkg.crust, runtime: "bun", artifact: "binary" };
 			writeFileSync(join(project, "package.json"), `${JSON.stringify(pkg, null, "\t")}\n`);
 			await run(["node", "--version"], project, 0, 30_000, legacyPath);
-			// The same npm, run by the legacy node: a version-manager npm wrapper may pick its own node.
-			const npmCli = (
-				await run(["npm", "exec", "--", "node", "-p", "process.env.npm_execpath"], project)
-			).stdout.trim();
-			await run(
-				[
-					join(legacy, "node"),
-					npmCli,
-					"install",
-					"--engine-strict",
-					"--ignore-scripts",
-					"--no-audit",
-					"--no-fund",
-				],
-				project,
-				0,
-				120_000,
-				legacyPath,
-			);
-			expect(existsSync(join(project, "node_modules/@crustjs/crust/package.json"))).toBe(true);
-			for (const backend of ["tsdown", "@tsdown/exe"]) {
-				expect(existsSync(join(project, "node_modules", backend))).toBe(false);
-			}
 			await run([crust, "build", "--target", bunTarget], project, 0, 120_000, legacyPath);
 			expect(readJson(join(project, ".crust/manifest.json"))).toMatchObject({
 				runtime: "bun",
@@ -461,23 +464,6 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 			});
 			const legacyRun = await run([launcher, "Ada"], project, 0, 30_000, legacyPath);
 			expect(legacyRun.stdout.trim()).toBe("Hello, Ada!");
-			writeFileSync(join(project, ".crust/kept.txt"), "kept\n");
-			pkg.crust = { ...pkg.crust, runtime: "node", artifact: "binary" };
-			writeFileSync(join(project, "package.json"), `${JSON.stringify(pkg, null, "\t")}\n`);
-			const missing = await run(
-				[crust, "build", "--target", target],
-				project,
-				1,
-				60_000,
-				legacyPath,
-			);
-			expect(missing.stderr).toContain(
-				"tsdown, which builds node standalone binaries, is not installed with crust",
-			);
-			expect(missing.stderr).toContain(
-				"Reinstall @crustjs/crust with optional dependencies enabled",
-			);
-			expect(readFileSync(join(project, ".crust/kept.txt"), "utf8")).toBe("kept\n");
 			passed = true;
 		} finally {
 			if (passed) {

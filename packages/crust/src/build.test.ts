@@ -36,6 +36,7 @@ import {
 const corePath = fileURLToPath(import.meta.resolve("@crustjs/core"));
 
 import schema from "../schema/package.json";
+import { linkNodeExeBackend } from "../tests/helpers.ts";
 import { ARTIFACT_KINDS } from "./artifact-kinds.ts";
 import { formatSize } from "./build-output.ts";
 import {
@@ -1374,9 +1375,16 @@ describe("build", () => {
 			);
 			expect(existsSync(join(stageDir, "kept.txt"))).toBe(true);
 
-			// A node inside tsdown's package engines but below its executable minimum,
-			// which is read from the installed tsdown under that node.
+			// The backend is the project's own: without it nothing is staged.
 			project();
+			await expect(build(nodeBinary)).rejects.toThrow(
+				"tsdown, which builds node standalone binaries, is not installed in ",
+			);
+			expect(existsSync(join(stageDir, "kept.txt"))).toBe(true);
+
+			// A node inside tsdown's package engines but below its executable minimum,
+			// which is read from the project's tsdown under that node.
+			linkNodeExeBackend(tmpDir);
 			const shimDir = mkdtempSync(join(tmpdir(), "crust-node-shim-"));
 			writeFileSync(
 				join(shimDir, "node"),

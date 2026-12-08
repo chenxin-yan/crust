@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 
 import { which } from "@crustjs/utils/process";
@@ -24,6 +24,20 @@ export function seaNodeBinDir(): string | null {
 	}
 	const version = spawnSync(node, ["--version"], { encoding: "utf8", timeout: 10_000 }).stdout;
 	return satisfies(version.trim(), ">=26.0.0") ? dirname(node) : null;
+}
+
+/**
+ * Installs the Node binary backend in `project` the way pnpm does: a link to this
+ * package's tsdown, whose real directory has @tsdown/exe beside it.
+ */
+export function linkNodeExeBackend(project: string): void {
+	const modules = join(project, "node_modules");
+	mkdirSync(modules, { recursive: true });
+	symlinkSync(
+		realpathSync(join(import.meta.dirname, "..", "node_modules", "tsdown")),
+		join(modules, "tsdown"),
+		"junction",
+	);
 }
 
 /**

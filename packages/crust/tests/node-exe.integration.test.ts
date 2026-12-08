@@ -37,7 +37,7 @@ import {
 import { hostTarget, NODE_TARGETS } from "../src/targets.ts";
 import type { TargetInfo } from "../src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
-import { seaNodeBinDir, withPathPrefix } from "./helpers.ts";
+import { linkNodeExeBackend, seaNodeBinDir, withPathPrefix } from "./helpers.ts";
 
 // Public `crust build` of Node standalone binaries with the selected external
 // Node (see seaNodeBinDir) -> npm pack -> install -> execute: direct binaries
@@ -129,6 +129,7 @@ beforeAll(async () => {
 		.trim()
 		.replace(/^v/, "");
 	writeFile(join(project, "package.json"), JSON.stringify(packageJson));
+	linkNodeExeBackend(project);
 	writeFile(join(project, "assets", "greeting.txt"), "hello from assets\n");
 	writeFile(
 		join(project, "node_modules", "esm-dep", "package.json"),

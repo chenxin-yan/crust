@@ -66,10 +66,6 @@
 		"@crustjs/style": "workspace:^",
 		"acorn": "^8.19.0"
 	},
-	"optionalDependencies": {
-		"@tsdown/exe": "0.23.8",
-		"tsdown": "0.23.8"
-	},
 	"peerDependencies": {
 		"@crustjs/core": "^0.7.0",
 		"typescript": ">=5.9.0"
@@ -82,9 +78,11 @@
 		"@crustjs/skills": "workspace:*",
 		"@crustjs/testing": "workspace:*",
 		"@crustjs/utils": "workspace:*",
+		"@tsdown/exe": "0.23.8",
 		"@types/semver": "^7.8.0",
 		"publint": "^0.3.25",
 		"semver": "^7.8.6",
+		"tsdown": "0.23.8",
 		"vite-plus": "catalog:"
 	},
 	"engines": {

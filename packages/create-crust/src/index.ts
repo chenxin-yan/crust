@@ -78,12 +78,18 @@ function projectFiles(
 		"@crustjs/core": `^${corePkg.version}`,
 		"@crustjs/extensions": `^${extensionsPkg.version}`,
 	};
-	manifest.devDependencies = {
+	const devDependencies: JsonObject = {
 		"@crustjs/crust": `^${crustPkg.version}`,
 		"@crustjs/testing": `^${testingPkg.version}`,
 		...(runtime === "bun" ? { "@types/bun": "latest" } : { "@types/node": "^24" }),
 		typescript: "^7.0.2",
 	};
+	if (runtime === "node" && artifact === "binary") {
+		// Crust builds Node binaries with the project's own tsdown, at the versions it pins.
+		devDependencies["@tsdown/exe"] = crustPkg.devDependencies["@tsdown/exe"];
+		devDependencies.tsdown = crustPkg.devDependencies.tsdown;
+	}
+	manifest.devDependencies = devDependencies;
 	const tsconfig = {
 		compilerOptions: {
 			lib: ["ESNext"],

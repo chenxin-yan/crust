@@ -2,7 +2,6 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { copyFile, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
@@ -11,7 +10,7 @@ import type { RunProcessResult } from "@crustjs/utils/process";
 import satisfies from "semver/functions/satisfies.js";
 import validVersion from "semver/functions/valid.js";
 
-import { optionalDependencies } from "../package.json" with { type: "json" };
+import { devDependencies } from "../package.json" with { type: "json" };
 import { runBuildProcess } from "./bundle.ts";
 import type { BundleSettings } from "./bundle.ts";
 import {
@@ -25,17 +24,9 @@ import type { BuildCompiler, BuildRunner } from "./compilers.ts";
 import { NODE_TARGETS } from "./targets.ts";
 import type { NodeTarget } from "./targets.ts";
 
-/**
- * Crust's own optional dependencies that build Node standalone binaries.
- * Crust's staged root and platform packages declare them
- * (scripts/stage-node-exe-dependencies.ts) so an installed crust resolves them
- * next to itself; an install that skipped them only affects Node binaries.
- */
-export const NODE_EXE_BACKEND_PACKAGES = ["tsdown", "@tsdown/exe"] as const;
-
-/** Crust's installed tsdown, as the selected Node resolves and loads it. */
+/** The project's tsdown, as the selected Node resolves and loads it. */
 type NodeExeBackend = {
-	/** tsdown's package.json, resolved from Crust's own installation. */
+	/** tsdown's package.json, found from the project directory. */
 	packageJsonPath: string;
 	version: string;
 	/** tsdown's package `engines.node`. */
@@ -48,23 +39,9 @@ type NodeExeBackend = {
 type NodeBinaryCompiler = BuildCompiler & { runtime: "node"; backend: NodeExeBackend };
 
 /**
- * A file of Crust's own installation that the backend is resolved from, never
- * the project or PATH. A compiled crust serves its modules from Bun's virtual
- * filesystem (`/$bunfs/`, `B:/~BUN/` on Windows), so there it is the
- * executable, inside its platform package.
- */
-export function crustInstallPath(moduleUrl = import.meta.url, execPath = process.execPath): string {
-	return /^file:\/\/\/(?:\$bunfs|[A-Za-z]:\/~BUN)\//.test(moduleUrl)
-		? execPath
-		: fileURLToPath(moduleUrl);
-}
-
-/**
  * `<dir>/node_modules/<name>/package.json` for the nearest `dir` at or above
  * `from`: Node's node_modules lookup without its NODE_PATH and global-folder
- * fallbacks, so only an installation next to `from` can supply the package.
- * Package managers hoist crust's backend into the project's node_modules, so
- * the found package may be the project's own: callers check its version.
+ * fallbacks, so only an installation at or above `from` can supply the package.
  */
 function findInstalledPackageJson(from: string, name: string): string | null {
 	for (let dir = from; ; dir = dirname(dir)) {
@@ -138,24 +115,26 @@ export function assertNodeExeBackendSupports(
 }
 
 /**
- * Finds Crust's installed tsdown and @tsdown/exe from `installPath`, at the
- * versions its package.json `optionalDependencies` pin, and validates the
- * selected Node against tsdown's requirements, loading the executable
- * builder's minimum under that Node. `cwd` is the project
- * directory, as for every other compiler step.
+ * Finds the project's tsdown and @tsdown/exe from the project directory `cwd`,
+ * at the versions Crust's package.json `devDependencies` pin (the ones Crust
+ * is tested with), and validates the selected Node against tsdown's
+ * requirements, loading the executable builder's minimum under that Node.
+ *
+ * Crust does not declare them as peers: npm would refuse to install Crust
+ * beside a project's own tsdown of another version, and npm before 11.6
+ * crashes on any manifest that references tsdown.
  */
 export async function resolveNodeExeBackend(
 	compiler: BuildCompiler,
 	cwd: string,
-	installPath: string = crustInstallPath(),
 ): Promise<NodeExeBackend> {
-	const reinstall =
-		`  @crustjs/crust ships ${NODE_EXE_BACKEND_PACKAGES.join(" and ")} as optional dependencies, which package managers skip when optional dependencies are disabled or the installing node does not satisfy tsdown's engines.\n` +
-		"  Reinstall @crustjs/crust with optional dependencies enabled under a node that can build Node binaries (e.g. the one on PATH here).";
-	const packageJsonPath = findInstalledPackageJson(dirname(installPath), "tsdown");
+	const install =
+		"  crust builds node standalone binaries with the project's own tsdown and @tsdown/exe, at the exact versions it is tested with.\n" +
+		`  Install both as devDependencies: tsdown@${devDependencies.tsdown} @tsdown/exe@${devDependencies["@tsdown/exe"]}.`;
+	const packageJsonPath = findInstalledPackageJson(cwd, "tsdown");
 	if (packageJsonPath === null) {
 		throw new Error(
-			`tsdown, which builds node standalone binaries, is not installed with crust (${installPath}).\n${reinstall}`,
+			`tsdown, which builds node standalone binaries, is not installed in ${cwd}.\n${install}`,
 		);
 	}
 	// tsdown imports @tsdown/exe from its real location for executable targets.
@@ -164,12 +143,10 @@ export async function resolveNodeExeBackend(
 		"@tsdown/exe",
 	);
 	if (exePackageJsonPath === null) {
-		throw new Error(
-			`@tsdown/exe is not installed beside crust's tsdown (${packageJsonPath}).\n${reinstall}`,
-		);
+		throw new Error(`@tsdown/exe is not installed beside tsdown (${packageJsonPath}).\n${install}`);
 	}
 	const tsdownPackage = readPackage(packageJsonPath);
-	// Before running any of it: when crust's copy was skipped, the lookup can reach the project's own.
+	// Before running any of it: crust calls tsdown internals, which only the pinned versions are known to have.
 	for (const [name, path] of [
 		["tsdown", packageJsonPath],
 		["@tsdown/exe", exePackageJsonPath],
@@ -177,15 +154,15 @@ export async function resolveNodeExeBackend(
 		// Read @tsdown/exe only after tsdown passes, so a mismatched tsdown reports the guidance first.
 		const installed = name === "tsdown" ? tsdownPackage : readPackage(path);
 		const version = isVersionedPackageJson(installed) ? installed.version : "without a version";
-		const pinned = optionalDependencies[name];
+		const pinned = devDependencies[name];
 		if (!satisfies(version, pinned)) {
 			throw new Error(
-				`${name} ${version} (${path}) is not the ${name} ${pinned} that crust builds node standalone binaries with.\n${reinstall}`,
+				`${name} ${version} (${path}) is not the ${name} ${pinned} that crust builds node standalone binaries with.\n${install}`,
 			);
 		}
 	}
 	if (!isTsdownPackageJson(tsdownPackage)) {
-		throw new Error(`Unexpected tsdown package metadata in ${packageJsonPath}.\n${reinstall}`);
+		throw new Error(`Unexpected tsdown package metadata in ${packageJsonPath}.\n${install}`);
 	}
 	const backend = {
 		packageJsonPath,
@@ -204,7 +181,7 @@ export async function resolveNodeExeBackend(
 	if (seaMinVersion === null) {
 		const output = processOutput(probe);
 		throw new Error(
-			`tsdown ${backend.version}'s executable builder could not be loaded with ${compiler.runner.command} (exit ${probe.exitCode}).\n${reinstall}${output ? `\n${output}` : ""}`,
+			`tsdown ${backend.version}'s executable builder could not be loaded with ${compiler.runner.command} (exit ${probe.exitCode}).\n${install}${output ? `\n${output}` : ""}`,
 		);
 	}
 	const resolved = { ...backend, seaMinVersion };

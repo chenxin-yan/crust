@@ -277,9 +277,16 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 	// Audit/funding lookups hit registry endpoints the smoke test does not need;
 	// when they degrade, npm blocks on them and the test times out.
 	const installCommand = npmArgv(["install", "--no-audit", "--no-fund"]);
+	// A Node binary project installs and compiles with a Node the floor is too old for: it
+	// lists tsdown, which needs >=26 to build executables and crashes the floor's npm (<11.6).
+	const seaNodeDir = runtime === "node" && artifact === "binary" ? seaNodeBinDir() : null;
+	const seaEnv = seaNodeDir
+		? { PATH: `${seaNodeDir}${delimiter}${floorNodeDir}${delimiter}${process.env.PATH}` }
+		: {};
 	const install = await run(installCommand, sampleDir, {
 		BUN_BE_BUN: "1",
 		npm_config_user_agent: "npm/10.0.0 node/v22.0.0",
+		...seaEnv,
 	});
 	assertSuccess("generated project install", installCommand, sampleDir, install);
 	expect(existsSync(join(sampleDir, "node_modules"))).toBe(true);
@@ -321,14 +328,7 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 				}
 			: undefined;
 
-	// Node binaries compile with a Node the floor is too old for (tsdown needs >=26).
-	const seaNodeDir = runtime === "node" && artifact === "binary" ? seaNodeBinDir() : null;
-	const build = await run(buildCommand, sampleDir, {
-		...buildExtraEnv,
-		...(seaNodeDir
-			? { PATH: `${seaNodeDir}${delimiter}${floorNodeDir}${delimiter}${process.env.PATH}` }
-			: {}),
-	});
+	const build = await run(buildCommand, sampleDir, { ...buildExtraEnv, ...seaEnv });
 	assertSuccess("generated project build", buildCommand, sampleDir, build);
 	expect(build.stdout).toContain("✓ Type check   typescript");
 

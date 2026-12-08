@@ -49,7 +49,7 @@ See [package setup](/docs/guide/build-and-distribution#set-up-packagejson) for t
 You don't need Bun to run Node.js source, but **`crust build` is Bun-powered tooling**, even when producing Node.js output.
 
 - Installed from npm, `crust` embeds its own Bun, so you usually don't need to install Bun. The exception is building an arm64 host's own binary target; see [installing `@crustjs/crust`](/docs/modules/crust#install).
-- Node.js binaries also need a `node` on `PATH` that meets [tsdown's executable requirements](/docs/guide/build-and-distribution#nodejs-binaries).
+- Node.js binaries also need `tsdown` and `@tsdown/exe` in the project, and a `node` on `PATH` that meets [tsdown's executable requirements](/docs/guide/build-and-distribution#nodejs-binaries).
 
 The runtime doesn't choose the output; `crust.artifact` does:
 
