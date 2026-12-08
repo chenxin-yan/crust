@@ -70,6 +70,8 @@ Changing part of a file is different: `update()` and `patch()` read the file, ch
 
 A store that takes no lock is bundled without the locking code, the mutation queue, `update()` and `patch()`.
 
+`lock` takes only these two values, from the same copy of `@crustjs/store` that `createStore` comes from. Anything else is rejected with `DEFINITION`, so a store that was asked to lock never runs without one.
+
 <auto-type-table path="../../../../../packages/store/src/types.ts" name="LockedStore" />
 
 - `update()` rejects without calling `fn` when current state is invalid or a required value is missing. Use `write()` to initialize or `patch()` to repair.

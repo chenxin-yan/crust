@@ -1997,6 +1997,17 @@ describe("a store without a lock", () => {
 		]);
 	});
 
+	it("refuses a lock it cannot read, so a store asked to lock is never left without one", () => {
+		// What a lock from another copy of the package looks like: its code is under another symbol.
+		const foreign = { [Symbol("crust.storeLock")]: fileLock() };
+		for (const lock of [foreign, {}, true]) {
+			expect(() =>
+				// @ts-expect-error -- not a lock of this package
+				createStore({ dirPath: tempDir, name: "config", fields: BASIC_FIELDS, lock }),
+			).toThrow(expect.objectContaining({ code: "DEFINITION" }));
+		}
+	});
+
 	it("replaces the file with its declared keys, taking no lock", async () => {
 		await writeFile(configFile(), JSON.stringify({ other: 1, theme: "light", verbose: false }));
 		// A lock another process holds does not delay a write that needs none.
@@ -2150,6 +2161,20 @@ describe("store.safeRead", () => {
 				});
 			},
 		);
+	});
+
+	it("reports a file created after it found none as missing, not as invalid", async () => {
+		// The open saw no file; by the time the entry is looked up, a writer has created one.
+		await writeFile(prefsFile(), JSON.stringify({ mode: "on" }));
+		const fs = process.getBuiltinModule("node:fs/promises");
+		const open = vi
+			.spyOn(fs, "open")
+			.mockRejectedValue(Object.assign(new Error("gone"), { code: "ENOENT" }));
+		try {
+			expect(await stores["without a lock"]().safeRead()).toEqual({ status: "missing" });
+		} finally {
+			open.mockRestore();
+		}
 	});
 
 	it("reports a file that cannot be read as invalid", async () => {

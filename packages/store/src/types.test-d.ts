@@ -381,11 +381,33 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 	// @ts-expect-error -- a store without a lock keeps no unknown keys to prune
 	createStore({ dirPath: "/tmp", name: "plain", fields, pruneUnknown: true });
 
+	// a store typed as locked must be given its lock
+	// @ts-expect-error -- typed for a lock, given none
+	createStore<typeof fields, StoreLock>({ dirPath: "/tmp", name: "plain", fields });
+	const lockless: CreateStoreOptions<typeof fields, StoreLock> = {
+		dirPath: "/tmp",
+		name: "plain",
+		fields,
+	};
+	// @ts-expect-error -- options typed for a lock that hold none
+	createStore(lockless);
+
 	// a lock that may be absent gives only what every store has
 	const maybe: StoreLock | undefined = undefined;
 	const either = createStore({ dirPath: "/tmp", name: "plain", fields, lock: maybe });
 	type _Either = Expect<Equal<typeof either, Store<Config>>>;
 
+	// @ts-expect-error -- a default already supplies the value of a required field
+	const _both: FieldsDef = { mode: { type: "string", required: true, default: "on" } };
+	const _bothArray: FieldsDef = {
+		// @ts-expect-error -- as for an array field
+		tags: { type: "string", array: true, required: true, default: [] },
+	};
+	// a validator is still typed by its field, required or not
+	const _validated: FieldsDef = {
+		port: { type: "number", required: true, validate: (value) => void value.toFixed() },
+		tags: { type: "string", array: true, validate: (value) => void value.join() },
+	};
 	// @ts-expect-error -- a schema owns its own optionality
 	const _schemaRequired: FieldsDef = { port: { schema: schemaOf<number>(), required: true } };
 	// @ts-expect-error -- a raw field takes no other key

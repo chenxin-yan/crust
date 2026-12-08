@@ -280,14 +280,14 @@ export async function refuseSymlink(
 }
 
 /**
- * Refuses an entry at a path {@link readJson} reported as no file: `open()` reports a link to
- * nothing as ENOENT too, and that is an entry, not an absent file. Only `lstat`'s own ENOENT
- * proves there is none.
+ * Refuses a link at a path {@link readJson} reported as no file: `open()` reports a link to
+ * nothing as ENOENT too, and that is an entry, not an absent file. Anything else found there was
+ * created after the read, which saw no file.
  *
- * @throws {CrustStoreError} `PATH` when there is an entry.
+ * @throws {CrustStoreError} `PATH` when the entry is a symbolic link.
  */
 export async function refuseDanglingLink(filePath: string): Promise<void> {
-	if ((await entryStats(filePath, "read")) !== undefined) {
+	if ((await entryStats(filePath, "read"))?.isSymbolicLink() === true) {
 		throw notRegularFile(filePath);
 	}
 }

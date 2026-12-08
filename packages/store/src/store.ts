@@ -212,8 +212,8 @@ const isStoreError = (error: unknown): error is CrustStoreError => error instanc
  * @returns A {@link Store}, or a {@link LockedStore} when `lock` is passed.
  * @throws {CrustStoreError} `PATH` if `dirPath` or `name` is invalid.
  * @throws {CrustStoreError} `DEFINITION` if a field mixes `schema` with `default`, `required` or
- *   `validate`, or `required` with `default`, a field's `default` is outside its `choices`, or a
- *   strict lock is combined with a non-private `access`.
+ *   `validate`, or `required` with `default`, a field's `default` is outside its `choices`, a
+ *   strict lock is combined with a non-private `access`, or `lock` is not a lock of this package.
  *
  * @example
  * ```ts
@@ -240,10 +240,20 @@ const isStoreError = (error: unknown): error is CrustStoreError => error instanc
  * ```
  */
 export function createStore<const F extends FieldsDef, L extends StoreLock | undefined = undefined>(
-	options: CreateStoreOptions<F, L>,
+	// `lock` is optional in the options, and required of a caller whose types say the store is
+	// locked: explicit type arguments must not promise `update` and `patch` without one.
+	options: CreateStoreOptions<F, L> & ([L] extends [StoreLock] ? { lock: L } : unknown),
 ): [L] extends [StoreLock] ? LockedStore<InferStoreConfig<F>> : Store<InferStoreConfig<F>> {
 	const { dirPath, name, access, format } = options;
 	const lock = options.lock?.[storeLock];
+	// Never left without the lock it was asked to take: a value this copy of the package cannot
+	// read, such as a lock from another copy, would otherwise make a store that takes none.
+	if (options.lock !== undefined && lock === undefined) {
+		throw new CrustStoreError(
+			"DEFINITION",
+			'"lock" must be a fileLock() or strictLock() from the same copy of @crustjs/store as createStore',
+		);
+	}
 	// A copy of each definition, so the validators below stay with the definitions they were made
 	// for: changing the caller's `fields` afterwards does not reconfigure the store.
 	const fields: FieldsDef = Object.fromEntries(

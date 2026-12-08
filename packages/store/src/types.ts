@@ -28,12 +28,6 @@ interface FieldDefBase<V> {
 	raw?: never;
 
 	/**
-	 * The file must hold the field: a file without it is invalid, and so is leaving it out of a
-	 * mutation. Its type has no `undefined`. Not with `default`, which already supplies a value.
-	 */
-	required?: true | undefined;
-
-	/**
 	 * Optional per-field validation function.
 	 *
 	 * Called during `read`, `write`, `update`, and `patch` operations when
@@ -173,14 +167,27 @@ interface RawFieldDef {
  * ```
  */
 export type FieldDef =
-	| StringFieldDef
-	| NumberFieldDef
-	| BooleanFieldDef
-	| StringArrayFieldDef
-	| NumberArrayFieldDef
-	| BooleanArrayFieldDef
+	| OptionalOrRequired<StringFieldDef>
+	| OptionalOrRequired<NumberFieldDef>
+	| OptionalOrRequired<BooleanFieldDef>
+	| OptionalOrRequired<StringArrayFieldDef>
+	| OptionalOrRequired<NumberArrayFieldDef>
+	| OptionalOrRequired<BooleanArrayFieldDef>
 	| SchemaFieldDef
 	| RawFieldDef;
+
+/** A core definition as it is written: `required`, or free to take a `default`, never both. */
+type OptionalOrRequired<D> =
+	| (D & { required?: undefined })
+	| (D & {
+			/**
+			 * The file must hold the field: a file without it is invalid, and so is leaving it out
+			 * of a mutation. Its type has no `undefined`. Not with `default`, which already supplies
+			 * a value.
+			 */
+			required: true;
+			default?: never;
+	  });
 
 /** Record mapping field names to their definitions. */
 export type FieldsDef = Record<string, FieldDef>;
