@@ -1859,6 +1859,54 @@ describe("strict", () => {
 		},
 	);
 
+	// A restored backup keeps its 0644: others could read it before a write narrowed it to 0600.
+	it.skipIf(process.platform === "win32")(
+		"refuses a file group or other users can access, in a directory others can only read",
+		async () => {
+			const file = join(dirPath, "auth.json");
+			await mkdir(dirPath, { mode: 0o755 });
+			await chmod(dirPath, 0o755);
+			await writeFile(file, JSON.stringify({ theme: "restored" }));
+			await chmod(file, 0o644);
+
+			for (const run of [
+				() => strictStore().read(),
+				() => strictStore().patch({ verbose: true }),
+			]) {
+				await expect(run()).rejects.toMatchObject({
+					code: "PATH",
+					details: { path: file, reason: "file" },
+				});
+			}
+			expect(await readFile(file, "utf8")).toBe(JSON.stringify({ theme: "restored" }));
+			expect((await stat(file)).mode & 0o777).toBe(0o644);
+		},
+	);
+
+	it.skipIf(process.platform === "win32")("refuses a file owned by another user", async () => {
+		await strictStore().write({ theme: "dark", verbose: true });
+		const uid = process.getuid?.() ?? 0;
+		// The directory check runs first and must pass: only the file's lstat answers another owner.
+		const file = join(dirPath, "auth.json");
+		const fs = process.getBuiltinModule("node:fs/promises");
+		const actualLstat = fs.lstat;
+		const lstatSpy = vi
+			.spyOn(fs, "lstat")
+			.mockImplementation(async (path) =>
+				String(path) === file
+					? Object.assign(await actualLstat(path), { uid: uid + 1 })
+					: actualLstat(path),
+			);
+		try {
+			await expect(strictStore().read()).rejects.toMatchObject({
+				code: "PATH",
+				details: { path: file, reason: "file" },
+			});
+		} finally {
+			lstatSpy.mockRestore();
+		}
+	});
+
 	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
 		"reports a read, not a write, when the directory cannot be inspected",
 		async () => {

@@ -262,19 +262,33 @@ export async function ensureDirectory(filePath: string, mode: number | undefined
 
 /**
  * Refuses a store file that is a symbolic link (on Windows, whatever `lstat` reports as one),
- * so nothing is read or written through it. A missing file passes.
+ * so nothing is read or written through it. On POSIX, also refuses a regular file that belongs to
+ * another user or that group or other users have any permission on. A missing file passes.
  *
- * @throws {CrustStoreError} `PATH` when the file is a symbolic link.
+ * @throws {CrustStoreError} `PATH` when the file is a symbolic link, or not private.
  */
-export async function refuseSymlink(
+export async function refuseUnsafeFile(
 	filePath: string,
 	operation: IOErrorDetails["operation"],
 ): Promise<void> {
-	if ((await entryStats(filePath, operation))?.isSymbolicLink() === true) {
+	const stats = await entryStats(filePath, operation);
+	if (stats?.isSymbolicLink() === true) {
 		throw new CrustStoreError(
 			"PATH",
 			`Refusing store file that is a symbolic link: ${filePath}. A strict store never reads or writes through a link; remove the link yourself.`,
 			{ path: filePath, reason: "symlink" },
+		);
+	}
+	// The next write would narrow it to 0600, but others could read it, or change it in place, until then.
+	if (
+		stats?.isFile() === true &&
+		!isWindows() &&
+		(stats.uid !== process.getuid?.() || (stats.mode & 0o077) !== 0)
+	) {
+		throw new CrustStoreError(
+			"PATH",
+			`Refusing store file that another user owns or that group or other users can access: ${filePath}. A strict store keeps its file private; if it is yours, remove the others' permissions (for example with chmod 600), otherwise delete it.`,
+			{ path: filePath, reason: "file" },
 		);
 	}
 }

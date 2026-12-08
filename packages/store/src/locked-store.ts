@@ -8,7 +8,7 @@ import { CrustStoreError } from "./errors.ts";
 import { checkDirectory, checkLockTimeout, withOperationLock } from "./lock.ts";
 import type { LockOptions } from "./lock.ts";
 import { inFileOrder, withUnknownKeys } from "./merge.ts";
-import { deleteJson, refuseSymlink, withFileLock } from "./persistence.ts";
+import { deleteJson, refuseUnsafeFile, withFileLock } from "./persistence.ts";
 import { storeLock } from "./store-lock.ts";
 import type { LockedMutations, StoreCore, StoreLock } from "./store-lock.ts";
 import type { StoreFileObject, StoreMutationOptions } from "./types.ts";
@@ -166,7 +166,8 @@ export function fileLock(): StoreLock {
  *   platform.
  * - On POSIX, an existing directory must be owned by the current user and not writable by
  *   group or other users; otherwise reads and mutations fail with `PATH`, before any file is
- *   read or created.
+ *   read or created. An existing file must be owned by the current user, and group and other
+ *   users must have no permission on it; otherwise every operation fails with `PATH`.
  * - The store is always private: any `access` but `"private"` is a `DEFINITION` error.
  *
  * Every process that opens the file must use it: a {@link fileLock} still takes a lock over
@@ -184,7 +185,7 @@ export function strictLock({ timeout }: Pick<LockOptions, "timeout"> = {}): Stor
 			async beforeRead(filePath) {
 				// A file in a directory others can write to may have been planted by them.
 				await checkDirectory(filePath, "read");
-				await refuseSymlink(filePath, "read");
+				await refuseUnsafeFile(filePath, "read");
 			},
 			mutations: (core) =>
 				lockedMutations(
@@ -194,7 +195,7 @@ export function strictLock({ timeout }: Pick<LockOptions, "timeout"> = {}): Stor
 							operation,
 							core.filePath,
 							async () => {
-								await refuseSymlink(core.filePath, operation);
+								await refuseUnsafeFile(core.filePath, operation);
 								return task();
 							},
 							{ signal, timeout },
