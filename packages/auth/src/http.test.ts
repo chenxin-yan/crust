@@ -65,7 +65,10 @@ describe("requestJson", () => {
 				{},
 			).catch((error_: unknown) => error_);
 			expect(error).toBeInstanceOf(NetworkError);
-			expect(unsentRequests.has(error as NetworkError)).toBe(false);
+			if (!(error instanceof NetworkError)) {
+				throw error;
+			}
+			expect(unsentRequests.has(error)).toBe(false);
 		},
 	);
 
@@ -87,7 +90,10 @@ describe("requestJson", () => {
 				{},
 			).catch((error_: unknown) => error_);
 			expect(error).toBeInstanceOf(NetworkError);
-			expect(unsentRequests.has(error as NetworkError)).toBe(unsent);
+			if (!(error instanceof NetworkError)) {
+				throw error;
+			}
+			expect(unsentRequests.has(error)).toBe(unsent);
 		},
 	);
 

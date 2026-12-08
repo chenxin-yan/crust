@@ -195,6 +195,7 @@ describe("buildRequest", () => {
 		],
 		[
 			"getPost",
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test passes a nested object as a query value, which the input's type rejects.
 			{ path: { id: "1", slug: "s" }, query: { draft: { yes: { deep: true } } as never } },
 			'getPost: the query parameter "draft" must be a scalar, an array of scalars, or an object of scalars',
 		],
@@ -499,7 +500,10 @@ describe("call()", () => {
 			status: 404,
 			message: "GET /users/1/posts/s: HTTP 404 Not Found",
 		});
-		expect((error as ApiResponseError).headers.get("retry-after")).toBe("7");
+		if (!(error instanceof ApiResponseError)) {
+			throw error;
+		}
+		expect(error.headers.get("retry-after")).toBe("7");
 	});
 
 	it("rejects an invalid JSON body with an ApiResponseError that does not repeat it", async () => {
@@ -516,8 +520,11 @@ describe("call()", () => {
 			status: 200,
 			message: "GET /status: HTTP 200 answered application/json that is not valid JSON",
 		});
+		if (!(error instanceof ApiResponseError)) {
+			throw error;
+		}
 		// The parser's own error quotes the body.
-		expect((error as Error).cause).toBeUndefined();
+		expect(error.cause).toBeUndefined();
 		expect(JSON.stringify(error, Object.getOwnPropertyNames(error))).not.toContain("SECRET");
 	});
 

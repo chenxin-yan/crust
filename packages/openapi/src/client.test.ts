@@ -261,6 +261,12 @@ describe("api client auth retry", () => {
 	});
 });
 
+/** A request body, and the change its caller makes to it after sending it. */
+const mutable = <Body>(body: Body, change: (body: Body) => void) => ({
+	body,
+	mutate: () => change(body),
+});
+
 describe("api client auth headers and bodies", () => {
 	it.each([
 		["a header record", () => ({ authorization: "Bearer SECRET_SENTINEL\nx" })],
@@ -274,8 +280,11 @@ describe("api client auth headers and bodies", () => {
 			await api.fetch("/me");
 		}).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(TypeError);
-		expect((error as Error).message).toBe("The auth header value is not valid");
-		expect((error as Error).cause).toBeUndefined();
+		if (!(error instanceof TypeError)) {
+			throw error;
+		}
+		expect(error.message).toBe("The auth header value is not valid");
+		expect(error.cause).toBeUndefined();
 		expect(inspect(error, { depth: 10, showHidden: true })).not.toContain("SECRET_SENTINEL");
 		expect(calls).toEqual([]);
 	});
@@ -283,13 +292,11 @@ describe("api client auth headers and bodies", () => {
 	it.each([
 		[
 			"URLSearchParams",
-			() => new URLSearchParams({ amount: "1" }),
-			(body: URLSearchParams) => body.set("amount", "100"),
+			() => mutable(new URLSearchParams({ amount: "1" }), (body) => body.set("amount", "100")),
 		],
 		[
 			"Uint8Array",
-			() => new TextEncoder().encode("amount=1"),
-			(body: Uint8Array) => body.set([0x39], 7),
+			() => mutable(new TextEncoder().encode("amount=1"), (body) => body.set([0x39], 7)),
 		],
 		[
 			// From another realm, as a buffer from a worker or `node:vm` is: not `instanceof ArrayBuffer` here.
@@ -297,23 +304,21 @@ describe("api client auth headers and bodies", () => {
 			() => {
 				const buffer: ArrayBuffer = runInNewContext("new ArrayBuffer(8)");
 				new Uint8Array(buffer).set(new TextEncoder().encode("amount=1"));
-				return buffer;
+				return mutable(buffer, (body) => new Uint8Array(body).set([0x39], 7));
 			},
-			(body: ArrayBuffer) => new Uint8Array(body).set([0x39], 7),
 		],
 		[
 			"FormData",
 			() => {
 				const form = new FormData();
 				form.set("amount", "1");
-				return form;
+				return mutable(form, (body) => body.set("amount", "100"));
 			},
-			(body: FormData) => body.set("amount", "100"),
 		],
 	] as const)(
 		"retries with the %s body as it was when the request was first sent",
-		async (_name, create, mutate) => {
-			const body = create();
+		async (_name, create) => {
+			const { body, mutate } = create();
 			const sent: Array<string> = [];
 			vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
 				sent.push(await new Response(init.body).text());
@@ -321,7 +326,7 @@ describe("api client auth headers and bodies", () => {
 					return ok();
 				}
 				// The caller changes its object while the first response is pending.
-				(mutate as (value: typeof body) => void)(body);
+				mutate();
 				return unauthorized();
 			});
 			await withApi(

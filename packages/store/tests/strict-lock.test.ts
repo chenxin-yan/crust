@@ -5,7 +5,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,6 +13,7 @@ import { pathToFileURL } from "node:url";
 import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { createStore } from "../src/index.ts";
+import { readNotes } from "./helpers.ts";
 
 // A strict store never takes a lock from a process that may still run: these tests suspend or
 // kill real Node and Bun processes inside a mutation. Killing a process shows crash atomicity,
@@ -104,7 +105,12 @@ function startChild(runtime: string, args: Array<string>): Child {
 	child.stderr.on("data", (chunk: Buffer) => {
 		stderr += chunk.toString();
 	});
-	const closed = once(child, "close") as Promise<[number | null, string | null]>;
+	const closed = new Promise<[number | null, NodeJS.Signals | null]>((resolveClosed, reject) => {
+		child.once("error", reject);
+		child.once("close", (code, signal) => {
+			resolveClosed([code, signal]);
+		});
+	});
 	return {
 		process: child,
 		printed: async (line) => {
@@ -142,8 +148,7 @@ const notesStore = (timeout: number) =>
 		strict: true,
 		lockTimeout: timeout,
 	});
-const notes = (): Array<string> =>
-	(JSON.parse(readFileSync(join(dirPath, "notes.json"), "utf8")) as { notes: Array<string> }).notes;
+const notes = () => readNotes(join(dirPath, "notes.json"));
 
 // The premises of the macOS and Windows dead-owner rule and of the Windows symlink refusal,
 // checked on every CI host for both runtimes.

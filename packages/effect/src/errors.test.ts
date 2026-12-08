@@ -27,7 +27,13 @@ const runAndUnwrap = async <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
 	unwrapExit(await Effect.runPromiseExit(effect));
 
 describe("tagged errors", () => {
-	const parentCommand = { meta: { name: "cli" }, args: [], flags: {}, subCommands: {} };
+	const parentCommand = {
+		meta: { name: "cli" },
+		hasAction: false,
+		args: [],
+		flags: {},
+		subCommands: {},
+	};
 	const cases: Array<{
 		error: CrustTaggedError["cause"];
 		class: abstract new (...args: Array<never>) => CrustTaggedError;
@@ -55,8 +61,7 @@ describe("tagged errors", () => {
 				input: "x",
 				available: [],
 				commandPath: ["cli"],
-				// SAFETY: structural snapshot fixture; the wrapper only carries it through.
-				parentCommand: parentCommand as never,
+				parentCommand,
 			}),
 			class: CrustCommandNotFoundError,
 			tag: "CrustCommandNotFoundError",

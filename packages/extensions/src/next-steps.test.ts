@@ -609,12 +609,15 @@ describe("nextSteps", () => {
 					next.add(scoped, { flags: { scope: { flag: "org-id", value: "acme" } } });
 					next.add(scoped, { flags: { scope: { flag: "all" } } });
 					next.add(scoped, { flags: { scope: { flag: "data", value: null } } });
-					// Untyped input: `RunInputPayload` allows a member without its value.
-					next.add(scoped, { flags: { scope: { flag: "org-id" } as never } });
-					next.add(scoped, { flags: { scope: { flag: "all", value: false } as never } });
-					next.add(scoped, {
-						flags: { scope: { flag: "org-id", value: "acme", all: true } as never },
-					});
+					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- group values the types reject (a member without its value, a boolean member with one, a second member), as untyped `RunInputPayload` input may hold them
+					const untyped = [
+						{ flag: "org-id" },
+						{ flag: "all", value: false },
+						{ flag: "org-id", value: "acme", all: true },
+					] as Array<never>;
+					for (const scope of untyped) {
+						next.add(scoped, { flags: { scope } });
+					}
 				}),
 			);
 
@@ -660,6 +663,7 @@ describe("nextSteps", () => {
 			.add(scoped)
 			.command("suggest", (cmd) =>
 				cmd.use(nextSteps).action(async ({ ctx }) => {
+					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a group value whose `flag` changes between reads, which no type describes
 					(await ctx.nextSteps).add(scoped, { flags: { scope: shifting as never } });
 				}),
 			);

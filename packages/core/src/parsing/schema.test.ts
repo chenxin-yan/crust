@@ -19,6 +19,7 @@ function schema<Input, Output>(
 		"~standard": {
 			version: 1,
 			vendor: "crust-test",
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a Standard Schema states its input type and takes `unknown`; Core passes these the value their flag or argument parsed
 			validate: (value: StandardInput) => validate(value as Input),
 		},
 	};

@@ -5,11 +5,11 @@
 import { once } from "node:events";
 import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
 import { CrustStoreError } from "@crustjs/store";
-import { isJsonObject } from "@crustjs/utils/json";
+import { isErrnoException } from "@crustjs/utils/error";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -26,8 +26,10 @@ import {
 	metadataFor,
 	noKeyring,
 	defined,
+	portOf,
 	rawRequest,
 	readCredentialsFile,
+	rejection,
 	restoreTerminal,
 	settle,
 	tempApp,
@@ -126,9 +128,9 @@ beforeEach(() => {
 	writes.length = 0;
 	for (const stream of [process.stdout, process.stderr]) {
 		const write = stream.write.bind(stream);
-		vi.spyOn(stream, "write").mockImplementation((chunk: unknown, ...rest: Array<unknown>) => {
-			writes.push(String(chunk));
-			return (write as (...args: Array<unknown>) => boolean)(chunk, ...rest);
+		vi.spyOn(stream, "write").mockImplementation((...args) => {
+			writes.push(String(args[0]));
+			return write(...args);
 		});
 	}
 });
@@ -224,7 +226,7 @@ function browser() {
 async function freePort(): Promise<number> {
 	const server = createServer().listen(0, "127.0.0.1");
 	await once(server, "listening");
-	const { port } = server.address() as AddressInfo;
+	const port = portOf(server);
 	server.close();
 	await once(server, "close");
 	return port;
@@ -242,19 +244,6 @@ const noCode = () => {
 const noUrl = () => {
 	throw new Error("unexpected browser login");
 };
-
-/** The error `promise` rejects with; `undefined` when it resolves. */
-async function rejection(promise: Promise<unknown>): Promise<Error | undefined> {
-	return promise.then(
-		() => undefined,
-		(error: unknown) => {
-			if (error instanceof Error) {
-				return error;
-			}
-			throw error;
-		},
-	);
-}
 
 describe("createAuth", () => {
 	it("validates its options with the building blocks' rules and does no I/O", async () => {
@@ -313,9 +302,9 @@ it.skipIf(process.platform === "win32")(
 			clientId: "cli",
 			apiOrigins: [API],
 		});
-		const error: unknown = await auth.status().catch((error_: unknown) => error_);
+		const error = await rejection(auth.status());
 		expect(error).toBeInstanceOf(CrustStoreError);
-		expect((error as CrustStoreError).is("PATH")).toBe(true);
+		expect(error instanceof CrustStoreError && error.is("PATH")).toBe(true);
 	},
 );
 
@@ -672,9 +661,9 @@ describe("login() without a person at a terminal", () => {
 		const options: LoginOptions = { onUrl: noUrl, onCode: noCode };
 		const error = await rejection(auth.login(options));
 		expect(error).toBeInstanceOf(LoginRequiresInteractionError);
-		expect((error as LoginRequiresInteractionError).code).toBe("login-requires-interaction");
-		expect((error as Error).message).toContain("device login");
-		expect((error as Error).message).not.toContain("ACME_TOKEN");
+		expect(error).toMatchObject({ code: "login-requires-interaction" });
+		expect(error.message).toContain("device login");
+		expect(error.message).not.toContain("ACME_TOKEN");
 		expect(requests).toEqual([]);
 	});
 
@@ -682,7 +671,7 @@ describe("login() without a person at a terminal", () => {
 		terminal({ tty: false });
 		const { auth } = setup(undefined, { env: "ACME_TOKEN" });
 		const error = await rejection(auth.login({ onUrl: noUrl, onCode: noCode }));
-		expect((error as Error).message).toContain("or set ACME_TOKEN to a token");
+		expect(error.message).toContain("or set ACME_TOKEN to a token");
 	});
 
 	it("runs the device login when asked to, even on CI", async () => {
@@ -710,7 +699,7 @@ it("an OAuthConfigError from a building block reaches the caller", async () => {
 	const { auth } = setup(undefined, { metadata: { authorization_endpoint: undefined } });
 	const error = await rejection(auth.login({ onUrl: noUrl, onCode: noCode }));
 	expect(error).toBeInstanceOf(OAuthConfigError);
-	expect((error as OAuthConfigError).reason).toBe("unsupported");
+	expect(error).toMatchObject({ reason: "unsupported" });
 });
 
 /** Signs in through the browser and returns the client's world. */
@@ -782,7 +771,7 @@ describe("the stored login", () => {
 		const { auth } = setup();
 		const error = await rejection(auth.token());
 		expect(error).toBeInstanceOf(LoginRequiredError);
-		expect((error as LoginRequiredError).code).toBe("login-required");
+		expect(error).toMatchObject({ code: "login-required" });
 	});
 
 	it("an env token wins, and is never stored or refreshed", async () => {
@@ -872,7 +861,7 @@ describe("the stored login", () => {
 		);
 		const error = await rejection(auth.status());
 		expect(error).toBeInstanceOf(CredentialMismatchError);
-		expect((error as CredentialMismatchError).reason).toBe("issuer");
+		expect(error).toMatchObject({ reason: "issuer" });
 	});
 
 	it("status() throws for a credentials file that is a symbolic link", async () => {
@@ -885,7 +874,7 @@ describe("the stored login", () => {
 			symlinkSync(target, file, "file");
 		} catch (error) {
 			// Windows without the symlink privilege: nothing to refuse.
-			if ((error as NodeJS.ErrnoException).code === "EPERM") {
+			if (isErrnoException(error) && error.code === "EPERM") {
 				return;
 			}
 			throw error;
@@ -986,7 +975,7 @@ describe("storage", () => {
 		});
 		await auth.login({ onUrl: browser().onUrl, onCode: noCode, onWarning });
 		const text = readFileSync(join(dir, "credentials.json"), "utf8");
-		expect(readCredentialsFile(join(dir, "credentials.json")).encryption).toEqual({
+		expect(parseJsonText(text)).toHaveProperty("encryption", {
 			kind: "aes-256-gcm",
 			keyId: keyring.entry(app).keyId,
 			keyring: "napi-keyring",
@@ -1160,6 +1149,7 @@ describe("storage", () => {
 	});
 
 	it("rejects a strict of the wrong type", () => {
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A string where `strict` takes a boolean: the runtime check is under test.
 		expect(() => setup(undefined, { strict: "yes" } as never)).toThrow(OAuthConfigError);
 	});
 });
@@ -1524,15 +1514,17 @@ describe("profiles", () => {
 		const { auth } = profiled();
 		const work = auth.profile("work");
 		const status = await work.status();
-		(status.profile as { name: string }).name = "x".repeat(100);
+		const handedOut: { name: string } = defined(status.profile, "a profile");
+		handedOut.name = "x".repeat(100);
 		expect((await work.status()).profile).toEqual({ name: "work", via: "argument" });
-		expect(((await rejection(work.token())) as Error).message).toContain('"work"');
+		expect((await rejection(work.token())).message).toContain('"work"');
 	});
 
 	it("validates the profiles option", async () => {
 		const base = { app: "acme", issuer: "https://as.example", clientId: "cli", apiOrigins: [API] };
 		for (const profiles of [null, [], "work", { env: "" }, { env: " " }, { env: 7 }]) {
 			const created = Promise.resolve().then(() =>
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Values that are not profiles options: the runtime check is under test.
 				createAuth({ ...base, profiles: profiles as never }),
 			);
 			expect(await configReason(created)).toBe("invalid-option");
@@ -1614,7 +1606,7 @@ describe("profiles", () => {
 			const error = await rejection(client.token());
 			expect(error).toBeInstanceOf(LoginRequiredError);
 			expect(error).toMatchObject({ reason: "missing" });
-			expect((error as Error).message).toContain(`"${name}"`);
+			expect(error.message).toContain(`"${name}"`);
 			expect(await client.status()).toMatchObject({ source: "none" });
 		};
 		await missing(auth, "default");
@@ -1671,7 +1663,7 @@ describe("profiles", () => {
 			const error = await rejection(use(name));
 			expect(error).toBeInstanceOf(LoginRequiredError);
 			expect(error).toMatchObject({ reason: "missing" });
-			expect((error as Error).message).toContain(`"${name}"`);
+			expect(error.message).toContain(`"${name}"`);
 			expect(readFileSync(join(dir, "credentials.json"), "utf8")).toBe(before);
 		}
 		expect(await rejection(use("work", { signal: AbortSignal.abort() }))).toBeInstanceOf(
@@ -1838,7 +1830,7 @@ describe("profiles", () => {
 		const before = requests.length;
 		const error = await rejection(login(".work"));
 		expect(error).toMatchObject({ reason: "invalid-option" });
-		expect((error as Error).message).not.toContain(".work");
+		expect(error.message).not.toContain(".work");
 		expect(requests).toHaveLength(before);
 	});
 
@@ -1853,13 +1845,16 @@ describe("profiles", () => {
 			} catch (error_) {
 				error = error_;
 			}
+			if (!(error instanceof Error)) {
+				throw new Error("Expected profile() to throw an error", { cause: error });
+			}
 			expect(error).toMatchObject({ code: "oauth-config", reason: "invalid-option" });
 			expect(await configReason(auth.profiles.use(name))).toBe("invalid-option");
 			vi.stubEnv("ACME_PROFILE", name === "" ? "." : name);
 			const fromEnv = await rejection(auth.token());
 			expect(fromEnv).toMatchObject({ reason: "invalid-option" });
-			expect((fromEnv as Error).message).toContain("ACME_PROFILE");
-			return [(error as Error).message, (fromEnv as Error).message];
+			expect(fromEnv.message).toContain("ACME_PROFILE");
+			return [error.message, fromEnv.message];
 		};
 		// Every message contains the empty name, so only its refusal is checked.
 		await refusals("");

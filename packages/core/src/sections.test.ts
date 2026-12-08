@@ -120,15 +120,18 @@ describe("visibleSectionsFor", () => {
 	});
 });
 
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an audience as untyped input can pass it, empty or sparse, where the types take a non-empty list of Extension ids
+const untypedAudience = (ids: Array<string>): never => ids as never;
+
 describe("normalizeSection", () => {
 	// Untyped input can pass an empty or sparse audience; it is kept, not dereferenced.
 	it("keeps an empty or sparse audience from untyped input", () => {
 		const owner = { subject: "command", name: "cli" } as const;
-		const empty: never = [] as never;
+		const empty = untypedAudience([]);
 		expect(normalizeSection({ title: "T", body: "B", only: empty }, owner).only).toEqual([]);
 		const holey: Array<string> = [];
 		holey[1] = "acme:docs";
-		const sparse: never = holey as never;
+		const sparse = untypedAudience(holey);
 		const except = normalizeSection({ title: "T", body: "B", except: sparse }, owner).except;
 		expect(except).toHaveLength(2);
 		expect(except?.[1]).toBe("acme:docs");

@@ -1,3 +1,5 @@
+import type { Server } from "node:net";
+
 import { isJsonObject } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
@@ -15,4 +17,13 @@ export function defined<T>(value: T | null | undefined, what: string): T {
 		throw new Error(`Expected ${what}`);
 	}
 	return value;
+}
+
+/** The TCP port `server` listens on. */
+export function portOf(server: Server): number {
+	const address = server.address();
+	if (address === null || typeof address === "string") {
+		throw new Error("Expected the server to listen on a TCP port");
+	}
+	return address.port;
 }

@@ -3,7 +3,6 @@
 // signal is dropped or delivered twice, with or without a controlling terminal.
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { once } from "node:events";
 import {
 	chmodSync,
 	existsSync,
@@ -146,7 +145,10 @@ async function runSignaled(
 		env: { ...process.env, LAUNCHER_TEST_LOG: logPath },
 		stdio: [terminal ? "pipe" : "ignore", "ignore", "ignore"],
 	});
-	const exited = once(launcher, "exit") as Promise<[number | null, NodeJS.Signals | null]>;
+	const exited = new Promise<[number | null, NodeJS.Signals | null]>((resolve, reject) => {
+		launcher.once("exit", (code, signal) => resolve([code, signal]));
+		launcher.once("error", reject);
+	});
 	const timer = setTimeout(() => {
 		try {
 			process.kill(-defined(launcher.pid, "the launcher's PID"), "SIGKILL");

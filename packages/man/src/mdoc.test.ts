@@ -2,6 +2,7 @@ import { Crust, defineCommand, defineExtension } from "@crustjs/core";
 import { help } from "@crustjs/extensions";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { man } from "./extension.ts";
 import { renderManPageMdoc } from "./mdoc.ts";
 
@@ -211,10 +212,13 @@ describe("renderManPageMdoc", () => {
 
 	it("reads no env or deprecated annotation from an Extension's argument field", async () => {
 		const owned = { env: { hint: "local" }, deprecated: "x" };
+		// The types reject `env` and `deprecated` on an argument, so they are added after its type is fixed, as the keys an Extension owns.
+		const arg = { name: "file", type: "string" as const, description: "The file" };
+		Object.assign(arg, owned);
 		const app = new Crust("x")
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `env` and `deprecated` are keys no package adds to arguments; owning them lets the argument below carry them
 			.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
-			// oxlint-disable-next-line quality/no-known-value-widening -- the types reject `env` and `deprecated` on an argument; the cast hands them over as the keys an Extension owns
-			.args({ name: "file", type: "string", description: "The file", ...(owned as object) })
+			.args(arg)
 			.action(() => {});
 
 		const mdoc = renderManPageMdoc({ root: await app.snapshot() });
@@ -388,7 +392,7 @@ describe("renderManPageMdoc", () => {
 		expect(mdoc).toContain("API token [env: HOME]");
 		// HOME is set in every test environment; the page must show the name only.
 		expect(process.env.HOME).toBeTruthy();
-		expect(mdoc).not.toContain(process.env.HOME as string);
+		expect(mdoc).not.toContain(defined(process.env.HOME, "HOME"));
 	});
 
 	it("marks deprecated flags and subcommands, and leaves hidden flags out", async () => {

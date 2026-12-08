@@ -7,7 +7,7 @@ import { defineExtension } from "../api/extension.ts";
 import { defineFlag } from "../api/flags.ts";
 import { CrustError } from "../errors.ts";
 import { Crust, defineCommand } from "./crust.ts";
-import type { CommandDefinitionBuilder } from "./crust.ts";
+import type { AnyCrust, CommandDefinitionBuilder } from "./crust.ts";
 
 // Explicit reads: a deep matcher would walk, and build, every sibling's body.
 const parentOfNotFound = (error: unknown) => {
@@ -248,13 +248,16 @@ describe("command definitions", () => {
 			defineCommand("hidden", { hidden: true }, (command) => command),
 		);
 
-		const outcome = await app.run(["typo"] as never);
+		// The types offer the paths the app has; the erased app takes any.
+		const erased: AnyCrust = app;
+		const outcome = await erased.run(["typo"]);
 		if (outcome.status !== "failed") {
 			throw new Error("expected a failure");
 		}
 		const parentCommand = parentOfNotFound(outcome.error);
 		let thrown: unknown;
 		try {
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a path the types reject, to read the error `at()` throws for an unknown command
 			app.at(["typo"] as never);
 		} catch (error) {
 			thrown = error;

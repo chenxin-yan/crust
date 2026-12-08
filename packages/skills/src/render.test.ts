@@ -715,10 +715,13 @@ describe("renderSkill", () => {
 
 		it("reads no env or deprecated annotation from an Extension's argument field", async () => {
 			const owned = { env: { hint: "local" }, deprecated: "x" };
+			// The types reject `env` and `deprecated` on an argument, so they are added after its type is fixed, as the keys an Extension owns.
+			const arg = { name: "file", type: "string" as const, description: "The file" };
+			Object.assign(arg, owned);
 			const app = new Crust("app")
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `.owns()` takes only the field names this Extension's types declare; the two here are declared only at runtime.
 				.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
-				// oxlint-disable-next-line quality/no-known-value-widening -- `.args()` rejects a field no Extension declares in its types; the cast hides the two this Extension owns only at runtime.
-				.args({ name: "file", type: "string", description: "The file", ...(owned as object) })
+				.args(arg)
 				.action(() => {});
 			const files = renderSkill(await app.snapshot(), baseMeta);
 			const content = expectTextContent(findFile(files, "commands/app.md"));

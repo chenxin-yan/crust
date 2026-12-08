@@ -15,6 +15,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { parseJsonText } from "@crustjs/utils/json";
+import type { JsonValue } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
@@ -90,10 +92,13 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild with crust.bunPlugi
 			settings(directory, { bunPlugins: ["./missing.ts"] }),
 		).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(Error);
-		expect((error as Error).message).toContain(
+		if (!(error instanceof Error)) {
+			throw error;
+		}
+		expect(error.message).toContain(
 			`crust.bunPlugins entry ./missing.ts could not be imported from ${await realpath(directory)}: Cannot find module '${join(await realpath(directory), "missing.ts")}'`,
 		);
-		expect((error as Error).message).not.toContain(".crust-build-");
+		expect(error.message).not.toContain(".crust-build-");
 		expect(await leftoverDrivers(directory)).toEqual([]);
 	});
 
@@ -161,7 +166,7 @@ const pinnedRunner = () => ({
 	env: { ...process.env, PUBLIC_PINNED: "pinned-runner" },
 });
 
-function runBundle(outfile: string): Record<string, string | null> {
+function runBundle(outfile: string): JsonValue {
 	const run = spawnSync(requireTool("bun"), [outfile], {
 		env: { PATH: process.env.PATH },
 		encoding: "utf8",
@@ -169,7 +174,7 @@ function runBundle(outfile: string): Record<string, string | null> {
 	});
 	expect(run.stderr).toBe("");
 	expect(run.status).toBe(0);
-	return JSON.parse(run.stdout) as Record<string, string | null>;
+	return parseJsonText(run.stdout);
 }
 
 /** An entry that prints what it sees of the build: the runtime, PUBLIC_* values and the marker. */

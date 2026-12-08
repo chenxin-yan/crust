@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { defined, unwrap } from "../../tests/helpers.ts";
+import { defined, extraKeys, unwrap } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
-import type { ExtensionFlagDef } from "../api/extension.ts";
+import type { ExtensionFlagDef, OwnedKeyRule } from "../api/extension.ts";
 import { defineArg, defineFlag } from "../api/flags.ts";
 import type { CommandRecipeResult } from "../command/crust-types.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import { CrustError } from "../errors.ts";
 import type { DefinitionErrorReason } from "../errors.ts";
-import type { CommandExtras, FlagExtras } from "../types.ts";
+import type { CommandExtras, FlagDef, FlagExtras } from "../types.ts";
 
 // Each definition rule has one check. TypeScript owns rules about types and structure; the
 // definition checks own string contents and the assembled tree. The checks run from source
@@ -42,7 +42,13 @@ const dynamicFlags: Record<string, ExtensionFlagDef> = {};
 // A package's augmentation types the key whether or not its Extension is installed; the casts
 // stand in for it.
 const hinted = { type: "string" as const, ...({ hint: "x" } as FlagExtras) };
-const owner = ext("owner").owns(...(["hint"] as Array<never>));
+const owner = ext("owner").owns(...extraKeys("hint"));
+
+/** A surface of `.owns({…})` whose keys only a package's augmentation would declare. */
+function ownedSurface(spec: Readonly<Record<string, OwnedKeyRule<FlagDef>>>): never {
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- core's own sources declare no extra key, so a surface takes none here; the cast stands in for the augmentation
+	return spec as never;
+}
 
 const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 	["empty-spelling", () => new Crust("cli").flags({ "": { type: "string" } })],
@@ -256,7 +262,7 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 		() =>
 			new Crust("cli")
 				.flags({ a: { type: "exclusive", flags: { b: hinted } } })
-				.extend(ext("other").owns(...(["other"] as Array<never>)))
+				.extend(ext("other").owns(...extraKeys("other")))
 				.snapshot(),
 	],
 	[
@@ -278,7 +284,7 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 		"unowned-key",
 		() =>
 			new Crust("cli")
-				.extend(ext("cmd-only").owns({ commands: { hint: true } as never }))
+				.extend(ext("cmd-only").owns({ commands: ownedSurface({ hint: true }) }))
 				.flags({ a: hinted })
 				.snapshot(),
 	],
@@ -286,7 +292,7 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 		"unowned-key",
 		() =>
 			new Crust("cli")
-				.extend(ext("flag-only").owns({ flags: { hint: true } as never }))
+				.extend(ext("flag-only").owns({ flags: ownedSurface({ hint: true }) }))
 				.args({ name: "a", ...hinted })
 				.snapshot(),
 	],
@@ -295,8 +301,8 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 		() =>
 			new Crust("cli")
 				.extend(
-					ext("first").owns({ flags: { hint: true } as never }),
-					ext("second").owns({ flags: { hint: true } as never }),
+					ext("first").owns({ flags: ownedSurface({ hint: true }) }),
+					ext("second").owns({ flags: ownedSurface({ hint: true }) }),
 				)
 				.snapshot(),
 	],
@@ -305,8 +311,8 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 		() =>
 			new Crust("cli")
 				.extend(
-					ext("first").owns({ flags: { hint: { shared: true } } as never }),
-					ext("second").owns({ flags: { hint: true } as never }),
+					ext("first").owns({ flags: ownedSurface({ hint: { shared: true } }) }),
+					ext("second").owns({ flags: ownedSurface({ hint: true }) }),
 				)
 				.snapshot(),
 	],
@@ -317,9 +323,9 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 				.extend(
 					// Shared, then exclusive: the exclusive claim holds whatever the order.
 					ext("first")
-						.owns({ flags: { hint: { shared: true } } as never })
-						.owns({ flags: { hint: true } as never }),
-					ext("second").owns({ flags: { hint: { shared: true } } as never }),
+						.owns({ flags: ownedSurface({ hint: { shared: true } }) })
+						.owns({ flags: ownedSurface({ hint: true }) }),
+					ext("second").owns({ flags: ownedSurface({ hint: { shared: true } }) }),
 				)
 				.snapshot(),
 	],
@@ -329,7 +335,7 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 			new Crust("cli")
 				.extend(
 					ext("checked").owns({
-						flags: {
+						flags: ownedSurface({
 							hint: ({ name }: { name: string }) => {
 								throw new CrustError("DEFINITION", `bad hint on --${name}`, {
 									subject: "flag",
@@ -337,13 +343,13 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 									reason: "invalid-owned-key",
 								});
 							},
-						} as never,
+						}),
 					}),
 				)
 				.flags({ a: hinted })
 				.snapshot(),
 	],
-	["reserved-name", () => ext("bad").owns({ flags: { toJSON: true } as never })],
+	["reserved-name", () => ext("bad").owns({ flags: ownedSurface({ toJSON: true }) })],
 	["factory-id-mismatch", () => ext("a").factory(() => ext("b"))()],
 	[
 		"unknown-handle-flag",
@@ -378,26 +384,26 @@ describe("definition checks", () => {
 		const calls: Array<string> = [];
 		const app = new Crust("cli")
 			.extend(
-				ext("cmd-tag").owns({ commands: { hint: true } as never }),
+				ext("cmd-tag").owns({ commands: ownedSurface({ hint: true }) }),
 				ext("flag-a").owns({
-					flags: {
+					flags: ownedSurface({
 						hint: {
 							shared: true,
-							validate: ({ name, exclusiveGroup }: { name: string; exclusiveGroup?: string }) => {
+							validate: ({ name, exclusiveGroup }) => {
 								calls.push(`a:${name}:${exclusiveGroup ?? ""}`);
 							},
 						},
-					} as never,
+					}),
 				}),
 				ext("flag-b").owns({
-					flags: {
+					flags: ownedSurface({
 						hint: {
 							shared: true,
-							validate: ({ name, exclusiveGroup }: { name: string; exclusiveGroup?: string }) => {
+							validate: ({ name, exclusiveGroup }) => {
 								calls.push(`b:${name}:${exclusiveGroup ?? ""}`);
 							},
 						},
-					} as never,
+					}),
 				}),
 			)
 			.flags({

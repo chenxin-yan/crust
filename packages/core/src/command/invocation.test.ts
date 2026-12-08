@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 import { BUILD_OUT_DIR_ENV } from "@crustjs/utils/artifacts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { defined, lineSink } from "../../tests/helpers.ts";
+import { defined, extraKeys, lineSink, messageOf } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { FlagExtras } from "../types.ts";
@@ -102,7 +102,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 	it("says why the snapshot cannot be written when an owned key holds a BigInt", async () => {
 		await stubBuildEnv();
 		const app = new Crust("build-subprocess")
-			.extend(defineExtension("owner").owns(...(["quota"] as Array<never>)))
+			.extend(defineExtension("owner").owns(...extraKeys("quota")))
 			.flags({ limit: { type: "number", ...({ quota: 1n } as FlagExtras) } })
 			.action(() => {});
 
@@ -799,7 +799,10 @@ describe("Invocation pipeline — exit status", () => {
 		const rewriting = new Crust("app")
 			.extend(
 				defineExtension("rewrite").onError((error) => {
-					Object.assign(error as object, { exitCode: 5 });
+					if (!(error instanceof Error)) {
+						throw error;
+					}
+					Object.assign(error, { exitCode: 5 });
 				}),
 			)
 			.action(() => {
@@ -813,7 +816,10 @@ describe("Invocation pipeline — exit status", () => {
 			.extend(
 				defineExtension("rewrite").postRun((_context, outcome) => {
 					if (outcome.status === "failed") {
-						Object.assign(outcome.error as object, { exitCode: 5 });
+						if (!(outcome.error instanceof Error)) {
+							throw outcome.error;
+						}
+						Object.assign(outcome.error, { exitCode: 5 });
 					}
 				}),
 			)
@@ -1206,7 +1212,7 @@ describe("Invocation pipeline — streams", () => {
 		const app = new Crust("app").action(async ({ stdin, stdout }) => {
 			for await (const chunk of stdin.stream()) {
 				stdout(new TextDecoder().decode(chunk));
-				await stdin.text().catch((error: unknown) => stdout((error as Error).message));
+				await stdin.text().catch((error: unknown) => stdout(messageOf(error)));
 			}
 		});
 		await app.execute({

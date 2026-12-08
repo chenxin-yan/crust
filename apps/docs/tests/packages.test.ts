@@ -22,12 +22,18 @@ const modulesDir = fileURLToPath(new URL("../content/docs/modules/", import.meta
 const WITHOUT_MODULE_PAGE = new Set(["@crustjs/utils", "create-crust"]);
 
 const published = globSync("packages/*/package.json", { cwd: repoRoot }).flatMap((path) => {
-	const manifest = JSON.parse(readFileSync(`${repoRoot}${path}`, "utf8")) as {
-		name: string;
-		description: string;
-		private?: boolean;
-	};
-	return manifest.private ? [] : [{ ...manifest, slug: basename(dirname(path)) }];
+	const manifest: unknown = JSON.parse(readFileSync(`${repoRoot}${path}`, "utf8"));
+	if (typeof manifest !== "object" || manifest === null) {
+		throw new Error(`${path} is not a JSON object`);
+	}
+	if ("private" in manifest && manifest.private) {
+		return [];
+	}
+	if (!("name" in manifest) || typeof manifest.name !== "string") {
+		throw new Error(`${path} has no name`);
+	}
+	const description = "description" in manifest ? manifest.description : undefined;
+	return [{ name: manifest.name, description, slug: basename(dirname(path)) }];
 });
 
 it("every published package with a module page is in PACKAGES under its directory name", () => {

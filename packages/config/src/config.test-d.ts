@@ -141,10 +141,13 @@ defineConfig({ name: "acme", both: { active: { type: "boolean" } }, user: undefi
 const wide: Record<string, { type: "string" }> = { pager: { type: "string" } };
 // @ts-expect-error -- the group's names are unknown
 defineConfig({ name: "acme", user: wide });
+const wideWithName: Record<string, { type: "string" }> & { pager: { type: "string" } } = {
+	pager: { type: "string" },
+};
 defineConfig({
 	name: "acme",
 	// @ts-expect-error -- also when it declares one name besides its any names
-	both: wide as Record<string, { type: "string" }> & { pager: { type: "string" } },
+	both: wideWithName,
 });
 // A pattern of names is as open as any name: `get("plugin-missing")` would compile and fail.
 const patterned: Record<`plugin-${string}`, { type: "string" }> = {

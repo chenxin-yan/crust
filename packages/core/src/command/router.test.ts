@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeNode } from "../../tests/helpers.ts";
+import { defined, makeNode } from "../../tests/helpers.ts";
 import { CrustError } from "../errors.ts";
 import type { FlagsDef } from "../types.ts";
 import type { CommandNode } from "./node.ts";
@@ -103,7 +103,10 @@ describe("resolveCommand — aliases", () => {
 			}
 			// Untrusted argv: an inherited prototype member must not resolve as a subcommand node.
 			expect(caught).toBeInstanceOf(CrustError);
-			expect((caught as CrustError).is("COMMAND_NOT_FOUND")).toBe(true);
+			if (!(caught instanceof CrustError)) {
+				throw caught;
+			}
+			expect(caught.is("COMMAND_NOT_FOUND")).toBe(true);
 		}
 	});
 
@@ -185,7 +188,7 @@ describe("resolveCommand — known-flag skipping", () => {
 		// add a second short boolean for bundling (on both levels, like propagation)
 		const force: FlagsDef[string] = { type: "boolean", short: "f", description: "force" };
 		registerFlag(root, "force", force, "owned");
-		const translate = root.subCommands.translate as CommandNode;
+		const translate = defined(root.subCommands.translate, "the translate command");
 		registerFlag(translate, "force", force, "owned");
 		const result = resolveCommand(root, ["-qf", "translate"]);
 		expect(result.commandPath).toEqual(["app", "translate"]);

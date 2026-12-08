@@ -229,7 +229,7 @@ describe("refresh", () => {
 		await login(source);
 		const error = await source.get().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(LoginRequiredError);
-		expect((error as LoginRequiredError).reason).toBe("invalid-grant");
+		expect(error).toMatchObject({ reason: "invalid-grant" });
 		expect(w.record(source.key).refreshInProgress).toBeUndefined();
 		expect(w.secret(source.key).refreshToken).toBe("RT1");
 	});
@@ -368,7 +368,7 @@ describe("refresh", () => {
 		});
 		const error = await overridden.get().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CredentialMismatchError);
-		expect((error as CredentialMismatchError).reason).toBe("issuer");
+		expect(error).toMatchObject({ reason: "issuer" });
 		const client = createTokenSource({
 			config: w.config,
 			identity: { ...w.identity, clientId: "other-cli" },
@@ -727,7 +727,7 @@ describe("login tickets", () => {
 				return expiresAt();
 			},
 		};
-		await expect(ticket.commit(tokens as never)).rejects.toMatchObject({
+		await expect(ticket.commit(tokens)).rejects.toMatchObject({
 			code: "oauth-config",
 			reason: "invalid-option",
 		});
@@ -746,6 +746,7 @@ describe("login tickets", () => {
 				return reads === 1 ? "AT1" : undefined;
 			},
 		};
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A token set whose getter returns `undefined` on later reads: the single read is under test.
 		await expect(ticket.commit(tokens as never)).resolves.toMatchObject({ accessToken: "AT1" });
 		await expect(source.get()).resolves.toMatchObject({ value: "AT1" });
 	});
@@ -763,6 +764,7 @@ describe("login tickets", () => {
 		await source.beginLogin({ signal: controller.signal });
 		controller.abort();
 		const failing = await source.beginLogin();
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- An incomplete token set: the refusal is under test.
 		await expect(failing.commit({ accessToken: "" } as never)).rejects.toBeInstanceOf(
 			OAuthConfigError,
 		);

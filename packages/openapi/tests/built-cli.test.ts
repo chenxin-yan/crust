@@ -7,7 +7,6 @@ import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -17,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
 import { app } from "./fixtures/built-cli/app.ts";
+import { portOf } from "./helpers.ts";
 
 const fixture = join(import.meta.dirname, "fixtures", "built-cli");
 // `node --build-sea` exists from Node 25.5.
@@ -94,7 +94,7 @@ describe.skipIf(!which("bun"))("a URL spec in a built CLI", () => {
 			response.end(request.url === "/users" ? '[{"id":"1"}]' : "null");
 		}).listen(0, "127.0.0.1");
 		await once(server, "listening");
-		baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+		baseUrl = `http://127.0.0.1:${portOf(server)}`;
 	});
 
 	afterAll(() => {

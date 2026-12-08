@@ -287,6 +287,7 @@ describe("complete", () => {
 	it("rejects complete on unsupported flag types and commands during definition checks", async () => {
 		const onBoolean = new Crust("mycli", { version: "1.0.0" })
 			.extend(completion())
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `complete` on a boolean flag, which the types reject, to reach the definition check
 			.flags({ quiet: { type: "boolean", complete } as never });
 		await expect(onBoolean.snapshot()).rejects.toMatchObject({
 			code: "DEFINITION",
@@ -295,6 +296,7 @@ describe("complete", () => {
 
 		const onCount = new Crust("mycli", { version: "1.0.0" })
 			.extend(completion())
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `complete` on a count flag, which the types reject, to reach the definition check
 			.flags({ verbose: { type: "count", complete } as never });
 		await expect(onCount.snapshot()).rejects.toMatchObject({
 			code: "DEFINITION",

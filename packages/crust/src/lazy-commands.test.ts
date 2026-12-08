@@ -817,12 +817,12 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 	// Bun.Transpiler folds these by default, so the shape check saw a literal name, while the stub
 	// copied the name an import evaluated and the eager bundle folds NODE_ENV to "development".
 	it.each(
-		["bun", "node"].flatMap((target) =>
+		(["bun", "node"] as const).flatMap((target) =>
 			[
 				'process.env.NODE_ENV === "development"',
 				'process.env.BUN_ENV === "development"',
 				"process.browser",
-			].map((condition) => ({ target: target as "bun" | "node", condition })),
+			].map((condition) => ({ target, condition })),
 		),
 	)(
 		"keeps a $target command module whose name reads $condition eager",

@@ -16,11 +16,14 @@ const anything: StandardSchema = {
 };
 
 /** A schema as untyped code can hand it over: `.output()` rejects these `validate` values at compile time. */
-function malformedSchema(validate: unknown): StandardSchema {
+function malformedSchema(
+	validate: false | { call: () => { value: number } } | (() => { value?: never; issues?: never }),
+): StandardSchema {
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a `validate` that is not a function, or whose result has neither `value` nor `issues`: the types reject each, and it must reach the run-time check
 	return { "~standard": { version: 1, vendor: "crust-test", validate } } as StandardSchema;
 }
 
-// SAFETY: simulates an action whose runtime value escapes its declared type.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a string typed as the number `.output()` declares, as an action's value that escapes its type
 const notANumber: number = "1" as never;
 
 describe(".output()", () => {
@@ -147,7 +150,7 @@ describe(".output()", () => {
 	});
 
 	it("fails with OUTPUT when the schema rejects the result", async () => {
-		// SAFETY: simulates an action whose runtime value escapes its declared type.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a string `id` where the schema declares a number, as an action's value that escapes its type
 		const app = new Crust("cli").output(user).action(() => ({ id: "1" }) as never);
 
 		const outcome = await app.run([]);

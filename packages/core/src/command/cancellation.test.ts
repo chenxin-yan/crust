@@ -201,7 +201,7 @@ describe("invocation cancellation signal", () => {
 			expect(await exitCode).toBe(code);
 			expect(process.exitCode).toBe(code);
 			expect(seen).toHaveLength(1);
-			expect((seen[0] as Error).name).toBe("AbortError");
+			expect(seen[0]).toMatchObject({ name: "AbortError" });
 			expect(stderr).toEqual(["Cleanup failed: db close failed"]);
 		},
 	);
@@ -280,7 +280,7 @@ describe("invocation cancellation signal", () => {
 		expect(await exitCode).toBe(130);
 		expect(process.exitCode).toBe(130);
 		expect(seen).toHaveLength(1);
-		expect((seen[0] as Error).name).toBe("SuppressedError");
+		expect(seen[0]).toMatchObject({ name: "SuppressedError" });
 		expect(stderr).toEqual(["Error: connection close failed"]);
 	});
 

@@ -5,6 +5,12 @@ import { defineExtension } from "../api/extension.ts";
 import { defineArg, defineFlag } from "../api/flags.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 
+declare const indexed: {
+	[name: `f${string}`]: { type: "string" };
+	foo: { type: "string"; requried: true };
+};
+declare const mixed: typeof indexed & { verbose: { type: "boolean" } };
+
 {
 	// defineFlag
 	defineFlag({ type: "string", required: true });
@@ -45,13 +51,8 @@ import { Crust, defineCommand } from "../command/crust.ts";
 	);
 	// A named key is checked as itself beside an index signature, whose value type does not show it,
 	// also when another key outside the pattern makes the record's keys look closed.
-	const indexed = {} as {
-		[name: `f${string}`]: { type: "string" };
-		foo: { type: "string"; requried: true };
-	};
 	// @ts-expect-error `requried` on the named key `foo`
 	new Crust("tool").flags(indexed);
-	const mixed = {} as typeof indexed & { verbose: { type: "boolean" } };
 	// @ts-expect-error `requried` on the named key `foo`
 	new Crust("tool").flags(mixed);
 }

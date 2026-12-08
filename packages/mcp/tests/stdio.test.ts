@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
-import { parseJsonText } from "@crustjs/utils/json";
+import { isStringArray, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
@@ -47,9 +47,16 @@ async function configOf(command: string, args: Array<string>) {
 		status: exitCode,
 	} = spawnSync(command, [...args, "mcp", "config"], { encoding: "utf8", timeout: 5000 });
 	expect(exitCode).toBe(0);
-	// SAFETY: the command prints exactly the client config object; the test asserts its shape.
-	const config = JSON.parse(stdout) as { mcpServers: { demo: McpLaunch & { type: string } } };
-	return { launch: config.mcpServers.demo, stderr };
+	const { mcpServers } = jsonObject(parseJsonText(stdout), "the client config");
+	const entry = jsonObject(
+		jsonObject(mcpServers, "the config's mcpServers").demo,
+		"the demo entry",
+	);
+	const { command: launchCommand, args: launchArgs } = entry;
+	if (typeof launchCommand !== "string" || !isStringArray(launchArgs)) {
+		throw new Error(`Expected a command and its arguments in the demo entry of ${stdout}`);
+	}
+	return { launch: { ...entry, command: launchCommand, args: launchArgs }, stderr };
 }
 
 const LEGACY = "2025-11-25";

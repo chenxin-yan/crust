@@ -211,7 +211,10 @@ function _typecheckTypesPulledCapabilitiesAndLocalValuesInActions() {
 }
 
 // infers Extension-owned flags in hook contexts
-function _typecheckExtensionOwnedHookFlags() {
+function _typecheckExtensionOwnedHookFlags(
+	endpointSchema: StandardSchema<string | undefined, URL>,
+	tagsSchema: StandardSchema<Array<string>, Array<string>>,
+) {
 	defineExtension("typed-flags")
 		.flags({
 			verbose: { type: "boolean", default: false },
@@ -219,12 +222,12 @@ function _typecheckExtensionOwnedHookFlags() {
 			token: { type: "string", required: true },
 			endpoint: {
 				type: "string",
-				schema: {} as StandardSchema<string | undefined, URL>,
+				schema: endpointSchema,
 			},
 			tags: {
 				type: "string",
 				multiple: true,
-				schema: {} as StandardSchema<Array<string>, Array<string>>,
+				schema: tagsSchema,
 			},
 		})
 		.preRun((ctx) => {

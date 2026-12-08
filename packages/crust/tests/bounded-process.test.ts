@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { isRunning, reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
+import { parsePids } from "./helpers.ts";
 
 const roots: Array<string> = [];
 
@@ -31,13 +32,12 @@ function startHungTree(timeout: number) {
 	`;
 	const result = runBoundedProcess(process.execPath, ["-e", source], { timeout });
 	// Attached now so the expected rejection is never reported as unhandled.
-	const settled = result.catch((error: unknown) => error as Error);
+	const settled = result.catch((error: unknown) => error);
 	return { pidFile, settled };
 }
 
 async function expectKilled(pidFile: string): Promise<void> {
-	// SAFETY: the hung child wrote a [childPid, grandchildPid] JSON array.
-	const pids = JSON.parse(readFileSync(pidFile, "utf8")) as Array<number>;
+	const pids = parsePids(readFileSync(pidFile, "utf8"));
 	expect(pids).toHaveLength(2);
 	await vi.waitFor(() => expect(pids.filter(isRunning)).toEqual([]), { timeout: 5000 });
 }
@@ -55,8 +55,7 @@ describe("runBoundedProcess", () => {
 	it("reapBoundedProcesses kills children still running at teardown", async () => {
 		const { pidFile, settled } = startHungTree(60_000);
 		await vi.waitFor(() => readFileSync(pidFile), { timeout: 5000 });
-		// SAFETY: the fixture writes its child and grandchild PIDs.
-		const pids = JSON.parse(readFileSync(pidFile, "utf8")) as Array<number>;
+		const pids = parsePids(readFileSync(pidFile, "utf8"));
 		expect(pids).toHaveLength(2);
 		expect(pids.filter(isRunning)).toEqual(pids);
 

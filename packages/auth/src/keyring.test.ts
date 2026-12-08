@@ -14,6 +14,7 @@ import {
 	loginTokens,
 	noKeyring,
 	rawRecord,
+	rejection,
 	tokenResponse,
 	tokenWorld,
 } from "../tests/helpers.ts";
@@ -512,6 +513,7 @@ describe("no keyring", () => {
 	it("rejects keyring options that are not options", () => {
 		for (const keyring of [{ strict: "yes" }, { onWarning: "print" }, "on"]) {
 			expect(() =>
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Values that are not keyring options: the runtime check is under test.
 				credentialStore({ app: "acme", keyring: keyring as CredentialStoreOptions["keyring"] }),
 			).toThrow(expect.objectContaining({ code: "oauth-config" }));
 		}
@@ -605,9 +607,9 @@ describe("encryption on the next write", () => {
 		const source = w.source();
 		await login(source);
 		vi.spyOn(crypto.subtle, "encrypt").mockRejectedValueOnce(new Error("SENTINEL encrypt failed"));
-		const error = await source.get().catch((error_: unknown) => error_);
+		const error = await rejection(source.get());
 		expect(error).toBeInstanceOf(RefreshOutcomeUnknownError);
-		expect(String((error as Error).cause)).not.toContain("SENTINEL");
+		expect(String(error.cause)).not.toContain("SENTINEL");
 		expect(w.record(source.key).refreshInProgress).toBeDefined();
 		await expect(source.get()).rejects.toBeInstanceOf(RefreshOutcomeUnknownError);
 		await expect(w.source({ store: reopen(w, {}) }).get()).rejects.toBeInstanceOf(

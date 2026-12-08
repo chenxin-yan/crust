@@ -6,7 +6,6 @@ import { once } from "node:events";
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { connect } from 'node:net';
-import type { AddressInfo } from 'node:net';
 
 import {
 	createAuthorizationSession,
@@ -16,6 +15,7 @@ import {
 	startDeviceFlow,
 } from "../../src/oauth.ts";
 import { listenLoopback } from "../../src/loopback.ts";
+import { codeOf, portOf } from "./shared.ts";
 
 function listen(handler: (request: IncomingMessage, response: ServerResponse) => void) {
 	const server = createServer(handler);
@@ -38,7 +38,7 @@ const offsite = await listen((request, response) => {
 	offsiteRequests.push(request.url ?? "");
 	sendJson(response, 200, { access_token: "STOLEN", token_type: "Bearer" });
 });
-const offsiteOrigin = `http://127.0.0.1:${(offsite.address() as AddressInfo).port}`;
+const offsiteOrigin = `http://127.0.0.1:${portOf(offsite)}`;
 
 const challenges = new Map<string, string>();
 const devicePolls: Array<string> = [];
@@ -101,7 +101,7 @@ const as = await listen((request, response) => {
 		}
 	})();
 });
-issuer = `http://127.0.0.1:${(as.address() as AddressInfo).port}`;
+issuer = `http://127.0.0.1:${portOf(as)}`;
 
 const config = defineServers({
 	servers: [
@@ -131,7 +131,10 @@ async function refused(port: number): Promise<boolean> {
 	});
 }
 
-const failure = (error: unknown) => ({ code: (error as { code?: string }).code, status: (error as { status?: number }).status });
+const failure = (error: unknown) => ({
+	code: codeOf(error),
+	status: error instanceof Error && "status" in error ? error.status : undefined,
+});
 
 // Browser login end to end: the browser follows the authorize redirect to the loopback.
 {
@@ -205,6 +208,7 @@ const failure = (error: unknown) => ({ code: (error as { code?: string }).code, 
 {
 	const realSetTimeout = globalThis.setTimeout;
 	const pollWaits: Array<number> = [];
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The stand-in takes the one call shape the device flow makes; `typeof setTimeout` also declares overloads and `__promisify__`.
 	globalThis.setTimeout = ((handler: () => void, ms?: number, ...args: Array<unknown>) => {
 		if (ms !== 5000 && ms !== 10_000) {return realSetTimeout(handler, ms, ...args);}
 		pollWaits.push(ms);

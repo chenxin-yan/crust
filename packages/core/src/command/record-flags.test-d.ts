@@ -127,6 +127,7 @@ function _numberKeysMustBeQuoted() {
 
 function _unionDefinitionsCheckEveryBranch(
 	asyncParse: { type: "boolean" } | { type: "string"; parse: (raw: string) => Promise<string> },
+	syncParse: { type: "boolean" } | { type: "string"; parse: (raw: string) => string },
 ) {
 	// @ts-expect-error -- the string branch's parser is async
 	new Crust("cli").flags({ value: asyncParse });
@@ -134,9 +135,7 @@ function _unionDefinitionsCheckEveryBranch(
 	defineContext("ctx").flags({ value: asyncParse });
 	// @ts-expect-error -- as do Extensions
 	defineExtension("test:union").flags({ value: asyncParse });
-	new Crust("cli").flags({
-		value: {} as { type: "boolean" } | { type: "string"; parse: (raw: string) => string },
-	});
+	new Crust("cli").flags({ value: syncParse });
 }
 
 function _conditionalRecords(definitions: {} | { port: { type: "number"; default: number } }) {

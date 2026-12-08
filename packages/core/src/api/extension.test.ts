@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { lineSink, unwrap } from "../../tests/helpers.ts";
+import { extraKeys, lineSink, unwrap } from "../../tests/helpers.ts";
 import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "../index.ts";
+import type { AnyCrust } from "../index.ts";
 import { definingOf } from "./context.ts";
 
 describe("defineExtension", () => {
@@ -117,15 +118,17 @@ describe("defineExtension", () => {
 			.extend(first, second)
 			.args({ name: "name", type: "string", required: true })
 			.command("leaf", (command) => command.action(() => void seen.push("action")));
+		// The types offer no root path to an app whose root has no action; the erased app takes any.
+		const erased: AnyCrust = app;
 
-		expect(await app.run([] as never, {} as never)).toMatchObject({
+		expect(await erased.run([], {})).toMatchObject({
 			status: "failed",
 			error: { code: "VALIDATION", message: 'Missing required argument "<name>"' },
 		});
 		expect(seen).toEqual(["first setup"]);
 
 		seen.length = 0;
-		expect(await app.run([] as never, { args: { name: "x" } } as never)).toMatchObject({
+		expect(await erased.run([], { args: { name: "x" } })).toMatchObject({
 			status: "handled",
 			by: "second",
 		});
@@ -136,7 +139,7 @@ describe("defineExtension", () => {
 		expect(seen).toEqual(["first setup", "first pre", "second pre", "action"]);
 
 		seen.length = 0;
-		const claimed = new Crust("app")
+		const claimed: AnyCrust = new Crust("app")
 			.extend(
 				second,
 				defineExtension("claim")
@@ -144,15 +147,17 @@ describe("defineExtension", () => {
 					.handle("stop", () => {}),
 			)
 			.command("leaf", (command) => command.action(() => {}));
-		expect(await claimed.run([] as never, { flags: { stop: true } } as never)).toMatchObject({
+		expect(await claimed.run([], { flags: { stop: true } })).toMatchObject({
 			status: "handled",
 			by: "claim",
 		});
 		expect(seen).toEqual([]);
 
-		const unclaimed = new Crust("app").extend(first).command("leaf", (c) => c.action(() => {}));
+		const unclaimed: AnyCrust = new Crust("app")
+			.extend(first)
+			.command("leaf", (c) => c.action(() => {}));
 		// Without noAction, a group run bare names its commands.
-		expect(await unclaimed.run([] as never)).toMatchObject({
+		expect(await unclaimed.run([])).toMatchObject({
 			status: "failed",
 			error: { code: "VALIDATION", message: "Missing command. Available: leaf" },
 			exitCode: 2,
@@ -208,7 +213,7 @@ describe("defineExtension", () => {
 	});
 
 	it.each(["toJSON", "inputSchema", "extension", "inherited"])("refuses to own `%s`", (key) => {
-		expect(() => defineExtension(HELP).owns(key as never)).toThrow(
+		expect(() => defineExtension(HELP).owns(...extraKeys(key))).toThrow(
 			expect.objectContaining({
 				code: "DEFINITION",
 				details: { subject: "extension", name: HELP, reason: "reserved-name" },

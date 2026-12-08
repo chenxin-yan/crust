@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { isRunning, reapBoundedProcesses, runBoundedProcess } from "../tests/bounded-process.ts";
-import { defined, requireTool } from "../tests/helpers.ts";
+import { defined, parsePids, requireTool } from "../tests/helpers.ts";
 import { buildEntrypoint } from "./snapshot.ts";
 
 const coreUrl = import.meta.resolve("@crustjs/core");
@@ -207,7 +207,7 @@ describe("buildEntrypoint", () => {
 		/** Runs an entry that writes its hung PIDs, bounding the wait so a regression fails instead of hanging. */
 		async function expectSnapshotTimeout(
 			source: (pidFile: string) => string,
-		): Promise<Array<number>> {
+		): Promise<ReadonlyArray<number>> {
 			const directory = await mkdtemp(join(tmpdir(), "crust-entry-timeout-test-"));
 			tempDirs.push(directory);
 			const entry = join(directory, "cli.ts");
@@ -227,16 +227,16 @@ describe("buildEntrypoint", () => {
 					2000,
 				).then(
 					() => new Error("resolved"),
-					(error: unknown) => error as Error,
+					(error: unknown) => error,
 				),
 				new Promise<Error>((settle) => {
 					outerTimer = setTimeout(() => settle(new Error("still pending")), 10_000);
 				}),
 			]).finally(() => clearTimeout(outerTimer));
-			// SAFETY: the fixture writes a JSON array of its hung PIDs.
-			const recorded = JSON.parse(await readFile(pidFile, "utf8")) as Array<number>;
+			const recorded = parsePids(await readFile(pidFile, "utf8"));
 			pids.push(...recorded);
 
+			assert(outcome instanceof Error);
 			expect(outcome.message).toContain("Command Snapshot preparation timed out after 2s.");
 			return recorded;
 		}
@@ -298,8 +298,7 @@ describe("buildEntrypoint", () => {
 			);
 
 			await settle(buildEntrypoint(entry, join(directory, "dist"), [], {}, io, directory));
-			// SAFETY: the entry writes its worker's PID as a JSON array.
-			const recorded = JSON.parse(await readFile(pidFile, "utf8")) as Array<number>;
+			const recorded = parsePids(await readFile(pidFile, "utf8"));
 			pids.push(...recorded);
 			expect(recorded).toHaveLength(1);
 			await vi.waitFor(() => expect(recorded.filter(isRunning)).toEqual([]), { timeout: 5000 });
@@ -392,10 +391,7 @@ describe("buildEntrypoint", () => {
 			await run.catch(() => {});
 			const recorded: Array<number> = [];
 			for (const pidFile of pidFiles) {
-				// SAFETY: each entry writes its own and its descendant's PIDs as a JSON array.
-				recorded.push(
-					...(JSON.parse(await readFile(pidFile, "utf8").catch(() => "[]")) as Array<number>),
-				);
+				recorded.push(...parsePids(await readFile(pidFile, "utf8").catch(() => "[]")));
 			}
 			pids.push(...recorded);
 			const result = await run;

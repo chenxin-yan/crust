@@ -3,6 +3,8 @@ import { dirname, join, resolve } from "node:path";
 
 import { expect, it } from "vite-plus/test";
 
+import { isJsonObject, parseJsonText } from "../packages/utils/src/json.ts";
+
 // Each package.json `description` is the one source of truth; npm shows it, and
 // the README tagline and root package table must repeat it verbatim.
 
@@ -12,12 +14,18 @@ const repoRoot = resolve(import.meta.dirname, "..");
 const UNLISTED_IN_ROOT_README = new Set(["@crustjs/utils"]);
 
 const published = globSync("packages/*/package.json", { cwd: repoRoot }).flatMap((path) => {
-	const manifest = JSON.parse(readFileSync(join(repoRoot, path), "utf8")) as {
-		name: string;
-		description: string;
-		private?: boolean;
-	};
-	return manifest.private ? [] : [{ ...manifest, dir: join(repoRoot, dirname(path)) }];
+	const manifest = parseJsonText(readFileSync(join(repoRoot, path), "utf8"));
+	if (!isJsonObject(manifest)) {
+		throw new Error(`${path} is not a JSON object`);
+	}
+	if (manifest.private) {
+		return [];
+	}
+	const { name, description } = manifest;
+	if (typeof name !== "string") {
+		throw new Error(`${path} has no name`);
+	}
+	return [{ name, description, dir: join(repoRoot, dirname(path)) }];
 });
 
 it.each(published)("$name README tagline is its package.json description", (pkg) => {

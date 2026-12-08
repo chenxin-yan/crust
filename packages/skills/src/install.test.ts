@@ -100,10 +100,7 @@ describe("symlink-only skill installation", () => {
 		).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(SkillConflictError);
 		expect(error).toHaveProperty("code", "SKILL_CONFLICT");
-		expect((error as SkillConflictError).details).toEqual({
-			agent: "claude-code",
-			outputDir: outputDir(),
-		});
+		expect(error).toHaveProperty("details", { agent: "claude-code", outputDir: outputDir() });
 		expect((await lstat(sharedDir())).isSymbolicLink()).toBe(true);
 		expect(await readFile(join(outputDir(), "manual.md"), "utf8")).toBe("keep");
 
@@ -175,7 +172,7 @@ describe("symlink-only skill installation", () => {
 
 		const error = await projectInstall(sourceDir).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(SkillConflictError);
-		expect((error as SkillConflictError).details).toEqual({ outputDir: sharedDir() });
+		expect(error).toHaveProperty("details", { outputDir: sharedDir() });
 		await expect(lstat(outputDir())).rejects.toThrow("ENOENT");
 	});
 

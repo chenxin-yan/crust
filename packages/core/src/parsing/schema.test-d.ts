@@ -7,6 +7,14 @@ import { Crust } from "../command/crust.ts";
 import type { LocalValueBrand } from "../validation/shared.ts";
 
 declare function port(): StandardSchema<string | undefined, number>;
+declare const symbolKey: unique symbol;
+declare const symbolKeyed: StandardSchema<{ [symbolKey]: string }>;
+
+interface Nest<T> {
+	value: T;
+	next: Nest<Array<T>> | null;
+}
+declare const nest: StandardSchema<Nest<string>, Nest<string>>;
 
 // Compile-time regression checks; intentionally never invoked.
 // the schema output type reaches the Command Action
@@ -150,10 +158,9 @@ function _typecheckJsonFlagSchemaInputAcceptsJsonData() {
 		// @ts-expect-error -- a required Date property accepts no JSON object
 		body: { type: "json", schema: z.object({ at: z.date() }) },
 	});
-	const key: unique symbol = Symbol("key");
 	new Crust("cli").flags({
 		// @ts-expect-error -- JSON has no symbol keys, so no JSON object has this required one
-		keyed: { type: "json", schema: {} as StandardSchema<{ [key]: string }> },
+		keyed: { type: "json", schema: symbolKeyed },
 	});
 	new Crust("cli").flags({
 		// @ts-expect-error -- every tuple, whatever its rest, starts with a Date
@@ -214,11 +221,7 @@ function _typecheckJsonFlagRecursiveSchemaInput() {
 	});
 
 	// Each level is a new type, so the check gives up at its depth bound and leaves it to runtime.
-	interface Nest<T> {
-		value: T;
-		next: Nest<Array<T>> | null;
-	}
-	defineFlag({ type: "json", schema: {} as StandardSchema<Nest<string>, Nest<string>> });
+	defineFlag({ type: "json", schema: nest });
 }
 
 // a helper generic over the whole schema leaves the input unknown to the check and cannot

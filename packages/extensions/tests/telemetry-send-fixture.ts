@@ -14,7 +14,11 @@ const app = new Crust("acme")
 					const timer = setTimeout(resolve, 10_000);
 					signal.addEventListener("abort", () => {
 						clearTimeout(timer);
-						writeProcessOutput(2, `send aborted: ${(signal.reason as Error).name}\n`);
+						const reason: unknown = signal.reason;
+						if (!(reason instanceof Error)) {
+							throw new TypeError(`The abort reason is not an Error: ${String(reason)}`);
+						}
+						writeProcessOutput(2, `send aborted: ${reason.name}\n`);
 						resolve();
 					});
 				}),

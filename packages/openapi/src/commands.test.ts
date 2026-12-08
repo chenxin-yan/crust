@@ -270,6 +270,17 @@ function failure(outcome: { status: string; error?: unknown }): string | undefin
 	return outcome.error instanceof Error ? outcome.error.message : undefined;
 }
 
+/** The URL of an outcome whose result is an `api preview`. */
+function previewUrl(outcome: { status: string; result?: unknown }): string | undefined {
+	const { result } = outcome;
+	return typeof result === "object" &&
+		result !== null &&
+		"url" in result &&
+		typeof result.url === "string"
+		? result.url
+		: undefined;
+}
+
 afterEach(() => {
 	vi.unstubAllGlobals();
 	auth.mockClear();
@@ -607,11 +618,11 @@ describe("generated commands", () => {
 
 	it("returns the text body of a response from another Fetch implementation", async () => {
 		const acme = buildApi({
+			// @ts-expect-error -- the test passes a response that is not this runtime's `Response`, as another Fetch implementation returns.
 			fetch: async () =>
-				// oxlint-disable-next-line quality/no-chained-type-assertions -- the test passes a response that is not this runtime's `Response`, as another Fetch implementation returns; a class that is not one reaches the type only through `unknown`.
 				new ForeignResponse(
 					new Response("all good\n", { headers: { "content-type": "text/plain" } }),
-				) as unknown as Response,
+				),
 		});
 		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
 
@@ -843,7 +854,12 @@ describe("generated --paginate", () => {
 	it("is offered after an unwrap without an outputSchema, not for a known non-list result, and fails for a page that is not a list", async () => {
 		stubFetch(() => Response.json({ result: { id: "1" } }));
 		const acme = buildApi({ paginate }).each(() => ({
-			unwrap: (body) => (body as { result: unknown }).result,
+			unwrap: (body) => {
+				if (typeof body !== "object" || body === null || !("result" in body)) {
+					throw new Error("Expected a body with a result");
+				}
+				return body.result;
+			},
 		}));
 		const plain = buildApi({ paginate });
 		const getUser = async (handle: typeof plain) =>
@@ -980,11 +996,10 @@ describe("api preview", () => {
 		const bind = vi.fn(async () => "me");
 		const acme = buildApi().each(() => ({ bind: { id: bind } }));
 		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
-		const preview = async (...target: [string, ...Array<string>]) =>
-			(await app.run(["api", "preview"], { args: { target } })) as {
-				result?: unknown;
-				error?: unknown;
-			};
+		const preview = async (
+			...target: [string, ...Array<string>]
+		): Promise<{ status: string; result?: unknown; error?: unknown }> =>
+			app.run(["api", "preview"], { args: { target } });
 
 		const list = await preview("users", "list-users");
 		expect(list.error).toBeUndefined();
@@ -1136,10 +1151,7 @@ describe("generated commands of the same shape at several mounts", () => {
 			const outcome = await app.run(["api", "preview"], {
 				args: { target: path, argv: ["--q", "a", "--page", "1"] },
 			});
-			const preview =
-				outcome.status === "failed"
-					? (outcome.error as Error).message
-					: (outcome as { result: { url: string } }).result.url;
+			const preview = outcome.status === "failed" ? failure(outcome) : previewUrl(outcome);
 			sent.length = 0;
 			await captureExecute(app, [...path, "--q", "a", "--page", "1"]);
 			return { preview, sent: sent[0]?.url };

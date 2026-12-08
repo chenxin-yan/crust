@@ -19,6 +19,27 @@ export function defined<T>(value: T | null | undefined, what: string): T {
 	return value;
 }
 
+/** The message of a thrown `Error`; any other thrown value is thrown again. */
+export function messageOf(error: unknown): string {
+	if (!(error instanceof Error)) {
+		throw error;
+	}
+	return error.message;
+}
+
+export type RuntimeBag = Readonly<Record<string, Promise<unknown>>>;
+
+/** A Context bag as the runtime has it: the types hide the Contexts a callback has not declared or cannot read yet. */
+export function bagOf(bag: RuntimeBag): RuntimeBag {
+	return bag;
+}
+
+/** Keys for `.owns()` that only a package's augmentation would declare. */
+export function extraKeys(...keys: Array<string>): Array<never> {
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- core's own sources declare no extra key, so `.owns()` takes none here; the cast stands in for the augmentation
+	return keys as Array<never>;
+}
+
 /** Parse JSON text that holds an object. */
 export function parseJsonObject(text: string): JsonObject {
 	const parsed = parseJsonText(text);
@@ -84,7 +105,7 @@ export function makeNode<
 	if (config.run) {
 		node.run = config.run;
 	}
-	// SAFETY: the fixture copies config.args and config.flags into the returned node above.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fixture copies config.args and config.flags into the returned node above, which its type does not record
 	return node as CommandNode & { args: A; effectiveFlags: F };
 }
 

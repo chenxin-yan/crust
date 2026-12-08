@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 
 // Imported as a package, never by source path: `vp pack` for this package emits
 // declarations beside any out-of-package source file its test program reaches.
+import { errorCode } from "@crustjs/utils/json";
 import { getWindowsShimCommand, killProcessTree } from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
 
@@ -103,8 +104,8 @@ export function isRunning(pid: number): boolean {
 		}
 		return true;
 	} catch (error) {
-		// SAFETY: process.kill and readFileSync throw errno exceptions.
-		const code = (error as NodeJS.ErrnoException).code;
+		// process.kill and readFileSync throw errno exceptions.
+		const code = error instanceof Error ? errorCode(error) : undefined;
 		return code !== "ESRCH" && code !== "ENOENT";
 	}
 }

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vite-
 
 import { spinner, withTerminalIO } from "./spinner.ts";
 import type { TerminalOutput } from "./spinner.ts";
-import { createFakeSink, stubTerminalFds } from "./test-helpers.ts";
+import { createFakeSink, stubTerminalFds, stubWriteSync } from "./test-helpers.ts";
 
 // Keep frames plain; the default theme follows the sink's TTY state (see "default theme color").
 beforeAll(() => vi.stubEnv("FORCE_COLOR", "0"));
@@ -245,15 +245,10 @@ describe("spinner — process output", () => {
 		() => {
 			const lines: Array<string> = [];
 			stubTerminalFds(() => true);
-			vi.spyOn(process.getBuiltinModule("node:fs"), "writeSync").mockImplementation(((
-				_fd: number,
-				buffer: Uint8Array,
-				offset?: number,
-			) => {
-				lines.push(Buffer.from(buffer.subarray(offset)).toString("utf8"));
+			stubWriteSync((_fd, bytes) => {
+				lines.push(bytes.toString("utf8"));
 				writes.push("<line>");
-				return buffer.length - (offset ?? 0);
-			}) as typeof import("node:fs").writeSync);
+			});
 			try {
 				const handle = spinner({ message: "Building", sigint: false, sink });
 				handle.start();
@@ -290,19 +285,7 @@ describe("spinner — sink resolution", () => {
 				return true;
 			});
 		} else {
-			const fs = process.getBuiltinModule("node:fs");
-			const writeSync = fs.writeSync;
-			vi.spyOn(fs, "writeSync").mockImplementation(((
-				fd: number,
-				buffer: Uint8Array,
-				offset?: number,
-			) => {
-				if (fd !== 2) {
-					return writeSync(fd, buffer, offset);
-				}
-				output.push(Buffer.from(buffer.subarray(offset)).toString("utf8"));
-				return buffer.length - (offset ?? 0);
-			}) as typeof writeSync);
+			stubWriteSync((_fd, bytes) => output.push(bytes.toString("utf8")), 2);
 		}
 		try {
 			const handle = spinner({ message: "Default", sigint: false });

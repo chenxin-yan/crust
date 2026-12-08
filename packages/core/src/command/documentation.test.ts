@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { extraKeys } from "../../tests/helpers.ts";
 import { defineCommand, defineContext, defineExtension } from "../index.ts";
 import type { ArgExtras } from "../types.ts";
 import { Crust } from "./crust.ts";
@@ -405,7 +406,7 @@ describe("buildCommandDocumentation", () => {
 	it("reads a list argument's schema choices from its items when it owns a key named negatable", async () => {
 		const model = await docs(
 			new Crust("app")
-				.extend(defineExtension("owner").owns("negatable" as never))
+				.extend(defineExtension("owner").owns(...extraKeys("negatable")))
 				.args({
 					name: "labels",
 					variadic: true,

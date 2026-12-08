@@ -160,7 +160,7 @@ describe("runInteractive", () => {
 		let cause: unknown;
 		const app = new Crust("test-cli").action(async ({ signal }) => {
 			signal.addEventListener("abort", () => {
-				cause = (signal.reason as Error).cause;
+				cause = signal.reason instanceof Error ? signal.reason.cause : undefined;
 			});
 			await input({ message: "Name?" });
 		});

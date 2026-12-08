@@ -4,7 +4,10 @@
 import { credentialStore } from "../../src/credentials.ts";
 import { keyrings } from "../../src/keyring.ts";
 
-const [app, deadlineMs] = process.argv.slice(2) as [string, string];
+const [app, deadlineMs] = process.argv.slice(2);
+if (app === undefined || deadlineMs === undefined) {
+	throw new Error("usage: bus.ts <app> <deadline ms>");
+}
 keyrings.deadlineMs = Number(deadlineMs);
 const started = performance.now();
 const elapsed = () => Math.round(performance.now() - started);

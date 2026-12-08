@@ -53,7 +53,7 @@ const libraryProject = join(root, "library");
 const stagedRoot = join(libraryProject, ".crust", "root");
 const consumer = join(root, "consumer");
 const app = join(root, "app");
-let tarball: Uint8Array;
+let tarball: Uint8Array<ArrayBuffer>;
 
 beforeAll(async () => {
 	if (host === null) {
@@ -240,7 +240,7 @@ export const coreAcceptsResult: CoreReport | undefined = result.reports?.["cli"]
 	it("passes publint", async () => {
 		// The tarball is the virtual file system; its root is the package directory.
 		const { messages, pkg } = await publint({
-			pack: { tarball: tarball.buffer as ArrayBuffer },
+			pack: { tarball: tarball.buffer },
 			level: "warning",
 		});
 		expect(messages.map((message) => formatMessage(message, pkg))).toEqual([]);

@@ -77,10 +77,11 @@ function _typecheckLayersRecursiveExtensionFlagsOntoEarlierCommandTrees() {
 }
 
 // keeps conditionally assembled Extension contributions runtime-only
-function _typecheckKeepsConditionallyAssembledExtensionContributionsRuntimeOnly() {
+function _typecheckKeepsConditionallyAssembledExtensionContributionsRuntimeOnly(
+	condition: boolean,
+) {
 	const foo = defineCommand("foo", (command) => command.action(() => {}));
 	const bar = defineCommand("bar", (command) => command.action(() => {}));
-	const condition = (globalThis as { __never?: boolean }).__never === true;
 	const conditional = defineExtension("conditional")
 		.flags(condition ? { fa: { type: "boolean" } } : { fb: { type: "boolean" } })
 		.add(...(condition ? [foo] : [bar]));
@@ -95,10 +96,11 @@ function _typecheckKeepsConditionallyAssembledExtensionContributionsRuntimeOnly(
 }
 
 // keeps dynamically assembled Extensions and contribution arrays runtime-only
-function _typecheckKeepsDynamicallyAssembledExtensionsAndContributionArraysRuntimeOnly() {
+function _typecheckKeepsDynamicallyAssembledExtensionsAndContributionArraysRuntimeOnly(
+	condition: boolean,
+) {
 	const foo = defineCommand("foo", (command) => command.action(() => "foo" as const));
 	const bar = defineCommand("bar", (command) => command.action(() => "bar" as const));
-	const condition = (globalThis as { __never?: boolean }).__never === true;
 
 	// Homogeneous variable-length contribution arrays may be empty at runtime.
 	const homoCommands: Array<typeof foo> = condition ? [foo] : [];
@@ -127,8 +129,7 @@ function _typecheckKeepsDynamicallyAssembledExtensionsAndContributionArraysRunti
 }
 
 // keeps widened recursive flag scopes off descendant typed inputs
-function _typecheckKeepsWidenedRecursiveFlagScopesOffDescendantTypedInputs() {
-	const dynamicScope = (globalThis as { __never?: boolean }).__never === true;
+function _typecheckKeepsWidenedRecursiveFlagScopesOffDescendantTypedInputs(dynamicScope: boolean) {
 	const scoped = defineExtension("scoped").flags({
 		trace: {
 			type: "boolean",

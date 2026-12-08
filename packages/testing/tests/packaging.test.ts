@@ -73,9 +73,17 @@ function pack(name: string): void {
 	if (result.status !== 0) {
 		throw new Error(`pnpm pack failed for ${name}:\n${result.stderr.toString()}`);
 	}
-	// SAFETY: `pnpm pack --json` reports the tarball path as `filename`; the
-	// toMatch below fails fast if that output shape changes.
-	const { filename } = JSON.parse(result.stdout.toString()) as { filename: string };
+	// `pnpm pack --json` reports the tarball path as `filename`.
+	const packed: unknown = JSON.parse(result.stdout.toString());
+	if (
+		typeof packed !== "object" ||
+		packed === null ||
+		!("filename" in packed) ||
+		typeof packed.filename !== "string"
+	) {
+		throw new Error(`pnpm pack reported no tarball for ${name}:\n${result.stdout.toString()}`);
+	}
+	const { filename } = packed;
 	expect(filename).toMatch(/\.tgz$/);
 	tarballs.set(name, filename);
 }

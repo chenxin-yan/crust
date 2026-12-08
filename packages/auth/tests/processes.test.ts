@@ -10,7 +10,6 @@ import { once } from "node:events";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
@@ -22,7 +21,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { defineServers } from "../src/config.ts";
 import { credentialStore } from "../src/credentials.ts";
 import { createTokenSource } from "../src/token-source.ts";
-import { defined, keyringEntry, loginTokens, readCredentialsFile } from "./helpers.ts";
+import { defined, keyringEntry, loginTokens, portOf, readCredentialsFile } from "./helpers.ts";
 
 const script = join(import.meta.dirname, "fixtures", "tokens.ts");
 const cleanup: Array<() => void> = [];
@@ -80,7 +79,7 @@ async function authorizationServer(
 		})();
 	}).listen(0, "127.0.0.1");
 	await once(server, "listening");
-	const issuer = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+	const issuer = `http://127.0.0.1:${portOf(server)}`;
 	cleanup.push(() => {
 		server.closeAllConnections();
 		server.close();
