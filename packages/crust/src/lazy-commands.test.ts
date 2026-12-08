@@ -454,11 +454,15 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 	it.each([
 		{ ending: 'console.error("not ready");\n\tprocess.exit(1);', said: " (not ready)" },
 		{ ending: 'console.log("skipping");\n\tprocess.exit(0);', said: " (skipping)" },
+		{
+			ending: 'process.stdout.write("skipping\\r\\nmore\\r\\n");\n\tprocess.exit(0);',
+			said: " (skipping)",
+		},
 		{ ending: "process.exit(3);", said: "" },
 	])(
 		"keeps every command module eager when one ends the process as the build imports it ($ending)",
 		async ({ ending, said }) => {
-			const dir = project(`exits-${said.length}`, {
+			const dir = project(`exits-${ending.length}`, {
 				"setup.ts": "globalThis.ready = true;\n",
 				"guard.ts": `if (!globalThis.ready) {\n\t${ending}\n}\nexport const ok = true;\n`,
 				"hello.ts": command("hello", 'import { ok } from "./guard.ts";\nconst other = () => ok;\n'),

@@ -642,7 +642,7 @@ export async function discoverLazyCommands(
 				// by itself it lacks what the entry set up first. The eager build needs no import.
 				// What the run printed: returned for exit code 0, after the error's first line otherwise.
 				const failure = error instanceof Error ? error.message : String(error);
-				const said = (output || failure.split("\n").slice(1).join("\n")).trim().split("\n")[0];
+				const said = (output || failure.split("\n").slice(1).join("\n")).trim().split(/\r?\n/)[0];
 				kept.push(
 					`all command modules: the run that imports them ended before reporting${said ? ` (${said})` : ""}`,
 				);
