@@ -29,7 +29,11 @@ export function formatSize(bytes: number): string {
  * ended with something to read.
  */
 export function stepLine(label: string, text: string, tail = "", mark = green("✓")): string {
-	const head = `${mark} ${padEnd(label, 12)} ${text}`;
+	return withTail(`${mark} ${padEnd(label, 12)} ${text}`, tail);
+}
+
+/** `head` with `tail` dimmed and ending at the column every line's does, or two spaces on. */
+function withTail(head: string, tail: string): string {
 	const gap = WIDTH - stringWidth(head) - stringWidth(tail);
 	return tail ? `${head}${" ".repeat(Math.max(2, gap))}${dim(tail)}` : head;
 }
@@ -63,7 +67,7 @@ type TreeRow = { lead: string; load: Load; name: string; note: string };
  * The command tree of one bin, as `next build` prints routes: one row per command with whether
  * it loads on use or at startup, and the project module that defines it (`sources`) or the
  * Extension that added it. Below it, the legend and why each command module stayed eager (`kept`,
- * as `discoverLazyCommands` returns it).
+ * as `discoverLazyCommands` returns it). `took` is what working it out took, shown on its heading.
  *
  * A command loads on use when its module is one of `loads.lazy`, and at startup when its module
  * is one of `loads.startup`. One an Extension added from outside the project is marked as that:
@@ -77,6 +81,7 @@ export function commandTreeLines(
 	loads: { lazy: ReadonlySet<string>; startup: ReadonlySet<string> },
 	kept: ReadonlyArray<string>,
 	cwd: string,
+	took = "",
 ): Array<string> {
 	const fileOf = new Map(sources.map(({ path, file }) => [path.join("\0"), file]));
 	const rows: Array<TreeRow> = [];
@@ -130,7 +135,7 @@ export function commandTreeLines(
 		return [];
 	}
 	const nameWidth = Math.max(...rows.map((row) => stringWidth(row.lead) + stringWidth(row.name)));
-	const lines = [`${bold("Commands")} ${dim(`· ${root.meta.name}`)}`];
+	const lines = [withTail(`${bold("Commands")} ${dim(`· ${root.meta.name}`)}`, took)];
 	for (const { lead, load, name, note } of rows) {
 		const pad = " ".repeat(nameWidth - stringWidth(lead) - stringWidth(name) + 2);
 		lines.push(`${dim(lead)}${MARK[load]} ${name}${note ? `${pad}${dim(note)}` : ""}`);

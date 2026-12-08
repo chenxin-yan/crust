@@ -374,7 +374,6 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
 		expect(lazyLines(logged)).toEqual([
-			"✓ Commands  5 of 7 command modules lazy",
 			"┌ ○ db  db.ts",
 			"│ ├ ○ list  db-list.ts",
 			// Made in the recipe of db, so it loads when db does.
@@ -427,10 +426,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		});
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
-		expect(lazyLines(logged)).toEqual([
-			"✓ Commands  1 of 1 command module lazy",
-			"─ ○ hello  hello.ts",
-		]);
+		expect(lazyLines(logged)).toEqual(["─ ○ hello  hello.ts"]);
 		const result = spawnSync(node!, [join(dir, ".crust", "root", "bin", "condapp.js"), "hello"], {
 			encoding: "utf8",
 			timeout: 10_000,
@@ -524,10 +520,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		});
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
-		expect(lazyLines(logged)).toEqual([
-			"✓ Commands  1 of 1 command module lazy",
-			"─ ○ hello  hello.ts",
-		]);
+		expect(lazyLines(logged)).toEqual(["─ ○ hello  hello.ts"]);
 		expect(readdirSync(dir).filter((name) => name.startsWith(".crust-"))).toEqual([]);
 		const result = spawnSync(node!, [join(dir, ".crust", "root", "bin", "lazyapp.js"), "hello"], {
 			encoding: "utf8",
@@ -663,9 +656,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			});
 			const logged: Array<string> = [];
 			await build({ cwd: dir, typecheck: false, validate, onLog: (text) => logged.push(text) });
-			expect(lazyLines(logged)).toEqual(
-				line ? ["✓ Commands  1 of 1 command module lazy", "─ ○ hello  hello.ts"] : [],
-			);
+			expect(lazyLines(logged)).toEqual(line ? ["─ ○ hello  hello.ts"] : []);
 			const bin = join(dir, ".crust", "root", "bin");
 			const result = spawnSync(node!, [join(bin, "lazyapp.js"), "hello"], {
 				encoding: "utf8",
@@ -724,7 +715,6 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
 		expect(lazyLines(logged)).toEqual([
-			"✓ Commands  0 of 1 command module lazy",
 			"─ ● deploy  named.ts",
 			"Kept eager",
 			"  named.ts  the name or metadata of named reads the import NAME",

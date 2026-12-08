@@ -992,6 +992,7 @@ async function prepareEntries(
 			const took = formatDuration(performance.now() - started);
 			prepared.lazyCommands.set(entryPath, modules);
 			const lazyFiles = Object.keys(modules);
+			// One reason for every module has no tree to show in, so it gets a line of its own.
 			const all = keptAllReason(kept);
 			if (all !== undefined) {
 				io.stdout(
@@ -1004,16 +1005,7 @@ async function prepareEntries(
 				);
 				continue;
 			}
-			const total = lazyFiles.length + kept.length;
-			io.stdout(
-				stepLine(
-					"Commands",
-					total === 0
-						? "no command modules"
-						: `${lazyFiles.length} of ${total} command ${total === 1 ? "module" : "modules"} lazy`,
-					took,
-				),
-			);
+			// Otherwise the command tree says it, per command.
 			// A Core that records no sources cannot say which commands the lazy modules define.
 			if (sources.length > 0 || lazyFiles.length === 0) {
 				prepared.trees.push(
@@ -1023,6 +1015,7 @@ async function prepareEntries(
 						{ lazy: new Set(lazyFiles), startup: new Set(startup) },
 						kept,
 						plan.cwd,
+						took,
 					),
 				);
 			}
