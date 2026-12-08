@@ -13,8 +13,9 @@ import { basename, join } from "node:path";
 
 import type { BuildReport } from "@crustjs/core";
 import type { JsonValue } from "@crustjs/utils/json";
-import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { reapBoundedProcesses, runBoundedProcess } from "../tests/bounded-process.ts";
 import { readJsonObject } from "../tests/helpers.ts";
 import { runDistributeBuild, validatePackageIdentity } from "./distribute.ts";
 import type { DistributeBuildPlan, Distribution, IdentifiedPackageJson } from "./distribute.ts";
@@ -1053,7 +1054,21 @@ function caseInsensitive(dir: string): boolean {
 }
 
 describe("validatePackageIdentity", () => {
+	afterEach(reapBoundedProcesses);
+
 	// The rules of validate-npm-package-name for a new package, which npm applies on publish.
+	it("accepts names that are modules of the runtime but not npm's reserved names, under Bun", async () => {
+		// `crust build` runs in Bun, whose isBuiltin also answers true for these.
+		const script = `import { validatePackageIdentity } from ${JSON.stringify(join(import.meta.dirname, "distribute.ts"))};
+for (const name of ["ws", "undici", "bun"]) validatePackageIdentity({ name, version: "1.0.0" }, "package.json");`;
+		const result = await runBoundedProcess("bun", ["-e", script], {
+			cwd: import.meta.dirname,
+			timeout: 20_000,
+		});
+		expect(result.stderr).toBe("");
+		expect(result.exitCode).toBe(0);
+	}, 30_000);
+
 	it("accepts the names npm accepts for a new package", () => {
 		for (const name of [
 			"my-cli",
@@ -1062,6 +1077,9 @@ describe("validatePackageIdentity", () => {
 			"1up",
 			"@acme/tool",
 			"@acme/_tool",
+			"ws",
+			"undici",
+			"bun",
 			"@a.b/c",
 		]) {
 			expect(() =>

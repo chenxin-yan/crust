@@ -1,5 +1,4 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
-import { isBuiltin } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 
 import type { BuildReport } from "@crustjs/core";
@@ -19,6 +18,56 @@ export const CRUST_DIR = ".crust";
 
 const MAX_PACKAGE_NAME_LENGTH = 214;
 /**
+ * The core module names validate-npm-package-name 7 reserves (its `builtin-modules.json`), less
+ * those its other rules already refuse (`/`, `:`, a leading `_`). Its own list, not the running
+ * runtime's `isBuiltin`: Bun also counts `bun`, `ws`, and `undici`, which npm accepts.
+ */
+const NPM_RESERVED_MODULE_NAMES = new Set([
+	"assert",
+	"async_hooks",
+	"buffer",
+	"child_process",
+	"cluster",
+	"console",
+	"constants",
+	"crypto",
+	"dgram",
+	"diagnostics_channel",
+	"dns",
+	"domain",
+	"events",
+	"fs",
+	"http",
+	"http2",
+	"https",
+	"inspector",
+	"module",
+	"net",
+	"os",
+	"path",
+	"perf_hooks",
+	"process",
+	"punycode",
+	"querystring",
+	"readline",
+	"repl",
+	"stream",
+	"string_decoder",
+	"sys",
+	"timers",
+	"tls",
+	"trace_events",
+	"tty",
+	"url",
+	"util",
+	"v8",
+	"vm",
+	"wasi",
+	"worker_threads",
+	"zlib",
+]);
+
+/**
  * Whether npm accepts `name` for a new package: validate-npm-package-name's rules (npm 11),
  * which leave no warning. Platform package names are derived from it.
  */
@@ -33,7 +82,7 @@ function isNewNpmPackageName(name: string): boolean {
 		name.toLowerCase() === name &&
 		name !== "node_modules" &&
 		name !== "favicon.ico" &&
-		!isBuiltin(name) &&
+		!NPM_RESERVED_MODULE_NAMES.has(name) &&
 		!/[~'!()*]/.test(pkg) &&
 		encodeURIComponent(pkg) === pkg &&
 		(scope === undefined || encodeURIComponent(scope) === scope)
