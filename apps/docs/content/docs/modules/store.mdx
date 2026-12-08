@@ -20,13 +20,14 @@ Field types and defaults determine the state type. `createStore()` resolves `<di
 
 ## Operations
 
-| Method           | Behavior                                                                                                   |
-| ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| `read()`         | Parse, coerce, merge missing defaults, and validate in memory. Returns only declared fields. Never writes. |
-| `write(state)`   | Validate a complete state, create parent directories, replace the file atomically, return it.              |
-| `update(fn)`     | Read and validate current state, call `fn` with it, then validate and persist the result.                  |
-| `patch(partial)` | Shallow-merge the supplied keys, then validate and persist.                                                |
-| `reset()`        | Remove the file; the next `read()` returns defaults. Idempotent.                                           |
+| Method           | Behavior                                                                                                                                           |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read()`         | Parse, coerce, merge missing defaults, and validate in memory. Returns only declared fields. Never writes.                                         |
+| `readDocument()` | Strictly read the persisted document, returning `{ status: "missing" }`, `{ status: "valid", config }`, or `{ status: "invalid", error, reason }`. |
+| `write(state)`   | Validate a complete state, create parent directories, replace the file atomically, return it.                                                      |
+| `update(fn)`     | Read and validate current state, call `fn` with it, then validate and persist the result.                                                          |
+| `patch(partial)` | Shallow-merge the supplied keys, then validate and persist.                                                                                        |
+| `reset()`        | Remove the file; the next `read()` returns defaults. Idempotent.                                                                                   |
 
 <auto-type-table path="../../../../../packages/store/src/types.ts" name="Store" />
 
@@ -60,6 +61,35 @@ Field types and defaults determine the state type. `createStore()` resolves `<di
 - Every process that opens the file must use `strict`: a default store still takes the lock over after 10 seconds.
 
 `withLock(path, fn, { signal, timeout })` runs `fn` under the same strict lock on `<path>.lock`. It needs no store: use it for work that is more than one write, such as asking a server and then saving the answer, on a path of its own. `path` must be absolute, as for `dirPath`; any other is rejected with `PATH`. It has the same rules, directory checks, and `LOCK` error, and rejects a `timeout` that is not a finite number of at least 0 with `DEFINITION`. It does not reenter: calling it for a path whose lock the same process holds waits until its deadline. So do not pass a strict store's own file path and change that store inside `fn`, since the store takes the same lock.
+
+### Document stores
+
+`createDocumentStore()` is a lighter alternative to `createStore()` for single-document preference files (such as telemetry settings) that only need core field definitions (`string`, `number`, `boolean`, and their array forms):
+
+```ts
+import { configDir, createDocumentStore } from "@crustjs/store";
+
+const store = createDocumentStore({
+  dirPath: configDir("my-cli"),
+  name: "telemetry",
+  access: "private",
+  fields: {
+    telemetry: { type: "string", choices: ["on", "off"] },
+  },
+});
+
+const doc = await store.readDocument();
+if (doc.status === "valid") {
+  console.log(doc.config.telemetry);
+}
+```
+
+- **No cross-process lock:** `createDocumentStore()` writes atomically via a temporary file and rename, but does not hold an advisory lock file or serialize concurrent writers. Use `createStore()` when multiple processes may update the same file concurrently.
+- **Core fields only:** Standard Schema (`schema`) and `raw` fields, `update()`, `patch()`, custom `format`, and `strict` mode are only available on `createStore()`.
+
+<auto-type-table path="../../../../../packages/store/src/types.ts" name="DocumentStoreOptions" />
+
+<auto-type-table path="../../../../../packages/store/src/types.ts" name="DocumentStore" />
 
 ### Unknown keys
 
