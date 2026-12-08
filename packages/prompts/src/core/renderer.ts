@@ -352,8 +352,8 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 
 			stdin.removeListener("keypress", onKeypress);
 			stdin.removeListener("end", onInputEnd);
-			stdin.removeListener("close", onInputEnd);
-			stdin.removeListener("error", cancelAfterKeys);
+			stdin.removeListener("close", onInputClose);
+			stdin.removeListener("error", cancel);
 
 			runEach([
 				() => rawModeEnabled && stdin.setRawMode?.(false),
@@ -458,14 +458,18 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			cancel(signal?.reason);
 		}
 
-		// No more keys will come: cancel as Ctrl+D would, or with the stream's error. `destroy()` emits only "close".
+		// No more keys will come: cancel as Ctrl+D would, after the keys already decoded, so a Return
+		// in the input's final chunk still submits.
 		function onInputEnd(): void {
-			cancelAfterKeys(stdin.errored ?? cancelled());
+			processing = processing.then(() => !isCleanedUp && cancel(cancelled()));
 		}
 
-		// After the keys already decoded, so a Return in the input's final chunk still submits.
-		function cancelAfterKeys(reason: unknown): void {
-			processing = processing.then(() => !isCleanedUp && cancel(reason));
+		// A close before the end, such as `destroy()`, which emits only "close": no key handler still
+		// running may answer, so cancel at once, as on an "error".
+		function onInputClose(): void {
+			if (!stdin.readableEnded) {
+				cancel(stdin.errored ?? cancelled());
+			}
 		}
 
 		// Decoded but not yet handled, in order; what is left at submit goes to `typedAhead`.
@@ -563,7 +567,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			renderFrame(render(state, theme));
 
 			stdin.on("keypress", onKeypress);
-			stdin.once("end", onInputEnd).once("close", onInputEnd).once("error", cancelAfterKeys);
+			stdin.once("end", onInputEnd).once("close", onInputClose).once("error", cancel);
 			signal?.addEventListener("abort", onAbort, { once: true });
 			resizable?.on("resize", onResize);
 
@@ -572,9 +576,12 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			for (const [ch, key] of ahead) {
 				onKeypress(ch, key);
 			}
-			// An input that already ended or closed emits neither event again.
-			if (stdin.readableEnded || stdin.destroyed) {
+			// An input that already ended or closed emits neither event again; one still being
+			// destroyed (`destroyed` but not `closed`) has its error and "close" yet to come.
+			if (stdin.readableEnded) {
 				onInputEnd();
+			} else if (stdin.closed) {
+				onInputClose();
 			}
 		} catch (error) {
 			fail(error);

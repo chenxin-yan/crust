@@ -1,4 +1,4 @@
-import { PassThrough, Writable } from "node:stream";
+import { PassThrough, Readable, Writable } from "node:stream";
 
 import { withAmbientTerminalIO } from "@crustjs/utils/terminal";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -629,6 +629,59 @@ describe("runPrompt", () => {
 
 		await expect(promise).rejects.toBe(error);
 		expect(harness.io.input.listenerCount("error")).toBe(0);
+	});
+
+	it.each([
+		["fails", new Error("EIO")],
+		["closes before its end", undefined],
+	])("rejects at once when the input %s while a key handler is still running", async (_, error) => {
+		const pending = Promise.withResolvers<ReturnType<typeof submit<string>>>();
+		let submitted = false;
+		const harness = createPromptIO();
+		const promise = runPrompt(
+			{
+				...submitOnKey,
+				handleKey: () => pending.promise,
+				renderSubmitted: () => ((submitted = true), "late"),
+			},
+			harness.io,
+		);
+		harness.type("a");
+		await tick();
+		harness.io.input.destroy(error);
+
+		await expect(promise).rejects.toMatchObject(
+			error ? { message: "EIO" } : { name: "AbortError" },
+		);
+		const next = createPromptIO();
+		const reuse = runPrompt(submitOnKey, { input: next.io.input, output: harness.io.output });
+		next.keys("return");
+		expect(await reuse).toBe("done");
+		pending.resolve(submit("late"));
+		await tick();
+		expect(submitted).toBe(false);
+	});
+
+	it("observes an error the input delivers after the prompt starts on it", async () => {
+		const error = new Error("EIO");
+		// Destruction completes on a later turn, so the error arrives after `destroyed` is already true.
+		const input = Object.assign(
+			new Readable({
+				read() {},
+				destroy(reason, callback) {
+					setImmediate(() => callback(reason));
+				},
+			}),
+			{ isTTY: true },
+		);
+		input.destroy(error);
+
+		await expect(runPrompt(submitOnKey, { input, output: recordingOutput().output })).rejects.toBe(
+			error,
+		);
+		await new Promise((resolve) => {
+			setImmediate(resolve);
+		});
 	});
 
 	it("rejects at once on an input that already ended", async () => {
