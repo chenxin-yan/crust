@@ -74,8 +74,8 @@ function writeKeyPath(destDir: string, key: string): string {
  * caught before `write` would create its target. A link must resolve inside the destination and
  * outside its `.git`; the walk goes on from its target, so a path through a link cannot reach
  * `.git` either, whether or not it exists. With `keepsExisting` (nothing is deleted first), an existing ancestor must
- * be a directory and the file itself must not be one. Components that do not exist yet are
- * created fresh by the caller.
+ * be a directory and the file itself a regular file with a single link. Components that do not
+ * exist yet are created fresh by the caller.
  */
 function assertDestinationWritable(
 	realDestDir: string,
@@ -129,6 +129,12 @@ function assertDestinationWritable(
 				`Destination path "${current}" is ${isFile ? "a directory" : "not a directory"}, so "${relPath}" cannot be written.`,
 			);
 		}
+		// Written in place: another hard link would see the new bytes and mode, and opening a FIFO blocks.
+		if (isFile && keepsExisting && (!stat.isFile() || stat.nlink !== 1)) {
+			throw new Error(
+				`Destination path "${current}" is not a regular file with a single link, so "${relPath}" cannot be written.`,
+			);
+		}
 	}
 }
 
@@ -168,8 +174,9 @@ function assertDestinationWritable(
  * @throws When an existing destination file or ancestor directory is a symlink that
  *   resolves outside the destination (or to a missing target) or into its `.git`, regardless of
  *   `conflict`. A `dest` that is itself a symlink is followed once: its target is the destination.
- * @throws When `conflict` is `"overwrite"` and an existing directory stands where a file goes, or
- *   an existing file where a directory goes.
+ * @throws When `conflict` is `"overwrite"` and an existing directory stands where a file goes, an
+ *   existing file where a directory goes, or an existing entry where a file goes is not a regular
+ *   file with a single link (a hard-linked file, a FIFO, a device).
  *
  * @example
  * ```ts

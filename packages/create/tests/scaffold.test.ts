@@ -1,6 +1,8 @@
+import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
 	existsSync,
+	linkSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -381,6 +383,37 @@ describe("scaffold", () => {
 			}
 			expect(existsSync(join(destDir, "file.txt"))).toBe(false);
 		});
+
+		it("'overwrite' refuses a hard-linked file in a dry run as well; 'replace' unlinks it", async () => {
+			const sentinel = join(tempDir, "sentinel.txt");
+			writeFileSync(sentinel, "original");
+			linkSync(sentinel, join(destDir, "file.txt"));
+
+			for (const dryRun of [true, false]) {
+				await expect(scaffoldCopyDir({ conflict: "overwrite", dryRun })).rejects.toThrow(
+					"not a regular file with a single link",
+				);
+			}
+			expect(readFileSync(sentinel, "utf8")).toBe("original");
+
+			await scaffoldCopyDir({ conflict: "replace" });
+			expect(readOutputFile("file.txt")).toBe("new content");
+			expect(readFileSync(sentinel, "utf8")).toBe("original");
+		});
+
+		// A dry run first: before the check, the real write would block opening the FIFO.
+		it.skipIf(process.platform === "win32")(
+			"'overwrite' refuses a FIFO, which a write would block on, in a dry run as well",
+			async () => {
+				expect(spawnSync("mkfifo", [join(destDir, "file.txt")]).status).toBe(0);
+
+				for (const dryRun of [true, false]) {
+					await expect(scaffoldCopyDir({ conflict: "overwrite", dryRun })).rejects.toThrow(
+						"not a regular file with a single link",
+					);
+				}
+			},
+		);
 
 		it("'overwrite' onto the copied directory itself keeps every file's bytes", async () => {
 			const result = await scaffold({
