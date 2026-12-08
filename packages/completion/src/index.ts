@@ -41,8 +41,8 @@ declare module "@crustjs/core" {
 	}
 }
 
-// Renderers, templates and file writing load on first use (see render.ts), so
-// registering completion() costs nothing until a script is generated.
+// File naming and writing load on first use (see render.ts). The templates are imported
+// statically above for the exported renderers; a built CLI starts no slower for it.
 const loadRenderer = () => import("./render.ts");
 
 /** The shells `completion()` generates scripts for. */
