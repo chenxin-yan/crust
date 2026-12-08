@@ -349,7 +349,7 @@ export async function checkDirectory(
 	);
 }
 
-/** The operations a strict store locks for: an `IO` error of the lock reports which one failed. */
+/** The operations a store with a strict lock locks for: an `IO` error of the lock reports which one failed. */
 type LockedOperation = Extract<IOErrorDetails["operation"], "write" | "delete">;
 
 /** POSIX: creates a missing directory with mode `0700`, then checks it, before any file is created in it. */
@@ -395,7 +395,7 @@ function timeoutError(blocker: Blocker): CrustStoreError<"LOCK"> {
 
 /**
  * Runs `fn` while holding `<path>.lock`, a strict advisory lock shared by every process that
- * uses this function, or a `strict` store, on the same path.
+ * uses this function, or a store with a `strictLock`, on the same path.
  *
  * The lock is never taken from an owner that may still run, however long it holds it. A waiter
  * takes over only a provably dead owner, serialized through `<path>.lock.recover`:

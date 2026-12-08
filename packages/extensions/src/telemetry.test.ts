@@ -357,8 +357,10 @@ describe("telemetry", () => {
 	describe("which setting wins", () => {
 		const SAVED_ON = '{"telemetry":"on"}';
 		const SAVED_OFF = '{"telemetry":"off"}';
-		// Only a missing file means nothing is saved; anything but exactly one valid key is unreadable.
-		const MALFORMED = ['{"typo":"off"}', '{"telemetry":"on","x":1}', '{"telemetry":true}', "null"];
+		// A key this version does not know, as a later one may save beside the choice.
+		const SAVED_ON_NEWER = '{"telemetry":"on","x":1}';
+		// Only a missing file means nothing is saved; one without a valid choice is unreadable.
+		const MALFORMED = ['{"typo":"off"}', '{"telemetry":true}', "null"];
 
 		// [case, DO_NOT_TRACK, app variable, saved file, opt-in result, opt-out result]
 		it.each([
@@ -396,6 +398,14 @@ describe("telemetry", () => {
 			],
 			["a saved on over the mode", "0", "", SAVED_ON, [true, "saved"], [true, "saved"]],
 			[
+				"a saved on beside an unknown key over the mode",
+				undefined,
+				undefined,
+				SAVED_ON_NEWER,
+				[true, "saved"],
+				[true, "saved"],
+			],
+			[
 				"a saved off over the mode",
 				undefined,
 				undefined,
@@ -430,7 +440,12 @@ describe("telemetry", () => {
 				if (file !== undefined) {
 					writeSaved(file);
 				}
-				const saved = file === SAVED_ON ? "on" : file === SAVED_OFF ? "off" : "unreadable";
+				const saved =
+					file === SAVED_ON || file === SAVED_ON_NEWER
+						? "on"
+						: file === SAVED_OFF
+							? "off"
+							: "unreadable";
 				// `toEqual` reads an undefined property as an absent one.
 				const expectedSaved = file === undefined ? undefined : saved;
 				for (const [enabled, [sending, decidedBy]] of [
@@ -596,16 +611,16 @@ describe("telemetry", () => {
 		);
 
 		it("reads the file as unreadable when it cannot tell whether an entry exists", async () => {
-			// readFile says the file is gone, and looking the entry up fails for another reason.
+			// Opening says the file is gone, and looking the entry up fails for another reason.
 			const fs = process.getBuiltinModule("node:fs/promises");
-			vi.spyOn(fs, "readFile").mockRejectedValue(errorWithCode("ENOENT"));
+			vi.spyOn(fs, "open").mockRejectedValue(errorWithCode("ENOENT"));
 			vi.spyOn(fs, "lstat").mockRejectedValue(errorWithCode("EIO"));
 			try {
 				expect(await readSavedSetting(savedFile())).toBe("unreadable");
 				vi.mocked(fs.lstat).mockRejectedValue(errorWithCode("ENOENT"));
 				expect(await readSavedSetting(savedFile())).toBeUndefined();
 			} finally {
-				vi.mocked(fs.readFile).mockRestore();
+				vi.mocked(fs.open).mockRestore();
 				vi.mocked(fs.lstat).mockRestore();
 			}
 		});
@@ -732,6 +747,19 @@ describe("telemetry", () => {
 			);
 			expect(disable.stderr).toContain(
 				"Set ACME_TELEMETRY=0 to turn telemetry off without a saved preference.",
+			);
+		});
+
+		it("saves the preference of a CLI named like a JSON file", async () => {
+			// Its config directory ends in `.json`, which the store takes for a file's path.
+			const app = new Crust("acme.json").extend(
+				telemetry({ env: ENV, enabled: "opt-out", send: recorder() }),
+				json(),
+			);
+
+			expect((await captureExecute(app, ["telemetry", "disable"])).exitCode).toBe(0);
+			expect((await captureExecute(app, ["telemetry", "--json"])).stdout).toBe(
+				'{"sending":false,"decidedBy":"saved","saved":"off","default":"on"}\n',
 			);
 		});
 	});

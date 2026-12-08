@@ -13,6 +13,7 @@ import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { withLock } from "./lock.ts";
+import { strictLock } from "./locked-store.ts";
 import { createStore } from "./store.ts";
 
 // Durability-relevant fs calls in order, as `<call> <path>`.
@@ -769,7 +770,7 @@ const strictStore = () =>
 		dirPath: dir,
 		name: "doc",
 		fields: { n: { type: "number", default: 0 } },
-		strict: true,
+		lock: strictLock(),
 	});
 
 /** The traced calls on this test's directory, with paths relative to it. */
@@ -849,7 +850,7 @@ describe("a strict store", () => {
 			dirPath: nested,
 			name: "doc",
 			fields: { n: { type: "number", default: 0 } },
-			strict: true,
+			lock: strictLock(),
 		}).reset();
 
 		expect(readFileSync(file, "utf8")).toBe(JSON.stringify({ n: 1 }));

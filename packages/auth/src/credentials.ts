@@ -1,4 +1,4 @@
-import { createStore, CrustStoreError, stateDir, withLock } from "@crustjs/store";
+import { createStore, CrustStoreError, stateDir, strictLock, withLock } from "@crustjs/store";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
@@ -97,7 +97,7 @@ const FIELDS = {
 } as const;
 
 function createDocumentStore(dirPath: string, name: string, lockTimeout: number | undefined) {
-	return createStore({ dirPath, name, fields: FIELDS, strict: true, lockTimeout });
+	return createStore({ dirPath, name, fields: FIELDS, lock: strictLock({ timeout: lockTimeout }) });
 }
 
 type DocumentStore = ReturnType<typeof createDocumentStore>;
