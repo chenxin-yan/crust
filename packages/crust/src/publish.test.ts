@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -609,6 +610,18 @@ describe("publish manifest validation", () => {
 		expect(() => validatePublishManifest(tmpDir, manifest)).toThrow(
 			"Staged package linux-x64 is missing bin/demo-bun-linux-x64, a regular file inside the package.",
 		);
+
+		// npm packs no file behind a linked `files` entry, so a linked bin/ ships no binary.
+		rmSync(tmpDir, { recursive: true });
+		writeStageFixture(tmpDir, manifest);
+		const binDir = join(tmpDir, "linux-x64", "bin");
+		renameSync(binDir, join(tmpDir, "linux-x64", "payload"));
+		symlinkSync("payload", binDir, "dir");
+		const runNpm = mockNpm();
+		await expect(publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io)).rejects.toThrow(
+			"Staged package linux-x64 is missing bin/demo-bun-linux-x64, a regular file inside the package.",
+		);
+		expect(runNpm).not.toHaveBeenCalled();
 
 		// Another file than the one the launcher starts.
 		writeStageFixture(tmpDir, manifest);

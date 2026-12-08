@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 
 import { bold, cyan, dim, green } from "@crustjs/style";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
@@ -260,12 +260,15 @@ function readStagedPackageJson(stageDir: string, dir: string): PublishPackageJso
 	return value;
 }
 
-/** npm packs a link as a link, so a command's file must be a regular file inside its package. */
+/**
+ * A command's file, `bin/<name>` in the canonical `packagePath`, must be a regular file in a
+ * real `bin/` directory: npm packs a linked file as a link and nothing behind a linked `bin/`.
+ */
 function assertPayload(packagePath: string, dir: string, file: string): void {
 	const path = join(packagePath, file);
 	if (
 		lstatSync(path, { throwIfNoEntry: false })?.isFile() !== true ||
-		!isWithin(packagePath, realpathSync(path))
+		lstatSync(dirname(path)).isDirectory() !== true
 	) {
 		throw new Error(
 			`Staged package ${dir} is missing ${file}, a regular file inside the package.\n  Run \`crust build\` again.`,
