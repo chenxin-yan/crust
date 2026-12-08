@@ -34,6 +34,14 @@ import type {
 
 let counter = 0;
 
+/** The value, or an error that names what was missing. */
+export function defined<T>(value: T | null | undefined, what: string): T {
+	if (value === null || value === undefined) {
+		throw new Error(`Expected ${what}`);
+	}
+	return value;
+}
+
 /** A fresh https issuer the metadata cache has never seen. */
 export function uniqueIssuer(path = ""): string {
 	counter += 1;
@@ -326,6 +334,16 @@ function isCredentialsFile(value: JsonValue): value is CredentialsFile {
 	);
 }
 
+/** `credentials.json` at `file`, parsed; throws when it is not a credentials document. */
+export function readCredentialsFile(file: string): CredentialsFile {
+	const text = readFileSync(file, "utf8");
+	const parsed = parseJsonText(text);
+	if (!isCredentialsFile(parsed)) {
+		throw new Error(`${file} is not a credentials document: ${text}`);
+	}
+	return parsed;
+}
+
 export interface TokenWorld extends TempApp {
 	issuer: string;
 	config: AuthConfig;
@@ -384,14 +402,7 @@ export function tokenWorld(
 	const tokenRequests = () =>
 		fake.requests.filter((recorded) => recorded.url === `${issuer}/token`);
 	const file = join(temp.dir, "credentials.json");
-	const document = () => {
-		const text = readFileSync(file, "utf8");
-		const parsed = parseJsonText(text);
-		if (!isCredentialsFile(parsed)) {
-			throw new Error(`${file} is not a credentials document: ${text}`);
-		}
-		return parsed;
-	};
+	const document = () => readCredentialsFile(file);
 	const record = (key: string) => {
 		const stored = document().records[key];
 		if (!isJsonObject(stored)) {
@@ -431,6 +442,21 @@ export async function login(
 	return ticket.commit(loginTokens(tokens));
 }
 
+/** The file key as a keyring entry stores it. */
+export interface KeyringEntry {
+	keyId: string;
+	key: string;
+}
+
+/** The value of a keyring entry, parsed; throws when it holds no key. */
+export function keyringEntry(value: string): KeyringEntry {
+	const entry = parseJsonText(value);
+	if (!isJsonObject(entry) || typeof entry.keyId !== "string" || typeof entry.key !== "string") {
+		throw new Error("The keyring entry holds no file key");
+	}
+	return { keyId: entry.keyId, key: entry.key };
+}
+
 export interface FakeKeyring {
 	backend: KeyringBackend;
 	/** Stored values by `<service>\0<name>`. */
@@ -443,7 +469,7 @@ export interface FakeKeyring {
 	};
 	writes(): number;
 	/** The stored entry of `app`, parsed. */
-	entry(app: string): { keyId: string; key: string } | undefined;
+	entry(app: string): KeyringEntry | undefined;
 }
 
 /**
@@ -487,9 +513,7 @@ export function fakeKeyring(kind: KeyringKind = "bun-secrets"): FakeKeyring {
 		writes: () => calls.filter((call) => call.op === "set").length,
 		entry: (app) => {
 			const value = entries.get(`${app}\0credentials-key`);
-			return value === undefined
-				? undefined
-				: (JSON.parse(value) as { keyId: string; key: string });
+			return value === undefined ? undefined : keyringEntry(value);
 		},
 	};
 }

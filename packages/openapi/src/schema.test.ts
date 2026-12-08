@@ -1,6 +1,8 @@
+import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
+import { jsonObject } from "../tests/helpers.ts";
 import { operations } from "./operations.ts";
 import { schemaFields } from "./schema.ts";
 
@@ -92,14 +94,17 @@ describe("schemaFields", () => {
 	});
 
 	it("keeps a field named __proto__ as an own field", () => {
-		const spec = JSON.parse(`{
+		const spec = jsonObject(
+			parseJsonText(`{
 			"openapi": "3.1.0",
 			"paths": { "/t": { "post": { "operationId": "t", "requestBody": { "content": {
 				"application/json": { "schema": { "allOf": [{ "properties": {
 					"__proto__": { "type": "string" }, "name": { "type": "string" }
 				} }] } }
 			} } } } }
-		}`);
+		}`),
+			"the spec",
+		);
 		expect(bodyFields(spec).map(({ name }) => name)).toEqual(["__proto__", "name"]);
 	});
 });

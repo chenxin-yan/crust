@@ -2,11 +2,28 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import type { JsonObject } from "@crustjs/utils/json";
+
 import type { AnyCrust } from "../src/command/crust.ts";
 import type { CommandAction, CommandNode } from "../src/command/node.ts";
 import { createCommandNode, registerFlag } from "../src/command/node.ts";
 import type { RunOutcome } from "../src/command/typed-run.ts";
 import type { ArgsDef, CommandMeta, FlagsDef, OutputSink } from "../src/types.ts";
+
+/** Parse JSON text that holds an object. */
+export function parseJsonObject(text: string): JsonObject {
+	const parsed = parseJsonText(text);
+	if (!isJsonObject(parsed)) {
+		throw new Error(`Expected a JSON object, got ${text}`);
+	}
+	return parsed;
+}
+
+/** What survives JSON, which `structuredClone` does not model: `value` serialized and parsed back. */
+export function throughJson(value: unknown): JsonObject {
+	return parseJsonObject(JSON.stringify(value));
+}
 
 export type Expect<T extends true> = T;
 export type Equal<A, B> =

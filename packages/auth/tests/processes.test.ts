@@ -14,13 +14,14 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { isJsonObject } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defineServers } from "../src/config.ts";
 import { credentialStore } from "../src/credentials.ts";
 import { createTokenSource } from "../src/token-source.ts";
-import { loginTokens } from "./helpers.ts";
+import { keyringEntry, loginTokens, readCredentialsFile } from "./helpers.ts";
 
 const script = join(import.meta.dirname, "fixtures", "tokens.ts");
 const cleanup: Array<() => void> = [];
@@ -270,10 +271,10 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		);
 		expect(await Promise.all([output(a!), output(b!)])).toEqual(["ok", "ok"]);
 		expect(keyWrites(keyring)).toBe(1);
-		const document = JSON.parse(readFileSync(credentialsFile(), "utf8"));
+		const document = readCredentialsFile(credentialsFile());
 		expect(document.encryption).toEqual({
 			kind: "aes-256-gcm",
-			keyId: JSON.parse(readFileSync(keyring, "utf8")).keyId,
+			keyId: keyringEntry(readFileSync(keyring, "utf8")).keyId,
 			keyring: "bun-secrets",
 		});
 		// The default profile logged in before the keyring and stayed plaintext; its expired
@@ -295,8 +296,11 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 		const login = child(runtime, ["login", as.issuer, "acme", "b", keyring, "300"], root);
 		const use = child(runtime, ["use", as.issuer, "acme", "default"], root);
 		expect(await Promise.all([output(login), output(use)])).toEqual(["ok", "ok"]);
-		const document = JSON.parse(readFileSync(credentialsFile(), "utf8"));
-		expect(Object.values(document.currentProfile)).toEqual(["default"]);
+		const { currentProfile } = readCredentialsFile(credentialsFile());
+		if (!isJsonObject(currentProfile)) {
+			throw new Error("The file holds no profile choice");
+		}
+		expect(Object.values(currentProfile)).toEqual(["default"]);
 		const reader = child(runtime, ["read", as.issuer, "acme", "b", keyring], root);
 		expect(await output(reader)).toBe("AT_b");
 	}, 90_000);

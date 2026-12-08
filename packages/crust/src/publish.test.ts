@@ -529,14 +529,12 @@ describe("publish manifest validation", () => {
 				{ stageDir: tmpDir, tag: "bootstrap" },
 				{ stdout, stderr },
 			);
+			// `unknown`, because Vitest types its matchers `any`, which would make each expected call `any[]`.
+			const viewArgs: unknown = expect.arrayContaining(["view"]);
 			// The lookup always collects (its stdout is parsed). Only publish keeps the terminal, and
 			// its stdout goes to stderr: stdout is the command's, and under --json holds only JSON.
 			expect(runProcess.mock.calls.filter(([, args]) => args?.[0] === "view")).toEqual(
-				manifest.publishOrder.map((dir) => [
-					npm,
-					expect.arrayContaining(["view"]),
-					{ cwd: join(tmpDir, dir) },
-				]),
+				manifest.publishOrder.map((dir) => [npm, viewArgs, { cwd: join(tmpDir, dir) }]),
 			);
 			expect(runProcess.mock.calls.filter(([, args]) => args?.[0] === "publish")).toEqual(
 				manifest.publishOrder.map((dir) => [

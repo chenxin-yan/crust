@@ -22,7 +22,7 @@ function recordingOutput(isTTY = true) {
 		raw: "",
 		output: Object.assign(
 			new Writable({
-				write(chunk, _encoding, callback) {
+				write(chunk: Buffer | string, _encoding, callback) {
 					recorded.raw += chunk.toString();
 					callback();
 				},

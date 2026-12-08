@@ -1,5 +1,6 @@
 import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -125,9 +126,17 @@ describe("schema", () => {
 	it("describes the root command without a path", async () => {
 		const { stdout } = await captureExecute(buildCli(), ["schema"]);
 
-		expect(Object.keys(JSON.parse(stdout))).toEqual(["input"]);
+		const described = parseJsonText(stdout);
+		if (
+			!isJsonObject(described) ||
+			!isJsonObject(described.input) ||
+			!isJsonObject(described.input.properties)
+		) {
+			throw new Error(`Expected an input schema with properties: ${stdout}`);
+		}
+		expect(Object.keys(described)).toEqual(["input"]);
 		// Extension flags such as --help and --llms are no command input.
-		expect(Object.keys(JSON.parse(stdout).input.properties)).toEqual([]);
+		expect(Object.keys(described.input.properties)).toEqual([]);
 	});
 
 	it("returns the schema as the run() result", async () => {

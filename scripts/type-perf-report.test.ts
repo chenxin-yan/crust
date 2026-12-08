@@ -124,7 +124,14 @@ describe("type performance report", () => {
 
 			expect(result.stdout + result.stderr).toBe("");
 			expect(result.exitCode).toBe(0);
-			const measured = JSON.parse(readFileSync(output, "utf8"));
+			const measured = parseTypePerfReport(readFileSync(output, "utf8"));
+			const count = (fixture: keyof TypePerfReport["instantiations"]) => {
+				const instantiations = measured.instantiations[fixture];
+				if (typeof instantiations !== "number") {
+					throw new Error(`${fixture} did not compile: ${instantiations.error}`);
+				}
+				return instantiations;
+			};
 			expect(Object.keys(measured.instantiations)).toEqual([
 				"10",
 				"100",
@@ -134,17 +141,13 @@ describe("type performance report", () => {
 				"60 Contexts in one call",
 				"60 Extensions in one call",
 			]);
-			expect(measured.instantiations[10]).toBeGreaterThan(0);
-			expect(measured.instantiations["50 in one .add()"]).toBeGreaterThan(0);
-			expect(measured.instantiations["60 Contexts in one call"]).toBeGreaterThan(
-				measured.instantiations[10],
-			);
-			expect(measured.instantiations["60 Extensions in one call"]).toBeGreaterThan(
-				measured.instantiations[10],
-			);
-			expect(measured.instantiations[100]).toBeGreaterThan(measured.instantiations[10]);
-			expect(measured.instantiations[200]).toBeGreaterThan(measured.instantiations[100]);
-			expect(measured.instantiations[400]).toBeGreaterThan(measured.instantiations[200]);
+			expect(count("10")).toBeGreaterThan(0);
+			expect(count("50 in one .add()")).toBeGreaterThan(0);
+			expect(count("60 Contexts in one call")).toBeGreaterThan(count("10"));
+			expect(count("60 Extensions in one call")).toBeGreaterThan(count("10"));
+			expect(count("100")).toBeGreaterThan(count("10"));
+			expect(count("200")).toBeGreaterThan(count("100"));
+			expect(count("400")).toBeGreaterThan(count("200"));
 			expect(Object.keys(measured.checkSeconds)).toEqual(Object.keys(measured.instantiations));
 			expect(measured.checkSeconds[400]).toBeGreaterThan(0);
 			expect(measured.typescriptVersion).toBeTruthy();
@@ -174,7 +177,7 @@ describe("type performance report", () => {
 			const tolerated = await measure(root, output, "--allow-compile-errors");
 			expect(tolerated.stdout + tolerated.stderr).toBe("");
 			expect(tolerated.exitCode).toBe(0);
-			expect(JSON.parse(readFileSync(output, "utf8")).instantiations).toEqual({
+			expect(parseTypePerfReport(readFileSync(output, "utf8")).instantiations).toEqual({
 				10: { error: "TS2305" },
 				100: { error: "TS2305" },
 				200: { error: "TS2305" },

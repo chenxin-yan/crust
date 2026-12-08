@@ -2,6 +2,7 @@ import type { JsonObject } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { parseJsonObject } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
@@ -581,7 +582,10 @@ describe("parseCommandInput", () => {
 			.args({ name: "__proto__", type: "string" })
 			.flags({ constructor: { type: "string" } })
 			.snapshot();
-		const input = parseCommandInput(snapshot, JSON.parse('{"__proto__":"p","constructor":"c"}'));
+		const input = parseCommandInput(
+			snapshot,
+			parseJsonObject('{"__proto__":"p","constructor":"c"}'),
+		);
 		expect(Object.hasOwn(input.args!, "__proto__")).toBe(true);
 		expect(input.args!["__proto__"]).toBe("p");
 		expect(input.flags!["constructor"]).toBe("c");

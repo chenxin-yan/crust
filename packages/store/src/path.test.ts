@@ -10,11 +10,11 @@ import type { PlatformEnv } from "./path.ts";
 // ────────────────────────────────────────────────────────────────────────────
 
 function pathError(message: string) {
-	return expect.objectContaining({
+	return {
 		name: "CrustStoreError",
 		code: "PATH",
 		message: expect.stringContaining(message),
-	});
+	};
 }
 
 type EnvOverrides = { homedir?: string } & Record<string, string | undefined>;
@@ -40,18 +40,24 @@ function win32Env({
 
 describe("appName validation", () => {
 	it("should reject whitespace-only appName", () => {
-		expect(() => configDir("   ", linuxEnv())).toThrow(pathError("non-empty"));
+		expect(() => configDir("   ", linuxEnv())).toThrow(
+			expect.objectContaining(pathError("non-empty")),
+		);
 	});
 
 	it.each(["my/app", String.raw`my\app`])(
 		"should reject appName %j with path separators",
 		(appName) => {
-			expect(() => configDir(appName, linuxEnv())).toThrow(pathError("path separators"));
+			expect(() => configDir(appName, linuxEnv())).toThrow(
+				expect.objectContaining(pathError("path separators")),
+			);
 		},
 	);
 
 	it.each([".", ".."])("should reject appName %j", (appName) => {
-		expect(() => configDir(appName, linuxEnv())).toThrow(pathError('"." or ".."'));
+		expect(() => configDir(appName, linuxEnv())).toThrow(
+			expect.objectContaining(pathError('"." or ".."')),
+		);
 	});
 });
 
@@ -79,7 +85,7 @@ describe("configDir", () => {
 		it("should reject a relative or empty home directory instead of returning a relative path", () => {
 			for (const homedir of ["relative", ""]) {
 				expect(() => configDir("my-cli", linuxEnv({ homedir }))).toThrow(
-					pathError("set HOME or XDG_CONFIG_HOME to an absolute path"),
+					expect.objectContaining(pathError("set HOME or XDG_CONFIG_HOME to an absolute path")),
 				);
 			}
 		});
@@ -124,7 +130,7 @@ describe("configDir", () => {
 
 		it("should reject a relative home directory", () => {
 			expect(() => configDir("my-cli", win32Env({ homedir: String.raw`Users\testuser` }))).toThrow(
-				pathError("set USERPROFILE or APPDATA to an absolute path"),
+				expect.objectContaining(pathError("set USERPROFILE or APPDATA to an absolute path")),
 			);
 		});
 
@@ -134,7 +140,7 @@ describe("configDir", () => {
 				join(String.raw`C:\Users\testuser`, "AppData", "Roaming", "my-cli"),
 			);
 			expect(() => configDir("my-cli", win32Env({ homedir: String.raw`\Users\testuser` }))).toThrow(
-				pathError("set USERPROFILE or APPDATA to an absolute path"),
+				expect.objectContaining(pathError("set USERPROFILE or APPDATA to an absolute path")),
 			);
 		});
 	});
@@ -147,7 +153,7 @@ describe("configDir", () => {
 				homedir: "/home/user",
 			};
 
-			expect(() => configDir("my-cli", env)).toThrow(pathError("freebsd"));
+			expect(() => configDir("my-cli", env)).toThrow(expect.objectContaining(pathError("freebsd")));
 		});
 	});
 });
@@ -200,12 +206,14 @@ describe("isFullyQualified", () => {
 describe("resolveStorePath", () => {
 	describe("dirPath validation", () => {
 		it("should reject relative dirPath", () => {
-			expect(() => resolveStorePath("relative/path", "config")).toThrow(pathError("absolute"));
+			expect(() => resolveStorePath("relative/path", "config")).toThrow(
+				expect.objectContaining(pathError("absolute")),
+			);
 		});
 
 		it("should reject dirPath ending in .json", () => {
 			expect(() => resolveStorePath("/absolute/path/config.json", "config")).toThrow(
-				pathError(".json"),
+				expect.objectContaining(pathError(".json")),
 			);
 		});
 
@@ -218,7 +226,7 @@ describe("resolveStorePath", () => {
 			"should reject a Windows-style dirPath outside Windows",
 			() => {
 				expect(() => resolveStorePath(String.raw`C:\Users\test\config-dir`, "config")).toThrow(
-					pathError("absolute"),
+					expect.objectContaining(pathError("absolute")),
 				);
 			},
 		);
@@ -227,7 +235,7 @@ describe("resolveStorePath", () => {
 	describe("name parameter", () => {
 		it("should reject name ending with .json", () => {
 			expect(() => resolveStorePath("/home/user/.config/my-cli", "auth.json")).toThrow(
-				pathError(".json"),
+				expect.objectContaining(pathError(".json")),
 			);
 		});
 	});

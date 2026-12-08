@@ -9,9 +9,11 @@ import type { Server, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { busAnswers, keyrings, sessionBusAddress } from "../src/keyring.ts";
+import { defined } from "./helpers.ts";
 
 const cleanup: Array<() => void> = [];
 const deadlineMs = keyrings.deadlineMs;
@@ -301,9 +303,18 @@ describe.runIf(process.platform === "linux")("the session bus probe", () => {
 		const lines = out
 			.trim()
 			.split("\n")
-			.map((line) => JSON.parse(line));
+			.map((line) => {
+				const step = parseJsonText(line);
+				if (!isJsonObject(step)) {
+					throw new Error(`The fixture printed a line that is not a step: ${line}`);
+				}
+				return step;
+			});
 		expect(lines).toContainEqual({ timer: expect.any(Number) });
-		const result = lines.find((line) => "status" in line);
+		const result = defined(
+			lines.find((line) => "status" in line),
+			"a line with the store's status",
+		);
 		expect(result.status).toEqual({
 			kind: "file",
 			encryption: "plaintext",
@@ -311,6 +322,6 @@ describe.runIf(process.platform === "linux")("the session bus probe", () => {
 			plaintextRecords: 0,
 		});
 		expect(result.ms).toBeLessThan(3000);
-		expect(lines[0].timer).toBeLessThan(500);
+		expect(defined(lines[0], "a first line").timer).toBeLessThan(500);
 	}, 30_000);
 });

@@ -125,11 +125,10 @@ it("rejects dynamically named Extension commands that collide with another root 
 		configured++;
 		return c.action(() => "app");
 	});
-	const collision = (name: string) =>
-		expect.objectContaining({
-			code: "DEFINITION",
-			details: { subject: "command", name, reason: "command-collision" },
-		});
+	const collision = (name: string) => ({
+		code: "DEFINITION",
+		details: { subject: "command", name, reason: "command-collision" },
+	});
 	// Structural so differently shaped apps share one check; `run()` takes any path here.
 	type Prepared = {
 		snapshot(): Promise<CommandSnapshot>;
@@ -137,8 +136,11 @@ it("rejects dynamically named Extension commands that collide with another root 
 		execute(options: ExecuteOptions): Promise<number>;
 	};
 	const expectCollision = async (app: Prepared, name: string) => {
-		await expect(app.snapshot()).rejects.toThrow(collision(name));
-		expect(await app.run(["deploy"])).toMatchObject({ status: "failed", error: collision(name) });
+		await expect(app.snapshot()).rejects.toThrow(expect.objectContaining(collision(name)));
+		expect(await app.run(["deploy"])).toMatchObject({
+			status: "failed",
+			error: expect.objectContaining(collision(name)),
+		});
 		const stderr: Array<string> = [];
 		const originalExitCode = process.exitCode;
 		try {

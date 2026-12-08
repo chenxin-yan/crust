@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { throughJson } from "../../tests/helpers.ts";
 import { defineExtension } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { ArgExtras, CommandExtras, FlagExtras, FlagsDef, ValueFlagExtras } from "../types.ts";
@@ -108,8 +109,7 @@ describe("snapshotCommand", () => {
 		expect(snapshot.flags.port?.required).toBe(true);
 		expect(snapshot.flags.mode).not.toHaveProperty("required");
 		expect(snapshot.flags.plain).not.toHaveProperty("inputSchema");
-		// oxlint-disable-next-line unicorn/prefer-structured-clone -- checks what survives JSON, which `structuredClone` does not model.
-		expect(JSON.parse(JSON.stringify(snapshot)).args).toEqual(snapshot.args);
+		expect(throughJson(snapshot).args).toEqual(snapshot.args);
 	});
 
 	it("shows a schema that validates asynchronously or throws on a missing value as optional", async () => {

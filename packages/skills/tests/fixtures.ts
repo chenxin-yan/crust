@@ -1,6 +1,6 @@
 import type {
+	AnyCommandDefinition,
 	ArgDef,
-	CommandDefinition,
 	CommandSectionInput,
 	CommandSnapshot,
 	FlagDef,
@@ -65,7 +65,7 @@ export function makeCommand(opts: CommandFixture): CommandFixture {
 	return opts;
 }
 
-function fixtureDefinition(fixture: CommandFixture): CommandDefinition<any, any, any, any> {
+function fixtureDefinition(fixture: CommandFixture): AnyCommandDefinition {
 	const { name, ...meta } = fixture.meta;
 	return defineCommand(name, meta, (command) => {
 		const configured = command

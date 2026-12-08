@@ -8,6 +8,8 @@ import {
 	reapBoundedProcesses,
 	runBoundedProcess,
 } from "../packages/crust/tests/bounded-process.ts";
+import { isJsonObject, parseJsonText } from "../packages/utils/src/json.ts";
+import type { JsonObject, JsonValue } from "../packages/utils/src/json.ts";
 
 const testRoot = join(tmpdir(), `package-size-report-${process.pid}`);
 const fixtureRoot = join(testRoot, "fixture");
@@ -120,11 +122,29 @@ function run(cmd: Array<string>, errorCode?: string, tree?: Record<string, Manif
 	return runBoundedProcess("bun", [reportScript, ...cmd], { env, timeout: 4000 });
 }
 
+/** The object a report holds under `key`, or an error that names the key. */
+function entry(report: JsonValue, key: string): JsonObject {
+	const value = isJsonObject(report) ? report[key] : undefined;
+	if (!isJsonObject(value)) {
+		throw new Error(`Expected an object at ${key}, found ${JSON.stringify(value)}`);
+	}
+	return value;
+}
+
+/** The bundled size of one consumer fixture, or an error that names the fixture. */
+function bytes(consumers: JsonObject, fixture: string): number {
+	const size = consumers[fixture];
+	if (typeof size !== "number") {
+		throw new Error(`Expected a size for ${fixture}, found ${JSON.stringify(size)}`);
+	}
+	return size;
+}
+
 async function runJson(cmd: Array<string>) {
 	const result = await run(cmd);
 	expect(result.stderr).toBe("");
 	expect(result.exitCode).toBe(0);
-	return JSON.parse(result.stdout);
+	return parseJsonText(result.stdout);
 }
 
 describe("sizes", () => {
@@ -144,15 +164,15 @@ describe("sizes", () => {
 		writePackage(fixtureRoot, "d", { name: "@fixture/d", "x-unpacked": 1 });
 
 		const sizes = await runJson(["sizes", fixtureRoot]);
-		expect(sizes["@fixture/a"]).toEqual({
+		expect(entry(sizes, "@fixture/a")).toEqual({
 			entries: {},
 			consumers: {},
 			tarball: 1,
 			unpacked: 100,
 			footprint: 111,
 		});
-		expect(sizes["@fixture/b"].footprint).toBe(11);
-		expect(sizes["@fixture/c"].footprint).toBe(1000);
+		expect(entry(sizes, "@fixture/b").footprint).toBe(11);
+		expect(entry(sizes, "@fixture/c").footprint).toBe(1000);
 	});
 
 	it("bundles consumer fixtures against the given root's artifacts", async () => {
@@ -161,14 +181,14 @@ describe("sizes", () => {
 		writeFakeCore(otherRoot, 2000);
 
 		const sizes = await runJson(["sizes", fixtureRoot]);
-		const small = sizes["@crustjs/core"].consumers;
-		const large = (await runJson(["sizes", otherRoot]))["@crustjs/core"].consumers;
+		const small = entry(entry(sizes, "@crustjs/core"), "consumers");
+		const large = entry(entry(await runJson(["sizes", otherRoot]), "@crustjs/core"), "consumers");
 		expect(Object.keys(small).toSorted()).toEqual(["cli", "error-only", "tooling-docs"]);
 		for (const fixture of ["error-only", "tooling-docs"]) {
-			expect(small[fixture]).toBeGreaterThan(0);
-			expect(large[fixture]).toBeGreaterThan(small[fixture] + 1000);
+			expect(bytes(small, fixture)).toBeGreaterThan(0);
+			expect(bytes(large, fixture)).toBeGreaterThan(bytes(small, fixture) + 1000);
 		}
-		expect(sizes["@fixture/package"].consumers).toEqual({});
+		expect(entry(sizes, "@fixture/package").consumers).toEqual({});
 	});
 });
 
@@ -206,7 +226,7 @@ describe("sizes-published", () => {
 			"node_modules/@fixture/d/package.json": manifest("@fixture/d", 1),
 		});
 		expect(result.stderr).toBe("");
-		expect(JSON.parse(result.stdout)["@fixture/package"].footprint).toBe(113);
+		expect(entry(parseJsonText(result.stdout), "@fixture/package").footprint).toBe(113);
 	});
 });
 

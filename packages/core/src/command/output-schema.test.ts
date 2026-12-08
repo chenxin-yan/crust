@@ -3,7 +3,7 @@ import type { StandardJSONSchema, StandardSchema, StandardTyped } from "@crustjs
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { executeCrust } from "../../tests/helpers.ts";
+import { executeCrust, throughJson } from "../../tests/helpers.ts";
 import { Crust, CrustError, declareOutput, defineExtension } from "../index.ts";
 import type { InvocationOutcome } from "../index.ts";
 import { standardJsonSchema } from "../tooling.ts";
@@ -264,8 +264,7 @@ describe("CommandSnapshot.outputSchema", () => {
 			additionalProperties: false,
 		});
 		expect(snapshot.subCommands.count!.outputSchema).toMatchObject({ type: "number" });
-		// oxlint-disable-next-line unicorn/prefer-structured-clone -- checks what survives JSON, which `structuredClone` does not model.
-		expect(JSON.parse(JSON.stringify(snapshot)).outputSchema).toEqual(snapshot.outputSchema);
+		expect(throughJson(snapshot).outputSchema).toEqual(snapshot.outputSchema);
 	});
 
 	it("is plain JSON data, without the converter's non-enumerable keys", async () => {
@@ -319,8 +318,7 @@ describe("CommandSnapshot.output", () => {
 		expect(snapshot.output).toBe(true);
 		expect("outputSchema" in snapshot).toBe(false);
 		expect("output" in snapshot.subCommands.plain!).toBe(false);
-		// oxlint-disable-next-line unicorn/prefer-structured-clone -- checks what survives JSON, which `structuredClone` does not model.
-		expect(JSON.parse(JSON.stringify(snapshot)).output).toBe(true);
+		expect(throughJson(snapshot).output).toBe(true);
 	});
 
 	it("reaches routed and pending-child invocation snapshots", async () => {

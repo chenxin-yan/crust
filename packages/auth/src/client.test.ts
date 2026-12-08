@@ -26,6 +26,7 @@ import {
 	metadataFor,
 	noKeyring,
 	rawRequest,
+	readCredentialsFile,
 	restoreTerminal,
 	settle,
 	tempApp,
@@ -728,9 +729,9 @@ describe("the stored login", () => {
 			}),
 			{ resource },
 		);
-		const { records } = JSON.parse(readFileSync(join(dir, "credentials.json"), "utf8"));
+		const { records } = readCredentialsFile(join(dir, "credentials.json"));
 		expect(
-			Object.values(records).map((record) => (record as { resource?: unknown }).resource),
+			Object.values(records).map((record) => (isJsonObject(record) ? record.resource : undefined)),
 		).toEqual([resource]);
 		expect(await auth.token()).toMatchObject({ value: "AT2" });
 		expect(tokenRequests().map((request) => request.body.get("grant_type"))).toEqual([
@@ -954,7 +955,7 @@ describe("storage", () => {
 		});
 		await auth.login({ onUrl: browser().onUrl, onCode: noCode, onWarning });
 		const text = readFileSync(join(dir, "credentials.json"), "utf8");
-		expect(JSON.parse(text).encryption).toEqual({
+		expect(readCredentialsFile(join(dir, "credentials.json")).encryption).toEqual({
 			kind: "aes-256-gcm",
 			keyId: keyring.entry(app)!.keyId,
 			keyring: "napi-keyring",
@@ -1301,8 +1302,16 @@ function profiled(options: { env?: string; profilesEnv?: string } = {}) {
 	}
 	const signIn = (client: Pick<typeof auth, "login">) =>
 		client.login({ onUrl: browser().onUrl, onCode: noCode });
-	const document = () => JSON.parse(readFileSync(join(world.dir, "credentials.json"), "utf8"));
-	return { ...world, auth, signIn, document };
+	const document = () => readCredentialsFile(join(world.dir, "credentials.json"));
+	/** The profile choices the file stores, by server. */
+	const chosen = () => {
+		const { currentProfile } = document();
+		if (!isJsonObject(currentProfile)) {
+			throw new Error("The file holds no profile choice");
+		}
+		return currentProfile;
+	};
+	return { ...world, auth, signIn, document, chosen };
 }
 
 describe("profiles", () => {
@@ -1339,7 +1348,7 @@ describe("profiles", () => {
 		expect(await rejection(auth.token())).toMatchObject({ reason: "missing" });
 		await auth.login({ onUrl: browser().onUrl, onCode: noCode });
 		await auth.logout();
-		const file = JSON.parse(readFileSync(join(dir, "credentials.json"), "utf8"));
+		const file = readCredentialsFile(join(dir, "credentials.json"));
 		expect(file.currentProfile).toBe("work");
 		const profiledAuth = createAuth({
 			app,
@@ -1375,9 +1384,9 @@ describe("profiles", () => {
 		options.clientId = "other";
 		options.apiOrigins.push("https://elsewhere.example");
 		await auth.profile("work").login({ onUrl: browser().onUrl, onCode: noCode });
-		const { records } = JSON.parse(readFileSync(join(world.dir, "credentials.json"), "utf8"));
+		const { records } = readCredentialsFile(join(world.dir, "credentials.json"));
 		expect(
-			Object.values(records).map((record) => (record as { identity: unknown }).identity),
+			Object.values(records).map((record) => (isJsonObject(record) ? record.identity : undefined)),
 		).toEqual([{ issuer: world.issuer, clientId: "cli", profile: "work", apiOrigins: [API] }]);
 		expect(await auth.profiles.list()).toEqual([{ name: "work", current: true }]);
 	});
@@ -1622,7 +1631,7 @@ describe("profiles", () => {
 
 	it("use() remembers a profile with a login, and refuses one without, writing nothing", async () => {
 		const keyring = fakeKeyring();
-		const { auth, signIn, document, dir } = profiled();
+		const { auth, signIn, document, chosen, dir } = profiled();
 		await signIn(auth.profile("work"));
 		await signIn(auth.profile("gone"));
 		await auth.profile("gone").logout();
@@ -1644,12 +1653,12 @@ describe("profiles", () => {
 		expect((await auth.token()).value).toBe("AT1");
 		// The file stays encrypted; the remembered profile is not a secret.
 		expect(document().encryption).toMatchObject({ kind: "aes-256-gcm" });
-		expect(Object.values(document().currentProfile)).toEqual(["work"]);
+		expect(Object.values(chosen())).toEqual(["work"]);
 		expect(keyring.writes()).toBe(1);
 	});
 
 	it("use() keeps every stored choice, one keyed `__proto__` included", async () => {
-		const { auth, signIn, document, app } = profiled();
+		const { auth, signIn, chosen, app } = profiled();
 		await signIn(auth.profile("work"));
 		const internals = credentialStoreInternals(credentialStore({ app }));
 		await internals.update((stored) => ({
@@ -1657,10 +1666,10 @@ describe("profiles", () => {
 			currentProfile: JSON.parse('{"__proto__":"other"}'),
 		}));
 		await auth.profiles.use("work");
-		const chosen = document().currentProfile;
-		expect(Object.keys(chosen)).toHaveLength(2);
-		expect(Object.getOwnPropertyDescriptor(chosen, "__proto__")?.value).toBe("other");
-		expect(Object.values(chosen)).toContain("work");
+		const choices = chosen();
+		expect(Object.keys(choices)).toHaveLength(2);
+		expect(Object.getOwnPropertyDescriptor(choices, "__proto__")?.value).toBe("other");
+		expect(Object.values(choices)).toContain("work");
 	});
 
 	it("the current profile survives other profiles' refreshes and logouts, and its own logout clears it", async () => {
@@ -1680,7 +1689,7 @@ describe("profiles", () => {
 	});
 
 	it("a login makes its profile the current one, in the write that stores it", async () => {
-		const { auth, signIn, document } = profiled({ profilesEnv: "ACME_PROFILE" });
+		const { auth, signIn, chosen } = profiled({ profilesEnv: "ACME_PROFILE" });
 		vi.stubEnv("ACME_PROFILE", "");
 		const current = async () => (await auth.status()).profile;
 		await signIn(auth.profile("work"));
@@ -1697,7 +1706,7 @@ describe("profiles", () => {
 		expect(await current()).toEqual({ name: "ci", via: "current" });
 		// The current profile's own login keeps it.
 		await signIn(auth);
-		expect(Object.values(document().currentProfile)).toEqual(["ci"]);
+		expect(Object.values(chosen())).toEqual(["ci"]);
 		expect(await auth.profiles.list()).toEqual([
 			{ name: "ci", current: true },
 			{ name: "octocat", current: false },

@@ -5,12 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
+import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import type { McpLaunch } from "../src/index.ts";
+import { jsonObject } from "./helpers.ts";
 
 const fixture = new URL("./fixtures/cli.ts", import.meta.url).pathname;
 // Source mode runs the fixture on Bun, so its config names Bun's own executable.
@@ -134,8 +136,11 @@ describe("stdio serving through execute()", () => {
 		const replies = createInterface({ input: child.stdout });
 		const request = async (id: number, method: string, params: JsonObject) => {
 			child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
-			const [reply] = await once(replies, "line");
-			return JSON.parse(reply);
+			const [reply]: Array<unknown> = await once(replies, "line");
+			if (typeof reply !== "string") {
+				throw new Error(`Expected a line in reply to ${method}`);
+			}
+			return jsonObject(parseJsonText(reply), `the reply to ${method}`);
 		};
 		const clientInfo = { name: "test", version: "0.0.0" };
 		const discovered = await request(1, "server/discover", {
@@ -162,7 +167,7 @@ describe("stdio serving through execute()", () => {
 			`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
 		);
 		const listed = await request(3, "tools/list", {});
-		expect(listed.result.tools).toHaveLength(3);
+		expect(jsonObject(listed.result, "the tools/list result").tools).toHaveLength(3);
 		// The fields 2026-07-28 requires stay off a 2025-11-25 session.
 		expect(listed.result).not.toHaveProperty("resultType");
 		child.stdin.end();

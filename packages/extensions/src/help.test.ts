@@ -2,6 +2,7 @@ import { stripVTControlCharacters } from "node:util";
 
 import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
+import { parseJsonText } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { help, renderHelp } from "./help.ts";
@@ -676,7 +677,11 @@ describe("help", () => {
 		expect(typed.status === "completed" && stripAnsi(typed.result ?? "")).toContain("app db");
 		const asJson = await captureExecute(app.extend(json()), ["help", "db", "--json"]);
 		expect(asJson.stderr).toBe("");
-		expect(stripAnsi(JSON.parse(asJson.stdout))).toContain("migrate (m)  Run migrations");
+		const helpText = parseJsonText(asJson.stdout);
+		if (typeof helpText !== "string") {
+			throw new Error(`Expected the help text as a JSON string: ${asJson.stdout}`);
+		}
+		expect(stripAnsi(helpText)).toContain("migrate (m)  Run migrations");
 		const withoutCommand = await captureExecute(
 			new Crust("app")
 				.extend(help())

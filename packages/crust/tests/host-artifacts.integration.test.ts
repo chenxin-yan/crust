@@ -24,7 +24,7 @@ import { buildCommand } from "../src/commands/build.ts";
 import { readPublishManifest } from "../src/publish.ts";
 import type { BuildRuntime } from "../src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
-import { hostTarget, readJsonObject } from "./helpers.ts";
+import { hostTarget, packageVersion, readJsonObject } from "./helpers.ts";
 
 // Shared by every mode: dispatch (required arg + flag), a bare-specifier
 // dependency that exists only in the source project, and a shipped asset.
@@ -220,11 +220,7 @@ describe("host artifact acceptance", () => {
 			// Fail, not skip: CI must build the workspace dists before this suite.
 			statSync(join(dir, "dist"));
 			if (name === "core") {
-				const { version } = readJsonObject(join(dir, "package.json"));
-				if (typeof version !== "string") {
-					throw new Error(`${dir} has no version`);
-				}
-				coreVersion = version;
+				coreVersion = packageVersion(dir);
 			}
 			// pnpm rewrites workspace ranges as on publish.
 			const packed = await run(

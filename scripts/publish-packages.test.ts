@@ -18,6 +18,7 @@ import {
 	reapBoundedProcesses,
 	runBoundedProcess,
 } from "../packages/crust/tests/bounded-process.ts";
+import { isStringArray, parseJsonText } from "../packages/utils/src/json.ts";
 
 let root: string;
 let artifacts: string;
@@ -100,7 +101,13 @@ function calls(): Array<Array<string>> {
 		.trim()
 		.split("\n")
 		.filter(Boolean)
-		.map((line) => JSON.parse(line));
+		.map((line) => {
+			const argv = parseJsonText(line);
+			if (!isStringArray(argv)) {
+				throw new Error(`Expected a recorded npm call to be an array of strings, got ${line}`);
+			}
+			return argv;
+		});
 }
 
 describe("repository release upload", () => {

@@ -132,15 +132,18 @@ afterEach(async () => {
 	await rm(dir, { recursive: true, force: true });
 });
 
+/** The object a lock record's text holds. */
+function parseRecord(text: string): JsonObject {
+	const record = parseJsonText(text);
+	if (!isJsonObject(record)) {
+		throw new Error(`Expected a lock record: ${text}`);
+	}
+	return record;
+}
+
 /** The record this process writes for a lock it holds right now. */
 async function ownRecord(): Promise<JsonObject> {
-	return withLock(path, async () => {
-		const record = parseJsonText(readFileSync(lockPath, "utf8"));
-		if (!isJsonObject(record)) {
-			throw new Error(`Expected a lock record at ${lockPath}`);
-		}
-		return record;
-	});
+	return withLock(path, async () => parseRecord(readFileSync(lockPath, "utf8")));
 }
 
 /** A lock record of this process with `changes` applied, written at `file`. Takes the lock to learn the record. */
@@ -447,7 +450,7 @@ describe("withLock", () => {
 				details: {
 					path: `${lockPath}.recover`,
 					verdict: "dead",
-					owner: { ownerId: JSON.parse(recover).ownerId },
+					owner: { ownerId: parseRecord(recover).ownerId },
 					manualStep: expect.stringContaining(`delete ${lockPath}.recover`),
 				},
 			});
@@ -498,7 +501,7 @@ describe("withLock", () => {
 				details: {
 					path: `${lockPath}.recover`,
 					verdict: "dead",
-					owner: { ownerId: JSON.parse(recover).ownerId },
+					owner: { ownerId: parseRecord(recover).ownerId },
 				},
 			});
 			expect(readFileSync(lockPath, "utf8")).toBe(lock);
