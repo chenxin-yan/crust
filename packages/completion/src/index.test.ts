@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -117,6 +117,40 @@ describe("completion", () => {
 			]);
 			expect(stdout).toBe("");
 		});
+
+		// POSIX-only: a symbolic link needs a privilege on Windows.
+		it.skipIf(process.platform === "win32")(
+			"replaces a linked entry instead of writing through it",
+			async () => {
+				const outputDir = join(tmpDir, "completions");
+				await mkdir(outputDir);
+				const symlinked = join(tmpDir, "symlinked.txt");
+				const hardLinked = join(tmpDir, "hard-linked.txt");
+				await writeFile(symlinked, "keep");
+				await writeFile(hardLinked, "keep");
+				await symlink(symlinked, join(outputDir, "mycli.fish"));
+				await link(hardLinked, join(outputDir, "mycli"));
+
+				const app = buildCli();
+				await app.execute({ argv: ["completion", "fish", "--output-dir", outputDir] });
+
+				expect(await readFile(symlinked, "utf8")).toBe("keep");
+				expect(await readFile(hardLinked, "utf8")).toBe("keep");
+				const snapshot = await app.snapshot();
+				expect(await readFile(join(outputDir, "mycli.fish"), "utf8")).toBe(
+					await renderFishCompletion(snapshot),
+				);
+				expect(await readFile(join(outputDir, "mycli"), "utf8")).toBe(
+					await renderBashCompletion(snapshot),
+				);
+				expect((await readdir(outputDir)).toSorted()).toEqual([
+					"_mycli",
+					"mycli",
+					"mycli.fish",
+					"mycli.ps1",
+				]);
+			},
+		);
 	});
 });
 

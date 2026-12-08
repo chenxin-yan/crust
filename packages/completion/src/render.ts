@@ -50,19 +50,32 @@ export function renderCompletionScript(
 	return SHELL_RENDERERS[shell](spec, binName, version, command);
 }
 
-/** Write every supported shell's drop-in file into `outputDir`. */
+/** Write every supported shell's drop-in file into `outputDir`, an absolute path. */
 export async function writeCompletionFiles(
 	outputDir: string,
 	root: CommandSnapshot,
 	options: CompletionOptions,
 	shells: ReadonlyArray<CompletionShell>,
 ): Promise<void> {
-	const { mkdir, writeFile } = process.getBuiltinModule("node:fs/promises");
-	const { join, resolve } = process.getBuiltinModule("node:path");
-	const dir = resolve(outputDir);
+	const { mkdir, open, rename, rm } = process.getBuiltinModule("node:fs/promises");
+	const { join } = process.getBuiltinModule("node:path");
 	const files = renderCompletionFiles(root, options, shells);
-	await mkdir(dir, { recursive: true });
+	await mkdir(outputDir, { recursive: true });
 	for (const file of files) {
-		await writeFile(join(dir, file.path), file.content);
+		const path = join(outputDir, file.path);
+		// A new file renamed over the entry replaces a link there instead of writing to its target.
+		const tempPath = `${path}.${crypto.randomUUID()}.tmp`;
+		const handle = await open(tempPath, "wx");
+		try {
+			try {
+				await handle.writeFile(file.content);
+			} finally {
+				await handle.close();
+			}
+			await rename(tempPath, path);
+		} catch (error) {
+			await rm(tempPath, { force: true });
+			throw error;
+		}
 	}
 }
