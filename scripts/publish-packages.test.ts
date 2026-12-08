@@ -231,6 +231,25 @@ describe("repository release upload", () => {
 		expect(calls()).toEqual([]);
 	});
 
+	it("rejects a tarball with a second manifest npm would read as the root one", async () => {
+		// npm strips each entry's first path component, so other/package.json also lands on package.json.
+		const source = mkdtempSync(join(root, "archive-"));
+		for (const [dir, name] of [
+			["package", "@fixture/cli"],
+			["other", "@fixture/other"],
+		] as const) {
+			mkdirSync(join(source, dir));
+			writeFileSync(join(source, dir, "package.json"), JSON.stringify({ name, version: "1.0.0" }));
+		}
+		execFileSync("tar", ["-czf", join(artifacts, "3.tgz"), "-C", source, "package", "other"]);
+		for (const flags of [[], ["--dry-run"]]) {
+			const result = await run({}, flags);
+			expect(result.exitCode).not.toBe(0);
+			expect(result.stderr).toContain("exactly one package/package.json");
+		}
+		expect(calls()).toEqual([]);
+	});
+
 	it("rejects an unreadable tarball before any registry request", async () => {
 		writeFileSync(join(artifacts, "3.tgz"), "@fixture/cli");
 		for (const flags of [[], ["--dry-run"]]) {

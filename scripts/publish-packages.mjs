@@ -247,7 +247,21 @@ async function readInventory(directory) {
 			throw new Error(`Release artifact must be a regular file: ${pkg.file}`);
 		}
 		// npm publishes the identity packed in the archive, so it must be the inventory's.
-		// Read to stdout, never extracted; a duplicate entry fails to parse.
+		// npm drops each entry's first path component and reads the root package.json, so
+		// count every entry that could land there; a non-plain nested path counts too.
+		const listing = await runCommand(["tar", "-tzf", file]);
+		const manifests = listing.stdout.split("\n").filter((name) => {
+			const rest = name.split("/").slice(1);
+			return (
+				rest.at(-1)?.endsWith("package.json") &&
+				(rest.length === 1 ||
+					rest.some((part) => part === "" || part === "." || part === ".." || /[:\\]/.test(part)))
+			);
+		});
+		if (manifests.length !== 1 || manifests[0] !== "package/package.json") {
+			throw new Error(`${pkg.file} must contain exactly one package/package.json manifest.`);
+		}
+		// Read to stdout, never extracted.
 		const { stdout } = await runCommand(["tar", "-xzOf", file, "package/package.json"]);
 		/** @type {any} */
 		let packed;
