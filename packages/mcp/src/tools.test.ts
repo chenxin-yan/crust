@@ -1,5 +1,6 @@
 import { completion } from "@crustjs/completion";
 import { Crust, defineCommand } from "@crustjs/core";
+import type { CommandSnapshot } from "@crustjs/core";
 import { confirmation, help, json, jsonInput, schema } from "@crustjs/extensions";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -99,6 +100,35 @@ describe("toolsFromSnapshot", () => {
 		// A hidden command is still a real command.
 		expect(toolsFromSnapshot(snapshot, { include: [["secret"]] }).map((tool) => tool.name)).toEqual(
 			["deploy"],
+		);
+	});
+
+	// Reading past a built CLI's command metadata loads the module a lazy command is in.
+	it("reads only the metadata of a hidden or mcp: false command", async () => {
+		const snapshot = await new Crust("cli")
+			.extend(mcp())
+			.add(defineCommand("deploy", (c) => c.action(noop)))
+			.add(defineCommand("secret", { hidden: true }, (c) => c.action(noop)))
+			.add(defineCommand("local", { mcp: false }, (c) => c.action(noop)))
+			.snapshot();
+		const metadataOnly = (command: CommandSnapshot): CommandSnapshot =>
+			new Proxy(command, {
+				get(target, key) {
+					if (key !== "meta") {
+						throw new Error(`read ${String(key)} of ${target.meta.name}`);
+					}
+					return target.meta;
+				},
+			});
+		const { secret, local, ...rest } = snapshot.subCommands;
+		const guarded = {
+			...snapshot,
+			subCommands: { ...rest, secret: metadataOnly(secret!), local: metadataOnly(local!) },
+		};
+		expect(toolsFromSnapshot(guarded).map((tool) => tool.name)).toEqual(["deploy"]);
+		expect(toolsFromSnapshot(guarded, { include: [["deploy"]] })).toHaveLength(1);
+		expect(() => toolsFromSnapshot(guarded, { include: [["deploy", "x"], ["nope"]] })).toThrow(
+			'Unknown MCP include paths "deploy x", "nope"',
 		);
 	});
 
