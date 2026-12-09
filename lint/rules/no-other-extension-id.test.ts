@@ -18,6 +18,10 @@ writeFileSync(
 	join(dir, "namespace-extension.ts"),
 	'import * as core from "@crustjs/core";\nimport { SKILLS } from "./namespace-id.ts";\nexport const skills = core.defineExtension(SKILLS).factory(render);',
 );
+writeFileSync(
+	join(dir, "wrapped-extension.ts"),
+	'import { WRAPPED } from "./wrapped-id.ts";\nexport const wrapped = defineExtension(WRAPPED!).factory(render);',
+);
 // A comment is not a definition: `completion.ts` below stays invalid.
 writeFileSync(
 	join(dir, "commented.ts"),
@@ -39,8 +43,17 @@ tester.run("no-other-extension-id", noOtherExtensionId, {
 			filename: join(dir, "namespace-id.ts"),
 			code: 'export const SKILLS = "crust:skills";',
 		},
+		{
+			name: "an exported id behind wrappers, which a module beside it passes to defineExtension() behind a wrapper",
+			filename: join(dir, "wrapped-id.ts"),
+			code: 'export const WRAPPED = "crust:wrapped" as const;',
+		},
 		'import * as core from "@crustjs/core";\nexport const search = core.defineExtension("crust:search").factory(find);',
 		'import { defineExtension as define } from "@crustjs/core";\nconst SEARCH = "crust:search";\nexport const search = define(SEARCH).factory(find);',
+		'const ID = "crust:search" as const;\nexport const search = defineExtension(ID).factory(find);',
+		'export const search = defineExtension("crust:search" satisfies string).factory(find);',
+		'const ID = ("crust:search" as const)!;\nexport const search = defineExtension(<string>ID).factory(find);',
+		"const extension = defineExtension(`crust:config:${name}` as const);",
 		"const sections = [{ only: [help] }];",
 		'const scheme = "https://crust.dev";',
 	],
@@ -75,6 +88,11 @@ tester.run("no-other-extension-id", noOtherExtensionId, {
 			name: "an exported constant no module beside it defines an Extension with",
 			filename: join(dir, "completion.ts"),
 			code: 'export const HELP = "crust:help";\nconst sections = [{ only: [HELP] }];',
+			errors: 1,
+		},
+		{
+			name: "an id behind a TypeScript wrapper outside a definition",
+			code: 'const sections = [{ only: ["crust:help" as const] }];',
 			errors: 1,
 		},
 		{

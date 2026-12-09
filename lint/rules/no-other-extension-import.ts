@@ -1,29 +1,37 @@
 import { defineRule } from "vite-plus/lint/plugins";
 import type { ESTree } from "vite-plus/lint/plugins";
 
-import { exportName, extensionIds, importedModule } from "../define-extension.ts";
+import { exportName, extensionIds, importedBinding, importedModule } from "../define-extension.ts";
 import type { Module } from "../define-extension.ts";
 
-/** Whether `statement`, an export without a source, exports `name`. */
-function exportsHere(statement: ESTree.ExportNamedDeclaration, name: string): boolean {
+/** The local name `statement`, an export without a source, exports as `name`; `undefined` if none. */
+function localExported(statement: ESTree.ExportNamedDeclaration, name: string): string | undefined {
 	const { declaration } = statement;
 	if (declaration?.type === "VariableDeclaration") {
 		return declaration.declarations.some(
 			(declarator) => declarator.id.type === "Identifier" && declarator.id.name === name,
-		);
+		)
+			? name
+			: undefined;
 	}
 	if (declaration !== null) {
-		return (
-			"id" in declaration && declaration.id?.type === "Identifier" && declaration.id.name === name
-		);
+		return "id" in declaration &&
+			declaration.id?.type === "Identifier" &&
+			declaration.id.name === name
+			? name
+			: undefined;
 	}
-	return statement.specifiers.some((specifier) => exportName(specifier.exported) === name);
+	const specifier = statement.specifiers.find(
+		(candidate) => exportName(candidate.exported) === name,
+	);
+	return specifier && exportName(specifier.local);
 }
 
 /**
  * The ids of the Extensions defined in the module that declares `module`'s export `name`, followed
- * through `export { name } from` and `export * from` a relative module; `undefined` when `module`
- * has no such export.
+ * through `export { name } from` and `export * from` a relative module, and through an import that
+ * `module` exports again (`import { name } from …; export { name }`, renamed or as its default);
+ * `undefined` when `module` has no such export.
  */
 function idsBehind(
 	module: Module,
@@ -34,11 +42,19 @@ function idsBehind(
 		return undefined;
 	}
 	seen.add(module.path);
+	/** The ids behind the local `local` that `module` exports: its import's, else `module`'s own. */
+	function idsOfLocal(local: string | undefined): Set<string> {
+		const imported = local === undefined ? undefined : importedBinding(module, local);
+		return imported === undefined
+			? extensionIds(module)
+			: (idsBehind(imported.module, imported.name, seen) ?? extensionIds(imported.module));
+	}
 	for (const statement of module.program.body) {
 		if (statement.type === "ExportNamedDeclaration") {
 			if (statement.source === null) {
-				if (exportsHere(statement, name)) {
-					return extensionIds(module);
+				const local = localExported(statement, name);
+				if (local !== undefined) {
+					return idsOfLocal(local);
 				}
 				continue;
 			}
@@ -47,7 +63,7 @@ function idsBehind(
 			);
 			if (specifier !== undefined) {
 				const from = importedModule(module, statement.source.value);
-				return from && idsBehind(from, exportName(specifier.local), seen);
+				return from && (idsBehind(from, exportName(specifier.local), seen) ?? extensionIds(from));
 			}
 		} else if (statement.type === "ExportAllDeclaration" && statement.exported === null) {
 			const from = importedModule(module, statement.source.value);
@@ -56,7 +72,9 @@ function idsBehind(
 				return ids;
 			}
 		} else if (statement.type === "ExportDefaultDeclaration" && name === "default") {
-			return extensionIds(module);
+			return idsOfLocal(
+				statement.declaration.type === "Identifier" ? statement.declaration.name : undefined,
+			);
 		}
 	}
 	return undefined;
@@ -115,14 +133,19 @@ function passedToUseOrExtend(identifier: ESTree.Node): boolean {
  * relative module that defines an Extension with another id, and uses that value, or a member of
  * it, other than as an argument of `.use()` or `.extend()`, called or not. The same id is the same
  * Extension, as `skillFiles()` shares `skills()`'s. An import resolves through the re-exports of
- * relative modules (an `index.ts`) to the module that declares it. Each module is read as a syntax
- * tree: a `defineExtension()` call is one by its imported name or as a namespace's member
- * (`core.defineExtension()`), and an id is compared by its string, read from the literal or from a
- * top-level `const` the module declares or imports.
+ * relative modules (an `index.ts`) to the module that declares it: `export { a as b } from`,
+ * `export * from`, and an import the module exports again, by name, renamed or as its default.
+ * Each module is read as a syntax tree: a `defineExtension()` call is one by its imported name or
+ * as a namespace's member (`core.defineExtension()`), and an id is compared by its string, read
+ * from the literal or from a top-level `const` the module declares or imports, inside `as`,
+ * `satisfies`, `!` and parentheses.
  *
  * Not checked: a package import (`@crustjs/extensions`), a dynamic `import()`, a specifier that
- * names no file (`./helpers` for `helpers/index.ts`), and a namespace import used whole rather than
- * through its members. An id held anywhere but a top-level `const` counts as its module's own.
+ * names no file (`./helpers` for `helpers/index.ts`), a namespace import used whole rather than
+ * through its members, and a namespace exported again (`export * as ns from`, or
+ * `import * as ns …; export { ns }`), which counts as the exporting module's own. An id held
+ * anywhere but a top-level `const`, or reaching its `const` through a re-export or a default
+ * export, counts as its module's own, so that import fails.
  */
 export const noOtherExtensionImport = defineRule({
 	meta: {

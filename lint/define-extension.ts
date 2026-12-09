@@ -40,6 +40,63 @@ export function exportName(node: ESTree.ModuleExportName): string {
 	return node.type === "Literal" ? node.value : node.name;
 }
 
+/** A wrapper that leaves its expression's value unchanged: `x as T`, `x satisfies T`, `x!`, `<T>x`, `(x)`. */
+export function isValueWrapper(
+	node: ESTree.Node | null | undefined,
+): node is
+	| ESTree.TSAsExpression
+	| ESTree.TSSatisfiesExpression
+	| ESTree.TSNonNullExpression
+	| ESTree.TSTypeAssertion
+	| ESTree.ParenthesizedExpression {
+	return (
+		node?.type === "TSAsExpression" ||
+		node?.type === "TSSatisfiesExpression" ||
+		node?.type === "TSNonNullExpression" ||
+		node?.type === "TSTypeAssertion" ||
+		node?.type === "ParenthesizedExpression"
+	);
+}
+
+/** `node` inside its value wrappers. */
+export function unwrapped(node: ESTree.Node): ESTree.Node {
+	let inner = node;
+	while (isValueWrapper(inner)) {
+		inner = inner.expression;
+	}
+	return inner;
+}
+
+/**
+ * Where `module` imports its local `name` from: the module and the export read there, `"default"`
+ * for a default import. `undefined` when `name` is not imported, comes from a package, or is a
+ * namespace.
+ */
+export function importedBinding(
+	module: Module,
+	name: string,
+): { readonly module: Module; readonly name: string } | undefined {
+	for (const statement of module.program.body) {
+		const binding =
+			statement.type === "ImportDeclaration"
+				? statement.specifiers.find((specifier) => specifier.local.name === name)
+				: undefined;
+		if (statement.type === "ImportDeclaration" && binding !== undefined) {
+			const from =
+				binding.type === "ImportNamespaceSpecifier"
+					? undefined
+					: importedModule(module, statement.source.value);
+			return (
+				from && {
+					module: from,
+					name: binding.type === "ImportSpecifier" ? exportName(binding.imported) : "default",
+				}
+			);
+		}
+	}
+	return undefined;
+}
+
 /** Each node under `node`, depth first. */
 function* nodes(node: unknown): Generator<ESTree.Node> {
 	if (Array.isArray(node)) {
@@ -106,17 +163,11 @@ export function defineExtensionArguments(module: Module): Array<ESTree.Node> {
 
 /** The string a top-level `const` named `name` holds in `module`, declared there or imported from a relative module. */
 function constValue(module: Module, name: string): string | undefined {
+	const imported = importedBinding(module, name);
+	if (imported !== undefined) {
+		return constValue(imported.module, imported.name);
+	}
 	for (const statement of module.program.body) {
-		if (statement.type === "ImportDeclaration") {
-			const specifier = statement.specifiers.find(
-				(binding) => binding.type === "ImportSpecifier" && binding.local.name === name,
-			);
-			if (specifier?.type === "ImportSpecifier") {
-				const from = importedModule(module, statement.source.value);
-				return from && constValue(from, exportName(specifier.imported));
-			}
-			continue;
-		}
 		const declaration =
 			statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
 		if (declaration?.type === "VariableDeclaration" && declaration.kind === "const") {
@@ -132,11 +183,12 @@ function constValue(module: Module, name: string): string | undefined {
 }
 
 /**
- * The id a `defineExtension()` argument in `module` stands for: a string or template as written, or
+ * The id a `defineExtension()` argument in `module` stands for, inside any value wrappers: a string or template as written, or
  * the string a top-level `const` holds, declared in the module or imported from a relative module.
  * Else the argument qualified by the module's path, which matches no other module's id.
  */
-function idValue(argument: ESTree.Node, module: Module): string {
+function idValue(wrapped: ESTree.Node, module: Module): string {
+	const argument = unwrapped(wrapped);
 	if (argument.type === "Literal" && typeof argument.value === "string") {
 		return argument.value;
 	}

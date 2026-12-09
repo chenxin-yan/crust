@@ -33,6 +33,10 @@ const modules = {
 		'/** See defineExtension("crust:example") for usage. */\nexport function documented() {}',
 	"core-namespace.ts":
 		'import * as core from "@crustjs/core";\nexport const peer = core.defineExtension("crust:peer").factory(print);\nexport function peerHelper() {}',
+	"relay.ts":
+		'import { renderHelpFor } from "./help.ts";\nimport { jsonRequested as requested } from "./json.ts";\nimport { textOutput } from "./text-output.ts";\nexport { renderHelpFor, requested as jsonRequested, textOutput };\nexport { withTypedColorFlag as colored } from "./no-color.ts";\nexport default renderHelpFor;',
+	"wrapped-id.ts":
+		'const ID = "crust:search" as const;\nexport const searchPart = defineExtension((ID satisfies string)!).factory(print);\nexport function searchHelper() {}',
 	"helpers/index.ts":
 		'export const json = defineExtension("crust:json").factory(print);\nexport function jsonRequested() {}',
 };
@@ -102,6 +106,16 @@ tester.run("no-other-extension-import", noOtherExtensionImport, {
 			code: 'import type { JsonOptions } from "./json.ts";\nimport { type HelpOptions } from "./help.ts";\nexport const search = defineExtension("crust:search").factory((extension, options: JsonOptions & HelpOptions) => extension);',
 		},
 		{
+			name: "a neutral helper imported and exported again by an index",
+			filename,
+			code: 'import { textOutput } from "./relay.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.render(textOutput));',
+		},
+		{
+			name: "a module that defines the same id behind TypeScript wrappers",
+			filename,
+			code: 'import { searchHelper } from "./wrapped-id.ts";\nexport const search = defineExtension("crust:search" as const).factory((extension) => extension.onError(() => searchHelper()));',
+		},
+		{
 			name: "a neutral helper through an index that also re-exports an Extension",
 			filename,
 			code: 'import { output } from "./index.ts";\nimport { renderHelp } from "./barrel.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.render(output(renderHelp)));',
@@ -151,6 +165,17 @@ tester.run("no-other-extension-import", noOtherExtensionImport, {
 			filename,
 			code: 'import * as peer from "./help.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.onError(() => peer.renderHelpFor()));',
 			errors: [{ message: /`peer` comes from `.\/help.ts`/ }],
+		},
+		{
+			name: "helpers an index imports and exports again: by name, renamed, and as its default",
+			filename,
+			code: 'import relayed, { colored, jsonRequested, renderHelpFor } from "./relay.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.onError(() => [relayed(), colored(), jsonRequested(), renderHelpFor()]));',
+			errors: [
+				{ message: /`relayed` comes from `.\/relay.ts`/ },
+				{ message: /`colored` comes from `.\/relay.ts`/ },
+				{ message: /`jsonRequested` comes from `.\/relay.ts`/ },
+				{ message: /`renderHelpFor` comes from `.\/relay.ts`/ },
+			],
 		},
 		{
 			name: "a helper re-exported by name from an index",

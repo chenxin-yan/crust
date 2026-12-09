@@ -9,7 +9,9 @@ import {
 	defineExtensionNames,
 	exportName,
 	isDefineExtension,
+	isValueWrapper,
 	readModule,
+	unwrapped,
 } from "../define-extension.ts";
 
 const ID_PREFIX = "crust:";
@@ -35,18 +37,29 @@ function definedBeside(filename: string, name: string): boolean {
 					: [],
 			),
 		);
-		return defineExtensionArguments(sibling).some(
-			(argument) => argument.type === "Identifier" && locals.has(argument.name),
-		);
+		return defineExtensionArguments(sibling).some((argument) => {
+			const id = unwrapped(argument);
+			return id.type === "Identifier" && locals.has(id.name);
+		});
 	});
+}
+
+/** `node` with the value wrappers around it (`as const`, `satisfies`, `!`, parentheses): the expression its parent reads. */
+function wrapped(node: ESTree.Node): ESTree.Node {
+	let outer = node;
+	while (isValueWrapper(outer.parent) && outer.parent.expression === outer) {
+		outer = outer.parent;
+	}
+	return outer;
 }
 
 /** Whether `node` is the id argument of a `defineExtension(id)` call, `defineExtension` going by one of `names`. */
 function definesExtension(node: ESTree.Node, names: ReadonlySet<string>): boolean {
-	const call = node.parent;
+	const value = wrapped(node);
+	const call = value.parent;
 	return (
 		call?.type === "CallExpression" &&
-		call.arguments[0] === node &&
+		call.arguments[0] === value &&
 		isDefineExtension(call.callee, names)
 	);
 }
@@ -57,8 +70,8 @@ function definesExtension(node: ESTree.Node, names: ReadonlySet<string>): boolea
  * `defineExtension()`, or as the initializer of a `const` that is passed to `defineExtension()` in
  * the same file, or that is exported and passed to `defineExtension()` by a module in the same
  * directory that imports it by name (a package-local `id.ts`). `defineExtension` is recognized by
- * its imported name or as a namespace's member (`core.defineExtension()`). Not checked: a string
- * built at runtime.
+ * its imported name or as a namespace's member (`core.defineExtension()`), and an id or a constant
+ * passes inside `as`, `satisfies`, `!` and parentheses. Not checked: a string built at runtime.
  */
 export const noOtherExtensionId = defineRule({
 	meta: {
@@ -71,10 +84,11 @@ export const noOtherExtensionId = defineRule({
 			if (definesExtension(node, names)) {
 				return;
 			}
-			const declarator = node.parent;
+			const value = wrapped(node);
+			const declarator = value.parent;
 			if (
 				declarator?.type === "VariableDeclarator" &&
-				declarator.init === node &&
+				declarator.init === value &&
 				declarator.parent.type === "VariableDeclaration" &&
 				declarator.parent.kind === "const" &&
 				(context.sourceCode
