@@ -281,24 +281,24 @@ describe("spinner — process output", () => {
 
 describe("spinner — output resolution", () => {
 	it("writes the default output through Core's stderr writer and reads its TTY state from fd 2", () => {
-		const output: Array<string> = [];
+		const stderrWrites: Array<string> = [];
 		stubTerminalFds((fd) => fd === 2);
 		// The shared writer targets fd 2, or `process.stderr` on Windows.
 		if (process.platform === "win32") {
 			vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
-				output.push(Buffer.from(chunk).toString("utf8"));
+				stderrWrites.push(Buffer.from(chunk).toString("utf8"));
 				return true;
 			});
 		} else {
-			stubWriteSync((_fd, bytes) => output.push(bytes.toString("utf8")), 2);
+			stubWriteSync((_fd, bytes) => stderrWrites.push(bytes.toString("utf8")), 2);
 		}
 		try {
 			const handle = spinner({ message: "Default", sigint: false });
 			handle.start();
 			handle.stop();
 
-			expect(output).toContain("\u001B[?25l");
-			expect(output.at(-1)).toBe("\u001B[?25h");
+			expect(stderrWrites).toContain("\u001B[?25l");
+			expect(stderrWrites.at(-1)).toBe("\u001B[?25h");
 		} finally {
 			vi.restoreAllMocks();
 		}
