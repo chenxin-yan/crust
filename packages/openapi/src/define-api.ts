@@ -722,7 +722,9 @@ function apiExtension(
 				return undefined;
 			}
 			if (Error.isError(error)) {
-				error.message = failure.message;
+				// Not an assignment: a DOMException's or a frozen error's `message` cannot be written, and a
+				// throwing hook would end the onError chain; the printer still shows why.
+				Reflect.set(error, "message", failure.message);
 			}
 			return () => ctx.stderr(`Error: ${failure.message}`);
 		});

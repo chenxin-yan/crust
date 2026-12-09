@@ -996,6 +996,33 @@ describe("spec data files", () => {
 		});
 		expect(helpAsJson.exitCode).toBe(2);
 	});
+
+	it("print why for an error whose message cannot be written, and run the onError hooks after it", async () => {
+		built.dir = join(root, "not-built");
+		const missing = `Error: api: the OpenAPI data was not found at "${join(built.dir, "openapi", "index.json")}". Run \`crust build\` first, and ship its "openapi" directory with the CLI.`;
+		// A DOMException's `message` is a getter without a setter, as a timed-out fetch() rejects with.
+		for (const failure of [
+			new DOMException("timed out", "TimeoutError"),
+			Object.freeze(new Error("frozen")),
+		]) {
+			const seen: Array<unknown> = [];
+			const failing = defineExtension("failing").setup(() => {
+				throw failure;
+			});
+			const probe = defineExtension("probe").onError((error) => void seen.push(error));
+			const acme = chained();
+			const app = new Crust("acme")
+				.extend(failing, acme.extension, probe)
+				.add(...acme.commands, defineCommand("ping", (cmd) => cmd.action(() => "pong")));
+
+			expect(await captureExecute(app, ["ping"])).toEqual({
+				stdout: "",
+				stderr: `${missing}\n`,
+				exitCode: 1,
+			});
+			expect(seen).toEqual([failure]);
+		}
+	});
 });
 
 const bareOp = (operationId: string) => ({ operationId, responses: ok() });
