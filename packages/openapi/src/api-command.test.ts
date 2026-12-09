@@ -579,6 +579,23 @@ describe("api <path>", () => {
 		]);
 	});
 
+	it("prints its data and returns no result without a Renderer", async () => {
+		stubFetch(() => new Response('[{"name":"ada"}]\n'));
+		const request = await buildApp().run(["api"], { args: { path: "/users" } });
+		const list = await buildApp().run(["api"], { flags: { list: true } });
+
+		expect(request).toMatchObject({
+			status: "completed",
+			result: undefined,
+			stdout: '[{"name":"ada"}]\n',
+		});
+		expect(list).toMatchObject({
+			status: "completed",
+			result: undefined,
+			stdout: expect.stringContaining("DELETE /users/{id}\n"),
+		});
+	});
+
 	it("prints as without a Renderer whatever an unrelated --json flag says", async () => {
 		stubFetch(({ url }) =>
 			url.endsWith("/text")
