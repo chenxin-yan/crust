@@ -12,8 +12,6 @@ export { withLock } from "./lock.ts";
 export type { PlatformEnv } from "./path.ts";
 export { cacheDir, configDir, dataDir, stateDir } from "./path.ts";
 // Store
-export type { LockedFile, LockedFileOptions } from "./locked-file.ts";
-export { lockedFile } from "./locked-file.ts";
 export { fileLock, strictLock } from "./locked-store.ts";
 export type { StoreLock } from "./store-lock.ts";
 export { createStore } from "./store.ts";

@@ -5,11 +5,11 @@ import {
 	configDir,
 	CrustStoreError,
 	fileLock,
-	lockedFile,
 	stateDir,
 	strictLock,
 	withLock,
 } from "@crustjs/store";
+import { lockedFile, strictFile } from "@crustjs/store/file";
 
 //#region store
 const store = createStore({
@@ -40,9 +40,9 @@ await settings.patch({ verbose: true });
 await settings.update((current) => ({ ...current, theme: "dark" }));
 //#endregion
 
-//#region locked-file
-// A file another tool also writes, whose keys this CLI does not declare. Both must take its lock.
-const shared = lockedFile({ dirPath: configDir("my-cli"), name: "shared", lock: fileLock() });
+//#region file
+// A document whose format this package owns; every process that writes it takes its lock.
+const shared = lockedFile({ dirPath: configDir("my-cli"), name: "shared" });
 const held = await shared.read(); // the file's object, or undefined
 await shared.patch({ theme: "dark", legacy: undefined }); // set these keys; undefined removes one
 // The next whole document, decided from the file under its lock; undefined writes nothing.
@@ -50,6 +50,10 @@ await shared.update((current) =>
 	current === undefined ? undefined : { ...current, runs: Number(current.runs ?? 0) + 1 },
 );
 console.log(held);
+
+// Private, never taken from a process that may still run.
+const secrets = strictFile({ dirPath: stateDir("my-cli"), name: "secrets", timeoutMs: 10_000 });
+await secrets.remove();
 //#endregion
 
 //#region safe-read

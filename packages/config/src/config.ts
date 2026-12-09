@@ -481,13 +481,12 @@ export function defineConfig<
 			.join((await import("@crustjs/store")).configDir(name), userName);
 	/** The config file at `path`, which the store reads, locks and replaces. */
 	const fileAt = async (path: string) => {
-		const { fileLock, lockedFile } = await import("@crustjs/store");
+		const { lockedFile } = await import("@crustjs/store/file");
 		const pathModule = process.getBuiltinModule("node:path");
 		return lockedFile({
 			dirPath: pathModule.dirname(path),
 			name: pathModule.basename(path, `.${fileExtension}`),
 			format,
-			lock: fileLock(),
 		});
 	};
 	/** The settings the file at `path` holds; a missing file holds none. */

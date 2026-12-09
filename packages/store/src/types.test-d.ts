@@ -3,10 +3,10 @@
 import type { StandardSchema } from "@crustjs/utils/schema";
 import { z } from "zod";
 
+import { lockedFile, strictFile } from "./file.ts";
 import type { CrustStoreError, FieldType, StoreValidationErrorDetails } from "./index.ts";
 import { withLock } from "./lock.ts";
 import type { LockOptions } from "./lock.ts";
-import { lockedFile } from "./locked-file.ts";
 import { fileLock, strictLock } from "./locked-store.ts";
 import type { StoreLock } from "./store-lock.ts";
 import { createStore } from "./store.ts";
@@ -430,13 +430,16 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// lockedFile
+// lockedFile and strictFile
 // ────────────────────────────────────────────────────────────────────────────
 
 {
-	// @ts-expect-error -- a locked file takes a lock
-	lockedFile({ dirPath: "/tmp", name: "n" });
-	const file = lockedFile({ dirPath: "/tmp", name: "n", lock: fileLock() });
+	// @ts-expect-error -- the factory is the lock: a locked file takes no lock value
+	lockedFile({ dirPath: "/tmp", name: "n", lock: fileLock() });
+	// @ts-expect-error -- only a strict file waits with a timeout
+	lockedFile({ dirPath: "/tmp", name: "n", timeoutMs: 1 });
+	strictFile({ dirPath: "/tmp", name: "n", timeoutMs: 1 });
+	const file = lockedFile({ dirPath: "/tmp", name: "n" });
 	const patched = file.patch({ theme: "dark", legacy: undefined });
 	type _Patched = Expect<Equal<typeof patched, Promise<void>>>;
 	// @ts-expect-error -- patch takes the keys to set; a callback goes to update

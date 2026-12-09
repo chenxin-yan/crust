@@ -55,8 +55,11 @@ export type LockedMutations<Config> = Pick<
 	"write" | "update" | "patch" | "reset"
 >;
 
-/** @internal */
-export interface StoreLockRuntime {
+/**
+ * @internal A lock's file operations, without the typed store's mutations: what a whole file
+ * from `@crustjs/store/file` takes, so it is bundled without them.
+ */
+export interface FileLockRuntime {
 	/** A strict lock's store is private whatever `access` says. */
 	readonly private: boolean;
 	/** Runs before every read: a strict lock's directory and link checks. */
@@ -75,6 +78,10 @@ export interface StoreLockRuntime {
 	) => Promise<T>;
 	/** Removes the file at `filePath`, queued and locked as a write; no file is not an error. */
 	readonly remove: (filePath: string, signal: AbortSignal | undefined) => Promise<void>;
+}
+
+/** @internal */
+interface StoreLockRuntime extends FileLockRuntime {
 	/** The store's mutations, each queued within the process and holding the lock. */
 	readonly mutations: <Config>(core: StoreCore<Config>) => LockedMutations<Config>;
 }

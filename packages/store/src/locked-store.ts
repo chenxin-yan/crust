@@ -2,89 +2,29 @@
 // @crustjs/store — fileLock and strictLock: what a store gains with a lock
 // ────────────────────────────────────────────────────────────────────────────
 
-import { isErrnoException } from "@crustjs/utils/error";
-
 import { CrustStoreError } from "./errors.ts";
-import { checkDirectory, checkLockTimeout, withOperationLock } from "./lock.ts";
+import { advisoryRuntime, strictRuntime } from "./file-lock.ts";
 import type { LockOptions } from "./lock.ts";
 import { inFileOrder, withUnknownKeys } from "./merge.ts";
-import { deleteJson, refuseExposedFile, refuseSymlink, withFileLock } from "./persistence.ts";
 import { storeLock } from "./store-lock.ts";
-import type { LockedMutations, StoreCore, StoreLock, StoreLockRuntime } from "./store-lock.ts";
+import type { FileLockRuntime, LockedMutations, StoreCore, StoreLock } from "./store-lock.ts";
 import type { StoreFileObject, StoreMutationOptions } from "./types.ts";
 
-/** Tail of each store file's mutation queue, shared by every store instance in the process. */
-const mutationQueues = new Map<string, Promise<unknown>>();
-
-/**
- * Runs `task` after every mutation already queued for `filePath` settles, in call order.
- * An abort while queued rejects at once with `signal.reason`, and `task` never runs.
- */
-function enqueue<T>(
-	filePath: string,
-	task: () => Promise<T>,
-	signal: AbortSignal | undefined,
-): Promise<T> {
-	let started = false;
-	const run = (mutationQueues.get(filePath) ?? Promise.resolve()).then(() => {
-		started = true;
-		signal?.throwIfAborted();
-		return task();
-	});
-	const tail = run.catch(() => {});
-	mutationQueues.set(filePath, tail);
-	// The cleanup returns a boolean, so the detached chain never resolves with the caller's config.
-	void tail.then(() => mutationQueues.get(filePath) === tail && mutationQueues.delete(filePath));
-	if (signal === undefined) {
-		return run;
-	}
-	return new Promise<T>((resolve, reject) => {
-		const onAbort = () => {
-			if (!started) {
-				reject(signal.reason);
-			}
-		};
-		if (signal.aborted) {
-			onAbort();
-		}
-		signal.addEventListener("abort", onAbort, { once: true });
-		run.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-	});
-}
-
-type Write = StoreLockRuntime["write"];
-type Remove = StoreLockRuntime["remove"];
-
-/**
- * A lock's runtime from its `write` and `remove`, which hold the lock across processes: each is
- * queued here behind the earlier mutations of its file in the process.
- */
-function lockRuntime(
-	isPrivate: boolean,
-	beforeRead: StoreLockRuntime["beforeRead"],
-	checkFile: StoreLockRuntime["checkFile"],
-	write: Write,
-	remove: Remove,
-): StoreLockRuntime {
-	const queuedWrite: Write = (filePath, directoryMode, task, signal) =>
-		enqueue(filePath, () => write(filePath, directoryMode, task, signal), signal);
-	const queuedRemove: Remove = (filePath, signal) =>
-		enqueue(filePath, () => remove(filePath, signal), signal);
+/** A store's lock value: `runtime`, with the typed store's mutations over its `write` and `remove`. */
+function storeLockOf(runtime: FileLockRuntime): StoreLock {
 	return {
-		private: isPrivate,
-		beforeRead,
-		checkFile,
-		write: queuedWrite,
-		remove: queuedRemove,
-		mutations: (core) => lockedMutations(core, queuedWrite, queuedRemove),
+		[storeLock]: {
+			...runtime,
+			mutations: (core) => lockedMutations(core, runtime.write, runtime.remove),
+		},
 	};
 }
 
 /** The mutations of a store with a lock, over the lock's queued `write` and `remove`. */
 function lockedMutations<Config>(
 	core: StoreCore<Config>,
-	write: Write,
-	remove: Remove,
+	write: FileLockRuntime["write"],
+	remove: FileLockRuntime["remove"],
 ): LockedMutations<Config> {
 	const { filePath, fields, pruneUnknown } = core;
 
@@ -146,17 +86,7 @@ function lockedMutations<Config>(
  * For a file that must never lose an update, use {@link strictLock}.
  */
 export function fileLock(): StoreLock {
-	return {
-		[storeLock]: lockRuntime(
-			false,
-			undefined,
-			undefined,
-			(filePath, directoryMode, task, signal) =>
-				withFileLock(filePath, task, { operation: "write", directoryMode, signal }),
-			(filePath, signal) =>
-				withFileLock(filePath, () => deleteJson(filePath), { operation: "delete", signal }),
-		),
-	};
+	return storeLockOf(advisoryRuntime());
 }
 
 /**
@@ -182,48 +112,5 @@ export function fileLock(): StoreLock {
  * @throws {CrustStoreError} `DEFINITION` if `timeoutMs` is not a finite number of at least 0.
  */
 export function strictLock({ timeoutMs }: Pick<LockOptions, "timeoutMs"> = {}): StoreLock {
-	checkLockTimeout(timeoutMs);
-	const runLocked = <T>(
-		operation: "write" | "delete",
-		filePath: string,
-		task: () => Promise<T>,
-		signal: AbortSignal | undefined,
-	) =>
-		withOperationLock(
-			operation,
-			filePath,
-			async () => {
-				await refuseSymlink(filePath, operation);
-				return task();
-			},
-			{ signal, timeoutMs },
-		);
-	return {
-		[storeLock]: lockRuntime(
-			true,
-			async (filePath) => {
-				// A file in a directory others can write to may have been planted by them.
-				await checkDirectory(filePath, "read");
-				await refuseSymlink(filePath, "read");
-			},
-			refuseExposedFile,
-			(filePath, _directoryMode, task, signal) => runLocked("write", filePath, task, signal),
-			async (filePath, signal) => {
-				// No directory means no store file: the reset is complete, and none is created. It
-				// does not run the delete, which would be unlocked once another process creates the
-				// store. lstat, so a dangling link at the directory path still meets the directory
-				// checks.
-				const missing = await process
-					.getBuiltinModule("node:fs/promises")
-					.lstat(process.getBuiltinModule("node:path").dirname(filePath))
-					.then(
-						() => false,
-						(error: unknown) => isErrnoException(error) && error.code === "ENOENT",
-					);
-				if (!missing) {
-					await runLocked("delete", filePath, () => deleteJson(filePath), signal);
-				}
-			},
-		),
-	};
+	return storeLockOf(strictRuntime(timeoutMs));
 }
