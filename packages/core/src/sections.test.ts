@@ -43,6 +43,20 @@ describe("sectionsFor", () => {
 			{ title: "Notes", body: "A note" },
 		]);
 	});
+
+	it("keeps a merged section literal when either part is", () => {
+		expect(
+			sectionsFor(
+				[
+					{ title: "Setup", body: "Add this line:" },
+					{ title: "Setup", body: "source <(app completion bash)", literal: true },
+				],
+				terminal,
+			),
+		).toEqual([
+			{ title: "Setup", body: "Add this line:\nsource <(app completion bash)", literal: true },
+		]);
+	});
 });
 
 const section = <const T extends string>(title: T) => ({ title, body: `${title} body` }) as const;
@@ -124,6 +138,19 @@ describe("visibleSectionsFor", () => {
 const untypedAudience = (ids: Array<string>): never => ids as never;
 
 describe("normalizeSection", () => {
+	it("keeps literal only when it is true", () => {
+		const owner = { subject: "command", name: "cli" } as const;
+		expect(normalizeSection({ title: "T", body: "B", literal: true }, owner)).toEqual({
+			title: "T",
+			body: "B",
+			literal: true,
+		});
+		expect(normalizeSection({ title: "T", body: "B", literal: false }, owner)).toEqual({
+			title: "T",
+			body: "B",
+		});
+	});
+
 	// Untyped input can pass an empty or sparse audience; it is kept, not dereferenced.
 	it("keeps an empty or sparse audience from untyped input", () => {
 		const owner = { subject: "command", name: "cli" } as const;

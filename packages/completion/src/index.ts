@@ -340,8 +340,8 @@ const completionFactory: ExtensionFactory<
 				{
 					command: [subcommandName],
 					title: "Setup",
-					// Lines to copy: only help prints a body line by line.
-					only: ["crust:help"],
+					// Lines to copy, which a man page or Markdown would otherwise reflow.
+					literal: true,
 					body: [
 						"# bash, in ~/.bashrc",
 						`source <(${run} bash)`,

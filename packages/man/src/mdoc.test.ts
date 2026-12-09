@@ -274,6 +274,23 @@ describe("renderManPageMdoc", () => {
 		);
 	});
 
+	it("renders a literal section's lines as a literal display, as completion's Setup is", async () => {
+		const app = new Crust("demo", {
+			sections: [
+				{
+					title: "Setup",
+					literal: true,
+					body: "# bash, in ~/.bashrc\nsource <(demo completion bash)",
+				},
+			],
+		}).action(() => {});
+		const mdoc = renderManPageMdoc({ root: await app.snapshot(), section: 1 });
+
+		expect(mdoc).toContain(
+			".Sh SETUP\n.Bd -literal -offset indent\n# bash, in ~/.bashrc\nsource <(demo completion bash)\n.Ed",
+		);
+	});
+
 	it("escapes backslashes in plain-text descriptions, bodies and synopsis", async () => {
 		const app = new Crust("x", {
 			description: String.raw`Reads C:\tmp\x.ini, not \fBbold.`,

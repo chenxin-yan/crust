@@ -216,7 +216,11 @@ export function renderCommandPage(
 		);
 	}
 	for (const metadataSection of sectionsFor(command.sections, MAN)) {
-		lines.push(`.Sh ${shTitle(metadataSection.title)}`, ...bodyLines(metadataSection.body));
+		const body = bodyLines(metadataSection.body);
+		lines.push(
+			`.Sh ${shTitle(metadataSection.title)}`,
+			...(metadataSection.literal ? [".Bd -literal -offset indent", ...body, ".Ed"] : body),
+		);
 	}
 	const related = [...(parent ? [parent] : []), ...command.children.toSorted(byName)];
 	if (related.length > 0) {

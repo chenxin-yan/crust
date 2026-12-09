@@ -4,9 +4,22 @@
  * `text` starts or ends with a backtick or with spaces on both ends it would lose.
  */
 export function markdownCodeSpan(text: string): string {
-	const fence = "`".repeat(Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length)) + 1);
+	const fence = "`".repeat(longestBacktickRun(text) + 1);
 	const pad = /^`|`$|^ .*[^ ].* $/s.test(text) ? " " : "";
 	return fence + pad + text + pad + fence;
+}
+
+/**
+ * `text` as a fenced Markdown code block, for lines to keep as written: fenced by one backtick more
+ * than its longest run of them, and by at least three.
+ */
+export function markdownCodeBlock(text: string): string {
+	const fence = "`".repeat(Math.max(2, longestBacktickRun(text)) + 1);
+	return `${fence}\n${text}\n${fence}`;
+}
+
+function longestBacktickRun(text: string): number {
+	return Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
 }
 
 /**

@@ -177,6 +177,7 @@ Exit codes:
 
 - A section renders on its own command only, in every Extension that documents commands.
 - Limit it to some of them with `only` or `except`; see [`CommandSectionInput`](/docs/api/types#commandsectioninput).
+- Set `literal: true` when the body is lines to keep as written, such as commands to copy: a man page shows them as a literal display and Markdown as a code block, instead of reflowing them.
 - [Contexts](/docs/guide/contexts#documentation-owned-by-a-context) and [Extensions](/docs/guide/extensions#command-sections) can add sections too.
 
 ## Run commands from code

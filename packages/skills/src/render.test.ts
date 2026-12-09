@@ -654,6 +654,28 @@ describe("renderSkill", () => {
 			expect(deploy).not.toContain("hidden");
 		});
 
+		it("fences a literal section's body, longer than any run of backticks in it", async () => {
+			const cmd = makeCommand({
+				meta: {
+					name: "deploy",
+					sections: [
+						{
+							title: "Setup",
+							literal: true,
+							body: "# bash, in ~/.bashrc\nsource <(deploy completion bash)\necho ```",
+						},
+					],
+				},
+				run() {},
+			});
+
+			const deploy = expectTextContent(findFile(await render(cmd), "commands/deploy.md"));
+
+			expect(deploy).toContain(
+				"## Setup\n````\n# bash, in ~/.bashrc\nsource <(deploy completion bash)\necho ```\n````\n\n",
+			);
+		});
+
 		it("sorts subcommands and flags alphabetically", async () => {
 			const group = makeCommand({
 				meta: { name: "group" },

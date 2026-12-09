@@ -176,7 +176,7 @@ Empty interfaces that argument definitions, flag definitions, value-taking flag 
 
 <auto-type-table path="../../../../../packages/core/src/types.ts" name="CommandSectionInput" />
 
-A plain-text section, optionally scoped with `only` or `except` (never both) to a nonempty list of `SectionConsumer`s. A `SectionConsumer` is an Extension, or any value exposing its id at `.id`, such as the `help`, `man`, and `skills` Extension factories; an id string is also accepted, for a consumer that is not an Extension. `SectionAudience` is the `only` / `except` part alone.
+A plain-text section, optionally scoped with `only` or `except` (never both) to a nonempty list of `SectionConsumer`s. A `SectionConsumer` is an Extension, or any value exposing its id at `.id`, such as the `help`, `man`, and `skills` Extension factories; an id string is also accepted, for a consumer that is not an Extension. `SectionAudience` is the `only` / `except` part alone. `literal: true` marks the body as preformatted lines: help prints every body line by line, a man page puts it in a literal display, and the Markdown renderers in a fenced code block, so no renderer reflows it.
 
 ```ts
 import { help } from "@crustjs/extensions";

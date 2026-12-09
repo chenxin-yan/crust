@@ -8,7 +8,11 @@ import {
 	walkCommandDocumentation,
 } from "@crustjs/core/tooling";
 import type { DocumentationFlag } from "@crustjs/core/tooling";
-import { markdownCodeSpan, markdownFlagSpellings } from "@crustjs/utils/markdown";
+import {
+	markdownCodeBlock,
+	markdownCodeSpan,
+	markdownFlagSpellings,
+} from "@crustjs/utils/markdown";
 
 import { resolveCommand } from "./resolve-command.ts";
 import type { CommandSchema } from "./schema.ts";
@@ -100,7 +104,12 @@ export function renderCommandIndex(root: CommandSnapshot, consumer: string): str
 			lines.push(flagItem(flag));
 		}
 		for (const section of sectionsFor(doc.sections, consumer)) {
-			lines.push("", `### ${section.title}`, "", section.body);
+			lines.push(
+				"",
+				`### ${section.title}`,
+				"",
+				section.literal ? markdownCodeBlock(section.body) : section.body,
+			);
 		}
 	}
 	return lines.join("\n");

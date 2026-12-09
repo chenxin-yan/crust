@@ -27,7 +27,14 @@ export function sectionsFor(
 		const existing = merged.get(section.title);
 		merged.set(
 			section.title,
-			existing ? { title: section.title, body: `${existing.body}\n${section.body}` } : section,
+			existing
+				? {
+						title: section.title,
+						body: `${existing.body}\n${section.body}`,
+						// Literal if either is: prose kept as written still reads, reflowed lines do not.
+						...((existing.literal || section.literal) && { literal: true }),
+					}
+				: section,
 		);
 	}
 	return [...merged.values()];
@@ -81,7 +88,7 @@ export function normalizeSection(
 	section: CommandSectionInput,
 	owner: SectionOwner,
 ): CommandSection {
-	const { title, body, only, except } = section;
+	const { title, body, literal, only, except } = section;
 	if (
 		typeof __CRUST_BUILT__ === "undefined" &&
 		(!title.trim() || /[\r\n]/.test(title) || !body.trim())
@@ -101,6 +108,7 @@ export function normalizeSection(
 	return Object.freeze({
 		title,
 		body,
+		...(literal && { literal }),
 		...(only ? { only: audience(only) } : except ? { except: audience(except) } : {}),
 	});
 }
