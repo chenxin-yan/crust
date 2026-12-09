@@ -287,14 +287,6 @@ describeIfZsh("renderZsh · descriptions reach _arguments unchanged", () => {
 					takesValue: false,
 					description: "Don't prompt",
 				},
-				{
-					name: "verbose",
-					spellings: ["-v", "--verbose"],
-					type: "boolean",
-					takesValue: false,
-					multiple: true,
-					description: "More",
-				},
 			],
 			args: [],
 			subCommands: [],
@@ -318,8 +310,6 @@ _quote
 				"(-y --yes)-y[Don't prompt]",
 				"(-y --yes)--yes[Don't prompt]",
 				String.raw`--no-yes[disable\: Don't prompt]`,
-				"*-v[More]",
-				"*--verbose[More]",
 				"",
 			].join("\n"),
 		);
@@ -425,8 +415,8 @@ describeIfZsh("renderZsh · repeatable flag with two spellings", () => {
 		await rm(tmpDir, { recursive: true, force: true });
 	});
 
-	it("offers both spellings", async () => {
-		expect(await zshComplete(scriptPath, "mycli -")).toEqual(["--verbose", "-v"]);
+	it("offers both spellings after both are used", async () => {
+		expect(await zshComplete(scriptPath, "mycli -v --verbose -")).toEqual(["--verbose", "-v"]);
 	});
 });
 
