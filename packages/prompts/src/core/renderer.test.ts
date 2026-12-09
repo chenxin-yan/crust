@@ -627,8 +627,7 @@ describe("runPrompt", () => {
 		await tick();
 		harness.io.input.destroy(error);
 
-		const rejection = expect(promise).rejects;
-		await (error ? rejection.toBe(error) : rejection.toMatchObject({ name: "AbortError" }));
+		await expect(promise).rejects.toMatchObject(error ?? { name: "AbortError" });
 		expect(harness.screen()).toBe("✗ cancelled");
 		// Meaningful on the close row, where the one-shot "error" listener never fired.
 		expect(harness.io.input.listenerCount("error")).toBe(0);
