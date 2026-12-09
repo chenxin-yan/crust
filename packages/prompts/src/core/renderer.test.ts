@@ -607,30 +607,6 @@ describe("runPrompt", () => {
 		await promise;
 	});
 
-	it("rejects and releases the output when the input is destroyed while the prompt waits", async () => {
-		const harness = createPromptIO();
-		const promise = runPrompt({ ...submitOnKey, renderCancelled: () => "✗ cancelled" }, harness.io);
-		await tick();
-		harness.io.input.destroy();
-
-		await expect(promise).rejects.toMatchObject({ name: "AbortError" });
-		expect(harness.screen()).toBe("✗ cancelled");
-		const next = createPromptIO();
-		const reuse = runPrompt(submitOnKey, { input: next.io.input, output: harness.io.output });
-		next.keys("return");
-		expect(await reuse).toBe("done");
-	});
-
-	it("rejects with the input's error", async () => {
-		const harness = createPromptIO();
-		const promise = runPrompt(submitOnKey, harness.io);
-		const error = new Error("EIO");
-		harness.io.input.destroy(error);
-
-		await expect(promise).rejects.toBe(error);
-		expect(harness.io.input.listenerCount("error")).toBe(0);
-	});
-
 	it.each([
 		["fails", new Error("EIO")],
 		["closes before its end", undefined],
@@ -643,6 +619,7 @@ describe("runPrompt", () => {
 				...submitOnKey,
 				handleKey: () => pending.promise,
 				renderSubmitted: () => ((submitted = true), "late"),
+				renderCancelled: () => "✗ cancelled",
 			},
 			harness.io,
 		);
@@ -650,9 +627,11 @@ describe("runPrompt", () => {
 		await tick();
 		harness.io.input.destroy(error);
 
-		await expect(promise).rejects.toMatchObject(
-			error ? { message: "EIO" } : { name: "AbortError" },
-		);
+		const rejection = expect(promise).rejects;
+		await (error ? rejection.toBe(error) : rejection.toMatchObject({ name: "AbortError" }));
+		expect(harness.screen()).toBe("✗ cancelled");
+		// Meaningful on the close row, where the one-shot "error" listener never fired.
+		expect(harness.io.input.listenerCount("error")).toBe(0);
 		const next = createPromptIO();
 		const reuse = runPrompt(submitOnKey, { input: next.io.input, output: harness.io.output });
 		next.keys("return");
