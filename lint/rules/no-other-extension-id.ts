@@ -1,40 +1,53 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { readdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 import { defineRule } from "vite-plus/lint/plugins";
 import type { ESTree } from "vite-plus/lint/plugins";
 
-import { DEFINE_EXTENSION_CALL, isFile } from "../define-extension.ts";
+import {
+	defineExtensionArguments,
+	defineExtensionNames,
+	exportName,
+	isDefineExtension,
+	readModule,
+} from "../define-extension.ts";
 
 const ID_PREFIX = "crust:";
+const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 
-/** Whether a module beside `filename` imports `name` from it and passes it to `defineExtension()`. */
+/** Whether a module beside `filename` imports its export `name` and passes it to `defineExtension()`. */
 function definedBeside(filename: string, name: string): boolean {
 	const dir = dirname(filename);
-	const importsIt = new RegExp(
-		String.raw`\bfrom\s*["']\./${basename(filename).replaceAll(".", String.raw`\.`)}["']`,
-	);
-	const definesWithIt = new RegExp(
-		String.raw`${DEFINE_EXTENSION_CALL}${name.replaceAll("$", String.raw`\$`)}\b`,
-	);
 	return readdirSync(dir).some((entry) => {
 		const path = join(dir, entry);
-		if (path === filename || !isFile(path)) {
+		const sibling = path !== filename && SOURCE_FILE.test(entry) ? readModule(path) : undefined;
+		if (sibling === undefined) {
 			return false;
 		}
-		const text = readFileSync(path, "utf8");
-		return importsIt.test(text) && definesWithIt.test(text);
+		const locals = new Set(
+			sibling.program.body.flatMap((statement) =>
+				statement.type === "ImportDeclaration" && resolve(dir, statement.source.value) === filename
+					? statement.specifiers.flatMap((specifier) =>
+							specifier.type === "ImportSpecifier" && exportName(specifier.imported) === name
+								? [specifier.local.name]
+								: [],
+						)
+					: [],
+			),
+		);
+		return defineExtensionArguments(sibling).some(
+			(argument) => argument.type === "Identifier" && locals.has(argument.name),
+		);
 	});
 }
 
-/** Whether `node` is the id argument of a `defineExtension(id)` call. */
-function definesExtension(node: ESTree.Node): boolean {
+/** Whether `node` is the id argument of a `defineExtension(id)` call, `defineExtension` going by one of `names`. */
+function definesExtension(node: ESTree.Node, names: ReadonlySet<string>): boolean {
 	const call = node.parent;
 	return (
 		call?.type === "CallExpression" &&
-		call.callee.type === "Identifier" &&
-		call.callee.name === "defineExtension" &&
-		call.arguments[0] === node
+		call.arguments[0] === node &&
+		isDefineExtension(call.callee, names)
 	);
 }
 
@@ -43,7 +56,9 @@ function definesExtension(node: ESTree.Node): boolean {
  * depends on it by name. A string or template that starts with `crust:` passes as the argument of
  * `defineExtension()`, or as the initializer of a `const` that is passed to `defineExtension()` in
  * the same file, or that is exported and passed to `defineExtension()` by a module in the same
- * directory that imports it by name (a package-local `id.ts`). Not checked: a string built at runtime.
+ * directory that imports it by name (a package-local `id.ts`). `defineExtension` is recognized by
+ * its imported name or as a namespace's member (`core.defineExtension()`). Not checked: a string
+ * built at runtime.
  */
 export const noOtherExtensionId = defineRule({
 	meta: {
@@ -51,8 +66,9 @@ export const noOtherExtensionId = defineRule({
 		docs: { description: "Write an Extension's id only where the Extension is defined." },
 	},
 	create(context) {
+		const names = defineExtensionNames(context.sourceCode.ast);
 		function check(node: ESTree.StringLiteral | ESTree.TemplateLiteral, id: string): void {
-			if (definesExtension(node)) {
+			if (definesExtension(node, names)) {
 				return;
 			}
 			const declarator = node.parent;
@@ -64,7 +80,7 @@ export const noOtherExtensionId = defineRule({
 				(context.sourceCode
 					.getDeclaredVariables(declarator)
 					.some((variable) =>
-						variable.references.some((reference) => definesExtension(reference.identifier)),
+						variable.references.some((reference) => definesExtension(reference.identifier, names)),
 					) ||
 					(declarator.parent.parent?.type === "ExportNamedDeclaration" &&
 						declarator.id.type === "Identifier" &&

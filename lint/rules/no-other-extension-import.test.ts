@@ -26,6 +26,13 @@ const modules = {
 		'export const stamp = defineExtension<"version">("crust:stamp").factory(print);\nexport function stampOf() {}',
 	"local-id.ts":
 		'const ID = "crust:help";\nexport const help = defineExtension(ID).factory(render);\nexport function renderHelpFor() {}',
+	"index.ts":
+		'export { help, renderHelpFor } from "./help.ts";\nexport { textOutput as output } from "./text-output.ts";',
+	"barrel.ts": 'export * from "./json.ts";\nexport * from "./help-render.ts";',
+	"documented.ts":
+		'/** See defineExtension("crust:example") for usage. */\nexport function documented() {}',
+	"core-namespace.ts":
+		'import * as core from "@crustjs/core";\nexport const peer = core.defineExtension("crust:peer").factory(print);\nexport function peerHelper() {}',
 	"helpers/index.ts":
 		'export const json = defineExtension("crust:json").factory(print);\nexport function jsonRequested() {}',
 };
@@ -95,6 +102,21 @@ tester.run("no-other-extension-import", noOtherExtensionImport, {
 			code: 'import type { JsonOptions } from "./json.ts";\nimport { type HelpOptions } from "./help.ts";\nexport const search = defineExtension("crust:search").factory((extension, options: JsonOptions & HelpOptions) => extension);',
 		},
 		{
+			name: "a neutral helper through an index that also re-exports an Extension",
+			filename,
+			code: 'import { output } from "./index.ts";\nimport { renderHelp } from "./barrel.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.render(output(renderHelp)));',
+		},
+		{
+			name: "a helper whose doc comment shows a defineExtension() call",
+			filename,
+			code: 'import { documented } from "./documented.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.onError(() => documented()));',
+		},
+		{
+			name: "a module that names defineExtension() only in a comment",
+			filename,
+			code: '// Not an Extension: defineExtension("crust:search") lives elsewhere.\nimport { renderHelpFor } from "./help.ts";\nrenderHelpFor();',
+		},
+		{
 			// Bundler resolution reads `./helpers` as `helpers/index.ts`, which the rule does not follow.
 			name: "a directory import",
 			filename,
@@ -129,6 +151,36 @@ tester.run("no-other-extension-import", noOtherExtensionImport, {
 			filename,
 			code: 'import * as peer from "./help.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.onError(() => peer.renderHelpFor()));',
 			errors: [{ message: /`peer` comes from `.\/help.ts`/ }],
+		},
+		{
+			name: "a helper re-exported by name from an index",
+			filename,
+			code: 'import { renderHelpFor } from "./index.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.onError(() => renderHelpFor()));',
+			errors: [{ message: /`renderHelpFor` comes from `.\/index.ts`/ }],
+		},
+		{
+			name: "a helper re-exported with export *, called through a namespace import",
+			filename,
+			code: 'import * as all from "./barrel.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.onError(() => all.jsonRequested()));',
+			errors: [{ message: /`all` comes from `.\/barrel.ts`/ }],
+		},
+		{
+			name: "an Extension defined through a namespace import of Core",
+			filename,
+			code: 'import * as core from "@crustjs/core";\nimport { renderHelpFor } from "./help.ts";\nexport const search = core.defineExtension("crust:search").factory((extension) => extension.onError(() => renderHelpFor()));',
+			errors: [{ message: /`renderHelpFor` comes from `.\/help.ts`/ }],
+		},
+		{
+			name: "an Extension defined through a renamed import",
+			filename,
+			code: 'import { defineExtension as define } from "@crustjs/core";\nimport { renderHelpFor } from "./help.ts";\nexport const search = define("crust:search").factory((extension) => extension.onError(() => renderHelpFor()));',
+			errors: [{ message: /`renderHelpFor` comes from `.\/help.ts`/ }],
+		},
+		{
+			name: "a helper of a module that defines its Extension through a namespace import of Core",
+			filename,
+			code: 'import { peerHelper } from "./core-namespace.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.onError(() => peerHelper()));',
+			errors: [{ message: /`peerHelper` comes from `.\/core-namespace.ts`/ }],
 		},
 		{
 			name: "another Extension read as well as used",

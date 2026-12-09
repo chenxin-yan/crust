@@ -14,6 +14,15 @@ writeFileSync(
 	join(dir, "extension.ts"),
 	'import { MAN } from "./id.ts";\nexport const man = defineExtension<"version">(MAN).factory(render);',
 );
+writeFileSync(
+	join(dir, "namespace-extension.ts"),
+	'import * as core from "@crustjs/core";\nimport { SKILLS } from "./namespace-id.ts";\nexport const skills = core.defineExtension(SKILLS).factory(render);',
+);
+// A comment is not a definition: `completion.ts` below stays invalid.
+writeFileSync(
+	join(dir, "commented.ts"),
+	'import { HELP } from "./completion.ts";\n// defineExtension(HELP) is help\'s, not ours.',
+);
 
 tester.run("no-other-extension-id", noOtherExtensionId, {
 	valid: [
@@ -25,6 +34,13 @@ tester.run("no-other-extension-id", noOtherExtensionId, {
 			filename: join(dir, "id.ts"),
 			code: 'export const MAN = "crust:man";',
 		},
+		{
+			name: "a package-local id.ts whose Extension a module beside it defines through a namespace import",
+			filename: join(dir, "namespace-id.ts"),
+			code: 'export const SKILLS = "crust:skills";',
+		},
+		'import * as core from "@crustjs/core";\nexport const search = core.defineExtension("crust:search").factory(find);',
+		'import { defineExtension as define } from "@crustjs/core";\nconst SEARCH = "crust:search";\nexport const search = define(SEARCH).factory(find);',
 		"const sections = [{ only: [help] }];",
 		'const scheme = "https://crust.dev";',
 	],
