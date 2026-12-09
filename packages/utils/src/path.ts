@@ -93,9 +93,9 @@ export interface PathWalk {
 
 /**
  * Every entry the filesystem visits to resolve the absolute `path`, one component at a time from
- * the root: each directory, each symlink, and every entry its target visits, applying `..` to the
- * real directory a link leads to. With `followFinal` false a final symlink is visited but not
- * followed, as `rm` treats it. The walk stops at a missing entry.
+ * the root: the root, each directory, each symlink, and every entry its target visits, applying
+ * `..` to the real directory a link leads to. With `followFinal` false a final symlink is visited
+ * but not followed, as `rm` treats it. The walk stops at a missing entry.
  *
  * @throws {Error} after following 40 links, and on any filesystem error but a missing entry.
  */
@@ -103,11 +103,22 @@ export function walkPath(path: string, followFinal: boolean): PathWalk {
 	const pathModule = process.getBuiltinModule("node:path");
 	const { lstatSync, readlinkSync } = process.getBuiltinModule("node:fs");
 	const visited: Array<PathEntry> = [];
+	// Records the entry at the link-free `entry`; undefined when it is missing.
+	const visit = (entry: string) => {
+		const stats = lstatSync(entry, { bigint: true, throwIfNoEntry: false });
+		if (stats !== undefined) {
+			visited.push({ dev: stats.dev, ino: stats.ino, path: entry });
+		}
+		return stats;
+	};
 	let links = 0;
 	// Resolves `target` from the real directory `from`; returns the real path, or undefined once missing.
 	const walk = (from: string, target: string, followLast: boolean): string | undefined => {
 		const { root } = pathModule.parse(target);
 		let current = root === "" ? from : pathModule.resolve(root);
+		if (root !== "" && visit(current) === undefined) {
+			return undefined;
+		}
 		// A backslash separates components only on Windows; elsewhere it is part of a file name.
 		const names = target.slice(root.length).split(process.platform === "win32" ? /[\\/]/ : "/");
 		for (const [index, name] of names.entries()) {
@@ -120,11 +131,10 @@ export function walkPath(path: string, followFinal: boolean): PathWalk {
 				continue;
 			}
 			const entry = pathModule.join(current, name);
-			const stats = lstatSync(entry, { bigint: true, throwIfNoEntry: false });
+			const stats = visit(entry);
 			if (stats === undefined) {
 				return undefined;
 			}
-			visited.push({ dev: stats.dev, ino: stats.ino, path: entry });
 			if (!stats.isSymbolicLink() || (index === names.length - 1 && !followLast)) {
 				current = entry;
 				continue;
@@ -148,7 +158,7 @@ export function walkPath(path: string, followFinal: boolean): PathWalk {
 	if (last?.path === real) {
 		return { visited, reached: last };
 	}
-	// A path ending in `..` (or the root itself) names a directory the walk did not visit last.
+	// A path ending in `..` names a directory the walk did not visit last.
 	const stats = lstatSync(real, { bigint: true, throwIfNoEntry: false });
 	return { visited, reached: stats && { dev: stats.dev, ino: stats.ino, path: real } };
 }

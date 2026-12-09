@@ -3,7 +3,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { join, parse, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -131,6 +131,14 @@ describe("resolvesThrough and removalReaches", () => {
 		);
 		expect(resolvesThrough(join(tempRoot, "kept"), join(tempRoot, "missing"))).toBe(false);
 		expect(removalReaches(join(tempRoot, "missing"), join(tempRoot, "kept"))).toBe(false);
+	});
+
+	it("visits the root", () => {
+		const { root } = parse(tempRoot);
+
+		expect(resolvesThrough(tempRoot, root)).toBe(true);
+		expect(resolvesThrough(root, root)).toBe(true);
+		expect(removalReaches(tempRoot, root)).toBe(true);
 	});
 
 	it("reaches the directory a path ending in .. names", () => {
