@@ -387,8 +387,8 @@ function nearest(file: string): string | undefined {
 			if (lstatSync(path, { throwIfNoEntry: false }) !== undefined) {
 				return path;
 			}
-		} catch (error) {
-			throw fileError(error, path, "read");
+		} catch {
+			// A folder that cannot be searched holds no project file the user can read: go on upward.
 		}
 		if (dirname(dir) === dir) {
 			return undefined;

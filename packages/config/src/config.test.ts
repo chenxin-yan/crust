@@ -379,17 +379,16 @@ describe("a setting only the project file may hold", () => {
 	});
 
 	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
-		"names the project file when its folder cannot be searched, as one that cannot be read",
+		"searches on upward past a folder it cannot search, as one that holds no project file",
 		async () => {
 			const { config } = tool();
-			write(userFile(), { pager: "less" });
+			write(userFile(), { pager: "less", region: "eu" });
+			write(join(root, "acme.config.json"), { entry: "src/main.ts" });
 			chmodSync(join(root, "repo"), 0o000);
 			try {
 				expect(await config.get("pager")).toBe("less");
-				await expect(config.get("entry")).rejects.toMatchObject({
-					code: "PARSE",
-					message: `Cannot read config file: ${join(root, "repo", "sub", "acme.config.json")}`,
-				});
+				expect(await config.get("region")).toBe("eu");
+				expect(await config.get("entry")).toBe("src/main.ts");
 			} finally {
 				chmodSync(join(root, "repo"), 0o700);
 			}
