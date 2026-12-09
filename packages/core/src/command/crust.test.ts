@@ -2607,6 +2607,31 @@ describe("Extension renderer", () => {
 		expect(seen).toEqual([true, true, undefined, true]);
 	});
 
+	it("does not select the renderer for a failure before dispatch that is not a routing or argv failure", async () => {
+		const lines: Array<string> = [];
+		const render = defineExtension("render")
+			.flags({ tagged: { type: "boolean" } })
+			.renderer(() => tagging(lines));
+		const db = defineContext("db")
+			.flags({ url: { type: "string" } })
+			.setup(() => 1);
+		const other = defineContext("db").setup(() => 2);
+		const app = new Crust("cli")
+			.provide(db())
+			.extend(render)
+			.action(() => {});
+
+		const exitCode = await app.execute({
+			argv: ["--tagged"],
+			io: { stderr: { write: (chunk) => void lines.push(`stderr:${String(chunk).trimEnd()}`) } },
+			provide: [other()],
+		});
+		expect(exitCode).toBe(1);
+		expect(lines).toEqual([
+			expect.stringMatching(/^stderr:Error: Context "db" given to the provide option does not own/),
+		]);
+	});
+
 	it("renders selector failures by default", async () => {
 		const lines: Array<string> = [];
 		const failure = new Error("no renderer");

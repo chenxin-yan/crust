@@ -232,6 +232,15 @@ function noopBindText(
 	}
 }
 
+/** Routing or reading argv is what failed: the fallback context recovers flags, and the selector runs, for these alone. */
+function isArgvFailure(error: CaughtError): boolean {
+	return (
+		error instanceof CrustError &&
+		(error.is("PARSE") || error.is("COMMAND_NOT_FOUND")) &&
+		argvFailures.has(error)
+	);
+}
+
 /** The context onError hooks see for a failure before dispatch built one. */
 function unavailableExtensionContext(
 	error: CaughtError,
@@ -256,12 +265,7 @@ function unavailableExtensionContext(
 	// What the command line still gave, read now, before any hook runs, and only when routing or
 	// reading argv is what failed.
 	const given =
-		route &&
-		error instanceof CrustError &&
-		(error.is("PARSE") || error.is("COMMAND_NOT_FOUND")) &&
-		argvFailures.has(error)
-			? recoverArgvFlags(route.command, route.argv)
-			: undefined;
+		route && isArgvFailure(error) ? recoverArgvFlags(route.command, route.argv) : undefined;
 	const snapshots = lazySnapshots(
 		prepared,
 		route?.command ?? prepared.rootNode,
@@ -348,7 +352,7 @@ export async function renderFailure(
 		// Routing or reading argv failed before the selector ran: it chooses from the flags argv gave,
 		// after the hooks, as it runs after setups otherwise, so what they set up (such as the color
 		// variables) applies to the renderer it builds.
-		if (prepared.renderer && !output.renderer) {
+		if (prepared.renderer && !output.renderer && isArgvFailure(error)) {
 			try {
 				output.choose(await prepared.renderer.select(context()));
 			} catch {
