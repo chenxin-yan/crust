@@ -226,6 +226,22 @@ describe("writeSkills", () => {
 		expect(await readFile(join(extra, "SKILL.md"), "utf8")).toContain("name: guide");
 	});
 
+	it.each([
+		["runs through a file", "notes.md/guide"],
+		["is a symlink loop", "loop-a"],
+	])("names an extra that %s as not accessible, and keeps outDir", async (_case, extra) => {
+		const outDir = join(tempRoot, "out", "skills");
+		await mkdir(outDir, { recursive: true });
+		await writeFile(join(outDir, "notes.md"), "keep");
+		await writeFile(join(tempRoot, "notes.md"), "x");
+		await symlink("loop-b", join(tempRoot, "loop-a"));
+		await symlink("loop-a", join(tempRoot, "loop-b"));
+
+		const result = writeSkills({ app: createApp(), outDir, extras: [join(tempRoot, extra)] });
+		await expect(result).rejects.toThrow("does not exist or is not accessible");
+		expect(await readFile(join(outDir, "notes.md"), "utf8")).toBe("keep");
+	});
+
 	it("refuses an outDir that reaches the working directory through a linked parent", async () => {
 		const project = join(tempRoot, "work", "skills");
 		await mkdir(project, { recursive: true });

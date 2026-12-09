@@ -51,17 +51,24 @@ async function writeSkillSource(
 	if (basename(outDir) !== "skills") {
 		throw new Error(`Skill source outDir "${outDir}" must be named "skills".`);
 	}
-	for (const sourceDir of options.extras ?? []) {
-		const resolved = resolvePathLike(sourceDir);
-		// outDir is replaced wholesale below: an extra inside it would be destroyed, and one around
-		// it would read the previous output as authored files.
-		if (isWithin(outDir, resolved) || (await removalReaches(outDir, resolved))) {
-			throw new Error(
-				`Extra skill directory "${resolved}" and outDir "${outDir}" overlap, and outDir is replaced on every build. Keep authored skills outside the build output.`,
-			);
+	const extras = (options.extras ?? []).map((sourceDir) => resolvePathLike(sourceDir));
+	const overlap = (extra: string) =>
+		new Error(
+			`Extra skill directory "${extra}" and outDir "${outDir}" overlap, and outDir is replaced on every build. Keep authored skills outside the build output.`,
+		);
+	// outDir is replaced wholesale below: an extra inside it would be destroyed, and one around
+	// it would read the previous output as authored files.
+	const nested = extras.find((extra) => isWithin(outDir, extra));
+	if (nested !== undefined) {
+		throw overlap(nested);
+	}
+	// Reading the extras first reports one that cannot be read in renderSkills' words.
+	const files = await renderSkills(snapshot, options);
+	for (const extra of extras) {
+		if (await removalReaches(outDir, extra)) {
+			throw overlap(extra);
 		}
 	}
-	const files = await renderSkills(snapshot, options);
 	const cwd = resolve(".");
 	// outDir is replaced wholesale below; refuse targets that would delete the caller's project.
 	if (outDir === dirname(outDir) || isWithin(outDir, cwd) || (await resolvesThrough(cwd, outDir))) {
