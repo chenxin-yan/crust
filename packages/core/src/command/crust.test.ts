@@ -1484,6 +1484,29 @@ describe("Extension named hooks", () => {
 			expect(seen).toEqual([{ name: undefined }, undefined, { name: "abc" }, "bound"]);
 		});
 
+		it("with { validate: true }, refuses a value whose schema fails with an empty issues list", async () => {
+			const failing: StandardSchema<string, string> = {
+				"~standard": { version: 1, vendor: "test", validate: () => ({ issues: [] }) },
+			};
+			const sources: Array<unknown> = [];
+			const app = new Crust("cli")
+				.flags({ name: { type: "string", schema: failing } })
+				.extend(
+					defineExtension("validate-text").preRun(async (ctx) => {
+						await expect(
+							ctx.bindText({ flags: { name: "x" } }, { validate: true }),
+						).rejects.toMatchObject({
+							code: "VALIDATION",
+							details: { issues: [{ path: "flags.name", message: "Validation failed" }] },
+						});
+						sources.push(ctx.sources.flags.name);
+					}),
+				)
+				.action(() => {});
+			await app.run([]);
+			expect(sources).toEqual([undefined]);
+		});
+
 		it("keeps every binding made while a validated bindText waits", async () => {
 			const app = new Crust("cli")
 				.flags({ a: { type: "string" }, b: { type: "string" }, c: { type: "string" } })

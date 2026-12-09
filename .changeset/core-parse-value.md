@@ -19,7 +19,6 @@ const { value: port } = await parseValue({ type: "number" }, process.env.PORT, "
 
 An invalid JSON value's message now leads with an example and gives the quoting tip for the command line only; the type error for an async `parse` suggests `schema` instead of `run()`.
 
-- **`@crustjs/env`:** a variable whose schema fails with an empty `issues` list is now rejected. Before, its text was returned unvalidated.
 - **`@crustjs/config`:**
   - A setting no command takes as a flag is no longer checked for flag spellings: a `short` longer than one character no longer makes reading it throw `DEFINITION`.
   - The error for a setting's `default` that its own `parse` refuses names the setting (`Failed to parse "when": …`) instead of `--value`.

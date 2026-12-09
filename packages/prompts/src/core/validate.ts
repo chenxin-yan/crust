@@ -10,9 +10,9 @@ async function validateWithSchema<Output>(
 	value: string,
 ): Promise<ValidationResult<Output>> {
 	const result = await schema["~standard"].validate(value);
-	const issue = result.issues?.[0];
-	if (issue) {
-		return { ok: false, error: issue.message || "Validation failed" };
+	// An empty `issues` list is a failure too, as Standard Schema defines it.
+	if (result.issues) {
+		return { ok: false, error: result.issues[0]?.message || "Validation failed" };
 	}
 	if ("value" in result) {
 		return { ok: true, value: result.value };

@@ -925,6 +925,30 @@ describe("store.update", () => {
 		expect(updated).toEqual(await store.read());
 	});
 
+	it("reports a schema that fails with an empty issues list", async () => {
+		const store = createStore({
+			dirPath: tempDir,
+			name: "config",
+			fields: {
+				token: {
+					schema: {
+						"~standard": {
+							version: 1,
+							vendor: "test",
+							validate: (): { value: string } | { issues: [] } => ({ issues: [] }),
+						},
+					},
+				},
+			},
+			lock: fileLock(),
+		});
+
+		await expect(store.write({ token: "x" })).rejects.toMatchObject({
+			code: "VALIDATION",
+			details: { issues: [{ path: "token", message: "Validation failed" }] },
+		});
+	});
+
 	it("never calls an updater with missing required or invalid persisted state", async () => {
 		const store = createStore({
 			dirPath: tempDir,
