@@ -25,8 +25,8 @@ type PublishManifest = {
 		name: string;
 		dir: string;
 		bins: Array<string>;
-		/** By command, the files in `bin/` its runtime package launcher runs from. */
-		beside?: Record<string, Array<string>>;
+		/** Runtime packages only: the files in `bin/` its launchers run from. */
+		beside?: Array<string>;
 	};
 	packages: Array<{
 		/** Platform alias, such as `linux-x64`. */
@@ -78,11 +78,8 @@ function assertPublishManifest(value: JsonValue): asserts value is PublishManife
 		!isNonemptyString(value.root.name) ||
 		!isNonemptyString(value.root.dir) ||
 		!isNonemptyStringArray(value.root.bins) ||
-		(value.root.beside !== undefined &&
-			!(
-				isJsonObject(value.root.beside) &&
-				Object.values(value.root.beside).every(isNonemptyStringArray)
-			)) ||
+		// Even when empty, so an older stage is rebuilt rather than published unchecked.
+		(value.artifact === "package") !== isNonemptyStringArray(value.root.beside) ||
 		!isNonemptyStringArray(value.publishOrder) ||
 		!Array.isArray(value.packages) ||
 		// A binary build stages platform packages, a runtime package none.
@@ -101,7 +98,7 @@ function assertPublishManifest(value: JsonValue): asserts value is PublishManife
 		)
 	) {
 		throw new Error(
-			"Invalid manifest.json: expected string identity and directory fields, root.bins and publishOrder arrays, package os/cpu/bins metadata, and platform packages exactly for a binary artifact. Run `crust build` again.",
+			"Invalid manifest.json: expected string identity and directory fields, root.bins and publishOrder arrays, root.beside exactly for a runtime package, package os/cpu/bins metadata, and platform packages exactly for a binary artifact. Run `crust build` again.",
 		);
 	}
 }
@@ -369,18 +366,11 @@ export function validatePublishManifest(
 		assertPayload(rootPlace.path, manifest.root.dir, `bin/${command}.js`);
 	}
 	// A runtime package launcher runs its bundle from these, so the launcher alone runs nothing.
-	for (const [command, files] of Object.entries(manifest.root.beside ?? {})) {
-		if (
-			!commands.includes(command) ||
-			files.some((file) => basename(file) !== file || file === "..")
-		) {
-			throw new Error(
-				`manifest.json root.beside must name files in bin/ for commands in root.bins: ${command}.`,
-			);
+	for (const file of manifest.root.beside ?? []) {
+		if (basename(file) !== file || file === "..") {
+			throw new Error(`manifest.json root.beside must name files in bin/: ${file}.`);
 		}
-		for (const file of files) {
-			assertPayload(rootPlace.path, manifest.root.dir, `bin/${file}`);
-		}
+		assertPayload(rootPlace.path, manifest.root.dir, `bin/${file}`);
 	}
 
 	if (Object.keys(rootPackageJson.bin ?? {}).length !== commands.length) {

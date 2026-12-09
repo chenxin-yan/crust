@@ -190,11 +190,8 @@ export type DistributionManifest = {
 		dir: string;
 		/** Installed command names; each is `bin/<command>.js` in the root package. */
 		bins: Array<string>;
-		/**
-		 * Runtime packages only: by command, the files in `bin/` that its launcher runs from
-		 * ({@link BundleOutput}); absent when no command has any.
-		 */
-		beside?: Record<string, Array<string>>;
+		/** Runtime packages only: the files in `bin/` that its launchers run from ({@link BundleOutput}). */
+		beside?: Array<string>;
 	};
 	packages: Array<{
 		target: string;
@@ -606,7 +603,7 @@ function writeDistributionManifest(
 	identity: Pick<DistributionManifest, "runtime" | "artifact" | "embeddedRuntimeVersion">,
 	commands: ReadonlyArray<string>,
 	targets: ReadonlyArray<DistributionTarget>,
-	beside: Record<string, Array<string>>,
+	beside: Array<string>,
 	build: Record<string, BuildReport> | undefined,
 ): void {
 	const manifest: DistributionManifest = {
@@ -632,7 +629,7 @@ function writeDistributionManifest(
 		}),
 		publishOrder: [...targets.map((target) => target.targetAlias), "root"],
 	};
-	if (Object.keys(beside).length > 0) {
+	if (identity.artifact === "package") {
 		manifest.root.beside = beside;
 	}
 	if (build) {
@@ -852,7 +849,7 @@ export async function runDistributeBuild<T extends string>(
 		),
 	);
 	// Recorded so `crust publish` can check that each launcher's files are staged.
-	const beside: Record<string, Array<string>> = {};
+	const beside: Array<string> = [];
 	if (table) {
 		for (const { command } of plan.entries) {
 			const launcherPath = join(rootBinDir, `${command}.js`);
@@ -886,9 +883,7 @@ export async function runDistributeBuild<T extends string>(
 			const rootBinPath = join(rootBinDir, `${command}.js`);
 			const started = performance.now();
 			const output = await distribution.execute(entryPath, rootBinPath);
-			if (output?.beside?.length) {
-				beside[command] = [...output.beside];
-			}
+			beside.push(...(output?.beside ?? []));
 			const said = output?.said;
 			// A launcher's bundle sits beside it, so the command weighs both.
 			const bytes = [`${command}.js`, ...(output?.beside ?? [])].reduce(

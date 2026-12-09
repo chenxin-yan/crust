@@ -277,12 +277,11 @@ describe("runDistributeBuild", () => {
 		expect(rootOnlyManifest).toMatchObject({
 			runtime: "bun",
 			artifact: "package",
-			root: { bins: ["greet", "admin"] },
+			root: { bins: ["greet", "admin"], beside: [] },
 			packages: [],
 		});
 		// A runtime package embeds no runtime, so no compiler version is recorded as one.
 		expect(rootOnlyManifest).not.toHaveProperty("embeddedRuntimeVersion");
-		expect(rootOnlyManifest).not.toHaveProperty("root.beside");
 
 		// The files a launcher runs from are recorded, for `crust publish` to check.
 		const launcherPlan = { ...plan, stageDir: join(tmpDir, ".launcher-stage") };
@@ -301,7 +300,7 @@ describe("runDistributeBuild", () => {
 			io,
 		);
 		expect(readJsonObject(join(launcherPlan.stageDir, "manifest.json"))).toMatchObject({
-			root: { bins: ["greet", "admin"], beside: { greet: ["_greet.js"] } },
+			root: { bins: ["greet", "admin"], beside: ["_greet.js"] },
 		});
 	});
 

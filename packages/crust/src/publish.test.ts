@@ -91,7 +91,7 @@ function writeStageFixture(tmpDir: string, manifest: DistributionManifest) {
 	for (const command of manifest.root.bins) {
 		writeFileSync(join(tmpDir, "root", "bin", `${command}.js`), "// launcher\n");
 	}
-	for (const file of Object.values(manifest.root.beside ?? {}).flat()) {
+	for (const file of manifest.root.beside ?? []) {
 		writeFileSync(join(tmpDir, "root", "bin", file), "// bundle\n");
 	}
 
@@ -358,7 +358,7 @@ describe("publish manifest validation", () => {
 				name: "@scope/node-demo",
 				dir: "root",
 				bins: ["node-demo"],
-				beside: { "node-demo": ["_node-demo.js"] },
+				beside: ["_node-demo.js"],
 			},
 			packages: [],
 			publishOrder: ["root"],
@@ -375,15 +375,23 @@ describe("publish manifest validation", () => {
 		);
 		expect(runNpm).not.toHaveBeenCalled();
 
-		// Only names in bin/, of the package's own commands.
-		for (const beside of [{ "node-demo": ["../package.json"] }, { other: ["_other.js"] }]) {
-			expect(() =>
-				validatePublishManifest(nodeDir, {
-					...nodeManifest,
-					root: { ...nodeManifest.root, beside },
-				}),
-			).toThrow("manifest.json root.beside");
-		}
+		expect(() =>
+			validatePublishManifest(nodeDir, {
+				...nodeManifest,
+				root: { ...nodeManifest.root, beside: ["../package.json"] },
+			}),
+		).toThrow("manifest.json root.beside must name files in bin/");
+
+		// A stage built before the list existed cannot show its launchers' files are staged.
+		writeFileSync(
+			join(nodeDir, "manifest.json"),
+			JSON.stringify({ ...nodeManifest, root: { ...nodeManifest.root, beside: undefined } }),
+		);
+		await expect(
+			(async () =>
+				publishStagedPackages(readPublishManifest(nodeDir), { stageDir: nodeDir, runNpm }, io))(),
+		).rejects.toThrow("Run `crust build` again.");
+		expect(runNpm).not.toHaveBeenCalled();
 	});
 
 	it("validates a root-only Node manifest and publishes just the root", async () => {
@@ -392,7 +400,7 @@ describe("publish manifest validation", () => {
 			version: "1.2.3",
 			runtime: "node",
 			artifact: "package",
-			root: { name: "@scope/node-demo", dir: "root", bins: ["node-demo"] },
+			root: { name: "@scope/node-demo", dir: "root", bins: ["node-demo"], beside: [] },
 			packages: [],
 			publishOrder: ["root"],
 		};
