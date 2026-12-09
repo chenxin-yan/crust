@@ -3,7 +3,7 @@
 "@crustjs/utils": minor
 "@crustjs/prompts": minor
 "@crustjs/store": patch
-"@crustjs/env": patch
+"@crustjs/env": minor
 ---
 
 **Breaking:** a Standard Schema result of `{ issues: [] }` is a failure everywhere, as the Standard Schema specification defines it: only an absent or `undefined` `issues` is success. A schema that returns an empty `issues` list on success must return `{ value }` instead.
