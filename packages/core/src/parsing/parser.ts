@@ -1053,7 +1053,8 @@ function coerceStructuredFlag(name: string, def: FlagDef, value: RunInputValue):
 		if (!isOccurrenceArray(value)) {
 			throw new CrustError("PARSE", `Expected an occurrence array for ${label}`);
 		}
-		return value.map((item, i) => coerceStructuredValue(def, item, label, i));
+		// Unlike `.map()`, `Array.from` visits a hole, which then fails as a missing value.
+		return Array.from(value, (item, i) => coerceStructuredValue(def, item, label, i));
 	}
 	return coerceStructuredValue(def, value, label);
 }

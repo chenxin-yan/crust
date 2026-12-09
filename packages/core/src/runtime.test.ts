@@ -21,7 +21,11 @@ describe("runtime structured invocation", () => {
 
 	it("preserves URL identity, copies JSON, and rejects wrong value kinds", async () => {
 		const app = new Crust("values")
-			.flags({ endpoint: { type: "url" }, config: { type: "json" } })
+			.flags({
+				endpoint: { type: "url" },
+				config: { type: "json" },
+				configs: { type: "json", multiple: true },
+			})
 			.action(({ flags }) => flags);
 		const endpoint = new URL("https://example.com");
 		const config = { nested: [true, null, 3] };
@@ -53,6 +57,9 @@ describe("runtime structured invocation", () => {
 				app.run([], { flags: { config: { nested: endpoint } } }),
 			),
 		).rejects.toThrow("Expected a JSON value for --config.");
+		await expect(unwrap(app.run([], { flags: { configs: new Array(1) } }))).rejects.toThrow(
+			"Expected a JSON value for --configs.",
+		);
 	});
 
 	it("validates required values and schemas before a noAction hook", async () => {
