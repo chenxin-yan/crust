@@ -207,6 +207,25 @@ describe("completion", () => {
 			},
 		);
 
+		it("names the generated file it cannot write, not its temporary file", async () => {
+			await mkdir(join(tmpDir, "mycli"));
+
+			const outcome = await buildCli().run(["completion"], {
+				args: { shell: "bash" },
+				flags: { "output-dir": tmpDir },
+			});
+
+			expect(outcome).toMatchObject({
+				status: "failed",
+				error: {
+					message: expect.stringContaining(`Cannot write ${join(tmpDir, "mycli")}: `),
+					cause: { code: expect.any(String) },
+				},
+			});
+			expect(outcome).not.toHaveProperty("error.message", expect.stringContaining(".tmp"));
+			expect(await readdir(tmpDir)).toEqual(["mycli"]);
+		});
+
 		// POSIX-only: the full path exceeds Windows' 260-character MAX_PATH.
 		it.skipIf(process.platform === "win32")(
 			"writes the files of a name as long as a filename allows",

@@ -60,6 +60,7 @@ export async function writeCompletionFiles(
 ): Promise<void> {
 	const { lstat, mkdir, open, rename, rm } = process.getBuiltinModule("node:fs/promises");
 	const { join } = process.getBuiltinModule("node:path");
+	const { getSystemErrorMessage } = process.getBuiltinModule("node:util");
 	const files = renderCompletionFiles(root, options, shells);
 	await mkdir(outputDir, { recursive: true });
 	for (const file of files) {
@@ -76,8 +77,8 @@ export async function writeCompletionFiles(
 			throw error;
 		});
 		const mode = existing?.isFile() ? existing.mode & 0o777 : undefined;
-		const handle = await open(tempPath, "wx", mode);
 		try {
+			const handle = await open(tempPath, "wx", mode);
 			try {
 				if (mode !== undefined) {
 					// Undoes the umask, which `open` applies.
@@ -90,7 +91,12 @@ export async function writeCompletionFiles(
 			await rename(tempPath, path);
 		} catch (error) {
 			await rm(tempPath, { force: true });
-			throw error;
+			// The system's message names the temporary file, which is gone; name the one asked for.
+			const reason =
+				isErrnoException(error) && error.errno !== undefined
+					? getSystemErrorMessage(error.errno)
+					: String(error);
+			throw new Error(`Cannot write ${path}: ${reason}`, { cause: error });
 		}
 	}
 }
