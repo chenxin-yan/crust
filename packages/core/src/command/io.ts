@@ -204,16 +204,18 @@ export interface InvocationOutput {
 	choose(renderer: Renderer | undefined): void;
 }
 
-export function createInvocationOutput(io: InvocationIO, hasRenderer: boolean): InvocationOutput {
-	// Without a renderer Extension the default is chosen before anything writes: nothing waits.
-	if (!hasRenderer) {
-		return {
-			io,
-			routed: io,
-			renderer: { text: io.stdout.write, diag: io.stderr.write },
-			choose() {},
-		};
-	}
+/** The output of an application without a Renderer: the default is chosen before anything writes, so nothing waits. */
+export function directOutput(io: InvocationIO): InvocationOutput {
+	return {
+		io,
+		routed: io,
+		renderer: { text: io.stdout.write, diag: io.stderr.write },
+		choose() {},
+	};
+}
+
+/** The output of an application whose Extension selects a Renderer. */
+export function routedOutput(io: InvocationIO): InvocationOutput {
 	let waiting: Array<readonly [kind: "text" | "diag", chunk: string | Uint8Array]> = [];
 	const write = (kind: "text" | "diag", chunk: string | Uint8Array) => {
 		if (output.renderer) {

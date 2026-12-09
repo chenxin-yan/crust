@@ -127,3 +127,37 @@ describe("bundle of a program and what Core does with Contexts", () => {
 		expect(result.stdout).toBe("from a Context\n");
 	});
 });
+
+describe("bundle of a program and what Core does with Extensions", () => {
+	// Text only that code has: `defer` in an `onError` hook, `parseCommandArgv` on an Extension
+	// context, and a built CLI's stop for an Extension section that names no command.
+	const EXTENSION_TEXTS = [
+		"Extension cleanup can only be registered",
+		"A command path starts with the root command",
+		"Unknown section target",
+	];
+
+	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
+	it("leaves it out when the program extends nothing", () => {
+		bundleBudget({
+			name: "no-extension",
+			source: ENTRY_SOURCE,
+			target: "bun",
+			define: { __CRUST_BUILT__: "true" },
+			absent: EXTENSION_TEXTS,
+		});
+	});
+
+	it("keeps it, and the program runs, when the program extends an Extension", () => {
+		const { path } = bundleBudget({
+			name: "extension",
+			source: EXTENSION_ENTRY_SOURCE,
+			target: "bun",
+			define: { __CRUST_BUILT__: "true" },
+			present: EXTENSION_TEXTS,
+		});
+		const result = spawnSync("bun", [path], { encoding: "utf8", timeout: 30_000 });
+		expect(result.stderr).toBe("");
+		expect(result.stdout).toBe("action ran\n");
+	});
+});

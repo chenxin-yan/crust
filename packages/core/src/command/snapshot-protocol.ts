@@ -1,7 +1,6 @@
 import { BUILD_OUT_DIR_ENV } from "@crustjs/utils/artifacts";
 
 import type { BuildReport } from "../api/extension.ts";
-import { applyExtensionSections } from "./extensions-install.ts";
 import type { MaterializeCommandDefinition } from "./extensions-install.ts";
 import { buildExtensionTree } from "./invocation.ts";
 import { childEntriesOf, commandDefinitionInternal } from "./node.ts";
@@ -65,7 +64,6 @@ export async function writeSnapshotProtocol(
 		node,
 		materializeCommandDefinition,
 	);
-	applyExtensionSections(rootNode, installed);
 	// Every build hook sees this one snapshot, so no section may read a file a build hook writes.
 	const snapshot = snapshotCommand(rootNode);
 	const buildOutDir = process.env[BUILD_OUT_DIR_ENV];

@@ -68,7 +68,7 @@ export function isSuppressedError(
  * `suppressed` side is cancellation: cleanup that failed while unwinding it. Returns
  * those cleanup failures (outermost first), or `undefined` when it is not cancellation.
  */
-function cancellationCleanupFailures(error: CaughtError): Array<CaughtError> | undefined {
+export function cancellationCleanupFailures(error: CaughtError): Array<CaughtError> | undefined {
 	const failures: Array<CaughtError> = [];
 	const seen = new Set<object>();
 	try {
@@ -378,14 +378,7 @@ export async function renderFailure(
 		} catch {
 			// Rendering must not hide the original invocation failure.
 		}
-		if (cleanupFailures) {
-			for (const failure of cleanupFailures) {
-				renderCleanupFailure(failure, output, "Error");
-			}
-			return undefined;
-		}
-		output.io.stderr(describeFailure(error));
-		return undefined;
+		return renderPlainFailure(error, output, cleanupFailures);
 	} finally {
 		for (const cleanup of cleanups.toReversed()) {
 			try {
@@ -399,6 +392,26 @@ export async function renderFailure(
 			}
 		}
 	}
+}
+
+/**
+ * Core's default for a failure: `cleanupFailures`, what {@link cancellationCleanupFailures} found
+ * for it, each as a cleanup failure, else the failure itself. All an application without an
+ * Extension renders.
+ */
+export function renderPlainFailure(
+	error: CaughtError,
+	output: InvocationOutput,
+	cleanupFailures: ReadonlyArray<CaughtError> | undefined,
+): undefined {
+	if (cleanupFailures) {
+		for (const failure of cleanupFailures) {
+			renderCleanupFailure(failure, output, "Error");
+		}
+		return undefined;
+	}
+	output.io.stderr(describeFailure(error));
+	return undefined;
 }
 
 /** Render each underlying cleanup failure through the Renderer's `cleanup`, else as Core's `label: message` lines. */
