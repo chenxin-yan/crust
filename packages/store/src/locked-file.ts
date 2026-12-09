@@ -151,7 +151,15 @@ export function lockedFile(options: LockedFileOptions): LockedFile {
 		patch: (keys, mutation) =>
 			change(
 				"patch",
-				(current) => (isPlainObject(keys) ? { ...current, ...keys } : keys),
+				(current) =>
+					isPlainObject(keys)
+						? // A key set to undefined is left out, so removed even where the file holds undefined.
+							Object.fromEntries(
+								Object.entries({ ...current, ...keys }).filter(
+									([key, value]) => value !== undefined || !Object.hasOwn(keys, key),
+								),
+							)
+						: keys,
 				mutation,
 			),
 		update: (next, mutation) => change("update", next, mutation),

@@ -209,6 +209,9 @@ console.log(code, readFileSync(file.filePath, "utf8"));`;
 			Object.fromEntries(Object.entries(current).filter(([key]) => key !== "verbose")),
 		);
 		expect(written).toStrictEqual({ when });
+		written = undefined;
+		await file.patch({ verbose: undefined });
+		expect(written).toStrictEqual({ when });
 		await expect(file.patch({ region: Number.NaN })).rejects.toMatchObject({
 			code: "VALIDATION",
 		});
