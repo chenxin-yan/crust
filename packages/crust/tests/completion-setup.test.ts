@@ -10,7 +10,7 @@ import { writeSkillsFromSnapshot } from "@crustjs/skills";
 import { expect, it } from "vite-plus/test";
 
 it("shows completion()'s Setup lines as written in a man page, a generated skill and --llms", async () => {
-	const root = await new Crust("mycli", { description: "My CLI" })
+	const root = await new Crust("mycli", { description: "My CLI", version: "1.0.0" })
 		.extend(completion())
 		.action(() => {})
 		.snapshot();
