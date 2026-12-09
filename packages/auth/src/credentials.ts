@@ -557,7 +557,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 	const update: CredentialStoreInternals["update"] = async (change, signal) => {
 		throwIfAborted(signal);
 		// What `change` settled on, whether or not it was written.
-		let result: CredentialsDocument | undefined;
+		let result!: CredentialsDocument;
 		try {
 			await file.patch(
 				(stored) => {
@@ -581,9 +581,6 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 			);
 		} catch (error) {
 			return throwStorageError(error, path, signal);
-		}
-		if (result === undefined) {
-			throw new TypeError("The credentials update did not run");
 		}
 		return result;
 	};
