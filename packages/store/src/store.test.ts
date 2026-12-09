@@ -1947,6 +1947,7 @@ describe("strict", () => {
 		const uid = process.getuid?.() ?? 0;
 		// The directory check runs first and must pass: only the opened file answers another owner.
 		const file = join(dirPath, "auth.json");
+		let reported = {};
 		const fs = process.getBuiltinModule("node:fs/promises");
 		const actualOpen = fs.open;
 		const openSpy = vi.spyOn(fs, "open").mockImplementation(async (...args) => {
@@ -1955,15 +1956,19 @@ describe("strict", () => {
 				const statHandle = handle.stat.bind(handle);
 				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- FileHandle.stat is overloaded on `bigint`; the double answers the one call the store makes, without options
 				handle.stat = (async () =>
-					Object.assign(await statHandle(), { uid: uid + 1 })) as typeof handle.stat;
+					Object.assign(await statHandle(), reported)) as typeof handle.stat;
 			}
 			return handle;
 		});
 		try {
-			await expect(strictStore().read()).rejects.toMatchObject({
-				code: "PATH",
-				details: { path: file, reason: "file" },
-			});
+			// Over 16 MiB too: the file is refused as not private, whatever its size.
+			for (const stats of [{ uid: uid + 1 }, { uid: uid + 1, size: 16 * 1024 * 1024 + 1 }]) {
+				reported = stats;
+				await expect(strictStore().read()).rejects.toMatchObject({
+					code: "PATH",
+					details: { path: file, reason: "file" },
+				});
+			}
 		} finally {
 			openSpy.mockRestore();
 		}

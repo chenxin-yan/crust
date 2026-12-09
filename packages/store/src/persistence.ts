@@ -148,10 +148,10 @@ export async function readJson(
 		if (!stats.isFile()) {
 			throw notRegular();
 		}
+		checkFile?.(filePath, stats);
 		if (stats.size > MAX_FILE_BYTES) {
 			throw tooLarge();
 		}
-		checkFile?.(filePath, stats);
 		// Read to the end rather than trusting the size: the file may grow while it is read. One buffer,
 		// grown only when full, and never more than one byte past the limit is asked for.
 		let buffer = Buffer.allocUnsafe(stats.size + 1);
