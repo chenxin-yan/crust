@@ -407,6 +407,7 @@ if (mode === "sizes") {
 		"### Consumer bundles (minified + gzip)",
 		"",
 		"Fixture apps from `scripts/package-size-fixtures/`, bundled against the measured tree. " +
+			"The package's peers are left out, so moving a dependency to a peer shrinks a row but not the CLI. " +
 			"`cli` uses the finished-build define `crust build` applies (`__CRUST_BUILT__`).",
 		"",
 		"| Fixture | Base | Head | Δ |",
