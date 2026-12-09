@@ -1,5 +1,3 @@
-import { Writable } from "node:stream";
-
 import { createPromptIO, renderPrompt } from "@crustjs/testing/interactive";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -84,31 +82,20 @@ describe("confirm — rendering", () => {
 	});
 
 	it("draws a partial theme's slot and keeps the default for the rest", async () => {
-		// A TTY output and no color variables: the default slots color, so the raw bytes show them.
-		for (const name of ["FORCE_COLOR", "NO_COLOR", "COLORTERM", "TERM"]) {
-			vi.stubEnv(name, undefined);
-		}
-		let raw = "";
-		const output = Object.assign(
-			new Writable({
-				write(chunk: Buffer | string, _encoding, callback) {
-					raw += chunk.toString();
-					callback();
-				},
-			}),
-			{ isTTY: true, columns: 80 },
-		);
+		vi.stubEnv("FORCE_COLOR", "1");
 		const harness = createPromptIO();
+		const write = vi.spyOn(harness.io.output, "write");
 		const answer = confirm(
 			{ message: "Continue?", theme: { prefix: () => "[CALL]" } },
-			{ input: harness.io.input, output },
+			harness.io,
 		);
 
 		await tick();
+		expect(write.mock.calls.map(([chunk]) => String(chunk))).toContainEqual(
+			expect.stringContaining("[CALL] \u001b[1mContinue?\u001b[22m"),
+		);
 		harness.keys("return");
 		await answer;
-		expect(raw).toContain("[CALL]");
-		expect(raw).toContain("\u001b[1mContinue?\u001b[22m");
 	});
 });
 
