@@ -22,7 +22,7 @@ The server speaks MCP protocol revision 2026-07-28. A client that opens with the
 
 `mcp()` owns two commands:
 
-- `<cli> mcp` serves the application over stdio until the client disconnects. The process's first SIGINT or SIGTERM closes the server as a disconnect does, after it finishes writing any pending messages. Stdout carries protocol frames, so the Command Action writes nothing else to it; command output is captured per call instead.
+- `<cli> mcp` serves the application over stdio until the client disconnects. The process's first SIGINT or SIGTERM closes the server as a disconnect does, even if the client keeps stdin open. Stdout carries protocol frames, so the Command Action writes nothing else to it; command output is captured per call instead.
 - `<cli> mcp config [--client claude|cursor|vscode]` prints the client configuration snippet on stdout. `--client` defaults to `claude`, which also prints a `claude mcp add` one-liner on stderr. It returns the snippet too, so with [`json()`](/docs/modules/extensions/json), `--json` prints it as one JSON string.
 
 `mcp` serves the application it runs in, read from the action's `rootCommand` and run through its [`runCommand`](/docs/api/types#crustcommandcontexta-f-ctx), so it does not matter where in the chain the Extension is installed: commands added after `.extend(mcp())` are tools too. `mcp.id` is the Extension identity.
