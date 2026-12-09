@@ -10,8 +10,7 @@ import { canPrompt, NonInteractiveError, resolvePromptIO } from "../core/rendere
 /** Options for the {@link editor} prompt. */
 export interface EditorOptions {
 	/**
-	 * Text the file starts with. Unlike `initial` on the other prompts it answers nothing: the
-	 * editor still opens, and still needs a terminal.
+	 * Text the file starts with.
 	 *
 	 * @default ""
 	 */
