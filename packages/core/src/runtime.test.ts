@@ -57,7 +57,8 @@ describe("runtime structured invocation", () => {
 				app.run([], { flags: { config: { nested: endpoint } } }),
 			),
 		).rejects.toThrow("Expected a JSON value for --config.");
-		await expect(unwrap(app.run([], { flags: { configs: new Array(1) } }))).rejects.toThrow(
+		// oxlint-disable-next-line no-sparse-arrays -- a hole in an occurrence array is under test.
+		await expect(unwrap(app.run([], { flags: { configs: [,] } }))).rejects.toThrow(
 			"Expected a JSON value for --configs.",
 		);
 	});
