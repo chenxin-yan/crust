@@ -7,6 +7,9 @@ updates:
       - /.github/actions/*
     schedule:
       interval: weekly
+    # A release must be a week old before an update PR offers it; security updates are not delayed.
+    cooldown:
+      default-days: 7
   # Only `skills`: packages/skills/src/agents.generated.ts is generated from its agent registry.
   # The bump fails the generator's check in CI until the file is regenerated (the failure names the command).
   - package-ecosystem: npm
@@ -16,5 +19,7 @@ updates:
     target-branch: main
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     allow:
       - dependency-name: skills

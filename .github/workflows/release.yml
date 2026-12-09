@@ -28,7 +28,7 @@ permissions: {}
 
 jobs:
   ci:
-    uses: ./.github/workflows/ci.yml
+    uses: $/.github/workflows/ci.yml
     permissions:
       contents: read
 
@@ -267,6 +267,8 @@ jobs:
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun node pnpm
+          # This job deploys what it builds, so like `publish` it restores no cache.
+          cache: false
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
