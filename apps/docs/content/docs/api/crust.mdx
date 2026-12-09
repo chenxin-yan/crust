@@ -379,7 +379,7 @@ Ctrl-C (`SIGINT`) and `SIGTERM` abort the invocation's `signal` with an `AbortEr
 
 ### Invocation order
 
-`.execute()` and `.run()` follow the same sequence. Routing or parse failures skip steps 4 through 12; under `execute()`, Core still chooses the renderer for such a failure, before the `onError` hooks (see [rendering in `execute()`](/docs/api/errors#rendering-in-execute)).
+`.execute()` and `.run()` follow the same sequence. Routing or parse failures skip steps 4 through 12; under `execute()`, Core still chooses the renderer for such a failure, after the `onError` hooks (see [rendering in `execute()`](/docs/api/errors#rendering-in-execute)).
 
 1. Prepare the application: apply Extensions, flags, and sections, deferring pending commands until needed.
 2. Route the command path, materializing pending commands as needed.

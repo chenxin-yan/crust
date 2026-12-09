@@ -264,7 +264,7 @@ Core decides when output happens; one Extension can decide how. `.renderer(selec
 - Optional members fall back to Core's behavior; without `event`, events aren't printed. Exit codes never change.
 - Throwing from `result`, `stream`, or `event` fails the invocation. If `error` or `cleanup` throws, Core prints the failure itself.
 - `select` runs once per invocation, after every setup and before any handler, and may be `async`, for example to `import()` a formatter lazily. Output written before it returns waits for the chosen renderer.
-- Routing and argv syntax errors happen before any setup: `select` then runs before the `onError` hooks, with the context they get, whose `flags` hold only what the command line gave. If it throws or returns `undefined`, the failure renders by default.
+- Routing and argv syntax errors happen before any setup: `select` then runs after the `onError` hooks, as it runs after setups otherwise, with the context they get, whose `flags` hold only what the command line gave. If it throws or returns `undefined`, the failure renders by default.
 
 ## Dependency injection
 

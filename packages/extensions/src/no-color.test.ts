@@ -1,4 +1,5 @@
 import { Crust, defineExtension } from "@crustjs/core";
+import { createPlainStyle } from "@crustjs/style";
 import { captureExecute } from "@crustjs/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -127,6 +128,31 @@ describe("noColor", () => {
 			expect(seen).toEqual(["1"]);
 			expect(process.env.NO_COLOR).toBeUndefined();
 		}
+	});
+
+	it("noColor applies a typed flag before a renderer is chosen for an argv failure", async () => {
+		// A selector that styles once, as a renderer that builds its formatter when chosen does.
+		const styled = defineExtension("styled").renderer((ctx) => {
+			const style = createPlainStyle({ output: ctx.stderr });
+			return {
+				text: ctx.stdout.write,
+				diag: ctx.stderr.write,
+				error: (error) => ctx.stderr(style.red(error instanceof Error ? error.message : "")),
+			};
+		});
+		const app = new Crust("app").extend(styled, noColor()).action(() => {
+			throw new Error("boom");
+		});
+		const run = (argv: Array<string>) =>
+			captureExecute(app, argv, { isTTY: true, env: { FORCE_COLOR: "1" }, raw: true });
+
+		expect((await run([])).stderr).toBe("\u001b[31mboom\u001b[39m\n");
+		expect(await run(["--bogus", "--no-color"])).toEqual({
+			stdout: "",
+			stderr: 'Unknown flag "--bogus"\n',
+			exitCode: 2,
+		});
+		expect((await run(["--no-color"])).stderr).toBe("boom\n");
 	});
 
 	it("noColor leaves a flag another Extension bound, not typed, to its setup", async () => {

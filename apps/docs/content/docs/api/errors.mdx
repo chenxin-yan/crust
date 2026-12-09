@@ -153,8 +153,8 @@ After a lifecycle failure:
 
 `execute()` renders a failure once:
 
-1. For a routing or argv syntax failure, Core first calls the [renderer selector](/docs/guide/extensions#renderers), when an Extension set one, with the context `onError` hooks get.
-2. Every Extension `onError` hook runs, in registration order, so each sees the failure and may add to it. They are presentation only and cannot turn a failure into success.
+1. Every Extension `onError` hook runs, in registration order, so each sees the failure and may add to it. They are presentation only and cannot turn a failure into success.
+2. For a routing or argv syntax failure, Core then calls the [renderer selector](/docs/guide/extensions#renderers), when an Extension set one, with the context the hooks got, so what they set up, such as [`noColor()`](/docs/modules/extensions/no-color)'s color variables, applies to the renderer it builds.
 3. The selected [renderer's `error`](/docs/api/types#renderer) renders it, when the renderer has one.
 4. Otherwise the first function a hook returned prints it.
 5. Otherwise, or when the function or the renderer's `error` throws, Core writes one `Error: message` line per underlying failure (each member of a `SuppressedError` chain or `AggregateError`).

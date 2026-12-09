@@ -517,8 +517,8 @@ export interface ExtensionHooks<
 	 * written immediately. When a setup throws, Core still calls the selector (flags are bound)
 	 * and renders the failure through the selected renderer; if the selector then fails too, the
 	 * setup failure renders by default. When routing or argv syntax fails, before any setup, Core
-	 * calls the selector before the `onError` hooks, with the context they get, whose `flags` hold
-	 * only what the command line gave. A selector or renderer that throws there never replaces the
+	 * calls the selector after the `onError` hooks, as it does after setups otherwise, with the
+	 * context they get, whose `flags` hold only what the command line gave. A selector or renderer that throws there never replaces the
 	 * failure, which then renders by default. So every flag is optional here, as in `onError`.
 	 * At most one Extension in an application may set it.
 	 */

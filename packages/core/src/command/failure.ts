@@ -329,14 +329,6 @@ export async function renderFailure(
 	};
 
 	try {
-		// Routing or reading argv failed before the selector ran: it chooses from the flags argv gave.
-		if (prepared.renderer && !output.renderer) {
-			try {
-				output.choose(await prepared.renderer.select(context()));
-			} catch {
-				// Core's default renders the failure.
-			}
-		}
 		// Every hook sees the error before anything prints it.
 		let print: { by: string; run: () => Awaitable<void> } | undefined;
 		try {
@@ -352,6 +344,16 @@ export async function renderFailure(
 		} catch {
 			// A hook that throws ends the chain, and the failure renders as if no hook returned a function.
 			print = undefined;
+		}
+		// Routing or reading argv failed before the selector ran: it chooses from the flags argv gave,
+		// after the hooks, as it runs after setups otherwise, so what they set up (such as the color
+		// variables) applies to the renderer it builds.
+		if (prepared.renderer && !output.renderer) {
+			try {
+				output.choose(await prepared.renderer.select(context()));
+			} catch {
+				// Core's default renders the failure.
+			}
 		}
 		if (built) {
 			failureCleanups.delete(built);
