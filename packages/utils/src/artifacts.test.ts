@@ -27,21 +27,6 @@ afterEach(async () => {
 	await rm(tmpDir, { recursive: true, force: true });
 });
 
-// Tests run on Node, which has no Bun global; stand one in.
-function withBunMain<T>(value: string, run: () => T): T {
-	Object.defineProperty(globalThis, "Bun", {
-		value: { main: value },
-		configurable: true,
-		writable: true,
-	});
-	try {
-		return run();
-	} finally {
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node's types declare no `Bun` global; this describes the optional one Bun provides.
-		delete (globalThis as { Bun?: unknown }).Bun;
-	}
-}
-
 function withExecPath<T>(value: string, run: () => T): T {
 	const descriptor = defined(
 		Object.getOwnPropertyDescriptor(process, "execPath"),
@@ -89,9 +74,9 @@ describe("artifactPath", () => {
 
 	it("resolves next to the executable inside a Bun compiled binary", () => {
 		process.argv[1] = join(tmpDir, "elsewhere", "cli.ts");
-		const result = withExecPath(join(tmpDir, "bin", "cli"), () =>
-			withBunMain("/$bunfs/root/cli", () => artifactPath("skills")),
-		);
+		// Tests run on Node, which has no Bun global; stand one in.
+		vi.stubGlobal("Bun", { main: "/$bunfs/root/cli" });
+		const result = withExecPath(join(tmpDir, "bin", "cli"), () => artifactPath("skills"));
 		expect(result).toBe(join(tmpDir, "bin", "skills"));
 	});
 
@@ -99,9 +84,8 @@ describe("artifactPath", () => {
 		// Windows standalone Bun mounts the embedded entry at B:/~BUN/, not /$bunfs/.
 		process.argv[1] = join(tmpDir, "elsewhere", "cli.ts");
 		vi.stubGlobal("__CRUST_BUILT__", true);
-		const result = withExecPath(join(tmpDir, "bin", "cli.exe"), () =>
-			withBunMain("B:/~BUN/root/cli.exe", () => artifactPath("skills")),
-		);
+		vi.stubGlobal("Bun", { main: "B:/~BUN/root/cli.exe" });
+		const result = withExecPath(join(tmpDir, "bin", "cli.exe"), () => artifactPath("skills"));
 		expect(result).toBe(join(tmpDir, "bin", "skills"));
 	});
 
@@ -231,7 +215,9 @@ describe("isSourceRun", () => {
 
 	it("is false in Crust-built bundles and compiled executables", () => {
 		expect(withNodeSea(isSourceRun)).toBe(false);
-		expect(withBunMain("/$bunfs/root/cli", isSourceRun)).toBe(false);
+		vi.stubGlobal("Bun", { main: "/$bunfs/root/cli" });
+		expect(isSourceRun()).toBe(false);
+		vi.unstubAllGlobals();
 		vi.stubGlobal("__CRUST_BUILT__", true);
 		expect(isSourceRun()).toBe(false);
 	});
