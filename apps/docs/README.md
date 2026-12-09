@@ -13,6 +13,7 @@ pnpm run dev
 - Keep behavior, computed defaults and rationale authored; `@default` is documentation, not runtime verification. Label curated export summaries as curated.
 - A package's `package.json` `description` is its only description. Package pages (`modules/<slug>.mdx` or `modules/<slug>/index.mdx`) take it as their frontmatter `description` (`src/lib/collections.ts`), and `<PackageTable group="…" />` on the modules overview renders it (`package-pages.ts`); package READMEs and the root README table repeat it verbatim, checked by `scripts/package-descriptions.test.ts`.
 - Keep complete, high-risk examples in `examples/` and embed them with `<include lang="ts">…</include>` so the docs TypeScript project checks them. Embed part of a file with `file.ts#name` and `//#region name` / `//#endregion` markers. Partial sketches can remain MDX fences.
+- When you add, remove or reorder a page, update its folder's `meta.json` and the cross-links to it.
 
 ## Validation
 
