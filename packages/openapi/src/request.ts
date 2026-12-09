@@ -1,5 +1,6 @@
 import { CrustError } from "@crustjs/core";
-import { isPlainObject, jsonErrorDetails, parseJsonText } from "@crustjs/utils/json";
+import { errorDetails } from "@crustjs/utils/error";
+import { isPlainObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 
 import type { ApiClient } from "./client.ts";
@@ -37,7 +38,7 @@ export class ApiResponseError extends Error {
 		super(message);
 		this.status = response.status;
 		this.headers = response.headers;
-		Object.defineProperty(this, jsonErrorDetails, { value: { status: response.status } });
+		Object.defineProperty(this, errorDetails, { value: { status: response.status } });
 	}
 }
 

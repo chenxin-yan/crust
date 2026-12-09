@@ -1,6 +1,7 @@
 import { CrustError, defineExtension } from "@crustjs/core";
 import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
-import { errorCode, jsonErrorDetails, stringifyJsonValue } from "@crustjs/utils/json";
+import { errorDetails } from "@crustjs/utils/error";
+import { errorCode, stringifyJsonValue } from "@crustjs/utils/json";
 
 const jsonFlags = {
 	json: {
@@ -9,15 +10,15 @@ const jsonFlags = {
 	},
 } as const;
 
-/** Any Error may opt into JSON details with the `jsonErrorDetails` property. */
+/** Any Error may opt into JSON details with the `errorDetails` property. */
 interface DetailedError extends Error {
-	readonly [jsonErrorDetails]?: unknown;
+	readonly [errorDetails]?: unknown;
 }
 
 /**
  * `CrustError` serializes through its own `toJSON()`; any other failure exposes only its message
  * (its name when the message is empty, as Core's `Error:` line shows it), its `code` when
- * `errorCode` accepts it, plus the details an error opts into with the `jsonErrorDetails` property.
+ * `errorCode` accepts it, plus the details an error opts into with the `errorDetails` property.
  */
 function errorData(error: unknown) {
 	if (error instanceof CrustError) {
@@ -29,7 +30,7 @@ function errorData(error: unknown) {
 	const message = error.message || String(error);
 	const detailed: DetailedError = error;
 	const code = errorCode(error);
-	const details = detailed[jsonErrorDetails];
+	const details = detailed[errorDetails];
 	const data = code === undefined ? { message } : { code, message };
 	return details === undefined ? data : { ...data, details };
 }

@@ -28,13 +28,6 @@ export type JsonCompatible<T> = T extends JsonValue
 				: never;
 
 /**
- * A Crust error's own JSON details: the `json()` Extension prints an error that is not a
- * `CrustError` as `{ message }`, plus `details` when the error has this property.
- * Opt-in, so no field of another library's error, which may hold a credential, is printed.
- */
-export const jsonErrorDetails: unique symbol = Symbol.for("crustjs.json.errorDetails");
-
-/**
  * An Error's `code` when it is an identifier-like string (Node's `ENOENT`, an application's
  * `NOT_FOUND`), which `json()` and MCP print beside the message. The shape is all that is
  * checked: such a code is published whatever library set it. Any other value, and a `code`
