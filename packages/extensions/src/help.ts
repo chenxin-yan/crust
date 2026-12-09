@@ -8,6 +8,7 @@ import type {
 	ExtensionFactory,
 	NoKeys,
 } from "@crustjs/core";
+import type { StyleOptions } from "@crustjs/style";
 
 import { withTypedColorFlag } from "./no-color.ts";
 import { textOutput } from "./text-output.ts";
@@ -17,14 +18,16 @@ const HELP = "crust:help";
 
 /** Options for {@link renderHelp}. */
 export interface RenderHelpOptions {
-	/** Terminal width that descriptions wrap to; they do not wrap when absent. */
+	/** Terminal width that descriptions wrap to; without it, `output.columns`, else they do not wrap. */
 	readonly columns?: number | undefined;
 	/**
 	 * The stream the help is written to, such as `process.stderr` or an invocation's `stdout`: its
 	 * `isTTY` decides whether the text goes to a terminal, in place of `process.stdout`'s, and only
 	 * `true` counts. The color environment variables, such as `FORCE_COLOR`, still apply.
 	 */
-	readonly output?: { readonly isTTY?: boolean | undefined } | undefined;
+	readonly output?:
+		| (NonNullable<StyleOptions["output"]> & { readonly columns?: number | undefined })
+		| undefined;
 }
 
 /**
@@ -39,32 +42,17 @@ export async function renderHelp(
 ): Promise<string> {
 	const { renderHelpText } = await import("./help-render.ts");
 	const output = options?.output;
-	// A given stream that reports no `isTTY`, as a redirected Node.js stream does, is no terminal.
-	return renderHelpText(
-		command,
-		path,
-		HELP,
-		options?.columns,
-		output === undefined ? undefined : output.isTTY === true,
-	);
+	return renderHelpText(command, path, HELP, options?.columns ?? output?.columns, output);
 }
 
 const helpFlags = {
 	help: { type: "boolean", short: "h", description: "Show help" },
 } as const;
 
-/** Help styled and wrapped for `stdout`, the stream it is about to be written to. */
-async function renderHelpFor(
-	stdout: ExtensionContext["stdout"],
-	command: CommandSnapshot,
-	path: ReadonlyArray<string>,
-): Promise<string> {
-	const { renderHelpText } = await import("./help-render.ts");
-	return renderHelpText(command, path, HELP, stdout.columns, stdout.isTTY);
-}
-
 async function showHelp(context: ExtensionContext): Promise<void> {
-	context.stdout(await renderHelpFor(context.stdout, context.command, context.commandPath));
+	context.stdout(
+		await renderHelp(context.command, context.commandPath, { output: context.stdout }),
+	);
 }
 
 const COMMAND_ARG_DESCRIPTION = "Command path, e.g. `remote add`; omit for the root command";
@@ -153,7 +141,9 @@ const helpFactory: ExtensionFactory<
 				.action(async ({ args, rootCommand, stdout }) => {
 					const { resolveCommand } = await import("./resolve-command.ts");
 					const { command, path } = resolveCommand(rootCommand, args.command);
-					const text = await renderHelpFor(stdout, command, [rootCommand.meta.name, ...path]);
+					const text = await renderHelp(command, [rootCommand.meta.name, ...path], {
+						output: stdout,
+					});
 					stdout(text);
 					return text;
 				}),

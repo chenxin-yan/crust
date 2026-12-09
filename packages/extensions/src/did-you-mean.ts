@@ -45,10 +45,7 @@ export const didYouMean: ExtensionFactory<[options?: DidYouMeanOptions]> =
 						mode === "help"
 							? (command, path) =>
 									withTypedColorFlag(context, () =>
-										renderHelp(command, path, {
-											columns: context.stdout.columns,
-											output: context.stdout,
-										}),
+										renderHelp(command, path, { output: context.stdout }),
 									)
 							: undefined,
 					);

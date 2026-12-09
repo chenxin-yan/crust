@@ -1,3 +1,4 @@
+import { PassThrough } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
 
 import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "@crustjs/core";
@@ -518,15 +519,17 @@ describe("help", () => {
 		expect(plain).toContain("Options:\n  --verbose                    Verbose");
 	});
 
-	it("renderHelp wraps descriptions to the given width, and --help to stdout's", async () => {
+	it("renderHelp wraps descriptions to the given width, else its output's, and --help to stdout's", async () => {
 		const app = new Crust("app")
 			.extend(help())
 			.flags({ name: { type: "string", description: "one two three four five six seven" } })
 			.action(() => {});
 		const wrapped =
 			"  --name <string>              one two three four\n                               five six seven";
-		const plain = stripAnsi(await renderHelp(await app.snapshot(), undefined, { columns: 50 }));
-		expect(plain).toContain(wrapped);
+		const snapshot = await app.snapshot();
+		for (const options of [{ columns: 50, output: { columns: 30 } }, { output: { columns: 50 } }]) {
+			expect(stripAnsi(await renderHelp(snapshot, undefined, options))).toContain(wrapped);
+		}
 		const { stdout } = await captureExecute(app, ["--help"], { isTTY: true, columns: 50 });
 		expect(stripAnsi(stdout)).toContain(wrapped);
 	});
@@ -699,7 +702,9 @@ describe("help", () => {
 			expect(await renderHelp(snapshot)).toContain("\u001b[1mapp\u001b[22m");
 			expect(await renderHelp(snapshot, undefined, { columns: 50 })).toContain("\u001b[1m");
 			// A redirected Node.js stream reports no `isTTY` at all.
-			expect(await renderHelp(snapshot, undefined, { output: {} })).not.toContain("\u001b[");
+			expect(await renderHelp(snapshot, undefined, { output: new PassThrough() })).not.toContain(
+				"\u001b[",
+			);
 			expect(await renderHelp(snapshot, undefined, { output: { isTTY: true } })).toContain(
 				"\u001b[1m",
 			);

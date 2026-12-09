@@ -7,7 +7,7 @@ import {
 } from "@crustjs/core/tooling";
 import type { DocumentationFlag, UsageSegment } from "@crustjs/core/tooling";
 import { createPlainStyle, padEnd, stringWidth } from "@crustjs/style";
-import type { PlainStyle } from "@crustjs/style";
+import type { PlainStyle, StyleOptions } from "@crustjs/style";
 
 const FLAG_COLUMN_WIDTH = 28;
 const ARG_COLUMN_WIDTH = 18;
@@ -156,10 +156,9 @@ export function renderHelpText(
 	path: ReadonlyArray<string> | undefined,
 	consumer: string,
 	columns: number | undefined,
-	isTTY: boolean | undefined,
+	output: StyleOptions["output"],
 ): string {
-	// Styled for the stream help goes to: `undefined` reads `process.stdout`.
-	const paint = createPlainStyle(isTTY === undefined ? undefined : { output: { isTTY } });
+	const paint = createPlainStyle({ output });
 	const model = buildCommandDocumentation(command, path);
 	// Listed from static metadata, not `model.children`: documenting a child would build it,
 	// running its recipe.
