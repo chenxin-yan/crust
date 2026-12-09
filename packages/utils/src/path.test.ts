@@ -1,13 +1,22 @@
 /**
  * @module-tag windows
  */
-import { homedir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { expandHome, isWithin, resolvePathLike, resolveUserPath } from "./path.ts";
+import {
+	expandHome,
+	isSameEntry,
+	isWithin,
+	removalReaches,
+	resolvePathLike,
+	resolveUserPath,
+	resolvesThrough,
+} from "./path.ts";
 
 describe("isWithin", () => {
 	it("distinguishes descendants from sibling paths with the same prefix", () => {
@@ -62,5 +71,124 @@ describe("resolvePathLike", () => {
 			'Path URL must use the file: protocol, got "https:".',
 		);
 		expect(() => resolvePathLike("")).toThrow("Path cannot be empty");
+	});
+});
+
+// What a filesystem without file IDs reports: zero for every entry.
+function withoutFileIds(): void {
+	const fs = process.getBuiltinModule("node:fs");
+	const { lstatSync } = fs;
+	vi.spyOn(fs, "lstatSync").mockImplementation((path, options) => {
+		const stats = lstatSync(path, options);
+		return stats && Object.assign(stats, { ino: 0n });
+	});
+}
+
+describe("resolvesThrough and removalReaches", () => {
+	let tempRoot: string;
+
+	beforeEach(() => {
+		tempRoot = mkdtempSync(join(tmpdir(), "crust-path-walk-"));
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		rmSync(tempRoot, { recursive: true, force: true });
+	});
+
+	it("finds a path inside a directory on a filesystem without file IDs", () => {
+		mkdirSync(join(tempRoot, ".crust", "source"), { recursive: true });
+		withoutFileIds();
+
+		expect(resolvesThrough(join(tempRoot, ".crust", "source"), join(tempRoot, ".crust"))).toBe(
+			true,
+		);
+		expect(removalReaches(join(tempRoot, ".crust"), join(tempRoot, ".crust", "source"))).toBe(true);
+	});
+
+	it("tells unrelated directories apart on a filesystem without file IDs", () => {
+		mkdirSync(join(tempRoot, "skills"));
+		mkdirSync(join(tempRoot, "authored"));
+		withoutFileIds();
+
+		expect(resolvesThrough(join(tempRoot, "authored"), join(tempRoot, "skills"))).toBe(false);
+		expect(removalReaches(join(tempRoot, "skills"), join(tempRoot, "authored"))).toBe(false);
+	});
+
+	it("counts spellings that differ only in letter case as one entry when there are no file IDs", () => {
+		const entry = { dev: 1n, ino: 0n, path: join(tempRoot, ".crust") };
+		expect(isSameEntry(entry, { ...entry, path: join(tempRoot, ".CRUST") })).toBe(true);
+		expect(isSameEntry(entry, { ...entry, path: join(tempRoot, ".crust2") })).toBe(false);
+		expect(isSameEntry(entry, { ...entry, dev: 2n })).toBe(false);
+		expect(isSameEntry({ ...entry, ino: 7n }, { ...entry, path: "elsewhere", ino: 7n })).toBe(true);
+	});
+
+	it("stops at a missing entry", () => {
+		mkdirSync(join(tempRoot, "kept"));
+
+		expect(resolvesThrough(join(tempRoot, "kept", "missing", "x"), join(tempRoot, "kept"))).toBe(
+			true,
+		);
+		expect(resolvesThrough(join(tempRoot, "kept"), join(tempRoot, "missing"))).toBe(false);
+		expect(removalReaches(join(tempRoot, "missing"), join(tempRoot, "kept"))).toBe(false);
+	});
+
+	it("reaches the directory a path ending in .. names", () => {
+		mkdirSync(join(tempRoot, "a", "b"), { recursive: true });
+		mkdirSync(join(tempRoot, "a", "c"));
+
+		// `join` would drop the `..` before the walk saw it.
+		expect(removalReaches(join(tempRoot, "a", "b"), `${join(tempRoot, "a", "c")}${sep}..`)).toBe(
+			true,
+		);
+	});
+
+	describe.skipIf(process.platform === "win32")("through symlinks", () => {
+		it("follows a relative link whose target climbs out of a linked directory", () => {
+			mkdirSync(join(tempRoot, "real", "inner"), { recursive: true });
+			mkdirSync(join(tempRoot, "kept"));
+			symlinkSync(join(tempRoot, "real", "inner"), join(tempRoot, "inner-link"));
+			// `..` applies to the real directory the link sits in, not to the spelling that reached it.
+			symlinkSync(join("..", "..", "kept"), join(tempRoot, "real", "inner", "up"));
+
+			expect(resolvesThrough(join(tempRoot, "inner-link", "up"), join(tempRoot, "kept"))).toBe(
+				true,
+			);
+			expect(resolvesThrough(join(tempRoot, "inner-link", "up"), join(tempRoot, "real"))).toBe(
+				true,
+			);
+			expect(
+				removalReaches(join(tempRoot, "kept", "fresh"), join(tempRoot, "inner-link", "up")),
+			).toBe(true);
+			expect(resolvesThrough(join(tempRoot, "kept"), join(tempRoot, "real"))).toBe(false);
+		});
+
+		it("counts a link the entry holds even when its target lies elsewhere", () => {
+			mkdirSync(join(tempRoot, "src"));
+			mkdirSync(join(tempRoot, ".crust"));
+			symlinkSync(join("..", "src"), join(tempRoot, ".crust", "relay"));
+			symlinkSync(join(".crust", "relay"), join(tempRoot, "relayed"));
+
+			expect(resolvesThrough(join(tempRoot, "relayed"), join(tempRoot, ".crust"))).toBe(true);
+			// Removing a final link unlinks it and leaves its target alone.
+			expect(removalReaches(join(tempRoot, "relayed"), join(tempRoot, "src"))).toBe(false);
+		});
+
+		it("gives up on a link cycle instead of recursing forever", () => {
+			symlinkSync(join(tempRoot, "b"), join(tempRoot, "a"));
+			symlinkSync(join(tempRoot, "a"), join(tempRoot, "b"));
+
+			expect(() => resolvesThrough(join(tempRoot, "a"), tempRoot)).toThrow(
+				"Too many symbolic links",
+			);
+		});
+
+		it("keeps a backslash in a POSIX file name, where it is not a separator", () => {
+			const dir = join(tempRoot, String.raw`work\copy`);
+			mkdirSync(join(dir, "skills"), { recursive: true });
+
+			expect(resolvesThrough(join(dir, "skills"), dir)).toBe(true);
+			expect(removalReaches(dir, join(dir, "skills"))).toBe(true);
+		});
 	});
 });

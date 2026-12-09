@@ -54,3 +54,129 @@ export function resolvePathLike(input: string | URL): string {
 	}
 	return process.getBuiltinModule("node:path").resolve(input);
 }
+
+/** Links followed before giving up, like the kernel's `ELOOP` limit. */
+const MAX_LINKS = 40;
+
+/** An entry a path walk visits. */
+export interface PathEntry {
+	/** Device from `lstat`. */
+	readonly dev: bigint;
+	/** File ID from `lstat`; zero on a filesystem that reports none. */
+	readonly ino: bigint;
+	/** Absolute path, with no symlink in it, the walk reached the entry by. */
+	readonly path: string;
+}
+
+/**
+ * Whether `a` and `b` are, or may be, the same entry: the same device and file ID or, where the
+ * filesystem reports file ID zero, the same path. Paths that differ only in letter case may name
+ * one entry on a case-insensitive volume, so they count as the same.
+ */
+export function isSameEntry(a: PathEntry, b: PathEntry): boolean {
+	if (a.dev !== b.dev) {
+		return false;
+	}
+	if (a.ino !== 0n || b.ino !== 0n) {
+		return a.ino === b.ino;
+	}
+	return a.path.toLowerCase() === b.path.toLowerCase();
+}
+
+/** What {@link walkPath} found. */
+export interface PathWalk {
+	/** Every entry visited, in order. */
+	readonly visited: ReadonlyArray<PathEntry>;
+	/** The entry the path names; undefined when the walk stopped at a missing entry. */
+	readonly reached: PathEntry | undefined;
+}
+
+/**
+ * Every entry the filesystem visits to resolve the absolute `path`, one component at a time from
+ * the root: each directory, each symlink, and every entry its target visits, applying `..` to the
+ * real directory a link leads to. With `followFinal` false a final symlink is visited but not
+ * followed, as `rm` treats it. The walk stops at a missing entry.
+ *
+ * @throws {Error} after following 40 links, and on any filesystem error but a missing entry.
+ */
+export function walkPath(path: string, followFinal: boolean): PathWalk {
+	const pathModule = process.getBuiltinModule("node:path");
+	const { lstatSync, readlinkSync } = process.getBuiltinModule("node:fs");
+	const visited: Array<PathEntry> = [];
+	let links = 0;
+	// Resolves `target` from the real directory `from`; returns the real path, or undefined once missing.
+	const walk = (from: string, target: string, followLast: boolean): string | undefined => {
+		const { root } = pathModule.parse(target);
+		let current = root === "" ? from : pathModule.resolve(root);
+		// A backslash separates components only on Windows; elsewhere it is part of a file name.
+		const names = target.slice(root.length).split(process.platform === "win32" ? /[\\/]/ : "/");
+		for (const [index, name] of names.entries()) {
+			if (name === "" || name === ".") {
+				continue;
+			}
+			// `current` holds no links, so its parent is the real one.
+			if (name === "..") {
+				current = pathModule.dirname(current);
+				continue;
+			}
+			const entry = pathModule.join(current, name);
+			const stats = lstatSync(entry, { bigint: true, throwIfNoEntry: false });
+			if (stats === undefined) {
+				return undefined;
+			}
+			visited.push({ dev: stats.dev, ino: stats.ino, path: entry });
+			if (!stats.isSymbolicLink() || (index === names.length - 1 && !followLast)) {
+				current = entry;
+				continue;
+			}
+			if (++links > MAX_LINKS) {
+				throw new Error(`Too many symbolic links resolving "${path}".`);
+			}
+			const reached = walk(current, readlinkSync(entry), true);
+			if (reached === undefined) {
+				return undefined;
+			}
+			current = reached;
+		}
+		return current;
+	};
+	const real = walk("", path, followFinal);
+	if (real === undefined) {
+		return { visited, reached: undefined };
+	}
+	const last = visited.at(-1);
+	if (last?.path === real) {
+		return { visited, reached: last };
+	}
+	// A path ending in `..` (or the root itself) names a directory the walk did not visit last.
+	const stats = lstatSync(real, { bigint: true, throwIfNoEntry: false });
+	return { visited, reached: stats && { dev: stats.dev, ino: stats.ino, path: real } };
+}
+
+/**
+ * Whether resolving the absolute `path` passes, or may pass, through the entry the absolute
+ * `entry` names (its final link not followed), so removing that entry would break `path`.
+ */
+export function resolvesThrough(path: string, entry: string): boolean {
+	const removed = walkPath(entry, false).reached;
+	return (
+		removed !== undefined &&
+		walkPath(path, true).visited.some((visited) => isSameEntry(visited, removed))
+	);
+}
+
+/**
+ * Whether removing the absolute `entry` (unlinked, not followed) would, or may, break the
+ * absolute `path` or remove part of the directory `path` leads to.
+ */
+export function removalReaches(entry: string, path: string): boolean {
+	const removal = walkPath(entry, false);
+	const resolution = walkPath(path, true);
+	const { reached: removed } = removal;
+	const { reached: target } = resolution;
+	return (
+		(removed !== undefined &&
+			resolution.visited.some((visited) => isSameEntry(visited, removed))) ||
+		(target !== undefined && removal.visited.some((visited) => isSameEntry(visited, target)))
+	);
+}

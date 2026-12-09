@@ -1,9 +1,8 @@
 import type { CommandSnapshot } from "@crustjs/core";
-import { isWithin, resolvePathLike } from "@crustjs/utils/path";
+import { isWithin, removalReaches, resolvePathLike, resolvesThrough } from "@crustjs/utils/path";
 
 import { loadBundleFiles, requireSkillFrontmatter } from "./bundle.ts";
 import { SkillSourceConflictError } from "./errors.ts";
-import { removalReaches, resolvesThrough } from "./link-chain.ts";
 import { renderSkill } from "./render.ts";
 import { isValidSkillName } from "./skill-name.ts";
 import type { RenderedFile, SkillMeta } from "./types.ts";
@@ -65,7 +64,7 @@ async function writeSkillSource(
 	// Reading the extras first reports one that cannot be read in renderSkills' words.
 	const files = await renderSkills(snapshot, options);
 	for (const extra of extras) {
-		if (await removalReaches(outDir, extra)) {
+		if (removalReaches(outDir, extra)) {
 			throw overlap(extra);
 		}
 	}
@@ -74,7 +73,7 @@ async function writeSkillSource(
 	if (
 		outDir === pathModule.dirname(outDir) ||
 		isWithin(outDir, cwd) ||
-		(await resolvesThrough(cwd, outDir))
+		resolvesThrough(cwd, outDir)
 	) {
 		throw new Error(
 			`Refusing to replace "${outDir}": outDir must be a dedicated directory, not the filesystem root, the working directory, or an ancestor of it.`,

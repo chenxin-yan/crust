@@ -5,56 +5,12 @@ import {
 	mkdirSync,
 	readFileSync,
 	readdirSync,
-	readlinkSync,
 	realpathSync,
 	statSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { isWithin } from "@crustjs/utils/path";
-
-/**
- * Whether resolving the existing `path` passes through `dir`, following each link on the way
- * as the filesystem does. Entries are compared by identity, so `.CRUST` on a case-insensitive
- * volume is `.crust`, and a link that `dir` holds counts even when its target lies elsewhere.
- */
-export function resolvesThrough(path: string, dir: string): boolean {
-	const target = lstatSync(dir, { bigint: true, throwIfNoEntry: false });
-	// An inode of 0 identifies nothing (some Windows filesystems report it for every file).
-	if (target === undefined || target.ino === 0n) {
-		return false;
-	}
-	const separator = process.platform === "win32" ? /[\\/]/ : /\//;
-	const pending = [path];
-	let current = "";
-	while (pending.length > 0) {
-		const part = pending.shift() ?? "";
-		const { root } = parse(part);
-		if (root !== "" || separator.test(part)) {
-			current = root === "" ? current : root;
-			pending.unshift(...part.slice(root.length).split(separator));
-			continue;
-		}
-		if (part === "" || part === ".") {
-			continue;
-		}
-		if (part === "..") {
-			current = dirname(current);
-			continue;
-		}
-		const next = join(current, part);
-		const stat = lstatSync(next, { bigint: true });
-		if (stat.dev === target.dev && stat.ino === target.ino) {
-			return true;
-		}
-		if (stat.isSymbolicLink()) {
-			pending.unshift(readlinkSync(next));
-		} else {
-			current = next;
-		}
-	}
-	return false;
-}
+import { isSameEntry, isWithin, resolvesThrough, walkPath } from "@crustjs/utils/path";
 
 /**
  * `crust.include` directories normalized to cwd-relative POSIX names. They are
@@ -155,9 +111,9 @@ function assertResolvesInsideProject(
 		}
 		return dirs;
 	});
-	const protectedIds = protectedDirs.flatMap((outputDir) => {
-		const stat = lstatSync(outputDir, { bigint: true, throwIfNoEntry: false });
-		return stat === undefined || stat.ino === 0n ? [] : [{ outputDir, stat }];
+	const protectedEntries = protectedDirs.flatMap((outputDir) => {
+		const id = walkPath(outputDir, false).reached;
+		return id === undefined ? [] : [{ outputDir, id }];
 	});
 	const seen = new Set<string>();
 	const npmDropped: Array<string> = [];
@@ -174,8 +130,9 @@ function assertResolvesInsideProject(
 		const output =
 			path === dir || stat.isSymbolicLink()
 				? protectedDirs.find((outputDir) => resolvesThrough(path, outputDir))
-				: protectedIds.find(({ stat: id }) => id.dev === stat.dev && id.ino === stat.ino)
-						?.outputDir;
+				: protectedEntries.find(({ id }) =>
+						isSameEntry(id, { dev: stat.dev, ino: stat.ino, path: real }),
+					)?.outputDir;
 		if (output !== undefined) {
 			throw new Error(
 				`package.json crust.include entry ${JSON.stringify(entry)} overlaps the build output directory ${output}, which crust build replaces: ${relative(cwd, path)} -> ${real}`,
