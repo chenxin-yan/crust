@@ -35,6 +35,7 @@ import type { CommandSnapshot } from "./snapshot.ts";
 
 /** An invocation starts from terminal argv or a typed path plus structured values. */
 export type InvocationInput =
+	// An array no caller changes later: `execute()` passes its own copy.
 	| { readonly argv: ReadonlyArray<string> }
 	| { readonly path: ReadonlyArray<string>; readonly input: RunInputPayload };
 
@@ -106,7 +107,8 @@ function resolveStructuredInput(
 	input: RunInputPayload,
 ): ResolvedInput {
 	const route = resolveTypedPath(root, path);
-	return { argv: path, route, parsed: parseStructured(route.command, input, process.env) };
+	// Copied: hooks read it after awaits, when `run()`'s caller may have changed its array.
+	return { argv: [...path], route, parsed: parseStructured(route.command, input, process.env) };
 }
 
 /** One invocation's snapshots, each projected when first read. */
@@ -287,12 +289,9 @@ async function dispatchIn(
 	);
 
 	const snapshots = lazySnapshots(prepared, resolvedNode, route.commandPath);
-	const commandPath: readonly [string, ...Array<string>] = Object.freeze([...route.commandPath]);
 	// Setups register cleanup only while they run; one shared object keeps per-invocation
 	// identity (e.g. WeakMap keys) from setup through onError.
 	let settingUp = false;
-	// Copied now: the context below is built later, and the caller's array may have changed by then.
-	const contextArgv = [...argv];
 	function bindText(payload: BindTextInput): void;
 	function bindText(payload: BindTextInput, options: { readonly validate: true }): Promise<void>;
 	function bindText(
@@ -314,14 +313,14 @@ async function dispatchIn(
 	let builtExtensionContext: ExtensionSetupContext | undefined;
 	const extensionContext = (): ExtensionSetupContext =>
 		(builtExtensionContext ??= Object.freeze({
-			argv: contextArgv,
+			argv,
 			get rootCommand() {
 				return snapshots.rootCommand();
 			},
 			get command() {
 				return snapshots.command();
 			},
-			commandPath,
+			commandPath: Object.freeze<[string, ...Array<string>]>([...route.commandPath]),
 			commandPathOf: (definition: AnyCommandDefinition) => commandPathOf(rootNode, definition),
 			parseCommandArgv: (path: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
 				parseCommandArgv(rootNode, path, commandArgv, snapshots.at),
