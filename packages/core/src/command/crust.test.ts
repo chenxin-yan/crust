@@ -2877,6 +2877,36 @@ describe("Extension onError hooks", () => {
 		expect(disposed).toBe(true);
 	});
 
+	it("pre-handles a Context read without awaiting in onError after a routing failure", async () => {
+		const db = defineContext("db").setup(() => "db");
+		let read: Promise<string> | undefined;
+		const renderer = defineExtension("renderer")
+			.use(db)
+			.onError((_error, ctx) => {
+				read = ctx.ctx.db;
+				return () => {};
+			});
+		const app = new Crust("cli")
+			.provide(db())
+			.extend(renderer)
+			.add(defineCommand("known", (cmd) => cmd.action(() => {})));
+		let unhandled: unknown;
+		const onUnhandled = (error: unknown) => {
+			unhandled = error;
+		};
+		process.on("unhandledRejection", onUnhandled);
+		try {
+			expect(await app.execute({ argv: ["nope"] })).toBe(2);
+			await new Promise((resolve) => {
+				setTimeout(resolve, 0);
+			});
+			expect(unhandled).toBeUndefined();
+			await expect(read).rejects.toMatchObject({ details: { reason: "context-after-disposal" } });
+		} finally {
+			process.off("unhandledRejection", onUnhandled);
+		}
+	});
+
 	it("passes the same context identity from preRun to onError", async () => {
 		let preRunContext: unknown;
 		let onErrorContext: unknown;

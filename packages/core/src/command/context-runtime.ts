@@ -692,7 +692,7 @@ function unavailableContext(): ErasedContextBag {
 			get: (_, property) =>
 				property === "then" || typeof property === "symbol"
 					? undefined
-					: Promise.reject(
+					: handledRejection(
 							new CrustError(
 								"DEFINITION",
 								`Context "${property}" cannot be pulled from onError because invocation Contexts have already been disposed.`,
