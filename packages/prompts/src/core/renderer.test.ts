@@ -33,6 +33,15 @@ function recordingOutput(isTTY = true) {
 	return recorded;
 }
 
+/** A rejection that must be a `SuppressedError`, so each side can be checked by identity. */
+async function suppressedRejection(promise: Promise<unknown>): Promise<SuppressedError> {
+	const reason = await promise.catch((error: unknown) => error);
+	if (!(reason instanceof SuppressedError)) {
+		throw new Error(`Expected a SuppressedError, got ${String(reason)}`);
+	}
+	return reason;
+}
+
 const submitOnKey: PromptConfig<undefined, string> = {
 	render: () => "prompt",
 	handleKey: () => submit("done"),
@@ -327,9 +336,9 @@ describe("runPrompt", () => {
 		);
 		harness.type("a");
 
-		const error = await promise.catch((error_: unknown) => error_);
-		expect(error).toBeInstanceOf(SuppressedError);
-		expect(error).toMatchObject({ error: restoreError, suppressed: handlerError });
+		const { error, suppressed } = await suppressedRejection(promise);
+		expect(error).toBe(restoreError);
+		expect(suppressed).toBe(handlerError);
 		expect(harness.io.input.isRaw).toBe(false);
 	});
 
@@ -738,9 +747,9 @@ describe("runPrompt", () => {
 		const promise = runPrompt(submitOnKey, io);
 		harness.keys("ctrl+c");
 
-		const error = await promise.catch((error_: unknown) => error_);
-		expect(error).toBeInstanceOf(SuppressedError);
-		expect(error).toMatchObject({ error: epipe, suppressed: { name: "AbortError" } });
+		const { error, suppressed } = await suppressedRejection(promise);
+		expect(error).toBe(epipe);
+		expect(suppressed).toMatchObject({ name: "AbortError" });
 		expect(harness.io.input.isRaw).toBe(false);
 		broken = false;
 		const reuse = runPrompt(submitOnKey, io);
@@ -764,10 +773,9 @@ describe("runPrompt", () => {
 		const promise = runPrompt(submitOnKey, io);
 		harness.keys("ctrl+c");
 
-		await expect(promise).rejects.toMatchObject({
-			error: failure,
-			suppressed: { name: "AbortError" },
-		});
+		const { error, suppressed } = await suppressedRejection(promise);
+		expect(error).toBe(failure);
+		expect(suppressed).toMatchObject({ name: "AbortError" });
 		expect(input.isPaused()).toBe(true);
 		expect(recorded.raw.endsWith("\u001B[?25h")).toBe(true);
 		input.setRawMode = setRawMode;
