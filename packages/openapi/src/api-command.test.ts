@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { Crust, CrustError, defineCommand } from "@crustjs/core";
+import { Crust, CrustError, defineCommand, defineExtension } from "@crustjs/core";
 import { json } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
 import { artifactPath } from "@crustjs/utils/artifacts";
@@ -593,6 +593,28 @@ describe("api <path>", () => {
 			status: "completed",
 			result: expect.arrayContaining([{ method: "DELETE", path: "/users/{id}" }]),
 			stdout: expect.stringContaining("DELETE /users/{id}\n"),
+		});
+	});
+
+	it("writes a text body's exact bytes to a pipe whatever an unrelated --json flag says", async () => {
+		stubFetch(() => new Response("hello\r\nworld"));
+		const app = new Crust("tool").extend(
+			buildApi().extension,
+			defineExtension("acme:json").flags({ json: { type: "boolean" } }),
+		);
+
+		for (const argv of [[], ["--json"]]) {
+			expect((await captureExecute(app, ["api", "/x", ...argv])).stdout).toBe("hello\r\nworld");
+		}
+	});
+
+	it("returns a JSON body with a number JSON data cannot hold as its text", async () => {
+		const body = '{"large":1e309}';
+		stubFetch(() => new Response(body));
+
+		expect(await buildApp().run(["api"], { args: { path: "/n" } })).toMatchObject({
+			result: body,
+			stdout: body,
 		});
 	});
 
@@ -1449,11 +1471,11 @@ describe("api with json()", () => {
 		});
 	});
 
-	it("fails --paginate under --json on a non-2xx page, printing the pages to stderr only", async () => {
+	it("fails --paginate under --json on a non-2xx page, printing no page", async () => {
 		stubFetch(({ url }) =>
 			url.endsWith("page=2")
 				? new Response("gone", { status: 410, statusText: "Gone" })
-				: new Response('{ "page": 1 }'),
+				: new Response('{ "page": "FIRST-PAGE" }'),
 		);
 		const app = jsonApp({ paginate: () => ({ path: "/users?page=2" }) });
 		const { stdout, stderr, exitCode } = await captureExecute(app, [
@@ -1464,15 +1486,40 @@ describe("api with json()", () => {
 		]);
 
 		expect({ stdout, exitCode }).toEqual({ stdout: "", exitCode: 1 });
-		// json() writes the text of a command that fails to stderr: the lines --paginate printed.
 		expect(stderr).toBe(
 			[
-				'{"page":1}',
-				'"gone"',
+				"gone",
 				'{"code":"API_RESPONSE","message":"GET /users: HTTP 410 Gone","details":{"status":410}}',
 				"",
 			].join("\n"),
 		);
+	});
+
+	it("writes no fetched page to stderr when --paginate under --json is cancelled", async () => {
+		stubFetch(() => new Response('{ "page": "FIRST-PAGE" }'));
+		const controller = new AbortController();
+		const app = jsonApp({
+			paginate: () => {
+				controller.abort();
+				return { path: "/users?page=2" };
+			},
+		});
+		const stderr: Array<string> = [];
+		const previous = process.exitCode;
+		try {
+			await app.execute({
+				argv: ["api", "/users", "--paginate", "--json"],
+				io: {
+					stdout: { write: () => {} },
+					stderr: { write: (chunk) => void stderr.push(String(chunk)) },
+				},
+				signal: controller.signal,
+			});
+		} finally {
+			process.exitCode = previous;
+		}
+
+		expect(stderr.join("")).not.toContain("FIRST-PAGE");
 	});
 
 	it("fails --paginate under --json on a binary page or one that is not UTF-8", async () => {
