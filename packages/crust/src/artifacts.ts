@@ -155,6 +155,10 @@ function assertResolvesInsideProject(
 		}
 		return dirs;
 	});
+	const protectedIds = protectedDirs.flatMap((outputDir) => {
+		const stat = lstatSync(outputDir, { bigint: true, throwIfNoEntry: false });
+		return stat === undefined || stat.ino === 0n ? [] : [{ outputDir, stat }];
+	});
 	const seen = new Set<string>();
 	const npmDropped: Array<string> = [];
 	const walk = (path: string): void => {
@@ -164,7 +168,14 @@ function assertResolvesInsideProject(
 				`package.json crust.include entry ${JSON.stringify(entry)} resolves outside the project root: ${relative(cwd, path)} -> ${real}`,
 			);
 		}
-		const output = protectedDirs.find((outputDir) => resolvesThrough(path, outputDir));
+		const stat = lstatSync(path, { bigint: true });
+		// Below a checked parent, an entry that is not a link leads into a protected directory
+		// only by being one, so only the root and links pay for resolving their whole path.
+		const output =
+			path === dir || stat.isSymbolicLink()
+				? protectedDirs.find((outputDir) => resolvesThrough(path, outputDir))
+				: protectedIds.find(({ stat: id }) => id.dev === stat.dev && id.ino === stat.ino)
+						?.outputDir;
 		if (output !== undefined) {
 			throw new Error(
 				`package.json crust.include entry ${JSON.stringify(entry)} overlaps the build output directory ${output}, which crust build replaces: ${relative(cwd, path)} -> ${real}`,
@@ -174,7 +185,7 @@ function assertResolvesInsideProject(
 			npmDropped.push(relative(cwd, path));
 		}
 		// A symlink back to an ancestor would otherwise recurse forever.
-		if (seen.has(real) || !statSync(path).isDirectory()) {
+		if (seen.has(real) || !(stat.isSymbolicLink() ? statSync(path) : stat).isDirectory()) {
 			return;
 		}
 		seen.add(real);
