@@ -262,6 +262,20 @@ describe("credentials file", () => {
 		await expect(login(work)).resolves.toMatchObject({ accessToken: "AT1" });
 	});
 
+	it("refuses a write while a key it does not own holds a number JSON cannot write, and names that key", async () => {
+		const w = world();
+		const source = w.source();
+		await login(source, { expiresAt: undefined });
+		const before = readFileSync(w.file, "utf8").replace("{", '{"other":1e400,');
+		writeFileSync(w.file, before);
+		await expect(source.get()).resolves.toMatchObject({ value: "AT1" });
+		const error = await rejection(source.logout());
+		expect(error).toBeInstanceOf(CredentialStoreCorruptError);
+		expect(error.message).toContain('"other"');
+		expect(error.message).not.toMatch(/corrupt|reset|1e400/);
+		expect(readFileSync(w.file, "utf8")).toBe(before);
+	});
+
 	it("refuses a write that JSON would change, such as a secret holding undefined, and writes nothing", async () => {
 		const w = world();
 		const source = w.source();

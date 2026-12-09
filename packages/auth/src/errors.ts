@@ -311,8 +311,10 @@ export class UnsafeStorageError extends AuthError {
 }
 
 /**
- * The credentials file, or one record of it (`key`), can't be read. Nothing is changed
- * automatically; `resetCredentials()` deletes the file, or tombstones the record.
+ * The credentials file, or one record of it (`key`), can't be read, or the file can't be
+ * written back because a key this CLI does not use holds a value JSON can't write, such as
+ * `1e400`. Nothing is changed automatically; `resetCredentials()` deletes the file, or
+ * tombstones the record; removing the named keys is enough for a file that can't be written.
  */
 export class CredentialStoreCorruptError extends AuthError {
 	declare readonly code: "credential-store-corrupt";
@@ -320,14 +322,20 @@ export class CredentialStoreCorruptError extends AuthError {
 	/** The record that is invalid; `undefined` when the whole file is. */
 	readonly key: string | undefined;
 
-	constructor(path: string, options: { key?: string; newerVersion?: boolean } = {}) {
+	constructor(
+		path: string,
+		options: { key?: string; newerVersion?: boolean; unwritableKeys?: ReadonlyArray<string> } = {},
+	) {
+		const unwritable = options.unwritableKeys;
 		super(
 			"credential-store-corrupt",
 			options.newerVersion
 				? `${path} was written by a newer version of this CLI; update it`
-				: options.key === undefined
-					? `${path} is corrupt; reset the credentials and log in again`
-					: `The credential ${options.key} in ${path} is corrupt; reset it and log in again`,
+				: unwritable !== undefined
+					? `${path} was not changed: JSON can't write back the value of ${unwritable.length === 1 ? "its key" : "its keys"} ${unwritable.map((name) => JSON.stringify(name)).join(", ")}, which this CLI does not use; remove ${unwritable.length === 1 ? "that key" : "those keys"} and try again`
+					: options.key === undefined
+						? `${path} is corrupt; reset the credentials and log in again`
+						: `The credential ${options.key} in ${path} is corrupt; reset it and log in again`,
 		);
 		this.name = "CredentialStoreCorruptError";
 		this.path = path;

@@ -89,10 +89,9 @@ export interface CredentialsDocument {
 }
 
 /** The keys of the file this module owns; any other key is kept as it is. */
-type RawDocument = Record<
-	"version" | "storeId" | "encryption" | "records" | "currentProfile",
-	JsonValue | undefined
->;
+const DOCUMENT_KEYS = ["version", "storeId", "encryption", "records", "currentProfile"] as const;
+
+type RawDocument = Record<(typeof DOCUMENT_KEYS)[number], JsonValue | undefined>;
 
 /** The file's object, typed as what it holds; no file holds none of the keys. */
 const rawDocument = (stored: StoreFileObject = {}): RawDocument =>
@@ -487,7 +486,17 @@ function throwStorageError(error: unknown, path: string, signal: AbortSignal | u
 	if (!(error instanceof CrustStoreError)) {
 		throw error;
 	}
-	if (error.is("PARSE") || error.is("VALIDATION")) {
+	if (error.is("VALIDATION")) {
+		// The issues name top-level keys: only a key this module does not own is the file's to fix.
+		const keys = error.details.issues.map((issue) => issue.path);
+		throw new CredentialStoreCorruptError(
+			path,
+			keys.some((key) => DOCUMENT_KEYS.some((owned) => owned === key))
+				? {}
+				: { unwritableKeys: keys },
+		);
+	}
+	if (error.is("PARSE")) {
 		throw new CredentialStoreCorruptError(path);
 	}
 	if (error.is("PATH") && error.details.reason !== undefined) {
