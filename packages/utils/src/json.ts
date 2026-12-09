@@ -109,13 +109,19 @@ function keyPath(path: string, key: string): string {
 }
 
 /**
+ * What {@link parseJsonValue} throws for a value that is not JSON data. A `TypeError`, told apart
+ * from one a getter in the value throws, which is passed on as thrown.
+ */
+export class JsonValueError extends TypeError {}
+
+/**
  * Detached copy of a value `JSON.stringify` round-trips without loss, reading each
  * property once so getters cannot change between validation and serialization.
  * Accepts finite numbers, strings, booleans, `null`, dense plain arrays of such,
  * and plain or null-prototype objects whose own keys are all enumerable strings
  * (copied as plain objects; `__proto__` stays an own key). An object property holding
  * `undefined` is left out of the copy, as `JSON.stringify` leaves it out. Throws a
- * `TypeError` naming where the value sits (`items[3].createdAt: Not a plain object`) on
+ * {@link JsonValueError} naming where the value sits (`items[3].createdAt: Not a plain object`) on
  * `undefined` elsewhere, functions (including `toJSON` hooks, which never run), symbols,
  * BigInt, `NaN`, class instances (`Date`, `Map`, `URL`, Array subclasses, …), array
  * holes, non-index array keys, symbol or non-enumerable keys, and cycles; an error a getter
@@ -132,7 +138,7 @@ export function parseJsonValue(value: unknown): JsonValue {
 	// first reached is validated and pushed onto `frames` to be read, and `null` stands for its copy.
 	const enter = (item: unknown, path: string, key: string): JsonValue => {
 		const fail = (reason: string) =>
-			new TypeError(path === "" ? reason : `${path.replace(/^\./, "")}: ${reason}`);
+			new JsonValueError(path === "" ? reason : `${path.replace(/^\./, "")}: ${reason}`);
 		if (isJsonPrimitive(item)) {
 			return item;
 		}
@@ -264,5 +270,5 @@ interface CopyFrame {
 	/** The copy so far: an array's items, or an object's properties with `undefined` kept. */
 	readonly copy: Array<JsonValue> | Record<string, JsonValue | undefined>;
 	/** The error for `value`, naming where it sits. */
-	readonly fail: (reason: string) => TypeError;
+	readonly fail: (reason: string) => JsonValueError;
 }

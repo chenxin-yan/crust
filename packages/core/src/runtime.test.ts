@@ -87,15 +87,17 @@ describe("runtime structured invocation", () => {
 		expect([levels, copy, given]).toEqual([depth, undefined, undefined]);
 	});
 
-	it("passes on an error a JSON value's getter throws", async () => {
+	it("passes on an error a JSON value's getter throws, a TypeError included", async () => {
 		const app = new Crust("getter").flags({ data: { type: "json" } }).action(() => {});
+		const unreadable = new TypeError("unreadable");
 		const data = {
 			get n(): number {
-				throw new Error("unreadable");
+				throw unreadable;
 			},
 		};
 
-		await expect(unwrap(app.run([], { flags: { data } }))).rejects.toThrow("unreadable");
+		const outcome = await app.run([], { flags: { data } });
+		expect(outcome.status === "failed" && outcome.error).toBe(unreadable);
 	});
 
 	it("validates required values and schemas before a noAction hook", async () => {

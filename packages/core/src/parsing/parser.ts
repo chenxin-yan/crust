@@ -1,4 +1,4 @@
-import { parseJsonValue } from "@crustjs/utils/json";
+import { JsonValueError, parseJsonValue } from "@crustjs/utils/json";
 import type { ValidationIssue } from "@crustjs/utils/schema";
 import { isUrl } from "@crustjs/utils/url";
 
@@ -1042,8 +1042,8 @@ function coerceStructuredValue(
 		try {
 			return parseJsonValue(value);
 		} catch (error) {
-			// A `TypeError` is what `parseJsonValue` throws for a value that is not JSON data.
-			if (!(error instanceof TypeError)) {
+			// Another error, such as one a getter in the value throws, is passed on.
+			if (!(error instanceof JsonValueError)) {
 				throw error;
 			}
 			throw new CrustError("PARSE", `Expected ${STRUCTURED_EXPECTATIONS.json} for ${label}.`);

@@ -8,6 +8,7 @@ import {
 	isJsonObject,
 	isPlainObject,
 	isStringArray,
+	JsonValueError,
 	parseJsonText,
 	parseJsonValue,
 	stringifyJsonValue,
@@ -37,7 +38,8 @@ describe("parseJsonValue", () => {
 		["a function", { "a b": { run() {} } }, '["a b"].run: Not JSON data'],
 		["a value at the root", new Map(), "Not a plain object"],
 	])("names where %s sits", (_label, value, message) => {
-		expect(() => parseJsonValue(value)).toThrow(new TypeError(message));
+		expect(() => parseJsonValue(value)).toThrow(new JsonValueError(message));
+		expect(() => parseJsonValue(value)).toThrow(JsonValueError);
 	});
 
 	it("names a cycle where it closes", () => {
