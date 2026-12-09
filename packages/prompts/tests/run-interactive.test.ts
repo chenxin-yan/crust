@@ -3,7 +3,7 @@ import { Crust } from "@crustjs/core";
 import { runInteractive } from "@crustjs/testing/interactive";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { input } from "../src/index.ts";
+import { input, runPrompt } from "../src/index.ts";
 
 describe("runInteractive", () => {
 	it("drives prompts and merges stderr with prompt frames", async () => {
@@ -121,6 +121,25 @@ describe("runInteractive", () => {
 
 		expect(await run.done).toMatchObject({ exitCode: 130 });
 		expect(cause).toBe("SIGINT");
+	});
+
+	it("exits 130 and reports the failure when drawing a prompt cancelled by Ctrl+C fails", async () => {
+		const app = new Crust("test-cli").action(async () => {
+			await runPrompt({
+				render: () => "? Go",
+				handleKey: (_key, state) => state,
+				initialState: undefined,
+				renderCancelled: () => {
+					throw new Error("draw failed");
+				},
+			});
+		});
+
+		const run = runInteractive(app, []);
+		await run.waitFor(/\? Go/);
+		run.keys("ctrl+c");
+
+		expect(await run.done).toEqual({ stdout: "", stderr: "Error: draw failed\n", exitCode: 130 });
 	});
 
 	it("cancels the run when waitFor times out, so the environment is restored", async () => {

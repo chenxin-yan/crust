@@ -303,6 +303,36 @@ describe("runPrompt", () => {
 		await expect(promise).rejects.toThrow("handler error");
 	});
 
+	it("rejects with a restore failure that suppresses the handleKey error", async () => {
+		const handlerError = new Error("handler error");
+		const restoreError = new Error("show cursor failed");
+		const harness = createPromptIO();
+		const output = {
+			isTTY: true,
+			columns: 80,
+			write: (text: string) => {
+				if (text === "\u001B[?25h") {
+					throw restoreError;
+				}
+			},
+		};
+		const promise = runPrompt(
+			{
+				...submitOnKey,
+				handleKey: () => {
+					throw handlerError;
+				},
+			},
+			{ input: harness.io.input, output },
+		);
+		harness.type("a");
+
+		const error = await promise.catch((error_: unknown) => error_);
+		expect(error).toBeInstanceOf(SuppressedError);
+		expect(error).toMatchObject({ error: restoreError, suppressed: handlerError });
+		expect(harness.io.input.isRaw).toBe(false);
+	});
+
 	it("rejects and cleans up when a deferred render throws", async () => {
 		const config: PromptConfig<number, string> = {
 			render: (state) => {
@@ -688,7 +718,7 @@ describe("runPrompt", () => {
 		await expect(runPrompt(line, harness.io)).rejects.toMatchObject({ name: "AbortError" });
 	});
 
-	it("rejects with a newline write failure on Ctrl+C and releases the streams", async () => {
+	it("rejects with a newline write failure that suppresses the Ctrl+C cancellation and releases the streams", async () => {
 		const harness = createPromptIO();
 		const epipe = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
 		let broken = true;
@@ -708,7 +738,9 @@ describe("runPrompt", () => {
 		const promise = runPrompt(submitOnKey, io);
 		harness.keys("ctrl+c");
 
-		await expect(promise).rejects.toBe(epipe);
+		const error = await promise.catch((error_: unknown) => error_);
+		expect(error).toBeInstanceOf(SuppressedError);
+		expect(error).toMatchObject({ error: epipe, suppressed: { name: "AbortError" } });
 		expect(harness.io.input.isRaw).toBe(false);
 		broken = false;
 		const reuse = runPrompt(submitOnKey, io);
@@ -732,7 +764,10 @@ describe("runPrompt", () => {
 		const promise = runPrompt(submitOnKey, io);
 		harness.keys("ctrl+c");
 
-		await expect(promise).rejects.toBe(failure);
+		await expect(promise).rejects.toMatchObject({
+			error: failure,
+			suppressed: { name: "AbortError" },
+		});
 		expect(input.isPaused()).toBe(true);
 		expect(recorded.raw.endsWith("\u001B[?25h")).toBe(true);
 		input.setRawMode = setRawMode;

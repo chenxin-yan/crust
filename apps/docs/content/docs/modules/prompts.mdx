@@ -203,7 +203,7 @@ const runtime = flags.runtime ?? (canPrompt() ? await select({ choices: ["bun", 
 `runPrompt()` owns rendering, input, submission, cancellation (Ctrl+C, Ctrl+D, the input ending, and the resolved `signal`), redrawing after the terminal is resized, and theme merging. Accept `(options, io?)` and forward the IO argument to `runPrompt()`, like the built-ins, so callers and tests can inject streams. An optional `renderSubmitted` draws the submitted state and `renderCancelled` the cancelled one; without them the last frame stays on screen.
 
 - Only one prompt may use a given input or output stream at a time.
-- An error thrown by `render`, `handleKey`, `renderSubmitted`, or `renderCancelled`, or by a write to the output, rejects the promise once cleanup has attempted each restore step. On cancellation, the first exception from drawing or restoring replaces the cancellation reason.
+- An error thrown by `render`, `handleKey`, `renderSubmitted`, or `renderCancelled`, or by a write to the output, rejects the promise once cleanup has attempted each restore step. When drawing the cancelled frame or restoring the terminal also throws, the promise rejects with a `SuppressedError` whose `error` is the first such exception and whose `suppressed` is the cancellation reason or the error that ended the prompt, so a Crust command still exits as cancelled (130) and reports the cleanup failure.
 - `handleTextEdit()` provides the built-ins' cursor editing and returns `null` for keys it does not handle. The root also exports the fuzzy matching, list rendering, formatting, and glyph helpers the built-ins use; see [`index.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/prompts/src/index.ts).
 
 ### Testing custom prompts
