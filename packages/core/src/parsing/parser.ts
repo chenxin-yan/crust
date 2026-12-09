@@ -943,10 +943,10 @@ function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>, lenient
 			}
 			throw token;
 		}
-		for (const { spelling, value } of token.occurrences) {
-			addFlagValue(flagValues, spelling, value);
-		}
 		if (!token.pending) {
+			for (const { spelling, value } of token.occurrences) {
+				addFlagValue(flagValues, spelling, value);
+			}
 			continue;
 		}
 
@@ -969,6 +969,10 @@ function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>, lenient
 				flag,
 				reason: "missing-value",
 			});
+		}
+		// Only now: a lenient read drops a cluster missing its last short's value whole.
+		for (const occurrence of token.occurrences) {
+			addFlagValue(flagValues, occurrence.spelling, occurrence.value);
 		}
 		addFlagValue(flagValues, token.pending, value);
 	}

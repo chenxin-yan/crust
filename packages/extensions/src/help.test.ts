@@ -636,7 +636,12 @@ describe("help", () => {
 		const app = new Crust("app")
 			.extend(help())
 			.command("deploy", { description: "Deploy" }, (cmd) =>
-				cmd.flags({ verbose: { type: "boolean", short: "v" } }).action(() => {}),
+				cmd
+					.flags({
+						verbose: { type: "boolean", short: "v" },
+						port: { type: "number", short: "p" },
+					})
+					.action(() => {}),
 			)
 			.command("exec", { description: "Exec" }, (cmd) =>
 				cmd.args({ name: "words", type: "string", variadic: "passthrough" }).action(() => {}),
@@ -649,6 +654,16 @@ describe("help", () => {
 		// One undeclared short makes the whole cluster malformed, its `h` included.
 		const invalid = await captureExecute(app, ["deploy", "-xh"]);
 		expect(invalid).toEqual({ stdout: "", stderr: 'Error: Unknown flag "-x"\n', exitCode: 2 });
+		// A cluster missing its last short's value is malformed too; a separate `-h` is not.
+		const missingValue = await captureExecute(app, ["deploy", "-hp"]);
+		expect(missingValue).toEqual({
+			stdout: "",
+			stderr: 'Error: Missing value for flag "--port"\n',
+			exitCode: 2,
+		});
+		const separate = await captureExecute(app, ["deploy", "-p", "-h"]);
+		expect(separate.stdout).toContain("app deploy - Deploy");
+		expect(separate.exitCode).toBe(2);
 		// After the first passthrough word, `--help` belongs to the wrapped command.
 		const passthrough = await captureExecute(app, ["exec", "--bogus", "tool", "--help"]);
 		expect(passthrough).toEqual({
