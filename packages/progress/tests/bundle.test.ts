@@ -4,7 +4,7 @@ import { it } from "vite-plus/test";
 
 import { bundleBudget } from "../../crust/tests/perf-budget.ts";
 
-// The shipped artifact: the default theme decides color for the spinner's sink, which must not
+// The shipped artifact: the default theme decides color for the spinner's output, which must not
 // pull in @crustjs/style's chain engine (shared prototype getters, CSS colour names), nor the
 // exported `defaultTheme` the spinner never uses, built from @crustjs/style's bare styles.
 // oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.

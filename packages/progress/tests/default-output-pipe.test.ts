@@ -3,13 +3,13 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-// The default sink shares Core's stderr writer, so a spinner inside a Crust action writes in
+// The default output shares Core's stderr writer, so a spinner inside a Crust action writes in
 // order with the action's own `stderr()` lines; neither it nor its color detection creates
 // `process.stdout` or `process.stderr`, or loads `node:tty` (which loads `node:net`) for a pipe.
 const dist = (pkg: string) =>
 	JSON.stringify(resolve(import.meta.dirname, "../..", pkg, "dist/index.js"));
 
-describe("default spinner sink through a pipe", () => {
+describe("default spinner output through a pipe", () => {
 	it.skipIf(process.platform === "win32")(
 		"writes through Core's stderr writer without materializing the process streams or loading node:tty (node)",
 		() => {

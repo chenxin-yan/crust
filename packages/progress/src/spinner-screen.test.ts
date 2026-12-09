@@ -17,7 +17,7 @@ function setup(columns: number, reflowCursorLine: boolean, message: string) {
 		message,
 		spinner: { frames: ["-"], interval: 60_000 },
 		sigint: false,
-		sink: {
+		output: {
 			isTTY: true,
 			get columns() {
 				return terminal.cols;
@@ -92,15 +92,15 @@ describe("spinner frame wider than the row", () => {
 		[
 			string,
 			number,
-			(sink: TerminalOutput) => { start(): void; redraw(): void; stop(): void },
+			(output: TerminalOutput) => { start(): void; redraw(): void; stop(): void },
 			string,
 		]
 	>([
 		[
 			"a CRLF line break in the message",
 			20,
-			(sink) => {
-				const handle = spinner({ message: "ab\r\ncd", spinner: frames("-"), sigint: false, sink });
+			(output) => {
+				const handle = spinner({ message: "ab\r\ncd", spinner: frames("-"), sigint: false, output });
 				return {
 					start: handle.start,
 					redraw: () => handle.updateMessage("ab\r\ncd"),
@@ -112,13 +112,13 @@ describe("spinner frame wider than the row", () => {
 		[
 			"a count wider than the row",
 			10,
-			(sink) => {
+			(output) => {
 				const handle = progress({
 					total: 1_000_000,
 					message: "Files",
 					spinner: frames("-"),
 					sigint: false,
-					sink,
+					output,
 				});
 				return { start: handle.start, redraw: () => handle.advance(0), stop: () => handle.stop() };
 			},
@@ -127,13 +127,13 @@ describe("spinner frame wider than the row", () => {
 		[
 			"a symbol and count that leave no room for the message",
 			8,
-			(sink) => {
+			(output) => {
 				const handle = progress({
 					total: 2,
 					message: "X",
 					spinner: frames("-"),
 					sigint: false,
-					sink,
+					output,
 				});
 				return { start: handle.start, redraw: () => handle.advance(0), stop: () => handle.stop() };
 			},
@@ -142,13 +142,13 @@ describe("spinner frame wider than the row", () => {
 		[
 			"text a theme adds to the message",
 			10,
-			(sink) => {
+			(output) => {
 				const handle = spinner({
 					message: "abcdefg",
 					spinner: frames("-"),
 					theme: { message: (text) => `[${text}]` },
 					sigint: false,
-					sink,
+					output,
 				});
 				return {
 					start: handle.start,
@@ -161,12 +161,12 @@ describe("spinner frame wider than the row", () => {
 		[
 			"a multi-line spinner frame",
 			20,
-			(sink) => {
+			(output) => {
 				const handle = spinner({
 					message: "Building",
 					spinner: frames("a\nb"),
 					sigint: false,
-					sink,
+					output,
 				});
 				return {
 					start: handle.start,

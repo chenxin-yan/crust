@@ -71,7 +71,7 @@ export type SpinnerOutcome = "success" | "error";
  *   `stop()` the spinner (restoring the cursor) in its own cleanup.
  *
  * The handler is a real `process` signal listener even when output goes to
- * an injected sink, so prefer `false` under test harnesses. A `SIGINT` the
+ * an injected output, so prefer `false` under test harnesses. A `SIGINT` the
  * process inherited as ignored stays ignored.
  */
 export type SpinnerSigintPolicy = "exit" | false;
@@ -94,11 +94,11 @@ export interface SpinnerHandleOptions {
 	 */
 	readonly sigint?: SpinnerSigintPolicy | undefined;
 	/**
-	 * Terminal sink receiving the rendered output. Resolution order:
+	 * Terminal stream receiving the rendered output. Resolution order:
 	 * this option → ambient {@link withTerminalIO} output → standard error, written through
 	 * the same writer as Core's default `stderr`.
 	 */
-	readonly sink?: TerminalOutput | undefined;
+	readonly output?: TerminalOutput | undefined;
 	/**
 	 * Stops the spinner with `✗` and its current message when aborted while it runs, unless
 	 * `stop()` is called in the same turn (a `finally` that cancellation reaches). Defaults to
@@ -283,9 +283,9 @@ export function createSpinnerHandle(
 	options: SpinnerHandleOptions,
 	suffix: () => string = () => "",
 ): SpinnerHandle {
-	const sink = options.sink ?? getTerminalIO()?.output ?? processStderr;
-	const theme = { ...defaultThemeFor(sink), ...options.theme };
-	const isInteractive = sink.isTTY ?? false;
+	const output = options.output ?? getTerminalIO()?.output ?? processStderr;
+	const theme = { ...defaultThemeFor(output), ...options.theme };
+	const isInteractive = output.isTTY ?? false;
 	const { frames, interval } = resolveSpinner(options.spinner);
 	const sigint = options.sigint ?? "exit";
 	const signal = options.signal ?? getTerminalSignal();
@@ -302,7 +302,7 @@ export function createSpinnerHandle(
 	const onAbort = () => setImmediate(() => handle.stop("error"));
 
 	function drawFrame(): void {
-		const width = (sink.columns || 80) - 1;
+		const width = (output.columns || 80) - 1;
 		const symbol = `${theme.spinner(frameAt(frames, frameIndex))} `;
 		const tail = suffix();
 		// Cut the message first, so the count survives; text the theme adds counts against it.
@@ -312,7 +312,7 @@ export function createSpinnerHandle(
 		// redraw only erases the cursor's row. The terminal does not report where the cursor is:
 		// rewinding over wrapped rows would erase lines the task printed between frames. When the
 		// symbol and count alone overflow the row, the whole frame is cut, count included.
-		sink.write(ERASE_LINE + CURSOR_TO_START + fitRow(frame, width));
+		output.write(ERASE_LINE + CURSOR_TO_START + fitRow(frame, width));
 	}
 
 	function cleanup(): void {
@@ -344,17 +344,17 @@ export function createSpinnerHandle(
 				return;
 			}
 
-			sink.write(HIDE_CURSOR);
+			output.write(HIDE_CURSOR);
 			// `process.exit()` skips stop(); "exit" listeners run synchronously, so restore here.
-			exitHandler = () => sink.write(SHOW_CURSOR);
+			exitHandler = () => output.write(SHOW_CURSOR);
 			process.once("exit", exitHandler);
 			try {
 				drawFrame();
 			} catch (error) {
-				// A throwing theme or sink must not leak the exit listener or leave the cursor hidden.
+				// A throwing theme or output must not leak the exit listener or leave the cursor hidden.
 				cleanup();
 				try {
-					sink.write(SHOW_CURSOR);
+					output.write(SHOW_CURSOR);
 				} catch {
 					// The draw failure wins.
 				}
@@ -366,7 +366,7 @@ export function createSpinnerHandle(
 				drawFrame();
 			}, interval);
 			releaseFrame = registerLiveFrame({
-				clear: () => sink.write(ERASE_LINE + CURSOR_TO_START),
+				clear: () => output.write(ERASE_LINE + CURSOR_TO_START),
 				redraw: drawFrame,
 			});
 
@@ -374,7 +374,7 @@ export function createSpinnerHandle(
 				removeSigint = listenForSigint(onAbort, () => {
 					cleanup();
 					finished = true;
-					sink.write(SHOW_CURSOR);
+					output.write(SHOW_CURSOR);
 				});
 			}
 		},
@@ -398,18 +398,18 @@ export function createSpinnerHandle(
 				currentMessage = message;
 			}
 			cleanup();
-			// `finished` blocks retries, so a throwing theme or sink must not skip cursor
+			// `finished` blocks retries, so a throwing theme or output must not skip cursor
 			// restore. The first failure wins; boxed because any value (even undefined) can be thrown.
 			let renderFailure: { error: unknown } | undefined;
 			try {
 				const erase = started && isInteractive ? ERASE_LINE + CURSOR_TO_START : "";
-				sink.write(renderFinal(currentMessage + suffix(), theme, outcome, erase));
+				output.write(renderFinal(currentMessage + suffix(), theme, outcome, erase));
 			} catch (error) {
 				renderFailure = { error };
 			}
 			if (started && isInteractive) {
 				try {
-					sink.write(SHOW_CURSOR);
+					output.write(SHOW_CURSOR);
 				} catch (error) {
 					if (!renderFailure) {
 						throw error;

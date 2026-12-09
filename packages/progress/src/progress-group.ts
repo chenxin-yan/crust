@@ -52,9 +52,9 @@ const LINE_SPLIT = /\r?\n/;
  * indicator has its own rows, redrawn together; without one, each prints only its final line.
  */
 export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup {
-	const sink = options.sink ?? getTerminalIO()?.output ?? processStderr;
-	const theme = { ...defaultThemeFor(sink), ...options.theme };
-	const isInteractive = sink.isTTY ?? false;
+	const output = options.output ?? getTerminalIO()?.output ?? processStderr;
+	const theme = { ...defaultThemeFor(output), ...options.theme };
+	const isInteractive = output.isTTY ?? false;
 	const { frames, interval } = resolveSpinner(options.spinner);
 	const sigint = options.sigint ?? "exit";
 	const signal = options.signal ?? getTerminalSignal();
@@ -66,7 +66,7 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 	let timerId: ReturnType<typeof setInterval> | undefined;
 	let removeSigint: (() => void) | undefined;
 	let releaseFrame: (() => void) | undefined;
-	const showCursor = () => sink.write(SHOW_CURSOR);
+	const showCursor = () => output.write(SHOW_CURSOR);
 	// Deferred a turn so a `stop()` with its own message, run by the cancellation itself, wins.
 	// Only the items running now: one started after the abort reports cleanup.
 	const onAbort = () => {
@@ -94,14 +94,14 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 	// reflowing it). Moving up the rows they take lands on the first; erasing to the end of the
 	// screen leaves the cursor at its start. A terminal narrowed since then reflowed each row.
 	function erase(): string {
-		const columns = sink.columns || 80;
+		const columns = output.columns || 80;
 		const height = drawn.reduce((sum, line) => sum + reflowedRows(line, columns), 0);
 		drawn = [];
 		return `\r${height > 0 ? `${ESC}${height}A` : ""}${ESC}J`;
 	}
 
 	function rows(): Array<string> {
-		const width = (sink.columns || 80) - 1;
+		const width = (output.columns || 80) - 1;
 		const symbol = `${theme.spinner(frameAt(frames, frameIndex))} `;
 		return [...running].flatMap((item) => {
 			const parts = item.message.split(LINE_SPLIT);
@@ -118,7 +118,7 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 	// `above` is printed in place of the old rows, above the new ones.
 	function draw(above = ""): void {
 		const lines = rows();
-		sink.write(erase() + above + lines.map((line) => `${line}\n`).join(""));
+		output.write(erase() + above + lines.map((line) => `${line}\n`).join(""));
 		drawn = lines;
 	}
 
@@ -129,14 +129,14 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 		if (!isInteractive) {
 			return;
 		}
-		sink.write(HIDE_CURSOR);
+		output.write(HIDE_CURSOR);
 		// `process.exit()` skips stop(); "exit" listeners run synchronously, so restore here.
 		process.once("exit", showCursor);
 		timerId = setInterval(() => {
 			frameIndex = (frameIndex + 1) % frames.length;
 			draw();
 		}, interval);
-		releaseFrame = registerLiveFrame({ clear: () => sink.write(erase()), redraw: draw });
+		releaseFrame = registerLiveFrame({ clear: () => output.write(erase()), redraw: draw });
 		if (sigint === "exit") {
 			removeSigint = listenForSigint(onAbort, () => {
 				end();
@@ -174,7 +174,7 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 		if (last) {
 			end();
 		}
-		// `done` blocks retries, so a throwing theme or sink must not skip restoring the cursor.
+		// `done` blocks retries, so a throwing theme or output must not skip restoring the cursor.
 		// The first failure wins; boxed because any value (even undefined) can be thrown.
 		let renderFailure: { error: unknown } | undefined;
 		try {
@@ -182,7 +182,7 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 			if (live && !last) {
 				draw(renderFinal(text, theme, outcome, ""));
 			} else {
-				sink.write(renderFinal(text, theme, outcome, live ? erase() : ""));
+				output.write(renderFinal(text, theme, outcome, live ? erase() : ""));
 			}
 		} catch (error) {
 			renderFailure = { error };
@@ -220,7 +220,7 @@ export function progressGroup(options: ProgressGroupOptions = {}): ProgressGroup
 						}
 						draw();
 					} catch (error) {
-						// A throwing theme or sink must not leave the item to the timer or the session open.
+						// A throwing theme or output must not leave the item to the timer or the session open.
 						item.state = "done";
 						running.delete(item);
 						if (running.size === 0) {

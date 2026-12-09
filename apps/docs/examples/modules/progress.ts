@@ -30,10 +30,10 @@ layers[1]?.advance(1);
 layers[1]?.stop("error", "6c33745f49b4: Pull failed");
 //#endregion
 
-//#region sink
+//#region output
 const transcript: Array<string> = [];
-const sink: TerminalOutput = { isTTY: false, write: (text) => transcript.push(text) };
-await withTerminalIO({ output: sink }, () =>
+const output: TerminalOutput = { isTTY: false, write: (text) => transcript.push(text) };
+await withTerminalIO({ output }, () =>
 	spinner({ message: "Deploying", task: async () => {} }),
 );
 //#endregion

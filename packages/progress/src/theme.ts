@@ -25,7 +25,7 @@ function themeFromStyle(s: Pick<PlainStyle, "bold" | "green" | "magenta" | "red"
 
 /**
  * Default theme; its TTY check reads `process.stdout`. Spinners fill unset
- * theme slots with these styles detected from their own sink instead.
+ * theme slots with these styles detected from their own output instead.
  */
 export const defaultTheme: ProgressTheme = /* @__PURE__ */ themeFromStyle({
 	bold,
@@ -35,10 +35,10 @@ export const defaultTheme: ProgressTheme = /* @__PURE__ */ themeFromStyle({
 });
 
 /**
- * {@link defaultTheme} with color support detected from `sink` rather than stdout, so a spinner
+ * {@link defaultTheme} with color support detected from `output` rather than stdout, so a spinner
  * never creates `process.stdout` just to pick its colors.
  */
-export function defaultThemeFor(sink: { readonly isTTY?: boolean | undefined }): ProgressTheme {
+export function defaultThemeFor(output: { readonly isTTY?: boolean | undefined }): ProgressTheme {
 	// Env is snapshotted once per spinner here; changing it mid-render is not a real use case.
-	return themeFromStyle(createPlainStyle({ output: sink }));
+	return themeFromStyle(createPlainStyle({ output }));
 }
