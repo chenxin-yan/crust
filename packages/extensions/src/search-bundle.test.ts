@@ -16,7 +16,7 @@ await new Crust("demo").extend(${extensions}()).action(() => {}).execute();
 const RANKING = String.raw`[\p{L}\p{N}]+`;
 const RENDERER = "No command matches";
 
-it("bundles the search ranking only into a CLI that extends search()", () => {
+it("bundles the search ranking and the help renderer only into a CLI that extends them", () => {
 	const define = { __CRUST_BUILT__: "true" };
 	bundleBudget({
 		name: "help()",
@@ -24,6 +24,7 @@ it("bundles the search ranking only into a CLI that extends search()", () => {
 		target: "bun",
 		define,
 		absent: [RANKING, RENDERER],
+		present: ["Usage:"],
 	});
 
 	const withSearch = bundleBudget({
@@ -36,12 +37,7 @@ it("bundles the search ranking only into a CLI that extends search()", () => {
 	// Once each: bundled one time.
 	expect(withSearch.split(RANKING)).toHaveLength(2);
 	expect(withSearch.split(RENDERER)).toHaveLength(2);
-}, 60_000);
 
-// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
-it("bundles the help renderer only into a CLI that extends help()", () => {
-	const define = { __CRUST_BUILT__: "true" };
-	bundleBudget({ name: "help()", source: cli("help"), target: "bun", define, present: ["Usage:"] });
 	bundleBudget({
 		name: "didYouMean()",
 		source: cli("didYouMean"),
