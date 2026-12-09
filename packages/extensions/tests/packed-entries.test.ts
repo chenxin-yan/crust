@@ -1,11 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	cpSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
-
-import { workspaceClosure } from "../../crust/tests/helpers.ts";
 
 // Projects with the shipped package and the peers each names. The package is copied, not linked,
 // so nothing resolves from the workspace's node_modules.
@@ -100,10 +106,12 @@ it("accepts a `prompt` key once @crustjs/extensions/prompts is imported", () => 
 	expect(tsc(withPeers, "prompts")).toEqual({ status: 0, output: "" });
 });
 
-it("installs neither @crustjs/prompts nor @crustjs/store with @crustjs/extensions", () => {
-	const installed = workspaceClosure(["@crustjs/extensions"]).map(({ name }) => name);
-	expect(installed).not.toContain("@crustjs/prompts");
-	expect(installed).not.toContain("@crustjs/store");
+it("declares @crustjs/prompts and @crustjs/store as optional peers, not dependencies", () => {
+	const manifest: unknown = JSON.parse(readFileSync(join(extensionsPkg, "package.json"), "utf8"));
+	for (const peer of ["@crustjs/prompts", "@crustjs/store"]) {
+		expect(manifest).not.toHaveProperty(["dependencies", peer]);
+		expect(manifest).toHaveProperty(["peerDependenciesMeta", peer, "optional"], true);
+	}
 });
 
 it("type-checks a root-entry CLI without @crustjs/prompts or @crustjs/store", () => {
