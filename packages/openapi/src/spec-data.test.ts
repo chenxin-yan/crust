@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
-import { didYouMean, help } from "@crustjs/extensions";
+import { didYouMean, help, json } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
 import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
@@ -963,14 +963,22 @@ describe("spec data files", () => {
 				exitCode,
 			});
 		}
-		// Whatever the `.extend()` order: `didYouMean()` prints nothing itself.
+		// Whatever the `.extend()` order, and through a Renderer too: the error carries why.
 		const late = chained();
-		const lateApp = new Crust("acme").extend(didYouMean(), late.extension).add(...late.commands);
+		const lateApp = new Crust("acme")
+			.extend(didYouMean(), json(), late.extension)
+			.add(...late.commands);
 		expect(await captureExecute(lateApp, ["users", "list-users"])).toEqual({
 			stdout: "",
 			stderr: `${missing}\n`,
 			exitCode: 2,
 		});
+		const asJson = await captureExecute(lateApp, ["users", "list-users", "--json"]);
+		expect(JSON.parse(asJson.stderr)).toMatchObject({
+			code: "COMMAND_NOT_FOUND",
+			message: missing.slice("Error: ".length),
+		});
+		expect(asJson.exitCode).toBe(2);
 	});
 });
 
