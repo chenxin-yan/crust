@@ -28,6 +28,14 @@ export type JsonCompatible<T> = T extends JsonValue
 				: never;
 
 /**
+ * The key of an Error's own details as JSON data, such as an HTTP status, for output that presents
+ * errors as data (`json()` prints them as `details` beside the message of an error that is not a
+ * `CrustError`). Opt-in, so no field of another library's error, which may hold a credential, is
+ * printed. A registered symbol: an error set it with any copy of this package.
+ */
+export const errorDetails: unique symbol = Symbol.for("crustjs.error.details");
+
+/**
  * An Error's `code` when it is an identifier-like string (Node's `ENOENT`, an application's
  * `NOT_FOUND`), which `json()` and MCP print beside the message. The shape is all that is
  * checked: such a code is published whatever library set it. Any other value, and a `code`

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
 	errorCode,
+	errorDetails,
 	isJsonObject,
 	isPlainObject,
 	isStringArray,
@@ -155,5 +156,11 @@ describe("errorCode", () => {
 		});
 
 		expect(errorCode(error)).toBeUndefined();
+	});
+});
+
+describe("errorDetails", () => {
+	it("is the registered symbol every copy of the package shares", () => {
+		expect(errorDetails).toBe(Symbol.for("crustjs.error.details"));
 	});
 });
