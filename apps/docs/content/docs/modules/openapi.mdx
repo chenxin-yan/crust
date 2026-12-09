@@ -219,7 +219,7 @@ $ my-cli api /users/9 --json
 
 A non-2xx body is written to stderr, followed by the error JSON, whose `details` hold the `status`.
 
-Under `--json`, numbers are read as JavaScript numbers, so digits beyond double precision (such as a large numeric ID) are lost. Run without `--json` to get the body exactly.
+Under `--json`, numbers are read as JavaScript numbers, so digits beyond double precision (such as a large numeric ID) are lost, and a number beyond a double, such as `1e309`, fails the command. A pipe or file gets the body's exact bytes only when no Renderer prints the result (here, without `--json`) and without `--paginate`.
 
 ## Generated commands
 
