@@ -34,8 +34,11 @@ const streamState = Symbol("state");
 interface StreamState {
 	readonly sink: OutputSink;
 	readonly write: (chunk: string | Uint8Array) => void;
-	/** Set on an invocation's routed stdout when the Renderer selected for it has `result`. */
-	rendersResult?: true;
+	/**
+	 * The routed stdout itself, set when the Renderer selected for its invocation has `result`: a
+	 * stream that inherits this state from it is not it.
+	 */
+	rendersResult?: OutputStream;
 }
 
 /** An OutputStream as this module builds it; a stream from elsewhere has no state. */
@@ -48,7 +51,7 @@ type StatefulStream = OutputStream & { readonly [streamState]?: StreamState };
  */
 export function rendersResult(stdout: OutputStream): boolean {
 	const stream: StatefulStream = stdout;
-	return stream[streamState]?.rendersResult === true;
+	return stream[streamState]?.rendersResult === stdout;
 }
 
 /**
@@ -231,7 +234,7 @@ export function createInvocationOutput(io: InvocationIO, hasRenderer: boolean): 
 		renderer: undefined,
 		choose(selected) {
 			if (selected?.result && stdout[streamState]) {
-				stdout[streamState].rendersResult = true;
+				stdout[streamState].rendersResult = stdout;
 			}
 			const chosen = selected ?? { text: io.stdout.write, diag: io.stderr.write };
 			output.renderer = chosen;

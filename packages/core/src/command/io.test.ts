@@ -66,4 +66,21 @@ describe("rendersResult", () => {
 		});
 		expect(rendersResult(foreign)).toBe(false);
 	});
+
+	it("is false for a stream that inherits from a rendered stdout", async () => {
+		let seen: unknown;
+		const app = new Crust("app")
+			.extend(
+				defineExtension("render").renderer(() => ({ text() {}, diag() {}, result() {} })),
+			)
+			.action(({ stdout }) => {
+				const other: typeof stdout = Object.setPrototypeOf(
+					Object.assign((_text: string) => {}, { write() {} }),
+					stdout,
+				);
+				seen = [rendersResult(stdout), rendersResult(other)];
+			});
+		await app.execute({ argv: [], io: quiet });
+		expect(seen).toEqual([true, false]);
+	});
 });
