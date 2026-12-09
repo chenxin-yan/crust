@@ -11,7 +11,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { Crust, defineCommand, defineExtension } from "@crustjs/core";
 import type { NoKeys } from "@crustjs/core";
@@ -31,7 +31,8 @@ let root: string;
 const saved = { cwd: process.cwd(), env: { ...process.env } };
 
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), "crust-config-"));
+	// Absolute: the tests change the working directory.
+	root = mkdtempSync(resolve(tmpdir(), "crust-config-"));
 	// configDir() reads XDG_CONFIG_HOME on Linux and macOS, APPDATA on Windows: both point here.
 	process.env.XDG_CONFIG_HOME = join(root, "xdg");
 	process.env.APPDATA = join(root, "xdg");
