@@ -196,9 +196,7 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 	const { copy, dest, write = {}, conflict = "abort", dryRun = false } = options;
 	// The type alone does not stop an untyped caller, and any other value would act as "overwrite".
 	if (conflict !== "abort" && conflict !== "overwrite" && conflict !== "replace") {
-		throw new Error(
-			`conflict must be "abort", "overwrite", or "replace", got ${JSON.stringify(conflict)}.`,
-		);
+		throw new Error('conflict must be "abort", "overwrite", or "replace".');
 	}
 	const destDir = resolvePathLike(dest);
 	const copyDir = copy === undefined ? undefined : resolvePathLike(copy);
