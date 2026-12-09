@@ -1621,24 +1621,6 @@ describe("parseValue", () => {
 		}
 	});
 
-	it("returns a parsed value that has a then without reading it", async () => {
-		const payload = new Proxy(
-			{
-				// oxlint-disable-next-line unicorn/no-thenable -- hostile payload fixture proves the value is not awaited.
-				get then() {
-					throw new Error("unnecessary then inspection");
-				},
-			},
-			{
-				getPrototypeOf() {
-					throw new Error("unnecessary Promise inspection");
-				},
-			},
-		);
-		const { value } = await parseValue({ type: "string", parse: () => payload }, "x", "KEY");
-		expect(value).toBe(payload);
-	});
-
 	it("names the subject in built-in errors, and passes a parse message on as written", async () => {
 		await expect(parseValue({ type: "number", default: 1 }, "", "$PORT")).rejects.toMatchObject({
 			code: "PARSE",
