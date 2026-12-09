@@ -98,15 +98,21 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 				// invocation ends; add a size cap that flushes to stderr if anyone hits it.
 				let held: Array<string | Uint8Array> | undefined = ctx.command.output ? [] : undefined;
 				let dropped = false;
-				const flush = () => {
+				/** Writes held text to stderr as it was written; returns whether it left stderr at a line start. */
+				const flush = (): boolean => {
+					let lineEnded = true;
 					if (!held) {
-						return;
+						return lineEnded;
 					}
 					const chunks = held;
 					held = undefined;
 					for (const chunk of chunks) {
 						ctx.stderr.write(chunk);
+						if (chunk.length > 0) {
+							lineEnded = typeof chunk === "string" ? chunk.endsWith("\n") : chunk.at(-1) === 10;
+						}
 					}
+					return lineEnded;
 				};
 				/**
 				 * Drop held text, then write a serialized result line: the result replaces the text even when
@@ -148,12 +154,13 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 						ended = streaming;
 					},
 					error(error) {
-						flush();
+						const lineEnded = flush();
 						const data = errorData(error);
 						if (streaming && !ended) {
 							ctx.stdout(JSON.stringify({ type: "error", error: data }));
 						} else {
-							ctx.stderr(JSON.stringify(data));
+							// The error JSON is a line of its own, also after held text with no final newline.
+							ctx.stderr(`${lineEnded ? "" : "\n"}${JSON.stringify(data)}`);
 						}
 					},
 					// Always stderr, even while streaming, so stdout keeps exactly one final line.

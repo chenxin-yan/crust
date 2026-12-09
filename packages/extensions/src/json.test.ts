@@ -668,6 +668,23 @@ describe("json", () => {
 			expect(log).toEqual(["stderr:live", "resumed", "stderr:held"]);
 		});
 
+		it("ends held text with a line break before the error JSON that follows it", async () => {
+			const app = new Crust("app")
+				.extend(json())
+				.output(anything)
+				.action(({ stdout }) => {
+					stdout.write("partial");
+					stdout.write(new Uint8Array());
+					throw new Error("failed");
+				});
+
+			expect(await captureExecute(app, ["--json"])).toEqual({
+				stdout: "",
+				stderr: 'partial\n{"message":"failed"}\n',
+				exitCode: 1,
+			});
+		});
+
 		it("drops held text before writing the result, so a failing stdout does not copy it to stderr", async () => {
 			const app = new Crust("app")
 				.extend(json())

@@ -1441,20 +1441,21 @@ describe("api with json()", () => {
 		});
 	});
 
-	it("writes a non-2xx body to stderr, then the error with its status, method, and URL", async () => {
-		stubFetch(
-			() => new Response('{"message":"not found"}\n', { status: 404, statusText: "Not Found" }),
-		);
+	it("writes a non-2xx body to stderr, then the error with its status, method, and URL on its own line", async () => {
+		// With and without a final newline: the error JSON starts a line either way.
+		for (const body of ['{"message":"not found"}\n', '{"message":"not found"}']) {
+			stubFetch(() => new Response(body, { status: 404, statusText: "Not Found" }));
 
-		expect(await captureExecute(jsonApp(), ["api", "/users/9?key=s3cr3t", "--json"])).toEqual({
-			stdout: "",
-			stderr: [
-				'{"message":"not found"}',
-				'{"code":"API_RESPONSE","message":"GET /users/9: HTTP 404 Not Found","details":{"status":404}}',
-				"",
-			].join("\n"),
-			exitCode: 1,
-		});
+			expect(await captureExecute(jsonApp(), ["api", "/users/9?key=s3cr3t", "--json"])).toEqual({
+				stdout: "",
+				stderr: [
+					'{"message":"not found"}',
+					'{"code":"API_RESPONSE","message":"GET /users/9: HTTP 404 Not Found","details":{"status":404}}',
+					"",
+				].join("\n"),
+				exitCode: 1,
+			});
+		}
 	});
 
 	it("returns every --paginate page body in one array under --json", async () => {
