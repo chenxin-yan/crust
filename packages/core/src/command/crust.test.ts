@@ -3119,14 +3119,13 @@ describe("Extension onError hooks", () => {
 			const observer = defineExtension("observer")
 				.flags({ trace: { type: "boolean" }, constructor: { type: "string" } })
 				.onError(
-					(_error, ctx) =>
-						void seen.push(ctx.flags.hasOwnProperty("trace"), ctx.flags.constructor),
+					(_error, ctx) => void seen.push(Object.getPrototypeOf(ctx.flags), ctx.flags.constructor),
 				);
 			await new Crust("cli")
 				.extend(observer)
 				.action(() => {})
 				.execute({ argv: ["--trace", "--constructor", "c", "--bogus"], io: quiet });
-			expect(seen).toEqual([true, "c"]);
+			expect(seen).toEqual([Object.prototype, "c"]);
 		});
 
 		it.each([
