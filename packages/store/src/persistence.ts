@@ -81,19 +81,19 @@ function notRegularFile(filePath: string): CrustStoreError {
  *
  * @param filePath - Absolute path to the store file.
  * @param format - The store's format; JSON without one.
- * @param requirePrivate - On POSIX, refuse a file another user owns or that group or other users
- *   have any permission on. Checked on the opened file, so it is the file that is read; when
- *   the file cannot be opened, its metadata still decides that it is not private.
+ * @param checkFile - Throws for a file that must not be read, such as {@link refuseExposedFile}.
+ *   Given the opened file's metadata, so it is the file that is read; when the file cannot be
+ *   opened, its metadata at the path.
  * @returns The parsed object, or `undefined` if the file does not exist.
- * @throws {CrustStoreError} `PATH` if the path is not a regular file (a directory, FIFO or device),
- *   the file is larger than the limit, or, with `requirePrivate`, it is not private.
+ * @throws {CrustStoreError} `PATH` if the path is not a regular file (a directory, FIFO or device)
+ *   or the file is larger than the limit. What `checkFile` throws.
  * @throws {CrustStoreError} `PARSE` if the file is malformed or its root is not an object.
  * @throws {CrustStoreError} `IO` on filesystem read failures other than ENOENT.
  */
 export async function readJson(
 	filePath: string,
 	format?: StoreFormat,
-	requirePrivate = false,
+	checkFile?: StoreFileCheck,
 ): Promise<StoreFileObject | undefined> {
 	const parse = format?.parse ?? JSON.parse;
 	const notRegular = () => notRegularFile(filePath);
@@ -112,17 +112,6 @@ export async function readJson(
 			},
 			err,
 		);
-	// A write would narrow it to 0600, but until then others could read it or change it in place.
-	const notPrivate = (stats: { uid: number; mode: number }) =>
-		requirePrivate &&
-		!isWindows() &&
-		(stats.uid !== process.getuid?.() || (stats.mode & 0o077) !== 0)
-			? new CrustStoreError(
-					"PATH",
-					`Refusing store file that another user owns or that group or other users can access: ${filePath}. A strict store keeps its file private; if it is yours, remove the others' permissions (for example with chmod 600), otherwise delete it.`,
-					{ path: filePath, reason: "file" },
-				)
-			: undefined;
 
 	const fs = process.getBuiltinModule("node:fs/promises");
 	let handle: FileHandle;
@@ -140,11 +129,14 @@ export async function readJson(
 			throw notRegular();
 		}
 		// Another user's 0600 file cannot be opened: its metadata says it is unsafe, not unreadable.
-		if (isErrnoException(error) && (error.code === "EACCES" || error.code === "EPERM")) {
+		if (
+			checkFile !== undefined &&
+			isErrnoException(error) &&
+			(error.code === "EACCES" || error.code === "EPERM")
+		) {
 			const stats = await fs.stat(filePath).catch(() => undefined);
-			const unsafe = stats === undefined ? undefined : notPrivate(stats);
-			if (unsafe !== undefined) {
-				throw unsafe;
+			if (stats !== undefined) {
+				checkFile(filePath, stats);
 			}
 		}
 		throw readError(error);
@@ -159,10 +151,7 @@ export async function readJson(
 		if (stats.size > MAX_FILE_BYTES) {
 			throw tooLarge();
 		}
-		const unsafe = notPrivate(stats);
-		if (unsafe !== undefined) {
-			throw unsafe;
-		}
+		checkFile?.(filePath, stats);
 		// Read to the end rather than trusting the size: the file may grow while it is read. One buffer,
 		// grown only when full, and never more than one byte past the limit is asked for.
 		let buffer = Buffer.allocUnsafe(stats.size + 1);
@@ -308,6 +297,26 @@ export async function refuseSymlink(
 			"PATH",
 			`Refusing store file that is a symbolic link: ${filePath}. A strict store never reads or writes through a link; remove the link yourself.`,
 			{ path: filePath, reason: "symlink" },
+		);
+	}
+}
+
+/** Throws for a store file {@link readJson} must not read, given the file's owner and mode. */
+export type StoreFileCheck = (filePath: string, stats: { uid: number; mode: number }) => void;
+
+/**
+ * On POSIX, refuses a store file another user owns or that group or other users have any
+ * permission on: a write would narrow it to 0600, but until then others could read it or change
+ * it in place.
+ *
+ * @throws {CrustStoreError} `PATH` when the file is not private.
+ */
+export function refuseExposedFile(filePath: string, stats: { uid: number; mode: number }): void {
+	if (!isWindows() && (stats.uid !== process.getuid?.() || (stats.mode & 0o077) !== 0)) {
+		throw new CrustStoreError(
+			"PATH",
+			`Refusing store file that another user owns or that group or other users can access: ${filePath}. A strict store keeps its file private; if it is yours, remove the others' permissions (for example with chmod 600), otherwise delete it.`,
+			{ path: filePath, reason: "file" },
 		);
 	}
 }

@@ -8,7 +8,7 @@ import { CrustStoreError } from "./errors.ts";
 import { checkDirectory, checkLockTimeout, withOperationLock } from "./lock.ts";
 import type { LockOptions } from "./lock.ts";
 import { inFileOrder, withUnknownKeys } from "./merge.ts";
-import { deleteJson, refuseSymlink, withFileLock } from "./persistence.ts";
+import { deleteJson, refuseExposedFile, refuseSymlink, withFileLock } from "./persistence.ts";
 import { storeLock } from "./store-lock.ts";
 import type { LockedMutations, StoreCore, StoreLock } from "./store-lock.ts";
 import type { StoreFileObject, StoreMutationOptions } from "./types.ts";
@@ -131,6 +131,7 @@ export function fileLock(): StoreLock {
 		[storeLock]: {
 			private: false,
 			beforeRead: undefined,
+			checkFile: undefined,
 			mutations: (core) =>
 				lockedMutations(
 					core,
@@ -183,6 +184,7 @@ export function strictLock({ timeout }: Pick<LockOptions, "timeout"> = {}): Stor
 				await checkDirectory(filePath, "read");
 				await refuseSymlink(filePath, "read");
 			},
+			checkFile: refuseExposedFile,
 			mutations: (core) => {
 				const runLocked = <T>(
 					operation: "write" | "delete",
