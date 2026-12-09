@@ -314,8 +314,8 @@ export function apiClientContext(
 			return { ...from, url: target, init: { ...from.init, method, body, headers }, redirects };
 		}
 
-		// Redirects are followed here, not by `fetch()`, which would forward headers other than
-		// Authorization to any origin and restart its redirect count on every call.
+		// Redirects are followed here, not by `fetch()`, which would send the `auth` headers to any
+		// origin and restart its redirect count on every call.
 		// A 401 to a request that carried the `auth` headers is sent again once, as that hop was sent
 		// (never an earlier hop of the chain), with the attempt `retry` returns, which becomes the
 		// invocation's auth state.

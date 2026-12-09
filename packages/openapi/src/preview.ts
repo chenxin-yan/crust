@@ -37,8 +37,6 @@ export interface GeneratedPreview {
 	readonly bound: ReadonlyArray<string>;
 }
 
-const REDACTED_HEADERS = new Set(CREDENTIAL_HEADERS);
-
 /** `api <path>`'s `--paginate`, which a preview takes to show the first page's request. */
 const paginateFlag = {
 	paginate: {
@@ -191,7 +189,10 @@ function previewOf(
 	body: RequestInit["body"],
 ): ApiPreview {
 	const shown = Object.fromEntries(
-		[...headers].map(([name, value]) => [name, REDACTED_HEADERS.has(name) ? "<redacted>" : value]),
+		[...headers].map(([name, value]) => [
+			name,
+			CREDENTIAL_HEADERS.includes(name) ? "<redacted>" : value,
+		]),
 	);
 	if (typeof body !== "string") {
 		return { method, url, headers: shown, bodyKind: "none", body: null };
