@@ -529,7 +529,11 @@ export function createStore<const F extends FieldsDef, L extends StoreLock | und
 		);
 		const { config: validated } = await runFieldValidators(normalized, operation);
 		const output = arrange === undefined ? normalized : arrange(normalized);
-		await writeDocument(filePath, output, operation, format, writeOptions);
+		// An unset field is not in the file: a format need not skip `undefined` as JSON does.
+		const document = Object.fromEntries(
+			Object.entries(output).filter(([, value]) => value !== undefined),
+		);
+		await writeDocument(filePath, document, operation, format, writeOptions);
 		return validated;
 	}
 

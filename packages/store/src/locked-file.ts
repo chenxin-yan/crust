@@ -100,7 +100,11 @@ export function lockedFile(options: LockedFileOptions): LockedFile {
 					}
 					// Each value read once, so the values checked are the values written.
 					const set: StoreFileObject = { ...changed };
-					const next = { ...current, ...set };
+					const next = Object.fromEntries(
+						Object.entries({ ...current, ...set }).filter(
+							([key, value]) => value !== undefined || !Object.hasOwn(set, key),
+						),
+					);
 					// JSON reads back what it wrote only for JSON values. Another format's own values,
 					// such as a date, are its to write: only the keys being set are checked.
 					const issues = jsonInstabilityIssues(format === undefined ? next : set);

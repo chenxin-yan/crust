@@ -476,12 +476,7 @@ export async function writeDocument(
 	options: WriteJsonOptions,
 ): Promise<void> {
 	const text =
-		format === undefined
-			? `${JSON.stringify(document, null, "\t")}\n`
-			: // An unset field is not in the file: a format need not skip `undefined` as JSON does.
-				format.stringify(
-					Object.fromEntries(Object.entries(document).filter(([, value]) => value !== undefined)),
-				);
+		format === undefined ? `${JSON.stringify(document, null, "\t")}\n` : format.stringify(document);
 	if (Buffer.byteLength(text) > MAX_FILE_BYTES) {
 		const issue = { message: "the file would be larger than 16 MiB", path: "" };
 		throw new CrustStoreError(

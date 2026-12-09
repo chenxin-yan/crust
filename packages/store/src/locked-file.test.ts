@@ -136,7 +136,7 @@ console.log(code, readFileSync(file.filePath, "utf8"));`;
 		expect(await text()).toBe('{ "big": 1e400 }');
 	});
 
-	it("with a format, keeps a value the format parsed that is not JSON, and checks only the keys set", async () => {
+	it("with a format, keeps a value the format parsed that is not JSON or is undefined, and checks only the keys set", async () => {
 		const when = new Date(0);
 		let written: unknown;
 		const file = lockedFile({
@@ -145,7 +145,7 @@ console.log(code, readFileSync(file.filePath, "utf8"));`;
 			lock: fileLock(),
 			format: {
 				extension: "conf",
-				parse: () => ({ when }),
+				parse: () => ({ when, verbose: undefined }),
 				stringify: (document) => {
 					written = document;
 					return "x\n";
@@ -155,7 +155,7 @@ console.log(code, readFileSync(file.filePath, "utf8"));`;
 		await writeFile(file.filePath, "when = then\n");
 		expect((await file.read())?.when).toBe(when);
 		await file.patch(() => ({ region: "eu", gone: undefined }));
-		expect(written).toStrictEqual({ when, region: "eu" });
+		expect(written).toStrictEqual({ when, verbose: undefined, region: "eu" });
 		await expect(file.patch(() => ({ region: Number.NaN }))).rejects.toMatchObject({
 			code: "VALIDATION",
 		});
