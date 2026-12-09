@@ -192,7 +192,7 @@ The bundle runs as in a plain ES module bundle, with these differences: it is th
 
 ### Choose an artifact to ship
 
-A binary installed from the root npm package runs through the launcher, `root/bin/my-cli.js`. This small Node.js script finds the platform package npm installed for the user's OS, CPU, and C library, then replaces itself with that binary (Windows starts it as a child process). Every run pays for one extra Node.js start, roughly 20 ms on Linux x64.
+A binary installed from the root npm package runs through the launcher, `root/bin/my-cli.js`. This small Node.js script finds the platform package npm installed for the user's OS, CPU, and C library, skipping any whose `package.json` names another package or version than the one the build pinned, then replaces itself with that binary (Windows starts it as a child process). Every run pays for one extra Node.js start, roughly 20 ms on Linux x64.
 
 | Situation                                               | Ship                                                                                                                                                                          |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

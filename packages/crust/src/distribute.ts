@@ -784,9 +784,13 @@ export async function runDistributeBuild<T extends string>(
 	if (table) {
 		for (const { command } of plan.entries) {
 			const launcherPath = join(rootBinDir, `${command}.js`);
-			writeFileSync(launcherPath, generateLauncher(command, distributionTargets), {
-				mode: 0o755,
-			});
+			writeFileSync(
+				launcherPath,
+				generateLauncher(command, metadata.version, distributionTargets),
+				{
+					mode: 0o755,
+				},
+			);
 			produced.push({ kind: "launcher", path: launcherPath, command });
 		}
 		for (const targetPackage of distributionTargets) {

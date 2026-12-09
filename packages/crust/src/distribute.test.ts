@@ -172,6 +172,8 @@ describe("runDistributeBuild", () => {
 		});
 		const resolver = readFileSync(join(plan.stageDir, "root", "bin", "test-cli.js"), "utf8");
 		expect(resolver).toContain('const NAME = "test-cli";');
+		// The version optionalDependencies pins, which the launcher requires of a platform package.
+		expect(resolver).toContain('const VERSION = "0.1.0";');
 		expect(resolver).toContain('"packagePathSegment": "test-package-cli-linux-x64"');
 		expect(resolver).toContain('"binaryFilename": "test-cli-bun-linux-x64"');
 		expect(resolver).toContain("Unsupported platform:");
