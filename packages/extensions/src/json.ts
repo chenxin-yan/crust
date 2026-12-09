@@ -108,13 +108,16 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 						ctx.stderr.write(chunk);
 					}
 				};
-				/** Write a serialized result line and drop held text. A serialization failure never gets here, so `error` flushes it. */
+				/**
+				 * Drop held text, then write a serialized result line: the result replaces the text even when
+				 * stdout fails. A serialization failure never gets here, so `error` flushes it.
+				 */
 				const emit = (data: string) => {
-					ctx.stdout(data);
 					if (held) {
 						held = undefined;
 						dropped = true;
 					}
+					ctx.stdout(data);
 				};
 				// Cancellations and `run()` failures never reach `result` or `error`.
 				flushHeld.set(ctx, flush);

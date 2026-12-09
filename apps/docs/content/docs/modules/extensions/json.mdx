@@ -31,11 +31,11 @@ With `--json`, stdout carries only JSON: the command's result, or NDJSON for str
 
 What happens to the text a command prints with `stdout()` or `stdout.write()` depends on whether it declares [`.output()`](/docs/guide/values-and-validation#command-results):
 
-| Command                                                      | Under `--json`, its `stdout()` text…          | stderr                        |
-| ------------------------------------------------------------ | --------------------------------------------- | ----------------------------- |
-| declares `.output()` and returns data                        | is dropped, because the JSON is the same data | no duplicate text             |
-| declares `.output()`, returns nothing, fails or is cancelled | is written to stderr when the command ends    | the text, then any error JSON |
-| no `.output()`                                               | moves to stderr as it's printed (live)        | the text                      |
+| Command                                                      | Under `--json`, its `stdout()` text…                                            | stderr                        |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------- | ----------------------------- |
+| declares `.output()` and returns data                        | is dropped, because the JSON is the same data, also when writing the JSON fails | no duplicate text             |
+| declares `.output()`, returns nothing, fails or is cancelled | is written to stderr when the command ends                                      | the text, then any error JSON |
+| no `.output()`                                               | moves to stderr as it's printed (live)                                          | the text                      |
 
 A command that declares `.output()` returns data, so its result replaces the table it prints for people:
 

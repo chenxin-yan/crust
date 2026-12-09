@@ -668,6 +668,36 @@ describe("json", () => {
 			expect(log).toEqual(["stderr:live", "resumed", "stderr:held"]);
 		});
 
+		it("drops held text before writing the result, so a failing stdout does not copy it to stderr", async () => {
+			const app = new Crust("app")
+				.extend(json())
+				.output(anything)
+				.action(({ stdout }) => {
+					stdout("RESPONSE-BODY");
+					return { ok: true };
+				});
+			const stderr: Array<string> = [];
+			const previous = process.exitCode;
+			try {
+				await app.execute({
+					argv: ["--json"],
+					io: {
+						stdout: {
+							write: () => {
+								throw new Error("stdout closed");
+							},
+						},
+						stderr: { write: (chunk) => void stderr.push(String(chunk)) },
+					},
+				});
+			} finally {
+				process.exitCode = previous;
+			}
+
+			expect(stderr.join("")).toContain("stdout closed");
+			expect(stderr.join("")).not.toContain("RESPONSE-BODY");
+		});
+
 		it("streams NDJSON and drops held text once the result line has data", async () => {
 			const app = new Crust("app")
 				.extend(json())
