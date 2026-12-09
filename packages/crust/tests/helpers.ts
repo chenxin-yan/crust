@@ -5,7 +5,7 @@ import { delimiter, dirname, join } from "node:path";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
-import satisfies from "semver/functions/satisfies.js";
+import { satisfies } from "verkit";
 
 import { BUN_TARGETS, hostTarget as resolveHostTarget } from "../src/targets.ts";
 

@@ -7,8 +7,7 @@ import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
-import satisfies from "semver/functions/satisfies.js";
-import validVersion from "semver/functions/valid.js";
+import { normalize as validVersion, satisfies } from "verkit";
 
 import { devDependencies } from "../package.json" with { type: "json" };
 import { runBuildProcess } from "./bundle.ts";

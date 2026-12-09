@@ -2,9 +2,7 @@ import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json"
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { runProcess, which } from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
-import satisfies from "semver/functions/satisfies.js";
-import validVersion from "semver/functions/valid.js";
-import validRange from "semver/ranges/valid.js";
+import { isValidRange, normalize as validVersion, satisfies } from "verkit";
 
 import { BUN_TARGETS, hostTarget } from "./targets.ts";
 import type { BuildRuntime, BunTarget } from "./targets.ts";
@@ -247,7 +245,7 @@ export async function readBunBuiltins(
 }
 
 export function isVersionRange(value: JsonValue): value is string {
-	return typeof value === "string" && validRange(value) !== null;
+	return typeof value === "string" && isValidRange(value);
 }
 
 /**
