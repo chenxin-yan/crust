@@ -168,67 +168,6 @@ function stubFetch(
 	return calls;
 }
 
-/**
- * A response from another Fetch implementation: not an instance of this runtime's Response, with
- * every member forwarding to an intact one, so each accessor runs on the real response.
- */
-class ForeignResponse {
-	// The type `clone()` returns, which Bun's typings declare as undici's Response.
-	readonly #response: ReturnType<Response["clone"]>;
-	constructor(response: ReturnType<Response["clone"]>) {
-		this.#response = response;
-	}
-	get body() {
-		return this.#response.body;
-	}
-	get bodyUsed() {
-		return this.#response.bodyUsed;
-	}
-	get headers() {
-		return this.#response.headers;
-	}
-	get ok() {
-		return this.#response.ok;
-	}
-	get redirected() {
-		return this.#response.redirected;
-	}
-	get status() {
-		return this.#response.status;
-	}
-	get statusText() {
-		return this.#response.statusText;
-	}
-	get type() {
-		return this.#response.type;
-	}
-	get url() {
-		return this.#response.url;
-	}
-	arrayBuffer() {
-		return this.#response.arrayBuffer();
-	}
-	blob() {
-		return this.#response.blob();
-	}
-	bytes() {
-		return this.#response.bytes();
-	}
-	formData() {
-		// oxlint-disable-next-line typescript/no-deprecated -- `ForeignResponse` forwards every standard `Response` method to the wrapped response.
-		return this.#response.formData();
-	}
-	json() {
-		return this.#response.json();
-	}
-	text() {
-		return this.#response.text();
-	}
-	clone() {
-		return new ForeignResponse(this.#response.clone());
-	}
-}
-
 const auth = vi.fn(() => ({ authorization: "Bearer secret" }));
 
 function buildApi({
@@ -619,13 +558,10 @@ describe("generated commands", () => {
 	});
 
 	it("returns the text body of a response from another Fetch implementation", async () => {
-		const acme = buildApi({
-			fetch: async () =>
-				// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- the test passes a response that is not this runtime's `Response`, as another Fetch implementation returns.
-				new ForeignResponse(
-					new Response("all good\n", { headers: { "content-type": "text/plain" } }),
-				),
-		});
+		const foreign = new Response("all good\n", { headers: { "content-type": "text/plain" } });
+		// The runtime's Response is now another class, so `foreign` is not an instance of it.
+		vi.stubGlobal("Response", class extends Response {});
+		const acme = buildApi({ fetch: async () => foreign });
 		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
 
 		expect(await captureExecute(app, ["get-status"])).toEqual({
