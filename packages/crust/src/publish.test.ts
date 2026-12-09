@@ -52,14 +52,23 @@ function viewError(code: string, spec: string): RunProcessResult {
 	};
 }
 
+/** `npm config get dry-run` printing `value`, as npm prints the setting it read. */
+function dryRunSetting(value: string): RunProcessResult {
+	return { exitCode: 0, stdout: `${value}\n`, stderr: "" };
+}
+
 type NpmHandlers = {
 	view?: (spec: string, dir: string, args: Array<string>) => RunProcessResult;
+	config?: (dir: string, args: Array<string>) => RunProcessResult;
 	publish?: (dir: string, args: Array<string>) => RunProcessResult;
 };
 
-/** Default: every version is missing (E404) and every publish succeeds. */
+/** Default: every version is missing (E404), dry-run is off, and every publish succeeds. */
 function mockNpm(handlers: NpmHandlers = {}) {
 	return vi.fn(async (dir: string, args: Array<string>): Promise<RunProcessResult> => {
+		if (args[0] === "config") {
+			return (handlers.config ?? (() => dryRunSetting("false")))(dir, args);
+		}
 		if (args[0] === "view") {
 			return (handlers.view ?? ((spec) => viewError("E404", spec)))(
 				defined(args[1], "the package spec npm view was given"),
@@ -313,6 +322,9 @@ describe("publish manifest validation", () => {
 			.mockImplementation(async (_npm, args) => {
 				if (args?.[0] === "view") {
 					return viewError("E404", defined(args[1], "the package spec npm view was given"));
+				}
+				if (args?.[0] === "config") {
+					return dryRunSetting("false");
 				}
 				// A build that finished here would replace .crust/ between two uploads.
 				await build({ cwd: projectDir, typecheck: false }).catch((error: unknown) => {
@@ -773,11 +785,13 @@ describe("publish manifest validation", () => {
 		const runProcess = vi.spyOn(processUtils, "runProcess").mockImplementation(async (_npm, args) =>
 			args?.[0] === "view"
 				? viewError("E404", defined(args[1], "the package spec npm view was given"))
-				: {
-						exitCode: 0,
-						stdout: isTTY ? "" : "registry stdout\n",
-						stderr: isTTY ? "" : "registry stderr\r\n",
-					},
+				: args?.[0] === "config"
+					? dryRunSetting("false")
+					: {
+							exitCode: 0,
+							stdout: isTTY ? "" : "registry stdout\n",
+							stderr: isTTY ? "" : "registry stderr\r\n",
+						},
 		);
 		const stdout = vi.fn((_text: string) => {});
 		const stderr = vi.fn((_text: string) => {});
@@ -936,6 +950,44 @@ describe("publish manifest validation", () => {
 			expect(publishArgs).toEqual(cli ? ["publish", "--registry", cli] : ["publish"]);
 		},
 	);
+
+	// npm reads the setting as a boolean the way nopt does: a number is on unless zero, and any
+	// word but "false", "null" and "undefined" is on.
+	it.each(["true", "1", "yes"])(
+		"refuses before any upload when npm's dry-run setting is %j, which uploads nothing",
+		async (value) => {
+			const runNpm = mockNpm({ config: () => dryRunSetting(value) });
+			await expect(
+				publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io),
+			).rejects.toThrow(
+				`npm's dry-run setting is ${value}, so npm publish would upload nothing.\n  Unset npm_config_dry_run, or dry-run in an .npmrc, to publish, or run \`crust publish --dry-run\` to preview.\n  Nothing was published.`,
+			);
+			expect(publishCalls(runNpm)).toEqual([]);
+			// Once, where the first upload would run, so it reads the configuration that upload would.
+			expect(runNpm.mock.calls.filter(([, args]) => args[0] === "config")).toEqual([
+				[join(tmpDir, manifest.publishOrder[0] ?? ""), ["config", "get", "dry-run"]],
+			]);
+		},
+	);
+
+	it.each(["false", "0", "null", "undefined", ""])(
+		"publishes when npm's dry-run setting is %j, which npm reads as off",
+		async (value) => {
+			const runNpm = mockNpm({ config: () => dryRunSetting(value) });
+			await publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io);
+			expect(publishCalls(runNpm)).toEqual(manifest.publishOrder.map((dir) => join(tmpDir, dir)));
+		},
+	);
+
+	it("refuses before any upload when npm cannot report its dry-run setting", async () => {
+		const runNpm = mockNpm({
+			config: () => ({ exitCode: 1, stdout: "", stderr: "npm error config broken\n" }),
+		});
+		await expect(publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io)).rejects.toThrow(
+			"Could not read npm's dry-run setting (npm config get exited 1): npm error config broken\n  Nothing was published.",
+		);
+		expect(publishCalls(runNpm)).toEqual([]);
+	});
 
 	it("wraps a rejected publish in the same recovery summary", async () => {
 		const runNpm = mockNpm({

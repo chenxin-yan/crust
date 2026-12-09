@@ -560,6 +560,16 @@ function isVersionPublished(result: RunProcessResult, spec: string, version: str
 	);
 }
 
+/**
+ * Whether `npm config get dry-run` printed a setting npm reads as on: as nopt's Boolean type does,
+ * a number is on unless zero, and a word is on unless it is "false", "null" or "undefined".
+ */
+function isNpmDryRun(printed: string): boolean {
+	const value = printed.trim();
+	const number = Number(value);
+	return Number.isNaN(number) ? !["false", "null", "undefined"].includes(value) : number !== 0;
+}
+
 function listDirs(dirs: Array<string>): string {
 	return dirs.length > 0 ? dirs.join(", ") : "none";
 }
@@ -627,11 +637,26 @@ export async function publishStagedPackages(
 		}
 	}
 
-	if (missing.length === 0) {
+	const [firstUpload] = missing;
+	if (firstUpload === undefined) {
 		io.stdout(
 			`\n${green("✓")} All ${bold(String(staged.length))} staged package(s) are already published as ${version}.`,
 		);
 		return;
+	}
+
+	// Under npm's own dry-run setting (npm_config_dry_run, or dry-run in an .npmrc) npm publish
+	// uploads nothing and exits 0. Read where the first upload runs, so the same configuration.
+	const setting = await runNpm(firstUpload.path, ["config", "get", "dry-run"]);
+	if (setting.exitCode !== 0) {
+		throw new Error(
+			`Could not read npm's dry-run setting (npm config get exited ${setting.exitCode ?? 1}): ${setting.stderr.trim() || setting.stdout.trim()}\n  Nothing was published.`,
+		);
+	}
+	if (isNpmDryRun(setting.stdout)) {
+		throw new Error(
+			`npm's dry-run setting is ${setting.stdout.trim()}, so npm publish would upload nothing.\n  Unset npm_config_dry_run, or dry-run in an .npmrc, to publish, or run \`crust publish --dry-run\` to preview.\n  Nothing was published.`,
+		);
 	}
 
 	const published: Array<string> = [];

@@ -156,8 +156,9 @@ describe("repository release upload", () => {
 		);
 
 		writeFileSync(join(root, "calls.jsonl"), "");
-		// An ambient dry-run setting must not turn the upload into a no-op.
-		const retry = await run({ npm_config_dry_run: "true" });
+		// An ambient dry-run setting must not turn the upload into a no-op, nor an ambient force
+		// lift npm's refusal to move latest backwards.
+		const retry = await run({ npm_config_dry_run: "true", npm_config_force: "true" });
 		expect(retry.exitCode, retry.stderr).toBe(0);
 		const uploads = calls().filter((args) => args[0] === "publish");
 		expect(uploads.map((args) => args[1])).toEqual([
@@ -166,6 +167,7 @@ describe("repository release upload", () => {
 		]);
 		for (const args of uploads) {
 			expect(args).toContain("--ignore-scripts");
+			expect(args).toContain("--force=false");
 			expect(args).toContain("--registry=https://registry.npmjs.org");
 			expect(args).toContain("--@fixture:registry=https://registry.npmjs.org");
 			// An explicit --tag, even latest, would lift npm's refusal to move latest backwards.

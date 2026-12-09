@@ -254,6 +254,7 @@ npm run release
 - `--dry-run` validates staged metadata and prints the plan **without contacting the registry**.
 - Binary publishes require [`crust.targets`](#choose-release-targets) and a matching, complete stage in `.crust/` (see [`crust publish` options](/docs/modules/crust#crust-publish-options)).
 - A real publish uses `npm`, uploads platform packages before the root, and stops on failure. Rerunning skips existing `name@version` pairs, so it is safe to resume.
+- A real publish refuses to start while npm's own `dry-run` setting is on (`npm_config_dry_run`, or `dry-run` in an `.npmrc`), under which `npm publish` uploads nothing; unset it, or use `--dry-run`.
 - Publish Linux and macOS targets from Linux or macOS so executable permissions are preserved in the published tarball.
 
 For a scoped public package, add `"publishConfig": { "access": "public" }` to your `package.json` before building. Users install only the root package:
