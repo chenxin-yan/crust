@@ -568,18 +568,15 @@ importers:
       '@tsdown/exe':
         specifier: 0.23.8
         version: 0.23.8(tsdown@0.23.8)
-      '@types/semver':
-        specifier: ^7.8.0
-        version: 7.8.0
       publint:
         specifier: ^0.3.25
         version: 0.3.25
-      semver:
-        specifier: ^7.8.6
-        version: 7.8.6
       tsdown:
         specifier: 0.23.8
         version: 0.23.8(@arethetypeswrong/core@0.18.5)(@tsdown/exe@0.23.8)(oxc-resolver@11.25.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)
+      verkit:
+        specifier: ^0.5.0
+        version: 0.5.0
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
@@ -3166,9 +3163,6 @@ packages:
 
   '@types/react@19.3.3':
     resolution: {integrity: sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==}
-
-  '@types/semver@7.8.0':
-    resolution: {integrity: sha512-1mAINjtQCXXeLkJ9ehXkwOcBpqtLxiVtKhpUf83DdRNdQKV0iXZpaHYqRr7nj+wvxuJzoAmAwXI+sCNMv1CzLQ==}
 
   '@types/unist@2.0.11':
     resolution: {integrity: sha512-CmBKiL6NNo/OqgmMn95Fk9Whlp2mtvIv+KNpQKN2F4SjvrEesubTRWGYSg+BnWZOnlCaSTU1sMpsBOzgbYhnsA==}
@@ -7455,8 +7449,6 @@ snapshots:
   '@types/react@19.3.3':
     dependencies:
       csstype: 3.2.4
-
-  '@types/semver@7.8.0': {}
 
   '@types/unist@2.0.11': {}
 
