@@ -112,6 +112,8 @@ export function walkPath(path: string, followFinal: boolean): PathWalk {
 		return stats;
 	};
 	let links = 0;
+	// Whether `current` is a directory.
+	let directory = true;
 	// Resolves `target` from the real directory `from`; returns the real path, or undefined once missing.
 	const walk = (from: string, target: string, followLast: boolean): string | undefined => {
 		const { root } = pathModule.parse(target);
@@ -119,15 +121,23 @@ export function walkPath(path: string, followFinal: boolean): PathWalk {
 		if (root !== "" && visit(current) === undefined) {
 			return undefined;
 		}
+		directory = true;
 		// A backslash separates components only on Windows; elsewhere it is part of a file name.
 		const names = target.slice(root.length).split(process.platform === "win32" ? /[\\/]/ : "/");
 		for (const [index, name] of names.entries()) {
-			if (name === "" || name === ".") {
-				continue;
-			}
-			// `current` holds no links, so its parent is the real one.
-			if (name === "..") {
-				current = pathModule.dirname(current);
+			if (name === "" || name === "." || name === "..") {
+				// After anything but a directory the filesystem decides: POSIX refuses (`ENOTDIR`).
+				if (
+					!directory &&
+					lstatSync(`${current}${pathModule.sep}${name}`, { throwIfNoEntry: false }) === undefined
+				) {
+					return undefined;
+				}
+				// `current` holds no links, so its parent is the real one.
+				if (name === "..") {
+					current = pathModule.dirname(current);
+					directory = true;
+				}
 				continue;
 			}
 			const entry = pathModule.join(current, name);
@@ -137,6 +147,7 @@ export function walkPath(path: string, followFinal: boolean): PathWalk {
 			}
 			if (!stats.isSymbolicLink() || (index === names.length - 1 && !followLast)) {
 				current = entry;
+				directory = stats.isDirectory();
 				continue;
 			}
 			if (++links > MAX_LINKS) {

@@ -1,7 +1,7 @@
 /**
  * @module-tag windows
  */
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, parse, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,6 +16,7 @@ import {
 	resolvePathLike,
 	resolveUserPath,
 	resolvesThrough,
+	walkPath,
 } from "./path.ts";
 
 describe("isWithin", () => {
@@ -180,6 +181,15 @@ describe("resolvesThrough and removalReaches", () => {
 			expect(resolvesThrough(join(tempRoot, "relayed"), join(tempRoot, ".crust"))).toBe(true);
 			// Removing a final link unlinks it and leaves its target alone.
 			expect(removalReaches(join(tempRoot, "relayed"), join(tempRoot, "src"))).toBe(false);
+		});
+
+		it("refuses to go through a file as through a directory, as the filesystem does", () => {
+			writeFileSync(join(tempRoot, "file"), "");
+			symlinkSync(`file${sep}..`, join(tempRoot, "up"));
+
+			for (const path of [`file${sep}..`, `file${sep}.`, `file${sep}`, "up"]) {
+				expect(() => walkPath(`${tempRoot}${sep}${path}`, true)).toThrow("ENOTDIR");
+			}
 		});
 
 		it("gives up on a link cycle instead of recursing forever", () => {
