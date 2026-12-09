@@ -23,7 +23,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup
+      - uses: $/.github/actions/setup
 
       - name: Format and lint
         run: pnpm run check
@@ -62,7 +62,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup
+      - uses: $/.github/actions/setup
 
       # The image has no Secret Service; with one, the auth tests use a real keyring on Linux too.
       - name: Start a keyring
@@ -121,7 +121,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup
+      - uses: $/.github/actions/setup
 
       - name: Build docs
         run: pnpm run build:docs
