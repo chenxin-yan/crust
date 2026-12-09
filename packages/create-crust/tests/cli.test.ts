@@ -586,9 +586,9 @@ describe("create-crust CLI", () => {
 	it("initializes git without staging or committing in a directory that held files", async () => {
 		const projectDir = await scaffoldWithGitInto(["notes.txt"]);
 
-		expect((await git(projectDir, "rev-parse", "--show-toplevel")).stdout.trim()).toBe(
-			realpathSync(projectDir),
-		);
+		// Git for Windows prints forward slashes: compare the directories, not the spellings.
+		const topLevel = (await git(projectDir, "rev-parse", "--show-toplevel")).stdout.trim();
+		expect(realpathSync(topLevel)).toBe(realpathSync(projectDir));
 		expect((await git(projectDir, "ls-files")).stdout).toBe("");
 		expect((await git(projectDir, "rev-parse", "--verify", "HEAD")).exitCode).not.toBe(0);
 	}, 30_000);
