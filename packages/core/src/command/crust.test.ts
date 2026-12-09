@@ -3114,6 +3114,21 @@ describe("Extension onError hooks", () => {
 			expect(seen).toEqual([['Unknown flag "--bogus"', { trace: true }]]);
 		});
 
+		it("gives an ordinary object, as dispatch does, with a flag named constructor as its own", async () => {
+			const seen: Array<unknown> = [];
+			const observer = defineExtension("observer")
+				.flags({ trace: { type: "boolean" }, constructor: { type: "string" } })
+				.onError(
+					(_error, ctx) =>
+						void seen.push(ctx.flags.hasOwnProperty("trace"), ctx.flags.constructor),
+				);
+			await new Crust("cli")
+				.extend(observer)
+				.action(() => {})
+				.execute({ argv: ["--trace", "--constructor", "c", "--bogus"], io: quiet });
+			expect(seen).toEqual([true, "c"]);
+		});
+
 		it.each([
 			["an Error", new Error("closed")],
 			["a PARSE error", new CrustError("PARSE", "closed")],

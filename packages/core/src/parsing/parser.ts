@@ -1288,7 +1288,6 @@ export function recoverArgvFlags(
 		{},
 	);
 	const flags: Record<string, ParsedFlagValue> = {};
-	Object.setPrototypeOf(flags, null);
 	const sources: Array<[string, ValueSource]> = [];
 	for (const [name, def] of flagEntries(command.effectiveFlags)) {
 		const value = Object.hasOwn(given, name) ? given[name] : undefined;
