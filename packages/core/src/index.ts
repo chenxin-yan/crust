@@ -98,6 +98,7 @@ export type {
 	ValidationErrorDetails,
 } from "./errors.ts";
 export { CrustError } from "./errors.ts";
+export { errorDetails } from "@crustjs/utils/json";
 // Runtime artifact resolution
 export { artifactPath } from "@crustjs/utils/artifacts";
 // Core types

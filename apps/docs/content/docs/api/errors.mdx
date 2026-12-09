@@ -43,6 +43,10 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
 });
 ```
 
+## `errorDetails`
+
+The registered symbol `Symbol.for("crustjs.error.details")`: an `Error` that is not a `CrustError` sets its structured details, as JSON data, under this key to offer them to a Renderer that presents errors as data, such as [`json()`](/docs/modules/extensions/json#behavior).
+
 ## Details
 
 ### `CrustErrorDetailsMap`

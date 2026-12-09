@@ -25,7 +25,7 @@ With `--json`, stdout carries only JSON: the command's result, or NDJSON for str
 - A failure is written to stderr as one line of JSON instead of the `Error:` line. A [`CrustError`](/docs/api/errors) prints its `toJSON()` (`{ "code", "message", "details"? }`); other `Error` values print `{ "message" }` (falling back to `error.name` when empty), an identifier-like `code` if present, and `details` when the error sets them under the `errorDetails` key (such as [`@crustjs/openapi`](/docs/modules/openapi#json-output)'s `ApiResponseError`); non-`Error` values print `{ "message": String(value) }`. A plain `details` property is not printed, so no field of another library's error, which may hold a credential, reaches the output. `errorDetails` is the registered symbol `Symbol.for("crustjs.error.details")`:
 
   ```ts
-  import { errorDetails } from "@crustjs/utils/json";
+  import { errorDetails } from "@crustjs/core";
 
   class QuotaError extends Error {
     readonly [errorDetails] = { limit: 3 }; // --json: {"message":"…","details":{"limit":3}}

@@ -1,6 +1,6 @@
-import { CrustError, defineExtension } from "@crustjs/core";
+import { CrustError, defineExtension, errorDetails } from "@crustjs/core";
 import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
-import { errorCode, errorDetails, stringifyJsonValue } from "@crustjs/utils/json";
+import { errorCode, stringifyJsonValue } from "@crustjs/utils/json";
 
 const jsonFlags = {
 	json: {
