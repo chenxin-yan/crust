@@ -1,8 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
@@ -20,13 +19,15 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 const repoRoot = resolve(import.meta.dirname, "../../..");
 const testingPkg = resolve(import.meta.dirname, "..");
 const tscBin = join(repoRoot, "node_modules/.bin/tsc");
-function packageDir(name: string, from: string): string {
-	return dirname(createRequire(import.meta.url).resolve(`${name}/package.json`, { paths: [from] }));
-}
-const nodeTypes = packageDir("@types/node", repoRoot);
 
-const ROOT_CONSUMER = `import { Crust } from "@crustjs/core";
+const CONSUMER = `import { Crust } from "@crustjs/core";
 import { captureExecute, type CapturedExecute } from "@crustjs/testing";
+import {
+	encodeKey,
+	type InteractiveRun,
+	runInteractive,
+	type Key,
+} from "@crustjs/testing/interactive";
 
 const captured: CapturedExecute = await captureExecute(
 	new Crust("packed").action(({ stdout }) => stdout("packed-root-ok")),
@@ -36,15 +37,6 @@ if (captured.exitCode !== 0 || captured.stdout !== "packed-root-ok\\n") {
 	throw new Error(JSON.stringify(captured));
 }
 console.log("packed-root-ok");
-`;
-
-const INTERACTIVE_CONSUMER = `import { Crust } from "@crustjs/core";
-import {
-	encodeKey,
-	type InteractiveRun,
-	runInteractive,
-	type Key,
-} from "@crustjs/testing/interactive";
 
 const run: InteractiveRun = runInteractive(
 	new Crust("packed").action(({ stderr }) => stderr("Hello, Ada!")),
@@ -84,14 +76,10 @@ function pack(name: string): void {
 	tarballs.set(name, filename);
 }
 
-function createConsumer(label: string, source: string, packages: ReadonlyArray<string>): string {
-	const dir = join(workRoot, label);
+function createConsumer(): string {
+	const dir = join(workRoot, "consumer");
 	const modules = join(dir, "node_modules");
-	for (const name of packages) {
-		const tarball = tarballs.get(name);
-		if (tarball === undefined) {
-			throw new Error(`${name} was not packed`);
-		}
+	for (const [name, tarball] of tarballs) {
 		const dest = join(modules, "@crustjs", name);
 		mkdirSync(dest, { recursive: true });
 		const untar = spawnSync("tar", ["-xzf", tarball, "-C", dest, "--strip-components=1"], {
@@ -101,9 +89,7 @@ function createConsumer(label: string, source: string, packages: ReadonlyArray<s
 			throw new Error(`tar failed for ${name}:\n${untar.stderr.toString()}`);
 		}
 	}
-	mkdirSync(join(modules, "@types"), { recursive: true });
-	symlinkSync(nodeTypes, join(modules, "@types/node"));
-	writeFileSync(join(dir, "consumer.ts"), source);
+	writeFileSync(join(dir, "consumer.ts"), CONSUMER);
 	writeFileSync(
 		join(dir, "tsconfig.json"),
 		JSON.stringify({
@@ -112,7 +98,7 @@ function createConsumer(label: string, source: string, packages: ReadonlyArray<s
 				moduleResolution: "bundler",
 				target: "esnext",
 				lib: ["esnext"],
-				types: ["node"],
+				types: [join(repoRoot, "node_modules/@types/node")],
 				strict: true,
 				noEmit: true,
 				skipLibCheck: false,
@@ -155,26 +141,11 @@ afterAll(() => {
 });
 
 describe("packed @crustjs/testing", () => {
-	it("root entry runs and typechecks with only @crustjs/core installed", () => {
-		const dir = createConsumer("root", ROOT_CONSUMER, ["utils", "core", "style", "testing"]);
+	it("root and interactive entries run and typecheck with core but no prompts", () => {
+		const dir = createConsumer();
 		expect(run("bun", ["consumer.ts"], dir)).toEqual({
 			stderr: "",
-			stdout: expect.stringContaining("packed-root-ok"),
-			status: 0,
-		});
-		expect(run(tscBin, ["-p", "."], dir)).toEqual({ stderr: "", stdout: "", status: 0 });
-	});
-
-	it("interactive entry runs and typechecks with core but no prompts", () => {
-		const dir = createConsumer("interactive", INTERACTIVE_CONSUMER, [
-			"utils",
-			"core",
-			"style",
-			"testing",
-		]);
-		expect(run("bun", ["consumer.ts"], dir)).toEqual({
-			stderr: "",
-			stdout: expect.stringContaining("packed-interactive-ok"),
+			stdout: "packed-root-ok\npacked-interactive-ok\n",
 			status: 0,
 		});
 		expect(run(tscBin, ["-p", "."], dir)).toEqual({ stderr: "", stdout: "", status: 0 });
