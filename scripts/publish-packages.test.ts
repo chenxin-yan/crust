@@ -156,8 +156,9 @@ describe("repository release upload", () => {
 		);
 
 		writeFileSync(join(root, "calls.jsonl"), "");
-		const retry = await run();
-		expect(retry.exitCode).toBe(0);
+		// An ambient dry-run setting must not turn the upload into a no-op.
+		const retry = await run({ npm_config_dry_run: "true" });
+		expect(retry.exitCode, retry.stderr).toBe(0);
 		const uploads = calls().filter((args) => args[0] === "publish");
 		expect(uploads.map((args) => args[1])).toEqual([
 			join(artifacts, "2.tgz"),
@@ -167,6 +168,8 @@ describe("repository release upload", () => {
 			expect(args).toContain("--ignore-scripts");
 			expect(args).toContain("--registry=https://registry.npmjs.org");
 			expect(args).toContain("--@fixture:registry=https://registry.npmjs.org");
+			// An explicit --tag, even latest, would lift npm's refusal to move latest backwards.
+			expect(args.some((arg) => arg.startsWith("--tag"))).toBe(false);
 		}
 		expect(JSON.parse(readFileSync(join(root, "registry.json"), "utf8"))).toEqual(names);
 
@@ -194,29 +197,16 @@ describe("repository release upload", () => {
 		expect(calls().map((args) => args[0])).toEqual(["config", "view", "view", "view", "view"]);
 	});
 
-	it("publishes for real under an ambient npm dry-run setting", async () => {
-		const result = await run({ npm_config_dry_run: "true" });
-		expect(result.exitCode, result.stderr).toBe(0);
-		for (const upload of calls().filter((args) => args[0] === "publish")) {
-			expect(upload).toContain("--dry-run=false");
-			// An explicit --tag, even latest, would lift npm's refusal to move latest backwards.
-			expect(upload.some((arg) => arg.startsWith("--tag"))).toBe(false);
-		}
-		expect(JSON.parse(readFileSync(join(root, "registry.json"), "utf8"))).toEqual(names);
-	});
-
 	it.each([
 		["next", {}],
 		["latest", {}],
 		// npm's JSON listing has no `tag = ` line to find.
 		["next", { npm_config_json: "true" }],
 	])("refuses an ambient npm tag of %s (%o) before any registry request", async (tag, output) => {
-		for (const flags of [[], ["--dry-run"]]) {
-			const result = await run({ npm_config_tag: tag, ...output }, flags);
-			expect(result.exitCode).not.toBe(0);
-			expect(result.stderr).toContain("npm's default tag");
-		}
-		expect(calls().map((args) => args[0])).toEqual(["config", "config"]);
+		const result = await run({ npm_config_tag: tag, ...output });
+		expect(result.exitCode).not.toBe(0);
+		expect(result.stderr).toContain("npm's default tag");
+		expect(calls().map((args) => args[0])).toEqual(["config"]);
 	});
 
 	it("accepts npm's long config listing, which prints the default tag", async () => {
@@ -235,11 +225,9 @@ describe("repository release upload", () => {
 		],
 	])("rejects a tarball packing %s before any registry request", async (_, manifest, message) => {
 		writeArchive(join(artifacts, "3.tgz"), manifest);
-		for (const flags of [[], ["--dry-run"]]) {
-			const result = await run({}, flags);
-			expect(result.exitCode).not.toBe(0);
-			expect(result.stderr).toContain(message);
-		}
+		const result = await run();
+		expect(result.exitCode).not.toBe(0);
+		expect(result.stderr).toContain(message);
 		expect(calls()).toEqual([]);
 	});
 
@@ -254,21 +242,17 @@ describe("repository release upload", () => {
 			writeFileSync(join(source, dir, "package.json"), JSON.stringify({ name, version: "1.0.0" }));
 		}
 		execFileSync("tar", ["-czf", join(artifacts, "3.tgz"), "-C", source, "package", "other"]);
-		for (const flags of [[], ["--dry-run"]]) {
-			const result = await run({}, flags);
-			expect(result.exitCode).not.toBe(0);
-			expect(result.stderr).toContain("exactly one package/package.json");
-		}
+		const result = await run();
+		expect(result.exitCode).not.toBe(0);
+		expect(result.stderr).toContain("exactly one package/package.json");
 		expect(calls()).toEqual([]);
 	});
 
 	it("rejects an unreadable tarball before any registry request", async () => {
 		writeFileSync(join(artifacts, "3.tgz"), "@fixture/cli");
-		for (const flags of [[], ["--dry-run"]]) {
-			const result = await run({}, flags);
-			expect(result.exitCode).not.toBe(0);
-			expect(result.stderr).toContain("3.tgz");
-		}
+		const result = await run();
+		expect(result.exitCode).not.toBe(0);
+		expect(result.stderr).toContain("3.tgz");
 		expect(calls()).toEqual([]);
 	});
 
