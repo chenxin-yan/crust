@@ -30,6 +30,7 @@ Run these commands from the repository root:
 pnpm run build         # Build all packages and the docs site, and stage the crust and create-crust CLIs
 pnpm run check         # Build packages, lint, and check formatting
 pnpm run check:types   # Type-check workspaces, scripts, and build configuration
+pnpm run knip          # Find unused files, exports, and dependencies (configured in knip.jsonc)
 pnpm run test          # Build packages, stage the two CLIs, then run every test (packages, scripts, docs)
 pnpm run dev:docs      # Start the docs site
 ```
@@ -68,7 +69,7 @@ Open PRs against `main` and keep each change focused.
 - Follow existing TypeScript/ESM conventions; let Oxlint and Oxfmt handle style. Use `pnpm run check:fix` to apply fixes.
 - Add or update tests for changed behavior. Unit tests import from `vite-plus/test` (Vitest) in colocated `*.test.ts` files; type tests use `*.test-d.ts` and run through `check:types`. Integration tests belong in the package's `tests/` directory.
 - Update documentation when public behavior or APIs change.
-- Run `pnpm run check`, `pnpm run check:types`, and relevant tests before submitting.
+- Run `pnpm run check`, `pnpm run check:types`, `pnpm run knip`, and relevant tests before submitting.
 - Explain what changed, why, and how you tested it in the PR description.
 
 ## Changesets

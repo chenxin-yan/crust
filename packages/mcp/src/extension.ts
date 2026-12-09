@@ -83,7 +83,7 @@ const TEXT_JSON_SCHEMA = { type: "string" };
 const textOutput: StandardJSONSchema<string> = /* @__PURE__ */ declareOutput(TEXT_JSON_SCHEMA);
 
 /** Flags of `mcp config`. */
-export type McpConfigFlags = {
+type McpConfigFlags = {
 	readonly client: {
 		readonly type: "string";
 		readonly choices: typeof MCP_CLIENTS;

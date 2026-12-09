@@ -13,8 +13,8 @@ import type {
 import type { IsStaticTuple } from "../validation/shared.ts";
 
 export declare const commandProviders: unique symbol;
-export declare const commandEvents: unique symbol;
-export declare const inlineCommand: unique symbol;
+declare const commandEvents: unique symbol;
+declare const inlineCommand: unique symbol;
 
 /** Compile-time description of one command's programmatic input and action result. */
 export interface CommandShape<

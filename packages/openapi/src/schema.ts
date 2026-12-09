@@ -22,7 +22,7 @@ export function givenSchema(schema: GivenJson | boolean | undefined): JsonSchema
 	return typeof schema === "object" ? givenJson(schema) : schema;
 }
 
-export function isOpenApi30(spec: SpecDocument): boolean {
+function isOpenApi30(spec: SpecDocument): boolean {
 	return typeof spec.openapi === "string" && spec.openapi.startsWith("3.0");
 }
 
@@ -62,7 +62,7 @@ function resolveSchema(
  * - `nullable: true` adds `"null"` to `type`; without `type` it has no effect in 3.0, so it is dropped.
  * - The boolean `exclusiveMinimum` / `exclusiveMaximum` become the numeric form.
  */
-export function fromOpenApi30Node(node: JsonObject): JsonObject {
+function fromOpenApi30Node(node: JsonObject): JsonObject {
 	const $ref = childValue(node, "$ref");
 	if ($ref !== undefined) {
 		return { $ref };

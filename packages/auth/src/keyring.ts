@@ -253,7 +253,7 @@ interface Keyrings {
 export const keyrings: Keyrings = { load, deadlineMs: 5000 };
 
 /** A validated file key, and the backend that holds it. */
-export interface FileKey {
+interface FileKey {
 	readonly keyId: string;
 	readonly key: CryptoKey;
 	readonly keyring: KeyringKind;

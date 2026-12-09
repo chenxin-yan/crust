@@ -70,7 +70,7 @@ export interface LockErrorDetails {
  *
  * Used internally for conditional constructor parameters and type narrowing.
  */
-export interface StoreErrorDetailsMap {
+interface StoreErrorDetailsMap {
 	PATH: {
 		path: string;
 		/** Set when a store with a strict lock refuses a target that is a symbolic link, or an unsafe directory. */

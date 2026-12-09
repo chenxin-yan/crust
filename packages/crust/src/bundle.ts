@@ -148,7 +148,7 @@ type BunPluginDriverOptions = {
 };
 
 /** Each definition of a command module a stub stands in for: its export names, command name and metadata. */
-export type LazyCommandStub = {
+type LazyCommandStub = {
 	exportNames: ReadonlyArray<string>;
 	name: string;
 	meta: JsonObject;

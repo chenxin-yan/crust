@@ -76,7 +76,7 @@ export function getUniversalAgents(): Array<AgentTarget> {
  *
  * @internal
  */
-export function getAdditionalAgents(): Array<AgentTarget> {
+function getAdditionalAgents(): Array<AgentTarget> {
 	return ALL_AGENTS.filter((agent) => agentClass(agent) === "additional");
 }
 

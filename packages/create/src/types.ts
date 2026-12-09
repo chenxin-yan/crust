@@ -8,7 +8,7 @@ import type { PackageManager } from "@crustjs/utils/package-manager";
  * Files written from code: each key is a path in the new project, `/`-separated, and each value
  * is the file's text.
  */
-export type ScaffoldFiles = Readonly<Record<string, string>>;
+type ScaffoldFiles = Readonly<Record<string, string>>;
 
 /**
  * Options for the {@link scaffold} function. At least one of `copy` and `write` is required.

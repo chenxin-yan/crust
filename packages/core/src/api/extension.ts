@@ -347,7 +347,7 @@ export interface OwnedKeyRegistration<Def> {
 }
 
 /** @internal Per-surface owned keys stored on an Extension record. */
-export interface OwnedKeysData {
+interface OwnedKeysData {
 	readonly args: ReadonlyArray<OwnedKeyRegistration<ArgDef>>;
 	readonly flags: ReadonlyArray<OwnedKeyRegistration<FlagDef>>;
 	readonly commands: ReadonlyArray<OwnedKeyRegistration<CommandMeta>>;

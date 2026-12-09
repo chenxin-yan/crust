@@ -447,7 +447,7 @@ async function syncDirectory(filePath: string, operation: "write" | "delete"): P
 /** How long an open or rename blocked by another program's open handle is retried on Windows. */
 const BUSY_RETRY_MS = 2000;
 export const MAX_RETRY_DELAY_MS = 100;
-export const BUSY_CODES: ReadonlySet<string> = new Set(["EPERM", "EACCES", "EBUSY"]);
+const BUSY_CODES: ReadonlySet<string> = new Set(["EPERM", "EACCES", "EBUSY"]);
 
 /** Sleeps `ms`; an abort rejects with `signal.reason`. */
 export async function abortableSleep(ms: number, signal: AbortSignal | undefined): Promise<void> {

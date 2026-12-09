@@ -41,9 +41,9 @@ export interface PlainSecret {
 }
 
 /** A record's tokens as stored: plaintext, or encrypted under the file's key. */
-export type StoredSecret = PlainSecret | SealedSecret;
+type StoredSecret = PlainSecret | SealedSecret;
 
-export const isSealed = (secret: StoredSecret): secret is SealedSecret => "ciphertext" in secret;
+const isSealed = (secret: StoredSecret): secret is SealedSecret => "ciphertext" in secret;
 
 /** Written before a refresh is sent; only a login, logout or proven failure clears it. */
 interface RefreshMark {
@@ -174,7 +174,7 @@ export function credentialStoreInternals(store: CredentialStore): CredentialStor
 export const newId = (): string => crypto.randomUUID();
 
 /** base64url SHA-256, for record keys and lock file names: never a secret. */
-export const hashOf = (value: string): string =>
+const hashOf = (value: string): string =>
 	process.getBuiltinModule("node:crypto").createHash("sha256").update(value).digest("base64url");
 
 /** The server part of a record key: `hash(issuer, clientId)`. */

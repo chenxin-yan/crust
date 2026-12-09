@@ -8,7 +8,7 @@ import { isPackageSlug, PACKAGES } from "./src/lib/packages.ts";
 import type { PackageManifest } from "./src/lib/packages.ts";
 
 // Build-time only: kept out of src/lib/packages.ts so the client bundle does not ship it.
-export const PACKAGE_GROUPS = ["spine", "add-on", "standalone"] as const;
+const PACKAGE_GROUPS = ["spine", "add-on", "standalone"] as const;
 
 type PackageGroup = (typeof PACKAGE_GROUPS)[number];
 
