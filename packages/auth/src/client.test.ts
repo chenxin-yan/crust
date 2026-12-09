@@ -310,7 +310,10 @@ it.skipIf(process.platform === "win32")(
 
 describe("login() in a browser", () => {
 	it("signs in end to end with a detached login and closes the listener", async () => {
-		const { auth, requests } = setup();
+		const ports = [0];
+		const { auth, requests } = setup(undefined, { ports });
+		// The listener uses the ports it was created with, not a later change to the caller's array.
+		ports[0] = -1;
 		const { login } = auth;
 		const play = browser();
 		expect(await login({ onUrl: play.onUrl, onCode: noCode })).toBeUndefined();
@@ -383,14 +386,6 @@ describe("login() in a browser", () => {
 		expect(new URL(play.prompt().url).searchParams.get("scope")).toBe("write");
 		expect(new URL(play.redirectUri()).port).toBe(String(port));
 		expect((await play.page()).body).toBe("<p>success at Acme</p>");
-	});
-
-	it("listens on the ports it was created with, not a later change to the caller's array", async () => {
-		const ports = [0];
-		const { auth } = setup(undefined, { ports });
-		ports[0] = -1;
-		const play = browser();
-		await expect(auth.login({ onUrl: play.onUrl, onCode: noCode })).resolves.toBeUndefined();
 	});
 
 	it("fails with the error of a throwing onUrl and leaves no listener", async () => {
