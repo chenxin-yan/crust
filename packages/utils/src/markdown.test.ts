@@ -23,4 +23,8 @@ describe("markdownCodeBlock", () => {
 		expect(markdownCodeBlock("# bash\nsource x")).toBe("```\n# bash\nsource x\n```");
 		expect(markdownCodeBlock("echo ```")).toBe("````\necho ```\n````");
 	});
+
+	it("fences a body with more runs of backticks than a call takes arguments", () => {
+		expect(markdownCodeBlock("`x".repeat(200_000))).toHaveLength(400_008);
+	});
 });

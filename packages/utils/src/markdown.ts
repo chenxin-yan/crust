@@ -19,7 +19,12 @@ export function markdownCodeBlock(text: string): string {
 }
 
 function longestBacktickRun(text: string): number {
-	return Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+	// A loop, not `Math.max(...runs)`: a long body has more runs than a call takes arguments.
+	let longest = 0;
+	for (const [run] of text.matchAll(/`+/g)) {
+		longest = Math.max(longest, run.length);
+	}
+	return longest;
 }
 
 /**
