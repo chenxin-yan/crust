@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { isSameEntry, isWithin, resolvesThrough, walkPath } from "@crustjs/utils/path";
+import { isSameEntry, isWithin, walkPath } from "@crustjs/utils/path";
 
 /**
  * `crust.include` directories normalized to cwd-relative POSIX names. They are
@@ -127,12 +127,13 @@ function assertResolvesInsideProject(
 		const stat = lstatSync(path, { bigint: true });
 		// Below a checked parent, an entry that is not a link leads into a protected directory
 		// only by being one, so only the root and links pay for resolving their whole path.
-		const output =
+		const reached =
 			path === dir || stat.isSymbolicLink()
-				? protectedDirs.find((outputDir) => resolvesThrough(path, outputDir))
-				: protectedEntries.find(({ id }) =>
-						isSameEntry(id, { dev: stat.dev, ino: stat.ino, path: real }),
-					)?.outputDir;
+				? walkPath(path, true).visited
+				: [{ dev: stat.dev, ino: stat.ino, path: real }];
+		const output = protectedEntries.find(({ id }) =>
+			reached.some((visited) => isSameEntry(visited, id)),
+		)?.outputDir;
 		if (output !== undefined) {
 			throw new Error(
 				`package.json crust.include entry ${JSON.stringify(entry)} overlaps the build output directory ${output}, which crust build replaces: ${relative(cwd, path)} -> ${real}`,
