@@ -5,6 +5,8 @@ import { join, resolve } from "node:path";
 
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 
+import { workspaceClosure } from "../../crust/tests/helpers.ts";
+
 // Projects with the shipped package and the peers each names. The package is copied, not linked,
 // so nothing resolves from the workspace's node_modules.
 
@@ -96,6 +98,12 @@ it("rejects a `prompt` key when only the root entry is imported", () => {
 
 it("accepts a `prompt` key once @crustjs/extensions/prompts is imported", () => {
 	expect(tsc(withPeers, "prompts")).toEqual({ status: 0, output: "" });
+});
+
+it("installs neither @crustjs/prompts nor @crustjs/store with @crustjs/extensions", () => {
+	const installed = workspaceClosure(["@crustjs/extensions"]).map(({ name }) => name);
+	expect(installed).not.toContain("@crustjs/prompts");
+	expect(installed).not.toContain("@crustjs/store");
 });
 
 it("type-checks a root-entry CLI without @crustjs/prompts or @crustjs/store", () => {
