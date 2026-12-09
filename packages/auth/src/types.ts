@@ -246,9 +246,9 @@ export interface CreateAuthOptions extends AuthServerOptions {
 	 */
 	app: string;
 	/**
-	 * The API origins the stored login's token may be sent to, such as
+	 * The API origins a token may be sent to, the stored login's or the `env` variable's, such as
 	 * `["https://api.acme.example"]`: `https` (plain `http` only on a development server's
-	 * origin). Set them in code, never from env. A token from `env` is not checked against them.
+	 * origin). Set them in code, never from env.
 	 */
 	apiOrigins: ReadonlyArray<string>;
 	/**
@@ -357,7 +357,7 @@ export interface ProfileLoginOptions extends LoginOptions {
 /** Options of `token()`. */
 export interface TokenOptions {
 	signal?: AbortSignal | undefined;
-	/** The API URL the token is for: the stored login's token is returned only for `apiOrigins`. */
+	/** The API URL the token is for: a token is returned only for `apiOrigins`. */
 	baseUrl?: string | undefined;
 	/** Receives what you may want to tell the user, such as a refreshed login stored in plaintext. */
 	onWarning?: ((warning: AuthWarning) => void) | undefined;
@@ -411,8 +411,8 @@ export interface AuthClient {
 	readonly login: (options: LoginOptions) => Promise<void>;
 	/**
 	 * The token to send: the `env` variable's when it is set, else the stored login's, refreshed
-	 * first when it is about to expire. With `baseUrl`, the stored login's token is returned only
-	 * when its origin is one of `apiOrigins`. No login → `LoginRequiredError`.
+	 * first when it is about to expire. With `baseUrl`, either is returned only when its origin is
+	 * one of `apiOrigins`. No login → `LoginRequiredError`.
 	 */
 	readonly token: (options?: TokenOptions) => Promise<AuthToken>;
 	/**

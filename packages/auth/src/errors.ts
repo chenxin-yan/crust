@@ -193,18 +193,22 @@ export type CredentialMismatchReason = "issuer" | "client" | "profile" | "origin
 
 /**
  * The stored credential belongs to another issuer, client, profile or set of API origins, or
- * the API's base URL is not one of its origins. Nothing was sent.
+ * the API's base URL is not one of its origins, nor of the configured `apiOrigins` for a token
+ * from an environment variable. Nothing was sent.
  */
 export class CredentialMismatchError extends AuthError {
 	declare readonly code: "credential-mismatch";
 	readonly reason: CredentialMismatchReason;
 
-	constructor(reason: CredentialMismatchReason) {
+	/** @param env - The environment variable an `"origin"` mismatch's token came from, when not stored. */
+	constructor(reason: CredentialMismatchReason, env?: string) {
 		super(
 			"credential-mismatch",
-			reason === "origin"
-				? "The stored login is not for this API's origin; log in again"
-				: `The stored login is for another ${reason === "client" ? "client id" : reason}; log in again`,
+			reason !== "origin"
+				? `The stored login is for another ${reason === "client" ? "client id" : reason}; log in again`
+				: env === undefined
+					? "The stored login is not for this API's origin; log in again"
+					: `The token in ${env} is not for this API's origin`,
 		);
 		this.name = "CredentialMismatchError";
 		this.reason = reason;

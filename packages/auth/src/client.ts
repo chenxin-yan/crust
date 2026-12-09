@@ -18,6 +18,7 @@ import { discover, serverInternals } from "./discovery.ts";
 import { deviceCodeMessage } from "./display.ts";
 import {
 	AbortError,
+	CredentialMismatchError,
 	LoginRequiredError,
 	LoginRequiresInteractionError,
 	OAuthConfigError,
@@ -177,7 +178,11 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 	const resource = checkResources(options.resource);
 	const { hosts, ports } = checkLoopbackOptions(options);
 	checkKeyring({ strict });
-	checkIdentity({ config, identity: { issuer, clientId, apiOrigins } });
+	// Normalized: the env token's `baseUrl` is checked against them as a stored login's is.
+	const allowedOrigins = checkIdentity({
+		config,
+		identity: { issuer, clientId, apiOrigins },
+	}).apiOrigins;
 	// Created on first use: the state directory and the record key's hash load Node modules that a
 	// command which never signs in must not pay for.
 	let store: CredentialStore | undefined;
@@ -329,6 +334,9 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 			throwIfAborted(signal);
 			const value = envValue();
 			if (value !== undefined) {
+				if (baseUrl !== undefined && !allowedOrigins.includes(new URL(baseUrl).origin)) {
+					throw new CredentialMismatchError("origin", env);
+				}
 				return redacted({ value, source: "env" as const }, ["value"]);
 			}
 			const { source, profile, read } = await select();
