@@ -1,4 +1,5 @@
 import {
+	chmod,
 	link,
 	mkdir,
 	mkdtemp,
@@ -164,11 +165,17 @@ describe("completion", () => {
 
 		// POSIX-only: Windows has no permission bits for a mode to keep.
 		it.skipIf(process.platform === "win32")("keeps a replaced file's permissions", async () => {
-			await writeFile(join(tmpDir, "_mycli"), "old", { mode: 0o600 });
+			await writeFile(join(tmpDir, "_mycli"), "old");
+			await chmod(join(tmpDir, "_mycli"), 0o640);
+			// A mask that strips bits the old file has, so only the chmod after `open` restores them.
+			const previous = process.umask(0o077);
+			try {
+				await buildCli().execute({ argv: ["completion", "zsh", "--output-dir", tmpDir] });
+			} finally {
+				process.umask(previous);
+			}
 
-			await buildCli().execute({ argv: ["completion", "zsh", "--output-dir", tmpDir] });
-
-			expect((await stat(join(tmpDir, "_mycli"))).mode & 0o777).toBe(0o600);
+			expect((await stat(join(tmpDir, "_mycli"))).mode & 0o777).toBe(0o640);
 		});
 
 		// POSIX-only: Windows has no permission bits for a mode to keep.
@@ -187,9 +194,12 @@ describe("completion", () => {
 					openedModes.push((await handle.stat()).mode & 0o777);
 					return handle;
 				});
+				// A mask that keeps a default-mode open (0o644) wider than the old file.
+				const previous = process.umask(0o022);
 				try {
 					await buildCli().execute({ argv: ["completion", "zsh", "--output-dir", tmpDir] });
 				} finally {
+					process.umask(previous);
 					spy.mockRestore();
 				}
 
