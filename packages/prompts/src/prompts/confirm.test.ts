@@ -88,7 +88,7 @@ describe("confirm — rendering", () => {
 		const answer = confirm({ message: "Continue?", theme: { prefix: () => "[CALL]" } }, harness.io);
 
 		await tick();
-		expect(write.mock.calls.map(([chunk]) => String(chunk))).toContainEqual(
+		expect(write).toHaveBeenCalledWith(
 			expect.stringContaining("[CALL] \u001b[1mContinue?\u001b[22m"),
 		);
 		harness.keys("return");
