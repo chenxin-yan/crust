@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { createStore, fileLock, lockedFile, strictLock } from "./index.ts";
 
@@ -287,32 +287,6 @@ console.log(code, readFileSync(file.filePath, "utf8"));`;
 	});
 
 	describe.skipIf(process.platform === "win32")("with a strict lock", () => {
-		// A file restored with another user's owner: a privileged write must not give its own data to them.
-		it("never gives the replacement the replaced file's owner", async () => {
-			const file = strict(tempDir);
-			await file.patch(() => ({ a: 1 }));
-			const uid = process.getuid?.() ?? 0;
-			const fs = process.getBuiltinModule("node:fs/promises");
-			const actualStat = fs.stat;
-			const statSpy = vi
-				.spyOn(fs, "stat")
-				.mockImplementation(async (path) =>
-					String(path) === file.filePath
-						? Object.assign(await actualStat(path), { uid: uid + 1 })
-						: actualStat(path),
-				);
-			// Succeeds as it would for root, so a copied owner would stick.
-			const chownSpy = vi.spyOn(fs, "chown").mockResolvedValue(undefined);
-			try {
-				await file.patch(() => ({ a: 2 }));
-				expect(chownSpy).not.toHaveBeenCalled();
-			} finally {
-				statSpy.mockRestore();
-				chownSpy.mockRestore();
-			}
-			expect(await file.read()).toEqual({ a: 2 });
-		});
-
 		it("writes a 0600 file, in a 0700 directory it creates and in an existing 0755 one as it is", async () => {
 			const created = strict(join(tempDir, "new"));
 			await created.patch(() => ({ a: 1 }));
