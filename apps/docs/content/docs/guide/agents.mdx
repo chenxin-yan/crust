@@ -132,7 +132,7 @@ Would deploy latest to prod
 
 ## Confirmation
 
-Ask before a change that is hard to undo, without stalling an agent. With [`confirmation()`](/docs/modules/extensions/confirmation), a command calls `.use(confirmation)`, awaits `ctx.confirm` for the function, and awaits that with a message before the change, as `deploy` does for `prod`.
+Ask before a change that is hard to undo, without stalling an agent. With [`confirmation()`](/docs/modules/extensions/confirmation) (install `@crustjs/prompts`), a command calls `.use(confirmation)`, awaits `ctx.confirm` for the function, and awaits that with a message before the change, as `deploy` does for `prod`.
 
 | Caller                                 | Result                                 |
 | -------------------------------------- | -------------------------------------- |
