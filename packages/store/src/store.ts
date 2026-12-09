@@ -28,7 +28,7 @@ import type {
 	StoreValidatorIssue,
 } from "./types.ts";
 
-const isDeepStrictEqual = (a: unknown, b: unknown): boolean =>
+export const isDeepStrictEqual = (a: unknown, b: unknown): boolean =>
 	process.getBuiltinModule("node:util").isDeepStrictEqual(a, b);
 
 type FieldValidationResult = void | { value: unknown };

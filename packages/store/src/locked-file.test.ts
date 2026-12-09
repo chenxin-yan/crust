@@ -81,6 +81,18 @@ describe("lockedFile", () => {
 		expect(await text()).toBe('{ "a": 1 }');
 	});
 
+	it("with JSON, writes nothing when patch sets or update returns values equal as JSON to the file's", async () => {
+		const file = open();
+		const bytes = '{ "tags": ["one"], "o": { "a": [1, { "b": null }] } }';
+		await writeFile(file.filePath, bytes);
+		await file.patch({ tags: ["one"] });
+		await file.patch({ o: { a: [1, { b: null }] } });
+		await file.update((current) => ({ ...current, tags: ["one"] }));
+		expect(await text()).toBe(bytes);
+		await file.patch({ tags: ["one", "two"] });
+		expect(JSON.parse(await text())).toEqual({ tags: ["one", "two"], o: { a: [1, { b: null }] } });
+	});
+
 	it.each([
 		["an array", () => [1, 2]],
 		["a promise", async () => ({ a: 1 })],

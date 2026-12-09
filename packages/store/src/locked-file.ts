@@ -10,7 +10,7 @@ import { readJson, writeDocument } from "./persistence.ts";
 import type { WriteJsonOptions } from "./persistence.ts";
 import { storeLock } from "./store-lock.ts";
 import type { StoreLock, StoreLockRuntime } from "./store-lock.ts";
-import { jsonInstabilityIssues, validationError } from "./store.ts";
+import { isDeepStrictEqual, jsonInstabilityIssues, validationError } from "./store.ts";
 import type { StoreFileObject, StoreFormat, StoreMutationOptions } from "./types.ts";
 
 /** Options for {@link lockedFile}: the file as {@link createStore} names it, and its lock. */
@@ -37,8 +37,8 @@ export interface LockedFile {
 	/**
 	 * Sets `keys` in the file, where `undefined` removes a key, and keeps its other keys as they
 	 * are, in their order. Reach for it when you know the keys to set without reading the file;
-	 * use `update` to decide from what the file holds. Queued and locked as `update`; setting no
-	 * key that changes the file writes nothing.
+	 * use `update` to decide from what the file holds. Queued and locked as `update`; setting only
+	 * values the file holds writes nothing, compared as `update` compares them.
 	 *
 	 * @throws {CrustStoreError} `VALIDATION` when `keys` is not a plain object, one of its values
 	 *   or, for JSON, any value of the file does not survive a JSON round trip, or the file would be
@@ -51,8 +51,9 @@ export interface LockedFile {
 	 * whole next document, or `undefined` to write nothing. Its keys are written as it holds them,
 	 * an `undefined` one included, which JSON leaves out; a key it leaves out is removed. The
 	 * file's keys keep their order, and new keys follow. `next` must not be async, and must not
-	 * change `current` or anything in it. Returning the file's own values (`Object.is`) writes
-	 * nothing; where there is no file, what `next` returns is written, even `{}`.
+	 * change `current` or anything in it. Returning the file's own values writes nothing: equal as
+	 * JSON values for JSON, the same values (`Object.is`) for a format. Where there is no file,
+	 * what `next` returns is written, even `{}`.
 	 *
 	 * @throws {CrustStoreError} `VALIDATION` when `next` returns anything but a plain object or
 	 *   `undefined`, a value it changes or, for JSON, any value of the file does not survive a JSON
@@ -88,6 +89,9 @@ export function lockedFile(options: LockedFileOptions): LockedFile {
 	const modes: WriteJsonOptions = lock.private
 		? { fileMode: 0o600, directoryMode: 0o700, keepOwner: false }
 		: {};
+	// JSON's values are plain data, equal when their content is; a format's own values have no
+	// equality the store can know.
+	const isSame = format === undefined ? isDeepStrictEqual : Object.is;
 	const notPlainObject = (operation: "patch" | "update", what: string) =>
 		validationError(filePath, operation, [{ path: "", message: `${what} must be a plain object` }]);
 	/**
@@ -148,7 +152,7 @@ export function lockedFile(options: LockedFileOptions): LockedFile {
 					const unchanged = Object.entries(set).every(([key, value]) =>
 						value === undefined
 							? !Object.hasOwn(current, key)
-							: Object.hasOwn(current, key) && Object.is(current[key], value),
+							: Object.hasOwn(current, key) && isSame(current[key], value),
 					);
 					if (unchanged) {
 						return undefined;
@@ -182,7 +186,7 @@ export function lockedFile(options: LockedFileOptions): LockedFile {
 					const held = current ?? {};
 					const changed = Object.fromEntries(
 						Object.entries(returned).filter(
-							([key, value]) => !Object.hasOwn(held, key) || !Object.is(held[key], value),
+							([key, value]) => !Object.hasOwn(held, key) || !isSame(held[key], value),
 						),
 					);
 					if (
