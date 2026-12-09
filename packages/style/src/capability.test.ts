@@ -102,26 +102,19 @@ describe("resolveColorDepth", () => {
 	});
 
 	describe("auto mode — FORCE_COLOR", () => {
-		it("numeric levels map like chalk: 1→16, 2→256, 3→truecolor", () => {
-			expect(resolveColorDepth({ output: { isTTY: false }, overrides: { forceColor: "1" } })).toBe(
-				"16",
-			);
-			expect(resolveColorDepth({ output: { isTTY: false }, overrides: { forceColor: "2" } })).toBe(
-				"256",
-			);
-			expect(resolveColorDepth({ output: { isTTY: false }, overrides: { forceColor: "3" } })).toBe(
-				"truecolor",
+		it.each([
+			["1", "16"],
+			["2", "256"],
+			["3", "truecolor"],
+		])("numeric level %s maps like chalk → %s", (forceColor, depth) => {
+			expect(resolveColorDepth({ output: { isTTY: false }, overrides: { forceColor } })).toBe(
+				depth,
 			);
 		});
 
-		it('"0" and "false" force off — even on a truecolor TTY', () => {
-			const tty = { colorTerm: "truecolor" };
-			expect(
-				resolveColorDepth({ output: { isTTY: true }, overrides: { ...tty, forceColor: "0" } }),
-			).toBe("none");
-			expect(
-				resolveColorDepth({ output: { isTTY: true }, overrides: { ...tty, forceColor: "false" } }),
-			).toBe("none");
+		it.each(["0", "false"])('"%s" forces off — even on a truecolor TTY', (forceColor) => {
+			const overrides = { colorTerm: "truecolor", forceColor };
+			expect(resolveColorDepth({ output: { isTTY: true }, overrides })).toBe("none");
 		});
 
 		it('empty string / "true" force on at the COLORTERM/TERM-detected depth', () => {
@@ -142,20 +135,13 @@ describe("resolveColorDepth", () => {
 			).toBe("256");
 		});
 
-		it("force-on beats TERM=dumb — forced depth detection never returns none", () => {
-			expect(
-				resolveColorDepth({
-					output: { isTTY: false },
-					overrides: { forceColor: "1", term: "dumb" },
-				}),
-			).toBe("16");
-			expect(
-				resolveColorDepth({
-					output: { isTTY: false },
-					overrides: { forceColor: "", term: "dumb" },
-				}),
-			).toBe("16");
-		});
+		it.each(["1", ""])(
+			"FORCE_COLOR=%j beats TERM=dumb — forced depth detection never returns none",
+			(forceColor) => {
+				const overrides = { forceColor, term: "dumb" };
+				expect(resolveColorDepth({ output: { isTTY: false }, overrides })).toBe("16");
+			},
+		);
 	});
 });
 
