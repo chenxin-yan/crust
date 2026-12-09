@@ -118,12 +118,8 @@ async function linkTarget(path: string): Promise<string> {
 
 const stderrIsTTY = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
 
-/**
- * `skills repair` from `tempRoot`, returning its stderr; the process's and the invocation's stdout
- * both answer the opposite of the invocation's stderr.
- */
+/** `skills repair` from `tempRoot`, returning its stderr; its stdout answers the opposite of its stderr. */
 async function repairStderr(terminal: boolean): Promise<string> {
-	Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: !terminal });
 	const stderr: Array<string> = [];
 	await withCwd(tempRoot, () =>
 		createApp().execute({
@@ -724,18 +720,9 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		vi.stubEnv("FORCE_COLOR", undefined);
 		vi.stubEnv("NO_COLOR", undefined);
 		vi.stubEnv("TERM", "xterm");
-		const stdoutIsTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
 		const warning = `Skill conflict [demo]: "${installed}" is not owned by this skill. Skipping link repair.`;
-		try {
-			expect(await repairStderr(false)).toBe(`${warning}\n`);
-			expect(await repairStderr(true)).toBe(`\u001b[33m${warning}\u001b[39m\n`);
-		} finally {
-			if (stdoutIsTTY) {
-				Object.defineProperty(process.stdout, "isTTY", stdoutIsTTY);
-			} else {
-				Reflect.deleteProperty(process.stdout, "isTTY");
-			}
-		}
+		expect(await repairStderr(false)).toBe(`${warning}\n`);
+		expect(await repairStderr(true)).toBe(`\u001b[33m${warning}\u001b[39m\n`);
 	});
 
 	it("quietly skips preRun repair for an empty packaged source", async () => {
