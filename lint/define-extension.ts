@@ -11,14 +11,21 @@ export interface Module {
 	readonly program: ESTree.Program;
 }
 
+/** Whether `value` is a syntax tree node: oxc's parser and the linter build one ESTree shape, which their types spell apart. */
+function isNode(value: unknown): value is ESTree.Node {
+	return (
+		typeof value === "object" && value !== null && "type" in value && typeof value.type === "string"
+	);
+}
+
 /** The module at `path`; `undefined` unless a file is there, as for a directory a bundler reads as its `index.ts`. */
 export function readModule(path: string): Module | undefined {
 	if (statSync(path, { throwIfNoEntry: false })?.isFile() !== true) {
 		return undefined;
 	}
 	const text = readFileSync(path, "utf8");
-	// oxc parses this tree and the linter's, so the two have one shape.
-	return { path, text, program: parseSync(path, text).program as unknown as ESTree.Program };
+	const { program } = parseSync(path, text);
+	return isNode(program) && program.type === "Program" ? { path, text, program } : undefined;
 }
 
 /** The module a relative `specifier` in `module` names; `undefined` for a package or no file. */
@@ -41,10 +48,10 @@ function* nodes(node: unknown): Generator<ESTree.Node> {
 		}
 		return;
 	}
-	if (typeof node !== "object" || node === null || !("type" in node)) {
+	if (!isNode(node)) {
 		return;
 	}
-	yield node as ESTree.Node;
+	yield node;
 	for (const [key, child] of Object.entries(node)) {
 		if (key !== "parent" && key !== "tokens" && key !== "comments") {
 			yield* nodes(child);
@@ -81,9 +88,9 @@ export function isDefineExtension(callee: ESTree.Node, names: ReadonlySet<string
 }
 
 /** The id argument of each `defineExtension()` call in `module`. */
-export function defineExtensionArguments(module: Module): ESTree.Node[] {
+export function defineExtensionArguments(module: Module): Array<ESTree.Node> {
 	const names = defineExtensionNames(module.program);
-	const ids: ESTree.Node[] = [];
+	const ids: Array<ESTree.Node> = [];
 	for (const node of nodes(module.program)) {
 		const id = node.type === "CallExpression" ? node.arguments[0] : undefined;
 		if (
