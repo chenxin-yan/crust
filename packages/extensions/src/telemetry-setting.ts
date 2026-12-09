@@ -4,19 +4,7 @@
 
 import { configDir, createStore } from "@crustjs/store";
 
-/** What the `telemetry` command prints under `--json` and returns as its result. */
-export interface TelemetryStatus {
-	/** Whether an invocation settling now, with this environment, would send its event. */
-	readonly sending: boolean;
-	/** The first setting that decides: `DO_NOT_TRACK`, the app's variable, the saved choice, or `enabled`. */
-	readonly decidedBy: "do-not-track" | "env" | "saved" | "default";
-	/** The saved choice; `"unreadable"` when the file cannot be read, absent when nothing is saved. */
-	readonly saved?: SavedSetting;
-	/** `"on"` under `"opt-out"`, `"off"` under `"opt-in"`. */
-	readonly default: "on" | "off";
-}
-
-export type SavedSetting = "on" | "off" | "unreadable";
+import type { SavedSetting, TelemetryStatus } from "./telemetry.ts";
 
 /** The store whose file is `file`: one required choice, replaced whole, so it takes no lock. */
 function settingStore(file: string) {

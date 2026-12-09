@@ -2,22 +2,13 @@
 title: Extensions
 ---
 
-`@crustjs/extensions` exports the official Extensions, plus standalone renderers for help and the `--llms` index. One of them owns a definition key: [`prompts()`](/docs/modules/extensions/prompts) adds `prompt` to arguments and flags. Shell completion is its own package, [`@crustjs/completion`](/docs/modules/completion).
+`@crustjs/extensions` exports the official Extensions, plus standalone renderers for help and the `--llms` index. One of them owns a definition key: [`prompts()`](/docs/modules/extensions/prompts), from `@crustjs/extensions/prompts`, adds `prompt` to arguments and flags and asks with `@crustjs/prompts`. Shell completion is its own package, [`@crustjs/completion`](/docs/modules/completion).
 
 ## Install
 
 ```npm
 npm install @crustjs/extensions
 ```
-
-`@crustjs/prompts` and `@crustjs/store` are optional peers. The Extensions that need one have an entry of their own; install the peer it names when you import that entry:
-
-| Entry                                 | Exports                                       | Install            |
-| ------------------------------------- | --------------------------------------------- | ------------------ |
-| `@crustjs/extensions/confirmation`    | `confirmation()`, `ConfirmationRequiredError` | `@crustjs/prompts` |
-| `@crustjs/extensions/prompts`         | `prompts()`                                   | `@crustjs/prompts` |
-| `@crustjs/extensions/telemetry`       | `telemetry()` and its types                   | `@crustjs/store`   |
-| `@crustjs/extensions/update-notifier` | `updateNotifier()` and its types              | `@crustjs/store`   |
 
 ## Usage
 
@@ -32,23 +23,23 @@ Register Extensions on the root builder, in any order: the built-ins behave the 
 
 ## Exports
 
-A curated list of the runtime exports. The [root entry](https://github.com/chenxin-yan/crust/blob/main/packages/extensions/src/index.ts) also exports the option types of its Extensions; the ones in the table under [Install](#install) come from their own entry. Registering an Extension adds little startup cost: renderers, update checks, and typo suggestions load the first time they run.
+A curated list of the runtime exports; the [package entry point](https://github.com/chenxin-yan/crust/blob/main/packages/extensions/src/index.ts) also exports each option type. Registering an Extension adds little startup cost: renderers, update checks, and typo suggestions load the first time they run.
 
-| Export                                                                        | Contribution                                          |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------- |
-| [`help(options?)`](/docs/modules/extensions/help)                             | Recursive `--help` / `-h` flag and help rendering     |
-| [`renderHelp(command, path?, options?)`](/docs/modules/extensions/help)       | Resolve help text for a Command Snapshot              |
-| [`version(value?, options?)`](/docs/modules/extensions/version)               | Root-only `--version` / `-v` flag (`-V` or none)      |
-| [`didYouMean(options?)`](/docs/modules/extensions/did-you-mean)               | Suggestions for unknown commands and flags            |
-| [`noColor()`](/docs/modules/extensions/no-color)                              | Recursive `--color` / `--no-color` flag               |
-| [`updateNotifier(options)`](/docs/modules/extensions/update-notifier)         | Post-action npm update notice                         |
-| [`json()`](/docs/modules/extensions/json)                                     | Recursive `--json` flag for JSON results              |
-| [`jsonInput()`](/docs/modules/extensions/json-input)                          | Recursive `--input` flag for JSON arguments           |
-| [`schema(options?)`](/docs/modules/extensions/schema)                         | `schema` command and root-only `--llms` flag          |
-| [`renderCommandIndex(root)`](/docs/modules/extensions/schema#--llms)          | Resolve the `--llms` Markdown for a Command Snapshot  |
-| [`search(options?)`](/docs/modules/extensions/search)                         | `search` command that finds commands for a task       |
-| [`confirmation()`](/docs/modules/extensions/confirmation)                     | `confirm` Context: prompt or `--yes` / `-y`           |
-| [`ConfirmationRequiredError`](/docs/modules/extensions/confirmation#behavior) | Thrown when confirmation is needed but can't be asked |
-| [`nextSteps(options?)`](/docs/modules/extensions/next-steps)                  | `nextSteps` Context: follow-up command suggestions    |
-| [`prompts()`](/docs/modules/extensions/prompts)                               | Asks on a terminal for missing `prompt` values        |
-| [`telemetry(options)`](/docs/modules/extensions/telemetry)                    | One event per run through `send`; `telemetry` command |
+| Export                                                                             | Contribution                                          |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| [`help(options?)`](/docs/modules/extensions/help)                                  | Recursive `--help` / `-h` flag and help rendering     |
+| [`renderHelp(command, path?, options?)`](/docs/modules/extensions/help)            | Resolve help text for a Command Snapshot              |
+| [`version(value?, options?)`](/docs/modules/extensions/version)                    | Root-only `--version` / `-v` flag (`-V` or none)      |
+| [`didYouMean(options?)`](/docs/modules/extensions/did-you-mean)                    | Suggestions for unknown commands and flags            |
+| [`noColor()`](/docs/modules/extensions/no-color)                                   | Recursive `--color` / `--no-color` flag               |
+| [`updateNotifier(options)`](/docs/modules/extensions/update-notifier)              | Post-action npm update notice                         |
+| [`json()`](/docs/modules/extensions/json)                                          | Recursive `--json` flag for JSON results              |
+| [`jsonInput()`](/docs/modules/extensions/json-input)                               | Recursive `--input` flag for JSON arguments           |
+| [`schema(options?)`](/docs/modules/extensions/schema)                              | `schema` command and root-only `--llms` flag          |
+| [`renderCommandIndex(root)`](/docs/modules/extensions/schema#--llms)               | Resolve the `--llms` Markdown for a Command Snapshot  |
+| [`search(options?)`](/docs/modules/extensions/search)                              | `search` command that finds commands for a task       |
+| [`confirmation()`](/docs/modules/extensions/confirmation)                          | `confirm` Context: prompt or `--yes` / `-y`           |
+| [`ConfirmationRequiredError`](/docs/modules/extensions/confirmation#behavior)      | Thrown when confirmation is needed but can't be asked |
+| [`nextSteps(options?)`](/docs/modules/extensions/next-steps)                       | `nextSteps` Context: follow-up command suggestions    |
+| [`prompts()`](/docs/modules/extensions/prompts) from `@crustjs/extensions/prompts` | Asks on a terminal for missing `prompt` values        |
+| [`telemetry(options)`](/docs/modules/extensions/telemetry)                         | One event per run through `send`; `telemetry` command |

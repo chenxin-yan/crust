@@ -32,21 +32,9 @@
 			"types": "./dist/index.d.ts",
 			"import": "./dist/index.js"
 		},
-		"./confirmation": {
-			"types": "./dist/confirmation.d.ts",
-			"import": "./dist/confirmation.js"
-		},
 		"./prompts": {
 			"types": "./dist/prompts.d.ts",
 			"import": "./dist/prompts.js"
-		},
-		"./telemetry": {
-			"types": "./dist/telemetry.d.ts",
-			"import": "./dist/telemetry.js"
-		},
-		"./update-notifier": {
-			"types": "./dist/update-notifier.d.ts",
-			"import": "./dist/update-notifier.js"
 		}
 	},
 	"publishConfig": {
@@ -61,29 +49,21 @@
 		"postpack": "rm -f LICENSE"
 	},
 	"dependencies": {
+		"@crustjs/prompts": "workspace:^",
+		"@crustjs/store": "workspace:^",
 		"@crustjs/style": "workspace:^",
 		"@crustjs/utils": "workspace:^"
 	},
 	"devDependencies": {
 		"@crustjs/core": "workspace:*",
-		"@crustjs/prompts": "workspace:*",
-		"@crustjs/store": "workspace:*",
 		"@crustjs/testing": "workspace:*",
 		"vite-plus": "catalog:"
 	},
 	"peerDependencies": {
 		"@crustjs/core": "workspace:^",
-		"@crustjs/prompts": "workspace:^",
-		"@crustjs/store": "workspace:^",
 		"typescript": ">=5.9.0"
 	},
 	"peerDependenciesMeta": {
-		"@crustjs/prompts": {
-			"optional": true
-		},
-		"@crustjs/store": {
-			"optional": true
-		},
 		"typescript": {
 			"optional": true
 		}

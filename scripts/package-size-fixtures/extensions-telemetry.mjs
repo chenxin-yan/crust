@@ -1,6 +1,6 @@
-// A consumer that uses only telemetry(): tracks what it costs a shipped CLI.
-// @crustjs/store, the saved preference's store behind its lazy import, is a peer this row leaves out.
-import { telemetry } from "@crustjs/extensions/telemetry";
+// A consumer that uses only telemetry(): tracks what it costs a shipped CLI,
+// including the saved preference's store behind its lazy import.
+import { telemetry } from "@crustjs/extensions";
 
 export const telemetryExtension = telemetry({
 	env: "ACME_TELEMETRY",

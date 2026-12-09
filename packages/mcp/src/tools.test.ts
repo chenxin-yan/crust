@@ -1,8 +1,7 @@
 import { completion } from "@crustjs/completion";
 import { Crust, defineCommand } from "@crustjs/core";
 import type { CommandSnapshot } from "@crustjs/core";
-import { help, json, jsonInput, schema } from "@crustjs/extensions";
-import { confirmation } from "@crustjs/extensions/confirmation";
+import { confirmation, help, json, jsonInput, schema } from "@crustjs/extensions";
 import type { JsonObject } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 

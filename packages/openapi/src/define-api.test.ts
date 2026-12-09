@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 
 import { Crust, defineCommand, defineContext } from "@crustjs/core";
 import type { CommandSnapshot } from "@crustjs/core";
-import { confirmation } from "@crustjs/extensions/confirmation";
+import { confirmation } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
 import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

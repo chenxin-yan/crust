@@ -1,7 +1,6 @@
 import { Crust, defineCommand, defineContext } from "@crustjs/core";
 import type { AnyCommandDefinition, ContextMap } from "@crustjs/core";
-import { help } from "@crustjs/extensions";
-import { confirmation } from "@crustjs/extensions/confirmation";
+import { confirmation, help } from "@crustjs/extensions";
 
 import { bearerAuth, defineApi } from "./index.ts";
 import type { ApiClient, OpenApiSpec } from "./index.ts";

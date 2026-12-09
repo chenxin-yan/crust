@@ -544,9 +544,6 @@ importers:
       '@crustjs/skills':
         specifier: workspace:*
         version: link:../skills
-      '@crustjs/store':
-        specifier: workspace:*
-        version: link:../store
       '@crustjs/testing':
         specifier: workspace:*
         version: link:../testing
@@ -606,6 +603,12 @@ importers:
 
   packages/extensions:
     dependencies:
+      '@crustjs/prompts':
+        specifier: workspace:^
+        version: link:../prompts
+      '@crustjs/store':
+        specifier: workspace:^
+        version: link:../store
       '@crustjs/style':
         specifier: workspace:^
         version: link:../style
@@ -619,12 +622,6 @@ importers:
       '@crustjs/core':
         specifier: workspace:*
         version: link:../core
-      '@crustjs/prompts':
-        specifier: workspace:*
-        version: link:../prompts
-      '@crustjs/store':
-        specifier: workspace:*
-        version: link:../store
       '@crustjs/testing':
         specifier: workspace:*
         version: link:../testing
@@ -672,9 +669,6 @@ importers:
       '@crustjs/extensions':
         specifier: workspace:*
         version: link:../extensions
-      '@crustjs/prompts':
-        specifier: workspace:*
-        version: link:../prompts
       '@modelcontextprotocol/client':
         specifier: ^2.4.0
         version: 2.4.0
@@ -700,9 +694,6 @@ importers:
       '@crustjs/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@crustjs/prompts':
-        specifier: workspace:*
-        version: link:../prompts
       '@crustjs/skills':
         specifier: workspace:*
         version: link:../skills

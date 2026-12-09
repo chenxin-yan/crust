@@ -132,7 +132,7 @@ interface UpdateNotifierBaseOptions {
  *
  * @example
  * ```ts
- * import { updateNotifier } from "@crustjs/extensions/update-notifier";
+ * import { updateNotifier } from "@crustjs/extensions";
  *
  * updateNotifier({ packageName: "my-cli" });
  * ```
@@ -206,7 +206,7 @@ export interface UpdateNotifierExtension {
  * @example
  * ```ts
  * import { Crust } from "@crustjs/core";
- * import { updateNotifier } from "@crustjs/extensions/update-notifier";
+ * import { updateNotifier } from "@crustjs/extensions";
  *
  * const app = new Crust("my-cli", { description: "My awesome CLI", version: "1.2.3" })
  *   .extend(updateNotifier({ packageName: "my-cli" }))

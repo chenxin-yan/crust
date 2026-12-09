@@ -1,7 +1,6 @@
 import type { ArgDef, CommandSnapshot } from "@crustjs/core";
 import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
-import { json, schema } from "@crustjs/extensions";
-import { confirmation } from "@crustjs/extensions/confirmation";
+import { confirmation, json, schema } from "@crustjs/extensions";
 import type { JsonObject } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
