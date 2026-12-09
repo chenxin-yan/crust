@@ -198,10 +198,9 @@ export const CREDENTIAL_HEADERS: ReadonlyArray<string> = [
 
 /**
  * `response` reporting `redirected`, as `fetch()` does after following a redirect, on its clones
- * too. Generic over the response type: Bun types `clone()` as undici's Response, which lacks Bun's
- * Headers extras.
+ * too.
  */
-function markRedirected<R extends ReturnType<Response["clone"]>>(response: R): R {
+function markRedirected(response: Response): Response {
 	const clone = response.clone.bind(response);
 	return Object.defineProperties(response, {
 		redirected: { value: true },
