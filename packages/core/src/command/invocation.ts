@@ -249,6 +249,11 @@ export function buildExtensionTree(
 
 	const ownedKeys =
 		typeof __CRUST_BUILT__ === "undefined" ? collectOwnedKeys(extensions) : undefined;
+	// For the definition check: every command parses the flags of the Contexts the hooks use.
+	const hookContexts =
+		typeof __CRUST_BUILT__ === "undefined"
+			? extensions.flatMap((extension) => extension.use)
+			: undefined;
 	const prepare = (
 		source: CommandNode,
 		path: string,
@@ -305,8 +310,7 @@ export function buildExtensionTree(
 		);
 		// Its providers and flags are final only now: the recipe may `.provide()` after `.use()`,
 		// and hook-used Contexts' flags are parsed by every command.
-		if (typeof __CRUST_BUILT__ === "undefined") {
-			const hookContexts = extensions.flatMap((extension) => extension.use);
+		if (typeof __CRUST_BUILT__ === "undefined" && hookContexts) {
 			contextRuntimeIn([
 				...prepared.inheritedDemands,
 				...prepared.demands,

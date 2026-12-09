@@ -1537,6 +1537,28 @@ function disposableContext<const Name extends string>(name: Name, log: Array<str
 }
 
 describe("Context disposal", () => {
+	it("constructs a Context a failure's report pulls two turns later, before disposal", async () => {
+		const db = defineContext("db").setup(() => "opened");
+		let pull: (() => Promise<string>) | undefined;
+		const pulled = Promise.withResolvers<unknown>();
+		const app = new Crust("cli").provide(db()).action(({ ctx }) => {
+			pull = () => ctx.db;
+			throw new Error("boom");
+		});
+		const stderr = {
+			write() {
+				queueMicrotask(() =>
+					queueMicrotask(() => {
+						pull?.().then(pulled.resolve, pulled.resolve);
+					}),
+				);
+			},
+		};
+
+		expect(await app.execute({ argv: [], io: { stdout: { write() {} }, stderr } })).toBe(1);
+		expect(await pulled.promise).toBe("opened");
+	});
+
 	it("keeps values live through postRun and disposes afterwards", async () => {
 		const events: Array<string> = [];
 		const resource = defineContext("resource").setup(() => ({

@@ -430,7 +430,24 @@ async function dispatchIn(
 	let outcome: InvocationOutcome;
 	try {
 		try {
-			const handled = hooks && (await hooks.before());
+			let handled: HandledByHook | undefined;
+			if (hooks) {
+				// Each hook's result is awaited here, in this invocation's frame, as when the hooks ran
+				// in it: a hook's failure reaches `onError` before anything the hook queued runs.
+				const steps = hooks.before();
+				let step = steps.next();
+				while (!step.done) {
+					let value: unknown;
+					try {
+						value = await step.value;
+					} catch (error) {
+						step = steps.throw(error);
+						continue;
+					}
+					step = steps.next(value);
+				}
+				handled = step.value;
+			}
 			const isGroup = hasChildren(resolvedNode.subCommands);
 			if (handled) {
 				outcome = handled;
@@ -517,9 +534,24 @@ export interface InvocationHooks {
 	readonly hints: Array<NonNullable<ExtensionDefaults["hints"]>>;
 	/**
 	 * Setups and the Renderer's selector, then the flag handler that takes the invocation, else
-	 * `defaults` and `preRun` before an action: the handler's outcome, if one took it.
+	 * `defaults` and `preRun` before an action: the handler's outcome, if one took it. Yields what
+	 * each hook returns; the caller awaits it and sends back the value, or throws in the failure.
 	 */
-	before(): Promise<{ status: "handled"; by: string } | undefined>;
+	before(): Generator<unknown, HandledByHook | undefined, unknown>;
+}
+
+/** The outcome of an invocation a flag handler took. */
+interface HandledByHook {
+	readonly status: "handled";
+	readonly by: string;
+}
+
+/**
+ * In a hook generator, `yield* awaited(value)` gives what `await value` would: `dispatchIn`
+ * awaits the yielded value in its own frame and sends the result back.
+ */
+function* awaited<T>(value: T): Generator<T, Awaited<T>, Awaited<T>> {
+	return yield value;
 }
 
 /** The Extension hooks of one invocation `dispatchIn` resolved and parsed. */
@@ -605,14 +637,15 @@ export function extensionHooks(
 		context: extensionContext,
 		bound: () => bound,
 		hints,
-		async before() {
+		// Sends `never`: each `yield*` takes the value `awaited` asks for, and only `dispatchIn` sends.
+		*before(): Generator<unknown, HandledByHook | undefined, never> {
 			// Setups only configure, so their order cannot change what runs. Their cleanups share
 			// the disposal stack with Contexts: a Context a setup pulled is disposed after it.
 			settingUp = true;
 			try {
 				for (const extension of extensions) {
 					if (extension.hooks.setup) {
-						await extension.hooks.setup(extensionContext());
+						yield* awaited(extension.hooks.setup(extensionContext()));
 					}
 				}
 			} catch (error) {
@@ -621,7 +654,7 @@ export function extensionHooks(
 				// failure is the root cause: a failing selector or flush must not replace it.
 				try {
 					if (prepared.renderer) {
-						output.choose(await prepared.renderer.select(extensionContext()));
+						output.choose(yield* awaited(prepared.renderer.select(extensionContext())));
 					}
 				} catch {
 					// No renderer yet means the default below; a chosen one still renders the failure.
@@ -632,11 +665,11 @@ export function extensionHooks(
 			}
 			// After every setup, so the selector sees what setups bound; before any handler output.
 			if (prepared.renderer) {
-				output.choose(await prepared.renderer.select(extensionContext()));
+				output.choose(yield* awaited(prepared.renderer.select(extensionContext())));
 			}
 			const handler = selectHandler(prepared.handlers, parsed, resolvedNode === rootNode);
 			if (handler) {
-				await handler.run(extensionContext());
+				yield* awaited(handler.run(extensionContext()));
 				return { status: "handled", by: handler.by };
 			}
 			// Gates such as login checks precede only an action, never `--help` or a fallback.
@@ -650,7 +683,7 @@ export function extensionHooks(
 				if (!extension.hooks.defaults) {
 					continue;
 				}
-				const defaults = await extension.hooks.defaults(extensionContext());
+				const defaults = yield* awaited(extension.hooks.defaults(extensionContext()));
 				if (!defaults) {
 					continue;
 				}
@@ -680,13 +713,13 @@ export function extensionHooks(
 				if (!extension.hooks.preRun) {
 					continue;
 				}
-				const after = await extension.hooks.preRun(extensionContext());
+				const after = yield* awaited(extension.hooks.preRun(extensionContext()));
 				if (typeof after === "function") {
 					afterChecks.push(after);
 				}
 			}
 			for (const after of afterChecks) {
-				await after();
+				yield* awaited(after());
 			}
 			return undefined;
 		},

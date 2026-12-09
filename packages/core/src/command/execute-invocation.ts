@@ -13,8 +13,7 @@ import {
 	isSuppressedError,
 	failureExitCode,
 	describeFailure,
-	cancellationCleanupFailures,
-	renderPlainFailure,
+	renderCoreFailure,
 	renderCleanupFailure,
 } from "./failure.ts";
 import { prepareInvocation } from "./invocation.ts";
@@ -195,7 +194,7 @@ export async function executeInvocation(
 		// The Extensions render a failure when the application has any, else Core's default does.
 		const renderFailure = (error: CaughtError, context?: () => ExtensionSetupContext) =>
 			prepared.renderFailure?.(error, argv, prepared, output, signal, context) ??
-			renderPlainFailure(error, output, cancellationCleanupFailures(error));
+			renderCoreFailure(error, output);
 		let extensionContext: (() => ExtensionSetupContext) | undefined;
 		let rendered: { error: CaughtError; exitCode: number } | undefined;
 		let exitCode = 0;
