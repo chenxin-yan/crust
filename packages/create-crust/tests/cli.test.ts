@@ -592,4 +592,31 @@ describe("create-crust CLI", () => {
 		expect((await git(projectDir, "ls-files")).stdout).toBe("");
 		expect((await git(projectDir, "rev-parse", "--verify", "HEAD")).exitCode).not.toBe(0);
 	}, 30_000);
+
+	it("keeps a file written into the destination while the prompts were open out of git", async () => {
+		const projectDir = join(makeTempRoot("create-crust-git-late-file"), "existing-cli");
+		mkdirSync(projectDir);
+		const terminal = createPromptIO();
+		// From source, artifactPath finds the templates from the entrypoint's package.
+		const { argv } = process;
+		process.argv = [argv[0] ?? "", join(packageRoot, "src", "cli.ts")];
+		try {
+			const outcome = withTerminalIO(terminal.io, () =>
+				app.run([], {
+					args: { directory: projectDir },
+					flags: { artifact: "package", install: false, git: true, overwrite: true },
+				}),
+			);
+			await vi.waitFor(() => expect(terminal.screen()).toContain("Runtime"));
+			writeFileSync(join(projectDir, "notes.txt"), "mine", "utf8");
+			terminal.keys("enter");
+
+			expect(await outcome).toMatchObject({ status: "completed" });
+		} finally {
+			process.argv = argv;
+		}
+		expect(readFileSync(join(projectDir, "notes.txt"), "utf8")).toBe("mine");
+		expect((await git(projectDir, "ls-files")).stdout).toBe("");
+		expect((await git(projectDir, "rev-parse", "--verify", "HEAD")).exitCode).not.toBe(0);
+	}, 30_000);
 });

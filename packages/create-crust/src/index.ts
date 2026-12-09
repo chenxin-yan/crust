@@ -245,11 +245,9 @@ export const app = new Crust("create-crust", {
 		// Ask before writing into an existing destination. The cwd always exists,
 		// so it only needs confirmation when non-empty; any other directory
 		// prompts whenever it already exists.
-		// A file at the destination is scaffold()'s to refuse, with its own message.
-		const heldFiles =
-			statSync(resolvedDir, { throwIfNoEntry: false })?.isDirectory() === true &&
-			readdirSync(resolvedDir).length > 0;
-		const needsOverwriteConfirm = isCwd ? heldFiles : existsSync(resolvedDir);
+		const needsOverwriteConfirm = isCwd
+			? readdirSync(resolvedDir).length > 0
+			: existsSync(resolvedDir);
 		let overwrite = false;
 		if (needsOverwriteConfirm) {
 			overwrite = await confirm({
@@ -332,6 +330,11 @@ export const app = new Crust("create-crust", {
 
 		// Run by path, no package manager is named: use the one that comes with the runtime.
 		const packageManager = detectPackageManager(resolvedDir) ?? (runtime === "bun" ? "bun" : "npm");
+		// Read at the write, not before the prompts, which a file may arrive during. A file at the
+		// destination is scaffold()'s to refuse, with its own message.
+		const heldFiles =
+			statSync(resolvedDir, { throwIfNoEntry: false })?.isDirectory() === true &&
+			readdirSync(resolvedDir).length > 0;
 		// Scaffolding produces no console output, so it is safe inside a spinner.
 		await spinner({
 			message: "Scaffolding project...",
