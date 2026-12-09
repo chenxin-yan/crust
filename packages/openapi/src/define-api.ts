@@ -713,13 +713,18 @@ function apiExtension(
 				previews.set(target, { request, bound });
 			}
 		})
-		// A broken build fails every invocation with why, also one a missing command fails first: the
-		// error carries it, so Core's `Error:` line and a Renderer such as `--json`'s both print it.
-		.onError((error) => {
+		// A broken build fails every invocation with why, also one a missing command fails first. The
+		// error carries it for a selected Renderer; the printer shows it otherwise, also for a thrown
+		// value that is not an Error.
+		.onError((error, ctx) => {
 			const failure = base.indexFailure;
-			if (failure !== undefined && error !== failure && Error.isError(error)) {
+			if (failure === undefined || error === failure) {
+				return undefined;
+			}
+			if (Error.isError(error)) {
 				error.message = failure.message;
 			}
+			return () => ctx.stderr(`Error: ${failure.message}`);
 		});
 	// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built bundle
 	// fold this and drop the spec slicing.

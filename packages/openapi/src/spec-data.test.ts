@@ -979,6 +979,22 @@ describe("spec data files", () => {
 			message: missing.slice("Error: ".length),
 		});
 		expect(asJson.exitCode).toBe(2);
+		// Listed before help(), it prints why in place of the help a mistyped flag shows with --help.
+		const first = chained();
+		const firstApp = new Crust("acme")
+			.extend(first.extension, help(), json())
+			.add(...first.commands);
+		expect(await captureExecute(firstApp, ["--bogus", "--help"])).toEqual({
+			stdout: "",
+			stderr: `${missing}\n`,
+			exitCode: 2,
+		});
+		const helpAsJson = await captureExecute(firstApp, ["--bogus", "--help", "--json"]);
+		expect(JSON.parse(helpAsJson.stderr)).toMatchObject({
+			code: "PARSE",
+			message: missing.slice("Error: ".length),
+		});
+		expect(helpAsJson.exitCode).toBe(2);
 	});
 });
 
