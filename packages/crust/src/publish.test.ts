@@ -960,15 +960,25 @@ describe("publish manifest validation", () => {
 			await expect(
 				publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io),
 			).rejects.toThrow(
-				`npm's dry-run setting is ${value}, so npm publish would upload nothing.\n  Unset npm_config_dry_run, or dry-run in an .npmrc, to publish, or run \`crust publish --dry-run\` to preview.\n  Nothing was published.`,
+				`npm's dry-run setting is ${value} for linux-x64, so npm publish would upload nothing.\n  Unset npm_config_dry_run, or dry-run in an .npmrc, to publish, or run \`crust publish --dry-run\` to preview.\n  Nothing was published.`,
 			);
 			expect(publishCalls(runNpm)).toEqual([]);
-			// Once, where the first upload would run, so it reads the configuration that upload would.
-			expect(runNpm.mock.calls.filter(([, args]) => args[0] === "config")).toEqual([
-				[join(tmpDir, manifest.publishOrder[0] ?? ""), ["config", "get", "dry-run"]],
-			]);
 		},
 	);
+
+	// Each upload runs in its own directory, whose .npmrc npm reads for that upload alone.
+	it("reads the setting where each upload runs, and refuses before the first when one is on", async () => {
+		const runNpm = mockNpm({
+			config: (dir) => dryRunSetting(dir === join(tmpDir, "root") ? "true" : "false"),
+		});
+		await expect(publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io)).rejects.toThrow(
+			"npm's dry-run setting is true for root, so npm publish would upload nothing.",
+		);
+		expect(publishCalls(runNpm)).toEqual([]);
+		expect(runNpm.mock.calls.filter(([, args]) => args[0] === "config")).toEqual(
+			manifest.publishOrder.map((dir) => [join(tmpDir, dir), ["config", "get", "dry-run"]]),
+		);
+	});
 
 	it.each(["false", "0", "null", "undefined", ""])(
 		"publishes when npm's dry-run setting is %j, which npm reads as off",
@@ -984,7 +994,7 @@ describe("publish manifest validation", () => {
 			config: () => ({ exitCode: 1, stdout: "", stderr: "npm error config broken\n" }),
 		});
 		await expect(publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io)).rejects.toThrow(
-			"Could not read npm's dry-run setting (npm config get exited 1): npm error config broken\n  Nothing was published.",
+			"Could not read npm's dry-run setting for linux-x64 (npm config get exited 1): npm error config broken\n  Nothing was published.",
 		);
 		expect(publishCalls(runNpm)).toEqual([]);
 	});

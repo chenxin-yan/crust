@@ -637,8 +637,7 @@ export async function publishStagedPackages(
 		}
 	}
 
-	const [firstUpload] = missing;
-	if (firstUpload === undefined) {
+	if (missing.length === 0) {
 		io.stdout(
 			`\n${green("✓")} All ${bold(String(staged.length))} staged package(s) are already published as ${version}.`,
 		);
@@ -646,17 +645,20 @@ export async function publishStagedPackages(
 	}
 
 	// Under npm's own dry-run setting (npm_config_dry_run, or dry-run in an .npmrc) npm publish
-	// uploads nothing and exits 0. Read where the first upload runs, so the same configuration.
-	const setting = await runNpm(firstUpload.path, ["config", "get", "dry-run"]);
-	if (setting.exitCode !== 0) {
-		throw new Error(
-			`Could not read npm's dry-run setting (npm config get exited ${setting.exitCode ?? 1}): ${setting.stderr.trim() || setting.stdout.trim()}\n  Nothing was published.`,
-		);
-	}
-	if (isNpmDryRun(setting.stdout)) {
-		throw new Error(
-			`npm's dry-run setting is ${setting.stdout.trim()}, so npm publish would upload nothing.\n  Unset npm_config_dry_run, or dry-run in an .npmrc, to publish, or run \`crust publish --dry-run\` to preview.\n  Nothing was published.`,
-		);
+	// uploads nothing and exits 0. Each upload runs in its own directory, whose .npmrc npm reads
+	// for that upload alone, so read the setting in each before the first upload.
+	for (const pkg of missing) {
+		const setting = await runNpm(pkg.path, ["config", "get", "dry-run"]);
+		if (setting.exitCode !== 0) {
+			throw new Error(
+				`Could not read npm's dry-run setting for ${pkg.dir} (npm config get exited ${setting.exitCode ?? 1}): ${setting.stderr.trim() || setting.stdout.trim()}\n  Nothing was published.`,
+			);
+		}
+		if (isNpmDryRun(setting.stdout)) {
+			throw new Error(
+				`npm's dry-run setting is ${setting.stdout.trim()} for ${pkg.dir}, so npm publish would upload nothing.\n  Unset npm_config_dry_run, or dry-run in an .npmrc, to publish, or run \`crust publish --dry-run\` to preview.\n  Nothing was published.`,
+			);
+		}
 	}
 
 	const published: Array<string> = [];
