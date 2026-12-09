@@ -100,7 +100,12 @@ describe("spinner frame wider than the row", () => {
 			"a CRLF line break in the message",
 			20,
 			(output) => {
-				const handle = spinner({ message: "ab\r\ncd", spinner: frames("-"), sigint: false, output });
+				const handle = spinner({
+					message: "ab\r\ncd",
+					spinner: frames("-"),
+					sigint: false,
+					output,
+				});
 				return {
 					start: handle.start,
 					redraw: () => handle.updateMessage("ab\r\ncd"),

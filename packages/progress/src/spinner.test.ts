@@ -92,7 +92,12 @@ describe("spinner — terminal output", () => {
 
 	it("stops with ✗ when its signal aborts while it runs", async () => {
 		const controller = new AbortController();
-		const handle = spinner({ message: "Working", sigint: false, output, signal: controller.signal });
+		const handle = spinner({
+			message: "Working",
+			sigint: false,
+			output,
+			signal: controller.signal,
+		});
 		handle.start();
 
 		controller.abort();
