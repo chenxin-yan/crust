@@ -386,11 +386,9 @@ export async function writeJson(
 	options: WriteJsonOptions = {},
 ): Promise<void> {
 	const { chmod, chown, open, rm, stat } = process.getBuiltinModule("node:fs/promises");
-	const { basename, dirname, join } = process.getBuiltinModule("node:path");
-	const tempPath = join(
-		dirname(filePath),
-		`.${basename(filePath, ".json")}-${crypto.randomUUID()}.tmp`,
-	);
+	const { dirname, join } = process.getBuiltinModule("node:path");
+	// Not built from the file name, so a name at the filesystem's length limit can still be written.
+	const tempPath = join(dirname(filePath), `.${crypto.randomUUID()}.tmp`);
 
 	await ensureDirectory(filePath, options.directoryMode);
 

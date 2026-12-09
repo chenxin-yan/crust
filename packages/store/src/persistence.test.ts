@@ -444,7 +444,7 @@ describe("writeJson", () => {
 			await writeJson(filePath, JSON.stringify({ data: true }), { fileMode: 0o600 });
 
 			const tempPath = fsTrace[0]?.split(" ")[1] ?? "";
-			expect(tempPath).toMatch(/[\\/]\.config-[\w-]+\.tmp$/);
+			expect(tempPath).toMatch(/[\\/]\.[\da-f-]{36}\.tmp$/);
 			expect(fsTrace).toEqual([
 				`open ${tempPath} wx`,
 				`sync ${tempPath}`,
