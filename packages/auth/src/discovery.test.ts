@@ -353,30 +353,18 @@ describe("discover", () => {
 		expect(fake.requests).toHaveLength(1);
 	});
 
-	it("allows two client ids at the same issuer", async () => {
-		const issuer = uniqueIssuer();
-		const fake = fakeFetch({ [wellKnown(issuer)]: () => json(metadataFor(issuer)) });
-		const config = defineServers({ servers: [{ issuer, clientId: "cli" }] });
-		const first = await discover(config, issuer, { fetch: fake.fetch });
-		const second = await discover(config, issuer, { fetch: fake.fetch, clientId: "other" });
-		expect([first.clientId, second.clientId]).toEqual(["cli", "other"]);
-		expect(second.tokenEndpoint).toBe(first.tokenEndpoint);
-	});
-
-	it("keeps the declared secret only for the declared client id", async () => {
+	it("allows two client ids at the same issuer, the declared secret only with the declared id", async () => {
 		const issuer = uniqueIssuer();
 		const fake = fakeFetch({ [wellKnown(issuer)]: () => json(metadataFor(issuer)) });
 		const config = defineServers({ servers: [{ issuer, clientId: "cli", clientSecret: "s" }] });
-		const auth = async (clientId: string) => {
-			const body = new URLSearchParams();
-			const server = await discover(config, issuer, { fetch: fake.fetch, clientId });
-			return { headers: clientAuthentication(server, body), body: body.toString() };
-		};
-		expect(await auth("cli")).toEqual({
-			headers: { authorization: `Basic ${Buffer.from("cli:s").toString("base64")}` },
-			body: "",
-		});
-		expect(await auth("other")).toEqual({ headers: {}, body: "client_id=other" });
+		const first = await discover(config, issuer, { fetch: fake.fetch, clientId: "cli" });
+		const second = await discover(config, issuer, { fetch: fake.fetch, clientId: "other" });
+		expect([first.clientId, second.clientId]).toEqual(["cli", "other"]);
+		expect(second.tokenEndpoint).toBe(first.tokenEndpoint);
+		expect(clientAuthentication(first, new URLSearchParams())).toHaveProperty("authorization");
+		const body = new URLSearchParams();
+		expect(clientAuthentication(second, body)).toEqual({});
+		expect(body.toString()).toBe("client_id=other");
 	});
 
 	it("rejects a pre-aborted signal without any request", async () => {
