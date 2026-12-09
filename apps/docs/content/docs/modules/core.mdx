@@ -55,7 +55,7 @@ The [root barrel](https://github.com/chenxin-yan/crust/blob/main/packages/core/s
 
 ## Tooling subpath
 
-`@crustjs/core/tooling` holds build- and render-time helpers for Command Snapshots, documentation trees, [section filtering](/docs/guide/extensions#section-consumers), and formatting. It moves in lockstep with first-party tooling; application authoring and invocation APIs stay at the package root.
+Use the package root to write and run commands. Use `@crustjs/core/tooling` to build integrations that inspect commands, through Command Snapshots, documentation trees, [section filtering](/docs/guide/extensions#section-consumers) and formatting, or that reuse Core's conversion rules. It moves in lockstep with first-party tooling.
 
 ```ts
 import { buildCommandDocumentation, visibleSectionsFor } from "@crustjs/core/tooling";
