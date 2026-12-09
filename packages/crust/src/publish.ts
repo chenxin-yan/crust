@@ -651,7 +651,9 @@ export async function publishStagedPackages(
 	let sharedSettingRead = false;
 	for (const pkg of missing) {
 		if (!existsSync(join(pkg.path, ".npmrc"))) {
-			if (sharedSettingRead) continue;
+			if (sharedSettingRead) {
+				continue;
+			}
 			sharedSettingRead = true;
 		}
 		const setting = await runNpm(pkg.path, ["config", "get", "dry-run"]);

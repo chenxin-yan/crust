@@ -13,7 +13,7 @@ import { basename, join } from "node:path";
 
 import type { BuildReport } from "@crustjs/core";
 import type { JsonValue } from "@crustjs/utils/json";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { readJsonObject } from "../tests/helpers.ts";
 import { runDistributeBuild, validatePackageIdentity } from "./distribute.ts";
