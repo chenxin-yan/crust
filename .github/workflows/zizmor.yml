@@ -34,3 +34,5 @@ jobs:
         with:
           # Print the findings and fail on any, rather than upload them to code scanning, which never fails the job.
           advanced-security: false
+          # A workflow zizmor cannot parse is otherwise skipped with a warning.
+          strict-collection: true
