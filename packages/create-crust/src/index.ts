@@ -1,7 +1,6 @@
 import { Crust, artifactPath } from "@crustjs/core";
 // The package.json imports are default imports: `bin` points at the source, which Node runs as
 // it is, and Node gives a JSON module no named exports. The build embeds each file whole.
-import corePkg from "@crustjs/core/package.json" with { type: "json" };
 import type { PackageManager } from "@crustjs/create";
 import type { BuildOptions } from "@crustjs/crust";
 import { BUN_TARGET_NAMES, NODE_BINARY_BACKEND, NODE_TARGET_NAMES } from "@crustjs/crust/metadata";
@@ -74,7 +73,8 @@ function projectFiles(
 		},
 	};
 	// The oldest runtime Crust supports, which `crust build` also holds its compiler to.
-	manifest.engines = { [runtime]: corePkg.engines[runtime] };
+	// create-crust's engines hold Core's floor; tests/cli.test.ts keeps the two equal.
+	manifest.engines = { [runtime]: pkg.engines[runtime] };
 	manifest.dependencies = {
 		"@crustjs/core": `^${pkg.version}`,
 		"@crustjs/extensions": `^${pkg.version}`,
@@ -83,7 +83,7 @@ function projectFiles(
 		"@crustjs/crust": `^${pkg.version}`,
 		"@crustjs/testing": `^${testingPkg.version}`,
 		// The runtime's types for the oldest major `engines` allows, not for whichever is newest.
-		[`@types/${runtime}`]: corePkg.engines[runtime].replace(">=", "^"),
+		[`@types/${runtime}`]: pkg.engines[runtime].replace(">=", "^"),
 		typescript: "^7.0.2",
 	};
 	if (runtime === "node" && artifact === "binary") {

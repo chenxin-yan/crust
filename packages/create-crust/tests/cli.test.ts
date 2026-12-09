@@ -99,7 +99,7 @@ const expectManifest = (text: string, runtime: string, artifact: string) => {
 			"@crustjs/testing": `^${testingPackage.version}`,
 			[`@types/${runtime}`]: { bun: "^1.4.0", node: "^24" }[runtime],
 		},
-		engines: { [runtime]: { bun: ">=1.4.0", node: ">=24" }[runtime] },
+		engines: { [runtime]: corePackage.engines[runtime as keyof typeof corePackage.engines] },
 	});
 	// Only a Node binary needs the backend Crust builds it with, at the versions Crust pins.
 	const { tsdown, "@tsdown/exe": tsdownExe } = crustPackage.devDependencies;
