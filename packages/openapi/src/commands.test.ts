@@ -214,6 +214,7 @@ class ForeignResponse {
 		return this.#response.bytes();
 	}
 	formData() {
+		// oxlint-disable-next-line typescript/no-deprecated -- `ForeignResponse` forwards every standard `Response` method to the wrapped response.
 		return this.#response.formData();
 	}
 	json() {
