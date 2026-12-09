@@ -130,7 +130,14 @@ function assertResolvesInsideProject(
 		const reached =
 			path === dir || stat.isSymbolicLink()
 				? walkPath(path, true).visited
-				: [{ dev: stat.dev, ino: stat.ino, path: real }];
+				: [
+						{
+							dev: stat.dev,
+							ino: stat.ino,
+							// Without a file ID the path names the entry, spelled as the walk spells it.
+							path: stat.ino === 0n ? realpathSync.native(path) : real,
+						},
+					];
 		const output = protectedEntries.find(({ id }) =>
 			reached.some((visited) => isSameEntry(visited, id)),
 		)?.outputDir;

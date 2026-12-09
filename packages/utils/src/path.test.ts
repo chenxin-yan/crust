@@ -116,9 +116,34 @@ describe("resolvesThrough and removalReaches", () => {
 		expect(removalReaches(join(tempRoot, "skills"), join(tempRoot, "authored"))).toBe(false);
 	});
 
-	it("counts spellings that differ only in letter case as one entry when there are no file IDs", () => {
+	it("counts two spellings the filesystem resolves to one directory as one entry when there are no file IDs", () => {
+		const canonical = join(tempRoot, "canonical");
+		// Another spelling of `canonical`, as a short name, `\\?\` or another normalization is.
+		const alias = join(tempRoot, "alias");
+		mkdirSync(join(canonical, "skills", "authored"), { recursive: true });
+		mkdirSync(join(alias, "skills"), { recursive: true });
+		withoutFileIds();
+		const { realpathSync } = process.getBuiltinModule("node:fs");
+		const { native } = realpathSync;
+		vi.spyOn(realpathSync, "native").mockImplementation((path, options) =>
+			native(String(path).replace(alias, canonical), options),
+		);
+
+		expect(removalReaches(join(alias, "skills"), join(canonical, "skills", "authored"))).toBe(true);
+		expect(resolvesThrough(join(canonical, "skills", "authored"), join(alias, "skills"))).toBe(
+			true,
+		);
+	});
+
+	it("counts spellings that differ only in letter case or normalization as one entry when there are no file IDs", () => {
 		const entry = { dev: 1n, ino: 0n, path: join(tempRoot, ".crust") };
 		expect(isSameEntry(entry, { ...entry, path: join(tempRoot, ".CRUST") })).toBe(true);
+		expect(
+			isSameEntry(
+				{ ...entry, path: join(tempRoot, "Caf\u00e9") },
+				{ ...entry, path: join(tempRoot, "Cafe\u0301") },
+			),
+		).toBe(true);
 		expect(isSameEntry(entry, { ...entry, path: join(tempRoot, ".crust2") })).toBe(false);
 		expect(isSameEntry(entry, { ...entry, dev: 2n })).toBe(false);
 		expect(isSameEntry({ ...entry, ino: 7n }, { ...entry, path: "elsewhere", ino: 7n })).toBe(true);

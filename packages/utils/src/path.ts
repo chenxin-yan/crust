@@ -66,14 +66,17 @@ export interface PathEntry {
 	readonly dev: bigint;
 	/** File ID from `lstat`; zero on a filesystem that reports none. */
 	readonly ino: bigint;
-	/** Absolute path, with no symlink in it, the walk reached the entry by. */
+	/**
+	 * Absolute path, with no symlink in it, the walk reached the entry by. Where `ino` is zero it is
+	 * spelled as the filesystem does (`realpathSync.native`), a symlink keeping its own name.
+	 */
 	readonly path: string;
 }
 
 /**
  * Whether `a` and `b` are, or may be, the same entry: the same device and file ID or, where the
- * filesystem reports file ID zero, the same path. Paths that differ only in letter case may name
- * one entry on a case-insensitive volume, so they count as the same.
+ * filesystem reports file ID zero, the same path. Paths that differ only in letter case or Unicode
+ * normalization may name one entry on a volume that ignores them, so they count as the same.
  */
 export function isSameEntry(a: PathEntry, b: PathEntry): boolean {
 	if (a.dev !== b.dev) {
@@ -82,7 +85,7 @@ export function isSameEntry(a: PathEntry, b: PathEntry): boolean {
 	if (a.ino !== 0n || b.ino !== 0n) {
 		return a.ino === b.ino;
 	}
-	return a.path.toLowerCase() === b.path.toLowerCase();
+	return a.path.normalize("NFC").toLowerCase() === b.path.normalize("NFC").toLowerCase();
 }
 
 /** What {@link walkPath} found. */
@@ -91,6 +94,18 @@ export interface PathWalk {
 	readonly visited: ReadonlyArray<PathEntry>;
 	/** The entry the path names; undefined when the walk stopped at a missing entry. */
 	readonly reached: PathEntry | undefined;
+}
+
+/** `read()`, or undefined when what it reads was removed (`ENOENT`). */
+function unlessMissing<T>(read: () => T): T | undefined {
+	try {
+		return read();
+	} catch (error) {
+		if (isErrnoException(error) && error.code === "ENOENT") {
+			return undefined;
+		}
+		throw error;
+	}
 }
 
 /**
@@ -103,27 +118,50 @@ export interface PathWalk {
  */
 export function walkPath(path: string, followFinal: boolean): PathWalk {
 	const pathModule = process.getBuiltinModule("node:path");
-	const { lstatSync, readlinkSync } = process.getBuiltinModule("node:fs");
-	const visited: Array<PathEntry> = [];
-	// Records the entry at the link-free `entry`; undefined when it is missing.
-	const visit = (entry: string) => {
-		const stats = lstatSync(entry, { bigint: true, throwIfNoEntry: false });
-		if (stats !== undefined) {
-			visited.push({ dev: stats.dev, ino: stats.ino, path: entry });
+	const { lstatSync, readlinkSync, realpathSync } = process.getBuiltinModule("node:fs");
+	// The entry at the link-free `entryPath`, its final link not followed; undefined when missing.
+	const entryAt = (entryPath: string) => {
+		const stats = lstatSync(entryPath, { bigint: true, throwIfNoEntry: false });
+		if (stats === undefined) {
+			return undefined;
 		}
-		return stats;
+		// Without a file ID the path names the entry, so another spelling of it (a short name,
+		// `\\?\`, letter case) must compare equal.
+		const spelled =
+			stats.ino !== 0n
+				? entryPath
+				: unlessMissing(() =>
+						stats.isSymbolicLink()
+							? pathModule.join(
+									realpathSync.native(pathModule.dirname(entryPath)),
+									pathModule.basename(entryPath),
+								)
+							: realpathSync.native(entryPath),
+					);
+		return spelled === undefined
+			? undefined
+			: { stats, entry: { dev: stats.dev, ino: stats.ino, path: spelled } };
 	};
-	let links = 0;
+	const visited: Array<PathEntry> = [];
+	// The entry `current` names, once visited.
+	let reached: PathEntry | undefined;
 	// Whether `current` is a directory.
 	let directory = true;
+	let links = 0;
 	// Resolves `target` from the real directory `from`; returns the real path, or undefined once missing.
 	const walk = (from: string, target: string, followLast: boolean): string | undefined => {
 		const { root } = pathModule.parse(target);
 		let current = root === "" ? from : pathModule.resolve(root);
-		if (root !== "" && visit(current) === undefined) {
-			return undefined;
-		}
+		reached = undefined;
 		directory = true;
+		if (root !== "") {
+			const found = entryAt(current);
+			if (found === undefined) {
+				return undefined;
+			}
+			visited.push(found.entry);
+			reached = found.entry;
+		}
 		// A backslash separates components only on Windows; elsewhere it is part of a file name.
 		const names = target.slice(root.length).split(process.platform === "win32" ? /[\\/]/ : "/");
 		for (const [index, name] of names.entries()) {
@@ -138,52 +176,42 @@ export function walkPath(path: string, followFinal: boolean): PathWalk {
 				// `current` holds no links, so its parent is the real one.
 				if (name === "..") {
 					current = pathModule.dirname(current);
+					reached = undefined;
 					directory = true;
 				}
 				continue;
 			}
 			const entry = pathModule.join(current, name);
-			const stats = visit(entry);
-			if (stats === undefined) {
+			const found = entryAt(entry);
+			if (found === undefined) {
 				return undefined;
 			}
-			if (!stats.isSymbolicLink() || (index === names.length - 1 && !followLast)) {
+			visited.push(found.entry);
+			if (!found.stats.isSymbolicLink() || (index === names.length - 1 && !followLast)) {
 				current = entry;
-				directory = stats.isDirectory();
+				reached = found.entry;
+				directory = found.stats.isDirectory();
 				continue;
 			}
 			if (++links > MAX_LINKS) {
 				throw new Error(`Too many symbolic links resolving "${path}".`);
 			}
-			let link: string;
-			try {
-				link = readlinkSync(entry);
-			} catch (error) {
-				// Removed since `visit` saw it.
-				if (isErrnoException(error) && error.code === "ENOENT") {
-					return undefined;
-				}
-				throw error;
-			}
-			const reached = walk(current, link, true);
-			if (reached === undefined) {
+			// Removed since `entryAt` saw it, when undefined.
+			const link = unlessMissing(() => readlinkSync(entry));
+			const real = link === undefined ? undefined : walk(current, link, true);
+			if (real === undefined) {
 				return undefined;
 			}
-			current = reached;
+			current = real;
 		}
 		return current;
 	};
 	const real = walk("", path, followFinal);
-	if (real === undefined) {
-		return { visited, reached: undefined };
-	}
-	const last = visited.at(-1);
-	if (last?.path === real) {
-		return { visited, reached: last };
-	}
 	// A path ending in `..` names a directory the walk did not visit last.
-	const stats = lstatSync(real, { bigint: true, throwIfNoEntry: false });
-	return { visited, reached: stats && { dev: stats.dev, ino: stats.ino, path: real } };
+	return {
+		visited,
+		reached: real === undefined ? undefined : (reached ?? entryAt(real)?.entry),
+	};
 }
 
 /**
