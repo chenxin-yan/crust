@@ -187,7 +187,7 @@ A request path always starts with `/`, so `api preview` never shadows one: `my-c
 
 The response body goes to stdout:
 
-- When stdout is not a terminal, such as a pipe, a file, or an `execute({ io })` sink, the body is written as its exact bytes, whatever its `Content-Type`, so `my-cli api /export.zip > export.zip` works and a text body keeps its line endings. Output captured by [`run()`](/docs/api/crust#runpath-input-options) or `captureExecute()`, and so an [MCP](/docs/modules/mcp) tool result, is text: those bytes decoded as UTF-8, so a binary body arrives with replacement characters.
+- When stdout is not a terminal, such as a pipe, a file, or an `execute({ io })` sink, the body is written as its exact bytes, whatever its `Content-Type`, so `my-cli api /export.zip > export.zip` works and a text body keeps its line endings. Output captured by [`run()`](/docs/api/crust#runpath-input-options) or `captureExecute()` is text: those bytes decoded as UTF-8, so a binary body arrives with replacement characters. A body that is UTF-8 is also the [result](#json-output), which an [MCP](/docs/modules/mcp) tool returns in place of that text.
 - To a terminal, the body is printed as text, ending with exactly one newline; an empty body prints nothing. A body that is not valid UTF-8 fails the command with exit code 1 after the request; a non-2xx binary body is omitted and the command fails with `ApiResponseError`.
 
 | Failure                                                                                                                                                                   | Result                                                                                                                                                                                        |
@@ -199,7 +199,7 @@ The `-F` and `-H` errors name the flag and the expected shape, such as `Invalid 
 
 ### JSON output
 
-With the [`json()`](/docs/modules/extensions/json) Extension registered, `--json` makes `api` return its data as the command result, so stdout carries only JSON:
+`api` declares [`.output()`](/docs/api/crust#outputschema): it prints its text for people and returns its data as the command result, which `run()` also gets. With the [`json()`](/docs/modules/extensions/json) Extension registered, `--json` prints that result in place of the text, so stdout carries only JSON:
 
 ```sh
 $ my-cli api /users/42 --json
@@ -214,10 +214,10 @@ $ my-cli api /users/9 --json
 | `api --list`            | An array of `{ method, path, operationId?, summary?, unavailable? }`                                                                                                            |
 | `api --spec <target>`   | The definition `--spec` prints, as above                                                                                                                                        |
 | `api <path>`            | The response body: parsed when it is JSON, otherwise its text as a JSON string; nothing for an empty body. A body that is not UTF-8 fails the command, since JSON can't hold it |
-| `api <path> --paginate` | One array of every page's body as above (an empty body is `""`); a failing page fails the command and prints no page                                                            |
+| `api <path> --paginate` | One array of every page's body as above (an empty body is `""`); a failing page fails the command and prints nothing on stdout, and the lines of the pages fetched go to stderr |
 | `api preview …`         | The [preview](#preview-a-request) object                                                                                                                                        |
 
-A non-2xx body is written to stderr, followed by the error JSON, whose `details` hold the `status`.
+A non-2xx body is written to stderr, followed by the error JSON, whose `details` hold the `status`: `json()` writes the text of a command that fails to stderr.
 
 Under `--json`, numbers are read as JavaScript numbers, so digits beyond double precision (such as a large numeric ID) are lost. Run without `--json` to get the body exactly.
 

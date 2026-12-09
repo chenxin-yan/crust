@@ -579,6 +579,23 @@ describe("api <path>", () => {
 		]);
 	});
 
+	it("returns its data as the result beside the text it prints, with no Renderer", async () => {
+		stubFetch(() => new Response('[{"name":"ada"}]\n'));
+		const request = await buildApp().run(["api"], { args: { path: "/users" } });
+		const list = await buildApp().run(["api"], { flags: { list: true } });
+
+		expect(request).toMatchObject({
+			status: "completed",
+			result: [{ name: "ada" }],
+			stdout: '[{"name":"ada"}]\n',
+		});
+		expect(list).toMatchObject({
+			status: "completed",
+			result: expect.arrayContaining([{ method: "DELETE", path: "/users/{id}" }]),
+			stdout: expect.stringContaining("DELETE /users/{id}\n"),
+		});
+	});
+
 	it("POSTs -F fields as a JSON object, typing true, false, null, and numbers", async () => {
 		const calls = stubFetch();
 		const fields = ["a=true", "b=false", "c=null", "n=42", "f=-1.5e2", "zip=007", "s=x=y"];
@@ -1432,7 +1449,7 @@ describe("api with json()", () => {
 		});
 	});
 
-	it("fails --paginate under --json on a non-2xx page, printing no page", async () => {
+	it("fails --paginate under --json on a non-2xx page, printing the pages to stderr only", async () => {
 		stubFetch(({ url }) =>
 			url.endsWith("page=2")
 				? new Response("gone", { status: 410, statusText: "Gone" })
@@ -1447,7 +1464,15 @@ describe("api with json()", () => {
 		]);
 
 		expect({ stdout, exitCode }).toEqual({ stdout: "", exitCode: 1 });
-		expect(stderr).toContain("GET /users: HTTP 410 Gone");
+		// json() writes the text of a command that fails to stderr: the lines --paginate printed.
+		expect(stderr).toBe(
+			[
+				'{"page":1}',
+				'"gone"',
+				'{"code":"API_RESPONSE","message":"GET /users: HTTP 410 Gone","details":{"status":410}}',
+				"",
+			].join("\n"),
+		);
 	});
 
 	it("fails --paginate under --json on a binary page or one that is not UTF-8", async () => {

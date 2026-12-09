@@ -1,4 +1,4 @@
-import { CrustError, defineCommand } from "@crustjs/core";
+import { CrustError, declareOutput, defineCommand } from "@crustjs/core";
 import type {
 	CommandDefinition,
 	CommandShape,
@@ -476,10 +476,10 @@ export type ApiCommandDefinition<
  * The `api` command over the `client` Context: `api --list` and `api --spec <operationId|path>`
  * read the spec from `loadSpec`, and `api --list` marks the `unavailable` operations; `api <path>` sends a request through the client, prints the
  * response body to stdout (its exact bytes to a pipe or file; as text to a terminal, failing
- * instead for a binary body), and fails with {@link ApiResponseError} on a non-2xx status. Under
- * the `json()` Extension's `--json`, `api` returns its data as the command result instead: the
- * operations, the definition, or the parsed response body; with `--paginate`, every page body in
- * one array.
+ * instead for a binary body), and fails with {@link ApiResponseError} on a non-2xx status. It
+ * declares `.output()` and returns its data as well: the operations, the definition, or the parsed
+ * response body; with `--paginate`, every page body in one array. A Renderer such as `json()`'s
+ * prints that result in place of the text.
  */
 export function createApiCommand(
 	client: ContextFactory<"api", void, ApiClient>,
@@ -508,9 +508,10 @@ export function createApiCommand(
 				.add(preview)
 				.args(pathArg)
 				.flags({ ...browseFlags, ...requestFlags, ...paginateFlag })
-				.action(async ({ args, flags, ctx, signal, stdin, stdout, stderr }) => {
-					// Under the json() Extension's `--json`, the result is the output: JSON data on stdout.
-					const json = "json" in flags && flags.json === true;
+				// The text for a person goes to stdout and the data is the result: a Renderer that prints
+				// results (`json()`) prints the data in place of the text.
+				.output(declareOutput<JsonValue | undefined>())
+				.action(async ({ args, flags, ctx, signal, stdin, stdout }) => {
 					const browse = flags.list ? "list" : flags.spec !== undefined ? "spec" : undefined;
 					if (flags.list && flags.spec !== undefined) {
 						throw new CrustError("PARSE", "Flags --list and --spec cannot be used together", {
@@ -534,22 +535,16 @@ export function createApiCommand(
 					}
 					if (flags.list) {
 						const listed = listOperations(await loadSpec(), unavailable());
-						if (json) {
-							return listed;
-						}
 						for (const { unavailable: code, ...entry } of listed) {
 							const mark = code === undefined ? [] : [`[unavailable: ${code}]`];
 							stdout([...Object.values(entry), ...mark].join(" "));
 						}
-						return undefined;
+						return listed;
 					}
 					if (flags.spec !== undefined) {
 						const found = specFor(await loadSpec(), flags.spec);
-						if (json) {
-							return found;
-						}
 						stdout(JSON.stringify(found));
-						return undefined;
+						return found;
 					}
 					if (args.path === undefined) {
 						throw new CrustError(
@@ -601,7 +596,7 @@ export function createApiCommand(
 						}
 					}
 
-					/** Prints each page's body; under --json, yields a successful page's body as JSON data instead. */
+					/** Prints each page's body and yields a successful page's text body as JSON data. */
 					async function* bodies(): AsyncGenerator<JsonValue, undefined> {
 						// Why a body can only be printed as text; undefined when stdout is a pipe or file, which
 						// gets every body's exact bytes, like gh api and curl. A page is one NDJSON line, JSON
@@ -609,19 +604,19 @@ export function createApiCommand(
 						let refusal: string | undefined;
 						if (flags.paginate) {
 							refusal = "--paginate prints only text and JSON bodies";
-						} else if (json) {
+						} else if ("json" in flags && flags.json === true) {
+							// shortcut: names json()'s flag, which holds stdout bytes and writes them to stderr when no
+							// result replaces them; Core does not tell an action that, so drop this once it does.
 							refusal =
 								"--json prints only text and JSON bodies, so run without it to write the bytes to stdout";
 						} else if (stdout.isTTY) {
 							refusal = "redirect or pipe stdout to save it instead of printing it to the terminal";
 						}
 						for await (const { response, bytes } of pages()) {
+							const text = bodyText(bytes);
 							if (refusal === undefined) {
 								stdout.write(bytes);
-								continue;
-							}
-							const text = bodyText(bytes);
-							if (text === undefined) {
+							} else if (text === undefined) {
 								if (response.ok) {
 									const type = response.headers.get("content-type") ?? "no Content-Type";
 									throw new Error(
@@ -629,25 +624,19 @@ export function createApiCommand(
 									);
 								}
 								continue;
+							} else if (flags.paginate) {
+								stdout(compactJson(text));
+							} else if (text !== "") {
+								stdout(text.replace(/\r?\n$/, ""));
 							}
-							if (!json) {
-								if (flags.paginate) {
-									stdout(compactJson(text));
-								} else if (text !== "") {
-									stdout(text.replace(/\r?\n$/, ""));
-								}
-							} else if (!response.ok) {
-								if (text !== "") {
-									stderr(text.replace(/\r?\n$/, ""));
-								}
-							} else if (flags.paginate || text !== "") {
+							if (response.ok && text !== undefined && (flags.paginate || text !== "")) {
 								yield bodyValue(text);
 							}
 						}
 						return undefined;
 					}
-					// Under --json, every page body is in the result, as one array.
-					if (flags.paginate && json) {
+					// With --paginate, every page body is in the result, as one array.
+					if (flags.paginate) {
 						return await Array.fromAsync(bodies());
 					}
 					let result: JsonValue | undefined;
