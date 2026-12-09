@@ -223,7 +223,7 @@ export const app = new Crust("create-crust", {
 		const { detectPackageManager, isInGitRepo, runSteps, scaffold } =
 			await import("@crustjs/create");
 		const { spinner } = await import("@crustjs/progress");
-		const { existsSync, readdirSync } = process.getBuiltinModule("node:fs");
+		const { existsSync, readdirSync, statSync } = process.getBuiltinModule("node:fs");
 		const pathModule = process.getBuiltinModule("node:path");
 
 		// ── Collect all prompts before any file operations ──────────────
@@ -245,9 +245,11 @@ export const app = new Crust("create-crust", {
 		// Ask before writing into an existing destination. The cwd always exists,
 		// so it only needs confirmation when non-empty; any other directory
 		// prompts whenever it already exists.
-		const needsOverwriteConfirm = isCwd
-			? readdirSync(resolvedDir).length > 0
-			: existsSync(resolvedDir);
+		// A file at the destination is scaffold()'s to refuse, with its own message.
+		const heldFiles =
+			statSync(resolvedDir, { throwIfNoEntry: false })?.isDirectory() === true &&
+			readdirSync(resolvedDir).length > 0;
+		const needsOverwriteConfirm = isCwd ? heldFiles : existsSync(resolvedDir);
 		let overwrite = false;
 		if (needsOverwriteConfirm) {
 			overwrite = await confirm({
@@ -350,9 +352,16 @@ export const app = new Crust("create-crust", {
 			await spinner({
 				message: "Initializing git repository...",
 				task: () =>
-					runSteps([{ type: "git-init", commit: "chore: initial commit" }], resolvedDir, {
-						stderr,
-					}),
+					// Files that were there before are the user's to commit, not the scaffold's.
+					runSteps(
+						[
+							heldFiles
+								? { type: "git-init" }
+								: { type: "git-init", commit: "chore: initial commit" },
+						],
+						resolvedDir,
+						{ stderr },
+					),
 			});
 		}
 

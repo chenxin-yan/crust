@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -115,6 +116,27 @@ const expectManifest = (text: string, runtime: string, artifact: string) => {
 	}
 	expect(pkg.crust).toEqual(crust);
 };
+
+async function scaffoldWithGitInto(heldFiles: Array<string>): Promise<string> {
+	const projectDir = join(makeTempRoot("create-crust-git-existing"), "existing-cli");
+	mkdirSync(projectDir);
+	for (const file of heldFiles) {
+		writeFileSync(join(projectDir, file), "mine", "utf8");
+	}
+	const result = await runCreateCrust([
+		projectDir,
+		"--runtime",
+		"bun",
+		"--no-install",
+		"--git",
+		"--overwrite",
+	]);
+	expect(result.exitCode, result.stderr).toBe(0);
+	return projectDir;
+}
+
+const git = (cwd: string, ...args: Array<string>) =>
+	runBoundedProcess("git", args, { cwd, timeout: 10_000 });
 
 describe("create-crust CLI", () => {
 	beforeAll(() => {
@@ -551,5 +573,23 @@ describe("create-crust CLI", () => {
 
 		expect(result.exitCode, result.stderr).toBe(0);
 		expect(existsSync(join(projectDir, ".git"))).toBe(true);
+	}, 30_000);
+
+	it("commits the scaffold in an existing empty directory", async () => {
+		const projectDir = await scaffoldWithGitInto([]);
+
+		const committed = await git(projectDir, "ls-tree", "--name-only", "HEAD");
+		expect(committed.stdout.split("\n")).toContain("package.json");
+	}, 30_000);
+
+	// Files that were there before belong to the user: they stay out of the index and history.
+	it("initializes git without staging or committing in a directory that held files", async () => {
+		const projectDir = await scaffoldWithGitInto(["notes.txt"]);
+
+		expect((await git(projectDir, "rev-parse", "--show-toplevel")).stdout.trim()).toBe(
+			realpathSync(projectDir),
+		);
+		expect((await git(projectDir, "ls-files")).stdout).toBe("");
+		expect((await git(projectDir, "rev-parse", "--verify", "HEAD")).exitCode).not.toBe(0);
 	}, 30_000);
 });
