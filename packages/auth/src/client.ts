@@ -18,7 +18,6 @@ import { discover, serverInternals } from "./discovery.ts";
 import { deviceCodeMessage } from "./display.ts";
 import {
 	AbortError,
-	CredentialMismatchError,
 	LoginRequiredError,
 	LoginRequiresInteractionError,
 	OAuthConfigError,
@@ -28,7 +27,7 @@ import { detectLoginMode } from "./login-mode.ts";
 import { checkResources, checkScope } from "./params.ts";
 import { checkLoopbackOptions, createAuthorizationSession } from "./session.ts";
 import { createTokenClient, redacted } from "./token-client.ts";
-import { checkIdentity, tokenSource, tokenSourceInternals } from "./token-source.ts";
+import { checkIdentity, checkOrigin, tokenSource, tokenSourceInternals } from "./token-source.ts";
 import type {
 	AccessToken,
 	AuthClient,
@@ -334,9 +333,7 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 			throwIfAborted(signal);
 			const value = envValue();
 			if (value !== undefined) {
-				if (baseUrl !== undefined && !allowedOrigins.includes(new URL(baseUrl).origin)) {
-					throw new CredentialMismatchError("origin", env);
-				}
+				checkOrigin(allowedOrigins, baseUrl, env);
 				return redacted({ value, source: "env" as const }, ["value"]);
 			}
 			const { source, profile, read } = await select();

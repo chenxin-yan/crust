@@ -768,6 +768,10 @@ describe("the stored login", () => {
 		expect(await rejection(auth.token({ baseUrl: `${issuer}/userinfo` }))).toBeInstanceOf(
 			CredentialMismatchError,
 		);
+		expect(await rejection(auth.token({ baseUrl: "" }))).toMatchObject({
+			code: "oauth-config",
+			reason: "invalid-url",
+		});
 	});
 
 	it("token() without a login throws LoginRequiredError", async () => {
@@ -826,6 +830,10 @@ describe("the stored login", () => {
 		expect(error).toMatchObject({
 			reason: "origin",
 			message: "The token in ACME_TOKEN is not for this API's origin",
+		});
+		expect(await rejection(auth.token({ baseUrl: "" }))).toMatchObject({
+			code: "oauth-config",
+			reason: "invalid-url",
 		});
 		expect(keyring.calls.length).toBe(reads);
 	});
