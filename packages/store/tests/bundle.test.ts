@@ -20,6 +20,16 @@ it("bundles lockedFile without the typed store or the strict lock", () => {
 });
 
 // oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
+it("bundles strictFile without the typed store", () => {
+	bundleBudget({
+		name: "strictFile",
+		source: `import { strictFile } from ${dist("file.js")};\nconsole.log(strictFile({ dirPath: "/x", name: "c" }));\n`,
+		target: "bun",
+		absent: ["read-unstable transform", "readPersisted"],
+	});
+});
+
+// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 it("bundles a store with fileLock without the whole-file code", () => {
 	bundleBudget({
 		name: "createStore with fileLock",
