@@ -51,11 +51,27 @@ interface ResolvedInput {
  */
 export const argvFailures: WeakSet<object> = /* @__PURE__ */ new WeakSet();
 
-/** Per Extension context, where its `defer` puts cleanups while a failure renders. */
+/** Per Extension context, where its `defer` puts cleanups while `onError` hooks run. */
 export const failureCleanups: WeakMap<
 	object,
 	Array<() => void | PromiseLike<void>>
 > = /* @__PURE__ */ new WeakMap();
+
+/** `defer` outside setups: accepted only while `onError` hooks run for `context`. */
+export function deferFailureCleanup(
+	context: ExtensionContext,
+	cleanup: () => void | PromiseLike<void>,
+): void {
+	const cleanups = failureCleanups.get(context);
+	if (!cleanups) {
+		throw new CrustError(
+			"DEFINITION",
+			"Extension cleanup can only be registered while Extension setups or onError hooks run.",
+			{ subject: "extension", reason: "extension-defer-after-setup" },
+		);
+	}
+	cleanups.push(cleanup);
+}
 
 function resolveArgvInput(root: CommandNode, argv: ReadonlyArray<string>): ResolvedInput {
 	try {
@@ -352,19 +368,11 @@ async function dispatchIn(
 			stdout: output.io.stdout,
 			stderr: output.io.stderr,
 			defer(cleanup: () => void | PromiseLike<void>) {
-				const rendering = failureCleanups.get(extensionContext());
-				if (rendering) {
-					rendering.push(cleanup);
-					return;
+				if (settingUp) {
+					disposal.defer(cleanup);
+				} else {
+					deferFailureCleanup(extensionContext(), cleanup);
 				}
-				if (!settingUp) {
-					throw new CrustError(
-						"DEFINITION",
-						"Extension cleanup can only be registered while Extension setups or onError hooks run.",
-						{ subject: "extension", reason: "extension-defer-after-setup" },
-					);
-				}
-				disposal.defer(cleanup);
 			},
 		}));
 	onExtensionContext?.(extensionContext);

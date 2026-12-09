@@ -333,6 +333,12 @@ function _positionalCallbacks() {
 			type _trace = Expect<Equal<typeof flags.trace, boolean | undefined>>;
 			type _verbose = Expect<Equal<typeof flags.verbose, number>>;
 		})
+		.renderer(({ flags }) => {
+			// The selector also runs after a routing or argv syntax failure, so each flag may be absent.
+			type _trace = Expect<Equal<typeof flags.trace, boolean | undefined>>;
+			type _verbose = Expect<Equal<typeof flags.verbose, number | undefined>>;
+			return undefined;
+		})
 		.onError((_error, { flags }) => {
 			// After a routing or argv syntax failure `onError` has only the flags argv gave, so each may be absent.
 			type _trace = Expect<Equal<typeof flags.trace, boolean | undefined>>;

@@ -3024,6 +3024,79 @@ describe("Extension onError hooks", () => {
 		}
 	});
 
+	it("runs every deferred cleanup when reporting one that failed throws too", async () => {
+		const lines: Array<string> = [];
+		const deferring = defineExtension("deferring").onError((_error, { defer, stderr }) => {
+			defer(() => void lines.push("restore"));
+			defer(() => {
+				throw new Error("cleanup broke");
+			});
+			return () => stderr("printed");
+		});
+		const app = new Crust("cli")
+			.extend(deferring)
+			.add(defineCommand("known", (cmd) => cmd.action(() => {})))
+			.action(() => {
+				throw new Error("boom");
+			});
+
+		for (const [argv, exitCode] of [
+			[["known", "--bogus"], 2],
+			[[], 1],
+		] as const) {
+			lines.length = 0;
+			const code = await app.execute({
+				argv: [...argv],
+				io: {
+					stdout: { write: () => {} },
+					stderr: {
+						write(chunk) {
+							if (String(chunk).startsWith("Cleanup failed")) {
+								throw new Error("stderr closed");
+							}
+							lines.push(String(chunk).trimEnd());
+						},
+					},
+				},
+			});
+			expect(code).toBe(exitCode);
+			expect(lines).toEqual(["printed", "restore"]);
+		}
+	});
+
+	it("accepts onError's defer only while onError hooks run", async () => {
+		const lines: Array<string> = [];
+		let kept: ((cleanup: () => void) => void) | undefined;
+		const deferring = defineExtension("deferring").onError((_error, { defer, stderr }) => {
+			kept = defer;
+			return () => {
+				defer(() => void lines.push("cleanup from the printer"));
+				stderr("printed");
+			};
+		});
+		const app = new Crust("cli")
+			.extend(deferring)
+			.add(defineCommand("known", (cmd) => cmd.action(() => {})))
+			.action(() => {
+				throw new Error("boom");
+			});
+		const refused = expect.objectContaining({
+			code: "DEFINITION",
+			details: expect.objectContaining({ reason: "extension-defer-after-setup" }),
+		});
+
+		for (const [argv, exitCode, message] of [
+			[["known", "--bogus"], 2, 'Unknown flag "--bogus"'],
+			[[], 1, "boom"],
+		] as const) {
+			lines.length = 0;
+			expect(await executeTagged(app, [...argv], lines)).toBe(exitCode);
+			// The printer's `defer` throws, so Core's default prints the failure.
+			expect(lines).toEqual([`stderr:Error: ${message}`]);
+			expect(() => kept?.(() => {})).toThrow(refused);
+		}
+	});
+
 	it("attributes handled and core-rendered failures before postRun", async () => {
 		const handled: Array<unknown> = [];
 		const unhandled: Array<unknown> = [];

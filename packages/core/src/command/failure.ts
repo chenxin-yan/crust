@@ -5,7 +5,13 @@ import type { CaughtError } from "../errors.ts";
 import { recoverArgvFlags, sourceRecord } from "../parsing/parser.ts";
 import type { Awaitable } from "../types.ts";
 import type { AnyCommandDefinition } from "./crust.ts";
-import { argvFailures, failureCleanups, parseCommandArgv, lazySnapshots } from "./dispatch.ts";
+import {
+	argvFailures,
+	deferFailureCleanup,
+	failureCleanups,
+	parseCommandArgv,
+	lazySnapshots,
+} from "./dispatch.ts";
 import type { PreparedInvocation } from "./invocation.ts";
 import type { InvocationOutput } from "./io.ts";
 import { commandPathOf } from "./node.ts";
@@ -233,7 +239,6 @@ function unavailableExtensionContext(
 	prepared: PreparedInvocation,
 	output: InvocationOutput,
 	signal: AbortSignal,
-	cleanups: Array<() => void | PromiseLike<void>>,
 ): ExtensionSetupContext {
 	// A hook can only name a Context its Extension uses, so with none there is none to refuse.
 	const unavailableContext =
@@ -265,7 +270,7 @@ function unavailableExtensionContext(
 	const commandPath: readonly [string, ...Array<string>] = Object.freeze(
 		route ? [...route.commandPath] : [prepared.rootNode.meta.name],
 	);
-	return Object.freeze({
+	const context: ExtensionSetupContext = Object.freeze({
 		argv,
 		get rootCommand() {
 			return snapshots.rootCommand();
@@ -289,8 +294,9 @@ function unavailableExtensionContext(
 		bindInput() {},
 		bindText: noopBindText,
 		ctx: unavailableContext,
-		defer: (cleanup) => void cleanups.push(cleanup),
+		defer: (cleanup) => deferFailureCleanup(context, cleanup),
 	} satisfies ExtensionSetupContext);
+	return context;
 }
 
 /**
@@ -305,7 +311,7 @@ export async function renderFailure(
 	signal: AbortSignal,
 	extensionContext: (() => ExtensionSetupContext) | undefined,
 ): Promise<string | undefined> {
-	// What `defer` registers while the failure renders; run once it has, last first.
+	// What `defer` registers while onError hooks run; run once the failure rendered, last first.
 	const cleanups: Array<() => void | PromiseLike<void>> = [];
 	// Reuse the dispatch context so per-invocation identity (e.g. WeakMap keys
 	// set in preRun) survives into onError. During dispatch its Contexts remain
@@ -316,8 +322,7 @@ export async function renderFailure(
 	const context = () => {
 		if (!built) {
 			built =
-				extensionContext?.() ??
-				unavailableExtensionContext(error, argv, prepared, output, signal, cleanups);
+				extensionContext?.() ?? unavailableExtensionContext(error, argv, prepared, output, signal);
 			failureCleanups.set(built, cleanups);
 		}
 		return built;
@@ -348,6 +353,9 @@ export async function renderFailure(
 			// A hook that throws ends the chain, and the failure renders as if no hook returned a function.
 			print = undefined;
 		}
+		if (built) {
+			failureCleanups.delete(built);
+		}
 		// A user abort is not an error to report unless an onError hook prints it. Cleanup
 		// that failed while unwinding it goes to the Renderer's `cleanup`: its `error` never
 		// receives a cancellation.
@@ -373,14 +381,15 @@ export async function renderFailure(
 		output.io.stderr(describeFailure(error));
 		return undefined;
 	} finally {
-		if (built) {
-			failureCleanups.delete(built);
-		}
-		for (let cleanup = cleanups.pop(); cleanup; cleanup = cleanups.pop()) {
+		for (const cleanup of cleanups.toReversed()) {
 			try {
 				await cleanup();
 			} catch (cleanupError) {
-				renderCleanupFailure(cleanupError, output, "Cleanup failed");
+				try {
+					renderCleanupFailure(cleanupError, output, "Cleanup failed");
+				} catch {
+					// A failed report must not stop the cleanups after it.
+				}
 			}
 		}
 	}

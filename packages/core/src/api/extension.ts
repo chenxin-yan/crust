@@ -519,11 +519,15 @@ export interface ExtensionHooks<
 	 * setup failure renders by default. When routing or argv syntax fails, before any setup, Core
 	 * calls the selector before the `onError` hooks, with the context they get, whose `flags` hold
 	 * only what the command line gave. A selector or renderer that throws there never replaces the
-	 * failure, which then renders by default.
+	 * failure, which then renders by default. So every flag is optional here, as in `onError`.
 	 * At most one Extension in an application may set it.
 	 */
 	readonly renderer?:
-		| ((ctx: ExtensionContext<F, Deps, MetaKeys>) => Awaitable<Renderer | undefined>)
+		| ((
+				ctx: ExtensionContext<NoKeys, Deps, MetaKeys> & {
+					readonly flags: Readonly<Partial<InferExtensionFlags<F>>>;
+				},
+		  ) => Awaitable<Renderer | undefined>)
 		| undefined;
 	/**
 	 * Runs in place of a missing Command Action, when no flag handler took the invocation,
@@ -575,9 +579,10 @@ export interface ExtensionHooks<
 	 * are skipped and no returned function prints. A returned function that throws leaves the
 	 * failure to Core's default rendering.
 	 *
-	 * `ctx.defer(cleanup)` registers cleanup that runs once the failure has been rendered, also
-	 * when rendering threw, last registered first; a cleanup that throws is reported as a cleanup
-	 * failure and leaves the exit code unchanged.
+	 * `ctx.defer(cleanup)`, called while the hooks run (not from the function returned), registers
+	 * cleanup that runs once the failure has been rendered, also when rendering threw, last
+	 * registered first; a cleanup that throws is reported as a cleanup failure and leaves the exit
+	 * code unchanged.
 	 *
 	 * Every flag is optional here: routing or syntax-parse failures render with a fallback
 	 * context whose `flags` hold only those the command line gave whose values convert; no
