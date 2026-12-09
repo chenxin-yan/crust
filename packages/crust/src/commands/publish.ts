@@ -26,10 +26,27 @@ export const publishCommand = defineCommand(
 				const { CRUST_DIR } = await import("../distribute.ts");
 				const { assertStageMatchesProject, publishStagedPackages, readPublishManifest } =
 					await import("../publish.ts");
+				const { isErrnoException } = await import("@crustjs/utils/error");
 				const { realpathSync, rmSync } = process.getBuiltinModule("node:fs");
 				const cwd = process.cwd();
+				const project = realpathSync(cwd);
 				// Held through the last npm call, so no build replaces .crust/ between two uploads.
-				const lockDir = lockProject(realpathSync(cwd));
+				// A dry run uploads nothing, so it needs neither the lock nor a writable project.
+				let lockDir: string | undefined;
+				try {
+					lockDir = flags["dry-run"] ? undefined : lockProject(project);
+				} catch (error) {
+					if (
+						!isErrnoException(error) ||
+						!["EACCES", "EPERM", "EROFS"].includes(error.code ?? "")
+					) {
+						throw error;
+					}
+					throw new Error(
+						`crust publish needs to create ${CRUST_DIR}.lock in ${project} while it uploads, so no build replaces ${CRUST_DIR}/ in between, but cannot write there (${error.code}).`,
+						{ cause: error },
+					);
+				}
 				try {
 					const stageDir = process.getBuiltinModule("node:path").resolve(cwd, CRUST_DIR);
 					const manifest = readPublishManifest(stageDir);
@@ -46,7 +63,9 @@ export const publishCommand = defineCommand(
 						{ stdout, stderr },
 					);
 				} finally {
-					rmSync(lockDir, { recursive: true, force: true });
+					if (lockDir !== undefined) {
+						rmSync(lockDir, { recursive: true, force: true });
+					}
 				}
 			}),
 );

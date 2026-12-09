@@ -1132,8 +1132,8 @@ async function typecheckProject(
 
 /**
  * Takes `.crust.lock` in the real project directory `project`, which `crust build` holds while
- * it stages and replaces `.crust/`, and `crust publish` while it reads and uploads it. Returns
- * the lock directory; throws when another process holds it.
+ * it stages and replaces `.crust/`, and `crust publish` (not a dry run) while it reads and
+ * uploads it. Returns the lock directory; throws when another process holds it.
  */
 export function lockProject(project: string): string {
 	// Outside the stage so replacing .crust cannot release another process's exclusion.

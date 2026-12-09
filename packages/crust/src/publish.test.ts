@@ -1,4 +1,5 @@
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -346,6 +347,45 @@ describe("publish manifest validation", () => {
 			runProcess.mockRestore();
 		}
 	});
+
+	// Root writes anywhere, and Windows ignores a directory's read-only mode.
+	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+		"previews a publish of a project it cannot write, and refuses the upload in words",
+		async () => {
+			const projectDir = join(tmpDir, "project");
+			writeStageFixture(join(projectDir, ".crust"), manifest);
+			writeFileSync(
+				join(projectDir, "package.json"),
+				JSON.stringify({
+					name: "@scope/demo",
+					version: "1.2.3",
+					crust: { targets: ["bun-linux-x64", "bun-darwin-arm64"] },
+				}),
+			);
+			const which = vi.spyOn(processUtils, "which").mockReturnValue("npm");
+			const runProcess = vi.spyOn(processUtils, "runProcess").mockResolvedValue(ok);
+			const cwd = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
+			const app = new Crust("test").add(publishCommand);
+			chmodSync(projectDir, 0o555);
+			try {
+				const preview = await captureExecute(app, ["publish", "--dry-run"]);
+				expect(preview.exitCode, preview.stderr).toBe(0);
+				expect(preview.stdout).toContain("Publish order:");
+
+				const upload = await captureExecute(app, ["publish"]);
+				expect(upload.exitCode).toBe(1);
+				expect(upload.stderr).toContain(
+					`crust publish needs to create .crust.lock in ${realpathSync(projectDir)} while it uploads, so no build replaces .crust/ in between, but cannot write there (EACCES).`,
+				);
+				expect(runProcess).not.toHaveBeenCalled();
+			} finally {
+				chmodSync(projectDir, 0o755);
+				cwd.mockRestore();
+				which.mockRestore();
+				runProcess.mockRestore();
+			}
+		},
+	);
 
 	it("rejects a runtime package stage without the files its launchers run from", async () => {
 		const nodeDir = join(tmpDir, "node");
