@@ -2001,9 +2001,7 @@ describe("strict", () => {
 					lock: strictLock(),
 					pruneUnknown: true,
 				}).write({ theme: "light", verbose: false });
-				await lockedFile({ dirPath, name: "auth", lock: strictLock() }).patch(() => ({
-					theme: "dim",
-				}));
+				await lockedFile({ dirPath, name: "auth", lock: strictLock() }).patch({ theme: "dim" });
 				expect(chownSpy).not.toHaveBeenCalled();
 			} finally {
 				statSpy.mockRestore();

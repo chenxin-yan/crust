@@ -15,3 +15,13 @@ it("bundles lockedFile with fileLock without the field engine or the strict lock
 		absent: ["read-unstable transform", "Refusing unsafe store directory"],
 	});
 });
+
+// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
+it("bundles a store with fileLock without lockedFile", () => {
+	bundleBudget({
+		name: "createStore with fileLock",
+		source: `import { createStore, fileLock } from ${JSON.stringify(resolve(import.meta.dirname, "../dist/index.js"))};\nconsole.log(createStore({ dirPath: "/x", name: "c", fields: {}, lock: fileLock() }));\n`,
+		target: "bun",
+		absent: ["next document"],
+	});
+});

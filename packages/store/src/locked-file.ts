@@ -1,5 +1,5 @@
 // ────────────────────────────────────────────────────────────────────────────
-// @crustjs/store — lockedFile: a whole file its caller reads, patches and removes under a lock
+// @crustjs/store — lockedFile: a whole file its caller reads, changes and removes under a lock
 // ────────────────────────────────────────────────────────────────────────────
 
 import { isPlainObject } from "@crustjs/utils/json";
@@ -35,21 +35,32 @@ export interface LockedFile {
 	 */
 	read(): Promise<StoreFileObject | undefined>;
 	/**
-	 * One read, decide and replace, after the file's earlier mutations in the process and holding
-	 * its lock. `change` gets the file's object, `undefined` when there is no file, and returns the
-	 * keys to set, where `undefined` removes a key, or `undefined` to write nothing. It must not
-	 * be async, and must not change `current` or anything in it: the file's other keys are written
-	 * back from it, as they are, in their order.
+	 * Sets `keys` in the file, where `undefined` removes a key, and keeps its other keys as they
+	 * are, in their order. Reach for it when you know the keys to set without reading the file;
+	 * use `update` to decide from what the file holds. Queued and locked as `update`; setting no
+	 * key that changes the file writes nothing.
 	 *
-	 * @throws {CrustStoreError} `VALIDATION` when `change` returns anything but a plain object or
-	 *   `undefined`, a value that does not survive a JSON round trip, or a file over 16 MiB.
-	 *   Nothing is written.
+	 * @throws {CrustStoreError} `VALIDATION` when `keys` is not a plain object, a value does not
+	 *   survive a JSON round trip, or the file would be over 16 MiB. Nothing is written.
 	 */
-	patch(
-		change: (current: StoreFileObject | undefined) => StoreFileObject | undefined,
+	patch(keys: StoreFileObject, options?: StoreMutationOptions): Promise<void>;
+	/**
+	 * One read, decide and replace, after the file's earlier mutations in the process and holding
+	 * its lock. `next` gets the file's object, `undefined` when there is no file, and returns the
+	 * whole next document, or `undefined` to write nothing. A key `next` leaves out is removed;
+	 * a key whose value is the same (`Object.is`) as the file's is written back as the file held
+	 * it, and the file's keys keep their order. `next` must not be async, and must not change
+	 * `current` or anything in it. Returning the file's own values writes nothing.
+	 *
+	 * @throws {CrustStoreError} `VALIDATION` when `next` returns anything but a plain object or
+	 *   `undefined`, a value that does not survive a JSON round trip, or the file would be over
+	 *   16 MiB. Nothing is written.
+	 */
+	update(
+		next: (current: StoreFileObject | undefined) => StoreFileObject | undefined,
 		options?: StoreMutationOptions,
 	): Promise<void>;
-	/** Removes the file, queued and locked as a `patch`. No file is not an error. */
+	/** Removes the file, queued and locked as `update`. No file is not an error. */
 	remove(options?: StoreMutationOptions): Promise<void>;
 }
 
@@ -75,47 +86,75 @@ export function lockedFile(options: LockedFileOptions): LockedFile {
 	const modes: WriteJsonOptions = lock.private
 		? { fileMode: 0o600, directoryMode: 0o700, keepOwner: false }
 		: {};
+	/** One read, decide and replace under the lock, writing only when a key changes. */
+	const change = (
+		operation: "patch" | "update",
+		decide: (current: StoreFileObject | undefined) => StoreFileObject | undefined,
+		{ signal }: StoreMutationOptions = {},
+	) =>
+		lock.write(
+			filePath,
+			modes.directoryMode,
+			async () => {
+				const current = await readJson(filePath, format, lock.checkFile);
+				// Past the types, as a JavaScript caller or an async callback may give anything.
+				const decided: unknown = decide(current);
+				if (decided === undefined) {
+					return;
+				}
+				if (!isPlainObject(decided)) {
+					// Refused, not awaited: a promise's own rejection would otherwise go unhandled.
+					void Promise.resolve(decided).catch(() => {});
+					throw validationError(filePath, operation, [
+						{
+							path: "",
+							message: `the ${operation === "patch" ? "keys" : "next document"} must be a plain object`,
+						},
+					]);
+				}
+				// Each value read once, so the values checked are the values written.
+				const next: StoreFileObject = { ...decided };
+				const held = (key: string) =>
+					current !== undefined && Object.hasOwn(current, key) ? current[key] : undefined;
+				const changes = [
+					...Object.entries(next).filter(([key, value]) => !Object.is(held(key), value)),
+					...Object.keys(current ?? {})
+						.filter((key) => !Object.hasOwn(next, key))
+						.map((key): [string, undefined] => [key, undefined]),
+				];
+				if (changes.length === 0) {
+					return;
+				}
+				const changed: StoreFileObject = Object.fromEntries(changes);
+				// The file's keys in their order, each unchanged one as the format parsed it.
+				const document = Object.fromEntries(
+					Object.entries({ ...current, ...changed }).filter(
+						([key, value]) => value !== undefined || !Object.hasOwn(changed, key),
+					),
+				);
+				// JSON reads back what it wrote only for JSON values. Another format's own values,
+				// such as a date, are its to write: only the keys changed are checked.
+				const issues = jsonInstabilityIssues(format === undefined ? document : changed);
+				if (issues.length > 0) {
+					throw validationError(filePath, operation, issues);
+				}
+				await writeDocument(filePath, document, operation, format, modes);
+			},
+			signal,
+		);
 	return {
 		filePath,
 		async read() {
 			await lock.beforeRead?.(filePath);
 			return readJson(filePath, format, lock.checkFile);
 		},
-		patch(change, { signal }: StoreMutationOptions = {}) {
-			return lock.write(
-				filePath,
-				modes.directoryMode,
-				async () => {
-					const current = await readJson(filePath, format, lock.checkFile);
-					const changed: unknown = change(current);
-					if (changed === undefined) {
-						return;
-					}
-					if (!isPlainObject(changed)) {
-						// Refused, not awaited: a promise's own rejection would otherwise go unhandled.
-						void Promise.resolve(changed).catch(() => {});
-						throw validationError(filePath, "patch", [
-							{ path: "", message: "the change must be an object of keys, or undefined" },
-						]);
-					}
-					// Each value read once, so the values checked are the values written.
-					const set: StoreFileObject = { ...changed };
-					const next = Object.fromEntries(
-						Object.entries({ ...current, ...set }).filter(
-							([key, value]) => value !== undefined || !Object.hasOwn(set, key),
-						),
-					);
-					// JSON reads back what it wrote only for JSON values. Another format's own values,
-					// such as a date, are its to write: only the keys being set are checked.
-					const issues = jsonInstabilityIssues(format === undefined ? next : set);
-					if (issues.length > 0) {
-						throw validationError(filePath, "patch", issues);
-					}
-					await writeDocument(filePath, next, "patch", format, modes);
-				},
-				signal,
-			);
-		},
+		patch: (keys, mutation) =>
+			change(
+				"patch",
+				(current) => (isPlainObject(keys) ? { ...current, ...keys } : keys),
+				mutation,
+			),
+		update: (next, mutation) => change("update", next, mutation),
 		remove: ({ signal }: StoreMutationOptions = {}) => lock.remove(filePath, signal),
 	};
 }
