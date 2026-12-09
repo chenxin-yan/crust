@@ -444,9 +444,6 @@ importers:
       '@crustjs/openapi':
         specifier: workspace:*
         version: link:../openapi
-      '@crustjs/prompts':
-        specifier: workspace:*
-        version: link:../prompts
       '@crustjs/testing':
         specifier: workspace:*
         version: link:../testing

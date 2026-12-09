@@ -52,7 +52,6 @@
 		"@crustjs/core": "workspace:*",
 		"@crustjs/extensions": "workspace:*",
 		"@crustjs/openapi": "workspace:*",
-		"@crustjs/prompts": "workspace:*",
 		"@crustjs/testing": "workspace:*",
 		"vite-plus": "catalog:"
 	},
