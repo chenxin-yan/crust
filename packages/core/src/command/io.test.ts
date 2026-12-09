@@ -68,11 +68,9 @@ describe("rendersResult", () => {
 	});
 
 	it("is false for a stream that inherits from a rendered stdout", async () => {
-		let seen: unknown;
+		let seen: Array<boolean> = [];
 		const app = new Crust("app")
-			.extend(
-				defineExtension("render").renderer(() => ({ text() {}, diag() {}, result() {} })),
-			)
+			.extend(defineExtension("render").renderer(() => ({ text() {}, diag() {}, result() {} })))
 			.action(({ stdout }) => {
 				const other: typeof stdout = Object.setPrototypeOf(
 					Object.assign((_text: string) => {}, { write() {} }),
