@@ -14,7 +14,8 @@ import type { OperationRequest } from "./request.ts";
 
 /**
  * What `api preview` returns: the request as it would be sent, without the credentials the client
- * adds. Credential headers given on the command line are `<redacted>`; a bound value is the
+ * adds. Of the headers given on the command line, only `Authorization`, `Cookie` and
+ * `Proxy-Authorization` are `<redacted>`, not the names `.auth()` returns; a bound value is the
  * placeholder `{name}`, its name listed in `bound`.
  */
 interface ApiPreview {
