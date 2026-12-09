@@ -2574,17 +2574,41 @@ describe("Extension renderer", () => {
 		expect(lines).toEqual(["text:a", "text:b", "result:undefined"]);
 	});
 
-	it("renders routing and selector failures by default", async () => {
+	it("selects the renderer for a routing or argv failure from the flags the command line gave", async () => {
 		const lines: Array<string> = [];
-		let selected = false;
-		const render = defineExtension("render").renderer(() => ((selected = true), tagging(lines)));
+		const seen: Array<unknown> = [];
+		let broken = false;
+		const render = defineExtension("render")
+			.flags({ tagged: { type: "boolean" } })
+			.renderer((ctx) => {
+				seen.push(ctx.flags.tagged);
+				if (broken) {
+					throw new Error("no renderer");
+				}
+				return ctx.flags.tagged === true ? tagging(lines) : undefined;
+			})
+			.onError(() => void lines.push("onError"));
 		const routed = new Crust("cli")
 			.extend(render)
 			.add(defineCommand("known", (cmd) => cmd.action(() => {})));
-		expect(await executeTagged(routed, ["nope"], lines)).toBe(2);
-		expect(selected).toBe(false);
-		expect(lines).toEqual([expect.stringMatching(/^stderr:Error: /)]);
 
+		expect(await executeTagged(routed, ["nope", "--tagged"], lines)).toBe(2);
+		expect(lines).toEqual(["onError", 'error:Unknown command "nope".']);
+		lines.length = 0;
+		expect(await executeTagged(routed, ["known", "--bogus", "--tagged"], lines)).toBe(2);
+		expect(lines).toEqual(["onError", 'error:Unknown flag "--bogus"']);
+		lines.length = 0;
+		expect(await executeTagged(routed, ["nope"], lines)).toBe(2);
+		expect(lines).toEqual(["onError", 'stderr:Error: Unknown command "nope".']);
+		lines.length = 0;
+		broken = true;
+		expect(await executeTagged(routed, ["nope", "--tagged"], lines)).toBe(2);
+		expect(lines).toEqual(["onError", 'stderr:Error: Unknown command "nope".']);
+		expect(seen).toEqual([true, true, undefined, true]);
+	});
+
+	it("renders selector failures by default", async () => {
+		const lines: Array<string> = [];
 		const failure = new Error("no renderer");
 		for (const select of [
 			() => {
@@ -2628,7 +2652,7 @@ describe("Extension renderer", () => {
 		expect(lines).toEqual(["selected", "text:logger:setup", "preRun", 'result:{"ok":true}']);
 	});
 
-	it("calls error once when no onError hook prints the failure, or the hook or its printer throws", async () => {
+	it("calls error once, ahead of a function an onError hook returned", async () => {
 		const lines: Array<string> = [];
 		let claim: boolean | "throw" | "throw-printing" = false;
 		const presenter = defineExtension("presenter").onError((error, ctx) => {
@@ -2663,6 +2687,18 @@ describe("Extension renderer", () => {
 		lines.length = 0;
 		claim = true;
 		expect(await executeTagged(app, [], lines)).toBe(1);
+		expect(lines).toEqual(["error:boom"]);
+
+		// A renderer without `error` leaves the failure to the function returned.
+		lines.length = 0;
+		const plain = defineExtension("render").renderer(() => ({
+			text: (chunk) => void lines.push(`text:${String(chunk)}`),
+			diag: (chunk) => void lines.push(`diag:${String(chunk)}`),
+		}));
+		const unrendered = new Crust("cli").extend(presenter, plain).action(() => {
+			throw new Error("boom");
+		});
+		expect(await executeTagged(unrendered, [], lines)).toBe(1);
 		expect(lines).toEqual(["stderr:claimed:boom"]);
 	});
 
@@ -2944,6 +2980,48 @@ describe("Extension onError hooks", () => {
 		expect(await failingApp().extend(observer).execute({ argv: [] })).toBe(1);
 		expect(preRunContext).toBeDefined();
 		expect(onErrorContext).toBe(preRunContext);
+	});
+
+	it("runs what onError defers after the failure printed, last first, also when printing throws", async () => {
+		const lines: Array<string> = [];
+		let printerThrows = false;
+		const deferring = defineExtension("deferring").onError((_error, { defer, stderr }) => {
+			defer(() => void lines.push("cleanup 1"));
+			defer(() => {
+				lines.push("cleanup 2");
+				throw new Error("cleanup broke");
+			});
+			return () => {
+				if (printerThrows) {
+					throw new Error("printer broke");
+				}
+				stderr("printed");
+			};
+		});
+		const app = new Crust("cli")
+			.extend(deferring)
+			.add(defineCommand("known", (cmd) => cmd.action(() => {})))
+			.action(() => {
+				throw new Error("boom");
+			});
+
+		// After the action failed, and after routing failed, before any context was built.
+		for (const [argv, exitCode, message] of [
+			[[], 1, "boom"],
+			[["known", "--bogus"], 2, 'Unknown flag "--bogus"'],
+		] as const) {
+			for (const throws of [false, true]) {
+				lines.length = 0;
+				printerThrows = throws;
+				expect(await executeTagged(app, [...argv], lines)).toBe(exitCode);
+				expect(lines).toEqual([
+					throws ? `stderr:Error: ${message}` : "stderr:printed",
+					"cleanup 2",
+					"stderr:Cleanup failed: cleanup broke",
+					"cleanup 1",
+				]);
+			}
+		}
 	});
 
 	it("attributes handled and core-rendered failures before postRun", async () => {

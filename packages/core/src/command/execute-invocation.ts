@@ -1,7 +1,7 @@
 import { isSignalIgnored } from "@crustjs/utils/signals";
 import { withAmbientTerminalIO, withProcessTerminalSignal } from "@crustjs/utils/terminal";
 
-import type { ExtensionContext } from "../api/extension.ts";
+import type { ExtensionSetupContext } from "../api/extension.ts";
 import type { CaughtError } from "../errors.ts";
 import type { ExecuteOptions } from "../types.ts";
 import { dispatch } from "./dispatch.ts";
@@ -194,7 +194,7 @@ export async function executeInvocation(
 			},
 			prepared.renderer !== undefined,
 		);
-		let extensionContext: (() => ExtensionContext) | undefined;
+		let extensionContext: (() => ExtensionSetupContext) | undefined;
 		let rendered: { error: CaughtError; exitCode: number } | undefined;
 		let exitCode = 0;
 		try {

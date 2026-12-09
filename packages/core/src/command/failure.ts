@@ -1,11 +1,11 @@
 import { contextRuntimeIn, emptyContextBag } from "../api/context-keys.ts";
-import type { BindTextInput, ExtensionContext } from "../api/extension.ts";
+import type { BindTextInput, ExtensionSetupContext } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
 import { recoverArgvFlags, sourceRecord } from "../parsing/parser.ts";
 import type { Awaitable } from "../types.ts";
 import type { AnyCommandDefinition } from "./crust.ts";
-import { argvFailures, parseCommandArgv, lazySnapshots } from "./dispatch.ts";
+import { argvFailures, failureCleanups, parseCommandArgv, lazySnapshots } from "./dispatch.ts";
 import type { PreparedInvocation } from "./invocation.ts";
 import type { InvocationOutput } from "./io.ts";
 import { commandPathOf } from "./node.ts";
@@ -233,7 +233,8 @@ function unavailableExtensionContext(
 	prepared: PreparedInvocation,
 	output: InvocationOutput,
 	signal: AbortSignal,
-): ExtensionContext {
+	cleanups: Array<() => void | PromiseLike<void>>,
+): ExtensionSetupContext {
 	// A hook can only name a Context its Extension uses, so with none there is none to refuse.
 	const unavailableContext =
 		contextRuntimeIn(
@@ -288,69 +289,101 @@ function unavailableExtensionContext(
 		bindInput() {},
 		bindText: noopBindText,
 		ctx: unavailableContext,
-	} satisfies ExtensionContext);
+		defer: (cleanup) => void cleanups.push(cleanup),
+	} satisfies ExtensionSetupContext);
 }
 
-/** Render one failure through Extension onError hooks, ending in the Renderer's `error` or Core's default. */
+/**
+ * Render one failure: every Extension onError hook sees it, then the selected Renderer's `error`,
+ * else the first function a hook returned, else Core's default prints it.
+ */
 export async function renderFailure(
 	error: CaughtError,
 	argv: ReadonlyArray<string>,
 	prepared: PreparedInvocation,
 	output: InvocationOutput,
 	signal: AbortSignal,
-	extensionContext: (() => ExtensionContext) | undefined,
+	extensionContext: (() => ExtensionSetupContext) | undefined,
 ): Promise<string | undefined> {
+	// What `defer` registers while the failure renders; run once it has, last first.
+	const cleanups: Array<() => void | PromiseLike<void>> = [];
 	// Reuse the dispatch context so per-invocation identity (e.g. WeakMap keys
 	// set in preRun) survives into onError. During dispatch its Contexts remain
 	// live through postRun; errors raised after cleanup see the closed resolver.
 	// The synthetic fallback exists only for failures before a context was built.
-	let fallbackContext: ExtensionContext | undefined;
-	// Built only when an onError hook is there to read it.
-	const context =
-		extensionContext ??
-		(() =>
-			(fallbackContext ??= unavailableExtensionContext(error, argv, prepared, output, signal)));
+	let built: ExtensionSetupContext | undefined;
+	// Built only when the selector or an onError hook is there to read it.
+	const context = () => {
+		if (!built) {
+			built =
+				extensionContext?.() ??
+				unavailableExtensionContext(error, argv, prepared, output, signal, cleanups);
+			failureCleanups.set(built, cleanups);
+		}
+		return built;
+	};
 
 	try {
-		// Every hook sees the error before anything prints it; the first function returned prints.
+		// Routing or reading argv failed before the selector ran: it chooses from the flags argv gave.
+		if (prepared.renderer && !output.renderer) {
+			try {
+				output.choose(await prepared.renderer.select(context()));
+			} catch {
+				// Core's default renders the failure.
+			}
+		}
+		// Every hook sees the error before anything prints it.
 		let print: { by: string; run: () => Awaitable<void> } | undefined;
-		for (const extension of prepared.extensions) {
-			if (!extension.hooks?.onError) {
-				continue;
-			}
-			const run = await extension.hooks.onError(error, context());
-			if (typeof run === "function") {
-				print ??= { by: extension.id, run };
-			}
-		}
-		if (print) {
-			await print.run();
-			return print.by;
-		}
-	} catch {
-		// Rendering must not hide the original invocation failure.
-	}
-	// A user abort is not an error to report unless an onError hook prints it. Cleanup
-	// that failed while unwinding it goes to the Renderer's `cleanup`: its `error` never
-	// receives a cancellation.
-	const cleanupFailures = cancellationCleanupFailures(error);
-	if (cleanupFailures) {
-		for (const failure of cleanupFailures) {
-			renderCleanupFailure(failure, output, "Error");
-		}
-		return undefined;
-	}
-	const renderer = output.renderer;
-	if (renderer?.error) {
 		try {
-			renderer.error(error);
-			return undefined;
+			for (const extension of prepared.extensions) {
+				if (!extension.hooks?.onError) {
+					continue;
+				}
+				const run = await extension.hooks.onError(error, context());
+				if (typeof run === "function") {
+					print ??= { by: extension.id, run };
+				}
+			}
 		} catch {
-			// As with onError: rendering must not hide the original invocation failure.
+			// A hook that throws ends the chain, and the failure renders as if no hook returned a function.
+			print = undefined;
+		}
+		// A user abort is not an error to report unless an onError hook prints it. Cleanup
+		// that failed while unwinding it goes to the Renderer's `cleanup`: its `error` never
+		// receives a cancellation.
+		const cleanupFailures = cancellationCleanupFailures(error);
+		try {
+			if (!cleanupFailures && output.renderer?.error) {
+				output.renderer.error(error);
+				return undefined;
+			}
+			if (print) {
+				await print.run();
+				return print.by;
+			}
+		} catch {
+			// Rendering must not hide the original invocation failure.
+		}
+		if (cleanupFailures) {
+			for (const failure of cleanupFailures) {
+				renderCleanupFailure(failure, output, "Error");
+			}
+			return undefined;
+		}
+		output.io.stderr(describeFailure(error));
+		return undefined;
+	} finally {
+		if (built) {
+			failureCleanups.delete(built);
+		}
+		for (let cleanup = cleanups.pop(); cleanup; cleanup = cleanups.pop()) {
+			try {
+				await cleanup();
+			} catch (cleanupError) {
+				renderCleanupFailure(cleanupError, output, "Cleanup failed");
+			}
 		}
 	}
-	output.io.stderr(describeFailure(error));
-	return undefined;
 }
 
 /** Render each underlying cleanup failure through the Renderer's `cleanup`, else as Core's `label: message` lines. */

@@ -153,9 +153,13 @@ After a lifecycle failure:
 
 `execute()` renders a failure once:
 
-1. Every Extension `onError` hook runs, in registration order, so each sees the failure and may add to it. The first function a hook returned then prints it. They are presentation only and cannot turn a failure into success.
-2. If no hook returned a function, or that function throws, the [renderer's `error`](/docs/api/types#renderer) renders it, when an Extension chose a renderer that has one.
-3. Otherwise Core writes one `Error: message` line per underlying failure (each member of a `SuppressedError` chain or `AggregateError`).
+1. For a routing or argv syntax failure, Core first calls the [renderer selector](/docs/guide/extensions#renderers), when an Extension set one, with the context `onError` hooks get.
+2. Every Extension `onError` hook runs, in registration order, so each sees the failure and may add to it. They are presentation only and cannot turn a failure into success.
+3. The selected [renderer's `error`](/docs/api/types#renderer) renders it, when the renderer has one.
+4. Otherwise the first function a hook returned prints it.
+5. Otherwise, or when the function or the renderer's `error` throws, Core writes one `Error: message` line per underlying failure (each member of a `SuppressedError` chain or `AggregateError`).
+
+Cleanup an `onError` hook registers with `ctx.defer()` runs after that, last registered first, also when printing threw; a cleanup that throws renders as a cleanup failure.
 
 If cleanup fails after a failure was already rendered, Core passes it to the [renderer's `cleanup`](/docs/api/types#renderer), or writes `Cleanup failed: message` lines without one. It never calls `onError` or the renderer's `error` again.
 
