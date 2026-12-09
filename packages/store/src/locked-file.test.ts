@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { createStore, fileLock, lockedFile, strictLock } from "./index.ts";
-import type { LockedFile } from "./index.ts";
+import type { LockedFile, StoreFileObject } from "./index.ts";
 
 let tempDir: string;
 beforeEach(async () => {
@@ -61,18 +61,23 @@ describe("lockedFile", () => {
 
 	it.each([
 		["update returns undefined", (file: LockedFile) => file.update(() => undefined)],
-		[
-			"update returns the same values",
-			(file: LockedFile) => file.update((current) => ({ ...current })),
-		],
 		["patch sets no key", (file: LockedFile) => file.patch({})],
 		["patch removes a key the file lacks", (file: LockedFile) => file.patch({ b: undefined })],
 	])("writes nothing and creates no file when %s", async (_name, change) => {
 		const file = open();
 		await change(file);
-		expect(existsSync(file.filePath)).toBe(false);
+		expect(await file.read()).toBeUndefined();
 		await writeFile(file.filePath, '{ "a": 1 }');
 		await change(file);
+		expect(await text()).toBe('{ "a": 1 }');
+	});
+
+	it("update writes what it returns where there is no file, even an empty document, and nothing when it returns the file's own values", async () => {
+		const file = open();
+		await file.update(() => ({}));
+		expect(await file.read()).toEqual({});
+		await writeFile(file.filePath, '{ "a": 1 }');
+		await file.update((current) => ({ ...current }));
 		expect(await text()).toBe('{ "a": 1 }');
 	});
 
@@ -94,6 +99,7 @@ describe("lockedFile", () => {
 		["a string", "x"],
 		["a class instance", new Date(0)],
 		["a function", () => ({ a: 2 })],
+		["undefined", undefined],
 	])("refuses keys that are %s, leaving the bytes", async (_name, keys) => {
 		const file = open();
 		await writeFile(file.filePath, '{ "a": 1 }');
@@ -102,16 +108,18 @@ describe("lockedFile", () => {
 		expect(await text()).toBe('{ "a": 1 }');
 	});
 
-	// Node ends a process on an unhandled rejection: the callback's own failure must not be one.
-	it("refuses a change that is a rejecting promise without leaving its rejection unhandled", () => {
+	// Node ends a process on an unhandled rejection: the caller's own failure must not be one.
+	it("refuses keys or a next document that is a rejecting promise without leaving its rejection unhandled", () => {
 		const entry = pathToFileURL(join(import.meta.dirname, "index.ts")).href;
 		const script = `import { writeFileSync, readFileSync } from "node:fs";
 import { fileLock, lockedFile } from ${JSON.stringify(entry)};
 const file = lockedFile({ dirPath: ${JSON.stringify(tempDir)}, name: "doc", lock: fileLock() });
 writeFileSync(file.filePath, '{ "a": 1 }');
-const code = await file.update(async () => { throw new Error("failed"); }).then(() => "none", (error) => error.code);
+const codeOf = (pending) => pending.then(() => "none", (error) => error.code);
+const updated = await codeOf(file.update(async () => { throw new Error("failed"); }));
+const patched = await codeOf(file.patch(Promise.reject(new Error("failed"))));
 await new Promise((resolve) => setTimeout(resolve, 50));
-console.log(code, readFileSync(file.filePath, "utf8"));`;
+console.log(updated, patched, readFileSync(file.filePath, "utf8"));`;
 		const result = spawnSync(
 			process.execPath,
 			["--unhandled-rejections=strict", "--input-type=module", "-e", script],
@@ -119,7 +127,7 @@ console.log(code, readFileSync(file.filePath, "utf8"));`;
 		);
 		expect({ status: result.status, stdout: result.stdout, stderr: result.stderr }).toEqual({
 			status: 0,
-			stdout: 'VALIDATION { "a": 1 }\n',
+			stdout: 'VALIDATION VALIDATION { "a": 1 }\n',
 			stderr: "",
 		});
 	});
@@ -218,6 +226,71 @@ console.log(code, readFileSync(file.filePath, "utf8"));`;
 		await expect(
 			file.update((current) => ({ ...current, region: Number.NaN })),
 		).rejects.toMatchObject({ code: "VALIDATION" });
+	});
+
+	it("update hands a format's stringify a key the next document holds as undefined, and leaves out one it omits", async () => {
+		let parsed: StoreFileObject = { k: 1 };
+		let written: StoreFileObject = {};
+		const file = lockedFile({
+			dirPath: tempDir,
+			name: "doc",
+			lock: fileLock(),
+			format: {
+				extension: "conf",
+				parse: () => parsed,
+				stringify: (document) => {
+					written = { ...document };
+					return "x\n";
+				},
+			},
+		});
+		await writeFile(file.filePath, "x\n");
+		await file.update(() => ({ k: undefined, n: 2 }));
+		expect(Object.hasOwn(written, "k")).toBe(true);
+		expect(written).toStrictEqual({ k: undefined, n: 2 });
+		await file.update(() => ({ n: 2 }));
+		expect(Object.hasOwn(written, "k")).toBe(false);
+		parsed = { n: 2 };
+		await file.update(() => ({ n: 2, k: undefined }));
+		expect(Object.hasOwn(written, "k")).toBe(true);
+	});
+
+	it("with a format, reads each value the format parsed once, and checks every key patch sets", async () => {
+		let parsed: StoreFileObject = {};
+		let writes = 0;
+		const file = lockedFile({
+			dirPath: tempDir,
+			name: "doc",
+			lock: fileLock(),
+			format: {
+				extension: "conf",
+				parse: () => parsed,
+				stringify: () => {
+					writes += 1;
+					return "x\n";
+				},
+			},
+		});
+		await writeFile(file.filePath, "x\n");
+		// A value the format computes on each read, not one JSON keeps.
+		parsed = {
+			get when() {
+				return new Date(0);
+			},
+		};
+		await file.patch({});
+		await file.patch({ region: "eu" });
+		await file.update((current) => ({ ...current, region: "us" }));
+		expect(writes).toBe(2);
+		parsed = { n: Number.NaN };
+		await file.patch({ region: "eu" });
+		await file.update((current) => ({ ...current, region: "us" }));
+		expect(writes).toBe(4);
+		await expect(file.patch({ n: Number.NaN, region: "eu" })).rejects.toMatchObject({
+			code: "VALIDATION",
+			details: { issues: [expect.objectContaining({ path: "n" })] },
+		});
+		expect(writes).toBe(4);
 	});
 
 	it("rejects with what the format's stringify throws, and malformed text with PARSE", async () => {
