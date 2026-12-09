@@ -20,7 +20,7 @@ function _rawRequiredVariadic() {
 	}
 }
 
-async function _parseValueInfersAsTheFlagWould() {
+async function _parseValueInfersAsTheFlagWould(numbers: StandardSchema<number, number>) {
 	const level = await parseValue({ type: "string", choices: ["debug", "info"] }, "info", "LEVEL");
 	type _literal = Expect<Equal<typeof level, { value: "debug" | "info" | undefined }>>;
 	const port = await parseValue({ type: "number", default: 1 }, undefined, "PORT");
@@ -41,13 +41,6 @@ async function _parseValueInfersAsTheFlagWould() {
 	await parseValue({ type: "string", parse: async (raw: string) => raw }, "x", "KEY");
 	// @ts-expect-error -- a definition has no such property
 	await parseValue({ type: "string", requried: true }, "x", "KEY");
-	const numbers: StandardSchema<number, number> = {
-		"~standard": {
-			version: 1,
-			vendor: "crust-test",
-			validate: (value) => ({ value: Number(value) }),
-		},
-	};
 	// @ts-expect-error -- the schema receives the text, which its input does not accept
 	await parseValue({ type: "string", schema: numbers }, "1", "KEY");
 }
