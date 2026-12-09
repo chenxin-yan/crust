@@ -7,6 +7,9 @@ import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { hasBun, startupBudget } from "../../crust/tests/perf-budget.ts";
 
+// Both entries: the file reader comes from `@crustjs/store/file`, the paths from the root.
+const STORE = ["@crustjs/store", "@crustjs/store/file"];
+
 describe.skipIf(!hasBun)("a built CLI", () => {
 	const acme = startupBudget({
 		name: "config",
@@ -17,7 +20,7 @@ describe.skipIf(!hasBun)("a built CLI", () => {
 	beforeAll(() => vi.stubEnv("ACME_ORG", undefined));
 
 	it("does not load the store for a command that uses no setting", () => {
-		expect(acme.expectRun(["ping"], { doesNotLoad: ["@crustjs/store"] }).stdout).toBe("pong\n");
+		expect(acme.expectRun(["ping"], { doesNotLoad: STORE }).stdout).toBe("pong\n");
 	});
 
 	// The fixture's settings are all `both`, so no file can warn of one, and a run keeps no state.
@@ -32,12 +35,12 @@ describe.skipIf(!hasBun)("a built CLI", () => {
 	it("does not load the store for a setting its variable gave", () => {
 		const { stdout } = acme.expectRun(["show"], {
 			env: { ACME_ORG: "acme-corp" },
-			doesNotLoad: ["@crustjs/store"],
+			doesNotLoad: STORE,
 		});
 		expect(stdout).toBe("org=acme-corp\n");
 	});
 
 	it("loads the store when a setting comes from the files", () => {
-		expect(acme.expectRun(["show"], { loads: ["@crustjs/store"] }).stdout).toBe("org=undefined\n");
+		expect(acme.expectRun(["show"], { loads: STORE }).stdout).toBe("org=undefined\n");
 	});
 });
