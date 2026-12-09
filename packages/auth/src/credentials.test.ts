@@ -413,6 +413,18 @@ describe("credentials file", () => {
 });
 
 describe("identity lock", () => {
+	it("refuses a lockTimeoutMs that is not a finite number of at least 0, naming lockTimeoutMs", () => {
+		for (const lockTimeoutMs of [-1, Number.NaN]) {
+			expect(() => credentialStore({ app: "acme", lockTimeoutMs })).toThrow(
+				expect.objectContaining({
+					code: "oauth-config",
+					reason: "invalid-option",
+					message: expect.stringContaining("lockTimeoutMs"),
+				}),
+			);
+		}
+	});
+
 	it("fails at its deadline while a live process holds the lock, naming the file and the manual step", async () => {
 		const w = world({ lockTimeoutMs: 200 });
 		const source = w.source();

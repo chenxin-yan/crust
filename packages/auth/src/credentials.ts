@@ -1,5 +1,5 @@
 import { CrustStoreError, lockedFile, stateDir, strictLock, withLock } from "@crustjs/store";
-import type { StoreFileObject } from "@crustjs/store";
+import type { StoreFileObject, StoreLock } from "@crustjs/store";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
@@ -548,11 +548,19 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 	const pathModule = process.getBuiltinModule("node:path");
 	const name = options.name ?? "credentials";
 	const dir = stateDir(options.app);
-	const file = lockedFile({
-		dirPath: dir,
-		name,
-		lock: strictLock({ timeoutMs: options.lockTimeoutMs }),
-	});
+	let lock: StoreLock;
+	try {
+		lock = strictLock({ timeoutMs: options.lockTimeoutMs });
+	} catch (error) {
+		if (!(error instanceof CrustStoreError && error.is("DEFINITION"))) {
+			throw error;
+		}
+		throw new OAuthConfigError(
+			"invalid-option",
+			`lockTimeoutMs must be a finite number of milliseconds, at least 0: got ${String(options.lockTimeoutMs)}`,
+		);
+	}
+	const file = lockedFile({ dirPath: dir, name, lock });
 	const path = file.filePath;
 
 	const read = async () => {
