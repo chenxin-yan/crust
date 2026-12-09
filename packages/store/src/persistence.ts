@@ -62,7 +62,7 @@ export interface WriteJsonOptions {
  * put there, and it is read whole into memory; 16 MiB is far above any settings, state or cache
  * document, and is the limit Crust already sets on a user-supplied file (`api preview --body @file`).
  */
-export const MAX_FILE_BYTES: number = 16 * 1024 * 1024;
+const MAX_FILE_BYTES: number = 16 * 1024 * 1024;
 
 function notRegularFile(filePath: string): CrustStoreError {
 	return new CrustStoreError("PATH", `Store file is not a regular file: ${filePath}`, {
