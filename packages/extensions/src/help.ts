@@ -40,7 +40,13 @@ export async function renderHelp(
 	const { renderHelpText } = await import("./help-render.ts");
 	const output = options?.output;
 	// A given stream that reports no `isTTY`, as a redirected Node.js stream does, is no terminal.
-	return renderHelpText(command, path, HELP, options?.columns, output && output.isTTY === true);
+	return renderHelpText(
+		command,
+		path,
+		HELP,
+		options?.columns,
+		output === undefined ? undefined : output.isTTY === true,
+	);
 }
 
 const helpFlags = {
