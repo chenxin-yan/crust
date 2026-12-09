@@ -27,7 +27,7 @@ import testingPackage from "../../testing/package.json";
 import type { RunProcessResult } from "../../utils/src/process.ts";
 import packageJson from "../package.json";
 import { app } from "../src/index.ts";
-import { jsonObject, readJsonObject } from "./helpers.ts";
+import { jsonObject, jsonString, readJsonObject } from "./helpers.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const builtCliPath = join(packageRoot, ".crust", "root", "bin", "create-crust.js");
@@ -99,7 +99,7 @@ const expectManifest = (text: string, runtime: string, artifact: string) => {
 			"@crustjs/testing": `^${testingPackage.version}`,
 			[`@types/${runtime}`]: { bun: "^1.4.0", node: "^24" }[runtime],
 		},
-		engines: { [runtime]: corePackage.engines[runtime as keyof typeof corePackage.engines] },
+		engines: { [runtime]: jsonString(corePackage, "engines", runtime) },
 	});
 	// Only a Node binary needs the backend Crust builds it with, at the versions Crust pins.
 	const { tsdown, "@tsdown/exe": tsdownExe } = crustPackage.devDependencies;
