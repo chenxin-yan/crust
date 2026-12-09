@@ -280,14 +280,15 @@ describe("renderManPageMdoc", () => {
 				{
 					title: "Setup",
 					literal: true,
-					body: "# bash, in ~/.bashrc\nsource <(demo completion bash)",
+					// CRLF, as a Windows editor writes it: the continuation's backslash must end its line.
+					body: "# bash, in ~/.bashrc\r\nsource <(demo completion \\\r\n  bash)",
 				},
 			],
 		}).action(() => {});
 		const mdoc = renderManPageMdoc({ root: await app.snapshot(), section: 1 });
 
 		expect(mdoc).toContain(
-			".Sh SETUP\n.Bd -literal -offset indent\n# bash, in ~/.bashrc\nsource <(demo completion bash)\n.Ed",
+			".Sh SETUP\n.Bd -literal -offset indent\n# bash, in ~/.bashrc\nsource <(demo completion \\e\n  bash)\n.Ed",
 		);
 	});
 

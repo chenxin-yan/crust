@@ -13,7 +13,8 @@ function escapeMdocBodyLine(line: string): string {
 	return /^[.']/.test(text) ? `\\&${text}` : text;
 }
 function bodyLines(text: string): Array<string> {
-	return text.split("\n").map(escapeMdocBodyLine);
+	// CRLF is one line break: a CR left on the line would become a space, after a continuation backslash too.
+	return text.split(/\r?\n/).map(escapeMdocBodyLine);
 }
 function byName(a: { readonly name: string }, b: { readonly name: string }): number {
 	return a.name.localeCompare(b.name);
