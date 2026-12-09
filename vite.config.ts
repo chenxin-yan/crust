@@ -38,7 +38,9 @@ export default defineConfig({
 		extends: [cloudflare],
 		env: cloudflare.env,
 		options: {
+			typeAware: true,
 			typeCheck: true,
+			reportUnusedDisableDirectives: "error",
 		},
 		plugins: ["node"],
 		jsPlugins: [
@@ -70,6 +72,9 @@ export default defineConfig({
 			],
 
 			"import/no-cycle": "error",
+			"typescript/consistent-type-exports": "error",
+			"typescript/no-deprecated": "error",
+			"typescript/prefer-optional-chain": "error",
 			"vite-plus/prefer-vite-plus-imports": "error",
 
 			// Vitest takes a failure message as the second argument.
@@ -78,6 +83,8 @@ export default defineConfig({
 		ignorePatterns: [
 			...cloudflare.ignorePatterns,
 			...sharedIgnorePatterns,
+			"**/dist/**",
+			"**/.crust/**",
 			"packages/create-crust/templates/base/",
 			// Type-checked by its test with TypeScript 7.1 and a content mapper, which lint does not run.
 			"packages/openapi/tests/fixtures/typed-client/",

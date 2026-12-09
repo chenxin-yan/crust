@@ -236,6 +236,7 @@ async function serverFactory(
 	snapshot: CommandSnapshot,
 	run: RunCommand,
 	options: McpServerOptions,
+	// oxlint-disable-next-line typescript/no-deprecated -- Low-level `Server` registers raw JSON Schema tool handlers directly instead of `McpServer`'s Zod wrapper.
 ): Promise<() => Server> {
 	const entries = toolEntriesFromSnapshot(snapshot, options);
 	const tools = entries.map(([tool]) => tool);
@@ -340,6 +341,7 @@ async function serverFactory(
 export async function createMcpServer(
 	app: AnyCrust,
 	options: McpServerOptions = {},
+	// oxlint-disable-next-line typescript/no-deprecated -- Low-level `Server` registers raw JSON Schema tool handlers directly instead of `McpServer`'s Zod wrapper.
 ): Promise<Server> {
 	return (await serverFactory(await app.snapshot(), runOf(app), options))();
 }

@@ -65,7 +65,7 @@ function detectDepth(
 	if (detectsTruecolor(colorTerm, term)) {
 		return "truecolor";
 	}
-	if (term !== undefined && term.toLowerCase().includes("256color")) {
+	if (term?.toLowerCase().includes("256color")) {
 		return "256";
 	}
 	return "16";
