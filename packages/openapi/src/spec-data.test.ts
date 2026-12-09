@@ -1023,6 +1023,19 @@ describe("spec data files", () => {
 			});
 			expect(seen).toEqual([failure]);
 		}
+		// A selected Renderer prints the error itself: a DOMException takes why as its own `message`.
+		const timedOut = new DOMException("timed out", "TimeoutError");
+		const failing = defineExtension("failing").setup(() => {
+			throw timedOut;
+		});
+		const acme = chained();
+		const app = new Crust("acme").extend(failing, json(), acme.extension).add(
+			...acme.commands,
+			defineCommand("ping", (cmd) => cmd.action(() => "pong")),
+		);
+		const asJson = await captureExecute(app, ["ping", "--json"]);
+		expect(JSON.parse(asJson.stderr)).toMatchObject({ message: missing.slice("Error: ".length) });
+		expect(asJson.exitCode).toBe(1);
 	});
 });
 

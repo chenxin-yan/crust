@@ -722,10 +722,17 @@ function apiExtension(
 				return undefined;
 			}
 			if (Error.isError(error)) {
+				// Defined, not assigned: a DOMException's `message` is a getter on its prototype, which an
+				// own property shadows.
 				try {
-					error.message = failure.message;
+					Object.defineProperty(error, "message", {
+						value: failure.message,
+						writable: true,
+						configurable: true,
+					});
 				} catch {
-					// A DOMException's or a frozen error's `message` cannot be written; the printer still shows why.
+					// A frozen error takes no property: a selected Renderer prints its own message, and
+					// without one the printer below still shows why.
 				}
 			}
 			return () => ctx.stderr(`Error: ${failure.message}`);
