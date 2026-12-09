@@ -483,28 +483,28 @@ importers:
   packages/create-crust:
     dependencies:
       '@crustjs/core':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../core
       '@crustjs/create':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../create
       '@crustjs/crust':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../crust
       '@crustjs/extensions':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../extensions
       '@crustjs/progress':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../progress
       '@crustjs/prompts':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../prompts
       '@crustjs/testing':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../testing
       '@crustjs/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
     devDependencies:
       vite-plus:
@@ -514,22 +514,22 @@ importers:
   packages/crust:
     dependencies:
       '@crustjs/completion':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../completion
       '@crustjs/extensions':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../extensions
       '@crustjs/man':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../man
       '@crustjs/skills':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../skills
       '@crustjs/style':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../style
       '@crustjs/utils':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../utils
       acorn:
         specifier: ^8.19.0

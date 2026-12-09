@@ -66,12 +66,12 @@
 		"test": "vp run test:task"
 	},
 	"dependencies": {
-		"@crustjs/completion": "workspace:^",
-		"@crustjs/extensions": "workspace:^",
-		"@crustjs/man": "workspace:^",
-		"@crustjs/skills": "workspace:^",
-		"@crustjs/style": "workspace:^",
-		"@crustjs/utils": "workspace:^",
+		"@crustjs/completion": "workspace:*",
+		"@crustjs/extensions": "workspace:*",
+		"@crustjs/man": "workspace:*",
+		"@crustjs/skills": "workspace:*",
+		"@crustjs/style": "workspace:*",
+		"@crustjs/utils": "workspace:*",
 		"acorn": "^8.19.0",
 		"verkit": "^0.5.0"
 	},
