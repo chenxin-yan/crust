@@ -377,6 +377,24 @@ describe("a setting only the project file may hold", () => {
 		expect(await config.get("entry")).toBe("src/main.ts");
 	});
 
+	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+		"names the project file when its folder cannot be searched, as one that cannot be read",
+		async () => {
+			const { config } = tool();
+			write(userFile(), { pager: "less" });
+			chmodSync(join(root, "repo"), 0o000);
+			try {
+				expect(await config.get("pager")).toBe("less");
+				await expect(config.get("entry")).rejects.toMatchObject({
+					code: "PARSE",
+					message: `Cannot read config file: ${join(root, "repo", "sub", "acme.config.json")}`,
+				});
+			} finally {
+				chmodSync(join(root, "repo"), 0o700);
+			}
+		},
+	);
+
 	it("fails list() only for a setting a broken file would have given", async () => {
 		const config = defineConfig({
 			name: "acme",

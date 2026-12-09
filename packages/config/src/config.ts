@@ -382,8 +382,13 @@ function nearest(file: string): string | undefined {
 	const { dirname, join } = process.getBuiltinModule("node:path");
 	const { lstatSync } = process.getBuiltinModule("node:fs");
 	for (let dir = process.cwd(); ; dir = dirname(dir)) {
-		if (lstatSync(join(dir, file), { throwIfNoEntry: false }) !== undefined) {
-			return join(dir, file);
+		const path = join(dir, file);
+		try {
+			if (lstatSync(path, { throwIfNoEntry: false }) !== undefined) {
+				return path;
+			}
+		} catch (error) {
+			throw fileError(error, path, "read");
 		}
 		if (dirname(dir) === dir) {
 			return undefined;
