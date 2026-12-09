@@ -106,6 +106,7 @@ autoload -Uz compinit || exit 1
 compinit -u -d "$TMPDIR/zcompdump" || exit 1
 fpath=(${shQuoteForZsh(tmpDir)} $fpath)
 source ${shQuoteForZsh(scriptPath)} || exit 1
+eval "$(<${shQuoteForZsh(scriptPath)})" || exit 1
 (( $+functions[_mycli] )) || exit 1
 [[ $_comps[mycli] == _mycli ]] || exit 1
 echo OK
@@ -360,14 +361,14 @@ print -rl -- \${(u)\${\${(M)\${(f)all//$'\\r'/}:#CAND:*}#CAND:}}
 		.toSorted();
 }
 
-/** compinit autoloads `_<bin>` from `$fpath`; its first call must complete, not only register. */
-describeIfZsh("renderZsh · autoloaded from $fpath", () => {
+/** compinit autoloads the file from `$fpath`; its first call must complete, not only register. */
+describeIfZsh.each(["_my-cli", "_my_cli"])("renderZsh · autoloaded from $fpath as %s", (fileName) => {
 	let tmpDir: string;
 	let scriptPath: string;
 
 	beforeAll(async () => {
 		tmpDir = await mkdtemp(join(tmpdir(), "zsh-autoload-"));
-		scriptPath = join(tmpDir, "_my-cli");
+		scriptPath = join(tmpDir, fileName);
 		await writeFile(scriptPath, renderZsh(fixture, "my-cli", "1.0.0"), "utf8");
 	});
 
@@ -384,7 +385,7 @@ describeIfZsh("renderZsh · autoloaded from $fpath", () => {
 fpath=(${shQuoteForZsh(tmpDir)} $fpath)
 autoload -Uz compinit && compinit -u -D || exit 1
 _arguments() { :; }
-_my-cli || exit 1
+${fileName} || exit 1
 print -r -- $_comps[my-cli]
 `;
 		const { exitCode, stdout, stderr } = await runBoundedProcess("zsh", ["-f", "-c", driver], {

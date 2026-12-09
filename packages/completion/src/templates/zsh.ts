@@ -314,10 +314,10 @@ export function renderZsh(
 
 		// Registers `_<ident>`, which differs from the autoloaded `_<bin>` when the
 		// name holds `-` or `.`. Sourcing only registers the helper; an autoload
-		// call must also answer the current request. `binName` is validated; the
-		// quotes are defence-in-depth.
+		// call, whatever the file is named, must also answer the current request.
+		// `binName` is validated; the quotes are defence-in-depth.
 		`compdef _${ident} ${bashSingleQuote(binName)}`,
-		`if [ "$funcstack[1]" = "_${binName}" ]; then`,
+		"if [[ ${zsh_eval_context[-1]} == loadautofunc ]]; then",
 		`\t_${ident} "$@"`,
 		"fi",
 	);
