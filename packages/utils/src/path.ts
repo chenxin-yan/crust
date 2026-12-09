@@ -114,11 +114,13 @@ function unlessMissing<T>(read: () => T): T | undefined {
  * `..` to the real directory a link leads to. With `followFinal` false a final symlink is visited
  * but not followed, as `rm` treats it. The walk stops at a missing entry.
  *
- * @throws {Error} after following 40 links, and on any filesystem error but a missing entry.
+ * @throws {Error} after following 40 links; when the filesystem finds `path` but the walk cannot
+ * reach it, as through an extended UNC root (`\\?\UNC\server\share`); and on any filesystem error
+ * but a missing entry.
  */
 export function walkPath(path: string, followFinal: boolean): PathWalk {
 	const pathModule = process.getBuiltinModule("node:path");
-	const { lstatSync, readlinkSync, realpathSync } = process.getBuiltinModule("node:fs");
+	const { lstatSync, readlinkSync, realpathSync, statSync } = process.getBuiltinModule("node:fs");
 	// The entry at the link-free `entryPath`, its final link not followed; undefined when missing.
 	const entryAt = (entryPath: string) => {
 		const stats = lstatSync(entryPath, { bigint: true, throwIfNoEntry: false });
@@ -207,6 +209,14 @@ export function walkPath(path: string, followFinal: boolean): PathWalk {
 		return current;
 	};
 	const real = walk("", path, followFinal);
+	// The filesystem finds what the walk could not reach, as through a root the walk does not take
+	// apart (`\\?\UNC\server\share`): which entries `path` passes through is then unknown.
+	if (
+		real === undefined &&
+		(followFinal ? statSync : lstatSync)(path, { throwIfNoEntry: false }) !== undefined
+	) {
+		throw new Error(`Cannot tell which entries resolving "${path}" passes through.`);
+	}
 	// A path ending in `..` names a directory the walk did not visit last.
 	return {
 		visited,

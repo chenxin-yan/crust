@@ -3,7 +3,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, parse, resolve, sep } from "node:path";
+import { join, parse, resolve, sep, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -167,6 +167,56 @@ describe("resolvesThrough and removalReaches", () => {
 		expect(removalReaches(tempRoot, root)).toBe(true);
 	});
 
+	it("refuses a path whose root it cannot take apart, such as an extended UNC path", () => {
+		// A share as Windows is assumed to answer for it: `\\?\UNC\server\share` is another spelling
+		// of `\\server\share`, and `\\?\UNC` alone names nothing. The path rules are Node's own.
+		const share = [
+			String.raw`\\server\share`,
+			String.raw`\\server\share\skills`,
+			String.raw`\\server\share\skills\authored`,
+		];
+		const lstatSync = (path: string) => {
+			const index = share.indexOf(
+				path.replace(/^\\\\\?\\UNC\\/i, String.raw`\\`).replace(/\\$/, ""),
+			);
+			return index === -1
+				? undefined
+				: { dev: 1n, ino: BigInt(index + 1), isDirectory: () => true, isSymbolicLink: () => false };
+		};
+		const getBuiltinModule = process.getBuiltinModule.bind(process);
+		vi.spyOn(process, "getBuiltinModule").mockImplementation((id: string) =>
+			id === "node:path"
+				? win32
+				: id === "node:fs"
+					? { lstatSync, statSync: lstatSync }
+					: getBuiltinModule(id),
+		);
+		const { platform } = process;
+		Object.defineProperty(process, "platform", { value: "win32" });
+		try {
+			expect(
+				removalReaches(
+					String.raw`\\server\share\skills`,
+					String.raw`\\server\share\skills\authored`,
+				),
+			).toBe(true);
+			expect(() =>
+				removalReaches(
+					String.raw`\\?\UNC\server\share\skills`,
+					String.raw`\\server\share\skills\authored`,
+				),
+			).toThrow("Cannot tell");
+			expect(() =>
+				removalReaches(
+					String.raw`\\server\share\skills`,
+					String.raw`\\?\UNC\server\share\skills\authored`,
+				),
+			).toThrow("Cannot tell");
+		} finally {
+			Object.defineProperty(process, "platform", { value: platform });
+		}
+	});
+
 	it("reaches the directory a path ending in .. names", () => {
 		mkdirSync(join(tempRoot, "a", "b"), { recursive: true });
 		mkdirSync(join(tempRoot, "a", "c"));
@@ -221,7 +271,9 @@ describe("resolvesThrough and removalReaches", () => {
 			mkdirSync(join(tempRoot, "kept"));
 			symlinkSync("kept", join(tempRoot, "link"));
 			const fs = process.getBuiltinModule("node:fs");
+			// Another process removes the link between the walk's lstat and its readlink.
 			const readlink = vi.spyOn(fs, "readlinkSync").mockImplementation(() => {
+				rmSync(join(tempRoot, "link"));
 				throw Object.assign(new Error("ENOENT: no such file or directory"), { code: "ENOENT" });
 			});
 
@@ -229,6 +281,7 @@ describe("resolvesThrough and removalReaches", () => {
 			expect(reached).toBeUndefined();
 			expect(visited.at(-1)?.path).toBe(join(tempRoot, "link"));
 
+			symlinkSync("kept", join(tempRoot, "link"));
 			readlink.mockImplementation(() => {
 				throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
 			});
