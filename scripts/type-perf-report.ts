@@ -247,7 +247,7 @@ export function generateConsumerSource(
 	return lines.join("\n");
 }
 
-export function generateConsumerFixture(
+function generateConsumerFixture(
 	outputDir: string,
 	rootDir: string,
 	size: number,

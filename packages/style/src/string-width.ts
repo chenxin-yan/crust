@@ -62,7 +62,7 @@ function isZeroWidth(code: number): boolean {
  * Matches `Bun.stringWidth` for common terminal text (ASCII, ANSI, CJK, emoji,
  * combining marks); exotic clusters may measure differently.
  */
-export function stringWidthJs(input: string): number {
+function stringWidthJs(input: string): number {
 	// Printable ASCII, raw or once ANSI is stripped, has one column per code unit;
 	// controls and non-ASCII still need grapheme segmentation.
 	if (!nonPrintableAscii.test(input)) {

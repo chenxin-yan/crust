@@ -55,7 +55,7 @@ export type LockedMutations<Config> = Pick<
 >;
 
 /** @internal */
-export interface StoreLockRuntime {
+interface StoreLockRuntime {
 	/** A strict lock's store is private whatever `access` says. */
 	readonly private: boolean;
 	/** Runs before every read: a strict lock's directory and link checks. */

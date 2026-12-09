@@ -15,7 +15,7 @@ import {
 /** Response body cap for every authorization-server request. */
 export const MAX_RESPONSE_BYTES: number = 1024 * 1024;
 /** Discovery, token and device requests. */
-export const REQUEST_TIMEOUT_MS = 30_000;
+const REQUEST_TIMEOUT_MS = 30_000;
 /** Revocation requests. */
 export const REVOCATION_TIMEOUT_MS = 10_000;
 

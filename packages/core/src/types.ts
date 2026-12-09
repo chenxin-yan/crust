@@ -18,7 +18,7 @@ export type Awaitable<T> = T | Promise<T>;
  */
 // oxlint-disable-next-line typescript/no-empty-object-type -- only `{}` both satisfies record constraints and drops out of intersections: `Record<never, never>` stays in them, and `unknown` satisfies no record.
 export type NoKeys = {};
-export type Simplify<T> = { [K in keyof T]: T[K] };
+type Simplify<T> = { [K in keyof T]: T[K] };
 
 /**
  * One invocation's standard output or standard error. Call it to write `text` and a newline.
@@ -719,7 +719,7 @@ export type ExclusiveMemberDef = {
  * // flags.scope: { flag: "org-id"; value: string } | { flag: "all" }
  * ```
  */
-export interface ExclusiveFlagDef extends NoRange, FlagExtras, NoValueFlagExtras {
+interface ExclusiveFlagDef extends NoRange, FlagExtras, NoValueFlagExtras {
 	type: "exclusive";
 	/** When `true`, one member must be given */
 	required?: true | undefined;

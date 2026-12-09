@@ -6,7 +6,7 @@
  * Protocol error codes kept verbatim from an authorization server; any other code becomes
  * `"unknown"`. RFC 6749 §4.1.2.1 and §5.2, RFC 8628 §3.5, RFC 8707 §2, RFC 7009 §2.2.1.
  */
-export const OAUTH_ERROR_CODES = [
+const OAUTH_ERROR_CODES = [
 	"invalid_request",
 	"unauthorized_client",
 	"access_denied",

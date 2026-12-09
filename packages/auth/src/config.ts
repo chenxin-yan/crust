@@ -20,7 +20,7 @@ function option(message: string): OAuthConfigError {
  * so it must also be what a browser sends: a path URL serialization leaves unchanged
  * (no non-ASCII or characters a browser percent-encodes).
  */
-export function checkRedirectPath(path: unknown): string {
+function checkRedirectPath(path: unknown): string {
 	if (
 		typeof path !== "string" ||
 		!path.startsWith("/") ||

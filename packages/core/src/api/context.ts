@@ -25,13 +25,7 @@ import type {
 	IsClosedName,
 	UnionToIntersection,
 } from "../validation/shared.ts";
-import {
-	carryContextRuntime,
-	contextNameOf,
-	contextSources,
-	definingOf,
-	sealHandle,
-} from "./context-keys.ts";
+import { carryContextRuntime, contextSources, definingOf, sealHandle } from "./context-keys.ts";
 import type { Defining, DefiningOf } from "./context-keys.ts";
 
 /** Upper bound for phantom name-to-value context maps. */
@@ -39,8 +33,8 @@ export type ContextMap = object;
 
 declare const contextProof: unique symbol;
 
-export type { Defining, DefiningOf };
-export { contextNameOf, contextSources, definingOf, sealHandle };
+export type { DefiningOf };
+export { contextSources, definingOf };
 
 /** @internal A value whose defining data is the sealed value itself. */
 type Sealed<T> = T & Defining<Sealed<T>>;
@@ -291,7 +285,7 @@ export type ContextUseFlags<
 				: AppendedFlags<Acc, FlagsDef>;
 
 /** The Contexts a `.use()` reads: their values and their dependencies', transitively. */
-export type ContextDependencies<Use extends ReadonlyArray<AnyContextFactory>> =
+type ContextDependencies<Use extends ReadonlyArray<AnyContextFactory>> =
 	IsStaticTuple<Use> extends true
 		? FactoriesOutput<Use> & FactoriesDeps<Use>
 		: Record<string, ContextValue>;

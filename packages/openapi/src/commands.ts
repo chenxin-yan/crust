@@ -328,7 +328,7 @@ export async function operationRequest(
 }
 
 /** The output JSON Schema a planned command advertises: its known result schema, when it can stand alone. */
-export function advertisedOutput(spec: SpecDocument, plan: CommandPlan): JsonObject | undefined {
+function advertisedOutput(spec: SpecDocument, plan: CommandPlan): JsonObject | undefined {
 	return plan.outputSchema === undefined
 		? undefined
 		: record(standaloneSchema(spec, plan.outputSchema));

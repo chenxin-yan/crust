@@ -5,7 +5,7 @@ import type { ValidateFn } from "./types.ts";
 type ValidationResult<Output> = { ok: true; value: Output } | { ok: false; error: string };
 
 /** @internal Validate a value through a Standard Schema, returning the schema's output. */
-export async function validateWithSchema<Output>(
+async function validateWithSchema<Output>(
 	schema: StandardSchema<unknown, Output>,
 	value: string,
 ): Promise<ValidationResult<Output>> {

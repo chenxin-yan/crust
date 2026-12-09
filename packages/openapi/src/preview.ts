@@ -17,7 +17,7 @@ import type { OperationRequest } from "./request.ts";
  * adds. Credential headers given on the command line are `<redacted>`; a bound value is the
  * placeholder `{name}`, its name listed in `bound`.
  */
-export interface ApiPreview {
+interface ApiPreview {
 	readonly method: string;
 	/** The absolute URL with its query. */
 	readonly url: string;

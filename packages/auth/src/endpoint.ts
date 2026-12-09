@@ -112,7 +112,7 @@ export function checkUrl(
 }
 
 /** Decoded query names of `url`, each at most once and none of them `reserved`. */
-export function queryNames(url: URL, what: string, reserved: ReadonlySet<string>): Set<string> {
+function queryNames(url: URL, what: string, reserved: ReadonlySet<string>): Set<string> {
 	const names = new Set<string>();
 	for (const name of url.searchParams.keys()) {
 		if (reserved.has(name)) {

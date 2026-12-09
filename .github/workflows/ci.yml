@@ -31,6 +31,9 @@ jobs:
       - name: Type check
         run: pnpm run check:types
 
+      - name: Unused files, exports, and dependencies
+        run: pnpm run knip
+
   test:
     name: Test (${{ matrix.label }})
     strategy:

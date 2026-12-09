@@ -107,7 +107,7 @@ export type StartupBudget = {
 	external?: ReadonlyArray<string>;
 };
 
-export type StartupRun = {
+type StartupRun = {
 	env?: Record<string, string | undefined>;
 	/** Packages or `node:` built-ins the command must load. */
 	loads?: ReadonlyArray<string>;

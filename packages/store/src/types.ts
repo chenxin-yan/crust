@@ -355,6 +355,7 @@ export type ByLock<L, Locked, Unlocked> = [L extends undefined ? true : never] e
 	? Locked
 	: Unlocked;
 
+// @public The store page's type table reads this by name; nothing imports it.
 /** The options of {@link createStore}, each documented; {@link CreateStoreOptions} adds that `lock` is required of a store typed as locked. */
 export interface StoreOptions<F extends FieldsDef, L extends StoreLock | undefined = undefined> {
 	/**

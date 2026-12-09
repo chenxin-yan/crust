@@ -1,0 +1,30 @@
+{
+	"$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+	// System tools the tests and tasks spawn; no package provides them.
+	"ignoreBinaries": ["cmdkey", "dbus-daemon", "mise", "openssl"],
+	// A pattern or exception here that no longer matches anything fails the run.
+	"treatConfigHintsAsErrors": true,
+	"workspaces": {
+		".": {
+			// `vp pack` loads these by name for the `publint` and `attw` options in vite.shared.ts.
+			"ignoreDependencies": ["@arethetypeswrong/core", "publint"],
+		},
+		"apps/docs": {
+			// The pages embed the examples as text (`<include>`), which is not an import.
+			"entry": ["examples/**/*.ts"],
+		},
+		"packages/*": {
+			// `entry` replaces the default. The rest are programs the tests spawn by path.
+			"entry": ["src/index.ts", "tests/fixtures/**/*.ts", "tests/*-fixture.ts"],
+		},
+		"packages/create-crust": {
+			// The scaffolded project's files: they import what that project installs.
+			"ignore": ["templates/**"],
+		},
+		"scripts": {
+			"entry": ["package-size-fixtures/*.mjs", "smoke-runtimes/smoke.mjs"],
+			// The tests import `packages/crust` sources by path; this builds what those import first.
+			"ignoreDependencies": ["@crustjs/crust"],
+		},
+	},
+}
