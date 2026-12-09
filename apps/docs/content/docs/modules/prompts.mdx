@@ -150,7 +150,7 @@ const url = "https://example.com/login";
 if (!(await openUrl(url))) console.error(`Open ${url} in your browser.`);
 ```
 
-`openUrl(url)` opens an `http` or `https` URL with the system launcher: `open` on macOS, `xdg-open`, or `rundll32 url.dll,FileProtocolHandler` on Windows. The URL is one argument, never passed through a shell, so `&` stays part of it. It resolves `true` when a launcher started and `false` when the URL is refused (another scheme, or control characters) or no launcher could start; it never throws. Always print the URL too, for a user without a browser. [`openBrowser()`](/docs/modules/auth#opening-the-browser) in `@crustjs/auth` is the same launcher with a stricter rule for URLs.
+`openUrl(url)` opens an `http` or `https` URL with the system launcher: `open` on macOS, `xdg-open`, or `rundll32 url.dll,FileProtocolHandler` on Windows. The URL is one argument, never passed through a shell, so `&` stays part of it. It resolves `true` when a launcher started and `false` when the URL is refused (another scheme, or control characters) or no launcher could start; it never throws. Always print the URL too, for a user without a browser. [`openBrowser()`](/docs/modules/auth#opening-the-browser) in `@crustjs/auth/oauth` is the same launcher with a stricter rule for URLs.
 
 ## Validation
 
