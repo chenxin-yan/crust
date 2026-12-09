@@ -268,17 +268,14 @@ describe("updateNotifier post-run hook", () => {
 	let stderrChunks: Array<string>;
 	let stderrIsTTY: boolean;
 	let cachedState: UpdateNotifierState | undefined;
-	let tempDirs: Array<string>;
+	let stateHome: string;
 
 	beforeEach(async () => {
 		cachedState = undefined;
-		tempDirs = [];
-
 		// Default-on built-in cache writes to stateDir(); sandbox it per test so
 		// suites that don't care about caching never touch the real user state dir.
 		// stateDir() reads XDG_STATE_HOME on Linux and macOS, LOCALAPPDATA on Windows.
-		const stateHome = await mkdtemp(resolvePath(tmpdir(), "crust-update-notifier-state-"));
-		tempDirs.push(stateHome);
+		stateHome = await mkdtemp(resolvePath(tmpdir(), "crust-update-notifier-state-"));
 		vi.stubEnv("XDG_STATE_HOME", stateHome);
 		vi.stubEnv("LOCALAPPDATA", stateHome);
 		// resolvePath(): stateDir() ignores a relative variable, as from a relative TMPDIR, and
@@ -298,7 +295,7 @@ describe("updateNotifier post-run hook", () => {
 		globalThis.fetch = originalFetch;
 		vi.unstubAllEnvs();
 		vi.restoreAllMocks();
-		await Promise.all(tempDirs.map((dir) => rm(dir, { recursive: true, force: true })));
+		await rm(stateHome, { recursive: true, force: true });
 	});
 
 	function getOutput() {
@@ -309,12 +306,8 @@ describe("updateNotifier post-run hook", () => {
 	 * Points the state directory's variables at a plain file so any built-in cache read/write
 	 * fails loudly; returns the file path to assert it stays untouched.
 	 */
-	async function makeUnusableStateHome(label: string): Promise<string> {
-		const stateHomeFile = join(
-			await mkdtemp(resolvePath(tmpdir(), `crust-update-notifier-${label}-`)),
-			"not-a-directory",
-		);
-		tempDirs.push(join(stateHomeFile, ".."));
+	async function makeUnusableStateHome(): Promise<string> {
+		const stateHomeFile = join(stateHome, "not-a-directory");
 		await writeFile(stateHomeFile, "unchanged");
 		vi.stubEnv("XDG_STATE_HOME", stateHomeFile);
 		vi.stubEnv("LOCALAPPDATA", stateHomeFile);
@@ -759,7 +752,7 @@ describe("updateNotifier post-run hook", () => {
 		});
 
 		it("does not read or write the built-in cache when cache is false", async () => {
-			const stateHomeFile = await makeUnusableStateHome("disabled");
+			const stateHomeFile = await makeUnusableStateHome();
 			const fetchFn = mockRegistryResponse("2.0.0");
 
 			await runNotifier({ cache: false });
@@ -774,7 +767,7 @@ describe("updateNotifier post-run hook", () => {
 		});
 
 		it("uses a custom adapter without touching the built-in store", async () => {
-			const stateHomeFile = await makeUnusableStateHome("custom");
+			const stateHomeFile = await makeUnusableStateHome();
 			mockRegistryResponse("2.0.0");
 
 			await runNotifier({ cache: { adapter: memoryCache } });
