@@ -120,7 +120,7 @@ Keys in the file that `fields` does not declare are never returned by `read()`. 
 - `patch()` rejects with `VALIDATION` (`operation: "patch"`) and writes nothing when `change` returns anything but a plain object or `undefined`, such as an array or a promise, when a value would not survive a JSON round trip, or when the file would be larger than 16 MiB. For JSON every value of the file is checked, so a file that already holds one JSON cannot write back, such as `1e400`, is not saved; with a [`format`](#formats), only the keys `change` returns are, and values the format parsed are passed back to its `stringify`. An error `stringify` throws rejects as thrown.
 - `remove()` deletes the file under the lock; no file is not an error, and a missing directory is not created.
 - `patch()` and `remove()` take `{ signal }`, as a store's mutations do.
-- With `strictLock()`, every [strict lock](#strict-lock) rule applies: a link, also a link to nothing, is refused by every operation, the directory and the file are checked before `read()` and `patch()` use them, and the file is written with mode `0600` and as the current user's, in a `0700` directory if the write creates it. An existing directory you own that others cannot write to, such as one with mode `0755`, is used as it is. With `fileLock()`, a replaced file keeps its mode.
+- With `strictLock()`, the [strict lock](#strict-lock) rules and its [file permissions](#secret-files) apply as for a store. With `fileLock()`, a replaced file keeps its mode.
 
 ## Formats
 
