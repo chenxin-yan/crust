@@ -1,3 +1,5 @@
+import { isErrnoException } from "./error.ts";
+
 /** Returns whether child is parent itself or lies below it. */
 export function isWithin(parent: string, child: string): boolean {
 	const pathModule = process.getBuiltinModule("node:path");
@@ -153,7 +155,17 @@ export function walkPath(path: string, followFinal: boolean): PathWalk {
 			if (++links > MAX_LINKS) {
 				throw new Error(`Too many symbolic links resolving "${path}".`);
 			}
-			const reached = walk(current, readlinkSync(entry), true);
+			let link: string;
+			try {
+				link = readlinkSync(entry);
+			} catch (error) {
+				// Removed since `visit` saw it.
+				if (isErrnoException(error) && error.code === "ENOENT") {
+					return undefined;
+				}
+				throw error;
+			}
+			const reached = walk(current, link, true);
 			if (reached === undefined) {
 				return undefined;
 			}

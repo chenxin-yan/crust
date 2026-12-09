@@ -192,6 +192,24 @@ describe("resolvesThrough and removalReaches", () => {
 			}
 		});
 
+		it("stops at a link removed before it is read, and reports any other error", () => {
+			mkdirSync(join(tempRoot, "kept"));
+			symlinkSync("kept", join(tempRoot, "link"));
+			const fs = process.getBuiltinModule("node:fs");
+			const readlink = vi.spyOn(fs, "readlinkSync").mockImplementation(() => {
+				throw Object.assign(new Error("ENOENT: no such file or directory"), { code: "ENOENT" });
+			});
+
+			const { visited, reached } = walkPath(join(tempRoot, "link"), true);
+			expect(reached).toBeUndefined();
+			expect(visited.at(-1)?.path).toBe(join(tempRoot, "link"));
+
+			readlink.mockImplementation(() => {
+				throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+			});
+			expect(() => walkPath(join(tempRoot, "link"), true)).toThrow("EACCES");
+		});
+
 		it("gives up on a link cycle instead of recursing forever", () => {
 			symlinkSync(join(tempRoot, "b"), join(tempRoot, "a"));
 			symlinkSync(join(tempRoot, "a"), join(tempRoot, "b"));
