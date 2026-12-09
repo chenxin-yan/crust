@@ -963,14 +963,14 @@ describe("spec data files", () => {
 				exitCode,
 			});
 		}
-		// An Extension extended before claims a failure first: `didYouMean()` reports the unknown command.
+		// Whatever the `.extend()` order: `didYouMean()` prints nothing itself.
 		const late = chained();
-		const suggested = await captureExecute(
-			new Crust("acme").extend(didYouMean(), late.extension).add(...late.commands),
-			["users", "list-users"],
-		);
-		expect(suggested.exitCode).toBe(2);
-		expect(suggested.stderr).not.toContain("api:");
+		const lateApp = new Crust("acme").extend(didYouMean(), late.extension).add(...late.commands);
+		expect(await captureExecute(lateApp, ["users", "list-users"])).toEqual({
+			stdout: "",
+			stderr: `${missing}\n`,
+			exitCode: 2,
+		});
 	});
 });
 

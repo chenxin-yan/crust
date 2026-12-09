@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { Crust, defineExtension } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -47,7 +47,17 @@ describe("noColor", () => {
 
 		expect(runB.exitCode).toBe(1);
 		expect(ranB).toBe(false);
-		expect(runB.stderr).toContain("cannot start a --color run while a --no-color run is in flight");
+		expect(runB.stderr).toBe(
+			"Error: noColor: cannot start a --color run while a --no-color run is in flight (or vice versa); opposing overlapping runs share process.env\n",
+		);
+		expect(process.env.FORCE_COLOR).toBe("3");
+		expect(process.env.NO_COLOR).toBeUndefined();
+		// A failure before setup still prints, in the colors A set.
+		expect(await captureExecute(appB, ["--bogus", "--no-color"])).toEqual({
+			stdout: "",
+			stderr: 'Error: Unknown flag "--bogus"\n',
+			exitCode: 2,
+		});
 		expect(process.env.FORCE_COLOR).toBe("3");
 		expect(process.env.NO_COLOR).toBeUndefined();
 
@@ -84,6 +94,31 @@ describe("noColor", () => {
 		expect((await runA).exitCode).toBe(0);
 		expect(process.env.FORCE_COLOR).toBeUndefined();
 		expect(process.env.NO_COLOR).toBe("1");
+	});
+
+	it("noColor applies a typed flag while a failure prints, also one that came before its setup", async () => {
+		const seen: Array<string | undefined> = [];
+		const observer = defineExtension("observer").onError(
+			() => () => void seen.push(process.env.NO_COLOR),
+		);
+		const failingSetup = defineExtension("failing-setup").setup(() => {
+			throw new Error("setup failed");
+		});
+		for (const [app, argv] of [
+			[new Crust("app").extend(observer, noColor()).action(() => {}), ["--bogus", "--no-color"]],
+			[new Crust("app").extend(failingSetup, noColor(), observer).action(() => {}), ["--no-color"]],
+			[
+				new Crust("app").extend(noColor(), observer).action(() => {
+					throw new Error("boom");
+				}),
+				["--no-color"],
+			],
+		] as const) {
+			seen.length = 0;
+			await captureExecute(app, [...argv]);
+			expect(seen).toEqual(["1"]);
+			expect(process.env.NO_COLOR).toBeUndefined();
+		}
 	});
 
 	it("noColor overrides ambient FORCE_COLOR during help and restores it after", async () => {

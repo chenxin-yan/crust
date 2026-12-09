@@ -1,7 +1,6 @@
 import { CrustError, defineExtension } from "@crustjs/core";
-import type { ExtensionContext, ExtensionFactory, NoKeys, ParsedFlagValue } from "@crustjs/core";
+import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
 
-// A constant, not `noColor.id`: code that only renders must not keep the Extension's definition in a bundle.
 const NO_COLOR = "crust:no-color";
 
 // Overlapping execute() calls share process.env, so per-run snapshots would
@@ -64,30 +63,8 @@ function applyColorFlag(flagValue: boolean): () => void {
 	};
 }
 
-/**
- * Run `render` under the `--color` or `--no-color` the command line gave, for output printed after
- * a failure that ended the run before `noColor()`'s setup applied the flag. The last one typed wins.
- */
-export async function withTypedColorFlag<T>(
-	context: ExtensionContext,
-	render: () => Promise<T>,
-): Promise<T> {
-	const flags: Readonly<Record<string, ParsedFlagValue>> = context.flags;
-	const flagValue = flags.color;
-	if (
-		context.command.flags.color?.extension !== NO_COLOR ||
-		typeof flagValue !== "boolean" ||
-		context.sources.flags.color !== "argv"
-	) {
-		return render();
-	}
-	const restore = applyColorFlag(flagValue);
-	try {
-		return await render();
-	} finally {
-		restore();
-	}
-}
+/** Invocations whose setup ran, so their flag is applied, or was refused, once. */
+const setUp = /* @__PURE__ */ new WeakSet<ExtensionContext>();
 
 /**
  * Adds a recursive `--color` / `--no-color` flag pair that scopes the
@@ -108,16 +85,31 @@ export async function withTypedColorFlag<T>(
  * both `--no-color`); the ambient values are restored once all runs finish.
  * An overlapping run with the opposing flag throws a `CrustError` in
  * `setup`, because the env is process-global and cannot hold both values.
+ * A failure that ends the run before `setup`, such as an unknown command,
+ * still prints under the flag the command line gave.
  */
 export const noColor: ExtensionFactory<[], NoKeys, [], typeof colorFlags> =
 	/* @__PURE__ */ defineExtension(NO_COLOR).factory((extension) =>
 		extension
 			.flags(colorFlags)
-			// A setup, so the variables apply before any handler renders (`--help --no-color`).
+			// A setup, so the variables apply before any flag handler renders.
 			.setup((context) => {
+				setUp.add(context);
 				const flagValue = context.flags.color;
 				if (flagValue === true || flagValue === false) {
 					context.defer(applyColorFlag(flagValue));
+				}
+			})
+			// Routing or reading argv failed, or an earlier setup threw: what prints follows the flag too.
+			.onError((_error, context) => {
+				const flagValue = context.flags.color;
+				if (setUp.has(context) || (flagValue !== true && flagValue !== false)) {
+					return;
+				}
+				try {
+					context.defer(applyColorFlag(flagValue));
+				} catch {
+					// An opposing run is in flight: the failure prints in the colors the environment has.
 				}
 			}),
 	);

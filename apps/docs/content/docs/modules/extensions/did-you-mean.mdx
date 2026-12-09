@@ -11,9 +11,7 @@ description: Suggest the command or flag a mistyped name meant.
 
 ```sh
 $ my-cli deply
-Unknown command "deply". Did you mean "deploy"?
-
-Available commands: deploy
+Error: Unknown command "deply". Did you mean "deploy"?
 # exit code: 2
 
 $ my-cli deploy --forse
@@ -21,31 +19,29 @@ Error: Unknown flag "--forse". Did you mean "--force"?
 # exit code: 2
 ```
 
-`didYouMean()` presents `COMMAND_NOT_FOUND` errors in `execute()`. It suggests the visible sibling command closest to the typed name:
+`didYouMean()` adds a suggestion to the message of a `COMMAND_NOT_FOUND` error in `execute()`. It suggests the visible sibling command closest to the typed name:
 
 - Candidates are visible command names and their aliases; the suggestion always prints the canonical name.
 - A candidate matches a non-empty word when it starts with the typed text or is within two edits. Prefix matches rank first, then fewer edits, then alphabetically.
 
-Without a match, the message has no `Did you mean` part. Under [`--json`](/docs/modules/extensions/json), the suggestion is added to the error's message instead and `json()` prints the error, whatever the `.extend()` order and `mode`.
+Without a match, the message has no `Did you mean` part.
 
 It also suggests a flag for an unknown flag (`PARSE` with `details.reason === "unknown-flag"`):
 
 - Candidates are visible long spellings the command accepts: flag names, aliases of two or more characters, members of an [exclusive group](/docs/guide/arguments-and-flags#one-of-several-flags), and `no-<name>` for a negatable flag (also matched through `no-<alias>`), using the same matching rules.
 - One-character flags such as `-x` are not suggested for.
-- The suggestion is added to the error's message and renders as usual (or as JSON under [`--json`](/docs/modules/extensions/json), whatever the `.extend()` order). `mode` does not apply to flags.
+
+`didYouMean()` prints nothing itself: the error renders as any other, as Core's `Error:` line, as JSON under [`--json`](/docs/modules/extensions/json), or with the command's help under [`help({ onUnknownCommand: true })`](/docs/modules/extensions/help#options), whatever the `.extend()` order. The exit code stays 2.
 
 ## API
 
 ```ts
-new Crust("my-cli").extend(didYouMean({ mode: "help" }));
+import { didYouMean } from "@crustjs/extensions";
+
+new Crust("my-cli").extend(didYouMean());
 ```
 
-<auto-type-table
-  path="../../../../../../packages/extensions/src/did-you-mean.ts"
-  name="DidYouMeanOptions"
-/>
-
-The exit code stays 2 in both modes, and for a flag suggestion.
+`didYouMean()` takes no options.
 
 ## Limitations
 

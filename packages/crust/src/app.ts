@@ -11,10 +11,10 @@ import { description, name, version as currentVersion } from "../package.json";
 export const crustBase = new Crust("crust", { description }).extend(
 	version(currentVersion),
 	updateNotifier({ currentVersion, packageName: name }),
-	didYouMean({ mode: "help" }),
+	didYouMean(),
 	json(),
 	completion({ version: currentVersion }),
 	man(),
 	skills({}),
-	help(),
+	help({ onUnknownCommand: true }),
 );

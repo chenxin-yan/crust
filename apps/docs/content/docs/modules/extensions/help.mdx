@@ -46,16 +46,29 @@ Global options:
 
 ## Options
 
-| Option    | Type      | Default | Description                                                                                                |
-| --------- | --------- | ------- | ---------------------------------------------------------------------------------------------------------- |
-| `command` | `boolean` | `false` | Add a `help [command...]` command: `my-cli help db migrate` prints what `my-cli db migrate --help` prints. |
+| Option             | Type      | Default | Description                                                                                                 |
+| ------------------ | --------- | ------- | ----------------------------------------------------------------------------------------------------------- |
+| `command`          | `boolean` | `false` | Add a `help [command...]` command: `my-cli help db migrate` prints what `my-cli db migrate --help` prints.  |
+| `onUnknownCommand` | `boolean` | `false` | After an unknown command, print the error, a blank line, and the help of the command the word was given to. |
+
+With `onUnknownCommand`, all three go to stderr, styled for it, and the exit code stays `2`:
+
+```sh
+$ my-cli db migrat
+Error: Unknown command "migrat". Did you mean "migrate"?
+
+my-cli db - Manage the database
+...
+```
+
+The suggestion comes from [`didYouMean()`](/docs/modules/extensions/did-you-mean), when installed. Under [`--json`](/docs/modules/extensions/json), the JSON error prints instead.
 
 The `help` command is off by default: in an app without subcommands it would take the root command's first argument. An unknown command after `help` is the usual `Unknown command` error. The command also returns the text it prints, so [`run()`](/docs/api/crust#runpath-input-options) gets it as the outcome's `result` and [`--json`](/docs/modules/extensions/json) prints it as one JSON string. Unlike `--help`, the `help` command runs [`preRun` hooks](/docs/guide/extensions#hooks).
 
 ## Behavior
 
 - `--help` is an eager [handler](/docs/guide/extensions#write-your-own): it wins over every non-eager flag handler, such as `deploy --preview --help`. Between `--help` and `--version`, the flag given first wins.
-- Help wins over a mistyped flag: when the command line fails to parse and gives `-h` or `--help` as a flag, also in a cluster of declared shorts such as `-vh` (not after `--` or as a passthrough argument), the routed command's help is printed instead of the error, and the exit code stays `2`. `my-cli deploy --memry 1 --help` prints the help of `deploy`; an unknown command stays an error.
+- Help wins over a mistyped flag: when the command line fails to parse and gives `-h` or `--help` as a flag, also in a cluster of declared shorts such as `-vh` (not after `--` or as a passthrough argument), the routed command's help is printed instead of the error, and the exit code stays `2`. `my-cli deploy --memry 1 --help` prints the help of `deploy`; an unknown command stays an error. Under [`--json`](/docs/modules/extensions/json), the JSON error prints instead.
 - The no-action fallback runs only when no flag handler took over, so `my-cli --version` still prints the version on an action-less root.
 - Order: the usage line, the command's `examples`, its own aliases, then commands, arguments, and options. Subcommands are listed with their aliases, from `defineCommand()` metadata, without running their recipes: a command whose recipe throws still appears. Hidden commands stay routable but are not listed.
 - Commands and flags registered in a [`.group()`](/docs/guide/commands#group-commands-and-flags-in-help) block are listed under its title, in code order. Ungrouped commands follow under "Additional commands" ("Commands" when there are no groups). The command's own ungrouped flags come first under "Options", then the flag groups, then "Global options": flags the command does not declare itself: a Context's, or a recursive Extension flag such as `--help`. A root-only Extension flag, such as `--version`, is listed under the root's "Options".

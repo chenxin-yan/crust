@@ -26,6 +26,7 @@ my-cli deploy --no-color # the flag is recursive
 
 - The previous values are restored after the command finishes. Child processes started meanwhile inherit the new values.
 - The variables are set before any flag handler runs, so `--help --no-color` prints help without color whatever the `.extend()` order.
+- A failure that ends the run before then, such as an unknown command or flag, still prints under the flag the command line gave, as does the help [`help({ onUnknownCommand: true })`](/docs/modules/extensions/help#options) prints after it.
 - When neither flag is present, the environment is unchanged and [`@crustjs/style` color detection](/docs/modules/style#color-control) applies as usual.
 
 <Callout title="Overlapping programmatic runs">

@@ -100,5 +100,5 @@ Pass `{ flags: { json: true } }` to [`run()`](/docs/api/crust#runpath-input-opti
 
 - `json()` sets the invocation's [renderer](/docs/guide/extensions#renderers). An application can have only one, so `json()` can't be combined with another Extension that sets `.renderer()`.
 - Pre-binding `PARSE` and `COMMAND_NOT_FOUND` errors still print JSON on stderr when the command line gives `--json` as a flag, not after `--` or as a passthrough argument (including [`didYouMean()`](/docs/modules/extensions/did-you-mean) suggestions when installed).
-- If another Extension's `onError` hook prints a failure, it keeps that Extension's format (and a generator stream ends without a final line). When multiple Extensions handle a pre-binding error, `.extend()` order wins (for example, `help()` before `json()` prints help for `--json --help --regoin`).
+- Under `--json`, the JSON error prints in place of a failure another Extension's `onError` hook would print, whatever the `.extend()` order: `--json --help --regoin` prints the JSON error, not help.
 - A cancelled invocation (exit code 130, 143 after `SIGTERM`, or 141 after a closed stdout) is not rendered, so its stream also ends without a final line.
