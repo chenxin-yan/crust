@@ -1011,9 +1011,10 @@ describe("spec data files", () => {
 			});
 			const probe = defineExtension("probe").onError((error) => void seen.push(error));
 			const acme = chained();
-			const app = new Crust("acme")
-				.extend(failing, acme.extension, probe)
-				.add(...acme.commands, defineCommand("ping", (cmd) => cmd.action(() => "pong")));
+			const app = new Crust("acme").extend(failing, acme.extension, probe).add(
+				...acme.commands,
+				defineCommand("ping", (cmd) => cmd.action(() => "pong")),
+			);
 
 			expect(await captureExecute(app, ["ping"])).toEqual({
 				stdout: "",
