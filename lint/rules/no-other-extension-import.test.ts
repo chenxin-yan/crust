@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -22,52 +22,28 @@ const modules = {
 	"id.ts": 'export const SKILLS = "crust:skills";',
 	"skill-files.ts":
 		'import { SKILLS } from "./id.ts";\nexport const skillFiles = defineExtension(SKILLS).factory(build);\nexport function buildSkillFiles() {}',
+	"stamp.ts":
+		'export const stamp = defineExtension<"version">("crust:stamp").factory(print);\nexport function stampOf() {}',
+	"local-id.ts":
+		'const ID = "crust:help";\nexport const help = defineExtension(ID).factory(render);\nexport function renderHelpFor() {}',
+	"helpers/index.ts":
+		'export const json = defineExtension("crust:json").factory(print);\nexport function jsonRequested() {}',
 };
+mkdirSync(join(dir, "helpers"));
 for (const [name, text] of Object.entries(modules)) {
 	writeFileSync(join(dir, name), text);
 }
 const filename = join(dir, "extension.ts");
 
-tester.run("no-other-extension-import", noOtherExtensionImport, {
-	valid: [
-		{
-			name: "an Extension's own renderer and a shared helper",
-			filename,
-			code: 'import { renderHelp } from "./help-render.ts";\nimport { textOutput } from "./text-output.ts";\nexport const help = defineExtension("crust:help").factory((extension) => extension.render(textOutput(renderHelp)));',
-		},
-		{
-			name: "a module that defines the same id",
-			filename,
-			code: 'import { SKILLS } from "./id.ts";\nimport { buildSkillFiles } from "./skill-files.ts";\nexport const skills = defineExtension(SKILLS).factory((extension) => extension.build(buildSkillFiles));',
-		},
-		{
-			name: "another Extension or its factory passed to .use() for its Context",
-			filename,
-			code: 'import { help } from "./help.ts";\nimport { json } from "./json.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.use(json).use(help()));',
-		},
-		{
-			name: "an application that extends itself with Extensions",
-			filename,
-			code: 'import { help } from "./help.ts";\nimport { json, jsonRequested } from "./json.ts";\nconst app = new Crust("app").extend(help()).extend(json());\nif (jsonRequested()) {}',
-		},
-		{
-			name: "types from another Extension's module",
-			filename,
-			code: 'import type { JsonOptions } from "./json.ts";\nimport { type HelpOptions } from "./help.ts";\nexport const search = defineExtension("crust:search").factory((extension, options: JsonOptions & HelpOptions) => extension);',
-		},
-	],
-	invalid: [
-		{
-			// `packages/extensions/src/did-you-mean.ts` before Extensions shared nothing but Core.
-			name: "did-you-mean calling help, json and no-color helpers",
-			filename,
-			code: `import { CrustError, defineExtension } from "@crustjs/core";
+/** `packages/extensions/src/did-you-mean.ts` before Extensions shared nothing but Core, its id passed to `define`. */
+function didYouMean(define: string): string {
+	return `import { CrustError, defineExtension } from "@crustjs/core";
 
 import { renderHelpFor } from "./help.ts";
 import { jsonRequested } from "./json.ts";
 import { withTypedColorFlag } from "./no-color.ts";
 
-export const didYouMean = defineExtension("crust:did-you-mean").factory((extension, options = {}) => {
+export const didYouMean = ${define}("crust:did-you-mean").factory((extension, options = {}) => {
 	const mode = options.mode ?? "error";
 	return extension.onError(async (error, context) => {
 		if (error.is("COMMAND_NOT_FOUND")) {
@@ -83,17 +59,81 @@ export const didYouMean = defineExtension("crust:did-you-mean").factory((extensi
 		}
 		return undefined;
 	});
-});`,
+});`;
+}
+
+tester.run("no-other-extension-import", noOtherExtensionImport, {
+	valid: [
+		{
+			name: "an Extension's own renderer and a shared helper",
+			filename,
+			code: 'import { renderHelp } from "./help-render.ts";\nimport { textOutput } from "./text-output.ts";\nexport const help = defineExtension("crust:help").factory((extension) => extension.render(textOutput(renderHelp)));',
+		},
+		{
+			name: "a module that defines the same id",
+			filename,
+			code: 'import { SKILLS } from "./id.ts";\nimport { buildSkillFiles } from "./skill-files.ts";\nexport const skills = defineExtension(SKILLS).factory((extension) => extension.build(buildSkillFiles));',
+		},
+		{
+			name: "another Extension or its factory passed to a command's .use() for its Contexts",
+			filename,
+			code: 'import { help } from "./help.ts";\nimport { json } from "./json.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.add(new Crust("find").use(json).use(help())));',
+		},
+		{
+			name: "another Extension through a namespace import, passed to a command's .use()",
+			filename,
+			code: 'import * as peer from "./help.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.add(new Crust("find").use(peer.help).use(peer.help())));',
+		},
+		{
+			name: "an application that extends itself with Extensions",
+			filename,
+			code: 'import { help } from "./help.ts";\nimport { json, jsonRequested } from "./json.ts";\nconst app = new Crust("app").extend(help()).extend(json());\nif (jsonRequested()) {}',
+		},
+		{
+			name: "types from another Extension's module",
+			filename,
+			code: 'import type { JsonOptions } from "./json.ts";\nimport { type HelpOptions } from "./help.ts";\nexport const search = defineExtension("crust:search").factory((extension, options: JsonOptions & HelpOptions) => extension);',
+		},
+		{
+			// Bundler resolution reads `./helpers` as `helpers/index.ts`, which the rule does not follow.
+			name: "a directory import",
+			filename,
+			code: 'import { jsonRequested } from "./helpers";\nexport const search = defineExtension("crust:search").factory((extension) => extension.onError(() => jsonRequested()));',
+		},
+	],
+	invalid: [
+		...["defineExtension", 'defineExtension<"version">'].map((define) => ({
+			name: `did-you-mean calling help, json and no-color helpers, defined with ${define}()`,
+			filename,
+			code: didYouMean(define),
 			errors: [
 				{ message: /`renderHelpFor` comes from `.\/help.ts`/ },
 				{ message: /`jsonRequested` comes from `.\/json.ts`/ },
 				{ message: /`withTypedColorFlag` comes from `.\/no-color.ts`/ },
 			],
+		})),
+		{
+			name: "a helper of a module that defines its Extension with a type argument",
+			filename,
+			code: 'import { stampOf } from "./stamp.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.onError(() => stampOf()));',
+			errors: [{ message: /`stampOf` comes from `.\/stamp.ts`/ }],
+		},
+		{
+			name: "two Extensions whose id constants share a local name",
+			filename,
+			code: 'import { renderHelpFor } from "./local-id.ts";\nconst ID = "crust:search";\nexport const search = defineExtension(ID).factory((extension) => extension.onError(() => renderHelpFor()));',
+			errors: [{ message: /`renderHelpFor` comes from `.\/local-id.ts`/ }],
+		},
+		{
+			name: "a helper called through a namespace import",
+			filename,
+			code: 'import * as peer from "./help.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.onError(() => peer.renderHelpFor()));',
+			errors: [{ message: /`peer` comes from `.\/help.ts`/ }],
 		},
 		{
 			name: "another Extension read as well as used",
 			filename,
-			code: 'import { json } from "./json.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.use(json).sections(() => [{ only: [json] }]));',
+			code: 'import { json } from "./json.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.add(new Crust("find").use(json)).sections(() => [{ only: [json] }]));',
 			errors: [{ message: /`json` comes from `.\/json.ts`/ }],
 		},
 	],
