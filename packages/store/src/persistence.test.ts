@@ -22,7 +22,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { deleteJson, readJson, withFileLock, writeJson } from "./persistence.ts";
+import { deleteJson, readJson, refuseExposedFile, withFileLock, writeJson } from "./persistence.ts";
 
 // Error codes the next `rename` calls fail with, as when another program holds the target open.
 const renameFailures = vi.hoisted((): Array<string> => []);
@@ -273,6 +273,26 @@ describe("readJson", () => {
 			} finally {
 				// Restore permissions for cleanup
 				await chmod(filePath, 0o644);
+			}
+		},
+	);
+
+	// An unprivileged reader cannot open root's 0600 file; what it is still decides the error.
+	it.skipIf(process.platform === "win32")(
+		"refuses another user's file it cannot open, and reports IO for its own",
+		async () => {
+			await writeFile(filePath, "{}", { mode: 0o600 });
+			const uid = process.getuid?.() ?? 0;
+			for (const [owner, error] of [
+				[uid + 1, { code: "PATH", details: { path: filePath, reason: "file" } }],
+				[
+					uid,
+					{ code: "IO", details: { path: filePath, operation: "read" }, cause: { code: "EACCES" } },
+				],
+			] as const) {
+				openFailures.set(filePath, ["EACCES"]);
+				vi.mocked(stat).mockResolvedValueOnce(Object.assign(await stat(filePath), { uid: owner }));
+				await expect(readJson(filePath, undefined, refuseExposedFile)).rejects.toMatchObject(error);
 			}
 		},
 	);

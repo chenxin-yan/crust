@@ -2004,59 +2004,6 @@ describe("strict", () => {
 		},
 	);
 
-	// An unprivileged reader cannot open root's 0600 file; what it is still decides the error.
-	it.skipIf(process.platform === "win32")(
-		"refuses another user's file it cannot open, as it would one it could",
-		async () => {
-			await strictStore().write({ theme: "dark", verbose: true });
-			const file = join(dirPath, "auth.json");
-			const uid = process.getuid?.() ?? 0;
-			const fs = process.getBuiltinModule("node:fs/promises");
-			const actualOpen = fs.open;
-			const actualStat = fs.stat;
-			const openSpy = vi.spyOn(fs, "open").mockImplementation(async (...args) => {
-				if (String(args[0]) === file) {
-					throw Object.assign(new Error("EACCES"), { code: "EACCES" });
-				}
-				return actualOpen(...args);
-			});
-			const statSpy = vi
-				.spyOn(fs, "stat")
-				.mockImplementation(async (path) =>
-					String(path) === file
-						? Object.assign(await actualStat(path), { uid: uid + 1 })
-						: actualStat(path),
-				);
-			try {
-				await expect(strictStore().read()).rejects.toMatchObject({
-					code: "PATH",
-					details: { path: file, reason: "file" },
-				});
-			} finally {
-				openSpy.mockRestore();
-				statSpy.mockRestore();
-			}
-		},
-	);
-
-	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
-		"reports IO for its own private file it cannot open",
-		async () => {
-			await strictStore().write({ theme: "dark", verbose: true });
-			const file = join(dirPath, "auth.json");
-			await chmod(file, 0o000);
-			try {
-				await expect(strictStore().read()).rejects.toMatchObject({
-					code: "IO",
-					details: { path: file, operation: "read" },
-					cause: { code: "EACCES" },
-				});
-			} finally {
-				await chmod(file, 0o600);
-			}
-		},
-	);
-
 	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
 		"reports a read, not a write, when the directory cannot be inspected",
 		async () => {
