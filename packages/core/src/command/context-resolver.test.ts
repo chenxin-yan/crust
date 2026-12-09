@@ -73,20 +73,11 @@ describe("createContextResolver", () => {
 	});
 
 	it("keeps a dependency that rejects after a setup spread its bag handled", async () => {
-		const failing = Promise.withResolvers<void>();
-		const dep = defineContext("dep").setup(async () => {
-			await failing.promise;
-			return "dep";
-		});
+		const dep = defineContext("dep").setup(() => Promise.reject(new Error("dep failed")));
+		// Spread invokes the dependency getter without awaiting its promise.
 		const parent = defineContext("parent")
 			.use(dep)
-			.setup(async ({ ctx }) => {
-				// Spread invokes the dependency getter without awaiting its promise.
-				const spread = { ...ctx };
-				failing.reject(new Error("dep failed"));
-				await nextTimer();
-				return spread;
-			});
+			.setup(({ ctx }) => ({ ...ctx }));
 		let unhandled: CaughtError;
 		const onUnhandled = (error: CaughtError) => {
 			unhandled = error;
