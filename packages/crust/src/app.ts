@@ -1,6 +1,6 @@
 import { completion } from "@crustjs/completion";
 import { Crust } from "@crustjs/core";
-import { didYouMean, help, json, renderHelp, updateNotifier, version } from "@crustjs/extensions";
+import { didYouMean, help, json, updateNotifier, version } from "@crustjs/extensions";
 import { man } from "@crustjs/man";
 import { skills } from "@crustjs/skills";
 
@@ -11,7 +11,7 @@ import { description, name, version as currentVersion } from "../package.json";
 export const crustBase = new Crust("crust", { description }).extend(
 	version(currentVersion),
 	updateNotifier({ currentVersion, packageName: name }),
-	didYouMean({ help: renderHelp }),
+	didYouMean({ mode: "help" }),
 	json(),
 	completion({ version: currentVersion }),
 	man(),

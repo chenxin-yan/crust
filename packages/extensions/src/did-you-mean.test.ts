@@ -3,7 +3,6 @@ import { captureExecute } from "@crustjs/testing";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { didYouMean } from "./did-you-mean.ts";
-import { renderHelp } from "./help.ts";
 import { jsonInput } from "./json-input.ts";
 import { json } from "./json.ts";
 import { noColor } from "./no-color.ts";
@@ -98,9 +97,9 @@ describe("didYouMean", () => {
 		expect(stderr).not.toContain('Did you mean "issue"?');
 	});
 
-	it("renders canonical suggestion and help to stdout with a help renderer", async () => {
+	it("renders canonical suggestion and help to stdout in help mode", async () => {
 		const app = new Crust("app")
-			.extend(didYouMean({ help: renderHelp }))
+			.extend(didYouMean({ mode: "help" }))
 			.add(defineCommand("issue", { aliases: ["issues"] }, (cmd) => cmd.action(() => {})));
 
 		const { stdout, stderr, exitCode } = await captureExecute(app, ["issuee"]);
@@ -112,10 +111,10 @@ describe("didYouMean", () => {
 		expect(exitCode).toBe(2);
 	});
 
-	it("renders help without color for a typed --no-color with a help renderer", async () => {
+	it("renders help without color for a typed --no-color in help mode", async () => {
 		const app = new Crust("app")
 			.extend(noColor())
-			.extend(didYouMean({ help: renderHelp }))
+			.extend(didYouMean({ mode: "help" }))
 			.add(defineCommand("issue", (cmd) => cmd.action(() => {})));
 
 		const { stdout, exitCode } = await captureExecute(app, ["issuee", "--no-color"], {
@@ -256,7 +255,7 @@ describe("didYouMean", () => {
 	describe.each([
 		["before", [didYouMean(), json()]],
 		["after", [json(), didYouMean()]],
-		["before, with a help renderer,", [didYouMean({ help: renderHelp }), json()]],
+		["before, in help mode,", [didYouMean({ mode: "help" }), json()]],
 	] as const)("an unknown command under --json, listed %s json()", (_, extensions) => {
 		const app = () =>
 			new Crust("app")

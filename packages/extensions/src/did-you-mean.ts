@@ -1,16 +1,20 @@
 import { CrustError, defineExtension } from "@crustjs/core";
 import type { ExtensionFactory } from "@crustjs/core";
 
-import type { renderHelp } from "./help.ts";
+import { renderHelp } from "./help.ts";
 import { jsonRequested } from "./json.ts";
 import { withTypedColorFlag } from "./no-color.ts";
 
 export interface DidYouMeanOptions {
 	/**
-	 * Renders the help of the command the unknown word was given to, printed to stdout below
-	 * the message: pass `renderHelp`. Without it, the message and the visible commands go to stderr.
+	 * Presentation mode for command-not-found errors.
+	 *
+	 * `"error"` writes the message and visible commands to stderr. `"help"`
+	 * writes the message and parent command help to stdout.
+	 *
+	 * @default "error"
 	 */
-	help?: typeof renderHelp | undefined;
+	mode?: "error" | "help" | undefined;
 }
 
 /**
@@ -20,7 +24,7 @@ export interface DidYouMeanOptions {
  */
 export const didYouMean: ExtensionFactory<[options?: DidYouMeanOptions]> =
 	/* @__PURE__ */ defineExtension("crust:did-you-mean").factory((extension, options = {}) => {
-		const { help } = options;
+		const mode = options.mode ?? "error";
 
 		return extension.onError(async (error, context) => {
 			if (!(error instanceof CrustError)) {
@@ -38,11 +42,15 @@ export const didYouMean: ExtensionFactory<[options?: DidYouMeanOptions]> =
 					reportUnknownCommand(
 						error,
 						context,
-						help &&
-							((command, path) =>
-								withTypedColorFlag(context, () =>
-									help(command, path, { columns: context.stdout.columns, output: context.stdout }),
-								)),
+						mode === "help"
+							? (command, path) =>
+									withTypedColorFlag(context, () =>
+										renderHelp(command, path, {
+											columns: context.stdout.columns,
+											output: context.stdout,
+										}),
+									)
+							: undefined,
 					);
 			}
 			if (error.is("PARSE") && error.details?.reason === "unknown-flag") {
