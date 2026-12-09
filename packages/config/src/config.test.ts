@@ -1038,25 +1038,11 @@ it.each([
 	["files.project", { name: "@acme/cli", project: { title: { type: "string" } } }],
 	["files.project", { name: "@acme/cli", user: { pager: { type: "string" } } }],
 	["files.user", { user: { pager: { type: "string" } }, files: { user: "" } }],
+	["files.user", { project: { title: { type: "string" } }, files: { user: "../other/settings" } }],
 ] as const)("refuses a %s that is not one file name", (option, options) => {
 	expect(() => defineConfig({ name: "acme", ...options })).toThrow(
 		expect.objectContaining({ code: "DEFINITION", message: expect.stringContaining(option) }),
 	);
-});
-
-it("refuses a file name that is not one file name for a file no group uses", () => {
-	const sibling = join(root, "xdg", "other", "settings.json");
-	write(sibling, { pager: "less" });
-	const before = readFileSync(sibling, "utf8");
-	expect(() =>
-		defineConfig({
-			name: "acme",
-			project: { title: { type: "string" } },
-			files: { user: "../other/settings" },
-			// @ts-expect-error -- JavaScript may save in the user's file of a config without user settings
-		}).set({}),
-	).toThrow(expect.objectContaining({ code: "DEFINITION" }));
-	expect(readFileSync(sibling, "utf8")).toBe(before);
 });
 
 it("copies a list default into the JSON Schema item by item", () => {
