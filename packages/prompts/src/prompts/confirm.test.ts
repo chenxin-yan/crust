@@ -85,10 +85,7 @@ describe("confirm — rendering", () => {
 		vi.stubEnv("FORCE_COLOR", "1");
 		const harness = createPromptIO();
 		const write = vi.spyOn(harness.io.output, "write");
-		const answer = confirm(
-			{ message: "Continue?", theme: { prefix: () => "[CALL]" } },
-			harness.io,
-		);
+		const answer = confirm({ message: "Continue?", theme: { prefix: () => "[CALL]" } }, harness.io);
 
 		await tick();
 		expect(write.mock.calls.map(([chunk]) => String(chunk))).toContainEqual(
