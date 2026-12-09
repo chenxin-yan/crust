@@ -1,7 +1,31 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+
 import { defineRule } from "vite-plus/lint/plugins";
 import type { ESTree } from "vite-plus/lint/plugins";
 
+import { DEFINE_EXTENSION_CALL, isFile } from "../define-extension.ts";
+
 const ID_PREFIX = "crust:";
+
+/** Whether a module beside `filename` imports `name` from it and passes it to `defineExtension()`. */
+function definedBeside(filename: string, name: string): boolean {
+	const dir = dirname(filename);
+	const importsIt = new RegExp(
+		String.raw`\bfrom\s*["']\./${basename(filename).replaceAll(".", String.raw`\.`)}["']`,
+	);
+	const definesWithIt = new RegExp(
+		String.raw`${DEFINE_EXTENSION_CALL}${name.replaceAll("$", String.raw`\$`)}\b`,
+	);
+	return readdirSync(dir).some((entry) => {
+		const path = join(dir, entry);
+		if (path === filename || !isFile(path)) {
+			return false;
+		}
+		const text = readFileSync(path, "utf8");
+		return importsIt.test(text) && definesWithIt.test(text);
+	});
+}
 
 /** Whether `node` is the id argument of a `defineExtension(id)` call. */
 function definesExtension(node: ESTree.Node): boolean {
@@ -15,11 +39,11 @@ function definesExtension(node: ESTree.Node): boolean {
 }
 
 /**
- * An Extension's `"crust:<id>"` is written only where the Extension is defined; another Extension
- * or a section names it through the Extension's value (`only: [help]`). A string or template that
- * starts with `crust:` passes as the argument of `defineExtension()`, or as the initializer of a
- * `const` that is passed to `defineExtension()` in the same file or is exported (a package-local
- * `id.ts`). Not checked: which package an exported constant sits in, or a string built at runtime.
+ * An Extension's `"crust:<id>"` is written only where the Extension is defined, so no other code
+ * depends on it by name. A string or template that starts with `crust:` passes as the argument of
+ * `defineExtension()`, or as the initializer of a `const` that is passed to `defineExtension()` in
+ * the same file, or that is exported and passed to `defineExtension()` by a module in the same
+ * directory that imports it by name (a package-local `id.ts`). Not checked: a string built at runtime.
  */
 export const noOtherExtensionId = defineRule({
 	meta: {
@@ -37,18 +61,20 @@ export const noOtherExtensionId = defineRule({
 				declarator.init === node &&
 				declarator.parent.type === "VariableDeclaration" &&
 				declarator.parent.kind === "const" &&
-				(declarator.parent.parent?.type === "ExportNamedDeclaration" ||
-					context.sourceCode
-						.getDeclaredVariables(declarator)
-						.some((variable) =>
-							variable.references.some((reference) => definesExtension(reference.identifier)),
-						))
+				(context.sourceCode
+					.getDeclaredVariables(declarator)
+					.some((variable) =>
+						variable.references.some((reference) => definesExtension(reference.identifier)),
+					) ||
+					(declarator.parent.parent?.type === "ExportNamedDeclaration" &&
+						declarator.id.type === "Identifier" &&
+						definedBeside(context.filename, declarator.id.name)))
 			) {
 				return;
 			}
 			context.report({
 				node,
-				message: `\`${id}\` names an Extension outside its definition: name it through the Extension's value (\`only: [help]\`), and write the id only as the \`defineExtension()\` argument or a constant beside it.`,
+				message: `\`${id}\` is written outside its Extension's definition: write an Extension's id only as its \`defineExtension()\` argument or in a constant passed to it.`,
 			});
 		}
 		return {
