@@ -1,28 +1,16 @@
 import { transformerMetaHighlight } from "@shikijs/transformers";
 import { rehypeCodeDefaultOptions } from "fumadocs-core/mdx-plugins";
-import { defineConfig, defineDocs } from "fumadocs-mdx/config";
-import lastModified from "fumadocs-mdx/plugins/last-modified";
+import { defineConfig } from "fumadocs-mdx/config";
 import { createGenerator, remarkAutoTypeTable } from "fumadocs-typescript";
 
-import { packagePageSchema, remarkPackageTable } from "./package-pages.ts";
+import { remarkPackageTable } from "./package-pages.ts";
 import { CODE_THEMES, twoslashHovers } from "./twoslash.ts";
 
 const typeScriptGenerator = createGenerator({
 	tsconfigPath: "tsconfig.json",
 });
 
-export const docs = defineDocs({
-	dir: "content/docs",
-	docs: {
-		schema: packagePageSchema,
-		postprocess: {
-			includeProcessedMarkdown: true,
-		},
-	},
-});
-
 export default defineConfig({
-	plugins: [lastModified()],
 	mdxOptions: {
 		// `npm` fences become npm/pnpm/yarn/bun tabs; one selection is shared and remembered site-wide.
 		remarkNpmOptions: { persist: { id: "package-manager" } },

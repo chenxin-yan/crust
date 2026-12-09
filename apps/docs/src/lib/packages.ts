@@ -1,5 +1,5 @@
-// Static JSON imports, unlike `import.meta.glob`, also resolve when the fumadocs-mdx CLI bundles
-// source.config.ts with esbuild and when Node imports it directly (twoslash.test.ts).
+// Static JSON imports, unlike `import.meta.glob`, also resolve when Node imports source.config.ts
+// directly (twoslash.test.ts).
 // ponytail: the shared client entry ships these whole manifests (~2 kB gzip); pass names and
 // descriptions through the landing loader if that weight matters.
 import auth from "../../../../packages/auth/package.json" with { type: "json" };

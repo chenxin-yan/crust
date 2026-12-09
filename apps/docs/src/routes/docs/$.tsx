@@ -1,7 +1,6 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { useFumadocsLoader } from "fumadocs-core/source/client";
-import browserCollections from "fumadocs-mdx:collections/browser";
 import { Popup, PopupContent, PopupTrigger } from "fumadocs-twoslash/ui";
 import { TypeTable } from "fumadocs-ui/components/type-table";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
@@ -14,9 +13,10 @@ import {
 	ViewOptionsPopover,
 } from "fumadocs-ui/layouts/docs/page";
 import defaultMdxComponents from "fumadocs-ui/mdx";
-import { Suspense } from "react";
+import { Suspense, use } from "react";
 
 import { CommunityLinks } from "@/components/community-links";
+import { docs } from "@/lib/collections";
 import { baseOptions } from "@/lib/layout.shared";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
 import { source } from "@/lib/source";
@@ -26,7 +26,7 @@ export const Route = createFileRoute("/docs/$")({
 	loader: async ({ params: { _splat: splat } }) => {
 		const slugs = splat?.split("/") ?? [];
 		const data = await serverLoader({ data: slugs });
-		await clientLoader.preload(data.path);
+		await docs.getPage(data.path)?.preload();
 		return data;
 	},
 	head: ({ loaderData }) => {
@@ -67,60 +67,65 @@ const serverLoader = createServerFn({
 		};
 	});
 
-const clientLoader = browserCollections.docs.createClientLoader({
-	component(
-		{ toc, frontmatter, default: MDX },
-		{
-			url,
-			path,
-		}: {
-			url: string;
-			path: string;
-		},
-	) {
-		return (
-			<DocsPage
-				toc={toc}
-				tableOfContent={{ style: "clerk" }}
-				tableOfContentPopover={{ style: "clerk" }}
-			>
-				<DocsTitle>{frontmatter.title}</DocsTitle>
-				<DocsDescription>{frontmatter.description}</DocsDescription>
-				<div className="flex flex-row gap-2 items-center border-b -mt-4 pb-6">
-					<MarkdownCopyButton markdownUrl={`${url}.md`} />
-					<ViewOptionsPopover
-						markdownUrl={`${url}.md`}
-						// AI prompts read this deployment's HTML page (robots.txt disallows `.md`), without the
-						// query and fragment that the default `window.location.href` would send.
-						pageUrl={
-							typeof window === "undefined" ? url : new URL(url, window.location.origin).href
-						}
-						githubUrl={`${siteConfig.githubUrl}/blob/main/apps/docs/content/docs/${path}`}
-					/>
-				</div>
-				<DocsBody>
-					<MDX
-						components={{
-							...defaultMdxComponents,
-							Popup,
-							PopupContent,
-							PopupTrigger,
-							TypeTable,
-							CommunityLinks,
-						}}
-					/>
-				</DocsBody>
-			</DocsPage>
-		);
-	},
-});
+function Content({
+	url,
+	path,
+	meta,
+}: {
+	url: string;
+	path: string;
+	meta: { title: string; description?: string };
+}) {
+	const page = docs.getPage(path);
+	if (!page) {
+		throw new Error(`unknown page: ${path}`);
+	}
+	const { toc } = use(page.load());
+	const MDX = page.body;
+
+	return (
+		<DocsPage
+			toc={toc}
+			tableOfContent={{ style: "clerk" }}
+			tableOfContentPopover={{ style: "clerk" }}
+		>
+			{/* The loader names a page without a `title` after its file; the collection entry does not. */}
+			<DocsTitle>{meta.title}</DocsTitle>
+			<DocsDescription>{meta.description}</DocsDescription>
+			<div className="flex flex-row gap-2 items-center border-b -mt-4 pb-6">
+				<MarkdownCopyButton markdownUrl={`${url}.md`} />
+				<ViewOptionsPopover
+					markdownUrl={`${url}.md`}
+					// AI prompts read this deployment's HTML page (robots.txt disallows `.md`), without the
+					// query and fragment that the default `window.location.href` would send.
+					pageUrl={typeof window === "undefined" ? url : new URL(url, window.location.origin).href}
+					githubUrl={`${siteConfig.githubUrl}/blob/main/apps/docs/content/docs/${path}`}
+				/>
+			</div>
+			<DocsBody>
+				<MDX
+					components={{
+						...defaultMdxComponents,
+						Popup,
+						PopupContent,
+						PopupTrigger,
+						TypeTable,
+						CommunityLinks,
+					}}
+				/>
+			</DocsBody>
+		</DocsPage>
+	);
+}
 
 function Page() {
 	const data = useFumadocsLoader(Route.useLoaderData());
 
 	return (
 		<DocsLayout {...baseOptions} tree={data.pageTree}>
-			<Suspense>{clientLoader.useContent(data.path, data)}</Suspense>
+			<Suspense>
+				<Content url={data.url} path={data.path} meta={data.meta} />
+			</Suspense>
 		</DocsLayout>
 	);
 }

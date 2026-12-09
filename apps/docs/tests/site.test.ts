@@ -13,7 +13,7 @@ import docsConfig from "../source.config";
 vi.mock("virtual:landing-twoslash", () => ({ default: {} }));
 
 // Keep Fumadocs URL generation real without compiling every MDX page.
-vi.mock("fumadocs-mdx:collections/server", () => ({
+vi.mock("../src/lib/collections", () => ({
 	docs: {
 		toFumadocsSource: () => ({
 			files: globSync("**/*.mdx", {
