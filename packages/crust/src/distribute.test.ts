@@ -1129,6 +1129,9 @@ for (const name of ["ws", "undici", "bun"]) validatePackageIdentity({ name, vers
 			"favicon.ico",
 			"http",
 			"x".repeat(215),
+			// A JSON string may escape a lone surrogate, which encodeURIComponent throws on.
+			"A\ud800",
+			"a\ud800",
 		]) {
 			expect(() => validatePackageIdentity({ name, version: "1.0.0" }, "package.json")).toThrow(
 				"package.json name field must be an npm package name",

@@ -18,5 +18,6 @@ export const NODE_BINARY_BACKEND: NodeBinaryBackend = {
 
 /** Whether npm accepts `name` for a new package, which `crust build` requires of package.json `name`. */
 export function isNewNpmPackageName(name: string): boolean {
-	return validateNpmPackageName(name).validForNewPackages;
+	// The validator's encodeURIComponent throws on a lone surrogate, which a JSON string can hold.
+	return name.isWellFormed() && validateNpmPackageName(name).validForNewPackages;
 }
