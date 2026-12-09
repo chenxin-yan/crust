@@ -4,6 +4,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -17,10 +18,14 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { collectIncludeDirs, mergeEntryArtifacts } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
 
-// Counts the lstat calls a crust.include check makes, and fakes their results.
+// Counts the lstat and realpath calls a crust.include check makes, and fakes lstat's results.
 vi.mock("node:fs", async (importOriginal) => {
 	const fs = await importOriginal<typeof import("node:fs")>();
-	return { ...fs, lstatSync: vi.fn(fs.lstatSync) };
+	return {
+		...fs,
+		lstatSync: vi.fn(fs.lstatSync),
+		realpathSync: Object.assign(vi.fn(fs.realpathSync), { native: fs.realpathSync.native }),
+	};
 });
 
 describe("collectIncludeDirs", () => {
@@ -50,6 +55,7 @@ describe("collectIncludeDirs", () => {
 		}
 		vi.mocked(lstatSync).mockClear();
 		builtinLstat.mockClear();
+		vi.mocked(realpathSync).mockClear();
 
 		expect(collectIncludeDirs(tmpDir, [stageDir, join(tmpDir, ".crust")], ["assets"], [])).toEqual([
 			"assets",
@@ -58,6 +64,8 @@ describe("collectIncludeDirs", () => {
 		expect(vi.mocked(lstatSync).mock.calls.length + builtinLstat.mock.calls.length).toBeLessThan(
 			entries * 2,
 		);
+		// Each realpath walks the whole path again; an entry below a resolved directory extends its path.
+		expect(vi.mocked(realpathSync).mock.calls.length).toBeLessThan(entries);
 	});
 
 	it("rejects a link to the project, which holds .crust, on a filesystem without file IDs", () => {

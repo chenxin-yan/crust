@@ -11,6 +11,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { isSameEntry, isWithin, walkPath } from "@crustjs/utils/path";
+import type { PathEntry } from "@crustjs/utils/path";
 
 /**
  * `crust.include` directories normalized to cwd-relative POSIX names. They are
@@ -22,6 +23,26 @@ export function collectIncludeDirs(
 	include: ReadonlyArray<string>,
 	artifactNames: ReadonlyArray<string>,
 ): Array<string> {
+	if (include.length === 0) {
+		return [];
+	}
+	const realCwd = realpathSync(cwd);
+	// A link to `.crust.lock` before its stage exists would copy the stage into itself.
+	const protectedDirs = outputDirs.flatMap((outputDir) => {
+		const dirs: Array<string> = [];
+		for (
+			let path = outputDir;
+			path !== cwd && path !== realCwd && (isWithin(cwd, path) || isWithin(realCwd, path));
+			path = dirname(path)
+		) {
+			dirs.push(path);
+		}
+		return dirs;
+	});
+	const protectedEntries = protectedDirs.flatMap((outputDir) => {
+		const id = walkPath(outputDir, false).reached;
+		return id === undefined ? [] : [{ outputDir, id }];
+	});
 	const names = [...artifactNames];
 	const includeDirs: Array<string> = [];
 	for (const entry of include) {
@@ -40,7 +61,7 @@ export function collectIncludeDirs(
 		// The lexical check above passes a symlink to anywhere, and the staged copy
 		// dereferences every symlink it meets, so the directory and everything
 		// reachable inside it must really live inside the project too.
-		assertResolvesInsideProject(cwd, entry, dir, outputDirs);
+		assertResolvesInsideProject(cwd, entry, dir, realCwd, protectedEntries);
 		// The build replaces its output, and copying a directory into itself fails midway.
 		const output = outputDirs.find(
 			(outputDir) => isWithin(outputDir, dir) || isWithin(dir, outputDir),
@@ -89,55 +110,41 @@ const NPM_DROPPED_NAME = /^\.(?:gitignore|npmignore|npmrc)$/i;
 /**
  * Walks `dir` the way the dereferencing copy will (through symlinked
  * directories) and rejects any path whose real location leaves the project
- * or that resolves through one of `outputDirs` or a directory between it and
- * the project, and any {@link NPM_DROPPED_NAME} name.
+ * or that resolves through one of `protectedEntries`, and any
+ * {@link NPM_DROPPED_NAME} name.
  */
 function assertResolvesInsideProject(
 	cwd: string,
 	entry: string,
 	dir: string,
-	outputDirs: ReadonlyArray<string>,
+	realCwd: string,
+	protectedEntries: ReadonlyArray<{ outputDir: string; id: PathEntry }>,
 ): void {
-	const realCwd = realpathSync(cwd);
-	// A link to `.crust.lock` before its stage exists would copy the stage into itself.
-	const protectedDirs = outputDirs.flatMap((outputDir) => {
-		const dirs: Array<string> = [];
-		for (
-			let path = outputDir;
-			path !== cwd && path !== realCwd && (isWithin(cwd, path) || isWithin(realCwd, path));
-			path = dirname(path)
-		) {
-			dirs.push(path);
-		}
-		return dirs;
-	});
-	const protectedEntries = protectedDirs.flatMap((outputDir) => {
-		const id = walkPath(outputDir, false).reached;
-		return id === undefined ? [] : [{ outputDir, id }];
-	});
 	const seen = new Set<string>();
 	const npmDropped: Array<string> = [];
-	const walk = (path: string): void => {
-		const real = realpathSync(path);
+	// `parentReal` is the real path of the directory holding `path`, undefined for the root.
+	const walk = (path: string, parentReal: string | undefined): void => {
+		const stat = lstatSync(path, { bigint: true });
+		// Below a checked parent, an entry that is not a link stays inside the project and leads
+		// into a protected directory only by being one, so only the root and links pay for
+		// resolving their whole path.
+		const fromRoot = parentReal === undefined || stat.isSymbolicLink();
+		const real = fromRoot ? realpathSync(path) : join(parentReal, basename(path));
 		if (!isWithin(realCwd, real)) {
 			throw new Error(
 				`package.json crust.include entry ${JSON.stringify(entry)} resolves outside the project root: ${relative(cwd, path)} -> ${real}`,
 			);
 		}
-		const stat = lstatSync(path, { bigint: true });
-		// Below a checked parent, an entry that is not a link leads into a protected directory
-		// only by being one, so only the root and links pay for resolving their whole path.
-		const reached =
-			path === dir || stat.isSymbolicLink()
-				? walkPath(path, true).visited
-				: [
-						{
-							dev: stat.dev,
-							ino: stat.ino,
-							// Without a file ID the path names the entry, spelled as the walk spells it.
-							path: stat.ino === 0n ? realpathSync.native(path) : real,
-						},
-					];
+		const reached = fromRoot
+			? walkPath(path, true).visited
+			: [
+					{
+						dev: stat.dev,
+						ino: stat.ino,
+						// Without a file ID the path names the entry, spelled as the walk spells it.
+						path: stat.ino === 0n ? realpathSync.native(path) : real,
+					},
+				];
 		const output = protectedEntries.find(({ id }) =>
 			reached.some((visited) => isSameEntry(visited, id)),
 		)?.outputDir;
@@ -155,10 +162,10 @@ function assertResolvesInsideProject(
 		}
 		seen.add(real);
 		for (const child of readdirSync(path)) {
-			walk(join(path, child));
+			walk(join(path, child), real);
 		}
 	};
-	walk(dir);
+	walk(dir, undefined);
 	if (npmDropped.length > 0) {
 		const listed = npmDropped
 			.toSorted()
