@@ -47,14 +47,14 @@
 	"dependencies": {
 		"@crustjs/core": "workspace:^",
 		"@crustjs/create": "workspace:^",
+		"@crustjs/crust": "workspace:^",
+		"@crustjs/extensions": "workspace:^",
 		"@crustjs/progress": "workspace:^",
 		"@crustjs/prompts": "workspace:^",
+		"@crustjs/testing": "workspace:^",
 		"@crustjs/utils": "workspace:^"
 	},
 	"devDependencies": {
-		"@crustjs/crust": "workspace:*",
-		"@crustjs/extensions": "workspace:*",
-		"@crustjs/testing": "workspace:*",
 		"vite-plus": "catalog:"
 	},
 	"engines": {

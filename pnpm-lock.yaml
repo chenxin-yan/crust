@@ -488,65 +488,68 @@ importers:
       '@crustjs/create':
         specifier: workspace:^
         version: link:../create
+      '@crustjs/crust':
+        specifier: workspace:^
+        version: link:../crust
+      '@crustjs/extensions':
+        specifier: workspace:^
+        version: link:../extensions
       '@crustjs/progress':
         specifier: workspace:^
         version: link:../progress
       '@crustjs/prompts':
         specifier: workspace:^
         version: link:../prompts
+      '@crustjs/testing':
+        specifier: workspace:^
+        version: link:../testing
       '@crustjs/utils':
         specifier: workspace:^
         version: link:../utils
     devDependencies:
-      '@crustjs/crust':
-        specifier: workspace:*
-        version: link:../crust
-      '@crustjs/extensions':
-        specifier: workspace:*
-        version: link:../extensions
-      '@crustjs/testing':
-        specifier: workspace:*
-        version: link:../testing
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(vitest@5.1.2)(yaml@2.9.1)
 
   packages/crust:
     dependencies:
-      '@crustjs/core':
+      '@crustjs/completion':
         specifier: workspace:^
-        version: link:../core
+        version: link:../completion
       '@crustjs/extensions':
         specifier: workspace:^
         version: link:../extensions
+      '@crustjs/man':
+        specifier: workspace:^
+        version: link:../man
+      '@crustjs/skills':
+        specifier: workspace:^
+        version: link:../skills
       '@crustjs/style':
         specifier: workspace:^
         version: link:../style
+      '@crustjs/utils':
+        specifier: workspace:^
+        version: link:../utils
       acorn:
         specifier: ^8.19.0
         version: 8.19.0
       typescript:
         specifier: '>=5.9.0'
         version: 7.0.2
+      verkit:
+        specifier: ^0.5.0
+        version: 0.5.0
     devDependencies:
       '@arethetypeswrong/core':
         specifier: ^0.18.5
         version: 0.18.5
-      '@crustjs/completion':
+      '@crustjs/core':
         specifier: workspace:*
-        version: link:../completion
-      '@crustjs/man':
-        specifier: workspace:*
-        version: link:../man
-      '@crustjs/skills':
-        specifier: workspace:*
-        version: link:../skills
+        version: link:../core
       '@crustjs/testing':
         specifier: workspace:*
         version: link:../testing
-      '@crustjs/utils':
-        specifier: workspace:*
-        version: link:../utils
       '@tsdown/exe':
         specifier: 0.23.8
         version: 0.23.8(tsdown@0.23.8)
@@ -556,9 +559,6 @@ importers:
       tsdown:
         specifier: 0.23.8
         version: 0.23.8(@arethetypeswrong/core@0.18.5)(@tsdown/exe@0.23.8)(oxc-resolver@11.25.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)
-      verkit:
-        specifier: ^0.5.0
-        version: 0.5.0
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(vitest@5.1.2)(yaml@2.9.1)

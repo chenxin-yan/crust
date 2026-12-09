@@ -66,10 +66,14 @@
 		"test": "vp run test:task"
 	},
 	"dependencies": {
-		"@crustjs/core": "workspace:^",
+		"@crustjs/completion": "workspace:^",
 		"@crustjs/extensions": "workspace:^",
+		"@crustjs/man": "workspace:^",
+		"@crustjs/skills": "workspace:^",
 		"@crustjs/style": "workspace:^",
-		"acorn": "^8.19.0"
+		"@crustjs/utils": "workspace:^",
+		"acorn": "^8.19.0",
+		"verkit": "^0.5.0"
 	},
 	"peerDependencies": {
 		"@crustjs/core": "^0.7.0",
@@ -77,15 +81,11 @@
 	},
 	"devDependencies": {
 		"@arethetypeswrong/core": "^0.18.5",
-		"@crustjs/completion": "workspace:*",
-		"@crustjs/man": "workspace:*",
-		"@crustjs/skills": "workspace:*",
+		"@crustjs/core": "workspace:*",
 		"@crustjs/testing": "workspace:*",
-		"@crustjs/utils": "workspace:*",
 		"@tsdown/exe": "0.23.8",
 		"publint": "^0.3.25",
 		"tsdown": "0.23.8",
-		"verkit": "^0.5.0",
 		"vite-plus": "catalog:"
 	},
 	"engines": {
