@@ -1041,7 +1041,11 @@ function coerceStructuredValue(
 	if (def.type === "json") {
 		try {
 			return parseJsonValue(value);
-		} catch {
+		} catch (error) {
+			// A `TypeError` is what `parseJsonValue` throws for a value that is not JSON data.
+			if (!(error instanceof TypeError)) {
+				throw error;
+			}
 			throw new CrustError("PARSE", `Expected ${STRUCTURED_EXPECTATIONS.json} for ${label}.`);
 		}
 	}

@@ -371,7 +371,11 @@ export function parseCommandInput(
 		let given: JsonValue;
 		try {
 			given = parseJsonValue(value);
-		} catch {
+		} catch (error) {
+			// A `TypeError` is what `parseJsonValue` throws for a value that is not JSON data.
+			if (!(error instanceof TypeError)) {
+				throw error;
+			}
 			throw new CrustError("PARSE", `Expected a JSON value for "${name}"`);
 		}
 		const label = isArg ? `<${name}>` : `--${name}`;

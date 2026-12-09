@@ -47,6 +47,50 @@ describe("parseJsonValue", () => {
 
 		expect(() => parseJsonValue(value)).toThrow(new TypeError("list[0]: Cycle"));
 	});
+
+	it("copies an object referenced twice without a cycle once", () => {
+		const shared = { n: 1 };
+
+		const copy = parseJsonValue({ a: shared, b: [shared] });
+
+		expect(copy).toEqual({ a: { n: 1 }, b: [{ n: 1 }] });
+		if (!isJsonObject(copy) || !Array.isArray(copy.b)) {
+			throw new Error("Expected the copy to keep its shape");
+		}
+		expect(copy.b[0]).toBe(copy.a);
+		expect(copy.a).not.toBe(shared);
+	});
+
+	it("keeps an own __proto__ key an own key", () => {
+		const copy = parseJsonValue(parseJsonText('{"__proto__":{"polluted":true}}'));
+
+		expect(Object.getPrototypeOf(copy)).toBe(Object.prototype);
+		expect(isJsonObject(copy) && Object.hasOwn(copy, "__proto__")).toBe(true);
+		expect(JSON.stringify(copy)).toBe('{"__proto__":{"polluted":true}}');
+	});
+
+	it("refuses an array hole", () => {
+		// oxlint-disable-next-line no-sparse-arrays -- a hole is under test.
+		expect(() => parseJsonValue({ items: [1, , 3] })).toThrow(
+			new TypeError("items: Not a dense plain array"),
+		);
+	});
+
+	it("copies nesting deeper than a recursive copy survives", () => {
+		const depth = 50_000;
+		const value = parseJsonText(`${"[".repeat(depth)}${"]".repeat(depth)}`);
+
+		let copy = parseJsonValue(value);
+		let given: unknown = value;
+		let levels = 0;
+		// Walked level by level, since a recursive comparison would overflow the stack too.
+		while (Array.isArray(copy) && Array.isArray(given) && copy !== given) {
+			levels += 1;
+			copy = copy[0] ?? null;
+			given = given[0];
+		}
+		expect([levels, copy, given]).toEqual([depth, null, undefined]);
+	});
 });
 
 describe("stringifyJsonValue", () => {
