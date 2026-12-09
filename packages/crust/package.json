@@ -73,6 +73,7 @@
 		"@crustjs/style": "workspace:*",
 		"@crustjs/utils": "workspace:*",
 		"acorn": "^8.19.0",
+		"validate-npm-package-name": "^7.0.2",
 		"verkit": "^0.5.0"
 	},
 	"peerDependencies": {
@@ -84,6 +85,7 @@
 		"@crustjs/core": "workspace:*",
 		"@crustjs/testing": "workspace:*",
 		"@tsdown/exe": "0.23.8",
+		"@types/validate-npm-package-name": "^4.0.2",
 		"publint": "^0.3.25",
 		"tsdown": "0.23.8",
 		"vite-plus": "catalog:"

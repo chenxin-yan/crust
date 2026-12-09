@@ -1,4 +1,6 @@
 // @crustjs/crust/metadata: what a scaffolder needs from this Crust, without its build pipeline.
+import validateNpmPackageName from "validate-npm-package-name";
+
 import { devDependencies } from "../package.json" with { type: "json" };
 
 export { BUN_TARGET_NAMES, NODE_TARGET_NAMES } from "./targets.ts";
@@ -13,3 +15,8 @@ export const NODE_BINARY_BACKEND: NodeBinaryBackend = {
 	tsdown: devDependencies.tsdown,
 	"@tsdown/exe": devDependencies["@tsdown/exe"],
 };
+
+/** Whether npm accepts `name` for a new package, which `crust build` requires of package.json `name`. */
+export function isNewNpmPackageName(name: string): boolean {
+	return validateNpmPackageName(name).validForNewPackages;
+}

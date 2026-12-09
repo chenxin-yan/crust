@@ -3,7 +3,12 @@ import { Crust, artifactPath } from "@crustjs/core";
 // it is, and Node gives a JSON module no named exports. The build embeds each file whole.
 import type { PackageManager } from "@crustjs/create";
 import type { BuildOptions } from "@crustjs/crust";
-import { BUN_TARGET_NAMES, NODE_BINARY_BACKEND, NODE_TARGET_NAMES } from "@crustjs/crust/metadata";
+import {
+	BUN_TARGET_NAMES,
+	isNewNpmPackageName,
+	NODE_BINARY_BACKEND,
+	NODE_TARGET_NAMES,
+} from "@crustjs/crust/metadata";
 import { didYouMean, help, nextSteps, version } from "@crustjs/extensions";
 import testingPkg from "@crustjs/testing/package.json" with { type: "json" };
 import {
@@ -146,11 +151,18 @@ function projectFiles(
 
 // The resolved basename is spliced into package.json (`name`, `bin` key, `start`
 // script path) and a quoted TS string, whatever its origin: positional argument,
-// prompt, or the cwd. This is interpolation safety, not full npm-name validation.
+// prompt, or the cwd. It must be a safe command name and the npm name `crust build` accepts.
 function validateProjectName(name: string): void {
 	if (!isInstalledCommandName(name)) {
 		throw new Error(
 			`Project name ${JSON.stringify(name)} is not safe for the generated project.\n  The directory basename becomes the package and command name: use ${INSTALLED_COMMAND_NAME_RULE}.`,
+		);
+	}
+	if (!isNewNpmPackageName(name)) {
+		const lowercase = name.toLowerCase();
+		const suggestion = isNewNpmPackageName(lowercase) ? lowercase : "my-cli";
+		throw new Error(
+			`Project name ${JSON.stringify(name)} is not a name npm accepts for a new package.\n  The directory basename becomes the npm package name: try ${JSON.stringify(suggestion)}.`,
 		);
 	}
 }

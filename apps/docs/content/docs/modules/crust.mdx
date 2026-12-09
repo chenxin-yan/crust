@@ -123,11 +123,17 @@ crust publish --dry-run
 A second entry exports what a tool that writes a Crust project needs, such as a scaffolder, without the build pipeline of the root entry:
 
 ```ts
-import { BUN_TARGET_NAMES, NODE_BINARY_BACKEND, NODE_TARGET_NAMES } from "@crustjs/crust/metadata";
+import {
+  BUN_TARGET_NAMES,
+  isNewNpmPackageName,
+  NODE_BINARY_BACKEND,
+  NODE_TARGET_NAMES,
+} from "@crustjs/crust/metadata";
 ```
 
 - `BUN_TARGET_NAMES` and `NODE_TARGET_NAMES` are the `crust.targets` names of each runtime, listed under [Supported targets](#supported-targets).
 - `NODE_BINARY_BACKEND` holds the exact `tsdown` and `@tsdown/exe` versions a project installs as dev dependencies to build Node.js binaries with this Crust.
+- `isNewNpmPackageName(name)` answers whether npm accepts `name` for a new package ([`validate-npm-package-name`](https://github.com/npm/validate-npm-package-name)'s `validForNewPackages`), the check `crust build` applies to `package.json` `name`.
 
 ## Build output
 
@@ -143,7 +149,7 @@ import { BUN_TARGET_NAMES, NODE_BINARY_BACKEND, NODE_TARGET_NAMES } from "@crust
 - npm is optional: distribute `<platform>/bin/` with its adjacent data for [direct installation](/docs/guide/build-and-distribution#custom-distribution). The executable embeds its runtime; only the npm launcher needs Node.js.
 - Runtime packages use `root/` only and need the user's installed runtime.
 - Binary builds record `embeddedRuntimeVersion` in `manifest.json`: the compiler version embedded in every platform binary. See [Binary runtime version](/docs/guide/build-and-distribution#binary-runtime-version).
-- The build checks that `package.json` has a `name` npm accepts for a new package (lowercase, optionally `@scope/name`) and a non-empty `version` before staging, even with `--no-validate`.
+- The build checks that `package.json` has a `name` npm accepts for a new package (lowercase, optionally `@scope/name`, not a Node.js core module name such as `http`) and a non-empty `version` before staging, even with `--no-validate`.
 - A Node runtime package's `root/bin/<command>.js` is a launcher that runs `_<command>.js` beside it with a V8 code cache, unless the build line says the code cache is off. See [Node.js package startup](/docs/guide/build-and-distribution#nodejs-package-startup).
 - A Bun runtime package built with `--bytecode` has a launcher in `root/bin/<command>.js` and, beside it, `_<command>.bytecode.js`, `_<command>.bytecode.js.jsc` and `_<command>.esm.js`, unless the build line says bytecode is off. See [Bun package bytecode](/docs/guide/build-and-distribution#bun-package-bytecode).
 

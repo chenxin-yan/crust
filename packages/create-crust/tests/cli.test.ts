@@ -346,6 +346,56 @@ describe("create-crust CLI", () => {
 		expect(existsSync(projectDir)).toBe(false);
 	}, 30_000);
 
+	// The basename is also the npm package name, which `crust build` checks.
+	it.each([
+		["MyCLI", "mycli"],
+		["http", "my-cli"],
+	])(
+		"rejects a project directory basename npm refuses, %j, before writing anything",
+		async (dirName, suggestion) => {
+			const projectDir = join(makeTempRoot("create-crust-npm-name"), dirName);
+
+			const result = await runCreateCrust([projectDir, "--no-install", "--no-git"]);
+
+			expect(result.exitCode).toBe(1);
+			expect(result.stderr).toContain(
+				`Error: Project name ${JSON.stringify(dirName)} is not a name npm accepts for a new package.\n  The directory basename becomes the npm package name: try ${JSON.stringify(suggestion)}.`,
+			);
+			expect(existsSync(projectDir)).toBe(false);
+		},
+		30_000,
+	);
+
+	it('rejects "." in a directory whose name npm refuses before writing anything', async () => {
+		const projectDir = join(makeTempRoot("create-crust-npm-name-dot"), "http");
+		mkdirSync(projectDir);
+
+		const result = await runCreateCrust([".", "--no-install", "--no-git"], { cwd: projectDir });
+
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr).toContain('Error: Project name "http" is not a name npm accepts');
+		expect(readdirSync(projectDir)).toEqual([]);
+	}, 30_000);
+
+	it("refuses a directory npm refuses at the prompt", async () => {
+		const tempRoot = makeTempRoot("create-crust-npm-name-prompt");
+		const terminal = createPromptIO();
+
+		const outcome = withTerminalIO(terminal.io, () =>
+			app.run([], { flags: { runtime: "bun", install: false, git: false } }),
+		);
+		await vi.waitFor(() => expect(terminal.screen()).toContain("Project directory"));
+		terminal.type(join(tempRoot, "http"));
+		terminal.keys("enter");
+		await vi.waitFor(() =>
+			expect(terminal.screen()).toContain('Project name "http" is not a name npm accepts'),
+		);
+		terminal.keys("ctrl+c");
+
+		await outcome;
+		expect(readdirSync(tempRoot)).toEqual([]);
+	});
+
 	// Without a terminal the overwrite prompt takes its default, no.
 	it.each([[["--no-overwrite"]], [[]]])(
 		"fails without writing when the destination exists, given %j",
@@ -395,7 +445,9 @@ describe("create-crust CLI", () => {
 	});
 
 	it("fails when the current directory is not empty and --overwrite is not passed", async () => {
-		const tempRoot = makeTempRoot("create-crust-dot-non-empty");
+		// mkdtemp's random suffix has capitals, which npm refuses in the name "." scaffolds.
+		const tempRoot = join(makeTempRoot("create-crust-dot-non-empty"), "dot-cli");
+		mkdirSync(tempRoot);
 		writeFileSync(join(tempRoot, "sentinel.txt"), "keep me", "utf8");
 
 		const result = await runCreateCrust([".", "--runtime", "bun", "--no-install", "--no-git"], {
@@ -411,7 +463,8 @@ describe("create-crust CLI", () => {
 	}, 30_000);
 
 	it("scaffolds into a non-empty current directory when --overwrite is passed", async () => {
-		const tempRoot = makeTempRoot("create-crust-dot-overwrite");
+		const tempRoot = join(makeTempRoot("create-crust-dot-overwrite"), "dot-cli");
+		mkdirSync(tempRoot);
 		writeFileSync(join(tempRoot, "package.json"), '{"name":"old"}', "utf8");
 
 		const result = await runCreateCrust(
@@ -427,7 +480,8 @@ describe("create-crust CLI", () => {
 	}, 30_000);
 
 	it('scaffolds into an empty current directory given "." without prompting', async () => {
-		const tempRoot = makeTempRoot("create-crust-dot-empty");
+		const tempRoot = join(makeTempRoot("create-crust-dot-empty"), "dot-cli");
+		mkdirSync(tempRoot);
 
 		const result = await runCreateCrust([".", "--runtime", "bun", "--no-install", "--no-git"], {
 			cwd: tempRoot,
