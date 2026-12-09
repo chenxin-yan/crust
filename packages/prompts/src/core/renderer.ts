@@ -293,6 +293,9 @@ function isSubmit<S, T>(result: HandleKeyResult<S, T>): result is SubmitResult<T
  * @throws `DOMException` named `AbortError` on Ctrl+C or Ctrl+D, or when the input ends or closes
  * @throws the input's error when it fails
  * @throws `signal.reason` when the signal is or becomes aborted
+ * @throws `SuppressedError` when a started prompt ends with one of these, or an error its
+ *   `render` or `handleKey` threw, and drawing the cancelled frame or restoring the terminal
+ *   then throws too: `error` is that failure and `suppressed` the error it ended with
  *
  * @example
  * ```ts
