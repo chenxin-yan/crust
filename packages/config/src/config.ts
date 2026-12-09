@@ -482,11 +482,9 @@ export function defineConfig<
 	/** The config file at `path`, which the store reads, locks and replaces. */
 	const fileAt = async (path: string) => {
 		const { fileLock, lockedFile } = await import("@crustjs/store");
-		const { basename, dirname, sep } = process.getBuiltinModule("node:path");
+		const { basename, dirname } = process.getBuiltinModule("node:path");
 		return lockedFile({
-			// With the separator: the store takes a `dirPath` ending in `.json` for a file's path, and a
-			// project's folder may be named so.
-			dirPath: dirname(path) + sep,
+			dirPath: dirname(path),
 			name: basename(path, `.${fileExtension}`),
 			format,
 			lock: fileLock(),
