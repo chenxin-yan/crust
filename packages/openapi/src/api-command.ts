@@ -575,7 +575,7 @@ export function createApiCommand(
 					async function* pages(): AsyncGenerator<Page> {
 						let request: SentPage = {
 							path,
-							init: { method, headers, body: requestBody ?? null },
+							init: { method, headers, ...(requestBody !== undefined && { body: requestBody }) },
 							method,
 						};
 						// What messages show: the request's path as given, never a query added by -F.

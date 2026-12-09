@@ -153,9 +153,11 @@ const isReplayable = (body: RequestInit["body"]): boolean =>
  * A copy of a mutable replayable body, so the first request, its redirects and a retry all send
  * it as it was when `fetch()` was called.
  */
-function snapshot(body: RequestInit["body"]): RequestInit["body"] {
+function snapshot(
+	body: NonNullable<RequestInit["body"]> | null,
+): NonNullable<RequestInit["body"]> | null {
 	// Immutable, and most bodies: answered before the checks below load `node:util`.
-	if (body === null || body === undefined || typeof body === "string") {
+	if (body === null || typeof body === "string") {
 		return body;
 	}
 	// oxlint-disable-next-line @nkzw/no-instanceof -- Snapshotting needs the runtime's `URLSearchParams`, for which Node and Bun expose no portable non-throwing brand predicate.
@@ -268,7 +270,7 @@ export function apiClientContext(
 			url,
 			init: {
 				...init,
-				body: snapshot(init.body) ?? null,
+				...(init.body !== undefined && { body: snapshot(init.body) }),
 				headers: new Headers(init.headers),
 				signal: init.signal ?? input.signal,
 			},
@@ -287,7 +289,7 @@ export function apiClientContext(
 				throw new TypeError(`Cannot request ${target.href}: only http: and https: URLs`);
 			}
 			const headers = new Headers(from.init.headers);
-			let { method = "GET", body = null } = from.init;
+			let { method = "GET", body } = from.init;
 			if (status !== undefined) {
 				if (from.redirects === MAX_REDIRECTS) {
 					throw new TypeError(`fetch ${from.url.href}: too many redirects`);
@@ -310,7 +312,12 @@ export function apiClientContext(
 				}
 			}
 			const redirects = from.redirects + (status === undefined ? 0 : 1);
-			return { ...from, url: target, init: { ...from.init, method, body, headers }, redirects };
+			return {
+				...from,
+				url: target,
+				init: { ...from.init, method, ...(body !== undefined && { body }), headers },
+				redirects,
+			};
 		}
 
 		// Redirects are followed here, not by `fetch()`, which would send the `auth` headers to any
