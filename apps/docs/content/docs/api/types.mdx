@@ -475,6 +475,20 @@ Hints from every Extension are kept, in `.extend()` order. They supply no value 
 
 Returned by an Extension's [`.renderer()`](/docs/guide/extensions#renderers) selector. Extension `ctx.stdout` and `ctx.stderr` bypass it; action and Context output written before the selector resolves is buffered and passed through the chosen renderer. Its `error` prints every failure in `execute()` except a cancellation, routing and argv syntax failures included, in place of a function an `onError` hook returned; omitted optional methods fall back to Core's defaults, and exit codes do not change.
 
+### `rendersResult(stdout)`
+
+Whether the Renderer selected for the invocation renders the action's result: `true` exactly when a selector returned a `Renderer` that has `result`, for the `stdout` the action and its Contexts receive. It is `false` when no Renderer was selected, and for any other stream, such as `stderr` or an Extension hook's `ctx.stdout`. An action reads it to return its data instead of printing it, without naming the Extension or flag that selected the Renderer:
+
+```ts
+import { Crust, rendersResult } from "@crustjs/core";
+
+new Crust("users").action(({ stdout }) => {
+  const users = [{ name: "Ada" }];
+  if (rendersResult(stdout)) return users;
+  for (const { name } of users) stdout(name);
+});
+```
+
 ### `ExtensionHandleOptions`
 
 <auto-type-table

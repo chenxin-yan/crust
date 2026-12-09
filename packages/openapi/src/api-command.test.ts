@@ -579,42 +579,75 @@ describe("api <path>", () => {
 		]);
 	});
 
-	it("returns its data as the result beside the text it prints, with no Renderer", async () => {
-		stubFetch(() => new Response('[{"name":"ada"}]\n'));
-		const request = await buildApp().run(["api"], { args: { path: "/users" } });
-		const list = await buildApp().run(["api"], { flags: { list: true } });
-
-		expect(request).toMatchObject({
-			status: "completed",
-			result: [{ name: "ada" }],
-			stdout: '[{"name":"ada"}]\n',
-		});
-		expect(list).toMatchObject({
-			status: "completed",
-			result: expect.arrayContaining([{ method: "DELETE", path: "/users/{id}" }]),
-			stdout: expect.stringContaining("DELETE /users/{id}\n"),
-		});
-	});
-
-	it("writes a text body's exact bytes to a pipe whatever an unrelated --json flag says", async () => {
-		stubFetch(() => new Response("hello\r\nworld"));
-		const app = new Crust("tool").extend(
-			buildApi().extension,
-			defineExtension("acme:json").flags({ json: { type: "boolean" } }),
+	it("prints as without a Renderer whatever an unrelated --json flag says", async () => {
+		stubFetch(({ url }) =>
+			url.endsWith("/text")
+				? new Response("hello\r\nworld")
+				: url.endsWith("/logo.gif")
+					? new Response(new Uint8Array([0x47, 0x49, 0x46, 0xff]), {
+							headers: { "content-type": "image/gif" },
+						})
+					: new Response(`{ "page": ${url.endsWith("page=2") ? 2 : 1} }`),
 		);
+		const unrelated = defineExtension("acme:json").flags({ json: { type: "boolean" } });
 
-		for (const argv of [[], ["--json"]]) {
-			expect((await captureExecute(app, ["api", "/x", ...argv])).stdout).toBe("hello\r\nworld");
+		for (const flag of [[], ["--json"]]) {
+			let pagesSeen = 0;
+			const app = new Crust("tool").extend(
+				buildApi({ paginate: () => (pagesSeen++ === 0 ? { path: "/users?page=2" } : undefined) })
+					.extension,
+				unrelated,
+			);
+			expect(await captureExecute(app, ["api", "/text", ...flag])).toEqual({
+				stdout: "hello\r\nworld",
+				stderr: "",
+				exitCode: 0,
+			});
+			expect((await captureExecute(app, ["api", "/logo.gif", ...flag])).exitCode).toBe(0);
+			expect((await captureExecute(app, ["api", "/users", "--paginate", ...flag])).stdout).toBe(
+				'{"page":1}\n{"page":2}\n',
+			);
+			expect((await captureExecute(app, ["api", "--list", ...flag])).stdout).toContain(
+				"DELETE /users/{id}\n",
+			);
 		}
 	});
 
-	it("returns a JSON body with a number JSON data cannot hold as its text", async () => {
-		const body = '{"large":1e309}';
-		stubFetch(() => new Response(body));
+	it("returns its data and refuses a binary body under a Renderer that renders the result", async () => {
+		stubFetch(({ url }) =>
+			url.endsWith("/logo.gif")
+				? new Response(new Uint8Array([0x47, 0x49, 0x46, 0xff]), {
+						headers: { "content-type": "image/gif" },
+					})
+				: new Response(`{ "page": ${url.endsWith("page=2") ? 2 : 1} }`),
+		);
+		const results: Array<unknown> = [];
+		const render = defineExtension("acme:render").renderer((ctx) => ({
+			text: ctx.stdout.write,
+			diag: ctx.stderr.write,
+			result: (value) => void results.push(value),
+		}));
+		let pagesSeen = 0;
+		const app = new Crust("tool").extend(
+			buildApi({ paginate: () => (pagesSeen++ === 0 ? { path: "/users?page=2" } : undefined) })
+				.extension,
+			render,
+		);
 
-		expect(await buildApp().run(["api"], { args: { path: "/n" } })).toMatchObject({
-			result: body,
-			stdout: body,
+		expect(await captureExecute(app, ["api", "/users"])).toEqual({
+			stdout: "",
+			stderr: "",
+			exitCode: 0,
+		});
+		expect((await captureExecute(app, ["api", "/users", "--paginate"])).stdout).toBe("");
+		expect((await captureExecute(app, ["api", "--list"])).stdout).toBe("");
+		expect(results.slice(0, 2)).toEqual([{ page: 1 }, [{ page: 1 }, { page: 2 }]]);
+		expect(results[2]).toContainEqual({ method: "DELETE", path: "/users/{id}" });
+		expect(await captureExecute(app, ["api", "/logo.gif"])).toEqual({
+			stdout: "",
+			stderr:
+				"Error: api: the response body is binary (image/gif); the result holds only text and JSON bodies, so write the bytes to stdout without the output format that prints results\n",
+			exitCode: 1,
 		});
 	});
 
@@ -1580,7 +1613,7 @@ describe("api with json()", () => {
 		expect(await captureExecute(jsonApp(), ["api", "/logo.gif", "--json"])).toEqual({
 			stdout: "",
 			stderr:
-				'{"message":"api: the response body is binary (image/gif); --json prints only text and JSON bodies, so run without it to write the bytes to stdout"}\n',
+				'{"message":"api: the response body is binary (image/gif); the result holds only text and JSON bodies, so write the bytes to stdout without the output format that prints results"}\n',
 			exitCode: 1,
 		});
 	});

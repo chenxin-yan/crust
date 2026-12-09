@@ -67,6 +67,7 @@ export type { CommandGroupBuilder, FlagGroupBuilder, GroupBuilder } from "./comm
 export { Crust, defineCommand } from "./command/crust.ts";
 export { declareOutput } from "./parsing/schema.ts";
 export { unknownCommand } from "./command/router.ts";
+export { rendersResult } from "./command/io.ts";
 // Typed programmatic invocation
 export type {
 	CommandHandle,

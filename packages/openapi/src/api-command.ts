@@ -1,4 +1,4 @@
-import { CrustError, declareOutput, defineCommand } from "@crustjs/core";
+import { CrustError, defineCommand, rendersResult } from "@crustjs/core";
 import type {
 	CommandDefinition,
 	CommandShape,
@@ -476,11 +476,10 @@ export type ApiCommandDefinition<
  * The `api` command over the `client` Context: `api --list` and `api --spec <operationId|path>`
  * read the spec from `loadSpec`, and `api --list` marks the `unavailable` operations; `api <path>` sends a request through the client, prints the
  * response body to stdout (its exact bytes to a pipe or file; as text to a terminal, failing
- * instead for a binary body), and fails with {@link ApiResponseError} on a non-2xx status. It
- * declares `.output()` and returns its data as well: the operations, the definition, or the parsed
- * response body. A Renderer such as `json()`'s prints that result in place of the text. `--paginate`
- * prints each page as one JSON line, and under `json()`'s `--json` returns every page body in one
- * array instead.
+ * instead for a binary body), and fails with {@link ApiResponseError} on a non-2xx status. When
+ * the selected Renderer renders the result, such as under the `json()` Extension's `--json`, `api`
+ * returns its data as the command result instead: the operations, the definition, or the parsed
+ * response body; with `--paginate`, every page body in one array.
  */
 export function createApiCommand(
 	client: ContextFactory<"api", void, ApiClient>,
@@ -509,10 +508,9 @@ export function createApiCommand(
 				.add(preview)
 				.args(pathArg)
 				.flags({ ...browseFlags, ...requestFlags, ...paginateFlag })
-				// The text for a person goes to stdout and the data is the result: a Renderer that prints
-				// results (`json()`) prints the data in place of the text.
-				.output(declareOutput<JsonValue | undefined>())
 				.action(async ({ args, flags, ctx, signal, stdin, stdout, stderr }) => {
+					// When the selected Renderer renders the result, the result is the output.
+					const resultRendered = rendersResult(stdout);
 					const browse = flags.list ? "list" : flags.spec !== undefined ? "spec" : undefined;
 					if (flags.list && flags.spec !== undefined) {
 						throw new CrustError("PARSE", "Flags --list and --spec cannot be used together", {
@@ -536,16 +534,22 @@ export function createApiCommand(
 					}
 					if (flags.list) {
 						const listed = listOperations(await loadSpec(), unavailable());
+						if (resultRendered) {
+							return listed;
+						}
 						for (const { unavailable: code, ...entry } of listed) {
 							const mark = code === undefined ? [] : [`[unavailable: ${code}]`];
 							stdout([...Object.values(entry), ...mark].join(" "));
 						}
-						return listed;
+						return undefined;
 					}
 					if (flags.spec !== undefined) {
 						const found = specFor(await loadSpec(), flags.spec);
+						if (resultRendered) {
+							return found;
+						}
 						stdout(JSON.stringify(found));
-						return found;
+						return undefined;
 					}
 					if (args.path === undefined) {
 						throw new CrustError(
@@ -597,32 +601,28 @@ export function createApiCommand(
 						}
 					}
 
-					// shortcut: reads json()'s flag where nothing in Core tells the action what it needs: that its
-					// stdout bytes are held, and written to stderr when no result replaces them. A binary body has
-					// no result to replace them, and printed --paginate pages would all be held and replayed to
-					// stderr on a failure. Drop it once Core tells an action its stdout is replaced.
-					const json = "json" in flags && flags.json === true;
-
-					/** Prints each page's body, and yields a successful page's text body as JSON data; with --paginate, under --json only. */
+					/** Prints each page's body; when the result is rendered, yields a successful page's body as JSON data instead. */
 					async function* bodies(): AsyncGenerator<JsonValue, undefined> {
-						// Why a binary body cannot be printed; undefined when stdout is a pipe or file, which gets
-						// every body's exact bytes, like gh api and curl. A page is one NDJSON line, JSON cannot
-						// hold bytes, and raw bytes can garble a terminal.
+						// Why a body can only be printed as text; undefined when stdout is a pipe or file, which
+						// gets every body's exact bytes, like gh api and curl. A page is one NDJSON line, JSON
+						// cannot hold bytes, and raw bytes can garble a terminal.
 						let refusal: string | undefined;
 						if (flags.paginate) {
 							refusal = "--paginate prints only text and JSON bodies";
-						} else if (json) {
+						} else if (resultRendered) {
 							refusal =
-								"--json prints only text and JSON bodies, so run without it to write the bytes to stdout";
+								"the result holds only text and JSON bodies, so write the bytes to stdout without the output format that prints results";
 						} else if (stdout.isTTY) {
 							refusal = "redirect or pipe stdout to save it instead of printing it to the terminal";
 						}
 						for await (const { response, bytes } of pages()) {
+							if (refusal === undefined) {
+								stdout.write(bytes);
+								continue;
+							}
 							const text = bodyText(bytes);
 							if (text === undefined) {
-								if (refusal === undefined) {
-									stdout.write(bytes);
-								} else if (response.ok) {
+								if (response.ok) {
 									const type = response.headers.get("content-type") ?? "no Content-Type";
 									throw new Error(
 										`api: ${flags.paginate ? "a --paginate page" : "the response"} body is binary (${type}); ${refusal}`,
@@ -630,31 +630,24 @@ export function createApiCommand(
 								}
 								continue;
 							}
-							if (flags.paginate) {
-								if (!json) {
+							if (!resultRendered) {
+								if (flags.paginate) {
 									stdout(compactJson(text));
-								} else if (!response.ok) {
-									if (text !== "") {
-										stderr(text.replace(/\r?\n$/, ""));
-									}
-								} else {
-									yield bodyValue(text);
+								} else if (text !== "") {
+									stdout(text.replace(/\r?\n$/, ""));
 								}
-								continue;
-							}
-							if (!stdout.isTTY) {
-								stdout.write(bytes);
-							} else if (text !== "") {
-								stdout(text.replace(/\r?\n$/, ""));
-							}
-							if (response.ok && text !== "") {
+							} else if (!response.ok) {
+								if (text !== "") {
+									stderr(text.replace(/\r?\n$/, ""));
+								}
+							} else if (flags.paginate || text !== "") {
 								yield bodyValue(text);
 							}
 						}
 						return undefined;
 					}
-					// Under --json, every page body is in the result, as one array.
-					if (flags.paginate && json) {
+					// When the result is rendered, every page body is in it, as one array.
+					if (flags.paginate && resultRendered) {
 						return await Array.fromAsync(bodies());
 					}
 					let result: JsonValue | undefined;
@@ -686,38 +679,33 @@ function bodyText(bytes: Uint8Array): string | undefined {
 	}
 }
 
-/**
- * A body as JSON data: parsed when it is JSON (numbers as doubles), the text itself otherwise, also
- * when it holds a number beyond a double.
- */
+/** A body as JSON data: parsed when it is JSON (numbers as doubles), the text itself otherwise. */
 function bodyValue(text: string): JsonValue {
 	try {
 		// The walk too: a body nested deeper than it can recurse is returned as its text.
-		return jsonData(parseJsonText(text));
+		return withoutNegativeZero(parseJsonText(text));
 	} catch {
 		return text;
 	}
 }
 
 /**
- * `value` with every `-0` as `0`: json() rejects `-0`, which JSON text such as `-0.0` parses to.
- * Throws for a number beyond a double, which `1e309` parses to as `Infinity` and no JSON holds. A
- * copy, not a reviver, which made parsing a large body several times slower.
+ * `value` with every `-0` as `0`: json() rejects `-0`, which JSON text such as `-0.0` parses to. A copy,
+ * not a reviver, which made parsing a large body several times slower.
  */
-function jsonData(value: JsonValue): JsonValue {
+function withoutNegativeZero(value: JsonValue): JsonValue {
 	if (typeof value === "number") {
-		if (!Number.isFinite(value)) {
-			throw new RangeError("Not a finite number");
-		}
 		return Object.is(value, -0) ? 0 : value;
 	}
 	if (typeof value !== "object" || value === null) {
 		return value;
 	}
 	if (isJsonObject(value)) {
-		return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, jsonData(item)]));
+		return Object.fromEntries(
+			Object.entries(value).map(([key, item]) => [key, withoutNegativeZero(item)]),
+		);
 	}
-	return value.map(jsonData);
+	return value.map(withoutNegativeZero);
 }
 
 /** A page body as one NDJSON line: JSON compacted, any other text (even empty) as a JSON string. */

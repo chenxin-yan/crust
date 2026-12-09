@@ -34,6 +34,21 @@ const streamState = Symbol("state");
 interface StreamState {
 	readonly sink: OutputSink;
 	readonly write: (chunk: string | Uint8Array) => void;
+	/** Set on an invocation's routed stdout when the Renderer selected for it has `result`. */
+	rendersResult?: true;
+}
+
+/** An OutputStream as this module builds it; a stream from elsewhere has no state. */
+type StatefulStream = OutputStream & { readonly [streamState]?: StreamState };
+
+/**
+ * Whether the Renderer selected for the invocation whose action writes to `stdout` renders the
+ * action's result: a Renderer was selected and it has `result`. False without a selected Renderer,
+ * and for a stream that is not an invocation's stdout as its action and Contexts receive it.
+ */
+export function rendersResult(stdout: OutputStream): boolean {
+	const stream: StatefulStream = stdout;
+	return stream[streamState]?.rendersResult === true;
 }
 
 /**
@@ -204,16 +219,20 @@ export function createInvocationOutput(io: InvocationIO, hasRenderer: boolean): 
 			waiting.push([kind, typeof chunk === "string" ? chunk : Buffer.from(chunk)]);
 		}
 	};
+	const stdout: StatefulStream = outputStream(io.stdout, (chunk) => write("text", chunk));
 	// A plain field, not a getter: an accessor in an object literal costs more to create than the rest of it.
 	const output: InvocationOutput & { renderer: Renderer | undefined } = {
 		io,
 		routed: {
 			stdin: io.stdin,
-			stdout: outputStream(io.stdout, (chunk) => write("text", chunk)),
+			stdout,
 			stderr: outputStream(io.stderr, (chunk) => write("diag", chunk)),
 		},
 		renderer: undefined,
 		choose(selected) {
+			if (selected?.result && stdout[streamState]) {
+				stdout[streamState].rendersResult = true;
+			}
 			const chosen = selected ?? { text: io.stdout.write, diag: io.stderr.write };
 			output.renderer = chosen;
 			const flushed = waiting;

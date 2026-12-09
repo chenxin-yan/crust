@@ -187,7 +187,7 @@ A request path always starts with `/`, so `api preview` never shadows one: `my-c
 
 The response body goes to stdout:
 
-- When stdout is not a terminal, such as a pipe, a file, or an `execute({ io })` sink, the body is written as its exact bytes, whatever its `Content-Type`, so `my-cli api /export.zip > export.zip` works and a text body keeps its line endings. Output captured by [`run()`](/docs/api/crust#runpath-input-options) or `captureExecute()` is text: those bytes decoded as UTF-8, so a binary body arrives with replacement characters. Without `--paginate`, a body that is UTF-8 is also the [result](#json-output), which an [MCP](/docs/modules/mcp) tool returns in place of that text.
+- When stdout is not a terminal, such as a pipe, a file, or an `execute({ io })` sink, the body is written as its exact bytes, whatever its `Content-Type`, so `my-cli api /export.zip > export.zip` works and a text body keeps its line endings. Output captured by [`run()`](/docs/api/crust#runpath-input-options) or `captureExecute()`, and so an [MCP](/docs/modules/mcp) tool result, is text: those bytes decoded as UTF-8, so a binary body arrives with replacement characters.
 - To a terminal, the body is printed as text, ending with exactly one newline; an empty body prints nothing. A body that is not valid UTF-8 fails the command with exit code 1 after the request; a non-2xx binary body is omitted and the command fails with `ApiResponseError`.
 
 | Failure                                                                                                                                                                   | Result                                                                                                                                                                                        |
@@ -199,7 +199,7 @@ The `-F` and `-H` errors name the flag and the expected shape, such as `Invalid 
 
 ### JSON output
 
-`api` declares [`.output()`](/docs/api/crust#outputschema): it prints its text for people and returns its data as the command result, which `run()` also gets; `--paginate` returns its pages only under `--json`, so a long listing is not kept in memory. With the [`json()`](/docs/modules/extensions/json) Extension registered, `--json` prints that result in place of the text, so stdout carries only JSON:
+With the [`json()`](/docs/modules/extensions/json) Extension registered, `--json` makes `api` return its data as the command result, so stdout carries only JSON. `api` asks [`rendersResult(stdout)`](/docs/api/types#rendersresultstdout) whether the selected [Renderer](/docs/api/types#renderer) prints the result, so any Renderer with `result` gets the same, and a `--json` flag of another Extension changes nothing:
 
 ```sh
 $ my-cli api /users/42 --json
@@ -217,9 +217,9 @@ $ my-cli api /users/9 --json
 | `api <path> --paginate` | One array of every page's body as above (an empty body is `""`); a failing page fails the command and prints no page                                                            |
 | `api preview …`         | The [preview](#preview-a-request) object                                                                                                                                        |
 
-A non-2xx body is written to stderr, followed by the error JSON, whose `details` hold the `status`: `json()` writes the text of a command that fails to stderr.
+A non-2xx body is written to stderr, followed by the error JSON, whose `details` hold the `status`.
 
-Under `--json`, and in the result `run()` and an MCP tool get, numbers are read as JavaScript numbers, so digits beyond double precision (such as a large numeric ID) are lost; a body with a number beyond a double, such as `1e309`, is its text instead. Run without `--json` to get the body exactly on stdout.
+Under `--json`, numbers are read as JavaScript numbers, so digits beyond double precision (such as a large numeric ID) are lost. Run without `--json` to get the body exactly.
 
 ## Generated commands
 
@@ -432,7 +432,6 @@ Resolves `path` like `api <path>` and returns the `Response`, enforcing the same
 
 - It runs at most once per invocation, on the first request that sends credentials: not when a command only reads the Context, not for `auth: false` requests, and not for `api --list`, `api --spec` or `api preview`.
 - It receives the [Context setup input](/docs/api/types#contextsetup-and-contextbag), including `signal`, `stdout`, and `stderr`, and as its second argument `{ baseUrl }`, the base URL as configured.
-- Print what a person needs before the request can finish, such as a sign-in URL, with `stderr()`. `api` and the generated commands declare [`.output()`](/docs/api/crust#outputschema), so under [`json()`](/docs/modules/extensions/json)'s `--json` their `stdout()` text is held until the command ends and dropped when it succeeds.
 - `input.ctx` holds the Contexts of the Context factories `.use()`d before `.auth()`, not those their setups use, set up only when `fn` reads them; every factory a spread array may hold counts. Those `.use()`d after it are for the other callbacks only. An Extension's Contexts, such as `confirm`, are not readable in `fn`, wherever they are `.use()`d: the client is a Context, and a Context's `.use()` takes only factories.
 - Besides credentials, it may return any default headers, such as `User-Agent` or an API-version header. All of them are treated as credentials, so they go only to the base URL's origin.
 - It may return an `AuthAttempt` instead of the headers, to have a 401 retried; see [Authentication](#authentication).
