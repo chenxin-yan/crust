@@ -1256,9 +1256,8 @@ export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = Flag
  * A `multiple` definition's `delimiter` splits the text, dropping empty segments; each text then
  * goes through `choices`, and `parse` or built-in coercion. Text that holds no value (none, an
  * empty boolean, or one that splits into no occurrences) takes the `default`. Then `required`,
- * then the definition's Standard Schema, which receives what a flag's would: the text (an array
- * of them for `multiple`), a boolean for `type: "boolean"`, parsed JSON for `type: "json"`, or
- * `undefined`.
+ * then the definition's Standard Schema, which receives what a flag's would: a `multiple` value
+ * as an array.
  *
  * A `path` text or default resolves against the working directory, `~` expanded, whatever file
  * `subject` names. Only the keys above are read: the caller chooses the text, so `env`,
