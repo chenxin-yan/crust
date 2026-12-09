@@ -436,6 +436,12 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 {
 	// @ts-expect-error -- the factory is the lock: a locked file takes no lock value
 	lockedFile({ dirPath: "/tmp", name: "n", lock: fileLock() });
+	// Also past excess-property checks: a lock in an options object would otherwise be ignored.
+	const lockOptions = { dirPath: "/tmp", name: "n", lock: strictLock() };
+	// @ts-expect-error -- a locked file takes no lock value
+	lockedFile(lockOptions);
+	// @ts-expect-error -- a strict file takes no lock value
+	strictFile(lockOptions);
 	// @ts-expect-error -- only a strict file waits with a timeout
 	lockedFile({ dirPath: "/tmp", name: "n", timeoutMs: 1 });
 	strictFile({ dirPath: "/tmp", name: "n", timeoutMs: 1 });

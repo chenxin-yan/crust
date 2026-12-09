@@ -22,6 +22,11 @@ export interface LockedFileOptions {
 	name: string;
 	/** The file's format. @default JSON, in `<name>.json` */
 	format?: StoreFormat | undefined;
+	/**
+	 * Not an option: the factory is the lock, {@link strictFile} for a strict one. Refuses a
+	 * `createStore` lock in an options object, which would otherwise be ignored.
+	 */
+	lock?: never;
 }
 
 /** Options for {@link strictFile}: the file, and how long a change waits for its lock. */
