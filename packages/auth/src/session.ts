@@ -112,7 +112,6 @@ export function checkLoopbackOptions(
 	const hostsOption = options.hosts ?? ["127.0.0.1"];
 	const portsOption = options.ports ?? [0];
 	// Dense copies, checked and then used: `every` skips holes, and the caller may change its array.
-	// A non-array becomes an empty list, which is refused.
 	const hosts = Array.isArray(hostsOption) ? Array.from(hostsOption) : [];
 	const ports = Array.isArray(portsOption) ? Array.from(portsOption) : [];
 	if (
