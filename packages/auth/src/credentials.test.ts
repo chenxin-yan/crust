@@ -65,8 +65,6 @@ const mode = (path: string) => statSync(path).mode & 0o777;
 describe("credentials file", () => {
 	it.skipIf(!posix)("writes a 0600 file in a 0700 directory, also with umask 000", async () => {
 		const w = world();
-		mkdirSync(w.dir, { recursive: true, mode: 0o700 });
-		chmodSync(w.dir, 0o700);
 		const umask = process.umask(0);
 		try {
 			await login(w.source());
