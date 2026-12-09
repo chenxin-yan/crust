@@ -48,9 +48,9 @@ export function coercePath(raw: string, label: string): string {
  * strings, numbers, booleans, null.
  *
  * Throws `CrustError("PARSE", …)` naming `label` when the input is not valid
- * JSON, with a shell-quoting hint, since unquoted JSON on the command line is
- * a common foot-gun. The `SyntaxError` is dropped, message and cause: newer
- * engines quote a snippet of the input in it.
+ * JSON, with an example and a shell-quoting hint, since unquoted JSON on the
+ * command line is a common foot-gun. The `SyntaxError` is dropped, message and
+ * cause: newer engines quote a snippet of the input in it.
  *
  *
  * Note: `JSON.parse` loses precision on integers above `Number.MAX_SAFE_INTEGER`.
@@ -61,7 +61,7 @@ export function coerceJson(raw: string, label: string): JsonValue {
 	} catch {
 		throw new CrustError(
 			"PARSE",
-			`Invalid JSON for ${label}. Tip: wrap JSON in single quotes on the command line, e.g. --flag '{"k":1}'`,
+			`Invalid JSON for ${label}. Expected JSON such as {"k":1}; on the command line, wrap it in single quotes.`,
 		);
 	}
 }

@@ -63,7 +63,10 @@ import type { AppendArgsChecks, AppendArgsErrors, ValidateArgs } from "./args.br
 	];
 	type Result = ValidateArgs<Args>;
 	type _check = Expect<
-		Equal<Result[0]["FIX_ASYNC_PARSE"], "parse must be synchronous; do async work in run()">
+		Equal<
+			Result[0]["FIX_ASYNC_PARSE"],
+			"parse must be synchronous; use schema for async conversion"
+		>
 	>;
 }
 
