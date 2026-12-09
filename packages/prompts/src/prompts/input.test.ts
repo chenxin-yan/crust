@@ -307,6 +307,42 @@ describe("input — schema validation", () => {
 		const result = await prompt.answer;
 		expect(result).toBe("ok");
 	});
+	it("reads a schema result's issues once", async () => {
+		const onceSchema = {
+			"~standard": {
+				version: 1 as const,
+				vendor: "test",
+				validate: (value: unknown) => {
+					let reads = 0;
+					return value === "bad"
+						? {
+								get issues(): [] {
+									reads += 1;
+									if (reads > 1) {
+										throw new Error("issues read twice");
+									}
+									return [];
+								},
+							}
+						: { value: "ok" };
+				},
+			},
+		};
+
+		const prompt = renderPrompt(input<string>, { message: "Word?", schema: onceSchema });
+
+		await tick();
+		prompt.type("bad");
+		prompt.keys("return");
+		await tick();
+
+		expect(prompt.screen()).toContain("Validation failed");
+
+		prompt.keys("backspace");
+		prompt.keys("return");
+
+		expect(await prompt.answer).toBe("ok");
+	});
 });
 
 // ────────────────────────────────────────────────────────────────────────────
