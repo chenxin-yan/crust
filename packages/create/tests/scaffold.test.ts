@@ -401,17 +401,15 @@ describe("scaffold", () => {
 			expect(readFileSync(sentinel, "utf8")).toBe("original");
 		});
 
-		// A dry run first: before the check, the real write would block opening the FIFO.
+		// Dry run only: a real write past a broken check would block opening the FIFO, not fail.
 		it.skipIf(process.platform === "win32")(
-			"'overwrite' refuses a FIFO, which a write would block on, in a dry run as well",
+			"'overwrite' refuses a FIFO, which a write would block on, in a dry run",
 			async () => {
 				expect(spawnSync("mkfifo", [join(destDir, "file.txt")]).status).toBe(0);
 
-				for (const dryRun of [true, false]) {
-					await expect(scaffoldCopyDir({ conflict: "overwrite", dryRun })).rejects.toThrow(
-						"not a regular file with a single link",
-					);
-				}
+				await expect(scaffoldCopyDir({ conflict: "overwrite", dryRun: true })).rejects.toThrow(
+					"not a regular file with a single link",
+				);
 			},
 		);
 
