@@ -362,41 +362,44 @@ print -rl -- \${(u)\${\${(M)\${(f)all//$'\\r'/}:#CAND:*}#CAND:}}
 }
 
 /** compinit autoloads the file from `$fpath`; its first call must complete, not only register. */
-describeIfZsh.each(["_my-cli", "_my_cli"])("renderZsh · autoloaded from $fpath as %s", (fileName) => {
-	let tmpDir: string;
-	let scriptPath: string;
+describeIfZsh.each(["_my-cli", "_my_cli"])(
+	"renderZsh · autoloaded from $fpath as %s",
+	(fileName) => {
+		let tmpDir: string;
+		let scriptPath: string;
 
-	beforeAll(async () => {
-		tmpDir = await mkdtemp(join(tmpdir(), "zsh-autoload-"));
-		scriptPath = join(tmpDir, fileName);
-		await writeFile(scriptPath, renderZsh(fixture, "my-cli", "1.0.0"), "utf8");
-	});
+		beforeAll(async () => {
+			tmpDir = await mkdtemp(join(tmpdir(), "zsh-autoload-"));
+			scriptPath = join(tmpDir, fileName);
+			await writeFile(scriptPath, renderZsh(fixture, "my-cli", "1.0.0"), "utf8");
+		});
 
-	afterAll(async () => {
-		await rm(tmpDir, { recursive: true, force: true });
-	});
+		afterAll(async () => {
+			await rm(tmpDir, { recursive: true, force: true });
+		});
 
-	it("completes on the first Tab for a name holding `-`", async () => {
-		expect(await zshComplete(scriptPath, "my-cli bu", undefined, "autoload")).toEqual(["build"]);
-	});
+		it("completes on the first Tab for a name holding `-`", async () => {
+			expect(await zshComplete(scriptPath, "my-cli bu", undefined, "autoload")).toEqual(["build"]);
+		});
 
-	it("registers its helper on that first call, so later Tabs do not load the file again", async () => {
-		const driver = `
+		it("registers its helper on that first call, so later Tabs do not load the file again", async () => {
+			const driver = `
 fpath=(${shQuoteForZsh(tmpDir)} $fpath)
 autoload -Uz compinit && compinit -u -D || exit 1
 _arguments() { :; }
 ${fileName} || exit 1
 print -r -- $_comps[my-cli]
 `;
-		const { exitCode, stdout, stderr } = await runBoundedProcess("zsh", ["-f", "-c", driver], {
-			timeout: 4000,
+			const { exitCode, stdout, stderr } = await runBoundedProcess("zsh", ["-f", "-c", driver], {
+				timeout: 4000,
+			});
+			if (exitCode !== 0) {
+				throw new Error(`zsh exited ${exitCode}\nstderr:\n${stderr}`);
+			}
+			expect(stdout).toBe("_my_cli\n");
 		});
-		if (exitCode !== 0) {
-			throw new Error(`zsh exited ${exitCode}\nstderr:\n${stderr}`);
-		}
-		expect(stdout).toBe("_my_cli\n");
-	});
-});
+	},
+);
 
 /** Standard compsys sets `glob` and `nullglob`; a repeatable flag's specs must reach `_arguments` intact. */
 describeIfZsh("renderZsh · repeatable flag with two spellings", () => {
