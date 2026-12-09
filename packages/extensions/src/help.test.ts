@@ -803,14 +803,26 @@ describe("help", () => {
 				.extend(...(order === "before" ? [noColor(), shown] : [shown, noColor()]))
 				.add(leaf("deploy"));
 
+			vi.stubEnv("FORCE_COLOR", undefined);
+			vi.stubEnv("NO_COLOR", undefined);
+			vi.stubEnv("COLORTERM", undefined);
+			vi.stubEnv("TERM", "xterm");
+			// Stdout redirected, stderr a terminal: the help is styled for the stream it goes to.
+			const run = async (argv: Array<string>) => {
+				let stderr = "";
+				const exitCode = await app.execute({
+					argv,
+					io: {
+						stdout: { write: () => {}, isTTY: false },
+						stderr: { write: (chunk) => void (stderr += String(chunk)), isTTY: true },
+					},
+				});
+				return { stderr, exitCode };
+			};
 			const cyan = "\u001b[36m";
-			const colored = await captureExecute(app, ["deplyo"], { isTTY: true, env: {}, raw: true });
-			expect(colored.stderr).toContain(cyan);
-			const plain = await captureExecute(app, ["deplyo", "--no-color"], {
-				isTTY: true,
-				env: { FORCE_COLOR: "1" },
-				raw: true,
-			});
+			expect((await run(["deplyo"])).stderr).toContain(cyan);
+			vi.stubEnv("FORCE_COLOR", "1");
+			const plain = await run(["deplyo", "--no-color"]);
 			expect(plain.stderr).toContain("Usage:");
 			expect(plain.stderr).not.toContain(cyan);
 			expect(plain.exitCode).toBe(2);

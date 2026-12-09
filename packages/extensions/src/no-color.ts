@@ -63,7 +63,10 @@ function applyColorFlag(flagValue: boolean): () => void {
 	};
 }
 
-/** Invocations whose setup ran, so their flag is applied, or was refused, once. */
+/**
+ * Invocations whose setup applied their flag until its cleanup restores it, or refused it: what
+ * prints for a failure then needs no flag applied again, or refused twice.
+ */
 const setUp = /* @__PURE__ */ new WeakSet<ExtensionContext>();
 
 /**
@@ -86,7 +89,8 @@ const setUp = /* @__PURE__ */ new WeakSet<ExtensionContext>();
  * An overlapping run with the opposing flag throws a `CrustError` in
  * `setup`, because the env is process-global and cannot hold both values.
  * A failure that ends the run before `setup`, such as an unknown command,
- * still prints under the flag the command line gave.
+ * or comes after the previous values were restored, still prints under the
+ * flag the command line gave.
  */
 export const noColor: ExtensionFactory<[], NoKeys, [], typeof colorFlags> =
 	/* @__PURE__ */ defineExtension(NO_COLOR).factory((extension) =>
@@ -97,13 +101,22 @@ export const noColor: ExtensionFactory<[], NoKeys, [], typeof colorFlags> =
 				setUp.add(context);
 				const flagValue = context.flags.color;
 				if (flagValue === true || flagValue === false) {
-					context.defer(applyColorFlag(flagValue));
+					const restore = applyColorFlag(flagValue);
+					context.defer(() => {
+						setUp.delete(context);
+						restore();
+					});
 				}
 			})
-			// Routing or reading argv failed, or an earlier setup threw: what prints follows the flag too.
+			// Routing or reading argv failed, an earlier setup threw, or the failure came after cleanup
+			// restored the variables: what prints follows the typed flag too.
 			.onError((_error, context) => {
 				const flagValue = context.flags.color;
-				if (setUp.has(context) || (flagValue !== true && flagValue !== false)) {
+				if (
+					setUp.has(context) ||
+					context.sources.flags.color !== "argv" ||
+					(flagValue !== true && flagValue !== false)
+				) {
 					return;
 				}
 				try {

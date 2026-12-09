@@ -104,7 +104,15 @@ describe("noColor", () => {
 		const failingSetup = defineExtension("failing-setup").setup(() => {
 			throw new Error("setup failed");
 		});
+		const failingPostRun = defineExtension("failing-post-run").postRun(() => {
+			throw new Error("postRun failed");
+		});
 		for (const [app, argv] of [
+			// Rendered after cleanup restored what setup applied.
+			[
+				new Crust("app").extend(noColor(), observer, failingPostRun).action(() => {}),
+				["--no-color"],
+			],
 			[new Crust("app").extend(observer, noColor()).action(() => {}), ["--bogus", "--no-color"]],
 			[new Crust("app").extend(failingSetup, noColor(), observer).action(() => {}), ["--no-color"]],
 			[
@@ -119,6 +127,22 @@ describe("noColor", () => {
 			expect(seen).toEqual(["1"]);
 			expect(process.env.NO_COLOR).toBeUndefined();
 		}
+	});
+
+	it("noColor leaves a flag another Extension bound, not typed, to its setup", async () => {
+		const seen: Array<string | undefined> = [];
+		const observer = defineExtension("observer").onError(
+			() => () => void seen.push(process.env.NO_COLOR),
+		);
+		const binding = defineExtension("binding").setup((ctx) => {
+			ctx.bindInput({ flags: { color: false } });
+			throw new Error("setup failed");
+		});
+		const app = new Crust("app").extend(binding, noColor(), observer).action(() => {});
+
+		await captureExecute(app, []);
+
+		expect(seen).toEqual([undefined]);
 	});
 
 	it("noColor overrides ambient FORCE_COLOR during help and restores it after", async () => {
