@@ -700,6 +700,9 @@ describe("runPrompt", () => {
 				if (broken && text === "\n") {
 					throw epipe;
 				}
+				if (broken && text === "\u001B[?25h") {
+					throw new Error("show cursor failed");
+				}
 			},
 		};
 		const io = { input: harness.io.input, output };
