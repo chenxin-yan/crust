@@ -112,7 +112,9 @@ export interface StyleOptions {
 	 * `stderr`: in `"auto"` mode it decides instead of `process.stdout`, and is a terminal only
 	 * when its `isTTY` is `true` (a Node.js stream that is no terminal reports `undefined`).
 	 */
-	readonly output?: { readonly isTTY?: boolean | undefined } | undefined;
+	readonly output?:
+		| { readonly isTTY?: boolean | undefined; write?(text: string): void }
+		| undefined;
 	/** Per-field environment inputs: each key present replaces its `process.env` read, and omitted keys still read the real value. */
 	readonly overrides?: CapabilityOverrides | undefined;
 }
