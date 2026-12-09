@@ -967,7 +967,8 @@ describe("publish manifest validation", () => {
 	);
 
 	// Each upload runs in its own directory, whose .npmrc npm reads for that upload alone.
-	it("reads the setting where each upload runs, and refuses before the first when one is on", async () => {
+	it("reads the setting once for the directories without an .npmrc, and in each that has one", async () => {
+		writeFileSync(join(tmpDir, "root", ".npmrc"), "dry-run=true\n");
 		const runNpm = mockNpm({
 			config: (dir) => dryRunSetting(dir === join(tmpDir, "root") ? "true" : "false"),
 		});
@@ -976,7 +977,7 @@ describe("publish manifest validation", () => {
 		);
 		expect(publishCalls(runNpm)).toEqual([]);
 		expect(runNpm.mock.calls.filter(([, args]) => args[0] === "config")).toEqual(
-			manifest.publishOrder.map((dir) => [join(tmpDir, dir), ["config", "get", "dry-run"]]),
+			["linux-x64", "root"].map((dir) => [join(tmpDir, dir), ["config", "get", "dry-run"]]),
 		);
 	});
 

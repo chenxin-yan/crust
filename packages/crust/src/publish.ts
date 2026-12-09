@@ -646,8 +646,14 @@ export async function publishStagedPackages(
 
 	// Under npm's own dry-run setting (npm_config_dry_run, or dry-run in an .npmrc) npm publish
 	// uploads nothing and exits 0. Each upload runs in its own directory, whose .npmrc npm reads
-	// for that upload alone, so read the setting in each before the first upload.
+	// for that upload alone, so read the setting in each that has one before the first upload; the
+	// others share every other setting, so one of them answers for all.
+	let sharedSettingRead = false;
 	for (const pkg of missing) {
+		if (!existsSync(join(pkg.path, ".npmrc"))) {
+			if (sharedSettingRead) continue;
+			sharedSettingRead = true;
+		}
 		const setting = await runNpm(pkg.path, ["config", "get", "dry-run"]);
 		if (setting.exitCode !== 0) {
 			throw new Error(
