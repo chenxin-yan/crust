@@ -268,8 +268,7 @@ function renderHelper(
  *
  * The script is safe to drop into `$fpath` as `_<bin>` (autoloaded via the
  * `#compdef` magic line) AND safe to source inline via
- * `eval "$(mycli completion zsh)"` — the trailing `_<bin> "$@"` makes the
- * inline form actually invoke completion when the file is sourced.
+ * `eval "$(mycli completion zsh)"`.
  *
  * @param spec     Walker output.
  * @param binName  User-facing binary name; validated upstream via
@@ -313,14 +312,10 @@ export function renderZsh(
 	lines.push(
 		...helpers,
 
-		// Bootstrap lines. Register the entry function, so later requests call it
-		// directly rather than this file's autoloaded `_<bin>` (named after the
-		// file, so it differs from `_<ident>` when the name holds `-` or `.`).
-		// When zsh's autoload machinery runs the file for a request, also answer
-		// that request; a file the user `source`s by hand (the inline `eval`
-		// install) only registers. Pattern adapted from yargs.
-		// `binName` is validated, so the bare form is safe; we still single-
-		// quote it for readability and as defence-in-depth.
+		// Registers `_<ident>`, which differs from the autoloaded `_<bin>` when the
+		// name holds `-` or `.`. Sourcing only registers the helper; an autoload
+		// call must also answer the current request. `binName` is validated; the
+		// quotes are defence-in-depth.
 		`compdef _${ident} ${bashSingleQuote(binName)}`,
 		`if [ "$funcstack[1]" = "_${binName}" ]; then`,
 		`\t_${ident} "$@"`,
