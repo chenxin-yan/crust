@@ -171,24 +171,21 @@ export function readPublishManifest(stageDir: string): PublishManifest {
  */
 export function assertStageMatchesProject(projectDir: string, manifest: PublishManifest): void {
 	const packageJsonPath = join(projectDir, "package.json");
-	let project: JsonValue;
+	let project: JsonObject;
 	try {
-		project = parseJsonText(readFileSync(packageJsonPath, "utf8"));
+		const parsed = parseJsonText(readFileSync(packageJsonPath, "utf8"));
+		project = isJsonObject(parsed) ? parsed : {};
 	} catch (error) {
 		throw new Error(
 			`Could not read ${packageJsonPath} to check the staged packages against it: ${error instanceof Error ? error.message : String(error)}`,
 			{ cause: error },
 		);
 	}
-	const name = isJsonObject(project) ? project.name : undefined;
-	const version = isJsonObject(project) ? project.version : undefined;
+	const { name, version } = project;
 	if (name !== manifest.root.name || version !== manifest.version) {
 		throw new Error(
 			`Stage is stale: .crust/ holds ${manifest.root.name}@${manifest.version}, but package.json is ${jsonText(name)}@${jsonText(version)}.\n  Run \`crust build\` before \`crust publish\`.`,
 		);
-	}
-	if (!isJsonObject(project)) {
-		return;
 	}
 	const config = readCrustConfig(project);
 	// Staged with `--artifact`, or before crust.artifact changed.
