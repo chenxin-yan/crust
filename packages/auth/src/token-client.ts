@@ -82,7 +82,7 @@ interface ClientAuthHeaders {
  * Adds client authentication to a token-endpoint request: `client_id` in
  * the body for a public client, or HTTP Basic with the form-urlencoded id and secret.
  */
-function clientAuthentication(server: AuthServer, body: URLSearchParams): ClientAuthHeaders {
+export function clientAuthentication(server: AuthServer, body: URLSearchParams): ClientAuthHeaders {
 	const { clientSecret } = serverInternals(server);
 	if (clientSecret === undefined) {
 		body.set("client_id", server.clientId);
