@@ -329,7 +329,7 @@ describe.skipIf(process.platform === "win32")("generated npm launcher platform p
 		const target = hostDistributionTarget(dir);
 		// npm nests a dependency when another version holds the hoisted place.
 		const rootPackage = join(dir, "node_modules", "app");
-		writeBinary(join(dir, "node_modules", target.packageName), target, "hoisted", "2.0.0");
+		writeBinary(join(dir, "node_modules", target.packageName), target, "hoisted");
 		writeBinary(join(rootPackage, "node_modules", target.packageName), target, "nested");
 		mkdirSync(join(rootPackage, "bin"), { recursive: true });
 		const launcherPath = join(rootPackage, "bin", "app.js");
@@ -425,6 +425,32 @@ describe.skipIf(process.platform === "win32")("generated npm launcher platform p
 		expect(stderr).toBe("");
 		expect(status).toBe(0);
 		expect(stdout.trim()).toBe("this version");
+	});
+
+	it("skips a nearer package of this version under another name and starts the matching one higher up", () => {
+		const dir = mkdtempSync(join(tmpdir(), "crust-launcher-test-"));
+		tmpDir = dir;
+		const target = hostDistributionTarget(dir);
+		const parentModules = join(dir, "node_modules", "parent", "node_modules");
+		const rootPackage = join(parentModules, "app");
+		const beside = join(parentModules, target.packagePathSegment);
+		writeBinary(beside, target, "other package");
+		writeFileSync(
+			join(beside, "package.json"),
+			JSON.stringify({ name: "other-package", version: APP_VERSION }),
+		);
+		writeBinary(join(dir, "node_modules", target.packageName), target, "this package");
+		mkdirSync(join(rootPackage, "bin"), { recursive: true });
+		const launcherPath = join(rootPackage, "bin", "app.js");
+		writeFileSync(launcherPath, generateLauncher("app", APP_VERSION, [target]));
+
+		const { stdout, stderr, status } = spawnSync(process.execPath, [launcherPath], {
+			encoding: "utf8",
+			timeout: TIMEOUT,
+		});
+		expect(stderr).toBe("");
+		expect(status).toBe(0);
+		expect(stdout.trim()).toBe("this package");
 	});
 
 	it("names the version it needs when every platform package found is another version", () => {
