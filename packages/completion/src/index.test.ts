@@ -59,7 +59,7 @@ function buildCli(options?: CompletionOptions) {
 }
 
 describe("completion", () => {
-	it("shows the line to add for each shell in its help only, with the app's own names", async () => {
+	it("shows the line to add for each shell in its help, with the app's own names", async () => {
 		const app = new Crust("mycli", { version: "1.0.0" })
 			.extend(help(), completion({ command: "shell-completion" }))
 			.action(() => {});
@@ -77,13 +77,14 @@ describe("completion", () => {
 				"  mycli shell-completion powershell | Out-String | Invoke-Expression",
 			].join("\n"),
 		);
-		// A man page and generated skills reflow a body, which would run the lines together.
+		// Literal, so a man page and generated skills keep the lines apart instead of reflowing them.
 		const command = defined(
 			(await app.snapshot()).subCommands["shell-completion"],
 			"the shell-completion command",
 		);
 		const [section] = command.meta.sections ?? [];
-		expect(section?.only).toEqual(["crust:help"]);
+		expect(section).toMatchObject({ title: "Setup", literal: true });
+		expect(section?.only).toBeUndefined();
 	});
 
 	it("`mycli completion bash` prints a bash script to stdout", async () => {

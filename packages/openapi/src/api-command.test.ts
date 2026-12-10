@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { Crust, CrustError, defineCommand } from "@crustjs/core";
+import { Crust, CrustError, defineCommand, defineExtension } from "@crustjs/core";
 import { json } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
 import { artifactPath } from "@crustjs/utils/artifacts";
@@ -577,6 +577,95 @@ describe("api <path>", () => {
 				signal: expect.any(AbortSignal),
 			},
 		]);
+	});
+
+	it("prints its data and returns no result without a Renderer", async () => {
+		stubFetch(() => new Response('[{"name":"ada"}]\n'));
+		const request = await buildApp().run(["api"], { args: { path: "/users" } });
+		const list = await buildApp().run(["api"], { flags: { list: true } });
+
+		expect(request).toMatchObject({
+			status: "completed",
+			result: undefined,
+			stdout: '[{"name":"ada"}]\n',
+		});
+		expect(list).toMatchObject({
+			status: "completed",
+			result: undefined,
+			stdout: expect.stringContaining("DELETE /users/{id}\n"),
+		});
+	});
+
+	it("prints as without a Renderer whatever an unrelated --json flag says", async () => {
+		stubFetch(({ url }) =>
+			url.endsWith("/text")
+				? new Response("hello\r\nworld")
+				: url.endsWith("/logo.gif")
+					? new Response(new Uint8Array([0x47, 0x49, 0x46, 0xff]), {
+							headers: { "content-type": "image/gif" },
+						})
+					: new Response(`{ "page": ${url.endsWith("page=2") ? 2 : 1} }`),
+		);
+		const unrelated = defineExtension("acme:json").flags({ json: { type: "boolean" } });
+
+		for (const flag of [[], ["--json"]]) {
+			let pagesSeen = 0;
+			const app = new Crust("tool").extend(
+				buildApi({ paginate: () => (pagesSeen++ === 0 ? { path: "/users?page=2" } : undefined) })
+					.extension,
+				unrelated,
+			);
+			expect(await captureExecute(app, ["api", "/text", ...flag])).toEqual({
+				stdout: "hello\r\nworld",
+				stderr: "",
+				exitCode: 0,
+			});
+			expect((await captureExecute(app, ["api", "/logo.gif", ...flag])).exitCode).toBe(0);
+			expect((await captureExecute(app, ["api", "/users", "--paginate", ...flag])).stdout).toBe(
+				'{"page":1}\n{"page":2}\n',
+			);
+			expect((await captureExecute(app, ["api", "--list", ...flag])).stdout).toContain(
+				"DELETE /users/{id}\n",
+			);
+		}
+	});
+
+	it("returns its data and refuses a binary body under a Renderer that renders the result", async () => {
+		stubFetch(({ url }) =>
+			url.endsWith("/logo.gif")
+				? new Response(new Uint8Array([0x47, 0x49, 0x46, 0xff]), {
+						headers: { "content-type": "image/gif" },
+					})
+				: new Response(`{ "page": ${url.endsWith("page=2") ? 2 : 1} }`),
+		);
+		const results: Array<unknown> = [];
+		const render = defineExtension("acme:render").renderer((ctx) => ({
+			text: ctx.stdout.write,
+			diag: ctx.stderr.write,
+			result: (value) => void results.push(value),
+		}));
+		let pagesSeen = 0;
+		const app = new Crust("tool").extend(
+			buildApi({ paginate: () => (pagesSeen++ === 0 ? { path: "/users?page=2" } : undefined) })
+				.extension,
+			render,
+		);
+
+		expect(await captureExecute(app, ["api", "/users"])).toEqual({
+			stdout: "",
+			stderr: "",
+			exitCode: 0,
+		});
+		expect((await captureExecute(app, ["api", "/users", "--paginate"])).stdout).toBe("");
+		expect((await captureExecute(app, ["api", "--list"])).stdout).toBe("");
+		expect(results.slice(0, 2)).toEqual([{ page: 1 }, [{ page: 1 }, { page: 2 }]]);
+		expect(results[2]).toContainEqual({ method: "DELETE", path: "/users/{id}" });
+		expect(await captureExecute(app, ["api", "/logo.gif"])).toEqual({
+			stdout: "",
+			stderr:
+				"Error: api: the response body is binary (image/gif); the result holds only text and JSON bodies, so write the bytes to stdout without the output format that prints results\n",
+			exitCode: 1,
+		});
 	});
 
 	it("POSTs -F fields as a JSON object, typing true, false, null, and numbers", async () => {
@@ -1402,20 +1491,21 @@ describe("api with json()", () => {
 		});
 	});
 
-	it("writes a non-2xx body to stderr, then the error with its status, method, and URL", async () => {
-		stubFetch(
-			() => new Response('{"message":"not found"}\n', { status: 404, statusText: "Not Found" }),
-		);
+	it("writes a non-2xx body to stderr, then the error with its status, method, and URL on its own line", async () => {
+		// With and without a final newline: the error JSON starts a line either way.
+		for (const body of ['{"message":"not found"}\n', '{"message":"not found"}']) {
+			stubFetch(() => new Response(body, { status: 404, statusText: "Not Found" }));
 
-		expect(await captureExecute(jsonApp(), ["api", "/users/9?key=s3cr3t", "--json"])).toEqual({
-			stdout: "",
-			stderr: [
-				'{"message":"not found"}',
-				'{"code":"API_RESPONSE","message":"GET /users/9: HTTP 404 Not Found","details":{"status":404}}',
-				"",
-			].join("\n"),
-			exitCode: 1,
-		});
+			expect(await captureExecute(jsonApp(), ["api", "/users/9?key=s3cr3t", "--json"])).toEqual({
+				stdout: "",
+				stderr: [
+					'{"message":"not found"}',
+					'{"code":"API_RESPONSE","message":"GET /users/9: HTTP 404 Not Found","details":{"status":404}}',
+					"",
+				].join("\n"),
+				exitCode: 1,
+			});
+		}
 	});
 
 	it("returns every --paginate page body in one array under --json", async () => {
@@ -1436,7 +1526,7 @@ describe("api with json()", () => {
 		stubFetch(({ url }) =>
 			url.endsWith("page=2")
 				? new Response("gone", { status: 410, statusText: "Gone" })
-				: new Response('{ "page": 1 }'),
+				: new Response('{ "page": "FIRST-PAGE" }'),
 		);
 		const app = jsonApp({ paginate: () => ({ path: "/users?page=2" }) });
 		const { stdout, stderr, exitCode } = await captureExecute(app, [
@@ -1447,7 +1537,40 @@ describe("api with json()", () => {
 		]);
 
 		expect({ stdout, exitCode }).toEqual({ stdout: "", exitCode: 1 });
-		expect(stderr).toContain("GET /users: HTTP 410 Gone");
+		expect(stderr).toBe(
+			[
+				"gone",
+				'{"code":"API_RESPONSE","message":"GET /users: HTTP 410 Gone","details":{"status":410}}',
+				"",
+			].join("\n"),
+		);
+	});
+
+	it("writes no fetched page to stderr when --paginate under --json is cancelled", async () => {
+		stubFetch(() => new Response('{ "page": "FIRST-PAGE" }'));
+		const controller = new AbortController();
+		const app = jsonApp({
+			paginate: () => {
+				controller.abort();
+				return { path: "/users?page=2" };
+			},
+		});
+		const stderr: Array<string> = [];
+		const previous = process.exitCode;
+		try {
+			await app.execute({
+				argv: ["api", "/users", "--paginate", "--json"],
+				io: {
+					stdout: { write: () => {} },
+					stderr: { write: (chunk) => void stderr.push(String(chunk)) },
+				},
+				signal: controller.signal,
+			});
+		} finally {
+			process.exitCode = previous;
+		}
+
+		expect(stderr.join("")).not.toContain("FIRST-PAGE");
 	});
 
 	it("fails --paginate under --json on a binary page or one that is not UTF-8", async () => {
@@ -1507,7 +1630,7 @@ describe("api with json()", () => {
 		expect(await captureExecute(jsonApp(), ["api", "/logo.gif", "--json"])).toEqual({
 			stdout: "",
 			stderr:
-				'{"message":"api: the response body is binary (image/gif); --json prints only text and JSON bodies, so run without it to write the bytes to stdout"}\n',
+				'{"message":"api: the response body is binary (image/gif); the result holds only text and JSON bodies, so write the bytes to stdout without the output format that prints results"}\n',
 			exitCode: 1,
 		});
 	});

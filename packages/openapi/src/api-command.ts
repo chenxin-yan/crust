@@ -1,4 +1,4 @@
-import { CrustError, defineCommand } from "@crustjs/core";
+import { CrustError, defineCommand, rendersResult } from "@crustjs/core";
 import type {
 	CommandDefinition,
 	CommandShape,
@@ -476,10 +476,10 @@ export type ApiCommandDefinition<
  * The `api` command over the `client` Context: `api --list` and `api --spec <operationId|path>`
  * read the spec from `loadSpec`, and `api --list` marks the `unavailable` operations; `api <path>` sends a request through the client, prints the
  * response body to stdout (its exact bytes to a pipe or file; as text to a terminal, failing
- * instead for a binary body), and fails with {@link ApiResponseError} on a non-2xx status. Under
- * the `json()` Extension's `--json`, `api` returns its data as the command result instead: the
- * operations, the definition, or the parsed response body; with `--paginate`, every page body in
- * one array.
+ * instead for a binary body), and fails with {@link ApiResponseError} on a non-2xx status. When
+ * the selected Renderer renders the result, such as under the `json()` Extension's `--json`, `api`
+ * returns its data as the command result instead: the operations, the definition, or the parsed
+ * response body; with `--paginate`, every page body in one array.
  */
 export function createApiCommand(
 	client: ContextFactory<"api", void, ApiClient>,
@@ -509,8 +509,8 @@ export function createApiCommand(
 				.args(pathArg)
 				.flags({ ...browseFlags, ...requestFlags, ...paginateFlag })
 				.action(async ({ args, flags, ctx, signal, stdin, stdout, stderr }) => {
-					// Under the json() Extension's `--json`, the result is the output: JSON data on stdout.
-					const json = "json" in flags && flags.json === true;
+					// When the selected Renderer renders the result, the result is the output.
+					const resultRendered = rendersResult(stdout);
 					const browse = flags.list ? "list" : flags.spec !== undefined ? "spec" : undefined;
 					if (flags.list && flags.spec !== undefined) {
 						throw new CrustError("PARSE", "Flags --list and --spec cannot be used together", {
@@ -534,7 +534,7 @@ export function createApiCommand(
 					}
 					if (flags.list) {
 						const listed = listOperations(await loadSpec(), unavailable());
-						if (json) {
+						if (resultRendered) {
 							return listed;
 						}
 						for (const { unavailable: code, ...entry } of listed) {
@@ -545,7 +545,7 @@ export function createApiCommand(
 					}
 					if (flags.spec !== undefined) {
 						const found = specFor(await loadSpec(), flags.spec);
-						if (json) {
+						if (resultRendered) {
 							return found;
 						}
 						stdout(JSON.stringify(found));
@@ -601,7 +601,7 @@ export function createApiCommand(
 						}
 					}
 
-					/** Prints each page's body; under --json, yields a successful page's body as JSON data instead. */
+					/** Prints each page's body; when the result is rendered, yields a successful page's body as JSON data instead. */
 					async function* bodies(): AsyncGenerator<JsonValue, undefined> {
 						// Why a body can only be printed as text; undefined when stdout is a pipe or file, which
 						// gets every body's exact bytes, like gh api and curl. A page is one NDJSON line, JSON
@@ -609,9 +609,9 @@ export function createApiCommand(
 						let refusal: string | undefined;
 						if (flags.paginate) {
 							refusal = "--paginate prints only text and JSON bodies";
-						} else if (json) {
+						} else if (resultRendered) {
 							refusal =
-								"--json prints only text and JSON bodies, so run without it to write the bytes to stdout";
+								"the result holds only text and JSON bodies, so write the bytes to stdout without the output format that prints results";
 						} else if (stdout.isTTY) {
 							refusal = "redirect or pipe stdout to save it instead of printing it to the terminal";
 						}
@@ -630,7 +630,7 @@ export function createApiCommand(
 								}
 								continue;
 							}
-							if (!json) {
+							if (!resultRendered) {
 								if (flags.paginate) {
 									stdout(compactJson(text));
 								} else if (text !== "") {
@@ -646,8 +646,8 @@ export function createApiCommand(
 						}
 						return undefined;
 					}
-					// Under --json, every page body is in the result, as one array.
-					if (flags.paginate && json) {
+					// When the result is rendered, every page body is in it, as one array.
+					if (flags.paginate && resultRendered) {
 						return await Array.fromAsync(bodies());
 					}
 					let result: JsonValue | undefined;

@@ -45,7 +45,7 @@ Prints a compact Markdown index of every visible command. With more than one com
 
 - a `## ` heading with its usage line, then its description and its `examples`;
 - its arguments and flags with their types, descriptions, defaults, choices, and environment variables, including those a schema defines. A flag with a `valueName` shows it, such as `` `--memory <bytes>` ``. Flags are grouped under "Flags", declared [`.group()`](/docs/api/crust#grouptitle-block) titles, and "Global flags";
-- its [documentation sections](/docs/guide/extensions#section-consumers) as `### ` headings, except those with `except: [schema]` or an `only` list without `schema`.
+- its [documentation sections](/docs/guide/extensions#section-consumers) as `### ` headings, a `literal` one's body as a fenced code block, except those with `except: [schema]` or an `only` list without `schema`.
 
 Hidden commands are left out. `--llms` takes over the invocation like `--help`. It is root-only, so `my-cli deploy --llms` is an unknown flag.
 

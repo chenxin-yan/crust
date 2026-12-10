@@ -15,7 +15,11 @@ import type {
 	DocumentationFlag,
 } from "@crustjs/core/tooling";
 import type { BaseValueType } from "@crustjs/utils/json";
-import { markdownCodeSpan, markdownFlagSpellings } from "@crustjs/utils/markdown";
+import {
+	markdownCodeBlock,
+	markdownCodeSpan,
+	markdownFlagSpellings,
+} from "@crustjs/utils/markdown";
 
 import { SKILL_MD } from "./bundle.ts";
 import { SKILLS } from "./id.ts";
@@ -415,7 +419,7 @@ function renderCommandHeading(node: CommandDocumentation): Array<string> {
 function renderCommandSections(node: CommandDocumentation): Array<string> {
 	return sectionsFor(node.sections, SKILLS).flatMap((section) => [
 		`## ${section.title}`,
-		section.body,
+		section.literal ? markdownCodeBlock(section.body) : section.body,
 		"",
 	]);
 }

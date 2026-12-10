@@ -339,6 +339,26 @@ describe("schema", () => {
 		expect(stdout).not.toContain("Secret");
 	});
 
+	it("--llms fences a literal section's body, as completion's Setup is", async () => {
+		const cli = new Crust("mycli", {
+			sections: [
+				{
+					title: "Setup",
+					literal: true,
+					body: "# bash, in ~/.bashrc\nsource <(mycli completion bash)",
+				},
+			],
+		})
+			.extend(schema())
+			.action(() => {});
+
+		const { stdout } = await captureExecute(cli, ["--llms"]);
+
+		expect(stdout).toContain(
+			"### Setup\n\n```\n# bash, in ~/.bashrc\nsource <(mycli completion bash)\n```\n",
+		);
+	});
+
 	it('--llms places an "afterDoubleDash" argument after --', async () => {
 		const app = new Crust("mono")
 			.extend(schema())

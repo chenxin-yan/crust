@@ -1,6 +1,6 @@
-import { CrustError, defineExtension } from "@crustjs/core";
+import { CrustError, defineExtension, errorDetails } from "@crustjs/core";
 import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
-import { errorCode, jsonErrorDetails, stringifyJsonValue } from "@crustjs/utils/json";
+import { errorCode, stringifyJsonValue } from "@crustjs/utils/json";
 
 const jsonFlags = {
 	json: {
@@ -9,15 +9,15 @@ const jsonFlags = {
 	},
 } as const;
 
-/** Any Error may opt into JSON details with the `jsonErrorDetails` property. */
+/** Any Error may opt into JSON details with the `errorDetails` property. */
 interface DetailedError extends Error {
-	readonly [jsonErrorDetails]?: unknown;
+	readonly [errorDetails]?: unknown;
 }
 
 /**
  * `CrustError` serializes through its own `toJSON()`; any other failure exposes only its message
  * (its name when the message is empty, as Core's `Error:` line shows it), its `code` when
- * `errorCode` accepts it, plus the details an error opts into with the `jsonErrorDetails` property.
+ * `errorCode` accepts it, plus the details an error opts into with the `errorDetails` property.
  */
 function errorData(error: unknown) {
 	if (error instanceof CrustError) {
@@ -29,7 +29,7 @@ function errorData(error: unknown) {
 	const message = error.message || String(error);
 	const detailed: DetailedError = error;
 	const code = errorCode(error);
-	const details = detailed[jsonErrorDetails];
+	const details = detailed[errorDetails];
 	const data = code === undefined ? { message } : { code, message };
 	return details === undefined ? data : { ...data, details };
 }
@@ -98,23 +98,32 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 				// invocation ends; add a size cap that flushes to stderr if anyone hits it.
 				let held: Array<string | Uint8Array> | undefined = ctx.command.output ? [] : undefined;
 				let dropped = false;
-				const flush = () => {
+				/** Writes held text to stderr as it was written; returns whether it left stderr at a line start. */
+				const flush = (): boolean => {
+					let lineEnded = true;
 					if (!held) {
-						return;
+						return lineEnded;
 					}
 					const chunks = held;
 					held = undefined;
 					for (const chunk of chunks) {
 						ctx.stderr.write(chunk);
+						if (chunk.length > 0) {
+							lineEnded = typeof chunk === "string" ? chunk.endsWith("\n") : chunk.at(-1) === 10;
+						}
 					}
+					return lineEnded;
 				};
-				/** Write a serialized result line and drop held text. A serialization failure never gets here, so `error` flushes it. */
+				/**
+				 * Drop held text, then write a serialized result line: the result replaces the text even when
+				 * stdout fails. A serialization failure never gets here, so `error` flushes it.
+				 */
 				const emit = (data: string) => {
-					ctx.stdout(data);
 					if (held) {
 						held = undefined;
 						dropped = true;
 					}
+					ctx.stdout(data);
 				};
 				// Cancellations and `run()` failures never reach `result` or `error`.
 				flushHeld.set(ctx, flush);
@@ -145,12 +154,13 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 						ended = streaming;
 					},
 					error(error) {
-						flush();
+						const lineEnded = flush();
 						const data = errorData(error);
 						if (streaming && !ended) {
 							ctx.stdout(JSON.stringify({ type: "error", error: data }));
 						} else {
-							ctx.stderr(JSON.stringify(data));
+							// The error JSON is a line of its own, also after held text with no final newline.
+							ctx.stderr(`${lineEnded ? "" : "\n"}${JSON.stringify(data)}`);
 						}
 					},
 					// Always stderr, even while streaming, so stdout keeps exactly one final line.

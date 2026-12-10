@@ -22,7 +22,16 @@ Deploying...                                  # stderr
 With `--json`, stdout carries only JSON: the command's result, or NDJSON for streaming commands. Pipes and files always get clean data.
 
 - The Command Action's return value is printed to stdout as one line of JSON. An action that returns `undefined` prints nothing.
-- A failure is written to stderr as one line of JSON instead of the `Error:` line. A [`CrustError`](/docs/api/errors) prints its `toJSON()` (`{ "code", "message", "details"? }`); other `Error` values print `{ "message" }` (falling back to `error.name` when empty), an identifier-like `code` if present, and `details` when provided (such as [`@crustjs/openapi`](/docs/modules/openapi#json-output)'s `ApiResponseError`); non-`Error` values print `{ "message": String(value) }`.
+- A failure is written to stderr as one line of JSON instead of the `Error:` line. A [`CrustError`](/docs/api/errors) prints its `toJSON()` (`{ "code", "message", "details"? }`); other `Error` values print `{ "message" }` (falling back to `error.name` when empty), an identifier-like `code` if present, and `details` when the error sets them under the `errorDetails` key (such as [`@crustjs/openapi`](/docs/modules/openapi#json-output)'s `ApiResponseError`); non-`Error` values print `{ "message": String(value) }`. A plain `details` property is not printed, so no field of another library's error, which may hold a credential, reaches the output. `errorDetails` is the registered symbol `Symbol.for("crustjs.error.details")`:
+
+  ```ts
+  import { errorDetails } from "@crustjs/core";
+
+  class QuotaError extends Error {
+    readonly [errorDetails] = { limit: 3 }; // --json: {"message":"…","details":{"limit":3}}
+  }
+  ```
+
 - What the action and Contexts write to `stderr`, spinners, and progress go to stderr as they're written.
 - Cleanup that fails after a failure was already written, such as a Context whose disposal throws, or while a cancellation unwinds, is written to stderr as one more line per failed cleanup, `{"type":"cleanup","error":…}`, with the same error JSON. It goes to stderr even for a [generator action](#generator-actions), so stdout keeps exactly one final line.
 - Exit codes are unchanged.
@@ -31,11 +40,11 @@ With `--json`, stdout carries only JSON: the command's result, or NDJSON for str
 
 What happens to the text a command prints with `stdout()` or `stdout.write()` depends on whether it declares [`.output()`](/docs/guide/values-and-validation#command-results):
 
-| Command                                                      | Under `--json`, its `stdout()` text…          | stderr                        |
-| ------------------------------------------------------------ | --------------------------------------------- | ----------------------------- |
-| declares `.output()` and returns data                        | is dropped, because the JSON is the same data | no duplicate text             |
-| declares `.output()`, returns nothing, fails or is cancelled | is written to stderr when the command ends    | the text, then any error JSON |
-| no `.output()`                                               | moves to stderr as it's printed (live)        | the text                      |
+| Command                                                      | Under `--json`, its `stdout()` text…                                            | stderr                        |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------- | ----------------------------- |
+| declares `.output()` and returns data                        | is dropped, because the JSON is the same data, also when writing the JSON fails | no duplicate text             |
+| declares `.output()`, returns nothing, fails or is cancelled | is written to stderr when the command ends                                      | the text, then any error JSON |
+| no `.output()`                                               | moves to stderr as it's printed (live)                                          | the text                      |
 
 A command that declares `.output()` returns data, so its result replaces the table it prints for people:
 

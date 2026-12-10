@@ -1,7 +1,7 @@
-import { Crust, CrustError, defineContext, defineExtension } from "@crustjs/core";
+import { Crust, CrustError, defineContext, defineExtension, errorDetails } from "@crustjs/core";
 import type { AnyCrust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
-import { isJsonObject, jsonErrorDetails, parseJsonText } from "@crustjs/utils/json";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { StandardSchema } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -280,7 +280,7 @@ describe("json", () => {
 	it("keeps an application error's own details, whatever its code and their keys", async () => {
 		class LookupError extends Error {
 			readonly code = "COMMAND_NOT_FOUND";
-			readonly [jsonErrorDetails] = { parentCommand: "deploy" };
+			readonly [errorDetails] = { parentCommand: "deploy" };
 		}
 		const app = appReturning(() => {
 			throw new LookupError("no such command in the registry");
@@ -295,9 +295,9 @@ describe("json", () => {
 		});
 	});
 
-	it("adds the details an Error opts into with jsonErrorDetails", async () => {
+	it("adds the details an Error opts into with errorDetails", async () => {
 		class QuotaError extends Error {
-			readonly [jsonErrorDetails] = { limit: 3 };
+			readonly [errorDetails] = { limit: 3 };
 		}
 		const app = appReturning(() => {
 			throw new QuotaError("quota exceeded");
@@ -314,7 +314,7 @@ describe("json", () => {
 		const error = new Proxy(new Error("quota"), {
 			get: (target, key) =>
 				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a get trap forwards whatever key was asked for, which no type names
-				key === jsonErrorDetails ? { limit: 3 } : target[key as keyof typeof target],
+				key === errorDetails ? { limit: 3 } : target[key as keyof typeof target],
 		});
 		const app = appReturning(() => {
 			throw error;
@@ -666,6 +666,53 @@ describe("json", () => {
 			expect(log.splice(0)).toEqual(["stderr:live", "resumed", '{"ok":true}']);
 			await app.execute({ argv: ["--json", "--empty"], io });
 			expect(log).toEqual(["stderr:live", "resumed", "stderr:held"]);
+		});
+
+		it("ends held text with a line break before the error JSON that follows it", async () => {
+			const app = new Crust("app")
+				.extend(json())
+				.output(anything)
+				.action(({ stdout }) => {
+					stdout.write("partial");
+					stdout.write(new Uint8Array());
+					throw new Error("failed");
+				});
+
+			expect(await captureExecute(app, ["--json"])).toEqual({
+				stdout: "",
+				stderr: 'partial\n{"message":"failed"}\n',
+				exitCode: 1,
+			});
+		});
+
+		it("drops held text before writing the result, so a failing stdout does not copy it to stderr", async () => {
+			const app = new Crust("app")
+				.extend(json())
+				.output(anything)
+				.action(({ stdout }) => {
+					stdout("RESPONSE-BODY");
+					return { ok: true };
+				});
+			const stderr: Array<string> = [];
+			const previous = process.exitCode;
+			try {
+				await app.execute({
+					argv: ["--json"],
+					io: {
+						stdout: {
+							write: () => {
+								throw new Error("stdout closed");
+							},
+						},
+						stderr: { write: (chunk) => void stderr.push(String(chunk)) },
+					},
+				});
+			} finally {
+				process.exitCode = previous;
+			}
+
+			expect(stderr.join("")).toContain("stdout closed");
+			expect(stderr.join("")).not.toContain("RESPONSE-BODY");
 		});
 
 		it("streams NDJSON and drops held text once the result line has data", async () => {

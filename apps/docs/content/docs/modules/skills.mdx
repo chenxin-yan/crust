@@ -146,7 +146,7 @@ Each command file gives the command's description, its deprecation and its alias
 
 Command metadata sections render as `## Title` blocks in each command's file under `commands/`. Passing the `skills` factory in `only` limits a section to the skills renderer.
 
-Sections with the same exact title share one heading and join their bodies. See [`CommandSectionInput`](/docs/api/types#commandsectioninput) for audience rules.
+A `literal` section's body is a fenced code block, fenced with more backticks than the body holds. Sections with the same exact title share one heading and join their bodies, as a code block when any of them is `literal`. See [`CommandSectionInput`](/docs/api/types#commandsectioninput) for audience rules.
 
 ## Name validation
 

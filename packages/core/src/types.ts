@@ -1189,6 +1189,11 @@ export type SectionAudience = Audience<readonly [SectionConsumer, ...Array<Secti
 type SectionContent = {
 	readonly title: string;
 	readonly body: string;
+	/**
+	 * The body is preformatted lines, such as commands to copy: renderers keep each line as written
+	 * (a man page in a literal display, Markdown in a code block) instead of reflowing it as text.
+	 */
+	readonly literal?: boolean | undefined;
 };
 
 /** A plain-text documentation section accepted from command and Extension authors. */
