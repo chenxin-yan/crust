@@ -22,31 +22,37 @@ This directory is its own pnpm workspace, so the alternatives stay out of the re
 
 ## What is compared
 
-Every command framework on npm (it routes subcommands and writes their help) with at least 500,000 weekly downloads on 2026-12-09, at its `latest` version, pinned in `package.json`:
+Every command framework on npm with at least 500,000 weekly downloads on 2026-12-10 that can express the CLI below, at its `latest` version, pinned in `package.json`. A command framework routes subcommands and writes their help.
 
 | Fixture     | Packages                               | Weekly downloads |
 | ----------- | -------------------------------------- | ---------------: |
-| `commander` | `commander`                            |      823,352,492 |
-| `yargs`     | `yargs`                                |      416,510,222 |
-| `cac`       | `cac`                                  |       74,616,188 |
-| `citty`     | `citty`                                |       50,258,452 |
-| `brocli`    | `@drizzle-team/brocli`                 |       40,346,320 |
-| `oclif`     | `@oclif/core`                          |       18,260,981 |
-| `sade`      | `sade`                                 |       16,458,769 |
-| `clipanion` | `clipanion`, `typanion`                |        7,398,850 |
-| `stricli`   | `@stricli/core`                        |        1,975,466 |
-| `optique`   | `@optique/core`, `@optique/run`        |        1,441,402 |
-| `cleye`     | `cleye`                                |          815,777 |
-| `incur`     | `incur`                                |          735,889 |
-| `gunshi`    | `gunshi`                               |          539,875 |
-| `crust`     | `@crustjs/core`, `@crustjs/extensions` |           10,520 |
+| `commander` | `commander`                            |      825,836,389 |
+| `yargs`     | `yargs`                                |      417,641,136 |
+| `argparse`  | `argparse`                             |      403,923,479 |
+| `cac`       | `cac`                                  |       74,658,352 |
+| `citty`     | `citty`                                |       50,251,642 |
+| `brocli`    | `@drizzle-team/brocli`                 |       40,474,658 |
+| `oclif`     | `@oclif/core`                          |       18,468,421 |
+| `sade`      | `sade`                                 |       16,651,209 |
+| `clipanion` | `clipanion`, `typanion`                |        7,512,065 |
+| `stricli`   | `@stricli/core`                        |        1,929,882 |
+| `optique`   | `@optique/core`, `@optique/run`        |        1,478,311 |
+| `cleye`     | `cleye`                                |          823,188 |
+| `incur`     | `incur`                                |          760,118 |
+| `gunshi`    | `gunshi`                               |          555,215 |
+| `crust`     | `@crustjs/core`, `@crustjs/extensions` |           11,187 |
 
 Two more rows give the numbers a scale: `parseargs`, the same CLI with no framework (`node:util` `parseArgs` and a hand-written `switch` and help text), and in the startup tables the runtime starting an empty script.
 
 Left out:
 
-- Flag parsers that route no subcommands: `meow`, `minimist`, `mri`, `arg`, `yargs-parser`, `type-flag`.
-- Frameworks under the line: `trpc-cli` (317,181), `cmd-ts` (306,648), `@effect/cli` (213,936).
+- Frameworks above the line that cannot express this CLI:
+  - `@rushstack/ts-command-line` (9,586,602) has no positional arguments.
+  - `args` (3,357,755) runs each subcommand as a separate executable.
+  - `commist` (4,444,418) routes commands and writes no help.
+  - `nest-commander` (1,044,788) needs a NestJS application.
+- Flag parsers that route no subcommands: `meow`, `minimist`, `mri`, `arg`, `yargs-parser`, `type-flag`, `command-line-args`.
+- Frameworks under the line: `trpc-cli` (328,146), `cmd-ts` (315,699), `@effect/cli` (215,006).
 
 To add a library, write `src/<id>.ts` and add it to `libraries` in `bench.mjs`.
 
@@ -67,13 +73,13 @@ Each fixture is written the way its library's documentation writes a CLI, and al
 - `oclif` uses the "explicit" command strategy that oclif documents for bundled CLIs, with its `package.json` settings passed in memory, so that it is one file like the others. A usual oclif CLI is not bundled and finds its command files through a manifest.
 - A value the library hands over as a string where the CLI needs a number is converted with `Number()`.
 
-Before anything is measured, every built artifact of every fixture must exit `0` and print byte-identical output for five invocations, and answer `--help` and `--version`. A fixture that fails stops the run.
+Before anything is measured, every built artifact of every fixture must exit `0` and print byte-identical output for eight invocations, and answer `--help`, `greet --help` and `--version`. A fixture that fails stops the run. The bundles are checked from a copy in a temporary directory outside this workspace, so none of them can lean on its `package.json` or `node_modules`.
 
 ## What is measured
 
 ### Startup time
 
-A CLI's cost is paid once per invocation, so this is the measurement that matters most. hyperfine starts each command with no shell: 3 warm-up runs, then 100 timed runs in 5 rounds. Each round runs every command in a new random order, so background load and CPU frequency changes fall on all libraries alike. Tables give the median, the 90th percentile, the median minus the runtime floor, and the highest peak resident memory.
+A CLI's cost is paid once per invocation, so this is the measurement that matters most. hyperfine starts each command with no shell: 3 warm-up runs, then 100 timed runs in 5 rounds. Each round runs every command in a new random order, so background load and CPU frequency changes fall on all libraries alike. Tables give the median, the 90th percentile, the median minus the runtime floor, and the highest peak resident memory. Every table starts from empty caches, which its warm-up runs fill.
 
 Four ways to ship, each timed for a real command and for `--help`:
 
@@ -82,13 +88,16 @@ Four ways to ship, each timed for a real command and for `--help`:
 | Node.js, one bundled file  | `Bun.build`, `target: "node"`, minified                             |
 | the same, compile cache on | the same file run with `NODE_COMPILE_CACHE`, after warm-up          |
 | Bun, one bundled file      | `Bun.build`, `target: "bun"`, minified                              |
+| Bun, Crust with bytecode   | `crust build --bytecode`, beside `crust build` and the empty script |
 | Node.js, not bundled       | only the fixture is compiled; the library loads from `node_modules` |
+
+Every bundle is built for production (`process.env.NODE_ENV` is `"production"`), and the measured runs do not inherit `NODE_ENV`, `NODE_OPTIONS`, `NODE_COMPILE_CACHE` or `NODE_DISABLE_COMPILE_CACHE` from the shell that starts the benchmark.
 
 Crust has a row for each way it is built:
 
 - **crust** is built exactly like the others. All bundles define `__CRUST_BUILT__`, which is how Crust's docs tell a CLI bundled without `crust build` to leave out its from-source definition checks; no other library reads it. The "not bundled" table cannot define it inside `node_modules`, so there Crust runs those checks on every start. Crust does not ship that way.
-- **crust, built with `crust build`** is what `crust build` stages as a runtime package for that runtime, with its defaults: what a Crust CLI ships. On Node.js it carries its own V8 code cache, which holds only the code its second run executed and is not extended later. Here that run is `bench greet World`, so the `--help` rows compile the help code on every start. The compile-cache table gives every other library the equivalent.
-- **crust, built with `crust build --bytecode`** is the Bun package with the bytecode `crust build` leaves off by default, because only the Bun version that built a package reads its bytecode. It shows the best case: the user's Bun is the one that built the CLI.
+- **crust, built with `crust build`** is what `crust build` stages as a runtime package for that runtime, with its defaults: what a Crust CLI ships. On Node.js it carries its own V8 code cache, which holds only the code its second run executed and is not extended later. Here that run is a warm-up of the first command measured, `bench greet`, so the `--help` rows compile the help code on every start. The compile-cache table gives every other library the equivalent.
+- **crust, built with `crust build --bytecode`** is the Bun package with the bytecode `crust build` leaves off by default, because only the Bun version that built a package reads its bytecode. It has a table of its own: no other row has bytecode (Bun writes it for an ES module only into a standalone executable, and `crust build` wraps the bundle to get it), so ranking it among them would not be a like-for-like comparison. It ships the bundle twice and its bytecode, which the bundle size table shows.
 
 The fixture defines its commands inline, so `crust build` has no command module to load on demand, and its standalone executables are not measured.
 
