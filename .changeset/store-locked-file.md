@@ -1,0 +1,9 @@
+---
+"@crustjs/store": minor
+"@crustjs/config": patch
+"@crustjs/auth": patch
+---
+
+New `lockedFile({ dirPath, name, lock, format? })` keeps a whole file under a lock, for a document that fields do not describe: `read()` returns the file's object or `undefined`, `patch(change)` reads the file, sets the keys `change` returns or writes nothing when it returns `undefined`, and `remove()` deletes it. It is named, locked and written as a store's file is, takes the same `fileLock()` and `strictLock()`, and is bundled without the field code.
+
+`@crustjs/config` and `@crustjs/auth` keep their files with it. A CLI that uses them and no `createStore` is about 5 KB minified smaller; one that also has a typed store is about 1 KB larger. Saving a JSON config or credentials file that holds a number JSON cannot write back, such as `1e400`, under a key the package does not own is now refused instead of rewriting it as `null`.

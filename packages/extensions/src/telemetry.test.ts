@@ -751,7 +751,7 @@ describe("telemetry", () => {
 		});
 
 		it("saves the preference of a CLI named like a JSON file", async () => {
-			// Its config directory ends in `.json`, which the store takes for a file's path.
+			// Its config directory ends in `.json`.
 			const app = new Crust("acme.json").extend(
 				telemetry({ env: ENV, enabled: "opt-out", send: recorder() }),
 				json(),

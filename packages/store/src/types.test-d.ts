@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { withLock } from "./lock.ts";
 import type { LockOptions } from "./lock.ts";
+import { lockedFile } from "./locked-file.ts";
 import { fileLock, strictLock } from "./locked-store.ts";
 import type { StoreLock } from "./store-lock.ts";
 import { createStore } from "./store.ts";
@@ -14,6 +15,7 @@ import type {
 	InferStoreConfig,
 	LockedStore,
 	Store,
+	StoreFileObject,
 	StoreReadResult,
 } from "./types.ts";
 
@@ -424,4 +426,20 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 	const _schemaRequired: FieldsDef = { port: { schema: schemaOf<number>(), required: true } };
 	// @ts-expect-error -- a raw field takes no other key
 	const _rawRequired: FieldsDef = { extra: { raw: true, required: true } };
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// lockedFile
+// ────────────────────────────────────────────────────────────────────────────
+
+{
+	// @ts-expect-error -- a locked file takes a lock
+	lockedFile({ dirPath: "/tmp", name: "n" });
+	const file = lockedFile({ dirPath: "/tmp", name: "n", lock: fileLock() });
+	const patched = file.patch((current) => {
+		type _Current = Expect<Equal<typeof current, StoreFileObject | undefined>>;
+		return undefined;
+	});
+	type _Patched = Expect<Equal<typeof patched, Promise<void>>>;
+	type _Read = Expect<Equal<ReturnType<typeof file.read>, Promise<StoreFileObject | undefined>>>;
 }

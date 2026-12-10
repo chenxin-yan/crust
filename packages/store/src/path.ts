@@ -88,14 +88,6 @@ function validateDirPath(value: string): void {
 	if (!isFullyQualified(value)) {
 		throw new CrustStoreError("PATH", "dirPath must be an absolute path", { path: value });
 	}
-
-	if (value.endsWith(".json")) {
-		throw new CrustStoreError(
-			"PATH",
-			"dirPath must be a directory path, not a file path (should not end with .json)",
-			{ path: value },
-		);
-	}
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -313,7 +305,7 @@ export function cacheDir(appName: string, env?: PlatformEnv): string {
 /**
  * Constructs the absolute store file path from a directory and store name.
  *
- * Validates `dirPath` (must be absolute, not end in `.json`), `name`
+ * Validates `dirPath` (must be absolute), `name`
  * (no path separators, no `.json` suffix) and `extension` (a format's: no path
  * separators, no leading dot), then joins them as `<dirPath>/<name>.<extension>`. A file name
  * ending in `.lock` or `.lock.recover` is refused: it is another store's lock file. On Windows, so is

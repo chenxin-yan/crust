@@ -211,12 +211,6 @@ describe("resolveStorePath", () => {
 			);
 		});
 
-		it("should reject dirPath ending in .json", () => {
-			expect(() => resolveStorePath("/absolute/path/config.json", "config")).toThrow(
-				expect.objectContaining(pathError(".json")),
-			);
-		});
-
 		it.runIf(process.platform === "win32")("should accept Windows-style absolute dirPath", () => {
 			const result = resolveStorePath(String.raw`C:\Users\test\config-dir`, "config");
 			expect(result).toBe(join(String.raw`C:\Users\test\config-dir`, "config.json"));

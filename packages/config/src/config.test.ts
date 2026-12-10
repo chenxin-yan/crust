@@ -509,6 +509,23 @@ describe("files", () => {
 		expect(await named.config.get("region")).toBe("eu");
 	});
 
+	it("reads each setting a format parsed once", async () => {
+		write(userFile("config.ini"), "");
+		let reads = 0;
+		const format = {
+			extension: "ini",
+			parse: () => ({
+				get region() {
+					reads += 1;
+					return reads === 1 ? "eu" : undefined;
+				},
+			}),
+			stringify: ini.stringify,
+		};
+		expect(await acme({ format }).config.get("region")).toBe("eu");
+		expect(reads).toBe(1);
+	});
+
 	it("names a file that cannot be read", async () => {
 		mkdirSync(userFile(), { recursive: true });
 		expect(await captureExecute(acme().app, ["deploy"])).toMatchObject({

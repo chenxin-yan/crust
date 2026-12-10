@@ -62,7 +62,7 @@ export interface WriteJsonOptions {
  * put there, and it is read whole into memory; 16 MiB is far above any settings, state or cache
  * document, and is the limit Crust already sets on a user-supplied file (`api preview --body @file`).
  */
-export const MAX_FILE_BYTES: number = 16 * 1024 * 1024;
+const MAX_FILE_BYTES: number = 16 * 1024 * 1024;
 
 function notRegularFile(filePath: string): CrustStoreError {
 	return new CrustStoreError("PATH", `Store file is not a regular file: ${filePath}`, {
@@ -458,6 +458,34 @@ export async function writeJson(
 	}
 
 	await syncDirectory(filePath, "write");
+}
+
+/**
+ * Replaces the store file with `document` as text: JSON, or what `format` writes. Refused when the
+ * text is larger than {@link MAX_FILE_BYTES}, so a mutation never leaves a file the next read
+ * rejects.
+ *
+ * @throws {CrustStoreError} `VALIDATION` when the text is too large; `IO` as {@link writeJson}.
+ * @throws What `format.stringify` throws.
+ */
+export async function writeDocument(
+	filePath: string,
+	document: StoreFileObject,
+	operation: "write" | "update" | "patch",
+	format: StoreFormat | undefined,
+	options: WriteJsonOptions,
+): Promise<void> {
+	const text =
+		format === undefined ? `${JSON.stringify(document, null, "\t")}\n` : format.stringify(document);
+	if (Buffer.byteLength(text) > MAX_FILE_BYTES) {
+		const issue = { message: "the file would be larger than 16 MiB", path: "" };
+		throw new CrustStoreError(
+			"VALIDATION",
+			`Store validation failed (${operation}) in ${filePath}: ${issue.message}`,
+			{ path: filePath, operation, issues: [issue] },
+		);
+	}
+	await writeJson(filePath, text, options);
 }
 
 /**

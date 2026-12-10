@@ -75,6 +75,7 @@ const finishedBuildDefine = {
 // be an older release than the @crustjs/core scripts/ type-checks against.
 /** @type {Record<string, ConsumerFixture[]>} */
 const consumerFixtures = {
+	"@crustjs/config": [{ name: "one-setting", file: "config-one-setting.mjs" }],
 	"@crustjs/core": [
 		{ name: "cli", file: "core-cli.mjs", define: finishedBuildDefine },
 		{ name: "error-only", file: "core-error-only.mjs" },

@@ -5,6 +5,7 @@ import {
 	configDir,
 	CrustStoreError,
 	fileLock,
+	lockedFile,
 	stateDir,
 	strictLock,
 	withLock,
@@ -37,6 +38,16 @@ const settings = createStore({
 });
 await settings.patch({ verbose: true });
 await settings.update((current) => ({ ...current, theme: "dark" }));
+//#endregion
+
+//#region locked-file
+// A file another tool also writes, whose keys this CLI does not declare. Both must take its lock.
+const shared = lockedFile({ dirPath: configDir("my-cli"), name: "shared", lock: fileLock() });
+const held = await shared.read(); // the file's object, or undefined
+await shared.patch((current) =>
+	current?.theme === "dark" ? undefined : { theme: "dark", legacy: undefined },
+);
+console.log(held);
 //#endregion
 
 //#region safe-read

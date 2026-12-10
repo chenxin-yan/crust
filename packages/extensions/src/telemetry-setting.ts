@@ -8,11 +8,9 @@ import type { SavedSetting, TelemetryStatus } from "./telemetry.ts";
 
 /** The store whose file is `file`: one required choice, replaced whole, so it takes no lock. */
 function settingStore(file: string) {
-	const { basename, dirname, sep } = process.getBuiltinModule("node:path");
+	const { basename, dirname } = process.getBuiltinModule("node:path");
 	return createStore({
-		// With the separator: the store takes a `dirPath` ending in `.json` for a file's path, and a
-		// CLI may be named so.
-		dirPath: dirname(file) + sep,
+		dirPath: dirname(file),
 		name: basename(file, ".json"),
 		access: "private",
 		// Older versions ignore a key they do not know and reject a value they do not know. So a
