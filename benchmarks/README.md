@@ -18,6 +18,14 @@ bun bench.mjs size types    # only some of startup, size, types; prints them
 
 `BENCH_ROUNDS=1` shortens the startup section to a fifth for a quick look.
 
+`bun bench.mjs compare <base> <head>` measures Crust alone as two built checkouts of this repository have it, and prints the difference. It needs neither this workspace's install nor the other libraries.
+
+## In CI
+
+- **A pull request that changes a package** runs `compare` on its base and its merge commit ([`benchmark.yml`](../.github/workflows/benchmark.yml)) and posts the table as a comment: startup with base and PR timed in the same shuffled rounds, bundle size, and type instantiations. The other libraries are not measured, since their pinned versions do not change with the PR. A shared runner's timing is noisy and the hardware counters that would steady it are not available there, so no number fails the run; it fails when the PR's benchmark CLI does not build or prints something else.
+- **A pull request that changes `benchmarks/`**, such as a Dependabot bump of a pinned library, builds, type-checks and verifies every fixture ([`benchmark-fixtures.yml`](../.github/workflows/benchmark-fixtures.yml)).
+- **`results.md` is not written by CI.** Its numbers are comparable because they come from one machine; refresh it there with `bun bench.mjs` when Crust or a pinned version changes.
+
 This directory is its own pnpm workspace, so the alternatives stay out of the repository's lockfile. Crust is linked from `../packages`.
 
 ## What is compared
