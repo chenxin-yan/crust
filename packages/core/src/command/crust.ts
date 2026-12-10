@@ -568,16 +568,20 @@ export type AnyCrust = Pick<
  * ```
  */
 export class Crust<
-	Flags extends FlagsDef = NoKeys,
-	A extends ArgsDef = [],
+	// The annotations state the variance TypeScript would otherwise measure by comparing every
+	// member of the class on the first `.command()`.
+	in out Flags extends FlagsDef = NoKeys,
+	in out A extends ArgsDef = [],
 	// Context proof is invariant: a completed holder must not masquerade as an empty root.
-	Ctx extends ContextMap = NoKeys,
+	in out Ctx extends ContextMap = NoKeys,
+	// `Tree` and `Facts` stay unannotated: annotating `Tree` stops an app with an action from
+	// being assignable to a bare `Crust`.
 	Tree extends object = NoKeys,
-	CtxFlags extends FlagsDef = NoKeys,
+	in out CtxFlags extends FlagsDef = NoKeys,
 	Facts extends AnyBuilderFacts = BuilderFacts,
-	Result = void,
+	out Result = void,
 	const out Meta extends RootCommandMeta | undefined = NoKeys,
-	Caps extends "app" | "recipe" = "app",
+	in out Caps extends "app" | "recipe" = "app",
 > {
 	/** @internal — not `private`: declaration emit erases private member types, dropping the proof from dist. */
 	declare readonly _contextProof: StateSink<
