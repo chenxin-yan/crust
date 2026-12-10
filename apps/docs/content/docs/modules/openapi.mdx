@@ -140,7 +140,7 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 
 - Returns `{ method, url, headers, bodyKind, body, bound? }` (`bodyKind` is `"json"`, `"bytes"`, or `"none"`) and declares `.output()`, so `--json` prints only the preview object. Built from the same plan as the request (with the same `VALIDATION` errors), without reading body files or stdin, resolving bound values, or fetching credentials.
 - Skips `.auth()`, Context setup, `.onConfirm()`, `bind`, and network calls. Bound inputs (including [`@crustjs/config`](/docs/modules/config) settings bound via `bind`) remain `{name}` placeholders listed in `bound`. Only `Authorization`, `Proxy-Authorization`, and `Cookie` headers show as `<redacted>`; other headers (even one named like an `.auth()` header), query parameters, and body fields are shown as given.
-- Extension setup hooks (such as `--input` from [`jsonInput()`](/docs/modules/extensions/json-input)) do not run during preview. For a `/` path target, `--body` is inline only—values starting with `@` or `-` are refused so a caller such as an MCP client cannot read host files or stdin. `--paginate` previews only the first page and fails when no pagination is configured.
+- Extension setup hooks (such as `--input` from [`jsonInput()`](/docs/modules/extensions/json-input)) do not run during preview. For a `/` path target, `--body` is inline only—a leading `@` (a file) or a bare `-` (stdin) is refused so a caller such as an MCP client cannot read host files or stdin. `--paginate` previews only the first page and fails when no pagination is configured.
 - Request paths start with `/`, so `my-cli api /preview` still requests `/preview`.
 
 ### Output and errors

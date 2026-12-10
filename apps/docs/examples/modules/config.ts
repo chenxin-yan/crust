@@ -35,6 +35,8 @@ const deploy = defineCommand("deploy", { description: "Deploy the app" }, (comma
 );
 
 export const app = new Crust("acme", { version: "1.0.0" }).extend(config.extension).add(deploy);
+
+await app.execute();
 //#endregion
 
 import { defineExtension } from "@crustjs/core";

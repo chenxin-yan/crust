@@ -243,7 +243,9 @@ A refresh writes a mark to the file before calling the server so concurrent call
 
 ### A corrupt file
 
-Invalid JSON, corrupt structure, a file from a newer CLI version, or an unused key holding a non-JSON-serializable value (such as `1e400`, named in the error message) throws `CredentialStoreCorruptError` and is never auto-repaired; call `store.resetCredentials()` to wipe the file, or `resetCredentials({ key })` to reset a single corrupt entry (`error.key`).
+Invalid JSON, corrupt structure, or a file from a newer CLI version throws `CredentialStoreCorruptError` and is never auto-repaired; call `store.resetCredentials()` to wipe the file, or `resetCredentials({ key })` to reset a single corrupt entry (`error.key`).
+
+A value JSON cannot write back (such as `1e400`) under a key your CLI does not use still reads fine but fails every write with `CredentialStoreCorruptError`, whose message names the key. Remove that key from the file; the logins are kept.
 
 ### Locks
 
