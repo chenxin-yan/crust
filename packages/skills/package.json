@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/skills",
-	"version": "0.7.0",
+	"version": "0.8.0",
 	"description": "Generate and install agent skills for AI coding assistants from Crust commands",
 	"type": "module",
 	"sideEffects": false,

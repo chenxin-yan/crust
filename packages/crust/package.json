@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/crust",
-	"version": "0.7.0",
+	"version": "0.8.0",
 	"description": "CLI to build and publish Crust apps as npm packages or standalone binaries",
 	"type": "module",
 	"sideEffects": false,
@@ -77,7 +77,7 @@
 		"verkit": "^0.5.0"
 	},
 	"peerDependencies": {
-		"@crustjs/core": "^0.7.0",
+		"@crustjs/core": "^0.8.0",
 		"typescript": ">=5.9.0"
 	},
 	"devDependencies": {

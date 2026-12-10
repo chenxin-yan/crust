@@ -1,5 +1,41 @@
 # @crustjs/env
 
+## 0.4.0
+
+### Minor Changes
+
+- [#881](https://github.com/chenxin-yan/crust/pull/881) [`1b9d213`](https://github.com/chenxin-yan/crust/commit/1b9d21361b87cdb2de0baefeb17d995b1aa5730c) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** a Standard Schema result of `{ issues: [] }` is a failure everywhere, as the Standard Schema specification defines it: only an absent or `undefined` `issues` is success. A schema that returns an empty `issues` list on success must return `{ value }` instead.
+  
+  - **`@crustjs/core`:** an argument or flag whose schema returns it fails with `VALIDATION` at `flags.<name>` (or `args.<name>`), and the action does not run. Before, the raw value reached the action. `bindText(..., { validate: true })` now refuses it too, and `parseValue()` and an `.output()` schema report it as one line, `Validation failed`.
+  - **`@crustjs/utils`:** `normalizeStandardIssues([], prefix)` returns one issue, `{ message: "Validation failed", path }` at the prefix, instead of none.
+  - **`@crustjs/prompts`:** a prompt whose `schema` returns it rejects the input with `Validation failed`. Before, the input was accepted.
+  - **`@crustjs/store`:** a field whose schema returns it fails with the message `Validation failed` instead of an empty one.
+  - **`@crustjs/env`:** a variable whose schema returns it is rejected. Before, its text was returned unvalidated.
+
+### Patch Changes
+
+- [#865](https://github.com/chenxin-yan/crust/pull/865) [`7396214`](https://github.com/chenxin-yan/crust/commit/7396214126d3fa7f5034f2da3d473d06e50d9a77) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** upgrade `@crustjs/core` together with `@crustjs/env` and `@crustjs/config` if your CLI uses them: an older Env or Config fails to load with this Core, and this release's with an older Core. `@crustjs/core/tooling` exports `parseValue(def, text, subject)` and no longer exports `parseFlagValues()` or the `FlagEnvironment` type. Replace a `parseFlagValues()` call with one `parseValue()` call per value, passing the variable's text yourself.
+  
+  `parseValue()` converts one declared value from its text as the text of a flag's environment variable is converted: `delimiter`, `choices`, `parse` or built-in coercion, the `default` for text that holds no value, `required`, then the definition's Standard Schema. It resolves to `{ value }`, and its built-in messages call the value by `subject`, your words for it.
+  
+  ```ts
+  // before
+  const { port } = await parseFlagValues({ port: { type: "number", env: "PORT" } }, process.env);
+  // after
+  const { value: port } = await parseValue({ type: "number" }, process.env.PORT, "$PORT");
+  ```
+  
+  `parseValue()` reads no `env`, checks no `requires` and takes no `count` or `exclusive` definition: choose the variable and pass its text. Built-in conversion messages do not repeat the text, but a `parse` function's message and cause, a schema's issue messages and paths, and an error a schema throws are passed on as written.
+  
+  An invalid JSON value's message now leads with an example and gives the quoting tip for the command line only; the type error for an async `parse` suggests `schema` instead of `run()`.
+  
+  - **`@crustjs/config`:**
+    - A setting no command takes as a flag is no longer checked for flag spellings: a `short` longer than one character no longer makes reading it throw `DEFINITION`.
+    - The error for a setting's `default` that its own `parse` refuses names the setting (`Failed to parse "when": …`) instead of `--value`.
+    - The message a setting's `parse` throws is shown as written. Before, text in it that matched Core's own wording was replaced.
+- Updated dependencies [[`2c94b7a`](https://github.com/chenxin-yan/crust/commit/2c94b7a708f067fea0abadab381d05d681c501f6), [`2c94b7a`](https://github.com/chenxin-yan/crust/commit/2c94b7a708f067fea0abadab381d05d681c501f6), [`d4d601e`](https://github.com/chenxin-yan/crust/commit/d4d601e82e029e4bec3b49309d938c4e7f497674), [`384951a`](https://github.com/chenxin-yan/crust/commit/384951aa2242c319c5a94e8632522009602ef3c0), [`66ca27b`](https://github.com/chenxin-yan/crust/commit/66ca27b35a4635bc33af04ea3f178b8f1d7033c2), [`66ca27b`](https://github.com/chenxin-yan/crust/commit/66ca27b35a4635bc33af04ea3f178b8f1d7033c2), [`66ca27b`](https://github.com/chenxin-yan/crust/commit/66ca27b35a4635bc33af04ea3f178b8f1d7033c2), [`d4d601e`](https://github.com/chenxin-yan/crust/commit/d4d601e82e029e4bec3b49309d938c4e7f497674), [`d4d601e`](https://github.com/chenxin-yan/crust/commit/d4d601e82e029e4bec3b49309d938c4e7f497674), [`d4d601e`](https://github.com/chenxin-yan/crust/commit/d4d601e82e029e4bec3b49309d938c4e7f497674), [`dd3950b`](https://github.com/chenxin-yan/crust/commit/dd3950b218d38fd59bedb81f435d25ea90af99a5), [`d4d601e`](https://github.com/chenxin-yan/crust/commit/d4d601e82e029e4bec3b49309d938c4e7f497674), [`047fc12`](https://github.com/chenxin-yan/crust/commit/047fc123becf6f7f109291a6792065037adc4cf9), [`7396214`](https://github.com/chenxin-yan/crust/commit/7396214126d3fa7f5034f2da3d473d06e50d9a77), [`075231f`](https://github.com/chenxin-yan/crust/commit/075231ff6927040c4afa4dd418674e82e25edbc5), [`acb7e2c`](https://github.com/chenxin-yan/crust/commit/acb7e2c6aee236653964107a833368ffe66ced44), [`f98ca6b`](https://github.com/chenxin-yan/crust/commit/f98ca6b2299874d3ed8192f6756fd4390dfbc99c), [`d4d601e`](https://github.com/chenxin-yan/crust/commit/d4d601e82e029e4bec3b49309d938c4e7f497674), [`075231f`](https://github.com/chenxin-yan/crust/commit/075231ff6927040c4afa4dd418674e82e25edbc5), [`a771665`](https://github.com/chenxin-yan/crust/commit/a7716652cf381a9cbd15d5537c43a4c7bf2b25e6), [`81f1c9c`](https://github.com/chenxin-yan/crust/commit/81f1c9c6a7f3b1d9e36803b650e54b765a9c51db), [`15c3481`](https://github.com/chenxin-yan/crust/commit/15c3481a59d578dea5e40afe18f3ce8e2e71c6f8), [`7aae764`](https://github.com/chenxin-yan/crust/commit/7aae764e3128247d040805d8fcd91373fc7ff49f), [`bf196c7`](https://github.com/chenxin-yan/crust/commit/bf196c7effa2c5c0072a74dc25e0bf41f37a663f), [`93537dc`](https://github.com/chenxin-yan/crust/commit/93537dc988166c029c3b421099021d499a0f0561), [`79ffe51`](https://github.com/chenxin-yan/crust/commit/79ffe51b62e0380f22fcf995748d2144d1e378ae), [`551430b`](https://github.com/chenxin-yan/crust/commit/551430b93a5a3fb4331fa0c1898a280d21498e6c), [`9598b12`](https://github.com/chenxin-yan/crust/commit/9598b123474edda00f32556ecb1df1e8a4784a54), [`66ca27b`](https://github.com/chenxin-yan/crust/commit/66ca27b35a4635bc33af04ea3f178b8f1d7033c2), [`1b9d213`](https://github.com/chenxin-yan/crust/commit/1b9d21361b87cdb2de0baefeb17d995b1aa5730c), [`f98ca6b`](https://github.com/chenxin-yan/crust/commit/f98ca6b2299874d3ed8192f6756fd4390dfbc99c), [`e27038e`](https://github.com/chenxin-yan/crust/commit/e27038e54ae30d1a739552018cf4f6f47ba70c50), [`e4f1340`](https://github.com/chenxin-yan/crust/commit/e4f134040db3dad0c957cf437939c3a38ef30ed9), [`bf196c7`](https://github.com/chenxin-yan/crust/commit/bf196c7effa2c5c0072a74dc25e0bf41f37a663f), [`f98ca6b`](https://github.com/chenxin-yan/crust/commit/f98ca6b2299874d3ed8192f6756fd4390dfbc99c)]:
+  - @crustjs/core@0.8.0
+
 ## 0.3.0
 
 ### Minor Changes

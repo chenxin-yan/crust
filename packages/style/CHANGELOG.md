@@ -1,5 +1,15 @@
 # @crustjs/style
 
+## 0.6.0
+
+### Minor Changes
+
+- [#868](https://github.com/chenxin-yan/crust/pull/868) [`918c9dd`](https://github.com/chenxin-yan/crust/commit/918c9dd0bf0ba496541febb523cc24a01f699c23) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** `createStyle` and `createPlainStyle` take `output`, the stream the text is written to: `createPlainStyle({ output: process.stderr })`. `overrides.isTTY` is removed; write `output: { isTTY }` instead. A stream is a terminal only when its `isTTY` is `true`; without `output`, `process.stdout` still decides.
+
+### Patch Changes
+
+- [#791](https://github.com/chenxin-yan/crust/pull/791) [`93537dc`](https://github.com/chenxin-yan/crust/commit/93537dc988166c029c3b421099021d499a0f0561) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A bundle that uses `createPlainStyle()` or the bare color helpers (`red`, `bold`, …) without `createStyle()` or `link()` no longer includes color depth detection or the hyperlink escape sequence, about 0.2 KB gzip less, as in a CLI built with `help()`.
+
 ## 0.5.0
 
 ### Minor Changes
