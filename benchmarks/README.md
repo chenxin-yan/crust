@@ -1,0 +1,110 @@
+# Benchmarks
+
+One CLI, written with Crust and with each popular alternative, built and measured the same way. [results.md](./results.md) is the last full run.
+
+## Run
+
+Needs Node.js, Bun and [hyperfine](https://github.com/sharkdp/hyperfine) 2.
+
+```sh
+# At the repository root: the benchmark measures this checkout's build of Crust.
+pnpm install && pnpm run build:pkgs
+
+cd benchmarks
+pnpm install
+bun bench.mjs               # everything, about 10 minutes; writes results.md
+bun bench.mjs size types    # only some of startup, size, types; prints them
+```
+
+`BENCH_ROUNDS=1` shortens the startup section to a fifth for a quick look.
+
+This directory is its own pnpm workspace, so the alternatives stay out of the repository's lockfile. Crust is linked from `../packages`.
+
+## What is compared
+
+Every command framework on npm (it routes subcommands and writes their help) with at least 500,000 weekly downloads on 2026-12-09, at its `latest` version, pinned in `package.json`:
+
+| Fixture     | Packages                               | Weekly downloads |
+| ----------- | -------------------------------------- | ---------------: |
+| `commander` | `commander`                            |      823,352,492 |
+| `yargs`     | `yargs`                                |      416,510,222 |
+| `cac`       | `cac`                                  |       74,616,188 |
+| `citty`     | `citty`                                |       50,258,452 |
+| `brocli`    | `@drizzle-team/brocli`                 |       40,346,320 |
+| `oclif`     | `@oclif/core`                          |       18,260,981 |
+| `sade`      | `sade`                                 |       16,458,769 |
+| `clipanion` | `clipanion`, `typanion`                |        7,398,850 |
+| `stricli`   | `@stricli/core`                        |        1,975,466 |
+| `optique`   | `@optique/core`, `@optique/run`        |        1,441,402 |
+| `cleye`     | `cleye`                                |          815,777 |
+| `incur`     | `incur`                                |          735,889 |
+| `gunshi`    | `gunshi`                               |          539,875 |
+| `crust`     | `@crustjs/core`, `@crustjs/extensions` |           10,520 |
+
+Two more rows give the numbers a scale: `parseargs`, the same CLI with no framework (`node:util` `parseArgs` and a hand-written `switch` and help text), and in the startup tables the runtime starting an empty script.
+
+Left out:
+
+- Flag parsers that route no subcommands: `meow`, `minimist`, `mri`, `arg`, `yargs-parser`, `type-flag`.
+- Frameworks under the line: `trpc-cli` (317,181), `cmd-ts` (306,648), `@effect/cli` (213,936).
+
+To add a library, write `src/<id>.ts` and add it to `libraries` in `bench.mjs`.
+
+## The CLI
+
+`bench`, version `1.2.3`, with `--help` and `--version`:
+
+| Command        | Inputs                                                                                    | Prints                                 |
+| -------------- | ----------------------------------------------------------------------------------------- | -------------------------------------- |
+| `greet <name>` | `-g, --greeting <text>` (default `Hello`), `-t, --times <n>` (default `1`), `-s, --shout` | `<greeting>, <name>!`, `<n>` times     |
+| `add <a> <b>`  | two numbers                                                                               | their sum                              |
+| `init [dir]`   | `dir` (default `.`), `--template <name>` (default `default`), `-f, --force`               | `init <dir> template=<t> force=<bool>` |
+
+Each fixture is written the way its library's documentation writes a CLI, and all of them call the same `src/actions.ts`. Where a fixture does more than that:
+
+- `crust` installs `help()` and `version()`, as the `create-crust` template does; the others have both built in.
+- `gunshi` turns off the header it prints before a command's output.
+- `oclif` uses the "explicit" command strategy that oclif documents for bundled CLIs, with its `package.json` settings passed in memory, so that it is one file like the others. A usual oclif CLI is not bundled and finds its command files through a manifest.
+- A value the library hands over as a string where the CLI needs a number is converted with `Number()`.
+
+Before anything is measured, every built artifact of every fixture must exit `0` and print byte-identical output for five invocations, and answer `--help` and `--version`. A fixture that fails stops the run.
+
+## What is measured
+
+### Startup time
+
+A CLI's cost is paid once per invocation, so this is the measurement that matters most. hyperfine starts each command with no shell: 3 warm-up runs, then 100 timed runs in 5 rounds. Each round runs every command in a new random order, so background load and CPU frequency changes fall on all libraries alike. Tables give the median, the 90th percentile, the median minus the runtime floor, and the highest peak resident memory.
+
+Four ways to ship, each timed for a real command and for `--help`:
+
+| Table                      | Build                                                               |
+| -------------------------- | ------------------------------------------------------------------- |
+| Node.js, one bundled file  | `Bun.build`, `target: "node"`, minified                             |
+| the same, compile cache on | the same file run with `NODE_COMPILE_CACHE`, after warm-up          |
+| Bun, one bundled file      | `Bun.build`, `target: "bun"`, minified                              |
+| Node.js, not bundled       | only the fixture is compiled; the library loads from `node_modules` |
+
+Crust has a row for each way it is built:
+
+- **crust** is built exactly like the others. All bundles define `__CRUST_BUILT__`, which is how Crust's docs tell a CLI bundled without `crust build` to leave out its from-source definition checks; no other library reads it. The "not bundled" table cannot define it inside `node_modules`, so there Crust runs those checks on every start. Crust does not ship that way.
+- **crust, built with `crust build`** is what `crust build` stages as a runtime package for that runtime, with its defaults: what a Crust CLI ships. On Node.js it carries its own V8 code cache, which holds only the code its second run executed and is not extended later. Here that run is `bench greet World`, so the `--help` rows compile the help code on every start. The compile-cache table gives every other library the equivalent.
+- **crust, built with `crust build --bytecode`** is the Bun package with the bytecode `crust build` leaves off by default, because only the Bun version that built a package reads its bytecode. It shows the best case: the user's Bun is the one that built the CLI.
+
+The fixture defines its commands inline, so `crust build` has no command module to load on demand, and its standalone executables are not measured.
+
+### Bundle size
+
+The Node.js bundle above, minified and gzipped: what the library adds to a CLI that ships as one file.
+
+### Type-checking cost
+
+`tsc --noEmit --extendedDiagnostics` on each fixture alone, with `skipLibCheck`. Instantiations and types are exact counts; times are the median of 10 runs and differ by little at this size.
+
+## What this does not show
+
+- **Scale.** The CLI has three commands. Loading commands on demand (Crust's and stricli's lazy commands, oclif's manifest, gunshi's lazy commands) has nothing to save here, and definition cost that grows with the number of commands does not show.
+- **Features.** The libraries do different amounts for their bytes: validation, completions, typo hints, agent output. Nothing here weighs that.
+- **Standalone executables.** Not measured. The embedded runtime decides their size, about 110 MB with Bun, but the library still shows in their startup.
+- **Parsing throughput.** A CLI parses one command line per process; startup time already includes it.
+- **Install footprint.** A Crust CLI ships bundled, so its users download the bundle, not `node_modules`.
+- **Other machines.** Results come from one Linux x64 machine. Compare rows within a table.
