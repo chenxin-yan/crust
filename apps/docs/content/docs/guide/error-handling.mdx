@@ -93,7 +93,7 @@ Error: Missing required argument "<pattern>"
 # exit 2
 ```
 
-- To fail with a status of your own, throw an error with a non-zero integer `exitCode`, such as `Object.assign(new Error("Container exited"), { exitCode: 137 })`. Child process errors that set `exitCode` pass their status through unchanged.
+- To fail with a status of your own, throw an error with an integer `exitCode`, such as `Object.assign(new Error("Container exited"), { exitCode: 137 })`. Child process errors that set `exitCode` pass their status through unchanged. A multiple of 256, which a shell reads as 0, exits `1`.
 - Setting `process.exitCode` in an action or hook has no effect: `execute()` overwrites it. `onError` hooks change how a failure prints, never its status.
 - [`run()` outcomes](#handle-errors-in-code) and [`captureExecute()`](/docs/guide/testing#capture-terminal-behavior) report the same `exitCode`. An [MCP](/docs/modules/mcp#results) tool call whose exit code is not 0 is a tool error (`isError`), a completed one included.
 
@@ -143,7 +143,7 @@ Keep side effects after prompts so cancelling leaves nothing to undo.
 - The first Ctrl+C during `execute()` aborts the action's `signal`. Pass it to cancellable APIs such as `fetch(url, { signal })`; work that ignores it keeps running.
 - Cleanup still runs. If it fails, its failure prints and the exit code stays 130.
 - `SIGTERM`, sent by `docker stop`, Kubernetes, `timeout`, and CI cancellation, cancels the same way and exits 143.
-- When the reader of stdout goes away (as in `app | head -1`), the next `stdout` write throws an `AbortError`, aborts `signal`, prints nothing, and exits 141. Other stdout write failures throw and exit 1; stderr write failures are ignored.
+- When the reader of stdout goes away (as in `app | head -1`), the next `stdout` write throws an `AbortError`, aborts `signal`, prints nothing, and exits 141. Other stdout write failures throw and exit 1; stderr write failures are ignored. On Windows, stdout writes never throw, so neither applies.
 - `signal.reason.cause` names what cancelled the run: `"SIGINT"`, `"SIGTERM"`, or `"SIGPIPE"`. A caller's own `execute({ signal })` abort keeps the caller's reason.
 - After Ctrl+C or `SIGTERM`, `execute()` resolves to 130 or 143 once cleanup finishes, even if the action ignored `signal`. Code after `execute()` still runs; call `process.exit(code)` after `execute()` if you need to exit with a status code instead of the signal.
 

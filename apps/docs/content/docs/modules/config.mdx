@@ -18,8 +18,6 @@ npm install @crustjs/config
   ../../../examples/modules/config.ts#quick-example
 </include>
 
-<include lang="ts">../../../examples/modules/config.ts#quick-app</include>
-
 `defineConfig({ name, user?, project?, both?, format?, files?, command? })` takes the settings in three groups, by the file that may hold them, and returns:
 
 - `flag(key)`: the flag definition for a setting, to put in a command's `.flags({...})`.
@@ -100,7 +98,7 @@ Put in `both` or `project` only what is safe for a repository to choose. Keep in
 - The user's file is `config.json` in `configDir(name)`. The project file is `<name>.config.json`, the first one found in the working directory, then in each parent up to the root. A link counts as found even when its target is missing, so such a link holds no values, and a save in it is refused rather than made in a parent's file.
 - `files: { user, project }` changes the names without their extension: `files: { user: "settings", project: "acme" }` reads `settings.json` and `acme.json`. Each name is one file name: `defineConfig()` throws a `DEFINITION` `CrustError` for an empty name or one with `/` or `\`, the default project name `<name>.config` included.
 - A missing file holds no values, and reading creates nothing. Only values that convert to no value—an empty list `[]`, `""` for a `boolean`, or delimiter-only text for a delimited `multiple` setting—fall through to the next file or default; `""` is kept for a plain `string` and rejected for `number`/`integer`. Keys that are not settings, such as `"$schema"`, are ignored.
-- Files are read and saved atomically through [`@crustjs/store`](/docs/modules/store) (loaded on first file need) under a lock file (`<file>.lock`), enforcing a regular file up to 16 MiB.
+- Files are read and saved through [`@crustjs/store`](/docs/modules/store) (loaded on first file need), enforcing a regular file up to 16 MiB. Saves replace the file atomically under a lock file (`<file>.lock`); reads take no lock and see a complete file.
 
 ### Formats
 

@@ -13,7 +13,7 @@ Write data on stdout and messages for people on stderr, so `app | jq` and `app >
 
 <include lang="ts">../../../examples/guide/terminal-io.ts#write</include>
 
-`stderr(text)` and `stderr.write(chunk)` work the same way. When the reader of stdout goes away (as in `app | head -1`), the next write cancels the run with exit code 141; other stdout write failures exit 1. See [Cancellation](/docs/guide/error-handling#cancellation).
+`stderr(text)` and `stderr.write(chunk)` work the same way. Outside Windows, when the reader of stdout goes away (as in `app | head -1`), the next write cancels the run with exit code 141; other stdout write failures exit 1. See [Cancellation](/docs/guide/error-handling#cancellation).
 
 ## Ask about the terminal
 

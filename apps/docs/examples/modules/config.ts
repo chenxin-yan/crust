@@ -1,6 +1,6 @@
 //#region quick-example
 import { defineConfig } from "@crustjs/config";
-import { defineCommand } from "@crustjs/core";
+import { Crust, defineCommand } from "@crustjs/core";
 
 export const config = defineConfig({
 	name: "acme",
@@ -33,15 +33,13 @@ const deploy = defineCommand("deploy", { description: "Deploy the app" }, (comma
 			stdout(`deploying ${flags.org} to ${where}`);
 		}),
 );
-//#endregion
 
-import { Crust, defineExtension } from "@crustjs/core";
-import { help, version } from "@crustjs/extensions";
-import { defineApi } from "@crustjs/openapi";
-
-//#region quick-app
 export const app = new Crust("acme", { version: "1.0.0" }).extend(config.extension).add(deploy);
 //#endregion
+
+import { defineExtension } from "@crustjs/core";
+import { help, version } from "@crustjs/extensions";
+import { defineApi } from "@crustjs/openapi";
 
 //#region flag-name
 // The command names the flag: `acme serve --listen 8080` sets the `port` setting for this run.

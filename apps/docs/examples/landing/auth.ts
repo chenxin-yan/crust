@@ -1,13 +1,14 @@
 import { createAuth } from "@crustjs/auth";
 import { Crust } from "@crustjs/core";
 
-// [!code highlight:7]
+// [!code highlight:8]
 const auth = createAuth({
 	app: "acme",
 	issuer: "https://login.acme.example",
 	clientId: "acme-cli",
 	apiOrigins: ["https://api.acme.example"],
 	env: "ACME_TOKEN",
+	strict: true,
 });
 
 const app = new Crust("acme")
@@ -27,7 +28,11 @@ const app = new Crust("acme")
 		command.action(async ({ stdout }) => {
 			const { source } = await auth.status();
 			//      ^?
-			stdout(`Signed in (${source})`);
+			stdout(
+				source === "none"
+					? "Not signed in"
+					: `Signed in (${source})`,
+			);
 		}),
 	);
 
