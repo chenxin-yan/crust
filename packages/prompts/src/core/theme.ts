@@ -46,12 +46,6 @@ export const defaultTheme: PromptTheme = /* @__PURE__ */ themeFromStyle({
 
 /** {@link defaultTheme} with color support detected from `output` rather than stdout. */
 export function defaultThemeFor(output: { readonly isTTY?: boolean | undefined }): PromptTheme {
-	// Same TTY state as the default theme's styles read (the stream, not descriptor 1, which in a
-	// worker thread can be a terminal while the stream is not): they already decide, without a new style.
-	// oxlint-disable-next-line crust/no-process-is-tty -- the stream the default theme's styles read.
-	if ((output.isTTY ?? false) === (process.stdout?.isTTY ?? false)) {
-		return defaultTheme;
-	}
 	// Env is snapshotted once per prompt/spinner here; changing it mid-render is not a real use case.
-	return themeFromStyle(createPlainStyle({ overrides: { isTTY: output.isTTY } }));
+	return themeFromStyle(createPlainStyle({ output }));
 }

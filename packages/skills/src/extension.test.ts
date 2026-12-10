@@ -118,6 +118,21 @@ async function linkTarget(path: string): Promise<string> {
 
 const stderrIsTTY = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
 
+/** `skills repair` from `tempRoot`, returning its stderr; its stdout answers the opposite of its stderr. */
+async function repairStderr(terminal: boolean): Promise<string> {
+	const stderr: Array<string> = [];
+	await withCwd(tempRoot, () =>
+		createApp().execute({
+			argv: ["skills", "repair", "--scope", "project"],
+			io: {
+				stdout: { write: () => {}, isTTY: !terminal },
+				stderr: { write: (chunk) => void stderr.push(String(chunk)), isTTY: terminal },
+			},
+		}),
+	);
+	return stderr.join("");
+}
+
 /** Runs with an interactive, non-CI stderr, where a CLI may print most; the runner may be neither. */
 async function onTerminal<T>(run: () => Promise<T>): Promise<T> {
 	vi.stubEnv("CI", undefined);
@@ -695,6 +710,19 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		);
 		expect(repaired.stderr).toContain(`Skill conflict [demo]: "${installed}" is not owned`);
 		expect(await readFile(join(installed, "manual.md"), "utf8")).toBe("keep\n");
+	});
+
+	it("colours the conflict warning for the stderr it is written to, not for either stdout", async () => {
+		await writeSource("demo");
+		const installed = target();
+		await mkdir(installed, { recursive: true });
+		await writeFile(join(installed, "manual.md"), "keep\n");
+		vi.stubEnv("FORCE_COLOR", undefined);
+		vi.stubEnv("NO_COLOR", undefined);
+		vi.stubEnv("TERM", "xterm");
+		const warning = `Skill conflict [demo]: "${installed}" is not owned by this skill. Skipping link repair.`;
+		expect(await repairStderr(false)).toBe(`${warning}\n`);
+		expect(await repairStderr(true)).toBe(`\u001b[33m${warning}\u001b[39m\n`);
 	});
 
 	it("quietly skips preRun repair for an empty packaged source", async () => {

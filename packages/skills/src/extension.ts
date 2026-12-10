@@ -11,7 +11,7 @@ import type {
 	NoKeys,
 } from "@crustjs/core";
 // @crustjs/prompts and @crustjs/progress load inside the `skills` command so other commands skip their import cost.
-import { bold, dim, yellow } from "@crustjs/style";
+import { bold, createPlainStyle, dim } from "@crustjs/style";
 import { BUILD_OUT_DIR_ENV, artifactPath, isSourceRun } from "@crustjs/utils/artifacts";
 import { isWithin, resolvePathLike } from "@crustjs/utils/path";
 
@@ -104,10 +104,13 @@ function checkSkillFlag(names: ReadonlyArray<string>): ReadonlyArray<string> {
 	return names;
 }
 
+/** Write a warning to `io.stderr`, yellow when that stream is a terminal. */
+function warn(io: SkillIO, message: string): void {
+	io.stderr(createPlainStyle({ output: io.stderr }).yellow(message));
+}
+
 function conflictWarning(name: string, outputDir: string): string {
-	return yellow(
-		`Skill conflict [${name}]: "${outputDir}" is not owned by this skill. Skipping link repair.`,
-	);
+	return `Skill conflict [${name}]: "${outputDir}" is not owned by this skill. Skipping link repair.`;
 }
 
 /** One label per link folder: the shared folder reads "Shared", others name their agents. */
@@ -140,7 +143,7 @@ async function repairInstalledSkill(
 		status.agents.filter((entry) => entry.status === "conflict").map((entry) => entry.outputDir),
 	);
 	for (const outputDir of conflicts) {
-		io.stderr(conflictWarning(packagedSkill.name, outputDir));
+		warn(io, conflictWarning(packagedSkill.name, outputDir));
 	}
 	const dangling = status.agents.filter((entry) => entry.status === "dangling");
 	if (dangling.length === 0) {
@@ -175,7 +178,7 @@ async function repairInstalledSkill(
 		if (!(error instanceof SkillConflictError)) {
 			throw error;
 		}
-		io.stderr(conflictWarning(packagedSkill.name, error.details.outputDir));
+		warn(io, conflictWarning(packagedSkill.name, error.details.outputDir));
 	}
 }
 
@@ -241,10 +244,9 @@ async function autoRepairSkills(options: SkillOptions, io: SkillIO): Promise<voi
 		// A missing or invalid packaged asset must not prevent unrelated CLI commands
 		// from running; the explicit skill commands surface the same failure loudly.
 		if (!(error instanceof SkillSourceUnavailableError)) {
-			io.stderr(
-				yellow(
-					`Skipping skill link repair: ${error instanceof Error ? error.message : String(error)}`,
-				),
+			warn(
+				io,
+				`Skipping skill link repair: ${error instanceof Error ? error.message : String(error)}`,
 			);
 		}
 		return;
@@ -256,10 +258,9 @@ async function autoRepairSkills(options: SkillOptions, io: SkillIO): Promise<voi
 			} catch (error) {
 				// A failed repair (including a conflict that appeared since the check) must not abort the user's
 				// unrelated command; the explicit skill commands surface them loudly.
-				io.stderr(
-					yellow(
-						`Skipping skill link repair [${packagedSkill.name}]: ${error instanceof Error ? error.message : String(error)}`,
-					),
+				warn(
+					io,
+					`Skipping skill link repair [${packagedSkill.name}]: ${error instanceof Error ? error.message : String(error)}`,
 				);
 			}
 		}
@@ -655,7 +656,7 @@ async function installSelectedAgents(opts: {
 				}
 				const skipped = `Skipped ${error.details.agent ? label : SHARED_LABEL} [${packagedSkill.name}]: directory is not owned by this skill.`;
 				if (nonInteractive) {
-					io.stderr(yellow(skipped));
+					warn(io, skipped);
 					return undefined;
 				}
 				const overwrite = await confirm({

@@ -31,7 +31,7 @@ describe("createPlainStyle", () => {
 	it("bundles without the chain engine or CSS colour names", () => {
 		bundleBudget({
 			name: "createPlainStyle",
-			source: `import { createPlainStyle } from ${JSON.stringify(styleEntry)};\nconst s = createPlainStyle({ overrides: { isTTY: true } });\nconsole.log(s.bold(s.cyan("x")));\n`,
+			source: `import { createPlainStyle } from ${JSON.stringify(styleEntry)};\nconst s = createPlainStyle({ output: { isTTY: true } });\nconsole.log(s.bold(s.cyan("x")));\n`,
 			target: "bun",
 			absent: ["crust.style.steps", "rebeccapurple", "256color", "8;;"],
 		});

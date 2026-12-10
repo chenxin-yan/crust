@@ -17,14 +17,13 @@ import type { PlainStyle, StyleOptions } from "./types.ts";
  * ```ts
  * import { createPlainStyle } from "@crustjs/style";
  *
- * const err = createPlainStyle({ overrides: { isTTY: process.stderr.isTTY } });
+ * const err = createPlainStyle({ output: process.stderr });
  * process.stderr.write(`${err.bold(err.red("error:"))} config not found\n`);
  * ```
  */
 export function createPlainStyle(options?: StyleOptions): PlainStyle {
-	const mode = options?.mode ?? "auto";
-	const modifiers = resolveModifierCapability(mode, options?.overrides);
-	const colors = resolveColorCapability(mode, options?.overrides);
+	const modifiers = resolveModifierCapability(options);
+	const colors = resolveColorCapability(options);
 	const modifiersEnabled = () => modifiers;
 	const colorsEnabled = () => colors;
 	return Object.freeze(

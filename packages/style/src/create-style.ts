@@ -176,9 +176,8 @@ function buildStyleMethods(
 }
 
 function resolveStyleCapabilities(options?: StyleOptions): ResolvedStyleCapabilities {
-	const mode = options?.mode ?? "auto";
-	const modifiersEnabled = resolveModifierCapability(mode, options?.overrides);
-	const colorDepth = resolveColorDepth(mode, options?.overrides);
+	const modifiersEnabled = resolveModifierCapability(options);
+	const colorDepth = resolveColorDepth(options);
 	return {
 		modifiersEnabled,
 		colorDepth,
@@ -244,7 +243,7 @@ function createStyleInstance(options: StyleOptions | undefined, runtime: boolean
  * The returned instance provides the full set of modifier, foreground color,
  * and background color functions. In `"never"` mode, all functions return
  * plain text without ANSI codes. In `"always"` mode, ANSI codes are always
- * emitted. In `"auto"` mode, color methods respect `stdout.isTTY`,
+ * emitted. In `"auto"` mode, color methods respect the TTY state of `output` (`process.stdout` without one),
  * `TERM=dumb`, and `NO_COLOR`, non-color modifiers (bold, italic, etc.)
  * follow TTY and `TERM=dumb` only, and `FORCE_COLOR`, when set, decides
  * unconditionally for both.
@@ -270,7 +269,8 @@ function createStyleInstance(options: StyleOptions | undefined, runtime: boolean
  * // Deterministic testing
  * const test = createStyle({
  *   mode: "auto",
- *   overrides: { isTTY: true, noColor: undefined },
+ *   output: { isTTY: true },
+ *   overrides: { noColor: undefined },
  * });
  * ```
  */

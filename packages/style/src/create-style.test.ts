@@ -35,8 +35,8 @@ function autoStyle(overrides: {
 }) {
 	return createStyle({
 		mode: "auto",
+		output: { isTTY: overrides.isTTY ?? true },
 		overrides: {
-			isTTY: overrides.isTTY ?? true,
 			noColor: undefined,
 			forceColor: undefined,
 			colorTerm: overrides.colorTerm,
@@ -108,7 +108,8 @@ describe("createStyle — auto mode with overrides", () => {
 	it("disables color when NO_COLOR is set", () => {
 		const s = createStyle({
 			mode: "auto",
-			overrides: { isTTY: true, noColor: "1" },
+			output: { isTTY: true },
+			overrides: { noColor: "1" },
 		});
 		expect(s.enabled).toBe(true);
 		expect(s.colorsEnabled).toBe(false);
@@ -119,7 +120,8 @@ describe("createStyle — auto mode with overrides", () => {
 	it("does not disable color when NO_COLOR is empty string", () => {
 		const s = createStyle({
 			mode: "auto",
-			overrides: { isTTY: true, noColor: "" },
+			output: { isTTY: true },
+			overrides: { noColor: "" },
 		});
 		expect(s.enabled).toBe(true);
 		expect(s.colorsEnabled).toBe(true);
@@ -135,8 +137,8 @@ describe("createStyle — dynamic colors auto mode with truecolor overrides", ()
 	it("disables everything when not a TTY", () => {
 		const s = createStyle({
 			mode: "auto",
+			output: { isTTY: false },
 			overrides: {
-				isTTY: false,
 				noColor: undefined,
 				colorTerm: "truecolor",
 			},

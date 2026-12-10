@@ -440,9 +440,7 @@ function emitUpdateNotice(
 	stderr: OutputStream,
 ): void {
 	const PADDING = 3;
-	const { bold, cyan, dim, green, yellow } = createPlainStyle({
-		overrides: { isTTY: stderr.isTTY },
-	});
+	const { bold, cyan, dim, green, yellow } = createPlainStyle({ output: stderr });
 
 	const contentLines = [
 		`Update available  ${dim(currentVersion)} ${yellow("→")} ${bold(green(latestVersion))}`,
