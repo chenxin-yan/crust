@@ -70,10 +70,10 @@ crust publish --dry-run
 | `--dry-run`  | boolean | `false` | Print publish order and commands without publishing |
 | `--registry` | string  | none    | Override the registry passed to npm publish         |
 
-`crust publish` reads `.crust/manifest.json` and verifies that it exists and matches `package.json` (`name`, `version`, and, for binaries, the exact set of targets in `crust.targets`), failing if the stage is missing, stale, or incomplete. Binaries require `crust.targets` to be set. Publishing uses `npm` on `PATH`, which supports [trusted publishing](https://docs.npmjs.com/trusted-publishers) from CI.
+`crust publish` reads `.crust/manifest.json` and verifies that it exists and matches `package.json` (`name`, `version`, `crust.artifact` when it is set, and, for binaries, the exact set of targets in `crust.targets`), failing if the stage is missing, stale, or incomplete. Binaries require `crust.targets` to be set. Publishing uses `npm` on `PATH`, which supports [trusted publishing](https://docs.npmjs.com/trusted-publishers) from CI.
 
 - For each staged package, it checks `name@version` with `npm view` and runs `npm publish` only if that version is missing. Existing versions are skipped and never re-tagged, so rerunning after a failure resumes. `--dry-run` stays offline.
-- Before anything publishes, it verifies the manifest, that package names are unique, and that every package directory resolves inside the staging root.
+- Before anything publishes, it verifies the manifest, that package names are unique, that every package directory resolves inside the staging root, and that each command's launcher or bundle, the files a runtime package's launcher runs from (its code cache or bytecode build), and each platform binary are regular files inside their package.
 - When stdin is a TTY, npm keeps the terminal so browser or OTP authentication can complete, and what it prints goes to stderr: stdout carries only `crust publish`'s own lines, and nothing with `--json`.
 - npm reads `publishConfig.access` from each staged `package.json`, copied from your project. Scoped public packages need `"publishConfig": { "access": "public" }`. See [Publishing from CI](/docs/guide/build-and-distribution#publishing-from-ci) for credentials.
 
@@ -110,27 +110,29 @@ crust publish --dry-run
 - `BuildReport` is `@crustjs/core`'s type, re-exported.
 
 <Callout type="warn">
-  Concurrent builds of the same project directory reject via a `.crust.lock` directory beside
-  `.crust/`. If a build is interrupted, remove `.crust.lock` once no build is running (moving
+  Concurrent builds and publishes of the same project directory reject via a `.crust.lock` directory
+  beside `.crust/`: `crust publish` holds it from reading the stage to its last npm call, so no
+  build replaces `.crust/` mid-publish. `crust publish --dry-run` takes no lock. If a build or
+  publish is interrupted, remove `.crust.lock` once no build or publish is running (moving
   `.crust.lock/previous` back to `.crust/` first if `.crust/` is missing). The lock does not guard
-  readers or publishing, so consume staged artifacts before rebuilding.
+  other readers, so consume staged artifacts before rebuilding.
 </Callout>
 
 ## Build output
 
 `crust build` stages its output in `.crust/` (see [Build](/docs/guide/build-and-distribution#build) for the tree):
 
-| Path            | Contents                                                                                |
-| --------------- | --------------------------------------------------------------------------------------- |
-| `manifest.json` | Package paths, publish order, `runtime`, `artifact`, and Extension build hook output    |
-| `root/`         | The root npm package: the npm launcher for binaries, or the bundle for runtime packages |
-| `<platform>/`   | One package per selected target (binaries only), with the executables in `bin/`         |
-| `artifacts/`    | Files from [Extension build hooks](#extension-artifacts)                                |
+| Path            | Contents                                                                                                                |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `manifest.json` | Package paths, publish order, `runtime`, `artifact`, the files each launcher runs from, and Extension build hook output |
+| `root/`         | The root npm package: the npm launcher for binaries, or the bundle for runtime packages                                 |
+| `<platform>/`   | One package per selected target (binaries only), with the executables in `bin/`                                         |
+| `artifacts/`    | Files from [Extension build hooks](#extension-artifacts)                                                                |
 
 - npm is optional: distribute `<platform>/bin/` with its adjacent data for [direct installation](/docs/guide/build-and-distribution#custom-distribution). The executable embeds its runtime; only the npm launcher needs Node.js.
 - Runtime packages use `root/` only and need the user's installed runtime.
 - Binary builds record `embeddedRuntimeVersion` in `manifest.json`: the compiler version embedded in every platform binary. See [Binary runtime version](/docs/guide/build-and-distribution#binary-runtime-version).
-- The build checks that `package.json` has a non-empty `name` and `version` before staging, even with `--no-validate`.
+- The build checks that `package.json` has a `name` npm accepts for a new package (lowercase, optionally `@scope/name`) and a non-empty `version` before staging, even with `--no-validate`.
 - A Node runtime package's `root/bin/<command>.js` is a launcher that runs `_<command>.js` beside it with a V8 code cache, unless the build line says the code cache is off. See [Node.js package startup](/docs/guide/build-and-distribution#nodejs-package-startup).
 - A Bun runtime package built with `--bytecode` has a launcher in `root/bin/<command>.js` and, beside it, `_<command>.bytecode.js`, `_<command>.bytecode.js.jsc` and `_<command>.esm.js`, unless the build line says bytecode is off. See [Bun package bytecode](/docs/guide/build-and-distribution#bun-package-bytecode).
 
@@ -180,7 +182,7 @@ Each platform package contains `bin/<command>-<target>` (`.exe` on Windows) per 
 The root package's launcher selects the platform package for the host:
 
 - It supports only the targets included in the build.
-- It checks the root package's own `node_modules` first, then looks beside the root package. A nested platform package takes precedence over a hoisted copy, which may belong to another version.
+- It checks the root package's own `node_modules` first, then looks beside the root package, then in the staged `.crust/` tree, then in each `node_modules` directory further up. It never looks in Node.js's global folders, such as `~/.node_modules`. A nested platform package takes precedence over a hoisted copy, which may belong to another version.
 - On POSIX, it replaces itself with the binary via `process.execve` (requiring Node.js `>=24`, declared in the root's `engines.node` unless a library root sets its own), so signals and exit status belong to the binary. Run the platform binary directly if inherited signal ignores (such as under `nohup`) must be preserved.
 - On Windows, it spawns the binary, forwards termination signals, and exits with the binary's exit status or signal.
 
@@ -203,7 +205,7 @@ Plain Linux targets use glibc; Alpine needs Bun's `-musl` targets. The launcher 
 
 Each `bin` key is an installed command name and each value is the TypeScript entry compiled for it. Every entry becomes `bin/<command>.js` in the root package and, for binaries, a `<command>-<target>` binary in every platform package. A string `bin` names one command after the unscoped package name; without `bin`, the build compiles `src/cli.ts` under that name.
 
-- Entries must be relative paths to existing files inside the project. Containment is checked lexically; symlinks may point elsewhere. Two commands cannot share one entry (compared by real path).
+- Entries must be relative paths to existing files inside the project. Containment is checked lexically; symlinks may point elsewhere. An entry in `.crust/`, by its path, a symlink, or another spelling of the directory, and an entry reached through a symlink inside `.crust/`, is rejected: a successful build replaces that directory. Two commands cannot share one entry (compared by real path).
 - Command names use letters, digits, `.`, `_`, and `-`, and start with a letter or digit. They cannot differ only by case.
 - A validated build requires each entry's root command to be named after its key, such as `new Crust("my-cli-admin")` for `"my-cli-admin": "src/admin.ts"`. `--no-validate` skips this check.
 - `npm link` runs the source entry directly, so it needs the runtime's shebang (`#!/usr/bin/env bun` or `#!/usr/bin/env node`). `create-crust` templates include it. `crust build` follows `crust.runtime` whatever that line says, and warns when the two name different runtimes. Link `.crust/root` to exercise the built distribution instead.
@@ -239,7 +241,7 @@ Each `bin` key is an installed command name and each value is the TypeScript ent
 
 `crust.include` rules:
 
-- Entries must be existing directories inside the project. Symlinks are copied dereferenced and must resolve inside the project.
+- Entries must be existing directories inside the project. Symlinks are copied dereferenced and must resolve inside the project, outside `.crust` and `.crust.lock`, so a link cannot copy the previous build into the next.
 - An entry cannot be named `bin`, be inside `.crust`, or reuse an Extension artifact directory name. Names are compared ignoring letter case (`Bin`, `Assets` vs `assets`), because they alias on case-insensitive file systems.
 - A `.gitignore`, `.npmignore`, or `.npmrc` in an entry, in any letter case, fails the build: npm leaves these names out of every published package, in any directory. Rename them (`_gitignore`) and restore the name when your CLI copies them; [`scaffold()`](/docs/modules/create#copied-files) restores a leading `_` on a file name as `.`.
 

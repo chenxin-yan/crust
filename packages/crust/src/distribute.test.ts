@@ -9,14 +9,15 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import type { BuildReport } from "@crustjs/core";
 import type { JsonValue } from "@crustjs/utils/json";
-import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { reapBoundedProcesses, runBoundedProcess } from "../tests/bounded-process.ts";
 import { readJsonObject } from "../tests/helpers.ts";
-import { runDistributeBuild } from "./distribute.ts";
+import { runDistributeBuild, validatePackageIdentity } from "./distribute.ts";
 import type { DistributeBuildPlan, Distribution, IdentifiedPackageJson } from "./distribute.ts";
 import { readPublishManifest } from "./publish.ts";
 import { BUN_TARGETS, NODE_TARGETS } from "./targets.ts";
@@ -276,11 +277,31 @@ describe("runDistributeBuild", () => {
 		expect(rootOnlyManifest).toMatchObject({
 			runtime: "bun",
 			artifact: "package",
-			root: { bins: ["greet", "admin"] },
+			root: { bins: ["greet", "admin"], beside: [] },
 			packages: [],
 		});
 		// A runtime package embeds no runtime, so no compiler version is recorded as one.
 		expect(rootOnlyManifest).not.toHaveProperty("embeddedRuntimeVersion");
+
+		// The files a launcher runs from are recorded, for `crust publish` to check.
+		const launcherPlan = { ...plan, stageDir: join(tmpDir, ".launcher-stage") };
+		await runDistributeBuild(
+			launcherPlan,
+			{
+				execute: async (entryPath, outfilePath) => {
+					await fakeExecutor(entryPath, outfilePath);
+					if (!outfilePath.endsWith("greet.js")) {
+						return undefined;
+					}
+					writeFileSync(join(outfilePath, "..", "_greet.js"), "bundle\n");
+					return { said: "code cache on", beside: ["_greet.js"] };
+				},
+			},
+			io,
+		);
+		expect(readJsonObject(join(launcherPlan.stageDir, "manifest.json"))).toMatchObject({
+			root: { bins: ["greet", "admin"], beside: ["_greet.js"] },
+		});
 	});
 
 	it("stages a root-only package whose bin is the executor output", async () => {
@@ -598,6 +619,68 @@ describe("runDistributeBuild", () => {
 		await expect(stage(["skills"], true)).rejects.toThrow("Extension artifact directory");
 		await expect(stage(["skills/sub"], true)).rejects.toThrow('overlaps "skills"');
 	});
+
+	it("rejects a crust.include symlink into the previous or the new build output", async () => {
+		// The previous release, which the build replaces once the new stage is complete.
+		mkdirSync(join(tmpDir, ".crust", "root", "bin"), { recursive: true });
+		writeFileSync(join(tmpDir, ".crust", "root", "bin", "old.js"), "previous release\n");
+		mkdirSync(join(tmpDir, "linked-dir"));
+		symlinkSync(join(tmpDir, ".crust"), join(tmpDir, "linked-dir", "previous"), "dir");
+		mkdirSync(join(tmpDir, "linked-file"));
+		symlinkSync(
+			join(tmpDir, ".crust", "root", "bin", "old.js"),
+			join(tmpDir, "linked-file", "old.js"),
+			"file",
+		);
+		mkdirSync(join(tmpDir, "linked-stage"));
+		symlinkSync(join(tmpDir, ".crust.lock"), join(tmpDir, "linked-stage", "lock"), "dir");
+		const stageDir = join(tmpDir, ".crust.lock", "stage");
+		mkdirSync(stageDir, { recursive: true });
+		for (const include of ["linked-dir", "linked-file", "linked-stage"]) {
+			const plan = createPlan(
+				tmpDir,
+				{ name: "include-cli", version: "0.1.0" },
+				{ stageDir, include: [include] },
+			);
+			await expect(runDistributeBuild(plan, bunDistribution(), io)).rejects.toThrow(
+				`package.json crust.include entry ${JSON.stringify(include)} overlaps the build output directory`,
+			);
+		}
+		expect(existsSync(join(stageDir, "root"))).toBe(false);
+	});
+
+	it("rejects a crust.include symlink to the lock on a first build, before the stage exists", async () => {
+		// What build has made by then without --validate: the lock, and no .crust/ or stage yet.
+		mkdirSync(join(tmpDir, ".crust.lock"));
+		mkdirSync(join(tmpDir, "assets"));
+		symlinkSync(join("..", ".crust.lock"), join(tmpDir, "assets", "link"), "dir");
+		const stageDir = join(tmpDir, ".crust.lock", "stage");
+		const plan = createPlan(
+			tmpDir,
+			{ name: "include-cli", version: "0.1.0" },
+			{ stageDir, include: ["assets"] },
+		);
+		await expect(runDistributeBuild(plan, bunDistribution(), io)).rejects.toThrow(
+			'package.json crust.include entry "assets" overlaps the build output directory',
+		);
+	});
+
+	it.skipIf(!caseInsensitive(tmpdir()))(
+		"rejects a crust.include symlink to another spelling of .crust/",
+		async () => {
+			mkdirSync(join(tmpDir, ".crust", "root"), { recursive: true });
+			mkdirSync(join(tmpDir, "assets"));
+			symlinkSync(join("..", ".CRUST"), join(tmpDir, "assets", "previous"), "dir");
+			const plan = createPlan(
+				tmpDir,
+				{ name: "include-cli", version: "0.1.0" },
+				{ stageDir: join(tmpDir, ".crust.lock", "stage"), include: ["assets"] },
+			);
+			await expect(runDistributeBuild(plan, bunDistribution(), io)).rejects.toThrow(
+				'package.json crust.include entry "assets" overlaps the build output directory',
+			);
+		},
+	);
 
 	it("rejects crust.include files that npm leaves out of published packages", async () => {
 		const base = join(tmpDir, "templates", "base");
@@ -977,5 +1060,77 @@ describe("runDistributeBuild", () => {
 		expect(staged("linux-x64").engines).toEqual({ node: ">=20" });
 		await stageBun({ engines: { bun: ">=1.4.0" } });
 		expect(staged("linux-x64")).not.toHaveProperty("engines");
+	});
+});
+
+/** Whether `dir`'s volume ignores letter case, as macOS and Windows volumes usually do. */
+function caseInsensitive(dir: string): boolean {
+	const probe = mkdtempSync(join(dir, "crust-case-"));
+	try {
+		return existsSync(join(dir, basename(probe).toUpperCase()));
+	} finally {
+		rmSync(probe, { recursive: true });
+	}
+}
+
+describe("validatePackageIdentity", () => {
+	afterEach(reapBoundedProcesses);
+
+	// The rules of validate-npm-package-name for a new package, which npm applies on publish.
+	it("accepts names that are modules of the runtime but not npm's reserved names, under Bun", async () => {
+		// `crust build` runs in Bun, whose isBuiltin also answers true for these.
+		const script = `import { validatePackageIdentity } from ${JSON.stringify(join(import.meta.dirname, "distribute.ts"))};
+for (const name of ["ws", "undici", "bun"]) validatePackageIdentity({ name, version: "1.0.0" }, "package.json");`;
+		const result = await runBoundedProcess("bun", ["-e", script], {
+			cwd: import.meta.dirname,
+			timeout: 20_000,
+		});
+		expect(result.stderr).toBe("");
+		expect(result.exitCode).toBe(0);
+	}, 30_000);
+
+	it("accepts the names npm accepts for a new package", () => {
+		for (const name of [
+			"my-cli",
+			"my.cli",
+			"my_cli",
+			"1up",
+			"@acme/tool",
+			"@acme/_tool",
+			"ws",
+			"undici",
+			"bun",
+			"@a.b/c",
+		]) {
+			expect(() =>
+				validatePackageIdentity({ name, version: "1.0.0" }, "package.json"),
+			).not.toThrow();
+		}
+	});
+
+	it("rejects the names npm refuses for a new package", () => {
+		for (const name of [
+			"",
+			"@acme",
+			"@acme/",
+			"@acme/.tool",
+			"../../evil",
+			"a/b",
+			".tool",
+			"_tool",
+			"-tool",
+			" tool",
+			"Tool",
+			"my~cli",
+			"my cli",
+			"node_modules",
+			"favicon.ico",
+			"http",
+			"x".repeat(215),
+		]) {
+			expect(() => validatePackageIdentity({ name, version: "1.0.0" }, "package.json")).toThrow(
+				"package.json name field must be an npm package name",
+			);
+		}
 	});
 });

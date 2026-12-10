@@ -665,6 +665,33 @@ describe("resolveBinEntries", () => {
 		expect(entries({ name: "x", bin: { one: "src/cli.ts", two: "src/admin.ts" } })).toHaveLength(2);
 	});
 
+	it("rejects an entry in .crust/, which a successful build replaces", () => {
+		const staged = join(tmpDir, ".crust", "source", "tool.ts");
+		mkdirSync(dirname(staged), { recursive: true });
+		writeFileSync(staged, "export {};\n");
+		symlinkSync(join(tmpDir, ".crust", "source"), join(tmpDir, "staged-link"), "dir");
+		// The source survives the swap, but the link it is reached through does not.
+		symlinkSync(join("..", "src", "cli.ts"), join(tmpDir, ".crust", "relay.ts"), "file");
+		symlinkSync(join(".crust", "relay.ts"), join(tmpDir, "relayed.ts"), "file");
+		// On a case-insensitive volume, another spelling of the same directory.
+		const sources = [".crust/source/tool.ts", "staged-link/tool.ts", "relayed.ts"];
+		if (existsSync(join(tmpDir, ".CRUST"))) {
+			sources.push(".CRUST/source/tool.ts");
+		}
+		try {
+			for (const source of sources) {
+				expect(() => entries({ name: "x", bin: { cli: source } })).toThrow(
+					`package.json bin "cli" entry ${JSON.stringify(source)} is in or reached through the build output ${join(tmpDir, ".crust")}`,
+				);
+			}
+			expect(readFileSync(staged, "utf8")).toBe("export {};\n");
+		} finally {
+			rmSync(join(tmpDir, ".crust"), { recursive: true, force: true });
+			rmSync(join(tmpDir, "staged-link"), { force: true });
+			rmSync(join(tmpDir, "relayed.ts"), { force: true });
+		}
+	});
+
 	it("requires each entry to be a file", () => {
 		expect(() => entries({ name: "x", bin: { cli: "src" } })).toThrow(
 			`package.json bin "cli" entry "src" is not a file: ${join(tmpDir, "src")}`,
@@ -806,7 +833,7 @@ describe("build", () => {
 		expect(results[0]?.status).toBe("fulfilled");
 		expect(results[1]).toMatchObject({
 			status: "rejected",
-			reason: expect.objectContaining({ message: expect.stringContaining("already building") }),
+			reason: expect.objectContaining({ message: expect.stringContaining("is already using") }),
 		});
 		await expect(
 			build({
@@ -832,7 +859,7 @@ describe("build", () => {
 		mkdirSync(stageDir);
 		writeFileSync(join(stageDir, "kept.txt"), "previous stage");
 		await expect(build({ cwd: tmpDir, validate: false })).rejects.toThrow(
-			"only after confirming no build is running",
+			"only after confirming no build or publish is running",
 		);
 		expect(existsSync(lock)).toBe(true);
 		expect(readFileSync(join(stageDir, "kept.txt"), "utf8")).toBe("previous stage");
@@ -1677,12 +1704,16 @@ describe("buildCommand", () => {
 		writeFileSync(join(tmpDir, "cli.ts"), "export {};");
 		const cwd = vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 		try {
-			for (const identity of [
-				{ name: 42, version: "1" },
-				{ name: "tool", version: {} },
-				{ name: "tool", version: " " },
-				{ name: "", version: "1" },
-			]) {
+			for (const [identity, message] of [
+				[{ name: 42, version: "1" }, "name field must be an npm package name"],
+				[{ name: "tool", version: {} }, "non-empty string"],
+				[{ name: "tool", version: " " }, "non-empty string"],
+				[{ name: "", version: "1" }, "name field must be an npm package name"],
+				// A scope without a name would stage `@acme/undefined-linux-x64`.
+				[{ name: "@acme", version: "1" }, "name field must be an npm package name"],
+				[{ name: "../../evil", version: "1" }, "name field must be an npm package name"],
+				[{ name: "Tool", version: "1" }, "name field must be an npm package name"],
+			] as const) {
 				writeFileSync(
 					join(tmpDir, "package.json"),
 					JSON.stringify({
@@ -1696,7 +1727,7 @@ describe("buildCommand", () => {
 					"--no-validate",
 				]);
 				expect(result.exitCode).toBe(1);
-				expect(result.stderr).toContain("non-empty string");
+				expect(result.stderr).toContain(message);
 				expect(readFileSync(join(tmpDir, ".crust", "previous.txt"), "utf8")).toBe("kept");
 			}
 		} finally {

@@ -26,7 +26,7 @@ import { runProcess } from "@crustjs/utils/process";
 
 import { ARTIFACT_KINDS } from "./artifact-kinds.ts";
 import type { ArtifactKind } from "./artifact-kinds.ts";
-import { mergeEntryArtifacts } from "./artifacts.ts";
+import { mergeEntryArtifacts, resolvesThrough } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
 import { commandTreeLines, formatDuration, keptAllReason, stepLine } from "./build-output.ts";
 import { installBytecodeLauncher } from "./bun-bytecode.ts";
@@ -488,6 +488,7 @@ export function resolveBinEntries(cwd: string, pkg: JsonObject): Array<BinEntry>
 		);
 	}
 
+	const outputDir = resolve(cwd, CRUST_DIR);
 	const commandByLowerName = new Map<string, string>();
 	const commandByRealPath = new Map<string, string>();
 	return declared.map(([command, source]) => {
@@ -510,6 +511,12 @@ export function resolveBinEntries(cwd: string, pkg: JsonObject): Array<BinEntry>
 		}
 		const entryPath = resolveEntryPath(cwd, command, source);
 		const realPath = realpathSync(entryPath);
+		// A successful build deletes the previous .crust/, and with it this entry or a link to it.
+		if (resolvesThrough(entryPath, outputDir)) {
+			throw new Error(
+				`package.json bin ${JSON.stringify(command)} entry ${JSON.stringify(source)} is in or reached through the build output ${outputDir}, which crust build replaces.\n  Keep source entries outside ${CRUST_DIR}/.`,
+			);
+		}
 		const other = commandByRealPath.get(realPath);
 		if (other !== undefined) {
 			throw new Error(
@@ -1124,28 +1131,11 @@ async function typecheckProject(
 // ────────────────────────────────────────────────────────────────────────────
 
 /**
- * Stages the publishable npm tree in `<cwd>/.crust` for one runtime/artifact
- * combination: a root package with one `bin/<command>.js` per package.json
- * `bin` entry, each the command's bundle (artifact `package`) or a Node
- * launcher (artifact `binary`), plus for binaries one platform package per
- * target holding one executable per command. Command names and source entries
- * come from `bin`; the runtime, artifact, Bun plugins, extra directories,
- * external dependencies, and `define` constants from package.json `crust`. The
- * project's own `tsc --noEmit` runs first unless `typecheck` is false. The type check,
- * bundling, and Command Snapshots run in bun subprocesses (bun on PATH, or the
- * running Bun executable), so this works under Node as well when Bun is installed; Node
- * binaries need a node on PATH that the project's tsdown can build executables with.
- *
- * Throws on any failure, leaving the previous `.crust/` stage untouched: the
- * tree is staged in `.crust.lock/stage` and replaces `.crust/` only once the
- * build succeeds. Overlapping calls for the same real project directory are
- * rejected across processes before staging. An interrupted process may leave
- * `.crust.lock`; remove it only when no build is running, after moving
- * `.crust.lock/previous` back to `.crust/` if `.crust/` is missing.
+ * Takes `.crust.lock` in the real project directory `project`, which `crust build` holds while
+ * it stages and replaces `.crust/`, and `crust publish` (not a dry run) while it reads and
+ * uploads it. Returns the lock directory; throws when another process holds it.
  */
-export async function build(options: BuildOptions = {}): Promise<BuildResult> {
-	const cwd = resolve(options.cwd ?? process.cwd());
-	const project = realpathSync(cwd);
+export function lockProject(project: string): string {
 	// Outside the stage so replacing .crust cannot release another process's exclusion.
 	const lockDir = join(project, `${CRUST_DIR}.lock`);
 	try {
@@ -1162,11 +1152,37 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 				? `\n  It holds the previous build: move ${previous} back to ${stageDir} first.`
 				: "";
 		throw new Error(
-			`crust build is already building ${project}, or an interrupted build left its lock.\n` +
-				`  Remove ${lockDir} only after confirming no build is running.${restore}`,
+			`crust build or crust publish is already using ${project}, or an interrupted build or publish left its lock.\n` +
+				`  Remove ${lockDir} only after confirming no build or publish is running.${restore}`,
 			{ cause: error },
 		);
 	}
+	return lockDir;
+}
+
+/**
+ * Stages the publishable npm tree in `<cwd>/.crust` for one runtime/artifact
+ * combination: a root package with one `bin/<command>.js` per package.json
+ * `bin` entry, each the command's bundle (artifact `package`) or a Node
+ * launcher (artifact `binary`), plus for binaries one platform package per
+ * target holding one executable per command. Command names and source entries
+ * come from `bin`; the runtime, artifact, Bun plugins, extra directories,
+ * external dependencies, and `define` constants from package.json `crust`. The
+ * project's own `tsc --noEmit` runs first unless `typecheck` is false. The type check,
+ * bundling, and Command Snapshots run in bun subprocesses (bun on PATH, or the
+ * running Bun executable), so this works under Node as well when Bun is installed; Node
+ * binaries need a node on PATH that the project's tsdown can build executables with.
+ *
+ * Throws on any failure, leaving the previous `.crust/` stage untouched: the
+ * tree is staged in `.crust.lock/stage` and replaces `.crust/` only once the
+ * build succeeds. Overlapping calls for the same real project directory, and a
+ * `crust publish` of it, are rejected across processes before staging. An interrupted process may leave
+ * `.crust.lock`; remove it only when no build or publish is running, after moving
+ * `.crust.lock/previous` back to `.crust/` if `.crust/` is missing.
+ */
+export async function build(options: BuildOptions = {}): Promise<BuildResult> {
+	const cwd = resolve(options.cwd ?? process.cwd());
+	const lockDir = lockProject(realpathSync(cwd));
 	// Set when the lock holds the only copy of the previous build.
 	let keepLock = false;
 	try {

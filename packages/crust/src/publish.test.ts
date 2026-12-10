@@ -1,7 +1,20 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { Crust } from "@crustjs/core";
+import { captureExecute } from "@crustjs/testing";
 import type { JsonObject } from "@crustjs/utils/json";
 // oxlint-disable-next-line import/no-namespace -- `vi.spyOn` replaces `which` and `runProcess` on the module object.
 import * as processUtils from "@crustjs/utils/process";
@@ -9,6 +22,8 @@ import type { RunProcessResult } from "@crustjs/utils/process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defined } from "../tests/helpers.ts";
+import { build } from "./build.ts";
+import { publishCommand } from "./commands/publish.ts";
 import type { DistributionManifest } from "./distribute.ts";
 import {
 	assertStageMatchesProject,
@@ -74,9 +89,18 @@ function writeStageFixture(tmpDir: string, manifest: DistributionManifest) {
 		);
 	}
 	writeFileSync(join(tmpDir, "root", "package.json"), JSON.stringify(rootPackage, null, 2));
+	for (const command of manifest.root.bins) {
+		writeFileSync(join(tmpDir, "root", "bin", `${command}.js`), "// launcher\n");
+	}
+	for (const file of manifest.root.beside ?? []) {
+		writeFileSync(join(tmpDir, "root", "bin", file), "// bundle\n");
+	}
 
 	for (const pkg of manifest.packages) {
 		mkdirSync(join(tmpDir, pkg.dir, "bin"), { recursive: true });
+		for (const file of Object.values(pkg.bins)) {
+			writeFileSync(join(tmpDir, pkg.dir, file), "binary");
+		}
 		const platformPackage: JsonObject = {
 			name: pkg.name,
 			version: manifest.version,
@@ -230,10 +254,184 @@ describe("publish manifest validation", () => {
 		// A runtime package has no targets to check.
 		writeProject();
 		expect(() =>
-			assertStageMatchesProject(projectDir, { ...nodeManifest, packages: [] }),
+			assertStageMatchesProject(projectDir, {
+				...nodeManifest,
+				artifact: "package",
+				packages: [],
+			}),
 		).not.toThrow();
 		writeProject({ targets: ["all"] });
 		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow('Unknown target "all"');
+	});
+
+	it("rejects a stage of another artifact than package.json crust.artifact", () => {
+		const projectDir = join(tmpDir, "project");
+		mkdirSync(projectDir);
+		const targets = ["bun-darwin-arm64", "bun-linux-x64"];
+		const packageStage: DistributionManifest = {
+			...manifest,
+			artifact: "package",
+			packages: [],
+			publishOrder: ["root"],
+		};
+		const writeProject = (crust: JsonObject) =>
+			writeFileSync(
+				join(projectDir, "package.json"),
+				JSON.stringify({ name: "@scope/demo", version: "1.2.3", crust }),
+			);
+
+		// Staged with `--artifact package` before the project switched to binaries.
+		writeProject({ artifact: "binary", targets });
+		expect(() => assertStageMatchesProject(projectDir, packageStage)).toThrow(
+			'Stage is stale: .crust/ holds a package build, but package.json crust.artifact is "binary".\n  Run `crust build`, which stages the artifact in crust.artifact.',
+		);
+		expect(() => assertStageMatchesProject(projectDir, manifest)).not.toThrow();
+
+		writeProject({ artifact: "package" });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			'holds a binary build, but package.json crust.artifact is "package".',
+		);
+		expect(() => assertStageMatchesProject(projectDir, packageStage)).not.toThrow();
+	});
+
+	it("holds the build lock from reading the stage to the last npm call", async () => {
+		const projectDir = join(tmpDir, "project");
+		writeStageFixture(join(projectDir, ".crust"), manifest);
+		writeFileSync(
+			join(projectDir, "package.json"),
+			JSON.stringify({
+				name: "@scope/demo",
+				version: "1.2.3",
+				crust: { targets: ["bun-linux-x64", "bun-darwin-arm64"] },
+			}),
+		);
+		const lockDir = join(projectDir, ".crust.lock");
+		const competing: Array<string> = [];
+		const which = vi.spyOn(processUtils, "which").mockReturnValue("npm");
+		const runProcess = vi
+			.spyOn(processUtils, "runProcess")
+			.mockImplementation(async (_npm, args) => {
+				if (args?.[0] === "view") {
+					return viewError("E404", defined(args[1], "the package spec npm view was given"));
+				}
+				// A build that finished here would replace .crust/ between two uploads.
+				await build({ cwd: projectDir, typecheck: false }).catch((error: unknown) => {
+					competing.push((error instanceof Error ? error.message : "").split("\n")[0] ?? "");
+				});
+				return ok;
+			});
+		const cwd = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
+		const app = new Crust("test").add(publishCommand);
+		try {
+			const result = await captureExecute(app, ["publish"]);
+			expect(result.exitCode, result.stderr).toBe(0);
+			expect(competing).toEqual(
+				manifest.publishOrder.map(
+					() =>
+						`crust build or crust publish is already using ${realpathSync(projectDir)}, or an interrupted build or publish left its lock.`,
+				),
+			);
+			expect(existsSync(lockDir)).toBe(false);
+
+			// A lock another process holds stops the publish before npm runs, and stays.
+			runProcess.mockClear();
+			mkdirSync(lockDir);
+			const locked = await captureExecute(app, ["publish"]);
+			expect(locked.exitCode).toBe(1);
+			expect(locked.stderr).toContain("is already using");
+			expect(runProcess).not.toHaveBeenCalled();
+			expect(existsSync(lockDir)).toBe(true);
+		} finally {
+			cwd.mockRestore();
+			which.mockRestore();
+			runProcess.mockRestore();
+		}
+	});
+
+	// Root writes anywhere, and Windows ignores a directory's read-only mode.
+	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+		"previews a publish of a project it cannot write, and refuses the upload in words",
+		async () => {
+			const projectDir = join(tmpDir, "project");
+			writeStageFixture(join(projectDir, ".crust"), manifest);
+			writeFileSync(
+				join(projectDir, "package.json"),
+				JSON.stringify({
+					name: "@scope/demo",
+					version: "1.2.3",
+					crust: { targets: ["bun-linux-x64", "bun-darwin-arm64"] },
+				}),
+			);
+			const which = vi.spyOn(processUtils, "which").mockReturnValue("npm");
+			const runProcess = vi.spyOn(processUtils, "runProcess").mockResolvedValue(ok);
+			const cwd = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
+			const app = new Crust("test").add(publishCommand);
+			chmodSync(projectDir, 0o555);
+			try {
+				const preview = await captureExecute(app, ["publish", "--dry-run"]);
+				expect(preview.exitCode, preview.stderr).toBe(0);
+				expect(preview.stdout).toContain("Publish order:");
+
+				const upload = await captureExecute(app, ["publish"]);
+				expect(upload.exitCode).toBe(1);
+				expect(upload.stderr).toContain(
+					`crust publish needs to create .crust.lock in ${realpathSync(projectDir)} while it uploads, so no build replaces .crust/ in between, but cannot write there (EACCES).`,
+				);
+				expect(runProcess).not.toHaveBeenCalled();
+			} finally {
+				chmodSync(projectDir, 0o755);
+				cwd.mockRestore();
+				which.mockRestore();
+				runProcess.mockRestore();
+			}
+		},
+	);
+
+	it("rejects a runtime package stage without the files its launchers run from", async () => {
+		const nodeDir = join(tmpDir, "node");
+		// A code cache launcher reads its bundle from `_<command>.js` beside it.
+		const nodeManifest: DistributionManifest = {
+			version: "1.2.3",
+			runtime: "node",
+			artifact: "package",
+			root: {
+				name: "@scope/node-demo",
+				dir: "root",
+				bins: ["node-demo"],
+				beside: ["_node-demo.js"],
+			},
+			packages: [],
+			publishOrder: ["root"],
+		};
+		writeStageFixture(nodeDir, nodeManifest);
+		expect(() => validatePublishManifest(nodeDir, readPublishManifest(nodeDir))).not.toThrow();
+
+		rmSync(join(nodeDir, "root", "bin", "_node-demo.js"));
+		const runNpm = mockNpm();
+		await expect(
+			publishStagedPackages(readPublishManifest(nodeDir), { stageDir: nodeDir, runNpm }, io),
+		).rejects.toThrow(
+			"Staged package root is missing bin/_node-demo.js, a regular file inside the package.",
+		);
+		expect(runNpm).not.toHaveBeenCalled();
+
+		expect(() =>
+			validatePublishManifest(nodeDir, {
+				...nodeManifest,
+				root: { ...nodeManifest.root, beside: ["../package.json"] },
+			}),
+		).toThrow("manifest.json root.beside must name files in bin/");
+
+		// A stage built before the list existed cannot show its launchers' files are staged.
+		writeFileSync(
+			join(nodeDir, "manifest.json"),
+			JSON.stringify({ ...nodeManifest, root: { ...nodeManifest.root, beside: undefined } }),
+		);
+		await expect(
+			(async () =>
+				publishStagedPackages(readPublishManifest(nodeDir), { stageDir: nodeDir, runNpm }, io))(),
+		).rejects.toThrow("Run `crust build` again.");
+		expect(runNpm).not.toHaveBeenCalled();
 	});
 
 	it("validates a root-only Node manifest and publishes just the root", async () => {
@@ -242,7 +440,7 @@ describe("publish manifest validation", () => {
 			version: "1.2.3",
 			runtime: "node",
 			artifact: "package",
-			root: { name: "@scope/node-demo", dir: "root", bins: ["node-demo"] },
+			root: { name: "@scope/node-demo", dir: "root", bins: ["node-demo"], beside: [] },
 			packages: [],
 			publishOrder: ["root"],
 		};
@@ -352,6 +550,9 @@ describe("publish manifest validation", () => {
 			{ ...manifest, packages: [null] },
 			{ ...manifest, publishOrder: "root" },
 			{ ...manifest, packages: [{ ...manifest.packages[0], bins: [] }] },
+			// Build stages platform packages exactly for binaries; either mismatch skips release checks.
+			{ ...manifest, artifact: "package" },
+			{ ...manifest, packages: [], publishOrder: ["root"] },
 		];
 		for (const invalid of invalidManifests) {
 			writeFileSync(join(tmpDir, "manifest.json"), JSON.stringify(invalid));
@@ -473,6 +674,53 @@ describe("publish manifest validation", () => {
 		const extra = structuredClone(manifest);
 		defined(extra.packages[0], "a first platform package").bins.extra = "bin/extra";
 		expect(() => validatePublishManifest(tmpDir, extra)).toThrow(/command/);
+	});
+
+	it("rejects a stage without each command's file before contacting npm", async () => {
+		const missing = [
+			join("root", "bin", "demo-admin.js"),
+			join("linux-x64", "bin", "demo-bun-linux-x64"),
+			join("darwin-arm64", "bin", "demo-admin-bun-darwin-arm64"),
+		];
+		for (const file of missing) {
+			writeStageFixture(tmpDir, manifest);
+			rmSync(join(tmpDir, file));
+			const runNpm = mockNpm();
+			await expect(
+				publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io),
+			).rejects.toThrow(/is missing bin\//);
+			expect(runNpm).not.toHaveBeenCalled();
+		}
+
+		// A link is packed as a link, not as the file it names.
+		writeStageFixture(tmpDir, manifest);
+		const linked = join(tmpDir, "linux-x64", "bin", "demo-bun-linux-x64");
+		rmSync(linked);
+		symlinkSync(join(tmpDir, "darwin-arm64", "bin", "demo-bun-darwin-arm64"), linked, "file");
+		expect(() => validatePublishManifest(tmpDir, manifest)).toThrow(
+			"Staged package linux-x64 is missing bin/demo-bun-linux-x64, a regular file inside the package.",
+		);
+
+		// npm packs no file behind a linked `files` entry, so a linked bin/ ships no binary.
+		rmSync(tmpDir, { recursive: true });
+		writeStageFixture(tmpDir, manifest);
+		const binDir = join(tmpDir, "linux-x64", "bin");
+		renameSync(binDir, join(tmpDir, "linux-x64", "payload"));
+		symlinkSync("payload", binDir, "dir");
+		const runNpm = mockNpm();
+		await expect(publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io)).rejects.toThrow(
+			"Staged package linux-x64 is missing bin/demo-bun-linux-x64, a regular file inside the package.",
+		);
+		expect(runNpm).not.toHaveBeenCalled();
+
+		// Another file than the one the launcher starts.
+		writeStageFixture(tmpDir, manifest);
+		const renamed = structuredClone(manifest);
+		defined(renamed.packages[0], "a first platform package").bins.demo =
+			"bin/demo-admin-bun-linux-x64";
+		expect(() => validatePublishManifest(tmpDir, renamed)).toThrow(
+			"Staged package linux-x64 is missing correct bin metadata for demo.",
+		);
 	});
 
 	it("rejects missing staged directories", () => {

@@ -5,12 +5,56 @@ import {
 	mkdirSync,
 	readFileSync,
 	readdirSync,
+	readlinkSync,
 	realpathSync,
 	statSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
 import { isWithin } from "@crustjs/utils/path";
+
+/**
+ * Whether resolving the existing `path` passes through `dir`, following each link on the way
+ * as the filesystem does. Entries are compared by identity, so `.CRUST` on a case-insensitive
+ * volume is `.crust`, and a link that `dir` holds counts even when its target lies elsewhere.
+ */
+export function resolvesThrough(path: string, dir: string): boolean {
+	const target = lstatSync(dir, { bigint: true, throwIfNoEntry: false });
+	// An inode of 0 identifies nothing (some Windows filesystems report it for every file).
+	if (target === undefined || target.ino === 0n) {
+		return false;
+	}
+	const separator = process.platform === "win32" ? /[\\/]/ : /\//;
+	const pending = [path];
+	let current = "";
+	while (pending.length > 0) {
+		const part = pending.shift() ?? "";
+		const { root } = parse(part);
+		if (root !== "" || separator.test(part)) {
+			current = root === "" ? current : root;
+			pending.unshift(...part.slice(root.length).split(separator));
+			continue;
+		}
+		if (part === "" || part === ".") {
+			continue;
+		}
+		if (part === "..") {
+			current = dirname(current);
+			continue;
+		}
+		const next = join(current, part);
+		const stat = lstatSync(next, { bigint: true });
+		if (stat.dev === target.dev && stat.ino === target.ino) {
+			return true;
+		}
+		if (stat.isSymbolicLink()) {
+			pending.unshift(readlinkSync(next));
+		} else {
+			current = next;
+		}
+	}
+	return false;
+}
 
 /**
  * `crust.include` directories normalized to cwd-relative POSIX names. They are
@@ -40,7 +84,7 @@ export function collectIncludeDirs(
 		// The lexical check above passes a symlink to anywhere, and the staged copy
 		// dereferences every symlink it meets, so the directory and everything
 		// reachable inside it must really live inside the project too.
-		assertResolvesInsideProject(cwd, entry, dir);
+		assertResolvesInsideProject(cwd, entry, dir, outputDirs);
 		// The build replaces its output, and copying a directory into itself fails midway.
 		const output = outputDirs.find(
 			(outputDir) => isWithin(outputDir, dir) || isWithin(dir, outputDir),
@@ -88,11 +132,33 @@ const NPM_DROPPED_NAME = /^\.(?:gitignore|npmignore|npmrc)$/i;
 
 /**
  * Walks `dir` the way the dereferencing copy will (through symlinked
- * directories) and rejects any path whose real location leaves the project,
- * and any {@link NPM_DROPPED_NAME} name.
+ * directories) and rejects any path whose real location leaves the project
+ * or that resolves through one of `outputDirs` or a directory between it and
+ * the project, and any {@link NPM_DROPPED_NAME} name.
  */
-function assertResolvesInsideProject(cwd: string, entry: string, dir: string): void {
+function assertResolvesInsideProject(
+	cwd: string,
+	entry: string,
+	dir: string,
+	outputDirs: ReadonlyArray<string>,
+): void {
 	const realCwd = realpathSync(cwd);
+	// A link to `.crust.lock` before its stage exists would copy the stage into itself.
+	const protectedDirs = outputDirs.flatMap((outputDir) => {
+		const dirs: Array<string> = [];
+		for (
+			let path = outputDir;
+			path !== cwd && path !== realCwd && (isWithin(cwd, path) || isWithin(realCwd, path));
+			path = dirname(path)
+		) {
+			dirs.push(path);
+		}
+		return dirs;
+	});
+	const protectedIds = protectedDirs.flatMap((outputDir) => {
+		const stat = lstatSync(outputDir, { bigint: true, throwIfNoEntry: false });
+		return stat === undefined || stat.ino === 0n ? [] : [{ outputDir, stat }];
+	});
 	const seen = new Set<string>();
 	const npmDropped: Array<string> = [];
 	const walk = (path: string): void => {
@@ -102,11 +168,24 @@ function assertResolvesInsideProject(cwd: string, entry: string, dir: string): v
 				`package.json crust.include entry ${JSON.stringify(entry)} resolves outside the project root: ${relative(cwd, path)} -> ${real}`,
 			);
 		}
+		const stat = lstatSync(path, { bigint: true });
+		// Below a checked parent, an entry that is not a link leads into a protected directory
+		// only by being one, so only the root and links pay for resolving their whole path.
+		const output =
+			path === dir || stat.isSymbolicLink()
+				? protectedDirs.find((outputDir) => resolvesThrough(path, outputDir))
+				: protectedIds.find(({ stat: id }) => id.dev === stat.dev && id.ino === stat.ino)
+						?.outputDir;
+		if (output !== undefined) {
+			throw new Error(
+				`package.json crust.include entry ${JSON.stringify(entry)} overlaps the build output directory ${output}, which crust build replaces: ${relative(cwd, path)} -> ${real}`,
+			);
+		}
 		if (NPM_DROPPED_NAME.test(basename(path))) {
 			npmDropped.push(relative(cwd, path));
 		}
 		// A symlink back to an ancestor would otherwise recurse forever.
-		if (seen.has(real) || !statSync(path).isDirectory()) {
+		if (seen.has(real) || !(stat.isSymbolicLink() ? statSync(path) : stat).isDirectory()) {
 			return;
 		}
 		seen.add(real);

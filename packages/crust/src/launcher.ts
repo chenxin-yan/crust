@@ -4,7 +4,10 @@ import type { DistributionTarget } from "./distribute.ts";
 export const LAUNCHER_NODE_RANGE = ">=24";
 
 /** Platform binary filename: `<command>-<target>`, `.exe` on Windows. */
-export function binaryFilename(command: string, target: DistributionTarget): string {
+export function binaryFilename(
+	command: string,
+	target: Pick<DistributionTarget, "target" | "os">,
+): string {
 	return `${command}-${target.target}${target.os === "win32" ? ".exe" : ""}`;
 }
 
@@ -83,12 +86,21 @@ const candidates = [
 \t// In place: the .crust/ tree crust build staged, before any install.
 \tresolve(dir, "..", "..", target.targetAlias, "bin", target.binaryFilename),
 ];
-const binPath = candidates.find((candidate) => existsSync(candidate));
+let binPath = candidates.find((candidate) => existsSync(candidate));
+// Hoisted higher: npm places the platform package at the top when another version of this
+// package holds the name there and this one is nested under the package that needs it. Only
+// node_modules above this package: Node's global folders hold nothing an install put there.
+for (let up = resolve(dir, ".."); !binPath; up = resolve(up, "..")) {
+\tconst candidate = resolve(up, "node_modules", target.packageName, "bin", target.binaryFilename);
+\tif (existsSync(candidate)) binPath = candidate;
+\tif (up === resolve(up, "..")) break;
+}
 
 if (!binPath) {
 \tconsole.error("[" + NAME + "] Missing platform package for " + platformKey);
 \tconsole.error("[" + NAME + "] Tried:");
 \tfor (const candidate of candidates) console.error("  " + candidate);
+\tconsole.error("  " + target.packageName + " in each node_modules above " + dir);
 \tconsole.error(
 \t\t"[" + NAME + "] Reinstall dependencies on this platform and ensure optional dependencies are enabled.",
 \t);

@@ -17,6 +17,77 @@ import type { BuildRuntime, TargetInfo, TargetTable } from "./targets.ts";
 export const CRUST_DIR = ".crust";
 
 const MAX_PACKAGE_NAME_LENGTH = 214;
+/**
+ * The core module names validate-npm-package-name 7 reserves (its `builtin-modules.json`), less
+ * those its other rules already refuse (`/`, `:`, a leading `_`). Its own list, not the running
+ * runtime's `isBuiltin`: Bun also counts `bun`, `ws`, and `undici`, which npm accepts.
+ */
+const NPM_RESERVED_MODULE_NAMES = new Set([
+	"assert",
+	"async_hooks",
+	"buffer",
+	"child_process",
+	"cluster",
+	"console",
+	"constants",
+	"crypto",
+	"dgram",
+	"diagnostics_channel",
+	"dns",
+	"domain",
+	"events",
+	"fs",
+	"http",
+	"http2",
+	"https",
+	"inspector",
+	"module",
+	"net",
+	"os",
+	"path",
+	"perf_hooks",
+	"process",
+	"punycode",
+	"querystring",
+	"readline",
+	"repl",
+	"stream",
+	"string_decoder",
+	"sys",
+	"timers",
+	"tls",
+	"trace_events",
+	"tty",
+	"url",
+	"util",
+	"v8",
+	"vm",
+	"wasi",
+	"worker_threads",
+	"zlib",
+]);
+
+/**
+ * Whether npm accepts `name` for a new package: validate-npm-package-name's rules (npm 11),
+ * which leave no warning. Platform package names are derived from it.
+ */
+function isNewNpmPackageName(name: string): boolean {
+	const [, scope, pkg = ""] = /^(?:@([^/]+?)\/)?([^/]+?)$/.exec(name) ?? [];
+	return (
+		pkg !== "" &&
+		name.length <= MAX_PACKAGE_NAME_LENGTH &&
+		!/^[._-]/.test(name) &&
+		!pkg.startsWith(".") &&
+		name.trim() === name &&
+		name.toLowerCase() === name &&
+		name !== "node_modules" &&
+		name !== "favicon.ico" &&
+		!NPM_RESERVED_MODULE_NAMES.has(name) &&
+		!/[~'!()*]/.test(pkg) &&
+		encodeURIComponent(pkg) === pkg &&
+		(scope === undefined || encodeURIComponent(scope) === scope)
+	);
+}
 const METADATA_KEYS = [
 	"description",
 	"license",
@@ -119,6 +190,8 @@ export type DistributionManifest = {
 		dir: string;
 		/** Installed command names; each is `bin/<command>.js` in the root package. */
 		bins: Array<string>;
+		/** Runtime packages only: the files in `bin/` that its launchers run from ({@link BundleOutput}). */
+		beside?: Array<string>;
 	};
 	packages: Array<{
 		target: string;
@@ -143,8 +216,10 @@ export function validatePackageIdentity(
 	if (!isJsonObject(value)) {
 		throw new Error(`${source} must contain a JSON object.`);
 	}
-	if (typeof value.name !== "string" || value.name.trim() === "") {
-		throw new Error(`${source} name field must be a non-empty string.`);
+	if (typeof value.name !== "string" || !isNewNpmPackageName(value.name)) {
+		throw new Error(
+			`${source} name field must be an npm package name, such as "my-cli" or "@scope/my-cli", not ${JSON.stringify(value.name)}.`,
+		);
 	}
 	if (typeof value.version !== "string" || value.version.trim() === "") {
 		throw new Error(`${source} version field must be a non-empty string.`);
@@ -528,6 +603,7 @@ function writeDistributionManifest(
 	identity: Pick<DistributionManifest, "runtime" | "artifact" | "embeddedRuntimeVersion">,
 	commands: ReadonlyArray<string>,
 	targets: ReadonlyArray<DistributionTarget>,
+	beside: Array<string>,
 	build: Record<string, BuildReport> | undefined,
 ): void {
 	const manifest: DistributionManifest = {
@@ -553,6 +629,9 @@ function writeDistributionManifest(
 		}),
 		publishOrder: [...targets.map((target) => target.targetAlias), "root"],
 	};
+	if (identity.artifact === "package") {
+		manifest.root.beside = beside;
+	}
 	if (build) {
 		manifest.build = build;
 	}
@@ -769,6 +848,8 @@ export async function runDistributeBuild<T extends string>(
 			plan.entries.map(({ command }) => shown(binaryPath(target, command)).length),
 		),
 	);
+	// Recorded so `crust publish` can check that each launcher's files are staged.
+	const beside: Array<string> = [];
 	if (table) {
 		for (const { command } of plan.entries) {
 			const launcherPath = join(rootBinDir, `${command}.js`);
@@ -802,6 +883,7 @@ export async function runDistributeBuild<T extends string>(
 			const rootBinPath = join(rootBinDir, `${command}.js`);
 			const started = performance.now();
 			const output = await distribution.execute(entryPath, rootBinPath);
+			beside.push(...(output?.beside ?? []));
 			const said = output?.said;
 			// A launcher's bundle sits beside it, so the command weighs both.
 			const bytes = [`${command}.js`, ...(output?.beside ?? [])].reduce(
@@ -833,6 +915,7 @@ export async function runDistributeBuild<T extends string>(
 			: { runtime: plan.runtime, artifact: "package" },
 		commands,
 		distributionTargets,
+		beside,
 		build,
 	);
 	return produced;

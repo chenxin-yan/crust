@@ -1,5 +1,6 @@
 import {
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -10,10 +11,43 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { mergeEntryArtifacts } from "./artifacts.ts";
+import { collectIncludeDirs, mergeEntryArtifacts } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
+
+// Counts the lstat calls a crust.include check makes.
+vi.mock("node:fs", async (importOriginal) => {
+	const fs = await importOriginal<typeof import("node:fs")>();
+	return { ...fs, lstatSync: vi.fn(fs.lstatSync) };
+});
+
+describe("collectIncludeDirs", () => {
+	const tmpDir = mkdtempSync(join(tmpdir(), "crust-include-dirs-"));
+	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
+
+	it("checks each entry of a crust.include directory once, not each component of its path", () => {
+		const stageDir = join(tmpDir, ".crust.lock", "stage");
+		mkdirSync(stageDir, { recursive: true });
+		mkdirSync(join(tmpDir, ".crust"));
+		let entries = 1;
+		for (let dir = 0; dir < 10; dir++) {
+			mkdirSync(join(tmpDir, "assets", `${dir}`), { recursive: true });
+			entries++;
+			for (let file = 0; file < 10; file++) {
+				writeFileSync(join(tmpDir, "assets", `${dir}`, `${file}.txt`), "x\n");
+				entries++;
+			}
+		}
+		vi.mocked(lstatSync).mockClear();
+
+		expect(collectIncludeDirs(tmpDir, [stageDir, join(tmpDir, ".crust")], ["assets"], [])).toEqual([
+			"assets",
+		]);
+		// Resolving every entry's path from / against each output directory made a large include slow.
+		expect(vi.mocked(lstatSync).mock.calls.length).toBeLessThan(entries * 2);
+	});
+});
 
 describe("mergeEntryArtifacts", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-merge-artifacts-"));
