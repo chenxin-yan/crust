@@ -1,3 +1,6 @@
+/** Supported primitive type literals shared by Crust packages. */
+export type BaseValueType = "string" | "number" | "boolean";
+
 /** Any value representable in a JSON document. */
 export type JsonValue = string | number | boolean | null | ReadonlyArray<JsonValue> | JsonObject;
 

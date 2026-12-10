@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -11,7 +11,8 @@ let tmpDir: string;
 let originalArgv1: string | undefined;
 
 beforeEach(async () => {
-	tmpDir = await mkdtemp(join(tmpdir(), "crust-artifacts-"));
+	// Real, as artifactPath() real-paths argv[1]: a symlinked TMPDIR would spell it differently.
+	tmpDir = await realpath(await mkdtemp(join(tmpdir(), "crust-artifacts-")));
 	originalArgv1 = process.argv[1];
 	vi.stubEnv(BUILD_OUT_DIR_ENV, undefined);
 });
@@ -119,6 +120,15 @@ describe("artifactPath", () => {
 		for (const path of ["templates/base/a.txt", String.raw`templates\base\a.txt`]) {
 			expect(artifactPath(path)).toBe(join(tmpDir, ".crust", "root", "templates", "base", "a.txt"));
 		}
+	});
+
+	it("resolves .crust/root under argv[1] itself when it is a package directory (`node .`)", async () => {
+		await writeFile(join(tmpDir, "package.json"), "{}");
+		const cli = join(tmpDir, "cli");
+		await mkdir(cli);
+		await writeFile(join(cli, "package.json"), "{}");
+		process.argv[1] = cli;
+		expect(artifactPath("skills")).toBe(join(cli, ".crust", "root", "skills"));
 	});
 
 	it("resolves source-linked artifacts from the real entrypoint's package, not the consumer", async () => {

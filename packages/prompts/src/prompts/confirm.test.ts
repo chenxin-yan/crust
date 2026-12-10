@@ -1,5 +1,5 @@
-import { renderPrompt } from "@crustjs/testing/interactive";
-import { describe, expect, it } from "vite-plus/test";
+import { createPromptIO, renderPrompt } from "@crustjs/testing/interactive";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { confirm } from "./confirm.ts";
 import type { ConfirmOptions } from "./confirm.ts";
@@ -67,6 +67,10 @@ describe("confirm — custom labels", () => {
 // ────────────────────────────────────────────────────────────────────────────
 
 describe("confirm — rendering", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
 	it("renders submitted answer on confirm", async () => {
 		const prompt = renderPrompt(confirm, { message: "Continue?" });
 
@@ -75,6 +79,20 @@ describe("confirm — rendering", () => {
 
 		await prompt.answer;
 		expect(prompt.screen()).toBe("✓ Continue? No");
+	});
+
+	it("draws a partial theme's slot and keeps the default for the rest", async () => {
+		vi.stubEnv("FORCE_COLOR", "1");
+		const harness = createPromptIO();
+		const write = vi.spyOn(harness.io.output, "write");
+		const answer = confirm({ message: "Continue?", theme: { prefix: () => "[CALL]" } }, harness.io);
+
+		await tick();
+		expect(write).toHaveBeenCalledWith(
+			expect.stringContaining("[CALL] \u001b[1mContinue?\u001b[22m"),
+		);
+		harness.keys("return");
+		await answer;
 	});
 });
 

@@ -3,7 +3,6 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import { parseJsonText } from "@crustjs/utils/json";
-import { tryCoerceNumber } from "@crustjs/utils/primitive";
 import { normalizeStandardIssues } from "@crustjs/utils/schema";
 import type { StandardSchema } from "@crustjs/utils/schema";
 
@@ -109,7 +108,9 @@ const BOOLEAN_TEXT: ReadonlyMap<string, boolean> = new Map([
 /** The text in a number or boolean field as its value; any other text stays a string. */
 function coerceText(text: string, type: ValueType): string | number | boolean {
 	if (type === "number") {
-		return tryCoerceNumber(text) ?? text;
+		// `Number("")` and `Number("  ")` are 0, which would turn a blank field into 0.
+		const num = text.trim() === "" ? Number.NaN : Number(text);
+		return Number.isNaN(num) ? text : num;
 	}
 
 	// Only the four spellings that say true or false: any other text stays a string, so the type check

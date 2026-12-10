@@ -168,7 +168,7 @@ Async validators and schemas are supported. `initial` and non-interactive `defau
 
 <include lang="ts">../../../examples/modules/prompts.ts#theme</include>
 
-Instance overrides from `createPrompts()` sit between `defaultTheme` and per-prompt overrides. Each theme slot is a style function:
+Pass a partial theme as a prompt's `theme` option; unset slots keep the default. To share one, pass the same object to each prompt except `editor()`, which takes no theme. A custom prompt passes it to `runPrompt()` and receives the resolved theme in `render`. Each theme slot is a style function:
 
 <auto-type-table path="../../../../../packages/prompts/src/core/types.ts" name="PromptTheme" />
 

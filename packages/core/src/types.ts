@@ -1,5 +1,4 @@
-import type { JsonValue } from "@crustjs/utils/json";
-import type { BaseValueType } from "@crustjs/utils/primitive";
+import type { BaseValueType, JsonValue } from "@crustjs/utils/json";
 import type { InferInput, InferOutput, StandardSchema } from "@crustjs/utils/schema";
 
 import type { AnyContextInstance } from "./api/context.ts";

@@ -13,11 +13,7 @@ import { man } from "../../packages/man/dist/index.js";
 import { createMcpServer } from "../../packages/mcp/dist/index.js";
 import { defineApi } from "../../packages/openapi/dist/index.js";
 import { progress, spinner } from "../../packages/progress/dist/index.js";
-import {
-	canPrompt,
-	createPrompts,
-	NonInteractiveError,
-} from "../../packages/prompts/dist/index.js";
+import { canPrompt, confirm, NonInteractiveError } from "../../packages/prompts/dist/index.js";
 import { loadPackagedSkills } from "../../packages/skills/dist/index.js";
 import { createStore } from "../../packages/store/dist/index.js";
 import { createStyle, fg, padEnd, stringWidth, table } from "../../packages/style/dist/index.js";
@@ -34,7 +30,7 @@ const roots = {
 	mcp: createMcpServer,
 	openapi: defineApi,
 	progress,
-	prompts: createPrompts,
+	prompts: confirm,
 	skills: loadPackagedSkills,
 	store: createStore,
 	style: createStyle,
@@ -133,7 +129,7 @@ await new Crust("ambient-dist")
 assert.deepEqual(ambientErrors, ["✓ Dist bridge"]);
 
 if (!canPrompt()) {
-	await assert.rejects(createPrompts().input({ message: "Name?" }), NonInteractiveError);
+	await assert.rejects(confirm({ message: "Continue?" }), NonInteractiveError);
 } else {
 	console.log("runtime-smoke: skipping non-TTY assertion in an interactive terminal");
 }

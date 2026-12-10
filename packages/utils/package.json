@@ -47,17 +47,9 @@
 			"types": "./dist/path.d.ts",
 			"import": "./dist/path.js"
 		},
-		"./primitive": {
-			"types": "./dist/primitive.d.ts",
-			"import": "./dist/primitive.js"
-		},
 		"./process": {
 			"types": "./dist/process.d.ts",
 			"import": "./dist/process.js"
-		},
-		"./source": {
-			"types": "./dist/source.d.ts",
-			"import": "./dist/source.js"
 		},
 		"./search": {
 			"types": "./dist/search.d.ts",

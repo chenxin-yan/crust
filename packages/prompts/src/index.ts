@@ -45,8 +45,6 @@ export {
 // Prompts
 // ────────────────────────────────────────────────────────────────────────────
 
-export type { CreatePromptsOptions, PromptsInstance } from "./create-prompts.ts";
-export { createPrompts } from "./create-prompts.ts";
 export type { ConfirmOptions } from "./prompts/confirm.ts";
 export { confirm } from "./prompts/confirm.ts";
 export type { EditorOptions } from "./prompts/editor.ts";

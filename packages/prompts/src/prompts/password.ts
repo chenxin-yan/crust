@@ -22,7 +22,7 @@ import { formatCancelled, formatPromptLine, formatSubmitted } from "../core/util
 // Types
 // ────────────────────────────────────────────────────────────────────────────
 
-export interface PasswordBaseOptions {
+interface PasswordBaseOptions {
 	/** The prompt message displayed to the user */
 	readonly message?: string | undefined;
 	/**

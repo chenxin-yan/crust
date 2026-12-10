@@ -5,7 +5,7 @@
 export { writeSkills, writeSkillsFromSnapshot } from "./build.ts";
 export type { WriteSkillsOptions } from "./build.ts";
 export { detectInstalledAgents, getUniversalAgents } from "./agents.ts";
-export type { AgentClass, AgentTarget, Scope } from "./agents.ts";
+export type { AgentTarget, Scope } from "./agents.ts";
 export { SkillConflictError, SkillSourceConflictError } from "./errors.ts";
 export { skills } from "./extension.ts";
 export type { SkillExtension } from "./extension.ts";

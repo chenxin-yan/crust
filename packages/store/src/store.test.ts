@@ -197,7 +197,7 @@ describe("store.read", () => {
 		const filePath = join(tempDir, "config.json");
 		await writeFile(
 			filePath,
-			JSON.stringify({ retries: "42", enabled: "true", ports: ["3000", "8080"] }),
+			JSON.stringify({ retries: " 42 ", enabled: "true", ports: ["3000", "8080"] }),
 		);
 
 		const store = createStore({

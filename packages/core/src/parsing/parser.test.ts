@@ -223,9 +223,11 @@ describe("parseArgs — booleans", () => {
 		const cmd = makeNode({ meta: "test", args: [{ name: "on", type: "boolean" }] });
 		expect(parseArgs(cmd, ["Yes"]).args.on).toBe(true);
 		expect(parseArgs(cmd, ["off"]).args.on).toBe(false);
-		expect(() => parseAndValidate(cmd, ["maybe"], {})).toThrow(
-			"Expected a boolean (true, false, 1, 0, yes, no, on, off) for <on>.",
-		);
+		for (const text of ["maybe", "", " true", "2", "y", "constructor", "__proto__"]) {
+			expect(() => parseAndValidate(cmd, [text], {})).toThrow(
+				"Expected a boolean (true, false, 1, 0, yes, no, on, off) for <on>.",
+			);
+		}
 	});
 });
 
