@@ -20,7 +20,7 @@ import type { RecordedKey, WriteKey } from "./keyring.ts";
 import type { CredentialStore, CredentialStoreOptions, CredentialStoreStatus } from "./types.ts";
 
 // The credentials file: one strict `@crustjs/store` locked file, changed only
-// through synchronous `file.patch()` callbacks and deleted only by `file.remove()`. Records are
+// through synchronous `file.update()` callbacks and deleted only by `file.remove()`. Records are
 // validated here, one key at a time, and written by an explicit serializer. Only a record's
 // tokens are encrypted: its lifecycle fields stay readable without the keyring's key.
 
@@ -576,7 +576,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 		// What `change` settled on, whether or not it was written.
 		let result!: CredentialsDocument;
 		try {
-			await file.patch(
+			await file.update(
 				(stored) => {
 					const raw = rawDocument(stored);
 					const document = parseDocument(raw, path);
@@ -592,7 +592,7 @@ export function credentialStore(options: CredentialStoreOptions): CredentialStor
 							: next,
 					);
 					result = checkDocument(serialized, path);
-					return serialized;
+					return { ...stored, ...serialized };
 				},
 				{ signal },
 			);

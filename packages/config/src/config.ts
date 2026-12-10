@@ -621,11 +621,9 @@ export function defineConfig<
 		// at the same time keeps its key, and replaces the file in one step.
 		const saved = path;
 		const file = await fileAt(saved);
-		await file
-			.patch(() => values)
-			.catch((error: unknown) => {
-				throw fileError(error, saved, "save");
-			});
+		await file.patch(values).catch((error: unknown) => {
+			throw fileError(error, saved, "save");
+		});
 		return saved;
 	};
 	// One save of this config at a time, in call order; the lock alone would let a later call go first.

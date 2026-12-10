@@ -437,11 +437,19 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 	// @ts-expect-error -- a locked file takes a lock
 	lockedFile({ dirPath: "/tmp", name: "n" });
 	const file = lockedFile({ dirPath: "/tmp", name: "n", lock: fileLock() });
-	const patched = file.patch((current) => {
-		type _Current = Expect<Equal<typeof current, StoreFileObject | undefined>>;
-		return undefined;
-	});
+	const patched = file.patch({ theme: "dark", legacy: undefined });
 	type _Patched = Expect<Equal<typeof patched, Promise<void>>>;
+	// @ts-expect-error -- patch takes the keys to set; a callback goes to update
+	void file.patch(() => ({ theme: "dark" }));
+	const updated = file.update((current) => {
+		type _Current = Expect<Equal<typeof current, StoreFileObject | undefined>>;
+		return current === undefined ? undefined : { ...current, count: 1 };
+	});
+	type _Updated = Expect<Equal<typeof updated, Promise<void>>>;
+	// @ts-expect-error -- update takes a callback; the keys to set go to patch
+	void file.update({ theme: "dark" });
+	// @ts-expect-error -- the next document is computed under the lock, not awaited
+	void file.update(async (current) => current);
 	type _Read = Expect<Equal<ReturnType<typeof file.read>, Promise<StoreFileObject | undefined>>>;
 }
 
