@@ -569,13 +569,14 @@ export type AnyCrust = Pick<
  */
 export class Crust<
 	// The annotations state the variance TypeScript would otherwise measure by comparing every
-	// member of the class on the first `.command()`.
+	// member of the class on the first `.command()` or `defineCommand()`.
 	in out Flags extends FlagsDef = NoKeys,
 	in out A extends ArgsDef = [],
 	// Context proof is invariant: a completed holder must not masquerade as an empty root.
 	in out Ctx extends ContextMap = NoKeys,
-	// `Tree` and `Facts` stay unannotated: annotating `Tree` stops an app with an action from
-	// being assignable to a bare `Crust`.
+	// `Tree` and `Facts` stay unannotated. With `Tree` annotated, an app with an action is no
+	// longer assignable to a bare `Crust`. `Facts` is not covariant (`out` is an error), and
+	// `in out` would reject assignments that comparing the members accepts.
 	Tree extends object = NoKeys,
 	in out CtxFlags extends FlagsDef = NoKeys,
 	Facts extends AnyBuilderFacts = BuilderFacts,
