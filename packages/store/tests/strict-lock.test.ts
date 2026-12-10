@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -144,6 +144,22 @@ const notesStore = (timeout: number) =>
 		lock: strictLock({ timeoutMs: timeout }),
 	});
 const notes = () => readNotes(join(dirPath, "notes.json"));
+
+// `src/store.test.ts` refuses a junction under Node. Whether lstat reports one as a link is each
+// runtime's own answer, so Bun gives its own.
+it.runIf(process.platform === "win32")(
+	"refuses a junction at the store file under Bun",
+	async () => {
+		const target = join(workDir, "junction-target");
+		mkdirSync(target);
+		symlinkSync(target, join(dirPath, "notes.json"), "junction");
+
+		await expect(startChild("bun", [dirPath, "a"]).exited()).rejects.toThrow(
+			"Refusing store file that is a symbolic link",
+		);
+		expect(readdirSync(target)).toEqual([]);
+	},
+);
 
 describe.each(RUNTIMES)("a %s holder", (_name, runtime) => {
 	describe.skipIf(process.platform === "win32")("suspended inside its mutation", () => {

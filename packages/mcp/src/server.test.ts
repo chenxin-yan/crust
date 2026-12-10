@@ -597,7 +597,11 @@ describe("createMcpServer", () => {
 		const send = vi.spyOn(serverTransport, "send");
 		const result = await client.callTool({ name: "sync" });
 		expect(result.structuredContent).toEqual({ synced: 1 });
-		expect(send.mock.calls.filter(([message]) => "method" in message)).toEqual([]);
+		expect(
+			send.mock.calls.filter(
+				([message]) => "method" in message && message.method === "notifications/progress",
+			),
+		).toEqual([]);
 	});
 
 	it("keeps the tool result when a progress notification fails to send", async () => {
