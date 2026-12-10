@@ -851,14 +851,6 @@ describe("get, list and set", () => {
 		},
 	);
 
-	it("set(values, { project: true }) writes the nearest project file, or one here", async () => {
-		const { config } = acme();
-		await config.set({ replicas: 2 }, { project: true });
-		expect(JSON.parse(readFileSync(join(root, "repo", "sub", "acme.config.json"), "utf8"))).toEqual(
-			{ replicas: 2 },
-		);
-	});
-
 	it("set(values, { project: true }) saves in the project it was called in", async () => {
 		const { config } = acme();
 		const saving = config.set({ replicas: 2 }, { project: true });

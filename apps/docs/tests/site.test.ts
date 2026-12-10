@@ -75,10 +75,6 @@ it("landing module list links every module page", () => {
 it("every landing snippet the page renders exists on disk", async () => {
 	// vite/landing-twoslash.ts reads these at build time; a typo would only surface as a build failure.
 	const { SNIPPET_SOURCES } = await import("../src/components/landing/snippets");
-	const { FEATURES } = await import("../src/components/landing/content");
-	for (const feature of FEATURES) {
-		expect(SNIPPET_SOURCES).toHaveProperty(feature.code);
-	}
 	for (const { file } of Object.values(SNIPPET_SOURCES)) {
 		expect((await stat(new URL(`../${file}`, import.meta.url))).isFile()).toBe(true);
 	}

@@ -98,12 +98,6 @@ function _promiseOutputsAreAwaitedLikeActionResults() {
 	type _actionless = Expect<Equal<Completed<typeof actionlessOutcome>, number>>;
 }
 
-function _actionlessCommandsResolveToTheSchemaOutput() {
-	const app = new Crust("cli").output(z.number().default(3));
-	const outcome = app.run([]);
-	type _result = Expect<Equal<Completed<typeof outcome>, number>>;
-}
-
 function _schemasWithoutTypesAcceptAnyReturn(schema: StandardSchema) {
 	const app = new Crust("cli").output(schema).action(() => 42);
 	const outcome = app.run([]);

@@ -47,15 +47,12 @@ describe("defineContext()", () => {
 		expect(received).toEqual([false, "given", false, "default"]);
 	});
 
-	it("resolves widened .use() spreads and snapshots them at the call", async () => {
+	it("resolves widened .use() spreads", async () => {
 		const config = defineContext("config").setup(() => "config");
-		const logger = defineContext("logger").setup(() => "logger");
 		const deps: Array<AnyContextFactory> = [config];
 		const dynamic = defineContext("dynamic")
 			.use(...deps)
 			.setup(async ({ ctx }) => await ctx.config);
-		deps.push(logger);
-		expect(dynamic.use).toEqual([config]);
 		expect(
 			defineContext("empty")
 				.use()

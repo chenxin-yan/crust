@@ -307,14 +307,13 @@ describe("create-crust CLI", () => {
 		);
 	}
 
-	// Deno support was removed; a dropped runtime must stay rejected, not silently scaffolded.
-	it("rejects --runtime deno before writing anything", async () => {
-		const projectDir = join(makeTempRoot("create-crust-deno"), "my-cli");
+	it("rejects an unknown --runtime before writing anything", async () => {
+		const projectDir = join(makeTempRoot("create-crust-unknown-runtime"), "my-cli");
 
 		const result = await runCreateCrust([
 			projectDir,
 			"--runtime",
-			"deno",
+			"python",
 			"--no-install",
 			"--no-git",
 		]);

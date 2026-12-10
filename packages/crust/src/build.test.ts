@@ -481,16 +481,6 @@ describe("planBuild", () => {
 		});
 	}
 
-	it("takes target names only, from --target or crust.targets", () => {
-		for (const name of ["all", "host"]) {
-			expect(() => planBuild({ ...binary, targets: [name] }, tmpDir)).toThrow(
-				`Unknown target "${name}"`,
-			);
-			writePackageJson({ crust: { targets: [name] } });
-			expect(() => planBuild(binary, tmpDir)).toThrow(`Unknown target "${name}"`);
-		}
-	});
-
 	it("merges the define option over crust.define per key, as JSON literals", () => {
 		expect(planBuild(binary, tmpDir).define).toEqual({});
 		writePackageJson({

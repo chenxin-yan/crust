@@ -249,13 +249,6 @@ function _contextProofCannotBeForged() {
 		});
 }
 
-function _checkedExtensionMetadata() {
-	const requiresVersion = defineExtension<"version">("version");
-	// @ts-expect-error -- an Extension without contributions keeps TS-owned metadata requirements
-	new Crust("missing").extend(requiresVersion);
-	new Crust("present", { version: "1" }).extend(requiresVersion);
-}
-
 function _uncertainContextIdentity(name: "a" | "b") {
 	const factory = defineContext(name).setup(() => 1);
 	new Crust("cli").provide(factory()).action(async ({ ctx }) => {

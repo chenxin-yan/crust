@@ -593,14 +593,15 @@ describe("createMcpServer", () => {
 				}),
 			),
 		);
-		const client = await connect(app);
-		const notifications: Array<unknown> = [];
-		client.fallbackNotificationHandler = async (notification) => {
-			notifications.push(notification);
-		};
+		const { client, serverTransport } = await connectPair(app);
+		const send = vi.spyOn(serverTransport, "send");
 		const result = await client.callTool({ name: "sync" });
 		expect(result.structuredContent).toEqual({ synced: 1 });
-		expect(notifications).toEqual([]);
+		expect(
+			send.mock.calls.filter(
+				([message]) => "method" in message && message.method === "notifications/progress",
+			),
+		).toEqual([]);
 	});
 
 	it("keeps the tool result when a progress notification fails to send", async () => {

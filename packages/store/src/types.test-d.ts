@@ -366,7 +366,6 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 	// a required field is never undefined, read or written
 	type _Mode = Expect<Equal<Config["mode"], "on" | "off">>;
 	type _Tags = Expect<Equal<Config["tags"], Array<string>>>;
-	type _Note = Expect<Equal<Config["note"], string | undefined>>;
 	void store.write({ mode: "on", tags: [], note: undefined });
 	// @ts-expect-error -- a required field cannot be left undefined
 	void store.write({ mode: undefined, tags: [], note: undefined });

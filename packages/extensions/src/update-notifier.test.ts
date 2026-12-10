@@ -221,8 +221,10 @@ describe("lookUpLatestVersion", () => {
 	});
 
 	it("leaves no pending rejection after a sync throw", async () => {
-		expect(await lookUpLatestVersion(throwOffline, 10)).toBeNull();
-		// The timeout fires after the call returned; an unhandled rejection fails the run.
+		const controller = new AbortController();
+		expect(await lookUpLatestVersion(throwOffline, 10, controller.signal)).toBeNull();
+		// The invocation signal aborts after the call returned; an unhandled rejection fails the run.
+		controller.abort();
 		await new Promise((resolve) => {
 			setTimeout(resolve, 30);
 		});

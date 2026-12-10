@@ -2,10 +2,10 @@
  * @module-tag windows
  * @module-tag macos
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -22,9 +22,6 @@ import { readNotes } from "./helpers.ts";
 const storeEntry = pathToFileURL(resolve(import.meta.dirname, "../src/index.ts")).href;
 const workDir = mkdtempSync(join(tmpdir(), "crust-store-strict-"));
 afterAll(() => rmSync(workDir, { recursive: true, force: true }));
-
-/** No process has this pid: `process.kill(pid, 0)` fails with `ESRCH`. */
-const MISSING_PID = 2 ** 31 - 2;
 
 // Appends its id to the store under a strict lock. `<kind>:<point>` makes it stop there:
 // `stop` suspends itself (SIGSTOP), `hang` waits until killed, `gate` waits for `<dir>/go`.
@@ -148,42 +145,21 @@ const notesStore = (timeout: number) =>
 	});
 const notes = () => readNotes(join(dirPath, "notes.json"));
 
-// The premises of the macOS and Windows dead-owner rule and of the Windows symlink refusal,
-// checked on every CI host for both runtimes.
-describe("platform premises", () => {
-	it("process.kill(pid, 0) fails with ESRCH for a missing pid on Node", () => {
-		expect(() => process.kill(MISSING_PID, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
-	});
+// `src/store.test.ts` refuses a junction under Node. Whether lstat reports one as a link is each
+// runtime's own answer, so Bun gives its own.
+it.runIf(process.platform === "win32")(
+	"refuses a junction at the store file under Bun",
+	async () => {
+		const target = join(workDir, "junction-target");
+		mkdirSync(target);
+		symlinkSync(target, join(dirPath, "notes.json"), "junction");
 
-	it("process.kill(pid, 0) fails with ESRCH for a missing pid on Bun", () => {
-		const result = spawnSync(
-			"bun",
-			[
-				"-e",
-				`try { process.kill(${MISSING_PID}, 0); console.log("alive") } catch (e) { console.log(e.code) }`,
-			],
-			{ encoding: "utf8", timeout: 30_000 },
+		await expect(startChild("bun", [dirPath, "a"]).exited()).rejects.toThrow(
+			"Refusing store file that is a symbolic link",
 		);
-		expect(result.stdout.trim()).toBe("ESRCH");
-	});
-
-	it.runIf(process.platform === "win32")(
-		"lstat reports a junction as a symbolic link on Node and Bun",
-		() => {
-			const script = `const fs = require("node:fs");
-fs.mkdirSync(${JSON.stringify(join(dirPath, "target"))});
-const link = ${JSON.stringify(join(dirPath, "junction"))};
-fs.symlinkSync(${JSON.stringify(join(dirPath, "target"))}, link, "junction");
-console.log(fs.lstatSync(link).isSymbolicLink());
-fs.rmSync(link);
-fs.rmSync(${JSON.stringify(join(dirPath, "target"))}, { recursive: true });`;
-			for (const runtime of [process.execPath, "bun"]) {
-				const result = spawnSync(runtime, ["-e", script], { encoding: "utf8", timeout: 30_000 });
-				expect(`${runtime}: ${result.stdout.trim()}${result.stderr}`).toBe(`${runtime}: true`);
-			}
-		},
-	);
-});
+		expect(readdirSync(target)).toEqual([]);
+	},
+);
 
 describe.each(RUNTIMES)("a %s holder", (_name, runtime) => {
 	describe.skipIf(process.platform === "win32")("suspended inside its mutation", () => {

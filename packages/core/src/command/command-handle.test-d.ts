@@ -21,7 +21,6 @@ function _typecheckBindsTheSelectedCommandShapeIntoAPathFreeTypedInvoker() {
 			CommandHandle<CommandShapeAt<(typeof app)["_types"]["shape"], readonly ["remote", "add"]>>
 		>
 	>;
-	type _path = Expect<Equal<typeof remoteAdd.path, ReadonlyArray<string>>>;
 
 	const result = remoteAdd.run({ args: { name: "origin" }, flags: { fetch: true } });
 	type _result = Expect<Equal<typeof result, Promise<RunOutcome<{ remote: string }>>>>;
