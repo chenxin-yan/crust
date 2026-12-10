@@ -24,7 +24,7 @@ describe("createStyle().link", () => {
 	it("emits hyperlinks in auto mode even when NO_COLOR is set", () => {
 		const s = createStyle({
 			mode: "auto",
-			overrides: { isTTY: true, noColor: "1", forceColor: undefined },
+			overrides: { isTTY: true, noColor: "1", forceColor: undefined, term: "xterm-256color" },
 		});
 		expect(s.link("Crust", "https://crustjs.com")).toBe(
 			"\u001b]8;;https://crustjs.com\u001b\\Crust\u001b]8;;\u001b\\",
@@ -34,7 +34,12 @@ describe("createStyle().link", () => {
 	it("suppresses hyperlinks when auto mode is not a TTY", () => {
 		const s = createStyle({
 			mode: "auto",
-			overrides: { isTTY: false, noColor: undefined, forceColor: undefined },
+			overrides: {
+				isTTY: false,
+				noColor: undefined,
+				forceColor: undefined,
+				term: "xterm-256color",
+			},
 		});
 		expect(s.link("Crust", "https://crustjs.com")).toBe("Crust");
 	});

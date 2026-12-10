@@ -223,7 +223,7 @@ NonInteractiveError: Prompts require an interactive terminal (TTY).
 - With `initial`, every terminal prompt returns it without rendering; `editor()` instead seeds its file with it.
 - A prompt renders only where `canPrompt(io?)` is true: its input and its output are both TTYs, and `CI` is unset (empty, `0`, or `false` in any letter case counts as unset) unless the input was injected through `io` or [`withTerminalIO()`](#injecting-io), as [`runInteractive()`](/docs/modules/testing#runinteractiveapp-argv) does. `CI` guards against a pseudo-terminal nobody answers.
 - Otherwise, such as when stdin is piped or stderr is redirected, a prompt returns an explicitly supplied `default` (`password()` has none) or rejects with `NonInteractiveError`, whose `code` is `NON_INTERACTIVE`. `confirm()` defaults to yes interactively, but without a TTY only an explicit `default` counts.
-- Ctrl+C or Ctrl+D rejects with a `DOMException` whose name is `AbortError`, and the prompt replaces its frame with a cancelled line, such as `✗ Project name?`.
+- Ctrl+C or Ctrl+D rejects with a `DOMException` whose name is `AbortError`, and the prompt replaces its frame with a cancelled line, such as `✗ Project name?`. So does an input that ends, once the keys it delivered are handled (a Return in its last chunk still submits), and, at once, an input that closes before its end. An input that fails rejects at once with its error.
 - When the resolved `signal` aborts, the prompt draws the same cancelled line, restores the terminal (cursor shown, raw mode off), and rejects with `signal.reason`. An already-aborted signal rejects before rendering.
 
 To choose before prompting, call `canPrompt(io?)`, the rule the prompts follow. The [`confirmation()` Extension](/docs/modules/extensions/confirmation) uses it too.
@@ -236,10 +236,10 @@ const runtime = flags.runtime ?? (canPrompt() ? await select({ choices: ["bun", 
 
 <include lang="ts">../../../examples/modules/prompts.ts#custom</include>
 
-`runPrompt()` owns rendering, input, submission, cancellation (Ctrl+C, Ctrl+D, and the resolved `signal`), redrawing after the terminal is resized, and theme merging. Accept `(options, io?)` and forward the IO argument to `runPrompt()`, like the built-ins, so callers and tests can inject streams. An optional `renderSubmitted` draws the submitted state and `renderCancelled` the cancelled one; without them the last frame stays on screen.
+`runPrompt()` owns rendering, input, submission, cancellation (Ctrl+C, Ctrl+D, the input ending, and the resolved `signal`), redrawing after the terminal is resized, and theme merging. Accept `(options, io?)` and forward the IO argument to `runPrompt()`, like the built-ins, so callers and tests can inject streams. An optional `renderSubmitted` draws the submitted state and `renderCancelled` the cancelled one; without them the last frame stays on screen.
 
 - Only one prompt may use a given input or output stream at a time.
-- An error thrown by `render`, `handleKey`, `renderSubmitted`, or `renderCancelled` rejects the promise after the terminal is restored.
+- An error thrown by `render`, `handleKey`, `renderSubmitted`, or `renderCancelled`, or by a write to the output, rejects the promise once cleanup has attempted each restore step. On cancellation, the first exception from drawing or restoring replaces the cancellation reason.
 - `handleTextEdit()` provides the built-ins' cursor editing and returns `null` for keys it does not handle. The root also exports the fuzzy matching, list rendering, formatting, and glyph helpers the built-ins use; see [`index.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/prompts/src/index.ts).
 
 ### Testing custom prompts

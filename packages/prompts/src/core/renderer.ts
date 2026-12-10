@@ -147,6 +147,21 @@ let graphemes: Intl.Segmenter | undefined;
 
 const cancelled = () => new DOMException("Prompt was cancelled.", "AbortError");
 
+/** Run every step even when an earlier one throws, then throw the first failure. */
+function runEach(steps: Array<() => void>): void {
+	let failure: { error: unknown } | undefined;
+	for (const step of steps) {
+		try {
+			step();
+		} catch (error) {
+			failure ??= { error };
+		}
+	}
+	if (failure) {
+		throw failure.error;
+	}
+}
+
 /** A terminal stream, which emits `"resize"` when `columns` changes, so a live frame can redraw at the new width. */
 interface ResizableOutput extends TerminalOutput {
 	on(event: "resize", listener: () => void): void;
@@ -275,7 +290,8 @@ function isSubmit<S, T>(result: HandleKeyResult<S, T>): result is SubmitResult<T
  * @param io - Optional input/output streams and cancellation signal, resolved per field.
  * @returns Promise resolving to the user's submitted value
  * @throws {NonInteractiveError} when {@link canPrompt} is `false`
- * @throws `DOMException` named `AbortError` on Ctrl+C or Ctrl+D
+ * @throws `DOMException` named `AbortError` on Ctrl+C or Ctrl+D, or when the input ends or closes
+ * @throws the input's error when it fails
  * @throws `signal.reason` when the signal is or becomes aborted
  *
  * @example
@@ -335,13 +351,24 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			activeOutputs.delete(output);
 
 			stdin.removeListener("keypress", onKeypress);
+			stdin.removeListener("end", onInputEnd);
+			stdin.removeListener("close", onInputClose);
+			stdin.removeListener("error", cancel);
 
-			if (rawModeEnabled) {
-				stdin.setRawMode?.(false);
+			runEach([
+				() => rawModeEnabled && stdin.setRawMode?.(false),
+				() => stdin.pause(),
+				() => output.write(SHOW_CURSOR),
+			]);
+		}
+
+		function fail(error: unknown): void {
+			try {
+				cleanup();
+			} catch {
+				// A restoration failure does not replace the error that ended the prompt.
 			}
-
-			stdin.pause();
-			output.write(SHOW_CURSOR);
+			reject(error);
 		}
 
 		// ── Render helper ───────────────────────────────────────────────
@@ -375,7 +402,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 		// ── Keypress handler ────────────────────────────────────────────
 		// Serialize keypress processing to prevent race conditions when
 		// multiple events arrive rapidly (e.g., pasting text).
-		let processing: Promise<void> = Promise.resolve();
+		let processing: Promise<unknown> = Promise.resolve();
 
 		// Debounce rendering: when multiple keypresses arrive in the same
 		// event-loop tick (e.g., pasting text), we defer rendering with
@@ -399,8 +426,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 				try {
 					renderFrame(render(state, theme));
 				} catch (error) {
-					cleanup();
-					reject(error);
+					fail(error);
 				}
 			}, 0);
 		}
@@ -412,23 +438,38 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			}
 		}
 
+		// The first drawing or restoration failure replaces `reason`.
 		function cancel(reason: unknown): void {
 			flushRender();
 			try {
-				if (renderCancelled) {
-					renderFrame(renderCancelled(state, theme));
-				}
+				runEach([
+					() => renderCancelled && renderFrame(renderCancelled(state, theme)),
+					() => output.write("\n"),
+					cleanup,
+				]);
 			} catch (error) {
 				reason = error;
 			}
-			output.write("\n");
-			cleanup();
 			reject(reason);
 		}
 
 		// The process may end by the signal right after, skipping "exit" listeners.
 		function onAbort(): void {
 			cancel(signal?.reason);
+		}
+
+		// No more keys will come: cancel as Ctrl+D would, after the keys already decoded, so a Return
+		// in the input's final chunk still submits.
+		function onInputEnd(): void {
+			processing = processing.then(() => !isCleanedUp && cancel(cancelled()));
+		}
+
+		// A close before the end, such as `destroy()`, which emits only "close": no key handler still
+		// running may answer, so cancel at once, as on an "error".
+		function onInputClose(): void {
+			if (!stdin.readableEnded) {
+				cancel(stdin.errored ?? cancelled());
+			}
 		}
 
 		// Decoded but not yet handled, in order; what is left at submit goes to `typedAhead`.
@@ -507,8 +548,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 				}
 			} catch (error) {
 				flushRender();
-				cleanup();
-				reject(error);
+				fail(error);
 			}
 		}
 
@@ -527,6 +567,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			renderFrame(render(state, theme));
 
 			stdin.on("keypress", onKeypress);
+			stdin.once("end", onInputEnd).once("close", onInputClose).once("error", cancel);
 			signal?.addEventListener("abort", onAbort, { once: true });
 			resizable?.on("resize", onResize);
 
@@ -535,9 +576,15 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			for (const [ch, key] of ahead) {
 				onKeypress(ch, key);
 			}
+			// An input that already ended or closed emits neither event again; one still being
+			// destroyed (`destroyed` but not `closed`) has its error and "close" yet to come.
+			if (stdin.readableEnded) {
+				onInputEnd();
+			} else if (stdin.closed) {
+				onInputClose();
+			}
 		} catch (error) {
-			cleanup();
-			reject(error);
+			fail(error);
 		}
 	});
 }

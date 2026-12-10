@@ -1,4 +1,4 @@
-import { PassThrough, Writable } from "node:stream";
+import { PassThrough, Readable, Writable } from "node:stream";
 
 import { withAmbientTerminalIO } from "@crustjs/utils/terminal";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -605,5 +605,139 @@ describe("runPrompt", () => {
 
 		harness.keys("return");
 		await promise;
+	});
+
+	it.each([
+		["fails", new Error("EIO")],
+		["closes before its end", undefined],
+	])("rejects at once when the input %s while a key handler is still running", async (_, error) => {
+		const pending = Promise.withResolvers<ReturnType<typeof submit<string>>>();
+		let submitted = false;
+		const harness = createPromptIO();
+		const promise = runPrompt(
+			{
+				...submitOnKey,
+				handleKey: () => pending.promise,
+				renderSubmitted: () => ((submitted = true), "late"),
+				renderCancelled: () => "✗ cancelled",
+			},
+			harness.io,
+		);
+		harness.type("a");
+		await tick();
+		harness.io.input.destroy(error);
+
+		await expect(promise).rejects.toMatchObject(error ?? { name: "AbortError" });
+		expect(harness.screen()).toBe("✗ cancelled");
+		// Meaningful on the close row, where the one-shot "error" listener never fired.
+		expect(harness.io.input.listenerCount("error")).toBe(0);
+		const next = createPromptIO();
+		const reuse = runPrompt(submitOnKey, { input: next.io.input, output: harness.io.output });
+		next.keys("return");
+		expect(await reuse).toBe("done");
+		pending.resolve(submit("late"));
+		await tick();
+		expect(submitted).toBe(false);
+	});
+
+	it("observes an error the input delivers after the prompt starts on it", async () => {
+		const error = new Error("EIO");
+		// Destruction completes on a later turn, so the error arrives after `destroyed` is already true.
+		const input = Object.assign(
+			new Readable({
+				read() {},
+				destroy(reason, callback) {
+					setImmediate(() => callback(reason));
+				},
+			}),
+			{ isTTY: true },
+		);
+		input.destroy(error);
+
+		await expect(runPrompt(submitOnKey, { input, output: recordingOutput().output })).rejects.toBe(
+			error,
+		);
+		await new Promise((resolve) => {
+			setImmediate(resolve);
+		});
+	});
+
+	it("rejects at once on an input that already ended", async () => {
+		const harness = createPromptIO();
+		harness.io.input.push(null);
+		harness.io.input.resume();
+		await tick();
+		expect(harness.io.input.readableEnded).toBe(true);
+
+		await expect(runPrompt(submitOnKey, harness.io)).rejects.toMatchObject({ name: "AbortError" });
+	});
+
+	it("submits a Return in the input's final chunk, and hands the keys after it to the next prompt", async () => {
+		const harness = createPromptIO();
+		const line: PromptConfig<string, string> = {
+			render: (value) => `? ${value}`,
+			handleKey: async (key, value) => (key.name === "return" ? submit(value) : value + key.char),
+			initialState: "",
+		};
+
+		const first = runPrompt(line, harness.io);
+		harness.type("one\rtwo\r");
+		harness.io.input.push(null);
+		expect(await first).toBe("one");
+		expect(await runPrompt(line, harness.io)).toBe("two");
+		await expect(runPrompt(line, harness.io)).rejects.toMatchObject({ name: "AbortError" });
+	});
+
+	it("rejects with a newline write failure on Ctrl+C and releases the streams", async () => {
+		const harness = createPromptIO();
+		const epipe = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+		let broken = true;
+		const output = {
+			isTTY: true,
+			columns: 80,
+			write: (text: string) => {
+				if (broken && text === "\n") {
+					throw epipe;
+				}
+				if (broken && text === "\u001B[?25h") {
+					throw new Error("show cursor failed");
+				}
+			},
+		};
+		const io = { input: harness.io.input, output };
+		const promise = runPrompt(submitOnKey, io);
+		harness.keys("ctrl+c");
+
+		await expect(promise).rejects.toBe(epipe);
+		expect(harness.io.input.isRaw).toBe(false);
+		broken = false;
+		const reuse = runPrompt(submitOnKey, io);
+		harness.keys("return");
+		expect(await reuse).toBe("done");
+	});
+
+	it("pauses the input and shows the cursor when disabling raw mode throws on Ctrl+C", async () => {
+		const harness = createPromptIO();
+		const recorded = recordingOutput();
+		const input = harness.io.input;
+		const failure = new Error("setRawMode failed");
+		const setRawMode = input.setRawMode?.bind(input);
+		input.setRawMode = (mode) => {
+			if (!mode) {
+				throw failure;
+			}
+			setRawMode?.(mode);
+		};
+		const io = { input, output: recorded.output };
+		const promise = runPrompt(submitOnKey, io);
+		harness.keys("ctrl+c");
+
+		await expect(promise).rejects.toBe(failure);
+		expect(input.isPaused()).toBe(true);
+		expect(recorded.raw.endsWith("\u001B[?25h")).toBe(true);
+		input.setRawMode = setRawMode;
+		const reuse = runPrompt(submitOnKey, io);
+		harness.keys("return");
+		expect(await reuse).toBe("done");
 	});
 });
