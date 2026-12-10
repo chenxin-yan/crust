@@ -395,7 +395,7 @@ function timeoutError(blocker: Blocker): CrustStoreError<"LOCK"> {
 
 /**
  * Runs `fn` while holding `<path>.lock`, a strict advisory lock shared by every process that
- * uses this function, or a store with a `strictLock`, on the same path.
+ * uses this function, a store with a `strictLock` or a `strictFile`, on the same path.
  *
  * The lock is never taken from an owner that may still run, however long it holds it. A waiter
  * takes over only a provably dead owner, serialized through `<path>.lock.recover`:

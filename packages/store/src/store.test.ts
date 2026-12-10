@@ -27,7 +27,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { z } from "zod";
 
 import { CrustStoreError } from "./errors.ts";
-import { lockedFile } from "./locked-file.ts";
+import { strictFile } from "./file.ts";
 import { fileLock, strictLock } from "./locked-store.ts";
 import type { StoreLock } from "./store-lock.ts";
 import { createStore } from "./store.ts";
@@ -2001,7 +2001,7 @@ describe("strict", () => {
 
 	// A file restored with another user's owner: a privileged write must not give its own data to them.
 	it.skipIf(process.platform === "win32")(
-		"keeps the replacement its own when a pruning write or a lockedFile patch replaces another user's file",
+		"keeps the replacement its own when a pruning write or a strictFile patch replaces another user's file",
 		async () => {
 			await strictStore().write({ theme: "dark", verbose: true });
 			const file = join(dirPath, "auth.json");
@@ -2025,7 +2025,7 @@ describe("strict", () => {
 					lock: strictLock(),
 					pruneUnknown: true,
 				}).write({ theme: "light", verbose: false });
-				await lockedFile({ dirPath, name: "auth", lock: strictLock() }).patch({ theme: "dim" });
+				await strictFile({ dirPath, name: "auth" }).patch({ theme: "dim" });
 				expect(chownSpy).not.toHaveBeenCalled();
 			} finally {
 				statSpy.mockRestore();

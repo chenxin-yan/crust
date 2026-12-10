@@ -11,8 +11,10 @@ import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { createStore, fileLock, lockedFile, strictLock } from "./index.ts";
-import type { LockedFile, StoreFileObject } from "./index.ts";
+import { lockedFile, strictFile } from "./file.ts";
+import type { LockedFile } from "./file.ts";
+import { createStore, fileLock, strictLock } from "./index.ts";
+import type { StoreFileObject } from "./index.ts";
 
 let tempDir: string;
 beforeEach(async () => {
@@ -22,9 +24,9 @@ afterEach(async () => {
 	await rm(tempDir, { recursive: true, force: true });
 });
 
-const open = () => lockedFile({ dirPath: tempDir, name: "doc", lock: fileLock() });
+const open = () => lockedFile({ dirPath: tempDir, name: "doc" });
 const text = () => readFile(join(tempDir, "doc.json"), "utf8");
-const strict = (dirPath: string) => lockedFile({ dirPath, name: "doc", lock: strictLock() });
+const strict = (dirPath: string) => strictFile({ dirPath, name: "doc" });
 
 describe("lockedFile", () => {
 	it("reads no file as undefined, and a file as its whole object", async () => {
@@ -122,10 +124,10 @@ describe("lockedFile", () => {
 
 	// Node ends a process on an unhandled rejection: the caller's own failure must not be one.
 	it("refuses keys or a next document that is a rejecting promise without leaving its rejection unhandled", () => {
-		const entry = pathToFileURL(join(import.meta.dirname, "index.ts")).href;
+		const entry = pathToFileURL(join(import.meta.dirname, "file.ts")).href;
 		const script = `import { writeFileSync, readFileSync } from "node:fs";
-import { fileLock, lockedFile } from ${JSON.stringify(entry)};
-const file = lockedFile({ dirPath: ${JSON.stringify(tempDir)}, name: "doc", lock: fileLock() });
+import { lockedFile } from ${JSON.stringify(entry)};
+const file = lockedFile({ dirPath: ${JSON.stringify(tempDir)}, name: "doc" });
 writeFileSync(file.filePath, '{ "a": 1 }');
 const codeOf = (pending) => pending.then(() => "none", (error) => error.code);
 const updated = await codeOf(file.update(async () => { throw new Error("failed"); }));
@@ -149,7 +151,6 @@ console.log(updated, patched, readFileSync(file.filePath, "utf8"));`;
 		const file = lockedFile({
 			dirPath: tempDir,
 			name: "doc",
-			lock: fileLock(),
 			format: {
 				extension: "conf",
 				parse: JSON.parse,
@@ -209,7 +210,6 @@ console.log(updated, patched, readFileSync(file.filePath, "utf8"));`;
 		const file = lockedFile({
 			dirPath: tempDir,
 			name: "doc",
-			lock: fileLock(),
 			format: {
 				extension: "conf",
 				parse: () => ({ when, verbose: undefined }),
@@ -246,7 +246,6 @@ console.log(updated, patched, readFileSync(file.filePath, "utf8"));`;
 		const file = lockedFile({
 			dirPath: tempDir,
 			name: "doc",
-			lock: fileLock(),
 			format: {
 				extension: "conf",
 				parse: () => parsed,
@@ -273,7 +272,6 @@ console.log(updated, patched, readFileSync(file.filePath, "utf8"));`;
 		const file = lockedFile({
 			dirPath: tempDir,
 			name: "doc",
-			lock: fileLock(),
 			format: {
 				extension: "conf",
 				parse: () => parsed,
@@ -310,7 +308,6 @@ console.log(updated, patched, readFileSync(file.filePath, "utf8"));`;
 		const file = lockedFile({
 			dirPath: tempDir,
 			name: "doc",
-			lock: fileLock(),
 			format: {
 				extension: "conf",
 				parse: JSON.parse,
@@ -356,7 +353,7 @@ console.log(updated, patched, readFileSync(file.filePath, "utf8"));`;
 				fields: { n: { type: "number" } },
 				lock: lock(),
 			});
-			const file = lockedFile({ dirPath, name: "doc", lock: lock() });
+			const file = (isStrict ? strictFile : lockedFile)({ dirPath, name: "doc" });
 			const seen: Array<string> = [];
 			const holding = blocker.patch({ n: 1 });
 			await inside;
@@ -399,7 +396,7 @@ console.log(updated, patched, readFileSync(file.filePath, "utf8"));`;
 		await file.patch({ a: 1 });
 		await file.remove();
 		expect(existsSync(file.filePath)).toBe(false);
-		const missing = lockedFile({ dirPath: join(tempDir, "none"), name: "doc", lock: fileLock() });
+		const missing = lockedFile({ dirPath: join(tempDir, "none"), name: "doc" });
 		await missing.remove();
 		expect(existsSync(join(tempDir, "none"))).toBe(false);
 	});
@@ -417,23 +414,18 @@ console.log(updated, patched, readFileSync(file.filePath, "utf8"));`;
 			"doc.json.lock",
 		],
 	])("refuses %s with PATH", (_name, options, path) => {
-		expect(() => lockedFile({ dirPath: tempDir, ...options, lock: fileLock() })).toThrow(
+		expect(() => lockedFile({ dirPath: tempDir, ...options })).toThrow(
 			expect.objectContaining({ code: "PATH", details: { path } }),
 		);
 	});
 
-	it("refuses a lock that is not one with DEFINITION", () => {
-		// @ts-expect-error -- a caller past the types
-		expect(() => lockedFile({ dirPath: tempDir, name: "doc", lock: {} })).toThrow(
-			expect.objectContaining({ code: "DEFINITION" }),
-		);
-		// @ts-expect-error -- a lock is required
-		expect(() => lockedFile({ dirPath: tempDir, name: "doc" })).toThrow(
+	it("strictFile refuses a timeoutMs that is not a finite number of at least 0 with DEFINITION", () => {
+		expect(() => strictFile({ dirPath: tempDir, name: "doc", timeoutMs: -1 })).toThrow(
 			expect.objectContaining({ code: "DEFINITION" }),
 		);
 	});
 
-	describe.skipIf(process.platform === "win32")("with a strict lock", () => {
+	describe.skipIf(process.platform === "win32")("strictFile", () => {
 		it("writes a 0600 file, in a 0700 directory it creates and in an existing 0755 one as it is", async () => {
 			const created = strict(join(tempDir, "new"));
 			await created.patch({ a: 1 });

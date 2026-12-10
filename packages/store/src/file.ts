@@ -1,37 +1,44 @@
 // ────────────────────────────────────────────────────────────────────────────
-// @crustjs/store — lockedFile: a whole file its caller reads, changes and removes under a lock
+// @crustjs/store/file — lockedFile and strictFile: a whole file its caller reads, changes and
+// removes under a lock
 // ────────────────────────────────────────────────────────────────────────────
 
 import { isPlainObject } from "@crustjs/utils/json";
 
-import { CrustStoreError } from "./errors.ts";
+import { advisoryRuntime, strictRuntime } from "./file-lock.ts";
+import type { LockOptions } from "./lock.ts";
 import { resolveStorePath } from "./path.ts";
 import { readJson, writeDocument } from "./persistence.ts";
 import type { WriteJsonOptions } from "./persistence.ts";
-import { storeLock } from "./store-lock.ts";
-import type { StoreLock, StoreLockRuntime } from "./store-lock.ts";
+import type { FileLockRuntime } from "./store-lock.ts";
 import { isDeepStrictEqual, jsonInstabilityIssues, validationError } from "./store.ts";
 import type { StoreFileObject, StoreFormat, StoreMutationOptions } from "./types.ts";
 
-/** Options for {@link lockedFile}: the file as {@link createStore} names it, and its lock. */
+/** Options for {@link lockedFile}: the file, named as `createStore` names it. */
 export interface LockedFileOptions {
-	/** Absolute directory path, as {@link createStore}'s `dirPath`. */
+	/** Absolute directory path, as `createStore`'s `dirPath`. */
 	dirPath: string;
-	/** The file's name without its extension, as {@link createStore}'s `name`. */
+	/** The file's name without its extension, as `createStore`'s `name`. */
 	name: string;
 	/** The file's format. @default JSON, in `<name>.json` */
 	format?: StoreFormat | undefined;
-	/** {@link fileLock} or {@link strictLock}. */
-	lock: StoreLock;
+	/**
+	 * Not an option: the factory is the lock, {@link strictFile} for a strict one. Refuses a
+	 * `createStore` lock in an options object, which would otherwise be ignored.
+	 */
+	lock?: never;
 }
 
-/** A file whose whole object its caller owns, from {@link lockedFile}. */
+/** Options for {@link strictFile}: the file, and how long a change waits for its lock. */
+export interface StrictFileOptions extends LockedFileOptions, Pick<LockOptions, "timeoutMs"> {}
+
+/** A file whose whole object its caller owns, from {@link lockedFile} or {@link strictFile}. */
 export interface LockedFile {
 	/** Absolute path of the file, resolved from `dirPath` and `name`. */
 	readonly filePath: string;
 	/**
 	 * The file's object as its format parsed it, or `undefined` when there is no file. Takes no
-	 * lock; a strict lock's directory, link and file checks run first.
+	 * lock; a {@link strictFile}'s directory, link and file checks run first.
 	 */
 	read(): Promise<StoreFileObject | undefined>;
 	/**
@@ -68,23 +75,32 @@ export interface LockedFile {
 }
 
 /**
- * A file its caller keeps whole, for a document {@link createStore}'s fields do not describe.
- * It is named, locked and written as a store's file is; what the object holds is the caller's
- * to check.
+ * A file its caller keeps whole, for a package that owns the file's whole format. It is named and
+ * written as `createStore` names and writes a file, and changed under the advisory lock of the
+ * store's `fileLock()`; what the object holds is the caller's to check.
  *
  * @throws {CrustStoreError} `PATH` if `dirPath`, `name` or `format.extension` is invalid, as for
- *   {@link createStore}; `DEFINITION` if `lock` is not a lock of this package.
+ *   `createStore`.
  */
 export function lockedFile(options: LockedFileOptions): LockedFile {
+	return openFile(options, advisoryRuntime());
+}
+
+/**
+ * {@link lockedFile} for a file that must not lose an update and must stay private, such as
+ * credentials: changed under the strict lock of the store's `strictLock()`, with the same rules
+ * for the file and its directory. A change waits for the lock up to `timeoutMs` (40000 by
+ * default), then fails with `LOCK`.
+ *
+ * @throws {CrustStoreError} `PATH` as for {@link lockedFile}; `DEFINITION` if `timeoutMs` is not
+ *   a finite number of at least 0.
+ */
+export function strictFile(options: StrictFileOptions): LockedFile {
+	return openFile(options, strictRuntime(options.timeoutMs));
+}
+
+function openFile(options: LockedFileOptions, lock: FileLockRuntime): LockedFile {
 	const { format } = options;
-	// Past the types, as a JavaScript caller or a second copy of the package may pass anything.
-	const lock: StoreLockRuntime | undefined = (options.lock as StoreLock | undefined)?.[storeLock];
-	if (lock === undefined) {
-		throw new CrustStoreError(
-			"DEFINITION",
-			'"lock" must be a fileLock() or strictLock() from the same copy of @crustjs/store as lockedFile',
-		);
-	}
 	const filePath = resolveStorePath(options.dirPath, options.name, format?.extension);
 	const modes: WriteJsonOptions = lock.private
 		? { fileMode: 0o600, directoryMode: 0o700, keepOwner: false }
