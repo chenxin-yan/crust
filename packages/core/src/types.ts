@@ -929,7 +929,7 @@ type ExclusiveValue<M, Input extends boolean> = {
  * - **required** or **has default** → `primitive` (non-optional)
  * - otherwise → `primitive | undefined`
  */
-type InferFlagValue<F extends FlagDef> = F extends unknown
+export type InferFlagValue<F extends FlagDef> = F extends unknown
 	? [keyof F & ("schema" | "multiple" | "parse" | "choices" | "flags")] extends [never]
 		? F extends { type: infer T extends ValueType }
 			? PlainValue<F, Resolve<T>>

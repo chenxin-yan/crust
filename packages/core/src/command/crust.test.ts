@@ -3697,7 +3697,7 @@ describe("value errors never echo the raw value", () => {
 		[["--port", SECRET], "Expected a number for --port."],
 		[["--mode", SECRET], "Invalid value for --mode. Expected one of: fast, safe"],
 		[["--home", SECRET], "Invalid URL for --home (missing protocol — e.g. https://example.com)."],
-		[["--data", SECRET], "Invalid JSON for --data. Tip: wrap JSON in single quotes"],
+		[["--data", SECRET], 'Invalid JSON for --data. Expected JSON such as {"k":1}'],
 		[[SECRET], "Expected a number for <count>."],
 	])("execute() with argv %j", async (argv, message) => {
 		const { exitCode, stderr, error } = await valueApp().execute(argv);
@@ -3714,7 +3714,7 @@ describe("value errors never echo the raw value", () => {
 			"R3_HOME",
 			"Invalid URL for --home (from $R3_HOME) (missing protocol — e.g. https://example.com).",
 		],
-		["R3_DATA", "Invalid JSON for --data (from $R3_DATA). Tip: wrap JSON in single quotes"],
+		["R3_DATA", 'Invalid JSON for --data (from $R3_DATA). Expected JSON such as {"k":1}'],
 	])("execute() with %s names the variable", async (variable, message) => {
 		vi.stubEnv(variable, SECRET);
 		const { exitCode, stderr, error } = await valueApp().execute([]);

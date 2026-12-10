@@ -56,7 +56,7 @@ describe("coerceJson", () => {
 			expect.objectContaining({
 				code: "PARSE",
 				message:
-					"Invalid JSON for --data. Tip: wrap JSON in single quotes on the command line, e.g. --flag '{\"k\":1}'",
+					'Invalid JSON for --data. Expected JSON such as {"k":1}; on the command line, wrap it in single quotes.',
 				// Newer engines quote a snippet of the input in the SyntaxError, so it is dropped.
 				cause: undefined,
 			}),

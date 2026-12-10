@@ -62,7 +62,7 @@ export function declareOutput<T>(jsonSchema?: JsonObject): StandardTyped<T> {
 // Standard Schema validation is async-capable, including promises from other realms.
 type ValidateResult = Awaited<ReturnType<StandardSchema["~standard"]["validate"]>>;
 
-async function runSchema(
+export async function runSchema(
 	schema: StandardSchema,
 	raw: unknown,
 	path: ReadonlyArray<PropertyKey>,

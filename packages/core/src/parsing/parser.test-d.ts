@@ -1,7 +1,9 @@
+import type { StandardSchema } from "@crustjs/utils/schema";
+
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { createCommandNode } from "../command/node.ts";
-import type { FlagsDef, InferArgValue, InferFlags, RawArgValue } from "../types.ts";
-import { parseArgs, parseFlagValues } from "./parser.ts";
+import type { FlagDef, InferArgValue, RawArgValue } from "../types.ts";
+import { parseArgs, parseValue } from "./parser.ts";
 
 function _rawRequiredVariadic() {
 	const command = {
@@ -18,14 +20,27 @@ function _rawRequiredVariadic() {
 	}
 }
 
-async function _parseFlagValuesKeepsInlineChoices() {
-	const flags = await parseFlagValues(
-		{ level: { type: "string", choices: ["debug", "info"], env: "LEVEL" } },
-		{},
-	);
-	type _literal = Expect<Equal<typeof flags.level, "debug" | "info" | undefined>>;
+async function _parseValueInfersAsTheFlagWould(numbers: StandardSchema<number, number>) {
+	const level = await parseValue({ type: "string", choices: ["debug", "info"] }, "info", "LEVEL");
+	type _literal = Expect<Equal<typeof level, { value: "debug" | "info" | undefined }>>;
+	const port = await parseValue({ type: "number", default: 1 }, undefined, "PORT");
+	type _defaulted = Expect<Equal<typeof port, { value: number }>>;
+	const tags = await parseValue({ type: "string", multiple: true, required: true }, "a", "TAGS");
+	type _required = Expect<Equal<typeof tags, { value: [string, ...Array<string>] }>>;
+	// A definition whose literals are not known is checked at run time only.
+	const widened: Extract<FlagDef, { type: "string" }> = { type: "string", choices: ["a"] };
+	await parseValue(widened, "a", "KEY");
 
-	const widened: FlagsDef = { level: { type: "string", choices: ["debug", "info"] } };
-	const loose = await parseFlagValues(widened, {});
-	type _widened = Expect<Equal<typeof loose, InferFlags<FlagsDef>>>;
+	// @ts-expect-error -- a count has no text
+	await parseValue({ type: "count" }, "1", "V");
+	// @ts-expect-error -- an exclusive group is not one value
+	await parseValue({ type: "exclusive", flags: { a: { type: "boolean" } } }, "1", "G");
+	// @ts-expect-error -- the default is none of the choices, so the value's type would be wrong
+	await parseValue({ type: "string", choices: ["a"], default: "b" }, undefined, "KEY");
+	// @ts-expect-error -- parse is synchronous
+	await parseValue({ type: "string", parse: async (raw: string) => raw }, "x", "KEY");
+	// @ts-expect-error -- a definition has no such property
+	await parseValue({ type: "string", requried: true }, "x", "KEY");
+	// @ts-expect-error -- the schema receives the text, which its input does not accept
+	await parseValue({ type: "string", schema: numbers }, "1", "KEY");
 }

@@ -101,7 +101,7 @@ type AsyncParseBrand<T> = T extends { parse?: ((...args: Array<never>) => infer 
 	? [Extract<R, Promise<unknown>>] extends [never]
 		? unknown
 		: {
-				readonly FIX_ASYNC_PARSE: "parse must be synchronous; do async work in run()";
+				readonly FIX_ASYNC_PARSE: "parse must be synchronous; use schema for async conversion";
 			}
 	: unknown;
 

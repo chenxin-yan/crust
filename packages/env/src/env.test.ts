@@ -125,6 +125,37 @@ describe("defineEnv", () => {
 		expect(`${error.message}${JSON.stringify(error)}${String(error.stack)}`).not.toContain(secret);
 	});
 
+	it("keeps a parsed value that has a then as it is", async () => {
+		const payload = new Proxy(
+			{
+				// oxlint-disable-next-line unicorn/no-thenable -- hostile payload fixture proves the value is not awaited.
+				get then() {
+					throw new Error("unnecessary then inspection");
+				},
+			},
+			{
+				getPrototypeOf() {
+					throw new Error("unnecessary Promise inspection");
+				},
+			},
+		);
+		const value = await read(
+			{ KEY: { type: "string", parse: () => payload } },
+			{ source: { KEY: "x" } },
+		);
+		expect(value.KEY).toBe(payload);
+	});
+
+	it("reports a variable whose schema fails with no issues as invalid", async () => {
+		const error = await failure(
+			{ MODE: { type: "string", schema: schema(() => ({ issues: [] })) } },
+			{ source: { MODE: "x" } },
+		);
+		expect(error.details.issues).toEqual([
+			{ name: "MODE", expected: "value accepted by schema", received: "invalid" },
+		]);
+	});
+
 	it("reports required and zero-occurrence variables as missing", async () => {
 		const error = await failure(
 			{

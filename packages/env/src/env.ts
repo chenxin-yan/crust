@@ -1,6 +1,6 @@
 import { CrustError, defineContext, defineFlag } from "@crustjs/core";
 import type { ContextFactory, EnvIssue, FlagDef, ValidatedInput } from "@crustjs/core";
-import { formatDescription, parseFlagValues } from "@crustjs/core/tooling";
+import { formatDescription, parseValue } from "@crustjs/core/tooling";
 import type { LocalValueBrand, UnknownKeysBrand } from "@crustjs/core/tooling";
 
 type FlagOnlyKey = "short" | "aliases" | "negatable" | "hidden" | "deprecated" | "requires" | "env";
@@ -108,11 +108,9 @@ type VarResult =
 	| { readonly name: string; readonly issue: EnvIssue };
 
 async function parseVar(name: string, def: EnvVarDef, raw: string | undefined): Promise<VarResult> {
-	// Fixed flag and variable names keep names like `__proto__` off the core records.
-	// SAFETY: EnvVarDef is a FlagDef variant minus argv-only keys; its `delimiter` splits the text.
-	const flags = { value: { ...def, env: "value" } as FlagDef };
 	try {
-		const { value } = await parseFlagValues(flags, raw === undefined ? {} : { value: raw });
+		// Unpacked from core's record after the await: a parsed value that has a `then` stays as it is.
+		const { value } = await parseValue(def, raw, name);
 		return { name, value };
 	} catch {
 		// The core error is dropped whole: its message and cause may quote the raw value.

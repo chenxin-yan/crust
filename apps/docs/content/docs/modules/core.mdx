@@ -55,7 +55,7 @@ The [root barrel](https://github.com/chenxin-yan/crust/blob/main/packages/core/s
 
 ## Tooling subpath
 
-`@crustjs/core/tooling` holds build- and render-time helpers for Command Snapshots, documentation trees, [section filtering](/docs/guide/extensions#section-consumers), and formatting. It moves in lockstep with first-party tooling; application authoring and invocation APIs stay at the package root.
+Use the package root to write and run commands. Use `@crustjs/core/tooling` to build integrations that inspect commands, through Command Snapshots, documentation trees, [section filtering](/docs/guide/extensions#section-consumers) and formatting, or that reuse Core's conversion rules. It moves in lockstep with first-party tooling.
 
 ```ts
 import { buildCommandDocumentation, visibleSectionsFor } from "@crustjs/core/tooling";
@@ -84,7 +84,7 @@ A documented flag's `repeatable` is `true` when the flag can be given more than 
 | `isListed()` / `sectionsFor()` / `visibleSectionsFor()`                            | Filters commands and sections for an Extension or its id             |
 | `CommandDocumentation` / `DocumentationArg` / `DocumentationFlag` / `UsageSegment` | Documentation model types                                            |
 | `CommandSnapshot`                                                                  | Same type as the root export, for tooling-only imports               |
-| `parseFlagValues()` / `FlagEnvironment`                                            | Resolves flags from their `env` bindings without argv                |
+| `parseValue()`                                                                     | Converts one declared value from its text, without argv              |
 | `checkNumber()`                                                                    | Checks a number against an `integer` type and `min`/`max`            |
 | `commandInputSchema()` / `CommandInputSchema` / `CommandInputPropertySchema`       | Describes a command's flat JSON input as JSON Schema                 |
 | `parseCommandInput()` / `RunInputPayload` / `RunInputValue`                        | Splits flat JSON input into structured `run()` input                 |
@@ -98,9 +98,15 @@ The [tooling entry point](https://github.com/chenxin-yan/crust/blob/main/package
   prepare its snapshot. Do not set them in your CLI.
 </Callout>
 
-### Flag values without argv
+### One value without argv
 
-`parseFlagValues(flags, env)` runs the flag pipeline on environment values only (delimiter splitting, choices, coercion/parsing, defaults, requiredness, `requires`, and Standard Schemas). Invalid definitions reject with `DEFINITION` and invalid values reject with `PARSE` or `VALIDATION`; Core's messages name the variable rather than its value, while Standard Schema issue messages come from the validator.
+`parseValue(def, text, subject)` converts one declared value from its text as the text of a flag's `env` variable is converted, and resolves to `{ value }`. A `multiple` definition's `delimiter` splits the text; each text goes through `choices`, then `parse` or built-in coercion. Text that holds no value (`undefined`, an empty boolean, or text that splits into no occurrences) takes the `default`. Then `required` is checked and the definition's Standard Schema runs.
+
+- `def` is a flag definition other than `type: "count"` or `"exclusive"`. Its `default`, `parse`, `schema` and keys are type-checked as `defineFlag()` checks them; an empty `delimiter` rejects with `DEFINITION` when the CLI runs from source. `env`, `requires` and the flag's spellings are not read or checked: choose the text yourself.
+- A schema receives [what a flag's schema does](/docs/guide/values-and-validation#what-the-schema-receives).
+- A `path` text or default resolves against the working directory, with a leading `~` expanded, whatever file `subject` names.
+- `subject` is what an error calls the value: `Expected a number for ${subject}.` Invalid text rejects with `PARSE`; a missing required value or a schema's issues reject with `VALIDATION`, the issue paths relative to the value. Built-in messages do not repeat the text. A `parse` function's message and cause, a schema's issue messages and paths, and an error a schema throws are passed on as written, so redact them yourself before logging a secret's error.
+- The value comes in a record so that a `parse` result with a `then` property is returned as it is, not awaited.
 
 ### Command input as JSON
 

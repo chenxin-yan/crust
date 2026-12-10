@@ -10,7 +10,7 @@ import type {
 	NoKeys,
 	ValidatedInput,
 } from "@crustjs/core";
-import { formatDescription, parseFlagValues } from "@crustjs/core/tooling";
+import { formatDescription, parseValue } from "@crustjs/core/tooling";
 import type { LocalValueBrand } from "@crustjs/core/tooling";
 // Types only: the store loads when a command first reads the files, never at start-up.
 import type { InferStoreConfig, StoreFormat } from "@crustjs/store";
@@ -218,9 +218,6 @@ type ProjectFlag = {
 	project?: { readonly type: "boolean"; readonly description: string };
 };
 
-/** The variable name the files' text is converted under, as the text of an environment variable. */
-const TEXT = "CRUST_CONFIG_TEXT";
-
 /** A file's settings as its format parsed them: core converts a setting's value, not the store. */
 type FileValues = InferStoreConfig<Record<string, typeof RAW_VALUE>>;
 /** A file as read: the settings it may hold, and its values or why it could not be read. */
@@ -231,27 +228,15 @@ type ConfigFile = {
 	readonly error?: Error;
 };
 
-/**
- * `text` from `env[variable]` as the setting's value, converted as core converts an environment
- * variable's text; core's `--value (from $…)` in an error becomes `label`.
- */
+/** `text` as the setting's value, `undefined` for text that holds none: its default and `required` are the caller's. */
 async function convert(
 	def: ConfigSetting,
-	env: Readonly<Record<string, string | undefined>>,
-	variable: string,
-	label: string,
+	text: string,
+	subject: string,
 	// oxlint-disable-next-line quality/no-unknown-returns -- A custom setting parser may return any value; the erased `ConfigSetting` does not retain its output type.
 ): Promise<unknown> {
-	// The flag is never read from argv: its spellings could only collide with its name `value`.
-	const { default: _default, required: _required, aliases: _aliases, ...flag } = def;
-	try {
-		return (await parseFlagValues({ value: { ...flag, env: variable } }, env)).value;
-	} catch (error) {
-		if (error instanceof CrustError) {
-			error.message = error.message.replaceAll(`--value (from $${variable})`, label);
-		}
-		throw error;
-	}
+	const { default: _default, required: _required, ...bare } = def;
+	return (await parseValue(bare, text, subject)).value;
 }
 
 /** One item of a file value as a word: a number or boolean as its text. */
@@ -301,8 +286,8 @@ async function fromFiles(key: string, def: ConfigSetting, files: ReadonlyArray<C
 		const label = `"${key}" in ${path}`;
 		const value =
 			typeof words === "string"
-				? await convert(def, { [TEXT]: words }, TEXT, label)
-				: (await Promise.all(words.map((word) => convert(def, { [TEXT]: word }, TEXT, label))))
+				? await convert(def, words, label)
+				: (await Promise.all(words.map((word) => convert(def, word, label))))
 						.flat()
 						.filter((item) => item !== undefined);
 		if (value !== undefined && !(Array.isArray(value) && value.length === 0)) {
@@ -319,23 +304,24 @@ async function resolve(
 	files: () => Promise<Array<ConfigFile>>,
 ): Promise<{ value: unknown; source: ConfigSource }> {
 	// The first variable that is set, as core picks it, whatever its text converts to.
-	const variable = [def.env ?? []].flat().find((candidate) => {
-		const raw = Object.hasOwn(process.env, candidate) ? process.env[candidate] : undefined;
-		return raw !== undefined && !(raw === "" && def.type === "boolean");
-	});
-	if (variable !== undefined) {
-		const value = await convert(def, process.env, variable, `"${key}" (from $${variable})`);
+	for (const variable of [def.env ?? []].flat()) {
+		const raw = Object.hasOwn(process.env, variable) ? process.env[variable] : undefined;
+		if (raw === undefined || (raw === "" && def.type === "boolean")) {
+			continue;
+		}
+		const value = await convert(def, raw, `"${key}" (from $${variable})`);
 		if (value !== undefined) {
 			return { value, source: { kind: "env", name: variable } };
 		}
+		break;
 	}
 	const file = await fromFiles(key, def, await files());
 	if (file !== undefined) {
 		return { value: file.value, source: { kind: "file", path: file.path } };
 	}
 	// Core's own default: a `parse` setting's default is parsed, as on the flag.
-	const { env: _env, required: _required, aliases: _aliases, ...withDefault } = def;
-	const value = (await parseFlagValues({ value: withDefault }, {})).value;
+	const { required: _required, ...optional } = def;
+	const { value } = await parseValue(optional, undefined, `"${key}"`);
 	return { value, source: value === undefined ? { kind: "unset" } : { kind: "default" } };
 }
 
@@ -806,7 +792,7 @@ export function defineConfig<
 						.flags(inProjectFlag)
 						.action(async ({ args, flags, stdout }) => {
 							const def = settingOf(args.key);
-							const value = await convert(def, { [TEXT]: args.value }, TEXT, `"${args.key}"`);
+							const value = await convert(def, args.value, `"${args.key}"`);
 							// Saving `undefined` would remove the setting: "" for a boolean, or only delimiters.
 							if (value === undefined) {
 								throw new CrustError(
@@ -900,7 +886,7 @@ export function defineConfig<
 					}
 					const words = fileWords(key, def, value, "set()");
 					for (const word of typeof words === "string" ? [words] : words) {
-						await convert(def, { [TEXT]: word }, TEXT, `"${key}"`);
+						await convert(def, word, `"${key}"`);
 					}
 				}
 				await saveNow(patch, projectPath);
