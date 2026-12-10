@@ -109,10 +109,12 @@ interface LoopbackOptions {
 export function checkLoopbackOptions(
 	options: Pick<AuthorizationSessionOptions, "hosts" | "ports">,
 ): LoopbackOptions {
-	const hosts = options.hosts ?? ["127.0.0.1"];
-	const ports = options.ports ?? [0];
+	const hostsOption = options.hosts ?? ["127.0.0.1"];
+	const portsOption = options.ports ?? [0];
+	// Dense copies, checked and then used: `every` skips holes, and the caller may change its array.
+	const hosts = Array.isArray(hostsOption) ? Array.from(hostsOption) : [];
+	const ports = Array.isArray(portsOption) ? Array.from(portsOption) : [];
 	if (
-		!Array.isArray(hosts) ||
 		hosts.length === 0 ||
 		new Set(hosts).size !== hosts.length ||
 		!hosts.every((host) => host === "127.0.0.1" || host === "::1")
@@ -120,7 +122,6 @@ export function checkLoopbackOptions(
 		throw new OAuthConfigError("invalid-option", 'hosts must list "127.0.0.1" and/or "::1"');
 	}
 	if (
-		!Array.isArray(ports) ||
 		ports.length === 0 ||
 		!ports.every((port) => Number.isInteger(port) && port >= 0 && port <= 65_535)
 	) {

@@ -128,7 +128,7 @@ Store the tokens with a [token source](#storing-tokens), which also refreshes th
 <auto-type-table path="../../../../../packages/auth/src/types.ts" name="AuthServerOptions" />
 
 - An issuer is an `https` URL with no query, fragment, or user info. Each issuer, and each `redirectPath`, may appear once in `servers`. A `redirectPath` is plain ASCII that a browser sends unchanged: no `%`, query, fragment, dot or empty segments, spaces, or characters such as `<` or `é`.
-- `clientId` on `discover()` replaces the declared client id; two client ids at one issuer are the same server.
+- `clientId` on `discover()` replaces the declared client id; two client ids at one issuer are the same server. A different id is a public client: the declared `clientSecret` is sent only with the declared id.
 - Discovery reads `/.well-known/oauth-authorization-server` (inserted before the issuer's path, as RFC 8414 says) and, only on a 404, `<issuer>/.well-known/openid-configuration`. The document's `issuer` must equal yours exactly, trailing slash included.
 - Every endpoint must be an `https` URL without user info or a fragment. A query is kept byte for byte, but it must not set a parameter the library sends (`client_id`, `scope`, `redirect_uri`, …) or repeat a name. An endpoint on another host than the issuer is fine.
 - A server that lists `code_challenge_methods_supported` without `S256` is refused.

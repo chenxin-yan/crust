@@ -310,7 +310,10 @@ it.skipIf(process.platform === "win32")(
 
 describe("login() in a browser", () => {
 	it("signs in end to end with a detached login and closes the listener", async () => {
-		const { auth, requests } = setup();
+		const ports = [0];
+		const { auth, requests } = setup(undefined, { ports });
+		// The listener uses the ports it was created with, not a later change to the caller's array.
+		ports[0] = -1;
 		const { login } = auth;
 		const play = browser();
 		expect(await login({ onUrl: play.onUrl, onCode: noCode })).toBeUndefined();

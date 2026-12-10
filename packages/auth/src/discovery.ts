@@ -133,6 +133,8 @@ export async function discover(
 				: "unprotected",
 	});
 	metadataCache.set(issuer, metadata);
-	discovered.set(server, { clientSecret: entry && clientSecretOf(entry), devOrigin });
+	// The declared secret belongs to the declared client id; another id is a public client.
+	const clientSecret = entry?.clientId === clientId ? clientSecretOf(entry) : undefined;
+	discovered.set(server, { clientSecret, devOrigin });
 	return server;
 }

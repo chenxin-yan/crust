@@ -133,7 +133,7 @@ export function createAuth(options: CreateAuthOptions): AuthClient;
 export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuthClient {
 	const app = checkName(options?.app, "app");
 	const name = checkName(options.name ?? app, "name");
-	const { issuer, scope, hosts, ports, fetch, env, strict, profiles } = options;
+	const { issuer, scope, fetch, env, strict, profiles } = options;
 	if (env !== undefined && !isVariable(env)) {
 		throw new OAuthConfigError("invalid-option", "env must name an environment variable");
 	}
@@ -175,7 +175,7 @@ export function createAuth(options: CreateAuthOptions): AuthClient | ProfileAuth
 	});
 	checkScope(scope);
 	const resource = checkResources(options.resource);
-	checkLoopbackOptions({ hosts, ports });
+	const { hosts, ports } = checkLoopbackOptions(options);
 	checkKeyring({ strict });
 	checkIdentity({ config, identity: { issuer, clientId, apiOrigins } });
 	// Created on first use: the state directory and the record key's hash load Node modules that a

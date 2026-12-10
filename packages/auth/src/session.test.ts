@@ -240,10 +240,14 @@ describe("createAuthorizationSession", () => {
 		[{ hosts: ["::"] }],
 		[{ hosts: [] }],
 		[{ hosts: ["127.0.0.1", "127.0.0.1"] }],
+		[{ hosts: Array(1) }],
+		[{ hosts: { length: 2 ** 32 } }],
 		[{ ports: [70_000] }],
 		[{ ports: [-1] }],
 		[{ ports: [1.5] }],
 		[{ ports: [] }],
+		[{ ports: Array(1) }],
+		[{ ports: { length: 2 ** 32 } }],
 		[{ scope: "" }],
 	])("refuses %j before listening", async (options) => {
 		const { server } = await setupServer();
@@ -252,6 +256,15 @@ describe("createAuthorizationSession", () => {
 			"invalid-option",
 		);
 		expect(listenLoopback).not.toHaveBeenCalled();
+	});
+
+	it("binds the hosts it checked, not a later change to the caller's array", async () => {
+		const { server } = await setupServer();
+		const hosts: Array<"127.0.0.1" | "::1"> = ["127.0.0.1"];
+		const pending = createAuthorizationSession(server, { hosts });
+		hosts[0] = "::1";
+		sessions.push(await pending);
+		expect(lastListener().server.address()).toMatchObject({ address: "127.0.0.1" });
 	});
 
 	it("binds 127.0.0.1 on an ephemeral port by default", async () => {

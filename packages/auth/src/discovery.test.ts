@@ -32,6 +32,7 @@ import {
 	ResponseTooLargeError,
 	TimeoutError,
 } from "./errors.ts";
+import { clientAuthentication } from "./token-client.ts";
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -352,14 +353,18 @@ describe("discover", () => {
 		expect(fake.requests).toHaveLength(1);
 	});
 
-	it("allows two client ids at the same issuer", async () => {
+	it("allows two client ids at the same issuer, the declared secret only with the declared id", async () => {
 		const issuer = uniqueIssuer();
 		const fake = fakeFetch({ [wellKnown(issuer)]: () => json(metadataFor(issuer)) });
-		const config = defineServers({ servers: [{ issuer, clientId: "cli" }] });
-		const first = await discover(config, issuer, { fetch: fake.fetch });
+		const config = defineServers({ servers: [{ issuer, clientId: "cli", clientSecret: "s" }] });
+		const first = await discover(config, issuer, { fetch: fake.fetch, clientId: "cli" });
 		const second = await discover(config, issuer, { fetch: fake.fetch, clientId: "other" });
 		expect([first.clientId, second.clientId]).toEqual(["cli", "other"]);
 		expect(second.tokenEndpoint).toBe(first.tokenEndpoint);
+		expect(clientAuthentication(first, new URLSearchParams())).toHaveProperty("authorization");
+		const body = new URLSearchParams();
+		expect(clientAuthentication(second, body)).toEqual({});
+		expect(body.toString()).toBe("client_id=other");
 	});
 
 	it("rejects a pre-aborted signal without any request", async () => {
