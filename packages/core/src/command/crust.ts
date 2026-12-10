@@ -70,6 +70,8 @@ import type {
 	ExtendValidation,
 	DefinitionsTree,
 	AddedFacts,
+	InlineEntryTree,
+	AddedInlineFacts,
 	DefinitionDescendantValuesBrand,
 	ValidateAddedDeps,
 	InlineCommandRecipe,
@@ -1068,16 +1070,9 @@ export class Crust<
 		State["flags"],
 		State["args"],
 		State["ctx"],
-		State["tree"] &
-			DefinitionsTree<
-				readonly [CommandDefinition<N, readonly [], ShapeOfBuilder<B>, DepsOfBuilder<B>>],
-				State["ctxFlags"]
-			>,
+		State["tree"] & InlineEntryTree<N, readonly [], B, State["ctxFlags"]>,
 		State["ctxFlags"],
-		AddedFacts<
-			State,
-			readonly [CommandDefinition<N, readonly [], ShapeOfBuilder<B>, DepsOfBuilder<B>>]
-		>,
+		AddedInlineFacts<State, B>,
 		State["result"],
 		State["meta"],
 		State["caps"]
@@ -1096,16 +1091,9 @@ export class Crust<
 		State["flags"],
 		State["args"],
 		State["ctx"],
-		State["tree"] &
-			DefinitionsTree<
-				readonly [CommandDefinition<N, AliasesOf<C>, ShapeOfBuilder<B>, DepsOfBuilder<B>>],
-				State["ctxFlags"]
-			>,
+		State["tree"] & InlineEntryTree<N, AliasesOf<C>, B, State["ctxFlags"]>,
 		State["ctxFlags"],
-		AddedFacts<
-			State,
-			readonly [CommandDefinition<N, AliasesOf<C>, ShapeOfBuilder<B>, DepsOfBuilder<B>>]
-		>,
+		AddedInlineFacts<State, B>,
 		State["result"],
 		State["meta"],
 		State["caps"]
