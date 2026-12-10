@@ -56,7 +56,7 @@ Left out:
 
 - Frameworks above the line that cannot express this CLI:
   - `@rushstack/ts-command-line` (9,586,602) has no positional arguments.
-  - `args` (3,357,755) runs each subcommand as a separate executable.
+  - `args` (3,357,755) gives a subcommand no flags of its own: every command shares one set of options.
   - `commist` (4,444,418) routes commands and writes no help.
   - `nest-commander` (1,044,788) needs a NestJS application.
 - Flag parsers that route no subcommands: `meow`, `minimist`, `mri`, `arg`, `yargs-parser`, `type-flag`, `command-line-args`.
@@ -87,7 +87,7 @@ Before anything is measured, every built artifact of every fixture must exit `0`
 
 ### Startup time
 
-A CLI's cost is paid once per invocation, so this is the measurement that matters most. hyperfine starts each command with no shell: 3 warm-up runs, then 100 timed runs in 5 rounds. Each round runs every command in a new random order, so background load and CPU frequency changes fall on all libraries alike. Tables give the median, the 90th percentile, the median minus the runtime floor, and the highest peak resident memory. Every table starts from empty caches, which its warm-up runs fill.
+A CLI's cost is paid once per invocation, so this is the measurement that matters most. hyperfine starts each command with no shell: 3 warm-up runs, then 100 timed runs in 5 rounds. Each round runs every command in a new random order, so background load and CPU frequency changes fall on all libraries alike. Tables give the median, the 90th percentile, the median minus the runtime floor, and the highest peak resident memory. Every table starts from empty caches, which its own warm-up runs fill, so no table depends on another or on their order.
 
 Four ways to ship, each timed for a real command and for `--help`:
 
@@ -104,7 +104,7 @@ Every bundle is built for production (`process.env.NODE_ENV` is `"production"`),
 Crust has a row for each way it is built:
 
 - **crust** is built exactly like the others. All bundles define `__CRUST_BUILT__`, which is how Crust's docs tell a CLI bundled without `crust build` to leave out its from-source definition checks; no other library reads it. The "not bundled" table cannot define it inside `node_modules`, so there Crust runs those checks on every start. Crust does not ship that way.
-- **crust, built with `crust build`** is what `crust build` stages as a runtime package for that runtime, with its defaults: what a Crust CLI ships. On Node.js it carries its own V8 code cache, which holds only the code its second run executed and is not extended later. Here that run is a warm-up of the first command measured, `bench greet`, so the `--help` rows compile the help code on every start. The compile-cache table gives every other library the equivalent.
+- **crust, built with `crust build`** is what `crust build` stages as a runtime package for that runtime, with its defaults: what a Crust CLI ships. On Node.js it carries its own V8 code cache, written when its second run exits. Each table's warm-up runs write it, so a table shows the command it times at its best: the cache holds that command's code. On a user's machine the one cache holds whichever command line ran second, and any other compiles its own code on every start; no table here shows that. The compile-cache table gives every other library the equivalent.
 - **crust, built with `crust build --bytecode`** is the Bun package with the bytecode `crust build` leaves off by default, because only the Bun version that built a package reads its bytecode. It has a table of its own: no other row has bytecode (Bun writes it for an ES module only into a standalone executable, and `crust build` wraps the bundle to get it), so ranking it among them would not be a like-for-like comparison. It ships the bundle twice and its bytecode, which the bundle size table shows.
 
 The fixture defines its commands inline, so `crust build` has no command module to load on demand, and its standalone executables are not measured.

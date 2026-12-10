@@ -337,30 +337,34 @@ function verify() {
 	// its node_modules can stand in for something a bundle lacks. It is timed in place: Bun reads
 	// the listing of every directory above a script, and the system's temporary directory is large.
 	const outside = mkdtempSync(join(tmpdir(), "crust-benchmark-"));
-	cpSync(shipped, outside, { recursive: true });
-	for (const mode of modes) {
-		for (const target of targets(mode).filter((entry) => entry.fixture)) {
-			const file = target.file.startsWith(shipped)
-				? join(outside, relative(shipped, target.file))
-				: target.file;
-			for (const expected of cases) {
-				const result = spawnSync(executables[mode.runtime], [file, ...expected.args], {
-					encoding: "utf8",
-					env: environment(mode),
-				});
-				const matches =
-					result.status === 0 &&
-					(expected.stdout === undefined || result.stdout === expected.stdout) &&
-					(expected.includes ?? []).every((text) => result.stdout.includes(text));
-				if (!matches) {
-					throw new Error(
-						`${target.label} (${mode.title}) failed \`bench ${expected.args.join(" ")}\`: exit ${result.status}\n${result.stdout}${result.stderr}`,
-					);
+	try {
+		cpSync(shipped, outside, { recursive: true });
+		for (const mode of modes) {
+			for (const target of targets(mode).filter((entry) => entry.fixture)) {
+				const copied = target.file.startsWith(shipped);
+				const file = copied ? join(outside, relative(shipped, target.file)) : target.file;
+				for (const expected of cases) {
+					const result = spawnSync(executables[mode.runtime], [file, ...expected.args], {
+						encoding: "utf8",
+						env: environment(mode),
+						// Not the workspace either: a file a CLI reads by a relative path is not there.
+						cwd: copied ? outside : root,
+					});
+					const matches =
+						result.status === 0 &&
+						(expected.stdout === undefined || result.stdout === expected.stdout) &&
+						(expected.includes ?? []).every((text) => result.stdout.includes(text));
+					if (!matches) {
+						throw new Error(
+							`${target.label} (${mode.title}) failed \`bench ${expected.args.join(" ")}\`: exit ${result.status}\n${result.stdout}${result.stderr}`,
+						);
+					}
 				}
 			}
 		}
+	} finally {
+		rmSync(outside, { recursive: true, force: true });
 	}
-	rmSync(outside, { recursive: true, force: true });
 }
 
 // Interpolates between the two nearest values, so the median of an even count is their mean.
@@ -388,6 +392,11 @@ function startup() {
 	for (const mode of modes) {
 		const all = targets(mode);
 		for (const scenario of scenarios) {
+			// Each table starts from empty caches, which its own warm-up runs fill: what a cache
+			// holds comes from the command the table times and from no other table or check.
+			for (const kept of ["cache", "data", "config"]) {
+				rmSync(join(shipped, kept), { recursive: true, force: true });
+			}
 			const samples = all.map(() => ({ times: [], rss: [] }));
 			for (let round = 0; round < rounds; round++) {
 				const order = all.map((_, index) => index);
@@ -494,31 +503,49 @@ const tsc = comparing
 	? join(trees[1].root, "node_modules", ".bin", "tsc")
 	: join(root, "node_modules", ".bin", "tsc");
 
+// What tsc said when the base, which built and ran the fixture, did not type-check it.
+let baseTypeFailure;
+
 function types() {
-	return libraries.map((library) => {
+	return libraries.flatMap((library) => {
 		const project = join(dist, "types", library.id);
 		mkdirSync(project, { recursive: true });
 		writeFileSync(
 			join(project, "tsconfig.json"),
 			JSON.stringify({ extends: join(root, "tsconfig.json"), include: [entry(library)] }),
 		);
-		// A fixture with a type error fails here: tsc exits non-zero.
-		const runs = Array.from({ length: 10 }, () =>
-			execFileSync(tsc, ["-p", project, "--extendedDiagnostics"], {
-				encoding: "utf8",
-				stdio: ["ignore", "pipe", "inherit"],
-			}),
-		);
+		// A fixture with a type error fails here: tsc exits non-zero. The counts are exact, so
+		// `compare`, which reports no times, checks once.
+		let runs;
+		try {
+			runs = Array.from({ length: comparing ? 1 : 10 }, () =>
+				execFileSync(tsc, ["-p", project, "--extendedDiagnostics"], {
+					encoding: "utf8",
+					stdio: ["ignore", "pipe", "inherit"],
+				}),
+			);
+		} catch (error) {
+			// As with a base that cannot run the fixture: it is left out, and the PR is still counted.
+			if (!comparing || library.tree !== trees[0]) {
+				throw error;
+			}
+			baseTypeFailure = String(error.stdout ?? error.message)
+				.trim()
+				.split("\n")[0];
+			return [];
+		}
 		const read = (output, name) =>
 			Number(output.match(new RegExp(`^${name}:\\s+([\\d.]+)`, "m"))[1]);
-		return {
-			label: label(library),
-			tree: library.tree,
-			instantiations: read(runs[0], "Instantiations"),
-			types: read(runs[0], "Types"),
-			check: median(runs.map((output) => read(output, "Check time") * 1000)),
-			total: median(runs.map((output) => read(output, "Total time") * 1000)),
-		};
+		return [
+			{
+				label: label(library),
+				tree: library.tree,
+				instantiations: read(runs[0], "Instantiations"),
+				types: read(runs[0], "Types"),
+				check: median(runs.map((output) => read(output, "Check time") * 1000)),
+				total: median(runs.map((output) => read(output, "Total time") * 1000)),
+			},
+		];
 	});
 }
 
@@ -580,10 +607,13 @@ ${table(headers, sized)}
 
 ### Type-checking the fixture
 
-${table(headers, [
-	exact("instantiations", typesBefore?.instantiations, typesAfter.instantiations, ""),
-	exact("types", typesBefore?.types, typesAfter.types, ""),
-])}
+${baseTypeFailure === undefined ? "" : `The base does not type-check the benchmark CLI, so only the PR is counted: ${baseTypeFailure}\n\n`}${table(
+		headers,
+		[
+			exact("instantiations", typesBefore?.instantiations, typesAfter.instantiations, ""),
+			exact("types", typesBefore?.types, typesAfter.types, ""),
+		],
+	)}
 `;
 }
 
@@ -603,9 +633,6 @@ try {
 	await build();
 	verify();
 }
-// Each table starts from empty caches, so what a cache holds comes from the warm-up runs of the
-// commands measured and not from the order of `cases`.
-rmSync(join(shipped, "cache"), { recursive: true, force: true });
 
 if (comparing) {
 	console.log(

@@ -12,6 +12,7 @@ on:
       - "benchmarks/bench.mjs"
       - "benchmarks/src/crust.ts"
       - "benchmarks/src/actions.ts"
+      - "benchmarks/tsconfig.json"
       - ".github/workflows/benchmark.yml"
 
 concurrency:
@@ -95,7 +96,8 @@ jobs:
 
   comment:
     needs: benchmark
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # Dependabot's token cannot write a comment: its report stays in the job summary.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
