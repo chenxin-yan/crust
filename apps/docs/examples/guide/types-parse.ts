@@ -1,12 +1,21 @@
 import { Crust } from "@crustjs/core";
 
+const parseDuration = (raw: string): number => {
+	const match = /^(\d+)(ms|s)$/.exec(raw);
+	if (!match) {
+		throw new Error('expected a duration like "500ms" or "30s"');
+	}
+	const [, amount, unit] = match;
+	return Number(amount) * (unit === "s" ? 1000 : 1);
+};
+
 const deploy = new Crust("deploy")
 	// [!code highlight]
-	.flags({ regions: { type: "string", parse: (raw) => raw.split(",") } })
+	.flags({ timeout: { type: "string", parse: parseDuration } })
 	.action(({ flags, stdout }) => {
-		const regions = flags.regions;
+		const timeout = flags.timeout;
 		//    ^?
-		stdout(`deploying to ${regions?.join(" and ") ?? "the default region"}`);
+		stdout(`timeout: ${timeout ?? 5000}ms`);
 	});
 
 await deploy.execute();

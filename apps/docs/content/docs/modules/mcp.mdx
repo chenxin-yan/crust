@@ -25,7 +25,7 @@ The server speaks MCP protocol revision 2026-07-28. A client that opens with the
 - `<cli> mcp` serves the application over stdio until the client disconnects. The process's first SIGINT or SIGTERM closes the server as a disconnect does, even if the client keeps stdin open. Stdout carries protocol frames, so the Command Action writes nothing else to it; command output is captured per call instead.
 - `<cli> mcp config [--client claude|cursor|vscode]` prints the client configuration snippet on stdout. `--client` defaults to `claude`, which also prints a `claude mcp add` one-liner on stderr. It returns the snippet too, so with [`json()`](/docs/modules/extensions/json), `--json` prints it as one JSON string.
 
-`mcp` serves the application it runs in, read from the action's `rootCommand` and run through its [`runCommand`](/docs/api/types#crustcommandcontexta-f-ctx), so it does not matter where in the chain the Extension is installed: commands added after `.extend(mcp())` are tools too. `mcp.id` is the Extension identity.
+`mcp` serves the application it is installed on regardless of `.extend()` position: commands added after `.extend(mcp())` become tools too. `mcp.id` is the Extension identity.
 
 <auto-type-table path="../../../../../packages/mcp/src/extension.ts" name="McpExtensionOptions" />
 
@@ -80,12 +80,7 @@ The tool name is the canonical command path joined with `_` (`deploy api` become
 - two commands map to one name, such as `a_b` and `a b`, or the root and a subcommand named after it
 - a name breaks the MCP tool-name rule: 1–128 characters of `A-Z a-z 0-9 _ - .`
 
-Each tool's `inputSchema` comes from [`commandInputSchema()`](/docs/modules/core#command-input-as-json), and call arguments go back through `parseCommandInput()`:
-
-- Flags an Extension declares, such as `--help`, `--json`, or `--input`, are not tool inputs. A call that sends one fails with `PARSE: Flag "--json" is not command input: set it on the command line`, so it never selects a flag handler or reads stdin. Context-owned flags such as [`confirmation()`](/docs/modules/extensions/confirmation)'s `yes` stay.
-- A flag with an `env` binding is optional, and its description names the variable. An omitted value falls back to the variable in the server's environment, then to the default, as on the command line; a required flag still fails when neither supplies it.
-- A `hidden` flag is left out of the schema (a call that sends it is still accepted), and a `deprecated` one is marked `deprecated: true`. A deprecated command's tool description ends with `[deprecated: <message>]`.
-- An [exclusive group](/docs/guide/arguments-and-flags#one-of-several-flags) is one input, `oneOf` an object per listed member: `{ "flag": "org-id", "value": "acme" }`, or `{ "flag": "all" }` for a boolean member. A required group whose members have an `env` binding is optional, as for a flag.
+Each tool's `inputSchema` and argument parsing come from Core's [`commandInputSchema()` and `parseCommandInput()`](/docs/modules/core#command-input-as-json): Extension flags (such as `--help`, `--json`, or `--input`) are rejected as `PARSE` errors, Context-owned flags (such as [`confirmation()`](/docs/modules/extensions/confirmation)'s `--yes`) stay, and `env` fallbacks read the server's environment. A deprecated command's tool description ends with `[deprecated: <message>]`.
 
 ## Discovery
 
@@ -93,7 +88,7 @@ By default `tools/list` returns every tool with its schemas. A CLI with hundreds
 
 | Tool               | Arguments                                             | Result                                                                                                                                                                        |
 | ------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search_tools`     | `query` (a task in words), `limit?` (1–20, default 5) | `{ "result": [{ name, description? }] }`: the tools that best match `query`, best first, without their schemas                                                                |
+| `search_tools`     | `query` (a task in words), `limit?` (1–20, default 5) | `structuredContent` `{ "result": [{ name, description? }] }` (and raw pretty-printed JSON array in the text block): top matches for `query` without schemas                   |
 | `get_tool_details` | `name`                                                | The tool as direct `tools/list` would list it: `name`, `description` when it has one, `inputSchema`, and the `outputSchema` and `annotations` that listing advertises, if any |
 | `call_tool`        | `name`, `arguments?` (default `{}`)                   | The tool's own result, exactly as `tools/call` would return it, with [progress](#progress) for the request's token                                                            |
 
@@ -107,7 +102,7 @@ The three tools are the same for the server's whole life; the protocol does not 
 
 The outcome of the run decides the tool result:
 
-- A `completed` result that is plain JSON (finite numbers, strings, booleans, `null`, arrays, and plain objects of those) is returned as `structuredContent` plus a text block with the same JSON. An object property holding `undefined` is left out, as `JSON.stringify` does. Arrays and primitives are wrapped as `{ "result": value }` under every protocol revision: 2026-07-28 allows any JSON value, but earlier revisions require an object.
+- A `completed` result that is plain JSON (finite numbers, strings, booleans, `null`, arrays, and plain objects of those) is returned as `structuredContent` plus a text block holding the raw pretty-printed JSON. An object property holding `undefined` is left out, as `JSON.stringify` does. In `structuredContent`, arrays and primitives are wrapped as `{ "result": value }` under every protocol revision (while the text block contains the raw pretty-printed JSON).
 - Any other `completed` result (`undefined`, `Date`, `Map`, class instances, `BigInt`, `NaN`, cycles) and every `handled` outcome return the captured stdout as text.
 - A `failed` outcome sets `isError` with `<code>: <message>` for a `CrustError` or an error with an identifier-like string `code` (as [`--json`](/docs/modules/extensions/json#behavior) prints it), `<name>: <message>` for other errors. Arguments that cannot become `run()` input, such as an invalid URL or a value that is not JSON data, fail the same way with `PARSE`.
 - A `completed` outcome whose action called [`exitCode(n)`](/docs/guide/error-handling#exit-status) with a non-zero `n` also sets `isError`, with the content above unchanged, `structuredContent` included. The MCP specification counts such business-logic failures as tool execution errors, so the agent sees that the call did not succeed.
@@ -120,7 +115,7 @@ Unknown tool names are protocol errors (`InvalidParams`), which is also how hidd
 
 A command whose [`.output()`](/docs/api/crust#outputschema) schema converts to JSON Schema advertises it as the tool's `outputSchema`, matching the shape of `structuredContent`. Object schemas (`type: "object"`) are advertised as-is, and strictly non-object schemas (such as `array` or `number`) are wrapped as `{ type: "object", properties: { result }, required: ["result"] }`. Schemas that may or may not be objects, or non-object schemas that cannot be safely wrapped (such as root self-references), omit `outputSchema`.
 
-MCP requires `structuredContent` from a tool with an `outputSchema`. When such a tool's call ends with only captured stdout (a `handled` outcome, or a result that is not plain JSON), the result sets `isError`, with a line saying the result is missing before the stdout text. A result that already sets `isError`, such as one with a non-zero exit code, is returned as it is.
+MCP requires `structuredContent` from a tool with an `outputSchema`. When such a tool's call ends without `structuredContent` (a `handled` outcome, or a non-JSON result), `isError` is set and a separate text content block noting the missing JSON result is prepended before any captured stdout/stderr blocks. A result that already sets `isError`, such as one with a non-zero exit code, is returned as it is.
 
 ## Progress
 
@@ -136,12 +131,12 @@ Without a token, no notifications are sent. Either way, the tool result is the a
 
 <include lang="ts">../../../examples/modules/mcp.ts#headless</include>
 
-For serving outside a CLI, `serveStdio(app, options?)` serves the application over the stdio transport and resolves when the client disconnects, as `<cli> mcp` does. `createMcpServer(app, options?)` returns the SDK's low-level `Server` with the same `tools/list` and `tools/call` handlers, to connect to a transport yourself, as in a test; connected that way it speaks 2025-11-25 and earlier only. Both take `include` and `discovery`, and reject when the tool list cannot be built.
+For serving outside a CLI, `serveStdio(app, options?)` serves over stdio until the client disconnects, while `createMcpServer(app, options?)` returns the SDK's `Server` to connect to a custom transport (for example in tests; connected directly, it speaks MCP 2025-11-25 and earlier). Both take `include` and `discovery` and reject if the tool list is invalid.
 
-- The server is named after the root command, with its `version` or `DEFAULT_SERVER_VERSION` (`0.0.0`).
-- Each tool call runs `app.run(path, input, { signal })` (under `<cli> mcp`, the action's `runCommand` with the same arguments) with its own captured output, plus an `onEvent` that sends [progress](#progress) when the request carries a progress token.
-- Client cancellation aborts only that call; disconnecting aborts all of them. Actions must honor `signal` to stop.
-- `toolResultFromOutcome(outcome)` is the outcome-to-result conversion described in [Results](#results), without the `outputSchema` check.
+- The server uses the root command's name and `version` (or `DEFAULT_SERVER_VERSION`, `"0.0.0"`).
+- Each tool call runs `app.run(path, input, { signal })` with isolated output capture and forwards generator events as [progress](#progress) when a progress token is present.
+- Client cancellation aborts only that call; disconnecting aborts all in-flight calls.
+- `toolResultFromOutcome(outcome)` performs the conversion in [Results](#results) without the `outputSchema` check.
 
 <Callout type="warn">
   Over stdio, protocol frames own the process's stdout. Output written through the invocation's
@@ -165,10 +160,4 @@ The pure manifest, for tests or tooling that ships tool definitions without a se
 
 ## Other exports
 
-These build the [`mcp config`](#client-configuration) output yourself:
-
-- `currentLaunch()` returns the launch for the running process; `resolveLaunch(execPath, entry, compiled, execArgv?)` computes one from explicit values.
-- `renderClientConfig(client, name, launch)` and `renderClaudeAddCommand(name, launch)` render the snippet and the one-liner.
-- `MCP_CLIENTS` lists the supported `--client` values.
-
-The [package entry point](https://github.com/chenxin-yan/crust/blob/main/packages/mcp/src/index.ts) is the complete export list, including the `McpClient`, `McpLaunch`, and schema types.
+Helpers for building [`mcp config`](#client-configuration) output programmatically—`currentLaunch()`, `resolveLaunch()`, `renderClientConfig()`, `renderClaudeAddCommand()`, and `MCP_CLIENTS`—along with all types (`McpClient`, `McpLaunch`, and schema types) are exported from the [package entry point](https://github.com/chenxin-yan/crust/blob/main/packages/mcp/src/index.ts).

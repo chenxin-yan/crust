@@ -38,8 +38,6 @@ The Context owns a boolean `--yes` flag, `-y` for short. It always means "skip t
 - [`jsonInput()`](/docs/modules/extensions/json-input) can supply it where it is accepted: `--input '{"yes":true}'`.
 - Only commands that accept it list it in `--help`, [`schema`](/docs/modules/extensions/schema), and [MCP](/docs/modules/mcp) tool inputs.
 
-The prompt from [`@crustjs/prompts`](/docs/modules/prompts) loads only when a command asks.
-
 ## Limitations
 
 `--yes` is a Context-owned flag, so a command that accepts it cannot declare its own `yes` flag, or another flag with the short `-y`, while `confirmation()` is registered.

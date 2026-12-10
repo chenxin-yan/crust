@@ -44,12 +44,12 @@ The app must `.extend(nextSteps())` for a command that uses it: TypeScript rejec
 After the invocation completes or fails, `nextSteps()` prints a `Next steps:` block to stderr as plain text, even under [`json()`](/docs/modules/extensions/json).
 
 - On a failure, `onError` steps come first, then the steps the action added before it failed. In `execute()`, the block follows the error message.
-- Nothing is printed when there are no steps, or when a flag handler such as `--help` took over.
+- Nothing is printed when there are no steps, or when a flag handler or `noAction` hook handled the invocation.
 - Under [`run()`](/docs/api/crust#runpath-input-options), the block is captured in `outcome.stderr`.
 
 ### Command lines
 
-Each step renders as shell-quoted argv from the target command's [Command Snapshot](/docs/api/types#commandsnapshot) (flags first, then positionals in declaration order). `--` is inserted when needed to separate subcommands, `-`-prefixed positionals, or [`"afterDoubleDash"`](/docs/guide/arguments-and-flags#only-after---) arguments.
+Each step renders as shell-quoted argv (flags first, then positionals in declaration order), inserting `--` when needed to separate subcommands, `-`-prefixed positionals, or [`"afterDoubleDash"`](/docs/guide/arguments-and-flags#only-after---) arguments.
 
 ### Skipped steps
 
@@ -57,7 +57,6 @@ Each definition is looked up in the application by identity: a [`.as()`](/docs/a
 
 ## Limitations
 
-- Steps print after failures in the action, in validation, and in Context setup. Routing failures (an unknown command), argv syntax errors (a missing flag value), and invalid typed `run()` input fail earlier, so no steps print for them; [`didYouMean()`](/docs/modules/extensions/did-you-mean) covers unknown commands.
+- Steps print after failures in hooks, validation, Context setup, or the action. Routing failures (an unknown command), argv syntax errors (a missing flag value), and invalid typed `run()` input fail earlier, so no steps print for them; [`didYouMean()`](/docs/modules/extensions/did-you-mean) covers unknown commands.
 - A `false` value for a boolean flag that is not negatable has no command-line spelling and is left out; with an `env` binding, or on a `required` flag, the step is skipped instead. Make the flag `negatable: true` to print `--no-<name>`.
 - The root command has no definition, so it cannot be a step.
-- Looking a definition up builds the commands it searches; if one's recipe throws, the step is skipped with that error as the note.

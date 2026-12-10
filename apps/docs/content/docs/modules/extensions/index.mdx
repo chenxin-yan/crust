@@ -16,14 +16,11 @@ npm install @crustjs/extensions
   ../../../../examples/modules/extensions/index.ts
 </include>
 
-Register Extensions on the root builder, in any order: the built-ins behave the same whatever the `.extend()` order.
-
-- Hooks of one kind, such as `preRun` and `onError`, run in registration order (see [Hooks](/docs/guide/extensions#hooks)), and so do [contributed sections](/docs/api/types#extensionsectioncontribution).
-- Types and naming constraints are part of the [Extension contract](/docs/api/types#extension-types).
+Register Extensions on the root builder. Built-in flag handlers and error renderers (including `help()` and `json()`) are order-independent, while hooks of one kind (such as `preRun` and `onError`; see [Hooks](/docs/guide/extensions#hooks)) and [contributed documentation sections](/docs/api/types#extensionsectioncontribution) follow `.extend()` order. Types and naming constraints are part of the [Extension contract](/docs/api/types#extension-types).
 
 ## Exports
 
-A curated list of the runtime exports; the [package entry point](https://github.com/chenxin-yan/crust/blob/main/packages/extensions/src/index.ts) also exports each option type. Registering an Extension adds little startup cost: renderers, update checks, and typo suggestions load the first time they run.
+All 15 runtime exports from `@crustjs/extensions`, plus `prompts()` from `@crustjs/extensions/prompts`; the [package entry point](https://github.com/chenxin-yan/crust/blob/main/packages/extensions/src/index.ts) also exports option, model, and extension types. Registering an Extension adds little startup cost: renderers, update checks, and typo suggestions load the first time they run.
 
 | Export                                                                             | Contribution                                          |
 | ---------------------------------------------------------------------------------- | ----------------------------------------------------- |

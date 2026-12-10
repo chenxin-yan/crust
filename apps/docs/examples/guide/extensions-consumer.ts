@@ -7,7 +7,7 @@ export const webDocs = defineExtension("acme:web-docs").build(({ snapshot }) => 
 		//                                                            ^?
 		//                                                                  ^?
 		`# ${[snapshot.meta.name, ...path].join(" ")}`,
-		...sections.map((s) => `## ${s.title}\n${s.body}`),
+		...sections.map((s) => `## ${s.title}\n\n${s.body}`),
 	]);
 	return [{ path: "web-docs/docs.md", content: lines.join("\n\n") }];
 });

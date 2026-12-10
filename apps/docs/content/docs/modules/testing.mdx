@@ -58,7 +58,7 @@ Pass `provide` with Context doubles (such as [`.of()`](/docs/guide/contexts#repl
 await captureExecute(app, ["ps"], { provide: [engine.of(fakeEngine)] });
 ```
 
-Because the environment and working directory belong to the process, only one run at a time may replace them: a call with `env` or `cwd`, or `withEnv()`, fails (rejects, or throws synchronously for `runInteractive()`) while another run is active. A run without them that starts during a replacement sees the replaced environment and directory. Run these tests sequentially (Vitest runs tests in one file in order unless marked `concurrent`). For `runInteractive()`, the replacement lasts until `done` settles; if a test can fail before awaiting `done`, call `cancel()` and await `done` in `afterEach`. An action that ignores `signal` keeps the replacement until it returns. For redirecting config and state directories in tests, see [Storage paths](/docs/modules/store#storage-paths).
+Because `process.env` and `cwd` are process-wide, only one run at a time may override them: a concurrent call with `env`, `cwd`, or `withEnv()` fails (rejecting, or throwing synchronously for `runInteractive()`). Run these tests sequentially. For `runInteractive()`, the override stays active until `done` settles, so call `cancel()` and await `done` in `afterEach` if a test can fail early. To redirect config and state directories in tests, see [Storage paths](/docs/modules/store#storage-paths).
 
 <auto-type-table path="../../../../../packages/testing/src/capture.ts" name="CaptureOptions" />
 

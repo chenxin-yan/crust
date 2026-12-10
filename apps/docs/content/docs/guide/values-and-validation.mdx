@@ -34,7 +34,7 @@ The `number` type converts `1.5` before the Command Action runs, so `flags.secon
 | `path`    | `string`, absolute: `~` expanded and resolved against the working directory |
 | `json`    | `unknown`, the parsed token                                                 |
 
-With a built-in type, Crust also handles presence: `required` rejects a missing value, `default` fills one in, and `multiple` or `variadic` collects several. See [Arguments and Flags](/docs/guide/arguments-and-flags).
+With a built-in type, Crust also handles presence: `required` rejects a missing value, `default` fills one in, and `multiple` or `variadic` collects several. Flags also have flag-only [`count`](/docs/guide/arguments-and-flags#numbers-and-counts) and [`exclusive`](/docs/guide/arguments-and-flags#one-of-several-flags) types. See [Arguments and Flags](/docs/guide/arguments-and-flags).
 
 ## Custom parsing
 
@@ -43,17 +43,17 @@ With a built-in type, Crust also handles presence: `required` rejects a missing 
 </include>
 
 ```sh
-$ deploy --regions us,eu
-deploying to us and eu
+$ deploy --timeout 30s
+timeout: 30000ms
 $ deploy
-deploying to the default region
+timeout: 5000ms
 ```
 
-`parse` takes the raw string and its return type becomes the action value. Here it returns `string[]`, and the flag is neither required nor defaulted, so the action receives `string[] | undefined`.
+`parse` takes the raw string and its return type becomes the action value. Here `parseDuration` returns `number`, and the flag is neither required nor defaulted, so the action receives `number | undefined`.
 
 - Only `type: "string"` definitions accept `parse`.
 - It runs after `choices` is checked, once per value for `multiple` and `variadic`, and on a declared `default` too. When the command line fails to parse, a flag's supplied values may be converted again for [`onError` hooks](/docs/api/errors#rendering-in-execute), so don't rely on `parse` for a once-only side effect.
-- To reject a value, throw; the error is reported as `Failed to parse --regions: <message>`.
+- To reject a value, throw; the error is reported as `Failed to parse --timeout: <message>`.
 
 ## Schema-backed definitions
 
@@ -86,32 +86,25 @@ A schema definition cannot also set `parse`, `choices`, `default`, or `required`
 | Allowed values | `choices: ["a", "b"]`                     | `z.enum(["a", "b"])`              |
 | Range or shape | `type: "integer"`, `min: 1`, `max: 65535` | `.int().min(1).max(65535)`        |
 
-Help, man pages, skills, the `--llms` index, and MCP read these rules back: a schema that synchronously rejects a missing value marks its argument or flag required, and the `enum` and `default` of its input JSON Schema show as choices and the default. To learn requiredness, the schema is called with a missing value whenever documentation is built (help, `snapshot()`, man pages, skills, `--llms`, MCP) or an action or hook reads `command.args` or `command.flags`, so its transforms must not have side effects.
+Documentation tools (help, man pages, skills, `--llms`, MCP) read `enum`, `default`, and requiredness back from the schema by probing it with a missing value, so schema transforms must not have side effects.
 
 `z.coerce.number()` reads a blank value (`--port ""`) as `0`, and `0x10` as a number, where `type: "number"` rejects them. To reject blanks, write `z.string().trim().min(1).pipe(z.coerce.number())`.
 
-For the scalar port argument above, omission passes `undefined` to the schema. `.default(3000)` substitutes the default; replacing it with `.optional()` preserves `undefined` and infers `number | undefined`. Without either, this number schema rejects omission. Other schemas may handle `undefined` differently; an omitted variadic argument receives `[]`.
-
 ### What the schema receives
 
-- An argument omits `type`. The schema receives `string | undefined`, or `string[]` with `variadic`.
-- A flag keeps `type: "string"` or `type: "boolean"` so the parser knows whether a value token follows. The schema receives `string | undefined` or `boolean | undefined`, or `string[] | undefined` / `boolean[] | undefined` with `multiple` (omitted `multiple` flags receive `undefined`, unlike omitted variadic arguments which receive `[]`).
-- A flag with `type: "json"` takes one value token, parses it as JSON, and hands the schema the parsed value, or `undefined` when omitted. It cannot set `multiple`.
-- Values from a flag's `env` variable and from typed `run()` input arrive in the same shapes. A json flag's `run()`, `--input`, or MCP value is the JSON value itself, so a JSON string stays a string and is not parsed. A value that is not JSON data, such as a `Date`, a bigint, or a `URL`, is a `PARSE` error even when the schema's input type allows it.
+- **Arguments** omit `type` and receive `string | undefined`, or `string[]` when `variadic` (omitted variadic arguments receive `[]`).
+- **Flags** keep `type: "string"` or `type: "boolean"` so the parser knows whether a value token follows, and receive `string | undefined` or `boolean | undefined` (or an array / `undefined` with `multiple: true`).
+- **`type: "json"` flags** parse one value token as JSON (no `multiple`) and hand the schema the parsed JSON value, or `undefined` when omitted. Values from `env` and structured `run()` input arrive in the same shapes.
 
-TypeScript checks the schema's input type against these shapes. For a string flag, `z.number()` is a compile error; use `z.coerce.number()` or a string-starting pipeline like `z.string().transform(...)`. A narrower input like `z.enum(["a", "b"])` is allowed, and whether the schema accepts `undefined` decides requiredness. For a `json` flag, the schema must accept JSON values (so `z.object(...)` works while `z.date()` is a compile error), and typed `run()` input uses the schema's input type.
-
-See [`ArgDef`](/docs/api/types#argdef) and [`FlagDef`](/docs/api/types#flagdef) for the full contracts.
+TypeScript checks that the schema's input type accepts what the parser supplies—so for a string flag, use `z.coerce.number()` rather than `z.number()`, and for a `json` flag, use JSON-compatible types rather than `z.date()`. See [`ArgDef`](/docs/api/types#argdef) and [`FlagDef`](/docs/api/types#flagdef) for the full contracts.
 
 ## What gets checked, and when
 
 ### At compile time
 
-<include lang="ts">../../../examples/guide/types-schema.ts#compile-time</include>
+TypeScript rejects an async `parse`, a `type` on a schema argument, and any schema whose input type doesn't match the value the parser supplies; see [`.args()`](/docs/api/crust#argsdefs) and [`.flags()`](/docs/api/crust#flagsflags).
 
-These lines continue `serve.ts` and only construct definitions. TypeScript rejects an asynchronous `parse`, a `type` on a schema argument, and a schema that cannot accept the value the parser hands it, and accepts `type: "string"` or `type: "json"` on a schema flag; see the [`.args()`](/docs/api/crust#argsdefs) and [`.flags()`](/docs/api/crust#flagsflags) contracts.
-
-TypeScript also infers the action value. For `type` or `parse`, it is the converted type, `T | undefined` unless `required` or `default` is set, and an array with `multiple` or `variadic`. For a schema, it is the schema's output type, which already reflects its defaults and optionality.
+TypeScript also infers the action value. For `type` or `parse`, it is the converted type (`T | undefined` unless `required` or `default` is set, and an array with `multiple` or `variadic`). For a schema, it is the schema's output type, which already reflects its defaults and optionality.
 
 ### At runtime
 
@@ -133,7 +126,7 @@ Conversion and `parse` failures use the `PARSE` code; schema failures use `VALID
 
 ## Command results
 
-A command can declare what its action returns with `.output(schema)`, using the same Standard Schema libraries. Declare it before `.action()`:
+A command can declare what its action returns with `.output(schema)`, using the same Standard Schema libraries. Usually declared before `.action()` (calling it after still checks the action's return type):
 
 <include lang="ts" meta='title="whoami.ts" twoslash'>
   ../../../examples/guide/types-output.ts
@@ -144,4 +137,4 @@ A command can declare what its action returns with `.output(schema)`, using the 
 - **Rejected results:** fail with the `OUTPUT` code: `execute()` exits `1` and `run()` returns a failed outcome. This is a bug in the command, not in the user's input.
 - **Tooling:** the command's snapshot carries the output as JSON Schema in `outputSchema` when the schema can produce it. Zod 4.2+ and ArkType 2.1.28+ can; Valibot needs `toStandardJsonSchema()` from `@valibot/to-json-schema`, and an Effect schema needs [`standardSchema()`](/docs/modules/effect#schemas) from `@crustjs/effect`.
 
-Without `.output()`, results are neither validated nor described. See [`.output()`](/docs/api/crust#outputschema).
+For compile-time result typing (and optional JSON Schema publication) without runtime validation, pass [`declareOutput<T>()`](/docs/api/crust#declareoutputtjsonschema) to `.output()`. Without `.output()`, results are neither validated nor described. See [`.output()`](/docs/api/crust#outputschema).

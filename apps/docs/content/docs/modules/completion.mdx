@@ -93,7 +93,7 @@ command.flags({
 // my-cli build --target <Tab> offers browser, bun, and node
 ```
 
-String `choices` become candidates, and so does the string `enum` of a flag's schema. Choices that start with a letter or digit and hold only letters, digits, and `_ . + : @ / -` are written into the scripts. A definition with any other choice, such as `"free tier"`, is completed like one with a [`complete`](#live-values) function: the script asks the CLI, which answers with the choices, and the shell inserts the value quoted (`free\ tier`). `path` and unconstrained `string` values use file completion where supported, while `url` and `json` values do not. PowerShell offers file names wherever a value has no candidates.
+String `choices` and string `enum` schemas become candidates. Simple choices are written directly into the scripts; choices with spaces or special characters (such as `"free tier"`) are completed dynamically through the CLI like a [`complete`](#live-values) function and shell-quoted. `path` and unconstrained `string` values use file completion where supported, while `url` and `json` values do not. PowerShell offers file names wherever a value has no candidates.
 
 Boolean and `count` flags do not consume a value. Hidden flags, hidden commands, and their descendants are omitted.
 

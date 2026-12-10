@@ -34,11 +34,9 @@ Add subcommands in either way, or mix both in one app:
 Crust reads a command line from the left to choose the command that runs:
 
 - **Subcommand names choose the command.** `tool build` runs `build`. A subcommand's name or alias always wins.
-- **The command that runs reads every flag, wherever it was typed.** `tool -c prod build` and `tool build -c prod` are the same: `build` reads `-c`. A subcommand may reuse a letter its parent uses for something else; the meaning of the command that runs applies.
-- **A flag only a subcommand knows goes after its name.** Before the name, Crust can't tell whether the flag takes a value, so `tool --minify build` fails with `Unknown flag "--minify"; flags of subcommand "build" go after its name`. A flag the command that runs doesn't know is the same `Unknown flag` error on either side of its name.
-- **A reused spelling takes a value at every level or at none.** A parent's `-c <file>` and a subcommand's boolean `-c` would split `tool -c a.txt build` differently from `tool build -c a.txt`. This is a [definition check](/docs/api/crust#definition-checks): a `DEFINITION` error from source and in `crust build`.
-- **A command's action is its default.** `tool` alone runs the root's `.action()`, if it has one. Words that name no subcommand are the action's [arguments](/docs/guide/arguments-and-flags#arguments) when it declares any, and an [unknown command](#unknown-commands) when it declares none.
-- **A group shows its help.** With [`help()`](/docs/modules/extensions/help) installed, `tool` alone prints its help and exits `0`, even when a required flag is unset; without `help()`, it fails with `Missing command. Available: build` and exit code `2`. Anything typed after a group's name is checked like any command's input first, so `tool --level bogus` is a usage error.
+- **Flags belong to the command that runs.** Flags known at the parent level may appear before or after the subcommand name (`tool -c prod build` and `tool build -c prod` are identical); a flag only the subcommand knows must come after its name. Reusing a parent's spelling at a subcommand is allowed only if both take a value or neither does (enforced by [definition checks](/docs/api/crust#definition-checks)).
+- **A command's action is its default.** `tool` alone runs the root's `.action()`, if it has one. Words that name no subcommand become the action's [arguments](/docs/guide/arguments-and-flags#arguments) when it declares any, or an [unknown command](#unknown-commands) when it declares none.
+- **A group shows its help.** With [`help()`](/docs/modules/extensions/help) installed, `tool` alone prints its help and exits `0`, even when a required flag is unset; without `help()`, it fails with `Missing command. Available: build` (exit `2`). Anything typed after a group's name is validated first.
 
 ## Grow in one file
 
@@ -147,10 +145,8 @@ Global options:
   -h, --help                   Show help
 ```
 
-- A group changes documentation only: help and [man pages](/docs/modules/man) list both kinds, and the [`--llms` index](/docs/modules/extensions/schema) lists flag groups. Routing, parsing, and types are the same as with `.add()`, `.command()`, and `.flags()`.
-- The parent decides the group, so one definition can sit in different groups under different parents.
-- Command groups come in code order, then "Additional commands": the ungrouped ones and those Extensions add. Flags: the command's own ungrouped ones, the flag groups in code order, then "Global options", the flags it does not declare itself (a Context's, or a recursive Extension's), which cannot be grouped. A root-only Extension flag, such as `--version`, is listed with the root's own.
-- `examples` are listed right after the usage line in help, and in man pages, skills, and the `--llms` index. The root takes them in `new Crust()` metadata.
+- Groups affect documentation only (routing, parsing, and types are unchanged), and the parent decides the group so one definition can appear under different headings.
+- Help lists command groups in code order before "Additional commands", and lists ungrouped local flags before flag groups and "Global options". `examples` appear right after usage. See [`.group()`](/docs/api/crust#grouptitle-block) for full ordering and tooling rules.
 
 ## Documentation sections
 
@@ -188,7 +184,7 @@ Exit codes:
   ../../../examples/guide/commands-split-files/script.ts
 </include>
 
-`run()` resolves to an outcome with captured `stdout` and `stderr`. Check `status` before reading `result`.
+`run()` resolves to an outcome with captured `stdout` and `stderr`, plus `status` (`"completed"`, `"handled"`, or `"failed"`). Check `outcome.status` to handle failures (like above) or narrow before reading `outcome.result`.
 
 Unlike `.execute()`, it never renders errors or sets `process.exitCode`. Flags the input omits fall back to their `env` variables in `process.env`, as on the command line; a test isolates a call from the caller's shell with [`withEnv()`](/docs/modules/testing#withenvenv-fn). See the [`run()` reference](/docs/api/crust#runpath-input-options) for input rules and [Testing](/docs/guide/testing) for tests.
 
@@ -202,12 +198,9 @@ To report progress to programs while a command works, write its action as an `as
 
 Events are for programs: Crust never prints them. A terminal user sees only the action's `stdout(text)` and `stderr(text)`.
 
-- **Delivery:** each event goes live to the selected [renderer's](/docs/guide/extensions#renderers) `event`, if any, then to `options.onEvent` of `run()` or `execute()`. The action pauses at each `yield` until both return, and until the promise an async `onEvent` returns resolves.
-- **Outcome:** `run()` collects every event in `outcome.events`, typed from the yields, whether the command completes or fails mid-stream. Ordinary actions have no `events`.
-- **Cancellation:** when the invocation's `signal` aborts, Crust closes the generator at its next `yield`, so its `finally` blocks run, and the invocation fails with the abort reason. Pass `signal` to the work between yields to stop sooner.
-- **Throwing consumers:** a throwing renderer `event`, or an `onEvent` that throws or rejects, closes the generator the same way and fails the invocation.
-- **Failed cleanup:** if closing the generator throws, the invocation fails with a `SuppressedError` (`error`: the cleanup failure, `suppressed`: the original), as with a failed [Context disposal](/docs/api/errors#propagation-boundaries). A cancelled invocation keeps its [cancellation exit status](/docs/guide/error-handling#exit-status).
-- **Only a returned generator streams:** an action streams only when it directly returns an async generator (such as `async function*`); forward another generator with `return yield* watch()`. Returning one from a plain `async` function treats the generator as the result.
+- **Delivery and outcome:** each event goes live to the selected [renderer's](/docs/guide/extensions#renderers) `event` and then to `options.onEvent`, pausing at each `yield` until both finish. `run()` collects all yielded events in `outcome.events` (typed from the yields), even if the command fails mid-stream.
+- **Cancellation and errors:** aborting `signal`—or a throwing renderer `stream`, renderer `event`, or `onEvent`—closes the generator (running its `finally` blocks) and fails the invocation. Pass `signal` to work between yields to stop sooner. See [propagation boundaries](/docs/api/errors#propagation-boundaries) and [`Renderer`](/docs/api/types#renderer) for cleanup and error-wrapping details.
+- **Direct generators only:** an action streams only when it directly returns an async generator (such as `async function*`); forward another generator with `return yield* watch()`. Returning one from a plain `async` function treats the generator as the result.
 
 ## Unknown commands
 

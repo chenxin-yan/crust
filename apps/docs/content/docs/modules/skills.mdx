@@ -12,6 +12,8 @@ An installed skill saves an agent the discovery calls, and the agent still runs 
 npm install @crustjs/skills
 ```
 
+The package has a peer dependency on `@crustjs/core`.
+
 ## Packaged skills workflow
 
 <include lang="ts">../../../examples/modules/skills.ts#write</include>
@@ -57,7 +59,7 @@ my-cli skills repair
 
 `--scope` accepts `project` or `global`. With `--all`, scope comes from `--scope`, then `defaultScope`, then `global`; otherwise an interactive run prompts when neither setting is supplied.
 
-Each flag answers its prompt, and whatever is left is asked: `--skill <name>` (repeatable) skips the skill prompt, `--agent <id>` (repeatable, `install` only) skips the agent prompt, and `--scope` skips the scope prompt. Agent ids are listed under [supported agents](#supported-agents); an agent that reads the shared folder at that scope is accepted and needs no link of its own. With `--agent`, a directory the skill does not own is skipped with a warning instead of a confirmation. An unknown agent or skill, or `--all` together with `--agent` or `--skill`, is a usage error.
+Each flag answers its prompt, and whatever is left is asked: `--skill <name>` (repeatable) skips the skill prompt, `--agent <id>` (repeatable, `install` only) skips the agent prompt, and `--scope` skips the scope prompt. Agent ids are listed under [supported agents](#supported-agents); an agent that reads the shared folder at that scope is accepted and needs no link of its own. With `--all` or `--agent`, a directory the skill does not own is skipped with a warning instead of a confirmation. An unknown agent or skill, or `--all` together with `--agent` or `--skill`, is a usage error.
 
 - **Install is additive.** It always links the shared folder, then the selected agents, and never removes links. Interactively, it asks which skills (when more than one is packaged) and which agents, and confirms before overwriting each directory it does not own. The agent prompt lists only agents that need their own link at that scope, those [detected](#supported-agents) and those already holding one of the skills, and is skipped when there are none. `--all` links the shared folder and all of them.
 - **Uninstall removes selected links.** It lists the skills linked at the chosen scope, with nothing preselected, and removes the shared link and every owned agent link of the selected ones. `--all` or `--skill` skips the prompt.
@@ -69,13 +71,13 @@ Each flag answers its prompt, and whatever is left is asked: `--skill <name>` (r
 
 <include lang="ts">../../../examples/modules/skills.ts#files</include>
 
-`skillFiles()` adds the build hook of `skills()` and nothing else: `crust build` writes the generated skill and authored `extras` under `skills/`, and the CLI gets no `skills` command, no link repair before commands, and no `Agent skills` section. A bundle that `crust build` produces carries neither the renderer nor the code that manages links.
+`skillFiles()` adds the build hook of `skills({})` and nothing else: `crust build` writes the generated skill and authored `extras` under `skills/`, and the CLI gets no `skills` command, no link repair before commands, and no `Agent skills` section. A bundle that `crust build` produces carries neither the renderer nor the code that manages links.
 
-Choose it when something other than the CLI owns the links into agent directories, such as a package manager that links `skills/<name>` from the files it installed (Nix with Home Manager, for example). With `skills()`, the CLI would offer to write links there and would repair them before commands.
+Choose it when something other than the CLI owns the links into agent directories, such as a package manager that links `skills/<name>` from the files it installed (Nix with Home Manager, for example). With `skills({})`, the CLI would offer to write links there and would repair them before commands.
 
-- It takes the `extras`, `name`, `description`, and `generated` options of [`skills()`](#enable-discovery-and-installation), with the same meaning.
-- The files are the ones `skills()` writes, [artifacts](/docs/modules/crust#extension-artifacts) owned by `crust:skills` and shipped beside the CLI. The generated skill documents the application's commands, so it has no `skills` command to list.
-- `skillFiles` has the id of `skills`: `only: [skillFiles]` limits a [command section](#command-sections) to the skills renderer. Register one of the two: the later registration replaces the earlier one whole, so `skills()` after `skillFiles()` ignores the options given to `skillFiles()`, and `skillFiles()` after `skills()` removes the command, link repair, and help section.
+- It takes the `extras`, `name`, `description`, and `generated` options of [`skills({})`](#enable-discovery-and-installation), with the same meaning.
+- The files are the ones `skills({})` writes, [artifacts](/docs/modules/crust#extension-artifacts) owned by `crust:skills` and shipped beside the CLI. The generated skill documents the application's commands, so it has no `skills` command to list.
+- `skillFiles` has the id of `skills`: `only: [skillFiles]` limits a [command section](#command-sections) to the skills renderer. Register one of the two: the later registration replaces the earlier one whole, so `skills({})` after `skillFiles()` ignores the options given to `skillFiles()`, and `skillFiles()` after `skills({})` removes the command, link repair, and help section.
 
 ## Link lifecycle and ownership
 
@@ -105,12 +107,7 @@ A link is Crust-owned when its textual target ends in `skills/<name>`; shared an
 
 ## Supported agents
 
-```text
-project: .agents/skills/<name>
-global:  ~/.agents/skills/<name>
-```
-
-Universal targets, such as codex, cline, and pi, read the shared folders at both scopes and never need a link of their own. Additional targets, such as claude-code, use an agent-specific location in at least one scope (cursor, for example, shares `.agents/skills` only at project scope). An agent without a global directory, such as eve, is available only at project scope; naming it at global scope is an error.
+Universal targets, such as codex, cline, and pi, read the shared folders (`.agents/skills` / `~/.agents/skills`) at both scopes and never need a link of their own. Additional targets, such as claude-code, use an agent-specific location in at least one scope (cursor, for example, shares `.agents/skills` only at project scope). An agent without a global directory, such as eve, is available only at project scope; naming it at global scope is an error.
 
 An additional agent is detected when the folder containing its global skills directory exists, such as `~/.claude` for `~/.claude/skills`. Project folders, the home directory itself, and the shared `~/.agents` do not count.
 
@@ -126,7 +123,11 @@ const status = await getSkillStatus({ name: "my-cli", sourceDir });
 await uninstallSkill({ name: "my-cli" });
 ```
 
-`installSkill()` links the shared `.agents/skills/<name>` first and reports it as `shared`, then links each requested agent's own folder to it; omitted `agents` means the detected agents. A shared link it may not overwrite throws `SkillConflictError` without `details.agent`, and no agent link is made. `getSkillStatus()` reports `linked`, `dangling`, `conflict`, or `absent` per agent directory. A link is `linked` when it leads to the given `sourceDir`, directly or through another link, such as an agent directory that links to `.agents/skills/<name>`; real paths are compared. `uninstallSkill()` removes only owned links, including dangling ones; with `agents` it removes only those agents' own links and keeps the shared link, which other agents read. Only missing paths (`ENOENT`) count as absent; permission and other filesystem failures reject. Each result lists one entry per agent with its effective `scope` and status.
+- `installSkill()` links the shared folder first (reported as `shared`), then links each requested agent's own folder to it; omitting `agents` targets the detected agents. A shared-link conflict throws `SkillConflictError` without `details.agent`, and no agent link is made.
+- `getSkillStatus()` reports `linked`, `dangling`, `conflict`, or `absent` per agent directory; omitting `agents` checks all agents available at that scope. A link counts as `linked` when it resolves to `sourceDir` (directly or through the shared link).
+- `uninstallSkill()` removes only owned links (including dangling ones); omitting `agents` targets all agents available at that scope and removes the shared link too, whereas passing `agents` removes only those agents' own links and keeps the shared link.
+
+Each result lists one entry per agent with its effective `scope` and status. Filesystem errors other than missing paths reject.
 
 <auto-type-table path="../../../../../packages/skills/src/types.ts" name="InstallSkillOptions" />
 
@@ -142,11 +143,9 @@ await uninstallSkill({ name: "my-cli" });
 
 <include lang="ts">../../../examples/modules/skills.ts#sections</include>
 
-Each command file gives the command's description, its deprecation and its aliases, then its usage, its `examples` under `## Examples`, its arguments, and its flags; a flag with a `valueName` shows it with its last spelling, such as `` `--memory <bytes>` ``. A required argument or flag includes one whose schema rejects a missing value.
+Each command file under `commands/` renders the command's description, deprecation notice, and aliases, followed by custom command metadata `sections` as `## Title` blocks. Runnable commands then render `## Usage`, `## Examples`, `## Arguments`, `## Flags`, and `## Output` (when an output JSON Schema is present), followed by `## Subcommands` and navigation. Non-runnable group commands omit Usage, Arguments, Flags, and Output (keeping `## Examples` if any, `## Subcommands`, and navigation).
 
-Command metadata sections render as `## Title` blocks in each command's file under `commands/`. Passing the `skills` factory in `only` limits a section to the skills renderer.
-
-A `literal` section's body is a fenced code block, fenced with more backticks than the body holds. Sections with the same exact title share one heading and join their bodies, as a code block when any of them is `literal`. See [`CommandSectionInput`](/docs/api/types#commandsectioninput) for audience rules.
+A flag with a `valueName` shows it with its last spelling, such as `` `--memory <bytes>` ``, and required arguments/flags include ones whose schema rejects a missing value. Passing the `skills` factory in `only` limits a section to the skills renderer. A `literal` section's body renders as a fenced code block (fenced with more backticks than the body holds); sections with the same exact title share one heading and join their bodies, as a code block when any of them is `literal`. See [`CommandSectionInput`](/docs/api/types#commandsectioninput) for audience rules.
 
 ## Name validation
 

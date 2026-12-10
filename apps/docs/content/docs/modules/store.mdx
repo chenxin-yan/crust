@@ -14,7 +14,7 @@ npm install @crustjs/store
 
 <include lang="ts">../../../examples/modules/store.ts#store</include>
 
-Field types, defaults, and `required` determine the state type. `createStore()` resolves `<dirPath>/<name>.json` once; `dirPath` must be absolute (on Windows, with a drive or a UNC share: `\dir` depends on the current drive), and `name` cannot contain path separators or end in `.json`. Each name is an independent file, so use one store per file, such as `config` and `auth`. The store keeps a copy of each field definition: changing the `fields` object afterwards does not change the store.
+Field types, defaults, and `required` determine the state type. `createStore()` resolves `<dirPath>/<name>.json` once; `dirPath` must be absolute (with a drive letter or UNC share on Windows), and `name` cannot contain path separators or end in `.json`. Use one store per file (such as `config` and `auth`). Field definitions are snapshotted at creation time.
 
 A store like this one replaces its whole file on every `write()`. To change parts of a file that several processes share, pass a [lock](#locks): the store then has `update()` and `patch()` too.
 
@@ -33,82 +33,71 @@ A store like this one replaces its whole file on every `write()`. To change part
 
 <auto-type-table path="../../../../../packages/store/src/types.ts" name="Store" />
 
-- `read()` and mutations convert number text, and the boolean text `"true"`, `"1"`, `"false"` and `"0"`; any other text in a boolean field fails with `Expected boolean`, as non-numeric text fails a number field. Persisted falsy values are kept.
-- Mutations write tab-indented JSON ending in a newline, or with a [`format`](#formats) exactly what its `stringify` returns.
-- Malformed JSON and non-object roots reject with `PARSE`. They never fall back to defaults; `write()` replaces such a file.
-- The store reads only a regular file, or a symbolic link to one (a [strict lock](#strict-lock) refuses links). A directory, FIFO, or device at the path rejects with `PATH` at once, without waiting for a writer. A file larger than 16 MiB rejects with `PATH` too, and the store stops reading at the limit: it was not read, so a `write()` that keeps unknown keys does not replace it; a mutation that would write more than 16 MiB rejects with `VALIDATION` and leaves the file as it was. A leading byte order mark, which some Windows editors save, is ignored.
-- Writes are atomic: the store writes to a temporary file next to the store file, flushes it to disk, and renames it into place. On Unix, the store directory is flushed after a rename or `reset()` (a failed directory flush rejects with `IO`). On Windows, a read or a rename blocked by another process holding the file open is retried for up to 2 seconds.
-- On Unix, a write keeps the replaced file's owner and, unless `access` sets file bits, its mode.
+- `read()` and mutations coerce numeric strings and the boolean strings `"true"`, `"1"`, `"false"`, and `"0"`; other text fails validation. Persisted falsy values are kept.
+- Mutations write tab-indented JSON ending in a newline (or the custom [`format`](#formats) output). A leading UTF-8 BOM is ignored on read.
+- Malformed JSON and non-object roots reject with `PARSE` (never falling back to defaults); `write()` replaces such a file.
+- Store files must be regular files (or symlinks to regular files unless using a [strict lock](#strict-lock)) under 16 MiB: reading a non-regular file or one larger than 16 MiB rejects with `PATH` (without reading past the limit). A mutation whose serialized output exceeds 16 MiB rejects with `VALIDATION` (an issue with `path: ""`) and leaves the file untouched.
+- Writes are atomic (temp file, flush, rename), flushing the parent directory on Unix after rename or `reset()` (`IO` on failure) and retrying busy reads/renames for up to 2 seconds on Windows. On Unix, writes preserve existing ownership and mode (unless `access` sets mode bits).
 - `store.filePath` is the file's absolute path.
 
 ### Reading without throwing
 
-`read()` returns the defaults when there is no file, so it cannot tell a file that is absent from one that holds nothing. `safeRead()` reports which it found:
+`read()` returns defaults when no file exists, so it cannot distinguish a missing file from an empty one. `safeRead()` reports what it found:
 
 <include lang="ts">../../../examples/modules/store.ts#safe-read</include>
 
-| `status`    | When                                                                                                                                                                                                   |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `"missing"` | Nothing is at the path.                                                                                                                                                                                |
-| `"valid"`   | There is a file and `read()` accepts it. `config` is what `read()` returns.                                                                                                                            |
-| `"invalid"` | There is a file and `read()` rejects it, or the path cannot be read: a link to nothing, a directory, no permission. `error` is the [`CrustStoreError`](#errors) `read()` throws, or one that says why. |
+| `status`    | When                                                                                                                                                            |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"missing"` | Nothing exists at the path.                                                                                                                                     |
+| `"valid"`   | A file exists and `read()` accepts it; `config` holds the result.                                                                                               |
+| `"invalid"` | A file exists and `read()` rejects it, or the path cannot be read (dangling symlink, directory, no permission); `error` holds the [`CrustStoreError`](#errors). |
 
-A field with `required: true` must be in the file: without it the file is `"invalid"`, where an optional field would read as `undefined`. Its type has no `undefined`, mutations reject leaving it out, and it cannot also have a `default`. `read()` rejects a missing file for such a store, with the same `VALIDATION` error as a file without the field; `safeRead()` is how to tell them apart. Keys the store does not declare never make a file invalid.
+A core field with `required: true` must be present in the file (cannot also set `default`; its type excludes `undefined`, and omitting it in a mutation or reading a missing file rejects with `VALIDATION`). Use `safeRead()` to distinguish a missing file from an invalid one. Undeclared keys never make a file invalid.
 
 ## Locks
 
-A store without a lock only replaces or removes its whole file. Each `write()` is atomic, so a reader always sees a complete file, and of two writers the last one wins. That is all a file needs when your CLI writes it whole, such as a saved preference or a cache.
-
-Changing part of a file is different: `update()` and `patch()` read the file, change it, and write it back, and a second process doing the same in between would lose one of the changes. So they exist only on a store with a lock, which you import and pass as `lock`:
+An unlocked store only replaces (`write()`) or deletes (`reset()`) its whole file atomically—last writer wins, and locking code is omitted from bundles. To modify parts of a shared file safely across processes, pass a `lock` to enable `update()` and `patch()`:
 
 <include lang="ts">../../../examples/modules/store.ts#lock</include>
 
-| Lock           | For                                                                                 |
-| -------------- | ----------------------------------------------------------------------------------- |
-| `fileLock()`   | A file several processes change, such as a config file. A stuck lock is taken over. |
-| `strictLock()` | A file that must never lose an update and must stay private, such as credentials.   |
+| Lock           | For                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------- |
+| `fileLock()`   | Files shared by multiple processes, such as config files. Stuck locks are taken over. |
+| `strictLock()` | Private files that must never lose an update, such as credentials.                    |
 
-A store that takes no lock is bundled without the locking code, the mutation queue, `update()` and `patch()`.
-
-`lock` takes only these two values, from the same copy of `@crustjs/store` that `createStore` comes from. Anything else is rejected with `DEFINITION`, so a store that was asked to lock never runs without one.
+`lock` accepts only `fileLock()` or `strictLock()` from the same `@crustjs/store` instance (anything else throws `DEFINITION`).
 
 <auto-type-table path="../../../../../packages/store/src/types.ts" name="LockedStore" />
 
-- `update()` rejects without calling `fn` when current state is invalid or a required value is missing. Use `write()` to initialize or `patch()` to repair.
-- Keys already in the file keep their order and new keys follow (except integer-like keys such as `"10"`, which JavaScript always lists first), so a file someone arranged by hand stays readable; `write()` of a store with `pruneUnknown` does not read the file and writes its keys in the order of `state`.
-- `write()`, `update()`, `patch()`, and `reset()` take an optional `{ signal }` last argument. Aborting it while the mutation still waits, behind earlier mutations of the same file or for its lock, rejects with `signal.reason` and changes nothing; once the mutation holds the lock, it runs to the end.
+- `update()` rejects without calling `fn` when current state is invalid or a required field is missing; use `write()` to initialize or `patch()` to repair.
+- Existing key order is preserved on mutations (except JS integer-like keys, which sort first); `write()` with `pruneUnknown: true` skips reading the file and writes keys in `state` order.
+- `write()`, `update()`, `patch()`, and `reset()` accept an optional `{ signal }` last argument. Aborting while queued or waiting for a lock rejects with `signal.reason` without writing; once the lock is held, the mutation runs to completion.
 
 ### Concurrency
 
-- On stores with a lock, `write()`, `update()`, `patch()`, and `reset()` on one file run one at a time, in call order, even across store instances in the same process. A failed mutation does not block the next one. `read()` is not queued; it always sees a complete file. A field `validate` or schema that awaits a mutation of the same file never settles: it waits behind the mutation that called it.
-- Each mutation also holds an advisory lock file, `<name>.json.lock`, created exclusively next to the store file, so parallel processes (`cli add & cli add`) keep every update. Waiters retry with a short backoff. With `fileLock()`, a lock whose process has exited is taken over right away, and any lock older than 10 seconds is taken over then, so a crashed or hung process never blocks the store for longer.
-- `fileLock()` has two limits. After a crash leaves a lock behind, two processes that start writing at the same instant can both take it, and one of their updates can be lost; the file is never corrupt. A mutation that runs longer than 10 seconds (a slow async `validate`, a suspended process) can lose its lock the same way.
-- A store without a lock takes none and waits for none: its `write()` and `reset()` run at once, also while a store with a lock holds the file's lock. Give every store of one file the same lock.
-- The lock is a lock file, not an OS lock (`flock`), and is tested on local disks only; on a network filesystem, it relies on exclusive create and on clocks that agree.
+- On locked stores, `write()`, `update()`, `patch()`, and `reset()` on one file run sequentially in call order across store instances in the same process (`read()` is not queued and always sees a complete file). Do not await a mutation of the same file inside a field validator or schema.
+- Each mutation holds an advisory lock file next to the store file (`<name>.json.lock`, or `<name>.<extension>.lock` with a custom [`format`](#formats)), so concurrent processes preserve every update. With `fileLock()`, locks from exited processes or older than 10 seconds are taken over automatically—a crash race or mutation lasting over 10 seconds can lose an update (though never corrupt the file); use [`strictLock()`](#strict-lock) if that is unacceptable.
+- Unlocked stores take no lock and do not wait for one—give every store accessing the same file the same lock. Locking uses lock files (not `flock`) and is tested on local filesystems only.
 
 ### Strict lock
 
-`strictLock()` is for a file that must not lose an update and must stay private, such as credentials. It turns on four guarantees together: the file's lock is never taken from a process that may still run, the store file may not be a symbolic link, the file must be yours and private, and its directory must be yours and not writable by anyone else.
+`strictLock()` is for private files that must never lose an update, such as credentials. It enforces four guarantees: safe lock takeover, no symlinked store files, private file ownership/permissions, and safe parent directories.
 
 <include lang="ts">../../../examples/modules/store.ts#strict</include>
 
-- **The lock is never taken from a process that may still run**, however long it holds it (never by age). A waiter takes over a lock only when the owner is provably dead: on Linux, within the same machine, boot, and PID namespace; on macOS and Windows, on the same platform and hostname (where two same-hostname machines sharing the directory can take over each other's lock). Unknown owners and other platforms are never taken over.
-- Otherwise a waiter retries until `strictLock({ timeoutMs })` (40 seconds by default), then rejects with `LOCK`, carrying `details.path`, `details.verdict` (`alive`, `unknown`, or `dead`), `details.owner`, and `details.manualStep` (stop every process using the directory and keep new ones from starting, including on other machines or containers, before deleting the named file; if unsure, leave it in place).
-- A store file that is a symbolic link is refused with `PATH` (`details.reason: "symlink"`) by every operation on every platform, and nothing is read or written through it. Remove the link yourself.
-- On Unix, an existing directory must be a real directory owned by the current user that group and other users cannot write to. Otherwise every operation rejects with `PATH` (`details.reason: "directory"`): a mutation before creating any file in it, and `read()` before reading, since a file in a directory others can write to may have been put there by them. A directory others can only read, such as one a default store created with mode `0755`, is accepted, so a store with a strict lock can share your app's directory with its other stores: others could list the file names, not read or replace the files. A missing directory is created with mode `0700`.
-- On Unix, the store file it reads must be owned by the current user, and group and other users must have no permission bits on it; the owner's own bits are not checked. An operation that reads the file refuses any other with `PATH` (`details.reason: "file"`) before using its contents, and `safeRead()` resolves `{ status: "invalid", error }` with that error; `reset()`, and `write()` with `pruneUnknown`, read nothing, so they still remove or replace it. The check is on the file the store opens, so a file swapped in after a check is refused too. A file the store cannot open, such as root's `0600` file, is refused when its owner or permissions show it is not private; your own private file that cannot be read rejects with `IO`. The store does not change the mode for you: run `chmod 600` on a file restored from a backup with mode `0644` if it is yours, or delete it. Windows has no such check.
-- A strict lock implies `access: "private"`; combining it with any other `access` throws `DEFINITION`, as does a `timeoutMs` that is not a finite number of at least 0.
-- Every process that opens the file must take the strict lock, through `strictLock()` or [`strictFile()`](#a-file-of-your-own): `fileLock()` and `lockedFile()` still take the lock over after 10 seconds, and a store without a lock does not wait for it.
+- **Safe lock takeover:** Never taken over by age—only when the owning process is provably dead (same machine, boot, and PID namespace on Linux; same platform and hostname on macOS/Windows). Otherwise waiters retry until `strictLock({ timeoutMs })` (40 seconds by default) and reject with `LOCK`, carrying `details.path`, `details.verdict` (`alive`, `unknown`, or `dead`), `details.owner`, and `details.manualStep`.
+- **Symlink, directory, and file checks:** Symlinked store files fail every operation with `PATH` (`details.reason: "symlink"`). On Unix, an existing directory must be owned by the current user and not writable by group or others (`PATH`, `details.reason: "directory"`; missing directories are created `0700`), and an existing store file being read must be owned by the current user with no group or other permission bits (`PATH`, `details.reason: "file"`, or `{ status: "invalid", error }` from `safeRead()`; `reset()` and `write()` with `pruneUnknown: true` skip reading and still remove/replace it; run `chmod 600` to fix wider modes). Windows has no owner/mode checks.
+- `strictLock()` implies `access: "private"`: combining it with another `access` throws `DEFINITION`, as does a `timeoutMs` that is not a finite number `>= 0`. Every process opening the file must use `strictLock()` or [`strictFile()`](#a-file-of-your-own) (`fileLock()`, `lockedFile()`, and unlocked stores do not preserve strict guarantees).
 
-`withLock(path, fn, { signal, timeoutMs })` runs `fn` under the same strict lock on `<path>.lock`. It needs no store: use it for work that is more than one write, such as asking a server and then saving the answer, on a path of its own. `path` must be absolute, as for `dirPath`; any other is rejected with `PATH`. It has the same rules, directory checks, and `LOCK` error, and rejects a `timeoutMs` that is not a finite number of at least 0 with `DEFINITION`. It does not reenter: calling it for a path whose lock the same process holds waits until its deadline. So do not pass the file path of a store with a strict lock and change that store inside `fn`, since the store takes the same lock.
+`withLock(path, fn, { signal, timeoutMs })` runs `fn` under the same strict lock on `<path>.lock` without creating a store (useful for multi-step work on a separate path). `path` must be absolute (`PATH`), and `timeoutMs` must be a finite number `>= 0` (`DEFINITION`). It is non-reentrant—do not pass a strict store's own file path and mutate that store inside `fn`.
 
 ### Unknown keys
 
-Keys in the file that `fields` does not declare are never returned by `read()`. A store without a lock writes only its declared keys, since it replaces the file without reading it. On a store with a lock, by default (`pruneUnknown: false`), mutations keep them in the file, so an older version of your CLI, or another tool sharing the file, never deletes fields it does not know. Pass `pruneUnknown: true` to drop them on the next mutation; it also never writes an undeclared key passed to `write()`, `update()`, or `patch()`. `reset()` removes the whole file either way.
+Undeclared keys in the file are omitted from `read()`. Unlocked stores write only declared keys (replacing the file without reading). On locked stores, unknown keys are preserved on disk by default (`pruneUnknown: false`) so older CLI versions or sibling tools don't strip fields; pass `pruneUnknown: true` to drop them on the next mutation (and omit undeclared keys passed to mutations). `reset()` always deletes the file.
 
 ## A file of your own
 
-`createStore()` is the tool for a file your CLI keeps. A package that owns a file's whole format and checks the document with its own code, as `@crustjs/config` and `@crustjs/auth` do, can use the building block on `@crustjs/store/file` instead: `lockedFile()` changes the file under the lock of `fileLock()`, and `strictFile()` under a [strict lock](#strict-lock), with its rules and its `timeoutMs`. The file is named, queued, locked and written as a store's file is, and neither carries the field code.
+For packages that own their entire file format and validation (such as `@crustjs/config` and `@crustjs/auth`), `@crustjs/store/file` provides `lockedFile()` (under `fileLock()`) and `strictFile()` (under [`strictLock()`](#strict-lock) with `timeoutMs`), sharing the same naming, queueing, locking, and atomic writes without field definitions.
 
 <include lang="ts">../../../examples/modules/store.ts#file</include>
 
@@ -116,7 +105,7 @@ Keys in the file that `fields` does not declare are never returned by `read()`. 
 
 ## Formats
 
-A store file is JSON by default. `format` reads and writes another format with a parser package of your choice; Crust adds none:
+A store file is JSON by default. Pass `format` to read and write another format with any parser package (Crust bundles none):
 
 ```ts
 import { configDir, createStore } from "@crustjs/store";
@@ -130,10 +119,9 @@ const store = createStore({
 });
 ```
 
-- `extension` names the file, without its dot. It cannot hold a path separator or start with a dot. A file name that ends in `.lock` or `.lock.recover`, in any case, is rejected with `PATH`, as on Windows is one with trailing dots or spaces after it, or with a `:`, which names a stream of the file. Such a file belongs to another store's [lock](#locks). Before you upgrade, stop the processes that write a file kept at such a name and move it to a name the store accepts; the check cannot tell old data at a lock path from a lock.
-- `parse` must return an object: a file it throws on, or returns anything else for, rejects with `PARSE` and is left as it is. Its values need not be JSON; the store checks only the fields it declares. `stringify` receives a `StoreFileObject`: the fields that are set, and the [unknown keys](#unknown-keys) the store keeps, as `parse` returned them.
-- The [lock](#locks), the atomic replace, the 16 MiB limit and validation are the same as for JSON. A field converts text as it does for a JSON string, so a format that holds only text, such as INI, works: `"3"` in a number field reads as `3`.
-- Saving rewrites the file through `stringify`: comments and formatting in it are lost.
+- `extension` names the file without a leading dot or path separators. File names ending in `.lock` or `.lock.recover` (case-insensitive, or on Windows with trailing dots/spaces or `:`) are rejected with `PATH` because they collide with [lock](#locks) files.
+- `parse` must return an object (throws or non-objects reject with `PARSE`). `stringify` receives a `StoreFileObject` containing set fields and preserved [unknown keys](#unknown-keys).
+- [Locking](#locks) (`<name>.<extension>.lock`), atomic replacement, the 16 MiB limit, text coercion, and validation work the same as JSON. Rewriting through `stringify` does not preserve comments or custom formatting.
 
 ## Storage paths
 
@@ -144,7 +132,7 @@ const store = createStore({
 | `stateDir`  | `~/.local/state/<app>` | `%LOCALAPPDATA%\<app>\State` | `XDG_STATE_HOME`; `LOCALAPPDATA` on Windows |
 | `cacheDir`  | `~/.cache/<app>`       | `%LOCALAPPDATA%\<app>\Cache` | `XDG_CACHE_HOME`; `LOCALAPPDATA` on Windows |
 
-Choose by intent: user configuration, durable app data, runtime state, or regenerable cache. The app name cannot contain path separators or be `.` or `..`. macOS uses the XDG paths. Relative `XDG_*`, `APPDATA`, and `LOCALAPPDATA` values (on Windows, also one without a drive or UNC share, such as `\dir`) are ignored, as the XDG spec requires for `XDG_*`. When the home directory (`HOME`, or `USERPROFILE` on Windows) is needed but not absolute, the helpers throw `PATH` instead of returning a relative path. Each helper accepts a `PlatformEnv` second argument for deterministic tests.
+Choose by intent: user configuration, durable app data, runtime state, or regenerable cache. The app name cannot contain path separators or be `.` or `..`. macOS uses XDG paths. Relative override values are ignored, and if the needed home directory (`HOME` / `USERPROFILE`) is not absolute, the helpers throw `PATH`. Each helper accepts a `PlatformEnv` second argument for deterministic tests.
 
 ## Secret files
 
@@ -164,9 +152,9 @@ const history = createStore({
 });
 ```
 
-On Unix, `access: "private"` writes the file with mode `0600` and a parent directory the store creates with `0700`; an existing directory keeps its permissions. Pass `{ file, directory }` for custom bits. With the default `access`, a new file gets the umask default and an existing file keeps its mode, so a user's `chmod 600` survives writes, and the store tries to keep its owner (only root can give a file to another user). A store with a strict lock never does: the file it writes is always the current user's. A write that cannot inspect the existing file's owner and mode rejects with `IO` and leaves the file as it was. For credentials, use a [strict lock](#strict-lock), as `auth` does: its store is always private, and it also checks an existing directory and file.
+On Unix, `access: "private"` writes the file with mode `0600` and creates missing parent directories with `0700` (existing directories keep their permissions; pass `{ file, directory }` for custom bits). Default `access` uses the umask for new files and preserves an existing file's mode and owner (`strictLock()` always writes as the current user). For credentials, use a [strict lock](#strict-lock), which implies `access: "private"` and validates existing directory and file permissions.
 
-Windows uses inherited ACLs, so the bits are not enforced there, and a strict lock checks no owner or permissions of the directory or the file. On Windows, a secret file is only as private as the ACLs of the per-user directory it is in, such as `%LOCALAPPDATA%`; do not rely on it like a `0600` file on Unix, and encrypt secrets that need more.
+Windows uses inherited directory ACLs rather than Unix mode bits, so a strict lock checks no owner or permissions there—encrypt sensitive secrets rather than relying on file permissions alone.
 
 ## Validation
 
@@ -174,13 +162,12 @@ Windows uses inherited ACLs, so the bits are not enforced there, and a strict lo
 
 <auto-type-table path="../../../../../packages/store/src/types.ts" name="FieldDef" />
 
-- Core `validate` callbacks run on read and mutation and throw to reject. They may return `{ value }` to transform, but transforms apply only on mutation.
-- A core field without a `default` is optional unless it is [`required`](#reading-without-throwing).
-- A schema field gives validation, transformation, defaults, and optionality to its Standard Schema v1 `schema`, and cannot also set `default`, `required` or `validate`. `read()` returns the schema output without writing it. The field's type is the schema's `types.output`, or its successful `validate()` result when `types` is omitted. An output that is not JSON data, such as `Date`, is a `FIX_JSON_OUTPUT` compile error; optional properties (`z.string().optional()`) are accepted, including under `exactOptionalPropertyTypes`. Fields typed as the wide `FieldsDef` are refused the same way, since one of them may be such a schema.
-- A string field, scalar or array, may list `choices`. A literal tuple narrows the field's type to their union. `read()` and mutations reject any other value with `Expected one of: …`, which never repeats the value; a `default` outside the choices throws `DEFINITION`.
-- A raw field, `{ raw: true }`, takes no other key. `read()` returns its value as the file's format parsed it, typed `unknown`, which for a custom `format` need not be JSON, with no default, coercion or check. A mutation writes its value only if it survives a JSON round trip, and `undefined` removes it from the file. Combining `raw` with any other key is a compile error and throws `DEFINITION`.
-- Mutations revalidate transformed values and reject transforms whose result would read back differently.
-- Mutations reject explicit `undefined` for defaulted and `required` core fields, and values JSON cannot round-trip, such as `NaN`, `Infinity`, `-0`, sparse arrays, `undefined` properties, and cycles.
+- Core `validate` callbacks run on read and mutation and throw to reject; returning `{ value }` transforms on mutation only.
+- A core field without a `default` is optional unless marked [`required`](#reading-without-throwing).
+- A schema field delegates validation, transformation, defaults, and optionality to its Standard Schema v1 `schema` and cannot also set `default`, `required`, or `validate`. `read()` returns the schema output without writing. Schema outputs must be JSON-compatible values (non-JSON outputs such as `Date` are rejected at compile time).
+- A string field (scalar or array) may set `choices`; a literal tuple narrows the field's type, and a `default` outside `choices` throws `DEFINITION`.
+- A raw field (`{ raw: true }`, with no other keys) reads back as `unknown` without defaults, coercion, or validation; mutations require JSON-round-trippable values (`undefined` removes the key).
+- Mutations revalidate transformed values to ensure they read back identically, and reject explicit `undefined` for defaulted and `required` core fields as well as non-JSON-round-trippable values (`NaN`, `Infinity`, `-0`, sparse arrays, `undefined` properties, cycles).
 
 ## Errors
 
@@ -192,6 +179,6 @@ try {
 }
 ```
 
-`CrustStoreError.code` is `PATH`, `PARSE`, `IO`, `VALIDATION`, `DEFINITION`, or `LOCK`; `.is(code)` narrows `details`. A `VALIDATION` error names the file in its message and in `details.path`, with one entry per field in `details.issues`. A strict lock's refusals are `PATH` with `details.reason` set to `"symlink"`, `"directory"`, or `"file"`; `LOCK` means a strict lock was not acquired before its deadline.
+`CrustStoreError.code` is `PATH`, `PARSE`, `IO`, `VALIDATION`, `DEFINITION`, or `LOCK`; `.is(code)` narrows `details`. `VALIDATION` includes `details.path` and `details.issues` (one entry per invalid field, or `path: ""` when serialized output exceeds 16 MiB). Strict-lock refusals report `PATH` with `details.reason` set to `"symlink"`, `"directory"`, or `"file"`; `LOCK` indicates a strict lock timeout.
 
 Store has no encryption, migrations, or synchronous methods. The package entry points, [`@crustjs/store`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/index.ts) and [`@crustjs/store/file`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/file.ts), list every export.

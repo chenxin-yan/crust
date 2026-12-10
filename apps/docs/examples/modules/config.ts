@@ -1,6 +1,6 @@
 //#region quick-example
 import { defineConfig } from "@crustjs/config";
-import { defineCommand } from "@crustjs/core";
+import { Crust, defineCommand } from "@crustjs/core";
 
 export const config = defineConfig({
 	name: "acme",
@@ -33,9 +33,13 @@ const deploy = defineCommand("deploy", { description: "Deploy the app" }, (comma
 			stdout(`deploying ${flags.org} to ${where}`);
 		}),
 );
+
+export const app = new Crust("acme", { version: "1.0.0" }).extend(config.extension).add(deploy);
+
+await app.execute();
 //#endregion
 
-import { Crust, defineExtension } from "@crustjs/core";
+import { defineExtension } from "@crustjs/core";
 import { help, version } from "@crustjs/extensions";
 import { defineApi } from "@crustjs/openapi";
 
@@ -92,7 +96,7 @@ const api = defineApi({
 //#endregion
 
 //#region app
-export const app = new Crust("acme", { version: "1.0.0" })
+export const fullApp = new Crust("acme", { version: "1.0.0" })
 	.extend(help(), version(), chdir, config.extension, configSchema, api.extension)
 	.add(deploy, serve, use, pager, ...api.commands);
 //#endregion

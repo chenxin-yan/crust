@@ -15,7 +15,7 @@ title: "Effect"
 npm install @crustjs/effect effect@4
 ```
 
-`@crustjs/core` and `effect` are required peers. TypeScript is an optional peer.
+`@crustjs/core` and `effect` (`^4.0.6`) are required peers. TypeScript is an optional peer.
 
 ## Quick example
 
@@ -45,17 +45,11 @@ Each `handler()` invocation runs one Effect program, provided with every `layer(
 | `Die` (defect)                   | Rethrown as-is; rendered like a plain thrown error (exit 1, or its non-zero integer `exitCode`)                                       |
 | Interruption                     | An `AbortError` is rethrown; Core exits 130 (143 after `SIGTERM`, 141 after a closed stdout) with no output, like prompt cancellation |
 
-The program and Layer builds run with the invocation's `signal`, so caller cancellation, Ctrl-C, or `SIGTERM` interrupts them.
+The program and Layer builds run with the invocation's `signal`, so caller cancellation, Ctrl-C, or `SIGTERM` interrupts them. Interruption always becomes an `AbortError` (even for a custom abort reason), and Layer finalizers still run.
 
-- A `Data.TaggedError` without a `message` field has an empty message, so it prints its tag (`Error: NotFound`, `{"message":"NotFound"}` under `--json`). Declare a `message` field to say what went wrong.
-- Interruption always becomes an `AbortError`, even when the caller aborted with a custom reason such as a `TimeoutError`.
-- Layer finalizers still run; uninterruptible acquisition must settle before cleanup finishes.
-
-[`--json`](/docs/modules/extensions/json#behavior) and [MCP](/docs/modules/mcp#results) report an error's `code`, never its `_tag`. A tagged error that belongs to the CLI's machine-readable contract declares one:
+A `Data.TaggedError` without a `message` field prints its tag (`Error: NotFound`). [`--json`](/docs/modules/extensions/json#behavior) and [MCP](/docs/modules/mcp#results) report an error's `code`, never its `_tag` (see [Define error classes](/docs/guide/error-handling#define-error-classes)):
 
 <include lang="ts">../../../examples/modules/effect.ts#error-code</include>
-
-`--json` then prints `{"code":"UNREACHABLE","message":"…"}` and MCP `UNREACHABLE: …`. Without a `code`, `--json` prints only the message and MCP labels the error with its `name`, which `Data.TaggedError` sets to the tag. A code is an identifier-like string: a letter, then up to 63 letters, digits, `_`, `.`, or `-`. Crust does not derive a code from the tag: a code is a published contract, and a derived one would change whenever the tag is renamed.
 
 ## `layer(name, layer)`
 
@@ -98,44 +92,28 @@ Pulls a plain Crust Context inside a `handler()` program, typed by the factory's
 
 ## Environment variables
 
-[`@crustjs/env`](/docs/modules/env)'s `defineEnv()` returns a plain Crust Context, so `service()` reads it with typed values and catchable errors. No extra Layer or adapter is needed:
+[`@crustjs/env`](/docs/modules/env)'s `defineEnv()` returns a plain Crust Context, so `service()` reads it lazily with typed values and catchable `CrustEnvError` failures (unhandled failures surface as the original Core `ENV` error):
 
 <include lang="ts" meta="twoslash">
   ../../../examples/modules/effect-env.ts#env-example
 </include>
 
-- Validation runs only when the program reads `service(env)`; repeated reads share the invocation's result.
-- Unhandled failures are reported as the original Core `ENV` error.
-
-To recover, for example in a configuration diagnostic, catch `CrustEnvError`:
+To recover, catch `CrustEnvError` (`error.details.issues` lists missing or invalid variables [without values](/docs/modules/env#errors)); in tests, override the Context with `env.of(...)`:
 
 <include lang="ts">../../../examples/modules/effect-env.ts#env-recovery</include>
 
-- `error.details.issues` lists every invalid or missing variable, [without values](/docs/modules/env#errors).
-- `service(env)` fails with the full `CrustTaggedError` union: catching `CrustEnvError` leaves other failures, such as a missing provider, in the error channel.
-- Definition mistakes throw when `defineEnv()` is called, before the handler runs.
-
-<Callout type="warn">
-  To read `ctx.env` from the action input instead, use `tryCrust(() => ctx.env)`. With
-  `Effect.promise(() => ctx.env)`, a rejection becomes a defect, not a catchable tagged failure.
-</Callout>
-
-Tests can bypass environment reads and validation with the same factory's `.of()`:
-
-<include lang="ts">../../../examples/modules/effect-env.ts#env-testing</include>
+If you read `ctx.env` directly instead of `service(env)`, wrap it in `tryCrust(() => ctx.env)` so rejections stay catchable tagged failures rather than defects.
 
 ## Schemas
 
 <include lang="ts">../../../examples/modules/effect.ts#schemas</include>
 
-`standardSchema(schema, options?)` makes an Effect schema one that Crust can both validate with and describe, for [`.output()`](/docs/api/crust#outputschema) or the [`schema`](/docs/guide/values-and-validation#schema-backed-definitions) of an argument or a flag. It returns a copy of the schema with both Standard interfaces, so call it last (a later `.annotate()` drops them): `Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(schema, options))`, where `options` are those of `Schema.toStandardSchemaV1`.
+`standardSchema(schema, options?)` attaches both Standard Schema validation and Standard JSON Schema metadata to an Effect schema for [`.output()`](/docs/api/crust#outputschema) or argument/flag [`schema`](/docs/guide/values-and-validation#schema-backed-definitions). Call it last (a later `.annotate()` drops those interfaces).
 
-- Validation decodes. The action returns the schema's `Encoded` type, or the schema receives the raw argument or flag value, and the command gets its `Type`.
-- `Schema.toStandardSchemaV1(S)` alone validates but has no JSON Schema, and nothing reports that: the command's skill page, [`schema`](/docs/modules/extensions/schema) output, and MCP tool lack it.
-- `Schema.toStandardJSONSchemaV1(S)` alone is a declaration for `.output()`: it types the result and publishes its JSON Schema, and nothing is validated at run time. `S` must not transform, so `Encoded` and `Type` are the same.
-- For `.output()`, keep the schema's `Type` plain JSON data. The published JSON Schema describes Effect's JSON encoding of `Type` (a `Date` as a string, `NaN` as `"NaN"`, an `Option` as `{ _tag }`, a `Schema.Class` instance as its fields), while Crust returns the decoded value, which `--json` and MCP reject when it is not plain JSON data. Use `Schema.Finite`, not `Schema.Number`.
-- A schema with an `identifier` annotation (such as `.annotate({ identifier: "Status" })`) publishes a root `$ref`. On `.output()`, the Command Snapshot and `schema` carry it while the MCP tool leaves the output schema out; on an argument or a flag, both `schema` and MCP fall back to the token type.
-- A schema whose decoding requires a service is a compile error.
+- Validation decodes raw input (or `.output()`'s `Encoded` type) into the schema's `Type`. Schemas that require a service to decode are a compile error.
+- Using `Schema.toStandardSchemaV1(S)` alone validates without publishing JSON Schema; `Schema.toStandardJSONSchemaV1(S)` alone publishes `.output()` JSON Schema without runtime validation (and requires an identity schema with no transform).
+- For `.output()`, keep `Type` plain JSON data (for example, `Schema.Finite` rather than `Schema.Number`), since `--json` and MCP reject non-JSON values.
+- A schema with an `identifier` annotation publishes a root `$ref`, which MCP omits from `outputSchema` and which causes input schemas to fall back to the token type.
 
 ## Tagged errors
 

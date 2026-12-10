@@ -94,8 +94,8 @@ Each page documents its command: name, synopsis, description (with its deprecati
 
 - Commands and flags of a [`.group()`](/docs/api/crust#grouptitle-block) are listed under a `.Ss` with its title. Grouped commands come first and the rest follow under `.Ss Additional commands`; ungrouped flags, including inherited ones, come first, without a subsection.
 - A value-taking flag shows its `valueName`, or its type, as its `Ar` argument. A flag that can repeat (`multiple`, or `type: "count"`) ends with `...`.
-- The command's [documentation sections](/docs/guide/commands#documentation-sections) follow as their own `.Sh`, before `SEE ALSO`, with uppercased titles (`Files` renders as `.Sh FILES`). Same-title sections merge at their first position. A `literal` section's body is a literal display (`.Bd -literal -offset indent`), like `EXAMPLES`; a merged section is literal when any part is.
-- Descriptions, usage lines, and section bodies are plain text: backslashes and leading `.` or `'` are escaped, so `C:\tmp` or `\fB` render literally rather than as roff. Text on a macro line (command and argument names, `.group()` titles, flag spellings, `valueName`, `date`) has its backslashes escaped too, and its line breaks become spaces.
+- The command's [documentation sections](/docs/guide/commands#documentation-sections) follow as their own `.Sh`, before `SEE ALSO`, with uppercased titles (`Files` renders as `.Sh FILES`). Same-title sections merge at their first position. A `literal` section's body renders as a literal display (`.Bd -literal -offset indent`), like `EXAMPLES`; a merged section is literal when any part is.
+- Descriptions, usage lines, and section bodies are treated as plain text and escaped automatically (backslashes and leading `.` or `'`) so roff syntax renders literally; text on a macro line (command and argument names, `.group()` titles, flag spellings, `valueName`, `date`) also escapes backslashes and replaces line breaks with spaces.
 - Without `date`, `.Dd` uses `SOURCE_DATE_EPOCH` in UTC when set, then the current local date, in the English `Month D, YYYY` form mdoc expects.
 
 ```ts

@@ -1,6 +1,6 @@
 # @crustjs/tui
 
-Bun-only OpenTUI renderer adapter for Crust Command Actions
+Bun-only OpenTUI lifecycle runner for full-screen terminal apps and Crust Command Actions
 
 ## Install
 

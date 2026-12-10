@@ -15,7 +15,7 @@ Deploying...                                  # stderr
 {"id":"dep_42","url":"https://example.com"}   # stdout
 ```
 
-`json()` adds a recursive boolean `--json` flag. Without the flag, nothing changes. It also adds a "JSON output" section to the root command's help, man page, and generated skills, so an agent reading the CLI's documentation knows what `--json` prints.
+`json()` adds a recursive boolean `--json` flag. Without the flag, nothing changes. It also adds a "JSON output" section to the root command's help, `--llms`, man page, and generated skills, so an agent reading the CLI's documentation knows what `--json` prints.
 
 ## Behavior
 
@@ -66,7 +66,7 @@ ID  NAME                         # stderr
 {"message":"connection reset"}   # stderr
 ```
 
-`deploy` in [Usage](#usage) has no `.output()`, so `Deploying...` moves to stderr as it's printed. This includes output a Context writes, even while another Extension's `setup` pulls it. Output an Extension writes with its own `stdout`, such as `--help`, is never moved.
+`deploy` in [Usage](#usage) has no `.output()`, so `Deploying...` (and Context `stdout()` output) moves to stderr as it's printed. Output an Extension writes with its own `stdout`, such as `--help`, is never moved.
 
 Write progress and instructions that must appear while the command runs (for example a login URL) with `stderr()` or a spinner. They're always live:
 
@@ -76,7 +76,7 @@ Write progress and instructions that must appear while the command runs (for exa
 
 The result must be JSON data: finite numbers, strings, booleans, `null`, and plain arrays and objects of them. An object property holding `undefined` is left out, as `JSON.stringify` leaves it out, so an optional field such as `z.string().optional()` may be `undefined`. A result JSON cannot represent exactly, such as a `BigInt`, a cycle, a function, `-0`, an `undefined` array element, or a class instance like `Date` or `Map`, fails the command with exit code 1 and an error naming where it sits and the problem, such as `--json: the command result is not JSON data (items[3].createdAt: Not a plain object).` Convert such values before returning them, for example `date.toISOString()`.
 
-Official commands whose product is text they print, such as [`help({ command: true })`](/docs/modules/extensions/help)'s `help`, [`completion`](/docs/modules/completion), and [`mcp config`](/docs/modules/mcp), declare `.output()` and return that text, so `--json` prints it once, as one JSON string: `my-cli completion bash --json > script.json` writes the script as a JSON string, and nothing reaches stderr.
+Official text-producing commands such as [`help({ command: true })`](/docs/modules/extensions/help)'s `help`, [`completion`](/docs/modules/completion), and [`mcp config`](/docs/modules/mcp) declare `.output()` and return their text, so `--json` prints one JSON string on stdout with nothing on stderr.
 
 ## Generator actions
 
@@ -94,8 +94,6 @@ $ tool sync --json
 - Events and the result must be JSON data, as above; one that is not, including a yielded `undefined`, fails the command with an error line. Only an `undefined` result is allowed.
 - In a command that declares `.output()`, its `stdout()` text is dropped once the result line carries data, and written to stderr for an `undefined` result or a failure, as [above](#text-printed-with-stdout).
 - A failure before the action started, such as a validation error, prints stderr JSON as for any other action. A failure after the result line, such as a Context cleanup failure, also goes to stderr, so stdout never has two final lines.
-
-An ordinary action keeps the bare result line.
 
 ## Under `run()`
 

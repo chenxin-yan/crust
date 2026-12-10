@@ -18,7 +18,7 @@ Pair it with any CLI and prompt libraries needed by your create tool.
   ../../../examples/modules/create.ts
 </include>
 
-`scaffold()` returns every written path relative to the destination.
+`scaffold()` resolves to a `ScaffoldResult` (`{ files }`), listing every written path relative to the destination.
 
 ## Locating the directory to copy
 
@@ -76,7 +76,7 @@ See [Locating the directory to copy](#locating-the-directory-to-copy) for how `c
 
 A destination holding only `.git` counts as empty, so `git init` before scaffolding needs no `conflict`. Any other `conflict` value throws. `"overwrite"` writes a conflicting file in place, so it must be a regular file with a single link: a hard-linked file, a FIFO, or a device throws.
 
-All validation runs before anything is deleted or written, including under `dryRun: true`: source readability, path containment inside `dest` and outside `.git`, case-insensitive path collisions, conflict rules (`"replace"` also rejects overlapping `copy`/`dest` paths and filesystem roots), and destination symlinks (`dest` itself may be a symlink, and symlinks inside `dest` are followed, while symlinks resolving outside `dest`, to missing targets, or into `.git` throw).
+All validation runs before anything is deleted or written, including under `dryRun: true`: source readability, path containment inside `dest` and outside `.git`, case-insensitive collisions, and conflict rules (`"replace"` also rejects overlapping `copy`/`dest` paths and filesystem roots). Symlinks resolving outside `dest`, to missing targets, or into `.git` are rejected (`dest` itself may be a symlink).
 
 <Callout type="warn">
   These path checks are not atomic with filesystem writes. Use a destination whose directories
@@ -92,20 +92,13 @@ await runSteps(
 );
 ```
 
-Steps run in order and stop at the first error. A failed step throws an `Error` whose `exitCode` is the child's exit status (`null` when a signal ended it). Thrown from a Command Action, a non-zero `exitCode` becomes the CLI's exit status. The `install` and `command` children write their output to standard error, so it never mixes with your CLI's standard output, such as `--json` results. A relative `cwd` resolves against the working directory, and a `command` step's relative `cwd` against the `runSteps` directory. Inside a Crust command, pass the action's `stderr` as `options.stderr` so non-fatal warnings go through the invocation's output.
+Steps run in order and stop at the first error. A failed step command throws an `Error` with the child's `exitCode` (`null` when ended by a signal), which becomes the CLI's exit status when thrown from a Command Action; when the package manager or `git` is missing from `PATH`, it throws a plain `Error` without `exitCode`. `install` and `command` children write to standard error so stdout stays clean (e.g. for `--json`). A relative `cwd` resolves against the working directory, and a `command` step's relative `cwd` against `runSteps`'s `cwd`. Inside a Crust command, pass the action's `stderr` as `options.stderr` for non-fatal warnings.
 
-`options.signal` defaults to the ambient terminal signal (the invocation's `signal` inside a Crust command). On abort, `install`, `git-init`, and `command` steps terminate their child (`SIGTERM` with a 5-second `SIGKILL` fallback on macOS/Linux; immediate process-tree termination on Windows), reject with `signal.reason`, and skip remaining steps; `open-editor` does not observe the signal once started, and on macOS/Linux shell descendants can outlive the child.
+`options.signal` defaults to the ambient terminal signal (the invocation's `signal` inside a Crust command). On abort, `install`, `git-init`, and `command` steps terminate their child, reject with `signal.reason`, and skip remaining steps (`open-editor` does not observe the signal once started).
 
 <auto-type-table path="../../../../../packages/create/src/types.ts" name="RunStepsOptions" />
 
 <auto-type-table path="../../../../../packages/create/src/types.ts" name="PostScaffoldStep" />
-
-| Step          | Behavior                                                              |
-| ------------- | --------------------------------------------------------------------- |
-| `install`     | Install dependencies with `packageManager`, else the detected one     |
-| `git-init`    | Initialize Git and optionally create a commit                         |
-| `open-editor` | Open `$EDITOR` or VS Code; warn instead of failing when unavailable   |
-| `command`     | Run `cmd` through the platform shell, optionally in a different `cwd` |
 
 If Git has no `user.name` or `user.email`, `git-init` uses `Crust` / `crust@scaffolded.project` for the missing field on the initial commit only. Nothing is written to the repository config.
 
