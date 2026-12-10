@@ -1,6 +1,6 @@
 # @crustjs/extensions
 
-Official Crust Extensions for help, version, typo hints, color, and updates
+Official Crust Extensions for help, version, JSON I/O, schemas, search, prompts, confirmations, next steps, telemetry, and updates
 
 ## Install
 

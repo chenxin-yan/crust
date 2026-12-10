@@ -24,7 +24,7 @@ Both print:
 Hello, Ada!
 ```
 
-Type checking needs TypeScript 5.9 or later. Before TypeScript 7, a one-character `short` outside the Basic Multilingual Plane, such as an emoji, is rejected. On 5.9, a `@crustjs/store` field's `validate` callback needs an explicit parameter type.
+Type checking requires TypeScript 5.9 or later.
 
 Node.js runs the TypeScript file directly by stripping its types. For that:
 
@@ -46,16 +46,4 @@ See [package setup](/docs/guide/build-and-distribution#set-up-packagejson) for t
 
 ## Build separately from running
 
-You don't need Bun to run Node.js source, but **`crust build` is Bun-powered tooling**, even when producing Node.js output.
-
-- Installed from npm, `crust` embeds its own Bun, so you usually don't need to install Bun. The exception is building an arm64 host's own binary target; see [installing `@crustjs/crust`](/docs/modules/crust#install).
-- Node.js binaries also need `tsdown` and `@tsdown/exe` in the project, and a `node` on `PATH` that meets [tsdown's executable requirements](/docs/guide/build-and-distribution#nodejs-binaries).
-
-The runtime doesn't choose the output; `crust.artifact` does:
-
-| Artifact          | What users need                   |
-| ----------------- | --------------------------------- |
-| Runtime package   | Bun or Node.js installed          |
-| Standalone binary | Nothing: it embeds Bun or Node.js |
-
-The distribution channel is a third choice. npm's generated launcher needs Node.js to select and start a binary; [direct downloads, Homebrew, or other installers](/docs/guide/build-and-distribution#custom-distribution) run the same binary without it. `crust publish` handles npm only. Continue to [Build and distribution](/docs/guide/build-and-distribution) for targets and release layouts.
+You don't need Bun installed to run Node.js source or to run `crust build`: the npm-installed `crust` binary embeds its own Bun (except when building an arm64 host's own Bun binary target; see [installing `@crustjs/crust`](/docs/modules/crust#install)). Whether you ship a runtime package or standalone binaries—and whether you publish to npm or another channel—is independent of your runtime; see [Build and distribution](/docs/guide/build-and-distribution).

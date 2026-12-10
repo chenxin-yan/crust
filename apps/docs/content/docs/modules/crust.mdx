@@ -38,7 +38,7 @@ crust build --artifact binary --target bun-linux-x64
 - [`crust build`](/docs/guide/build-and-distribution#build) type-checks and validates your CLI and stages runtime packages or standalone binaries, with npm packaging metadata, in `.crust/`.
 - [`crust publish`](/docs/guide/build-and-distribution#publish-with-crust-publish) publishes the staged npm packages. Release downloads, Homebrew, and other [custom channels](/docs/guide/build-and-distribution#custom-distribution) use the built binaries directly.
 - `crust completion <shell>` prints a [tab-completion script](/docs/modules/completion#quick-shell-setup), and `crust skills install` links the [skill](/docs/modules/skills) that teaches a coding agent these commands. The package also ships man pages.
-- `--json` on any command prints its result as [one line of JSON](/docs/modules/extensions/json#behavior) on stdout and sends progress to stderr. `crust build --json` prints `{ "stageDir", "artifacts", "reports" }`, the value [`build()`](#programmatic-api) resolves to.
+- `--json` on any command prints its result as [one line of JSON](/docs/modules/extensions/json#behavior) on stdout and sends progress to stderr. `crust build --json` prints `{ "stageDir", "artifacts", "reports" }` (`reports` is omitted with `--no-validate`), the value [`build()`](#programmatic-api) resolves to.
 
 ### `crust build` options
 
@@ -107,7 +107,7 @@ crust publish --dry-run
 3. Selects the compiler and checks it against `engines` (binaries) and tsdown's requirements (Node.js binaries). Node.js binary targets are downloaded and unpacked here.
 4. Stages every package in a temporary folder, writing `manifest.json` last, and replaces `.crust/` with it only when everything succeeded. A failed build keeps the previous `.crust/`.
 
-- It is silent unless `onLog` is provided, and throws on failure.
+- It is silent unless `onLog` is provided, throws on failure, and omits `reports` when `validate` is `false`.
 - `BuildReport` is `@crustjs/core`'s type, re-exported.
 
 <Callout type="warn">
@@ -147,12 +147,9 @@ import {
 | `<platform>/`   | One package per selected target (binaries only), with the executables in `bin/`                                         |
 | `artifacts/`    | Files from [Extension build hooks](#extension-artifacts)                                                                |
 
-- npm is optional: distribute `<platform>/bin/` with its adjacent data for [direct installation](/docs/guide/build-and-distribution#custom-distribution). The executable embeds its runtime; only the npm launcher needs Node.js.
-- Runtime packages use `root/` only and need the user's installed runtime.
-- Binary builds record `embeddedRuntimeVersion` in `manifest.json`: the compiler version embedded in every platform binary. See [Binary runtime version](/docs/guide/build-and-distribution#binary-runtime-version).
-- The build checks that `package.json` has a `name` npm accepts for a new package (lowercase, optionally `@scope/name`, not a Node.js core module name such as `http`) and a non-empty `version` before staging, even with `--no-validate`.
-- A Node runtime package's `root/bin/<command>.js` is a launcher that runs `_<command>.js` beside it with a V8 code cache, unless the build line says the code cache is off. See [Node.js package startup](/docs/guide/build-and-distribution#nodejs-package-startup).
-- A Bun runtime package built with `--bytecode` has a launcher in `root/bin/<command>.js` and, beside it, `_<command>.bytecode.js`, `_<command>.bytecode.js.jsc` and `_<command>.esm.js`, unless the build line says bytecode is off. See [Bun package bytecode](/docs/guide/build-and-distribution#bun-package-bytecode).
+- `package.json` must have a `name` npm accepts for a new package (lowercase, optionally `@scope/name`, not a Node.js core module name such as `http`) and a non-empty `version`, even with `--no-validate`.
+- Binary builds record `embeddedRuntimeVersion` in `manifest.json` ([Binary runtime version](/docs/guide/build-and-distribution#binary-runtime-version)). For direct distribution without npm, ship `<platform>/bin/` with its adjacent artifact directories; the executable embeds its runtime and only the npm launcher needs Node.js.
+- Runtime packages stage `root/` only (requiring the user's installed runtime) and may include launcher/cache helper files beside `root/bin/<command>.js` ([Node.js package startup](/docs/guide/build-and-distribution#nodejs-package-startup), [Bun package bytecode](/docs/guide/build-and-distribution#bun-package-bytecode)).
 
 ### Staged `package.json` files
 
@@ -168,7 +165,7 @@ Staged manifests are generated rather than copied:
 | `exports`, `peerDependencies`, `peerDependenciesMeta` | Preserved in the root only, subject to the rules below                                                                                  |
 | `private`, source scripts, `$schema`                  | Omitted                                                                                                                                 |
 
-¹ For binary builds without library `exports`, the root's `engines.node` is replaced by the npm launcher's requirement, `>=24`; a root with `exports` keeps your range, because its importers run that code on their own Node.js, and gets the launcher's when you declare none. Platform packages, and a root without `exports`, omit the engine of the runtime the executables embed (`engines.bun` for Bun binaries, `engines.node` for Node.js binaries): it constrained the compiler, not your users. Other `engines` keys are copied.
+¹ For binary builds, platform packages omit the embedded runtime's engine (`engines.bun` for Bun binaries, `engines.node` for Node.js binaries) because it constrained the compiler rather than users. For the root package without `exports`, `engines.bun` is omitted for Bun binaries and `engines.node` is set to `>=24` for the npm launcher. A root with `exports` keeps your `engines` (adding `engines.node: ">=24"` if omitted). Other `engines` keys are copied.
 
 `publishConfig.bin` is left out: each staged `bin` is generated, and pnpm would write the override over it when packing.
 
@@ -191,18 +188,11 @@ Targets apply to binaries, and both `--target` and `crust.targets` take the targ
 | `bun-darwin-x64`, `bun-darwin-arm64`         | `darwin-x64`, `darwin-arm64` | `darwin-x64`, `darwin-arm64`         |
 | `bun-windows-x64`, `bun-windows-arm64`       | `win-x64`, `win-arm64`       | `windows-x64`, `windows-arm64`       |
 
-Node.js targets use Node.js's own release names. Cross-platform builds download that target's official Node.js archive of the same version; see [Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries) for the unpacking tools and macOS signing.
+Node.js targets use Node.js's own release names. Cross-platform builds download that target's official Node.js archive of the same version; see [Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries) for build requirements and macOS signing.
 
 ### Platform packages and the npm launcher
 
-Each platform package contains `bin/<command>-<target>` (`.exe` on Windows) per command, with the artifact directories beside it, where the binary reads them. It declares no `bin` of its own: the root package provides the commands, and users install the root. See [choose an artifact to ship](/docs/guide/build-and-distribution#choose-an-artifact-to-ship).
-
-The root package's launcher selects the platform package for the host:
-
-- It supports only the targets included in the build.
-- It checks the root package's own `node_modules` first, then looks beside the root package, then in the staged `.crust/` tree, then in each `node_modules` directory further up. It never looks in Node.js's global folders, such as `~/.node_modules`. It starts the first platform package whose `package.json` has the expected name and exactly the root package's version, and skips any other: a nested match takes precedence over a hoisted one, and a nested copy of another version loses to a hoisted match.
-- On POSIX, it replaces itself with the binary via `process.execve` (requiring Node.js `>=24`, declared in the root's `engines.node` unless a library root sets its own), so signals and exit status belong to the binary. Run the platform binary directly if inherited signal ignores (such as under `nohup`) must be preserved.
-- On Windows, it spawns the binary, forwards termination signals, and exits with the binary's exit status or signal.
+Each platform package contains `bin/<command>-<target>` (`.exe` on Windows) per command with adjacent artifact directories, and declares no `bin` of its own. Users install the root package; its Node.js launcher supports only the built targets and resolves the matching platform package by checking the root's `node_modules`, beside the root, the staged `.crust/` tree, and ancestor `node_modules` (never Node.js's global folders such as `~/.node_modules`). It starts the first copy whose `package.json` matches the expected name and exact root version (so a nested match takes precedence over a hoisted one, while a nested copy of another version loses to a hoisted match). On POSIX it replaces itself via `process.execve` (requiring Node.js `>=24`; run the platform binary directly to preserve inherited signal ignores such as under `nohup`); on Windows it spawns the binary and forwards termination signals. See [choose an artifact to ship](/docs/guide/build-and-distribution#choose-an-artifact-to-ship).
 
 ### Linux glibc and musl
 
@@ -296,7 +286,7 @@ Each `bin` key is an installed command name and each value is the TypeScript ent
 └── completions/
 ```
 
-Registered Extensions such as [`man()`](/docs/modules/man), [`skills()`](/docs/modules/skills), and [`completion()`](/docs/modules/completion) contribute build hooks. `crust build` runs those hooks while preparing each entry, writes the files they return, and copies each top-level directory into `.crust/root/` and every platform package's `bin/`. A CLI reads them back with [`artifactPath(name)`](/docs/api/crust#artifactpathpath).
+Registered Extensions such as [`man()`](/docs/modules/man), [`skills({})`](/docs/modules/skills), and [`completion()`](/docs/modules/completion) contribute build hooks. `crust build` runs those hooks while preparing each entry, writes the files they return, and copies each top-level directory into `.crust/root/` and every platform package's `bin/`. A CLI reads them back with [`artifactPath(name)`](/docs/api/crust#artifactpathpath).
 
 - Each hook's returned paths are recorded per `bin` entry under `build` in `.crust/manifest.json`. Loose top-level files are recorded but not copied into packages.
 - With several `bin` entries, same-named directories merge, so `man/greet.1` and `man/admin.1` coexist, and a file two entries write at the same path with the same bytes is kept once, so bins can share data such as one API's. A path two entries both write with different bytes fails the build naming both commands; collisions are compared case-insensitively.

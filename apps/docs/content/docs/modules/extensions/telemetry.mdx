@@ -60,7 +60,7 @@ Name the command with `command`; every message spells it as configured:
 
 <include lang="ts">../../../../examples/modules/extensions/telemetry.ts#command</include>
 
-A literal name keeps the command tree type-checked, as with [`skills()`](/docs/modules/skills); a `string` known only at runtime opens it. The command is a name at the root, not a path, and it cannot be left out. If the application has its own command of that name, Core throws a `DEFINITION` error when the command tree is prepared (the first `execute()`, `run()` or `snapshot()`, and `crust build`); pick another `command`. Like every Extension command, it is not an [MCP](/docs/modules/mcp) tool unless the application includes it.
+The command is always installed at the root (a single name, not a path) and cannot be disabled. Pass a string literal to keep the command tree type-checked; a dynamic `string` widens it.
 
 ## When it sends
 
@@ -78,11 +78,9 @@ An unset or empty variable decides nothing and falls through to the next row. Th
 
 Both variables are read from `process.env` when the invocation settles, so a test's [`env` option](/docs/modules/testing#captureoptions) or [`withEnv()`](/docs/modules/testing#withenvenv-fn) controls them too. There is no test-runner detection, so a test suite opts out explicitly: set `DO_NOT_TRACK=1` or the `env` variable to `0`.
 
-Each invocation decides once, when it settles. Turning telemetry off stops the events of invocations that settle after the preference is saved; it does not retract an event already handed to `send`, or one that another process is sending.
-
 ## Where the preference is kept
 
-In `telemetry.json` in the [config directory](/docs/modules/store#storage-paths) named after the root command (`~/.config/acme/telemetry.json` on Linux and macOS under `$XDG_CONFIG_HOME`, or `%APPDATA%\acme\telemetry.json` on Windows), storing `{"telemetry":"on"}` or `{"telemetry":"off"}`.
+In `telemetry.json` in the [config directory](/docs/modules/store#storage-paths) named after the root command (`$XDG_CONFIG_HOME/acme/telemetry.json`, default `~/.config/acme/telemetry.json`, on Linux and macOS, or `%APPDATA%\acme\telemetry.json` on Windows), storing `{"telemetry":"on"}` or `{"telemetry":"off"}`.
 
 An unreadable or invalid file disables sending when no environment variable decides, without failing commands. `status` reports it, and `enable` or `disable` rewrites it. A file is invalid without a `telemetry` key set to `"on"` or `"off"`; any other key in it is ignored, and dropped by the next `enable` or `disable`.
 
@@ -93,7 +91,7 @@ An unreadable or invalid file disables sending when no environment variable deci
 | `command`    | Command names from the root through the command that ran, such as `["acme", "deploy"]`       |
 | `outcome`    | `"completed"`, `"failed"`, or `"handled"`                                                    |
 | `durationMs` | Whole milliseconds from the Extension's `setup` to its `postRun`; `0` if its setup never ran |
-| `ci`         | Whether `CI` is set to anything other than empty, `0`, or `false`                            |
+| `ci`         | Whether `CI` is set to anything other than empty, `0`, or `false` (any letter case)          |
 
 The event never contains argument or flag values: `command` holds only the names you defined, never what the user typed after them.
 
@@ -103,7 +101,7 @@ The event never contains argument or flag values: `command` holds only the names
 - `handled`: a flag handler (`--help`, `--version`, `--llms`) or a `noAction` hook ended the invocation.
 - `failed`: validation, a hook before `postRun`, or the action threw (including cancellation with Ctrl-C or `SIGTERM`).
 
-Pre-routing parse errors (such as unknown commands or flags), the `telemetry` command itself, and process exit codes are not reported.
+Routing and argv syntax errors (such as unknown commands or unknown flags), the `telemetry` command itself, and process exit codes are not reported.
 
 ## Delivery
 

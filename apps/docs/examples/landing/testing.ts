@@ -9,5 +9,5 @@ const app = new Crust("cli").command("greet", (command) =>
 const captured = await captureExecute(app, ["unknown"]);
 console.log(captured.exitCode);
 //                   ^?
-console.log(captured.stderr);
+console.log(captured.stderr.trimEnd());
 //                   ^?

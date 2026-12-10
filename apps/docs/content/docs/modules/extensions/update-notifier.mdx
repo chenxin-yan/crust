@@ -20,7 +20,7 @@ When the registry reports version `2.0.0`, the action writes `Done` to stdout an
 ╰──────────────────────────────────────╯
 ```
 
-The hook checks only after a completed Command Action, and awaits the check before the invocation ends. Network, registry, cache, and response failures do not change a successful outcome. A notice for the same latest version is shown once while the cache remembers it.
+The hook checks only after a completed invocation, and awaits the check before the invocation ends. Network, registry, cache, and response failures do not change a successful outcome. A notice for the same latest version is shown once while the cache remembers it.
 
 ## When checks are skipped
 
@@ -42,7 +42,7 @@ The hook skips the check entirely (no cache read, no network request, no notice)
 
 ## Latest version
 
-By default the hook reads the `latest` dist-tag from the npm registry at `registryUrl`. `latestVersion` replaces that lookup, for a registry the user configured or a source that is not npm, such as GitHub releases:
+By default the hook reads the `latest` dist-tag from the npm registry at `registryUrl`. `latestVersion` replaces that lookup, for a custom registry or a non-npm source such as GitHub releases:
 
 ```ts
 updateNotifier({
@@ -56,10 +56,7 @@ updateNotifier({
 });
 ```
 
-- It runs only when a check runs, with the same caching and skipping rules.
-- `signal` aborts after `timeoutMs` or when the invocation is cancelled, and the hook stops waiting then, even if the function ignores it.
-- Returning `undefined` or an empty string, or throwing, is a failed check: no notice, and the next check waits for the cache interval.
-- `registryUrl` and `latestVersion` cannot be given together; that is a type error.
+A failed check (returning `undefined`/empty, timing out, or throwing) shows no notice and waits for the cache interval before checking again. `registryUrl` and `latestVersion` are mutually exclusive (passing both is a type error).
 
 ## Update command
 
@@ -70,13 +67,7 @@ updateNotifier({
 });
 ```
 
-Without `updateCommand`, the notice suggests no command. Otherwise:
-
-- a string displays a fixed command;
-- `{ scope: "global" | "local" }` builds the standard install command for the detected package manager (npm, pnpm, Yarn, or Bun), such as `pnpm add -g my-cli@latest`;
-- a resolver receives `{ packageName, packageManager }` and returns the command.
-
-Resolvers and package-manager detection run only when a notice is shown.
+`{ scope: "global" | "local" }` formats the standard install command for the detected package manager (npm, pnpm, Yarn, or Bun; Yarn global uses `npm install -g <package>@latest`). Or pass a fixed string or a resolver:
 
 ```ts
 updateNotifier({
@@ -84,8 +75,6 @@ updateNotifier({
   updateCommand: ({ packageName, packageManager }) => `${packageManager} run update-${packageName}`,
 });
 ```
-
-Yarn global updates use `npm install -g <package>@latest`.
 
 ## Cache
 
@@ -96,7 +85,7 @@ updateNotifier({
 });
 ```
 
-The default adapter stores state in `update-notifier.json` under the package's platform [state directory](/docs/modules/store#storage-paths), and ignores state cached from another version source: a different `registryUrl`, or `latestVersion` in place of the registry and the other way round. An unreadable cache counts as empty. Set `cache: false` to skip all cache reads and writes and check on every run.
+The default adapter stores state in `update-notifier.json` under the package's [state directory](/docs/modules/store#storage-paths), keyed by version source (switching `registryUrl` or switching between the registry and `latestVersion` invalidates cached state). An unreadable cache counts as empty; set `cache: false` to disable caching.
 
 <auto-type-table
   path="../../../../../../packages/extensions/src/update-notifier.ts"

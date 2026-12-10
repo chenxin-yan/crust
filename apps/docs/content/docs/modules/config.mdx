@@ -18,7 +18,7 @@ npm install @crustjs/config
   ../../../examples/modules/config.ts#quick-example
 </include>
 
-<include lang="ts">../../../examples/modules/config.ts#app</include>
+<include lang="ts">../../../examples/modules/config.ts#quick-app</include>
 
 `defineConfig({ name, user?, project?, both?, format?, files?, command? })` takes the settings in three groups, by the file that may hold them, and returns:
 
@@ -49,15 +49,11 @@ $ ACME_ORG=env-org acme deploy --region us
 deploying env-org to us
 ```
 
-Each setting is settled on its own: here `org` comes from the user's file and `region` from the project file. Core resolves the command line and the variable as for any flag; the Extension binds a file's value only into a flag the run left without one, or with only its default. So `--help` shows the flag's `default` and `env`, `required` is checked after the files (its [error](#errors) lists the variable and the files), and [`prompts()`](/docs/modules/extensions/prompts) does not ask for a value a file gave.
-
-The Extension supplies the files' values through the [`defaults` hook](/docs/guide/extensions#supply-stored-values), so where it is listed in `.extend()` does not matter: the files are read after [`--input`](/docs/modules/extensions/json-input) is bound, so a flag given there does not fail on a file, and before [`prompts()`](/docs/modules/extensions/prompts) asks, so a broken file fails the run before any question.
-
-The files are read only when the command's action will run and the command has such a flag: `--help` reads none.
+Each setting resolves independently: `config.extension` fills only flags left unset (or at their default) after argv, `--input`, and `env` via the [`defaults` hook](/docs/guide/extensions#supply-stored-values). So `.extend()` order does not matter—files are read after `--input` and before [`prompts()`](/docs/modules/extensions/prompts), `required` is checked after the files (its [error](#errors) lists the variable and the files), and files are read only when a command action runs with an unset config flag (so `--help` reads nothing).
 
 ## Settings
 
-A setting is the [flag definition](/docs/api/types#flagdef) of a string, number, integer or boolean flag: `type`, `description`, `short`, `aliases`, `env`, `multiple`, `delimiter`, `choices`, `negatable`, `min`, `max`, `parse`, `default`, `required`, `valueName`, `hidden` and `deprecated`. Other types, `schema` and `requires` are not settings, and an unknown property is a compile error.
+A setting is the [flag definition](/docs/api/types#flagdef) of a string, number, integer or boolean flag: `type`, `description`, `short`, `aliases`, `env`, `multiple`, `delimiter`, `choices`, `negatable`, `min`, `max`, `parse`, `default`, `required`, `valueName`, `hidden` and `deprecated`. Other types, `schema`, `requires`, `config`, and unknown properties are compile errors, and `"$schema"` is a reserved setting name.
 
 `config.flag(key)` returns that definition tagged for this config in its `config` property, so two configs with a same-named setting each fill their own flag. A command gives the flag any name, and two commands can give two settings the same flag name:
 
@@ -81,7 +77,7 @@ The group a setting is in says which file may hold it:
 - A setting is in one group: its key in two is a compile error where the config is used (`FIX_SETTING_IN_TWO_GROUPS`).
 - A group is written out by name, so every key and value of `flag()`, `get()` and `set()` is checked. A record of any names, such as `Record<string, ConfigSetting>`, is a compile error (`FIX_SETTING_NAMES_UNKNOWN`).
 - A file exists only when a group names it. A config with only `user` settings never looks for a project file, and one with only `project` settings never reads the user's file.
-- A setting found in a file that may not hold it is ignored with a warning naming the key and both files. A run prints a warning once, however often it reads the files.
+- A setting found in a file that may not hold it is ignored with a warning naming the key and both files (printed once per run).
 
 ### Why the project file is limited
 
@@ -102,9 +98,9 @@ Put in `both` or `project` only what is safe for a repository to choose. Keep in
 ## The files
 
 - The user's file is `config.json` in `configDir(name)`. The project file is `<name>.config.json`, the first one found in the working directory, then in each parent up to the root. A link counts as found even when its target is missing, so such a link holds no values, and a save in it is refused rather than made in a parent's file.
-- `files: { user, project }` changes the names, written without their extension: `files: { user: "settings", project: "acme" }` reads `settings.json` and `acme.json`. Each name is one file name: `defineConfig()` throws a `DEFINITION` `CrustError` for an empty name or one with `/` or `\`, the default project name `<name>.config` included.
-- A missing file holds no values, and reading creates nothing. A value that converts to nothing, an empty list or empty text, is no value either: the next file, then the default, applies. Keys that are not settings, such as `"$schema"`, are ignored.
-- The files are read and saved through [`@crustjs/store`](/docs/modules/store), loaded when a command first needs a file: a regular file of at most 16 MiB, replaced in one step under the store's lock.
+- `files: { user, project }` changes the names without their extension: `files: { user: "settings", project: "acme" }` reads `settings.json` and `acme.json`. Each name is one file name: `defineConfig()` throws a `DEFINITION` `CrustError` for an empty name or one with `/` or `\`, the default project name `<name>.config` included.
+- A missing file holds no values, and reading creates nothing. Only values that convert to no value—an empty list `[]`, `""` for a `boolean`, or delimiter-only text for a delimited `multiple` setting—fall through to the next file or default; `""` is kept for a plain `string` and rejected for `number`/`integer`. Keys that are not settings, such as `"$schema"`, are ignored.
+- Files are read and saved atomically through [`@crustjs/store`](/docs/modules/store) (loaded on first file need) under a lock file (`<file>.lock`), enforcing a regular file up to 16 MiB.
 
 ### Formats
 
@@ -139,22 +135,20 @@ Error: Missing required flag "--org". You can also:
   - set "org" in /home/me/.config/acme/config.json
 ```
 
-- A file that cannot be read, such as a folder of that name, a device, a file above 16 MiB or one without read permission, fails with `Cannot read config file: <path>` and exit code 2. One that does not parse, or does not hold an object, fails with `Malformed config file: <path>`.
-- A value that does not convert fails as an invalid environment value does, naming the setting and the file, with exit code 2. The built-in conversions never repeat the value; a setting's own `parse` error is shown as on the command line.
-- A `required` setting that nothing sets fails as any missing required flag does, with exit code 2, and the message lists where to set it: its environment variables, then its key in each file that may hold it (the project file by name, the user's file by full path). The Extension passes the files as [`hints`](/docs/guide/extensions#supply-stored-values), so the message is the same under `execute()`, `--json`, typed `run()` and MCP. A command without an action reads no file, so its message lists only the variables.
-- A file is read only for the settings a command takes and its run did not give: `acme serve --listen 8080` works whatever the files hold.
-- A broken file fails only a read of a setting it may hold: with a malformed project file, a `user` setting is still read from the user's file.
-- `--help` works whatever the files hold.
+- An unreadable file fails with `Cannot read config file: <path>` (exit code 2); one that does not parse or is not an object fails with `Malformed config file: <path>`.
+- A value that fails conversion names the setting and file (exit code 2). Built-in conversions never echo the value; custom `parse` errors display as on the command line.
+- A missing `required` setting fails with exit code 2 and lists its environment variables and eligible config files across `execute()`, `--json`, `run()`, and MCP (actionless commands list only variables).
+- Files are read only for unset config flags a command takes, and a broken file only fails reads of settings it may hold (so a malformed project file does not block a `user` setting).
 
 ## Read and save settings
 
 <include lang="ts">../../../examples/modules/config.ts#get-set</include>
 
-- `await config.get(key)` reads a setting as a flag would get it, without the command line: its variable, the project file, the user's file, its default. It throws a `VALIDATION` `CrustError` for a `required` setting that none of them gives, listing the same places as the flag's error, under `Missing setting "org" of acme. You can:`, and for a key that names no setting, as JavaScript or a widened type may pass.
-- `await config.list()` returns every setting with its value and source: `{ key, value, source }`, where `source` is `{ kind: "env", name }`, `{ kind: "file", path }`, `{ kind: "default" }` or `{ kind: "unset" }`.
-- `await config.set(values)` saves settings in the user's file; `config.set(values, { project: true })` saves them in the nearest project file, or a new one in the working directory. A value is what a file holds (the text of a `parse` setting), and `undefined` removes a setting. The keys and values are checked at compile time: each form takes only the settings its file may hold, so `config.set({ entry })` without `{ project: true }` does not compile. A value the setting's rules refuse (`min`, `choices`, `parse`) throws before anything is saved, and a key that names no setting, whatever its value, throws a `VALIDATION` `CrustError` before any file is looked for.
-- Saving keeps the other keys and the mode of the file, creates the folder when needed, and replaces the file in one step; a save that would make the file larger than 16 MiB is refused (`Cannot save <path>: the file would be larger than 16 MiB`). Saves of one config run one at a time, in the order they were called, and every save holds the store's lock file `<file>.lock` next to the file (see [Concurrency](/docs/modules/store#concurrency)), so another config or process saving at the same time keeps its keys too. A linked user file stays a link when the file it points to has the same extension; saving in a linked project file is refused.
-- `get()` and `list()` print a file's warnings on the process's stderr, unless the run they are called in has printed them.
+- `await config.get(key)` resolves a setting from `env`, project file, user file, or `default`, throwing a `VALIDATION` `CrustError` for an unknown key or an unset `required` setting (listing the same sources).
+- `await config.list()` returns `{ key, value, source }` for every setting, where `source` is `{ kind: "env", name }`, `{ kind: "file", path }`, `{ kind: "default" }`, or `{ kind: "unset" }`.
+- `await config.set(values)` saves to the user file and `config.set(values, { project: true })` saves to the nearest project file (or creates one in the working directory), returning `Promise<void>`. Values match file types (the raw string for a `parse` setting), and `undefined` removes a setting. Keys and values are compile-time checked per target file, and invalid values or unknown keys throw a `VALIDATION` `CrustError` before writing.
+- Saving preserves unrelated keys and file mode, creates parent directories, serializes concurrent calls on the same config, and uses the store lock (see [Concurrency](/docs/modules/store#concurrency)). A symlinked user file stays a symlink if its target shares the extension; saving to a symlinked project file is refused.
+- `get()` and `list()` print file warnings to stderr unless the current invocation already printed them.
 
 ## The `config` command
 
@@ -192,14 +186,9 @@ Removed org from /home/me/.config/acme/config.json
 
 ## Run in another folder
 
-There is no option for the folder the project file is searched from. A `-C <dir>` flag, "run as if started in `<dir>`" as in `git -C` and `make -C`, is an Extension that changes the working directory in its `setup`. Every `setup` runs before the files are read, so it may be listed anywhere:
+To support a `-C <dir>` flag that changes where project files are discovered, register an Extension that calls `process.chdir()` in `setup` (all `setup` hooks run before config files are read):
 
 <include lang="ts">../../../examples/modules/config.ts#chdir</include>
-
-```sh
-$ acme -C ~/work/api config get region
-eu
-```
 
 ## JSON Schema
 

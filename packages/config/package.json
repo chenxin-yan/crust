@@ -1,7 +1,7 @@
 {
 	"name": "@crustjs/config",
 	"version": "0.1.0",
-	"description": "A CLI's settings, defined once, read from config files into typed Crust flags",
+	"description": "Typed CLI settings backed by config files, wired into Crust flags, Context, and a built-in config command",
 	"type": "module",
 	"sideEffects": false,
 	"license": "MIT",

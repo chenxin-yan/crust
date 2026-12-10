@@ -10,7 +10,7 @@ import Showcase from "@/components/landing/Showcase";
 import { baseOptions, roadmapUrl } from "@/lib/layout.shared";
 import { PACKAGES } from "@/lib/packages";
 import type { PackageSlug } from "@/lib/packages";
-import { buildPageMeta } from "@/lib/seo";
+import { buildPageMeta, siteConfig } from "@/lib/seo";
 
 // A head link, unlike a side-effect import, keeps the landing theme off docs pages.
 import homeCss from "@/components/landing/home.css?url";
@@ -60,26 +60,27 @@ const moduleEntry = (slug: PackageSlug): LandingModule => ({
 	doc: `modules/${slug}`,
 });
 
+// Ordered to match docs/modules/meta.json: spine -> add-ons -> standalone.
 export const MODULES: ReadonlyArray<LandingModule> = [
 	moduleEntry("core"),
 	moduleEntry("extensions"),
 	moduleEntry("completion"),
 	moduleEntry("crust"),
-	moduleEntry("create"),
-	moduleEntry("progress"),
-	moduleEntry("tui"),
+	moduleEntry("man"),
+	moduleEntry("skills"),
 	moduleEntry("effect"),
 	moduleEntry("env"),
 	moduleEntry("config"),
-	moduleEntry("prompts"),
-	moduleEntry("style"),
-	moduleEntry("store"),
-	moduleEntry("skills"),
-	moduleEntry("man"),
-	moduleEntry("testing"),
 	moduleEntry("mcp"),
 	moduleEntry("openapi"),
+	moduleEntry("testing"),
 	moduleEntry("auth"),
+	moduleEntry("create"),
+	moduleEntry("progress"),
+	moduleEntry("prompts"),
+	moduleEntry("store"),
+	moduleEntry("style"),
+	moduleEntry("tui"),
 	{
 		pkg: "@crustjs/render",
 		desc: "Terminal content rendering",
@@ -252,7 +253,7 @@ function FurnaceHome() {
 									Quick Start
 								</Link>
 								<a
-									href="https://discord.gg/sQF8hdN6Ht"
+									href={siteConfig.discordUrl}
 									target="_blank"
 									rel="noopener noreferrer"
 									className="fn-btn-ghost"
@@ -275,7 +276,7 @@ function FurnaceHome() {
 					</div>
 				</section>
 
-				{/* Showcase: ten features, real code and real output, driven by scroll */}
+				{/* Showcase: real code and real output, driven by scroll */}
 				<Showcase />
 
 				{/* Modules */}

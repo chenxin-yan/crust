@@ -34,7 +34,7 @@ version("1.2.3", { format: "plain" });
 // 1.2.3
 ```
 
-`short` picks the short spelling: `"v"` (the default), `"V"` for an application that uses `-v` for something else, as ripgrep uses it for `--invert-match`, or `false` for none. `--version` itself is fixed.
+`--version` itself is fixed; `short` changes only the short spelling:
 
 ```ts
 version("1.2.3", { short: "V" });
@@ -46,5 +46,3 @@ version("1.2.3", { short: "V" });
   path="../../../../../../packages/extensions/src/version.ts"
   name="VersionOptions"
 />
-
-A `format` function receives the resolved version and the [Extension context](/docs/api/types#extensioncontext) and returns the line to print.

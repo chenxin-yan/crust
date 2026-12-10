@@ -64,7 +64,7 @@ Error: No app.config.json found. Run `app init` to create one.
 
 - Recognize it with `instanceof`, never by message text, in [`run()` outcomes](#handle-errors-in-code), tests, and [`onError` hooks](#customize-error-output).
 - Pass the underlying failure as `{ cause }` to keep it for [debugging](#print-stack-traces). Crust renders only the message.
-- Setting `name` is optional: it labels stack traces. Crust never reads `name` or any other field of your errors to decide what to do, except `AbortError` for [cancellation](#cancellation) and a non-zero integer `exitCode` for the [exit status](#exit-status). The [`json()`](/docs/modules/extensions/json#behavior) Extension and MCP also print an identifier-like string `code`, so give an error one when an agent should tell it apart.
+- Crust inspects only `AbortError` ([cancellation](#cancellation)) and a non-zero integer `exitCode` ([exit status](#exit-status)). Give an error an identifier-like `code` (such as `NOT_FOUND`) when using [`json()`](/docs/modules/extensions/json#behavior) or MCP so agents can branch on it.
 
 ## Exit status
 
@@ -93,7 +93,7 @@ Error: Missing required argument "<pattern>"
 # exit 2
 ```
 
-- To fail with a status of your own, throw an error that carries it, such as `Object.assign(new Error("Container exited"), { exitCode: 137 })`. An error from a child process library that sets `exitCode` passes its status through unchanged, except a multiple of 256, which a shell would read as success: it exits `1`.
+- To fail with a status of your own, throw an error with a non-zero integer `exitCode`, such as `Object.assign(new Error("Container exited"), { exitCode: 137 })`. Child process errors that set `exitCode` pass their status through unchanged.
 - Setting `process.exitCode` in an action or hook has no effect: `execute()` overwrites it. `onError` hooks change how a failure prints, never its status.
 - [`run()` outcomes](#handle-errors-in-code) and [`captureExecute()`](/docs/guide/testing#capture-terminal-behavior) report the same `exitCode`. An [MCP](/docs/modules/mcp#results) tool call whose exit code is not 0 is a tool error (`isError`), a completed one included.
 
@@ -143,9 +143,9 @@ Keep side effects after prompts so cancelling leaves nothing to undo.
 - The first Ctrl+C during `execute()` aborts the action's `signal`. Pass it to cancellable APIs such as `fetch(url, { signal })`; work that ignores it keeps running.
 - Cleanup still runs. If it fails, its failure prints and the exit code stays 130.
 - `SIGTERM`, sent by `docker stop`, Kubernetes, `timeout`, and CI cancellation, cancels the same way and exits 143.
-- When the reader of stdout goes away, as in `app | head -1`, the next `stdout(text)` or `stdout.write(chunk)` throws an `AbortError` and aborts the `signal` the same way: nothing prints and the exit code is 141 (128 + `SIGPIPE`, which Node.js and Bun ignore, so the process never dies by it). Any other failed write to stdout, such as a full disk, throws the system error and exits 1. A failed write to stderr is ignored. Windows keeps the stream writer, which never throws.
-- `signal.reason.cause` names what cancelled the run: `"SIGINT"`, `"SIGTERM"`, or `"SIGPIPE"`. A caller's own `execute({ signal })` abort keeps the caller's reason. Read it, not the message, to pass the signal on to a child process.
-- After a Ctrl+C or `SIGTERM`, `execute()` resolves 130 or 143 once cleanup finishes, even when the action ignored the `signal` and completed. Code after it still runs; then the process ends by that signal, so shells see 130 or 143 and a Ctrl+C stops a shell loop. Call `process.exit(code)` after `execute()` to exit with a code instead.
+- When the reader of stdout goes away (as in `app | head -1`), the next `stdout` write throws an `AbortError`, aborts `signal`, prints nothing, and exits 141. Other stdout write failures throw and exit 1; stderr write failures are ignored.
+- `signal.reason.cause` names what cancelled the run: `"SIGINT"`, `"SIGTERM"`, or `"SIGPIPE"`. A caller's own `execute({ signal })` abort keeps the caller's reason.
+- After Ctrl+C or `SIGTERM`, `execute()` resolves to 130 or 143 once cleanup finishes, even if the action ignored `signal`. Code after `execute()` still runs; call `process.exit(code)` after `execute()` if you need to exit with a status code instead of the signal.
 
 See [`execute()`](/docs/api/crust#executeoptions) for caller signals and repeated signals.
 
@@ -164,7 +164,7 @@ To assert rendered messages and exit codes, use [`captureExecute()`](/docs/guide
 Crust reports its own failures as [`CrustError`](/docs/api/errors): unknown commands, argv syntax, conversion and validation of arguments and flags, results that fail [`.output()`](/docs/guide/values-and-validation#command-results), missing or invalid [`@crustjs/env`](/docs/modules/env) variables, and mistakes in command or Extension definitions. Each carries a [`code`](/docs/api/errors#codes), such as `PARSE`, `VALIDATION`, or `COMMAND_NOT_FOUND`.
 
 - Branch on the code, not message text: after `error instanceof CrustError`, `error.is("VALIDATION")` also narrows `details`, such as the schema issues and their `flags.<name>` paths.
-- `toJSON()` returns `code`, `message`, and `details` when present.
+- `toJSON()` returns `{ code, message, details }` (`details` is `undefined` when absent and omitted by `JSON.stringify()`).
 - Don't throw `CrustError` for your own failures: its codes describe Crust's. Throw an `Error` or [your own class](#define-error-classes).
 
 ### Errors never echo values
@@ -175,8 +175,6 @@ Crust's own errors about an argument or flag value never print the value, in the
 $ PORT=abc serve
 Error: Expected a number for --port (from $PORT).
 ```
-
-One exception: a command-line value Crust rejects that starts with `=`, as in `-t=vue`, is shown without the `=` in a hint (`Write -t vue or --template=vue.`). A value from the environment is never shown.
 
 Tokens Crust cannot match to an argument or flag, such as an unknown command or an extra positional argument, are echoed so a typo is visible. Text you supply is printed as written: errors thrown by a custom `parse` and Standard Schema issue messages are yours to keep free of values.
 

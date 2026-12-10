@@ -1,3 +1,4 @@
+//#region use
 import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 
 const clock = defineContext("clock").setup(() => ({ now: () => "12:00" }));
@@ -16,6 +17,7 @@ const now = defineCommand("now", (command) =>
 const app = new Crust("my-cli").extend(time()).add(now);
 
 await app.execute();
+//#endregion
 
 // Checked but not rendered: the guide states that a missing Extension is a type error.
 function unextended() {

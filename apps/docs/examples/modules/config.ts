@@ -39,6 +39,10 @@ import { Crust, defineExtension } from "@crustjs/core";
 import { help, version } from "@crustjs/extensions";
 import { defineApi } from "@crustjs/openapi";
 
+//#region quick-app
+export const app = new Crust("acme", { version: "1.0.0" }).extend(config.extension).add(deploy);
+//#endregion
+
 //#region flag-name
 // The command names the flag: `acme serve --listen 8080` sets the `port` setting for this run.
 const serve = defineCommand("serve", { description: "Serve the app" }, (command) =>
@@ -92,7 +96,7 @@ const api = defineApi({
 //#endregion
 
 //#region app
-export const app = new Crust("acme", { version: "1.0.0" })
+export const fullApp = new Crust("acme", { version: "1.0.0" })
 	.extend(help(), version(), chdir, config.extension, configSchema, api.extension)
 	.add(deploy, serve, use, pager, ...api.commands);
 //#endregion

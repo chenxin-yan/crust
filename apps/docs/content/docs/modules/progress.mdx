@@ -86,16 +86,16 @@ One `spinner()` or `progress()` draws on a single row, so two running at once ov
 
 `group.add({ total, message })` returns the same `ProgressHandle` as `progress()`. The group accepts `spinner`, `theme`, `sigint`, `output`, and `signal` (`ProgressGroupOptions`), applying them to every indicator in it.
 
+Mid-run snapshot (before the second layer stops with `✗ 6c33745f49b4: Pull failed (1/3)`):
+
 ```text
 ✓ a3ed95caeb02: Pull complete (3/3)
 ⠙ 6c33745f49b4 (1/3)
 ```
 
-- Running indicators are redrawn together below everything else, in the order they started. A message with line breaks takes one row per line, each cut to the terminal's width; the count follows the last line.
-- `stop()` prints the indicator's final line above the running ones. After the last one stops, the cursor is shown again.
-- Without a terminal, each indicator prints only its final line, when it stops.
-- When the `signal` aborts, every running indicator stops with `✗`. An indicator started after the abort, for example to show cleanup, ignores it.
-- A line printed through Crust's process writer moves the rows below it, as with a single indicator. Other writes, such as `console.log` or `process.stderr.write`, land on the rows and leave stale text behind, so print through the action's `stdout()` or `stderr()` while a group runs. Keep the running rows fewer than the terminal's height, since the cursor waits on the row below them: rows that scroll off the top are not redrawn.
+- Running indicators redraw together below completed lines in start order (multiline messages take one row per line, truncated to terminal width), and `stop()` prints each indicator's final line above the active rows.
+- Without a terminal, each indicator prints only its final line when stopped; aborting `signal` stops every running indicator with `✗` (see [Cancellation](#cancellation)).
+- Lines printed through Crust's `stdout()`/`stderr()` appear above the active rows. Keep the number of active rows below the terminal height so rows do not scroll off screen.
 
 <auto-type-table
   path="../../../../../packages/progress/src/progress-group.ts"
@@ -113,7 +113,7 @@ const handle = spinner({ message: "Working", sigint: false });
 | `"exit"` (default) | Restores the cursor and re-raises `SIGINT` when no other listener remains (exit 130). When another listener owns `SIGINT`, as Crust's `execute()` does, leaves ending the process to that owner and stops with `✗` on the next turn |
 | `false`            | Installs no handler; call `stop()` from your own cleanup                                                                                                                                                                            |
 
-Inside a Crust command the default works: Ctrl-C aborts the invocation's `signal`, which stops the indicator with its final line (see [Cancellation](#cancellation)). A `SIGINT` the process inherited as ignored stays ignored. The handler is a real process listener even with an injected `output`, so prefer `false` in tests. Calling `process.exit()` while an interactive indicator runs restores the cursor under either policy when the output writes synchronously.
+Inside a Crust command the default works out of the box via the invocation's `signal` (see [Cancellation](#cancellation)). Because `"exit"` attaches a real process `SIGINT` listener even with an injected `output`, prefer `sigint: false` in tests.
 
 ### Custom spinner frames
 
@@ -132,7 +132,7 @@ import { cyan } from "@crustjs/style";
 spinner({ message: "Working", theme: { spinner: cyan } });
 ```
 
-A `ProgressTheme` has `spinner`, `message`, `success`, and `error` style slots. Per-call slots (`PartialProgressTheme`) override the defaults; see [Non-interactive behavior](#non-interactive-behavior) for output vs. stdout color detection (the exported `defaultTheme` uses stdout detection).
+A `ProgressTheme` has `spinner`, `message`, `success`, and `error` style slots; per-call `theme` overrides (`PartialProgressTheme`) layer on top of the defaults.
 
 ## Output stream
 
@@ -146,7 +146,7 @@ Output goes to the first of:
 
 `withTerminalIO(io, fn)` takes the same optional `{ input, output, signal }` as [`@crustjs/prompts`](/docs/modules/prompts#injecting-io) and shares its ambient scope.
 
-Standard error uses the same writer as Core's default `stderr`, so a spinner inside a Command Action stays in order with the action's `stderr()` lines. Outside Windows it writes synchronously to file descriptor 2, so patching `process.stderr.write` does not capture it; inject an `output` instead.
+Standard error uses the same writer as Core's default `stderr`, keeping spinners ordered with an action's `stderr()` lines. To capture output in tests, inject an `output` or use `withTerminalIO()` instead of patching `process.stderr.write`.
 
 ## Non-interactive behavior
 
@@ -157,4 +157,4 @@ Standard error uses the same writer as Core's default `stderr`, so a spinner ins
 
 A non-TTY output gets one final line with no animation or cursor-control sequences. `updateMessage()` still determines the final message.
 
-Default theme slots decide color from `output.isTTY`, applying the `NO_COLOR` and `FORCE_COLOR` rules from [`@crustjs/style` color control](/docs/modules/style#color-control). Theme functions you pass, such as `@crustjs/style` imports, keep their own detection, which checks stdout.
+Default theme slots decide color from `output.isTTY`, applying the `NO_COLOR` and `FORCE_COLOR` rules from [`@crustjs/style` color control](/docs/modules/style#color-control). Theme functions you pass (including the exported `defaultTheme` or `@crustjs/style` imports) keep their own detection, which checks stdout.

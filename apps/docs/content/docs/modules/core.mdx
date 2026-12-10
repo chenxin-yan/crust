@@ -65,13 +65,7 @@ const documentation = buildCommandDocumentation(snapshot);
 const visible = visibleSectionsFor(snapshot, "acme:web-docs");
 ```
 
-Each documentation entry holds the Command Snapshot it documents as `snapshot`, so a renderer that walks `children` reads what documentation leaves out, such as `outputSchema`, without looking the child up by name. The property is not enumerable, so serializing or spreading an entry leaves it out.
-
-An entry's `children` are documented the first time they are read, and documenting a child builds it if it is defined lazily. A renderer that only lists a command's children, as help does, calls `listedChildren()` instead: it reads nothing from a child but its `meta`.
-
-`formatDescription()` takes a documentation entry or flag, or an object with any of their `description`, `default`, `choices`, `env` and `deprecated`, and an optional function that styles each annotation: `formatDescription(flag, dim)`. For an argument, pass its `description`, `default` and `choices`, not the argument: an Extension's own argument field may be named `env` or `deprecated`.
-
-A documented flag's `repeatable` is `true` when the flag can be given more than once: a `multiple` flag, or a `count` flag, which counts its occurrences. A renderer that marks repetition reads `repeatable`, not `multiple`.
+Each documentation entry exposes its underlying Command Snapshot as `snapshot`, and each documented flag sets `repeatable: true` for `multiple` and `count` flags. Use `listedChildren()` when you only need a command's child names and metadata without building full child documentation.
 
 | Export                                                                             | Role                                                                 |
 | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
@@ -112,7 +106,7 @@ The [tooling entry point](https://github.com/chenxin-yan/crust/blob/main/package
 
 `commandInputSchema(command, path)` describes a command's arguments and flags as one flat JSON Schema object, excluding Extension-declared flags (such as `--help`, `--json`, or `--input`) and hidden flags while keeping Context-owned flags. It throws if an argument and a flag share a name.
 
-Built-in types map to their JSON Schema equivalents (`string`, `number`, `integer` with `min`/`max`, `boolean`, `array` for `variadic`/`multiple`, `string` with `format: "uri"` for `url`, `{}` for `json`, `enum` for `choices`, `oneOf` for `exclusive` groups, and `deprecated: true`). Standard Schema definitions use their input JSON Schema when it matches the token type (or any shape for `type: "json"`) and has no `$ref`, `$defs`, or other root-scoped `$` keywords (excluding `$comment`); otherwise they fall back to the declared token type.
+Built-in types map to their JSON Schema equivalents (`string`, `number` and `integer` with `minimum`/`maximum` from `min`/`max`, `{ type: "integer", minimum: 0 }` for `count`, `boolean`, `array` for `variadic`/`multiple`, `string` with `format: "uri"` for `url`, `{}` for `json`, `enum` for `choices`, `oneOf` for `exclusive` groups, and `deprecated: true`). Standard Schema definitions use their input JSON Schema when compatible with the declared token type (or any shape for `type: "json"`); otherwise they fall back to the declared token type.
 
 `parseCommandInput(command, values)` splits a flat JSON object back into structured `run()` input (`args` and `flags`), converting `url` strings into `URL` instances (see `commandInputFields(command)`), skipping `undefined` entries, and rejecting Extension flags, other non-JSON values, or invalid URLs with `PARSE`. An error a getter in a value throws is passed on as thrown.
 

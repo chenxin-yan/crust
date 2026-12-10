@@ -17,24 +17,30 @@ Register your CLI with your authorization server as a **public client**, with re
 
 What they do:
 
-1. `createAuth()` checks the settings once, without any request or file access. `apiOrigins` are the only hosts a token is sent to, the stored login's or one from `ACME_TOKEN`; declare them in code.
-2. `flow` picks the login: `--device` passes `"device"` and `--web` `"browser"`, which always run that login; the two flags form an exclusive group, so giving both is a usage error. Otherwise `"auto"` picks one: on CI or with no terminal it refuses with an `AuthError` (`code` `"login-requires-interaction"`), whose message says to use the device login or set `ACME_TOKEN`; at a terminal over SSH or on Linux without a display it uses a device code; otherwise the browser. See [Choosing a login](/docs/modules/auth#choosing-a-login).
-3. **Browser:** `onUrl` gets the sign-in URL and `open()`, which opens it in the system browser. The command prints the URL, then opens it; the login waits for the browser to come back and frees the port on every path.
-4. **Device code:** `onCode` gets the code and `message`, the default instructions with the URL's host and an anti-phishing line. The login waits for approval at the pace the server asks for.
-5. The tokens go to `credentials.json` in the app's state directory (`0600` on Unix), encrypted under a key in the OS keyring. Without a keyring they are stored unencrypted: the command's `onWarning` tells the user, or pass `strict: true` to `createAuth()` to refuse, as [Encryption and the OS keyring](/docs/modules/auth#encryption-and-the-os-keyring) shows. A `logout` that runs while a login waits is not undone: that login fails with an `AuthError` (`code` `"stale-commit"`) and stores nothing.
-6. The command's `signal` cancels the login, or the logout's wait for the file, on Ctrl-C.
+1. `createAuth()` validates settings up front with no network or file I/O. `apiOrigins` restricts which hosts receive a token—both the stored login and `ACME_TOKEN`; declare them in code.
+2. `flow` picks the login mode: `--device` forces `"device"`, `--web` forces `"browser"`, and `"auto"` picks browser on a desktop, device code over SSH or headless Linux, or fails with `AuthError` (`"login-requires-interaction"`) in CI or without a TTY. See [Choosing a login](/docs/modules/auth#choosing-a-login).
+3. **Browser:** `onUrl` prints the sign-in URL and calls `open()` to launch the system browser; the login waits for the callback and frees its loopback port afterwards.
+4. **Device code:** `onCode` prints the verification instructions (`message`) and waits for approval.
+5. Tokens are saved to `credentials.json` (`0600` on Unix) in the app's state directory, encrypted with a key in the OS keyring. Without a keyring they are stored unencrypted (`onWarning` alerts the user, or set `strict: true` to refuse). See [Encryption and the OS keyring](/docs/modules/auth#encryption-and-the-os-keyring).
+6. Passing the command's `signal` cancels an in-progress login or logout on Ctrl-C.
 
-The client prints nothing itself: it does not know your command's output stream. Print to stderr, as above, so `--json` output and pipes stay clean.
+The client prints nothing itself; write prompts and notices to stderr so `--json` output and pipes stay clean.
 
 ## Using the token
 
-`.auth(bearerAuth(auth.token))` on a [`@crustjs/openapi`](/docs/modules/openapi#authentication) handle gives it the token for each invocation: `ACME_TOKEN` when it is set, so CI and agents need no login, otherwise the stored login, refreshed when it is about to expire and once more after a 401. Elsewhere, call `auth.token({ signal, baseUrl })` yourself. With no token, it throws an `AuthError` (`code` `"login-required"`): tell the user to run `acme login`. Match errors from `@crustjs/auth` by `AuthError` and `err.code` (the named error subclasses are exported from `@crustjs/auth/oauth`).
+`.auth(bearerAuth(auth.token))` on a [`@crustjs/openapi`](/docs/modules/openapi#authentication) handle supplies the token for each invocation: `ACME_TOKEN` when set (for CI and agents), otherwise the stored login, refreshed automatically before expiry and once after a 401. Outside OpenAPI, call `auth.token({ signal, baseUrl })` directly. With no token, it throws an `AuthError` (`code` `"login-required"`). Match `@crustjs/auth` failures via `AuthError` and `err.code`.
 
-`auth.status()` reads where the token would come from without a request, so `status` stays fast and offline. `auth.logout()` deletes the login and revokes it at the server, and reports both outcomes.
+`auth.status()` reports where the token comes from offline without making a network request. `auth.logout()` deletes the stored login, revokes it at the server, and reports both outcomes.
 
 ## Several accounts
 
-To let a user keep more than one login with your server, such as a work account and a personal one, pass `profiles: { env: "ACME_PROFILE" }` to `createAuth()`. Then `auth.profile(flags.profile)` signs in to, reads, or signs out of one named login, `auth.login({ profile: async (tokens) => … })` names the profile after the account once the user has signed in, a login makes its profile the one later runs use, `acme profile use work` (`auth.profiles.use()`) switches to another, and `acme profile list` (`auth.profiles.list()`) shows them. `ACME_PROFILE=work` picks a profile for one run, and so can a `--profile` flag on the API commands ([Auth that reads a flag](/docs/modules/openapi#auth-that-reads-a-flag)). See [Profiles](/docs/modules/auth#profiles).
+To support multiple logins (such as work and personal accounts), pass `profiles: { env: "ACME_PROFILE" }` to `createAuth()`:
+
+- Use `auth.profile(flags.profile)` to sign in, read tokens, or sign out of a specific profile, or `auth.login({ profile: async (tokens) => … })` to name the profile from the signed-in account.
+- Switch or inspect saved profiles with `auth.profiles.use()` and `auth.profiles.list()`.
+- Select a profile per run with `ACME_PROFILE=work` or a `--profile` flag ([Auth that reads a flag](/docs/modules/openapi#auth-that-reads-a-flag)).
+
+See [Profiles](/docs/modules/auth#profiles) for full profile behavior.
 
 ## More than one server
 

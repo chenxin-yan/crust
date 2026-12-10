@@ -35,14 +35,14 @@ The command declares an [`.output()`](/docs/api/crust#outputschema) schema and r
 
 <include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
 
-`search()` also contributes a "Find a command" section, `my-cli search "<task>"`, to the root command's [documentation](/docs/guide/extensions#section-consumers). [`help()`](/docs/modules/extensions/help) and [`schema()`](/docs/modules/extensions/schema), when installed, render it in `--help` and `--llms`, so those point agents at it. An application that defines its own `search` command renames this one with `command`; the section names it too:
+`search()` also contributes a "Find a command" section (`my-cli search "<task>"`) to the root command's documentation (help, `--llms`, man pages, and generated skills; see [section consumers](/docs/guide/extensions#section-consumers)). An application with its own `search` command can rename it with `command`, and the section updates to match:
 
 ```ts
 new Crust("my-cli").extend(search({ command: "find" }));
 // $ my-cli find "rotate an api key"
 ```
 
-A literal name keeps the command tree typed, so `app.run(["find"], …)` type-checks; a name typed `string` leaves it open.
+Pass a string literal to keep `app.run(["find"], …)` type-checked; a dynamic `string` widens the command tree.
 
 ## Ranking
 

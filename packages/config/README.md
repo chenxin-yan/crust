@@ -1,6 +1,6 @@
 # @crustjs/config
 
-A CLI's settings, defined once, read from config files into typed Crust flags
+Typed CLI settings backed by config files, wired into Crust flags, Context, and a built-in config command
 
 ## Install
 

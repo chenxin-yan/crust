@@ -109,7 +109,7 @@ build in core, cli: --watch
 - The other arguments fill only from words before `--`, so a variadic before it stops at `--`.
 - If it is required and missing, the error says to pass it after `--`.
 - Help shows it after `[options]` as `[-- <extra>...]` (`run <task> [packages...] [options] [-- <extra>...]`), or `-- <extra>...` when required. Shell completion offers its values only after `--`.
-- [`run()`](/docs/api/crust#runpath-input-options), `--input`, and MCP supply it by name, as an array.
+- [`run()`](/docs/api/crust#runpath-input-options), [`--input`](/docs/modules/extensions/json-input), and MCP supply it by name, as an array.
 
 #### From the first positional
 
@@ -156,14 +156,12 @@ $ serve --port nope
 Error: Expected a number for --port.
 ```
 
-`.flags()` takes one record keyed by flag name, without the `--` prefix. Use boolean flags for switches and value-taking flags for named settings.
+`.flags()` takes one record keyed by flag name, without the `--` prefix. Quote non-identifier names such as `"dry-run"` and read them as `flags["dry-run"]`. Omitted flags without `required`, `default`, or `env` are `undefined`.
 
-- **Names:** quote a name that is not an identifier, such as `"dry-run"`, and read it as `flags["dry-run"]`. A name must not contain whitespace or `=`, or start with `-`; such a name throws a `DEFINITION` error when the CLI runs from source or in `crust build` (see [definition checks](/docs/api/crust#definition-checks)).
-- **Omitted:** a flag without `required`, `default`, or an `env` binding is `undefined`.
-- **Value name:** help shows a value-taking flag's type as its value, `--port <number>`; name it with `valueName`, such as `memory: { type: "string", valueName: "bytes" }` for `--memory <bytes>`. Flags that take no value (`boolean`, `count`) have none.
-- **Values:** a value-taking flag needs one value, so `serve --port` fails. Built-in types convert the text and reject invalid input, including a blank number, before the action runs. Flags never take optional values (`--color[=when]`); use `choices` with a `default` instead.
+- Value-taking flags always expect one value (no `--color[=when]`; use `choices` with a `default` instead). Customize the placeholder shown in help with `valueName`, e.g. `--memory <bytes>`.
+- Malformed argv (such as an unknown flag or `serve --port --help`) fails before `setup`, flag handlers, or `preRun` run; `onError` hooks still see it, so with [`help()`](/docs/modules/extensions/help) a `-h` or `--help` flag on that line prints help while keeping exit code `2`. Invalid values fail later during validation, so `serve --port nope --help` still prints help and exits `0`.
 
-Malformed argv, such as an unknown flag or `serve --port --help`, fails before any hook but `onError` runs; with [`help()`](/docs/modules/extensions/help), a `-h` or `--help` flag on that line prints the command's help instead, and the exit code stays `2`. Invalid values fail later, after [flag handlers and `preRun` hooks](/docs/guide/extensions#hooks), so `serve --port nope --help` still prints help and exits `0`. An invalid value is reported before a missing required one.
+See [`FlagDef`](/docs/api/types#flagdef) and [`.flags()`](/docs/api/crust#flagsflags) for all naming and spelling rules.
 
 ### Required and defaulted values
 
@@ -285,18 +283,13 @@ $ PUBLISH_TOKEN=example npm_config_registry=github publish
 publishing to github tags=undefined
 ```
 
-`env: "VARIABLE"` reads a flag from that variable when argv omits it. Variables are read when the command runs, not when the flag is defined.
+`env` reads a flag from an environment variable (or the first set variable in a list) when argv omits it. Positional arguments have no `env`.
 
-- **Precedence:** argv, then env, then `default`. An environment value satisfies `required`, and the error for a missing required flag lists its variables: `Missing required flag "--token". You can also set environment variable PUBLISH_TOKEN`.
-- **Validation:** environment text goes through the same `type` conversion, `choices`, `parse`, and schemas as argv.
-- **Lists:** `env: ["PUBLISH_REGISTRY", "npm_config_registry"]` reads the first variable that is set.
-- **Booleans:** `true`, `1`, `yes`, and `on` are true; `false`, `0`, `no`, and `off` are false, in any letter case. Any other value fails, naming the variable. An empty variable counts as unset. A positional boolean argument reads the same words.
-- **Invalid values:** an invalid argv value fails instead of trying env; an invalid environment value, including a blank `PORT=` for a number flag, fails instead of using the default. Neither blocks `--help` or `--version`.
-- **Docs:** generated documentation lists the variables as `[env: PUBLISH_REGISTRY, npm_config_registry]`, never their values.
-- **Programmatic calls:** [`run()`](/docs/api/crust#runpath-input-options) reads `process.env` too, for flags its input omits. To isolate a test from the caller's shell, wrap the call in [`withEnv()`](/docs/modules/testing#withenvenv-fn).
-- **Arguments:** positional arguments have no `env`; use a flag.
-- **Config files:** to also read a value from a config file, define it as a setting of [`@crustjs/config`](/docs/modules/config) and take its flag with `config.flag()`: the files are read after the variable, before `default`.
-- **Secrets:** take tokens from `env`, stdin, or a prompt, not argv, which lands in shell history and process listings. Keep them out of [`nextSteps`](/docs/modules/extensions/next-steps) input too: steps print as command lines.
+- **Precedence and validation:** argv > env > `default`. Environment values satisfy `required`, go through the same conversion and schemas as argv, and accept `true`/`1`/`yes`/`on` and `false`/`0`/`no`/`off` for booleans (empty counts as unset). Invalid env values fail instead of falling back to `default`, without blocking `--help`.
+- **Programmatic calls and config files:** [`run()`](/docs/api/crust#runpath-input-options) reads `process.env` too—use [`withEnv()`](/docs/modules/testing#withenvenv-fn) to isolate tests. To also read from config files (between env and `default`), use [`@crustjs/config`](/docs/modules/config).
+- **Secrets:** prefer `env`, stdin, or a prompt over argv, which lands in shell history and process listings. Keep secrets out of [`nextSteps`](/docs/modules/extensions/next-steps) input too.
+
+See [`FlagDef`](/docs/api/types#flagdef) for generated documentation and edge cases.
 
 #### Delimiters
 
@@ -309,10 +302,8 @@ $ PUBLISH_TOKEN=example publish --tag latest,beta --tag next
 publishing to npm tags=latest,beta,next
 ```
 
-- It requires `multiple: true`, which TypeScript checks, and a nonempty separator. An empty `delimiter` or variable name throws a `DEFINITION` error when the CLI runs from source or in `crust build`.
-- Empty segments are dropped. On the command line, a flag left with zero values (`--tag ""`) is an empty list, which wins over the default and the environment; a required flag still needs a value. A variable left with zero values counts as unset.
-- [`run()`](/docs/api/crust#runpath-input-options) takes arrays and never splits them. An empty array there is an empty list too, as it is in `--input` and MCP arguments; leave the key out to fall back to the environment and the default.
-- Boolean argv stays `--flag`. Repeated booleans can split environment text such as `true,false` with `env: "FEATURES", delimiter: ","`.
+- Requires `multiple: true` and a non-empty separator; empty segments are dropped.
+- Passing an empty list on argv (`--tag ""`) or in structured input (`[]`) wins over `env` and `default` (a required flag still fails), while an env variable with no segments left counts as unset. See [`FlagDef`](/docs/api/types#flagdef) for details.
 
 ### Values that start with `-`
 
@@ -328,9 +319,9 @@ Attach a dash-leading flag value with `=` (except a negative number for an `inte
 A short flag's attached value is everything after the letter, `=` included: `-t=vue` passes `=vue` to `--template`, and if rejected the error suggests `-t vue` or `--template=vue`:
 
 ```sh
-$ create -t=vue
+$ app -t=vue
 Error: Invalid value for --template. Expected one of: vue, react. Write -t vue or --template=vue.
-$ create -D=1
+$ app -D=1
 Error: Flag "-D" does not take a value.
 ```
 
@@ -351,14 +342,12 @@ $ DEPLOY_ORG_ID=acme deploy --all
 deploying to every org
 ```
 
-`type: "exclusive"` declares mutually exclusive flags as one entry. Its `flags` are the members, each a single-value flag with its own spellings; usage shows the group as `(--org-id <string> | --all)`.
+`type: "exclusive"` declares mutually exclusive flags under one key; usage shows `(--org-id <string> | --all)`.
 
-- **Value:** the entry's key holds `{ flag, value }` for the member given, or `{ flag }` for a boolean member, so a `switch` on `flag` narrows `value`. Typed [`run()`](/docs/api/crust#runpath-input-options) takes the same shape under `flags`: `{ flags: { scope: { flag: "org-id", value: "acme" } } }`. `--input` and MCP take it under the group's key in their flat object: `{ "scope": { "flag": "org-id", "value": "acme" } }`.
-- **Count:** without `required`, at most one member may be given and an absent group is `undefined`; with `required: true`, exactly one. Two members, or none when required, is a usage error (exit status 2).
-- **Sources:** compared level by level. The first of the command line and the environment where any member has a value decides, so `--all` above wins over `DEPLOY_ORG_ID`; two members' variables both set is an error naming both. A boolean member's variable set to a false word counts as unset, and one set to a word that is not a boolean is reported as itself, not as a conflict. Members take no `default`, `required`, `negatable`, `multiple`, or `requires`.
-- **Names:** member names share the command's flag namespace with the group's key and every other flag; a collision throws a `DEFINITION` error when the CLI runs from source or in `crust build`. The key itself is no command-line spelling.
+- **Value:** the group's key holds `{ flag, value }` (or `{ flag }` for a boolean member), or `undefined` when omitted and not `required: true`, so a `switch` on `flag` narrows `value`. Typed `run()`, `--input`, and MCP take the same shape under the group's key.
+- **Precedence:** argv beats `env` at the group level (so `--all` wins over `DEPLOY_ORG_ID`), while two members given at the same level fail with exit code `2` (a boolean member's `env` set to a false word counts as unset, and an invalid boolean word reports a parse error rather than a conflict). See [`FlagDef`](/docs/api/types#flagdef) for member constraints and namespace rules.
 
-`requires` lists flags of the same record that a flag needs: above, `--jq` without `--json` is a usage error. A required flag counts as given from the command line, the environment, or typed input, but not from its `default`, and a boolean's `false` or a repeatable flag's empty list (`--tags ""` with a `delimiter`) doesn't count. Requiring an exclusive group needs any one of its members. TypeScript checks that each name is a flag of the record.
+`requires` lists flags of the same record that a flag needs when given (from argv, `env`, or typed input, not `default`, not a `false` boolean, and not a repeatable flag's empty list such as `--tags ""` with a `delimiter`): above, `--jq` without `--json` is a usage error. Requiring an exclusive group accepts any of its members.
 
 ### Hidden and deprecated flags
 

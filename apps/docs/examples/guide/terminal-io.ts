@@ -38,8 +38,6 @@ export const status = new Crust("status").action(({ stdout }) => {
 //#region stdin
 import { readFile } from "node:fs/promises";
 
-import { CrustError } from "@crustjs/core";
-
 // `wc -l [file]`: a file, or stdin for `-` or no file.
 export const lines = new Crust("wc")
 	.args({ name: "file", type: "string" })
@@ -50,7 +48,7 @@ export const lines = new Crust("wc")
 		} else {
 			// [!code highlight:4]
 			if (stdin.isTTY) {
-				throw new CrustError("VALIDATION", "Pass a file, or pipe text to stdin.");
+				throw Object.assign(new Error("Pass a file, or pipe text to stdin."), { exitCode: 2 });
 			}
 			text = await stdin.text();
 		}

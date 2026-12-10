@@ -13,10 +13,7 @@ Write data on stdout and messages for people on stderr, so `app | jq` and `app >
 
 <include lang="ts">../../../examples/guide/terminal-io.ts#write</include>
 
-`stderr(text)` and `stderr.write(chunk)` work the same way.
-
-- Outside Windows, each call is one synchronous write to the process's stdout or stderr. Join many short lines into fewer writes when you print a lot.
-- Outside Windows, when the reader of stdout goes away, as in `app | head -1`, the next write throws and the run ends with exit code 141; any other failed write to stdout, such as a full disk, fails the run with exit code 1. See [Cancellation](/docs/guide/error-handling#cancellation).
+`stderr(text)` and `stderr.write(chunk)` work the same way. When the reader of stdout goes away (as in `app | head -1`), the next write cancels the run with exit code 141; other stdout write failures exit 1. See [Cancellation](/docs/guide/error-handling#cancellation).
 
 ## Ask about the terminal
 
@@ -39,7 +36,7 @@ Write data on stdout and messages for people on stderr, so `app | jq` and `app >
 - Both readers stop when the invocation is cancelled, such as by Ctrl+C while waiting for input, and throw the cancellation.
 - Each read continues where the last one stopped. Stopping a `for await` loop early leaves the rest of the input for the next read.
 - A read throws while another reader consumes stdin: an earlier read that has not finished, such as a `stdin.text()` inside a `for await` loop over `stdin.stream()`, or other code listening on the process's stdin.
-- Under `run()`, `stdin` holds only what its `stdin` option passes, else nothing: a read gets empty input instead of waiting on the process's stdin. `runCommand()` works the same way, so a command an [`mcp`](/docs/modules/mcp) client calls as a tool reads empty stdin, not the protocol's messages.
+- Under `run()`, `stdin` holds only what its `stdin` option passes, else nothing: a read gets empty input instead of waiting on the process's stdin.
 
 ## Page long output
 

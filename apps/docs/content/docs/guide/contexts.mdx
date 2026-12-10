@@ -24,6 +24,8 @@ https://api.example.com/status
 - `api()` creates an instance for `.provide()`; it does not run setup yet.
 - `await ctx.api` runs setup on first access and returns its value. Context values are always accessed through promises, even when setup is synchronous.
 
+Avoid destructuring `ctx` (such as `const { db, api } = ctx`): reading a property immediately starts that Context's setup, even if you never `await` it.
+
 Provide a Context before adding commands that need it. Later-added descendants inherit it. To accept factory options without losing inference, annotate setup's second parameter; see [configurable Contexts](/docs/api/types#contextbuilder).
 
 ## Use from a reusable command
@@ -130,9 +132,7 @@ Setup receives the validated values. A flag appears only on commands whose `ctx`
 | A reusable command that declares the Context with `.use()` (`status`)                                                                    | Yes, plus the flags of Contexts its setup [uses](#contexts-that-use-other-contexts), transitively |
 | Any other command (`version`)                                                                                                            | No: rejected as unknown, and left out of its documentation                                        |
 
-For a Context an Extension provides, see [Dependency injection](/docs/guide/extensions#dependency-injection).
-
-A command that `.use()`s a Context may also `.provide()` it, such as with [`.of()`](#replace-a-context-in-tests); a replacement provider for the same name must own the same flags (see [`.use()`](/docs/api/crust#usefactories) and [`.provide()`](/docs/api/crust#provideinstances)).
+For a Context an Extension provides, see [Dependency injection](/docs/guide/extensions#dependency-injection). A same-name replacement provider must own the same flags; see [`.use()`](/docs/api/crust#usefactories) and [`.provide()`](/docs/api/crust#provideinstances).
 
 ## Documentation owned by a Context
 
@@ -159,11 +159,7 @@ Environment:
   API_TOKEN  Token sent with every request
 ```
 
-- Unlike flags, sections document **only the command where the Context is provided**, not the commands below it. `.provide(api())` on the root puts them in root help; inside `db`, in `app db --help` only.
-- A Context an [Extension](/docs/guide/extensions) provides documents the root.
-- Consumers of the [command snapshot](/docs/api/crust#snapshot) render them after the command's own sections.
-- A section title already on that command, from its own `sections` or another Context, makes preparing the app throw a `DEFINITION` error (`duplicate-section`).
-- When an Extension replaces a same-name Context, only the final provider's sections are used, including for `.of()` replacements.
+Sections document **only the command where the Context is provided** (the root for [Extension](/docs/guide/extensions)-provided Contexts), rendered after the command's own sections. Titles must be unique on that command; see [`.provide()`](/docs/api/crust#provideinstances) and [`ContextBuilder`](/docs/api/types#contextbuilder) for collision and replacement rules.
 
 ## Contexts that use other Contexts
 
@@ -190,7 +186,7 @@ Provide every dependency. Order within one `.provide()` call does not matter. Se
 
 The command stays unchanged, but neither `database opened` nor its deferred `database closed` runs. An `.of()` value needs none of the real setup's dependencies, and it fits wherever the real instance does, such as a parameter typed `ReturnType<typeof database>`.
 
-To swap a Context on an app that is already assembled, pass `provide` to [`run()`](/docs/api/crust#runpath-input-options) or the [testing helpers](/docs/modules/testing#captureoptions). It replaces the same-name Context for that invocation only, wherever it is provided: at the root, by an Extension, or by a command itself. A name nothing provides is ignored. `.of()` already types the double's value by its Context, so the option takes any Context instance:
+To swap a Context on an app that is already assembled, pass `provide` to [`run()`](/docs/api/crust#runpath-input-options) or the [testing helpers](/docs/modules/testing#captureoptions). It replaces the same-name Context for that invocation only, wherever it is provided: at the root, by an Extension, or by a command itself (an unprovided Context is still added to the runtime resolver without registering its flags). `.of()` already types the double's value by its Context, so the option takes any Context instance:
 
 <include lang="ts" meta='title="work.test.ts"'>
   ../../../examples/guide/contexts-doubles.ts#provide-option

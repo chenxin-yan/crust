@@ -1,7 +1,7 @@
 {
 	"name": "@crustjs/extensions",
 	"version": "0.7.0",
-	"description": "Official Crust Extensions for help, version, typo hints, color, and updates",
+	"description": "Official Crust Extensions for help, version, JSON I/O, schemas, search, prompts, confirmations, next steps, telemetry, and updates",
 	"type": "module",
 	"sideEffects": false,
 	"license": "MIT",
