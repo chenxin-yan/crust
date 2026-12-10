@@ -15,199 +15,199 @@ Wall-clock time of the whole process. "Over floor" subtracts the runtime startin
 
 |  | median (ms) | over floor (ms) | p90 (ms) | peak memory (MB) |
 | --- | ---: | ---: | ---: | ---: |
-| runtime floor (empty script) | 21.3 |  | 23.1 | 51 |
-| sade 1.8.1 | 22.6 | +1.3 | 24.2 | 51 |
-| no framework (`node:util` parseArgs) | 23.0 | +1.7 | 24.7 | 53 |
-| cac 7.1.1 | 23.4 | +2.1 | 24.9 | 52 |
-| brocli 0.12.1 | 24.1 | +2.8 | 26.5 | 52 |
-| gunshi 0.37.3 | 24.2 | +2.9 | 26.4 | 52 |
-| **crust**, built with `crust build` | 24.2 | +2.9 | 26.2 | 54 |
-| citty 0.2.2 | 24.3 | +3.0 | 25.9 | 53 |
-| stricli 1.3.0 | 26.1 | +4.8 | 28.2 | 53 |
-| **crust** (5b9bd59c5) | 29.2 | +7.9 | 30.9 | 53 |
-| commander 15.1.0 | 34.1 | +12.8 | 37.0 | 58 |
-| argparse 3.0.4 | 34.3 | +13.0 | 37.4 | 55 |
-| cleye 2.7.0 | 35.4 | +14.1 | 38.3 | 55 |
-| clipanion 4.0.0-rc.4 | 36.1 | +14.8 | 38.5 | 58 |
-| optique 1.4.0 | 59.7 | +38.4 | 63.1 | 62 |
-| oclif 5.1.17 | 69.2 | +47.9 | 72.2 | 66 |
-| yargs 18.2.1 | 72.3 | +51.0 | 74.3 | 64 |
-| incur 0.12.1 | 73.2 | +51.9 | 75.6 | 74 |
+| runtime floor (empty script) | 21.1 |  | 23.1 | 51 |
+| sade 1.8.1 | 23.1 | +2.0 | 24.9 | 51 |
+| cac 7.1.1 | 23.2 | +2.1 | 25.2 | 52 |
+| no framework (`node:util` parseArgs) | 23.2 | +2.2 | 24.5 | 53 |
+| **crust**, built with `crust build` | 24.3 | +3.2 | 26.3 | 54 |
+| brocli 0.12.1 | 24.4 | +3.3 | 26.1 | 52 |
+| citty 0.2.2 | 24.5 | +3.4 | 26.3 | 53 |
+| gunshi 0.37.3 | 24.7 | +3.6 | 26.1 | 52 |
+| stricli 1.3.0 | 26.1 | +5.0 | 28.2 | 53 |
+| **crust** (5b9bd59c5) | 29.4 | +8.3 | 31.7 | 53 |
+| commander 15.1.0 | 34.5 | +13.4 | 37.2 | 58 |
+| argparse 3.0.4 | 35.0 | +13.9 | 37.7 | 55 |
+| cleye 2.7.0 | 35.7 | +14.6 | 38.4 | 55 |
+| clipanion 4.0.0-rc.4 | 36.1 | +15.0 | 38.3 | 58 |
+| optique 1.4.0 | 59.5 | +38.4 | 62.1 | 61 |
+| oclif 5.1.17 | 68.9 | +47.8 | 72.0 | 66 |
+| yargs 18.2.1 | 72.1 | +51.0 | 74.6 | 64 |
+| incur 0.12.1 | 74.1 | +53.0 | 76.6 | 74 |
 
 ### Node.js, one bundled file: `bench --help`
 
 |  | median (ms) | over floor (ms) | p90 (ms) | peak memory (MB) |
 | --- | ---: | ---: | ---: | ---: |
-| runtime floor (empty script) | 21.2 |  | 22.5 | 51 |
-| no framework (`node:util` parseArgs) | 22.1 | +0.8 | 23.9 | 53 |
-| citty 0.2.2 | 22.7 | +1.5 | 24.5 | 53 |
-| sade 1.8.1 | 23.1 | +1.9 | 25.1 | 52 |
-| cac 7.1.1 | 23.4 | +2.1 | 25.0 | 52 |
-| brocli 0.12.1 | 24.3 | +3.1 | 26.2 | 52 |
-| stricli 1.3.0 | 24.9 | +3.6 | 26.3 | 52 |
-| **crust**, built with `crust build` | 26.9 | +5.6 | 28.4 | 54 |
-| argparse 3.0.4 | 29.5 | +8.3 | 32.0 | 55 |
-| commander 15.1.0 | 29.6 | +8.4 | 33.8 | 58 |
-| **crust** (5b9bd59c5) | 30.8 | +9.5 | 32.5 | 53 |
-| gunshi 0.37.3 | 31.9 | +10.6 | 34.6 | 55 |
-| cleye 2.7.0 | 37.2 | +16.0 | 40.1 | 58 |
-| clipanion 4.0.0-rc.4 | 43.5 | +22.3 | 45.6 | 61 |
-| optique 1.4.0 | 60.2 | +39.0 | 63.4 | 63 |
-| yargs 18.2.1 | 66.6 | +45.3 | 69.3 | 63 |
-| oclif 5.1.17 | 69.8 | +48.6 | 72.9 | 67 |
-| incur 0.12.1 | 75.2 | +53.9 | 76.9 | 75 |
+| runtime floor (empty script) | 21.0 |  | 23.5 | 51 |
+| no framework (`node:util` parseArgs) | 22.6 | +1.6 | 23.9 | 53 |
+| citty 0.2.2 | 22.7 | +1.7 | 24.5 | 53 |
+| sade 1.8.1 | 23.0 | +2.0 | 25.0 | 52 |
+| cac 7.1.1 | 23.6 | +2.6 | 25.3 | 52 |
+| brocli 0.12.1 | 24.2 | +3.2 | 25.6 | 52 |
+| stricli 1.3.0 | 24.9 | +3.9 | 26.7 | 52 |
+| **crust**, built with `crust build` | 25.3 | +4.2 | 27.2 | 54 |
+| argparse 3.0.4 | 29.4 | +8.4 | 31.4 | 55 |
+| **crust** (5b9bd59c5) | 30.6 | +9.5 | 33.1 | 53 |
+| commander 15.1.0 | 30.8 | +9.8 | 34.6 | 58 |
+| gunshi 0.37.3 | 31.9 | +10.8 | 34.3 | 55 |
+| cleye 2.7.0 | 37.1 | +16.0 | 40.2 | 58 |
+| clipanion 4.0.0-rc.4 | 43.0 | +22.0 | 45.0 | 61 |
+| optique 1.4.0 | 61.3 | +40.3 | 63.8 | 63 |
+| yargs 18.2.1 | 66.7 | +45.6 | 68.6 | 63 |
+| oclif 5.1.17 | 69.4 | +48.4 | 73.3 | 67 |
+| incur 0.12.1 | 75.1 | +54.0 | 77.5 | 75 |
 
 ### Node.js, one bundled file, compile cache on (`NODE_COMPILE_CACHE`): run a command (`bench greet World -g Hi --times 2 --shout`)
 
 |  | median (ms) | over floor (ms) | p90 (ms) | peak memory (MB) |
 | --- | ---: | ---: | ---: | ---: |
-| runtime floor (empty script) | 21.1 |  | 22.8 | 50 |
-| sade 1.8.1 | 22.6 | +1.6 | 24.3 | 51 |
-| no framework (`node:util` parseArgs) | 22.9 | +1.8 | 24.4 | 53 |
-| cac 7.1.1 | 23.1 | +2.0 | 25.1 | 52 |
-| brocli 0.12.1 | 23.6 | +2.6 | 25.4 | 52 |
-| citty 0.2.2 | 24.0 | +3.0 | 25.6 | 53 |
-| gunshi 0.37.3 | 24.1 | +3.0 | 25.9 | 52 |
-| **crust**, built with `crust build` | 24.4 | +3.4 | 26.4 | 54 |
-| stricli 1.3.0 | 25.1 | +4.1 | 26.4 | 53 |
-| **crust** (5b9bd59c5) | 27.8 | +6.7 | 29.4 | 53 |
-| argparse 3.0.4 | 32.7 | +11.6 | 36.4 | 55 |
-| commander 15.1.0 | 33.5 | +12.4 | 36.6 | 58 |
-| cleye 2.7.0 | 33.6 | +12.5 | 36.4 | 55 |
-| clipanion 4.0.0-rc.4 | 33.7 | +12.6 | 36.6 | 58 |
-| optique 1.4.0 | 54.6 | +33.5 | 57.3 | 62 |
-| incur 0.12.1 | 58.3 | +37.2 | 59.8 | 69 |
-| oclif 5.1.17 | 63.1 | +42.1 | 66.3 | 66 |
-| yargs 18.2.1 | 69.2 | +48.1 | 71.9 | 63 |
+| runtime floor (empty script) | 21.4 |  | 23.3 | 50 |
+| sade 1.8.1 | 22.5 | +1.1 | 24.3 | 51 |
+| no framework (`node:util` parseArgs) | 23.1 | +1.7 | 24.8 | 53 |
+| cac 7.1.1 | 23.2 | +1.9 | 25.0 | 52 |
+| brocli 0.12.1 | 23.6 | +2.2 | 25.0 | 52 |
+| citty 0.2.2 | 24.0 | +2.6 | 25.7 | 53 |
+| gunshi 0.37.3 | 24.1 | +2.7 | 25.7 | 52 |
+| **crust**, built with `crust build` | 24.6 | +3.2 | 26.3 | 54 |
+| stricli 1.3.0 | 25.3 | +4.0 | 27.0 | 53 |
+| **crust** (5b9bd59c5) | 27.6 | +6.3 | 29.5 | 53 |
+| commander 15.1.0 | 33.2 | +11.8 | 35.9 | 58 |
+| argparse 3.0.4 | 33.5 | +12.1 | 37.1 | 55 |
+| cleye 2.7.0 | 34.3 | +12.9 | 36.9 | 55 |
+| clipanion 4.0.0-rc.4 | 34.8 | +13.4 | 37.6 | 58 |
+| optique 1.4.0 | 54.0 | +32.6 | 57.0 | 62 |
+| incur 0.12.1 | 58.3 | +36.9 | 60.7 | 69 |
+| oclif 5.1.17 | 63.4 | +42.1 | 66.5 | 66 |
+| yargs 18.2.1 | 69.1 | +47.7 | 71.2 | 63 |
 
 ### Node.js, one bundled file, compile cache on (`NODE_COMPILE_CACHE`): `bench --help`
 
 |  | median (ms) | over floor (ms) | p90 (ms) | peak memory (MB) |
 | --- | ---: | ---: | ---: | ---: |
-| runtime floor (empty script) | 21.2 |  | 22.6 | 50 |
-| no framework (`node:util` parseArgs) | 22.3 | +1.1 | 23.7 | 53 |
-| citty 0.2.2 | 22.5 | +1.2 | 24.1 | 53 |
-| sade 1.8.1 | 22.5 | +1.3 | 24.2 | 52 |
-| cac 7.1.1 | 23.4 | +2.2 | 25.4 | 52 |
-| brocli 0.12.1 | 23.7 | +2.5 | 25.2 | 52 |
-| stricli 1.3.0 | 24.2 | +3.0 | 25.9 | 52 |
-| **crust**, built with `crust build` | 26.6 | +5.4 | 28.7 | 54 |
-| argparse 3.0.4 | 28.4 | +7.2 | 30.5 | 55 |
-| commander 15.1.0 | 28.6 | +7.3 | 32.0 | 58 |
-| **crust** (5b9bd59c5) | 28.6 | +7.4 | 30.6 | 53 |
-| gunshi 0.37.3 | 31.4 | +10.1 | 33.7 | 55 |
-| cleye 2.7.0 | 36.7 | +15.5 | 39.3 | 57 |
-| clipanion 4.0.0-rc.4 | 42.1 | +20.9 | 44.4 | 61 |
-| optique 1.4.0 | 54.9 | +33.6 | 58.8 | 63 |
-| incur 0.12.1 | 60.3 | +39.1 | 62.3 | 70 |
-| yargs 18.2.1 | 64.0 | +42.8 | 66.2 | 62 |
-| oclif 5.1.17 | 64.3 | +43.1 | 67.6 | 67 |
+| runtime floor (empty script) | 21.1 |  | 22.9 | 50 |
+| citty 0.2.2 | 22.3 | +1.2 | 23.9 | 53 |
+| no framework (`node:util` parseArgs) | 22.3 | +1.2 | 24.0 | 53 |
+| sade 1.8.1 | 22.8 | +1.7 | 24.5 | 52 |
+| cac 7.1.1 | 23.5 | +2.4 | 25.9 | 52 |
+| brocli 0.12.1 | 23.6 | +2.5 | 25.1 | 52 |
+| stricli 1.3.0 | 24.0 | +2.9 | 25.7 | 52 |
+| **crust**, built with `crust build` | 25.1 | +4.0 | 26.9 | 54 |
+| argparse 3.0.4 | 28.6 | +7.5 | 32.4 | 55 |
+| commander 15.1.0 | 28.7 | +7.6 | 33.4 | 58 |
+| **crust** (5b9bd59c5) | 29.1 | +8.0 | 31.5 | 53 |
+| gunshi 0.37.3 | 31.4 | +10.3 | 33.7 | 55 |
+| cleye 2.7.0 | 35.9 | +14.8 | 38.3 | 57 |
+| clipanion 4.0.0-rc.4 | 41.5 | +20.4 | 44.0 | 61 |
+| optique 1.4.0 | 56.2 | +35.1 | 59.0 | 63 |
+| incur 0.12.1 | 60.1 | +39.0 | 62.2 | 70 |
+| yargs 18.2.1 | 63.8 | +42.7 | 65.5 | 63 |
+| oclif 5.1.17 | 64.2 | +43.1 | 67.3 | 67 |
 
 ### Bun, one bundled file: run a command (`bench greet World -g Hi --times 2 --shout`)
 
 |  | median (ms) | over floor (ms) | p90 (ms) | peak memory (MB) |
 | --- | ---: | ---: | ---: | ---: |
 | runtime floor (empty script) | 4.7 |  | 5.4 | 22 |
-| sade 1.8.1 | 6.1 | +1.4 | 6.9 | 27 |
-| cac 7.1.1 | 7.4 | +2.7 | 8.2 | 29 |
-| no framework (`node:util` parseArgs) | 7.4 | +2.8 | 8.3 | 29 |
-| brocli 0.12.1 | 8.3 | +3.7 | 9.3 | 28 |
-| gunshi 0.37.3 | 9.1 | +4.5 | 10.2 | 28 |
-| citty 0.2.2 | 9.6 | +4.9 | 10.5 | 31 |
-| commander 15.1.0 | 14.5 | +9.8 | 15.6 | 33 |
-| **crust** (5b9bd59c5) | 16.6 | +11.9 | 17.5 | 34 |
-| **crust**, built with `crust build` | 16.7 | +12.1 | 17.8 | 34 |
-| cleye 2.7.0 | 17.7 | +13.1 | 18.9 | 35 |
-| stricli 1.3.0 | 18.2 | +13.6 | 19.1 | 37 |
-| clipanion 4.0.0-rc.4 | 19.1 | +14.5 | 20.5 | 39 |
-| argparse 3.0.4 | 20.7 | +16.0 | 21.9 | 39 |
-| optique 1.4.0 | 31.1 | +26.4 | 32.8 | 43 |
-| yargs 18.2.1 | 32.9 | +28.2 | 34.3 | 49 |
-| incur 0.12.1 | 44.1 | +39.5 | 45.8 | 48 |
-| oclif 5.1.17 | 46.8 | +42.2 | 49.0 | 49 |
+| sade 1.8.1 | 6.0 | +1.4 | 6.8 | 27 |
+| no framework (`node:util` parseArgs) | 7.5 | +2.8 | 8.4 | 29 |
+| cac 7.1.1 | 7.5 | +2.9 | 8.3 | 29 |
+| brocli 0.12.1 | 8.3 | +3.7 | 9.0 | 28 |
+| gunshi 0.37.3 | 9.0 | +4.4 | 9.7 | 28 |
+| citty 0.2.2 | 9.7 | +5.0 | 10.7 | 31 |
+| commander 15.1.0 | 14.7 | +10.1 | 15.8 | 33 |
+| **crust** (5b9bd59c5) | 16.7 | +12.1 | 17.9 | 34 |
+| **crust**, built with `crust build` | 16.8 | +12.1 | 18.2 | 34 |
+| stricli 1.3.0 | 17.7 | +13.1 | 18.6 | 37 |
+| cleye 2.7.0 | 17.9 | +13.2 | 19.0 | 35 |
+| clipanion 4.0.0-rc.4 | 19.2 | +14.5 | 20.6 | 39 |
+| argparse 3.0.4 | 20.5 | +15.9 | 22.1 | 39 |
+| optique 1.4.0 | 31.4 | +26.8 | 33.2 | 43 |
+| yargs 18.2.1 | 32.5 | +27.8 | 34.1 | 49 |
+| incur 0.12.1 | 44.3 | +39.6 | 46.0 | 48 |
+| oclif 5.1.17 | 46.4 | +41.8 | 50.3 | 49 |
 
 ### Bun, one bundled file: `bench --help`
 
 |  | median (ms) | over floor (ms) | p90 (ms) | peak memory (MB) |
 | --- | ---: | ---: | ---: | ---: |
-| runtime floor (empty script) | 4.7 |  | 5.5 | 22 |
-| sade 1.8.1 | 6.2 | +1.5 | 7.1 | 27 |
-| cac 7.1.1 | 7.2 | +2.5 | 7.9 | 29 |
-| no framework (`node:util` parseArgs) | 7.3 | +2.6 | 8.4 | 28 |
-| brocli 0.12.1 | 8.4 | +3.7 | 9.2 | 29 |
-| citty 0.2.2 | 9.1 | +4.4 | 10.2 | 30 |
-| gunshi 0.37.3 | 11.3 | +6.7 | 12.7 | 32 |
-| **crust** (5b9bd59c5) | 16.8 | +12.1 | 18.0 | 35 |
-| **crust**, built with `crust build` | 16.9 | +12.2 | 17.9 | 35 |
-| stricli 1.3.0 | 17.4 | +12.7 | 18.3 | 33 |
-| commander 15.1.0 | 18.6 | +13.9 | 19.8 | 37 |
-| cleye 2.7.0 | 19.2 | +14.6 | 21.0 | 41 |
-| clipanion 4.0.0-rc.4 | 19.7 | +15.0 | 20.8 | 41 |
-| argparse 3.0.4 | 21.4 | +16.7 | 22.8 | 40 |
-| yargs 18.2.1 | 29.2 | +24.6 | 31.0 | 47 |
-| optique 1.4.0 | 35.0 | +30.3 | 37.2 | 47 |
-| incur 0.12.1 | 42.4 | +37.7 | 44.2 | 48 |
-| oclif 5.1.17 | 47.7 | +43.0 | 50.4 | 50 |
+| runtime floor (empty script) | 4.6 |  | 5.4 | 22 |
+| sade 1.8.1 | 6.1 | +1.5 | 7.2 | 27 |
+| cac 7.1.1 | 7.3 | +2.7 | 8.2 | 29 |
+| no framework (`node:util` parseArgs) | 7.7 | +3.0 | 8.1 | 28 |
+| brocli 0.12.1 | 8.1 | +3.5 | 9.0 | 28 |
+| citty 0.2.2 | 9.4 | +4.7 | 10.4 | 30 |
+| gunshi 0.37.3 | 11.6 | +7.0 | 12.5 | 32 |
+| **crust** (5b9bd59c5) | 16.7 | +12.0 | 17.8 | 35 |
+| stricli 1.3.0 | 16.8 | +12.2 | 17.8 | 33 |
+| **crust**, built with `crust build` | 16.9 | +12.2 | 18.2 | 35 |
+| commander 15.1.0 | 18.8 | +14.2 | 20.3 | 38 |
+| cleye 2.7.0 | 19.2 | +14.6 | 20.1 | 41 |
+| clipanion 4.0.0-rc.4 | 19.7 | +15.0 | 20.9 | 41 |
+| argparse 3.0.4 | 21.5 | +16.8 | 22.7 | 40 |
+| yargs 18.2.1 | 29.5 | +24.9 | 30.7 | 47 |
+| optique 1.4.0 | 34.8 | +30.2 | 36.6 | 47 |
+| incur 0.12.1 | 42.3 | +37.7 | 43.9 | 48 |
+| oclif 5.1.17 | 47.2 | +42.6 | 50.1 | 50 |
 
 ### Bun, Crust alone with `crust build --bytecode`: run a command (`bench greet World -g Hi --times 2 --shout`)
 
 |  | median (ms) | over floor (ms) | p90 (ms) | peak memory (MB) |
 | --- | ---: | ---: | ---: | ---: |
 | runtime floor (empty script) | 4.5 |  | 5.3 | 22 |
-| **crust**, built with `crust build --bytecode` | 10.8 | +6.3 | 12.0 | 34 |
-| **crust**, built with `crust build` | 16.5 | +12.1 | 17.9 | 34 |
+| **crust**, built with `crust build --bytecode` | 10.8 | +6.3 | 11.9 | 34 |
+| **crust**, built with `crust build` | 16.7 | +12.2 | 17.7 | 34 |
 
 ### Bun, Crust alone with `crust build --bytecode`: `bench --help`
 
 |  | median (ms) | over floor (ms) | p90 (ms) | peak memory (MB) |
 | --- | ---: | ---: | ---: | ---: |
 | runtime floor (empty script) | 4.6 |  | 5.3 | 22 |
-| **crust**, built with `crust build --bytecode` | 10.2 | +5.6 | 11.4 | 35 |
-| **crust**, built with `crust build` | 16.7 | +12.1 | 18.2 | 35 |
+| **crust**, built with `crust build --bytecode` | 10.0 | +5.5 | 11.4 | 35 |
+| **crust**, built with `crust build` | 16.8 | +12.2 | 18.3 | 35 |
 
 ### Node.js, not bundled (dependencies loaded from `node_modules`): run a command (`bench greet World -g Hi --times 2 --shout`)
 
 |  | median (ms) | over floor (ms) | p90 (ms) | peak memory (MB) |
 | --- | ---: | ---: | ---: | ---: |
-| runtime floor (empty script) | 21.1 |  | 23.0 | 51 |
-| no framework (`node:util` parseArgs) | 23.7 | +2.6 | 25.7 | 52 |
-| sade 1.8.1 | 24.3 | +3.2 | 25.7 | 52 |
-| cac 7.1.1 | 25.2 | +4.1 | 27.2 | 53 |
-| brocli 0.12.1 | 25.9 | +4.8 | 28.0 | 53 |
-| citty 0.2.2 | 26.3 | +5.2 | 28.3 | 54 |
-| stricli 1.3.0 | 28.3 | +7.2 | 30.7 | 54 |
-| gunshi 0.37.3 | 30.2 | +9.1 | 32.4 | 54 |
-| argparse 3.0.4 | 34.1 | +13.0 | 37.7 | 56 |
-| cleye 2.7.0 | 38.4 | +17.3 | 41.3 | 56 |
-| commander 15.1.0 | 39.2 | +18.1 | 41.6 | 60 |
-| clipanion 4.0.0-rc.4 | 41.6 | +20.5 | 45.8 | 59 |
-| **crust** (5b9bd59c5) | 44.5 | +23.4 | 46.4 | 57 |
-| yargs 18.2.1 | 86.8 | +65.7 | 89.2 | 66 |
-| optique 1.4.0 | 88.9 | +67.8 | 90.6 | 75 |
-| incur 0.12.1 | 97.8 | +76.6 | 101.4 | 79 |
-| oclif 5.1.17 | 99.7 | +78.6 | 102.7 | 77 |
+| runtime floor (empty script) | 20.9 |  | 22.4 | 51 |
+| no framework (`node:util` parseArgs) | 23.2 | +2.4 | 25.1 | 53 |
+| sade 1.8.1 | 24.0 | +3.1 | 25.6 | 52 |
+| cac 7.1.1 | 25.0 | +4.1 | 26.8 | 53 |
+| brocli 0.12.1 | 25.8 | +4.9 | 27.8 | 53 |
+| citty 0.2.2 | 26.0 | +5.2 | 27.6 | 54 |
+| stricli 1.3.0 | 28.1 | +7.2 | 30.5 | 54 |
+| gunshi 0.37.3 | 30.1 | +9.3 | 32.7 | 54 |
+| argparse 3.0.4 | 34.5 | +13.7 | 38.6 | 56 |
+| cleye 2.7.0 | 38.4 | +17.6 | 41.6 | 56 |
+| commander 15.1.0 | 39.3 | +18.4 | 41.5 | 60 |
+| clipanion 4.0.0-rc.4 | 42.8 | +22.0 | 45.6 | 59 |
+| **crust** (5b9bd59c5) | 44.6 | +23.7 | 46.1 | 57 |
+| yargs 18.2.1 | 86.5 | +65.6 | 89.4 | 66 |
+| optique 1.4.0 | 89.5 | +68.6 | 91.8 | 75 |
+| incur 0.12.1 | 97.9 | +77.0 | 100.6 | 79 |
+| oclif 5.1.17 | 99.5 | +78.7 | 102.2 | 77 |
 
 ### Node.js, not bundled (dependencies loaded from `node_modules`): `bench --help`
 
 |  | median (ms) | over floor (ms) | p90 (ms) | peak memory (MB) |
 | --- | ---: | ---: | ---: | ---: |
-| runtime floor (empty script) | 21.1 |  | 23.3 | 51 |
-| no framework (`node:util` parseArgs) | 22.5 | +1.4 | 24.1 | 53 |
-| sade 1.8.1 | 24.3 | +3.2 | 25.5 | 53 |
-| citty 0.2.2 | 24.3 | +3.2 | 26.1 | 54 |
-| cac 7.1.1 | 24.7 | +3.7 | 26.2 | 53 |
-| brocli 0.12.1 | 25.7 | +4.6 | 27.1 | 53 |
-| stricli 1.3.0 | 26.8 | +5.8 | 28.6 | 53 |
-| argparse 3.0.4 | 35.1 | +14.1 | 39.1 | 56 |
-| commander 15.1.0 | 38.5 | +17.4 | 41.2 | 60 |
-| cleye 2.7.0 | 39.4 | +18.4 | 43.3 | 59 |
-| gunshi 0.37.3 | 40.4 | +19.3 | 44.2 | 58 |
-| **crust** (5b9bd59c5) | 48.6 | +27.5 | 51.0 | 58 |
-| clipanion 4.0.0-rc.4 | 50.7 | +29.7 | 52.8 | 62 |
-| yargs 18.2.1 | 82.7 | +61.6 | 84.9 | 66 |
-| optique 1.4.0 | 90.6 | +69.5 | 93.1 | 75 |
-| oclif 5.1.17 | 100.2 | +79.1 | 103.3 | 77 |
-| incur 0.12.1 | 100.8 | +79.8 | 103.4 | 82 |
+| runtime floor (empty script) | 21.0 |  | 22.8 | 51 |
+| no framework (`node:util` parseArgs) | 22.6 | +1.6 | 24.2 | 53 |
+| citty 0.2.2 | 24.1 | +3.0 | 26.2 | 54 |
+| sade 1.8.1 | 24.1 | +3.1 | 25.8 | 53 |
+| cac 7.1.1 | 24.5 | +3.5 | 26.3 | 53 |
+| brocli 0.12.1 | 25.6 | +4.5 | 27.4 | 53 |
+| stricli 1.3.0 | 26.3 | +5.2 | 27.7 | 53 |
+| argparse 3.0.4 | 35.2 | +14.2 | 39.4 | 56 |
+| commander 15.1.0 | 38.2 | +17.2 | 41.1 | 60 |
+| cleye 2.7.0 | 40.1 | +19.1 | 44.0 | 59 |
+| gunshi 0.37.3 | 41.3 | +20.3 | 44.7 | 58 |
+| **crust** (5b9bd59c5) | 48.9 | +27.9 | 51.0 | 57 |
+| clipanion 4.0.0-rc.4 | 49.8 | +28.7 | 52.2 | 62 |
+| yargs 18.2.1 | 82.5 | +61.4 | 85.3 | 66 |
+| optique 1.4.0 | 90.5 | +69.5 | 93.4 | 75 |
+| incur 0.12.1 | 100.3 | +79.3 | 102.7 | 82 |
+| oclif 5.1.17 | 100.4 | +79.4 | 103.2 | 78 |
 
 ## Bundle size
 
@@ -227,11 +227,11 @@ The CLI bundled into one minified file for Node.js: what the library adds to a s
 | clipanion 4.0.0-rc.4 | 50.2 kB | 15.0 kB |
 | argparse 3.0.4 | 54.4 kB | 16.7 kB |
 | **crust** (5b9bd59c5) | 77.2 kB | 27.3 kB |
-| **crust**, built with `crust build` | 79.5 kB | 28.6 kB |
+| **crust**, built with `crust build` | 79.5 kB | 28.5 kB |
 | yargs 18.2.1 | 115.5 kB | 35.7 kB |
 | oclif 5.1.17 | 345.3 kB | 111.2 kB |
 | optique 1.4.0 | 390.5 kB | 102.6 kB |
-| **crust**, built with `crust build --bytecode` (Bun) | 485.4 kB | 237.2 kB |
+| **crust**, built with `crust build --bytecode` (Bun) | 485.2 kB | 237.1 kB |
 | incur 0.12.1 | 792.7 kB | 231.4 kB |
 
 ## Type-checking cost
@@ -241,19 +241,19 @@ The CLI bundled into one minified file for Node.js: what the library adds to a s
 |  | instantiations | types | check time (ms) | total time (ms) |
 | --- | ---: | ---: | ---: | ---: |
 | sade 1.8.1 | 19 | 497 | 1 | 26 |
-| cac 7.1.1 | 28 | 490 | 1 | 26 |
-| argparse 3.0.4 | 63 | 637 | 1 | 27 |
-| commander 15.1.0 | 83 | 537 | 1 | 25 |
-| clipanion 4.0.0-rc.4 | 991 | 1051 | 3 | 29 |
-| no framework (`node:util` parseArgs) | 1018 | 826 | 2 | 26 |
-| brocli 0.12.1 | 1738 | 928 | 3 | 29 |
-| citty 0.2.2 | 2103 | 1459 | 3 | 29 |
-| incur 0.12.1 | 2739 | 1975 | 7 | 47 |
+| cac 7.1.1 | 28 | 490 | 1 | 27 |
+| argparse 3.0.4 | 63 | 637 | 1 | 26 |
+| commander 15.1.0 | 83 | 537 | 1 | 26 |
+| clipanion 4.0.0-rc.4 | 991 | 1051 | 3 | 28 |
+| no framework (`node:util` parseArgs) | 1018 | 826 | 2 | 25 |
+| brocli 0.12.1 | 1738 | 928 | 2 | 27 |
+| citty 0.2.2 | 2103 | 1459 | 3 | 28 |
+| incur 0.12.1 | 2739 | 1975 | 8 | 48 |
 | cleye 2.7.0 | 2800 | 1872 | 6 | 31 |
-| optique 1.4.0 | 4842 | 3385 | 9 | 36 |
+| optique 1.4.0 | 4842 | 3385 | 9 | 37 |
 | stricli 1.3.0 | 5026 | 3026 | 11 | 36 |
-| oclif 5.1.17 | 5434 | 3869 | 13 | 39 |
+| oclif 5.1.17 | 5434 | 3869 | 13 | 38 |
 | gunshi 0.37.3 | 9623 | 3785 | 11 | 36 |
-| yargs 18.2.1 | 10733 | 3954 | 11 | 39 |
+| yargs 18.2.1 | 10733 | 3954 | 11 | 37 |
 | **crust** (5b9bd59c5) | 16334 | 6264 | 22 | 49 |
 
