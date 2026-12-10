@@ -473,7 +473,7 @@ Hints from every Extension are kept, in `.extend()` order. They supply no value 
 
 <auto-type-table path="../../../../../packages/core/src/api/extension.ts" name="Renderer" />
 
-Returned by an Extension's [`.renderer()`](/docs/guide/extensions#renderers) selector. Extension `ctx.stdout` and `ctx.stderr` bypass it; action and Context output written before the selector resolves is buffered and passed through the chosen renderer. Routing and argv syntax failures are printed by an `onError` hook's function or by Core's default, never by the renderer's `error`; omitted optional methods fall back to Core's defaults, and exit codes do not change.
+Returned by an Extension's [`.renderer()`](/docs/guide/extensions#renderers) selector. Extension `ctx.stdout` and `ctx.stderr` bypass it; action and Context output written before the selector resolves is buffered and passed through the chosen renderer. Its `error` prints every failure in `execute()` except a cancellation, routing and argv syntax failures included, in place of a function an `onError` hook returned; omitted optional methods fall back to Core's defaults, and exit codes do not change.
 
 ### `ExtensionHandleOptions`
 
@@ -502,7 +502,7 @@ Selection doesn't depend on `.extend()` order:
   name="ExtensionSetupContext"
 />
 
-The context `setup` receives: the same [`ExtensionContext`](#extensioncontext) object later hooks get, plus `defer`, as in a Context's setup.
+The context `setup` receives: the same [`ExtensionContext`](#extensioncontext) object later hooks get, plus `defer`, as in a Context's setup. `onError` gets `defer` too, for cleanup that runs once the failure has printed.
 
 ### `InvocationOutcome`
 
@@ -511,7 +511,7 @@ The context `setup` receives: the same [`ExtensionContext`](#extensioncontext) o
   name="InvocationOutcome"
 />
 
-`postRun` receives `completed` with the `result` `run()` returns (the awaited [`.output()`](/docs/api/crust#outputschema) schema output when the command declares one, otherwise the action's awaited return value, `undefined` for a command without an action); `handled` with `by` naming the Extension whose flag handler or `noAction` ended the invocation; or `failed` with the thrown value. On `failed`, `by` names the Extension whose `onError` returned the function that printed the failure.
+`postRun` receives `completed` with the `result` `run()` returns (the awaited [`.output()`](/docs/api/crust#outputschema) schema output when the command declares one, otherwise the action's awaited return value, `undefined` for a command without an action); `handled` with `by` naming the Extension whose flag handler or `noAction` ended the invocation; or `failed` with the thrown value. On `failed`, `by` names the Extension whose `onError` returned the function that printed the failure; it is absent when the renderer's `error` or Core's default printed it.
 
 After an [async generator action](/docs/guide/commands#stream-events), `completed` and `failed` also carry its yielded values as frozen `events` (`[]` when it yielded none); `events` is absent for any other action, a command without one, and failures before the action ran. Its presence tells a streaming action from an ordinary one.
 

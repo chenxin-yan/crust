@@ -5,9 +5,20 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { didYouMean } from "./did-you-mean.ts";
 import { jsonInput } from "./json-input.ts";
 import { json } from "./json.ts";
-import { noColor } from "./no-color.ts";
 
 describe("didYouMean", () => {
+	it("adds the suggestion to Core's error line and prints nothing itself", async () => {
+		const app = new Crust("app")
+			.extend(didYouMean())
+			.add(defineCommand("deploy", (cmd) => cmd.action(() => {})));
+
+		expect(await captureExecute(app, ["delpoy"])).toEqual({
+			stdout: "",
+			stderr: 'Error: Unknown command "delpoy". Did you mean "deploy"?\n',
+			exitCode: 2,
+		});
+	});
+
 	it("reports the unknown command even when a sibling recipe throws", async () => {
 		const built: Array<string> = [];
 		const app = new Crust("app").extend(didYouMean()).add(
@@ -97,36 +108,6 @@ describe("didYouMean", () => {
 		expect(stderr).not.toContain('Did you mean "issue"?');
 	});
 
-	it("renders canonical suggestion and help to stdout in help mode", async () => {
-		const app = new Crust("app")
-			.extend(didYouMean({ mode: "help" }))
-			.add(defineCommand("issue", { aliases: ["issues"] }, (cmd) => cmd.action(() => {})));
-
-		const { stdout, stderr, exitCode } = await captureExecute(app, ["issuee"]);
-
-		expect(stdout).toContain('Unknown command "issuee". Did you mean "issue"?');
-		expect(stdout).not.toContain('Did you mean "issues"');
-		expect(stdout).toContain("Usage:");
-		expect(stderr).toBe("");
-		expect(exitCode).toBe(2);
-	});
-
-	it("renders help without color for a typed --no-color in help mode", async () => {
-		const app = new Crust("app")
-			.extend(noColor())
-			.extend(didYouMean({ mode: "help" }))
-			.add(defineCommand("issue", (cmd) => cmd.action(() => {})));
-
-		const { stdout, exitCode } = await captureExecute(app, ["issuee", "--no-color"], {
-			env: { FORCE_COLOR: "1" },
-			raw: true,
-		});
-
-		expect(stdout).toContain("Usage:");
-		expect(stdout).not.toContain("\u001b[");
-		expect(exitCode).toBe(2);
-	});
-
 	it("never suggests a `meta.hidden: true` command, even on a close match", async () => {
 		// `__complete` is the textbook hidden-command scenario: it's a
 		// real, invocable command but should not surface in user-facing
@@ -145,19 +126,13 @@ describe("didYouMean", () => {
 		expect(stderr).not.toContain("__complete");
 	});
 
-	it("omits hidden commands from the 'Available commands' fallback list", async () => {
+	it("leaves Core's error line as it is when no name is close", async () => {
 		const app = new Crust("app")
 			.extend(didYouMean())
 			.add(defineCommand("build", (cmd) => cmd.action(() => {})))
-			.add(defineCommand("test", (cmd) => cmd.action(() => {})))
 			.add(defineCommand("__complete", { hidden: true }, (cmd) => cmd.action(() => {})));
 
-		// No close match — we want the "Available commands" line.
-		const { stderr } = await captureExecute(app, ["zzzzz"]);
-
-		expect(stderr).toContain("Available commands: build, test");
-		expect(stderr).not.toContain("__complete");
-		expect(stderr).not.toContain("Did you mean");
+		expect((await captureExecute(app, ["zzzzz"])).stderr).toBe('Error: Unknown command "zzzzz".\n');
 	});
 
 	it("suggests only names within two edits", async () => {
@@ -255,7 +230,6 @@ describe("didYouMean", () => {
 	describe.each([
 		["before", [didYouMean(), json()]],
 		["after", [json(), didYouMean()]],
-		["before, in help mode,", [didYouMean({ mode: "help" }), json()]],
 	] as const)("an unknown command under --json, listed %s json()", (_, extensions) => {
 		const app = () =>
 			new Crust("app")
@@ -345,7 +319,6 @@ describe("didYouMean", () => {
 
 		const { stderr } = await captureExecute(app, ["delpoy", "--json"]);
 
-		expect(stderr).toContain('Unknown command "delpoy". Did you mean "deploy"?');
-		expect(stderr).toContain("Available commands: deploy");
+		expect(stderr).toBe('Error: Unknown command "delpoy". Did you mean "deploy"?\n');
 	});
 });

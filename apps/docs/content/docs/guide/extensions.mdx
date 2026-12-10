@@ -13,9 +13,7 @@ Extensions add behavior across your CLI. Start with the built-ins for help, vers
 $ my-cli --version
 my-cli v0.2.0
 $ my-cli deply
-Unknown command "deply". Did you mean "deploy"?
-
-Available commands: deploy
+Error: Unknown command "deply". Did you mean "deploy"?
 # exit 2
 ```
 
@@ -159,17 +157,18 @@ setup → handle → defaults → preRun → validation → action → postRun
   ../../../examples/guide/extensions-hooks.ts
 </include>
 
-| Hook        | Runs                                                                                                                    | Use it for                                                                                   |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `setup`     | Every invocation, in `.extend()` order, before any handler                                                              | Process settings such as color or log level                                                  |
-| `.handle()` | When its flag is passed; ends the invocation as `handled`                                                               | Flags that take over, like `--help`                                                          |
-| `noAction`  | The command has no action and no handler took over, after validation (skipped for a group run bare); ends `handled`     | Fallbacks such as help for a command group                                                   |
-| `defaults`  | Only when the action will run, in `.extend()` order, after every setup and before every `preRun`                        | Values from a config file or the last run; see [Supply stored values](#supply-stored-values) |
-| `preRun`    | Only when the action will run, in `.extend()` order, before validation; a function it returns runs after every `preRun` | Login checks, deprecation warnings; questions, as a returned function                        |
-| `postRun`   | After every invocation that reached hooks, in reverse order                                                             | Reporting the outcome                                                                        |
-| `onError`   | `execute()` failures, every hook in `.extend()` order; then the first function returned prints the failure              | Custom error output; see [Error handling](/docs/guide/error-handling#customize-error-output) |
+| Hook        | Runs                                                                                                                                    | Use it for                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `setup`     | Every invocation, in `.extend()` order, before any handler                                                                              | Process settings such as color or log level                                                  |
+| `.handle()` | When its flag is passed; ends the invocation as `handled`                                                                               | Flags that take over, like `--help`                                                          |
+| `noAction`  | The command has no action and no handler took over, after validation (skipped for a group run bare); ends `handled`                     | Fallbacks such as help for a command group                                                   |
+| `defaults`  | Only when the action will run, in `.extend()` order, after every setup and before every `preRun`                                        | Values from a config file or the last run; see [Supply stored values](#supply-stored-values) |
+| `preRun`    | Only when the action will run, in `.extend()` order, before validation; a function it returns runs after every `preRun`                 | Login checks, deprecation warnings; questions, as a returned function                        |
+| `postRun`   | After every invocation that reached hooks, in reverse order                                                                             | Reporting the outcome                                                                        |
+| `onError`   | `execute()` failures, every hook in `.extend()` order; then the renderer's `error`, else the first function returned prints the failure | Custom error output; see [Error handling](/docs/guide/error-handling#customize-error-output) |
 
 - **`setup`:** every setup runs, so setups must not depend on each other. Register cleanup with `ctx.defer()`, as in a Context's setup. It runs after `postRun` hooks, in reverse order together with Context cleanup, including after a failure.
+- **`onError`:** `ctx.defer()`, called from the hook rather than the function it returns, registers cleanup that runs once the failure has printed, in reverse order, also when printing threw. A setting that must hold while a failure prints, such as `noColor()`'s, can apply here for a failure that came before `setup` or after its cleanup.
 - **`preRun`:** never runs for `--help`, `--version`, or `noAction`. Throw to fail the invocation; `preRun` can't end it successfully. Work that must wait until every check passed, such as asking a question, goes in a function the hook returns: once every `preRun` returned without throwing, these functions run in `.extend()` order, still before validation. So a check never sees an answer, and a refused run asks nothing. It also runs for commands an Extension contributes, such as `help deploy`: a gate that should let one through compares `command.extension`, the id of the Extension that contributed it, with that Extension's `id`:
 
 <include lang="ts" meta='title="require-login.ts"'>
@@ -180,7 +179,7 @@ setup → handle → defaults → preRun → validation → action → postRun
 - **Early failures:** routing, argv-parse, and typed `run()` input failures happen before the other hooks. Under `execute()`, `onError` still sees routing and argv-parse failures; `run()` never calls `onError` and returns a `failed` outcome.
 - **One per app:** only one Extension may set `noAction`, and only one `.renderer()`. A second is a `DEFINITION` error when the app prepares, from source or in `crust build`.
 
-Reordering `.extend()` rarely changes behavior because handlers and `noAction` don't depend on registration order, and value-binding hooks (`setup`, `defaults`) always run before `preRun` and validation. When two Extensions compete on the same hook—such as two `defaults` hooks supplying the same flag or two `onError` hooks returning a printer—the one listed first wins.
+Reordering `.extend()` rarely changes behavior because handlers and `noAction` don't depend on registration order, and value-binding hooks (`setup`, `defaults`) always run before `preRun` and validation. When two Extensions compete on the same hook—such as two `defaults` hooks supplying the same flag or two `onError` hooks returning a printer—the one listed first wins. A selected renderer's `error` outranks every `onError` printer.
 
 <Callout type="warn">
   Hook flags are **pre-validation values**, not schema outputs. Check values before using them.
@@ -253,19 +252,19 @@ Core decides when output happens; one Extension can decide how. `.renderer(selec
   ../../../examples/guide/extensions-renderer.ts
 </include>
 
-| Member            | Receives                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------- |
-| `text`, `diag`    | Each chunk the action or a Context writes to `stdout` and `stderr`, newline included                          |
-| `result`          | The action's return value, after any `.output()` schema validated it, before `postRun`                        |
-| `stream`, `event` | A signal that the action is an [async generator](/docs/guide/commands#stream-events), then each yielded value |
-| `error`           | In `execute()` only, a failure no `onError` hook returned a function for; never a cancellation                |
-| `cleanup`         | In `execute()` only, each cleanup failure Core would print as `Cleanup failed:`                               |
+| Member            | Receives                                                                                                                    |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `text`, `diag`    | Each chunk the action or a Context writes to `stdout` and `stderr`, newline included                                        |
+| `result`          | The action's return value, after any `.output()` schema validated it, before `postRun`                                      |
+| `stream`, `event` | A signal that the action is an [async generator](/docs/guide/commands#stream-events), then each yielded value               |
+| `error`           | In `execute()` only, every failure, after the `onError` hooks and in place of a function one returned; never a cancellation |
+| `cleanup`         | In `execute()` only, each cleanup failure Core would print as `Cleanup failed:`                                             |
 
 - An Extension's own `ctx.stdout` and `ctx.stderr` bypass the renderer, so help and notices print as usual.
 - Optional members fall back to Core's behavior; without `event`, events aren't printed. Exit codes never change.
 - Throwing from `result`, `stream`, or `event` fails the invocation. If `error` or `cleanup` throws, Core prints the failure itself.
 - `select` runs once per invocation, after every setup and before any handler, and may be `async`, for example to `import()` a formatter lazily. Output written before it returns waits for the chosen renderer.
-- Routing and argv syntax errors happen before the renderer is selected, so they render by default.
+- Routing and argv syntax errors happen before any setup: `select` then runs after the `onError` hooks, as it runs after setups otherwise, with the context they get, whose `flags` hold only what the command line gave. If it throws or returns `undefined`, the failure renders by default.
 
 ## Dependency injection
 

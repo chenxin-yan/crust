@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
-import { didYouMean, help } from "@crustjs/extensions";
+import { didYouMean, help, json } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
 import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
@@ -963,14 +963,79 @@ describe("spec data files", () => {
 				exitCode,
 			});
 		}
-		// An Extension extended before claims a failure first: `didYouMean()` reports the unknown command.
+		// Whatever the `.extend()` order, and through a Renderer too: the error carries why.
 		const late = chained();
-		const suggested = await captureExecute(
-			new Crust("acme").extend(didYouMean(), late.extension).add(...late.commands),
-			["users", "list-users"],
+		const lateApp = new Crust("acme")
+			.extend(didYouMean(), json(), late.extension)
+			.add(...late.commands);
+		expect(await captureExecute(lateApp, ["users", "list-users"])).toEqual({
+			stdout: "",
+			stderr: `${missing}\n`,
+			exitCode: 2,
+		});
+		const asJson = await captureExecute(lateApp, ["users", "list-users", "--json"]);
+		expect(JSON.parse(asJson.stderr)).toMatchObject({
+			code: "COMMAND_NOT_FOUND",
+			message: missing.slice("Error: ".length),
+		});
+		expect(asJson.exitCode).toBe(2);
+		// Listed before help(), it prints why in place of the help a mistyped flag shows with --help.
+		const first = chained();
+		const firstApp = new Crust("acme")
+			.extend(first.extension, help(), json())
+			.add(...first.commands);
+		expect(await captureExecute(firstApp, ["--bogus", "--help"])).toEqual({
+			stdout: "",
+			stderr: `${missing}\n`,
+			exitCode: 2,
+		});
+		const helpAsJson = await captureExecute(firstApp, ["--bogus", "--help", "--json"]);
+		expect(JSON.parse(helpAsJson.stderr)).toMatchObject({
+			code: "PARSE",
+			message: missing.slice("Error: ".length),
+		});
+		expect(helpAsJson.exitCode).toBe(2);
+	});
+
+	it("print why for an error whose message cannot be written, and run the onError hooks after it", async () => {
+		built.dir = join(root, "not-built");
+		const missing = `Error: api: the OpenAPI data was not found at "${join(built.dir, "openapi", "index.json")}". Run \`crust build\` first, and ship its "openapi" directory with the CLI.`;
+		// A DOMException's `message` is a getter without a setter, as a timed-out fetch() rejects with.
+		for (const failure of [
+			new DOMException("timed out", "TimeoutError"),
+			Object.freeze(new Error("frozen")),
+		]) {
+			const seen: Array<unknown> = [];
+			const failing = defineExtension("failing").setup(() => {
+				throw failure;
+			});
+			const probe = defineExtension("probe").onError((error) => void seen.push(error));
+			const acme = chained();
+			const app = new Crust("acme").extend(failing, acme.extension, probe).add(
+				...acme.commands,
+				defineCommand("ping", (cmd) => cmd.action(() => "pong")),
+			);
+
+			expect(await captureExecute(app, ["ping"])).toEqual({
+				stdout: "",
+				stderr: `${missing}\n`,
+				exitCode: 1,
+			});
+			expect(seen).toEqual([failure]);
+		}
+		// A selected Renderer prints the error itself: a DOMException takes why as its own `message`.
+		const timedOut = new DOMException("timed out", "TimeoutError");
+		const failing = defineExtension("failing").setup(() => {
+			throw timedOut;
+		});
+		const acme = chained();
+		const app = new Crust("acme").extend(failing, json(), acme.extension).add(
+			...acme.commands,
+			defineCommand("ping", (cmd) => cmd.action(() => "pong")),
 		);
-		expect(suggested.exitCode).toBe(2);
-		expect(suggested.stderr).not.toContain("api:");
+		const asJson = await captureExecute(app, ["ping", "--json"]);
+		expect(JSON.parse(asJson.stderr)).toMatchObject({ message: missing.slice("Error: ".length) });
+		expect(asJson.exitCode).toBe(1);
 	});
 });
 

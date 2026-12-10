@@ -1,4 +1,4 @@
-import type { CommandSnapshot, CrustError, ExtensionContext, FlagSnapshot } from "@crustjs/core";
+import type { CommandSnapshot, CrustError, FlagSnapshot } from "@crustjs/core";
 import { isListed } from "@crustjs/core/tooling";
 
 function levenshtein(a: string, b: string): number {
@@ -121,7 +121,7 @@ export function suggestFlag(error: CrustError<"PARSE">, command: CommandSnapshot
 	}
 }
 
-/** Append the closest visible sibling to an unknown-command error's message, for a renderer that prints it. */
+/** Append the closest visible sibling to an unknown-command error's message; loaded only when one occurs. */
 export function suggestCommand(error: CrustError<"COMMAND_NOT_FOUND">): void {
 	const { input, parentCommand } = error.details;
 	const suggestion = findSuggestion(input, commandCandidates(parentCommand.subCommands));
@@ -130,37 +130,4 @@ export function suggestCommand(error: CrustError<"COMMAND_NOT_FOUND">): void {
 	if (suggestion !== undefined && !error.message.endsWith(hint)) {
 		error.message += hint;
 	}
-}
-
-/** Report a command-not-found failure; loaded only when one occurs. */
-export async function reportUnknownCommand(
-	error: CrustError<"COMMAND_NOT_FOUND">,
-	context: ExtensionContext,
-	renderHelp:
-		| ((command: CommandSnapshot, path: ReadonlyArray<string>) => Promise<string>)
-		| undefined,
-): Promise<void> {
-	const details = error.details;
-	const suggestion = findSuggestion(
-		details.input,
-		commandCandidates(details.parentCommand.subCommands),
-	);
-
-	let message = `Unknown command "${details.input}".`;
-	if (suggestion !== undefined) {
-		message += ` Did you mean "${suggestion}"?`;
-	}
-
-	if (renderHelp) {
-		context.stdout(message);
-		context.stdout("");
-		context.stdout(await renderHelp(details.parentCommand, details.commandPath));
-		return;
-	}
-
-	if (details.available.length > 0) {
-		message += `\n\nAvailable commands: ${details.available.join(", ")}`;
-	}
-	// Core preserves the nonzero exit code — rendering only here.
-	context.stderr(message);
 }

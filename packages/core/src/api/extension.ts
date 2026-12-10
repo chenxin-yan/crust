@@ -54,7 +54,7 @@ import type {
  * result is its `return` value, and `completed` and `failed` carry the values it
  * yielded as `events` (`[]` when it yielded none); `events` is absent otherwise. `by` is the
  * id of the Extension that handled the invocation or, on `failed`, whose `onError` returned the
- * function that printed the failure.
+ * function that printed the failure (never when the selected Renderer's `error` printed it).
  */
 export type InvocationOutcome =
 	| {
@@ -417,7 +417,8 @@ export interface ExtensionSetupContext<
 	/**
 	 * Registers cleanup on the invocation's disposal stack, as a Context's setup does:
 	 * callbacks run after `postRun` hooks, in reverse registration order together with
-	 * Context disposal, including after a failure. Throws once setups have finished.
+	 * Context disposal, including after a failure. Throws once setups have finished, except
+	 * while `onError` hooks run (see {@link ExtensionHooks.onError}).
 	 */
 	readonly defer: (cleanup: () => void | PromiseLike<void>) => void;
 }
@@ -455,10 +456,11 @@ export interface Renderer {
 	 */
 	event?(value: unknown): void;
 	/**
-	 * A failure, in `execute()` only, at most once per invocation, when no `onError` hook
-	 * returned a function that printed it; never for a cancellation, which Core does not render (cleanup failures that
-	 * accompany one go to `cleanup`). If it throws, Core
-	 * renders the original failure. Default: Core's `Error: <message>` lines on stderr.
+	 * A failure, in `execute()` only, at most once per invocation, after every `onError` hook saw
+	 * it, in place of any function a hook returned; never for a cancellation, which Core does not
+	 * render unless a hook's function prints it (cleanup failures that accompany one go to
+	 * `cleanup`). If it throws, Core renders the original failure. Default: the function an
+	 * `onError` hook returned, else Core's `Error: <message>` lines on stderr.
 	 */
 	error?(error: unknown): void;
 	/**
@@ -514,13 +516,18 @@ export interface ExtensionHooks<
 	 * waits and goes through the selected renderer; without a selector in the application, it is
 	 * written immediately. When a setup throws, Core still calls the selector (flags are bound)
 	 * and renders the failure through the selected renderer; if the selector then fails too, the
-	 * setup failure renders by default. A selector or renderer that throws there never replaces
-	 * the setup failure. Routing and argv syntax
-	 * failures, before any setup, always render by default.
+	 * setup failure renders by default. When routing or argv syntax fails, before any setup, Core
+	 * calls the selector after the `onError` hooks, as it does after setups otherwise, with the
+	 * context they get, whose `flags` hold only what the command line gave. A selector or renderer that throws there never replaces the
+	 * failure, which then renders by default. So every flag is optional here, as in `onError`.
 	 * At most one Extension in an application may set it.
 	 */
 	readonly renderer?:
-		| ((ctx: ExtensionContext<F, Deps, MetaKeys>) => Awaitable<Renderer | undefined>)
+		| ((
+				ctx: ExtensionContext<NoKeys, Deps, MetaKeys> & {
+					readonly flags: Readonly<Partial<InferExtensionFlags<F>>>;
+				},
+		  ) => Awaitable<Renderer | undefined>)
 		| undefined;
 	/**
 	 * Runs in place of a missing Command Action, when no flag handler took the invocation,
@@ -566,11 +573,16 @@ export interface ExtensionHooks<
 	/**
 	 * Sees a failure in `execute()` only, and may return the function that prints it. Core calls
 	 * every Extension's `onError` in `.extend()` order, so each sees the error and may add to it
-	 * (an error is an object), then calls the first function returned; that Extension is the
-	 * outcome's `by`. Without one, the selected {@link Renderer}'s `error` prints the failure, or
-	 * Core's default rendering without one. A hook that throws ends the chain: remaining hooks are
-	 * skipped and the failure reaches that same `error` or default rendering, as it does when the
-	 * returned function throws.
+	 * (an error is an object). Then the selected {@link Renderer}'s `error` prints the failure;
+	 * without one, the first function returned does, and that Extension is the outcome's `by`;
+	 * without either, Core's default rendering. A hook that throws ends the chain: remaining hooks
+	 * are skipped and no returned function prints. A returned function that throws leaves the
+	 * failure to Core's default rendering.
+	 *
+	 * `ctx.defer(cleanup)`, called while the hooks run (not from the function returned), registers
+	 * cleanup that runs once the failure has been rendered, also when rendering threw, last
+	 * registered first; a cleanup that throws is reported as a cleanup failure and leaves the exit
+	 * code unchanged.
 	 *
 	 * Every flag is optional here: routing or syntax-parse failures render with a fallback
 	 * context whose `flags` hold only those the command line gave whose values convert; no
@@ -581,6 +593,7 @@ export interface ExtensionHooks<
 				error: CaughtError,
 				ctx: ExtensionContext<NoKeys, Deps, MetaKeys> & {
 					readonly flags: Readonly<Partial<InferExtensionFlags<F>>>;
+					readonly defer: ExtensionSetupContext["defer"];
 				},
 		  ) => Awaitable<(() => Awaitable<void>) | void>)
 		| undefined;

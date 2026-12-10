@@ -7,6 +7,7 @@ import { parseJsonText } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defined } from "../tests/helpers.ts";
+import { didYouMean } from "./did-you-mean.ts";
 import { help, renderHelp } from "./help.ts";
 import { json } from "./json.ts";
 import { noColor } from "./no-color.ts";
@@ -739,6 +740,94 @@ describe("help", () => {
 		expect(colored.exitCode).toBe(2);
 		expect(colored.stdout).toContain("\u001b[31mred");
 	});
+
+	it.each(["help first", "json first"])(
+		"prints the JSON error for a mistyped flag under --json and --help (%s)",
+		async (order) => {
+			const base = new Crust("app");
+			const app = (
+				order === "help first" ? base.extend(help(), json()) : base.extend(json(), help())
+			).action(() => {});
+
+			expect(await captureExecute(app, ["--bogus", "--json", "--help"])).toEqual({
+				stdout: "",
+				stderr: `${JSON.stringify({
+					code: "PARSE",
+					message: 'Unknown flag "--bogus"',
+					details: { flag: "bogus", reason: "unknown-flag" },
+				})}\n`,
+				exitCode: 2,
+			});
+		},
+	);
+
+	it.each(["before", "after"])(
+		"help({ onUnknownCommand: true }) prints the error and the help to stderr, didYouMean() %s",
+		async (order) => {
+			const shown = help({ onUnknownCommand: true });
+			const app = new Crust("app")
+				.extend(...(order === "before" ? [didYouMean(), shown] : [shown, didYouMean()]))
+				.command("db", { description: "Database" }, (db) =>
+					db.add(leaf("migrate")).add(leaf("seed")),
+				);
+
+			const { stdout, stderr, exitCode } = await captureExecute(app, ["db", "migrat"]);
+
+			expect(stdout).toBe("");
+			expect(stderr).toMatch(
+				/^Error: Unknown command "migrat"\. Did you mean "migrate"\?\n\napp db - Database\n/,
+			);
+			expect(stderr).toContain("The seed command");
+			expect(exitCode).toBe(2);
+			// The renderer `--json` selects prints the error instead.
+			const asJson = await captureExecute(app.extend(json()), ["db", "migrat", "--json"]);
+			expect(JSON.parse(asJson.stderr)).toMatchObject({ code: "COMMAND_NOT_FOUND" });
+		},
+	);
+
+	it("leaves an unknown command to Core's error line without onUnknownCommand", async () => {
+		const app = new Crust("app").extend(help()).add(leaf("deploy"));
+
+		expect(await captureExecute(app, ["deplyo"])).toEqual({
+			stdout: "",
+			stderr: 'Error: Unknown command "deplyo".\n',
+			exitCode: 2,
+		});
+	});
+
+	it.each(["before", "after"])(
+		"styles the help after an unknown command for stderr under a typed --no-color, noColor() %s",
+		async (order) => {
+			const shown = help({ onUnknownCommand: true });
+			const app = new Crust("app")
+				.extend(...(order === "before" ? [noColor(), shown] : [shown, noColor()]))
+				.add(leaf("deploy"));
+
+			vi.stubEnv("FORCE_COLOR", undefined);
+			vi.stubEnv("NO_COLOR", undefined);
+			vi.stubEnv("COLORTERM", undefined);
+			vi.stubEnv("TERM", "xterm");
+			// Stdout redirected, stderr a terminal: the help is styled for the stream it goes to.
+			const run = async (argv: Array<string>) => {
+				let stderr = "";
+				const exitCode = await app.execute({
+					argv,
+					io: {
+						stdout: { write: () => {}, isTTY: false },
+						stderr: { write: (chunk) => void (stderr += String(chunk)), isTTY: true },
+					},
+				});
+				return { stderr, exitCode };
+			};
+			const cyan = "\u001b[36m";
+			expect((await run(["deplyo"])).stderr).toContain(cyan);
+			vi.stubEnv("FORCE_COLOR", "1");
+			const plain = await run(["deplyo", "--no-color"]);
+			expect(plain.stderr).toContain("Usage:");
+			expect(plain.stderr).not.toContain(cyan);
+			expect(plain.exitCode).toBe(2);
+		},
+	);
 
 	it("help({ command: true }) adds help [command...], which prints what --help prints", async () => {
 		const app = new Crust("app")

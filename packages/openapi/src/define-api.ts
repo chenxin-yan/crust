@@ -713,11 +713,27 @@ function apiExtension(
 				previews.set(target, { request, bound });
 			}
 		})
-		// A broken build fails every invocation with why, also one a missing command fails first.
+		// A broken build fails every invocation with why, also one a missing command fails first. The
+		// error carries it for a selected Renderer; the printer shows it otherwise, also for a thrown
+		// value that is not an Error.
 		.onError((error, ctx) => {
 			const failure = base.indexFailure;
 			if (failure === undefined || error === failure) {
 				return undefined;
+			}
+			if (Error.isError(error)) {
+				// Defined, not assigned: a DOMException's `message` is a getter on its prototype, which an
+				// own property shadows.
+				try {
+					Object.defineProperty(error, "message", {
+						value: failure.message,
+						writable: true,
+						configurable: true,
+					});
+				} catch {
+					// A frozen error takes no property: a selected Renderer prints its own message, and
+					// without one the printer below still shows why.
+				}
 			}
 			return () => ctx.stderr(`Error: ${failure.message}`);
 		});

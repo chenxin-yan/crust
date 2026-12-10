@@ -10,7 +10,6 @@ import type {
 } from "@crustjs/core";
 import type { StyleOptions } from "@crustjs/style";
 
-import { withTypedColorFlag } from "./no-color.ts";
 import { textOutput } from "./text-output.ts";
 
 // A constant, not `help.id`: code that only renders must not keep the Extension's definition in a bundle.
@@ -85,12 +84,21 @@ export interface HelpOptions {
 	 * subcommands it would take the root command's first argument.
 	 */
 	readonly command?: boolean | undefined;
+	/**
+	 * After an unknown command, print the error, a blank line, and the help of the command the
+	 * word was given to, all to stderr, in place of the error alone. A selected Renderer with an
+	 * `error` member prints the error instead.
+	 *
+	 * @default false
+	 */
+	readonly onUnknownCommand?: boolean | undefined;
 }
 
 /**
  * Adds `-h` / `--help` to every command, prints a command's help when it has no
  * action, and prints the help of the command a mistyped flag was given to when
  * the command line also gave `-h` or `--help`, keeping the usage-error exit code.
+ * With `onUnknownCommand`, an unknown command prints its error and the help to stderr.
  */
 export interface HelpExtension {
 	(
@@ -114,16 +122,28 @@ const helpFactory: ExtensionFactory<
 		.handle("help", showHelp, { eager: true })
 		.noAction(showHelp)
 		.onError((error, context) => {
+			if (!(error instanceof CrustError)) {
+				return undefined;
+			}
+			if (error.is("COMMAND_NOT_FOUND")) {
+				const { parentCommand, commandPath } = error.details;
+				// Read when it prints: every onError hook, such as a suggestion's, has added to the message.
+				return options.onUnknownCommand
+					? async () =>
+							context.stderr(
+								`Error: ${error.message}\n\n${await renderHelp(parentCommand, commandPath, { output: context.stderr })}`,
+							)
+					: undefined;
+			}
 			// The source too: a `help` an Extension bound is not one the person typed.
 			if (
-				!(error instanceof CrustError) ||
 				error.code !== "PARSE" ||
 				context.flags.help !== true ||
 				context.sources.flags.help !== "argv"
 			) {
 				return undefined;
 			}
-			return () => withTypedColorFlag(context, () => showHelp(context));
+			return () => showHelp(context);
 		});
 	if (options.command !== true) {
 		return shown;

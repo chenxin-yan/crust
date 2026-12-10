@@ -716,7 +716,7 @@ describe("json", () => {
 			});
 		});
 
-		it("writes held text to stderr after a failure another Extension prints", async () => {
+		it("prints the error JSON in place of a failure another Extension would print", async () => {
 			const claimer = defineExtension("claimer").onError(
 				(_error, ctx) => () => ctx.stderr("claimed"),
 			);
@@ -730,7 +730,7 @@ describe("json", () => {
 
 			expect(await captureExecute(app, ["--json"])).toEqual({
 				stdout: "",
-				stderr: "claimed\nworking\n",
+				stderr: 'working\n{"message":"boom"}\n',
 				exitCode: 1,
 			});
 		});

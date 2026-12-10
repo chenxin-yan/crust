@@ -1248,8 +1248,8 @@ export interface CommandMeta extends CommandExtras {
 	 * - `completion` candidate lists (recursively — hidden
 	 *   subcommands and their descendants never appear in generated
 	 *   shell scripts)
-	 * - `didYouMean` typo suggestions and "Available commands"
-	 *   list (so internal names never surface in error UX)
+	 * - `didYouMean` typo suggestions and the `available` list of a
+	 *   `COMMAND_NOT_FOUND` error (so internal names never surface in error UX)
 	 * - `skill` manifests
 	 *
 	 * The command is **only hidden from listings**: routing in

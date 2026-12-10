@@ -1,4 +1,5 @@
-import { Crust } from "@crustjs/core";
+import { Crust, defineExtension } from "@crustjs/core";
+import { createPlainStyle } from "@crustjs/style";
 import { captureExecute } from "@crustjs/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -47,7 +48,17 @@ describe("noColor", () => {
 
 		expect(runB.exitCode).toBe(1);
 		expect(ranB).toBe(false);
-		expect(runB.stderr).toContain("cannot start a --color run while a --no-color run is in flight");
+		expect(runB.stderr).toBe(
+			"Error: noColor: cannot start a --color run while a --no-color run is in flight (or vice versa); opposing overlapping runs share process.env\n",
+		);
+		expect(process.env.FORCE_COLOR).toBe("3");
+		expect(process.env.NO_COLOR).toBeUndefined();
+		// A failure before setup still prints, in the colors A set.
+		expect(await captureExecute(appB, ["--bogus", "--no-color"])).toEqual({
+			stdout: "",
+			stderr: 'Error: Unknown flag "--bogus"\n',
+			exitCode: 2,
+		});
 		expect(process.env.FORCE_COLOR).toBe("3");
 		expect(process.env.NO_COLOR).toBeUndefined();
 
@@ -84,6 +95,80 @@ describe("noColor", () => {
 		expect((await runA).exitCode).toBe(0);
 		expect(process.env.FORCE_COLOR).toBeUndefined();
 		expect(process.env.NO_COLOR).toBe("1");
+	});
+
+	it("noColor applies a typed flag while a failure prints, also one that came before its setup", async () => {
+		const seen: Array<string | undefined> = [];
+		const observer = defineExtension("observer").onError(
+			() => () => void seen.push(process.env.NO_COLOR),
+		);
+		const failingSetup = defineExtension("failing-setup").setup(() => {
+			throw new Error("setup failed");
+		});
+		const failingPostRun = defineExtension("failing-post-run").postRun(() => {
+			throw new Error("postRun failed");
+		});
+		for (const [app, argv] of [
+			// Rendered after cleanup restored what setup applied.
+			[
+				new Crust("app").extend(noColor(), observer, failingPostRun).action(() => {}),
+				["--no-color"],
+			],
+			[new Crust("app").extend(observer, noColor()).action(() => {}), ["--bogus", "--no-color"]],
+			[new Crust("app").extend(failingSetup, noColor(), observer).action(() => {}), ["--no-color"]],
+			[
+				new Crust("app").extend(noColor(), observer).action(() => {
+					throw new Error("boom");
+				}),
+				["--no-color"],
+			],
+		] as const) {
+			seen.length = 0;
+			await captureExecute(app, [...argv]);
+			expect(seen).toEqual(["1"]);
+			expect(process.env.NO_COLOR).toBeUndefined();
+		}
+	});
+
+	it("noColor applies a typed flag before a renderer is chosen for an argv failure", async () => {
+		// A selector that styles once, as a renderer that builds its formatter when chosen does.
+		const styled = defineExtension("styled").renderer((ctx) => {
+			const style = createPlainStyle({ output: ctx.stderr });
+			return {
+				text: ctx.stdout.write,
+				diag: ctx.stderr.write,
+				error: (error) => ctx.stderr(style.red(error instanceof Error ? error.message : "")),
+			};
+		});
+		const app = new Crust("app").extend(styled, noColor()).action(() => {
+			throw new Error("boom");
+		});
+		const run = (argv: Array<string>) =>
+			captureExecute(app, argv, { isTTY: true, env: { FORCE_COLOR: "1" }, raw: true });
+
+		expect((await run([])).stderr).toBe("\u001b[31mboom\u001b[39m\n");
+		expect(await run(["--bogus", "--no-color"])).toEqual({
+			stdout: "",
+			stderr: 'Unknown flag "--bogus"\n',
+			exitCode: 2,
+		});
+		expect((await run(["--no-color"])).stderr).toBe("boom\n");
+	});
+
+	it("noColor leaves a flag another Extension bound, not typed, to its setup", async () => {
+		const seen: Array<string | undefined> = [];
+		const observer = defineExtension("observer").onError(
+			() => () => void seen.push(process.env.NO_COLOR),
+		);
+		const binding = defineExtension("binding").setup((ctx) => {
+			ctx.bindInput({ flags: { color: false } });
+			throw new Error("setup failed");
+		});
+		const app = new Crust("app").extend(binding, noColor(), observer).action(() => {});
+
+		await captureExecute(app, []);
+
+		expect(seen).toEqual([undefined]);
 	});
 
 	it("noColor overrides ambient FORCE_COLOR during help and restores it after", async () => {

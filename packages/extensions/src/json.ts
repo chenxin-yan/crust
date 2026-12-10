@@ -1,5 +1,5 @@
 import { CrustError, defineExtension } from "@crustjs/core";
-import type { ExtensionContext, ExtensionFactory, NoKeys, ParsedFlagValue } from "@crustjs/core";
+import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
 import { errorCode, jsonErrorDetails, stringifyJsonValue } from "@crustjs/utils/json";
 
 const jsonFlags = {
@@ -8,9 +8,6 @@ const jsonFlags = {
 		description: "Print machine-readable JSON output",
 	},
 } as const;
-
-// A constant, not `json.id`: `jsonRequested()` must not keep the Extension's definition in a bundle.
-const JSON_ID = "crust:json";
 
 /** Any Error may opt into JSON details with the `jsonErrorDetails` property. */
 interface DetailedError extends Error {
@@ -54,26 +51,6 @@ const line = (type: "event" | "result", data: string): string =>
 /** Per invocation: writes the stdout text its renderer still holds to stderr. */
 const flushHeld = /* @__PURE__ */ new WeakMap<ExtensionContext, () => void>();
 
-/** Invocations whose bound `--json` selected the JSON renderer. */
-const rendering = /* @__PURE__ */ new WeakSet<ExtensionContext>();
-
-/**
- * Whether `json()` renders this invocation's failure: its bound `--json` selected JSON, or the
- * failure came before flags were bound and the command line gave `--json` with `json()`
- * installed. `didYouMean()` leaves an unknown command to `json()` then, whatever the `.extend()` order.
- */
-export function jsonRequested(ctx: ExtensionContext): boolean {
-	if (flushHeld.has(ctx)) {
-		return rendering.has(ctx);
-	}
-	const flags: Readonly<Record<string, ParsedFlagValue>> = ctx.flags;
-	return (
-		flags.json === true &&
-		ctx.sources.flags.json === "argv" &&
-		ctx.rootCommand.flags.json?.extension === JSON_ID
-	);
-}
-
 /**
  * Adds a recursive `--json` flag. With it, the Command Action's result is
  * printed to stdout as one line of JSON (nothing for an `undefined` result),
@@ -85,19 +62,20 @@ export function jsonRequested(ctx: ExtensionContext): boolean {
  * streams NDJSON on stdout instead: one `{"type":"event","data":…}` line per
  * yield, then one `{"type":"result","data":…}` or `{"type":"error","error":…}`
  * line. A cancelled invocation (exit code 130, 143 after SIGTERM, or 141 after a
- * closed stdout), or a failure another Extension's `onError` hook prints, ends
- * the stream without that final line, so consumers should check the exit status. Cleanup that fails after a failure
+ * closed stdout) ends the stream without that final line, so consumers should check the exit status. Cleanup that fails after a failure
  * was rendered, or while a cancellation unwinds, is written to stderr as one
  * `{"type":"cleanup","error":…}` line. A `PARSE` or `COMMAND_NOT_FOUND` error that
  * stops the invocation before the flag is read is written to stderr as JSON too when
- * the command line gave `--json`, as Core reads flags: not after `--` or as a passthrough argument. An error that is not a `CrustError` prints its
+ * the command line gave `--json`, as Core reads flags: not after `--` or as a passthrough argument.
+ * A function another Extension's `onError` hook returns does not print a failure under `--json`:
+ * the JSON line takes its place. An error that is not a `CrustError` prints its
  * `code` beside its message when that is an identifier-like string. Exit codes are unchanged. Adds a "JSON output" section to the root
  * command's documentation saying so.
  *
  * @see https://crustjs.com/docs/modules/extensions/json
  */
 export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
-	/* @__PURE__ */ defineExtension(JSON_ID).factory((extension) =>
+	/* @__PURE__ */ defineExtension("crust:json").factory((extension) =>
 		extension
 			.flags(jsonFlags)
 			.sections(() => [
@@ -109,11 +87,8 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 			])
 			.renderer(async (ctx) => {
 				if (ctx.flags.json !== true) {
-					// Flags were bound, so `onError` must not go back to raw argv.
-					flushHeld.set(ctx, () => {});
 					return undefined;
 				}
-				rendering.add(ctx);
 				// Set by Core's `stream()` before a generator action's first event. Once the final
 				// result line is out, a later failure goes to stderr so stdout keeps exactly one final line.
 				let streaming = false;
@@ -141,7 +116,7 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 						dropped = true;
 					}
 				};
-				// Cancellations, `run()` failures and errors an `onError` hook prints never reach `result` or `error`.
+				// Cancellations and `run()` failures never reach `result` or `error`.
 				flushHeld.set(ctx, flush);
 				return {
 					text(chunk) {
@@ -188,19 +163,5 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 						),
 				};
 			})
-			.postRun((ctx) => flushHeld.get(ctx)?.())
-			// Argv that fails to parse never selects the renderer, but the person still asked for JSON.
-			.onError((error, ctx) => {
-				if (
-					flushHeld.has(ctx) ||
-					!(error instanceof CrustError) ||
-					!(error.is("PARSE") || error.is("COMMAND_NOT_FOUND"))
-				) {
-					return undefined;
-				}
-				if (ctx.flags.json !== true || ctx.sources.flags.json !== "argv") {
-					return undefined;
-				}
-				return () => ctx.stderr(JSON.stringify(error.toJSON()));
-			}),
+			.postRun((ctx) => flushHeld.get(ctx)?.()),
 	);
