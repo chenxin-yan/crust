@@ -12,7 +12,6 @@ import type {
 import type {
 	AnyExtension,
 	ExtensionData,
-	ExtensionsProvidesOutput,
 	RootMetaKey,
 	UsedContexts,
 	UseSource,
@@ -32,7 +31,6 @@ import type {
 	ExecuteOptions,
 	InvocationIO,
 	InvocationOptions,
-	MergeProviders,
 	RunInputPayload,
 	NoKeys,
 } from "../types.ts";
@@ -43,8 +41,6 @@ import type {
 	DeclaredDependencyValuesBrand,
 	ValidateContextDeps,
 	ValidateContextNames,
-	ValidateDeclaredDeps,
-	ValidateExtensionProvides,
 } from "../validation/contexts.brands.ts";
 import type { FlagRecordErrors, FlagsInput, DefinedFlags } from "../validation/flags.brands.ts";
 import type {
@@ -52,8 +48,6 @@ import type {
 	CommandRecipeResult,
 	ShapeOfBuilder,
 	DepsOfBuilder,
-	ExtensionCheckAt,
-	ExtensionCommands,
 	AppShape,
 	StateAppShape,
 	BuilderFacts,
@@ -73,10 +67,9 @@ import type {
 	AfterAction,
 	AfterOutput,
 	AfterExtend,
+	ExtendValidation,
 	DefinitionsTree,
 	AddedFacts,
-	ExtensionDemandValues,
-	DescendantValuesBrand,
 	DefinitionDescendantValuesBrand,
 	ValidateAddedDeps,
 	InlineCommandRecipe,
@@ -86,7 +79,6 @@ import type {
 	ExplicitTypeArgumentsError,
 	BuilderFromState,
 	DefinedRootMetaKeys,
-	MissingRootMetaBrand,
 } from "./crust-types.ts";
 import { resolveTypedPath } from "./dispatch.ts";
 import { executeInvocation, SNAPSHOT_PATH_ENV } from "./execute-invocation.ts";
@@ -997,24 +989,7 @@ export class Crust<
 	// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- `_Union` is a phantom bound to `this`: builders in a union then have different type-parameter lists, so TypeScript refuses to merge their `extend` signatures, a merge that loses the rest tuple's inference.
 	extend<const Es extends ReadonlyArray<AnyExtension>, _Union extends this = never>(
 		this: { readonly _types: { readonly caps: "app" } },
-		...extensions: Es & {
-			[I in keyof Es]: ValidateDeclaredDeps<
-				MergeProviders<Ctx, ExtensionsProvidesOutput<Es>>,
-				Es
-			>[I] &
-				DeclaredDependencyValuesBrand<
-					Facts["demands"],
-					MergeProviders<Ctx, ExtensionsProvidesOutput<Es>>
-				> &
-				DescendantValuesBrand<Tree, ExtensionDemandValues<Es>> &
-				DefinitionDescendantValuesBrand<
-					ExtensionCommands<Es>,
-					Facts["demands"] & ExtensionDemandValues<Es>
-				> &
-				ExtensionCheckAt<ValidateExtensionProvides<Es, Ctx>, I> &
-				// Checked here, not in the constraint, so a missing key gets a readable brand.
-				MissingRootMetaBrand<Es[I], DefinedRootMetaKeys<Meta>>;
-		}
+		...extensions: Es & ExtendValidation<Es, Ctx, Tree, Facts, Meta>
 	): AfterExtend<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Es, Meta, Caps>;
 
 	extend(...inputs: ReadonlyArray<AnyExtension<DefinedRootMetaKeys<Meta>>>): AnyBuilder {
