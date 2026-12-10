@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/tui",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Bun-only OpenTUI lifecycle runner for full-screen terminal apps and Crust Command Actions",
 	"type": "module",
 	"sideEffects": false,

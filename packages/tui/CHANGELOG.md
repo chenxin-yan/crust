@@ -1,5 +1,11 @@
 # @crustjs/tui
 
+## 0.1.1
+
+### Patch Changes
+
+- [#783](https://github.com/chenxin-yan/crust/pull/783) [`bf196c7`](https://github.com/chenxin-yan/crust/commit/bf196c7effa2c5c0072a74dc25e0bf41f37a663f) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Importing only `NonInteractiveError` no longer bundles OpenTUI: `runTui()` now loads `@opentui/core` when it runs, after its TTY and signal checks.
+
 ## 0.1.0
 
 ### Minor Changes

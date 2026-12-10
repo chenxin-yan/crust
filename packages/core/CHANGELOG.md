@@ -1,5 +1,171 @@
 # @crustjs/core
 
+## 0.8.0
+
+### Minor Changes
+
+- [#804](https://github.com/chenxin-yan/crust/pull/804) [`384951a`](https://github.com/chenxin-yan/crust/commit/384951aa2242c319c5a94e8632522009602ef3c0) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Setting `CRUST_INTERNAL_BUILD=1` in the environment no longer turns off the definition checks when a CLI runs from source. Code a built CLI leaves out is now marked by the `__CRUST_BUILT__` constant, which `crust build` defines and no environment can set.
+
+- [#794](https://github.com/chenxin-yan/crust/pull/794) [`66ca27b`](https://github.com/chenxin-yan/crust/commit/66ca27b35a4635bc33af04ea3f178b8f1d7033c2) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - With `strictFunctionTypes` turned off in your `tsconfig.json`, a builder is no longer assignable to a builder whose flags, arguments or Contexts differ, as with the option on: `const a: typeof plain = plain.flags({ token: { type: "string", required: true } })` is now a compile error there too. `run()` and `at()` on a builder union such as `(condition ? strict : plain).run([])` stay a compile error with the option off.
+
+- [#861](https://github.com/chenxin-yan/crust/pull/861) [`d4d601e`](https://github.com/chenxin-yan/crust/commit/d4d601e82e029e4bec3b49309d938c4e7f497674) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** `run()` and `ctx.bindInput()` now check and copy a supplied `type: "json"` value, with or without a schema. A value that is not JSON data, such as `NaN` or `{ nested: new URL(...) }`, fails with `PARSE`, and mutating the bound value no longer changes the object passed in. An error that a getter in a `type: "json"` value throws, from `run()`, `ctx.bindInput()` or `parseCommandInput()`, is now passed on as thrown instead of becoming `PARSE`: if you handle `PARSE` for such input, handle that error too.
+  
+  A hole in a list given to a repeatable flag through `run()` or `ctx.bindInput()`, of any type, now fails with `PARSE`, as an explicit `undefined` in the list already did.
+
+- [#867](https://github.com/chenxin-yan/crust/pull/867) [`047fc12`](https://github.com/chenxin-yan/crust/commit/047fc123becf6f7f109291a6792065037adc4cf9) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** after an unknown command or a malformed command line, an Extension's `onError` hook gets the flags that line gave in `ctx.flags`, with `ctx.sources.flags` saying `argv`; environment fallbacks and defaults are not applied there, and a malformed token gives nothing. Building them may run a supplied flag's `parse` again, so `parse` should have no once-only side effect. `ctx.command` is the last command routing matched, not always the root: `app math ad` gives `math`. A hook that relied on empty `flags` or on the root there must check `ctx.sources.flags` or `ctx.commandPath` instead.
+
+- [#865](https://github.com/chenxin-yan/crust/pull/865) [`7396214`](https://github.com/chenxin-yan/crust/commit/7396214126d3fa7f5034f2da3d473d06e50d9a77) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** upgrade `@crustjs/core` together with `@crustjs/env` and `@crustjs/config` if your CLI uses them: an older Env or Config fails to load with this Core, and this release's with an older Core. `@crustjs/core/tooling` exports `parseValue(def, text, subject)` and no longer exports `parseFlagValues()` or the `FlagEnvironment` type. Replace a `parseFlagValues()` call with one `parseValue()` call per value, passing the variable's text yourself.
+  
+  `parseValue()` converts one declared value from its text as the text of a flag's environment variable is converted: `delimiter`, `choices`, `parse` or built-in coercion, the `default` for text that holds no value, `required`, then the definition's Standard Schema. It resolves to `{ value }`, and its built-in messages call the value by `subject`, your words for it.
+  
+  ```ts
+  // before
+  const { port } = await parseFlagValues({ port: { type: "number", env: "PORT" } }, process.env);
+  // after
+  const { value: port } = await parseValue({ type: "number" }, process.env.PORT, "$PORT");
+  ```
+  
+  `parseValue()` reads no `env`, checks no `requires` and takes no `count` or `exclusive` definition: choose the variable and pass its text. Built-in conversion messages do not repeat the text, but a `parse` function's message and cause, a schema's issue messages and paths, and an error a schema throws are passed on as written.
+  
+  An invalid JSON value's message now leads with an example and gives the quoting tip for the command line only; the type error for an async `parse` suggests `schema` instead of `run()`.
+  
+  - **`@crustjs/config`:**
+    - A setting no command takes as a flag is no longer checked for flag spellings: a `short` longer than one character no longer makes reading it throw `DEFINITION`.
+    - The error for a setting's `default` that its own `parse` refuses names the setting (`Failed to parse "when": …`) instead of `--value`.
+    - The message a setting's `parse` throws is shown as written. Before, text in it that matched Core's own wording was replaced.
+
+- [#876](https://github.com/chenxin-yan/crust/pull/876) [`acb7e2c`](https://github.com/chenxin-yan/crust/commit/acb7e2c6aee236653964107a833368ffe66ced44) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** a selected Renderer's `error` now prints a failure in place of a function an `onError` hook returned. Every `onError` hook still runs first, in `.extend()` order, and may add to the error; the first function returned prints only when no Renderer with `error` was selected, or for a cancellation, which a Renderer's `error` never receives, and is the outcome's `by` only then. An `onError` printer that must show under a Renderer, such as a `--debug` stack under `--json`, should add what it shows to the error instead.
+  
+  When routing or argv syntax fails, Core now calls the Renderer selector after the `onError` hooks, as it calls it after setups otherwise, with the context they get, whose `flags` hold what the command line gave, so such failures render through the selected Renderer. A selector that throws or returns `undefined` leaves Core's default.
+  
+  `onError` hooks get `ctx.defer(cleanup)`, callable while the hooks run: the cleanup runs once the failure has been rendered, last registered first, also when rendering threw; one that throws is reported as a cleanup failure.
+  
+  The Renderer selector's `ctx.flags` is typed as `onError`'s is, each flag possibly `undefined`, since it now also runs after a routing or argv failure.
+
+- [#877](https://github.com/chenxin-yan/crust/pull/877) [`f98ca6b`](https://github.com/chenxin-yan/crust/commit/f98ca6b2299874d3ed8192f6756fd4390dfbc99c) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `rendersResult(stdout)` tells an action whether the Renderer selected for its invocation renders the action's result: `true` when a selector returned a Renderer with `result`, for the `stdout` the action and its Contexts receive, and `false` without one and for any other stream. An action returns its data instead of printing it without naming the Extension or flag that selected the Renderer.
+
+- [#788](https://github.com/chenxin-yan/crust/pull/788) [`15c3481`](https://github.com/chenxin-yan/crust/commit/15c3481a59d578dea5e40afe18f3ce8e2e71c6f8) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `Crust` drops its unused `Name` type parameter, so it has nine type parameters instead of ten. Breaking for code that writes the ninth type argument, `Name` (`string` or a name literal): remove it, and a tenth, `Caps`, becomes the ninth. `new Crust("name")` and code that writes at most eight type arguments are unchanged.
+
+- [#791](https://github.com/chenxin-yan/crust/pull/791) [`93537dc`](https://github.com/chenxin-yan/crust/commit/93537dc988166c029c3b421099021d499a0f0561) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `--help` on a command with many subcommands starts faster: help lists each subcommand from its metadata instead of building a documentation entry for it. For 200 subcommands this is about 15% fewer instructions on Bun and 4% on Node. The output is unchanged.
+  
+  `@crustjs/core/tooling` exports `listedChildren(command)`: a command's listed children, each with its name, `meta`, and `.group()` heading, in listing order, read without building a lazily defined child. A `buildCommandDocumentation()` entry now documents its `children` the first time they are read, so a renderer that never reads them never builds a child.
+
+- [#821](https://github.com/chenxin-yan/crust/pull/821) [`79ffe51`](https://github.com/chenxin-yan/crust/commit/79ffe51b62e0380f22fcf995748d2144d1e378ae) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `@crustjs/core/tooling` no longer exports `isInstalledCommandName()`, `INSTALLED_COMMAND_NAME_RULE` or `formatDefault()`, and none of the three has a public replacement. Core never used the name rule: it checks the file and package names `crust build`, `create-crust`, shell completion and man pages write. The Crust packages now share it through `@crustjs/utils`, an internal package that `@crustjs/man` and `@crustjs/completion` gain as a dependency. The rule itself is unchanged and the `crust build` documentation states it: letters, digits, `.`, `_`, and `-`, starting with a letter or digit. `formatDefault()` had no caller outside Core; `formatDescription()` still writes a default into a description.
+
+- [#811](https://github.com/chenxin-yan/crust/pull/811) [`551430b`](https://github.com/chenxin-yan/crust/commit/551430b93a5a3fb4331fa0c1898a280d21498e6c) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - The error for a missing required flag now lists other ways to provide the value:
+  
+  ```text
+  Missing required flag "--org". You can also:
+    - set environment variable ACME_ORG
+    - set "org" in acme.config.json
+    - set "org" in /home/me/.config/acme/config.json
+  ```
+  
+  - **`@crustjs/core`:**
+    - A flag with `env` gets a step for its variables: `Missing required flag "--token". You can also set environment variable APP_TOKEN`. Two or more steps are listed one per line. A flag without `env` keeps its message, as does a required list flag or argument passed an empty value (`--tags ""`), which no variable or stored value can fill. A required exclusive group lists its visible members' variables.
+    - A `defaults` hook may return `hints: { args?, flags? }`: other ways to provide a value it could not supply, each a string or an array of strings, written as a lowercase step such as `set "region" in acme.config.json` or `run "acme login"`. Core shows them only when a required argument or flag is still missing at validation, after the step for the flag's variables. Hints supply no value and leave `ctx.sources` unchanged.
+  - **`@crustjs/config`:**
+    - A required setting read through `config.flag()` that nothing sets now fails with its variables and its key in each file that may hold it, under `execute()`, `--json` and typed `run()` alike, as shown above.
+    - The error from `config.get()` for a missing required setting uses the same steps, under `Missing setting "org" of acme. You can:`, and lists both files for a setting of the `both` group instead of only the user's.
+
+- [#789](https://github.com/chenxin-yan/crust/pull/789) [`9598b12`](https://github.com/chenxin-yan/crust/commit/9598b123474edda00f32556ecb1df1e8a4784a54) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Tighten Extension-owned definition keys and add inline Standard Schema validation for `prompts()`:
+  
+  - **`@crustjs/core`:**
+    - `.owns({ args?, flags?, commands? })` scopes owned definition keys per surface, detects conflicting owners across Extensions (`duplicate-owner`) unless both opt into `shared: true`, and supports per-key validators (`invalid-owned-key`) that run from source and in `crust build` (stripped from built artifacts).
+    - New `ValueFlagExtras` augmentation interface for keys valid only on value-taking flags (`boolean`, `count`, and `exclusive` flags reject them at compile time).
+    - `ExtensionContext.bindText(input, { validate: true })` validates Standard Schemas on the supplied arguments and flags before committing them.
+  - **`@crustjs/extensions/prompts`:** `prompts()` now validates Standard Schemas inline during `input()` prompts so users can fix invalid answers immediately, and rejects `prompt` on unsupported definitions (`count`, `exclusive` groups/members, repeatable/variadic lists without `choices`) during definition checks.
+  - **`@crustjs/completion`:** `complete` now augments `ValueFlagExtras` (rejected on `boolean`, `count`, and `exclusive` flags at compile time) and validates definitions via `.owns()`.
+  - **`@crustjs/config` & `@crustjs/mcp`:** scope `config` to flags (`shared: true`) and `mcp` to commands.
+
+- [#794](https://github.com/chenxin-yan/crust/pull/794) [`66ca27b`](https://github.com/chenxin-yan/crust/commit/66ca27b35a4635bc33af04ea3f178b8f1d7033c2) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `app.run()` and `app.at()` type-check faster: about 16% fewer type instantiations on a 100-command app that calls them. They now infer their types from the app they are called on, as `.flags()`, `.args()`, `.add()` and `.command()` do, so explicit type arguments are a compile error (`FIX_EXPLICIT_TYPE_ARGUMENTS`). Breaking for `app.run<["deploy"]>(…)`, `app.at<["deploy"]>(…)` and instantiation expressions such as `Awaited<ReturnType<typeof app.run<["deploy"]>>>`: drop the type arguments from calls, and write `ShapeRunOutcome<CommandShapeAt<(typeof app)["_types"]["shape"], ["deploy"]>>` to name a path's outcome type. Calls without type arguments are unchanged.
+
+- [#881](https://github.com/chenxin-yan/crust/pull/881) [`1b9d213`](https://github.com/chenxin-yan/crust/commit/1b9d21361b87cdb2de0baefeb17d995b1aa5730c) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** a Standard Schema result of `{ issues: [] }` is a failure everywhere, as the Standard Schema specification defines it: only an absent or `undefined` `issues` is success. A schema that returns an empty `issues` list on success must return `{ value }` instead.
+  
+  - **`@crustjs/core`:** an argument or flag whose schema returns it fails with `VALIDATION` at `flags.<name>` (or `args.<name>`), and the action does not run. Before, the raw value reached the action. `bindText(..., { validate: true })` now refuses it too, and `parseValue()` and an `.output()` schema report it as one line, `Validation failed`.
+  - **`@crustjs/utils`:** `normalizeStandardIssues([], prefix)` returns one issue, `{ message: "Validation failed", path }` at the prefix, instead of none.
+  - **`@crustjs/prompts`:** a prompt whose `schema` returns it rejects the input with `Validation failed`. Before, the input was accepted.
+  - **`@crustjs/store`:** a field whose schema returns it fails with the message `Validation failed` instead of an empty one.
+  - **`@crustjs/env`:** a variable whose schema returns it is rejected. Before, its text was returned unvalidated.
+
+- [#877](https://github.com/chenxin-yan/crust/pull/877) [`f98ca6b`](https://github.com/chenxin-yan/crust/commit/f98ca6b2299874d3ed8192f6756fd4390dfbc99c) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A documentation section takes `literal: true` when its body is preformatted lines, such as commands to copy. Help prints it line by line as every section; a man page shows it as a literal display (`.Bd -literal -offset indent`), and generated skills and `--llms` as a fenced code block whose fence is longer than any run of backticks in the body, so no renderer reflows the lines or reads `# …` as a heading. A merged section is literal when any part is. `completion()`'s `Setup` section is literal and no longer limited to help, so man pages, skills and `--llms` show the line to add for each shell too. `@crustjs/utils/markdown` exports `markdownCodeBlock()`. A man page also reads a CRLF line ending in a body as one line break, where the CR used to become a space at the end of the line.
+
+- [#798](https://github.com/chenxin-yan/crust/pull/798) [`e4f1340`](https://github.com/chenxin-yan/crust/commit/e4f134040db3dad0c957cf437939c3a38ef30ed9) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `formatDescription()` from `@crustjs/core/tooling` now takes the documented command or flag (or an object with any of its `description`, `default`, `choices`, `env` and `deprecated`; for an argument, its `description`, `default` and `choices`) and an optional annotation formatter, instead of six positional values: `formatDescription(flag.description, flag.default, flag.choices, dim, flag.env, flag.deprecated)` becomes `formatDescription(flag, dim)`. New for renderers: `DocumentationFlag.repeatable`, `true` for a `multiple` or a `count` flag, which says a flag can be given more than once, and `walkCommandDocumentation()`.
+
+- [#877](https://github.com/chenxin-yan/crust/pull/877) [`f98ca6b`](https://github.com/chenxin-yan/crust/commit/f98ca6b2299874d3ed8192f6756fd4390dfbc99c) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** `jsonErrorDetails` from `@crustjs/utils/json` is now `errorDetails`, exported from `@crustjs/core`, and the registered symbol it names is `Symbol.for("crustjs.error.details")` instead of `Symbol.for("crustjs.json.errorDetails")`. Import `errorDetails` from `@crustjs/core` instead, or set the new symbol, on an error whose details `json()` should print; an error that sets the old symbol prints without them. `json()` reads, and `@crustjs/openapi`'s `ApiResponseError` sets, the new key.
+
+### Patch Changes
+
+- [#787](https://github.com/chenxin-yan/crust/pull/787) [`2c94b7a`](https://github.com/chenxin-yan/crust/commit/2c94b7a708f067fea0abadab381d05d681c501f6) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Help, generated docs and skills now list the `-<char>` spelling of a flag whose name or alias is a single character outside the Basic Multilingual Plane, such as `-🔥`. The parser already accepted it.
+
+- [#787](https://github.com/chenxin-yan/crust/pull/787) [`2c94b7a`](https://github.com/chenxin-yan/crust/commit/2c94b7a708f067fea0abadab381d05d681c501f6) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - When two Contexts passed in one `.provide()` or `.use()` call own the same flag, the collision error now names the first Context instead of saying "of a Context".
+
+- [#861](https://github.com/chenxin-yan/crust/pull/861) [`d4d601e`](https://github.com/chenxin-yan/crust/commit/d4d601e82e029e4bec3b49309d938c4e7f497674) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A Context setup that reads its dependencies without awaiting them, for example by spreading `ctx`, no longer crashes the process with an unhandled rejection when one of those dependencies fails. Neither does an `onError` hook that reads a Context without awaiting it after a failure before the command runs.
+
+- [#794](https://github.com/chenxin-yan/crust/pull/794) [`66ca27b`](https://github.com/chenxin-yan/crust/commit/66ca27b35a4635bc33af04ea3f178b8f1d7033c2) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Type-checking a CLI built with `.flags()`, `.args()`, `.add()` and `.command()` costs TypeScript about 2% fewer type instantiations: `.add()` only works out which Contexts are available when an added command declares one, and plain flag records and command names are checked with fewer helper types.
+
+- [#794](https://github.com/chenxin-yan/crust/pull/794) [`66ca27b`](https://github.com/chenxin-yan/crust/commit/66ca27b35a4635bc33af04ea3f178b8f1d7033c2) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Type-checking `.flags()`, `.args()`, `.add()` and `.command()` calls costs about 3% fewer type instantiations on a 100-command app (7% with inline `.command()` children). Editors now show the builder these calls return as `Crust<…>` with the flags, arguments and commands it holds, instead of `AfterFlags<…>`, `AfterArgs<…>` or `AfterAdd<…>` over the builder they were called on.
+
+- [#861](https://github.com/chenxin-yan/crust/pull/861) [`d4d601e`](https://github.com/chenxin-yan/crust/commit/d4d601e82e029e4bec3b49309d938c4e7f497674) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A flag that collides with a member of an exclusive group now names the group in the error, as in `collides with existing flag "all" of exclusive group "scope"`, instead of blaming "a Context".
+
+- [#861](https://github.com/chenxin-yan/crust/pull/861) [`d4d601e`](https://github.com/chenxin-yan/crust/commit/d4d601e82e029e4bec3b49309d938c4e7f497674) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - An empty argument where a subcommand is expected, as in `app ""`, now reports `Unknown command ""` instead of an unexpected positional argument.
+
+- [#861](https://github.com/chenxin-yan/crust/pull/861) [`d4d601e`](https://github.com/chenxin-yan/crust/commit/d4d601e82e029e4bec3b49309d938c4e7f497674) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - When a boolean member of an exclusive flag group reads an environment variable that is not a boolean word, such as `ALL=maybe`, the error now says the value is not a boolean instead of reporting a conflict with another member set in the environment.
+
+- [#885](https://github.com/chenxin-yan/crust/pull/885) [`dd3950b`](https://github.com/chenxin-yan/crust/commit/dd3950b218d38fd59bedb81f435d25ea90af99a5) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A built CLI that extends no Extension is about 7 KB (12%) smaller minified: Core bundles the code that runs Extensions only into a CLI that uses one.
+
+- [#795](https://github.com/chenxin-yan/crust/pull/795) [`075231f`](https://github.com/chenxin-yan/crust/commit/075231ff6927040c4afa4dd418674e82e25edbc5) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A command run without a renderer Extension, or whose flags declare no `deprecated`, `required` or `requires`, now skips the work those need, so repeated `execute()` calls in one process are faster. Preparing a subcommand no longer copies it twice.
+
+- [#861](https://github.com/chenxin-yan/crust/pull/861) [`d4d601e`](https://github.com/chenxin-yan/crust/commit/d4d601e82e029e4bec3b49309d938c4e7f497674) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A flag's `requires` no longer counts a repeatable flag given as an empty list, such as `--tags ""` with a `delimiter`, as present, matching how `required` already treats it.
+
+- [#795](https://github.com/chenxin-yan/crust/pull/795) [`075231f`](https://github.com/chenxin-yan/crust/commit/075231ff6927040c4afa4dd418674e82e25edbc5) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Routing no longer lists every subcommand name at each step, so a call into a CLI with many commands is faster.
+
+- [#829](https://github.com/chenxin-yan/crust/pull/829) [`a771665`](https://github.com/chenxin-yan/crust/commit/a7716652cf381a9cbd15d5537c43a4c7bf2b25e6) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A built CLI evaluates an Extension's `.sections()` callback when a command's documentation is first read (`--help`, `ctx.rootCommand`, `app.snapshot()`), not on every run. An ordinary command no longer pays for a section that reads files: with `skills()` and 31 packaged skills, a run read every `SKILL.md` before and reads none now. From source the callback still runs when the app prepares, so a mistake in a section shows at once, and `crust build` evaluates every section as before.
+
+- [#828](https://github.com/chenxin-yan/crust/pull/828) [`81f1c9c`](https://github.com/chenxin-yan/crust/commit/81f1c9c6a7f3b1d9e36803b650e54b765a9c51db) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `crust build` prints one line per step with what it took, and the command tree of each bin.
+  
+  ```text
+  crust build  my-cli 1.4.0 · bun binary · 2 targets
+  
+  ✓ Type check   typescript 7.0.2 (tsc --noEmit)                          134 ms
+  ✓ Compiler     bun 1.4.4 (/usr/local/bin/bun) · bytecode                  8 ms
+  ✓ Snapshot     my-cli · crust:man 11 files · crust:skills 13 files       65 ms
+  ✓ Compile      linux-x64     .crust/linux-x64/bin/my-cli-bun-linux-x64  111.2 MB  300 ms
+  ✓ Compile      darwin-arm64  .crust/darwin-arm64/bin/my-cli-bun-darwin-arm64  91.2 MB  495 ms
+  
+  Commands · my-cli
+  ┌ ○ deploy       src/commands/deploy.ts
+  ├ ● logs         src/commands/logs.ts
+  ├ ○ db           src/commands/db.ts
+  │ └ ○ migrate    src/commands/db/migrate.ts
+  └ · skills       crust:skills
+  
+  ○ lazy (loaded on use)   ● eager (loaded at startup)   · not checked
+  
+  Kept eager
+    src/commands/logs.ts  runs code as it loads (const started)
+  
+  ✓ Staged 3 packages in .crust/ (root, linux-x64, darwin-arm64) · 1.2 s
+  ```
+  
+  - Every command is listed with the file that defines it and whether it loads on use or at startup. A command the build did not check is marked `·`: one an Extension adds, named with the Extension's id, or one whose file the build cannot place. Commands with the same name in different groups are told apart.
+  - Which command modules load on use is decided once per bin and shown in its tree, not under the first target. A `Commands` line says what the check found when there is no tree: one reason keeps every module eager, or the CLI has no subcommands.
+  - Outputs are shown by their path from the project, with their size and build time. A runtime package's line says `code cache on` or `bytecode on`, or that it is off and why.
+  - Several reasons a command module stays eager are shorter, such as `runs code as it loads (const started)`; the build guide explains each rule.
+  - **Breaking** for scripts that read this output: the `Runtime:`, `Artifact:`, `Type check:`, `Compiler:`, `Staging …`, `Kept eager:`, `Lazy commands:`, `Code cache:`, `Bytecode:` and `Manifest:` lines are gone. `build()` returns the same result, and `.crust/manifest.json` is where it was.
+
+- [#777](https://github.com/chenxin-yan/crust/pull/777) [`7aae764`](https://github.com/chenxin-yan/crust/commit/7aae764e3128247d040805d8fcd91373fc7ff49f) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Building a `COMMAND_NOT_FOUND` `CrustError` no longer throws a `TypeError` when its details are a proxy that refuses to have `parentCommand` hidden. The details are kept as given, as frozen details already were.
+
+- [#783](https://github.com/chenxin-yan/crust/pull/783) [`bf196c7`](https://github.com/chenxin-yan/crust/commit/bf196c7effa2c5c0072a74dc25e0bf41f37a663f) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A built CLI that uses an Extension no longer carries the list of keys `.owns()` refuses, or the scan over it. Source runs and `crust build` still check them.
+
+- [#778](https://github.com/chenxin-yan/crust/pull/778) [`e27038e`](https://github.com/chenxin-yan/crust/commit/e27038e54ae30d1a739552018cf4f6f47ba70c50) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Checking for a terminal no longer loads `node:tty` (and with it `node:net`) when one `fstat` shows a pipe, a file or Linux's `/dev/null`: an action's `stdin.isTTY`, a spinner or progress bar on a redirected stderr, and a prompt that answers its `default` without a terminal. On Bun such a command starts about 25–33 M instructions faster, on Node about 10–13 M. `@crustjs/utils/terminal` exports the check as `isTerminal(fd)`, and `getTerminalIO()` no longer loads `node:async_hooks` when no terminal scope was ever set.
+  
+  `canPrompt()` without injected streams now asks file descriptors 0 and 2 as well as `process.stdin` and `process.stderr`, and reports a terminal only when both checks do. Replacing `process.stdin` or `process.stderr`, or setting their `isTTY`, therefore no longer makes it report a terminal when either descriptor is redirected; streams injected through `io`, `withTerminalIO()` and `runInteractive()` work as before.
+
+- [#783](https://github.com/chenxin-yan/crust/pull/783) [`bf196c7`](https://github.com/chenxin-yan/crust/commit/bf196c7effa2c5c0072a74dc25e0bf41f37a663f) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A built CLI no longer carries the check that rejects an `undefined` flag definition. TypeScript reports it, and source runs and `crust build` still throw it.
+- Updated dependencies [[`0f39a63`](https://github.com/chenxin-yan/crust/commit/0f39a637928ca8cc761ece3259d377cb809da749), [`79ffe51`](https://github.com/chenxin-yan/crust/commit/79ffe51b62e0380f22fcf995748d2144d1e378ae), [`e4f1340`](https://github.com/chenxin-yan/crust/commit/e4f134040db3dad0c957cf437939c3a38ef30ed9), [`1b9d213`](https://github.com/chenxin-yan/crust/commit/1b9d21361b87cdb2de0baefeb17d995b1aa5730c), [`f8e65c6`](https://github.com/chenxin-yan/crust/commit/f8e65c63d4bcbf342d93e6510993d77a1cd89a71), [`f98ca6b`](https://github.com/chenxin-yan/crust/commit/f98ca6b2299874d3ed8192f6756fd4390dfbc99c), [`e27038e`](https://github.com/chenxin-yan/crust/commit/e27038e54ae30d1a739552018cf4f6f47ba70c50), [`69c13eb`](https://github.com/chenxin-yan/crust/commit/69c13ebfd9e1fe981d453aba765566442ba45ee0), [`fd9c9c8`](https://github.com/chenxin-yan/crust/commit/fd9c9c8e28308c8a14489e039db3f0cc58731c81), [`f98ca6b`](https://github.com/chenxin-yan/crust/commit/f98ca6b2299874d3ed8192f6756fd4390dfbc99c), [`e4f1340`](https://github.com/chenxin-yan/crust/commit/e4f134040db3dad0c957cf437939c3a38ef30ed9), [`075231f`](https://github.com/chenxin-yan/crust/commit/075231ff6927040c4afa4dd418674e82e25edbc5)]:
+  - @crustjs/utils@0.5.0
+
 ## 0.7.0
 
 ### Minor Changes

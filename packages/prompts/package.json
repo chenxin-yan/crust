@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/prompts",
-	"version": "0.4.0",
+	"version": "0.5.0",
 	"description": "Interactive terminal prompts — input, password, confirm, select, multiselect, filter, multifilter, and editor",
 	"type": "module",
 	"sideEffects": false,

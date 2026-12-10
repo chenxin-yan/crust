@@ -1,5 +1,19 @@
 # @crustjs/create
 
+## 0.4.1
+
+### Patch Changes
+
+- [#857](https://github.com/chenxin-yan/crust/pull/857) [`09f9b8c`](https://github.com/chenxin-yan/crust/commit/09f9b8c3bed95f730d702116343473b0d8e3da26) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `scaffold()` now throws on a `conflict` value other than `"abort"`, `"overwrite"`, or `"replace"`, such as a misspelling or `null` from JavaScript. Such a value used to overwrite existing files.
+
+- [#785](https://github.com/chenxin-yan/crust/pull/785) [`c39d1a2`](https://github.com/chenxin-yan/crust/commit/c39d1a289b6105dd052084e3982854df1958dd00) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `scaffold()` now throws an error naming both files when the copied directory holds a file and its `_` form, such as `.gitignore` and `_gitignore`, instead of silently keeping whichever it read last.
+
+- [#785](https://github.com/chenxin-yan/crust/pull/785) [`c39d1a2`](https://github.com/chenxin-yan/crust/commit/c39d1a289b6105dd052084e3982854df1958dd00) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - The `open-editor` step clears its 500 ms timer when the editor exits or fails to launch, so a scaffolder no longer stays alive until that timer ends.
+
+- [#857](https://github.com/chenxin-yan/crust/pull/857) [`09f9b8c`](https://github.com/chenxin-yan/crust/commit/09f9b8c3bed95f730d702116343473b0d8e3da26) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `scaffold()` with `conflict: "overwrite"` now throws, also in a dry run, when a file it would overwrite is a hard link to another file, a FIFO, or a device. It used to write through a hard link, changing the file under its other name, and could block forever opening a FIFO.
+- Updated dependencies [[`0f39a63`](https://github.com/chenxin-yan/crust/commit/0f39a637928ca8cc761ece3259d377cb809da749), [`79ffe51`](https://github.com/chenxin-yan/crust/commit/79ffe51b62e0380f22fcf995748d2144d1e378ae), [`e4f1340`](https://github.com/chenxin-yan/crust/commit/e4f134040db3dad0c957cf437939c3a38ef30ed9), [`1b9d213`](https://github.com/chenxin-yan/crust/commit/1b9d21361b87cdb2de0baefeb17d995b1aa5730c), [`f8e65c6`](https://github.com/chenxin-yan/crust/commit/f8e65c63d4bcbf342d93e6510993d77a1cd89a71), [`f98ca6b`](https://github.com/chenxin-yan/crust/commit/f98ca6b2299874d3ed8192f6756fd4390dfbc99c), [`e27038e`](https://github.com/chenxin-yan/crust/commit/e27038e54ae30d1a739552018cf4f6f47ba70c50), [`69c13eb`](https://github.com/chenxin-yan/crust/commit/69c13ebfd9e1fe981d453aba765566442ba45ee0), [`fd9c9c8`](https://github.com/chenxin-yan/crust/commit/fd9c9c8e28308c8a14489e039db3f0cc58731c81), [`f98ca6b`](https://github.com/chenxin-yan/crust/commit/f98ca6b2299874d3ed8192f6756fd4390dfbc99c), [`e4f1340`](https://github.com/chenxin-yan/crust/commit/e4f134040db3dad0c957cf437939c3a38ef30ed9), [`075231f`](https://github.com/chenxin-yan/crust/commit/075231ff6927040c4afa4dd418674e82e25edbc5)]:
+  - @crustjs/utils@0.5.0
+
 ## 0.4.0
 
 ### Minor Changes
