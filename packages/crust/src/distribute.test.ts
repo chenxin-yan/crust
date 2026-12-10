@@ -13,9 +13,8 @@ import { basename, join } from "node:path";
 
 import type { BuildReport } from "@crustjs/core";
 import type { JsonValue } from "@crustjs/utils/json";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { reapBoundedProcesses, runBoundedProcess } from "../tests/bounded-process.ts";
 import { readJsonObject } from "../tests/helpers.ts";
 import { runDistributeBuild, validatePackageIdentity } from "./distribute.ts";
 import type { DistributeBuildPlan, Distribution, IdentifiedPackageJson } from "./distribute.ts";
@@ -172,6 +171,8 @@ describe("runDistributeBuild", () => {
 		});
 		const resolver = readFileSync(join(plan.stageDir, "root", "bin", "test-cli.js"), "utf8");
 		expect(resolver).toContain('const NAME = "test-cli";');
+		// The version optionalDependencies pins, which the launcher requires of a platform package.
+		expect(resolver).toContain('const VERSION = "0.1.0";');
 		expect(resolver).toContain('"packagePathSegment": "test-package-cli-linux-x64"');
 		expect(resolver).toContain('"binaryFilename": "test-cli-bun-linux-x64"');
 		expect(resolver).toContain("Unsupported platform:");
@@ -1074,21 +1075,7 @@ function caseInsensitive(dir: string): boolean {
 }
 
 describe("validatePackageIdentity", () => {
-	afterEach(reapBoundedProcesses);
-
 	// The rules of validate-npm-package-name for a new package, which npm applies on publish.
-	it("accepts names that are modules of the runtime but not npm's reserved names, under Bun", async () => {
-		// `crust build` runs in Bun, whose isBuiltin also answers true for these.
-		const script = `import { validatePackageIdentity } from ${JSON.stringify(join(import.meta.dirname, "distribute.ts"))};
-for (const name of ["ws", "undici", "bun"]) validatePackageIdentity({ name, version: "1.0.0" }, "package.json");`;
-		const result = await runBoundedProcess("bun", ["-e", script], {
-			cwd: import.meta.dirname,
-			timeout: 20_000,
-		});
-		expect(result.stderr).toBe("");
-		expect(result.exitCode).toBe(0);
-	}, 30_000);
-
 	it("accepts the names npm accepts for a new package", () => {
 		for (const name of [
 			"my-cli",
@@ -1127,6 +1114,9 @@ for (const name of ["ws", "undici", "bun"]) validatePackageIdentity({ name, vers
 			"favicon.ico",
 			"http",
 			"x".repeat(215),
+			// A JSON string may escape a lone surrogate, which encodeURIComponent throws on.
+			"A\ud800",
+			"a\ud800",
 		]) {
 			expect(() => validatePackageIdentity({ name, version: "1.0.0" }, "package.json")).toThrow(
 				"package.json name field must be an npm package name",

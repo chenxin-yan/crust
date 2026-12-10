@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -115,6 +116,27 @@ const expectManifest = (text: string, runtime: string, artifact: string) => {
 	}
 	expect(pkg.crust).toEqual(crust);
 };
+
+async function scaffoldWithGitInto(heldFiles: Array<string>): Promise<string> {
+	const projectDir = join(makeTempRoot("create-crust-git-existing"), "existing-cli");
+	mkdirSync(projectDir);
+	for (const file of heldFiles) {
+		writeFileSync(join(projectDir, file), "mine", "utf8");
+	}
+	const result = await runCreateCrust([
+		projectDir,
+		"--runtime",
+		"bun",
+		"--no-install",
+		"--git",
+		"--overwrite",
+	]);
+	expect(result.exitCode, result.stderr).toBe(0);
+	return projectDir;
+}
+
+const git = (cwd: string, ...args: Array<string>) =>
+	runBoundedProcess("git", args, { cwd, timeout: 10_000 });
 
 describe("create-crust CLI", () => {
 	beforeAll(() => {
@@ -346,6 +368,56 @@ describe("create-crust CLI", () => {
 		expect(existsSync(projectDir)).toBe(false);
 	}, 30_000);
 
+	// The basename is also the npm package name, which `crust build` checks.
+	it.each([
+		["MyCLI", "mycli"],
+		["http", "my-cli"],
+	])(
+		"rejects a project directory basename npm refuses, %j, before writing anything",
+		async (dirName, suggestion) => {
+			const projectDir = join(makeTempRoot("create-crust-npm-name"), dirName);
+
+			const result = await runCreateCrust([projectDir, "--no-install", "--no-git"]);
+
+			expect(result.exitCode).toBe(1);
+			expect(result.stderr).toContain(
+				`Error: Project name ${JSON.stringify(dirName)} is not a name npm accepts for a new package.\n  The directory basename becomes the npm package name: try ${JSON.stringify(suggestion)}.`,
+			);
+			expect(existsSync(projectDir)).toBe(false);
+		},
+		30_000,
+	);
+
+	it('rejects "." in a directory whose name npm refuses before writing anything', async () => {
+		const projectDir = join(makeTempRoot("create-crust-npm-name-dot"), "http");
+		mkdirSync(projectDir);
+
+		const result = await runCreateCrust([".", "--no-install", "--no-git"], { cwd: projectDir });
+
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr).toContain('Error: Project name "http" is not a name npm accepts');
+		expect(readdirSync(projectDir)).toEqual([]);
+	}, 30_000);
+
+	it("refuses a directory npm refuses at the prompt", async () => {
+		const tempRoot = makeTempRoot("create-crust-npm-name-prompt");
+		const terminal = createPromptIO();
+
+		const outcome = withTerminalIO(terminal.io, () =>
+			app.run([], { flags: { runtime: "bun", install: false, git: false } }),
+		);
+		await vi.waitFor(() => expect(terminal.screen()).toContain("Project directory"));
+		terminal.type(join(tempRoot, "http"));
+		terminal.keys("enter");
+		await vi.waitFor(() =>
+			expect(terminal.screen()).toContain('Project name "http" is not a name npm accepts'),
+		);
+		terminal.keys("ctrl+c");
+
+		await outcome;
+		expect(readdirSync(tempRoot)).toEqual([]);
+	});
+
 	// Without a terminal the overwrite prompt takes its default, no.
 	it.each([[["--no-overwrite"]], [[]]])(
 		"fails without writing when the destination exists, given %j",
@@ -395,7 +467,9 @@ describe("create-crust CLI", () => {
 	});
 
 	it("fails when the current directory is not empty and --overwrite is not passed", async () => {
-		const tempRoot = makeTempRoot("create-crust-dot-non-empty");
+		// mkdtemp's random suffix has capitals, which npm refuses in the name "." scaffolds.
+		const tempRoot = join(makeTempRoot("create-crust-dot-non-empty"), "dot-cli");
+		mkdirSync(tempRoot);
 		writeFileSync(join(tempRoot, "sentinel.txt"), "keep me", "utf8");
 
 		const result = await runCreateCrust([".", "--runtime", "bun", "--no-install", "--no-git"], {
@@ -411,7 +485,8 @@ describe("create-crust CLI", () => {
 	}, 30_000);
 
 	it("scaffolds into a non-empty current directory when --overwrite is passed", async () => {
-		const tempRoot = makeTempRoot("create-crust-dot-overwrite");
+		const tempRoot = join(makeTempRoot("create-crust-dot-overwrite"), "dot-cli");
+		mkdirSync(tempRoot);
 		writeFileSync(join(tempRoot, "package.json"), '{"name":"old"}', "utf8");
 
 		const result = await runCreateCrust(
@@ -427,7 +502,8 @@ describe("create-crust CLI", () => {
 	}, 30_000);
 
 	it('scaffolds into an empty current directory given "." without prompting', async () => {
-		const tempRoot = makeTempRoot("create-crust-dot-empty");
+		const tempRoot = join(makeTempRoot("create-crust-dot-empty"), "dot-cli");
+		mkdirSync(tempRoot);
 
 		const result = await runCreateCrust([".", "--runtime", "bun", "--no-install", "--no-git"], {
 			cwd: tempRoot,
@@ -497,5 +573,50 @@ describe("create-crust CLI", () => {
 
 		expect(result.exitCode, result.stderr).toBe(0);
 		expect(existsSync(join(projectDir, ".git"))).toBe(true);
+	}, 30_000);
+
+	it("commits the scaffold in an existing empty directory", async () => {
+		const projectDir = await scaffoldWithGitInto([]);
+
+		const committed = await git(projectDir, "ls-tree", "--name-only", "HEAD");
+		expect(committed.stdout.split("\n")).toContain("package.json");
+	}, 30_000);
+
+	// Files that were there before belong to the user: they stay out of the index and history.
+	it("initializes git without staging or committing in a directory that held files", async () => {
+		const projectDir = await scaffoldWithGitInto(["notes.txt"]);
+
+		// Git for Windows prints forward slashes: compare the directories, not the spellings.
+		const topLevel = (await git(projectDir, "rev-parse", "--show-toplevel")).stdout.trim();
+		expect(realpathSync(topLevel)).toBe(realpathSync(projectDir));
+		expect((await git(projectDir, "ls-files")).stdout).toBe("");
+		expect((await git(projectDir, "rev-parse", "--verify", "HEAD")).exitCode).not.toBe(0);
+	}, 30_000);
+
+	it("keeps a file written into the destination while the prompts were open out of git", async () => {
+		const projectDir = join(makeTempRoot("create-crust-git-late-file"), "existing-cli");
+		mkdirSync(projectDir);
+		const terminal = createPromptIO();
+		// From source, artifactPath finds the templates from the entrypoint's package.
+		const { argv } = process;
+		process.argv = [argv[0] ?? "", join(packageRoot, "src", "cli.ts")];
+		try {
+			const outcome = withTerminalIO(terminal.io, () =>
+				app.run([], {
+					args: { directory: projectDir },
+					flags: { artifact: "package", install: false, git: true, overwrite: true },
+				}),
+			);
+			await vi.waitFor(() => expect(terminal.screen()).toContain("Runtime"));
+			writeFileSync(join(projectDir, "notes.txt"), "mine", "utf8");
+			terminal.keys("enter");
+
+			expect(await outcome).toMatchObject({ status: "completed" });
+		} finally {
+			process.argv = argv;
+		}
+		expect(readFileSync(join(projectDir, "notes.txt"), "utf8")).toBe("mine");
+		expect((await git(projectDir, "ls-files")).stdout).toBe("");
+		expect((await git(projectDir, "rev-parse", "--verify", "HEAD")).exitCode).not.toBe(0);
 	}, 30_000);
 });

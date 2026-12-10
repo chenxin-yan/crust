@@ -192,7 +192,7 @@ The bundle runs as in a plain ES module bundle, with these differences: it is th
 
 ### Choose an artifact to ship
 
-A binary installed from the root npm package runs through the launcher, `root/bin/my-cli.js`. This small Node.js script finds the platform package npm installed for the user's OS, CPU, and C library, then replaces itself with that binary (Windows starts it as a child process). Every run pays for one extra Node.js start, roughly 20 ms on Linux x64.
+A binary installed from the root npm package runs through the launcher, `root/bin/my-cli.js`. This small Node.js script finds the platform package npm installed for the user's OS, CPU, and C library, skipping any whose `package.json` names another package or version than the one the build pinned, then replaces itself with that binary (Windows starts it as a child process). Every run pays for one extra Node.js start, roughly 20 ms on Linux x64.
 
 | Situation                                               | Ship                                                                                                                                                                          |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -254,6 +254,7 @@ npm run release
 - `--dry-run` validates staged metadata and prints the plan **without contacting the registry**.
 - Binary publishes require [`crust.targets`](#choose-release-targets) and a matching, complete stage in `.crust/` (see [`crust publish` options](/docs/modules/crust#crust-publish-options)).
 - A real publish uses `npm`, uploads platform packages before the root, and stops on failure. Rerunning skips existing `name@version` pairs, so it is safe to resume.
+- A real publish refuses to start while npm's own `dry-run` setting is on (`npm_config_dry_run`, or `dry-run` in an `.npmrc`), under which `npm publish` uploads nothing; unset it, or use `--dry-run`.
 - Publish Linux and macOS targets from Linux or macOS so executable permissions are preserved in the published tarball.
 
 For a scoped public package, add `"publishConfig": { "access": "public" }` to your `package.json` before building. Users install only the root package:

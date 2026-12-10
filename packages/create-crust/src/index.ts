@@ -3,7 +3,12 @@ import { Crust, artifactPath } from "@crustjs/core";
 // it is, and Node gives a JSON module no named exports. The build embeds each file whole.
 import type { PackageManager } from "@crustjs/create";
 import type { BuildOptions } from "@crustjs/crust";
-import { BUN_TARGET_NAMES, NODE_BINARY_BACKEND, NODE_TARGET_NAMES } from "@crustjs/crust/metadata";
+import {
+	BUN_TARGET_NAMES,
+	isNewNpmPackageName,
+	NODE_BINARY_BACKEND,
+	NODE_TARGET_NAMES,
+} from "@crustjs/crust/metadata";
 import { didYouMean, help, nextSteps, version } from "@crustjs/extensions";
 import testingPkg from "@crustjs/testing/package.json" with { type: "json" };
 import {
@@ -146,11 +151,18 @@ function projectFiles(
 
 // The resolved basename is spliced into package.json (`name`, `bin` key, `start`
 // script path) and a quoted TS string, whatever its origin: positional argument,
-// prompt, or the cwd. This is interpolation safety, not full npm-name validation.
+// prompt, or the cwd. It must be a safe command name and the npm name `crust build` accepts.
 function validateProjectName(name: string): void {
 	if (!isInstalledCommandName(name)) {
 		throw new Error(
 			`Project name ${JSON.stringify(name)} is not safe for the generated project.\n  The directory basename becomes the package and command name: use ${INSTALLED_COMMAND_NAME_RULE}.`,
+		);
+	}
+	if (!isNewNpmPackageName(name)) {
+		const lowercase = name.toLowerCase();
+		const suggestion = isNewNpmPackageName(lowercase) ? lowercase : "my-cli";
+		throw new Error(
+			`Project name ${JSON.stringify(name)} is not a name npm accepts for a new package.\n  The directory basename becomes the npm package name: try ${JSON.stringify(suggestion)}.`,
 		);
 	}
 }
@@ -211,7 +223,7 @@ export const app = new Crust("create-crust", {
 		const { detectPackageManager, isInGitRepo, runSteps, scaffold } =
 			await import("@crustjs/create");
 		const { spinner } = await import("@crustjs/progress");
-		const { existsSync, readdirSync } = process.getBuiltinModule("node:fs");
+		const { existsSync, readdirSync, statSync } = process.getBuiltinModule("node:fs");
 		const pathModule = process.getBuiltinModule("node:path");
 
 		// ── Collect all prompts before any file operations ──────────────
@@ -318,6 +330,11 @@ export const app = new Crust("create-crust", {
 
 		// Run by path, no package manager is named: use the one that comes with the runtime.
 		const packageManager = detectPackageManager(resolvedDir) ?? (runtime === "bun" ? "bun" : "npm");
+		// Read at the write, not before the prompts, which a file may arrive during. A file at the
+		// destination is scaffold()'s to refuse, with its own message.
+		const heldFiles =
+			statSync(resolvedDir, { throwIfNoEntry: false })?.isDirectory() === true &&
+			readdirSync(resolvedDir).length > 0;
 		// Scaffolding produces no console output, so it is safe inside a spinner.
 		await spinner({
 			message: "Scaffolding project...",
@@ -338,9 +355,16 @@ export const app = new Crust("create-crust", {
 			await spinner({
 				message: "Initializing git repository...",
 				task: () =>
-					runSteps([{ type: "git-init", commit: "chore: initial commit" }], resolvedDir, {
-						stderr,
-					}),
+					// Files that were there before are the user's to commit, not the scaffold's.
+					runSteps(
+						[
+							heldFiles
+								? { type: "git-init" }
+								: { type: "git-init", commit: "chore: initial commit" },
+						],
+						resolvedDir,
+						{ stderr },
+					),
 			});
 		}
 

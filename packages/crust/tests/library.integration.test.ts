@@ -237,11 +237,12 @@ export const coreAcceptsResult: CoreReport | undefined = result.reports?.["cli"]
 		expect(tsc.exitCode, tsc.stdout + tsc.stderr).toBe(0);
 	}, 60_000);
 
-	it("serves @crustjs/crust/metadata with the target names and the tsdown pins of this package", async () => {
+	it("serves @crustjs/crust/metadata with the target names, the tsdown pins and the npm name check of this package", async () => {
 		writeFileSync(
 			join(consumer, "metadata.mjs"),
-			`import { BUN_TARGET_NAMES, NODE_BINARY_BACKEND, NODE_TARGET_NAMES } from "@crustjs/crust/metadata";
-console.log(JSON.stringify({ BUN_TARGET_NAMES, NODE_BINARY_BACKEND, NODE_TARGET_NAMES }));
+			`import { BUN_TARGET_NAMES, isNewNpmPackageName, NODE_BINARY_BACKEND, NODE_TARGET_NAMES } from "@crustjs/crust/metadata";
+const npmNames = ["my-cli", "MyCLI", "http"].map(isNewNpmPackageName);
+console.log(JSON.stringify({ BUN_TARGET_NAMES, NODE_BINARY_BACKEND, NODE_TARGET_NAMES, npmNames }));
 `,
 		);
 		const result = await runBoundedProcess(requireTool("node"), ["metadata.mjs"], {
@@ -256,6 +257,7 @@ console.log(JSON.stringify({ BUN_TARGET_NAMES, NODE_BINARY_BACKEND, NODE_TARGET_
 				"@tsdown/exe": crustPackage.devDependencies["@tsdown/exe"],
 			},
 			NODE_TARGET_NAMES: NODE_TARGETS.targets,
+			npmNames: [true, false, false],
 		});
 	});
 

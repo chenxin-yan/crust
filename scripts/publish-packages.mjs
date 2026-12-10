@@ -348,6 +348,8 @@ async function publishPackages(directory, dryRun) {
 			"--ignore-scripts",
 			// An ambient dry-run setting would skip the upload and still exit 0.
 			"--dry-run=false",
+			// An ambient force setting would lift npm's refusal to move latest backwards.
+			"--force=false",
 			"--access",
 			"public",
 			...registryArgs(pkg.name),

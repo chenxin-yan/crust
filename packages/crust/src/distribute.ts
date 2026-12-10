@@ -11,83 +11,14 @@ import type { ArtifactKind } from "./artifact-kinds.ts";
 import { collectArtifacts, collectIncludeDirs } from "./artifacts.ts";
 import { formatDuration, formatSize, stepLine } from "./build-output.ts";
 import { binaryFilename, generateLauncher, LAUNCHER_NODE_RANGE } from "./launcher.ts";
+import { isNewNpmPackageName } from "./metadata.ts";
 import type { BuildRuntime, TargetInfo, TargetTable } from "./targets.ts";
 
 /** Project-relative directory that `crust build` owns: replaced per build, read by `crust publish`. */
 export const CRUST_DIR = ".crust";
 
 const MAX_PACKAGE_NAME_LENGTH = 214;
-/**
- * The core module names validate-npm-package-name 7 reserves (its `builtin-modules.json`), less
- * those its other rules already refuse (`/`, `:`, a leading `_`). Its own list, not the running
- * runtime's `isBuiltin`: Bun also counts `bun`, `ws`, and `undici`, which npm accepts.
- */
-const NPM_RESERVED_MODULE_NAMES = new Set([
-	"assert",
-	"async_hooks",
-	"buffer",
-	"child_process",
-	"cluster",
-	"console",
-	"constants",
-	"crypto",
-	"dgram",
-	"diagnostics_channel",
-	"dns",
-	"domain",
-	"events",
-	"fs",
-	"http",
-	"http2",
-	"https",
-	"inspector",
-	"module",
-	"net",
-	"os",
-	"path",
-	"perf_hooks",
-	"process",
-	"punycode",
-	"querystring",
-	"readline",
-	"repl",
-	"stream",
-	"string_decoder",
-	"sys",
-	"timers",
-	"tls",
-	"trace_events",
-	"tty",
-	"url",
-	"util",
-	"v8",
-	"vm",
-	"wasi",
-	"worker_threads",
-	"zlib",
-]);
 
-/**
- * Whether npm accepts `name` for a new package: validate-npm-package-name's rules (npm 11),
- * which leave no warning. Platform package names are derived from it.
- */
-function isNewNpmPackageName(name: string): boolean {
-	const [, scope, pkg = ""] = /^(?:@([^/]+?)\/)?([^/]+?)$/.exec(name) ?? [];
-	return (
-		pkg !== "" &&
-		name.length <= MAX_PACKAGE_NAME_LENGTH &&
-		!/^[._-]/.test(name) &&
-		!pkg.startsWith(".") &&
-		name.trim() === name &&
-		name.toLowerCase() === name &&
-		name !== "node_modules" &&
-		name !== "favicon.ico" &&
-		!NPM_RESERVED_MODULE_NAMES.has(name) &&
-		!/[~'!()*]/.test(pkg) &&
-		encodeURIComponent(pkg) === pkg &&
-		(scope === undefined || encodeURIComponent(scope) === scope)
-	);
-}
 const METADATA_KEYS = [
 	"description",
 	"license",
@@ -853,9 +784,13 @@ export async function runDistributeBuild<T extends string>(
 	if (table) {
 		for (const { command } of plan.entries) {
 			const launcherPath = join(rootBinDir, `${command}.js`);
-			writeFileSync(launcherPath, generateLauncher(command, distributionTargets), {
-				mode: 0o755,
-			});
+			writeFileSync(
+				launcherPath,
+				generateLauncher(command, metadata.version, distributionTargets),
+				{
+					mode: 0o755,
+				},
+			);
 			produced.push({ kind: "launcher", path: launcherPath, command });
 		}
 		for (const targetPackage of distributionTargets) {

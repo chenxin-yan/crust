@@ -73,6 +73,7 @@ crust publish --dry-run
 `crust publish` reads `.crust/manifest.json` and verifies that it exists and matches `package.json` (`name`, `version`, `crust.artifact` when it is set, and, for binaries, the exact set of targets in `crust.targets`), failing if the stage is missing, stale, or incomplete. Binaries require `crust.targets` to be set. Publishing uses `npm` on `PATH`, which supports [trusted publishing](https://docs.npmjs.com/trusted-publishers) from CI.
 
 - For each staged package, it checks `name@version` with `npm view` and runs `npm publish` only if that version is missing. Existing versions are skipped and never re-tagged, so rerunning after a failure resumes. `--dry-run` stays offline.
+- Before the first upload, it reads npm's own `dry-run` setting (`npm config get dry-run`, set by `npm_config_dry_run` or an `.npmrc`) once, and again in each staged package directory it will upload that has its own `.npmrc`, since npm runs there. When it is on for any of them, `npm publish` would upload nothing and still succeed, so `crust publish` stops without publishing; unset the setting, or preview with `crust publish --dry-run`.
 - Before anything publishes, it verifies the manifest, that package names are unique, that every package directory resolves inside the staging root, and that each command's launcher or bundle, the files a runtime package's launcher runs from (its code cache or bytecode build), and each platform binary are regular files inside their package.
 - When stdin is a TTY, npm keeps the terminal so browser or OTP authentication can complete, and what it prints goes to stderr: stdout carries only `crust publish`'s own lines, and nothing with `--json`.
 - npm reads `publishConfig.access` from each staged `package.json`, copied from your project. Scoped public packages need `"publishConfig": { "access": "public" }`. See [Publishing from CI](/docs/guide/build-and-distribution#publishing-from-ci) for credentials.
@@ -123,11 +124,17 @@ crust publish --dry-run
 A second entry exports what a tool that writes a Crust project needs, such as a scaffolder, without the build pipeline of the root entry:
 
 ```ts
-import { BUN_TARGET_NAMES, NODE_BINARY_BACKEND, NODE_TARGET_NAMES } from "@crustjs/crust/metadata";
+import {
+  BUN_TARGET_NAMES,
+  isNewNpmPackageName,
+  NODE_BINARY_BACKEND,
+  NODE_TARGET_NAMES,
+} from "@crustjs/crust/metadata";
 ```
 
 - `BUN_TARGET_NAMES` and `NODE_TARGET_NAMES` are the `crust.targets` names of each runtime, listed under [Supported targets](#supported-targets).
 - `NODE_BINARY_BACKEND` holds the exact `tsdown` and `@tsdown/exe` versions a project installs as dev dependencies to build Node.js binaries with this Crust.
+- `isNewNpmPackageName(name)` answers whether npm accepts `name` for a new package ([`validate-npm-package-name`](https://github.com/npm/validate-npm-package-name)'s `validForNewPackages`), the check `crust build` applies to `package.json` `name`.
 
 ## Build output
 
@@ -143,7 +150,7 @@ import { BUN_TARGET_NAMES, NODE_BINARY_BACKEND, NODE_TARGET_NAMES } from "@crust
 - npm is optional: distribute `<platform>/bin/` with its adjacent data for [direct installation](/docs/guide/build-and-distribution#custom-distribution). The executable embeds its runtime; only the npm launcher needs Node.js.
 - Runtime packages use `root/` only and need the user's installed runtime.
 - Binary builds record `embeddedRuntimeVersion` in `manifest.json`: the compiler version embedded in every platform binary. See [Binary runtime version](/docs/guide/build-and-distribution#binary-runtime-version).
-- The build checks that `package.json` has a `name` npm accepts for a new package (lowercase, optionally `@scope/name`) and a non-empty `version` before staging, even with `--no-validate`.
+- The build checks that `package.json` has a `name` npm accepts for a new package (lowercase, optionally `@scope/name`, not a Node.js core module name such as `http`) and a non-empty `version` before staging, even with `--no-validate`.
 - A Node runtime package's `root/bin/<command>.js` is a launcher that runs `_<command>.js` beside it with a V8 code cache, unless the build line says the code cache is off. See [Node.js package startup](/docs/guide/build-and-distribution#nodejs-package-startup).
 - A Bun runtime package built with `--bytecode` has a launcher in `root/bin/<command>.js` and, beside it, `_<command>.bytecode.js`, `_<command>.bytecode.js.jsc` and `_<command>.esm.js`, unless the build line says bytecode is off. See [Bun package bytecode](/docs/guide/build-and-distribution#bun-package-bytecode).
 
@@ -193,7 +200,7 @@ Each platform package contains `bin/<command>-<target>` (`.exe` on Windows) per 
 The root package's launcher selects the platform package for the host:
 
 - It supports only the targets included in the build.
-- It checks the root package's own `node_modules` first, then looks beside the root package, then in the staged `.crust/` tree, then in each `node_modules` directory further up. It never looks in Node.js's global folders, such as `~/.node_modules`. A nested platform package takes precedence over a hoisted copy, which may belong to another version.
+- It checks the root package's own `node_modules` first, then looks beside the root package, then in the staged `.crust/` tree, then in each `node_modules` directory further up. It never looks in Node.js's global folders, such as `~/.node_modules`. It starts the first platform package whose `package.json` has the expected name and exactly the root package's version, and skips any other: a nested match takes precedence over a hoisted one, and a nested copy of another version loses to a hoisted match.
 - On POSIX, it replaces itself with the binary via `process.execve` (requiring Node.js `>=24`, declared in the root's `engines.node` unless a library root sets its own), so signals and exit status belong to the binary. Run the platform binary directly if inherited signal ignores (such as under `nohup`) must be preserved.
 - On Windows, it spawns the binary, forwards termination signals, and exits with the binary's exit status or signal.
 

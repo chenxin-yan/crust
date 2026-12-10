@@ -560,6 +560,16 @@ function isVersionPublished(result: RunProcessResult, spec: string, version: str
 	);
 }
 
+/**
+ * Whether `npm config get dry-run` printed a setting npm reads as on: as nopt's Boolean type does,
+ * a number is on unless zero, and a word is on unless it is "false", "null" or "undefined".
+ */
+function isNpmDryRun(printed: string): boolean {
+	const value = printed.trim();
+	const number = Number(value);
+	return Number.isNaN(number) ? !["false", "null", "undefined"].includes(value) : number !== 0;
+}
+
 function listDirs(dirs: Array<string>): string {
 	return dirs.length > 0 ? dirs.join(", ") : "none";
 }
@@ -632,6 +642,31 @@ export async function publishStagedPackages(
 			`\n${green("✓")} All ${bold(String(staged.length))} staged package(s) are already published as ${version}.`,
 		);
 		return;
+	}
+
+	// Under npm's own dry-run setting (npm_config_dry_run, or dry-run in an .npmrc) npm publish
+	// uploads nothing and exits 0. Each upload runs in its own directory, whose .npmrc npm reads
+	// for that upload alone, so read the setting in each that has one before the first upload; the
+	// others share every other setting, so one of them answers for all.
+	let sharedSettingRead = false;
+	for (const pkg of missing) {
+		if (!existsSync(join(pkg.path, ".npmrc"))) {
+			if (sharedSettingRead) {
+				continue;
+			}
+			sharedSettingRead = true;
+		}
+		const setting = await runNpm(pkg.path, ["config", "get", "dry-run"]);
+		if (setting.exitCode !== 0) {
+			throw new Error(
+				`Could not read npm's dry-run setting for ${pkg.dir} (npm config get exited ${setting.exitCode ?? 1}): ${setting.stderr.trim() || setting.stdout.trim()}\n  Nothing was published.`,
+			);
+		}
+		if (isNpmDryRun(setting.stdout)) {
+			throw new Error(
+				`npm's dry-run setting is ${setting.stdout.trim()} for ${pkg.dir}, so npm publish would upload nothing.\n  Unset npm_config_dry_run, or dry-run in an .npmrc, to publish, or run \`crust publish --dry-run\` to preview.\n  Nothing was published.`,
+			);
+		}
 	}
 
 	const published: Array<string> = [];

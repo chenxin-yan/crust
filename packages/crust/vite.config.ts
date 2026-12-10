@@ -24,12 +24,13 @@ export default defineConfig({
 		entry: ["src/index.ts", "src/metadata.ts"],
 		// The Node binary backend is the project's own (tsdown, found in the
 		// project at build time, never imported); the binaries inline everything
-		// else, so the library bundles the workspace packages' code, acorn and verkit.
+		// else, so the library bundles the workspace packages' code, acorn,
+		// validate-npm-package-name and verkit.
 		// Declarations stay external, so the re-exported `BuildReport` is
 		// `@crustjs/core`'s own type rather than a bundled copy. package.json
 		// declares core as the peer that resolves those types.
 		deps: {
-			alwaysBundle: [/^@crustjs\//, /^acorn$/, /^verkit$/],
+			alwaysBundle: [/^@crustjs\//, /^acorn$/, /^validate-npm-package-name$/, /^verkit$/],
 			// An empty list, not omitted: tsdown falls back to the JS list otherwise.
 			dts: { alwaysBundle: [] },
 		},
