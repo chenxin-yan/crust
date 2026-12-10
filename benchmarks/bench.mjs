@@ -269,30 +269,34 @@ function verify() {
 	// its node_modules can stand in for something a bundle lacks. It is timed in place: Bun reads
 	// the listing of every directory above a script, and the system's temporary directory is large.
 	const outside = mkdtempSync(join(tmpdir(), "crust-benchmark-"));
-	cpSync(shipped, outside, { recursive: true });
-	for (const mode of modes) {
-		for (const target of targets(mode).filter((entry) => entry.fixture)) {
-			const file = target.file.startsWith(shipped)
-				? join(outside, relative(shipped, target.file))
-				: target.file;
-			for (const expected of cases) {
-				const result = spawnSync(executables[mode.runtime], [file, ...expected.args], {
-					encoding: "utf8",
-					env: environment(mode),
-				});
-				const matches =
-					result.status === 0 &&
-					(expected.stdout === undefined || result.stdout === expected.stdout) &&
-					(expected.includes ?? []).every((text) => result.stdout.includes(text));
-				if (!matches) {
-					throw new Error(
-						`${target.label} (${mode.title}) failed \`bench ${expected.args.join(" ")}\`: exit ${result.status}\n${result.stdout}${result.stderr}`,
-					);
+	try {
+		cpSync(shipped, outside, { recursive: true });
+		for (const mode of modes) {
+			for (const target of targets(mode).filter((entry) => entry.fixture)) {
+				const copied = target.file.startsWith(shipped);
+				const file = copied ? join(outside, relative(shipped, target.file)) : target.file;
+				for (const expected of cases) {
+					const result = spawnSync(executables[mode.runtime], [file, ...expected.args], {
+						encoding: "utf8",
+						env: environment(mode),
+						// Not the workspace either: a file a CLI reads by a relative path is not there.
+						cwd: copied ? outside : root,
+					});
+					const matches =
+						result.status === 0 &&
+						(expected.stdout === undefined || result.stdout === expected.stdout) &&
+						(expected.includes ?? []).every((text) => result.stdout.includes(text));
+					if (!matches) {
+						throw new Error(
+							`${target.label} (${mode.title}) failed \`bench ${expected.args.join(" ")}\`: exit ${result.status}\n${result.stdout}${result.stderr}`,
+						);
+					}
 				}
 			}
 		}
+	} finally {
+		rmSync(outside, { recursive: true, force: true });
 	}
-	rmSync(outside, { recursive: true, force: true });
 }
 
 // Interpolates between the two nearest values, so the median of an even count is their mean.
@@ -319,6 +323,11 @@ function startup() {
 	for (const mode of modes) {
 		const all = targets(mode);
 		for (const scenario of scenarios) {
+			// Each table starts from empty caches, which its own warm-up runs fill: what a cache
+			// holds comes from the command the table times and from no other table or check.
+			for (const kept of ["cache", "data", "config"]) {
+				rmSync(join(shipped, kept), { recursive: true, force: true });
+			}
 			const samples = all.map(() => ({ times: [], rss: [] }));
 			for (let round = 0; round < rounds; round++) {
 				const order = all.map((_, index) => index);
@@ -449,9 +458,6 @@ const version = (command, args = ["--version"]) =>
 
 await build();
 verify();
-// Each table starts from empty caches, so what a cache holds comes from the warm-up runs of the
-// commands measured and not from the order of `cases`.
-rmSync(join(shipped, "cache"), { recursive: true, force: true });
 
 let report = `# Results
 

@@ -48,7 +48,7 @@ Left out:
 
 - Frameworks above the line that cannot express this CLI:
   - `@rushstack/ts-command-line` (9,586,602) has no positional arguments.
-  - `args` (3,357,755) runs each subcommand as a separate executable.
+  - `args` (3,357,755) gives a subcommand no flags of its own: every command shares one set of options.
   - `commist` (4,444,418) routes commands and writes no help.
   - `nest-commander` (1,044,788) needs a NestJS application.
 - Flag parsers that route no subcommands: `meow`, `minimist`, `mri`, `arg`, `yargs-parser`, `type-flag`, `command-line-args`.
@@ -79,7 +79,7 @@ Before anything is measured, every built artifact of every fixture must exit `0`
 
 ### Startup time
 
-A CLI's cost is paid once per invocation, so this is the measurement that matters most. hyperfine starts each command with no shell: 3 warm-up runs, then 100 timed runs in 5 rounds. Each round runs every command in a new random order, so background load and CPU frequency changes fall on all libraries alike. Tables give the median, the 90th percentile, the median minus the runtime floor, and the highest peak resident memory. Every table starts from empty caches, which its warm-up runs fill.
+A CLI's cost is paid once per invocation, so this is the measurement that matters most. hyperfine starts each command with no shell: 3 warm-up runs, then 100 timed runs in 5 rounds. Each round runs every command in a new random order, so background load and CPU frequency changes fall on all libraries alike. Tables give the median, the 90th percentile, the median minus the runtime floor, and the highest peak resident memory. Every table starts from empty caches, which its own warm-up runs fill, so no table depends on another or on their order.
 
 Four ways to ship, each timed for a real command and for `--help`:
 
