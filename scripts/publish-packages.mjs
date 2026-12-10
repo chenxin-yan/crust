@@ -241,12 +241,57 @@ async function readInventory(directory) {
 		throw new Error("Duplicate package or tarball in release inventory.");
 	}
 	for (const pkg of packages) {
+		const file = join(directory, pkg.file);
 		// Basename-only paths plus lstat reject traversal, directories and symlinks.
-		if (!(await lstat(join(directory, pkg.file))).isFile()) {
+		if (!(await lstat(file)).isFile()) {
 			throw new Error(`Release artifact must be a regular file: ${pkg.file}`);
+		}
+		// npm publishes the identity packed in the archive, so it must be the inventory's.
+		// npm drops each entry's first path component and reads the root package.json, so
+		// count every entry that could land there; a non-plain nested path counts too.
+		const listing = await runCommand(["tar", "-tzf", file]);
+		const manifests = listing.stdout.split("\n").filter((name) => {
+			const rest = name.split("/").slice(1);
+			return (
+				rest.at(-1)?.endsWith("package.json") &&
+				(rest.length === 1 ||
+					rest.some((part) => part === "" || part === "." || part === ".." || /[:\\]/.test(part)))
+			);
+		});
+		if (manifests.length !== 1 || manifests[0] !== "package/package.json") {
+			throw new Error(`${pkg.file} must contain exactly one package/package.json manifest.`);
+		}
+		// Read to stdout, never extracted.
+		const { stdout } = await runCommand(["tar", "-xzOf", file, "package/package.json"]);
+		/** @type {any} */
+		let packed;
+		try {
+			packed = JSON.parse(stdout);
+		} catch {
+			// Reported as a mismatch below.
+		}
+		if (packed?.name !== pkg.name || packed?.version !== pkg.version) {
+			throw new Error(`${pkg.file} does not contain ${pkg.name}@${pkg.version}.`);
+		}
+		// npm publishes under a manifest's own tag field before its configured tag.
+		if (packed.tag !== undefined || packed.publishConfig?.tag !== undefined) {
+			throw new Error(
+				`${pkg.name} sets tag or publishConfig.tag; releases publish with npm's default tag.`,
+			);
 		}
 	}
 	return packages;
+}
+
+// Only while no config sets tag does npm refuse to move latest below a higher
+// published version; any setting, even latest, lifts that refusal.
+async function assertDefaultNpmTag() {
+	// `npm config ls` lists every non-default setting, overridden ones prefixed with "; ".
+	// Ambient json or long settings would change that listing.
+	const { stdout } = await runCommand(["npm", "config", "ls", "--json=false", "--long=false"]);
+	if (/^(?:; )?tag = /m.test(stdout)) {
+		throw new Error("Unset npm's tag setting: releases publish with npm's default tag.");
+	}
 }
 
 /** @param {string} name */
@@ -266,6 +311,7 @@ function registryArgs(name) {
  */
 async function publishPackages(directory, dryRun) {
 	const packages = await readInventory(directory);
+	await assertDefaultNpmTag();
 	/** @type {PackageEntry[]} */
 	const missing = [];
 	for (const pkg of packages) {
@@ -300,6 +346,8 @@ async function publishPackages(directory, dryRun) {
 			"publish",
 			join(directory, pkg.file),
 			"--ignore-scripts",
+			// An ambient dry-run setting would skip the upload and still exit 0.
+			"--dry-run=false",
 			"--access",
 			"public",
 			...registryArgs(pkg.name),
