@@ -280,17 +280,14 @@ describe("input — schema validation", () => {
 		expect(result).toBe("ok");
 	});
 
-	it("treats `{ issues: [] }` from a non-conformant schema as success", async () => {
-		// Spec only marks `issues === undefined` as success, but a malformed
-		// schema returning an empty array has no actual issue to surface —
-		// reading `issues?.[0]` finds no issue and treats it as success.
+	it("treats `{ issues: [] }` as a failure and `issues: undefined` as success", async () => {
 		const emptyIssuesSchema = {
 			"~standard": {
 				version: 1 as const,
 				vendor: "test",
-				validate: (_value: unknown) => ({
+				validate: (value: unknown) => ({
 					value: "ok",
-					issues: [] as const,
+					issues: value === "bad" ? ([] as const) : undefined,
 				}),
 			},
 		};
@@ -298,12 +295,53 @@ describe("input — schema validation", () => {
 		const prompt = renderPrompt(input<string>, { message: "Word?", schema: emptyIssuesSchema });
 
 		await tick();
-		prompt.type("ok");
+		prompt.type("bad");
+		prompt.keys("return");
+		await tick();
+
+		expect(prompt.screen()).toContain("Validation failed");
+
+		prompt.keys("backspace");
 		prompt.keys("return");
 
 		const result = await prompt.answer;
 		expect(result).toBe("ok");
-		expect(prompt.screen()).not.toContain("Validation failed");
+	});
+	it("reads a schema result's issues once", async () => {
+		const onceSchema = {
+			"~standard": {
+				version: 1 as const,
+				vendor: "test",
+				validate: (value: unknown) => {
+					let reads = 0;
+					return value === "bad"
+						? {
+								get issues(): [] {
+									reads += 1;
+									if (reads > 1) {
+										throw new Error("issues read twice");
+									}
+									return [];
+								},
+							}
+						: { value: "ok" };
+				},
+			},
+		};
+
+		const prompt = renderPrompt(input<string>, { message: "Word?", schema: onceSchema });
+
+		await tick();
+		prompt.type("bad");
+		prompt.keys("return");
+		await tick();
+
+		expect(prompt.screen()).toContain("Validation failed");
+
+		prompt.keys("backspace");
+		prompt.keys("return");
+
+		expect(await prompt.answer).toBe("ok");
 	});
 });
 

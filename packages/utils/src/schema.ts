@@ -267,7 +267,9 @@ function normalizeStandardPath(
  * Normalize Standard Schema issues into canonical `ValidationIssue` objects.
  *
  * Applies an optional prefix (e.g. `["flags", "verbose"]`) to each issue
- * path, then formats each path to its canonical dot-path string.
+ * path, then formats each path to its canonical dot-path string. An empty
+ * list is still a failure in Standard Schema, and becomes one issue,
+ * `"Validation failed"` at the prefix.
  *
  * @param issues — Raw Standard Schema issues from a failed validation
  * @param prefix — Optional path segments prepended to each issue path
@@ -276,6 +278,9 @@ export function normalizeStandardIssues(
 	issues: ReadonlyArray<StandardSchemaIssue>,
 	prefix: ReadonlyArray<PropertyKey> = [],
 ): Array<ValidationIssue> {
+	if (issues.length === 0) {
+		return [{ message: "Validation failed", path: formatPath(prefix) }];
+	}
 	return issues.map((issue) => {
 		const resolvedPath = normalizeStandardPath(issue.path);
 		const fullPath = [...prefix, ...resolvedPath];

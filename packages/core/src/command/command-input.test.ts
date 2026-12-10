@@ -621,6 +621,23 @@ describe("parseCommandInput", () => {
 		expect(() => parseCommandInput(snapshot, values)).toThrow(new CrustError("PARSE", message));
 	});
 
+	it("passes on an error a value's getter throws, a TypeError included", async () => {
+		const snapshot = await sendSnapshot();
+		const unreadable = new TypeError("unreadable");
+		const target = {
+			get name(): string {
+				throw unreadable;
+			},
+		};
+		let thrown: unknown;
+		try {
+			parseCommandInput(snapshot, { target });
+		} catch (error) {
+			thrown = error;
+		}
+		expect(thrown).toBe(unreadable);
+	});
+
 	it("rejects an invalid URL with PARSE, without the value or a cause", async () => {
 		const snapshot = await sendSnapshot();
 		for (const values of [{ home: "s3cr3t" }, { origin: ["https://a.example/", "s3cr3t"] }]) {

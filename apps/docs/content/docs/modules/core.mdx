@@ -114,7 +114,7 @@ The [tooling entry point](https://github.com/chenxin-yan/crust/blob/main/package
 
 Built-in types map to their JSON Schema equivalents (`string`, `number`, `integer` with `min`/`max`, `boolean`, `array` for `variadic`/`multiple`, `string` with `format: "uri"` for `url`, `{}` for `json`, `enum` for `choices`, `oneOf` for `exclusive` groups, and `deprecated: true`). Standard Schema definitions use their input JSON Schema when it matches the token type (or any shape for `type: "json"`) and has no `$ref`, `$defs`, or other root-scoped `$` keywords (excluding `$comment`); otherwise they fall back to the declared token type.
 
-`parseCommandInput(command, values)` splits a flat JSON object back into structured `run()` input (`args` and `flags`), converting `url` strings into `URL` instances (see `commandInputFields(command)`), skipping `undefined` entries, and rejecting Extension flags, other non-JSON values, or invalid URLs with `PARSE`.
+`parseCommandInput(command, values)` splits a flat JSON object back into structured `run()` input (`args` and `flags`), converting `url` strings into `URL` instances (see `commandInputFields(command)`), skipping `undefined` entries, and rejecting Extension flags, other non-JSON values, or invalid URLs with `PARSE`. An error a getter in a value throws is passed on as thrown.
 
 ### JSON Schema from a Standard Schema
 

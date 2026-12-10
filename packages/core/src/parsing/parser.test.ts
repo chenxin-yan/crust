@@ -1731,6 +1731,17 @@ describe("parseValue", () => {
 			},
 		});
 	});
+
+	it("rejects a schema that fails with an empty issues list", async () => {
+		const schema: StandardSchema = {
+			"~standard": { version: 1, vendor: "crust-test", validate: () => ({ issues: [] }) },
+		};
+		await expect(parseValue({ type: "string", schema }, "x", "$NAME")).rejects.toMatchObject({
+			code: "VALIDATION",
+			message: "Invalid $NAME:\n  - Validation failed",
+			details: { issues: [{ message: "Validation failed", path: "" }] },
+		});
+	});
 });
 
 describe("argv reads", () => {

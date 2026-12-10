@@ -1,4 +1,4 @@
-import { isJsonObject, parseJsonText, parseJsonValue } from "@crustjs/utils/json";
+import { isJsonObject, JsonValueError, parseJsonText, parseJsonValue } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 
 import { CrustError } from "../errors.ts";
@@ -371,7 +371,11 @@ export function parseCommandInput(
 		let given: JsonValue;
 		try {
 			given = parseJsonValue(value);
-		} catch {
+		} catch (error) {
+			// Another error, such as one a getter in the value throws, is passed on.
+			if (!(error instanceof JsonValueError)) {
+				throw error;
+			}
 			throw new CrustError("PARSE", `Expected a JSON value for "${name}"`);
 		}
 		const label = isArg ? `<${name}>` : `--${name}`;

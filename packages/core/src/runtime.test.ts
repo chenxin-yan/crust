@@ -1,3 +1,4 @@
+import { parseJsonText } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
 import { unwrap } from "../tests/helpers.ts";
@@ -61,6 +62,42 @@ describe("runtime structured invocation", () => {
 		await expect(unwrap(app.run([], { flags: { configs: [,] } }))).rejects.toThrow(
 			"Expected a JSON value for --configs.",
 		);
+	});
+
+	it("copies a JSON value nested 50,000 levels deep", async () => {
+		const depth = 50_000;
+		const data = parseJsonText(`${"[".repeat(depth)}${"]".repeat(depth)}`);
+		const app = new Crust("deep")
+			.flags({ data: { type: "json" } })
+			.action(({ flags }) => flags.data);
+
+		const outcome = await unwrap(app.run([], { flags: { data } }));
+		if (outcome.status !== "completed") {
+			throw new Error(`Expected a completed run, got ${outcome.status}`);
+		}
+		let copy: unknown = outcome.result;
+		let given: unknown = data;
+		let levels = 0;
+		// Walked level by level, since a recursive comparison would overflow the stack too.
+		while (Array.isArray(copy) && Array.isArray(given) && copy !== given) {
+			levels += 1;
+			copy = copy[0];
+			given = given[0];
+		}
+		expect([levels, copy, given]).toEqual([depth, undefined, undefined]);
+	});
+
+	it("passes on an error a JSON value's getter throws, a TypeError included", async () => {
+		const app = new Crust("getter").flags({ data: { type: "json" } }).action(() => {});
+		const unreadable = new TypeError("unreadable");
+		const data = {
+			get n(): number {
+				throw unreadable;
+			},
+		};
+
+		const outcome = await app.run([], { flags: { data } });
+		expect(outcome.status === "failed" && outcome.error).toBe(unreadable);
 	});
 
 	it("validates required values and schemas before a noAction hook", async () => {

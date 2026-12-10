@@ -109,20 +109,125 @@ function keyPath(path: string, key: string): string {
 }
 
 /**
+ * What {@link parseJsonValue} throws for a value that is not JSON data. A `TypeError`, told apart
+ * from one a getter in the value throws, which is passed on as thrown.
+ */
+export class JsonValueError extends TypeError {}
+
+/**
  * Detached copy of a value `JSON.stringify` round-trips without loss, reading each
  * property once so getters cannot change between validation and serialization.
  * Accepts finite numbers, strings, booleans, `null`, dense plain arrays of such,
  * and plain or null-prototype objects whose own keys are all enumerable strings
  * (copied as plain objects; `__proto__` stays an own key). An object property holding
  * `undefined` is left out of the copy, as `JSON.stringify` leaves it out. Throws a
- * `TypeError` naming where the value sits (`items[3].createdAt: Not a plain object`) on
+ * {@link JsonValueError} naming where the value sits (`items[3].createdAt: Not a plain object`) on
  * `undefined` elsewhere, functions (including `toJSON` hooks, which never run), symbols,
  * BigInt, `NaN`, class instances (`Date`, `Map`, `URL`, Array subclasses, …), array
- * holes, non-index array keys, symbol or non-enumerable keys, and cycles. `-0` is kept
- * because `JSON.parse` yields it for client input; results reject it when serialized.
+ * holes, non-index array keys, symbol or non-enumerable keys, and cycles; an error a getter
+ * throws is passed on. `-0` is kept because `JSON.parse` yields it for client input; results
+ * reject it when serialized.
  */
 export function parseJsonValue(value: unknown): JsonValue {
-	return copyJsonValue(value, new Map(), "");
+	// `copies` maps each object to its finished copy, or `undefined` while it is being copied:
+	// an object referenced twice reuses one capture, and reaching an in-progress object is a cycle.
+	const copies = new Map<object, JsonValue | undefined>();
+	// An explicit stack, so nesting as deep as `JSON.parse` returns is copied.
+	const frames: Array<CopyFrame> = [];
+	// The copy of `item` at `path` when it is a primitive or an object finished before. An object
+	// first reached is validated and pushed onto `frames` to be read, and `null` stands for its copy.
+	const enter = (item: unknown, path: string, key: string): JsonValue => {
+		const fail = (reason: string) =>
+			new JsonValueError(path === "" ? reason : `${path.replace(/^\./, "")}: ${reason}`);
+		if (isJsonPrimitive(item)) {
+			return item;
+		}
+		if (!isObject(item)) {
+			throw fail("Not JSON data");
+		}
+		if (copies.has(item)) {
+			const copy = copies.get(item);
+			if (copy === undefined) {
+				throw fail("Cycle");
+			}
+			return copy;
+		}
+		if (Object.getOwnPropertySymbols(item).length > 0) {
+			throw fail("Symbol key");
+		}
+		const proto: unknown = Object.getPrototypeOf(item);
+		const names = Object.getOwnPropertyNames(item);
+		let copy: CopyFrame["copy"] = [];
+		if (Array.isArray(item)) {
+			// Holes serialize as `null` and named keys are dropped: require exactly the indices plus `length`.
+			if (proto !== Array.prototype || names.length !== item.length + 1) {
+				throw fail("Not a dense plain array");
+			}
+			if (!names.every((name, index) => name === "length" || name === String(index))) {
+				throw fail("Array hole");
+			}
+			names.pop();
+		} else {
+			if (proto !== Object.prototype && proto !== null) {
+				throw fail("Not a plain object");
+			}
+			// Non-enumerable keys are dropped.
+			if (!names.every((name) => Object.prototype.propertyIsEnumerable.call(item, name))) {
+				throw fail("Non-enumerable key");
+			}
+			// A null prototype, so a `__proto__` name stays an own key.
+			copy = {};
+			Object.setPrototypeOf(copy, null);
+		}
+		copies.set(item, undefined);
+		// Capture the validated names even if a getter hides a later property.
+		frames.push({ value: item, path, key, names: names.toReversed(), copy, fail });
+		return null;
+	};
+	let result = enter(value, "", "");
+	for (let frame = frames.at(-1); frame !== undefined; frame = frames.at(-1)) {
+		const { value: source, path, names, copy } = frame;
+		let key = names.pop();
+		if (key === undefined) {
+			frames.pop();
+			key = frame.key;
+			if (
+				(Array.isArray(source) && Array.isArray(copy) && source.length !== copy.length) ||
+				Reflect.ownKeys(source).some((name) => !Object.hasOwn(copy, name))
+			) {
+				throw frame.fail("Properties added during capture");
+			}
+			// `fromEntries` defines own properties, so a `__proto__` key cannot set the prototype.
+			result = Array.isArray(copy)
+				? copy
+				: Object.fromEntries(
+						Object.entries(copy).filter(
+							(entry): entry is [string, JsonValue] => entry[1] !== undefined,
+						),
+					);
+			copies.set(source, result);
+		} else {
+			// oxlint-disable-next-line quality/no-reflect-get -- Read each previously validated name once without assuming an index signature or re-enumerating keys after user getters run.
+			const item: unknown = Reflect.get(source, key);
+			if (item === undefined && !Array.isArray(copy)) {
+				copy[key] = undefined;
+				continue;
+			}
+			const depth = frames.length;
+			result = enter(item, Array.isArray(copy) ? `${path}[${key}]` : keyPath(path, key), key);
+			if (frames.length > depth) {
+				continue;
+			}
+		}
+		// `result` is the copy of the value under `key` in the object on top.
+		const target = frames.at(-1)?.copy;
+		if (Array.isArray(target)) {
+			target.push(result);
+		} else if (target !== undefined) {
+			target[key] = result;
+		}
+	}
+	return result;
 }
 
 /** What {@link stringifyJsonValue} returns. */
@@ -153,80 +258,17 @@ export function stringifyJsonValue(value: unknown, space?: number): JsonValueTex
 	return { value: copy, text };
 }
 
-/**
- * `copies` maps each object to its finished copy, or `undefined` while it is being
- * copied: an object referenced twice reuses one capture, and reaching an in-progress
- * object is a cycle. `path` is where `value` sits, `""` for the root.
- */
-function copyJsonValue(
-	value: unknown,
-	copies: Map<object, JsonValue | undefined>,
-	path: string,
-): JsonValue {
-	const fail = (reason: string) =>
-		new TypeError(path === "" ? reason : `${path.replace(/^\./, "")}: ${reason}`);
-	if (isJsonPrimitive(value)) {
-		return value;
-	}
-	if (!isObject(value)) {
-		throw fail("Not JSON data");
-	}
-	if (copies.has(value)) {
-		const copy = copies.get(value);
-		if (copy === undefined) {
-			throw fail("Cycle");
-		}
-		return copy;
-	}
-	if (Object.getOwnPropertySymbols(value).length > 0) {
-		throw fail("Symbol key");
-	}
-	const proto: unknown = Object.getPrototypeOf(value);
-	const names = Object.getOwnPropertyNames(value);
-	if (Array.isArray(value)) {
-		// Holes serialize as `null` and named keys are dropped: require exactly the indices plus `length`.
-		if (proto !== Array.prototype || names.length !== value.length + 1) {
-			throw fail("Not a dense plain array");
-		}
-		if (!names.every((name, index) => name === "length" || name === String(index))) {
-			throw fail("Array hole");
-		}
-	} else {
-		if (proto !== Object.prototype && proto !== null) {
-			throw fail("Not a plain object");
-		}
-		// Non-enumerable keys are dropped.
-		if (!names.every((name) => Object.prototype.propertyIsEnumerable.call(value, name))) {
-			throw fail("Non-enumerable key");
-		}
-	}
-	copies.set(value, undefined);
-	const copy = Array.isArray(value)
-		? Array.from({ length: value.length }, (_, index) =>
-				copyJsonValue(value[index], copies, `${path}[${index}]`),
-			)
-		: // Capture the validated names even if a getter hides a later property.
-			// `fromEntries` defines own properties, so a `__proto__` key cannot set the prototype.
-			Object.fromEntries(
-				names.map((key) => {
-					// oxlint-disable-next-line quality/no-reflect-get -- Read each previously validated name once without assuming an index signature or re-enumerating keys after user getters run.
-					const item: unknown = Reflect.get(value, key);
-					return [key, item === undefined ? item : copyJsonValue(item, copies, keyPath(path, key))];
-				}),
-			);
-	if (
-		(Array.isArray(value) && value.length !== copy.length) ||
-		Reflect.ownKeys(value).some((key) => !Object.hasOwn(copy, key))
-	) {
-		throw fail("Properties added during capture");
-	}
-	const result: JsonValue = Array.isArray(copy)
-		? copy
-		: Object.fromEntries(
-				Object.entries(copy).filter(
-					(entry): entry is [string, JsonValue] => entry[1] !== undefined,
-				),
-			);
-	copies.set(value, result);
-	return result;
+/** An object {@link parseJsonValue} is copying. */
+interface CopyFrame {
+	readonly value: object;
+	/** Where `value` sits, `""` for the root. */
+	readonly path: string;
+	/** The name `value` is copied under in the frame below. */
+	readonly key: string;
+	/** Own names still to read, the next last. */
+	readonly names: Array<string>;
+	/** The copy so far: an array's items, or an object's properties with `undefined` kept. */
+	readonly copy: Array<JsonValue> | Record<string, JsonValue | undefined>;
+	/** The error for `value`, naming where it sits. */
+	readonly fail: (reason: string) => JsonValueError;
 }

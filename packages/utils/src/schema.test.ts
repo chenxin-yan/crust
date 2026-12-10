@@ -16,4 +16,10 @@ describe("schema issue normalization", () => {
 			{ message: "Required", path: "flags" },
 		]);
 	});
+
+	it("gives a failure without issues one issue at the prefix", () => {
+		expect(normalizeStandardIssues([], ["flags", "name"])).toEqual([
+			{ message: "Validation failed", path: "flags.name" },
+		]);
+	});
 });

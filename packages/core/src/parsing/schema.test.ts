@@ -166,6 +166,30 @@ describe("Standard Schema on flag definitions", () => {
 	});
 });
 
+describe("Standard Schema results", () => {
+	it("fails a flag whose schema returns an empty issues list, and passes `issues: undefined`", async () => {
+		let reached = false;
+		const app = (issues: [] | undefined) =>
+			new Crust("cli")
+				.flags({ name: { type: "string", schema: schema(() => ({ value: "ok", issues })) } })
+				.action(({ flags }) => {
+					reached = true;
+					return flags.name;
+				});
+
+		await expect(unwrap(app([]).run([], { flags: { name: "x" } }))).rejects.toMatchObject({
+			code: "VALIDATION",
+			message: "Invalid input:\n  - flags.name: Validation failed",
+			details: { issues: [{ message: "Validation failed", path: "flags.name" }] },
+		});
+		expect(reached).toBe(false);
+		expect(await app(undefined).run([], { flags: { name: "x" } })).toMatchObject({
+			status: "completed",
+			result: "ok",
+		});
+	});
+});
+
 describe("Standard Schema on json flags", () => {
 	const user = z.object({ name: z.string(), role: z.enum(["admin", "member"]).optional() });
 	interface Received {

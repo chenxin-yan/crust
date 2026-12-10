@@ -182,6 +182,22 @@ describe(".output()", () => {
 		});
 	});
 
+	it("fails with OUTPUT when the schema fails with an empty issues list", async () => {
+		const failing: StandardSchema = {
+			"~standard": { version: 1, vendor: "crust-test", validate: () => ({ issues: [] }) },
+		};
+		const app = new Crust("cli").output(failing).action(() => 1);
+
+		expect(await app.run([])).toMatchObject({
+			status: "failed",
+			error: {
+				code: "OUTPUT",
+				message: "Invalid command result:\n  - Validation failed",
+				details: { issues: [{ message: "Validation failed", path: "" }] },
+			},
+		});
+	});
+
 	it("exits 1 and renders the OUTPUT error under execute()", async () => {
 		const app = new Crust("cli").output(z.number()).action(() => notANumber);
 

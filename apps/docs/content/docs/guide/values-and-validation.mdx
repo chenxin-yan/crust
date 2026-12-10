@@ -71,7 +71,7 @@ Error: Invalid input:
   - args.port: Too big: expected number to be <=65535
 ```
 
-Put a schema from any [Standard Schema](https://standardschema.dev) library (Zod, Valibot, ArkType) on the `schema` key. Crust hands the schema the raw input and gives the Command Action the schema's output type. Every issue is reported in one message.
+Put a schema from any [Standard Schema](https://standardschema.dev) library (Zod, Valibot, ArkType) on the `schema` key. Crust hands the schema the raw input and gives the Command Action the schema's output type. Every issue is reported in one message; a schema that fails with an empty `issues` list is reported as `Validation failed` at that argument or flag.
 
 ### The schema owns the rules
 
