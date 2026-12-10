@@ -17,6 +17,7 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { Crust } from "@crustjs/core";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { defined } from "../tests/helpers.ts";
@@ -83,38 +84,37 @@ describe("toScriptBody", () => {
 const days = (age: number) => new Date(Date.now() - age * 24 * 60 * 60 * 1000);
 
 describe("codeCacheKeysOf", () => {
-	it("names each top-level command by its name and aliases and each boolean root flag by its spellings", () => {
-		const leaf = { hasAction: true, args: [], flags: {}, subCommands: {} };
-		expect(
-			Object.fromEntries(
-				codeCacheKeysOf({
-					...leaf,
-					meta: { name: "cli" },
-					flags: {
-						help: { type: "boolean", short: "h", negatable: false },
-						verbose: { type: "boolean", aliases: ["loud", "V"], negatable: false },
-						config: { type: "string", short: "c", negatable: false },
-					},
-					subCommands: {
-						deploy: { ...leaf, meta: { name: "deploy", aliases: ["d", "ship"] } },
-						status: {
-							...leaf,
-							meta: { name: "status" },
-							subCommands: { nested: { ...leaf, meta: { name: "nested" } } },
-						},
-					},
-				}),
-			),
-		).toEqual({
+	it("names each top-level command and each spelling Core accepts for a boolean root flag", async () => {
+		const app = new Crust("cli")
+			.flags({
+				help: { type: "boolean", short: "h" },
+				// On by default, so it can be negated; a one-character alias takes one dash or two.
+				color: { type: "boolean", default: true, aliases: ["C"] },
+				quiet: { type: "boolean", negatable: true, short: "🔇" },
+				scope: {
+					type: "exclusive",
+					flags: { all: { type: "boolean" }, org: { type: "string" } },
+				},
+				config: { type: "string", short: "c" },
+			})
+			.command("deploy", { aliases: ["d", "ship"] }, (deploy) => deploy.action(() => {}))
+			.command("status", (status) => status.command("nested", (nested) => nested.action(() => {})));
+		expect(Object.fromEntries(codeCacheKeysOf(await app.snapshot()))).toEqual({
 			deploy: "deploy",
 			d: "deploy",
 			ship: "deploy",
 			status: "status",
 			"--help": "--help",
 			"-h": "--help",
-			"--verbose": "--verbose",
-			"--loud": "--verbose",
-			"-V": "--verbose",
+			"--color": "--color",
+			"-C": "--color",
+			"--C": "--color",
+			"--no-color": "--color",
+			"--no-C": "--color",
+			"--quiet": "--quiet",
+			"-🔇": "--quiet",
+			"--no-quiet": "--quiet",
+			"--all": "--all",
 		});
 	});
 });

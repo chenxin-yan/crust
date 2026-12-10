@@ -3,6 +3,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { Script } from "node:vm";
 
+import { buildCommandDocumentation } from "@crustjs/core/tooling";
 import type { CommandSnapshot } from "@crustjs/core/tooling";
 import { parse } from "acorn";
 import type { AnyNode, Program } from "acorn";
@@ -183,8 +184,9 @@ export async function installCodeCacheLauncher(
 /**
  * The first arguments whose runs get a code cache of their own, each with the name its cache is
  * kept under: a top-level command by its name and aliases, and a boolean flag of the root (such
- * as `--help`) by its spellings. What follows a command or flag is not read, so the caches of a
- * CLI are at most as many as these.
+ * as `--help`) by every spelling Core's documentation of it lists, with the negations it accepts.
+ * A spelling a flag declares wins over a negation of the same text, as it does when Core parses.
+ * What follows a command or flag is not read, so the caches of a CLI are at most as many as these.
  */
 export function codeCacheKeysOf(snapshot: CommandSnapshot): Map<string, string> {
 	const keys = new Map<string, string>();
@@ -193,17 +195,15 @@ export function codeCacheKeysOf(snapshot: CommandSnapshot): Map<string, string> 
 			keys.set(spelling, name);
 		}
 	}
-	for (const [name, flag] of Object.entries(snapshot.flags)) {
-		if (flag.type !== "boolean") {
-			continue;
+	const flags = buildCommandDocumentation(snapshot).flags.filter((flag) => flag.type === "boolean");
+	for (const flag of flags.filter((entry) => entry.negatable)) {
+		for (const long of [flag.name, ...flag.aliases]) {
+			keys.set(`--no-${long}`, `--${flag.name}`);
 		}
-		const spellings = [
-			name,
-			...(flag.aliases ?? []),
-			...(flag.short === undefined ? [] : [flag.short]),
-		];
-		for (const spelling of spellings) {
-			keys.set(`${spelling.length === 1 ? "-" : "--"}${spelling}`, `--${name}`);
+	}
+	for (const flag of flags) {
+		for (const spelling of flag.spellings) {
+			keys.set(spelling, `--${flag.name}`);
 		}
 	}
 	return keys;

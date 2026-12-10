@@ -137,7 +137,7 @@ Any module that doesn't qualify is bundled eagerly and explained under `Kept eag
 
 ### Node.js package startup
 
-Node.js runtime packages wrap each bundle with a small launcher (`bin/<command>.js` running `bin/_<command>.js`) backed by a [V8 code cache](https://nodejs.org/api/vm.html#scriptcreatecacheddata) stored in the user's cache directory after two runs, skipping script compilation on subsequent startups. A cache holds the code the run that wrote it compiled, so each top-level command, and each boolean flag of the root such as `--help`, keeps a cache of its own; any other first argument shares one.
+Node.js runtime packages wrap each bundle with a small launcher (`bin/<command>.js` running `bin/_<command>.js`) backed by a [V8 code cache](https://nodejs.org/api/vm.html#scriptcreatecacheddata) stored in the user's cache directory after two runs, skipping script compilation on subsequent startups. A cache holds the code the run that wrote it compiled, so each top-level command, and each boolean flag of the root such as `--help`, keeps a cache of its own; any other first argument shares one. A build with `--no-validate` reads no command names, so every command line shares one cache.
 
 The `Bundle` line reports whether the code cache is on or why the plain bundle was kept (for example, static `crust.external` imports or entry exports). Set `"crust": { "codeCache": false }` to always ship the plain bundle, or set `NODE_DISABLE_COMPILE_CACHE=1` at runtime to bypass the cache.
 
