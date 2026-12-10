@@ -73,8 +73,11 @@ export interface LockErrorDetails {
 interface StoreErrorDetailsMap {
 	PATH: {
 		path: string;
-		/** Set when a store with a strict lock refuses a target that is a symbolic link, or an unsafe directory. */
-		reason?: "symlink" | "directory";
+		/**
+		 * Set when a store with a strict lock refuses a target that is a symbolic link, an unsafe
+		 * directory, or a file another user owns or that group or other users can access.
+		 */
+		reason?: "symlink" | "directory" | "file";
 	};
 	PARSE: { path: string };
 	IO: IOErrorDetails;
@@ -87,7 +90,8 @@ interface StoreErrorDetailsMap {
  * All possible error codes emitted by `@crustjs/store`.
  *
  * - `PATH` — Invalid or unsupported store file path, a path that is not a regular file, a file
- *   larger than 16 MiB, or (with a strict lock) a symbolic link or unsafe directory
+ *   larger than 16 MiB, or (with a strict lock) a symbolic link, an unsafe directory, or a file
+ *   that is not private
  * - `PARSE` — Malformed JSON in persisted config file
  * - `IO` — Filesystem read, write, or delete failure
  * - `VALIDATION` — Config object rejected by a store validator, or a mutation that would write

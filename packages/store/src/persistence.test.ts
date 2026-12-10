@@ -22,7 +22,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { deleteJson, readJson, withFileLock, writeJson } from "./persistence.ts";
+import { deleteJson, readJson, refuseExposedFile, withFileLock, writeJson } from "./persistence.ts";
 
 // Error codes the next `rename` calls fail with, as when another program holds the target open.
 const renameFailures = vi.hoisted((): Array<string> => []);
@@ -61,6 +61,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 	});
 	// Unprivileged tests cannot give a file another owner, so the owner copy is observed here.
 	const observedChown = vi.fn(actual.chown);
+	const observedStat = vi.fn(actual.stat);
 	const tracedChmod: typeof actual.chmod = async (path, mode) => {
 		fsTrace.push(`chmod ${String(path)}`);
 		return actual.chmod(path, mode);
@@ -128,6 +129,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 	const mocked = {
 		rename,
 		chown: observedChown,
+		stat: observedStat,
 		chmod: tracedChmod,
 		rm: tracedRm,
 		open,
@@ -274,6 +276,26 @@ describe("readJson", () => {
 			}
 		},
 	);
+
+	// An unprivileged reader cannot open root's 0600 file; what it is still decides the error.
+	it.skipIf(process.platform === "win32")(
+		"refuses another user's file it cannot open, and reports IO for its own",
+		async () => {
+			await writeFile(filePath, "{}", { mode: 0o600 });
+			const uid = process.getuid?.() ?? 0;
+			for (const [owner, error] of [
+				[uid + 1, { code: "PATH", details: { path: filePath, reason: "file" } }],
+				[
+					uid,
+					{ code: "IO", details: { path: filePath, operation: "read" }, cause: { code: "EACCES" } },
+				],
+			] as const) {
+				openFailures.set(filePath, ["EACCES"]);
+				vi.mocked(stat).mockResolvedValueOnce(Object.assign(await stat(filePath), { uid: owner }));
+				await expect(readJson(filePath, undefined, refuseExposedFile)).rejects.toMatchObject(error);
+			}
+		},
+	);
 });
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -363,6 +385,26 @@ describe("writeJson", () => {
 			expect(chown).toHaveBeenCalledWith(expect.stringMatching(/\.tmp$/), uid, gid);
 		});
 
+		// Not knowing the mode is not knowing the file is new: the replacement would get the default.
+		it("rejects with IO, leaving the file as it was, when the file's mode cannot be read", async () => {
+			await writeJson(filePath, JSON.stringify({ data: 1 }), { fileMode: 0o600 });
+			vi.mocked(stat).mockRejectedValueOnce(Object.assign(new Error("EIO"), { code: "EIO" }));
+			const previous = process.umask(0o022);
+			try {
+				await expect(writeJson(filePath, JSON.stringify({ data: 2 }))).rejects.toMatchObject({
+					code: "IO",
+					details: { path: filePath, operation: "write" },
+					cause: { code: "EIO" },
+				});
+			} finally {
+				process.umask(previous);
+			}
+
+			expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({ data: 1 });
+			expect((await stat(filePath)).mode & 0o7777).toBe(0o600);
+			expect(await readdir(tempDir)).toEqual(["config.json"]);
+		});
+
 		it("ignores a refused owner copy when not running as root", async () => {
 			await writeJson(filePath, JSON.stringify({ data: 1 }));
 			vi.mocked(chown).mockRejectedValueOnce(Object.assign(new Error("EPERM"), { code: "EPERM" }));
@@ -402,7 +444,7 @@ describe("writeJson", () => {
 			await writeJson(filePath, JSON.stringify({ data: true }), { fileMode: 0o600 });
 
 			const tempPath = fsTrace[0]?.split(" ")[1] ?? "";
-			expect(tempPath).toMatch(/[\\/]\.config-[\w-]+\.tmp$/);
+			expect(tempPath).toMatch(/[\\/]\.[\da-f-]{36}\.tmp$/);
 			expect(fsTrace).toEqual([
 				`open ${tempPath} wx`,
 				`sync ${tempPath}`,
@@ -585,6 +627,27 @@ describe("withFileLock", () => {
 			expect(existsSync(`${filePath}.lock`)).toBe(false);
 		} finally {
 			readFailures.clear();
+			await rm(tempDir, { recursive: true, force: true });
+		}
+	});
+
+	// A missing directory at the lock's open says the reset is complete then, not that a delete may
+	// run unlocked later: another process may have created the store since.
+	it("does not run a delete when the lock's directory was missing", async () => {
+		const tempDir = createTempDir();
+		await mkdir(tempDir, { recursive: true });
+		const filePath = join(tempDir, "config.json");
+		await writeFile(filePath, "{}");
+		openFailures.set(`${filePath}.lock`, ["ENOENT"]);
+		const fn = vi.fn(() => deleteJson(filePath));
+		try {
+			await withFileLock(filePath, fn, { operation: "delete" });
+
+			expect(fn).not.toHaveBeenCalled();
+			expect(await readFile(filePath, "utf8")).toBe("{}");
+			expect(existsSync(`${filePath}.lock`)).toBe(false);
+		} finally {
+			openFailures.clear();
 			await rm(tempDir, { recursive: true, force: true });
 		}
 	});

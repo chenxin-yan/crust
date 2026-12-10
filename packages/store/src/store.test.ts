@@ -11,6 +11,7 @@ import {
 	mkdir,
 	readdir,
 	readFile,
+	rename,
 	rm,
 	stat,
 	symlink,
@@ -703,6 +704,51 @@ describe("format", () => {
 			}),
 		).toThrow(expect.objectContaining({ code: "PATH" }));
 	});
+
+	const lockNamed = (name: string, extension: string) => () =>
+		createStore({
+			dirPath: tempDir,
+			name,
+			fields: {},
+			format: { ...lines, extension },
+			lock: fileLock(),
+		});
+
+	// Another store's lock (`notes.json.lock`): a writer removes an old one, and a strict lock
+	// waits on a `.recover` file.
+	it.each([
+		["notes", "json.lock"],
+		["notes", "json.LOCK"],
+		["notes", "json.lock.recover"],
+		["notes.conf", "lock"],
+	])("refuses the name %j with the extension %j, a lock file's name", (name, extension) => {
+		expect(lockNamed(name, extension)).toThrow(expect.objectContaining({ code: "PATH" }));
+	});
+
+	// Windows drops trailing dots and spaces from a file name, and `:` names a stream of the file.
+	it.each([
+		["notes", "json.lock. "],
+		["notes", "json.lock:$DATA"],
+		["notes", "json.lock::$DATA"],
+	])(
+		"refuses on Windows the name %j with the extension %j, a lock file's name",
+		(name, extension) => {
+			const platform = process.platform;
+			Object.defineProperty(process, "platform", { value: "win32" });
+			try {
+				expect(lockNamed(name, extension)).toThrow(expect.objectContaining({ code: "PATH" }));
+			} finally {
+				Object.defineProperty(process, "platform", { value: platform });
+			}
+		},
+	);
+
+	it.skipIf(process.platform === "win32")(
+		"accepts a name with a trailing dot or space after .lock where it is a file of its own",
+		() => {
+			expect(lockNamed("notes", "json.lock. ")).not.toThrow();
+		},
+	);
 });
 
 const rawStore = () =>
@@ -1836,6 +1882,130 @@ describe("strict", () => {
 				code: "PATH",
 				details: { path: tempDir, reason: "directory" },
 			});
+		},
+	);
+
+	// A restored backup keeps its 0644: others could read it before a write narrowed it to 0600.
+	it.skipIf(process.platform === "win32")(
+		"refuses a file group or other users can access, in a directory others can only read",
+		async () => {
+			const file = join(dirPath, "auth.json");
+			await mkdir(dirPath, { mode: 0o755 });
+			await chmod(dirPath, 0o755);
+			await writeFile(file, JSON.stringify({ theme: "restored" }));
+			await chmod(file, 0o644);
+
+			for (const run of [
+				() => strictStore().read(),
+				() => strictStore().patch({ verbose: true }),
+			]) {
+				await expect(run()).rejects.toMatchObject({
+					code: "PATH",
+					details: { path: file, reason: "file" },
+				});
+			}
+			expect(await readFile(file, "utf8")).toBe(JSON.stringify({ theme: "restored" }));
+			expect((await stat(file)).mode & 0o777).toBe(0o644);
+
+			// Removing the file reads none of it: a full reset still clears an exposed file.
+			await strictStore().reset();
+			expect(existsSync(file)).toBe(false);
+		},
+	);
+
+	// The file read is the one checked: a restore after the path was inspected is not trusted.
+	it.skipIf(process.platform === "win32")(
+		"refuses a non-private file that replaces the inspected one before the read",
+		async () => {
+			await strictStore().write({ theme: "dark", verbose: true });
+			const file = join(dirPath, "auth.json");
+			const restored = join(dirPath, "restored.json");
+			await writeFile(restored, JSON.stringify({ theme: "restored" }));
+			await chmod(restored, 0o644);
+			const fs = process.getBuiltinModule("node:fs/promises");
+			const actualLstat = fs.lstat;
+			const lstatSpy = vi.spyOn(fs, "lstat").mockImplementation(async (path) => {
+				const stats = await actualLstat(path);
+				if (String(path) === file && existsSync(restored)) {
+					await rename(restored, file);
+				}
+				return stats;
+			});
+			try {
+				await expect(strictStore().read()).rejects.toMatchObject({
+					code: "PATH",
+					details: { path: file, reason: "file" },
+				});
+			} finally {
+				lstatSpy.mockRestore();
+			}
+		},
+	);
+
+	it.skipIf(process.platform === "win32")("refuses a file owned by another user", async () => {
+		await strictStore().write({ theme: "dark", verbose: true });
+		const uid = process.getuid?.() ?? 0;
+		// The directory check runs first and must pass: only the opened file answers another owner.
+		const file = join(dirPath, "auth.json");
+		let reported = {};
+		const fs = process.getBuiltinModule("node:fs/promises");
+		const actualOpen = fs.open;
+		const openSpy = vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+			const handle = await actualOpen(...args);
+			if (String(args[0]) === file) {
+				const statHandle = handle.stat.bind(handle);
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- FileHandle.stat is overloaded on `bigint`; the double answers the one call the store makes, without options
+				handle.stat = (async () =>
+					Object.assign(await statHandle(), reported)) as typeof handle.stat;
+			}
+			return handle;
+		});
+		try {
+			// Over 16 MiB too: the file is refused as not private, whatever its size.
+			for (const stats of [{ uid: uid + 1 }, { uid: uid + 1, size: 16 * 1024 * 1024 + 1 }]) {
+				reported = stats;
+				await expect(strictStore().read()).rejects.toMatchObject({
+					code: "PATH",
+					details: { path: file, reason: "file" },
+				});
+			}
+		} finally {
+			openSpy.mockRestore();
+		}
+	});
+
+	// A file restored with another user's owner: a privileged write must not give its own data to them.
+	it.skipIf(process.platform === "win32")(
+		"keeps the replacement its own when a pruning write replaces another user's file",
+		async () => {
+			await strictStore().write({ theme: "dark", verbose: true });
+			const file = join(dirPath, "auth.json");
+			const uid = process.getuid?.() ?? 0;
+			const fs = process.getBuiltinModule("node:fs/promises");
+			const actualStat = fs.stat;
+			const statSpy = vi
+				.spyOn(fs, "stat")
+				.mockImplementation(async (path) =>
+					String(path) === file
+						? Object.assign(await actualStat(path), { uid: uid + 1 })
+						: actualStat(path),
+				);
+			// Succeeds as it would for root, so a copied owner would stick.
+			const chownSpy = vi.spyOn(fs, "chown").mockResolvedValue(undefined);
+			try {
+				await createStore({
+					dirPath,
+					name: "auth",
+					fields: BASIC_FIELDS,
+					lock: strictLock(),
+					pruneUnknown: true,
+				}).write({ theme: "light", verbose: false });
+				expect(chownSpy).not.toHaveBeenCalled();
+			} finally {
+				statSpy.mockRestore();
+				chownSpy.mockRestore();
+			}
+			expect(await strictStore().read()).toEqual({ theme: "light", verbose: false });
 		},
 	);
 

@@ -792,7 +792,7 @@ describe("a strict store", () => {
 			const temp = trace()
 				.find((entry) => entry.endsWith(".tmp wx"))
 				?.split(" ")[1];
-			expect(temp).toMatch(/^\.doc-[\w-]+\.tmp$/);
+			expect(temp).toMatch(/^\.[\da-f-]{36}\.tmp$/);
 			expect(trace()).toEqual([
 				"lstat .",
 				"open doc.json.lock wx",

@@ -321,7 +321,7 @@ export function createStore<const F extends FieldsDef, L extends StoreLock | und
 	// Permission bits forwarded to every write (default → platform behavior).
 	const writeOptions: WriteJsonOptions =
 		access === "private" || lock?.private === true
-			? { fileMode: 0o600, directoryMode: 0o700 }
+			? { fileMode: 0o600, directoryMode: 0o700, keepOwner: lock?.private !== true }
 			: access === undefined || access === "default"
 				? {}
 				: { fileMode: access.file, directoryMode: access.directory };
@@ -486,7 +486,7 @@ export function createStore<const F extends FieldsDef, L extends StoreLock | und
 	}
 
 	function readPersisted(): Promise<StoreFileObject | undefined> {
-		return readJson(filePath, format);
+		return readJson(filePath, format, lock?.checkFile);
 	}
 
 	/** The declared fields of a persisted object, with defaults and core coercion applied. */

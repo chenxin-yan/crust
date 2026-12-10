@@ -315,7 +315,9 @@ export function cacheDir(appName: string, env?: PlatformEnv): string {
  *
  * Validates `dirPath` (must be absolute, not end in `.json`), `name`
  * (no path separators, no `.json` suffix) and `extension` (a format's: no path
- * separators, no leading dot), then joins them as `<dirPath>/<name>.<extension>`.
+ * separators, no leading dot), then joins them as `<dirPath>/<name>.<extension>`. A file name
+ * ending in `.lock` or `.lock.recover` is refused: it is another store's lock file. On Windows, so is
+ * one with a `:`, which names a stream of a file.
  *
  * @param dirPath - Absolute directory path.
  * @param name - Store name used as the filename.
@@ -333,5 +335,22 @@ export function resolveStorePath(dirPath: string, name: string, extension = "jso
 			{ path: extension },
 		);
 	}
-	return process.getBuiltinModule("node:path").join(dirPath, `${name}.${extension}`);
+	const fileName = `${name}.${extension}`;
+	const windows = process.platform === "win32";
+	// On Windows `:` names a stream of a file: `notes.json.lock:$DATA` is the lock file itself.
+	if (windows && fileName.includes(":")) {
+		throw new CrustStoreError("PATH", 'a store file name must not contain ":" on Windows', {
+			path: fileName,
+		});
+	}
+	// A lock writers remove when old, or a `.recover` file that blocks a strict lock's recovery. Case
+	// is ignored on Windows and macOS; Windows also drops trailing dots and spaces.
+	if ((windows ? /\.lock(?:\.recover)?[. ]*$/i : /\.lock(?:\.recover)?$/i).test(fileName)) {
+		throw new CrustStoreError(
+			"PATH",
+			'a store file name must not end in ".lock" or ".lock.recover": that is another store\'s lock file',
+			{ path: fileName },
+		);
+	}
+	return process.getBuiltinModule("node:path").join(dirPath, fileName);
 }

@@ -8,7 +8,7 @@ import { CrustStoreError } from "./errors.ts";
 import { checkDirectory, checkLockTimeout, withOperationLock } from "./lock.ts";
 import type { LockOptions } from "./lock.ts";
 import { inFileOrder, withUnknownKeys } from "./merge.ts";
-import { deleteJson, refuseSymlink, withFileLock } from "./persistence.ts";
+import { deleteJson, refuseExposedFile, refuseSymlink, withFileLock } from "./persistence.ts";
 import { storeLock } from "./store-lock.ts";
 import type { LockedMutations, StoreCore, StoreLock } from "./store-lock.ts";
 import type { StoreFileObject, StoreMutationOptions } from "./types.ts";
@@ -52,27 +52,23 @@ function enqueue<T>(
 	});
 }
 
-/** Runs `task` holding a store file's lock across processes. */
-type RunLocked = <T>(
-	operation: "write" | "delete",
-	task: () => Promise<T>,
-	signal: AbortSignal | undefined,
-) => Promise<T>;
+/** Runs `task`, a write, holding a store file's lock across processes. */
+type RunLocked = <T>(task: () => Promise<T>, signal: AbortSignal | undefined) => Promise<T>;
 
 /**
  * The mutations of a store with a lock: each waits for the earlier ones on its file, then holds
- * the lock `runLocked` takes. `skipReset` reports a reset that has nothing to remove.
+ * the lock `runLocked` takes. `reset` removes the file under that lock, or finds nothing to remove.
  */
 function lockedMutations<Config>(
 	core: StoreCore<Config>,
 	runLocked: RunLocked,
-	skipReset?: () => Promise<boolean>,
+	reset: (signal: AbortSignal | undefined) => Promise<void>,
 ): LockedMutations<Config> {
 	const { filePath, fields, pruneUnknown } = core;
 
 	/** A write, serialized within the process, then locked across processes. */
 	function mutate<T>(task: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-		return enqueue(filePath, () => runLocked("write", task, signal), signal);
+		return enqueue(filePath, () => runLocked(task, signal), signal);
 	}
 
 	/** Replaces the file with `config`, keeping the order and the unknown keys of `persisted`. */
@@ -118,16 +114,7 @@ function lockedMutations<Config>(
 			}, signal);
 		},
 		reset({ signal }: StoreMutationOptions = {}) {
-			return enqueue(
-				filePath,
-				async () => {
-					if ((await skipReset?.()) === true) {
-						return;
-					}
-					return runLocked("delete", () => deleteJson(filePath), signal);
-				},
-				signal,
-			);
+			return enqueue(filePath, () => reset(signal), signal);
 		},
 	};
 }
@@ -144,13 +131,22 @@ export function fileLock(): StoreLock {
 		[storeLock]: {
 			private: false,
 			beforeRead: undefined,
+			checkFile: undefined,
 			mutations: (core) =>
-				lockedMutations(core, (operation, task, signal) =>
-					withFileLock(core.filePath, task, {
-						operation,
-						directoryMode: core.directoryMode,
-						signal,
-					}),
+				lockedMutations(
+					core,
+					(task, signal) =>
+						withFileLock(core.filePath, task, {
+							operation: "write",
+							directoryMode: core.directoryMode,
+							signal,
+						}),
+					(signal) =>
+						withFileLock(core.filePath, () => deleteJson(core.filePath), {
+							operation: "delete",
+							directoryMode: core.directoryMode,
+							signal,
+						}),
 				),
 		},
 	};
@@ -166,7 +162,9 @@ export function fileLock(): StoreLock {
  *   platform.
  * - On POSIX, an existing directory must be owned by the current user and not writable by
  *   group or other users; otherwise reads and mutations fail with `PATH`, before any file is
- *   read or created.
+ *   read or created. A file read must be owned by the current user, and group and other users
+ *   must have no permission on it; otherwise the read, or the mutation that reads it, fails with
+ *   `PATH`. `reset()` reads nothing, so it still removes such a file.
  * - The store is always private: any `access` but `"private"` is a `DEFINITION` error.
  *
  * Every process that opens the file must use it: a {@link fileLock} still takes a lock over
@@ -186,32 +184,43 @@ export function strictLock({ timeout }: Pick<LockOptions, "timeout"> = {}): Stor
 				await checkDirectory(filePath, "read");
 				await refuseSymlink(filePath, "read");
 			},
-			mutations: (core) =>
-				lockedMutations(
+			checkFile: refuseExposedFile,
+			mutations: (core) => {
+				const runLocked = <T>(
+					operation: "write" | "delete",
+					task: () => Promise<T>,
+					signal: AbortSignal | undefined,
+				) =>
+					withOperationLock(
+						operation,
+						core.filePath,
+						async () => {
+							await refuseSymlink(core.filePath, operation);
+							return task();
+						},
+						{ signal, timeout },
+					);
+				return lockedMutations(
 					core,
-					(operation, task, signal) =>
-						withOperationLock(
-							operation,
-							core.filePath,
-							async () => {
-								await refuseSymlink(core.filePath, operation);
-								return task();
-							},
-							{ signal, timeout },
-						),
-					// No directory means no store file: the reset is complete, and none is created. It
-					// does not run the delete, which would be unlocked once another process creates the
-					// store. lstat, so a dangling link at the directory path still meets the directory
-					// checks.
-					() =>
-						process
+					(task, signal) => runLocked("write", task, signal),
+					async (signal) => {
+						// No directory means no store file: the reset is complete, and none is created. It
+						// does not run the delete, which would be unlocked once another process creates the
+						// store. lstat, so a dangling link at the directory path still meets the directory
+						// checks.
+						const missing = await process
 							.getBuiltinModule("node:fs/promises")
 							.lstat(process.getBuiltinModule("node:path").dirname(core.filePath))
 							.then(
 								() => false,
 								(error: unknown) => isErrnoException(error) && error.code === "ENOENT",
-							),
-				),
+							);
+						if (!missing) {
+							await runLocked("delete", () => deleteJson(core.filePath), signal);
+						}
+					},
+				);
+			},
 		},
 	};
 }

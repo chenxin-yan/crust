@@ -45,6 +45,12 @@ export interface WriteJsonOptions {
 	 * sets bits that a common umask would clear (e.g. `0o755` under `umask 0o027`).
 	 */
 	directoryMode?: number | undefined;
+
+	/**
+	 * Whether the replacement gets the replaced file's owner on POSIX, as far as the process may
+	 * give it. `true` by default; a strict store passes `false`, since its file is always its own.
+	 */
+	keepOwner?: boolean | undefined;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -75,15 +81,19 @@ function notRegularFile(filePath: string): CrustStoreError {
  *
  * @param filePath - Absolute path to the store file.
  * @param format - The store's format; JSON without one.
+ * @param checkFile - Throws for a file that must not be read, such as {@link refuseExposedFile}.
+ *   Given the opened file's metadata, so it is the file that is read; when the file cannot be
+ *   opened, its metadata at the path.
  * @returns The parsed object, or `undefined` if the file does not exist.
- * @throws {CrustStoreError} `PATH` if the path is not a regular file (a directory, FIFO or device),
- *   or the file is larger than the limit.
+ * @throws {CrustStoreError} `PATH` if the path is not a regular file (a directory, FIFO or device)
+ *   or the file is larger than the limit. What `checkFile` throws.
  * @throws {CrustStoreError} `PARSE` if the file is malformed or its root is not an object.
  * @throws {CrustStoreError} `IO` on filesystem read failures other than ENOENT.
  */
 export async function readJson(
 	filePath: string,
 	format?: StoreFormat,
+	checkFile?: StoreFileCheck,
 ): Promise<StoreFileObject | undefined> {
 	const parse = format?.parse ?? JSON.parse;
 	const notRegular = () => notRegularFile(filePath);
@@ -118,6 +128,17 @@ export async function readJson(
 		if (isErrnoException(error) && error.code === "EISDIR") {
 			throw notRegular();
 		}
+		// Another user's 0600 file cannot be opened: its metadata says it is unsafe, not unreadable.
+		if (
+			checkFile !== undefined &&
+			isErrnoException(error) &&
+			(error.code === "EACCES" || error.code === "EPERM")
+		) {
+			const stats = await fs.stat(filePath).catch(() => undefined);
+			if (stats !== undefined) {
+				checkFile(filePath, stats);
+			}
+		}
 		throw readError(error);
 	}
 
@@ -127,6 +148,7 @@ export async function readJson(
 		if (!stats.isFile()) {
 			throw notRegular();
 		}
+		checkFile?.(filePath, stats);
 		if (stats.size > MAX_FILE_BYTES) {
 			throw tooLarge();
 		}
@@ -279,6 +301,26 @@ export async function refuseSymlink(
 	}
 }
 
+/** Throws for a store file {@link readJson} must not read, given the file's owner and mode. */
+export type StoreFileCheck = (filePath: string, stats: { uid: number; mode: number }) => void;
+
+/**
+ * On POSIX, refuses a store file another user owns or that group or other users have any
+ * permission on: a write would narrow it to 0600, but until then others could read it or change
+ * it in place.
+ *
+ * @throws {CrustStoreError} `PATH` when the file is not private.
+ */
+export function refuseExposedFile(filePath: string, stats: { uid: number; mode: number }): void {
+	if (!isWindows() && (stats.uid !== process.getuid?.() || (stats.mode & 0o077) !== 0)) {
+		throw new CrustStoreError(
+			"PATH",
+			`Refusing store file that another user owns or that group or other users can access: ${filePath}. A strict store keeps its file private; if it is yours, remove the others' permissions (for example with chmod 600), otherwise delete it.`,
+			{ path: filePath, reason: "file" },
+		);
+	}
+}
+
 /**
  * Refuses a link at a path {@link readJson} reported as no file: `open()` reports a link to
  * nothing as ENOENT too, and that is an entry, not an absent file. Anything else found there was
@@ -344,22 +386,26 @@ export async function writeJson(
 	options: WriteJsonOptions = {},
 ): Promise<void> {
 	const { chmod, chown, open, rm, stat } = process.getBuiltinModule("node:fs/promises");
-	const { basename, dirname, join } = process.getBuiltinModule("node:path");
-	const tempPath = join(
-		dirname(filePath),
-		`.${basename(filePath, ".json")}-${crypto.randomUUID()}.tmp`,
-	);
+	const { dirname, join } = process.getBuiltinModule("node:path");
+	// Not built from the file name, so a name at the filesystem's length limit can still be written.
+	const tempPath = join(dirname(filePath), `.${crypto.randomUUID()}.tmp`);
 
 	await ensureDirectory(filePath, options.directoryMode);
 
-	// Like write-file-atomic and atomically: the replacement keeps the replaced file's owner
-	// (e.g. under sudo) and mode (e.g. a user's `chmod 600`).
-	const existing = isWindows() ? undefined : await stat(filePath).catch(() => undefined);
-	const fileMode = isWindows()
-		? undefined
-		: (options.fileMode ?? (existing === undefined ? undefined : existing.mode & 0o7777));
-
 	try {
+		// Like write-file-atomic and atomically: the replacement keeps the replaced file's owner
+		// (e.g. under sudo) and mode (e.g. a user's `chmod 600`). Only a missing file has neither.
+		const existing = isWindows()
+			? undefined
+			: await stat(filePath).catch((error: unknown) => {
+					if (isErrnoException(error) && error.code === "ENOENT") {
+						return undefined;
+					}
+					throw error;
+				});
+		const fileMode = isWindows()
+			? undefined
+			: (options.fileMode ?? (existing === undefined ? undefined : existing.mode & 0o7777));
 		const handle = await open(tempPath, "wx", fileMode);
 		try {
 			await handle.writeFile(json, "utf8");
@@ -368,7 +414,7 @@ export async function writeJson(
 			await handle.close();
 		}
 		// Before the chmod: chown clears setuid/setgid bits.
-		if (existing !== undefined) {
+		if (existing !== undefined && options.keepOwner !== false) {
 			await chown(tempPath, existing.uid, existing.gid).catch((error: unknown) => {
 				if (!isChownErrorOk(error)) {
 					throw error;
@@ -525,7 +571,10 @@ const STALE_LOCK_MS = 10_000;
 
 /** Options for {@link withFileLock}. */
 export interface FileLockOptions {
-	/** `"write"` creates a missing parent directory to hold the lock; `"delete"` runs unlocked instead. */
+	/**
+	 * `"write"` creates a missing parent directory to hold the lock; `"delete"` finds no file to
+	 * delete there and returns without running `fn`.
+	 */
 	readonly operation: "write" | "delete";
 	/** Applied when acquiring the lock creates the parent directory, as in {@link writeJson}. */
 	readonly directoryMode?: number | undefined;
@@ -704,8 +753,18 @@ async function isStaleLock(lockPath: string): Promise<boolean> {
 export async function withFileLock<T>(
 	filePath: string,
 	fn: () => Promise<T>,
+	options: FileLockOptions & { readonly operation: "write" },
+): Promise<T>;
+export async function withFileLock(
+	filePath: string,
+	fn: () => Promise<void>,
+	options: FileLockOptions & { readonly operation: "delete" },
+): Promise<void>;
+export async function withFileLock<T>(
+	filePath: string,
+	fn: () => Promise<T>,
 	options: FileLockOptions,
-): Promise<T> {
+): Promise<T | undefined> {
 	// The host's rule, since the path is opened here: `C:/state.json` is relative outside Windows.
 	if (!process.getBuiltinModule("node:path").isAbsolute(filePath)) {
 		throw new CrustStoreError("PATH", "filePath must be an absolute path", { path: filePath });
@@ -751,9 +810,10 @@ export async function withFileLock<T>(
 			}
 		} catch (error: unknown) {
 			if (isErrnoException(error) && error.code === "ENOENT") {
-				// No directory means no store file: nothing to delete, nothing to guard.
+				// No directory means no store file: the delete is complete. Running `fn` now would run it
+				// unlocked, after another process may have created the store.
 				if (options.operation === "delete") {
-					return await fn();
+					return undefined;
 				}
 				await ensureDirectory(filePath, options.directoryMode);
 				continue;

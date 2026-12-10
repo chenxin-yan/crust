@@ -3,6 +3,7 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import type { ValidationErrorDetails } from "./errors.ts";
+import type { StoreFileCheck } from "./persistence.ts";
 import type { FieldsDef, LockedStore, StoreFileObject } from "./types.ts";
 
 /**
@@ -60,6 +61,8 @@ interface StoreLockRuntime {
 	readonly private: boolean;
 	/** Runs before every read: a strict lock's directory and link checks. */
 	readonly beforeRead: ((filePath: string) => Promise<void>) | undefined;
+	/** Runs on the file every read opens: a strict lock's private-file check. */
+	readonly checkFile: StoreFileCheck | undefined;
 	/** The store's mutations, each queued within the process and holding the lock. */
 	readonly mutations: <Config>(core: StoreCore<Config>) => LockedMutations<Config>;
 }

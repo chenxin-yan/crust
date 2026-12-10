@@ -88,7 +88,7 @@ A store that takes no lock is bundled without the locking code, the mutation que
 
 ### Strict lock
 
-`strictLock()` is for a file that must not lose an update and must stay private, such as credentials. It turns on three guarantees together: the file's lock is never taken from a process that may still run, the store file may not be a symbolic link, and its directory must be yours and not writable by anyone else.
+`strictLock()` is for a file that must not lose an update and must stay private, such as credentials. It turns on four guarantees together: the file's lock is never taken from a process that may still run, the store file may not be a symbolic link, the file must be yours and private, and its directory must be yours and not writable by anyone else.
 
 <include lang="ts">../../../examples/modules/store.ts#strict</include>
 
@@ -96,6 +96,7 @@ A store that takes no lock is bundled without the locking code, the mutation que
 - Otherwise a waiter retries until `strictLock({ timeout })` (40 seconds by default), then rejects with `LOCK`, carrying `details.path`, `details.verdict` (`alive`, `unknown`, or `dead`), `details.owner`, and `details.manualStep` (stop every process using the directory and keep new ones from starting, including on other machines or containers, before deleting the named file; if unsure, leave it in place).
 - A store file that is a symbolic link is refused with `PATH` (`details.reason: "symlink"`) by every operation on every platform, and nothing is read or written through it. Remove the link yourself.
 - On Unix, an existing directory must be a real directory owned by the current user that group and other users cannot write to. Otherwise every operation rejects with `PATH` (`details.reason: "directory"`): a mutation before creating any file in it, and `read()` before reading, since a file in a directory others can write to may have been put there by them. A directory others can only read, such as one a default store created with mode `0755`, is accepted, so a store with a strict lock can share your app's directory with its other stores: others could list the file names, not read or replace the files. A missing directory is created with mode `0700`.
+- On Unix, the store file it reads must be owned by the current user, and group and other users must have no permission bits on it; the owner's own bits are not checked. An operation that reads the file refuses any other with `PATH` (`details.reason: "file"`) before using its contents, and `safeRead()` resolves `{ status: "invalid", error }` with that error; `reset()`, and `write()` with `pruneUnknown`, read nothing, so they still remove or replace it. The check is on the file the store opens, so a file swapped in after a check is refused too. A file the store cannot open, such as root's `0600` file, is refused when its owner or permissions show it is not private; your own private file that cannot be read rejects with `IO`. The store does not change the mode for you: run `chmod 600` on a file restored from a backup with mode `0644` if it is yours, or delete it. Windows has no such check.
 - A strict lock implies `access: "private"`; combining it with any other `access` throws `DEFINITION`, as does a `timeout` that is not a finite number of at least 0.
 - Every process that opens the file must use `strictLock()`: `fileLock()` still takes the lock over after 10 seconds, and a store without a lock does not wait for it.
 
@@ -121,7 +122,7 @@ const store = createStore({
 });
 ```
 
-- `extension` names the file, without its dot. It cannot hold a path separator or start with a dot.
+- `extension` names the file, without its dot. It cannot hold a path separator or start with a dot. A file name that ends in `.lock` or `.lock.recover`, in any case, is rejected with `PATH`, as on Windows is one with trailing dots or spaces after it, or with a `:`, which names a stream of the file. Such a file belongs to another store's [lock](#locks). Before you upgrade, stop the processes that write a file kept at such a name and move it to a name the store accepts; the check cannot tell old data at a lock path from a lock.
 - `parse` must return an object: a file it throws on, or returns anything else for, rejects with `PARSE` and is left as it is. Its values need not be JSON; the store checks only the fields it declares. `stringify` receives a `StoreFileObject`: the fields that are set, and the [unknown keys](#unknown-keys) the store keeps, as `parse` returned them.
 - The [lock](#locks), the atomic replace, the 16 MiB limit and validation are the same as for JSON. A field converts text as it does for a JSON string, so a format that holds only text, such as INI, works: `"3"` in a number field reads as `3`.
 - Saving rewrites the file through `stringify`: comments and formatting in it are lost.
@@ -144,13 +145,20 @@ const auth = createStore({
   dirPath: configDir("my-cli"),
   name: "auth",
   fields: { token: { type: "string" } },
+  lock: strictLock(),
+});
+
+const history = createStore({
+  dirPath: configDir("my-cli"),
+  name: "history",
+  fields: { lastQuery: { type: "string" } },
   access: "private",
 });
 ```
 
-On Unix, `access: "private"` writes the file with mode `0600` and a parent directory the store creates with `0700`; an existing directory keeps its permissions. Pass `{ file, directory }` for custom bits. With the default `access`, a new file gets the umask default and an existing file keeps its mode, so a user's `chmod 600` survives writes. For credentials, use a [strict lock](#strict-lock), which also checks an existing directory.
+On Unix, `access: "private"` writes the file with mode `0600` and a parent directory the store creates with `0700`; an existing directory keeps its permissions. Pass `{ file, directory }` for custom bits. With the default `access`, a new file gets the umask default and an existing file keeps its mode, so a user's `chmod 600` survives writes, and the store tries to keep its owner (only root can give a file to another user). A store with a strict lock never does: the file it writes is always the current user's. A write that cannot inspect the existing file's owner and mode rejects with `IO` and leaves the file as it was. For credentials, use a [strict lock](#strict-lock), as `auth` does: its store is always private, and it also checks an existing directory and file.
 
-Windows uses inherited ACLs, so the bits are not enforced there, and a strict lock checks no directory owner or permissions. On Windows, a secret file is only as private as the ACLs of the per-user directory it is in, such as `%LOCALAPPDATA%`; do not rely on it like a `0600` file on Unix, and encrypt secrets that need more.
+Windows uses inherited ACLs, so the bits are not enforced there, and a strict lock checks no owner or permissions of the directory or the file. On Windows, a secret file is only as private as the ACLs of the per-user directory it is in, such as `%LOCALAPPDATA%`; do not rely on it like a `0600` file on Unix, and encrypt secrets that need more.
 
 ## Validation
 
@@ -176,6 +184,6 @@ try {
 }
 ```
 
-`CrustStoreError.code` is `PATH`, `PARSE`, `IO`, `VALIDATION`, `DEFINITION`, or `LOCK`; `.is(code)` narrows `details`. A `VALIDATION` error names the file in its message and in `details.path`, with one entry per field in `details.issues`. A strict lock's refusals are `PATH` with `details.reason` set to `"symlink"` or `"directory"`; `LOCK` means a strict lock was not acquired before its deadline.
+`CrustStoreError.code` is `PATH`, `PARSE`, `IO`, `VALIDATION`, `DEFINITION`, or `LOCK`; `.is(code)` narrows `details`. A `VALIDATION` error names the file in its message and in `details.path`, with one entry per field in `details.issues`. A strict lock's refusals are `PATH` with `details.reason` set to `"symlink"`, `"directory"`, or `"file"`; `LOCK` means a strict lock was not acquired before its deadline.
 
 Store has no encryption, migrations, or synchronous methods. The [package entry point](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/index.ts) lists every export.
