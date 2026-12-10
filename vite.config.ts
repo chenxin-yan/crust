@@ -109,6 +109,8 @@ export default defineConfig({
 					],
 					"crust/droppable-build-marker": "error",
 					"crust/no-process-is-tty": "error",
+					"crust/no-other-extension-id": "error",
+					"crust/no-other-extension-import": "error",
 				},
 			},
 			{
@@ -151,6 +153,8 @@ export default defineConfig({
 					"eslint/no-restricted-imports": "off",
 					"crust/droppable-build-marker": "off",
 					"crust/no-process-is-tty": "off",
+					"crust/no-other-extension-id": "off",
+					"crust/no-other-extension-import": "off",
 				},
 			},
 			{

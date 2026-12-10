@@ -1,6 +1,8 @@
 import { definePlugin } from "vite-plus/lint/plugins";
 
 import { droppableBuildMarker } from "./rules/droppable-build-marker.ts";
+import { noOtherExtensionId } from "./rules/no-other-extension-id.ts";
+import { noOtherExtensionImport } from "./rules/no-other-extension-import.ts";
 import { noProcessIsTty } from "./rules/no-process-is-tty.ts";
 
 /**
@@ -11,6 +13,8 @@ export default definePlugin({
 	meta: { name: "crust" },
 	rules: {
 		"droppable-build-marker": droppableBuildMarker,
+		"no-other-extension-id": noOtherExtensionId,
+		"no-other-extension-import": noOtherExtensionImport,
 		"no-process-is-tty": noProcessIsTty,
 	},
 });
