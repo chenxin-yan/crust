@@ -39,6 +39,11 @@ await new Crust("extension-cli")
 	.execute();
 `;
 
+// A program that reads only the error class: nothing a command needs may come with it.
+const ERROR_ENTRY_SOURCE = `import { CrustError } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+console.log(new CrustError("PARSE", "x").code);
+`;
+
 beforeAll(ensureDist);
 
 function runWithSnapshotEnv(bundlePath: string, snapshotPath: string) {
@@ -49,6 +54,20 @@ function runWithSnapshotEnv(bundlePath: string, snapshotPath: string) {
 	});
 	return { stdout: result.stdout, stderr: result.stderr, exitCode: result.status };
 }
+
+describe("a bundle that imports only CrustError", () => {
+	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
+	it("drops the values other modules create as they load", () => {
+		bundleBudget({
+			name: "CrustError only",
+			source: ERROR_ENTRY_SOURCE,
+			target: "node",
+			define: { __CRUST_BUILT__: "true" },
+			// The Context symbols, the output stream prototype, and the keys a snapshot reads.
+			absent: ["crust.defining", "crust.contextRuntime", "setPrototypeOf", "variadic"],
+		});
+	});
+});
 
 describe("finished Bun/Node bundle with the build marker", () => {
 	it("compiles out the snapshot protocol and dispatches the action", () => {
