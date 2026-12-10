@@ -4,7 +4,6 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { extraKeys, lineSink, unwrap } from "../../tests/helpers.ts";
 import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "../index.ts";
 import type { AnyCrust } from "../index.ts";
-import { definingOf } from "./context.ts";
 
 describe("defineExtension", () => {
 	const HELP = "acme:help";
@@ -13,16 +12,15 @@ describe("defineExtension", () => {
 			extension.flags({ verbose: { type: "boolean", default: options.verbose ?? false } }),
 	);
 
-	it("exposes the identity and builds frozen, normalized Extensions with default options", () => {
+	it("exposes the identity and builds frozen, normalized Extensions with default options", async () => {
 		expect(help.id).toBe(HELP);
 		const extension = help();
 		expect(extension.id).toBe(HELP);
 		expect(Object.isFrozen(extension)).toBe(true);
-		const data = definingOf(extension);
-		expect(Object.isFrozen(data)).toBe(true);
-		expect(Object.isFrozen(data.use)).toBe(true);
-		expect(data.flags.verbose?.default).toBe(false);
-		expect(definingOf(help({ verbose: true })).flags.verbose?.default).toBe(true);
+		const snapshot = await new Crust("app").extend(extension).snapshot();
+		expect(snapshot.flags.verbose?.default).toBe(false);
+		const verbose = await new Crust("app").extend(help({ verbose: true })).snapshot();
+		expect(verbose.flags.verbose?.default).toBe(true);
 		type _args = Expect<
 			Equal<Parameters<typeof help>, [options?: { readonly verbose?: boolean } | undefined]>
 		>;
@@ -52,7 +50,7 @@ describe("defineExtension", () => {
 		expect(sections?.[1]?.except).toEqual([HELP]);
 	});
 
-	it("keeps every step immutable and leaves earlier handles untouched", () => {
+	it("keeps every step immutable and leaves earlier handles untouched", async () => {
 		const logger = defineContext("logger").setup(() => "logger");
 		const empty = defineExtension(HELP);
 		const used = empty.use(logger);
@@ -62,18 +60,22 @@ describe("defineExtension", () => {
 		for (const handle of [empty, used, flagged]) {
 			expect(Object.isFrozen(handle)).toBe(true);
 		}
-		expect(definingOf(empty).use).toEqual([]);
-		expect(definingOf(empty).flags).toEqual({});
-		expect(definingOf(used).use).toEqual([logger]);
-		expect(definingOf(used).flags).toEqual({});
-		expect(Object.keys(definingOf(flagged).flags)).toEqual(["trace"]);
+		expect((await new Crust("app").extend(empty).snapshot()).flags).toEqual({});
+		// @ts-expect-error -- `used` demands logger, which nothing provides
+		await expect(new Crust("app").extend(used).snapshot()).rejects.toThrow(
+			'No provider for Context "logger"',
+		);
+		const provided = new Crust("app").provide(logger());
+		expect((await provided.extend(used).snapshot()).flags).toEqual({});
+		expect(Object.keys((await provided.extend(flagged).snapshot()).flags)).toEqual(["trace"]);
 	});
 
-	it("appends repeated collection calls in order", () => {
+	it("appends repeated collection calls in order", async () => {
 		const a = defineContext("a").setup(() => "a");
 		const b = defineContext("b").setup(() => "b");
 		const first = defineCommand("first", (cmd) => cmd);
 		const second = defineCommand("second", (cmd) => cmd);
+		const seen: Array<Array<string>> = [];
 		const extension = defineExtension(HELP)
 			.use(a)
 			.use(b)
@@ -82,12 +84,14 @@ describe("defineExtension", () => {
 			.flags({ one: { type: "boolean" } })
 			.flags({ two: { type: "string" } })
 			.add(first)
-			.add(second);
-		const data = definingOf(extension);
-		expect(data.use).toEqual([a, b]);
-		expect(data.provide.map((instance) => instance.name)).toEqual(["a", "b"]);
-		expect(Object.keys(data.flags)).toEqual(["one", "two"]);
-		expect(data.commands).toEqual([first, second]);
+			.add(second)
+			.preRun(({ ctx }) => void seen.push(Object.keys(ctx)));
+		const app = new Crust("app").extend(extension).action(() => {});
+		const snapshot = await app.snapshot();
+		expect(Object.keys(snapshot.flags)).toEqual(["one", "two"]);
+		expect(Object.keys(snapshot.subCommands)).toEqual(["first", "second"]);
+		await unwrap(app.run([]));
+		expect(seen).toEqual([["a", "b"]]);
 	});
 
 	it("replaces repeated lifecycle setters", async () => {
@@ -164,11 +168,7 @@ describe("defineExtension", () => {
 		});
 	});
 
-	it("snapshots contribution arrays and validates flags at the offending call", () => {
-		const commands = [defineCommand("child", (command) => command)];
-		const withCommands = defineExtension(HELP).add(...commands);
-		commands.length = 0;
-		expect(definingOf(withCommands).commands).toHaveLength(1);
+	it("validates flags at the offending call", () => {
 		const factory = defineExtension(HELP).factory((extension, short: string) =>
 			extension.flags({ verbose: { type: "boolean", short } }),
 		);
@@ -247,7 +247,6 @@ describe("defineExtension", () => {
 				seen.push("post");
 				type _flag = Expect<Equal<typeof flags.verbose, boolean | undefined>>;
 			});
-		expect(definingOf(logging).commands).toEqual([command]);
 		await unwrap(new Crust("app").extend(logging).run(["docs"]));
 		expect(seen).toEqual(["post"]);
 	});

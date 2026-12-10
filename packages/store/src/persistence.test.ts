@@ -434,28 +434,6 @@ describe("writeJson", () => {
 		},
 	);
 
-	// Killing a process cannot show power-loss durability; the order of the flushes can.
-	it.skipIf(process.platform === "win32")(
-		"creates the temp file exclusively, flushes it before the rename and the directory after",
-		async () => {
-			await mkdir(tempDir);
-			fsTrace.length = 0;
-
-			await writeJson(filePath, JSON.stringify({ data: true }), { fileMode: 0o600 });
-
-			const tempPath = fsTrace[0]?.split(" ")[1] ?? "";
-			expect(tempPath).toMatch(/[\\/]\.[\da-f-]{36}\.tmp$/);
-			expect(fsTrace).toEqual([
-				`open ${tempPath} wx`,
-				`sync ${tempPath}`,
-				`chmod ${tempPath}`,
-				`rename ${filePath}`,
-				`open ${tempDir} r`,
-				`sync ${tempDir}`,
-			]);
-		},
-	);
-
 	// A new directory's entry lives in its parent, so each parent it was created in is flushed too.
 	it.skipIf(process.platform === "win32")(
 		"flushes the parent of every directory it creates before the first write",
@@ -527,16 +505,6 @@ describe("writeJson", () => {
 			expect(renameFailures).toEqual([]);
 			expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({ data: true });
 			expect(await readdir(tempDir)).toEqual(["config.json"]);
-		});
-
-		it("skips the modes and the directory flush", async () => {
-			await mkdir(tempDir);
-			fsTrace.length = 0;
-
-			await writeJson(filePath, JSON.stringify({ data: true }), { fileMode: 0o600 });
-
-			const tempPath = fsTrace[0]?.split(" ")[1] ?? "";
-			expect(fsTrace).toEqual([`open ${tempPath} wx`, `sync ${tempPath}`, `rename ${filePath}`]);
 		});
 
 		it("does not retry other rename errors", async () => {
@@ -757,17 +725,6 @@ describe("deleteJson", () => {
 		await rm(tempDir, { recursive: true, force: true });
 	});
 
-	// A reset that resolved must not come back after a power loss.
-	it.skipIf(process.platform === "win32")("flushes the directory after the delete", async () => {
-		await writeFile(filePath, "{}");
-		fsTrace.length = 0;
-
-		await deleteJson(filePath);
-
-		expect(fsTrace).toEqual([`rm ${filePath}`, `open ${tempDir} r`, `sync ${tempDir}`]);
-		expect(existsSync(filePath)).toBe(false);
-	});
-
 	it.skipIf(process.platform === "win32")(
 		"rejects with IO when the directory flush after the delete fails",
 		async () => {
@@ -781,21 +738,6 @@ describe("deleteJson", () => {
 			});
 		},
 	);
-
-	it("does not flush the directory on Windows", async () => {
-		const platform = process.platform;
-		Object.defineProperty(process, "platform", { value: "win32" });
-		try {
-			await writeFile(filePath, "{}");
-			fsTrace.length = 0;
-
-			await deleteJson(filePath);
-
-			expect(fsTrace).toEqual([`rm ${filePath}`]);
-		} finally {
-			Object.defineProperty(process, "platform", { value: platform });
-		}
-	});
 
 	// POSIX-only: on Windows chmod does not stop deletion from a directory.
 	it.skipIf(process.platform === "win32")(

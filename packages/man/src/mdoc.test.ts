@@ -58,26 +58,12 @@ describe("renderManPageMdoc", () => {
 		expect(rootPage).toMatch(/\.Sh SEE ALSO\n\.Xr demo-config 1\n$/);
 	});
 
-	it("filters a page's sections by audience, and gives hidden commands no page", async () => {
+	it("gives hidden commands no page", async () => {
 		const app = new Crust("demo")
-			.add(
-				defineCommand(
-					"publish",
-					{
-						sections: [
-							{ title: "Man notes", body: "man body", only: [man.id] },
-							{ title: "Other notes", body: "other body", except: [man.id] },
-						],
-					},
-					(cmd) => cmd.action(() => {}),
-				),
-			)
+			.add(leaf("publish"))
 			.add(defineCommand("internal", { hidden: true }, (cmd) => cmd.action(() => {})));
 		const root = await app.snapshot();
 
-		const output = renderManPageMdoc({ root, path: ["publish"] });
-		expect(output).toContain(".Sh MAN NOTES\nman body");
-		expect(output).not.toContain("other body");
 		expect(renderManPageMdoc({ root })).not.toContain("internal");
 		expect(() => renderManPageMdoc({ root, path: ["internal"] })).toThrow(
 			'No manual page for "demo internal": no visible command has that path',

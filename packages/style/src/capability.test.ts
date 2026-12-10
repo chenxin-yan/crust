@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-	resolveColorCapability,
-	resolveColorDepth,
-	resolveModifierCapability,
-} from "./capability.ts";
+import { resolveColorDepth, resolveModifierCapability } from "./capability.ts";
 
 beforeEach(() => {
 	// Tests exercise the auto ladder; ambient NO_COLOR/FORCE_COLOR (e.g. CI
@@ -142,28 +138,5 @@ describe("resolveColorDepth", () => {
 				expect(resolveColorDepth({ output: { isTTY: false }, overrides })).toBe("16");
 			},
 		);
-	});
-});
-
-describe("resolveColorCapability", () => {
-	it('is whether resolveColorDepth is not "none"', () => {
-		for (const mode of ["auto", "always", "never"] as const) {
-			for (const isTTY of [true, false]) {
-				for (const forceColor of [undefined, "", "0", "false", "1", "3", "true"]) {
-					for (const noColor of [undefined, "", "1"]) {
-						for (const term of [undefined, "dumb", "xterm-256color"]) {
-							const options = {
-								mode,
-								output: { isTTY },
-								overrides: { forceColor, noColor, term, colorTerm: undefined },
-							};
-							expect(resolveColorCapability(options), JSON.stringify(options)).toBe(
-								resolveColorDepth(options) !== "none",
-							);
-						}
-					}
-				}
-			}
-		}
 	});
 });

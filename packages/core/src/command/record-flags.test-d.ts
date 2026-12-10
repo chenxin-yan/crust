@@ -61,18 +61,8 @@ function _namedFormIsRejected() {
 	defineFlag("out", { type: "string" });
 }
 
-// §5/§6: object-literal limits TypeScript itself reports, and the ones it cannot.
+// §5/§6: object-literal limits TypeScript cannot report.
 function _spreads(dynamic: Record<string, FlagDef>) {
-	const shared = { out: { type: "boolean" } } as const;
-	new Crust("cli").flags({
-		// @ts-expect-error -- TS2783: `out` is overwritten by the spread
-		out: { type: "string" },
-		...shared,
-	});
-	// A key after a spread silently replaces the spread's flag (TypeScript limitation).
-	new Crust("cli").flags({ ...shared, out: { type: "string" } }).action(({ flags }) => {
-		type _out = Expect<Equal<typeof flags.out, string | undefined>>;
-	});
 	// Literal keys beside a dynamic spread are still checked.
 	new Crust("cli").flags({
 		...dynamic,

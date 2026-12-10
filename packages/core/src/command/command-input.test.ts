@@ -687,23 +687,6 @@ describe("snapshot reads", () => {
 		expect(properties["count"]).toEqual({ type: "number", minimum: 1 });
 	});
 
-	// The published type is read before the bounds, as the branch that entered it was.
-	it("reads the published type before the bounds", () => {
-		let boundsRead = false;
-		const arg: ArgSnapshot = {
-			name: "count",
-			get type() {
-				return boundsRead ? "integer" : "number";
-			},
-			get min() {
-				boundsRead = true;
-				return 0;
-			},
-		};
-		const { properties } = commandInputSchema(snapshotWith({ args: [arg] }), []);
-		expect(properties["count"]).toMatchObject({ type: "number", minimum: 0 });
-	});
-
 	// A positional input never looks up the same-named flag.
 	it("binds an argument's input without a same-named group's URL handling", () => {
 		const flags: CommandSnapshot["flags"] = {

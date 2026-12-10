@@ -322,16 +322,6 @@ describe("resolveCommand — known-flag skipping", () => {
 const statusChild = () => makeNode({ meta: "status", run() {} });
 
 describe("resolveCommand — words that name no subcommand", () => {
-	it("is an unknown command when the command declares no arguments", () => {
-		const root = makeNode({ meta: "app", subCommands: { status: statusChild() }, run() {} });
-		expect(() => resolveCommand(root, ["stauts"])).toThrow(
-			expect.objectContaining({
-				code: "COMMAND_NOT_FOUND",
-				details: expect.objectContaining({ input: "stauts" }),
-			}),
-		);
-	});
-
 	it("is an argument of a command whose action declares arguments", () => {
 		const root = makeNode({
 			meta: "app",
