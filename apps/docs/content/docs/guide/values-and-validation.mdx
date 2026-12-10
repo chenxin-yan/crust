@@ -52,7 +52,7 @@ deploying to the default region
 `parse` takes the raw string and its return type becomes the action value. Here it returns `string[]`, and the flag is neither required nor defaulted, so the action receives `string[] | undefined`.
 
 - Only `type: "string"` definitions accept `parse`.
-- It runs after `choices` is checked, once per value for `multiple` and `variadic`, and on a declared `default` too.
+- It runs after `choices` is checked, once per value for `multiple` and `variadic`, and on a declared `default` too. When the command line fails to parse, a flag's supplied values may be converted again for [`onError` hooks](/docs/api/errors#rendering-in-execute), so don't rely on `parse` for a once-only side effect.
 - To reject a value, throw; the error is reported as `Failed to parse --regions: <message>`.
 
 ## Schema-backed definitions

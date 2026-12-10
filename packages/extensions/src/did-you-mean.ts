@@ -1,7 +1,7 @@
 import { CrustError, defineExtension } from "@crustjs/core";
 import type { ExtensionFactory } from "@crustjs/core";
 
-import { renderHelpFor } from "./help.ts";
+import { renderHelp } from "./help.ts";
 import { jsonRequested } from "./json.ts";
 import { withTypedColorFlag } from "./no-color.ts";
 
@@ -39,8 +39,18 @@ export const didYouMean: ExtensionFactory<[options?: DidYouMeanOptions]> =
 					return undefined;
 				}
 				return () =>
-					reportUnknownCommand(error, context, mode, (command, path) =>
-						withTypedColorFlag(context, () => renderHelpFor(context.stdout, command, path)),
+					reportUnknownCommand(
+						error,
+						context,
+						mode === "help"
+							? (command, path) =>
+									withTypedColorFlag(context, () =>
+										renderHelp(command, path, {
+											columns: context.stdout.columns,
+											output: context.stdout,
+										}),
+									)
+							: undefined,
 					);
 			}
 			if (error.is("PARSE") && error.details?.reason === "unknown-flag") {

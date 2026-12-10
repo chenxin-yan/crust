@@ -2,10 +2,10 @@ import { contextRuntimeIn, emptyContextBag } from "../api/context-keys.ts";
 import type { BindTextInput, ExtensionContext } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
-import { sourceRecord } from "../parsing/parser.ts";
+import { recoverArgvFlags, sourceRecord } from "../parsing/parser.ts";
 import type { Awaitable } from "../types.ts";
 import type { AnyCommandDefinition } from "./crust.ts";
-import { parseCommandArgv, lazySnapshots } from "./dispatch.ts";
+import { argvFailures, parseCommandArgv, lazySnapshots } from "./dispatch.ts";
 import type { PreparedInvocation } from "./invocation.ts";
 import type { InvocationOutput } from "./io.ts";
 import { commandPathOf } from "./node.ts";
@@ -228,6 +228,7 @@ function noopBindText(
 
 /** The context onError hooks see for a failure before dispatch built one. */
 function unavailableExtensionContext(
+	error: CaughtError,
 	argv: ReadonlyArray<string>,
 	prepared: PreparedInvocation,
 	output: InvocationOutput,
@@ -238,13 +239,23 @@ function unavailableExtensionContext(
 		contextRuntimeIn(
 			prepared.extensions.flatMap((extension) => extension.use),
 		)?.unavailableContext() ?? emptyContextBag();
-	// Routing is pure, so redoing it recovers the command whose argv failed to parse.
+	// Routing is pure, so redoing it recovers the command whose argv failed to parse; a word
+	// that names no subcommand ends it at the last command it matched.
 	let route: CommandRoute | undefined;
 	try {
-		route = resolveCommand(prepared.rootNode, argv);
+		route = resolveCommand(prepared.rootNode, argv, false, true);
 	} catch {
-		// Routing itself failed: the root stands in, as documented on `ExtensionContext.command`.
+		// A command on the route cannot be built: the root stands in.
 	}
+	// What the command line still gave, read now, before any hook runs, and only when routing or
+	// reading argv is what failed.
+	const given =
+		route &&
+		error instanceof CrustError &&
+		(error.is("PARSE") || error.is("COMMAND_NOT_FOUND")) &&
+		argvFailures.has(error)
+			? recoverArgvFlags(route.command, route.argv)
+			: undefined;
 	const snapshots = lazySnapshots(
 		prepared,
 		route?.command ?? prepared.rootNode,
@@ -254,7 +265,7 @@ function unavailableExtensionContext(
 		route ? [...route.commandPath] : [prepared.rootNode.meta.name],
 	);
 	return Object.freeze({
-		argv: [...argv],
+		argv,
 		get rootCommand() {
 			return snapshots.rootCommand();
 		},
@@ -267,8 +278,8 @@ function unavailableExtensionContext(
 		parseCommandArgv: (path, commandArgv) =>
 			parseCommandArgv(prepared.rootNode, path, commandArgv, snapshots.at),
 		args: Object.freeze({}),
-		flags: Object.freeze({}),
-		sources: Object.freeze({ args: sourceRecord([]), flags: sourceRecord([]) }),
+		flags: given?.flags ?? Object.freeze({}),
+		sources: given?.sources ?? Object.freeze({ args: sourceRecord([]), flags: sourceRecord([]) }),
 		signal,
 		stdin: output.io.stdin,
 		stdout: output.io.stdout,
@@ -297,7 +308,8 @@ export async function renderFailure(
 	// Built only when an onError hook is there to read it.
 	const context =
 		extensionContext ??
-		(() => (fallbackContext ??= unavailableExtensionContext(argv, prepared, output, signal)));
+		(() =>
+			(fallbackContext ??= unavailableExtensionContext(error, argv, prepared, output, signal)));
 
 	try {
 		// Every hook sees the error before anything prints it; the first function returned prints.

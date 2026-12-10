@@ -1374,6 +1374,20 @@ describe("Invocation pipeline — per-invocation state", () => {
 		expect(seen).toEqual([["original"]]);
 	});
 
+	it("gives hooks the path run() started with", async () => {
+		const path: ["deploy"] = ["deploy"];
+		const seen: Array<ReadonlyArray<string>> = [];
+		const app = new Crust("app")
+			.extend(defineExtension("observe").postRun((context) => void seen.push(context.argv)))
+			.command("deploy", (command) =>
+				command.action(() => {
+					path.splice(0);
+				}),
+			);
+		await app.run(path);
+		expect(seen).toEqual([["deploy"]]);
+	});
+
 	it("keeps a stream's write, isTTY and columns off its own keys, and read-only", async () => {
 		const copies: Array<object> = [];
 		const thrown: Array<unknown> = [];

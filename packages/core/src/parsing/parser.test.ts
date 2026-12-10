@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 
 import type { StandardSchema } from "@crustjs/utils/schema";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { makeNode, messageOf, unwrap } from "../../tests/helpers.ts";
 import type { ExtensionDefaults } from "../api/extension.ts";
@@ -9,7 +9,13 @@ import { Crust } from "../command/crust.ts";
 import { createCommandNode } from "../command/node.ts";
 import { CrustError } from "../errors.ts";
 import type { FlagsDef } from "../types.ts";
-import { parseArgs, parseStructured, parseValue, validateParsed } from "./parser.ts";
+import {
+	parseArgs,
+	parseStructured,
+	parseValue,
+	recoverArgvFlags,
+	validateParsed,
+} from "./parser.ts";
 
 /** Surface a deferred value error the way the invocation's terminal step does. */
 function parseAndValidate(...[command, argv, env]: Parameters<typeof parseArgs>): void {
@@ -1740,5 +1746,56 @@ describe("argv reads", () => {
 		const parsed = parseArgs(makeNode({ meta: "test", flags: { name: { type: "string" } } }), argv);
 		expect(parsed.flags["name"]).toBe("value");
 		expect(reads).toBe(1);
+	});
+});
+
+describe("recoverArgvFlags", () => {
+	const node = makeNode({
+		meta: "test",
+		args: [{ name: "words", type: "string", variadic: "passthrough" }],
+		flags: {
+			verbose: { type: "boolean", short: "v" },
+			help: { type: "boolean", short: "h" },
+			port: { type: "number", env: "RECOVER_PORT", default: 80 },
+			tags: { type: "string", multiple: true, delimiter: "," },
+		},
+	});
+	const recovered = (argv: Array<string>) => {
+		const { flags, sources } = recoverArgvFlags(node, argv);
+		return { flags: { ...flags }, sources: { ...sources.flags } };
+	};
+
+	it("skips a malformed token whole and reads the flags around it", () => {
+		expect(recovered(["-v", "--bogus", "--tags", "a,b", "-xh", "--help=1", "--no-port"])).toEqual({
+			flags: { verbose: true, tags: ["a", "b"] },
+			sources: { verbose: "argv", tags: "argv" },
+		});
+		expect(recovered(["--bogus", "-vh"]).flags).toEqual({ verbose: true, help: true });
+	});
+
+	it("reads a word refused as a value as a token of its own", () => {
+		expect(recovered(["--port", "--help"]).flags).toEqual({ help: true });
+		expect(recovered(["--port"]).flags).toEqual({});
+	});
+
+	it("leaves out a value that fails conversion, environment values, and defaults", () => {
+		vi.stubEnv("RECOVER_PORT", "8080");
+		try {
+			expect(recovered(["--port", "nope", "-v"])).toEqual({
+				flags: { verbose: true },
+				sources: { verbose: "argv" },
+			});
+			expect(recovered(["--bogus", "-v"])).toEqual({
+				flags: { verbose: true },
+				sources: { verbose: "argv" },
+			});
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	it("reads no flag after `--` or the first passthrough word", () => {
+		expect(recovered(["--bogus", "--", "--help"]).flags).toEqual({});
+		expect(recovered(["--bogus", "tool", "--help"]).flags).toEqual({});
 	});
 });

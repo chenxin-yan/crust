@@ -897,14 +897,24 @@ function addFlagValue(
 
 /**
  * Split argv into positionals and canonical flag values, in argv order.
- * Strict: the first malformed flag token throws.
+ * Strict: the first malformed flag token throws. Lenient, for {@link recoverArgvFlags}: a
+ * malformed token is skipped whole, and a word refused as a flag's value is read as a token
+ * of its own.
  */
-function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>) {
+function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>, lenient: boolean) {
 	const positionals: Array<string> = [];
 	const flagValues: Record<string, ArgvFlagValue | undefined> = {};
 	const passthrough = command.args.at(-1)?.variadic === "passthrough";
 	const words = argv.entries();
-	for (const [index, arg] of words) {
+	// A word a lenient read refused as a flag's value. Carried, not read again: argv is read once per element.
+	let refused: IteratorResult<[number, string]> | undefined;
+	for (let word = words.next(); !word.done; word = refused ?? words.next()) {
+		refused = undefined;
+		const [index, arg] = word.value;
+		// A hole in a sparse argv: a strict read stops at the bad token before one, a lenient read reads on.
+		if (lenient && arg === undefined) {
+			continue;
+		}
 		// POSIX guideline 10: every token after the first `--` is an operand
 		// (https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap12.html#tag_12_02).
 		if (arg === "--") {
@@ -928,12 +938,15 @@ function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>) {
 			continue;
 		}
 		if (token instanceof CrustError) {
+			if (lenient) {
+				continue;
+			}
 			throw token;
 		}
-		for (const { spelling, value } of token.occurrences) {
-			addFlagValue(flagValues, spelling, value);
-		}
 		if (!token.pending) {
+			for (const { spelling, value } of token.occurrences) {
+				addFlagValue(flagValues, spelling, value);
+			}
 			continue;
 		}
 
@@ -946,12 +959,20 @@ function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>) {
 		// is a value, and so is a negative number for a numeric flag.
 		const negative = (type === "number" || type === "integer") && DECIMAL.test(value ?? "");
 		if (value === undefined || (value.length > 1 && value.startsWith("-") && !negative)) {
+			if (lenient) {
+				refused = following;
+				continue;
+			}
 			const hint =
 				value === undefined ? "" : `; to pass a value starting with "-", write --${flag}=<value>`;
 			throw new CrustError("PARSE", `Missing value for flag "--${flag}"${hint}`, {
 				flag,
 				reason: "missing-value",
 			});
+		}
+		// Only now: a lenient read drops a cluster missing its last short's value whole.
+		for (const occurrence of token.occurrences) {
+			addFlagValue(flagValues, occurrence.spelling, occurrence.value);
 		}
 		addFlagValue(flagValues, token.pending, value);
 	}
@@ -1187,7 +1208,7 @@ export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = Flag
 	argv: Array<string>,
 	env: FlagEnvironment = process.env,
 ): ArgvParseResult<A, F> {
-	const tokens = tokenizeArgv(command, argv);
+	const tokens = tokenizeArgv(command, argv, false);
 	const { separatorIndex, flagValues } = tokens;
 	// An `"afterDoubleDash"` argument reads the tokens after `--`; the others read the ones before it.
 	const lastArg = command.args.at(-1);
@@ -1246,6 +1267,43 @@ export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = Flag
 		...(suppliedArgs.size > 0 && { suppliedArgs }),
 		sources,
 		...(valueErrors.size > 0 && { valueErrors }),
+	};
+}
+
+/**
+ * The flags a command line gave, for `onError` after routing or {@link parseArgs} failed on it:
+ * each flag argv supplied whose value converts, under its canonical name, with `argv` as its
+ * source. A malformed token gives nothing, and neither does a value that fails conversion.
+ * Positionals, environment fallbacks, and defaults are not resolved, so no definition the
+ * command line did not name runs its `parse`.
+ */
+export function recoverArgvFlags(
+	command: CommandNode,
+	argv: ReadonlyArray<string>,
+): Pick<ArgvParseResult, "flags" | "sources"> {
+	// No environment: only the delimiter splitting of what argv gave.
+	const given = applyEnvAndDelimiter(
+		command.effectiveFlags,
+		tokenizeArgv(command, argv, true).flagValues,
+		{},
+	);
+	const flags: Record<string, ParsedFlagValue> = {};
+	const sources: Array<[string, ValueSource]> = [];
+	for (const [name, def] of flagEntries(command.effectiveFlags)) {
+		const value = Object.hasOwn(given, name) ? given[name] : undefined;
+		if (value === undefined) {
+			continue;
+		}
+		try {
+			flags[name] = coerceFlagValue(name, def, value);
+			sources.push([name, "argv"]);
+		} catch {
+			// As a skipped token: the failure being reported is the one that stopped the invocation.
+		}
+	}
+	return {
+		flags: Object.freeze(flags),
+		sources: Object.freeze({ args: sourceRecord([]), flags: sourceRecord(sources) }),
 	};
 }
 

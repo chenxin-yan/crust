@@ -221,6 +221,7 @@ export function resolveCommand(
 	command: CommandNode,
 	argv: ReadonlyArray<string>,
 	hint = false,
+	lenient = false,
 ): CommandRoute {
 	const path: [string, ...Array<string>] = [command.meta.name];
 	const commands = [command];
@@ -289,6 +290,9 @@ export function resolveCommand(
 			break;
 		}
 
+		if (lenient) {
+			break;
+		}
 		throw commandNotFound(current, candidate, path);
 	}
 

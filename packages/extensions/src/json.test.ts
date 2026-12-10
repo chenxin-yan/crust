@@ -531,6 +531,20 @@ describe("json", () => {
 		expect((await captureExecute(app, argv)).stderr).toBe('Error: Unknown flag "--unknown"\n');
 	});
 
+	it("leaves an argv syntax error as text when --json is a passthrough argument", async () => {
+		const app = new Crust("app")
+			.extend(json())
+			.command("exec", (cmd) =>
+				cmd.args({ name: "words", type: "string", variadic: "passthrough" }).action(() => {}),
+			);
+
+		expect(await captureExecute(app, ["exec", "--bogus", "tool", "--json"])).toEqual({
+			stdout: "",
+			stderr: 'Error: Unknown flag "--bogus"\n',
+			exitCode: 2,
+		});
+	});
+
 	it("leaves an action's PARSE error as text when --json was a passthrough argument", async () => {
 		const app = new Crust("app").extend(json()).command("exec", (cmd) =>
 			cmd.args({ name: "words", type: "string", variadic: "passthrough" }).action(() => {

@@ -305,6 +305,22 @@ describe("didYouMean", () => {
 		});
 	});
 
+	it("prints JSON for an unknown nested command under a root that takes passthrough words", async () => {
+		const app = new Crust("app")
+			.extend(didYouMean(), json())
+			.args({ name: "words", type: "string", variadic: "passthrough" })
+			.command("math", (m) => m.add(defineCommand("add", (c) => c.action(() => {}))))
+			.action(() => {});
+
+		const { stderr, exitCode } = await captureExecute(app, ["math", "ad", "--json"]);
+
+		expect(JSON.parse(stderr)).toMatchObject({
+			code: "COMMAND_NOT_FOUND",
+			message: 'Unknown command "ad". Did you mean "add"?',
+		});
+		expect(exitCode).toBe(2);
+	});
+
 	it("suggests once when an application throws the same error again", async () => {
 		const parent = await new Crust("app")
 			.add(defineCommand("deploy", (c) => c.action(() => {})))

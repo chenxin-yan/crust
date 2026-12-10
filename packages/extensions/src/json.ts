@@ -1,5 +1,5 @@
 import { CrustError, defineExtension } from "@crustjs/core";
-import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
+import type { ExtensionContext, ExtensionFactory, NoKeys, ParsedFlagValue } from "@crustjs/core";
 import { errorCode, jsonErrorDetails, stringifyJsonValue } from "@crustjs/utils/json";
 
 const jsonFlags = {
@@ -57,22 +57,21 @@ const flushHeld = /* @__PURE__ */ new WeakMap<ExtensionContext, () => void>();
 /** Invocations whose bound `--json` selected the JSON renderer. */
 const rendering = /* @__PURE__ */ new WeakSet<ExtensionContext>();
 
-/** Whether `--json` is its own word before any `--` in `argv`. */
-function typedJson(argv: ReadonlyArray<string>): boolean {
-	const end = argv.indexOf("--");
-	return (end === -1 ? argv : argv.slice(0, end)).includes("--json");
-}
-
 /**
  * Whether `json()` renders this invocation's failure: its bound `--json` selected JSON, or the
- * failure came before flags were bound and `--json` was typed before any `--` with `json()`
+ * failure came before flags were bound and the command line gave `--json` with `json()`
  * installed. `didYouMean()` leaves an unknown command to `json()` then, whatever the `.extend()` order.
  */
 export function jsonRequested(ctx: ExtensionContext): boolean {
 	if (flushHeld.has(ctx)) {
 		return rendering.has(ctx);
 	}
-	return typedJson(ctx.argv) && ctx.rootCommand.flags.json?.extension === JSON_ID;
+	const flags: Readonly<Record<string, ParsedFlagValue>> = ctx.flags;
+	return (
+		flags.json === true &&
+		ctx.sources.flags.json === "argv" &&
+		ctx.rootCommand.flags.json?.extension === JSON_ID
+	);
 }
 
 /**
@@ -91,7 +90,7 @@ export function jsonRequested(ctx: ExtensionContext): boolean {
  * was rendered, or while a cancellation unwinds, is written to stderr as one
  * `{"type":"cleanup","error":…}` line. A `PARSE` or `COMMAND_NOT_FOUND` error that
  * stops the invocation before the flag is read is written to stderr as JSON too when
- * `--json` was typed before any `--`. An error that is not a `CrustError` prints its
+ * the command line gave `--json`, as Core reads flags: not after `--` or as a passthrough argument. An error that is not a `CrustError` prints its
  * `code` beside its message when that is an identifier-like string. Exit codes are unchanged. Adds a "JSON output" section to the root
  * command's documentation saying so.
  *
@@ -199,8 +198,7 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 				) {
 					return undefined;
 				}
-				// shortcut: on a `PARSE` failure before binding, a `--json` meant for a passthrough argument also selects JSON here, since the hook cannot see where passthrough starts; upgrade if Core reports that boundary.
-				if (!typedJson(ctx.argv)) {
+				if (ctx.flags.json !== true || ctx.sources.flags.json !== "argv") {
 					return undefined;
 				}
 				return () => ctx.stderr(JSON.stringify(error.toJSON()));

@@ -19,6 +19,12 @@ const HELP = "crust:help";
 export interface RenderHelpOptions {
 	/** Terminal width that descriptions wrap to; they do not wrap when absent. */
 	readonly columns?: number | undefined;
+	/**
+	 * The stream the help is written to, such as `process.stderr` or an invocation's `stdout`: its
+	 * `isTTY` decides whether the text goes to a terminal, in place of `process.stdout`'s, and only
+	 * `true` counts. The color environment variables, such as `FORCE_COLOR`, still apply.
+	 */
+	readonly output?: { readonly isTTY?: boolean | undefined } | undefined;
 }
 
 /**
@@ -32,19 +38,23 @@ export async function renderHelp(
 	options?: RenderHelpOptions,
 ): Promise<string> {
 	const { renderHelpText } = await import("./help-render.ts");
-	return renderHelpText(command, path, HELP, options?.columns, undefined);
+	const output = options?.output;
+	// A given stream that reports no `isTTY`, as a redirected Node.js stream does, is no terminal.
+	return renderHelpText(
+		command,
+		path,
+		HELP,
+		options?.columns,
+		output === undefined ? undefined : output.isTTY === true,
+	);
 }
 
 const helpFlags = {
 	help: { type: "boolean", short: "h", description: "Show help" },
 } as const;
 
-/**
- * Help styled and wrapped for `stdout`, the stream it is about to be written to. `--help`, the
- * `help` command and `didYouMean()` all print through this, so they agree; {@link renderHelp} has
- * no stream and follows `process.stdout`.
- */
-export async function renderHelpFor(
+/** Help styled and wrapped for `stdout`, the stream it is about to be written to. */
+async function renderHelpFor(
 	stdout: ExtensionContext["stdout"],
 	command: CommandSnapshot,
 	path: ReadonlyArray<string>,
@@ -92,7 +102,7 @@ export interface HelpOptions {
 /**
  * Adds `-h` / `--help` to every command, prints a command's help when it has no
  * action, and prints the help of the command a mistyped flag was given to when
- * `-h` or `--help` is its own word before `--`, keeping the usage-error exit code.
+ * the command line also gave `-h` or `--help`, keeping the usage-error exit code.
  */
 export interface HelpExtension {
 	(
@@ -116,12 +126,13 @@ const helpFactory: ExtensionFactory<
 		.handle("help", showHelp, { eager: true })
 		.noAction(showHelp)
 		.onError((error, context) => {
-			if (!(error instanceof CrustError) || error.code !== "PARSE") {
-				return undefined;
-			}
-			const end = context.argv.indexOf("--");
-			const words = end === -1 ? context.argv : context.argv.slice(0, end);
-			if (!words.includes("-h") && !words.includes("--help")) {
+			// The source too: a `help` an Extension bound is not one the person typed.
+			if (
+				!(error instanceof CrustError) ||
+				error.code !== "PARSE" ||
+				context.flags.help !== true ||
+				context.sources.flags.help !== "argv"
+			) {
 				return undefined;
 			}
 			return () => withTypedColorFlag(context, () => showHelp(context));

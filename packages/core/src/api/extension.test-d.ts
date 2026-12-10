@@ -327,14 +327,16 @@ function _positionalCallbacks() {
 			const _flagsTrace = flags.trace;
 		})
 		.use(logger)
-		.flags({ trace: { type: "boolean" } })
+		.flags({ trace: { type: "boolean" }, verbose: { type: "count" } })
 		.preRun(async ({ ctx, flags }) => {
 			const _logger: string = await ctx.logger;
 			type _trace = Expect<Equal<typeof flags.trace, boolean | undefined>>;
+			type _verbose = Expect<Equal<typeof flags.verbose, number>>;
 		})
 		.onError((_error, { flags }) => {
-			// A routing failure leaves `onError` no parsed flags, so each may be absent.
+			// After a routing or argv syntax failure `onError` has only the flags argv gave, so each may be absent.
 			type _trace = Expect<Equal<typeof flags.trace, boolean | undefined>>;
+			type _verbose = Expect<Equal<typeof flags.verbose, number | undefined>>;
 		});
 }
 

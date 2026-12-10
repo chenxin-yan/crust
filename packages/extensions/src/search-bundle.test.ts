@@ -24,6 +24,7 @@ it("bundles the search ranking only into a CLI that extends search()", () => {
 		target: "bun",
 		define,
 		absent: [RANKING, RENDERER],
+		present: ["Usage:"],
 	});
 
 	const withSearch = bundleBudget({

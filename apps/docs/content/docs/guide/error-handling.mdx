@@ -120,8 +120,8 @@ Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
 
 - The hook prints only stacks, not other fields of the errors: a field such as a failed request's headers can hold a token. A `cause` cycle prints each error once.
 - The hook skips cancellations, so Ctrl+C stays silent with `--debug`.
-- Failures to route or parse argv, such as an unknown flag, reach `onError` before flags are parsed, so they print only the message.
-- A failure the hook prints skips the renderer's `error`: under [`--json`](/docs/modules/extensions/json), `--debug` prints the stack instead of the JSON error line.
+- `--debug` on a command line that fails to route or parse, such as one with an unknown flag, prints that failure's stack too: `onError` then gets the flags the line gave, without environment values or defaults.
+- A failure the hook prints skips the renderer's `error`: under [`--json`](/docs/modules/extensions/json), `--debug` prints the stack instead of the JSON error line. On a line that fails to route or parse, `json()` prints from its own `onError` hook, so the Extension registered first wins: `.extend(debug, json())` prints the stack, `.extend(json(), debug)` JSON.
 
 ## Quiet output
 
