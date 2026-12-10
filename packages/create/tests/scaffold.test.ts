@@ -1,6 +1,8 @@
+import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
 	existsSync,
+	linkSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -381,6 +383,46 @@ describe("scaffold", () => {
 			}
 			expect(existsSync(join(destDir, "file.txt"))).toBe(false);
 		});
+
+		it("'overwrite' refuses a hard-linked file in a dry run as well; 'replace' unlinks it", async () => {
+			const sentinel = join(tempDir, "sentinel.txt");
+			writeFileSync(sentinel, "original");
+			linkSync(sentinel, join(destDir, "file.txt"));
+
+			for (const dryRun of [true, false]) {
+				await expect(scaffoldCopyDir({ conflict: "overwrite", dryRun })).rejects.toThrow(
+					"not a regular file with a single link",
+				);
+			}
+			expect(readFileSync(sentinel, "utf8")).toBe("original");
+
+			await scaffoldCopyDir({ conflict: "replace" });
+			expect(readOutputFile("file.txt")).toBe("new content");
+			expect(readFileSync(sentinel, "utf8")).toBe("original");
+		});
+
+		// Dry run only: a real write past a broken check would block opening the FIFO, not fail.
+		it.skipIf(process.platform === "win32")(
+			"'overwrite' refuses a FIFO, which a write would block on, in a dry run",
+			async () => {
+				expect(spawnSync("mkfifo", [join(destDir, "file.txt")]).status).toBe(0);
+
+				await expect(scaffoldCopyDir({ conflict: "overwrite", dryRun: true })).rejects.toThrow(
+					"not a regular file with a single link",
+				);
+			},
+		);
+
+		it.each(["abrot", null])(
+			"refuses conflict %s from an untyped caller and keeps the existing file",
+			async (conflict) => {
+				writeFileSync(join(destDir, "file.txt"), "keep");
+
+				// @ts-expect-error an invalid conflict policy from an untyped caller
+				await expect(scaffoldCopyDir({ conflict })).rejects.toThrow("conflict must be");
+				expect(readOutputFile("file.txt")).toBe("keep");
+			},
+		);
 
 		it("'overwrite' onto the copied directory itself keeps every file's bytes", async () => {
 			const result = await scaffold({

@@ -4,6 +4,7 @@ import { resolvePathLike } from "@crustjs/utils/path";
 import { detectInstalledAgents, getScopeAgents, resolveAgentPath } from "./agents.ts";
 import type { AgentTarget, Scope } from "./agents.ts";
 import { SkillConflictError } from "./errors.ts";
+import { removalReaches } from "./link-chain.ts";
 import {
 	isOwnedSkillLink,
 	resolveEffectiveScope,
@@ -149,6 +150,11 @@ async function linkEntry(opts: {
 		return "up-to-date";
 	}
 	if (inspection.status !== "absent") {
+		if (await removalReaches(outputDir, sourceDir)) {
+			throw new Error(
+				`Refusing to replace "${outputDir}": it overlaps the skill source "${sourceDir}" being installed.`,
+			);
+		}
 		await process
 			.getBuiltinModule("node:fs/promises")
 			.rm(outputDir, { recursive: true, force: true });

@@ -51,7 +51,8 @@ export type ScaffoldOptions = (
 	 * counts as empty.
 	 *
 	 * - `"abort"`: throw before writing (default)
-	 * - `"overwrite"`: replace conflicting files and leave the others
+	 * - `"overwrite"`: replace conflicting files in place and leave the others; each conflicting
+	 *   entry must be a regular file with a single link
 	 * - `"replace"`: delete everything but `.git` first
 	 *
 	 * @default "abort"

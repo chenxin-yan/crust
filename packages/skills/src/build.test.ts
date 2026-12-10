@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Crust, defineCommand } from "@crustjs/core";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { withCwd } from "../tests/fixtures.ts";
 import { renderSkills, writeSkills } from "./build.ts";
 import { SkillSourceConflictError } from "./errors.ts";
 
@@ -163,8 +164,95 @@ describe("writeSkills", () => {
 			version: "1.0.0",
 			extras: [join(outDir, "nested")],
 		});
-		await expect(result).rejects.toThrow("is inside outDir");
+		await expect(result).rejects.toThrow("overlap");
 		expect(await readdir(join(outDir, "nested"))).toEqual(["SKILL.md"]);
+	});
+
+	it("rejects an extra skill directory inside outDir through a linked parent", async () => {
+		const real = join(tempRoot, "real");
+		const nested = join(real, "skills", "nested");
+		await mkdir(nested, { recursive: true });
+		await writeFile(join(nested, "SKILL.md"), "---\nname: nested\ndescription: Nested\n---\n");
+		await symlink(real, join(tempRoot, "alias"));
+
+		const result = writeSkills({
+			app: createApp(),
+			outDir: join(tempRoot, "alias", "skills"),
+			extras: [nested],
+		});
+		await expect(result).rejects.toThrow("overlap");
+		expect(await readdir(nested)).toEqual(["SKILL.md"]);
+	});
+
+	it("rejects an outDir inside an extra skill directory", async () => {
+		const authored = await createBundle("guide", "Guide");
+		const outDir = join(authored, "skills");
+		await mkdir(outDir);
+		await writeFile(join(outDir, "notes.md"), "keep");
+
+		const result = writeSkills({ app: createApp(), outDir, extras: [authored] });
+		await expect(result).rejects.toThrow("overlap");
+		expect(await readFile(join(outDir, "notes.md"), "utf8")).toBe("keep");
+	});
+
+	it("rejects a linked extra whose own entry is inside outDir through a linked parent", async () => {
+		const authored = await createBundle("guide", "Guide");
+		const entry = join(tempRoot, "work", "skills", "authored");
+		await mkdir(join(tempRoot, "work", "skills"), { recursive: true });
+		await symlink(authored, entry);
+		await symlink(join(tempRoot, "work"), join(tempRoot, "alias"));
+
+		const result = writeSkills({
+			app: createApp(),
+			outDir: join(tempRoot, "alias", "skills"),
+			extras: [entry],
+		});
+		await expect(result).rejects.toThrow("overlap");
+		expect((await lstat(entry)).isSymbolicLink()).toBe(true);
+	});
+
+	it("rejects an extra that resolves through a link inside outDir", async () => {
+		const authored = await createBundle("guide", "Guide");
+		const outDir = join(tempRoot, "out", "skills");
+		await mkdir(outDir, { recursive: true });
+		await symlink(authored, join(outDir, "mid"));
+		// The extra and its final target are both outside outDir; only the middle link is inside.
+		const extra = join(tempRoot, "links", "guide");
+		await mkdir(join(tempRoot, "links"));
+		await symlink(join("..", "out", "skills", "mid"), extra);
+
+		const result = writeSkills({ app: createApp(), outDir, extras: [extra] });
+		await expect(result).rejects.toThrow("overlap");
+		expect(await readFile(join(extra, "SKILL.md"), "utf8")).toContain("name: guide");
+	});
+
+	it.each([
+		["runs through a file", "notes.md/guide"],
+		["is a symlink loop", "loop-a"],
+	])("names an extra that %s as not accessible, and keeps outDir", async (_case, extra) => {
+		const outDir = join(tempRoot, "out", "skills");
+		await mkdir(outDir, { recursive: true });
+		await writeFile(join(outDir, "notes.md"), "keep");
+		await writeFile(join(tempRoot, "notes.md"), "x");
+		await symlink("loop-b", join(tempRoot, "loop-a"));
+		await symlink("loop-a", join(tempRoot, "loop-b"));
+
+		const result = writeSkills({ app: createApp(), outDir, extras: [join(tempRoot, extra)] });
+		await expect(result).rejects.toThrow("does not exist or is not accessible");
+		expect(await readFile(join(outDir, "notes.md"), "utf8")).toBe("keep");
+	});
+
+	it("refuses an outDir that reaches the working directory through a linked parent", async () => {
+		const project = join(tempRoot, "work", "skills");
+		await mkdir(project, { recursive: true });
+		await writeFile(join(project, "precious.txt"), "keep");
+		await symlink(join(tempRoot, "work"), join(tempRoot, "alias"));
+
+		const result = withCwd(project, () =>
+			writeSkills({ app: createApp(), outDir: join(tempRoot, "alias", "skills") }),
+		);
+		await expect(result).rejects.toThrow("Refusing to replace");
+		expect(await readFile(join(project, "precious.txt"), "utf8")).toBe("keep");
 	});
 
 	it("requires a generated skill description", async () => {

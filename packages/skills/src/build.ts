@@ -3,6 +3,7 @@ import { isWithin, resolvePathLike } from "@crustjs/utils/path";
 
 import { loadBundleFiles, requireSkillFrontmatter } from "./bundle.ts";
 import { SkillSourceConflictError } from "./errors.ts";
+import { removalReaches, resolvesThrough } from "./link-chain.ts";
 import { renderSkill } from "./render.ts";
 import { isValidSkillName } from "./skill-name.ts";
 import type { RenderedFile, SkillMeta } from "./types.ts";
@@ -50,19 +51,27 @@ async function writeSkillSource(
 	if (basename(outDir) !== "skills") {
 		throw new Error(`Skill source outDir "${outDir}" must be named "skills".`);
 	}
-	for (const sourceDir of options.extras ?? []) {
-		const resolved = resolvePathLike(sourceDir);
-		// outDir is replaced wholesale below; an extra nested inside it would be destroyed.
-		if (isWithin(outDir, resolved)) {
-			throw new Error(
-				`Extra skill directory "${resolved}" is inside outDir "${outDir}", which is replaced on every build. Move authored skills outside the build output.`,
-			);
+	const extras = (options.extras ?? []).map((sourceDir) => resolvePathLike(sourceDir));
+	const overlap = (extra: string) =>
+		new Error(
+			`Extra skill directory "${extra}" and outDir "${outDir}" overlap, and outDir is replaced on every build. Keep authored skills outside the build output.`,
+		);
+	// outDir is replaced wholesale below: an extra inside it would be destroyed, and one around
+	// it would read the previous output as authored files.
+	const nested = extras.find((extra) => isWithin(outDir, extra));
+	if (nested !== undefined) {
+		throw overlap(nested);
+	}
+	// Reading the extras first reports one that cannot be read in renderSkills' words.
+	const files = await renderSkills(snapshot, options);
+	for (const extra of extras) {
+		if (await removalReaches(outDir, extra)) {
+			throw overlap(extra);
 		}
 	}
-	const files = await renderSkills(snapshot, options);
 	const cwd = resolve(".");
 	// outDir is replaced wholesale below; refuse targets that would delete the caller's project.
-	if (outDir === dirname(outDir) || isWithin(outDir, cwd)) {
+	if (outDir === dirname(outDir) || isWithin(outDir, cwd) || (await resolvesThrough(cwd, outDir))) {
 		throw new Error(
 			`Refusing to replace "${outDir}": outDir must be a dedicated directory, not the filesystem root, the working directory, or an ancestor of it.`,
 		);
