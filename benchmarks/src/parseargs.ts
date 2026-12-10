@@ -3,7 +3,8 @@ import { parseArgs } from "node:util";
 
 import { add, greet, init } from "./actions.ts";
 
-const help = `bench - Benchmark CLI
+const help = {
+	root: `bench - Benchmark CLI
 
 Usage:
   bench <command> [options]
@@ -15,7 +16,34 @@ Commands:
 
 Options:
   -h, --help     Show help
-  -v, --version  Show version number`;
+  -v, --version  Show version number`,
+	greet: `bench greet - Greet someone
+
+Usage:
+  bench greet <name> [options]
+
+Options:
+  -g, --greeting <text>  Greeting to use (default: Hello)
+  -t, --times <count>    Times to repeat (default: 1)
+  -s, --shout            Upper-case the greeting
+  -h, --help             Show help`,
+	add: `bench add - Add two numbers
+
+Usage:
+  bench add <a> <b>
+
+Options:
+  -h, --help  Show help`,
+	init: `bench init - Create a project
+
+Usage:
+  bench init [dir] [options]
+
+Options:
+  --template <name>  Template to use (default: default)
+  -f, --force        Overwrite existing files
+  -h, --help         Show help`,
+};
 
 function fail(message: string): never {
 	console.error(message);
@@ -23,6 +51,7 @@ function fail(message: string): never {
 }
 
 const [command, ...rest] = process.argv.slice(2);
+const helpFlag = { help: { type: "boolean", short: "h" } } as const;
 
 switch (command) {
 	case "greet": {
@@ -30,11 +59,16 @@ switch (command) {
 			args: rest,
 			allowPositionals: true,
 			options: {
+				...helpFlag,
 				greeting: { type: "string", short: "g", default: "Hello" },
 				times: { type: "string", short: "t", default: "1" },
 				shout: { type: "boolean", short: "s", default: false },
 			},
 		});
+		if (values.help) {
+			console.log(help.greet);
+			break;
+		}
 		const [name] = positionals;
 		if (name === undefined) {
 			fail('Missing required argument "<name>"');
@@ -43,7 +77,15 @@ switch (command) {
 		break;
 	}
 	case "add": {
-		const { positionals } = parseArgs({ args: rest, allowPositionals: true });
+		const { values, positionals } = parseArgs({
+			args: rest,
+			allowPositionals: true,
+			options: helpFlag,
+		});
+		if (values.help) {
+			console.log(help.add);
+			break;
+		}
 		const [a, b] = positionals;
 		if (a === undefined || b === undefined) {
 			fail('Missing required arguments "<a> <b>"');
@@ -56,10 +98,15 @@ switch (command) {
 			args: rest,
 			allowPositionals: true,
 			options: {
+				...helpFlag,
 				template: { type: "string", default: "default" },
 				force: { type: "boolean", short: "f", default: false },
 			},
 		});
+		if (values.help) {
+			console.log(help.init);
+			break;
+		}
 		console.log(init(positionals[0] ?? ".", values.template, values.force));
 		break;
 	}
@@ -70,7 +117,7 @@ switch (command) {
 	case "-h":
 	case "--help":
 	case undefined:
-		console.log(help);
+		console.log(help.root);
 		break;
 	default:
 		fail(`Unknown command "${command}"`);
