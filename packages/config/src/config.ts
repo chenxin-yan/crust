@@ -377,13 +377,18 @@ function fileError(error: unknown, path: string, action: "read" | "save"): Error
 	return Error.isError(error) ? error : new Error(`Cannot save ${path}`, { cause: error });
 }
 
-/** The nearest `file` from the working directory up. */
+/** The nearest `file` from the working directory up, a link to nothing included. */
 function nearest(file: string): string | undefined {
 	const { dirname, join } = process.getBuiltinModule("node:path");
-	const { existsSync } = process.getBuiltinModule("node:fs");
+	const { lstatSync } = process.getBuiltinModule("node:fs");
 	for (let dir = process.cwd(); ; dir = dirname(dir)) {
-		if (existsSync(join(dir, file))) {
-			return join(dir, file);
+		const path = join(dir, file);
+		try {
+			if (lstatSync(path, { throwIfNoEntry: false }) !== undefined) {
+				return path;
+			}
+		} catch {
+			// A folder that cannot be searched holds no project file the user can read: go on upward.
 		}
 		if (dirname(dir) === dir) {
 			return undefined;
@@ -434,16 +439,19 @@ export function defineConfig<
 		>
 	: { readonly FIX_SETTING_IN_TWO_GROUPS: InTwoGroups<Group<U>, Group<P>, Group<B>> } {
 	const { name, format } = options;
+	// Copied: which file may hold a setting must not change after the definition.
 	const groups: Record<"user" | "project" | "both", ConfigSettings> = {
-		user: options.user ?? {},
-		project: options.project ?? {},
-		both: options.both ?? {},
+		user: { ...options.user },
+		project: { ...options.project },
+		both: { ...options.both },
 	};
 	// `config list` and help show them in this order.
 	const settings = { ...groups.both, ...groups.user, ...groups.project };
 	const fileExtension = format?.extension ?? "json";
-	const userName = `${options.files?.user ?? "config"}.${fileExtension}`;
-	const projectName = `${options.files?.project ?? `${name}.config`}.${fileExtension}`;
+	const userStem = options.files?.user ?? "config";
+	const projectStem = options.files?.project ?? `${name}.config`;
+	const userName = `${userStem}.${fileExtension}`;
+	const projectName = `${projectStem}.${fileExtension}`;
 	const keys = Object.keys(settings);
 	/** A setting's definition, by own key only: a key may name an inherited member such as `constructor`. */
 	const findSetting = (key: string): ConfigSetting | undefined =>
@@ -468,6 +476,19 @@ export function defineConfig<
 	// A file exists only when a group names it.
 	const hasUser = userKeys.length > 0;
 	const hasProject = projectKeys.length > 0;
+	// A name, not a path: a separator would read and save another app's file. Checked for a file no
+	// group uses too, as JavaScript may still call `set()` for it.
+	for (const [option, stem] of [
+		["files.user", userStem],
+		["files.project", projectStem],
+	] as const) {
+		if (stem === "" || /[/\\]/.test(stem)) {
+			throw new CrustError(
+				"DEFINITION",
+				`${option} of ${name} must be one file name, without "/" or "\\": "${stem}"`,
+			);
+		}
+	}
 	// A flag's `config` is `<name>:<key>`, so two configs with a same-named setting stay apart.
 	const prefix = `${name}:`;
 	// The store loads when a command first reads the files, never at start-up.
@@ -528,13 +549,17 @@ export function defineConfig<
 		/** The file `locate` finds, without the settings only the `other` file may set. */
 		const add = async (
 			file: string,
-			locate: () => string | Promise<string>,
+			locate: () => string | undefined | Promise<string>,
 			may: (key: string) => boolean,
 			other: () => string | Promise<string>,
 		) => {
 			let path = file;
 			try {
-				path = await locate();
+				const located = await locate();
+				if (located === undefined) {
+					return;
+				}
+				path = located;
 				const values = { ...(await readValues(path)) };
 				for (const key of Object.keys(values)) {
 					if (may(key)) {
@@ -561,9 +586,9 @@ export function defineConfig<
 				});
 			}
 		};
-		const found = hasProject ? nearest(projectName) : undefined;
-		if (found !== undefined) {
-			await add(projectName, () => found, inProject, userPath);
+		// Found inside `add`, so a failed search fails only the settings the project file may hold.
+		if (hasProject) {
+			await add(projectName, () => nearest(projectName), inProject, userPath);
 		}
 		if (hasUser) {
 			await add(userName, userPath, inUser, () => projectName);

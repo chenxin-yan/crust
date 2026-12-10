@@ -1,15 +1,19 @@
+/**
+ * @module-tag windows
+ */
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { Crust, defineCommand } from "@crustjs/core";
+import { stateDir } from "@crustjs/store";
 import { captureExecute } from "@crustjs/testing";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import { isWithin } from "@crustjs/utils/path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { defined } from "../tests/helpers.ts";
 import {
 	createStoreCacheAdapter,
 	fetchLatestVersion,
@@ -264,17 +268,21 @@ describe("updateNotifier post-run hook", () => {
 	let stderrChunks: Array<string>;
 	let stderrIsTTY: boolean;
 	let cachedState: UpdateNotifierState | undefined;
-	let tempDirs: Array<string>;
+	let stateHome: string;
 
 	beforeEach(async () => {
 		cachedState = undefined;
-		tempDirs = [];
-
 		// Default-on built-in cache writes to stateDir(); sandbox it per test so
 		// suites that don't care about caching never touch the real user state dir.
-		const stateHome = await mkdtemp(join(tmpdir(), "crust-update-notifier-state-"));
-		tempDirs.push(stateHome);
+		// stateDir() reads XDG_STATE_HOME on Linux and macOS, LOCALAPPDATA on Windows.
+		stateHome = await mkdtemp(resolvePath(tmpdir(), "crust-update-notifier-state-"));
 		vi.stubEnv("XDG_STATE_HOME", stateHome);
+		vi.stubEnv("LOCALAPPDATA", stateHome);
+		// resolvePath(): stateDir() ignores a relative variable, as from a relative TMPDIR, and
+		// falls back to the real home directory.
+		if (!isWithin(stateHome, stateDir(pkgName))) {
+			throw new Error(`stateDir() is outside the test's state directory ${stateHome}`);
+		}
 		// The check runs only in an interactive, non-CI terminal; the runner may be neither.
 		vi.stubEnv("CI", undefined);
 		vi.stubEnv("NO_UPDATE_NOTIFIER", undefined);
@@ -287,7 +295,7 @@ describe("updateNotifier post-run hook", () => {
 		globalThis.fetch = originalFetch;
 		vi.unstubAllEnvs();
 		vi.restoreAllMocks();
-		await Promise.all(tempDirs.map((dir) => rm(dir, { recursive: true, force: true })));
+		await rm(stateHome, { recursive: true, force: true });
 	});
 
 	function getOutput() {
@@ -295,17 +303,14 @@ describe("updateNotifier post-run hook", () => {
 	}
 
 	/**
-	 * Points XDG_STATE_HOME at a plain file so any built-in cache read/write
+	 * Points the state directory's variables at a plain file so any built-in cache read/write
 	 * fails loudly; returns the file path to assert it stays untouched.
 	 */
-	async function makeUnusableStateHome(label: string): Promise<string> {
-		const stateHomeFile = join(
-			await mkdtemp(join(tmpdir(), `crust-update-notifier-${label}-`)),
-			"not-a-directory",
-		);
-		tempDirs.push(join(stateHomeFile, ".."));
+	async function makeUnusableStateHome(): Promise<string> {
+		const stateHomeFile = join(stateHome, "not-a-directory");
 		await writeFile(stateHomeFile, "unchanged");
 		vi.stubEnv("XDG_STATE_HOME", stateHomeFile);
+		vi.stubEnv("LOCALAPPDATA", stateHomeFile);
 		return stateHomeFile;
 	}
 
@@ -695,7 +700,6 @@ describe("updateNotifier post-run hook", () => {
 		});
 
 		it("persists and deduplicates with the built-in cache by default", async () => {
-			const stateHome = defined(process.env.XDG_STATE_HOME, "XDG_STATE_HOME");
 			const fetchFn = mockRegistryResponse("2.0.0");
 
 			await runNotifier({ cache: undefined });
@@ -706,14 +710,13 @@ describe("updateNotifier post-run hook", () => {
 
 			expect(fetchFn).toHaveBeenCalledTimes(1);
 			expect(getOutput()).toBe("");
-			const persisted = await readState(join(stateHome, pkgName, "update-notifier.json"));
+			const persisted = await readState(join(stateDir(pkgName), "update-notifier.json"));
 			expect(persisted.latestVersion).toBe("2.0.0");
 			expect(persisted.lastNotifiedVersion).toBe("2.0.0");
 		});
 
 		it("sanitizes scoped package names for the built-in state directory", async () => {
 			const scopedName = "@crust-test/scoped";
-			const stateHome = defined(process.env.XDG_STATE_HOME, "XDG_STATE_HOME");
 			mockRegistryResponse("2.0.0");
 
 			await runNotifier({ packageName: scopedName, cache: undefined });
@@ -721,14 +724,13 @@ describe("updateNotifier post-run hook", () => {
 			// A raw scoped name would make stateDir() throw and silently kill the notifier
 			expect(getOutput()).toContain("Update available");
 			const sanitized = encodeURIComponent(scopedName);
-			const persisted = await readState(join(stateHome, sanitized, "update-notifier.json"));
+			const persisted = await readState(join(stateDir(sanitized), "update-notifier.json"));
 			expect(persisted.latestVersion).toBe("2.0.0");
 		});
 
 		it("treats a corrupt built-in cache file as empty and repairs it", async () => {
-			const stateHome = defined(process.env.XDG_STATE_HOME, "XDG_STATE_HOME");
-			await mkdir(join(stateHome, pkgName), { recursive: true });
-			const cacheFile = join(stateHome, pkgName, "update-notifier.json");
+			await mkdir(stateDir(pkgName), { recursive: true });
+			const cacheFile = join(stateDir(pkgName), "update-notifier.json");
 			await writeFile(cacheFile, "not json");
 			mockRegistryResponse("2.0.0");
 
@@ -750,7 +752,7 @@ describe("updateNotifier post-run hook", () => {
 		});
 
 		it("does not read or write the built-in cache when cache is false", async () => {
-			const stateHomeFile = await makeUnusableStateHome("disabled");
+			const stateHomeFile = await makeUnusableStateHome();
 			const fetchFn = mockRegistryResponse("2.0.0");
 
 			await runNotifier({ cache: false });
@@ -765,7 +767,7 @@ describe("updateNotifier post-run hook", () => {
 		});
 
 		it("uses a custom adapter without touching the built-in store", async () => {
-			const stateHomeFile = await makeUnusableStateHome("custom");
+			const stateHomeFile = await makeUnusableStateHome();
 			mockRegistryResponse("2.0.0");
 
 			await runNotifier({ cache: { adapter: memoryCache } });

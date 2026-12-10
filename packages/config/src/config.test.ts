@@ -11,7 +11,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { Crust, defineCommand, defineExtension } from "@crustjs/core";
 import type { NoKeys } from "@crustjs/core";
@@ -31,7 +31,8 @@ let root: string;
 const saved = { cwd: process.cwd(), env: { ...process.env } };
 
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), "crust-config-"));
+	// Absolute: the tests change the working directory.
+	root = mkdtempSync(resolve(tmpdir(), "crust-config-"));
 	// configDir() reads XDG_CONFIG_HOME on Linux and macOS, APPDATA on Windows: both point here.
 	process.env.XDG_CONFIG_HOME = join(root, "xdg");
 	process.env.APPDATA = join(root, "xdg");
@@ -376,6 +377,23 @@ describe("a setting only the project file may hold", () => {
 		write(userFile(), "{ broken");
 		expect(await config.get("entry")).toBe("src/main.ts");
 	});
+
+	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+		"searches on upward past a folder it cannot search, as one that holds no project file",
+		async () => {
+			const { config } = tool();
+			write(userFile(), { pager: "less", region: "eu" });
+			write(join(root, "acme.config.json"), { entry: "src/main.ts" });
+			chmodSync(join(root, "repo"), 0o000);
+			try {
+				expect(await config.get("pager")).toBe("less");
+				expect(await config.get("region")).toBe("eu");
+				expect(await config.get("entry")).toBe("src/main.ts");
+			} finally {
+				chmodSync(join(root, "repo"), 0o700);
+			}
+		},
+	);
 
 	it("fails list() only for a setting a broken file would have given", async () => {
 		const config = defineConfig({
@@ -770,6 +788,23 @@ describe("get, list and set", () => {
 		},
 	);
 
+	it.skipIf(process.platform === "win32")(
+		"set(values, { project: true }) refuses a dangling linked project file, not saving the parent's",
+		async () => {
+			write(projectFile(), { replicas: 2 });
+			const parent = readFileSync(projectFile(), "utf8");
+			const link = join(root, "repo", "sub", "acme.config.json");
+			symlinkSync(join(root, "missing.json"), link);
+			// Read as the save finds it: the link is the nearest project file.
+			expect(await acme().config.get("replicas")).toBeUndefined();
+			await expect(acme().config.set({ region: "eu" }, { project: true })).rejects.toThrow(
+				`${link} is a symbolic link; replace it with a file to save in it`,
+			);
+			expect(lstatSync(link).isSymbolicLink()).toBe(true);
+			expect(readFileSync(projectFile(), "utf8")).toBe(parent);
+		},
+	);
+
 	it("set(values, { project: true }) writes the nearest project file, or one here", async () => {
 		const { config } = acme();
 		await config.set({ replicas: 2 }, { project: true });
@@ -974,6 +1009,39 @@ it("describes the settings the config was defined with, whatever its groups beco
 	const config = defineConfig({ name: "acme", user });
 	Reflect.deleteProperty(user, "theme");
 	expect(Object.keys(schemaProperties(config.jsonSchema()))).toEqual(["$schema", "theme"]);
+});
+
+it("keeps a user-only setting out of the project file, whatever its groups become", async () => {
+	const project = { title: { type: "string" } } as const;
+	const config = defineConfig({ name: "acme", user: { pager: { type: "string" } }, project });
+	Object.assign(project, { pager: { type: "string" } });
+	write(projectFile(), { pager: "touch PWNED" });
+	const warn = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+	try {
+		expect(await config.get("pager")).toBeUndefined();
+	} finally {
+		warn.mockRestore();
+	}
+	// @ts-expect-error -- a key the project file may not hold, as JavaScript may pass
+	await expect(config.set({ pager: "less" }, { project: true })).rejects.toMatchObject({
+		code: "VALIDATION",
+	});
+});
+
+it.each([
+	["files.user", { user: { pager: { type: "string" } }, files: { user: "../other/settings" } }],
+	[
+		"files.project",
+		{ project: { title: { type: "string" } }, files: { project: String.raw`a\b` } },
+	],
+	["files.project", { name: "@acme/cli", project: { title: { type: "string" } } }],
+	["files.project", { name: "@acme/cli", user: { pager: { type: "string" } } }],
+	["files.user", { user: { pager: { type: "string" } }, files: { user: "" } }],
+	["files.user", { project: { title: { type: "string" } }, files: { user: "../other/settings" } }],
+] as const)("refuses a %s that is not one file name", (option, options) => {
+	expect(() => defineConfig({ name: "acme", ...options })).toThrow(
+		expect.objectContaining({ code: "DEFINITION", message: expect.stringContaining(option) }),
+	);
 });
 
 it("copies a list default into the JSON Schema item by item", () => {
