@@ -185,6 +185,16 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 20;
 // Request-body headers the Fetch standard drops when a redirect turns the request into a GET.
 const BODY_HEADERS = ["content-encoding", "content-language", "content-location", "content-type"];
+/**
+ * The headers `fetch()` itself drops on a redirect to another origin, restated because the client
+ * follows redirects and next pages itself. Never sent to another origin, and redacted by
+ * `api preview`. No other name is guessed: a header carries a credential when `.auth()` returns it.
+ */
+export const CREDENTIAL_HEADERS: ReadonlyArray<string> = [
+	"authorization",
+	"cookie",
+	"proxy-authorization",
+];
 
 /**
  * `response` reporting `redirected`, as `fetch()` does after following a redirect, on its clones
@@ -230,8 +240,8 @@ export function apiClientContext(
 	const builder = defineContext("api").use(...use);
 	return builder.setup(async (input) => {
 		const origin = new URL(options.baseUrl).origin;
-		// The headers the Fetch standard strips on a cross-origin redirect, plus every auth header name once `auth` ran.
-		const credentialHeaders = ["authorization", "cookie", "proxy-authorization"];
+		// `CREDENTIAL_HEADERS`, plus every auth header name once `auth` ran.
+		const credentialHeaders = [...CREDENTIAL_HEADERS];
 		let authState: Promise<AuthState> | undefined;
 		function toAuthState(result: Awaited<ReturnType<ApiAuth>>) {
 			const attempt: AuthAttempt | undefined = isAuthAttempt(result)
@@ -304,8 +314,8 @@ export function apiClientContext(
 			return { ...from, url: target, init: { ...from.init, method, body, headers }, redirects };
 		}
 
-		// Redirects are followed here, not by `fetch()`, which would forward headers other than
-		// Authorization to any origin and restart its redirect count on every call.
+		// Redirects are followed here, not by `fetch()`, which would send the `auth` headers to any
+		// origin and restart its redirect count on every call.
 		// A 401 to a request that carried the `auth` headers is sent again once, as that hop was sent
 		// (never an earlier hop of the chain), with the attempt `retry` returns, which becomes the
 		// invocation's auth state.

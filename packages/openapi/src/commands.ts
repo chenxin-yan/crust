@@ -214,9 +214,15 @@ function operationRecipe(
 					(_name, bind) => bind(ctx),
 				);
 				if (typeof fields.confirm === "string") {
-					// An operation with `confirm` and no handler is left out (`confirm-without-handler`), so this is set.
+					// A source run leaves such an operation out (`confirm-without-handler`); a built CLI's index
+					// may still name it when the handle it runs with has no handler.
+					if (options.onConfirm === undefined) {
+						throw new Error(
+							`${op.id}: not confirmed: ${fields.confirm} The handle has no .onConfirm() handler. Nothing was sent.`,
+						);
+					}
 					// `false` declines like a throw, so a prompt that answers no sends nothing.
-					if ((await options.onConfirm?.(ctx, fields.confirm)) === false) {
+					if ((await options.onConfirm(ctx, fields.confirm)) === false) {
 						throw new Error(`${op.id}: not confirmed: ${fields.confirm} Nothing was sent.`);
 					}
 				}

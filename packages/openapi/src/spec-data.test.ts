@@ -248,6 +248,11 @@ const collidingGroups = () =>
 		getZone: { group: "con" },
 	});
 
+const confirmed = () =>
+	defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" }).override({
+		status: { confirm: "Check the status?" },
+	});
+
 describe("spec data files", () => {
 	it("are not written for an app that never reads the commands, also with its own command named like one", async () => {
 		const acme = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
@@ -505,6 +510,27 @@ describe("spec data files", () => {
 			"GET https://api.acme.test/users/u1",
 		]);
 		expect(await run()).toEqual(source);
+	});
+
+	it("let a built CLI send a command with `confirm` only through a confirmation handler", async () => {
+		await ship(appOf(confirmed().onConfirm(() => {})));
+		const calls: Array<string> = [];
+		vi.stubGlobal("fetch", async (url: URL) => {
+			calls.push(url.href);
+			return Response.json([]);
+		});
+
+		expect(await captureExecute(appOf(confirmed()), ["status"])).toEqual({
+			stdout: "",
+			stderr:
+				"Error: status: not confirmed: Check the status? The handle has no .onConfirm() handler. Nothing was sent.\n",
+			exitCode: 1,
+		});
+		expect(calls).toEqual([]);
+		expect(await captureExecute(appOf(confirmed().onConfirm(() => {})), ["status"])).toMatchObject({
+			exitCode: 0,
+		});
+		expect(calls).toEqual(["https://api.acme.test/status"]);
 	});
 
 	it("are read in a built CLI as it needs them: the index at start, a group's file when it runs", async () => {

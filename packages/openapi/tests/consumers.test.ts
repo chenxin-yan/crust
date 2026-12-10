@@ -225,4 +225,16 @@ describe("generated commands in their consumers", () => {
 			body: { name: "Ada" },
 		});
 	});
+
+	it("MCP api preview reads no file for --body", async () => {
+		const client = await connect([["api", "preview"]]);
+
+		const result = await client.callTool({
+			name: "api_preview",
+			arguments: { target: ["/users"], body: `@${join(import.meta.dirname, "../package.json")}` },
+		});
+
+		expect(result.isError).toBe(true);
+		expect(JSON.stringify(result)).toContain("PARSE: api preview: --body reads no file or stdin");
+	});
 });
