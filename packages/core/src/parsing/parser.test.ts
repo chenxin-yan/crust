@@ -341,6 +341,10 @@ describe("parseArgs — exclusive groups", () => {
 		expect(() => parseAndValidate(cmd, [], { PROJECT_ID: "x" })).toThrow(
 			"Expected an integer for --project-id (from $PROJECT_ID).",
 		);
+		// A malformed boolean may mean false, so it is reported itself, not as a conflict.
+		expect(() => parseAndValidate(cmd, [], { ALL: "maybe", ORG_ID: "acme" })).toThrow(
+			"Expected a boolean (true, false, 1, 0, yes, no, on, off) for --all (from $ALL).",
+		);
 	});
 
 	it("takes typed input in the shape the action receives", () => {
@@ -404,6 +408,8 @@ describe("validateParsed — requires", () => {
 			scope: { type: "exclusive", flags: { all: { type: "boolean" }, mine: { type: "boolean" } } },
 			payload: { type: "json", requires: ["json"] },
 			filter: { type: "string", requires: ["payload"] },
+			label: { type: "string", requires: ["tags"] },
+			tags: { type: "string", multiple: true, delimiter: "," },
 		},
 	});
 
@@ -431,6 +437,12 @@ describe("validateParsed — requires", () => {
 			'Flag "--payload" requires "--json"',
 		);
 		parseAndValidate(cmd, ["--filter", "x", "--payload", "false", "--json"], {});
+		// An empty list is not given, as for `required`; a json flag's `[]` stays a value.
+		expect(() => parseAndValidate(cmd, ["--label", "x", "--tags", ""], {})).toThrow(
+			'Flag "--label" requires "--tags"',
+		);
+		parseAndValidate(cmd, ["--label", "x", "--tags", "a"], {});
+		parseAndValidate(cmd, ["--filter", "x", "--payload", "[]", "--json"], {});
 	});
 });
 
@@ -1468,7 +1480,7 @@ describe("parseStructured", () => {
 		).rejects.toThrow("occurrence array");
 	});
 
-	it("keeps scalar JSON arrays intact", () => {
+	it("keeps scalar JSON arrays intact, as checked copies", () => {
 		const command = makeNode({
 			meta: "test",
 			args: [{ name: "data", type: "json" }],
@@ -1476,8 +1488,10 @@ describe("parseStructured", () => {
 		});
 		const data = [1, 2];
 		const result = parseStructured(command, { args: { data }, flags: { data } });
-		expect(result.args.data).toBe(data);
-		expect(result.flags.data).toBe(data);
+		expect(result.args.data).toEqual(data);
+		expect(result.flags.data).toEqual(data);
+		expect(result.args.data).not.toBe(data);
+		expect(result.flags.data).not.toBe(data);
 		expect(result.excessArgs).toEqual([]);
 	});
 

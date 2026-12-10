@@ -48,15 +48,15 @@ function createRootWithSubcommands(): CommandNode {
 
 describe("resolveCommand", () => {
 	describe("unknown subcommand errors", () => {
-		it("throws CrustError with structured details", () => {
+		it.each(["buld", ""])("throws CrustError with structured details for %j", (input) => {
 			const root = createRootWithSubcommands(); // no run()
 
-			expect(() => resolveCommand(root, ["buld"])).toThrow(
+			expect(() => resolveCommand(root, [input])).toThrow(
 				expect.objectContaining({
 					code: "COMMAND_NOT_FOUND",
-					message: expect.stringContaining('Unknown command "buld"'),
+					message: expect.stringContaining(`Unknown command "${input}"`),
 					details: expect.objectContaining({
-						input: "buld",
+						input,
 						available: ["build", "dev"],
 						commandPath: ["crust"],
 						parentCommand: expect.objectContaining({

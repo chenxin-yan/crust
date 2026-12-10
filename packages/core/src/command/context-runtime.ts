@@ -185,8 +185,8 @@ function createFullContextResolver(
 		let entry = entries.get(name);
 		if (!entry) {
 			const deferred = Promise.withResolvers<ContextValue>();
-			// Transitive cycle failures can reject an internal entry before a caller
-			// observes its derived wait promise; keep the raw deferred rejection handled.
+			// Getters return this promise itself, and a cycle failure or a getter read without
+			// awaiting (a spread `ctx`) can leave it unobserved; keep its rejection handled.
 			void deferred.promise.catch(() => {});
 			entry = {
 				name,
@@ -247,7 +247,11 @@ function createFullContextResolver(
 				);
 			}
 			origin.waitingOn.add(name);
-			return entry.promise.finally(() => origin.waitingOn.delete(name));
+			// Return the handled original: a derived `.finally()` promise would reject unhandled when
+			// a setup reads the getter (a spread) without awaiting it.
+			const stopWaiting = () => origin.waitingOn.delete(name);
+			void entry.promise.then(stopWaiting, stopWaiting);
+			return entry.promise;
 		}
 		return entry.promise;
 	};
@@ -688,7 +692,7 @@ function unavailableContext(): ErasedContextBag {
 			get: (_, property) =>
 				property === "then" || typeof property === "symbol"
 					? undefined
-					: Promise.reject(
+					: handledRejection(
 							new CrustError(
 								"DEFINITION",
 								`Context "${property}" cannot be pulled from onError because invocation Contexts have already been disposed.`,

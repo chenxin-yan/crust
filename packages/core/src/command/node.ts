@@ -143,6 +143,10 @@ function ownerSuffix(by: string | undefined): string {
 
 /** Who declares the existing flag `name` on `node`, for collision messages; `undefined` for the command. */
 function existingFlagOwner(node: CommandNode, name: string): string | undefined {
+	const group = node.flagSpellings.get(name)?.group;
+	if (group !== undefined) {
+		return `exclusive group "${group}"${ownerSuffix(existingFlagOwner(node, group))}`;
+	}
 	if (Object.hasOwn(node.localFlags, name)) {
 		return undefined;
 	}

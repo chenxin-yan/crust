@@ -496,7 +496,9 @@ function envMemberValue(
 		}
 		return [{ flag, def, value, label: `"--${flag}" (from $${found[0]})` }];
 	});
-	const [first, second] = given;
+	// A malformed boolean may mean false, so it is its own error rather than a conflict.
+	const invalid = given.find(({ value }) => value.kind === "invalid");
+	const [first, second] = invalid ? [invalid] : given;
 	if (first && second) {
 		return { kind: "invalid", error: exclusiveConflict(first.label, second.label) };
 	}
@@ -609,7 +611,7 @@ function quoteFlags(names: ReadonlyArray<string>): string {
 
 /**
  * Check each given flag's `requires`. A flag counts as given with a value from any source
- * but its default, other than a boolean's `false`.
+ * but its default, other than a boolean's `false` and a repeatable flag's empty list.
  */
 function validateRequires(
 	flagsDef: FlagsDef,
@@ -619,8 +621,11 @@ function validateRequires(
 	const given = (name: string) => {
 		const source = sources[name];
 		const value = flags[name];
-		const unsetBoolean = flagsDef[name]?.type === "boolean" && value === false;
-		return source !== undefined && source !== "default" && value !== undefined && !unsetBoolean;
+		const def = flagsDef[name];
+		const unset =
+			(def?.type === "boolean" && value === false) ||
+			(def?.multiple === true && Array.isArray(value) && value.length === 0);
+		return source !== undefined && source !== "default" && value !== undefined && !unset;
 	};
 	for (const [name, def] of flagEntries(flagsDef)) {
 		if (!def.requires || !given(name)) {
@@ -976,22 +981,6 @@ function validateStructuredValue(def: ArgDef | FlagDef, value: RunInputValue, la
 	let valid: boolean;
 	if (type === "url") {
 		valid = isUrl(value);
-	} else if (type === "json") {
-		// The dynamic payload permits URLs nested in occurrence arrays; JSON records stay typed.
-		const pending: Array<RunInputValue> = [value];
-		const seen = new Set<object>();
-		valid = true;
-		while (pending.length > 0) {
-			const item = pending.pop();
-			if (isUrl(item)) {
-				valid = false;
-				break;
-			}
-			if (isOccurrenceArray(item) && !seen.has(item)) {
-				seen.add(item);
-				pending.push(...item);
-			}
-		}
 	} else if (type === "count") {
 		valid = Number.isSafeInteger(value) && Number(value) >= 0;
 	} else {
@@ -1013,8 +1002,9 @@ function coerceStructuredValue(
 	label: string,
 	index?: number,
 ): ParsedArgValue {
-	// A broad schema input (`unknown`) type-checks any value; the schema must still get JSON data.
-	if (def.schema && def.type === "json") {
+	// Typed input admits values JSON cannot carry (`NaN`, a cycle, a nested `URL`); the action
+	// and the schema get a checked copy.
+	if (def.type === "json") {
 		try {
 			return parseJsonValue(value);
 		} catch {
@@ -1063,7 +1053,8 @@ function coerceStructuredFlag(name: string, def: FlagDef, value: RunInputValue):
 		if (!isOccurrenceArray(value)) {
 			throw new CrustError("PARSE", `Expected an occurrence array for ${label}`);
 		}
-		return value.map((item, i) => coerceStructuredValue(def, item, label, i));
+		// Unlike `.map()`, `Array.from` visits a hole, which then fails as a missing value.
+		return Array.from(value, (item, i) => coerceStructuredValue(def, item, label, i));
 	}
 	return coerceStructuredValue(def, value, label);
 }

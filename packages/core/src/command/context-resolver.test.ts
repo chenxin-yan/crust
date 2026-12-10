@@ -72,6 +72,29 @@ describe("createContextResolver", () => {
 		}
 	});
 
+	it("keeps a dependency that rejects after a setup spread its bag handled", async () => {
+		const dep = defineContext("dep").setup(() => Promise.reject(new Error("dep failed")));
+		// Spread invokes the dependency getter without awaiting its promise.
+		const parent = defineContext("parent")
+			.use(dep)
+			.setup(({ ctx }) => ({ ...ctx }));
+		let unhandled: CaughtError;
+		const onUnhandled = (error: CaughtError) => {
+			unhandled = error;
+		};
+		process.on("unhandledRejection", onUnhandled);
+		try {
+			await using disposal = new AsyncDisposableStack();
+			const resolver = resolverFor([dep(), parent()], disposal);
+			await resolver.bag([parent]).parent;
+			await expect(resolver.bag([dep]).dep).rejects.toThrow("dep failed");
+			await nextTimer();
+			expect(unhandled).toBeUndefined();
+		} finally {
+			process.off("unhandledRejection", onUnhandled);
+		}
+	});
+
 	it("keeps missing and disposed guards on lazy bag getters", async () => {
 		const service = defineContext("service").setup(() => "service");
 		await using missingDisposal = new AsyncDisposableStack();
