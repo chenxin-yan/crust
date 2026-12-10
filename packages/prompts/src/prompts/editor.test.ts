@@ -62,7 +62,7 @@ afterAll(() => {
 
 describe("editor", () => {
 	it("returns the edited text of a temporary file named filename, then removes it", async () => {
-		const text = await editor({ initial: "hello", filename: "notes.md" }, createPromptIO().io);
+		const text = await editor({ content: "hello", filename: "notes.md" }, createPromptIO().io);
 
 		expect(text).toBe("hello edited");
 		expect(seen().text).toBe("hello");
@@ -92,7 +92,7 @@ describe("editor", () => {
 
 		vi.stubEnv("VISUAL", "");
 		vi.stubEnv("EDITOR", fakeEditor);
-		expect(await editor({ initial: "x" }, createPromptIO().io)).toBe("x edited");
+		expect(await editor({ content: "x" }, createPromptIO().io)).toBe("x edited");
 	});
 
 	it("fails like any prompt without a terminal, before starting the editor", async () => {
@@ -117,7 +117,7 @@ describe("editor", () => {
 		const appScript = `
 			import { editor } from ${editorModule};
 			const terminal = { isTTY: true };
-			process.stdout.write(await editor({ initial: "x" }, { input: terminal, output: terminal }));
+			process.stdout.write(await editor({ content: "x" }, { input: terminal, output: terminal }));
 		`;
 		const run = spawnSync(process.execPath, ["--input-type=module", "-e", appScript], {
 			env: { ...process.env, EDITOR_MODE: "print" },

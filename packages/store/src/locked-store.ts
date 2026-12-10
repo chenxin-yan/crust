@@ -164,7 +164,7 @@ export function fileLock(): StoreLock {
  * pass it as {@link createStore}'s `lock`.
  *
  * - Mutations lock with `withLock`: a lock is never taken from a process that may still
- *   run, so a waiter fails with `LOCK` after `timeout` instead.
+ *   run, so a waiter fails with `LOCK` after `timeoutMs` instead.
  * - A store file that is a symbolic link is refused with `PATH` by every operation, on every
  *   platform.
  * - On POSIX, an existing directory must be owned by the current user and not writable by
@@ -177,12 +177,12 @@ export function fileLock(): StoreLock {
  * Every process that opens the file must use it: a {@link fileLock} still takes a lock over
  * after 10 seconds.
  *
- * @param options - `timeout`: milliseconds a mutation waits for the lock before failing with
+ * @param options - `timeoutMs`: milliseconds a mutation waits for the lock before failing with
  *   `LOCK`; 40000 by default.
- * @throws {CrustStoreError} `DEFINITION` if `timeout` is not a finite number of at least 0.
+ * @throws {CrustStoreError} `DEFINITION` if `timeoutMs` is not a finite number of at least 0.
  */
-export function strictLock({ timeout }: Pick<LockOptions, "timeout"> = {}): StoreLock {
-	checkLockTimeout("timeout", timeout);
+export function strictLock({ timeoutMs }: Pick<LockOptions, "timeoutMs"> = {}): StoreLock {
+	checkLockTimeout(timeoutMs);
 	const runLocked = <T>(
 		operation: "write" | "delete",
 		filePath: string,
@@ -196,7 +196,7 @@ export function strictLock({ timeout }: Pick<LockOptions, "timeout"> = {}): Stor
 				await refuseSymlink(filePath, operation);
 				return task();
 			},
-			{ signal, timeout },
+			{ signal, timeoutMs },
 		);
 	return {
 		[storeLock]: lockRuntime(

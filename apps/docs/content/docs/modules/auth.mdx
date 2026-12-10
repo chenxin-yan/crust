@@ -238,7 +238,7 @@ On `"refuse"`, nobody is there to read a code, or nobody asked for one that some
 
 ## Storing tokens
 
-`credentialStore({ app, name?, lockTimeout?, keyring? })` names the credentials file, and `createTokenSource({ config, identity, store, skewMs?, fetch? })` one login in it. Neither touches the disk or the network until you call a method.
+`credentialStore({ app, name?, lockTimeoutMs?, keyring? })` names the credentials file, and `createTokenSource({ config, identity, store, skewMs?, fetch? })` one login in it. Neither touches the disk or the network until you call a method.
 
 The client keeps its login this way too: `createAuth()` opens `credentialStore({ app, keyring: { strict } })` and a token source for `{ issuer, clientId, apiOrigins, profile }`, with `profile` `"default"` unless [profiles](#profiles) pick another, so everything below about the file, refreshes, and locks applies to it.
 
@@ -319,7 +319,7 @@ A file that is not valid JSON, has an invalid structure, or comes from a newer v
 
 ### Locks
 
-Credentials files use [`@crustjs/store`'s strict locks](/docs/modules/store#strict-lock) around every write, refresh, login, logout, and reset so concurrent processes never lose updates. If a lock cannot be acquired within `lockTimeout` (40 seconds by default), the call fails with:
+Credentials files use [`@crustjs/store`'s strict locks](/docs/modules/store#strict-lock) around every write, refresh, login, logout, and reset so concurrent processes never lose updates. If a lock cannot be acquired within `lockTimeoutMs` (40 seconds by default), the call fails with:
 
 - `LockTimeoutError`: the owning process is still running. Try again when it finishes.
 - `LockRecoveryRequiredError`: the owner cannot be verified from this host (for example, another machine or container). Both errors carry `path`, `owner`, and `manualStep`.
@@ -354,7 +354,7 @@ Every error the library raises extends `AuthError` and has a stable `code`. Matc
 | `CredentialStoreCorruptError`   | `credential-store-corrupt`   | The credentials file, or one login in it (`key`), can't be read, or a key your CLI does not use holds a value JSON can't write back                                                                                     |
 | `CredentialKeyError`            | `credential-key`             | The OS keyring's key can't be read (`unreadable`), or a login can't be stored without a keyring under `strict` or after a failed key write (`unavailable`)                                                              |
 | `UnsafeStorageError`            | `unsafe-storage`             | The credentials directory or file is open to other users or a symbolic link                                                                                                                                             |
-| `LockTimeoutError`              | `lock-timeout`               | A running process held a credentials lock past `lockTimeout`                                                                                                                                                            |
+| `LockTimeoutError`              | `lock-timeout`               | A running process held a credentials lock past `lockTimeoutMs`                                                                                                                                                          |
 | `LockRecoveryRequiredError`     | `lock-recovery-required`     | A credentials lock needs the manual step in `manualStep`                                                                                                                                                                |
 
 Errors carry local text, the `status`, and the allowlisted code only. A server's `error_description` and `error_uri`, response bodies, and URLs never appear in a message, property, or `cause`, since a hostile server could echo a secret into them. Neither does the content of a corrupt credentials file. Other file system failures surface as the store's `CrustStoreError` (`IO`).

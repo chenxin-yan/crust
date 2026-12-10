@@ -83,7 +83,7 @@ function sourceFor(issuer: string) {
 	});
 	const store = credentialStore({
 		app,
-		lockTimeout: 20_000,
+		lockTimeoutMs: 20_000,
 		keyring: keyringFile ? {} : undefined,
 	});
 	return {

@@ -1825,8 +1825,8 @@ describe("strict", () => {
 
 	it.each([Number.NaN, Number.POSITIVE_INFINITY, -1])(
 		"rejects a timeout of %s with DEFINITION",
-		(timeout) => {
-			expect(() => strictLock({ timeout })).toThrow(
+		(timeoutMs) => {
+			expect(() => strictLock({ timeoutMs })).toThrow(
 				expect.objectContaining({ code: "DEFINITION" }),
 			);
 		},

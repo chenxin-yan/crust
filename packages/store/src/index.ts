@@ -3,7 +3,7 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 // Errors
-export type { StoreErrorCode, ValidationErrorDetails } from "./errors.ts";
+export type { StoreErrorCode, StoreValidationErrorDetails } from "./errors.ts";
 export { CrustStoreError } from "./errors.ts";
 // Lock
 export type { LockOptions } from "./lock.ts";
@@ -22,6 +22,7 @@ export type {
 	CreateStoreOptions,
 	FieldDef,
 	FieldsDef,
+	FieldType,
 	InferStoreConfig,
 	LockedStore,
 	Store,
@@ -33,5 +34,4 @@ export type {
 	StoreReadResult,
 	StoreUpdater,
 	StoreValidatorIssue,
-	ValueType,
 } from "./types.ts";

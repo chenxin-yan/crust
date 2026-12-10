@@ -20,7 +20,7 @@ export type RunProcessOptions = {
 	 * listener handles it. A signal this process inherited as ignored (Bun on Linux, such as
 	 * SIGHUP under `nohup`) is left ignored: it neither kills the group nor rejects the call.
 	 */
-	timeout?: number | undefined;
+	timeoutMs?: number | undefined;
 	/**
 	 * Aborting it sends `SIGTERM` to the child, then `SIGKILL` if it is still running 5 seconds
 	 * later (timed calls: the whole process group, killed; Windows: `taskkill /T /F` ends the
@@ -205,7 +205,7 @@ export async function runProcess(
 	const collect = (options.stdio ?? "collect") === "collect";
 	const collectStdout = collect && options.stdout !== "ignore";
 	// Only timed calls need a group; untimed interactive children keep terminal semantics.
-	const detached = options.timeout !== undefined && process.platform !== "win32";
+	const detached = options.timeoutMs !== undefined && process.platform !== "win32";
 	const { spawn } = process.getBuiltinModule("node:child_process");
 	const proc = spawn(windowsShimCommand?.command ?? command, windowsShimCommand?.args ?? args, {
 		cwd: options.cwd,
@@ -236,7 +236,7 @@ export async function runProcess(
 			reject(failure);
 		};
 	});
-	const timeout = options.timeout;
+	const timeout = options.timeoutMs;
 	const timer =
 		timeout === undefined
 			? undefined

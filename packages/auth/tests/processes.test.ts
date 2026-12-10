@@ -138,7 +138,7 @@ async function loggedIn(issuer: string, expiresAt?: number) {
 	const source = createTokenSource({
 		config,
 		identity: { issuer, clientId: "cli", apiOrigins: [issuer] },
-		store: credentialStore({ app: "acme", lockTimeout: 20_000 }),
+		store: credentialStore({ app: "acme", lockTimeoutMs: 20_000 }),
 	});
 	await (
 		await source.beginLogin()

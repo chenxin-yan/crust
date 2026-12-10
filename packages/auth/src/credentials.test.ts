@@ -376,7 +376,7 @@ describe("credentials file", () => {
 
 	// 50 serialized file writes exceed the default 5 s on Windows CI; kept above the lock's own 30 s.
 	it("keeps every credential when 50 logins write the file at once", async () => {
-		const w = world({ lockTimeout: 30_000 });
+		const w = world({ lockTimeoutMs: 30_000 });
 		const sources = Array.from({ length: 50 }, (_, index) =>
 			w.source({ identity: { ...w.identity, profile: `p${index}` } }),
 		);
@@ -413,8 +413,20 @@ describe("credentials file", () => {
 });
 
 describe("identity lock", () => {
+	it("refuses a lockTimeoutMs that is not a finite number of at least 0, naming lockTimeoutMs", () => {
+		for (const lockTimeoutMs of [-1, Number.NaN]) {
+			expect(() => credentialStore({ app: "acme", lockTimeoutMs })).toThrow(
+				expect.objectContaining({
+					code: "oauth-config",
+					reason: "invalid-option",
+					message: expect.stringContaining("lockTimeoutMs"),
+				}),
+			);
+		}
+	});
+
 	it("fails at its deadline while a live process holds the lock, naming the file and the manual step", async () => {
-		const w = world({ lockTimeout: 200 });
+		const w = world({ lockTimeoutMs: 200 });
 		const source = w.source();
 		await login(source);
 		// Another store instance stands for another process: same file, a live owner.
@@ -433,7 +445,7 @@ describe("identity lock", () => {
 	});
 
 	it("a leftover .recover file needs the manual step even when its owner runs", async () => {
-		const w = world({ lockTimeout: 300 });
+		const w = world({ lockTimeoutMs: 300 });
 		const source = w.source();
 		await login(source);
 		// This process's own lock record: as the primary lock with a pid that is gone (a dead
@@ -463,7 +475,7 @@ describe("identity lock", () => {
 	});
 
 	it("never takes over a lock from another platform, and an abort leaves it in place", async () => {
-		const w = world({ lockTimeout: 200 });
+		const w = world({ lockTimeoutMs: 200 });
 		const source = w.source();
 		await login(source);
 		expect(readdirSync(w.dir).filter((name) => name.endsWith(".lock"))).toEqual([]);

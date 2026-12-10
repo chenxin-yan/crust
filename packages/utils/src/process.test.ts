@@ -218,7 +218,7 @@ require("node:fs").writeFileSync(${JSON.stringify(pidsFile)}, JSON.stringify([pr
 ${exitParent ? "process.exit(0);" : "setTimeout(() => {}, 20000);"}`;
 				try {
 					await expect(
-						runProcess(process.execPath, ["-e", script], { timeout: 2000 }),
+						runProcess(process.execPath, ["-e", script], { timeoutMs: 2000 }),
 					).rejects.toThrow(/ did not exit within 2000 ms and was killed\.$/);
 					const pids = readPids(pidsFile);
 					expect(pids).toHaveLength(2);
@@ -249,9 +249,9 @@ ${exitParent ? "process.exit(0);" : "setTimeout(() => {}, 20000);"}`;
 
 	it("removes its parent-lifetime listeners once a timed run settles", async () => {
 		const before = listenerCounts();
-		await runProcess(process.execPath, ["-e", ""], { timeout: 5000 });
+		await runProcess(process.execPath, ["-e", ""], { timeoutMs: 5000 });
 		await expect(
-			runProcess(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { timeout: 500 }),
+			runProcess(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { timeoutMs: 500 }),
 		).rejects.toThrow("was killed");
 		expect(listenerCounts()).toEqual(before);
 	}, 15_000);
@@ -259,7 +259,7 @@ ${exitParent ? "process.exit(0);" : "setTimeout(() => {}, 20000);"}`;
 	it("shares one parent-lifetime listener per event across concurrent timed runs", async () => {
 		const before = listenerCounts();
 		const runs = Array.from({ length: 12 }, () =>
-			runProcess(process.execPath, ["-e", ""], { timeout: 5000 }),
+			runProcess(process.execPath, ["-e", ""], { timeoutMs: 5000 }),
 		);
 		const shared = process.platform === "win32" ? 0 : 1;
 		expect(listenerCounts()).toEqual(before.map((count) => count + shared));
@@ -283,7 +283,7 @@ ${exitParent ? "process.exit(0);" : "setTimeout(() => {}, 20000);"}`;
 import { runProcess } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "process.ts")).href)};
 const mode = ${JSON.stringify(mode)};
 if (mode === "listener") process.on("SIGINT", () => console.log("host listener"));
-const runs = ${JSON.stringify(pidFiles.map(pipeHoldingChild))}.map((script) => runProcess(process.execPath, ["-e", script], { timeout: 60000 }));
+const runs = ${JSON.stringify(pidFiles.map(pipeHoldingChild))}.map((script) => runProcess(process.execPath, ["-e", script], { timeoutMs: 60000 }));
 const poll = setInterval(() => {
   if (!${JSON.stringify(pidFiles)}.every((pidFile) => existsSync(pidFile))) return;
   clearInterval(poll);
@@ -382,7 +382,7 @@ process.exit(0);
 			writeFileSync(
 				probe,
 				`import { runProcess } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "process.ts")).href)};
-await runProcess(process.execPath, ["-e", ""], { timeout: 5000 });
+await runProcess(process.execPath, ["-e", ""], { timeoutMs: 5000 });
 process.kill(process.pid, "SIGHUP");
 await new Promise((resolve) => setTimeout(resolve, 200));
 console.log("alive");`,
@@ -411,7 +411,7 @@ console.log("alive");`,
 			writeFileSync(shim, `@echo off\r\n"${process.execPath}" "${probe}" %*\r\n`);
 
 			try {
-				const result = await runProcess(shim, args, { timeout: 5000 });
+				const result = await runProcess(shim, args, { timeoutMs: 5000 });
 				expect(result.exitCode).toBe(0);
 				expect(JSON.parse(result.stdout)).toEqual(args);
 			} finally {

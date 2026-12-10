@@ -30,15 +30,15 @@ const PID_RULE_PLATFORMS: ReadonlySet<string> = new Set(["darwin", "win32"]);
 /**
  * NaN or Infinity would leave the deadline unreachable.
  *
- * @throws {CrustStoreError} `DEFINITION` unless `timeout` is undefined or a finite number >= 0.
+ * @throws {CrustStoreError} `DEFINITION` unless `timeoutMs` is undefined or a finite number >= 0.
  */
-export function checkLockTimeout(option: string, timeout: number | undefined): void {
-	if (timeout === undefined || (Number.isFinite(timeout) && timeout >= 0)) {
+export function checkLockTimeout(timeoutMs: number | undefined): void {
+	if (timeoutMs === undefined || (Number.isFinite(timeoutMs) && timeoutMs >= 0)) {
 		return;
 	}
 	throw new CrustStoreError(
 		"DEFINITION",
-		`"${option}" must be a finite number of milliseconds, at least 0: got ${String(timeout)}`,
+		`"timeoutMs" must be a finite number of milliseconds, at least 0: got ${String(timeoutMs)}`,
 	);
 }
 
@@ -55,7 +55,7 @@ export interface LockOptions {
 	 *
 	 * @default 40000
 	 */
-	readonly timeout?: number | undefined;
+	readonly timeoutMs?: number | undefined;
 }
 
 /**
@@ -405,13 +405,13 @@ function timeoutError(blocker: Blocker): CrustStoreError<"LOCK"> {
  * - macOS and Windows: the owner wrote its record on the same platform and hostname, and its pid
  *   is gone. This assumes no two machines with the same hostname share the directory.
  *
- * Any other owner is waited on until `timeout`, then the call fails with `LOCK`, whose
+ * Any other owner is waited on until `timeoutMs`, then the call fails with `LOCK`, whose
  * details name the file, its owner, and the manual step. On POSIX, the directory must be a real
  * directory owned by the current user that group and other users cannot write to; a missing one
  * is created with mode `0700`.
  *
- * @throws {CrustStoreError} `LOCK` when the lock is not acquired before `timeout`.
- * @throws {CrustStoreError} `DEFINITION` when `timeout` is not a finite number of at least 0.
+ * @throws {CrustStoreError} `LOCK` when the lock is not acquired before `timeoutMs`.
+ * @throws {CrustStoreError} `DEFINITION` when `timeoutMs` is not a finite number of at least 0.
  * @throws {CrustStoreError} `PATH` when `path` is not absolute, or the directory is unsafe (POSIX).
  * @throws {CrustStoreError} `IO` when a lock or `.recover` file cannot be created or removed, or
  *   the lock's record cannot be read back to remove it. An error of `fn` wins over a failed
@@ -438,10 +438,10 @@ export async function withOperationLock<T>(
 	options: LockOptions,
 ): Promise<T> {
 	const { signal } = options;
-	checkLockTimeout("timeout", options.timeout);
+	checkLockTimeout(options.timeoutMs);
 	const lockPath = `${path}.lock`;
 	// Monotonic, so setting the system clock back does not extend the wait.
-	const deadline = performance.now() + (options.timeout ?? DEFAULT_LOCK_TIMEOUT_MS);
+	const deadline = performance.now() + (options.timeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS);
 	const self = await ownRecord();
 	let ownerId: string;
 	let blocker: Blocker = { path: lockPath, verdict: "unknown", owner: undefined };

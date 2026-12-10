@@ -22,7 +22,7 @@ export interface IOErrorDetails {
  * Returned when a store validator rejects a config object during
  * read, write, update, or patch operations.
  */
-export interface ValidationErrorDetails {
+export interface StoreValidationErrorDetails {
 	/** Absolute path to the store file whose value failed validation. */
 	path: string;
 	/** The store operation during which validation failed. */
@@ -81,7 +81,7 @@ interface StoreErrorDetailsMap {
 	};
 	PARSE: { path: string };
 	IO: IOErrorDetails;
-	VALIDATION: ValidationErrorDetails;
+	VALIDATION: StoreValidationErrorDetails;
 	DEFINITION: undefined;
 	LOCK: LockErrorDetails;
 }

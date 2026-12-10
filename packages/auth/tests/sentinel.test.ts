@@ -540,7 +540,7 @@ describe("secret sentinel gate: stored credentials", () => {
 			}),
 		);
 		const locked = await w
-			.source({ store: credentialStore({ app: w.app, lockTimeout: 50 }) })
+			.source({ store: credentialStore({ app: w.app, lockTimeoutMs: 50 }) })
 			.get()
 			.catch((error: unknown) => error);
 		expect(locked).toBeInstanceOf(LockRecoveryRequiredError);

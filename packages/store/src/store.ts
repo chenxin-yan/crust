@@ -7,7 +7,7 @@ import { normalizeStandardIssues } from "@crustjs/utils/schema";
 import type { StandardSchema } from "@crustjs/utils/schema";
 
 import { CrustStoreError } from "./errors.ts";
-import type { ValidationErrorDetails } from "./errors.ts";
+import type { StoreValidationErrorDetails } from "./errors.ts";
 import { applyFieldDefaults, setDocumentValue } from "./merge.ts";
 import { resolveStorePath } from "./path.ts";
 import { deleteJson, readJson, refuseDanglingLink, writeDocument } from "./persistence.ts";
@@ -19,13 +19,13 @@ import type {
 	CreateStoreOptions,
 	FieldDef,
 	FieldsDef,
+	FieldType,
 	InferStoreConfig,
 	LockedStore,
 	Store,
 	StoreFileObject,
 	StoreReadResult,
 	StoreValidatorIssue,
-	ValueType,
 } from "./types.ts";
 
 const isDeepStrictEqual = (a: unknown, b: unknown): boolean =>
@@ -71,14 +71,14 @@ function copyDefinition(def: FieldDef): FieldDef {
 	return { schema, raw, type, array, default: fallback, required, validate, choices } as FieldDef;
 }
 
-function matchesDeclaredType(def: { type: ValueType; array?: true }, value: unknown): boolean {
+function matchesDeclaredType(def: { type: FieldType; array?: true }, value: unknown): boolean {
 	const matches = (item: unknown) => {
 		return typeof item === def.type && (def.type !== "number" || Number.isFinite(item));
 	};
 	return def.array === true ? Array.isArray(value) && value.every(matches) : matches(value);
 }
 
-function expectedTypeMessage(def: { type: ValueType; array?: true }): string {
+function expectedTypeMessage(def: { type: FieldType; array?: true }): string {
 	return `Expected ${def.type}${def.array === true ? "[]" : ""}`;
 }
 
@@ -106,7 +106,7 @@ const BOOLEAN_TEXT: ReadonlyMap<string, boolean> = new Map([
 ]);
 
 /** The text in a number or boolean field as its value; any other text stays a string. */
-function coerceText(text: string, type: ValueType): string | number | boolean {
+function coerceText(text: string, type: FieldType): string | number | boolean {
 	if (type === "number") {
 		// `Number("")` and `Number("  ")` are 0, which would turn a blank field into 0.
 		const num = text.trim() === "" ? Number.NaN : Number(text);
@@ -187,7 +187,7 @@ export function jsonInstabilityIssues(document: StoreFileObject): Array<StoreVal
 /** The `VALIDATION` error of `operation` on the file at `filePath`, naming every issue. */
 export function validationError(
 	filePath: string,
-	operation: ValidationErrorDetails["operation"],
+	operation: StoreValidationErrorDetails["operation"],
 	issues: Array<StoreValidatorIssue>,
 ): CrustStoreError<"VALIDATION"> {
 	const lines = issues.map((i) => `  - ${i.path}: ${i.message}`);
@@ -380,7 +380,7 @@ export function createStore<const F extends FieldsDef, L extends StoreLock | und
 	 */
 	async function runFieldValidators(
 		mutableState: StoreFileObject,
-		operation: ValidationErrorDetails["operation"],
+		operation: StoreValidationErrorDetails["operation"],
 	): Promise<{ readonly config: Config }> {
 		const issues: Array<StoreValidatorIssue> = [];
 
@@ -518,7 +518,7 @@ export function createStore<const F extends FieldsDef, L extends StoreLock | und
 
 	async function persist(
 		config: Readonly<Partial<Config>>,
-		operation: Exclude<ValidationErrorDetails["operation"], "read">,
+		operation: Exclude<StoreValidationErrorDetails["operation"], "read">,
 		prune: boolean,
 		arrange?: (normalized: StoreFileObject) => StoreFileObject,
 	): Promise<Config> {

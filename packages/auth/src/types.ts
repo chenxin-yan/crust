@@ -480,7 +480,7 @@ export interface CredentialStoreOptions {
 	 * `LockTimeoutError` or `LockRecoveryRequiredError`.
 	 * @default 40000
 	 */
-	lockTimeout?: number | undefined;
+	lockTimeoutMs?: number | undefined;
 	/**
 	 * Encrypt the tokens with a key kept in the OS keyring. Without this option, tokens are
 	 * stored in plaintext and no keyring is used.
