@@ -1,3 +1,5 @@
+import type { webcrypto } from "node:crypto";
+
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 
@@ -31,6 +33,7 @@ interface BunSecrets {
 const ENTRY = "credentials-key";
 
 async function load(): Promise<KeyringBackend | undefined> {
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node's types declare no `Bun` global; this describes the optional one Bun provides.
 	const secrets = (globalThis as { Bun?: { secrets?: BunSecrets } }).Bun?.secrets;
 	if (secrets) {
 		return {
@@ -255,7 +258,7 @@ export const keyrings: Keyrings = { load, deadlineMs: 5000 };
 /** A validated file key, and the backend that holds it. */
 interface FileKey {
 	readonly keyId: string;
-	readonly key: CryptoKey;
+	readonly key: webcrypto.CryptoKey;
 	readonly keyring: KeyringKind;
 }
 

@@ -573,13 +573,16 @@ export function createApiCommand(
 					const api = await ctx.api;
 					/** The response and body of each page: just one without --paginate. Fails after a non-2xx page. */
 					async function* pages(): AsyncGenerator<Page> {
-						let request: SentPage = { path, init: { method, headers, body: requestBody }, method };
+						let request: SentPage = {
+							path,
+							init: { method, headers, ...(requestBody !== undefined && { body: requestBody }) },
+							method,
+						};
 						// What messages show: the request's path as given, never a query added by -F.
 						let shown = givenPath;
 						let response = await api.fetch(request.path, request.init);
 						for (let pageNumber = 2; ; pageNumber++) {
-							// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `bun-types` declares `clone()` as returning undici's `Response`, which lacks Bun's `Headers` extras, and `paginate` takes the global `Response` a user's callback is written against.
-							const page = flags.paginate ? (response.clone() as Response) : undefined;
+							const page = flags.paginate ? response.clone() : undefined;
 							yield { response, bytes: new Uint8Array(await response.arrayBuffer()) };
 							if (!response.ok) {
 								throw new ApiResponseError(

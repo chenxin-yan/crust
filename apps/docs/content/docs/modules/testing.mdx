@@ -10,7 +10,7 @@ title: Testing
 npm install -D @crustjs/testing
 ```
 
-`@crustjs/core` is a required peer. `@crustjs/prompts` is an optional peer needed only by the `@crustjs/testing/interactive` entry point; the root entry point works without it. TypeScript is an optional peer.
+`@crustjs/core` is a required peer. TypeScript is an optional peer.
 
 ## `captureExecute(app, argv)`
 
@@ -33,7 +33,7 @@ await captureExecute(app, [], { isTTY: true, columns: 120 });
 
 ## `runInteractive(app, argv)`
 
-Import from `@crustjs/testing/interactive`; this entry point requires `@crustjs/prompts`. `runInteractive(app, argv, options?)` runs `argv` through `execute()` on a fake 80×24 terminal and returns a handle to drive it. The options accept [`CaptureOptions`](#captureoptions).
+Import from `@crustjs/testing/interactive`. `runInteractive(app, argv, options?)` runs `argv` through `execute()` on a fake 80×24 terminal and returns a handle to drive it. The options accept [`CaptureOptions`](#captureoptions).
 
 <include lang="ts">../../../examples/modules/testing.ts#interactive</include>
 
@@ -74,4 +74,8 @@ Because the environment and working directory belong to the process, only one ru
 
 ## Custom prompts
 
-`@crustjs/testing` does not re-export prompt-author helpers. Test custom prompts with [`renderPrompt()`](/docs/modules/prompts#testing-custom-prompts) from `@crustjs/prompts/testing`.
+`renderPrompt(prompt, options)` from `@crustjs/testing/interactive` runs one prompt, such as a [custom prompt](/docs/modules/prompts#custom-prompts), against a fake TTY, without an app:
+
+<include lang="ts">../../../examples/modules/prompts.ts#custom</include>
+
+`type()` and `keys()` send input, `screen()` returns the latest ANSI-stripped frame (wrapped at 80 columns like a real terminal), and `answer` settles after submission. The entry also exports `createPromptIO()` and `encodeKey()` for lower-level harnesses.

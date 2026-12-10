@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
+import { globSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
@@ -152,9 +152,9 @@ export function workspaceClosure(
 ): Array<{ name: string; dir: string }> {
 	const packagesDir = join(import.meta.dirname, "..", "..");
 	const workspace = new Map<string, { dir: string; needs: Array<string> }>();
-	for (const entry of readdirSync(packagesDir)) {
-		const dir = join(packagesDir, entry);
-		const pkg = readJsonObject(join(dir, "package.json"));
+	for (const manifest of globSync("*/package.json", { cwd: packagesDir })) {
+		const dir = join(packagesDir, dirname(manifest));
+		const pkg = readJsonObject(join(packagesDir, manifest));
 		if (typeof pkg.name !== "string") {
 			throw new Error(`${dir} names no package`);
 		}

@@ -33,7 +33,8 @@
 		"./interactive": {
 			"types": "./dist/interactive.d.ts",
 			"import": "./dist/interactive.js"
-		}
+		},
+		"./package.json": "./package.json"
 	},
 	"publishConfig": {
 		"access": "public"
@@ -46,22 +47,19 @@
 		"prepack": "cp ../../LICENSE LICENSE",
 		"postpack": "rm -f LICENSE"
 	},
+	"dependencies": {
+		"@crustjs/style": "workspace:^",
+		"@crustjs/utils": "workspace:^"
+	},
 	"devDependencies": {
 		"@crustjs/core": "workspace:*",
-		"@crustjs/prompts": "workspace:*",
-		"@crustjs/style": "workspace:*",
-		"@crustjs/internal-config": "workspace:*",
 		"vite-plus": "catalog:"
 	},
 	"peerDependencies": {
 		"@crustjs/core": "workspace:^",
-		"@crustjs/prompts": "workspace:^",
 		"typescript": ">=5.9.0"
 	},
 	"peerDependenciesMeta": {
-		"@crustjs/prompts": {
-			"optional": true
-		},
 		"typescript": {
 			"optional": true
 		}

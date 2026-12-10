@@ -1,10 +1,10 @@
 import { PassThrough, Readable, Writable } from "node:stream";
 
+import { createPromptIO } from "@crustjs/testing/interactive";
 import { withAmbientTerminalIO } from "@crustjs/utils/terminal";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { tick } from "../prompts/test-helpers.ts";
-import { createPromptIO } from "../testing.ts";
 import {
 	canPrompt,
 	NonInteractiveError,

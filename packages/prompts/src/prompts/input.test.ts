@@ -1,7 +1,7 @@
+import { createPromptIO, renderPrompt } from "@crustjs/testing/interactive";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { createPromptIO, renderPrompt } from "../testing.ts";
 import { input } from "./input.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
 

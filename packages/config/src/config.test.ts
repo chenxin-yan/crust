@@ -16,7 +16,7 @@ import { dirname, join, resolve } from "node:path";
 import { Crust, defineCommand, defineExtension } from "@crustjs/core";
 import type { NoKeys } from "@crustjs/core";
 import { help, jsonInput } from "@crustjs/extensions";
-import { prompts } from "@crustjs/prompts/extension";
+import { prompts } from "@crustjs/extensions/prompts";
 import type { StoreFileObject } from "@crustjs/store";
 import { captureExecute, withEnv } from "@crustjs/testing";
 import { runInteractive } from "@crustjs/testing/interactive";

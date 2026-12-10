@@ -76,9 +76,11 @@ export function isFullyQualified(
 	path: string,
 	pathModule: typeof posix = process.getBuiltinModule("node:path"),
 ): boolean {
-	const { isAbsolute, parse, sep } = pathModule;
 	// The root of `\dir`, and of `\\server` without a share, is the separator alone.
-	return isAbsolute(path) && (sep === "/" || parse(path).root.length > 1);
+	return (
+		pathModule.isAbsolute(path) &&
+		(pathModule.sep === "/" || pathModule.parse(path).root.length > 1)
+	);
 }
 
 function validateDirPath(value: string): void {
@@ -140,14 +142,14 @@ function resolvePlatformDir(
 		});
 	}
 
-	const { join, posix, win32 } = process.getBuiltinModule("node:path");
-	const pathModule = windows ? win32 : posix;
+	const hostPathModule = process.getBuiltinModule("node:path");
+	const pathModule = windows ? hostPathModule.win32 : hostPathModule.posix;
 	const variable = windows ? config.windowsEnv : config.xdg;
 	const suffix = windows ? config.windowsSuffix : [];
 	const configured = env.env[variable];
 	// The XDG Base Directory spec says relative values are invalid and must be ignored; APPDATA gets the same rule.
 	if (configured && isFullyQualified(configured, pathModule)) {
-		return join(configured, appName, ...suffix);
+		return hostPathModule.join(configured, appName, ...suffix);
 	}
 
 	// `os.homedir()` returns HOME / USERPROFILE verbatim, so a relative one would resolve against the cwd.
@@ -159,7 +161,7 @@ function resolvePlatformDir(
 		);
 	}
 	const fallback = windows ? config.windowsFallback : config.unixFallback;
-	return join(env.homedir, ...fallback, appName, ...suffix);
+	return hostPathModule.join(env.homedir, ...fallback, appName, ...suffix);
 }
 
 // ────────────────────────────────────────────────────────────────────────────

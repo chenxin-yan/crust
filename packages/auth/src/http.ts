@@ -80,9 +80,8 @@ export async function requestJson(
 	const link = linkSignal(options.signal, options.timeoutMs ?? REQUEST_TIMEOUT_MS);
 	try {
 		const response = await fetchImpl(url, {
-			method: init.method,
+			...init,
 			headers: { accept: "application/json", ...init.headers },
-			body: init.body,
 			redirect: "manual",
 			signal: link.signal,
 		});

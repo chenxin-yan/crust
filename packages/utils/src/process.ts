@@ -273,7 +273,7 @@ export async function runProcess(
 	options.signal?.addEventListener("abort", onAbort, { once: true });
 
 	const { text } = process.getBuiltinModule("node:stream/consumers");
-	const { once } = process.getBuiltinModule("node:events");
+	const events = process.getBuiltinModule("node:events");
 	try {
 		const [stdout, stderr, exitCode] = await Promise.race([
 			Promise.all([
@@ -281,7 +281,7 @@ export async function runProcess(
 				proc.stdout ? text(proc.stdout) : "",
 				proc.stderr ? text(proc.stderr) : "",
 				// Rejects when the child cannot start; `close` leaves its exit code on the child.
-				once(proc, "close").then(() => proc.exitCode),
+				events.once(proc, "close").then(() => proc.exitCode),
 			]),
 			stopped,
 		]);
@@ -308,21 +308,21 @@ function isExecutableFile(path: string): boolean {
 
 /** Resolve a bare executable name from PATH (and PATHEXT on Windows). */
 export function which(command: string): string | null {
-	const { delimiter, extname, join, resolve, sep } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	// Path-containing inputs would produce garbage when joined onto PATH
 	// entries; resolve them directly instead.
-	if (command.includes(sep) || command.includes("/")) {
+	if (command.includes(pathModule.sep) || command.includes("/")) {
 		return isExecutableFile(command) ? command : null;
 	}
 	const extensions =
-		process.platform === "win32" && !extname(command)
+		process.platform === "win32" && !pathModule.extname(command)
 			? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";")
 			: [""];
-	for (const directory of process.env.PATH?.split(delimiter) ?? []) {
+	for (const directory of process.env.PATH?.split(pathModule.delimiter) ?? []) {
 		for (const extension of extensions) {
 			// Resolve relative PATH entries against the current cwd; a relative
 			// result would be re-resolved against the child's cwd when spawned.
-			const candidate = resolve(join(directory, command + extension));
+			const candidate = pathModule.resolve(pathModule.join(directory, command + extension));
 			if (isExecutableFile(candidate)) {
 				return candidate;
 			}

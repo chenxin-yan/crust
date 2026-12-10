@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { checkPackage, createPackageFromTarballData } from "@arethetypeswrong/core";
-import { isJsonObject, isStringArray } from "@crustjs/utils/json";
+import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
 import { publint } from "publint";
 import { formatMessage } from "publint/utils";
@@ -22,7 +22,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/
 
 import crustPackage from "../package.json";
 import { build } from "../src/index.ts";
-import { BUN_TARGETS } from "../src/targets.ts";
+import { BUN_TARGETS, NODE_TARGETS } from "../src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
 import {
 	hostTarget,
@@ -236,6 +236,28 @@ export const coreAcceptsResult: CoreReport | undefined = result.reports?.["cli"]
 		);
 		expect(tsc.exitCode, tsc.stdout + tsc.stderr).toBe(0);
 	}, 60_000);
+
+	it("serves @crustjs/crust/metadata with the target names and the tsdown pins of this package", async () => {
+		writeFileSync(
+			join(consumer, "metadata.mjs"),
+			`import { BUN_TARGET_NAMES, NODE_BINARY_BACKEND, NODE_TARGET_NAMES } from "@crustjs/crust/metadata";
+console.log(JSON.stringify({ BUN_TARGET_NAMES, NODE_BINARY_BACKEND, NODE_TARGET_NAMES }));
+`,
+		);
+		const result = await runBoundedProcess(requireTool("node"), ["metadata.mjs"], {
+			cwd: consumer,
+			timeout: 30_000,
+		});
+		expect(result.exitCode, result.stderr).toBe(0);
+		expect(parseJsonText(result.stdout)).toEqual({
+			BUN_TARGET_NAMES: BUN_TARGETS.targets,
+			NODE_BINARY_BACKEND: {
+				tsdown: crustPackage.devDependencies.tsdown,
+				"@tsdown/exe": crustPackage.devDependencies["@tsdown/exe"],
+			},
+			NODE_TARGET_NAMES: NODE_TARGETS.targets,
+		});
+	});
 
 	it("passes publint", async () => {
 		// The tarball is the virtual file system; its root is the package directory.

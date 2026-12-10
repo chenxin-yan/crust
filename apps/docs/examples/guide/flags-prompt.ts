@@ -1,5 +1,5 @@
 import { Crust } from "@crustjs/core";
-import { prompts } from "@crustjs/prompts/extension";
+import { prompts } from "@crustjs/extensions/prompts";
 
 const create = new Crust("create")
 	// [!code highlight]

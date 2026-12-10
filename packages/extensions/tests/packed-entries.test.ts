@@ -1,0 +1,75 @@
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+import { afterAll, beforeAll, expect, it } from "vite-plus/test";
+
+// A project with the shipped package and the peers it names. The package is copied, not linked,
+// so nothing resolves from the workspace's node_modules.
+
+const repoRoot = resolve(import.meta.dirname, "../../..");
+const extensionsPkg = resolve(import.meta.dirname, "..");
+const tscBin = join(repoRoot, "node_modules/.bin/tsc");
+
+const FLAG = `.flags({ name: { type: "string", prompt: "Name" } })`;
+
+const ROOT_ONLY = `import { Crust } from "@crustjs/core";
+import { help } from "@crustjs/extensions";
+
+new Crust("acme").extend(help())${FLAG};
+`;
+
+const PROMPTS = `import { Crust } from "@crustjs/core";
+import { prompts } from "@crustjs/extensions/prompts";
+
+new Crust("acme").extend(prompts())${FLAG};
+`;
+
+let fixtureDir: string;
+
+beforeAll(() => {
+	fixtureDir = mkdtempSync(join(tmpdir(), "crust-extensions-entries-"));
+	const scope = join(fixtureDir, "node_modules/@crustjs");
+	mkdirSync(join(scope, "extensions"), { recursive: true });
+	cpSync(join(extensionsPkg, "package.json"), join(scope, "extensions/package.json"));
+	cpSync(join(extensionsPkg, "dist"), join(scope, "extensions/dist"), { recursive: true });
+	for (const name of ["core", "style", "utils", "prompts", "store"]) {
+		symlinkSync(resolve(repoRoot, "packages", name), join(scope, name));
+	}
+	writeFileSync(join(fixtureDir, "package.json"), JSON.stringify({ type: "module" }));
+	const compilerOptions = {
+		strict: true,
+		target: "esnext",
+		module: "esnext",
+		moduleResolution: "bundler",
+		noEmit: true,
+		skipLibCheck: false,
+		typeRoots: [join(repoRoot, "node_modules/@types")],
+		types: ["node"],
+	};
+	for (const [file, source] of Object.entries({ "root-only": ROOT_ONLY, prompts: PROMPTS })) {
+		writeFileSync(join(fixtureDir, `${file}.ts`), source);
+		writeFileSync(
+			join(fixtureDir, `tsconfig.${file}.json`),
+			JSON.stringify({ compilerOptions, files: [`${file}.ts`] }),
+		);
+	}
+});
+
+afterAll(() => rmSync(fixtureDir, { recursive: true, force: true }));
+
+const tsc = (project: string) => {
+	const result = spawnSync(tscBin, ["-p", project], { cwd: fixtureDir, timeout: 60_000 });
+	return { status: result.status, output: result.stdout.toString() + result.stderr.toString() };
+};
+
+it("rejects a `prompt` key when only the root entry is imported", () => {
+	const result = tsc("tsconfig.root-only.json");
+	expect(result.status).not.toBe(0);
+	expect(result.output).toMatch(/Unknown property \\"prompt\\"/);
+});
+
+it("accepts a `prompt` key once @crustjs/extensions/prompts is imported", () => {
+	expect(tsc("tsconfig.prompts.json")).toEqual({ status: 0, output: "" });
+});

@@ -59,11 +59,13 @@ const AGENT_ROWS: Readonly<
 function globalSkillsDir(agent: AgentTarget): string | undefined {
 	const [, , dir, overrideVariable, overrideDir = ""] = AGENT_ROWS[agent];
 	const override = overrideVariable && process.env[overrideVariable]?.trim();
-	const { join, resolve } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	if (override) {
-		return resolve(override, overrideDir);
+		return pathModule.resolve(override, overrideDir);
 	}
-	return dir === null ? undefined : join(process.getBuiltinModule("node:os").homedir(), dir);
+	return dir === null
+		? undefined
+		: pathModule.join(process.getBuiltinModule("node:os").homedir(), dir);
 }
 
 /** Returns agents that use the canonical `.agents/skills` layout. */
@@ -119,9 +121,9 @@ export function readsSharedFolder(agent: AgentTarget, scope: Scope): boolean {
  * @internal
  */
 export function agentDetectionFolder(skillsDir: string, home: string): string | undefined {
-	const { dirname, join } = process.getBuiltinModule("node:path");
-	const folder = dirname(skillsDir);
-	return folder === home || folder === join(home, ".agents") ? undefined : folder;
+	const pathModule = process.getBuiltinModule("node:path");
+	const folder = pathModule.dirname(skillsDir);
+	return folder === home || folder === pathModule.join(home, ".agents") ? undefined : folder;
 }
 
 /**
@@ -145,9 +147,9 @@ export async function detectInstalledAgents(): Promise<Array<AgentTarget>> {
  * @internal
  */
 export function resolveAgentPath(agent: AgentTarget, scope: Scope, name: string): string {
-	const { join } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	if (scope === "project") {
-		return join(process.cwd(), AGENTS[agent][1], name);
+		return pathModule.join(process.cwd(), AGENTS[agent][1], name);
 	}
 	const skillsDir = globalSkillsDir(agent);
 	if (skillsDir === undefined) {
@@ -155,5 +157,5 @@ export function resolveAgentPath(agent: AgentTarget, scope: Scope, name: string)
 			`Agent "${agent}" (${agentLabel(agent)}) has no global skills directory; use project scope.`,
 		);
 	}
-	return join(skillsDir, name);
+	return pathModule.join(skillsDir, name);
 }

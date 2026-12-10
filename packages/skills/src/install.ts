@@ -101,8 +101,8 @@ async function inspectLink(
 	if (!isOwnedSkillLink(target, name)) {
 		return { status: "conflict" };
 	}
-	const { dirname, resolve } = process.getBuiltinModule("node:path");
-	const resolvedTarget = resolve(dirname(outputDir), target);
+	const pathModule = process.getBuiltinModule("node:path");
+	const resolvedTarget = pathModule.resolve(pathModule.dirname(outputDir), target);
 	return {
 		status: "owned",
 		resolves: await pathExists(resolvedTarget),

@@ -25,10 +25,12 @@ export interface PackagedSkill {
 export function readSkillFrontmatter(
 	sourceDir: string,
 ): Pick<PackagedSkill, "name" | "description"> {
-	const { join } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	let content: string;
 	try {
-		content = process.getBuiltinModule("node:fs").readFileSync(join(sourceDir, SKILL_MD), "utf8");
+		content = process
+			.getBuiltinModule("node:fs")
+			.readFileSync(pathModule.join(sourceDir, SKILL_MD), "utf8");
 	} catch (error) {
 		// ENOENT: the directory is not a skill; anything else (EACCES, EISDIR) is unexpected.
 		if (!isErrnoException(error) || error.code !== "ENOENT") {
@@ -48,7 +50,7 @@ export function loadPackagedSkills(
 	path: string = artifactPath(SKILLS_ARTIFACT),
 ): ReadonlyArray<PackagedSkill> {
 	const { existsSync, readdirSync } = process.getBuiltinModule("node:fs");
-	const { join } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	const root = resolvePathLike(path);
 	let entries: Array<Dirent>;
 	try {
@@ -69,10 +71,10 @@ export function loadPackagedSkills(
 		if (!entry.isDirectory()) {
 			continue;
 		}
-		const sourceDir = join(root, entry.name);
+		const sourceDir = pathModule.join(root, entry.name);
 		// Cruft directories (__MACOSX, editor droppings) must not take down every
 		// valid skill; only a directory that claims to be a skill is validated.
-		if (!existsSync(join(sourceDir, SKILL_MD))) {
+		if (!existsSync(pathModule.join(sourceDir, SKILL_MD))) {
 			continue;
 		}
 		const frontmatter = readSkillFrontmatter(sourceDir);

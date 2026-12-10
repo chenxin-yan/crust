@@ -1585,10 +1585,10 @@ describe("the api client", () => {
 		const { exitCode } = await captureExecute(app, ["public"]);
 
 		expect(exitCode).toBe(0);
-		expect(calls.map(({ url, headers }) => [url, headers])).toEqual([
-			["https://api.example.com/v1/old", { accept: "application/json" }],
-			["https://api.example.com/v1/new", { accept: "application/json" }],
-			["https://api.example.com/v1/users?page=2", {}],
+		expect(calls.map(({ url, headers, body }) => [url, headers, body])).toEqual([
+			["https://api.example.com/v1/old", { accept: "application/json" }, undefined],
+			["https://api.example.com/v1/new", { accept: "application/json" }, undefined],
+			["https://api.example.com/v1/users?page=2", {}, undefined],
 		]);
 		expect(auth).not.toHaveBeenCalled();
 	});

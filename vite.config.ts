@@ -118,7 +118,6 @@ export default defineConfig({
 					"packages/create/**",
 					"packages/create-crust/**",
 					"packages/testing/**",
-					"packages/prompts/src/testing.ts",
 				],
 				rules: {
 					"eslint/no-restricted-imports": "off",

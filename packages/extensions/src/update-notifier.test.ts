@@ -31,10 +31,10 @@ import type {
 // Shared helpers
 // ────────────────────────────────────────────────────────────────────────────
 
-/** Replace globalThis.fetch with a mock, keeping `preconnect` for the fetch type. */
+/** Replace globalThis.fetch with a mock. */
 function mockFetch(fn: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch>) {
 	const fetchFn = vi.fn(fn);
-	globalThis.fetch = Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect });
+	globalThis.fetch = fetchFn;
 	return fetchFn;
 }
 

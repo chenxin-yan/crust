@@ -235,9 +235,9 @@ function isChownErrorOk(err: unknown): boolean {
  */
 export async function ensureDirectory(filePath: string, mode: number | undefined): Promise<void> {
 	const { chmod, mkdir } = process.getBuiltinModule("node:fs/promises");
-	const { dirname } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	const directoryMode = isWindows() ? undefined : mode;
-	const dir = dirname(filePath);
+	const dir = pathModule.dirname(filePath);
 	let createdDir: string | undefined;
 	try {
 		// mkdir returns the first directory it created (or undefined if the directory already existed).
@@ -274,9 +274,9 @@ export async function ensureDirectory(filePath: string, mode: number | undefined
 	if (createdDir === undefined) {
 		return;
 	}
-	for (let created = dir; ; created = dirname(created)) {
+	for (let created = dir; ; created = pathModule.dirname(created)) {
 		await syncDirectory(created, "write");
-		if (created === createdDir || dirname(created) === created) {
+		if (created === createdDir || pathModule.dirname(created) === created) {
 			break;
 		}
 	}
@@ -386,9 +386,9 @@ export async function writeJson(
 	options: WriteJsonOptions = {},
 ): Promise<void> {
 	const { chmod, chown, open, rm, stat } = process.getBuiltinModule("node:fs/promises");
-	const { dirname, join } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	// Not built from the file name, so a name at the filesystem's length limit can still be written.
-	const tempPath = join(dirname(filePath), `.${crypto.randomUUID()}.tmp`);
+	const tempPath = pathModule.join(pathModule.dirname(filePath), `.${crypto.randomUUID()}.tmp`);
 
 	await ensureDirectory(filePath, options.directoryMode);
 

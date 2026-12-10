@@ -1,7 +1,7 @@
+import { renderPrompt } from "@crustjs/testing/interactive";
 import { describe, expect, it } from "vite-plus/test";
 
 import { SCROLL_INDICATOR } from "../core/symbols.ts";
-import { renderPrompt } from "../testing.ts";
 import { multiselect } from "./multiselect.ts";
 import type { MultiselectOptions } from "./multiselect.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";

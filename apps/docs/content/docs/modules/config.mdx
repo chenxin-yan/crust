@@ -49,9 +49,9 @@ $ ACME_ORG=env-org acme deploy --region us
 deploying env-org to us
 ```
 
-Each setting is settled on its own: here `org` comes from the user's file and `region` from the project file. Core resolves the command line and the variable as for any flag; the Extension binds a file's value only into a flag the run left without one, or with only its default. So `--help` shows the flag's `default` and `env`, `required` is checked after the files (its [error](#errors) lists the variable and the files), and [`prompts()`](/docs/modules/prompts#ask-for-missing-values) does not ask for a value a file gave.
+Each setting is settled on its own: here `org` comes from the user's file and `region` from the project file. Core resolves the command line and the variable as for any flag; the Extension binds a file's value only into a flag the run left without one, or with only its default. So `--help` shows the flag's `default` and `env`, `required` is checked after the files (its [error](#errors) lists the variable and the files), and [`prompts()`](/docs/modules/extensions/prompts) does not ask for a value a file gave.
 
-The Extension supplies the files' values through the [`defaults` hook](/docs/guide/extensions#supply-stored-values), so where it is listed in `.extend()` does not matter: the files are read after [`--input`](/docs/modules/extensions/json-input) is bound, so a flag given there does not fail on a file, and before [`prompts()`](/docs/modules/prompts#ask-for-missing-values) asks, so a broken file fails the run before any question.
+The Extension supplies the files' values through the [`defaults` hook](/docs/guide/extensions#supply-stored-values), so where it is listed in `.extend()` does not matter: the files are read after [`--input`](/docs/modules/extensions/json-input) is bound, so a flag given there does not fail on a file, and before [`prompts()`](/docs/modules/extensions/prompts) asks, so a broken file fails the run before any question.
 
 The files are read only when the command's action will run and the command has such a flag: `--help` reads none.
 

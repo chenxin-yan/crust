@@ -37,7 +37,7 @@ function normalizeArtifactPath(path: string): string {
  */
 async function writeCommandSources(root: CommandNode, dir: string): Promise<void> {
 	const { writeFile } = process.getBuiltinModule("node:fs/promises");
-	const { join } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	const sources: Array<{ path: Array<string>; file: string }> = [];
 	const walk = (node: CommandNode, path: Array<string>): void => {
 		for (const entry of childEntriesOf(node)) {
@@ -50,7 +50,7 @@ async function writeCommandSources(root: CommandNode, dir: string): Promise<void
 		}
 	};
 	walk(root, []);
-	await writeFile(join(dir, "command-sources.json"), JSON.stringify(sources));
+	await writeFile(pathModule.join(dir, "command-sources.json"), JSON.stringify(sources));
 }
 
 /** Write the Command Snapshot and, when a build output directory is set, Extension artifacts and the Build Report. */
@@ -60,7 +60,7 @@ export async function writeSnapshotProtocol(
 	materializeCommandDefinition: MaterializeCommandDefinition,
 ): Promise<void> {
 	const { mkdir, writeFile } = process.getBuiltinModule("node:fs/promises");
-	const { dirname, join } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	const { rootNode, extensions: installed } = buildExtensionTree(
 		node,
 		materializeCommandDefinition,
@@ -102,8 +102,8 @@ export async function writeSnapshotProtocol(
 				});
 				// ponytail: in-memory files; stream if an extension ever ships large binaries
 				for (const file of files) {
-					const target = join(buildOutDir, file.path);
-					await mkdir(dirname(target), { recursive: true });
+					const target = pathModule.join(buildOutDir, file.path);
+					await mkdir(pathModule.dirname(target), { recursive: true });
 					await writeFile(target, file.content);
 				}
 				extensions.push({ id: extension.id, files: files.map((file) => file.path) });
@@ -115,7 +115,7 @@ export async function writeSnapshotProtocol(
 			}
 		}
 		await writeFile(
-			join(dirname(snapshotPath), "build-report.json"),
+			pathModule.join(pathModule.dirname(snapshotPath), "build-report.json"),
 			JSON.stringify({ extensions } satisfies BuildReport),
 		);
 	}
@@ -130,5 +130,5 @@ export async function writeSnapshotProtocol(
 		);
 	}
 	await writeFile(snapshotPath, json);
-	await writeCommandSources(rootNode, dirname(snapshotPath));
+	await writeCommandSources(rootNode, pathModule.dirname(snapshotPath));
 }

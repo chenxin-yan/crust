@@ -2,7 +2,7 @@
 title: "Prompts"
 ---
 
-`@crustjs/prompts` exports terminal prompts, an `$EDITOR` helper, a URL launcher, shared themes, injected terminal IO, and helpers for custom prompts. Prompt UI writes to stderr by default. A second entry, `@crustjs/prompts/extension`, asks a Crust command's missing values for you: see [Ask for missing values](#ask-for-missing-values).
+`@crustjs/prompts` exports terminal prompts, an `$EDITOR` helper, a URL launcher, shared themes, injected terminal IO, and helpers for custom prompts. Prompt UI writes to stderr by default. To ask a Crust command's missing values for you, use the [`prompts()` Extension](/docs/modules/extensions/prompts) from `@crustjs/extensions/prompts`.
 
 ## Install
 
@@ -10,7 +10,7 @@ title: "Prompts"
 npm install @crustjs/prompts
 ```
 
-`@crustjs/core` is an optional peer needed only by the `@crustjs/prompts/extension` entry point; the root entry point never loads it. TypeScript is an optional peer.
+TypeScript is an optional peer.
 
 ## Quick example
 
@@ -152,42 +152,6 @@ if (!(await openUrl(url))) console.error(`Open ${url} in your browser.`);
 
 `openUrl(url)` opens an `http` or `https` URL with the system launcher: `open` on macOS, `xdg-open`, or `rundll32 url.dll,FileProtocolHandler` on Windows. The URL is one argument, never passed through a shell, so `&` stays part of it. It resolves `true` when a launcher started and `false` when the URL is refused (another scheme, or control characters) or no launcher could start; it never throws. Always print the URL too, for a user without a browser. [`openBrowser()`](/docs/modules/auth#opening-the-browser) in `@crustjs/auth` is the same launcher with a stricter rule for URLs.
 
-## Ask for missing values
-
-<include lang="ts" meta='title="cli.ts"'>
-  ../../../examples/modules/prompts-extension.ts
-</include>
-
-```text
-$ my-cli deploy
-✓ Service api
-✓ Region eu
-✓ Replicas 3
-✓ Canary release? No
-api → eu, 3 replicas, canary: false
-```
-
-The `prompts()` Extension from `@crustjs/prompts/extension` asks on a terminal for each argument and flag that has a `prompt` question and no value, before the action runs. The question's kind comes from the definition:
-
-| Definition                                    | Question                                                                                                          |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `type: "boolean"`                             | Yes or no, [`confirm()`](#confirmoptions-io)                                                                      |
-| `choices`                                     | One of them, [`select()`](#selectoptions-io)                                                                      |
-| `choices` with `multiple: true` or `variadic` | Several of them, [`multiselect()`](#multiselectoptions-io)                                                        |
-| Anything else                                 | Text, [`input()`](#inputoptions-io), converted as the same word on the command line: its `type` or custom `parse` |
-
-- **When it asks**: Only under `execute()` when [`canPrompt()`](#non-interactive-environments) is true (never under typed `run()`, MCP, pipes, or a real CI terminal, where normal missing-value errors apply), and only after every Extension's [`preRun`](/docs/guide/extensions#hooks) check passes. Values from argv, env, or another Extension (such as [`--input`](/docs/modules/extensions/json-input) or [`.defaults()`](/docs/guide/extensions#supply-stored-values)) are skipped; values with only a `default` are still prompted with the default preselected. For boolean flags, set [`negatable: true`](/docs/guide/arguments-and-flags#aliases-and-negation) so `--no-<flag>` sets `false` and skips the prompt.
-- **Empty answers and validation**: Required text prompts without `default: ""` reject empty input inline (`A value is required`), and required list prompts reject empty picks; an optional text prompt without a default stays unset, while an empty pick on an optional list binds `[]` (even if it has a default). Invalid text shows the parser's own error—or the field's Standard Schema error—inline so the user can fix it without restarting; that includes an empty answer a schema refuses. A pick or a yes/no answer is not asked again: one its schema refuses fails the command with that `VALIDATION` error.
-
-```text
-┃ Replicas
-  three│
-  Expected a number for --replicas.
-```
-
-- **Unsupported definitions and gaps**: Setting `prompt` on a `count` flag, an `exclusive` group (or its members), or a repeatable/variadic list without `choices` fails definition checks with a `DEFINITION` error (`invalid-owned-key`) from source and in `crust build`. Positionals after an omitted positional are not prompted (a list taken after `--` still is). There is no masked prompt key—use [`password()`](#passwordoptions-io) in the action, `env`, or stdin for secrets.
-- **Definition key ownership**: Importing `@crustjs/prompts/extension` adds the `prompt` key project-wide; using it without `prompts()` in `.extend()` fails with a `DEFINITION` error (`unowned-key`), from source and in `crust build`. See [Own a definition key](/docs/guide/extensions#own-a-definition-key).
-
 ## Validation
 
 ```text
@@ -244,4 +208,4 @@ const runtime = flags.runtime ?? (canPrompt() ? await select({ choices: ["bun", 
 
 ### Testing custom prompts
 
-`renderPrompt()` from `@crustjs/prompts/testing` runs a prompt against a fake TTY, as in the example above. `type()` and `keys()` send input, `screen()` returns the latest ANSI-stripped frame (wrapped at 80 columns like a real terminal), and `answer` settles after submission. The subpath also exports `createPromptIO()` and `encodeKey()` for lower-level harnesses.
+Test a prompt with [`renderPrompt()`](/docs/modules/testing#custom-prompts) from `@crustjs/testing/interactive`, as in the example above. Install `@crustjs/testing` as a dev dependency; it needs `@crustjs/core`.

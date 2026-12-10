@@ -211,14 +211,14 @@ async function repairBrokenSharedLink(packagedSkill: PackagedSkill, scope: Scope
  */
 function hasBrokenSharedLink(scopes: ReadonlyArray<Scope>): boolean {
 	const { existsSync, lstatSync, readdirSync } = process.getBuiltinModule("node:fs");
-	const { join } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	try {
 		const names = readdirSync(artifactPath(SKILLS_ARTIFACT), { withFileTypes: true }).flatMap(
 			(entry) => (entry.isDirectory() ? [entry.name] : []),
 		);
 		return scopes.some((scope) =>
 			names.some((name) => {
-				const link = join(sharedSkillsDir(scope), name);
+				const link = pathModule.join(sharedSkillsDir(scope), name);
 				return (
 					lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() === true && !existsSync(link)
 				);
@@ -315,15 +315,17 @@ function plannedSkills(
 	snapshot: CommandSnapshot,
 ): ReadonlyArray<DocumentedSkill> {
 	const { realpathSync, statSync } = process.getBuiltinModule("node:fs");
-	const { join } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	const skills = new Map<string, string>();
 	for (const extra of options.extras ?? []) {
 		const dir = resolvePathLike(extra);
 		// The bundle's rule for an authored file, before the file is read: a regular file inside
 		// the skill. A link out of it is not followed, and a pipe cannot stall the build.
-		const entry = realpathSync(join(dir, SKILL_MD));
+		const entry = realpathSync(pathModule.join(dir, SKILL_MD));
 		if (!isWithin(realpathSync(dir), entry) || !statSync(entry).isFile()) {
-			throw new Error(`"${join(dir, SKILL_MD)}" is not a file inside its skill directory.`);
+			throw new Error(
+				`"${pathModule.join(dir, SKILL_MD)}" is not a file inside its skill directory.`,
+			);
 		}
 		const { name, description } = readSkillFrontmatter(dir);
 		skills.set(name, description);

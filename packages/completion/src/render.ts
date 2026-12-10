@@ -59,15 +59,15 @@ export async function writeCompletionFiles(
 	shells: ReadonlyArray<CompletionShell>,
 ): Promise<void> {
 	const { lstat, mkdir, open, rename, rm } = process.getBuiltinModule("node:fs/promises");
-	const { join } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	const { getSystemErrorMessage } = process.getBuiltinModule("node:util");
 	const files = renderCompletionFiles(root, options, shells);
 	await mkdir(outputDir, { recursive: true });
 	for (const file of files) {
-		const path = join(outputDir, file.path);
+		const path = pathModule.join(outputDir, file.path);
 		// A new file renamed over the entry replaces a link there instead of writing to its target.
 		// Its name stays short whatever the entry's, so it fits the filename length limit too.
-		const tempPath = join(outputDir, `.${crypto.randomUUID()}.tmp`);
+		const tempPath = pathModule.join(outputDir, `.${crypto.randomUUID()}.tmp`);
 		// The file it replaces keeps its permissions, as one written in place would. Created with
 		// them, the new file is never open to more readers than the old one, even before the chmod.
 		const existing = await lstat(path).catch((error: unknown) => {

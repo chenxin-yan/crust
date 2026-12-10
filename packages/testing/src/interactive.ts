@@ -1,12 +1,15 @@
 import { setTimeout } from "node:timers/promises";
 
 import type { OutputSink } from "@crustjs/core";
-import { withTerminalIO } from "@crustjs/prompts";
-import { createPromptIO } from "@crustjs/prompts/testing";
-import type { NamedKey } from "@crustjs/prompts/testing";
+import { withTerminalIO } from "@crustjs/utils/terminal";
 
 import { captureText, executeInProcess, isolate } from "./capture.ts";
 import type { CaptureOptions, CapturedExecute, ExecutableApp } from "./capture.ts";
+import { createPromptIO } from "./terminal.ts";
+import type { NamedKey } from "./terminal.ts";
+
+export { createPromptIO, encodeKey, renderPrompt } from "./terminal.ts";
+export type { Key, NamedKey, PromptTestIO, RenderedPrompt } from "./terminal.ts";
 
 type Letter =
 	| "a"

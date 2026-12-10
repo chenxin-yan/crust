@@ -48,7 +48,6 @@
 		"@crustjs/core": "workspace:*",
 		"@crustjs/env": "workspace:*",
 		"@crustjs/testing": "workspace:*",
-		"@crustjs/internal-config": "workspace:*",
 		"effect": "catalog:",
 		"vite-plus": "catalog:"
 	},

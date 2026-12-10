@@ -33,7 +33,7 @@ void app.run([], { flags: { mode: broad } });
 					noEmit: true,
 					allowImportingTsExtensions: true,
 					skipLibCheck: true,
-					types: [join(repoRoot, "node_modules/@types/bun")],
+					types: [join(repoRoot, "node_modules/@types/node")],
 				},
 				// Core's source tests the build constant its packages declare there.
 				files: ["input.ts", join(repoRoot, "packages/internal-config/build-constant.d.ts")],

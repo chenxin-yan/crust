@@ -1,4 +1,4 @@
 {
-	"extends": "@crustjs/internal-config/tsconfig.base.json",
+	"extends": "../internal-config/tsconfig.base.json",
 	"include": ["src", "tests"]
 }

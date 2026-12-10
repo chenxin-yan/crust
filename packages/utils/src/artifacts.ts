@@ -23,6 +23,7 @@ type SeaProcess = {
  */
 export function isCompiledExecutable(): boolean {
 	// SAFETY: the global is optional and every access below is optional-chained.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node's types declare no `Bun` global; this describes the optional one Bun provides.
 	const { Bun } = globalThis as StandaloneGlobals;
 	// Bun serves the embedded entry from a virtual filesystem (`/$bunfs/` on POSIX,
 	// `B:/~BUN/` on Windows), which leaves no real source path to walk from.
@@ -85,9 +86,9 @@ export function artifactPath(path: string): string {
 		);
 	}
 
-	const { dirname, join, resolve } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	if (isCompiledExecutable()) {
-		return join(dirname(process.execPath), ...segments);
+		return pathModule.join(pathModule.dirname(process.execPath), ...segments);
 	}
 
 	// Tested by the `if` itself, so a Crust-built bundle drops the source branch.
@@ -96,11 +97,11 @@ export function artifactPath(path: string): string {
 	}
 	// import.meta.dirname is the `bin/` of the bundle or one of its chunks, and Node
 	// realpaths it, unlike process.argv[1] through a node_modules/.bin symlink.
-	return resolve(import.meta.dirname, "..", ...segments);
+	return pathModule.resolve(import.meta.dirname, "..", ...segments);
 }
 
 function sourceArtifactPath(path: string, segments: ReadonlyArray<string>): string {
-	const { join, relative, resolve, sep } = process.getBuiltinModule("node:path");
+	const pathModule = process.getBuiltinModule("node:path");
 	const entrypoint = process.argv[1];
 	let sourceEntrypoint = entrypoint;
 	if (entrypoint) {
@@ -123,7 +124,9 @@ function sourceArtifactPath(path: string, segments: ReadonlyArray<string>): stri
 	}
 	// A crust.include folder is read where it is edited, so it is current before any build.
 	const manifest = parseJsonText(
-		process.getBuiltinModule("node:fs").readFileSync(join(packageRoot, "package.json"), "utf8"),
+		process
+			.getBuiltinModule("node:fs")
+			.readFileSync(pathModule.join(packageRoot, "package.json"), "utf8"),
 	);
 	const crust = isJsonObject(manifest) ? manifest.crust : undefined;
 	const include = isJsonObject(crust) && Array.isArray(crust.include) ? crust.include : [];
@@ -132,17 +135,19 @@ function sourceArtifactPath(path: string, segments: ReadonlyArray<string>): stri
 			return false;
 		}
 		// Normalized as `crust build` stages it; a folder outside the project starts with `..`.
-		const name = relative(packageRoot, resolve(packageRoot, entry));
-		return name !== "" && name.split(sep).every((part, index) => part === segments[index]);
+		const name = pathModule.relative(packageRoot, pathModule.resolve(packageRoot, entry));
+		return (
+			name !== "" && name.split(pathModule.sep).every((part, index) => part === segments[index])
+		);
 	});
 	if (included) {
-		return join(packageRoot, ...segments);
+		return pathModule.join(packageRoot, ...segments);
 	}
 
 	// The hooks write a build's artifacts there while `crust build` prepares the snapshot.
 	const buildOutDir = process.env[BUILD_OUT_DIR_ENV];
 	if (buildOutDir) {
-		return join(buildOutDir, ...segments);
+		return pathModule.join(buildOutDir, ...segments);
 	}
-	return join(packageRoot, ".crust", "root", ...segments);
+	return pathModule.join(packageRoot, ".crust", "root", ...segments);
 }

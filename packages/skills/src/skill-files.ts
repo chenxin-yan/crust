@@ -29,8 +29,11 @@ export async function buildSkillFiles(
 		description: options.description,
 		extras: options.extras,
 	});
-	const { join } = process.getBuiltinModule("node:path");
-	return files.map((file) => ({ path: join(SKILLS_ARTIFACT, file.path), content: file.content }));
+	const pathModule = process.getBuiltinModule("node:path");
+	return files.map((file) => ({
+		path: pathModule.join(SKILLS_ARTIFACT, file.path),
+		content: file.content,
+	}));
 }
 
 /**

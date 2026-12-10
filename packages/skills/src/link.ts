@@ -7,8 +7,10 @@ export function isOwnedSkillLink(target: string, name: string): boolean {
 }
 
 export function skillLinkTarget(sourceDir: string, outputDir: string, scope: Scope): string {
-	const { dirname, relative } = process.getBuiltinModule("node:path");
-	return scope === "project" ? relative(dirname(outputDir), sourceDir) : sourceDir;
+	const pathModule = process.getBuiltinModule("node:path");
+	return scope === "project"
+		? pathModule.relative(pathModule.dirname(outputDir), sourceDir)
+		: sourceDir;
 }
 
 /** @internal */

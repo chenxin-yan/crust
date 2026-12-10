@@ -12,22 +12,22 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { BUN_TARGET_NAMES, NODE_TARGET_NAMES } from "@crustjs/crust/metadata";
 import { withTerminalIO } from "@crustjs/prompts";
-import { createPromptIO } from "@crustjs/prompts/testing";
+import { createPromptIO } from "@crustjs/testing/interactive";
 import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import corePackage from "../../core/package.json";
 import crustPackage from "../../crust/package.json";
-import { BUN_TARGETS, NODE_TARGETS } from "../../crust/src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "../../crust/tests/bounded-process.ts";
 import extensionsPackage from "../../extensions/package.json";
 import testingPackage from "../../testing/package.json";
 import type { RunProcessResult } from "../../utils/src/process.ts";
 import packageJson from "../package.json";
 import { app } from "../src/index.ts";
-import { jsonObject, readJsonObject } from "./helpers.ts";
+import { jsonObject, jsonString, readJsonObject } from "./helpers.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const builtCliPath = join(packageRoot, ".crust", "root", "bin", "create-crust.js");
@@ -99,7 +99,7 @@ const expectManifest = (text: string, runtime: string, artifact: string) => {
 			"@crustjs/testing": `^${testingPackage.version}`,
 			[`@types/${runtime}`]: { bun: "^1.4.0", node: "^24" }[runtime],
 		},
-		engines: { [runtime]: { bun: ">=1.4.0", node: ">=24" }[runtime] },
+		engines: { [runtime]: jsonString(corePackage, "engines", runtime) },
 	});
 	// Only a Node binary needs the backend Crust builds it with, at the versions Crust pins.
 	const { tsdown, "@tsdown/exe": tsdownExe } = crustPackage.devDependencies;
@@ -108,10 +108,10 @@ const expectManifest = (text: string, runtime: string, artifact: string) => {
 		runtime === "node" && artifact === "binary" ? [tsdown, tsdownExe] : [undefined, undefined],
 	);
 	// A binary release ships exactly crust.targets: every target of the runtime until trimmed.
-	const table = runtime === "bun" ? BUN_TARGETS : NODE_TARGETS;
+	const targets = runtime === "bun" ? BUN_TARGET_NAMES : NODE_TARGET_NAMES;
 	const crust: JsonObject = { runtime, artifact };
 	if (artifact === "binary") {
-		crust.targets = [...table.targets];
+		crust.targets = [...targets];
 	}
 	expect(pkg.crust).toEqual(crust);
 };

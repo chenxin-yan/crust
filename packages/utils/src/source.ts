@@ -19,19 +19,19 @@
  */
 export function findNearestPackageRoot(startPath: string): string | null {
 	const { existsSync, statSync } = process.getBuiltinModule("node:fs");
-	const { dirname, join, resolve } = process.getBuiltinModule("node:path");
-	let current = resolve(startPath);
+	const pathModule = process.getBuiltinModule("node:path");
+	let current = pathModule.resolve(startPath);
 
 	if (existsSync(current) && !statSync(current).isDirectory()) {
-		current = dirname(current);
+		current = pathModule.dirname(current);
 	}
 
 	while (true) {
-		if (existsSync(join(current, "package.json"))) {
+		if (existsSync(pathModule.join(current, "package.json"))) {
 			return current;
 		}
 
-		const parent = dirname(current);
+		const parent = pathModule.dirname(current);
 		if (parent === current) {
 			return null;
 		}

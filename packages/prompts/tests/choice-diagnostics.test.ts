@@ -33,7 +33,7 @@ void multifilter({ choices: FEATURES, initial: ["bogus"] });
 					noEmit: true,
 					allowImportingTsExtensions: true,
 					skipLibCheck: true,
-					types: [join(repoRoot, "node_modules/@types/bun")],
+					types: [join(repoRoot, "node_modules/@types/node")],
 				},
 				files: ["input.ts"],
 			}),

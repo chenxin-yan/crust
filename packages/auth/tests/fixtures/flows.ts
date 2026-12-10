@@ -209,7 +209,7 @@ const failure = (error: unknown) => ({
 	const realSetTimeout = globalThis.setTimeout;
 	const pollWaits: Array<number> = [];
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The stand-in takes the one call shape the device flow makes; `typeof setTimeout` also declares overloads and `__promisify__`.
-	globalThis.setTimeout = ((handler: () => void, ms?: number, ...args: Array<unknown>) => {
+	globalThis.setTimeout = ((handler: (...handlerArgs: Array<unknown>) => void, ms?: number, ...args: Array<unknown>) => {
 		if (ms !== 5000 && ms !== 10_000) {return realSetTimeout(handler, ms, ...args);}
 		pollWaits.push(ms);
 		return realSetTimeout(handler, ms / 1000, ...args);

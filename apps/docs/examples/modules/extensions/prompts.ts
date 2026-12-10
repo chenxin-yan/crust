@@ -1,5 +1,5 @@
 import { Crust, defineCommand } from "@crustjs/core";
-import { prompts } from "@crustjs/prompts/extension";
+import { prompts } from "@crustjs/extensions/prompts";
 
 const deploy = defineCommand("deploy", (command) =>
 	command
