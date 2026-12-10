@@ -38,8 +38,12 @@ const libraries = [
 	{ id: "gunshi", packages: ["gunshi"] },
 ];
 
+// The last commit that changed Crust's packages: the source the numbers are for.
 const crustCommit =
-	execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" }).trim() +
+	execFileSync("git", ["log", "-1", "--format=%h", "--", "../packages"], {
+		cwd: root,
+		encoding: "utf8",
+	}).trim() +
 	(execFileSync("git", ["status", "--porcelain", "--", "../packages"], {
 		cwd: root,
 		encoding: "utf8",
