@@ -3,6 +3,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { Script } from "node:vm";
 
+import type { CommandSnapshot } from "@crustjs/core/tooling";
 import { parse } from "acorn";
 import type { AnyNode, Program } from "acorn";
 
@@ -149,11 +150,13 @@ export function scriptErrorReason(output: string, error: unknown): string {
  * Turns the Node package bundle at `outfile` into a launcher and the bundle it runs, `_<name>.js`
  * beside it, when the bundle can be a script body ({@link toScriptBody}); otherwise leaves the
  * bundle as it is and returns the reason. `buildLauncher` bundles the launcher source at the
- * path it is given to `outfile`.
+ * path it is given to `outfile`. `cacheKeys` maps each first argument that gets a cache of its
+ * own to the name its cache is kept under, so that a command's aliases share one.
  */
 export async function installCodeCacheLauncher(
 	outfile: string,
 	buildLauncher: (launcherEntry: string) => Promise<void>,
+	cacheKeys: ReadonlyMap<string, string> = new Map(),
 ): Promise<string | undefined> {
 	const bundleName = `_${basename(outfile)}`;
 	const bundlePath = join(dirname(outfile), bundleName);
@@ -167,7 +170,7 @@ export async function installCodeCacheLauncher(
 	const launcherEntry = join(dirname(outfile), `.${basename(outfile, ".js")}.launcher.js`);
 	await writeFile(
 		launcherEntry,
-		codeCacheLauncherSource(basename(outfile, ".js"), bundleName, buildKey),
+		codeCacheLauncherSource(basename(outfile, ".js"), bundleName, buildKey, cacheKeys),
 	);
 	try {
 		await buildLauncher(launcherEntry);
@@ -175,6 +178,35 @@ export async function installCodeCacheLauncher(
 		await rm(launcherEntry, { force: true });
 	}
 	return undefined;
+}
+
+/**
+ * The first arguments whose runs get a code cache of their own, each with the name its cache is
+ * kept under: a top-level command by its name and aliases, and a boolean flag of the root (such
+ * as `--help`) by its spellings. What follows a command or flag is not read, so the caches of a
+ * CLI are at most as many as these.
+ */
+export function codeCacheKeysOf(snapshot: CommandSnapshot): Map<string, string> {
+	const keys = new Map<string, string>();
+	for (const [name, command] of Object.entries(snapshot.subCommands)) {
+		for (const spelling of [name, ...(command.meta.aliases ?? [])]) {
+			keys.set(spelling, name);
+		}
+	}
+	for (const [name, flag] of Object.entries(snapshot.flags)) {
+		if (flag.type !== "boolean") {
+			continue;
+		}
+		const spellings = [
+			name,
+			...(flag.aliases ?? []),
+			...(flag.short === undefined ? [] : [flag.short]),
+		];
+		for (const spelling of spellings) {
+			keys.set(`${spelling.length === 1 ? "-" : "--"}${spelling}`, `--${name}`);
+		}
+	}
+	return keys;
 }
 
 /**
@@ -189,6 +221,10 @@ export async function installCodeCacheLauncher(
  *   owned by this user and not writable by group or others. Windows has no owner or mode bits
  *   here; there it must be a directory. One file per installed bundle (`<command>-<hash of its
  *   path>`), replaced by the next build or Node version that runs it.
+ * - Per command: a cache holds the functions the run that wrote it compiled, and V8 reads all
+ *   of it at every start, so one cache for every command would cost each of them the others'
+ *   code. A first argument in `cacheKeys` (a top-level command, a flag of the root) has a file
+ *   of its own (`<command>-<hash of the path and the key>`); any other shares the bundle's.
  * - Staleness: the file starts with a header naming the build (a hash of the bundle), the Node
  *   version and architecture, and the bundle file's inode, size and change time; any difference
  *   discards it. V8 itself rejects a cache made with other V8 flags (`cachedDataRejected`).
@@ -206,10 +242,16 @@ export async function installCodeCacheLauncher(
  * - Never: under Bun or with `NODE_DISABLE_COMPILE_CACHE` set (Node's own switch, any value).
  *   Any failure runs the bundle without a cache.
  */
-function codeCacheLauncherSource(command: string, bundleName: string, buildKey: string): string {
+function codeCacheLauncherSource(
+	command: string,
+	bundleName: string,
+	buildKey: string,
+	cacheKeys: ReadonlyMap<string, string>,
+): string {
 	return `const fs = process.getBuiltinModule("node:fs");
 const path = process.getBuiltinModule("node:path");
 const filename = path.join(import.meta.dirname, ${JSON.stringify(bundleName)});
+const cacheKeys = ${JSON.stringify(Object.fromEntries(cacheKeys))};
 const useCache = process.versions.bun === undefined && process.env.NODE_DISABLE_COMPILE_CACHE === undefined;
 const before = useCache ? fs.statSync(filename) : undefined;
 // By path, which Node reads faster than through a descriptor.
@@ -248,8 +290,10 @@ function openCodeCache(stat) {
 		dirStat = fs.lstatSync(dir);
 	}
 	if (!dirStat.isDirectory() || (!windows && (dirStat.uid !== process.getuid() || (dirStat.mode & 0o022) !== 0))) return;
+	const first = process.argv[2] ?? "";
+	const name = Object.hasOwn(cacheKeys, first) ? filename + "\\0" + cacheKeys[first] : filename;
 	let hash = 0x811c9dc5;
-	for (let i = 0; i < filename.length; i++) hash = Math.imul(hash ^ filename.charCodeAt(i), 0x01000193);
+	for (let i = 0; i < name.length; i++) hash = Math.imul(hash ^ name.charCodeAt(i), 0x01000193);
 	const file = path.join(dir, ${JSON.stringify(`${command}-`)} + (hash >>> 0).toString(16));
 	const header = \`crust-code-cache ${buildKey} \${process.version} \${process.arch} \${stat.ino} \${stat.size} \${stat.ctimeMs}\\n\`;
 	let data;

@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { defined } from "../tests/helpers.ts";
-import { installCodeCacheLauncher, toScriptBody } from "./code-cache.ts";
+import { codeCacheKeysOf, installCodeCacheLauncher, toScriptBody } from "./code-cache.ts";
 
 describe("toScriptBody", () => {
 	it("wraps a bundle that compiles as a script and names why any other cannot be one", () => {
@@ -82,13 +82,50 @@ describe("toScriptBody", () => {
 /** The moment `age` days ago. */
 const days = (age: number) => new Date(Date.now() - age * 24 * 60 * 60 * 1000);
 
+describe("codeCacheKeysOf", () => {
+	it("names each top-level command by its name and aliases and each boolean root flag by its spellings", () => {
+		const leaf = { hasAction: true, args: [], flags: {}, subCommands: {} };
+		expect(
+			Object.fromEntries(
+				codeCacheKeysOf({
+					...leaf,
+					meta: { name: "cli" },
+					flags: {
+						help: { type: "boolean", short: "h", negatable: false },
+						verbose: { type: "boolean", aliases: ["loud", "V"], negatable: false },
+						config: { type: "string", short: "c", negatable: false },
+					},
+					subCommands: {
+						deploy: { ...leaf, meta: { name: "deploy", aliases: ["d", "ship"] } },
+						status: {
+							...leaf,
+							meta: { name: "status" },
+							subCommands: { nested: { ...leaf, meta: { name: "nested" } } },
+						},
+					},
+				}),
+			),
+		).toEqual({
+			deploy: "deploy",
+			d: "deploy",
+			ship: "deploy",
+			status: "status",
+			"--help": "--help",
+			"-h": "--help",
+			"--verbose": "--verbose",
+			"--loud": "--verbose",
+			"-V": "--verbose",
+		});
+	});
+});
+
 describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => {
 	const root = mkdtempSync(join(tmpdir(), "crust-code-cache-"));
 	afterAll(() => rmSync(root, { recursive: true, force: true }));
 	let count = 0;
 
 	/** A package whose bin runs `bundle` through the launcher, with its own cache directory. */
-	const install = async (bundle: string) => {
+	const install = async (bundle: string, cacheKeys?: ReadonlyMap<string, string>) => {
 		const dir = join(root, String(count++));
 		mkdirSync(join(dir, "pkg", "bin"), { recursive: true });
 		writeFileSync(join(dir, "pkg", "package.json"), '{ "type": "module" }\n');
@@ -97,7 +134,7 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		// What the build does with the launcher source, less the bundling.
 		const copyLauncher = (entry: string) =>
 			writeFile(bin, `#!/usr/bin/env node\n${readFileSync(entry, "utf8")}`);
-		expect(await installCodeCacheLauncher(bin, copyLauncher)).toBeUndefined();
+		expect(await installCodeCacheLauncher(bin, copyLauncher, cacheKeys)).toBeUndefined();
 		const cacheDir = join(dir, "cache", "crust-code-cache");
 		const run = (
 			args: Array<string> = ["a"],
@@ -116,10 +153,10 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 				encoding: "utf8",
 				timeout: 10_000,
 			});
+		const cacheNames = () =>
+			(existsSync(cacheDir) ? readdirSync(cacheDir) : []).filter((name) => !name.endsWith(".tmp"));
 		const cacheFile = () => {
-			const names = (existsSync(cacheDir) ? readdirSync(cacheDir) : []).filter(
-				(name) => !name.endsWith(".tmp"),
-			);
+			const names = cacheNames();
 			expect(names.length).toBeLessThanOrEqual(1);
 			return names[0] === undefined ? undefined : join(cacheDir, names[0]);
 		};
@@ -137,7 +174,7 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 				size: data.length,
 			};
 		};
-		return { dir, bin, cacheDir, run, cacheFile, cachePath, inspect };
+		return { dir, bin, cacheDir, run, cacheNames, cacheFile, cachePath, inspect };
 	};
 
 	const BUNDLE =
@@ -203,6 +240,42 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		writeFileSync(cachePath(), data);
 		expect(run()).toMatchObject(OUTPUT);
 		expect(inspect().size).toBe(end);
+	});
+
+	it("keeps a cache of its own for each first argument in cacheKeys, one per key", async () => {
+		const { cacheDir, cacheNames, run } = await install(
+			"console.log(process.argv.slice(2).join(' '));\n",
+			new Map([
+				["build", "build"],
+				["b", "build"],
+				["--help", "--help"],
+				["-h", "--help"],
+			]),
+		);
+		const sizes = () =>
+			Object.fromEntries(cacheNames().map((name) => [name, statSync(join(cacheDir, name)).size]));
+		// Any other first argument, or none, shares the bundle's cache.
+		for (const args of [["a"], ["other"], []]) {
+			expect(run(args)).toMatchObject({ stdout: `${args.join(" ")}\n` });
+		}
+		expect(cacheNames()).toHaveLength(1);
+		const shared = sizes();
+		expect(Object.values(shared)[0]).toBeGreaterThan(200);
+
+		// A key's first run leaves its own header and its second writes its own cache; the shared one is not rewritten.
+		expect(run(["build", "x"])).toMatchObject({ stdout: "build x\n" });
+		expect(cacheNames()).toHaveLength(2);
+		expect(run(["b"])).toMatchObject({ stdout: "b\n" });
+		expect(cacheNames()).toHaveLength(2);
+		expect(sizes()).toMatchObject(shared);
+		expect(Object.values(sizes()).every((size) => size > 200)).toBe(true);
+
+		expect(run(["-h"])).toMatchObject({ stdout: "-h\n" });
+		expect(run(["--help"])).toMatchObject({ stdout: "--help\n" });
+		expect(cacheNames()).toHaveLength(3);
+		// A name an object has from its prototype is no key.
+		expect(run(["constructor"])).toMatchObject({ stdout: "constructor\n" });
+		expect(cacheNames()).toHaveLength(3);
 	});
 
 	it("discards a cache from another build, Node version or architecture, or with other V8 flags", async () => {
