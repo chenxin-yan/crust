@@ -378,14 +378,7 @@ export async function renderFailure(
 		} catch {
 			// Rendering must not hide the original invocation failure.
 		}
-		if (cleanupFailures) {
-			for (const failure of cleanupFailures) {
-				renderCleanupFailure(failure, output, "Error");
-			}
-			return undefined;
-		}
-		output.io.stderr(describeFailure(error));
-		return undefined;
+		return renderPlainFailure(error, output, cleanupFailures);
 	} finally {
 		for (const cleanup of cleanups.toReversed()) {
 			try {
@@ -399,6 +392,38 @@ export async function renderFailure(
 			}
 		}
 	}
+}
+
+/**
+ * Core's default for a failure: `cleanupFailures`, what {@link cancellationCleanupFailures} found
+ * for it, each as a cleanup failure, else the failure itself. All an application without an
+ * Extension renders.
+ */
+function renderPlainFailure(
+	error: CaughtError,
+	output: InvocationOutput,
+	cleanupFailures: ReadonlyArray<CaughtError> | undefined,
+): undefined {
+	if (cleanupFailures) {
+		for (const failure of cleanupFailures) {
+			renderCleanupFailure(failure, output, "Error");
+		}
+		return undefined;
+	}
+	output.io.stderr(describeFailure(error));
+	return undefined;
+}
+
+/**
+ * {@link renderPlainFailure} for an application without an Extension. A promise, as the Extensions'
+ * {@link renderFailure} returns: the action's Contexts stay constructible for the same turns after
+ * the report, before dispatch disposes them.
+ */
+export async function renderCoreFailure(
+	error: CaughtError,
+	output: InvocationOutput,
+): Promise<undefined> {
+	return renderPlainFailure(error, output, cancellationCleanupFailures(error));
 }
 
 /** Render each underlying cleanup failure through the Renderer's `cleanup`, else as Core's `label: message` lines. */

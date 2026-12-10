@@ -13,12 +13,12 @@ import {
 	isSuppressedError,
 	failureExitCode,
 	describeFailure,
-	renderFailure,
+	renderCoreFailure,
 	renderCleanupFailure,
 } from "./failure.ts";
 import { prepareInvocation } from "./invocation.ts";
 import type { PreparedInvocation } from "./invocation.ts";
-import { processOutput, outputStream, inputStream, createInvocationOutput } from "./io.ts";
+import { processOutput, outputStream, inputStream } from "./io.ts";
 import type { CommandNode } from "./node.ts";
 
 /**
@@ -179,21 +179,22 @@ export async function executeInvocation(
 			}
 		};
 		const input = inputStream(options?.io?.stdin, signal);
-		const output = createInvocationOutput(
-			{
-				stdin: input.stdin,
-				stdout: outputStream(stdoutSink, (chunk) => {
-					try {
-						stdoutSink.write(chunk);
-					} catch (error) {
-						onStdoutClosed(error);
-						throw error;
-					}
-				}),
-				stderr,
-			},
-			prepared.renderer !== undefined,
-		);
+		const output = prepared.createOutput({
+			stdin: input.stdin,
+			stdout: outputStream(stdoutSink, (chunk) => {
+				try {
+					stdoutSink.write(chunk);
+				} catch (error) {
+					onStdoutClosed(error);
+					throw error;
+				}
+			}),
+			stderr,
+		});
+		// The Extensions render a failure when the application has any, else Core's default does.
+		const renderFailure = (error: CaughtError, context?: () => ExtensionSetupContext) =>
+			prepared.renderFailure?.(error, argv, prepared, output, signal, context) ??
+			renderCoreFailure(error, output);
 		let extensionContext: (() => ExtensionSetupContext) | undefined;
 		let rendered: { error: CaughtError; exitCode: number } | undefined;
 		let exitCode = 0;
@@ -213,7 +214,7 @@ export async function executeInvocation(
 					onStdoutClosed(error);
 					// Recorded before the hooks run: an `onError` hook that rewrites `exitCode` changes only the output.
 					rendered = { error, exitCode: failureExitCode(error, cancelledExitCode) };
-					return renderFailure(error, argv, prepared, output, signal, context);
+					return renderFailure(error, context);
 				},
 			));
 		} catch (error) {
@@ -245,7 +246,7 @@ export async function executeInvocation(
 					? rendered.exitCode
 					: failureExitCode(error, cancelledExitCode);
 			if (!rendered) {
-				await renderFailure(error, argv, prepared, output, signal, extensionContext);
+				await renderFailure(error, extensionContext);
 			}
 		} finally {
 			await input.close();

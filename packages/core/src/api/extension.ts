@@ -1,6 +1,7 @@
 import type { JsonValue } from "@crustjs/utils/json";
 
 import type { AnyCommandDefinition, RootCommandMeta } from "../command/crust.ts";
+import { applyExtensions } from "../command/extension-runtime.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
@@ -42,6 +43,7 @@ import type {
 	ContextsDependencies,
 	ContextsOutput,
 } from "./context.ts";
+import { extensionRuntimes } from "./extension-keys.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Extension — the public integration contract
@@ -1178,6 +1180,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 		fields.build = state.build;
 	}
 	const data: ExtensionData = Object.freeze(fields);
+	extensionRuntimes.set(data, applyExtensions);
 	const next = (change: Partial<ExtensionState>) => createExtension({ ...state, ...change });
 	const handle = {
 		id: state.id,

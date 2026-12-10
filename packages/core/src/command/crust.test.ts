@@ -2955,6 +2955,25 @@ describe("Extension onError hooks", () => {
 		expect(process.exitCode).toBe(1);
 	});
 
+	it("hands a setup's failure to onError hooks before work the setup queued runs", async () => {
+		let state = "queued";
+		let seen: string | undefined;
+		const probe = defineExtension("probe")
+			.setup(() => {
+				queueMicrotask(() => {
+					state = "ran";
+				});
+				throw new Error("boom");
+			})
+			.onError(() => {
+				seen = state;
+				return () => {};
+			});
+
+		expect(await new Crust("cli").extend(probe).execute({ argv: [] })).toBe(1);
+		expect(seen).toBe("queued");
+	});
+
 	it("keeps invocation Contexts live through onError and disposes them afterwards", async () => {
 		let disposed = false;
 		let pulled = false;

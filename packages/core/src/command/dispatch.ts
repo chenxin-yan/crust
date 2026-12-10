@@ -23,6 +23,7 @@ import { applyOutputSchema, applySchemas, validateBoundSchemas } from "../parsin
 import { flagEntries, flagsMayDeclare } from "../parsing/spellings.ts";
 import type { Awaitable, ExecuteOptions, OutputStream, RunInputPayload } from "../types.ts";
 import { createContextResolver } from "./context-resolver.ts";
+import type { ContextResolver } from "./context-resolver.ts";
 import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
 import type { BoundHandler, PreparedInvocation } from "./invocation.ts";
 import type { InvocationOutput } from "./io.ts";
@@ -175,13 +176,13 @@ type SnapshotAt = (node: CommandNode, commandPath: ReadonlyArray<string>) => Com
  * value that failed conversion selects nothing.
  */
 function selectHandler(
-	handlers: ReadonlyMap<string, BoundHandler>,
+	handlers: ReadonlyMap<string, BoundHandler> | undefined,
 	parsed: ArgvParseResult,
 	isRoot: boolean,
 ): BoundHandler | undefined {
 	let first: BoundHandler | undefined;
 	for (const flag of parsed.flagOrder) {
-		const handler = handlers.get(flag);
+		const handler = handlers?.get(flag);
 		const value = parsed.flags[flag];
 		if (!handler || (handler.rootOnly && !isRoot) || value === undefined) {
 			continue;
@@ -278,13 +279,14 @@ async function dispatchIn(
 	onExtensionContext?: (context: () => ExtensionSetupContext) => void,
 	onFailure?: (
 		error: CaughtError,
-		context: () => ExtensionSetupContext,
+		// `undefined` when the application extends nothing.
+		context: (() => ExtensionSetupContext) | undefined,
 	) => Promise<string | undefined>,
 ): Promise<
 	| { status: "completed"; result: unknown; exitCode: number; events?: ReadonlyArray<unknown> }
 	| { status: "handled"; by: string; exitCode: 0 }
 > {
-	const { rootNode, extensions } = prepared;
+	const { rootNode } = prepared;
 
 	// Routing and syntax parsing — failures flow directly to the caller. Value errors
 	// wait in `parsed.valueErrors` for `terminal()`, so a `--help` handler still wins.
@@ -296,8 +298,6 @@ async function dispatchIn(
 	if ("argv" in input) {
 		warnDeprecated(route, parsed, output.io.stderr);
 	}
-	// `bindInput` and `bindText` add to this; hooks and `terminal()` read it live.
-	let bound = parsed;
 	// Set by the action's `exitCode(n)`; the last call wins.
 	let actionExitCode = 0;
 
@@ -314,73 +314,11 @@ async function dispatchIn(
 	);
 
 	const snapshots = lazySnapshots(prepared, resolvedNode, route.commandPath);
-	// Setups register cleanup only while they run; one shared object keeps per-invocation
-	// identity (e.g. WeakMap keys) from setup through onError.
-	let settingUp = false;
-	function bindText(payload: BindTextInput): void;
-	function bindText(payload: BindTextInput, options: { readonly validate: true }): Promise<void>;
-	function bindText(
-		payload: BindTextInput,
-		options?: { readonly validate?: true | undefined },
-	): void | Promise<void> {
-		if (options?.validate) {
-			return (async () => {
-				// Converted once, before the schemas run: what they check is what gets bound.
-				const converted = convertStructuredInput(resolvedNode, bound, payload, true);
-				await validateBoundSchemas(resolvedNode, mergeConvertedInput(bound, converted), payload);
-				// Merged over the current state: a binding made while the schemas ran stays.
-				bound = mergeConvertedInput(bound, converted);
-			})();
-		}
-		bound = bindStructuredInput(resolvedNode, bound, payload, true);
-	}
-	// Built on first use: an invocation no hook, handler, or renderer reads never pays for it.
-	let builtExtensionContext: ExtensionSetupContext | undefined;
-	const extensionContext = (): ExtensionSetupContext =>
-		(builtExtensionContext ??= Object.freeze({
-			argv,
-			get rootCommand() {
-				return snapshots.rootCommand();
-			},
-			get command() {
-				return snapshots.command();
-			},
-			commandPath: Object.freeze<[string, ...Array<string>]>([...route.commandPath]),
-			commandPathOf: (definition: AnyCommandDefinition) => commandPathOf(rootNode, definition),
-			parseCommandArgv: (path: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
-				parseCommandArgv(rootNode, path, commandArgv, snapshots.at),
-			get args() {
-				return bound.args;
-			},
-			get flags() {
-				return bound.flags;
-			},
-			get sources() {
-				return bound.sources;
-			},
-			signal,
-			ctx: resolver.bag(extensions.flatMap((extension) => extension.use)),
-			bindInput(payload: RunInputPayload) {
-				bound = bindStructuredInput(resolvedNode, bound, payload);
-			},
-			bindText,
-			stdin: output.io.stdin,
-			stdout: output.io.stdout,
-			stderr: output.io.stderr,
-			defer(cleanup: () => void | PromiseLike<void>) {
-				if (settingUp) {
-					disposal.defer(cleanup);
-				} else {
-					deferFailureCleanup(extensionContext(), cleanup);
-				}
-			},
-		}));
-	onExtensionContext?.(extensionContext);
 
-	// Set only once a `defaults` hook returns hints.
-	let hints: Array<NonNullable<ExtensionDefaults["hints"]>> | undefined;
 	const validate = async () => {
-		validateParsed(resolvedNode, bound, hints);
+		// What Extension hooks bound, read live.
+		const bound = hooks ? hooks.bound() : parsed;
+		validateParsed(resolvedNode, bound, hooks?.hints);
 
 		// Standard Schemas on arg/flag definitions own value validation and
 		// transformation; actions and flag-owning Contexts receive schema outputs.
@@ -474,42 +412,45 @@ async function dispatchIn(
 		}
 	};
 
+	const hooks = prepared.hooks?.(
+		prepared,
+		argv,
+		route,
+		parsed,
+		output,
+		signal,
+		disposal,
+		resolver,
+		snapshots,
+	);
+	if (hooks) {
+		onExtensionContext?.(hooks.context);
+	}
+
 	let outcome: InvocationOutcome;
 	try {
 		try {
-			// Setups only configure, so their order cannot change what runs. Their cleanups share
-			// the disposal stack with Contexts: a Context a setup pulled is disposed after it.
-			settingUp = true;
-			try {
-				for (const extension of extensions) {
-					if (extension.hooks.setup) {
-						await extension.hooks.setup(extensionContext());
+			let handled: HandledByHook | undefined;
+			if (hooks) {
+				// Each hook's result is awaited here, in this invocation's frame, as when the hooks ran
+				// in it: a hook's failure reaches `onError` before anything the hook queued runs.
+				const steps = hooks.before();
+				let step = steps.next();
+				while (!step.done) {
+					let value: unknown;
+					try {
+						value = await step.value;
+					} catch (error) {
+						step = steps.throw(error);
+						continue;
 					}
+					step = steps.next(value);
 				}
-			} catch (error) {
-				settingUp = false;
-				// Flags are bound, so the selector still chooses how a setup failure renders. The setup
-				// failure is the root cause: a failing selector or flush must not replace it.
-				try {
-					if (prepared.renderer) {
-						output.choose(await prepared.renderer.select(extensionContext()));
-					}
-				} catch {
-					// No renderer yet means the default below; a chosen one still renders the failure.
-				}
-				throw error;
-			} finally {
-				settingUp = false;
+				handled = step.value;
 			}
-			// After every setup, so the selector sees what setups bound; before any handler output.
-			if (prepared.renderer) {
-				output.choose(await prepared.renderer.select(extensionContext()));
-			}
-			const handler = selectHandler(prepared.handlers, parsed, resolvedNode === rootNode);
 			const isGroup = hasChildren(resolvedNode.subCommands);
-			if (handler) {
-				await handler.run(extensionContext());
-				outcome = { status: "handled", by: handler.by };
+			if (handled) {
+				outcome = handled;
 			} else if (!resolvedNode.run && (prepared.noAction || isGroup)) {
 				// A command without an action checks its input as one with an action does. A group typed
 				// bare shows help or names its commands, as cobra does, even when a required value is
@@ -518,65 +459,13 @@ async function dispatchIn(
 				if (!bareGroup) {
 					await validate();
 				}
-				if (!prepared.noAction) {
+				// `noAction` comes with the hooks: an Extension set it.
+				if (!prepared.noAction || !hooks) {
 					throw missingCommand(resolvedNode);
 				}
-				await prepared.noAction.run(extensionContext());
+				await prepared.noAction.run(hooks.context());
 				outcome = { status: "handled", by: prepared.noAction.by };
 			} else {
-				// Gates such as login checks precede only an action, never `--help` or a fallback.
-				if (resolvedNode.run) {
-					// Arguments are bound once every hook has returned: a positional cannot follow an
-					// omitted one, and two hooks may each supply one of a pair, in either order.
-					const args = new Map<string, NonNullable<RunInputPayload["args"]>[string]>();
-					for (const extension of extensions) {
-						if (!extension.hooks.defaults) {
-							continue;
-						}
-						const defaults = await extension.hooks.defaults(extensionContext());
-						if (!defaults) {
-							continue;
-						}
-						if (defaults.hints) {
-							(hints ??= []).push(defaults.hints);
-						}
-						const unset = unsetDefaults(resolvedNode, bound, defaults);
-						bound = bindStructuredInput(resolvedNode, bound, { flags: unset.flags }, true);
-						for (const [name, value] of Object.entries(unset.args ?? {})) {
-							// The first listed wins.
-							if (!args.has(name)) {
-								args.set(name, value);
-							}
-						}
-					}
-					// Checked again: a later hook may have bound one of them itself meanwhile.
-					const unset = [...args].filter(([name]) => {
-						const source = bound.sources.args[name];
-						return source === undefined || source === "default";
-					});
-					if (unset.length > 0) {
-						bound = bindStructuredInput(
-							resolvedNode,
-							bound,
-							{ args: Object.fromEntries(unset) },
-							true,
-						);
-					}
-					// Every check passes before what a hook left for afterwards, such as a question.
-					const afterChecks: Array<() => Awaitable<void>> = [];
-					for (const extension of extensions) {
-						if (!extension.hooks.preRun) {
-							continue;
-						}
-						const after = await extension.hooks.preRun(extensionContext());
-						if (typeof after === "function") {
-							afterChecks.push(after);
-						}
-					}
-					for (const after of afterChecks) {
-						await after();
-					}
-				}
 				const result = await terminal();
 				outcome = { status: "completed", result, ...eventsOf(stream) };
 			}
@@ -585,7 +474,7 @@ async function dispatchIn(
 			if (!output.renderer) {
 				output.choose(undefined);
 			}
-			const by = await onFailure?.(error, extensionContext);
+			const by = await onFailure?.(error, hooks?.context);
 			outcome =
 				by === undefined
 					? { status: "failed", error, ...eventsOf(stream) }
@@ -596,16 +485,20 @@ async function dispatchIn(
 		// trusts below (e.g. flipping "failed" to "completed" to mask an error).
 		Object.freeze(outcome);
 
+		// Here, not with the other hooks: a fire-and-forget pull a `postRun` hook leaves behind
+		// meets the resolver's cleanup below, with no wait in between.
 		let postRunFailure: { error: CaughtError } | undefined;
-		for (let index = extensions.length - 1; index >= 0; index--) {
-			const extension = extensions[index];
-			try {
-				if (extension?.hooks?.postRun) {
-					await extension.hooks.postRun(extensionContext(), outcome);
-				}
-			} catch (error) {
-				if (outcome.status !== "failed") {
-					postRunFailure ??= { error };
+		if (hooks) {
+			for (let index = prepared.extensions.length - 1; index >= 0; index--) {
+				const extension = prepared.extensions[index];
+				try {
+					if (extension?.hooks?.postRun) {
+						await extension.hooks.postRun(hooks.context(), outcome);
+					}
+				} catch (error) {
+					if (outcome.status !== "failed") {
+						postRunFailure ??= { error };
+					}
 				}
 			}
 		}
@@ -629,6 +522,208 @@ async function dispatchIn(
 				exitCode: actionExitCode,
 				...eventsOf(stream),
 			};
+}
+
+/** One invocation's Extension hooks around its action: what `dispatchIn` runs for an application with Extensions. */
+export interface InvocationHooks {
+	/** The context every hook receives, built on first use. */
+	readonly context: () => ExtensionSetupContext;
+	/** The input as parsed, and as `bindInput`, `bindText` and `defaults` hooks have added to it since. */
+	bound(): ArgvParseResult;
+	/** What `defaults` hooks said about where a value they could not supply may be set. */
+	readonly hints: Array<NonNullable<ExtensionDefaults["hints"]>>;
+	/**
+	 * Setups and the Renderer's selector, then the flag handler that takes the invocation, else
+	 * `defaults` and `preRun` before an action: the handler's outcome, if one took it. Yields what
+	 * each hook returns; the caller awaits it and sends back the value, or throws in the failure.
+	 */
+	before(): Generator<unknown, HandledByHook | undefined, unknown>;
+}
+
+/** The outcome of an invocation a flag handler took. */
+interface HandledByHook {
+	readonly status: "handled";
+	readonly by: string;
+}
+
+/**
+ * In a hook generator, `yield* awaited(value)` gives what `await value` would: `dispatchIn`
+ * awaits the yielded value in its own frame and sends the result back.
+ */
+function* awaited<T>(value: T): Generator<T, Awaited<T>, Awaited<T>> {
+	return yield value;
+}
+
+/** The Extension hooks of one invocation `dispatchIn` resolved and parsed. */
+export function extensionHooks(
+	prepared: PreparedInvocation,
+	argv: ReadonlyArray<string>,
+	route: CommandRoute,
+	parsed: ArgvParseResult,
+	output: InvocationOutput,
+	signal: AbortSignal,
+	disposal: AsyncDisposableStack,
+	resolver: ContextResolver,
+	snapshots: LazySnapshots,
+): InvocationHooks {
+	const { rootNode, extensions } = prepared;
+	// `bindInput` and `bindText` add to this; hooks and `terminal()` read it live.
+	let bound = parsed;
+	const hints: InvocationHooks["hints"] = [];
+	const resolvedNode = route.command;
+	// Setups register cleanup only while they run; one shared object keeps per-invocation
+	// identity (e.g. WeakMap keys) from setup through onError.
+	let settingUp = false;
+	function bindText(payload: BindTextInput): void;
+	function bindText(payload: BindTextInput, options: { readonly validate: true }): Promise<void>;
+	function bindText(
+		payload: BindTextInput,
+		options?: { readonly validate?: true | undefined },
+	): void | Promise<void> {
+		if (options?.validate) {
+			return (async () => {
+				// Converted once, before the schemas run: what they check is what gets bound.
+				const converted = convertStructuredInput(resolvedNode, bound, payload, true);
+				await validateBoundSchemas(resolvedNode, mergeConvertedInput(bound, converted), payload);
+				// Merged over the current state: a binding made while the schemas ran stays.
+				bound = mergeConvertedInput(bound, converted);
+			})();
+		}
+		bound = bindStructuredInput(resolvedNode, bound, payload, true);
+	}
+	// Built on first use: an invocation no hook, handler, or renderer reads never pays for it.
+	let builtExtensionContext: ExtensionSetupContext | undefined;
+	const extensionContext = (): ExtensionSetupContext =>
+		(builtExtensionContext ??= Object.freeze({
+			argv,
+			get rootCommand() {
+				return snapshots.rootCommand();
+			},
+			get command() {
+				return snapshots.command();
+			},
+			commandPath: Object.freeze<[string, ...Array<string>]>([...route.commandPath]),
+			commandPathOf: (definition: AnyCommandDefinition) => commandPathOf(rootNode, definition),
+			parseCommandArgv: (path: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
+				parseCommandArgv(rootNode, path, commandArgv, snapshots.at),
+			get args() {
+				return bound.args;
+			},
+			get flags() {
+				return bound.flags;
+			},
+			get sources() {
+				return bound.sources;
+			},
+			signal,
+			ctx: resolver.bag(extensions.flatMap((extension) => extension.use)),
+			bindInput(payload: RunInputPayload) {
+				bound = bindStructuredInput(resolvedNode, bound, payload);
+			},
+			bindText,
+			stdin: output.io.stdin,
+			stdout: output.io.stdout,
+			stderr: output.io.stderr,
+			defer(cleanup: () => void | PromiseLike<void>) {
+				if (settingUp) {
+					disposal.defer(cleanup);
+				} else {
+					deferFailureCleanup(extensionContext(), cleanup);
+				}
+			},
+		}));
+
+	return {
+		context: extensionContext,
+		bound: () => bound,
+		hints,
+		// Sends `never`: each `yield*` takes the value `awaited` asks for, and only `dispatchIn` sends.
+		*before(): Generator<unknown, HandledByHook | undefined, never> {
+			// Setups only configure, so their order cannot change what runs. Their cleanups share
+			// the disposal stack with Contexts: a Context a setup pulled is disposed after it.
+			settingUp = true;
+			try {
+				for (const extension of extensions) {
+					if (extension.hooks.setup) {
+						yield* awaited(extension.hooks.setup(extensionContext()));
+					}
+				}
+			} catch (error) {
+				settingUp = false;
+				// Flags are bound, so the selector still chooses how a setup failure renders. The setup
+				// failure is the root cause: a failing selector or flush must not replace it.
+				try {
+					if (prepared.renderer) {
+						output.choose(yield* awaited(prepared.renderer.select(extensionContext())));
+					}
+				} catch {
+					// No renderer yet means the default below; a chosen one still renders the failure.
+				}
+				throw error;
+			} finally {
+				settingUp = false;
+			}
+			// After every setup, so the selector sees what setups bound; before any handler output.
+			if (prepared.renderer) {
+				output.choose(yield* awaited(prepared.renderer.select(extensionContext())));
+			}
+			const handler = selectHandler(prepared.handlers, parsed, resolvedNode === rootNode);
+			if (handler) {
+				yield* awaited(handler.run(extensionContext()));
+				return { status: "handled", by: handler.by };
+			}
+			// Gates such as login checks precede only an action, never `--help` or a fallback.
+			if (!resolvedNode.run) {
+				return undefined;
+			}
+			// Arguments are bound once every hook has returned: a positional cannot follow an
+			// omitted one, and two hooks may each supply one of a pair, in either order.
+			const args = new Map<string, NonNullable<RunInputPayload["args"]>[string]>();
+			for (const extension of extensions) {
+				if (!extension.hooks.defaults) {
+					continue;
+				}
+				const defaults = yield* awaited(extension.hooks.defaults(extensionContext()));
+				if (!defaults) {
+					continue;
+				}
+				if (defaults.hints) {
+					hints.push(defaults.hints);
+				}
+				const unset = unsetDefaults(resolvedNode, bound, defaults);
+				bound = bindStructuredInput(resolvedNode, bound, { flags: unset.flags }, true);
+				for (const [name, value] of Object.entries(unset.args ?? {})) {
+					// The first listed wins.
+					if (!args.has(name)) {
+						args.set(name, value);
+					}
+				}
+			}
+			// Checked again: a later hook may have bound one of them itself meanwhile.
+			const unset = [...args].filter(([name]) => {
+				const source = bound.sources.args[name];
+				return source === undefined || source === "default";
+			});
+			if (unset.length > 0) {
+				bound = bindStructuredInput(resolvedNode, bound, { args: Object.fromEntries(unset) }, true);
+			}
+			// Every check passes before what a hook left for afterwards, such as a question.
+			const afterChecks: Array<() => Awaitable<void>> = [];
+			for (const extension of extensions) {
+				if (!extension.hooks.preRun) {
+					continue;
+				}
+				const after = yield* awaited(extension.hooks.preRun(extensionContext()));
+				if (typeof after === "function") {
+					afterChecks.push(after);
+				}
+			}
+			for (const after of afterChecks) {
+				yield* awaited(after());
+			}
+			return undefined;
+		},
+	};
 }
 
 /**

@@ -2,6 +2,7 @@ import { withAmbientTerminalIO } from "@crustjs/utils/terminal";
 
 import { contextRuntimeIn } from "../api/context-keys.ts";
 import type { ContextMap } from "../api/context.ts";
+import { extensionRuntimes } from "../api/extension-keys.ts";
 import type {
 	ExtensionData,
 	ExtensionFlagsDef,
@@ -16,27 +17,21 @@ import { rememberFlagEntries } from "../parsing/spellings.ts";
 import type { ArgDef, CommandMeta, FlagDef, InvocationIO, InvocationOptions } from "../types.ts";
 import type { CrustCommandContext } from "./crust.ts";
 import { dispatch, eventsOf } from "./dispatch.ts";
+import type { extensionHooks } from "./dispatch.ts";
 import type { InvocationInput, ActionEventStream } from "./dispatch.ts";
-import { applyExtensionSections } from "./extensions-install.ts";
-import type { ExtensionProvider, MaterializeCommandDefinition } from "./extensions-install.ts";
+import type { MaterializeCommandDefinition } from "./extensions-install.ts";
 import { failureExitCode } from "./failure.ts";
-import { outputStream, inputStream, createInvocationOutput } from "./io.ts";
+import type { renderFailure } from "./failure.ts";
+import { directOutput, outputStream, inputStream } from "./io.ts";
+import type { InvocationOutput } from "./io.ts";
 import {
 	addedChildrenOf,
 	checkReusedFlagShapes,
 	childEntriesOf,
 	cloneFlagRegistry,
-	commandDefinitionInternal,
 	lazyChildRecord,
-	registerFlag,
 } from "./node.ts";
-import type {
-	AddedChild,
-	ChildEntry,
-	CommandNode,
-	ExtensionRegistration,
-	FlagShapes,
-} from "./node.ts";
+import type { ChildEntry, CommandNode, FlagShapes } from "./node.ts";
 import { CORE_ARG_KEYS, CORE_COMMAND_KEYS, CORE_FLAG_KEYS, extraEntries } from "./snapshot.ts";
 import type { CommandShape, ShapeRunOutcome } from "./typed-run.ts";
 
@@ -50,23 +45,38 @@ export interface BoundHandler extends ExtensionHandler<ExtensionFlagsDef, Contex
 }
 
 /** One cloned, extension-applied, frozen command tree; children are prepared on first access. */
-export interface PreparedInvocation {
+export interface PreparedInvocation extends ExtendedInvocation {
 	rootNode: CommandNode;
 	extensions: ReadonlyArray<ExtensionData>;
-	/** Handlers by flag name; Extension flags never collide, so each flag has at most one. */
-	handlers: ReadonlyMap<string, BoundHandler>;
-	noAction?: {
-		readonly by: string;
-		readonly run: ExtensionHandler<ExtensionFlagsDef, ContextMap>["run"];
-	};
-	renderer?: {
-		readonly by: string;
-		readonly select: NonNullable<ExtensionHooks<ExtensionFlagsDef, ContextMap>["renderer"]>;
-	};
 	/** Run a command of the same application as `app.run()` does: the action's `runCommand`. */
 	runCommand: CrustCommandContext["runCommand"];
-	/** Leaves `apply` for the first read of a command's documentation in the tree. */
-	deferSections: (apply: () => void) => void;
+}
+
+/**
+ * What an invocation of an application with Extensions does differently. The Extension runtime
+ * sets each part; without an Extension the output is direct and there is nothing else.
+ */
+export interface ExtendedInvocation {
+	/** Handlers by flag name; Extension flags never collide, so each flag has at most one. */
+	handlers?: ReadonlyMap<string, BoundHandler>;
+	noAction?:
+		| {
+				readonly by: string;
+				readonly run: ExtensionHandler<ExtensionFlagsDef, ContextMap>["run"];
+		  }
+		| undefined;
+	renderer?:
+		| {
+				readonly by: string;
+				readonly select: NonNullable<ExtensionHooks<ExtensionFlagsDef, ContextMap>["renderer"]>;
+		  }
+		| undefined;
+	/** The output of one invocation: routed through the Renderer when an Extension selects one. */
+	createOutput: (io: InvocationIO) => InvocationOutput;
+	/** The Extension hooks around one invocation's action. */
+	hooks?: typeof extensionHooks;
+	/** Render a failure through the `onError` hooks and the Renderer. */
+	renderFailure?: typeof renderFailure;
 }
 
 function freezeNode(node: CommandNode): void {
@@ -86,45 +96,6 @@ function freezeNode(node: CommandNode): void {
 }
 
 const preparedInvocations = new WeakMap<CommandNode, PreparedInvocation>();
-
-/**
- * Root children materialized against Extension providers, by the builder's final
- * Extension registrations (each with its position), then `.add()` cell. Apps
- * derived from one builder that keep the list, such as `app.flags(...)` after
- * `.extend()`, run each recipe once.
- */
-const providedChildren = new WeakMap<
-	ReadonlyArray<ExtensionRegistration>,
-	WeakMap<AddedChild, CommandNode>
->();
-
-function checkExtensionCommandNames(
-	entries: ReadonlyMap<string, ChildEntry>,
-	extensions: ReadonlyArray<ExtensionData>,
-): void {
-	const spellings = new Set<string>();
-	for (const { meta } of entries.values()) {
-		spellings.add(meta.name);
-		for (const alias of meta.aliases ?? []) {
-			spellings.add(alias);
-		}
-	}
-	for (const extension of extensions) {
-		for (const definition of extension.commands) {
-			const own = [definition.name, ...(definition[commandDefinitionInternal].meta.aliases ?? [])];
-			if (own.some((spelling) => spellings.has(spelling))) {
-				throw new CrustError(
-					"DEFINITION",
-					`Extension "${extension.id}" command "${definition.name}" collides with an existing command`,
-					{ subject: "command", name: definition.name, reason: "command-collision" },
-				);
-			}
-			for (const spelling of own) {
-				spellings.add(spelling);
-			}
-		}
-	}
-}
 
 interface OwnedSurfaceEntry<Def> {
 	readonly owners: Array<{ readonly extensionId: string; shared: boolean }>;
@@ -262,117 +233,27 @@ function checkOwnedKeys(node: CommandNode, path: string, owned: OwnedKeyRegistry
  * and flags reach every command alike, whenever it was added. Nodes are built on
  * first access (see `lazyChildRecord`): an invocation prepares only the path it
  * routes through, while whole-tree readers (snapshots, docs) still build every
- * node. Each node gets its Context sections and is frozen as it is built.
+ * node. Each node gets its Context sections and is frozen as it is built; the
+ * Extensions' sections apply from source now, in a built CLI on the first read of
+ * a command's documentation.
  */
 export function buildExtensionTree(
 	node: CommandNode,
 	materializeCommandDefinition: MaterializeCommandDefinition,
 ): PreparedInvocation {
 	const extensions = Object.freeze(node.extensions.map(({ extension }) => extension));
-	// By name, not `.extend()` order, so help lists Extension flags the same for every order.
-	const extensionFlags = extensions.flatMap((extension) =>
-		Object.entries(extension.flags).map(([name, { recursive = true, ...def }]) => ({
-			name,
-			def,
-			recursive,
-			by: extension.id,
-		})),
-	);
-	extensionFlags.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-	const flagOwners = (isRoot: boolean): ReadonlyMap<string, string> =>
-		new Map(
-			extensionFlags
-				.filter(({ recursive }) => isRoot || recursive)
-				.map(({ name, by }) => [name, by] as const),
-		);
-	const rootFlagOwners = flagOwners(true);
-	const childFlagOwners = flagOwners(false);
-	const handlers = new Map<string, BoundHandler>();
-	let noAction: PreparedInvocation["noAction"];
-	let renderer: PreparedInvocation["renderer"];
-	for (const extension of extensions) {
-		for (const [flag, handler] of Object.entries(extension.handlers)) {
-			const def = extension.flags[flag];
-			handlers.set(flag, {
-				...handler,
-				by: extension.id,
-				rootOnly: def?.recursive === false,
-				boolean: def?.type === "boolean",
-			});
-		}
-		if (extension.hooks.renderer) {
-			// Two renderers could only be ranked by `.extend()` order.
-			if (typeof __CRUST_BUILT__ === "undefined" && renderer) {
-				throw new CrustError(
-					"DEFINITION",
-					`Extensions "${renderer.by}" and "${extension.id}" both set renderer; an application can have one`,
-					{ subject: "extension", name: extension.id, reason: "duplicate-renderer" },
-				);
-			}
-			renderer = { by: extension.id, select: extension.hooks.renderer };
-		}
-		if (!extension.hooks.noAction) {
-			continue;
-		}
-		// Two fallbacks could only be ranked by `.extend()` order.
-		if (typeof __CRUST_BUILT__ === "undefined" && noAction) {
-			throw new CrustError(
-				"DEFINITION",
-				`Extensions "${noAction.by}" and "${extension.id}" both set noAction; an application can have one`,
-				{ subject: "extension", name: extension.id, reason: "duplicate-no-action" },
-			);
-		}
-		noAction = { by: extension.id, run: extension.hooks.noAction };
-	}
-	const providers: Array<ExtensionProvider> = node.extensions.flatMap(({ extension, position }) =>
-		extension.provide.map((instance) => ({ instance, position, extension: extension.id })),
-	);
-	const hookContexts = extensions.flatMap((extension) => extension.use);
-	// The definitions of one `.add()` call share its parent.
-	const installed = new Map<CommandNode, CommandNode>();
-	const providerRuntime = contextRuntimeIn(providers.map(({ instance }) => instance));
-	const withProviders = (parent: CommandNode): CommandNode => {
-		if (!providerRuntime) {
-			return parent;
-		}
-		let seeded = installed.get(parent);
-		if (!seeded) {
-			installed.set(
-				parent,
-				(seeded = providerRuntime.installExtensionProviders(parent, providers)),
-			);
-		}
-		return seeded;
-	};
-	// A root child's recipe runs against its `.add()`-time parent plus the providers;
-	// descendants inherit them from it.
-	const rootChild = (cell: AddedChild): CommandNode => {
-		// Without providers, the builder's own once-per-`.add()` materialization applies.
-		if (providers.length === 0) {
-			return cell.resolve();
-		}
-		let built = providedChildren.get(node.extensions);
-		if (!built) {
-			providedChildren.set(node.extensions, (built = new WeakMap()));
-		}
-		let child = built.get(cell);
-		if (!child) {
-			child = materializeCommandDefinition(cell.definition, withProviders(cell.parent));
-			built.set(cell, child);
-		}
-		return child;
-	};
+	// Every Extension carries the runtime: the first one reaches it.
+	const [first] = extensions;
+	const tree =
+		first && extensionRuntimes.get(first)?.(node, extensions, materializeCommandDefinition);
 
 	const ownedKeys =
 		typeof __CRUST_BUILT__ === "undefined" ? collectOwnedKeys(extensions) : undefined;
-	let pendingSections: (() => void) | undefined;
-	// Stays pending when it throws, so the next read of the documentation tries again.
-	const applySections = (): void => {
-		if (pendingSections) {
-			pendingSections();
-			pendingSections = undefined;
-		}
-	};
+	// For the definition check: every command parses the flags of the Contexts the hooks use.
+	const hookContexts =
+		typeof __CRUST_BUILT__ === "undefined"
+			? extensions.flatMap((extension) => extension.use)
+			: undefined;
 	const prepare = (
 		source: CommandNode,
 		path: string,
@@ -397,71 +278,39 @@ export function buildExtensionTree(
 						{
 							name: cell.name,
 							meta: cell.meta,
-							resolve: () => rootChild(cell),
+							resolve: () => (tree ? tree.rootChild(cell) : cell.resolve()),
 							definition: cell.definition,
 						},
 					])
 				: childEntriesOf(source).map((entry) => [entry.name, entry]),
 		);
-		const contributedBy = new Map<string, string>();
-		if (isRoot) {
-			// A collision would silently replace or shadow a command. Recipes stay unevaluated.
-			if (typeof __CRUST_BUILT__ === "undefined") {
-				checkExtensionCommandNames(entries, extensions);
-			}
-			for (const extension of extensions) {
-				for (const definition of extension.commands) {
-					const meta = { name: definition.name, ...definition[commandDefinitionInternal].meta };
-					contributedBy.set(definition.name, extension.id);
-					let child: CommandNode | undefined;
-					entries.set(definition.name, {
-						name: definition.name,
-						meta,
-						resolve: () =>
-							(child ??= materializeCommandDefinition(definition, source, extension.id)),
-						definition,
-					});
-				}
-			}
-		}
-		// Set by the definition check once this node's flags are final; children build later.
-		let flagShapes: FlagShapes | undefined;
 		const prepared: CommandNode = {
 			...source,
 			meta: { ...source.meta },
 			...cloneFlagRegistry(source),
 			args: [...source.args],
-			subCommands: lazyChildRecord(entries.values(), (entry) =>
-				prepare(
-					entry.resolve(),
-					`${path} ${entry.name}`,
-					false,
-					contributor ?? contributedBy.get(entry.name),
-					flagShapes,
-				),
-			),
 			addedChildren: undefined,
 			contexts: source.contexts.map((context) => ({ ...context })),
 			providedContexts: [...source.providedContexts],
 			demands: [...source.demands],
 			extensions: [...source.extensions],
-			extensionFlags: isRoot ? rootFlagOwners : childFlagOwners,
-			rootOnlyFlags: isRoot
-				? new Set(extensionFlags.filter(({ recursive }) => !recursive).map(({ name }) => name))
-				: undefined,
 			extension: contributor,
-			applySections,
 		};
-		for (const { name, def, recursive } of extensionFlags) {
-			if (isRoot || recursive) {
-				registerFlag(prepared, name, def, "owned");
-			}
-		}
-		// Extension hooks run on every command, so the Contexts they use parse their flags everywhere.
-		contextRuntimeIn(hookContexts)?.installFlags(prepared, hookContexts);
+		const contributedBy = tree?.install(prepared, isRoot, entries);
+		// Set by the definition check once this node's flags are final; children build later.
+		let flagShapes: FlagShapes | undefined;
+		prepared.subCommands = lazyChildRecord(entries.values(), (entry) =>
+			prepare(
+				entry.resolve(),
+				`${path} ${entry.name}`,
+				false,
+				contributor ?? contributedBy?.get(entry.name),
+				flagShapes,
+			),
+		);
 		// Its providers and flags are final only now: the recipe may `.provide()` after `.use()`,
 		// and hook-used Contexts' flags are parsed by every command.
-		if (typeof __CRUST_BUILT__ === "undefined") {
+		if (typeof __CRUST_BUILT__ === "undefined" && hookContexts) {
 			contextRuntimeIn([
 				...prepared.inheritedDemands,
 				...prepared.demands,
@@ -479,26 +328,20 @@ export function buildExtensionTree(
 		return prepared;
 	};
 
-	const root = withProviders(node);
-	const extensionDemands = extensions.flatMap((extension) => [
-		...extension.use,
-		...extension.provide,
-	]);
-	contextRuntimeIn(extensionDemands)?.validateAvailability(
-		root.contexts.map(({ instance }) => instance),
-		extensionDemands,
-	);
+	const rootNode = prepare(tree ? tree.root() : node, node.meta.name, true);
+	// A section is documentation, and a callback may read files to write it: a built CLI
+	// evaluates them when a command's documentation is first read. From source they run now,
+	// so a mistake in one shows on any run.
+	if (typeof __CRUST_BUILT__ === "undefined") {
+		rootNode.applySections?.();
+	}
 	return {
-		rootNode: prepare(root, node.meta.name, true),
+		createOutput: directOutput,
+		...tree?.invocation,
+		rootNode,
 		extensions,
-		handlers,
-		...(noAction && { noAction }),
-		...(renderer && { renderer }),
 		runCommand: (path, input = {}, options) =>
 			runInvocation(node, { path, input }, options, materializeCommandDefinition),
-		deferSections: (apply) => {
-			pendingSections = apply;
-		},
 	};
 }
 
@@ -513,15 +356,6 @@ export function prepareInvocation(
 	}
 
 	const prepared = buildExtensionTree(node, materializeCommandDefinition);
-	const apply = (): void => applyExtensionSections(prepared.rootNode, prepared.extensions);
-	// A section is documentation, and a callback may read files to write it: a built CLI
-	// evaluates them when a command's documentation is first read. From source they run now,
-	// so a mistake in one shows on any run.
-	if (typeof __CRUST_BUILT__ === "undefined") {
-		apply();
-	} else {
-		prepared.deferSections(apply);
-	}
 	preparedInvocations.set(node, prepared);
 	return prepared;
 }
@@ -575,7 +409,7 @@ export async function runInvocation(
 				return await dispatch(
 					input,
 					prepared,
-					createInvocationOutput(resolvedIO, prepared.renderer !== undefined),
+					prepared.createOutput(resolvedIO),
 					signal,
 					stream,
 					options?.provide,
