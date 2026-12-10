@@ -768,6 +768,10 @@ describe("the stored login", () => {
 		expect(await rejection(auth.token({ baseUrl: `${issuer}/userinfo` }))).toBeInstanceOf(
 			CredentialMismatchError,
 		);
+		expect(await rejection(auth.token({ baseUrl: "" }))).toMatchObject({
+			code: "oauth-config",
+			reason: "invalid-url",
+		});
 	});
 
 	it("token() without a login throws LoginRequiredError", async () => {
@@ -809,6 +813,30 @@ describe("the stored login", () => {
 			expect((await auth.token()).value).toBe("ENV_TOKEN");
 		},
 	);
+
+	it("an env token with baseUrl goes only to apiOrigins, read from neither the file nor the keyring", async () => {
+		const keyring = fakeKeyring();
+		const { auth, dir } = await signedIn(undefined, { env: "ACME_TOKEN" });
+		writeFileSync(join(dir, "credentials.json"), "{ not json");
+		vi.stubEnv("ACME_TOKEN", "ENV_TOKEN");
+		const reads = keyring.calls.length;
+		expect(await auth.token({ baseUrl: "HTTPS://API.example.com:443/v1" })).toEqual({
+			value: "ENV_TOKEN",
+			source: "env",
+		});
+		const error = await rejection(auth.token({ baseUrl: "https://evil.example/v1" }));
+		expect(error).toBeInstanceOf(CredentialMismatchError);
+		// Not stored, so not "log in again".
+		expect(error).toMatchObject({
+			reason: "origin",
+			message: "The token in ACME_TOKEN is not for this API's origin",
+		});
+		expect(await rejection(auth.token({ baseUrl: "" }))).toMatchObject({
+			code: "oauth-config",
+			reason: "invalid-url",
+		});
+		expect(keyring.calls.length).toBe(reads);
+	});
 
 	it("an env token is trimmed and honors an aborted signal", async () => {
 		const { auth } = setup(undefined, { env: "ACME_TOKEN" });

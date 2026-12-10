@@ -206,6 +206,29 @@ export function checkIdentity(
 	return { issuer, clientId, profile, apiOrigins: [...new Set(origins)].toSorted() };
 }
 
+/**
+ * Refuse a `baseUrl` whose origin is not one of the normalized `apiOrigins`; `env` names the
+ * variable a token that was not stored came from. Without `baseUrl`, nothing is checked.
+ */
+export function checkOrigin(
+	apiOrigins: ReadonlyArray<string>,
+	baseUrl: string | undefined,
+	env?: string,
+): void {
+	if (baseUrl === undefined) {
+		return;
+	}
+	let origin: string;
+	try {
+		origin = new URL(baseUrl).origin;
+	} catch {
+		throw new OAuthConfigError("invalid-url", "baseUrl must be an absolute URL");
+	}
+	if (!apiOrigins.includes(origin)) {
+		throw new CredentialMismatchError("origin", env);
+	}
+}
+
 /** Why `stored` is not `configured`, or `undefined` when they are the same identity. */
 function mismatch(stored: StoredIdentity, configured: StoredIdentity) {
 	if (stored.issuer !== configured.issuer) {
@@ -275,9 +298,7 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 		if (reason) {
 			throw new CredentialMismatchError(reason);
 		}
-		if (baseUrl !== undefined && !identity.apiOrigins.includes(new URL(baseUrl).origin)) {
-			throw new CredentialMismatchError("origin");
-		}
+		checkOrigin(identity.apiOrigins, baseUrl);
 		return { document, record };
 	}
 

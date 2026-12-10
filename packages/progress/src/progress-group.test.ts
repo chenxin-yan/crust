@@ -3,7 +3,7 @@ import { Terminal } from "@xterm/headless";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { progressGroup } from "./progress-group.ts";
-import { createFakeSink, stubTerminalFds, stubWriteSync } from "./test-helpers.ts";
+import { createFakeOutput, stubTerminalFds, stubWriteSync } from "./test-helpers.ts";
 
 beforeAll(() => vi.stubEnv("FORCE_COLOR", "0"));
 afterAll(() => vi.unstubAllEnvs());
@@ -20,7 +20,7 @@ function setup(columns = 40) {
 	const group = progressGroup({
 		spinner: { frames: ["-"], interval: 60_000 },
 		sigint: false,
-		sink: {
+		output: {
 			isTTY: true,
 			get columns() {
 				return terminal.cols;
@@ -184,8 +184,8 @@ describe("progressGroup on a terminal", () => {
 	);
 
 	it("hides the cursor while any indicator runs and restores it after the last", () => {
-		const { sink, writes } = createFakeSink();
-		const group = progressGroup({ sigint: false, sink });
+		const { output, writes } = createFakeOutput();
+		const group = progressGroup({ sigint: false, output });
 		const a = group.add({ total: 1, message: "a" });
 		const b = group.add({ total: 1, message: "b" });
 
@@ -199,8 +199,8 @@ describe("progressGroup on a terminal", () => {
 	});
 
 	it("installs one SIGINT listener for the group that restores the cursor and re-raises", () => {
-		const { sink, writes } = createFakeSink();
-		const group = progressGroup({ sink });
+		const { output, writes } = createFakeOutput();
+		const group = progressGroup({ output });
 		const before = new Set(process.listeners("SIGINT"));
 		group.add({ total: 1, message: "a" }).start();
 		group.add({ total: 1, message: "b" }).start();
@@ -219,9 +219,9 @@ describe("progressGroup on a terminal", () => {
 	});
 
 	it("stops running indicators with ✗ when the signal aborts", async () => {
-		const { sink, writes } = createFakeSink(false);
+		const { output, writes } = createFakeOutput(false);
 		const controller = new AbortController();
-		const group = progressGroup({ sigint: false, sink, signal: controller.signal });
+		const group = progressGroup({ sigint: false, output, signal: controller.signal });
 		const a = group.add({ total: 2, message: "a" });
 		const b = group.add({ total: 2, message: "b" });
 
@@ -236,9 +236,9 @@ describe("progressGroup on a terminal", () => {
 	});
 
 	it("leaves an indicator started after the abort to finish on its own", async () => {
-		const { sink, writes } = createFakeSink(false);
+		const { output, writes } = createFakeOutput(false);
 		const controller = new AbortController();
-		const group = progressGroup({ sigint: false, sink, signal: controller.signal });
+		const group = progressGroup({ sigint: false, output, signal: controller.signal });
 		const a = group.add({ total: 1, message: "a" });
 		const cleanup = group.add({ total: 1, message: "cleanup" });
 
@@ -255,12 +255,12 @@ describe("progressGroup on a terminal", () => {
 	});
 
 	it("restores the cursor and its listeners when the first draw throws", async () => {
-		const { sink, writes } = createFakeSink();
+		const { output, writes } = createFakeOutput();
 		const previousExit = process.listeners("exit");
 		const previousSigint = process.listeners("SIGINT");
 		const themeError = new Error("theme boom");
 		const group = progressGroup({
-			sink,
+			output,
 			theme: {
 				spinner: () => {
 					throw themeError;
@@ -281,13 +281,13 @@ describe("progressGroup on a terminal", () => {
 	});
 
 	it("stops every aborted indicator when one final line throws", () => {
-		const { sink, writes } = createFakeSink();
+		const { output, writes } = createFakeOutput();
 		const controller = new AbortController();
 		const themeError = new Error("theme boom");
 		let thrown = false;
 		const group = progressGroup({
 			sigint: false,
-			sink,
+			output,
 			signal: controller.signal,
 			theme: {
 				error: (text) => {
@@ -322,18 +322,18 @@ describe("progressGroup on a terminal", () => {
 		const controller = new AbortController();
 		const addListener = vi.spyOn(controller.signal, "addEventListener");
 		const removeListener = vi.spyOn(controller.signal, "removeEventListener");
-		const sinkError = new Error("sink boom");
+		const outputError = new Error("output boom");
 		const group = progressGroup({
 			sigint: false,
 			signal: controller.signal,
 			spinner: { frames: ["-"], interval: 60_000 },
-			sink: {
+			output: {
 				isTTY: true,
 				columns: 40,
 				write: (text) => {
 					if (failNext) {
 						failNext = false;
-						throw sinkError;
+						throw outputError;
 					}
 					writes.push(text);
 				},
@@ -342,7 +342,7 @@ describe("progressGroup on a terminal", () => {
 		const a = group.add({ total: 1, message: "failed-item" });
 		const b = group.add({ total: 1, message: "second" });
 
-		expect(() => a.start()).toThrow(sinkError);
+		expect(() => a.start()).toThrow(outputError);
 		expect(removeListener).toHaveBeenCalledTimes(addListener.mock.calls.length);
 		const written = writes.length;
 		b.start();
@@ -353,11 +353,11 @@ describe("progressGroup on a terminal", () => {
 	});
 
 	it("restores the cursor when the last final line throws", () => {
-		const { sink, writes } = createFakeSink();
+		const { output, writes } = createFakeOutput();
 		const themeError = new Error("theme boom");
 		const group = progressGroup({
 			sigint: false,
-			sink,
+			output,
 			theme: {
 				success: () => {
 					throw themeError;
@@ -374,8 +374,8 @@ describe("progressGroup on a terminal", () => {
 
 describe("progressGroup without a terminal", () => {
 	it("prints one line per finished indicator and nothing else", () => {
-		const { sink, writes } = createFakeSink(false);
-		const group = progressGroup({ sink });
+		const { output, writes } = createFakeOutput(false);
+		const group = progressGroup({ output });
 		const a = group.add({ total: 2, message: "a3ed95" });
 		const b = group.add({ total: 2, message: "6c3374\nverifying" });
 

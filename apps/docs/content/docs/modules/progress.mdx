@@ -34,7 +34,7 @@ await spinner({ message: "Building", task: async () => build() });
 
 - `task` may return a value or a promise; `spinner({ task })` always resolves to its result.
 - A failed task prints `✗ <message>`, then rejects with the task error.
-- Non-TTY sinks print only the final line (see [Non-interactive behavior](#non-interactive-behavior)).
+- A non-TTY output prints only the final line (see [Non-interactive behavior](#non-interactive-behavior)).
 
 <auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerOptions" />
 
@@ -84,7 +84,7 @@ One `spinner()` or `progress()` draws on a single row, so two running at once ov
 
 <include lang="ts">../../../examples/modules/progress.ts#group</include>
 
-`group.add({ total, message })` returns the same `ProgressHandle` as `progress()`. The group accepts `spinner`, `theme`, `sigint`, `sink`, and `signal` (`ProgressGroupOptions`), applying them to every indicator in it.
+`group.add({ total, message })` returns the same `ProgressHandle` as `progress()`. The group accepts `spinner`, `theme`, `sigint`, `output`, and `signal` (`ProgressGroupOptions`), applying them to every indicator in it.
 
 ```text
 ✓ a3ed95caeb02: Pull complete (3/3)
@@ -113,7 +113,7 @@ const handle = spinner({ message: "Working", sigint: false });
 | `"exit"` (default) | Restores the cursor and re-raises `SIGINT` when no other listener remains (exit 130). When another listener owns `SIGINT`, as Crust's `execute()` does, leaves ending the process to that owner and stops with `✗` on the next turn |
 | `false`            | Installs no handler; call `stop()` from your own cleanup                                                                                                                                                                            |
 
-Inside a Crust command the default works: Ctrl-C aborts the invocation's `signal`, which stops the indicator with its final line (see [Cancellation](#cancellation)). A `SIGINT` the process inherited as ignored stays ignored. The handler is a real process listener even with an injected `sink`, so prefer `false` in tests. Calling `process.exit()` while an interactive indicator runs restores the cursor under either policy when the sink writes synchronously.
+Inside a Crust command the default works: Ctrl-C aborts the invocation's `signal`, which stops the indicator with its final line (see [Cancellation](#cancellation)). A `SIGINT` the process inherited as ignored stays ignored. The handler is a real process listener even with an injected `output`, so prefer `false` in tests. Calling `process.exit()` while an interactive indicator runs restores the cursor under either policy when the output writes synchronously.
 
 ### Custom spinner frames
 
@@ -132,21 +132,21 @@ import { cyan } from "@crustjs/style";
 spinner({ message: "Working", theme: { spinner: cyan } });
 ```
 
-A `ProgressTheme` has `spinner`, `message`, `success`, and `error` style slots. Per-call slots (`PartialProgressTheme`) override the defaults; see [Non-interactive behavior](#non-interactive-behavior) for sink vs. stdout color detection (the exported `defaultTheme` uses stdout detection).
+A `ProgressTheme` has `spinner`, `message`, `success`, and `error` style slots. Per-call slots (`PartialProgressTheme`) override the defaults; see [Non-interactive behavior](#non-interactive-behavior) for output vs. stdout color detection (the exported `defaultTheme` uses stdout detection).
 
-## Output sinks
+## Output stream
 
-<include lang="ts">../../../examples/modules/progress.ts#sink</include>
+<include lang="ts">../../../examples/modules/progress.ts#output</include>
 
 Output goes to the first of:
 
-1. the per-call `sink` option;
+1. the per-call `output` option;
 2. the ambient `withTerminalIO()` output;
 3. standard error.
 
 `withTerminalIO(io, fn)` takes the same optional `{ input, output, signal }` as [`@crustjs/prompts`](/docs/modules/prompts#injecting-io) and shares its ambient scope.
 
-Standard error uses the same writer as Core's default `stderr`, so a spinner inside a Command Action stays in order with the action's `stderr()` lines. Outside Windows it writes synchronously to file descriptor 2, so patching `process.stderr.write` does not capture it; inject a `sink` instead.
+Standard error uses the same writer as Core's default `stderr`, so a spinner inside a Command Action stays in order with the action's `stderr()` lines. Outside Windows it writes synchronously to file descriptor 2, so patching `process.stderr.write` does not capture it; inject an `output` instead.
 
 ## Non-interactive behavior
 
@@ -155,6 +155,6 @@ Standard error uses the same writer as Core's default `stderr`, so a spinner ins
 ✗ Deploy failed
 ```
 
-A non-TTY sink gets one final line with no animation or cursor-control sequences. `updateMessage()` still determines the final message.
+A non-TTY output gets one final line with no animation or cursor-control sequences. `updateMessage()` still determines the final message.
 
-Default theme slots decide color from `sink.isTTY`, applying the `NO_COLOR` and `FORCE_COLOR` rules from [`@crustjs/style` color control](/docs/modules/style#color-control). Theme functions you pass, such as `@crustjs/style` imports, keep their own detection, which checks stdout.
+Default theme slots decide color from `output.isTTY`, applying the `NO_COLOR` and `FORCE_COLOR` rules from [`@crustjs/style` color control](/docs/modules/style#color-control). Theme functions you pass, such as `@crustjs/style` imports, keep their own detection, which checks stdout.

@@ -293,6 +293,9 @@ function isSubmit<S, T>(result: HandleKeyResult<S, T>): result is SubmitResult<T
  * @throws `DOMException` named `AbortError` on Ctrl+C or Ctrl+D, or when the input ends or closes
  * @throws the input's error when it fails
  * @throws `signal.reason` when the signal is or becomes aborted
+ * @throws `SuppressedError` when a started prompt ends with one of these, or an error its
+ *   `render` or `handleKey` threw, and drawing the cancelled frame or restoring the terminal
+ *   then throws too: `error` is that failure and `suppressed` the error it ended with
  *
  * @example
  * ```ts
@@ -362,11 +365,13 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			]);
 		}
 
+		// A restoration failure keeps the error that ended the prompt as its `suppressed` side.
 		function fail(error: unknown): void {
 			try {
 				cleanup();
-			} catch {
-				// A restoration failure does not replace the error that ended the prompt.
+			} catch (cleanupError) {
+				reject(new SuppressedError(cleanupError, error, "Restoring the terminal failed."));
+				return;
 			}
 			reject(error);
 		}
@@ -438,7 +443,8 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			}
 		}
 
-		// The first drawing or restoration failure replaces `reason`.
+		// The first drawing or restoration failure keeps `reason` as its `suppressed` side, as Core
+		// reads it to exit as cancelled.
 		function cancel(reason: unknown): void {
 			flushRender();
 			try {
@@ -448,7 +454,14 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 					cleanup,
 				]);
 			} catch (error) {
-				reason = error;
+				reject(
+					new SuppressedError(
+						error,
+						reason,
+						"Drawing the cancelled prompt or restoring the terminal failed.",
+					),
+				);
+				return;
 			}
 			reject(reason);
 		}

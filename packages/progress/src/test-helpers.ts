@@ -2,14 +2,14 @@ import { vi } from "vite-plus/test";
 
 import type { TerminalOutput } from "./spinner.ts";
 
-export interface FakeSink {
-	sink: TerminalOutput;
+export interface FakeOutput {
+	output: TerminalOutput;
 	writes: Array<string>;
 }
 
-export function createFakeSink(isTTY = true, columns?: number): FakeSink {
+export function createFakeOutput(isTTY = true, columns?: number): FakeOutput {
 	const writes: Array<string> = [];
-	return { sink: { isTTY, columns, write: (text) => writes.push(text) }, writes };
+	return { output: { isTTY, columns, write: (text) => writes.push(text) }, writes };
 }
 
 /** Make `isatty` decide which descriptors are terminals: a failed `fstat` leaves the answer to it. */
