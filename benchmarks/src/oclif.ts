@@ -26,9 +26,16 @@ class Greet extends Command {
 
 class Add extends Command {
 	static override description = "Add two numbers";
+	// oclif's number argument takes whole numbers only.
 	static override args = {
-		a: Args.integer({ description: "First number", required: true }),
-		b: Args.integer({ description: "Second number", required: true }),
+		a: Args.custom<number>({ parse: async (input) => Number(input) })({
+			description: "First number",
+			required: true,
+		}),
+		b: Args.custom<number>({ parse: async (input) => Number(input) })({
+			description: "Second number",
+			required: true,
+		}),
 	};
 
 	async run() {
@@ -62,6 +69,7 @@ void execute({
 		pjson: {
 			name: "bench",
 			version: "1.2.3",
+			type: "module",
 			description: "Benchmark CLI",
 			oclif: {
 				bin: "bench",
