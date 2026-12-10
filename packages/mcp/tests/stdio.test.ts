@@ -185,7 +185,7 @@ describe("stdio serving through execute()", () => {
 
 	it("exits cleanly when the client hangs up", async () => {
 		// An empty `input` closes stdin immediately, as a hanging-up client would.
-		// SIGKILL: while it serves, the process outlives a first SIGTERM.
+		// SIGKILL: a server still running at the deadline is not left to handle a signal.
 		const child = spawnSync(compiled, ["mcp"], {
 			input: "",
 			encoding: "utf8",
@@ -195,4 +195,36 @@ describe("stdio serving through execute()", () => {
 		expect(child.status).toBe(0);
 		expect(child.stdout).toBe("");
 	});
+
+	// POSIX-only: on Windows, `child.kill()` terminates the process instead of signalling it.
+	it.skipIf(process.platform === "win32")(
+		"stops serving on the first SIGTERM while the client keeps stdin open",
+		async () => {
+			const child = spawn(compiled, ["mcp"], {
+				stdio: ["pipe", "pipe", "inherit"],
+				timeout: 3000,
+				killSignal: "SIGKILL",
+			});
+			const exited = once(child, "exit");
+			const replies = createInterface({ input: child.stdout });
+			child.stdin.write(
+				`${JSON.stringify({
+					jsonrpc: "2.0",
+					id: 1,
+					method: "initialize",
+					params: {
+						protocolVersion: LEGACY,
+						capabilities: {},
+						clientInfo: { name: "test", version: "0.0.0" },
+					},
+				})}\n`,
+			);
+			// A reply proves the server is serving before the signal arrives.
+			await once(replies, "line");
+			child.kill("SIGTERM");
+			// The spawn timeout's SIGKILL would end a server that ignored the SIGTERM.
+			expect(await exited).toEqual([null, "SIGTERM"]);
+			child.stdin.end();
+		},
+	);
 });

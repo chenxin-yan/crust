@@ -1,6 +1,6 @@
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { Crust, defineCommand } from "@crustjs/core";
 import { which } from "@crustjs/utils/process";
@@ -31,11 +31,10 @@ describe("renderZsh", () => {
 		expect(script).toContain(":env:(dev staging prod)");
 	});
 
-	it("emits a mutex group {-h,--help} for flags with a short alias", () => {
+	it("emits one spec per spelling, sharing a mutex group, for flags with a short alias", () => {
 		const script = renderZsh(fixture, "mycli", "1.0.0");
-		// Short + long form for `--help`. Spec format is
-		// `'(-h --help)'{-h,--help}'[desc]'` — single-quote delimited.
-		expect(script).toContain("'(-h --help)'{-h,--help}");
+		expect(script).toContain("'(-h --help)-h[]'");
+		expect(script).toContain("'(-h --help)--help[]'");
 	});
 
 	it("aliases are dispatched to the same child helper", () => {
@@ -107,6 +106,7 @@ autoload -Uz compinit || exit 1
 compinit -u -d "$TMPDIR/zcompdump" || exit 1
 fpath=(${shQuoteForZsh(tmpDir)} $fpath)
 source ${shQuoteForZsh(scriptPath)} || exit 1
+eval "$(<${shQuoteForZsh(scriptPath)})" || exit 1
 (( $+functions[_mycli] )) || exit 1
 [[ $_comps[mycli] == _mycli ]] || exit 1
 echo OK
@@ -328,12 +328,17 @@ async function zshComplete(
 	scriptPath: string,
 	line: string,
 	pathDir?: string,
+	load: "source" | "autoload" = "source",
 ): Promise<Array<string>> {
 	const path = pathDir === undefined ? "" : `PATH=${shQuoteForZsh(pathDir)}:$PATH; `;
+	const setup =
+		load === "source"
+			? `compinit -u -D; source ${shQuoteForZsh(scriptPath)}`
+			: `fpath=(${shQuoteForZsh(dirname(scriptPath))} $fpath); compinit -u -D`;
 	const driver = `
 zmodload zsh/zpty || exit 1
 zpty -b z zsh -f -i
-zpty -w z ${shQuoteForZsh(`${path}PS1=''; autoload -Uz compinit; compinit -u -D; source ${shQuoteForZsh(scriptPath)}`)}
+zpty -w z ${shQuoteForZsh(`${path}PS1=''; autoload -Uz compinit; ${setup}`)}
 zpty -w z 'complete_print() { print >/dev/tty; compadd() { local -a m; builtin compadd -O m "$@"; (( $#m )) && print -rl -- \${(@)m/#/CAND:} >/dev/tty; builtin compadd "$@"; }; _main_complete; unfunction compadd; print -r -- END$((1+1)) >/dev/tty; }; zle -C complete-print complete-word complete_print; bindkey "^X" complete-print'
 zpty -w -n z ${shQuoteForZsh(line)}$'\\x18'
 local all='' chunk
@@ -355,6 +360,69 @@ print -rl -- \${(u)\${\${(M)\${(f)all//$'\\r'/}:#CAND:*}#CAND:}}
 		.filter((candidate) => candidate !== "")
 		.toSorted();
 }
+
+/** compinit autoloads the file from `$fpath`; its first call must complete, not only register. */
+describeIfZsh.each(["_my-cli", "_my_cli"])(
+	"renderZsh · autoloaded from $fpath as %s",
+	(fileName) => {
+		let tmpDir: string;
+		let scriptPath: string;
+
+		beforeAll(async () => {
+			tmpDir = await mkdtemp(join(tmpdir(), "zsh-autoload-"));
+			scriptPath = join(tmpDir, fileName);
+			await writeFile(scriptPath, renderZsh(fixture, "my-cli", "1.0.0"), "utf8");
+		});
+
+		afterAll(async () => {
+			await rm(tmpDir, { recursive: true, force: true });
+		});
+
+		it("completes on the first Tab for a name holding `-`", async () => {
+			expect(await zshComplete(scriptPath, "my-cli bu", undefined, "autoload")).toEqual(["build"]);
+		});
+
+		it("registers its helper on that first call, so later Tabs do not load the file again", async () => {
+			const driver = `
+fpath=(${shQuoteForZsh(tmpDir)} $fpath)
+autoload -Uz compinit && compinit -u -D || exit 1
+_arguments() { :; }
+${fileName} || exit 1
+print -r -- $_comps[my-cli]
+`;
+			const { exitCode, stdout, stderr } = await runBoundedProcess("zsh", ["-f", "-c", driver], {
+				timeout: 4000,
+			});
+			if (exitCode !== 0) {
+				throw new Error(`zsh exited ${exitCode}\nstderr:\n${stderr}`);
+			}
+			expect(stdout).toBe("_my_cli\n");
+		});
+	},
+);
+
+/** Standard compsys sets `glob` and `nullglob`; a repeatable flag's specs must reach `_arguments` intact. */
+describeIfZsh("renderZsh · repeatable flag with two spellings", () => {
+	let tmpDir: string;
+	let scriptPath: string;
+
+	beforeAll(async () => {
+		const app = new Crust("mycli").flags({
+			verbose: { type: "boolean", short: "v", multiple: true },
+		});
+		tmpDir = await mkdtemp(join(tmpdir(), "zsh-repeat-"));
+		scriptPath = join(tmpDir, "_mycli");
+		await writeFile(scriptPath, renderZsh(walkCommand(await app.snapshot()), "mycli", "1.0.0"));
+	});
+
+	afterAll(async () => {
+		await rm(tmpDir, { recursive: true, force: true });
+	});
+
+	it("offers both spellings after both are used", async () => {
+		expect(await zshComplete(scriptPath, "mycli -v --verbose -")).toEqual(["--verbose", "-v"]);
+	});
+});
 
 /** Core accepts a one-character alias with one dash (`-P`); completion reads that from the doc model. */
 describeIfZsh("renderZsh · one-character alias spellings", () => {

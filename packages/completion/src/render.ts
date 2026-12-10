@@ -1,4 +1,5 @@
 import type { BuildArtifacts, CommandSnapshot } from "@crustjs/core";
+import { isErrnoException } from "@crustjs/utils/error";
 
 import type { CompletionOptions, CompletionShell } from "./index.ts";
 import { prepareRender } from "./prepare.ts";
@@ -50,19 +51,52 @@ export function renderCompletionScript(
 	return SHELL_RENDERERS[shell](spec, binName, version, command);
 }
 
-/** Write every supported shell's drop-in file into `outputDir`. */
+/** Write every supported shell's drop-in file into `outputDir`, an absolute path. */
 export async function writeCompletionFiles(
 	outputDir: string,
 	root: CommandSnapshot,
 	options: CompletionOptions,
 	shells: ReadonlyArray<CompletionShell>,
 ): Promise<void> {
-	const { mkdir, writeFile } = process.getBuiltinModule("node:fs/promises");
-	const { join, resolve } = process.getBuiltinModule("node:path");
-	const dir = resolve(outputDir);
+	const { lstat, mkdir, open, rename, rm } = process.getBuiltinModule("node:fs/promises");
+	const { join } = process.getBuiltinModule("node:path");
+	const { getSystemErrorMessage } = process.getBuiltinModule("node:util");
 	const files = renderCompletionFiles(root, options, shells);
-	await mkdir(dir, { recursive: true });
+	await mkdir(outputDir, { recursive: true });
 	for (const file of files) {
-		await writeFile(join(dir, file.path), file.content);
+		const path = join(outputDir, file.path);
+		// A new file renamed over the entry replaces a link there instead of writing to its target.
+		// Its name stays short whatever the entry's, so it fits the filename length limit too.
+		const tempPath = join(outputDir, `.${crypto.randomUUID()}.tmp`);
+		// The file it replaces keeps its permissions, as one written in place would. Created with
+		// them, the new file is never open to more readers than the old one, even before the chmod.
+		const existing = await lstat(path).catch((error: unknown) => {
+			if (isErrnoException(error) && error.code === "ENOENT") {
+				return undefined;
+			}
+			throw error;
+		});
+		const mode = existing?.isFile() ? existing.mode & 0o777 : undefined;
+		try {
+			const handle = await open(tempPath, "wx", mode);
+			try {
+				if (mode !== undefined) {
+					// Undoes the umask, which `open` applies.
+					await handle.chmod(mode);
+				}
+				await handle.writeFile(file.content);
+			} finally {
+				await handle.close();
+			}
+			await rename(tempPath, path);
+		} catch (error) {
+			await rm(tempPath, { force: true });
+			// The system's message names the temporary file, which is gone; name the one asked for.
+			const reason =
+				isErrnoException(error) && error.errno !== undefined
+					? getSystemErrorMessage(error.errno)
+					: String(error);
+			throw new Error(`Cannot write ${path}: ${reason}`, { cause: error });
+		}
 	}
 }

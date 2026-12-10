@@ -19,8 +19,8 @@ function byName(a: { readonly name: string }, b: { readonly name: string }): num
 	return a.name.localeCompare(b.name);
 }
 function macroArgument(text: string): string {
-	// Backslashes would otherwise start roff escape sequences (`\e` prints a literal one).
-	return text.replaceAll("\\", String.raw`\e`);
+	// A line break would end the macro line; backslashes would start roff escape sequences (`\e` prints a literal one).
+	return text.replaceAll(/[\r\n]+/g, " ").replaceAll("\\", String.raw`\e`);
 }
 function shTitle(title: string): string {
 	return macroArgument(title.toUpperCase());
@@ -33,7 +33,9 @@ function ndArgument(text: string): string {
 	return escapeMdocBodyLine(text.replaceAll(/\s+/g, " ").trim());
 }
 function flagMacro(spelling: string): string {
-	return spelling.startsWith("--") ? `Fl Fl ${spelling.slice(2)}` : `Fl ${spelling.slice(1)}`;
+	return spelling.startsWith("--")
+		? `Fl Fl ${macroArgument(spelling.slice(2))}`
+		: `Fl ${macroArgument(spelling.slice(1))}`;
 }
 function repeats(flag: DocumentationFlag): string {
 	return flag.repeatable ? " ..." : "";
@@ -128,11 +130,11 @@ export function renderCommandPage(
 	const name = manPageName(command);
 	const description = command.description?.trim() || "No description provided.";
 	const lines = [
-		`.Dd ${resolveDdLine(date)}`,
+		`.Dd ${macroArgument(resolveDdLine(date))}`,
 		`.Dt ${dtTitle(name)} ${section}`,
 		".Os",
 		".Sh NAME",
-		`.Nm ${name}`,
+		`.Nm ${macroArgument(name)}`,
 		`.Nd ${ndArgument(description)}`,
 		".Sh SYNOPSIS",
 		".Bd -literal",
@@ -154,7 +156,7 @@ export function renderCommandPage(
 				`.Bl -tag -width ${Math.max(8, ...children.map((child) => commandLabel(child).length))}n`,
 			);
 			for (const child of children.toSorted(byName)) {
-				lines.push(`.It Nm ${commandLabel(child)}`);
+				lines.push(`.It Nm ${macroArgument(commandLabel(child))}`);
 				const body = formatDescription({
 					description: child.description?.trim(),
 					deprecated: child.deprecated,
@@ -192,7 +194,7 @@ export function renderCommandPage(
 		lines.push(".Sh ARGUMENTS", ".Bl -tag -width 12n");
 		for (const arg of command.args) {
 			const separator = arg.variadic === "afterDoubleDash" ? String.raw`Fl \- ` : "";
-			lines.push(`.It ${separator}Ar ${arg.name}${arg.variadic ? " ..." : ""}`);
+			lines.push(`.It ${separator}Ar ${macroArgument(arg.name)}${arg.variadic ? " ..." : ""}`);
 			// Not `arg` itself: an Extension's argument field may share a name formatDescription reads.
 			const body = formatDescription({
 				description: arg.description,
@@ -222,7 +224,7 @@ export function renderCommandPage(
 			".Sh SEE ALSO",
 			...related.map(
 				(page, index) =>
-					`.Xr ${manPageName(page)} ${section}${index < related.length - 1 ? " ," : ""}`,
+					`.Xr ${macroArgument(manPageName(page))} ${section}${index < related.length - 1 ? " ," : ""}`,
 			),
 		);
 	}

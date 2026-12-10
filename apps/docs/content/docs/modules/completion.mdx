@@ -114,7 +114,7 @@ my-cli.fish
 my-cli.ps1
 ```
 
-With `--output-dir`, the required `<shell>` still selects a valid invocation, but the command writes all four files. The directory is a [`path`](/docs/guide/values-and-validation) value: relative to the working directory, with `~` expanded. It preserves unrelated files in that directory.
+With `--output-dir`, the required `<shell>` still selects a valid invocation, but the command writes all four files. The directory is a [`path`](/docs/guide/values-and-validation) value: relative to the working directory, with `~` expanded. It preserves unrelated files in that directory and replaces each generated file as a new file, so an existing link at that name is replaced, not written through; a replaced file keeps its permissions.
 
 Without `--output-dir`, the command also returns the script it prints, so [`--json`](/docs/modules/extensions/json) prints it as one JSON string instead of an empty stdout; with `--output-dir` it returns nothing.
 
@@ -138,14 +138,15 @@ my-cli completion bash > "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/c
 
 Saved files avoid running the generator at shell startup. Autoloading the Bash file requires [bash-completion to be installed and initialized](https://github.com/scop/bash-completion#installation).
 
-For Zsh, initialize its [completion system](https://zsh.sourceforge.io/Doc/Release/Completion-System.html) and explicitly source the saved file:
+For Zsh, save the file as `_my-cli` in a directory on `$fpath`, which the [completion system](https://zsh.sourceforge.io/Doc/Release/Completion-System.html)'s `compinit` autoloads:
 
 ```sh
 mkdir -p ~/.zsh/completions
 my-cli completion zsh > ~/.zsh/completions/_my-cli
-source ~/.zsh/completions/_my-cli # after compinit or framework initialization
+# in ~/.zshrc, before compinit or framework initialization:
+fpath=(~/.zsh/completions $fpath)
 ```
 
-Crust's generated Zsh script misses the first Tab completion when loaded from `$fpath` for binary names containing `-` or `.`. Explicit sourcing avoids that issue.
+Sourcing the saved file after `compinit` works too.
 
 PowerShell has no autoload directory: dot-source a saved `my-cli.ps1` from `$PROFILE`. Regenerate or replace saved files after CLI changes.

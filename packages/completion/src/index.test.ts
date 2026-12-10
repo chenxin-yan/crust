@@ -1,11 +1,22 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import {
+	chmod,
+	link,
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	rm,
+	stat,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Crust, defineCommand } from "@crustjs/core";
 import { help, json } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
 import { defined } from "../tests/helpers.ts";
@@ -117,6 +128,119 @@ describe("completion", () => {
 			]);
 			expect(stdout).toBe("");
 		});
+
+		// POSIX-only: a symbolic link needs a privilege on Windows.
+		it.skipIf(process.platform === "win32")(
+			"replaces a linked entry instead of writing through it",
+			async () => {
+				const outputDir = join(tmpDir, "completions");
+				await mkdir(outputDir);
+				const symlinked = join(tmpDir, "symlinked.txt");
+				const hardLinked = join(tmpDir, "hard-linked.txt");
+				await writeFile(symlinked, "keep");
+				await writeFile(hardLinked, "keep");
+				await symlink(symlinked, join(outputDir, "mycli.fish"));
+				await link(hardLinked, join(outputDir, "mycli"));
+
+				const app = buildCli();
+				await app.execute({ argv: ["completion", "fish", "--output-dir", outputDir] });
+
+				expect(await readFile(symlinked, "utf8")).toBe("keep");
+				expect(await readFile(hardLinked, "utf8")).toBe("keep");
+				const snapshot = await app.snapshot();
+				expect(await readFile(join(outputDir, "mycli.fish"), "utf8")).toBe(
+					await renderFishCompletion(snapshot),
+				);
+				expect(await readFile(join(outputDir, "mycli"), "utf8")).toBe(
+					await renderBashCompletion(snapshot),
+				);
+				expect((await readdir(outputDir)).toSorted()).toEqual([
+					"_mycli",
+					"mycli",
+					"mycli.fish",
+					"mycli.ps1",
+				]);
+			},
+		);
+
+		// POSIX-only: Windows has no permission bits for a mode to keep.
+		it.skipIf(process.platform === "win32")("keeps a replaced file's permissions", async () => {
+			await writeFile(join(tmpDir, "_mycli"), "old");
+			await chmod(join(tmpDir, "_mycli"), 0o640);
+			// A mask that strips bits the old file has, so only the chmod after `open` restores them.
+			const previous = process.umask(0o077);
+			try {
+				await buildCli().execute({ argv: ["completion", "zsh", "--output-dir", tmpDir] });
+			} finally {
+				process.umask(previous);
+			}
+
+			expect((await stat(join(tmpDir, "_mycli"))).mode & 0o777).toBe(0o640);
+		});
+
+		// POSIX-only: Windows has no permission bits for a mode to keep.
+		it.skipIf(process.platform === "win32")(
+			"never opens the replacement with wider permissions than the file it replaces",
+			async () => {
+				const names = ["mycli", "_mycli", "mycli.fish", "mycli.ps1"];
+				for (const name of names) {
+					await writeFile(join(tmpDir, name), "old", { mode: 0o600 });
+				}
+				const fsPromises = process.getBuiltinModule("node:fs/promises");
+				const open = fsPromises.open;
+				const openedModes: Array<number> = [];
+				const spy = vi.spyOn(fsPromises, "open").mockImplementation(async (...args) => {
+					const handle = await open(...args);
+					openedModes.push((await handle.stat()).mode & 0o777);
+					return handle;
+				});
+				// A mask that keeps a default-mode open (0o644) wider than the old file.
+				const previous = process.umask(0o022);
+				try {
+					await buildCli().execute({ argv: ["completion", "zsh", "--output-dir", tmpDir] });
+				} finally {
+					process.umask(previous);
+					spy.mockRestore();
+				}
+
+				expect(openedModes).toEqual(names.map(() => 0o600));
+			},
+		);
+
+		it("names the generated file it cannot write, not its temporary file", async () => {
+			await mkdir(join(tmpDir, "mycli"));
+
+			const outcome = await buildCli().run(["completion"], {
+				args: { shell: "bash" },
+				flags: { "output-dir": tmpDir },
+			});
+
+			expect(outcome).toMatchObject({
+				status: "failed",
+				error: {
+					message: expect.stringContaining(`Cannot write ${join(tmpDir, "mycli")}: `),
+					cause: { code: expect.any(String) },
+				},
+			});
+			expect(outcome).not.toHaveProperty("error.message", expect.stringContaining(".tmp"));
+			expect(await readdir(tmpDir)).toEqual(["mycli"]);
+		});
+
+		// POSIX-only: the full path exceeds Windows' 260-character MAX_PATH.
+		it.skipIf(process.platform === "win32")(
+			"writes the files of a name as long as a filename allows",
+			async () => {
+				// The longest file, `<name>.fish`, is 225 bytes, under the usual 255-byte limit.
+				const name = "a".repeat(220);
+				const app = new Crust(name, { version: "1.0.0" }).extend(completion()).action(() => {});
+
+				await app.execute({ argv: ["completion", "bash", "--output-dir", tmpDir] });
+
+				expect((await readdir(tmpDir)).toSorted()).toEqual(
+					[name, `_${name}`, `${name}.fish`, `${name}.ps1`].toSorted(),
+				);
+			},
+		);
 	});
 });
 
