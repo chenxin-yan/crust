@@ -4,10 +4,12 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
+import type { PathLike, StatSyncOptions } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -16,15 +18,27 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { collectIncludeDirs, mergeEntryArtifacts } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
 
-// Counts the lstat calls a crust.include check makes.
+// Counts the lstat and realpath calls a crust.include check makes, and fakes lstat's results.
 vi.mock("node:fs", async (importOriginal) => {
 	const fs = await importOriginal<typeof import("node:fs")>();
-	return { ...fs, lstatSync: vi.fn(fs.lstatSync) };
+	return {
+		...fs,
+		lstatSync: vi.fn(fs.lstatSync),
+		realpathSync: Object.assign(vi.fn(fs.realpathSync), { native: fs.realpathSync.native }),
+	};
 });
 
 describe("collectIncludeDirs", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-include-dirs-"));
 	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
+	// `@crustjs/utils/path` reads the built-in through `process.getBuiltinModule`, which `vi.mock` does not reach.
+	const realLstatSync = process.getBuiltinModule("node:fs").lstatSync;
+	const builtinLstat = vi.spyOn(process.getBuiltinModule("node:fs"), "lstatSync");
+	// What a filesystem without file IDs reports: zero for every entry.
+	const zeroIds = (path: PathLike, options?: StatSyncOptions) => {
+		const stats = realLstatSync(path, options);
+		return stats && Object.assign(stats, { ino: 0n });
+	};
 
 	it("checks each entry of a crust.include directory once, not each component of its path", () => {
 		const stageDir = join(tmpDir, ".crust.lock", "stage");
@@ -40,12 +54,37 @@ describe("collectIncludeDirs", () => {
 			}
 		}
 		vi.mocked(lstatSync).mockClear();
+		builtinLstat.mockClear();
+		vi.mocked(realpathSync).mockClear();
 
 		expect(collectIncludeDirs(tmpDir, [stageDir, join(tmpDir, ".crust")], ["assets"], [])).toEqual([
 			"assets",
 		]);
 		// Resolving every entry's path from / against each output directory made a large include slow.
-		expect(vi.mocked(lstatSync).mock.calls.length).toBeLessThan(entries * 2);
+		expect(vi.mocked(lstatSync).mock.calls.length + builtinLstat.mock.calls.length).toBeLessThan(
+			entries * 2,
+		);
+		// Each realpath walks the whole path again; an entry below a resolved directory extends its path.
+		expect(vi.mocked(realpathSync).mock.calls.length).toBeLessThan(entries);
+	});
+
+	it("rejects a link to the project, which holds .crust, on a filesystem without file IDs", () => {
+		const project = mkdtempSync(join(tmpDir, "zero-ids-"));
+		const stageDir = join(project, ".crust.lock", "stage");
+		mkdirSync(stageDir, { recursive: true });
+		mkdirSync(join(project, ".crust"));
+		mkdirSync(join(project, "assets"));
+		symlinkSync("..", join(project, "assets", "project"), "dir");
+		vi.mocked(lstatSync).mockImplementation(zeroIds);
+		builtinLstat.mockImplementation(zeroIds);
+		try {
+			expect(() =>
+				collectIncludeDirs(project, [stageDir, join(project, ".crust")], ["assets"], []),
+			).toThrow('package.json crust.include entry "assets" overlaps the build output directory');
+		} finally {
+			vi.mocked(lstatSync).mockReset();
+			builtinLstat.mockReset();
+		}
 	});
 });
 

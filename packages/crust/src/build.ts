@@ -21,12 +21,12 @@ import {
 } from "@crustjs/utils/installed-command-name";
 import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
-import { isWithin } from "@crustjs/utils/path";
+import { isWithin, resolvesThrough } from "@crustjs/utils/path";
 import { runProcess } from "@crustjs/utils/process";
 
 import { ARTIFACT_KINDS } from "./artifact-kinds.ts";
 import type { ArtifactKind } from "./artifact-kinds.ts";
-import { mergeEntryArtifacts, resolvesThrough } from "./artifacts.ts";
+import { mergeEntryArtifacts } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
 import { commandTreeLines, formatDuration, keptAllReason, stepLine } from "./build-output.ts";
 import { installBytecodeLauncher } from "./bun-bytecode.ts";

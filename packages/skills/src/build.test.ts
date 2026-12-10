@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Crust, defineCommand } from "@crustjs/core";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { withCwd } from "../tests/fixtures.ts";
 import { renderSkills, writeSkills } from "./build.ts";
@@ -16,6 +16,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+	vi.restoreAllMocks();
 	await rm(tempRoot, { recursive: true, force: true });
 });
 
@@ -178,6 +179,34 @@ describe("writeSkills", () => {
 		const result = writeSkills({
 			app: createApp(),
 			outDir: join(tempRoot, "alias", "skills"),
+			extras: [nested],
+		});
+		await expect(result).rejects.toThrow("overlap");
+		expect(await readdir(nested)).toEqual(["SKILL.md"]);
+	});
+
+	it("rejects an extra inside outDir spelled another way, on a filesystem without file IDs", async () => {
+		const canonical = join(tempRoot, "canonical");
+		// Another spelling of `canonical`, as a short name, `\\?\` or another normalization is.
+		const alias = join(tempRoot, "alias");
+		const nested = join(canonical, "skills", "nested");
+		await mkdir(nested, { recursive: true });
+		await writeFile(join(nested, "SKILL.md"), "---\nname: nested\ndescription: Nested\n---\n");
+		await mkdir(join(alias, "skills"), { recursive: true });
+		const fs = process.getBuiltinModule("node:fs");
+		const { lstatSync, realpathSync } = fs;
+		const { native } = realpathSync;
+		vi.spyOn(fs, "lstatSync").mockImplementation((path, options) => {
+			const stats = lstatSync(path, options);
+			return stats && Object.assign(stats, { ino: 0n });
+		});
+		vi.spyOn(realpathSync, "native").mockImplementation((path, options) =>
+			native(String(path).replace(alias, canonical), options),
+		);
+
+		const result = writeSkills({
+			app: createApp(),
+			outDir: join(alias, "skills"),
 			extras: [nested],
 		});
 		await expect(result).rejects.toThrow("overlap");
