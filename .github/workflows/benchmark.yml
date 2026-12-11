@@ -71,7 +71,9 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           MERGE_SHA: ${{ github.sha }}
-          BENCH_ROUNDS: "3"
+          # Many short rounds: a time counts as changed only when every round agrees.
+          BENCH_ROUNDS: "10"
+          BENCH_RUNS: "6"
         run: |
           marker='<!-- benchmark-report -->'
           {

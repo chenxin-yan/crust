@@ -397,7 +397,7 @@ function startup() {
 			for (const kept of ["cache", "data", "config"]) {
 				rmSync(join(shipped, kept), { recursive: true, force: true });
 			}
-			const samples = all.map(() => ({ times: [], rss: [] }));
+			const samples = all.map(() => ({ times: [], rss: [], rounds: [] }));
 			for (let round = 0; round < rounds; round++) {
 				const order = all.map((_, index) => index);
 				for (let last = order.length - 1; last > 0; last--) {
@@ -423,8 +423,12 @@ function startup() {
 				);
 				const { results } = JSON.parse(readFileSync(output, "utf8"));
 				for (const [position, index] of order.entries()) {
+					const times = results[position].measurements.map(
+						(measurement) => measurement.time_wall_clock.value * 1000,
+					);
+					samples[index].times.push(...times);
+					samples[index].rounds.push(median(times));
 					for (const measurement of results[position].measurements) {
-						samples[index].times.push(measurement.time_wall_clock.value * 1000);
 						samples[index].rss.push(measurement.memory_peak_resident.value);
 					}
 				}
@@ -437,6 +441,7 @@ function startup() {
 					...target,
 					median: median(samples[index].times),
 					overFloor: median(samples[index].times) - floor,
+					rounds: samples[index].rounds,
 					p90: quantile(samples[index].times, 0.9),
 					peak: Math.max(...samples[index].rss),
 				})),
@@ -552,7 +557,12 @@ function types() {
 const version = (command, args = ["--version"]) =>
 	execFileSync(command, args, { encoding: "utf8" }).trim();
 
-// A row for each thing measured in both checkouts, with the PR's value less the base's.
+// What `compare` shows as a change. A size or a count is exact, so one of 1% is a change. A time
+// is not: two runs of the same code differ by more than most changes on a shared runner, so the PR
+// must differ from the base the same way in every round, and by this much of the base's time.
+const noticeable = { exact: 0.01, milliseconds: 0.3, time: 0.05 };
+
+// Everything measured in both checkouts: the changes worth showing, then all of it folded away.
 function comparison(startupTables, sizeRows, typeRows) {
 	const [base, pr] = trees;
 	const pair = (rows, same) => [
@@ -561,59 +571,150 @@ function comparison(startupTables, sizeRows, typeRows) {
 	];
 	const builds = { plain: "plain bundle", node: "`crust build`", bun: "`crust build`" };
 	builds["bun-bytecode"] = "`crust build --bytecode`";
-	const change = (before, after) =>
+	const percent = (before, after) =>
 		before === 0 ? "" : ` (${signed(((after - before) / Math.abs(before)) * 100, 0)}%)`;
+	const amount = (value, unit) =>
+		`${value < 0 ? "-" : "+"}${unit === " ms" ? Math.abs(value).toFixed(1) : Math.abs(value).toLocaleString("en-US")}${unit}`;
+	// `worse` and `better` name a rise and a fall; `changed` says whether to show the row.
+	const row = (name, before, after, unit, [worse, better], changed) => {
+		const show = (value) =>
+			unit === " ms" ? `${signed(value)} ms` : `${value.toLocaleString("en-US")}${unit}`;
+		const difference = before === undefined ? undefined : after - before;
+		const delta =
+			difference === undefined ? "" : `${amount(difference, unit)}${percent(before, after)}`;
+		return {
+			name,
+			cells: [name, before === undefined ? "n/a" : show(before), show(after), delta],
+			change:
+				difference === undefined || !changed(difference)
+					? undefined
+					: {
+							worse: difference > 0,
+							share: Math.abs(difference / before),
+							cells: [
+								`${difference > 0 ? "🔴" : "🟢"} ${name}`,
+								show(before),
+								show(after),
+								`**${delta}** ${difference > 0 ? worse : better}`,
+							],
+						},
+		};
+	};
+	const exactly = (before) => (difference) =>
+		Math.abs(difference) >= Math.abs(before) * noticeable.exact;
 	const timed = startupTables.flatMap(({ mode, scenario, rows }) =>
 		Object.keys(builds).flatMap((kind) => {
-			const [before, after] = pair(rows, (row) => row.kind === kind);
-			return after === undefined
-				? []
-				: [
-						[
-							`${mode.short}, \`${scenario.args[0]}\`, ${builds[kind]}`,
-							before === undefined ? "n/a" : `${signed(before.overFloor)} ms`,
-							`${signed(after.overFloor)} ms`,
-							before === undefined ? "" : `${signed(after.overFloor - before.overFloor)} ms`,
-						],
-					];
+			const [before, after] = pair(rows, (entry) => entry.kind === kind);
+			if (after === undefined) {
+				return [];
+			}
+			const rounds = before?.rounds.map((value, index) => after.rounds[index] - value) ?? [];
+			return [
+				row(
+					`${mode.short}, \`${scenario.args[0]}\`, ${builds[kind]}`,
+					before?.overFloor,
+					after.overFloor,
+					" ms",
+					["slower", "faster"],
+					(difference) =>
+						rounds.every((round) => round * difference > 0) &&
+						Math.abs(difference) >=
+							Math.max(noticeable.milliseconds, Math.abs(before.overFloor) * noticeable.time),
+				),
+			];
 		}),
 	);
-	const exact = (name, before, after, unit) => [
-		name,
-		before === undefined ? "n/a" : `${before.toLocaleString("en-US")}${unit}`,
-		`${after.toLocaleString("en-US")}${unit}`,
-		before === undefined
-			? ""
-			: `${after < before ? "-" : "+"}${Math.abs(after - before).toLocaleString("en-US")}${unit}${change(before, after)}`,
-	];
 	const sized = ["plain", "node"].flatMap((kind) => {
-		const [before, after] = pair(sizeRows, (row) => row.kind === kind);
+		const [before, after] = pair(sizeRows, (entry) => entry.kind === kind);
 		return [
-			exact(`${builds[kind]}, minified`, before?.minified, after.minified, " B"),
-			exact(`${builds[kind]}, gzip`, before?.gzip, after.gzip, " B"),
+			row(
+				`${builds[kind]}, minified`,
+				before?.minified,
+				after.minified,
+				" B",
+				["larger", "smaller"],
+				exactly(before?.minified),
+			),
+			row(
+				`${builds[kind]}, gzip`,
+				before?.gzip,
+				after.gzip,
+				" B",
+				["larger", "smaller"],
+				exactly(before?.gzip),
+			),
 		];
 	});
 	const [typesBefore, typesAfter] = pair(typeRows, () => true);
+	const typed = [
+		row(
+			"type instantiations",
+			typesBefore?.instantiations,
+			typesAfter.instantiations,
+			"",
+			["more", "fewer"],
+			exactly(typesBefore?.instantiations),
+		),
+		row(
+			"types",
+			typesBefore?.types,
+			typesAfter.types,
+			"",
+			["more", "fewer"],
+			exactly(typesBefore?.types),
+		),
+	];
+	const all = [...timed, ...sized, ...typed];
+	// Regressions first, each kind from the largest share of its base.
+	const changes = all
+		.flatMap((entry) => (entry.change === undefined ? [] : [entry.change]))
+		.toSorted((a, b) => Number(b.worse) - Number(a.worse) || b.share - a.share);
+	const count = (number, word) => `${number} ${word}${number === 1 ? "" : "s"}`;
+	const regressions = changes.filter((change) => change.worse).length;
 	const headers = ["", "base", "PR", "PR − base"];
-	return `### Startup, over an empty script
+	const summary =
+		changes.length === 0
+			? `No noticeable change in ${all.length} measurements.`
+			: `**${[
+					...(regressions === 0 ? [] : [`🔴 ${count(regressions, "regression")}`]),
+					...(regressions === changes.length
+						? []
+						: [`🟢 ${count(changes.length - regressions, "improvement")}`]),
+				].join(", ")}** in ${all.length} measurements.\n\n${table(
+					headers,
+					changes.map((change) => change.cells),
+				)}`;
+	return `${summary}
 
-Median of ${rounds * runsPerRound} runs, base and PR in the same shuffled rounds. A shared runner's timing is noisy: read a difference of a few tenths of a millisecond as none.
+<details>
+<summary>All ${all.length} measurements, and what counts as a change</summary>
 
-${table(headers, timed)}
+A size or a count is exact, and is shown above when it changes by ${noticeable.exact * 100}% or more. A time is shown when the PR differs from the base in the same direction in every one of the ${rounds} rounds, by at least ${noticeable.milliseconds} ms and ${noticeable.time * 100}% of the base: on a shared runner two runs of the same code differ by more than most changes.
+
+### Startup, over an empty script
+
+Median of ${rounds * runsPerRound} runs, base and PR in the same shuffled rounds.
+
+${table(
+	headers,
+	timed.map((entry) => entry.cells),
+)}
 
 ### Size
 
-${table(headers, sized)}
+${table(
+	headers,
+	sized.map((entry) => entry.cells),
+)}
 
 ### Type-checking the fixture
 
 ${baseTypeFailure === undefined ? "" : `The base does not type-check the benchmark CLI, so only the PR is counted: ${baseTypeFailure}\n\n`}${table(
 		headers,
-		[
-			exact("instantiations", typesBefore?.instantiations, typesAfter.instantiations, ""),
-			exact("types", typesBefore?.types, typesAfter.types, ""),
-		],
+		typed.map((entry) => entry.cells),
 	)}
+
+</details>
 `;
 }
 
