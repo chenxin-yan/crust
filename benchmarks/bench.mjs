@@ -168,31 +168,36 @@ const modes = [
 		dir: join(shipped, "node"),
 		crustBuilds: ["node"],
 	},
-	{
-		title: "Node.js, one bundled file, compile cache on (`NODE_COMPILE_CACHE`)",
-		short: "Node.js with `NODE_COMPILE_CACHE`",
-		runtime: "node",
-		dir: join(shipped, "node"),
-		crustBuilds: ["node"],
-		env: { NODE_COMPILE_CACHE: join(shipped, "cache", "node-compile-cache") },
-	},
-	{
-		title: "Bun, one bundled file",
-		short: "Bun",
-		runtime: "bun",
-		dir: join(shipped, "bun"),
-		crustBuilds: comparing ? ["bun", "bun-bytecode"] : ["bun"],
-	},
-	// Left out of `compare`: every row there is Crust's, and it ships bundled.
+	// Left out of `compare`, where every row is Crust's and these would repeat another: a
+	// `crust build` package keeps its own code cache, and on Bun it is the plain bundle again.
 	...(comparing
 		? []
 		: [
 				{
-					// A table of its own: no other row here has bytecode, so it is not ranked among them.
-					title: "Bun, Crust alone with `crust build --bytecode`",
-					runtime: "bun",
-					crustBuilds: ["bun", "bun-bytecode"],
+					title: "Node.js, one bundled file, compile cache on (`NODE_COMPILE_CACHE`)",
+					runtime: "node",
+					dir: join(shipped, "node"),
+					crustBuilds: ["node"],
+					env: { NODE_COMPILE_CACHE: join(shipped, "cache", "node-compile-cache") },
 				},
+				{
+					title: "Bun, one bundled file",
+					runtime: "bun",
+					dir: join(shipped, "bun"),
+					crustBuilds: ["bun"],
+				},
+			]),
+	{
+		// A table of its own: no other row here has bytecode, so it is not ranked among them.
+		title: "Bun, Crust alone with `crust build --bytecode`",
+		short: "Bun",
+		runtime: "bun",
+		crustBuilds: ["bun", "bun-bytecode"],
+	},
+	// Left out of `compare`: Crust ships bundled.
+	...(comparing
+		? []
+		: [
 				{
 					title: "Node.js, not bundled (dependencies loaded from `node_modules`)",
 					runtime: "node",
@@ -479,7 +484,8 @@ function startupReport(tables) {
 // command, which is a launcher and a bundle, and with bytecode the bundle in both forms and its
 // bytecode.
 function size() {
-	const rows = libraries.map((library) => {
+	// `compare` leaves the plain bundle to the package size report, which measures it per package.
+	const rows = (comparing ? [] : libraries).map((library) => {
 		const code = readFileSync(join(shipped, "node", `${library.id}.mjs`));
 		return {
 			label: label(library),
@@ -559,172 +565,89 @@ function types() {
 const version = (command, args = ["--version"]) =>
 	execFileSync(command, args, { encoding: "utf8" }).trim();
 
-// What `compare` shows as a change. A size or a count is exact, so one of 1% is a change. A time
-// is not: two runs of the same code differ by more than most changes on a shared runner, so the PR
-// must differ from the base the same way in every round, and by this much of the base's time.
-const noticeable = { exact: 0.01, milliseconds: 0.3, time: 0.05 };
-
-// Everything measured in both checkouts: the changes worth showing, then all of it folded away.
+// What `compare` prints: the areas `scripts/perf-report.ts` renders, a row for each thing measured
+// in the PR with the base's value when it has one. That script decides what counts as a change.
 function comparison(startupTables, sizeRows, typeRows) {
 	const [base, pr] = trees;
 	const pair = (rows, same) => [
 		rows.find((row) => row.tree === base && same(row)),
 		rows.find((row) => row.tree === pr && same(row)),
 	];
+	const row = (name, unit, before, after, more) => ({
+		name,
+		unit,
+		...(before !== undefined && { base: before }),
+		pr: after,
+		...more,
+	});
 	const builds = { plain: "plain bundle", node: "`crust build`", bun: "`crust build`" };
 	builds["bun-bytecode"] = "`crust build --bytecode`";
-	const percent = (before, after) =>
-		before === 0 ? "" : ` (${signed(((after - before) / Math.abs(before)) * 100, 0)}%)`;
-	const amount = (value, unit) =>
-		`${value < 0 ? "-" : "+"}${unit === " ms" ? Math.abs(value).toFixed(1) : Math.abs(value).toLocaleString("en-US")}${unit}`;
-	// `worse` and `better` name a rise and a fall; `changed` says whether to show the row.
-	const row = (name, before, after, unit, [worse, better], changed) => {
-		const show = (value) =>
-			unit === " ms" ? `${signed(value)} ms` : `${value.toLocaleString("en-US")}${unit}`;
-		const difference = before === undefined ? undefined : after - before;
-		const delta =
-			difference === undefined ? "" : `${amount(difference, unit)}${percent(before, after)}`;
-		return {
-			name,
-			cells: [name, before === undefined ? "n/a" : show(before), show(after), delta],
-			compared: difference !== undefined,
-			change:
-				difference === undefined || !changed(difference)
-					? undefined
-					: {
-							worse: difference > 0,
-							share: Math.abs(difference / before),
-							cells: [
-								`${difference > 0 ? "🔴" : "🟢"} ${name}`,
-								show(before),
-								show(after),
-								`**${delta}** ${difference > 0 ? worse : better}`,
-							],
-						},
-		};
-	};
-	const exactly = (before) => (difference) =>
-		Math.abs(difference) >= Math.abs(before) * noticeable.exact;
 	const timed = startupTables.flatMap(({ mode, scenario, rows }) =>
 		Object.keys(builds).flatMap((kind) => {
 			const [before, after] = pair(rows, (entry) => entry.kind === kind);
 			if (after === undefined) {
 				return [];
 			}
-			const rounds = before?.rounds.map((value, index) => after.rounds[index] - value) ?? [];
+			const by = after.overFloor - (before?.overFloor ?? 0);
 			return [
 				row(
-					`${mode.short}, \`${scenario.args[0]}\`, ${builds[kind]}`,
+					`start \`${scenario.args[0]}\` on ${mode.short}, ${builds[kind]}`,
+					"ms",
 					before?.overFloor,
 					after.overFloor,
-					" ms",
-					["slower", "faster"],
-					(difference) =>
-						rounds.every((round) => round * difference > 0) &&
-						Math.abs(difference) >=
-							Math.max(noticeable.milliseconds, Math.abs(before.overFloor) * noticeable.time),
+					// Two runs of the same code differ on a shared runner; a change shows in every round.
+					{
+						steady: before?.rounds.every((value, index) => (after.rounds[index] - value) * by > 0),
+					},
 				),
 			];
 		}),
 	);
-	const sized = ["plain", "node"].flatMap((kind) => {
-		const [before, after] = pair(sizeRows, (entry) => entry.kind === kind);
-		return [
-			row(
-				`${builds[kind]}, minified`,
-				before?.minified,
-				after.minified,
-				" B",
-				["larger", "smaller"],
-				exactly(before?.minified),
-			),
-			row(
-				`${builds[kind]}, gzip`,
-				before?.gzip,
-				after.gzip,
-				" B",
-				["larger", "smaller"],
-				exactly(before?.gzip),
-			),
-		];
-	});
+	const [sizeBefore, sizeAfter] = pair(sizeRows, (entry) => entry.kind === "node");
 	const [typesBefore, typesAfter] = pair(typeRows, () => true);
-	const typed = [
-		row(
-			"type instantiations",
-			typesBefore?.instantiations,
-			typesAfter.instantiations,
-			"",
-			["more", "fewer"],
-			exactly(typesBefore?.instantiations),
-		),
-		row(
-			"types",
-			typesBefore?.types,
-			typesAfter.types,
-			"",
-			["more", "fewer"],
-			exactly(typesBefore?.types),
-		),
+	const group = "Every file `crust build` ships for the benchmark CLI";
+	return [
+		{
+			title: "Startup time",
+			notes: [
+				`The benchmark CLI's time over an empty script: the median of ${rounds * runsPerRound} runs, base and PR in the same shuffled rounds.`,
+				...(baseFailure === undefined
+					? []
+					: [
+							`The base could not build or run the benchmark CLI, so only the PR is measured: ${baseFailure}`,
+						]),
+			],
+			rows: timed,
+		},
+		{
+			title: "Bundle size",
+			rows: [
+				row("`crust build` output, minified", "bytes", sizeBefore?.minified, sizeAfter.minified, {
+					group,
+				}),
+				row("`crust build` output, minified + gzip", "bytes", sizeBefore?.gzip, sizeAfter.gzip, {
+					group,
+				}),
+			],
+		},
+		{
+			title: "Type performance",
+			notes:
+				baseTypeFailure === undefined
+					? []
+					: [
+							`The base does not type-check the benchmark CLI, so only the PR is counted: ${baseTypeFailure}`,
+						],
+			rows: [
+				row(
+					"type instantiations, the benchmark CLI",
+					"count",
+					typesBefore?.instantiations,
+					typesAfter.instantiations,
+				),
+			],
+		},
 	];
-	const all = [...timed, ...sized, ...typed];
-	// Regressions first, each kind from the largest share of its base.
-	const changes = all
-		.flatMap((entry) => (entry.change === undefined ? [] : [entry.change]))
-		.toSorted((a, b) => Number(b.worse) - Number(a.worse) || b.share - a.share);
-	const count = (number, word) => `${number} ${word}${number === 1 ? "" : "s"}`;
-	const regressions = changes.filter((change) => change.worse).length;
-	const headers = ["", "base", "PR", "PR − base"];
-	// A measurement the base lacks was not compared, so it is not one that did not change.
-	const compared = all.filter((entry) => entry.compared).length;
-	const alone =
-		compared === all.length ? "" : ` ${all.length - compared} more have no base to compare with.`;
-	const summary =
-		compared === 0
-			? `Nothing to compare: the base gave no measurements. The PR's ${all.length} are below.`
-			: changes.length === 0
-				? `No noticeable change in ${compared} measurements.${alone}`
-				: `**${[
-						...(regressions === 0 ? [] : [`🔴 ${count(regressions, "regression")}`]),
-						...(regressions === changes.length
-							? []
-							: [`🟢 ${count(changes.length - regressions, "improvement")}`]),
-					].join(", ")}** in ${compared} measurements.${alone}\n\n${table(
-						headers,
-						changes.map((change) => change.cells),
-					)}`;
-	return `${summary}
-
-<details>
-<summary>All ${all.length} measurements, and what counts as a change</summary>
-
-A size or a count is exact, and is shown above when it changes by ${noticeable.exact * 100}% or more. A time is shown when the PR differs from the base in the same direction in every one of the ${rounds} rounds, by at least ${noticeable.milliseconds} ms and ${noticeable.time * 100}% of the base: on a shared runner two runs of the same code differ by more than most changes.
-
-### Startup, over an empty script
-
-Median of ${rounds * runsPerRound} runs, base and PR in the same shuffled rounds.
-
-${table(
-	headers,
-	timed.map((entry) => entry.cells),
-)}
-
-### Size
-
-${table(
-	headers,
-	sized.map((entry) => entry.cells),
-)}
-
-### Type-checking the fixture
-
-${baseTypeFailure === undefined ? "" : `The base does not type-check the benchmark CLI, so only the PR is counted: ${baseTypeFailure}\n\n`}${table(
-		headers,
-		typed.map((entry) => entry.cells),
-	)}
-
-</details>
-`;
 }
 
 // In `compare` a base that cannot build or run the fixture, as when the PR changes an API the
@@ -745,12 +668,7 @@ try {
 }
 
 if (comparing) {
-	console.log(
-		(baseFailure === undefined
-			? ""
-			: `The base could not build or run the benchmark CLI, so only the PR is measured: ${baseFailure}\n\n`) +
-			comparison(startup(), size(), types()),
-	);
+	console.log(JSON.stringify(comparison(startup(), size(), types()), null, 2));
 	process.exit(0);
 }
 

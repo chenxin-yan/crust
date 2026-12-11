@@ -9,7 +9,7 @@ import {
 	runBoundedProcess,
 } from "../packages/crust/tests/bounded-process.ts";
 import {
-	formatComparison,
+	comparisonArea,
 	generateConsumerSource,
 	parseCheckSeconds,
 	parseExtendedDiagnostics,
@@ -52,6 +52,9 @@ function measure(root: string, output: string, ...flags: Array<string>) {
 }
 
 afterEach(reapBoundedProcesses);
+
+const scaling = (before: TypePerfReport, after: TypePerfReport) =>
+	comparisonArea(before, after).rows.at(-1);
 
 describe("type performance report", () => {
 	it("reads the instantiation count and check time from extended diagnostics", () => {
@@ -191,78 +194,44 @@ describe("type performance report", () => {
 		}
 	}, 60_000);
 
-	it("reports base compile errors as n/a and rejects a failing PR merge", () => {
-		const output = formatComparison(
-			report(
-				10_000,
-				50_000,
-				{ error: "TS2590" },
-				{ error: "TS2589" },
-				{ error: "TS2589" },
-				{ error: "TS2589" },
-			),
-			report(11_000, 60_000, 120_000, 2000, 3000, 4000),
+	it("leaves the base out of a fixture it cannot compile and rejects a failing PR merge", () => {
+		const area = comparisonArea(
+			report(10_000, 50_000, { error: "TS2590" }, { error: "TS2589" }),
+			report(11_000, 60_000, 120_000, 2000),
 		);
-		expect(output).toContain(
-			"| 60 Contexts in one call | n/a (base failed: TS2589) | 3,000 | n/a |",
+		expect(area.rows.slice(0, 5)).toEqual([
+			{ name: "type instantiations, 10 commands", unit: "count", base: 10_000, pr: 11_000 },
+			{ name: "type instantiations, 100 commands", unit: "count", base: 50_000, pr: 60_000 },
+			{ name: "type instantiations, 200 commands", unit: "count", pr: 120_000 },
+			{ name: "type instantiations, 400 commands", unit: "count", pr: 240_000 },
+			{ name: "type instantiations, 50 in one .add()", unit: "count", pr: 2000 },
+		]);
+		expect(area.notes?.[1]).toBe(
+			"The base does not compile `200` (TS2590), `400` (TS2590), `50 in one .add()` (TS2589), so only the PR is counted there.",
 		);
-		expect(output).toContain(
-			"| 60 Extensions in one call | n/a (base failed: TS2589) | 4,000 | n/a |",
-		);
-		expect(output).toContain("| 200 | n/a (base failed: TS2590) | 120,000 | n/a |");
-		expect(output).toContain("| 50 in one .add() | n/a (base failed: TS2589) | 2,000 | n/a |");
-		expect(output).toContain("| 10 | 10,000 | 11,000 | +1,000 (+10.0%) |");
 		expect(() =>
-			formatComparison(
+			comparisonArea(
 				report(10_000, 50_000, 100_000),
 				report(10_000, 50_000, 100_000, { error: "TS2589" }),
 			),
 		).toThrow("PR merge fixture 50 in one .add() failed to compile: TS2589");
 	});
 
-	it("reports only per-fixture deltas and flags increases strictly above 10%", () => {
-		const output = formatComparison(
-			report(10_000, 50_000, 100_000),
-			report(11_000, 60_000, 120_000),
-		);
-		expect(output).toContain("| 10 | 10,000 | 11,000 | +1,000 (+10.0%) |");
-		expect(output).toContain("| 100 ⚠️ | 50,000 | 60,000 | +10,000 (+20.0%) |");
-		expect(output).toContain("| 200 ⚠️ | 100,000 | 120,000 | +20,000 (+20.0%) |");
-		expect(output).toContain("PR merge");
-		expect(output).toContain("TypeScript 7.0.2");
-		expect(output).not.toContain("Editor latency");
-	});
-
-	it("flags check-time scaling only when it grows more than 20% above base", () => {
+	it("reports check-time scaling as the 400-command check time over the 200-command one", () => {
 		const base = report(10_000, 50_000, 100_000, 1000, 1000, 1000, [1, 2.3]);
-		expect(
-			formatComparison(base, report(10_000, 50_000, 100_000, 1000, 1000, 1000, [2, 5.5])),
-		).toContain("Check-time scaling (400 ÷ 200 commands): base 2.30× · PR merge 2.75×");
-		expect(
-			formatComparison(base, report(10_000, 50_000, 100_000, 1000, 1000, 1000, [1, 3.1])),
-		).toContain("Check-time scaling (400 ÷ 200 commands) ⚠️: base 2.30× · PR merge 3.10×");
+		expect(scaling(base, report(10_000, 50_000, 100_000, 1000, 1000, 1000, [2, 5.5]))).toEqual({
+			name: "check-time scaling (400 ÷ 200 commands)",
+			unit: "ratio",
+			base: 2.3,
+			pr: 2.75,
+		});
 		const failedBase = report(10_000, 50_000, { error: "TS2590" });
 		failedBase.checkSeconds = {};
-		expect(formatComparison(failedBase, report(10_000, 50_000, 100_000))).toContain(
-			"Check-time scaling (400 ÷ 200 commands): base n/a · PR merge 2.00×",
-		);
-	});
-
-	it("does not flag improved workloads when their ratio increases", () => {
-		const output = formatComparison(
-			report(20_000, 100_000, 200_000),
-			report(10_000, 80_000, 180_000),
-		);
-		expect(output).toContain("| 10 | 20,000 | 10,000 | −10,000 (−50.0%) |");
-		expect(output).toContain("| 100 | 100,000 | 80,000 | −20,000 (−20.0%) |");
-		expect(output).toContain("| 200 | 200,000 | 180,000 | −20,000 (−10.0%) |");
-		expect(output).not.toContain("| 100/10");
-	});
-
-	it("handles a zero baseline without an infinite percentage", () => {
-		expect(formatComparison(report(0, 50_000, 100_000), report(100, 50_000, 100_000))).toContain(
-			"| 10 ⚠️ | 0 | 100 | +100 (n/a) |",
-		);
+		expect(scaling(failedBase, report(10_000, 50_000, 100_000))).toEqual({
+			name: "check-time scaling (400 ÷ 200 commands)",
+			unit: "ratio",
+			pr: 2,
+		});
 	});
 
 	it("reads a measured report and rejects one missing a fixture", () => {
@@ -277,7 +246,7 @@ describe("type performance report", () => {
 	it("rejects comparisons made with different compiler versions", () => {
 		const head = report(10_000, 50_000, 100_000);
 		head.typescriptVersion = "7.1.0";
-		expect(() => formatComparison(report(10_000, 50_000, 100_000), head)).toThrow(
+		expect(() => comparisonArea(report(10_000, 50_000, 100_000), head)).toThrow(
 			"TypeScript versions differ",
 		);
 	});

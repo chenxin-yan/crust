@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
+import type { Measurement, ReportArea } from "./perf-report.ts";
+
 const fixtures = [
 	{ name: "10", size: 10, wideAdd: false, wideContexts: false, wideExtensions: false },
 	{ name: "100", size: 100, wideAdd: false, wideContexts: false, wideExtensions: false },
@@ -41,8 +43,8 @@ export interface TypePerfReport {
 // time scales. Absolute times vary by runner; the 400/200 ratio of one run mostly cancels that.
 const scalingFixtures = ["200", "400"] as const satisfies ReadonlyArray<FixtureName>;
 // Single-run ratios moved about ±3% locally (tsc 7.0.2). A quadratic builder regression moved
-// the ratio from 2.3× to 3.1× (+34%) while instantiations stayed within 0.1%.
-const scalingTolerance = 1.2;
+// the ratio from 2.3× to 3.1× (+34%) while instantiations stayed within 0.1%, which is why
+// `perf-report.ts` counts a rise of 20% as a change.
 
 export function parseExtendedDiagnostics(output: string): number {
 	const value = output.match(/^Instantiations:\s+(\d+)$/m)?.[1];
@@ -65,49 +67,51 @@ function checkTimeScaling(report: TypePerfReport): number | undefined {
 	return small && large ? large / small : undefined;
 }
 
-const number = new Intl.NumberFormat("en-US");
-const signed = (value: number) =>
-	`${value > 0 ? "+" : value < 0 ? "−" : "±"}${number.format(Math.abs(value))}`;
-const percentage = (base: number, head: number) =>
-	base === 0
-		? "n/a"
-		: `${head > base ? "+" : head < base ? "−" : "±"}${Math.abs(((head - base) / base) * 100).toFixed(1)}%`;
-
-const ratio = (value: number | undefined) => (value === undefined ? "n/a" : `${value.toFixed(2)}×`);
-
-export function formatComparison(base: TypePerfReport, head: TypePerfReport): string {
+/** The area `perf-report.ts` renders: each fixture's instantiations, and the check-time scaling. */
+export function comparisonArea(base: TypePerfReport, head: TypePerfReport): ReportArea {
 	if (base.typescriptVersion !== head.typescriptVersion) {
 		throw new Error(
 			`TypeScript versions differ: ${base.typescriptVersion} → ${head.typescriptVersion}`,
 		);
 	}
+	const baseFailures: Array<string> = [];
+	const rows = fixtures.map(({ name }): Measurement => {
+		const before = base.instantiations[name];
+		const after = head.instantiations[name];
+		if (typeof after !== "number") {
+			throw new Error(`PR merge fixture ${name} failed to compile: ${after.error}`);
+		}
+		if (typeof before !== "number") {
+			baseFailures.push(`\`${name}\` (${before.error})`);
+		}
+		return {
+			name: `type instantiations, ${name}${Number.isNaN(Number(name)) ? "" : " commands"}`,
+			unit: "count",
+			...(typeof before === "number" && { base: before }),
+			pr: after,
+		};
+	});
 	const [baseScaling, headScaling] = [base, head].map(checkTimeScaling);
-	const scalingWarn =
-		baseScaling !== undefined &&
-		headScaling !== undefined &&
-		headScaling > baseScaling * scalingTolerance
-			? " ⚠️"
-			: "";
-	return [
-		"| Top-level commands | Base instantiations | PR merge instantiations | Δ |",
-		"|---:|---:|---:|---:|",
-		...fixtures.map(({ name }) => {
-			const before = base.instantiations[name];
-			const after = head.instantiations[name];
-			if (typeof after !== "number") {
-				throw new Error(`PR merge fixture ${name} failed to compile: ${after.error}`);
-			}
-			if (typeof before !== "number") {
-				return `| ${name} | n/a (base failed: ${before.error}) | ${number.format(after)} | n/a |`;
-			}
-			const warn = after > before * 1.1 ? " ⚠️" : "";
-			return `| ${name}${warn} | ${number.format(before)} | ${number.format(after)} | ${signed(after - before)} (${percentage(before, after)}) |`;
-		}),
-		"",
-		`Check-time scaling (${scalingFixtures[1]} ÷ ${scalingFixtures[0]} commands)${scalingWarn}: base ${ratio(baseScaling)} · PR merge ${ratio(headScaling)}`,
-		"",
-		`TypeScript ${head.typescriptVersion} · \`--checkers 1\` · ⚠️ marks instantiation increases above the repository's advisory 10% threshold, or a check-time scaling ratio more than ${Math.round((scalingTolerance - 1) * 100)}% above base: type-check cost growing faster than the command count.`,
-	].join("\n");
+	if (headScaling !== undefined) {
+		rows.push({
+			name: `check-time scaling (${scalingFixtures[1]} ÷ ${scalingFixtures[0]} commands)`,
+			unit: "ratio",
+			...(baseScaling !== undefined && { base: baseScaling }),
+			pr: headScaling,
+		});
+	}
+	return {
+		title: "Type performance",
+		notes: [
+			`A generated CLI of each size, checked by TypeScript ${head.typescriptVersion} with \`--checkers 1\`. Check-time scaling rising means type-check cost growing faster than the command count.`,
+			...(baseFailures.length === 0
+				? []
+				: [
+						`The base does not compile ${baseFailures.join(", ")}, so only the PR is counted there.`,
+					]),
+		],
+		rows,
+	};
 }
 
 const flag = (name: string, fields: string) => `{ "${name}": { ${fields} } }`;
@@ -423,7 +427,7 @@ if (import.meta.main) {
 			if (!base || !head) {
 				throw new Error("compare requires base and head reports");
 			}
-			console.log(formatComparison(base, head));
+			console.log(JSON.stringify(comparisonArea(base, head), null, 2));
 		} else {
 			throw new Error(
 				"usage: bun scripts/type-perf-report.ts measure <output.json> [rootDir] [--allow-compile-errors] | compare <base.json> <head.json>",
