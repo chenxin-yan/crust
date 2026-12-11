@@ -12,7 +12,6 @@ import type {
 import type {
 	AnyExtension,
 	ExtensionData,
-	ExtensionsProvidesOutput,
 	RootMetaKey,
 	UsedContexts,
 	UseSource,
@@ -32,7 +31,6 @@ import type {
 	ExecuteOptions,
 	InvocationIO,
 	InvocationOptions,
-	MergeProviders,
 	RunInputPayload,
 	NoKeys,
 } from "../types.ts";
@@ -43,8 +41,6 @@ import type {
 	DeclaredDependencyValuesBrand,
 	ValidateContextDeps,
 	ValidateContextNames,
-	ValidateDeclaredDeps,
-	ValidateExtensionProvides,
 } from "../validation/contexts.brands.ts";
 import type { FlagRecordErrors, FlagsInput, DefinedFlags } from "../validation/flags.brands.ts";
 import type {
@@ -52,8 +48,6 @@ import type {
 	CommandRecipeResult,
 	ShapeOfBuilder,
 	DepsOfBuilder,
-	ExtensionCheckAt,
-	ExtensionCommands,
 	AppShape,
 	StateAppShape,
 	BuilderFacts,
@@ -73,10 +67,11 @@ import type {
 	AfterAction,
 	AfterOutput,
 	AfterExtend,
+	ExtendValidation,
 	DefinitionsTree,
 	AddedFacts,
-	ExtensionDemandValues,
-	DescendantValuesBrand,
+	InlineEntryTree,
+	AddedInlineFacts,
 	DefinitionDescendantValuesBrand,
 	ValidateAddedDeps,
 	InlineCommandRecipe,
@@ -86,7 +81,6 @@ import type {
 	ExplicitTypeArgumentsError,
 	BuilderFromState,
 	DefinedRootMetaKeys,
-	MissingRootMetaBrand,
 } from "./crust-types.ts";
 import { resolveTypedPath } from "./dispatch.ts";
 import { executeInvocation, SNAPSHOT_PATH_ENV } from "./execute-invocation.ts";
@@ -568,16 +562,21 @@ export type AnyCrust = Pick<
  * ```
  */
 export class Crust<
-	Flags extends FlagsDef = NoKeys,
-	A extends ArgsDef = [],
+	// The annotations state the variance TypeScript would otherwise measure by comparing every
+	// member of the class on the first `.command()` or `defineCommand()`.
+	in out Flags extends FlagsDef = NoKeys,
+	in out A extends ArgsDef = [],
 	// Context proof is invariant: a completed holder must not masquerade as an empty root.
-	Ctx extends ContextMap = NoKeys,
+	in out Ctx extends ContextMap = NoKeys,
+	// `Tree` and `Facts` stay unannotated. With `Tree` annotated, an app with an action is no
+	// longer assignable to a bare `Crust`. `Facts` is not covariant (`out` is an error), and
+	// `in out` would reject assignments that comparing the members accepts.
 	Tree extends object = NoKeys,
-	CtxFlags extends FlagsDef = NoKeys,
+	in out CtxFlags extends FlagsDef = NoKeys,
 	Facts extends AnyBuilderFacts = BuilderFacts,
-	Result = void,
+	out Result = void,
 	const out Meta extends RootCommandMeta | undefined = NoKeys,
-	Caps extends "app" | "recipe" = "app",
+	in out Caps extends "app" | "recipe" = "app",
 > {
 	/** @internal — not `private`: declaration emit erases private member types, dropping the proof from dist. */
 	declare readonly _contextProof: StateSink<
@@ -992,24 +991,7 @@ export class Crust<
 	// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- `_Union` is a phantom bound to `this`: builders in a union then have different type-parameter lists, so TypeScript refuses to merge their `extend` signatures, a merge that loses the rest tuple's inference.
 	extend<const Es extends ReadonlyArray<AnyExtension>, _Union extends this = never>(
 		this: { readonly _types: { readonly caps: "app" } },
-		...extensions: Es & {
-			[I in keyof Es]: ValidateDeclaredDeps<
-				MergeProviders<Ctx, ExtensionsProvidesOutput<Es>>,
-				Es
-			>[I] &
-				DeclaredDependencyValuesBrand<
-					Facts["demands"],
-					MergeProviders<Ctx, ExtensionsProvidesOutput<Es>>
-				> &
-				DescendantValuesBrand<Tree, ExtensionDemandValues<Es>> &
-				DefinitionDescendantValuesBrand<
-					ExtensionCommands<Es>,
-					Facts["demands"] & ExtensionDemandValues<Es>
-				> &
-				ExtensionCheckAt<ValidateExtensionProvides<Es, Ctx>, I> &
-				// Checked here, not in the constraint, so a missing key gets a readable brand.
-				MissingRootMetaBrand<Es[I], DefinedRootMetaKeys<Meta>>;
-		}
+		...extensions: Es & ExtendValidation<Es, Ctx, Tree, Facts, Meta>
 	): AfterExtend<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Es, Meta, Caps>;
 
 	extend(...inputs: ReadonlyArray<AnyExtension<DefinedRootMetaKeys<Meta>>>): AnyBuilder {
@@ -1088,16 +1070,9 @@ export class Crust<
 		State["flags"],
 		State["args"],
 		State["ctx"],
-		State["tree"] &
-			DefinitionsTree<
-				readonly [CommandDefinition<N, readonly [], ShapeOfBuilder<B>, DepsOfBuilder<B>>],
-				State["ctxFlags"]
-			>,
+		State["tree"] & InlineEntryTree<N, readonly [], B, State["ctxFlags"]>,
 		State["ctxFlags"],
-		AddedFacts<
-			State,
-			readonly [CommandDefinition<N, readonly [], ShapeOfBuilder<B>, DepsOfBuilder<B>>]
-		>,
+		AddedInlineFacts<State, B>,
 		State["result"],
 		State["meta"],
 		State["caps"]
@@ -1116,16 +1091,9 @@ export class Crust<
 		State["flags"],
 		State["args"],
 		State["ctx"],
-		State["tree"] &
-			DefinitionsTree<
-				readonly [CommandDefinition<N, AliasesOf<C>, ShapeOfBuilder<B>, DepsOfBuilder<B>>],
-				State["ctxFlags"]
-			>,
+		State["tree"] & InlineEntryTree<N, AliasesOf<C>, B, State["ctxFlags"]>,
 		State["ctxFlags"],
-		AddedFacts<
-			State,
-			readonly [CommandDefinition<N, AliasesOf<C>, ShapeOfBuilder<B>, DepsOfBuilder<B>>]
-		>,
+		AddedInlineFacts<State, B>,
 		State["result"],
 		State["meta"],
 		State["caps"]

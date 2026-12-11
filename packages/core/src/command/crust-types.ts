@@ -40,6 +40,7 @@ import type {
 	MissingDeclaredDependencyBrand,
 	DeclaredDependencyValuesBrand,
 	ValidateDeclaredDeps,
+	ValidateExtensionProvides,
 } from "../validation/contexts.brands.ts";
 import type { RecursiveOwnFlags, ExtensionFlagDefsOf } from "../validation/flags.brands.ts";
 import type {
@@ -53,6 +54,7 @@ import type {
 } from "../validation/shared.ts";
 import type {
 	RootCommandMeta,
+	CommandDefinition,
 	AnyCommandDefinition,
 	CommandDefinitionData,
 	Crust,
@@ -206,11 +208,11 @@ type KnownDefinitionTree<
 				>
 			: Acc;
 
-export type ExtensionCheckAt<Checks, I> = I extends keyof Checks ? Checks[I] : never;
+type ExtensionCheckAt<Checks, I> = I extends keyof Checks ? Checks[I] : never;
 
 // Extension-tuple walks below accumulate in tail position so one `.extend()` takes 45+
 // Extensions without TS2589; intersections keep their member order.
-export type ExtensionCommands<
+type ExtensionCommands<
 	Es extends ReadonlyArray<AnyExtension>,
 	Acc extends ReadonlyArray<unknown> = readonly [],
 > = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
@@ -227,11 +229,7 @@ type ExtensionProviders<E> = [E] extends [never]
 	: DefiningOf<E> extends { provide?: infer P extends ReadonlyArray<AnyContextInstance> }
 		? P
 		: [];
-type ExtensionOwnFlags<E> = [E] extends [never]
-	? NoKeys
-	: DefiningOf<E> extends { _flagDefs?: FlagsDef }
-		? ExtensionFlagDefsOf<E>
-		: NoKeys;
+type ExtensionOwnFlags<E> = [E] extends [never] ? NoKeys : ExtensionFlagDefsOf<E>;
 type ExtensionProvidedFlags<E> = ContextsOwnedFlags<ExtensionProviders<E>>;
 /** Flags of the Contexts an Extension's hooks use: every command parses them. */
 type ExtensionHookFlags<E> = [E] extends [never]
@@ -372,16 +370,25 @@ type ExtensionFlagNamesOf<S extends AnyBuilderFacts> = Exclude<S["extensionFlagN
 
 /** An Extension's literal id; `never` for a runtime-only one, which the types cannot follow. */
 type ExtensionLiteralId<E> = E extends { readonly id: infer Id extends string }
-	? IsUnion<Id> extends true
+	? string extends Id
 		? never
-		: IsClosedName<Id> extends true
-			? Id
-			: never
+		: IsUnion<Id> extends true
+			? never
+			: IsClosedName<Id> extends true
+				? Id
+				: never
 	: never;
 
 // Only a registration that certainly happens retires an id: not a conditional or open list.
-type DefiniteExtensionIds<Es extends ReadonlyArray<AnyExtension>> =
-	IsStaticTuple<Es> extends true ? ExtensionLiteralId<Es[number]> : never;
+type DefiniteExtensionIds<Es extends ReadonlyArray<AnyExtension>> = [
+	ExtensionLiteralId<Es[number]>,
+] extends [infer Ids extends string]
+	? [Ids] extends [never]
+		? never
+		: IsStaticTuple<Es> extends true
+			? Ids
+			: never
+	: never;
 
 /**
  * Flag names an Extension contributes, for a later same-id registration; an open record names
@@ -394,12 +401,17 @@ type ContributedFlagNames<E> = keyof (ExtensionOwnFlags<E> &
 		: K
 	: never;
 
+// Whether any Extension has registered flag names: with none there is nothing to retire.
+// Asked of the entries, since `keyof` of their union with the empty record is always `never`.
+type HasExtensionFlagNames<Names> = Names extends readonly [unknown, unknown] ? true : false;
+
 // A same-id registration replaces the earlier one at runtime, so the flags only the earlier one
 // contributed are gone; the later one's own come back through `ReplaceEntries`.
-type ReplacedFlagNames<S extends AnyBuilderFacts, Es extends ReadonlyArray<AnyExtension>> = Extract<
-	ExtensionFlagNamesOf<S>,
-	readonly [DefiniteExtensionIds<Es>, unknown]
->[1];
+type ReplacedFlagNames<S extends AnyBuilderFacts, Es extends ReadonlyArray<AnyExtension>> = [
+	HasExtensionFlagNames<ExtensionFlagNamesOf<S>>,
+] extends [false]
+	? never
+	: Extract<ExtensionFlagNamesOf<S>, readonly [DefiniteExtensionIds<Es>, unknown]>[1];
 
 type WithoutNames<Base, Names> = [Names] extends [never]
 	? Base
@@ -775,6 +787,73 @@ export type AfterOutput<
 	Caps
 >;
 
+// An Extension every check of `ExtendValidation` passes: it provides no Context, adds no command,
+// its hooks and setup use none, and the root has the metadata it requires. `help()` and
+// `version()` are such; the keys are counted, since an empty record extends any record.
+type IsSimpleExtMember<E, Defined extends RootMetaKey> = E extends unknown
+	? DefiningOf<E> extends {
+			readonly _deps?: infer D;
+			readonly _hookDeps?: infer HD;
+			readonly _hookFlags?: infer HF;
+			readonly provide: readonly [];
+			readonly commands: readonly [];
+			readonly _metaKeys?: Defined;
+		}
+		? [keyof NonNullable<D> | keyof NonNullable<HD> | keyof NonNullable<HF>] extends [never]
+			? true
+			: false
+		: false
+	: never;
+
+type IsSimpleExtTuple<
+	Es extends ReadonlyArray<AnyExtension>,
+	Defined extends RootMetaKey,
+> = Es extends readonly [infer First, ...infer Rest extends ReadonlyArray<AnyExtension>]
+	? IsSimpleExtMember<First, Defined> extends true
+		? [Rest] extends [readonly []]
+			? true
+			: [IsSimpleExtMember<Rest[number], Defined>] extends [true]
+				? true
+				: false
+		: false
+	: Es extends readonly []
+		? true
+		: [IsSimpleExtMember<Es[number], Defined>] extends [true]
+			? true
+			: false;
+
+/**
+ * What `.extend(...extensions)` intersects with its argument: `unknown` when every Extension is
+ * one no check can fail for, and the per-Extension checks otherwise.
+ */
+export type ExtendValidation<
+	Es extends ReadonlyArray<AnyExtension>,
+	Ctx extends ContextMap,
+	Tree extends object,
+	Facts extends AnyBuilderFacts,
+	Meta extends RootCommandMeta | undefined,
+> =
+	IsSimpleExtTuple<Es, DefinedRootMetaKeys<Meta>> extends true
+		? unknown
+		: {
+				[I in keyof Es]: ValidateDeclaredDeps<
+					MergeProviders<Ctx, ExtensionsProvidesOutput<Es>>,
+					Es
+				>[I] &
+					DeclaredDependencyValuesBrand<
+						Facts["demands"],
+						MergeProviders<Ctx, ExtensionsProvidesOutput<Es>>
+					> &
+					DescendantValuesBrand<Tree, ExtensionDemandValues<Es>> &
+					DefinitionDescendantValuesBrand<
+						ExtensionCommands<Es>,
+						Facts["demands"] & ExtensionDemandValues<Es>
+					> &
+					ExtensionCheckAt<ValidateExtensionProvides<Es, Ctx>, I> &
+					// Checked here, not in the constraint, so a missing key gets a readable brand.
+					MissingRootMetaBrand<Es[I], DefinedRootMetaKeys<Meta>>;
+			};
+
 export type AfterExtend<
 	Flags extends FlagsDef,
 	A extends ArgsDef,
@@ -822,6 +901,71 @@ export type AfterExtend<
 	Meta,
 	Caps
 >;
+
+// The shape of an inline `.command()`'s recipe result, read from the builder's state: what
+// `InlineShape<ShapeOfBuilder<B>, CF>` gives, without first assembling `_recipeTypes.shape`
+// to take it apart again. Keep the two in step.
+type DirectInlineShape<B, CF extends FlagsDef> = [B] extends [never]
+	? CommandShape<
+			[],
+			keyof CF extends never ? NoKeys : MergeFlags<CF, NoKeys>,
+			NoKeys,
+			never,
+			NoKeys,
+			undefined,
+			true
+		>
+	: B extends {
+				readonly _state: {
+					readonly args: infer SA extends ArgsDef;
+					readonly flags: infer SF extends FlagsDef;
+					readonly tree: infer SC extends object;
+					readonly result: infer SR;
+					readonly facts: infer F extends AnyBuilderFacts;
+				};
+		  }
+		? CommandShape<
+				SA,
+				keyof CF extends never ? SF : MergeFlags<CF, SF>,
+				SC,
+				SR,
+				ProvidersOf<F>,
+				ActionEvents<F>,
+				true
+			>
+		: InlineShape<ShapeOfBuilder<B>, CF>;
+
+/**
+ * The tree entry an inline `.command(name, …)` adds: `DefinitionsTree` of its one definition,
+ * built directly when the name and aliases are literals, which is the usual call.
+ */
+export type InlineEntryTree<
+	N extends string,
+	Al extends ReadonlyArray<string>,
+	B,
+	CF extends FlagsDef,
+> = [Al] extends [readonly []]
+	? IsUnion<N> extends true
+		? DefinitionsTree<readonly [CommandDefinition<N, Al, ShapeOfBuilder<B>>], CF>
+		: IsClosedName<N> extends true
+			? { [K in N]: DirectInlineShape<B, CF> }
+			: DefinitionsTree<readonly [CommandDefinition<N, Al, ShapeOfBuilder<B>>], CF>
+	: IsUnion<N> extends true
+		? DefinitionsTree<readonly [CommandDefinition<N, Al, ShapeOfBuilder<B>>], CF>
+		: IsClosedName<N | Al[number]> extends true
+			? { [K in N | Al[number]]: DirectInlineShape<B, CF> }
+			: DefinitionsTree<readonly [CommandDefinition<N, Al, ShapeOfBuilder<B>>], CF>;
+
+/**
+ * The facts after an inline `.command()`: only a recipe records what its children depend on,
+ * and `AddedFacts` reads a definition's dependencies, never its shape.
+ */
+export type AddedInlineFacts<State extends BuilderState, B> = State["caps"] extends "recipe"
+	? AddedFacts<
+			State,
+			readonly [CommandDefinition<string, readonly [], CommandShape, DepsOfBuilder<B>>]
+		>
+	: State["facts"];
 
 export type AfterAdd<
 	State extends BuilderState,
@@ -884,7 +1028,7 @@ type ExtensionHookDemand<E> = E extends AnyExtension
 	: never;
 
 // Intersect hook demands before an empty branch can erase another branch's keys.
-export type ExtensionDemandValues<Es extends ReadonlyArray<AnyExtension>> =
+type ExtensionDemandValues<Es extends ReadonlyArray<AnyExtension>> =
 	ExtensionHookDemand<Es[number]> extends (deps: infer D extends ContextMap) => void ? D : NoKeys;
 
 // Conditional recipes retain every provider and child branch, including beside an empty branch.
@@ -898,7 +1042,7 @@ type DescendantShapeValuesBrand<S, Deps> = S extends CommandShape
 
 type FailingBrand<B> = unknown extends B ? never : B;
 
-export type DescendantValuesBrand<Tree, Deps> = keyof Deps extends never
+type DescendantValuesBrand<Tree, Deps> = keyof Deps extends never
 	? unknown
 	: UnionToIntersection<
 			Tree extends unknown
@@ -928,9 +1072,17 @@ type ValidateInlineCommandDeps<State extends BuilderState, N extends string, B> 
 
 // Keys of every branch of a conditional recipe (`B` may arrive as one `NoInfer` of the union, which does not
 // distribute): a recipe that `.use()`s nothing has nothing to check.
-type RecipeDepsKeys<B> = B extends { readonly _recipeTypes: { readonly deps: infer Deps } }
-	? KeysOfAnyBranch<Deps>
-	: never;
+type RecipeDepsKeys<B> = B extends {
+	readonly _state: {
+		readonly facts: {
+			readonly recipeDeps?: infer Deps;
+		};
+	};
+}
+	? KeysOfAnyBranch<Exclude<Deps, undefined>>
+	: B extends { readonly _recipeTypes: { readonly deps: infer Deps } }
+		? KeysOfAnyBranch<Deps>
+		: never;
 
 // Definitions that declare no dependency have nothing to brand: skip the per-definition tuple.
 // Takes the whole state, not `KnownDepsAt<State>`: alias arguments are instantiated eagerly.
@@ -1055,7 +1207,7 @@ type MissingRootMetaMessage<K extends RootMetaKey> = K extends unknown
 	: never;
 
 /** Name missing metadata while accepting generic requirements covered by the root. */
-export type MissingRootMetaBrand<E, Defined extends RootMetaKey> =
+type MissingRootMetaBrand<E, Defined extends RootMetaKey> =
 	// Structural assignability still works when the conditional defers on generic metadata keys.
 	| AnyExtension<Defined>
 	| ([E] extends [AnyExtension<Defined>]
