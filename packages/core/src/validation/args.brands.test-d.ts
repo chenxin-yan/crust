@@ -297,3 +297,37 @@ import type { AppendArgsChecks, AppendArgsErrors, ValidateArgs } from "./args.br
 	>;
 	type _appended = Expect<Equal<Appended[0]["FIX_REQUIRED_AFTER_OPTIONAL"], Message>>;
 }
+
+{
+	// Several plain arguments skip `ValidateArgs`; whatever it would brand must not.
+	new Crust("cli").args(
+		{ name: "a", type: "number", required: true },
+		{ name: "b", type: "number", required: true },
+		{ name: "c", type: "string" },
+	);
+	type Plain = readonly [
+		{ name: "a"; type: "number"; required: true },
+		{ name: "b"; type: "number"; required: true },
+		{ name: "c"; type: "string" },
+	];
+	type _plain = Expect<Equal<AppendArgsErrors<[], Plain>, unknown>>;
+
+	// A default makes a required argument optional, so the next one is out of order.
+	new Crust("cli").args(
+		// @ts-expect-error a required argument after one a default makes optional
+		{ name: "a", type: "string", required: true, default: "x" },
+		{ name: "b", type: "string", required: true },
+	);
+	const maybeRequired = true as true | undefined;
+	new Crust("cli").args(
+		// @ts-expect-error `required` that may be true, after an optional argument
+		{ name: "a", type: "string" },
+		{ name: "b", type: "string", required: maybeRequired },
+	);
+	const eitherName = "a" as "a" | "b";
+	new Crust("cli").args(
+		// @ts-expect-error a second name that may repeat the first
+		{ name: "a", type: "string" },
+		{ name: eitherName, type: "string" },
+	);
+}
