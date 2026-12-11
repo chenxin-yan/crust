@@ -98,8 +98,7 @@ jobs:
 
   comment:
     needs: benchmark
-    # Dependabot's token cannot write a comment: its report stays in the job summary.
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
