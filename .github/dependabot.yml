@@ -23,3 +23,15 @@ updates:
       default-days: 7
     allow:
       - dependency-name: skills
+  # The libraries the benchmark compares Crust with, pinned in its own workspace. A bump runs
+  # benchmark-fixtures.yml; benchmarks/results.md is refreshed by hand, on one machine.
+  - package-ecosystem: npm
+    directory: /benchmarks
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      benchmark-libraries:
+        patterns:
+          - "*"
