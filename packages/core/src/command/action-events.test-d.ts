@@ -198,3 +198,11 @@ function _alwaysThrowingGeneratorSubcommands() {
 		}),
 	);
 }
+
+function _aRecipeThatOnlyThrowsKeepsEventsOnAFailedOutcome() {
+	const app = new Crust("cli").command("child", (): never => {
+		throw new Error("never built");
+	});
+	const outcome = app.run(["child"]);
+	type _failedEvents = Failed<typeof outcome>["events"];
+}
