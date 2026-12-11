@@ -2,6 +2,7 @@ import type { StandardSchema } from "@crustjs/utils/schema";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { defineExtension } from "../api/extension.ts";
+import type { AnyExtension } from "../api/extension.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { CommandPath, CommandShapeAt, RunInput, RunOutcome } from "./typed-run.ts";
 
@@ -528,6 +529,29 @@ function _typecheckTypesExtensionFlagsOnRootAndCommandInput() {
 		flags: {
 			// @ts-expect-error -- recursive:false Extension flags stay on the root input
 			version: true,
+		},
+	};
+}
+
+{
+	// An Extension the types know nothing of adds no flag name to a command added after it.
+	const erased = (source: AnyExtension) =>
+		new Crust("cli", { description: "", version: "1.0.0", usage: "", examples: [], sections: [] })
+			.extend(source)
+			.add(
+				defineCommand("local", (command) =>
+					command.flags({ port: { type: "number" } }).action(() => {}),
+				),
+			);
+	type LocalInput = RunInput<
+		CommandShapeAt<ReturnType<typeof erased>["_types"]["shape"], readonly ["local"]>
+	>;
+	const _known: LocalInput = { flags: { port: 1 } };
+	const _typo: LocalInput = {
+		flags: {
+			port: 1,
+			// @ts-expect-error -- `prot` is not a flag of `local`
+			prot: 2,
 		},
 	};
 }
