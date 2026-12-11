@@ -184,7 +184,8 @@ export async function installCodeCacheLauncher(
 /**
  * The first arguments whose runs get a code cache of their own, each with the name its cache is
  * kept under: a top-level command by its name and aliases, and a boolean flag of the root (such
- * as `--help`) by every spelling Core's documentation of it lists, with the negations it accepts.
+ * as `--help`) by every spelling Core's documentation of it lists, with the negations it accepts;
+ * a hidden flag too, which is parsed like any other.
  * A spelling a flag declares wins over a negation of the same text, as it does when Core parses.
  * What follows a command or flag is not read, so the caches of a CLI are at most as many as these.
  */
@@ -195,7 +196,10 @@ export function codeCacheKeysOf(snapshot: CommandSnapshot): Map<string, string> 
 			keys.set(spelling, name);
 		}
 	}
-	const flags = buildCommandDocumentation(snapshot).flags.filter((flag) => flag.type === "boolean");
+	const flags = buildCommandDocumentation({
+		...snapshot,
+		flags: withoutHidden(snapshot.flags),
+	}).flags.filter((flag) => flag.type === "boolean");
 	for (const flag of flags.filter((entry) => entry.negatable)) {
 		for (const long of [flag.name, ...flag.aliases]) {
 			keys.set(`--no-${long}`, `--${flag.name}`);
@@ -207,6 +211,16 @@ export function codeCacheKeysOf(snapshot: CommandSnapshot): Map<string, string> 
 		}
 	}
 	return keys;
+}
+
+/** `flags` with none hidden, an exclusive group's members included: Core documents only those. */
+function withoutHidden(flags: CommandSnapshot["flags"]): CommandSnapshot["flags"] {
+	return Object.fromEntries(
+		Object.entries(flags).map(([name, flag]) => [
+			name,
+			{ ...flag, hidden: false, ...(flag.flags && { flags: withoutHidden(flag.flags) }) },
+		]),
+	);
 }
 
 /**
@@ -251,7 +265,7 @@ function codeCacheLauncherSource(
 	return `const fs = process.getBuiltinModule("node:fs");
 const path = process.getBuiltinModule("node:path");
 const filename = path.join(import.meta.dirname, ${JSON.stringify(bundleName)});
-const cacheKeys = ${JSON.stringify(Object.fromEntries(cacheKeys))};
+const cacheKeys = new Map(${JSON.stringify([...cacheKeys])});
 const useCache = process.versions.bun === undefined && process.env.NODE_DISABLE_COMPILE_CACHE === undefined;
 const before = useCache ? fs.statSync(filename) : undefined;
 // By path, which Node reads faster than through a descriptor.
@@ -291,7 +305,9 @@ function openCodeCache(stat) {
 	}
 	if (!dirStat.isDirectory() || (!windows && (dirStat.uid !== process.getuid() || (dirStat.mode & 0o022) !== 0))) return;
 	const first = process.argv[2] ?? "";
-	const name = Object.hasOwn(cacheKeys, first) ? filename + "\\0" + cacheKeys[first] : filename;
+	// A Map: an object literal would take a \`__proto__\` alias as its prototype.
+	const key = cacheKeys.get(first);
+	const name = key === undefined ? filename : filename + "\\0" + key;
 	let hash = 0x811c9dc5;
 	for (let i = 0; i < name.length; i++) hash = Math.imul(hash ^ name.charCodeAt(i), 0x01000193);
 	const file = path.join(dir, ${JSON.stringify(`${command}-`)} + (hash >>> 0).toString(16));

@@ -96,6 +96,12 @@ describe("codeCacheKeysOf", () => {
 					flags: { all: { type: "boolean" }, org: { type: "string" } },
 				},
 				config: { type: "string", short: "c" },
+				// Hidden from help, parsed all the same.
+				legacy: { type: "boolean", hidden: true, short: "l" },
+				mode: {
+					type: "exclusive",
+					flags: { fast: { type: "boolean", hidden: true } },
+				},
 			})
 			.command("deploy", { aliases: ["d", "ship"] }, (deploy) => deploy.action(() => {}))
 			.command("status", (status) => status.command("nested", (nested) => nested.action(() => {})));
@@ -115,6 +121,9 @@ describe("codeCacheKeysOf", () => {
 			"-🔇": "--quiet",
 			"--no-quiet": "--quiet",
 			"--all": "--all",
+			"--legacy": "--legacy",
+			"-l": "--legacy",
+			"--fast": "--fast",
 		});
 	});
 });
@@ -248,6 +257,7 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 			new Map([
 				["build", "build"],
 				["b", "build"],
+				["__proto__", "proto"],
 				["--help", "--help"],
 				["-h", "--help"],
 			]),
@@ -276,6 +286,9 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		// A name an object has from its prototype is no key.
 		expect(run(["constructor"])).toMatchObject({ stdout: "constructor\n" });
 		expect(cacheNames()).toHaveLength(3);
+		// Core takes `__proto__` as a command alias, so it is a key like any other.
+		expect(run(["__proto__"])).toMatchObject({ stdout: "__proto__\n" });
+		expect(cacheNames()).toHaveLength(4);
 	});
 
 	it("discards a cache from another build, Node version or architecture, or with other V8 flags", async () => {
