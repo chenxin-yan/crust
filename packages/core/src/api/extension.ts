@@ -1110,10 +1110,10 @@ interface ErasedExtensionBuilder {
 // which JSON.stringify would call in place of writing the definition.
 const SNAPSHOT_KEYS = new Set(["inputSchema", "extension", "inherited", "toJSON"]);
 
-const EMPTY_OWNS: OwnedKeysData = Object.freeze({
-	args: Object.freeze([]),
-	flags: Object.freeze([]),
-	commands: Object.freeze([]),
+const EMPTY_OWNS: OwnedKeysData = /* @__PURE__ */ Object.freeze({
+	args: /* @__PURE__ */ Object.freeze([]),
+	flags: /* @__PURE__ */ Object.freeze([]),
+	commands: /* @__PURE__ */ Object.freeze([]),
 });
 
 function assertOwnedKeyName(extensionId: string, key: string): void {

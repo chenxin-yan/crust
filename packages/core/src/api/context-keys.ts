@@ -15,8 +15,8 @@ import type { AnyContextFactory, AnyContextInstance } from "./context.ts";
 export const contextSources: unique symbol = Symbol.for("crust.contextSources");
 
 // Private to this copy of Core: a handle from another copy carries neither, and is refused.
-const defining: unique symbol = Symbol("crust.defining");
-const contextRuntime: unique symbol = Symbol("crust.contextRuntime");
+const defining: unique symbol = /* @__PURE__ */ Symbol("crust.defining");
+const contextRuntime: unique symbol = /* @__PURE__ */ Symbol("crust.contextRuntime");
 
 /** @internal Immutable defining data retained through public structural copies. */
 export interface Defining<T> {
