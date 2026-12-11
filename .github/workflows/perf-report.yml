@@ -1,0 +1,187 @@
+name: Performance Report
+
+on:
+  pull_request:
+    paths:
+      - "packages/**"
+      - "package.json"
+      - "mise.toml"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "vite.shared.ts"
+      - "scripts/perf-report.ts"
+      - "scripts/package-size-report.mjs"
+      - "scripts/package-size-fixtures/**"
+      - "scripts/type-perf-report.ts"
+      - "benchmarks/bench.mjs"
+      - "benchmarks/src/crust.ts"
+      - "benchmarks/src/actions.ts"
+      - "benchmarks/tsconfig.json"
+      - ".github/actions/setup/**"
+      - ".github/workflows/perf-report.yml"
+  # From release.yml: no `pull_request` workflow starts on the release pull request, which
+  # GITHUB_TOKEN creates.
+  workflow_call:
+    inputs:
+      pr:
+        description: The release pull request, which is compared with the last release.
+        required: true
+        type: string
+
+# A literal prefix: called from release.yml, github.workflow would name the caller and share its
+# group. The event keeps an approved run on the release pull request, which measures nothing,
+# from cancelling the report release.yml is writing for it.
+concurrency:
+  group: perf-report-${{ github.event_name }}-${{ inputs.pr || github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  measure:
+    # The release pull request's own run would stall at action_required; release.yml calls this.
+    if: github.head_ref != 'changeset-release/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    # Only for a base that predates `stage:task`: its `build:pkgs` compiles crust's binaries,
+    # which nothing here measures.
+    env:
+      CRUST_HOST_TARGET_ONLY: "1"
+    outputs:
+      artifact-id: ${{ steps.report.outputs.artifact-id }}
+      quiet: ${{ steps.write.outputs.quiet }}
+    steps:
+      # A pull request at its merge commit; the release pull request at its head, with the
+      # history and tags that find the last release.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.pr && format('refs/pull/{0}/head', inputs.pr) || '' }}
+          fetch-depth: ${{ inputs.pr && '0' || '1' }}
+          fetch-tags: ${{ inputs.pr && 'true' || 'false' }}
+          persist-credentials: false
+
+      - name: Setup
+        uses: $/.github/actions/setup
+
+      - name: Build head
+        run: pnpm run build:pkgs
+
+      - name: Find the base
+        id: base
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # The last release is the nearest commit its publish tagged.
+          echo "sha=${PR_BASE:-$(git rev-parse "$(git describe --tags --abbrev=0)^{commit}")}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.base.outputs.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Build base
+        run: |
+          cd base
+          pnpm install --frozen-lockfile
+          pnpm run build:pkgs
+
+      # Each measurer below is the head's script, run on both trees one after another so that
+      # nothing else is running while startup is timed. One that fails does not stop the
+      # others: the report names it, and the last step fails the job.
+      - name: Measure bundle size
+        id: size
+        continue-on-error: true
+        run: bun scripts/package-size-report.mjs compare base . > "$RUNNER_TEMP/size.json"
+
+      - name: Measure type performance
+        id: types
+        continue-on-error: true
+        run: bun scripts/type-perf-report.ts compare base . > "$RUNNER_TEMP/types.json"
+
+      # Crust's benchmark CLI alone, as each checkout builds it: the other libraries are not
+      # installed here.
+      - name: Measure startup
+        id: startup
+        continue-on-error: true
+        env:
+          # Many short rounds: a time counts as changed only when every round agrees.
+          BENCH_ROUNDS: "10"
+          BENCH_RUNS: "6"
+        run: mise exec hyperfine@2.0.0 -- bun benchmarks/bench.mjs compare base . > "$RUNNER_TEMP/startup.json"
+
+      - name: Write report
+        id: write
+        env:
+          TITLE: ${{ inputs.pr && 'Performance since the last release' || 'Performance report' }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+          SIZE: ${{ steps.size.outcome }}
+          TYPES: ${{ steps.types.outcome }}
+          STARTUP: ${{ steps.startup.outcome }}
+        run: |
+          args=()
+          area() {
+            if [ "$1" = success ]; then args+=("$RUNNER_TEMP/$2.json"); else args+=(--failed "$3"); fi
+          }
+          area "$SIZE" size "bundle size"
+          area "$TYPES" types "type performance"
+          area "$STARTUP" startup "the benchmark CLI"
+          {
+            echo '<!-- perf-report -->'
+            echo "## 📊 $TITLE"
+            echo
+            bun scripts/perf-report.ts "${args[@]}"
+            echo
+            echo "<sub>Base $BASE_SHA · PR $(git rev-parse HEAD)</sub>"
+          } > "$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        id: report
+        # Not from a fork, whose token cannot comment: its report is the job summary.
+        if: github.event.pull_request.head.repo.fork != true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-report-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: ${{ runner.temp }}/comment.md
+
+      - name: Fail when an area could not be measured
+        if: steps.size.outcome != 'success' || steps.types.outcome != 'success' || steps.startup.outcome != 'success'
+        run: exit 1
+
+  comment:
+    needs: measure
+    # After a failed measurement too, whose report names it.
+    if: ${{ !cancelled() && needs.measure.outputs.artifact-id != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Download report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.measure.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}
+
+      # A report with nothing to show updates the comment it replaces, and is not posted anew.
+      - name: Comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr || github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          QUIET: ${{ needs.measure.outputs.quiet }}
+        run: |
+          comment_id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- perf-report -->")))][0].id // empty')
+          if [ -n "$comment_id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" -F "body=@$RUNNER_TEMP/comment.md"
+          elif [ "$QUIET" != true ]; then
+            gh api "repos/$REPO/issues/$PR/comments" -F "body=@$RUNNER_TEMP/comment.md"
+          fi
