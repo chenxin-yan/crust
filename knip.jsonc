@@ -8,6 +8,8 @@
 		".": {
 			// `vp pack` loads these by name for the `publint` and `attw` options in vite.shared.ts.
 			"ignoreDependencies": ["@arethetypeswrong/core", "publint"],
+			// Its own pnpm workspace, with the libraries it imports installed there.
+			"ignore": ["benchmarks/**"],
 		},
 		"apps/docs": {
 			// The pages embed the examples as text (`<include>`), which is not an import.

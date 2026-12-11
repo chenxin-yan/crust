@@ -17,7 +17,12 @@ export default defineConfig({
 		useTabs: true,
 		sortImports: true,
 		sortPackageJson: false,
-		ignorePatterns: [...sharedIgnorePatterns, "**/tests/fixtures/"],
+		ignorePatterns: [
+			...sharedIgnorePatterns,
+			"**/tests/fixtures/",
+			// Written by `benchmarks/bench.mjs`.
+			"benchmarks/results.md",
+		],
 		overrides: [
 			{
 				files: ["apps/docs/examples/landing/**"],
@@ -86,6 +91,8 @@ export default defineConfig({
 			"**/dist/**",
 			"**/.crust/**",
 			"packages/create-crust/templates/base/",
+			// Its own pnpm workspace: the workspace install does not resolve the libraries it imports.
+			"benchmarks/",
 			// Type-checked by its test with TypeScript 7.1 and a content mapper, which lint does not run.
 			"packages/openapi/tests/fixtures/typed-client/",
 		],
