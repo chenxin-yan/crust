@@ -81,9 +81,25 @@ describe("render", () => {
 		);
 		expect(some.markdown).toContain("How it was measured.\n\n|  | base | PR | PR − base |");
 		expect(some.markdown).toContain("| new entry | n/a | 2.00 KB |  |");
+		expect(some.quiet).toBe(false);
 		expect(render([area("Bundle size", alone)]).markdown).toMatch(
 			/^Nothing to compare: the base gave no measurements\. The PR's 1 are below\.\n/,
 		);
+	});
+
+	it("keeps the row of a measurement the PR removes, and is not quiet about it", () => {
+		const { markdown, quiet } = render([
+			area(
+				"Bundle size",
+				{ name: "entry", unit: "bytes", base: 2048, pr: 2048 },
+				{ name: "removed entry", unit: "bytes", base: 2048 },
+			),
+		]);
+		expect(quiet).toBe(false);
+		expect(markdown).toMatch(
+			/^No noticeable change in 1 measurement\. 1 of the base's is removed\.\n/,
+		);
+		expect(markdown).toContain("| removed entry | 2.00 KB | removed |  |");
 	});
 
 	it("names an area that could not be measured, which is never quiet", () => {

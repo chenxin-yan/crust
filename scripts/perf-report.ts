@@ -13,7 +13,8 @@ export interface Measurement {
 	unit: Unit;
 	/** Absent when the base has no such measurement. */
 	base?: number;
-	pr: number;
+	/** Absent when the PR removes what the base measured, such as an entry point. */
+	pr?: number;
 	/** Of a time: whether the PR differed from the base in the same direction in every round. */
 	steady?: boolean;
 }
@@ -76,15 +77,20 @@ const rule =
 interface Row {
 	cells: ReadonlyArray<string>;
 	group: string | undefined;
-	compared: boolean;
+	/** Whether both have the measurement, or which one lacks it. */
+	compared: true | "new" | "removed";
 	/** Set when the measurement changed noticeably. */
 	change?: { worse: boolean; share: number; cells: ReadonlyArray<string> };
 }
 
 function row({ name, group, unit, base, pr, steady }: Measurement): Row {
 	const { words, show, difference, least } = units[unit];
+	if (pr === undefined) {
+		const cells = [name, base === undefined ? "n/a" : show(base), "removed", ""];
+		return { cells, group, compared: "removed" };
+	}
 	if (base === undefined) {
-		return { cells: [name, "n/a", show(pr), ""], group, compared: false };
+		return { cells: [name, "n/a", show(pr), ""], group, compared: "new" };
 	}
 	const by = pr - base;
 	const size = Math.abs(by);
@@ -136,8 +142,8 @@ function tally(rows: ReadonlyArray<Row>): string {
 }
 
 /**
- * The report for `areas`, and whether it is `quiet`: nothing changed noticeably and nothing
- * failed, so it is not worth a new comment. `failed` names the areas that could not be measured.
+ * The report for `areas`, and whether it is `quiet`: nothing changed noticeably, appeared,
+ * went away or failed, so it is not worth a new comment. `failed` names the areas that could not be measured.
  */
 export function render(areas: ReadonlyArray<ReportArea>, failed: ReadonlyArray<string> = []) {
 	const titles = [...new Set(areas.map((area) => area.title))];
@@ -150,20 +156,21 @@ export function render(areas: ReadonlyArray<ReportArea>, failed: ReadonlyArray<s
 		};
 	});
 	const rows = sections.flatMap((section) => section.rows);
-	const compared = rows.filter((entry) => entry.compared).length;
+	const count = (kind: Row["compared"]) => rows.filter((entry) => entry.compared === kind).length;
+	const [compared, lone, gone] = [count(true), count("new"), count("removed")];
 	// Regressions first, each kind from the largest share of its base.
 	const changes = rows
 		.flatMap((entry) => entry.change ?? [])
 		.toSorted((a, b) => Number(b.worse) - Number(a.worse) || b.share - a.share);
-	// A measurement the base lacks was not compared, so it is not one that did not change.
-	const lone = rows.length - compared;
+	// A measurement only one of them has was not compared, so it is not one that did not change.
 	const alone =
-		lone === 0 ? "" : ` ${lone} more ${lone === 1 ? "has" : "have"} no base to compare with.`;
+		(lone === 0 ? "" : ` ${lone} more ${lone === 1 ? "has" : "have"} no base to compare with.`) +
+		(gone === 0 ? "" : ` ${gone} of the base's ${gone === 1 ? "is" : "are"} removed.`);
 	const headline =
 		rows.length === 0
 			? ""
 			: compared === 0
-				? `Nothing to compare: the base gave no measurements. The PR's ${rows.length} are below.`
+				? `Nothing to compare: the base gave no measurements. The PR's ${lone} are below.`
 				: changes.length === 0
 					? `No noticeable change in ${counted(compared, "measurement")}.${alone}`
 					: `**${tally(rows)}** in ${counted(compared, "measurement")}.${alone}\n\n${table(changes.map((change) => change.cells))}`;
@@ -189,7 +196,7 @@ export function render(areas: ReadonlyArray<ReportArea>, failed: ReadonlyArray<s
 			...folded,
 			`<sub>${rule}</sub>`,
 		].join("\n\n"),
-		quiet: changes.length === 0 && failed.length === 0,
+		quiet: changes.length === 0 && failed.length === 0 && compared === rows.length,
 	};
 }
 

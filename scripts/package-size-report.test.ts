@@ -164,10 +164,13 @@ describe("sizes-published", () => {
 });
 
 describe("compare", () => {
-	it("prints each of the PR's entry points and fixtures as a row, with the base's size when it has one", async () => {
+	it("prints a row for each entry point and fixture either has, with the sizes each measured", async () => {
 		const base = join(testRoot, "base.json");
 		const head = join(testRoot, "head.json");
-		writeFileSync(base, JSON.stringify({ "@x/core": { entries: { ".": 1024 }, consumers: {} } }));
+		writeFileSync(
+			base,
+			JSON.stringify({ "@x/core": { entries: { ".": 1024, "./gone": 300 }, consumers: {} } }),
+		);
 		writeFileSync(
 			head,
 			JSON.stringify({
@@ -179,6 +182,7 @@ describe("compare", () => {
 			title: "Bundle size",
 			rows: [
 				{ name: "`@x/core`", unit: "bytes", base: 1024, pr: 2048 },
+				{ name: "`@x/core/gone`", unit: "bytes", base: 300 },
 				{ name: "`@x/core/tooling`", unit: "bytes", pr: 100 },
 				{ name: "`@x/core` cli fixture", unit: "bytes", pr: 512 },
 			],

@@ -113,7 +113,7 @@ jobs:
           }
           area "$SIZE" size "bundle size"
           area "$TYPES" types "type performance"
-          area "$STARTUP" startup "startup time"
+          area "$STARTUP" startup "the benchmark CLI"
           {
             echo '<!-- perf-report -->'
             echo '## 📊 Performance report'

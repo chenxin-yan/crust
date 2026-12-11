@@ -272,28 +272,34 @@ if (mode === "sizes") {
 	const [base, head] = args.map((f) => JSON.parse(readFileSync(f, "utf8")));
 	/** @type {Array<import("./perf-report.ts").Measurement>} */
 	const rows = [];
-	for (const name of Object.keys(head).toSorted()) {
-		for (const [entry, pr] of Object.entries(head[name].entries ?? {})) {
-			rows.push({
-				name: `\`${name}${entry.slice(1)}\``,
-				group: "Each entry point, bundled alone (minified + gzip)",
-				unit: "bytes",
-				base: base[name]?.entries?.[entry],
-				pr,
-			});
+	// Every entry point and fixture either of them has: one the PR removes keeps its row.
+	/** @type {(key: "entries" | "consumers", group: string, title: (name: string, key: string) => string) => void} */
+	const list = (key, group, title) => {
+		for (const name of [...new Set([...Object.keys(base), ...Object.keys(head)])].toSorted()) {
+			const [before, after] = [base[name]?.[key] ?? {}, head[name]?.[key] ?? {}];
+			for (const measured of [
+				...new Set([...Object.keys(before), ...Object.keys(after)]),
+			].toSorted()) {
+				rows.push({
+					name: title(name, measured),
+					group,
+					unit: "bytes",
+					base: before[measured],
+					pr: after[measured],
+				});
+			}
 		}
-	}
-	for (const name of Object.keys(head).toSorted()) {
-		for (const [fixture, pr] of Object.entries(head[name].consumers ?? {})) {
-			rows.push({
-				name: `\`${name}\` ${fixture} fixture`,
-				group: "Fixture apps (minified + gzip)",
-				unit: "bytes",
-				base: base[name]?.consumers?.[fixture],
-				pr,
-			});
-		}
-	}
+	};
+	list(
+		"entries",
+		"Each entry point, bundled alone (minified + gzip)",
+		(name, entry) => `\`${name}${entry.slice(1)}\``,
+	);
+	list(
+		"consumers",
+		"Fixture apps (minified + gzip)",
+		(name, fixture) => `\`${name}\` ${fixture} fixture`,
+	);
 	/** @type {import("./perf-report.ts").ReportArea} */
 	const area = {
 		title: "Bundle size",
