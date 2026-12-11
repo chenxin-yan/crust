@@ -1,21 +1,12 @@
-// Measure what consumers actually pay for publishable library packages:
-//   - bundle: each public `exports` entrypoint bundled with Bun.build
-//     (tree-shaken, minified) and gzipped — the cost of importing that entry.
-//   - consumers: small fixture apps (scripts/package-size-fixtures/) bundled
-//     the same way against the measured tree — the cost of typical usage.
+// What a consumer pays for each publishable library package, in two checkouts of this repository:
+//   - each public `exports` entry point bundled with Bun.build (tree-shaken, minified) and
+//     gzipped: the cost of importing that entry;
+//   - small fixture apps (scripts/package-size-fixtures/) bundled the same way against the
+//     measured tree: the cost of typical usage.
 // CLI packages (with a bin field) are excluded: nobody imports them.
-// Usage:
-//   bun scripts/package-size-report.mjs sizes [rootDir] > sizes.json
-//   bun scripts/package-size-report.mjs sizes-published [rootDir] > base.json
-//   bun scripts/package-size-report.mjs compare base.json head.json > area.json
-// `compare` prints the report area scripts/perf-report.ts renders.
-// `sizes-published` measures the latest npm-published version of each
-// workspace package (used on changeset release PRs, where the code diff
-// against main is empty and the meaningful base is the last release).
-// Each release is installed separately: latest versions across packages may
-// require incompatible peers and need not form one valid dependency tree.
+// Usage: bun scripts/package-size-report.mjs compare <base checkout> <head checkout>
+// It prints the report area scripts/perf-report.ts renders.
 // @ts-check
-import { execFileSync } from "node:child_process";
 import {
 	copyFileSync,
 	mkdirSync,
@@ -24,7 +15,6 @@ import {
 	readFileSync,
 	rmSync,
 	symlinkSync,
-	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -49,7 +39,7 @@ import { gzipSync } from "node:zlib";
 
 /** @typedef {{ name: string; file: string; define?: Record<string, string> }} ConsumerFixture */
 
-const [mode, ...args] = process.argv.slice(2);
+const [mode, baseRoot, headRoot] = process.argv.slice(2);
 
 const fixturesDir = join(import.meta.dirname, "package-size-fixtures");
 // What `crust build` defines for finished Bun/Node bundles, so build-only
@@ -182,17 +172,6 @@ async function bundleConsumers(consumerRoot, pkg) {
 	return consumers;
 }
 
-// The published version `spec` names; npm's JSON error is on the thrown error's stdout.
-/** @type {(spec: string, cwd: string) => string} */
-const publishedVersion = (spec, cwd) =>
-	JSON.parse(
-		execFileSync("npm", ["pack", "--dry-run", "--json", spec], {
-			cwd,
-			encoding: "utf8",
-			stdio: ["ignore", "pipe", "ignore"],
-		}),
-	)[0].version;
-
 /** @param {string} root */
 async function measure(root) {
 	/** @type {Record<string, PackageSizes>} */
@@ -220,98 +199,47 @@ async function measure(root) {
 	return out;
 }
 
-/** @param {string} root */
-async function measurePublished(root) {
-	/** @type {Record<string, PackageSizes>} */
-	const out = {};
-	for (const [, pkg] of publishable(packageDirs(root))) {
-		let version;
-		try {
-			version = publishedVersion(`${pkg.name}@latest`, root);
-		} catch (error) {
-			const stdout =
-				typeof error === "object" && error !== null && "stdout" in error ? error.stdout : undefined;
-			if (typeof stdout === "string" && stdout && JSON.parse(stdout).error?.code === "E404") {
-				continue;
-			}
-			throw error;
-		}
-		/** @type {PackageSizes} */
-		const sizes = {};
-		out[pkg.name] = sizes;
-
-		const tmp = mkdtempSync(join(tmpdir(), "pkg-size-published-"));
-		try {
-			writeFileSync(
-				join(tmp, "package.json"),
-				JSON.stringify({
-					name: "published-size-probe",
-					dependencies: { [pkg.name]: version },
-				}),
-			);
-			execFileSync("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], {
-				cwd: tmp,
-				stdio: ["ignore", "ignore", "inherit"],
-			});
-			const pkgDir = join(tmp, "node_modules", pkg.name);
-			const installed = readPackage(pkgDir);
-			sizes.entries = await bundleEntries(pkgDir, installed);
-			sizes.consumers = await bundleConsumers(tmp, installed);
-		} finally {
-			rmSync(tmp, { recursive: true, force: true });
-		}
-	}
-	return out;
-}
-
-if (mode === "sizes") {
-	console.log(JSON.stringify(await measure(args[0] ?? "."), null, 2));
-} else if (mode === "sizes-published") {
-	console.log(JSON.stringify(await measurePublished(args[0] ?? "."), null, 2));
-} else if (mode === "compare") {
-	const [base, head] = args.map((f) => JSON.parse(readFileSync(f, "utf8")));
-	/** @type {Array<import("./perf-report.ts").Measurement>} */
-	const rows = [];
-	// Every entry point and fixture either of them has: one the PR removes keeps its row.
-	/** @type {(key: "entries" | "consumers", group: string, title: (name: string, key: string) => string) => void} */
-	const list = (key, group, title) => {
-		for (const name of [...new Set([...Object.keys(base), ...Object.keys(head)])].toSorted()) {
-			const [before, after] = [base[name]?.[key] ?? {}, head[name]?.[key] ?? {}];
-			for (const measured of [
-				...new Set([...Object.keys(before), ...Object.keys(after)]),
-			].toSorted()) {
-				rows.push({
-					name: title(name, measured),
-					group,
-					unit: "bytes",
-					base: before[measured],
-					pr: after[measured],
-				});
-			}
-		}
-	};
-	list(
-		"entries",
-		"Each entry point, bundled alone (minified + gzip)",
-		(name, entry) => `\`${name}${entry.slice(1)}\``,
-	);
-	list(
-		"consumers",
-		"Fixture apps (minified + gzip)",
-		(name, fixture) => `\`${name}\` ${fixture} fixture`,
-	);
-	/** @type {import("./perf-report.ts").ReportArea} */
-	const area = {
-		title: "Bundle size",
-		notes: [
-			"The fixture apps are in `scripts/package-size-fixtures/`, bundled against the measured tree; `cli` has the define `crust build` applies (`__CRUST_BUILT__`).",
-		],
-		rows,
-	};
-	console.log(JSON.stringify(area, null, 2));
-} else {
-	console.error(
-		"usage: package-size-report.mjs sizes|sizes-published [rootDir] | compare <base.json> <head.json>",
-	);
+if (mode !== "compare" || baseRoot === undefined || headRoot === undefined) {
+	console.error("usage: package-size-report.mjs compare <base checkout> <head checkout>");
 	process.exit(1);
 }
+const [base, head] = [await measure(baseRoot), await measure(headRoot)];
+/** @type {Array<import("./perf-report.ts").Measurement>} */
+const rows = [];
+// Every entry point and fixture either of them has: one the PR removes keeps its row.
+/** @type {(key: "entries" | "consumers", group: string, title: (name: string, key: string) => string) => void} */
+const list = (key, group, title) => {
+	for (const name of [...new Set([...Object.keys(base), ...Object.keys(head)])].toSorted()) {
+		const [before, after] = [base[name]?.[key] ?? {}, head[name]?.[key] ?? {}];
+		for (const measured of [
+			...new Set([...Object.keys(before), ...Object.keys(after)]),
+		].toSorted()) {
+			rows.push({
+				name: title(name, measured),
+				group,
+				unit: "bytes",
+				base: before[measured],
+				pr: after[measured],
+			});
+		}
+	}
+};
+list(
+	"entries",
+	"Each entry point, bundled alone (minified + gzip)",
+	(name, entry) => `\`${name}${entry.slice(1)}\``,
+);
+list(
+	"consumers",
+	"Fixture apps (minified + gzip)",
+	(name, fixture) => `\`${name}\` ${fixture} fixture`,
+);
+/** @type {import("./perf-report.ts").ReportArea} */
+const area = {
+	title: "Bundle size",
+	notes: [
+		"The fixture apps are in `scripts/package-size-fixtures/`, bundled against the measured tree; `cli` has the define `crust build` applies (`__CRUST_BUILT__`).",
+	],
+	rows,
+};
+console.log(JSON.stringify(area, null, 2));

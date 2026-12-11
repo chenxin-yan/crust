@@ -24,7 +24,12 @@
 			"ignore": ["templates/**"],
 		},
 		"scripts": {
-			"entry": ["package-size-fixtures/*.mjs", "smoke-runtimes/smoke.mjs"],
+			// `package-size-report.mjs` is run by a workflow and spawned by its test, never imported.
+			"entry": [
+				"package-size-fixtures/*.mjs",
+				"package-size-report.mjs",
+				"smoke-runtimes/smoke.mjs",
+			],
 			// The tests import `packages/crust` sources by path; this builds what those import first.
 			"ignoreDependencies": ["@crustjs/crust"],
 		},

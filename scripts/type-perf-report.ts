@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 import type { Measurement, ReportArea } from "./perf-report.ts";
 
@@ -32,8 +32,8 @@ type FixtureName = (typeof fixtures)[number]["name"];
 
 export interface TypePerfReport {
 	typescriptVersion: string;
-	/** `error` is the first TypeScript error code of a fixture measured with `--allow-compile-errors`. */
-	instantiations: Record<FixtureName, number | { error: string }>;
+	/** Of every fixture; `error` is the first TypeScript error code of one the base could not compile. */
+	instantiations: Partial<Record<FixtureName, number | { error: string }>>;
 	/** Check time in seconds of each fixture that compiled. */
 	checkSeconds: Partial<Record<FixtureName, number>>;
 }
@@ -79,15 +79,15 @@ export function comparisonArea(base: TypePerfReport, head: TypePerfReport): Repo
 		const before = base.instantiations[name];
 		const after = head.instantiations[name];
 		if (typeof after !== "number") {
-			throw new Error(`PR merge fixture ${name} failed to compile: ${after.error}`);
+			throw new Error(`PR merge fixture ${name} failed to compile: ${after?.error}`);
 		}
 		if (typeof before !== "number") {
-			baseFailures.push(`\`${name}\` (${before.error})`);
+			baseFailures.push(`\`${name}\` (${before?.error})`);
 		}
 		return {
 			name: `type instantiations, ${name}${Number.isNaN(Number(name)) ? "" : " commands"}`,
 			unit: "count",
-			...(typeof before === "number" && { base: before }),
+			base: typeof before === "number" ? before : undefined,
 			pr: after,
 		};
 	});
@@ -96,7 +96,7 @@ export function comparisonArea(base: TypePerfReport, head: TypePerfReport): Repo
 		rows.push({
 			name: `check-time scaling (${scalingFixtures[1]} ÷ ${scalingFixtures[0]} commands)`,
 			unit: "ratio",
-			...(baseScaling !== undefined && { base: baseScaling }),
+			base: baseScaling,
 			pr: headScaling,
 		});
 	}
@@ -309,61 +309,13 @@ function run(command: Array<string>, cwd: string): string {
 	return result.stdout.toString().trim();
 }
 
-function isMeasurement(value: unknown): value is number | { error: string } {
-	return (
-		typeof value === "number" ||
-		(typeof value === "object" &&
-			value !== null &&
-			"error" in value &&
-			typeof value.error === "string")
-	);
-}
-
-function isTypePerfReport(value: unknown): value is TypePerfReport {
-	if (
-		typeof value !== "object" ||
-		value === null ||
-		!("typescriptVersion" in value) ||
-		!("instantiations" in value) ||
-		!("checkSeconds" in value)
-	) {
-		return false;
-	}
-	const { typescriptVersion, instantiations, checkSeconds } = value;
-	if (
-		typeof typescriptVersion !== "string" ||
-		typeof instantiations !== "object" ||
-		instantiations === null ||
-		typeof checkSeconds !== "object" ||
-		checkSeconds === null
-	) {
-		return false;
-	}
-	const measured = new Map<string, unknown>(Object.entries(instantiations));
-	return (
-		fixtures.every(({ name }) => isMeasurement(measured.get(name))) &&
-		Object.values(checkSeconds).every((seconds) => typeof seconds === "number")
-	);
-}
-
-/** Reads a report `measure` wrote, possibly from the base branch's version of this script. */
-export function parseTypePerfReport(content: string): TypePerfReport {
-	const report: unknown = JSON.parse(content);
-	if (!isTypePerfReport(report)) {
-		throw new Error(
-			`Invalid type performance report: expected a TypeScript version, a measurement for each of ${fixtures.map(({ name }) => JSON.stringify(name)).join(", ")}, and numeric check times.`,
-		);
-	}
-	return report;
-}
-
-function measure(outputPath: string, rootDir = ".", allowCompileErrors = false): void {
+/** The fixtures' cost against the built core of the checkout at `rootDir`. */
+function measure(rootDir: string, allowCompileErrors: boolean): TypePerfReport {
 	const root = resolve(rootDir);
 	// Both trees use the harness's compiler, even when their lockfiles differ.
 	const tsc = resolve(import.meta.dir, "../node_modules/.bin/tsc");
 	const version = run([tsc, "--version"], root).replace(/^Version\s+/, "");
-	// Complete once the loop ends: it measures every fixture or throws. compare re-checks on read.
-	const instantiations: Partial<TypePerfReport["instantiations"]> = {};
+	const instantiations: TypePerfReport["instantiations"] = {};
 	const checkSeconds: TypePerfReport["checkSeconds"] = {};
 	const fixtureRoot = mkdtempSync(join(tmpdir(), "crust-type-perf-"));
 	try {
@@ -404,35 +356,19 @@ function measure(outputPath: string, rootDir = ".", allowCompileErrors = false):
 	} finally {
 		rmSync(fixtureRoot, { recursive: true, force: true });
 	}
-	const report = {
-		typescriptVersion: version,
-		instantiations,
-		checkSeconds,
-	};
-	mkdirSync(dirname(resolve(outputPath)), { recursive: true });
-	writeFileSync(resolve(outputPath), `${JSON.stringify(report, null, 2)}\n`);
+	return { typescriptVersion: version, instantiations, checkSeconds };
 }
 
 if (import.meta.main) {
-	const [mode, ...args] = process.argv.slice(2);
+	const [mode, base, head, ...rest] = process.argv.slice(2);
 	try {
-		const allowCompileErrors = args.includes("--allow-compile-errors");
-		const positional = args.filter((arg) => arg !== "--allow-compile-errors");
-		if (mode === "measure" && positional[0]) {
-			measure(positional[0], positional[1], allowCompileErrors);
-		} else if (mode === "compare" && args.length === 2) {
-			const reports = args.map((path) => parseTypePerfReport(readFileSync(path, "utf8")));
-			const base = reports[0];
-			const head = reports[1];
-			if (!base || !head) {
-				throw new Error("compare requires base and head reports");
-			}
-			console.log(JSON.stringify(comparisonArea(base, head), null, 2));
-		} else {
+		if (mode !== "compare" || base === undefined || head === undefined || rest.length > 0) {
 			throw new Error(
-				"usage: bun scripts/type-perf-report.ts measure <output.json> [rootDir] [--allow-compile-errors] | compare <base.json> <head.json>",
+				"usage: bun scripts/type-perf-report.ts compare <base checkout> <head checkout>",
 			);
 		}
+		// A base that cannot compile a newer fixture is reported; the head must compile them all.
+		console.log(JSON.stringify(comparisonArea(measure(base, true), measure(head, false)), null, 2));
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : error);
 		process.exit(1);

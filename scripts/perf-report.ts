@@ -12,9 +12,9 @@ export interface Measurement {
 	group?: string;
 	unit: Unit;
 	/** Absent when the base has no such measurement. */
-	base?: number;
+	base?: number | undefined;
 	/** Absent when the PR removes what the base measured, such as an entry point. */
-	pr?: number;
+	pr?: number | undefined;
 	/** Of a time: whether the PR differed from the base in the same direction in every round. */
 	steady?: boolean;
 }

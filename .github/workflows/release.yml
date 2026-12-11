@@ -197,59 +197,17 @@ jobs:
         with:
           script: pnpm run changeset git-tag
 
-  release-pr-size:
+  # What this release changes since the last one, as a comment on the release pull request.
+  release-pr-report:
     needs: version
-    # Runs when changesets created/updated the release PR (not on publish).
-    # This job posts the size comment because pull_request workflows on
-    # GITHUB_TOKEN-created PRs never auto-run (recursive-trigger prevention).
+    # Runs when changesets created or updated the release PR (not on publish).
     if: needs.version.outputs.prNumber != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: write
-    steps:
-      - name: Checkout release branch
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: changeset-release/main
-          persist-credentials: false
-
-      - name: Setup runtimes
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
-        with:
-          install_args: bun node pnpm
-
-      - name: Build and measure
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm run build:pkgs
-          bun scripts/package-size-report.mjs sizes > "$RUNNER_TEMP/head.json"
-          bun scripts/package-size-report.mjs sizes-published > "$RUNNER_TEMP/base.json"
-
-      - name: Comment release size report
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ needs.version.outputs.prNumber }}
-          REPO: ${{ github.repository }}
-        run: |
-          bun scripts/package-size-report.mjs compare "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json" > "$RUNNER_TEMP/size.json"
-          marker='<!-- package-size-release-report -->'
-          {
-            echo "$marker"
-            echo '## 📦 Package size since last release'
-            echo
-            echo 'The base is the latest version of each package on npm; the PR is this release.'
-            echo
-            bun scripts/perf-report.ts "$RUNNER_TEMP/size.json"
-          } > "$RUNNER_TEMP/comment.md"
-          comment_id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- package-size-release-report -->")))][0].id // empty')
-          if [ -n "$comment_id" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" -F "body=@$RUNNER_TEMP/comment.md"
-          else
-            gh api "repos/$REPO/issues/$PR/comments" -F "body=@$RUNNER_TEMP/comment.md"
-          fi
+    uses: $/.github/workflows/perf-report.yml
+    with:
+      pr: ${{ needs.version.outputs.prNumber }}
 
   deploy-docs:
     needs: finalize
