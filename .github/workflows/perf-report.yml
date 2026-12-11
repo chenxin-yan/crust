@@ -28,9 +28,11 @@ on:
         required: true
         type: string
 
-# A literal prefix: called from release.yml, github.workflow would name the caller and share its group.
+# A literal prefix: called from release.yml, github.workflow would name the caller and share its
+# group. The event keeps an approved run on the release pull request, which measures nothing,
+# from cancelling the report release.yml is writing for it.
 concurrency:
-  group: perf-report-${{ inputs.pr || github.event.pull_request.number }}
+  group: perf-report-${{ github.event_name }}-${{ inputs.pr || github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions: {}
