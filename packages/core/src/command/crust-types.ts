@@ -54,6 +54,7 @@ import type {
 } from "../validation/shared.ts";
 import type {
 	RootCommandMeta,
+	CommandDefinition,
 	AnyCommandDefinition,
 	CommandDefinitionData,
 	Crust,
@@ -905,6 +906,64 @@ export type AfterExtend<
 	Caps
 >;
 
+// The shape of an inline `.command()`'s recipe result, read from the builder's state: what
+// `InlineShape<ShapeOfBuilder<B>, CF>` gives, without first assembling `_recipeTypes.shape`
+// to take it apart again. Keep the two in step.
+type DirectInlineShape<B, CF extends FlagsDef> = [B] extends [never]
+	? // A recipe that only throws: rare, so it takes the long way.
+		InlineShape<ShapeOfBuilder<never>, CF>
+	: B extends {
+				readonly _state: {
+					readonly args: infer SA extends ArgsDef;
+					readonly flags: infer SF extends FlagsDef;
+					readonly tree: infer SC extends object;
+					readonly result: infer SR;
+					readonly facts: infer F extends AnyBuilderFacts;
+				};
+		  }
+		? CommandShape<
+				SA,
+				keyof CF extends never ? SF : MergeFlags<CF, SF>,
+				SC,
+				SR,
+				ProvidersOf<F>,
+				ActionEvents<F>,
+				true
+			>
+		: InlineShape<ShapeOfBuilder<B>, CF>;
+
+/**
+ * The tree entry an inline `.command(name, …)` adds: `DefinitionsTree` of its one definition,
+ * built directly when the name and aliases are literals, which is the usual call.
+ */
+export type InlineEntryTree<
+	N extends string,
+	Al extends ReadonlyArray<string>,
+	B,
+	CF extends FlagsDef,
+> = [Al] extends [readonly []]
+	? IsUnion<N> extends true
+		? DefinitionsTree<readonly [CommandDefinition<N, Al, ShapeOfBuilder<B>>], CF>
+		: IsClosedName<N> extends true
+			? { [K in N]: DirectInlineShape<B, CF> }
+			: DefinitionsTree<readonly [CommandDefinition<N, Al, ShapeOfBuilder<B>>], CF>
+	: IsUnion<N> extends true
+		? DefinitionsTree<readonly [CommandDefinition<N, Al, ShapeOfBuilder<B>>], CF>
+		: IsClosedName<N | Al[number]> extends true
+			? { [K in N | Al[number]]: DirectInlineShape<B, CF> }
+			: DefinitionsTree<readonly [CommandDefinition<N, Al, ShapeOfBuilder<B>>], CF>;
+
+/**
+ * The facts after an inline `.command()`: only a recipe records what its children depend on,
+ * and `AddedFacts` reads a definition's dependencies, never its shape.
+ */
+export type AddedInlineFacts<State extends BuilderState, B> = State["caps"] extends "recipe"
+	? AddedFacts<
+			State,
+			readonly [CommandDefinition<string, readonly [], CommandShape, DepsOfBuilder<B>>]
+		>
+	: State["facts"];
+
 export type AfterAdd<
 	State extends BuilderState,
 	Ds extends ReadonlyArray<AnyCommandDefinition>,
@@ -1010,9 +1069,17 @@ type ValidateInlineCommandDeps<State extends BuilderState, N extends string, B> 
 
 // Keys of every branch of a conditional recipe (`B` may arrive as one `NoInfer` of the union, which does not
 // distribute): a recipe that `.use()`s nothing has nothing to check.
-type RecipeDepsKeys<B> = B extends { readonly _recipeTypes: { readonly deps: infer Deps } }
-	? KeysOfAnyBranch<Deps>
-	: never;
+type RecipeDepsKeys<B> = B extends {
+	readonly _state: {
+		readonly facts: {
+			readonly recipeDeps?: infer Deps;
+		};
+	};
+}
+	? KeysOfAnyBranch<Exclude<Deps, undefined>>
+	: B extends { readonly _recipeTypes: { readonly deps: infer Deps } }
+		? KeysOfAnyBranch<Deps>
+		: never;
 
 // Definitions that declare no dependency have nothing to brand: skip the per-definition tuple.
 // Takes the whole state, not `KnownDepsAt<State>`: alias arguments are instantiated eagerly.
