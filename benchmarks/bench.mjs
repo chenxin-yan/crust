@@ -319,6 +319,8 @@ function environment(mode) {
 		XDG_CACHE_HOME: join(shipped, "cache"),
 		XDG_DATA_HOME: join(shipped, "data"),
 		XDG_CONFIG_HOME: join(shipped, "config"),
+		// Where Windows keeps all three.
+		LOCALAPPDATA: join(shipped, "cache"),
 	};
 	// The caller's settings must not decide what a table measures.
 	for (const name of [
