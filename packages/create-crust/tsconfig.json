@@ -1,5 +1,5 @@
 {
-	"extends": "../internal-config/tsconfig.base.json",
+	"extends": "../../tsconfig.base.json",
 	"compilerOptions": {
 		"declaration": false,
 		"isolatedDeclarations": false
