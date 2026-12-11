@@ -151,7 +151,8 @@ export type AppendArgsErrors<A extends ArgsDef, NewA extends ArgsDef> = [
 		: never;
 
 // Several arguments appended to none: `true` when `ValidateArgs` would brand none of them. Beyond
-// what `PlainFirstArg` asks of one argument, each name must be one literal not seen before, none
+// what `PlainFirstArg` asks of one argument, each name must be closed (a literal, or a union of
+// literals such as `"dest" | "output"`) and share no member with a name before it, none
 // may be `variadic` (its position is checked), and no required argument may follow an optional
 // one. An argument that may be either (a default beside `required`, a `required` that is not
 // exactly `true`) is left to `ValidateArgs`. A check added there needs its field excluded here.

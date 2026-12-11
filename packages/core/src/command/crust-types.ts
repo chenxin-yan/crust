@@ -229,7 +229,11 @@ type ExtensionProviders<E> = [E] extends [never]
 	: DefiningOf<E> extends { provide?: infer P extends ReadonlyArray<AnyContextInstance> }
 		? P
 		: [];
-type ExtensionOwnFlags<E> = [E] extends [never] ? NoKeys : ExtensionFlagDefsOf<E>;
+type ExtensionOwnFlags<E> = [E] extends [never]
+	? NoKeys
+	: DefiningOf<E> extends { _flagDefs?: FlagsDef }
+		? ExtensionFlagDefsOf<E>
+		: NoKeys;
 type ExtensionProvidedFlags<E> = ContextsOwnedFlags<ExtensionProviders<E>>;
 /** Flags of the Contexts an Extension's hooks use: every command parses them. */
 type ExtensionHookFlags<E> = [E] extends [never]
@@ -906,15 +910,8 @@ export type AfterExtend<
 // `InlineShape<ShapeOfBuilder<B>, CF>` gives, without first assembling `_recipeTypes.shape`
 // to take it apart again. Keep the two in step.
 type DirectInlineShape<B, CF extends FlagsDef> = [B] extends [never]
-	? CommandShape<
-			[],
-			keyof CF extends never ? NoKeys : MergeFlags<CF, NoKeys>,
-			NoKeys,
-			never,
-			NoKeys,
-			undefined,
-			true
-		>
+	? // A recipe that only throws: rare, so it takes the long way.
+		InlineShape<ShapeOfBuilder<never>, CF>
 	: B extends {
 				readonly _state: {
 					readonly args: infer SA extends ArgsDef;
