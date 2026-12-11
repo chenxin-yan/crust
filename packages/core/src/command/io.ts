@@ -28,7 +28,7 @@ export function processOutput(fd: 1 | 2): OutputSink {
 	}));
 }
 
-const streamState = Symbol("state");
+const streamState = /* @__PURE__ */ Symbol("state");
 
 /** What one OutputStream writes to. */
 interface StreamState {
@@ -58,26 +58,28 @@ export function rendersResult(stdout: OutputStream): boolean {
  * Every OutputStream's `write`, `isTTY` and `columns`, read-only as before: an invocation makes
  * four streams, and defining the three on each fresh callable cost more than the rest of its setup.
  */
-const outputStreamPrototype = {};
-Object.setPrototypeOf(outputStreamPrototype, Function.prototype);
-Object.defineProperties(outputStreamPrototype, {
-	write: {
-		get(this: { readonly [streamState]: StreamState }) {
-			return this[streamState].write;
+const outputStreamPrototype = /* @__PURE__ */ (() => {
+	const prototype = {};
+	Object.setPrototypeOf(prototype, Function.prototype);
+	Object.defineProperties(prototype, {
+		write: {
+			get(this: { readonly [streamState]: StreamState }) {
+				return this[streamState].write;
+			},
 		},
-	},
-	isTTY: {
-		get(this: { readonly [streamState]: StreamState }) {
-			return this[streamState].sink.isTTY === true;
+		isTTY: {
+			get(this: { readonly [streamState]: StreamState }) {
+				return this[streamState].sink.isTTY === true;
+			},
 		},
-	},
-	columns: {
-		get(this: { readonly [streamState]: StreamState }) {
-			return this[streamState].sink.columns;
+		columns: {
+			get(this: { readonly [streamState]: StreamState }) {
+				return this[streamState].sink.columns;
+			},
 		},
-	},
-});
-Object.freeze(outputStreamPrototype);
+	});
+	return Object.freeze(prototype);
+})();
 
 export function outputStream(
 	sink: OutputSink,

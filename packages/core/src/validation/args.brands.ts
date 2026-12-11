@@ -5,6 +5,7 @@ import type {
 	CollisionBrand,
 	DefName,
 	HasClosedNames,
+	IsClosedName,
 	KeysOfAnyBranch,
 	LocalValueBrand,
 	UnknownKeysBrand,
@@ -149,6 +150,41 @@ export type AppendArgsErrors<A extends ArgsDef, NewA extends ArgsDef> = [
 		? E
 		: never;
 
+// Several arguments appended to none: `true` when `ValidateArgs` would brand none of them. Beyond
+// what `PlainFirstArg` asks of one argument, each name must be one literal not seen before, none
+// may be `variadic` (its position is checked), and no required argument may follow an optional
+// one. An argument that may be either (a default beside `required`, a `required` that is not
+// exactly `true`) is left to `ValidateArgs`. A check added there needs its field excluded here.
+type IsPlainTuple<
+	T extends ReadonlyArray<ArgDef>,
+	Seen extends string = never,
+	AfterOpt extends boolean = false,
+> = T extends readonly [infer H extends ArgDef, ...infer R extends ReadonlyArray<ArgDef>]
+	? KeysOfAnyBranch<H> extends infer K
+		? [K] extends [KeysOfAnyBranch<ArgDef>]
+			? [K & ("schema" | "parse" | "variadic")] extends [never]
+				? ["choices" | "default"] extends [K]
+					? false
+					: ["required" | "default"] extends [K]
+						? false
+						: [H["name"] & Seen] extends [never]
+							? IsClosedName<H["name"]> extends true
+								? "required" extends K
+									? [H] extends [{ readonly required: true }]
+										? AfterOpt extends true
+											? false
+											: IsPlainTuple<R, Seen | H["name"]>
+										: false
+									: IsPlainTuple<R, Seen | H["name"], true>
+								: false
+							: false
+				: false
+			: false
+		: never
+	: T extends readonly []
+		? true
+		: false;
+
 // One argument appended to none, with only known fields and none of those that have a check of
 // their own, has no name to collide with and no position to break, whatever its `variadic`, so
 // `ValidateArgs` would find nothing. The checked fields are tested against the definition's own
@@ -165,7 +201,7 @@ type PlainFirstArg<A extends ArgsDef, NewA extends ArgsDef> = A extends readonly
 					: false
 				: false
 			: never
-		: false
+		: IsPlainTuple<NewA>
 	: false;
 
 type BranchArgsErrors<A extends ArgsDef, NewA extends ArgsDef> = NewA extends unknown

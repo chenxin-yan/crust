@@ -274,7 +274,9 @@ const coreKeys = <K extends string>(keys: Record<K, true>): ReadonlySet<string> 
 	new Set(Object.keys(keys));
 
 /** The keys every argument definition may hold that core reads. */
-export const CORE_ARG_KEYS: ReadonlySet<string> = coreKeys<CoreKeys<ArgDef, ArgExtras>>({
+export const CORE_ARG_KEYS: ReadonlySet<string> = /* @__PURE__ */ coreKeys<
+	CoreKeys<ArgDef, ArgExtras>
+>({
 	name: true,
 	type: true,
 	description: true,
@@ -289,7 +291,7 @@ export const CORE_ARG_KEYS: ReadonlySet<string> = coreKeys<CoreKeys<ArgDef, ArgE
 });
 
 /** The keys every flag definition may hold that core reads. */
-export const CORE_FLAG_KEYS: ReadonlySet<string> = coreKeys<
+export const CORE_FLAG_KEYS: ReadonlySet<string> = /* @__PURE__ */ coreKeys<
 	CoreKeys<FlagDef, FlagExtras & ValueFlagExtras>
 >({
 	type: true,
@@ -315,7 +317,7 @@ export const CORE_FLAG_KEYS: ReadonlySet<string> = coreKeys<
 });
 
 /** The command metadata keys core reads. */
-export const CORE_COMMAND_KEYS: ReadonlySet<string> = coreKeys<
+export const CORE_COMMAND_KEYS: ReadonlySet<string> = /* @__PURE__ */ coreKeys<
 	CoreKeys<CommandMeta, CommandExtras>
 >({
 	name: true,
