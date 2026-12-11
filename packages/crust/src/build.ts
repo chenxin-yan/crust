@@ -32,7 +32,7 @@ import { commandTreeLines, formatDuration, keptAllReason, stepLine } from "./bui
 import { installBytecodeLauncher } from "./bun-bytecode.ts";
 import { DEFINE_ENV_KEY, discoverLazyCommands, execBuild, execScriptBuild } from "./bundle.ts";
 import type { BundleSettings, LazyCommandModules } from "./bundle.ts";
-import { installCodeCacheLauncher } from "./code-cache.ts";
+import { codeCacheKeysOf, installCodeCacheLauncher } from "./code-cache.ts";
 import {
 	assertTargetsBuildableWithoutBun,
 	processOutput,
@@ -729,10 +729,14 @@ type SelectedCompilers = {
 	/** The compiler a binary embeds, as its step line names it; a runtime package embeds none. */
 	compiler?: string;
 	lazy: LazyDiscovery;
-	/** Stages the distribution with the compilers selected here; `lazyCommands` is keyed by entry path. */
+	/**
+	 * Stages the distribution with the compilers selected here; `lazyCommands` and
+	 * `codeCacheKeys` are keyed by entry path.
+	 */
 	stage: (
 		reports: Record<string, BuildReport> | undefined,
 		lazyCommands: ReadonlyMap<string, LazyCommandModules>,
+		codeCacheKeys: ReadonlyMap<string, ReadonlyMap<string, string>>,
 	) => Promise<Array<BuildArtifact>>;
 };
 
@@ -781,6 +785,7 @@ async function buildPackageBundle(
 	plan: BuildPlan,
 	runner: BuildRunner,
 	lazyCommands: LazyCommandModules | undefined,
+	codeCacheKeys: ReadonlyMap<string, string> | undefined,
 ): Promise<BundleOutput | undefined> {
 	const settings = withLazyCommands(plan, lazyCommands);
 	let codeCacheOff = !plan.codeCache ? "crust.codeCache is false" : undefined;
@@ -789,16 +794,20 @@ async function buildPackageBundle(
 	if (target === "node" && codeCacheOff === undefined) {
 		try {
 			await execScriptBuild(target, entry, outfile, settings, runner, true);
-			codeCacheOff = await installCodeCacheLauncher(outfile, async (launcherEntry) => {
-				await execScriptBuild(
-					"node",
-					launcherEntry,
-					outfile,
-					// Crust's own code: a project constant must not replace what the launcher reads.
-					{ ...plan, bunPlugins: [], external: [], define: {} },
-					runner,
-				);
-			});
+			codeCacheOff = await installCodeCacheLauncher(
+				outfile,
+				async (launcherEntry) => {
+					await execScriptBuild(
+						"node",
+						launcherEntry,
+						outfile,
+						// Crust's own code: a project constant must not replace what the launcher reads.
+						{ ...plan, bunPlugins: [], external: [], define: {} },
+						runner,
+					);
+				},
+				codeCacheKeys,
+			);
 		} catch (error) {
 			// The build below reports the entry's own errors.
 			codeCacheOff = `its code cache build failed (${failureLine(error)})`;
@@ -856,12 +865,20 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 		return {
 			snapshotRunner: runner,
 			lazy: { target, settings: plan, runner },
-			stage: (reports, lazyCommands) =>
+			stage: (reports, lazyCommands, codeCacheKeys) =>
 				runDistributeBuild(
 					plan,
 					{
 						execute: (entry, outfile) =>
-							buildPackageBundle(target, entry, outfile, plan, runner, lazyCommands.get(entry)),
+							buildPackageBundle(
+								target,
+								entry,
+								outfile,
+								plan,
+								runner,
+								lazyCommands.get(entry),
+								codeCacheKeys.get(entry),
+							),
 					},
 					io,
 					reports,
@@ -953,6 +970,8 @@ type PreparedEntries = {
 	reports: Record<string, BuildReport>;
 	/** By entry path: the command modules that load on first use. */
 	lazyCommands: Map<string, LazyCommandModules>;
+	/** By entry path: {@link codeCacheKeysOf} its Command Snapshot. */
+	codeCacheKeys: Map<string, Map<string, string>>;
 	/** Each command tree, printed once the outputs are. */
 	trees: Array<Array<string>>;
 };
@@ -970,7 +989,12 @@ async function prepareEntries(
 	{ snapshotRunner, lazy }: SelectedCompilers,
 ): Promise<PreparedEntries> {
 	const owners = new Map<string, ArtifactOwner>();
-	const prepared: PreparedEntries = { reports: {}, lazyCommands: new Map(), trees: [] };
+	const prepared: PreparedEntries = {
+		reports: {},
+		lazyCommands: new Map(),
+		codeCacheKeys: new Map(),
+		trees: [],
+	};
 	for (const { command, entryPath } of plan.entries) {
 		const entryOutDir = await mkdtemp(join(tmpdir(), "crust-artifacts-"));
 		try {
@@ -1003,6 +1027,7 @@ async function prepareEntries(
 			);
 			mergeEntryArtifacts(entryOutDir, plan.outDir, command, owners);
 			prepared.reports[command] = report;
+			prepared.codeCacheKeys.set(entryPath, codeCacheKeysOf(snapshot));
 			if (!plan.lazy) {
 				continue;
 			}
@@ -1245,7 +1270,11 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 		// validate: false skips the snapshots (and so the name check and hooks), not the bin validation above.
 		const prepared = plan.validate ? await prepareEntries(plan, io, compilers) : undefined;
 		const reports = prepared?.reports;
-		const artifacts = await compilers.stage(reports, prepared?.lazyCommands ?? new Map());
+		const artifacts = await compilers.stage(
+			reports,
+			prepared?.lazyCommands ?? new Map(),
+			prepared?.codeCacheKeys ?? new Map(),
+		);
 		// The previous stage is moved aside, not deleted, so a failed swap can put it back.
 		const previous = join(lockDir, "previous");
 		const hadStage = existsSync(stageDir);
