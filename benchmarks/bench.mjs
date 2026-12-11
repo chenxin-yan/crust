@@ -587,6 +587,7 @@ function comparison(startupTables, sizeRows, typeRows) {
 		return {
 			name,
 			cells: [name, before === undefined ? "n/a" : show(before), show(after), delta],
+			compared: difference !== undefined,
 			change:
 				difference === undefined || !changed(difference)
 					? undefined
@@ -674,18 +675,24 @@ function comparison(startupTables, sizeRows, typeRows) {
 	const count = (number, word) => `${number} ${word}${number === 1 ? "" : "s"}`;
 	const regressions = changes.filter((change) => change.worse).length;
 	const headers = ["", "base", "PR", "PR − base"];
+	// A measurement the base lacks was not compared, so it is not one that did not change.
+	const compared = all.filter((entry) => entry.compared).length;
+	const alone =
+		compared === all.length ? "" : ` ${all.length - compared} more have no base to compare with.`;
 	const summary =
-		changes.length === 0
-			? `No noticeable change in ${all.length} measurements.`
-			: `**${[
-					...(regressions === 0 ? [] : [`🔴 ${count(regressions, "regression")}`]),
-					...(regressions === changes.length
-						? []
-						: [`🟢 ${count(changes.length - regressions, "improvement")}`]),
-				].join(", ")}** in ${all.length} measurements.\n\n${table(
-					headers,
-					changes.map((change) => change.cells),
-				)}`;
+		compared === 0
+			? `Nothing to compare: the base gave no measurements. The PR's ${all.length} are below.`
+			: changes.length === 0
+				? `No noticeable change in ${compared} measurements.${alone}`
+				: `**${[
+						...(regressions === 0 ? [] : [`🔴 ${count(regressions, "regression")}`]),
+						...(regressions === changes.length
+							? []
+							: [`🟢 ${count(changes.length - regressions, "improvement")}`]),
+					].join(", ")}** in ${compared} measurements.${alone}\n\n${table(
+						headers,
+						changes.map((change) => change.cells),
+					)}`;
 	return `${summary}
 
 <details>
