@@ -910,15 +910,8 @@ export type AfterExtend<
 // `InlineShape<ShapeOfBuilder<B>, CF>` gives, without first assembling `_recipeTypes.shape`
 // to take it apart again. Keep the two in step.
 type DirectInlineShape<B, CF extends FlagsDef> = [B] extends [never]
-	? CommandShape<
-			[],
-			keyof CF extends never ? NoKeys : MergeFlags<CF, NoKeys>,
-			NoKeys,
-			never,
-			NoKeys,
-			undefined,
-			true
-		>
+	? // A recipe that only throws: rare, so it takes the long way.
+		InlineShape<ShapeOfBuilder<never>, CF>
 	: B extends {
 				readonly _state: {
 					readonly args: infer SA extends ArgsDef;
