@@ -350,6 +350,24 @@ describe("updateNotifier post-run hook", () => {
 		expect(exitCode).toBe(0);
 	}
 
+	it("keeps a completed command successful when the terminal probe throws", async () => {
+		const app = new Crust(pkgName, { version: "1.0.0" })
+			.extend(updateNotifier({ packageName: pkgName }))
+			.action(() => {});
+		const exitCode = await app.execute({
+			argv: [],
+			io: {
+				stderr: {
+					write() {},
+					get isTTY(): boolean {
+						throw new Error("closed terminal");
+					},
+				},
+			},
+		});
+		expect(exitCode).toBe(0);
+	});
+
 	describe("built-in cache adapter", () => {
 		it("rejects state written for another registry", async () => {
 			const publicRegistry = await createStoreCacheAdapter(pkgName, "https://registry.npmjs.org");

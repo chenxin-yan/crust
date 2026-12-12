@@ -85,7 +85,7 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> = /* @__PU
 					body: "--json prints the command's result as JSON on stdout (NDJSON for streaming commands). Other output goes to stderr; commands that declare an output schema print only the JSON.",
 				},
 			])
-			.renderer(async (ctx) => {
+			.renderer((ctx) => {
 				if (ctx.flags.json !== true) {
 					return undefined;
 				}
