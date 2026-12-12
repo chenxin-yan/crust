@@ -42,25 +42,26 @@ export interface VersionExtension {
 
 // The builder requires no metadata so one factory serves both overloads; the
 // `VersionExtension` annotation narrows omitted values to require root `version`.
-export const version: VersionExtension = /* @__PURE__ */ defineExtension("crust:version").factory(
-	(extension, value?: VersionValue, options: VersionOptions = {}) => {
-		const { format, short = "v" } = options;
-		const flags: VersionFlags = { version: short ? { ...versionFlag, short } : versionFlag };
-		return extension.flags(flags).handle(
-			"version",
-			(context) => {
-				const resolvedVersion =
-					// oxlint-disable-next-line typescript/no-non-null-assertion -- one `.factory()` callback returns one Extension type, so it cannot return an Extension that requires root `version` metadata when `value` is omitted and one that does not when it is given (that union is not assignable to the explicit-value overload); the `VersionExtension` overloads guarantee root `version` whenever `value` is omitted, the only path that reads it.
-					typeof value === "function" ? value() : (value ?? context.rootCommand.meta.version!);
-				const line =
-					format === "plain"
-						? resolvedVersion
-						: format
-							? format(resolvedVersion, context)
-							: `${context.rootCommand.meta.name} v${resolvedVersion}`;
-				context.stdout(line);
-			},
-			{ eager: true },
-		);
-	},
-);
+export const version: VersionExtension = /* @__PURE__ */ (() =>
+	defineExtension("crust:version").factory(
+		(extension, value?: VersionValue, options: VersionOptions = {}) => {
+			const { format, short = "v" } = options;
+			const flags: VersionFlags = { version: short ? { ...versionFlag, short } : versionFlag };
+			return extension.flags(flags).handle(
+				"version",
+				(context) => {
+					const resolvedVersion =
+						// oxlint-disable-next-line typescript/no-non-null-assertion -- one `.factory()` callback returns one Extension type, so it cannot return an Extension that requires root `version` metadata when `value` is omitted and one that does not when it is given (that union is not assignable to the explicit-value overload); the `VersionExtension` overloads guarantee root `version` whenever `value` is omitted, the only path that reads it.
+						typeof value === "function" ? value() : (value ?? context.rootCommand.meta.version!);
+					const line =
+						format === "plain"
+							? resolvedVersion
+							: format
+								? format(resolvedVersion, context)
+								: `${context.rootCommand.meta.name} v${resolvedVersion}`;
+					context.stdout(line);
+				},
+				{ eager: true },
+			);
+		},
+	))();

@@ -176,48 +176,49 @@ async function ask(
  * `execute()` where {@link canPrompt} is true, never under typed `run()`; elsewhere the
  * command's own errors, such as a missing required flag, apply.
  */
-export const prompts: ExtensionFactory = /* @__PURE__ */ defineExtension("crust:prompts")
-	.owns(
-		// A conditional the bundler folds, so a Crust-built bundle drops the checks it never runs.
-		typeof __CRUST_BUILT__ !== "undefined"
-			? {}
-			: { args: { prompt: validatePromptArg }, flags: { prompt: validatePromptFlag } },
-	)
-	.factory((extension) =>
-		extension.preRun((ctx) => async () => {
-			// Typed `run()` captures stderr, so it is never a terminal there.
-			if (!ctx.stderr.isTTY || !canPrompt()) {
-				return;
-			}
-			let gap = false;
-			for (const arg of ctx.command.args) {
-				// A positional argument cannot follow an omitted one, so asking for it could never
-				// bind; a list after `--` is bound apart from the positionals before it.
-				if (gap && arg.variadic !== "afterDoubleDash") {
-					continue;
+export const prompts: ExtensionFactory = /* @__PURE__ */ (() =>
+	defineExtension("crust:prompts")
+		.owns(
+			// A conditional the bundler folds, so a Crust-built bundle drops the checks it never runs.
+			typeof __CRUST_BUILT__ !== "undefined"
+				? {}
+				: { args: { prompt: validatePromptArg }, flags: { prompt: validatePromptFlag } },
+		)
+		.factory((extension) =>
+			extension.preRun((ctx) => async () => {
+				// Typed `run()` captures stderr, so it is never a terminal there.
+				if (!ctx.stderr.isTTY || !canPrompt()) {
+					return;
 				}
-				if (arg.prompt !== undefined && missing(ctx.sources.args[arg.name])) {
+				let gap = false;
+				for (const arg of ctx.command.args) {
+					// A positional argument cannot follow an omitted one, so asking for it could never
+					// bind; a list after `--` is bound apart from the positionals before it.
+					if (gap && arg.variadic !== "afterDoubleDash") {
+						continue;
+					}
+					if (arg.prompt !== undefined && missing(ctx.sources.args[arg.name])) {
+						await ask(
+							arg,
+							arg.prompt,
+							arg.variadic !== undefined,
+							(text) => ctx.bindText({ args: { [arg.name]: text } }, { validate: true }),
+							(value) => ctx.bindInput({ args: { [arg.name]: value } }),
+						);
+					}
+					gap ||= missing(ctx.sources.args[arg.name]);
+				}
+				for (const [name, flag] of Object.entries(ctx.command.flags)) {
+					if (flag.prompt === undefined || !missing(ctx.sources.flags[name])) {
+						continue;
+					}
 					await ask(
-						arg,
-						arg.prompt,
-						arg.variadic !== undefined,
-						(text) => ctx.bindText({ args: { [arg.name]: text } }, { validate: true }),
-						(value) => ctx.bindInput({ args: { [arg.name]: value } }),
+						flag,
+						flag.prompt,
+						flag.multiple === true,
+						(text) => ctx.bindText({ flags: { [name]: text } }, { validate: true }),
+						(value) => ctx.bindInput({ flags: { [name]: value } }),
 					);
 				}
-				gap ||= missing(ctx.sources.args[arg.name]);
-			}
-			for (const [name, flag] of Object.entries(ctx.command.flags)) {
-				if (flag.prompt === undefined || !missing(ctx.sources.flags[name])) {
-					continue;
-				}
-				await ask(
-					flag,
-					flag.prompt,
-					flag.multiple === true,
-					(text) => ctx.bindText({ flags: { [name]: text } }, { validate: true }),
-					(value) => ctx.bindInput({ flags: { [name]: value } }),
-				);
-			}
-		}),
-	);
+			}),
+		))();

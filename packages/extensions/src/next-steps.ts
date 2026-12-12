@@ -79,19 +79,20 @@ function isTextStep(args: AddArguments): args is [text: string, description?: st
 	return typeof args[0] === "string";
 }
 
-const nextStepsContext = /* @__PURE__ */ defineContext("nextSteps").setup(() => {
-	const steps: Array<NextStep> = [];
-	const next: NextSteps = {
-		add: (...args: AddArguments) =>
-			void steps.push(
-				isTextStep(args)
-					? { command: args[0], description: args[1] }
-					: { command: args[0], input: args[1], description: args[2] },
-			),
-	};
-	addedSteps.set(next, steps);
-	return next;
-});
+const nextStepsContext = /* @__PURE__ */ (() =>
+	defineContext("nextSteps").setup(() => {
+		const steps: Array<NextStep> = [];
+		const next: NextSteps = {
+			add: (...args: AddArguments) =>
+				void steps.push(
+					isTextStep(args)
+						? { command: args[0], description: args[1] }
+						: { command: args[0], input: args[1], description: args[2] },
+				),
+		};
+		addedSteps.set(next, steps);
+		return next;
+	}))();
 
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
@@ -114,8 +115,8 @@ export const nextSteps: ExtensionFactory<
 	[],
 	never,
 	{ nextSteps: NextSteps }
-> = /* @__PURE__ */ defineExtension("crust:next-steps").factory(
-	(extension, options: NextStepsOptions = {}) =>
+> = /* @__PURE__ */ (() =>
+	defineExtension("crust:next-steps").factory((extension, options: NextStepsOptions = {}) =>
 		extension
 			.use(nextStepsContext)
 			.provide(nextStepsContext())
@@ -157,4 +158,4 @@ export const nextSteps: ExtensionFactory<
 					}
 				}
 			}),
-);
+	))();

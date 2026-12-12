@@ -74,8 +74,8 @@ const flushHeld = /* @__PURE__ */ new WeakMap<ExtensionContext, () => void>();
  *
  * @see https://crustjs.com/docs/modules/extensions/json
  */
-export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
-	/* @__PURE__ */ defineExtension("crust:json").factory((extension) =>
+export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> = /* @__PURE__ */ (() =>
+	defineExtension("crust:json").factory((extension) =>
 		extension
 			.flags(jsonFlags)
 			.sections(() => [
@@ -174,4 +174,4 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> =
 				};
 			})
 			.postRun((ctx) => flushHeld.get(ctx)?.()),
-	);
+	))();

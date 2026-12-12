@@ -1140,11 +1140,14 @@ export class Crust<
 		const entry = handles.get(block(groupHandle(handles, this, { title, commands: [] })));
 		// The types admit a handle of another block, or a look-alike such as a Proxy of a handle.
 		if (!entry) {
-			throw new CrustError(
-				"DEFINITION",
-				`Group "${title}" block must return the group builder it received or one its calls returned`,
-				{ subject: "command", name: this.node.meta.name, reason: "foreign-group-handle" },
-			);
+			if (typeof __CRUST_BUILT__ === "undefined") {
+				throw new CrustError(
+					"DEFINITION",
+					`Group "${title}" block must return the group builder it received or one its calls returned`,
+					{ subject: "command", name: this.node.meta.name, reason: "foreign-group-handle" },
+				);
+			}
+			throw new Error(`Invalid group "${title}"`);
 		}
 		const { builder, group } = entry;
 		const names = "commands" in group ? group.commands : group.flags;

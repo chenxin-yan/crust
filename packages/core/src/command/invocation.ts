@@ -87,19 +87,21 @@ export interface ExtendedInvocation {
 }
 
 function freezeNode(node: CommandNode): void {
-	Object.freeze(node);
-	Object.freeze(node.localFlags);
-	Object.freeze(node.ownedFlags);
-	Object.freeze(node.effectiveFlags);
 	rememberFlagEntries(node.effectiveFlags);
-	// Section objects are already frozen during normalization.
-	if (node.meta.sections) {
-		Object.freeze(node.meta.sections);
+	if (typeof __CRUST_BUILT__ === "undefined") {
+		Object.freeze(node);
+		Object.freeze(node.localFlags);
+		Object.freeze(node.ownedFlags);
+		Object.freeze(node.effectiveFlags);
+		// Section objects are already frozen during normalization.
+		if (node.meta.sections) {
+			Object.freeze(node.meta.sections);
+		}
+		Object.freeze(node.meta);
+		Object.freeze(node.contexts);
+		Object.freeze(node.extensions);
+		Object.freeze(node.args);
 	}
-	Object.freeze(node.meta);
-	Object.freeze(node.contexts);
-	Object.freeze(node.extensions);
-	Object.freeze(node.args);
 }
 
 const preparedInvocations = /* @__PURE__ */ new WeakMap<CommandNode, PreparedInvocation>();

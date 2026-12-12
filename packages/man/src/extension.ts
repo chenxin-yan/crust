@@ -15,33 +15,32 @@ export interface ManOptions {
 }
 
 /** Adds build-time mdoc generation: one page per visible command, as `git-commit(1)`. */
-export const man: ExtensionFactory<[options?: ManOptions]> = /* @__PURE__ */ defineExtension(
-	MAN,
-).factory((extension, options = {}) => {
-	// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built
-	// bundle fold this and drop the page renderer. A conditional, not an early return, which a
-	// bundler does not follow.
-	return typeof __CRUST_BUILT__ !== "undefined"
-		? extension
-		: extension.build(async ({ snapshot }) => {
-				const section = options.section ?? 1;
-				const pages: Array<BuildFile> = [];
-				for (const { command, parent } of walkCommandDocumentation(
-					buildCommandDocumentation(snapshot),
-				)) {
-					const name = manPageName(command);
-					const where = parent ? ` (command "${command.path.slice(1).join(" ")}")` : "";
-					// The page is installed as `man <name>`, and the name is a filename segment.
-					if (!isInstalledCommandName(name)) {
-						throw new Error(
-							`Manual name "${name}"${where} is not a valid command name: use ${INSTALLED_COMMAND_NAME_RULE}.`,
-						);
+export const man: ExtensionFactory<[options?: ManOptions]> = /* @__PURE__ */ (() =>
+	defineExtension(MAN).factory((extension, options = {}) => {
+		// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built
+		// bundle fold this and drop the page renderer. A conditional, not an early return, which a
+		// bundler does not follow.
+		return typeof __CRUST_BUILT__ !== "undefined"
+			? extension
+			: extension.build(async ({ snapshot }) => {
+					const section = options.section ?? 1;
+					const pages: Array<BuildFile> = [];
+					for (const { command, parent } of walkCommandDocumentation(
+						buildCommandDocumentation(snapshot),
+					)) {
+						const name = manPageName(command);
+						const where = parent ? ` (command "${command.path.slice(1).join(" ")}")` : "";
+						// The page is installed as `man <name>`, and the name is a filename segment.
+						if (!isInstalledCommandName(name)) {
+							throw new Error(
+								`Manual name "${name}"${where} is not a valid command name: use ${INSTALLED_COMMAND_NAME_RULE}.`,
+							);
+						}
+						pages.push({
+							path: `man/${name}.${section}`,
+							content: renderCommandPage(command, parent, section),
+						});
 					}
-					pages.push({
-						path: `man/${name}.${section}`,
-						content: renderCommandPage(command, parent, section),
-					});
-				}
-				return pages;
-			});
-});
+					return pages;
+				});
+	}))();

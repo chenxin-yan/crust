@@ -76,8 +76,13 @@ describe("finished Bun/Node bundle with the build marker", () => {
 			source: ENTRY_SOURCE,
 			target: "bun",
 			define: { __CRUST_BUILT__: "true" },
-			// The last is a definition check TypeScript also makes.
-			absent: ["CRUST_INTERNAL_SNAPSHOT_PATH", "build-report.json", "omit the key instead"],
+			// Build-time definition checks compiled out when `__CRUST_BUILT__` is defined.
+			absent: [
+				"CRUST_INTERNAL_SNAPSHOT_PATH",
+				"build-report.json",
+				"omit the key instead",
+				"must return the group builder it received",
+			],
 		});
 
 		const snapshotPath = join(dirname(path), "marked-snapshot.json");
@@ -86,6 +91,46 @@ describe("finished Bun/Node bundle with the build marker", () => {
 		expect(exitCode).toBe(0);
 		expect(stdout).toContain("action ran");
 		expect(existsSync(snapshotPath)).toBe(false);
+	});
+
+	it("rejects a command whose required Extension was not installed at runtime", () => {
+		const { path } = bundleBudget({
+			name: "marked-missing-extension",
+			source: `import { Crust, defineExtension } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+const guard = defineExtension("guard").preRun(() => { throw new Error("denied"); });
+await new Crust("cli")
+	.command("child", (cmd) => cmd.use(guard).action(({ stdout }) => stdout("unexpected")))
+	.execute({ argv: ["child"] });`,
+			target: "bun",
+			define: { __CRUST_BUILT__: "true" },
+		});
+		const result = spawnSync("bun", [path], { encoding: "utf8", timeout: 30_000 });
+		expect(result.status).toBe(1);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain(
+			'uses Extension "guard", which the application does not extend',
+		);
+	});
+
+	it("keeps argument and flag choices private after registration", () => {
+		const { path } = bundleBudget({
+			name: "marked-choices",
+			source: `import { Crust } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+const choices = ["safe"];
+const app = new Crust("cli")
+	.args({ name: "mode", type: "string", choices })
+	.flags({ format: { type: "string", choices } })
+	.action(() => {});
+choices.push("late");
+for (const input of [{ args: { mode: "safe" }, flags: { format: "safe" } }, { args: { mode: "late" } }, { flags: { format: "late" } }]) {
+	console.log((await app.run([], input)).status);
+}`,
+			target: "bun",
+			define: { __CRUST_BUILT__: "true" },
+		});
+		const result = spawnSync("bun", [path], { encoding: "utf8", timeout: 30_000 });
+		expect(result.stderr).toBe("");
+		expect(result.stdout).toBe("completed\nfailed\nfailed\n");
 	});
 
 	it("compiles out the Extension builder's definition checks", () => {
