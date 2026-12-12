@@ -19,23 +19,6 @@ function uniqueName(names: ReadonlySet<string>, base: string): string {
 	return name;
 }
 
-function isFunctionConstructor(callee: AnyNode): boolean {
-	if (callee.type === "Identifier") {
-		return callee.name === "Function";
-	}
-	if (
-		callee.type !== "MemberExpression" ||
-		callee.object.type !== "Identifier" ||
-		callee.object.name !== "globalThis"
-	) {
-		return false;
-	}
-	const { property } = callee;
-	return callee.computed
-		? property.type === "Literal" && property.value === "Function"
-		: property.type === "Identifier" && property.name === "Function";
-}
-
 function rewriteLauncherSyntax(
 	code: string,
 	rewriteDynamicImport: boolean,
@@ -53,18 +36,33 @@ function rewriteLauncherSyntax(
 	const edits: Array<Extract<AnyNode, { type: "MetaProperty" | "ImportExpression" }>> = [];
 	const pending: Array<AnyNode> = [program];
 	for (let node = pending.pop(); node; node = pending.pop()) {
+		// A constructor can be passed around before it compiles code. Check the reference,
+		// not just calls. Reading Function.prototype alone does not capture the constructor.
+		if (
+			rewriteDynamicImport &&
+			node.type === "MemberExpression" &&
+			!node.computed &&
+			node.object.type === "Identifier" &&
+			node.object.name === "Function" &&
+			node.property.type === "Identifier" &&
+			node.property.name === "prototype"
+		) {
+			continue;
+		}
 		if (node.type === "Identifier") {
 			names.add(node.name);
+		} else if (
+			rewriteDynamicImport &&
+			node.type === "MemberExpression" &&
+			node.computed &&
+			node.property.type === "Literal" &&
+			typeof node.property.value === "string"
+		) {
+			names.add(node.property.value);
 		} else if (node.type === "MetaProperty" && node.meta.name === "import") {
 			edits.push(node);
 		} else if (rewriteDynamicImport && node.type === "ImportExpression") {
 			edits.push(node);
-		} else if (
-			rewriteDynamicImport &&
-			(node.type === "CallExpression" || node.type === "NewExpression") &&
-			isFunctionConstructor(node.callee)
-		) {
-			return { reason: "it constructs code with Function()" };
 		}
 		for (const value of Object.values(node)) {
 			for (const child of Array.isArray(value) ? value : [value]) {
@@ -75,8 +73,8 @@ function rewriteLauncherSyntax(
 		}
 	}
 	// Code evaluated later may import modules, but isn't part of this syntax tree.
-	if (rewriteDynamicImport && names.has("eval")) {
-		return { reason: "it references eval" };
+	if (rewriteDynamicImport && (names.has("eval") || names.has("Function"))) {
+		return { reason: "it references eval or Function" };
 	}
 	const metaName = uniqueName(names, "__crustImportMeta");
 	let importName: string | undefined;
@@ -346,7 +344,10 @@ if (useCache) {
 		if (after.ino === before.ino && after.size === before.size && after.ctimeMs === before.ctimeMs) cache = openCodeCache(after);
 	} catch {}
 }
-const script = new (process.getBuiltinModule("node:vm").Script)(source, { filename, cachedData: cache?.data });
+// Runtime-generated source has no build-time AST. Let Node resolve imports in it rather
+// than failing with ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING.
+const vm = process.getBuiltinModule("node:vm");
+const script = new vm.Script(source, { filename, cachedData: cache?.data, importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
 if (cache?.write || (cache?.data !== undefined && script.cachedDataRejected)) {
 	process.once("exit", () => {
 		try {
