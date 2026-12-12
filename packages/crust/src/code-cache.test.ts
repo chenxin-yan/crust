@@ -30,6 +30,8 @@ describe("toScriptBody", () => {
 		`new Function('return import("node:os")')()`,
 		`new globalThis.Function('s', 'return import(s)')('node:os')`,
 		`const F = Function; new F('s', 'return import(s)')('node:os')`,
+		`Function.call(null, 'return import("node:os")')()`,
+		`obj[eval]`,
 		`const { Function: F } = globalThis; F('return import("node:os")')()`,
 		`const F = global["Function"]; new F('return import("node:os")')()`,
 		`const g = globalThis; const F = g.Function; F('return import("node:os")')()`,
@@ -42,10 +44,16 @@ describe("toScriptBody", () => {
 	});
 
 	it("keeps the cache for data properties named Function or eval", () => {
-		const source = `const token = { Function: 26, eval: 27 };
+		const source = `const token = { Function: 26, eval: 27, Literal: 28 };
 			const runtime = globalThis;
-			console.log(runtime.Bun, token.Function, token["eval"], await import("node:os"));`;
+			console.log(runtime.Bun, runtime.token, token.Literal, token.Function, token["eval"], await import("node:os"));`;
 		expect(toScriptBody(source)).toMatchObject({ hasDynamicImport: true });
+	});
+
+	it("reserves member receivers and rewrites imports in computed keys", () => {
+		expect(toScriptBody("__crustImport[await import('node:os')];")).toMatchObject({
+			body: expect.stringContaining("__crustImport[await __crustImport1('node:os')]"),
+		});
 	});
 
 	it("keeps the cache for ordinary prototype reads", () => {

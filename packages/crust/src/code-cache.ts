@@ -33,6 +33,7 @@ function rewriteLauncherSyntax(
 	}
 	// Acorn decodes escapes in identifiers, and sees imports even across comments.
 	const names = new Set<string>();
+	const possibleRebindings = new Set<string>();
 	const objectLiterals = new Set<string>();
 	const generatorReceivers = new Set<string>();
 	const edits: Array<Extract<AnyNode, { type: "MetaProperty" | "ImportExpression" }>> = [];
@@ -44,6 +45,7 @@ function rewriteLauncherSyntax(
 			node.id.type === "Identifier" &&
 			node.init?.type === "ObjectExpression"
 		) {
+			names.add(node.id.name);
 			objectLiterals.add(node.id.name);
 			pending.push(node.init);
 			continue;
@@ -69,19 +71,28 @@ function rewriteLauncherSyntax(
 			if (key === "prototype" && object.type === "Identifier" && object.name === "Function") {
 				continue;
 			}
-			if (key === "eval" || key === "Function") {
-				if (object.type === "Identifier") {
+			const generator = key === "eval" || key === "Function";
+			if (object.type === "Identifier") {
+				// A member read reserves the name but cannot rebind its receiver.
+				names.add(object.name);
+				if (generator) {
 					generatorReceivers.add(object.name);
-				} else if (object.type === "ObjectExpression") {
-					pending.push(object);
-				} else {
-					names.add(key);
 				}
-				continue;
+			} else if (generator && object.type !== "ObjectExpression") {
+				names.add(key);
+			} else {
+				pending.push(object);
 			}
+			if (node.computed) {
+				pending.push(property);
+			}
+			continue;
 		}
 		if (node.type === "Identifier") {
 			names.add(node.name);
+			if (rewriteDynamicImport) {
+				possibleRebindings.add(node.name);
+			}
 		} else if (node.type === "MetaProperty" && node.meta.name === "import") {
 			edits.push(node);
 		} else if (rewriteDynamicImport && node.type === "ImportExpression") {
@@ -97,11 +108,8 @@ function rewriteLauncherSyntax(
 	}
 	// Without scope analysis, another occurrence could reassign or shadow the object.
 	const mayCapture = [...generatorReceivers].some(
-		(name) => !objectLiterals.has(name) || names.has(name),
+		(name) => !objectLiterals.has(name) || possibleRebindings.has(name),
 	);
-	for (const name of objectLiterals) {
-		names.add(name);
-	}
 	if (rewriteDynamicImport && (mayCapture || names.has("eval") || names.has("Function"))) {
 		return { reason: "it references eval or Function" };
 	}
