@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { bagOf, defined, lineSink, messageOf, unwrap } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
-import { defineExtension, withDefaults } from "../api/extension.ts";
+import { defineExtension } from "../api/extension.ts";
 import type {
 	AnyExtension,
 	ExtensionBuilder,
@@ -26,7 +26,7 @@ import type { BuilderState } from "./crust-types.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "./crust.ts";
 import type { CommandGroupBuilder } from "./group.ts";
-import { bindText, bindInput } from "./input-binding.ts";
+import { bindDefaults, bindText, bindInput } from "./input-binding.ts";
 import { unknownCommand } from "./router.ts";
 import { run as runApp } from "./run-invocation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
@@ -926,7 +926,7 @@ function defaultsApp(...extensions: Array<ExtensionBuilder>) {
 }
 
 const supplying = (id: string, defaults: ExtensionDefaults) =>
-	withDefaults(defineExtension(id), () => defaults);
+	defineExtension(id).defaults((ctx) => bindDefaults(ctx, defaults));
 
 function recordingApp(bind: (ctx: ExtensionContext) => void = () => {}) {
 	const seen: Array<ExtensionContext["sources"]> = [];
@@ -1631,6 +1631,16 @@ describe("Extension named hooks", () => {
 	});
 
 	describe("defaults", () => {
+		it("rejects stored values supplied after the defaults phase", async () => {
+			const extension = defineExtension("late")
+				.defaults(() => {})
+				.preRun((ctx) => bindDefaults(ctx, { flags: { region: "eu" } }));
+			expect(await runApp(defaultsApp(extension).app, [])).toMatchObject({
+				status: "failed",
+				error: expect.any(TypeError),
+			});
+		});
+
 		it("supplies values by name as text: a number or boolean as its text, a list for a repeatable flag", async () => {
 			const { app } = defaultsApp(
 				supplying("last-used", {
@@ -1692,7 +1702,7 @@ describe("Extension named hooks", () => {
 			const order: Array<string> = [];
 			const gate = defineExtension("gate").preRun(() => void order.push("preRun"));
 			const source = (id: string) =>
-				withDefaults(defineExtension(id), () => void order.push(`defaults ${id}`));
+				defineExtension(id).defaults(() => void order.push(`defaults ${id}`));
 			const configure = defineExtension("configure")
 				.flags({ info: { type: "boolean" } })
 				.handle("info", () => void order.push("info"))
@@ -1739,7 +1749,7 @@ describe("Extension named hooks", () => {
 
 		it("keeps a positional a later hook binds itself, whichever is listed first", async () => {
 			const stored = supplying("stored", { args: { src: "stored" } });
-			const direct = withDefaults(defineExtension("direct"), (ctx) => {
+			const direct = defineExtension("direct").defaults((ctx) => {
 				bindText(ctx, { args: { src: "direct" } });
 			});
 			for (const extensions of [

@@ -1,6 +1,7 @@
 import { contextRuntimeIn, definingOf } from "../api/context-keys.ts";
 import type { AnyContextInstance } from "../api/context.ts";
 import { bindings } from "../api/extension-keys.ts";
+import type { Binding } from "../api/extension-keys.ts";
 import type {
 	ExtensionDefaults,
 	ExtensionSetupContext,
@@ -550,7 +551,7 @@ export function extensionHooks(
 ): InvocationHooks {
 	const { rootNode, extensions } = prepared;
 	// `bindInput` and `bindText` add to this; hooks and `terminal()` read it live.
-	const state = { command: route.command, parsed };
+	const state: Binding = { command: route.command, parsed };
 	const hints: InvocationHooks["hints"] = [];
 	const resolvedNode = route.command;
 	// Setups register cleanup only while they run; one shared object keeps per-invocation
@@ -643,8 +644,18 @@ export function extensionHooks(
 			if (!resolvedNode.run) {
 				return undefined;
 			}
-			if (prepared.defaults) {
-				yield* prepared.defaults.apply(prepared.defaults.hooks, extensionContext(), state, hints);
+			if (prepared.defaultsExtensions?.length) {
+				state.defaults = { hints };
+				try {
+					for (const extension of prepared.defaultsExtensions) {
+						if (extension.hooks.defaults) {
+							yield* awaited(extension.hooks.defaults(extensionContext()));
+						}
+					}
+					state.defaults.positionals?.commit();
+				} finally {
+					state.defaults = undefined;
+				}
 			}
 			// Every check passes before what a hook left for afterwards, such as a question.
 			const afterChecks: Array<() => Awaitable<void>> = [];

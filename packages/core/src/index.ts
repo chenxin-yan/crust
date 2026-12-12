@@ -42,8 +42,8 @@ export type {
 	UsedContexts,
 	UseSource,
 } from "./api/extension.ts";
-export { defineExtension, withDefaults } from "./api/extension.ts";
-export { bindInput, bindText } from "./command/input-binding.ts";
+export { defineExtension } from "./api/extension.ts";
+export { bindDefaults, bindInput, bindText } from "./command/input-binding.ts";
 export { defineArg, defineFlag } from "./api/flags.ts";
 export type { UnnamedArgDef } from "./api/flags.ts";
 

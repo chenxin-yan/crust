@@ -38,6 +38,24 @@ console.log(outcome.status, outcome.result.status, outcome.result.error.message)
 	expect(result.stdout).toMatch(/^completed failed .*this copy of @crustjs\/core/);
 });
 
+it("rejects binding helpers from another copy of Core", () => {
+	const source = `import { Crust, defineExtension, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+import { bindDefaults, bindInput, bindText } from ${JSON.stringify(join(copyDir, "dist/index.js"))};
+for (const bind of [bindDefaults, bindInput, bindText]) {
+	const extension = defineExtension("foreign").defaults(ctx => bind(ctx, {}));
+	const outcome = await run(new Crust("app").extend(extension).action(() => {}), []);
+	console.log(outcome.status, outcome.error.message);
+}`;
+	const result = spawnSync("node", ["--input-type=module", "--eval", source], {
+		encoding: "utf8",
+		timeout: 10_000,
+	});
+	expect(result.status).toBe(0);
+	expect(result.stdout).toBe(
+		"failed Pass the original hook context from this copy of @crustjs/core\n".repeat(3),
+	);
+});
+
 describe("a Context defined by another copy of Core", () => {
 	it.each([false, true])(
 		"is refused by .provide() and by the provide option (built: %s)",

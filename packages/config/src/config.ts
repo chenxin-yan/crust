@@ -1,6 +1,6 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
 
-import { CrustError, defineCommand, defineExtension, withDefaults } from "@crustjs/core";
+import { bindDefaults, CrustError, defineCommand, defineExtension } from "@crustjs/core";
 import type {
 	CommandDefinition,
 	Extension,
@@ -662,7 +662,7 @@ export function defineConfig<
 		});
 		// No file is read, and none can fail, for a command whose config flags the run gave.
 		if (wanted.length === 0) {
-			return undefined;
+			return;
 		}
 		const read = await readFiles((line) => ctx.stderr(line));
 		const flags: Record<string, string | Array<string>> = {};
@@ -689,7 +689,7 @@ export function defineConfig<
 				flags[flagName] = word;
 			}
 		}
-		return hints ? { flags, hints: { flags: hints } } : { flags };
+		bindDefaults(ctx, hints ? { flags, hints: { flags: hints } } : { flags });
 	};
 
 	const where = [
@@ -702,25 +702,26 @@ export function defineConfig<
 			? ""
 			: ` (${inUser(key) ? userName : projectName} only)`;
 	const width = Math.max(0, ...keys.map((key) => key.length));
-	const configExtension = defineExtension(`crust:config:${name}`)
+	const extension = defineExtension(`crust:config:${name}`)
 		.owns({ flags: { config: { shared: true } } })
-		.setup(startRun);
-	// Only when the action will run, so `--help` reads no file, and after every setup, so what
-	// `--input` gave and where a `-C` flag went are settled, whatever the `.extend()` order.
-	const extension = withDefaults(configExtension, fromFilesFor).sections(() => [
-		{
-			command: [],
-			title: "Configuration",
-			body: [
-				`A flag for a setting that the run does not give takes its environment variable, then ${where.join(", then ")}, then its default.`,
-				...Object.entries(settings)
-					.filter(([, def]) => !def.hidden)
-					.map(([key, def]) =>
-						`${key.padEnd(width)}  ${formatDescription({ description: def.description, default: def.default, choices: def.choices, env: def.env })}${only(key)}`.trimEnd(),
-					),
-			].join("\n"),
-		},
-	]);
+		.setup(startRun)
+		// Only when the action will run, so `--help` reads no file, and after every setup, so what
+		// `--input` gave and where a `-C` flag went are settled, whatever the `.extend()` order.
+		.defaults(fromFilesFor)
+		.sections(() => [
+			{
+				command: [],
+				title: "Configuration",
+				body: [
+					`A flag for a setting that the run does not give takes its environment variable, then ${where.join(", then ")}, then its default.`,
+					...Object.entries(settings)
+						.filter(([, def]) => !def.hidden)
+						.map(([key, def]) =>
+							`${key.padEnd(width)}  ${formatDescription({ description: def.description, default: def.default, choices: def.choices, env: def.env })}${only(key)}`.trimEnd(),
+						),
+				].join("\n"),
+			},
+		]);
 
 	const configCommand = () => {
 		const key = {

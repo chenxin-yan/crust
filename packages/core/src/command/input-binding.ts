@@ -1,13 +1,6 @@
 import { bindings } from "../api/extension-keys.ts";
 import type { Binding } from "../api/extension-keys.ts";
-import type {
-	BindTextInput,
-	ExtensionContext,
-	ExtensionDefaults,
-	ExtensionSetupContext,
-	ExtensionData,
-} from "../api/extension.ts";
-import type { ArgvParseResult } from "../parsing/parser.ts";
+import type { BindTextInput, ExtensionContext, ExtensionDefaults } from "../api/extension.ts";
 import { validateBoundSchemas } from "../parsing/schema.ts";
 import {
 	bindStructuredInput,
@@ -15,7 +8,6 @@ import {
 	mergeConvertedInput,
 } from "../parsing/structured.ts";
 import type { RunInputPayload } from "../types.ts";
-import type { CommandNode } from "./node.ts";
 
 function bindingOf(context: ExtensionContext): Binding | null {
 	const state = bindings.get(context);
@@ -113,69 +105,62 @@ async function validateAndBind(context: ExtensionContext, input: BindTextInput):
 	state.parsed = mergeConvertedInput(state.parsed, converted);
 }
 
-export type DefaultsHook = NonNullable<ExtensionData["hooks"]["defaults"]>;
-
-export function* applyDefaults(
-	hooks: ReadonlyArray<DefaultsHook>,
-	context: ExtensionSetupContext,
-	state: Binding,
-	hints: Array<NonNullable<ExtensionDefaults["hints"]>>,
-): Generator<unknown, void, ExtensionDefaults | void> {
-	// Arguments are bound once every hook has returned: a positional cannot follow an
-	// omitted one, and two hooks may each supply one of a pair, in either order.
-	const args = new Map<string, NonNullable<RunInputPayload["args"]>[string]>();
-	for (const hook of hooks) {
-		const defaults = yield hook(context);
-		if (!defaults) {
-			continue;
-		}
-		if (defaults.hints) {
-			hints.push(defaults.hints);
-		}
-		const unset = unsetDefaults(state.command, state.parsed, defaults);
-		state.parsed = bindStructuredInput(state.command, state.parsed, { flags: unset.flags }, true);
-		for (const [name, value] of Object.entries(unset.args ?? {})) {
-			// The first listed wins.
-			if (!args.has(name)) {
-				args.set(name, value);
-			}
-		}
+/**
+ * Supply stored values and hints during an Extension's `defaults` hook. Only declared keys
+ * with no explicit value are filled. The first supplied value for each key wins.
+ */
+export function bindDefaults(context: ExtensionContext, defaults: ExtensionDefaults): void {
+	const state = bindingOf(context);
+	if (!state?.defaults) {
+		throw new TypeError("bindDefaults() must be called during a defaults hook");
 	}
-	// Checked again: a later hook may have bound one of them itself meanwhile.
-	const unset = [...args].filter(([name]) => {
-		const source = state.parsed.sources.args[name];
-		return source === undefined || source === "default";
-	});
-	if (unset.length > 0) {
-		state.parsed = bindStructuredInput(
-			state.command,
-			state.parsed,
-			{ args: Object.fromEntries(unset) },
-			true,
+	if (defaults.hints) {
+		state.defaults.hints.push(defaults.hints);
+	}
+	if (defaults.flags) {
+		const flags = unsetDefaultValues(
+			defaults.flags,
+			(name) => Object.hasOwn(state.command.effectiveFlags, name),
+			state.parsed.sources.flags,
 		);
+		state.parsed = bindStructuredInput(state.command, state.parsed, { flags }, true);
+	}
+	if (defaults.args) {
+		(state.defaults.positionals ??= positionalDefaults(state)).add(defaults.args);
 	}
 }
 
-/**
- * The values a `defaults` hook returned that the command takes and that have no value yet or only
- * their default, as text: anything the run gave, or an earlier hook bound, wins.
- */
-function unsetDefaults(
-	command: CommandNode,
-	parsed: ArgvParseResult,
-	defaults: ExtensionDefaults,
-): RunInputPayload {
+// Two hooks may supply consecutive positionals in either order. Convert the complete
+// prefix once, after any explicit bindings by later hooks have taken precedence.
+function positionalDefaults(state: Binding) {
+	const args = new Map<string, NonNullable<RunInputPayload["args"]>[string]>();
 	return {
-		args: unsetDefaultValues(
-			defaults.args,
-			(name) => command.args.some((arg) => arg.name === name),
-			parsed.sources.args,
-		),
-		flags: unsetDefaultValues(
-			defaults.flags,
-			(name) => Object.hasOwn(command.effectiveFlags, name),
-			parsed.sources.flags,
-		),
+		add(values: ExtensionDefaults["args"]) {
+			const unset = unsetDefaultValues(
+				values,
+				(name) => state.command.args.some((arg) => arg.name === name),
+				state.parsed.sources.args,
+			);
+			for (const [name, value] of Object.entries(unset)) {
+				if (!args.has(name)) {
+					args.set(name, value);
+				}
+			}
+		},
+		commit() {
+			const unset = [...args].filter(([name]) => {
+				const source = state.parsed.sources.args[name];
+				return source === undefined || source === "default";
+			});
+			if (unset.length > 0) {
+				state.parsed = bindStructuredInput(
+					state.command,
+					state.parsed,
+					{ args: Object.fromEntries(unset) },
+					true,
+				);
+			}
+		},
 	};
 }
 

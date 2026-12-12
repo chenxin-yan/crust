@@ -18,7 +18,7 @@ const repoRoot = resolve(import.meta.dirname, "../../..");
 const corePkg = resolve(import.meta.dirname, "..");
 const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 
-const CONSUMER_SOURCE = `import { Crust, at, run, runCommand, defineCommand, defineContext, defineExtension, defineFlag, type AnyCrust } from "@crustjs/core";
+const CONSUMER_SOURCE = `import { Crust, at, run, runCommand, bindText, bindInput, bindDefaults, defineCommand, defineContext, defineExtension, defineFlag, type AnyCrust } from "@crustjs/core";
 import type { CommandInputSchema } from "@crustjs/core/tooling";
 
 // Loads the tooling entry point's declarations, which are checked with and without exactOptionalPropertyTypes.
@@ -32,6 +32,12 @@ export const configuredChild = defineCommand("configured", { aliases: ["alias"] 
 export const checkedApp = new Crust("checked")
 	.args({ name: "file", type: "string", required: true })
 	.action(({ args }) => args.file);
+const server = defineExtension("server").flags({ port: { type: "integer" } });
+export const configured = server.defaults(ctx => bindDefaults(ctx, { flags: { port: ctx.flags.port ?? 80 } }));
+export const binder = defineExtension("bind").setup(ctx => {
+	bindInput(ctx, { flags: { verbose: true } });
+	bindText(ctx, { flags: { port: "8080" } });
+});
 export const rootHandle = at(new Crust("root"), []);
 export const checkedHandle = at(checkedApp, []);
 export const childHandle = at(checkedApp.add(configuredChild), ["alias"]);

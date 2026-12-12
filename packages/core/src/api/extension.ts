@@ -2,7 +2,6 @@ import type { JsonValue } from "@crustjs/utils/json";
 
 import type { AnyCommandDefinition, RootCommandMeta } from "../command/crust.ts";
 import { applyExtensions } from "../command/extension-runtime.ts";
-import { applyDefaults } from "../command/input-binding.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
@@ -314,7 +313,7 @@ type DefaultValue =
 type DefaultHint = string | ReadonlyArray<string> | undefined;
 
 /**
- * What {@link ExtensionHooks.defaults} returns: values by argument and flag name, as text typed on
+ * What `bindDefaults()` accepts: values by argument and flag name, as text typed on
  * the command line. A number or boolean is taken as its text, a list is for a variadic argument or
  * repeatable flag, and `undefined` is no value.
  */
@@ -487,16 +486,15 @@ export interface ExtensionHooks<
 	/**
 	 * Supplies values from somewhere other than this run, such as a config file or the last run.
 	 * Runs only when the Command Action will: after every setup, when no flag handler took the
-	 * invocation, before every `preRun`, in `.extend()` order. Of what it returns, Core keeps only
+	 * invocation, before every `preRun`, in `.extend()` order. Call `bindDefaults(ctx, values)`
+	 * to supply values. Core keeps only
 	 * the names the command takes that have no value yet or only their default: the command line,
 	 * an environment variable, typed `run()` input, a value bound in `setup`, and an earlier
 	 * Extension's `defaults` all win. It converts the rest as `bindText()`
 	 * does, so a bad value is the `PARSE` error the same word fails with on the command line, and
 	 * a dropped value is never converted. Kept values report `bound` in `ctx.sources`.
 	 */
-	readonly defaults?:
-		| ((ctx: ExtensionContext<F, Deps, MetaKeys>) => Awaitable<ExtensionDefaults | void>)
-		| undefined;
+	readonly defaults?: ((ctx: ExtensionContext<F, Deps, MetaKeys>) => Awaitable<void>) | undefined;
 	/**
 	 * Runs only when the Command Action will: after every `defaults`, when no flag handler took
 	 * the invocation, before validation, in `.extend()` order. For checks and preparation that
@@ -680,9 +678,7 @@ export interface ExtensionData<
 	readonly build?:
 		| ((ctx: ExtensionBuildContext<MetaKeys>) => Awaitable<BuildArtifacts>)
 		| undefined;
-	readonly hooks: ExtensionHooks<ExtensionFlagsDef, Deps, MetaKeys> & {
-		readonly applyDefaults?: typeof applyDefaults;
-	};
+	readonly hooks: ExtensionHooks<ExtensionFlagsDef, Deps, MetaKeys>;
 	/** Flag handlers keyed by the owned flag they bind to. */
 	readonly handlers: Readonly<Record<string, ExtensionHandler<ExtensionFlagsDef, Deps, MetaKeys>>>;
 	readonly _deps?: Deps;
@@ -882,12 +878,10 @@ type ExtensionHook<
 	>[Name]
 >;
 
-const setDefaults: unique symbol = /* @__PURE__ */ Symbol("crust.setDefaults");
-
 /**
  * Immutable fluent Extension authoring handle returned by {@link defineExtension}.
  * Every method returns a new handle. Collection methods (`use`, `provide`,
- * `flags`, `add`) append; lifecycle setters (`setup`, `renderer`, `preRun`, `noAction`,
+ * `flags`, `add`) append; lifecycle setters (`setup`, `renderer`, `defaults`, `preRun`, `noAction`,
  * `postRun`, `onError`, `sections`, `build`, and `handle` per flag) replace the previous callback.
  * Callbacks are typed by the declarations made before them.
  */
@@ -979,10 +973,9 @@ export interface ExtensionBuilder<
 	renderer(
 		select: ExtensionHook<"renderer", Use, OF, MetaKeys>,
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
-	/** @internal */
-	[setDefaults](
+	/** See {@link ExtensionHooks.defaults}. */
+	defaults(
 		hook: ExtensionHook<"defaults", Use, OF, MetaKeys>,
-		apply: typeof applyDefaults,
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
 	/** See {@link ExtensionHooks.preRun}. */
 	preRun(
@@ -1027,21 +1020,6 @@ export interface ExtensionBuilder<
 	): ExtensionFactoryOf<Args, E>;
 }
 
-/** Supply defaults before validation, with the flags and Contexts declared by this builder. */
-export function withDefaults<
-	Use extends ReadonlyArray<AnyContextFactory>,
-	Provide extends ReadonlyArray<AnyContextInstance>,
-	OF extends ExtensionFlagsDef,
-	Commands extends ReadonlyArray<AnyCommandDefinition>,
-	MetaKeys extends RootMetaKey,
-	Id extends string,
->(
-	extension: ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>,
-	hook: ExtensionHook<"defaults", NoInfer<Use>, NoInfer<OF>, NoInfer<MetaKeys>>,
-): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id> {
-	return extension[setDefaults](hook, applyDefaults);
-}
-
 interface ExtensionState extends Omit<ExtensionData, "flags"> {
 	readonly flags: ReadonlyArray<readonly [name: string, def: ExtensionFlagDef]>;
 }
@@ -1056,10 +1034,7 @@ interface ErasedExtensionBuilder {
 	add(...definitions: ReadonlyArray<AnyCommandDefinition>): ErasedExtensionBuilder;
 	setup(setup: ExtensionHooks["setup"]): ErasedExtensionBuilder;
 	renderer(renderer: ExtensionHooks["renderer"]): ErasedExtensionBuilder;
-	[setDefaults](
-		defaults: ExtensionHooks["defaults"],
-		apply: typeof applyDefaults,
-	): ErasedExtensionBuilder;
+	defaults(defaults: ExtensionHooks["defaults"]): ErasedExtensionBuilder;
 	preRun(preRun: ExtensionHooks["preRun"]): ErasedExtensionBuilder;
 	handle(
 		flag: string,
@@ -1198,8 +1173,8 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 		setup: (setup: ExtensionHooks["setup"]) => next({ hooks: { ...state.hooks, setup } }),
 		renderer: (renderer: ExtensionHooks["renderer"]) =>
 			next({ hooks: { ...state.hooks, renderer } }),
-		[setDefaults]: (defaults: ExtensionHooks["defaults"], apply: typeof applyDefaults) =>
-			next({ hooks: { ...state.hooks, defaults, applyDefaults: apply } }),
+		defaults: (defaults: ExtensionHooks["defaults"]) =>
+			next({ hooks: { ...state.hooks, defaults } }),
 		preRun: (preRun: ExtensionHooks["preRun"]) => next({ hooks: { ...state.hooks, preRun } }),
 		handle: (flag: string, run: ExtensionHandler["run"], options: ExtensionHandleOptions = {}) => {
 			// A dynamic flag record hides its names from the types.

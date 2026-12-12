@@ -179,15 +179,17 @@ Explicit argv values always win; bound values replace `env` and defaults, report
 
 ### Supply stored values
 
-Use `withDefaults(extension, hook)` to supply stored values from a config file, profile, or previous run. The hook returns values by argument and flag name, plus optional `hints` for required inputs it couldn't fill:
+Use the `.defaults()` hook to supply stored values from a config file, profile, or previous run. Call `bindDefaults(ctx, values)` inside the hook instead of returning the values. Supply optional `hints` for required inputs you couldn't fill:
 
 ```ts
-import { defineExtension, withDefaults } from "@crustjs/core";
+import { bindDefaults, defineExtension } from "@crustjs/core";
 
-const profile = withDefaults(defineExtension("acme:profile"), async () => ({
-  flags: { region: "eu", replicas: 3 },
-  hints: { flags: { token: 'set "token" in ~/.acme/profile.json' } },
-}));
+const profile = defineExtension("acme:profile").defaults((ctx) => {
+  bindDefaults(ctx, {
+    flags: { region: "eu", replicas: 3 },
+    hints: { flags: { token: 'set "token" in ~/.acme/profile.json' } },
+  });
+});
 ```
 
 The hook runs only before an action and fills only declared keys with no explicit, `env`, `run()`, or `setup`-bound value. Missing required values list `env` variables and `hints` together:
