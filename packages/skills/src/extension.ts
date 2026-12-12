@@ -420,49 +420,52 @@ const skillFactory: ExtensionFactory<
 	[],
 	NoKeys,
 	readonly [SkillCommandDefinition<string>]
-> = /* @__PURE__ */ defineExtension(SKILLS).factory((extension, options) => {
-	const commandName = options.command ?? DEFAULT_SKILL_COMMAND_NAME;
-	const authored = typeof __CRUST_BUILT__ !== "undefined" ? options : withResolvedExtras(options);
-	const runtime = extension.add(buildSkillCommand(commandName, options)).preRun(async (context) => {
-		if (context.commandPath[1] === commandName || options.autoUpdate === false) {
-			return;
-		}
-		// Only an installed CLI repairs its links. From source, the packaged directory is a
-		// checkout's last build, and repairing would move every link away from the installed
-		// CLI, which then moves them back on its next run.
-		if (isSourceRun()) {
-			return;
-		}
-		await autoRepairSkills(options, context);
-	});
-	// Skills are loaded when a snapshot is prepared, not at construction, so
-	// help and man pages reflect the packaged directory as it exists at render time.
-	const section = (
-		appName: string,
-		load: () => ReadonlyArray<DocumentedSkill>,
-	): ReadonlyArray<ExtensionSectionContribution> => [
-		{
-			command: [],
-			title: SKILLS_SECTION_TITLE,
-			body: formatSkillDocumentation(commandName, appName, load),
-			except: [extension],
-		},
-	];
-	// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built
-	// bundle fold this and drop the skill renderer.
-	return typeof __CRUST_BUILT__ !== "undefined"
-		? runtime.sections((snapshot) => section(snapshot.meta.name, loadPackagedSkills))
-		: runtime
-				// `crust build` prepares the snapshot before this hook writes the skills.
-				.sections((snapshot) =>
-					section(snapshot.meta.name, () =>
-						process.env[BUILD_OUT_DIR_ENV]
-							? plannedSkills(authored, snapshot)
-							: loadPackagedSkills(),
-					),
-				)
-				.build((context) => buildSkillFiles(authored, context));
-});
+> = /* @__PURE__ */ (() =>
+	defineExtension(SKILLS).factory((extension, options) => {
+		const commandName = options.command ?? DEFAULT_SKILL_COMMAND_NAME;
+		const authored = typeof __CRUST_BUILT__ !== "undefined" ? options : withResolvedExtras(options);
+		const runtime = extension
+			.add(buildSkillCommand(commandName, options))
+			.preRun(async (context) => {
+				if (context.commandPath[1] === commandName || options.autoUpdate === false) {
+					return;
+				}
+				// Only an installed CLI repairs its links. From source, the packaged directory is a
+				// checkout's last build, and repairing would move every link away from the installed
+				// CLI, which then moves them back on its next run.
+				if (isSourceRun()) {
+					return;
+				}
+				await autoRepairSkills(options, context);
+			});
+		// Skills are loaded when a snapshot is prepared, not at construction, so
+		// help and man pages reflect the packaged directory as it exists at render time.
+		const section = (
+			appName: string,
+			load: () => ReadonlyArray<DocumentedSkill>,
+		): ReadonlyArray<ExtensionSectionContribution> => [
+			{
+				command: [],
+				title: SKILLS_SECTION_TITLE,
+				body: formatSkillDocumentation(commandName, appName, load),
+				except: [extension],
+			},
+		];
+		// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built
+		// bundle fold this and drop the skill renderer.
+		return typeof __CRUST_BUILT__ !== "undefined"
+			? runtime.sections((snapshot) => section(snapshot.meta.name, loadPackagedSkills))
+			: runtime
+					// `crust build` prepares the snapshot before this hook writes the skills.
+					.sections((snapshot) =>
+						section(snapshot.meta.name, () =>
+							process.env[BUILD_OUT_DIR_ENV]
+								? plannedSkills(authored, snapshot)
+								: loadPackagedSkills(),
+						),
+					)
+					.build((context) => buildSkillFiles(authored, context));
+	}))();
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.command ?? "skills"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
 const skillsExtension = skillFactory as SkillExtension;

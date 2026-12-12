@@ -96,37 +96,38 @@ const searchFactory: ExtensionFactory<
 	[],
 	NoKeys,
 	readonly [SearchCommandDefinition<string>]
-> = /* @__PURE__ */ defineExtension("crust:search").factory((extension, options = {}) => {
-	const name = options.command ?? "search";
-	return extension
-		.sections((root) => [
-			{ command: [], title: "Find a command", body: `${root.meta.name} ${name} "<task>"` },
-		])
-		.add(
-			defineCommand(
-				name,
-				{ description: "Find the commands that best match a task described in words" },
-				(cmd) =>
-					cmd
-						.args({
-							name: "task",
-							type: "string",
-							required: true,
-							variadic: true,
-							description: TASK_ARG_DESCRIPTION,
-						})
-						.output(matchesSchema)
-						.action(async ({ args, rootCommand, stdout }) => {
-							// The index loads only when the command runs.
-							const { searchCommands, formatMatches } = await import("./search-render.ts");
-							const task = args.task.join(" ");
-							const matches = searchCommands(rootCommand, task);
-							stdout(formatMatches(matches, task));
-							return matches;
-						}),
-			),
-		);
-});
+> = /* @__PURE__ */ (() =>
+	defineExtension("crust:search").factory((extension, options = {}) => {
+		const name = options.command ?? "search";
+		return extension
+			.sections((root) => [
+				{ command: [], title: "Find a command", body: `${root.meta.name} ${name} "<task>"` },
+			])
+			.add(
+				defineCommand(
+					name,
+					{ description: "Find the commands that best match a task described in words" },
+					(cmd) =>
+						cmd
+							.args({
+								name: "task",
+								type: "string",
+								required: true,
+								variadic: true,
+								description: TASK_ARG_DESCRIPTION,
+							})
+							.output(matchesSchema)
+							.action(async ({ args, rootCommand, stdout }) => {
+								// The index loads only when the command runs.
+								const { searchCommands, formatMatches } = await import("./search-render.ts");
+								const task = args.task.join(" ");
+								const matches = searchCommands(rootCommand, task);
+								stdout(formatMatches(matches, task));
+								return matches;
+							}),
+				),
+			);
+	}))();
 
 /**
  * Contributes a `search <task...>` command (renamed with `command`) that finds the five

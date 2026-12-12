@@ -92,8 +92,8 @@ const setUp = /* @__PURE__ */ new WeakSet<ExtensionContext>();
  * or comes after the previous values were restored, still prints under the
  * flag the command line gave.
  */
-export const noColor: ExtensionFactory<[], NoKeys, [], typeof colorFlags> =
-	/* @__PURE__ */ defineExtension(NO_COLOR).factory((extension) =>
+export const noColor: ExtensionFactory<[], NoKeys, [], typeof colorFlags> = /* @__PURE__ */ (() =>
+	defineExtension(NO_COLOR).factory((extension) =>
 		extension
 			.flags(colorFlags)
 			// A setup, so the variables apply before any flag handler renders.
@@ -125,4 +125,4 @@ export const noColor: ExtensionFactory<[], NoKeys, [], typeof colorFlags> =
 					// An opposing run is in flight: the failure prints in the colors the environment has.
 				}
 			}),
-	);
+	))();

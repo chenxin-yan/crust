@@ -116,60 +116,61 @@ const helpFactory: ExtensionFactory<
 	[],
 	typeof helpFlags,
 	ReadonlyArray<HelpCommandDefinition>
-> = /* @__PURE__ */ defineExtension(HELP).factory((extension, options = {}) => {
-	const shown = extension
-		.flags(helpFlags)
-		.handle("help", showHelp, { eager: true })
-		.noAction(showHelp)
-		.onError((error, context) => {
-			if (!(error instanceof CrustError)) {
-				return undefined;
-			}
-			if (error.is("COMMAND_NOT_FOUND")) {
-				const { parentCommand, commandPath } = error.details;
-				// Read when it prints: every onError hook, such as a suggestion's, has added to the message.
-				return options.onUnknownCommand
-					? async () =>
-							context.stderr(
-								`Error: ${error.message}\n\n${await renderHelp(parentCommand, commandPath, { output: context.stderr })}`,
-							)
-					: undefined;
-			}
-			// The source too: a `help` an Extension bound is not one the person typed.
-			if (
-				error.code !== "PARSE" ||
-				context.flags.help !== true ||
-				context.sources.flags.help !== "argv"
-			) {
-				return undefined;
-			}
-			return () => showHelp(context);
-		});
-	if (options.command !== true) {
-		return shown;
-	}
-	return shown.add(
-		defineCommand("help", { description: "Show help for a command" }, (cmd) =>
-			cmd
-				.args({
-					name: "command",
-					type: "string",
-					variadic: true,
-					description: COMMAND_ARG_DESCRIPTION,
-				})
-				.output(textOutput)
-				.action(async ({ args, rootCommand, stdout }) => {
-					const { resolveCommand } = await import("./resolve-command.ts");
-					const { command, path } = resolveCommand(rootCommand, args.command);
-					const text = await renderHelp(command, [rootCommand.meta.name, ...path], {
-						output: stdout,
-					});
-					stdout(text);
-					return text;
-				}),
-		),
-	);
-});
+> = /* @__PURE__ */ (() =>
+	defineExtension(HELP).factory((extension, options = {}) => {
+		const shown = extension
+			.flags(helpFlags)
+			.handle("help", showHelp, { eager: true })
+			.noAction(showHelp)
+			.onError((error, context) => {
+				if (!(error instanceof CrustError)) {
+					return undefined;
+				}
+				if (error.is("COMMAND_NOT_FOUND")) {
+					const { parentCommand, commandPath } = error.details;
+					// Read when it prints: every onError hook, such as a suggestion's, has added to the message.
+					return options.onUnknownCommand
+						? async () =>
+								context.stderr(
+									`Error: ${error.message}\n\n${await renderHelp(parentCommand, commandPath, { output: context.stderr })}`,
+								)
+						: undefined;
+				}
+				// The source too: a `help` an Extension bound is not one the person typed.
+				if (
+					error.code !== "PARSE" ||
+					context.flags.help !== true ||
+					context.sources.flags.help !== "argv"
+				) {
+					return undefined;
+				}
+				return () => showHelp(context);
+			});
+		if (options.command !== true) {
+			return shown;
+		}
+		return shown.add(
+			defineCommand("help", { description: "Show help for a command" }, (cmd) =>
+				cmd
+					.args({
+						name: "command",
+						type: "string",
+						variadic: true,
+						description: COMMAND_ARG_DESCRIPTION,
+					})
+					.output(textOutput)
+					.action(async ({ args, rootCommand, stdout }) => {
+						const { resolveCommand } = await import("./resolve-command.ts");
+						const { command, path } = resolveCommand(rootCommand, args.command);
+						const text = await renderHelp(command, [rootCommand.meta.name, ...path], {
+							output: stdout,
+						});
+						stdout(text);
+						return text;
+					}),
+			),
+		);
+	}))();
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory adds the `help` command exactly when `options.command` is `true`, as the two overloads state.
 export const help = helpFactory as HelpExtension;

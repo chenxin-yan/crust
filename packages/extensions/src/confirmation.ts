@@ -23,20 +23,23 @@ export class ConfirmationRequiredError extends Error {
 	}
 }
 
-const confirmContext = /* @__PURE__ */ defineContext("confirm")
-	.flags(yesFlags)
-	.setup(({ flags }): Confirm => async (message) => {
-		if (flags.yes === true) {
-			return;
-		}
-		const confirmed = await (await import("./confirmation-prompt.ts")).promptConfirmation(message);
-		if (confirmed === undefined) {
-			throw new ConfirmationRequiredError(message);
-		}
-		if (!confirmed) {
-			throw new Error(`Not confirmed: ${message} Nothing was changed.`);
-		}
-	});
+const confirmContext = /* @__PURE__ */ (() =>
+	defineContext("confirm")
+		.flags(yesFlags)
+		.setup(({ flags }): Confirm => async (message) => {
+			if (flags.yes === true) {
+				return;
+			}
+			const confirmed = await (
+				await import("./confirmation-prompt.ts")
+			).promptConfirmation(message);
+			if (confirmed === undefined) {
+				throw new ConfirmationRequiredError(message);
+			}
+			if (!confirmed) {
+				throw new Error(`Not confirmed: ${message} Nothing was changed.`);
+			}
+		}))();
 
 /**
  * Provides the `confirm` Context, which owns the `--yes` (`-y`) flag. Commands that
@@ -47,6 +50,7 @@ export const confirmation: ExtensionFactory<
 	[],
 	NoKeys,
 	readonly [ContextInstance<"confirm", Confirm, typeof yesFlags, NoKeys>]
-> = /* @__PURE__ */ defineExtension("crust:confirmation").factory((extension) =>
-	extension.provide(confirmContext()),
-);
+> = /* @__PURE__ */ (() =>
+	defineExtension("crust:confirmation").factory((extension) =>
+		extension.provide(confirmContext()),
+	))();

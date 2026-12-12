@@ -43,8 +43,8 @@ export async function buildSkillFiles(
  * `skills()`, so `only: [skillFiles]` targets the skills renderer and the later of the two
  * registered replaces the other.
  */
-export const skillFiles: ExtensionFactory<[options?: SkillFilesOptions]> =
-	/* @__PURE__ */ defineExtension(SKILLS).factory((extension, options = {}) => {
+export const skillFiles: ExtensionFactory<[options?: SkillFilesOptions]> = /* @__PURE__ */ (() =>
+	defineExtension(SKILLS).factory((extension, options = {}) => {
 		// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built
 		// bundle fold this and drop the skill renderer. A conditional, not an early return, which a
 		// bundler does not follow.
@@ -52,4 +52,4 @@ export const skillFiles: ExtensionFactory<[options?: SkillFilesOptions]> =
 		return typeof __CRUST_BUILT__ !== "undefined"
 			? extension
 			: extension.build((context) => buildSkillFiles(authored, context));
-	});
+	}))();

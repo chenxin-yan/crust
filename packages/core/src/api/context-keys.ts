@@ -29,7 +29,7 @@ export type DefiningOf<T> = T extends Defining<unknown> ? T[typeof defining] : T
 /** @internal */
 export function definingOf<T extends Defining<unknown>>(value: T): T[typeof defining] {
 	const data = value[defining];
-	if (data === undefined) {
+	if (typeof __CRUST_BUILT__ === "undefined" && data === undefined) {
 		const name =
 			"contextName" in value
 				? value.contextName

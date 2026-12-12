@@ -256,119 +256,122 @@ const completionFactory: ExtensionFactory<
 	[],
 	NoKeys,
 	readonly [CompletionCommandDefinition<string>, CompleteCommandDefinition]
-> = /* @__PURE__ */ defineExtension("crust:completion")
-	.owns(
-		// A conditional the bundler folds, so a Crust-built bundle drops the checks it never runs.
-		typeof __CRUST_BUILT__ !== "undefined"
-			? {}
-			: { args: { complete: validateCompleteArg }, flags: { complete: validateCompleteFlag } },
-	)
-	.factory((extension, options = {}) => {
-		const subcommandName = options.command ?? "completion";
+> = /* @__PURE__ */ (() =>
+	defineExtension("crust:completion")
+		.owns(
+			// A conditional the bundler folds, so a Crust-built bundle drops the checks it never runs.
+			typeof __CRUST_BUILT__ !== "undefined"
+				? {}
+				: { args: { complete: validateCompleteArg }, flags: { complete: validateCompleteFlag } },
+		)
+		.factory((extension, options = {}) => {
+			const subcommandName = options.command ?? "completion";
 
-		const completionCommand = defineCommand(
-			subcommandName,
-			{ description: "Generate shell tab-completion scripts" },
-			(cmd) =>
-				cmd
-					.args({
-						name: "shell",
-						type: "string",
-						required: true,
-						description: SHELL_ARG_DESCRIPTION,
-						choices: SUPPORTED_SHELLS,
-					})
-					.flags({
-						"output-dir": {
-							type: "path",
-							description: OUTPUT_DIR_DESCRIPTION,
-						},
-					})
-					.output(textOutput)
-					.action(async (context) => {
-						const renderer = await loadRenderer();
-						const outputDir = context.flags["output-dir"];
-						if (outputDir === undefined) {
-							const script = renderer.renderCompletionScript(
-								context.args.shell,
+			const completionCommand = defineCommand(
+				subcommandName,
+				{ description: "Generate shell tab-completion scripts" },
+				(cmd) =>
+					cmd
+						.args({
+							name: "shell",
+							type: "string",
+							required: true,
+							description: SHELL_ARG_DESCRIPTION,
+							choices: SUPPORTED_SHELLS,
+						})
+						.flags({
+							"output-dir": {
+								type: "path",
+								description: OUTPUT_DIR_DESCRIPTION,
+							},
+						})
+						.output(textOutput)
+						.action(async (context) => {
+							const renderer = await loadRenderer();
+							const outputDir = context.flags["output-dir"];
+							if (outputDir === undefined) {
+								const script = renderer.renderCompletionScript(
+									context.args.shell,
+									context.rootCommand,
+									options,
+								);
+								context.stdout(script);
+								return script;
+							}
+
+							// File path: write **all** supported shells. This matches
+							// the packaging-time use case — distributors generate every
+							// supported file in one invocation regardless of which
+							// shell they nominally requested.
+							await renderer.writeCompletionFiles(
+								outputDir,
 								context.rootCommand,
 								options,
+								SUPPORTED_SHELLS,
 							);
-							context.stdout(script);
-							return script;
-						}
+							return undefined;
+						}),
+			);
 
-						// File path: write **all** supported shells. This matches
-						// the packaging-time use case — distributors generate every
-						// supported file in one invocation regardless of which
-						// shell they nominally requested.
-						await renderer.writeCompletionFiles(
-							outputDir,
-							context.rootCommand,
-							options,
-							SUPPORTED_SHELLS,
-						);
-						return undefined;
-					}),
-		);
-
-		const completeCommand = defineCommand(
-			COMPLETE_COMMAND,
-			{ description: "Print the values of a complete function, one per line", hidden: true },
-			(cmd) =>
-				cmd
-					.args(
-						{ name: "address", type: "string", required: true },
-						{ name: "word", type: "string" },
-					)
-					.action(async ({ args, rootCommand, stdout }) => {
-						const completer = completerAt(rootCommand, args.address);
-						// The scripts read one value per line and fish reads a tab as the start of a
-						// description, so a value with either is left out.
-						for (const value of (await completer?.(args.word ?? "")) ?? []) {
-							if (!/[\r\n\t]/.test(value)) {
-								stdout(value);
+			const completeCommand = defineCommand(
+				COMPLETE_COMMAND,
+				{ description: "Print the values of a complete function, one per line", hidden: true },
+				(cmd) =>
+					cmd
+						.args(
+							{ name: "address", type: "string", required: true },
+							{ name: "word", type: "string" },
+						)
+						.action(async ({ args, rootCommand, stdout }) => {
+							const completer = completerAt(rootCommand, args.address);
+							// The scripts read one value per line and fish reads a tab as the start of a
+							// description, so a value with either is left out.
+							for (const value of (await completer?.(args.word ?? "")) ?? []) {
+								if (!/[\r\n\t]/.test(value)) {
+									stdout(value);
+								}
 							}
-						}
-					}),
-		);
+						}),
+			);
 
-		const withCommands = extension.add(completionCommand, completeCommand).sections((snapshot) => {
-			// The line a user adds for each shell, as kubectl's and cobra's completion help print it.
-			const run = `${snapshot.meta.name} ${subcommandName}`;
-			return [
-				{
-					command: [subcommandName],
-					title: "Setup",
-					// Lines to copy, which a man page or Markdown would otherwise reflow.
-					literal: true,
-					body: [
-						"# bash, in ~/.bashrc",
-						`source <(${run} bash)`,
-						"# zsh, in ~/.zshrc after compinit",
-						`source <(${run} zsh)`,
-						// fish reads config.fish for `fish -c` too; only an interactive shell completes.
-						"# fish, in ~/.config/fish/config.fish",
-						`status --is-interactive; and ${run} fish | source`,
-						"# PowerShell, in $PROFILE",
-						`${run} powershell | Out-String | Invoke-Expression`,
-					].join("\n"),
-				},
-			];
-		});
-		// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built
-		// bundle fold this and drop the hook.
-		return typeof __CRUST_BUILT__ !== "undefined"
-			? withCommands
-			: withCommands.build(async ({ snapshot }) =>
-					(await loadRenderer())
-						.renderCompletionFiles(snapshot, options, SUPPORTED_SHELLS)
-						.map((file) => ({
-							...file,
-							path: `completions/${file.path}`,
-						})),
-				);
-	});
+			const withCommands = extension
+				.add(completionCommand, completeCommand)
+				.sections((snapshot) => {
+					// The line a user adds for each shell, as kubectl's and cobra's completion help print it.
+					const run = `${snapshot.meta.name} ${subcommandName}`;
+					return [
+						{
+							command: [subcommandName],
+							title: "Setup",
+							// Lines to copy, which a man page or Markdown would otherwise reflow.
+							literal: true,
+							body: [
+								"# bash, in ~/.bashrc",
+								`source <(${run} bash)`,
+								"# zsh, in ~/.zshrc after compinit",
+								`source <(${run} zsh)`,
+								// fish reads config.fish for `fish -c` too; only an interactive shell completes.
+								"# fish, in ~/.config/fish/config.fish",
+								`status --is-interactive; and ${run} fish | source`,
+								"# PowerShell, in $PROFILE",
+								`${run} powershell | Out-String | Invoke-Expression`,
+							].join("\n"),
+						},
+					];
+				});
+			// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built
+			// bundle fold this and drop the hook.
+			return typeof __CRUST_BUILT__ !== "undefined"
+				? withCommands
+				: withCommands.build(async ({ snapshot }) =>
+						(await loadRenderer())
+							.renderCompletionFiles(snapshot, options, SUPPORTED_SHELLS)
+							.map((file) => ({
+								...file,
+								path: `completions/${file.path}`,
+							})),
+					);
+		}))();
 
 /**
  * Build an Extension that contributes a `completion <shell>` command

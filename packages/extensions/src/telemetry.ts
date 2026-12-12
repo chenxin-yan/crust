@@ -231,57 +231,58 @@ const telemetryFactory: ExtensionFactory<
 	[],
 	NoKeys,
 	readonly [TelemetryCommandDefinition<string>]
-> = /* @__PURE__ */ defineExtension("crust:telemetry").factory((extension, options) => {
-	const commandName = options.command ?? DEFAULT_TELEMETRY_COMMAND;
-	return extension
-		.add(telemetryCommand(options, commandName))
-		.setup((ctx) => {
-			startedAt.set(ctx, performance.now());
-		})
-		.postRun(async (ctx, outcome) => {
-			// Before the decision: reading the saved preference is not the command's time.
-			const endedAt = performance.now();
-			// The control command never reports itself: not a status check, an opt-out, its help, or its failures.
-			if (ctx.commandPath[1] === commandName) {
-				return;
-			}
-			const { sending } = await decide(options, async () => {
-				// Loaded only when neither variable decides, keeping it out of every CLI's startup.
-				const { readSavedSetting, settingFile } = await import("./telemetry-setting.ts");
-				return readSavedSetting(settingFile(ctx.commandPath[0]));
+> = /* @__PURE__ */ (() =>
+	defineExtension("crust:telemetry").factory((extension, options) => {
+		const commandName = options.command ?? DEFAULT_TELEMETRY_COMMAND;
+		return extension
+			.add(telemetryCommand(options, commandName))
+			.setup((ctx) => {
+				startedAt.set(ctx, performance.now());
+			})
+			.postRun(async (ctx, outcome) => {
+				// Before the decision: reading the saved preference is not the command's time.
+				const endedAt = performance.now();
+				// The control command never reports itself: not a status check, an opt-out, its help, or its failures.
+				if (ctx.commandPath[1] === commandName) {
+					return;
+				}
+				const { sending } = await decide(options, async () => {
+					// Loaded only when neither variable decides, keeping it out of every CLI's startup.
+					const { readSavedSetting, settingFile } = await import("./telemetry-setting.ts");
+					return readSavedSetting(settingFile(ctx.commandPath[0]));
+				});
+				if (!sending) {
+					return;
+				}
+				const started = startedAt.get(ctx);
+				const durationMs = started === undefined ? 0 : Math.round(endedAt - started);
+				const event: TelemetryEvent = {
+					command: ctx.commandPath,
+					outcome: outcome.status,
+					durationMs,
+					ci: isCI(),
+				};
+				// Its own deadline, not `ctx.signal`: that is already aborted after Ctrl-C.
+				const deadline = new AbortController();
+				const timer = setTimeout(
+					() => deadline.abort(new DOMException("Telemetry send timed out.", "TimeoutError")),
+					SEND_TIMEOUT_MS,
+				);
+				try {
+					// The race stops the wait even when `send` ignores the signal.
+					await Promise.race([
+						options.send(event, { signal: deadline.signal }),
+						new Promise<void>((resolve) => {
+							deadline.signal.addEventListener("abort", () => resolve(), { once: true });
+						}),
+					]);
+				} catch {
+					// Telemetry never changes the invocation's outcome.
+				} finally {
+					clearTimeout(timer);
+				}
 			});
-			if (!sending) {
-				return;
-			}
-			const started = startedAt.get(ctx);
-			const durationMs = started === undefined ? 0 : Math.round(endedAt - started);
-			const event: TelemetryEvent = {
-				command: ctx.commandPath,
-				outcome: outcome.status,
-				durationMs,
-				ci: isCI(),
-			};
-			// Its own deadline, not `ctx.signal`: that is already aborted after Ctrl-C.
-			const deadline = new AbortController();
-			const timer = setTimeout(
-				() => deadline.abort(new DOMException("Telemetry send timed out.", "TimeoutError")),
-				SEND_TIMEOUT_MS,
-			);
-			try {
-				// The race stops the wait even when `send` ignores the signal.
-				await Promise.race([
-					options.send(event, { signal: deadline.signal }),
-					new Promise<void>((resolve) => {
-						deadline.signal.addEventListener("abort", () => resolve(), { once: true });
-					}),
-				]);
-			} catch {
-				// Telemetry never changes the invocation's outcome.
-			} finally {
-				clearTimeout(timer);
-			}
-		});
-});
+	}))();
 
 /**
  * Sends one usage event per invocation through the app's `send`, after the invocation settles.

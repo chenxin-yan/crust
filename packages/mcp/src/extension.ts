@@ -120,46 +120,47 @@ export const mcp: ExtensionFactory<
 	[],
 	NoKeys,
 	readonly [McpCommandDefinition]
-> = /* @__PURE__ */ defineExtension("crust:mcp")
-	.owns({ commands: { mcp: true } })
-	.factory((extension, options = {}) =>
-		extension.add(
-			defineCommand(
-				MCP_COMMAND_NAME,
-				{ description: "Serve this CLI's commands as MCP tools over stdio", mcp: false },
-				(command) =>
-					command
-						.add(
-							defineCommand(
-								"config",
-								{ description: "Print the MCP client configuration for this CLI" },
-								(sub) =>
-									sub
-										.flags({
-											client: {
-												type: "string",
-												choices: MCP_CLIENTS,
-												default: "claude",
-												description: CLIENT_FLAG_DESCRIPTION,
-											},
-										})
-										.output(textOutput)
-										.action((context) => {
-											const name = context.rootCommand.meta.name;
-											const launch = options.launch ?? currentLaunch();
-											const client = context.flags.client;
-											const config = renderClientConfig(client, name, launch);
-											context.stdout(config);
-											if (client === "claude") {
-												context.stderr(`Or run: ${renderClaudeAddCommand(name, launch)}`);
-											}
-											return config;
-										}),
-							),
-						)
-						.action(async ({ rootCommand, runCommand, signal }) => {
-							await serveFromSnapshot(rootCommand, runCommand, options, signal);
-						}),
+> = /* @__PURE__ */ (() =>
+	defineExtension("crust:mcp")
+		.owns({ commands: { mcp: true } })
+		.factory((extension, options = {}) =>
+			extension.add(
+				defineCommand(
+					MCP_COMMAND_NAME,
+					{ description: "Serve this CLI's commands as MCP tools over stdio", mcp: false },
+					(command) =>
+						command
+							.add(
+								defineCommand(
+									"config",
+									{ description: "Print the MCP client configuration for this CLI" },
+									(sub) =>
+										sub
+											.flags({
+												client: {
+													type: "string",
+													choices: MCP_CLIENTS,
+													default: "claude",
+													description: CLIENT_FLAG_DESCRIPTION,
+												},
+											})
+											.output(textOutput)
+											.action((context) => {
+												const name = context.rootCommand.meta.name;
+												const launch = options.launch ?? currentLaunch();
+												const client = context.flags.client;
+												const config = renderClientConfig(client, name, launch);
+												context.stdout(config);
+												if (client === "claude") {
+													context.stderr(`Or run: ${renderClaudeAddCommand(name, launch)}`);
+												}
+												return config;
+											}),
+								),
+							)
+							.action(async ({ rootCommand, runCommand, signal }) => {
+								await serveFromSnapshot(rootCommand, runCommand, options, signal);
+							}),
+				),
 			),
-		),
-	);
+		))();

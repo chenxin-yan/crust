@@ -87,19 +87,21 @@ export interface ExtendedInvocation {
 }
 
 function freezeNode(node: CommandNode): void {
-	Object.freeze(node);
-	Object.freeze(node.localFlags);
-	Object.freeze(node.ownedFlags);
-	Object.freeze(node.effectiveFlags);
 	rememberFlagEntries(node.effectiveFlags);
-	// Section objects are already frozen during normalization.
-	if (node.meta.sections) {
-		Object.freeze(node.meta.sections);
+	if (typeof __CRUST_BUILT__ === "undefined") {
+		Object.freeze(node);
+		Object.freeze(node.localFlags);
+		Object.freeze(node.ownedFlags);
+		Object.freeze(node.effectiveFlags);
+		// Section objects are already frozen during normalization.
+		if (node.meta.sections) {
+			Object.freeze(node.meta.sections);
+		}
+		Object.freeze(node.meta);
+		Object.freeze(node.contexts);
+		Object.freeze(node.extensions);
+		Object.freeze(node.args);
 	}
-	Object.freeze(node.meta);
-	Object.freeze(node.contexts);
-	Object.freeze(node.extensions);
-	Object.freeze(node.args);
 }
 
 const preparedInvocations = /* @__PURE__ */ new WeakMap<CommandNode, PreparedInvocation>();
@@ -268,14 +270,16 @@ export function buildExtensionTree(
 		contributor?: string,
 		ancestorFlagShapes?: FlagShapes,
 	): CommandNode => {
-		// Extension providers are application-wide, so an extended Extension's Contexts reach every command.
-		for (const id of source.usedExtensions) {
-			if (!extensions.some((extension) => extension.id === id)) {
-				throw new CrustError(
-					"DEFINITION",
-					`Command "${path}" uses Extension "${id}", which the application does not extend`,
-					{ subject: "extension", name: id, reason: "missing-extension" },
-				);
+		if (typeof __CRUST_BUILT__ === "undefined") {
+			// Extension providers are application-wide, so an extended Extension's Contexts reach every command.
+			for (const id of source.usedExtensions) {
+				if (!extensions.some((extension) => extension.id === id)) {
+					throw new CrustError(
+						"DEFINITION",
+						`Command "${path}" uses Extension "${id}", which the application does not extend`,
+						{ subject: "extension", name: id, reason: "missing-extension" },
+					);
+				}
 			}
 		}
 		const entries = new Map<string, ChildEntry>(

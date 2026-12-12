@@ -94,35 +94,36 @@ const schemaFactory: ExtensionFactory<
 	[],
 	typeof llmsFlags,
 	readonly [SchemaCommandDefinition<string>]
-> = /* @__PURE__ */ defineExtension(SCHEMA).factory((extension, options = {}) =>
-	extension
-		.flags(llmsFlags)
-		.add(
-			defineCommand(
-				options.command ?? "schema",
-				{ description: "Print a command's input and output JSON Schema" },
-				(cmd) =>
-					cmd
-						.args({
-							name: "path",
-							type: "string",
-							variadic: true,
-							description: PATH_ARG_DESCRIPTION,
-						})
-						.output(declareOutput<CommandSchema>({ type: "object" }))
-						.action(async ({ args, rootCommand, stdout }) => {
-							// The tooling mapping loads only when the command runs.
-							const { commandSchema } = await import("./schema-render.ts");
-							const result = commandSchema(rootCommand, args.path);
-							stdout(JSON.stringify(result));
-							return result;
-						}),
+> = /* @__PURE__ */ (() =>
+	defineExtension(SCHEMA).factory((extension, options = {}) =>
+		extension
+			.flags(llmsFlags)
+			.add(
+				defineCommand(
+					options.command ?? "schema",
+					{ description: "Print a command's input and output JSON Schema" },
+					(cmd) =>
+						cmd
+							.args({
+								name: "path",
+								type: "string",
+								variadic: true,
+								description: PATH_ARG_DESCRIPTION,
+							})
+							.output(declareOutput<CommandSchema>({ type: "object" }))
+							.action(async ({ args, rootCommand, stdout }) => {
+								// The tooling mapping loads only when the command runs.
+								const { commandSchema } = await import("./schema-render.ts");
+								const result = commandSchema(rootCommand, args.path);
+								stdout(JSON.stringify(result));
+								return result;
+							}),
+				),
+			)
+			.handle("llms", async ({ rootCommand, stdout }) =>
+				stdout(await renderCommandIndex(rootCommand)),
 			),
-		)
-		.handle("llms", async ({ rootCommand, stdout }) =>
-			stdout(await renderCommandIndex(rootCommand)),
-		),
-);
+	))();
 
 /**
  * Contributes a `schema [path...]` command (renamed with `command`) that prints one line
