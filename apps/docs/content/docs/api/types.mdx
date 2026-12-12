@@ -425,6 +425,13 @@ Dynamic or conditional records do not claim typed ownership of hook values. An o
 
 `args` and `flags` hold the current pre-validation bound values (parsed from argv, or supplied via structured `run()` input, `bindInput`, or `bindText`); `flags` types the Extension's owned flags and those of Contexts the hooks `.use()`, each possibly `undefined`. Hooks do not change Command Action types. `parseCommandArgv` returns `args` and `flags` as `CommandValues` (`Readonly<Record<string, unknown>>`), so narrow each value you read.
 
+Import these helpers from `@crustjs/core`. Pass the original hook context, not a copy.
+
+- `bindInput(ctx, input)` binds structured values using the same conversion as `run()`.
+- `bindText(ctx, input)` converts text as argv would. Pass `{ validate: true }` as a third argument and await it to validate supplied values against their schemas before committing. A rejected binding leaves the input unchanged.
+
+Both helpers update the values and sources that subsequent hooks and the action see. Explicit argv wins. Neither helper changes which flag handler runs. After a routing or argv syntax failure there is no input to bind, so both are no-ops. See [Bind values](/docs/guide/extensions#bind-values).
+
 ### `ValueSource`
 
 `"argv" | "run" | "env" | "bound" | "default"`: where an argument's or flag's current value came from, as reported live by [`ExtensionContext.sources`](#extensioncontext) (keyed by argument name and canonical flag name; absent when no source gave a value). In `onError` after a routing or argv syntax failure, `args` is empty and `flags` reports `argv` for each flag the command line gave whose value converts.
@@ -457,7 +464,7 @@ See [invocation order](/docs/api/crust#invocation-order) for the full lifecycle 
   name="ExtensionDefaults"
 />
 
-What a [`defaults`](#extensionhooks) hook returns: values by argument name (`args`) and canonical flag name (`flags`), as the text typed on the command line.
+Pass these values to `bindDefaults(ctx, values)` from `@crustjs/core` inside a [`.defaults()` hook](/docs/guide/extensions#supply-stored-values). Use argument names (`args`) and canonical flag names (`flags`). Calling `bindDefaults` outside the defaults phase throws a `TypeError`. Flags are bound immediately; positionals are bound after all defaults hooks finish, so two Extensions can supply consecutive arguments in either order.
 
 `hints` maps the same names to other ways to provide a value the hook could not supply: one lowercase step or a list, such as `set "region" in acme.config.json` or `run "acme login"`. Crust shows them only in the `VALIDATION` error for a required argument or flag that is still missing, after a step for the flag's `env` variables. One step follows `You can also`; two or more are listed one per line:
 

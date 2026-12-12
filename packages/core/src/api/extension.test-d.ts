@@ -1,6 +1,7 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import type { AnyCrust, RootCommandMeta } from "../command/crust.ts";
+import { bindDefaults } from "../command/input-binding.ts";
 import { run } from "../command/run-invocation.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 // The public entry's export, so that dropping it there fails the first check below.
@@ -375,10 +376,12 @@ function _handleCallbacks() {
 	// @ts-expect-error onError returns the function that prints the failure, not `true`.
 	owned.onError(() => true);
 	owned.onError((_error, ctx) => () => ctx.stderr("failed"));
-	// @ts-expect-error defaults returns values by name.
-	owned.defaults(() => ["fast"]);
+	// @ts-expect-error defaults must be bound, not returned and silently ignored.
+	owned.defaults(() => ({ flags: { mode: "fast" } }));
+	// @ts-expect-error defaults supplies values by name.
+	owned.defaults((ctx) => bindDefaults(ctx, ["fast"]));
 	// @ts-expect-error A value is text, a number, or a boolean, as typed on the command line.
-	owned.defaults(() => ({ flags: { mode: { fast: true } } }));
+	owned.defaults((ctx) => bindDefaults(ctx, { flags: { mode: { fast: true } } }));
 	owned.setup(({ defer, flags }) => {
 		type _preview = Expect<Equal<typeof flags.preview, boolean | undefined>>;
 		defer(() => {});
@@ -452,7 +455,7 @@ function _hookFlagsAreTheOwnedAndUsedContextFlags() {
 		.flags({ level: { type: "string", choices: ["info", "warn"], default: "info" } })
 		.setup(({ flags }) => flags.level);
 	const plain = defineContext("plain").setup(() => "plain");
-	defineExtension("test:hook-flags")
+	const extension = defineExtension("test:hook-flags")
 		.use(settings, plain)
 		.flags({ trace: { type: "boolean", default: false } })
 		.preRun(async ({ flags, ctx }) => {
@@ -468,13 +471,18 @@ function _hookFlagsAreTheOwnedAndUsedContextFlags() {
 		.handle("trace", (ctx) => {
 			// @ts-expect-error -- handlers run before validation too
 			const _ctxSettings = ctx.ctx.settings;
-		})
-		.defaults(async ({ flags, ctx }) => {
+		});
+	extension
+		.defaults(async (context) => {
+			const { flags, ctx } = context;
 			type _level = Expect<Equal<typeof flags.level, "info" | "warn" | undefined>>;
 			// @ts-expect-error -- defaults run before validation too
 			const _ctxSettings2 = ctx.settings;
 			const _plain: string = await ctx.plain;
-			return { flags: { level: "warn", trace: true, tags: ["a", 1] }, args: { name: undefined } };
+			bindDefaults(context, {
+				flags: { level: "warn", trace: true, tags: ["a", 1] },
+				args: { name: undefined },
+			});
 		})
 		.postRun(async ({ ctx }) => {
 			const _level: "info" | "warn" = await ctx.settings;

@@ -34,7 +34,9 @@ await new Crust("context-cli")
 // A program that defines an Extension, whose builder has definition checks of its own.
 const EXTENSION_ENTRY_SOURCE = `import { Crust, defineExtension } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
 await new Crust("extension-cli")
-	.extend(defineExtension("tagger").owns("tag"))
+	.extend(defineExtension("tagger").owns("tag")
+		.flags({ tag: { type: "string", required: true } })
+		.preRun(({ flags, stdout }) => stdout(flags.tag)))
 	.action(({ stdout }) => stdout("action ran"))
 	.execute();
 `;
@@ -133,20 +135,6 @@ for (const input of [{ args: { mode: "safe" }, flags: { format: "safe" } }, { ar
 		expect(result.stdout).toBe("completed\nfailed\nfailed\n");
 	});
 
-	it("compiles out the Extension builder's definition checks", () => {
-		const { path } = bundleBudget({
-			name: "marked-extension",
-			source: EXTENSION_ENTRY_SOURCE,
-			target: "bun",
-			define: { __CRUST_BUILT__: "true" },
-			// The keys `.owns()` refuses because a snapshot sets them itself.
-			absent: ['"inherited","toJSON"'],
-		});
-		const result = spawnSync("bun", [path], { encoding: "utf8", timeout: 30_000 });
-		expect(result.stderr).toBe("");
-		expect(result.stdout).toBe("action ran\n");
-	});
-
 	it("keeps the snapshot protocol when bundled without the marker", () => {
 		const { path } = bundleBudget({ name: "unmarked", source: ENTRY_SOURCE, target: "bun" });
 		const snapshotPath = join(dirname(path), "unmarked-snapshot.json");
@@ -212,16 +200,21 @@ describe("bundle of a program and what Core does with Extensions", () => {
 		});
 	});
 
-	it("keeps it, and the program runs, when the program extends an Extension", () => {
+	it("keeps observing hooks without the structured parser or definition checks", () => {
 		const { path } = bundleBudget({
-			name: "extension",
+			name: "marked-extension",
+			present: EXTENSION_TEXTS,
 			source: EXTENSION_ENTRY_SOURCE,
 			target: "bun",
 			define: { __CRUST_BUILT__: "true" },
-			present: EXTENSION_TEXTS,
+			// A hook without binding does not need the structured-input parser.
+			absent: ['"inherited","toJSON"', "Expected an occurrence array", "after omitted argument"],
 		});
-		const result = spawnSync("bun", [path], { encoding: "utf8", timeout: 30_000 });
+		const result = spawnSync("bun", [path, "--tag", "observed"], {
+			encoding: "utf8",
+			timeout: 30_000,
+		});
 		expect(result.stderr).toBe("");
-		expect(result.stdout).toBe("action ran\n");
+		expect(result.stdout).toBe("observed\naction ran\n");
 	});
 });

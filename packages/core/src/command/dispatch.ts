@@ -1,7 +1,8 @@
 import { contextRuntimeIn, definingOf } from "../api/context-keys.ts";
 import type { AnyContextInstance } from "../api/context.ts";
+import { bindings } from "../api/extension-keys.ts";
+import type { Binding } from "../api/extension-keys.ts";
 import type {
-	BindTextInput,
 	ExtensionDefaults,
 	ExtensionSetupContext,
 	ExtensionContext,
@@ -12,14 +13,9 @@ import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
 import { parseArgs, validateParsed } from "../parsing/parser.ts";
 import type { ArgvParseResult } from "../parsing/parser.ts";
-import { applyOutputSchema, applySchemas, validateBoundSchemas } from "../parsing/schema.ts";
+import { applyOutputSchema, applySchemas } from "../parsing/schema.ts";
 import { flagEntries, flagsMayDeclare } from "../parsing/spellings.ts";
-import {
-	bindStructuredInput,
-	convertStructuredInput,
-	mergeConvertedInput,
-} from "../parsing/structured.ts";
-import type { Awaitable, ExecuteOptions, OutputStream, RunInputPayload } from "../types.ts";
+import type { Awaitable, ExecuteOptions, OutputStream } from "../types.ts";
 import { createContextResolver } from "./context-resolver.ts";
 import type { ContextResolver } from "./context-resolver.ts";
 import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
@@ -555,33 +551,19 @@ export function extensionHooks(
 ): InvocationHooks {
 	const { rootNode, extensions } = prepared;
 	// `bindInput` and `bindText` add to this; hooks and `terminal()` read it live.
-	let bound = parsed;
+	const state: Binding = { command: route.command, parsed };
 	const hints: InvocationHooks["hints"] = [];
 	const resolvedNode = route.command;
 	// Setups register cleanup only while they run; one shared object keeps per-invocation
 	// identity (e.g. WeakMap keys) from setup through onError.
 	let settingUp = false;
-	function bindText(payload: BindTextInput): void;
-	function bindText(payload: BindTextInput, options: { readonly validate: true }): Promise<void>;
-	function bindText(
-		payload: BindTextInput,
-		options?: { readonly validate?: true | undefined },
-	): void | Promise<void> {
-		if (options?.validate) {
-			return (async () => {
-				// Converted once, before the schemas run: what they check is what gets bound.
-				const converted = convertStructuredInput(resolvedNode, bound, payload, true);
-				await validateBoundSchemas(resolvedNode, mergeConvertedInput(bound, converted), payload);
-				// Merged over the current state: a binding made while the schemas ran stays.
-				bound = mergeConvertedInput(bound, converted);
-			})();
-		}
-		bound = bindStructuredInput(resolvedNode, bound, payload, true);
-	}
 	// Built on first use: an invocation no hook, handler, or renderer reads never pays for it.
 	let builtExtensionContext: ExtensionSetupContext | undefined;
-	const extensionContext = (): ExtensionSetupContext =>
-		(builtExtensionContext ??= Object.freeze({
+	const extensionContext = (): ExtensionSetupContext => {
+		if (builtExtensionContext) {
+			return builtExtensionContext;
+		}
+		builtExtensionContext = Object.freeze({
 			argv,
 			get rootCommand() {
 				return snapshots.rootCommand();
@@ -594,20 +576,16 @@ export function extensionHooks(
 			parseCommandArgv: (path: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
 				parseCommandArgv(rootNode, path, commandArgv, snapshots.at),
 			get args() {
-				return bound.args;
+				return state.parsed.args;
 			},
 			get flags() {
-				return bound.flags;
+				return state.parsed.flags;
 			},
 			get sources() {
-				return bound.sources;
+				return state.parsed.sources;
 			},
 			signal,
 			ctx: resolver.bag(prepared.hookContexts ?? extensions.flatMap((extension) => extension.use)),
-			bindInput(payload: RunInputPayload) {
-				bound = bindStructuredInput(resolvedNode, bound, payload);
-			},
-			bindText,
 			stdin: output.io.stdin,
 			stdout: output.io.stdout,
 			stderr: output.io.stderr,
@@ -618,11 +596,14 @@ export function extensionHooks(
 					deferFailureCleanup(extensionContext(), cleanup);
 				}
 			},
-		}));
+		});
+		bindings.set(builtExtensionContext, state);
+		return builtExtensionContext;
+	};
 
 	return {
 		context: extensionContext,
-		bound: () => bound,
+		bound: () => state.parsed,
 		hints,
 		// Sends `never`: each `yield*` takes the value `awaited` asks for, and only `dispatchIn` sends.
 		*before(): Generator<unknown, HandledByHook | undefined, never> {
@@ -663,36 +644,18 @@ export function extensionHooks(
 			if (!resolvedNode.run) {
 				return undefined;
 			}
-			// Arguments are bound once every hook has returned: a positional cannot follow an
-			// omitted one, and two hooks may each supply one of a pair, in either order.
-			const args = new Map<string, NonNullable<RunInputPayload["args"]>[string]>();
-			for (const extension of prepared.defaultsExtensions ?? extensions) {
-				if (!extension.hooks.defaults) {
-					continue;
-				}
-				const defaults = yield* awaited(extension.hooks.defaults(extensionContext()));
-				if (!defaults) {
-					continue;
-				}
-				if (defaults.hints) {
-					hints.push(defaults.hints);
-				}
-				const unset = unsetDefaults(resolvedNode, bound, defaults);
-				bound = bindStructuredInput(resolvedNode, bound, { flags: unset.flags }, true);
-				for (const [name, value] of Object.entries(unset.args ?? {})) {
-					// The first listed wins.
-					if (!args.has(name)) {
-						args.set(name, value);
+			if (prepared.defaultsExtensions?.length) {
+				state.defaults = { hints };
+				try {
+					for (const extension of prepared.defaultsExtensions) {
+						if (extension.hooks.defaults) {
+							yield* awaited(extension.hooks.defaults(extensionContext()));
+						}
 					}
+					state.defaults.positionals?.commit();
+				} finally {
+					state.defaults = undefined;
 				}
-			}
-			// Checked again: a later hook may have bound one of them itself meanwhile.
-			const unset = [...args].filter(([name]) => {
-				const source = bound.sources.args[name];
-				return source === undefined || source === "default";
-			});
-			if (unset.length > 0) {
-				bound = bindStructuredInput(resolvedNode, bound, { args: Object.fromEntries(unset) }, true);
 			}
 			// Every check passes before what a hook left for afterwards, such as a question.
 			const afterChecks: Array<() => Awaitable<void>> = [];
@@ -711,45 +674,6 @@ export function extensionHooks(
 			return undefined;
 		},
 	};
-}
-
-/**
- * The values a `defaults` hook returned that the command takes and that have no value yet or only
- * their default, as text: anything the run gave, or an earlier hook bound, wins.
- */
-function unsetDefaults(
-	command: CommandNode,
-	parsed: ArgvParseResult,
-	defaults: ExtensionDefaults,
-): RunInputPayload {
-	return {
-		args: unsetDefaultValues(
-			defaults.args,
-			(name) => command.args.some((arg) => arg.name === name),
-			parsed.sources.args,
-		),
-		flags: unsetDefaultValues(
-			defaults.flags,
-			(name) => Object.hasOwn(command.effectiveFlags, name),
-			parsed.sources.flags,
-		),
-	};
-}
-
-function unsetDefaultValues(
-	values: ExtensionDefaults["args"],
-	takes: (name: string) => boolean,
-	sources: Readonly<Record<string, string>>,
-) {
-	return Object.fromEntries(
-		Object.entries(values ?? {}).flatMap(([name, value]) =>
-			value !== undefined &&
-			takes(name) &&
-			(sources[name] === undefined || sources[name] === "default")
-				? [[name, Array.isArray(value) ? value.map(String) : String(value)]]
-				: [],
-		),
-	);
 }
 
 // Brand check, not `Symbol.asyncIterator`: an action returning another async iterable is not streamed.

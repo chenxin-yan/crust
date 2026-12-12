@@ -1,7 +1,22 @@
 import type { ExtensionTree } from "../command/extension-runtime.ts";
 import type { MaterializeCommandDefinition } from "../command/extensions-install.ts";
 import type { CommandNode } from "../command/node.ts";
-import type { ExtensionData } from "./extension.ts";
+import type { ArgvParseResult } from "../parsing/parser.ts";
+import type { ExtensionContext, ExtensionData, ExtensionDefaults } from "./extension.ts";
+
+export interface Binding {
+	readonly command: CommandNode;
+	parsed: ArgvParseResult;
+	defaults?:
+		| {
+				hints: Array<NonNullable<ExtensionDefaults["hints"]>>;
+				positionals?: { add(values: ExtensionDefaults["args"]): void; commit(): void };
+		  }
+		| undefined;
+}
+
+// A routing-failure context has no parsed input to bind.
+export const bindings: WeakMap<ExtensionContext, Binding | null> = /* @__PURE__ */ new WeakMap();
 
 // Apart from `extension.ts`, so the rest of Core can reach the Extension runtime an Extension
 // carries without importing `defineExtension()`, the only module that imports that runtime.

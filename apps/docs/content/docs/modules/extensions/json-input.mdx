@@ -33,7 +33,7 @@ The value of `--input` is one of:
 
 It must be a JSON object keyed by the routed command's argument and flag names. Flags an Extension declares, such as `--json` or `--help`, are not part of it; pass them on argv. This is the flat shape [`commandInputSchema()`](/docs/modules/core#tooling-subpath) describes and the [MCP](/docs/modules/mcp) server accepts. Variadic arguments and `multiple` flags take arrays, and `url` values take strings.
 
-The object is bound with [`ctx.bindInput()`](/docs/api/types#extensioncontext), so values are converted and validated exactly as typed `run()` input:
+The object is bound with [`bindInput(ctx, input)`](/docs/api/types#extensioncontext), so values are converted and validated exactly as typed `run()` input:
 
 - Arguments and flags given on argv win over the same keys, even when equal to the default: `my-cli deploy staging --input @deploy.json` deploys `staging` whatever the file says. Overridden JSON values are dropped before conversion, so an invalid one does not fail.
 - Every other key replaces the environment value or default. Keys are replaced whole; objects are not merged.

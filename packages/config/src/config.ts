@@ -1,6 +1,6 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
 
-import { CrustError, defineCommand, defineExtension } from "@crustjs/core";
+import { bindDefaults, CrustError, defineCommand, defineExtension } from "@crustjs/core";
 import type {
 	CommandDefinition,
 	Extension,
@@ -662,7 +662,7 @@ export function defineConfig<
 		});
 		// No file is read, and none can fail, for a command whose config flags the run gave.
 		if (wanted.length === 0) {
-			return undefined;
+			return;
 		}
 		const read = await readFiles((line) => ctx.stderr(line));
 		const flags: Record<string, string | Array<string>> = {};
@@ -689,7 +689,7 @@ export function defineConfig<
 				flags[flagName] = word;
 			}
 		}
-		return hints ? { flags, hints: { flags: hints } } : { flags };
+		bindDefaults(ctx, hints ? { flags, hints: { flags: hints } } : { flags });
 	};
 
 	const where = [

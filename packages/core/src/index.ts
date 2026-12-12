@@ -43,6 +43,7 @@ export type {
 	UseSource,
 } from "./api/extension.ts";
 export { defineExtension } from "./api/extension.ts";
+export { bindDefaults, bindInput, bindText } from "./command/input-binding.ts";
 export { defineArg, defineFlag } from "./api/flags.ts";
 export type { UnnamedArgDef } from "./api/flags.ts";
 

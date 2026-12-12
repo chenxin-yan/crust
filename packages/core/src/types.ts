@@ -1420,7 +1420,7 @@ export type RawParsedArgs<A extends ArgsDef> = number extends A["length"]
 
 /**
  * Where an argument's or flag's current value came from: given on `argv`, typed `run()`
- * input, the flag's `env` variable, `ExtensionContext.bindInput`, or the definition's `default`.
+ * input, the flag's `env` variable, `bindInput()`, or the definition's `default`.
  */
 export type ValueSource = "argv" | "run" | "env" | "bound" | "default";
 

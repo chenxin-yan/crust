@@ -26,6 +26,7 @@ import type { BuilderState } from "./crust-types.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "./crust.ts";
 import type { CommandGroupBuilder } from "./group.ts";
+import { bindDefaults, bindText, bindInput } from "./input-binding.ts";
 import { unknownCommand } from "./router.ts";
 import { run as runApp } from "./run-invocation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
@@ -842,7 +843,7 @@ function bindingApp(...payloads: Array<RunInputPayload>) {
 	const received: Array<unknown> = [];
 	const binder = defineExtension("binder").preRun((ctx) => {
 		for (const payload of payloads) {
-			ctx.bindInput(payload);
+			bindInput(ctx, payload);
 		}
 		preRunSeen.push({ args: { ...ctx.args }, flags: { ...ctx.flags } });
 	});
@@ -869,7 +870,7 @@ function bindingApp(...payloads: Array<RunInputPayload>) {
 }
 
 const bindingExtension = (id: string, payload: RunInputPayload) =>
-	defineExtension(id).setup((ctx) => ctx.bindInput(payload));
+	defineExtension(id).setup((ctx) => bindInput(ctx, payload));
 
 const megabytes = (raw: string) => {
 	const match = /^(\d+)m$/.exec(raw);
@@ -879,7 +880,7 @@ const megabytes = (raw: string) => {
 	return Number(match[1]) * 1024 * 1024;
 };
 
-type Text = Parameters<ExtensionContext["bindText"]>[0];
+type Text = Parameters<typeof bindText>[1];
 
 async function executeWithText(text: Text, argv: Array<string>, required: boolean) {
 	const stderr: Array<string> = [];
@@ -889,7 +890,7 @@ async function executeWithText(text: Text, argv: Array<string>, required: boolea
 		: ({ type: "string", multiple: true, delimiter: ",", default: ["d"] } as const);
 	const exitCode = await new Crust("cli")
 		.flags({ tags })
-		.extend(defineExtension("text").preRun((ctx) => ctx.bindText(text)))
+		.extend(defineExtension("text").preRun((ctx) => bindText(ctx, text)))
 		.action(({ flags, stdout }) => stdout(JSON.stringify(flags.tags)))
 		.execute({ argv, io: { stdout: lineSink(stdoutLines), stderr: lineSink(stderr) } });
 	return { exitCode, stdout: stdoutLines.join("\n"), stderr: stderr.join("\n") };
@@ -925,7 +926,7 @@ function defaultsApp(...extensions: Array<ExtensionBuilder>) {
 }
 
 const supplying = (id: string, defaults: ExtensionDefaults) =>
-	defineExtension(id).defaults(() => defaults);
+	defineExtension(id).defaults((ctx) => bindDefaults(ctx, defaults));
 
 function recordingApp(bind: (ctx: ExtensionContext) => void = () => {}) {
 	const seen: Array<ExtensionContext["sources"]> = [];
@@ -1054,7 +1055,7 @@ describe("Extension named hooks", () => {
 				order.push(`check ${id}`);
 				return () => {
 					order.push(`after ${id}`);
-					ctx.bindInput({ flags: { name: id } });
+					bindInput(ctx, { flags: { name: id } });
 				};
 			});
 		const check = defineExtension("check").preRun(({ sources }) => {
@@ -1194,7 +1195,9 @@ describe("Extension named hooks", () => {
 					other: { type: "string" },
 				})
 				.args({ name: "source", type: "string", default: "here", parse: strict })
-				.extend(defineExtension("binder").preRun((ctx) => ctx.bindInput({ flags: { other: "x" } })))
+				.extend(
+					defineExtension("binder").preRun((ctx) => bindInput(ctx, { flags: { other: "x" } })),
+				)
 				.action(() => {});
 			expect(await app.execute({ argv: ["--mode", "good"], io: { stderr: { write() {} } } })).toBe(
 				0,
@@ -1235,7 +1238,7 @@ describe("Extension named hooks", () => {
 			const app = (input: RunInputPayload) =>
 				new Crust("cli")
 					.flags({ region: { type: "string", required: true } })
-					.extend(defineExtension("binder").preRun((ctx) => ctx.bindInput(input)))
+					.extend(defineExtension("binder").preRun((ctx) => bindInput(ctx, input)))
 					.action(({ flags }) => void regions.push(flags.region));
 			const stderr: Array<string> = [];
 			const io = { stdout: { write() {} }, stderr: lineSink(stderr) };
@@ -1251,7 +1254,7 @@ describe("Extension named hooks", () => {
 				const errors: Array<unknown> = [];
 				const outcomes: Array<unknown> = [];
 				const extension = defineExtension("binder");
-				const binder = extension[hook]((ctx) => ctx.bindInput({ flags: { port: "abc" } }))
+				const binder = extension[hook]((ctx) => bindInput(ctx, { flags: { port: "abc" } }))
 					.postRun((_ctx, outcome) => void outcomes.push(outcome.status))
 					.onError((error) => void errors.push(error));
 				const actions: Array<string> = [];
@@ -1275,7 +1278,7 @@ describe("Extension named hooks", () => {
 				.handle("stop", () => void order.push("stop"))
 				.preRun(({ flags }) => void order.push(`preRun stop=${flags.stop}`));
 			const binder = defineExtension("binder").setup((ctx) =>
-				ctx.bindInput({ flags: { stop: true } }),
+				bindInput(ctx, { flags: { stop: true } }),
 			);
 			const app = new Crust("cli")
 				.extend(gate, binder)
@@ -1298,10 +1301,21 @@ describe("Extension named hooks", () => {
 			expect(await runApp(app(second, first), [])).toMatchObject({ result: both });
 		});
 
+		it("rejects binding to a copied hook context instead of silently ignoring the input", async () => {
+			const binder = defineExtension("copy").setup((ctx) => {
+				bindInput({ ...ctx }, { flags: { port: 42 } });
+			});
+			const app = new Crust("cli").flags({ port: { type: "number" } }).extend(binder);
+			expect(await runApp(app, [])).toMatchObject({
+				status: "failed",
+				error: expect.any(TypeError),
+			});
+		});
+
 		it("gives the routing-failure onError context a no-op bindInput", async () => {
 			let flags: unknown;
 			const renderer = defineExtension("renderer").onError((_error, ctx) => {
-				ctx.bindInput({ flags: { anything: true } });
+				bindInput(ctx, { flags: { anything: true } });
 				flags = ctx.flags;
 				return () => {};
 			});
@@ -1331,7 +1345,7 @@ describe("Extension named hooks", () => {
 				.args({ name: "count", type: "integer" }, { name: "files", type: "path", variadic: true })
 				.extend(
 					defineExtension("text").preRun((ctx) =>
-						bind === "bindText" ? ctx.bindText(text) : ctx.bindInput(text),
+						bind === "bindText" ? bindText(ctx, text) : bindInput(ctx, text),
 					),
 				)
 				.action(({ args, flags }) => void received.push({ args, flags }));
@@ -1438,7 +1452,7 @@ describe("Extension named hooks", () => {
 				.flags({ port: { type: "number" }, host: { type: "string" } })
 				.extend(
 					defineExtension("text").preRun((ctx) => {
-						ctx.bindText({ flags: { port: "not a number", host: "example.com" } });
+						bindText(ctx, { flags: { port: "not a number", host: "example.com" } });
 						sources.push(ctx.sources.flags);
 					}),
 				)
@@ -1451,8 +1465,10 @@ describe("Extension named hooks", () => {
 			const app = new Crust("cli")
 				.flags({ port: { type: "number" }, host: { type: "string" } })
 				.extend(
-					defineExtension("typed").setup((ctx) => ctx.bindInput({ flags: { port: 80 } })),
-					defineExtension("text").preRun((ctx) => ctx.bindText({ flags: { host: "example.com" } })),
+					defineExtension("typed").setup((ctx) => bindInput(ctx, { flags: { port: 80 } })),
+					defineExtension("text").preRun((ctx) =>
+						bindText(ctx, { flags: { host: "example.com" } }),
+					),
 				)
 				.action(({ flags }) => flags);
 			expect(await runApp(app, [])).toMatchObject({ result: { port: 80, host: "example.com" } });
@@ -1486,14 +1502,14 @@ describe("Extension named hooks", () => {
 				.extend(
 					defineExtension("validate-text").preRun(async (ctx) => {
 						await expect(
-							ctx.bindText({ flags: { name: "ab" } }, { validate: true }),
+							bindText(ctx, { flags: { name: "ab" } }, { validate: true }),
 						).rejects.toMatchObject({
 							code: "VALIDATION",
 							details: { issues: [{ path: "flags.name", message: "at least 3 chars" }] },
 						});
 						// Rejected schema validation leaves the bound state untouched.
 						seen.push({ ...ctx.flags }, ctx.sources.flags.name);
-						await ctx.bindText({ flags: { name: "abc" } }, { validate: true });
+						await bindText(ctx, { flags: { name: "abc" } }, { validate: true });
 						seen.push({ ...ctx.flags }, ctx.sources.flags.name);
 					}),
 				)
@@ -1512,7 +1528,7 @@ describe("Extension named hooks", () => {
 				.extend(
 					defineExtension("validate-text").preRun(async (ctx) => {
 						await expect(
-							ctx.bindText({ flags: { name: "x" } }, { validate: true }),
+							bindText(ctx, { flags: { name: "x" } }, { validate: true }),
 						).rejects.toMatchObject({
 							code: "VALIDATION",
 							details: { issues: [{ path: "flags.name", message: "Validation failed" }] },
@@ -1531,10 +1547,10 @@ describe("Extension named hooks", () => {
 				.extend(
 					defineExtension("overlap").preRun(async (ctx) => {
 						const pending = Promise.all([
-							ctx.bindText({ flags: { a: "one" } }, { validate: true }),
-							ctx.bindText({ flags: { b: "two" } }, { validate: true }),
+							bindText(ctx, { flags: { a: "one" } }, { validate: true }),
+							bindText(ctx, { flags: { b: "two" } }, { validate: true }),
 						]);
-						ctx.bindInput({ flags: { c: "three" } });
+						bindInput(ctx, { flags: { c: "three" } });
 						await pending;
 					}),
 				)
@@ -1562,11 +1578,11 @@ describe("Extension named hooks", () => {
 				.extend(
 					defineExtension("validate-text").preRun(async (ctx) => {
 						// argv gave `name`: the bind drops the key, so its value keeps its usual check.
-						await ctx.bindText({ flags: { name: "valid" } }, { validate: true });
+						await bindText(ctx, { flags: { name: "valid" } }, { validate: true });
 						outcomes.push({ ...ctx.flags });
-						await ctx
-							.bindText({ flags: { owner: undefined } }, { validate: true })
-							.catch((error: unknown) => outcomes.push(error));
+						await bindText(ctx, { flags: { owner: undefined } }, { validate: true }).catch(
+							(error: unknown) => outcomes.push(error),
+						);
 						outcomes.push(ctx.sources.flags.owner);
 					}),
 				)
@@ -1601,10 +1617,10 @@ describe("Extension named hooks", () => {
 				.extend(
 					defineExtension("once").preRun(async (ctx) => {
 						const flags = { id: "checked" };
-						const pending = ctx.bindText({ flags }, { validate: true });
+						const pending = bindText(ctx, { flags }, { validate: true });
 						flags.id = "changed";
 						// Another binding meanwhile, so the bind lands on a later state.
-						ctx.bindInput({ flags: { other: "x" } });
+						bindInput(ctx, { flags: { other: "x" } });
 						await pending;
 					}),
 				)
@@ -1615,6 +1631,16 @@ describe("Extension named hooks", () => {
 	});
 
 	describe("defaults", () => {
+		it("rejects stored values supplied after the defaults phase", async () => {
+			const extension = defineExtension("late")
+				.defaults(() => {})
+				.preRun((ctx) => bindDefaults(ctx, { flags: { region: "eu" } }));
+			expect(await runApp(defaultsApp(extension).app, [])).toMatchObject({
+				status: "failed",
+				error: expect.any(TypeError),
+			});
+		});
+
 		it("supplies values by name as text: a number or boolean as its text, a list for a repeatable flag", async () => {
 			const { app } = defaultsApp(
 				supplying("last-used", {
@@ -1724,7 +1750,7 @@ describe("Extension named hooks", () => {
 		it("keeps a positional a later hook binds itself, whichever is listed first", async () => {
 			const stored = supplying("stored", { args: { src: "stored" } });
 			const direct = defineExtension("direct").defaults((ctx) => {
-				ctx.bindText({ args: { src: "direct" } });
+				bindText(ctx, { args: { src: "direct" } });
 			});
 			for (const extensions of [
 				[stored, direct],
@@ -1751,7 +1777,7 @@ describe("Extension named hooks", () => {
 
 		it("lets a value bound in setup win, whatever the .extend() order", async () => {
 			const input = defineExtension("input").setup((ctx) =>
-				ctx.bindInput({ flags: { region: "us" } }),
+				bindInput(ctx, { flags: { region: "us" } }),
 			);
 			const stored = supplying("stored", { flags: { region: "eu", label: "stored" } });
 			const expected = { result: { flags: { region: "us", label: "stored" } } };
@@ -1835,9 +1861,9 @@ describe("Extension named hooks", () => {
 		it("reads bound keys live, and a later bindInput keeps keys it leaves out", async () => {
 			vi.stubEnv("SOURCES_PORT", "9000");
 			const { app, seen } = recordingApp((ctx) => {
-				ctx.bindInput({ args: { source: "x" }, flags: { name: "a", port: 1 } });
+				bindInput(ctx, { args: { source: "x" }, flags: { name: "a", port: 1 } });
 				seen.push(ctx.sources);
-				ctx.bindInput({ flags: { name: "b", verbose: true } });
+				bindInput(ctx, { flags: { name: "b", verbose: true } });
 			});
 			expect(await app.execute({ argv: ["-V"] })).toBe(0);
 			const original = {
@@ -1873,7 +1899,7 @@ describe("Extension named hooks", () => {
 						defineExtension("recorder")
 							.setup((ctx) => {
 								if (bind) {
-									ctx.bindInput(empty);
+									bindInput(ctx, empty);
 								}
 							})
 							.preRun((ctx) => void seen.push(ctx.sources)),
@@ -1912,7 +1938,7 @@ describe("Extension named hooks", () => {
 					defineExtension("recorder")
 						.setup((ctx) => {
 							seen.push(ctx.sources.flags[flagName], ctx.sources.args[argName]);
-							ctx.bindInput({ flags: { host: "example.com" } });
+							bindInput(ctx, { flags: { host: "example.com" } });
 						})
 						.preRun(
 							(ctx) => void seen.push(ctx.sources.flags[flagName], ctx.sources.args[argName]),
