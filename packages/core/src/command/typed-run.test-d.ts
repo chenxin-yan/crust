@@ -4,6 +4,7 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { AnyExtension } from "../api/extension.ts";
 import { Crust, defineCommand } from "./crust.ts";
+import type { CommandDefinitionData } from "./crust.ts";
 import type { CommandPath, CommandShapeAt, RunInput, RunOutcome } from "./typed-run.ts";
 
 interface NamedJsonPayload {
@@ -49,6 +50,14 @@ type Nest<
 		};
 
 // Compile-time regression checks; intentionally never invoked.
+// A recipe widened to the public parameter type must still carry a command shape and dependencies.
+function _typecheckWidenedRecipe(recipe: Parameters<typeof defineCommand>[2]) {
+	const command = defineCommand("child", recipe);
+	type Data = CommandDefinitionData<typeof command>;
+	type _Shape = Expect<Equal<[NonNullable<Data["_shape"]>] extends [never] ? true : false, false>>;
+	type _Deps = Expect<Equal<keyof NonNullable<Data["_deps"]> extends never ? true : false, false>>;
+}
+
 // layers recursive Extension flags onto earlier command trees
 function _typecheckLayersRecursiveExtensionFlagsOntoEarlierCommandTrees() {
 	const local = defineCommand("local", (command) => command.action(() => {}));
@@ -75,6 +84,17 @@ function _typecheckLayersRecursiveExtensionFlagsOntoEarlierCommandTrees() {
 	type _extensionCommandFlags = Expect<
 		Equal<NonNullable<InspectInput["flags"]>, { trace?: boolean | undefined }>
 	>;
+}
+
+// A union can have no common keys without being an empty flag record.
+function _typecheckConditionalFlagsAfterExtend(condition: boolean) {
+	const app = new Crust("cli").flags(
+		condition
+			? { port: { type: "integer", required: true } }
+			: { token: { type: "string", required: true } },
+	);
+	const extended = app.extend(defineExtension("noop"));
+	type _Flags = Expect<Equal<typeof extended._types.flags, typeof app._types.flags>>;
 }
 
 // keeps conditionally assembled Extension contributions runtime-only

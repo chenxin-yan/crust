@@ -566,9 +566,11 @@ interface SingleFlagBase extends FlagDefBase, SingleOccurrenceFields {}
 /** Base for multi-value flags — `multiple` is required as `true` */
 interface MultiFlagBase extends FlagDefBase, RepeatableOccurrenceFields {}
 
-type StringFlagFields<Default, ParseOutput> = {
-	/** Default string value, or string array for a multi-value flag. */
-	default?: Default | undefined;
+interface StringSingleFlagDef<ParseOutput = unknown>
+	extends SingleFlagBase, ValueFlagExtras, NoRange {
+	type: "string";
+	/** Default string value. */
+	default?: string | undefined;
 	/**
 	 * Static enum of valid values for this flag.
 	 *
@@ -579,50 +581,128 @@ type StringFlagFields<Default, ParseOutput> = {
 	 */
 	choices?: ReadonlyArray<string> | undefined;
 	/**
-	 * Custom synchronous parser for the raw argv string. For multi-value
-	 * flags it runs once per occurrence. The return type becomes the flag's
-	 * inferred runtime value type. When the command line fails to parse, the
-	 * flags given to `onError` hooks may convert a supplied value again, so do not
+	 * Custom synchronous parser for the raw argv string. The return type becomes
+	 * the flag's inferred runtime value type. When the command line fails to parse,
+	 * the flags given to `onError` hooks may convert a supplied value again, so do not
 	 * rely on it for a once-only side effect.
 	 */
 	parse?: ((raw: string) => ParseOutput) | undefined;
 	negatable?: never;
-} & NoRange;
+}
 
-type TypedFlagFields<T extends Exclude<ValueType, "string">, Default> = {
-	/** Default value, or value array for a multi-value flag. */
-	default?: Default | undefined;
+interface StringMultiFlagDef<ParseOutput = unknown>
+	extends MultiFlagBase, ValueFlagExtras, NoRange {
+	type: "string";
+	/** Default string array value. */
+	default?: ReadonlyArray<string> | undefined;
+	choices?: ReadonlyArray<string> | undefined;
+	parse?: ((raw: string) => ParseOutput) | undefined;
+	negatable?: never;
+}
+
+type NonStringParseBrand = {
+	/** Use `type: "string"` with `parse` for custom parsing. */
+	parse?: StringSingleFlagDef["parse"] & {
+		readonly FIX_PARSE: '`parse` is for string flags: use type: "string" with parse';
+	};
+};
+
+interface NumberSingleFlagDef
+	extends SingleFlagBase, ValueFlagExtras, NumberRange, NonStringParseBrand {
+	type: "number";
+	default?: number | undefined;
+	choices?: never;
+	negatable?: never;
+}
+
+interface NumberMultiFlagDef
+	extends MultiFlagBase, ValueFlagExtras, NumberRange, NonStringParseBrand {
+	type: "number";
+	default?: ReadonlyArray<number> | undefined;
+	choices?: never;
+	negatable?: never;
+}
+
+interface IntegerSingleFlagDef
+	extends SingleFlagBase, ValueFlagExtras, NumberRange, NonStringParseBrand {
+	type: "integer";
+	default?: number | undefined;
+	choices?: never;
+	negatable?: never;
+}
+
+interface IntegerMultiFlagDef
+	extends MultiFlagBase, ValueFlagExtras, NumberRange, NonStringParseBrand {
+	type: "integer";
+	default?: ReadonlyArray<number> | undefined;
+	choices?: never;
+	negatable?: never;
+}
+
+interface BooleanSingleFlagDef
+	extends SingleFlagBase, NoValueFlagExtras, NoRange, NonStringParseBrand {
+	type: "boolean";
+	default?: boolean | undefined;
 	choices?: never;
 	/**
 	 * Boolean flags only: also accept `--no-<name>` (and `--no-<alias>`) for `false`, such as
 	 * to override an environment variable. A flag with `default: true` accepts it without
 	 * this, and only such a flag lists it in help.
 	 */
-	negatable?: T extends "boolean" ? true | undefined : never;
-	valueName?: T extends "boolean" ? never : string | undefined;
-	/** Use `type: "string"` with `parse` for custom parsing. */
-	parse?: StringFlagFields<Default, unknown>["parse"] & {
-		readonly FIX_PARSE: '`parse` is for string flags: use type: "string" with parse';
-	};
-} & (T extends "number" | "integer" ? NumberRange : NoRange);
+	negatable?: true | undefined;
+	valueName?: never;
+}
 
-type CoreFlagFields<T extends ValueType, Default, ParseOutput> = T extends "string"
-	? StringFlagFields<Default, ParseOutput>
-	: T extends Exclude<ValueType, "string">
-		? TypedFlagFields<T, Default>
-		: never;
+interface BooleanMultiFlagDef
+	extends MultiFlagBase, NoValueFlagExtras, NoRange, NonStringParseBrand {
+	type: "boolean";
+	default?: ReadonlyArray<boolean> | undefined;
+	choices?: never;
+	negatable?: true | undefined;
+	valueName?: never;
+}
 
-/** A single-value core flag for the declared value type. */
-type TypedFlagDef<T extends ValueType, ParseOutput = unknown> = SingleFlagBase &
-	(T extends "boolean" ? NoValueFlagExtras : ValueFlagExtras) & {
-		type: T;
-	} & CoreFlagFields<T, Resolve<T>, ParseOutput>;
+interface UrlSingleFlagDef extends SingleFlagBase, ValueFlagExtras, NoRange, NonStringParseBrand {
+	type: "url";
+	default?: URL | undefined;
+	choices?: never;
+	negatable?: never;
+}
 
-/** A repeatable core flag for the declared value type. */
-type TypedMultiFlagDef<T extends ValueType, ParseOutput = unknown> = MultiFlagBase &
-	(T extends "boolean" ? NoValueFlagExtras : ValueFlagExtras) & {
-		type: T;
-	} & CoreFlagFields<T, ReadonlyArray<Resolve<T>>, ParseOutput>;
+interface UrlMultiFlagDef extends MultiFlagBase, ValueFlagExtras, NoRange, NonStringParseBrand {
+	type: "url";
+	default?: ReadonlyArray<URL> | undefined;
+	choices?: never;
+	negatable?: never;
+}
+
+interface PathSingleFlagDef extends SingleFlagBase, ValueFlagExtras, NoRange, NonStringParseBrand {
+	type: "path";
+	default?: string | undefined;
+	choices?: never;
+	negatable?: never;
+}
+
+interface PathMultiFlagDef extends MultiFlagBase, ValueFlagExtras, NoRange, NonStringParseBrand {
+	type: "path";
+	default?: ReadonlyArray<string> | undefined;
+	choices?: never;
+	negatable?: never;
+}
+
+interface JsonSingleFlagDef extends SingleFlagBase, ValueFlagExtras, NoRange, NonStringParseBrand {
+	type: "json";
+	default?: unknown;
+	choices?: never;
+	negatable?: never;
+}
+
+interface JsonMultiFlagDef extends MultiFlagBase, ValueFlagExtras, NoRange, NonStringParseBrand {
+	type: "json";
+	default?: ReadonlyArray<unknown> | undefined;
+	choices?: never;
+	negatable?: never;
+}
 
 /** Shared fields for schema-backed flags (exclusive mode) */
 interface SchemaFlagBase extends Omit<FlagDefBase, "schema" | "required">, NoRange {
@@ -688,18 +768,25 @@ interface CountFlagDef extends Omit<FlagDefBase, "required">, NoRange, NoValueFl
 	valueName?: never;
 }
 
+type SingleCoreFlagDef =
+	| StringSingleFlagDef
+	| NumberSingleFlagDef
+	| IntegerSingleFlagDef
+	| BooleanSingleFlagDef
+	| UrlSingleFlagDef
+	| PathSingleFlagDef
+	| JsonSingleFlagDef;
+
 /**
  * A member of an {@link ExclusiveFlagDef}: a single-value core flag with its own spellings,
  * and no `default`, `required`, `negatable`, or `requires`, which belong to the group.
  */
-export type ExclusiveMemberDef = {
-	[T in ValueType]: TypedFlagDef<T> & {
-		default?: never;
-		required?: never;
-		negatable?: never;
-		requires?: never;
-	};
-}[ValueType];
+export type ExclusiveMemberDef = SingleCoreFlagDef & {
+	default?: never;
+	required?: never;
+	negatable?: never;
+	requires?: never;
+};
 
 /**
  * Mutually exclusive flags, declared as one flags entry: at most one member is given, or
@@ -761,7 +848,20 @@ interface ExclusiveFlagDef extends NoRange, FlagExtras, NoValueFlagExtras {
  * ```
  */
 export type FlagDef =
-	| { [T in ValueType]: TypedFlagDef<T> | TypedMultiFlagDef<T> }[ValueType]
+	| StringSingleFlagDef
+	| StringMultiFlagDef
+	| NumberSingleFlagDef
+	| NumberMultiFlagDef
+	| IntegerSingleFlagDef
+	| IntegerMultiFlagDef
+	| BooleanSingleFlagDef
+	| BooleanMultiFlagDef
+	| UrlSingleFlagDef
+	| UrlMultiFlagDef
+	| PathSingleFlagDef
+	| PathMultiFlagDef
+	| JsonSingleFlagDef
+	| JsonMultiFlagDef
 	| CountFlagDef
 	| SchemaStringFlagDef
 	| SchemaBooleanFlagDef
