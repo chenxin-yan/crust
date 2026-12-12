@@ -1,5 +1,17 @@
 # create-crust
 
+## 0.8.1
+
+### Patch Changes
+
+- Updated dependencies [[`d7e8fd5`](https://github.com/chenxin-yan/crust/commit/d7e8fd57a7400fc6edd9d3b2cfceb6faefcb7c96), [`6b2544b`](https://github.com/chenxin-yan/crust/commit/6b2544b8d483014901a9bad038179b9f7e91015c), [`9945457`](https://github.com/chenxin-yan/crust/commit/9945457de10743f32bf01bad94562e4b87be29d4), [`fc1d6fb`](https://github.com/chenxin-yan/crust/commit/fc1d6fb1749a5963712d3bdb536c2f6dbb4c44f3), [`29585a1`](https://github.com/chenxin-yan/crust/commit/29585a1ccc48ecf650137602da40afe02485407b), [`f14d772`](https://github.com/chenxin-yan/crust/commit/f14d772d62bb0b79dd6878d2e05b593d366e0b67), [`d85f3e7`](https://github.com/chenxin-yan/crust/commit/d85f3e7dec1c68956b9e5c6fac8c57d36db4babe), [`2e631ba`](https://github.com/chenxin-yan/crust/commit/2e631babd022648f2415be9f18ab67fdcd036d7d), [`f1a5b87`](https://github.com/chenxin-yan/crust/commit/f1a5b87ad1ea56f6a0124c0fdaef65678e551357), [`cb3a100`](https://github.com/chenxin-yan/crust/commit/cb3a10025c80df9dd3b9ae360b65f017e2115881), [`f8c8bef`](https://github.com/chenxin-yan/crust/commit/f8c8bef6c02beb1f6c21b68404cd6c429a98eee7), [`99c2286`](https://github.com/chenxin-yan/crust/commit/99c2286f72fdb5d8b44c45d1b6e8cb419cf46eb2), [`162ea07`](https://github.com/chenxin-yan/crust/commit/162ea07e7f075a453dac25d5a9279ebf78534fb2)]:
+  - @crustjs/crust@0.8.1
+  - @crustjs/core@0.8.1
+  - @crustjs/extensions@0.8.1
+  - @crustjs/utils@0.5.1
+  - @crustjs/prompts@0.5.0
+  - @crustjs/testing@0.3.0
+
 ## 0.8.0
 
 ### Minor Changes

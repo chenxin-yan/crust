@@ -1,5 +1,11 @@
 # @crustjs/utils
 
+## 0.5.1
+
+### Patch Changes
+
+- [#902](https://github.com/chenxin-yan/crust/pull/902) [`f1a5b87`](https://github.com/chenxin-yan/crust/commit/f1a5b87ad1ea56f6a0124c0fdaef65678e551357) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Avoid copying argv at each routing step. Prepare flag checks and Extension hook lists once per command tree, and create the snapshot projector only when an invocation reads a command. `execute()` with injected streams now also reports cancellation when a signal arrives during synchronous work.
+
 ## 0.5.0
 
 ### Minor Changes

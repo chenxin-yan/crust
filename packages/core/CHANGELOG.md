@@ -1,5 +1,35 @@
 # @crustjs/core
 
+## 0.8.1
+
+### Patch Changes
+
+- [#892](https://github.com/chenxin-yan/crust/pull/892) [`6b2544b`](https://github.com/chenxin-yan/crust/commit/6b2544b8d483014901a9bad038179b9f7e91015c) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A program that imports only part of `@crustjs/core` no longer bundles the values other modules created as they loaded (the keys a Command Snapshot reads, the output stream prototype, the empty owned-keys record, the Context symbols). A bundle that imports only `CrustError` goes from 1,463 to 573 bytes minified.
+
+- [#890](https://github.com/chenxin-yan/crust/pull/890) [`9945457`](https://github.com/chenxin-yan/crust/commit/9945457de10743f32bf01bad94562e4b87be29d4) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Type-checking a CLI costs less: `Crust` now declares the variance of six of its type parameters, so TypeScript no longer works it out by comparing every member of the class on the first `.command()` or `defineCommand()`. A three-command CLI with `help()` and `version()` needs 24% fewer type instantiations (16,334 to 12,388). Which apps are assignable to which `Crust` types is unchanged.
+
+- [#893](https://github.com/chenxin-yan/crust/pull/893) [`fc1d6fb`](https://github.com/chenxin-yan/crust/commit/fc1d6fb1749a5963712d3bdb536c2f6dbb4c44f3) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Type-checking `.extend()` costs less when every Extension passed is one its checks cannot fail for: it provides no Context, adds no command, uses no Context in its hooks, and the root has the metadata it requires, as `help()` and `version()` do. The benchmark's three-command CLI needs 4% fewer type instantiations (12,388 to 11,864).
+
+- [#909](https://github.com/chenxin-yan/crust/pull/909) [`29585a1`](https://github.com/chenxin-yan/crust/commit/29585a1ccc48ecf650137602da40afe02485407b) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking change in a patch release:** An install that allows `@crustjs/core@^0.8.0` can pick up this change without a manifest edit. Existing `app.run()` calls will fail, including tool calls from older versions of `@crustjs/mcp`. Upgrade MCP alongside Core, or pin Core to `0.8.0` until you migrate.
+  
+  Import `run`, `at`, and `runCommand` from `@crustjs/core` instead of calling them as methods. Use `run(app, path, input, options)`, `at(app, path)`, or `runCommand(context, path, input, options)` inside an action. Bound handles still use `handle.run(input, options)`. Terminal-only apps keep calling `app.execute()` without bundling the programmatic runner.
+
+- [#910](https://github.com/chenxin-yan/crust/pull/910) [`f14d772`](https://github.com/chenxin-yan/crust/commit/f14d772d62bb0b79dd6878d2e05b593d366e0b67) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking change in a patch release:** Core now ignores the return value of `.defaults()` hooks, so it silently skips stored defaults supplied by older versions of `@crustjs/config`. Older prompt and JSON input hooks can throw when they call removed context methods. Upgrade `@crustjs/config` and `@crustjs/extensions` alongside Core and migrate custom hooks, or pin Core to `0.8.0` until you can.
+  
+  Import `bindInput(ctx, input)` and `bindText(ctx, input, options?)` from `@crustjs/core` instead of calling methods on the hook context. Keep `.defaults()` in the chain and call `bindDefaults(ctx, values)` inside the hook instead of returning values. Extensions that only observe or render a command no longer pull in structured input binding.
+
+- [#894](https://github.com/chenxin-yan/crust/pull/894) [`d85f3e7`](https://github.com/chenxin-yan/crust/commit/d85f3e7dec1c68956b9e5c6fac8c57d36db4babe) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Type-checking an inline `.command()` costs less: the command's shape is read from the recipe builder's state once, instead of being assembled into a definition and taken apart again, twice. A CLI of 100 inline commands needs 20% fewer type instantiations (115,294 to 91,850); the benchmark's three-command CLI needs 9% fewer (11,864 to 10,828).
+
+- [#903](https://github.com/chenxin-yan/crust/pull/903) [`2e631ba`](https://github.com/chenxin-yan/crust/commit/2e631babd022648f2415be9f18ab67fdcd036d7d) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Let bundlers drop unused Extension and Context factories. Built CLIs skip definition checks already made at build time and freezing of internal prepared nodes, while still copying the caller's argument and flag definitions.
+
+- [#902](https://github.com/chenxin-yan/crust/pull/902) [`f1a5b87`](https://github.com/chenxin-yan/crust/commit/f1a5b87ad1ea56f6a0124c0fdaef65678e551357) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Avoid copying argv at each routing step. Prepare flag checks and Extension hook lists once per command tree, and create the snapshot projector only when an invocation reads a command. `execute()` with injected streams now also reports cancellation when a signal arrives during synchronous work.
+
+- [#901](https://github.com/chenxin-yan/crust/pull/901) [`cb3a100`](https://github.com/chenxin-yan/crust/commit/cb3a10025c80df9dd3b9ae360b65f017e2115881) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Reduce TypeScript type-checking instantiations and allocated types for `Crust` command builders by flattening `FlagDef` into concrete interfaces and short-circuiting common `.args()`, `.flags()`, `.extend()`, `.action()`, `.output()`, and `.group()` type paths.
+
+- [#895](https://github.com/chenxin-yan/crust/pull/895) [`162ea07`](https://github.com/chenxin-yan/crust/commit/162ea07e7f075a453dac25d5a9279ebf78534fb2) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Type-checking `.args()` with several plain arguments costs less: a call whose arguments have literal names, no `variadic`, `schema` or `parse`, and no required argument after an optional one now skips the per-argument checks, as a call with one such argument already did. The benchmark's three-command CLI needs 4% fewer type instantiations (10,828 to 10,446).
+- Updated dependencies [[`f1a5b87`](https://github.com/chenxin-yan/crust/commit/f1a5b87ad1ea56f6a0124c0fdaef65678e551357)]:
+  - @crustjs/utils@0.5.1
+
 ## 0.8.0
 
 ### Minor Changes

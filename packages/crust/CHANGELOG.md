@@ -1,5 +1,20 @@
 # @crustjs/crust
 
+## 0.8.1
+
+### Patch Changes
+
+- [#891](https://github.com/chenxin-yan/crust/pull/891) [`d7e8fd5`](https://github.com/chenxin-yan/crust/commit/d7e8fd57a7400fc6edd9d3b2cfceb6faefcb7c96) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A Node.js runtime package now keeps a code cache for each top-level command and each boolean flag of the root (such as `--help`), instead of one cache for the whole CLI. The one cache held only the code of whichever command line ran second, so every other command compiled its own code on each start. In the benchmark CLI, `--help` runs about 37% fewer instructions over Node's own start-up; the command that wrote the old cache is unchanged.
+
+- [#906](https://github.com/chenxin-yan/crust/pull/906) [`f8c8bef`](https://github.com/chenxin-yan/crust/commit/f8c8bef6c02beb1f6c21b68404cd6c429a98eee7) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Use the Node.js code cache for bundles with dynamic `import()` calls. The launcher resolves them relative to the installed command, including import attributes. Bundles referencing `eval` or capturing `Function` keep the plain module. Node handles imports in indirectly generated code.
+- Updated dependencies [[`f14d772`](https://github.com/chenxin-yan/crust/commit/f14d772d62bb0b79dd6878d2e05b593d366e0b67), [`2e631ba`](https://github.com/chenxin-yan/crust/commit/2e631babd022648f2415be9f18ab67fdcd036d7d), [`f1a5b87`](https://github.com/chenxin-yan/crust/commit/f1a5b87ad1ea56f6a0124c0fdaef65678e551357), [`99c2286`](https://github.com/chenxin-yan/crust/commit/99c2286f72fdb5d8b44c45d1b6e8cb419cf46eb2), [`7b2f4f4`](https://github.com/chenxin-yan/crust/commit/7b2f4f466af97401c0bc89744635e456d348b15f), [`86ef5b8`](https://github.com/chenxin-yan/crust/commit/86ef5b839023bb9d2116bef50eddfc8856525bb4), [`0e2dd7f`](https://github.com/chenxin-yan/crust/commit/0e2dd7f7825e7836c1503d59c985ed17078bbc91)]:
+  - @crustjs/extensions@0.8.1
+  - @crustjs/completion@0.8.1
+  - @crustjs/man@0.8.1
+  - @crustjs/skills@0.8.1
+  - @crustjs/utils@0.5.1
+  - @crustjs/style@0.6.1
+
 ## 0.8.0
 
 ### Minor Changes
