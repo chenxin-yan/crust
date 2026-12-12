@@ -32,9 +32,20 @@ describe("toScriptBody", () => {
 		`const F = Function; new F('s', 'return import(s)')('node:os')`,
 		`const { Function: F } = globalThis; F('return import("node:os")')()`,
 		`const F = global["Function"]; new F('return import("node:os")')()`,
+		`const g = globalThis; const F = g.Function; F('return import("node:os")')()`,
+		`const token = { Function }; token.Function('return import("node:os")')()`,
+		`let t = {}; t = globalThis; const F = t.Function;`,
+		`const t = {}; function capture(t) { return t.Function; } capture(globalThis);`,
 		`globalThis["Function"]('return import("node:os")')()`,
 	])("keeps a plain bundle for code the launcher cannot rewrite: %s", (source) => {
 		expect(toScriptBody(source)).toHaveProperty("reason");
+	});
+
+	it("keeps the cache for data properties named Function or eval", () => {
+		const source = `const token = { Function: 26, eval: 27 };
+			const runtime = globalThis;
+			console.log(runtime.Bun, token.Function, token["eval"], await import("node:os"));`;
+		expect(toScriptBody(source)).toMatchObject({ hasDynamicImport: true });
 	});
 
 	it("keeps the cache for ordinary prototype reads", () => {
