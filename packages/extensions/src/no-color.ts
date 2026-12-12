@@ -98,15 +98,16 @@ export const noColor: ExtensionFactory<[], NoKeys, [], typeof colorFlags> = /* @
 			.flags(colorFlags)
 			// A setup, so the variables apply before any flag handler renders.
 			.setup((context) => {
-				setUp.add(context);
 				const flagValue = context.flags.color;
-				if (flagValue === true || flagValue === false) {
-					const restore = applyColorFlag(flagValue);
-					context.defer(() => {
-						setUp.delete(context);
-						restore();
-					});
+				if (flagValue !== true && flagValue !== false) {
+					return;
 				}
+				setUp.add(context);
+				const restore = applyColorFlag(flagValue);
+				context.defer(() => {
+					setUp.delete(context);
+					restore();
+				});
 			})
 			// Routing or reading argv failed, an earlier setup threw, or the failure came after cleanup
 			// restored the variables: what prints follows the typed flag too.

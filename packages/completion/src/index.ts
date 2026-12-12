@@ -12,7 +12,6 @@ import type {
 	OwnedKeyCheckContext,
 } from "@crustjs/core";
 
-import { COMPLETE_COMMAND, completerAt } from "./complete.ts";
 import type { Completer } from "./complete.ts";
 import { prepareRender } from "./prepare.ts";
 import { renderBash } from "./templates/bash.ts";
@@ -22,6 +21,8 @@ import { renderZsh } from "./templates/zsh.ts";
 import { textOutput } from "./text-output.ts";
 
 export type { Completer } from "./complete.ts";
+
+const COMPLETE_COMMAND = "__complete";
 
 declare module "@crustjs/core" {
 	interface ArgExtras {
@@ -323,6 +324,7 @@ const completionFactory: ExtensionFactory<
 							{ name: "word", type: "string" },
 						)
 						.action(async ({ args, rootCommand, stdout }) => {
+							const { completerAt } = await import("./completer-at.ts");
 							const completer = completerAt(rootCommand, args.address);
 							// The scripts read one value per line and fish reads a tab as the start of a
 							// description, so a value with either is left out.

@@ -231,35 +231,39 @@ export const updateNotifier: UpdateNotifierExtension = /* @__PURE__ */ (() =>
 		} = options;
 		const intervalMs = (cache === false ? undefined : cache?.intervalMs) ?? DEFAULT_INTERVAL_MS;
 
-		return extension.postRun(async (context, outcome) => {
-			if (outcome.status !== "completed") {
-				return;
+		return extension.postRun((context, outcome) => {
+			try {
+				if (outcome.status !== "completed" || isUpdateCheckSuppressed(context.stderr)) {
+					return undefined;
+				}
+			} catch {
+				// A host's stderr.isTTY getter can throw after its terminal closes.
+				return undefined;
 			}
 
 			// oxlint-disable-next-line typescript/no-non-null-assertion -- one `.factory()` callback returns one Extension type, so it cannot return an Extension that requires root `version` metadata when `currentVersion` is omitted and one that does not when it is given (that union is not assignable to the explicit-version overload); the `UpdateNotifierExtension` overloads guarantee root `version` whenever `currentVersion` is omitted, the only path that reads it.
 			const resolvedCurrentVersion = currentVersion ?? context.rootCommand.meta.version!;
 
-			try {
-				if (isUpdateCheckSuppressed(context.stderr)) {
-					return;
+			return (async () => {
+				try {
+					// The registry check, cache, and notice (with @crustjs/style) load only when a check runs.
+					const { runUpdateCheck } = await import("./update-notifier-check.ts");
+					await runUpdateCheck({
+						currentVersion: resolvedCurrentVersion,
+						packageName,
+						timeoutMs,
+						registryUrl,
+						latestVersion,
+						intervalMs,
+						updateCommand,
+						updateDocsUrl,
+						cache,
+						stderr: context.stderr,
+						signal: context.signal,
+					});
+				} catch {
+					// A check chunk that fails to load (e.g. replaced by an upgrade mid-run) must not fail the completed command.
 				}
-				// The registry check, cache, and notice (with @crustjs/style) load only when a check runs.
-				const { runUpdateCheck } = await import("./update-notifier-check.ts");
-				await runUpdateCheck({
-					currentVersion: resolvedCurrentVersion,
-					packageName,
-					timeoutMs,
-					registryUrl,
-					latestVersion,
-					intervalMs,
-					updateCommand,
-					updateDocsUrl,
-					cache,
-					stderr: context.stderr,
-					signal: context.signal,
-				});
-			} catch {
-				// A check chunk that fails to load (e.g. replaced by an upgrade mid-run) must not fail the completed command.
-			}
+			})();
 		});
 	}))();
