@@ -9,13 +9,8 @@ import { Crust } from "../command/crust.ts";
 import { createCommandNode } from "../command/node.ts";
 import { CrustError } from "../errors.ts";
 import type { FlagsDef } from "../types.ts";
-import {
-	parseArgs,
-	parseStructured,
-	parseValue,
-	recoverArgvFlags,
-	validateParsed,
-} from "./parser.ts";
+import { parseArgs, parseValue, recoverArgvFlags, validateParsed } from "./parser.ts";
+import { parseStructured } from "./structured.ts";
 
 /** Surface a deferred value error the way the invocation's terminal step does. */
 function parseAndValidate(...[command, argv, env]: Parameters<typeof parseArgs>): void {

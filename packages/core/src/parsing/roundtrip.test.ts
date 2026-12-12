@@ -9,10 +9,11 @@ import { resolveCommand } from "../command/router.ts";
 import type { CommandRoute } from "../command/router.ts";
 import { CrustError } from "../errors.ts";
 import type { ArgDef, FlagDef, RunInputPayload, RunInputValue, ValidatedInput } from "../types.ts";
-import { parseArgs, parseStructured, validateParsed } from "./parser.ts";
+import { parseArgs, validateParsed } from "./parser.ts";
 import type { ArgvParseResult } from "./parser.ts";
 import { applySchemas } from "./schema.ts";
 import { isFlagNegatable } from "./spellings.ts";
+import { parseStructured } from "./structured.ts";
 
 // Maintainer-only property: structured `run()` input and its argv spelling bind to the same
 // values through the production router, parser, validation, and Standard Schemas. Everything

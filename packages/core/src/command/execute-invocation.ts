@@ -8,18 +8,17 @@ import { dispatch } from "./dispatch.ts";
 import type { MaterializeCommandDefinition } from "./extensions-install.ts";
 import {
 	EXIT_CODE_CANCELLED,
-	isAbortError,
-	stdoutClosed,
-	isSuppressedError,
 	failureExitCode,
-	describeFailure,
-	renderCoreFailure,
-	renderCleanupFailure,
-} from "./failure.ts";
+	isAbortError,
+	isSuppressedError,
+	stdoutClosed,
+} from "./failure-status.ts";
+import { describeFailure, renderCleanupFailure, renderCoreFailure } from "./failure.ts";
 import { prepareInvocation } from "./invocation.ts";
 import type { PreparedInvocation } from "./invocation.ts";
 import { processOutput, outputStream, inputStream } from "./io.ts";
 import type { CommandNode } from "./node.ts";
+import { bindRunCommand } from "./run-invocation.ts";
 
 /**
  * Snapshot subprocess protocol used by first-party build tooling.
@@ -206,6 +205,7 @@ export async function executeInvocation(
 				signal,
 				{ onEvent: options?.onEvent },
 				options?.provide,
+				bindRunCommand(node, materializeCommandDefinition),
 				(context) => {
 					extensionContext = context;
 				},

@@ -86,7 +86,7 @@ import { resolveTypedPath } from "./dispatch.ts";
 import { executeInvocation, SNAPSHOT_PATH_ENV } from "./execute-invocation.ts";
 import { groupHandle } from "./group.ts";
 import type { GroupBuilder, CommandGroupBuilder, FlagGroupBuilder, GroupHandles } from "./group.ts";
-import { prepareInvocation, runInvocation } from "./invocation.ts";
+import { prepareInvocation } from "./invocation.ts";
 import {
 	cloneFlagRegistry,
 	commandDefinitionInternal,
@@ -95,6 +95,7 @@ import {
 	registerFlag,
 } from "./node.ts";
 import type { AddedChild, CommandAction, CommandNode, ExtensionRegistration } from "./node.ts";
+import { runInvocation } from "./run-invocation.ts";
 import { CORE_COMMAND_KEYS, extraEntries, snapshotCommand } from "./snapshot.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 import type {
