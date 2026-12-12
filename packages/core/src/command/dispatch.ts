@@ -10,17 +10,15 @@ import type {
 } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
+import { parseArgs, validateParsed } from "../parsing/parser.ts";
+import type { ArgvParseResult } from "../parsing/parser.ts";
+import { applyOutputSchema, applySchemas, validateBoundSchemas } from "../parsing/schema.ts";
+import { flagEntries, flagsMayDeclare } from "../parsing/spellings.ts";
 import {
 	bindStructuredInput,
 	convertStructuredInput,
 	mergeConvertedInput,
-	parseArgs,
-	parseStructured,
-	validateParsed,
-} from "../parsing/parser.ts";
-import type { ArgvParseResult } from "../parsing/parser.ts";
-import { applyOutputSchema, applySchemas, validateBoundSchemas } from "../parsing/schema.ts";
-import { flagEntries, flagsMayDeclare } from "../parsing/spellings.ts";
+} from "../parsing/structured.ts";
 import type { Awaitable, ExecuteOptions, OutputStream, RunInputPayload } from "../types.ts";
 import { createContextResolver } from "./context-resolver.ts";
 import type { ContextResolver } from "./context-resolver.ts";
@@ -35,12 +33,11 @@ import { createSnapshotProjector } from "./snapshot.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
 /** An invocation starts from terminal argv or a typed path plus structured values. */
-export type InvocationInput =
+type InvocationInput =
 	// An array no caller changes later: `execute()` passes its own copy.
-	| { readonly argv: ReadonlyArray<string> }
-	| { readonly path: ReadonlyArray<string>; readonly input: RunInputPayload };
+	{ readonly argv: ReadonlyArray<string> } | { readonly resolved: ResolvedInput };
 
-interface ResolvedInput {
+export interface ResolvedInput {
 	argv: ReadonlyArray<string>;
 	route: CommandRoute;
 	parsed: ArgvParseResult;
@@ -122,16 +119,6 @@ export async function parseCommandArgv(
 			return snapshotAt(command, commandPath);
 		},
 	};
-}
-
-function resolveStructuredInput(
-	root: CommandNode,
-	path: ReadonlyArray<string>,
-	input: RunInputPayload,
-): ResolvedInput {
-	const route = resolveTypedPath(root, path);
-	// Copied: hooks read it after awaits, when `run()`'s caller may have changed its array.
-	return { argv: [...path], route, parsed: parseStructured(route.command, input, process.env) };
 }
 
 /** One invocation's snapshots, each projected when first read. */
@@ -277,6 +264,7 @@ async function dispatchIn(
 	stream: ActionEventStream,
 	// The caller's `provide` option: replaces the same-name Contexts for this invocation.
 	provide: ReadonlyArray<AnyContextInstance> | undefined,
+	runCommand: CrustCommandContext["runCommand"],
 	onExtensionContext?: (context: () => ExtensionSetupContext) => void,
 	onFailure?: (
 		error: CaughtError,
@@ -292,9 +280,7 @@ async function dispatchIn(
 	// Routing and syntax parsing — failures flow directly to the caller. Value errors
 	// wait in `parsed.valueErrors` for `terminal()`, so a `--help` handler still wins.
 	const { argv, route, parsed } =
-		"argv" in input
-			? resolveArgvInput(rootNode, input.argv)
-			: resolveStructuredInput(rootNode, input.path, input.input);
+		"argv" in input ? resolveArgvInput(rootNode, input.argv) : input.resolved;
 	const resolvedNode = route.command;
 	if ("argv" in input) {
 		warnDeprecated(route, parsed, output.io.stderr);
@@ -355,7 +341,7 @@ async function dispatchIn(
 				},
 				// A fresh invocation, cancelled with this one unless given its own signal.
 				runCommand: (path, payload, options) =>
-					prepared.runCommand(path, payload, { ...options, signal: options?.signal ?? signal }),
+					runCommand(path, payload, { ...options, signal: options?.signal ?? signal }),
 			} satisfies CrustCommandContext;
 			// Streams exactly when the action's type says so: it returns an async generator itself,
 			// not a promise of one, so `async () => watch()` returns the generator as its result.

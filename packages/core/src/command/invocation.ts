@@ -1,5 +1,3 @@
-import { withAmbientTerminalIO } from "@crustjs/utils/terminal";
-
 import { contextRuntimeIn } from "../api/context-keys.ts";
 import type { AnyContextFactory, ContextMap } from "../api/context.ts";
 import { extensionRuntimes } from "../api/extension-keys.ts";
@@ -12,17 +10,12 @@ import type {
 	OwnedKeyValidator,
 } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
-import type { CaughtError } from "../errors.ts";
 import { rememberFlagEntries } from "../parsing/spellings.ts";
-import type { ArgDef, CommandMeta, FlagDef, InvocationIO, InvocationOptions } from "../types.ts";
-import type { CrustCommandContext } from "./crust.ts";
-import { dispatch, eventsOf } from "./dispatch.ts";
+import type { ArgDef, CommandMeta, FlagDef, InvocationIO } from "../types.ts";
 import type { extensionHooks } from "./dispatch.ts";
-import type { InvocationInput, ActionEventStream } from "./dispatch.ts";
 import type { MaterializeCommandDefinition } from "./extensions-install.ts";
-import { failureExitCode } from "./failure.ts";
 import type { renderFailure } from "./failure.ts";
-import { directOutput, outputStream, inputStream } from "./io.ts";
+import { directOutput } from "./io.ts";
 import type { InvocationOutput } from "./io.ts";
 import {
 	addedChildrenOf,
@@ -33,7 +26,6 @@ import {
 } from "./node.ts";
 import type { ChildEntry, CommandNode, FlagShapes } from "./node.ts";
 import { CORE_ARG_KEYS, CORE_COMMAND_KEYS, CORE_FLAG_KEYS, extraEntries } from "./snapshot.ts";
-import type { CommandShape, ShapeRunOutcome } from "./typed-run.ts";
 
 /** A flag handler with the Extension that registered it. */
 export interface BoundHandler extends ExtensionHandler<ExtensionFlagsDef, ContextMap> {
@@ -48,8 +40,6 @@ export interface BoundHandler extends ExtensionHandler<ExtensionFlagsDef, Contex
 export interface PreparedInvocation extends ExtendedInvocation {
 	rootNode: CommandNode;
 	extensions: ReadonlyArray<ExtensionData>;
-	/** Run a command of the same application as `app.run()` does: the action's `runCommand`. */
-	runCommand: CrustCommandContext["runCommand"];
 }
 
 /**
@@ -349,8 +339,6 @@ export function buildExtensionTree(
 		...tree?.invocation,
 		rootNode,
 		extensions,
-		runCommand: (path, input = {}, options) =>
-			runInvocation(node, { path, input }, options, materializeCommandDefinition),
 	};
 }
 
@@ -367,80 +355,4 @@ export function prepareInvocation(
 	const prepared = buildExtensionTree(node, materializeCommandDefinition);
 	preparedInvocations.set(node, prepared);
 	return prepared;
-}
-
-/** `run()`'s captured text: every chunk as UTF-8, exactly as written. */
-function capturedText(chunks: ReadonlyArray<Buffer>): string {
-	return Buffer.concat(chunks).toString("utf8");
-}
-
-/** Quiet programmatic boundary: capture output and the failure escaping the complete lifecycle. */
-export async function runInvocation(
-	node: CommandNode,
-	input: InvocationInput,
-	options: InvocationOptions | undefined,
-	materializeCommandDefinition: MaterializeCommandDefinition,
-): Promise<ShapeRunOutcome<CommandShape>> {
-	const stdout: Array<Buffer> = [];
-	const stderr: Array<Buffer> = [];
-	const stream: ActionEventStream = { onEvent: options?.onEvent };
-	let failed: { error: CaughtError; exitCode: number } | undefined;
-	try {
-		// Keep the same per-invocation callback snapshot semantics as execute.
-		const { signal = new AbortController().signal, stdin: given, ...live } = options ?? {};
-		// Captured output is no terminal; input is only what the caller passed, never the process's.
-		const resolvedIO: InvocationIO = {
-			stdin: inputStream(
-				(async function* () {
-					if (given !== undefined) {
-						yield given;
-					}
-				})(),
-				signal,
-			).stdin,
-			stdout: outputStream({
-				write(chunk) {
-					stdout.push(Buffer.from(chunk));
-					live.stdout?.(chunk);
-				},
-			}),
-			stderr: outputStream({
-				write(chunk) {
-					stderr.push(Buffer.from(chunk));
-					live.stderr?.(chunk);
-				},
-			}),
-		};
-		const outcome = await withAmbientTerminalIO(
-			resolvedIO,
-			async () => {
-				const prepared = prepareInvocation(node, materializeCommandDefinition);
-				return await dispatch(
-					input,
-					prepared,
-					prepared.createOutput(resolvedIO),
-					signal,
-					stream,
-					options?.provide,
-					undefined,
-					// Recorded before `postRun` runs, as `execute()` does: a hook cannot rewrite the status.
-					async (error) => {
-						failed = { error, exitCode: failureExitCode(error) };
-						return undefined;
-					},
-				);
-			},
-			signal,
-		);
-		return { ...outcome, stdout: capturedText(stdout), stderr: capturedText(stderr) };
-	} catch (error) {
-		return {
-			status: "failed",
-			error,
-			exitCode: failed && Object.is(error, failed.error) ? failed.exitCode : failureExitCode(error),
-			...eventsOf(stream),
-			stdout: capturedText(stdout),
-			stderr: capturedText(stderr),
-		};
-	}
 }

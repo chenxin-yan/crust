@@ -2,7 +2,8 @@ import { expect, it } from "vite-plus/test";
 
 import { makeNode, unwrap } from "../../tests/helpers.ts";
 import { Crust } from "../command/crust.ts";
-import { parseArgs, parseStructured, validateParsed } from "./parser.ts";
+import { parseArgs, validateParsed } from "./parser.ts";
+import { parseStructured } from "./structured.ts";
 
 it("binds prototype-named canonical flags and aliases identically through both front doors", () => {
 	for (const name of ["constructor", "toString", "hasOwnProperty"]) {
