@@ -28,7 +28,7 @@ bun bench.mjs size types    # only some of startup, size, types; prints them
 - **Type checking:** at least 1% for type instantiations. For the ratio of check times at 400 and 200 commands, only increases of at least 20% are highlighted.
 - **Startup:** at least 5% and 0.3 ms, with the same direction in every shuffled round. Only Crust runs here, not the other frameworks.
 
-Changes in the numbers never fail CI. Build or measurement failures do.
+Performance changes never fail CI. A failed build or measurement step does. If a fixture compiles on the PR but not on the base, the report shows `n/a` for the base and the step can still pass.
 
 - **The release pull request** gets the same report, compared with the last release.
 - **A pull request that changes `benchmarks/`**, such as a Dependabot bump of a pinned library, builds, type-checks and verifies every fixture ([`benchmark-fixtures.yml`](../.github/workflows/benchmark-fixtures.yml)).
