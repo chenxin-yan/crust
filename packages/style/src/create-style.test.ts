@@ -314,6 +314,10 @@ describe("environment changes — dynamic chains", () => {
 		expect(captured("x")).toBe("\u001b[1m\u001b[31mx\u001b[39m\u001b[22m");
 		vi.stubEnv("FORCE_COLOR", "0");
 		expect(captured("x")).toBe("x");
+		vi.stubEnv("FORCE_COLOR", undefined);
+		vi.stubEnv("NO_COLOR", "1");
+		Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: true });
+		expect(captured("x")).toBe("\u001b[1mx\u001b[22m");
 	});
 
 	it("stored dynamic-color chains re-resolve color depth", () => {

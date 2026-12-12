@@ -9,7 +9,11 @@ import {
 	styleMethodPairs,
 	styleMethodRecord,
 } from "./ansi-codes.ts";
-import { resolveColorDepth, resolveModifierCapability } from "./capability.ts";
+import {
+	resolveColorCapability,
+	resolveColorDepth,
+	resolveModifierCapability,
+} from "./capability.ts";
 import { colorPair, paint } from "./color.ts";
 import { renderLink } from "./hyperlinks.ts";
 import { applyStyle, callText } from "./style-engine.ts";
@@ -36,10 +40,6 @@ type ChainStep =
 			depth: ColorDepth;
 			pair: AnsiPair;
 	  };
-
-function stepIsModifier(step: ChainStep): boolean {
-	return step.kind === "named" && isModifierName(step.name);
-}
 
 function stepPair(step: ChainStep, colorDepth: ColorDepth): AnsiPair {
 	if (step.kind === "named") {
@@ -76,7 +76,7 @@ interface ResolvedStyleCapabilities {
 function applyChain(
 	text: StyleInput,
 	steps: ReadonlyArray<ChainStep>,
-	resolveCapabilities: () => ResolvedStyleCapabilities,
+	fixed: ResolvedStyleCapabilities | undefined,
 ): string {
 	// Defensive: nullish in → nullish out, never crash. JS callers passing
 	// `undefined` previously hit `text.includes` and threw a TypeError; we
@@ -89,17 +89,30 @@ function applyChain(
 		return result;
 	}
 
-	const capabilities = resolveCapabilities();
-	const { modifiersEnabled, colorsEnabled } = capabilities;
+	// The default instance follows the terminal on every call. Only fg/bg need its depth.
+	let colorDepth = fixed?.colorDepth;
+	let colorsEnabled = fixed?.colorsEnabled;
+	let modifiersEnabled = fixed?.modifiersEnabled;
 	for (let i = steps.length - 1; i >= 0; i--) {
 		const step = steps[i];
 		if (step === undefined) {
 			continue;
 		}
-		if (stepIsModifier(step) ? !modifiersEnabled : !colorsEnabled) {
+		if (step.kind !== "named") {
+			colorDepth ??= resolveColorDepth();
+			colorsEnabled = colorDepth !== "none";
+			if (colorsEnabled) {
+				result = applyStyle(result, stepPair(step, colorDepth));
+			}
 			continue;
 		}
-		result = applyStyle(result, stepPair(step, capabilities.colorDepth));
+		// NO_COLOR can disable colors alone, but enabled colors always imply modifiers.
+		const enabled = isModifierName(step.name)
+			? (modifiersEnabled ??= colorsEnabled || resolveModifierCapability())
+			: (colorsEnabled ??= resolveColorCapability());
+		if (enabled) {
+			result = applyStyle(result, styleMethodPairs[step.name]);
+		}
 	}
 
 	return result;
@@ -108,16 +121,13 @@ function applyChain(
 const chainSteps = /* @__PURE__ */ Symbol("crust.style.steps");
 type ChainFunction = ChainableStyleFn & { readonly [chainSteps]: ReadonlyArray<ChainStep> };
 
-function buildChainableStyleFactory(
-	resolveCapabilities: () => ResolvedStyleCapabilities,
-	runtime: boolean,
-) {
+function buildChainableStyleFactory(fixed: ResolvedStyleCapabilities | undefined) {
 	// Bounded so long-running TUI processes styling unbounded user colors cannot
 	// grow the cache forever. Map insertion order gives FIFO eviction for free;
 	// evicted chains rebuild lazily and already-held references keep working.
 	const cache = new Map<string, ChainableStyleFn>();
 
-	const pairDepth = runtime ? "truecolor" : resolveCapabilities().colorDepth;
+	const pairDepth = fixed?.colorDepth ?? "truecolor";
 
 	// Chain methods live on one shared prototype instead of being defined on every
 	// chain function: the default instance builds ~40 chains at import, and
@@ -155,7 +165,7 @@ function buildChainableStyleFactory(
 		//   chain(undefined | null)               — defensive (returns "")
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the chain methods come from `chainPrototype` through `Object.setPrototypeOf` below, which TypeScript cannot type; `open` and `close` are attached below too.
 		const styleFn = ((first?: StyleInput | TemplateStringsArray, ...rest: Array<unknown>) =>
-			applyChain(callText(first, rest), steps, resolveCapabilities)) as ChainableStyleFn;
+			applyChain(callText(first, rest), steps, fixed)) as ChainableStyleFn;
 
 		for (const oldest of cache.keys()) {
 			if (cache.size < 1024) {
@@ -191,24 +201,8 @@ function buildStyleMethods(
 	return styleMethodRecord((name) => createChainableStyle([{ kind: "named", name }]));
 }
 
-function resolveStyleCapabilities(options?: StyleOptions): ResolvedStyleCapabilities {
-	const modifiersEnabled = resolveModifierCapability(options);
-	const colorDepth = resolveColorDepth(options);
-	return {
-		modifiersEnabled,
-		colorDepth,
-		colorsEnabled: colorDepth !== "none",
-	};
-}
-
-function createStyleInstance(options: StyleOptions | undefined, runtime: boolean): StyleInstance {
-	const resolveCapabilities = runtime
-		? resolveStyleCapabilities
-		: (() => {
-				const capabilities = resolveStyleCapabilities(options);
-				return () => capabilities;
-			})();
-	const createChainableStyle = buildChainableStyleFactory(resolveCapabilities, runtime);
+function createStyleInstance(fixed?: ResolvedStyleCapabilities): StyleInstance {
+	const createChainableStyle = buildChainableStyleFactory(fixed);
 	const methods = buildStyleMethods(createChainableStyle);
 
 	function dynamicColor(kind: (typeof dynamicColorKinds)[number]): StyleInstance["fg"] {
@@ -218,25 +212,29 @@ function createStyleInstance(options: StyleOptions | undefined, runtime: boolean
 			if (args.length === 1) {
 				return createChainableStyle([colorStep(kind, args[0])]);
 			}
-			return paint(kind, args[0], args[1], resolveCapabilities().colorDepth);
+			return paint(kind, args[0], args[1], fixed?.colorDepth ?? resolveColorDepth());
 		}
 		return color;
 	}
 
 	const instance: StyleInstance = {
 		get enabled() {
-			const { modifiersEnabled, colorsEnabled } = resolveCapabilities();
-			return modifiersEnabled || colorsEnabled;
+			return fixed?.modifiersEnabled ?? resolveModifierCapability();
 		},
 		get colorsEnabled() {
-			return resolveCapabilities().colorsEnabled;
+			return fixed?.colorsEnabled ?? resolveColorCapability();
 		},
 		get colorDepth() {
-			return resolveCapabilities().colorDepth;
+			return fixed?.colorDepth ?? resolveColorDepth();
 		},
 
 		link(text, url, hyperlinkOptions) {
-			return renderLink(text, url, hyperlinkOptions, resolveCapabilities().modifiersEnabled);
+			return renderLink(
+				text,
+				url,
+				hyperlinkOptions,
+				fixed?.modifiersEnabled ?? resolveModifierCapability(),
+			);
 		},
 
 		fg: dynamicColor("fg"),
@@ -285,7 +283,13 @@ function createStyleInstance(options: StyleOptions | undefined, runtime: boolean
  * ```
  */
 export function createStyle(options?: StyleOptions): StyleInstance {
-	return createStyleInstance(options, false);
+	const colorDepth = resolveColorDepth(options);
+	const colorsEnabled = colorDepth !== "none";
+	return createStyleInstance({
+		colorDepth,
+		colorsEnabled,
+		modifiersEnabled: colorsEnabled || resolveModifierCapability(options),
+	});
 }
 
 /**
@@ -305,4 +309,4 @@ export function createStyle(options?: StyleOptions): StyleInstance {
  * console.log(style.red("error"));
  * ```
  */
-export const style: StyleInstance = /* @__PURE__ */ createStyleInstance(undefined, true);
+export const style: StyleInstance = /* @__PURE__ */ createStyleInstance();
