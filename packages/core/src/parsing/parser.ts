@@ -461,6 +461,9 @@ function applyEnvAndDelimiter(
 	argvValues: Readonly<Record<string, ArgvFlagValue | undefined>>,
 	env: FlagEnvironment,
 ) {
+	if (!flagsMayDeclare(flagsDef, "env") && !flagsMayDeclare(flagsDef, "delimiter")) {
+		return argvValues;
+	}
 	const values: Record<string, ArgvFlagValue | undefined> = {};
 	for (const [name, def] of flagEntries(flagsDef)) {
 		// hasOwn: a flag named `constructor` must not read Object.prototype as a supplied value.

@@ -265,7 +265,7 @@ export type CommandDefinitionData<D> = D extends {
  * takes (removes) the set before extending it, so only one builder ever mutates
  * a given set; any other builder sharing the head rebuilds its own.
  */
-const spellingIndexes = new WeakMap<AddedChild, Set<string>>();
+const spellingIndexes = /* @__PURE__ */ new WeakMap<AddedChild, Set<string>>();
 
 function takeSpellingIndex(node: CommandNode): Set<string> {
 	const head = node.addedChildren;

@@ -253,12 +253,10 @@ export async function executeInvocation(
 			// A signal that arrived while synchronous work blocked the event loop is still pending,
 			// and Node and Bun drop it once no listener remains: one macrotask turn delivers it.
 			// The module's timer, not the global: a test's fake `setImmediate` never fires.
-			if (!inProcess) {
-				const { setImmediate } = process.getBuiltinModule("node:timers");
-				await new Promise((resolve) => {
-					setImmediate(resolve);
-				});
-			}
+			const { setImmediate } = process.getBuiltinModule("node:timers");
+			await new Promise((resolve) => {
+				setImmediate(resolve);
+			});
 			for (const name of CANCELLING_SIGNAL_NAMES) {
 				process.removeListener(name, onSignal);
 			}

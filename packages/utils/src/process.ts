@@ -41,7 +41,7 @@ const LIFETIME_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const;
 
 type LifetimeBinding = { onSignal: (signal: NodeJS.Signals) => void; onExit: () => void };
 // One shared listener per event for all bindings, so concurrency never trips MaxListeners.
-const bindings = new Set<LifetimeBinding>();
+const bindings = /* @__PURE__ */ new Set<LifetimeBinding>();
 
 // Re-raise only when no other listener owns the signal, like Core's SIGINT handling.
 function onLifetimeSignal(signal: NodeJS.Signals): void {

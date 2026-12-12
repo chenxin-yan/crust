@@ -32,14 +32,14 @@ export function createContextResolver(
 	if (full) {
 		return full;
 	}
-	// The bag of no Contexts, as the full resolver makes it: one for the invocation.
-	const emptyBag = emptyContextBag();
+	// The bag of no Contexts, as the full resolver makes it: one for the invocation, allocated on first use.
+	let emptyBag: ErasedContextBag | undefined;
 	return {
 		// A source no Context of the invocation provides is the full resolver's to reject.
 		bag: (sources) =>
 			contextRuntimeIn(sources)
 				?.createResolver(...args)
-				.bag(sources) ?? emptyBag,
+				.bag(sources) ?? (emptyBag ??= emptyContextBag()),
 		setValidatedFlags() {},
 		settle: async () => {},
 	};

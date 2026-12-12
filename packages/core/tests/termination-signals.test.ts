@@ -53,7 +53,7 @@ for (const SIGNAL of SIGNALS.split(",")) exitCode = await new Crust("app")
 			console.log("released");
 		}
 	})
-	.execute({ argv: [] });
+	.execute({ argv: [], io: BUSY === "in-process" ? { stdout: { write() {} } } : undefined });
 await sleep(20);
 console.log(\`exit \${exitCode}, listeners \${process.listenerCount("SIGINT")} \${process.listenerCount("SIGTERM")} \${process.listenerCount("beforeExit")}\`);
 if (AFTER === "exit") process.exit(exitCode);
@@ -117,6 +117,14 @@ describe.each(runtimes)("execute() termination signals (%s)", (runtime) => {
 			status: null,
 			signal: "SIGTERM",
 			stdout: "released\nexit 143, listeners 0 0 1\n",
+		});
+	});
+
+	it("reports a pending SIGTERM without re-raising it with injected IO", () => {
+		expect(probe(runtime, { SIGNAL: "SIGTERM", BUSY: "in-process" })).toMatchObject({
+			status: 143,
+			signal: null,
+			stdout: "released\nexit 143, listeners 0 0 0\n",
 		});
 	});
 

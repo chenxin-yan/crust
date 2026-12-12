@@ -12,7 +12,7 @@ import type { AnyContextFactory, AnyContextInstance } from "./context.ts";
  * Adapter hook: the Context sources a bag was built from, exposed as a
  * non-enumerable symbol property. Reading it never starts construction.
  */
-export const contextSources: unique symbol = Symbol.for("crust.contextSources");
+export const contextSources: unique symbol = /* @__PURE__ */ Symbol.for("crust.contextSources");
 
 // Private to this copy of Core: a handle from another copy carries neither, and is refused.
 const defining: unique symbol = /* @__PURE__ */ Symbol("crust.defining");

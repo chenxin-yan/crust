@@ -101,34 +101,71 @@ export function flagTakesValue(def: FlagDef): boolean {
 	return def.type !== "boolean" && def.type !== "count";
 }
 
-const preparedFlagEntries = new WeakMap<FlagsDef, ReadonlyArray<readonly [string, FlagDef]>>();
+const preparedFlagEntries = /* @__PURE__ */ new WeakMap<
+	FlagsDef,
+	ReadonlyArray<readonly [string, FlagDef]>
+>();
+
+type FlagCheckKey = "deprecated" | "required" | "requires" | "env" | "delimiter" | "schema";
 
 /** Keep the entries of a prepared command's flags, which Core built and froze, for {@link flagEntries}. */
 export function rememberFlagEntries(flags: FlagsDef): void {
 	const entries = Object.freeze(Object.entries(flags));
 	preparedFlagEntries.set(flags, entries);
+	let deprecated = false;
+	let required = false;
+	let requires = false;
+	let env = false;
+	let delimiter = false;
+	let schema = false;
+	for (const [, def] of entries) {
+		if (def.deprecated !== undefined) {
+			deprecated = true;
+		}
+		if (def.required === true) {
+			required = true;
+		}
+		if (def.requires !== undefined) {
+			requires = true;
+		}
+		if (def.env !== undefined) {
+			env = true;
+		}
+		if (def.delimiter !== undefined) {
+			delimiter = true;
+		}
+		if (def.schema !== undefined) {
+			schema = true;
+		}
+		if (def.flags) {
+			for (const member of Object.values(def.flags)) {
+				if (member.deprecated !== undefined) {
+					deprecated = true;
+				}
+				if (member.env !== undefined) {
+					env = true;
+				}
+			}
+		}
+	}
 	preparedFlagChecks.set(flags, {
-		deprecated: entries.some(
-			([, def]) =>
-				def.deprecated !== undefined ||
-				Object.values(def.flags ?? {}).some((member) => member.deprecated !== undefined),
-		),
-		required: entries.some(([, def]) => def.required === true),
-		requires: entries.some(([, def]) => def.requires !== undefined),
+		deprecated,
+		required,
+		requires,
+		env,
+		delimiter,
+		schema,
 	});
 }
 
 /** Which declarations of a prepared command's flags each run checks: a plain command skips the walks. */
-const preparedFlagChecks = new WeakMap<
+const preparedFlagChecks = /* @__PURE__ */ new WeakMap<
 	FlagsDef,
-	Readonly<Record<"deprecated" | "required" | "requires", boolean>>
+	Readonly<Record<FlagCheckKey, boolean>>
 >();
 
-/** Whether a flag of `flags`, or a group's member for `deprecated`, may declare `key`: always for a record Core did not prepare. */
-export function flagsMayDeclare(
-	flags: FlagsDef,
-	key: "deprecated" | "required" | "requires",
-): boolean {
+/** Whether a flag of `flags`, or a group's member for `deprecated`/`env`, may declare `key`: always for a record Core did not prepare. */
+export function flagsMayDeclare(flags: FlagsDef, key: FlagCheckKey): boolean {
 	return preparedFlagChecks.get(flags)?.[key] ?? true;
 }
 

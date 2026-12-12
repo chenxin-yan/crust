@@ -33,7 +33,7 @@ export type JsonCompatible<T> = T extends JsonValue
  * `CrustError`). Opt-in, so no field of another library's error, which may hold a credential, is
  * printed. A registered symbol: an error set it with any copy of this package.
  */
-export const errorDetails: unique symbol = Symbol.for("crustjs.error.details");
+export const errorDetails: unique symbol = /* @__PURE__ */ Symbol.for("crustjs.error.details");
 
 /**
  * An Error's `code` when it is an identifier-like string (Node's `ENOENT`, an application's
