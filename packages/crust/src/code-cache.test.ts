@@ -28,6 +28,8 @@ describe("toScriptBody", () => {
 		`eval('import("node:os")')`,
 		`(0, eval)('import("node:os")')`,
 		`new Function('return import("node:os")')()`,
+		`new globalThis.Function('s', 'return import(s)')('node:os')`,
+		`globalThis["Function"]('return import("node:os")')()`,
 	])("keeps a plain bundle for code the launcher cannot rewrite: %s", (source) => {
 		expect(toScriptBody(source)).toHaveProperty("reason");
 	});

@@ -19,6 +19,23 @@ function uniqueName(names: ReadonlySet<string>, base: string): string {
 	return name;
 }
 
+function isFunctionConstructor(callee: AnyNode): boolean {
+	if (callee.type === "Identifier") {
+		return callee.name === "Function";
+	}
+	if (
+		callee.type !== "MemberExpression" ||
+		callee.object.type !== "Identifier" ||
+		callee.object.name !== "globalThis"
+	) {
+		return false;
+	}
+	const { property } = callee;
+	return callee.computed
+		? property.type === "Literal" && property.value === "Function"
+		: property.type === "Identifier" && property.name === "Function";
+}
+
 function rewriteLauncherSyntax(
 	code: string,
 	rewriteDynamicImport: boolean,
@@ -45,8 +62,7 @@ function rewriteLauncherSyntax(
 		} else if (
 			rewriteDynamicImport &&
 			(node.type === "CallExpression" || node.type === "NewExpression") &&
-			node.callee.type === "Identifier" &&
-			node.callee.name === "Function"
+			isFunctionConstructor(node.callee)
 		) {
 			return { reason: "it constructs code with Function()" };
 		}
