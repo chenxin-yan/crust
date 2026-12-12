@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { run, Crust } from "@crustjs/core";
 
 const app = new Crust("tool").command("sync", (command) =>
 	command.action(async function* ({ stdout }) {
@@ -10,7 +10,7 @@ const app = new Crust("tool").command("sync", (command) =>
 	}),
 );
 
-const outcome = await app.run(["sync"], {}, { onEvent: (event) => console.log(event) });
+const outcome = await run(app, ["sync"], {}, { onEvent: (event) => console.log(event) });
 if (outcome.status === "completed") {
 	console.log(outcome.events); // => [{ file: "a.txt" }, { file: "b.txt" }]
 	console.log(outcome.result); // => { synced: 2 }

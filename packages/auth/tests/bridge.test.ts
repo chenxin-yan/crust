@@ -3,7 +3,7 @@
 // the scripted fetch of the token source.
 import { rmSync } from "node:fs";
 
-import { Crust, defineCommand } from "@crustjs/core";
+import { run, Crust, defineCommand } from "@crustjs/core";
 import { bearerAuth, defineApi } from "@crustjs/openapi";
 import type { ApiClient } from "@crustjs/openapi";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -78,7 +78,7 @@ async function withApi(
 			}),
 		),
 	);
-	const outcome = await app.run(["call"], undefined, { signal: options.signal });
+	const outcome = await run(app, ["call"], undefined, { signal: options.signal });
 	if (outcome.status === "failed") {
 		throw outcome.error;
 	}

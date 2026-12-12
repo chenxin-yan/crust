@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
+import { run as runApp, Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 import { didYouMean, help, json } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
 import { parseJsonText } from "@crustjs/utils/json";
@@ -588,13 +588,15 @@ describe("spec data files", () => {
 		const app = appOf(chained());
 
 		expect(
-			await app.run(["api", "preview"], { args: { target: ["users", "get-user"], argv: ["u1"] } }),
+			await runApp(app, ["api", "preview"], {
+				args: { target: ["users", "get-user"], argv: ["u1"] },
+			}),
 		).toMatchObject({
 			status: "completed",
 			result: { method: "GET", url: "https://api.acme.test/users/u1", bodyKind: "none" },
 		});
 		expect(
-			await app.run(["api", "preview"], {
+			await runApp(app, ["api", "preview"], {
 				args: { target: ["dns", "records", "list"], argv: ["z1"] },
 			}),
 		).toMatchObject({
@@ -625,9 +627,9 @@ describe("spec data files", () => {
 				const app = appOf(acme).add(
 					defineCommand("more", (command) => command.add(...acme.commands)),
 				);
-				expect(await app.run(["api", "preview"], { args: { target, argv: ["u1"] } })).toMatchObject(
-					{ status: "completed" },
-				);
+				expect(
+					await runApp(app, ["api", "preview"], { args: { target, argv: ["u1"] } }),
+				).toMatchObject({ status: "completed" });
 				expect(reads()).toEqual(["index.json", "groups/g-users.json"]);
 			}
 		} finally {

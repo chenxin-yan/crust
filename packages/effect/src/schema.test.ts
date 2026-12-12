@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { run, Crust } from "@crustjs/core";
 import { Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -20,11 +20,11 @@ describe("standardSchema", () => {
 			properties: { id: { type: "number" }, state: { enum: ["up", "down"] } },
 			required: ["id", "state"],
 		});
-		expect(await app.run([])).toMatchObject({
+		expect(await run(app, [])).toMatchObject({
 			status: "completed",
 			result: { id: 1, state: "up" },
 		});
-		expect(await app.run([], { flags: { broken: true } })).toMatchObject({
+		expect(await run(app, [], { flags: { broken: true } })).toMatchObject({
 			status: "failed",
 			error: { code: "OUTPUT", details: { issues: [{ path: "state" }] } },
 		});
@@ -39,16 +39,16 @@ describe("standardSchema", () => {
 		const snapshot = await app.snapshot();
 		expect(snapshot.args[0]?.inputSchema).toMatchObject({ enum: ["low", "high"] });
 		expect(snapshot.flags.port?.inputSchema).toMatchObject({ type: "string" });
-		expect(await app.run([], { args: { level: "high" }, flags: { port: "8080" } })).toMatchObject({
+		expect(await run(app, [], { args: { level: "high" }, flags: { port: "8080" } })).toMatchObject({
 			status: "completed",
 			result: { level: "high", port: 8080 },
 		});
-		expect(await app.run([], { args: { level: "high" }, flags: { port: "eighty" } })).toMatchObject(
-			{
-				status: "failed",
-				error: { code: "VALIDATION", details: { issues: [{ path: "flags.port" }] } },
-			},
-		);
+		expect(
+			await run(app, [], { args: { level: "high" }, flags: { port: "eighty" } }),
+		).toMatchObject({
+			status: "failed",
+			error: { code: "VALIDATION", details: { issues: [{ path: "flags.port" }] } },
+		});
 	});
 
 	it("passes its options to the validator", async () => {

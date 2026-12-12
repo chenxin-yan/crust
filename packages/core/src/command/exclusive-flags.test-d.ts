@@ -1,5 +1,6 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust } from "./crust.ts";
+import { run } from "./run-invocation.ts";
 
 // Compile-time checks for `type: "exclusive"` groups, `requires`, `hidden` and `deprecated`; never invoked.
 
@@ -60,14 +61,14 @@ function _typedInput() {
 			})
 			.action(() => {}),
 	);
-	void app.run(["deploy"], { flags: { scope: { flag: "org-id", value: "acme" } } });
-	void app.run(["deploy"], { flags: { scope: { flag: "all" } } });
+	void run(app, ["deploy"], { flags: { scope: { flag: "org-id", value: "acme" } } });
+	void run(app, ["deploy"], { flags: { scope: { flag: "all" } } });
 	// @ts-expect-error a required group must be given
-	void app.run(["deploy"], { flags: {} });
+	void run(app, ["deploy"], { flags: {} });
 	// @ts-expect-error two members cannot be written
-	void app.run(["deploy"], { flags: { scope: { flag: "org-id", value: "acme", all: true } } });
+	void run(app, ["deploy"], { flags: { scope: { flag: "org-id", value: "acme", all: true } } });
 	// @ts-expect-error not a member
-	void app.run(["deploy"], { flags: { scope: { flag: "team", value: "x" } } });
+	void run(app, ["deploy"], { flags: { scope: { flag: "team", value: "x" } } });
 
 	// A member's `env` may supply a required group, so typed input may omit it.
 	const withEnv = new Crust("cli").command("deploy", (command) =>
@@ -81,7 +82,7 @@ function _typedInput() {
 			})
 			.action(() => {}),
 	);
-	void withEnv.run(["deploy"], { flags: {} });
+	void run(withEnv, ["deploy"], { flags: {} });
 }
 
 function _conditionalMember(toggle: boolean) {
@@ -98,9 +99,9 @@ function _conditionalMember(toggle: boolean) {
 				>
 			>;
 		});
-	void app.run([], { flags: { scope: { flag: "all" } } });
+	void run(app, [], { flags: { scope: { flag: "all" } } });
 	// @ts-expect-error -- a conditional member cannot certify supplied input
-	void app.run([], { flags: { scope: { flag: "target" } } });
+	void run(app, [], { flags: { scope: { flag: "target" } } });
 }
 
 function _definitionErrors() {

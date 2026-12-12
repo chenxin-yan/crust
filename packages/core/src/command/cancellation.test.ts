@@ -3,6 +3,7 @@ import { describe, expect, it, beforeEach, afterEach, onTestFinished, vi } from 
 
 import { defined, lineSink } from "../../tests/helpers.ts";
 import { Crust, defineContext, defineExtension } from "../index.ts";
+import { run } from "./run-invocation.ts";
 
 const quiet = { stdout: { write() {} }, stderr: { write() {} } };
 
@@ -78,7 +79,7 @@ describe("invocation cancellation signal", () => {
 	it("run() forwards the caller signal and reports its AbortError as a failed outcome", async () => {
 		const { ready, action } = awaitingSignal();
 		const controller = new AbortController();
-		const outcome = new Crust("cli").action(action).run([], {}, { signal: controller.signal });
+		const outcome = run(new Crust("cli").action(action), [], {}, { signal: controller.signal });
 
 		await ready;
 		controller.abort(new DOMException("Caller cancelled.", "AbortError"));
@@ -98,10 +99,12 @@ describe("invocation cancellation signal", () => {
 			});
 			return waitForSignal({ signal });
 		});
-		const outcome = new Crust("cli")
-			.provide(resource())
-			.action(({ ctx }) => ctx.resource)
-			.run([], {}, { signal: controller.signal });
+		const outcome = run(
+			new Crust("cli").provide(resource()).action(({ ctx }) => ctx.resource),
+			[],
+			{},
+			{ signal: controller.signal },
+		);
 
 		await ready;
 		controller.abort();
@@ -409,7 +412,7 @@ describe("invocation cancellation signal", () => {
 	it.each([
 		["execute() with injected io", (app: Crust) => app.execute({ argv: [], io: quiet })],
 		["execute() on the process streams", (app: Crust) => app.execute({ argv: [] })],
-		["run()", (app: Crust) => app.run([])],
+		["run()", (app: Crust) => run(app, [])],
 	] as const)("%s exposes the invocation signal to terminal libraries", async (_, invoke) => {
 		let seen: [AbortSignal | undefined, AbortSignal] | undefined;
 		const app = new Crust("cli").action(async ({ signal }) => {

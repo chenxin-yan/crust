@@ -1,5 +1,6 @@
 import { Crust, defineCommand, defineContext, defineExtension, defineFlag } from "../index.ts";
 import type { AnyCrust, RunOutcome } from "../index.ts";
+import { run } from "./run-invocation.ts";
 
 interface JsonPayload {
 	name: string;
@@ -14,62 +15,65 @@ function _runOutcome(
 	const app = new Crust("app")
 		.flags({ mode: { type: "string", choices: ["safe", "fast"], required: true } })
 		.action(({ flags }) => flags.mode);
-	const valid: Promise<RunOutcome<"safe" | "fast">> = app.run([], {
+	const valid: Promise<RunOutcome<"safe" | "fast">> = run(app, [], {
 		flags: { mode: "safe" },
 	});
 	void valid;
-	const validUnion: Promise<RunOutcome<"safe" | "fast">> = app.run(
+	const validUnion: Promise<RunOutcome<"safe" | "fast">> = run(
+		app,
 		[],
 		condition ? { flags: { mode: "safe" } } : { flags: { mode: "fast" } },
 	);
 	void validUnion;
 	const jsonApp = app.flags({ config: { type: "json" } });
-	void jsonApp.run(
+	void run(
+		jsonApp,
 		[],
 		condition
 			? { flags: { mode: "safe", config: payload } }
 			: { flags: { mode: "fast", config: payload } },
 	);
 	// @ts-expect-error one invalid union branch cannot bypass compatibility validation
-	void app.run([], condition ? { flags: { mode: "safe" } } : { flags: { mode: "wrong" } });
+	void run(app, [], condition ? { flags: { mode: "safe" } } : { flags: { mode: "wrong" } });
 	// @ts-expect-error a union branch must still supply the required flag
-	void app.run([], condition ? { flags: { mode: "safe" } } : { flags: { mdoe: "fast" } });
-	void app.run(
+	void run(app, [], condition ? { flags: { mode: "safe" } } : { flags: { mdoe: "fast" } });
+	void run(
+		app,
 		[],
 		// @ts-expect-error a fresh union branch cannot add a typo beside valid required fields
 		condition ? { flags: { mode: "safe" } } : { flags: { mode: "fast", mdoe: "fast" } },
 	);
 	// @ts-expect-error explicit IO cannot bypass an invalid union branch
-	void app.run([], condition ? { flags: { mode: "safe" } } : { flags: { mode: "wrong" } }, {});
-	void app.run([], { flags: { mode } });
+	void run(app, [], condition ? { flags: { mode: "safe" } } : { flags: { mode: "wrong" } }, {});
+	void run(app, [], { flags: { mode } });
 	if (broad === "safe" || broad === "fast") {
-		void app.run([], { flags: { mode: broad } });
+		void run(app, [], { flags: { mode: broad } });
 	}
 	// @ts-expect-error broad strings are not known choices
-	void app.run([], { flags: { mode: broad } });
+	void run(app, [], { flags: { mode: broad } });
 	// @ts-expect-error wrong choice
-	void app.run([], { flags: { mode: "wrong" } });
+	void run(app, [], { flags: { mode: "wrong" } });
 	// @ts-expect-error explicit IO cannot bypass known choices through the compatibility overload
-	void app.run([], { flags: { mode: broad } }, { stdout: () => {} });
+	void run(app, [], { flags: { mode: broad } }, { stdout: () => {} });
 	// @ts-expect-error explicit IO cannot bypass excess-key checks
-	void app.run([], { flags: { mode: "safe", mdoe: "fast" } }, {});
+	void run(app, [], { flags: { mode: "safe", mdoe: "fast" } }, {});
 	// @ts-expect-error typo beside otherwise valid required input
-	void app.run([], { flags: { mode: "safe", mdoe: "fast" } });
+	void run(app, [], { flags: { mode: "safe", mdoe: "fast" } });
 	// @ts-expect-error unknown top-level section beside otherwise valid required input
-	void app.run([], { flags: { mode: "safe" }, flgas: { mode: "fast" } });
+	void run(app, [], { flags: { mode: "safe" }, flgas: { mode: "fast" } });
 	// Unknown keys holding `undefined` are omitted at runtime, so they stay allowed.
 	const undefinedUnknown = { flags: { mode, mdoe: undefined }, flgas: undefined };
-	void app.run([], undefinedUnknown);
+	void run(app, [], undefinedUnknown);
 	const broadVariableInput = { flags: { mode: broad } };
 	// @ts-expect-error variable values must still satisfy known choices
-	void app.run([], broadVariableInput);
+	void run(app, [], broadVariableInput);
 	const missingVariableInput = { flags: { mdoe: "fast" } };
 	// @ts-expect-error variables must still supply known required fields
-	void app.run([], missingVariableInput);
+	void run(app, [], missingVariableInput);
 	// @ts-expect-error no such path
-	void app.run(["missing"], { flags: { mode: "safe" } });
+	void run(app, ["missing"], { flags: { mode: "safe" } });
 	const erased: AnyCrust = app;
-	const unknownResult: Promise<RunOutcome<unknown>> = erased.run([broad], {
+	const unknownResult: Promise<RunOutcome<unknown>> = run(erased, [broad], {
 		flags: { mode: broad },
 	});
 	void unknownResult;
@@ -86,13 +90,13 @@ function _runOutcome(
 			required: true,
 		},
 	});
-	void partial.run([], { flags: { mode: "safe", other: "dynamic" } });
+	void run(partial, [], { flags: { mode: "safe", other: "dynamic" } });
 	// @ts-expect-error an open neighbor cannot erase a known required flag
-	void partial.run([]);
+	void run(partial, []);
 	// @ts-expect-error an open neighbor cannot widen known choices
-	void partial.run([], { flags: { mode: "wrong" } });
+	void run(partial, [], { flags: { mode: "wrong" } });
 	// @ts-expect-error a known field still rejects broad strings beside dynamic fields
-	void partial.run([], { flags: { mode: broad } });
+	void run(partial, [], { flags: { mode: broad } });
 }
 
 function _localProviders(condition: boolean) {

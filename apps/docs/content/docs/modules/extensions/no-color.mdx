@@ -30,8 +30,8 @@ my-cli deploy --no-color # the flag is recursive
 - When neither flag is present, the environment is unchanged and [`@crustjs/style` color detection](/docs/modules/style#color-control) applies as usual.
 
 <Callout title="Overlapping programmatic runs">
-  The environment is process-global. Overlapping [`run()`](/docs/api/crust#runpath-input-options)
-  calls may share a direction (all `--color` or all `--no-color`); the previous values return after
-  the last one finishes. Starting a run with the opposing flag while another is in flight fails it
-  with a `DEFINITION` `CrustError`.
+  The environment is process-global. Overlapping
+  [`run()`](/docs/api/crust#runapp-path-input-options) calls may share a direction (all `--color` or
+  all `--no-color`); the previous values return after the last one finishes. Starting a run with the
+  opposing flag while another is in flight fails it with a `DEFINITION` `CrustError`.
 </Callout>

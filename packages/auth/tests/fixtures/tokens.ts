@@ -22,7 +22,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { connect } from 'node:net';
 
-import { Crust, defineCommand } from "@crustjs/core";
+import { run, Crust, defineCommand } from "@crustjs/core";
 import { isJsonObject } from "@crustjs/utils/json";
 import { bearerAuth, defineApi } from '@crustjs/openapi';
 import type { BearerCredential } from '@crustjs/openapi';
@@ -177,7 +177,7 @@ if (mode === "refresh") {
 					.action(async ({ ctx }) => (await (await ctx.api).fetch("/me")).status),
 			),
 		);
-	const outcome = await cli.run(["call"]);
+	const outcome = await run(cli, ["call"]);
 	console.log(
 		outcome.status === "completed"
 			? outcome.result
@@ -287,7 +287,7 @@ if (mode === "refresh") {
 				}),
 			),
 		);
-	const outcome = await cli.run(["call"]);
+	const outcome = await run(cli, ["call"]);
 	const result = outcome.status === "completed" ? outcome.result : outcome.status;
 	const api = { result, seen, tokenPosts };
 

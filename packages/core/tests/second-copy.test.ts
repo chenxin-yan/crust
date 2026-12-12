@@ -27,7 +27,7 @@ afterAll(() => rmSync(copyDir, { recursive: true, force: true }));
 
 describe("a Context defined by another copy of Core", () => {
 	it("is refused by .provide() and by the provide option, naming the cause", () => {
-		const source = `import { Crust, CrustError } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+		const source = `import { Crust, CrustError, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
 import { defineContext } from ${JSON.stringify(join(copyDir, "dist/index.js"))};
 
 const db = defineContext("db").setup(() => "connected");
@@ -41,9 +41,8 @@ try {
 } catch (error) {
 	results.provide = report(error);
 }
-const outcome = await new Crust("app")
-	.action(({ ctx }) => Object.keys(ctx))
-	.run([], {}, { provide: [db()] });
+const app = new Crust("app").action(({ ctx }) => Object.keys(ctx));
+const outcome = await run(app, [], {}, { provide: [db()] });
 results.option = outcome.status === "failed" ? report(outcome.error) : outcome.result;
 process.stdout.write(JSON.stringify(results));
 `;

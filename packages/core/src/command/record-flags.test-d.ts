@@ -5,6 +5,7 @@ import { defineFlag } from "../api/flags.ts";
 import type { FlagDef } from "../types.ts";
 import type { IsUnion } from "../validation/shared.ts";
 import { Crust, defineCommand } from "./crust.ts";
+import { run } from "./run-invocation.ts";
 
 // Compile-time checks for the record form of `.flags()`; never invoked.
 // Each `@ts-expect-error` sits on the line of the literal that carries the error.
@@ -29,13 +30,15 @@ function _inference() {
 				type _source = Expect<Equal<typeof args.source, string>>;
 			}),
 	);
-	void new Crust("cli")
-		.add(deploy)
-		.run(["deploy"], { args: { source: "x" }, flags: { out: "o", format: "yaml" } });
-	void new Crust("cli")
-		.add(deploy)
+	void run(new Crust("cli").add(deploy), ["deploy"], {
+		args: { source: "x" },
+		flags: { out: "o", format: "yaml" },
+	});
+	void run(new Crust("cli").add(deploy), ["deploy"], {
+		args: { source: "x" },
 		// @ts-expect-error -- typed run() input is checked against the record's choices
-		.run(["deploy"], { args: { source: "x" }, flags: { format: "xml" } });
+		flags: { format: "xml" },
+	});
 
 	// Action flags are mutable, though the inferred record is readonly.
 	new Crust("cli")
@@ -112,7 +115,7 @@ function _numberKeysMustBeQuoted() {
 	const app = new Crust("cli").flags({ "1.5": { type: "boolean" } }).action(({ flags }) => {
 		type _numeric = Expect<Equal<(typeof flags)["1.5"], boolean | undefined>>;
 	});
-	void app.run([], { flags: { "1.5": true } });
+	void run(app, [], { flags: { "1.5": true } });
 }
 
 function _unionDefinitionsCheckEveryBranch(
@@ -132,7 +135,7 @@ function _conditionalRecords(definitions: {} | { port: { type: "number"; default
 	const extension = defineExtension("conditional")
 		.flags(definitions)
 		.flags({ quiet: { type: "boolean" } });
-	void new Crust("cli").extend(extension).run([], { flags: { port: 3 } });
+	void run(new Crust("cli").extend(extension), [], { flags: { port: 3 } });
 	const context = defineContext("conditional")
 		.flags(definitions)
 		.flags({ quiet: { type: "boolean" } })
@@ -146,7 +149,7 @@ function _conditionalRecords(definitions: {} | { port: { type: "number"; default
 		>
 	>;
 	// @ts-expect-error A conditional Context retains uncertainty rather than claiming quiet alone.
-	void app.run([], { flags: { quiet: true } });
+	void run(app, [], { flags: { quiet: true } });
 }
 
 // TypeScript adds `missing?: undefined` to each branch of a conditional; those keys must not
@@ -269,7 +272,7 @@ function _extensions() {
 	const app = new Crust("cli")
 		.extend(trace)
 		.command("child", (command) => command.action(() => {}));
-	void app.run(["child"], { flags: { trace: true } });
+	void run(app, ["child"], { flags: { trace: true } });
 	// @ts-expect-error -- `recursive: false` keeps "root" off the child
-	void app.run(["child"], { flags: { root: "x" } });
+	void run(app, ["child"], { flags: { root: "x" } });
 }

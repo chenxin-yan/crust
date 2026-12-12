@@ -31,10 +31,12 @@ Prints one line of JSON describing the command at `path`, or the root command wh
 
 Path segments are canonical command names or aliases, like routing; hidden commands resolve too. An unknown segment fails with a [`COMMAND_NOT_FOUND`](/docs/api/errors) error naming the path up to it, such as `Unknown command "remote ad".`; [`didYouMean()`](/docs/modules/extensions/did-you-mean) adds a suggestion to it as to any unknown command.
 
-The command also returns the object, so [`run()`](/docs/api/crust#runpath-input-options) gets it as the outcome's `result`, and under [`--json`](/docs/modules/extensions/json) the same line prints once on stdout, with nothing on stderr:
+The command also returns the object, so [`run()`](/docs/api/crust#runapp-path-input-options) gets it as the outcome's `result`, and under [`--json`](/docs/modules/extensions/json) the same line prints once on stdout, with nothing on stderr:
 
 ```ts
-const outcome = await app.run(["schema"], { args: { path: ["deploy"] } });
+import { run } from "@crustjs/core";
+
+const outcome = await run(app, ["schema"], { args: { path: ["deploy"] } });
 ```
 
 Standard Schema–backed arguments and flags are described by their schema's input JSON Schema when `run()` accepts that shape, and by their token type otherwise; see the [MCP input mapping](/docs/modules/mcp#tools).

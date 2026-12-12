@@ -7,6 +7,7 @@ import { defined, executeCrust, throughJson } from "../../tests/helpers.ts";
 import { Crust, CrustError, declareOutput, defineExtension } from "../index.ts";
 import type { InvocationOutcome } from "../index.ts";
 import { standardJsonSchema } from "../tooling.ts";
+import { run } from "./run-invocation.ts";
 
 const user = z.object({ id: z.number(), role: z.string().default("member") });
 
@@ -39,7 +40,7 @@ describe(".output()", () => {
 		const result = { id: 1 };
 		const app = new Crust("cli").output(declared).action(() => result);
 
-		const outcome = await app.run([]);
+		const outcome = await run(app, []);
 
 		expect(outcome).toMatchObject({ status: "completed" });
 		expect(outcome.status === "completed" && outcome.result).toBe(result);
@@ -57,9 +58,9 @@ describe(".output()", () => {
 			.output(declareOutput<{ total: number }>(jsonSchema))
 			.action(() => ({ total: 3 }));
 
-		expect(await typed.run([])).toMatchObject({ status: "completed", result: { total: 3 } });
+		expect(await run(typed, [])).toMatchObject({ status: "completed", result: { total: 3 } });
 		expect((await typed.snapshot()).outputSchema).toBeUndefined();
-		expect(await published.run([])).toMatchObject({ status: "completed", result: { total: 3 } });
+		expect(await run(published, [])).toMatchObject({ status: "completed", result: { total: 3 } });
 		expect((await published.snapshot()).outputSchema).toEqual(jsonSchema);
 	});
 
@@ -76,7 +77,7 @@ describe(".output()", () => {
 	it("completes an actionless declaration with undefined", async () => {
 		const declared: StandardTyped<number> = { "~standard": { version: 1, vendor: "crust-test" } };
 
-		const outcome = await new Crust("cli").output(declared).run([]);
+		const outcome = await run(new Crust("cli").output(declared), []);
 
 		expect(outcome).toMatchObject({ status: "completed", result: undefined });
 	});
@@ -84,10 +85,10 @@ describe(".output()", () => {
 	it("fails with a TypeError for a validate that is present but not a function", async () => {
 		const malformed = malformedSchema(false);
 
-		const outcome = await new Crust("cli")
-			.output(malformed)
-			.action(() => 1)
-			.run([]);
+		const outcome = await run(
+			new Crust("cli").output(malformed).action(() => 1),
+			[],
+		);
 
 		expect(outcome.status).toBe("failed");
 		expect(outcome.status === "failed" && outcome.error).toBeInstanceOf(TypeError);
@@ -96,10 +97,10 @@ describe(".output()", () => {
 	it("fails with a TypeError for a validate that is an object with a call method", async () => {
 		const malformed = malformedSchema({ call: () => ({ value: 7 }) });
 
-		const outcome = await new Crust("cli")
-			.output(malformed)
-			.action(() => 1)
-			.run([]);
+		const outcome = await run(
+			new Crust("cli").output(malformed).action(() => 1),
+			[],
+		);
 
 		expect(outcome.status).toBe("failed");
 		expect(outcome.status === "failed" && outcome.error).toBeInstanceOf(TypeError);
@@ -108,10 +109,10 @@ describe(".output()", () => {
 	it("calls a validate that returns neither value nor issues", async () => {
 		const malformed = malformedSchema(() => ({}));
 
-		const outcome = await new Crust("cli")
-			.output(malformed)
-			.action(() => 1)
-			.run([]);
+		const outcome = await run(
+			new Crust("cli").output(malformed).action(() => 1),
+			[],
+		);
 
 		expect(outcome).toMatchObject({ status: "completed", result: undefined });
 	});
@@ -139,7 +140,7 @@ describe(".output()", () => {
 		const app = new Crust("cli").output(counted).action(() => 1);
 		const before = { ...reads };
 
-		const outcome = await app.run([]);
+		const outcome = await run(app, []);
 
 		expect(outcome).toMatchObject({ status: "completed", result: 1 });
 		expect({
@@ -153,7 +154,7 @@ describe(".output()", () => {
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a string `id` where the schema declares a number, as an action's value that escapes its type
 		const app = new Crust("cli").output(user).action(() => ({ id: "1" }) as never);
 
-		const outcome = await app.run([]);
+		const outcome = await run(app, []);
 
 		expect(outcome.status).toBe("failed");
 		const error = outcome.status === "failed" ? outcome.error : undefined;
@@ -170,7 +171,7 @@ describe(".output()", () => {
 	it("reports a rejected root value without a path", async () => {
 		const app = new Crust("cli").output(z.number()).action(() => notANumber);
 
-		const outcome = await app.run([]);
+		const outcome = await run(app, []);
 
 		expect(outcome).toMatchObject({
 			status: "failed",
@@ -188,7 +189,7 @@ describe(".output()", () => {
 		};
 		const app = new Crust("cli").output(failing).action(() => 1);
 
-		expect(await app.run([])).toMatchObject({
+		expect(await run(app, [])).toMatchObject({
 			status: "failed",
 			error: {
 				code: "OUTPUT",
@@ -217,19 +218,19 @@ describe(".output()", () => {
 			.command("ok", (cmd) => cmd.output(user).action(() => ({ id: 1 })))
 			.command("bad", (cmd) => cmd.output(z.number()).action(() => notANumber));
 
-		await app.run(["ok"]);
-		await app.run(["bad"]);
+		await run(app, ["ok"]);
+		await run(app, ["bad"]);
 
 		expect(outcomes[0]).toEqual({ status: "completed", result: { id: 1, role: "member" } });
 		expect(outcomes[1]).toMatchObject({ status: "failed", error: { code: "OUTPUT" } });
 	});
 
 	it("validates an actionless command's undefined result", async () => {
-		expect(await new Crust("cli").output(z.number().default(3)).run([])).toMatchObject({
+		expect(await run(new Crust("cli").output(z.number().default(3)), [])).toMatchObject({
 			status: "completed",
 			result: 3,
 		});
-		expect(await new Crust("cli").output(z.number()).run([])).toMatchObject({
+		expect(await run(new Crust("cli").output(z.number()), [])).toMatchObject({
 			status: "failed",
 			error: { code: "OUTPUT" },
 		});
@@ -241,12 +242,15 @@ describe(".output()", () => {
 			.handle("stop", () => {});
 		const fallback = defineExtension("fallback").noAction(() => {});
 
-		const handled = await new Crust("cli")
-			.extend(stop)
-			.output(z.number())
-			.action(() => notANumber)
-			.run([], { flags: { stop: true } });
-		const actionless = await new Crust("cli").extend(fallback).output(z.number()).run([]);
+		const handled = await run(
+			new Crust("cli")
+				.extend(stop)
+				.output(z.number())
+				.action(() => notANumber),
+			[],
+			{ flags: { stop: true } },
+		);
+		const actionless = await run(new Crust("cli").extend(fallback).output(z.number()), []);
 
 		expect(handled).toMatchObject({ status: "handled", by: "stop" });
 		expect(actionless).toMatchObject({ status: "handled", by: "fallback" });
@@ -255,14 +259,14 @@ describe(".output()", () => {
 	it("awaits a promise the schema outputs, as its result type declares", async () => {
 		const app = new Crust("cli").output(z.promise(z.number())).action(async () => 3);
 
-		expect(await app.run([])).toMatchObject({ status: "completed", result: 3 });
+		expect(await run(app, [])).toMatchObject({ status: "completed", result: 3 });
 	});
 
 	it("leaves the builder it was called on unchanged", async () => {
 		const base = new Crust("cli").action(() => "plain");
 		base.output(z.string().transform((value) => value.length));
 
-		expect(await base.run([])).toMatchObject({ status: "completed", result: "plain" });
+		expect(await run(base, [])).toMatchObject({ status: "completed", result: "plain" });
 	});
 });
 
@@ -309,7 +313,7 @@ describe("CommandSnapshot.outputSchema", () => {
 			})
 			.command("count", (cmd) => cmd.output(z.string()).action(() => "1"));
 
-		await app.run([]);
+		await run(app, []);
 
 		expect(seen).toMatchObject([{ type: "number" }, { type: "string" }]);
 	});
@@ -362,7 +366,7 @@ describe("CommandSnapshot.output", () => {
 			.command("count", (cmd) => cmd.output(anything).action(() => 1))
 			.command("plain", (cmd) => cmd.action(() => 1));
 
-		await app.run([]);
+		await run(app, []);
 
 		expect(seen).toEqual([true, true, undefined]);
 	});

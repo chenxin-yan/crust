@@ -2,7 +2,7 @@
 // @types: bun
 import { expect, test } from "bun:test";
 
-import { Crust } from "@crustjs/core";
+import { run as runApp, Crust } from "@crustjs/core";
 import { input } from "@crustjs/prompts";
 import { captureExecute, withEnv } from "@crustjs/testing";
 import { runInteractive } from "@crustjs/testing/interactive";
@@ -13,7 +13,7 @@ const app = new Crust("app").action(({ stdout }) => {
 });
 
 test("returns output and the action result", async () => {
-	const outcome = await app.run([]);
+	const outcome = await runApp(app, []);
 	//    ^?
 
 	expect(outcome.stdout).toBe("first\nsecond\n");
@@ -42,7 +42,7 @@ test("reads its token from the environment the test sets", async () => {
 		exitCode: 0,
 	});
 	// A typed run() keeps its typed result inside withEnv().
-	const outcome = await withEnv({ APP_TOKEN: "t0ken" }, () => whoami.run([]));
+	const outcome = await withEnv({ APP_TOKEN: "t0ken" }, () => runApp(whoami, []));
 	expect(outcome).toMatchObject({ status: "completed", result: "t0ken" });
 });
 //#endregion

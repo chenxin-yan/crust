@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand, defineContext } from "../index.ts";
 import type { CommandDefinition, CommandShape, RunOutcome } from "../index.ts";
+import { run, at } from "./run-invocation.ts";
 
 type Completed<O> = Extract<Awaited<O>, { status: "completed" }>;
 type Failed<O> = Extract<Awaited<O>, { status: "failed" }>;
@@ -14,7 +15,7 @@ function _generatorTypesEventsAndResult() {
 		yield "done" as const;
 		return 42;
 	});
-	const outcome = app.run([]);
+	const outcome = run(app, []);
 	type _result = Expect<Equal<Completed<typeof outcome>["result"], number>>;
 	type _events = Expect<
 		Equal<Completed<typeof outcome>["events"], ReadonlyArray<{ step: number } | "done">>
@@ -36,15 +37,15 @@ function _onEventReceivesTheYieldedValues() {
 	);
 	const app = new Crust("cli").add(sync);
 	const onEvent = (event: { file: string }) => event.file;
-	void app.run(["sync"], {}, { onEvent });
-	void app.run(["sync"], { flags: { dry: true } }, { onEvent: (event) => event.file });
-	void app.at(["sync"]).run({}, { onEvent });
+	void run(app, ["sync"], {}, { onEvent });
+	void run(app, ["sync"], { flags: { dry: true } }, { onEvent: (event) => event.file });
+	void at(app, ["sync"]).run({}, { onEvent });
 	// A callback written for any event still fits.
-	void app.run(["sync"], {}, { onEvent: (event: unknown) => event });
+	void run(app, ["sync"], {}, { onEvent: (event: unknown) => event });
 	// @ts-expect-error -- the event is `{ file: string }`
-	void app.run(["sync"], {}, { onEvent: (event) => event.path });
+	void run(app, ["sync"], {}, { onEvent: (event) => event.path });
 	// @ts-expect-error -- the event is `{ file: string }`
-	void app.at(["sync"]).run({}, { onEvent: (event: { path: string }) => event });
+	void at(app, ["sync"]).run({}, { onEvent: (event: { path: string }) => event });
 }
 
 function _zeroYieldsStillReportEvents() {
@@ -52,13 +53,13 @@ function _zeroYieldsStillReportEvents() {
 	const app = new Crust("cli").action(async function* () {
 		return "ok";
 	});
-	const outcome = app.run([]);
+	const outcome = run(app, []);
 	type _events = Expect<Equal<Completed<typeof outcome>["events"], ReadonlyArray<never>>>;
 }
 
 function _normalActionsHaveNoEvents() {
 	const app = new Crust("cli").action(() => 1);
-	const outcome = app.run([]);
+	const outcome = run(app, []);
 	type _outcome = Expect<Equal<Awaited<typeof outcome>, RunOutcome<number>>>;
 	type _noEvents = Expect<
 		Equal<"events" extends keyof Completed<typeof outcome> ? true : false, false>
@@ -71,7 +72,7 @@ function _aPromiseOfAGeneratorIsTheResult() {
 		return "end";
 	}
 	const app = new Crust("cli").action(async () => count());
-	const outcome = app.run([]);
+	const outcome = run(app, []);
 	type _result = Expect<
 		Equal<Completed<typeof outcome>["result"], AsyncGenerator<number, string, unknown>>
 	>;
@@ -81,7 +82,7 @@ function _aPromiseOfAGeneratorIsTheResult() {
 	const forwarded = new Crust("cli").action(async function* () {
 		return yield* count();
 	});
-	const forwardedOutcome = forwarded.run([]);
+	const forwardedOutcome = run(forwarded, []);
 	type _forwarded = Expect<
 		Equal<Completed<typeof forwardedOutcome>["events"], ReadonlyArray<number>>
 	>;
@@ -94,12 +95,12 @@ function _aGeneratorOnOneBranchStreamsOnThatBranch() {
 	}
 	const streaming = Math.random() > 0.5;
 	const app = new Crust("cli").action(() => (streaming ? count() : "skipped"));
-	const outcome = app.run([]);
+	const outcome = run(app, []);
 	type _result = Expect<Equal<Completed<typeof outcome>["result"], number | "skipped">>;
 	type _events = Expect<
 		Equal<Completed<typeof outcome>["events"], ReadonlyArray<string> | undefined>
 	>;
-	void app.run([], {}, { onEvent: (event) => event satisfies string });
+	void run(app, [], {}, { onEvent: (event) => event satisfies string });
 	void app.output(z.union([z.number(), z.string()]));
 	// @ts-expect-error the other branch completes with a string
 	void app.output(z.number());
@@ -112,9 +113,9 @@ function _subcommandsAndHandlesKeepEvents() {
 		}),
 	);
 	const app = new Crust("cli").add(watch);
-	const watchOutcome = app.run(["watch"]);
+	const watchOutcome = run(app, ["watch"]);
 	type _run = Expect<Equal<Completed<typeof watchOutcome>["events"], ReadonlyArray<number>>>;
-	const handle = app.at(["watch"]);
+	const handle = at(app, ["watch"]);
 	type _handle = Expect<
 		Equal<Completed<ReturnType<typeof handle.run>>["events"], ReadonlyArray<number>>
 	>;
@@ -130,7 +131,7 @@ function _subcommandsAndHandlesKeepEvents() {
 				yield "line";
 			}),
 		);
-	const tailOutcome = withFlags.run(["tail"]);
+	const tailOutcome = run(withFlags, ["tail"]);
 	type _inherited = Expect<Equal<Completed<typeof tailOutcome>["events"], ReadonlyArray<string>>>;
 }
 
@@ -155,7 +156,7 @@ function _annotatedDefinitionsKeepTheirEvents() {
 		}),
 	);
 	const app = new Crust("cli").add(exact);
-	const watchOutcome = app.run(["watch"]);
+	const watchOutcome = run(app, ["watch"]);
 	type _exact = Expect<Equal<Completed<typeof watchOutcome>["events"], ReadonlyArray<number>>>;
 }
 
@@ -165,7 +166,7 @@ function _outputChecksTheGeneratorReturn() {
 		yield "progress";
 		return { id: 1 };
 	});
-	const outcome = app.run([]);
+	const outcome = run(app, []);
 	type _result = Expect<Equal<Completed<typeof outcome>["result"], { id: number }>>;
 	type _events = Expect<Equal<Completed<typeof outcome>["events"], ReadonlyArray<string>>>;
 	async function* progress() {
@@ -203,6 +204,6 @@ function _aRecipeThatOnlyThrowsKeepsEventsOnAFailedOutcome() {
 	const app = new Crust("cli").command("child", (): never => {
 		throw new Error("never built");
 	});
-	const outcome = app.run(["child"]);
+	const outcome = run(app, ["child"]);
 	type _failedEvents = Failed<typeof outcome>["events"];
 }

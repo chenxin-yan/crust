@@ -2,6 +2,7 @@ import type { StandardSchema } from "@crustjs/utils/schema";
 import { expect, it } from "vite-plus/test";
 
 import { Crust } from "../command/crust.ts";
+import { run } from "../command/run-invocation.ts";
 import { defineExtension } from "./extension.ts";
 
 it("false-capable scope can omit defaulted flags from both descendant hooks", async () => {
@@ -17,10 +18,10 @@ it("false-capable scope can omit defaulted flags from both descendant hooks", as
 	}
 	const seen: Array<unknown> = [];
 	for (const recursive of [false, true]) {
-		const result = await new Crust("cli")
-			.extend(extension(recursive))
-			.command("child", (c) => c.action(() => {}))
-			.run(["child"]);
+		const result = await run(
+			new Crust("cli").extend(extension(recursive)).command("child", (c) => c.action(() => {})),
+			["child"],
+		);
 		expect(result.status).toBe("completed");
 	}
 	expect(seen).toEqual([undefined, undefined, 123, 123]);
@@ -34,14 +35,14 @@ it("uncertain flag collections may be empty or leave the name to another extensi
 		.setup(({ flags }) => {
 			seen.push(flags.port);
 		});
-	expect((await new Crust("cli").extend(observer).run([])).status).toBe("completed");
+	expect((await run(new Crust("cli").extend(observer), [])).status).toBe("completed");
 	const supplier = defineExtension("supplier").flags({
 		port: {
 			type: "string",
 			default: "text",
 		},
 	});
-	expect((await new Crust("cli").extend(observer, supplier).run([])).status).toBe("completed");
+	expect((await run(new Crust("cli").extend(observer, supplier), [])).status).toBe("completed");
 	expect(seen).toEqual([undefined, "text"]);
 });
 

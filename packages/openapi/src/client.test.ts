@@ -1,7 +1,7 @@
 import { inspect } from "node:util";
 import { runInNewContext } from "node:vm";
 
-import { Crust, defineCommand } from "@crustjs/core";
+import { run, Crust, defineCommand } from "@crustjs/core";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defined } from "../tests/helpers.ts";
@@ -54,7 +54,7 @@ async function withApi(auth: ApiAuth, use: (api: ApiClient) => Promise<void>) {
 				command.use(acme.client).action(async ({ ctx }) => use(await ctx.api)),
 			),
 		);
-	const outcome = await app.run(["call"]);
+	const outcome = await run(app, ["call"]);
 	if (outcome.status === "failed") {
 		throw outcome.error;
 	}

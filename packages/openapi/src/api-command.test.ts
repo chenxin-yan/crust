@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { Crust, CrustError, defineCommand, defineExtension } from "@crustjs/core";
+import { run as runApp, Crust, CrustError, defineCommand, defineExtension } from "@crustjs/core";
 import { json } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
 import { artifactPath } from "@crustjs/utils/artifacts";
@@ -581,8 +581,8 @@ describe("api <path>", () => {
 
 	it("prints its data and returns no result without a Renderer", async () => {
 		stubFetch(() => new Response('[{"name":"ada"}]\n'));
-		const request = await buildApp().run(["api"], { args: { path: "/users" } });
-		const list = await buildApp().run(["api"], { flags: { list: true } });
+		const request = await runApp(buildApp(), ["api"], { args: { path: "/users" } });
+		const list = await runApp(buildApp(), ["api"], { flags: { list: true } });
 
 		expect(request).toMatchObject({
 			status: "completed",
@@ -810,7 +810,7 @@ describe("api <path>", () => {
 		stubFetch(() => new Response("", { status: 401, statusText: "Unauthorized" }));
 		const argv = ["/me?token=s3cr3t", "-X", "GET", "-F", "access_token=s3cr3t"];
 		const { stderr } = await captureExecute(buildApp(), ["api", ...argv]);
-		const outcome = await buildApp().run(["api"], {
+		const outcome = await runApp(buildApp(), ["api"], {
 			args: { path: argv[0] },
 			flags: { method: "GET", field: ["access_token=s3cr3t"] },
 		});
@@ -838,7 +838,7 @@ describe("api <path>", () => {
 		"rejects -X %j as a PARSE error before any request",
 		async (method) => {
 			const calls = stubFetch();
-			const outcome = await buildApp().run(["api"], {
+			const outcome = await runApp(buildApp(), ["api"], {
 				args: { path: "/users" },
 				flags: { method },
 			});
@@ -1204,7 +1204,7 @@ describe("api <path>", () => {
 		"keeps the -H text out of the error's cause and details for %j",
 		async (header) => {
 			stubFetch();
-			const outcome = await buildApp().run(["api"], {
+			const outcome = await runApp(buildApp(), ["api"], {
 				args: { path: "/users" },
 				flags: { header: [header] },
 			});
@@ -1234,7 +1234,7 @@ describe("api <path>", () => {
 			const message = `Cannot request ${href}: only URLs on https://api.example.com are allowed`;
 			const withoutAuth = defineApi({ spec, baseUrl: "https://api.example.com/v1/" });
 			for (const app of [buildApp(), new Crust("tool").extend(withoutAuth.extension)]) {
-				const outcome = await app.run(["api"], {
+				const outcome = await runApp(app, ["api"], {
 					args: { path },
 					flags: { header: ["Authorization: Bearer secret", "X-Api-Key: secret"] },
 				});

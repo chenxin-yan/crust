@@ -1,6 +1,7 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "../command/crust.ts";
+import { run } from "../command/run-invocation.ts";
 import type { CommandShape } from "../command/typed-run.ts";
 import type { RunOutcome } from "../index.ts";
 import { defineContext } from "./context.ts";
@@ -22,7 +23,7 @@ function _extensionBoundary(broad: Extension) {
 		}),
 		defineExtension("second"),
 	);
-	void nested.run([]);
+	void run(nested, []);
 	const contributed = new Crust("app").extend(
 		defineExtension(id)
 			.provide(defineContext("logger").setup(() => "logger")())
@@ -32,7 +33,7 @@ function _extensionBoundary(broad: Extension) {
 				const _trace: boolean | undefined = flags.trace;
 			}),
 	);
-	const result = contributed.run(["child"], { flags: { trace: true } });
+	const result = run(contributed, ["child"], { flags: { trace: true } });
 	type _Result = Expect<Equal<typeof result, Promise<RunOutcome<number>>>>;
 	const list = [empty];
 	new Crust("app").extend(...list);
@@ -52,7 +53,7 @@ function _privateCommandProof() {
 	);
 	const copy = { ...child };
 	const app = new Crust("app").add(copy);
-	const outcome = app.run(["child"], { flags: { token: "value" } });
+	const outcome = run(app, ["child"], { flags: { token: "value" } });
 	type _result = Expect<Equal<typeof outcome, Promise<RunOutcome<number>>>>;
 	const db = defineContext("db").setup(() => 1);
 	const demanding = defineCommand("demand", (c) => c.use(db));
@@ -90,8 +91,8 @@ function _completedHolder() {
 	broad.provide(db());
 	void broad.execute();
 	void broad.snapshot();
-	void broad.run([], {});
-	void broad.run([]);
+	void run(broad, [], {});
+	void run(broad, []);
 	function identity<B extends AnyCrust>(builder: B): B {
 		return builder;
 	}
@@ -107,8 +108,8 @@ function _spreadExtensionsOpenResults() {
 		.flags({ root: { type: "number" } })
 		.command("child", (c) => c.action(() => 42))
 		.extend(defineExtension(id).add(...commands));
-	void app.run(["child"]);
-	void app.run([], { flags: { root: 1 } });
+	void run(app, ["child"]);
+	void run(app, [], { flags: { root: 1 } });
 	const replacements = [
 		defineExtension(id).add(defineCommand("child", (c) => c.action(() => "replacement"))),
 	];
@@ -117,11 +118,11 @@ function _spreadExtensionsOpenResults() {
 		.command("sibling", (c) => c.action(() => true))
 		.extend(...replacements);
 	// A spread Extension list is only known at runtime, but it cannot replace app commands.
-	const result = dynamic.run(["child"]);
+	const result = run(dynamic, ["child"]);
 	type _result = Expect<Equal<typeof result, Promise<RunOutcome<number>>>>;
-	const sibling = dynamic.run(["sibling"]);
+	const sibling = run(dynamic, ["sibling"]);
 	type _sibling = Expect<Equal<typeof sibling, Promise<RunOutcome<boolean>>>>;
-	const other = dynamic.run(["other"]);
+	const other = run(dynamic, ["other"]);
 	type _other = Expect<Equal<typeof other, Promise<RunOutcome<unknown, OpenEvents>>>>;
 }
 
@@ -278,19 +279,22 @@ function _dynamicExtensionCommandsKeepAppResults(condition: boolean) {
 	const open = defineExtension(id).add(defineCommand(name, (c) => c.action(() => "dynamic")));
 	const root = new Crust("app").command("child", (c) => c.action(() => 42));
 	const extended = root.extend(open);
-	const result = extended.run(["child"]);
+	const result = run(extended, ["child"]);
 	type _result = Expect<Equal<typeof result, Promise<RunOutcome<number>>>>;
-	const other = extended.run(["other"]);
+	const other = run(extended, ["other"]);
 	type _other = Expect<Equal<typeof other, Promise<RunOutcome<unknown, OpenEvents>>>>;
 	const literal = defineExtension(id).add(defineCommand("lit", (c) => c.action(() => 1n)));
-	const chosen = root.extend(condition ? open : literal).run(["child"]);
+	const chosen = run(root.extend(condition ? open : literal), ["child"]);
 	type _chosen = Expect<Equal<typeof chosen, Promise<RunOutcome<number>>>>;
-	const later = extended.command("later", (c) => c.action(() => true)).run(["later"]);
+	const later = run(
+		extended.command("later", (c) => c.action(() => true)),
+		["later"],
+	);
 	type _later = Expect<Equal<typeof later, Promise<RunOutcome<boolean>>>>;
 	const recursive = defineExtension(id)
 		.flags({ trace: { type: "boolean" } })
 		.add(defineCommand(name, (c) => c));
-	const inherited = root.extend(recursive).run(["child"], { flags: { trace: true } });
+	const inherited = run(root.extend(recursive), ["child"], { flags: { trace: true } });
 	type _inherited = Expect<Equal<typeof inherited, Promise<RunOutcome<number>>>>;
 }
 
@@ -302,9 +306,9 @@ function _spreadExtensionsOpenAliasResults() {
 	// Unchecked spread collisions with app commands throw `DEFINITION` at preparation.
 	const aliases = [defineExtension(id).add(incoming)];
 	const app = new Crust("app").add(old).extend(...aliases);
-	void app.run(["shared"]);
-	void app.run(["old"]);
-	const shared = app.run(["shared"], {});
+	void run(app, ["shared"]);
+	void run(app, ["old"]);
+	const shared = run(app, ["shared"], {});
 	type _shared = Expect<Equal<typeof shared, Promise<RunOutcome<number>>>>;
 }
 
@@ -421,26 +425,26 @@ function _runtimeOnlyNamesMayReplaceSameIdCommands() {
 		.command("own", (c) => c.action(() => true))
 		.extend(first)
 		.extend(second);
-	const result = app.run(["child"]);
+	const result = run(app, ["child"]);
 	type _result = Expect<Equal<typeof result, Promise<RunOutcome<unknown, OpenEvents>>>>;
-	const own = app.run(["own"]);
+	const own = run(app, ["own"]);
 	type _own = Expect<Equal<typeof own, Promise<RunOutcome<boolean>>>>;
 	// An earlier Extension's alias widens like its name.
 	const aliased = defineExtension(shared).add(
 		defineCommand("aliased", { aliases: ["al"] }, (c) => c.action(() => 1)),
 	);
-	const viaAlias = new Crust("app").extend(aliased).extend(second).run(["al"]);
+	const viaAlias = run(new Crust("app").extend(aliased).extend(second), ["al"]);
 	type _viaAlias = Expect<Equal<typeof viaAlias, Promise<RunOutcome<unknown, OpenEvents>>>>;
 	// Literal Extensions after the open one stay precise until another open call.
 	const third = defineExtension("third").add(defineCommand("third", (c) => c.action(() => 1n)));
 	const withThird = app.extend(third).command("added", (c) => c.action(() => "a"));
-	const precise = withThird.run(["third"]);
+	const precise = run(withThird, ["third"]);
 	type _precise = Expect<Equal<typeof precise, Promise<RunOutcome<bigint>>>>;
 	const reopened = withThird.extend(second);
-	const replaced = reopened.run(["third"]);
+	const replaced = run(reopened, ["third"]);
 	type _replaced = Expect<Equal<typeof replaced, Promise<RunOutcome<unknown, OpenEvents>>>>;
-	const added = reopened.run(["added"]);
+	const added = run(reopened, ["added"]);
 	type _added = Expect<Equal<typeof added, Promise<RunOutcome<string>>>>;
-	const stillOwn = reopened.run(["own"]);
+	const stillOwn = run(reopened, ["own"]);
 	type _stillOwn = Expect<Equal<typeof stillOwn, Promise<RunOutcome<boolean>>>>;
 }

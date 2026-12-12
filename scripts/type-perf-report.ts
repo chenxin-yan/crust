@@ -127,8 +127,8 @@ const valueContext = (name: string, value: number) =>
  * Each command has three chained flags and two chained args. Context count is
  * max(3, ceil(size / 10)); every tenth command also owns one nested subcommand.
  * The app adds commands one `.add()` at a time, or all in one call when `wideAdd`
- * is set, then makes five literal typed `app.run(path, { args, flags })` calls
- * and one `app.at(path)` call. `wideContexts` adds 60 Contexts passed in one call each
+ * is set, then makes five literal typed `run(app, path, { args, flags })` calls
+ * and one `at(app, path)` call. `wideContexts` adds 60 Contexts passed in one call each
  * to the app's `.provide()`, a command's `.use()`, and an Extension's `.provide()`
  * that a second app `.extend()`s. `wideExtensions` adds 60 Extensions, each with a flag,
  * a provided Context and a command, that another app passes to one `.extend()` call.
@@ -144,7 +144,7 @@ export function generateConsumerSource(
 	}
 	const contextCount = Math.max(3, Math.ceil(size / 10));
 	const lines = [
-		'import { Crust, defineCommand, defineContext, defineExtension, defineFlag } from "@crustjs/core";',
+		'import { at, Crust, run, defineCommand, defineContext, defineExtension, defineFlag } from "@crustjs/core";',
 		"",
 	];
 
@@ -244,10 +244,10 @@ export function generateConsumerSource(
 	for (let call = 0; call < 5; call++) {
 		const index = Math.floor((call * size) / 5);
 		lines.push(
-			`void app.run(["command-${index}"], { args: { "source-${index}": "src" }, flags: { "command-${index}-force": true } });`,
+			`void run(app, ["command-${index}"], { args: { "source-${index}": "src" }, flags: { "command-${index}-force": true } });`,
 		);
 	}
-	lines.push('void app.at(["cmd-0", "n-0"]);', "");
+	lines.push('void at(app, ["cmd-0", "n-0"]);', "");
 	return lines.join("\n");
 }
 

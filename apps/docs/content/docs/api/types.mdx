@@ -93,7 +93,7 @@ A boolean flag takes no value: `--color=false` is a `PARSE` error. `--no-<name>`
 
 `valueName` names a value-taking flag's value in help, man pages, skills, and the `--llms` index: `--memory <bytes>` for `valueName: "bytes"`, else the type, `--memory <string>`. On a flag that takes no value (`boolean`, `count`, an exclusive group's key) it is a compile error.
 
-`env` names a variable, or lists variables of which the first that is set wins. It is consulted only when the flag has no value: no argv occurrence, or omitted from structured [`run()`](/docs/api/crust#runpath-input-options) input. The given value wins over env, and env wins over `default`. The env value goes through the same conversion as an argv token and satisfies `required`; an empty variable counts as unset for a boolean. Variables come from `process.env`; MCP tool calls read the server's `process.env`. Help, man pages, and generated skills show `[env: NAME]`, never the value.
+`env` names a variable, or lists variables of which the first that is set wins. It is consulted only when the flag has no value: no argv occurrence, or omitted from structured [`run()`](/docs/api/crust#runapp-path-input-options) input. The given value wins over env, and env wins over `default`. The env value goes through the same conversion as an argv token and satisfies `required`; an empty variable counts as unset for a boolean. Variables come from `process.env`; MCP tool calls read the server's `process.env`. Help, man pages, and generated skills show `[env: NAME]`, never the value.
 
 `delimiter` splits string argv occurrences and the environment text alike. It requires `multiple: true` and drops empty segments: `--tags ""` is `[]`, unless the flag is required, while a variable with no segment left is unset. Boolean argv switches are never split.
 
@@ -216,7 +216,7 @@ Snapshots from Command Actions, Extension hooks, and `COMMAND_NOT_FOUND` details
 
 ## Typed invocation
 
-Declared in [`command/typed-run.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/command/typed-run.ts). These types back [`run()`](/docs/api/crust#runpath-input-options) and [`at()`](/docs/api/crust#atpath).
+Declared in [`command/typed-run.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/command/typed-run.ts). These types back [`run()`](/docs/api/crust#runapp-path-input-options) and [`at()`](/docs/api/crust#atapp-path).
 
 | Type                                 | Role                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------- |
@@ -251,7 +251,7 @@ The inferred return value of `run()`. Every branch carries readonly captured `st
 
 `Events` is the array of values an [async generator action](/docs/guide/commands#stream-events) yields, inferred from its yields, or `undefined` (the default) for any other command. When it is an array, `completed` carries `events`, `[]` if the action yielded nothing, and `failed` carries the events yielded so far once the action started. Without it, neither branch has `events`.
 
-See the [source declaration](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/command/typed-run.ts) for the union and [`run()`](/docs/api/crust#runpath-input-options) for a narrowing example and capture behavior. Extension `postRun` hooks receive [`InvocationOutcome`](#invocationoutcome) instead, which carries the result but no captured output or exit code.
+See the [source declaration](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/command/typed-run.ts) for the union and [`run()`](/docs/api/crust#runapp-path-input-options) for a narrowing example and capture behavior. Extension `postRun` hooks receive [`InvocationOutcome`](#invocationoutcome) instead, which carries the result but no captured output or exit code.
 
 ### Parser boundary types
 
@@ -287,7 +287,7 @@ What `execute({ io: { stdout, stderr } })` takes in place of the process's strea
 
 <auto-type-table path="../../../../../packages/core/src/types.ts" name="InvocationOptions" />
 
-The optional last argument of `run(path, input?, options?)` and `handle.run(input?, options?)`.
+The optional last argument of `run(app, path, input?, options?)` and `handle.run(input?, options?)`.
 
 ### `ExecuteOptions`
 
@@ -306,7 +306,7 @@ The optional argument of [`execute(options?)`](/docs/api/crust#executeoptions).
 
 `ctx` is a lazy `ContextBag` of the Contexts available on the command path. `rootCommand` is the root snapshot, including Extension contributions. `exitCode(n)` sets the invocation's exit code for when the action completes; the action carries on, the last call wins, and a throw replaces it (see [exit status](/docs/guide/error-handling#exit-status)).
 
-`runCommand(path, input?, options?)` runs a command of the same application as [`run()`](/docs/api/crust#runpath-input-options) does and resolves to its [`RunOutcome`](#runoutcomeresult-events), without throwing. It is a fresh invocation, with its own Contexts, Extension hooks, and captured output, so the caller's `provide` replacements don't apply. It is cancelled with the caller's invocation unless `options.signal` is given, and its `stdin` is empty unless `options.stdin` is given. It is untyped (paths are `string[]`, input is unchecked until it runs), because a command is defined before the application that holds it. An Extension's command can pair it with `rootCommand` to find and run the app's commands.
+Import `runCommand` from `@crustjs/core` and pass the action context as its first argument. `runCommand(context, path, input?, options?)` runs a command of the same application as [`run()`](/docs/api/crust#runapp-path-input-options) does and resolves to its [`RunOutcome`](#runoutcomeresult-events), without throwing. It is a fresh invocation, with its own Contexts, Extension hooks, and captured output, so the caller's `provide` replacements don't apply. It is cancelled with the caller's invocation unless `options.signal` is given, and its `stdin` is empty unless `options.stdin` is given. It is untyped (paths are `string[]`, input is unchecked until it runs), because a command is defined before the application that holds it. An Extension's command can pair it with `rootCommand` to find and run the app's commands.
 
 ## Context types
 

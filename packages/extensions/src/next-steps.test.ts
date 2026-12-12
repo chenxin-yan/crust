@@ -1,4 +1,4 @@
-import { Crust, CrustError, defineCommand, defineContext } from "@crustjs/core";
+import { run as runApp, Crust, CrustError, defineCommand, defineContext } from "@crustjs/core";
 import type { AnyCrust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { describe, expect, it } from "vite-plus/test";
@@ -756,7 +756,8 @@ describe("nextSteps", () => {
 	});
 
 	it("keeps a completed result when writing to stderr throws", async () => {
-		const outcome = await appWith().run(
+		const outcome = await runApp(
+			appWith(),
 			["deploy"],
 			{ args: { env: "prod" } },
 			{

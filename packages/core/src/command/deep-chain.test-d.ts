@@ -2,6 +2,7 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { Crust, defineCommand } from "./crust.ts";
+import { run } from "./run-invocation.ts";
 import type { RunOutcome } from "./typed-run.ts";
 
 // Compile-time regression checks; intentionally never invoked.
@@ -785,7 +786,7 @@ function _typecheckChainedFlagExtensions() {
 		.extend(e57)
 		.extend(e58)
 		.extend(e59);
-	const last = app.run(["ec59"]);
+	const last = run(app, ["ec59"]);
 	type _last = Expect<Equal<typeof last, Promise<RunOutcome<void>>>>;
 	type Tree = (typeof app)["_types"]["tree"];
 	// The first command still inherits the last Extension's recursive flag.
@@ -1399,7 +1400,7 @@ function _typecheckChainedExtendCalls() {
 		.extend(chained97)
 		.extend(chained98)
 		.extend(chained99);
-	const last = app.run(["chained-99"]);
+	const last = run(app, ["chained-99"]);
 	type _last = Expect<Equal<typeof last, Promise<RunOutcome<99>>>>;
 }
 
@@ -1469,7 +1470,7 @@ function _typecheckMixedLiteralAndDynamicAdd() {
 		defineCommand("mixed-59", (command) => command.action(() => 59 as const)),
 		defineCommand(name, (command) => command),
 	);
-	const first = app.run(["mixed-0"]);
+	const first = run(app, ["mixed-0"]);
 	type _first = Expect<Equal<typeof first, Promise<RunOutcome<0>>>>;
 }
 
@@ -1482,8 +1483,8 @@ function _typecheckRecursiveFlagsReachAnOpenTree(name: string) {
 		.add(defineCommand("known", (command) => command))
 		.extend(open);
 	// @ts-expect-error -- the recursive Extension flag is a boolean on every command
-	void app.run(["anything"], { flags: { r: "notbool" } });
-	void app.run(["anything"], { flags: { r: true } });
+	void run(app, ["anything"], { flags: { r: "notbool" } });
+	void run(app, ["anything"], { flags: { r: true } });
 }
 
 // Recursive flags registered before an opening `.extend()` still reach the opened tree.
@@ -1500,10 +1501,10 @@ function _typecheckEarlierRecursiveFlagsReachALaterOpenTree(name: string) {
 		.extend(tools, trace)
 		.extend(runtimeName);
 	// @ts-expect-error -- the earlier recursive flag is a boolean on the widened Extension command
-	void app.run(["tool"], { flags: { trace: "x" } });
+	void run(app, ["tool"], { flags: { trace: "x" } });
 	// @ts-expect-error -- and on any runtime-only path
-	void app.run(["whatever"], { flags: { trace: "x" } });
-	void app.run(["known"], { flags: { trace: true } });
+	void run(app, ["whatever"], { flags: { trace: "x" } });
+	void run(app, ["known"], { flags: { trace: true } });
 }
 
 // 120 chained `.flags()` calls must not hit TS2589 (excessively deep instantiation).
@@ -1637,7 +1638,7 @@ function _typecheckChainedFlagsCalls() {
 				return flags["chained-flag-119"];
 			}),
 	);
-	const last = new Crust("chained").add(chained).run(["chained-flags"]);
+	const last = run(new Crust("chained").add(chained), ["chained-flags"]);
 	type _last = Expect<Equal<typeof last, Promise<RunOutcome<string | undefined>>>>;
 }
 

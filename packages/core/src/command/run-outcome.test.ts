@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { Crust, defineContext, defineExtension } from "../index.ts";
 import type { AnyCrust } from "../index.ts";
+import { run } from "./run-invocation.ts";
 
 describe("captured run outcomes", () => {
 	it("captures quietly, preserving callback payloads and result", async () => {
@@ -13,14 +14,15 @@ describe("captured run outcomes", () => {
 				? [vi.spyOn(process.stdout, "write"), vi.spyOn(process.stderr, "write")]
 				: [];
 		try {
-			const result = await new Crust("app")
-				.action(({ stdout, stderr }) => {
+			const result = await run(
+				new Crust("app").action(({ stdout, stderr }) => {
 					stdout("one\ntwo");
 					stdout("");
 					stderr("diagnostic");
 					return 42;
-				})
-				.run([]);
+				}),
+				[],
+			);
 			expect(result).toEqual({
 				status: "completed",
 				result: 42,
@@ -39,12 +41,13 @@ describe("captured run outcomes", () => {
 	it.each([undefined, null, 0, "failure", { identity: true }])(
 		"retains primitive and object failures: %o",
 		async (error) => {
-			const result = await new Crust("app")
-				.action(({ stdout }) => {
+			const result = await run(
+				new Crust("app").action(({ stdout }) => {
 					stdout("partial");
 					throw error;
-				})
-				.run([]);
+				}),
+				[],
+			);
 			expect(result).toEqual({
 				status: "failed",
 				error,
@@ -60,17 +63,16 @@ describe("captured run outcomes", () => {
 	);
 	it("records before forwarding a throwing sink", async () => {
 		const error = new Error("sink");
-		const result = await new Crust("app")
-			.action(({ stdout }) => stdout("recorded"))
-			.run(
-				[],
-				{},
-				{
-					stdout() {
-						throw error;
-					},
+		const result = await run(
+			new Crust("app").action(({ stdout }) => stdout("recorded")),
+			[],
+			{},
+			{
+				stdout() {
+					throw error;
 				},
-			);
+			},
+		);
 		expect(result).toEqual({
 			status: "failed",
 			error,
@@ -87,12 +89,12 @@ describe("captured run outcomes", () => {
 			}),
 		);
 		const erased: AnyCrust = app;
-		expect(await erased.run([])).toMatchObject({
+		expect(await run(erased, [])).toMatchObject({
 			status: "failed",
 			error: { code: "VALIDATION", message: 'Missing required flag "--mode"' },
 			exitCode: 2,
 		});
-		expect(await erased.run([], { flags: { mode: "fast" } })).toEqual({
+		expect(await run(erased, [], { flags: { mode: "fast" } })).toEqual({
 			status: "handled",
 			by: id,
 			exitCode: 0,
@@ -110,7 +112,7 @@ it("captures preparation output/failure while snapshot still rejects", async () 
 			throw error;
 		}),
 	);
-	expect(await app.run([])).toEqual({
+	expect(await run(app, [])).toEqual({
 		status: "failed",
 		error,
 		exitCode: 1,
@@ -143,7 +145,7 @@ it("captures cleanup failure only after disposal, without presenting errors or c
 			stdout("action");
 			return 1;
 		});
-	const outcome = await app.run([]);
+	const outcome = await run(app, []);
 	expect(outcome).toEqual({
 		status: "failed",
 		error,
@@ -168,7 +170,7 @@ it("captures cancellation and postRun diagnostics with original error identity",
 			stdout("partial");
 			throw error;
 		});
-	expect(await app.run([])).toEqual({
+	expect(await run(app, [])).toEqual({
 		status: "failed",
 		error,
 		exitCode: 130,
@@ -184,12 +186,12 @@ it("isolates nested and concurrent invocation terminal bridges", async () => {
 	});
 	const outer = new Crust("outer").action(async ({ stdout }) => {
 		getAmbientTerminalIO()?.stderr("before");
-		const result = await inner.run([]);
+		const result = await run(inner, []);
 		expect(result.status).toBe("completed");
 		stdout(result.stderr);
 		getAmbientTerminalIO()?.stderr("after");
 	});
-	const [a, b] = await Promise.all([outer.run([]), inner.run([])]);
+	const [a, b] = await Promise.all([run(outer, []), run(inner, [])]);
 	expect(a).toEqual({
 		status: "completed",
 		result: undefined,
@@ -221,7 +223,7 @@ it("preserves explicit terminal streams without claiming to capture their writes
 				},
 			},
 		},
-		() => app.run([]),
+		() => run(app, []),
 	);
 	expect(outcome.status).toBe("completed");
 	expect(outcome.stdout).toBe("captured\n");
@@ -248,7 +250,7 @@ it("resolves conditional inline providers once for the action and postRun", asyn
 				(selected ? c.provide(db()) : c).action(async ({ ctx }) => await ctx.db),
 			);
 		expect(setups).toBe(0);
-		expect(await app.run(["child"])).toMatchObject({ status: "completed", result: "text" });
+		expect(await run(app, ["child"])).toMatchObject({ status: "completed", result: "text" });
 		expect(setups).toBe(1);
 	}
 });
@@ -262,7 +264,13 @@ it("ignores enumerable symbol properties without reading them", async () => {
 			throw new Error("symbol property was read");
 		},
 	});
-	expect(await new Crust("app").action(() => "ok").run([], input)).toMatchObject({
+	expect(
+		await run(
+			new Crust("app").action(() => "ok"),
+			[],
+			input,
+		),
+	).toMatchObject({
 		status: "completed",
 		result: "ok",
 	});
@@ -279,7 +287,7 @@ it("accepts args and flags sections and treats undefined unknown keys as omitted
 		flags: { mode: "safe", unknown: undefined },
 		unknown: undefined,
 	};
-	expect(await app.run([], input)).toEqual({
+	expect(await run(app, [], input)).toEqual({
 		status: "completed",
 		result: { args: { file: "file.txt" }, flags: { mode: "safe" } },
 		exitCode: 0,

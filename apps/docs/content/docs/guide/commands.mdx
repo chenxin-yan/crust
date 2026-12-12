@@ -19,8 +19,8 @@ Hello!
 <Callout>
   Print with the action's `stdout(text)` and `stderr(text)`, not `console.log` or
   `process.stdout.write`. Only that output is captured by
-  [`run()`](/docs/api/crust#runpath-input-options), and [tests](/docs/guide/testing), and kept in
-  order with Crust's own output, such as rendered errors. [Terminal I/O](/docs/guide/terminal-io)
+  [`run()`](/docs/api/crust#runapp-path-input-options), and [tests](/docs/guide/testing), and kept
+  in order with Crust's own output, such as rendered errors. [Terminal I/O](/docs/guide/terminal-io)
   covers raw writes, stdin, and checking for a terminal.
 </Callout>
 
@@ -178,7 +178,7 @@ Exit codes:
 
 ## Run commands from code
 
-`.execute()` is the terminal entry point: it parses argv, renders errors, and sets the exit code. From a script, server, or test, call `.run()` with a typed path and structured input instead.
+`.execute()` is the terminal entry point: it parses argv, renders errors, and sets the exit code. From a script, server, or test, import `run` from `@crustjs/core` and pass the app, a typed path and structured input instead.
 
 <include lang="ts" meta='title="src/script.ts"'>
   ../../../examples/guide/commands-split-files/script.ts
@@ -186,7 +186,7 @@ Exit codes:
 
 `run()` resolves to an outcome with captured `stdout` and `stderr`, plus `status` (`"completed"`, `"handled"`, or `"failed"`). Check `outcome.status` to handle failures (like above) or narrow before reading `outcome.result`.
 
-Unlike `.execute()`, it never renders errors or sets `process.exitCode`. Flags the input omits fall back to their `env` variables in `process.env`, as on the command line; a test isolates a call from the caller's shell with [`withEnv()`](/docs/modules/testing#withenvenv-fn). See the [`run()` reference](/docs/api/crust#runpath-input-options) for input rules and [Testing](/docs/guide/testing) for tests.
+Unlike `.execute()`, it never renders errors or sets `process.exitCode`. Flags the input omits fall back to their `env` variables in `process.env`, as on the command line; a test isolates a call from the caller's shell with [`withEnv()`](/docs/modules/testing#withenvenv-fn). See the [`run()` reference](/docs/api/crust#runapp-path-input-options) for input rules and [Testing](/docs/guide/testing) for tests.
 
 ## Stream events
 

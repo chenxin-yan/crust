@@ -3,7 +3,7 @@ title: Terminal I/O
 description: Write text and bytes, read stdin, and ask whether a stream is a terminal.
 ---
 
-The Command Action receives the invocation's `stdin`, `stdout`, and `stderr`. Context setups and Extension hooks receive the same streams. They describe the invocation, not the process: under [`run()`](/docs/api/crust#runpath-input-options) and in [tests](#test-it), they are not the process's streams, and they answer for what the test sets up.
+The Command Action receives the invocation's `stdin`, `stdout`, and `stderr`. Context setups and Extension hooks receive the same streams. They describe the invocation, not the process: under [`run()`](/docs/api/crust#runapp-path-input-options) and in [tests](#test-it), they are not the process's streams, and they answer for what the test sets up.
 
 Write data on stdout and messages for people on stderr, so `app | jq` and `app > out.json` get only the data.
 
@@ -57,6 +57,6 @@ await captureExecute(app, ["-"], { stdin: "a\nb\n" });
 await captureExecute(app, [], { isTTY: true, columns: 40 });
 ```
 
-Typed [`run()`](/docs/api/crust#runpath-input-options) takes the same `stdin` option: `app.run(["sort"], {}, { stdin: "b\na\n" })`.
+Typed [`run()`](/docs/api/crust#runapp-path-input-options) takes the same `stdin` option: `run(app, ["sort"], {}, { stdin: "b\na\n" })`.
 
 To pass your own streams, give `execute({ io })` an `stdin` async iterable and `stdout` and `stderr` objects with a `write(chunk)` method, and optional `isTTY` and `columns`. See [`ExecuteOptions`](/docs/api/types#executeoptions).

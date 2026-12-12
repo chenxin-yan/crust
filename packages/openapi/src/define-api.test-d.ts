@@ -1,4 +1,4 @@
-import { Crust, defineCommand, defineContext } from "@crustjs/core";
+import { run, Crust, defineCommand, defineContext } from "@crustjs/core";
 import type { AnyCommandDefinition, ContextMap } from "@crustjs/core";
 import { confirmation, help } from "@crustjs/extensions";
 
@@ -559,10 +559,11 @@ function _typecheckAuthChain() {
 				}),
 			),
 		);
-	void flagged.run(["api"], { args: { path: "/x" }, flags: { profile: "work" } });
-	void flagged.run(["me"], { flags: { profile: "work" } });
+	void run(flagged, ["api"], { args: { path: "/x" }, flags: { profile: "work" } });
+	void run(flagged, ["me"], { flags: { profile: "work" } });
 	// `api preview` sets up no Context, so it does not.
-	void flagged.run(
+	void run(
+		flagged,
 		["api", "preview"],
 		// @ts-expect-error -- `api preview` has no `--profile`
 		{ args: { target: ["/x"] }, flags: { profile: "work" } },

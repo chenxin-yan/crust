@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import { Crust, defineCommand, defineExtension } from "@crustjs/core";
+import { run as runApp, Crust, defineCommand, defineExtension } from "@crustjs/core";
 import type { NoKeys } from "@crustjs/core";
 import { help, jsonInput } from "@crustjs/extensions";
 import { prompts } from "@crustjs/extensions/prompts";
@@ -125,7 +125,7 @@ describe("flags take the files' values", () => {
 	it("in typed run(), for the values its input leaves out", async () => {
 		write(userFile(), { region: "eu", replicas: 2 });
 		const { app } = acme();
-		const outcome = await app.run(["deploy"], { flags: { replicas: 5 } });
+		const outcome = await runApp(app, ["deploy"], { flags: { replicas: 5 } });
 		expect(outcome).toMatchObject({ status: "completed", result: { region: "eu", replicas: 5 } });
 	});
 

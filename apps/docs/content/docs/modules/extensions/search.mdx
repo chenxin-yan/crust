@@ -31,7 +31,7 @@ Ranks every visible command against the words of the task and prints up to five 
 
 The index covers every visible command, including group commands and commands Extensions contribute, such as `search` itself. Hidden commands, and everything under them, are left out. A task that matches nothing prints `No command matches "<task>".` and returns `[]`; the exit code is 0 either way.
 
-The command declares an [`.output()`](/docs/api/crust#outputschema) schema and returns the matches, so [`run()`](/docs/api/crust#runpath-input-options) gets them as the outcome's `result`, and with [`json()`](/docs/modules/extensions/json) `--json` prints only the JSON array:
+The command declares an [`.output()`](/docs/api/crust#outputschema) schema and returns the matches, so [`run()`](/docs/api/crust#runapp-path-input-options) gets them as the outcome's `result`, and with [`json()`](/docs/modules/extensions/json) `--json` prints only the JSON array:
 
 <include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
 
@@ -42,7 +42,7 @@ new Crust("my-cli").extend(search({ command: "find" }));
 // $ my-cli find "rotate an api key"
 ```
 
-Pass a string literal to keep `app.run(["find"], …)` type-checked; a dynamic `string` widens the command tree.
+Pass a string literal to keep `run(app, ["find"], …)` type-checked; a dynamic `string` widens the command tree.
 
 ## Ranking
 

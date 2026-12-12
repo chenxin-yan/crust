@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Crust } from "@crustjs/core";
+import { Crust, run } from "@crustjs/core";
 import { help } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
 import { expect, it } from "vite-plus/test";
@@ -44,7 +44,7 @@ it("the disposable Context example cleans up after success and failure", async (
 			}
 			stdout(db.query("select 1"));
 		});
-		const outcome = await app.run([]);
+		const outcome = await run(app, []);
 		expect(outcome.status).toBe(fail ? "failed" : "completed");
 		expect(outcome.stdout).toBe(
 			fail
@@ -56,11 +56,11 @@ it("the disposable Context example cleans up after success and failure", async (
 
 it("the audited confirmation example reads its Context only after a completed run", async () => {
 	const app = new Crust("my-cli").extend(audited, help()).add(list);
-	expect(await app.run(["list"], { flags: { help: true } })).toMatchObject({
+	expect(await run(app, ["list"], { flags: { help: true } })).toMatchObject({
 		status: "handled",
 		by: "crust:help",
 	});
-	const outcome = await app.run(["list"], { flags: { yes: true } });
+	const outcome = await run(app, ["list"], { flags: { yes: true } });
 	expect(outcome.status).toBe("completed");
 	expect(outcome.stdout).toBe("a b\n");
 	expect(outcome.stderr).toContain("confirmation skipped with --yes");
@@ -98,7 +98,7 @@ it("completion example prints the branches that start with the typed word", asyn
 });
 
 it("extensions example prints the version for `--version` on the actionless root", async () => {
-	const outcome = await extensionsExample.run([], { flags: { version: true } });
+	const outcome = await run(extensionsExample, [], { flags: { version: true } });
 	expect(outcome).toMatchObject({ status: "handled", by: "crust:version" });
 	expect(outcome.stdout).toBe("my-cli v0.2.0\n");
 });

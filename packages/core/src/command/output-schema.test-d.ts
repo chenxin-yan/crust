@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, declareOutput, defineCommand } from "../index.ts";
 import type { CommandDefinitionBuilder, RunOutcome, ShapeRunOutcome } from "../index.ts";
+import { run } from "./run-invocation.ts";
 
 type Completed<O> = Awaited<O> extends RunOutcome<infer Result> ? Result : never;
 
@@ -13,12 +14,12 @@ type User = z.output<typeof user>;
 // Compile-time regression checks; intentionally never invoked.
 function _outputTypesTheResult() {
 	const app = new Crust("cli").output(user).action(() => ({ id: 1, status: "active" }));
-	const outcome = app.run([]);
+	const outcome = run(app, []);
 	type _result = Expect<Equal<Completed<typeof outcome>, User>>;
 
 	// Async actions return a promise of the schema input.
 	const asyncApp = new Crust("cli").output(user).action(async () => ({ id: 1, status: "active" }));
-	const asyncAppOutcome = asyncApp.run([]);
+	const asyncAppOutcome = run(asyncApp, []);
 	type _async = Expect<Equal<Completed<typeof asyncAppOutcome>, User>>;
 }
 
@@ -34,7 +35,7 @@ function _actionReturnIsCheckedAgainstTheSchemaInput() {
 function _transformsTypeTheResultAsTheSchemaOutput() {
 	const length = z.string().transform((value) => value.length);
 	const app = new Crust("cli").output(length).action(() => "four");
-	const outcome = app.run([]);
+	const outcome = run(app, []);
 	type _result = Expect<Equal<Completed<typeof outcome>, number>>;
 	// @ts-expect-error the action must return the schema input, not its output
 	new Crust("cli").output(length).action(() => 4);
@@ -46,7 +47,7 @@ function _outputSurvivesLaterBuilderSteps() {
 		.flags({ verbose: { type: "boolean" } })
 		.args({ name: "id", type: "number", required: true })
 		.action(({ args }) => ({ id: args.id, status: "active" }));
-	const outcome = app.run([], { args: { id: 1 } });
+	const outcome = run(app, [], { args: { id: 1 } });
 	type _result = Expect<Equal<Completed<typeof outcome>, User>>;
 }
 
@@ -57,15 +58,15 @@ function _subcommandResultsUseTheSchemaOutput() {
 	const app = new Crust("cli")
 		.add(show)
 		.command("list", (cmd) => cmd.output(z.array(user)).action(() => []));
-	const shown: Promise<RunOutcome<User>> = app.run(["show"]);
-	const listed: Promise<RunOutcome<Array<User>>> = app.run(["list"]);
+	const shown: Promise<RunOutcome<User>> = run(app, ["show"]);
+	const listed: Promise<RunOutcome<Array<User>>> = run(app, ["list"]);
 	void shown;
 	void listed;
 }
 
 function _outputAfterActionChecksTheActionResult() {
 	const app = new Crust("cli").action(() => ({ id: 1, status: "active" as const })).output(user);
-	const outcome = app.run([]);
+	const outcome = run(app, []);
 	type _result = Expect<Equal<Completed<typeof outcome>, User>>;
 	// @ts-expect-error the earlier action's result does not match the schema input
 	new Crust("cli").action(() => ({ id: "1" })).output(user);
@@ -85,22 +86,22 @@ function _replacingTheSchemaChecksTheActionReturn() {
 		.output(length)
 		.output(z.number())
 		.action(() => 1);
-	const outcome = app.run([]);
+	const outcome = run(app, []);
 	type _result = Expect<Equal<Completed<typeof outcome>, number>>;
 }
 
 function _promiseOutputsAreAwaitedLikeActionResults() {
 	const app = new Crust("cli").output(z.promise(z.number())).action(async () => 3);
-	const outcome = app.run([]);
+	const outcome = run(app, []);
 	type _result = Expect<Equal<Completed<typeof outcome>, number>>;
 	const actionless = new Crust("cli").output(z.promise(z.number()));
-	const actionlessOutcome = actionless.run([]);
+	const actionlessOutcome = run(actionless, []);
 	type _actionless = Expect<Equal<Completed<typeof actionlessOutcome>, number>>;
 }
 
 function _schemasWithoutTypesAcceptAnyReturn(schema: StandardSchema) {
 	const app = new Crust("cli").output(schema).action(() => 42);
-	const outcome = app.run([]);
+	const outcome = run(app, []);
 	type _result = Expect<Equal<Completed<typeof outcome>, unknown>>;
 }
 
@@ -110,10 +111,10 @@ function _declarationsTypeTheResult(
 	typed: StandardJSONSchema<User>,
 ) {
 	const app = new Crust("cli").output(declared).action(() => ({ id: 1, status: "active" }));
-	const outcome = app.run([]);
+	const outcome = run(app, []);
 	type _result = Expect<Equal<Completed<typeof outcome>, User>>;
 	const withJson = new Crust("cli").output(typed).action(() => ({ id: 1, status: "active" }));
-	const withJsonOutcome = withJson.run([]);
+	const withJsonOutcome = run(withJson, []);
 	type _json = Expect<Equal<Completed<typeof withJsonOutcome>, User>>;
 	// @ts-expect-error the action returns a string id
 	new Crust("cli").output(declared).action(() => ({ id: "1", status: "active" }));
@@ -156,7 +157,7 @@ function _aDeclarationChecksTheCompletedResult(declared: StandardTyped<object>) 
 		// @ts-expect-error the generator is an object; its return value, 42, is not
 		.output(declared);
 	const resolved = new Crust("cli").output(declared).action(async () => ({ id: 1 }));
-	const resolvedOutcome = resolved.run([]);
+	const resolvedOutcome = run(resolved, []);
 	type _resolved = Expect<Equal<Completed<typeof resolvedOutcome>, object>>;
 	new Crust("cli")
 		.args({ name: "id", type: "number", required: true })
@@ -188,7 +189,7 @@ function _unionsWithADeclarationAreRejected(
 	// @ts-expect-error a union of declarations
 	new Crust("cli").output(declarations).action(() => "x");
 	const validating = new Crust("cli").output(z.string().or(z.number())).action(() => "x");
-	const validatingOutcome = validating.run([]);
+	const validatingOutcome = run(validating, []);
 	type _validating = Expect<Equal<Completed<typeof validatingOutcome>, string | number>>;
 	void _forwardGenericSchema(z.string());
 }
@@ -224,10 +225,10 @@ function _anActionlessDeclarationDoesNotTypeTheResult(
 	open: CommandDefinitionBuilder,
 ) {
 	const leaf = new Crust("cli").output(declared);
-	const leafOutcome = leaf.run([]);
+	const leafOutcome = run(leaf, []);
 	type _leaf = Expect<Equal<Completed<typeof leafOutcome>, unknown>>;
 	const withAction = leaf.action(() => 1);
-	const withActionOutcome = withAction.run([]);
+	const withActionOutcome = run(withAction, []);
 	type _action = Expect<Equal<Completed<typeof withActionOutcome>, number>>;
 	// A builder whose action TypeScript does not know may return anything.
 	const annotated = open.output(declared);
@@ -236,7 +237,7 @@ function _anActionlessDeclarationDoesNotTypeTheResult(
 		Equal<Completed<ShapeRunOutcome<(typeof annotated)["_types"]["shape"]>>, unknown>
 	>;
 	const schemaLeaf = new Crust("cli").output(z.number().default(3));
-	const schemaLeafOutcome = schemaLeaf.run([]);
+	const schemaLeafOutcome = run(schemaLeaf, []);
 	type _schema = Expect<Equal<Completed<typeof schemaLeafOutcome>, number>>;
 }
 
@@ -260,12 +261,12 @@ function _malformedValidatorsAreRejected() {
 
 function _declareOutputDeclaresTheResultType() {
 	const typed = new Crust("cli").output(declareOutput<number>()).action(() => 42);
-	const typedOutcome = typed.run([]);
+	const typedOutcome = run(typed, []);
 	type _typed = Expect<Equal<Completed<typeof typedOutcome>, number>>;
 	const published = new Crust("cli")
 		.output(declareOutput<number>({ type: "number" }))
 		.action(async () => 42);
-	const publishedOutcome = published.run([]);
+	const publishedOutcome = run(published, []);
 	type _published = Expect<Equal<Completed<typeof publishedOutcome>, number>>;
 	// @ts-expect-error -- the action's result does not match the declared type (FIX_OUTPUT)
 	new Crust("cli").output(declareOutput<number>()).action(() => "four");
@@ -277,6 +278,6 @@ function _declarationsWithoutTypesAcceptAnyReturn() {
 	const app = new Crust("cli")
 		.output({ "~standard": { version: 1, vendor: "crust-test" } })
 		.action(() => 42);
-	const outcome = app.run([]);
+	const outcome = run(app, []);
 	type _result = Expect<Equal<Completed<typeof outcome>, unknown>>;
 }

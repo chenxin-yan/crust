@@ -1,6 +1,7 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import type { AnyCrust, RootCommandMeta } from "../command/crust.ts";
+import { run } from "../command/run-invocation.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 // The public entry's export, so that dropping it there fails the first check below.
 import type { Extension as PublicExtension } from "../index.ts";
@@ -262,7 +263,7 @@ function _fluentInference() {
 	logging(123);
 	const docsLogging = logging("docs");
 	const app = new Crust("app", { version: "1" }).extend(docsLogging);
-	void app.run(["docs"], { flags: { verbose: true } });
+	void run(app, ["docs"], { flags: { verbose: true } });
 	app.action(async ({ ctx }) => {
 		const _value: { info: () => void } = await ctx.logger;
 	});
@@ -551,36 +552,30 @@ function _onlyACertainRegistrationRetiresAnId() {
 	const maybe = defineExtension(condition ? "test:old" : "test:other");
 	const rest: Array<typeof same> = [];
 	// @ts-expect-error -- a union id may be the other one: q stays required
-	void new Crust("x").extend(old).extend(maybe).run([]);
+	void run(new Crust("x").extend(old).extend(maybe), []);
 	const name: string = "old";
 	const template = defineExtension(`test:${name}`);
 	// @ts-expect-error -- a template id may be another one: q stays required
-	void new Crust("x").extend(old).extend(template).run([]);
-	// @ts-expect-error -- a conditional list
-	void new Crust("x")
-		.extend(old)
-		.extend(...(condition ? ([same] as const) : ([other] as const)))
-		.run([]);
-	// @ts-expect-error -- a list that may be empty
-	void new Crust("x")
-		.extend(old)
-		.extend(...(condition ? ([same] as const) : ([] as const)))
-		.run([]);
+	void run(new Crust("x").extend(old).extend(template), []);
+	void run(
+		// @ts-expect-error -- a conditional list
+		new Crust("x").extend(old).extend(...(condition ? ([same] as const) : ([other] as const))),
+		[],
+	);
+	void run(
+		// @ts-expect-error -- a list that may be empty
+		new Crust("x").extend(old).extend(...(condition ? ([same] as const) : ([] as const))),
+		[],
+	);
 	// @ts-expect-error -- a conditional element
-	void new Crust("x")
-		.extend(old)
-		.extend(condition ? same : other)
-		.run([]);
+	void run(new Crust("x").extend(old).extend(condition ? same : other), []);
 	// @ts-expect-error -- an open list
-	void new Crust("x")
-		.extend(old)
-		.extend(...rest)
-		.run([]);
+	void run(new Crust("x").extend(old).extend(...rest), []);
 	// A certain replacement, alone or beside another Extension, retires q.
-	void new Crust("x").extend(old).extend(same).run([]);
-	void new Crust("x").extend(old).extend(other, same).run([]);
+	void run(new Crust("x").extend(old).extend(same), []);
+	void run(new Crust("x").extend(old).extend(other, same), []);
 	// @ts-expect-error -- another id keeps q required
-	void new Crust("x").extend(old).extend(other).run([]);
+	void run(new Crust("x").extend(old).extend(other), []);
 }
 
 // An erased Extension factory cannot be called: its arguments may be required.

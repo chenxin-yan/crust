@@ -63,7 +63,7 @@ my-cli db - Manage the database
 
 The suggestion comes from [`didYouMean()`](/docs/modules/extensions/did-you-mean), when installed. Under [`--json`](/docs/modules/extensions/json), the JSON error prints instead.
 
-The `help` command is off by default: in an app without subcommands it would take the root command's first argument. An unknown command after `help` is the usual `Unknown command` error. The command also returns the text it prints, so [`run()`](/docs/api/crust#runpath-input-options) gets it as the outcome's `result` and [`--json`](/docs/modules/extensions/json) prints it as one JSON string. Unlike `--help`, the `help` command runs [`preRun` hooks](/docs/guide/extensions#hooks).
+The `help` command is off by default: in an app without subcommands it would take the root command's first argument. An unknown command after `help` is the usual `Unknown command` error. The command also returns the text it prints, so [`run()`](/docs/api/crust#runapp-path-input-options) gets it as the outcome's `result` and [`--json`](/docs/modules/extensions/json) prints it as one JSON string. Unlike `--help`, the `help` command runs [`preRun` hooks](/docs/guide/extensions#hooks).
 
 ## Behavior
 

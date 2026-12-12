@@ -69,7 +69,7 @@ Declare the result's shape with [`.output(schema)`](/docs/guide/values-and-valid
 
 One declaration:
 
-- **Types:** TypeScript checks the action's return value, and [`app.run()`](/docs/api/crust#runpath-input-options) types `outcome.result` as the schema's output.
+- **Types:** TypeScript checks the action's return value, and [`run()`](/docs/api/crust#runapp-path-input-options) types `outcome.result` as the schema's output.
 - **Validates:** a mismatch at runtime fails with the `OUTPUT` code instead of printing a wrong shape.
 - **Documents:** when the schema library can produce JSON Schema, it reaches `schema`, MCP, and skills.
 

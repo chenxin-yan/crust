@@ -154,7 +154,7 @@ export interface CrustErrorDetailsMap {
  *
  * @example
  * ```ts
- * const outcome = await app.run(path, input);
+ * const outcome = await run(app, path, input);
  * if (outcome.status === "failed") {
  *   const err = outcome.error;
  *   if (err instanceof CrustError) {
@@ -194,7 +194,7 @@ type AnyCrustError = { [C in CrustErrorCode]: CrustError<C> }[CrustErrorCode];
  * ```ts
  * import { CrustError } from "@crustjs/core";
  *
- * const outcome = await app.run(["deploy"], { args: { target: "prod" } });
+ * const outcome = await run(app, ["deploy"], { args: { target: "prod" } });
  * if (outcome.status === "failed") {
  *   const err = outcome.error;
  *   if (err instanceof CrustError) {

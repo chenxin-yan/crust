@@ -6,6 +6,7 @@ import type { ContextBag } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { defineFlag } from "../api/flags.ts";
 import { Crust, defineCommand } from "./crust.ts";
+import { run, at } from "./run-invocation.ts";
 
 // Compile-time regression checks; intentionally never invoked.
 // rejects conditional calls that would silently erase rest-parameter inference
@@ -73,9 +74,9 @@ function _typecheckRejectsExplicitTypeArgumentsOnStateMethods() {
 	// @ts-expect-error -- FIX_EXPLICIT_TYPE_ARGUMENTS
 	void app.command<"inline", any>("inline", (command) => command);
 	// @ts-expect-error -- FIX_EXPLICIT_TYPE_ARGUMENTS
-	void app.run<readonly []>([]);
+	void run<readonly []>(app, []);
 	// @ts-expect-error -- FIX_EXPLICIT_TYPE_ARGUMENTS
-	void app.at<readonly []>([]);
+	void at<readonly []>(app, []);
 }
 
 // generic and polymorphic-`this` receivers resolve builder state through their constraint
@@ -164,17 +165,17 @@ function _typecheckSameNameConditionalDefinitionsStayRuntimeOnly(condition: bool
 	const a = defineCommand("task", (c) => c.command("a", (x) => x));
 	const b = defineCommand("task", (c) => c.command("b", (x) => x));
 	const tree = new Crust("cli").add(condition ? a : b);
-	void tree.run(["task", "a"]);
-	void tree.run(["task", "b"]);
+	void run(tree, ["task", "a"]);
+	void run(tree, ["task", "b"]);
 
 	const left = defineCommand("same", { aliases: ["left"] }, (c) => c);
 	const right = defineCommand("same", { aliases: ["right"] }, (c) => c);
 	const element = new Crust("cli").add(condition ? left : right);
 	void element.add(defineCommand("left", (c) => c));
-	void element.run(["runtime-only"]);
+	void run(element, ["runtime-only"]);
 	const spread = new Crust("cli").add(...(condition ? ([left] as const) : ([right] as const)));
 	void spread.add(defineCommand("left", (c) => c));
-	void spread.run(["runtime-only"]);
+	void run(spread, ["runtime-only"]);
 }
 
 // types pulled capabilities and local values in actions
@@ -260,7 +261,7 @@ function _typecheckNestedRecipeChildrenDoNotOwnRecursiveExtensionFlags() {
 	});
 	const deep = defineCommand("deep", (command) => command);
 	const app = new Crust("app").extend(trace).command("x", (c) => c.add(deep).action(() => {}));
-	void app.run(["x", "deep"], { flags: { trace: true } });
+	void run(app, ["x", "deep"], { flags: { trace: true } });
 }
 
 // inline .command() children, at any depth, see the recursive Extension flags registered before them

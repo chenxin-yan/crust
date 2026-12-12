@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { unwrap } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "./crust.ts";
+import { at } from "./run-invocation.ts";
 
 function buildGit() {
 	const received: Array<{ args: unknown; flags: unknown }> = [];
@@ -23,10 +24,10 @@ function buildGit() {
 	return { app, received };
 }
 
-describe("app.at(path) command handles", () => {
+describe("at(app, path) command handles", () => {
 	it("binds a typed path and runs it with structured input", async () => {
 		const { app, received } = buildGit();
-		const remoteAdd = app.at(["remote", "add"]);
+		const remoteAdd = at(app, ["remote", "add"]);
 
 		const pending = remoteAdd.run({
 			args: { name: "origin", url: "git@x" },
@@ -42,14 +43,14 @@ describe("app.at(path) command handles", () => {
 
 	it("selects the root with an empty path and keeps input optional", async () => {
 		const { app } = buildGit();
-		const root = app.at([]);
+		const root = at(app, []);
 		expect(await unwrap(root.run())).toMatchObject({ status: "completed", result: "root" });
 		expect(root.path).toEqual([]);
 	});
 
 	it("keeps the caller's spelling for aliased paths", async () => {
 		const { app } = buildGit();
-		const handle = app.at(["r", "add"]);
+		const handle = at(app, ["r", "add"]);
 		expect(handle.path).toEqual(["r", "add"]);
 		expect(await unwrap(handle.run({ args: { name: "o", url: "u" } }))).toMatchObject({
 			result: { remote: "o" },

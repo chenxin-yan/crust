@@ -5,6 +5,7 @@ import { lineSink, unwrap } from "../../tests/helpers.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { Extension } from "../api/extension.ts";
 import { Crust, defineCommand } from "./crust.ts";
+import { run, at } from "./run-invocation.ts";
 import type { RunOutcome } from "./typed-run.ts";
 
 // A command whose type is not statically known may be an async generator action.
@@ -30,7 +31,7 @@ describe("typed programmatic invocation", () => {
 		const local = defineCommand("local", (command) => command.action(() => {}));
 		const app = new Crust("cli").extend(tools).add(local);
 
-		const pending = app.run(["scan"], { flags: { trace: true } });
+		const pending = run(app, ["scan"], { flags: { trace: true } });
 		type _result = Expect<Equal<typeof pending, Promise<RunOutcome<{ kind: "extension" }>>>>;
 		expect(await pending).toMatchObject({ status: "completed", result: { kind: "extension" } });
 	});
@@ -44,7 +45,7 @@ describe("typed programmatic invocation", () => {
 		);
 		const app = new Crust("cli").extend(lit, widened);
 
-		const pending = app.run(["inspect"], {});
+		const pending = run(app, ["inspect"], {});
 		type _result = Expect<Equal<typeof pending, Promise<RunOutcome<unknown, OpenEvents>>>>;
 		expect(await pending).toMatchObject({ status: "completed", result: { kind: "lit" } });
 	});
@@ -63,17 +64,17 @@ describe("typed programmatic invocation", () => {
 		});
 		const app = new Crust("cli").extend(nested).extend(widened);
 
-		const sub = app.run(["bar", "sub"]);
+		const sub = run(app, ["bar", "sub"]);
 		type _sub = Expect<Equal<typeof sub, Promise<RunOutcome<unknown, OpenEvents>>>>;
 		expect(await sub).toMatchObject({ status: "completed", result: "sub-s" });
-		const handle = app.at(["bar", "sub"]).run();
+		const handle = at(app, ["bar", "sub"]).run();
 		type _handle = Expect<Equal<typeof handle, Promise<RunOutcome<unknown, OpenEvents>>>>;
 		expect(await handle).toMatchObject({ status: "completed", result: "sub-s" });
 		// Inherited recursive flags rewrite the open entries' flags but leave them open.
-		const traced = app.extend(trace).run(["bar", "sub"], { flags: { trace: true } });
+		const traced = run(app.extend(trace), ["bar", "sub"], { flags: { trace: true } });
 		type _traced = Expect<Equal<typeof traced, Promise<RunOutcome<unknown, OpenEvents>>>>;
 		expect(await traced).toMatchObject({ status: "completed", result: "sub-s" });
-		const missing = app.run(["anything", "nested"]);
+		const missing = run(app, ["anything", "nested"]);
 		type _missing = Expect<Equal<typeof missing, Promise<RunOutcome<unknown, OpenEvents>>>>;
 		expect(await missing).toMatchObject({
 			status: "failed",
@@ -90,11 +91,11 @@ describe("typed programmatic invocation", () => {
 			),
 		);
 		// Listing a missing command reads only the child's static metadata.
-		expect(await app.run([])).toMatchObject({
+		expect(await run(app, [])).toMatchObject({
 			status: "failed",
 			error: { code: "VALIDATION", message: "Missing command. Available: child" },
 		});
-		await expect(unwrap(app.run(["child"]))).rejects.toThrow("recipe failed");
+		await expect(unwrap(run(app, ["child"]))).rejects.toThrow("recipe failed");
 		await expect(app.snapshot()).rejects.toThrow("recipe failed");
 	});
 
@@ -124,7 +125,7 @@ describe("typed programmatic invocation", () => {
 		);
 
 		await unwrap(
-			app.run(["remote-add"], {
+			run(app, ["remote-add"], {
 				args: { name: "origin", count: 2, files: ["a.ts", "b.ts"] },
 				flags: { fetch: true, tag: ["one", "-two"], config: { force: true }, offset: -3 },
 			}),
@@ -149,20 +150,20 @@ describe("typed programmatic invocation", () => {
 		it("fill omitted flags from process.env, after supplied values and before defaults", async () => {
 			vi.stubEnv("CRUST_TEST_TOKEN", "s3cret");
 			// `token` is optional in typed input: its variable may supply it.
-			expect(await app.run([], {})).toMatchObject({
+			expect(await run(app, [], {})).toMatchObject({
 				status: "completed",
 				result: { token: "s3cret", port: 1 },
 			});
-			expect(await app.run([], { flags: { token: "given" } })).toMatchObject({
+			expect(await run(app, [], { flags: { token: "given" } })).toMatchObject({
 				result: { token: "given" },
 			});
 			vi.stubEnv("CRUST_TEST_PORT", "many");
-			await expect(unwrap(app.run([], {}))).rejects.toThrow(
+			await expect(unwrap(run(app, [], {}))).rejects.toThrow(
 				"Expected a number for --port (from $CRUST_TEST_PORT).",
 			);
 			vi.stubEnv("CRUST_TEST_TOKEN", undefined);
 			vi.stubEnv("CRUST_TEST_PORT", undefined);
-			await expect(unwrap(app.run([], { flags: { port: 2 } }))).rejects.toThrow(
+			await expect(unwrap(run(app, [], { flags: { port: 2 } }))).rejects.toThrow(
 				'Missing required flag "--token"',
 			);
 		});
@@ -191,12 +192,12 @@ describe("typed programmatic invocation", () => {
 		const app = new Crust("cli").args({ name: "source", type: "string" }).action(() => {});
 
 		// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
-		await expect(unwrap(app.run([], { args: { bogus: "x" } }))).rejects.toMatchObject({
+		await expect(unwrap(run(app, [], { args: { bogus: "x" } }))).rejects.toMatchObject({
 			code: "PARSE",
 			details: { reason: "unknown-argument", argument: "bogus" },
 		});
 		// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
-		await expect(unwrap(app.run([], { flags: { bogus: true } }))).rejects.toMatchObject({
+		await expect(unwrap(run(app, [], { flags: { bogus: true } }))).rejects.toMatchObject({
 			code: "PARSE",
 			details: { reason: "unknown-flag", flag: "bogus" },
 		});
@@ -212,7 +213,7 @@ describe("typed programmatic invocation", () => {
 			);
 
 		// @ts-expect-error -- deliberately exercise an unknown command path.
-		await expect(unwrap(app.run(["missing"]))).rejects.toMatchObject({
+		await expect(unwrap(run(app, ["missing"]))).rejects.toMatchObject({
 			code: "COMMAND_NOT_FOUND",
 			details: { input: "missing", available: ["visible"] },
 		});
@@ -229,7 +230,7 @@ describe("typed programmatic invocation", () => {
 		const sparse: Array<string> = Array.from<string>({ length: 0 });
 		sparse.length = 1;
 		// @ts-expect-error -- deliberately exercise an untyped path.
-		const outcome = await app.run(sparse);
+		const outcome = await run(app, sparse);
 		expect(outcome).toMatchObject({ status: "failed", error: { code: "COMMAND_NOT_FOUND" } });
 		expect(ran).toBe(false);
 	});
@@ -276,7 +277,7 @@ describe('variadic: "afterDoubleDash" arguments', () => {
 
 	it("takes it by name from run() and bindInput, with earlier arguments omitted", async () => {
 		const { app, received } = taskRunner();
-		expect(await app.run(["run"], { args: { task: "build", extra: ["--watch"] } })).toMatchObject({
+		expect(await run(app, ["run"], { args: { task: "build", extra: ["--watch"] } })).toMatchObject({
 			status: "completed",
 		});
 		expect(

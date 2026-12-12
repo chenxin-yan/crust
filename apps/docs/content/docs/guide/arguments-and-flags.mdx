@@ -109,7 +109,7 @@ build in core, cli: --watch
 - The other arguments fill only from words before `--`, so a variadic before it stops at `--`.
 - If it is required and missing, the error says to pass it after `--`.
 - Help shows it after `[options]` as `[-- <extra>...]` (`run <task> [packages...] [options] [-- <extra>...]`), or `-- <extra>...` when required. Shell completion offers its values only after `--`.
-- [`run()`](/docs/api/crust#runpath-input-options), [`--input`](/docs/modules/extensions/json-input), and MCP supply it by name, as an array.
+- [`run()`](/docs/api/crust#runapp-path-input-options), [`--input`](/docs/modules/extensions/json-input), and MCP supply it by name, as an array.
 
 #### From the first positional
 
@@ -129,7 +129,7 @@ alpine: sh -c echo $HOME --rm
 - The command reads its flags only before its first positional. From there on every word is kept, flags and a later `--` included, so `--rm` after `alpine` belongs to the wrapped command, and so does `--help`. A `--` before the first positional still ends flags.
 - It must be the last argument. The arguments before it take the first positional values; it takes the rest.
 - Help shows `[options]` before every argument: `run [options] <image> [command...]`. Shell completion offers no flags after the first positional.
-- [`run()`](/docs/api/crust#runpath-input-options), `--input`, and MCP supply it by name, as an array.
+- [`run()`](/docs/api/crust#runapp-path-input-options), `--input`, and MCP supply it by name, as an array.
 
 To fall back to plugins or scripts for words that name no subcommand, give the root action a `"passthrough"` argument; see [Unknown commands](/docs/guide/commands#unknown-commands).
 
@@ -286,7 +286,7 @@ publishing to github tags=undefined
 `env` reads a flag from an environment variable (or the first set variable in a list) when argv omits it. Positional arguments have no `env`.
 
 - **Precedence and validation:** argv > env > `default`. Environment values satisfy `required`, go through the same conversion and schemas as argv, and accept `true`/`1`/`yes`/`on` and `false`/`0`/`no`/`off` for booleans (empty counts as unset). Invalid env values fail instead of falling back to `default`, without blocking `--help`.
-- **Programmatic calls and config files:** [`run()`](/docs/api/crust#runpath-input-options) reads `process.env` too—use [`withEnv()`](/docs/modules/testing#withenvenv-fn) to isolate tests. To also read from config files (between env and `default`), use [`@crustjs/config`](/docs/modules/config).
+- **Programmatic calls and config files:** [`run()`](/docs/api/crust#runapp-path-input-options) reads `process.env` too—use [`withEnv()`](/docs/modules/testing#withenvenv-fn) to isolate tests. To also read from config files (between env and `default`), use [`@crustjs/config`](/docs/modules/config).
 - **Secrets:** prefer `env`, stdin, or a prompt over argv, which lands in shell history and process listings. Keep secrets out of [`nextSteps`](/docs/modules/extensions/next-steps) input too.
 
 See [`FlagDef`](/docs/api/types#flagdef) for generated documentation and edge cases.

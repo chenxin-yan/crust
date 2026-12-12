@@ -5,6 +5,7 @@ import { defineExtension } from "../api/extension.ts";
 import type { AnyExtension } from "../api/extension.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { CommandDefinitionData } from "./crust.ts";
+import { run, at } from "./run-invocation.ts";
 import type { CommandPath, CommandShapeAt, RunInput, RunOutcome } from "./typed-run.ts";
 
 interface NamedJsonPayload {
@@ -111,9 +112,9 @@ function _typecheckKeepsConditionallyAssembledExtensionContributionsRuntimeOnly(
 	const elementApp = new Crust("cli").extend(elementConditional);
 
 	// A conditional commands array leaves paths to runtime checks, like other runtime-only names.
-	void app.run(["foo"]);
-	void app.run([], { flags: { fa: true } });
-	void elementApp.run(["foo"]);
+	void run(app, ["foo"]);
+	void run(app, [], { flags: { fa: true } });
+	void run(elementApp, ["foo"]);
 }
 
 // keeps dynamically assembled Extensions and contribution arrays runtime-only
@@ -138,14 +139,14 @@ function _typecheckKeepsDynamicallyAssembledExtensionsAndContributionArraysRunti
 	const extensionList: Array<typeof extFoo> = condition ? [extFoo] : [];
 	const spreadApp = new Crust("cli").extend(...extensionList);
 
-	void homoApp.run(["foo"]);
+	void run(homoApp, ["foo"]);
 	// A conditionally selected Extension leaves paths to runtime checks, like other runtime-only names.
-	void unionApp.run(["foo"]);
-	void unionApp.run(["bar"]);
+	void run(unionApp, ["foo"]);
+	void run(unionApp, ["bar"]);
 	// Separate static Extensions in one call still publish both paths.
-	void bothApp.run(["foo"]);
-	void bothApp.run(["bar"]);
-	void spreadApp.run(["foo"]);
+	void run(bothApp, ["foo"]);
+	void run(bothApp, ["bar"]);
+	void run(spreadApp, ["foo"]);
 	void spreadApp.add(foo);
 }
 
@@ -164,18 +165,18 @@ function _typecheckKeepsWidenedRecursiveFlagScopesOffDescendantTypedInputs(dynam
 		.add(child);
 
 	// The flag is always installed on the root, so the root input keeps it.
-	void app.run([], { flags: { trace: true } });
-	void app.run(["child"], { flags: { trace: true } });
+	void run(app, [], { flags: { trace: true } });
+	void run(app, ["child"], { flags: { trace: true } });
 }
 
 // accepts structurally JSON-compatible named interfaces
 function _typecheckAcceptsStructurallyJSONCompatibleNamedInterfaces() {
 	const app = new Crust("cli").flags({ config: { type: "json" } }).action(() => {});
 	const payload: NamedJsonPayload = { name: "demo", nested: { enabled: true } };
-	void app.run([], { flags: { config: payload } });
+	void run(app, [], { flags: { config: payload } });
 	const invalid: NonJsonPayload = { createdAt: new Date() };
 	// @ts-expect-error -- named interfaces still reject recursively non-JSON properties
-	void app.run([], { flags: { config: invalid } });
+	void run(app, [], { flags: { config: invalid } });
 }
 
 // preserves command aliases and pre-parse input types
@@ -251,8 +252,8 @@ function _typecheckPreservesCommandAliasesAndPreParseInputTypes() {
 	};
 	function _typecheckRunInput() {
 		// @ts-expect-error -- the structural JSON overload does not bypass required arguments
-		void app.run(["release-now", "deploy"] as const, { flags: { mode: "dev" } });
-		void app.run(["release-now", "deploy"], {
+		void run(app, ["release-now", "deploy"] as const, { flags: { mode: "dev" } });
+		void run(app, ["release-now", "deploy"], {
 			args: { target: "prod" },
 			// @ts-expect-error -- the structural JSON overload preserves non-JSON literal contracts
 			flags: { mode: "staging" },
@@ -316,16 +317,16 @@ function _typecheckRejectsSubstitutedRunShapes() {
 	type State = (typeof app)["_state"];
 
 	// @ts-expect-error -- the action does not return the substituted result type
-	void app.run<Path, State, Fake>(["build"], { flags: { count: 1 } });
+	void run<Path, State, Fake>(app, ["build"], { flags: { count: 1 } });
 	// @ts-expect-error -- an explicit shape cannot remove required flags
-	void app.run<Path, State, Empty>(["build"], {});
+	void run<Path, State, Empty>(app, ["build"], {});
 	// @ts-expect-error -- a subtype cannot narrow the action result
-	void app.run<Path, State, Narrow>(["build"], { flags: { count: 1 } });
+	void run<Path, State, Narrow>(app, ["build"], { flags: { count: 1 } });
 	// @ts-expect-error -- a subtype cannot add undeclared flags
-	void app.run<Path, State, Extra>(["build"], { flags: { count: 1, extra: "value" } });
+	void run<Path, State, Extra>(app, ["build"], { flags: { count: 1, extra: "value" } });
 
-	const inferred = app.run(["build"], { flags: { count: 1 } });
-	const explicit = app.run<Path, State, Shape>(["build"], { flags: { count: 1 } });
+	const inferred = run(app, ["build"], { flags: { count: 1 } });
+	const explicit = run<Path, State, Shape>(app, ["build"], { flags: { count: 1 } });
 	type _inferred = Expect<Equal<Awaited<typeof inferred>, RunOutcome<number>>>;
 	type _explicit = Expect<Equal<Awaited<typeof explicit>, RunOutcome<number>>>;
 }
@@ -344,19 +345,19 @@ function _typecheckBindsValidPathsOnLargeAppsWithoutTS2590() {
 	};
 	const app: Crust<{}, [], {}, LargeTree> = new Crust("app");
 
-	const handle = app.at(["command-071"]);
+	const handle = at(app, ["command-071"]);
 	type _handleResult = Expect<Equal<Awaited<ReturnType<typeof handle.run>>, RunOutcome<"leaf">>>;
-	void app.at(["group", "add"]);
-	void app.run(["command-999"]);
-	void app.run(["group"], { flags: { mode: "fast" } });
+	void at(app, ["group", "add"]);
+	void run(app, ["command-999"]);
+	void run(app, ["group"], { flags: { mode: "fast" } });
 	// @ts-expect-error -- unknown path
-	void app.at(["command-1000"]);
+	void at(app, ["command-1000"]);
 	// @ts-expect-error -- unknown subcommand under a valid prefix
-	void app.run(["group", "nope"], { flags: { mode: "fast" } });
+	void run(app, ["group", "nope"], { flags: { mode: "fast" } });
 
 	type PathAt<Path extends ReadonlyArray<string>> = Parameters<
-		typeof app.at<Path, (typeof app)["_state"]>
-	>[0];
+		typeof at<Path, (typeof app)["_state"]>
+	>[1];
 	type _nested = Expect<
 		Equal<PathAt<readonly ["group", ""]>, readonly ["group"] | readonly ["group", "add"]>
 	>;
@@ -367,11 +368,11 @@ function _typecheckSuggestsContinuationsInTreesDeeperThanTheDepthCap() {
 	const app: Crust<{}, [], {}, { root: Nest<30> }> = new Crust("app");
 
 	// @ts-expect-error -- a typo below the cap is still rejected
-	void app.at(["root", "next", "nope"]);
+	void at(app, ["root", "next", "nope"]);
 
 	type PathAt<Path extends ReadonlyArray<string>> = Parameters<
-		typeof app.at<Path, (typeof app)["_state"]>
-	>[0];
+		typeof at<Path, (typeof app)["_state"]>
+	>[1];
 	type SeventeenDeep = readonly [...FifteenDeep, "next", "next"];
 	type _deepValid = Expect<Equal<PathAt<SeventeenDeep>, SeventeenDeep>>;
 	type Continuations = PathAt<readonly ["root", "next", "nope"]>;
@@ -411,36 +412,36 @@ function _typecheckRejectsUnknownInputKeysHeldInVariables(cond: boolean) {
 			.flags({ minify: { type: "boolean" } })
 			.action(() => {}),
 	);
-	const handle = app.at(["build"]);
+	const handle = at(app, ["build"]);
 
 	const unknownFlag = { flags: { minify: true, nope: 1 } };
 	// @ts-expect-error -- an unknown flag beside a known one
-	void app.run(["build"], unknownFlag);
+	void run(app, ["build"], unknownFlag);
 	// @ts-expect-error -- the same input through a handle
 	void handle.run(unknownFlag);
 
 	const unknownArg = { args: { entry: "a", extra: "b" } };
 	// @ts-expect-error -- an unknown argument beside a known one
-	void app.run(["build"], unknownArg);
+	void run(app, ["build"], unknownArg);
 
 	const unknownKey = { flags: { minify: true }, bogus: 1 };
 	// @ts-expect-error -- an unknown top-level input key
-	void app.run(["build"], unknownKey);
+	void run(app, ["build"], unknownKey);
 	// @ts-expect-error -- the same input through a handle
 	void handle.run(unknownKey);
 
 	const valid = { args: { entry: "a" }, flags: { minify: true } };
-	void app.run(["build"], valid);
+	void run(app, ["build"], valid);
 	void handle.run(valid, { stdout: () => {} });
 
 	// Union inputs must not be rejected by closing only one member.
 	for (const input of [{ flags: { minify: true } }, { args: { entry: "a" } }]) {
-		void app.run(["build"], input);
+		void run(app, ["build"], input);
 		void handle.run(input);
 	}
-	void app.run(["build"], cond ? { flags: { minify: true } } : { args: { entry: "a" } });
+	void run(app, ["build"], cond ? { flags: { minify: true } } : { args: { entry: "a" } });
 	// @ts-expect-error -- a fresh union member keeps excess-property checks
-	void app.run(["build"], cond ? { flags: { minify: true } } : { flags: { nope: 1 } });
+	void run(app, ["build"], cond ? { flags: { minify: true } } : { flags: { nope: 1 } });
 }
 
 // omits input sections a command does not define, so editors do not offer them
@@ -455,32 +456,32 @@ function _typecheckOmitsUndefinedInputSections() {
 	>;
 
 	// @ts-expect-error -- no args section
-	void app.run(["build"], { args: {} });
+	void run(app, ["build"], { args: {} });
 	const withArgs = { args: { x: 1 }, flags: { minify: true } };
 	// @ts-expect-error -- no args section, held in a variable
-	void app.run(["build"], withArgs);
+	void run(app, ["build"], withArgs);
 	// @ts-expect-error -- no args section, through a handle
-	void app.at(["build"]).run(withArgs);
+	void at(app, ["build"]).run(withArgs);
 	// @ts-expect-error -- no flags section
-	void app.run(["bare"], { flags: { minify: true } });
+	void run(app, ["bare"], { flags: { minify: true } });
 	// @ts-expect-error -- no raw section: words after `--` are arguments
-	void app.run(["bare"], { raw: ["--"] });
+	void run(app, ["bare"], { raw: ["--"] });
 
 	// A command without inputs takes nothing, `{}` or `undefined`, and no other value.
-	void app.run(["bare"]);
-	void app.run(["bare"], {});
-	void app.run(["bare"], undefined);
+	void run(app, ["bare"]);
+	void run(app, ["bare"], {});
+	void run(app, ["bare"], undefined);
 	// Keys set to `undefined` count as omitted.
-	void app.run(["bare"], { flags: undefined });
+	void run(app, ["bare"], { flags: undefined });
 	const heldUndefined = { args: undefined, flags: undefined };
-	void app.at(["bare"]).run(heldUndefined);
-	void new Crust("bare").run([], { flags: undefined });
+	void at(app, ["bare"]).run(heldUndefined);
+	void run(new Crust("bare"), [], { flags: undefined });
 	// @ts-expect-error -- a primitive is no input
-	void app.run(["bare"], 42);
+	void run(app, ["bare"], 42);
 	// @ts-expect-error -- a primitive is no input, through a handle
-	void app.at(["bare"]).run("text");
+	void at(app, ["bare"]).run("text");
 	// @ts-expect-error -- a primitive is no input, on a bare app
-	void new Crust("bare").run([], 42);
+	void run(new Crust("bare"), [], 42);
 }
 
 // keeps required input required whatever the input's inference
@@ -491,38 +492,38 @@ function _typecheckKeepsRequiredInputIndependentOfInference(
 	const app = new Crust("app")
 		.flags({ mode: { type: "string", required: true } })
 		.action(({ flags }) => flags.mode);
-	const handle = app.at([]);
+	const handle = at(app, []);
 
 	// @ts-expect-error -- omitted required input
-	void app.run([]);
+	void run(app, []);
 	// @ts-expect-error -- explicit undefined for required input
-	void app.run([], undefined);
+	void run(app, [], undefined);
 	// @ts-expect-error -- possibly undefined required input
-	void app.run([], maybeInput);
+	void run(app, [], maybeInput);
 	// @ts-expect-error -- explicit undefined with options
-	void app.run([], undefined, { stdout: () => {} });
+	void run(app, [], undefined, { stdout: () => {} });
 	// @ts-expect-error -- omitted through a handle
 	void handle.run();
 	// @ts-expect-error -- explicit undefined through a handle
 	void handle.run(undefined);
 	// @ts-expect-error -- possibly undefined through a handle
 	void handle.run(maybeInput);
-	// Takes `run` as a parameter: binding it would supply the receiver that an extracted function goes without.
-	function _extracted(run: typeof handle.run) {
+	// Takes `invoke` as a parameter: binding it would supply the receiver that an extracted function goes without.
+	function _extracted(invoke: typeof handle.run) {
 		// @ts-expect-error -- omitted through an extracted handle function
-		void run();
+		void invoke();
 		// @ts-expect-error -- explicit undefined through an extracted handle function
-		void run(undefined);
-		void run({ flags: { mode: "safe" } });
+		void invoke(undefined);
+		void invoke({ flags: { mode: "safe" } });
 	}
 
 	const optional = new Crust("opt").flags({ minify: { type: "boolean" } }).action(() => {});
-	void optional.run([]);
-	void optional.run([], undefined);
-	void optional.run([], undefined, { stdout: () => {} });
-	void optional.run([], maybeOptional);
-	void optional.at([]).run(undefined);
-	void optional.at([]).run(maybeOptional);
+	void run(optional, []);
+	void run(optional, [], undefined);
+	void run(optional, [], undefined, { stdout: () => {} });
+	void run(optional, [], maybeOptional);
+	void at(optional, []).run(undefined);
+	void at(optional, []).run(maybeOptional);
 }
 
 // types Extension flags on the root input, and only the recursive ones on a command's

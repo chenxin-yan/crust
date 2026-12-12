@@ -4,9 +4,7 @@ import { lineSink, unwrap } from "../../tests/helpers.ts";
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import type { AnyCrust } from "../command/crust.ts";
-import type { CommandSnapshot } from "../command/snapshot.ts";
-import type { RunOutcome } from "../command/typed-run.ts";
-import type { ExecuteOptions } from "../types.ts";
+import { run } from "../command/run-invocation.ts";
 import { defineContext } from "./context.ts";
 import type { AnyContextInstance } from "./context.ts";
 import { defineExtension } from "./extension.ts";
@@ -33,10 +31,10 @@ describe("checked Extension attachment", () => {
 		);
 		const copy = { ...extension, id: "forged" };
 		const app = new Crust("app").extend(copy);
-		expect(await app.run(["child"])).toMatchObject({ status: "completed", result: 42 });
+		expect(await run(app, ["child"])).toMatchObject({ status: "completed", result: 42 });
 		// Replacement also follows the defining id, not the overwritten public one.
 		const replaced = new Crust("app").extend(copy, defineExtension("original"));
-		expect(await replaced.run(["child"])).toMatchObject({ status: "failed" });
+		expect(await run(replaced, ["child"])).toMatchObject({ status: "failed" });
 	});
 });
 
@@ -55,7 +53,7 @@ it("keeps compatible hook providers and unrelated descendant replacements lazy",
 		});
 	const app = new Crust("app").provide(text()).add(compatible).extend(hook);
 	expect(calls).toBe(0);
-	expect(await app.run(["child"])).toMatchObject({ status: "completed", result: 42 });
+	expect(await run(app, ["child"])).toMatchObject({ status: "completed", result: 42 });
 	expect(seen).toEqual(["CHILD"]);
 	expect(calls).toBe(0);
 	const unrelated = defineCommand("other", (c) =>
@@ -64,7 +62,7 @@ it("keeps compatible hook providers and unrelated descendant replacements lazy",
 	const command = defineCommand("consumer", (c) => c.use(text));
 	const noHook = defineExtension("commands").add(command);
 	expect(
-		await new Crust("app").provide(text()).extend(noHook).add(unrelated).run(["other"]),
+		await run(new Crust("app").provide(text()).extend(noHook).add(unrelated), ["other"]),
 	).toMatchObject({ status: "completed", result: 7 });
 });
 
@@ -103,7 +101,7 @@ it("opaque synchronous parser payloads retain identity without then or prototype
 		.flags({ value: { type: "string", parse: () => value } })
 		// Nest the payload to avoid ordinary async return-value thenable assimilation.
 		.action(({ flags }) => ({ value: flags.value }));
-	const outcome = await app.run([], { flags: { value: "input" } });
+	const outcome = await run(app, [], { flags: { value: "input" } });
 	expect(outcome.status).toBe("completed");
 	if (outcome.status !== "completed") {
 		throw new Error(`Expected a completed run, got ${outcome.status}`);
@@ -115,6 +113,23 @@ const commandCollision = (name: string) => ({
 	code: "DEFINITION",
 	details: { subject: "command", name, reason: "command-collision" },
 });
+
+const expectCollision = async (app: AnyCrust, name: string) => {
+	await expect(app.snapshot()).rejects.toThrow(expect.objectContaining(commandCollision(name)));
+	expect(await run(app, ["deploy"])).toMatchObject({
+		status: "failed",
+		error: expect.objectContaining(commandCollision(name)),
+	});
+	const stderr: Array<string> = [];
+	const originalExitCode = process.exitCode;
+	try {
+		const io = { stdout: { write() {} }, stderr: lineSink(stderr) };
+		expect(await app.execute({ argv: ["deploy"], io })).toBe(1);
+	} finally {
+		process.exitCode = originalExitCode ?? 0;
+	}
+	expect(stderr.join("\n")).toContain("collides with an existing command");
+};
 
 it("rejects dynamically named Extension commands that collide with another root command at preparation", async () => {
 	let configured = 0;
@@ -130,28 +145,6 @@ it("rejects dynamically named Extension commands that collide with another root 
 		configured++;
 		return c.action(() => "app");
 	});
-	// Structural so differently shaped apps share one check; `run()` takes any path here.
-	type Prepared = {
-		snapshot(): Promise<CommandSnapshot>;
-		run(path: ReadonlyArray<string>): Promise<RunOutcome<string>>;
-		execute(options: ExecuteOptions): Promise<number>;
-	};
-	const expectCollision = async (app: Prepared, name: string) => {
-		await expect(app.snapshot()).rejects.toThrow(expect.objectContaining(commandCollision(name)));
-		expect(await app.run(["deploy"])).toMatchObject({
-			status: "failed",
-			error: expect.objectContaining(commandCollision(name)),
-		});
-		const stderr: Array<string> = [];
-		const originalExitCode = process.exitCode;
-		try {
-			const io = { stdout: { write() {} }, stderr: lineSink(stderr) };
-			expect(await app.execute({ argv: ["deploy"], io })).toBe(1);
-		} finally {
-			process.exitCode = originalExitCode ?? 0;
-		}
-		expect(stderr.join("\n")).toContain("collides with an existing command");
-	};
 	await expectCollision(
 		new Crust("app").add(deploy).extend(contribute("name", "deploy")),
 		"deploy",
@@ -176,7 +169,7 @@ it("rejects dynamically named Extension commands that collide with another root 
 	const replaced = new Crust("app")
 		.extend(contribute("same", "lint"))
 		.extend(contribute("same", "lint", ["l"]));
-	expect(await replaced.run(["l"])).toMatchObject({ status: "completed", result: "extension" });
+	expect(await run(replaced, ["l"])).toMatchObject({ status: "completed", result: "extension" });
 });
 
 it("types a same-id Extension re-registration by the replacement's flags and commands", async () => {
@@ -192,19 +185,19 @@ it("types a same-id Extension re-registration by the replacement's flags and com
 		.extend(second)
 		.action(({ flags }) => flags.mode);
 	type ResultOf<O> = O extends { status: "completed"; result: infer R } ? R : never;
-	const root = await unwrap(app.run([], { flags: { mode: "fast" } }));
+	const root = await unwrap(run(app, [], { flags: { mode: "fast" } }));
 	type _flag = Expect<Equal<ResultOf<typeof root>, string | undefined>>;
 	expect(root).toMatchObject({ status: "completed", result: "fast" });
-	const lint = await unwrap(app.run(["lint"]));
+	const lint = await unwrap(run(app, ["lint"]));
 	type _command = Expect<Equal<ResultOf<typeof lint>, string>>;
 	expect(lint).toMatchObject({ status: "completed", result: "linted" });
 
 	// One call: the flag is replaced too; the command is typed as either registration's result.
 	const together = new Crust("app").extend(first, second).action(({ flags }) => flags.mode);
-	const togetherRoot = await unwrap(together.run([], { flags: { mode: "fast" } }));
+	const togetherRoot = await unwrap(run(together, [], { flags: { mode: "fast" } }));
 	type _togetherFlag = Expect<Equal<ResultOf<typeof togetherRoot>, string | undefined>>;
 	expect(togetherRoot).toMatchObject({ status: "completed", result: "fast" });
-	const togetherLint = await unwrap(together.run(["lint"]));
+	const togetherLint = await unwrap(run(together, ["lint"]));
 	type _togetherCommand = Expect<Equal<ResultOf<typeof togetherLint>, string | number>>;
 	expect(togetherLint).toMatchObject({ status: "completed", result: "linted" });
 });
@@ -229,11 +222,11 @@ it("types the recursive and Context flags of same-id Extensions in one call by t
 		.add(defineCommand("lint", (c) => c.action(() => "linted")))
 		.command("inline", (c) => c.action(({ flags }) => flags.depth));
 	type ResultOf<O> = O extends { status: "completed"; result: infer R } ? R : never;
-	expect(await app.run(["lint"], { flags: { level: "high" } })).toMatchObject({
+	expect(await run(app, ["lint"], { flags: { level: "high" } })).toMatchObject({
 		status: "completed",
 		result: "linted",
 	});
-	const inline = await unwrap(app.run(["inline"], { flags: { depth: "deep" } }));
+	const inline = await unwrap(run(app, ["inline"], { flags: { depth: "deep" } }));
 	type _contextFlag = Expect<Equal<ResultOf<typeof inline>, string | undefined>>;
 	expect(inline).toMatchObject({ status: "completed", result: "deep" });
 });
@@ -247,7 +240,7 @@ it("keeps an app command's type when the Extension command colliding with it is 
 		.extend(colliding)
 		.extend(defineExtension(id));
 	type ResultOf<O> = O extends { status: "completed"; result: infer R } ? R : never;
-	const foo = await unwrap(app.run(["foo"]));
+	const foo = await unwrap(run(app, ["foo"]));
 	type _command = Expect<Equal<ResultOf<typeof foo>, number>>;
 	expect(foo).toMatchObject({ status: "completed", result: 123 });
 });
@@ -256,7 +249,7 @@ it("owns the checked parser function instead of rereading the mutable author obj
 	const definition = { type: "string" as const, parse: () => 1 };
 	const app = new Crust("app").flags({ value: definition }).action(({ flags }) => flags.value);
 	definition.parse = () => 2;
-	expect(await app.run([], { flags: { value: "input" } })).toMatchObject({
+	expect(await run(app, [], { flags: { value: "input" } })).toMatchObject({
 		status: "completed",
 		result: 1,
 	});
@@ -294,15 +287,16 @@ it("keeps same-name Context replacement order inside checked Extensions", async 
 		.setup(() => "current");
 	const ext = defineExtension("replacement").provide(old(), current());
 	const app = new Crust("app").extend(ext).action(({ ctx }) => ctx.owner);
-	expect(await app.run([], {})).toMatchObject({ status: "completed", result: "current" });
+	expect(await run(app, [], {})).toMatchObject({ status: "completed", result: "current" });
 	const emptyOld = defineContext("empty").setup(() => "old");
 	const emptyNew = defineContext("empty").setup(() => "new");
 	const empty = defineExtension("empty-replacement").provide(emptyOld(), emptyNew());
 	expect(
-		await new Crust("app")
-			.extend(empty)
-			.action(({ ctx }) => ctx.empty)
-			.run([], {}),
+		await run(
+			new Crust("app").extend(empty).action(({ ctx }) => ctx.empty),
+			[],
+			{},
+		),
 	).toMatchObject({ status: "completed", result: "new" });
 	expect(() => defineExtension("repeated-owned").provide(old(), old())).toThrow("collides");
 });
@@ -374,16 +368,13 @@ it("checked inputs validate open provider flags only where they are parsed", asy
 		c.add(defineCommand("leaf", (leaf) => leaf.action(() => "leaf"))),
 	);
 	const inherited = new Crust("app").provide(...providers).add(child);
-	await expect(unwrap(inherited.run([], {}))).rejects.toThrow("Missing required flag");
-	expect(await inherited.run(["child", "leaf"], {})).toMatchObject({
+	await expect(unwrap(run(inherited, [], {}))).rejects.toThrow("Missing required flag");
+	expect(await run(inherited, ["child", "leaf"], {})).toMatchObject({
 		status: "completed",
 		result: "leaf",
 	});
 	expect(
-		await new Crust("app")
-			.add(child)
-			.provide(...providers)
-			.run(["child", "leaf"]),
+		await run(new Crust("app").add(child).provide(...providers), ["child", "leaf"]),
 	).toMatchObject({ status: "completed", result: "leaf" });
 	const appsWith = (recursive: boolean) => {
 		const ext = defineExtension("recursive").flags({
@@ -396,10 +387,10 @@ it("checked inputs validate open provider flags only where they are parsed", asy
 		return [new Crust("app").add(child).extend(ext), new Crust("app").extend(ext).add(child)];
 	};
 	for (const app of appsWith(true)) {
-		await expect(unwrap(app.run(["child", "leaf"], {}))).rejects.toThrow("Missing required flag");
+		await expect(unwrap(run(app, ["child", "leaf"], {}))).rejects.toThrow("Missing required flag");
 	}
 	for (const app of appsWith(false)) {
-		expect(await app.run(["child", "leaf"], {})).toMatchObject({
+		expect(await run(app, ["child", "leaf"], {})).toMatchObject({
 			status: "completed",
 			result: "leaf",
 		});
@@ -433,9 +424,9 @@ it("rejects supplied flag keys retired by same-ID Extension replacement", async 
 	const replacement = defineExtension(id).flags({ newFlag: { type: "boolean" } });
 	await expect(
 		// @ts-expect-error -- the replacement retired oldFlag, in the types too
-		unwrap(original.extend(replacement).run([], { flags: { oldFlag: "supplied" } })),
+		unwrap(run(original.extend(replacement), [], { flags: { oldFlag: "supplied" } })),
 	).rejects.toMatchObject({ code: "PARSE", message: 'Unknown flag "--oldFlag"' });
-	expect(await original.run([], { flags: { oldFlag: "supplied" } })).toMatchObject({
+	expect(await run(original, [], { flags: { oldFlag: "supplied" } })).toMatchObject({
 		status: "completed",
 		result: "supplied",
 	});
@@ -450,23 +441,25 @@ it("rejects retired recursive keys on existing and later descendants and same-ca
 	const original = new Crust("app").extend(old).add(child);
 	await expect(
 		// @ts-expect-error -- the replacement retired oldFlag, in the types too
-		unwrap(original.extend(replacement).run(["child", "grand"], { flags: { oldFlag: "value" } })),
+		unwrap(run(original.extend(replacement), ["child", "grand"], { flags: { oldFlag: "value" } })),
 	).rejects.toThrow('Unknown flag "--oldFlag"');
 	const later = new Crust("app").extend(old, replacement).add(child);
 	await expect(
-		unwrap(later.run(["child", "grand"], { flags: { oldFlag: "value" } })),
+		unwrap(run(later, ["child", "grand"], { flags: { oldFlag: "value" } })),
 	).rejects.toThrow('Unknown flag "--oldFlag"');
 	const pendingExtension = defineExtension("later-recipe").add(
 		defineCommand("pending", (c) => c.action(() => "pending")),
 	);
 	const pending = new Crust("app").extend(old, replacement, pendingExtension);
-	await expect(unwrap(pending.run(["pending"], { flags: { oldFlag: "value" } }))).rejects.toThrow(
+	await expect(unwrap(run(pending, ["pending"], { flags: { oldFlag: "value" } }))).rejects.toThrow(
 		'Unknown flag "--oldFlag"',
 	);
-	expect(await original.run(["child", "grand"], { flags: { oldFlag: "original" } })).toMatchObject({
-		status: "completed",
-		result: "grand",
-	});
+	expect(await run(original, ["child", "grand"], { flags: { oldFlag: "original" } })).toMatchObject(
+		{
+			status: "completed",
+			result: "grand",
+		},
+	);
 });
 
 it("rejects retired Extension provider flags in both registration forms without setup", async () => {
@@ -484,18 +477,18 @@ it("rejects retired Extension provider flags in both registration forms without 
 		.extend(old)
 		.command("child", (c) => c.command("grand", (g) => g.action(() => "grand")));
 	await expect(
-		unwrap(original.extend(replacement).run(["child", "grand"], { flags: { provided: "value" } })),
+		unwrap(run(original.extend(replacement), ["child", "grand"], { flags: { provided: "value" } })),
 	).rejects.toThrow('Unknown flag "--provided"');
 	await expect(
-		unwrap(new Crust("app").extend(old, replacement).run([], { flags: { provided: "value" } })),
+		unwrap(run(new Crust("app").extend(old, replacement), [], { flags: { provided: "value" } })),
 	).rejects.toThrow('Unknown flag "--provided"');
 	expect(setups).toBe(0);
-	expect(await original.run(["child", "grand"], { flags: { provided: "original" } })).toMatchObject(
-		{
-			status: "completed",
-			result: "grand",
-		},
-	);
+	expect(
+		await run(original, ["child", "grand"], { flags: { provided: "original" } }),
+	).toMatchObject({
+		status: "completed",
+		result: "grand",
+	});
 });
 
 it("keeps surviving and reintroduced keys and nonrecursive replacement scope", async () => {
@@ -513,14 +506,14 @@ it("keeps surviving and reintroduced keys and nonrecursive replacement scope", a
 		.action(() => {});
 	const removed = original.extend(defineExtension(id));
 	// @ts-expect-error -- the replacement retired local, in the types too
-	await expect(unwrap(removed.run([], { flags: { local: "value" } }))).rejects.toThrow(
+	await expect(unwrap(run(removed, [], { flags: { local: "value" } }))).rejects.toThrow(
 		'Unknown flag "--local"',
 	);
-	expect(await removed.run(["child"])).toMatchObject({ status: "completed", result: "child" });
+	expect(await run(removed, ["child"])).toMatchObject({ status: "completed", result: "child" });
 	const widened: Extension = old;
 	const apps: Array<AnyCrust> = [removed.extend(widened), original.extend(widened)];
 	for (const app of apps) {
-		expect(await app.run([], { flags: { local: "value" } })).toMatchObject({
+		expect(await run(app, [], { flags: { local: "value" } })).toMatchObject({
 			status: "completed",
 			result: undefined,
 		});
@@ -532,11 +525,11 @@ it("keeps surviving and reintroduced keys and nonrecursive replacement scope", a
 		.command("child", (c) => c.action(() => "child"))
 		.extend(widened)
 		.action(() => {});
-	expect(await narrowed.run([], { flags: { local: "value" } })).toMatchObject({
+	expect(await run(narrowed, [], { flags: { local: "value" } })).toMatchObject({
 		status: "completed",
 		result: undefined,
 	});
-	await expect(unwrap(narrowed.run(["child"], { flags: { local: "value" } }))).rejects.toThrow(
+	await expect(unwrap(run(narrowed, ["child"], { flags: { local: "value" } }))).rejects.toThrow(
 		'Unknown flag "--local"',
 	);
 });
@@ -546,7 +539,7 @@ it("does not mistake inherited object names for surviving replacement flags", as
 	const old = defineExtension(id).flags({ toString: { type: "string", required: true } });
 	const replacement = defineExtension(id).flags({ other: { type: "boolean" } });
 	const app = new Crust("app").extend(old, replacement);
-	await expect(unwrap(app.run([], { flags: { toString: "value" } }))).rejects.toThrow(
+	await expect(unwrap(run(app, [], { flags: { toString: "value" } }))).rejects.toThrow(
 		'Unknown flag "--toString"',
 	);
 });
@@ -562,15 +555,15 @@ it("retires actually inherited provider flags even below a later Context shadow"
 		.extend(old)
 		.command("child", (c) => c.provide(shadow()).action(() => "child"));
 	await expect(
-		unwrap(original.extend(defineExtension(id)).run(["child"], { flags: { inherited: "value" } })),
+		unwrap(run(original.extend(defineExtension(id)), ["child"], { flags: { inherited: "value" } })),
 	).rejects.toThrow('Unknown flag "--inherited"');
 	// Re-registering the same provider changes nothing: a child Context shadows the
 	// value, not the flags it inherits.
 	const widened: Extension = old;
 	expect(
-		await original.extend(widened).run(["child"], { flags: { inherited: "value" } }),
+		await run(original.extend(widened), ["child"], { flags: { inherited: "value" } }),
 	).toMatchObject({ status: "completed", result: "child" });
-	expect(await original.run(["child"], { flags: { inherited: "value" } })).toMatchObject({
+	expect(await run(original, ["child"], { flags: { inherited: "value" } })).toMatchObject({
 		status: "completed",
 		result: "child",
 	});
@@ -601,8 +594,8 @@ it("keeps compatible conditional descendant providers lazy in either hook attach
 		await before.snapshot();
 		await after.snapshot();
 		expect(setups).toBe(0);
-		await unwrap(before.run(["nested", "leaf"]));
-		await unwrap(after.run(["nested", "leaf"]));
+		await unwrap(run(before, ["nested", "leaf"]));
+		await unwrap(run(after, ["nested", "leaf"]));
 		expect(setups).toBe(2);
 	}
 });

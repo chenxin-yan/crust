@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { extraKeys, lineSink, unwrap } from "../../tests/helpers.ts";
+import { run } from "../command/run-invocation.ts";
 import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "../index.ts";
 import type { AnyCrust } from "../index.ts";
 
@@ -90,7 +91,7 @@ describe("defineExtension", () => {
 		const snapshot = await app.snapshot();
 		expect(Object.keys(snapshot.flags)).toEqual(["one", "two"]);
 		expect(Object.keys(snapshot.subCommands)).toEqual(["first", "second"]);
-		await unwrap(app.run([]));
+		await unwrap(run(app, []));
 		expect(seen).toEqual([["a", "b"]]);
 	});
 
@@ -102,10 +103,10 @@ describe("defineExtension", () => {
 			.preRun(() => void seen.push("second pre"))
 			.postRun(() => void seen.push("second post"));
 		await unwrap(
-			new Crust("app")
-				.extend(extension)
-				.action(() => {})
-				.run([]),
+			run(
+				new Crust("app").extend(extension).action(() => {}),
+				[],
+			),
 		);
 		expect(seen).toEqual(["second pre", "second post"]);
 	});
@@ -125,21 +126,21 @@ describe("defineExtension", () => {
 		// The types offer no root path to an app whose root has no action; the erased app takes any.
 		const erased: AnyCrust = app;
 
-		expect(await erased.run([], {})).toMatchObject({
+		expect(await run(erased, [], {})).toMatchObject({
 			status: "failed",
 			error: { code: "VALIDATION", message: 'Missing required argument "<name>"' },
 		});
 		expect(seen).toEqual(["first setup"]);
 
 		seen.length = 0;
-		expect(await erased.run([], { args: { name: "x" } })).toMatchObject({
+		expect(await run(erased, [], { args: { name: "x" } })).toMatchObject({
 			status: "handled",
 			by: "second",
 		});
 		expect(seen).toEqual(["first setup", "second noAction"]);
 
 		seen.length = 0;
-		await unwrap(app.run(["leaf"]));
+		await unwrap(run(app, ["leaf"]));
 		expect(seen).toEqual(["first setup", "first pre", "second pre", "action"]);
 
 		seen.length = 0;
@@ -151,7 +152,7 @@ describe("defineExtension", () => {
 					.handle("stop", () => {}),
 			)
 			.command("leaf", (command) => command.action(() => {}));
-		expect(await claimed.run([], { flags: { stop: true } })).toMatchObject({
+		expect(await run(claimed, [], { flags: { stop: true } })).toMatchObject({
 			status: "handled",
 			by: "claim",
 		});
@@ -161,7 +162,7 @@ describe("defineExtension", () => {
 			.extend(first)
 			.command("leaf", (c) => c.action(() => {}));
 		// Without noAction, a group run bare names its commands.
-		expect(await unclaimed.run([])).toMatchObject({
+		expect(await run(unclaimed, [])).toMatchObject({
 			status: "failed",
 			error: { code: "VALIDATION", message: "Missing command. Available: leaf" },
 			exitCode: 2,
@@ -247,7 +248,7 @@ describe("defineExtension", () => {
 				seen.push("post");
 				type _flag = Expect<Equal<typeof flags.verbose, boolean | undefined>>;
 			});
-		await unwrap(new Crust("app").extend(logging).run(["docs"]));
+		await unwrap(run(new Crust("app").extend(logging), ["docs"]));
 		expect(seen).toEqual(["post"]);
 	});
 
@@ -265,13 +266,17 @@ describe("defineExtension", () => {
 		expect(instance.id).toBe(HELP);
 		expect(Object.isFrozen(instance)).toBe(true);
 		await unwrap(
-			new Crust("app", {
-				version: "1.2.3",
-				sections: [{ title: "Example", body: "app", only: [emit] }],
-			})
-				.extend(instance)
-				.action(() => {})
-				.run([], {}, { stdout: lineSink(output).write }),
+			run(
+				new Crust("app", {
+					version: "1.2.3",
+					sections: [{ title: "Example", body: "app", only: [emit] }],
+				})
+					.extend(instance)
+					.action(() => {}),
+				[],
+				{},
+				{ stdout: lineSink(output).write },
+			),
 		);
 		expect(output).toEqual(["release:1.2.3"]);
 	});
@@ -287,11 +292,13 @@ describe("Extension Context declarations", () => {
 			.use(logger)
 			.preRun(async ({ ctx }) => void seen.push(await ctx.logger));
 		await unwrap(
-			new Crust("app")
-				.provide(logger())
-				.extend(consumer)
-				.action(() => {})
-				.run([]),
+			run(
+				new Crust("app")
+					.provide(logger())
+					.extend(consumer)
+					.action(() => {}),
+				[],
+			),
 		);
 		expect(seen).toEqual(["app logger"]);
 		// @ts-expect-error A consumed Context still needs an application provider.
@@ -313,11 +320,13 @@ describe("Extension Context declarations", () => {
 				value = await ctx.db;
 			});
 		await unwrap(
-			new Crust("app")
-				.provide(config(), db())
-				.extend(reader)
-				.action(() => {})
-				.run([]),
+			run(
+				new Crust("app")
+					.provide(config(), db())
+					.extend(reader)
+					.action(() => {}),
+				[],
+			),
 		);
 		// `config` is what `db` uses: the hook's type does not name it, so its bag does not hold it.
 		expect(keys).toEqual(["db"]);
@@ -336,10 +345,12 @@ describe("Extension Context declarations", () => {
 			});
 		const seen: Array<string> = [];
 		await unwrap(
-			new Crust("app")
-				.extend(provider)
-				.action(async ({ ctx }) => void seen.push(await ctx.metrics))
-				.run([]),
+			run(
+				new Crust("app")
+					.extend(provider)
+					.action(async ({ ctx }) => void seen.push(await ctx.metrics)),
+				[],
+			),
 		);
 		expect(keys).toEqual([]);
 		expect(seen).toEqual(["metrics"]);
@@ -352,7 +363,7 @@ describe("Extension Context declarations", () => {
 			cmd.use(metrics).action(async ({ ctx }) => void seen.push(await ctx.metrics)),
 		);
 		const provider = defineExtension(ID).add(child).provide(metrics());
-		await unwrap(new Crust("app").extend(provider).run(["child"]));
+		await unwrap(run(new Crust("app").extend(provider), ["child"]));
 		expect(seen).toEqual(["metrics"]);
 	});
 });

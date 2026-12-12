@@ -5,7 +5,6 @@ import type { ExtensionSetupContext } from "../api/extension.ts";
 import type { CaughtError } from "../errors.ts";
 import type { ExecuteOptions } from "../types.ts";
 import { dispatch } from "./dispatch.ts";
-import type { MaterializeCommandDefinition } from "./extensions-install.ts";
 import {
 	EXIT_CODE_CANCELLED,
 	failureExitCode,
@@ -15,10 +14,8 @@ import {
 } from "./failure-status.ts";
 import { describeFailure, renderCleanupFailure, renderCoreFailure } from "./failure.ts";
 import { prepareInvocation } from "./invocation.ts";
-import type { PreparedInvocation } from "./invocation.ts";
+import type { Application, PreparedInvocation } from "./invocation.ts";
 import { processOutput, outputStream, inputStream } from "./io.ts";
-import type { CommandNode } from "./node.ts";
-import { bindRunCommand } from "./run-invocation.ts";
 
 /**
  * Snapshot subprocess protocol used by first-party build tooling.
@@ -71,12 +68,11 @@ function hasInjectedIO(io: ExecuteOptions["io"]): boolean {
 }
 
 /** Terminal CLI boundary: render failures and set the process exit status. */
-/** Terminal CLI boundary: render failures and set the process exit status. */
 export async function executeInvocation(
-	node: CommandNode,
+	app: Application,
 	options: ExecuteOptions | undefined,
-	materializeCommandDefinition: MaterializeCommandDefinition,
 ): Promise<number> {
+	const { node, materialize: materializeCommandDefinition } = app;
 	// TODO: Bun drops a leading `--` from process.argv when running a script, so `bun cli.ts -- --x`
 	// arrives as `--x` (https://github.com/oven-sh/bun/issues/13984). Crust cannot recover it here;
 	// guide/arguments-and-flags.mdx documents the `-- --` workaround. Drop that callout once fixed.
@@ -205,7 +201,7 @@ export async function executeInvocation(
 				signal,
 				{ onEvent: options?.onEvent },
 				options?.provide,
-				bindRunCommand(node, materializeCommandDefinition),
+				app,
 				(context) => {
 					extensionContext = context;
 				},

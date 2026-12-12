@@ -1,5 +1,5 @@
 // `prompts()` from `@crustjs/extensions/prompts`, driven through `execute()`.
-import { Crust, defineExtension } from "@crustjs/core";
+import { run as runApp, Crust, defineExtension } from "@crustjs/core";
 import { withTerminalIO } from "@crustjs/prompts";
 import { captureExecute } from "@crustjs/testing";
 import { createPromptIO } from "@crustjs/testing/interactive";
@@ -442,7 +442,7 @@ describe("prompts()", () => {
 	});
 
 	it("never asks under typed run(), even inside a terminal scope", async () => {
-		const outcome = await withTerminalIO(createPromptIO().io, () => app.run(["db", "reset"]));
+		const outcome = await withTerminalIO(createPromptIO().io, () => runApp(app, ["db", "reset"]));
 		expect(outcome).toMatchObject({ status: "completed", stdout: "db reset confirm=false\n" });
 	});
 

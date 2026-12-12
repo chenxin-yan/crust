@@ -98,7 +98,7 @@ describe("finished Bun/Node bundle with the build marker", () => {
 	it("keeps argument and flag choices private after registration", () => {
 		const { path } = bundleBudget({
 			name: "marked-choices",
-			source: `import { Crust } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+			source: `import { Crust, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
 const choices = ["safe"];
 const app = new Crust("cli")
 	.args({ name: "mode", type: "string", choices })
@@ -106,7 +106,7 @@ const app = new Crust("cli")
 	.action(() => {});
 choices.push("late");
 for (const input of [{ args: { mode: "safe" }, flags: { format: "safe" } }, { args: { mode: "late" } }, { flags: { format: "late" } }]) {
-	console.log((await app.run([], input)).status);
+	console.log((await run(app, [], input)).status);
 }`,
 			target: "bun",
 			define: { __CRUST_BUILT__: "true" },

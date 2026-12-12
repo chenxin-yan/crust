@@ -46,4 +46,4 @@ new Crust("my-cli").extend(didYouMean());
 ## Limitations
 
 - A parent whose Command Action declares arguments treats an unknown word as an argument, so no `COMMAND_NOT_FOUND` occurs and nothing is suggested, unless the action declines the word with [`unknownCommand()`](/docs/api/errors#unknowncommandcommand-name).
-- [`run()`](/docs/api/crust#runpath-input-options) returns the failed outcome without presenting it.
+- [`run()`](/docs/api/crust#runapp-path-input-options) returns the failed outcome without presenting it.

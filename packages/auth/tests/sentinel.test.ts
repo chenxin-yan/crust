@@ -8,7 +8,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { inspect } from "node:util";
 
-import { Crust, defineCommand } from "@crustjs/core";
+import { run, Crust, defineCommand } from "@crustjs/core";
 import { bearerAuth, defineApi } from "@crustjs/openapi";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -509,7 +509,7 @@ describe("secret sentinel gate: stored credentials", () => {
 						command.use(acme.client).action(async ({ ctx }) => (await ctx.api).fetch("/me")),
 					),
 				);
-			const outcome = await app.run(["call"]);
+			const outcome = await run(app, ["call"]);
 			expect(outcome.status).toBe("failed");
 			record(outcome);
 			sinks.push(outcome.stdout, outcome.stderr);

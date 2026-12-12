@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { run } from "@crustjs/core";
 import { BUN_TARGET_NAMES, NODE_TARGET_NAMES } from "@crustjs/crust/metadata";
 import { withTerminalIO } from "@crustjs/prompts";
 import { createPromptIO } from "@crustjs/testing/interactive";
@@ -403,7 +404,7 @@ describe("create-crust CLI", () => {
 		const terminal = createPromptIO();
 
 		const outcome = withTerminalIO(terminal.io, () =>
-			app.run([], { flags: { runtime: "bun", install: false, git: false } }),
+			run(app, [], { flags: { runtime: "bun", install: false, git: false } }),
 		);
 		await vi.waitFor(() => expect(terminal.screen()).toContain("Project directory"));
 		terminal.type(join(tempRoot, "http"));
@@ -453,7 +454,7 @@ describe("create-crust CLI", () => {
 		const terminal = createPromptIO();
 
 		const outcome = withTerminalIO(terminal.io, () =>
-			app.run([], {
+			run(app, [], {
 				args: { directory: projectDir },
 				flags: { runtime: "bun", install: false, git: false },
 			}),
@@ -601,7 +602,7 @@ describe("create-crust CLI", () => {
 		process.argv = [argv[0] ?? "", join(packageRoot, "src", "cli.ts")];
 		try {
 			const outcome = withTerminalIO(terminal.io, () =>
-				app.run([], {
+				run(app, [], {
 					args: { directory: projectDir },
 					flags: { artifact: "package", install: false, git: true, overwrite: true },
 				}),

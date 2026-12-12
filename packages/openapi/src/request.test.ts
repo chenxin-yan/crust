@@ -1,4 +1,4 @@
-import { Crust, CrustError, defineCommand } from "@crustjs/core";
+import { run, Crust, CrustError, defineCommand } from "@crustjs/core";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defined } from "../tests/helpers.ts";
@@ -363,7 +363,7 @@ describe("call()", () => {
 					command.use(acme.client).action(async ({ ctx }) => use(await ctx.api)),
 				),
 			);
-		const outcome = await app.run(["call"]);
+		const outcome = await run(app, ["call"]);
 		if (outcome.status === "failed") {
 			throw outcome.error;
 		}
@@ -538,14 +538,16 @@ describe("call()", () => {
 			async (api) => [await api.call("nope").catch((error: unknown) => error)],
 		);
 		const acme = defineApi({ spec: shared, baseUrl: "https://api.example.com" });
-		const outcome = await new Crust("tool")
-			.extend(acme.extension)
-			.add(
-				defineCommand("call", {}, (command) =>
-					command.use(acme.client).action(async ({ ctx }) => (await ctx.api).call("same")),
+		const outcome = await run(
+			new Crust("tool")
+				.extend(acme.extension)
+				.add(
+					defineCommand("call", {}, (command) =>
+						command.use(acme.client).action(async ({ ctx }) => (await ctx.api).call("same")),
+					),
 				),
-			)
-			.run(["call"]);
+			["call"],
+		);
 
 		expect(errors).toEqual([new Error('api: no operation "nope" in the OpenAPI document')]);
 		expect(outcome).toMatchObject({
