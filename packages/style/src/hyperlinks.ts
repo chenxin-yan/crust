@@ -1,4 +1,5 @@
 import type { AnsiPair } from "./ansi-codes.ts";
+import { resolveModifierCapability } from "./capability.ts";
 import { applyStyle } from "./style-engine.ts";
 
 const OSC = "\u001b]";
@@ -84,5 +85,16 @@ export function linkCode(url: string, options?: HyperlinkOptions): AnsiPair {
  * ```
  */
 export function link(text: string, url: string, options?: HyperlinkOptions): string {
-	return applyStyle(text, linkCode(url, options));
+	return renderLink(text, url, options, resolveModifierCapability());
+}
+
+export function renderLink(
+	text: string,
+	url: string,
+	options: HyperlinkOptions | undefined,
+	enabled: boolean,
+): string {
+	// Validate URLs and IDs even when the output cannot display links.
+	const pair = linkCode(url, options);
+	return enabled ? applyStyle(text, pair) : text;
 }
