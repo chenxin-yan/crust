@@ -85,7 +85,7 @@ export function comparisonArea(base: TypePerfReport, head: TypePerfReport): Repo
 			baseFailures.push(`\`${name}\` (${before?.error})`);
 		}
 		return {
-			name: `type instantiations, ${name}${Number.isNaN(Number(name)) ? "" : " commands"}`,
+			name: `Instantiations · ${name}${Number.isNaN(Number(name)) ? "" : " commands"}`,
 			unit: "count",
 			base: typeof before === "number" ? before : undefined,
 			pr: after,
@@ -94,21 +94,19 @@ export function comparisonArea(base: TypePerfReport, head: TypePerfReport): Repo
 	const [baseScaling, headScaling] = [base, head].map(checkTimeScaling);
 	if (headScaling !== undefined) {
 		rows.push({
-			name: `check-time scaling (${scalingFixtures[1]} ÷ ${scalingFixtures[0]} commands)`,
+			name: `Check time · ${scalingFixtures[1]} ÷ ${scalingFixtures[0]} commands`,
 			unit: "ratio",
 			base: baseScaling,
 			pr: headScaling,
 		});
 	}
 	return {
-		title: "Type performance",
+		title: "Type checking",
 		notes: [
-			`A generated CLI of each size, checked by TypeScript ${head.typescriptVersion} with \`--checkers 1\`. Check-time scaling rising means type-check cost growing faster than the command count.`,
+			`TypeScript ${head.typescriptVersion} · \`--checkers 1\`. The ratio compares check time as the command count doubles.`,
 			...(baseFailures.length === 0
 				? []
-				: [
-						`The base does not compile ${baseFailures.join(", ")}, so only the PR is counted there.`,
-					]),
+				: [`Failed to compile on base: ${baseFailures.join(", ")}.`]),
 		],
 		rows,
 	};
