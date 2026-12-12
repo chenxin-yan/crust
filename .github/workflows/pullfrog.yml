@@ -27,7 +27,10 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - name: Run agent
-        uses: pullfrog/pullfrog/pinned@35514cbaca5cde5e2e5d54a85b423a6b234fa621 # v0.1.172
+        # Intentionally unpinned: `v0` is the ref Pullfrog recommends. A SHA would pin only the bootstrap,
+        # and `pullfrog/pullfrog/pinned` freezes the runtime together with the version each model alias
+        # resolves to. https://pullfrog.com/docs/versioning
+        uses: pullfrog/pullfrog@v0 # zizmor: ignore[unpinned-uses]
         with:
           prompt: ${{ inputs.prompt }}
         env:
