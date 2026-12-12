@@ -54,6 +54,12 @@ describe("runtime exports", () => {
 		}
 		Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: isTTY });
 
+		const url = "https://crustjs.com";
+		expect(runtimeExports.link("docs", url, { id: "intro" })).toBe(
+			style.link("docs", url, { id: "intro" }),
+		);
+		expect(() => runtimeExports.link("docs", "bad url")).toThrow(TypeError);
+
 		for (const name of styleMethodNames) {
 			const bare = bareExports[name];
 			const chain = style[name];

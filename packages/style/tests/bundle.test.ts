@@ -26,6 +26,18 @@ describe("bare colour exports", () => {
 	});
 });
 
+describe("link", () => {
+	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
+	it("bundles without chains, colour parsing or depth detection", () => {
+		bundleBudget({
+			name: "link",
+			source: `import { link } from ${JSON.stringify(styleEntry)};\nconsole.log(link("docs", "https://crustjs.com"));\n`,
+			target: "bun",
+			absent: ["crust.style.steps", "rebeccapurple", "256color"],
+		});
+	});
+});
+
 describe("createPlainStyle", () => {
 	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 	it("bundles without the chain engine or CSS colour names", () => {

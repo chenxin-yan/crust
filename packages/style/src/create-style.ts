@@ -11,7 +11,7 @@ import {
 } from "./ansi-codes.ts";
 import { resolveColorDepth, resolveModifierCapability } from "./capability.ts";
 import { colorPair, paint } from "./color.ts";
-import { linkCode, link as linkDirect } from "./hyperlinks.ts";
+import { renderLink } from "./hyperlinks.ts";
 import { applyStyle, callText } from "./style-engine.ts";
 import type {
 	ChainableStyleFn,
@@ -220,13 +220,7 @@ function createStyleInstance(options: StyleOptions | undefined, runtime: boolean
 		},
 
 		link(text, url, hyperlinkOptions) {
-			if (resolveCapabilities().modifiersEnabled) {
-				return linkDirect(text, url, hyperlinkOptions);
-			}
-			// Validate even when emission is disabled so malformed URLs and IDs
-			// cannot pass silently through non-TTY paths.
-			linkCode(url, hyperlinkOptions);
-			return text;
+			return renderLink(text, url, hyperlinkOptions, resolveCapabilities().modifiersEnabled);
 		},
 
 		fg: dynamicColor("fg"),

@@ -69,6 +69,6 @@ export const underline: PlainStyleFn = /* @__PURE__ */ modifier(4, 24);
 export const inverse: PlainStyleFn = /* @__PURE__ */ modifier(7, 27);
 export const hidden: PlainStyleFn = /* @__PURE__ */ modifier(8, 28);
 export const strikethrough: PlainStyleFn = /* @__PURE__ */ modifier(9, 29);
-export const link: StyleInstance["link"] = /* @__PURE__ */ member("link");
+export { link } from "./hyperlinks.ts";
 export const fg: StyleInstance["fg"] = /* @__PURE__ */ member("fg");
 export const bg: StyleInstance["bg"] = /* @__PURE__ */ member("bg");
