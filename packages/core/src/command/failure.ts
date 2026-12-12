@@ -93,7 +93,7 @@ function isObjectLike(value: CaughtError): value is object {
 }
 
 /** Errors in how the CLI was called rather than in the work: exit 2, as `rg`, `grep`, and argparse do. */
-const USAGE_ERROR_CODES: ReadonlySet<string> = new Set([
+const USAGE_ERROR_CODES: ReadonlySet<string> = /* @__PURE__ */ new Set([
 	"PARSE",
 	"VALIDATION",
 	"COMMAND_NOT_FOUND",

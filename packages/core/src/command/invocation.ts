@@ -1,7 +1,7 @@
 import { withAmbientTerminalIO } from "@crustjs/utils/terminal";
 
 import { contextRuntimeIn } from "../api/context-keys.ts";
-import type { ContextMap } from "../api/context.ts";
+import type { AnyContextFactory, ContextMap } from "../api/context.ts";
 import { extensionRuntimes } from "../api/extension-keys.ts";
 import type {
 	ExtensionData,
@@ -71,6 +71,13 @@ export interface ExtendedInvocation {
 				readonly select: NonNullable<ExtensionHooks<ExtensionFlagsDef, ContextMap>["renderer"]>;
 		  }
 		| undefined;
+	/** Pre-filtered Extensions carrying each lifecycle hook, to avoid scanning every Extension per invocation. */
+	setupExtensions?: ReadonlyArray<ExtensionData>;
+	defaultsExtensions?: ReadonlyArray<ExtensionData>;
+	preRunExtensions?: ReadonlyArray<ExtensionData>;
+	postRunExtensions?: ReadonlyArray<ExtensionData>;
+	/** Contexts used by Extension hooks across the application, pre-flattened once at prepare time. */
+	hookContexts?: ReadonlyArray<AnyContextFactory>;
 	/** The output of one invocation: routed through the Renderer when an Extension selects one. */
 	createOutput: (io: InvocationIO) => InvocationOutput;
 	/** The Extension hooks around one invocation's action. */
@@ -95,7 +102,7 @@ function freezeNode(node: CommandNode): void {
 	Object.freeze(node.args);
 }
 
-const preparedInvocations = new WeakMap<CommandNode, PreparedInvocation>();
+const preparedInvocations = /* @__PURE__ */ new WeakMap<CommandNode, PreparedInvocation>();
 
 interface OwnedSurfaceEntry<Def> {
 	readonly owners: Array<{ readonly extensionId: string; shared: boolean }>;

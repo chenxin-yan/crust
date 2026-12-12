@@ -50,7 +50,10 @@ export function missingCommand(group: CommandNode): CrustError<"VALIDATION"> {
 }
 
 /** The command path of each routed command's snapshot, recorded when an invocation reads it. */
-export const snapshotPaths: WeakMap<CommandSnapshot, ReadonlyArray<string>> = new WeakMap();
+export const snapshotPaths: WeakMap<
+	CommandSnapshot,
+	ReadonlyArray<string>
+> = /* @__PURE__ */ new WeakMap();
 
 /**
  * The `COMMAND_NOT_FOUND` error Core raises for an unknown subcommand `name` of `command`, so
@@ -227,19 +230,19 @@ export function resolveCommand(
 	const commands = [command];
 
 	let current: CommandNode = command;
-	let routedArgv: ReadonlyArray<string> = argv;
+	let offset = 0;
 	// Known flags (and their values) encountered before a subcommand name,
 	// re-prepended for the resolved command's parser in token order.
 	const skippedFlagTokens: Array<string> = [];
 
-	while (routedArgv.length > 0) {
+	while (offset < argv.length) {
 		const subCommands = current.subCommands;
 		if (!hasChildren(subCommands)) {
 			// No subcommands defined — argv goes to the parser
 			break;
 		}
 
-		const candidate = routedArgv[0];
+		const candidate = argv[offset];
 
 		if (candidate === undefined) {
 			break;
@@ -253,7 +256,7 @@ export function resolveCommand(
 			}
 			if (match instanceof CrustError) {
 				if (hint && match.is("PARSE") && match.details?.reason === "unknown-flag") {
-					const later = subcommandKnowing(current, candidate, routedArgv.slice(1));
+					const later = subcommandKnowing(current, candidate, argv.slice(offset + 1));
 					if (later) {
 						throw new CrustError(
 							"PARSE",
@@ -265,11 +268,11 @@ export function resolveCommand(
 				break;
 			}
 			skippedFlagTokens.push(candidate);
-			routedArgv = routedArgv.slice(1);
-			const value = routedArgv[0];
+			offset++;
+			const value = argv[offset];
 			if (match.pending && value !== undefined) {
 				skippedFlagTokens.push(value);
-				routedArgv = routedArgv.slice(1);
+				offset++;
 			}
 			continue;
 		}
@@ -281,7 +284,7 @@ export function resolveCommand(
 			current = child.node;
 			path.push(child.canonicalName);
 			commands.push(child.node);
-			routedArgv = routedArgv.slice(1);
+			offset++;
 			continue;
 		}
 
@@ -298,7 +301,12 @@ export function resolveCommand(
 
 	return {
 		command: current,
-		argv: [...skippedFlagTokens, ...routedArgv],
+		argv:
+			skippedFlagTokens.length === 0
+				? offset === 0
+					? [...argv]
+					: argv.slice(offset)
+				: [...skippedFlagTokens, ...argv.slice(offset)],
 		commandPath: path,
 		commands,
 	};

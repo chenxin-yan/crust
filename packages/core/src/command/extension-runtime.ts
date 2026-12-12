@@ -39,7 +39,7 @@ export interface ExtensionTree {
  * derived from one builder that keep the list, such as `app.flags(...)` after
  * `.extend()`, run each recipe once.
  */
-const providedChildren = new WeakMap<
+const providedChildren = /* @__PURE__ */ new WeakMap<
 	ReadonlyArray<ExtensionRegistration>,
 	WeakMap<AddedChild, CommandNode>
 >();
@@ -97,6 +97,10 @@ export const applyExtensions: ExtensionRuntime = (
 	const rootFlagOwners = flagOwners(true);
 	const childFlagOwners = flagOwners(false);
 	const handlers = new Map<string, BoundHandler>();
+	const setupExtensions: Array<ExtensionData> = [];
+	const defaultsExtensions: Array<ExtensionData> = [];
+	const preRunExtensions: Array<ExtensionData> = [];
+	const postRunExtensions: Array<ExtensionData> = [];
 	let noAction: PreparedInvocation["noAction"];
 	let renderer: PreparedInvocation["renderer"];
 	for (const extension of extensions) {
@@ -108,6 +112,18 @@ export const applyExtensions: ExtensionRuntime = (
 				rootOnly: def?.recursive === false,
 				boolean: def?.type === "boolean",
 			});
+		}
+		if (extension.hooks.setup) {
+			setupExtensions.push(extension);
+		}
+		if (extension.hooks.defaults) {
+			defaultsExtensions.push(extension);
+		}
+		if (extension.hooks.preRun) {
+			preRunExtensions.push(extension);
+		}
+		if (extension.hooks.postRun) {
+			postRunExtensions.push(extension);
 		}
 		if (extension.hooks.renderer) {
 			// Two renderers could only be ranked by `.extend()` order.
@@ -169,6 +185,11 @@ export const applyExtensions: ExtensionRuntime = (
 			handlers,
 			noAction,
 			renderer,
+			setupExtensions,
+			defaultsExtensions,
+			preRunExtensions,
+			postRunExtensions,
+			hookContexts,
 			createOutput: renderer ? routedOutput : directOutput,
 			hooks: extensionHooks,
 			renderFailure,

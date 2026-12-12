@@ -1108,7 +1108,7 @@ interface ErasedExtensionBuilder {
 
 // Fields a snapshot sets itself, which would replace an owned key of that name, and `toJSON`,
 // which JSON.stringify would call in place of writing the definition.
-const SNAPSHOT_KEYS = new Set(["inputSchema", "extension", "inherited", "toJSON"]);
+const SNAPSHOT_KEYS = /* @__PURE__ */ new Set(["inputSchema", "extension", "inherited", "toJSON"]);
 
 const EMPTY_OWNS: OwnedKeysData = /* @__PURE__ */ Object.freeze({
 	args: /* @__PURE__ */ Object.freeze([]),

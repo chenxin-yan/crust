@@ -153,15 +153,16 @@ export function lazySnapshots(
 	command: CommandNode,
 	commandPath: ReadonlyArray<string>,
 ): LazySnapshots {
-	const project = createSnapshotProjector(prepared.rootNode);
+	let project: ReturnType<typeof createSnapshotProjector> | undefined;
+	const getProject = () => (project ??= createSnapshotProjector(prepared.rootNode));
 	const at: SnapshotAt = (node, path) => {
-		const snapshot = project(node);
+		const snapshot = getProject()(node);
 		// `unknownCommand(command, name)` reads it.
 		snapshotPaths.set(snapshot, path);
 		return snapshot;
 	};
 	return {
-		rootCommand: () => project(prepared.rootNode),
+		rootCommand: () => getProject()(prepared.rootNode),
 		command: () => at(command, commandPath),
 		at,
 	};
@@ -489,8 +490,9 @@ async function dispatchIn(
 		// meets the resolver's cleanup below, with no wait in between.
 		let postRunFailure: { error: CaughtError } | undefined;
 		if (hooks) {
-			for (let index = prepared.extensions.length - 1; index >= 0; index--) {
-				const extension = prepared.extensions[index];
+			const postRun = prepared.postRunExtensions ?? prepared.extensions;
+			for (let index = postRun.length - 1; index >= 0; index--) {
+				const extension = postRun[index];
 				try {
 					if (extension?.hooks?.postRun) {
 						await extension.hooks.postRun(hooks.context(), outcome);
@@ -616,7 +618,7 @@ export function extensionHooks(
 				return bound.sources;
 			},
 			signal,
-			ctx: resolver.bag(extensions.flatMap((extension) => extension.use)),
+			ctx: resolver.bag(prepared.hookContexts ?? extensions.flatMap((extension) => extension.use)),
 			bindInput(payload: RunInputPayload) {
 				bound = bindStructuredInput(resolvedNode, bound, payload);
 			},
@@ -643,7 +645,7 @@ export function extensionHooks(
 			// the disposal stack with Contexts: a Context a setup pulled is disposed after it.
 			settingUp = true;
 			try {
-				for (const extension of extensions) {
+				for (const extension of prepared.setupExtensions ?? extensions) {
 					if (extension.hooks.setup) {
 						yield* awaited(extension.hooks.setup(extensionContext()));
 					}
@@ -679,7 +681,7 @@ export function extensionHooks(
 			// Arguments are bound once every hook has returned: a positional cannot follow an
 			// omitted one, and two hooks may each supply one of a pair, in either order.
 			const args = new Map<string, NonNullable<RunInputPayload["args"]>[string]>();
-			for (const extension of extensions) {
+			for (const extension of prepared.defaultsExtensions ?? extensions) {
 				if (!extension.hooks.defaults) {
 					continue;
 				}
@@ -709,7 +711,7 @@ export function extensionHooks(
 			}
 			// Every check passes before what a hook left for afterwards, such as a question.
 			const afterChecks: Array<() => Awaitable<void>> = [];
-			for (const extension of extensions) {
+			for (const extension of prepared.preRunExtensions ?? extensions) {
 				if (!extension.hooks.preRun) {
 					continue;
 				}

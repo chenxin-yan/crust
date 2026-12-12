@@ -11,7 +11,7 @@ import type {
 import { CrustError } from "../errors.ts";
 import type { ArgsDef, FlagsDef, ParseResult, ValidatedInput } from "../types.ts";
 import type { ArgvParseResult } from "./parser.ts";
-import { flagEntries } from "./spellings.ts";
+import { flagEntries, flagsMayDeclare } from "./spellings.ts";
 
 /**
  * What `.output()` takes: a Standard Schema, which validates the result, or a declaration, which
@@ -100,7 +100,8 @@ export async function applySchemas<A extends ArgsDef = ArgsDef, F extends FlagsD
 ): Promise<ValidatedInput<A, F>> {
 	if (
 		node.args.every((def) => def.schema === undefined) &&
-		flagEntries(node.effectiveFlags).every(([, def]) => def.schema === undefined)
+		(!flagsMayDeclare(node.effectiveFlags, "schema") ||
+			flagEntries(node.effectiveFlags).every(([, def]) => def.schema === undefined))
 	) {
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion, quality/no-chained-type-assertions -- Without schemas the outputs are the parsed values, copied as the path below copies them; TypeScript relates the raw parsed and inferred types only through `unknown`.
 		return { args: { ...parsed.args }, flags: { ...parsed.flags } } as unknown as ValidatedInput<

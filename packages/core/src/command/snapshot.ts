@@ -459,7 +459,10 @@ function hasMutableDefault(node: CommandNode): boolean {
  * prepared nodes instead of in their `meta`, so applying them never builds or
  * unfreezes the tree; projections append them after the node's own sections.
  */
-const contributedSections = new WeakMap<CommandNode, ReadonlyArray<CommandSection>>();
+const contributedSections = /* @__PURE__ */ new WeakMap<
+	CommandNode,
+	ReadonlyArray<CommandSection>
+>();
 
 /** Record one Extension section contribution for `node`, after earlier ones. */
 export function contributeSection(node: CommandNode, section: CommandSection): void {
@@ -467,9 +470,9 @@ export function contributeSection(node: CommandNode, section: CommandSection): v
 }
 
 /** Verdicts for prepared subtrees, which never change once every command is built. */
-const reusable = new WeakMap<CommandNode, boolean>();
+const reusable = /* @__PURE__ */ new WeakMap<CommandNode, boolean>();
 /** Projections of reusable prepared subtrees, shared across invocations. */
-const shared = new WeakMap<CommandNode, CommandSnapshot>();
+const shared = /* @__PURE__ */ new WeakMap<CommandNode, CommandSnapshot>();
 
 /**
  * Whether one snapshot of `node` can serve every invocation: no default in the

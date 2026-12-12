@@ -100,14 +100,14 @@ function hasEnv(flag: FlagSnapshot): boolean {
 }
 
 /** Keywords whose keys are names; only their values are schemas. */
-const NAMED_SCHEMA_KEYWORDS = new Set([
+const NAMED_SCHEMA_KEYWORDS = /* @__PURE__ */ new Set([
 	"properties",
 	"patternProperties",
 	"definitions",
 	"dependentSchemas",
 ]);
 /** Keywords whose values are data, not schemas. */
-const DATA_KEYWORDS = new Set(["const", "enum", "default", "examples"]);
+const DATA_KEYWORDS = /* @__PURE__ */ new Set(["const", "enum", "default", "examples"]);
 
 /** `$ref`, `$defs`, `$id`, … resolve against the schema's own root, which nesting would move. */
 function hasRootKeyword(schema: JsonValue): boolean {

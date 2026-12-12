@@ -2970,8 +2970,13 @@ describe("Extension onError hooks", () => {
 				return () => {};
 			});
 
-		expect(await new Crust("cli").extend(probe).execute({ argv: [] })).toBe(1);
-		expect(seen).toBe("queued");
+		const earlier = defineExtension("earlier").setup(() => Promise.resolve());
+		for (const app of [new Crust("cli").extend(probe), new Crust("cli").extend(earlier, probe)]) {
+			state = "queued";
+			seen = undefined;
+			expect(await app.execute({ argv: [] })).toBe(1);
+			expect(seen).toBe("queued");
+		}
 	});
 
 	it("keeps invocation Contexts live through onError and disposes them afterwards", async () => {

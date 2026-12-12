@@ -20,6 +20,7 @@ beforeAll(ensureDist);
 // work and returns before the event loop can handle it. After execute(), async work runs before the report line, then AFTER=exit calls
 // process.exit(code) and AFTER=zero sets process.exitCode = 0.
 const PROBE = `import { Crust } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+import { readFile } from "node:fs/promises";
 const { SIGNAL: SIGNALS, SECOND_AFTER, IGNORE, CAUSE, GUARD, BUSY, AFTER } = process.env;
 if (GUARD) process.on(SIGNALS, () => {});
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -30,6 +31,7 @@ for (const SIGNAL of SIGNALS.split(",")) exitCode = await new Crust("app")
 		const keepAlive = setInterval(() => {}, 1_000);
 		try {
 			if (BUSY) {
+				if (BUSY === "after-io") await readFile(${JSON.stringify(join(corePkg, "package.json"))});
 				process.kill(process.pid, SIGNAL);
 				const end = Date.now() + 100;
 				while (Date.now() < end) {}
@@ -53,7 +55,7 @@ for (const SIGNAL of SIGNALS.split(",")) exitCode = await new Crust("app")
 			console.log("released");
 		}
 	})
-	.execute({ argv: [] });
+	.execute({ argv: [], io: BUSY === "in-process" || BUSY === "after-io" ? { stdout: { write() {} } } : undefined });
 await sleep(20);
 console.log(\`exit \${exitCode}, listeners \${process.listenerCount("SIGINT")} \${process.listenerCount("SIGTERM")} \${process.listenerCount("beforeExit")}\`);
 if (AFTER === "exit") process.exit(exitCode);
@@ -119,6 +121,17 @@ describe.each(runtimes)("execute() termination signals (%s)", (runtime) => {
 			stdout: "released\nexit 143, listeners 0 0 1\n",
 		});
 	});
+
+	it.each(["in-process", "after-io"])(
+		"reports a pending SIGTERM without re-raising it with injected IO (%s)",
+		(BUSY) => {
+			expect(probe(runtime, { SIGNAL: "SIGTERM", BUSY })).toMatchObject({
+				status: 143,
+				signal: null,
+				stdout: "released\nexit 143, listeners 0 0 0\n",
+			});
+		},
+	);
 
 	it("dies once, by the signal of the latest cancelled execute()", () => {
 		expect(probe(runtime, { SIGNAL: "SIGINT,SIGTERM" })).toMatchObject({
