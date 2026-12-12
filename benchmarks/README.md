@@ -22,7 +22,14 @@ bun bench.mjs size types    # only some of startup, size, types; prints them
 
 ## In CI
 
-- **A pull request that changes a package** runs `compare` on its base and its merge commit ([`perf-report.yml`](../.github/workflows/perf-report.yml)): Crust's benchmark CLI alone, with base and PR timed in the same shuffled rounds. The other libraries are not measured, since their pinned versions do not change with the PR. Its rows join the package sizes and type-check costs in one comment, which [`scripts/perf-report.ts`](../scripts/perf-report.ts) writes: what changed noticeably, regressions first, with every measurement folded below, and no comment at all when nothing did. A time counts as changed when the PR differs from the base in the same direction in all ten rounds, by at least 0.3 ms and 5%: a shared runner's timing wanders by more than most changes, and the hardware counters that would steady it are not available there. No number fails the run; it fails when the PR's benchmark CLI does not build or prints something else.
+[Performance Report](../.github/workflows/perf-report.yml) compares a PR's merge commit with its base. The comment highlights regressions first, then improvements. Expand a section to see all measurements. A quiet run updates an existing comment but doesn't create one.
+
+- **Bundle size:** at least 1% and 100 B. Entry points and [fixture apps](../scripts/package-size-fixtures/) are minified and gzipped. The benchmark CLI counts all files shipped by `crust build`.
+- **Type checking:** at least 1% for type instantiations. For the ratio of check times at 400 and 200 commands, only increases of at least 20% are highlighted.
+- **Startup:** at least 5% and 0.3 ms, with the same direction in every shuffled round. Only Crust runs here, not the other frameworks.
+
+Changes in the numbers never fail CI. Build or measurement failures do.
+
 - **The release pull request** gets the same report, compared with the last release.
 - **A pull request that changes `benchmarks/`**, such as a Dependabot bump of a pinned library, builds, type-checks and verifies every fixture ([`benchmark-fixtures.yml`](../.github/workflows/benchmark-fixtures.yml)).
 - **`results.md` is not written by CI.** Its numbers are comparable because they come from one machine; refresh it there with `bun bench.mjs` when Crust or a pinned version changes.

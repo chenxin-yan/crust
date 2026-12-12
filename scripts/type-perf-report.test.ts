@@ -139,20 +139,20 @@ describe("type performance report", () => {
 			const area: unknown = JSON.parse(result.stdout);
 			const counted = expect.any(Number);
 			expect(area).toEqual({
-				title: "Type performance",
+				title: "Type checking",
 				notes: [
-					expect.stringContaining("checked by TypeScript"),
-					"The base does not compile `10` (TS2305), `100` (TS2305), `200` (TS2305), `400` (TS2305), `50 in one .add()` (TS2305), `60 Contexts in one call` (TS2305), `60 Extensions in one call` (TS2305), so only the PR is counted there.",
+					expect.stringContaining("TypeScript "),
+					"Failed to compile on base: `10` (TS2305), `100` (TS2305), `200` (TS2305), `400` (TS2305), `50 in one .add()` (TS2305), `60 Contexts in one call` (TS2305), `60 Extensions in one call` (TS2305).",
 				],
 				rows: [
-					{ name: "type instantiations, 10 commands", unit: "count", pr: counted },
-					{ name: "type instantiations, 100 commands", unit: "count", pr: counted },
-					{ name: "type instantiations, 200 commands", unit: "count", pr: counted },
-					{ name: "type instantiations, 400 commands", unit: "count", pr: counted },
-					{ name: "type instantiations, 50 in one .add()", unit: "count", pr: counted },
-					{ name: "type instantiations, 60 Contexts in one call", unit: "count", pr: counted },
-					{ name: "type instantiations, 60 Extensions in one call", unit: "count", pr: counted },
-					{ name: "check-time scaling (400 ÷ 200 commands)", unit: "ratio", pr: counted },
+					{ name: "Instantiations · 10 commands", unit: "count", pr: counted },
+					{ name: "Instantiations · 100 commands", unit: "count", pr: counted },
+					{ name: "Instantiations · 200 commands", unit: "count", pr: counted },
+					{ name: "Instantiations · 400 commands", unit: "count", pr: counted },
+					{ name: "Instantiations · 50 in one .add()", unit: "count", pr: counted },
+					{ name: "Instantiations · 60 Contexts in one call", unit: "count", pr: counted },
+					{ name: "Instantiations · 60 Extensions in one call", unit: "count", pr: counted },
+					{ name: "Check time · 400 ÷ 200 commands", unit: "ratio", pr: counted },
 				],
 			});
 			const counts = [...result.stdout.matchAll(/"pr": (\d+)\n/g)].map((match) => Number(match[1]));
@@ -176,14 +176,14 @@ describe("type performance report", () => {
 			report(11_000, 60_000, 120_000, 2000),
 		);
 		expect(area.rows.slice(0, 5)).toEqual([
-			{ name: "type instantiations, 10 commands", unit: "count", base: 10_000, pr: 11_000 },
-			{ name: "type instantiations, 100 commands", unit: "count", base: 50_000, pr: 60_000 },
-			{ name: "type instantiations, 200 commands", unit: "count", pr: 120_000 },
-			{ name: "type instantiations, 400 commands", unit: "count", pr: 240_000 },
-			{ name: "type instantiations, 50 in one .add()", unit: "count", pr: 2000 },
+			{ name: "Instantiations · 10 commands", unit: "count", base: 10_000, pr: 11_000 },
+			{ name: "Instantiations · 100 commands", unit: "count", base: 50_000, pr: 60_000 },
+			{ name: "Instantiations · 200 commands", unit: "count", pr: 120_000 },
+			{ name: "Instantiations · 400 commands", unit: "count", pr: 240_000 },
+			{ name: "Instantiations · 50 in one .add()", unit: "count", pr: 2000 },
 		]);
 		expect(area.notes?.[1]).toBe(
-			"The base does not compile `200` (TS2590), `400` (TS2590), `50 in one .add()` (TS2589), so only the PR is counted there.",
+			"Failed to compile on base: `200` (TS2590), `400` (TS2590), `50 in one .add()` (TS2589).",
 		);
 		expect(() =>
 			comparisonArea(
@@ -196,7 +196,7 @@ describe("type performance report", () => {
 	it("reports check-time scaling as the 400-command check time over the 200-command one", () => {
 		const base = report(10_000, 50_000, 100_000, 1000, 1000, 1000, [1, 2.3]);
 		expect(scaling(base, report(10_000, 50_000, 100_000, 1000, 1000, 1000, [2, 5.5]))).toEqual({
-			name: "check-time scaling (400 ÷ 200 commands)",
+			name: "Check time · 400 ÷ 200 commands",
 			unit: "ratio",
 			base: 2.3,
 			pr: 2.75,
@@ -204,7 +204,7 @@ describe("type performance report", () => {
 		const failedBase = report(10_000, 50_000, { error: "TS2590" });
 		failedBase.checkSeconds = {};
 		expect(scaling(failedBase, report(10_000, 50_000, 100_000))).toEqual({
-			name: "check-time scaling (400 ÷ 200 commands)",
+			name: "Check time · 400 ÷ 200 commands",
 			unit: "ratio",
 			pr: 2,
 		});

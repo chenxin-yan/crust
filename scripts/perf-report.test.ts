@@ -23,11 +23,11 @@ describe("render", () => {
 				{ name: "help", unit: "ms", base: 3.2, pr: 3.4, steady: true },
 			),
 			// A fall in check-time scaling is not a finding.
-			area("Type performance", { name: "scaling", unit: "ratio", base: 2.3, pr: 1.5 }),
+			area("Type checking", { name: "scaling", unit: "ratio", base: 2.3, pr: 1.5 }),
 		]);
 		expect(quiet).toBe(true);
-		expect(markdown).toMatch(/^No noticeable change in 5 measurements\.\n/);
-		expect(markdown).toContain("<summary>Bundle size: 2 measurements</summary>");
+		expect(markdown).toMatch(/^No notable changes · 5 compared\n/);
+		expect(markdown).toContain("<summary>Bundle size (2)</summary>");
 		expect(markdown).toContain("| small entry | 0.98 KB | 1.03 KB | +0.05 KB (+5.0%) |");
 		expect(markdown).toContain("| greet | +3.0 ms | +4.5 ms | +1.5 ms (+50.0%) |");
 	});
@@ -39,9 +39,9 @@ describe("render", () => {
 				{ name: "entry", unit: "bytes", base: 20_000, pr: 20_300 },
 				{ name: "unchanged", unit: "bytes", base: 20_000, pr: 20_000 },
 			),
-			area("Type performance", { name: "instantiations", unit: "count", base: 10_000, pr: 9000 }),
+			area("Type checking", { name: "instantiations", unit: "count", base: 10_000, pr: 9000 }),
 			area(
-				"Type performance",
+				"Type checking",
 				{ name: "scaling", unit: "ratio", base: 2.3, pr: 3.1 },
 				{ name: "from nothing", unit: "count", base: 0, pr: 100 },
 			),
@@ -50,8 +50,8 @@ describe("render", () => {
 		expect(quiet).toBe(false);
 		expect(markdown.split("\n\n").slice(0, 2).join("\n")).toBe(
 			[
-				"**🔴 4 regressions, 🟢 1 improvement** in 6 measurements.",
-				"|  | base | PR | PR − base |",
+				"**🔴 4 regressions · 🟢 1 improvement** · 6 compared",
+				"| Metric | Base | PR | Change |",
 				"| --- | ---: | ---: | --- |",
 				"| 🔴 from nothing | 0 | 100 | **+100** more |",
 				"| 🔴 greet | +3.0 ms | +4.5 ms | **+1.5 ms (+50.0%)** slower |",
@@ -61,9 +61,7 @@ describe("render", () => {
 			].join("\n"),
 		);
 		// Areas of one title are one section.
-		expect(markdown).toContain(
-			"<summary>Type performance: 3 measurements, 🔴 2 regressions, 🟢 1 improvement</summary>",
-		);
+		expect(markdown).toContain("<summary>Type checking (3)</summary>");
 		expect(markdown).toContain("| unchanged | 19.53 KB | 19.53 KB | ±0 |");
 	});
 
@@ -76,14 +74,12 @@ describe("render", () => {
 				rows: [alone, { name: "entry", unit: "bytes", base: 2048, pr: 2048 }],
 			},
 		]);
-		expect(some.markdown).toMatch(
-			/^No noticeable change in 1 measurement\. 1 more has no base to compare with\.\n/,
-		);
-		expect(some.markdown).toContain("How it was measured.\n\n|  | base | PR | PR − base |");
+		expect(some.markdown).toMatch(/^No notable changes · 1 compared · 1 without a baseline\n/);
+		expect(some.markdown).toContain("How it was measured.\n\n| Metric | Base | PR | Change |");
 		expect(some.markdown).toContain("| new entry | n/a | 2.00 KB |  |");
 		expect(some.quiet).toBe(false);
 		expect(render([area("Bundle size", alone)]).markdown).toMatch(
-			/^Nothing to compare: the base gave no measurements\. The PR's 1 are below\.\n/,
+			/^No comparable measurements · 1 without a baseline\n/,
 		);
 	});
 
@@ -96,20 +92,21 @@ describe("render", () => {
 			),
 		]);
 		expect(quiet).toBe(false);
-		expect(markdown).toMatch(
-			/^No noticeable change in 1 measurement\. 1 of the base's is removed\.\n/,
-		);
+		expect(markdown).toMatch(/^No notable changes · 1 compared · 1 removed\n/);
 		expect(markdown).toContain("| removed entry | 2.00 KB | removed |  |");
+		expect(
+			render([area("Bundle size", { name: "gone", unit: "bytes", base: 2048 })]).markdown,
+		).toMatch(/^No comparable measurements · 1 removed\n/);
 	});
 
 	it("names an area that could not be measured, which is never quiet", () => {
 		const { markdown, quiet } = render(
 			[area("Bundle size", { name: "entry", unit: "bytes", base: 2048, pr: 2048 })],
-			["Type performance"],
+			["Type checking"],
 		);
 		expect(quiet).toBe(false);
 		expect(markdown).toMatch(
-			/^❌ \*\*Could not measure: Type performance\.\*\* The workflow run has the error\.\n\nNo noticeable change in 1 measurement\./,
+			/^❌ \*\*Could not measure: Type checking\*\*\n\nNo notable changes · 1 compared/,
 		);
 	});
 
@@ -123,7 +120,7 @@ describe("render", () => {
 				),
 			]).markdown,
 		).toContain(
-			"#### Fixtures\n\n|  | base | PR | PR − base |\n| --- | ---: | ---: | --- |\n| b |",
+			"#### Fixtures\n\n| Metric | Base | PR | Change |\n| --- | ---: | ---: | --- |\n| b |",
 		);
 	});
 });

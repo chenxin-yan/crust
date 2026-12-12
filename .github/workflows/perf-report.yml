@@ -117,7 +117,7 @@ jobs:
       - name: Write report
         id: write
         env:
-          TITLE: ${{ inputs.pr && 'Performance since the last release' || 'Performance report' }}
+          TITLE: ${{ inputs.pr && 'Performance since last release' || 'Performance' }}
           BASE_SHA: ${{ steps.base.outputs.sha }}
           SIZE: ${{ steps.size.outcome }}
           TYPES: ${{ steps.types.outcome }}
@@ -128,15 +128,17 @@ jobs:
             if [ "$1" = success ]; then args+=("$RUNNER_TEMP/$2.json"); else args+=(--failed "$3"); fi
           }
           area "$SIZE" size "bundle size"
-          area "$TYPES" types "type performance"
-          area "$STARTUP" startup "the benchmark CLI"
+          area "$TYPES" types "type checking"
+          area "$STARTUP" startup "benchmark CLI"
           {
             echo '<!-- perf-report -->'
             echo "## 📊 $TITLE"
             echo
             bun scripts/perf-report.ts "${args[@]}"
             echo
-            echo "<sub>Base $BASE_SHA · PR $(git rev-parse HEAD)</sub>"
+            repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+            head_sha=$(git rev-parse HEAD)
+            echo "<sub>Base ${BASE_SHA:0:8} · PR ${head_sha:0:8} · [Method & thresholds]($repo/blob/$head_sha/benchmarks/README.md#in-ci) · [Workflow run]($repo/actions/runs/$GITHUB_RUN_ID)</sub>"
           } > "$RUNNER_TEMP/comment.md"
           cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
 

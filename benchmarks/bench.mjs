@@ -591,7 +591,7 @@ function comparison(startupTables, sizeRows, typeRows) {
 			const by = after.overFloor - (before?.overFloor ?? 0);
 			return [
 				row(
-					`start \`${scenario.args[0]}\` on ${mode.short}, ${builds[kind]}`,
+					`${mode.short} · \`${scenario.args[0]}\` · ${builds[kind]}`,
 					"ms",
 					before?.overFloor,
 					after.overFloor,
@@ -605,42 +605,36 @@ function comparison(startupTables, sizeRows, typeRows) {
 	);
 	const [sizeBefore, sizeAfter] = pair(sizeRows, (entry) => entry.kind === "node");
 	const [typesBefore, typesAfter] = pair(typeRows, () => true);
-	const group = "Every file `crust build` ships for the benchmark CLI";
+	const group = "Benchmark CLI · all shipped files";
 	return [
 		{
 			title: "Startup time",
 			notes: [
-				`The benchmark CLI's time over an empty script: the median of ${rounds * runsPerRound} runs, base and PR in the same shuffled rounds.`,
-				...(baseFailure === undefined
-					? []
-					: [
-							`The base could not build or run the benchmark CLI, so only the PR is measured: ${baseFailure}`,
-						]),
+				`Median overhead vs. an empty script · ${rounds * runsPerRound} runs per command.`,
+				...(baseFailure === undefined ? [] : [`Base build or startup failed: ${baseFailure}`]),
 			],
 			rows: timed,
 		},
 		{
 			title: "Bundle size",
 			rows: [
-				row("`crust build` output, minified", "bytes", sizeBefore?.minified, sizeAfter.minified, {
+				row("`crust build` · minified", "bytes", sizeBefore?.minified, sizeAfter.minified, {
 					group,
 				}),
-				row("`crust build` output, minified + gzip", "bytes", sizeBefore?.gzip, sizeAfter.gzip, {
+				row("`crust build` · gzip", "bytes", sizeBefore?.gzip, sizeAfter.gzip, {
 					group,
 				}),
 			],
 		},
 		{
-			title: "Type performance",
+			title: "Type checking",
 			notes:
 				baseTypeFailure === undefined
 					? []
-					: [
-							`The base does not type-check the benchmark CLI, so only the PR is counted: ${baseTypeFailure}`,
-						],
+					: [`Benchmark CLI failed to type-check on base: ${baseTypeFailure}`],
 			rows: [
 				row(
-					"type instantiations, the benchmark CLI",
+					"Instantiations · benchmark CLI",
 					"count",
 					typesBefore?.instantiations,
 					typesAfter.instantiations,

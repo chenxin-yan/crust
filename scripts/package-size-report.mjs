@@ -224,22 +224,11 @@ const list = (key, group, title) => {
 		}
 	}
 };
-list(
-	"entries",
-	"Each entry point, bundled alone (minified + gzip)",
-	(name, entry) => `\`${name}${entry.slice(1)}\``,
-);
-list(
-	"consumers",
-	"Fixture apps (minified + gzip)",
-	(name, fixture) => `\`${name}\` ${fixture} fixture`,
-);
+list("entries", "Package entry points · gzip", (name, entry) => `\`${name}${entry.slice(1)}\``);
+list("consumers", "Example apps · gzip", (name, fixture) => `\`${name}\` ${fixture} fixture`);
 /** @type {import("./perf-report.ts").ReportArea} */
 const area = {
 	title: "Bundle size",
-	notes: [
-		"The fixture apps are in `scripts/package-size-fixtures/`, bundled against the measured tree; `cli` has the define `crust build` applies (`__CRUST_BUILT__`).",
-	],
 	rows,
 };
 console.log(JSON.stringify(area, null, 2));

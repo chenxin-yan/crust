@@ -71,9 +71,6 @@ const units: Record<
 	},
 };
 
-const rule =
-	"A size counts as changed from 1% and 100 B, a count from 1%, a time from 0.3 ms and 5% when every round agrees, and check-time scaling from a rise of 20%.";
-
 interface Row {
 	cells: ReadonlyArray<string>;
 	group: string | undefined;
@@ -125,21 +122,11 @@ function row({ name, group, unit, base, pr, steady }: Measurement): Row {
 }
 
 const table = (rows: ReadonlyArray<ReadonlyArray<string>>) =>
-	["|  | base | PR | PR − base |", "| --- | ---: | ---: | --- |"]
+	["| Metric | Base | PR | Change |", "| --- | ---: | ---: | --- |"]
 		.concat(rows.map((cells) => `| ${cells.join(" | ")} |`))
 		.join("\n");
 
 const counted = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
-
-/** "🔴 1 regression, 🟢 2 improvements", or nothing when there is neither. */
-function tally(rows: ReadonlyArray<Row>): string {
-	const changes = rows.flatMap((entry) => entry.change ?? []);
-	const worse = changes.filter((change) => change.worse).length;
-	return [
-		...(worse === 0 ? [] : [`🔴 ${counted(worse, "regression")}`]),
-		...(worse === changes.length ? [] : [`🟢 ${counted(changes.length - worse, "improvement")}`]),
-	].join(", ");
-}
 
 /**
  * The report for `areas`, and whether it is `quiet`: nothing changed noticeably, appeared,
@@ -162,23 +149,26 @@ export function render(areas: ReadonlyArray<ReportArea>, failed: ReadonlyArray<s
 	const changes = rows
 		.flatMap((entry) => entry.change ?? [])
 		.toSorted((a, b) => Number(b.worse) - Number(a.worse) || b.share - a.share);
-	// A measurement only one of them has was not compared, so it is not one that did not change.
-	const alone =
-		(lone === 0 ? "" : ` ${lone} more ${lone === 1 ? "has" : "have"} no base to compare with.`) +
-		(gone === 0 ? "" : ` ${gone} of the base's ${gone === 1 ? "is" : "are"} removed.`);
-	const headline =
-		rows.length === 0
-			? ""
-			: compared === 0
-				? `Nothing to compare: the base gave no measurements. The PR's ${lone} are below.`
-				: changes.length === 0
-					? `No noticeable change in ${counted(compared, "measurement")}.${alone}`
-					: `**${tally(rows)}** in ${counted(compared, "measurement")}.${alone}\n\n${table(changes.map((change) => change.cells))}`;
+	const worse = changes.filter((change) => change.worse).length;
+	const better = changes.length - worse;
+	const tally = [
+		worse && `🔴 ${counted(worse, "regression")}`,
+		better && `🟢 ${counted(better, "improvement")}`,
+	]
+		.filter(Boolean)
+		.join(" · ");
+	const headline = [
+		tally ? `**${tally}**` : compared ? "No notable changes" : "No comparable measurements",
+		compared && `${compared} compared`,
+		lone && `${lone} without a baseline`,
+		gone && `${gone} removed`,
+	]
+		.filter(Boolean)
+		.join(" · ");
 	const folded = sections.map(({ title, notes, rows: own }) => {
 		const groups = [...new Set(own.map((entry) => entry.group))];
-		const summary = [counted(own.length, "measurement"), tally(own)].filter(Boolean).join(", ");
 		return [
-			`<details>\n<summary>${title}: ${summary}</summary>`,
+			`<details>\n<summary>${title} (${own.length})</summary>`,
 			...notes,
 			...groups.flatMap((group) => [
 				...(group === undefined ? [] : [`#### ${group}`]),
@@ -189,12 +179,10 @@ export function render(areas: ReadonlyArray<ReportArea>, failed: ReadonlyArray<s
 	});
 	return {
 		markdown: [
-			...(failed.length === 0
-				? []
-				: [`❌ **Could not measure: ${failed.join(", ")}.** The workflow run has the error.`]),
-			...(headline === "" ? [] : [headline]),
+			...(failed.length === 0 ? [] : [`❌ **Could not measure: ${failed.join(", ")}**`]),
+			...(rows.length ? [headline] : []),
+			...(changes.length ? [table(changes.map((change) => change.cells))] : []),
 			...folded,
-			`<sub>${rule}</sub>`,
 		].join("\n\n"),
 		quiet: changes.length === 0 && failed.length === 0 && compared === rows.length,
 	};
