@@ -250,12 +250,12 @@ export async function executeInvocation(
 			}
 		} finally {
 			await input.close();
-			// A signal that arrived while synchronous work blocked the event loop is still pending,
-			// and Node and Bun drop it once no listener remains: one macrotask turn delivers it.
+			// After I/O the first immediate can run in the same turn. Keep the listeners through
+			// the next poll so a signal queued during synchronous work can reach them.
 			// The module's timer, not the global: a test's fake `setImmediate` never fires.
 			const { setImmediate } = process.getBuiltinModule("node:timers");
 			await new Promise((resolve) => {
-				setImmediate(resolve);
+				setImmediate(() => setImmediate(resolve));
 			});
 			for (const name of CANCELLING_SIGNAL_NAMES) {
 				process.removeListener(name, onSignal);

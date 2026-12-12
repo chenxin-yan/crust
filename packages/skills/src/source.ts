@@ -42,19 +42,9 @@ export function readSkillFrontmatter(
 	return requireSkillFrontmatter(probeFrontmatter(content, subject), subject);
 }
 
-/**
- * Reads every self-describing skill directory under `path`, which defaults to the
- * skills shipped with this CLI. A relative path resolves against the working directory.
- */
-export function loadPackagedSkills(
-	path: string = artifactPath(SKILLS_ARTIFACT),
-): ReadonlyArray<PackagedSkill> {
-	const { existsSync, readdirSync } = process.getBuiltinModule("node:fs");
-	const pathModule = process.getBuiltinModule("node:path");
-	const root = resolvePathLike(path);
-	let entries: Array<Dirent>;
+export function packagedSkillEntries(root: string): Array<Dirent> {
 	try {
-		entries = readdirSync(root, { withFileTypes: true });
+		return process.getBuiltinModule("node:fs").readdirSync(root, { withFileTypes: true });
 	} catch (error) {
 		// ENOENT/ENOTDIR: not built yet; help and auto-repair degrade on this typed
 		// error. Anything else (EACCES) is a real read failure and surfaces as-is.
@@ -66,6 +56,19 @@ export function loadPackagedSkills(
 			{ cause: error },
 		);
 	}
+}
+
+/**
+ * Reads every self-describing skill directory under `path`, which defaults to the
+ * skills shipped with this CLI. A relative path resolves against the working directory.
+ */
+export function loadPackagedSkills(
+	path: string = artifactPath(SKILLS_ARTIFACT),
+): ReadonlyArray<PackagedSkill> {
+	const { existsSync } = process.getBuiltinModule("node:fs");
+	const pathModule = process.getBuiltinModule("node:path");
+	const root = resolvePathLike(path);
+	const entries = packagedSkillEntries(root);
 	const skills: Array<PackagedSkill> = [];
 	for (const entry of entries) {
 		if (!entry.isDirectory()) {
