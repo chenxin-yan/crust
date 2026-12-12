@@ -2,6 +2,7 @@ import type { JsonValue } from "@crustjs/utils/json";
 
 import type { AnyCommandDefinition, RootCommandMeta } from "../command/crust.ts";
 import { applyExtensions } from "../command/extension-runtime.ts";
+import { applyDefaults } from "../command/input-binding.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
@@ -22,7 +23,6 @@ import type {
 	ParsedArgValue,
 	ParsedFlagValue,
 	CommandValues,
-	RunInputPayload,
 	ValueFlagExtras,
 	ValueSource,
 	NoKeys,
@@ -212,7 +212,7 @@ export interface ExtensionContext<
 	 * Where each current value came from, keyed by declared argument name and canonical flag
 	 * name; a name without a value is absent. `argv` covers aliases, `--no-<name>`, and
 	 * `--tags ""`. It reads live:
-	 * after {@link ExtensionContext.bindInput}, supplied keys report `bound`. In `onError` after a
+	 * after `bindInput()`, supplied keys report `bound`. In `onError` after a
 	 * routing or argv-syntax failure, `args` is empty and `flags` names each flag argv gave
 	 * whose value converts.
 	 *
@@ -232,62 +232,9 @@ export interface ExtensionContext<
 	readonly signal: AbortSignal;
 	/** Declared Contexts, constructed lazily on first property access. */
 	readonly ctx: ContextBag<Deps>;
-	/**
-	 * Bind structured input (arguments and flags) into this
-	 * invocation, for example a JSON object read from a flag. Call it from `setup`, so every
-	 * later hook, including each `preRun` whatever the `.extend()` order, sees the bound
-	 * values, or from `preRun`, so it happens only when the Command Action will run. Values
-	 * given explicitly on argv win, even when equal to the default; every other supplied key
-	 * replaces the environment value or default, converted exactly as typed `run()` input is.
-	 * Under typed `run()` nothing came from argv, so supplied keys replace the typed input.
-	 * Calls add up, with {@link ExtensionContext.bindText} too: a key bound again takes the later
-	 * value, and keys a later call leaves out keep theirs. Afterwards
-	 * `args`, `flags`, and `sources` report the bound values, and validation and the Command
-	 * Action use them. Flag handlers are chosen from the original input, so a bound flag never
-	 * selects one, even when bound in `setup`. A no-op in `onError` after a routing or argv-syntax failure.
-	 *
-	 * @throws {CrustError} `PARSE` on an unknown key, a positional argument supplied after an
-	 *   omitted earlier one, or a value that fails conversion (including a non-array value for
-	 *   a variadic argument or `multiple` flag); it fails the invocation like any error thrown
-	 *   from the hook that called it
-	 *
-	 * @example
-	 * ```ts
-	 * setup(ctx) {
-	 *   if (typeof ctx.flags.input === "string") ctx.bindInput({ flags: JSON.parse(ctx.flags.input) });
-	 * }
-	 * ```
-	 */
-	readonly bindInput: (input: RunInputPayload) => void;
-	/**
-	 * Bind text, such as a prompt's answer, as {@link ExtensionContext.bindInput} binds typed
-	 * values, but converted exactly as the same word on the command line: `type`, `choices`,
-	 * a custom `parse`, a repeatable flag's `delimiter`, and boolean words (`yes`, `off`, …). A
-	 * variadic argument or `multiple` flag takes one word per occurrence. Count flags and
-	 * exclusive groups have no text form; bind them with `bindInput`.
-	 *
-	 * Pass `{ validate: true }` to also run any Standard Schema on the supplied arguments and
-	 * flags before committing; when a schema rejects, nothing is bound and a `VALIDATION`
-	 * {@link CrustError} is thrown. A key argv gave is not checked: its value stays, with its
-	 * usual validation. A key supplied as `undefined` binds nothing and is checked as it stands,
-	 * unset or at its default, which tells whether its schema accepts leaving it out. The schema
-	 * runs again when the command's input is validated.
-	 *
-	 * @throws {CrustError} The `PARSE` error the same word fails with on the command line, a
-	 *   `VALIDATION` error with `{ validate: true }`, or one of `bindInput`'s
-	 *
-	 * @example
-	 * ```ts
-	 * preRun(ctx) {
-	 *   if (ctx.sources.flags.port === undefined) ctx.bindText({ flags: { port: "8080" } });
-	 * }
-	 * ```
-	 */
-	bindText(input: BindTextInput): void;
-	bindText(input: BindTextInput, options: { readonly validate: true }): Promise<void>;
 }
 
-/** Text payload accepted by {@link ExtensionContext.bindText}. */
+/** Text payload accepted by `bindText()`. */
 export interface BindTextInput {
 	readonly args?: Readonly<Record<string, string | ReadonlyArray<string> | undefined>> | undefined;
 	readonly flags?: Readonly<Record<string, string | ReadonlyArray<string> | undefined>> | undefined;
@@ -543,7 +490,7 @@ export interface ExtensionHooks<
 	 * invocation, before every `preRun`, in `.extend()` order. Of what it returns, Core keeps only
 	 * the names the command takes that have no value yet or only their default: the command line,
 	 * an environment variable, typed `run()` input, a value bound in `setup`, and an earlier
-	 * Extension's `defaults` all win. It converts the rest as {@link ExtensionContext.bindText}
+	 * Extension's `defaults` all win. It converts the rest as `bindText()`
 	 * does, so a bad value is the `PARSE` error the same word fails with on the command line, and
 	 * a dropped value is never converted. Kept values report `bound` in `ctx.sources`.
 	 */
@@ -733,7 +680,9 @@ export interface ExtensionData<
 	readonly build?:
 		| ((ctx: ExtensionBuildContext<MetaKeys>) => Awaitable<BuildArtifacts>)
 		| undefined;
-	readonly hooks: ExtensionHooks<ExtensionFlagsDef, Deps, MetaKeys>;
+	readonly hooks: ExtensionHooks<ExtensionFlagsDef, Deps, MetaKeys> & {
+		readonly applyDefaults?: typeof applyDefaults;
+	};
 	/** Flag handlers keyed by the owned flag they bind to. */
 	readonly handlers: Readonly<Record<string, ExtensionHandler<ExtensionFlagsDef, Deps, MetaKeys>>>;
 	readonly _deps?: Deps;
@@ -933,10 +882,12 @@ type ExtensionHook<
 	>[Name]
 >;
 
+const setDefaults: unique symbol = /* @__PURE__ */ Symbol("crust.setDefaults");
+
 /**
  * Immutable fluent Extension authoring handle returned by {@link defineExtension}.
  * Every method returns a new handle. Collection methods (`use`, `provide`,
- * `flags`, `add`) append; lifecycle setters (`setup`, `renderer`, `defaults`, `preRun`, `noAction`,
+ * `flags`, `add`) append; lifecycle setters (`setup`, `renderer`, `preRun`, `noAction`,
  * `postRun`, `onError`, `sections`, `build`, and `handle` per flag) replace the previous callback.
  * Callbacks are typed by the declarations made before them.
  */
@@ -1028,9 +979,10 @@ export interface ExtensionBuilder<
 	renderer(
 		select: ExtensionHook<"renderer", Use, OF, MetaKeys>,
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
-	/** See {@link ExtensionHooks.defaults}. */
-	defaults(
+	/** @internal */
+	[setDefaults](
 		hook: ExtensionHook<"defaults", Use, OF, MetaKeys>,
+		apply: typeof applyDefaults,
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
 	/** See {@link ExtensionHooks.preRun}. */
 	preRun(
@@ -1075,6 +1027,21 @@ export interface ExtensionBuilder<
 	): ExtensionFactoryOf<Args, E>;
 }
 
+/** Supply defaults before validation, with the flags and Contexts declared by this builder. */
+export function withDefaults<
+	Use extends ReadonlyArray<AnyContextFactory>,
+	Provide extends ReadonlyArray<AnyContextInstance>,
+	OF extends ExtensionFlagsDef,
+	Commands extends ReadonlyArray<AnyCommandDefinition>,
+	MetaKeys extends RootMetaKey,
+	Id extends string,
+>(
+	extension: ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>,
+	hook: ExtensionHook<"defaults", NoInfer<Use>, NoInfer<OF>, NoInfer<MetaKeys>>,
+): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id> {
+	return extension[setDefaults](hook, applyDefaults);
+}
+
 interface ExtensionState extends Omit<ExtensionData, "flags"> {
 	readonly flags: ReadonlyArray<readonly [name: string, def: ExtensionFlagDef]>;
 }
@@ -1089,7 +1056,10 @@ interface ErasedExtensionBuilder {
 	add(...definitions: ReadonlyArray<AnyCommandDefinition>): ErasedExtensionBuilder;
 	setup(setup: ExtensionHooks["setup"]): ErasedExtensionBuilder;
 	renderer(renderer: ExtensionHooks["renderer"]): ErasedExtensionBuilder;
-	defaults(defaults: ExtensionHooks["defaults"]): ErasedExtensionBuilder;
+	[setDefaults](
+		defaults: ExtensionHooks["defaults"],
+		apply: typeof applyDefaults,
+	): ErasedExtensionBuilder;
 	preRun(preRun: ExtensionHooks["preRun"]): ErasedExtensionBuilder;
 	handle(
 		flag: string,
@@ -1228,8 +1198,8 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 		setup: (setup: ExtensionHooks["setup"]) => next({ hooks: { ...state.hooks, setup } }),
 		renderer: (renderer: ExtensionHooks["renderer"]) =>
 			next({ hooks: { ...state.hooks, renderer } }),
-		defaults: (defaults: ExtensionHooks["defaults"]) =>
-			next({ hooks: { ...state.hooks, defaults } }),
+		[setDefaults]: (defaults: ExtensionHooks["defaults"], apply: typeof applyDefaults) =>
+			next({ hooks: { ...state.hooks, defaults, applyDefaults: apply } }),
 		preRun: (preRun: ExtensionHooks["preRun"]) => next({ hooks: { ...state.hooks, preRun } }),
 		handle: (flag: string, run: ExtensionHandler["run"], options: ExtensionHandleOptions = {}) => {
 			// A dynamic flag record hides its names from the types.

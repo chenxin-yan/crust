@@ -122,8 +122,8 @@ for (const input of [{ args: { mode: "safe" }, flags: { format: "safe" } }, { ar
 			source: EXTENSION_ENTRY_SOURCE,
 			target: "bun",
 			define: { __CRUST_BUILT__: "true" },
-			// The keys `.owns()` refuses because a snapshot sets them itself.
-			absent: ['"inherited","toJSON"'],
+			// A hook without binding does not need the structured-input parser.
+			absent: ['"inherited","toJSON"', "Expected an occurrence array", "after omitted argument"],
 		});
 		const result = spawnSync("bun", [path], { encoding: "utf8", timeout: 30_000 });
 		expect(result.stderr).toBe("");

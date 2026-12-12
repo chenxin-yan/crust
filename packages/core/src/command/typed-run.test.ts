@@ -5,6 +5,7 @@ import { lineSink, unwrap } from "../../tests/helpers.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { Extension } from "../api/extension.ts";
 import { Crust, defineCommand } from "./crust.ts";
+import { bindInput } from "./input-binding.ts";
 import { run, at } from "./run-invocation.ts";
 import type { RunOutcome } from "./typed-run.ts";
 
@@ -242,7 +243,7 @@ function taskRunner() {
 		.flags({ bind: { type: "boolean" } })
 		.preRun((ctx) => {
 			if (ctx.flags.bind) {
-				ctx.bindInput({ args: { extra: ["--bound"] } });
+				bindInput(ctx, { args: { extra: ["--bound"] } });
 			}
 		});
 	const app = new Crust("mono").extend(binder).add(

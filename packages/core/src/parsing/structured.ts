@@ -355,7 +355,7 @@ function reboundSources(
 }
 
 /**
- * Bind structured input over a parse result, as `ExtensionContext.bindInput` and `bindText` do.
+ * Bind structured input over a parse result, as `bindInput` and `bindText` do.
  * Values given on argv win; every other supplied key replaces the environment value,
  * default, typed `run()` value, or earlier bound value, converted as {@link parseStructured}
  * converts it. Supplied keys that argv already gave are dropped first, so their values are never

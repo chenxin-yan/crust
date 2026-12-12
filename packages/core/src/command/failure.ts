@@ -1,5 +1,6 @@
 import { contextRuntimeIn, emptyContextBag } from "../api/context-keys.ts";
-import type { BindTextInput, ExtensionSetupContext } from "../api/extension.ts";
+import { bindings } from "../api/extension-keys.ts";
+import type { ExtensionSetupContext } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
 import { recoverArgvFlags, sourceRecord } from "../parsing/parser.ts";
@@ -113,17 +114,6 @@ export function describeFailure(error: CaughtError, label = "Error"): string {
 		.join("\n");
 }
 
-function noopBindText(payload: BindTextInput): void;
-function noopBindText(payload: BindTextInput, options: { readonly validate: true }): Promise<void>;
-function noopBindText(
-	_payload: BindTextInput,
-	options?: { readonly validate?: true | undefined },
-): void | Promise<void> {
-	if (options?.validate) {
-		return Promise.resolve();
-	}
-}
-
 /** Routing or reading argv is what failed: the fallback context recovers flags, and the selector runs, for these alone. */
 function isArgvFailure(error: CaughtError): boolean {
 	return (
@@ -186,12 +176,10 @@ function unavailableExtensionContext(
 		stdin: output.io.stdin,
 		stdout: output.io.stdout,
 		stderr: output.io.stderr,
-		// No action runs after a failure this early, so there is nothing to bind.
-		bindInput() {},
-		bindText: noopBindText,
 		ctx: unavailableContext,
 		defer: (cleanup) => deferFailureCleanup(context, cleanup),
 	} satisfies ExtensionSetupContext);
+	bindings.set(context, null);
 	return context;
 }
 

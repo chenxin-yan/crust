@@ -98,7 +98,7 @@ export const applyExtensions: ExtensionRuntime = (
 	const childFlagOwners = flagOwners(false);
 	const handlers = new Map<string, BoundHandler>();
 	const setupExtensions: Array<ExtensionData> = [];
-	const defaultsExtensions: Array<ExtensionData> = [];
+	let defaults: PreparedInvocation["defaults"];
 	const preRunExtensions: Array<ExtensionData> = [];
 	const postRunExtensions: Array<ExtensionData> = [];
 	let noAction: PreparedInvocation["noAction"];
@@ -116,8 +116,9 @@ export const applyExtensions: ExtensionRuntime = (
 		if (extension.hooks.setup) {
 			setupExtensions.push(extension);
 		}
-		if (extension.hooks.defaults) {
-			defaultsExtensions.push(extension);
+		if (extension.hooks.defaults && extension.hooks.applyDefaults) {
+			defaults ??= { apply: extension.hooks.applyDefaults, hooks: [] };
+			defaults.hooks.push(extension.hooks.defaults);
 		}
 		if (extension.hooks.preRun) {
 			preRunExtensions.push(extension);
@@ -186,7 +187,7 @@ export const applyExtensions: ExtensionRuntime = (
 			noAction,
 			renderer,
 			setupExtensions,
-			defaultsExtensions,
+			defaults,
 			preRunExtensions,
 			postRunExtensions,
 			hookContexts,

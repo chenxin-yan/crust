@@ -2,6 +2,7 @@ import { PassThrough } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
 
 import {
+	bindInput,
 	run as runApp,
 	Crust,
 	CrustError,
@@ -686,7 +687,7 @@ describe("help", () => {
 
 	it("leaves a PARSE error an action throws alone when `help` was bound, not typed", async () => {
 		const binder = defineExtension("binder").setup((ctx) => {
-			ctx.bindInput({ flags: { help: true } });
+			bindInput(ctx, { flags: { help: true } });
 		});
 		const app = new Crust("app").extend(help(), binder).action(() => {
 			throw new CrustError("PARSE", "bad input");

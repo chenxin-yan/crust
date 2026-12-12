@@ -161,15 +161,17 @@ See [`ExtensionHooks`](/docs/api/types#extensionhooks) and [invocation order](/d
 
 ### Hook context
 
-Besides `args`, `flags`, `command`, `rootCommand`, and I/O, a hook's `ctx` provides `ctx.sources` (reporting `"argv"`, `"run"`, `"env"`, `"bound"`, or `"default"` per key), `ctx.bindInput()` / `ctx.bindText()`, and helpers (`commandPathOf`, `parseCommandArgv`) for inspecting other commands. See [`ExtensionContext`](/docs/api/types#extensioncontext) and [`ValueSource`](/docs/api/types#valuesource).
+Besides `args`, `flags`, `command`, `rootCommand`, and I/O, a hook's `ctx` provides `ctx.sources` (reporting `"argv"`, `"run"`, `"env"`, `"bound"`, or `"default"` per key) and helpers (`commandPathOf`, `parseCommandArgv`) for inspecting other commands. See [`ExtensionContext`](/docs/api/types#extensioncontext) and [`ValueSource`](/docs/api/types#valuesource).
 
 ### Bind values
 
-From `setup` or `preRun`, `ctx.bindInput({ args, flags })` binds structured values (like [`jsonInput()`](/docs/modules/extensions/json-input)), and `ctx.bindText({ args, flags })` binds raw text (like a prompt answer):
+Import `bindInput` or `bindText` from `@crustjs/core` and pass the hook context. From `setup` or `preRun`, `bindInput(ctx, { args, flags })` binds structured values (like [`jsonInput()`](/docs/modules/extensions/json-input)), and `bindText(ctx, { args, flags })` binds raw text (like a prompt answer):
 
 ```ts
+import { bindText, defineExtension } from "@crustjs/core";
+
 defineExtension("acme:port").preRun((ctx) => {
-  if (ctx.sources.flags.port === undefined) ctx.bindText({ flags: { port: "8080" } });
+  if (ctx.sources.flags.port === undefined) bindText(ctx, { flags: { port: "8080" } });
 });
 ```
 
@@ -177,16 +179,18 @@ Explicit argv values always win; bound values replace `env` and defaults, report
 
 ### Supply stored values
 
-Return stored values (from a config file, profile, or previous run) from `.defaults()` by argument and flag name, plus optional `hints` for required inputs the hook couldn't fill:
+Use `withDefaults(extension, hook)` to supply stored values from a config file, profile, or previous run. The hook returns values by argument and flag name, plus optional `hints` for required inputs it couldn't fill:
 
 ```ts
-defineExtension("acme:profile").defaults(async () => ({
+import { defineExtension, withDefaults } from "@crustjs/core";
+
+const profile = withDefaults(defineExtension("acme:profile"), async () => ({
   flags: { region: "eu", replicas: 3 },
   hints: { flags: { token: 'set "token" in ~/.acme/profile.json' } },
 }));
 ```
 
-`.defaults()` runs only before an action and fills only declared keys with no explicit, `env`, `run()`, or `setup`-bound value. Missing required values list `env` variables and `hints` together:
+The hook runs only before an action and fills only declared keys with no explicit, `env`, `run()`, or `setup`-bound value. Missing required values list `env` variables and `hints` together:
 
 ```sh
 $ acme deploy

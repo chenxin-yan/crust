@@ -16,6 +16,7 @@ import type { AnyCrust } from "./crust.ts";
 import type { extensionHooks } from "./dispatch.ts";
 import type { MaterializeCommandDefinition } from "./extensions-install.ts";
 import type { renderFailure } from "./failure.ts";
+import type { applyDefaults, DefaultsHook } from "./input-binding.ts";
 import { directOutput } from "./io.ts";
 import type { InvocationOutput } from "./io.ts";
 import {
@@ -84,7 +85,7 @@ export interface ExtendedInvocation {
 		| undefined;
 	/** Pre-filtered Extensions carrying each lifecycle hook, to avoid scanning every Extension per invocation. */
 	setupExtensions?: ReadonlyArray<ExtensionData>;
-	defaultsExtensions?: ReadonlyArray<ExtensionData>;
+	defaults?: { apply: typeof applyDefaults; hooks: Array<DefaultsHook> } | undefined;
 	preRunExtensions?: ReadonlyArray<ExtensionData>;
 	postRunExtensions?: ReadonlyArray<ExtensionData>;
 	/** Contexts used by Extension hooks across the application, pre-flattened once at prepare time. */

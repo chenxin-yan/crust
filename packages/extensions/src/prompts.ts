@@ -2,7 +2,7 @@
 // @crustjs/extensions/prompts — asks for missing values declared with `prompt`
 // ────────────────────────────────────────────────────────────────────────────
 
-import { CrustError, defineExtension } from "@crustjs/core";
+import { bindInput, bindText, CrustError, defineExtension } from "@crustjs/core";
 import type {
 	ArgDef,
 	ArgSnapshot,
@@ -97,7 +97,7 @@ async function ask(
 	def: ArgSnapshot | FlagSnapshot,
 	message: string,
 	list: boolean,
-	bindText: (text: string | ReadonlyArray<string> | undefined) => Promise<void>,
+	submitText: (text: string | ReadonlyArray<string> | undefined) => Promise<void>,
 	bindBoolean: (value: boolean) => void,
 ): Promise<void> {
 	if (def.type === "boolean" && !list) {
@@ -117,10 +117,10 @@ async function ask(
 			preselected !== undefined &&
 			picked.length === new Set(preselected).size &&
 			picked.every((value) => preselected.includes(value));
-		await bindText(kept ? preselected : picked);
+		await submitText(kept ? preselected : picked);
 	} else if (def.choices) {
 		const preselected = typeof def.default === "string" ? def.default : undefined;
-		await bindText(await select({ message, choices: def.choices, default: preselected }));
+		await submitText(await select({ message, choices: def.choices, default: preselected }));
 	} else if (!list && def.type !== "count" && def.type !== "exclusive") {
 		// A kept default is bound too, so a later positional argument can follow it. Its text
 		// converts back to the declared value: a `json` default is already parsed, a `url` one is
@@ -148,7 +148,7 @@ async function ask(
 				try {
 					// `undefined` binds nothing: a schema whose requiredness could not be read
 					// beforehand, such as an async one, refuses the omission here, while it can be fixed.
-					await bindText(omitted ? undefined : answer);
+					await submitText(omitted ? undefined : answer);
 				} catch (error) {
 					// `min` and `max` check supplied values, not the default: one they would refuse
 					// stays as declared.
@@ -202,8 +202,8 @@ export const prompts: ExtensionFactory = /* @__PURE__ */ (() =>
 							arg,
 							arg.prompt,
 							arg.variadic !== undefined,
-							(text) => ctx.bindText({ args: { [arg.name]: text } }, { validate: true }),
-							(value) => ctx.bindInput({ args: { [arg.name]: value } }),
+							(text) => bindText(ctx, { args: { [arg.name]: text } }, { validate: true }),
+							(value) => bindInput(ctx, { args: { [arg.name]: value } }),
 						);
 					}
 					gap ||= missing(ctx.sources.args[arg.name]);
@@ -216,8 +216,8 @@ export const prompts: ExtensionFactory = /* @__PURE__ */ (() =>
 						flag,
 						flag.prompt,
 						flag.multiple === true,
-						(text) => ctx.bindText({ flags: { [name]: text } }, { validate: true }),
-						(value) => ctx.bindInput({ flags: { [name]: value } }),
+						(text) => bindText(ctx, { flags: { [name]: text } }, { validate: true }),
+						(value) => bindInput(ctx, { flags: { [name]: value } }),
 					);
 				}
 			}),

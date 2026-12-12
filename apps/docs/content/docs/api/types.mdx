@@ -383,7 +383,7 @@ Declared in [`api/extension.ts`](https://github.com/chenxin-yan/crust/blob/main/
 `defineExtension(id)` starts an immutable fluent definition; `defineExtension<MetaKeys>(id)` also [requires root metadata](#rootmetakey). Every method except `.factory()` returns a new frozen handle, and every handle is an `Extension` accepted by `.extend()`. There is no final build step.
 
 - Collection methods append on repeated calls. `.use()` declares Contexts the hooks consume; every command parses the flags they own. `.provide()` installs Context instances application-wide regardless of chain position; hooks see them only if also declared with `.use()`, and their flags are parsed only by the root, its inline children, and commands that `.use()` them. `.flags()` owns flags. `.add()` contributes `defineCommand()` definitions at the root.
-- Lifecycle setters replace the previous callback: `.setup()`, `.renderer()`, `.noAction()`, `.defaults()`, `.preRun()`, `.postRun()`, and `.onError()` set the [hooks](#extensionhooks); `.handle(flag, run, options)` sets the [handler](#extensionhandleoptions) for one owned flag; `.sections(snapshot)` returns [section contributions](#extensionsectioncontribution); `.build(ctx)` returns [`BuildArtifacts`](#buildartifacts) for build tooling to write.
+- Lifecycle setters replace the previous callback: `.setup()`, `.renderer()`, `.noAction()`, `withDefaults(extension, hook)`, `.preRun()`, `.postRun()`, and `.onError()` set the [hooks](#extensionhooks); `.handle(flag, run, options)` sets the [handler](#extensionhandleoptions) for one owned flag; `.sections(snapshot)` returns [section contributions](#extensionsectioncontribution); `.build(ctx)` returns [`BuildArtifacts`](#buildartifacts) for build tooling to write.
 - Each callback is typed by the declarations made before it in the chain.
 - Flag spellings are checked for collisions when the method runs, and contributed command names when the app prepares, by the [definition checks](/docs/api/crust#definition-checks).
 - `.owns(...keys)` or `.owns({ args?, flags?, commands? })` declares the keys the Extension owns among those packages add through [`ArgExtras`, `FlagExtras`, `ValueFlagExtras`, and `CommandExtras`](#argextras-flagextras-valueflagextras-and-commandextras); repeated calls append. The object form scopes each key to specific surfaces and accepts a validator callback or `{ validate?, shared?: true }`. It refuses `toJSON`, `inputSchema`, `extension`, and `inherited` with a `DEFINITION` error (`reserved-name`). Two Extensions claiming the same key on the same surface fail with `duplicate-owner` unless both set `shared: true`, and a definition that sets a key no installed Extension owns on that surface fails preparation with `unowned-key`, all during the definition checks.
@@ -425,6 +425,13 @@ Dynamic or conditional records do not claim typed ownership of hook values. An o
 
 `args` and `flags` hold the current pre-validation bound values (parsed from argv, or supplied via structured `run()` input, `bindInput`, or `bindText`); `flags` types the Extension's owned flags and those of Contexts the hooks `.use()`, each possibly `undefined`. Hooks do not change Command Action types. `parseCommandArgv` returns `args` and `flags` as `CommandValues` (`Readonly<Record<string, unknown>>`), so narrow each value you read.
 
+Import these helpers from `@crustjs/core`. Pass the original hook context, not a copy.
+
+- `bindInput(ctx, input)` binds structured values using the same conversion as `run()`.
+- `bindText(ctx, input)` converts text as argv would. Pass `{ validate: true }` as a third argument and await it to validate supplied values against their schemas before committing. A rejected binding leaves the input unchanged.
+
+Both helpers update the values and sources that subsequent hooks and the action see. Explicit argv wins. Neither helper changes which flag handler runs. After a routing or argv syntax failure there is no input to bind, so both are no-ops. See [Bind values](/docs/guide/extensions#bind-values).
+
 ### `ValueSource`
 
 `"argv" | "run" | "env" | "bound" | "default"`: where an argument's or flag's current value came from, as reported live by [`ExtensionContext.sources`](#extensioncontext) (keyed by argument name and canonical flag name; absent when no source gave a value). In `onError` after a routing or argv syntax failure, `args` is empty and `flags` reports `argv` for each flag the command line gave whose value converts.
@@ -457,7 +464,7 @@ See [invocation order](/docs/api/crust#invocation-order) for the full lifecycle 
   name="ExtensionDefaults"
 />
 
-What a [`defaults`](#extensionhooks) hook returns: values by argument name (`args`) and canonical flag name (`flags`), as the text typed on the command line.
+What the hook passed to [`withDefaults(extension, hook)`](/docs/guide/extensions#supply-stored-values) returns: values by argument name (`args`) and canonical flag name (`flags`), as the text typed on the command line.
 
 `hints` maps the same names to other ways to provide a value the hook could not supply: one lowercase step or a list, such as `set "region" in acme.config.json` or `run "acme login"`. Crust shows them only in the `VALIDATION` error for a required argument or flag that is still missing, after a step for the flag's `env` variables. One step follows `You can also`; two or more are listed one per line:
 

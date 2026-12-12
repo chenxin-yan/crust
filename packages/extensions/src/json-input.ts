@@ -1,4 +1,4 @@
-import { CrustError, defineExtension } from "@crustjs/core";
+import { bindInput, CrustError, defineExtension } from "@crustjs/core";
 import type { ExtensionContext, ExtensionFactory, NoKeys } from "@crustjs/core";
 import { expandHome } from "@crustjs/utils/path";
 
@@ -99,7 +99,7 @@ export const jsonInput: ExtensionFactory<[], NoKeys, [], typeof inputFlags> = /*
 					const supplied = Object.fromEntries(
 						Object.entries(values).filter(([name]) => !given.has(name)),
 					);
-					context.bindInput(parseCommandInput(context.command, supplied));
+					bindInput(context, parseCommandInput(context.command, supplied));
 				})();
 			}),
 	))();

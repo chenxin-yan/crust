@@ -149,7 +149,7 @@ export async function applySchemas<A extends ArgsDef = ArgsDef, F extends FlagsD
  * Validate Standard Schemas only for the arguments and flags named in `payload` that argv did
  * not give: binding drops those keys, so their values keep their usual check. A key named with
  * `undefined` is checked as it stands, unset or at its default.
- * Used by `ExtensionContext.bindText(payload, { validate: true })` so interactive prompts can
+ * Used by `bindText(context, payload, { validate: true })` so interactive prompts can
  * validate a single field's schema inline before committing the value.
  *
  * @throws {CrustError} `VALIDATION` with the schema's issues when any named field fails

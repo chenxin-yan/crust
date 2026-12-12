@@ -8,7 +8,7 @@ import type { Extension as PublicExtension } from "../index.ts";
 import type { CommandSection } from "../types.ts";
 import { defineContext } from "./context.ts";
 import type { AnyContextFactory } from "./context.ts";
-import { defineExtension } from "./extension.ts";
+import { defineExtension, withDefaults } from "./extension.ts";
 import type {
 	AnyExtension,
 	UseSource,
@@ -376,9 +376,9 @@ function _handleCallbacks() {
 	owned.onError(() => true);
 	owned.onError((_error, ctx) => () => ctx.stderr("failed"));
 	// @ts-expect-error defaults returns values by name.
-	owned.defaults(() => ["fast"]);
+	withDefaults(owned, () => ["fast"]);
 	// @ts-expect-error A value is text, a number, or a boolean, as typed on the command line.
-	owned.defaults(() => ({ flags: { mode: { fast: true } } }));
+	withDefaults(owned, () => ({ flags: { mode: { fast: true } } }));
 	owned.setup(({ defer, flags }) => {
 		type _preview = Expect<Equal<typeof flags.preview, boolean | undefined>>;
 		defer(() => {});
@@ -452,7 +452,7 @@ function _hookFlagsAreTheOwnedAndUsedContextFlags() {
 		.flags({ level: { type: "string", choices: ["info", "warn"], default: "info" } })
 		.setup(({ flags }) => flags.level);
 	const plain = defineContext("plain").setup(() => "plain");
-	defineExtension("test:hook-flags")
+	const extension = defineExtension("test:hook-flags")
 		.use(settings, plain)
 		.flags({ trace: { type: "boolean", default: false } })
 		.preRun(async ({ flags, ctx }) => {
@@ -468,17 +468,16 @@ function _hookFlagsAreTheOwnedAndUsedContextFlags() {
 		.handle("trace", (ctx) => {
 			// @ts-expect-error -- handlers run before validation too
 			const _ctxSettings = ctx.ctx.settings;
-		})
-		.defaults(async ({ flags, ctx }) => {
-			type _level = Expect<Equal<typeof flags.level, "info" | "warn" | undefined>>;
-			// @ts-expect-error -- defaults run before validation too
-			const _ctxSettings2 = ctx.settings;
-			const _plain: string = await ctx.plain;
-			return { flags: { level: "warn", trace: true, tags: ["a", 1] }, args: { name: undefined } };
-		})
-		.postRun(async ({ ctx }) => {
-			const _level: "info" | "warn" = await ctx.settings;
 		});
+	withDefaults(extension, async ({ flags, ctx }) => {
+		type _level = Expect<Equal<typeof flags.level, "info" | "warn" | undefined>>;
+		// @ts-expect-error -- defaults run before validation too
+		const _ctxSettings2 = ctx.settings;
+		const _plain: string = await ctx.plain;
+		return { flags: { level: "warn", trace: true, tags: ["a", 1] }, args: { name: undefined } };
+	}).postRun(async ({ ctx }) => {
+		const _level: "info" | "warn" = await ctx.settings;
+	});
 }
 
 // A same-id registration that drops a flag removes it from every typed view.

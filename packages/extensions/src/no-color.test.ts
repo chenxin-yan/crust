@@ -1,4 +1,4 @@
-import { Crust, defineExtension } from "@crustjs/core";
+import { bindInput, Crust, defineExtension } from "@crustjs/core";
 import { createPlainStyle } from "@crustjs/style";
 import { captureExecute } from "@crustjs/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -161,7 +161,7 @@ describe("noColor", () => {
 			() => () => void seen.push(process.env.NO_COLOR),
 		);
 		const binding = defineExtension("binding").setup((ctx) => {
-			ctx.bindInput({ flags: { color: false } });
+			bindInput(ctx, { flags: { color: false } });
 			throw new Error("setup failed");
 		});
 		const app = new Crust("app").extend(binding, noColor(), observer).action(() => {});
