@@ -43,7 +43,7 @@ importers:
         version: 2.7.0
       clipanion:
         specifier: 4.0.0-rc.4
-        version: 4.0.0-rc.4(typanion@3.8.0)
+        version: 4.0.0-rc.4(typanion@3.14.0)
       commander:
         specifier: 15.1.0
         version: 15.1.0
@@ -57,8 +57,8 @@ importers:
         specifier: 1.8.1
         version: 1.8.1
       typanion:
-        specifier: 3.8.0
-        version: 3.8.0
+        specifier: 3.14.0
+        version: 3.14.0
       yargs:
         specifier: 18.2.1
         version: 18.2.1
@@ -470,8 +470,8 @@ packages:
   tokenx@1.6.0:
     resolution: {integrity: sha512-CKTjk345ajvBAUp5xUI9a5KKN0zU0lBueVHQbCskH1Hp6WkUKsPW2qGCYNs0pxNyfzxfo+IIjdt2W4sMbw/qBw==}
 
-  typanion@3.8.0:
-    resolution: {integrity: sha512-r9rEMpvF4pnu2DuYuC//ctH7I83bdx+Psvi1GO68w4942OmFiH56+5YS9vsEe2+9ipFPOnBHW0Z2z5/nGz5jTg==}
+  typanion@3.14.0:
+    resolution: {integrity: sha512-ZW/lVMRabETuYCd9O9ZvMhAh8GslSqaUjxmK/JLPCh6l73CvLBiuXswj/+7LdnWOgYsQ130FqLzFz5aGT4I3Ug==}
 
   type-fest@0.21.3:
     resolution: {integrity: sha512-t0rzBq87m3fVcduHDUFhKmyyX+9eo6WQjZvf51Ea/M0Q7+T374Jp1aUiyUl0GKxp8M/OETVHSDvmkyPgvX+X2w==}
@@ -689,9 +689,9 @@ snapshots:
 
   cli-spinners@2.9.2: {}
 
-  clipanion@4.0.0-rc.4(typanion@3.8.0):
+  clipanion@4.0.0-rc.4(typanion@3.14.0):
     dependencies:
-      typanion: 3.8.0
+      typanion: 3.14.0
 
   cliui@9.0.1:
     dependencies:
@@ -820,7 +820,7 @@ snapshots:
 
   tokenx@1.6.0: {}
 
-  typanion@3.8.0: {}
+  typanion@3.14.0: {}
 
   type-fest@0.21.3: {}
 
