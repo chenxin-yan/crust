@@ -1,19 +1,17 @@
 //#region run
 // @types: bun
+// ---cut---
 import { expect, test } from "bun:test";
 
-import { run as runApp, Crust } from "@crustjs/core";
-import { input } from "@crustjs/prompts";
-import { captureExecute, withEnv } from "@crustjs/testing";
-import { runInteractive } from "@crustjs/testing/interactive";
-// ---cut---
+import { Crust, run } from "@crustjs/core";
+
 const app = new Crust("app").action(({ stdout }) => {
 	stdout("first\nsecond");
 	return 3;
 });
 
 test("returns output and the action result", async () => {
-	const outcome = await runApp(app, []);
+	const outcome = await run(app, []);
 	//    ^?
 
 	expect(outcome.stdout).toBe("first\nsecond\n");
@@ -27,6 +25,8 @@ test("returns output and the action result", async () => {
 //#endregion
 
 //#region env
+import { captureExecute, withEnv } from "@crustjs/testing";
+
 const whoami = new Crust("whoami")
 	.flags({ token: { type: "string", env: "APP_TOKEN" } })
 	.action(({ flags, stdout }) => {
@@ -42,7 +42,7 @@ test("reads its token from the environment the test sets", async () => {
 		exitCode: 0,
 	});
 	// A typed run() keeps its typed result inside withEnv().
-	const outcome = await withEnv({ APP_TOKEN: "t0ken" }, () => runApp(whoami, []));
+	const outcome = await withEnv({ APP_TOKEN: "t0ken" }, () => run(whoami, []));
 	expect(outcome).toMatchObject({ status: "completed", result: "t0ken" });
 });
 //#endregion
@@ -59,18 +59,21 @@ test("captures terminal errors", async () => {
 //#endregion
 
 //#region interactive
+import { input } from "@crustjs/prompts";
+import { runInteractive } from "@crustjs/testing/interactive";
+
 const greeting = new Crust("greet").action(async ({ stderr }) => {
 	const name = await input({ message: "Name?" });
 	stderr(`Hello, ${name}!`);
 });
 
 test("drives a prompt", async () => {
-	const run = runInteractive(greeting, []);
-	await run.waitFor(/Name\?/);
-	run.type("Ada");
-	run.keys("return");
+	const session = runInteractive(greeting, []);
+	await session.waitFor(/Name\?/);
+	session.type("Ada");
+	session.keys("return");
 
-	expect(await run.done).toEqual({ stdout: "", stderr: "Hello, Ada!\n", exitCode: 0 });
-	expect(run.screen()).toContain("Name? Ada");
+	expect(await session.done).toEqual({ stdout: "", stderr: "Hello, Ada!\n", exitCode: 0 });
+	expect(session.screen()).toContain("Name? Ada");
 });
 //#endregion

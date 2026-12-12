@@ -192,7 +192,7 @@ type AnyCrustError = { [C in CrustErrorCode]: CrustError<C> }[CrustErrorCode];
  *
  * @example
  * ```ts
- * import { CrustError } from "@crustjs/core";
+ * import { CrustError, run } from "@crustjs/core";
  *
  * const outcome = await run(app, ["deploy"], { args: { target: "prod" } });
  * if (outcome.status === "failed") {

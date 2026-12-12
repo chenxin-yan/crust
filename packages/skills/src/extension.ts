@@ -21,6 +21,7 @@ import {
 	SKILLS_ARTIFACT,
 	SkillSourceUnavailableError,
 	loadPackagedSkills,
+	packagedSkillEntries,
 	readSkillFrontmatter,
 } from "./source.ts";
 import type { PackagedSkill } from "./source.ts";
@@ -33,14 +34,14 @@ const SKILLS_SECTION_TITLE = "Agent skills";
  * Whether some packaged skill's shared link is a link whose target is gone, the only state
  * auto-repair acts on. It lists the packaged directory's names and reads no `SKILL.md`, so
  * ordinary commands with healthy or absent links stay cheap and synchronous without loading
- * the heavy skills runtime. A failed read answers `true`, so the full check reports it.
+ * the skills runtime. Unexpected read failures go through the full check for reporting.
  */
 function hasBrokenSharedLink(scopes: ReadonlyArray<Scope>): boolean {
-	const { existsSync, lstatSync, readdirSync } = process.getBuiltinModule("node:fs");
+	const { existsSync, lstatSync } = process.getBuiltinModule("node:fs");
 	const pathModule = process.getBuiltinModule("node:path");
 	try {
-		const names = readdirSync(artifactPath(SKILLS_ARTIFACT), { withFileTypes: true }).flatMap(
-			(entry) => (entry.isDirectory() ? [entry.name] : []),
+		const names = packagedSkillEntries(artifactPath(SKILLS_ARTIFACT)).flatMap((entry) =>
+			entry.isDirectory() ? [entry.name] : [],
 		);
 		return scopes.some((scope) =>
 			names.some((name) => {
@@ -50,8 +51,8 @@ function hasBrokenSharedLink(scopes: ReadonlyArray<Scope>): boolean {
 				);
 			}),
 		);
-	} catch {
-		return true;
+	} catch (error) {
+		return !(error instanceof SkillSourceUnavailableError);
 	}
 }
 
