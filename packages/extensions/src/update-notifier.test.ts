@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { Crust, defineCommand } from "@crustjs/core";
+import { run as runApp, Crust, defineCommand } from "@crustjs/core";
 import { stateDir } from "@crustjs/store";
 import { captureExecute } from "@crustjs/testing";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
@@ -480,10 +480,12 @@ describe("updateNotifier post-run hook", () => {
 					built.push(name);
 					return c.action(() => {});
 				});
-			const outcome = await new Crust(pkgName, { version: "1.0.0" })
-				.extend(updateNotifier({ packageName: pkgName }))
-				.add(command("a"), command("b"))
-				.run(["a"]);
+			const outcome = await runApp(
+				new Crust(pkgName, { version: "1.0.0" })
+					.extend(updateNotifier({ packageName: pkgName }))
+					.add(command("a"), command("b")),
+				["a"],
+			);
 
 			expect(outcome).toMatchObject({ status: "completed" });
 			expect(built).toEqual(["a"]);

@@ -1,4 +1,4 @@
-import { Crust, defineExtension } from "@crustjs/core";
+import { run, Crust, defineExtension } from "@crustjs/core";
 import { help } from "@crustjs/extensions";
 
 const signedIn = false;
@@ -17,5 +17,5 @@ const app = new Crust("app")
 	.extend(help({ command: true }), requireLogin)
 	.command("deploy", (deploy) => deploy.action(() => {}));
 
-console.log((await app.run(["help"], { args: { command: ["deploy"] } })).status); // => "completed"
-console.log((await app.run(["deploy"])).status); // => "failed"
+console.log((await run(app, ["help"], { args: { command: ["deploy"] } })).status); // => "completed"
+console.log((await run(app, ["deploy"])).status); // => "failed"

@@ -1,4 +1,11 @@
-import { Crust, CrustError, defineContext, defineExtension, errorDetails } from "@crustjs/core";
+import {
+	run,
+	Crust,
+	CrustError,
+	defineContext,
+	defineExtension,
+	errorDetails,
+} from "@crustjs/core";
 import type { AnyCrust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
@@ -373,7 +380,7 @@ describe("json", () => {
 			/^--json: the command result is not JSON data/,
 		);
 
-		const ran = await app.run([], { flags: { json: true } });
+		const ran = await run(app, [], { flags: { json: true } });
 		expect(ran).toMatchObject({ status: "failed", stdout: "", stderr: "working\n" });
 		if (ran.status !== "failed" || !(ran.error instanceof Error)) {
 			throw new Error(`Expected a failure with an Error, got ${ran.status}`);
@@ -443,7 +450,7 @@ describe("json", () => {
 			stderr: '{"message":"dispose"}\n',
 			exitCode: 1,
 		});
-		expect(await app.run([], { flags: { json: true } })).toMatchObject({
+		expect(await run(app, [], { flags: { json: true } })).toMatchObject({
 			status: "failed",
 			stdout: '{"ok":true}\n',
 			stderr: "",
@@ -568,7 +575,7 @@ describe("json", () => {
 				stderr: "",
 				exitCode: 0,
 			});
-			expect(await app.run([], { flags: { json: true } })).toEqual({
+			expect(await run(app, [], { flags: { json: true } })).toEqual({
 				status: "completed",
 				result: { id: 7 },
 				exitCode: 0,
@@ -754,7 +761,7 @@ describe("json", () => {
 				throw failure;
 			});
 
-			expect(await app.run([], { flags: { json: true } })).toEqual({
+			expect(await run(app, [], { flags: { json: true } })).toEqual({
 				status: "failed",
 				error: failure,
 				exitCode: 1,
@@ -1070,7 +1077,7 @@ describe("json", () => {
 				throw failure;
 			});
 
-			expect(await app.run([], { flags: { json: true } })).toEqual({
+			expect(await run(app, [], { flags: { json: true } })).toEqual({
 				status: "failed",
 				error: failure,
 				exitCode: 1,
@@ -1083,7 +1090,7 @@ describe("json", () => {
 
 	it("captures the result on stdout under run() and leaves failures to outcome.error", async () => {
 		const ok = appReturning(() => [1, 2]);
-		expect(await ok.run([], { flags: { json: true } })).toEqual({
+		expect(await run(ok, [], { flags: { json: true } })).toEqual({
 			status: "completed",
 			result: [1, 2],
 			exitCode: 0,
@@ -1095,7 +1102,7 @@ describe("json", () => {
 		const failing = appReturning(() => {
 			throw failure;
 		});
-		expect(await failing.run([], { flags: { json: true } })).toEqual({
+		expect(await run(failing, [], { flags: { json: true } })).toEqual({
 			status: "failed",
 			error: failure,
 			exitCode: 2,

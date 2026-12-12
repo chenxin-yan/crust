@@ -27,6 +27,7 @@ import { Crust, defineCommand } from "./crust.ts";
 import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "./crust.ts";
 import type { CommandGroupBuilder } from "./group.ts";
 import { unknownCommand } from "./router.ts";
+import { run as runApp } from "./run-invocation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
 /**
@@ -132,7 +133,7 @@ describe("Crust .flags()", () => {
 				received = flags;
 			});
 
-		await unwrap(app.run([], { flags: { first: true, second: "value" } }));
+		await unwrap(runApp(app, [], { flags: { first: true, second: "value" } }));
 		expect(received).toEqual({ first: true, second: "value" });
 		expect((await app.snapshot()).flags).toEqual({
 			first: { type: "boolean", negatable: false },
@@ -168,7 +169,7 @@ describe("Crust .flags() records", () => {
 		expect((await app.snapshot()).flags).toEqual({
 			out: { type: "string", short: "o", negatable: false },
 		});
-		await unwrap(app.run([], { flags: { out: "value" } }));
+		await unwrap(runApp(app, [], { flags: { out: "value" } }));
 	});
 
 	it("ignores symbol definitions in Context setup and Extension hooks", async () => {
@@ -190,13 +191,15 @@ describe("Crust .flags() records", () => {
 				seen.push(Reflect.ownKeys(flags));
 			});
 		await unwrap(
-			new Crust("test")
-				.provide(context())
-				.extend(extension)
-				.action(async ({ ctx }) => {
-					await ctx.symbols;
-				})
-				.run([]),
+			runApp(
+				new Crust("test")
+					.provide(context())
+					.extend(extension)
+					.action(async ({ ctx }) => {
+						await ctx.symbols;
+					}),
+				[],
+			),
 		);
 		expect(seen).toEqual([[], [], []]);
 	});
@@ -216,12 +219,12 @@ describe("Crust .flags() records", () => {
 				.setup(({ flags }) => flags);
 			const expected = present ? { port: 3, quiet: false } : { quiet: false };
 			await unwrap(
-				new Crust("test")
-					.extend(extension)
-					.action(({ flags }) => {
+				runApp(
+					new Crust("test").extend(extension).action(({ flags }) => {
 						expect(flags).toEqual(expected);
-					})
-					.run([]),
+					}),
+					[],
+				),
 			);
 			expect(
 				await new Crust("test")
@@ -263,7 +266,7 @@ describe("Crust .args()", () => {
 				received = args;
 			});
 
-		await unwrap(app.run([], { args: { source: "from", destination: "to" } }));
+		await unwrap(runApp(app, [], { args: { source: "from", destination: "to" } }));
 		expect(received).toEqual({ source: "from", destination: "to" });
 		expect((await app.snapshot()).args.map((arg) => arg.name)).toEqual(["source", "destination"]);
 	});
@@ -324,7 +327,7 @@ describe("command metadata", () => {
 			aliases: ["ls"],
 			hidden: true,
 		});
-		expect(await app.run(["ls"])).toMatchObject({ status: "completed", result: "listed" });
+		expect(await runApp(app, ["ls"])).toMatchObject({ status: "completed", result: "listed" });
 		const alias: ReadonlyArray<string> = ["list"];
 		expect(() => app.command("other", { aliases: alias }, (command) => command)).toThrow(
 			'Command name "other" is already registered on this command',
@@ -359,7 +362,7 @@ describe("Crust .add() with inline definitions", () => {
 			.provide(config())
 			.add(defineCommand("version", (command) => command.add(bump)));
 
-		expect(await app.run(["version", "bump"], { flags: { cwd: "x" } })).toMatchObject({
+		expect(await runApp(app, ["version", "bump"], { flags: { cwd: "x" } })).toMatchObject({
 			status: "completed",
 			result: "x",
 		});
@@ -379,11 +382,11 @@ describe("Crust .add() with inline definitions", () => {
 		);
 		const app = new Crust("cli").extend(greeting()).add(hello, hey);
 
-		expect(await app.run(["hello"], {})).toMatchObject({
+		expect(await runApp(app, ["hello"], {})).toMatchObject({
 			status: "completed",
 			result: "hi factory",
 		});
-		expect(await app.run(["hey"], {})).toMatchObject({
+		expect(await runApp(app, ["hey"], {})).toMatchObject({
 			status: "completed",
 			result: "hi instance",
 		});
@@ -411,7 +414,7 @@ describe("Crust .add() with inline definitions", () => {
 		);
 
 		const app = new Crust("cli").extend(bound).add(query);
-		expect(await app.run(["query"], {})).toMatchObject({
+		expect(await runApp(app, ["query"], {})).toMatchObject({
 			status: "completed",
 			result: "bound db",
 		});
@@ -426,7 +429,7 @@ describe("Crust .add() with inline definitions", () => {
 		);
 
 		const app = new Crust("cli").extend(copy).add(query);
-		expect(await app.run(["query"], {})).toMatchObject({ status: "completed", result: "ok" });
+		expect(await runApp(app, ["query"], {})).toMatchObject({ status: "completed", result: "ok" });
 	});
 
 	it("rejects a command that uses an Extension the application does not extend", async () => {
@@ -466,7 +469,10 @@ describe("Crust .group()", () => {
 			g.command("child", (c) => c.action(() => "ran")),
 		);
 
-		expect(await unwrap(app.run(["child"]))).toMatchObject({ status: "completed", result: "ran" });
+		expect(await unwrap(runApp(app, ["child"]))).toMatchObject({
+			status: "completed",
+			result: "ran",
+		});
 		expect(() => new NoInline("cli").group("G", (g) => g.command("child", (c) => c))).toThrow(
 			"no inline commands",
 		);
@@ -538,7 +544,7 @@ describe("Crust .extend()", () => {
 		const app = base.extend(unchecked(extension));
 
 		await app.snapshot();
-		await unwrap(app.run([]));
+		await unwrap(runApp(app, []));
 
 		expect({ preRuns, sections, setups, disposals }).toEqual({
 			preRuns: 1,
@@ -587,7 +593,7 @@ describe("Crust .extend()", () => {
 		expect(snapshot.flags.legacyProvider).toBeUndefined();
 		expect(snapshot.subCommands.current).toBeDefined();
 		expect(snapshot.subCommands.legacy).toBeUndefined();
-		await unwrap(app.run([]));
+		await unwrap(runApp(app, []));
 
 		expect(calls).toEqual(["second:sections", "second:preRun", "second:setup", "second:dispose"]);
 	});
@@ -606,7 +612,7 @@ describe("Crust .extend()", () => {
 				value = await bagOf(ctx).sharedProvider;
 			});
 
-		await unwrap(app.run([]));
+		await unwrap(runApp(app, []));
 		expect(value).toBe("A");
 	});
 
@@ -624,7 +630,7 @@ describe("Crust .extend()", () => {
 			.add(child)
 			.extend(unchecked(defineExtension("replacement-provider").provide(replacement())));
 
-		await unwrap(app.run(["child"]));
+		await unwrap(runApp(app, ["child"]));
 		expect(value).toBe("replacement");
 	});
 
@@ -661,7 +667,10 @@ describe("Crust .extend()", () => {
 		for (const candidate of replaced) {
 			await expect(candidate.snapshot()).resolves.toBeDefined();
 		}
-		expect(await addedBefore.run(["child"])).toMatchObject({ status: "completed", result: "ran" });
+		expect(await runApp(addedBefore, ["child"])).toMatchObject({
+			status: "completed",
+			result: "ran",
+		});
 	});
 
 	it("keeps a local provider override across unrelated .extend() calls", async () => {
@@ -679,10 +688,10 @@ describe("Crust .extend()", () => {
 				value = await ctx.resource;
 			});
 
-		await unwrap(app.run([], {}));
+		await unwrap(runApp(app, [], {}));
 		expect(value).toBe("local");
 		// Re-registering moves the provider after the local one.
-		await unwrap(app.extend(providing).run([], {}));
+		await unwrap(runApp(app.extend(providing), [], {}));
 		expect(value).toBe("extension");
 	});
 
@@ -714,9 +723,15 @@ describe("Crust .extend()", () => {
 				return value.toUpperCase();
 			});
 
-		expect(await app.run([])).toMatchObject({ status: "completed", result: "EXTENSION" });
-		expect(await app.run(["upper"])).toMatchObject({ status: "completed", result: "EXTENSION" });
-		expect(await app.run(["before"])).toMatchObject({ status: "completed", result: "extension" });
+		expect(await runApp(app, [])).toMatchObject({ status: "completed", result: "EXTENSION" });
+		expect(await runApp(app, ["upper"])).toMatchObject({
+			status: "completed",
+			result: "EXTENSION",
+		});
+		expect(await runApp(app, ["before"])).toMatchObject({
+			status: "completed",
+			result: "extension",
+		});
 		const titles = (await app.snapshot()).meta.sections?.map(({ title }) => title);
 		expect(titles).toEqual(["Remote"]);
 	});
@@ -978,22 +993,22 @@ describe("Extension named hooks", () => {
 		});
 
 		await unwrap(
-			new Crust("cli")
-				.extend(first, second)
-				.action(() => {})
-				.run([]),
+			runApp(
+				new Crust("cli").extend(first, second).action(() => {}),
+				[],
+			),
 		);
 		expect(outcomes).toEqual(["second:completed", "first:completed"]);
 
 		outcomes.length = 0;
 		await expect(
 			unwrap(
-				new Crust("cli")
-					.extend(first, second)
-					.action(() => {
+				runApp(
+					new Crust("cli").extend(first, second).action(() => {
 						throw new Error("boom");
-					})
-					.run([]),
+					}),
+					[],
+				),
 			),
 		).rejects.toThrow("boom");
 		expect(outcomes).toEqual(["second:failed", "first:failed"]);
@@ -1003,10 +1018,11 @@ describe("Extension named hooks", () => {
 			.flags({ stop: { type: "boolean" } })
 			.handle("stop", () => {});
 		await unwrap(
-			new Crust("cli")
-				.extend(first, gate, second)
-				.action(() => {})
-				.run([], { flags: { stop: true } }),
+			runApp(
+				new Crust("cli").extend(first, gate, second).action(() => {}),
+				[],
+				{ flags: { stop: true } },
+			),
 		);
 		expect(outcomes).toEqual(["second:handled", "first:handled"]);
 	});
@@ -1018,9 +1034,9 @@ describe("Extension named hooks", () => {
 		);
 		const app = new Crust("cli").extend(observer).action(async () => ({ id: 7 }));
 
-		await unwrap(app.run([]));
+		await unwrap(runApp(app, []));
 		expect(await app.execute({ argv: [] })).toBe(0);
-		await unwrap(new Crust("cli").extend(observer).run([]));
+		await unwrap(runApp(new Crust("cli").extend(observer), []));
 
 		expect(outcomes).toEqual([
 			{ status: "completed", result: { id: 7 } },
@@ -1063,7 +1079,7 @@ describe("Extension named hooks", () => {
 		});
 		const app = new Crust("cli").extend(asking, gate).action(() => void order.push("action"));
 
-		expect(await app.run([])).toMatchObject({
+		expect(await runApp(app, [])).toMatchObject({
 			status: "failed",
 			error: { message: "not logged in" },
 		});
@@ -1189,7 +1205,7 @@ describe("Extension named hooks", () => {
 
 		it("keeps typed run() positionals that precede a replaced one", async () => {
 			const { app, received } = bindingApp({ args: { target: "new" } });
-			await unwrap(app.run([], { args: { source: "src", target: "old" } }));
+			await unwrap(runApp(app, [], { args: { source: "src", target: "old" } }));
 			expect(received).toMatchObject([{ args: { source: "src", target: "new" } }]);
 		});
 
@@ -1200,13 +1216,15 @@ describe("Extension named hooks", () => {
 			};
 			const { app, execute, received } = bindingApp({ args: { target: "new" } });
 			expect(await execute([])).toEqual({ exitCode: 2, stderr: `Error: ${gap.message}` });
-			await expect(app.run([])).resolves.toMatchObject({ status: "failed", error: gap });
+			await expect(runApp(app, [])).resolves.toMatchObject({ status: "failed", error: gap });
 			expect(received).toEqual([]);
 		});
 
 		it("replaces typed run() input, which has no argv-explicit values", async () => {
 			const { app, received } = bindingApp({ flags: { name: "json" }, args: { source: "json" } });
-			await unwrap(app.run([], { args: { source: "typed" }, flags: { name: "typed", port: 2 } }));
+			await unwrap(
+				runApp(app, [], { args: { source: "typed" }, flags: { name: "typed", port: 2 } }),
+			);
 			expect(received).toMatchObject([
 				{ args: { source: "json" }, flags: { name: "json", port: 2 } },
 			]);
@@ -1262,7 +1280,7 @@ describe("Extension named hooks", () => {
 			const app = new Crust("cli")
 				.extend(gate, binder)
 				.action(({ flags }) => void order.push(`action stop=${flags.stop}`));
-			await unwrap(app.run([]));
+			await unwrap(runApp(app, []));
 			expect(order).toEqual(["preRun stop=true", "action stop=true"]);
 		});
 
@@ -1276,8 +1294,8 @@ describe("Extension named hooks", () => {
 					.extend(...extensions)
 					.action(({ args, flags }) => ({ args, flags }));
 			const both = { args: { source: "a" }, flags: { name: "json", port: 1 } };
-			expect(await app(first, second).run([])).toMatchObject({ result: both });
-			expect(await app(second, first).run([])).toMatchObject({ result: both });
+			expect(await runApp(app(first, second), [])).toMatchObject({ result: both });
+			expect(await runApp(app(second, first), [])).toMatchObject({ result: both });
 		});
 
 		it("gives the routing-failure onError context a no-op bindInput", async () => {
@@ -1437,7 +1455,7 @@ describe("Extension named hooks", () => {
 					defineExtension("text").preRun((ctx) => ctx.bindText({ flags: { host: "example.com" } })),
 				)
 				.action(({ flags }) => flags);
-			expect(await app.run([])).toMatchObject({ result: { port: 80, host: "example.com" } });
+			expect(await runApp(app, [])).toMatchObject({ result: { port: 80, host: "example.com" } });
 		});
 
 		it("refuses a count flag, which has no text form, and a word where a list belongs", async () => {
@@ -1480,7 +1498,7 @@ describe("Extension named hooks", () => {
 					}),
 				)
 				.action(({ flags }) => flags.name);
-			expect(await app.run([])).toMatchObject({ status: "completed", result: "abc" });
+			expect(await runApp(app, [])).toMatchObject({ status: "completed", result: "abc" });
 			expect(seen).toEqual([{ name: undefined }, undefined, { name: "abc" }, "bound"]);
 		});
 
@@ -1503,7 +1521,7 @@ describe("Extension named hooks", () => {
 					}),
 				)
 				.action(() => {});
-			await app.run([]);
+			await runApp(app, []);
 			expect(sources).toEqual([undefined]);
 		});
 
@@ -1521,7 +1539,7 @@ describe("Extension named hooks", () => {
 					}),
 				)
 				.action(({ flags }) => flags);
-			expect(await app.run([])).toMatchObject({ result: { a: "one", b: "two", c: "three" } });
+			expect(await runApp(app, [])).toMatchObject({ result: { a: "one", b: "two", c: "three" } });
 		});
 
 		it("with { validate: true }, checks only the keys argv did not give, an omitted one included", async () => {
@@ -1591,7 +1609,7 @@ describe("Extension named hooks", () => {
 					}),
 				)
 				.action(({ flags }) => flags);
-			expect(await app.run([])).toMatchObject({ result: { id: "CHECKED", other: "x" } });
+			expect(await runApp(app, [])).toMatchObject({ result: { id: "CHECKED", other: "x" } });
 			expect(parses).toBe(1);
 		});
 	});
@@ -1604,7 +1622,7 @@ describe("Extension named hooks", () => {
 					flags: { region: "eu", replicas: 3, force: true, tags: ["a", "b"], label: undefined },
 				}),
 			);
-			expect(await app.run([])).toMatchObject({
+			expect(await runApp(app, [])).toMatchObject({
 				status: "completed",
 				result: {
 					args: { service: "api" },
@@ -1636,12 +1654,12 @@ describe("Extension named hooks", () => {
 			}
 			// A default is no value given: the stored value replaces it.
 			const typed = { args: { service: "web" }, flags: { region: "us", force: false } };
-			expect(await app.run([], typed)).toMatchObject({
+			expect(await runApp(app, [], typed)).toMatchObject({
 				status: "failed",
 				error: { code: "PARSE", message: "Expected a number for --replicas." },
 			});
 			expect(
-				await app.run([], {
+				await runApp(app, [], {
 					args: { service: "web" },
 					flags: { region: "us", replicas: 2, force: false },
 				}),
@@ -1666,16 +1684,16 @@ describe("Extension named hooks", () => {
 			const app = new Crust("cli")
 				.extend(gate, source("a"), configure, source("b"))
 				.action(() => void order.push("action"));
-			await unwrap(app.run([]));
+			await unwrap(runApp(app, []));
 			expect(order).toEqual(["setup", "defaults a", "defaults b", "preRun", "action"]);
 
 			order.length = 0;
-			await unwrap(app.run([], { flags: { info: true } }));
+			await unwrap(runApp(app, [], { flags: { info: true } }));
 			expect(order).toEqual(["setup", "info"]);
 
 			order.length = 0;
 			const fallback = defineExtension("fallback").noAction(() => void order.push("noAction"));
-			await unwrap(new Crust("cli").extend(source("a"), fallback).run([]));
+			await unwrap(runApp(new Crust("cli").extend(source("a"), fallback), []));
 			expect(order).toEqual(["noAction"]);
 		});
 
@@ -1690,7 +1708,7 @@ describe("Extension named hooks", () => {
 					.args({ name: "src", type: "string" }, { name: "dst", type: "string" })
 					.extend(...extensions)
 					.action(({ args }) => args);
-				expect(await app.run([])).toMatchObject({
+				expect(await runApp(app, [])).toMatchObject({
 					status: "completed",
 					result: { src: "a.txt", dst: "b.txt" },
 				});
@@ -1700,7 +1718,7 @@ describe("Extension named hooks", () => {
 				.args({ name: "src", type: "string" }, { name: "dst", type: "string" })
 				.extend(target)
 				.action(({ args }) => args);
-			expect(await gap.run([])).toMatchObject({ status: "failed" });
+			expect(await runApp(gap, [])).toMatchObject({ status: "failed" });
 		});
 
 		it("keeps a positional a later hook binds itself, whichever is listed first", async () => {
@@ -1716,17 +1734,17 @@ describe("Extension named hooks", () => {
 					.args({ name: "src", type: "string" })
 					.extend(...extensions)
 					.action(({ args }) => args);
-				expect(await app.run([])).toMatchObject({ result: { src: "direct" } });
+				expect(await runApp(app, [])).toMatchObject({ result: { src: "direct" } });
 			}
 		});
 
 		it("keeps the first listed of two Extensions that supply one value", async () => {
 			const profile = supplying("profile", { flags: { region: "eu", label: "profile" } });
 			const lastUsed = supplying("last-used", { flags: { region: "ap", replicas: 5 } });
-			expect(await defaultsApp(profile, lastUsed).app.run([])).toMatchObject({
+			expect(await runApp(defaultsApp(profile, lastUsed).app, [])).toMatchObject({
 				result: { flags: { region: "eu", label: "profile", replicas: 5 } },
 			});
-			expect(await defaultsApp(lastUsed, profile).app.run([])).toMatchObject({
+			expect(await runApp(defaultsApp(lastUsed, profile).app, [])).toMatchObject({
 				result: { flags: { region: "ap", label: "profile", replicas: 5 } },
 			});
 		});
@@ -1737,8 +1755,8 @@ describe("Extension named hooks", () => {
 			);
 			const stored = supplying("stored", { flags: { region: "eu", label: "stored" } });
 			const expected = { result: { flags: { region: "us", label: "stored" } } };
-			expect(await defaultsApp(input, stored).app.run([])).toMatchObject(expected);
-			expect(await defaultsApp(stored, input).app.run([])).toMatchObject(expected);
+			expect(await runApp(defaultsApp(input, stored).app, [])).toMatchObject(expected);
+			expect(await runApp(defaultsApp(stored, input).app, [])).toMatchObject(expected);
 		});
 
 		it("names its hints in the error for a required value that is still missing", async () => {
@@ -1761,11 +1779,11 @@ describe("Extension named hooks", () => {
 			const io = { stdout: lineSink([]), stderr: lineSink(stderr) };
 			expect(await app(hinting).execute({ argv: ["prod"], io })).toBe(2);
 			expect(stderr.join("\n")).toBe(`Error: ${message}`);
-			expect(await app(hinting).run([], { args: { target: "prod" } })).toMatchObject({
+			expect(await runApp(app(hinting), [], { args: { target: "prod" } })).toMatchObject({
 				status: "failed",
 				error: { code: "VALIDATION", message },
 			});
-			expect(await app(hinting).run([])).toMatchObject({
+			expect(await runApp(app(hinting), [])).toMatchObject({
 				error: { message: 'Missing required argument "<target>". You can also choose a profile' },
 			});
 			// An empty list that was given is not filled by a stored value, so no place is named.
@@ -1773,15 +1791,15 @@ describe("Extension named hooks", () => {
 				.args({ name: "files", type: "string", variadic: true, required: true })
 				.extend(supplying("stored", { hints: { args: { files: "choose a profile" } } }))
 				.action(() => {});
-			expect(await files.run([])).toMatchObject({
+			expect(await runApp(files, [])).toMatchObject({
 				error: { message: 'Missing required argument "<files>". You can also choose a profile' },
 			});
-			expect(await files.run([], { args: { files: [] } })).toMatchObject({
+			expect(await runApp(files, [], { args: { files: [] } })).toMatchObject({
 				error: { message: 'Missing required argument "<files>"' },
 			});
 			// A hint is not a value: a later hook that supplies it leaves nothing missing.
 			const later = supplying("later", { args: { target: "prod" }, flags: { server: "s" } });
-			expect(await app(hinting, later).run([])).toMatchObject({
+			expect(await runApp(app(hinting, later), [])).toMatchObject({
 				status: "completed",
 				result: "prod s",
 			});
@@ -1807,7 +1825,7 @@ describe("Extension named hooks", () => {
 		it("reports typed run() input as run", async () => {
 			vi.stubEnv("SOURCES_PORT", "9000");
 			const { app, seen } = recordingApp();
-			await unwrap(app.run([], { args: { source: "a" }, flags: { verbose: true, port: 1 } }));
+			await unwrap(runApp(app, [], { args: { source: "a" }, flags: { verbose: true, port: 1 } }));
 			expect(seen[0]).toEqual({
 				args: { source: "run", target: "default" },
 				flags: { name: "default", verbose: "run", port: "run" },
@@ -1861,7 +1879,7 @@ describe("Extension named hooks", () => {
 							.preRun((ctx) => void seen.push(ctx.sources)),
 					)
 					.action(({ args, flags }) => void received.push({ args, flags }));
-			await unwrap(app(false).run([], empty));
+			await unwrap(runApp(app(false), [], empty));
 			expect(await app(true).execute({ argv: [] })).toBe(0);
 			expect(seen).toEqual([
 				{ args: { files: "run" }, flags: { tags: "run", labels: "run" } },
@@ -1919,11 +1937,14 @@ describe("Extension named hooks", () => {
 				outcomeBy = outcome.status === "handled" ? outcome.by : "";
 			});
 		await unwrap(
-			new Crust("cli")
-				.flags({ port: { type: "number", required: true } })
-				.extend(gate)
-				.action(() => {})
-				.run([], { flags: { port: 8080, stop: true } }),
+			runApp(
+				new Crust("cli")
+					.flags({ port: { type: "number", required: true } })
+					.extend(gate)
+					.action(() => {}),
+				[],
+				{ flags: { port: 8080, stop: true } },
+			),
 		);
 
 		expect(seenPort).toBe(8080);
@@ -2042,11 +2063,11 @@ describe("Extension named hooks", () => {
 			.extend(probe)
 			.add(defineCommand("known", (cmd) => cmd.action(() => {})));
 
-		await unwrap(app.run(["known"], undefined, { stdout: lineSink(lines).write }));
+		await unwrap(runApp(app, ["known"], undefined, { stdout: lineSink(lines).write }));
 		expect(lines).toEqual(["probe:known"]);
 		preRunCalled = false;
 		// @ts-expect-error -- deliberately exercise an unknown command path.
-		await expect(unwrap(app.run(["unknown"]))).rejects.toMatchObject({
+		await expect(unwrap(runApp(app, ["unknown"]))).rejects.toMatchObject({
 			code: "COMMAND_NOT_FOUND",
 		});
 		expect(preRunCalled).toBe(false);
@@ -2058,12 +2079,12 @@ describe("Extension named hooks", () => {
 			throw new Error("cleanup");
 		});
 		await expect(
-			new Crust("cli")
-				.extend(cleanup)
-				.action(() => {
+			runApp(
+				new Crust("cli").extend(cleanup).action(() => {
 					throw original;
-				})
-				.run([]),
+				}),
+				[],
+			),
 		).resolves.toMatchObject({ status: "failed", error: original });
 
 		const calls: Array<string> = [];
@@ -2077,10 +2098,10 @@ describe("Extension named hooks", () => {
 		});
 		await expect(
 			unwrap(
-				new Crust("cli")
-					.extend(first, second)
-					.action(() => {})
-					.run([]),
+				runApp(
+					new Crust("cli").extend(first, second).action(() => {}),
+					[],
+				),
 			),
 		).rejects.toThrow("second cleanup");
 		expect(calls).toEqual(["second", "first"]);
@@ -2159,14 +2180,14 @@ describe("Extension setup, flag handlers, and noAction", () => {
 
 	it("handles only flags that were given, not omissions that resolve to a default", async () => {
 		const repeatable = modeHandlingApp({ mode: { type: "boolean", multiple: true } });
-		expect((await repeatable.run([], { flags: { mode: [false] } })).stdout).toBe("action\n");
+		expect((await runApp(repeatable, [], { flags: { mode: [false] } })).stdout).toBe("action\n");
 		const defaulted = modeHandlingApp({ mode: { type: "boolean", default: true } });
-		expect((await defaulted.run([], { flags: { mode: undefined } })).stdout).toBe("action\n");
+		expect((await runApp(defaulted, [], { flags: { mode: undefined } })).stdout).toBe("action\n");
 		const listed = modeHandlingApp({
 			mode: { type: "string", multiple: true, delimiter: ",", default: ["a"] },
 		});
 		// `[]` and `--mode ""` are given: an empty list, not an omission.
-		expect((await listed.run([], { flags: { mode: [] } })).stdout).toBe("handled\n");
+		expect((await runApp(listed, [], { flags: { mode: [] } })).stdout).toBe("handled\n");
 		const lines: Array<string> = [];
 		await listed.execute({
 			argv: ["--mode", ""],
@@ -2184,7 +2205,7 @@ describe("Extension setup, flag handlers, and noAction", () => {
 			)
 			.action(({ stdout }) => stdout("action"));
 		for (const mode of [[], [false], false]) {
-			expect((await app.run([], { flags: { mode } })).stdout, JSON.stringify(mode)).toBe(
+			expect((await runApp(app, [], { flags: { mode } })).stdout, JSON.stringify(mode)).toBe(
 				"handled\n",
 			);
 		}
@@ -2208,8 +2229,8 @@ describe("Extension setup, flag handlers, and noAction", () => {
 					.action(({ flags, stdout }) => stdout(`publishing ${flags.version}`)),
 			)
 			.action(() => {});
-		expect((await app.run([], { flags: { version: true } })).stdout).toBe("cli v1\n");
-		expect((await app.run(["publish"], { flags: { version: true } })).stdout).toBe(
+		expect((await runApp(app, [], { flags: { version: true } })).stdout).toBe("cli v1\n");
+		expect((await runApp(app, ["publish"], { flags: { version: true } })).stdout).toBe(
 			"publishing true\n",
 		);
 		const lines: Array<string> = [];
@@ -2223,11 +2244,11 @@ describe("Extension setup, flag handlers, and noAction", () => {
 
 	it("ranks structured run() flags by key order", async () => {
 		for (const app of handlerApps()) {
-			expect(await app.run([], { flags: { dry: true, preview: true } })).toMatchObject({
+			expect(await runApp(app, [], { flags: { dry: true, preview: true } })).toMatchObject({
 				status: "handled",
 				by: "dry",
 			});
-			expect(await app.run([], { flags: { preview: true, dry: true } })).toMatchObject({
+			expect(await runApp(app, [], { flags: { preview: true, dry: true } })).toMatchObject({
 				status: "handled",
 				by: "preview",
 			});
@@ -2252,19 +2273,19 @@ describe("Extension setup, flag handlers, and noAction", () => {
 
 		// The types require the `file` argument and take no `stop` alone; the erased app takes any input.
 		const erased: AnyCrust = app;
-		expect(await erased.run([], {})).toMatchObject({ status: "failed" });
+		expect(await runApp(erased, [], {})).toMatchObject({ status: "failed" });
 		expect(seen).toEqual(["gate setup", "fallback setup", "preRun"]);
 		seen.length = 0;
-		await unwrap(app.run([], { args: { file: "x" } }));
+		await unwrap(runApp(app, [], { args: { file: "x" } }));
 		expect(seen).toEqual(["gate setup", "fallback setup", "preRun", "action"]);
 		seen.length = 0;
-		expect(await erased.run([], { flags: { stop: true } })).toMatchObject({
+		expect(await runApp(erased, [], { flags: { stop: true } })).toMatchObject({
 			status: "handled",
 			by: "gate",
 		});
 		expect(seen).toEqual(["gate setup", "fallback setup", "stop"]);
 		seen.length = 0;
-		expect(await app.run(["group"])).toMatchObject({ status: "handled", by: "fallback" });
+		expect(await runApp(app, ["group"])).toMatchObject({ status: "handled", by: "fallback" });
 		expect(seen).toEqual(["gate setup", "fallback setup", "noAction"]);
 	});
 
@@ -2275,10 +2296,10 @@ describe("Extension setup, flag handlers, and noAction", () => {
 			.setup((ctx) => void seen.add(ctx))
 			.postRun((ctx) => void (sameInPostRun = seen.has(ctx)));
 		await unwrap(
-			new Crust("cli")
-				.extend(tracker)
-				.action(() => {})
-				.run([]),
+			runApp(
+				new Crust("cli").extend(tracker).action(() => {}),
+				[],
+			),
 		);
 		expect(sameInPostRun).toBe(true);
 	});
@@ -2304,7 +2325,7 @@ describe("Extension setup, flag handlers, and noAction", () => {
 				await ctx.resource;
 			});
 
-		await unwrap(app.run([]));
+		await unwrap(runApp(app, []));
 		expect(seen).toEqual([
 			"setup a",
 			"setup b",
@@ -2322,7 +2343,7 @@ describe("Extension setup, flag handlers, and noAction", () => {
 		const failing = new Crust("cli")
 			.extend(extension("a"), boom, extension("b"))
 			.action(() => void seen.push("action"));
-		await expect(unwrap(failing.run([]))).rejects.toThrow("boom");
+		await expect(unwrap(runApp(failing, []))).rejects.toThrow("boom");
 		expect(seen).toEqual(["setup a", "postRun b", "postRun a", "cleanup a"]);
 
 		let late: ((cleanup: () => void) => void) | undefined;
@@ -2330,10 +2351,10 @@ describe("Extension setup, flag handlers, and noAction", () => {
 			late = defer;
 		});
 		await unwrap(
-			new Crust("cli")
-				.extend(leaky)
-				.action(() => {})
-				.run([]),
+			runApp(
+				new Crust("cli").extend(leaky).action(() => {}),
+				[],
+			),
 		);
 		expect(() => late?.(() => {})).toThrow(
 			expect.objectContaining({
@@ -2540,7 +2561,7 @@ describe("Extension renderer", () => {
 		expect(await executeTagged(failing, [], lines)).toBe(1);
 		expect(lines).toEqual(["error:setup failed"]);
 		expect(seen).toEqual(["onError:setup failed", "postRun:setup failed"]);
-		await expect(failing.run([])).resolves.toMatchObject({
+		await expect(runApp(failing, [])).resolves.toMatchObject({
 			status: "failed",
 			error: { message: "setup failed" },
 		});
@@ -2571,7 +2592,7 @@ describe("Extension renderer", () => {
 
 		expect(await executeTagged(app, [], lines)).toBe(0);
 		expect(lines).toEqual(["stdout:initializing", "pulled", "stdout:ready"]);
-		const outcome = await app.run([]);
+		const outcome = await runApp(app, []);
 		expect(outcome.stdout).toBe("initializing\nready\n");
 	});
 
@@ -2869,10 +2890,10 @@ describe("Extension renderer", () => {
 		expect(lines).toEqual(["stdout:info"]);
 		lines.length = 0;
 
-		await expect(app.run(["good"])).resolves.toMatchObject({ status: "completed" });
+		await expect(runApp(app, ["good"])).resolves.toMatchObject({ status: "completed" });
 		expect(lines).toEqual(["result:good"]);
 		lines.length = 0;
-		const failed = await app.run(["bad"]);
+		const failed = await runApp(app, ["bad"]);
 		expect(failed).toMatchObject({ status: "failed", error: { message: "cannot render bad" } });
 		// run() never renders failures; the caller reads outcome.error.
 		expect(lines).toEqual([]);
@@ -3393,13 +3414,13 @@ describe("Extension onError hooks", () => {
 
 		onErrorRan = false;
 		stderrChunks = [];
-		await expect(unwrap(failingApp().extend(observer).run([]))).rejects.toThrow("boom");
+		await expect(unwrap(runApp(failingApp().extend(observer), []))).rejects.toThrow("boom");
 		expect(onErrorRan).toBe(false);
 		expect(stderrChunks).toEqual([]);
 	});
 });
 
-describe("Crust .run()", () => {
+describe("run()", () => {
 	let originalExitCode: number | string | null | undefined;
 
 	beforeEach(() => {
@@ -3417,7 +3438,8 @@ describe("Crust .run()", () => {
 
 		await expect(
 			unwrap(
-				app.run(
+				runApp(
+					app,
 					[],
 					{ flags: { unknown: true } },
 					// @ts-expect-error -- unknown flag makes the compatibility overload's IO parameter never.
@@ -3442,7 +3464,7 @@ describe("Crust .run()", () => {
 		});
 
 		const result = await unwrap(
-			app.run([], undefined, {
+			runApp(app, [], undefined, {
 				stdout: lineSink(out).write,
 				stderr: lineSink(err).write,
 			}),
@@ -3574,7 +3596,7 @@ describe("Crust .execute()", () => {
 					throw defined(declined[0], "the declined error");
 				}),
 		);
-		expect(await app.run(["tools"], { args: { name: "lnt" } })).toMatchObject({
+		expect(await runApp(app, ["tools"], { args: { name: "lnt" } })).toMatchObject({
 			status: "failed",
 			exitCode: 2,
 			error: {
@@ -3729,7 +3751,7 @@ describe("Crust .execute()", () => {
 			expect(seen).toEqual([actionError]);
 			expect(stderrChunks).toEqual(["Error: action failed", "Cleanup failed: db close failed"]);
 
-			const outcome = await app.run([]);
+			const outcome = await runApp(app, []);
 			expect(outcome.status).toBe("failed");
 			if (outcome.status !== "failed") {
 				return;
@@ -4097,7 +4119,7 @@ describe("value errors never echo the raw value", () => {
 		[{ flags: { mode: SECRET } }, "Invalid value for --mode. Expected one of: fast, safe"],
 		[{ args: { count: SECRET } }, "Expected a number for <count>."],
 	] as const)("run() with %j", async (input, message) => {
-		const outcome = await valueApp().app.run([], input as RunInputPayload);
+		const outcome = await runApp(valueApp().app, [], input as RunInputPayload);
 		expect(outcome).toMatchObject({ status: "failed", error: { message } });
 		if (outcome.status === "failed") {
 			expectNoEcho(outcome.error);
@@ -4132,7 +4154,7 @@ describe("Crust .add() aliases", () => {
 				seen.push({ command, rootCommand });
 			});
 
-		await unwrap(app.run(["i", "ls"]));
+		await unwrap(runApp(app, ["i", "ls"]));
 		const [hook, action] = seen;
 		expect(hook?.command).toBe(action?.command);
 		expect(hook?.rootCommand).toBe(action?.rootCommand);
@@ -4141,7 +4163,7 @@ describe("Crust .add() aliases", () => {
 		expect(hook?.command?.meta.name).toBe("list");
 
 		seen.length = 0;
-		await unwrap(app.run([]));
+		await unwrap(runApp(app, []));
 		expect(seen).toHaveLength(2);
 		for (const { command, rootCommand } of seen) {
 			expect(command).toBe(rootCommand);

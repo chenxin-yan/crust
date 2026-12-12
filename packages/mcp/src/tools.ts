@@ -47,7 +47,7 @@ export interface McpTool {
 	readonly outputSchema?: McpToolOutputSchema;
 	/** The command's `mcp` hints. */
 	readonly annotations?: McpToolAnnotations;
-	/** Canonical command path for `app.run()`; `[]` is the root. */
+	/** Canonical command path for `run()`; `[]` is the root. */
 	readonly path: ReadonlyArray<string>;
 	/** Arg and flag names declared as `type: "url"`; their strings become `URL`s before `run()`. */
 	readonly urlFields: ReadonlyArray<string>;

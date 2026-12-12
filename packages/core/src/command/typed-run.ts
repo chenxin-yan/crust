@@ -340,9 +340,9 @@ export type RunWithoutInputThis<Shape extends CommandShape, This> = [Shape] exte
 		: This & { readonly FIX_MISSING_INPUT: "Pass the command's required arguments or flags" };
 
 /**
- * Typed invoker bound to one command in an app, returned by {@link Crust.at}.
+ * Typed invoker bound to one command in an app, returned by {@link at}.
  *
- * `run` accepts the same structured input and options as `Crust.run` with the
+ * `run` accepts the same structured input and options as `run` with the
  * path already applied, so a handle can be re-exported as a plain typed function.
  */
 export interface CommandHandle<Shape extends CommandShape> {

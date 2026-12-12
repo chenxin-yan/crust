@@ -1,4 +1,4 @@
-import { Crust, defineCommand, defineContext } from "@crustjs/core";
+import { run as runApp, Crust, defineCommand, defineContext } from "@crustjs/core";
 import type { AnyCrust, CommandSnapshot } from "@crustjs/core";
 import { commandInputSchema } from "@crustjs/core/tooling";
 import { confirmation, help, json, jsonInput } from "@crustjs/extensions";
@@ -287,7 +287,7 @@ describe("generated commands", () => {
 			"x-trace": "t1",
 			accept: "application/json",
 		});
-		const outcome = await app.run(["users", "get-user"], { args: { id: "42" } });
+		const outcome = await runApp(app, ["users", "get-user"], { args: { id: "42" } });
 		expect(outcome).toMatchObject({ status: "completed", result: { id: "42", name: "Ada" } });
 	});
 
@@ -575,7 +575,7 @@ describe("generated commands", () => {
 		const acme = buildApi();
 		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
 
-		const outcome = await app.run(["users", "get-user"], { args: { id: "9" } });
+		const outcome = await runApp(app, ["users", "get-user"], { args: { id: "9" } });
 		const error = outcome.status === "failed" ? outcome.error : undefined;
 		expect(error).toBeInstanceOf(ApiResponseError);
 		expect(error).toMatchObject({ status: 404 });
@@ -645,7 +645,7 @@ describe("generated commands", () => {
 			"get-user",
 		]);
 		expect(Object.keys(at(snapshot, "admin", "tools").subCommands)).toEqual(["purge"]);
-		expect(await app.run(["users", "get-user"], {})).toMatchObject({ result: "mine" });
+		expect(await runApp(app, ["users", "get-user"], {})).toMatchObject({ result: "mine" });
 		expect((await runBuildHooks(app)).error).toContain(
 			'GET /users/{id}: the command "users get-user" is also a command added to the group "users"',
 		);
@@ -754,7 +754,7 @@ describe("generated --paginate", () => {
 		const acme = buildApi({ paginate });
 		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
 
-		const outcome = await app.run(["users", "list-users"], { flags: { paginate: true } });
+		const outcome = await runApp(app, ["users", "list-users"], { flags: { paginate: true } });
 
 		expect(outcome).toMatchObject({ status: "completed", result: [{ id: "1" }, { id: "2" }] });
 		expect(calls.map(({ url }) => url)).toEqual([
@@ -763,7 +763,7 @@ describe("generated --paginate", () => {
 		]);
 
 		stubFetch(() => Response.json([], { headers: { "x-next": "/users" } }));
-		const looping = await app.run(["users", "list-users"], { flags: { paginate: true } });
+		const looping = await runApp(app, ["users", "list-users"], { flags: { paginate: true } });
 		expect(failure(looping)).toContain("page 2 repeats the previous request");
 	});
 
@@ -815,10 +815,10 @@ describe("generated --paginate", () => {
 		expect(unwrapped.outputSchema).toBeUndefined();
 		expect(Object.keys(known.flags)).not.toContain("paginate");
 		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
-		expect(await app.run(["users", "get-user"], { args: { id: "1" } })).toMatchObject({
+		expect(await runApp(app, ["users", "get-user"], { args: { id: "1" } })).toMatchObject({
 			result: { id: "1" },
 		});
-		const outcome = await app.run(["users", "get-user"], {
+		const outcome = await runApp(app, ["users", "get-user"], {
 			args: { id: "1" },
 			flags: { paginate: true },
 		});
@@ -840,7 +840,7 @@ describe("generated --paginate", () => {
 		});
 		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
 
-		const outcome = await app.run(["get-status"], { flags: { paginate: true } });
+		const outcome = await runApp(app, ["get-status"], { flags: { paginate: true } });
 
 		expect(outcome).toMatchObject({ status: "completed", result: ["a", "b"] });
 		expect(pages).toHaveLength(2);
@@ -887,7 +887,7 @@ describe("api preview", () => {
 			"--",
 			"u 1",
 		]);
-		const create = await app.run(["api", "preview"], {
+		const create = await runApp(app, ["api", "preview"], {
 			args: { target: ["users", "create-user"], argv: ["--name", "Ada", "--age", "3"] },
 		});
 
@@ -922,7 +922,7 @@ describe("api preview", () => {
 		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
 
 		expect(
-			await app.run(["api", "preview"], { args: { target: ["users", "get-user"] } }),
+			await runApp(app, ["api", "preview"], { args: { target: ["users", "get-user"] } }),
 		).toMatchObject({
 			result: { method: "GET", url: "https://api.example.com/v1/users/{id}", bound: ["id"] },
 		});
@@ -936,7 +936,7 @@ describe("api preview", () => {
 		const preview = async (
 			...target: [string, ...Array<string>]
 		): Promise<{ status: string; result?: unknown; error?: unknown }> =>
-			app.run(["api", "preview"], { args: { target } });
+			runApp(app, ["api", "preview"], { args: { target } });
 
 		const list = await preview("users", "list-users");
 		expect(list.error).toBeUndefined();
@@ -981,7 +981,7 @@ describe("api preview", () => {
 				),
 			);
 		const preview = (...target: [string, ...Array<string>]) =>
-			app.run(["api", "preview"], { args: { target, argv: ["1"] } });
+			runApp(app, ["api", "preview"], { args: { target, argv: ["1"] } });
 
 		const targets: Array<[string, ...Array<string>]> = [
 			["users", "get-user"],
@@ -1009,7 +1009,7 @@ describe("api preview", () => {
 			.add(defineCommand("nested", { aliases: ["n"] }, (command) => command.add(...acme.commands)));
 
 		expect(
-			await app.run(["api", "preview"], {
+			await runApp(app, ["api", "preview"], {
 				args: { target: ["n", "users", "get-user"], argv: ["1"] },
 			}),
 		).toMatchObject({ result: { url: "https://api.example.com/v1/users/1" } });
@@ -1085,7 +1085,7 @@ describe("generated commands of the same shape at several mounts", () => {
 					: api.add(...acme.commands).add(under("more"));
 		/** The URL `api preview` shows for a path, and the one the command requests. */
 		const urls = async (...path: [string, ...Array<string>]) => {
-			const outcome = await app.run(["api", "preview"], {
+			const outcome = await runApp(app, ["api", "preview"], {
 				args: { target: path, argv: ["--q", "a", "--page", "1"] },
 			});
 			const preview = outcome.status === "failed" ? failure(outcome) : previewUrl(outcome);
@@ -1379,7 +1379,7 @@ describe("generated command inputs", () => {
 			{ paginate: () => ({ path: "/next" }) },
 		);
 
-		expect(await app.run(["probe"], { flags: { paginate: true } })).toMatchObject({
+		expect(await runApp(app, ["probe"], { flags: { paginate: true } })).toMatchObject({
 			status: "completed",
 			result: { id: "1" },
 		});
@@ -1449,7 +1449,7 @@ describe("generated output schemas", () => {
 		stubFetch(() => Response.json([]));
 
 		expect(at(await app.snapshot(), "deep").outputSchema).toBeUndefined();
-		expect(await app.run(["deep"])).toMatchObject({ status: "completed", result: [] });
+		expect(await runApp(app, ["deep"])).toMatchObject({ status: "completed", result: [] });
 	});
 
 	it("advertises a joined --paginate result without the page's own list limits, and offers no joining for a tuple", async () => {

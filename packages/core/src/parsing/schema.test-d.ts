@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { defineFlag } from "../api/flags.ts";
 import { Crust } from "../command/crust.ts";
+import { run } from "../command/run-invocation.ts";
 import type { LocalValueBrand } from "../validation/shared.ts";
 
 declare function port(): StandardSchema<string | undefined, number>;
@@ -142,9 +143,9 @@ function _typecheckJsonFlagSchemaInputAcceptsJsonData() {
 		.action((_ctx) => {
 			type _flagOutput = Expect<Equal<(typeof _ctx.flags)["body"], z.output<typeof user>>>;
 		});
-	void app.run([], { flags: { body: { name: "a", role: "admin" }, list: [1, 2] } });
+	void run(app, [], { flags: { body: { name: "a", role: "admin" }, list: [1, 2] } });
 	// @ts-expect-error -- run() takes the schema input
-	void app.run([], { flags: { body: { role: "owner" } } });
+	void run(app, [], { flags: { body: { role: "owner" } } });
 
 	new Crust("cli").flags({
 		// @ts-expect-error -- a Date is not JSON data

@@ -1,6 +1,7 @@
 import type { StandardSchema } from "@crustjs/utils/schema";
 
 import type { Equal, Expect, Repeat } from "../tests/helpers.ts";
+import { run, at } from "./command/run-invocation.ts";
 import {
 	Crust,
 	defineCommand,
@@ -30,29 +31,29 @@ function _checkedInvocation(
 	path: ReadonlyArray<string>,
 ) {
 	const root = new Crust("root");
-	void root.run([]);
+	void run(root, []);
 	// @ts-expect-error -- a fresh root has no positional definitions
-	void root.run([], { args: { unknown: "value" } });
-	void broad.run([]);
-	void broad.run([], {});
-	void openArgs.run([], {});
-	void broad.run(path, {});
+	void run(root, [], { args: { unknown: "value" } });
+	void run(broad, []);
+	void run(broad, [], {});
+	void run(openArgs, [], {});
+	void run(broad, path, {});
 	const app = root.action(() => "known" as const);
-	const known = app.run([], {});
+	const known = run(app, [], {});
 	type _known = Expect<Equal<typeof known, Promise<RunOutcome<"known">>>>;
 	interface Payload {
 		ok: boolean;
 	}
 	const payload: Payload = { ok: true };
 	const jsonApp = root.flags({ config: { type: "json" }, endpoint: { type: "url" } });
-	void jsonApp.run([], { flags: { config: payload, endpoint: new URL("https://example.com") } });
-	void jsonApp.run([], { flags: { config: payload } });
+	void run(jsonApp, [], { flags: { config: payload, endpoint: new URL("https://example.com") } });
+	void run(jsonApp, [], { flags: { config: payload } });
 }
 
 function _widenedArgumentName(name: string) {
 	const app = new Crust("open").args({ name, type: "string" });
-	void app.run([], { args: { arbitrary: "value" } });
-	void app.run([], { args: { [name]: "value" } });
+	void run(app, [], { args: { arbitrary: "value" } });
+	void run(app, [], { args: { [name]: "value" } });
 }
 
 function _checkedCommandNames(name: string) {
@@ -64,12 +65,12 @@ function _checkedCommandNames(name: string) {
 		.flags({ verbose: { type: "boolean" } })
 		.args({ name: "file", type: "string", required: true })
 		.action(({ args }) => args.file);
-	const result = app.run([], { args: { file: "input" }, flags: { verbose: true } });
+	const result = run(app, [], { args: { file: "input" }, flags: { verbose: true } });
 	type _result = Expect<Equal<typeof result, Promise<RunOutcome<string>>>>;
 	// @ts-expect-error -- a dynamic root name does not erase known required input
-	void app.run([]);
+	void run(app, []);
 	// @ts-expect-error -- independent known flags retain value types
-	void app.run([], { args: { file: "input" }, flags: { verbose: "true" } });
+	void run(app, [], { args: { file: "input" }, flags: { verbose: "true" } });
 }
 
 function _genericCommandName<Name extends string>(name: Name) {
@@ -89,11 +90,11 @@ function _genericCommandFactory() {
 		);
 	}
 	const app = new Crust("cli").add(deployTo("staging"), deployTo("production").as("prod"));
-	const staging = app.run(["staging"]);
+	const staging = run(app, ["staging"]);
 	type _staging = Expect<
 		Equal<typeof staging, Promise<RunOutcome<{ env: "staging"; force: boolean | undefined }>>>
 	>;
-	const prod = app.run(["prod"]);
+	const prod = run(app, ["prod"]);
 	type _prod = Expect<
 		Equal<typeof prod, Promise<RunOutcome<{ env: "production"; force: boolean | undefined }>>>
 	>;
@@ -136,13 +137,13 @@ function _runtimeAliasesKeepOtherPathsTyped(aliases: Array<string>) {
 	const app = new Crust("cli")
 		.add(defineCommand("test", { aliases }, (c) => c.action(() => 1)))
 		.command("why", (c) => c.action(() => 2));
-	const why = app.run(["why"]);
+	const why = run(app, ["why"]);
 	type _why = Expect<Equal<typeof why, Promise<RunOutcome<number>>>>;
-	void app.run(["test"]);
+	void run(app, ["test"]);
 	// @ts-expect-error -- "why" has no children, whatever "test"'s aliases are
-	app.at(["why", "impossible"]);
+	at(app, ["why", "impossible"]);
 	// @ts-expect-error -- a runtime alias is no typed path
-	void app.run(["t"]);
+	void run(app, ["t"]);
 }
 
 function _sectionShapesStayTyped() {
@@ -222,9 +223,9 @@ function _broadProviderValueEvidence(name: string) {
 function _commandCompositionBoundary(definitions: ReadonlyArray<ReturnType<typeof defineCommand>>) {
 	new Crust("cli").add(...definitions);
 	const app = new Crust("cli").flags({ known: { type: "number" } }).add(...definitions);
-	void app.run([], { flags: { known: 1 } });
+	void run(app, [], { flags: { known: 1 } });
 	// @ts-expect-error -- opening child paths does not erase root flag value types
-	void app.run([], { flags: { known: "wrong" } });
+	void run(app, [], { flags: { known: "wrong" } });
 	const owner = defineContext("owner")
 		.flags({ token: { type: "string" } })
 		.setup(() => 1);
@@ -266,9 +267,9 @@ function _uncertainRequiredFlags(defaultValue: string | undefined, required: tru
 		},
 	});
 	// @ts-expect-error -- undefined is not a default that discharges requiredness
-	void absent.run([]);
+	void run(absent, []);
 	// @ts-expect-error -- the compatibility overload must retain requiredness
-	void absent.run([], {});
+	void run(absent, [], {});
 	const maybeDefault = new Crust("app").flags({
 		token: {
 			type: "string",
@@ -277,11 +278,11 @@ function _uncertainRequiredFlags(defaultValue: string | undefined, required: tru
 		},
 	});
 	// @ts-expect-error -- a possibly absent default cannot discharge requiredness
-	void maybeDefault.run([]);
+	void run(maybeDefault, []);
 	const maybeRequired = new Crust("app").flags({ token: { type: "string", required } });
 	// @ts-expect-error -- a possibly required flag must be supplied
-	void maybeRequired.run([], {});
-	void maybeRequired.run([], { flags: { token: "value" } });
+	void run(maybeRequired, [], {});
+	void run(maybeRequired, [], { flags: { token: "value" } });
 	type RequiredInput = InputFlags<{
 		token: { type: "string"; required: true; default: string | undefined };
 	}>;
@@ -289,10 +290,11 @@ function _uncertainRequiredFlags(defaultValue: string | undefined, required: tru
 	const _exported: RequiredInput = {};
 	const assigned = {};
 	// @ts-expect-error -- assigned values cannot omit a possible requirement
-	void maybeRequired.run([], assigned);
-	void new Crust("app")
-		.flags({ token: { type: "string", required: true, default: "safe" } })
-		.run([]);
+	void run(maybeRequired, [], assigned);
+	void run(
+		new Crust("app").flags({ token: { type: "string", required: true, default: "safe" } }),
+		[],
+	);
 }
 
 function _localInputHolders() {
@@ -303,12 +305,12 @@ function _localInputHolders() {
 	// @ts-expect-error -- optional positional proof cannot erase to a fresh root
 	const _erasedArg: Crust = arg;
 	const broad: AnyCrust = flag;
-	void broad.run([]);
+	void run(broad, []);
 	function identity<T extends AnyCrust>(app: T): T {
 		return app;
 	}
-	void identity(flag).run([], { flags: { optional: "ok" } });
-	void identity(arg).run([], { args: { optional: "ok" } });
+	void run(identity(flag), [], { flags: { optional: "ok" } });
+	void run(identity(arg), [], { args: { optional: "ok" } });
 }
 
 function _widenedChoicesTypeInputAsTheirElement(
@@ -322,30 +324,30 @@ function _widenedChoicesTypeInputAsTheirElement(
 		safe: { type: "boolean" },
 	});
 	// A widened list types input as its element type; the runtime checks membership.
-	void app.run([], { flags: { mode: "any text" } });
-	void app.run([], { flags: { safe: true } });
-	void new Crust("app")
-		.flags({ mode: importFlag(choices) })
-		.run([], { flags: { mode: "any text" } });
+	void run(app, [], { flags: { mode: "any text" } });
+	void run(app, [], { flags: { safe: true } });
+	void run(new Crust("app").flags({ mode: importFlag(choices) }), [], {
+		flags: { mode: "any text" },
+	});
 	type Flags = InputFlags<{ mode: { type: "string"; choices: Array<string> } }>;
 	type _flags = Expect<Equal<Flags["mode"], string | undefined>>;
 	type Args = InputArgs<[{ name: "mode"; type: "string"; choices: Array<string> }]>;
 	type _args = Expect<Equal<Args["mode"], string | undefined>>;
 	const closed = new Crust("app").flags({ template: { type: "string", choices: templates } });
-	void closed.run([], { flags: { template: "vue" } });
+	void run(closed, [], { flags: { template: "vue" } });
 	// @ts-expect-error -- a closed element union still rejects other values
-	void closed.run([], { flags: { template: "svelte" } });
-	void new Crust("app")
-		.args({ name: "mode", type: "string", choices: optional })
+	void run(closed, [], { flags: { template: "svelte" } });
+	void run(new Crust("app").args({ name: "mode", type: "string", choices: optional }), [], {
 		// @ts-expect-error -- optional choices can constrain a supplied value
-		.run([], { args: { mode: "forbidden" } });
-	void new Crust("app")
-		.flags({ mode: { type: "string", choices: conditional } })
+		args: { mode: "forbidden" },
+	});
+	void run(new Crust("app").flags({ mode: { type: "string", choices: conditional } }), [], {
 		// @ts-expect-error -- one conditional set cannot prove the other set's members
-		.run([], { flags: { mode: "allowed" } });
-	void new Crust("app")
-		.flags({ mode: { type: "string", choices: ["allowed"] } })
-		.run([], { flags: { mode: "allowed" } });
+		flags: { mode: "allowed" },
+	});
+	void run(new Crust("app").flags({ mode: { type: "string", choices: ["allowed"] } }), [], {
+		flags: { mode: "allowed" },
+	});
 }
 
 function importFlag(choices: Array<string>) {
@@ -361,18 +363,18 @@ function _conditionalValueContracts(
 	};
 	const app = new Crust("app").flags({ value: { type: "string", schema, multiple } });
 	// @ts-expect-error -- a possible occurrence array cannot accept a scalar unchecked
-	void app.run([], { flags: { value: "text" } });
-	void app.run([]);
+	void run(app, [], { flags: { value: "text" } });
+	void run(app, []);
 	const arg = new Crust("app").args({ name: "value", type: "string", variadic: multiple });
 	// @ts-expect-error -- possible variadic input cannot accept an unchecked scalar
-	void arg.run([], { args: { value: "text" } });
+	void run(arg, [], { args: { value: "text" } });
 	const parser = new Crust("app").flags({ value: defineFlag({ type: "string", parse }) });
 	// Safe in either parser branch: the input is always raw string.
-	void parser.run([], { flags: { value: "text" } });
+	void run(parser, [], { flags: { value: "text" } });
 	const definition =
 		Math.random() > 0.5 ? { name: "value", type: "number" as const } : { name: "value", schema };
 	const mixed = new Crust("app").args(definition);
-	void mixed.run([], { args: { value: 42 } });
+	void run(mixed, [], { args: { value: 42 } });
 }
 
 function _optionalParserOutput(parse: ((raw: string) => number) | undefined) {
@@ -386,7 +388,7 @@ function _optionalParserOutput(parse: ((raw: string) => number) | undefined) {
 function _conditionalRequiredArg(required: true | undefined) {
 	const app = new Crust("app").args({ name: "token", type: "string", required });
 	// @ts-expect-error -- possible positional requiredness cannot disappear
-	void app.run([]);
+	void run(app, []);
 }
 
 function _conditionalOutputs(variadic: true | undefined, defaultValue: string | undefined) {
@@ -407,19 +409,19 @@ function _conditionalDefinitions(toggle: boolean) {
 	const value = toggle ? { type: "string" as const } : { type: "number" as const };
 	const app = new Crust("app").flags({ value });
 	// @ts-expect-error -- possible primitive kinds do not certify one supplied kind
-	void app.run([], { flags: { value: 42 } });
+	void run(app, [], { flags: { value: 42 } });
 	const choices = toggle
 		? { type: "string" as const, choices: ["one"] as const }
 		: { type: "string" as const, choices: ["two"] as const };
 	const selected = new Crust("app").flags({ value: choices });
 	// @ts-expect-error -- a union of definitions cannot prove one choice member
-	void selected.run([], { flags: { value: "one" } });
+	void run(selected, [], { flags: { value: "one" } });
 }
 
 function _possiblyRequiredVariadic(required: true | undefined, defaultValue: string | undefined) {
 	const app = new Crust("app").args({ name: "values", type: "string", variadic: true, required });
 	// @ts-expect-error -- possible required variadic must supply an occurrence
-	void app.run([], { args: { values: [] } });
+	void run(app, [], { args: { values: [] } });
 	const maybeDefault = new Crust("app").args({
 		name: "values",
 		type: "string",
@@ -428,7 +430,7 @@ function _possiblyRequiredVariadic(required: true | undefined, defaultValue: str
 		default: defaultValue,
 	});
 	// @ts-expect-error -- a possibly absent variadic default cannot establish an occurrence
-	void maybeDefault.run([], { args: { values: [] } });
+	void run(maybeDefault, [], { args: { values: [] } });
 }
 
 function _openInheritedFlags(recursive: boolean) {
@@ -440,15 +442,12 @@ function _openInheritedFlags(recursive: boolean) {
 		c.add(defineCommand("leaf", (leaf) => leaf.action(() => 1))),
 	);
 	const inherited = new Crust("app").provide(...providers).add(child);
-	void inherited.run(["child"]);
-	void inherited.run(["child", "leaf"]);
+	void run(inherited, ["child"]);
+	void run(inherited, ["child", "leaf"]);
 	// @ts-expect-error -- reusable commands that do not use the Context do not parse its flags
-	void inherited.run(["child", "leaf"], { flags: { token: "ok" } });
+	void run(inherited, ["child", "leaf"], { flags: { token: "ok" } });
 	// Ordinary providers added later do not retroactively reach materialized children.
-	void new Crust("app")
-		.add(child)
-		.provide(...providers)
-		.run(["child", "leaf"]);
+	void run(new Crust("app").add(child).provide(...providers), ["child", "leaf"]);
 	const ext = defineExtension("recursive-open").flags({
 		token: {
 			type: "string",
@@ -458,11 +457,11 @@ function _openInheritedFlags(recursive: boolean) {
 	});
 	const after = new Crust("app").add(child).extend(ext);
 	const before = new Crust("app").extend(ext).add(child);
-	void after.run(["child", "leaf"]);
-	void before.run(["child", "leaf"]);
-	void after.run([], { flags: { token: "ok" } });
-	void before.run([], { flags: { token: "ok" } });
-	void after.run(["child", "leaf"], { flags: { token: "ok" } });
+	void run(after, ["child", "leaf"]);
+	void run(before, ["child", "leaf"]);
+	void run(after, [], { flags: { token: "ok" } });
+	void run(before, [], { flags: { token: "ok" } });
+	void run(after, ["child", "leaf"], { flags: { token: "ok" } });
 }
 
 function _infiniteNames(
@@ -481,33 +480,33 @@ function _infiniteNames(
 	new Crust("app").flags({ [branded]: { type: "string" } });
 	const flag = defineFlag({ type: "string", required: true });
 	const flags = new Crust("app").flags({ [name]: flag });
-	void flags.run([]);
-	void flags.run([], { flags: { [name]: "ok" } });
+	void run(flags, []);
+	void run(flags, [], { flags: { [name]: "ok" } });
 	const args = new Crust("app").args(defineArg(numeric, { type: "string", required: true }));
-	void args.run([]);
+	void run(args, []);
 	const command = defineCommand(name, (c) =>
 		c.args({ name: "value", type: "string", required: true }),
 	);
 	const tree = new Crust("app").add(command);
-	void tree.run([name]);
-	void tree.run([]);
-	void tree.run([name], { args: { value: "ok" } });
+	void run(tree, [name]);
+	void run(tree, []);
+	void run(tree, [name], { args: { value: "ok" } });
 	const provider = defineContext(name).setup(() => 1);
 	defineCommand("consumer", (c) => c.use(provider));
 	const provided = new Crust("app").provide(provider());
 	provided.provide(defineContext("other").setup(() => 1)());
-	void provided.run([]);
+	void run(provided, []);
 	const alias = defineFlag({ type: "string", aliases: [name] as const });
 	const aliased = new Crust("app").flags({ safe: alias });
-	void aliased.run([], { flags: { safe: "ok" } });
+	void run(aliased, [], { flags: { safe: "ok" } });
 	aliased.flags({ other: { type: "boolean" } });
 	const ext = defineExtension("infinite-recursive").flags({ [name]: flag });
 	const extended = new Crust("app").add(defineCommand("child", (c) => c)).extend(ext);
-	void extended.run(["child"]);
+	void run(extended, ["child"]);
 	const replacement = new Crust("app")
 		.add(defineCommand("known", (c) => c))
 		.extend(defineExtension("open-replacement").add(command));
-	void replacement.run([name]);
+	void run(replacement, [name]);
 }
 
 function _finiteAndConditionalNames(name: `mode-${"a" | "b"}`) {
@@ -516,15 +515,17 @@ function _finiteAndConditionalNames(name: `mode-${"a" | "b"}`) {
 	const command = defineCommand(name, (c) => c);
 	const provider = defineContext(name).setup(() => 1);
 	new Crust("app").flags({ [name]: flag });
-	void new Crust("app").flags({ [name]: flag }).run([]);
-	void new Crust("app").args(arg).run([]);
-	void new Crust("app").add(command).run([name]);
-	void new Crust("app").add(command).run(["mode-a"]);
+	void run(new Crust("app").flags({ [name]: flag }), []);
+	void run(new Crust("app").args(arg), []);
+	void run(new Crust("app").add(command), [name]);
+	void run(new Crust("app").add(command), ["mode-a"]);
 	new Crust("app").provide(provider()).provide(defineContext("other").setup(() => 1)());
-	void new Crust("app").flags({ "mode-a": defineFlag({ type: "string" }) }).run([]);
-	void new Crust("app")
-		.flags({ mode: defineFlag({ type: "string", choices: ["mode-a", "mode-b"] }) })
-		.run([], { flags: { mode: name } });
+	void run(new Crust("app").flags({ "mode-a": defineFlag({ type: "string" }) }), []);
+	void run(
+		new Crust("app").flags({ mode: defineFlag({ type: "string", choices: ["mode-a", "mode-b"] }) }),
+		[],
+		{ flags: { mode: name } },
+	);
 	// Fixed finite spellings retain ordinary proof.
 	const alias = "mode-a";
 	void new Crust("app").flags({ safe: defineFlag({ type: "boolean", aliases: [alias] }) });
@@ -535,26 +536,26 @@ function _conditionalArgumentTuples(condition: boolean) {
 	const b = defineArg("b", { type: "string", required: true });
 	const definitions = condition ? ([a] as const) : ([b] as const);
 	const app = new Crust("app").args(...definitions);
-	void app.run([]);
-	void app.run([], { args: { a: "ok" } });
+	void run(app, []);
+	void run(app, [], { args: { a: "ok" } });
 	type Input = RunInput<CommandShape<typeof definitions>>;
 	// @ts-expect-error -- exported input types must not collapse disjoint required keys to empty
 	const _input: Input = {};
 	type Args = InputArgs<typeof definitions>;
 	// @ts-expect-error -- the public positional input contract retains conditional uncertainty
 	const _args: Args = {};
-	void app.run([], { args: condition ? { a: "ok" } : { b: "ok" } });
+	void run(app, [], { args: condition ? { a: "ok" } : { b: "ok" } });
 	const tree = new Crust("app")
 		.flags({ root: { type: "string", required: true } })
 		.add(defineCommand("safe", (c) => c.action(() => "safe" as const)))
 		.add(defineCommand("conditional", (c) => c.args(...definitions)));
-	void tree.run([], { flags: { root: "ok" } });
+	void run(tree, [], { flags: { root: "ok" } });
 	// @ts-expect-error -- independent root requiredness survives the conditional child
-	void tree.run([]);
-	const safe = tree.run(["safe"]);
+	void run(tree, []);
+	const safe = run(tree, ["safe"]);
 	type _safe = Expect<Equal<typeof safe, Promise<RunOutcome<"safe">>>>;
-	void tree.run(["conditional"]);
-	void tree.run(["conditional"], { args: condition ? { a: "ok" } : { b: "ok" } });
+	void run(tree, ["conditional"]);
+	void run(tree, ["conditional"], { args: condition ? { a: "ok" } : { b: "ok" } });
 }
 
 function _templateChoiceMembers(choice: `mode-${string}`, numeric: `${number}`) {
@@ -562,11 +563,11 @@ function _templateChoiceMembers(choice: `mode-${string}`, numeric: `${number}`) 
 	const flag = defineFlag({ type: "string", choices });
 	const app = new Crust("app").flags({ mode: flag });
 	// A template choice types input as its template; the runtime checks the actual member.
-	void app.run([], { flags: { mode: "mode-other" } });
-	void app.run([], { flags: { mode: choice } });
-	void app.run([]);
+	void run(app, [], { flags: { mode: "mode-other" } });
+	void run(app, [], { flags: { mode: choice } });
+	void run(app, []);
 	// @ts-expect-error -- outside the template
-	void app.run([], { flags: { mode: "other" } });
+	void run(app, [], { flags: { mode: "other" } });
 	type Input = InputFlags<{
 		mode: { type: "string"; choices: typeof choices };
 	}>;
@@ -574,12 +575,14 @@ function _templateChoiceMembers(choice: `mode-${string}`, numeric: `${number}`) 
 	defineFlag({ type: "string", choices, default: "mode-other" });
 	defineArg("mode", { type: "string", choices, default: "mode-other" });
 	const args = new Crust("app").args(defineArg("mode", { type: "string", choices: [numeric] }));
-	void args.run([], { args: { mode: "123" } });
+	void run(args, [], { args: { mode: "123" } });
 	// @ts-expect-error -- not a numeric string
-	void args.run([], { args: { mode: "abc" } });
-	void new Crust("app")
-		.flags({ mode: defineFlag({ type: "string", choices: ["mode-a", "mode-b"] }) })
-		.run([], { flags: { mode: "mode-b" } });
+	void run(args, [], { args: { mode: "abc" } });
+	void run(
+		new Crust("app").flags({ mode: defineFlag({ type: "string", choices: ["mode-a", "mode-b"] }) }),
+		[],
+		{ flags: { mode: "mode-b" } },
+	);
 }
 
 function _disjointOpenProviderFlags(condition: boolean) {
@@ -592,10 +595,10 @@ function _disjointOpenProviderFlags(condition: boolean) {
 	const providers = condition ? [a()] : [b()];
 	const child = defineCommand("child", (c) => c);
 	const app = new Crust("app").provide(...providers).add(child);
-	void app.run(["child"]);
-	void app.run([]);
+	void run(app, ["child"]);
+	void run(app, []);
 	const ext = defineExtension("disjoint-owned").provide(...providers);
-	void new Crust("app").add(child).extend(ext).run(["child"]);
+	void run(new Crust("app").add(child).extend(ext), ["child"]);
 }
 
 function _nonrecursiveTemplateFlags(name: `mode-${string}`) {
@@ -604,8 +607,8 @@ function _nonrecursiveTemplateFlags(name: `mode-${string}`) {
 	});
 	const child = defineCommand("child", (c) => c.action(() => "safe" as const));
 	// A definitely nonrecursive contribution cannot affect either child attachment order.
-	void new Crust("app").add(child).extend(ext).run(["child"]);
-	void new Crust("app").extend(ext).add(child).run(["child"]);
+	void run(new Crust("app").add(child).extend(ext), ["child"]);
+	void run(new Crust("app").extend(ext).add(child), ["child"]);
 }
 
 function _templateSpellingEntryPoints(
@@ -623,13 +626,13 @@ function _templateSpellingEntryPoints(
 		c.args({ name: "value", type: "string", required: true }),
 	);
 	const app = new Crust("app").add(command);
-	void app.run(["safe"], { args: { value: "ok" } });
+	void run(app, ["safe"], { args: { value: "ok" } });
 	// @ts-expect-error -- known canonical requirements remain known despite open aliases
-	void app.run(["safe"]);
+	void run(app, ["safe"]);
 	// @ts-expect-error -- an alias known only by its template is no typed path; the name is
-	void app.run(["mode-other"]);
+	void run(app, ["mode-other"]);
 	const inline = new Crust("app").command(name, (c) => c);
-	void inline.run(["mode-other"]);
+	void run(inline, ["mode-other"]);
 	type Flags = InputFlags<Record<`mode-${string}`, { type: "string"; required: true }>>;
 	const _flags: Flags = {};
 	type Args = InputArgs<readonly [{ name: `${number}`; type: "string"; required: true }]>;
@@ -640,29 +643,29 @@ function _templateSpellingEntryPoints(
 function _uncertainPositionalKind(type: "string" | "number", condition: boolean) {
 	const root = new Crust("app").args({ name: "value", type, required: true });
 	// @ts-expect-error -- either actual kind can reject a number
-	void root.run([], { args: { value: 42 } });
+	void run(root, [], { args: { value: 42 } });
 	// @ts-expect-error -- either actual kind can reject a string
-	void root.run([], { args: { value: "text" } });
+	void run(root, [], { args: { value: "text" } });
 	const child = defineCommand("child", (c) => c.args({ name: "value", type, required: true }));
 	// @ts-expect-error -- descendants retain the same uncertain input kind
-	void new Crust("app").add(child).run(["child"], { args: { value: 42 } });
+	void run(new Crust("app").add(child), ["child"], { args: { value: 42 } });
 	const arg = defineArg("value", { type, required: true });
 	// @ts-expect-error -- checked local definitions do not prove a future supplied kind
-	void new Crust("app").args(arg).run([], { args: { value: 42 } });
+	void run(new Crust("app").args(arg), [], { args: { value: 42 } });
 	const conditional = defineArg(
 		"value",
 		condition ? { type: "string", required: true } : { type: "number", required: true },
 	);
 	// @ts-expect-error -- definition unions cannot distribute into permissive value unions
-	void new Crust("app").args(conditional).run([], { args: { value: 42 } });
+	void run(new Crust("app").args(conditional), [], { args: { value: 42 } });
 	const _input: InputArgs<readonly [{ name: "value"; type: typeof type; required: true }]> = {
 		// @ts-expect-error -- exported inputs retain discriminator uncertainty
 		value: 42,
 	};
-	void new Crust("optional").args({ name: "value", type }).run([]);
-	void new Crust("stable")
-		.args({ name: "value", type: "number", required: true })
-		.run([], { args: { value: 42 } });
+	void run(new Crust("optional").args({ name: "value", type }), []);
+	void run(new Crust("stable").args({ name: "value", type: "number", required: true }), [], {
+		args: { value: 42 },
+	});
 }
 
 function _conditionalExportedFlags() {
@@ -698,22 +701,22 @@ function _conditionalLocalHelperProof(condition: boolean) {
 	const flag = defineFlag(required);
 	const app = new Crust("app").flags({ mode: flag });
 	// @ts-expect-error A conditional helper cannot erase a possible requirement.
-	void app.run([]);
+	void run(app, []);
 	// @ts-expect-error -- a conditional helper does not prove supplied value compatibility
-	void app.run([], { flags: { mode: "value" } });
+	void run(app, [], { flags: { mode: "value" } });
 	const arg = defineArg("mode", required);
 	// @ts-expect-error The same proof must survive argument normalization.
-	void new Crust("app").args(arg).run([]);
+	void run(new Crust("app").args(arg), []);
 	const child = defineCommand("child", (c) => c.flags({ mode: flag }));
 	// @ts-expect-error Checked descendants retain conditional helper uncertainty.
-	void new Crust("app").add(child).run(["child"]);
+	void run(new Crust("app").add(child), ["child"]);
 
 	const boolean: { type: "boolean"; negatable: true } | { type: "boolean" } = condition
 		? { type: "boolean", negatable: true }
 		: { type: "boolean" };
 	const toggle = defineFlag(boolean);
 	// @ts-expect-error A conditional helper does not prove supplied value compatibility.
-	void new Crust("app").flags({ toggle }).run([], { flags: { toggle: false } });
+	void run(new Crust("app").flags({ toggle }), [], { flags: { toggle: false } });
 
 	const parsed: { type: "string"; parse: (raw: string) => number } | { type: "string" } = condition
 		? { type: "string", parse: Number }

@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { run, Crust } from "@crustjs/core";
 import { Schema } from "effect";
 
 import { standardSchema } from "./schema.ts";
@@ -19,7 +19,7 @@ const app = new Crust("cli")
 		type _Flag = Expect<Equal<typeof flags.port, number>>;
 		return { id: 1, port: "8080" };
 	});
-const outcome = await app.run([]);
+const outcome = await run(app, []);
 if (outcome.status === "completed") {
 	type _Result = Expect<
 		Equal<typeof outcome.result, { readonly id: number; readonly port: number }>

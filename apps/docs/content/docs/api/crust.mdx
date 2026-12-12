@@ -87,7 +87,7 @@ const names = ["build", "deploy"];
 const app = new Crust("cli").add(...names.map((name) => defineCommand(name, (command) => command)));
 ```
 
-`.flags()`, `.args()`, `.add()`, `.command()`, [`.run()`](#runpath-input-options), and [`.at()`](#atpath) infer their type arguments from the builder they are called on. Passing explicit type arguments, such as `.add<readonly [typeof deploy]>(deploy)` or `app.run<["deploy"]>(…)`, is a compile error (`FIX_EXPLICIT_TYPE_ARGUMENTS`). To name the outcome type of a path, write `ShapeRunOutcome<CommandShapeAt<(typeof app)["_types"]["shape"], ["deploy"]>>` instead of `Awaited<ReturnType<typeof app.run<["deploy"]>>>` (see [typed invocation types](/docs/api/types#typed-invocation)).
+`.flags()`, `.args()`, `.add()`, `.command()`, [`run()`](#runapp-path-input-options), and [`at()`](#atapp-path) infer their type arguments from the builder. Passing explicit type arguments, such as `.add<readonly [typeof deploy]>(deploy)` or `run<["deploy"]>(app, …)`, is a compile error (`FIX_EXPLICIT_TYPE_ARGUMENTS`). To name the outcome type of a path, write `ShapeRunOutcome<CommandShapeAt<(typeof app)["_types"]["shape"], ["deploy"]>>` instead of `Awaited<ReturnType<typeof run<["deploy"]>>>` (see [typed invocation types](/docs/api/types#typed-invocation)).
 
 ### Conditional chains
 
@@ -260,7 +260,7 @@ const greet = new Crust("greet")
   .action(({ args, stdout }) => stdout(`Hello, ${args.name}!`));
 ```
 
-The action receives typed `args` and `flags`, the lazy `ctx` bag, a cancellation `signal`, the resolved `command` and `rootCommand` snapshots, `stdin`, and `stdout` / `stderr`, which are how the action prints: `stdout(text)` writes a line, `stdout.write(chunk)` writes text or bytes as they are, and `isTTY` and `columns` describe the stream (see [Terminal I/O](/docs/guide/terminal-io)). `runCommand(path, input?, options?)` runs another command of the app as [`run()`](#runpath-input-options) does, as a fresh invocation cancelled with this one. See [`CrustCommandContext`](/docs/api/types#crustcommandcontexta-f-ctx).
+The action receives typed `args` and `flags`, the lazy `ctx` bag, a cancellation `signal`, the resolved `command` and `rootCommand` snapshots, `stdin`, and `stdout` / `stderr`, which are how the action prints: `stdout(text)` writes a line, `stdout.write(chunk)` writes text or bytes as they are, and `isTTY` and `columns` describe the stream (see [Terminal I/O](/docs/guide/terminal-io)). `runCommand(context, path, input?, options?)` runs another command of the app as [`run()`](#runapp-path-input-options) does, as a fresh invocation cancelled with this one. See [`CrustCommandContext`](/docs/api/types#crustcommandcontexta-f-ctx).
 
 Pass `signal` to `fetch`, timers, or child processes; see [cancellation](/docs/api/errors#cancellation) for when it aborts and how the exit path is decided.
 
@@ -320,9 +320,9 @@ const snapshot = await app.snapshot();
 
 During `crust build`, every build hook receives the snapshot taken before the first one runs.
 
-## `.run(path, input?, options?)`
+## `run(app, path, input?, options?)`
 
-Invokes a command programmatically with a typed path and structured input, capturing its output.
+Import `run` from `@crustjs/core` to invoke a command with a typed path and structured input, capturing its output. An app that only calls `.execute()` leaves out the programmatic runner.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/api/crust.ts#run
@@ -342,21 +342,21 @@ Editors complete command names, argument and flag names, and the action's result
 - `run()` never renders errors, calls `onError`, or changes `process.exitCode`. Eager authoring checks throw at the builder call; deferred definition errors encountered during `run()` produce a `failed` outcome.
 - Captured output is exactly what was written, decoded as UTF-8: `stdout("a")` then `stdout("b")` captures `"a\nb\n"`. `stdout` and `stderr` are captured separately, so their relative order is not preserved. Neither is a terminal: `isTTY` is `false` and `columns` is `undefined`.
 - Default `@crustjs/prompts` and `@crustjs/progress` output is captured into `stderr`. Direct `console` or `process` writes, subprocesses, and files are not captured.
-- `options.stdout` / `options.stderr` also receive each write live, as it was made: `stdout(text)` arrives as `text` and a newline, and bytes as a `Uint8Array`. `options.onEvent` receives each event an async generator action yields, live, typed like the outcome's `events`; the action waits for a promise it returns. `options.signal` cancels the invocation. `options.provide` takes Context instances, such as `.of()` test doubles, that replace the same-name Contexts for this invocation only, wherever they are provided (the root, an Extension, or a command): `app.run(["ps"], {}, { provide: [engine.of(fakeEngine)] })`. A replacement must own the same flags as the Context it replaces, as an `.of()` double of the same factory does; another one is a `DEFINITION` error. An instance whose name nothing provides is still added to the runtime resolver (so it is reachable on `ctx` at runtime), without registering any flags it owns. `run()` never installs a `SIGINT` or `SIGTERM` handler.
-- `options.stdin` takes text or bytes for the action to read from `stdin`: `app.run(["sort"], {}, { stdin: "b\na\n" })`. Without it, `stdin` is empty, so a read resolves to no input instead of waiting on the process's stdin. Either way `stdin.isTTY` is `false`.
+- `options.stdout` / `options.stderr` also receive each write live, as it was made: `stdout(text)` arrives as `text` and a newline, and bytes as a `Uint8Array`. `options.onEvent` receives each event an async generator action yields, live, typed like the outcome's `events`; the action waits for a promise it returns. `options.signal` cancels the invocation. `options.provide` takes Context instances, such as `.of()` test doubles, that replace the same-name Contexts for this invocation only, wherever they are provided (the root, an Extension, or a command): `run(app, ["ps"], {}, { provide: [engine.of(fakeEngine)] })`. A replacement must own the same flags as the Context it replaces, as an `.of()` double of the same factory does; another one is a `DEFINITION` error. An instance whose name nothing provides is still added to the runtime resolver (so it is reachable on `ctx` at runtime), without registering any flags it owns. `run()` never installs a `SIGINT` or `SIGTERM` handler.
+- `options.stdin` takes text or bytes for the action to read from `stdin`: `run(app, ["sort"], {}, { stdin: "b\na\n" })`. Without it, `stdin` is empty, so a read resolves to no input instead of waiting on the process's stdin. Either way `stdin.isTTY` is `false`.
 - Preparation is cached per builder and shared by later `run()`, `execute()`, and `snapshot()` calls on it. Pending commands materialize as needed; `snapshot()` visits the full tree.
 
 For terminal interaction in tests, use `execute()` or [`runInteractive`](/docs/modules/testing#runinteractiveapp-argv).
 
-## `.at(path)`
+## `at(app, path)`
 
-Binds a typed command path into a reusable `CommandHandle`. `handle.run(input?, options?)` accepts exactly what `run()` accepts after the path.
+Import `at` from `@crustjs/core` to bind a typed command path into a reusable `CommandHandle`. `handle.run(input?, options?)` accepts exactly what `run()` accepts after the path.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/api/crust.ts#at
 </include>
 
-`at()` validates the path immediately and throws `COMMAND_NOT_FOUND` with the same details as a failed `run()`. This can materialize pending commands and throw deferred definition errors. Aliases are accepted and `handle.path` keeps the caller's spelling. `at([])` binds the root. A handle belongs to the builder it was taken from, so take it from the finished application.
+`at()` validates the path immediately and throws `COMMAND_NOT_FOUND` with the same details as a failed `run()`. This can materialize pending commands and throw deferred definition errors. Aliases are accepted and `handle.path` keeps the caller's spelling. `at(app, [])` binds the root. A handle belongs to the builder it was taken from, so take it from the finished application.
 
 ## `.execute(options?)`
 
@@ -379,7 +379,7 @@ Ctrl-C (`SIGINT`) and `SIGTERM` abort the invocation's `signal` with an `AbortEr
 
 ### Invocation order
 
-`.execute()` and `.run()` follow the same sequence. Routing or parse failures skip steps 4 through 12; under `execute()`, Core still chooses the renderer for such a failure, after the `onError` hooks (see [rendering in `execute()`](/docs/api/errors#rendering-in-execute)).
+`.execute()` and `run()` follow the same sequence. Routing or parse failures skip steps 4 through 12; under `execute()`, Core still chooses the renderer for such a failure, after the `onError` hooks (see [rendering in `execute()`](/docs/api/errors#rendering-in-execute)).
 
 1. Prepare the application: apply Extensions, flags, and sections, deferring pending commands until needed.
 2. Route the command path, materializing pending commands as needed.
@@ -397,7 +397,7 @@ Ctrl-C (`SIGINT`) and `SIGTERM` abort the invocation's `signal` with an `AbortEr
 A failure in steps 4 through 10 still runs steps 11 and 12. The `.extend()` order never changes which handler runs; see [Hooks](/docs/guide/extensions#hooks).
 
 <Callout type="warn">
-  `.action()` defines behavior. `.run()` is the programmatic entry point and `.execute()` is the
+  `.action()` defines behavior. `run()` is the programmatic entry point and `.execute()` is the
   terminal entry point. Command definitions expose neither.
 </Callout>
 

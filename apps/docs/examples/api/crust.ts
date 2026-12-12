@@ -1,5 +1,5 @@
 //#region define
-import { Crust, defineCommand, defineContext, defineFlag } from "@crustjs/core";
+import { run, at, Crust, defineCommand, defineContext, defineFlag } from "@crustjs/core";
 
 const verbose = defineFlag({ type: "boolean" });
 const logging = defineContext("logging")
@@ -36,7 +36,7 @@ const app = new Crust("my-cli", { description: "Deploy tool", version: "1.2.3" }
 //#endregion
 
 //#region run
-const outcome = await app.run(["deploy"], { args: { target: "prod" }, flags: { verbose: true } });
+const outcome = await run(app, ["deploy"], { args: { target: "prod" }, flags: { verbose: true } });
 if (outcome.status === "failed") {
 	throw outcome.error;
 }
@@ -46,7 +46,7 @@ if (outcome.status === "completed") {
 //#endregion
 
 //#region at
-const ship = app.at(["ship"]);
+const ship = at(app, ["ship"]);
 const shipped = await ship.run({ args: { target: "staging" } });
 console.log(shipped.status); // => completed
 //#endregion

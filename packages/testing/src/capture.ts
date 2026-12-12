@@ -122,7 +122,7 @@ export function isolate<T>(options: CaptureOptions | undefined, fn: () => Promis
 
 /**
  * Run `fn` with `process.env` replaced by `env`, then restore it, for typed
- * `app.run(path, input)` tests: `fn`'s result keeps its type. `{}` is an empty environment;
+ * `run(app, path, input)` tests: `fn`'s result keeps its type. `{}` is an empty environment;
  * an `undefined` value leaves its variable out. Rejects while another run is active.
  */
 export async function withEnv<T>(env: Environment, fn: () => Promise<T>): Promise<T> {

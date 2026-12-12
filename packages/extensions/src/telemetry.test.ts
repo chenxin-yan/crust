@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { Crust, defineCommand } from "@crustjs/core";
+import { run, Crust, defineCommand } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import type { CapturedExecute } from "@crustjs/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -48,10 +48,10 @@ const deployApp = (send: TelemetryOptions["send"]) =>
 
 async function sent(enabled: TelemetryOptions["enabled"]): Promise<boolean> {
 	const send = recorder();
-	await new Crust("acme")
-		.extend(telemetry({ env: ENV, enabled, send }))
-		.action(() => {})
-		.run([]);
+	await run(
+		new Crust("acme").extend(telemetry({ env: ENV, enabled, send })).action(() => {}),
+		[],
+	);
 	return send.mock.calls.length === 1;
 }
 
@@ -114,7 +114,7 @@ describe("telemetry", () => {
 						}),
 				);
 
-			await app.run([]);
+			await run(app, []);
 			const [event] = defined(send.mock.calls[0], "a sent event");
 			expect(event.durationMs).toBeGreaterThanOrEqual(45);
 		});
@@ -127,10 +127,12 @@ describe("telemetry", () => {
 					}),
 			);
 			const send = recorder();
-			await new Crust("acme")
-				.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
-				.action(() => {})
-				.run([]);
+			await run(
+				new Crust("acme")
+					.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
+					.action(() => {}),
+				[],
+			);
 			expect(readSavedSetting).toHaveBeenCalled();
 			const [event] = defined(send.mock.calls[0], "a sent event");
 			expect(event.durationMs).toBeLessThan(150);
@@ -144,7 +146,7 @@ describe("telemetry", () => {
 					throw new Error("boom");
 				});
 
-			const outcome = await app.run([]);
+			const outcome = await run(app, []);
 			expect(outcome.status).toBe("failed");
 			expect(send.mock.calls.map(([event]) => event.outcome)).toEqual(["failed"]);
 		});
@@ -173,7 +175,7 @@ describe("telemetry", () => {
 					controller.abort(new DOMException("Interrupted by SIGINT.", "AbortError"));
 					signal.throwIfAborted();
 				});
-			expect((await cancelled.run([], {}, { signal: controller.signal })).status).toBe("failed");
+			expect((await run(cancelled, [], {}, { signal: controller.signal })).status).toBe("failed");
 
 			const ignoring = new AbortController();
 			const ignored = new Crust("acme")
@@ -181,7 +183,7 @@ describe("telemetry", () => {
 				.action(() => {
 					ignoring.abort(new DOMException("Interrupted by SIGINT.", "AbortError"));
 				});
-			expect((await ignored.run([], {}, { signal: ignoring.signal })).status).toBe("completed");
+			expect((await run(ignored, [], {}, { signal: ignoring.signal })).status).toBe("completed");
 
 			expect(send.mock.calls.map(([event]) => event.outcome)).toEqual(["failed", "completed"]);
 		});
@@ -215,10 +217,12 @@ describe("telemetry", () => {
 		it("reports ci from the CI variable", async () => {
 			vi.stubEnv("CI", "true");
 			const send = recorder();
-			await new Crust("acme")
-				.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
-				.action(() => {})
-				.run([]);
+			await run(
+				new Crust("acme")
+					.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
+					.action(() => {}),
+				[],
+			);
 			const [event] = defined(send.mock.calls[0], "a sent event");
 			expect(event.ci).toBe(true);
 		});
@@ -269,7 +273,7 @@ describe("telemetry", () => {
 					.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
 					.action(() => "ok");
 				expect(await captureExecute(app, [])).toEqual({ stdout: "", stderr: "", exitCode: 0 });
-				expect(await app.run([])).toMatchObject({ status: "completed", result: "ok" });
+				expect(await run(app, [])).toMatchObject({ status: "completed", result: "ok" });
 			}
 			expect(throwing).toHaveBeenCalledTimes(2);
 			expect(rejecting).toHaveBeenCalledTimes(2);
@@ -454,14 +458,14 @@ describe("telemetry", () => {
 				] as const) {
 					const send = recorder();
 					const app = new Crust("acme").extend(telemetry({ env: ENV, enabled, send })).add(deploy);
-					const status = await app.run(["telemetry"]);
+					const status = await run(app, ["telemetry"]);
 					expect(status.status === "completed" && status.result, `${enabled} status`).toEqual({
 						sending,
 						decidedBy,
 						saved: expectedSaved,
 						default: enabled === "opt-out" ? "on" : "off",
 					});
-					expect((await app.run(["deploy"])).status).toBe("completed");
+					expect((await run(app, ["deploy"])).status).toBe("completed");
 					expect(send.mock.calls.length, `${enabled} deploy`).toBe(sending ? 1 : 0);
 				}
 			},
@@ -691,7 +695,7 @@ describe("telemetry", () => {
 					.extend(telemetry({ env: ENV, enabled: "opt-out", send }), json())
 					.add(defineCommand("deploy", (cmd) => cmd.action(() => "done")));
 
-				expect(await app.run(["deploy"])).toMatchObject({ status: "completed", result: "done" });
+				expect(await run(app, ["deploy"])).toMatchObject({ status: "completed", result: "done" });
 				expect(send).not.toHaveBeenCalled();
 				const fix = `Run "acme telemetry enable" or "acme telemetry disable" to rewrite ${savedFile()}.`;
 				expect(await captureExecute(app, ["telemetry"])).toEqual({
@@ -714,7 +718,7 @@ describe("telemetry", () => {
 					"Saved telemetry preference: on.\n",
 				);
 				expect(JSON.parse(readFileSync(savedFile(), "utf8"))).toEqual({ telemetry: "on" });
-				await app.run(["deploy"]);
+				await run(app, ["deploy"]);
 				expect(send).toHaveBeenCalledTimes(1);
 			},
 		);

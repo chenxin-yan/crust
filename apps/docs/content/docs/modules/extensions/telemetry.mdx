@@ -43,7 +43,7 @@ $ acme telemetry --json
 {"sending":true,"decidedBy":"saved","saved":"on","default":"on"}
 ```
 
-`enable` and `disable` save the preference, then report what holds for this run when a variable overrides it. Messages name a variable, never its value. All three declare an [`.output()`](/docs/api/crust#outputschema) schema and return the state, so [`run()`](/docs/api/crust#runpath-input-options) gets it as the outcome's `result`, and with `json()` `--json` prints only the JSON:
+`enable` and `disable` save the preference, then report what holds for this run when a variable overrides it. Messages name a variable, never its value. All three declare an [`.output()`](/docs/api/crust#outputschema) schema and return the state, so [`run()`](/docs/api/crust#runapp-path-input-options) gets it as the outcome's `result`, and with `json()` `--json` prints only the JSON:
 
 | Field       | Value                                                                                                    |
 | ----------- | -------------------------------------------------------------------------------------------------------- |

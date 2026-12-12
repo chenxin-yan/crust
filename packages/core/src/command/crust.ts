@@ -30,8 +30,6 @@ import type {
 	InferFlags,
 	ExecuteOptions,
 	InvocationIO,
-	InvocationOptions,
-	RunInputPayload,
 	NoKeys,
 } from "../types.ts";
 import type { AppendArgsErrors } from "../validation/args.brands.ts";
@@ -49,7 +47,6 @@ import type {
 	ShapeOfBuilder,
 	DepsOfBuilder,
 	AppShape,
-	StateAppShape,
 	BuilderFacts,
 	AnyBuilderFacts,
 	RecipeDepsOf,
@@ -82,11 +79,10 @@ import type {
 	BuilderFromState,
 	DefinedRootMetaKeys,
 } from "./crust-types.ts";
-import { resolveTypedPath } from "./dispatch.ts";
 import { executeInvocation, SNAPSHOT_PATH_ENV } from "./execute-invocation.ts";
 import { groupHandle } from "./group.ts";
 import type { GroupBuilder, CommandGroupBuilder, FlagGroupBuilder, GroupHandles } from "./group.ts";
-import { prepareInvocation } from "./invocation.ts";
+import { applications, applicationOf, prepareInvocation } from "./invocation.ts";
 import {
 	cloneFlagRegistry,
 	commandDefinitionInternal,
@@ -95,24 +91,9 @@ import {
 	registerFlag,
 } from "./node.ts";
 import type { AddedChild, CommandAction, CommandNode, ExtensionRegistration } from "./node.ts";
-import { runInvocation } from "./run-invocation.ts";
 import { CORE_COMMAND_KEYS, extraEntries, snapshotCommand } from "./snapshot.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
-import type {
-	CheckedRunInput,
-	CommandHandle,
-	CommandShape,
-	CommandShapeAt,
-	CommandTree,
-	CompatibleRunInput,
-	KnownCommandPath,
-	OmittableRunInput,
-	RunInput,
-	ShapeEvent,
-	ShapeRunOutcome,
-	RunWithoutInputThis,
-	commandProviders,
-} from "./typed-run.ts";
+import type { CommandShape, CommandTree, commandProviders } from "./typed-run.ts";
 
 // ────────────────────────────────────────────────────────────────────────────
 // CrustCommandContext — Runtime context for lifecycle hooks
@@ -139,7 +120,7 @@ export interface CrustCommandContext<
 	ctx: ContextBag<Ctx>;
 	/**
 	 * Aborted when the caller cancels the invocation (`execute({ signal })`,
-	 * `run(path, input, { signal })`, the first `SIGINT` or `SIGTERM` under `execute()`, or a
+	 * `run(app, path, input, { signal })`, the first `SIGINT` or `SIGTERM` under `execute()`, or a
 	 * write to stdout after its reader went away); when a signal or a closed stdout cancelled it,
 	 * `signal.reason.cause` is `"SIGINT"`, `"SIGTERM"`, or `"SIGPIPE"`. See `ExecuteOptions` for how the abort maps
 	 * to the exit code.
@@ -155,25 +136,6 @@ export interface CrustCommandContext<
 	 * with the thrown value's non-zero integer `exitCode`.
 	 */
 	exitCode: (code: number) => void;
-	/**
-	 * Run a command of this application by path, as `app.run(path, input, options)` does: a fresh
-	 * invocation with its own Contexts, Extension hooks, and captured output, which resolves to its
-	 * outcome and never throws. Untyped, because a command is defined before its application.
-	 * It is cancelled with this invocation unless `options.signal` is given.
-	 *
-	 * @param path - Canonical names below the root, as for `app.run()` (`[]` selects the root)
-	 *
-	 * @example
-	 * ```ts
-	 * const outcome = await runCommand(["db", "migrate"], { flags: { to: 3 } });
-	 * if (outcome.status === "failed") throw outcome.error;
-	 * ```
-	 */
-	runCommand: (
-		path: ReadonlyArray<string>,
-		input?: RunInputPayload,
-		options?: InvocationOptions,
-	) => Promise<ShapeRunOutcome<CommandShape>>;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -533,7 +495,7 @@ export type AnyCrust = Pick<
 		unknown,
 		RootCommandMeta
 	>,
-	"_types" | "_state" | "_stateIn" | "_stateSink" | "run" | "execute" | "snapshot"
+	"_types" | "_state" | "_stateIn" | "_stateSink" | "execute" | "snapshot"
 >;
 
 /**
@@ -636,7 +598,9 @@ export class Crust<
 		readonly caps: Caps;
 	};
 
-	private node: CommandNode;
+	private get node(): CommandNode {
+		return applicationOf(this).node;
+	}
 
 	/** One object per constructed builder, shared by its clones: `materialize` checks a recipe returned its own builder. */
 	private lineage: object;
@@ -667,7 +631,7 @@ export class Crust<
 		if (typeof __CRUST_BUILT__ === "undefined") {
 			checkCommandName(name);
 		}
-		this.node = createCommandNode(name);
+		applications.set(this, { node: createCommandNode(name), materialize: Crust.materialize });
 		if (meta.description !== undefined) {
 			this.node.meta.description = meta.description;
 		}
@@ -699,7 +663,10 @@ export class Crust<
 		// containers a method leaves unchanged are shared, not copied. A method that
 		// mutates the clone afterwards (registerFlag) must override those containers
 		// with fresh copies here so failures stay private to the clone.
-		cloned.node = { ...this.node, ...nodeOverrides };
+		applications.set(cloned, {
+			node: { ...this.node, ...nodeOverrides },
+			materialize: Crust.materialize,
+		});
 		cloned.lineage = this.lineage;
 		return cloned;
 	}
@@ -1194,131 +1161,6 @@ export class Crust<
 	}
 
 	/**
-	 * Programmatically invoke a typed command, quietly capturing its output.
-	 * Returns completed, handled, or failed after cleanup without presenting errors.
-	 * Use {@link execute} as the streaming terminal adapter.
-	 *
-	 * @param path - Typed path to the command to invoke (`[]` selects the root)
-	 * @param input - Structured argument and flag values
-	 * @param options - Optional `stdout(text)` / `stderr(text)` callbacks (also
-	 *                  exposed to Command Actions and Extensions), an `onEvent(event)`
-	 *                  callback for an async generator action's events, and an
-	 *                  `AbortSignal` that cancels the invocation
-	 */
-	// `Path` is only constrained to strings, and the parameter is not intersected with `Path`:
-	// either would erase the partial literal editors use for completions (see `KnownCommandPath`).
-	// `run()` and `at()` read the state off `this`, as the builder methods do (see `BuilderState`).
-	// A builder union must be rejected, not typed by its least restrictive branch: `State` is
-	// inferred from `_stateSink` alone (see `StateSink`), so a branch fails `_state` or `_stateIn`.
-	run<
-		const Path extends ReadonlyArray<string>,
-		State extends BuilderState = ExplicitTypeArgumentsError,
-	>(
-		this: RunWithoutInputThis<
-			CommandShapeAt<StateAppShape<State>, Path>,
-			{
-				readonly _state: NoInfer<State>;
-				readonly _stateIn: (state: NoInfer<State>) => void;
-				readonly _stateSink: (sink: StateSink<State>) => void;
-				readonly _types: { readonly caps: "app" };
-			}
-		>,
-		path: KnownCommandPath<Path, State["tree"]>,
-	): Promise<ShapeRunOutcome<CommandShapeAt<StateAppShape<State>, Path>>>;
-	run<
-		const Path extends ReadonlyArray<string>,
-		State extends BuilderState = ExplicitTypeArgumentsError,
-		// Resolving the shape once here keeps contextual typing of a literal `input` from
-		// re-walking the whole tree on every pass.
-		S extends CommandShapeAt<StateAppShape<State>, Path> = CommandShapeAt<
-			StateAppShape<State>,
-			Path
-		>,
-		const Input extends RunInput<S> | OmittableRunInput<S> = RunInput<S>,
-	>(
-		// The reverse check also rejects explicit subtypes that narrow results or add flags.
-		this: [CommandShapeAt<StateAppShape<State>, Path>] extends [S]
-			? {
-					readonly _state: NoInfer<State>;
-					readonly _stateIn: (state: NoInfer<State>) => void;
-					readonly _stateSink: (sink: StateSink<State>) => void;
-					readonly _types: { readonly caps: "app" };
-				}
-			: never,
-		path: KnownCommandPath<Path, State["tree"]>,
-		input: CheckedRunInput<S, Input> | OmittableRunInput<S>,
-		options?: InvocationOptions<ShapeEvent<S>>,
-	): Promise<ShapeRunOutcome<S>>;
-	run<
-		const Path extends ReadonlyArray<string>,
-		const Input,
-		State extends BuilderState = ExplicitTypeArgumentsError,
-	>(
-		this: {
-			readonly _state: NoInfer<State>;
-			readonly _stateIn: (state: NoInfer<State>) => void;
-			readonly _stateSink: (sink: StateSink<State>) => void;
-			readonly _types: { readonly caps: "app" };
-		},
-		path: KnownCommandPath<Path, State["tree"]>,
-		input: Input,
-		// Validate after inference: a recursive Input intersection exhausts contextual typing
-		// even for a broad string supplied to a simple choice flag. Check the whole
-		// input union so a valid branch cannot hide an invalid one.
-		...validation: [Input] extends [
-			CompatibleRunInput<CommandShapeAt<StateAppShape<State>, NoInfer<Path>>, Input>,
-		]
-			? readonly [
-					options?: InvocationOptions<
-						ShapeEvent<CommandShapeAt<StateAppShape<State>, NoInfer<Path>>>
-					>,
-				]
-			: readonly [invalidInput: never]
-	): Promise<ShapeRunOutcome<CommandShapeAt<StateAppShape<State>, Path>>>;
-	async run(
-		path: ReadonlyArray<string>,
-		...args: ReadonlyArray<unknown>
-	): Promise<ShapeRunOutcome<CommandShape>> {
-		return await Crust.runAt(this.node, path, args);
-	}
-
-	/**
-	 * Bind a typed command path into a reusable {@link CommandHandle}.
-	 *
-	 * Validates the path eagerly against the prepared command tree, so an
-	 * unknown path throws `COMMAND_NOT_FOUND` here rather than on the first
-	 * `handle.run()`. The handle is bound to this builder's tree; commands added
-	 * afterwards belong to the new builder returned by `.add()`.
-	 *
-	 * @param path - Typed path to the command to bind (`[]` selects the root)
-	 * @throws {CrustError} COMMAND_NOT_FOUND when the path does not name a command
-	 */
-	at<
-		const Path extends ReadonlyArray<string>,
-		State extends BuilderState = ExplicitTypeArgumentsError,
-	>(
-		this: {
-			readonly _state: NoInfer<State>;
-			readonly _stateIn: (state: NoInfer<State>) => void;
-			readonly _stateSink: (sink: StateSink<State>) => void;
-			readonly _types: { readonly caps: "app" };
-		},
-		path: KnownCommandPath<Path, State["tree"]>,
-	): CommandHandle<CommandShapeAt<StateAppShape<State>, Path>>;
-
-	at(path: ReadonlyArray<string>): CommandHandle<CommandShape> {
-		resolveTypedPath(prepareInvocation(this.node, Crust.materialize).rootNode, path);
-		const node = this.node;
-		const boundPath = Object.freeze([...path]);
-		return {
-			path: boundPath,
-			async run(...args: ReadonlyArray<unknown>): Promise<ShapeRunOutcome<CommandShape>> {
-				return await Crust.runAt(node, boundPath, args);
-			},
-		};
-	}
-
-	/**
 	 * Parse `process.argv`, resolve subcommands, run Extension hooks, and
 	 * execute the matched Command Action.
 	 *
@@ -1347,7 +1189,7 @@ export class Crust<
 
 	async execute(options?: ExecuteOptions): Promise<number> {
 		// Terminal calls render failures and set process exit status instead of throwing.
-		return await executeInvocation(this.node, options, Crust.materialize);
+		return await executeInvocation(applicationOf(this), options);
 	}
 
 	/** Build a definition's command node under `parent`, running its recipe on a fresh recipe builder. */
@@ -1409,19 +1251,5 @@ export class Crust<
 		);
 
 		return childNode;
-	}
-
-	/** Shared runtime body of `Crust.run` and `CommandHandle.run`. */
-	private static async runAt(
-		node: CommandNode,
-		path: ReadonlyArray<string>,
-		args: ReadonlyArray<unknown>,
-	): Promise<ShapeRunOutcome<CommandShape>> {
-		// SAFETY: the public overloads constrain structured input to this runtime value union.
-		const input = (args[0] ?? {}) as RunInputPayload;
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `run` and bound `handle.run` forward erased argument lists; their public signatures constrain this slot to options for the selected command's event type.
-		const options = args[1] as InvocationOptions | undefined;
-		// Programmatic calls capture failures and never change process status.
-		return await runInvocation(node, { path, input }, options, Crust.materialize);
 	}
 }

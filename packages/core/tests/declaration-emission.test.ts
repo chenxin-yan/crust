@@ -18,7 +18,7 @@ const repoRoot = resolve(import.meta.dirname, "../../..");
 const corePkg = resolve(import.meta.dirname, "..");
 const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 
-const CONSUMER_SOURCE = `import { Crust, defineCommand, defineContext, defineExtension, defineFlag, type AnyCrust } from "@crustjs/core";
+const CONSUMER_SOURCE = `import { Crust, at, run, runCommand, defineCommand, defineContext, defineExtension, defineFlag, type AnyCrust } from "@crustjs/core";
 import type { CommandInputSchema } from "@crustjs/core/tooling";
 
 // Loads the tooling entry point's declarations, which are checked with and without exactOptionalPropertyTypes.
@@ -32,9 +32,13 @@ export const configuredChild = defineCommand("configured", { aliases: ["alias"] 
 export const checkedApp = new Crust("checked")
 	.args({ name: "file", type: "string", required: true })
 	.action(({ args }) => args.file);
-export const checkedResult = checkedApp.run([], { args: { file: "input" } });
+export const rootHandle = at(new Crust("root"), []);
+export const checkedHandle = at(checkedApp, []);
+export const childHandle = at(checkedApp.add(configuredChild), ["alias"]);
+export const nested = (context: Parameters<typeof runCommand>[0]) => runCommand(context, ["child"]);
+export const checkedResult = run(checkedApp, [], { args: { file: "input" } });
 export const erasedApp: AnyCrust = checkedApp;
-export const dynamicResult = erasedApp.run([], { args: { file: "input" } });
+export const dynamicResult = run(erasedApp, [], { args: { file: "input" } });
 export function dynamicCommand(name: string) {
 	return defineCommand(name, (command) => command.action(() => name));
 }
@@ -133,7 +137,7 @@ ${Array.from(
 
 // Demand checks must hold against dist exactly as in source; each directive
 // turns into TS2578 if the shipped declarations stop rejecting its line.
-const DEMAND_PROOF_SOURCE = `import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
+const DEMAND_PROOF_SOURCE = `import { Crust, run, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 
 const db = defineContext("db").setup(() => "ok");
 const extension = defineExtension("demands")

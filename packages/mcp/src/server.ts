@@ -1,9 +1,9 @@
-import { CrustError } from "@crustjs/core";
+import { run as runApp, CrustError } from "@crustjs/core";
 import type {
 	AnyCrust,
 	CommandSnapshot,
 	CommandValues,
-	CrustCommandContext,
+	InvocationOptions,
 	RunOutcome,
 } from "@crustjs/core";
 import { parseCommandInput } from "@crustjs/core/tooling";
@@ -89,12 +89,16 @@ function resultFromOutcome(outcome: RunOutcome<unknown>): CallToolResult {
 	}
 }
 
-/** Runs a command of the served application: an action's `runCommand`, or `app.run()`. */
-type RunCommand = CrustCommandContext["runCommand"];
+/** Runs a command of the served application: an action's `runCommand`, or `run()`. */
+type RunCommand = (
+	path: ReadonlyArray<string>,
+	input?: RunInputPayload,
+	options?: InvocationOptions,
+) => Promise<RunOutcome<unknown>>;
 
-/** `app.run()` as a {@link RunCommand}. */
+/** `run()` as a {@link RunCommand}. */
 function runOf(app: AnyCrust): RunCommand {
-	return (path, input, options) => app.run(path, input, options);
+	return (path, input, options) => runApp(app, path, input, options);
 }
 
 /** What `tools/list` and `get_tool_details` say about a tool: everything but the fields run() routing uses. */
@@ -321,7 +325,7 @@ async function serverFactory(
  *
  * Tools come from `app.snapshot()` via
  * {@link https://crustjs.com/docs/modules/mcp#toolsfromsnapshotsnapshot-options | toolsFromSnapshot} (Extension
- * commands only when `include` names them); each call runs `app.run(path, input)` with its
+ * commands only when `include` names them); each call runs `run(app, path, input)` with its
  * own captured stdout/stderr, so concurrent calls never share state and never
  * write to the process's stdout. The server is named after the root command,
  * with its `version` or {@link DEFAULT_SERVER_VERSION}. When a call carries a

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { Crust, defineCommand, defineContext } from "@crustjs/core";
+import { run, Crust, defineCommand, defineContext } from "@crustjs/core";
 import type { CommandSnapshot } from "@crustjs/core";
 import { confirmation } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
@@ -486,7 +486,7 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 		const { app } = profileApp();
 		const { signal } = new AbortController();
 		const preview = async (target: [string, ...Array<string>]) => {
-			const outcome = await app.run(["api", "preview"], { args: { target } }, { signal });
+			const outcome = await run(app, ["api", "preview"], { args: { target } }, { signal });
 			return outcome.status === "completed" && outcome.result.url;
 		};
 
@@ -556,7 +556,7 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 			// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `me`'s client is not the extended handle's; this checks the run-time check behind it.
 			.add(...acme.commands);
 
-		const outcome = await app.run(["zones", "me"]);
+		const outcome = await run(app, ["zones", "me"]);
 		expect(outcome.status === "failed" && outcome.error).toMatchObject({
 			code: "DEFINITION",
 			message: expect.stringContaining(
@@ -576,7 +576,7 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 			// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `profile`, for the generated commands too.
 			.add(...acme.commands);
 
-		const outcome = await app.run(["zones", "list-zones"]);
+		const outcome = await run(app, ["zones", "list-zones"]);
 		expect(outcome.status === "failed" && outcome.error).toMatchObject({
 			message: 'No provider for Context "profile"',
 		});

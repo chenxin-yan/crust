@@ -4,6 +4,7 @@ import { z } from "zod";
 import { defined, executeCrust, lineSink } from "../../tests/helpers.ts";
 import { Crust, defineExtension } from "../index.ts";
 import type { InvocationOutcome, Renderer } from "../index.ts";
+import { run } from "./run-invocation.ts";
 
 const quiet = { stdout: { write() {} }, stderr: { write() {} } };
 
@@ -39,7 +40,8 @@ describe("async generator actions", () => {
 			return "done";
 		});
 
-		const outcome = await app.run(
+		const outcome = await run(
+			app,
 			[],
 			{},
 			{ onEvent: (event) => log.push(`caller ${String(event)}`) },
@@ -78,8 +80,12 @@ describe("async generator actions", () => {
 			)
 			.command("plain", (cmd) => cmd.action(() => 1));
 
-		expect(await app.run(["stream"])).toMatchObject({ status: "completed", result: 1, events: [] });
-		expect(await app.run(["plain"])).not.toHaveProperty("events");
+		expect(await run(app, ["stream"])).toMatchObject({
+			status: "completed",
+			result: 1,
+			events: [],
+		});
+		expect(await run(app, ["plain"])).not.toHaveProperty("events");
 		expect(outcomes).toEqual([
 			{ status: "completed", result: 1, events: [] },
 			{ status: "completed", result: 1 },
@@ -96,7 +102,7 @@ describe("async generator actions", () => {
 		const generator = count();
 		const app = new Crust("cli").action(async () => generator);
 
-		const outcome = await app.run([]);
+		const outcome = await run(app, []);
 
 		expect(outcome.status === "completed" && outcome.result).toBe(generator);
 		expect(outcome).not.toHaveProperty("events");
@@ -106,7 +112,7 @@ describe("async generator actions", () => {
 	it("streams a generator a non-async action returns, as its type says", async () => {
 		const app = new Crust("cli").action(() => countThenEnd());
 
-		const outcome = await app.run([]);
+		const outcome = await run(app, []);
 
 		expect(outcome).toMatchObject({ status: "completed", result: "end", events: [1] });
 	});
@@ -119,7 +125,8 @@ describe("async generator actions", () => {
 			return 2;
 		});
 
-		await app.run(
+		await run(
+			app,
 			[],
 			{},
 			{
@@ -132,7 +139,8 @@ describe("async generator actions", () => {
 			},
 		);
 		const rejection = new Error("consumer failed");
-		const failed = await app.run(
+		const failed = await run(
+			app,
 			[],
 			{},
 			{
@@ -154,7 +162,7 @@ describe("async generator actions", () => {
 		};
 		const app = new Crust("cli").action(() => iterable);
 
-		const outcome = await app.run([]);
+		const outcome = await run(app, []);
 
 		expect(outcome).toMatchObject({ status: "completed" });
 		expect(outcome.status === "completed" && outcome.result).toBe(iterable);
@@ -172,7 +180,7 @@ describe("async generator actions", () => {
 			throw failure;
 		});
 
-		expect(await app.run([])).toMatchObject({
+		expect(await run(app, [])).toMatchObject({
 			status: "failed",
 			error: failure,
 			events: ["first"],
@@ -212,7 +220,7 @@ describe("async generator actions", () => {
 			return 2;
 		});
 
-		const outcome = await app.run([], {}, { signal: controller.signal });
+		const outcome = await run(app, [], {}, { signal: controller.signal });
 
 		expect(outcome).toMatchObject({ status: "failed", error: { name: "AbortError" }, events: [1] });
 	});
@@ -231,7 +239,8 @@ describe("async generator actions", () => {
 			}
 		});
 
-		const outcome = await app.run(
+		const outcome = await run(
+			app,
 			[],
 			{},
 			{ signal: controller.signal, onEvent: () => controller.abort() },
@@ -259,7 +268,7 @@ describe("async generator actions", () => {
 			}
 		});
 
-		expect(await app.run([])).toMatchObject({ status: "failed", error: failure, events: [1] });
+		expect(await run(app, [])).toMatchObject({ status: "failed", error: failure, events: [1] });
 		expect(finalized).toBe(true);
 	});
 
@@ -275,7 +284,8 @@ describe("async generator actions", () => {
 			}
 		});
 
-		const outcome = await app.run(
+		const outcome = await run(
+			app,
 			[],
 			{},
 			{
@@ -330,12 +340,12 @@ describe("async generator actions", () => {
 			return "1" as never;
 		});
 
-		expect(await app.run([])).toMatchObject({
+		expect(await run(app, [])).toMatchObject({
 			status: "completed",
 			result: { count: 1 },
 			events: ["progress"],
 		});
-		expect(await bad.run([])).toMatchObject({
+		expect(await run(bad, [])).toMatchObject({
 			status: "failed",
 			error: { code: "OUTPUT" },
 			events: ["progress"],

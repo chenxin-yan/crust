@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { Crust, CrustError, defineExtension } from "@crustjs/core";
+import { run as runApp, Crust, CrustError, defineExtension } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -46,7 +46,7 @@ function runScript(command: string, options: ReadonlyArray<string>, script: stri
 }
 
 async function failure(payload: string) {
-	const outcome = await deployApp().run([], {
+	const outcome = await runApp(deployApp(), [], {
 		args: { target: "typed" },
 		flags: { input: payload },
 	});
@@ -179,7 +179,7 @@ describe("jsonInput", () => {
 	});
 
 	it("replaces typed run() input with JSON passed as the input flag", async () => {
-		const outcome = await deployApp().run([], {
+		const outcome = await runApp(deployApp(), [], {
 			args: { target: "typed" },
 			flags: { input: '{"target":"prod"}' },
 		});
@@ -242,14 +242,14 @@ describe("jsonInput", () => {
 			.flags({ target: { type: "string", default: "flag-default" } })
 			.action(({ args, flags }) => `${args.target} ${flags.target}`);
 
-		expect(await shared.run([], { flags: { input: "{}" } })).toMatchObject({
+		expect(await runApp(shared, [], { flags: { input: "{}" } })).toMatchObject({
 			status: "failed",
 			error: {
 				code: "PARSE",
 				message: expect.stringMatching(/^--input: Command "app" declares/),
 			},
 		});
-		expect(await shared.run([], {})).toMatchObject({
+		expect(await runApp(shared, [], {})).toMatchObject({
 			status: "completed",
 			result: "arg-default flag-default",
 		});

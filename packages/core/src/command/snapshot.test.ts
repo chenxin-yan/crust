@@ -8,6 +8,7 @@ import type { ArgExtras, CommandExtras, FlagExtras, FlagsDef, ValueFlagExtras } 
 import { commandInputSchema } from "./command-input.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import { createCommandNode, registerFlag } from "./node.ts";
+import { run } from "./run-invocation.ts";
 import { snapshotCommand } from "./snapshot.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
@@ -171,7 +172,7 @@ describe("snapshotCommand", () => {
 			})
 			.action(({ command }) => command.meta.name);
 
-		expect(await app.run([], { flags: { tag: "real" } })).toMatchObject({
+		expect(await run(app, [], { flags: { tag: "real" } })).toMatchObject({
 			status: "completed",
 			result: "cli",
 		});
@@ -345,7 +346,7 @@ describe("keys packages add", () => {
 		const snapshot = await app.snapshot();
 		expect(snapshot.subCommands.deploy?.meta).toMatchObject({ mcp: false });
 		expect(snapshot.subCommands.serve?.meta).toMatchObject({ mcp: false });
-		await app.run([]);
+		await run(app, []);
 		expect(seen).toEqual([false, complete]);
 	});
 
@@ -396,16 +397,16 @@ describe("command metadata sections", () => {
 				return [{ command: [], title: "Notes", body: "Body" }];
 			});
 		const app = () => new Crust("cli").extend(docs).action(() => {});
-		await app().run([]);
+		await run(app(), []);
 		expect(calls).toBe(1);
 
 		vi.stubGlobal("__CRUST_BUILT__", true);
 		try {
 			const built = app();
-			await built.run([]);
-			await built.run([]);
+			await run(built, []);
+			await run(built, []);
 			expect(calls).toBe(1);
-			await built.run([], { flags: { docs: true } });
+			await run(built, [], { flags: { docs: true } });
 			expect(read).toEqual([[{ title: "Notes", body: "Body" }]]);
 			expect((await built.snapshot()).meta.sections).toEqual([{ title: "Notes", body: "Body" }]);
 			// Once for the application, however often its documentation is read.
@@ -568,7 +569,7 @@ describe("command metadata sections", () => {
 			};
 			await expect(app.snapshot()).rejects.toMatchObject(rejection);
 			// Contributions are validated at preparation, so an ordinary run fails too.
-			expect(await app.run(["build"])).toMatchObject({ status: "failed", error: rejection });
+			expect(await run(app, ["build"])).toMatchObject({ status: "failed", error: rejection });
 		}
 	});
 
@@ -592,7 +593,7 @@ describe("command metadata sections", () => {
 				}),
 			);
 
-		expect(await app.run(["good"])).toMatchObject({
+		expect(await run(app, ["good"])).toMatchObject({
 			status: "completed",
 			result: [{ title: "About", body: "cli" }],
 		});
@@ -620,8 +621,8 @@ describe("command metadata sections", () => {
 			.add(defineCommand("build", (command) => command.action(() => {})));
 
 		// Twice: the second run may reuse projections across invocations.
-		await app.run(["build"]);
-		await app.run(["build"]);
+		await run(app, ["build"]);
+		await run(app, ["build"]);
 
 		for (const root of seen) {
 			expect(root.meta.sections?.map(({ title }) => title)).toEqual(["Root guide", "Root extra"]);
@@ -638,7 +639,7 @@ describe("command metadata sections", () => {
 					seen.push(ctx.rootCommand);
 				}),
 		);
-		await solo.run([]);
+		await run(solo, []);
 		expect(seen.at(-1)?.meta.sections).toEqual([{ title: "Root extra", body: "x" }]);
 	});
 

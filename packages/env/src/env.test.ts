@@ -1,4 +1,4 @@
-import { Crust, CrustError } from "@crustjs/core";
+import { run, Crust, CrustError } from "@crustjs/core";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { defineEnv } from "./index.ts";
@@ -18,10 +18,10 @@ function schema(
 
 async function read(vars: EnvVarsDef, options?: EnvOptions) {
 	const env = defineEnv("env", vars, options);
-	const outcome = await new Crust("cli")
-		.provide(env())
-		.action(async ({ ctx }) => ctx.env)
-		.run([]);
+	const outcome = await run(
+		new Crust("cli").provide(env()).action(async ({ ctx }) => ctx.env),
+		[],
+	);
 	if (outcome.status === "failed") {
 		throw outcome.error;
 	}
@@ -81,7 +81,7 @@ describe("defineEnv", () => {
 		const app = new Crust("cli").provide(env()).action(async ({ ctx }) => ctx.env);
 		vi.stubEnv("CRUST_ENV_TEST_PORT", "42");
 		try {
-			await expect(app.run([])).resolves.toMatchObject({ result: { CRUST_ENV_TEST_PORT: 42 } });
+			await expect(run(app, [])).resolves.toMatchObject({ result: { CRUST_ENV_TEST_PORT: 42 } });
 		} finally {
 			vi.unstubAllEnvs();
 		}
@@ -264,7 +264,7 @@ describe("defineEnv definitions", () => {
 		options.skipValidation = true;
 		source.LEVEL = "debug";
 		const app = new Crust("cli").provide(env()).action(async ({ ctx }) => ctx.env);
-		await expect(app.run([])).resolves.toMatchObject({
+		await expect(run(app, [])).resolves.toMatchObject({
 			result: { PORT: 3000, LEVEL: "debug", TAGS: ["a"] },
 		});
 		const snapshot = await app.snapshot();

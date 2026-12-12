@@ -1,5 +1,5 @@
 //#region quick-example
-import { Crust, CrustError } from "@crustjs/core";
+import { run, Crust, CrustError } from "@crustjs/core";
 import { defineEnv } from "@crustjs/env";
 
 const env = defineEnv("env", {
@@ -27,7 +27,7 @@ const testEnv = defineEnv(
 //#endregion
 
 //#region errors
-const outcome = await app.run(["serve"]);
+const outcome = await run(app, ["serve"]);
 if (outcome.status === "failed" && outcome.error instanceof CrustError && outcome.error.is("ENV")) {
 	for (const { name, expected, received } of outcome.error.details.issues) {
 		console.error(`${name}: ${received} (expected ${expected})`);

@@ -1,4 +1,4 @@
-import { Crust, defineContext } from "@crustjs/core";
+import { run, Crust, defineContext } from "@crustjs/core";
 
 import { withEnv } from "./capture.ts";
 import { captureExecute } from "./index.ts";
@@ -15,13 +15,13 @@ async function _typecheckWithEnvKeepsTypedRun() {
 			.flags({ org: { type: "string", env: "ACME_ORG" } })
 			.action(({ args, flags }) => ({ target: args.target, org: flags.org })),
 	);
-	const direct = () => app.run(["deploy"], { args: { target: "prod" } });
+	const direct = () => run(app, ["deploy"], { args: { target: "prod" } });
 	const outcome = await withEnv({ ACME_ORG: "test", UNSET: undefined }, direct);
 	const same: Equal<typeof outcome, Awaited<ReturnType<typeof direct>>> = true;
 	// @ts-expect-error -- a wrong command path is still a compile error inside withEnv
-	await withEnv({}, () => app.run(["deploi"], { args: { target: "prod" } }));
+	await withEnv({}, () => run(app, ["deploi"], { args: { target: "prod" } }));
 	// @ts-expect-error -- a wrong input type is still a compile error inside withEnv
-	await withEnv({}, () => app.run(["deploy"], { args: { target: 1 } }));
+	await withEnv({}, () => run(app, ["deploy"], { args: { target: 1 } }));
 	// @ts-expect-error -- a variable's value is text
 	await withEnv({ PORT: 8080 }, direct);
 	return same;

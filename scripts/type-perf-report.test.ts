@@ -78,11 +78,11 @@ describe("type performance report", () => {
 
 	it("exercises typed run()/at() and adds commands one call at a time unless wide", () => {
 		const chained = generateConsumerSource(10);
-		expect(chained.match(/^void app\.run\(\[/gm)).toHaveLength(5);
+		expect(chained.match(/^void run\(app, \[/gm)).toHaveLength(5);
 		expect(chained).toContain(
-			'void app.run(["command-8"], { args: { "source-8": "src" }, flags: { "command-8-force": true } });',
+			'void run(app, ["command-8"], { args: { "source-8": "src" }, flags: { "command-8-force": true } });',
 		);
-		expect(chained).toContain('void app.at(["cmd-0", "n-0"]);');
+		expect(chained).toContain('void at(app, ["cmd-0", "n-0"]);');
 		expect(chained).toContain("\t.add(command0)\n\t.add(command1)\n");
 
 		const wide = generateConsumerSource(50, true);

@@ -1,6 +1,6 @@
 import { setTimeout } from "node:timers/promises";
 
-import { Crust, CrustError, defineCommand } from "@crustjs/core";
+import { run, Crust, CrustError, defineCommand } from "@crustjs/core";
 import { commandInputSchema } from "@crustjs/core/tooling";
 import { withTerminalIO } from "@crustjs/prompts";
 import { captureExecute } from "@crustjs/testing";
@@ -88,7 +88,7 @@ describe("confirmation", () => {
 			stderr: "Error: Confirmation required: Drop the database? Pass --yes to confirm.\n",
 			exitCode: 1,
 		});
-		const outcome = await app.run(["drop"]);
+		const outcome = await run(app, ["drop"]);
 		expect(outcome.status === "failed" && outcome.error).toBeInstanceOf(ConfirmationRequiredError);
 		expect(outcome.status === "failed" && outcome.error).toMatchObject({
 			code: "CONFIRMATION_REQUIRED",

@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "@crustjs/core";
+import { run as runApp, Crust, defineCommand } from "@crustjs/core";
 import type { Extension, NoKeys } from "@crustjs/core";
 
 import { telemetry } from "./telemetry.ts";
@@ -46,8 +46,8 @@ const send = async () => {};
 // The default `telemetry` command keeps the host's command tree closed and returns the state.
 async function _telemetryDefaultCommand() {
 	const app = host().extend(telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send }));
-	void app.run(["deploy"], { flags: { force: true } });
-	const outcome = await app.run(["telemetry"]);
+	void runApp(app, ["deploy"], { flags: { force: true } });
+	const outcome = await runApp(app, ["telemetry"]);
 	if (outcome.status === "completed") {
 		const _sending: boolean = outcome.result.sending;
 		const _decidedBy: "do-not-track" | "env" | "saved" | "default" = outcome.result.decidedBy;
@@ -55,21 +55,24 @@ async function _telemetryDefaultCommand() {
 		const _fallback: "on" | "off" = outcome.result.default;
 	}
 	for (const run of [
-		await app.run(["telemetry", "status"]),
-		await app.run(["telemetry", "enable"]),
-		await app.run(["telemetry", "disable"]),
+		await runApp(app, ["telemetry", "status"]),
+		await runApp(app, ["telemetry", "enable"]),
+		await runApp(app, ["telemetry", "disable"]),
 	]) {
 		if (run.status === "completed") {
 			const _resultSending: boolean = run.result.sending;
 		}
 	}
 	// @ts-expect-error -- unknown command paths stay rejected after extend()
-	void app.run(["telemetry", "reset"]);
+	void runApp(app, ["telemetry", "reset"]);
 	// @ts-expect-error -- unknown flags on host commands stay rejected
-	void app.run(["deploy"], { flags: { forse: true } });
-	void host()
-		.extend(telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, command: undefined }))
-		.run(["telemetry"]);
+	void runApp(app, ["deploy"], { flags: { forse: true } });
+	void runApp(
+		host().extend(
+			telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, command: undefined }),
+		),
+		["telemetry"],
+	);
 }
 
 // A literal `command` renames it without opening the tree.
@@ -77,11 +80,11 @@ function _telemetryLiteralCommand() {
 	const app = host().extend(
 		telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, command: "analytics" }),
 	);
-	void app.run(["analytics", "disable"]);
+	void runApp(app, ["analytics", "disable"]);
 	// @ts-expect-error -- the default name is gone once renamed
-	void app.run(["telemetry"]);
+	void runApp(app, ["telemetry"]);
 	// @ts-expect-error -- unknown command paths stay rejected after extend()
-	void app.run(["deplyo"]);
+	void runApp(app, ["deplyo"]);
 }
 
 // A name only known at runtime cannot be keyed statically, so the tree stays open.
@@ -89,16 +92,17 @@ function _telemetryDynamicCommand(command: string, options: { command?: "analyti
 	const app = host().extend(
 		telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, command }),
 	);
-	void app.run([command]);
-	void app.run(["deploy"], { flags: { force: true } });
+	void runApp(app, [command]);
+	void runApp(app, ["deploy"], { flags: { force: true } });
 	// Its command list is Extension's open default, `ReadonlyArray<AnyCommandDefinition>`:
 	// erased definitions with a `string` name and no `.as()`.
 	const dynamic = telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, command });
 	type _DynamicCommands = Expect<Equal<typeof dynamic, Extension<NoKeys, [], NoKeys>>>;
 	// An optional literal may be absent at runtime, so the tree stays open too.
-	void host()
-		.extend(telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, ...options }))
-		.run(["telemetry"]);
+	void runApp(
+		host().extend(telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, ...options })),
+		["telemetry"],
+	);
 	// @ts-expect-error -- the command is a name, not a path
 	telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, command: ["admin", "telemetry"] });
 }

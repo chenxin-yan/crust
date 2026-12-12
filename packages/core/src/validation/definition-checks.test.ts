@@ -7,6 +7,7 @@ import type { ExtensionFlagDef, OwnedKeyRule } from "../api/extension.ts";
 import { defineArg, defineFlag } from "../api/flags.ts";
 import type { CommandRecipeResult } from "../command/crust-types.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
+import { run } from "../command/run-invocation.ts";
 import { CrustError } from "../errors.ts";
 import type { DefinitionErrorReason } from "../errors.ts";
 import type { CommandExtras, FlagDef, FlagExtras } from "../types.ts";
@@ -506,7 +507,7 @@ describe("rules TypeScript owns", () => {
 				a: { type: "string", parse: () => pending },
 			})
 			.action(({ flags }) => flags.a);
-		const outcome = await unwrap(app.run([], { flags: { a: "x" } }));
+		const outcome = await unwrap(run(app, [], { flags: { a: "x" } }));
 		expect(outcome).toMatchObject({ status: "completed", result: pending });
 	});
 });

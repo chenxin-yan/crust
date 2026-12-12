@@ -1,6 +1,7 @@
 import { describe, expectTypeOf, it } from "vite-plus/test";
 
 import { Crust, defineCommand } from "../index.ts";
+import { run } from "./run-invocation.ts";
 
 const deploy = defineCommand("deploy", (c) =>
 	c.flags({ force: { type: "boolean" } }).action(() => {}),
@@ -19,9 +20,9 @@ describe(".group()", () => {
 				expectTypeOf(flags.memory).toEqualTypeOf<string | undefined>();
 				expectTypeOf(flags.cpus).toEqualTypeOf<number | undefined>();
 			});
-		const outcome = await app.run(["deploy"], { flags: { force: true } });
+		const outcome = await run(app, ["deploy"], { flags: { force: true } });
 		expectTypeOf(outcome.status).toEqualTypeOf<"completed" | "handled" | "failed">();
-		await app.run(["logs"]);
+		await run(app, ["logs"]);
 	});
 
 	// oxlint-disable-next-line vitest/expect-expect -- the `@ts-expect-error` below is the assertion.

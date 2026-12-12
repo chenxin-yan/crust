@@ -7,6 +7,7 @@ import { makeNode, messageOf, unwrap } from "../../tests/helpers.ts";
 import type { ExtensionDefaults } from "../api/extension.ts";
 import { Crust } from "../command/crust.ts";
 import { createCommandNode } from "../command/node.ts";
+import { run as runApp } from "../command/run-invocation.ts";
 import { CrustError } from "../errors.ts";
 import type { FlagsDef } from "../types.ts";
 import { parseArgs, parseValue, recoverArgvFlags, validateParsed } from "./parser.ts";
@@ -1478,7 +1479,7 @@ describe("parseStructured", () => {
 		await expect(
 			unwrap(
 				// @ts-expect-error -- runtime regression deliberately supplies a scalar variadic.
-				app.run([], { args: { first: "a", rest: "b" } }),
+				runApp(app, [], { args: { first: "a", rest: "b" } }),
 			),
 		).rejects.toThrow("occurrence array");
 	});

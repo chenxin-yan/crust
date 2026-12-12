@@ -29,7 +29,7 @@ npm install @crustjs/config
 
 A flag from `config.flag()` is the first of:
 
-1. the command line (`--region`), or its key in [`--input`](/docs/modules/extensions/json-input) or in typed [`run()`](/docs/api/crust#runpath-input-options) input;
+1. the command line (`--region`), or its key in [`--input`](/docs/modules/extensions/json-input) or in typed [`run()`](/docs/api/crust#runapp-path-input-options) input;
 2. its environment variable (`$ACME_ORG`);
 3. the project file, `acme.config.json`, the nearest one from the working directory up, for a setting in `project` or `both`;
 4. the user's file, `config.json` in the [configuration directory](/docs/modules/store#storage-paths) of the app (`~/.config/acme` on Linux and macOS, `%APPDATA%\acme` on Windows), for a setting in `user` or `both`;

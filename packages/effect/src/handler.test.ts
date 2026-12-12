@@ -1,4 +1,4 @@
-import { Crust, CrustError, defineContext } from "@crustjs/core";
+import { run as runApp, Crust, CrustError, defineContext } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { Cause, Context, Data, Effect, Exit, Layer } from "effect";
 import { describe, expect, it } from "vite-plus/test";
@@ -67,7 +67,7 @@ describe("handler with layer", () => {
 				}),
 			);
 
-		const outcome = await app.run([], { args: { table: "users" } });
+		const outcome = await runApp(app, [], { args: { table: "users" } });
 
 		expect(outcome.status).toBe("completed");
 		expect(outcome.status === "completed" && outcome.result).toBe("rows(select * from users)");
@@ -77,10 +77,7 @@ describe("handler with layer", () => {
 	it("hands the program's Exit to finalizers", async () => {
 		const { exits, db } = exitRecordingDb();
 		const run = (program: Effect.Effect<unknown, unknown, Db>) =>
-			new Crust("cli")
-				.provide(db())
-				.action(handler(() => program))
-				.run([]);
+			runApp(new Crust("cli").provide(db()).action(handler(() => program)), []);
 		const boom = new Error("boom");
 
 		await run(Effect.map(Db, () => "ok"));
@@ -105,7 +102,7 @@ describe("handler with layer", () => {
 			.provide(db(), cache())
 			.action(handler(() => Effect.map(Db, () => "unreachable")));
 
-		const outcome = await app.run([]);
+		const outcome = await runApp(app, []);
 
 		expect(outcome.status === "failed" && outcome.error).toBe(broken);
 		expect(exits).toHaveLength(1);
@@ -122,7 +119,7 @@ describe("handler with layer", () => {
 			}),
 		);
 
-		const outcome = await app.run([]);
+		const outcome = await runApp(app, []);
 
 		expect(outcome.status === "failed" && outcome.error).toBe(boom);
 		expect(exits).toHaveLength(1);
@@ -149,7 +146,7 @@ describe("handler with layer", () => {
 			}),
 		);
 
-		const outcome = await app.run([]);
+		const outcome = await runApp(app, []);
 
 		expect(outcome.status === "completed" && outcome.result).toBe("cfg:cfg");
 		expect(configBuilt).toBe(1);
@@ -162,7 +159,7 @@ describe("handler with layer", () => {
 		});
 		const app = new Crust("other").provide(shared()).action(handler(() => Effect.succeed("plain")));
 
-		const outcome = await app.run([]);
+		const outcome = await runApp(app, []);
 
 		expect(outcome.status === "completed" && outcome.result).toBe("plain");
 	});
@@ -181,7 +178,7 @@ describe("handler with layer", () => {
 				child.provide(plain()).action(handler(() => Effect.succeed("ok"))),
 			);
 
-		const outcome = await app.run(["child"]);
+		const outcome = await runApp(app, ["child"]);
 
 		expect(outcome.status === "completed" && outcome.result).toBe("ok");
 		expect(plainBuilds).toBe(0);
@@ -204,7 +201,7 @@ describe("handler with layer", () => {
 			),
 		);
 
-		const outcome = await app.run(["child"]);
+		const outcome = await runApp(app, ["child"]);
 
 		// The later effective provider wins service conflicts, as Core's last same-name provider does.
 		expect(outcome.status === "completed" && outcome.result).toBe("descendant");
@@ -229,7 +226,7 @@ describe("handler with layer", () => {
 			),
 		);
 
-		const outcome = await app.run(["child"]);
+		const outcome = await runApp(app, ["child"]);
 
 		expect(outcome.status === "completed" && outcome.result).toBe("double");
 		expect(log).toEqual([]);
@@ -247,7 +244,7 @@ describe("handler with layer", () => {
 			),
 		);
 
-		const outcome = await app.run([]);
+		const outcome = await runApp(app, []);
 
 		expect(outcome.status).toBe("completed");
 		const caught = outcome.status === "completed" ? outcome.result : undefined;
@@ -277,7 +274,7 @@ describe("handler with layer", () => {
 					),
 				),
 			);
-			const outcome = await app.run([]);
+			const outcome = await runApp(app, []);
 			expect(outcome.status === "completed" && outcome.result).toBeInstanceOf(CrustDefinitionError);
 			expect(builds).toBe(0);
 		},
@@ -300,7 +297,7 @@ describe("handler with layer", () => {
 				),
 			),
 		);
-		const outcome = await app.run(["child"]);
+		const outcome = await runApp(app, ["child"]);
 		expect(outcome.status === "completed" && outcome.result).toBeInstanceOf(CrustDefinitionError);
 		expect(builds).toBe(0);
 
@@ -311,7 +308,7 @@ describe("handler with layer", () => {
 				}),
 			),
 		);
-		const resolved = await effective.run(["child"]);
+		const resolved = await runApp(effective, ["child"]);
 		expect(resolved.status === "completed" && resolved.result).toBe("replacement");
 		expect(builds).toBe(1);
 	});
@@ -325,7 +322,7 @@ describe("handler with layer", () => {
 				}),
 			),
 		);
-		const outcome = await app.run(["child"]);
+		const outcome = await runApp(app, ["child"]);
 		expect(outcome.status === "completed" && outcome.result).toBe(123);
 	});
 
@@ -360,7 +357,7 @@ describe("handler with layer", () => {
 			return Context.get(await ctx.db, Db).query("select 1");
 		});
 
-		const outcome = await app.run([]);
+		const outcome = await runApp(app, []);
 
 		expect(outcome.status === "completed" && outcome.result).toBe("select 1");
 		expect(log).toEqual(["acquire db", "release plain", "release db"]);
@@ -459,10 +456,12 @@ describe("handler under execute()", () => {
 					? [layer("both", Layer.merge(db, cache))()]
 					: [layer("db", db)(), layer("cache", cache)()];
 			const controller = new AbortController();
-			const outcome = new Crust("cli")
-				.provide(...providers)
-				.action(handler(() => Effect.succeed("unreachable")))
-				.run([], {}, { signal: controller.signal });
+			const outcome = runApp(
+				new Crust("cli").provide(...providers).action(handler(() => Effect.succeed("unreachable"))),
+				[],
+				{},
+				{ signal: controller.signal },
+			);
 
 			await acquiring.promise;
 			controller.abort(new DOMException("Caller cancelled.", "AbortError"));

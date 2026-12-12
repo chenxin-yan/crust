@@ -1,5 +1,7 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "./crust.ts";
+import { at } from "./run-invocation.ts";
+import type { run } from "./run-invocation.ts";
 import type { CommandHandle, CommandShapeAt, RunOutcome } from "./typed-run.ts";
 
 // Compile-time regression checks; intentionally never invoked.
@@ -14,7 +16,7 @@ function _typecheckBindsTheSelectedCommandShapeIntoAPathFreeTypedInvoker() {
 	const remote = defineCommand("remote", (command) => command.add(add));
 	const app = new Crust("git").action(() => "root" as const).add(remote);
 
-	const remoteAdd = app.at(["remote", "add"]);
+	const remoteAdd = at(app, ["remote", "add"]);
 	type _shape = Expect<
 		Equal<
 			typeof remoteAdd,
@@ -25,7 +27,7 @@ function _typecheckBindsTheSelectedCommandShapeIntoAPathFreeTypedInvoker() {
 	const result = remoteAdd.run({ args: { name: "origin" }, flags: { fetch: true } });
 	type _result = Expect<Equal<typeof result, Promise<RunOutcome<{ remote: string }>>>>;
 
-	const root = app.at([]);
+	const root = at(app, []);
 	type _root = Expect<Equal<ReturnType<typeof root.run>, Promise<RunOutcome<"root">>>>;
 	void root.run();
 	void root.run({}, { stdout: () => {} });
@@ -39,11 +41,11 @@ function _typecheckBindsTheSelectedCommandShapeIntoAPathFreeTypedInvoker() {
 	// @ts-expect-error -- unknown flag
 	void remoteAdd.run({ args: { name: "origin" }, flags: { bogus: true } });
 	// @ts-expect-error -- unknown command path
-	void app.at(["remote", "missing"]);
+	void at(app, ["remote", "missing"]);
 	// @ts-expect-error -- handles do not narrow further
-	const _at = remoteAdd.at;
+	at(remoteAdd, []);
 	// @ts-expect-error -- at() requires an app builder, not a command definition
-	const _addAt = add.at;
+	at(add, []);
 
 	void result;
 }
@@ -56,8 +58,8 @@ function _typecheckPartialPathsResolveToTheirValidContinuations() {
 	const app = new Crust("git").add(defineCommand("status", (c) => c)).add(remote);
 
 	type PathAt<Path extends ReadonlyArray<string>> = Parameters<
-		typeof app.at<Path, (typeof app)["_state"]>
-	>[0];
+		typeof at<Path, (typeof app)["_state"]>
+	>[1];
 	type All = readonly [] | readonly ["status"] | readonly ["remote"] | readonly ["remote", "add"];
 	type _root = Expect<Equal<PathAt<readonly [""]>, All>>;
 	type _nested = Expect<
@@ -70,7 +72,7 @@ function _typecheckPartialPathsResolveToTheirValidContinuations() {
 	type _uninferred = Expect<Equal<PathAt<ReadonlyArray<string>>, All>>;
 	// Four type arguments select the overload with input alone; `State` stands in for the receiver.
 	type RunPathAt<Path extends ReadonlyArray<string>> = Parameters<
-		typeof app.run<Path, (typeof app)["_state"], never, never>
-	>[0];
+		typeof run<Path, (typeof app)["_state"], never, never>
+	>[1];
 	type _run = Expect<Equal<RunPathAt<readonly ["status", ""]>, readonly ["status"]>>;
 }

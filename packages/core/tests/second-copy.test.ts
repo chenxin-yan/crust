@@ -25,11 +25,24 @@ beforeAll(() => {
 
 afterAll(() => rmSync(copyDir, { recursive: true, force: true }));
 
+it("reports a foreign action context as a failed nested invocation", () => {
+	const source = `import { Crust, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+import { runCommand } from ${JSON.stringify(join(copyDir, "dist/index.js"))};
+const outcome = await run(new Crust("app").action(ctx => runCommand(ctx, ["child"])), []);
+console.log(outcome.status, outcome.result.status, outcome.result.error.message);`;
+	const result = spawnSync("node", ["--input-type=module", "--eval", source], {
+		encoding: "utf8",
+		timeout: 10_000,
+	});
+	expect(result.status).toBe(0);
+	expect(result.stdout).toMatch(/^completed failed .*this copy of @crustjs\/core/);
+});
+
 describe("a Context defined by another copy of Core", () => {
 	it.each([false, true])(
 		"is refused by .provide() and by the provide option (built: %s)",
 		(built) => {
-			const source = `import { Crust, CrustError } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+			const source = `import { Crust, CrustError, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
 import { defineContext } from ${JSON.stringify(join(copyDir, "dist/index.js"))};
 
 if (${built}) globalThis.__CRUST_BUILT__ = true;
@@ -45,7 +58,7 @@ try {
 	results.provide = report(error);
 }
 const app = new Crust("app").action(({ ctx }) => Object.keys(ctx));
-const outcome = await app.run([], {}, { provide: [db()] });
+const outcome = await run(app, [], {}, { provide: [db()] });
 results.option = outcome.status === "failed" ? report(outcome.error) : outcome.result;
 process.stdout.write(JSON.stringify(results));
 `;

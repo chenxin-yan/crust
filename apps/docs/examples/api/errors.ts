@@ -1,12 +1,12 @@
 //#region handle
-import { Crust, CrustError } from "@crustjs/core";
+import { run, Crust, CrustError } from "@crustjs/core";
 import { z } from "zod";
 
 const app = new Crust("serve")
 	.flags({ port: { type: "string", schema: z.coerce.number().int().min(1) } })
 	.action(({ flags, stdout }) => stdout(`listening on ${flags.port}`));
 
-const outcome = await app.run([], { flags: { port: "0" } });
+const outcome = await run(app, [], { flags: { port: "0" } });
 if (outcome.status === "failed") {
 	const { error } = outcome;
 	if (error instanceof CrustError && error.is("VALIDATION")) {

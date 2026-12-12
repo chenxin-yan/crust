@@ -17,6 +17,7 @@ import type { FlagExtras } from "../types.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { AnyCommandDefinition, AnyCrust } from "./crust.ts";
 import { SNAPSHOT_PATH_ENV } from "./execute-invocation.ts";
+import { run } from "./run-invocation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
 describe("Invocation pipeline internal seam — snapshot protocol", () => {
@@ -322,7 +323,7 @@ describe("Invocation pipeline — snapshot projection", () => {
 			)
 			.action(() => {});
 
-		await app.run(["sub"]);
+		await run(app, ["sub"]);
 		// An unknown flag fails before dispatch builds a context.
 		const originalExitCode = process.exitCode;
 		try {
@@ -361,7 +362,7 @@ describe("Invocation pipeline — snapshot projection", () => {
 			};
 		});
 
-		expect(await app.run([])).toMatchObject({
+		expect(await run(app, [])).toMatchObject({
 			status: "completed",
 			result: {
 				before: [],
@@ -384,14 +385,14 @@ describe("Invocation pipeline — snapshot projection", () => {
 			});
 		const app = new Crust("app").extend(observer).add(command("a"), command("b"));
 
-		await app.run(["a"]);
-		await app.run(["a"]);
+		await run(app, ["a"]);
+		await run(app, ["a"]);
 		// Deciding reuse must not build the pending sibling.
 		expect(built).toEqual(["a"]);
 		expect(roots[1]).not.toBe(roots[0]);
 
-		await app.run(["b"]);
-		await app.run(["b"]);
+		await run(app, ["b"]);
+		await run(app, ["b"]);
 		expect(roots[3]).toBe(roots[2]);
 	});
 
@@ -407,7 +408,7 @@ describe("Invocation pipeline — snapshot projection", () => {
 		);
 
 		for (let invocation = 0; invocation < 3; invocation++) {
-			expect(await app.run(["group"])).toMatchObject({ status: "completed", result: true });
+			expect(await run(app, ["group"])).toMatchObject({ status: "completed", result: true });
 		}
 	});
 
@@ -437,10 +438,10 @@ describe("Invocation pipeline — snapshot projection", () => {
 			),
 		);
 
-		const pending = app.run(["group"]);
+		const pending = run(app, ["group"]);
 		try {
 			await started.promise;
-			expect(await app.run(["group"])).toMatchObject({ status: "completed", result: true });
+			expect(await run(app, ["group"])).toMatchObject({ status: "completed", result: true });
 		} finally {
 			resume.resolve();
 		}
@@ -455,9 +456,9 @@ describe("Invocation pipeline — snapshot projection", () => {
 			.flags({ endpoint: { type: "url", default: endpoint } })
 			.action(({ flags }) => flags.endpoint.href);
 
-		await app.run([]);
+		await run(app, []);
 		endpoint.pathname = "/v2";
-		const second = await app.run([]);
+		const second = await run(app, []);
 
 		// The action and the snapshot must agree on the shared URL default.
 		expect(second).toMatchObject({ status: "completed", result: "https://a.example/v2" });
@@ -475,9 +476,9 @@ describe("Invocation pipeline — snapshot projection", () => {
 			.flags({ data: { type: "json", default: json } })
 			.action(() => {});
 
-		await app.run([]);
+		await run(app, []);
 		json.push("b");
-		await app.run([]);
+		await run(app, []);
 
 		expect(roots.map(({ flags }) => flags.data?.default)).toEqual([["a"], ["a", "b"]]);
 	});
@@ -513,7 +514,7 @@ describe("Invocation pipeline — commandPathOf", () => {
 		const { found, observer } = lookup([migrate, db, doctor, renamed, status, unmounted]);
 		const app = new Crust("app").extend(observer, tools).add(db, renamed);
 
-		expect(await app.run(["doctor"])).toMatchObject({ status: "completed" });
+		expect(await run(app, ["doctor"])).toMatchObject({ status: "completed" });
 		expect(found).toEqual([
 			["app", "db", "migrate"],
 			["app", "db"],
@@ -529,7 +530,7 @@ describe("Invocation pipeline — commandPathOf", () => {
 		const { found, observer } = lookup([migrate]);
 		const app = new Crust("app").extend(observer).add(db, migrate);
 
-		await app.run(["db"]);
+		await run(app, ["db"]);
 		expect(found).toEqual([["app", "migrate"]]);
 	});
 
@@ -541,7 +542,7 @@ describe("Invocation pipeline — commandPathOf", () => {
 			.command("1", (c) => c.add(migrate))
 			.action(() => {});
 
-		await app.run([]);
+		await run(app, []);
 		expect(found).toEqual([["app", "2", "migrate"]]);
 	});
 
@@ -597,7 +598,7 @@ function setUp() {
 }
 
 const failures = async (path: ReadonlyArray<string>, argv: ReadonlyArray<string>) => {
-	const outcome = await setUp().app(path, argv).run(["preview"]);
+	const outcome = await run(setUp().app(path, argv), ["preview"]);
 	return outcome.status === "failed" ? outcome.error : outcome;
 };
 
@@ -607,10 +608,11 @@ describe("Invocation pipeline — parseCommandArgv", () => {
 	it("parses, checks and transforms argv for the command at a path without running it", async () => {
 		const { ran, parsed, app } = setUp();
 		vi.stubEnv("REGION", "eu");
-		const outcome = await app(
-			["app", "u", "delete"],
-			["u_1", "--force", "--tag", "a", "--trace"],
-		).run(["preview"], {});
+		const outcome = await run(
+			app(["app", "u", "delete"], ["u_1", "--force", "--tag", "a", "--trace"]),
+			["preview"],
+			{},
+		);
 
 		expect(outcome).toMatchObject({ status: "completed" });
 		expect(parsed).toEqual([
@@ -651,7 +653,7 @@ describe("Invocation pipeline — parseCommandArgv", () => {
 			.add(users, teams)
 			.command("preview", (c) => c.action(() => {}));
 
-		expect(await app.run(["preview"], {})).toMatchObject({ status: "completed" });
+		expect(await run(app, ["preview"], {})).toMatchObject({ status: "completed" });
 		expect(same).toEqual([true, true]);
 		// Routing built only the parsed command; the sibling's recipe never ran.
 		expect(ran).toEqual(["teams recipe"]);
@@ -712,7 +714,7 @@ describe("Invocation pipeline — exit status", () => {
 			stdout: ["after"],
 			stderr: [],
 		});
-		expect(await app.run([])).toMatchObject({ status: "completed", result: "done", exitCode: 4 });
+		expect(await run(app, [])).toMatchObject({ status: "completed", result: "done", exitCode: 4 });
 	});
 
 	it("fails when the action calls exitCode(n) with a non-integer", async () => {
@@ -722,7 +724,7 @@ describe("Invocation pipeline — exit status", () => {
 			processExitCode: 1,
 			stderr: ["Error: exitCode(1.5): not an integer."],
 		});
-		expect(await app.run([])).toMatchObject({ status: "failed", exitCode: 1 });
+		expect(await run(app, [])).toMatchObject({ status: "failed", exitCode: 1 });
 	});
 
 	it("ends with a thrown value's non-zero integer exitCode, else 1, whatever exitCode(n) set", async () => {
@@ -732,7 +734,7 @@ describe("Invocation pipeline — exit status", () => {
 			processExitCode: 137,
 			stderr: ["Error: child failed"],
 		});
-		expect(await failingWithExitCode(child).run([])).toMatchObject({
+		expect(await run(failingWithExitCode(child), [])).toMatchObject({
 			status: "failed",
 			exitCode: 137,
 		});
@@ -746,7 +748,7 @@ describe("Invocation pipeline — exit status", () => {
 		const revoked = Proxy.revocable({}, {});
 		revoked.revoke();
 		expect((await executeCapturing(failingWithExitCode(revoked.proxy), [])).exitCode).toBe(1);
-		expect(await failingWithExitCode(revoked.proxy).run([])).toMatchObject({
+		expect(await run(failingWithExitCode(revoked.proxy), [])).toMatchObject({
 			status: "failed",
 			exitCode: 1,
 		});
@@ -776,7 +778,7 @@ describe("Invocation pipeline — exit status", () => {
 		expect((await executeCapturing(app, ["nope"])).exitCode).toBe(2);
 		expect(process.exitCode).toBe(2);
 		const erased: AnyCrust = leaf;
-		expect(await erased.run([])).toMatchObject({ status: "failed", exitCode: 2 });
+		expect(await run(erased, [])).toMatchObject({ status: "failed", exitCode: 2 });
 	});
 
 	it("ignores process.exitCode set by the action or a hook", async () => {
@@ -827,7 +829,7 @@ describe("Invocation pipeline — exit status", () => {
 				throw Object.assign(new Error("failed"), { exitCode: 3 });
 			});
 		expect(await executeCapturing(rewritingAfterRun, [])).toMatchObject({ exitCode: 3 });
-		expect(await rewritingAfterRun.run([])).toMatchObject({ status: "failed", exitCode: 3 });
+		expect(await run(rewritingAfterRun, [])).toMatchObject({ status: "failed", exitCode: 3 });
 	});
 });
 
@@ -1037,17 +1039,17 @@ describe("Invocation pipeline — streams", () => {
 			stdout.write(reused);
 			stdout(` ${stdout.isTTY} ${stdout.columns} ${stderr.isTTY}`);
 		});
-		const outcome = await app.run([], undefined, { stdout: (chunk) => void live.push(chunk) });
+		const outcome = await run(app, [], undefined, { stdout: (chunk) => void live.push(chunk) });
 		expect(outcome.stdout).toBe("ééab false undefined false\n");
 		expect(live).toHaveLength(5);
 	});
 
 	it("gives run() an empty stdin unless the caller passes one", async () => {
 		const app = new Crust("app").action(async ({ stdin }) => [stdin.isTTY, await stdin.text()]);
-		expect(await app.run([])).toMatchObject({ result: [false, ""] });
-		expect(await app.run([], {}, { stdin: "piped" })).toMatchObject({ result: [false, "piped"] });
+		expect(await run(app, [])).toMatchObject({ result: [false, ""] });
+		expect(await run(app, [], {}, { stdin: "piped" })).toMatchObject({ result: [false, "piped"] });
 		const bytes = new TextEncoder().encode("é");
-		expect(await app.run([], {}, { stdin: bytes })).toMatchObject({ result: [false, "é"] });
+		expect(await run(app, [], {}, { stdin: bytes })).toMatchObject({ result: [false, "é"] });
 	});
 
 	it("gives Contexts and Extension hooks the invocation's streams", async () => {
@@ -1384,7 +1386,7 @@ describe("Invocation pipeline — per-invocation state", () => {
 					path.splice(0);
 				}),
 			);
-		await app.run(path);
+		await run(app, path);
 		expect(seen).toEqual([["deploy"]]);
 	});
 
@@ -1512,7 +1514,7 @@ describe("deprecation warnings", () => {
 		} finally {
 			vi.unstubAllEnvs();
 		}
-		const outcome = await app.run(["db", "scan"], {});
+		const outcome = await run(app, ["db", "scan"], {});
 		expect(outcome.stderr).toBe("");
 	});
 });

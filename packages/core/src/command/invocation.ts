@@ -12,6 +12,7 @@ import type {
 import { CrustError } from "../errors.ts";
 import { rememberFlagEntries } from "../parsing/spellings.ts";
 import type { ArgDef, CommandMeta, FlagDef, InvocationIO } from "../types.ts";
+import type { AnyCrust, CrustCommandContext } from "./crust.ts";
 import type { extensionHooks } from "./dispatch.ts";
 import type { MaterializeCommandDefinition } from "./extensions-install.ts";
 import type { renderFailure } from "./failure.ts";
@@ -26,6 +27,27 @@ import {
 } from "./node.ts";
 import type { ChildEntry, CommandNode, FlagShapes } from "./node.ts";
 import { CORE_ARG_KEYS, CORE_COMMAND_KEYS, CORE_FLAG_KEYS, extraEntries } from "./snapshot.ts";
+
+/** The original application, before Extensions and replacements are applied for a run. */
+export interface Application {
+	readonly node: CommandNode;
+	readonly materialize: MaterializeCommandDefinition;
+}
+
+// Keep the original node private to Core, without making every builder import the runner.
+export type Builder = Pick<AnyCrust, "snapshot">;
+export const applications: WeakMap<Builder | CrustCommandContext, Application> =
+	/* @__PURE__ */ new WeakMap();
+
+export function applicationOf(owner: Builder | CrustCommandContext): Application {
+	const app = applications.get(owner);
+	if (!app) {
+		throw new TypeError(
+			"Expected an application or action context from this copy of @crustjs/core",
+		);
+	}
+	return app;
+}
 
 /** A flag handler with the Extension that registered it. */
 export interface BoundHandler extends ExtensionHandler<ExtensionFlagsDef, ContextMap> {

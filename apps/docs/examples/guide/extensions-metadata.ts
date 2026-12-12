@@ -1,4 +1,4 @@
-import { Crust, defineExtension } from "@crustjs/core";
+import { run, Crust, defineExtension } from "@crustjs/core";
 
 // [!code highlight]
 export const stamp = defineExtension<"version">("acme:stamp").preRun((ctx) => {
@@ -11,4 +11,4 @@ export const stamp = defineExtension<"version">("acme:stamp").preRun((ctx) => {
 
 // [!code highlight]
 const app = new Crust("my-cli", { version: "1.2.3" }).extend(stamp).action(() => {});
-console.log((await app.run([])).stdout); // => "version 1.2.3\n"
+console.log((await run(app, [])).stdout); // => "version 1.2.3\n"

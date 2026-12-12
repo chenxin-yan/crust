@@ -2,7 +2,7 @@
 title: "MCP"
 ---
 
-`@crustjs/mcp` serves your commands as [MCP](https://modelcontextprotocol.io) tools. Each tool's JSON Schema comes from the same definitions that drive parsing and help, and every tool call runs the command as `app.run()` does, with no per-command glue.
+`@crustjs/mcp` serves your commands as [MCP](https://modelcontextprotocol.io) tools. Each tool's JSON Schema comes from the same definitions that drive parsing and help, and every tool call runs the command as `run()` does, with no per-command glue.
 
 MCP serves clients that call tools instead of running a shell; [how agents use your CLI](/docs/guide/agents#how-agents-use-your-cli) shows where it fits beside the shell and skills.
 
@@ -134,7 +134,7 @@ Without a token, no notifications are sent. Either way, the tool result is the a
 For serving outside a CLI, `serveStdio(app, options?)` serves over stdio until the client disconnects, while `createMcpServer(app, options?)` returns the SDK's `Server` to connect to a custom transport (for example in tests; connected directly, it speaks MCP 2025-11-25 and earlier). Both take `include` and `discovery` and reject if the tool list is invalid.
 
 - The server uses the root command's name and `version` (or `DEFAULT_SERVER_VERSION`, `"0.0.0"`).
-- Each tool call runs `app.run(path, input, { signal })` with isolated output capture and forwards generator events as [progress](#progress) when a progress token is present.
+- Each tool call runs `run(app, path, input, { signal })` with isolated output capture and forwards generator events as [progress](#progress) when a progress token is present.
 - Client cancellation aborts only that call; disconnecting aborts all in-flight calls.
 - `toolResultFromOutcome(outcome)` performs the conversion in [Results](#results) without the `outputSchema` check.
 
@@ -144,7 +144,7 @@ For serving outside a CLI, `serveStdio(app, options?)` serves over stdio until t
   corrupt the protocol stream. Keep them out of code that runs under `mcp`, or write to stderr.
 </Callout>
 
-Protocol frames also arrive on the process's stdin, which a tool call never reads: a command runs as a tool with an empty `stdin`, as under [`run()`](/docs/api/crust#runpath-input-options). A `-` value that reads all of stdin, such as [`@crustjs/openapi`](/docs/modules/openapi)'s `--body -`, reads no input.
+Protocol frames also arrive on the process's stdin, which a tool call never reads: a command runs as a tool with an empty `stdin`, as under [`run()`](/docs/api/crust#runapp-path-input-options). A `-` value that reads all of stdin, such as [`@crustjs/openapi`](/docs/modules/openapi)'s `--body -`, reads no input.
 
 <auto-type-table path="../../../../../packages/mcp/src/server.ts" name="McpServerOptions" />
 
@@ -154,7 +154,7 @@ Protocol frames also arrive on the process's stdin, which a tool call never read
 
 <include lang="ts">../../../examples/modules/mcp.ts#manifest</include>
 
-The pure manifest, for tests or tooling that ships tool definitions without a server. Pass `await app.snapshot()`, which marks Extension commands and flags, so `include` can name Extension commands and tool inputs leave Extension flags out. Each entry carries the tool `name`, `description`, `inputSchema`, `outputSchema` and `annotations` when they apply, and the canonical `path` for `app.run()`.
+The pure manifest, for tests or tooling that ships tool definitions without a server. Pass `await app.snapshot()`, which marks Extension commands and flags, so `include` can name Extension commands and tool inputs leave Extension flags out. Each entry carries the tool `name`, `description`, `inputSchema`, `outputSchema` and `annotations` when they apply, and the canonical `path` for `run()`.
 
 <auto-type-table path="../../../../../packages/mcp/src/tools.ts" name="McpTool" />
 

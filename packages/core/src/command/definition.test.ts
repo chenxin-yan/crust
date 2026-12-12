@@ -8,6 +8,7 @@ import { defineFlag } from "../api/flags.ts";
 import { CrustError } from "../errors.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { AnyCrust, CommandDefinitionBuilder } from "./crust.ts";
+import { run, at } from "./run-invocation.ts";
 
 // Explicit reads: a deep matcher would walk, and build, every sibling's body.
 const parentOfNotFound = (error: unknown) => {
@@ -48,7 +49,7 @@ describe("command definitions", () => {
 		const snapshot = await app.snapshot();
 		expect(snapshot.subCommands.ls?.meta.aliases).toEqual(["l"]);
 		expect(snapshot.subCommands.ps?.meta).not.toHaveProperty("aliases");
-		expect(await app.run(["l"])).toMatchObject({ status: "completed", result: "ls" });
+		expect(await run(app, ["l"])).toMatchObject({ status: "completed", result: "ls" });
 		type _psHasNoAliases = Expect<Equal<keyof (typeof app)["_types"]["tree"], "ls" | "l" | "ps">>;
 	});
 
@@ -105,9 +106,9 @@ describe("command definitions", () => {
 
 		await expect(
 			// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
-			unwrap(app.run(["outer", "before"], { flags: { "api-key": "secret" } })),
+			unwrap(run(app, ["outer", "before"], { flags: { "api-key": "secret" } })),
 		).rejects.toThrow(/Unknown flag/);
-		await unwrap(app.run(["outer", "after"], { flags: { "api-key": "secret" } }));
+		await unwrap(run(app, ["outer", "after"], { flags: { "api-key": "secret" } }));
 		expect(calls).toEqual(["secret"]);
 	});
 
@@ -124,7 +125,7 @@ describe("command definitions", () => {
 		);
 		const app = new Crust("cli").provide(logging(), db()).add(status);
 
-		await unwrap(app.run(["status"]));
+		await unwrap(run(app, ["status"]));
 
 		expect(calls).toEqual(["database:true"]);
 	});
@@ -243,11 +244,11 @@ describe("command definitions", () => {
 		});
 		const app = new Crust("cli").add(good, bad);
 
-		expect(await unwrap(app.run(["good"]))).toMatchObject({ status: "completed", result: "ok" });
+		expect(await unwrap(run(app, ["good"]))).toMatchObject({ status: "completed", result: "ok" });
 		expect(configured).toEqual(["good"]);
-		expect(await app.run(["bad"])).toMatchObject({ status: "failed", error: failure });
+		expect(await run(app, ["bad"])).toMatchObject({ status: "failed", error: failure });
 		await expect(app.snapshot()).rejects.toBe(failure);
-		expect(await unwrap(app.run(["good"]))).toMatchObject({ status: "completed", result: "ok" });
+		expect(await unwrap(run(app, ["good"]))).toMatchObject({ status: "completed", result: "ok" });
 		expect(configured).toEqual(["good", "bad", "bad"]);
 	});
 
@@ -268,7 +269,7 @@ describe("command definitions", () => {
 
 		// The types offer the paths the app has; the erased app takes any.
 		const erased: AnyCrust = app;
-		const outcome = await erased.run(["typo"]);
+		const outcome = await run(erased, ["typo"]);
 		if (outcome.status !== "failed") {
 			throw new Error("expected a failure");
 		}
@@ -276,7 +277,7 @@ describe("command definitions", () => {
 		let thrown: unknown;
 		try {
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a path the types reject, to read the error `at()` throws for an unknown command
-			app.at(["typo"] as never);
+			at(app, ["typo"] as never);
 		} catch (error) {
 			thrown = error;
 		}
@@ -310,9 +311,9 @@ describe("command definitions", () => {
 			),
 		);
 
-		expect(await unwrap(app.run(["group", "g"]))).toMatchObject({ result: "ok" });
+		expect(await unwrap(run(app, ["group", "g"]))).toMatchObject({ result: "ok" });
 		expect(configured).toEqual(["good"]);
-		expect(await app.run(["group", "bad"])).toMatchObject({ status: "failed", error: failure });
+		expect(await run(app, ["group", "bad"])).toMatchObject({ status: "failed", error: failure });
 		await expect(app.snapshot()).rejects.toBe(failure);
 	});
 
@@ -355,20 +356,20 @@ describe("command definitions", () => {
 
 		expect(configured).toEqual([]);
 		expect(
-			await unwrap(app.run(["group", "inherited"], { flags: { value: "flag" } })),
+			await unwrap(run(app, ["group", "inherited"], { flags: { value: "flag" } })),
 		).toMatchObject({
 			result: "new:flag",
 		});
 		expect(configured).toEqual(["group", "inherited"]);
 		expect(
-			await unwrap(app.run(["group", "shadowed"], { flags: { value: "flag" } })),
+			await unwrap(run(app, ["group", "shadowed"], { flags: { value: "flag" } })),
 		).toMatchObject({
 			result: "local:flag",
 		});
 		expect(configured).toEqual(["group", "inherited", "shadowed"]);
 		// `base` has a different provider, so its recipes run again, against that one.
 		expect(
-			await unwrap(base.run(["group", "inherited"], { flags: { value: "flag" } })),
+			await unwrap(run(base, ["group", "inherited"], { flags: { value: "flag" } })),
 		).toMatchObject({
 			result: "old:flag",
 		});
@@ -387,8 +388,8 @@ describe("command definitions", () => {
 		);
 		const derived = app.flags({ verbose: { type: "boolean" } });
 
-		expect(await unwrap(app.run(["child"]))).toMatchObject({ result: "extension" });
-		expect(await unwrap(derived.run(["child"]))).toMatchObject({ result: "extension" });
+		expect(await unwrap(run(app, ["child"]))).toMatchObject({ result: "extension" });
+		expect(await unwrap(run(derived, ["child"]))).toMatchObject({ result: "extension" });
 		await derived.snapshot();
 		expect(configured).toBe(1);
 	});
@@ -450,7 +451,7 @@ describe("command definitions", () => {
 			});
 		const app = new Crust("cli").add(command("a"), command("b"), command("c"));
 
-		expect(await unwrap(app.run(["b"]))).toMatchObject({
+		expect(await unwrap(run(app, ["b"]))).toMatchObject({
 			status: "completed",
 			result: {
 				before: ["b"],
@@ -477,7 +478,7 @@ describe("command definitions", () => {
 		expect(Object.keys((await base.snapshot()).subCommands)).toEqual(["a"]);
 		expect(() => left.add(namedCommand("b"))).toThrow('Command name "b" is already registered');
 		expect(() => right.add(namedCommand("c"))).toThrow('Command name "c" is already registered');
-		expect(await unwrap(right.run(["c"]))).toMatchObject({ status: "completed", result: "c" });
+		expect(await unwrap(run(right, ["c"]))).toMatchObject({ status: "completed", result: "c" });
 	});
 
 	it("adds multiple definitions in argument order without mutating retained builders", async () => {
@@ -507,8 +508,8 @@ describe("command definitions", () => {
 		]);
 		expect(configured).toEqual(["build", "publish"]);
 
-		await unwrap(app.run(["build"]));
-		await unwrap(app.run(["publish"]));
+		await unwrap(run(app, ["build"]));
+		await unwrap(run(app, ["publish"]));
 
 		expect(ran).toEqual(["build", "publish"]);
 		expect(configured).toEqual(["build", "publish"]);

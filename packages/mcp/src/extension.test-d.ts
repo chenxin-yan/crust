@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "@crustjs/core";
+import { run, Crust, defineCommand } from "@crustjs/core";
 import type { CommandShapeAt, RunInput } from "@crustjs/core";
 
 import { mcp } from "./extension.ts";
@@ -38,12 +38,12 @@ function _typecheckKeepsHostCommandTreePrecise() {
 	>;
 	type _mcpResult = Expect<Equal<CommandShapeAt<Shape, readonly ["mcp"]>["result"], void>>;
 
-	void app.run(["deploy"], { args: { target: "prod" } });
-	void app.run(["mcp", "config"], { flags: { client: "vscode" } });
+	void run(app, ["deploy"], { args: { target: "prod" } });
+	void run(app, ["mcp", "config"], { flags: { client: "vscode" } });
 	// @ts-expect-error -- unknown command paths stay rejected after extend()
-	void app.run(["nonexistent"]);
+	void run(app, ["nonexistent"]);
 	// @ts-expect-error -- unknown flags stay rejected
-	void app.run(["mcp", "config"], { flags: { other: true } });
+	void run(app, ["mcp", "config"], { flags: { other: true } });
 }
 
 // `mcp` on command metadata takes `false` or the MCP specification's annotation names.

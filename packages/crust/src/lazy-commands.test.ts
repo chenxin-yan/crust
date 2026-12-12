@@ -1038,7 +1038,7 @@ describe.skipIf(bun === null || node === null)("lazy command modules", () => {
 			"app.ts":
 				'import { Crust, defineCommand } from "@crustjs/core";\nimport { deploy } from "./cmds/deploy.ts";\nimport { check } from "./shared.ts";\nglobalThis.appDeploy = deploy;\nconst group = defineCommand("group", { description: "A group" }, (c) => c.add(deploy));\nexport const app = new Crust("idapp", { description: "Identity" }).add(deploy).add(group).add(check);\n',
 			"cli.ts":
-				'import { app } from "./app.ts";\nif (process.argv[2] === "at") console.log(app.at(["group", "deploy"]).path.join(" "), JSON.stringify(globalThis.loaded ?? []));\nelse await app.execute();\n',
+				'import { app } from "./app.ts";\nimport { at } from "@crustjs/core";\nif (process.argv[2] === "at") console.log(at(app, ["group", "deploy"]).path.join(" "), JSON.stringify(globalThis.loaded ?? []));\nelse await app.execute();\n',
 		});
 		const { modules, kept } = await discoverLazyCommands(
 			"node",

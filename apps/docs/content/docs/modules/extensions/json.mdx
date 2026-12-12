@@ -97,7 +97,7 @@ $ tool sync --json
 
 ## Under `run()`
 
-Pass `{ flags: { json: true } }` to [`run()`](/docs/api/crust#runpath-input-options):
+Pass `{ flags: { json: true } }` to [`run()`](/docs/api/crust#runapp-path-input-options):
 
 - `outcome.stdout` holds the JSON result. For a generator action, it holds the event lines and the result line, but no error line.
 - A failure is not rendered; read it from `outcome.error`.

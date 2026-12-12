@@ -4,6 +4,7 @@ import { defineExtension } from "../api/extension.ts";
 import type { Renderer } from "../api/extension.ts";
 import { Crust } from "./crust.ts";
 import { rendersResult } from "./io.ts";
+import { run } from "./run-invocation.ts";
 
 const quiet = { stdout: { write() {} }, stderr: { write() {} } };
 
@@ -47,14 +48,14 @@ describe("rendersResult", () => {
 		await app.execute({ argv: [], io: quiet });
 		expect(seen).toBe(false);
 		seen = undefined;
-		await app.run([]);
+		await run(app, []);
 		expect(seen).toBe(false);
 	});
 
 	it("is false under run() unless the selector picks a Renderer with result", async () => {
 		const { app, seen } = probeApp(() => ({ text() {}, diag() {}, result() {} }));
-		await app.run([]);
-		await app.run([], { flags: { render: true } });
+		await run(app, []);
+		await run(app, [], { flags: { render: true } });
 		expect(seen.filter((entry) => typeof entry === "boolean")).toEqual([false, true]);
 	});
 

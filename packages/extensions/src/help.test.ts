@@ -1,7 +1,14 @@
 import { PassThrough } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
 
-import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "@crustjs/core";
+import {
+	run as runApp,
+	Crust,
+	CrustError,
+	defineCommand,
+	defineContext,
+	defineExtension,
+} from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { parseJsonText } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -275,7 +282,7 @@ describe("help", () => {
 				),
 			);
 
-		const outcome = await app.run([]);
+		const outcome = await runApp(app, []);
 		expect(outcome.status).toBe("handled");
 		const rootOutput = stripAnsi(outcome.stdout);
 		expect(rootOutput).toContain("Root notes:\n  Root body");
@@ -852,7 +859,7 @@ describe("help", () => {
 		expect(unknown.stderr).toContain('Unknown command "nope"');
 		expect(unknown.exitCode).toBe(2);
 
-		const typed = await app.run(["help"], { args: { command: ["db"] } });
+		const typed = await runApp(app, ["help"], { args: { command: ["db"] } });
 		expect(stripAnsi(typed.stdout)).toContain("app db");
 		expect(typed.status === "completed" && stripAnsi(typed.result ?? "")).toContain("app db");
 		const asJson = await captureExecute(app.extend(json()), ["help", "db", "--json"]);

@@ -1,5 +1,6 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust } from "./crust.ts";
+import { run } from "./run-invocation.ts";
 
 // Capacity regression, not a checker-speed or editor-responsiveness benchmark.
 const fifty = new Crust("capacity")
@@ -117,6 +118,6 @@ const hundred = fifty
 declare const hundredValues: {
 	[D in (typeof hundred)["_types"]["args"][number] as D["name"]]: string;
 };
-void hundred.run([], { args: hundredValues });
+void run(hundred, [], { args: hundredValues });
 // @ts-expect-error The 100-argument input still requires all earlier positions.
-void hundred.run([], { args: { a99: "gap" } });
+void run(hundred, [], { args: { a99: "gap" } });

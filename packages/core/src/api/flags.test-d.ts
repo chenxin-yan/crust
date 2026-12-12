@@ -1,6 +1,7 @@
 import type { StandardSchema } from "@crustjs/utils/schema";
 
 import { Crust, defineCommand } from "../command/crust.ts";
+import { run } from "../command/run-invocation.ts";
 import type { ArgsDef, FlagsDef } from "../types.ts";
 import { defineArg, defineFlag } from "./flags.ts";
 
@@ -131,12 +132,12 @@ function _attachments(flags: FlagsDef, args: ArgsDef, aliases: Array<string>, co
 	const openArgs = new Crust("cli").args(...args);
 	openArgs.args({ name: "known", type: "string" });
 	// @ts-expect-error -- appending known args must not erase prior unknown args for run
-	void openArgs.args({ name: "known", type: "string" }).run([], {});
+	void run(openArgs.args({ name: "known", type: "string" }), [], {});
 	defineCommand("child", (b) => b.flags(flags).args(...args));
 	const known = new Crust("cli").flags({ mode: { type: "string", required: true } });
-	void known.run([], { flags: { mode: "a" } });
+	void run(known, [], { flags: { mode: "a" } });
 	// @ts-expect-error -- a narrow checked tuple retains known required fields
-	void known.run([], {});
+	void run(known, [], {});
 }
 
 function _remainingLocalProofs(
@@ -193,7 +194,7 @@ function _broadFlagHolders(
 
 function _emptyAttachmentsPreserveKnownState() {
 	const app = new Crust("cli").flags({}).args();
-	void app.run([]);
+	void run(app, []);
 }
 
 function _conditionalCanonicalIdentity(cond: boolean) {
@@ -203,7 +204,7 @@ function _conditionalCanonicalIdentity(cond: boolean) {
 		required: true as const,
 	};
 	const args = new Crust("cli").args(arg);
-	void args.run([], { args: { a: "a", b: "b" } });
+	void run(args, [], { args: { a: "a", b: "b" } });
 }
 
 function _openInvalidDefinitions() {
@@ -233,9 +234,9 @@ function _typecheckRequiredMultipleIsNonEmpty() {
 			return [first, tags];
 		});
 	const ids: ReadonlyArray<string> = ["a"];
-	void app.run([], { flags: { id: ["a"], tag: ids } });
+	void run(app, [], { flags: { id: ["a"], tag: ids } });
 	// @ts-expect-error -- a required multiple flag needs at least one value
-	void app.run([], { flags: { id: [] } });
+	void run(app, [], { flags: { id: [] } });
 }
 
 // One definition whose `default` is a union: every member must be among the choices.

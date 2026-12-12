@@ -1,6 +1,6 @@
 // Compiled with `exactOptionalPropertyTypes` (on in the shared tsconfig), as a consumer would:
 // optional inputs commonly filled from optional flags accept an explicit `undefined`.
-import { Crust, defineCommand } from "@crustjs/core";
+import { run, at, Crust, defineCommand } from "@crustjs/core";
 import { confirm, input, multiselect, password, select } from "@crustjs/prompts";
 
 import { help } from "../src/help.ts";
@@ -50,9 +50,9 @@ async function _runInputAcceptsUndefined() {
 			.action(() => {}),
 	);
 	const app = new Crust("app").extend(nextSteps()).add(add);
-	await app.run(["add"], { args: { title: fromFlag }, flags: { count: maybeCount } });
-	await app.run(["add"], { args: undefined, flags: undefined });
-	await app.at(["add"]).run({ args: { title: fromFlag } });
+	await run(app, ["add"], { args: { title: fromFlag }, flags: { count: maybeCount } });
+	await run(app, ["add"], { args: undefined, flags: undefined });
+	await at(app, ["add"]).run({ args: { title: fromFlag } });
 
 	defineCommand("next", (c) =>
 		c.use(nextSteps).action(async ({ ctx }) => {

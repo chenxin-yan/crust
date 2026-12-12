@@ -1,4 +1,11 @@
-import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "@crustjs/core";
+import {
+	run,
+	Crust,
+	CrustError,
+	defineCommand,
+	defineContext,
+	defineExtension,
+} from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
@@ -140,7 +147,7 @@ describe("schema", () => {
 	});
 
 	it("returns the schema as the run() result", async () => {
-		const outcome = await buildCli().run(["schema"], { args: { path: ["remote", "add"] } });
+		const outcome = await run(buildCli(), ["schema"], { args: { path: ["remote", "add"] } });
 
 		expect(outcome.status).toBe("completed");
 		expect(outcome.status === "completed" && outcome.result).toMatchObject({
@@ -149,7 +156,7 @@ describe("schema", () => {
 	});
 
 	it("fails with COMMAND_NOT_FOUND naming an unknown path", async () => {
-		const outcome = await buildCli().run(["schema"], { args: { path: ["remote", "ad", "x"] } });
+		const outcome = await run(buildCli(), ["schema"], { args: { path: ["remote", "ad", "x"] } });
 
 		expect(outcome.status).toBe("failed");
 		const error = outcome.status === "failed" ? outcome.error : undefined;
@@ -390,7 +397,7 @@ describe("schema", () => {
 			.add(defineCommand("schema", (cmd) => cmd.action(({ stdout }) => stdout("own"))));
 
 		expect((await captureExecute(app, ["schema"])).stdout).toBe("own\n");
-		const described = await app.run(["describe"], { args: { path: ["schema"] } });
+		const described = await run(app, ["describe"], { args: { path: ["schema"] } });
 		expect(described).toMatchObject({ status: "completed", result: { input: { type: "object" } } });
 	});
 

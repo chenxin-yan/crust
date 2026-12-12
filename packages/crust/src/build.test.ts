@@ -18,7 +18,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Crust } from "@crustjs/core";
+import { run as runApp, Crust } from "@crustjs/core";
 import { captureExecute } from "@crustjs/testing";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
@@ -919,11 +919,11 @@ describe("build", () => {
 		async () => {
 			writeProject(
 				{ name: "nested-cli", crust: { runtime: "node", artifact: "package" } },
-				`import { Crust, defineExtension } from ${JSON.stringify(corePath)};
+				`import { Crust, defineExtension, run } from ${JSON.stringify(corePath)};
 await new Crust("nested-cli").action(async ({ stdout }) => {
 	const guard = defineExtension("guard").preRun(() => { throw new Error("denied"); });
 	const inner = new Crust("inner").extend(guard).action(() => stdout("unexpected"));
-	stdout((await inner.run([])).status);
+	stdout((await run(inner, [])).status);
 }).execute();`,
 			);
 			await build({ cwd: tmpDir, validate: true });
@@ -1870,9 +1870,9 @@ describe("buildCommand", () => {
 
 			// The command returns what build() does: what --json prints and typed run() gives.
 			expect(
-				await new Crust("test")
-					.add(buildCommand)
-					.run(["build"], { flags: { artifact: "binary", typecheck: false, validate: false } }),
+				await runApp(new Crust("test").add(buildCommand), ["build"], {
+					flags: { artifact: "binary", typecheck: false, validate: false },
+				}),
 			).toMatchObject({ status: "completed", result: { stageDir: join(tmpDir, ".crust") } });
 		}, 60_000);
 

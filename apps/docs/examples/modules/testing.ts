@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { run as runApp, Crust } from "@crustjs/core";
 import { input } from "@crustjs/prompts";
 import { captureExecute, withEnv } from "@crustjs/testing";
 import { runInteractive } from "@crustjs/testing/interactive";
@@ -33,7 +33,7 @@ await captureExecute(app, ["whoami"], {
 //#endregion
 
 //#region with-env
-const outcome = await withEnv({ MY_CLI_TOKEN: "test-token" }, () => app.run(["whoami"]));
+const outcome = await withEnv({ MY_CLI_TOKEN: "test-token" }, () => runApp(app, ["whoami"]));
 if (outcome.status === "completed") {
 	console.log(outcome.result);
 } // test-token

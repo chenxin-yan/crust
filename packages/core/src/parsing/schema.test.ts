@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { executeCrust, unwrap } from "../../tests/helpers.ts";
+import { run } from "../command/run-invocation.ts";
 
 type StandardInput = Parameters<StandardSchema["~standard"]["validate"]>[0];
 
@@ -40,7 +41,7 @@ describe("Standard Schema on arg definitions", () => {
 	it("schema owns requiredness: a missing arg reaches the schema as undefined", async () => {
 		const app = new Crust("cli").args({ name: "port", schema: port() }).action(() => {});
 
-		await expect(unwrap(app.run([]))).rejects.toMatchObject({
+		await expect(unwrap(run(app, []))).rejects.toMatchObject({
 			code: "VALIDATION",
 			details: { issues: [{ message: "port is required", path: "args.port" }] },
 		});
@@ -58,7 +59,7 @@ describe("Standard Schema on arg definitions", () => {
 				received = args.files;
 			});
 
-		await unwrap(app.run([], { args: { files: ["a.txt", "b.txt"] } }));
+		await unwrap(run(app, [], { args: { files: ["a.txt", "b.txt"] } }));
 		expect(received).toEqual(["A.TXT", "B.TXT"]);
 	});
 
@@ -79,7 +80,7 @@ describe("Standard Schema on arg definitions", () => {
 			received = args.name;
 		});
 
-		await unwrap(app.run([], { args: { name: "chenxin" } }));
+		await unwrap(run(app, [], { args: { name: "chenxin" } }));
 		expect(received).toBe("CHENXIN");
 	});
 });
@@ -93,7 +94,7 @@ describe("Standard Schema on flag definitions", () => {
 				received = flags.port;
 			});
 
-		await unwrap(app.run([], { flags: { port: "9090" } }));
+		await unwrap(run(app, [], { flags: { port: "9090" } }));
 		expect(received).toBe(9090);
 
 		received = undefined;
@@ -116,10 +117,10 @@ describe("Standard Schema on flag definitions", () => {
 				positional = args.sentinel;
 			});
 
-		await unwrap(app.run([], { flags: { loud: true } }));
+		await unwrap(run(app, [], { flags: { loud: true } }));
 		expect(received).toBe("on");
 
-		await unwrap(app.run([]));
+		await unwrap(run(app, []));
 		expect(received).toBe("off");
 
 		received = undefined;
@@ -135,7 +136,7 @@ describe("Standard Schema on flag definitions", () => {
 			.flags({ port: { type: "string", schema: port() } })
 			.action(() => {});
 
-		const outcome = await app.run([], { args: { input: "oops" }, flags: { port: "nope" } });
+		const outcome = await run(app, [], { args: { input: "oops" }, flags: { port: "nope" } });
 		expect(outcome.status).toBe("failed");
 		if (outcome.status !== "failed") {
 			throw new Error("Expected failure");
@@ -161,7 +162,7 @@ describe("Standard Schema on flag definitions", () => {
 				received = flags.tag;
 			});
 
-		await unwrap(app.run([], { flags: { tag: ["a", "b"] } }));
+		await unwrap(run(app, [], { flags: { tag: ["a", "b"] } }));
 		expect(received).toBe("a,b");
 	});
 });
@@ -177,13 +178,13 @@ describe("Standard Schema results", () => {
 					return flags.name;
 				});
 
-		await expect(unwrap(app([]).run([], { flags: { name: "x" } }))).rejects.toMatchObject({
+		await expect(unwrap(run(app([]), [], { flags: { name: "x" } }))).rejects.toMatchObject({
 			code: "VALIDATION",
 			message: "Invalid input:\n  - flags.name: Validation failed",
 			details: { issues: [{ message: "Validation failed", path: "flags.name" }] },
 		});
 		expect(reached).toBe(false);
-		expect(await app(undefined).run([], { flags: { name: "x" } })).toMatchObject({
+		expect(await run(app(undefined), [], { flags: { name: "x" } })).toMatchObject({
 			status: "completed",
 			result: "ok",
 		});
@@ -214,18 +215,18 @@ describe("Standard Schema on json flags", () => {
 
 	it("takes a JSON value from run() and rejects one the schema refuses, naming the flag", async () => {
 		const { app, received } = bodyApp();
-		await unwrap(app.run([], { flags: { body: { name: "a" } } }));
+		await unwrap(run(app, [], { flags: { body: { name: "a" } } }));
 		expect(received.body).toEqual({ name: "a" });
 
 		await expect(
-			unwrap(app.run([], { flags: { body: JSON.parse('{"role":"owner"}') } })),
+			unwrap(run(app, [], { flags: { body: JSON.parse('{"role":"owner"}') } })),
 		).rejects.toMatchObject({
 			code: "VALIDATION",
 			message: expect.stringContaining("flags.body.role:"),
 		});
 		await expect(
 			// @ts-expect-error -- a URL is no JSON value
-			unwrap(app.run([], { flags: { body: [new URL("https://a.test")] } })),
+			unwrap(run(app, [], { flags: { body: [new URL("https://a.test")] } })),
 		).rejects.toMatchObject({
 			code: "PARSE",
 			message: "Expected a JSON value for --body.",
@@ -248,7 +249,7 @@ describe("Standard Schema on json flags", () => {
 			[undefined],
 		];
 		for (const data of notJson) {
-			await expect(unwrap(app.run([], { flags: { data } }))).rejects.toMatchObject({
+			await expect(unwrap(run(app, [], { flags: { data } }))).rejects.toMatchObject({
 				code: "PARSE",
 				message: "Expected a JSON value for --data.",
 			});
@@ -282,7 +283,7 @@ describe("schema interaction with Extensions", () => {
 				actionSaw = flags.port;
 			});
 
-		await unwrap(app.run([], { flags: { port: "8080" } }));
+		await unwrap(run(app, [], { flags: { port: "8080" } }));
 
 		expect(preRunSaw).toBe("8080"); // raw, pre-validation
 		expect(actionSaw).toBe(8080); // schema output
@@ -303,7 +304,7 @@ describe("schema interaction with Extensions", () => {
 			.extend(gate)
 			.action(() => {});
 
-		await unwrap(app.run([], { flags: { x: "whatever", stop: true } }));
+		await unwrap(run(app, [], { flags: { x: "whatever", stop: true } }));
 		expect(validated).toBe(false);
 	});
 });

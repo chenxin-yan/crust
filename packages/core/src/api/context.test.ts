@@ -4,6 +4,7 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { bagOf, defined, unwrap } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import type { AnyCrust } from "../command/crust.ts";
+import { run } from "../command/run-invocation.ts";
 import type { RunOutcome } from "../command/typed-run.ts";
 import type { CaughtError } from "../errors.ts";
 import type { OutputStream } from "../types.ts";
@@ -42,8 +43,8 @@ describe("defineContext()", () => {
 		});
 		const app = (instance: ReturnType<typeof db>) =>
 			new Crust("cli").provide(instance).action(async ({ ctx }) => received.push(await ctx.db));
-		await unwrap(app(db({ url: "given" })).run([]));
-		await unwrap(app(db()).run([]));
+		await unwrap(run(app(db({ url: "given" })), []));
+		await unwrap(run(app(db()), []));
 		expect(received).toEqual([false, "given", false, "default"]);
 	});
 
@@ -64,10 +65,12 @@ describe("defineContext()", () => {
 			'No provider for Context "config"',
 		);
 		await unwrap(
-			new Crust("cli")
-				.provide(config(), dynamic())
-				.action(async ({ ctx }) => expect(await ctx.dynamic).toBe("config"))
-				.run([]),
+			run(
+				new Crust("cli")
+					.provide(config(), dynamic())
+					.action(async ({ ctx }) => expect(await ctx.dynamic).toBe("config")),
+				[],
+			),
 		);
 	});
 
@@ -123,7 +126,7 @@ describe("Crust .provide()", () => {
 			),
 		);
 
-		await unwrap(app.run(["query"]));
+		await unwrap(run(app, ["query"]));
 
 		// A ≥3-node chain distinguishes true transitivity from a one-hop keep.
 		expect(builtNames).toEqual(["base", "mid", "db"]);
@@ -160,7 +163,7 @@ describe("Crust .provide()", () => {
 			),
 		);
 
-		await unwrap(app.run(["account"]));
+		await unwrap(run(app, ["account"]));
 
 		expect(builtNames).toEqual(["session", "user"]);
 		expect(seen).toEqual(["user(session)"]);
@@ -186,7 +189,7 @@ describe("Crust .provide()", () => {
 			.add(defineCommand("status", (command) => command.action(({ ctx }) => "late" in ctx)))
 			.provide(late());
 
-		expect(await app.run(["status"])).toMatchObject({ status: "completed", result: false });
+		expect(await run(app, ["status"])).toMatchObject({ status: "completed", result: false });
 	});
 });
 
@@ -244,10 +247,10 @@ describe("Context-owned sections", () => {
 		expect(sibling().sections.map(({ title }) => title)).toEqual(["Environment", "Other"]);
 		expect(extended().sections).toEqual([envSection, notes]);
 		await expect(
-			new Crust("cli")
-				.provide(config(), extended())
-				.action(({ ctx }) => ctx.env)
-				.run([]),
+			run(
+				new Crust("cli").provide(config(), extended()).action(({ ctx }) => ctx.env),
+				[],
+			),
 		).resolves.toMatchObject({ status: "completed", result: "configured:3000" });
 	});
 
@@ -278,7 +281,7 @@ describe("Context-owned sections", () => {
 		expect(Object.isFrozen(snapshot.meta.sections)).toBe(true);
 		expect(snapshot.subCommands.db?.meta.sections).toBeUndefined();
 		expect(setups()).toBe(0);
-		expect(await app.run(["db"])).toMatchObject({ status: "completed", result: 1 });
+		expect(await run(app, ["db"])).toMatchObject({ status: "completed", result: 1 });
 	});
 
 	it("documents only the subtree command where it is provided, not descendants", async () => {
@@ -310,7 +313,10 @@ describe("Context-owned sections", () => {
 		await expect(staticRoot.snapshot()).rejects.toThrow(
 			expect.objectContaining(sectionCollision("cli", "env")),
 		);
-		const outcome = await staticRoot.action(() => {}).run([]);
+		const outcome = await run(
+			staticRoot.action(() => {}),
+			[],
+		);
 		expect(outcome).toMatchObject({
 			status: "failed",
 			error: expect.objectContaining(sectionCollision("cli", "env")),
@@ -361,7 +367,7 @@ describe("Context-owned sections", () => {
 		const provider = defineExtension("env-provider").provide(old()).provide(current());
 		const app = new Crust("cli").extend(provider).action(({ ctx }) => ctx.env);
 
-		expect(await app.run([])).toMatchObject({ status: "completed", result: 2 });
+		expect(await run(app, [])).toMatchObject({ status: "completed", result: 2 });
 		expect((await app.snapshot()).meta.sections ?? []).toEqual(sections);
 	});
 
@@ -411,7 +417,7 @@ describe("Context-owned flags", () => {
 			type _ActionApiKey = Expect<Equal<(typeof flags)["api-key"], string | undefined>>;
 			seen.push((await ctx.auth).apiKey);
 		});
-		await unwrap(app.run([], { flags: { "api-key": "secret" } }));
+		await unwrap(run(app, [], { flags: { "api-key": "secret" } }));
 
 		expect(seen).toEqual(["secret", "secret"]);
 	});
@@ -433,13 +439,14 @@ describe("Context-owned flags", () => {
 			});
 
 		await unwrap(
-			new Crust("cli")
-				.provide(auth(), location())
-				.action(async ({ ctx }) => {
+			run(
+				new Crust("cli").provide(auth(), location()).action(async ({ ctx }) => {
 					await ctx.auth;
 					await ctx.location;
-				})
-				.run([], { flags: { "api-key": "secret", region: "us" } }),
+				}),
+				[],
+				{ flags: { "api-key": "secret", region: "us" } },
+			),
 		);
 
 		expect(seen).toEqual([["api-key"], ["region"]]);
@@ -474,7 +481,7 @@ describe("Context-owned flags", () => {
 		});
 
 		await unwrap(
-			app.run([], { flags: { verbose: true } }, { stdout: discard, stderr: recordMessage }),
+			run(app, [], { flags: { verbose: true } }, { stdout: discard, stderr: recordMessage }),
 		);
 		expect(messages).toEqual(["debug\n"]);
 	});
@@ -492,7 +499,7 @@ describe("Context-owned flags", () => {
 				expect(flags.verbose).toBe(true);
 			});
 
-		await unwrap(app.run([], { flags: { "api-key": "secret", verbose: true } }));
+		await unwrap(run(app, [], { flags: { "api-key": "secret", verbose: true } }));
 	});
 
 	it("allows one owning factory on sibling command branches", async () => {
@@ -510,8 +517,8 @@ describe("Context-owned flags", () => {
 			);
 		const app = new Crust("cli").add(branch("first"), branch("second"));
 
-		await unwrap(app.run(["first"], { flags: { "api-key": "one" } }));
-		await unwrap(app.run(["second"], { flags: { "api-key": "two" } }));
+		await unwrap(run(app, ["first"], { flags: { "api-key": "one" } }));
+		await unwrap(run(app, ["second"], { flags: { "api-key": "two" } }));
 
 		expect(seen).toEqual(["first:one", "second:two"]);
 	});
@@ -551,15 +558,15 @@ describe("Context-owned flags at use sites", () => {
 		]);
 		expect(flagsOf(defined(snapshot.subCommands.status, "the status command"))).toEqual([]);
 
-		await unwrap(app.run(["deploy"], { flags: { "api-key": "one" } }));
-		await unwrap(app.run(["inline"], { flags: { "api-key": "two" } }));
+		await unwrap(run(app, ["deploy"], { flags: { "api-key": "one" } }));
+		await unwrap(run(app, ["inline"], { flags: { "api-key": "two" } }));
 		expect(seen).toEqual(["one", "two"]);
 		const io = { stdout: { write() {} }, stderr: { write() {} } };
 		expect(await app.execute({ argv: ["status", "--api-key", "x"], io })).toBe(2);
 		expect(await app.execute({ argv: ["--api-key", "x", "status"], io })).toBe(2);
 		await expect(
 			// @ts-expect-error -- status does not use auth, so it does not parse --api-key
-			unwrap(app.run(["status"], { flags: { "api-key": "x" } })),
+			unwrap(run(app, ["status"], { flags: { "api-key": "x" } })),
 		).rejects.toThrow('Unknown flag "--api-key"');
 	});
 
@@ -585,7 +592,7 @@ describe("Context-owned flags at use sites", () => {
 			"region",
 		]);
 		expect(
-			await unwrap(app.run(["group", "leaf"], { flags: { "api-key": "k", region: "us" } })),
+			await unwrap(run(app, ["group", "leaf"], { flags: { "api-key": "k", region: "us" } })),
 		).toMatchObject({ result: "us:k" });
 		// An .of() double skips setup but parses the same flags.
 		const doubled = await new Crust("cli").provide(config(), api.of("fake")).add(group).snapshot();
@@ -610,7 +617,7 @@ describe("Context-owned flags at use sites", () => {
 		expect(flagsOf(snapshot)).toEqual(["yes"]);
 		expect(flagsOf(defined(snapshot.subCommands.remove, "the remove command"))).toEqual(["yes"]);
 		expect(flagsOf(defined(snapshot.subCommands.list, "the list command"))).toEqual([]);
-		expect(await unwrap(app.run(["remove"], { flags: { yes: true } }))).toMatchObject({
+		expect(await unwrap(run(app, ["remove"], { flags: { yes: true } }))).toMatchObject({
 			result: true,
 		});
 	});
@@ -651,15 +658,15 @@ describe("Context-owned flags at use sites", () => {
 			expect(flagsOf(remove)).toEqual(["yes"]);
 			expect(flagsOf(defined(remove.subCommands.all, "the all command"))).toEqual(["yes"]);
 			expect(flagsOf(defined(snapshot.subCommands.list, "the list command"))).toEqual([]);
-			expect(await unwrap(app.run(["remove"], { flags: { yes: true } }))).toMatchObject({
+			expect(await unwrap(run(app, ["remove"], { flags: { yes: true } }))).toMatchObject({
 				result: true,
 			});
-			expect(await unwrap(app.run(["remove", "all"], { flags: { yes: true } }))).toMatchObject({
+			expect(await unwrap(run(app, ["remove", "all"], { flags: { yes: true } }))).toMatchObject({
 				result: true,
 			});
 			await expect(
 				// @ts-expect-error -- list does not use the Extension, so it does not parse --yes
-				unwrap(app.run(["list"], { flags: { yes: true } })),
+				unwrap(run(app, ["list"], { flags: { yes: true } })),
 			).rejects.toThrow('Unknown flag "--yes"');
 		}
 	});
@@ -694,7 +701,7 @@ describe("Context-owned flags at use sites", () => {
 			expect(flagsOf(defined((await app.snapshot()).subCommands.call, "the call command"))).toEqual(
 				["region"],
 			);
-			expect(await unwrap(app.run(["call"], { flags: { region: "eu" } }))).toMatchObject({
+			expect(await unwrap(run(app, ["call"], { flags: { region: "eu" } }))).toMatchObject({
 				result: "api:eu",
 			});
 		}
@@ -718,7 +725,7 @@ describe("Context-owned flags at use sites", () => {
 
 			const snapshot = await app.snapshot();
 			expect(flagsOf(defined(snapshot.subCommands.list, "the list command"))).toEqual(["yes"]);
-			await unwrap(app.run(["list"], { flags: { yes: true } }));
+			await unwrap(run(app, ["list"], { flags: { yes: true } }));
 			expect(seen).toEqual([true]);
 		}
 	});
@@ -738,10 +745,10 @@ describe("Context-owned flags at use sites", () => {
 		expect(flagsOf(group)).toEqual(["api-key"]);
 		expect(flagsOf(defined(group.subCommands.leaf, "the leaf command"))).toEqual(["api-key"]);
 		expect(flagsOf(defined(group.subCommands.status, "the status command"))).toEqual([]);
-		await unwrap(app.run(["group", "leaf"], { flags: { "api-key": "k" } }));
+		await unwrap(run(app, ["group", "leaf"], { flags: { "api-key": "k" } }));
 		await expect(
 			// @ts-expect-error -- the reusable status does not use auth
-			unwrap(app.run(["group", "status"], { flags: { "api-key": "k" } })),
+			unwrap(run(app, ["group", "status"], { flags: { "api-key": "k" } })),
 		).rejects.toThrow('Unknown flag "--api-key"');
 	});
 
@@ -762,10 +769,10 @@ describe("Context-owned flags at use sites", () => {
 				command.command("nested", (nested) => nested.action(() => "nested")).action(() => "early"),
 			);
 
-		await unwrap(before.run(["early"], { flags: { yes: true } }));
-		await unwrap(before.run(["early", "nested"], { flags: { yes: true } }));
-		await unwrap(after.run(["early"], { flags: { yes: true } }));
-		await unwrap(after.run(["early", "nested"], { flags: { yes: true } }));
+		await unwrap(run(before, ["early"], { flags: { yes: true } }));
+		await unwrap(run(before, ["early", "nested"], { flags: { yes: true } }));
+		await unwrap(run(after, ["early"], { flags: { yes: true } }));
+		await unwrap(run(after, ["early", "nested"], { flags: { yes: true } }));
 	});
 
 	it("lets a command provide a Context it uses, reusing the used Context's flags", async () => {
@@ -783,7 +790,7 @@ describe("Context-owned flags at use sites", () => {
 		expect(flagsOf(defined((await app.snapshot()).subCommands.local, "the local command"))).toEqual(
 			["api-key"],
 		);
-		expect(await unwrap(app.run(["local"], { flags: { "api-key": "k" } }))).toMatchObject({
+		expect(await unwrap(run(app, ["local"], { flags: { "api-key": "k" } }))).toMatchObject({
 			result: "auth:k",
 		});
 		// A same-name provider with another definition of the flag only the runtime sees: the types
@@ -876,7 +883,7 @@ describe("Context-owned flags at use sites", () => {
 		expect(
 			flagsOf(defined((await hookedApp.snapshot()).subCommands.cmd, "the cmd command")),
 		).toEqual(["region"]);
-		expect(await unwrap(hookedApp.run(["cmd"], { flags: { region: "eu" } }))).toMatchObject({
+		expect(await unwrap(run(hookedApp, ["cmd"], { flags: { region: "eu" } }))).toMatchObject({
 			result: "supplied",
 		});
 	});
@@ -897,12 +904,12 @@ describe("Context-owned flags at use sites", () => {
 			.flags({ mode: { type: "string", default: "a" } })
 			.setup(({ flags }) => `same:${flags.mode}`);
 		const sameApp = new Crust("cli").provide(same()).add(group);
-		expect(await unwrap(sameApp.run(["group"], { flags: { mode: "x" } }))).toMatchObject({
+		expect(await unwrap(run(sameApp, ["group"], { flags: { mode: "x" } }))).toMatchObject({
 			result: ["x", "same:x"],
 		});
-		expect(await unwrap(sameApp.run(["group", "leaf"]))).toMatchObject({ result: "same:a" });
+		expect(await unwrap(run(sameApp, ["group", "leaf"]))).toMatchObject({ result: "same:a" });
 		const double = new Crust("cli").provide(declared.of("double")).add(group);
-		expect(await unwrap(double.run(["group"]))).toMatchObject({ result: ["a", "double"] });
+		expect(await unwrap(run(double, ["group"]))).toMatchObject({ result: ["a", "double"] });
 
 		// Any other definition, a missing flag, or an extra one is a definition error.
 		const others = [
@@ -975,7 +982,7 @@ describe("Context-owned flags at use sites", () => {
 		const other = defineContext("mode")
 			.flags({ mode: { type: "string", schema: lookalike } })
 			.setup(() => "other");
-		expect(await unwrap(new Crust("cli").provide(same()).add(cmd).run(["cmd"]))).toMatchObject({
+		expect(await unwrap(run(new Crust("cli").provide(same()).add(cmd), ["cmd"]))).toMatchObject({
 			result: "same",
 		});
 		await expect(new Crust("cli").provide(other()).add(cmd).snapshot()).rejects.toMatchObject({
@@ -1001,7 +1008,7 @@ describe("Context-owned flags at use sites", () => {
 			code: "DEFINITION",
 			details: { subject: "context", name: "mode", reason: "context-flags-not-parsed" },
 		});
-		expect(await app.run(["child"])).toMatchObject({
+		expect(await run(app, ["child"])).toMatchObject({
 			status: "failed",
 			error: { code: "DEFINITION" },
 		});
@@ -1009,7 +1016,7 @@ describe("Context-owned flags at use sites", () => {
 		const same = new Crust("cli")
 			.provide(first())
 			.command("child", (command) => command.use(first).action(async ({ ctx }) => await ctx.mode));
-		expect(await unwrap(same.run(["child"]))).toMatchObject({ result: "a" });
+		expect(await unwrap(run(same, ["child"]))).toMatchObject({ result: "a" });
 	});
 
 	it("checks a used Context against a same-name provider of an inline child", async () => {
@@ -1028,7 +1035,7 @@ describe("Context-owned flags at use sites", () => {
 					),
 			);
 		const app = new Crust("cli").provide(declared()).add(group(declared));
-		expect(await unwrap(app.run(["group", "leaf", "deep"]))).toMatchObject({ result: "replaced" });
+		expect(await unwrap(run(app, ["group", "leaf", "deep"]))).toMatchObject({ result: "replaced" });
 		await expect(
 			new Crust("cli").provide(declared()).add(group(flagless)).snapshot(),
 		).rejects.toMatchObject({
@@ -1075,7 +1082,7 @@ describe("Context-owned flags at use sites", () => {
 		for (const cmd of [both, reversed]) {
 			for (const provider of [defaulted(), equal()]) {
 				const app = new Crust("cli").provide(provider).add(cmd);
-				expect(await unwrap(app.run(["cmd"], { flags: { mode: "x" } }))).toMatchObject({
+				expect(await unwrap(run(app, ["cmd"], { flags: { mode: "x" } }))).toMatchObject({
 					result: "x",
 				});
 			}
@@ -1101,7 +1108,7 @@ describe("Context-owned flags at use sites", () => {
 		expect(flagsOf(defined((await app.snapshot()).subCommands.cmd, "the cmd command"))).toEqual([
 			"region",
 		]);
-		expect(await unwrap(app.run(["cmd"], { flags: { region: "us" } }))).toMatchObject({
+		expect(await unwrap(run(app, ["cmd"], { flags: { region: "us" } }))).toMatchObject({
 			result: "us",
 		});
 	});
@@ -1114,7 +1121,7 @@ describe("Context-owned flags at use sites", () => {
 			// Untyped access: TypeScript only exposes `ctx.auth` after `.use(auth)`.
 			command.action(async ({ ctx }) => await bagOf(ctx).auth),
 		);
-		const outcome = await new Crust("cli").provide(auth()).add(status).run(["status"]);
+		const outcome = await run(new Crust("cli").provide(auth()).add(status), ["status"]);
 
 		expect(outcome).toMatchObject({
 			status: "failed",
@@ -1136,21 +1143,21 @@ describe("Context setup dependencies", () => {
 			.setup(async ({ ctx }, pull: boolean) => (pull ? await ctx.remote : { id: 0 }));
 
 		await unwrap(
-			new Crust("cli")
-				.provide(remote(), cache(false))
-				.action(async ({ ctx }) => {
+			run(
+				new Crust("cli").provide(remote(), cache(false)).action(async ({ ctx }) => {
 					await ctx.cache;
-				})
-				.run([]),
+				}),
+				[],
+			),
 		);
 		expect(setups).toBe(0);
 		await unwrap(
-			new Crust("cli")
-				.provide(remote(), cache(true))
-				.action(async ({ ctx }) => {
+			run(
+				new Crust("cli").provide(remote(), cache(true)).action(async ({ ctx }) => {
 					await ctx.cache;
-				})
-				.run([]),
+				}),
+				[],
+			),
 		);
 		expect(setups).toBe(1);
 	});
@@ -1169,12 +1176,12 @@ describe("Context setup dependencies", () => {
 			.use(left, right)
 			.setup(async ({ ctx }) => Promise.all([ctx.left, ctx.right]));
 		await unwrap(
-			new Crust("cli")
-				.provide(top(), right(), base(), left())
-				.action(async ({ ctx }) => {
+			run(
+				new Crust("cli").provide(top(), right(), base(), left()).action(async ({ ctx }) => {
 					expect(await ctx.top).toEqual([1, 1]);
-				})
-				.run([]),
+				}),
+				[],
+			),
 		);
 		expect(baseSetups).toBe(1);
 	});
@@ -1190,7 +1197,7 @@ describe("Context setup dependencies", () => {
 		const app = new Crust("cli").provide(db.of("fake")).action(async ({ ctx }) => {
 			expect(await ctx.db).toBe("fake");
 		});
-		await unwrap(app.run([], { flags: { token: "x" } }));
+		await unwrap(run(app, [], { flags: { token: "x" } }));
 	});
 
 	it("exposes the typed transitive closure above an .of() cut", async () => {
@@ -1210,10 +1217,12 @@ describe("Context setup dependencies", () => {
 				return `report:${url}`;
 			});
 		await unwrap(
-			new Crust("cli")
-				.provide(db.of({ url: "fake" }), config(), report())
-				.action(async ({ ctx }) => expect(await ctx.report).toBe("report:memory://"))
-				.run([]),
+			run(
+				new Crust("cli")
+					.provide(db.of({ url: "fake" }), config(), report())
+					.action(async ({ ctx }) => expect(await ctx.report).toBe("report:memory://")),
+				[],
+			),
 		);
 	});
 
@@ -1231,7 +1240,7 @@ describe("Context setup dependencies", () => {
 			.provide(db.of("fake"), report() as never)
 			.action(async ({ ctx }) => await (ctx as Record<string, Promise<unknown>>).report);
 
-		await expect(unwrap(app.run([]))).rejects.toThrow('No provider for Context "config"');
+		await expect(unwrap(run(app, []))).rejects.toThrow('No provider for Context "config"');
 	});
 
 	it("reads a Context an Extension hook names beside an .of() double that uses it", async () => {
@@ -1245,7 +1254,7 @@ describe("Context setup dependencies", () => {
 			.setup(async ({ ctx }) => {
 				seen = await ctx.config;
 			});
-		await unwrap(new Crust("cli").provide(db.of("fake"), config()).extend(observer).run([]));
+		await unwrap(run(new Crust("cli").provide(db.of("fake"), config()).extend(observer), []));
 		expect(seen).toBe("memory://");
 	});
 });
@@ -1268,11 +1277,11 @@ describe("Context dependency runtime boundaries", () => {
 			.extend(observer)
 			.action(() => {});
 
-		await expect(unwrap(app.run(["child"]))).rejects.toMatchObject({
+		await expect(unwrap(run(app, ["child"]))).rejects.toMatchObject({
 			details: { name: "logger", reason: "missing-context" },
 		});
 		// The root path is healthy: logger was provided before .extend().
-		await expect(app.run([])).resolves.toMatchObject({ status: "completed", result: undefined });
+		await expect(run(app, [])).resolves.toMatchObject({ status: "completed", result: undefined });
 	});
 
 	it("keeps a child's locally provided Context over a root Extension provider", async () => {
@@ -1292,8 +1301,8 @@ describe("Context dependency runtime boundaries", () => {
 			.extend(provider)
 			.action(async ({ ctx }) => void values.push(await ctx.service));
 
-		await unwrap(app.run(["child"]));
-		await unwrap(app.run([]));
+		await unwrap(run(app, ["child"]));
+		await unwrap(run(app, []));
 		expect(values).toEqual(["local", "extension"]);
 	});
 
@@ -1306,7 +1315,7 @@ describe("Context dependency runtime boundaries", () => {
 			.setup(async ({ ctx }) => {
 				seen = await ctx.logger;
 			});
-		await unwrap(new Crust("cli").extend(providerExtension).extend(consumerExtension).run([]));
+		await unwrap(run(new Crust("cli").extend(providerExtension).extend(consumerExtension), []));
 		expect(seen).toBe("logger");
 	});
 
@@ -1323,7 +1332,7 @@ describe("Context dependency runtime boundaries", () => {
 			await ctx.a;
 		});
 
-		await expect(unwrap(app.run([]))).rejects.toMatchObject({
+		await expect(unwrap(run(app, []))).rejects.toMatchObject({
 			details: { reason: "context-cycle" },
 		});
 	});
@@ -1354,13 +1363,16 @@ describe("lazy Context bags", () => {
 				await defined(bagOf(ctx).wrapper, "the wrapper Context");
 			});
 		await unwrap(
-			new Crust("cli")
-				.provide(gate(), wrapper())
-				.extend(observer)
-				.action(async ({ ctx }) => {
-					expect(await ctx.wrapper).toBe("degraded");
-				})
-				.run([], { flags: { token: "x" } }),
+			run(
+				new Crust("cli")
+					.provide(gate(), wrapper())
+					.extend(observer)
+					.action(async ({ ctx }) => {
+						expect(await ctx.wrapper).toBe("degraded");
+					}),
+				[],
+				{ flags: { token: "x" } },
+			),
 		);
 		expect(setups).toBe(1);
 	});
@@ -1374,10 +1386,12 @@ describe("lazy Context bags", () => {
 		const serviceProvider = defineExtension("service-provider").provide(service());
 		const baseProvider = defineExtension("base-provider").provide(base());
 		await unwrap(
-			new Crust("cli")
-				.extend(serviceProvider, baseProvider)
-				.action(async ({ ctx }) => expect(await ctx.service).toBe("service:base"))
-				.run([]),
+			run(
+				new Crust("cli")
+					.extend(serviceProvider, baseProvider)
+					.action(async ({ ctx }) => expect(await ctx.service).toBe("service:base")),
+				[],
+			),
 		);
 	});
 
@@ -1399,7 +1413,7 @@ describe("lazy Context bags", () => {
 			.extend(extension)
 			.action(() => {});
 
-		await expect(unwrap(app.run([], { flags: { token: "secret" } }))).rejects.toMatchObject({
+		await expect(unwrap(run(app, [], { flags: { token: "secret" } }))).rejects.toMatchObject({
 			details: { name: "auth", reason: "flags-before-validation" },
 		});
 	});
@@ -1430,7 +1444,7 @@ describe("lazy Context bags", () => {
 			.extend(extension)
 			.action(async ({ ctx }) => expect(await ctx.service).toBe("secret"));
 
-		await unwrap(app.run([], { flags: { token: "secret" } }));
+		await unwrap(run(app, [], { flags: { token: "secret" } }));
 		expect(serviceSetups).toBe(2);
 	});
 
@@ -1448,7 +1462,7 @@ describe("lazy Context bags", () => {
 			await ctx.broken;
 		});
 
-		await expect(app.run([])).resolves.toMatchObject({ status: "failed", error: hostile });
+		await expect(run(app, [])).resolves.toMatchObject({ status: "failed", error: hostile });
 	}, 500);
 
 	it("memoizes a replacement error after setup swallows flag rejection", async () => {
@@ -1477,7 +1491,7 @@ describe("lazy Context bags", () => {
 				await expect(ctx.service).rejects.toBe(replacement);
 			});
 
-		await unwrap(app.run([], { flags: { token: "secret" } }));
+		await unwrap(run(app, [], { flags: { token: "secret" } }));
 		expect(setups).toBe(1);
 	});
 
@@ -1490,13 +1504,13 @@ describe("lazy Context bags", () => {
 			throw failure;
 		});
 		await unwrap(
-			new Crust("cli")
-				.provide(service())
-				.action(async ({ ctx }) => {
+			run(
+				new Crust("cli").provide(service()).action(async ({ ctx }) => {
 					await expect(ctx.service).rejects.toBe(failure);
 					await expect(ctx.service).rejects.toBe(failure);
-				})
-				.run([]),
+				}),
+				[],
+			),
 		);
 		expect(setups).toBe(1);
 	});
@@ -1518,7 +1532,7 @@ describe("lazy Context bags", () => {
 			.extend(extension)
 			.action(() => {});
 
-		await expect(unwrap(app.run([], { flags: { stop: true } }))).rejects.toMatchObject({
+		await expect(unwrap(run(app, [], { flags: { stop: true } }))).rejects.toMatchObject({
 			details: { reason: "flags-before-validation" },
 		});
 	});
@@ -1577,7 +1591,7 @@ describe("Context disposal", () => {
 			.extend(observer)
 			.action(async ({ ctx }) => (await ctx.resource).use());
 
-		await unwrap(app.run([]));
+		await unwrap(run(app, []));
 		expect(events).toEqual(["use", "use", "postRun", "dispose"]);
 	});
 
@@ -1604,7 +1618,7 @@ describe("Context disposal", () => {
 				throw failure;
 			});
 
-		await expect(app.run([])).resolves.toMatchObject({ status: "failed", error: failure });
+		await expect(run(app, [])).resolves.toMatchObject({ status: "failed", error: failure });
 		expect(events).toEqual(["use", "dispose"]);
 	});
 
@@ -1636,7 +1650,7 @@ describe("Context disposal", () => {
 				await ctx.owner;
 			});
 
-		await expect(app.run([])).resolves.toMatchObject({
+		await expect(run(app, [])).resolves.toMatchObject({
 			status: "failed",
 			error: {
 				code: "DEFINITION",
@@ -1661,12 +1675,12 @@ describe("Context disposal", () => {
 				return "owner";
 			});
 		await unwrap(
-			new Crust("cli")
-				.provide(dep(), owner())
-				.action(async ({ ctx }) => {
+			run(
+				new Crust("cli").provide(dep(), owner()).action(async ({ ctx }) => {
 					await ctx.owner;
-				})
-				.run([]),
+				}),
+				[],
+			),
 		);
 		expect(log).toEqual(["read:dep", "dispose:dep"]);
 	});
@@ -1698,7 +1712,7 @@ describe("Context disposal", () => {
 			.extend(observer)
 			.action(() => {});
 
-		await unwrap(app.run([]));
+		await unwrap(run(app, []));
 		await new Promise((resolve) => {
 			setTimeout(resolve, 0);
 		});
@@ -1717,12 +1731,12 @@ describe("Context disposal", () => {
 			.use(db)
 			.setup(async ({ ctx }) => await ctx.db);
 		await unwrap(
-			new Crust("cli")
-				.provide(db(), alias())
-				.action(async ({ ctx }) => {
+			run(
+				new Crust("cli").provide(db(), alias()).action(async ({ ctx }) => {
 					expect(await ctx.alias).toBe(await ctx.db);
-				})
-				.run([]),
+				}),
+				[],
+			),
 		);
 		expect(disposals).toBe(1);
 	});
@@ -1741,12 +1755,12 @@ describe("Context disposal", () => {
 				return value;
 			});
 		await unwrap(
-			new Crust("cli")
-				.provide(bare(), decorated())
-				.action(async ({ ctx }) => {
+			run(
+				new Crust("cli").provide(bare(), decorated()).action(async ({ ctx }) => {
 					await ctx.decorated;
-				})
-				.run([]),
+				}),
+				[],
+			),
 		);
 		expect(disposals).toBe(1);
 	});
@@ -1770,7 +1784,7 @@ describe("Context disposal", () => {
 			await Promise.all([ctx.fast, ctx.slow]);
 		});
 
-		await expect(unwrap(app.run([]))).rejects.toThrow("boom");
+		await expect(unwrap(run(app, []))).rejects.toThrow("boom");
 		expect(disposals).toBe(1);
 	});
 
@@ -1794,13 +1808,13 @@ describe("Context disposal", () => {
 
 		// derived provided first, but base constructs first — so base disposes last
 		await unwrap(
-			new Crust("cli")
-				.provide(derived(), base())
-				.action(async ({ ctx }) => {
+			run(
+				new Crust("cli").provide(derived(), base()).action(async ({ ctx }) => {
 					await ctx.derived;
 					log.push("run");
-				})
-				.run([]),
+				}),
+				[],
+			),
 		);
 
 		expect(log).toEqual(["run", "dispose:derived", "dispose:base"]);
@@ -1824,7 +1838,7 @@ describe("Context disposal", () => {
 			events.push("handled");
 		});
 
-		await expect(unwrap(app.run([]))).rejects.toThrow("Unauthenticated");
+		await expect(unwrap(run(app, []))).rejects.toThrow("Unauthenticated");
 		expect(events).toEqual(["disposed"]);
 	});
 });
@@ -1853,12 +1867,12 @@ describe("Context setup defer()", () => {
 			return "value";
 		});
 		await unwrap(
-			new Crust("cli")
-				.provide(res())
-				.action(async ({ ctx }) => {
+			run(
+				new Crust("cli").provide(res()).action(async ({ ctx }) => {
 					await ctx.res;
-				})
-				.run([]),
+				}),
+				[],
+			),
 		);
 		expect(log).toEqual(["last", "same", "same", "first"]);
 	});
@@ -1876,12 +1890,12 @@ describe("Context setup defer()", () => {
 			};
 		});
 		await unwrap(
-			new Crust("cli")
-				.provide(res())
-				.action(async ({ ctx }) => {
+			run(
+				new Crust("cli").provide(res()).action(async ({ ctx }) => {
 					await ctx.res;
-				})
-				.run([]),
+				}),
+				[],
+			),
 		);
 		expect(log).toEqual(["dispose", "defer"]);
 	});
@@ -1897,7 +1911,7 @@ describe("Context setup defer()", () => {
 		const app = new Crust("cli").provide(res()).action(async ({ ctx }) => {
 			await ctx.res;
 		});
-		await expect(unwrap(app.run([]))).rejects.toThrow("setup failed");
+		await expect(unwrap(run(app, []))).rejects.toThrow("setup failed");
 		expect(log).toEqual(["cleanup"]);
 	});
 
@@ -1908,15 +1922,15 @@ describe("Context setup defer()", () => {
 			return "value";
 		});
 		await unwrap(
-			new Crust("cli")
-				.provide(res())
-				.action(async ({ ctx }) => {
+			run(
+				new Crust("cli").provide(res()).action(async ({ ctx }) => {
 					await ctx.res;
 					expect(() => defined(late, "the defer the setup received")(() => {})).toThrow(
 						expect.objectContaining(deferAfterSetupError),
 					);
-				})
-				.run([]),
+				}),
+				[],
+			),
 		);
 		expect(late).toBeDefined();
 	});
@@ -1945,7 +1959,7 @@ describe("Context setup defer()", () => {
 			await ctx.res;
 		});
 		// The later-thrown error suppresses the earlier one.
-		await expect(app.run([])).resolves.toMatchObject({
+		await expect(run(app, [])).resolves.toMatchObject({
 			status: "failed",
 			error: { error: first, suppressed: second },
 		});
@@ -1986,11 +2000,11 @@ describe("Context setup defer()", () => {
 			await ctx.res;
 		});
 
-		await unwrap(unpulled.run([]));
+		await unwrap(run(unpulled, []));
 		expect(disposals).toBe(0);
-		await unwrap(pulled.run([]));
+		await unwrap(run(pulled, []));
 		expect(disposals).toBe(1);
-		await unwrap(pulled.run([]));
+		await unwrap(run(pulled, []));
 		expect(disposals).toBe(2);
 	});
 
@@ -2013,13 +2027,13 @@ describe("Context setup defer()", () => {
 			});
 		// derived provided first, but base registers first, so base cleans up last
 		await unwrap(
-			new Crust("cli")
-				.provide(derived(), base())
-				.action(async ({ ctx }) => {
+			run(
+				new Crust("cli").provide(derived(), base()).action(async ({ ctx }) => {
 					await ctx.derived;
 					log.push("run");
-				})
-				.run([]),
+				}),
+				[],
+			),
 		);
 		expect(log).toEqual(["run", "cleanup:derived", "cleanup:base"]);
 	});
@@ -2042,12 +2056,12 @@ describe("Context setup defer()", () => {
 				return "derived";
 			});
 		await unwrap(
-			new Crust("cli")
-				.provide(base(), derived())
-				.action(async ({ ctx }) => {
+			run(
+				new Crust("cli").provide(base(), derived()).action(async ({ ctx }) => {
 					await ctx.derived;
-				})
-				.run([]),
+				}),
+				[],
+			),
 		);
 		// derived registered first, so its dependency is torn down before it
 		expect(log).toEqual(["cleanup:base", "cleanup:derived"]);
@@ -2075,11 +2089,14 @@ describe("Context setup defer()", () => {
 				await defined(bagOf(ctx.ctx).service, "the service Context").catch(() => undefined);
 			});
 		await unwrap(
-			new Crust("cli")
-				.provide(auth(), service())
-				.extend(extension)
-				.action(async ({ ctx }) => expect(await ctx.service).toBe("secret"))
-				.run([], { flags: { token: "secret" } }),
+			run(
+				new Crust("cli")
+					.provide(auth(), service())
+					.extend(extension)
+					.action(async ({ ctx }) => expect(await ctx.service).toBe("secret")),
+				[],
+				{ flags: { token: "secret" } },
+			),
 		);
 		expect(attempts).toBe(2);
 		expect(log).toEqual(["cleanup:2", "cleanup:1"]);
@@ -2104,7 +2121,7 @@ describe("inline .command()", () => {
 				}),
 		);
 
-		const outcome = await app.run(["whoami"], { args: { suffix: "!" } });
+		const outcome = await run(app, ["whoami"], { args: { suffix: "!" } });
 		expect(outcome).toMatchObject({ status: "completed", result: "chenxin!" });
 	});
 
@@ -2124,10 +2141,11 @@ describe("inline .command()", () => {
 			),
 		);
 
-		const outcome = await new Crust("cli")
-			.provide(db())
-			.add(remote)
-			.run(["remote", "branch", "list"]);
+		const outcome = await run(new Crust("cli").provide(db()).add(remote), [
+			"remote",
+			"branch",
+			"list",
+		]);
 		type _Result = Expect<Equal<typeof outcome, RunOutcome<string>>>;
 		expect(outcome).toMatchObject({ status: "completed", result: "db-value" });
 	});
@@ -2147,9 +2165,9 @@ describe("inline .command()", () => {
 			.provide(logger())
 			.action(async ({ ctx }) => "logger" in ctx && (await ctx.logger));
 
-		expect(await app.run(["early"])).toMatchObject({ status: "completed", result: false });
+		expect(await run(app, ["early"])).toMatchObject({ status: "completed", result: false });
 		// The root path itself sees the Context it provided.
-		expect(await app.run([])).toMatchObject({ status: "completed", result: "logger" });
+		expect(await run(app, [])).toMatchObject({ status: "completed", result: "logger" });
 	});
 
 	it("demands the union of branch deps from a conditionally-returned recipe", async () => {
@@ -2180,7 +2198,7 @@ describe("inline .command()", () => {
 			void cmd.use(unused);
 			return cmd.use(logger).action(() => {});
 		});
-		const outcome = await new Crust("cli").provide(logger()).add(command).run(["sub"]);
+		const outcome = await run(new Crust("cli").provide(logger()).add(command), ["sub"]);
 		expect(outcome.status).toBe("completed");
 	});
 });
@@ -2210,7 +2228,12 @@ describe("checked Context definitions", () => {
 		const name: string = "source";
 		const providers = [defineContext(name).setup(() => 2)()];
 		const app = new Crust("replace").provide(source()).provide(...providers);
-		await unwrap(app.action(async ({ ctx }) => expect(await ctx.source).toBe(2)).run([]));
+		await unwrap(
+			run(
+				app.action(async ({ ctx }) => expect(await ctx.source).toBe(2)),
+				[],
+			),
+		);
 		const auth = defineContext("auth")
 			.flags({ token: { type: "string", aliases: ["t"] } })
 			.setup(() => 1);
@@ -2246,7 +2269,7 @@ describe("checked Context definitions", () => {
 				expect(await ctx.real).toBe(2);
 				expect(flags.token).toBe("original");
 			});
-		await unwrap(app.run([], { flags: { token: "original" } }));
+		await unwrap(run(app, [], { flags: { token: "original" } }));
 		expect(Object.keys((await app.snapshot()).flags)).toEqual(["token"]);
 	});
 });
@@ -2263,7 +2286,7 @@ describe("Context replacements", () => {
 	it("runs a command whose Context is an `.of()` value without the real one's dependencies", async () => {
 		const app = new Crust("mono").provide(workspace.of({ root: "/fake" })).add(list);
 
-		expect(await app.run(["list"])).toMatchObject({ status: "completed", result: "/fake" });
+		expect(await run(app, ["list"])).toMatchObject({ status: "completed", result: "/fake" });
 	});
 
 	it("replaces a Context for one invocation with the provide option", async () => {
@@ -2274,9 +2297,9 @@ describe("Context replacements", () => {
 			.preRun(async ({ ctx }) => void hooked.push(await ctx.workspace));
 
 		expect(
-			await app.run(["list"], {}, { provide: [workspace.of({ root: "/double" })] }),
+			await run(app, ["list"], {}, { provide: [workspace.of({ root: "/double" })] }),
 		).toMatchObject({ status: "completed", result: "/double" });
-		expect(await app.run(["list"])).toMatchObject({ status: "completed", result: "/eu" });
+		expect(await run(app, ["list"])).toMatchObject({ status: "completed", result: "/eu" });
 		await app.extend(observer).execute({
 			argv: ["list"],
 			io: { stdout: { write() {} } },
@@ -2297,16 +2320,16 @@ describe("Context replacements", () => {
 			.provide(text())
 			.command("read", (cmd) => cmd.use(text).action(async ({ ctx }) => await ctx.a));
 
-		await expect(unwrap(app.run(["read"], {}, { provide: [number()] }))).rejects.toThrow(
+		await expect(unwrap(run(app, ["read"], {}, { provide: [number()] }))).rejects.toThrow(
 			'Context "a" given to the provide option does not own the same flags',
 		);
 		// `crust build` never sees a `provide` option, so a built CLI checks it too.
 		vi.stubGlobal("__CRUST_BUILT__", true);
-		await expect(unwrap(app.run(["read"], {}, { provide: [number()] }))).rejects.toThrow(
+		await expect(unwrap(run(app, ["read"], {}, { provide: [number()] }))).rejects.toThrow(
 			'Context "a" given to the provide option does not own the same flags',
 		);
 		vi.unstubAllGlobals();
-		expect(await app.run(["read"], {}, { provide: [text.of(99)] })).toMatchObject({
+		expect(await run(app, ["read"], {}, { provide: [text.of(99)] })).toMatchObject({
 			status: "completed",
 			result: 99,
 		});
@@ -2314,7 +2337,7 @@ describe("Context replacements", () => {
 		const forwarded = defineContext("a")
 			.flags({ value: { type: "string", default: "s", env: undefined } })
 			.setup(({ flags }) => flags.value.length + 1);
-		expect(await app.run(["read"], {}, { provide: [forwarded()] })).toMatchObject({
+		expect(await run(app, ["read"], {}, { provide: [forwarded()] })).toMatchObject({
 			status: "completed",
 			result: 2,
 		});
@@ -2325,7 +2348,7 @@ describe("Context replacements", () => {
 		const counting = new Crust("cli")
 			.provide(unset())
 			.command("count", (cmd) => cmd.use(unset).action(async ({ ctx }) => await ctx.n));
-		expect(await counting.run(["count"], {}, { provide: [unset.of(1)] })).toMatchObject({
+		expect(await run(counting, ["count"], {}, { provide: [unset.of(1)] })).toMatchObject({
 			status: "completed",
 			result: 1,
 		});
@@ -2345,9 +2368,9 @@ describe("Context replacements", () => {
 			);
 
 		expect(
-			await app.run(["work"], {}, { provide: [local.of("double"), shared.of("double")] }),
+			await run(app, ["work"], {}, { provide: [local.of("double"), shared.of("double")] }),
 		).toMatchObject({ status: "completed", result: ["double", "double"] });
-		expect(await app.run(["work"], {}, { provide: [unused.of("double")] })).toMatchObject({
+		expect(await run(app, ["work"], {}, { provide: [unused.of("double")] })).toMatchObject({
 			status: "completed",
 			result: ["real", "real"],
 		});

@@ -11,7 +11,7 @@ Pick the helper that matches what you assert:
 | `captureExecute()` | Argv, as a user types it | What a terminal user sees, and the exit code           |
 | `runInteractive()` | Argv, as a user types it | Prompts answered on a fake terminal, and the exit code |
 
-`run()` is built into every app. The other two come from `@crustjs/testing`:
+Import `run` from `@crustjs/core`. The other two helpers come from `@crustjs/testing`:
 
 ```npm
 npm install -D @crustjs/testing
@@ -28,9 +28,9 @@ npm install -D @crustjs/testing
 `run()` reports whether a Command Action completed, was handled early by an Extension, or failed, with its result, error, `stdout`, and `stderr`.
 
 - Its `RunOutcome` type is a union on `status`: narrow to `"completed"` before reading the typed `result`.
-- When many tests target one subcommand, bind it once with [`app.at(path)`](/docs/api/crust#atpath) and call `handle.run(input?, options?)`, with the same typed input and outcome.
+- When many tests target one subcommand, bind it once with [`at(app, path)`](/docs/api/crust#atapp-path) and call `handle.run(input?, options?)`, with the same typed input and outcome.
 
-See the [full `run()` contract](/docs/api/crust#runpath-input-options).
+See the [full `run()` contract](/docs/api/crust#runapp-path-input-options).
 
 ## Capture terminal behavior
 
@@ -51,7 +51,7 @@ See the [full `run()` contract](/docs/api/crust#runpath-input-options).
 
 - `screen()` contains prompt, progress, and `stderr` output. The action's `stdout` is captured apart, as a pipe: read it with the handle's `stdout()` method.
 - `keys()` takes named keys and `ctrl+<letter>`; a misspelled name is a compile error. `resize(columns, rows)` resizes the terminal, and `cancel()` cancels the run as Ctrl-C does.
-- `await run.done` gives `{ stdout, stderr, exitCode }`, like `captureExecute()`. It never rejects: a failure is its rendered error and exit code.
+- `await session.done` gives `{ stdout, stderr, exitCode }`, like `captureExecute()`. It never rejects: a failure is its rendered error and exit code.
 - Prompts show even when `CI` is set, so the test passes on CI runners as well.
 
 ## Isolate the environment

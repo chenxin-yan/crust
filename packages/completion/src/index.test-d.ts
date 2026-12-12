@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "@crustjs/core";
+import { run, Crust, defineCommand } from "@crustjs/core";
 import type { Extension, NoKeys } from "@crustjs/core";
 
 import { completion } from "./index.ts";
@@ -53,36 +53,36 @@ function _typecheckCompleteKey() {
 function _typecheckDefaultNameKeepsHostTreeClosed() {
 	const app = host().extend(completion());
 
-	void app.run(["deploy"], { flags: { force: true } });
-	void app.run(["completion"], { args: { shell: "zsh" } });
-	void app.run(["completion"], { args: { shell: "bash" }, flags: { "output-dir": "out" } });
+	void run(app, ["deploy"], { flags: { force: true } });
+	void run(app, ["completion"], { args: { shell: "zsh" } });
+	void run(app, ["completion"], { args: { shell: "bash" }, flags: { "output-dir": "out" } });
 	// @ts-expect-error -- unknown command paths stay rejected after extend()
-	void app.run(["deplyo"]);
+	void run(app, ["deplyo"]);
 	// @ts-expect-error -- unknown flags on host commands stay rejected
-	void app.run(["deploy"], { flags: { forse: true } });
+	void run(app, ["deploy"], { flags: { forse: true } });
 	// @ts-expect-error -- the contributed command keeps its shell choices
-	void app.run(["completion"], { args: { shell: "nushell" } });
+	void run(app, ["completion"], { args: { shell: "nushell" } });
 }
 
 // a literal `command` option renames the contributed command without opening the tree
 function _typecheckLiteralNameKeepsHostTreeClosed() {
 	const app = host().extend(completion({ command: "completions" }));
 
-	void app.run(["completions"], { args: { shell: "fish" } });
+	void run(app, ["completions"], { args: { shell: "fish" } });
 	// @ts-expect-error -- the default name is not contributed when renamed
-	void app.run(["completion"], { args: { shell: "fish" } });
+	void run(app, ["completion"], { args: { shell: "fish" } });
 	// @ts-expect-error -- unknown command paths stay rejected after extend()
-	void app.run(["deplyo"]);
+	void run(app, ["deplyo"]);
 	// @ts-expect-error -- unknown flags on host commands stay rejected
-	void app.run(["deploy"], { flags: { forse: true } });
+	void run(app, ["deploy"], { flags: { forse: true } });
 }
 
 // a dynamic `command` name cannot be known statically, so the tree stays open
 function _typecheckDynamicNameOpensTree(command: string) {
 	const app = host().extend(completion({ command }));
 
-	void app.run([command]);
-	void app.run(["deploy"], { flags: { force: true } });
+	void run(app, [command]);
+	void run(app, ["deploy"], { flags: { force: true } });
 
 	// The open command list: omitted `Commands` is `ReadonlyArray<AnyCommandDefinition>`.
 	const open = completion({ command, version: "1.0.0" });
@@ -92,11 +92,11 @@ function _typecheckDynamicNameOpensTree(command: string) {
 // the name stays `completion` unless a `command` is guaranteed present
 function _typecheckOmittedNameKeepsDefault(options: { command?: "completions" }) {
 	const app = host().extend(completion({ command: undefined }));
-	void app.run(["completion"], { args: { shell: "zsh" } });
+	void run(app, ["completion"], { args: { shell: "zsh" } });
 	// @ts-expect-error -- an explicit name argument cannot rename the runtime default
 	completion<"completions">();
 	// An optional literal may be absent at runtime, so the tree stays open.
-	void host().extend(completion(options)).run(["completion"]);
+	void run(host().extend(completion(options)), ["completion"]);
 }
 
 // scripts embed a version, so like version() the root needs one unless completion() gets it
@@ -114,7 +114,7 @@ function _typecheckVersionRequirement(maybe: string | undefined, options: { vers
 	new Crust("cli", { version: "1.0.0" }).extend(completion({ version: maybe }));
 	new Crust("cli").extend(completion({ version: "1.0.0" }));
 	const renamed = new Crust("cli").extend(completion({ command: "completions", version: "1.0.0" }));
-	void renamed.run(["completions"], { args: { shell: "bash" } });
+	void run(renamed, ["completions"], { args: { shell: "bash" } });
 	// @ts-expect-error -- the explicit-version overload keeps the renamed tree closed
-	void renamed.run(["completion"], { args: { shell: "bash" } });
+	void run(renamed, ["completion"], { args: { shell: "bash" } });
 }

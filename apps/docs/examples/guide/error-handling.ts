@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { run, Crust } from "@crustjs/core";
 
 //#region validation
 export const declared = new Crust("greet")
@@ -169,7 +169,7 @@ const cancelled = new Crust("app").action(() => {
 });
 async function inspectFailure() {
 	//#region tests
-	const outcome = await configured.run([]);
+	const outcome = await run(configured, []);
 	if (outcome.status === "failed" && outcome.error instanceof ConfigNotFoundError) {
 		console.log(outcome.error.message); // No app.config.json found. Run `app init` to create one.
 	}

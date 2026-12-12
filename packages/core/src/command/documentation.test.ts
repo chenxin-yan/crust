@@ -13,6 +13,7 @@ import {
 	listedChildren,
 	sharedInheritedFlags,
 } from "./documentation.ts";
+import { run as runApp } from "./run-invocation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
 async function docs(app: AnyCrust) {
@@ -192,7 +193,7 @@ describe("buildCommandDocumentation", () => {
 			.action(({ rootCommand }) => {
 				root = rootCommand;
 			});
-		await app.run([]);
+		await runApp(app, []);
 		if (root === undefined) {
 			throw new Error("the action did not run");
 		}
@@ -510,7 +511,7 @@ describe("buildCommandDocumentation children", () => {
 			};
 		});
 
-		expect(await app.run([])).toMatchObject({
+		expect(await runApp(app, [])).toMatchObject({
 			status: "completed",
 			result: {
 				before: { usage: "app", built: [] },

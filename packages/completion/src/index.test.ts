@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Crust, defineCommand } from "@crustjs/core";
+import { run, Crust, defineCommand } from "@crustjs/core";
 import { help, json } from "@crustjs/extensions";
 import { captureExecute } from "@crustjs/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -211,7 +211,7 @@ describe("completion", () => {
 		it("names the generated file it cannot write, not its temporary file", async () => {
 			await mkdir(join(tmpDir, "mycli"));
 
-			const outcome = await buildCli().run(["completion"], {
+			const outcome = await run(buildCli(), ["completion"], {
 				args: { shell: "bash" },
 				flags: { "output-dir": tmpDir },
 			});

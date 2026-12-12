@@ -1,6 +1,7 @@
+import { Crust } from "./crust.ts";
 // Also compiled with `strictFunctionTypes` off (`tsconfig.no-strict-function-types.json`):
 // these rules must hold for a consumer who turns it off.
-import { Crust } from "./crust.ts";
+import { run, at } from "./run-invocation.ts";
 
 // a builder is not assignable to a builder whose state differs
 function _typecheckBuilderIsInvariantInItsState() {
@@ -20,14 +21,14 @@ function _typecheckRejectsRunAndAtOnBuilderUnion(condition: boolean) {
 	const app = condition ? strict : plain;
 
 	// @ts-expect-error -- a builder union is not a valid receiver for run()
-	void app.run([]);
+	void run(app, []);
 	// @ts-expect-error -- a builder union is not a valid receiver for run()
-	void app.run([], {});
+	void run(app, [], {});
 	// @ts-expect-error -- a builder union is not a valid receiver for run()
-	void app.run([], { flags: { token: "t" } });
+	void run(app, [], { flags: { token: "t" } });
 	// @ts-expect-error -- a builder union is not a valid receiver for at()
-	void app.at([]).run();
-	void strict.run([], { flags: { token: "t" } });
-	void strict.at([]).run({ flags: { token: "t" } });
-	void plain.run([]);
+	void at(app, []).run();
+	void run(strict, [], { flags: { token: "t" } });
+	void at(strict, []).run({ flags: { token: "t" } });
+	void run(plain, []);
 }

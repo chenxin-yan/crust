@@ -5,6 +5,7 @@ import type { NoKeys } from "../types.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { CommandDefinitionBuilder } from "./crust.ts";
 import type { CommandNode } from "./node.ts";
+import { run } from "./run-invocation.ts";
 
 // Compile-time regression checks; intentionally never invoked.
 // infers pulled Context values while preserving fluent action types
@@ -67,7 +68,7 @@ function _typecheckRestrictsBuilderCapabilities() {
 		// @ts-expect-error -- Extensions are root-only
 		configured.extend(extension);
 		// @ts-expect-error -- Programmatic invocation is root-only
-		void configured.run([]);
+		void run(configured, []);
 		// @ts-expect-error -- CLI execution is root-only
 		void configured.execute();
 		// @ts-expect-error -- Snapshots are root-only
@@ -98,8 +99,8 @@ function _typecheckInlineCommandConfig() {
 			c.action(() => 1),
 		)
 		.command("show", { sections: [{ title: "Notes", body: "Read-only." }] }, (c) => c);
-	const ls = app.run(["ls"]);
-	const list = app.run(["list"]);
+	const ls = run(app, ["ls"]);
+	const list = run(app, ["list"]);
 	type _Alias = Expect<Equal<Awaited<typeof ls>, Awaited<typeof list>>>;
 	type _Result = Expect<
 		Equal<Extract<Awaited<typeof ls>, { status: "completed" }>["result"], number>

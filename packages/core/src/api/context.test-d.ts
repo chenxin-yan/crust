@@ -1,5 +1,6 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
+import { run } from "../command/run-invocation.ts";
 import { defineContext } from "./context.ts";
 import type { AnyContextFactory, ContextFactory, FactoryValueOf } from "./context.ts";
 import { defineExtension } from "./extension.ts";
@@ -334,7 +335,7 @@ function _typecheckAcceptsWidenedAndEmptyUseSpreads(
 		.setup(() => 1);
 	const user = defineCommand("user", (command) => command.use(owned));
 	const app = new Crust("cli").provide(owned()).add(user);
-	void app.run(["user"], { flags: { "api-key": "k", anything: "x" } });
+	void run(app, ["user"], { flags: { "api-key": "k", anything: "x" } });
 }
 
 // checks literal Context sections like command sections
@@ -377,8 +378,8 @@ function _typecheckTypesTransitiveFlagsOfExtensionUseSources() {
 		}),
 	);
 	const app = new Crust("cli").provide(regionConfig()).extend(factory()).add(byValue, byFactory);
-	void app.run(["value"], { flags: { region: "eu" } });
-	void app.run(["factory"], { flags: { region: "eu" } });
+	void run(app, ["value"], { flags: { region: "eu" } });
+	void run(app, ["factory"], { flags: { region: "eu" } });
 }
 
 // types Context-owned flags only on commands that parse them
@@ -402,10 +403,10 @@ function _typecheckTypesContextFlagsAtUseSites() {
 		.provide(flaggedConfig(), api())
 		.add(deploy, status)
 		.command("inline", (command) => command);
-	void app.run(["deploy"], { flags: { region: "eu", "api-key": "k" } });
-	void app.run(["inline"], { flags: { region: "eu", "api-key": "k" } });
+	void run(app, ["deploy"], { flags: { region: "eu", "api-key": "k" } });
+	void run(app, ["inline"], { flags: { region: "eu", "api-key": "k" } });
 	// @ts-expect-error -- status does not use api, so it does not parse its flags
-	void app.run(["status"], { flags: { "api-key": "k" } });
+	void run(app, ["status"], { flags: { "api-key": "k" } });
 
 	const confirm = defineContext("confirm")
 		.flags({ yes: { type: "boolean" } })
@@ -416,31 +417,28 @@ function _typecheckTypesContextFlagsAtUseSites() {
 		.extend(provided)
 		.add(status)
 		.command("inline", (command) => command);
-	void providedApp.run([], { flags: { yes: true } });
-	void providedApp.run(["inline"], { flags: { yes: true } });
+	void run(providedApp, [], { flags: { yes: true } });
+	void run(providedApp, ["inline"], { flags: { yes: true } });
 	// @ts-expect-error -- an Extension-provided Context's flags reach only commands that use it
-	void providedApp.run(["status"], { flags: { yes: true } });
+	void run(providedApp, ["status"], { flags: { yes: true } });
 	// The flags of a Context the hooks use reach every command.
-	void new Crust("cli")
-		.extend(hooked)
-		.add(status)
-		.run(["status"], { flags: { yes: true } });
+	void run(new Crust("cli").extend(hooked).add(status), ["status"], { flags: { yes: true } });
 
 	// Inline commands added before `.extend()` parse Extension-provided Context flags too;
 	// a reusable command below an inline one parses only what it uses.
 	const early = new Crust("cli")
 		.command("group", (command) => command.add(status).command("leaf", (leaf) => leaf))
 		.extend(provided);
-	void early.run(["group"], { flags: { yes: true } });
-	void early.run(["group", "leaf"], { flags: { yes: true } });
+	void run(early, ["group"], { flags: { yes: true } });
+	void run(early, ["group", "leaf"], { flags: { yes: true } });
 	// @ts-expect-error -- the reusable status below the inline group does not use confirm
-	void early.run(["group", "status"], { flags: { yes: true } });
+	void run(early, ["group", "status"], { flags: { yes: true } });
 	const inherited = new Crust("cli")
 		.provide(flaggedConfig(), api())
 		.command("group", (command) => command.add(status));
-	void inherited.run(["group"], { flags: { "api-key": "k" } });
+	void run(inherited, ["group"], { flags: { "api-key": "k" } });
 	// @ts-expect-error -- inline inheritance stops at the reusable status
-	void inherited.run(["group", "status"], { flags: { "api-key": "k" } });
+	void run(inherited, ["group", "status"], { flags: { "api-key": "k" } });
 
 	// A use site parses only the declared Contexts' flags; a same-name provider adding one is a
 	// runtime DEFINITION error, so it never joins the input.
@@ -449,9 +447,9 @@ function _typecheckTypesContextFlagsAtUseSites() {
 		.setup(() => 1);
 	const usesApi = defineCommand("uses", (command) => command.use(api));
 	const swapped = new Crust("cli").provide(flaggedConfig(), offlineApi()).add(usesApi);
-	void swapped.run(["uses"], { flags: { "api-key": "k" } });
+	void run(swapped, ["uses"], { flags: { "api-key": "k" } });
 	// @ts-expect-error -- "offline" is not a declared flag of the used Context
-	void swapped.run(["uses"], { flags: { "api-key": "k", offline: true } });
+	void run(swapped, ["uses"], { flags: { "api-key": "k", offline: true } });
 
 	// Same-name factories owning the same flags (the only ones a provider may replace) type the
 	// shared flag as declared, batched, chained, provided, or through an Extension's hooks.
@@ -479,11 +477,11 @@ function _typecheckTypesContextFlagsAtUseSites() {
 		.provide(secondMode())
 		.add(batched, chained)
 		.command("inline", (command) => command.use(firstMode));
-	void modeApp.run(["batched"], { flags: { mode: "x" } });
-	void modeApp.run(["chained"], { flags: { mode: "x" } });
-	void modeApp.run(["inline"], { flags: { mode: "x" } });
+	void run(modeApp, ["batched"], { flags: { mode: "x" } });
+	void run(modeApp, ["chained"], { flags: { mode: "x" } });
+	void run(modeApp, ["inline"], { flags: { mode: "x" } });
 	const modeExtension = defineExtension("mode").provide(secondMode()).use(firstMode);
-	void new Crust("cli").extend(modeExtension).run([], { flags: { mode: "x" } });
+	void run(new Crust("cli").extend(modeExtension), [], { flags: { mode: "x" } });
 
 	// A conditional dependency's flags stay beside the Context's own, as either alternative.
 	const a = defineContext("a")
@@ -572,19 +570,19 @@ function _typecheckOfValueStandsInForTheRealInstance() {
 	new Crust("cli").provide(engine()).add(list);
 
 	// `provide` replaces a Context for one invocation and takes any Context instance.
-	void app.run(["list"], {}, { provide: [engine.of({ url: "double" })] });
+	void run(app, ["list"], {}, { provide: [engine.of({ url: "double" })] });
 	// @ts-expect-error -- `.of()` types the double's value by its Context
-	void app.run(["list"], {}, { provide: [engine.of({ url: 1 })] });
+	void run(app, ["list"], {}, { provide: [engine.of({ url: 1 })] });
 	// A name nothing provides is ignored at runtime.
-	void app.run(["list"], {}, { provide: [config.of({ url: "x" })] });
+	void run(app, ["list"], {}, { provide: [config.of({ url: "x" })] });
 	// @ts-expect-error -- only a Context instance replaces one
-	void app.run(["list"], {}, { provide: [{ name: "engine" }] });
+	void run(app, ["list"], {}, { provide: [{ name: "engine" }] });
 
 	// A Context a command provides itself.
 	const local = defineContext("local").setup(() => 1);
 	const own = new Crust("cli").command("work", (cmd) =>
 		cmd.provide(local()).action(async ({ ctx }) => (await ctx.local) + 1),
 	);
-	void own.run(["work"], {}, { provide: [local.of(2)] });
+	void run(own, ["work"], {}, { provide: [local.of(2)] });
 	void own.execute({ provide: [local.of(2)] });
 }

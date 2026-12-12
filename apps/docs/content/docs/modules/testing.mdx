@@ -2,7 +2,7 @@
 title: Testing
 ---
 
-`@crustjs/testing` runs an app's command line in-process through `execute()` and resolves to `{ stdout, stderr, exitCode }` (argv cannot be tied to a command's result type). For typed action tests, use Core's [`app.run(path, input)`](/docs/api/crust#runpath-input-options); see the [Testing guide](/docs/guide/testing) for choosing between helpers.
+`@crustjs/testing` runs an app's command line in-process through `execute()` and resolves to `{ stdout, stderr, exitCode }` (argv cannot be tied to a command's result type). For typed action tests, use Core's [`run(app, path, input)`](/docs/api/crust#runapp-path-input-options); see the [Testing guide](/docs/guide/testing) for choosing between helpers.
 
 ## Install
 
@@ -70,7 +70,7 @@ Because `process.env` and `cwd` are process-wide, only one run at a time may ove
 
 ## Styled output
 
-`app.run()` returns what the app wrote, escape codes included: [`@crustjs/style`](/docs/modules/style#color-control) decides from the test process's stdout and environment. For plain text, set `process.env.FORCE_COLOR = "0"` in a test setup file (Bun's `preload`, Vitest's `setupFiles`), or use `captureExecute()` and `runInteractive()`, which strip escape codes. A setup file also works under `bun test --parallel`, which gives its workers `FORCE_COLOR=1` on a color terminal even when the command line sets `FORCE_COLOR=0`. To assert on escape codes, set `FORCE_COLOR=1` in the test and, with the helpers, pass `raw: true`.
+`run()` returns what the app wrote, escape codes included: [`@crustjs/style`](/docs/modules/style#color-control) decides from the test process's stdout and environment. For plain text, set `process.env.FORCE_COLOR = "0"` in a test setup file (Bun's `preload`, Vitest's `setupFiles`), or use `captureExecute()` and `runInteractive()`, which strip escape codes. A setup file also works under `bun test --parallel`, which gives its workers `FORCE_COLOR=1` on a color terminal even when the command line sets `FORCE_COLOR=0`. To assert on escape codes, set `FORCE_COLOR=1` in the test and, with the helpers, pass `raw: true`.
 
 ## Custom prompts
 

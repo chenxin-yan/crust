@@ -3,6 +3,7 @@ import type { StandardSchema } from "@crustjs/utils/schema";
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import type { InferArgValue, InputArgs } from "../types.ts";
 import { Crust } from "./crust.ts";
+import { run } from "./run-invocation.ts";
 import type { RunInput } from "./typed-run.ts";
 
 function _positionalPrefixes() {
@@ -19,23 +20,23 @@ function _positionalPrefixes() {
 	const _gap: Args = { destination: { ok: true } };
 	// @ts-expect-error -- exported run input preserves the prefix relation
 	const _inputGap: Input = { args: { destination: { ok: true } } };
-	void app.run([]);
-	void app.run([], { args: full });
+	void run(app, []);
+	void run(app, [], { args: full });
 	// @ts-expect-error -- direct inferred input cannot skip a defaulted position
-	void app.run([], { args: { destination: { ok: true } } });
+	void run(app, [], { args: { destination: { ok: true } } });
 	const assignedGap = { args: { destination: { ok: true } } };
 	// @ts-expect-error -- assigned inputs cannot bypass prefix validation
-	void app.run([], assignedGap);
+	void run(app, [], assignedGap);
 	interface Payload {
 		ok: boolean;
 	}
 	const payload: Payload = { ok: true };
-	void app.run([], { args: { source: "in", destination: payload } });
+	void run(app, [], { args: { source: "in", destination: payload } });
 	// @ts-expect-error -- JSON compatibility cannot recombine prefix branches
-	void app.run([], { args: { destination: payload } });
+	void run(app, [], { args: { destination: payload } });
 	function _generic<T extends Payload>(value: T) {
 		// @ts-expect-error -- generic JSON data does not prove the missing prefix
-		void app.run([], { args: { destination: value } });
+		void run(app, [], { args: { destination: value } });
 	}
 }
 
@@ -44,11 +45,11 @@ function _requiredTrailingPosition() {
 		{ name: "first", type: "string", required: true },
 		{ name: "last", type: "string", required: true },
 	);
-	void app.run([], { args: { first: "a", last: "b" } });
+	void run(app, [], { args: { first: "a", last: "b" } });
 	// @ts-expect-error -- a required trailing argument requires the whole prefix
-	void app.run([], { args: { last: "b" } });
+	void run(app, [], { args: { last: "b" } });
 	// @ts-expect-error -- required section cannot be omitted
-	void app.run([]);
+	void run(app, []);
 
 	const undefinedDefault = new Crust("undefined-default").args({
 		name: "required",
@@ -57,7 +58,7 @@ function _requiredTrailingPosition() {
 		default: undefined,
 	});
 	// @ts-expect-error -- an undefined default does not satisfy runtime requiredness
-	void undefinedDefault.run([]);
+	void run(undefinedDefault, []);
 }
 
 function _requiredVariadic() {
@@ -67,9 +68,9 @@ function _requiredVariadic() {
 		variadic: true,
 		required: true,
 	});
-	void app.run([], { args: { files: ["one"] } });
+	void run(app, [], { args: { files: ["one"] } });
 	// @ts-expect-error -- required core variadics without defaults are nonempty
-	void app.run([], { args: { files: [] } });
+	void run(app, [], { args: { files: [] } });
 	type _defaultOutput = Expect<
 		Equal<
 			InferArgValue<{
@@ -103,18 +104,18 @@ function _requiredJsonVariadic() {
 	}
 	const payload: Payload = { ok: true };
 	const nonempty: [Payload, ...Array<Payload>] = [payload];
-	void app.run([], { args: { items: [payload] } });
-	void app.run([], { args: { items: nonempty } });
+	void run(app, [], { args: { items: [payload] } });
+	void run(app, [], { args: { items: nonempty } });
 	// @ts-expect-error -- JSON compatibility must preserve nonempty occurrences
-	void app.run([], { args: { items: [] } });
+	void run(app, [], { args: { items: [] } });
 	const empty = { args: { items: [] } };
 	// @ts-expect-error -- assigned inputs cannot bypass nonempty occurrences
-	void app.run([], empty);
+	void run(app, [], empty);
 	const widened: Array<Payload> = [payload];
 	// @ts-expect-error -- a widened array does not prove a first occurrence
-	void app.run([], { args: { items: widened } });
+	void run(app, [], { args: { items: widened } });
 	// @ts-expect-error -- a JSON-compatible object is not an occurrence array
-	void app.run([], { args: { items: payload } });
+	void run(app, [], { args: { items: payload } });
 	// @ts-expect-error -- exported inputs enforce the same nonempty contract
 	const _input: InputArgs<(typeof app)["_types"]["args"]> = { items: [] };
 }
@@ -138,11 +139,11 @@ function _afterDoubleDash() {
 		{ name: "pod", type: "string" },
 		{ name: "command", type: "string", required: true, variadic: "afterDoubleDash" },
 	);
-	void required.run([], { args: { command: ["ls"] } });
+	void run(required, [], { args: { command: ["ls"] } });
 	// @ts-expect-error -- a required one takes at least one word
-	void required.run([], { args: { command: [] } });
+	void run(required, [], { args: { command: [] } });
 	// @ts-expect-error -- a required "afterDoubleDash" argument is still required
-	void required.run([], { args: { pod: "web" } });
+	void run(required, [], { args: { pod: "web" } });
 }
 
 function _passthrough() {

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { unwrap } from "../../tests/helpers.ts";
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust } from "../command/crust.ts";
+import { run } from "../command/run-invocation.ts";
 import { defineArg, defineFlag } from "./flags.ts";
 
 describe("defineFlag", () => {
@@ -38,7 +39,7 @@ describe("defineFlag(def)", () => {
 
 		const app = new Crust("cli").flags({ format, output: format });
 		expect(Object.keys((await app.snapshot()).flags)).toEqual(["format", "output"]);
-		const outcome = await unwrap(app.run([], { flags: { output: "yaml" } }));
+		const outcome = await unwrap(run(app, [], { flags: { output: "yaml" } }));
 		expect(outcome.status).toBe("completed");
 	});
 
@@ -93,7 +94,7 @@ describe("checked attachments", () => {
 			.action(({ flags }) => flags.mode);
 		choices.length = 0;
 		defaults[0] = "b";
-		expect(await attached.run([], {})).toMatchObject({ result: ["a"] });
+		expect(await run(attached, [], {})).toMatchObject({ result: ["a"] });
 	});
 });
 
@@ -108,7 +109,7 @@ it("defers helper parsers until invocation and calls them once", async () => {
 	});
 	const app = new Crust("cli").flags({ value: flag }).action(({ flags }) => flags.value);
 	expect(calls).toBe(0);
-	expect(await unwrap(app.run([], { flags: { value: "input" } }))).toMatchObject({
+	expect(await unwrap(run(app, [], { flags: { value: "input" } }))).toMatchObject({
 		result: "INPUT",
 	});
 	expect(calls).toBe(1);
@@ -123,7 +124,7 @@ it("preserves default payload identity", async () => {
 			url: { type: "url", multiple: true, default: [endpoint] },
 		})
 		.action(({ flags }) => flags);
-	const outcome = await defaults.run([]);
+	const outcome = await run(defaults, []);
 	if (outcome.status !== "completed") {
 		throw new Error("Expected completed invocation");
 	}
@@ -140,6 +141,6 @@ it("keeps occurrence results mutable without exposing stored defaults", async ()
 			flags.mode.push("b");
 			return flags.mode;
 		});
-	expect(await app.run([])).toMatchObject({ result: ["a", "b"] });
-	expect(await app.run([])).toMatchObject({ result: ["a", "b"] });
+	expect(await run(app, [])).toMatchObject({ result: ["a", "b"] });
+	expect(await run(app, [])).toMatchObject({ result: ["a", "b"] });
 });

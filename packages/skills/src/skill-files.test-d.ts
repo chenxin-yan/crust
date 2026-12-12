@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "@crustjs/core";
+import { run, Crust, defineCommand } from "@crustjs/core";
 import type { Extension, NoKeys } from "@crustjs/core";
 
 import { skillFiles } from "./skill-files.ts";
@@ -15,11 +15,11 @@ function _typecheckContributesNoCommands() {
 	);
 	const app = new Crust("cli").add(deploy).extend(skillFiles({ generated: false, extras: ["x"] }));
 
-	void app.run(["deploy"], { flags: { force: true } });
+	void run(app, ["deploy"], { flags: { force: true } });
 	// @ts-expect-error -- no `skills` command is added
-	void app.run(["skills"]);
+	void run(app, ["skills"]);
 	// @ts-expect-error -- unknown flags on host commands stay rejected
-	void app.run(["deploy"], { flags: { forse: true } });
+	void run(app, ["deploy"], { flags: { forse: true } });
 
 	type Commands =
 		ReturnType<typeof skillFiles> extends Extension<NoKeys, [], NoKeys, infer C> ? C : never;
