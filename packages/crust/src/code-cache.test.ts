@@ -24,12 +24,38 @@ import { defined } from "../tests/helpers.ts";
 import { codeCacheKeysOf, installCodeCacheLauncher, toScriptBody } from "./code-cache.ts";
 
 describe("toScriptBody", () => {
+	it.each([
+		`eval('import("node:os")')`,
+		`(0, eval)('import("node:os")')`,
+		`new Function('return import("node:os")')()`,
+	])("keeps a plain bundle for code the launcher cannot rewrite: %s", (source) => {
+		expect(toScriptBody(source)).toHaveProperty("reason");
+	});
+
 	it("wraps a bundle that compiles as a script and names why any other cannot be one", () => {
 		expect(toScriptBody("await 0;\nconsole.log(1);")).toEqual({
+			hasDynamicImport: false,
 			body: '"use strict";(async function(__crustImportMeta){\nawait 0;\nconsole.log(1);\n})',
 		});
 		expect(toScriptBody('const m = await import("./x.js");')).toEqual({
-			reason: "it calls import()",
+			hasDynamicImport: true,
+			body: '"use strict";(async function(__crustImportMeta,__crustImport){\nconst m = await __crustImport("./x.js");\n})',
+		});
+		// Strings and comments mentioning `import(` are not dynamic imports and add no second parameter.
+		expect(
+			toScriptBody('const s = "import(./x.js)"; // import("./y.js")\nconsole.log(s);'),
+		).toEqual({
+			hasDynamicImport: false,
+			body: '"use strict";(async function(__crustImportMeta){\nconst s = "import(./x.js)"; // import("./y.js")\nconsole.log(s);\n})',
+		});
+		// Nested import.meta and import() with options and collision-free helper names.
+		expect(
+			toScriptBody(
+				'const __crustImport = 1; const a = await import(import.meta.url, { with: { type: "json" } });',
+			),
+		).toEqual({
+			hasDynamicImport: true,
+			body: '"use strict";(async function(__crustImportMeta,__crustImport1){\nconst __crustImport = 1; const a = await __crustImport1(__crustImportMeta.url, { with: { type: "json" } });\n})',
 		});
 		expect(toScriptBody('import{readFileSync as r}from"node:fs";r(".");')).toEqual({
 			reason: "it imports node:fs statically",
@@ -42,6 +68,7 @@ describe("toScriptBody", () => {
 		expect(
 			toScriptBody('import{createRequire as e}from"node:module";var r=e(import.meta.url);'),
 		).toEqual({
+			hasDynamicImport: false,
 			body: '"use strict";(async function(__crustImportMeta){\nconst{createRequire:e}=process.getBuiltinModule("node:module");var r=e(__crustImportMeta.url);\n})',
 		});
 		// The reason is the rewritten bundle's, which no longer imports node:module first.
@@ -57,6 +84,7 @@ describe("toScriptBody", () => {
 				'const m=import.meta;f(import.meta?.env,{...import.meta?.env},typeof import.meta,import.meta["main"],m.url,"import.meta",`import.meta ${import.meta.dirname}`);//import.meta\n',
 			),
 		).toEqual({
+			hasDynamicImport: false,
 			body: '"use strict";(async function(__crustImportMeta){\nconst m=__crustImportMeta;f(__crustImportMeta?.env,{...__crustImportMeta?.env},typeof __crustImportMeta,__crustImportMeta["main"],m.url,"import.meta",`import.meta ${__crustImportMeta.dirname}`);//import.meta\n\n})',
 		});
 		// A name the bundle contains, here a parameter that would hide the launcher's, is not used.
@@ -65,6 +93,7 @@ describe("toScriptBody", () => {
 				"function read(__crustImportMeta){const m=import.meta;return m.url}console.log(read(1),__crustImportMeta1);",
 			),
 		).toEqual({
+			hasDynamicImport: false,
 			body: '"use strict";(async function(__crustImportMeta2){\nfunction read(__crustImportMeta){const m=__crustImportMeta2;return m.url}console.log(read(1),__crustImportMeta1);\n})',
 		});
 		expect(toScriptBody("console.log(import.meta.url;")).toMatchObject({
@@ -444,5 +473,27 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		expect(readdirSync(cacheDir).filter((name) => name.endsWith(".tmp"))).toHaveLength(1);
 		expect(run()).toMatchObject(OUTPUT);
 		expect(inspect().twin).toBe(true);
+	});
+
+	it("caches bundles that call dynamic import() and resolves specifiers relative to the launcher", async () => {
+		const { bin, inspect, run } = await install(
+			"const __crust\\u0049mport = 1; const __crustImport\\u004deta = 2;\n" +
+				'const sibling = await import /* chunk */ ("./sibling.mjs");\n' +
+				'if (!import /* origin */ .meta.url.endsWith("/cli.js")) throw new Error("wrong URL");\n' +
+				'const data = await import("./data.json", { with: { type: "json" } });\n' +
+				'const os = await import(["node", "os"].join(":"));\n' +
+				"console.log(sibling.value, data.default.ok, typeof os.EOL);\n",
+		);
+		writeFileSync(join(bin, "..", "sibling.mjs"), 'export const value = "loaded";\n');
+		writeFileSync(join(bin, "..", "data.json"), '{ "ok": 42 }\n');
+
+		expect(run()).toMatchObject({ status: 0, stdout: "loaded 42 string\n", stderr: "" });
+		const header = inspect();
+		expect(header.size).toBe(header.end);
+
+		expect(run()).toMatchObject({ status: 0, stdout: "loaded 42 string\n", stderr: "" });
+		expect(inspect()).toMatchObject({ header: header.header, twin: true });
+
+		expect(run()).toMatchObject({ status: 0, stdout: "loaded 42 string\n", stderr: "" });
 	});
 });
