@@ -923,55 +923,30 @@ export type AfterExtend<
 	Caps extends "app" | "recipe",
 > =
 	IsSimpleExtTuple<Es, RootMetaKey> extends true
-		? [HasExtensionFlagNames<ExtensionFlagNamesOf<Facts>>] extends [false]
-			? Crust<
-					ReplaceEntries<Flags, SimpleExtensionFlags<Es>>,
-					A,
-					Ctx,
-					Tree,
-					CtxFlags,
-					BuilderFacts<
-						Facts["demands"],
-						RecipeDepsOf<Facts>,
-						ProvidersOf<Facts>,
-						ActionDepsOf<Facts>,
-						Facts["extensionCommands"],
-						ReplaceEntries<AppRecursiveFlagsOf<Facts>, SimpleRecursiveExtensionFlags<Es>>,
-						Facts["output"],
-						AppInlineFlagsOf<Facts>,
-						RegisteredFlagNames<ExtensionFlagNamesOf<Facts>, Es>
-					>,
-					Result,
-					Meta,
-					Caps
-				>
-			: Crust<
+		? Crust<
+				ReplaceEntries<WithoutNames<Flags, ReplacedFlagNames<Facts, Es>>, SimpleExtensionFlags<Es>>,
+				A,
+				Ctx,
+				Tree,
+				WithoutNames<CtxFlags, ReplacedFlagNames<Facts, Es>>,
+				BuilderFacts<
+					Facts["demands"],
+					RecipeDepsOf<Facts>,
+					ProvidersOf<Facts>,
+					ActionDepsOf<Facts>,
+					Facts["extensionCommands"],
 					ReplaceEntries<
-						WithoutNames<Flags, ReplacedFlagNames<Facts, Es>>,
-						SimpleExtensionFlags<Es>
+						WithoutNames<AppRecursiveFlagsOf<Facts>, ReplacedFlagNames<Facts, Es>>,
+						SimpleRecursiveExtensionFlags<Es>
 					>,
-					A,
-					Ctx,
-					Tree,
-					WithoutNames<CtxFlags, ReplacedFlagNames<Facts, Es>>,
-					BuilderFacts<
-						Facts["demands"],
-						RecipeDepsOf<Facts>,
-						ProvidersOf<Facts>,
-						ActionDepsOf<Facts>,
-						Facts["extensionCommands"],
-						ReplaceEntries<
-							WithoutNames<AppRecursiveFlagsOf<Facts>, ReplacedFlagNames<Facts, Es>>,
-							SimpleRecursiveExtensionFlags<Es>
-						>,
-						Facts["output"],
-						WithoutNames<AppInlineFlagsOf<Facts>, ReplacedFlagNames<Facts, Es>>,
-						RegisteredFlagNames<ExtensionFlagNamesOf<Facts>, Es>
-					>,
-					Result,
-					Meta,
-					Caps
-				>
+					Facts["output"],
+					WithoutNames<AppInlineFlagsOf<Facts>, ReplacedFlagNames<Facts, Es>>,
+					RegisteredFlagNames<ExtensionFlagNamesOf<Facts>, Es>
+				>,
+				Result,
+				Meta,
+				Caps
+			>
 		: Crust<
 				// Not `MergeFlags`: re-instantiating an alias revisits its type arguments, so a chain of
 				// `.extend()` calls would nest one `MergeFlags<…>` level per call (TS2589 at about 100 calls).
