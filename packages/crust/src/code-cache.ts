@@ -11,11 +11,132 @@ import type { AnyNode, Program } from "acorn";
 import { isNode } from "./lazy-commands.ts";
 import { NODE_BUILTIN_MODULES } from "./node-builtins.ts";
 
+function uniqueName(names: ReadonlySet<string>, base: string): string {
+	let name = base;
+	for (let suffix = 1; names.has(name); suffix++) {
+		name = base + suffix;
+	}
+	return name;
+}
+
+function rewriteLauncherSyntax(
+	code: string,
+	rewriteDynamicImport: boolean,
+): { code: string; metaName: string; importName: string | undefined } | { reason: string } {
+	let program: Program;
+	try {
+		program = parse(code, { ecmaVersion: "latest", sourceType: "module" });
+	} catch (error) {
+		return {
+			reason: `acorn cannot parse it (${error instanceof Error ? error.message : String(error)})`,
+		};
+	}
+	// Acorn decodes escapes in identifiers, and sees imports even across comments.
+	const names = new Set<string>();
+	const possibleRebindings = new Set<string>();
+	const objectLiterals = new Set<string>();
+	const generatorReceivers = new Set<string>();
+	const edits: Array<Extract<AnyNode, { type: "MetaProperty" | "ImportExpression" }>> = [];
+	const pending: Array<AnyNode> = [program];
+	for (let node = pending.pop(); node; node = pending.pop()) {
+		if (
+			rewriteDynamicImport &&
+			node.type === "VariableDeclarator" &&
+			node.id.type === "Identifier" &&
+			node.init?.type === "ObjectExpression"
+		) {
+			names.add(node.id.name);
+			objectLiterals.add(node.id.name);
+			pending.push(node.init);
+			continue;
+		}
+		if (rewriteDynamicImport && node.type === "ObjectExpression") {
+			// A literal key doesn't read a binding. Destructuring keys can capture a constructor.
+			for (const property of node.properties) {
+				pending.push(
+					property.type === "Property" && !property.computed ? property.value : property,
+				);
+			}
+			continue;
+		}
+		if (rewriteDynamicImport && node.type === "MemberExpression") {
+			const { object, property } = node;
+			const key =
+				!node.computed && property.type === "Identifier"
+					? property.name
+					: property.type === "Literal"
+						? property.value
+						: undefined;
+			// Reading Function.prototype alone does not capture the constructor.
+			if (key === "prototype" && object.type === "Identifier" && object.name === "Function") {
+				continue;
+			}
+			const generator = key === "eval" || key === "Function";
+			if (object.type === "Identifier") {
+				// A member read reserves the name but cannot rebind its receiver.
+				names.add(object.name);
+				if (generator) {
+					generatorReceivers.add(object.name);
+				}
+			} else if (generator && object.type !== "ObjectExpression") {
+				names.add(key);
+			} else {
+				pending.push(object);
+			}
+			if (node.computed) {
+				pending.push(property);
+			}
+			continue;
+		}
+		if (node.type === "Identifier") {
+			names.add(node.name);
+			if (rewriteDynamicImport) {
+				possibleRebindings.add(node.name);
+			}
+		} else if (node.type === "MetaProperty" && node.meta.name === "import") {
+			edits.push(node);
+		} else if (rewriteDynamicImport && node.type === "ImportExpression") {
+			edits.push(node);
+		}
+		for (const value of Object.values(node)) {
+			for (const child of Array.isArray(value) ? value : [value]) {
+				if (isNode(child)) {
+					pending.push(child);
+				}
+			}
+		}
+	}
+	// Without scope analysis, another occurrence could reassign or shadow the object.
+	const mayCapture = [...generatorReceivers].some(
+		(name) => !objectLiterals.has(name) || possibleRebindings.has(name),
+	);
+	if (rewriteDynamicImport && (mayCapture || names.has("eval") || names.has("Function"))) {
+		return { reason: "it references eval or Function" };
+	}
+	const metaName = uniqueName(names, "__crustImportMeta");
+	let importName: string | undefined;
+	let rewritten = "";
+	let offset = 0;
+	for (const edit of edits.toSorted((a, b) => a.start - b.start)) {
+		rewritten += code.slice(offset, edit.start);
+		if (edit.type === "ImportExpression") {
+			// Replace only the keyword: the arguments can contain further imports.
+			importName ??= uniqueName(names, "__crustImport");
+			rewritten += importName;
+			offset = edit.start + "import".length;
+		} else {
+			rewritten += metaName;
+			offset = edit.end;
+		}
+	}
+	return { code: rewritten + code.slice(offset), metaName, importName };
+}
+
 /**
  * `code`, a one-file bundle as Bun wrote it, with every `import.meta` in it (not a string or a
  * comment that mentions it) read from the launcher's, or why not. The function the bundle runs in
  * takes the launcher's `import.meta` as `name`, `__crustImportMeta` with the first number that
- * makes it a name the bundle does not contain anywhere, so no binding of the bundle hides it.
+ * makes it an unused identifier, so no binding of the bundle hides it.
  *
  * Each read keeps the value it has in the plain bundle, which is the same output of Bun:
  * - Bun has already resolved what it resolves per module (it folds an imported module's
@@ -29,40 +150,11 @@ import { NODE_BUILTIN_MODULES } from "./node-builtins.ts";
 export function readImportMetaFromLauncher(
 	code: string,
 ): { code: string; name: string } | { reason: string } {
-	let name = "__crustImportMeta";
-	for (let suffix = 1; code.includes(name); suffix++) {
-		name = `__crustImportMeta${suffix}`;
+	const rewritten = rewriteLauncherSyntax(code, false);
+	if ("reason" in rewritten) {
+		return rewritten;
 	}
-	if (!code.includes("import.meta")) {
-		return { code, name };
-	}
-	let program: Program;
-	try {
-		program = parse(code, { ecmaVersion: "latest", sourceType: "module" });
-	} catch (error) {
-		return {
-			reason: `acorn cannot parse it (${error instanceof Error ? error.message : String(error)})`,
-		};
-	}
-	const metas: Array<AnyNode> = [];
-	const visit = (node: AnyNode) => {
-		if (node.type === "MetaProperty" && node.meta.name === "import") {
-			metas.push(node);
-		}
-		for (const value of Object.values(node)) {
-			for (const child of Array.isArray(value) ? value : [value]) {
-				if (isNode(child)) {
-					visit(child);
-				}
-			}
-		}
-	};
-	visit(program);
-	let rewritten = code;
-	for (const meta of metas.toSorted((a, b) => b.start - a.start)) {
-		rewritten = `${rewritten.slice(0, meta.start)}${name}${rewritten.slice(meta.end)}`;
-	}
-	return { code: rewritten, name };
+	return { code: rewritten.code, name: rewritten.metaName };
 }
 
 /**
@@ -83,20 +175,19 @@ export const NODE_BUILTIN_FILTER = `^(?:${[...NODE_BUILTIN_MODULES]
  * The bundle (without its shebang) as the body of a function a `vm.Script` returns, or why it
  * cannot be one. A static `import` or `export` (a Node built-in, a `crust.external` package, an export of the
  * entry) and a top-level `arguments` fail to compile as a script ({@link compileAsFunctionBody});
- * every `import.meta` is read from the launcher's ({@link readImportMetaFromLauncher}). An
- * `import()` compiles but throws when called: Node runs it in a `vm.Script` only with an
- * experimental loader option, which warns. Matched as text, so a string mentioning it falls back
- * too, which only costs the cache.
+ * every `import.meta` is read from the launcher's ({@link readImportMetaFromLauncher}), and every
+ * dynamic `import()` expression is rewritten on the syntax tree to a launcher-provided helper so
+ * specifier resolution stays relative to the launcher's module URL without triggering Node's
+ * experimental `vm.Script` module loader.
  *
  * The `createRequire` import Bun puts first for its `require` helper becomes a read of
  * `node:module` through `process.getBuiltinModule`: first in the file, it cannot be inside a
  * string, and it runs before any code, as the import would.
  */
-export function toScriptBody(output: string): { body: string } | { reason: string } {
-	if (/\bimport\s*\(/.test(output)) {
-		return { reason: "it calls import()" };
-	}
-	const read = readImportMetaFromLauncher(output);
+export function toScriptBody(
+	output: string,
+): { body: string; hasDynamicImport: boolean } | { reason: string } {
+	const read = rewriteLauncherSyntax(output, true);
 	if ("reason" in read) {
 		return read;
 	}
@@ -105,9 +196,11 @@ export function toScriptBody(output: string): { body: string } | { reason: strin
 		(_, name: string | undefined) =>
 			`const{createRequire:${name ?? "createRequire"}}=process.getBuiltinModule("node:module");`,
 	);
+	const params =
+		read.importName === undefined ? read.metaName : `${read.metaName},${read.importName}`;
 	// A function, not an arrow, so top-level `this` stays undefined as in a module. Async, so a
 	// top-level await still works. On the first line, so every line of the bundle keeps its number.
-	const body = `"use strict";(async function(${read.name}){\n${code}\n})`;
+	const body = `"use strict";(async function(${params}){\n${code}\n})`;
 	try {
 		// oxlint-disable-next-line eslint/no-new -- node:vm compiles only through this constructor, which throws on code V8 cannot parse
 		new Script(body);
@@ -115,7 +208,7 @@ export function toScriptBody(output: string): { body: string } | { reason: strin
 	} catch (error) {
 		return { reason: scriptErrorReason(code, error) };
 	}
-	return { body };
+	return { body, hasDynamicImport: read.importName !== undefined };
 }
 
 /**
@@ -171,7 +264,13 @@ export async function installCodeCacheLauncher(
 	const launcherEntry = join(dirname(outfile), `.${basename(outfile, ".js")}.launcher.js`);
 	await writeFile(
 		launcherEntry,
-		codeCacheLauncherSource(basename(outfile, ".js"), bundleName, buildKey, cacheKeys),
+		codeCacheLauncherSource(
+			basename(outfile, ".js"),
+			bundleName,
+			buildKey,
+			cacheKeys,
+			script.hasDynamicImport,
+		),
 	);
 	try {
 		await buildLauncher(launcherEntry);
@@ -261,7 +360,11 @@ function codeCacheLauncherSource(
 	bundleName: string,
 	buildKey: string,
 	cacheKeys: ReadonlyMap<string, string>,
+	hasDynamicImport: boolean,
 ): string {
+	const invoke = hasDynamicImport
+		? "await script.runInThisContext()(import.meta, (specifier, options) => (options === undefined ? import(specifier) : import(specifier, options)));"
+		: "await script.runInThisContext()(import.meta);";
 	return `const fs = process.getBuiltinModule("node:fs");
 const path = process.getBuiltinModule("node:path");
 const filename = path.join(import.meta.dirname, ${JSON.stringify(bundleName)});
@@ -278,7 +381,10 @@ if (useCache) {
 		if (after.ino === before.ino && after.size === before.size && after.ctimeMs === before.ctimeMs) cache = openCodeCache(after);
 	} catch {}
 }
-const script = new (process.getBuiltinModule("node:vm").Script)(source, { filename, cachedData: cache?.data });
+// Runtime-generated source has no build-time AST. Let Node resolve imports in it rather
+// than failing with ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING.
+const vm = process.getBuiltinModule("node:vm");
+const script = new vm.Script(source, { filename, cachedData: cache?.data, importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
 if (cache?.write || (cache?.data !== undefined && script.cachedDataRejected)) {
 	process.once("exit", () => {
 		try {
@@ -286,7 +392,7 @@ if (cache?.write || (cache?.data !== undefined && script.cachedDataRejected)) {
 		} catch {}
 	});
 }
-await script.runInThisContext()(import.meta);
+${invoke}
 
 function openCodeCache(stat) {
 	const full = (dir) => dir !== undefined && path.isAbsolute(dir) && (path.sep === "/" || path.parse(dir).root.length > 1);

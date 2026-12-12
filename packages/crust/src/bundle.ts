@@ -380,7 +380,8 @@ if (options.nodeBuiltins) {
 	// Last, so a project plugin's onResolve still wins. CommonJS, so a default, named or namespace
 	// import reads the module object at use; a built-in this Node lacks throws when its importer runs.
 	plugins.push({ name: "crust-node-builtins", setup(build) {
-		build.onResolve({ filter: new RegExp(options.nodeBuiltins) }, ({ path }) => ({ path, namespace: "crust-node-builtin" }));
+		// The launcher can import built-ins directly. Bundling them as CommonJS drops import attributes.
+		build.onResolve({ filter: new RegExp(options.nodeBuiltins) }, ({ path, kind }) => kind === "dynamic-import" ? undefined : { path, namespace: "crust-node-builtin" });
 		build.onLoad({ filter: /.*/, namespace: "crust-node-builtin" }, ({ path }) => ({ loader: "js", contents: \`module.exports = process.getBuiltinModule(\${JSON.stringify(path)}) ?? (() => { throw Object.assign(new Error(\${JSON.stringify(\`No such built-in module: \${path}\`)}), { code: "ERR_UNKNOWN_BUILTIN_MODULE" }); })();\` }));
 	} });
 }

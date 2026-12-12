@@ -914,6 +914,27 @@ describe("build", () => {
 		expect(existsSync(join(stageDir, "kept.txt"))).toBe(true);
 	}, 30_000);
 
+	it.skipIf(which("node") === null)(
+		"keeps runtime-only guards in commands outside the build snapshot",
+		async () => {
+			writeProject(
+				{ name: "nested-cli", crust: { runtime: "node", artifact: "package" } },
+				`import { Crust, defineExtension } from ${JSON.stringify(corePath)};
+await new Crust("nested-cli").action(async ({ stdout }) => {
+	const guard = defineExtension("guard").preRun(() => { throw new Error("denied"); });
+	const inner = new Crust("inner").extend(guard).action(() => stdout("unexpected"));
+	stdout((await inner.run([])).status);
+}).execute();`,
+			);
+			await build({ cwd: tmpDir, validate: true });
+			const bin = join(stageDir, "root", "bin", "nested-cli.js");
+			expect(execFileSync(requireTool("node"), [bin], { encoding: "utf8", timeout: 10_000 })).toBe(
+				"failed\n",
+			);
+		},
+		30_000,
+	);
+
 	it("keeps the previous stage when bundling fails and reports final paths on success", async () => {
 		writeProject(
 			{ name: "node-cli", crust: { runtime: "node", artifact: "package" } },
@@ -994,7 +1015,16 @@ describe("build", () => {
 					{},
 					// Bun inlines an import() it can resolve; one of a computed specifier stays.
 					'const name = ["node", "os"].join(":");\nconst { EOL } = await import(name);\nconsole.log(true, EOL === "\\n");\n',
-					"off: it calls import()",
+					"on",
+				],
+				[
+					{},
+					`const fail = () => { throw new Error("boom"); };
+let sync = false;
+try { import(fail()); } catch { sync = true; }
+const rejected = await import("node:os", { get with() { return fail(); } }).then(() => false, () => true);
+console.log(sync, rejected);`,
+					"on",
 				],
 				[
 					{},
