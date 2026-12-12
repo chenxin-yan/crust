@@ -29,9 +29,16 @@ describe("toScriptBody", () => {
 		`(0, eval)('import("node:os")')`,
 		`new Function('return import("node:os")')()`,
 		`new globalThis.Function('s', 'return import(s)')('node:os')`,
+		`const F = Function; new F('s', 'return import(s)')('node:os')`,
+		`const { Function: F } = globalThis; F('return import("node:os")')()`,
+		`const F = global["Function"]; new F('return import("node:os")')()`,
 		`globalThis["Function"]('return import("node:os")')()`,
 	])("keeps a plain bundle for code the launcher cannot rewrite: %s", (source) => {
 		expect(toScriptBody(source)).toHaveProperty("reason");
+	});
+
+	it("keeps the cache for ordinary prototype reads", () => {
+		expect(toScriptBody("const proto = Function.prototype;")).toHaveProperty("body");
 	});
 
 	it("wraps a bundle that compiles as a script and names why any other cannot be one", () => {
@@ -474,6 +481,18 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		expect(readFileSync(cachePath()).length).toBe(header.end);
 		expect(readdirSync(cacheDir).filter((name) => name.endsWith(".tmp"))).toHaveLength(1);
 		expect(run()).toMatchObject(OUTPUT);
+		expect(inspect().twin).toBe(true);
+	});
+
+	it("resolves imports in code generated indirectly at runtime on cold and cached starts", async () => {
+		const { bin, inspect, run } = await install(
+			`const load = (() => {}).constructor("name", "return import(name)");
+console.log((await load("./later.mjs")).value);`,
+		);
+		writeFileSync(join(bin, "..", "later.mjs"), 'export const value = "loaded";');
+		for (let i = 0; i < 3; i++) {
+			expect(run()).toMatchObject({ status: 0, stdout: "loaded\n" });
+		}
 		expect(inspect().twin).toBe(true);
 	});
 
