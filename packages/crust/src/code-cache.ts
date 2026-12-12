@@ -33,32 +33,55 @@ function rewriteLauncherSyntax(
 	}
 	// Acorn decodes escapes in identifiers, and sees imports even across comments.
 	const names = new Set<string>();
+	const objectLiterals = new Set<string>();
+	const generatorReceivers = new Set<string>();
 	const edits: Array<Extract<AnyNode, { type: "MetaProperty" | "ImportExpression" }>> = [];
 	const pending: Array<AnyNode> = [program];
 	for (let node = pending.pop(); node; node = pending.pop()) {
-		// A constructor can be passed around before it compiles code. Check the reference,
-		// not just calls. Reading Function.prototype alone does not capture the constructor.
 		if (
 			rewriteDynamicImport &&
-			node.type === "MemberExpression" &&
-			!node.computed &&
-			node.object.type === "Identifier" &&
-			node.object.name === "Function" &&
-			node.property.type === "Identifier" &&
-			node.property.name === "prototype"
+			node.type === "VariableDeclarator" &&
+			node.id.type === "Identifier" &&
+			node.init?.type === "ObjectExpression"
 		) {
+			objectLiterals.add(node.id.name);
+			pending.push(node.init);
 			continue;
+		}
+		if (rewriteDynamicImport && node.type === "ObjectExpression") {
+			// A literal key doesn't read a binding. Destructuring keys can capture a constructor.
+			for (const property of node.properties) {
+				pending.push(
+					property.type === "Property" && !property.computed ? property.value : property,
+				);
+			}
+			continue;
+		}
+		if (rewriteDynamicImport && node.type === "MemberExpression") {
+			const { object, property } = node;
+			const key =
+				!node.computed && property.type === "Identifier"
+					? property.name
+					: property.type === "Literal"
+						? property.value
+						: undefined;
+			// Reading Function.prototype alone does not capture the constructor.
+			if (key === "prototype" && object.type === "Identifier" && object.name === "Function") {
+				continue;
+			}
+			if (key === "eval" || key === "Function") {
+				if (object.type === "Identifier") {
+					generatorReceivers.add(object.name);
+				} else if (object.type === "ObjectExpression") {
+					pending.push(object);
+				} else {
+					names.add(key);
+				}
+				continue;
+			}
 		}
 		if (node.type === "Identifier") {
 			names.add(node.name);
-		} else if (
-			rewriteDynamicImport &&
-			node.type === "MemberExpression" &&
-			node.computed &&
-			node.property.type === "Literal" &&
-			typeof node.property.value === "string"
-		) {
-			names.add(node.property.value);
 		} else if (node.type === "MetaProperty" && node.meta.name === "import") {
 			edits.push(node);
 		} else if (rewriteDynamicImport && node.type === "ImportExpression") {
@@ -72,8 +95,14 @@ function rewriteLauncherSyntax(
 			}
 		}
 	}
-	// Code evaluated later may import modules, but isn't part of this syntax tree.
-	if (rewriteDynamicImport && (names.has("eval") || names.has("Function"))) {
+	// Without scope analysis, another occurrence could reassign or shadow the object.
+	const mayCapture = [...generatorReceivers].some(
+		(name) => !objectLiterals.has(name) || names.has(name),
+	);
+	for (const name of objectLiterals) {
+		names.add(name);
+	}
+	if (rewriteDynamicImport && (mayCapture || names.has("eval") || names.has("Function"))) {
 		return { reason: "it references eval or Function" };
 	}
 	const metaName = uniqueName(names, "__crustImportMeta");
