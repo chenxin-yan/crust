@@ -322,5 +322,10 @@ describe("environment changes — dynamic chains", () => {
 		expect(captured("x")).toBe("\u001b[1m\u001b[38;2;255;0;0mx\u001b[39m\u001b[22m");
 		vi.stubEnv("FORCE_COLOR", "2");
 		expect(captured("x")).toBe("\u001b[1m\u001b[38;5;196mx\u001b[39m\u001b[22m");
+		expect(captured.open).toBe("\u001b[1m\u001b[38;2;255;0;0m");
+		vi.stubEnv("FORCE_COLOR", "0");
+		expect(captured("x")).toBe("x");
+		vi.stubEnv("FORCE_COLOR", "3");
+		expect(captured("x")).toBe("\u001b[1m\u001b[38;2;255;0;0mx\u001b[39m\u001b[22m");
 	});
 });

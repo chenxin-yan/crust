@@ -51,25 +51,17 @@ function parseRgb(input: ColorInput): readonly [number, number, number] {
 			return [input[0], input[1], input[2]];
 		}
 	} else if (typeof input === "string") {
+		if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(input)) {
+			const hex = Number.parseInt(input.slice(1), 16);
+			// Multiplying a single hex digit by 17 repeats it: 0xa → 0xaa.
+			return input.length === 4
+				? [(hex >> 8) * 17, ((hex >> 4) & 15) * 17, (hex & 15) * 17]
+				: [hex >> 16, (hex >> 8) & 255, hex & 255];
+		}
+
 		const value = input.toLowerCase();
 		if (isNamedColor(value)) {
 			return namedColorValues[value];
-		}
-
-		const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value)?.[1];
-		if (hex) {
-			const expanded =
-				hex.length === 3
-					? hex
-							.split("")
-							.map((digit) => digit + digit)
-							.join("")
-					: hex;
-			return [
-				Number.parseInt(expanded.slice(0, 2), 16),
-				Number.parseInt(expanded.slice(2, 4), 16),
-				Number.parseInt(expanded.slice(4, 6), 16),
-			];
 		}
 
 		// Comma form and space form are matched separately so mixed separators
