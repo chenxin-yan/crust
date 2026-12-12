@@ -23,7 +23,7 @@ import type { Awaitable, ExecuteOptions, OutputStream, RunInputPayload } from ".
 import { createContextResolver } from "./context-resolver.ts";
 import type { ContextResolver } from "./context-resolver.ts";
 import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
-import { application } from "./invocation.ts";
+import { applications } from "./invocation.ts";
 import type { Application, BoundHandler, PreparedInvocation } from "./invocation.ts";
 import type { InvocationOutput } from "./io.ts";
 import { commandPathOf, hasChildren } from "./node.ts";
@@ -340,8 +340,8 @@ async function dispatchIn(
 					}
 					actionExitCode = code;
 				},
-				[application]: app,
 			} satisfies CrustCommandContext;
+			applications.set(context, app);
 			// Streams exactly when the action's type says so: it returns an async generator itself,
 			// not a promise of one, so `async () => watch()` returns the generator as its result.
 			const returned = resolvedNode.run(context);
