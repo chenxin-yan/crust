@@ -29,24 +29,42 @@ const dynamicColorKinds = ["fg", "bg"] as const;
 // resolved against the active terminal depth when the chain is called.
 type ChainStep =
 	| { readonly kind: "named"; readonly name: StyleMethodName }
-	| { readonly kind: "fg" | "bg"; readonly input: ColorInput };
+	| {
+			readonly kind: "fg" | "bg";
+			readonly input: ColorInput;
+			readonly key: string;
+			depth: ColorDepth;
+			pair: AnsiPair;
+	  };
 
 function stepIsModifier(step: ChainStep): boolean {
 	return step.kind === "named" && isModifierName(step.name);
 }
 
 function stepPair(step: ChainStep, colorDepth: ColorDepth): AnsiPair {
-	return step.kind === "named"
-		? styleMethodPairs[step.name]
-		: colorPair(step.kind, step.input, colorDepth);
+	if (step.kind === "named") {
+		return styleMethodPairs[step.name];
+	}
+	// A saved chain follows terminal changes without parsing the same color on every call.
+	if (step.depth !== colorDepth) {
+		step.pair = colorPair(step.kind, step.input, colorDepth);
+		step.depth = colorDepth;
+	}
+	return step.pair;
 }
 
 // Validates now; depth resolves when the chain is called. Validated tuples are
 // copied so caller mutation cannot change retained chains or their cache keys.
 function colorStep(kind: "fg" | "bg", input: ColorInput): ChainStep {
-	const step: ChainStep = { kind, input };
-	stepPair(step, "truecolor");
-	return Array.isArray(input) ? { kind, input: [input[0], input[1], input[2]] as const } : step;
+	const pair = colorPair(kind, input, "truecolor");
+	return {
+		kind,
+		input: Array.isArray(input) ? [input[0], input[1], input[2]] : input,
+		// Extending a chain must not reset its cached depth to build the key.
+		key: `~${pair.open}`,
+		depth: "truecolor",
+		pair,
+	};
 }
 
 interface ResolvedStyleCapabilities {
@@ -125,9 +143,7 @@ function buildChainableStyleFactory(
 	}
 
 	function createChainableStyle(steps: ReadonlyArray<ChainStep>): ChainableStyleFn {
-		const key = steps
-			.map((step) => (step.kind === "named" ? step.name : `~${stepPair(step, "truecolor").open}`))
-			.join("|");
+		const key = steps.map((step) => (step.kind === "named" ? step.name : step.key)).join("|");
 		const cached = cache.get(key);
 		if (cached) {
 			return cached;
