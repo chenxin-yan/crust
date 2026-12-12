@@ -44,17 +44,22 @@ export type RecursiveOwnFlags<F> = keyof F extends never
 	? NoKeys
 	: string extends keyof F
 		? FlagsDef
-		: true extends {
+		: "recursive" extends KeysOfAnyBranch<F[keyof F]>
+			? true extends {
 					[K in keyof F]: F[K] extends { recursive: infer R }
 						? boolean extends R
 							? true
 							: false
 						: false;
-			  }[keyof F]
-			? FlagsDef
-			: {
-					[K in keyof F as F[K] extends { readonly recursive: false } ? never : K]: F[K];
-				};
+				}[keyof F]
+				? FlagsDef
+				: {
+						[K in keyof F as F[K] extends { readonly recursive: false } ? never : K]: F[K];
+					}
+			: F;
+
+// Cached non-generic key union so PlainRecord doesn't distribute keyof over FlagDef on every call.
+type FlagDefKeys = KeysOfAnyBranch<FlagDef>;
 
 /**
  * Errors-only validation for a flag record (`.flags({ out: { type: "string" } })`):
@@ -74,12 +79,18 @@ export type FlagRecordErrors<F, Def = FlagDef> = [PlainRecord<F, Def>] extends [
 // those that have a check of their own has nothing for the per-flag brands to reject, so one pass
 // over the union of its definitions' keys replaces them. Per branch: one irregular branch takes
 // the full check, as does any index signature, whose value type can hide a named key's own.
+type KnownDefKeys<Def> = [Def] extends [FlagDef]
+	? [FlagDef] extends [Def]
+		? FlagDefKeys
+		: KeysOfAnyBranch<Def>
+	: KeysOfAnyBranch<Def>;
+
 type PlainRecord<F, Def> = F extends unknown
 	? [keyof F] extends [string]
 		? IsClosedName<keyof F & string> extends true
 			? [F[keyof F]] extends [object]
 				? KeysOfAnyBranch<F[keyof F]> extends infer K
-					? [K] extends [KeysOfAnyBranch<Def>]
+					? [K] extends [KnownDefKeys<Def>]
 						? [K & CheckedFlagKeys] extends [never]
 							? // `choices` has one check, against `default`; without both there is nothing to fail.
 								["choices" | "default"] extends [K]

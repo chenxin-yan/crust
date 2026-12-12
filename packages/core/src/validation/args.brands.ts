@@ -150,6 +150,8 @@ export type AppendArgsErrors<A extends ArgsDef, NewA extends ArgsDef> = [
 		? E
 		: never;
 
+type ArgDefKeys = KeysOfAnyBranch<ArgDef>;
+
 // Several arguments appended to none: `true` when `ValidateArgs` would brand none of them. Beyond
 // what `PlainFirstArg` asks of one argument, each name must be closed (a literal, or a union of
 // literals such as `"dest" | "output"`) and share no member with a name before it, none
@@ -162,7 +164,7 @@ type IsPlainTuple<
 	AfterOpt extends boolean = false,
 > = T extends readonly [infer H extends ArgDef, ...infer R extends ReadonlyArray<ArgDef>]
 	? KeysOfAnyBranch<H> extends infer K
-		? [K] extends [KeysOfAnyBranch<ArgDef>]
+		? [K] extends [ArgDefKeys]
 			? [K & ("schema" | "parse" | "variadic")] extends [never]
 				? ["choices" | "default"] extends [K]
 					? false
@@ -194,7 +196,7 @@ type IsPlainTuple<
 type PlainFirstArg<A extends ArgsDef, NewA extends ArgsDef> = A extends readonly []
 	? NewA extends readonly [infer D]
 		? KeysOfAnyBranch<D> extends infer K
-			? [K] extends [KeysOfAnyBranch<ArgDef>]
+			? [K] extends [ArgDefKeys]
 				? [K & ("schema" | "parse")] extends [never]
 					? ["choices" | "default"] extends [K]
 						? false

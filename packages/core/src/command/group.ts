@@ -3,10 +3,10 @@ import type { FlagRecordErrors, FlagsInput, DefinedFlags } from "../validation/f
 import type {
 	AnyBuilder,
 	CommandRecipeResult,
-	ShapeOfBuilder,
-	DepsOfBuilder,
 	AfterFlags,
 	AfterAdd,
+	AddedInlineFacts,
+	InlineEntryTree,
 	DefinitionDescendantValuesBrand,
 	ValidateAddedDeps,
 	InlineCommandRecipe,
@@ -14,7 +14,7 @@ import type {
 	StateReceiver,
 	ExplicitTypeArgumentsError,
 } from "./crust-types.ts";
-import type { CommandConfig, CommandDefinition, AnyCommandDefinition } from "./crust.ts";
+import type { CommandConfig, AnyCommandDefinition, Crust } from "./crust.ts";
 import type { CommandGroup } from "./snapshot.ts";
 
 /** What a `.group()` block receives: its first call makes it a command group or a flag group. */
@@ -57,10 +57,16 @@ export interface CommandGroupBuilder<State> {
 		name: N,
 		recipe: InlineCommandRecipe<S, N, B>,
 	): CommandGroupBuilder<
-		AfterAdd<
-			S,
-			readonly [CommandDefinition<N, readonly [], ShapeOfBuilder<B>, DepsOfBuilder<B>>],
-			S["ctxFlags"]
+		Crust<
+			S["flags"],
+			S["args"],
+			S["ctx"],
+			S["tree"] & InlineEntryTree<N, readonly [], B, S["ctxFlags"]>,
+			S["ctxFlags"],
+			AddedInlineFacts<S, B>,
+			S["result"],
+			S["meta"],
+			S["caps"]
 		>["_state"]
 	>;
 	command<
@@ -74,10 +80,16 @@ export interface CommandGroupBuilder<State> {
 		config: C & LocalCommandConfigBrand<C>,
 		recipe: InlineCommandRecipe<S, N, B>,
 	): CommandGroupBuilder<
-		AfterAdd<
-			S,
-			readonly [CommandDefinition<N, AliasesOf<C>, ShapeOfBuilder<B>, DepsOfBuilder<B>>],
-			S["ctxFlags"]
+		Crust<
+			S["flags"],
+			S["args"],
+			S["ctx"],
+			S["tree"] & InlineEntryTree<N, AliasesOf<C>, B, S["ctxFlags"]>,
+			S["ctxFlags"],
+			AddedInlineFacts<S, B>,
+			S["result"],
+			S["meta"],
+			S["caps"]
 		>["_state"]
 	>;
 }

@@ -80,10 +80,9 @@ export type AnyBuilder = BuilderFromState<BuilderState>;
 export type CommandRecipeResult = BuilderFromState<BuilderState, "recipe">;
 
 // Unknown previous positional state remains open after appends.
-export type AppendedArgs<A extends ArgsDef, NewA extends ArgsDef> = readonly [
-	...A,
-	...AttachedArgs<NewA>,
-];
+export type AppendedArgs<A extends ArgsDef, NewA extends ArgsDef> = [A] extends [readonly []]
+	? AttachedArgs<NewA>
+	: readonly [...A, ...AttachedArgs<NewA>];
 
 export type ShapeOfBuilder<B> = [B] extends [never]
 	? CommandShape<[], NoKeys, NoKeys, never, NoKeys>
@@ -251,14 +250,16 @@ type ExtensionFlags<Es extends ReadonlyArray<AnyExtension>, Acc = NoKeys> = Es e
 			T,
 			ReplaceEntries<Acc, ExtensionOwnFlags<H> & ExtensionProvidedFlags<H> & ExtensionHookFlags<H>>
 		>
-	: Acc &
-			(keyof ExtensionOwnFlags<Es[number]> extends never
-				? keyof ExtensionProvidedFlags<Es[number]> extends never
-					? keyof ExtensionHookFlags<Es[number]> extends never
-						? NoKeys
+	: Es extends readonly []
+		? Acc
+		: Acc &
+				(keyof ExtensionOwnFlags<Es[number]> extends never
+					? keyof ExtensionProvidedFlags<Es[number]> extends never
+						? keyof ExtensionHookFlags<Es[number]> extends never
+							? NoKeys
+							: FlagsDef
 						: FlagsDef
-					: FlagsDef
-				: FlagsDef);
+					: FlagsDef);
 
 type RecursiveFlagsOf<E> = RecursiveOwnFlags<ExtensionOwnFlags<E>>;
 
@@ -267,7 +268,9 @@ type RecursiveExtensionFlags<
 	Acc = NoKeys,
 > = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
 	? RecursiveExtensionFlags<T, ReplaceEntries<Acc, RecursiveFlagsOf<H> & ExtensionHookFlags<H>>>
-	: Acc & ExtensionFlags<Es>;
+	: Es extends readonly []
+		? Acc
+		: Acc & ExtensionFlags<Es>;
 
 // Fold of `ExtensionProvidedFlags`: inline `.command()` children added after `.extend()` inherit them.
 type ExtensionsProvidedFlags<
@@ -359,15 +362,22 @@ export type StateAppShape<State extends BuilderState> = AppShape<
 >;
 
 // Literal keys only: an open record's index signature names no entry to replace.
-type LiteralKeys<T> = keyof { [K in keyof T as string extends K ? never : K]: 0 };
+// Avoids a mapped type on closed records, which is the common case.
+type LiteralKeys<T> = string extends keyof T
+	? keyof { [K in keyof T as string extends K ? never : K]: 0 }
+	: keyof T;
 
 // An Extension entry that overlaps an earlier one passes preparation as a same-id
 // re-registration, where the later Extension replaces the earlier, so its entries win. It also
 // passes when a later registration removes one of two different Extensions; the later entry still
 // wins here, though the earlier one may be what runs.
-type ReplaceEntries<Base, Next> = [LiteralKeys<Base> & LiteralKeys<Next>] extends [never]
-	? Base & Next
-	: { [K in keyof Base as K extends LiteralKeys<Next> ? never : K]: Base[K] } & Next;
+type ReplaceEntries<Base, Next> = [KeysOfAnyBranch<Base>] extends [never]
+	? Next
+	: [KeysOfAnyBranch<Next>] extends [never]
+		? Base
+		: [LiteralKeys<Base> & LiteralKeys<Next>] extends [never]
+			? Base & Next
+			: { [K in keyof Base as K extends LiteralKeys<Next> ? never : K]: Base[K] } & Next;
 
 /** `readonly [id, flag names]` for each literal Extension id registered so far; see `ReplacedFlagNames`. */
 type ExtensionFlagNamesOf<S extends AnyBuilderFacts> = Exclude<S["extensionFlagNames"], undefined>;
@@ -558,13 +568,21 @@ type ActionCompletion<R> =
 		? readonly [result: R, events: ReadonlyArray<unknown> | undefined]
 		: [R] extends [never]
 			? readonly [result: never, events: never]
-			: R extends AsyncGenerator<infer Event, infer Returned>
-				? readonly [result: Awaited<Returned>, events: ReadonlyArray<Event>]
-				: readonly [result: Awaited<R>, events: undefined];
+			: [R] extends [string | number | boolean | void | undefined | null | bigint | symbol]
+				? readonly [result: R, events: undefined]
+				: R extends AsyncGenerator<infer Event, infer Returned>
+					? readonly [result: Awaited<Returned>, events: ReadonlyArray<Event>]
+					: readonly [result: Awaited<R>, events: undefined];
 
-type OutputStateOf<S extends AnyBuilderFacts> = Exclude<S["output"], undefined>;
+type OutputStateOf<S extends AnyBuilderFacts> = S["output"] extends OutputState
+	? S["output"]
+	: Exclude<S["output"], undefined>;
 
-type OutputSchemaOf<S extends AnyBuilderFacts> = Exclude<OutputStateOf<S>["schema"], undefined>;
+type OutputSchemaOf<S extends AnyBuilderFacts> = S["output"] extends {
+	readonly schema: undefined;
+}
+	? never
+	: Exclude<OutputStateOf<S>["schema"], undefined>;
 
 export type ActionReturnOf<S extends AnyBuilderFacts> = OutputStateOf<S>["actionReturn"];
 
@@ -755,13 +773,20 @@ export type AfterAction<
 	Ctx,
 	Tree,
 	CtxFlags,
-	Omit<Facts, "actionDeps" | "output"> & {
-		readonly actionDeps: Ctx;
-		readonly output: {
+	BuilderFacts<
+		Facts["demands"],
+		RecipeDepsOf<Facts>,
+		ProvidersOf<Facts>,
+		Ctx,
+		Facts["extensionCommands"],
+		AppRecursiveFlagsOf<Facts>,
+		{
 			readonly schema: OutputStateOf<Facts>["schema"];
 			readonly actionReturn: ActionCompletion<R>;
-		};
-	},
+		},
+		AppInlineFlagsOf<Facts>,
+		ExtensionFlagNamesOf<Facts>
+	>,
 	ActionResult<Facts, R>,
 	Meta,
 	Caps
@@ -783,9 +808,17 @@ export type AfterOutput<
 	Ctx,
 	Tree,
 	CtxFlags,
-	Omit<Facts, "output"> & {
-		readonly output: { readonly schema: S; readonly actionReturn: ActionReturnOf<Facts> };
-	},
+	BuilderFacts<
+		Facts["demands"],
+		RecipeDepsOf<Facts>,
+		ProvidersOf<Facts>,
+		ActionDepsOf<Facts>,
+		Facts["extensionCommands"],
+		AppRecursiveFlagsOf<Facts>,
+		{ readonly schema: S; readonly actionReturn: ActionReturnOf<Facts> },
+		AppInlineFlagsOf<Facts>,
+		ExtensionFlagNamesOf<Facts>
+	>,
 	OutputResult<ActionReturnOf<Facts>, S>,
 	Meta,
 	Caps
@@ -858,6 +891,25 @@ export type ExtendValidation<
 					MissingRootMetaBrand<Es[I], DefinedRootMetaKeys<Meta>>;
 			};
 
+// Own flags of a simple Extension tuple (no providers, no hook flags).
+type SimpleExtensionFlags<
+	Es extends ReadonlyArray<AnyExtension>,
+	Acc = NoKeys,
+> = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
+	? SimpleExtensionFlags<T, ReplaceEntries<Acc, ExtensionOwnFlags<H>>>
+	: Es extends readonly []
+		? Acc
+		: Acc & (keyof ExtensionOwnFlags<Es[number]> extends never ? NoKeys : FlagsDef);
+
+type SimpleRecursiveExtensionFlags<
+	Es extends ReadonlyArray<AnyExtension>,
+	Acc = NoKeys,
+> = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
+	? SimpleRecursiveExtensionFlags<T, ReplaceEntries<Acc, RecursiveFlagsOf<H>>>
+	: Es extends readonly []
+		? Acc
+		: Acc & SimpleExtensionFlags<Es>;
+
 export type AfterExtend<
 	Flags extends FlagsDef,
 	A extends ArgsDef,
@@ -869,42 +921,96 @@ export type AfterExtend<
 	Es extends ReadonlyArray<AnyExtension>,
 	Meta extends RootCommandMeta | undefined,
 	Caps extends "app" | "recipe",
-> = Crust<
-	// Not `MergeFlags`: re-instantiating an alias revisits its type arguments, so a chain of
-	// `.extend()` calls would nest one `MergeFlags<…>` level per call (TS2589 at about 100 calls).
-	// `ReplaceEntries` is a conditional, resolved at each call.
-	ReplaceEntries<WithoutNames<Flags, ReplacedFlagNames<Facts, Es>>, ExtensionFlags<Es>>,
-	A,
-	MergeProviders<Ctx, ExtensionsProvidesOutput<Es>>,
-	ExtensionCommandTree<Tree, Es, ExtensionCommandsOf<Facts>>,
-	ReplaceEntries<WithoutNames<CtxFlags, ReplacedFlagNames<Facts, Es>>, ExtensionsProvidedFlags<Es>>,
-	BuilderFacts<
-		Facts["demands"] & ExtensionDemandValues<Es>,
-		RecipeDepsOf<Facts>,
-		MergeProviders<ProvidersOf<Facts>, ExtensionsProvidesOutput<Es>>,
-		ActionDepsOf<Facts>,
-		// An open call adds no precise entries (see ExtensionCommandTree).
-		// Not a spelling an app command holds: the Extension's entry never joined the tree.
-		| ExtensionCommandsOf<Facts>
-		| Exclude<
-				KnownSpellings<ExtensionsCommandSpellings<Es>>,
-				Exclude<LiteralKeys<Tree>, ExtensionCommandsOf<Facts>>
-		  >,
-		ReplaceEntries<
-			WithoutNames<AppRecursiveFlagsOf<Facts>, ReplacedFlagNames<Facts, Es>>,
-			RecursiveExtensionFlags<Es>
-		>,
-		Facts["output"],
-		ReplaceEntries<
-			WithoutNames<AppInlineFlagsOf<Facts>, ReplacedFlagNames<Facts, Es>>,
-			ExtensionsProvidedFlags<Es>
-		>,
-		RegisteredFlagNames<ExtensionFlagNamesOf<Facts>, Es>
-	>,
-	Result,
-	Meta,
-	Caps
->;
+> =
+	IsSimpleExtTuple<Es, RootMetaKey> extends true
+		? [HasExtensionFlagNames<ExtensionFlagNamesOf<Facts>>] extends [false]
+			? Crust<
+					ReplaceEntries<Flags, SimpleExtensionFlags<Es>>,
+					A,
+					Ctx,
+					Tree,
+					CtxFlags,
+					BuilderFacts<
+						Facts["demands"],
+						RecipeDepsOf<Facts>,
+						ProvidersOf<Facts>,
+						ActionDepsOf<Facts>,
+						Facts["extensionCommands"],
+						ReplaceEntries<AppRecursiveFlagsOf<Facts>, SimpleRecursiveExtensionFlags<Es>>,
+						Facts["output"],
+						AppInlineFlagsOf<Facts>,
+						RegisteredFlagNames<ExtensionFlagNamesOf<Facts>, Es>
+					>,
+					Result,
+					Meta,
+					Caps
+				>
+			: Crust<
+					ReplaceEntries<
+						WithoutNames<Flags, ReplacedFlagNames<Facts, Es>>,
+						SimpleExtensionFlags<Es>
+					>,
+					A,
+					Ctx,
+					Tree,
+					WithoutNames<CtxFlags, ReplacedFlagNames<Facts, Es>>,
+					BuilderFacts<
+						Facts["demands"],
+						RecipeDepsOf<Facts>,
+						ProvidersOf<Facts>,
+						ActionDepsOf<Facts>,
+						Facts["extensionCommands"],
+						ReplaceEntries<
+							WithoutNames<AppRecursiveFlagsOf<Facts>, ReplacedFlagNames<Facts, Es>>,
+							SimpleRecursiveExtensionFlags<Es>
+						>,
+						Facts["output"],
+						WithoutNames<AppInlineFlagsOf<Facts>, ReplacedFlagNames<Facts, Es>>,
+						RegisteredFlagNames<ExtensionFlagNamesOf<Facts>, Es>
+					>,
+					Result,
+					Meta,
+					Caps
+				>
+		: Crust<
+				// Not `MergeFlags`: re-instantiating an alias revisits its type arguments, so a chain of
+				// `.extend()` calls would nest one `MergeFlags<…>` level per call (TS2589 at about 100 calls).
+				// `ReplaceEntries` is a conditional, resolved at each call.
+				ReplaceEntries<WithoutNames<Flags, ReplacedFlagNames<Facts, Es>>, ExtensionFlags<Es>>,
+				A,
+				MergeProviders<Ctx, ExtensionsProvidesOutput<Es>>,
+				ExtensionCommandTree<Tree, Es, ExtensionCommandsOf<Facts>>,
+				ReplaceEntries<
+					WithoutNames<CtxFlags, ReplacedFlagNames<Facts, Es>>,
+					ExtensionsProvidedFlags<Es>
+				>,
+				BuilderFacts<
+					Facts["demands"] & ExtensionDemandValues<Es>,
+					RecipeDepsOf<Facts>,
+					MergeProviders<ProvidersOf<Facts>, ExtensionsProvidesOutput<Es>>,
+					ActionDepsOf<Facts>,
+					// An open call adds no precise entries (see ExtensionCommandTree).
+					// Not a spelling an app command holds: the Extension's entry never joined the tree.
+					| ExtensionCommandsOf<Facts>
+					| Exclude<
+							KnownSpellings<ExtensionsCommandSpellings<Es>>,
+							Exclude<LiteralKeys<Tree>, ExtensionCommandsOf<Facts>>
+					  >,
+					ReplaceEntries<
+						WithoutNames<AppRecursiveFlagsOf<Facts>, ReplacedFlagNames<Facts, Es>>,
+						RecursiveExtensionFlags<Es>
+					>,
+					Facts["output"],
+					ReplaceEntries<
+						WithoutNames<AppInlineFlagsOf<Facts>, ReplacedFlagNames<Facts, Es>>,
+						ExtensionsProvidedFlags<Es>
+					>,
+					RegisteredFlagNames<ExtensionFlagNamesOf<Facts>, Es>
+				>,
+				Result,
+				Meta,
+				Caps
+			>;
 
 // The shape of an inline `.command()`'s recipe result, read from the builder's state: what
 // `InlineShape<ShapeOfBuilder<B>, CF>` gives, without first assembling `_recipeTypes.shape`
