@@ -1,5 +1,24 @@
 # @crustjs/plugins
 
+## 0.8.1
+
+### Patch Changes
+
+- [#910](https://github.com/chenxin-yan/crust/pull/910) [`f14d772`](https://github.com/chenxin-yan/crust/commit/f14d772d62bb0b79dd6878d2e05b593d366e0b67) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking change in a patch release:** Core now ignores the return value of `.defaults()` hooks, so it silently skips stored defaults supplied by older versions of `@crustjs/config`. Older prompt and JSON input hooks can throw when they call removed context methods. Upgrade `@crustjs/config` and `@crustjs/extensions` alongside Core and migrate custom hooks, or pin Core to `0.8.0` until you can.
+  
+  Import `bindInput(ctx, input)` and `bindText(ctx, input, options?)` from `@crustjs/core` instead of calling methods on the hook context. Keep `.defaults()` in the chain and call `bindDefaults(ctx, values)` inside the hook instead of returning values. Extensions that only observe or render a command no longer pull in structured input binding.
+
+- [#903](https://github.com/chenxin-yan/crust/pull/903) [`2e631ba`](https://github.com/chenxin-yan/crust/commit/2e631babd022648f2415be9f18ab67fdcd036d7d) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Let bundlers drop unused Extension and Context factories. Built CLIs skip definition checks already made at build time and freezing of internal prepared nodes, while still copying the caller's argument and flag definitions.
+
+- [#904](https://github.com/chenxin-yan/crust/pull/904) [`99c2286`](https://github.com/chenxin-yan/crust/commit/99c2286f72fdb5d8b44c45d1b6e8cb419cf46eb2) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Defer work in built-in Extensions:
+  
+  - Skip unnecessary setup in `json()` and `noColor()`, and check `updateNotifier()` suppression before reading `rootCommand`.
+  - Lazily import `completerAt` inside `__complete` in `@crustjs/completion`.
+  - Load the `@crustjs/skills` subcommand handlers and repair logic on demand. Ordinary commands skip repair when the packaged skills directory is missing.
+- Updated dependencies [[`f1a5b87`](https://github.com/chenxin-yan/crust/commit/f1a5b87ad1ea56f6a0124c0fdaef65678e551357), [`7b2f4f4`](https://github.com/chenxin-yan/crust/commit/7b2f4f466af97401c0bc89744635e456d348b15f), [`86ef5b8`](https://github.com/chenxin-yan/crust/commit/86ef5b839023bb9d2116bef50eddfc8856525bb4), [`0e2dd7f`](https://github.com/chenxin-yan/crust/commit/0e2dd7f7825e7836c1503d59c985ed17078bbc91)]:
+  - @crustjs/utils@0.5.1
+  - @crustjs/style@0.6.1
+
 ## 0.8.0
 
 ### Minor Changes
