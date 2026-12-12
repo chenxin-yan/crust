@@ -52,54 +52,52 @@ export const jsonInput: ExtensionFactory<[], NoKeys, [], typeof inputFlags> = /*
 				},
 			])
 			// Setup, not preRun: setups all run before the first preRun, so no check misses the values.
-			.setup((context) => {
+			.setup(async (context) => {
 				if (typeof context.flags.input !== "string") {
-					return undefined;
+					return;
 				}
 				const inputValue = context.flags.input;
-				return (async () => {
-					const text = await readInput(inputValue, context);
-					let values: unknown;
-					try {
-						values = JSON.parse(text);
-					} catch {
-						// No engine reason or cause: newer engines quote a snippet of the input.
-						throw new CrustError(
-							"PARSE",
-							inputValue === "-"
-								? "--input: invalid JSON from stdin."
-								: inputValue.startsWith("@")
-									? `--input: invalid JSON in "${inputValue.slice(1)}".`
-									: "--input: invalid inline JSON.",
-						);
-					}
-					if (typeof values !== "object" || values === null || Array.isArray(values)) {
-						throw new CrustError(
-							"PARSE",
-							"--input: expected a JSON object keyed by argument and flag names",
-						);
-					}
-					const { commandInputSchema, parseCommandInput } = await import("@crustjs/core/tooling");
-					try {
-						// Throws when an arg and a flag share a name: keys would be ambiguous.
-						commandInputSchema(context.command, context.commandPath);
-					} catch (error) {
-						const reason = error instanceof Error ? error.message : String(error);
-						throw new CrustError("PARSE", `--input: ${reason}`).withCause(error);
-					}
-					// Drop keys argv gave before conversion, so an invalid overridden value never fails.
-					const { args, flags } = context.sources;
-					const given = new Set(
-						[
-							...Object.entries(args),
-							// Extension flags are not input keys: `--input` itself must not hide an `input` argument.
-							...Object.entries(flags).filter(([name]) => !context.command.flags[name]?.extension),
-						].flatMap(([name, source]) => (source === "argv" ? [name] : [])),
+				const text = await readInput(inputValue, context);
+				let values: unknown;
+				try {
+					values = JSON.parse(text);
+				} catch {
+					// No engine reason or cause: newer engines quote a snippet of the input.
+					throw new CrustError(
+						"PARSE",
+						inputValue === "-"
+							? "--input: invalid JSON from stdin."
+							: inputValue.startsWith("@")
+								? `--input: invalid JSON in "${inputValue.slice(1)}".`
+								: "--input: invalid inline JSON.",
 					);
-					const supplied = Object.fromEntries(
-						Object.entries(values).filter(([name]) => !given.has(name)),
+				}
+				if (typeof values !== "object" || values === null || Array.isArray(values)) {
+					throw new CrustError(
+						"PARSE",
+						"--input: expected a JSON object keyed by argument and flag names",
 					);
-					bindInput(context, parseCommandInput(context.command, supplied));
-				})();
+				}
+				const { commandInputSchema, parseCommandInput } = await import("@crustjs/core/tooling");
+				try {
+					// Throws when an arg and a flag share a name: keys would be ambiguous.
+					commandInputSchema(context.command, context.commandPath);
+				} catch (error) {
+					const reason = error instanceof Error ? error.message : String(error);
+					throw new CrustError("PARSE", `--input: ${reason}`).withCause(error);
+				}
+				// Drop keys argv gave before conversion, so an invalid overridden value never fails.
+				const { args, flags } = context.sources;
+				const given = new Set(
+					[
+						...Object.entries(args),
+						// Extension flags are not input keys: `--input` itself must not hide an `input` argument.
+						...Object.entries(flags).filter(([name]) => !context.command.flags[name]?.extension),
+					].flatMap(([name, source]) => (source === "argv" ? [name] : [])),
+				);
+				const supplied = Object.fromEntries(
+					Object.entries(values).filter(([name]) => !given.has(name)),
+				);
+				bindInput(context, parseCommandInput(context.command, supplied));
 			}),
 	))();

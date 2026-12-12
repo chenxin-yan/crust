@@ -83,7 +83,6 @@ import { executeInvocation, SNAPSHOT_PATH_ENV } from "./execute-invocation.ts";
 import { groupHandle } from "./group.ts";
 import type { GroupBuilder, CommandGroupBuilder, FlagGroupBuilder, GroupHandles } from "./group.ts";
 import { applications, applicationOf, prepareInvocation } from "./invocation.ts";
-import type { application, Application } from "./invocation.ts";
 import {
 	cloneFlagRegistry,
 	commandDefinitionInternal,
@@ -137,8 +136,6 @@ export interface CrustCommandContext<
 	 * with the thrown value's non-zero integer `exitCode`.
 	 */
 	exitCode: (code: number) => void;
-	/** @internal */
-	readonly [application]: Application;
 }
 
 // ────────────────────────────────────────────────────────────────────────────

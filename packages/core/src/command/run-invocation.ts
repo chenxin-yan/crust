@@ -6,15 +6,15 @@ import type { InvocationIO, InvocationOptions, RunInputPayload } from "../types.
 import type {
 	BuilderState,
 	ExplicitTypeArgumentsError,
-	StateAppShape,
+	AppShape,
 	StateSink,
 } from "./crust-types.ts";
 import type { CrustCommandContext } from "./crust.ts";
 import { dispatch, eventsOf, resolveTypedPath } from "./dispatch.ts";
 import type { ActionEventStream, ResolvedInput } from "./dispatch.ts";
 import { failureExitCode } from "./failure-status.ts";
-import { application, applicationOf, prepareInvocation } from "./invocation.ts";
-import type { Application, Builder } from "./invocation.ts";
+import { applicationOf, prepareInvocation } from "./invocation.ts";
+import type { Builder } from "./invocation.ts";
 import { inputStream, outputStream } from "./io.ts";
 import type { CommandNode } from "./node.ts";
 import type {
@@ -30,6 +30,15 @@ import type {
 	ShapeRunOutcome,
 	RunWithoutInputThis,
 } from "./typed-run.ts";
+
+/** The root shape of a builder state, as `run()` and `at()` read it off their receiver. */
+type StateAppShape<State extends BuilderState> = AppShape<
+	State["args"],
+	State["flags"],
+	State["tree"],
+	State["result"],
+	State["facts"]
+>;
 
 type Runnable<State> = Builder & {
 	readonly _state: NoInfer<State>;
@@ -102,7 +111,7 @@ export async function run(
 	path: ReadonlyArray<string>,
 	...args: ReadonlyArray<unknown>
 ): Promise<ShapeRunOutcome<CommandShape>> {
-	return await runAt(applicationOf(app), path, args);
+	return await runAt(app, path, args);
 }
 
 /**
@@ -131,14 +140,14 @@ export function at(app: Builder, path: ReadonlyArray<string>): CommandHandle<Com
 	return {
 		path: boundPath,
 		async run(...args: ReadonlyArray<unknown>): Promise<ShapeRunOutcome<CommandShape>> {
-			return await runAt(source, boundPath, args);
+			return await runAt(app, boundPath, args);
 		},
 	};
 }
 
 /** Shared runtime body of `run` and `CommandHandle.run`. */
 async function runAt(
-	app: Application,
+	app: Builder,
 	path: ReadonlyArray<string>,
 	args: ReadonlyArray<unknown>,
 ): Promise<ShapeRunOutcome<CommandShape>> {
@@ -165,13 +174,13 @@ async function runAt(
  * ```
  */
 export function runCommand(
-	context: Pick<CrustCommandContext, typeof application | "signal">,
+	context: CrustCommandContext,
 	path: ReadonlyArray<string>,
 	input: RunInputPayload = {},
 	options?: InvocationOptions,
 ): Promise<ShapeRunOutcome<CommandShape>> {
 	return runInvocation(
-		context[application],
+		context,
 		{ path, input },
 		{ ...options, signal: options?.signal ?? context.signal },
 	);
@@ -199,7 +208,7 @@ function capturedText(chunks: ReadonlyArray<Buffer>): string {
 
 /** Quiet programmatic boundary: capture output and the failure escaping the complete lifecycle. */
 async function runInvocation(
-	app: Application,
+	owner: Builder | CrustCommandContext,
 	input: StructuredInvocationInput,
 	options: InvocationOptions | undefined,
 ): Promise<ShapeRunOutcome<CommandShape>> {
@@ -208,6 +217,7 @@ async function runInvocation(
 	const stream: ActionEventStream = { onEvent: options?.onEvent };
 	let failed: { error: CaughtError; exitCode: number } | undefined;
 	try {
+		const app = applicationOf(owner);
 		// Keep the same per-invocation callback snapshot semantics as execute.
 		const { signal = new AbortController().signal, stdin: given, ...live } = options ?? {};
 		// Captured output is no terminal; input is only what the caller passed, never the process's.
