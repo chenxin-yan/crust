@@ -9,23 +9,17 @@ import type { ExtensionFactory } from "@crustjs/core";
  */
 export const didYouMean: ExtensionFactory = /* @__PURE__ */ (() =>
 	defineExtension("crust:did-you-mean").factory((extension) =>
-		extension.onError((error, context) => {
+		extension.onError(async (error, context) => {
 			if (!(error instanceof CrustError)) {
-				return undefined;
+				return;
 			}
 			// The suggestion search loads only on these error paths.
 			if (error.is("COMMAND_NOT_FOUND")) {
-				return (async () => {
-					const { suggestCommand } = await import("./did-you-mean-report.ts");
-					suggestCommand(error);
-				})();
+				const { suggestCommand } = await import("./did-you-mean-report.ts");
+				suggestCommand(error);
+			} else if (error.is("PARSE") && error.details?.reason === "unknown-flag") {
+				const { suggestFlag } = await import("./did-you-mean-report.ts");
+				suggestFlag(error, context.command);
 			}
-			if (error.is("PARSE") && error.details?.reason === "unknown-flag") {
-				return (async () => {
-					const { suggestFlag } = await import("./did-you-mean-report.ts");
-					suggestFlag(error, context.command);
-				})();
-			}
-			return undefined;
 		}),
 	))();
