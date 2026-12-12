@@ -481,6 +481,13 @@ function _hookFlagsAreTheOwnedAndUsedContextFlags() {
 		});
 }
 
+function _chainAfterGenericId<Id extends string>(id: Id) {
+	new Crust("app")
+		.extend(defineExtension(id).flags({ first: { type: "boolean" } }))
+		.extend(defineExtension("second").flags({ second: { type: "string" } }))
+		.flags({ third: { type: "number" } });
+}
+
 // A same-id registration that drops a flag removes it from every typed view.
 function _replacingAnExtensionIdRecomputesItsFlags() {
 	const id = "test:format";

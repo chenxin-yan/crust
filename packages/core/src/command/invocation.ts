@@ -281,16 +281,14 @@ export function buildExtensionTree(
 		contributor?: string,
 		ancestorFlagShapes?: FlagShapes,
 	): CommandNode => {
-		if (typeof __CRUST_BUILT__ === "undefined") {
-			// Extension providers are application-wide, so an extended Extension's Contexts reach every command.
-			for (const id of source.usedExtensions) {
-				if (!extensions.some((extension) => extension.id === id)) {
-					throw new CrustError(
-						"DEFINITION",
-						`Command "${path}" uses Extension "${id}", which the application does not extend`,
-						{ subject: "extension", name: id, reason: "missing-extension" },
-					);
-				}
+		// Extension providers are application-wide, so an extended Extension's Contexts reach every command.
+		for (const id of source.usedExtensions) {
+			if (!extensions.some((extension) => extension.id === id)) {
+				throw new CrustError(
+					"DEFINITION",
+					`Command "${path}" uses Extension "${id}", which the application does not extend`,
+					{ subject: "extension", name: id, reason: "missing-extension" },
+				);
 			}
 		}
 		const entries = new Map<string, ChildEntry>(

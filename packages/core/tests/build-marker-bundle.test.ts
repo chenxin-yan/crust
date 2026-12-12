@@ -81,9 +81,7 @@ describe("finished Bun/Node bundle with the build marker", () => {
 				"CRUST_INTERNAL_SNAPSHOT_PATH",
 				"build-report.json",
 				"omit the key instead",
-				"which the application does not extend",
 				"must return the group builder it received",
-				"defined by another copy of @crustjs/core",
 			],
 		});
 
@@ -93,6 +91,25 @@ describe("finished Bun/Node bundle with the build marker", () => {
 		expect(exitCode).toBe(0);
 		expect(stdout).toContain("action ran");
 		expect(existsSync(snapshotPath)).toBe(false);
+	});
+
+	it("rejects a command whose required Extension was not installed at runtime", () => {
+		const { path } = bundleBudget({
+			name: "marked-missing-extension",
+			source: `import { Crust, defineExtension } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+const guard = defineExtension("guard").preRun(() => { throw new Error("denied"); });
+await new Crust("cli")
+	.command("child", (cmd) => cmd.use(guard).action(({ stdout }) => stdout("unexpected")))
+	.execute({ argv: ["child"] });`,
+			target: "bun",
+			define: { __CRUST_BUILT__: "true" },
+		});
+		const result = spawnSync("bun", [path], { encoding: "utf8", timeout: 30_000 });
+		expect(result.status).toBe(1);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain(
+			'uses Extension "guard", which the application does not extend',
+		);
 	});
 
 	it("keeps argument and flag choices private after registration", () => {

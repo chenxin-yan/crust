@@ -26,10 +26,13 @@ beforeAll(() => {
 afterAll(() => rmSync(copyDir, { recursive: true, force: true }));
 
 describe("a Context defined by another copy of Core", () => {
-	it("is refused by .provide() and by the provide option, naming the cause", () => {
-		const source = `import { Crust, CrustError, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+	it.each([false, true])(
+		"is refused by .provide() and by the provide option (built: %s)",
+		(built) => {
+			const source = `import { Crust, CrustError, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
 import { defineContext } from ${JSON.stringify(join(copyDir, "dist/index.js"))};
 
+if (${built}) globalThis.__CRUST_BUILT__ = true;
 const db = defineContext("db").setup(() => "connected");
 const report = (error) =>
 	error instanceof CrustError ? [error.code, error.details?.reason, error.message] : String(error);
@@ -46,17 +49,18 @@ const outcome = await run(app, [], {}, { provide: [db()] });
 results.option = outcome.status === "failed" ? report(outcome.error) : outcome.result;
 process.stdout.write(JSON.stringify(results));
 `;
-		const { stdout, stderr, status } = spawnSync(
-			"node",
-			["--input-type=module", "--eval", source],
-			{ encoding: "utf8", timeout: 10_000 },
-		);
-		const refused = [
-			"DEFINITION",
-			"foreign-handle",
-			'"db" was defined by another copy of @crustjs/core, or is not a Context or an Extension. Install a single version.',
-		];
-		expect({ stderr, status }).toEqual({ stderr: "", status: 0 });
-		expect(JSON.parse(stdout)).toEqual({ provide: refused, option: refused });
-	});
+			const { stdout, stderr, status } = spawnSync(
+				"node",
+				["--input-type=module", "--eval", source],
+				{ encoding: "utf8", timeout: 10_000 },
+			);
+			const refused = [
+				"DEFINITION",
+				"foreign-handle",
+				'"db" was defined by another copy of @crustjs/core, or is not a Context or an Extension. Install a single version.',
+			];
+			expect({ stderr, status }).toEqual({ stderr: "", status: 0 });
+			expect(JSON.parse(stdout)).toEqual({ provide: refused, option: refused });
+		},
+	);
 });

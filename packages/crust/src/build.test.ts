@@ -1019,6 +1019,15 @@ await new Crust("nested-cli").action(async ({ stdout }) => {
 				],
 				[
 					{},
+					`const fail = () => { throw new Error("boom"); };
+let sync = false;
+try { import(fail()); } catch { sync = true; }
+const rejected = await import("node:os", { get with() { return fail(); } }).then(() => false, () => true);
+console.log(sync, rejected);`,
+					"on",
+				],
+				[
+					{},
 					"export const value = true;\nconsole.log(value, true);\n",
 					"off: its entry has exports",
 				],
