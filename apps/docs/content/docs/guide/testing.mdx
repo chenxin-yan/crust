@@ -51,7 +51,7 @@ See the [full `run()` contract](/docs/api/crust#runapp-path-input-options).
 
 - `screen()` contains prompt, progress, and `stderr` output. The action's `stdout` is captured apart, as a pipe: read it with the handle's `stdout()` method.
 - `keys()` takes named keys and `ctrl+<letter>`; a misspelled name is a compile error. `resize(columns, rows)` resizes the terminal, and `cancel()` cancels the run as Ctrl-C does.
-- `await run.done` gives `{ stdout, stderr, exitCode }`, like `captureExecute()`. It never rejects: a failure is its rendered error and exit code.
+- `await session.done` gives `{ stdout, stderr, exitCode }`, like `captureExecute()`. It never rejects: a failure is its rendered error and exit code.
 - Prompts show even when `CI` is set, so the test passes on CI runners as well.
 
 ## Isolate the environment
