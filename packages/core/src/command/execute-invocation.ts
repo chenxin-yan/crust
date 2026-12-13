@@ -76,7 +76,9 @@ export function builtEntryName(context: CrustCommandContext): string | undefined
 		return undefined;
 	}
 	const app = applications.get(context);
-	return app && entry?.deref() === app ? __CRUST_ENTRY__ : undefined;
+	return app && entry?.deref() === app && app.node.meta.name === __CRUST_ENTRY__
+		? __CRUST_ENTRY__
+		: undefined;
 }
 
 /** Terminal CLI boundary: render failures and set the process exit status. */
@@ -85,14 +87,6 @@ export async function executeInvocation(
 	options: ExecuteOptions | undefined,
 ): Promise<number> {
 	const { node, materialize: materializeCommandDefinition } = app;
-	// The snapshot subprocess exits at the first execute(). A nested app can reuse its name.
-	if (
-		typeof __CRUST_BUILT__ !== "undefined" &&
-		typeof __CRUST_ENTRY__ !== "undefined" &&
-		node.meta.name === __CRUST_ENTRY__
-	) {
-		entry ??= new WeakRef(app);
-	}
 	// TODO: Bun drops a leading `--` from process.argv when running a script, so `bun cli.ts -- --x`
 	// arrives as `--x` (https://github.com/oven-sh/bun/issues/13984). Crust cannot recover it here;
 	// guide/arguments-and-flags.mdx documents the `-- --` workaround. Drop that callout once fixed.
@@ -121,6 +115,9 @@ export async function executeInvocation(
 			}
 			return process.exit(0);
 		}
+	} else if (typeof __CRUST_ENTRY__ !== "undefined") {
+		// The snapshot subprocess exits at the first execute(). A nested app can reuse its name.
+		entry ??= new WeakRef(app);
 	}
 
 	// Injected `io` marks an in-process host (tests, `@crustjs/testing`): it must survive a
