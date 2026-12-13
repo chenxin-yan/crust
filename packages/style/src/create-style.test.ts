@@ -125,6 +125,16 @@ describe("createStyle", () => {
 		expect(wrapped("x")).toBe(fixed("x"));
 	});
 
+	it("binds named styles and nested pipes from a second module instance", async () => {
+		vi.resetModules();
+		const other = await import("./index.ts");
+		expect(other.red).not.toBe(red);
+		vi.stubEnv("FORCE_COLOR", "3");
+		expect(never(other.red)("x")).toBe("x");
+		vi.stubEnv("FORCE_COLOR", "0");
+		expect(always(other.pipe(other.bold, other.red))("x")).toBe(always(bold, red)("x"));
+	});
+
 	it("snapshots tuple colors against later caller mutation", () => {
 		const rgb: [number, number, number] = [51, 0, 0];
 		const color = bg(rgb);

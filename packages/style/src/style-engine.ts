@@ -47,18 +47,18 @@ function callText(
 
 type Render = (text: string, fixed?: Capabilities) => string;
 
-// Only our own styles can take a capability snapshot. User callbacks receive just the text.
-const renderers = /* @__PURE__ */ new WeakMap<StyleFn, Render>();
+// A bundled theme may have a different copy of Style. Version the private rendering contract.
+const renderKey: unique symbol = /* @__PURE__ */ Symbol.for("crustjs.style.v1");
+type BindableStyle = StyleFn & { readonly [renderKey]?: Render };
 
 export function styleFn(render: Render): PlainStyleFn {
 	const style = (first: StyleInput | TemplateStringsArray, ...values: Array<unknown>) =>
 		render(callText(first, values));
-	renderers.set(style, render);
-	return style;
+	return Object.defineProperty(style, renderKey, { value: render });
 }
 
-export function compose(styles: ReadonlyArray<StyleFn>, fixed?: Capabilities): PlainStyleFn {
-	const steps = styles.map((style) => renderers.get(style) ?? ((text: string) => style(text)));
+export function compose(styles: ReadonlyArray<BindableStyle>, fixed?: Capabilities): PlainStyleFn {
+	const steps = styles.map((style) => style[renderKey] ?? ((text: string) => style(text)));
 	return styleFn((text, settings = fixed) => {
 		for (const render of steps) {
 			text = render(text, settings);
