@@ -1,5 +1,8 @@
+import { spawnSync } from "node:child_process";
 import { globSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { remarkNpm } from "fumadocs-core/mdx-plugins";
@@ -32,6 +35,31 @@ const { Route: sitemap } = await import("../src/routes/sitemap[.]xml");
 const { MODULES, SCAFFOLD_COMMANDS } = await import("../src/routes/index");
 const { docsLlms, source } = await import("../src/lib/source");
 const { absoluteUrl } = await import("../src/lib/seo");
+
+it("checks rendered pages and fragments with or without a trailing slash", async () => {
+	const cwd = await mkdtemp(join(tmpdir(), "crust-links-"));
+	try {
+		const root = join(cwd, "dist/client");
+		await mkdir(join(root, "docs"), { recursive: true });
+		await writeFile(join(root, "docs/index.html"), '<h1 id="intro">Intro</h1>');
+		const check = async (html: string) => {
+			await writeFile(join(root, "index.html"), html);
+			return spawnSync("bun", [fileURLToPath(new URL("../check-links.mjs", import.meta.url))], {
+				cwd,
+				encoding: "utf8",
+				timeout: 5000,
+			});
+		};
+		const broken = await check('<a href="/docs/missing">Page</a><a href="/docs#old">Heading</a>');
+		expect(broken.status).toBe(1);
+		expect(broken.stderr).toContain("/ → /docs/missing");
+		expect(broken.stderr).toContain("/ → /docs#old");
+		const valid = await check('<a href="/docs#intro">Intro</a><a href="/docs/#intro">Intro</a>');
+		expect(valid.status, valid.stderr).toBe(0);
+	} finally {
+		await rm(cwd, { recursive: true, force: true });
+	}
+});
 
 it("sitemap lists each Fumadocs page once, including the docs index", async () => {
 	expect(source.getPage([])?.url).toBe("/docs");

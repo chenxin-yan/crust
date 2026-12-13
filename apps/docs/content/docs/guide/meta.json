@@ -13,6 +13,7 @@
     "login",
     "testing",
     "runtime-support",
-    "build-and-distribution"
+    "build-and-distribution",
+    "performance"
   ]
 }
