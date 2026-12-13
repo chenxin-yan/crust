@@ -25,6 +25,6 @@ Run the existing docs gates from the repository root (also run by CI for docs an
 pnpm exec vp run --fail-if-no-match --filter ./apps/docs check:types:task
 pnpm run lint apps/docs
 pnpm run format apps/docs
-pnpm --dir apps/docs exec vp test run
+pnpm --dir apps/docs run test --run
 pnpm run build:docs
 ```

@@ -4,10 +4,10 @@ import { join, resolve } from "node:path";
 
 import { expect, it } from "vite-plus/test";
 
-import { FEATURES } from "../apps/docs/src/components/landing/content.ts";
+import { FEATURES } from "../src/components/landing/content.ts";
 
 it("the landing build transcript matches the skills example", () => {
-	const docs = resolve(import.meta.dirname, "../apps/docs");
+	const docs = resolve(import.meta.dirname, "..");
 	const project = mkdtempSync(join(docs, ".landing-"));
 	try {
 		mkdirSync(join(project, "src"));
@@ -17,13 +17,7 @@ it("the landing build transcript matches the skills example", () => {
 		// Runtime packages print the same snapshot and file counts without a cross-compiler download.
 		const result = spawnSync(
 			"bun",
-			[
-				resolve(import.meta.dirname, "../packages/crust/src/cli.ts"),
-				"build",
-				"--artifact",
-				"package",
-				"--no-typecheck",
-			],
+			["run", "crust", "build", "--artifact", "package", "--no-typecheck"],
 			{
 				cwd: project,
 				env: { ...process.env, FORCE_COLOR: "0" },

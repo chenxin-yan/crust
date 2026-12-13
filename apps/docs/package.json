@@ -34,6 +34,7 @@
     "@crustjs/config": "workspace:*",
     "@crustjs/core": "workspace:*",
     "@crustjs/create": "workspace:*",
+    "@crustjs/crust": "workspace:*",
     "@crustjs/effect": "workspace:*",
     "@crustjs/env": "workspace:*",
     "@crustjs/extensions": "workspace:*",
