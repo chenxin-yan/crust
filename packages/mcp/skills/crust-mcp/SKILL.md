@@ -5,7 +5,7 @@ description: Expose Crust commands as MCP tools with @crustjs/mcp. Use to audit 
 
 # Review the tool surface before serving
 
-Check `@crustjs/mcp` and its installed framework peer. These imports target `crustjs`; keep older projects on their installed imports unless migrating. Work from the finished application, not a second registry of tool schemas.
+Check `@crustjs/mcp` and its installed `crustjs` peer. Work from the finished application, not a second registry of tool schemas.
 
 ```ts
 import { mcp } from "@crustjs/mcp";
