@@ -137,9 +137,6 @@ describe("toScriptBody", () => {
 	});
 });
 
-/** The moment `age` days ago. */
-const days = (age: number) => new Date(Date.now() - age * 24 * 60 * 60 * 1000);
-
 describe("codeCacheKeysOf", () => {
 	it("names each top-level command and each spelling Core accepts for a boolean root flag", async () => {
 		const app = new Crust("cli")
@@ -431,8 +428,10 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 
 	it("prunes files older than 30 days only on the first payload write of the day", async () => {
 		const { cacheDir, run } = await install(`Date.now = () => Number(process.env.NOW);\n${BUNDLE}`);
-		const today = { NOW: String(Date.now()) };
-		const later = { NOW: String(days(-2).getTime()) };
+		// Both writes are on the same local date, two seconds apart across UTC midnight.
+		const midnight = Date.UTC(2026, 0, 2);
+		const today = { TZ: "America/New_York", NOW: String(midnight - 1000) };
+		const later = { ...today, NOW: String(midnight + 1000) };
 		const backdate = (name: string, age: number, directory = false) => {
 			const path = join(cacheDir, name);
 			if (directory) {
@@ -440,12 +439,13 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 			} else {
 				writeFileSync(path, "x");
 			}
-			utimesSync(path, days(age), days(age));
+			const modified = new Date(midnight - age * 86_400_000);
+			utimesSync(path, modified, modified);
 		};
 		mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
 		backdate("gone-0000aaaa", 31);
 		backdate("gone-0000aaaa.123-abc.tmp", 31);
-		backdate("recent-0000bbbb", 29);
+		backdate("recent-0000bbbb", 30);
 		backdate("old-directory", 31, true);
 		const names = () => cacheEntries(cacheDir).toSorted();
 
