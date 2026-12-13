@@ -1,6 +1,6 @@
 import type { InferInput, InferOutput, StandardSchema } from "@crustjs/utils/schema";
 
-import type { Defining, DefiningOf } from "../api/context-keys.ts";
+import type { DefiningOf } from "../api/context-keys.ts";
 import type {
 	AnyContextFactory,
 	AnyContextInstance,
@@ -365,6 +365,9 @@ type DuplicateId<Id, Seen> = string extends Id | Seen
 // Keep each union in its own slot until all required literals in the batch are known.
 type DuplicateChoices<Choices, Seen> = Choices extends [infer Id] ? DuplicateId<Id, Seen> : never;
 
+// Inferring the id inside Defining<…> makes TypeScript relate the entire Extension record.
+type SealedId<E extends AnyExtension> = DefiningOf<E>["id"];
+
 // Keep ids flat across calls and don't distribute conditional lists. Peel off
 // required entries from either end of an open spread.
 type ExtensionIds<
@@ -372,15 +375,12 @@ type ExtensionIds<
 	Seen extends string | undefined,
 	Duplicates extends string = never,
 	Choices = never,
-> = [...Es] extends [
-	Defining<{ readonly id: infer Id extends string }>,
-	...infer T extends ReadonlyArray<AnyExtension>,
-]
+> = [...Es] extends [infer H extends AnyExtension, ...infer T extends ReadonlyArray<AnyExtension>]
 	? ExtensionIds<
 			T,
-			Seen | LiteralId<Id>,
-			Duplicates | DuplicateId<LiteralId<Id>, Seen>,
-			Choices | (IsUnion<Id> extends true ? [Id] : never)
+			Seen | LiteralId<SealedId<H>>,
+			Duplicates | DuplicateId<LiteralId<SealedId<H>>, Seen>,
+			Choices | (IsUnion<SealedId<H>> extends true ? [SealedId<H>] : never)
 		>
 	: [...Es] extends [...infer T extends ReadonlyArray<AnyExtension>, infer H extends AnyExtension]
 		? ExtensionIds<[H, ...T], Seen, Duplicates, Choices>
